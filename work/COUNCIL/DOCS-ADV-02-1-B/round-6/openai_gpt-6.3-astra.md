@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Page 14, G-B1 and N-B1 resolved (S4, T7). “The signing helper still allows that on 15 December 2026, and the Split-GPG2 items were not re-checked.” | Keep the distinction between the dated upstream check and the historical findings. [Security writing §4](inputs/prose/SECURITY-WRITING.md#4-impact-scaled-to-severity).
+- Page 18, G-B2 resolved (W8, T7). “In this trace the first sync frame had no non-zero bytes after its name, and the empty frame that ends the sync had 12 of 65. The trace doesn't show what those 12 bytes are.” | Keep the original trace and the correction outside it. The separate runtime result remains 29/48. [Evidence](inputs/EVIDENCE-round-5.md).
+- Page 23, G-B3 resolved (S3, T7). “If an administrator switches a running qube back to dom0 for audio, dom0 copies the forged microphone state into its own QubesDB. A recording would also need microphone hardware attached to dom0, and the unit test showed only the copied state.” The technical section likewise says, “A recording would also need microphone hardware still attached to dom0.” | Keep both distinctions. [Security writing §§2–4](inputs/prose/SECURITY-WRITING.md#2-attacker-what-they-control-and-the-boundary).
+- Pages 12, 15, 21 and 23 (W4, T7). The revisions distinguish installed packages from source builds, original tests from successor tests, dom0 actions from untested management-qube actions, and border drawing from frame-extents handling. | Retain those qualifications and the proof links. The [supplied evidence](inputs/EVIDENCE-round-5.md) supports them.
+- Pages 13, 16, 17 and 22 (W1, W9, S6). The terminology edits and sentence splits preserve the policy control, issue attribution, withdrawn patch status and model-only finding. | Keep the revisions, exact commands and technical folds. [Documentation §§6–7](inputs/prose/DOCS.md#6-terminology).
+- Page 20, unchanged sentence (T7): “The dom0 confirmation prompt never shows that intended target.” The [live verdict](inputs/proof-advisory-20-remotevm-dispvm-live-verdicts.md) establishes routing, not prompt contents. | Outside this round's blocking scope. Prefer deleting this sentence; the following example already explains the discrepancy.
+- Page 21 (S6): “A `../../` or absolute path escapes the directory of the qube, `src_icon == dst_icon`, and an existing PNG is re-tinted **in place**.” | Prefer “For the tested paths that escaped the directory, `src_icon == dst_icon`. The generator re-tinted the existing PNG in place.” [Documentation §7](inputs/prose/DOCS.md#7-accuracy-and-tone).
+
+CHOICE: Keep the revised leads, original trace excerpts, existing anchors and proof permalinks. Preserve the distinction between observed results and possible consequences rather than shortening away the evidence limits. All round-5 blocking points are resolved.
+
+VERDICT: ready

@@ -1,6 +1,6 @@
 # PLAN: three patchless Xen reports from EXP-U39 (08, 02, 09)
 
-Problem: three EXP-U39 bugs are security issues under Xen's own rules (CLASSIFY.md). A guest with an assigned MSI-X device can crash the host (08), a guest can break MSI-X on its device for every later owner (02), and after a forced detach the old owner can mask the new owner's interrupts (09). Xen can't take our patches, because no person can sign off under the DCO (Stefano Stabellini, xen-devel msg01088, 15 Dec), so each bug gets a bug report without a patch. 01, 03, 04 and 05 are ordinary bugs under Xen's rules and stay in our tracker.
+Problem: three EXP-U39 bugs are security issues under Xen's own rules (CLASSIFY.md). A guest with an assigned MSI-X device can crash the host (08), a guest can break MSI-X on its device for the next guest that gets it (02), and after a forced detach the old owner can mask the new owner's interrupts (09). Xen can't take our patches, because no person can sign off under the DCO (Stefano Stabellini, xen-devel msg01088, 15 Dec), so each bug gets a bug report without a patch. 01, 03, 04 and 05 are ordinary bugs under Xen's rules and stay in our tracker.
 
 ## What goes where
 
@@ -36,7 +36,7 @@ EXP-U55-ver's two held items cover 08 and 09. These reports replace them, and th
 
 ## Reproduction status (CLASSIFY.md has the table)
 
-All three arms are done for all seven bugs; 04 didn't reproduce in any arm. Still running: one more control and attack run of 02 on the shipped build with the original stub domain images, `rpm -V` clean, so the 02 proof doesn't depend on the test program added for 01 to 05.
+Testing finished for all seven bugs with the build of all seven test changes, and 04 didn't reproduce in any arm. 02 ran again on the shipped build with the original stub domain images (`rpm -V` clean): the control worked and the attack broke the next guest. dom0 as next owner was unaffected, and the device recovered once it went back through pciback. After round 1 of the mail council, the single-change builds for 02, 09 and 08 run with the original stub domain images, and the reverted build runs the 02 attack again with them. The mails report those single-change runs.
 
 ## Final checks before queueing
 

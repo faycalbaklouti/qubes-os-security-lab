@@ -1,0 +1,1 @@
+I read this as checking the 44 elided lines of `drop2-02-image-check.sh` and running a lightweight Python D0 check across the 13 pages for long sentences (S6), code identifier density (W11), possessive chains or possessives on programs/files (W12), banned words/connectives (W5/W6), and parentheticals/dashes (S11). I'll stop when the D0 scan completes.

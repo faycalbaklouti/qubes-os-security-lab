@@ -1,0 +1,53 @@
+From 82c96beac1ac864344ac4c13e28d65d8b91eb6ed Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Tue, 15 Dec 2026 10:39:23 +0000
+Subject: [PATCH 5/7] x86/irq: check the multi-MSI count for explicit pirqs too
+ (test only)
+
+Internal test change for the lab's three-arm run, not for submission.
+
+allocate_pirq() checks the vector count of MAP_PIRQ_TYPE_MULTI_MSI only when it picks the pirq itself, so a caller that names the pirq can pass a count of 0.
+---
+ xen/arch/x86/irq.c | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
+
+diff --git a/xen/arch/x86/irq.c b/xen/arch/x86/irq.c
+index 03b7347aff..01f1b85c94 100644
+--- a/xen/arch/x86/irq.c
++++ b/xen/arch/x86/irq.c
+@@ -2905,6 +2905,18 @@ static int allocate_pirq(struct domain *d, int index, int pirq, int irq,
+     int current_pirq;
+ 
+     ASSERT(rw_is_write_locked(&d->event_lock));
++
++    if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
++    {
++        if ( *nr <= 0 || *nr > MAX_MSI_IRQS )
++            return -EDOM;
++        if ( *nr != 1 && !iommu_intremap )
++            return -EOPNOTSUPP;
++
++        while ( *nr & (*nr - 1) )
++            *nr += *nr & -*nr;
++    }
++
+     current_pirq = domain_irq_to_pirq(d, irq);
+     if ( pirq < 0 )
+     {
+@@ -2918,13 +2930,6 @@ static int allocate_pirq(struct domain *d, int index, int pirq, int irq,
+         }
+         else if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
+         {
+-            if ( *nr <= 0 || *nr > MAX_MSI_IRQS )
+-                return -EDOM;
+-            if ( *nr != 1 && !iommu_intremap )
+-                return -EOPNOTSUPP;
+-
+-            while ( *nr & (*nr - 1) )
+-                *nr += *nr & -*nr;
+             pirq = get_free_pirqs(d, *nr);
+             if ( pirq < 0 )
+             {
+-- 
+2.43.0
+

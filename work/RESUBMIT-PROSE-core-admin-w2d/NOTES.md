@@ -162,6 +162,22 @@ and trailer unchanged); body.md stays the round-1 artifact until then.
   #8481; TIGHTEN-POSTS-20261214-r19 covers the #8867 comment. Listed in SUMMARY.md as follow-ups.
 - Round 2 context: PR-<n>/attribution-entry.json (the PR's entry from attribution.json) goes in with FACTS.md,
   the patches and the proof README, so the critics can check the model line.
+
+### Round 1 answers, third batch (16:48 to 17:05 UTC, Claude Opus 5.5)
+
+- 1026 prose: GPT 6.3 Astra, 3 blocking (cut restore output, the probe commands as logged, the model line).
+  Checked in the proof scripts at f8afe7f9: the `run` helper prints commands without their quotes (the grep in
+  scripts/26-cases.sh is quoted), and the probe's `exit ${PIPESTATUS[0]}` comes after a bare `echo`, so it is
+  always 0. Fixed with a note in the first trace fold; the recorded output is unchanged. Restoring all cut
+  restore output would add about 50,800 characters, so the cuts stay and each fold links its raw log.
+  Answers in PR-1026/RESPONSES-round-1.md (draft until the round's other critics answer).
+- All three drafts: each fold now starts with a direct link to its raw log or log folder at the proof commit
+  (21 links, every path checked with git cat-file at its commit, all three commits on origin/main), and the
+  unit folds say "in a Fedora 41 container", as each proof README's unit section says.
+- Sizes: 1025 63,579 characters (about 1,950 left under 65,536), 1026 62,119, 1030 62,297.
+- Wrapper checks of body-next.md: 1025 0 warnings; 1026 and 1030 one warning each, S6 on the model line.
+- work/run_round.sh starts a prose round on body-next.md with FACTS.md, the patches, PLAN.md, the proof README,
+  attribution-entry.json and the RESPONSES files as context; run it as a background session.
 - Other blocking points seen on #1000, #1029 and #1032: claims beyond the runs (T7), repeated facts across
   paragraphs, trailer order, and model names without a source. Re-read each draft for these against FACTS.md
   before round 2.

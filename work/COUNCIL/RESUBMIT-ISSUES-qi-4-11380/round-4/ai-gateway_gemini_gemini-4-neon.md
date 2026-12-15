@@ -1,0 +1,5 @@
+BLOCKING: none
+NON-BLOCKING:
+- Step 3 refers to "in the 10 s" with a definite article before the 10-second timeout appears in the command below (W7/T3 cohesion, definite reference without a prior antecedent) | Describe the duration without a definite article, or introduce the 10-second timeout in the opening sentence of step 3 before referring back to that interval.
+CHOICE: Option B (short pointer issue plus one collapsed fold holding the two lab-name-free verbatim result lines and links to the script and full log). It keeps the issue concise while QubesOS/qubes-video-companion#48 carries the full fix explanation and regression evidence (AGENTS.md 7d, ben's 12 Dec steer; qubes-description-quality D3.1; prose/ISSUES.md s. 4), satisfies the requirement for one folded observed trace on issues claiming a live result (D3.7, AGENTS.md 6a) without exposing lab qube names in the fold (D6 row 8), and avoids Option A's missing fold and Option C's superseded multi-issue bulk.
+VERDICT: ready after the non-blocking changes

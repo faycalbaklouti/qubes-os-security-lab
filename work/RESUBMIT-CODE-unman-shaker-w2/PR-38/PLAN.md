@@ -1,5 +1,7 @@
 # PLAN: unman/shaker#38, keep or rewrite (author: Claude Opus 5.5, 15 Dec 2026)
 
+Current choice: option B, commit `7f049943`, tree `3ba53389` (last section). The options below are the round-1 plan as it was reviewed.
+
 ## Problem
 
 On a client qube whose `/bin/sh` is bash (every Fedora template), `git clone`, `git pull` and `git push` through sys-git usually hang or fail. `git/git-qrexec` starts a background logging pipeline, `( echo ...; exec cat) | tee -a ~/log > ~/log2 &`, and under bash its `cat` reads part of git's stdin, so those bytes never reach `qrexec-client-vm`. dash gives the background job `/dev/null` as stdin (POSIX, job control off), so Debian clients work.
@@ -70,3 +72,28 @@ pipeline. Both log files still get the request line.
 ```
 
 Evidence for B: shell syntax checks; the container check on Fedora 42, 43, 44 and Debian 13 with both logs verified (20 of 20 runs forwarded every byte and left only the request line in every shell); the RPM payload; the live run on Qubes OS 4.3.2 (bare metal) is queued. Answers to every point: COUNCIL round-1/RESPONSES.md.
+
+## Decision after the stopped round 2 (15 Dec 2026, 17:05 UTC)
+
+Round 2 started at 15:23 UTC, before the live run. It was stopped at 16:43 UTC, before its GPT 6.3 Astra critic ran, and restarted on the current evidence. Gemini 4 Neon's critique from the stopped run is answered in `round-2-stopped/RESPONSES.md`.
+
+Code: unchanged, option B, tree `3ba53389`. Live, Qubes OS 4.3.2 on bare metal, built package installed by Salt: Fedora 44 clients completed 1 of 16 git operations on main, 16 of 16 with this tree and 1 of 16 reverted; Debian 13 clients completed 16 of 16 in all three (`logs/live/`). Shell syntax checks: `logs/verification.txt`.
+
+Commit message: reworded (commit `7f049943`, same tree), as `commit-msg.txt`:
+
+```
+Sys-git - fix git hanging on clients where /bin/sh is bash
+
+Clone, pull and push through sys-git often hang or fail in client
+qubes whose /bin/sh is bash, such as those based on Fedora templates.
+git-qrexec logs each request in a background pipeline that also runs
+cat. Under bash, that cat reads part of the data from git, and
+qrexec-client-vm never gets it.
+
+Under dash, Debian's /bin/sh, a background job reads from /dev/null,
+so the logging cat gets nothing and the log files hold only request
+lines. Drop cat from that pipeline, so bash clients log the same way
+and all of git's data goes to qrexec-client-vm.
+```
+
+`style-check --kind commit-msg` and `--kind shape`: 0 failures, 0 warnings (`logs/style-*.txt`). `git diff --shortstat 963a992`: `1 file changed, 1 insertion(+), 1 deletion(-)`, unchanged.

@@ -1,0 +1,10 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `README.md` line 49 (Results table, row 4, `W4`/`T7`, `prose/DOCS.md` s. 7): the sentence `"In the first log, qvm-prefs -D gave the default net qube instead, see below."` still uses the pre-round-6 phrasing that can read as if `-D` assigned a different net qube, unlike the revised lead at line 3 and the explanation at line 64. | Revise that sentence in row 4 so it states that `-D` reset the property from an explicit value to the default marker while keeping the same net qube name, matching line 3 and line 64.
+- `WORKAROUNDS.md` section 21.1, Workaround line 2240 and Undo line 2272 (`W7`/`S5`, `prose/DOCS.md` s. 4): after naming the template for the `custom-persist` drop-in, line 2240 opens with `"There, keep a copy of /rw/config/rc.local"` and line 2272 ends with `"put the old lines back into /rw/config/rc.local from your copy, in the same qube."`, leaving an ambiguous antecedent that can read as pointing to the template instead of `sys-dns` or its disposable template. | Replace those two ambiguous location references so both sentences explicitly name `sys-dns` or its disposable template as the place for copying and restoring `/rw/config/rc.local`, distinct from where the firewall drop-in lives under `custom-persist`.
+- `WORKAROUNDS.md` section 2 line 409 and section 12 line 1334 (`T7`, `prose/DOCS.md` s. 7): both paragraphs instruct installing `qubes-gui-daemon` 4.3.20 in dom0 and in an interface qube's template, then state without restricting to dom0 that on 15 December 2026 `"that version was only in the two testing repositories"` (and `"in security-testing and current-testing only"`), whereas `pkg-membership.txt` and `facts-20261215.md` checked only `dom0/fc41` repositories for `qubes-gui-daemon` and not VM template repositories. | Scope both repository-status statements to dom0 to match the checked metadata, or check the VM template repositories for `qubes-gui-daemon` 4.3.20 before publishing if leaving the claim unqualified.
+
+CHOICE: n/a
+
+VERDICT: ready after the non-blocking changes

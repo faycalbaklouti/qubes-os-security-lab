@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-FRONT/round-6/PROMPT.md` and inspect all referenced skills, artifacts, and renders to deliver the exact review format requested. I'll stop when the complete review with only the required sections is delivered.

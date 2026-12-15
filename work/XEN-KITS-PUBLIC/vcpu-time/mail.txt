@@ -1,18 +1,24 @@
 From: faycalbaklouti <uugzozefng@proton.me>
 To: security@xenproject.org
-Subject: x86/time: a remote time-area update races with its unregistration
+Subject: x86/time: remote update races with time-area unregistration
 
-The kernel of an x86 guest with two vCPUs can make Xen write the time
-data of one vCPU through a mapping that this vCPU has just
-unregistered. On an unmodified debug build (debug=y, nested under KVM)
-this crashed the host with a fatal page fault in
-update_secondary_system_time(). It happened in 1 of 3 runs on staging
+The kernel of an x86 HVM guest with two vCPUs crashed an unmodified
+debug build of Xen (debug=y, nested under KVM) during a secondary
+time-area update. One vCPU unregistered its time area while the other
+vCPU made Xen update that area, and Xen took a fatal page fault in
+update_secondary_system_time(). Xen crashed in 1 of 3 runs on staging
 e1b61f9f54f7 and in 2 of 2 runs on fd1959f8f6f5. The crashing runs had
-the outer QEMU threads pinned to two host CPUs, which widens the
-window. The unpinned run on e1b61f9f54f7 didn't fault.
-Debug builds aren't security supported. Release builds of e1b61f9f54f7
-didn't fault in a pinned and an unpinned run, and my test found no late
-write there.
+the outer QEMU threads pinned to two host CPUs, and the unpinned run on
+e1b61f9f54f7 didn't fault. Debug builds aren't security supported.
+Release builds of e1b61f9f54f7 didn't fault in a pinned and an unpinned
+run, and my test found no late write there.
+
+The race has been public in my tracker on GitHub since 2 December,
+first with a claim of host compromise that I withdrew on 12 December,
+when the debug-build logs on fd1959f8f6f5 went public. I also sent
+this address a list of Xen findings on 2 December. If it named a
+vcpu_time race, this report replaces that item. I'm not asking for an
+embargo.
 
 On release builds, map_domain_page_global() returns a directmap
 address for frames below the directmap limit, and that address stays
@@ -23,23 +29,18 @@ then belongs to Xen or another domain. I haven't shown that. For frames
 above the directmap limit, release builds use vmap() as debug builds
 do. Do you consider this a security issue?
 
-The race has been public in my tracker since 2 December, the day I
-sent this address a list of Xen findings that included it. That first
-write-up claimed a host compromise, which I withdrew on 12 December,
-when the debug-build logs on fd1959f8f6f5 went public. This report
-replaces that item. I'm not asking for an embargo.
-
-From the code, this is the race. When vCPU 0 calls
-VCPUOP_register_vcpu_time_memory_area for vCPU 1, Xen updates the time
-areas of vCPU 1 at once, through force_update_vcpu_system_time(). In
-update_secondary_system_time() it reads the mapping pointer of vCPU 1
-without a lock. Meanwhile vCPU 1 unregisters its area with
-VCPUOP_register_vcpu_time_phys_area. map_guest_area() swaps the pointer
-out under the domain lock, but it unmaps the page and drops its
-reference only after unlocking. An update that read the pointer before
-the swap then writes through it after the unmap. map_guest_area() also
-updates another vCPU in the same way when it registers the vcpu_info
-area of that vCPU. The path at staging 217b999d4264:
+When vCPU 0 calls VCPUOP_register_vcpu_time_memory_area for vCPU 1,
+Xen updates the time areas of vCPU 1 at once, through
+force_update_vcpu_system_time(). In update_secondary_system_time() it
+reads the mapping pointer of vCPU 1 without a lock. Meanwhile vCPU 1
+unregisters its area with VCPUOP_register_vcpu_time_phys_area. In
+map_guest_area(), Xen swaps the pointer out under the domain lock, but
+it unmaps the page and drops its reference only after unlocking. So an
+update can read the pointer before the swap and write through it after
+the unmap. Xen makes the same kind of remote update in
+map_guest_area() when one vCPU registers the vcpu_info area of
+another, and there a third vCPU can unregister the time area meanwhile.
+The path at staging 217b999d4264:
 
   xen/arch/x86/domain.c:1725          do_vcpu_op(): remote update
   xen/arch/x86/x86_64/domain.c:116    compat_vcpu_op(): same, 32-bit
@@ -49,12 +50,13 @@ area of that vCPU. The path at staging 217b999d4264:
   xen/common/domain.c:1953            map_guest_area(): vcpu_info case
   xen/arch/x86/domain_page.c:300-305  map_domain_page_global()
 
-The mapped area came with 60e544a8c58f ("x86: introduce GADDR based
-secondary time area registration alternative"), in Xen 4.18. The
-update through it came with c2e285ea0e6d ("x86: update GADDR based
-secondary time area") in the same release. Comparing
-the source on 15 December, stable-4.18 to stable-4.22 have the same
-update_secondary_system_time() and map_guest_area().
+The mapped area came with commit 60e544a8c58f ("x86: introduce GADDR
+based secondary time area registration alternative") in Xen 4.18. The
+update through it came with commit c2e285ea0e6d ("x86: update GADDR
+based secondary time area") in the same release. I compared the source
+on 15 December: stable-4.18 to stable-4.22 have the same
+update_secondary_system_time() and map_guest_area(), and stable-4.17
+has no mapped time area.
 
 To reproduce, run an XTF HVM test with two vCPUs, as a 64-bit and as a
 32-bit guest:
@@ -77,19 +79,20 @@ QEMU threads were pinned to two host CPUs:
   [...]
   (XEN) Panic on CPU 1:
   (XEN) FATAL PAGE FAULT
+  (XEN) [error_code=0002]
+  (XEN) Faulting linear address: ffff82c000265000
 
 A fix has to make sure no update writes through a time-area mapping
-after map_guest_area() has swapped it out. A debug build that holds
-the domain lock around the remote update ran both guests without a
-fault. Since the unmodified build doesn't fault every time, that run
-shows little.
+after map_guest_area() has swapped it out. On a debug build that holds
+the domain lock around the remote update, both guests finished without
+a fault. One clean run doesn't show that this change fixes the race,
+because the unmodified build doesn't fault every time.
 
-All runs were nested under KVM, and only HVM guests ran. The PV and
-PVH paths, the vcpu_info case, the directmap limit, staging
-217b999d4264 and the stable branches come from reading the code. My
-test sees a late write only if it lands after vCPU 1 has cleared the
-page again, so the clean release runs don't show that release builds
-are safe.
+I tested only HVM guests, nested under KVM. I checked the PV and PVH
+paths, the vcpu_info case, the directmap limit, staging 217b999d4264
+and the stable branches in the source. My test sees a late write only
+if it lands after vCPU 1 has cleared the page again, so the clean
+release runs don't show that release builds are safe.
 
 Test source, run scripts and logs, with the 12 December runs on
 fd1959f8f6f5 under logs/2026-12-12/vcpu-time:

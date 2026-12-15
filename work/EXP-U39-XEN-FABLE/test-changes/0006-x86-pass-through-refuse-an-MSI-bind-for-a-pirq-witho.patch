@@ -1,0 +1,39 @@
+From d019be15ec25704b09c10b15e5ff1f0d2b270d5f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Tue, 15 Dec 2026 10:39:23 +0000
+Subject: [PATCH 6/7] x86/pass-through: refuse an MSI bind for a pirq without
+ MSI (test only)
+
+Internal test change for the lab's three-arm run, not for submission.
+
+pt_irq_create_bind() binds PT_IRQ_TYPE_MSI to any mapped pirq, including a GSI one whose IRQ has no MSI descriptor.
+---
+ xen/drivers/passthrough/x86/hvm.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/xen/drivers/passthrough/x86/hvm.c b/xen/drivers/passthrough/x86/hvm.c
+index 47de6953fd..284961e0c6 100644
+--- a/xen/drivers/passthrough/x86/hvm.c
++++ b/xen/drivers/passthrough/x86/hvm.c
+@@ -287,6 +287,18 @@ int pt_irq_create_bind(
+         const struct vcpu *vcpu;
+         uint32_t gflags = pt_irq_bind->u.msi.gflags &
+                           ~XEN_DOMCTL_VMSI_X86_UNMASKED;
++        unsigned long flags;
++        struct irq_desc *desc = pirq_spin_lock_irq_desc(info, &flags);
++        bool is_msi = desc && desc->msi_desc;
++
++        if ( desc )
++            spin_unlock_irqrestore(&desc->lock, flags);
++        if ( !is_msi )
++        {
++            pirq_cleanup_check(info, d);
++            write_unlock(&d->event_lock);
++            return -EINVAL;
++        }
+ 
+         if ( !(pirq_dpci->flags & HVM_IRQ_DPCI_MAPPED) )
+         {
+-- 
+2.43.0
+

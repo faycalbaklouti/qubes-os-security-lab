@@ -1,6 +1,6 @@
 # Facts for the prose step: QubesOS/qubes-core-admin#1011 (revision)
 
-Written on 15 Dec 2026 by Claude Opus 5.5 from the final diff (commit 93780d0352560a44733e534b865f9e39a760c9f2,
+Written on 15 Dec 2026 by Claude Opus 5.5 from the final diff (commit e51692485d422679e2ef08e8e1caf94aca1392b7,
 tree 6ac8737048fed14eda851b9e87b47ac9f9fced37), the proof folder
 `proof-for-publish/QubesOS__qubes-core-admin__1011-revision/` (live run of 15 Dec) and the live PR and issue
 (re-read on 15 Dec at 13:37 UTC: nothing new on either since 11 Dec). It replaces the list of 14 Dec, which
@@ -37,7 +37,7 @@ Placement: V = visible, F = fold, P = stays in the proof folder, X = leave out.
 | 15 | The one example: step 2 of the run, before and after. From `logs/run-stock.log` the lines `$ qvm-start work-clone`, `qvm-start exit code: 0`, the QubesDB line with `action=accept` and `from work-clone: ping 10.137.0.16: reply`. From `logs/run-patched.log` the lines `$ qvm-start work-clone`, `Error: IP address already in use on test-fw`, `qvm-start exit code: 1` and the QubesDB line with `action=drop`. | V, one code block |
 | 16 | The three arms, the unit test and CI's commands in full: `traces.md` of the proof folder, five folds. | F |
 | 17 | Package comparison (625 paths; two source files, one man page and 250 compiled files differ), checksums, `rpm -V` output, the setup log. | P |
-| 18 | On 4.3.53 a refused disposable stays behind as a halted qube, and a refused preload refill stays halted in the preload list; `qvm-run` prints the reason and then a traceback from its own cleanup ending in `Domain is powered off`. That is how 4.3.53 treats any disposable whose start fails; main cleans up such a disposable (4a97c1bf). | P |
+| 18 | On 4.3.53 a refused disposable stays behind as a halted qube, and a refused preload refill stays halted in the preload list; `qvm-run` prints the reason and then a traceback from its own cleanup ending in `Domain is powered off`. That is how 4.3.53 treats any disposable whose start fails; main cleans up such a disposable (4a97c1bf). | V, one clause next to fact 14, without the traceback: on 4.3.53 a refused disposable stays behind as a halted qube, as any disposable whose start fails does there. Say nothing about main. The R5 and R5c traces are in the folds. |
 | 19 | The options that were not taken, the council rounds, how the commit shrank from 1093 added lines to 51, the earlier runs of the earlier commit. | X (D2.9: current state only) |
 
 ### Limits the text must respect
@@ -47,6 +47,8 @@ Placement: V = visible, F = fold, P = stays in the proof folder, X = leave out.
 - Do not write that `netvm`, `default_netvm` or `ip` changes are refused. The old head did that; this commit
   does not.
 - Do not claim what main does with a refused preloaded disposable; main was not run.
+- Claim the rule replacement only. In the stock run the original qube's ping got no reply before and after the
+  clone started; only the clone's ping got a reply.
 - `rpm -V qubes-core-dom0` printed one line, a mode difference on /var/run/qubes, before the first swap and after
   the last. Do not write "clean".
 - In the body and its folds the qubes have role names: `work`, `work-clone`, `test-fw`, `test-net`, `test-dvm`,

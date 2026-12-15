@@ -1,0 +1,1 @@
+I read this as verifying the upstream and downstream code path of `.buildinfo` in `build_rpm/__init__.py` at `12fc331` so our judgment on the arbiter question rests on verified code, not assumptions. I'll stop when `build_rpm` is checked through the end of `run()`.

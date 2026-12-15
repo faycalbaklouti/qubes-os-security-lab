@@ -1,0 +1,1 @@
+I read this as checking the rest of `openbsd-drop1:docs/TESTER-GUIDE.md`, any local `qubes-core-admin-client` source for `qvm-shutdown` and `qvm-template`, and verifying any remaining log/page cross-references across all 13 pages. I'll stop when those checks complete.

@@ -1,6 +1,6 @@
 # qubes-release: remove the devel and community templates keys from rpmdb on update
 
-Proof for the revision of [QubesOS/qubes-qubes-release#38](https://github.com/QubesOS/qubes-qubes-release/pull/38), run on 15 December 2026.
+Proof for the revision of [QubesOS/qubes-qubes-release#38](https://github.com/QubesOS/qubes-qubes-release/pull/38), run on 15 December 2026. The tested change is commit `e00a3b0` on main. The live run used the same change cherry-picked onto release4.3, built by CI as qubes-release 4.3-6.1001.
 
 A compromised UpdateVM can get a development build into a normal dom0 update on a fresh R4.3 install. Qubes OS treats the UpdateVM as untrusted, and it chooses which signed packages it hands to dom0. dom0 accepts a package signed by any key in its RPM database. On a fresh R4.3 install that database holds the R4.3 community templates key and, since R4.3.2, the devel host key, because the installer imports every key file in `/etc/pki/rpm-gpg`. The UpdateVM can't sign anything. It can only pick among builds that Qubes OS signed with those keys. No devel build was installed to the end here.
 
@@ -52,7 +52,9 @@ Qubes OS 4.3.2 with qubes-core-dom0-linux 4.3.26, rpm 4.20.1, dnf5 5.2.17 and sy
 ## Files
 
 - `live-e2e.log`: the live run, with every command's output and the journal of each timer it waited for
-- `live-e2e-units.log`: every transient unit the run started, from dom0's journal
+- `live-e2e-units.log`: every transient unit the run started, from the journal of dom0
+- `key-ids.txt`: the gpg-pubkey name of each key file of the repository, with the branch it comes from
+- `earlier-tree/`: the same live run of an earlier version of the commit. In that version the devel host key came last in the loop, and its service took 84 s. The final version handles that key first.
 - `scriptlet-arms.log`: the seven container arms
 - `build/`: the CI build logs (`ci-build-*.log`), the package comparison and the install job
 - `0001-Remove-devel-and-community-templates-keys-from-rpmdb.patch`: the change

@@ -11,6 +11,9 @@ C. Keep the body as it is, fix the FAIL and add the model line.
 
 Trade-offs. B is shortest, but #6's "(... are in #5)" would then need one more click to reach evidence. C keeps runs of patch variants that #6 doesn't contain, which raises questions the issue doesn't answer. A keeps exactly the evidence #6 refers to.
 
-Maintainers' preference. No Kicksecure maintainer has commented on #5 or #6. On privleap#11, ArrayBolt3 answered by quoting individual sentences and checking each against his branch, so precise claims with checkable output fit this project. Choice: A.
+Reviewer recommendation (no Kicksecure maintainer has commented on #5 or #6). No Kicksecure maintainer has commented on #5 or #6. On privleap#11, ArrayBolt3 answered by quoting individual sentences and checking each against his branch, so precise claims with checkable output fit this project. Choice: A.
 
 Decision (to be confirmed by the council): A.
+
+## Decision after round 1 (council RESUBMIT-ISSUES-other-1-5)
+Option A, amended per round-1 RESPONSES.md: the live Tor Browser run becomes a pointer to #6 with its condition stated; the Python claim is scoped to Debian 13 with source links, and qubes.OpenURL's scheme check is linked; the trade-off line is left to #6, which states it; one fold of the unpatched container run and one of the "--" checks.

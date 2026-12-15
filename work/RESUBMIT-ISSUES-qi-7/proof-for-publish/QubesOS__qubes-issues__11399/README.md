@@ -9,7 +9,7 @@ A qrexec call from a qube gets no answer if a signal kills its policy handler be
 Script: `run-11399-3.sh`. Output: `run-11399-3.raw.log`, unedited. Both are the files that ran. The log keeps the original names of the three throwaway qubes, created in the order caller, target, third qube. The issue renames them after these roles.
 
 1. Create the three app qubes and start the caller.
-2. Replace the `policy.Ask` service of the third qube with a script that only sleeps, and make that qube the caller's `guivm`, so that an ask call from the caller stays pending without a prompt.
+2. Give the third qube a `policy.Ask` service that only sleeps, and make that qube the caller's `guivm`. Calls from the caller that match an ask rule then wait without a prompt.
 3. Add an `ask` rule for `test.Ask` from the caller to the target.
 4. Wait 30 seconds and start a `test.Ask` call from the caller to the target, with a 60-second `timeout`.
 5. Five seconds later, list the children of the caller's qrexec-daemon once. The script looked up the PID of the daemon once, just before the call of step 4, and the log shows that PID in its step 4 line. Under step 5 the log prints the lookup as the issue gives it, without running it again. Run at step 5, it finds the same process, because `pgrep -o` takes the oldest match and the handler is a younger fork with the same command line.

@@ -47,3 +47,7 @@ Line there: Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verificat
 - Claude Fable 5.2 (share 0.113, 22 messages) in EXP-U23-ver [st_01a272a4]; evidence: session-counts. Basis: judge-queue item EXP-U23-ver-04-backup-restore-tags (kind new-pr, lane EXP-U23-ver); planned body in this lane
 - Claude Opus 5.5 (share 1, 60 messages) in JQ-EXP-U23-ver [st_01a2735c]; evidence: session-counts. Basis: judge-queue item EXP-U23-ver-04-backup-restore-tags (kind new-pr, lane EXP-U23-ver); judge JQ-EXP-U23-ver edited and posted the final text
 
+
+## Check reruns of 15 Dec 2026
+
+Claude Opus 5.5 (this lane) ran the unit arms and the container run again on the final commit and its parent, to keep the complete logs (proof-for-publish/QubesOS__qubes-core-admin__1032-checks). The line already names Claude Opus 5.5 under verification.

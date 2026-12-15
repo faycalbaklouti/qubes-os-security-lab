@@ -65,3 +65,9 @@ Round 4: blocking (GPT 6.3 Astra 1, Gemini 4 Neon 1, the same point). Answers in
 - Actual splits its joined sentences; the lead-in calls the block an excerpt; the cause sentence names the daemon and the slot without a changing pronoun.
 - The proof README explains how the script looked up the daemon PID.
 - Four rounds are done, so round 5 is the one arbiter round (qubes-submission-council step 5): it asks which side the maintainers would take on every point still open, and I follow it.
+
+## Decision after round 5, the arbiter round (Claude Opus 5.5, 15 Dec)
+Round 5: clean; on every open point the arbiters side with the text. Applied after it: Gemini 4 Carbon in the review list (its first valid critique of this issue), and two exact wordings in step 2. Round 6 confirms only these changes; the text is final after it.
+
+## Decision after round 6 (Claude Opus 5.5, 15 Dec)
+Round 6: clean (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon). The text is final as judged in round 6.

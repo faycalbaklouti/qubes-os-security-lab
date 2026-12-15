@@ -144,3 +144,10 @@ empty answer and Opus 5.5 a routing sentence, both recorded as not done. In roun
 moved from `domain-pre-spawn` to `domain-pre-start` (Neon), and the effect on disposables is tested and stated
 (Opus). Neon's second call site (B2) is not taken, for the reason under "Trade-offs". Answers:
 /srv/lanes/council/RESUBMIT-w2a-PR1011/round-1/RESPONSES.md and round-2/RESPONSES.md.
+
+Rounds 3 to 6 (15 Dec, answered by Claude Opus 5.5): B stays. Round 3 (patch; GPT 6.3 Astra, Gemini 4 Neon,
+Claude Opus 5.5) blocked on two points of GPT 6.3 Astra, answered in the code and the message: the test became one
+test with sequential asserts and two more cases, the error message names only the netvm, and the message claims
+no more than the check does (round-3/RESPONSES.md). Rounds 4 and 5 (patch) were incomplete: both Gemini critics
+timed out, and GPT 6.3 Astra found no blocking point and chose B both times; only the commit message changed
+(round-4 and round-5 RESPONSES.md). Round 6 is the shape round on commit e5169248, tree 6ac87370.

@@ -54,3 +54,6 @@ Round 3: incomplete, one valid critique (GPT 6.3 Astra 2 blocking, both on the p
 - The proof README states the one package `rpm -V` checked, and says the script is the record of what ran, not a tool to reuse.
 - Body: "several minutes" in the summary; the denial-of-service sentence rests on the rejection the run shows; the run's timing is told as a run; one referent per pronoun.
 - Round 4 is the last regular round.
+
+## Decision after round 4, first attempt (Claude Opus 5.5, 15 Dec)
+Round 4 was incomplete (one valid critique, GPT 6.3 Astra 2 blocking); answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4-attempt-1/RESPONSES.md. The summary no longer claims a read order, the README describes the test file as invalid on purpose and warns before the invocation. Round 4 runs again on this text.

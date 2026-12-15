@@ -14,7 +14,7 @@ Each report has its own page:
 
 ## Where it ran
 
-One bare-metal Qubes OS 4.3.2 machine, 14 Dec 2026, Xen 4.19.6. KSM was off (`ksm_run=0`). Packages, from [traces/environment.txt](traces/environment.txt):
+One bare-metal Qubes OS 4.3.2 machine, 14 Dec 2026, Xen 4.19.6. KSM was off (`ksm_run=0`), and no claim on these pages depends on memory or timing. Packages, from [traces/environment.txt](traces/environment.txt):
 
 ```text
 qubes-core-dom0 4.3.53-1

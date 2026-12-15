@@ -1,22 +1,22 @@
-A running HVM keeps sending traffic through its old net qube after the user switches its net qube, even to none, if it uses the emulated network card.
+An HVM on its emulated network card keeps sending traffic through the old net qube after the user selects another net qube, or none, while it runs.
 
-Security grounds: a compromised HVM can keep sending its own traffic through the old net qube after the user moves it behind a VPN qube or cuts it off, while `qvm-prefs` shows the new setting. The problem affects running HVMs that still use the emulated network card, and switches made while they run. The reports describe Windows guests. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.55-1 and the [Linux reproducer marmarek described](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3649631895). Both switches succeeded. The guest sends one UDP packet per second, and after each switch the old net qube still received 19 of them in 20 seconds.
+Security grounds: a compromised HVM can keep sending its own traffic through the old net qube after the user selects another net qube or none, while `qvm-prefs` shows the new value. Only HVMs that still use the emulated card are affected, such as the Windows guests in the reports, with default settings otherwise. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.55-1 and the [Linux reproducer marmarek described](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3649631895). I switched the net qube of the running HVM to another net qube and then to none, and both `qvm-prefs` commands succeeded. The guest sent one UDP packet per second. After each switch the old net qube still received 19 of them in 20 seconds, and the other net qube received none.
 
-Changing the net qube moves the interface of the guest but leaves the interface of the stubdomain, which backs the emulated card, connected to the old net qube. The cause is [most likely in libxl](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3649631895). Until that is fixed, qubesd refuses the switch while the stubdomain has a network interface, as [proposed on QubesOS/qubes-issues#10459](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3746907171):
+The stubdomain backs the emulated card with its own network interface, and changing the net qube moves only the guest's interface. Until the toolstack can move the stubdomain's interface too, qubesd refuses the switch while that interface exists, as [proposed on QubesOS/qubes-issues#10459](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3746907171):
 
 ```
 $ qvm-prefs test-hvm netvm ''
 qvm-prefs: error: Cannot change netvm of test-hvm until it is shut down: its emulated network card would stay connected to the old netvm
 ```
 
-qubesd checks xenstore for a network interface of the stubdomain, because [the virtualization mode alone isn't enough](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3755129181). The Linux stubdomain removes that interface when the PV driver of the guest unplugs the emulated card, so such an HVM can still switch. Changing or resetting `default_netvm` fails before any qube is detached if an affected HVM uses the default. For a paused affected HVM, qubesd now refuses the switch at once instead of deferring it until the HVM resumes. I read this from the code.
+qubesd checks xenstore for a network interface of the stubdomain, because [the virtualization mode alone isn't enough](https://github.com/QubesOS/qubes-issues/issues/10459#issuecomment-3755129181). The Linux stubdomain removes that interface when the guest's PV driver unplugs the emulated card, so such an HVM can still switch. qubesd also refuses to change or reset `default_netvm`, before it detaches any qube, while an HVM on its emulated card runs or is paused on the default net qube. From the code, qubesd should now refuse the switch at once for a paused HVM, where it used to wait until the HVM was unpaused.
 
-With a package built from `release4.3` plus this change, qubesd refused both switches of the affected HVM, and the change and the reset of `default_netvm`. Running PV and PVH qubes, an HVM with PV networking and the halted affected HVM could still switch. The two new unit tests fail without the change and pass with it. Qubes OS 4.3 is affected, and the commit cherry-picks onto that branch without conflict. I didn't run a paused HVM or a Windows guest. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/README.md) has the scripts, the logs and the tcpdump output of every capture.
+With a package built from `release4.3` plus this change, qubesd refused both switches of the running HVM. It also refused to change or reset `default_netvm`. I could still switch running PV and PVH qubes and an HVM with the PV network driver, and the HVM itself after it was shut down. The two new unit tests failed without the change and passed with it. Qubes OS 4.3 is affected, and the commit cherry-picks onto `release4.3` without conflict. I didn't test a Windows guest. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/README.md) has the logs and the tcpdump output, and [the record of the checks](PROOF_URL) has the complete output of the unit tests and the container run.
 
 <details>
-<summary>Unmodified 4.3.55-1: every switch succeeds, and the traffic stays with the old net qube</summary>
+<summary>Unmodified 4.3.55-1: the switches succeed, and the running HVM keeps using the old net qube</summary>
 
-Each log was made in dom0 by [the test script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/scripts/s1029.sh), started from [the run script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/scripts/chainA2.sh), which also swapped the packages, as [its log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/chainA2.log) shows. Each qube sends one UDP packet per second. A count is the number of its packets that tcpdump saw arriving in a net qube during the capture, and the tcpdump output of every capture is in the test record. The test record says the package is 4.3.55-1 from `current-testing`. The run log shows `rpm -K` reporting its signature as OK. These two logs are [repro-stock](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-repro-stock/dom0.log) (`bash s1029.sh repro stock`) and [default-stock](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-default-stock/dom0.log) (`PARTS="2" bash s1029.sh default stock`). The qubes were set up by `bash s1029.sh setup x` ([its log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-setup-x/dom0.log)).
+I ran [the test script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/scripts/s1029.sh) in dom0 from [the run script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/scripts/chainA2.sh), which also swapped the packages, as [its log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/chainA2.log) shows. Each qube sends one UDP packet per second. A count is the number of its packets that tcpdump saw arriving in a net qube during the capture, and the tcpdump output of every capture is in the test record. The package is 4.3.55-1 from `current-testing`. The run log shows `rpm -K` reporting its signature as OK. These two logs are [repro-stock](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-repro-stock/dom0.log) (`bash s1029.sh repro stock`) and [default-stock](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-default-stock/dom0.log) (`PARTS="2" bash s1029.sh default stock`). The qubes were set up by `bash s1029.sh setup x` ([its log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-setup-x/dom0.log)).
 
 ```
 == repro-stock start 2026-12-14T19:37:46Z host=dom0 boot_id=ad2c0b25-3d68-41b2-aed9-295fd7370e9e
@@ -139,7 +139,7 @@ installed net.py sha256 acc94d96324dba11fdf2259cf05b152760d4dfe29899cecb22df7509
 <details>
 <summary>With this change: both switches and both default_netvm operations are refused, and the halted HVM still switches</summary>
 
-[repro-fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-repro-fix/dom0.log) (`bash s1029.sh repro fix`) and [default-fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-default-fix/dom0.log) (`PARTS="1 2 3" bash s1029.sh default fix`). The package is the 4.3 branch (4.3.55) plus this change. It was built with `rpmbuild` from the spec file of the repository, as the [build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/build-rpm.log) shows. It was built from the commit as it was before its last edit, which changed one line of a unit test and one sentence of the commit message. The two files outside the tests are identical in both ([comparison](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/tested-tree-vs-final.txt)). A paused HVM wasn't run. The new check comes before the part of the handler that defers a change for a paused qube.
+These logs are [repro-fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-repro-fix/dom0.log) (`bash s1029.sh repro fix`) and [default-fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-default-fix/dom0.log) (`PARTS="1 2 3" bash s1029.sh default fix`). The package is the 4.3 branch (4.3.55) plus this change. It was built with `rpmbuild` from the spec file of the repository, as the [build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/build-rpm.log) shows. It was built from the commit as it was before its last edit, which changed one line of a unit test and one sentence of the commit message. The two files outside the tests are identical in both ([comparison](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/tested-tree-vs-final.txt)). I didn't run a paused HVM. The new check comes before the part of the handler that defers a change for a paused qube.
 
 ```
 == repro-fix start 2026-12-14T19:47:51Z host=dom0 boot_id=ad2c0b25-3d68-41b2-aed9-295fd7370e9e
@@ -285,9 +285,9 @@ qubes-prefs: error: Cannot change netvm of test-hvm until it is shut down: its e
 </details>
 
 <details>
-<summary>With this change: running PV, PVH and PV-driver HVM qubes still switch</summary>
+<summary>With this change: running PV and PVH qubes and an HVM with the PV network driver still switch</summary>
 
-[regress-fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-regress-fix/dom0.log) (`bash s1029.sh regress fix`). The stubdomain of the HVM with the PV network driver has no interface left, so its switch goes through. The MiniOS stubdomain wasn't tested.
+This log is [regress-fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-regress-fix/dom0.log) (`bash s1029.sh regress fix`). The stubdomain of the HVM with the PV network driver had no interface left, so its switch went through. I didn't test the MiniOS stubdomain.
 
 ```
 == regress-fix start 2026-12-14T19:52:29Z host=dom0 boot_id=ad2c0b25-3d68-41b2-aed9-295fd7370e9e
@@ -370,9 +370,9 @@ installed net.py sha256 a45086768043b8109a929ca0e8f6a788806e74eee694e0d78e97ffc4
 </details>
 
 <details>
-<summary>After 4.3.55-1 is installed again: every switch succeeds, and the traffic stays with the old net qube</summary>
+<summary>After 4.3.55-1 is installed again: the switches succeed, and the running HVM keeps using the old net qube</summary>
 
-[repro-revert](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-repro-revert/dom0.log) (`bash s1029.sh repro revert`) and [default-revert](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-default-revert/dom0.log) (`PARTS="2" bash s1029.sh default revert`).
+These logs are [repro-revert](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-repro-revert/dom0.log) (`bash s1029.sh repro revert`) and [default-revert](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/logs/run2/s1029-default-revert/dom0.log) (`PARTS="2" bash s1029.sh default revert`).
 
 ```
 == repro-revert start 2026-12-14T20:04:18Z host=dom0 boot_id=ad2c0b25-3d68-41b2-aed9-295fd7370e9e
@@ -495,7 +495,7 @@ installed net.py sha256 acc94d96324dba11fdf2259cf05b152760d4dfe29899cecb22df7509
 <details>
 <summary>Unit tests</summary>
 
-[checks/unit-arms.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/unit-arms.txt), made by [arms.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/scripts/arms.sh). `arm1` is the base with only the new tests added, `arm2` is this commit, and `arm3` is this commit with `qubes/app.py` and `qubes/vm/mix/net.py` reverted. The four `TC_80_QubesInitialPools` tests fail in all three, because the container has no loop devices. The script prints only the last six matching lines of each arm, so arms 1 and 3 show five of their six failing ids. The complete failing ids of each arm, from the files that the script wrote next to it, follow the file. Those per-arm files are not in the test record.
+I ran the tests of the changed modules three times in a Fedora 41 container with [arms.sh](PROOF_BASE/scripts/arms.sh). `arm1` is the parent with only the two new tests added, `arm2` is this commit, and `arm3` is this commit with `qubes/app.py` and `qubes/vm/mix/net.py` reverted. The output of the script, [arms.txt](PROOF_BASE/unit-arms/arms.txt), is below. [The record of these checks](PROOF_URL) has the complete log of each run. The four `TC_80_QubesInitialPools` tests fail in all three runs, and on the parent in the full run, because the container can't run these pool tests.
 
 ```
 base 54618967645f712a6cab3f412b29584d8a2a75d1
@@ -504,55 +504,58 @@ test files: qubes/tests/app.py qubes/tests/vm/mix/net.py
 non-test files: qubes/app.py qubes/vm/mix/net.py
 arm1 tree 13994ec52774642199febf35c43ea35aa4ba1288
 arm3 tree 13994ec52774642199febf35c43ea35aa4ba1288
-== arm1 (6be6b3ad92fd4e9ca0b8deb2aa91f31827d0762f): ./run-tests qubes/tests/vm/mix/net.py qubes/tests/app.py -q -p no:cacheprovider
+== arm1 (d8fbc52e6c397374abfc516183c1b547fbd4857a): ./run-tests qubes/tests/vm/mix/net.py qubes/tests/app.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-6 failed, 67 passed, 3 skipped, 3 warnings in 8.16s
+6 failed, 67 passed, 3 skipped, 3 warnings in 4.52s
 failed-or-error ids: 6
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
 FAILED qubes/tests/app.py::TC_90_Qubes::test_210_default_netvm_change_emulated_nic
-6 failed, 67 passed, 3 skipped, 3 warnings in 8.16s
+6 failed, 67 passed, 3 skipped, 3 warnings in 4.52s
 == arm2 (bb91b99fe13b995c6ddff41e3ebbc2a924550fec): ./run-tests qubes/tests/vm/mix/net.py qubes/tests/app.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-4 failed, 69 passed, 3 skipped, 3 warnings in 6.65s
+4 failed, 69 passed, 3 skipped, 3 warnings in 4.44s
 failed-or-error ids: 4
-losetup: /tmp/tmp.DP8PXaSxo9: failed to set up loop device: No such file or directory
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
-4 failed, 69 passed, 3 skipped, 3 warnings in 6.65s
-== arm3 (e69d370134f819aceb91dad94b17c6fe779de860): ./run-tests qubes/tests/vm/mix/net.py qubes/tests/app.py -q -p no:cacheprovider
+4 failed, 69 passed, 3 skipped, 3 warnings in 4.44s
+== arm3 (df7271d6a666f6a381a3e7a0e08e40574e4c0d64): ./run-tests qubes/tests/vm/mix/net.py qubes/tests/app.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-6 failed, 67 passed, 3 skipped, 3 warnings in 7.77s
+6 failed, 67 passed, 3 skipped, 3 warnings in 4.46s
 failed-or-error ids: 6
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
 FAILED qubes/tests/app.py::TC_90_Qubes::test_210_default_netvm_change_emulated_nic
-6 failed, 67 passed, 3 skipped, 3 warnings in 7.77s
+6 failed, 67 passed, 3 skipped, 3 warnings in 4.46s
 ```
 
+The script prints only the last six matching lines of each run, so its lists for `arm1` and `arm3` miss `test_147_netvm_change_emulated_nic`. The failing tests of [arm1](PROOF_BASE/unit-arms/arm1/failed-ids.txt), [arm2](PROOF_BASE/unit-arms/arm2/failed-ids.txt) and [arm3](PROOF_BASE/unit-arms/arm3/failed-ids.txt) are complete:
+
 ```
-arm1
+arm1:
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
 FAILED qubes/tests/app.py::TC_90_Qubes::test_210_default_netvm_change_emulated_nic
 FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_147_netvm_change_emulated_nic
-arm2
+
+arm2:
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
-arm3
+
+arm3:
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
@@ -564,9 +567,9 @@ FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_147_netvm_change_emulat
 </details>
 
 <details>
-<summary>Tests and lint in a Fedora 41 container, on this commit and on main</summary>
+<summary>Tests and lint in a Fedora 41 container, on this commit and on its parent</summary>
 
-I ran these commands on this commit and on `main` 54618967 with [the container script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/scripts/ci-run.sh). The test record has the [versions](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-head/versions.txt), the [environment of this commit](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-head/env.txt) and the [environment of main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-main/env.txt).
+I ran the commands of the CI jobs of the repository on this commit and on its parent, `main` 54618967, with [ci-run.sh](PROOF_BASE/scripts/ci-run.sh). [The record of these checks](PROOF_URL) has the complete logs, the versions and the environment of both runs.
 
 ```
 QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/opt/qubes-core-qrexec ./run-tests -q -p no:cacheprovider
@@ -575,7 +578,7 @@ mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/
 black -l80 --diff --check --extend-exclude artifacts/ qubes
 ```
 
-Exit codes and last lines on this commit, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-head/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-head/summary-line.txt):
+Exit codes and last lines on this commit, from [exit-codes.txt](PROOF_BASE/tests-and-lint/this-commit/exit-codes.txt) and the logs of [the test suite](PROOF_BASE/tests-and-lint/this-commit/tests.log), [pylint](PROOF_BASE/tests-and-lint/this-commit/pylint.log), [mypy](PROOF_BASE/tests-and-lint/this-commit/mypy.log) and [black](PROOF_BASE/tests-and-lint/this-commit/black.log):
 
 ```
 TESTS exit=1
@@ -583,7 +586,7 @@ PYLINT exit=0
 MYPY exit=0
 BLACK exit=0
 podman exit=0
-14 failed, 1074 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 322.94s (0:05:22)
+19 failed, 1069 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 193.49s (0:03:13)
 ------------------------------------
 Your code has been rated at 10.00/10
 
@@ -592,7 +595,7 @@ All done! ✨ 🍰 ✨
 134 files would be left unchanged.
 ```
 
-On `main` 54618967, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-main/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-main/summary-line.txt):
+On the parent, from [exit-codes.txt](PROOF_BASE/tests-and-lint/parent/exit-codes.txt) and [the log of the test suite](PROOF_BASE/tests-and-lint/parent/tests.log):
 
 ```
 TESTS exit=1
@@ -600,10 +603,10 @@ PYLINT exit=0
 MYPY exit=0
 BLACK exit=0
 podman exit=0
-14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 367.94s (0:06:07)
+19 failed, 1067 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 193.58s (0:03:13)
 ```
 
-The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on both trees, byte for byte, in [the list for this commit](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-head/failed-ids.txt) and [the list for main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cafd141346b528083e7e7a6fbba526a71ab3a654/proofs/QubesOS__qubes-core-admin__1029-r2/checks/ci-main/failed-ids.txt). The test record keeps the exit codes, the last lines and the failing ids of each run. The complete output of the test-suite runs wasn't kept.
+The same 55 tests fail or error on both trees. Their ids are the same, byte for byte, in [the list for this commit](PROOF_BASE/tests-and-lint/this-commit/failed-ids.txt) and [the list for the parent](PROOF_BASE/tests-and-lint/parent/failed-ids.txt). Most of them are storage and pool tests that the container can't run. The four `rpc_import` tests and `test_264_kernelopts_common_gpu` passed in an earlier run of the same container image on another host. That run's [list of failing tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt) doesn't have them, so their result depends on the host.
 
 ```
 ERROR qubes/tests/storage_reflink.py::TC_00_ReflinkOnBtrfs::test_000_copy_file
@@ -646,6 +649,10 @@ FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_a
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_00_import
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_01_import_with_size
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_02_import_not_enough_data
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_03_import_too_much_data
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_001_snapshot_volume
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_005_appvm_volumes
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_006_template_volumes
@@ -656,6 +663,7 @@ FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_101_remove_stale_
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_110_remove_stale_precache_stale
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_111_remove_stale_precache_stale_orphan
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_120_private_snapshots_disabled
+FAILED qubes/tests/vm/qubesvm.py::TC_90_QubesVM::test_264_kernelopts_common_gpu
 ```
 
 </details>

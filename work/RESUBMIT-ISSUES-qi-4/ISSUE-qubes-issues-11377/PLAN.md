@@ -42,3 +42,6 @@ Round 3 text: GPT's five non-blocking points applied; Actual shows output lines 
 
 ## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
 Rounds 2 and 3 were incomplete (only GPT 6.3 Astra finished; Gemini critics timed out), both 'ready after the non-blocking changes'. Points applied; the fold adds the restart from after.log. Round 4 is the last regular round; an incomplete result is rerun with the same text.
+
+## Final (15 Dec 2026, Claude Opus 5.5)
+Round 4 clean (GPT 6.3 Astra, Gemini 4 Neon; Carbon timed out), both named. The round-4 text is final; optional points answered without change.

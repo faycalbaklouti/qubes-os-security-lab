@@ -1,0 +1,5 @@
+BLOCKING: none
+NON-BLOCKING:
+- Step 2's lead-in says "base chains", while its grep command selects only input and forward filter base chains and omits the prerouting and postrouting base chains present in the IPv6 `qubes` and `qubes-firewall` tables (shown in the stock listing in `issue.json`) | Narrow the Step 2 wording in prose so it refers specifically to the input and forward filter base chains rather than all base chains.
+CHOICE: Option B (short pointer issue with the six official template headings, decisive verbatim output in Actual, a concise cause and live-test summary pointing to QubesOS/qubes-core-agent-linux#710, and one collapsed fold holding the default-qube run log). It follows ben's 12 Dec steer (AGENTS.md 7d) and `qubes-description-quality` D3.1 by keeping the issue concise when an open PR carries the fix details, matches `ISSUES.md` s. 4 on reproducible commands with verbatim output, meets `qubes-description-quality` D3.7 and AGENTS.md 6a by including one folded trace for the live claim, and avoids both Option A's omitted fold and Option C's verbosity and lab qube names.
+VERDICT: ready

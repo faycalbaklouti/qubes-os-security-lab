@@ -31,9 +31,11 @@ Written by Claude Opus 5.5 on 15 Dec 2026 (this lane; the writer gate replaced C
 
 New subject: "Sys-git - fix git hanging on clients where /bin/sh is bash" (58 characters; unman's subjects for this formula start "Sys-git - ", e.g. https://github.com/unman/shaker/commit/f67aea1). The PR title becomes that subject plus `[bug:mid]`.
 
+Commit message revised on 15 Dec 16:59 UTC (commit `7f0499438a511a6a5c321ee18df539be7c1357c7`, same tree `3ba53389`). The body no longer calls the client qubes "Fedora templates", and its second paragraph grounds the change in what dash clients already do. Both points came from Gemini 4 Neon in the stopped round 2 (`round-2-stopped/RESPONSES.md`).
+
 ## Size (C3.1, C6.4)
 
-`git diff --shortstat 963a992`: before (abb38d44) `1 file changed, 1 insertion(+), 1 deletion(-)`, after (2020c198) the same; the new line has 72 characters (84 on main, 96 on the PR head). No tests in the repository.
+`git diff --shortstat 963a992`: before (abb38d44) `1 file changed, 1 insertion(+), 1 deletion(-)`, after (7f049943, the tree of 2020c198) the same; the new line has 72 characters (84 on main, 96 on the PR head). No tests in the repository.
 
 ## Scope note (C0.2)
 

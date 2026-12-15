@@ -121,6 +121,7 @@ stop_helper() {
 meta() {
     echo "bytes $(stat -c %s "$store") source $(head -c 40 "$store.source")"
     if [[ -f $store.image ]]; then stat -c 'image size %s' "$store.image"; fi
+    stat -c '%n %U:%G %a' "$store"*
     tr '\n' ' ' < "$store.metadata"
     echo
 }
@@ -172,6 +173,8 @@ start_app "$dest_vm"
 swapped=yes
 draft
 echo "Stock GUI text paste"
+rm -f "$store.metadata"
+echo "Removed $store.metadata, so the Log Viewer copy creates it"
 viewer_copy text43 log
 paste text43 'l2e log line 1'
 qvm-shutdown --wait "$dest_vm"

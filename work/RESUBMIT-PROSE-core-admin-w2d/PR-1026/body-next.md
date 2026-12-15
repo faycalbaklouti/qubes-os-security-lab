@@ -1,14 +1,18 @@
-A paranoid mode restore stops with an error and restores nothing when a qube in the backup has a template that is neither in the backup nor on the system. `--ignore-missing` and `--skip-broken` don't help, because the restore fails before it looks at them. It prints "Failed to access 'default_template' property", or names `default_dispvm` for a named disposable. This happens, for example, when you restore a backup of app qubes on a new installation whose templates have other names.
+A paranoid mode restore restores nothing when a qube's template is missing from both the backup and the system. `--ignore-missing` and `--skip-broken` don't help. The restore prints "Failed to access 'default_template' property", or names `default_dispvm` for a named disposable.
 
-To replace a missing template, the restore reads the global default, and `85-admin-backup-restore.policy` refuses that read to the restore disposable, which ends the restore. The two new rules allow reading `default_template` and `default_dispvm` on dom0. The restore disposable can already list every qube, so the reads only tell it which ones are the defaults.
+To find a replacement, the restore disposable reads the global default before it looks at either option, and the policy denies that read. The two new rules allow reading `default_template` and `default_dispvm` on dom0. The disposable can already list every qube, so these reads only tell it which ones, if any, are the defaults.
 
-With the `default_dispvm` rule, the restore no longer stops when a named disposable's disposable template is missing. The named disposable is skipped, because the policy doesn't allow creating disposables, and the rest of the backup is restored.
+With the `default_dispvm` rule, the restore no longer stops when a named disposable's disposable template is missing. It still doesn't restore that named disposable: `--skip-broken` skips it, and with `--ignore-missing` the policy refuses to create it. The rest of the backup is restored.
 
-I tested the two rules on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with the two rules, and stock again. With the rules, restores with either option finished, and `--ignore-missing` put the qube on the default template. Stock failed with the reported error. Restores that need no replacement worked with both packages, and so did a normal restore in dom0. A qube tagged like the restore disposable still can't read other global properties, such as `default_netvm` and `clockvm`. The new integration test passed with the rules and failed in both stock runs. It adds one paranoid restore per tested template. The test covers the missing template, and I checked the missing disposable template only in the live runs. The logs of every run are in the [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/README.md), and the files named in the folds are in [its folder](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy).
+I tested the two rules on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with the two rules, and stock again. With the rules, `--ignore-missing` put the qube with the missing template on the default template, and `--skip-broken` left it out and restored the rest. Stock failed with the reported error. Restores that need no replacement worked with both packages, and so did a normal restore in dom0. The policy still denied reads of `default_netvm` and `clockvm` from a qube tagged like the restore disposable. The new integration test, which also compares the restored private volume, passed with the rules and failed in both stock runs. It adds one paranoid restore per tested template. The test covers the missing template, and I checked the missing disposable template only in the live runs. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/README.md) has the logs of every run.
 
-Qubes OS 4.3 is affected. The policy commit cherry-picks cleanly onto `release4.3`. The test is a separate commit, because the test helper there can't pass options on to the restore.
+Qubes OS 4.3 is affected. The policy commit cherry-picks cleanly onto `release4.3`, but the test commit doesn't, because the test helper there can't pass options on to the restore.
 
 <details><summary>Before: stock qubes-core-dom0 4.3.53 (probe calls, the two restores of bk-m1, two regression checks)</summary>
+
+Raw log: [live/02-stock.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/live/02-stock.log)
+
+In these logs the `run` helper prints each command without its quotes: the `grep` pattern is quoted in [scripts/26-cases.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/scripts/26-cases.sh). The probe lines print `qrexec-client-vm exit` after a bare `echo`, so that number is always 0 and says nothing about the call. The response and the policy daemon's journal lines show which calls were refused. The same holds in the After and "Stock package again" folds, and for the `grep` in the named disposable fold ([scripts/26-dispvm-cases.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/scripts/26-dispvm-cases.sh)).
 
 ```
 === RUN: stock (qubes-core-dom0-4.3.53-1.fc41.noarch) ===
@@ -106,7 +110,7 @@ probe|AppVM|Running|fedora-44-xfce
 ### $ journalctl -u qubes-qrexec-policy-daemon --since '2026-12-14 15:59:25' | grep denied
 2026-12-14T16:02:22+00:00 dom0 qrexec-policy-daemon[2819]: qrexec: admin.property.Get+default_template: disp-backup-restore -> dom0: denied: no matching rule found
 ### denied lines: 1
-(cases 3 and 4 are not shown here: the named disposable on a system without a default disposable template; the next fold has it on a system with one, and the full log has all cases)
+(cases 3 and 4 are not shown here: the named disposable on a system without a default disposable template; the fold "Named disposable with a missing disposable template, on a system that has a default one" has it on a system with one, and the full log has all cases)
 --- Keep 1: backup bk-k (every template exists), paranoid mode ---
 ### 2026-12-14T16:13:58Z $ timeout 1500 qvm-backup-restore --verbose --paranoid-mode --auto-close -d backup-store --passphrase-file /root/proof/pass /home/user/bk-k/qubes-backup-2026-12-14T155509
 2026-12-14 16:13:58,503 [MainProcess dispvm.run:284] app: Starting restore process in a DisposableVM...
@@ -182,6 +186,8 @@ probe|AppVM|Running|fedora-44-xfce
 </details>
 
 <details><summary>After: qubes-core-dom0 4.3.53 rebuilt with the two rules (package swap, the same steps, swap back)</summary>
+
+Raw log: [live/03-rebuilt.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/live/03-rebuilt.log)
 
 ```
 === INSTALL THE REBUILT PACKAGE ===
@@ -357,7 +363,7 @@ probe|AppVM|Running|fedora-44-xfce
 ### denied lines: 0
 ### 2026-12-14T16:36:01Z $ qvm-remove -f keep
 ### exit=0
-(cases 3 and 4 are not shown here: the named disposable on a system without a default disposable template; the next fold has it on a system with one, and the full log has all cases)
+(cases 3 and 4 are not shown here: the named disposable on a system without a default disposable template; the fold "Named disposable with a missing disposable template, on a system that has a default one" has it on a system with one, and the full log has all cases)
 --- Keep 1: backup bk-k (every template exists), paranoid mode ---
 ### 2026-12-14T16:44:19Z $ timeout 1500 qvm-backup-restore --verbose --paranoid-mode --auto-close -d backup-store --passphrase-file /root/proof/pass /home/user/bk-k/qubes-backup-2026-12-14T155509
 2026-12-14 16:44:19,877 [MainProcess dispvm.run:284] app: Starting restore process in a DisposableVM...
@@ -459,6 +465,8 @@ fa23a879509022a45dc42c176240feba84ff47f0d04d98136e69a10a665c5315  /usr/lib/pytho
 
 <details><summary>Stock package again</summary>
 
+Raw log: [live/04-stock-again.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/live/04-stock-again.log)
+
 ```
 === RUN: stock-again (qubes-core-dom0-4.3.53-1.fc41.noarch) ===
 ### 2026-12-14T16:47:40Z $ grep -n -E admin.property.Get|Allow checking /etc/qubes/policy.d/85-admin-backup-restore.policy
@@ -548,6 +556,8 @@ probe|AppVM|Running|fedora-44-xfce
 </details>
 
 <details><summary>Named disposable with a missing disposable template, on a system that has a default one: stock, rebuilt, stock again</summary>
+
+Raw logs: [live-dispvm/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/live-dispvm)
 
 ```
 === RUN: stock (qubes-core-dom0-4.3.53-1.fc41.noarch) ===
@@ -708,6 +718,8 @@ backup-store|AppVM|Running|fedora-44-xfce
 
 <details><summary>Integration test test_020_restore_missing_template: stock, rebuilt, stock again</summary>
 
+Raw logs: [integ/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/integ)
+
 ```
 === INTEGRATION TEST, RUN: r2-stock (qubes-core-dom0-4.3.53-1.fc41.noarch) ===
 ### 2026-12-14T19:58:02Z $ grep -c admin.property.Get /etc/qubes/policy.d/85-admin-backup-restore.policy
@@ -862,7 +874,9 @@ active
 
 </details>
 
-<details><summary>black, pylint, mypy and four unit test modules on main, on the policy commit alone and on both commits</summary>
+<details><summary>black, pylint, mypy and four unit test modules in a Fedora 41 container, on main, on the policy commit alone and on both commits</summary>
+
+Raw logs: [unit/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/unit)
 
 ```
 ### 2026-12-14T18:10:51Z main: commit a9419362d5b9acfb72f855c8037f8d7323180505 tree 34616caaf50120896f5007a10897cebe09fd6af0

@@ -1,0 +1,10 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Step 2's revised second sentence ("Calls that match an `ask` rule then wait without a prompt:") drops the explicit caller scope from round 5 (minor T2 thematic link and T7 scope precision, since setting `guivm` affects only the caller's calls, not other qubes' calls), though the preceding clause and the `qvm-prefs` command directly below make the scope clear in context | Optionally qualify the subject of that sentence in words so it explicitly refers to calls from the caller; not required before posting.
+- The proof link under Additional information still contains the `TRACKER_SHA` placeholder token (`CONTEXT-ALL.md` rule 6), and step 2 of the companion context file `README.md` still uses the round-5 wording ("Replace ... ask call") rather than matching the updated issue step 2 | Have the publishing judge substitute `TRACKER_SHA` with the tracker commit hash after publishing `proofs/QubesOS__qubes-issues__11399`, and optionally align step 2 of the proof README with the issue's revised step 2 before publishing.
+- `style-check` exits 0 with two pre-existing explained warnings: the `qrexec-daemon:` title prefix (`ISSUES.md` s.3; fixed by the lane brief and already flagged for the orchestrator) and `S6` length on the required one-line `Models used:` disclosure | No change to the body; keep the title note in the lane summary for the orchestrator.
+
+CHOICE: Revised Option A from `PLAN.md` (short issue body pointing to `QubesOS/qubes-core-qrexec#256`, with the six-line decisive stock excerpt visible under Actual behavior and the full stock run folded under Additional information), because it matches ben-grande's 12 Dec preference to keep detailed fix explanation in the PR (`AGENTS.md` 7d), aligns with `ISSUES.md` s.2 and s.4 (reproducible commands plus verbatim output under Actual, without duplicating the PR's fixed-build output as Option C would or hiding the decisive lines as Option B would), and satisfies `qubes-description-quality` D3.7 and `AGENTS.md` 6a.
+
+VERDICT: ready

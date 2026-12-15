@@ -1,0 +1,1 @@
+I read this as a round 7 review of three advisories - I’ll check the revisions against the cited evidence and writing rules. I’ll stop right away when I’ve assessed every round 6 point and can give the four requested sections.

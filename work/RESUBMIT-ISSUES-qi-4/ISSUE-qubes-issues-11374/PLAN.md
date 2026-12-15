@@ -48,3 +48,6 @@ Round 3 was clean; its non-blocking points found that run.log keeps only the tai
 
 ## Arbiter round (15 Dec 2026, Claude Opus 5.5)
 Round 4 was clean with Gemini 4 Carbon valid for the first time; the model line adds it, and two non-blocking wording points are applied. The arbiter round confirms the final bytes (diff in COUNCIL round-4/diff-to-arbiter.txt).
+
+## Final (15 Dec 2026, Claude Opus 5.5)
+The arbiter round (round 5) is clean with GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, all named. Its text is final.

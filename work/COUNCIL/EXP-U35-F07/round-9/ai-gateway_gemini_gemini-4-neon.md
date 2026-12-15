@@ -1,0 +1,8 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- D0 W4/T7 conditionality on the `map_fixed` impact sentence in paragraph 2 (`"virgl_renderer_resource_map_fixed() maps it over VMM memory past the space reserved for the blob."`): unlike the preceding `unmap` sentence (`"can then unmap whatever the VMM has mapped after the buffer"`) and upstream `9368c896` (`!1637`, `"if contiguous bytes after the mapping happen to be mapped, they could be unmapped as well"`), this states overwriting VMM memory unconditionally even when the address range past the reserved slot is unmapped | Qualify the `map_fixed` sentence conditionally in the same way as the preceding `unmap` sentence, stating that it maps past the space reserved for the blob and can overwrite whatever VMM memory is mapped there.
+
+CHOICE: Option B (place the `ALIGN_POT(obj->base.size, getpagesize()) != blob_size` check in `amdgpu_renderer_get_blob()` and call `amdgpu_renderer_free_object()` before returning `-EINVAL`). Maintainers placed this check per renderer with `ALIGN_POT` in `bb8b2532` (!1124), `0a13497d` (!1130, suggested by Rob Clark), and `f6052597` (!1541) rather than changing the common `resource_map` interface (Option D); `virgl_context.h:104-106` documents `get_blob` as a one-time operation rather than requiring reinsertion into `blob_table` (Option C); and freeing the already-removed object avoids the guest-triggerable `amdgpu_object` and GEM BO leak seen under LeakSanitizer on Option A, matching the `amdgpu` maintainer's leak-cleanup direction in `7251c124` (!1409) and `1b4259cc` (!1637) while keeping the diff to one 11-line hunk.
+
+VERDICT: ready

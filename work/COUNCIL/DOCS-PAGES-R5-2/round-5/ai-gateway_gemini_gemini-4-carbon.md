@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-PAGES-R5-2/round-5/PROMPT.md`, load any required skills and inspect all referenced artifacts, then produce the exact review sections requested. I'll stop when the complete review matching `PROMPT.md`'s format is delivered.

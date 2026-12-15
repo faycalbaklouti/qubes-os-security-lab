@@ -54,9 +54,8 @@ Non-blocking:
 - N4, repeated "this change" and the cherry-pick sentence. Accepted: the text names the guards or the commit,
   and the release sentence uses "will conflict". "needs a small manual fix", which FACTS.md doesn't support,
   is gone.
-- N5, the `live/*.log` names in the cut markers. Accepted: "The logs of every run are in the [test
-  record](...), and the files named in the folds are in [its folder](...)", with the folder as a link that
-  works from the PR.
+- N5, the `live/*.log` names in the cut markers. Accepted: each fold now starts with a link to the raw log its
+  markers name ("Raw log: [live/02-stock.log](...)" and so on), which works from the PR.
 
 CHOICE: B, as planned.
 
@@ -67,8 +66,10 @@ CHOICE: B, as planned.
   the Admin API."), the one check covered only by a unit test ("Only dom0 may add `created-by-*` tags, and that
   check doesn't change. The existing `test_000_tags_permission` covers it, but I didn't test it live."), the
   active lead sentence, and "policy rules ... still apply to them" instead of "match as before".
-- "full logs" is now "The logs of every run are in the [test record](...), and the files named in the folds
-  are in [its folder](...)": the published logs shorten a few lines of test-system bookkeeping.
+- "full logs" is now "The [test record](...) has the logs of every run.": the published logs shorten a few lines
+  of test-system bookkeeping. Each fold starts with a direct link to its raw log at 36a89112 (Gemini 4 Carbon on
+  the plan round, and GPT 6.3 Astra on #1026, asked for links that work from the PR), which also answers N5.
+- The unit fold says "in a Fedora 41 container", as the proof README's section on unit tests says.
 
 - The 8 traceback blocks (256 lines) cut from the folds are back, from the published logs. They show the failing
   call path. 25 application-menu markers stay: both together exceed GitHub's 65,536-character limit.

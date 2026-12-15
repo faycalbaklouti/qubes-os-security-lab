@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and inspect all referenced artifacts and repository files before producing the required review sections. I'll stop when the review is complete and my final message contains only the requested sections.

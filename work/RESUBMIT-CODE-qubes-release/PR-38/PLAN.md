@@ -75,4 +75,4 @@ devel_key=gpg-pubkey-1cbe626c-6942a63f
 systemd-run --on-active=5min sh -c "for k in $remove_keys \$(rpm -q --quiet qubes-repo-devel || echo $devel_key); do rpm -q --quiet \$k && rpm -e \$k; done; rpm --import $import_keys"
 ```
 
-Issue line: bare `QubesOS/qubes-issues#11404`. Keep `9f30ddd4`. Subject: "Remove devel and community templates keys from rpmdb"; the body says why the keys are in rpmdb, why dom0 needs neither, when the devel key stays, and why removal is key by key. Verification as in RESPONSES.md (GPT B2, Neon NB4).
+Issue line: bare `QubesOS/qubes-issues#11404`. Keep `9f30ddd4`. Added while writing the code: the R4.2 community templates key `6d5c71b3`, which the list was missing next to the R3 and R4 ones (DECISION.md, "The R4.2 community templates key"). Subject: "Remove devel and community templates keys from rpmdb"; the body says why the keys are in rpmdb, why dom0 needs neither, when the devel key stays, and why removal is key by key. Verification as in RESPONSES.md (GPT B2, Neon NB4).

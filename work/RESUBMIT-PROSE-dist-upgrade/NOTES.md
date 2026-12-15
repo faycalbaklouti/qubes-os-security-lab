@@ -27,3 +27,14 @@ Where things ran: this lane's agent on <lab-host> (boot_id f5499e3c-8777-430a-b1
 - S6 on the `Models used:` line: kept. The line has to name every step in one line (D2.1 item 5).
 - INFO W7 "It counts two storage setups": the antecedent is QSB-078, the subject of the previous sentence (W7 allows `It` there).
 - INFO S3 "is not affected", "is still imported": the subject is the topic of the sentence (S3 allows that passive).
+
+
+## Final text (revision 6, council round 5 clean)
+
+skills loaded: qubes-description-quality, qubes-code-quality, clear-human-communication, qubes-submission-council (re-read for the arbiter rule) 2026-12-15T16:55Z
+
+- body.md: 63,958 characters (limit 65,536), 11 folds, 29 tracker links at 66aa8232, all resolving; sha256 49a5934af621bf900bee2de4ef657cd6902c458c28ee7b10492863faf8d4d336.
+- style-check (PR-26/style-check-round-5-input.txt): 0 failures. WARN S6 on the `Models used:` line: kept, the line names every step in one line (D2.1 item 5). INFO S3 "aren't affected": the subject is the topic (S3 allows that passive).
+- Council: plan round 1, prose rounds 2 to 4 blocking, arbiter round 5 with --question clean (3 valid critiques, 0 blocking). The text is not edited after round 5.
+- Round 5 incident: the first two starts of round 5 went without the question (the file was only on this host; a `pkill -f` matched the remote shell). Both runs were stopped by PID before any critic started, their folder was removed, and the round ran once with the question (PROMPT.md carries it).
+- Title: unchanged, "Import LVM devices with the R4.2 default filter [sec:mid]" (tag unchanged), so no title.txt.

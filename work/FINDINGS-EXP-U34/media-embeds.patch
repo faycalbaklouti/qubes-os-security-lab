@@ -1,0 +1,90 @@
+diff --git a/docs/audits/exp-u34-2026-12-14.md b/docs/audits/exp-u34-2026-12-14.md
+index 05098ac7..0d01d20d 100644
+--- a/docs/audits/exp-u34-2026-12-14.md
++++ b/docs/audits/exp-u34-2026-12-14.md
+@@ -105,6 +105,5 @@ During bring-up, the first start of an app qube right after boot failed once, an
+ - The core-admin#1000 check of a disposable that no longer existed after qubesd restarted.
+ - Twenty-five other pull requests on the candidate list, and thirteen that were not on it. The regression record lists both groups.
+ - What a user sees after the initial setup error, and which packages a development template would take from the R4.3 repository.
+-- Screen captures. The audit took some, and these records do not include them.
+ 
+ Models used: testing by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1.
+diff --git a/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md b/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+index fbbf8cdb..7462b7dc 100644
+--- a/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
++++ b/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+@@ -8,6 +8,24 @@ This is not a security issue: no attacker is involved, and what goes missing is
+ 
+ The R4.4 development version was installed with a USB qube and the Whonix qubes selected ([the choices](kickstart-addon-section.txt)). On first boot, initial setup stopped in its networking step with an error for the command that starts the USB qube.
+ 
++The setup screen with those choices, and the error that ended setup:
++
++![The initial setup screen, with a qube for all USB controllers and the Whonix qubes selected.](screenshots/initial-setup-choices.png)
++
++![Initial setup stopped at the step "Setup networking". An error dialog names the command that starts the USB qube.](screenshots/initial-setup-error.png)
++
++The dialog reads:
++
++```text
++['systemctl', 'start', 'qubes-vm@sys-usb.service'] failed:
++stdout: ""
++stderr: "Job for qubes-vm@sys-usb.service failed because the control process exited with error code.
++See "systemctl status qubes-vm@sys-usb.service" and "journalctl -xeu qubes-vm@sys-usb.service" for details.
++"
++```
++
++It names the failed command and says nothing about the steps that were skipped.
++
+ The lab's settings log gives the reason as a qrexec timeout of the USB qube ([line 14](../QubesOS__r4.4-devel__install-from-weekly-iso/bringup/labfix.log#L14)). So the USB qube, an HVM, had not answered within the 60 s that qrexec waits by default ([default on `main`](source-checks.log#L73-L80)). The lab raised the limit to 600 s and rebooted, and after that the USB qube ran and answered qrexec ([settings](../QubesOS__r4.4-devel__install-from-weekly-iso/bringup/labfix.log), [bring-up](../QubesOS__r4.4-devel__install-from-weekly-iso/bringup/bringup.log)). Why it answered late was not isolated. The slow start is not the bug here. The bug is what setup does after a failure.
+ 
+ Before that reboot, the lab set the default disposable template by hand at 10:43 UTC, with the command that the last step of setup runs ([line 14](../QubesOS__r4.4-devel__install-from-weekly-iso/bringup/labfix.log#L14)). The log does not show the setting before that step. Its default on `main` is none ([source-checks.log](source-checks.log#L81-L87)), so where the step has not run, the setting is probably empty.
+@@ -52,7 +70,7 @@ Then run the first command again. It should print `default-dvm`. If `default-dvm
+ 
+ ## What was not tested
+ 
+-- What a user sees after closing the error message, and whether setup can be finished from there.
++- What a user sees after closing the error dialog, and whether setup can be finished from there.
+ - Real hardware. A USB controller that cannot be passed through would be a likely trigger, but that was not run.
+ - A fix. None was written.
+ 
+diff --git a/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md b/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
+index fff5b696..2370230a 100644
+--- a/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
++++ b/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
+@@ -27,6 +27,10 @@ Bring-up, from the log of the second bring-up run (11:34 to 11:41 UTC):
+ - A command ran in a disposable and exited 0. The disposable was a preloaded one.
+ - An update check with the testing repository enabled found no newer package.
+ 
++The dom0 screen at 11:34 UTC, with a terminal window of the `personal` qube:
++
++![A terminal of the personal qube on the dom0 desktop, with a Whonix firewall error behind it.](screenshots/desktop-with-qube-window.png)
++
+ ## Setup
+ 
+ | Part | Version |
+@@ -67,7 +71,7 @@ The chain log names two commits as the source of the development keys. The first
+ 
+ The first bring-up run started right after a reboot, while the system qubes were still starting. In it, qrexec calls to two system qubes got no answer, and the first start of an app qube failed with `libxenlight failed to create new domain`. The request that followed started that qube, and its three HTTPS requests returned 200. The listed checks passed in the second run, on the settled system. The cause of the failed start was not investigated, and [bringup-pass1-early-boot.log](bringup/bringup-pass1-early-boot.log) is the record.
+ 
+-A Whonix systemcheck window reported once that the Whonix firewall failed to load. Its cause and the later state of that service were not verified.
++A Whonix systemcheck window reported once that the Whonix firewall failed to load, and the capture above shows it behind the terminal window. Its cause and the later state of that service were not verified.
+ 
+ A later boot of a copy of this system failed twice, while the host was under heavy load, before it came up with longer systemd timeouts. The first attempt hung, and the second timed out waiting for the encrypted disk. Their cause was not isolated. [overlay-boot-under-load.log](bringup/overlay-boot-under-load.log) has the attempts and the notes written at the time.
+ 
+diff --git a/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+index e2fa0717..64129e16 100644
+--- a/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
++++ b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+@@ -135,6 +135,12 @@ Some cases need inputs that the lab made for the test:
+ - gui-daemon#200, the flood log. [t200-flood-fresh.sh](198/t200-flood-fresh.sh) wrote it, in a fresh qube. [t200-flood-r44.sh](198/t200-flood-r44.sh) writes to the same file name, and none of its output is kept.
+ - Logs with `attempt1` in their name are first tries that failed for a reason in the test setup, which the name states. They are kept so the set is complete.
+ 
++The Domains Widget in the dom0 panel is a third event client, and case 1022 has no log of it. A full-screen capture taken at 15:27 UTC shows its error dialog with the same exception:
++
++![The Qubes Domains Widget reports LimitOverrunError.](1022/domains-widget-error-dialog.png)
++
++The steps of case 1022 ended at 14:54 UTC, and no log records when the dialog appeared. The capture shows the error at 15:27 UTC. It does not show when the widget failed.
++
+ ## Setup
+ 
+ The system is the one described in the [install record](../QubesOS__r4.4-devel__install-from-weekly-iso/README.md): Qubes release 4.4.1 (Rdevel), Xen 4.22.0, dom0 kernel `6.18.66-2.qubes.33.fc41`, in a KVM virtual machine. KSM was on at the outer host, so these runs do not establish performance or memory figures. Where a row gives an elapsed time, it describes that run only. Where a bug shows as memory growth, this page states the behaviour, and the figures stay in the logs.

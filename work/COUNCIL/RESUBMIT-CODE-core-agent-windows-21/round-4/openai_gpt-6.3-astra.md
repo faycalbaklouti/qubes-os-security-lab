@@ -1,0 +1,13 @@
+BLOCKING:
+- `src/qubes-rpc-services/vm-file-editor/vm-file-editor.c:422` — remove `wcslen(handler) + 1 < ARRAYSIZE(handler)` | The successful copy at line 423 already limits the program to 2,047 characters (lines 49, 481–482). The handler buffer holds 2,051 (line 417). The extra check cannot reject anything the copy would accept. | Keep the module, nonempty program and copy checks. Line 425 still locates the arguments.
+- `src/qubes-rpc-services/vm-file-editor/vm-file-editor.c:501` — remove the command line from `LogDebug` | The original log already identifies the file. Logging the full command repeats its path and adds configured arguments to the log without helping select or launch the handler. | Restore `LogDebug("Opening '%s'", filePath);`.
+
+NON-BLOCKING:
+- Smallest fix | Launch only a previously approved handler or the configured text editor, and wait for the editor’s descendants before checking for changes. The two additions above go beyond that. Keep the separator at line 165 and the first-run approval design requested in [omeg’s December 14 review](https://github.com/QubesOS/qubes-core-agent-windows/pull/21).
+- State ownership | In `vm-file-editor.c`, `ApproveSystemHandlers` owns initialization and publication (275–392, called at 479). It filters associations at 321–339 through `IsDangerousHandler` and `IsInList` (229–270), then normalizes arguments at 341–374. `GetEditorCommandLine` selects the stored handler or fallback (413–435). `BuildCommandLine` substitutes the path (396–408). `wmain` owns process lifetime (489–557). The immediate process wait at 523 supplies its exit status; the job wait at 546–557 covers descendants. Keep both.
+- Existing helpers | I searched the supplied base source, `config.h`, `config.c`, `log.h` and repository guide for registry access, command construction, job tracking and fixtures. Keep `REG_CONFIG_KEY`, `CfgReadMultiString`, `CfgReadString` and the error helpers. `CfgOpenKey` can fall back to the root, so `!rootFallback` at 422 matters. The supplied helpers have no equivalent handler writer or job tracker.
+- Other behavior | The 2,048-character command limit, first-run registry snapshot and fallback to `FileEditor` or Notepad replace live association lookup. A failed initial registry write leaves documents opening in the text editor. The existing timestamp comparison and child exit-code checks retain their operators. Keep both `shlwapi.lib` entries in `vm-file-editor.vcxproj:80,99` for Debug and Release.
+- Tests | No tests were added or changed, and the repository guide identifies no unit-test fixtures. There are no guard-only tests to remove. This was a source review; no Windows build or live Qubes test was supplied for this round.
+
+CHOICE: n/a
+VERDICT: shrink

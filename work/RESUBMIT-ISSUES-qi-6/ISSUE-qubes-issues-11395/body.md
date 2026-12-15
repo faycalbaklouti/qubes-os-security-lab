@@ -4,7 +4,7 @@ R4.3 (qubes-manager 4.3.25-1)
 
 ### Brief summary
 
-Qube Settings starts a new "Allow full access" period when you click OK after Apply, even if the first period has already ended. So the net qube allows all outgoing connections again for the duration you selected. It isn't a security issue, since it takes your own second click in Qube Settings.
+Qube Settings starts a new "Allow full access" period when you click OK after Apply, even if the first period has already ended. So the net qube applies a new rule allowing all outgoing connections for the duration you selected. This isn't a security issue, because you have to click OK yourself in Qube Settings.
 
 ### Steps to reproduce
 
@@ -12,8 +12,9 @@ Qube Settings starts a new "Allow full access" period when you click OK after Ap
 2. In dom0, run `qubes-vm-settings --tab firewall work-test`.
 3. Tick "Allow full access for", set 1 min and click Apply.
 4. Run `qvm-firewall work-test list`. It lists an extra accept rule with time left in the EXPIRE column.
-5. Leave the window open for more than a minute, run `qvm-firewall work-test list` again and check that the extra rule has expired.
-6. Click OK and list the rules again.
+5. Leave the window open for more than a minute.
+6. Run `qvm-firewall work-test list` again and check that the extra rule has expired.
+7. Click OK and list the rules again.
 
 ### Expected behavior
 
@@ -21,7 +22,7 @@ No new rule after OK, because nothing changed since Apply.
 
 ### Actual behavior
 
-After OK, the list has a new temporary accept rule, with `+53s` left in this run, and the net qube applies it.
+After OK, the list has a new temporary accept rule with almost the full minute left, and the net qube applies it.
 
 ```
 $ qvm-firewall work-test list          # 11:09:01, window still open
@@ -42,13 +43,13 @@ NO  ACTION  HOST           PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE 
 
 ### Additional information
 
-After saving, `apply_rules()` keeps the original firewall state and leaves `fw_changed` set ([firewall.py on main](https://github.com/QubesOS/qubes-manager/blob/55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b/qubesmanager/firewall.py#L396-L418)). So with the settings unchanged, clicking OK saves the rules again and starts a new full-access period. The main branch has the same code, but I didn't test it live.
+After saving, `apply_rules()` neither updates the firewall state it loaded nor clears `fw_changed` ([firewall.py on main](https://github.com/QubesOS/qubes-manager/blob/55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b/qubesmanager/firewall.py#L396-L418)). So with the settings unchanged, clicking OK saves the rules again and starts a new full-access period. The main branch has the same code, but I didn't test it live.
 
 Related but different: #11319, where rules with `expire=` stay active in the net qube after a qubesd restart. Here the first rule expires normally, and the window saves a new one.
 
-I tested it in dom0 with pointer clicks in the real window, a throwaway qube and a throwaway net qube. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd0959715f83237f18e7fee24bd16f20c56a1c2c/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md) has the logs and screenshots.
+I reproduced the bug in dom0 with pointer clicks in the real window, a throwaway qube and a throwaway net qube. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd0959715f83237f18e7fee24bd16f20c56a1c2c/proofs/QubesOS__qubes-manager__fw-apply-ok/README.md) has the logs and screenshots.
 
-The whole screen during the run: Apply, the 75 s wait (shown 10x faster), then OK. I drew the pointer, clicks and keys from the recording log, because the screen grabs don't include the pointer. The window behind Qube Settings belongs to another test on the same machine.
+The whole screen during the run: Apply, the 75 s wait (shown 10x faster), then OK. I drew the pointer, clicks and keys from the run log. The window behind Qube Settings belongs to another test on the same machine.
 
 https://github.com/user-attachments/assets/e475a0ac-d343-41ad-8ef2-2ae3ddd23c7c
 
@@ -270,6 +271,6 @@ Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f118f900
 
 </details>
 
-Models used: finding by unknown, verification by unknown, review by GPT 6.3 Astra and Gemini 4 Neon, text by Claude Opus 5.5.
+Models used: finding by unknown, verification by unknown, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 
 Written with AI assistance.

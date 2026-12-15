@@ -27,17 +27,18 @@ Every install from an R4.3 ISO has the community templates key; installs from th
 ## 4. The change
 
 - The removal list gets the R4.2, R4.3 and devel community templates keys (`6d5c71b3`, `b8d0b898`, `9f30ddd4`).
-- On releases other than devel (`%if "%{dist_version}" != "devel"`) it also gets the devel host key, unless `qubes-repo-devel` is installed when the removal runs. The package is looked up inside the deferred command, not in `%posttrans`.
+- On releases other than devel (`%if "%{dist_version}" != "devel"`) it also gets the devel host key, unless `qubes-repo-devel` is installed when the removal runs. The package is looked up inside the deferred command, not in `%posttrans`, and the devel host key is handled first, right after that lookup.
 - Keys are removed one at a time (`rpm -q --quiet`, then `rpm -e`), so a missing key doesn't stop the others.
 - Unchanged: the key files the package ships, the keys it imports, and the 5-minute `systemd-run` deferral.
-- Branch: one commit on `main` f5da609, commit 71baea672482d9ac3f2c44230e7c664a2d5d269b, tree 69a15574b156aa73b0fb6f0fbf7db5df46351a5c. `git diff --shortstat`: `1 file changed, 12 insertions(+), 3 deletions(-)` (PR head b15804d: `1 file changed, 14 insertions(+), 6 deletions(-)`). It cherry-picks unchanged onto `release4.3`.
+- Branch: one commit on `main` f5da609, commit e00a3b0c8e892ed4aee1b18be960d4ed9300bd62, tree e31c9ca1f3ac2f6f323b33a405bd5efabaa6f0f8. `git diff --shortstat`: `1 file changed, 14 insertions(+), 3 deletions(-)` (PR head b15804d: `1 file changed, 14 insertions(+), 6 deletions(-)`). It cherry-picks unchanged onto `release4.3`.
+- The `systemd-run` command is laid out over three lines, in the double-quoted form with backslash-newline continuations that the key scriptlets of qubes-meta-packages use.
 - Commit subject, which is also the PR title before the tag: "Remove devel and community templates keys from rpmdb".
 
 ## 5. Why this design (only if a maintainer would ask)
 
 - The `%posttrans` of qubes-release is the only code that changes the RPM database of an installed dom0 on update ("Remove them from the package, and from rpmdb on update", b2387d6). The change extends its list.
 - The PR's earlier head also filtered which key files `%install` ships. That was a second place deciding what a new install trusts, next to the installer (anaconda#42), and it would drop the next release's key file, which qubes-dist-upgrade imports by name from `/etc/pki/rpm-gpg` (release4.2 ships `RPM-GPG-KEY-qubes-4.3-primary` for `qubes-dist-upgrade-r4.3.sh`). It is gone.
-- `qubes-repo-devel` is looked up when the removal runs. The earlier head looked it up in `%posttrans`, 5 minutes before, so a `qubes-repo-devel` installed in that window lost its key (container arm `r43-pr-head-repo-devel-during`). The key scriptlets of qubes-meta-packages check `rpm -q` inside their deferred command the same way.
+- `qubes-repo-devel` is looked up when the removal runs. The earlier head looked it up in `%posttrans`, 5 minutes before, so a `qubes-repo-devel` installed in that window lost its key (container arm `r43-pr-head-repo-devel-during`). The key scriptlets of qubes-meta-packages check `rpm -q` inside their deferred command the same way. The devel host key goes first in the loop, because the lookup happens when the list is built: with the key last, the other key queries ran in between (84 s in one live run, `earlier-tree/` of the proof folder).
 - On a release `qubes-repo-devel` owns the devel key: it imports it in `%posttrans` and removes it in `%postun` (shown live in arm 3).
 - `6d5c71b3`: the list already removes the R3 and R4 community templates keys (`0c8231bf`, `4022e393`); 87599ca added the R4.2 release keys but not this one.
 
@@ -82,5 +83,5 @@ Behaviour changes beyond the two keys, each worth at most one clause:
 ## 10. Who wrote what
 
 - First version (12 Dec, from `RESUBMIT-ATTRIB/attribution.json`): finding by Claude Fable 5.2 (EXP-U1), verification by Gemini 4 Carbon (EXP-U1-ver), patch and text by Claude Opus 5.5 (EXP-U1-sub), no recorded review.
-- Revision (15 Dec): decision, plan, code, commit message, builds, tests, proof README and this file by Claude Opus 5.5 (writer gate pick while Fable 5.2 access is constrained; the code edits and the commit at 13:29 to 13:43 UTC came from anthropic/claude-opus-5-5, other turns also from the ai-gateway-anthropic route of the same model; no other model in the session). Reviews: council record `COUNCIL/RESUBMIT-CODE-qubes-release-pr38/` (round 1 plan: GPT 6.3 Astra and Gemini 4 Neon; later rounds as listed in SUMMARY.md).
+- Revision (15 Dec): decision, plan, code, commit message, builds, tests, proof README and this file by Claude Opus 5.5 (writer gate pick while Fable 5.2 access is constrained; the first code edits and commit at 13:29 to 13:43 UTC came from anthropic/claude-opus-5-5, the layout change and the reworded message at 15:21 UTC from the ai-gateway-anthropic route of the same model; no other model in the session). Reviews: council record `COUNCIL/RESUBMIT-CODE-qubes-release-pr38/` (round 1 plan: GPT 6.3 Astra and Gemini 4 Neon; later rounds as listed in SUMMARY.md).
 - Suggested model line for the PR: "Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon and Claude Opus 5.5, patch by Claude Opus 5.5, review by GPT 6.3 Astra and Gemini 4 Neon, text by <the prose step's model>." Add any further critic from the later rounds.

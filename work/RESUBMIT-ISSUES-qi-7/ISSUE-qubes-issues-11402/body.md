@@ -4,11 +4,13 @@ R4.3.2 (`qubes-core-admin-client` 4.3.36)
 
 ### Brief summary
 
-A backup restore reports success when tar fails on one of the archives inside the backup. The restore prints the tar error, but then it ends with `-> Done.` and exit code 0, so a script that checks the exit code can't tell. The restored qube misses what that archive held, for example its firewall rules.
+A qube restored from a backup can come back without part of its data, for example with the default firewall rule instead of the rule in the backup. `qvm-backup-restore` prints the tar error for that archive, but it ends with `-> Done.` and exits 0, so scripts that check its exit status miss the failure.
 
 ### Steps to reproduce
 
-1. In dom0, create a qube with one firewall rule and back it up:
+Run these in an empty directory in dom0, with a copy of [craft545.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py) in it.
+
+1. Create a qube whose firewall has a single `drop` rule instead of the default rule, and back it up:
 
 ```
 qvm-create --class AppVM --label red --prop netvm= test-qube
@@ -19,7 +21,7 @@ mkdir bk
 qvm-backup --yes --passphrase-file pass "$PWD/bk" test-qube
 ```
 
-2. Run [craft545.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py) to write a copy of the backup, `out/tar-error.bk`, in which the `firewall.xml` archive of the qube isn't a tar file. The script encrypts that archive with the same passphrase:
+2. Write a broken copy of the backup with the script. In that copy the `firewall.xml` archive of the qube isn't a tar file, and the script encrypts it with the same passphrase. The copy is `out/tar-error.bk`:
 
 ```
 python3 craft545.py bk/qubes-* pass out
@@ -43,7 +45,7 @@ The restore ends with an error and a non-zero exit code.
 
 ### Actual behavior
 
-The restore prints two errors and then reports success. The restored qube has the default rule instead of `action=drop`. An excerpt from my run, with the qube renamed and lines cut at `...`:
+The restore reports both a firewall error and a tar error, then exits 0. The restored qube has the default rule instead of `action=drop`. An excerpt from my run, with the qube renamed and lines cut at `...`:
 
 ```
 test-qube-1: Failed to set firewall
@@ -60,17 +62,17 @@ action=accept
 
 ### Additional information
 
-The extraction worker logs the tar failure and still exits with code 0: [`cleanup_tar2()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L529-L534) in 4.3.36, and the same code on `main`. Since QubesOS/qubes-core-admin-client#520, `main` fails a restore whose worker exits with an error, so this exit code is what lets it report success there. 4.3.36 lacks that change, so it also reports success after a failed worker (#10558).
+The extraction worker only logs the tar error and goes on: [`cleanup_tar2()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L529-L534) in 4.3.36, and `main` has the same branch. A unit test without the fix shows that the worker then exits with code 0 ([test log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11383/v2-regression-base.log#L258-L268)). Since QubesOS/qubes-core-admin-client#520, `main` fails a restore when the worker reports an error. 4.3.36 lacks that change, so it logs any extraction error and still ends with `-> Done.`
 
-I made the broken archive by hand. A missing data chunk takes the same path, and removing a chunk from a backup needs no passphrase. Such a restore also logs `unable to extract files` and exits 0, and the restored qube gets an empty private volume ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1efa4a5002fe2eeed6b34e/proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md)).
+I used the backup passphrase to make the broken archive. A separate test of an uncompressed backup took the same path without it. There a qube whose private volume had lost its second chunk got the same extraction error, and the restore exited 0 with an empty private volume ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1efa4a5002fe2eeed6b34e/proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md)). Removing a chunk from the outer archive needs no passphrase.
 
 Fix: QubesOS/qubes-core-admin-client#545.
 
-Script and raw log of the run below: [proofs/QubesOS__qubes-issues__11402](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11402).
+The [test record of this run](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11402) holds its script and full log.
 
-<details><summary>The restore run with its control restore of an unchanged copy (qube renamed test-qube, paths replaced, the list of other qubes cut)</summary>
+<details><summary>Restoring the broken copy, then a repacked copy with the original contents (qube renamed test-qube, paths replaced, the list of other qubes cut)</summary>
 
-The log leaves out steps 4 and 5 of the run, `--verify-only` on both copies. `--verify-only` checks and decrypts each archive but doesn't unpack it, so it can't see this failure (#3498, #11383). The script removed the first restored qube before step 7, so the control restore uses the same name.
+This excerpt leaves out steps 4 and 5 of the run, the two `--verify-only` runs: `--verify-only` checks and decrypts the qube archives but doesn't unpack them, so it can't see this failure. The script removed the first restored qube before step 7, so the control restore uses the same name.
 
 ```
 Qubes release 4.3.2 (R4.3)
@@ -185,6 +187,6 @@ action=drop
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5, title first written by Claude Opus 5.5 and Gemini 4 Carbon.
+Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Gemini 4 Neon and GPT 6.3 Astra, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.

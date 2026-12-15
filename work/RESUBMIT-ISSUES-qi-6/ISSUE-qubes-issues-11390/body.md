@@ -4,7 +4,7 @@ R4.3 (qubes-builderv2 12fc331)
 
 ### Brief summary
 
-Qubes Builder v2 includes the SHA-256 hash and size of listed files outside the build directory in the buildinfo it signs. A compromised build controls that list, so it can get the hash and size of an existing file on the signing host into the signed buildinfo, though not the contents of that file. I'm reporting this as hardening, because I haven't shown that such a build can read the signed buildinfo back.
+Qubes Builder v2 includes the hash and size of files outside the build directory when it signs an RPM buildinfo that lists them. A compromised build controls that buildinfo and can name files on the signing host. The signed buildinfo then records their SHA-256 hashes and sizes, though not their contents. After signing, the buildinfo goes into the local repository that later builds get and into the published repository. I haven't tested what a later build or a mirror exposes, so I'm reporting this as hardening and not as a security issue.
 
 ### Steps to reproduce
 
@@ -17,7 +17,7 @@ In a qubes-builderv2 checkout at 12fc331:
    gpg --batch --passphrase '' --quick-gen-key test@example.org
    ```
 
-2. Create a file next to a build directory, and a buildinfo in the build directory that lists the file as `../outside.txt`:
+2. Create a file next to a build directory, plus a buildinfo inside it listing the file as `../outside.txt`:
 
    ```
    t=$(mktemp -d) && mkdir "$t/build" && echo secret > "$t/outside.txt"
@@ -52,7 +52,7 @@ Signed-Checksums-Sha256:
 
 ### Additional information
 
-The script computes the hash and size of `"$dir/$name"` for each file in the `Checksums-Sha256` list without checking the name ([lines 47 to 51](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo#L47-L51)).
+The script computes the hash and size of `"$dir/$name"` for each file in the `Checksums-Sha256` list without checking the name ([lines 46 to 51](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo#L46-L51)). After signing, the buildinfo is linked into the local repository ([sign_rpm](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/__init__.py#L182-L189), [build_rpm](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/build_rpm/__init__.py#L95-L98)). Later builds copy that repository in ([build_rpm line 253](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/build_rpm/__init__.py#L253)). Publishing links the buildinfo into the published repository too ([publish_rpm](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/publish_rpm/__init__.py#L268-L272)).
 
 I ran the steps in the qubesos-ci container image, not on a Qubes OS system.
 

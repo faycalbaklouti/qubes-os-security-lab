@@ -46,3 +46,7 @@ Line there: Models used: finding by Gemini 4 Carbon, verification by Claude Opus
 - Claude Opus 5.5 (share 1, 31 messages) in SEC-GROUNDS-20261214 [st_01a272c9]; evidence: session-counts. Basis: ACTIONS 2026-12-14T04:37 edit: SEC-GROUNDS-20261214 edited the body or title
 - Gemini 4 Carbon (share 1, 3 messages) in QubesOS security PRs by HW42 and marmarek [ses_dc1ea9f81ffeabO3k1Ql1VfTro]; evidence: transcript, 2026-12-04T16:51:24Z, model ids {"gemini/gemini-4-carbon":3}. Basis: GitHub edit history (original body revision) matched against assistant-written tool input or text
 
+
+## Check reruns of 15 Dec 2026
+
+Claude Opus 5.5 (this lane) ran the unit arms and the container run again on the final commit and its parent, to keep the complete logs (proof-for-publish/QubesOS__qubes-core-admin__1000-checks). The line already names Claude Opus 5.5 under verification.

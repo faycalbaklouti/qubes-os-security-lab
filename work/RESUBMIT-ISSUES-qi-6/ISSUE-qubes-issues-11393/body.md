@@ -4,13 +4,13 @@ R4.3 (qubes-pdf-converter 2.2.1)
 
 ### Brief summary
 
-The PDF converter writes the trusted PDF but then fails to archive the original when the PDF and the archive directory are on different filesystems. This happens for a PDF in `/tmp`, which is a tmpfs in the Fedora 44 template, and for a PDF on a mounted ext4 image. The converter then reports a failure, and the untrusted original stays next to the trusted copy.
+The PDF converter writes the trusted PDF but then fails to archive the original when the original and the archive directory are on different filesystems. It reports a failure, and the untrusted original stays next to the trusted copy. I reproduced it in `/tmp`, a tmpfs in the Fedora 44 template, and on a mounted ext4 image.
 
 ### Steps to reproduce
 
-In an app qube based on the default Fedora template:
+In an app qube based on `fedora-44-xfce`:
 
-1. Copy any PDF to `/tmp/doc.pdf`.
+1. Copy a PDF that converts fine from your home directory: `cp ~/YOUR.pdf /tmp/doc.pdf`
 2. Run `qvm-convert-pdf /tmp/doc.pdf`.
 
 ### Expected behavior
@@ -24,13 +24,13 @@ error: doc.pdf: [Errno 18] Invalid cross-device link: '/tmp/doc.pdf' -> '/home/u
 Total Sanitized Files:  0/1
 ```
 
-The exit code is 1. The trusted copy and the original are both in `/tmp`, and `~/QubesUntrustedPDFs` is empty.
+The exit code is 1. The trusted copy and the original are both in `/tmp`, and the converter didn't archive `doc.pdf`.
 
 ### Additional information
 
 The converter tries to archive the original with `Path.rename()`, which can't cross filesystems ([client.py on main](https://github.com/QubesOS/qubes-app-linux-pdf-converter/blob/7ea66b6b668d1005ca8bac66e4110803795a97ef/qubespdfconverter/client.py#L805)). As a workaround, copy the PDF into your home directory before converting it. `--in-place` also avoids the error, but it removes the original instead of archiving it.
 
-Proposed fix, tested on Qubes OS 4.3.2: QubesOS/qubes-app-linux-pdf-converter#67.
+Proposed fix, tested on Qubes OS 4.3.2: QubesOS/qubes-app-linux-pdf-converter#67. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d1017cbe70dd27891d4e2fac7c36bfb9d2/proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev/README.md) has every case, including the ext4 image and `--in-place`.
 
 <details><summary>Excerpt from the run with the shipped 2.2.1 package: a PDF in /tmp, then one in the home directory</summary>
 
@@ -84,6 +84,6 @@ Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d10
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra and Gemini 4 Neon, text by Claude Opus 5.5.
+Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 
 Written with AI assistance.

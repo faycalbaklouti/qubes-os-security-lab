@@ -1,0 +1,11 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- In Additional information, `"The test programs called Xen directly."` (D0 T2, T3) is factually accurate for the two runs (`probe/domctl-probe.c` and `probe226.c` in the linked proof READMEs), but the visible text above only introduces one singular test program in Steps to reproduce, leaving the second program behind the `record` link | If the body is revised again, note in the Qubes OS virtual-machine sentence that it used a separate probe program, or phrase the limitation around both test runs calling Xen directly, so the plural reference has an explicit antecedent in the visible text.
+- In Brief summary, `"After Xen runs out of domain IDs, the next request to create a domain hangs instead of failing."` (D0 S1, T1) opens the text's first sentence with a subordinate time clause ahead of the main clause (though human reporters on `qubes-issues` do use condition-first openings, as in https://github.com/QubesOS/qubes-issues/issues/11298 and https://github.com/QubesOS/qubes-issues/issues/11107) | Place the main clause about the next creation request hanging first and move the exhaustion condition after it.
+- In Brief summary, the second clause of `"R4.3 doesn't reuse domain IDs, so the 32,752nd attempt to create a domain since boot fails."` uses a nine-word grammatical subject (`"the 32,752nd attempt to create a domain since boot"`, D0 S2) | Shorten that clause's subject below eight words by moving the qualifying phrase after the verb or making Xen the subject of the failing action.
+- In Steps to reproduce, `"To build the test program, link probe/xenpub to xen/include/public of the Xen 4.19 source."` sits after step 4, even though step 3 already asks for a static build of `probe/domctl-probe.c` | Move that symlink prerequisite into or immediately before step 3 so the instructions follow execution order.
+
+CHOICE: Option A from PLAN.md (pointer issue with a reproduction) — maintainers ask for reproducible steps and Expected/Actual when omitted (https://github.com/QubesOS/qubes-issues/issues/11042, https://github.com/QubesOS/qubes-issues/issues/11015), reports with commands or output have higher fix rates (ISSUES.md section 2), and pointing to QubesOS/qubes-vmm-xen#226 for the full diagnosis matches ben-grande's 12 Dec steer (AGENTS.md 7d) without duplicating the PR description.
+
+VERDICT: ready

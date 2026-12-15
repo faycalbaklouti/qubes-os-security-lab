@@ -31,3 +31,11 @@ D1a with a permalink to server.py line 146; D2 revised (observable first sentenc
 ## Decision after round 2
 
 Revised as answered in RESPONSES-round-2.md.
+
+## Decision after round 3
+
+Revised as answered in RESPONSES-round-3.md.
+
+## Decision after round 4
+
+Round 4 was clean. The review list must name Gemini 4 Carbon, which completed its first review in round 4; with that fix the factual points were applied (RESPONSES-round-4.md). Round 5 is a confirmation round limited to these edits.

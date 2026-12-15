@@ -31,3 +31,28 @@ Published 13 Dec: tracker commit c40f8c4, proofs/xenproject__xen__ioreq-alloc-pa
 XSA-276 (2018, "resource accounting issues in x86 IOREQ server handling"): "A compromised DM stubdomain may cause Xen to crash ... Privilege escalation as well as information leaks cannot be ruled out."
 Xen AGENTS.md section 5.1 step 1 (staging 3ddf525d3708) lists "the privileges of a device-model or stub domain over its target domain" as an ordinary bug.
 Our msg00877 (11 Dec, x86/ioreq: prevent mapping freed page into guest P2M) is the hvm_add_ioreq_gfn() path; commit fefe9682f9 (10 Dec, ioreq: avoid insufficiently set up servers) is in staging and doesn't change ioreq_server_alloc_pages().
+
+## Added for round 3 (checked 15 Dec 2026 at staging 217b999d4264 and xenbits stable heads)
+
+Source comparison on 15 December (function bodies hashed and compared with staging 217b999d4264; heads stable-4.17
+8c9ebf3f31, stable-4.18 f1e71090c5, stable-4.19 43da705865, stable-4.20 539665a2a2, stable-4.21 2e40b1f2c8,
+stable-4.22 1d52afd7ca; stable-4.17 SUPPORT.md: "Security-Support-Until: 2027-12-12"; stable-4.18: 2028-11-16):
+ioreq_server_alloc_pages() and ioreq_server_free_mfn(): identical on stable-4.17 to stable-4.22.
+The same table is in the proof README, section "Same code on the stable branches".
+First publication in the tracker (README section "When each bug was first published"): 13 December 2026, commit c40f8c49fbfd.
+
+History: the rollback came with 6e387461ed6d ("x86/hvm/ioreq: add a new mappable resource type...", Xen 4.11).
+f6b6ae78679b ("x86/hvm/ioreq: fix page referencing", 2018) says "This is part of XSA-276"; it changed the allocation
+to get_page_and_type() and added the `test_and_clear_bit(_PGC_allocated, ...)` and put in the free helper, so the
+free helper drops the allocation reference.
+Test flow (tests/expu19v-ioreq-check/main.c lines 150-205):
+- unmodified Xen: when the page count drops after the rejected XENMEM_acquire_resource, the test destroys the server
+  without enabling it (source comment: "avoids NULL deref panic") and reports INVARIANT_VIOLATION
+  (logs/w1/ioreq_stockn-dom0.log line 18). Enabling the server there was not tried. From the code,
+  hvm_remove_ioreq_gfn() (xen/arch/x86/hvm/ioreq.c:174-185), called when a server is enabled, would use the cleared
+  page and va pointers.
+- modified build (rollback only when the buffered page allocation fails): the test enables, disables and destroys
+  the server after the rejected call and checks the page count: "PASS 2: ... (pages=32752 -> 32752 -> 32752,
+  mem_type=0)" (logs/w2/ioreq_fixn-dom0.log line 18).
+SUPPORT.md wording (Linux device model stubdomains): "Any issue in the stubdomain affecting only the guest it is
+servicing or itself will not be regarded a security issue".

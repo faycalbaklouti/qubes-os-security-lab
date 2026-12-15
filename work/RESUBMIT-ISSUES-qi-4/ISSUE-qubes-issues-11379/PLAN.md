@@ -42,3 +42,6 @@ Correction: the evidence line above that says "no human issue uses folds" misquo
 
 ## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 text: past tense for the 10-15 Dec period; step 5 uses the explicit detach that both traces ran; one fold with both traces, qube names mapped to the step names and the mapping stated (AGENTS.md 6a, D3.7, qi-1 precedent); GPT 6.3 Astra added to the review list.
+
+## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
+Round 4 text: no bare cross-repo number; the fold is labelled as selected lines with [...] markers; the 10 Dec date links the merge commit 4591e95c; the timeline sits in one place. Round 4 is the last regular round.

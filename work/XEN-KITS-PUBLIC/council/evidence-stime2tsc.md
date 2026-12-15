@@ -92,3 +92,28 @@ Our 12 Dec RFC: https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg
 logs/w2/far_stockn-dom0.log:(XEN) TSC deadline timer enabled
 logs/w2/far_fixn-dom0.log:(XEN) TSC deadline timer enabled
 logs/w2/far_stockn-serial.log:(XEN) TSC deadline timer enabled
+
+## Added for round 3 (checked 15 Dec 2026 at staging 217b999d4264 and xenbits stable heads)
+
+Source comparison on 15 December (function bodies hashed and compared with staging 217b999d4264; heads stable-4.17
+8c9ebf3f31, stable-4.18 f1e71090c5, stable-4.19 43da705865, stable-4.20 539665a2a2, stable-4.21 2e40b1f2c8,
+stable-4.22 1d52afd7ca; stable-4.17 SUPPORT.md: "Security-Support-Until: 2027-12-12"; stable-4.18: 2028-11-16):
+stime2tsc() and scale_delta(): identical on stable-4.22; stable-4.17 to stable-4.21 have older bodies (u64 types, delta clamped at 0 before the conversion) with the same unchecked `delta <<= scale->shift` in scale_delta().
+The same table is in the proof README, section "Same code on the stable branches".
+First publication in the tracker (README section "When each bug was first published"): the overflow with its own proof on 13 December 2026, commit 6c56d05b5e2e. Our xen-devel RFC of 12 December ("x86/viridian: prevent overflow and zero interval in start_stimer()", archive msg00923) covers only the Viridian path.
+
+Other guest paths that set a timer which reaches reprogram_timer() -> stime2tsc() without a clamp at 2^50 ns:
+- SCHEDOP_poll: do_poll() calls set_timer(&v->poll_timer, sched_poll->timeout) with the guest's absolute timeout
+  (xen/common/sched/core.c:1551-1552).
+- the Viridian synthetic timers and the vLAPIC TSC-deadline MSR (VERDICTS.md).
+do_set_timer_op() (sched/core.c:2096-2112) replaces negative timeouts and timeouts more than 2^50 ns ahead with a
+timer 100 ms ahead ("Warning: huge timeout set"). VCPUOP_set_singleshot_timer (common/domain.c:2262-2284) passes any
+timeout >= NOW() to set_timer().
+reprogram_timer() (xen/arch/x86/apic.c:1211-1239): with tdt_enabled it writes stime2tsc(timeout) to
+MSR_IA32_TSC_DEADLINE (line 1222); the TMICT branch saturates the count at UINT32_MAX with
+__builtin_umull_overflow() (lines 1230-1233).
+timer_softirq_action() (common/timer.c:527-538) programs the earliest deadline of all timers on that CPU, so the far
+timer only reaches the hardware when no nearer timer is pending there. In the test the guest stopped its own
+periodic timer and blocked, and dom0 was pinned to CPUs 0, 2 and 3. Only CPU 1 was tested.
+logs/w2/far_stockn-dom0.log: the selftest guest pinned to CPU 1 exited 124 after the 40 s limit, and xl list showed
+it with 0.0 s of CPU time ("test-pv64-selftest 3 128 1 ------ 0.0").

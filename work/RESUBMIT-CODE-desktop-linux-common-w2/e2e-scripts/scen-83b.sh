@@ -22,15 +22,15 @@ qvm-prefs e2e-rdw2-red label red; settle
 S0=$(date +%s); sleep 1; TP=e2e-rdw2-tpl; TE=_e2e_drdw2_dtpl
 qvm-clone -q fedora-44-xfce $TP; settle
 log "[$ARM] TemplateVM clone $TP: class=$(qvm-prefs $TP klass) label=$(qvm-prefs $TP label); menu files: $(menufiles $TP), in ~/.local/share/applications: $(appfiles $TP $TE); $(counts $S0 $TP)"
-S1=$(date +%s); sleep 1; p1=$(px $A/$TP/apps.icons/thunar.png); qvm-prefs $TP label purple; settle
-log "[$ARM] TemplateVM $TP label -> purple: thunar.png centre pixel $p1 -> $(px $A/$TP/apps.icons/thunar.png); $(counts $S1 $TP)"
+S1=$(date +%s); sleep 1; TI=$(ls $A/$TP/apps.icons 2>/dev/null | head -1); p1=$(px $A/$TP/apps.icons/$TI); qvm-prefs $TP label purple; settle
+log "[$ARM] TemplateVM $TP label -> purple: $TI centre pixel $p1 -> $(px $A/$TP/apps.icons/$TI); $(counts $S1 $TP)"
 qvm-remove -f $TP >/dev/null; settle
 log "[$ARM] TemplateVM $TP removed: $A/$TP $( [ -e $A/$TP ] && echo exists || echo gone), ~/.local/share/applications files: $(appfiles $TP $TE); $(counts $S0 $TP)"
 
 S0=$(date +%s); sleep 1
 start_bg /tmp/rdw2-sync.out $DVM 30; D=$(head -1 /tmp/rdw2-sync.out)
 U qvm-sync-appmenus $D > /tmp/rdw2-sync.log 2>&1; rc=$?
-log "[$ARM] qvm-sync-appmenus $D (auto-cleanup disposable, running) exit=$rc: $A/$D/apps.templates $(ls $A/$D/apps.templates 2>/dev/null | wc -l) files, apps.tempicons $(ls $A/$D/apps.tempicons 2>/dev/null | wc -l) files, apps $(menufiles $D) menu files"
+log "[$ARM] qvm-sync-appmenus $D (auto-cleanup disposable, running) exit=$rc, last line '$(tail -1 /tmp/rdw2-sync.log)': $A/$D $( [ -d $A/$D ] && echo exists || echo absent); $A/$D/apps.templates $(ls $A/$D/apps.templates 2>/dev/null | wc -l) files, apps.tempicons $(ls $A/$D/apps.tempicons 2>/dev/null | wc -l) files, apps $(menufiles $D) menu files"
 wait $BG; sleep 5; settle
 log "[$ARM] after $D shut down and was removed: $A/$D $( [ -e $A/$D ] && echo exists || echo gone); $(counts $S0 $D)"
 
@@ -53,12 +53,12 @@ log "[$ARM] preloaded disposable $P used by qvm-run -p --dispvm=$DVM (ran in '$h
 if [ "${SHOTS:-1}" = 1 ]; then
   ( flock -w 900 9 || { log "[$ARM] LOCK.display busy, no capture"; exit 0; }
     bash ./ssaver.sh off >/dev/null 2>&1
-    had=$(pgrep -u user -f qubes-app-menu | head -1)
-    bash ./xenv.sh "setsid qubes-app-menu --page 0 --keep-visible >/dev/null 2>&1 &"; sleep 4
+    had=$(pgrep -u user -f qubes-app-menu | tr '\n' ' ')
+    bash ./xenv.sh "setsid qubes-app-menu --page 0 --keep-visible >/dev/null 2>&1 &" 9>&-; sleep 4
     bash ./xenv.sh "timeout 10 xdotool type --delay 120 e2e-rdw2-dvm"; sleep 3
     bash ./fs.sh shots/$ARM-app-menu-search-dvm.png && log "[$ARM] full-screen capture of dom0 :0, Qubes app menu searching 'e2e-rdw2-dvm': shots/$ARM-app-menu-search-dvm.png"
     bash ./xenv.sh "timeout 5 xdotool key Escape"; sleep 1
-    [ -z "$had" ] && pkill -u user -f qubes-app-menu
+    for p in $(pgrep -u user -f qubes-app-menu); do case " $had " in *" $p "*) ;; *) kill $p; log "[$ARM] stopped the app menu process $p started for the capture";; esac; done
     bash ./ssaver.sh on >/dev/null 2>&1 ) 9>/root/e2e/LOCK.display
 fi
 log "[$ARM] qubesd journal since the start of these checks: $(journalctl -u qubesd --since "@$T0" --no-pager -o cat | grep -c -E 'Failed to (update|remove) appmenus') 'Failed to update/remove appmenus' lines, $(journalctl -u qubesd --since "@$T0" --no-pager -o cat | grep -c Traceback) tracebacks"

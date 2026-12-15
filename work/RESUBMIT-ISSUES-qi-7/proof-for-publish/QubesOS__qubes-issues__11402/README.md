@@ -9,17 +9,17 @@ Issue: https://github.com/QubesOS/qubes-issues/issues/11402. Fix: https://github
 Script: `run-11402.sh`. Output: `run.log`. The log is unedited except for one cut: the names of the other qubes on the test system, which `qvm-backup` lists as not selected.
 
 1. Create an AppVM, set its firewall to the single rule `action=drop`, and back it up with `qvm-backup`.
-2. Make two copies of the backup with [`craft545.py`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py): one unchanged, and one whose `firewall.xml` archive is a file that isn't a tar archive, encrypted with the same passphrase.
+2. Make two copies of the backup with [`craft545.py`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py): one repacked with the original contents, and one whose `firewall.xml` archive is a file that isn't a tar archive, encrypted with the same passphrase.
 3. Run `qvm-backup-restore --verify-only` and then a full restore with `--rename-conflicting` on each copy, and read the firewall rules of the restored qube.
 
 ## Result
 
 | Backup copy | `--verify-only` | Full restore | Rules of the restored qube |
 |---|---|---|---|
-| unchanged | `-> Done.`, exit 0 | `-> Done.`, exit 0 | `action=drop` |
+| repacked, original contents | `-> Done.`, exit 0 | `-> Done.`, exit 0 | `action=drop` |
 | `firewall.xml` archive not a tar file | `-> Done.`, exit 0, no error line | "Failed to set firewall" and "ERROR: unable to extract files ... tar: This does not look like a tar archive", then `-> Done.`, exit 0 | `action=accept` |
 
-So the restore prints the failure but ends with exit code 0, and the restored qube has the default rule instead of the one that was backed up. `--verify-only` reports nothing, because it checks and decrypts each archive but doesn't unpack it (#3498, #11383 track that gap).
+So the restore prints the failure but ends with exit code 0, and the restored qube has the default rule instead of the one that was backed up. `--verify-only` reports nothing, because it checks and decrypts the qube archives but doesn't unpack them.
 
 ## Environment
 

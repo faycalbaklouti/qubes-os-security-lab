@@ -42,3 +42,21 @@ Finding by Claude Fable 5.2, verification by Claude Opus 5.5 and Gemini 4 Carbon
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: incomplete, one valid critique (GPT 6.3 Astra, 3 blocking). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11404/round-1/RESPONSES.md.
+- A stays, with the four grounds first in Brief summary, narrowed to what was shown: one devel-signed build accepted in download-only mode, not installed.
+- #8632 is "a similar wildcard import" (another glob); core-admin-linux#254 is named as related without a description.
+- Expected names its source (the package's import list since #8632); the KVM key import is in the first person.
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: blocking (GPT 6.3 Astra 1, Gemini 4 Carbon 3). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11404/round-2/RESPONSES.md.
+- The checks after the update are their own step (5), and the excerpt says which lines the test script added.
+- Expected rests on the R4.3-6 import list; #8632 is history in Additional information only.
+- The summary names where the update test ran; the workaround's template sentence has its permalink.
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: blocking (GPT 6.3 Astra 1; Gemini 4 Neon 0). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11404/round-3/RESPONSES.md.
+- The template sentence says only how qvm-template checks signatures.
+- Step 3 makes the script executable; step 4 lists the build, step 5 shows it; the fold summary names the tail of 12 lines; the systems are named by fresh install and second dom0.
+- Round 4 is the last regular round; open blocking points after it go to one arbiter round.

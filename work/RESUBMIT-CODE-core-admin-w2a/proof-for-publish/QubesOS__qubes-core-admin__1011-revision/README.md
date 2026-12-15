@@ -25,7 +25,7 @@ qvm-start exit code: 1
 ## What was tested
 
 ```
-commit    93780d0352560a44733e534b865f9e39a760c9f2 (one commit: 24 lines in qubes/vm/mix/net.py, 27 in its test file)
+commit    e51692485d422679e2ef08e8e1caf94aca1392b7 (one commit: 24 lines in qubes/vm/mix/net.py, 27 in its test file)
 tree      6ac8737048fed14eda851b9e87b47ac9f9fced37
 base      qubes-core-admin main a9419362d5b9acfb72f855c8037f8d7323180505
 package   qubes-core-dom0 4.3.53, rebuilt from tag v4.3.53 plus the same change
@@ -33,7 +33,7 @@ package   qubes-core-dom0 4.3.53, rebuilt from tag v4.3.53 plus the same change
 
 The commit applies to v4.3.53 without conflict, and the added lines are the same
 (`logs/backport-equivalence.txt`). That file names the commit ac9afc58, which has the same tree and differs from
-93780d03 only in its message. The build used the repository's own spec in a Fedora 41 container. Against the
+e5169248 only in its message. The build used the repository's own spec in a Fedora 41 container. Against the
 signed package, the rebuilt one differs in the two changed files, in one regenerated man page and in the compiled
 Python files. Both packages have the same 625 paths (`logs/package-compare.txt`).
 

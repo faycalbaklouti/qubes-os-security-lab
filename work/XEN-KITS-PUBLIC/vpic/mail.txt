@@ -2,28 +2,31 @@ From: faycalbaklouti <uugzozefng@proton.me>
 To: security@xenproject.org
 Subject: x86/vPIC: an HVM guest with two vCPUs can crash the host
 
-The kernel of an x86 HVM guest crashed the host on an unmodified Xen
-release build (staging e1b61f9f54f7, debug=n, nested under KVM). One
-of its two vCPUs turned special mask mode of the emulated master PIC on
-and off, while the other vCPU polled the master PIC. Xen hit a bug
-check in its vPIC code and panicked. The test harness saw the panic
-about 20 seconds after the test reported that its setup was ready.
+The kernel of an x86 HVM guest crashed the host on an unmodified
+release build (debug=n) of Xen staging e1b61f9f54f7, nested under KVM.
+One of its two vCPUs turned special mask mode of the emulated master
+PIC on and off, while the other vCPU polled the master PIC. Xen hit a
+bug check in its vPIC code and panicked. The test harness saw the
+panic about 20 seconds after the test reported that its setup was
+ready.
 
-The guest needs no help from its device model or the toolstack. It
-needs the emulated PIC, which PVH and PV guests don't have, and two
-ISA interrupts: my test uses IRQ0 from the PIT and IRQ4 from the
-emulated serial port (serial = "pty").
+The guest kernel needs no privileges beyond its own, and its device
+model and the toolstack only do their normal work. PVH and PV guests
+don't have an emulated PIC. My test used two ISA interrupts: IRQ0 from
+the PIT and IRQ4 from the serial port that QEMU emulates
+(serial = "pty").
 
-The bug has been public in my tracker since 5 December, and the first
-logs of it crashing staging since 12 December. The logs of the runs
-quoted here are public too (links below). I'm not asking for an
-embargo.
+The bug has been public in my tracker on GitHub since 5 December. I
+published the first logs of it crashing staging on 12 December, and
+the logs of the runs quoted here are public too (link below). I'm not
+asking for an embargo.
 
-From the code, I think this is the race. vpic_ioport_read() clears the
-poll bit without the vPIC lock. That bit shares a byte with
+From the code, I think this is the race. In vpic_ioport_read(), Xen
+clears the poll bit without the vPIC lock. That bit shares a byte with
 special_mask_mode and the other mode bits, which vpic_ioport_write()
-changes with the lock held. Suppose an OCW3 write that enables special
-mask mode lands between the load and the store of that byte. The write
+changes with the lock held. In my test IRQ0 is in service and masked,
+and IRQ4 is pending. Suppose vCPU 1 enables special mask mode with an
+OCW3 write between the load and the store of that byte. The write
 raises the interrupt output, because IRQ4 is deliverable in special
 mask mode. The store then puts special_mask_mode back to 0, while the
 output stays asserted. The poll read goes on to call vpic_intack(),
@@ -34,9 +37,9 @@ staging 217b999d4264 (x86 only):
   xen/arch/x86/hvm/vpic.c:336-339  vpic_ioport_read(): clears poll
   xen/arch/x86/hvm/vpic.c:169      vpic_intack(): BUG_ON(irq < 0)
 
-The unlocked clear dates from 00a70f44a68c ("[HVM] Update VPIC device
-model for new interrupt delivery code.", 2006). Comparing the source on
-15 December, stable-4.18 to stable-4.22 have the same
+The unlocked clear dates from commit 00a70f44a68c ("[HVM] Update VPIC
+device model for new interrupt delivery code.", 2006). I compared the
+source on 15 December: stable-4.17 to stable-4.22 have the same
 vpic_ioport_read() and vpic_intack().
 
 To reproduce, run an XTF HVM test with two vCPUs and serial = "pty":
@@ -52,21 +55,23 @@ The Xen console on e1b61f9f54f7:
 
   (XEN) Xen BUG at arch/x86/hvm/vpic.c:169
   (XEN) ----[ Xen-4.23-unstable  x86_64  debug=n  Not tainted ]----
+  (XEN) CPU:    3
   (XEN) RIP:    e008:[<ffff82d040302ae0>] arch/x86/hvm/vpic.c#vpic_intack+0xc0/0xda
   [...]
   (XEN) Panic on CPU 3:
 
-A fix has to make sure the byte that holds poll is never written
-without the vPIC lock. The build I tested tests and clears poll with
-the lock held in vpic_ioport_read(), and calls vpic_intack() only
-after that. It ran 1,000,000 iterations of the same test without a
-crash on e1b61f9f54f7, as a build with the same change did on
-fd1959f8f6f5 on 12 December.
+A fix has to make sure the poll read can't undo a locked update of the
+other mode bits. In the build I ran on e1b61f9f54f7, Xen reads and
+clears poll in vpic_ioport_read() with the vPIC lock held. It then
+drops the lock and calls vpic_intack(), which takes the lock itself.
+That build ran 1,000,000 iterations of the same test without a crash. An
+earlier build on fd1959f8f6f5, which also held the lock for the other
+register reads, did the same on 12 December.
 
-All runs were nested under KVM, and nothing ran on bare metal. I
-compared staging 217b999d4264 and the stable branches with the tested
-tree by reading the source only. I didn't try to reach the race without
-the emulated serial port.
+All tests ran nested under KVM, not on bare metal. I compared staging
+217b999d4264 and the stable branches with the tested tree in the
+source only. I didn't try to reach the race without the emulated
+serial port.
 
 Test source, run script and logs, with the 12 December runs on
 fd1959f8f6f5 under logs/2026-12-12/vpic:

@@ -80,3 +80,44 @@ tree (main, revision, main again) with full-screen captures.
 Council: #83 plan round 2 and #84 plan round 1 wait for critic slots (48 critics running on aws2); both now run in
 background sessions without a kill deadline (the first #84 round-1 process was killed by a one-hour watcher deadline
 before any critic started; nothing was lost).
+
+### 16:35 UTC run 2: my own app-menu capture held the shared display lock for 12 minutes
+The app-menu capture in run 2's main arm started `qubes-app-menu --page 0 --keep-visible` inside the subshell that held
+/root/e2e/LOCK.display; the process (pid 2125931, 16:23:21) did not hand over to the session's instance (pid 2664,
+`--background`), kept running and inherited the lock's descriptor. From 16:23:30 to 16:35:56 it held LOCK.display, so
+my own #84 capture and any other lane needing the display waited. I stopped only that process (checked: start time and
+fd 9 -> LOCK.display), logged it in /root/e2e/SWAP.log, and changed scen-83b.sh for the later arms: the menu starts with
+fd 9 closed (`9>&-`), and any app-menu process that wasn't running before the capture is stopped after it. The
+session's own app menu was not touched.
+Run 2 also changed two observations between arms (script swapped by rename at 16:25:31, after the main arm's checks):
+the qvm-sync-appmenus line now also says whether the disposable's appmenus folder exists right after the sync, and the
+TemplateVM icon check uses the first icon the clone has (the main arm's check named thunar.png, which a template
+doesn't have).
+
+### End-to-end run 2 (perf3bm, same boot, 16:20:26-16:47:33 UTC)
+Arms: main 992d022c, #83 revision a4080c64, main again, #84 revision 589edd0c (final tree 83b1580b), main again,
+#83 revision again (timing only); signed 4.3.1 restored, rpm -V clean, no e2e-rdw2 qube or appmenus folder left.
+- #83 per arm (main / revision / main again): named disposable 5 menu files while it exists, none after removal, 2
+  updates + 1 removal in every arm; app qube label change re-tints its icon ((151,9,9) -> (151,79,9)) with 1 update in
+  every arm; TemplateVM clone gets 3 menu files, label change re-tints (revision and main again: qubes-run-terminal.png
+  (70,70,70) -> (94,36,104); main's check named a file a template doesn't have), removed with it, in every arm.
+  Unnamed disposable after a user's qvm-sync-appmenus (no app list received from a disposable, but the tool's
+  appmenus_update() created its folder): folder removed with the disposable in every arm; calls 2+1 / 0+1 / 2+1.
+  Disposable of a template with default-menu-items and no menu-items: on main it gets menu-items from them (2 updates +
+  1 removal); with the revision it has no menu-items (0 + 1); the template's 5 menu files unchanged in every arm.
+  Used preloaded disposable: 3+2 / 0+2 / 3+2; its replacement: 2+2 / 0+2 / 2+2; no tracebacks (teardown waits for
+  preload-dispvm-completed). "Failed to update/remove appmenus" lines and tracebacks in each arm's check window: 0.
+- #83 timing, time until `qvm-run -p --dispvm` printed the output, 4 runs per block, blocks interleaved:
+  main 7.74 7.75 7.64 7.71; revision 7.83 7.96 7.62 7.76; main 7.95 8.05 7.96 8.44; revision 8.86 8.52 7.71 7.94.
+  Medians of the 8: main 7.85 s, revision 7.89 s. No time difference measurable on this host with dom0 as GUI qube (the
+  host was loaded by other lanes and slowed during the run). Run 1 (start, run, stop): medians 8.76 / 8.54 / 8.65 s,
+  overlapping ranges.
+- #84: final tree: blue qube's icon UNCHANGED (df1fc4a9..., (68,147,249)); main before and after: OVERWRITTEN
+  (6e9b1ec2..., (250,51,51)); normal menu-items: 3 icons and 4 menu files in every arm. Full-screen captures clean.
+- 2 qubesd tracebacks in the run window, both "Failed to update appmenus for 'e2e-rcqw2-...' in 'e2e-rcqw2-gui'":
+  another lane's GUI qube, whose qvm-appmenus 4.3.1 got QubesDaemonAccessError on admin.vm.List; not ours.
+- App-menu captures failed: the newly started `qubes-app-menu --page 0` hadn't shown its window when xdotool typed,
+  so "e2e-rdw2-dvm" and Escape went to the focused window, another lane's maximized e2e-rcaw-win (Windows) window,
+  three times (no Enter or clicks). Logged in /root/e2e/SWAP.log at 16:53:21. The captures show only that window and
+  are kept in run2/shots as a record, not for publication. A retry must wait for the menu window and type only when it
+  is the active window, or skip typing.

@@ -35,3 +35,7 @@ Plan unchanged; round 1 had no valid critique, round 2 reruns it with the draft 
 ## Decision after round 2
 
 Revised as answered in RESPONSES-round-2.md.
+
+## Decision after round 3
+
+Round 3 was clean; the review list and the factual points changed the text (RESPONSES-round-3.md), so round 4 checks it.

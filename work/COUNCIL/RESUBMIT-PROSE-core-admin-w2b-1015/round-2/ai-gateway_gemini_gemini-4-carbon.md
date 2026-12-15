@@ -1,0 +1,1 @@
+I read this as analyzing every visible sentence in body.md with spaCy - to verify exact linguistic properties (D0 checks W1-W12, S1-S11, T1-T7) before writing the critique. I'll stop when the per-sentence linguistic metrics are computed.

@@ -14,7 +14,7 @@ QubesOS/qubes-issues#11365, which we opened the same day. Nobody but the coverag
 
 ## Decision
 
-Rewrite, much smaller. One commit replaces the PR's commit: 93780d0352560a44733e534b865f9e39a760c9f2 on main
+Rewrite, much smaller. One commit replaces the PR's commit: e51692485d422679e2ef08e8e1caf94aca1392b7 on main
 a9419362, tree 6ac8737048fed14eda851b9e87b47ac9f9fced37. `git diff --shortstat` against the base: before
 `3 files changed, 1093 insertions(+), 31 deletions(-)`, after `2 files changed, 51 insertions(+)` (24 lines in
 `qubes/vm/mix/net.py`, 27 in its test file). Upstream main moved to fb2b66d8 since, with one line in
@@ -102,7 +102,7 @@ no longer holds. The queue item says so and leaves the push to the judge.
   (PR-1011/logs/unit-arms-and-mutations-r4.txt).
 - CI's test and lint commands on main and on the branch: 1073 tests pass against 1072 on main, the same 50
   container storage failures on both, black, pylint and mypy as on main (PR-1011/logs/ci-commands-r4.txt). Both
-  ran on ac9afc58, which has the same tree as 93780d03.
+  ran on ac9afc58, which has the same tree as e5169248.
 - A live run on bare-metal Qubes OS 4.3.2 (KSM off) with `qubes-core-dom0` 4.3.53 rebuilt as an RPM with the
   commit, three arms in one session on 15 Dec, 14:24 to 14:37 UTC (signed package, rebuilt package, signed
   package again): PR-1011/logs/live-session-6/. With the signed package the clone of a running qube starts, the
@@ -134,13 +134,13 @@ host. Authors: Claude Fable 5.2 (rounds 1 to 3), Claude Opus 5.5 (rounds 4 to 6)
 | 2 | patch | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 | blocking, 2 points, answered |
 | 3 | patch | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 | blocking, 2 points (GPT), answered in the code and the message |
 | 4 | patch | GPT 6.3 Astra (both Gemini critics timed out) | incomplete, 0 blocking points, answered |
-ROUND-5-ROW
+| 5 | patch | GPT 6.3 Astra (both Gemini critics timed out again) | incomplete, 0 blocking points, answered; two sentences of the message changed (commit e5169248, same tree) |
 ROUND-6-ROW
 
 ## Mechanical checks
 
-- `style-check --kind commit-msg` on 93780d03's message: 0 failures, 0 warnings; two [low] INFO prompts on
+- `style-check --kind commit-msg` on e5169248's message: 0 failures, 0 warnings; two [low] INFO prompts on
   passives whose subject is the topic.
 - `style-check --kind shape --git <checkout> --base a9419362` on tree 6ac87370: 0 failures, 0 warnings (24 changed
-  non-test code lines; 22 test code lines for 13 non-test lines; 98.6 h after the last comment by another person
+  non-test code lines; 22 test code lines for 13 non-test lines; 99.7 h after the last comment by another person
   on the issue, reported as information).

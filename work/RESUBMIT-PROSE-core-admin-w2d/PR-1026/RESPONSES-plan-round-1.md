@@ -31,17 +31,16 @@ Blocking:
 Non-blocking:
 
 - The named-disposable sentence. Accepted: "With the `default_dispvm` rule, the restore no longer stops when a named
-  disposable's disposable template is missing. The named disposable is skipped, because the policy doesn't allow
-  creating disposables, and the rest of the backup is restored."
+  disposable's disposable template is missing. It still doesn't restore that named disposable: `--skip-broken`
+  skips it, and with `--ignore-missing` the policy refuses to create it. The rest of the backup is restored."
 - Duplicate safety point and the regression result. The safety point is said once in the explanation ("the
   reads only tell it which ones are the defaults") and shown once in the verification (other global properties
   stay refused); those are a reason and its evidence. The regression result is added: "Restores that need no
   replacement worked with both packages, and so did a normal restore in dom0."
-- The example of who hits it. Kept: the issue is labelled `P: major`, and the example (app qubes restored on a
-  new installation whose templates have other names) tells a maintainer how common the failure is. It is the
-  one example D1.3 allows.
-- Fold scrubbing and size. Checked: no cut marker names KSM or lock internals, and the body is 60,179
-  characters, under GitHub's 65,536 limit.
+- The example of who hits it. Accepted after GPT 6.3 Astra asked the same on the prose round: the example is gone,
+  and the `Fixes` line links the report.
+- Fold scrubbing and size. Checked: no cut marker names KSM or lock internals, each fold links its raw log, and
+  the body is 62,119 characters, under GitHub's 65,536 limit.
 - Title suffix and `P: major`. The title is the policy commit's subject with `[bug:mid]`, set by the code lane's
   push.md. Whether the tag follows the issue's `P: major` label is the priority judge's call (FACTS.md); noted
   in SUMMARY.md.

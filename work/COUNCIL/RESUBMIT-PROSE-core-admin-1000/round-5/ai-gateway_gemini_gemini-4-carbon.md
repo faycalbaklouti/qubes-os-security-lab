@@ -1,0 +1,1 @@
+I read this as a council review request for `RESUBMIT-PROSE-core-admin-1000` round 5 - I will read `PROMPT.md`, load the relevant Qubes review/prose skills, inspect all referenced artifacts, and deliver the exact review sections requested without writing replacement text or code. I'll stop when the complete critique matching `PROMPT.md`'s required sections is returned.

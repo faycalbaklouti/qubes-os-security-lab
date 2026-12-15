@@ -10,6 +10,11 @@ folds and the proof README are regenerated from that run. The finding credit in 
 the finder lane's transcript (the DRM fuzz harness was written by Gemini 4 Carbon and edited by Claude Opus 5.5;
 the finding-07 triage and report were written by Gemini 4 Carbon and Gemini 4 Neon), so it stays as it was.
 
+From 18:50Z the lane ran on Claude Fable 5.2 again, the session's own model. Fable 5.2 rewrote the proof README
+(shorter sentences, the Fedora build options corrected to "asahi,msm on aarch64 and no DRM renderer elsewhere", a
+reproduction recipe that was run as written) and changed one word of the MR text ("The guest controls both ...", so
+the first lines name what the attacker controls). The rest of the MR text is Claude Opus 5.5's.
+
 Outcomes: FIXED (changed in the text), REJECTED (reason and evidence), OUT OF SCOPE (own tracker item).
 
 ## openai/gpt-6.3-astra (blocks submission)
@@ -24,16 +29,17 @@ B2 the test scope comes too late: FIXED. The reproduction sentence now says wher
   "I reproduced both effects on 1.3.0 and main in a harness that replaces libdrm and libdrm_amdgpu with a mock.
   Nothing ran on an AMD GPU or under QEMU." The untested scope is stated there once.
 B3 the folds were excerpts: FIXED. The folds now hold complete output: the whole harness log of the run (every tree,
-  the leak check and the strace section) under the script that produced it, and the complete log of every CI job,
-  with and without the patch, under the script that set each job up. The excerpt builder is gone; the logs are only
-  scrubbed of the build host's name, boot id and kernel. Round 1's request to trim the folds gives way to the
+  the leak check and the strace section) under its command, the complete log of every CI job with and without the
+  patch, each under its command, and the two scripts that ran inside the image. The excerpt builder is gone; the logs
+  are only scrubbed of the build host's name, boot id and kernel. Round 1's request to trim the folds gives way to the
   standing rule that a PR body carries the full traces (qubes-description-quality D2.6).
 B4 the real-guest claim: FIXED. "From reading the Mesa amdgpu virtio driver, I expect real guests to pass the check
   when host and guest use the same page size. The driver gives the blob the allocation size of the GEM buffer, and
   the guest kernel rounds the blob size up to a page." The question for someone with an AMD GPU stays.
 N1 title and Draft: kept.
-N2 opening sentence: FIXED: "A malicious guest with an amdgpu native context can make the host VMM process unmap
-  the memory next to a blob mapping, or map over it."
+N2 opening sentence: FIXED: "A malicious guest can use the amdgpu native context to make the host VMM process
+  unmap the memory next to a blob mapping, or map over it." (the guest is the subject, as asked; the precondition
+  moved after the verb so the subject stays short, S2)
 N3 repeated boundary clause: FIXED: deleted; sentence 1 now names the host VMM process.
 N4 QEMU attribution: FIXED: "From reading the QEMU 11 source, I expect QEMU to do this with ..." (no possessive on a
   program name, W12).
@@ -41,8 +47,9 @@ N5 fix explanation: kept.
 N6 leak and CI sentence: FIXED: "LeakSanitizer reported no leak for the rejected blobs. The amdgpu builds and the
   existing meson tests passed in the project's CI image, which I ran locally."
 N7 "That's why I opened it as a draft.": FIXED: deleted.
-N8 cc and model line: FIXED. "cc @pepp" stays without the slash (Gemini N8). The model line has no parentheses now:
-  "... text by Claude Opus 5.5. Claude Opus 5.5 replaced Claude Fable 5.2 for the patch and the text."
+N8 cc and model line: FIXED. "cc @pepp" stays without the slash (Gemini N8). The model line has no parentheses now and
+  names each model once per step: "... patch by Claude Opus 5.5, review by ..., text by Claude Opus 5.5 and Claude
+  Fable 5.2." That Fable 5.2 declined the patch and the first text is recorded in the lane summary and the queue item.
 N9 calibration against the Qubes norms files: noted; the evidence used is virglrenderer's own merged MRs.
 
 ## ai-gateway/gemini/gemini-4-neon (ready after the non-blocking changes)

@@ -1,0 +1,8 @@
+BLOCKING: none
+NON-BLOCKING:
+- In the first sentence of `Brief summary` ("although you asked dom0 to hide them"), past tense appears inside a general behavior statement (`S4`) and `dom0` is repeated in the same sentence (`T3`). | Optionally shift that subordinate clause to present tense and replace the second reference to `dom0` with a pronoun; no change is needed before posting.
+- In the third paragraph of `Additional information`, `a2ff2c3b` is styled as inline code in the first sentence and as plain text inside the link label in the second sentence (`W9`). | Optionally apply inline-code styling to the commit hash in the link label for consistency; no change is needed before posting.
+- Inside the `<details>` fold, the raw-log reference points to the commit-pinned proof folder and identifies the file by its ending rather than linking the file directly (`D3.7`), because `style-check` treats the `e2e-` filename prefix as a lab qube name. | Keep the folder permalink so `style-check` stays at zero failures, and replace it with a direct file permalink only after the checker false positive is resolved.
+- Two `style-check` warnings remain: the unchanged title keeps a `dom0:` prefix and is 72 characters before the tag (`ISSUES.md` section 3 and `D3.3` prefer under 70 characters without a component prefix), and the single-line `Models used:` trailer exceeds 35 words (`S6`). | Keep both as recorded exceptions because the lane brief forbids renaming already-labelled threads whose tag did not change and `AGENTS.md` requires a single-line disclosure; verify before posting that no critic model new to this issue answered in round 6 (`PLAN.md` decision 12).
+CHOICE: n/a
+VERDICT: ready

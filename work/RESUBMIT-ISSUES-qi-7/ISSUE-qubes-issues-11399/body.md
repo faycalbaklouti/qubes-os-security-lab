@@ -17,7 +17,7 @@ All commands run in dom0, with throwaway qubes.
    qvm-create --class AppVM --label red --prop netvm= test-gui
    qvm-start test-caller
    ```
-2. Replace the `policy.Ask` service of the third qube with a script that only sleeps, and make that qube the caller's `guivm`. Ask calls from the caller then wait without a prompt:
+2. Give the third qube a `policy.Ask` service that only sleeps, and make that qube the caller's `guivm`. Calls that match an `ask` rule then wait without a prompt:
    ```
    printf '#!/bin/sh\nexec sleep 900\n' | qvm-run -u root --pass-io test-gui 'mkdir -p /usr/local/etc/qubes-rpc && cat > /usr/local/etc/qubes-rpc/policy.Ask && chmod +x /usr/local/etc/qubes-rpc/policy.Ask'
    qvm-prefs test-caller guivm test-gui
@@ -131,6 +131,6 @@ exit=0
 
 </details>
 
-Models used: finding by Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.

@@ -1,0 +1,1 @@
+I read this as a council critique request - read `PROMPT.md`, load required skills and referenced files, and review the submission against every rule and source code fact. I'll stop when the exact requested review sections are delivered.

@@ -1,31 +1,30 @@
-From 3e917e432994e574d2e19345cb61130eae45f021 Mon Sep 17 00:00:00 2001
+From ff1e0496d8c4d99d081c75479b01227925a0dec2 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Mon, 14 Dec 2026 15:38:07 +0000
+Date: Tue, 15 Dec 2026 09:56:39 +0000
 Subject: [PATCH] drm/amdgpu: Validate blob size of GEM buffers
 
-The amdgpu renderer checks the size of the shmem blob, but not the size
-of a blob backed by a GEM buffer. So the guest can create a blob larger
-or smaller than its GEM buffer.
+The guest chooses the size of a GEM buffer and, separately, the size of
+the blob it creates from that buffer. The amdgpu renderer checks the
+blob size only for the shmem blob, so the two sizes can differ.
 
 For a blob that isn't shareable, amdgpu_renderer_resource_map() maps
 the size of the GEM buffer, while the common code reports and unmaps
-the size of the blob. A blob larger than its GEM buffer makes
-virgl_renderer_resource_map() report more memory than it mapped.
-Unmapping the blob can then remove whatever the VMM has mapped after
-the buffer, up to the blob size. A GEM buffer larger than its blob
-makes virgl_renderer_resource_map_fixed() map over VMM memory past the
-space reserved for the blob.
+the size of the blob. If the blob is larger than its buffer,
+virgl_renderer_resource_map() reports more memory than it mapped.
+virgl_renderer_resource_unmap() can then unmap whatever the VMM has
+mapped after the buffer, up to the blob size. If the buffer is larger
+than its blob, virgl_renderer_resource_map_fixed() maps it past the
+space reserved for the blob, over whatever the VMM has mapped there.
 
-Use the same check as the msm and asahi renderers. Unlike them, also
-free the object. The lookup has already removed it from the blob table,
-so nothing else would free it.
+Reject such a blob with the check the msm and asahi renderers use.
+Unlike them, also free the object. The lookup has already removed it
+from the blob table, so nothing else would free it.
 
 Found by fuzzing.
 
 Fixes: 471447c8b35d ("drm/amdgpu: implement resource_map")
-Assisted-by: Gemini:gemini-4-carbon
-Assisted-by: Gemini:gemini-4-neon
 Assisted-by: Claude:claude-opus-5-5
+Assisted-by: Claude:claude-fable-5-2
 ---
  src/drm/amdgpu/amdgpu_renderer.c | 11 +++++++++++
  1 file changed, 11 insertions(+)

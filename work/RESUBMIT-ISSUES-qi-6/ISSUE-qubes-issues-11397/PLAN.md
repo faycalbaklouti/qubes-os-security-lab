@@ -33,3 +33,7 @@ D1a as 'Proposed fix:'; D2a; D3 naming the right template; D4 with a new fold su
 ## Decision after round 2
 
 Round 2 was clean; the non-blocking accuracy points were applied (RESPONSES-round-2.md), so round 3 checks the changed text.
+
+## Decision after round 3
+
+Round 3 was clean; three factual non-blocking points were applied (RESPONSES-round-3.md), so round 4 checks the changed text.

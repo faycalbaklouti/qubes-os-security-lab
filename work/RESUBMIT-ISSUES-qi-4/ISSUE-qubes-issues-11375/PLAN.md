@@ -42,3 +42,6 @@ Model line: review = Gemini 4 Neon and Claude Fable 5.2 (round 1, ok) plus unkno
 
 ## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 text: the summary separates the default from the cause; the live-test paragraph names the two net qubes of the proof (stock and fixed) and both observables; GPT 6.3 Astra added to the review list.
+
+## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 clean, with Gemini 4 Carbon valid for the first time: the model line adds it. Accuracy fixes: 'no default route' (proof table), '#710 proposes a fix' (open PR). Round 4 is the last regular round.

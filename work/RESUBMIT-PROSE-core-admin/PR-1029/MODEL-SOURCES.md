@@ -45,3 +45,7 @@ Line there: Models used: verification by Claude Opus 5.5, patch by Claude Opus 5
 - Claude Opus 5.5 (share 1, 50 messages) in JQ-IF10-6829-REWORK [st_01a272a3]; evidence: session-counts. Basis: ACTIONS 2026-12-14T03:55 create: JQ-IF10-6829-REWORK opened the item
 - Claude Opus 5.5 (share 1, 31 messages) in SEC-GROUNDS-20261214 [st_01a272c9]; evidence: session-counts. Basis: ACTIONS 2026-12-14T04:37 edit: SEC-GROUNDS-20261214 edited the body or title
 
+
+## Check reruns of 15 Dec 2026
+
+Claude Opus 5.5 (this lane) ran the unit arms and the container run again on the final commit and its parent, to keep the complete logs (proof-for-publish/QubesOS__qubes-core-admin__1029-checks). The line already names Claude Opus 5.5 under verification.

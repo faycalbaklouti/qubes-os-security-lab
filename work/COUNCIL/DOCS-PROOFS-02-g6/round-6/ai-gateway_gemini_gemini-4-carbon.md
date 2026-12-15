@@ -1,0 +1,1 @@
+I read this as a council review task - read PROMPT.md and inspect all referenced materials and skills to perform the required review. I'll stop when I deliver the review containing only the requested sections without replacement text or code.

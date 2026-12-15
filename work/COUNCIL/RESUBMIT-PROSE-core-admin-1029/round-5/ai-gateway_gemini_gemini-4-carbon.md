@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and the relevant Qubes review skills, inspect every referenced artifact, and produce the exact review sections requested. I'll stop when all claims, rules, and mechanical checks are verified and the final message delivers only the required sections.

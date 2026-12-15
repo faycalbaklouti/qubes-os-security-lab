@@ -11,8 +11,9 @@ SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMa
 LOCK = '/tmp/opencode/completion-20261212/.tracker.lock'
 GATE = '/tmp/opencode/completion-20261212/gate_push.py'
 TRACKER = '/srv/qubes-lab/tracker'
-# The gate stages with `git add -A`, so whatever a failed run leaves behind would go out with the next push.
-UNDO = f'cd {TRACKER} && git reset -q --hard HEAD'
+# The gate stages with `git add -A`, so whatever a failed run leaves behind (tracked or new untracked files)
+# would go out with the next push or poison the checkout for every other publisher.
+UNDO = f'cd {TRACKER} && git reset -q --hard HEAD && git clean -q -fd'
 STYLE_CHECK = os.path.expanduser('~/.omo/agent/skills/qubes-description-quality/tools/style-check')
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
@@ -107,8 +108,8 @@ def main(lane):
         if dirty.returncode != 0 or dirty.stdout.strip():
             # Someone else's changes: never reset them.
             return fail(lane, 'tracker checkout has uncommitted changes; nothing applied')
-        a = ssh('aws', f'cd {TRACKER} && git pull -q --ff-only && git apply --3way --whitespace=nowarn {d}/docs.patch',
-                timeout=600)
+        a = ssh('aws', f'cd {TRACKER} && git fetch -q origin && git merge -q --ff-only origin/main && '
+                       f'git apply --3way --whitespace=nowarn {d}/docs.patch', timeout=600)
         if a.returncode != 0:
             ssh('aws', UNDO)
             return fail(lane, 'apply failed: ' + (a.stderr or a.stdout).strip()[-300:])

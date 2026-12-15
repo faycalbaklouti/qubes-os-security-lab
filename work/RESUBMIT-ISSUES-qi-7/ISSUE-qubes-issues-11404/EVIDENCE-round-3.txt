@@ -1,0 +1,51 @@
+== read 2026-12-15T16:24:13Z boot_id 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725
+== e2e-release.sh at 77910208, the update and check lines
+    done
+}
+send_and_update() {  # $1 = rpm file name inside the UpdateVM
+    qvm-run -q "$UPDATEVM" "echo /tmp/exp-u1-sub/$1 > /tmp/exp-u1-sub/target"
+    /usr/bin/qubes-dom0-update --clean --downloadonly -y 2>&1 | tail -n 12
+    echo "qubes-dom0-update exit: ${PIPESTATUS[0]}"
+    ls /var/lib/qubes/updates/rpm/ 2>/dev/null | sed 's/^/  received: /'
+    [ -s /var/lib/qubes/updates/errors ] && sed 's/^/  errors: /' /var/lib/qubes/updates/errors
+}
+restore() {
+echo; echo "=== BEFORE: stock qubes-release-4.3-6, UpdateVM sends the devel build"
+send_and_update qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
+rpm -K /var/lib/qubes/updates/rpm/*.rpm 2>/dev/null
+rpm -qp --qf '  signed by key: %{RSAHEADER:pgpsig}\n' /var/lib/qubes/updates/rpm/*.rpm 2>/dev/null
+
+== qvm_template.py at v4.3.36 (57a4b6c6) lines 778-810
+def verify_rpm(path: str, key: str, *, nogpgcheck: bool = False,
+               template_name: typing.Optional[str] = None) -> rpm.hdr:
+    """Verify the digest and signature of a RPM package and return the package
+    header.
+
+    Note that verifying RPMs this way is prone to TOCTOU. This is okay for
+    local files, but may create problems if multiple instances of
+    **qvm-template** are downloading the same file, so a lock is needed in that
+    case.
+
+    :param path: Location of the RPM package
+    :param nogpgcheck: Whether to allow invalid GPG signatures
+    :param template_name: expected template name - if specified, verifies if
+           the package name matches expected template name
+
+    :return: RPM package header. If verification fails, raises an exception.
+    """
+    assert isinstance(nogpgcheck, bool), 'Must pass a boolean for nogpgcheck'
+    with open(path, 'rb') as fd:
+        if not nogpgcheck:
+            with tempfile.TemporaryDirectory() as rpmdb_dir:
+                subprocess.check_call(
+                    ['rpmkeys', '--dbpath=' + rpmdb_dir, '--import', key])
+                try:
+                    output = subprocess.check_output([
+                        'rpmkeys',
+                        '--dbpath=' + rpmdb_dir,
+                        '--define=_pkgverify_level all',
+                        '--define=_pkgverify_flags 0x0',
+                        '--checksig',
+                        '-',
+                    ], env={'LC_ALL': 'C', **os.environ}, stdin=fd)
+                except subprocess.CalledProcessError as e:

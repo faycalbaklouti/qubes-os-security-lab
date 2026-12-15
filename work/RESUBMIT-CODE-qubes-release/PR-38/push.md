@@ -8,12 +8,12 @@ One commit that replaces the PR's only commit, `b15804d8c85a8284884bb9496abf098b
 
 | | |
 |---|---|
-| Bundle | `PR-38/qubes-qubes-release-38-rev.bundle`, ref `refs/heads/fix/remove-extra-rpm-keys`, full history, sha256 `7bef87d111fac91925d7f47b46b5ca75d85fc16eecfdd18652cc2299ff9baff1` |
-| Commit (unsigned) | `71baea672482d9ac3f2c44230e7c664a2d5d269b` |
-| Tree, as reviewed in the shape round | `69a15574b156aa73b0fb6f0fbf7db5df46351a5c` |
+| Bundle | `PR-38/qubes-qubes-release-38-rev.bundle`, ref `refs/heads/fix/remove-extra-rpm-keys`, full history, sha256 `883f190995952207a839327fece441ce48bca36d7a06f392b6dc92d449398446` |
+| Commit (unsigned) | `e00a3b0c8e892ed4aee1b18be960d4ed9300bd62` |
+| Tree, as reviewed in the shape round | `e31c9ca1f3ac2f6f323b33a405bd5efabaa6f0f8` |
 | Parent | `f5da609b469d22952eab4931efb99d4bd8ed01a2` (`main`, read at 11:35 and 14:56 UTC on 15 Dec 2026) |
 | Author and committer | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> |
-| Diff against `main` | `1 file changed, 12 insertions(+), 3 deletions(-)`; the PR head has `14 insertions(+), 6 deletions(-)` |
+| Diff against `main` | `1 file changed, 14 insertions(+), 3 deletions(-)`; the PR head has `14 insertions(+), 6 deletions(-)` |
 | Same commit as a patch | `PR-38/0001-Remove-devel-and-community-templates-keys-from-rpmdb.patch` |
 | Written by | Claude Opus 5.5, lane RESUBMIT-CODE-qubes-release (writer gate pick while Fable 5.2 access is constrained) |
 

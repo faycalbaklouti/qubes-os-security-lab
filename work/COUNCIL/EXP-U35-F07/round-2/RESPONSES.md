@@ -60,4 +60,17 @@ N3 clang-format: FIXED. `clang-format-diff-19 -p1` with `src/drm/.clang-format` 
 N4 author address: as Fable round 1 N6, the judge's call; recorded in the queue notes (the tree hash doesn't
   change with the author).
 
+## ai-gateway/gemini/gemini-4-carbon (spare critic; astra's answer was cut off and counted as failed)
+
+B1 model names in the body and missing models: FIXED as above. The trailers name every model that wrote part
+  of the finding or the patch (gemini-4-carbon, gemini-4-neon, claude-opus-5-5); the council critics are reviewers,
+  not authors, so they are named in the MR's `Models used:` line ("review by ..."), not in `Assisted-by:`.
+N1 blob compared with a size, `GEM_NEW` shorthand: FIXED (Gemini Neon N1).
+N2 chained clauses, unbounded unmap range: FIXED (two sentences; "up to the blob size").
+N3 no contrast marker for the free: FIXED ("Unlike them, also free the object: ...").
+N4 opening identifier: FIXED ("The amdgpu renderer checks ..."). Repeated "the VMM" and double spaces: no change.
+  Both spacing styles are in this repository's history (two spaces in 9368c896, 1b4259cc, 375e6cb9; one in
+  bb8b2532), and the repeated noun keeps the sentence unambiguous where "it" could mean the buffer.
+N5 decisions that stand: noted; the author address stays the judge's call per channel.
+
 Commit after this round: 2ab81c407c6b142f398dbea2d6871891a8a1bf0a, tree ba2d71cae912d8849ac000b32333c896374c43f8.

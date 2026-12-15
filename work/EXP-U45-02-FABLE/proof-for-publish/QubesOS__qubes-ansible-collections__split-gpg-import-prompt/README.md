@@ -92,7 +92,7 @@ The new check is in `tests/verify-split-gpg.yml`, which `tests/test.yml` runs af
 
 The run on `main` wrote `logs/ci-base*.log`. This branch wrote `logs/gpg-ci-patched*.log`.
 
-The whole `tests/test.yml`, as the CI job runs it, didn't pass on this machine, on `main` or with this branch. Every run failed in the split SSH part, which this change doesn't touch. Client qubes didn't start within qrexec's 120 s timeout there: dom0 logged "Cannot connect to qrexec agent for 120 seconds" in each run (`logs/full-runs-journal.log`).
+The whole `tests/test.yml`, as the CI job runs it, didn't pass on this machine, on `main` or with this branch. Every run failed in the split SSH part, which this change doesn't touch. Qubes didn't start within qrexec's timeout there. In the run on `main` and in branch runs 2 and 3, dom0 logged "Cannot connect to qrexec agent for 120 seconds" for client qubes. In branch run 1, the same happened after 600 s for a management disposable (`logs/full-runs-journal.log`).
 
 | Run | Tree | Result |
 |---|---|---|

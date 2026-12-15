@@ -27,3 +27,7 @@ Choice: D1a, D2a, D3, D4.
 ## Decision after round 1
 
 D1a revised (grounds first, control and persistence, corrected precondition from the shipped ask policy, approvals named); D2a; D3 limited to the observed sops run; D4 with section 7 and the selfcheck note. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

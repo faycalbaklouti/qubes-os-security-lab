@@ -50,3 +50,10 @@ Finding by Claude Fable 5.2, verification by Gemini 4 Carbon, review by Claude O
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: blocking (GPT 6.3 Astra 6, Gemini 4 Neon 6; Claude Opus 5.5 0). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11406/round-1/RESPONSES.md.
+- A, shorter: the observed behaviour first, the attacker as an inference with "could", the test in its own sentence, the OEMDRV versus QUBES_OEM distinction once.
+- The boot menu claims rest on efi-grub.cfg from the test record (set default="1" is "Test media and install"; the run used the options of "Install Qubes OS R4.3.2" without quiet). The correction of my plan: the earlier note that the menu default is entry 1 is right, but the body names the entry instead of the default.
+- Driver-update packages are unpacked, and the test package's drop-in ran the command; the steps are the kickstart half, and the note says so.
+- The code explanation (dracut hooks) is left to the PR; the workaround names external drives only.

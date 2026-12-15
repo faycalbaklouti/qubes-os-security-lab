@@ -1,6 +1,6 @@
 # Facts for the text of unman/shaker#38 (code rewritten, 15 Dec 2026)
 
-For the prose step. Written by Claude Opus 5.5 on 15 Dec 2026 from the final diff (commit `2020c19892fa49b936ca4208a515b368ac9d416f`, tree `3ba53389a23e0e600bc0a2d3478c5cec0d2cb3c7`), the proof pages and their logs, and the repository at `main` `963a9925`. The thread was read at 15:25 UTC: open, no comment, no review.
+For the prose step. Written by Claude Opus 5.5 on 15 Dec 2026 from the final diff (commit `7f0499438a511a6a5c321ee18df539be7c1357c7`, tree `3ba53389a23e0e600bc0a2d3478c5cec0d2cb3c7`), the proof pages and their logs, and the repository at `main` `963a9925`. The thread was read at 15:25 UTC: open, no comment, no review.
 
 Each line is one fact with a suggested place: V visible, F fold, P proof page only, X drop. The letter in brackets is the reason a visible fact has: S symptom, C cause, W why this fix, T verification, L limit, R reference. Write the body again from these facts (D2.9). The old body describes the `</dev/null` version and opens with "This PR adds"; none of it carries over.
 
@@ -13,7 +13,7 @@ P1 does not establish that the new version works. The 15 December results below 
 
 ## The change as it is now
 
-- Commit `2020c198` on `main` `963a992`, tree `3ba53389`, unsigned in the bundle (the judge signs).
+- Commit `7f049943` on `main` `963a992`, tree `3ba53389`, unsigned in the bundle (the judge signs). Its tree is the tree of `2020c198`, which the live and container runs tested; only the commit message is new (15 Dec 16:59 UTC).
 - Diff against `main`: 1 file, `+1/-1`, line 5 of `git/git-qrexec`:
 
 ```diff
@@ -27,7 +27,7 @@ P1 does not establish that the new version works. The 15 December results below 
 
 | # | Fact | Place | Source |
 |---|---|---|---|
-| 1 | On a client qube whose `/bin/sh` is bash, such as every Fedora template, `git clone`, `git pull` and `git push` through sys-git often hang or fail. Debian clients, where `/bin/sh` is dash, work. | V [S] | P1, P2 |
+| 1 | On a client qube whose `/bin/sh` is bash, such as one based on a Fedora template, `git clone`, `git pull` and `git push` through sys-git often hang or fail. Debian clients, where `/bin/sh` is dash, work. | V [S] | P1, P2 |
 | 2 | `git-qrexec` starts a background pipeline that writes the request line to `~/log` and `~/log2`. It copies the forwarding line, including its `exec cat`. Under bash that background `cat` reads part of the data git writes, and those bytes never reach `qrexec-client-vm`. Under dash a background job gets `/dev/null` as input, so its `cat` reads nothing. | V [C], two sentences at most | P1 (what `~/log2` held during a hung clone: git's `want` and `done` lines); P2 container check |
 | 3 | The change drops the subshell and the `cat` from the logging line, so it writes only the request line. That is what the log has always held on Debian clients, and both files still get it. | V [W] | the diff; P2 log checks |
 | 4 | Why not keep the `cat` and give it `/dev/null` (the earlier version of this PR): the `cat` would then read nothing in every shell, so it does no work. | F or drop [W] | round-1 council |
@@ -48,4 +48,4 @@ P1 does not establish that the new version works. The 15 December results below 
 ## Trailer facts
 
 - No `Fixes` line: no issue exists.
-- Finding and 12 Dec run: unrecorded. Revision and live harness: Claude Opus 5.5. Recovery and result checks: openai/gpt-6.3-astra. Round 1: GPT 6.3 Astra and Gemini 4 Neon; Gemini 4 Carbon timed out. For subsequent rounds consult the actual council records.
+- Finding and 12 Dec run: unrecorded. Revision and live harness: Claude Opus 5.5. Recovery and result checks: openai/gpt-6.3-astra. Commit message revised by Claude Opus 5.5 on 15 Dec 16:59 UTC after Gemini 4 Neon's points in the stopped round 2 (`round-2-stopped/`); the tree did not change. Round 1: GPT 6.3 Astra and Gemini 4 Neon; Gemini 4 Carbon timed out. For subsequent rounds consult the actual council records.

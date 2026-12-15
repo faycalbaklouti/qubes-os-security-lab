@@ -1,16 +1,12 @@
-The graphical initial setup ignores your choice when you untick "Automatically accept USB keyboard". On the installed system, dom0 still accepts keyboard input from sys-usb without a prompt, as if the box had stayed ticked.
+The graphical initial setup ignores it when the user unticks "Automatically accept USB keyboard". On the installed system, dom0 still accepts keyboard input from sys-usb without a prompt, as if the box had stayed ticked.
 
-Security grounds: a compromised sys-usb controls that keyboard input, so it could type commands into dom0 as if it were the user. The bug affects users who keep sys-usb and untick the keyboard box. Setup selects sys-usb by default unless Qubes OS runs from a USB disk. The keyboard box starts ticked when setup detects a USB keyboard, so unticking it is a non-default choice. Its [label](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/gui/spokes/qubes_os.py#L543) discourages leaving it ticked when a non-USB keyboard is available. On a fresh Qubes OS 4.3.2 install with the box unticked, dom0 accepted a keyboard connection from sys-usb. I didn't test typing from sys-usb into a dom0 window.
+Security grounds: a compromised sys-usb controls that keyboard input, so it could type commands into dom0 as if it were the user. The bug affects users who untick the keyboard box, as its [label](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/gui/spokes/qubes_os.py#L543) advises when a non-USB keyboard is available. By default, initial setup creates sys-usb and ticks that box when it detects a USB keyboard. Shown: with the box unticked on a fresh Qubes OS 4.3.2 install from the signed ISO, dom0 logged the keyboard request from sys-usb as allowed by the qrexec policy. I didn't test typing from sys-usb into a dom0 window.
 
-When the user leaves the Qubes OS screen, `apply()` saves every check box except the keyboard box. So the setup service keeps the detected default: on if setup found a USB keyboard, off otherwise. `apply()` now saves the keyboard box the same way as the USB mouse box above it.
+When the user leaves the Qubes OS screen, `apply()` saves every box on it except the keyboard box. So the setup service keeps that box's start value, whatever the user chose. `apply()` now saves the keyboard choice like the mouse choice, treating a greyed-out box as off. So if initial setup detected a USB keyboard, the keyboard box will come back unticked after the user unticks sys-usb, leaves the screen, returns and ticks sys-usb again.
 
-While the sys-usb box is unticked, the keyboard box is greyed out, and `get_selected()` reads a greyed-out box as unticked. So setup now saves the keyboard box as off in that state, as it already does for the mouse box. If you untick the sys-usb box, leave the screen and tick it again, you will have to tick the keyboard box again.
+I tested the fix in a KVM virtual machine with an emulated USB keyboard. Before the first boot, one copy of the fresh install kept `qubes-anaconda-addon-4.3.4-1` from the ISO. Two other copies got an RPM built from `main` plus this commit. With the fix, after a reboot dom0 denied the keyboard request from sys-usb with the box unticked and allowed it with the box left ticked. In all three runs, sys-usb started with the USB controller and dom0 reached the login screen.
 
-I tested it on a fresh Qubes OS 4.3.2 install from the signed ISO, in a KVM virtual machine with an emulated USB keyboard. Before the first boot, I kept qubes-anaconda-addon-4.3.4-1 from the ISO on one copy of the installed disk and installed an RPM built from `main` plus this commit on the others. "Use a qube to hold all USB controllers" stayed ticked in every run.
-
-With the fix and the box unticked, the keyboard policy was `deny` instead of `allow`, and after a reboot dom0 refused the keyboard from sys-usb. With the box left ticked, the fixed install still got `allow`, and dom0 accepted the keyboard. In all three runs sys-usb started with the USB controller, and dom0 reached the login screen.
-
-Updating the addon doesn't fix systems already installed with the box unticked, because initial setup doesn't run again. Logs, scripts, package hashes and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md
+Updating the addon doesn't change systems already installed with the box unticked. They keep the `allow` policy line and `usbcore.authorized_default=0`. Logs, scripts, package hashes and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md
 
 <details><summary>Commands used in all three runs</summary>
 
@@ -328,7 +324,7 @@ X.log anaconda.log dbus.log dnf.librepo.log hawkey.log journal.log ks-script-i1w
 2026-12-12T18:13:54+00:00 dom0 org.fedoraproject.Anaconda.Addons.QubesInitialSetup[2909]: Setting up state: qvm.sys-usb
 ```
 
-This check is from the second reboot. With the fix, the USB keyboard can't type the disk passphrase, so it was detached for the passphrase and attached again before sys-usb started, as the proof README describes. Complete [logs/45-patched-unticked-reboot2-sysusb-input.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/logs/45-patched-unticked-reboot2-sysusb-input.txt): the lines before `## boot_id` show sys-usb running and its console at the login prompt, and the rest is the output of live-check3.sh.
+This check is from the second reboot. With the fix, the kernel command line has `rd.qubes.hide_all_usb` instead of `usbcore.authorized_default=0`, so dom0 doesn't use the USB keyboard, even at the disk passphrase prompt. The keyboard was detached for the passphrase and attached again before sys-usb started, as the proof README describes. Complete [logs/45-patched-unticked-reboot2-sysusb-input.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/logs/45-patched-unticked-reboot2-sysusb-input.txt): the lines before `## boot_id` show sys-usb running and its console at the login prompt, and the rest is the output of live-check3.sh.
 
 ```
 sys-usb                                      1   284     2     -b----     438.8
@@ -497,36 +493,32 @@ sys-usb           Running  DispVM
 
 </details>
 
-<details><summary>From the code, not run: a sys-usb created after setup</summary>
-
-Setup [enables the `qvm.usb-keyboard` pillar](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/service/tasks.py#L262-L263) when the keyboard box is saved as on, and [leaves pillars enabled](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/service/tasks.py#L286-L293) after it finishes. Without the fix, that happened whenever setup detected a USB keyboard, even when it didn't create sys-usb. So a sys-usb created later with Salt would also accept the keyboard, because [qvm/sys-usb.sls](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/sys-usb.sls#L107-L121) takes its keyboard policy from that pillar. With the fix, the pillar is enabled only when the keyboard box is ticked and not greyed out, as for the mouse.
-
-</details>
-
 <details><summary>CI: GitLab pipeline 3190551200</summary>
 
-The pipeline ran on the merge of this commit into `main`. Below is its GitLab API record, read on 15 Dec. The job logs are 41 KB to 496 KB each, too long for this description, so they are linked: [sources](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176783/raw), [build](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176784/raw), [install](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176785/raw), [repro](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176786/raw). Each ends with "Job succeeded".
+GitLab's record of the pipeline that ran on this PR, read with these commands on 15 Dec 2026 (`G` is `https://gitlab.com/api/v4/projects/QubesOS%2Fqubes-anaconda-addon`). The pipeline ran on GitLab's merge of this commit into `main`. The job logs are 41 KB to 496 KB each, too long for this description: [sources](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176783/raw), [build](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176784/raw), [install](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176785/raw), [repro](https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176786/raw).
 
 ```
-GitLab CI for QubesOS/qubes-anaconda-addon#30 (anonymous GitLab API, 2026-12-15 ~10:50 UTC)
-
-GET https://gitlab.com/api/v4/projects/QubesOS%2Fqubes-anaconda-addon/pipelines/3190551200
-ref pr-30 sha 52cb49a86366e6e6182bfa4e10e2fa5fbffc9fa8 status success finished 2026-12-12T21:18:15.430Z https://gitlab.com/QubesOS/qubes-anaconda-addon/-/pipelines/3190551200
-
-GET .../pipelines/3190551200/jobs
-repro r4.3:repro:host-fc41 success 2026-12-12T21:18:13.869Z https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176786
-install r4.3:install:host-fc41 success 2026-12-12T20:57:20.584Z https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176785
-build r4.3:build:host-fc41 success 2026-12-12T20:53:02.458Z https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176784
-sources r4.3:prep:sources success 2026-12-12T20:50:30.479Z https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/18916176783
-
-52cb49a8 = merge of 10761f1d into d19b7de:
-52cb49a86366e6e6182bfa4e10e2fa5fbffc9fa8 d19b7de1a14db30e59918a16077499faa7c2bb16 10761f1d38a72fb4e28b0c4fc748de4ecdbb5215 Merge 10761f1d38a72fb4e28b0c4fc748de4ecdbb5215 into d19b7de1a14db30e59918a16077499faa7c2bb16
+# 2026-12-15T17:00:23Z
+$ curl -s "$G/pipelines/3190551200" | jq -r "[.ref, .sha, .status, .finished_at] | @tsv"
+pr-30	52cb49a86366e6e6182bfa4e10e2fa5fbffc9fa8	success	2026-12-12T21:18:15.430Z
+$ curl -s "$G/repository/commits/52cb49a86366e6e6182bfa4e10e2fa5fbffc9fa8" | jq -r ".parent_ids | join(\" \")"
+d19b7de1a14db30e59918a16077499faa7c2bb16 10761f1d38a72fb4e28b0c4fc748de4ecdbb5215
+$ curl -s "$G/pipelines/3190551200/jobs" | jq -r ".[] | [.id, .name, .status, .finished_at] | @tsv"
+18916176786	r4.3:repro:host-fc41	success	2026-12-12T21:18:13.869Z
+18916176785	r4.3:install:host-fc41	success	2026-12-12T20:57:20.584Z
+18916176784	r4.3:build:host-fc41	success	2026-12-12T20:53:02.458Z
+18916176783	r4.3:prep:sources	success	2026-12-12T20:50:30.479Z
+$ for j in 18916176783 18916176784 18916176785 18916176786; do curl -sL "https://gitlab.com/QubesOS/qubes-anaconda-addon/-/jobs/$j/raw" > $j.log; echo "$j $(wc -c < $j.log) bytes, end of log: $(tail -c 100 $j.log | tr -d "\r" | sed "s/\x1b\[[0-9;]*m//g" | grep -o "Job succeeded")"; done
+18916176783 52102 bytes, end of log: Job succeeded
+18916176784 496172 bytes, end of log: Job succeeded
+18916176785 197077 bytes, end of log: Job succeeded
+18916176786 41468 bytes, end of log: Job succeeded
 ```
 
 </details>
 
 Fixes QubesOS/qubes-issues#11408
 
-Models used: finding by an unknown model, verification by Claude Opus 5.5, patch by Claude Opus 5.5, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra and Gemini 4 Neon, text by Claude Opus 5.5.
+Models used: finding by an unknown model, verification by Claude Opus 5.5, patch by Claude Opus 5.5 and Claude Fable 5.2, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 
 Written with AI assistance.

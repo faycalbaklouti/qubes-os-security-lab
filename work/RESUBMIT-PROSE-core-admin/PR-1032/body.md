@@ -1,17 +1,17 @@
 A restored qube can list all qubes and create new ones through the Admin API after a paranoid restore of a crafted backup.
 
-Security grounds: an attacker who crafts the backup controls the tags of each qube in it. The restore disposable can then set `backup-restore-mgmt` on a qube it restores. That tag stays after the restore. The default policy `85-admin-backup-restore.policy` then gives the qube the Admin API rights meant for the restore disposable. The attack needs a restore with `--paranoid-mode`, which is opt-in. I reproduced this on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.55-1 and restore disposable. The restore exited 0, and the restored qube kept the tag, listed all qubes and created a new one. I tried only these two calls.
+Security grounds: an attacker who crafts the backup controls the tags of each qube in it. The restore disposable can then set `backup-restore-mgmt` on a qube it restores. That tag stays after the restore. The default policy `85-admin-backup-restore.policy` then gives the qube the Admin API rights meant for the restore disposable. The attack needs a restore with `--paranoid-mode`, which is opt-in. I reproduced this on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.55-1 and restore disposable. The restore exited 0 and the restored qube kept the tag. I tested only listing and creating qubes, and both worked.
 
-Only dom0 may now set or remove `backup-restore-*` tags, as for the four other reserved prefixes, even where policy allows another qube to do so. This also stops a paranoid restore started outside dom0 under a policy that allowed it. `qvm-backup-restore` in dom0 sets and removes these tags as before, and qubesd still adds `backup-restore-in-progress` itself.
+Only dom0 may now set or remove `backup-restore-*` tags, even if policy allows another qube to do so. This also stops a paranoid restore started outside dom0 under a policy that allows it. `qvm-backup-restore` in dom0 sets and removes these tags as before, and qubesd still adds `backup-restore-in-progress` itself.
 
-With the current `qvm-backup-restore`, a paranoid restore stops with "Request refused" if a qube in the backup carries a `backup-restore-*` tag, and that qube exists without its data. The tool should skip this prefix as it skips the four others, and QubesOS/qubes-core-admin-client#543, the open client PR for the same issue, doesn't do that.
+With the current `qvm-backup-restore` and this change, the paranoid restore of the crafted backup stops with "Request refused", and the qube it created has no data. The client should skip this prefix, as it already skips four other reserved prefixes. QubesOS/qubes-core-admin-client#543 doesn't make that change.
 
-With a package built from `release4.3` plus this change, the restored qube of the crafted backup had no such tag and could neither list nor create qubes. A paranoid restore of an ordinary backup still completed. After I reinstalled the unmodified package, the same restore left the tag on the restored qube again. The new unit test fails without the change and passes with it, and the commit cherry-picks onto the affected `release4.3` without conflict. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/README.md) has the logs and the journal lines.
+With a package built from `release4.3` plus this change, the qube created by the stopped restore had no such tag, and it could neither list nor create qubes. A paranoid restore of an ordinary backup still completed. After I reinstalled the unmodified package, restoring the crafted backup again left the tag on the qube. The new unit test fails without the change and passes with it. The commit cherry-picks cleanly onto `release4.3`, which is affected. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/README.md) has the logs and the journal lines, and [the record of the checks](PROOF_URL) has the complete output of the unit test and the container run.
 
 <details>
 <summary>Unmodified 4.3.55-1: the restored qube keeps the tag and lists all qubes</summary>
 
-[logs/run1/s1032-stock.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/s1032-stock.log), made in dom0 by `bash s1032.sh stock` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/scripts/s1032.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/package-swaps.txt). The test record says the package is 4.3.55-1 from `current-testing`. The swap log shows `rpm -K` reporting its signature as OK. `test-mgmt` carries `backup-restore-mgmt`, like the restore disposable. `test-tgt` carries `backup-restore-in-progress`, like a qube under restore. Part D shows that under the policy of this system a qube other than dom0 is already refused the calls a paranoid restore needs first.
+I ran `bash s1032.sh stock` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/scripts/s1032.sh)) in dom0 after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/package-swaps.txt), and it wrote [logs/run1/s1032-stock.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/s1032-stock.log). The package is 4.3.55-1 from `current-testing`. The swap log shows `rpm -K` reporting its signature as OK. `test-mgmt` carries `backup-restore-mgmt`, like the restore disposable. `test-tgt` carries `backup-restore-in-progress`, like a qube under restore. Part D shows that under the policy of this system a qube other than dom0 is already refused the calls a paranoid restore needs first. This run lists the qubes, and the run with the unmodified package installed again, in the last live fold, also creates one.
 
 ```
 ### run stock  [2026-12-14T17:21:55Z]
@@ -81,7 +81,7 @@ management_dispvm=default-mgmt-dvm, its template fedora-44-xfce
 <details>
 <summary>With this change: the tag is refused, and the restore of the backup with that tag stops</summary>
 
-[logs/run1/s1032-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/s1032-patched.log), made by `bash s1032.sh patched`, and the journal lines of the restore ([s1032-patched.journal-tag-calls.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/s1032-patched.journal-tag-calls.txt)). The package is the 4.3 branch (4.3.55) plus this change, built with `rpmbuild` from the spec file of the repository ([build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/build-rpm.log)). Its test differs from the commit by one comment line. "Got empty response from qubesd" is how this version of the tools reports the refused call. The journal shows why the restore stops: qubesd refuses the tag, and the policy has no rule for the `admin.vm.tag.Get` call that `qvm-backup-restore` makes next. Part A shows that a qube tagged like the restore disposable can no longer give the tag to a qube under restore.
+I ran `bash s1032.sh patched`, which wrote [logs/run1/s1032-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/s1032-patched.log), and kept the journal lines of the restore in [s1032-patched.journal-tag-calls.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run1/s1032-patched.journal-tag-calls.txt). The package is the 4.3 branch plus this change, built with `rpmbuild` from the spec file of the repository, as the [build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/build-rpm.log) shows. The test file of the package differs from the commit by one comment line. "Got empty response from qubesd" is how this version of the tools reports the refused call. The journal shows why the restore stops: qubesd refuses the tag, and the policy has no rule for the `admin.vm.tag.Get` call that `qvm-backup-restore` makes next. Part A shows that a qube tagged like the restore disposable can no longer give the tag to a qube under restore.
 
 ```
 ### run patched  [2026-12-14T17:57:38Z]
@@ -155,7 +155,7 @@ management_dispvm=default-mgmt-dvm, its template fedora-44-xfce
 <details>
 <summary>With this change: a paranoid restore of an ordinary backup completes</summary>
 
-[logs/run2/s1032n-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run2/s1032n-patched.log), made by `bash s1032n.sh patched` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/scripts/s1032n.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run2/package-swaps.txt). After this restore the qube that holds the backup still carries a `backup-restore-*` tag. The log prints only its name, and the test record says the tag is `backup-restore-storage`. With this change, the same refusal would probably stop a paranoid restore of a backup of that qube. I didn't test that case.
+I ran `bash s1032n.sh patched` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/scripts/s1032n.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run2/package-swaps.txt), and it wrote [logs/run2/s1032n-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run2/s1032n-patched.log). After this restore the qube that holds the backup still carries a `backup-restore-*` tag. The log prints only the name of that qube, and the test record says the qube's tag is `backup-restore-storage`. With this change, the same refusal would probably stop a paranoid restore of a backup of that qube. I didn't test that case.
 
 ```
 ### run patched  [2026-12-14T19:48:56Z]
@@ -209,7 +209,7 @@ management_dispvm=default-mgmt-dvm, its template fedora-44-xfce
 <details>
 <summary>Unmodified 4.3.55-1 again: the tag is set again, and the restored qube creates a qube</summary>
 
-[logs/run2/s1032-reverted2.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run2/s1032-reverted2.log), made by `bash s1032.sh reverted2`.
+I ran `bash s1032.sh reverted2`, which wrote [logs/run2/s1032-reverted2.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/logs/run2/s1032-reverted2.log).
 
 ```
 ### run reverted2  [2026-12-14T19:40:05Z]
@@ -277,46 +277,43 @@ management_dispvm=default-mgmt-dvm, its template fedora-44-xfce
 <details>
 <summary>Unit test</summary>
 
-[checks/unit-arms.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/unit-arms.txt), made by [arms.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/scripts/arms.sh). `arm1` is the base with only the new test added. `arm2` tested the tree of this commit (`a9842ffc`), which the file shows under an earlier commit id. `arm3` is that tree with `qubes/ext/admin.py` reverted. The `losetup` lines come from the container, which has no loop devices.
+I ran the tests of the changed modules three times in a Fedora 41 container with [arms.sh](PROOF_BASE/scripts/arms.sh). `arm1` is the parent with only the new test added, `arm2` is this commit, and `arm3` is this commit with `qubes/ext/admin.py` reverted. The output of the script, [arms.txt](PROOF_BASE/unit-arms/arms.txt), is below. [The record of these checks](PROOF_URL) has the complete log of each run.
 
 ```
 base 54618967645f712a6cab3f412b29584d8a2a75d1
-head 823b5d692fe7ed6875e6e2f9641c1cd23d0793d3 tree a9842ffcd18a276c3b8606cc6e85fb6a8835e157
+head db5f38c6dc5c3299f754ad155b752bc568c07217 tree a9842ffcd18a276c3b8606cc6e85fb6a8835e157
 test files: qubes/tests/ext_admin.py
 non-test files: qubes/ext/admin.py
 arm1 tree 9daf3794c1cf3ad4a01d1c678dc5b2131bf446fe
 arm3 tree 9daf3794c1cf3ad4a01d1c678dc5b2131bf446fe
-== arm1 (750554b956b71097f3c17a39cb4ccf003314aabd): ./run-tests qubes/tests/ext_admin.py -q -p no:cacheprovider
+== arm1 (ddd5ff15ca55c9bae1bb27679ddb5177aabfbd56): ./run-tests qubes/tests/ext_admin.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-1 failed, 4 passed, 1 warning in 0.46s
+1 failed, 4 passed, 1 warning in 0.33s
 failed-or-error ids: 1
-losetup: /tmp/tmp.iTsQNavtAT: failed to set up loop device: No such file or directory
 FAILED qubes/tests/ext_admin.py::TC_50_Admin::test_002_backup_restore_tags_permission
-1 failed, 4 passed, 1 warning in 0.46s
-== arm2 (823b5d692fe7ed6875e6e2f9641c1cd23d0793d3): ./run-tests qubes/tests/ext_admin.py -q -p no:cacheprovider
+1 failed, 4 passed, 1 warning in 0.33s
+== arm2 (db5f38c6dc5c3299f754ad155b752bc568c07217): ./run-tests qubes/tests/ext_admin.py -q -p no:cacheprovider
 TESTS exit=0
 podman exit=0
-5 passed, 1 warning in 0.35s
+5 passed, 1 warning in 0.31s
 failed-or-error ids: 0
-losetup: /tmp/tmp.fzfVDecnDo: failed to set up loop device: No such file or directory
-5 passed, 1 warning in 0.35s
-== arm3 (8efc88252a4536d5e1553ad1152040e8be09931d): ./run-tests qubes/tests/ext_admin.py -q -p no:cacheprovider
+5 passed, 1 warning in 0.31s
+== arm3 (80da34437212789d548ac74f77ab2b537000c65e): ./run-tests qubes/tests/ext_admin.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-1 failed, 4 passed, 1 warning in 0.43s
+1 failed, 4 passed, 1 warning in 0.30s
 failed-or-error ids: 1
-losetup: /tmp/tmp.nLT3tihvhh: failed to set up loop device: No such file or directory
 FAILED qubes/tests/ext_admin.py::TC_50_Admin::test_002_backup_restore_tags_permission
-1 failed, 4 passed, 1 warning in 0.43s
+1 failed, 4 passed, 1 warning in 0.30s
 ```
 
 </details>
 
 <details>
-<summary>Tests and lint in a Fedora 41 container, on the tree of this commit and on main</summary>
+<summary>Tests and lint in a Fedora 41 container, on this commit and on its parent</summary>
 
-I ran these commands on the tree of this commit and on `main` 54618967 with [the container script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/scripts/ci-run.sh). The test record has the [versions](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-head/versions.txt), the [environment of this tree](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-head/env.txt) and the [environment of main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-main/env.txt).
+I ran the commands of the CI jobs of the repository on this commit and on its parent, `main` 54618967, with [ci-run.sh](PROOF_BASE/scripts/ci-run.sh). [The record of these checks](PROOF_URL) has the complete logs, the versions and the environment of both runs.
 
 ```
 QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/opt/qubes-core-qrexec ./run-tests -q -p no:cacheprovider
@@ -325,7 +322,7 @@ mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/
 black -l80 --diff --check --extend-exclude artifacts/ qubes
 ```
 
-Exit codes and last lines on the tree of this commit, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-head/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-head/summary-line.txt):
+Exit codes and last lines on this commit, from [exit-codes.txt](PROOF_BASE/tests-and-lint/this-commit/exit-codes.txt) and the logs of [the test suite](PROOF_BASE/tests-and-lint/this-commit/tests.log), [pylint](PROOF_BASE/tests-and-lint/this-commit/pylint.log), [mypy](PROOF_BASE/tests-and-lint/this-commit/mypy.log) and [black](PROOF_BASE/tests-and-lint/this-commit/black.log):
 
 ```
 TESTS exit=1
@@ -333,7 +330,7 @@ PYLINT exit=0
 MYPY exit=0
 BLACK exit=0
 podman exit=0
-14 failed, 1073 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 275.34s (0:04:35)
+19 failed, 1068 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 194.06s (0:03:14)
 ------------------------------------
 Your code has been rated at 10.00/10
 
@@ -342,7 +339,7 @@ All done! ✨ 🍰 ✨
 134 files would be left unchanged.
 ```
 
-On `main` 54618967, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-main/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-main/summary-line.txt):
+On the parent, from [exit-codes.txt](PROOF_BASE/tests-and-lint/parent/exit-codes.txt) and [the log of the test suite](PROOF_BASE/tests-and-lint/parent/tests.log):
 
 ```
 TESTS exit=1
@@ -350,10 +347,10 @@ PYLINT exit=0
 MYPY exit=0
 BLACK exit=0
 podman exit=0
-14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 367.94s (0:06:07)
+19 failed, 1067 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 193.58s (0:03:13)
 ```
 
-The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on both trees, byte for byte, in [the list for this tree](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-head/failed-ids.txt) and [the list for main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b03a0aef4539a4e2f4cce14ad6d56c5815f2ff91/proofs/QubesOS__qubes-core-admin__1032-r2/checks/ci-main/failed-ids.txt). The test record keeps the exit codes, the last lines and the failing ids of each run. The complete output of the test-suite runs wasn't kept.
+The same 55 tests fail or error on both trees. Their ids are the same, byte for byte, in [the list for this commit](PROOF_BASE/tests-and-lint/this-commit/failed-ids.txt) and [the list for the parent](PROOF_BASE/tests-and-lint/parent/failed-ids.txt). Most of them are storage and pool tests that the container can't run. The four `rpc_import` tests and `test_264_kernelopts_common_gpu` passed in an earlier run of the same container image on another host. That run's [list of failing tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt) doesn't have them, so their result depends on the host.
 
 ```
 ERROR qubes/tests/storage_reflink.py::TC_00_ReflinkOnBtrfs::test_000_copy_file
@@ -396,6 +393,10 @@ FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_a
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_00_import
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_01_import_with_size
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_02_import_not_enough_data
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_03_import_too_much_data
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_001_snapshot_volume
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_005_appvm_volumes
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_006_template_volumes
@@ -406,6 +407,7 @@ FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_101_remove_stale_
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_110_remove_stale_precache_stale
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_111_remove_stale_precache_stale_orphan
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_120_private_snapshots_disabled
+FAILED qubes/tests/vm/qubesvm.py::TC_90_QubesVM::test_264_kernelopts_common_gpu
 ```
 
 </details>

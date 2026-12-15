@@ -1,24 +1,26 @@
-# Tree for the shape review (round 5)
+# Tree for the shape review (round 10)
 
-The exact tree that would ship: `798e8e38ebae66c3985c215412445c2cccc4ee20` (commit
-3e917e432994e574d2e19345cb61130eae45f021 on virglrenderer main 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2, the upstream
-head at 17:31Z on 14 Dec 2026, checked with `git ls-remote`).
+The exact tree that would ship: `16a0432ce6a57363b9a2a393eabfedb1cbe25702`, commit
+ff1e0496d8c4d99d081c75479b01227925a0dec2 on virglrenderer main 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 (the upstream
+head, checked with `git ls-remote` at 13:44 UTC on 15 Dec 2026).
 
-Why a new round: upstream main moved from 9dd17211 to 8b5ac358 after round 4. The six new commits are vkr/Vulkan work
-for Android hardware buffers; none touches src/drm, src/virglrenderer.c or src/virgl_resource.*, and meson.build only
-gains a venus-only define for Android hosts. The round-4 commit 7342aab was cherry-picked onto the new main without
-conflicts. Its hunk and message are byte-identical: `git patch-id --stable` gives 0798699552283bbad62583635a618a772dd6307a
-for both, `git log -1 --format=%B` is the same, and `git diff 7342aab 3e917e43` equals `git diff 9dd17211 8b5ac358`.
-Only the tree hash changed, so the shape review is repeated on this tree.
+Why a new round: shape round 6 passed this tree under an earlier commit (19ec8c37) whose message has since changed. After
+plan rounds 7 and 8 the two Gemini `Assisted-by:` trailers were removed. After patch round 9, one sentence about
+`map_fixed` was made conditional (round-9 RESPONSES.md, Astra 2 and Neon 1). The code is the same 11 lines:
+`git patch-id --stable` gives 0798699552283bbad62583635a618a772dd6307a for 19ec8c37, 2c538391 and ff1e0496, and
+`git diff 2c538391 ff1e0496` is empty.
 
-`git diff --numstat 8b5ac358 3e917e43`: 11 0 src/drm/amdgpu/amdgpu_renderer.c. The full file after the change is in
-ctx-amdgpu_renderer.c-after.c and the common helpers in ctx-drm_context.c, both taken from this tree (byte-identical to
-the round-4 copies). Author of the code: anthropic/claude-opus-5-5, so only reviewers from another family count for this
-round.
+`git diff --numstat 00f0626f ff1e0496`: 11 0 src/drm/amdgpu/amdgpu_renderer.c. The full file after the change is
+amdgpu_renderer.c-with-patch.c. drm_context.c has the common lookup that removes the object from the blob table,
+msm_renderer.c the sibling check, and virgl_context.h the get_blob contract. All four come from this tree. A read-only
+checkout of this tree, for searching the rest of the repository, is at /srv/lanes/EXP-U35-F07-FABLE/tmp/ro-ff1e0496.
 
-`style_check.py --kind shape --git <checkout> --base 8b5ac358`: tree 798e8e38, 11 changed non-test code lines,
+Who wrote the code: anthropic/claude-opus-5-5 on 14 Dec, derived again unchanged by anthropic/claude-fable-5-2 on
+15 Dec. The message is Claude Fable 5.2's, edited by Claude Opus 5.5 (the trailers, and the one sentence above). So only
+reviewers from another family count for this round.
+
+`style_check.py --kind shape --git <checkout> --base origin/main`: tree 16a0432c, 11 changed non-test code lines,
 0 failures, 0 warnings. `style_check.py --kind commit-msg --repo virgl/virglrenderer`: 0 failures, 0 warnings.
 
-Proof: RESULTS-r3.md has the results on the round-4 tree (ba2d71ca on 9dd17211). The same harness and CI jobs run again on
-this tree (main 8b5ac358, main + this commit, the commit reverted) in the project's CI image, and those results are
-recorded for this tree before anything is queued.
+Proof: RESULTS-r7.md has the harness and CI-image results on this tree, under commit a7ae41da. The final run repeats
+them on commit ff1e0496 after this round, so the published logs name the submitted commit.

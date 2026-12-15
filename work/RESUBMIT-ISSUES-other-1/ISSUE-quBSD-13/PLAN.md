@@ -11,8 +11,11 @@ C. Pointer only: two sentences on item 3, a link to #14, and "the rest is fixed,
 
 Trade-offs. A matches the new title and puts the grounds first (D4.1); its table partly repeats our 12 Dec comment, but that comment is a dated status at ff1a077 and lacks d2f7fdf and the /usr/local detail. B contradicts the new title and buries the open problem under fixed ones. C is shortest, but #14 covers only item 3, so the /usr/local chflags case and the mount options would be tracked nowhere in the body.
 
-Maintainers' preference. BawdyAnarchist has answered only with commits: b934f99 to ff1a077 on 12 Dec, then d2f7fdf 40 minutes after our comment, which is the check that comment suggested. He acts on concrete per-item problems with file names and never asked for more text. The repository uses no labels or templates. Ben's steer (12 Dec, AGENTS.md 7d): "sometimes an issue is better explained with a PR", so the PR carries the explanation of item 3. Choice: A.
+Reviewer recommendation (quBSD maintainers have not commented; their commits are the only evidence). BawdyAnarchist has answered only with commits: b934f99 to ff1a077 on 12 Dec, then d2f7fdf 40 minutes after our comment, which is the check that comment suggested. He acts on concrete per-item problems with file names and never asked for more text. The repository uses no labels or templates. Ben's steer (12 Dec, AGENTS.md 7d): "sometimes an issue is better explained with a PR", so the PR carries the explanation of item 3. Choice: A.
 
 What stays out: the patch harness folds and their test names, the history of our earlier patch, the chflags -R -h bug of our old head (it is in #14's body), host and lab details.
 
 Decision (to be confirmed by the council): A.
+
+## Decision after rounds 1 and 2 (council RESUBMIT-ISSUES-other-1-13)
+Option A, amended per round-1 and round-2 RESPONSES.md: grounds first with the exact trigger (Ctrl or Shift pressed and released, plain v or Insert in the focused jail's window, 50 ms request window, 20 s copy lifetime), the tested revision (ff1a077) and the untested scope (no jailed apps on a real Xorg desktop); one cause sentence pointing to #14; the observed trace (clip-main.log) and the six-row history in folds.

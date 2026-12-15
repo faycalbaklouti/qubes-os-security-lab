@@ -3,49 +3,49 @@ To: security@xenproject.org
 Subject: ioreq: a device model can make Xen free a page its guest still maps
 
 A compromised device model can make Xen free a RAM page of the HVM
-guest it serves while the p2m of that guest still maps the page. This
-needs control of the device model, for example a compromised QEMU in a
-device-model stub domain. Without it, Xen refuses both calls. On an
-unmodified release build (staging e1b61f9f54f7, debug=n, nested under
-KVM), the page count of the guest dropped by one while the frame
-stayed mapped as RAM. I didn't observe page reuse or access to the
-memory of another domain.
+guest it serves while the p2m of that guest still maps the page. The
+attacker needs control of the device model, for example a compromised
+QEMU in a device-model stub domain. Xen accepts the operations involved
+only from the device model of the guest. On an unmodified release
+build (debug=n) of Xen staging e1b61f9f54f7, nested under KVM, the page
+count of the guest dropped by one while the frame stayed mapped as RAM.
+I didn't observe page reuse or access to the memory of another domain.
+
+The finding has been public in my tracker on GitHub since 13 December,
+with the logs of the first run. I'm not asking for an embargo.
 
 The AGENTS.md file in xen.git lists bugs that need the privileges of a
-device model over its target as ordinary bugs. SUPPORT.md excludes
-only stub-domain issues that affect the guest it serves or the stub
-domain itself, and a page freed this way goes back to the Xen heap.
-XSA-276 covered the same attacker in this code. Do you consider this a
-security issue?
+device model over its target as ordinary bugs. For Linux device model
+stubdomains, SUPPORT.md excludes issues that affect only the stub
+domain itself or the guest it serves. A page freed this way goes back
+to the Xen heap, and XSA-276 covered the same attacker in this code. Do
+you consider this a security issue?
 
-The finding has been public in my tracker since 13 December, with the
-logs of the first run. I'm not asking for an embargo.
+XEN_DMOP_get_ioreq_server_info without XEN_DMOP_no_gfns maps the ioreq
+page of the server from a guest frame. To map it,
+prepare_ring_for_helper() takes a page reference and a writable type
+reference on that guest page. XENMEM_acquire_resource for the same
+server then calls ioreq_server_alloc_pages(). Its first step,
+ioreq_server_alloc_mfn(), returns -EPERM because the page came from a
+guest frame. The error path calls ioreq_server_free_mfn() anyway,
+which is meant for pages that Xen allocated. That function drops the
+allocation reference, which belongs to the guest here, and both
+references that the mapping took. Xen frees the page while the p2m
+still maps it, and the server keeps a GFN with no page or mapping. The
+path at staging 217b999d4264 (x86 only, because on Arm no ioreq page is
+mapped from a guest frame):
 
-From the code, this is the path. XEN_DMOP_get_ioreq_server_info
-without XEN_DMOP_no_gfns maps the ioreq page of the server from a guest
-frame, and prepare_ring_for_helper() takes a page reference and a
-writable type reference on that guest page. XENMEM_acquire_resource
-for the same server then calls ioreq_server_alloc_pages(). Its first
-step, ioreq_server_alloc_mfn(), returns -EPERM because the page came
-from a guest frame, and the error path calls ioreq_server_free_mfn()
-anyway. That function is meant for pages that Xen allocated. It drops
-the allocation reference, which belongs to the guest here, and both
-references that the mapping took. The page is freed while the p2m
-still maps it, and the server keeps a GFN with no page or mapping.
-The path at staging 217b999d4264 (x86 only, because on Arm no ioreq
-page is mapped from a guest frame):
-
+  xen/common/memory.c:2118-2122  prepare_ring_for_helper(): takes refs
   xen/common/ioreq.c:812         ioreq_server_get_frame()
   xen/common/ioreq.c:471-477     ioreq_server_alloc_pages(): rollback
   xen/common/ioreq.c:273-274     ioreq_server_alloc_mfn(): -EPERM
   xen/common/ioreq.c:322-323     ioreq_server_free_mfn(): drops refs
-  xen/common/memory.c:2118-2122  prepare_ring_for_helper(): takes refs
 
-The rollback dates from 6e387461ed6d ("x86/hvm/ioreq: add a new
-mappable resource type...", Xen 4.11). The free helper has dropped the
-allocation reference since f6b6ae78679b ("x86/hvm/ioreq: fix page
-referencing"), part of the XSA-276 fix. Comparing the source on 15
-December, stable-4.18 to stable-4.22 have the same code.
+The rollback dates from commit 6e387461ed6d ("x86/hvm/ioreq: add a new
+mappable resource type...") in Xen 4.11. The free helper has dropped
+the allocation reference since commit f6b6ae78679b ("x86/hvm/ioreq: fix
+page referencing"), part of the XSA-276 fix. I compared the source on
+15 December: stable-4.17 to stable-4.22 have the same code.
 
 To reproduce, make an XTF PV domain the device model of a paused HVM
 guest (xc_domain_set_target() from dom0). Then, from that domain:
@@ -63,24 +63,28 @@ The XTF output on e1b61f9f54f7:
   ... acq_rc=-1 pages_before=32752 pages_after=32751 delta=-1 mem_type_before=0(rc=0) mem_type_after=0(rc=0)
 
 The guest lost a page, and the GFN still reads as HVMMEM_ram_rw (type
-0). Xen stayed up: an XTF selftest afterwards passed.
-
-A fix has to make sure the error path never releases a page that was
-mapped from a guest frame. That page belongs to the guest, and
-hvm_unmap_ioreq_gfn() releases the references the mapping took. The
-build I tested runs the rollback only when allocating the buffered
-ioreq page fails. With it, tot_pages stayed at 32752. I didn't try
-enabling the server after the failed call. From the code,
+0). The test then destroyed the server without enabling it, and Xen
+stayed up: an XTF selftest afterwards passed. I didn't try enabling
+the server after the failed call. From the code,
 hvm_remove_ioreq_gfn() would then use the cleared page and mapping
 pointers.
 
-This path differs from the one in my RFC of 11 December on xen-devel,
-"x86/ioreq: prevent mapping freed page into guest P2M", which is in
-hvm_add_ioreq_gfn(). fefe9682f9c3 ("ioreq: avoid insufficiently set up
-servers") doesn't change it either.
+A fix has to make sure the error path never releases a page that was
+mapped from a guest frame. That page belongs to the guest, and
+hvm_unmap_ioreq_gfn() releases the references the mapping took. In the
+build I ran, the rollback runs only when allocating the buffered ioreq
+page fails. With it, tot_pages stayed at 32752, and the test then
+enabled, disabled and destroyed the server without a change in the
+page count.
 
-All runs were nested under KVM. I compared staging 217b999d4264 and the
-stable branches with the tested tree by reading the source only.
+The rollback in ioreq_server_alloc_pages() differs from the path in my
+RFC of 11 December on xen-devel, "x86/ioreq: prevent mapping freed
+page into guest P2M", which is in hvm_add_ioreq_gfn(). Commit
+fefe9682f9c3 ("ioreq: avoid insufficiently set up servers") doesn't
+change this rollback either.
+
+I compared staging 217b999d4264 and the stable branches with the
+tested tree in the source only.
 
 Test source, run scripts and logs, with the first run of 13 December
 on fd1959f8f6f5 under logs/2026-12-13/ioreq:

@@ -11,7 +11,7 @@ The attachment cache change of #58 broke the attached-device listing on main. It
 - The cache change never reached release4.3 or a version tag.
 - GitHub reports #65 as CONFLICTING. A local merge with main conflicts in core3ext.py.
 - The #65 test fills the attachment cache directly. It fails before the revert, because of the bug. It also fails after the revert, with 0 devices listed, because main no longer reads that cache.
-- Nobody reviewed or commented on #65. On 12 Dec andrewdavidwong assigned #11379 to us and added C: usb proxy, needs diagnosis, pr submitted and affects-4.3. Nobody commented there. The revert names no issue, so #11379 won't close by itself.
+- Nobody reviewed or commented on #65. On 12 Dec andrewdavidwong assigned #11379 to us and added C: usb proxy, needs diagnosis, pr submitted and affects-4.3. Nobody commented there. The revert names no issue, and #11379 stayed open after it was pushed.
 - Another lane of ours (RESUBMIT-ISSUES-qi-4) is rewriting the #11379 body. Its council round 1 blocked, and nothing is queued.
 
 ## Options
@@ -22,9 +22,9 @@ D. Leave #65 open until a maintainer says something.
 (A2, a pointer for a future cache version, was rejected by every valid critic in round 2: marmarek already told the cache author on #58.)
 
 ## Trade-offs
-- A: two short notifications. Nothing of ours stays open for a bug main no longer has. Reopening #11379 is one click if marmarek wants it for the cache work. Only maintainers can change labels, so the #11379 comment says in words that no backport is needed.
-- B: one notification. #11379 stays open and assigned to us, with "pr submitted" pointing at a closed PR. The issue-tracking page says an issue "should be assigned to a person who currently works on it".
-- C: a new non-security submission nobody asked for. The user stopped those on 14 Dec, and marmarek's qubes-devel request puts user-reported issues first (C0.2, C0.4). The openQA test TC_20_USBProxy_core3 already caught this regression.
+- A: two closing comments. Nothing of ours stays open for a bug main no longer has. Reopening #11379 is one click if marmarek wants it for the cache work. Only maintainers can change labels, so the #11379 comment says in words that no backport is needed.
+- B: one closing comment. #11379 stays open and assigned to us, with "pr submitted" pointing at a closed PR. The issue-tracking page says an issue "should be assigned to a person who currently works on it".
+- C: a new non-security submission nobody asked for. The user stopped those on 14 Dec, and marmarek's qubes-devel request puts user-reported issues first (http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html). The openQA test TC_20_USBProxy_core3 already caught this regression.
 - D: a conflicting PR stays in the review queue and describes a bug main no longer has.
 
 ## Maintainers' preference (evidence)

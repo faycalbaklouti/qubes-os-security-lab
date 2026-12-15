@@ -101,3 +101,11 @@ skills loaded: qubes-description-quality (with references/security-writing.md), 
 ## 15 Dec, attempt 7, final checks (2026-12-15T16:30:53Z)
 - Queue items updated in place on the lab host (update_queue.py, previous values kept; second pass for corrected author strings of menu-items and OpenBSD, with update_queue.py now recording previous values only on the lane's first pass). Held notes of 14 Dec untouched.
 - Family check of the final rounds against the standing rule (two other families) and council.py line 290: menu-items r9 (author Fable 5.2; Astra, Neon), name-probes r12 (Astra, Neon), gRPC r14 (Astra, Neon, Carbon), SSH r13 (Astra, Neon), OpenBSD r9 (Astra, Neon) pass. lead-clone r10 (author Opus 5.5; valid Astra and Fable 5.2, both Gemini failed) has only one other family; it predates the family rule in council.py. Confirmation round lead-clone r11 started 16:27 UTC on the byte-identical issue, with the current proof page and index (the index differs from r10's copy by the KSM clause).
+
+## Done, 2026-12-15T16:51:08Z
+- lead-clone r11 clean (Astra, Neon; Carbon timed out) on the unchanged text; RESPONSES-round-11 filed, no text change. All six reports final: lead-clone r11, menu-items r9, name-probes r12, gRPC r14, SSH r13, OpenBSD r9; each last round has valid critiques from two families besides the author's.
+- reports/, proof-for-publish/, work/, DUPLICATE-SEARCH.md and SUMMARY.md on the lab host match aws2 (hashes of the seven posted texts and of SUMMARY.md compared; rsync dry run of the proof folders shows no pending change). Queue items updated in place; held notes untouched. No VM, lab or job of this lane is running.
+
+## 15 Dec, attempt 8 (2026-12-15T16:59:29Z)
+- skills loaded: qubes-description-quality, clear-human-communication, qubes-submission-council, qubes-code-quality 2026-12-15T16:59:29Z
+- Task from the orchestrator's resume note: the user decided the OpenBSD report goes out as one public issue in Nio692001/qubes-bsd-guests ("post in public issue tracker in their's"). Writer this attempt: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5, provider anthropic; family.note 16:53:47Z: Fable unavailable at start).

@@ -46,3 +46,6 @@ The section above was written at 20:35 UTC on 14 Dec, before Claude Fable 5.2 to
 
 ## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3: GPT ready after non-blocking; Gemini 4 Neon blocked only on the Fable credit, which the transcript supports (above). Applied: one term for the receiving qube, the 1 GiB note for /tmp/video, the check that the policy file doesn't exist, and a link to the default ask rule. Round 4 is the last regular round.
+
+## Final (15 Dec 2026, Claude Opus 5.5)
+Round 4 clean (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon), all named. The round-4 text is final; optional polish answered without change.

@@ -39,3 +39,11 @@ Finding by Claude Fable 5.2, verification by Gemini 4 Carbon, review by Claude O
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: blocking (Gemini 4 Neon 4, Claude Opus 5.5 1). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11405/round-1/RESPONSES.md.
+- A stays: ask the maintainer which behaviour the sender should have, with the one tested option.
+- The bug classification rests on the receiver's check, now linked (unpack.c lines 281-286, per-sender incoming folder).
+- Step 2 uses the Send To menu; the note under the steps says what the test did instead. Two contiguous log excerpts replace the spliced block.
+- The Linux comparison is "sends a symlink as a symlink", with its permalink; the question no longer says "relative".
+

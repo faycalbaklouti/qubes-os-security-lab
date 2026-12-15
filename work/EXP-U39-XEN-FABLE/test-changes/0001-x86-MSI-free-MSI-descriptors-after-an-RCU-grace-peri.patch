@@ -1,0 +1,101 @@
+From dbf1543401f68f8d0ab44eec3b19f28bea1db5d0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Tue, 15 Dec 2026 10:23:21 +0000
+Subject: [PATCH 1/7] x86/MSI: free MSI descriptors after an RCU grace period
+ (test only)
+
+Internal test change for the lab's three-arm run, not for submission.
+
+The HVM MSI-X table handlers find a descriptor by walking
+pdev->msi_list under msixtbl_rcu_lock only, while msi_free_irq()
+unlinks the descriptor with list_del() and frees it at once.  Unlink
+with list_del_rcu() and free after a grace period, the way
+del_msixtbl_entry() already handles the table entries.
+---
+ xen/arch/x86/hvm/vmsi.c        |  2 +-
+ xen/arch/x86/include/asm/msi.h |  2 ++
+ xen/arch/x86/msi.c             | 14 ++++++++++----
+ 3 files changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+index e175b5eaa2..563353a418 100644
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -213,7 +213,7 @@ static struct msi_desc *msixtbl_addr_to_desc(
+ 
+     nr_entry = (addr - entry->gtable) / PCI_MSIX_ENTRY_SIZE;
+ 
+-    list_for_each_entry( desc, &entry->pdev->msi_list, list )
++    list_for_each_entry_rcu( desc, &entry->pdev->msi_list, list )
+         if ( desc->msi_attrib.type == PCI_CAP_ID_MSIX &&
+              desc->msi_attrib.entry_nr == nr_entry )
+             return desc;
+diff --git a/xen/arch/x86/include/asm/msi.h b/xen/arch/x86/include/asm/msi.h
+index 6e6fedee74..ae48db342d 100644
+--- a/xen/arch/x86/include/asm/msi.h
++++ b/xen/arch/x86/include/asm/msi.h
+@@ -3,6 +3,7 @@
+ 
+ #include <xen/cpumask.h>
+ #include <xen/pci.h>
++#include <xen/rcupdate.h>
+ #include <asm/byteorder.h>
+ #include <asm/hvm/vmx/vmcs.h>
+ 
+@@ -111,6 +112,7 @@ struct msi_desc {
+     const struct pi_desc *pi_desc; /* pointer to posted descriptor */
+ 
+     struct list_head list;
++    struct rcu_head rcu;
+ 
+     union {
+         void __iomem *mask_base; /* va for the entry in mask table */
+diff --git a/xen/arch/x86/msi.c b/xen/arch/x86/msi.c
+index 0c099215c7..79b53eabfc 100644
+--- a/xen/arch/x86/msi.c
++++ b/xen/arch/x86/msi.c
+@@ -542,6 +542,11 @@ int __setup_msi_irq(struct irq_desc *desc, struct msi_desc *msidesc,
+     return ret;
+ }
+ 
++static void cf_check free_msi_entry(struct rcu_head *rcu)
++{
++    xfree(container_of(rcu, struct msi_desc, rcu));
++}
++
+ int msi_free_irq(struct msi_desc *entry)
+ {
+     unsigned int nr = entry->msi_attrib.type != PCI_CAP_ID_MSIX
+@@ -561,8 +566,9 @@ int msi_free_irq(struct msi_desc *entry)
+         msix_put_fixmap(entry->dev->msix,
+                         virt_to_fix((unsigned long)entry->mask_base));
+ 
+-    list_del(&entry->list);
+-    xfree(entry);
++    /* The HVM MSI-X table handlers walk the list under RCU only. */
++    list_del_rcu(&entry->list);
++    call_rcu(&entry->rcu, free_msi_entry);
+     return 0;
+ }
+ 
+@@ -643,7 +649,7 @@ static int msi_capability_init(struct pci_dev *dev,
+         maskbits |= ~(uint32_t)0 >> (32 - dev->msi_maxvec);
+         pci_conf_write32(dev->sbdf, mpos, maskbits);
+     }
+-    list_add_tail(&entry->list, &dev->msi_list);
++    list_add_tail_rcu(&entry->list, &dev->msi_list);
+ 
+     *desc = entry;
+     /* Restore the original MSI enabled bits  */
+@@ -917,7 +923,7 @@ static int msix_capability_init(struct pci_dev *dev,
+         entry->dev = dev;
+         entry->mask_base = base;
+ 
+-        list_add_tail(&entry->list, &dev->msi_list);
++        list_add_tail_rcu(&entry->list, &dev->msi_list);
+         *desc = entry;
+     }
+     else
+-- 
+2.43.0
+

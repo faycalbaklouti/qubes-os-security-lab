@@ -8,8 +8,9 @@ Converting a password-protected PDF fails in a qube based on the default Fedora 
 
 ### Steps to reproduce
 
-1. Start a qube based on `fedora-44-xfce`. Save in it a PDF protected with the password `secret` as `locked.pdf`.
-2. Run `qvm-convert-pdf --password secret locked.pdf`.
+1. Start a qube based on `fedora-44-xfce`.
+2. Save a PDF protected with the password `secret` as `locked.pdf` in that qube.
+3. Run `qvm-convert-pdf --password secret locked.pdf`.
 
 ### Expected behavior
 
@@ -30,23 +31,13 @@ The exit code is 1. No trusted file is written, and the original stays in place.
 
 ### Additional information
 
-On main (7ea66b6), the RPM spec, `debian/control` and the PKGBUILD don't list `qpdf`. As a workaround, install `qpdf` in the template of the qube where you run the command. With `qpdf` installed, the same command succeeds. The converted PDF requires a password and opens with `secret`.
+On main of qubes-app-linux-pdf-converter ([7ea66b6](https://github.com/QubesOS/qubes-app-linux-pdf-converter/commit/7ea66b6b668d1005ca8bac66e4110803795a97ef)), the RPM spec, `debian/control` and the PKGBUILD don't list `qpdf`. As a workaround, install `qpdf` in the template of the qube where you run the command, shut the template down and restart the qube. With `qpdf` installed, the same command succeeds. The converted PDF requires a password and opens with `secret`.
 
 Proposed fix: QubesOS/qubes-app-linux-pdf-converter#68. Test record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7ce19f5e3fc6a3f2cf645dd2bbcb15f14f3af022/proofs/QubesOS__qubes-app-linux-pdf-converter__password-needs-qpdf/README.md
 
 <details><summary>The shipped 2.2.1 package without qpdf: the password-protected PDF, then a PDF without a password</summary>
 
 ```text
-$ rpm -q qubes-pdf-converter qpdf qpdf-libs poppler-utils; rpm -V qubes-pdf-converter (template)
-qubes-pdf-converter-2.2.1-1.fc44.noarch
-package qpdf is not installed
-qpdf-libs-12.3.2-1.fc44.x86_64
-poppler-utils-26.01.0-6.fc44.x86_64
-rpm -V: no changes
-0
-$ rpm -q qubes-pdf-converter (default-dvm, the disposable that does the conversion)
-qubes-pdf-converter-2.2.1-1.fc44.noarch
-
 ### P1. SHIPPED qubes-pdf-converter-2.2.1-1.fc44, template as shipped (no qpdf)
 [... two sha256 lines of the test files left out ...]
 qubes-pdf-converter-2.2.1-1.fc44.noarch; package qpdf is not installed

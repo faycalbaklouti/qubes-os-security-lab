@@ -1,0 +1,21 @@
+1. Passing the symbolic link's path parameter (`untrusted_name`) instead of its target buffer (`untrusted_content`) to `do_exit` on validation failure in `process_one_file_link` at `qrexec-lib/unpack.c:318` is the smallest change that fixes the reported symptom, and the diff (`1 file changed, 1 insertion(+), 1 deletion(-)`, tree `cd1730110f24dfa5f99a86127268b8d899b9b833`) does only that.
+
+2. `process_one_file_link` (`qrexec-lib/unpack.c:290-330`) owns the per-symlink unpacking state (`untrusted_name` from `process_one_file` at `qrexec-lib/unpack.c:348` and `untrusted_content` read from standard input at `qrexec-lib/unpack.c:306`) and reports failures through `do_exit` (`qrexec-lib/unpack.c:48-53`) and `send_status_and_crc` (`qrexec-lib/unpack.c:102-121`) to `wait_for_result` (`qrexec-lib/pack.c:65-135`). Only one place in the diff reports this failure state: `qrexec-lib/unpack.c:318` (1 place on base, 1 on head), aligning it with the other five `do_exit` calls in `process_one_file_link` (`qrexec-lib/unpack.c:300, 305, 307, 321, 325`) that all pass `untrusted_name`.
+
+3. Searched `qrexec-lib/unpack.c`, `qrexec-lib/pack.c`, `qrexec-lib/libqubes-rpc-filecopy.h`, `qrexec-lib/pure.h`, `qrexec-lib/unicode.c`, `qrexec-lib/Makefile`, `qrexec-lib/validator-test.c`, `imgconverter/qubesimgconverter/test.py`, and `gptfixer/test.sh`, plus repository-wide `git grep` for `do_unpack`, `libqubes-rpc-filecopy`, `send_status_and_crc`, `wait_for_result`, and `validator-test`:
+   - `qubes_pure_validate_symbolic_link_v2` (`qrexec-lib/pure.h:153-156`, `qrexec-lib/unicode.c:274-307`) already validates both the link path and target and returns negative `errno` values (`-ENOLINK`, `-EILSEQ`, `-EINVAL`).
+   - `do_exit` (`qrexec-lib/unpack.c:48-53`) and `send_status_and_crc` (`qrexec-lib/unpack.c:102-121`) already transmit `struct result_header_ext` (`qrexec-lib/libqubes-rpc-filecopy.h:51-55`, bounded by `MAX_PATH_LENGTH` at line 28) to `wait_for_result` (`qrexec-lib/pack.c:65-135`), which sanitizes `last_filename` via `sanitize_remote_filename` (`qrexec-lib/pack.c:55-63`) and explicitly documents at `qrexec-lib/pack.c:114` that the protocol carries the name of the file rather than what it points to.
+   - `qrexec-lib/validator-test.c` links only against `libqubes-pure.so.0` (`qrexec-lib/Makefile:15-16`), not `libqubes-rpc-filecopy.so.2`, and there is no in-repository unit-test fixture for `do_unpack_ext` or `process_one_file_link` (which calls `exit` over file descriptors 0 and 1), so package-level end-to-end verification (`runs.log`) is the right test surface.
+
+4. None: the diff has a single one-line hunk (`qrexec-lib/unpack.c:318`), zero added branches, and zero added or modified unit tests, and removing that hunk restores the bug. No tests exercise a guard instead of a behaviour.
+
+5. Operators, defaults, wire structures, exported library ABI (`libqubes-rpc-filecopy.so.2` and `libqubes-pure.so.0`), exit codes (`67` for `ENOLINK`, `84` for `EILSEQ`), and existing test suites (`validator-test.c`, `imgconverter`, `gptfixer`) are unchanged. Beyond the `ENOLINK` message reported in `QubesOS/qubes-issues#10936`, public error output also changes when `qubes_pure_validate_symbolic_link_v2` fails with `-EILSEQ` (`qrexec-lib/unicode.c:281-282, 304-306`) or `-EINVAL` (`qrexec-lib/unicode.c:278-279`): for a symlink whose target contains a forbidden character or disallowed non-canonical segment, `wait_for_result` (`qrexec-lib/pack.c:110-111`) now receives and prints the sanitized path of the offending symlink rather than the sanitized target string (and for an invalid symlink path, fixes printing the target instead of the bad path).
+
+BLOCKING: none
+
+NON-BLOCKING:
+- User-visible `EILSEQ` error change at `qrexec-lib/unpack.c:318` and `qrexec-lib/pack.c:110-111` | State in one clause of the regenerated PR description (without force-pushing signed commit `3f04e1ca` on tree `cd1730110f24dfa5f99a86127268b8d899b9b833`) that `EILSEQ` symlink rejections now also report the symlink's own path instead of the sanitized target string.
+- Directory walk-order qualification in PR prose | Keep the regenerated PR description free of any unqualified claim that the symlink's target file is always copied before refusal, since arrival before refusal depends on directory traversal order.
+
+CHOICE: n/a
+VERDICT: ship

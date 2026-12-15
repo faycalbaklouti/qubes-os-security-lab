@@ -1,20 +1,20 @@
 The net qube can keep allowing traffic after a temporary firewall rule ends, if the system suspends while the rule is active. After the wake-up, `qvm-firewall list` in dom0 no longer shows the rule.
 
-Security grounds: after a temporary rule has ended, a compromised qube can send traffic through its net qube to destinations that its firewall rules block. The attack needs such a rule to be active when the system suspends, for example the one Qube Settings adds for "Allow full access for N min", with default settings otherwise. qubesd counts the time of the rule only while the system is awake, so the rule can stay in effect past its deadline. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.53-1. After about four minutes of sleep, packets that only the ended rule allowed kept reaching the upstream qube for over three minutes after the wake-up.
+Security grounds: after the rule ends, a compromised qube can send traffic through its net qube to destinations that its firewall rules block. This needs such a rule to be active when the system suspends. Qube Settings adds one for "Allow full access for N min", and no other setting needs to change. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.53-1. After about four minutes of sleep, packets that only the ended rule allowed kept reaching the upstream qube for over three minutes after the wake-up.
 
-qubesd uses an event-loop timer to end temporary rules, and its clock stops during suspend. Before resuming the qubes, qubesd now saves the firewall of each local qube other than dom0 that has a rule with an end time. Saving drops the expired rules, updates the QubesDB of the net qube and schedules the next expiry.
+qubesd ends temporary rules with an event-loop timer, and the clock of that timer stops during suspend. Before resuming the qubes, qubesd now saves the firewall of each local qube with expiring rules, except dom0. Saving drops the expired rules, updates the QubesDB of the net qube and schedules the next expiry.
 
-I tested three suspends of about four minutes on Qubes OS 4.3.2 under KVM, with KSM on in the host, so the timing is what this test system showed. The runs with this change and with the package installed again used the same test system and the same rule lengths. The first run used a second instance of that system and a shorter rule.
+I tested three suspends of about four minutes on Qubes OS 4.3.2 under KVM, with KSM on in the host, so the timing is what this test system showed. For the runs with this change and with the package installed again, I requested the same rule lengths on the same test system. The first run used a second instance of that system and a shorter rule.
 
-| `qubes-core-dom0` | The rule left the QubesDB of the net qube | The net qube removed it from nftables | Packets that only the rule allowed, after its end |
+| `qubes-core-dom0` | Rule gone from the net qube's QubesDB, after the wake-up | Rule gone from its nftables, after the wake-up | Packets that only the rule allowed, after its end |
 |---|---|---|---|
-| 4.3.53-1, unmodified | 191.4 s after the wake-up | 191.5 s after the wake-up | 1829 UDP, 366 TCP SYN |
-| v4.3.53 plus this change | 0.9 s after the wake-up | 29.6 s after the wake-up | 17 UDP, 4 TCP SYN |
-| 4.3.53-1, installed again | 187.1 s after the wake-up | 217.0 s after the wake-up | 417 UDP, 83 TCP SYN |
+| 4.3.53-1, unmodified | 191.4 s | 191.5 s | 1829 UDP, 366 TCP SYN |
+| v4.3.53 plus this change | 0.9 s | 29.6 s | 17 UDP, 4 TCP SYN |
+| 4.3.53-1, installed again | 187.1 s | 217.0 s | 417 UDP, 83 TCP SYN |
 
-With this change some packets still passed, because the net qube applied the update only 29.6 s after the wake-up. qubesd doesn't wait for that step, which was slow on this test system, and I didn't measure it on real hardware.
+With this change some packets still passed, because the net qube applied the update only 29.6 s after the wake-up. qubesd doesn't wait for the net qube to apply the update. I didn't measure this delay on real hardware.
 
-The new unit test fails without the change and passes with it. Qubes OS 4.3 is affected, and the commit cherry-picks onto `release4.3` without conflict. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/README.md) has the logs, the scripts and the capture files that survived.
+The new unit test fails without the change and passes with it. Qubes OS 4.3 is affected, and the commit cherry-picks onto `release4.3` without conflict. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/README.md) has the scripts, the logs and the available packet captures, and [the record of the checks](PROOF_URL) has the complete output of the unit test and the container run.
 
 <details>
 <summary>Unmodified 4.3.53-1: the rule stays in the QubesDB of the net qube for 191.4 s after the wake-up</summary>
@@ -168,7 +168,7 @@ packets from the client that reached the upstream qube (tcpdump there: 3499 pack
 </details>
 
 <details>
-<summary>Unmodified 4.3.53-1 installed again: the rule stays for 187.1 s after the wake-up</summary>
+<summary>Unmodified 4.3.53-1 installed again: the rule leaves QubesDB 187.1 s and nftables 217.0 s after the wake-up</summary>
 
 I ran `bash f1-run3.sh f1-s3-reverted2 300 405 40 45 300 0` after the signed package was installed again, as [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/logs/package-swaps.txt) shows (`rpm -K` digests and signatures OK, `rpm -V` clean). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/final-reverted-stock-labB/). Here the net qube applied the removal 30 s after the QubesDB change, so packets passed until 214.9 s after the wake-up.
 
@@ -245,7 +245,7 @@ packets from the client that reached the upstream qube (tcpdump there: 4544 pack
 <details>
 <summary>Earlier run with a first form of the commit: rules of 40 s and 70 s end on time without a suspend</summary>
 
-I ran `bash f1-plain.sh f1-plain-patched2 40 70` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/f1-plain.sh)). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-patched-labB/). The first form of the commit selected the qubes with a `getattr` test instead of the two `isinstance` lines, and it made the same two calls.
+I ran `bash f1-plain.sh f1-plain-patched2 40 70` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/f1-plain.sh)). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/plain-patched-labB/). The first form of the commit selected the qubes with a `getattr` test instead of the two `isinstance` lines. Its check for rules with an end time and its call to `vm.firewall.save()` were the same.
 
 ```
 events.log:
@@ -380,7 +380,7 @@ packets from the client that reached the upstream qube (tcpdump there: 2223 pack
 <details>
 <summary>Earlier run with a first form of the commit: a client with 82 rules</summary>
 
-I ran `bash f1-run2.sh f1-s3-patched3 300 405 40 45 300 0` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/extra-run/f1-run2.sh)). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/). The first form of the commit selected the qubes with a `getattr` test instead of the two `isinstance` lines, and it made the same two calls. The update of this client for the still-suspended net qube is larger than the QubesDB ring, so it has to queue in dom0. Its three watcher logs list all 82 rules on every line, about 90 KB together, so they are linked and not pasted: [fwlistwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/fwlistwatch.log), [qdbwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/qdbwatch.log) and [nftwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/nftwatch.log).
+I ran `bash f1-run2.sh f1-s3-patched3 300 405 40 45 300 0` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/tools/extra-run/f1-run2.sh)). The logs are in [this run folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/). It used the same first form of the commit as the run without a suspend above. The update of this client for the still-suspended net qube is larger than the QubesDB ring, so it has to queue in dom0. Its three watcher logs list all 82 rules on every line, about 90 KB together, so they are linked and not pasted: [fwlistwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/fwlistwatch.log), [qdbwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/qdbwatch.log) and [nftwatch.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/runs/patched-long-rule-list-labB/nftwatch.log).
 
 ```
 events.log:
@@ -433,9 +433,9 @@ packets from the client that reached the upstream qube (tcpdump there: 4541 pack
 </details>
 
 <details>
-<summary>Unit test, and tests and lint in a Fedora 41 container, on this commit</summary>
+<summary>Unit test</summary>
 
-These checks ran on this commit (tree `dbab1ff6`) with the [arms.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/arms.sh) and [ci-run.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/ci-run.sh) published with the test record of QubesOS/qubes-core-admin#1000. They are not in the test record of this PR, so their output is below. `arm1` is the base with only the new test added, `arm2` is this commit, and `arm3` is this commit with `qubes/api/internal.py` reverted. The `losetup` lines come from the container, which has no loop devices.
+I ran the tests of the changed modules three times in a Fedora 41 container with [arms.sh](PROOF_BASE/scripts/arms.sh). `arm1` is the parent with only the new test added, `arm2` is this commit, and `arm3` is this commit with `qubes/api/internal.py` reverted. The output of the script, [arms.txt](PROOF_BASE/unit-arms/arms.txt), is below. [The record of these checks](PROOF_URL) has the complete log of each run.
 
 ```
 base e4f81ba169bc5cd467c26ab9cf7f2970497a07af
@@ -444,32 +444,36 @@ test files: qubes/tests/api_internal.py
 non-test files: qubes/api/internal.py
 arm1 tree 5a9738f413ec3a39a2eff6b895c93535407f0e4e
 arm3 tree 5a9738f413ec3a39a2eff6b895c93535407f0e4e
-== arm1 (988a995d1fb80a647478b8b309b7f3ce7f83330d): ./run-tests qubes/tests/api_internal.py -q -p no:cacheprovider
+== arm1 (4928b858e4e46e9c1d73c904ff50107e8acdaf75): ./run-tests qubes/tests/api_internal.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-1 failed, 4 passed, 1 warning in 0.50s
+1 failed, 4 passed, 1 warning in 0.31s
 failed-or-error ids: 1
-losetup: /tmp/tmp.KCFo4cmshX: failed to set up loop device: No such file or directory
 FAILED qubes/tests/api_internal.py::TC_00_API_Misc::test_002_suspend_post_expire_firewall_rules
-1 failed, 4 passed, 1 warning in 0.50s
+1 failed, 4 passed, 1 warning in 0.31s
 == arm2 (e5cb6ef3e45a7e2154f4f895efb78b4f13152a20): ./run-tests qubes/tests/api_internal.py -q -p no:cacheprovider
 TESTS exit=0
 podman exit=0
-5 passed, 1 warning in 0.35s
+5 passed, 1 warning in 0.26s
 failed-or-error ids: 0
-losetup: /tmp/tmp.r1shjqUukf: failed to set up loop device: No such file or directory
-5 passed, 1 warning in 0.35s
-== arm3 (884aa2a9d00b98d3d9395b420a3d6f68d951e1b8): ./run-tests qubes/tests/api_internal.py -q -p no:cacheprovider
+5 passed, 1 warning in 0.26s
+== arm3 (9d5ac9bfb80213687efc9c160de970743f13ee12): ./run-tests qubes/tests/api_internal.py -q -p no:cacheprovider
 TESTS exit=1
 podman exit=0
-1 failed, 4 passed, 1 warning in 0.41s
+1 failed, 4 passed, 1 warning in 0.31s
 failed-or-error ids: 1
-losetup: /tmp/tmp.VQe4zJ3AEI: failed to set up loop device: No such file or directory
 FAILED qubes/tests/api_internal.py::TC_00_API_Misc::test_002_suspend_post_expire_firewall_rules
-1 failed, 4 passed, 1 warning in 0.41s
+1 failed, 4 passed, 1 warning in 0.31s
 ```
 
-I ran these commands on this commit and on `main` 54618967 in a Fedora 41 container:
+The [test record of the live runs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/checks/build.log) also has earlier unit checks with the first form of the commit. There the test fails without the change on `main` e4f81ba1 and on the head of QubesOS/qubes-core-admin#999 (cbb0d313), and passes with it on both.
+
+</details>
+
+<details>
+<summary>Tests and lint in a Fedora 41 container, on this commit and on its parent</summary>
+
+I ran the commands of the CI jobs of the repository on this commit and on its parent `e4f81ba1`, an earlier commit of `main`, with [ci-run.sh](PROOF_BASE/scripts/ci-run.sh). [The record of these checks](PROOF_URL) has the complete logs, the versions and the environment of both runs.
 
 ```
 QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/opt/qubes-core-qrexec ./run-tests -q -p no:cacheprovider
@@ -478,7 +482,7 @@ mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/
 black -l80 --diff --check --extend-exclude artifacts/ qubes
 ```
 
-Exit codes and last lines on this commit:
+Exit codes and last lines on this commit, from [exit-codes.txt](PROOF_BASE/tests-and-lint/this-commit/exit-codes.txt) and the logs of [the test suite](PROOF_BASE/tests-and-lint/this-commit/tests.log), [pylint](PROOF_BASE/tests-and-lint/this-commit/pylint.log), [mypy](PROOF_BASE/tests-and-lint/this-commit/mypy.log) and [black](PROOF_BASE/tests-and-lint/this-commit/black.log):
 
 ```
 TESTS exit=1
@@ -486,7 +490,7 @@ PYLINT exit=0
 MYPY exit=0
 BLACK exit=0
 podman exit=0
-14 failed, 1073 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 319.54s (0:05:19)
+19 failed, 1068 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 193.10s (0:03:13)
 ------------------------------------
 Your code has been rated at 10.00/10
 
@@ -495,7 +499,7 @@ All done! ✨ 🍰 ✨
 134 files would be left unchanged.
 ```
 
-On `main` 54618967, the same container run that the test record of QubesOS/qubes-core-admin#1000 keeps, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/summary-line.txt):
+On the parent, from [exit-codes.txt](PROOF_BASE/tests-and-lint/parent/exit-codes.txt) and [the log of the test suite](PROOF_BASE/tests-and-lint/parent/tests.log):
 
 ```
 TESTS exit=1
@@ -503,10 +507,10 @@ PYLINT exit=0
 MYPY exit=0
 BLACK exit=0
 podman exit=0
-14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 367.94s (0:06:07)
+19 failed, 1067 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 187.41s (0:03:07)
 ```
 
-The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on this commit and on `main`, byte for byte (sha256 bcf38f7c, and [the list for main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt)). The complete output of the test-suite run isn't published.
+The same 55 tests fail or error on both trees. Their ids are the same, byte for byte, in [the list for this commit](PROOF_BASE/tests-and-lint/this-commit/failed-ids.txt) and [the list for the parent](PROOF_BASE/tests-and-lint/parent/failed-ids.txt). Most of them are storage and pool tests that the container can't run. The four `rpc_import` tests and `test_264_kernelopts_common_gpu` passed in an earlier run of the same container image on another host. That run's [list of failing tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt) doesn't have them, so their result depends on the host.
 
 ```
 ERROR qubes/tests/storage_reflink.py::TC_00_ReflinkOnBtrfs::test_000_copy_file
@@ -549,6 +553,10 @@ FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_100_varlibqubes_btrfs_a
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_101_varlibqubes_btrfs_inaccessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_102_varlibqubes_ext4_accessible
 FAILED qubes/tests/app.py::TC_80_QubesInitialPools::test_103_varlibqubes_ext4_inaccessible
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_00_import
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_01_import_with_size
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_02_import_not_enough_data
+FAILED qubes/tests/rpc_import.py::TestRpcImport::test_03_import_too_much_data
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_001_snapshot_volume
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_005_appvm_volumes
 FAILED qubes/tests/storage_file.py::TC_01_FileVolumes::test_006_template_volumes
@@ -559,19 +567,19 @@ FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_101_remove_stale_
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_110_remove_stale_precache_stale
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_111_remove_stale_precache_stale_orphan
 FAILED qubes/tests/storage_reflink.py::TC_10_ReflinkPool::test_120_private_snapshots_disabled
+FAILED qubes/tests/vm/qubesvm.py::TC_90_QubesVM::test_264_kernelopts_common_gpu
 ```
-
-The test record has earlier unit checks with the first form of the commit ([build.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a66993cb196b11f9a3ec3aa5b05101e267525f67/proofs/QubesOS__qubes-core-admin__expire-on-resume/checks/build.log)): the test fails without the change on `main` e4f81ba1 and on the head of QubesOS/qubes-core-admin#999 (cbb0d313), and passes with it on both.
 
 </details>
 
 <details>
 <summary>Other effects and limits</summary>
 
-This change handles only resume. It doesn't handle a clock correction while a rule is active. `SuspendPost` now loads the `firewall.xml` of halted qubes too, so a broken file in a halted qube logs one warning per resume. The timer set before the suspend isn't cancelled: it saves the same rules once more when it fires, as every expiry already does.
+This change handles only resume. It doesn't handle a clock correction while a rule is active. `SuspendPost` now loads the `firewall.xml` of halted qubes too, so qubesd logs a warning on each resume if a halted qube has a broken firewall file. The timer set before the suspend isn't cancelled: it saves the same rules once more when it fires, as every expiry already does.
 
 </details>
 
-Models used: finding by Claude Opus 5.5, verification by Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5.
+
+Models used: finding by Claude Opus 5.5, verification by Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Opus 5.5.
 
 Written with AI assistance.

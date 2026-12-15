@@ -46,3 +46,7 @@ Line there: Models used: finding by Claude Opus 5.5, verification by Claude Fabl
 - Claude Opus 5.5 (share 1, 15 messages) in JQ-EXP-U27-PR-POST [st_01a27428]; evidence: session-counts. Basis: judge-queue item EXP-U27-expire-after-suspend-pr (kind new-pr, lane EXP-U27); judge JQ-EXP-U27-PR-POST edited and posted the final text
 - Claude Opus 5.5 (share 1, 71 messages) in JQ-EXP-U27-ver [st_01a27402, st_01a2740c]; evidence: session-counts. Basis: judge-queue item EXP-U27-expire-after-suspend-pr (kind new-pr, lane EXP-U27); judge JQ-EXP-U27-ver edited and posted the final text
 
+
+## Check reruns of 15 Dec 2026
+
+Claude Opus 5.5 (this lane) ran the unit arms and the container run again on the final commit and its parent, to keep the complete logs (proof-for-publish/QubesOS__qubes-core-admin__1036-checks). That is a verification step, so the line names Claude Opus 5.5 under verification as well.

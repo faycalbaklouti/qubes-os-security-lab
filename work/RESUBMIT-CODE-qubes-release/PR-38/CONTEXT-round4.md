@@ -1,0 +1,6 @@
+# Context for round 4 (patch) of QubesOS/qubes-qubes-release#38
+
+- Reviewed commit: e00a3b0c8e892ed4aee1b18be960d4ed9300bd62, tree e31c9ca1f3ac2f6f323b33a405bd5efabaa6f0f8, on `main` f5da609. `git diff --shortstat`: `1 file changed, 14 insertions(+), 3 deletions(-)` (PR head b15804d: `14 insertions(+), 6 deletions(-)`).
+- Changes since round 3 (commit a305edc, tree 6b412a72): the conditional devel host key goes first in the loop, right after the `qubes-repo-devel` lookup (round 3, GPT NB3), and the commit message was split into shorter sentences (round 3, NB6 and NB7). Answers to rounds 2 and 3: the attached RESPONSES files.
+- All evidence attached is from this exact tree. The CI builds of both branches and the comparison with stock are in `compare-builds.log` and `install-job.log`. The seven container arms are in `scriptlet-arms.log`. The live run in a Qubes OS 4.3.2 dom0 with the real 5-minute timers is in `live-e2e.log` (RPM df3bf522, built by CI from release4.3 with the change) and `live-e2e-units.log`. `key-ids.txt` maps every key file to its gpg-pubkey name. `README.md` is the proof README that will be published.
+- Out of scope, kept as a tracker note: `main` imports the R4.3 keys on a devel dom0, `main` ships no devel unstable key file, and `release4.3` ships a devel key file that no R4.3 code reads.

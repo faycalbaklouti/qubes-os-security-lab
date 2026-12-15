@@ -1,0 +1,105 @@
+From 09af20b71e49b28cc957f7645f8fd9159d24f20c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Tue, 15 Dec 2026 11:14:42 +0000
+Subject: [PATCH] x86/passthrough: undo MSI bindings left behind on
+ deassignment (test only)
+
+Internal test change for the lab's three-arm run, not for submission.
+
+When a device leaves an HVM domain without a clean unplug (xl pci-detach
+-f after the device model timed out), the domain keeps its pirqs for the
+device's MSI-X vectors bound, and its msixtbl entry stays on its list
+pointing at the device.  Its later MSI-X table accesses then reach the
+next owner's descriptors.  Unbind and unmap those pirqs in
+deassign_device(), the way the device model does on a clean unplug;
+the last unbind also drops the msixtbl entry.
+---
+ xen/drivers/passthrough/pci.c     |  3 +++
+ xen/drivers/passthrough/x86/hvm.c | 37 +++++++++++++++++++++++++++++++
+ xen/include/xen/pci.h             |  3 +++
+ 3 files changed, 43 insertions(+)
+
+diff --git a/xen/drivers/passthrough/pci.c b/xen/drivers/passthrough/pci.c
+index 6914064..8cc3e5e 100644
+--- a/xen/drivers/passthrough/pci.c
++++ b/xen/drivers/passthrough/pci.c
+@@ -917,6 +917,9 @@ static int deassign_device(struct domain *d, uint16_t seg, uint8_t bus,
+     if ( !pdev )
+         return -ENODEV;
+ 
++    /* Undo interrupt bindings that the device model left in place. */
++    arch_pci_release_msi_pirqs(d, pdev);
++
+     /* De-assignment from dom_io should de-quarantine the device */
+     if ( (pdev->quarantine || iommu_quarantine) && pdev->domain != dom_io )
+     {
+diff --git a/xen/drivers/passthrough/x86/hvm.c b/xen/drivers/passthrough/x86/hvm.c
+index 47de695..feb9525 100644
+--- a/xen/drivers/passthrough/x86/hvm.c
++++ b/xen/drivers/passthrough/x86/hvm.c
+@@ -1062,6 +1062,43 @@ int arch_pci_clean_pirqs(struct domain *d)
+     return 0;
+ }
+ 
++/*
++ * Unbind and unmap the pirqs of d that still use the MSI or MSI-X
++ * descriptors of pdev, as the device model does on a clean unplug.  This
++ * also drops d's MSI-X table entry for pdev.
++ */
++void arch_pci_release_msi_pirqs(struct domain *d, struct pci_dev *pdev)
++{
++    struct msi_desc *msi, *tmp;
++
++    ASSERT(pcidevs_locked());
++
++    if ( !is_iommu_enabled(d) || !is_hvm_domain(d) )
++        return;
++
++    list_for_each_entry_safe ( msi, tmp, &pdev->msi_list, list )
++    {
++        struct xen_domctl_bind_pt_irq bind = {
++            .irq_type = PT_IRQ_TYPE_MSI,
++        };
++        int pirq = 0;
++
++        read_lock(&d->event_lock);
++        if ( msi->irq >= 0 )
++            pirq = domain_irq_to_pirq(d, msi->irq);
++        read_unlock(&d->event_lock);
++        if ( pirq <= 0 )
++            continue;
++
++        bind.machine_irq = pirq;
++        pt_irq_destroy_bind(d, &bind);
++
++        write_lock(&d->event_lock);
++        unmap_domain_pirq(d, pirq);
++        write_unlock(&d->event_lock);
++    }
++}
++
+ /*
+  * Note: 'pt_pirq_softirq_reset' can clear the STATE_SCHED before we get to
+  * doing it. If that is the case we let 'pt_pirq_softirq_reset' do ref-counting.
+diff --git a/xen/include/xen/pci.h b/xen/include/xen/pci.h
+index 06f98c7..8c7d9e4 100644
+--- a/xen/include/xen/pci.h
++++ b/xen/include/xen/pci.h
+@@ -279,11 +279,14 @@ void msixtbl_pt_cleanup(struct domain *d);
+ 
+ #ifdef CONFIG_HVM
+ int arch_pci_clean_pirqs(struct domain *d);
++void arch_pci_release_msi_pirqs(struct domain *d, struct pci_dev *pdev);
+ #else
+ static inline int arch_pci_clean_pirqs(struct domain *d)
+ {
+     return 0;
+ }
++static inline void arch_pci_release_msi_pirqs(struct domain *d,
++                                              struct pci_dev *pdev) {}
+ #endif /* CONFIG_HVM */
+ 
+ #endif /* __XEN_PCI_H__ */
+-- 
+2.43.0
+

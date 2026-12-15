@@ -1,0 +1,1 @@
+I read this as a code/submission review task - I will read the council prompt and all referenced files, verify every claim against the source and repo guides, and write a review containing only the requested sections. I'll stop when the review verdict and required sections are complete.

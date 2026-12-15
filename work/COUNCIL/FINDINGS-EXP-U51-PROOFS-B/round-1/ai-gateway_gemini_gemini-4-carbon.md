@@ -1,0 +1,1 @@
+I read this as reading the full `pvgrub-repo-check.log` without elision to verify all repository metadata claims in `vm-kernels-pvgrub/README.md`. I'll stop once `pvgrub-repo-check.log` is read completely.

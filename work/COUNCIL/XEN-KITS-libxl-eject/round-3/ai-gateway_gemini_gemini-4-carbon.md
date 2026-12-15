@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/XEN-KITS-libxl-eject/round-3/PROMPT.md` and the required review skills, examine all referenced artifacts, and produce a review-only final output containing strictly the sections requested by `PROMPT.md`. I'll stop when all artifacts are verified against the rules and the exact requested review sections are delivered.

@@ -41,3 +41,6 @@ Model line: review = unknown (attr); this council's critics are added from the f
 
 ## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 text: the net qube is the actor; Expected holds whatever the conntrack timing (no entry to the first server, new packets to the second, then dropped); the template is named; the live-test sentence is attributed to the released package without counts; the IPv6 remark is dropped (the script handles IPv4 DNS only); the three round-2 critics are added to the review list.
+
+## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 had one blocking point (TCP messages, not DNS queries), fixed; the summary is merged with the net qube as the actor; Expected names steps 4 and 5. Round 4 is the last regular round.

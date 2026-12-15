@@ -18,9 +18,9 @@ The PR fixes the bug but carries machinery the bug does not need, and its tests 
 
 | | PR head | rewrite |
 |---|---|---|
-| non-test lines (`--numstat`) | 93 added, 14 deleted | about 20 added |
-| tests | new `test_key_usage.py`, 310 lines: own writer stub, new `TestCase` with its own `setUp` and event loop, a 120-line real-agent test that rebuilds the temporary gpg homes and the socket server `TC_Server` already has | one `TC_Server` test (`test_015_key_usage`), about 60 lines, the existing `generate_key()` and raw-Assuan pattern of `test_013`/`test_014` |
-| test ratio (C4.3) | 3.3 test lines per added code line, over 120 lines: FAIL | under 3 |
+| non-test lines (`--numstat`) | 93 added, 14 deleted | 26 added in `splitgpg2/__init__.py`, plus 2 added and 1 deleted in `qubes-split-gpg2.conf.example` |
+| tests | new `test_key_usage.py`, 310 lines: own writer stub, new `TestCase` with its own `setUp` and event loop, a 120-line real-agent test that rebuilds the temporary gpg homes and the socket server `TC_Server` already has | two `TC_Server` tests (`test_015_key_usage`, `test_016_key_usage_restricted_encryption`), 65 lines, the existing `generate_key()` and raw-Assuan pattern of `test_013`/`test_014` |
+| test ratio (C4.3) | 3.3 test lines per added code line, over 120 lines: FAIL | 52 test code lines, under the 60-line threshold (`style-check --kind shape`: 0 warnings) |
 
 Parts of the PR head that go, each with the reason:
 
@@ -28,7 +28,7 @@ Parts of the PR head that go, each with the reason:
 2. `is_stub` (field 15 parsed twice in `update_keygrip_map()`, a new `__init__` argument on three classes, a separate "No secret key" reply): gpg-agent has no secret for a stub key and refuses by itself.
 3. `last_command_ok`, set in `send_agent_command()` and `handle_agent_response()`: gpg-agent's `cmd_sigkey()` fails only for a malformed keygrip, which `verify_keygrip_arguments()` already rejects (40 uppercase hex digits always parse; `agent/command.c` 2.2 and 2.4).
 4. Two flags (`sign_key_ok`, `decrypt_key_ok`) reset in three places, checks at selection and at use: the agent has one key slot (SIGKEY and SETKEY both run `cmd_sigkey()`, RESET clears it, nothing else writes it), so one remembered capability string, checked where the key is used, is the whole state.
-5. RESET handling: after RESET the agent has no key and refuses PKSIGN and PKDECRYPT itself.
+5. RESET handling with two flags: the revision keeps one line instead. `command_RESET()` sets the remembered capabilities to `None`, so the value mirrors the agent's selected key exactly (added after the council's rounds 1 and 2; see round-2/RESPONSES.md).
 6. Three new error codes and the unrelated move of `ERR_USER_1`: one code (`Wrong key usage`, 125) is used.
 
 ## Owner note (C1.2)
@@ -36,7 +36,7 @@ Parts of the PR head that go, each with the reason:
 1. Owner: gpg-agent's one selected key per connection. In split-gpg2, `setkeydesc()` is the single function that resolves the selected keygrip to its `KeyInfo`/`SubKeyInfo`, for SIGKEY and SETKEY alike; `command_PKSIGN()` and `command_PKDECRYPT()` are the two operations that use that key.
 2. Existing helpers: `keygrip_map` and `update_keygrip_map()` (field 12 is already parsed into `BaseKeyInfo.capabilities`), `fake_respond()`, `GPGErrorCode`; tests: `TC_Server`, `generate_key(..., client=False)`, the raw-Assuan pattern of `test_013`/`test_014`.
 3. Siblings: `command_SCD()` answers an error without closing "so that the search for a default key doesn't fail"; every other refusal raises `Filtered`, which closes the connection.
-4. Places this patch will change: `GPGErrorCode` (one constant), `GpgServer` (one attribute: declaration, `__slots__`, `__init__`), `setkeydesc()` (remember the capabilities), one helper that answers the error, `command_PKDECRYPT()` and `command_PKSIGN()` (one call each), `TC_Server` (one test).
+4. Places this patch changes: `GPGErrorCode` (one constant), `GpgServer` (one attribute: declaration, `__slots__`, `__init__`), `setkeydesc()` (remember the capabilities), `command_RESET()` (forget them), one helper that answers the error, `command_PKDECRYPT()` and `command_PKSIGN()` (one call each), `TC_Server` (two tests), and the note under `pkdecrypt_autoaccept` in `qubes-split-gpg2.conf.example`.
 
 ## Not in this PR
 

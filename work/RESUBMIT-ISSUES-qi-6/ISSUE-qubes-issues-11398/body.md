@@ -6,16 +6,16 @@ R4.3 (qubes-gpg-split 2.0.87, GnuPG 2.4.9)
 
 A compromised Split GPG client qube can make the backend report any key in its keyring as ultimately trusted to the other qubes that use that backend. The client controls the options it sends, and the backend passes `--trusted-key` on to GnuPG. GnuPG then stores the key as ultimately trusted in the trust database of the backend, and the trust stays there for every later request.
 
-This affects users of classic Split GPG (`qubes.Gpg`) whose backend qube serves two or more client qubes. The attacking client needs only the approvals that any use of Split GPG needs: the dom0 policy prompt or an allow rule, and the access prompt in the backend. The key must already be in the keyring of the backend, and `qubes.Gpg2` is not affected.
+This affects users of classic Split GPG (`qubes.Gpg`) whose backend qube serves two or more client qubes. The attacking client needs a dom0 policy that lets it call the backend, through a prompt or an allow rule, and approval in the access prompt of the backend. The key must already be in the keyring of the backend. This doesn't affect `qubes.Gpg2`.
 
-I reproduced it between real qubes on Qubes OS 4.3.2 with qubes-gpg-split 2.0.87. One client sent `--trusted-key` with the fingerprint of a third party's key. After that, a second client still got a good signature for that key, but with `TRUST_ULTIMATE` instead of `TRUST_UNDEFINED`.
+I reproduced this between two client qubes on Qubes OS 4.3.2, also with a build of main ([7cf7339](https://github.com/QubesOS/qubes-app-linux-split-gpg/commit/7cf73390709f547cfa5065d74b3c7849183d10ae)). One client sent `--trusted-key` with the fingerprint of a third party's key. After that, a second client still got a good signature for that key, but with `TRUST_ULTIMATE` instead of `TRUST_UNDEFINED`.
 
 ### Steps to reproduce
 
 1. In a backend qube `vault`, create a key and import the public key of a third party without setting its trust.
 2. In dom0, allow two clients: `qubes.Gpg * client-a @default allow target=vault` and the same line for `client-b`. Approve both clients in the access prompt of the backend. My test approved them in advance.
 3. In `client-b`, verify a file signed with the third party's key: `qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc`. It prints `TRUST_UNDEFINED`.
-4. In `client-a`: `qubes-gpg-client --trusted-key <third-party-fpr> -k`
+4. In `client-a`, run `qubes-gpg-client --trusted-key <third-party-fpr> -k`, using the fingerprint of the third party's key for the placeholder.
 5. In `client-b`, run step 3 again.
 
 ### Expected behavior
@@ -24,28 +24,23 @@ I reproduced it between real qubes on Qubes OS 4.3.2 with qubes-gpg-split 2.0.87
 
 ### Actual behavior
 
-`TRUST_ULTIMATE` in step 5. From the run with the shipped 2.0.87:
+`TRUST_ULTIMATE` in step 5. Both checks report a good signature, but the trust changes:
 
 ```
-$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
 [GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
-$ [client A] qubes-gpg-client --trusted-key 4235EAD2B9603E826202F6EC69352036C6DF41CB -k >/dev/null; echo $?
-gpg: key 69352036C6DF41CB marked as ultimately trusted
-...
-exit 0
-$ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc | grep -E 'GOODSIG|TRUST_'
+[...]
 [GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
 [GNUPG:] TRUST_ULTIMATE 0 pgp
 ```
 
 ### Additional information
 
-The trust survives `gpg --update-trustdb` and `gpg --check-trustdb` in the backend. Also, `gpg --export-ownertrust` doesn't list the key. Resetting its ownertrust in the backend removes it, for example `echo <fpr>:2: | gpg --import-ownertrust`.
+The trust survives `gpg --update-trustdb` and `gpg --check-trustdb` in the backend. Also, `gpg --export-ownertrust` doesn't list the key. Resetting the ownertrust of the key in the backend restores `TRUST_UNDEFINED`. For example, run `echo <fpr>:2: | gpg --import-ownertrust` there, with the fingerprint of the key as the placeholder.
 
-The option was allowed for sops ([d1b3dff](https://github.com/QubesOS/qubes-app-linux-split-gpg/commit/d1b3dff05187cb2b895d4103079f6070717df1a1), "Whitelist opts to get mozilla/sops compatibility"), which gets it through `qubes-gpg-client-wrapper`. In my test, after sops 3.13.3 encrypted and decrypted through the wrapper, the backend also treated the third-party key as ultimately trusted. A build of main ([7cf7339](https://github.com/QubesOS/qubes-app-linux-split-gpg/commit/7cf73390709f547cfa5065d74b3c7849183d10ae)) behaves the same.
+Split GPG allowed the option for sops compatibility in [d1b3dff](https://github.com/QubesOS/qubes-app-linux-split-gpg/commit/d1b3dff05187cb2b895d4103079f6070717df1a1) ("Whitelist opts to get mozilla/sops compatibility"). sops sends it through `qubes-gpg-client-wrapper`. In my test, after sops 3.13.3 encrypted and decrypted through the wrapper, the backend also treated the third-party key as ultimately trusted.
 
-A tested patch removes `--trusted-key` from the allowed options, and the wrapper sends `--always-trust` in its place: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed392a8d3df8d9d85b4969076a5cfca147/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/patch/0001-Disallow-trusted-key.patch. With it, the backend refuses the option, also from an unpatched client. sops 3.13.3 still encrypts and decrypts through the wrapper without leaving trust behind. Test record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed392a8d3df8d9d85b4969076a5cfca147/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md
+A [tested patch](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed392a8d3df8d9d85b4969076a5cfca147/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/patch/0001-Disallow-trusted-key.patch) removes `--trusted-key` from the allowed options, and the wrapper sends `--always-trust` in its place. The patched backend refuses the option even from an unpatched client. sops 3.13.3 still encrypts and decrypts through the wrapper without leaving trust behind. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed392a8d3df8d9d85b4969076a5cfca147/proofs/QubesOS__qubes-app-linux-split-gpg__trusted-key/README.md) has the logs and scripts.
 
 <details><summary>The shipped 2.0.87: reproduction, clean-up attempts, and a sops run on a fresh keyring</summary>
 
@@ -82,7 +77,7 @@ $ [vault] gpg --with-colons --list-keys 4235EAD2B9603E826202F6EC69352036C6DF41CB
 pub:u:255:22:69352036C6DF41CB:1797066199:::u:::scESC:::::ed25519:::0:
 $ [vault] gpg --export-ownertrust | grep -v '^#'
 32624BE76595FCBAF1D99A0D1294A75BEE9CC384:6:
-[... section 5 left out: the output of the trust self-check scripts. <selfcheck> in section 6 stands for selfcheck.sh in the test record, which prints the fingerprint of the planted key ...]
+[... section 5 left out: the output of the trust self-check scripts. <selfcheck> and the corrected check stand for selfcheck.sh in the test record, which prints the fingerprint of the planted key ...]
 ### 6. clean-up attempts in the backend
 $ gpg --batch --update-trustdb
 gpg: marginals needed: 3  completes needed: 1  trust model: pgp
@@ -106,7 +101,9 @@ $ [client B] qubes-gpg-client --status-fd 1 --verify < signed-by-third-party.asc
 [GNUPG:] GOODSIG 69352036C6DF41CB Third Party <third@e2e.test>
 [GNUPG:] TRUST_UNDEFINED 0 pgp
 (exit 0)
-[...]
+corrected check after clean-up:
+(end of output)
+
 ### 7. regression: normal use through split-gpg (fresh backend keyring)
 --- sign in A, verify in A
 sign exit 0

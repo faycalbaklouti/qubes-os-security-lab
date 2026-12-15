@@ -14,3 +14,4 @@ Repository: alex-schose/qubes-mcp. Every round's prompt, critiques, SUMMARY.md a
 | 8 | `EXP-U43-ver-qubes-mcp-lead-clone-issue` | prose | blocking (3 valid critiques, 3 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U43-ver-qubes-mcp-lead-clone-issue/round-8/` |
 | 9 | `EXP-U43-ver-qubes-mcp-lead-clone-issue` | prose | blocking (3 valid critiques, 1 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U43-ver-qubes-mcp-lead-clone-issue/round-9/` |
 | 10 | `EXP-U43-ver-qubes-mcp-lead-clone-issue` | prose | clean (2 valid critiques, 0 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U43-ver-qubes-mcp-lead-clone-issue/round-10/` |
+| 11 | `EXP-U43-ver-qubes-mcp-lead-clone-issue` | prose | clean (2 valid critiques, 0 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U43-ver-qubes-mcp-lead-clone-issue/round-11/` |

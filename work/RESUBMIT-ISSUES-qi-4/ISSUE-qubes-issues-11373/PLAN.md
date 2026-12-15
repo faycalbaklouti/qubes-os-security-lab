@@ -43,3 +43,6 @@ finding unknown (attr); verification Claude Opus 5.5 (attr, TR-issues unit tests
 Shape: pointer with the six headings plus one fold. Most critics chose A; GPT 6.3 Astra chose B. The new run on 15 Dec, steps as written with role names and no lab names, removes the reasons against a fold. D3.7 asks for one fold when an issue claims a live result.
 Facts changed: steps, Actual and the fold come from the 15 Dec run (5 requests, 5 connections right after and 60 s later). The 30-call harness numbers and the qvm-sync-clock result are dropped. The grant-page estimate moves to Additional information with #253's figures (33 pages, 1024 default, about 31, fewer with many qubes) and "I didn't test running out of grant pages". The #1016 proof link is dropped: it tested the lock version, which the open revision drops. The body says only that #1016 adds a timeout.
 Model line: review = round-1 critics with state ok (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon) plus unknown (attr); later rounds' critics are added from their SUMMARY.md.
+
+## Final (15 Dec 2026, Claude Opus 5.5)
+Round 3 clean with three valid critiques (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon), all named in the model line. The round-3 text is final; its non-blocking points are answered without change.

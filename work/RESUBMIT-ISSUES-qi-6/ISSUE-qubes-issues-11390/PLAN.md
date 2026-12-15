@@ -43,3 +43,7 @@ Revised as answered in RESPONSES-round-2.md.
 ## Decision after round 3
 
 The hardening sentence now names the evidence gap instead of the RPM-signing argument (RESPONSES-round-3.md).
+
+## Decision after round 4
+
+One blocking point remained after four rounds. The text now states the verified code path of the signed buildinfo and keeps [bug:low] with the untested exposure named; round 5 is the arbiter round on that point (RESPONSES-round-4.md).

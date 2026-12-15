@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and its referenced materials to perform the requested review. I'll stop when my final message delivers the exact sections required by `PROMPT.md`.

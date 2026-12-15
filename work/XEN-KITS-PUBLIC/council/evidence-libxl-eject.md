@@ -24,3 +24,58 @@ tools/libs/light/libxl_disk.c:1010-1013 libxl_cdrom_insert(): `!strcmp(disk->vde
 tools/xl/xl_vmcontrol.c:1029-1030 libxl_domain_unpause() before 1063-1068 libxl_evenable_disk_eject(); 1167-1170 DISK_EJECT -> libxl_cdrom_insert(ctx, domid, &event->u.disk_eject.disk, NULL). Function create_domain() starts at line 690.
 XSA-175 fix e4dccc73a36f: added be_ptr_path under libxl__xs_libxl_path() for the eject watch. 43a858403e9d (2018, "libxl: use libxl__device_kind to get device XS entry", first in RELEASE-4.11.0) replaced it with libxl__domain_device_frontend_path(). stable-4.19 to 4.22 have the same code.
 libvirt's libxl driver doesn't call libxl_evenable_disk_eject() (nm -D of libvirt_driver_libxl.so in the earlier run).
+
+## Rerun on 15 December (this report's writer, Claude Opus 5.5; logs/w5/libxl_stockn-* in the new folder)
+Xen staging e1b61f9f54f7 release build; dom0 image with xl and libxl built from staging fd1959f8f6f5
+(libxenlight.so.4.23.0 sha256 3cd3c5b3...). `xl create -p` of an HVM guest with `disk = [ "file:/tmp/cd1.iso,hdc:cdrom,r" ]`;
+the frontend nodes were written from dom0 (the guest owns them, `n1,r0`).
+domid=1 xl_monitor_pid=1041
+/local/domain/1/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/1/5632"   (n1,r0)
+/libxl/1/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/1/5632"   (n0)
+/libxl/1/device/vbd/5632/dev = "hdc"   (n0)
+--- write device/vbd/5632/eject = eject ---
+XL_MONITOR=DEAD
+[   29.760553] xl[1041]: segfault at 0 ip 000070ade5b9b436 sp 00007ffd61a207c8 error 4 in libc.so.6[70ade5a28000+189000] likely on CPU 2 (core 0, socket 0)
+/local/domain/99: xenstore-ls: xs_directory (/local/domain/99): No such file or directory
+domid=2 xl_monitor_pid=1093
+/local/domain/2/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/2/5632"   (n2,r0)
+/libxl/2/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/2/5632"   (n0)
+/libxl/2/device/vbd/5632/dev = "hdc"   (n0)
+--- write device/vbd/5632/backend (owned by domain 2) ---
+--- write device/vbd/5632/eject = eject ---
+XL_MONITOR=DEAD
+[   38.239607] xl[1093]: segfault at 0 ip 000074d21e59b436 sp 00007ffceb888508 error 4 in libc.so.6[74d21e428000+189000] likely on CPU 3 (core 0, socket 0)
+/local/domain/99: xenstore-ls: xs_directory (/local/domain/99): No such file or directory
+
+
+## Added for round 3 (checked 15 Dec 2026 at staging 217b999d4264 and xenbits stable heads)
+
+Source comparison on 15 December (function bodies hashed and compared with staging 217b999d4264; heads stable-4.17
+8c9ebf3f31, stable-4.18 f1e71090c5, stable-4.19 43da705865, stable-4.20 539665a2a2, stable-4.21 2e40b1f2c8,
+stable-4.22 1d52afd7ca; stable-4.17 SUPPORT.md: "Security-Support-Until: 2027-12-12"; stable-4.18: 2028-11-16):
+libxl_evenable_disk_eject(): identical on stable-4.17 to stable-4.22 (disk_eject_xswatch_callback() differs between branches outside the lines involved).
+The same table is in the proof README, section "Same code on the stable branches".
+First publication in the tracker (README section "When each bug was first published"): 13 December 2026, commit 6ff890d5daf6.
+
+XSA history: e4dccc73a36f ("libxl: Do not trust frontend for disk eject event", XSA-175); c69871a2fb26 ("libxl: Do not
+trust backend for disk eject vdev", XSA-178) and 62b4d4769ca3 ("libxl: Fix NULL pointer due to XSA-178 fix wrong XS
+nodename"); 43a858403e9d ("libxl: use libxl__device_kind to get device XS entry", 2018, Xen 4.11) switched both reads
+to libxl__domain_device_frontend_path().
+Path not run, from the code at 217b999d4264:
+- disk_eject_xswatch_callback() (libxl_disk.c:44-77) reads the backend pointer at be_ptr_path, sscanf()s the backend
+  domid and type from it (55-58), and copies evg->vdev into the event (72).
+- libxl_cdrom_insert() (962-1030) copies the event disk into cis->disk_saved (972), then looks for a CD-ROM whose vdev
+  equals disk->vdev (1010-1023, "Virtual device not found" otherwise) and replaces disk->backend with the configured
+  backend type (1015). disk->backend_domid stays as parsed: libxl__device_disk_setdefault() (166) calls
+  libxl__resolve_domid(), which returns at once for a NULL name (libxl_domain.c:1654-1655).
+- For an eject event the medium is empty (pdev_path "", LIBXL_DISK_FORMAT_EMPTY, lines 69-70), so
+  cdrom_insert_ejected() (1316-1441) skips add-fd and calls cdrom_insert_inserted() (1438).
+- Both build the device with libxl__device_from_disk() (device->backend_domid = disk->backend_domid, line 253) and
+  write `type` and `params` with libxl__xs_writev() as dom0 to the backend path of that domid (1371, 1580) after a
+  check that /libxl/<domid>/device/vbd/<devid>/frontend exists (1360, 1566). cdrom_insert_inserted() stores
+  cis->disk_saved, with the parsed domid and type, in the saved domain configuration (1546-1547, 1575).
+- So a guest would need a "dev" node equal to the name of its CD-ROM drive (hdc in the test) in its frontend
+  directory before xl enables the event (xl unpauses at xl_vmcontrol.c:1030 and enables at 1065).
+This path was not run. What a guest could achieve with those writes was not established.
+The tested fixed build of 13 December also added checks: event-fields.log shows it rejecting an invalid vdev and a
+missing /libxl dev node, and logging an error without an event for a malformed /libxl backend path.

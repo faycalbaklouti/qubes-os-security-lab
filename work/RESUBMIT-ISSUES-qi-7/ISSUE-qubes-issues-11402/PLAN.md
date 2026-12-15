@@ -44,3 +44,9 @@ Round 1: incomplete, one valid critique (Gemini 4 Neon, 4 blocking). Answers in 
 - The --verify-only sentence is gone; the fold leaves out its two runs and says why (it doesn't unpack archives, #3498 and #11383).
 - No security claim; the limitation now says the archive was made by hand and that a missing data chunk, which needs no passphrase, takes the same path (published record).
 - Step 4 reads the rules back; the excerpt's lead-in names its edits; the environment paragraph is gone; the run's proof folder is linked with TRACKER_SHA.
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: blocking (GPT 6.3 Astra 3, Gemini 4 Neon 4). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11402/round-2/RESPONSES.md.
+- The summary leads with what the user meets; the cause separates the code (the worker only logs) from the published unit test (exit code 0) and the 4.3.36/main difference; #10558 is gone.
+- The missing-chunk example is narrowed to what its record shows; the fold lead no longer cites #3498 or #11383.
+- The title clause is gone from the model line; the review list names the critics with valid critiques.

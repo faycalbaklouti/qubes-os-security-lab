@@ -4,7 +4,7 @@ Qubes OS 4.3.2 (`qubes-core-admin-client` 4.3.36)
 
 ### Brief summary
 
-Verifying a crafted backup keeps one dom0 CPU core busy at "Checking backup content..." for several minutes before the restore tool rejects its header. How long depends on the scrypt cost written in the header. Anyone who can change the backup file can set that cost, including a qube that stores the backup. The tool rejects such a header before it reads any qube data, so this is a denial of service only.
+Verifying a crafted backup can keep one dom0 CPU core busy at "Checking backup content..." for minutes before the restore tool rejects its header. Anyone who can change the backup, including a qube that stores it, can set the scrypt cost in its header, and that cost sets how long the check takes. The verification fails in the end, and the only effect I observed was a denial of service.
 
 ### Steps to reproduce
 
@@ -29,7 +29,7 @@ The verification rejects such a header right away, as scrypt itself does in step
 
 ### Actual behavior
 
-In my run, step 2 showed "Checking backup content..." and kept one core busy for five and a half minutes before it reported that the header failed verification. In step 3 scrypt refuses the file at once, because of the CPU time it would need. This is my run in dom0 on a bare-metal R4.3.2 machine (Intel Xeon E-2386G, KSM off):
+In my run, step 2 showed "Checking backup content..." and kept one core busy for five and a half minutes before it reported that the header failed verification. In step 3 scrypt refuses the file at once, because of the CPU time it would need. I ran both commands in dom0 on bare-metal R4.3.2 (Intel Xeon E-2386G, KSM off):
 
 ```
 $ time qvm-backup-restore --verify-only --passphrase-file passphrase backup.tar

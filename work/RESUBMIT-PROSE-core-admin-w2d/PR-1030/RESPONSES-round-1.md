@@ -94,5 +94,8 @@ CHOICE: B, as planned.
 
 - "I tested it" is now "I tested the fix": the sentence before it is about `test_613` (W7). Gemini 4 Neon
   raised the same construction on #1025.
-- The unit fold's summary says "black, pylint, mypy and four unit test modules" instead of "CI's lint and test
-  modules": CI's test job runs the whole suite (guide, section 3).
+- The unit fold's summary says "black, pylint, mypy and four unit test modules" in "a Fedora 41 container"
+  instead of "CI's lint and test modules": CI's test job runs the whole suite (guide, section 3), and the proof
+  README says where the run was.
+- Each fold starts with a direct link to its raw log or logs at 2244aefa, as GPT 6.3 Astra asked on #1026 and
+  Gemini 4 Carbon on the #1025 plan.

@@ -1,0 +1,20 @@
+A compromised qube can get one of its volumes onto the list of devices that LVM in dom0 uses, during an in-place upgrade from R4.2. The entry survives reboots, and LVM in dom0 can then read metadata supplied by the qube on later scans. The qube has to be running during stage 5 and keep a complete volume group on that volume. The net, firewall and USB qubes can be running then, and so can any qube listed with `--keep-running`.
+
+[QSB-078](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-078-2022.txt) treats this exposure of LVM in dom0 to a qube's data as a security issue. The systems at risk have an LVM pool in dom0 and either ephemeral volatile volumes or a second, non-LVM pool. Default installations aren't affected. Each system goes through this upgrade once. After a real upgrade of R4.2.4 with the official package, LVM in dom0 listed the logical volumes of two such qubes, even after a reboot. I haven't shown a qube imitating the disks of other qubes, reading their data, or running code in dom0.
+
+R4.2 hid the volumes of both configurations from LVM with the default `global_filter` of its lvm2 package, the QSB-078 fix. R4.3 has no such default and uses the devices file instead. On an upgraded system, stage 5 builds that file with `vgimportdevices --all` from every complete volume group that LVM in dom0 sees while qubes run.
+
+Stage 5 now applies the default filter of the [R4.2 lvm2 package](https://github.com/QubesOS/qubes-lvm2/blob/release4.2/lvm2-set-default-global_filter.patch) to both the `vgs` check and the import, with the same rules in the same order ([comparison](PROOFBASElogs/filter-rules.txt)). If `lvm.conf` sets a `global_filter`, stage 5 uses that one. QSB-078 advised users whose root device the default filter rejects to set their own filter. Forcing the default would leave their root volume group out of the devices file. Importing only the root volume group would be simpler, but it would drop other volume groups that R4.2 used, such as a pool on a second disk. `vgs` ignores `global_filter` while a devices file is in use, so the check now runs without one. So stage 5 now imports what the filter accepts when `--finalize` runs again over an empty devices file. In a [container test](PROOFBASElogs/container-empty-devices-file.txt), `main` left such a file empty.
+
+I tested this on R4.2.4 from the official ISO, with the `fedora-41-xfce` template. `sys-net` had an ephemeral volatile volume and `work` was on the file pool. Each wrote a complete volume group onto its volatile volume at boot. From the disk saved after stage 3, I ran stages 4 to 6 once with the official RPM and once with an RPM built from the same source tree as this commit.
+
+| Package | Devices file after stage 5 and after a reboot | `sys-net` then writes a volume group named `qubes_dom0` |
+|---|---|---|
+| official 4.2.5-1 | LUKS PV, volatile volumes of `sys-net` and `work` | starting and creating a qube fail |
+| patched | LUKS PV only | starting and creating a qube succeed |
+
+With the patched RPM the upgrade completed unattended. After both upgrades I could create, grow, clone, back up and remove a qube, and start a disposable. In separate stage 5 runs with the devices file removed, the patched RPM imported a second LUKS volume group, and one that only a `global_filter` in `lvm.conf` accepts. The Btrfs test system had no LVM pool, so it falls outside the configurations that QSB-078 lists. There both qubes were on the file-reflink pool. The official RPM added their volatile volumes to the devices file, and the patched RPM added none. I haven't tested a whole upgrade of a system whose root device needs its own `global_filter`. The logs, scripts and other cases are in the [proof folder](PROOFBASEREADME.md).
+
+On a system already upgraded with the official package, a repeated `--finalize` with the patched RPM leaves the qubes' entries in place, because stage 5 never removes an entry.
+
+LVM in dom0 still reads the volume groups of running qubes between the package upgrade in stage 3 and the import in stage 5. Should stage 3 create the devices file too?

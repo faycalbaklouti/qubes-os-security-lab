@@ -100,7 +100,7 @@ Logs: `logs/w1/ioreq_stockn-*` and `logs/w2/ioreq_fixn-*`.
 In `tests/xke2e-vcpu-time-uaf/main.c`, vCPU 1 registers and unregisters its secondary time area by physical
 address, 200,000 times. Meanwhile vCPU 0 keeps registering a time area for vCPU 1 by virtual address. The script
 `time_uaf.sh` runs the 64-bit guest, then the 32-bit one. In the runs ending in `_pin`, the threads of the outer QEMU
-were pinned to two host CPUs, which widens the race window.
+were pinned to two host CPUs.
 
 ```
 $ scripts/time_uaf.sh time_stocky_pin 22731 stock-debugy 20,21 runs-out/w3 400
@@ -158,6 +158,32 @@ that first published each one.
 | `logs/2026-12-13/libxl/fixed.log` | the `/libxl` path restored, with extra checks on the backend path: the monitor stays alive and the regression list passes | `6ff890d5daf6` |
 | `logs/2026-12-13/libxl/fix-reverted.log` | the change reverted: the monitor dies again | `6ff890d5daf6` |
 | `logs/2026-12-13/libxl/event-fields.log` | the eject event read through the libxl API: `backend_domid=99 ... vdev=(null)` unmodified, `backend_domid=0 ... vdev=hdc` fixed | `6ff890d5daf6` |
+
+## Same code on the stable branches
+
+On 15 December 2026 I compared the functions each report names on the xenbits stable branches with staging
+`217b999d4264`. This is a source comparison only. None of the stable branches was booted.
+
+| Bug | Functions compared | Result |
+|---|---|---|
+| vPIC poll race | `vpic_ioport_read()`, `vpic_intack()` | the same on stable-4.17 to stable-4.22 |
+| Far single-shot timer | `stime2tsc()`, `scale_delta()` | the same on stable-4.22; stable-4.17 to stable-4.21 have older versions with the same unchecked shift |
+| ioreq page rollback | `ioreq_server_alloc_pages()`, `ioreq_server_free_mfn()` | the same on stable-4.17 to stable-4.22 |
+| Remote time-area update | `update_secondary_system_time()`, `map_guest_area()` | the same on stable-4.18 to stable-4.22; stable-4.17 has no mapped time area |
+| `libxl` eject watch | `libxl_evenable_disk_eject()` | the same on stable-4.17 to stable-4.22 |
+
+Branch heads compared: stable-4.17 `8c9ebf3f31`, stable-4.18 `f1e71090c5`, stable-4.19 `43da705865`, stable-4.20
+`539665a2a2`, stable-4.21 `2e40b1f2c8`, stable-4.22 `1d52afd7ca`.
+
+## When each bug was first published
+
+| Bug | First published in this tracker | Commit |
+|---|---|---|
+| Remote time-area update | 2 December 2026, with a claim of host compromise that was withdrawn on 12 December | `26264db5e0ed` |
+| vPIC poll race | 5 December 2026 | `d43756b8684e` |
+| Far single-shot timer | 13 December 2026, with its own proof | `6c56d05b5e2e` |
+| ioreq page rollback | 13 December 2026 | `c40f8c49fbfd` |
+| `libxl` eject watch | 13 December 2026 | `6ff890d5daf6` |
 
 ## Not tested
 

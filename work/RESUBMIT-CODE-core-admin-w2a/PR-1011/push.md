@@ -9,7 +9,7 @@ changes with the commit subject (step 7).
 | | commit | tree |
 |---|---|---|
 | parent: upstream `main` | `a9419362d5b9acfb72f855c8037f8d7323180505` | `34616caaf50120896f5007a10897cebe09fd6af0` |
-| `Refuse to start a qube with an IP in use on its netvm` | `93780d0352560a44733e534b865f9e39a760c9f2` | `6ac8737048fed14eda851b9e87b47ac9f9fced37` |
+| `Refuse to start a qube with an IP in use on its netvm` | `e51692485d422679e2ef08e8e1caf94aca1392b7` | `6ac8737048fed14eda851b9e87b47ac9f9fced37` |
 
 The tree `6ac87370` is the tree of the shape round (council RESUBMIT-w2a-PR1011, round 6, `TREE.txt`).
 
@@ -17,8 +17,8 @@ Files in this directory:
 
 | file | sha256 |
 |---|---|
-| `qubes-core-admin-1011-revision.bundle` (ref `refs/heads/w2a-1011`, needs `a9419362`) | `7e47a973c3e272abb3d78216fa9e8a62ab4266c4beedd4b3820839cf11744519` |
-| `0001-Refuse-to-start-a-qube-with-an-IP-in-use-on-its-netv.patch` | `f8dd97195c35056fd61ccf3e6277cf3acd55d4e1b9a76ed028d32e868be01fb7` |
+| `qubes-core-admin-1011-revision.bundle` (ref `refs/heads/w2a-1011`, needs `a9419362`) | `ba19ebba010615b50bc759d07ee3f25f38525b801827c512be64c44bccfe5d32` |
+| `0001-Refuse-to-start-a-qube-with-an-IP-in-use-on-its-netv.patch` | `1a00218ecc5e5616a858821fb1a78cae9ef3fe24fd0b14534c69a828dd1ac927` |
 | `commit-msg.txt` | the commit message, as checked with `style-check --kind commit-msg` |
 
 `git am` of the patch onto `a9419362` gives the same tree as the bundle (checked).
@@ -29,7 +29,7 @@ Steps:
    13:37 UTC, or a head other than `a64b06faa969526518283c7f308504b3cb766ddb`, stops the push until it is read.
    On the issue, the last comment I read is marmarek's of 11 Dec 13:04 UTC. A later comment there is read first:
    it can change what the maintainers want.
-2. `git fetch <bundle> w2a-1011:judge-1011`, then check `git rev-parse judge-1011` = `93780d03...`,
+2. `git fetch <bundle> w2a-1011:judge-1011`, then check `git rev-parse judge-1011` = `e5169248...`,
    `git rev-parse judge-1011^{tree}` = `6ac87370...` and `git rev-parse judge-1011~1` = `a9419362...`.
 3. Upstream `main` is at fb2b66d8 (15 Dec), one commit after `a9419362` that changes one line in
    `qubes/tests/integ/misc.py`. If it moved further, run

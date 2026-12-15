@@ -1,0 +1,1 @@
+I read this as a code/submission review task - I'll read PROMPT.md and all referenced artifacts, then produce the exact review sections requested. I'll stop when I've delivered the final review matching PROMPT.md's format.

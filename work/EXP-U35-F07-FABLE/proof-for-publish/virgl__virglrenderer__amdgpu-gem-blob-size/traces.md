@@ -1,17 +1,26 @@
-<details><summary>Harness run on main, main + patch, the patch reverted, 1.3.0, 1.3.0 + patch, and the patch without its free for the leak check (complete driver output)</summary>
+<details><summary>Harness cases on main, main with the patch, the patch reverted, 1.3.0 and 1.3.0 with the patch (the fuzzer input faults only on 1.3.0)</summary>
 
 ```
 $ podman run --rm --cap-add SYS_PTRACE -v "$PWD:/w" registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a bash /w/run-harness.sh
-# one result line per case; the complete output of each case is in logs/harness/ of the proof folder
-date=2026-12-14T18:14:23Z
+# run-harness.sh builds src/libvirglrenderer.a with clang 19, ASan and UBSan and
+# -Ddrm-renderers=amdgpu-experimental for six trees: the five above, and draft-no-free (the
+# patch without its free), which only the leak check in the next fold uses. It links
+# harness/verify_virgl.c and the fuzzer target in harness/fuzz_drm.c against each build, and
+# runs every case on the five trees above, from /w/build, as
+#   ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+#   FUZZ_DRM_DRIVER=amdgpu timeout 60 ./verify_<tree> <case>
+# and the fuzzer input as ./fuzz_<tree> /w/harness/fuzzer-input-blob-size.bin -runs=1.
+# Each line shows the exit code and the first result lines of one case. The complete output
+# of each case is logs/harness/<tree>-<case>.log in the proof folder.
+date=2026-12-15T14:07:05Z
 image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
 compiler=Debian clang version 19.1.7 (3+b1)
-tree main = 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2 vkr: support AHB import and prepare for export support (tree 11076d3f280ee2352fac7a7cab4513a206175fc3)
-tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20)
-tree reverted = b936971b691efd58b7a6db3f4d9f2a2e7e435aa9 Revert "drm/amdgpu: Validate blob size of GEM buffers" (tree 11076d3f280ee2352fac7a7cab4513a206175fc3)
+tree main = 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 vkr: make clear of default choices v.s. forced mappable options (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a)
+tree patched = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702)
+tree reverted = 7b8692756275fdd5e95f0c281d359d7f59502f96 Revert "drm/amdgpu: Validate blob size of GEM buffers" (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a)
 tree 1.3.0 = ca50e008863837e094747a69974dde3ae148aeaa meson: Update version for new release (tree f37621c242bbafbc24fe8d993f3bdd4fd5d77df6)
-tree 1.3.0-patched = a0a179b1a16390367204b949b639be2bedf8d53f drm/amdgpu: Validate blob size of GEM buffers (tree acf27e55c49fd902a63c206e531e07ac36391213)
-tree draft-no-free = 21d96c62af3899cc0ea3a005a0fab0778fda1c24 drm/amdgpu: Validate blob size of GEM objects (tree 75d496ce510b9c74d288df834cef06ef00b7ad6a)
+tree 1.3.0-patched = e6304f98a52a0c0c57e718339417605f75d72340 drm/amdgpu: Validate blob size of GEM buffers (tree acf27e55c49fd902a63c206e531e07ac36391213)
+tree draft-no-free = e75d2e55307f8b3136688e4dc49deac8357b3d9f harness only: the blob size check without the free (tree 1f5e69281e47545d81e0932779f78cd68ac901ab)
 === build main
 === build patched
 === build reverted
@@ -45,7 +54,7 @@ tree draft-no-free = 21d96c62af3899cc0ea3a005a0fab0778fda1c24 drm/amdgpu: Valida
   patched       control-map-fixed-exact      rc=0    RESULT control-map-fixed-exact: bo_size=65536 blob_size=65536 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0xdeadbeefcafebabe overwritten=0 
   patched       control-shareable-exact      rc=0    RESULT control-shareable-exact: bo_size=4096 blob_size=4096 flags=0x3 create_blob=0 
   patched       control-large-buffer-exact   rc=0    RESULT control-large-buffer-exact: bo_size=4294971392 blob_size=4294971392 flags=0x1 create_blob=0 
-  patched       fuzzer-input-157B            rc=0    Executed /w/harness/fuzzer-input-blob-size.bin in 2 ms 
+  patched       fuzzer-input-157B            rc=0    Executed /w/harness/fuzzer-input-blob-size.bin in 3 ms 
   reverted      oversize-unmap               rc=3    RESULT oversize-unmap: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 
   reverted      oversize-unmap-touch         rc=3    RESULT oversize-unmap-touch: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 
   reverted      undersize-map-fixed          rc=4    RESULT undersize-map-fixed: bo_size=65536 blob_size=4096 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0x4141414141414141 overwritten=1 
@@ -58,11 +67,11 @@ tree draft-no-free = 21d96c62af3899cc0ea3a005a0fab0778fda1c24 drm/amdgpu: Valida
   reverted      control-map-fixed-exact      rc=0    RESULT control-map-fixed-exact: bo_size=65536 blob_size=65536 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0xdeadbeefcafebabe overwritten=0 
   reverted      control-shareable-exact      rc=0    RESULT control-shareable-exact: bo_size=4096 blob_size=4096 flags=0x3 create_blob=0 
   reverted      control-large-buffer-exact   rc=0    RESULT control-large-buffer-exact: bo_size=4294971392 blob_size=4294971392 flags=0x1 create_blob=0 
-  reverted      fuzzer-input-157B            rc=0    Executed /w/harness/fuzzer-input-blob-size.bin in 2 ms 
-  1.3.0         oversize-unmap               rc=1    RESULT oversize-unmap: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 ==8343==ERROR: AddressSanitizer: SEGV on unknown address 0x7a67dfb30004 (pc 0x5cc05ec211a0 bp 0x7ffce76f9180 sp 0x7ffce76f9140 T0) 
-  1.3.0         oversize-unmap-touch         rc=1    RESULT oversize-unmap-touch: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 ==8353==ERROR: AddressSanitizer: SEGV on unknown address 0x7fce5405e004 (pc 0x5868327c71a0 bp 0x7fff66e88f60 sp 0x7fff66e88f20 T0) 
+  reverted      fuzzer-input-157B            rc=0    Executed /w/harness/fuzzer-input-blob-size.bin in 3 ms 
+  1.3.0         oversize-unmap               rc=1    RESULT oversize-unmap: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 ==5271==ERROR: AddressSanitizer: SEGV on unknown address 0x78ce7447a004 (pc 0x64911f2271a0 bp 0x7ffdcbaa5f60 sp 0x7ffdcbaa5f20 T0) 
+  1.3.0         oversize-unmap-touch         rc=1    RESULT oversize-unmap-touch: bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 ==5281==ERROR: AddressSanitizer: SEGV on unknown address 0x7f8267e6f004 (pc 0x56c4e61b91a0 bp 0x7ffde876eb00 sp 0x7ffde876eac0 T0) 
   1.3.0         undersize-map-fixed          rc=4    RESULT undersize-map-fixed: bo_size=65536 blob_size=4096 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0x4141414141414141 overwritten=1 
-  1.3.0         unaligned-blob               rc=1    RESULT unaligned-blob: bo_size=4096 blob_size=4097 create_blob=0 map_rc=0 out_size=4097 unmap_rc=0 adj_before=1 adj_after=0 ==8372==ERROR: AddressSanitizer: SEGV on unknown address 0x7c61e17b3004 (pc 0x5a00628651a0 bp 0x7ffe5fc0ee40 sp 0x7ffe5fc0ee00 T0) 
+  1.3.0         unaligned-blob               rc=1    RESULT unaligned-blob: bo_size=4096 blob_size=4097 create_blob=0 map_rc=0 out_size=4097 unmap_rc=0 adj_before=1 adj_after=0 ==5300==ERROR: AddressSanitizer: SEGV on unknown address 0x7317b0985004 (pc 0x597886d601a0 bp 0x7ffd3ce27bc0 sp 0x7ffd3ce27b80 T0) 
   1.3.0         huge-blob                    rc=0    RESULT huge-blob: bo_size=4096 blob_size=18446744073709551600 create_blob=0 map_rc=0 out_size=18446744073709551600 unmap_rc=-1 adj_before=1 adj_after=1 
   1.3.0         shareable-oversize           rc=0    RESULT shareable-oversize: bo_size=4096 blob_size=65536 flags=0x3 create_blob=0 
   1.3.0         large-buffer-mismatch        rc=0    RESULT large-buffer-mismatch: bo_size=4294971392 blob_size=4096 flags=0x1 create_blob=0 
@@ -71,7 +80,7 @@ tree draft-no-free = 21d96c62af3899cc0ea3a005a0fab0778fda1c24 drm/amdgpu: Valida
   1.3.0         control-map-fixed-exact      rc=0    RESULT control-map-fixed-exact: bo_size=65536 blob_size=65536 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0xdeadbeefcafebabe overwritten=0 
   1.3.0         control-shareable-exact      rc=0    RESULT control-shareable-exact: bo_size=4096 blob_size=4096 flags=0x3 create_blob=0 
   1.3.0         control-large-buffer-exact   rc=0    RESULT control-large-buffer-exact: bo_size=4294971392 blob_size=4294971392 flags=0x1 create_blob=0 
-  1.3.0         fuzzer-input-157B            rc=1    ==8454==ERROR: AddressSanitizer: SEGV on unknown address 0x757cd3a3e004 (pc 0x5db641aa39a0 bp 0x7fff8a2acba0 sp 0x7fff8a2acb60 T0) 
+  1.3.0         fuzzer-input-157B            rc=1    ==5382==ERROR: AddressSanitizer: SEGV on unknown address 0x793eaf575004 (pc 0x5579d04079a0 bp 0x7ffc98d77480 sp 0x7ffc98d77440 T0) 
   1.3.0-patched oversize-unmap               rc=0    RESULT oversize-unmap: bo_size=4096 blob_size=65536 create_blob=-22 
   1.3.0-patched oversize-unmap-touch         rc=0    RESULT oversize-unmap-touch: bo_size=4096 blob_size=65536 create_blob=-22 
   1.3.0-patched undersize-map-fixed          rc=0    RESULT undersize-map-fixed: bo_size=65536 blob_size=4096 create_blob=-22 canary=0xdeadbeefcafebabe 
@@ -84,8 +93,28 @@ tree draft-no-free = 21d96c62af3899cc0ea3a005a0fab0778fda1c24 drm/amdgpu: Valida
   1.3.0-patched control-map-fixed-exact      rc=0    RESULT control-map-fixed-exact: bo_size=65536 blob_size=65536 create_blob=0 map_fixed_rc=0 canary_before=0xdeadbeefcafebabe canary_after=0xdeadbeefcafebabe overwritten=0 
   1.3.0-patched control-shareable-exact      rc=0    RESULT control-shareable-exact: bo_size=4096 blob_size=4096 flags=0x3 create_blob=0 
   1.3.0-patched control-large-buffer-exact   rc=0    RESULT control-large-buffer-exact: bo_size=4294971392 blob_size=4294971392 flags=0x1 create_blob=0 
-  1.3.0-patched fuzzer-input-157B            rc=0    Executed /w/harness/fuzzer-input-blob-size.bin in 2 ms 
+  1.3.0-patched fuzzer-input-157B            rc=0    Executed /w/harness/fuzzer-input-blob-size.bin in 3 ms 
+```
 
+</details>
+
+<details><summary>LeakSanitizer on two blobs the patch rejects, and strace of the GPU buffer mappings</summary>
+
+```
+# Same run and builds as above. Leak check, per tree and case:
+#   ASAN_OPTIONS=detect_leaks=1 FUZZ_DRM_DRIVER=amdgpu timeout 60 ./verify_<tree> <case>
+# strace, per tree and case:
+#   ASAN_OPTIONS=detect_leaks=0 FUZZ_DRM_DRIVER=amdgpu timeout 60 \
+#   strace -f -e trace=mmap,munmap -o strace-<tree>-<case>.txt ./verify_<tree> <case>
+# Shown: each MAP_SHARED mmap(), each munmap() of one of those addresses, SIGSEGV and exit
+# records. fd 6 is the 4 KiB shmem blob, which every case maps first. fd 7 is the GEM buffer.
+# A blob the patch rejects is never mapped, so the blocks of the patched trees have no fd 7 line.
+# The filter records a shared mapping only when its address is on the same line as mmap().
+# When calls from two threads overlap, strace -f writes a call on two lines ("<unfinished ...>"
+# and "<... mmap resumed>"). The address then comes on the later line, so the filter skips that
+# mmap() and its munmap(): that is why "patched undersize-map-fixed" and "reverted
+# oversize-unmap" have no fd 6 lines.
+# The complete strace output is logs/harness/strace-<tree>-<case>.txt in the proof folder.
 === leak check: LeakSanitizer on, blobs the fix rejects (control: an accepted blob)
   main          oversize-unmap           rc=3   bo_size=4096 blob_size=65536 create_blob=0 map_rc=0 out_size=65536 unmap_rc=0 adj_before=1 adj_after=0 | no leak reported | amdgpu_object_create in leak stacks: 0
   main          shareable-oversize       rc=0   bo_size=4096 blob_size=65536 flags=0x3 create_blob=0 | no leak reported | amdgpu_object_create in leak stacks: 0
@@ -102,104 +131,109 @@ tree draft-no-free = 21d96c62af3899cc0ea3a005a0fab0778fda1c24 drm/amdgpu: Valida
 
 === strace: mappings of the GPU device fd and what happens to them
 --- main oversize-unmap
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7fd7d2f51000
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x7fd7d2f50000
-    munmap(0x7fd7d2f50000, 65536)     = 0
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7a1889500000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x7a18894ff000
+    munmap(0x7a18894ff000, 65536)     = 0
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    munmap(0x7fd7d2f51000, 4096)      = 0
+    munmap(0x7a1889500000, 4096)      = 0
     +++ exited with 3 +++
 --- main undersize-map-fixed
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x776ef130f000
-    mmap(0x776ef117b000, 65536, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_FIXED, 7, 0) = 0x776ef117b000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x711c8197c000
+    mmap(0x711c81809000, 65536, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_FIXED, 7, 0) = 0x711c81809000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    munmap(0x776ef130f000, 4096)      = 0
-    munmap(0x776ef117b000, 131072)    = 0
+    munmap(0x711c8197c000, 4096)      = 0
+    munmap(0x711c81809000, 131072)    = 0
     +++ exited with 4 +++
 --- patched oversize-unmap
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7582530b2000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x798bf49dc000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    munmap(0x7582530b2000, 4096)      = 0
+    munmap(0x798bf49dc000, 4096)      = 0
     +++ exited with 0 +++
 --- patched undersize-map-fixed
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7e0244e92000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    munmap(0x7e0244e92000, 4096)      = 0
     +++ exited with 0 +++
 --- reverted oversize-unmap
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x7cd0d1a6a000
-    munmap(0x7cd0d1a6a000, 65536)     = 0
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x770b5a9f6000
+    munmap(0x770b5a9f6000, 65536)     = 0
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 3 +++
 --- reverted undersize-map-fixed
-    mmap(0x7e9355d6e000, 65536, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_FIXED, 7, 0) = 0x7e9355d6e000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7c9d8c3f2000
+    mmap(0x7c9d8c27f000, 65536, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_FIXED, 7, 0) = 0x7c9d8c27f000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    munmap(0x7e9355d6e000, 131072)    = 0
+    munmap(0x7c9d8c3f2000, 4096)      = 0
+    munmap(0x7c9d8c27f000, 131072)    = 0
     +++ exited with 4 +++
 --- 1.3.0 oversize-unmap
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x70aef6fc2000
-    munmap(0x70aef6fc2000, 65536)     = 0
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x70b42a636000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 7, 0) = 0x70b42a635000
+    munmap(0x70b42a635000, 65536)     = 0
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    --- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=0x70aef6fc3004} ---
+    --- SIGSEGV {si_signo=SIGSEGV, si_code=SEGV_MAPERR, si_addr=0x70b42a636004} ---
     +++ exited with 1 +++
     +++ exited with 0 +++
 --- 1.3.0 undersize-map-fixed
-    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7428ab5e9000
-    mmap(0x7428ab455000, 65536, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_FIXED, 7, 0) = 0x7428ab455000
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7885eabde000
+    mmap(0x7885eaa6b000, 65536, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_FIXED, 7, 0) = 0x7885eaa6b000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
-    munmap(0x7428ab5e9000, 4096)      = 0
-    munmap(0x7428ab455000, 131072)    = 0
+    munmap(0x7885eabde000, 4096)      = 0
+    munmap(0x7885eaa6b000, 131072)    = 0
     +++ exited with 4 +++
 --- 1.3.0-patched oversize-unmap
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x7e83db2ef000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
+    munmap(0x7e83db2ef000, 4096)      = 0
     +++ exited with 0 +++
 --- 1.3.0-patched undersize-map-fixed
+    mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_SHARED, 6, 0) = 0x702321241000
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
     +++ exited with 0 +++
+    munmap(0x702321241000, 4096)      = 0
     +++ exited with 0 +++
-end=2026-12-14T18:15:58Z
+end=2026-12-15T14:09:10Z
 ```
 
 </details>
 
-<details><summary>Builds and tests in the CI image on main: two CI jobs and two extra -Werror builds (complete output)</summary>
+<details><summary>Builds and tests in the CI image on main and on main with the patch: debian/x86_64_build_amdgpu, mesa check meson, two extra -Werror builds, and clang-format on the changed lines</summary>
 
 ```
-# tree main = 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2 vkr: support AHB import and prepare for export support (tree 11076d3f280ee2352fac7a7cab4513a206175fc3)
+# ===== tree main (main) = 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 vkr: make clear of default choices v.s. forced mappable options (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a)
 # each job runs .gitlab-ci/meson/build.sh in registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a with FDO_CI_CONCURRENT=8
 
-# ===== debian/x86_64_build_amdgpu
+# ----- debian/x86_64_build_amdgpu
 $ EXTRA_OPTION='-D drm-renderers=amdgpu-experimental' .gitlab-ci/meson/build.sh
-date=2026-12-14T18:15:59Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree main = 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2 vkr: support AHB import and prepare for export support (tree 11076d3f280ee2352fac7a7cab4513a206175fc3) job=amdgpu
+date=2026-12-15T14:09:10Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree main = 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 vkr: make clear of default choices v.s. forced mappable options (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a) job=amdgpu
 + CROSS_FILE=/cross_file-.txt
 + test -n ''
 + rm -f native.file
@@ -373,143 +407,143 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 [3/142] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 [4/142] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
 [5/142] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
-[6/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
-[7/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[8/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
+[6/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
+[7/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[8/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
 [9/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
 [10/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
-[11/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
-[12/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[13/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[11/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
+[12/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[13/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
 [14/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
 [15/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
-[16/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
-[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
-[18/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
-[19/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[16/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
+[18/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
+[19/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
 [20/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
-[21/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
+[21/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
 [22/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
-[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
-[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
-[25/142] Linking static target src/mesa/libmesa.a
-[26/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
-[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
+[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
+[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[26/142] Linking static target src/mesa/libmesa.a
+[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
 [28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
-[29/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
-[30/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[31/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
-[32/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[33/142] Compiling C object vtest/libvtest.a.p/util.c.o
-[34/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[35/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[36/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
-[37/142] Linking static target src/gallium/libgallium.a
+[29/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[30/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
+[31/142] Compiling C object vtest/libvtest.a.p/util.c.o
+[32/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
+[33/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
+[34/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
+[35/142] Linking static target src/gallium/libgallium.a
+[36/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
+[37/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [38/142] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[39/142] Compiling C object server/virgl_render_server.p/main.c.o
-[40/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[41/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
-[42/142] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
+[39/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
+[40/142] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
+[41/142] Compiling C object server/virgl_render_server.p/main.c.o
+[42/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [43/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [44/142] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
 [45/142] Compiling C object server/virgl_render_server.p/render_common.c.o
 [46/142] Compiling C object server/virgl_render_server.p/render_server.c.o
-[47/142] Compiling C object server/virgl_render_server.p/render_context.c.o
-[48/142] Linking static target tests/libvrtest.a
-[49/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
-[50/142] Compiling C object server/virgl_render_server.p/render_state.c.o
-[51/142] Compiling C object server/virgl_render_server.p/render_worker.c.o
-[52/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
-[53/142] Linking static target vtest/libvtest.a
-[54/142] Compiling C object server/virgl_render_server.p/render_client.c.o
-[55/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[56/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[57/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[47/142] Linking static target tests/libvrtest.a
+[48/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[49/142] Compiling C object server/virgl_render_server.p/render_state.c.o
+[50/142] Linking static target vtest/libvtest.a
+[51/142] Compiling C object server/virgl_render_server.p/render_context.c.o
+[52/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
+[53/142] Compiling C object server/virgl_render_server.p/render_client.c.o
+[54/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[55/142] Compiling C object server/virgl_render_server.p/render_worker.c.o
+[56/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[57/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [58/142] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [59/142] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[60/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
-[61/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
+[60/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
+[61/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
 [62/142] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[63/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
-[64/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[65/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[66/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
-[67/142] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[63/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
+[64/142] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
+[65/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[66/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[67/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
 [68/142] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
-[69/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
-[70/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
-[71/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
-[72/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
-[73/142] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
-[74/142] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
-[75/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
-[76/142] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
-[77/142] Compiling C object src/libvirgl.a.p/virgl_util.c.o
-[78/142] Compiling C object src/libvirgl.a.p/virgl_context.c.o
-[79/142] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
-[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
-[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
-[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
-[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
-[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
-[86/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
-[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
-[88/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
-[89/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
-[90/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
-[91/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[92/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[69/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
+[70/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[71/142] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[72/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
+[73/142] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
+[74/142] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
+[75/142] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
+[76/142] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[77/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
+[78/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
+[79/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
+[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
+[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
+[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
+[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
+[86/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
+[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[88/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
+[89/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
+[90/142] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
+[91/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[92/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
 [93/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[94/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[96/142] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
-[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
-[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[94/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[96/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[97/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
+[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
 [99/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
 [100/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
+[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
 [102/142] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
-[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
-[104/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
-[105/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
-[106/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[107/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[109/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
-[110/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[111/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
+[104/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
+[105/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[106/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[107/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
+[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
+[109/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[110/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
+[111/142] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
 [112/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
-[113/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
-[114/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
-[115/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
-[116/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[117/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[113/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
+[114/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
+[115/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
+[116/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[117/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
 [118/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
 [119/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
-[120/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[121/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
-[122/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
-[123/142] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
+[120/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
+[121/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
+[122/142] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[123/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
 [124/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
-[125/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[125/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
 [126/142] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
-[127/142] Compiling C object src/libvirgl.a.p/venus_vkr_transport.c.o
-[128/142] Compiling C object src/libvirgl.a.p/venus_vkr_ring.c.o
+[127/142] Compiling C object src/libvirgl.a.p/venus_vkr_ring.c.o
+[128/142] Compiling C object src/libvirgl.a.p/venus_vkr_transport.c.o
 [129/142] Linking static target src/libvirgl.a
 [130/142] Linking target src/libvirglrenderer.so.1.11.0
 [131/142] Generating symbol file src/libvirglrenderer.so.1.11.0.p/libvirglrenderer.so.1.11.0.symbols
-[132/142] Linking target tests/test_virgl_transfer
-[133/142] Linking target tests/test_virgl_init
-[134/142] Linking target tests/test_virgl_cmd
-[135/142] Linking target vtest/virgl_test_server
-[136/142] Linking target tests/test_virgl_cursor
+[132/142] Linking target tests/test_virgl_fence
+[133/142] Linking target tests/test_virgl_cmd
+[134/142] Linking target vtest/virgl_test_server
+[135/142] Linking target tests/test_virgl_cursor
+[136/142] Linking target tests/test_virgl_init
 [137/142] Linking target tests/test_virgl_resource
-[138/142] Linking target tests/test_virgl_fence
-[139/142] Linking target tests/test_virgl_gbm_resources
+[138/142] Linking target tests/test_virgl_transfer
+[139/142] Linking target server/virgl_render_server
 [140/142] Linking target tests/test_virgl_strbuf
-[141/142] Linking target server/virgl_render_server
-[142/142] Linking target tests/test_fuzzer_formats
+[141/142] Linking target tests/test_fuzzer_formats
+[142/142] Linking target tests/test_virgl_gbm_resources
 INFO: autodetecting backend as ninja
 INFO: calculating backend command to run: /usr/local/bin/ninja -j 8
 + meson install
@@ -529,12 +563,12 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/amdgpu-main/instal
 /w/ci/amdgpu-main
 + exit 0
 meson-log warning lines: 2
-JOB amdgpu tree main rc=0 end=2026-12-14T18:16:08Z
+JOB amdgpu tree main rc=0 end=2026-12-15T14:09:20Z
 
-# ===== mesa check meson
-$ EXTRA_OPTION='-D werror=true' TEST_SUITE=make-check-meson CC=clang-19 .gitlab-ci/meson/build.sh
-date=2026-12-14T18:16:08Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree main = 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2 vkr: support AHB import and prepare for export support (tree 11076d3f280ee2352fac7a7cab4513a206175fc3) job=check-meson
+# ----- mesa check meson
+$ EXTRA_OPTION='-D werror=true' TEST_SUITE=make-check-meson LLVM_VERSION=19 CC=clang-19 .gitlab-ci/meson/build.sh
+date=2026-12-15T14:09:20Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree main = 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 vkr: make clear of default choices v.s. forced mappable options (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a) job=check-meson
 + CROSS_FILE=/cross_file-.txt
 + test -n 19
 + LLVM_CONFIG=llvm-config-19
@@ -709,122 +743,122 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 + /usr/bin/ninja -j8 -j 8
 [1/137] Generating src/venus_codegen with a custom command
 [2/137] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
-[3/137] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
+[3/137] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 [4/137] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
-[5/137] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
+[5/137] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
 [6/137] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[7/137] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[8/137] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[7/137] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[8/137] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
 [9/137] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[10/137] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
-[11/137] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
-[12/137] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
-[13/137] Linking static target src/mesa/libmesa.a
-[14/137] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
-[15/137] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
-[16/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
+[10/137] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
+[11/137] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[12/137] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
+[13/137] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
+[14/137] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[15/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
+[16/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
 [17/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
 [18/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
-[19/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
-[20/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
-[21/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
+[19/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
+[20/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[21/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
 [22/137] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
-[23/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
-[24/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
-[25/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
-[26/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[23/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
+[24/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[25/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
+[26/137] Linking static target src/mesa/libmesa.a
 [27/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
-[28/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
-[29/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
+[28/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
+[29/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
 [30/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
-[31/137] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[32/137] Compiling C object vtest/libvtest.a.p/util.c.o
+[31/137] Compiling C object vtest/libvtest.a.p/util.c.o
+[32/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
 [33/137] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[34/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
+[34/137] Compiling C object vtest/libvtest.a.p/threadpool.c.o
 [35/137] Linking static target src/gallium/libgallium.a
-[36/137] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
-[37/137] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[38/137] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[39/137] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[40/137] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
-[41/137] Compiling C object server/virgl_render_server.p/main.c.o
-[42/137] Compiling C object server/virgl_render_server.p/render_common.c.o
-[43/137] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
-[44/137] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[36/137] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[37/137] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
+[38/137] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
+[39/137] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
+[40/137] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[41/137] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[42/137] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
+[43/137] Compiling C object server/virgl_render_server.p/main.c.o
+[44/137] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [45/137] Linking static target vtest/libvtest.a
-[46/137] Compiling C object server/virgl_render_server.p/render_server.c.o
+[46/137] Compiling C object server/virgl_render_server.p/render_common.c.o
 [47/137] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[48/137] Compiling C object server/virgl_render_server.p/render_client.c.o
-[49/137] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[48/137] Compiling C object server/virgl_render_server.p/render_server.c.o
+[49/137] Compiling C object server/virgl_render_server.p/render_client.c.o
 [50/137] Compiling C object server/virgl_render_server.p/render_socket.c.o
-[51/137] Compiling C object server/virgl_render_server.p/render_context.c.o
-[52/137] Linking static target tests/libvrtest.a
+[51/137] Linking static target tests/libvrtest.a
+[52/137] Compiling C object server/virgl_render_server.p/render_context.c.o
 [53/137] Compiling C object server/virgl_render_server.p/render_state.c.o
 [54/137] Compiling C object server/virgl_render_server.p/render_worker.c.o
-[55/137] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
-[56/137] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[57/137] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[58/137] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
-[59/137] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
-[60/137] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[55/137] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
+[56/137] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
+[57/137] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[58/137] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[59/137] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[60/137] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
 [61/137] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [62/137] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
-[63/137] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[64/137] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
-[65/137] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[66/137] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[67/137] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
-[68/137] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
-[69/137] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[70/137] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[63/137] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
+[64/137] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[65/137] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[66/137] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[67/137] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[68/137] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
+[69/137] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[70/137] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [71/137] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
 [72/137] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
 [73/137] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
 [74/137] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
-[75/137] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
-[76/137] Compiling C object src/libvirgl.a.p/virgl_context.c.o
-[77/137] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[75/137] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[76/137] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[77/137] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
 [78/137] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[79/137] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
-[80/137] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
-[81/137] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
-[82/137] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[79/137] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
+[80/137] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
+[81/137] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[82/137] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
 [83/137] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
-[84/137] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
-[85/137] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
-[86/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
-[87/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
-[88/137] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[89/137] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
-[90/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
-[91/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[84/137] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[85/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
+[86/137] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
+[87/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
+[88/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[89/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
+[90/137] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
+[91/137] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
 [92/137] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
 [93/137] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
-[94/137] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[95/137] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[96/137] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[97/137] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
-[98/137] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
-[99/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
-[100/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[94/137] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
+[95/137] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
+[96/137] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[97/137] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
+[98/137] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
+[99/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[100/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
 [101/137] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[102/137] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
+[102/137] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
 [103/137] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[104/137] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
+[104/137] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
 [105/137] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
-[106/137] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
+[106/137] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
 [107/137] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[108/137] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[108/137] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
 [109/137] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[110/137] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[111/137] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[112/137] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
-[113/137] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
-[114/137] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[115/137] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
-[116/137] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[117/137] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
-[118/137] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
+[110/137] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[111/137] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[112/137] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
+[113/137] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
+[114/137] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
+[115/137] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
+[116/137] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[117/137] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
+[118/137] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
 [119/137] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
 [120/137] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
 [121/137] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
@@ -834,15 +868,15 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 [125/137] Linking target src/libvirglrenderer.so.1.11.0
 [126/137] Generating symbol file src/libvirglrenderer.so.1.11.0.p/libvirglrenderer.so.1.11.0.symbols
 [127/137] Linking target tests/test_virgl_resource
-[128/137] Linking target tests/test_virgl_cursor
-[129/137] Linking target tests/test_virgl_cmd
+[128/137] Linking target tests/test_virgl_cmd
+[129/137] Linking target vtest/virgl_test_server
 [130/137] Linking target tests/test_virgl_fence
-[131/137] Linking target tests/test_virgl_transfer
-[132/137] Linking target server/virgl_render_server
+[131/137] Linking target tests/test_virgl_cursor
+[132/137] Linking target tests/test_virgl_transfer
 [133/137] Linking target tests/test_virgl_init
-[134/137] Linking target vtest/virgl_test_server
-[135/137] Linking target tests/test_virgl_strbuf
-[136/137] Linking target tests/test_fuzzer_formats
+[134/137] Linking target server/virgl_render_server
+[135/137] Linking target tests/test_fuzzer_formats
+[136/137] Linking target tests/test_virgl_strbuf
 [137/137] Linking target tests/test_virgl_gbm_resources
 INFO: autodetecting backend as ninja
 INFO: calculating backend command to run: /usr/local/bin/ninja -j 8
@@ -865,13 +899,13 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/check-meson-main/i
 ninja: Entering directory `/w/ci/check-meson-main/_build'
 [1/34] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 1/9 virglrenderer:test_virgl_strbuf        OK              0.01s
-2/9 virglrenderer:test_virgl_fence         OK              0.53s
-3/9 virglrenderer:test_virgl_cursor        OK              1.09s
-4/9 virglrenderer:test_virgl_init          OK              2.80s
-5/9 virglrenderer:test_virgl_cmd           OK              3.37s
-6/9 virglrenderer:test_virgl_resource      OK              7.83s
-7/9 virglrenderer:test_virgl_transfer      OK             10.66s
-8/9 virglrenderer:test_virgl_gbm_resources OK              0.04s
+2/9 virglrenderer:test_virgl_fence         OK              0.52s
+3/9 virglrenderer:test_virgl_cursor        OK              1.22s
+4/9 virglrenderer:test_virgl_init          OK              3.62s
+5/9 virglrenderer:test_virgl_cmd           OK              4.27s
+6/9 virglrenderer:test_virgl_resource      OK             10.47s
+7/9 virglrenderer:test_virgl_transfer      OK             14.07s
+8/9 virglrenderer:test_virgl_gbm_resources OK              0.07s
 9/9 virglrenderer:test_fuzzer_formats      OK              0.01s
 
 Ok:                9   
@@ -886,12 +920,12 @@ Full log written to /w/ci/check-meson-main/_build/meson-logs/testlog.txt
 Ok:                9   
 Fail:              0   
 meson-log warning lines: 0
-JOB check-meson tree main rc=0 end=2026-12-14T18:16:26Z
+JOB check-meson tree main rc=0 end=2026-12-15T14:09:44Z
 
-# ===== amdgpu renderer with -Werror, then meson test (not a CI job)
-$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental' TEST_SUITE=make-check-amdgpu CC=clang-19 .gitlab-ci/meson/build.sh
-date=2026-12-14T18:16:26Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree main = 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2 vkr: support AHB import and prepare for export support (tree 11076d3f280ee2352fac7a7cab4513a206175fc3) job=amdgpu-werror-tests
+# ----- amdgpu renderer with -Werror, then meson test (not a CI job)
+$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental' TEST_SUITE=make-check-amdgpu LLVM_VERSION=19 CC=clang-19 .gitlab-ci/meson/build.sh
+date=2026-12-15T14:09:45Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree main = 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 vkr: make clear of default choices v.s. forced mappable options (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a) job=amdgpu-werror-tests
 + CROSS_FILE=/cross_file-.txt
 + test -n 19
 + LLVM_CONFIG=llvm-config-19
@@ -1062,81 +1096,81 @@ virglrenderer 1.3.0
 
 Found ninja-1.12.1 at /usr/local/bin/ninja
 + pushd _build
-+ meson compile -j 8
 /w/ci/amdgpu-werror-tests-main/_build /w/ci/amdgpu-werror-tests-main
++ meson compile -j 8
 + /usr/bin/ninja -j8 -j 8
-[1/142] Generating src/venus_codegen with a custom command
-[2/142] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
+[1/142] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
+[2/142] Generating src/venus_codegen with a custom command
 [3/142] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
-[4/142] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
+[4/142] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 [5/142] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
 [6/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[7/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
-[8/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[9/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
-[10/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
-[11/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[12/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
-[13/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
-[14/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[7/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
+[8/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
+[9/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
+[10/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[11/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
+[12/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[13/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
+[14/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
 [15/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
-[16/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
-[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
+[16/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
+[17/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
 [18/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
-[19/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
-[20/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
-[21/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
-[22/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
-[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
-[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
-[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[19/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
+[20/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[21/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
+[22/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
+[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
+[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
 [26/142] Linking static target src/mesa/libmesa.a
-[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
-[28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
-[29/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
-[30/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
+[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
+[28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
+[29/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
+[30/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
 [31/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[32/142] Compiling C object vtest/libvtest.a.p/util.c.o
+[32/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
 [33/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[34/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
+[34/142] Compiling C object vtest/libvtest.a.p/util.c.o
 [35/142] Linking static target src/gallium/libgallium.a
 [36/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[37/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
-[38/142] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
+[37/142] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
+[38/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
 [39/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[40/142] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[41/142] Compiling C object server/virgl_render_server.p/main.c.o
-[42/142] Compiling C object server/virgl_render_server.p/render_common.c.o
+[40/142] Compiling C object server/virgl_render_server.p/main.c.o
+[41/142] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
+[42/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
 [43/142] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
-[44/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[45/142] Compiling C object server/virgl_render_server.p/render_client.c.o
-[46/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
-[47/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[48/142] Linking static target vtest/libvtest.a
-[49/142] Compiling C object server/virgl_render_server.p/render_server.c.o
-[50/142] Compiling C object server/virgl_render_server.p/render_context.c.o
+[44/142] Linking static target vtest/libvtest.a
+[45/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[46/142] Compiling C object server/virgl_render_server.p/render_common.c.o
+[47/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[48/142] Compiling C object server/virgl_render_server.p/render_server.c.o
+[49/142] Compiling C object server/virgl_render_server.p/render_context.c.o
+[50/142] Linking static target tests/libvrtest.a
 [51/142] Compiling C object server/virgl_render_server.p/render_state.c.o
-[52/142] Linking static target tests/libvrtest.a
-[53/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
+[52/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
+[53/142] Compiling C object server/virgl_render_server.p/render_client.c.o
 [54/142] Compiling C object server/virgl_render_server.p/render_worker.c.o
-[55/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
-[56/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
-[57/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[58/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
-[59/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[60/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[55/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
+[56/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[57/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[58/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
+[59/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
+[60/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [61/142] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[62/142] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[63/142] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
+[62/142] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
+[63/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
 [64/142] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[65/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
+[65/142] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [66/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
-[67/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[68/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[69/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[67/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[68/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[69/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [70/142] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[71/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
-[72/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
+[71/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
+[72/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
 [73/142] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
 [74/142] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
 [75/142] Compiling C object src/libvirgl.a.p/virgl_context.c.o
@@ -1145,49 +1179,49 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 [78/142] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
 [79/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
 [80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
-[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
-[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
-[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
-[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
-[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
+[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
+[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
+[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
 [86/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
-[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
+[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
 [88/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
-[89/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[89/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
 [90/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[91/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
+[91/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
 [92/142] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
 [93/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
 [94/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[96/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
-[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
-[99/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
-[100/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
-[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
-[102/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
-[104/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[105/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
+[95/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
+[96/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
+[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[99/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
+[100/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
+[102/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
+[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[104/142] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
+[105/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
 [106/142] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
-[107/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[109/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[110/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
-[111/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[112/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
-[113/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
-[114/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
-[115/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
-[116/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
-[117/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[118/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
-[119/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[120/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
-[121/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
-[122/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
-[123/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[107/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
+[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[109/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
+[110/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[111/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[112/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
+[113/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[114/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[115/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
+[116/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
+[117/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
+[118/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
+[119/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[120/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
+[121/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[122/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
+[123/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
 [124/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
 [125/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
 [126/142] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
@@ -1196,13 +1230,13 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 [129/142] Linking static target src/libvirgl.a
 [130/142] Linking target src/libvirglrenderer.so.1.11.0
 [131/142] Generating symbol file src/libvirglrenderer.so.1.11.0.p/libvirglrenderer.so.1.11.0.symbols
-[132/142] Linking target tests/test_virgl_init
-[133/142] Linking target tests/test_virgl_transfer
-[134/142] Linking target tests/test_virgl_cmd
+[132/142] Linking target vtest/virgl_test_server
+[133/142] Linking target tests/test_virgl_fence
+[134/142] Linking target tests/test_virgl_resource
 [135/142] Linking target tests/test_virgl_cursor
-[136/142] Linking target vtest/virgl_test_server
-[137/142] Linking target tests/test_virgl_fence
-[138/142] Linking target tests/test_virgl_resource
+[136/142] Linking target tests/test_virgl_init
+[137/142] Linking target tests/test_virgl_transfer
+[138/142] Linking target tests/test_virgl_cmd
 [139/142] Linking target server/virgl_render_server
 [140/142] Linking target tests/test_virgl_strbuf
 [141/142] Linking target tests/test_virgl_gbm_resources
@@ -1227,14 +1261,14 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/amdgpu-werror-test
 + /usr/bin/ninja -j8 -C /w/ci/amdgpu-werror-tests-main/_build meson-test-prereq
 ninja: Entering directory `/w/ci/amdgpu-werror-tests-main/_build'
 [1/34] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
-1/9 virglrenderer:test_virgl_strbuf        OK              0.01s
-2/9 virglrenderer:test_virgl_fence         OK              0.36s
-3/9 virglrenderer:test_virgl_cursor        OK              0.94s
-4/9 virglrenderer:test_virgl_init          OK              2.62s
-5/9 virglrenderer:test_virgl_cmd           OK              3.12s
-6/9 virglrenderer:test_virgl_resource      OK              7.49s
-7/9 virglrenderer:test_virgl_transfer      OK             10.32s
-8/9 virglrenderer:test_virgl_gbm_resources OK              0.04s
+1/9 virglrenderer:test_virgl_strbuf        OK              0.02s
+2/9 virglrenderer:test_virgl_fence         OK              0.58s
+3/9 virglrenderer:test_virgl_cursor        OK              1.49s
+4/9 virglrenderer:test_virgl_init          OK              4.09s
+5/9 virglrenderer:test_virgl_cmd           OK              4.79s
+6/9 virglrenderer:test_virgl_resource      OK             11.34s
+7/9 virglrenderer:test_virgl_transfer      OK             14.98s
+8/9 virglrenderer:test_virgl_gbm_resources OK              0.06s
 9/9 virglrenderer:test_fuzzer_formats      OK              0.01s
 
 Ok:                9   
@@ -1249,12 +1283,12 @@ Full log written to /w/ci/amdgpu-werror-tests-main/_build/meson-logs/testlog.txt
 Ok:                9   
 Fail:              0   
 meson-log warning lines: 0
-JOB amdgpu-werror-tests tree main rc=0 end=2026-12-14T18:16:45Z
+JOB amdgpu-werror-tests tree main rc=0 end=2026-12-15T14:10:11Z
 
-# ===== amdgpu renderer alone with -Werror (not a CI job)
-$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental -D vrend=false -D tests=false' CC=clang-19 .gitlab-ci/meson/build.sh
-date=2026-12-14T18:16:45Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree main = 8b5ac358b3cb84253f0b853c5dcf22c1633a5af2 vkr: support AHB import and prepare for export support (tree 11076d3f280ee2352fac7a7cab4513a206175fc3) job=amdgpu-novrend-werror
+# ----- amdgpu build with vrend and the tests off, with -Werror (not a CI job)
+$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental -D vrend=false -D tests=false' LLVM_VERSION=19 CC=clang-19 .gitlab-ci/meson/build.sh
+date=2026-12-15T14:10:12Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree main = 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18 vkr: make clear of default choices v.s. forced mappable options (tree 4ef0a657592c50b66f85a1f10f472e99a281f25a) job=amdgpu-novrend-werror
 + CROSS_FILE=/cross_file-.txt
 + test -n 19
 + LLVM_CONFIG=llvm-config-19
@@ -1423,70 +1457,70 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 + meson compile -j 8
 + /usr/bin/ninja -j8 -j 8
 [1/74] Generating src/venus_codegen with a custom command
-[2/74] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
-[3/74] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
-[4/74] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
+[2/74] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
+[3/74] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
+[4/74] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
 [5/74] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
-[6/74] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[6/74] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
 [7/74] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[8/74] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
-[9/74] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[10/74] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[11/74] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
-[12/74] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
+[8/74] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[9/74] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
+[10/74] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[11/74] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
+[12/74] Compiling C object vtest/libvtest.a.p/threadpool.c.o
 [13/74] Compiling C object vtest/libvtest.a.p/util.c.o
-[14/74] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[15/74] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[16/74] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
-[17/74] Compiling C object server/virgl_render_server.p/render_common.c.o
-[18/74] Linking static target src/mesa/libmesa.a
-[19/74] Compiling C object server/virgl_render_server.p/main.c.o
+[14/74] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[15/74] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
+[16/74] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
+[17/74] Linking static target src/mesa/libmesa.a
+[18/74] Compiling C object server/virgl_render_server.p/main.c.o
+[19/74] Compiling C object server/virgl_render_server.p/render_common.c.o
 [20/74] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
-[21/74] Compiling C object server/virgl_render_server.p/render_server.c.o
-[22/74] Compiling C object server/virgl_render_server.p/render_client.c.o
-[23/74] Compiling C object server/virgl_render_server.p/render_socket.c.o
-[24/74] Compiling C object server/virgl_render_server.p/render_context.c.o
-[25/74] Compiling C object server/virgl_render_server.p/render_state.c.o
-[26/74] Compiling C object server/virgl_render_server.p/render_worker.c.o
-[27/74] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
-[28/74] Linking static target vtest/libvtest.a
+[21/74] Compiling C object server/virgl_render_server.p/render_context.c.o
+[22/74] Compiling C object server/virgl_render_server.p/render_server.c.o
+[23/74] Compiling C object server/virgl_render_server.p/render_client.c.o
+[24/74] Compiling C object server/virgl_render_server.p/render_socket.c.o
+[25/74] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[26/74] Compiling C object server/virgl_render_server.p/render_state.c.o
+[27/74] Linking static target vtest/libvtest.a
+[28/74] Compiling C object server/virgl_render_server.p/render_worker.c.o
 [29/74] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
 [30/74] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
 [31/74] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
-[32/74] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[33/74] Compiling C object src/libvirgl.a.p/virgl_util.c.o
-[34/74] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[32/74] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[33/74] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[34/74] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
 [35/74] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[36/74] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
+[36/74] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
 [37/74] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
 [38/74] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[39/74] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
+[39/74] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
 [40/74] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
 [41/74] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
 [42/74] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
-[43/74] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[44/74] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[43/74] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[44/74] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
 [45/74] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
 [46/74] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
-[47/74] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
+[47/74] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
 [48/74] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
 [49/74] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[50/74] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
-[51/74] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[52/74] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[53/74] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
-[54/74] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
-[55/74] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
-[56/74] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[57/74] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[50/74] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
+[51/74] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[52/74] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[53/74] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[54/74] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
+[55/74] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[56/74] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[57/74] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
 [58/74] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
-[59/74] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[60/74] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
+[59/74] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
+[60/74] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
 [61/74] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
 [62/74] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
 [63/74] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[64/74] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
-[65/74] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[64/74] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[65/74] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
 [66/74] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
 [67/74] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
 [68/74] Compiling C object src/libvirgl.a.p/venus_vkr_ring.c.o
@@ -1515,21 +1549,15 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/amdgpu-novrend-wer
 /w/ci/amdgpu-novrend-werror-main
 + exit 0
 meson-log warning lines: 0
-JOB amdgpu-novrend-werror tree main rc=0 end=2026-12-14T18:16:51Z
-```
+JOB amdgpu-novrend-werror tree main rc=0 end=2026-12-15T14:10:21Z
 
-</details>
-
-<details><summary>Builds and tests in the CI image on main + patch: two CI jobs and two extra -Werror builds (complete output)</summary>
-
-```
-# tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20)
+# ===== tree patched (main with the patch) = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702)
 # each job runs .gitlab-ci/meson/build.sh in registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a with FDO_CI_CONCURRENT=8
 
-# ===== debian/x86_64_build_amdgpu
+# ----- debian/x86_64_build_amdgpu
 $ EXTRA_OPTION='-D drm-renderers=amdgpu-experimental' .gitlab-ci/meson/build.sh
-date=2026-12-14T18:16:51Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20) job=amdgpu
+date=2026-12-15T14:10:21Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree patched = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702) job=amdgpu
 + CROSS_FILE=/cross_file-.txt
 + test -n ''
 + rm -f native.file
@@ -1698,148 +1726,148 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 /w/ci/amdgpu-patched/_build /w/ci/amdgpu-patched
 + meson compile -j 8
 + /usr/bin/ninja -j8 -j 8
-[1/142] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
-[2/142] Generating src/venus_codegen with a custom command
+[1/142] Generating src/venus_codegen with a custom command
+[2/142] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
 [3/142] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 [4/142] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
 [5/142] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
 [6/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
-[7/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[8/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[9/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
-[10/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[11/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
-[12/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
-[13/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
-[14/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
-[15/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[7/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
+[8/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
+[9/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
+[10/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
+[11/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
+[12/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
+[13/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[14/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
+[15/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
 [16/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
-[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
-[18/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
-[19/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
-[20/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
-[21/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
-[22/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
-[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
-[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
-[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
+[18/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
+[19/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[20/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
+[21/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[22/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
+[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
+[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
 [26/142] Linking static target src/mesa/libmesa.a
-[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
-[28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
-[29/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
-[30/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
-[31/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[32/142] Compiling C object vtest/libvtest.a.p/util.c.o
-[33/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[34/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[35/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[36/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
-[37/142] Linking static target src/gallium/libgallium.a
+[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
+[28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
+[29/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[30/142] Compiling C object vtest/libvtest.a.p/util.c.o
+[31/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
+[32/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
+[33/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
+[34/142] Linking static target src/gallium/libgallium.a
+[35/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
+[36/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
+[37/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [38/142] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[39/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
+[39/142] Compiling C object server/virgl_render_server.p/main.c.o
 [40/142] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
-[41/142] Compiling C object server/virgl_render_server.p/main.c.o
-[42/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[43/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[44/142] Compiling C object server/virgl_render_server.p/render_common.c.o
-[45/142] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
-[46/142] Compiling C object server/virgl_render_server.p/render_context.c.o
+[41/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[42/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[43/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
+[44/142] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
+[45/142] Compiling C object server/virgl_render_server.p/render_common.c.o
+[46/142] Compiling C object server/virgl_render_server.p/render_server.c.o
 [47/142] Linking static target tests/libvrtest.a
-[48/142] Compiling C object server/virgl_render_server.p/render_server.c.o
-[49/142] Compiling C object server/virgl_render_server.p/render_state.c.o
-[50/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
-[51/142] Compiling C object server/virgl_render_server.p/render_client.c.o
-[52/142] Compiling C object server/virgl_render_server.p/render_worker.c.o
+[48/142] Compiling C object server/virgl_render_server.p/render_state.c.o
+[49/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[50/142] Linking static target vtest/libvtest.a
+[51/142] Compiling C object server/virgl_render_server.p/render_context.c.o
+[52/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
 [53/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[54/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[55/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
-[56/142] Linking static target vtest/libvtest.a
-[57/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[54/142] Compiling C object server/virgl_render_server.p/render_worker.c.o
+[55/142] Compiling C object server/virgl_render_server.p/render_client.c.o
+[56/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[57/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [58/142] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[59/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
-[60/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
-[61/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
-[62/142] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[63/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[64/142] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[65/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[66/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
-[67/142] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[68/142] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
-[69/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
-[70/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
-[71/142] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
-[72/142] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
-[73/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
-[74/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
-[75/142] Compiling C object src/libvirgl.a.p/virgl_context.c.o
-[76/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
-[77/142] Compiling C object src/libvirgl.a.p/virgl_util.c.o
-[78/142] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
-[79/142] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
-[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
-[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
-[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
-[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
-[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
-[86/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
-[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
-[88/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
-[89/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
-[90/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[91/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
-[92/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
-[93/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[94/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[96/142] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
-[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
-[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
-[99/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[100/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
-[102/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
-[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
-[104/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
-[105/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
-[106/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[107/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
-[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[109/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[110/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[111/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
-[112/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
-[113/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
-[114/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
-[115/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
-[116/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[117/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
-[118/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
-[119/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
-[120/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[121/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
-[122/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
-[123/142] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
-[124/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
-[125/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[59/142] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
+[60/142] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[61/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
+[62/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
+[63/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
+[64/142] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[65/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
+[66/142] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
+[67/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
+[68/142] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
+[69/142] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
+[70/142] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[71/142] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[72/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
+[73/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
+[74/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
+[75/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[76/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
+[77/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[78/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
+[79/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
+[80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
+[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
+[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
+[84/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
+[85/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[86/142] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
+[87/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
+[88/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
+[89/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[90/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[91/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[92/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
+[93/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
+[94/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
+[96/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
+[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
+[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
+[99/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
+[100/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[102/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
+[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
+[104/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[105/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
+[106/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[107/142] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
+[108/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
+[109/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
+[110/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
+[111/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[112/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
+[113/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
+[114/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[115/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
+[116/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
+[117/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[118/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[119/142] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
+[120/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[121/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[122/142] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[123/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
+[124/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
+[125/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
 [126/142] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
-[127/142] Compiling C object src/libvirgl.a.p/venus_vkr_ring.c.o
-[128/142] Compiling C object src/libvirgl.a.p/venus_vkr_transport.c.o
+[127/142] Compiling C object src/libvirgl.a.p/venus_vkr_transport.c.o
+[128/142] Compiling C object src/libvirgl.a.p/venus_vkr_ring.c.o
 [129/142] Linking static target src/libvirgl.a
 [130/142] Linking target src/libvirglrenderer.so.1.11.0
 [131/142] Generating symbol file src/libvirglrenderer.so.1.11.0.p/libvirglrenderer.so.1.11.0.symbols
-[132/142] Linking target tests/test_virgl_init
-[133/142] Linking target tests/test_virgl_resource
-[134/142] Linking target vtest/virgl_test_server
+[132/142] Linking target tests/test_virgl_cursor
+[133/142] Linking target vtest/virgl_test_server
+[134/142] Linking target tests/test_virgl_init
 [135/142] Linking target tests/test_virgl_fence
-[136/142] Linking target tests/test_virgl_cursor
+[136/142] Linking target tests/test_virgl_cmd
 [137/142] Linking target tests/test_virgl_transfer
-[138/142] Linking target tests/test_virgl_cmd
-[139/142] Linking target tests/test_virgl_strbuf
+[138/142] Linking target tests/test_virgl_resource
+[139/142] Linking target tests/test_fuzzer_formats
 [140/142] Linking target tests/test_virgl_gbm_resources
 [141/142] Linking target server/virgl_render_server
-[142/142] Linking target tests/test_fuzzer_formats
+[142/142] Linking target tests/test_virgl_strbuf
 INFO: autodetecting backend as ninja
 INFO: calculating backend command to run: /usr/local/bin/ninja -j 8
 + meson install
@@ -1859,12 +1887,12 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/amdgpu-patched/ins
 /w/ci/amdgpu-patched
 + exit 0
 meson-log warning lines: 2
-JOB amdgpu tree patched rc=0 end=2026-12-14T18:16:59Z
+JOB amdgpu tree patched rc=0 end=2026-12-15T14:10:31Z
 
-# ===== mesa check meson
-$ EXTRA_OPTION='-D werror=true' TEST_SUITE=make-check-meson CC=clang-19 .gitlab-ci/meson/build.sh
-date=2026-12-14T18:17:00Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20) job=check-meson
+# ----- mesa check meson
+$ EXTRA_OPTION='-D werror=true' TEST_SUITE=make-check-meson LLVM_VERSION=19 CC=clang-19 .gitlab-ci/meson/build.sh
+date=2026-12-15T14:10:31Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree patched = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702) job=check-meson
 + CROSS_FILE=/cross_file-.txt
 + test -n 19
 + LLVM_CONFIG=llvm-config-19
@@ -2037,123 +2065,123 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 /w/ci/check-meson-patched/_build /w/ci/check-meson-patched
 + meson compile -j 8
 + /usr/bin/ninja -j8 -j 8
-[1/137] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
-[2/137] Generating src/venus_codegen with a custom command
-[3/137] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
-[4/137] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
+[1/137] Generating src/venus_codegen with a custom command
+[2/137] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
+[3/137] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
+[4/137] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
 [5/137] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
-[6/137] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[7/137] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
-[8/137] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[9/137] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
-[10/137] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
-[11/137] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[12/137] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
-[13/137] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
-[14/137] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
+[6/137] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
+[7/137] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
+[8/137] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
+[9/137] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
+[10/137] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
+[11/137] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[12/137] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
+[13/137] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[14/137] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
 [15/137] Linking static target src/mesa/libmesa.a
-[16/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
-[17/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
-[18/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
+[16/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
+[17/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
+[18/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
 [19/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
 [20/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
-[21/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
+[21/137] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
 [22/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
-[23/137] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
-[24/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
-[25/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
-[26/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
-[27/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
-[28/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
-[29/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
-[30/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
-[31/137] Compiling C object vtest/libvtest.a.p/util.c.o
+[23/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[24/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
+[25/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
+[26/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
+[27/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
+[28/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
+[29/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
+[30/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
+[31/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
 [32/137] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[33/137] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[34/137] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
+[33/137] Compiling C object vtest/libvtest.a.p/util.c.o
+[34/137] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
 [35/137] Linking static target src/gallium/libgallium.a
 [36/137] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[37/137] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[38/137] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
-[39/137] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
-[40/137] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[41/137] Compiling C object server/virgl_render_server.p/main.c.o
-[42/137] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
-[43/137] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
-[44/137] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[45/137] Compiling C object server/virgl_render_server.p/render_common.c.o
-[46/137] Linking static target vtest/libvtest.a
-[47/137] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[48/137] Linking static target tests/libvrtest.a
-[49/137] Compiling C object server/virgl_render_server.p/render_server.c.o
-[50/137] Compiling C object server/virgl_render_server.p/render_state.c.o
-[51/137] Compiling C object server/virgl_render_server.p/render_socket.c.o
-[52/137] Compiling C object server/virgl_render_server.p/render_worker.c.o
-[53/137] Compiling C object server/virgl_render_server.p/render_context.c.o
-[54/137] Compiling C object server/virgl_render_server.p/render_client.c.o
-[55/137] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
-[56/137] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[57/137] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
-[58/137] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
-[59/137] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[37/137] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
+[38/137] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[39/137] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
+[40/137] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
+[41/137] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
+[42/137] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[43/137] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[44/137] Linking static target vtest/libvtest.a
+[45/137] Compiling C object server/virgl_render_server.p/main.c.o
+[46/137] Compiling C object server/virgl_render_server.p/render_common.c.o
+[47/137] Compiling C object server/virgl_render_server.p/render_client.c.o
+[48/137] Compiling C object server/virgl_render_server.p/render_server.c.o
+[49/137] Compiling C object server/virgl_render_server.p/render_context.c.o
+[50/137] Compiling C object server/virgl_render_server.p/render_socket.c.o
+[51/137] Compiling C object server/virgl_render_server.p/render_state.c.o
+[52/137] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[53/137] Linking static target tests/libvrtest.a
+[54/137] Compiling C object server/virgl_render_server.p/render_worker.c.o
+[55/137] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
+[56/137] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
+[57/137] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[58/137] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
+[59/137] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [60/137] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [61/137] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[62/137] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
-[63/137] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
+[62/137] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
+[63/137] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
 [64/137] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [65/137] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[66/137] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
-[67/137] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
-[68/137] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[66/137] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[67/137] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
+[68/137] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
 [69/137] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[70/137] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[71/137] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
-[72/137] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
-[73/137] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
-[74/137] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
+[70/137] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
+[71/137] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[72/137] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
+[73/137] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
+[74/137] Compiling C object src/libvirgl.a.p/virgl_context.c.o
 [75/137] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
-[76/137] Compiling C object src/libvirgl.a.p/virgl_context.c.o
-[77/137] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[78/137] Compiling C object src/libvirgl.a.p/virgl_util.c.o
-[79/137] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
-[80/137] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
-[81/137] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
-[82/137] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
-[83/137] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
-[84/137] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[76/137] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
+[77/137] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[78/137] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
+[79/137] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
+[80/137] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
+[81/137] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
+[82/137] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[83/137] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[84/137] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
 [85/137] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
 [86/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
 [87/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
-[88/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
-[89/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
-[90/137] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
-[91/137] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
+[88/137] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
+[89/137] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
+[90/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[91/137] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
 [92/137] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
-[93/137] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
-[94/137] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[95/137] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[93/137] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
+[94/137] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[95/137] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
 [96/137] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
-[97/137] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[98/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[97/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[98/137] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
 [99/137] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
 [100/137] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
-[101/137] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[102/137] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
-[103/137] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
+[101/137] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
+[102/137] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[103/137] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
 [104/137] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
-[105/137] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[106/137] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
+[105/137] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
+[106/137] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
 [107/137] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[108/137] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
-[109/137] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[110/137] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[108/137] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[109/137] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[110/137] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
 [111/137] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
-[112/137] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[113/137] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[114/137] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[115/137] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
-[116/137] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[117/137] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
+[112/137] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
+[113/137] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
+[114/137] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
+[115/137] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
+[116/137] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[117/137] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
 [118/137] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
 [119/137] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
 [120/137] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
@@ -2163,14 +2191,14 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 [124/137] Linking static target src/libvirgl.a
 [125/137] Linking target src/libvirglrenderer.so.1.11.0
 [126/137] Generating symbol file src/libvirglrenderer.so.1.11.0.p/libvirglrenderer.so.1.11.0.symbols
-[127/137] Linking target tests/test_virgl_cursor
-[128/137] Linking target tests/test_virgl_resource
-[129/137] Linking target tests/test_virgl_fence
-[130/137] Linking target tests/test_virgl_transfer
-[131/137] Linking target tests/test_virgl_init
-[132/137] Linking target vtest/virgl_test_server
-[133/137] Linking target server/virgl_render_server
-[134/137] Linking target tests/test_virgl_cmd
+[127/137] Linking target tests/test_virgl_fence
+[128/137] Linking target tests/test_virgl_init
+[129/137] Linking target tests/test_virgl_cmd
+[130/137] Linking target vtest/virgl_test_server
+[131/137] Linking target tests/test_virgl_resource
+[132/137] Linking target tests/test_virgl_transfer
+[133/137] Linking target tests/test_virgl_cursor
+[134/137] Linking target server/virgl_render_server
 [135/137] Linking target tests/test_virgl_strbuf
 [136/137] Linking target tests/test_fuzzer_formats
 [137/137] Linking target tests/test_virgl_gbm_resources
@@ -2195,13 +2223,13 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/check-meson-patche
 ninja: Entering directory `/w/ci/check-meson-patched/_build'
 [1/34] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 1/9 virglrenderer:test_virgl_strbuf        OK              0.01s
-2/9 virglrenderer:test_virgl_fence         OK              0.36s
-3/9 virglrenderer:test_virgl_cursor        OK              0.86s
-4/9 virglrenderer:test_virgl_init          OK              2.46s
-5/9 virglrenderer:test_virgl_cmd           OK              2.93s
-6/9 virglrenderer:test_virgl_resource      OK              7.22s
-7/9 virglrenderer:test_virgl_transfer      OK              9.95s
-8/9 virglrenderer:test_virgl_gbm_resources OK              0.04s
+2/9 virglrenderer:test_virgl_fence         OK              0.47s
+3/9 virglrenderer:test_virgl_cursor        OK              1.22s
+4/9 virglrenderer:test_virgl_init          OK              3.50s
+5/9 virglrenderer:test_virgl_cmd           OK              4.14s
+6/9 virglrenderer:test_virgl_resource      OK              9.74s
+7/9 virglrenderer:test_virgl_transfer      OK             13.02s
+8/9 virglrenderer:test_virgl_gbm_resources OK              0.07s
 9/9 virglrenderer:test_fuzzer_formats      OK              0.01s
 
 Ok:                9   
@@ -2210,18 +2238,18 @@ Fail:              0
 Full log written to /w/ci/check-meson-patched/_build/meson-logs/testlog.txt
 + mkdir -p /w/ci/check-meson-patched/results/make-check-meson
 + mv -f meson-logs/testlog.txt /w/ci/check-meson-patched/results/make-check-meson/
-/w/ci/check-meson-patched
 + popd
+/w/ci/check-meson-patched
 + exit 0
 Ok:                9   
 Fail:              0   
 meson-log warning lines: 0
-JOB check-meson tree patched rc=0 end=2026-12-14T18:17:17Z
+JOB check-meson tree patched rc=0 end=2026-12-15T14:10:53Z
 
-# ===== amdgpu renderer with -Werror, then meson test (not a CI job)
-$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental' TEST_SUITE=make-check-amdgpu CC=clang-19 .gitlab-ci/meson/build.sh
-date=2026-12-14T18:17:17Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20) job=amdgpu-werror-tests
+# ----- amdgpu renderer with -Werror, then meson test (not a CI job)
+$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental' TEST_SUITE=make-check-amdgpu LLVM_VERSION=19 CC=clang-19 .gitlab-ci/meson/build.sh
+date=2026-12-15T14:10:54Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree patched = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702) job=amdgpu-werror-tests
 + CROSS_FILE=/cross_file-.txt
 + test -n 19
 + LLVM_CONFIG=llvm-config-19
@@ -2395,129 +2423,129 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 /w/ci/amdgpu-werror-tests-patched/_build /w/ci/amdgpu-werror-tests-patched
 + meson compile -j 8
 + /usr/bin/ninja -j8 -j 8
-[1/142] Generating src/venus_codegen with a custom command
-[2/142] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
-[3/142] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
-[4/142] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
-[5/142] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
-[6/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
-[7/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[8/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
+[1/142] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
+[2/142] Generating src/venus_codegen with a custom command
+[3/142] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
+[4/142] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
+[5/142] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
+[6/142] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
+[7/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
+[8/142] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
 [9/142] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[10/142] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
+[10/142] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
 [11/142] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
-[12/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
-[13/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
-[14/142] Linking static target src/mesa/libmesa.a
-[15/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
-[16/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
-[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
-[18/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
-[19/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
-[20/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
+[12/142] Generating src/gallium/u_format_table.c with a custom command (wrapped by meson to capture output)
+[13/142] Generating src/gallium/u_format_gen.h with a custom command (wrapped by meson to capture output)
+[14/142] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[15/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_texture.c.o
+[16/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_debug_describe.c.o
+[17/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_hash.c.o
+[18/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_cso_cache_cso_cache.c.o
+[19/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_util_u_format.c.o
+[20/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
 [21/142] Compiling C object src/gallium/libgallium.a.p/meson-generated_.._u_format_table.c.o
 [22/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_parse.c.o
-[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_dump.c.o
-[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
-[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
-[26/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
-[27/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
-[28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
-[29/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
+[23/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_info.c.o
+[24/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_scan.c.o
+[25/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_build.c.o
+[26/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_iterate.c.o
+[27/142] Linking static target src/mesa/libmesa.a
+[28/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_strings.c.o
+[29/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
 [30/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_text.c.o
-[31/142] Compiling C object vtest/libvtest.a.p/util.c.o
-[32/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_util.c.o
-[33/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
-[34/142] Linking static target src/gallium/libgallium.a
-[35/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[36/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
-[37/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[31/142] Compiling C object src/gallium/libgallium.a.p/auxiliary_tgsi_tgsi_sanity.c.o
+[32/142] Linking static target src/gallium/libgallium.a
+[33/142] Compiling C object vtest/libvtest.a.p/util.c.o
+[34/142] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
+[35/142] Compiling C object vtest/libvtest.a.p/threadpool.c.o
+[36/142] Compiling C object vtest/libvtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[37/142] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
 [38/142] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
 [39/142] Compiling C object tests/libvrtest.a.p/testvirgl.c.o
-[40/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[40/142] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
 [41/142] Compiling C object server/virgl_render_server.p/main.c.o
-[42/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[43/142] Compiling C object tests/libvrtest.a.p/testvirgl_encode.c.o
-[44/142] Compiling C object server/virgl_render_server.p/render_common.c.o
-[45/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[46/142] Compiling C object server/virgl_render_server.p/render_client.c.o
-[47/142] Linking static target tests/libvrtest.a
-[48/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
-[49/142] Compiling C object server/virgl_render_server.p/render_context.c.o
-[50/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
-[51/142] Compiling C object server/virgl_render_server.p/render_server.c.o
-[52/142] Linking static target vtest/libvtest.a
-[53/142] Compiling C object server/virgl_render_server.p/render_state.c.o
+[42/142] Compiling C object tests/libvrtest.a.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[43/142] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
+[44/142] Compiling C object vtest/virgl_test_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[45/142] Linking static target vtest/libvtest.a
+[46/142] Compiling C object server/virgl_render_server.p/render_common.c.o
+[47/142] Compiling C object server/virgl_render_server.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[48/142] Compiling C object server/virgl_render_server.p/render_client.c.o
+[49/142] Compiling C object server/virgl_render_server.p/render_server.c.o
+[50/142] Linking static target tests/libvrtest.a
+[51/142] Compiling C object server/virgl_render_server.p/render_context.c.o
+[52/142] Compiling C object server/virgl_render_server.p/render_state.c.o
+[53/142] Compiling C object server/virgl_render_server.p/render_socket.c.o
 [54/142] Compiling C object server/virgl_render_server.p/render_worker.c.o
-[55/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
-[56/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
-[57/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[58/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[59/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
-[60/142] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[61/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[55/142] Compiling C object tests/test_virgl_init.p/test_virgl_init.c.o
+[56/142] Compiling C object tests/test_virgl_fence.p/test_virgl_fence.c.o
+[57/142] Compiling C object tests/test_virgl_resource.p/test_virgl_resource.c.o
+[58/142] Compiling C object tests/test_virgl_init.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[59/142] Compiling C object tests/test_virgl_fence.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[60/142] Compiling C object tests/test_virgl_resource.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[61/142] Compiling C object tests/test_virgl_transfer.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [62/142] Compiling C object tests/test_virgl_transfer.p/test_virgl_transfer.c.o
 [63/142] Compiling C object tests/test_virgl_cmd.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [64/142] Compiling C object tests/test_virgl_cursor.p/test_virgl_cursor.c.o
-[65/142] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[66/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
-[67/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[68/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[65/142] Compiling C object tests/test_virgl_strbuf.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[66/142] Compiling C object tests/test_virgl_strbuf.p/test_virgl_strbuf.c.o
+[67/142] Compiling C object tests/test_virgl_cursor.p/meson-generated_.._.._src_gallium_u_format_table.c.o
+[68/142] Compiling C object tests/test_virgl_cmd.p/test_virgl_cmd.c.o
 [69/142] Compiling C object tests/test_virgl_gbm_resources.p/meson-generated_.._.._src_gallium_u_format_table.c.o
 [70/142] Compiling C object tests/test_fuzzer_formats.p/meson-generated_.._.._src_gallium_u_format_table.c.o
-[71/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
-[72/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
+[71/142] Compiling C object tests/test_fuzzer_formats.p/test_fuzzer_formats.c.o
+[72/142] Compiling C object tests/test_virgl_gbm_resources.p/test_virgl_gbm_resources.c.o
 [73/142] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
 [74/142] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
 [75/142] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
 [76/142] Compiling C object src/libvirgl.a.p/virgl_context.c.o
 [77/142] Compiling C object src/libvirgl.a.p/virgl_util.c.o
 [78/142] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[79/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
-[80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
-[81/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
-[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
-[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
-[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
-[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
+[79/142] Compiling C object src/libvirgl.a.p/meson-generated_.._gallium_u_format_table.c.o
+[80/142] Compiling C object src/libvirgl.a.p/vrend_vrend_object.c.o
+[81/142] Compiling C object src/libvirgl.a.p/vrend_vrend_debug.c.o
+[82/142] Compiling C object src/libvirgl.a.p/vrend_vrend_tweaks.c.o
+[83/142] Compiling C object src/libvirgl.a.p/vrend_vrend_blitter.c.o
+[84/142] Compiling C object src/libvirgl.a.p/vrend_vrend_formats.c.o
+[85/142] Compiling C object src/libvirgl.a.p/vrend_vrend_decode.c.o
 [86/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys.c.o
-[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
-[88/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
-[89/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[90/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
-[91/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
+[87/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_gbm.c.o
+[88/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_egl.c.o
+[89/142] Compiling C object src/libvirgl.a.p/vrend_vrend_winsys_glx.c.o
+[90/142] Compiling C object src/libvirgl.a.p/vrend_vrend_venus_interop.c.o
+[91/142] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
 [92/142] Compiling C object src/libvirgl.a.p/vrend_vrend_shader.c.o
-[93/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[94/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
-[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[96/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
-[98/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
-[99/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
-[100/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[102/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
-[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
-[104/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
+[93/142] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[94/142] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
+[95/142] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
+[96/142] Compiling C object src/libvirgl.a.p/vrend_vrend_renderer.c.o
+[97/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
+[98/142] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[99/142] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
+[100/142] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[101/142] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[102/142] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
+[103/142] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
+[104/142] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
 [105/142] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
 [106/142] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
 [107/142] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
-[109/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
-[110/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[108/142] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[109/142] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[110/142] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
 [111/142] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[112/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[113/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
-[114/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
-[115/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[112/142] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[113/142] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
+[114/142] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[115/142] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
 [116/142] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
 [117/142] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
 [118/142] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
-[119/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[120/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
-[121/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
-[122/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
-[123/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[119/142] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
+[120/142] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
+[121/142] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[122/142] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
+[123/142] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
 [124/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/meson-generated_.._gallium_u_format_table.c.o
 [125/142] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
 [126/142] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
@@ -2526,17 +2554,17 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 [129/142] Linking static target src/libvirgl.a
 [130/142] Linking target src/libvirglrenderer.so.1.11.0
 [131/142] Generating symbol file src/libvirglrenderer.so.1.11.0.p/libvirglrenderer.so.1.11.0.symbols
-[132/142] Linking target tests/test_virgl_fence
-[133/142] Linking target tests/test_virgl_init
+[132/142] Linking target vtest/virgl_test_server
+[133/142] Linking target tests/test_virgl_fence
 [134/142] Linking target tests/test_virgl_cmd
-[135/142] Linking target vtest/virgl_test_server
-[136/142] Linking target server/virgl_render_server
-[137/142] Linking target tests/test_virgl_cursor
-[138/142] Linking target tests/test_virgl_resource
-[139/142] Linking target tests/test_virgl_transfer
-[140/142] Linking target tests/test_virgl_strbuf
-[141/142] Linking target tests/test_fuzzer_formats
-[142/142] Linking target tests/test_virgl_gbm_resources
+[135/142] Linking target tests/test_virgl_resource
+[136/142] Linking target tests/test_virgl_transfer
+[137/142] Linking target tests/test_virgl_init
+[138/142] Linking target tests/test_virgl_cursor
+[139/142] Linking target server/virgl_render_server
+[140/142] Linking target tests/test_fuzzer_formats
+[141/142] Linking target tests/test_virgl_gbm_resources
+[142/142] Linking target tests/test_virgl_strbuf
 INFO: autodetecting backend as ninja
 INFO: calculating backend command to run: /usr/local/bin/ninja -j 8
 + meson install
@@ -2558,13 +2586,13 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/amdgpu-werror-test
 ninja: Entering directory `/w/ci/amdgpu-werror-tests-patched/_build'
 [1/34] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 1/9 virglrenderer:test_virgl_strbuf        OK              0.01s
-2/9 virglrenderer:test_virgl_fence         OK              0.37s
-3/9 virglrenderer:test_virgl_cursor        OK              0.93s
-4/9 virglrenderer:test_virgl_init          OK              2.60s
-5/9 virglrenderer:test_virgl_cmd           OK              3.14s
-6/9 virglrenderer:test_virgl_resource      OK              7.37s
-7/9 virglrenderer:test_virgl_transfer      OK             10.22s
-8/9 virglrenderer:test_virgl_gbm_resources OK              0.04s
+2/9 virglrenderer:test_virgl_fence         OK              0.44s
+3/9 virglrenderer:test_virgl_cursor        OK              1.12s
+4/9 virglrenderer:test_virgl_init          OK              3.32s
+5/9 virglrenderer:test_virgl_cmd           OK              3.99s
+6/9 virglrenderer:test_virgl_resource      OK              9.71s
+7/9 virglrenderer:test_virgl_transfer      OK             12.95s
+8/9 virglrenderer:test_virgl_gbm_resources OK              0.07s
 9/9 virglrenderer:test_fuzzer_formats      OK              0.01s
 
 Ok:                9   
@@ -2579,12 +2607,12 @@ Full log written to /w/ci/amdgpu-werror-tests-patched/_build/meson-logs/testlog.
 Ok:                9   
 Fail:              0   
 meson-log warning lines: 0
-JOB amdgpu-werror-tests tree patched rc=0 end=2026-12-14T18:17:35Z
+JOB amdgpu-werror-tests tree patched rc=0 end=2026-12-15T14:11:16Z
 
-# ===== amdgpu renderer alone with -Werror (not a CI job)
-$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental -D vrend=false -D tests=false' CC=clang-19 .gitlab-ci/meson/build.sh
-date=2026-12-14T18:17:35Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20) job=amdgpu-novrend-werror
+# ----- amdgpu build with vrend and the tests off, with -Werror (not a CI job)
+$ EXTRA_OPTION='-D werror=true -D drm-renderers=amdgpu-experimental -D vrend=false -D tests=false' LLVM_VERSION=19 CC=clang-19 .gitlab-ci/meson/build.sh
+date=2026-12-15T14:11:16Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree patched = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702) job=amdgpu-novrend-werror
 + CROSS_FILE=/cross_file-.txt
 + test -n 19
 + LLVM_CONFIG=llvm-config-19
@@ -2754,69 +2782,69 @@ Found ninja-1.12.1 at /usr/local/bin/ninja
 + /usr/bin/ninja -j8 -j 8
 [1/74] Generating src/venus_codegen with a custom command
 [2/74] Compiling C object src/mesa/libmesa.a.p/util_bitscan.c.o
-[3/74] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
-[4/74] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
-[5/74] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
+[3/74] Compiling C object src/mesa/libmesa.a.p/util_os_misc.c.o
+[4/74] Compiling C object src/mesa/libmesa.a.p/util_os_file.c.o
+[5/74] Generating subprojects/venus-protocol-1.1.3/banner with a custom command
 [6/74] Compiling C object src/mesa/libmesa.a.p/util_u_hash_table.c.o
 [7/74] Compiling C object src/mesa/libmesa.a.p/util_u_debug.c.o
-[8/74] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
-[9/74] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[8/74] Compiling C object src/mesa/libmesa.a.p/util_anon_file.c.o
+[9/74] Compiling C object src/mesa/libmesa.a.p/util_hash_table.c.o
 [10/74] Compiling C object src/mesa/libmesa.a.p/util_ralloc.c.o
 [11/74] Compiling C object src/mesa/libmesa.a.p/util_u_cpu_detect.c.o
-[12/74] Compiling C object vtest/libvtest.a.p/util.c.o
-[13/74] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
-[14/74] Compiling C object vtest/libvtest.a.p/threadpool.c.o
+[12/74] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[13/74] Compiling C object vtest/libvtest.a.p/util.c.o
+[14/74] Compiling C object vtest/virgl_test_server.p/vtest_main.c.o
 [15/74] Compiling C object vtest/libvtest.a.p/vtest_shm.c.o
-[16/74] Compiling C object src/mesa/libmesa.a.p/util_u_math.c.o
+[16/74] Compiling C object vtest/libvtest.a.p/threadpool.c.o
 [17/74] Linking static target src/mesa/libmesa.a
 [18/74] Compiling C object server/virgl_render_server.p/main.c.o
 [19/74] Compiling C object server/virgl_render_server.p/render_common.c.o
 [20/74] Compiling C object vtest/libvtest.a.p/vtest_server.c.o
 [21/74] Compiling C object server/virgl_render_server.p/render_context.c.o
 [22/74] Compiling C object server/virgl_render_server.p/render_server.c.o
-[23/74] Compiling C object server/virgl_render_server.p/render_socket.c.o
+[23/74] Compiling C object server/virgl_render_server.p/render_client.c.o
 [24/74] Compiling C object server/virgl_render_server.p/render_state.c.o
-[25/74] Compiling C object server/virgl_render_server.p/render_client.c.o
+[25/74] Compiling C object server/virgl_render_server.p/render_socket.c.o
 [26/74] Compiling C object server/virgl_render_server.p/render_worker.c.o
 [27/74] Compiling C object vtest/libvtest.a.p/vtest_renderer.c.o
 [28/74] Linking static target vtest/libvtest.a
 [29/74] Generating subprojects/venus-protocol-1.1.3/vn_protocol_renderer with a custom command
 [30/74] Compiling C object src/libvirgl.a.p/virgl_iov.c.o
 [31/74] Compiling C object src/libvirgl.a.p/virgl_resource.c.o
-[32/74] Compiling C object src/libvirgl.a.p/virgl_util.c.o
-[33/74] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
-[34/74] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[32/74] Compiling C object src/libvirgl.a.p/virgl_context.c.o
+[33/74] Compiling C object src/libvirgl.a.p/virgl_util.c.o
+[34/74] Compiling C object src/libvirgl.a.p/virgl_fence.c.o
 [35/74] Compiling C object src/libvirgl.a.p/venus_vkr_allocator.c.o
-[36/74] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
-[37/74] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[36/74] Compiling C object src/libvirgl.a.p/venus_vkr_acceleration_structure.c.o
+[37/74] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
 [38/74] Compiling C object src/libvirgl.a.p/venus_vkr_buffer.c.o
-[39/74] Compiling C object src/libvirgl.a.p/venus_vkr_common.c.o
-[40/74] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
-[41/74] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[39/74] Compiling C object src/libvirgl.a.p/venus_vkr_cs.c.o
+[40/74] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_set.c.o
+[41/74] Compiling C object src/libvirgl.a.p/venus_vkr_descriptor_heap.c.o
 [42/74] Compiling C object src/libvirgl.a.p/venus_vkr_command_buffer.c.o
 [43/74] Compiling C object src/libvirgl.a.p/venus_vkr_host_copy.c.o
-[44/74] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
-[45/74] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
-[46/74] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
-[47/74] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
-[48/74] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
-[49/74] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
-[50/74] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
-[51/74] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[44/74] Compiling C object src/libvirgl.a.p/venus_vkr_device_memory.c.o
+[45/74] Compiling C object src/libvirgl.a.p/venus_vkr_library.c.o
+[46/74] Compiling C object src/libvirgl.a.p/venus_vkr_image.c.o
+[47/74] Compiling C object src/libvirgl.a.p/venus_vkr_device.c.o
+[48/74] Compiling C object src/libvirgl.a.p/venus_vkr_instance.c.o
+[49/74] Compiling C object src/libvirgl.a.p/venus_vkr_query_pool.c.o
+[50/74] Compiling C object src/libvirgl.a.p/venus_vkr_pipeline.c.o
+[51/74] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
 [52/74] Compiling C object src/libvirgl.a.p/venus_vkr_render_pass.c.o
-[53/74] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
-[54/74] Compiling C object src/libvirgl.a.p/venus_vkr_queue.c.o
-[55/74] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
-[56/74] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
-[57/74] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
-[58/74] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[53/74] Compiling C object src/libvirgl.a.p/venus_vkr_physical_device.c.o
+[54/74] Compiling C object src/libvirgl.a.p/drm_drm_context.c.o
+[55/74] Compiling C object src/libvirgl.a.p/venus_vkr_renderer.c.o
+[56/74] Compiling C object src/libvirgl.a.p/drm_drm_renderer.c.o
+[57/74] Compiling C object src/libvirgl.a.p/drm_drm_fence.c.o
+[58/74] Compiling C object src/libvirgl.a.p/drm_drm_util.c.o
 [59/74] Compiling C object src/libvirgl.a.p/proxy_proxy_client.c.o
 [60/74] Compiling C object src/libvirgl.a.p/proxy_proxy_common.c.o
 [61/74] Compiling C object src/libvirgl.a.p/proxy_proxy_renderer.c.o
-[62/74] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
-[63/74] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
-[64/74] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
-[65/74] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[62/74] Compiling C object src/libvirgl.a.p/proxy_proxy_context.c.o
+[63/74] Compiling C object src/libvirgl.a.p/drm_amdgpu_amdgpu_renderer.c.o
+[64/74] Compiling C object src/libvirgl.a.p/proxy_proxy_server.c.o
+[65/74] Compiling C object src/libvirgl.a.p/proxy_proxy_socket.c.o
 [66/74] Compiling C object src/libvirglrenderer.so.1.11.0.p/virglrenderer.c.o
 [67/74] Compiling C object src/libvirgl.a.p/venus_vkr_context.c.o
 [68/74] Compiling C object src/libvirgl.a.p/venus_vkr_transport.c.o
@@ -2845,223 +2873,15 @@ Installing symlink pointing to libvirglrenderer.so.1 to /w/ci/amdgpu-novrend-wer
 /w/ci/amdgpu-novrend-werror-patched
 + exit 0
 meson-log warning lines: 0
-JOB amdgpu-novrend-werror tree patched rc=0 end=2026-12-14T18:17:42Z
+JOB amdgpu-novrend-werror tree patched rc=0 end=2026-12-15T14:11:24Z
 
-# ===== clang-format on the changed lines, with the repository's src/drm/.clang-format
+# ===== clang-format on the changed lines of the patch, with src/drm/.clang-format
 $ clang-format-diff-19 -p1 < patched.diff
-date=2026-12-14T18:17:42Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
-tree patched = 3e917e432994e574d2e19345cb61130eae45f021 drm/amdgpu: Validate blob size of GEM buffers (tree 798e8e38ebae66c3985c215412445c2cccc4ee20) job=fmt
+date=2026-12-15T14:11:25Z image=registry.freedesktop.org/mesa/mesa/debian/x86_64_build:20260923-rust-cross--20261111-sccache--7415b871--aec7a6ce7bb38902c70641526f6611e27141784a
+tree patched = ff1e0496d8c4d99d081c75479b01227925a0dec2 drm/amdgpu: Validate blob size of GEM buffers (tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702) job=fmt
 Debian clang-format version 19.1.7 (3+b1)
 clang-format-diff output lines: 0
-JOB fmt tree patched rc=0 end=2026-12-14T18:17:43Z
-```
-
-</details>
-
-<details><summary>The scripts that ran inside the image: run-harness.sh and run-ci.sh</summary>
-
-```
-# ===== run-harness.sh
-#!/bin/bash
-# Runs inside the project's CI build image with the run dir mounted at /w.
-# Builds libvirglrenderer.a (clang, ASan+UBSan) for each tree, links the
-# blob-size cases of verify_virgl.c and the fuzzer target against it (libdrm and
-# libdrm_amdgpu replaced by the mock in fuzz_drm.c, no GPU), and runs them.
-set -u
-W=/w
-TREES="${TREES:-main patched reverted 1.3.0 1.3.0-patched draft-no-free}"
-CASE_TREES="${CASE_TREES:-main patched reverted 1.3.0 1.3.0-patched}"
-LSAN_TREES="${LSAN_TREES:-main patched draft-no-free 1.3.0-patched}"
-JOBS="${JOBS:-8}"
-mkdir -p $W/build $W/logs/harness
-echo "date=$(date -u +%FT%TZ) $(cat $W/HOSTINFO)"
-echo "image=$(cat $W/IMAGE)"
-echo "compiler=$(clang-19 --version | head -1)"
-for t in $TREES; do echo "tree $t = $(cat $W/src/$t.commit)"; done
-
-# The mock in fuzz_drm.c, with its sparse memfds enlarged and the mock allocator's
-# 256 MiB cap raised so a GEM buffer over 4 GiB can
-# be created (the mock stores the size only; nothing is allocated for it).
-sed -e 's/ftruncate(g_dev_memfd, 1 << 20)/ftruncate(g_dev_memfd, 512LL << 20)/' \
-    -e 's/ftruncate(g_dmabuf_memfd, 65536)/ftruncate(g_dmabuf_memfd, 512LL << 20)/' \
-    -e 's/alloc_buffer->alloc_size > (256ULL << 20)/alloc_buffer->alloc_size > (8ULL << 30)/' \
-    $W/harness/fuzz_drm.c > $W/build/fuzz_drm.c
-grep -q '(8ULL << 30)' $W/build/fuzz_drm.c || { echo "mock size cap not raised"; exit 1; }
-cp $W/harness/verify_virgl.c $W/build/verify_virgl.c
-CFLAGS_PKG="$(pkg-config --cflags libdrm libdrm_amdgpu epoxy gbm)"
-LIBS_PKG="$(pkg-config --libs epoxy gbm x11) -lm -lpthread -ldl"
-
-for t in $TREES; do
-  S=$W/build/src-$t
-  rm -rf "$S" "$W/build/$t"
-  mkdir -p "$S"
-  tar -C "$S" -xf "$W/src/$t.tar"
-  echo "=== build $t"
-  VREND_OPT=
-  grep -q "'vrend'" "$S/meson_options.txt" && VREND_OPT=-Dvrend=true
-  CC=clang-19 CXX=clang++-19 meson setup "$W/build/$t" "$S" -Ddefault_library=static \
-    -Db_sanitize=address,undefined -Db_lundef=false \
-    -Ddrm-renderers=amdgpu-experimental \
-    $VREND_OPT -Dvenus=false -Dtests=false > "$W/logs/harness/meson-$t.log" 2>&1 ||
-    { echo "BUILD FAIL meson $t"; tail -20 "$W/logs/harness/meson-$t.log"; exit 1; }
-  ninja -j "$JOBS" -C "$W/build/$t" src/libvirglrenderer.a > "$W/logs/harness/ninja-$t.log" 2>&1 ||
-    { echo "BUILD FAIL ninja $t"; tail -30 "$W/logs/harness/ninja-$t.log"; exit 1; }
-  INCS="$(python3 - "$W/build/$t" <<'PY'
-import json, os, shlex, sys
-build = sys.argv[1]
-for e in json.load(open(os.path.join(build, 'compile_commands.json'))):
-    if not e['file'].endswith('drm/amdgpu/amdgpu_renderer.c'):
-        continue
-    args = e.get('arguments') or shlex.split(e['command'])
-    dirs = []
-    for i, a in enumerate(args):
-        if a.startswith('-I'):
-            d = a[2:] or args[i + 1]
-            dirs.append('-I' + os.path.normpath(os.path.join(e['directory'], d)))
-    print(' '.join(dict.fromkeys(dirs)))
-    break
-PY
-) -I$S/src/drm/amdgpu -I$S/src/drm/drm-uapi $CFLAGS_PKG"
-  echo "include flags $t: $INCS" >> "$W/logs/harness/incs.log"
-  clang-19 -O1 -g -fsanitize=address,undefined $INCS "$W/build/verify_virgl.c" \
-    "$W/build/$t/src/libvirglrenderer.a" $LIBS_PKG -o "$W/build/verify_$t" \
-    > "$W/logs/harness/cc-verify-$t.log" 2>&1 ||
-    { echo "BUILD FAIL verify $t"; tail -30 "$W/logs/harness/cc-verify-$t.log"; exit 1; }
-  clang-19 -O1 -g -fsanitize=fuzzer,address,undefined $INCS "$W/build/fuzz_drm.c" \
-    "$W/build/$t/src/libvirglrenderer.a" $LIBS_PKG -o "$W/build/fuzz_$t" \
-    > "$W/logs/harness/cc-fuzz-$t.log" 2>&1 ||
-    { echo "BUILD FAIL fuzz $t"; tail -30 "$W/logs/harness/cc-fuzz-$t.log"; exit 1; }
-done
-
-run() {
-  local t=$1 label=$2
-  shift 2
-  local out="$W/logs/harness/$t-$label.log"
-  (cd "$W/build" && ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 \
-     UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 FUZZ_DRM_DRIVER=amdgpu \
-     timeout 60 "$@") > "$out" 2>&1
-  local rc=$?
-  local key
-  key=$(grep -m2 -E '^RESULT|ERROR: AddressSanitizer|runtime error|^Executed|in drm_timeline_fini' "$out" | tr '\n' ' ')
-  printf '  %-13s %-28s rc=%-4s %s\n' "$t" "$label" "$rc" "$key"
-}
-
-echo
-echo "=== cases (rc 0 = clean exit, 3 = page after the mapping unmapped, 4 = canary past the slot overwritten; RESULT lines come from verify_virgl.c)"
-for t in $CASE_TREES; do
-  for c in oversize-unmap oversize-unmap-touch undersize-map-fixed unaligned-blob \
-           huge-blob shareable-oversize large-buffer-mismatch \
-           control-exact control-page-rounded control-map-fixed-exact \
-           control-shareable-exact control-large-buffer-exact; do
-    run "$t" "$c" ./verify_$t "$c"
-  done
-  run "$t" fuzzer-input-157B ./fuzz_$t "$W/harness/fuzzer-input-blob-size.bin" -runs=1
-done
-
-echo
-echo "=== leak check: LeakSanitizer on, blobs the fix rejects (control: an accepted blob)"
-for t in $LSAN_TREES; do
-  for c in oversize-unmap shareable-oversize control-exact; do
-    out="$W/logs/harness/lsan-$t-$c.log"
-    (cd "$W/build" && ASAN_OPTIONS=detect_leaks=1 FUZZ_DRM_DRIVER=amdgpu \
-       timeout 60 ./verify_$t "$c") > "$out" 2>&1
-    rc=$?
-    res=$(grep -m1 '^RESULT' "$out" | sed 's/^RESULT [^:]*: //')
-    sum=$(grep -m1 'SUMMARY: AddressSanitizer' "$out" || echo 'no leak reported')
-    printf '  %-13s %-24s rc=%-3s %s | %s | amdgpu_object_create in leak stacks: %s\n' \
-      "$t" "$c" "$rc" "$res" "$sum" "$(grep -c amdgpu_object_create "$out")"
-  done
-done
-
-echo
-echo "=== strace: mappings of the GPU device fd and what happens to them"
-for t in $CASE_TREES; do
-  for c in oversize-unmap undersize-map-fixed; do
-    tr_out="$W/logs/harness/strace-$t-$c.txt"
-    (cd "$W/build" && ASAN_OPTIONS=detect_leaks=0 FUZZ_DRM_DRIVER=amdgpu \
-       timeout 60 strace -f -e trace=mmap,munmap -o "$tr_out" ./verify_$t "$c" > /dev/null 2>&1)
-    echo "--- $t $c"
-    python3 - "$tr_out" <<'PY'
-import re, sys
-shared = set()
-for line in open(sys.argv[1]):
-    body = line.split(None, 1)[1].rstrip() if line[:1].isdigit() else line.rstrip()
-    m = re.match(r'mmap\((\w+), (\d+), .*MAP_SHARED.* = (0x[0-9a-f]+)$', body)
-    if m:
-        shared.add(m.group(3))
-        print('    ' + body)
-        continue
-    m = re.match(r'munmap\((0x[0-9a-f]+), (\d+)\)', body)
-    if m and m.group(1) in shared:
-        print('    ' + body)
-        continue
-    if body.startswith('--- SIGSEGV') or body.startswith('+++'):
-        print('    ' + body)
-PY
-  done
-done
-echo "end=$(date -u +%FT%TZ)"
-# ===== run-ci.sh
-#!/bin/bash
-# Runs inside the project's CI build image with the run dir mounted at /w.
-# usage: run-ci.sh <tree> <job>; jobs follow .gitlab-ci.yml on the tested tree:
-#   amdgpu       debian/x86_64_build_amdgpu
-#   check-meson  mesa check meson (extends debian/x86_64_build)
-#   amdgpu-werror-tests  not a CI job: the amdgpu renderer built with -Werror, then meson test
-#   amdgpu-novrend-werror  not a CI job: the amdgpu renderer alone (-D vrend=false) with -Werror
-#   fmt          clang-format-diff on the changed lines (/w/src/<tree>.diff), src/drm/.clang-format
-set -u
-t=$1
-job=$2
-S=/w/ci/$job-$t
-rm -rf "$S"
-mkdir -p "$S"
-tar -C "$S" -xf "/w/src/$t.tar"
-cd "$S"
-echo "date=$(date -u +%FT%TZ) $(cat /w/HOSTINFO) image=$(cat /w/IMAGE)"
-echo "tree $t = $(cat /w/src/$t.commit) job=$job"
-export FDO_CI_CONCURRENT=8
-use_clang() {
-  if [ -n ${AUTO_LLVM_VERSION+x} ]; then export LLVM_VERSION=$(ls /usr/bin/llvm-config-[0-9]* | sed -e 's./usr/bin/llvm-config-..'); export CC=clang-${LLVM_VERSION}; fi
-}
-case $job in
-  amdgpu)
-    export EXTRA_OPTION="-D drm-renderers=amdgpu-experimental"
-    ;;
-  check-meson)
-    export EXTRA_OPTION="-D werror=true" TEST_SUITE=make-check-meson
-    use_clang
-    ;;
-  amdgpu-werror-tests)
-    export EXTRA_OPTION="-D werror=true -D drm-renderers=amdgpu-experimental" TEST_SUITE=make-check-amdgpu
-    use_clang
-    ;;
-  amdgpu-novrend-werror)
-    export EXTRA_OPTION="-D werror=true -D drm-renderers=amdgpu-experimental -D vrend=false -D tests=false"
-    use_clang
-    ;;
-  fmt)
-    clang-format-19 --version
-    out=$(clang-format-diff-19 -p1 < "/w/src/$t.diff")
-    rc=$?
-    [ -n "$out" ] && { echo "$out"; rc=1; }
-    echo "clang-format-diff output lines: $(printf '%s' "$out" | grep -c '')"
-    echo "JOB $job tree $t rc=$rc end=$(date -u +%FT%TZ)"
-    exit $rc
-    ;;
-  *)
-    echo "unknown job $job"
-    exit 2
-    ;;
-esac
-.gitlab-ci/meson/build.sh
-rc=$?
-if [ -f "results/${TEST_SUITE:-build}/testlog.txt" ]; then
-  grep -E '^ *[0-9]+/[0-9]+ |^Ok:|^Fail:|^Expected Fail:|^Unexpected Pass:|^Skipped:|^Timeout:' "results/${TEST_SUITE}/testlog.txt" | tail -40
-fi
-grep -c 'warning:' _build/meson-logs/meson-log.txt 2>/dev/null | sed 's/^/meson-log warning lines: /'
-echo "JOB $job tree $t rc=$rc end=$(date -u +%FT%TZ)"
-exit $rc
+JOB fmt tree patched rc=0 end=2026-12-15T14:11:25Z
 ```
 
 </details>

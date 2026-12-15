@@ -1,0 +1,266 @@
+--- round-4/docs/audits/exp-u34-2026-12-14.md
++++ now/docs/audits/exp-u34-2026-12-14.md
+@@ -1,6 +1,6 @@
+ # Qubes OS R4.4 development version: audit of 14 December 2026
+ 
+-The Qubes OS R4.4 development packages still have 17 of the 19 bugs that our open pull requests fix. For one of the other two, the audit confirmed the conditions without running the failing boot. The last one needs an Arch Linux template, which the test system lacks. The audit found no new security issue in what it tested. It found one small non-security bug, in initial setup. It also saw that the development templates keep the R4.3 package repository enabled, which may be intended. The key that signs the weekly ISO is not in the Qubes security pack. Two known findings showed up again.
++The Qubes OS R4.4 development packages still have 17 of the 19 bugs that our open pull requests fix. For one of the other two, the audit confirmed the conditions but did not repeat the boot from the root filesystem of a second disk. The last one needs an Arch Linux template, which the test system lacks. The audit found no new security issue in what it tested. It found one small non-security bug, in initial setup. It also saw that the development templates keep the R4.3 package repository enabled, which may be intended. The key that signs the weekly ISO is not in the Qubes security pack. Two known findings showed up again.
+ 
+ There is no R4.4 release yet. The development version is built from the `main` branches, and upstream describes its repository as "strictly for testing, without any security or stability guarantee" (QubesOS/qubes-issues#10478). So what the audit saw on the development version concerns testers. The 19 bugs are not new either: each already has a record on Qubes OS 4.3.2.
+ 
+@@ -11,9 +11,9 @@
+ | Finding | Verdict | Rating | Where it went |
+ |---|---|---|---|
+ | [Initial setup stops when a system qube fails to start, and skips the steps after it][f-setup] | Seen on the test system, where setup stopped at the start of the USB qube and the lab ran the last step by hand. An earlier 4.3.2 record shows the same stop. Not a security issue. | `bug:low` | Stays in this tracker. No user report found. |
+-| [Development templates keep the R4.3 package repository enabled][f-repos] | Seen in the Fedora template, and by the re-check in the Debian one too. Both repositories are official, and no package was seen to come from the R4.3 one. No maintainer has said whether it is meant to stay until R4.4 has its own repository. | `bug:low`, provisional | Stays in this tracker. |
++| [Development templates keep the R4.3 package repository enabled][f-repos] | Seen in the Fedora template, and by the re-check in the Debian one too. Both repositories are official, and no package was seen to come from the R4.3 one. The audit found no maintainer statement on whether it is meant to stay until R4.4 has its own repository. | `bug:low`, provisional | Stays in this tracker. |
+ | [Four XSA patch sets still apply to the development Xen source][f-xen] | Known finding, seen again: the re-check judged it a duplicate of the earlier record. The patch sets still apply to the installed build's source, and its changelog names none of the four. An equivalent fix was not ruled out. No flaw was exercised. | `bug:low` | Nothing sent. The [earlier record][f-xen-parent] covers it. |
+-| [dom0 of a development install trusts the R4.3 package keys][f-keys] | Known finding, the other way round: a development install trusts the R4.3 keys. A stand-in for a compromised UpdateVM sent dom0 two R4.3-signed packages, and a download-only update accepted them. | `sec:mid`, as the open issue | Nothing new sent. The [earlier record][f-keys-parent] has the issue and three pull requests. |
++| [dom0 of a development install trusts the R4.3 package keys][f-keys] | Known finding of the [earlier record][f-keys-parent], the other way round. A stand-in for a compromised UpdateVM sent dom0 two R4.3-signed packages, and a download-only update accepted them. | `sec:mid`, as the open issue | Nothing new sent. [The fix state][f-keys-fixes] lists the open issue and three pull requests. |
+ | [The key that signs the weekly ISO is not in the Qubes security pack][f-isokey] | No vulnerability was shown. The audit did not establish a trusted chain to that key. | `bug:low` | Stays in this tracker. |
+ 
+ [f-setup]: ../../proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+@@ -22,6 +22,7 @@
+ [f-xen-parent]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
+ [f-keys]: ../../proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/devel-install-2026-12-14/README.md
+ [f-keys-parent]: ../../proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/README.md
++[f-keys-fixes]: ../../proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/devel-install-2026-12-14/README.md#fix-state
+ [f-isokey]: ../../proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md#the-iso-signing-key-is-not-in-the-security-pack
+ [f-conn]: ../../proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md#notes-on-single-rows
+ 
+@@ -32,7 +33,7 @@
+ From a candidate list of 44 pull requests, the audit selected the 19 of ours that were open and carried a security tag or `bug:mid`. It tested their bugs on the development packages, without any fix:
+ 
+ - 17 bugs reproduced. Eight of them carry a security tag.
+-- For qubes-core-admin-linux#255 the conditions of the bug are present. The boot that fails was not run again.
++- For qubes-core-admin-linux#255 the conditions of the bug are present. The boot from the root filesystem of a second disk was not repeated.
+ - qubes-core-agent-linux#712 could not run, because the system has no Arch Linux template. The two files that its pull request adds are not on `main`.
+ 
+ The [regression record](../../proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md) has one row per pull request. Each row says what the run showed and under which test conditions, and links its log and the record of the fix on 4.3.2. The record also shows how the tested packages relate to the main branches. The 21 script and Python files under test are identical to those branches, apart from a first line that RPM rewrites in five of them.
+@@ -54,12 +55,12 @@
+ | GUI and audio daemons | version 4.4.0-1.14 of both | qubes-gui-daemon, changelog up to `fba5824` and `b729c6e` |
+ | Initial setup | `qubes-anaconda-addon-4.3.4-1.3` | qubes-anaconda-addon, version 4.3.4 |
+ 
+-After the install, an update changed or added 48 packages in dom0: 41 from the development testing repository and 7 from the Fedora repositories. The Qubes packages in the Fedora and the Debian template were updated from their repositories. The Qubes components under test were the unmodified packages from those repositories. Some cases used test inputs that the lab built, and the regression record names them.
++After the install, an update changed or added 48 packages in dom0: 41 from the development testing repository and 7 from the Fedora repositories. The update log counts 49, because it includes the separate install of `openssh-server` for the lab. The Qubes packages in the Fedora and the Debian template were updated from their repositories. The Qubes components under test were the unmodified packages from those repositories. Some cases used test inputs that the lab built, and the regression record names them.
+ 
+ ## How each result was verified
+ 
+ - Live runs used one installed system in a KVM virtual machine with emulated VT-d, 8 virtual CPUs and 16 GiB of memory. Nothing ran on bare metal.
+-- KSM was on at the outer host, so these runs do not establish timing or memory figures. Where a bug shows as a delay or as memory growth, the pages state the behaviour, and the figures stay in the logs.
++- KSM was on at the outer host, so these runs do not establish performance or memory figures. Where a row gives an elapsed time, it describes that run only. Where a bug shows as memory growth, the pages state the behaviour, and the figures stay in the logs.
+ - Some failures in the records happened while the host was under heavy load: two boot attempts, and a net qube that did not boot during one regression case. Their cause was not isolated.
+ - Source checks ran on clones of the upstream repositories at the commits named in each record.
+ - Package checks used the packages as downloaded from the development repository.
+@@ -75,7 +76,7 @@
+ |---|---|---|
+ | ISO signature and digests | Good signatures by the weekly builds key on the ISO and on its digest file. SHA-256 and SHA-512 match. | [log][c-iso] |
+ | Packages on the ISO | All 1,378 RPMs carry a valid signature by one of three expected keys. | [log][c-rpms] |
+-| Development package keys | All four are in the security pack. Three came in with a commit whose signature verifies against a key that the Qubes Master Signing Key certifies. The signature of the commit that added the fourth was not checked. | [chain][c-chain], [commits][c-commits] |
++| Development package keys | All four development keys checked for this install are in the security pack. Three came in with a commit whose signature verifies against a key that the Qubes Master Signing Key certifies. The signature of the commit that added the fourth was not checked. | [chain][c-chain], [commits][c-commits] |
+ | Installed files against `main` | 16 of the 21 files under test are byte-identical. The other 5 differ only in the first line, which RPM rewrites. The branches had not changed any of them when the clones were last fetched. | installed: [dom0][c-pin], [template][c-pin-vm], [one more file][c-705]; [source side][c-main] |
+ | Running Xen against its package | The running hypervisor has the build ID of the packaged image, and the package verifies clean. | [log][c-xen] |
+ | Package freshness | No newer dom0 package in the development testing repository at 11:40 UTC. | [log][c-bringup] |
+@@ -96,10 +97,10 @@
+ 
+ ## What was not covered
+ 
+-- Bare metal, real network and USB hardware, and anything that depends on timing or memory accounting.
++- Bare metal, real network and USB hardware, performance comparisons and precise memory accounting.
+ - Any fix on the development version. The regression run shows unpatched behaviour only.
+-- The boot that fails in qubes-core-admin-linux#255 and the Arch Linux case of qubes-core-agent-linux#712.
+-- Four normal-use checks of the regression run that did not complete, and one check of core-admin#1000 that could not run. The regression record names them.
++- The wrong-disk boot of qubes-core-admin-linux#255 and the Arch Linux case of qubes-core-agent-linux#712.
++- Incomplete normal-use checks for four pull requests, and one check of core-admin#1000 that could not run. The regression record names them.
+ - Twenty-five other pull requests on the candidate list, and thirteen that were not on it. The regression record lists both groups.
+ - What a user sees after the initial setup error, and which packages a development template would take from the R4.3 repository.
+ - Screen captures. The audit took some, and these records do not include them.
+--- round-4/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
++++ now/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+@@ -1,6 +1,6 @@
+ # Initial setup stops when one system qube fails to start, and skips the steps after it
+ 
+-When the USB qube failed to start on the Qubes OS R4.4 development version, initial setup stopped before its last step, which sets the default disposable template. An earlier Qubes OS 4.3.2 install stopped the same way when its firewall qube failed to start.
++Initial setup stopped before its last step, which sets the default disposable template, when the USB qube failed to start on the Qubes OS R4.4 development version. An earlier Qubes OS 4.3.2 install stopped the same way when its firewall qube failed to start.
+ 
+ This is not a security issue: no attacker is involved, and what goes missing is a default, not a restriction. We rate it `bug:low`. It stays in this tracker, because two searches of qubes-issues on 14 December found no user report of it ([the searches](user-report-search.txt)). Qubes OS 4.3.2 ships the same package version.
+ 
+--- round-4/proofs/QubesOS__qubes-core-agent-linux__devel-templates-keep-r4.3-repos/README.md
++++ now/proofs/QubesOS__qubes-core-agent-linux__devel-templates-keep-r4.3-repos/README.md
+@@ -1,6 +1,6 @@
+ # R4.4 development templates have the R4.3 package repository enabled next to the development one
+ 
+-The Fedora and Debian templates of the Qubes OS R4.4 development version have the R4.3 package repository enabled next to the development one. So a template of the development version can take a Qubes package from the stable release, although none was seen to do so.
++The Fedora and Debian templates of the Qubes OS R4.4 development version can take Qubes packages from the R4.3 repository, because it is enabled next to the development one. Neither template was seen to do so.
+ 
+ This is not a security issue. Both repositories are official Qubes repositories, each definition names its own key file, and no package was seen to come from the R4.3 one. The `bug:low` rating is provisional and follows the re-check, and the observation stays in this tracker as a note for testers. The R4.3 entries may be intended until R4.4 gets its own repository. The definitions on the main branch still name the R4.3 one, and on 14 December both package servers answered 404 for an `r4.4` directory.
+ 
+@@ -26,7 +26,7 @@
+ - On the main branch of the agent repository, both repository definitions still name `r4.3`. Their last change is the switch to R4.3 in May 2024.
+ - On 14 December, both package servers answered 404 for an `r4.4` directory, and the RPM server answered 200 for `r4.3`.
+ 
+-No maintainer has said whether the R4.3 entries are meant to stay enabled until R4.4 has its own repository.
++The audit found no maintainer statement on whether the R4.3 entries are meant to stay enabled until R4.4 has its own repository.
+ 
+ ## Am I affected?
+ 
+--- round-4/proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/devel-install-2026-12-14/README.md
++++ now/proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/devel-install-2026-12-14/README.md
+@@ -30,7 +30,7 @@
+ - [qubes-qubes-release#38](https://github.com/QubesOS/qubes-qubes-release/pull/38), which makes the release package ship and import only the keys of its own release.
+ - [qubes-core-admin-linux#254](https://github.com/QubesOS/qubes-core-admin-linux/pull/254), which makes dom0 verify an update against the keys of the enabled repositories only.
+ 
+-All four were still open on 15 December at 13:08 UTC. Their fixes were proven on 4.3. None was run on a development install.
++All four were still open on 15 December at 13:08 UTC. The changes to the release package and to the update check were tested on a running Qubes OS 4.3.2 system ([parent record](../README.md), [record of #254](../../QubesOS__qubes-core-admin-linux__254-keyring/README.md)). The installer change was run in a Fedora container, without a full install. None of the three was run on a development install.
+ 
+ ## Am I affected?
+ 
+--- round-4/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/installed-system-2026-12-14/README.md
++++ now/proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/installed-system-2026-12-14/README.md
+@@ -2,7 +2,7 @@
+ 
+ The Xen hypervisor that a Qubes OS R4.4 development install boots is the build the [parent record](../README.md) examined. The patch sets for XSA-524, XSA-525, XSA-535 and XSA-543 still apply cleanly to its prepared source, and its changelog names none of the four. The parent record looked at the package and booted it on its own. Here the running hypervisor of an installed system matched that packaged image.
+ 
+-This is a known finding seen again, not a new one. The audit first reported the four fixes as missing, and the re-check judged it a duplicate of the parent record at `bug:low`. This record follows the re-check, and nothing went upstream. The development version has no release yet, and upstream describes its repository as "strictly for testing, without any security or stability guarantee" (QubesOS/qubes-issues#10478). So this record concerns a test package. The parent record explains that the maintainers take advisory fixes through upstream point releases (QubesOS/qubes-vmm-xen#229). Xen 4.22.1 carries the first three and the `stable-4.22` branch all four, so the fixes will probably arrive with a point release.
++The audit first reported the four fixes as missing. The re-check classified the finding as a duplicate of the parent record and rated it `bug:low`, and nothing went upstream. The development version has no release yet, and upstream describes its repository as "strictly for testing, without any security or stability guarantee" (QubesOS/qubes-issues#10478). So this record concerns a test package. The parent record explains that the maintainers take advisory fixes through upstream point releases (QubesOS/qubes-vmm-xen#229). Xen 4.22.1 carries the first three and the `stable-4.22` branch all four, so the fixes will probably arrive with a point release.
+ 
+ ## What was shown
+ 
+--- round-4/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
++++ now/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
+@@ -10,9 +10,9 @@
+ |---|---|---|
+ | ISO signature | Good signatures by the Qubes OS Weekly Builds Signing Key on the ISO and on its digest file. SHA-256 and SHA-512 match. | [verify-iso-v2.log](iso/verify-iso-v2.log) |
+ | Packages on the ISO | All 1,378 RPMs have a valid signature: 141 by the devel host key, 2 by the devel community-templates key and 1,235 by the Fedora 41 key. None failed. | [iso-rpm-sigs.log](iso/iso-rpm-sigs.log), [key per package](iso/iso-rpm-keyids.txt) |
+-| Package keys | The four development keys are in the security pack. Three came in with a commit whose signature verifies, by a key that the Qubes Master Signing Key certifies. | [secpack-key-chain.log](keys/secpack-key-chain.log), [key-source-checks.log](keys/key-source-checks.log) |
++| Package keys | The four development keys checked for this install are in the security pack. Three came in with a commit whose signature verifies, by a key that the Qubes Master Signing Key certifies. | [secpack-key-chain.log](keys/secpack-key-chain.log), [key-source-checks.log](keys/key-source-checks.log) |
+ | ISO key | The key that signs the ISO is not in the security pack. See the section below. | [secpack-key-chain.log](keys/secpack-key-chain.log) |
+-| Update | It changed or added 48 packages in dom0: 41 from the development testing repository and 7 from the Fedora repositories. The Fedora and Debian templates were updated from their repositories. | [update.log](bringup/update.log), [template-update.log](bringup/template-update.log) |
++| Update | It changed or added 48 packages in dom0: 41 from the development testing repository and 7 from the Fedora repositories. The log counts 49 with the separate install of `openssh-server`. The Fedora and Debian templates were updated from their repositories. | [update.log](bringup/update.log), [template-update.log](bringup/template-update.log) |
+ | Bring-up | The bring-up checks passed on the settled system. Details follow. | [bringup.log](bringup/bringup.log) |
+ 
+ The package check took the devel host key from the security pack. It took the Fedora 41 key and the devel community-templates key from `qubes-qubes-release` at `f5da609`, the source of the release package. That community-templates key is the same key the security pack holds ([key-source-checks.log](keys/key-source-checks.log), sections 3 and 4).
+@@ -97,7 +97,7 @@
+ ## What was not tested
+ 
+ - Bare metal, real network cards and real USB controllers.
+-- Anything that depends on timing or memory accounting.
++- Performance comparisons and precise memory accounting.
+ - Whether the weekly builds key can be authenticated through another chain.
+ 
+ ## Names and substitutions in the logs
+--- round-4/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
++++ now/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+@@ -26,7 +26,7 @@
+ | [core-admin-client#546]<br>`sec:low`<br>reproduced | The test tried to install two crafted template packages with signature checking off, as in the fix record. The first install exited 1 after it had cut a dom0 user file from 1,984 to 512 bytes. The second exited 0, and the new template's root volume held the first 1 MiB of another dom0 file. | [log][log-546]<br>[fix record][record-546] |
+ | [usb-proxy#66]<br>`bug:mid`<br>reproduced | A non-hex interfaces value from a USB qube made `qvm-usb list` exit 1. So did `qvm-start` of a qube with a USB assignment, although that qube had booted and was still listed as running ([journal](u66/qubesd-journal-66.log#L55-L108)). | [log][log-66]<br>[fix record][record-66] |
+ | [core-admin-linux#254]<br>`sec:mid`<br>reproduced | dom0 trusts six package keys, and its one enabled Qubes repository names one of them. A download-only update took an R4.3-signed and an R4.3-unstable-signed package from a stand-in UpdateVM. | [log][log-254]<br>[fix record][record-254] |
+-| [core-admin-linux#255]<br>`sec:mid`<br>conditions only | dom0 has an LVM devices file, and neither initramfs image contains it. The boot that fails with a second disk was not run again. | [log][log-255]<br>[fix record][record-255] |
++| [core-admin-linux#255]<br>`sec:mid`<br>conditions only | dom0 has an LVM devices file, and neither initramfs image contains it. The boot from the root filesystem of a second disk was not repeated. | [log][log-255]<br>[fix record][record-255] |
+ 
+ [core-admin#999]: https://github.com/QubesOS/qubes-core-admin/pull/999
+ [log-999]: logs/999-r44-stock.log
+@@ -89,7 +89,7 @@
+ [log-255]: 255/check255-r44.log
+ [record-255]: ../QubesOS__qubes-core-admin-linux__255-no-hostonly/README.md
+ 
+-Where a normal-use check ran to its end, it passed. Four normal-use checks did not finish, and the notes below name them. The notes also name one check of a bug that could not run, for the unnamed disposable of core-admin#1000.
++Where a normal-use check ran to its end, it passed. Normal-use checks were incomplete for four pull requests, and the notes below name them. The notes also name one check of a bug that could not run, for the unnamed disposable of core-admin#1000.
+ 
+ ## What was tested, and how it relates to main
+ 
+@@ -115,7 +115,7 @@
+ 
+ Some cases need inputs that the lab made for the test:
+ 
+-- 193, 198 and 200 run a test program inside the qube in place of its GUI or audio agent, standing in for a compromised qube. The sources are in the fix records ([t42_guest_icccm.c](../QubesOS__qubes-gui-daemon__193/t42_guest_icccm.c), [l2pa_guest.c](../QubesOS__qubes-gui-daemon__198/l2pa_guest.c)). The compiled programs are not in this folder. The 193 and 198 logs print the SHA-256 of the program in dom0, before it was copied into the qube. For 198 that copy failed with `Text file busy` ([line 11](198/t198-r44.log#L11)). So the program that ran in that qube, for 198 and for the 200 abort case, was a copy already there. Its hash is not on record. The 200 flood ran in a fresh qube, and its log prints no hash of the program.
++- 193, 198 and 200 run a test program inside the qube in place of its GUI or audio agent, standing in for a compromised qube. The sources are in the fix records ([t42_guest_icccm.c](../QubesOS__qubes-gui-daemon__193/t42_guest_icccm.c), [l2pa_guest.c](../QubesOS__qubes-gui-daemon__198/l2pa_guest.c)). The compiled programs are not in this folder. The 193 and 198 logs print the SHA-256 of the program in dom0, taken before the copy attempt. For 198 that copy failed with `Text file busy` ([line 11](198/t198-r44.log#L11)). So the program that ran in that qube, for 198 and for the 200 abort case, was a copy already there. Its hash is not on record. The 200 flood ran in a fresh qube, and its log prints no hash of the program.
+ - 198 plays a marker pattern into dom0's sound server with [painject.py](198/painject.py).
+ - 546 uses three template packages that [build546.sh](546/build546.sh) builds: two crafted ones and a normal one for the normal-use check. Their sums are in [rpm-sha256.txt](546/rpms/rpm-sha256.txt).
+ - 254 serves three published, signed packages from a stand-in download script, [fake-download.sh](254/in/fake-download.sh). Their sums are in [SHA256SUMS](254/in/SHA256SUMS).
+@@ -137,7 +137,7 @@
+ 
+ ## Setup
+ 
+-The system is the one described in the [install record](../QubesOS__r4.4-devel__install-from-weekly-iso/README.md): Qubes release 4.4.1 (Rdevel), Xen 4.22.0, dom0 kernel `6.18.66-2.qubes.33.fc41`, in a KVM virtual machine. KSM was on at the outer host, so these runs do not establish timing or memory figures. Where a bug shows as a delay or as memory growth, this page states the behaviour, and the figures stay in the logs.
++The system is the one described in the [install record](../QubesOS__r4.4-devel__install-from-weekly-iso/README.md): Qubes release 4.4.1 (Rdevel), Xen 4.22.0, dom0 kernel `6.18.66-2.qubes.33.fc41`, in a KVM virtual machine. KSM was on at the outer host, so these runs do not establish performance or memory figures. Where a row gives an elapsed time, it describes that run only. Where a bug shows as memory growth, this page states the behaviour, and the figures stay in the logs.
+ 
+ The regression cases ran in one boot of the system, between 13:32 and 16:32 UTC. Two chains of cases ran side by side, and some cases ran next to them, so cases overlapped in time. The re-check used a fresh copy, booted from 17:43 UTC. The host was under heavy load during the regression runs: the settings script names about 60% CPU steal ([overlay-settings.sh](overlay-settings.sh)). For that reason the system ran with longer boot timeouts and without preloaded disposables, and the Whonix and USB qubes were set not to start at boot ([settings](logs/overlay-settings.log)).
+ 
+@@ -177,9 +177,9 @@
+ 
+ - Any fix. This run shows the unpatched behaviour only.
+ - A comparison with 4.3.2. The run checked whether each bug is present, not whether it is larger or smaller there.
+-- Bare metal, and anything that depends on timing or memory accounting.
+-- The failing boot of qubes-core-admin-linux#255 and the Arch Linux case of qubes-core-agent-linux#712.
+-- The four normal-use checks named in the notes, and the unnamed disposable of core-admin#1000 after the restart.
++- Bare metal, performance comparisons and precise memory accounting.
++- The wrong-disk boot of qubes-core-admin-linux#255 and the Arch Linux case of qubes-core-agent-linux#712.
++- The incomplete normal-use checks of four pull requests, named in the notes, and the unnamed disposable of core-admin#1000 after the restart.
+ 
+ ## Names and substitutions in the logs
+ 
+--- media-embeds.patch, round 4 against now
+--- round-4/media-embeds.patch
++++ now/media-embeds.patch
+@@ -1,16 +1,16 @@
+ diff --git a/docs/audits/exp-u34-2026-12-14.md b/docs/audits/exp-u34-2026-12-14.md
+-index 8210fc9b..8c5b300d 100644
++index c58e103f..e55c73a7 100644
+ --- a/docs/audits/exp-u34-2026-12-14.md
+ +++ b/docs/audits/exp-u34-2026-12-14.md
+-@@ -102,6 +102,5 @@ During bring-up, the first start of an app qube right after boot failed once, an
+- - Four normal-use checks of the regression run that did not complete, and one check of core-admin#1000 that could not run. The regression record names them.
++@@ -103,6 +103,5 @@ During bring-up, the first start of an app qube right after boot failed once, an
++ - Incomplete normal-use checks for four pull requests, and one check of core-admin#1000 that could not run. The regression record names them.
+  - Twenty-five other pull requests on the candidate list, and thirteen that were not on it. The regression record lists both groups.
+  - What a user sees after the initial setup error, and which packages a development template would take from the R4.3 repository.
+ -- Screen captures. The audit took some, and these records do not include them.
+  
+  Models used: testing by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1, review by GPT 6.3 Astra, Claude Opus 5.5 and Gemini 4 Neon, text by Claude Fable 5.2, Claude Opus 5.5 and Claude Fable 5.1.
+ diff --git a/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md b/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+-index 1f98184e..91f546ac 100644
++index d9a303e0..c1d7722d 100644
+ --- a/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+ +++ b/proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+ @@ -8,6 +8,24 @@ This is not a security issue: no attacker is involved, and what goes missing is
+@@ -48,7 +48,7 @@
+  - A fix. None was written.
+  
+ diff --git a/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md b/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
+-index b3aacbfb..cd05a397 100644
++index 8f467207..1d9c0582 100644
+ --- a/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
+ +++ b/proofs/QubesOS__r4.4-devel__install-from-weekly-iso/README.md
+ @@ -27,6 +27,10 @@ Bring-up, from the log of the second bring-up run (11:34 to 11:41 UTC):
+@@ -57,7 +57,7 @@
+  
+ +The dom0 screen at 11:34 UTC, with a terminal window of the `personal` qube:
+ +
+-+![The dom0 desktop of the R4.4 development system. The Xfce panel carries the Qubes widgets. A terminal window with a yellow frame and the title prefix "[personal]" prints the kernel and agent versions of that qube. Behind it, a Whonix systemcheck window reports a firewall load error.](screenshots/desktop-with-qube-window.png)
+++![A terminal of the personal qube on the dom0 desktop, with a Whonix firewall error behind it.](screenshots/desktop-with-qube-window.png)
+ +
+  ## Setup
+  
+@@ -72,7 +72,7 @@
+  A later boot of a copy of this system failed twice, while the host was under heavy load, before it came up with longer systemd timeouts. The first attempt hung, and the second timed out waiting for the encrypted disk. Their cause was not isolated. [overlay-boot-under-load.log](bringup/overlay-boot-under-load.log) has the attempts and the notes written at the time.
+  
+ diff --git a/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+-index f826b5fb..04ae2bbb 100644
++index b0a78a9c..e9710bfe 100644
+ --- a/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+ +++ b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+ @@ -135,6 +135,12 @@ Some cases need inputs that the lab made for the test:
+@@ -81,10 +81,10 @@
+  
+ +The Domains Widget in the dom0 panel is a third event client, and case 1022 has no log of it. A full-screen capture taken at 15:27 UTC shows its error dialog with the same exception:
+ +
+-+![The dom0 desktop with an error dialog titled "Houston, we have a problem...". It says that a critical error occurred in Qubes Domains Widget, and shows a traceback that ends in LimitOverrunError: Separator is found, but chunk is longer than limit.](1022/domains-widget-error-dialog.png)
+++![The Qubes Domains Widget reports LimitOverrunError.](1022/domains-widget-error-dialog.png)
+ +
+ +The steps of case 1022 ended at 14:54 UTC, and no log records when the dialog appeared. The capture shows the error at 15:27 UTC. It does not show when the widget failed.
+ +
+  ## Setup
+  
+- The system is the one described in the [install record](../QubesOS__r4.4-devel__install-from-weekly-iso/README.md): Qubes release 4.4.1 (Rdevel), Xen 4.22.0, dom0 kernel `6.18.66-2.qubes.33.fc41`, in a KVM virtual machine. KSM was on at the outer host, so these runs do not establish timing or memory figures. Where a bug shows as a delay or as memory growth, this page states the behaviour, and the figures stay in the logs.
++ The system is the one described in the [install record](../QubesOS__r4.4-devel__install-from-weekly-iso/README.md): Qubes release 4.4.1 (Rdevel), Xen 4.22.0, dom0 kernel `6.18.66-2.qubes.33.fc41`, in a KVM virtual machine. KSM was on at the outer host, so these runs do not establish performance or memory figures. Where a row gives an elapsed time, it describes that run only. Where a bug shows as memory growth, this page states the behaviour, and the figures stay in the logs.

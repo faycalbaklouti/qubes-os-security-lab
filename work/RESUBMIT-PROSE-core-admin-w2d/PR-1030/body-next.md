@@ -8,6 +8,8 @@ Qubes OS 4.3 is affected, and the commit cherry-picks cleanly onto `release4.3`.
 
 <details><summary>Qubes Backup wizard on its summary page, full screen: stock 4.3.53, then rebuilt with this change</summary>
 
+Screenshots: [screenshots/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/screenshots)
+
 ![Qubes Backup wizard with stock qubes-core-dom0 4.3.53](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/screenshots/A-stock-wizard-summary.png)
 
 Stock 4.3.53: "Failed to get backup summary: insufficient permissions".
@@ -19,6 +21,8 @@ Rebuilt with this change: the summary table, with dom0's home in its last row.
 </details>
 
 <details><summary>Before: stock qubes-core-dom0 4.3.53</summary>
+
+Raw logs: the `A-` files in [live/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live)
 
 ```
 fixture with-immutable created
@@ -312,6 +316,8 @@ Terminated
 
 <details><summary>After: qubes-core-dom0 4.3.53 rebuilt with this change</summary>
 
+Raw logs: the `B-` files in [live/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live)
+
 ```
 ### 2026-12-14T21:28:49Z $ rpm -Uvh --oldpackage /root/proof/rpms/qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch.rpm
 qubes-core-dom0-4.3.53-1.pr1030.fc41  ########################################
@@ -579,6 +585,8 @@ Terminated
 
 <details><summary>Expected failure: test_102 with the restore client's own chown disabled, rebuilt package</summary>
 
+Raw log: [live/B-7-restore-chown-disabled.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live/B-7-restore-chown-disabled.log)
+
 ```
 ===== test_102 with restore's own chown disabled | 2026-12-14T21:32:37Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
 ### 2026-12-14T21:32:37Z $ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
@@ -623,6 +631,8 @@ ls: cannot access '/var/tmp/test-backup': No such file or directory
 </details>
 
 <details><summary>Stock package again</summary>
+
+Raw logs: the `C-` files in [live/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live)
 
 ```
 ### 2026-12-14T21:34:33Z $ rpm -Uvh --oldpackage /root/proof/rpms/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
@@ -844,6 +854,8 @@ Terminated
 
 <details><summary>Regression check: backup and restore of a qube without dom0, stock and rebuilt</summary>
 
+Raw logs: [live/A-4-nodom0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live/A-4-nodom0.log) and [live/B-4-nodom0.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live/B-4-nodom0.log)
+
 ```
 ===== backup and restore of a qube without dom0, arm A | 2026-12-14T21:24:33Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
 ### 2026-12-14T21:24:34Z $ qvm-create -l red bk8867-work
@@ -927,7 +939,9 @@ bk8867-work|AppVM|fedora-44-xfce|red
 
 </details>
 
-<details><summary>Unit test with the code of main, of the commit and with the chown put back, then black, pylint, mypy and four unit test modules</summary>
+<details><summary>Unit test in a Fedora 41 container with the code of main, of the commit and with the chown put back, then black, pylint, mypy and four unit test modules</summary>
+
+Raw logs: [unit/](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/unit)
 
 ```
 ### 2026-12-14T21:12:44Z commit 8e49acd89f48dd6d17facc08c8ec612e174b948a tree 131973b2732bdc59159f1c3815f2a73f4ae2d516, base a9419362d5b9acfb72f855c8037f8d7323180505

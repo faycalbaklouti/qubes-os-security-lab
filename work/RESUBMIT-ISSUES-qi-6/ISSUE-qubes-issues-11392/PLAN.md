@@ -38,3 +38,7 @@ D1a rewritten (short attacker subject, mechanism clause, release at the end of t
 ## Decision after round 2
 
 Revised as answered in RESPONSES-round-2.md.
+
+## Decision after round 3
+
+Revised as answered in RESPONSES-round-3.md.

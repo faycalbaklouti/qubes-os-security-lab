@@ -25,7 +25,9 @@ Decision: rewrite, smaller. The fix is right; the diff also restyles two of Mare
 
 ## Kept from the PR
 
-- Target release4.3 only; base 9a0e6ec386ae as on the PR (main has no such code).
+- Target release4.3 only (main has no such code).
+- New base: the revision is one commit on today's release4.3 tip b65c59ed05bc (4.19.6-8), not on the PR's old base 9a0e6ec386ae, so the tree that ships (4e0ce031) is exactly the tree that was built and booted (the merge8 build). The diff against the base is the same +7 -4.
+- Commit message: the PR's, without the Co-authored-by trailer, and with "the 32752nd domain created since boot" replaced (a failed creation also uses up a domid, since dom = rover++ runs before is_free_domid() and domain_create(); council round 1, GPT 6.3 Astra, accepted).
 - No Co-authored-by trailer (user, 14 Dec).
 
 Kind and priority stay [bug:mid]: only dom0's toolstack issues domctls, and the effect is that later domctls hang (denial of service, which the Qubes security policy doesn't count as a security issue).

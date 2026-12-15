@@ -42,3 +42,28 @@ xen/arch/x86/hvm/vpic.c:348-368 vpic_intercept_pic_io(): port read -> vpic_iopor
 xen/include/public/arch-x86/hvm/save.h:309-333: poll is a 1-bit field in the byte with readsel_isr, auto_eoi, rotate_on_auto_eoi, special_fully_nested_mode, special_mask_mode, is_master; int_output is a separate byte.
 Introducing commit: 00a70f44a68c (2006-11-26). stable-4.19, 4.20, 4.21, 4.22 (xenbits refs of 11 Dec) have the same unlocked clear.
 Test: tests/xke2e-vpic-race2/main.c in the new folder (also published 12 Dec in the tracker's test-code folder).
+
+## Added for round 3 (checked 15 Dec 2026 at staging 217b999d4264 and xenbits stable heads)
+
+Source comparison on 15 December (function bodies hashed and compared with staging 217b999d4264; heads stable-4.17
+8c9ebf3f31, stable-4.18 f1e71090c5, stable-4.19 43da705865, stable-4.20 539665a2a2, stable-4.21 2e40b1f2c8,
+stable-4.22 1d52afd7ca; stable-4.17 SUPPORT.md: "Security-Support-Until: 2027-12-12"; stable-4.18: 2028-11-16):
+vpic_ioport_read() and vpic_intack(): identical on stable-4.17 to stable-4.22.
+The same table is in the proof README, section "Same code on the stable branches".
+First publication in the tracker (README section "When each bug was first published"): 5 December 2026, commit d43756b8684e; first staging crash logs 12 December, commit 9c59367ef779.
+
+Serial log logs/w2/vpic_stockn-serial.log lines 915-918:
+  (XEN) Xen BUG at arch/x86/hvm/vpic.c:169
+  (XEN) ----[ Xen-4.23-unstable  x86_64  debug=n  Not tainted ]----
+  (XEN) CPU:    3
+  (XEN) RIP:    e008:[<ffff82d040302ae0>] arch/x86/hvm/vpic.c#vpic_intack+0xc0/0xda
+The two test builds (no patch is linked from the mail; these are lane notes):
+- 15 Dec build on e1b61f9f54f7 (vpic_fixn): in vpic_ioport_read() it takes the vPIC lock, reads poll into a local,
+  clears poll, drops the lock, then calls vpic_intack() if poll was set. The other register reads stay unlocked.
+  vpic_intack() takes the lock itself (vpic.c:163).
+- 12 Dec build on fd1959f8f6f5 (logs/2026-12-12/vpic/fixed-*): takes the lock at the top of vpic_ioport_read(),
+  clears poll and drops the lock before calling vpic_intack(), and reads isr, irr and imr with the lock held.
+- Both ran 1,000,000 iterations without a crash ("Success: survived 1000000 vPIC poll/SMM race iterations").
+IRQ4 comes from the UART that QEMU emulates (serial = "pty"); QEMU raises ISA IRQ levels through
+XEN_DMOP_set_isa_irq_level. The guest kernel needs no privilege beyond its own, and the device model and the toolstack
+behave normally.

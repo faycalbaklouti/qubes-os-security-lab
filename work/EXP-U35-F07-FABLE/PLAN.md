@@ -1,110 +1,119 @@
 # PLAN: virglrenderer amdgpu, check the blob size of GEM-backed blobs
 
-Base: virgl/virglrenderer main 9dd172116e79 (upstream head on 14 Dec 2026, 15:03 UTC).
+Written 15 Dec 2026 09:53 UTC by Claude Fable 5.2 from virgl/virglrenderer main 00f0626ffb5f (still the upstream head
+at 10:29 UTC). Revised by Claude Opus 5.5 after plan rounds 7 and 8 (answers in round-7/ and round-8/RESPONSES.md).
+Fable 5.2 wasn't answering, and the 15 Dec rule allows Opus 5.5 to write while it is down.
 
 ## Problem
 
-A guest with an amdgpu native context can register a GEM buffer as a blob of any size. The host then maps the
-buffer's real size but reports and later unmaps the guest's size (`virgl_renderer_resource_map()` /
-`_unmap()`), or maps the buffer's size over a slot the VMM sized for the blob (`_map_fixed()`), so the VMM's own
-address space is unmapped or overwritten past the buffer.
+A guest picks the size of a GEM buffer and the size of the blob it makes from that buffer separately. The amdgpu
+renderer never compares the two. The two mapping paths then use the sizes differently:
+- Blob larger than its buffer: `virgl_renderer_resource_map()` maps the buffer but reports the blob size to the VMM.
+  `virgl_renderer_resource_unmap()` then unmaps the blob size, which can remove VMM mappings past the buffer.
+- Buffer larger than its blob: `virgl_renderer_resource_map_fixed()` maps the whole buffer with MAP_FIXED. That covers
+  VMM memory past the slot the VMM reserved for the blob.
 
-## Who owns the size
+## Owner
 
-`amdgpu_renderer_get_blob()` is the only place that sees both values: the guest's `blob_size` and the host BO's
-`obj->base.size`. The common code stores `res->map_size = args->size` (`virglrenderer.c:1437`) and relies on the
-backend having checked it. All five sibling backends check in their `get_blob()`: msm (`msm_renderer.c:474`) and
-asahi (`asahi_renderer.c:306`) with `ALIGN_POT(obj->base.size, getpagesize()) != blob_size` and a comment on why
-the BO size is rounded up; i915, panfrost and panthor with `dobj->size != blob_size`. amdgpu checks only the
-shmem blob (`drm_context_get_shmem_blob()`), since 3f8af0ac (MR !1383) ported only the shmem half of msm's bb8b2532.
+`amdgpu_renderer_get_blob()` owns the check. It is the only function that sees both the guest's `blob_size` and
+`obj->base.size`, and every sibling checks there. msm (`msm_renderer.c:474`) and asahi (`asahi_renderer.c:306`) use
+`ALIGN_POT(obj->base.size, getpagesize()) != blob_size` with a comment on the rounding. i915, panfrost and panthor
+compare the size exactly. amdgpu has only the shmem half: 3f8af0ac (!1383) ported the shmem check of bb8b2532 (!1124)
+and left out the GEM one. `ALIGN_POT` and `getpagesize()` come from headers the file already includes (`util/u_math.h`,
+`<unistd.h>`). The file logs with `print(0, ...)` and has `amdgpu_renderer_free_object()`. The change is one hunk
+between the `exported` test and `amdgpu_object_set_res_id()`, where msm and asahi have theirs.
 
 ## Options
 
-A. Copy the msm/asahi check into `amdgpu_renderer_get_blob()`, right after the `obj->exported` check and before
-   `amdgpu_object_set_res_id()`: the same comment, `ALIGN_POT(obj->base.size, getpagesize()) != blob_size`,
-   the file's own `print(0, ...)` logging with the blob_id like its neighbours, `return -EINVAL`. About 10 lines
-   with the comment. `util/macros.h` and `<unistd.h>` are already included.
-B. A, plus `amdgpu_renderer_free_object()` on mismatch (what the earlier prototype did). The object was already
-   removed from the blob table, so A leaves it in neither table until the process exits. But all five siblings and
-   the `exported` early return just above leave it the same way. Freeing it here alone makes amdgpu differ from
-   every sibling and from its own neighbour, and the general fix (return the object to the blob table, or free it
-   on every early return, in every backend) is a separate change.
-C. Make the common code stop trusting `args->size`: have `resource_map` report the mapped length, or set
-   `res->map_size` from the backend. This protects every backend at once, but changes the interface between
-   `virglrenderer.c` and all backends (vrend and venus paths too) for a bug the project already handles per backend.
+A. The msm/asahi block as it is, with the `print(0, ...)` of this file and `return -EINVAL` (10 lines). But the lookup
+   has already removed the object from the blob table, so the return drops it. LeakSanitizer reported one 40-byte
+   allocation from `amdgpu_object_create()` for each rejected blob. The buffer is released by the same destructor, so
+   it stays too (from the code; the mock doesn't measure GPU memory). The five siblings return the same way today.
+B. A plus `amdgpu_renderer_free_object(dctx, &obj->base)` before the return (11 lines). No leak. The object is in
+   neither table, so the destructor is all that `drm_context_free_object()` would run here. amdgpu then differs from
+   msm and asahi by one line, and the commit message says why.
+C. A plus putting the object back in the blob table. No leak and no direct destructor call. The object stays
+   available for another lookup or for context teardown, which the header comment on get_blob doesn't promise
+   (`virgl_context.h:104` calls it "a one-time thing").
+D. Fix it in common code: make the map report what it mapped. That changes the contract for every renderer, and all
+   five siblings reject at creation instead.
 
-Choice: A. Evidence of the maintainers' preference: Demi's 3f8af0ac ported msm's check into amdgpu as is ("This is
-the same check that was previously added for the MSM renderer."), reviewed and merged; Dmitry's bb8b2532
-(MR !1124) added the GEM check to msm as a plain early return without freeing, and his 0a13497 rounded the BO
-size up to a page and added the comment; the asahi backend (f605259, 2025) copied that msm block verbatim. Not using the overflow test of the prototype: no sibling has it, and the BO
-size comes from GEM_NEW's alloc_size, which `amdgpu_bo_alloc()` must have satisfied.
+Choice: B. The maintainers placed this check per renderer three times (bb8b2532 !1124, 0a13497d !1130, f6052597
+!1541), with no shared helper and no interface change. No get_blob frees on this path yet, but the code around it
+points to freeing: 7251c124 (!1409, suggested by the amdgpu maintainer) frees objects a context still holds,
+1b4259cc (!1637) frees on every return of the dispatcher, and `amdgpu_ccmd_gem_new()` releases its buffer when a later
+step fails. The plain return of the siblings stays out of this patch as its own tracker note. No overflow test: no
+sibling has one, and `blob_size == 0` is refused earlier (`virglrenderer.c:1379`), so a wrapped `ALIGN_POT` still
+mismatches.
 
-Real guests keep working: Mesa's amdgpu virtio winsys passes the same `alloc_size` to GEM_NEW and to
-RESOURCE_CREATE_BLOB (`amdgpu_virtio_bo.c`), and the guest kernel rounds the blob size up to a page, which is
-exactly what the ALIGN_POT check accepts. Imported dmabufs don't go through `get_blob()`.
+Must keep working: an exact page-sized buffer and blob; a 256-byte buffer with a 4096-byte blob (Mesa passes one
+`alloc_size` to GEM_NEW and to the blob, and the guest kernel rounds it with `PAGE_ALIGN`); a 64 KiB buffer through
+map_fixed; creating a shareable blob; creating a blob over 4 GiB; the shmem blob (every harness case creates it
+first); the meson tests and the amdgpu CI build. Accepted limit, shared with msm and asahi: on a host whose pages are
+larger than the guest's, small buffers are refused, because the check rounds to the host page. The MR says so.
 
 ## Commit
 
-One commit, author faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>, no Signed-off-by (we can't
-certify the DCO under a pseudonym; 146 of the last 200 merged commits carry none, e.g. 9368c896, 375e6cb9,
-3a57c89), no Co-authored-by. Subject in the file's style, e.g. `drm/amdgpu: Validate blob size of GEM objects`.
-Body: what the guest controls, what map/unmap/map_fixed then do, "same check as msm and asahi", and
-`Fixes: 471447c8b35d ("drm/amdgpu: implement resource_map")`. The check was missing since d27e04e8be6a, but
-before resource_map an amdgpu blob was mapped through its dmabuf, whose mmap the kernel bounds by the buffer
-size, so only 471447c (first in 1.3.0) made the mismatch reach host memory; this tag tells packagers that 1.3.0
-needs it and 1.2.x doesn't. Open question for the council: add a "Found by ..." line as 9368c896/375e6cb9 do, or
-keep the finding's provenance and AI disclosure in the MR text only (my preference: MR text only).
+One commit, `drm/amdgpu: Validate blob size of GEM buffers`, author faycalbaklouti
+<133955468+faycalbaklouti@users.noreply.github.com>. The body is the one Claude Fable 5.2 wrote: what the guest
+controls, what map, unmap and map_fixed then do, the msm/asahi check, why it also frees.
+`Fixes: 471447c8b35d ("drm/amdgpu: implement resource_map")`: the check was missing since d27e04e8be6a, but before
+471447c8b35d (first in 1.3.0) these blobs were mapped through a dmabuf, whose mmap the kernel bounds. "Found by
+fuzzing.": the finder's report shows a libFuzzer campaign found the 157-byte input first. Upstream credits AI findings
+with a "Found by Claude Opus 4.8." line (9368c896, 375e6cb9, 1b4259cc) and AI help with the commit with one
+`Assisted-by:` trailer (ec7b7cd9). Our commit checker refuses model names in the body. So the commit carries
+"Found by fuzzing." and one `Assisted-by:` trailer for each model that wrote the code or the message:
+`Claude:claude-opus-5-5` and `Claude:claude-fable-5-2`. The finding and review models are named in the MR's
+`Models used:` line. No Signed-off-by (150 of the last 200 commits have none) and no Co-authored-by.
 
 ## Tests
 
-No in-tree test: the in-tree DRM fuzzer (`tests/fuzzer/virgl_drm_fuzzer.c`) needs a real render node and only
-creates the shmem blob, and nothing mocks an amdgpu device; adding such a framework for one check is new machinery. Proof instead: the existing out-of-tree harness (real
-`libvirglrenderer.a` with ASan/UBSan, libdrm_amdgpu mocked at the ioctl boundary) on three arms of the exact tree
-(main, main + fix, fix reverted): blob larger than the BO (unmap removes the adjacent page), blob smaller than the
-BO with `map_fixed` (canary past the slot overwritten), the 157-byte fuzzer input, and the must-keep-working
-cases (exact page-sized BO, 256-byte BO with a 4096-byte blob, exact 64 KiB BO with map_fixed, shmem blob). Then
-the CI jobs that cover this file, in their own image: `debian/x86_64_build_amdgpu` (build) and
-`mesa check meson` (meson test), on main and on the branch.
+No in-tree test: the in-tree fuzzer needs a real render node and creates only the shmem blob, and bb8b2532, 3f8af0ac
+and 375e6cb9 each changed one `.c` file and nothing else. Proof uses the existing out-of-tree harness: the real
+`libvirglrenderer.a` under ASan and UBSan, with libdrm_amdgpu mocked at the ioctl boundary. It runs on main, main with
+the patch, the patch reverted, 1.3.0 and 1.3.0 with the patch, plus the LeakSanitizer comparison with option A. The
+157-byte fuzzer input faults only on 1.3.0 in this harness, so it isn't used as a main reproducer. In the CI image I
+run `debian/x86_64_build_amdgpu` and `mesa check meson` on main and on the branch, and `clang-format-diff` with
+`src/drm/.clang-format`. The final run uses the commit that the shape round passes. I have no AMD GPU, so nothing runs
+on a real render node or in a QEMU guest. The merge request is a Draft and says that plainly. A run on an AWS g4ad
+instance is a follow-up for the orchestrator.
 
-## MR text
+## Merge request text
 
-Lead: what a guest can do to the host process. Then the security grounds in virglrenderer's terms (attacker: a
-guest given an amdgpu native context, controlling GEM_NEW's alloc_size and the blob size; boundary: guest to the
-VMM process that hosts virglrenderer; precondition: amdgpu-experimental build, the VMM maps blobs through
-virglrenderer, QEMU 11 with drm_native_context=on as the one checked example; shown: harness results on 1.3.0 and
-main). Then the fix in one sentence, the verification with folded traces, one line that no Qubes OS release ships
-this code, why no Signed-off-by, the Models used line and an AI-assistance line.
+Title `Draft: drm/amdgpu: Validate blob size of GEM buffers [sec:mid]`. Visible, in order:
+1. what a guest can do to the VMM process, with no code names;
+2. the security grounds, in three to five short sentences. The attacker is a malicious guest with an amdgpu native
+   context, which controls both sizes. The boundary is the guest-to-QEMU boundary. The precondition is QEMU 11.0.0 or
+   later with `drm_native_context=on`, `hostmem` and `blob=on`, all off by default, an AMD host GPU, and virglrenderer
+   1.3.0 or later built with `amdgpu-experimental`. What was shown, on what: the harness with GPU access mocked,
+   stated apart from what comes from reading the QEMU source. Only QEMU is named;
+3. the cause, with 3f8af0ac in one clause; the fix and why it frees;
+4. one table of three rows: the oversize blob, the undersize blob with map_fixed, the exact and page-rounded controls,
+   with only what main shows;
+5. what ran, with the proof link and "No Qubes OS release ships the amdgpu native context." next to it; the one
+   limitation sentence (host page size); the one untested item (no AMD GPU, so no real render node or QEMU guest),
+   with the request to @pepp and the Draft;
+6. the Signed-off-by sentence: as a pseudonymous contributor I can't certify the DCO, so please take the patch over
+   if the project needs one. The brief requires this and the Qubes OS sentence. The critics of round 7 call both
+   noise for this project, which goes to the orchestrator.
+Then three folds: the harness cases; LeakSanitizer and strace; the CI jobs and clang-format. Each fold opens with the
+commands that produced it and holds the complete output of that run, minus host identity. Last come the
+`Models used:` line and `Written with AI assistance.`
 
-Out of scope (tracker only): orphaned objects on get_blob early returns in all backends; finding F05 (shmem NULL).
+## Decision (after plan rounds 7 and 8)
 
-## Decision after council round 1 (anthropic/claude-opus-5-5, refusal fallback for anthropic/claude-fable-5-2)
+Option B, unchanged since round 1. The code stays as it is, tree 16a0432c. In the commit message, only the trailers
+change: the two Gemini `Assisted-by:` lines go (round 8, Neon B1). Everything else above is as decided in
+round-7/ and round-8/RESPONSES.md. Next come a patch round on the amended commit, then the shape round on its tree,
+then the final proof run on that commit, then the prose rounds on the MR text.
 
-Option B. The lookup removes the object from the blob table and only GEM_NEW inserts into it, so the `exported`
-return above can't be reached and A would add the first reachable return that orphans an object. 7251c124
-(Suggested-by and Reviewed-by the amdgpu maintainer, !1409) frees only what the context still holds, so the new
-rejection frees the object with the file's own `amdgpu_renderer_free_object()`. msm and asahi keep their plain
-return; that goes to the tracker. Every critic point is answered in round-1/RESPONSES.md.
+Patch round 9 (2c538391): clean, from GPT 6.3 Astra and Gemini 4 Neon. Both asked for a conditional `map_fixed`
+sentence, as the `unmap` sentence and 9368c896 (!1637) have, so that one sentence changed (Claude Opus 5.5, 15 Dec
+13:54 UTC). The result is commit ff1e0496 on main 00f0626f, with the tree still 16a0432c.
 
-- Commit: `drm/amdgpu: Validate blob size of GEM buffers`; what the guest controls, the effects, the same check
-  as msm and asahi, the free; a provenance line as this repository writes it ("Found by ...");
-  `Fixes: 471447c8b35d`, explained by one sentence on `resource_map()` mapping the GEM buffer's own size.
-- AI policy (C0.5): none in README.rst or docs/; AI-disclosed commits merged (9368c896, 1b4259cc, 375e6cb9,
-  54b362cd, ec7b7cd9). Channel: GitLab MR (needs a freedesktop account with fork rights); fallback mail to
-  virglrenderer-devel@lists.freedesktop.org.
-- Tests: the harness on main, main + fix, fix reverted, 1.3.0 and 1.3.0 + fix; over-size unmap, under-size
-  map_fixed, the fuzzer input, non-page-aligned size, shareable exact and mismatched, GEM buffer over 4 GiB,
-  controls (exact, page-rounded, map_fixed exact, shmem), leak detection on the rejection path (also on the
-  no-free draft). CI jobs `debian/x86_64_build_amdgpu` and `mesa check meson`; local clang `-Dwerror=true`
-  builds of the amdgpu renderer with and without `-Dvrend=false`; clang-format on the hunk.
-- No lab host has an AMD GPU: the MR is a Draft with one sentence on what is untested.
-- MR title `Draft: drm/amdgpu: Validate blob size of GEM buffers [sec:mid]`. Visible: what breaks, security
-  grounds with preconditions (AMD GPU, the `amdgpu-experimental` build option, a VMM that maps blobs; QEMU 11
-  with `drm_native_context=on` from reading), the fix, one verification sentence with the proof link, the
-  untested sentence; folds per run; `Models used:` line; `Written with AI assistance.` No Qubes line and no
-  Signed-off-by note in the MR (both stay in the proof README and the queue notes).
-
-## Rebase onto 8b5ac358 (14 Dec, 17:31 UTC, anthropic/claude-opus-5-5)
-
-Upstream main moved to 8b5ac358 (six vkr/Vulkan commits, nothing under src/drm). The commit was cherry-picked
-unchanged: same patch-id and message, new commit 3e917e43, tree 798e8e38. The decision above stands; the shape
-round (round 5) and the proof run are repeated on this tree.
+Prose rounds 8-11 (merge request text, Claude Opus 5.5 writing): the layout above stands. The rounds corrected
+facts: QEMU 11.0.0 maps these blobs with `virgl_renderer_resource_map_fixed()` when built against virglrenderer 1.3.0,
+and with map and unmap when built against 1.2.0 and run with 1.3.0 or later; its native context also needs an EGL
+display. They also narrowed the leak-check scope to the two cases that ran, fixed the fold 2 comment on the strace
+filter, and set the model line to "review by" and "harness". Round 10 was the arbiter round after four rounds, and
+all three critics kept the layout.

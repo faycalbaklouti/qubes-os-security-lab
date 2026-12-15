@@ -4,11 +4,11 @@ R4.3 (`qubes-core-agent-networking` 4.3.48)
 
 ### Brief summary
 
-A client qube's open DNS socket keeps reaching the old DNS server after its net qube switches servers. The net qube keeps forwarding the socket's queries there. It does so even when it has no DNS server left and its rules are set to drop DNS queries.
+A net qube keeps forwarding DNS queries from a client qube's open socket to the old DNS server after it switches servers. It does so even when it has no DNS server left and its new rules tell it to drop those queries.
 
 ### Steps to reproduce
 
-Run these in dom0. The qubes use the default template, `fedora-44-xfce` in my run, which has systemd-resolved and conntrack.
+Run these in dom0. The qubes use the default template. In my run that was `fedora-44-xfce`, which has systemd-resolved and conntrack.
 
 1. Create a qube that provides network and a client qube that uses it, and start both:
 
@@ -46,7 +46,7 @@ Afterwards, remove the two qubes.
 
 ### Expected behavior
 
-Neither step should list a tracked connection to the first server, 192.0.2.53. After step 4, new packets from `client` should go to the second server. After step 5, the net qube should drop them.
+Steps 4 and 5 should list no tracked connection to the first server, 192.0.2.53. After step 4, new packets from `client` should go to the second server. After step 5, the net qube should drop them.
 
 ### Actual behavior
 
@@ -66,9 +66,9 @@ udp      17 src=10.137.0.24 dst=10.139.1.1 sport=52691 dport=53 [UNREPLIED] src=
 
 ### Additional information
 
-`qubes-setup-dnat-to-ns` loads the new rules and leaves the existing conntrack entries in place ([source](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-setup-dnat-to-ns#L141-L151)). NAT rules apply only to new connections, so existing connections keep their previous mapping. QubesOS/qubes-core-agent-linux#711 deletes those entries after a change.
+`qubes-setup-dnat-to-ns` loads the new rules and leaves the existing conntrack entries in place ([source](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-setup-dnat-to-ns#L141-L151)), so open connections keep their old mapping. QubesOS/qubes-core-agent-linux#711 deletes those entries after a change.
 
-Nothing answers at 192.0.2.53 in this test, so the entry stays `[UNREPLIED]`. Its reply direction shows the old destination. The live test of the fix used two stand-in DNS servers. With the released 4.3.48 package, the old server kept getting the queries from an open UDP socket and an open TCP connection ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md)).
+Nothing answers at 192.0.2.53 in this test, so the entry stays `[UNREPLIED]`. Its reply direction shows the old destination. In the live test of the fix, stand-in servers listened at both addresses. With the released 4.3.48 package, the old server kept receiving the UDP queries and the messages of an open TCP connection ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md)).
 
 <details><summary>Log of my run of the steps</summary>
 

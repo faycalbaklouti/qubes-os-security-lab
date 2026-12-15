@@ -1,0 +1,11 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `comment.md` line 15 (`W1`, `S3`): `"This CPU switches eagerly by default"` attributes eager FPU switching to the CPU rather than to Xen's default policy for that CPU model, whereas `reply.md` line 5 attributes the behavior accurately to Xen on the tested Xeon. | Reword the clause in `comment.md` so Xen is the agent that switches FPU state eagerly by default on this CPU, matching `reply.md`.
+- `comment.md` line 15 (`W7`): `"This held with PKRU state enabled in the observing qube's XCR0."` follows the passive-observer sentence, so the bare pronoun `"This"` (also flagged by `style-check` as `INFO W7`) reads as scoped only to the passive runs even though Fold L logs `xcr0=0x2e7` across all 18 lazy-FPU runs (both passive and covert) and the issue body assumed `CR4.PKE=0`. | Replace the bare opening pronoun with a specific noun phrase referring to all of the lazy-FPU runs so the wider scope against the issue body's precondition is clear.
+- `comment.md` line 19 (`T7`, `SECURITY-WRITING.md` section 4 on limits): `"Under the \`performance\` preset, it took 2.7 to 2.9% longer than both."` is arithmetically exact for `b3` (`631.4` ns vs `615.0` and `613.9` ns), but Fold C shows the non-lock-hardened `eager-fpu=0` boot (`b1`, `625.5` ns) also ran 1.7 to 1.9% slower than both stock boots on the same four-thread `performance` test. | Optionally add a short qualifying clause noting that the `eager-fpu=0` boot without lock hardening also ran 1.7 to 1.9% slower than both stock boots in that four-thread test, so maintainers can see boot-to-boot variance may account for part of the 2.7 to 2.9% difference.
+- `reply.md` line 3 (`T7`, `SECURITY-WRITING.md` section 4 on limits): `"In one, the load on one core changes the clock of another core."` omits that the frequency runs tested only a cooperative covert channel between two cooperating qubes, while `@ryrona2`'s comment asked about non-cooperative sniffing and paragraph 3 explicitly separates cooperative and passive tests for lazy FPU. | Add a brief qualifier in that sentence stating that the clock test used two cooperating qubes, so `reply.md` keeps the cooperative-only scope self-contained without relying on the linked edited comment.
+
+CHOICE: n/a
+
+VERDICT: ready

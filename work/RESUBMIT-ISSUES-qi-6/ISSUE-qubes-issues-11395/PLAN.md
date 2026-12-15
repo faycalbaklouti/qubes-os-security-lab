@@ -35,3 +35,7 @@ D1a (video kept under the media rule, screenshot linked from '0 min'); D2a in th
 ## Decision after round 2
 
 Revised as answered in RESPONSES-round-2.md.
+
+## Decision after round 3
+
+Revised as answered in RESPONSES-round-3.md.

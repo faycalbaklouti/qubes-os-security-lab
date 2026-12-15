@@ -10,6 +10,7 @@ Read every file listed here before you answer:
 - context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/restore-steps.sh
 - context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/restore-steps.perf2bm.log
 - context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/README.md
+- context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/RESPONSES-round-4-attempt-1.md
 - context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/RESPONSES-round-1.md
 - context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/RESPONSES-round-2.md
 - context: /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/RESPONSES-round-3.md
@@ -20,7 +21,7 @@ Read every file listed here before you answer:
 - maintainers' norms for this repository (from its own code, history, PRs and reviews): /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-4/inputs/prose/SECURITY-WRITING.md
 - the skills /root/.omo/agent/skills/qubes-code-quality/SKILL.md and /root/.omo/agent/skills/qubes-description-quality/SKILL.md, and the AGENTS.md rules in your context
 
-The author asks: Round 4. body.md was revised after round 3: RESPONSES-round-3.md answers every point of round 3 (one valid critique; two critics timed out), and the earlier RESPONSES files those of rounds 1 and 2. The body rests on one run in dom0 on bare-metal R4.3.2: restore-steps.sh and its unedited output restore-steps.perf2bm.log (the fold is that log without the launcher's last line). The proof folder the body links (README.md, the script and the same log as restore-steps.raw.log) is given too; the judge publishes it and replaces TRACKER_SHA. Judge the text exactly as a judge would put it into the issue, and the proof README as a reader of that folder would. Check every fact against that run, the cited code (EVIDENCE-round-2.txt, or the qubes-core-admin-client clone on the lab host) and the issue as it is now, and name each place where the text says more than they show.
+The author asks: Round 4, run again: the first attempt of round 4 was incomplete (one valid critique), and body.md and the proof README were revised after it; RESPONSES-round-4-attempt-1.md answers every point of that attempt, RESPONSES-round-3.md and the earlier files those of rounds 1 to 3. The body rests on one run in dom0 on bare-metal R4.3.2: restore-steps.sh and its unedited output restore-steps.perf2bm.log (the fold is that log without the launcher's last line). The proof folder the body links (README.md, the script and the same log as restore-steps.raw.log) is given too; the judge publishes it and replaces TRACKER_SHA. Judge the text exactly as a judge would put it into the issue, and the proof README as a reader of that folder would. Check every fact against that run, the cited code (EVIDENCE-round-2.txt, or the qubes-core-admin-client clone on the lab host) and the issue as it is now, and name each place where the text says more than they show.
 
 Do this:
 1. List every decision the artifact makes: for code, where the change goes, how it is done, what it reuses or duplicates, what it leaves out, how it is tested; for text, what it says first, what it includes, folds, links or leaves out.

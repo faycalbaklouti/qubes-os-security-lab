@@ -1,4 +1,4 @@
-# Context for the mail critique (XEN-KITS-<bug>, round 2)
+# Context for the mail critique (XEN-KITS-<bug>, round 3)
 
 What this is: a plain-text bug report to the Xen Project security team (security@xenproject.org), from an
 anonymous contributor (faycalbaklouti, a Proton address), exactly as it would be sent. It is not a patch.
@@ -35,7 +35,9 @@ vcpu-time only: a list of Xen findings went to security@xenproject.org on 2 Dece
 available to this lane, but the tracker added this race 28 minutes earlier. The queue item makes the judge
 confirm in the Sent folder that the list named it before sending.
 
-Round 2: RESPONSES.md (attached) answers every round-1 point. Check that the answers were applied, that no number
-or claim goes beyond the attached evidence, that the first lines give the security grounds (who, what they
+Round 3: RESPONSES.md (attached) answers every round-2 point. The evidence file has a new section "Added for round
+3" with the facts checked on 15 December at staging 217b999d4264 and the stable heads; the proof README has the
+same stable comparison and the publication dates. Check that the answers were applied, that no number or claim goes
+beyond the attached evidence, that the first lines give the security grounds (who, what they
 control, the boundary, the precondition, what was shown and on which tree), that a Xen security team member could
 act on it after one read, and the writing skills.

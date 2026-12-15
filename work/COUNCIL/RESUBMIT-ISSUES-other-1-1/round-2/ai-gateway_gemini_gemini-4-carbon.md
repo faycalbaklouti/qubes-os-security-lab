@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `/srv/lanes/council/RESUBMIT-ISSUES-other-1-1/round-2/PROMPT.md`, load any required skills and referenced files, verify all claims and constraints, and deliver the review. I'll stop when the review is complete with strictly the requested sections and no replacement text or code.

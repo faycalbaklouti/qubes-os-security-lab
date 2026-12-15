@@ -50,3 +50,27 @@ xen/common/domain.c:1974-1997 unmap_guest_area(): `domain_lock(d); map = area->m
 xen/arch/x86/domain_page.c map_domain_page_global(): `#ifndef CONFIG_DEBUG ... return mfn_to_virt(...)` (directmap) for frames within the directmap, else vmap(); unmap_domain_page_global() returns at once for directmap addresses.
 sizeof(struct vcpu_time_info) = 32 bytes (xen/include/public/xen.h).
 Introducing commit: c2e285ea0e6d (2023, "x86: update GADDR based secondary time area", first in RELEASE-4.18.0). stable-4.19 to 4.22 have the same code.
+
+## Added for round 3 (checked 15 Dec 2026 at staging 217b999d4264 and xenbits stable heads)
+
+Source comparison on 15 December (function bodies hashed and compared with staging 217b999d4264; heads stable-4.17
+8c9ebf3f31, stable-4.18 f1e71090c5, stable-4.19 43da705865, stable-4.20 539665a2a2, stable-4.21 2e40b1f2c8,
+stable-4.22 1d52afd7ca; stable-4.17 SUPPORT.md: "Security-Support-Until: 2027-12-12"; stable-4.18: 2028-11-16):
+update_secondary_system_time() and map_guest_area(): identical on stable-4.18 to stable-4.22; stable-4.17 has no map_guest_area() and an older update_secondary_system_time() without the mapped area (the code came with 60e544a8c58f and c2e285ea0e6d in Xen 4.18).
+The same table is in the proof README, section "Same code on the stable branches".
+First publication in the tracker (README section "When each bug was first published"): 2 December 2026, commit 26264db5e0ed (with a claim of host compromise, withdrawn on 12 December in commit caf2f6765c77); the debug-build logs on fd1959f8f6f5 on 12 December, commit 9c59367ef779.
+
+Current mechanism at 217b999d4264: VCPUOP_register_vcpu_time_phys_area (arch/x86/domain.c:1730-1750) calls
+map_guest_area() (common/domain.c:1857), which swaps area->pg and area->map under domain_lock (1916-1930) and unmaps
+the page and drops its reference after unlocking (1960-1963). It pauses a remote target vCPU first (1903-1914). The
+remote updaters are do_vcpu_op() (arch/x86/domain.c:1725) and compat_vcpu_op() (arch/x86/x86_64/domain.c:116) for
+VCPUOP_register_vcpu_time_memory_area, and map_guest_area() itself for the vcpu_info area of another vCPU (1953).
+map_domain_page_global() (arch/x86/domain_page.c:300-305): without CONFIG_DEBUG it returns the directmap address for
+frames up to PFN_DOWN(__pa(HYPERVISOR_VIRT_END - 1)), else vmap().
+Serial log logs/w3/time_stocky_pin-serial.log lines 1046-1049:
+  (XEN) Panic on CPU 1:
+  (XEN) FATAL PAGE FAULT
+  (XEN) [error_code=0002]
+  (XEN) Faulting linear address: ffff82c000265000
+The 2 December mail to security@xenproject.org: its body isn't available to this lane; the mail says so
+conditionally ("If it named a vcpu_time race, ...") and the queue item makes the judge check the Sent copy.

@@ -1,0 +1,60 @@
+--- round-7/docs/audits/exp-u34-2026-12-14.md
++++ now/docs/audits/exp-u34-2026-12-14.md
+@@ -13,7 +13,7 @@
+ | [Initial setup stops when a system qube fails to start, and skips the steps after it][f-setup] | Seen on the test system, where setup stopped at the start of the USB qube and the lab ran the last step by hand. An earlier 4.3.2 record shows the same stop. Not a security issue. | `bug:low` | Stays in this tracker. No user report found. |
+ | [Development templates keep the R4.3 package repository enabled][f-repos] | Seen in the Fedora template, and by the re-check in the Debian one too. Both repositories are official, and no package was seen to come from the R4.3 one. The audit did not ask the maintainers whether it is meant to stay until R4.4 has its own repository. | `bug:low`, provisional | Stays in this tracker. |
+ | [Four XSA patch sets still apply to the development Xen source][f-xen] | Known finding, seen again: the re-check judged it a duplicate of the earlier record. The patch sets still apply to the installed build's source, and its changelog names none of the four. An equivalent fix was not ruled out. No flaw was exercised. | `bug:low` | Nothing sent. The [earlier record][f-xen-parent] covers it. |
+-| [dom0 of a development install trusts the R4.3 package keys][f-keys] | On R4.3, dom0 trusts the development key ([earlier record][f-keys-parent]). On the development install, a download-only update accepted two R4.3-signed packages from a stand-in for a compromised UpdateVM. | `sec:mid`, as the open issue | Nothing new sent ([open issue and three pull requests][f-keys-fixes]). |
++| [dom0 of a development install trusts the R4.3 package keys][f-keys] | On R4.3, dom0 trusts the development key ([earlier record][f-keys-parent]). On the development install, two download-only updates each accepted one R4.3-signed package from a stand-in for a compromised UpdateVM. | `sec:mid`, as the open issue | Nothing new sent ([open issue and three pull requests][f-keys-fixes]). |
+ | [The key that signs the weekly ISO is not in the Qubes security pack][f-isokey] | No vulnerability was shown. The audit did not establish a trusted chain to that key. | `bug:low` | Stays in this tracker. |
+ 
+ [f-setup]: ../../proofs/QubesOS__qubes-anaconda-addon__initial-setup-stops-at-first-failure/README.md
+--- round-7/proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/devel-install-2026-12-14/README.md
++++ now/proofs/QubesOS__qubes-release-anaconda__extra-rpm-keys/devel-install-2026-12-14/README.md
+@@ -1,6 +1,6 @@
+ # The same key import on an R4.4 development install: dom0 trusts the R4.3 keys (14 December 2026)
+ 
+-On a Qubes OS R4.4 development install, a compromised UpdateVM can hand dom0 a package signed with the R4.3 release key or the R4.3 unstable key, and a download-only update in dom0 accepts it. The attacker controls which signed package is sent, and cannot sign one. In the run, a stand-in UpdateVM sent one package of each kind, the update kept both in dom0's update directory, and nothing was installed. The precondition is the development version, which has no security support.
++On a Qubes OS R4.4 development install, a compromised UpdateVM can hand dom0 a package signed with the R4.3 release key or the R4.3 unstable key, and a download-only update in dom0 accepts it. The attacker controls which signed package is sent, and cannot sign one. In the run, a stand-in UpdateVM sent one package of each kind in two download-only updates. Each update kept its package in dom0's update directory, and nothing was installed. The precondition is the development version, which has no security support.
+ 
+ This is the reverse of the [parent record](../README.md). There, a 4.3 install trusts the development key. Here, a development install trusts the R4.3 keys. It is a known finding seen again, and nothing new went upstream: the open issue and its three pull requests cover both directions. It carries their tag, `sec:mid`.
+ 
+--- round-7/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
++++ now/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+@@ -25,7 +25,7 @@
+ | [core-admin-client#545]<br>`bug:mid`<br>reproduced | Verify-only reported success for a backup without its private volume and for one with a tar error. An oversized XML comment raised an unhandled parser error, and heavy scrypt parameters ran into the 60 s limit of the test. | [log][log-545]<br>[fix record][record-545] |
+ | [core-admin-client#546]<br>`sec:low`<br>reproduced | The test tried to install two crafted template packages with signature checking off, as in the fix record. The first install exited 1 after it had cut a dom0 user file from 1,984 to 512 bytes. The second exited 0, and the new template's root volume held the first 1 MiB of another dom0 file. | [log][log-546]<br>[fix record][record-546] |
+ | [usb-proxy#66]<br>`bug:mid`<br>reproduced | A non-hex interfaces value from a USB qube made `qvm-usb list` exit 1. So did `qvm-start` of a qube with a USB assignment, although that qube had booted and was still listed as running ([journal](u66/qubesd-journal-66.log#L55-L108)). | [log][log-66]<br>[fix record][record-66] |
+-| [core-admin-linux#254]<br>`sec:mid`<br>reproduced | dom0 trusts six package keys, and its one enabled Qubes repository names one of them. A download-only update took an R4.3-signed and an R4.3-unstable-signed package from a stand-in UpdateVM. | [log][log-254]<br>[fix record][record-254] |
++| [core-admin-linux#254]<br>`sec:mid`<br>reproduced | dom0 trusts six package keys, and its one enabled Qubes repository names one of them. Two download-only updates each took a package signed with an R4.3 key from a stand-in UpdateVM, one with the release key and one with the unstable key. | [log][log-254]<br>[fix record][record-254] |
+ | [core-admin-linux#255]<br>`sec:mid`<br>conditions only | dom0 has an LVM devices file, and neither initramfs image contains it. The run did not repeat the boot from the root filesystem of a second disk. | [log][log-255]<br>[fix record][record-255] |
+ 
+ [core-admin#999]: https://github.com/QubesOS/qubes-core-admin/pull/999
+@@ -89,7 +89,7 @@
+ [log-255]: 255/check255-r44.log
+ [record-255]: ../QubesOS__qubes-core-admin-linux__255-no-hostonly/README.md
+ 
+-Where a normal-use check ran to its end, it passed. Normal-use checks were incomplete for four pull requests, and the notes below name them. The notes also name one check of a bug that could not run: in core-admin#1000, a disposable was gone after qubesd restarted.
++Where a normal-use check ran to its end, it passed. Normal-use checks were incomplete for four pull requests, and the notes below name them. In core-admin#1000, a disposable was gone after qubesd restarted, so its check of the bug could not run.
+ 
+ ## What was tested, and how it relates to main
+ 
+--- media-embeds.patch, round 7 against now
+--- round-7/media-embeds.patch
++++ now/media-embeds.patch
+@@ -1,5 +1,5 @@
+ diff --git a/docs/audits/exp-u34-2026-12-14.md b/docs/audits/exp-u34-2026-12-14.md
+-index 3a2b3991..b7ecbf36 100644
++index d10e085f..d21145d4 100644
+ --- a/docs/audits/exp-u34-2026-12-14.md
+ +++ b/docs/audits/exp-u34-2026-12-14.md
+ @@ -105,6 +105,5 @@ During bring-up, the first start of an app qube right after boot failed once, an
+@@ -72,7 +72,7 @@
+  A later boot of a copy of this system failed twice, while the host was under heavy load, before it came up with longer systemd timeouts. The first attempt hung, and the second timed out waiting for the encrypted disk. Their cause was not isolated. [overlay-boot-under-load.log](bringup/overlay-boot-under-load.log) has the attempts and the notes written at the time.
+  
+ diff --git a/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+-index 8d858dd2..ff12485a 100644
++index fec8d4f3..d624a92d 100644
+ --- a/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+ +++ b/proofs/QubesOS__r4.4-devel__open-pr-regression-set/README.md
+ @@ -135,6 +135,12 @@ Some cases need inputs that the lab made for the test:

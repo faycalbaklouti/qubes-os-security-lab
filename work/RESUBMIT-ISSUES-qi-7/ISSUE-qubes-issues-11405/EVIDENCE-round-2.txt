@@ -1,0 +1,100 @@
+== read 2026-12-15T15:48:49Z boot_id 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725, qubes-core-agent-windows at 02d51a15f681ffc9207e2c02d823126c672c105d (= origin/main 02d51a15f681ffc9207e2c02d823126c672c105d)
+== src/qubes-rpc-services/file-receiver/file-receiver.c
+38:#define INCOMING_DIR_ROOT L"QubesIncoming"
+66:    WCHAR remoteDomainName[64];
+67:    if (!GetEnvironmentVariable(L"QREXEC_REMOTE_DOMAIN", remoteDomainName, ARRAYSIZE(remoteDomainName)))
+69:        return win_perror("GetEnvironmentVariable(QREXEC_REMOTE_DOMAIN)");
+72:    WCHAR* incomingDir = malloc(MAX_PATH_LONG_WSIZE);
+110:        if (FAILED(status = PathCchAppendEx(incomingDir, MAX_PATH_LONG, remoteDomainName, PATHCCH_ALLOW_LONG_PATHS)))
+== src/qubes-rpc-services/file-receiver/unpack.c
+256:        hresult = PathCchCombineEx(localPath, MAX_PATH_LONG, incomingDir, untrustedPath, PATHCCH_ALLOW_LONG_PATHS);
+377:    BOOL success = CreateSymbolicLink(trustedLinkPath, trustedLinkTargetPath, linkFlags);
+381:        win_perror("CreateSymbolicLink");
+== unpack.c 204-290
+// if untrustedPathUtf8 is a link target, linkPath needs to be a sanitized path of the link file
+// returns buffer that needs to be freed by the caller
+// sends status and exits on any failure
+WCHAR* SanitizePath(IN const WCHAR* incomingDir, IN const char* untrustedPathUtf8, IN const WCHAR* linkPath OPTIONAL)
+{
+    LogVerbose("start");
+    WCHAR* untrustedPath = (WCHAR*)malloc(MAX_PATH_LONG_WSIZE);
+    if (!untrustedPath)
+        SendStatusAndExit(ENOMEM, untrustedPathUtf8);
+
+    int result = xutftowcs_path(untrustedPath, untrustedPathUtf8);
+    if (result <= 0)
+    {
+        LogError("Failed to convert untrusted path to UTF16");
+        SendStatusAndExit(EINVAL, untrustedPathUtf8);
+    }
+
+    LogDebug("untrusted path: '%s'", untrustedPath);
+
+    if (linkPath && !PathIsRelative(untrustedPath))
+    {
+        LogError("link target is not relative, link path: %s", linkPath);
+        SendStatusAndExit(EPERM, untrustedPathUtf8);
+    }
+
+    WCHAR* localPath = (WCHAR*)malloc(MAX_PATH_LONG_WSIZE);
+    if (!localPath)
+        SendStatusAndExit(ENOMEM, untrustedPathUtf8);
+
+    HRESULT hresult;
+
+    if (linkPath) // link targets are relative to the link itself
+    {
+        WCHAR* linkBase = _wcsdup(linkPath);
+        hresult = PathCchRemoveFileSpec(linkBase, MAX_PATH_LONG);
+        if (FAILED(hresult))
+        {
+            win_perror2(hresult, "removing file name from link path");
+            SendStatusAndExit(EINVAL, untrustedPathUtf8);
+        }
+
+        LogDebug("link base: %s", linkBase);
+        hresult = PathCchCombineEx(localPath, MAX_PATH_LONG, linkBase, untrustedPath, PATHCCH_ALLOW_LONG_PATHS);
+        if (FAILED(hresult))
+        {
+            win_perror2(hresult, "combining link target path");
+            SendStatusAndExit(EINVAL, untrustedPathUtf8);
+        }
+        free(linkBase);
+    }
+    else
+    {
+        hresult = PathCchCombineEx(localPath, MAX_PATH_LONG, incomingDir, untrustedPath, PATHCCH_ALLOW_LONG_PATHS);
+        if (FAILED(hresult))
+        {
+            win_perror2(hresult, "combining full path");
+            SendStatusAndExit(EINVAL, untrustedPathUtf8);
+        }
+    }
+
+    free(untrustedPath);
+
+    LogDebug("combined path: '%s'", localPath);
+
+    WCHAR* trustedPath = (WCHAR*)malloc(MAX_PATH_LONG_WSIZE);
+    if (!trustedPath)
+        SendStatusAndExit(ENOMEM, untrustedPathUtf8);
+
+    // slashes must be converted to backslashes already
+    hresult = PathCchCanonicalizeEx(trustedPath, MAX_PATH_LONG, localPath, PATHCCH_ALLOW_LONG_PATHS);
+    if (FAILED(hresult))
+    {
+        win_perror2(hresult, "canonicalizing trusted path");
+        SendStatusAndExit(EINVAL, untrustedPathUtf8);
+    }
+
+    free(localPath);
+    // we know canonicalFilePath is absolute, check if it really starts with incomingDir
+    if (!PathIsPrefix(incomingDir, trustedPath))
+    {
+        LogError("canonical path '%s' is not within incoming dir '%s'", trustedPath, incomingDir);
+        SendStatusAndExit(EINVAL, untrustedPathUtf8);
+    }
+
+    LogDebug("trusted path: '%s'", trustedPath);
+    LogVerbose("end");
+    return trustedPath;

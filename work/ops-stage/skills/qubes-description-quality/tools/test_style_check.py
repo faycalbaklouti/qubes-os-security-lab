@@ -14,14 +14,16 @@ MODELS = ("Models used: finding by Claude Fable 5.2, verification by Gemini 4 Ne
 DISCLOSURE = "Written with AI assistance."
 OPENING = ("Starting a disposable from the App Menu fails when its template was renamed while the menu was open. "
            "The menu keeps the old name and qubesd refuses the start.")
+TEST_FOLD = ("<details><summary><strong>Testing and verification</strong></summary>\n\n"
+             "The new test renames a template and starts a disposable from the menu. It fails before the change and "
+             "passes after. Record: https://example.org/proof\n\n</details>")
 FOLD = ("<details><summary>After: the disposable starts</summary>\n\n```\n$ qvm-run --dispvm=fedora-dvm true\n```\n"
         "</details>")
 GOOD_PR = "\n\n".join([
     OPENING,
     "The menu caches template names and never refreshes them on a rename event. It now reloads the entry when "
     "the rename event arrives.",
-    "The new test renames a template and starts a disposable from the menu. It fails before the change and "
-    "passes after. Record: https://example.org/proof",
+    TEST_FOLD,
     FOLD,
     "Fixes QubesOS/qubes-issues#12345",
     MODELS,
@@ -362,3 +364,14 @@ def test_shape_small_fix_moderate_tests_warns_not_fails(branch):
     git(repo, "commit", "-q", "-am", "head")
     rc, out = shape(repo, base)
     assert rc == 0 and "WARN test-ratio:" in out, out
+
+
+def test_pr_bare_testing_prose_warns_while_bold_testing_spoiler_passes(tmp_path):
+    rc, out = pr(tmp_path, GOOD_PR)
+    assert rc == 0 and "WARN testing-visible:" not in out, out
+    bare = GOOD_PR.replace(TEST_FOLD, "Tested on Qubes OS 4.3.2 with the rebuilt package. Record: https://example.org/proof")
+    rc2, out2 = pr(tmp_path, bare)
+    assert rc2 == 0 and "WARN testing-visible:" in out2, out2
+    sec_pr = "\n\n".join([SEC_OPENING, "The daemon now validates the flag.", TEST_FOLD, FOLD, MODELS, DISCLOSURE]) + "\n"
+    rc3, out3 = pr(tmp_path, sec_pr, title="Reject forged frame flags [sec:mid]")
+    assert rc3 == 0 and "WARN testing-visible:" not in out3, out3

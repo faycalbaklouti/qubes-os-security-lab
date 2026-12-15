@@ -1,0 +1,1 @@
+I read this as a review task governed by `/srv/lanes/council/DOCS-PROOFS-02-g8/round-6/PROMPT.md` - I'll read the prompt and all referenced files, check everything carefully, and produce a final message containing only the sections it asks for. I'll stop once the complete review is delivered in the exact requested format.
