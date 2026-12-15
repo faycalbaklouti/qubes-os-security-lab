@@ -1,0 +1,96 @@
+
+### put the template's /etc/rc.conf.local back to the shipped content (the agent added ntpd_flags=NO on the first complete boot)
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:46:34 PM UTC 2026
+[rc=0]
+$ qvm-run -p -u root openbsd-8 cat /etc/rc.conf.local; sha256 -q /etc/rc.conf.local
+ntpd_flags=NO
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+ec168f2cfb2f5e39d8eb26e7882b510dbc6579092b09d9807cecfe933e85ca33
+[rc=0]
+$ qvm-run -p -u root openbsd-8 cp -p /etc/rc.conf.local /root/rc.conf.local.audit-before && grep -v "^ntpd_flags=NO$" /root/rc.conf.local.audit-before > /etc/rc.conf.local; cat /etc/rc.conf.local; sha256 -q /etc/rc.conf.local; rcctl ls on | grep -x ntpd; echo "ntpd enabled: rc=$?"
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+7785135a7b98561b79bc2c898c0df2e1777813f3d59eb9b8fc2e08c9034b6ce6
+ntpd
+ntpd enabled: rc=0
+[rc=0]
+sha256 of /etc/rc.conf.local in the shipped image: 7785135a7b98561b79bc2c898c0df2e1777813f3d59eb9b8fc2e08c9034b6ce6
+G1-RESULT done
+
+### an app qube started from a template whose /etc/rc.conf.local is as shipped (ntpd not switched off)
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:50:16 PM UTC 2026
+[rc=0]
+$ qvm-ls --raw-data --fields NAME,STATE openbsd-8 obsd-test
+obsd-test|Halted
+openbsd-8|Halted
+[rc=0]
+$ qvm-features --unset obsd-test service.qubes-update-check
+[rc=0]
+$ qvm-features --unset obsd-test service.qubes-user-doas
+[rc=0]
+$ qvm-service obsd-test
+[rc=0]
+$ qvm-prefs obsd-test qrexec_timeout 600
+[rc=0]
+counters-cleared
+$ qvm-start obsd-test
+[rc=0]
+start took 263 s
+$ (in test-net) packets from obsd-test so far
+[end of counters]
+$ qvm-run -p -u root obsd-test date -u; cat /etc/rc.conf.local; grep ntpd /var/log/daemon | tail -n 12; grep -E "clock VM|ntpd" /var/log/qubes/qubes-late.log | tail -n 4; pgrep -lf ntpd; echo "ntpd running: rc=$?"; grep -E "qubes-setup-network" /var/log/messages | tail -n 1
+Mon Dec 14 12:54:54 UTC 2026
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+Dec 14 05:35:38 obsd-img5b ntpd[85815]: creating new /var/db/ntpd.drift
+Dec 14 05:35:38 obsd-img5b ntpd[20741]: ntp engine ready
+Dec 14 05:35:44 obsd-img5b ntpd[83586]: DNS root probe failed 6 times (gave up)
+Dec 14 05:35:44 obsd-img5b ntpd[20741]: cancel settime because dns probe failed
+Dec 14 05:36:02 obsd-img5b ntpd[30287]: Terminating
+Dec 14 05:36:02 obsd-img5b ntpd[20741]: ntp engine exiting
+Dec 14 12:54:23 openbsd-8 ntpd[45452]: /var/db/ntpd.drift is empty
+Dec 14 12:54:23 openbsd-8 ntpd[7819]: ntp engine ready
+Dec 14 12:54:29 openbsd-8 ntpd[91324]: DNS root probe failed 6 times (gave up)
+Dec 14 12:54:29 openbsd-8 ntpd[7819]: cancel settime because dns probe failed
+Dec 14 12:54:46 openbsd-8 ntpd[7819]: ntp engine exiting
+Dec 14 12:54:46 openbsd-8 ntpd[73987]: Terminating
+Mon Dec 14 05:36:02 CST 2026 not the clock VM: ntpd disabled
+Mon Dec 14 12:54:46 UTC 2026 not the clock VM: stopping ntpd
+ntpd(ok)
+Mon Dec 14 12:54:51 UTC 2026 not the clock VM: ntpd disabled
+86442 /bin/ksh /usr/sbin/rcctl disable ntpd
+ntpd running: rc=0
+Dec 14 12:54:54 openbsd-8 qubes-setup-network: xnf0 10.137.0.27/255.255.255.255 gateway 10.137.0.25 dns 10.139.1.1 10.139.1.2
+[rc=0]
+waiting 60 s
+$ (in test-net) packets from obsd-test so far
+[end of counters]
+$ qvm-run -p -u root obsd-test grep ntpd /var/log/daemon | tail -n 12
+Dec 14 05:35:38 obsd-img5b ntpd[85815]: creating new /var/db/ntpd.drift
+Dec 14 05:35:38 obsd-img5b ntpd[20741]: ntp engine ready
+Dec 14 05:35:44 obsd-img5b ntpd[83586]: DNS root probe failed 6 times (gave up)
+Dec 14 05:35:44 obsd-img5b ntpd[20741]: cancel settime because dns probe failed
+Dec 14 05:36:02 obsd-img5b ntpd[30287]: Terminating
+Dec 14 05:36:02 obsd-img5b ntpd[20741]: ntp engine exiting
+Dec 14 12:54:23 openbsd-8 ntpd[45452]: /var/db/ntpd.drift is empty
+Dec 14 12:54:23 openbsd-8 ntpd[7819]: ntp engine ready
+Dec 14 12:54:29 openbsd-8 ntpd[91324]: DNS root probe failed 6 times (gave up)
+Dec 14 12:54:29 openbsd-8 ntpd[7819]: cancel settime because dns probe failed
+Dec 14 12:54:46 openbsd-8 ntpd[7819]: ntp engine exiting
+Dec 14 12:54:46 openbsd-8 ntpd[73987]: Terminating
+[rc=0]
+$ qvm-shutdown --wait --timeout 180 obsd-test
+[rc=0]
+G2-RESULT done

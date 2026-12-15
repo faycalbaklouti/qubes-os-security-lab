@@ -1,0 +1,282 @@
+
+### finding 1: patches recorded in the image, and modification dates of the base files
+entries under /var/syspatch in the listing: 0
+regular files in /bin /sbin /usr/bin /usr/sbin /usr/lib /usr/libexec by modification date:
+    785 2026-10-07
+regular files in /usr/X11R6/bin and /usr/X11R6/lib by modification date:
+     11 2006-11-25
+     95 2006-11-26
+      6 2008-10-13
+      1 2010-10-31
+      1 2019-07-27
+      2 2021-09-01
+     16 2024-04-28
+      1 2026-05-09
+      2 2026-07-12
+   1679 2026-10-07
+      2 2026-12-14
+
+### finding 1: libraries, X server, static GUI helpers and the Xen kernel against drop 1 and against OpenBSD's patched files
+71b42e896a5b8c7edb7513d26e3a1e28db152a4deb772fd2a287f91c622bb39c  /usr/lib/libc.so.104.0  (same as drop 1 as shipped)
+2e31a93681362b560f789a605bbc0e64a512ccccdfff0b28f7a8cf881d5b8b67  /usr/lib/libz.so.7.2  (same as drop 1 as shipped)
+3a7904185606cdb32a74240afcc6c6c5234523f83419c25b98c268c183c2d416  /usr/X11R6/lib/libXpm.so.10.0  (same as drop 1 as shipped)
+97a716400e2bf438d4ac8dff9df905bf3265a02706f4f6d733666434df3092a4  /usr/X11R6/lib/libX11.so.19.0  (same as drop 1 as shipped)
+dc8edd6c700bd0a4bf1edd3c68bd6060513654494ad56ff16070e0a45033c0bf  /usr/X11R6/bin/Xorg  (same as drop 1 as shipped)
+ec53fe3ef5f470f7d4b3e425238e271e39d6401af3a0a1ca09d9e95e23564446  /usr/local/libexec/qubes/qubes-img-rgba  (same as drop 1 as shipped)
+644381f7b2b4433e01f432c7425da5d56adc934e1f43c52157f708e5ef7fd50c  /usr/local/libexec/qubes/qubes-set-monitor-layout  (differs from drop 1 as shipped)
+464e2b037ac9f8c354f932fc2de4eea5fd4cc5ea5af5c981cbc63a9953dca7d1  /usr/local/libexec/qubes/qgui-xwin  (same as drop 1 as shipped)
+4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633  /usr/local/share/qubes/kernel/bsd.xen  (differs from drop 1 as shipped)
+
+### finding 1, erratum 015: the bound in unpack_dname (0x402 in the unpatched libc, 0x100 in the patched one)
+$ objdump -d --disassemble=unpack_dname /usr/lib/libc.so.104.0 | grep -E "0x402|0x401|0x100"
+   a5269:	41 b9 01 04 00 00    	mov    $0x401,%r9d
+   a5397:	49 81 f8 02 04 00 00 	cmp    $0x402,%r8
+[rc=0]
+$ objdump -d --disassemble=unpack_dname /usr/local/libexec/qubes/qubes-img-rgba | grep -E "0x402|0x401|0x100"
+  1a7579:	41 b9 01 04 00 00    	mov    $0x401,%r9d
+  1a76a7:	49 81 f8 02 04 00 00 	cmp    $0x402,%r8
+[rc=0]
+$ objdump -d --disassemble=unpack_dname /usr/local/libexec/qubes/qubes-set-monitor-layout | grep -E "0x402|0x401|0x100"
+  145e09:	41 b9 01 04 00 00    	mov    $0x401,%r9d
+  145f37:	49 81 f8 02 04 00 00 	cmp    $0x402,%r8
+[rc=0]
+
+### finding 1, erratum 011: the branch before the call to inflate_fast in zlib (jb in the unpatched library, ja in the patched one)
+$ objdump -d --disassemble=inflate /usr/lib/libz.so.7.2 | grep -B 10 "call.*inflate_fast" | grep -E "^\s+[0-9a-f]+:.*j[ab] " | tail -1
+    a747:	72 6f                	jb     a7b8 <inflate+0xa48>
+[rc=0]
+
+### finding 1: the kernels in the image and the kernel package's build record
+$ sha256sum bsd.xen usr/local/share/qubes/kernel/bsd.xen
+4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633  bsd.xen
+4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633  usr/local/share/qubes/kernel/bsd.xen
+[rc=0]
+/bsd.xen: 33521985 bytes: OpenBSD 8.0 (GENERIC.MP) #0: Mon Dec 14 20:02:46 UTC 2026
+/bsd.xen.prev: 33507445 bytes: OpenBSD 8.0 (GENERIC.MP) #0: Tue Dec  1 23:57:24 CST 2026
+/bsd.xen.t13: 33482922 bytes: OpenBSD 8.0 (GENERIC.MP) #3: Thu Nov 26 01:46:22 UTC 2026
+$ cat usr/local/share/qubes/kernel/BUILD.txt
+qubes-vm-kernel-xen-8.0.35.11
+base: OpenBSD 8.0 release sources (sys.tar.gz of the signed 8.0 source sets, OPENBSD_8_0_BASE), kernel GENERIC.MP
+errata: up to 035 (26 errata, listed in ERRATA)
+series: 36 patches, applied in this order after the errata:
+  0001-amd64-tsc-take-the-TSC-and-LAPIC-rates-from-Xen-s-CP.patch
+  0002-amd64-tsc-without-the-invariant-TSC-flag-use-Xen-s-T.patch
+  0003-acpimadt-cope-with-a-MADT-that-has-no-I-O-APIC-Xen-P.patch
+  0004-amd64-clock-treat-register-D-0xff-as-no-RTC.patch
+  0005-wsdisplay-return-ENXIO-from-write-when-there-is-no-d.patch
+  0006-xen-clear-stale-grant-entries-when-a-grant-table-fra.patch
+  0007-xencons-new-Xen-PV-console-driver.patch
+  0008-amd64-xen-power-off-with-SCHEDOP_shutdown-when-there.patch
+  0009-xendev-dev-xen-evtchn.patch
+  0010-xendev-dev-xen-xenstore.patch
+  0011-xendev-dev-xen-gntdev-grant-mapping-and-sharing.patch
+  0012-xendev-status-ioctl.patch
+  0013-xendev-xenstore-watches.patch
+  0014-xendev-bind-event-fix.patch
+  0015-xenstore-take-the-xs_intr-lock.patch
+  0016-xnb-new-Xen-netback-driver-grant-copy-only-and-its-k.patch
+  0017-xnf-count-transmit-fragments-against-sc_tx_avail-cor.patch
+  0018-xnb-tree-t9-re-attach-and-hardening.patch
+  0019-xen-set-the-system-clock-from-Xen-s-wall-clock-todr.patch
+  0020-xendev-coalesce-a-port-already-waiting-in-the-event-.patch
+  0021-xbf-do-the-close-handshake-with-the-backend-on-detac.patch
+  0022-xbf-abort-a-half-finished-attach-xbf_init_abort.patch
+  0023-xbf-keep-the-ring-when-the-backend-still-holds-it-on.patch
+  0024-xenballoon-a-balloon-driver-for-qmemman.patch
+  0025-xen-xengnt-name-the-step-that-refused-a-grant-alloc.patch
+  0026-xengnt-arm-the-deferred-release-retry-only-when-not-pending.patch
+  0027-xen-watch-frontend-types-that-did-not-exist-at-boot.patch
+  0028-xen-a-removed-device-subtree-counts-as-empty.patch
+  0029-xnf-close-down-with-the-backend-and-free-rings-only-after-it-closed.patch
+  0030-xnf-full-barrier-before-the-notify-check-and-a-watchdog-that-recovers.patch
+  0031-qvhci-usb-host-controller.patch
+  0032-xengnt-gui-caps.patch
+  0033-xengnt-gui-window-limit-caps.patch
+  0036.patch
+  0037-xbf-detach-never-revoke-a-held-grant.patch
+  0038-arp-proxy-answer-with-the-requesting-interface-entry.patch
+bsd.xen sha256 4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633
+[rc=0]
+errata named in the kernel package: 26 (001_ppp to 035_pfafto)
+$ cat etc/boot.conf
+boot /bsd.xen
+[rc=0]
+keys under /etc/signify (names only; the audit did not compare them with an OpenBSD copy):
+openbsd-73-base.pub
+openbsd-73-fw.pub
+openbsd-73-pkg.pub
+openbsd-73-syspatch.pub
+openbsd-74-base.pub
+openbsd-74-fw.pub
+openbsd-74-pkg.pub
+openbsd-74-syspatch.pub
+openbsd-75-base.pub
+openbsd-75-fw.pub
+openbsd-75-pkg.pub
+openbsd-75-syspatch.pub
+openbsd-76-base.pub
+openbsd-76-fw.pub
+openbsd-76-pkg.pub
+openbsd-76-syspatch.pub
+openbsd-77-base.pub
+openbsd-77-fw.pub
+openbsd-77-pkg.pub
+openbsd-77-syspatch.pub
+openbsd-78-base.pub
+openbsd-78-fw.pub
+openbsd-78-pkg.pub
+openbsd-78-syspatch.pub
+openbsd-79-base.pub
+openbsd-79-fw.pub
+openbsd-79-pkg.pub
+openbsd-79-syspatch.pub
+openbsd-80-base.pub
+openbsd-80-fw.pub
+openbsd-80-pkg.pub
+openbsd-80-syspatch.pub
+openbsd-81-base.pub
+openbsd-81-fw.pub
+openbsd-81-pkg.pub
+openbsd-81-syspatch.pub
+$ ls var/db/pkg
+bzip2-1.0.8p0
+gettext-runtime-1.0
+libffi-3.8.0
+libiconv-1.19
+libunistring-0.9.7
+lz4-1.10.0
+png-1.6.59
+python-3.14.7p0
+qubes-vm-agent-0.1.6.20
+qubes-vm-gui-agent-0.1.0.12
+qubes-vm-kernel-xen-8.0.35.11
+quirks-7.227
+sqlite3-3.53.2
+updatedb-0p0
+xz-5.8.4
+zstd-1.5.7p0
+[rc=0]
+
+### finding 2: the condition under which the update check starts
+$ grep -n qubes-update-check etc/rc.d/qubes_update_check usr/local/libexec/qubes/qubes-late-start
+etc/rc.d/qubes_update_check:3:# upgrades-status-notify tells dom0 through qubes.NotifyUpdates) when the Qubes service qubes-update-check is on
+etc/rc.d/qubes_update_check:4:# for this qube (qubesdb /qubes-service/qubes-update-check = 1; dom0 turns it on by default).
+etc/rc.d/qubes_update_check:7:daemon="/usr/local/libexec/qubes/qubes-update-check-loop"
+etc/rc.d/qubes_update_check:13:	[ "$(/usr/local/bin/qubesdb-read /qubes-service/qubes-update-check 2>/dev/null)" = 1 ]
+etc/rc.d/qubes_update_check:16:	rc_exec "/bin/sh ${daemon} >> /var/log/qubes/qubes-update-check.log 2>&1"
+usr/local/libexec/qubes/qubes-late-start:21:	# the update check runs only where dom0 turned the qubes-update-check service on (its rc_pre reads qubesdb);
+usr/local/libexec/qubes/qubes-late-start:23:	if [ $s = qubes_update_check ] && [ "$(/usr/local/bin/qubesdb-read /qubes-service/qubes-update-check 2>/dev/null)" != 1 ]; then
+usr/local/libexec/qubes/qubes-late-start:24:		echo "$(date) $s: the qubes-update-check service is off for this qube: not started"; continue
+[rc=0]
+
+### finding 3: sshd, the packet filter, keys and accounts
+$ cat etc/rc.conf.local
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+[rc=0]
+$ grep -n -E "^(sshd_flags|ntpd_flags|pf)=" etc/rc.conf
+50:ntpd_flags=
+72:sshd_flags=
+97:pf=YES			# Packet filter / NAT
+[rc=0]
+$ grep -v -E "^\s*(#|$)" etc/pf.conf
+set skip on lo
+block return	# block stateless traffic
+pass		# establish keep-state
+block return in on ! lo0 proto tcp to port 6000:6010
+block return out log proto {tcp udp} user _pbuild
+[rc=0]
+$ grep -n -i -E "^(ListenAddress|PermitRootLogin|PasswordAuthentication)" etc/ssh/sshd_config
+[rc=1]
+host keys in /etc/ssh:
+authorized_keys files:
+r/rrw------- 0 bytes /home.tmpl/user/.ssh/authorized_keys
+r/rrw------- 0 bytes /etc/skel/.ssh/authorized_keys
+r/rrw------- 0 bytes /root/.ssh/authorized_keys
+r/rrw------- 0 bytes /rw/home/user/.ssh/authorized_keys
+accounts with a login shell and their password field:
+root locked (*)
+build locked (*)
+user locked (*)
+
+### finding 5: user calls through doas
+/etc/doas.conf in the listing:
+$ cat usr/local/share/qubes/doas.conf.qubes
+# Qubes model A (bd-23, owner 2026-11-25), version 2 (r06, designs F3 and V1, owner's "f3 go" 2026-12-11):
+# the outgoing qrexec calls a normal user may make, one line each. Generated from doas.conf.qubes.in.
+# doas(1) takes the LAST matching rule, so this file must be the whole doas.conf:
+# install it as /etc/doas.conf, root:wheel 0600, and check it with: doas -C /etc/doas.conf
+# Never install it in a qube that provides network (the root wrappers also refuse there).
+#
+# A fixed call: exactly this command line and nothing else (no other service, no -l, no other target).
+permit nopass user as root cmd /usr/local/bin/qrexec-client-vm args @default qubes.GetDate
+# F3, file copy (qvm-copy, qvm-move): qfile-agent runs as the user; the root wrapper only carries
+# its stream to @default. One line per service name, arguments fixed.
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-filecopy args qubes.Filecopy
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-filecopy args qubes.Filecopy+allow-all-names
+# V1, one reviewed wrapper per service; no args here, so doas passes the user's TARGET and the
+# wrapper checks it (a qube name, @default, @dispvm or @dispvm:NAME).
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-openinvm
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-openurl
+# Fixed, no arguments at all (an empty args list): the GUI keeper's window icons to dom0 (qubes.WindowIconUpdater).
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-iconupdater args
+[rc=0]
+$ grep -n -E "ON by default|0:1\|2:\*|service qubes-user-doas" usr/local/libexec/qubes/qubes-user-calls-setup
+8:# 0.1.6.20: ON by default: an absent service counts as on; only an explicit off (0) turns it off
+53:	0:1|2:*) ;;
+54:	0:0) off "service qubes-user-doas off";;
+55:	*) off "service qubes-user-doas unreadable (qubesdb-read exit $r)";;
+[rc=0]
+
+### finding 6: the net qube role in the image
+$ grep -n -E "qubes-firewall|qubes-network" etc/qubes/post-install.d/10-qubes-agent-features.sh
+7:#   qubes-firewall=1 and supported-service.qubes-firewall / qubes-network when the netvm side is installed
+8:#   (qubes-xnb-net and qubes-firewall-pf);
+18:if [ -x /usr/local/sbin/qubes-xnb-net ] && [ -x /usr/local/lib/qubes-agent/qubes-firewall-pf ]; then
+19:	fr qubes-firewall=1 supported-service.qubes-firewall=1 supported-service.qubes-network=1
+21:	fr qubes-firewall=0
+[rc=0]
+$ grep -n -E "qubes-setup-network|qubes-xnb-net|provides_network|qubes-netvm" etc/rc.local
+11:(/usr/local/sbin/qubes-setup-network; /usr/local/sbin/qubes-xnb-net) > /dev/null 2>&1 &
+[rc=0]
+net qube programs in the listing:
+r/rrw-r--r-- 25712 bytes /usr/local/lib/qubes-agent/qubesagent/firewall.py
+r/rrwxr-xr-x 9073 bytes /usr/local/lib/qubes-agent/qubes-firewall-pf
+r/rr-xr-xr-x 13120 bytes /usr/local/sbin/qubes-setup-network
+r/rr-xr-xr-x 5654 bytes /usr/local/sbin/qubes-uplink
+r/rr-xr-xr-x 22789 bytes /usr/local/sbin/qubes-xnb-net
+r/rr-xr-xr-x 8112 bytes /usr/local/sbin/xnb-proxyarp
+$ sed -n 1,30p usr/local/lib/qubes-agent/qubes-firewall-pf | grep -n -i ipv6
+14:v2 (branch net/ipv6, 2026-12-11): IPv6 clients. With the Qubes feature ipv6 a client has an IPv4 and
+15:an IPv6 address, and qubesd writes its rules under each (a dst4 rule only under the IPv4 one, a dst6 rule
+16:only under the IPv6 one). Rules under an IPv6 address go into their own anchor as inet6: icmp becomes icmp6,
+17:dst6 is the destination, dsthost is resolved for IPv6, drop answers with icmp6 admin-unr (upstream's
+18:nft "reject with icmpv6 type admin-prohibited"), dns uses the IPv6 nameservers in this netvm's resolv.conf
+19:(upstream's dns_addresses(6); with none, a dns rule under an IPv6 address matches nothing, as upstream). Before v2 the rules under an
+20:IPv6 address were skipped, so with the agent running an IPv6 client got nothing forwarded (fail closed,
+21:but no IPv6). Same change as the 2026-11-22 bench v2 (736615fa, never committed), written again here.
+[rc=0]
+
+### finding 4: the agent's own package repository setting
+$ grep -v -E "^\s*#" etc/qubes/pkg-repo.conf
+url=
+[rc=0]
+
+### finding 8: build leftovers and the old helper path
+text files under etc/ and usr/local/ that name /root/qa:
+[end of list]
+leftovers named in the drop 1 finding, in the listing:
+r/rrwxr-xr-x 231792 bytes /usr/local/libexec/qubes/qrexec-fork-server
+d/---------- 0 bytes /usr/local/libexec/ai-exec (deleted)
+d/---------- 0 bytes /var/backups/qubes-adopt-20261214235159-68147 (deleted)
+d/---------- 0 bytes /var/backups/qubes-adopt-20261214235215-93320 (deleted)
+r/rrwxr-xr-x 33482922 bytes /bsd.xen.t13
+r/rrw-r--r-- 33507445 bytes /bsd.xen.prev
+/etc/myname: obsd-img5b
+/var/mail/root: 3841 bytes
+/etc/qubes-tmplx-tag: img-tmplx-obsd-rel2c
+$ grep -n "qubes-updates-proxy (release 2)" etc/profile
+1:# qubes-updates-proxy (release 2): in a template, pkg_add and ftp reach the mirrors through the Qubes updates proxy
+[rc=0]
+DROP2-02-END

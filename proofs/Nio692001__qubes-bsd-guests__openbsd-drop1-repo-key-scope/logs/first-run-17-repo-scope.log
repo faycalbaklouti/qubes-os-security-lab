@@ -1,0 +1,131 @@
+
+### environment
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:10:38 PM UTC 2026
+[rc=0]
+$ rpm -q qubes-core-admin-client
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+[rc=0]
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS fedora-44-xfce
+fedora-44-xfce|Halted|TemplateVM
+[rc=0]
+$ qvm-features fedora-44-xfce template-name
+fedora-44-xfce
+[rc=0]
+$ qvm-features fedora-44-xfce template-version
+4.3.0
+[rc=0]
+$ qvm-features fedora-44-xfce template-release
+202609140233
+[rc=0]
+$ qvm-features fedora-44-xfce template-reponame
+@commandline
+[rc=0]
+
+### a throwaway repository with one dummy package named like an official template, signed with a throwaway key
+$ cat /root/audit/test-thirdparty.repo
+[test-thirdparty]
+name=throwaway third-party template repository
+baseurl=file:///home/user/repo/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=file:///root/audit/RPM-GPG-KEY-test-demo
+metadata_expire=0
+[rc=0]
+$ gpg --show-keys /root/audit/RPM-GPG-KEY-test-demo
+pub   ed25519 2026-12-14 [SC] [expires: 2026-12-16]
+      858510D6BFF49BB6A6A3D4B5D0EF52FD27F437AF
+uid                      throwaway demo key (not a real template key)
+
+[rc=0]
+$ rpm -qp --nosignature --qf %{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} size=%{SIZE}\n repo/qubes-template-fedora-44-xfce-99.0-1.noarch.rpm
+qubes-template-fedora-44-xfce-99.0-1.noarch size=51
+[rc=0]
+$ rpm -qpl --nosignature repo/qubes-template-fedora-44-xfce-99.0-1.noarch.rpm
+/var/lib/qubes/vm-templates/fedora-44-xfce/t-dummy.txt
+[rc=0]
+
+### a throwaway qube serves as the update qube for these commands only (--updatevm); the repository lives inside it
+$ qvm-create --class AppVM --template fedora-44-xfce --label red test-update
+[rc=0]
+$ qvm-prefs test-update memory 500
+[rc=0]
+$ qvm-prefs test-update maxmem 500
+[rc=0]
+$ qvm-prefs test-update qrexec_timeout 900
+[rc=0]
+$ qvm-start test-update
+[rc=0]
+total 20
+drwxr-xr-x. 3 user user 4096 Dec 14 11:29 .
+drwx------. 5 user user 4096 Dec 14 12:12 ..
+-rw-r--r--. 1 user user 6448 Dec 14 11:29 qubes-template-fedora-44-xfce-99.0-1.noarch.rpm
+drwxr-xr-x. 2 user user 4096 Dec 14 11:29 repodata
+[rc=0]
+
+### what dom0 is offered for the installed official template once the extra repository file is in use
+$ qvm-template --updatevm test-update --repo-files /root/audit/test-thirdparty.repo info --available fedora-44-xfce
+Available Templates
+Name         :  fedora-44-xfce
+Epoch        :  0
+Version      :  99.0
+Release      :  1
+Size         :  6.3 KiB
+Repository   :  test-thirdparty
+Buildtime    :  2026-12-14 11:29:22+00:00
+URL          :  https://github.com/faycalbaklouti/qubes-os-security-lab
+License      :  CC0-1.0
+Summary      :  dummy package, not a template
+Description  :  Dummy package for a dom0 listing and download test. It holds one text file and no root image.
+             :  It is never installed.
+                 
+[rc=0]
+$ qvm-template --updatevm test-update --repo-files /root/audit/test-thirdparty.repo list --upgrades
+Available Upgrades
+fedora-44-xfce  0:99.0-1  test-thirdparty
+[rc=0]
+$ qvm-template --updatevm test-update list --upgrades
+Available Upgrades
+whonix-gateway-18      0:4.3.0-202611100908  qubes-templates-community
+whonix-workstation-18  0:4.3.0-202611111934  qubes-templates-community
+[rc=0]
+
+### download only (nothing is installed): dom0 checks the package with the key of the repository the update qube names
+$ qvm-template --updatevm test-update --repo-files /root/audit/test-thirdparty.repo download --downloaddir /root/audit/dl fedora-44-xfce
+Downloading 'qubes-template-fedora-44-xfce-0:99.0-1'...
+
+qubes-template-fedora-44-xfce-0:99.0-1:   0%|          | 0.00/6.45k [00:00<?, ?B/s]
+qubes-template-fedora-44-xfce-0:99.0-1:   0%|          | 0.00/6.45k [00:01<?, ?B/s]
+[rc=0]
+$ ls -la dl
+total 12
+drwxr-xr-x 2 root root 4096 Dec 14 12:13 .
+drwxr-xr-x 5 root root 4096 Dec 14 12:13 ..
+-rw-r----- 1 root root 2408 Dec 14 12:13 qubes-template-fedora-44-xfce-0:99.0-1.rpm
+[rc=0]
+
+### the same package checked against the official Qubes template key (must fail)
+$ rpmkeys --dbpath=/root/audit/chkdb --import /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-primary
+[rc=0]
+$ rpmkeys --dbpath=/root/audit/chkdb --define _pkgverify_level all --define _pkgverify_flags 0x0 --checksig dl/qubes-template-fedora-44-xfce-0:99.0-1.rpm
+dl/qubes-template-fedora-44-xfce-0:99.0-1.rpm: digests SIGNATURES NOT OK
+[rc=1]
+
+### the installed template is untouched
+$ qvm-features fedora-44-xfce template-version
+4.3.0
+[rc=0]
+$ qvm-features fedora-44-xfce template-release
+202609140233
+[rc=0]
+$ qvm-features fedora-44-xfce template-reponame
+@commandline
+[rc=0]
+$ qvm-remove -f test-update
+qvm-remove: error: Domain is not powered off: 'test-update'
+[rc=1]
+C-RESULT done

@@ -1,0 +1,536 @@
+
+### environment
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 11:49:36 AM UTC 2026
+[rc=0]
+$ xl info free_memory
+6331
+[rc=0]
+
+### throwaway qubes: a network qube of our own, a Linux reference qube, and the OpenBSD qube (guide step 3)
+$ qvm-create --class AppVM --template fedora-44-xfce --label orange test-net
+[rc=0]
+$ qvm-prefs test-net provides_network True
+[rc=0]
+$ qvm-prefs test-net memory 500
+[rc=0]
+$ qvm-prefs test-net maxmem 500
+[rc=0]
+$ qvm-prefs test-net netvm sys-firewall
+[rc=0]
+$ qvm-prefs test-net qrexec_timeout 900
+[rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label red linux-test
+[rc=0]
+$ qvm-prefs linux-test memory 400
+[rc=0]
+$ qvm-prefs linux-test maxmem 400
+[rc=0]
+$ qvm-prefs linux-test netvm test-net
+[rc=0]
+$ qvm-prefs linux-test qrexec_timeout 900
+[rc=0]
+$ qvm-create --template openbsd-8 --label green obsd-test
+[rc=0]
+$ qvm-prefs obsd-test memory 2048
+[rc=0]
+$ qvm-prefs obsd-test qrexec_timeout 240
+[rc=0]
+$ qvm-prefs obsd-test netvm test-net
+[rc=0]
+addresses: obsd-test=10.137.0.27 linux-test=10.137.0.26 test-net=10.137.0.25
+$ qvm-start test-net
+[rc=0]
+$ qvm-start linux-test
+[rc=0]
+
+### record what the OpenBSD qube sends while it boots (counted in our network qube, before forwarding)
+counters-armed
+[rc=0]
+$ qvm-start obsd-test
+[rc=0]
+start took 206 s
+waiting 150 s so that the boot-time services have run
+$ qvm-run -p -u root test-net 'nft list table ip audit'
+table ip audit {
+	set seen {
+		type inet_proto . ipv4_addr . inet_service
+		size 4096
+		flags dynamic
+	}
+
+	set seenother {
+		type inet_proto . ipv4_addr
+		size 4096
+		flags dynamic
+	}
+
+	chain pre {
+		type filter hook prerouting priority -350; policy accept;
+		ip saddr 10.137.0.27 meta l4proto { tcp, udp } update @seen { meta l4proto . ip daddr . th dport counter }
+		ip saddr 10.137.0.27 meta l4proto != { tcp, udp } update @seenother { meta l4proto . ip daddr counter }
+	}
+}
+[rc=0]
+
+### checks inside the OpenBSD app qube
+[rc=0]
+$ qvm-run -p -u root obsd-test sh /root/guest-check.sh
+
+### identity
+$ hostname
+obsd-test
+[rc=0]
+$ /usr/local/bin/qubesdb-read /name
+obsd-test
+[rc=0]
+$ /usr/local/bin/qubesdb-read /qubes-vm-type
+AppVM
+[rc=0]
+$ sysctl -n kern.version
+OpenBSD 8.0 (GENERIC.MP) #0: Sat Dec 12 21:16:49 CST 2026
+    root@openbsd-80-build-base:/build/kx/035.4/src/sys/arch/amd64/compile/GENERIC.MP
+
+[rc=0]
+$ cat /etc/qubes-tmplx-tag
+img-tmplx-obsd-rel1
+[rc=0]
+$ sh -c pkg_info -q | sort | tr "
+" " "
+bzip2-1.0.8p0 gettext-runtime-1.0 libffi-3.8.0 libiconv-1.19 libunistring-0.9.7 lz4-1.10.0 png-1.6.59 python-3.14.7p0 qubes-vm-agent-0.1.6.14 qubes-vm-gui-agent-0.1.0.7 qubes-vm-kernel-xen-8.0.35.4 quirks-7.227 sqlite3-3.53.2 updatedb-0p0 xz-5.8.4 zstd-1.5.7p0 [rc=0]
+
+### installed base patches (syspatch -l prints one line per installed erratum)
+$ syspatch -l
+[rc=0]
+$ sh -c ls /var/syspatch | wc -l
+       0
+[rc=0]
+$ ls -l /usr/lib/libc.so.104.0 /usr/lib/libz.so.7.2 /usr/lib/libssl.so.60.2 /usr/X11R6/bin/Xorg /usr/sbin/sshd
+-rwxr-xr-x  1 root  bin  3049880 Oct  7 05:46 /usr/X11R6/bin/Xorg
+-r--r--r--  1 root  bin  4084640 Dec 14 11:53 /usr/lib/libc.so.104.0
+-r--r--r--  1 root  bin  1748088 Oct  7 04:40 /usr/lib/libssl.so.60.2
+-r--r--r--  1 root  bin   301832 Oct  7 04:40 /usr/lib/libz.so.7.2
+-r-x--x--x  1 root  bin   673864 Dec 14 11:54 /usr/sbin/sshd
+[rc=0]
+
+### services
+$ cat /etc/rc.conf.local
+ntpd_flags=NO
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+[rc=0]
+$ rcctl ls started
+cron
+dhcpleased
+pflogd
+qubes_audio
+qubes_late
+resolvd
+slaacd
+smtpd
+sshd
+syslogd
+[rc=0]
+$ rcctl get sshd flags
+[rc=0]
+$ rcctl get ntpd flags
+NO
+[rc=0]
+$ rcctl check ntpd
+ ntpd(failed)[rc=1]
+
+### listening sockets
+$ netstat -ln -f inet
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp          0      0  127.0.0.1.25           *.*                    LISTEN
+tcp          0      0  *.22                   *.*                    LISTEN
+[rc=0]
+$ netstat -ln -f inet6
+Active Internet connections (only servers)
+Proto   Recv-Q Send-Q  Local Address          Foreign Address        TCP-State
+tcp6         0      0  fe80::1%lo0.25         *.*                    LISTEN
+tcp6         0      0  *.22                   *.*                    LISTEN
+tcp6         0      0  ::1.25                 *.*                    LISTEN
+[rc=0]
+
+### packet filter
+$ pfctl -sr
+block return all
+pass all flags S/SA
+block return in on ! lo0 proto tcp from any to any port 6000:6010
+block return out log proto tcp all user = 55
+block return out log proto udp all user = 55
+[rc=0]
+$ sh -c pfctl -si | head -4
+Status: Enabled for 0 days 00:03:59              Debug: err
+
+State Table                          Total             Rate
+  current entries                        0               
+[rc=0]
+
+### processes
+$ ps -axo user,pid,ppid,command
+USER       PID  PPID COMMAND
+root         1     0 /sbin/init
+root     72950     1 /sbin/slaacd
+_slaacd   8784 72950 slaacd: engine (slaacd)
+_slaacd  88549 72950 slaacd: frontend (slaacd)
+root     48930     1 /sbin/dhcpleased
+_dhcp     7754 48930 dhcpleased: engine (dhcpleased)
+_dhcp    61491 48930 dhcpleased: frontend (dhcpleased)
+root     22034     1 /sbin/resolvd
+root     19521     1 syslogd-parent: [priv] (syslogd-parent)
+_syslogd 41835 19521 /usr/sbin/syslogd
+root     96416     1 pflogd: [priv] (pflogd)
+_pflogd  54075 96416 pflogd: [running] -s 160 -i pflog0 -f /var/log/pflog (pflo
+root     36423     1 sshd: /usr/sbin/sshd [listener] 0 of 10-100 startups (sshd
+root     13425     1 /usr/sbin/smtpd
+_smtpd   92860 13425 smtpd: crypto (smtpd-ca)
+_smtpd   53285 13425 smtpd: control (smtpd-control)
+_smtpd   83821 13425 smtpd: lookup (smtpd-lka)
+_smtpd   71567 13425 smtpd: dispatcher (smtpd-dispatcher)
+_smtpq   16528 13425 smtpd: queue (smtpd-queue)
+_smtpd    4393 13425 smtpd: scheduler (smtpd-scheduler)
+root     74465     1 /usr/local/sbin/qubesdb-daemon 0
+root     62514     1 /usr/local/libexec/qubes/qubes-audio-agent -f qubes/mic
+root     16407     1 /usr/sbin/cron
+root     57972 92789 /usr/local/libexec/qubes/qrexec-agent --no-fork-server
+root     41204 57972 /bin/ksh
+root     40886 57972 logger -t qubes.VMRootShell+-dom0
+root     86048 41204 sh /root/guest-check.sh
+root     72365 21470 sleep 5
+root     16886 86048 ps -axo user
+root     21470     1 /bin/ksh /usr/local/sbin/qubes-supervise
+root     92789 21470 /usr/local/libexec/qubes/qrexec-agent --no-fork-server
+root     41931 92789 /usr/local/libexec/qubes/qrexec-agent --no-fork-server
+user     55053 41931 qubes-set-monitor-layout (qubes-set-monitor-layou)
+root     61461 41931 logger -t qubes.SetMonitorLayout+-dom0
+root     39315     1 /usr/libexec/getty std.9600 ttyC0
+root       804     1 /usr/libexec/getty std.9600 ttyC1
+root     90994     1 /usr/libexec/getty std.9600 ttyC2
+root     33253     1 /usr/libexec/getty std.9600 ttyC3
+root     28040     1 /usr/libexec/getty std.9600 ttyC5
+[rc=0]
+
+### ssh
+$ ls -la /etc/ssh
+total 60
+drwxr-xr-x   2 root  wheel   512 Dec 14 11:35 .
+drwxr-xr-x  27 root  wheel  1536 Dec 14 11:57 ..
+-rw-r--r--   1 root  wheel  1434 Oct  7 04:39 ssh_config
+-rw-------   1 root  wheel   505 Dec 14 11:35 ssh_host_ecdsa_key
+-rw-r--r--   1 root  wheel   177 Dec 14 11:35 ssh_host_ecdsa_key.pub
+-rw-------   1 root  wheel   411 Dec 14 11:35 ssh_host_ed25519_key
+-rw-r--r--   1 root  wheel    97 Dec 14 11:35 ssh_host_ed25519_key.pub
+-rw-------   1 root  wheel  3982 Dec 14 11:35 ssh_host_mldsa44_ed25519_key
+-rw-r--r--   1 root  wheel  1865 Dec 14 11:35 ssh_host_mldsa44_ed25519_key.pub
+-rw-------   1 root  wheel  2602 Dec 14 11:35 ssh_host_rsa_key
+-rw-r--r--   1 root  wheel   569 Dec 14 11:35 ssh_host_rsa_key.pub
+-rw-r--r--   1 root  wheel  2507 Oct  7 04:39 sshd_config
+[rc=0]
+$ sh -c grep -v -E "^[[:space:]]*(#|$)" /etc/ssh/sshd_config
+AuthorizedKeysFile	.ssh/authorized_keys
+Subsystem	sftp	/usr/libexec/sftp-server
+[rc=0]
+$ sh -c sshd -T 2>/dev/null | grep -i -E "^(port|listenaddress|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|pubkeyauthentication|permitemptypasswords) "
+Port 22
+ListenAddress [::]:22
+ListenAddress 0.0.0.0:22
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+PasswordAuthentication yes
+KbdInteractiveAuthentication yes
+PermitEmptyPasswords no
+[rc=0]
+$ sh -c awk -F: "{print \$1 \":\" (length(\$2) > 1 ? \"HASH\" : \$2)}" /etc/master.passwd | grep -E "^(root|user):"
+root:*
+user:*
+[rc=0]
+
+### privileges of the default user
+$ id user
+uid=1000(user) gid=1000(user) groups=1000(user)
+[rc=0]
+$ ls -la /etc/doas.conf
+ls: /etc/doas.conf: No such file or directory
+[rc=1]
+$ ls -la /dev/xen
+total 44
+drwxr-xr-x  2 root  wheel     512 Dec  2 18:28 .
+drwxr-xr-x  7 root  wheel   19968 Dec 14 11:54 ..
+crw-------  1 root  wheel  103, 0 Dec  2 18:28 evtchn
+crw-------  1 root  wheel  103, 2 Dec  2 18:28 gntdev
+crw-------  1 root  wheel  103, 1 Dec  2 18:28 xenbus
+crw-------  1 root  wheel  103, 1 Dec  2 18:28 xenstore
+[rc=0]
+$ ls -la /usr/local/libexec/qubes/qfile-unpacker
+-r-sr-xr-x  1 root  bin  75744 Dec  2 18:29 /usr/local/libexec/qubes/qfile-unpacker
+[rc=0]
+
+### storage
+$ mount
+/dev/sd0a on / type ffs (local)
+/dev/sd1a on /rw type ffs (local, nodev, nosuid)
+[rc=0]
+$ ls -la / /rw /rw/config
+/:
+total 196788
+drwxr-xr-x  14 root  wheel       512 Dec 13 22:34 .
+drwxr-xr-x  14 root  wheel       512 Dec 13 22:34 ..
+-rw-r--r--   1 root  wheel       578 Oct  7 04:39 .cshrc
+-rw-r--r--   1 root  wheel       364 Oct  7 04:39 .profile
+drwxr-xr-x   2 root  wheel       512 Oct  7 04:39 altroot
+drwxr-xr-x   2 root  wheel      1024 Oct  7 04:40 bin
+-rw-r--r--   1 root  wheel     89072 Dec  2 18:29 boot
+-rw-r--r--   1 root  wheel  33543402 Dec 13 22:31 bsd.xen
+-rw-r--r--   1 root  wheel  33507445 Dec  2 18:28 bsd.xen.prev
+-rwxr-xr-x   1 root  wheel  33482922 Dec  2 18:28 bsd.xen.t13
+drwxr-xr-x   7 root  wheel     19968 Dec 14 11:54 dev
+drwxr-xr-x  27 root  wheel      1536 Dec 14 11:57 etc
+lrwxr-xr-x   1 root  wheel         8 Dec 13 22:31 home -> /rw/home
+drwxr-xr-x   3 root  wheel       512 Dec  2 18:29 home.tmpl
+drwxr-xr-x   2 root  wheel       512 Oct  7 04:39 mnt
+drwx------   3 root  wheel       512 Dec 14 11:40 root
+drwxr-xr-x   4 root  wheel       512 Dec 14 11:54 rw
+drwxr-xr-x   2 root  wheel      1536 Oct  7 04:40 sbin
+drwxrwxrwt   7 root  wheel       512 Dec 14 11:57 tmp
+drwxr-xr-x  13 root  wheel       512 Oct  7 05:50 usr
+drwxr-xr-x  24 root  wheel       512 Oct  7 05:50 var
+
+/rw:
+total 20
+drwxr-xr-x   4 root  wheel  512 Dec 14 11:54 .
+drwxr-xr-x  14 root  wheel  512 Dec 13 22:34 ..
+-rw-r--r--   1 root  wheel   33 Dec 14 11:54 .qubes-rw
+drwxr-xr-x   2 root  wheel  512 Dec 14 11:54 config
+drwxr-xr-x   3 root  wheel  512 Dec  2 18:29 home
+
+/rw/config:
+total 12
+drwxr-xr-x  2 root  wheel  512 Dec 14 11:54 .
+drwxr-xr-x  4 root  wheel  512 Dec 14 11:54 ..
+-rwxr-xr-x  1 root  wheel  122 Dec 14 11:54 rc.local
+[rc=0]
+$ cat /rw/config/rc.local
+#!/bin/sh
+
+# Commands for this qube only, run at every start from /etc/rc.local (as /rw/config/rc.local on a Linux qube).
+[rc=0]
+
+### network
+$ ifconfig -A
+lo0: flags=2008049<UP,LOOPBACK,RUNNING,MULTICAST,LRO> mtu 32768
+	index 3 priority 0 llprio 3
+	groups: lo
+	inet6 ::1 prefixlen 128
+	inet6 fe80::1%lo0 prefixlen 64 scopeid 0x3
+	inet 127.0.0.1 netmask 0xff000000
+xnf0: flags=8843<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	lladdr 00:16:3e:5e:6c:00
+	index 1 priority 0 llprio 3
+	groups: egress
+	media: Ethernet manual
+	status: active
+	inet 10.137.0.27 netmask 0xffffffff
+enc0: flags=0<>
+	index 2 priority 0 llprio 3
+	groups: enc
+	status: active
+pflog0: flags=141<UP,RUNNING,PROMISC> mtu 33136
+	index 4 priority 0 llprio 3
+	groups: pflog
+[rc=0]
+$ sh -c route -n show -inet | head -20
+Routing tables
+
+Internet:
+Destination        Gateway            Flags   Refs      Use   Mtu  Prio Iface
+default            10.137.0.25        UGS        0        0     -     8 xnf0 
+224/4              127.0.0.1          URS        0        0 32768     8 lo0  
+10.137.0.25        link#1             UHLSh      1        2     -     8 xnf0 
+10.137.0.27        00:16:3e:5e:6c:00  UHLl       0        0     -     1 xnf0 
+10.137.0.27/32     10.137.0.27        UCn        0        0     -     4 xnf0 
+127/8              127.0.0.1          UGRS       0        0 32768     8 lo0  
+127.0.0.1          127.0.0.1          UHhl       2      578 32768     1 lo0  
+[rc=0]
+$ cat /etc/resolv.conf
+nameserver 10.139.1.1
+nameserver 10.139.1.2
+[rc=0]
+$ cat /etc/ntpd.conf
+# $OpenBSD: ntpd.conf,v 1.16 2019/11/06 19:04:12 deraadt Exp $
+#
+# See ntpd.conf(5) and /etc/examples/ntpd.conf
+
+servers pool.ntp.org
+server time.cloudflare.com
+sensor *
+
+constraint from "9.9.9.9"              # quad9 v4 without DNS
+constraint from "2620:fe::fe"          # quad9 v6 without DNS
+constraints from "www.google.com"      # intentionally not 8.8.8.8
+[rc=0]
+
+### qubes services seen by the agent
+$ ls -la /etc/qubes-rpc /usr/local/etc/qubes-rpc
+ls: /usr/local/etc/qubes-rpc: No such file or directory
+/etc/qubes-rpc:
+total 100
+drwxr-xr-x   2 root  wheel  1024 Dec 13 22:31 .
+drwxr-xr-x  27 root  wheel  1536 Dec 14 11:57 ..
+-rwxr-xr-x   1 root  wheel   143 Dec 13 21:00 qubes.Filecopy
+-r-xr-xr-x   1 root  wheel  2635 Jan  1  1970 qubes.GetAppmenus
+-r-xr-xr-x   1 root  wheel  1347 Jan  1  1970 qubes.GetImageRGBA
+-rwxr-xr-x   1 root  wheel   671 Dec 13 06:35 qubes.InstallUpdatesGUI
+-rwxr-xr-x   1 root  wheel   291 Dec 13 21:00 qubes.PostInstall
+-rwxr-xr-x   1 root  wheel   570 Dec 13 06:35 qubes.ResizeDisk
+-r-xr-xr-x   1 root  wheel   226 Jan  1  1970 qubes.SelectDirectory
+-r-xr-xr-x   1 root  wheel   204 Jan  1  1970 qubes.SelectFile
+-rwxr-xr-x   1 root  wheel   603 Dec 13 21:08 qubes.SetDateTime
+-r-xr-xr-x   1 root  wheel   313 Jan  1  1970 qubes.SetMonitorLayout
+-r-xr-xr-x   1 root  wheel   812 Jan  1  1970 qubes.ShowInTerminal
+-r-xr-xr-x   1 root  wheel   616 Jan  1  1970 qubes.StartApp
+-rwxr-xr-x   1 root  wheel  1734 Dec 13 06:35 qubes.USBAttach
+-rwxr-xr-x   1 root  wheel   783 Dec 13 06:35 qubes.USBDetach
+-rwxr-xr-x   1 root  wheel   574 Dec 13 06:35 qubes.VMExec
+-r-xr-xr-x   1 root  wheel   760 Jan  1  1970 qubes.VMExecGUI
+-rwxr-xr-x   1 root  wheel   455 Dec 13 06:35 qubes.VMRootExec
+-rwxr-xr-x   1 root  wheel   411 Dec 13 06:35 qubes.VMRootShell
+-rwxr-xr-x   1 root  wheel   348 Dec 13 06:35 qubes.VMShell
+-rwxr-xr-x   1 root  wheel   797 Dec 13 21:08 qubes.WaitForNetworkUplink
+-rwxr-xr-x   1 root  wheel   410 Dec 13 21:08 qubes.WaitForRunningSystem
+-r-xr-xr-x   1 root  wheel  1655 Jan  1  1970 qubes.WaitForSession
+[rc=1]
+$ sh -c tail -n 30 /var/log/qubes/qubes-late.log
+qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+Mon Dec 14 05:36:02 CST 2026 not the clock VM: stopping ntpd
+ntpd(ok)
+Mon Dec 14 05:36:02 CST 2026 not the clock VM: ntpd disabled
+qubes-sync-time: qubes.GetDate failed
+Mon Dec 14 05:36:03 CST 2026 qubes-sync-time failed
+Mon Dec 14 05:36:03 CST 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+Mon Dec 14 05:36:03 CST 2026 start qubes_audio (qubesdb after 2 s)
+qubes_audio(ok)
+Mon Dec 14 05:36:03 CST 2026 start qubes_gui (qubesdb after 2 s)
+qubes_gui(ok)
+qubes-user-calls: off (vm type TemplateVM (only AppVM/DispVM))
+qubes-sync-time: qubes.GetDate failed
+Mon Dec 14 11:40:08 UTC 2026 qubes-sync-time failed
+Mon Dec 14 11:40:08 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+Mon Dec 14 11:40:08 UTC 2026 start qubes_audio (qubesdb after 1 s)
+qubes_audio(ok)
+Mon Dec 14 11:40:09 UTC 2026 start qubes_gui (qubesdb after 1 s)
+qubes_gui(ok)
+qubes-user-calls: off (service qubes-user-doas not on)
+qubes-sync-time: qubes.GetDate failed
+Mon Dec 14 11:54:41 UTC 2026 qubes-sync-time failed
+Mon Dec 14 11:54:41 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+Mon Dec 14 11:54:41 UTC 2026 start qubes_audio (qubesdb after 2 s)
+qubes_audio(ok)
+Mon Dec 14 11:54:41 UTC 2026 start qubes_gui (qubesdb after 2 s)
+qubes_gui/etc/rc.d/qubes_gui: kill: 90107: No such process
+(ok)
+[rc=0]
+$ sh -c grep -E "ntpd|sshd|qubes" /var/log/daemon | tail -n 40
+Dec 14 05:35:38 obsd-img5b ntpd[85815]: creating new /var/db/ntpd.drift
+Dec 14 05:35:38 obsd-img5b ntpd[20741]: ntp engine ready
+Dec 14 05:35:44 obsd-img5b ntpd[83586]: DNS root probe failed 6 times (gave up)
+Dec 14 05:35:44 obsd-img5b ntpd[20741]: cancel settime because dns probe failed
+Dec 14 05:36:02 obsd-img5b ntpd[30287]: Terminating
+Dec 14 05:36:02 obsd-img5b ntpd[20741]: ntp engine exiting
+[rc=0]
+$ sh -c tail -n 20 /var/log/qubes-rw.log
+qubes-rw-setup: first start: formatting sd1
+qubes-rw-setup: formatted and mounted sd1 on /rw
+qubes-rw-setup: mounted sd1 on /rw
+qubes-rw-setup: first start: formatting sd1
+qubes-rw-setup: formatted and mounted sd1 on /rw
+[rc=0]
+GUEST-CHECK-END
+[rc=0]
+$ qvm-run -p obsd-test id; echo HOME=$HOME; doas -n true; echo "doas rc=$?"; ls -la ~ | head -20
+uid=1000(user) gid=1000(user) groups=1000(user)
+HOME=/home/user
+doas: doas is not enabled, /etc/doas.conf: No such file or directory
+doas rc=1
+total 36
+drwxr-xr-x  3 user  user   512 Dec  2 18:28 .
+drwxr-xr-x  3 root  wheel  512 Dec  2 18:29 ..
+-rw-r--r--  1 user  user    87 Oct  7 04:39 .Xdefaults
+-rw-r--r--  1 user  user   761 Oct  7 04:39 .cshrc
+-rw-r--r--  1 user  user   101 Oct  7 04:39 .cvsrc
+-rw-r--r--  1 user  user   281 Oct  7 04:39 .login
+-rw-r--r--  1 user  user   175 Oct  7 04:39 .mailrc
+-rw-r--r--  1 user  user   199 Oct  7 04:39 .profile
+drwx------  2 user  user   512 Dec  2 18:28 .ssh
+[rc=0]
+
+### can the directly connected network qube open connections into the qube? OpenBSD qube first
+$ (in test-net) connect to 10.137.0.27:22
+CONNECTED
+[rc=0]
+$ (in test-net) connect to 10.137.0.27:25
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/10.137.0.27/25: Connection refused
+[rc=1]
+$ (in test-net) connect to 10.137.0.27:6000
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/10.137.0.27/6000: Connection refused
+[rc=1]
+$ (in test-net) connect to 10.137.0.27:8082
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/10.137.0.27/8082: Connection refused
+[rc=1]
+$ (in obsd-test as user) listen on 8000; (in test-net) connect to 10.137.0.27:8000
+Running 'echo hello-from-openbsd | nc -l 8000 >/dev/null 2>&1 &' on obsd-test
+obsd-test: command failed with code: 1
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/10.137.0.27/8000: Connection refused
+[rc=1]
+$ (in test-net) ping -c 2 10.137.0.27
+--- 10.137.0.27 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time 1002ms
+rtt min/avg/max/mdev = 6.146/7.357/8.568/1.211 ms
+
+### same test against the Linux reference qube (a listener on 8000 as user)
+Running 'nohup python3 -m http.server 8000 >/dev/null 2>&1 &' on linux-test
+linux-test: command failed with code: 2
+State  Recv-Q Send-Q Local Address:Port Peer Address:Port
+LISTEN 0      4096   127.0.0.53%lo:53        0.0.0.0:*   
+LISTEN 0      4096      127.0.0.54:53        0.0.0.0:*   
+[rc=124]
+$ (in linux-test) nft list chain ip qubes input
+table ip qubes {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		jump custom-input
+		ct state invalid counter packets 0 bytes 0 drop
+		iifgroup 2 udp dport 68 counter packets 0 bytes 0 drop
+		ct state established,related accept
+		iifgroup 2 meta l4proto icmp accept
+		iif "lo" accept
+		iifgroup 2 counter packets 0 bytes 0 reject with icmp host-prohibited
+		counter packets 6 bytes 312
+	}
+}
+
+### from the Linux qube to the OpenBSD qube through the network qube (Qubes blocks qube-to-qube by default)
+[rc=124]
+
+### outbound from the OpenBSD qube (guide check 5)
+$ qvm-run -p obsd-test ping -c 3 9.9.9.9 | tail -3; ftp -V -o /dev/null https://www.openbsd.org/ && echo https-ok
+
+--- 9.9.9.9 ping statistics ---
+3 packets transmitted, 0 packets received, 100.0% packet loss
+https-ok
+[rc=0]
+
+### time (guide check 8)
+dom0: 2026-12-14T11:58:34Z
+2026-12-14T11:58:34Z
+B2-RESULT done

@@ -1,0 +1,377 @@
+
+### environment
+$ hostname
+dom0
+[rc=0]
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 11:14:35 AM UTC 2026
+[rc=0]
+$ cat /etc/qubes-release
+Qubes release 4.3.2 (R4.3)
+[rc=0]
+$ rpm -q qubes-core-admin-client python3-qubesadmin qubes-core-dom0 qubes-core-dom0-linux qubes-repo-templates xen-hypervisor rpm
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+qubes-repo-templates-4.3.2-1.fc41.noarch
+xen-hypervisor-4.19.6-7.fc41.x86_64
+rpm-4.20.1-1.fc41.x86_64
+[rc=0]
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+[rc=0]
+$ qubes-prefs updatevm
+sys-firewall
+[rc=0]
+$ qubes-prefs default_qrexec_timeout
+600
+[rc=0]
+
+### state before
+$ ls -la /etc/qubes/repo-templates /etc/qubes/repo-templates/keys
+/etc/qubes/repo-templates:
+total 16
+drwxr-xr-x 3 root root 4096 Dec  3 00:39 .
+drwxr-xr-x 7 root root 4096 Dec  3 00:41 ..
+drwxr-xr-x 2 root root 4096 Dec  3 00:39 keys
+-rw-rw-r-- 1 root root 2006 Dec 14 06:40 qubes-templates.repo
+
+/etc/qubes/repo-templates/keys:
+total 16
+drwxr-xr-x 2 root root 4096 Dec  3 00:39 .
+drwxr-xr-x 3 root root 4096 Dec  3 00:39 ..
+-rw-r--r-- 1 root root 2415 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-primary
+-rw-r--r-- 1 root root  425 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-templates-community
+[rc=0]
+$ sha256sum /etc/qubes/repo-templates/qubes-templates.repo /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-primary /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community
+9225bae6096bda4683aec2e684a59a935c04f8c4190e177a4977b5932a3fa542  /etc/qubes/repo-templates/qubes-templates.repo
+904e0f2c99ece6d500061936d66c6cb219713e79318384098497499a524f7c36  /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-primary
+6023f5d47fae238d2b7e7f4bcfec20c36a934c017f1f037b481261514013c49b  /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community
+[rc=0]
+$ cat pre.gpg-pubkey.txt
+gpg-pubkey-1cbe626c-6942a63f
+gpg-pubkey-7f3fada4-6616f727
+gpg-pubkey-9baef944-680c1fb3
+gpg-pubkey-b8d0b898-663c8aa7
+gpg-pubkey-e99d6ad1-64d2612c
+[rc=0]
+$ rpm -q qubes-template-openbsd-8
+package qubes-template-openbsd-8 is not installed
+[rc=1]
+
+### guide step 1: download the repository file and the key in a throwaway qube
+$ qvm-create --class AppVM --template fedora-44-xfce --label red disp-download
+[rc=0]
+$ qvm-prefs disp-download memory 400
+[rc=0]
+$ qvm-prefs disp-download maxmem 400
+[rc=0]
+$ qvm-start disp-download
+[rc=0]
+$ qvm-run -p disp-download curl -sSf -o qubes-bsd-guests.repo https://nio692001.github.io/qubes-bsd-guests/qubes-bsd-guests.repo && curl -sSf -o RPM-GPG-KEY-qubes-bsd-guests https://nio692001.github.io/qubes-bsd-guests/RPM-GPG-KEY-qubes-bsd-guests && sha256sum qubes-bsd-guests.repo RPM-GPG-KEY-qubes-bsd-guests
+7c5008988b66ea593c67c67e10b894e91abefa8d12d0ee98c8f47fb652c46861  qubes-bsd-guests.repo
+af9eabcc2ec85b33bda5edf840c1b20d7054038446dbe72bae5ae7f366abee6f  RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+$ qvm-run --pass-io disp-download 'cat qubes-bsd-guests.repo' > qubes-bsd-guests.repo
+[rc=0]
+$ qvm-run --pass-io disp-download 'cat RPM-GPG-KEY-qubes-bsd-guests' > RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+$ qvm-shutdown --wait disp-download
+[rc=0]
+$ sha256sum qubes-bsd-guests.repo RPM-GPG-KEY-qubes-bsd-guests
+7c5008988b66ea593c67c67e10b894e91abefa8d12d0ee98c8f47fb652c46861  qubes-bsd-guests.repo
+af9eabcc2ec85b33bda5edf840c1b20d7054038446dbe72bae5ae7f366abee6f  RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+both files match the copies verified against the release signature
+$ cat qubes-bsd-guests.repo
+[qubes-bsd-guests]
+name=OpenBSD guest template (testing)
+baseurl=https://nio692001.github.io/qubes-bsd-guests/templates/r4.3/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=0
+gpgkey=file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-bsd-guests
+metadata_expire=6h
+[rc=0]
+
+### guide step 1: put them in place and check the fingerprint
+$ cp qubes-bsd-guests.repo /etc/qubes/repo-templates/
+[rc=0]
+$ cp RPM-GPG-KEY-qubes-bsd-guests /etc/qubes/repo-templates/keys/
+[rc=0]
+$ ls -la /etc/qubes/repo-templates /etc/qubes/repo-templates/keys
+/etc/qubes/repo-templates:
+total 20
+drwxr-xr-x 3 root root 4096 Dec 14 11:17 .
+drwxr-xr-x 7 root root 4096 Dec  3 00:41 ..
+drwxr-xr-x 2 root root 4096 Dec 14 11:17 keys
+-rw-r--r-- 1 root root  256 Dec 14 11:17 qubes-bsd-guests.repo
+-rw-rw-r-- 1 root root 2006 Dec 14 06:40 qubes-templates.repo
+
+/etc/qubes/repo-templates/keys:
+total 20
+drwxr-xr-x 2 root root 4096 Dec 14 11:17 .
+drwxr-xr-x 3 root root 4096 Dec 14 11:17 ..
+-rw-r--r-- 1 root root 2415 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-primary
+-rw-r--r-- 1 root root  425 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-templates-community
+-rw-r--r-- 1 root root  823 Dec 14 11:17 RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+$ gpg --show-keys --with-subkey-fingerprints /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-bsd-guests
+gpg: directory '/root/.gnupg' created
+pub   ed25519 2026-12-12 [C] [expires: 2028-12-11]
+      68A2907FEDF3499F11AC01172B878FCC2AE93423
+uid                      Qubes BSD and Redox guests release key
+sub   ed25519 2026-12-12 [S] [expires: 2027-12-12]
+      983BF3F363E1F669CF4A3BB3194A4118655619FB
+
+[rc=0]
+
+### guide step 2: list and install
+$ qvm-template list --available --repoid=qubes-bsd-guests
+[Qrexec] ERROR: dnf command is missing, please use newer template for your UpdateVM to download templates.
+[Qrexec] You can choose any Fedora version, Debian 11 (or newer), or any other based on those (like Whonix 16).
+ERROR: qrexec call 'qubes.TemplateSearch' failed.
+[rc=1]
+$ qvm-template info --available --repoid=qubes-bsd-guests openbsd-8
+Available Templates
+Name         :  openbsd-8
+Epoch        :  0
+Version      :  8.0.1
+Release      :  1
+Size         :  614.3 MiB
+Repository   :  qubes-bsd-guests
+Buildtime    :  2026-12-14 01:07:09+00:00
+URL          :  https://github.com/Nio692001/qubes-bsd-guests
+License      :  ISC+BSD-2-Clause+GPL-2.0-only+GPL-2.0-or-later+LGPL-2.1-or-later
+Summary      :  OpenBSD 8.0 template for Qubes OS (tester drop 1)
+Description  :  OpenBSD 8.0 template for Qubes OS 4.3, for testers: Qubes agents, GUI agent and X built in,
+             :  HVM mode with no Linux kernel. Kernel 8.0.35.4, agent 0.1.6.14, GUI agent 0.1.0.7.
+             :  Not part of Qubes OS or OpenBSD.
+                 
+[rc=0]
+$ time qvm-template install openbsd-8
+Downloading 'qubes-template-openbsd-8-0:8.0.1-1'...
+qubes-template-openbsd-8-0:8.0.1-1:   0%|          | 0.00/644M [00:00<?, ?B/s]
+qubes-template-openbsd-8-0:8.0.1-1:   0%|          | 1.05M/644M [00:10<1:42:43, 104kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   0%|          | 2.10M/644M [00:11<51:42, 207kB/s]  
+qubes-template-openbsd-8-0:8.0.1-1:   0%|          | 3.15M/644M [00:12<34:02, 314kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   1%|          | 4.20M/644M [00:13<23:39, 451kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   1%|          | 5.25M/644M [00:14<19:12, 554kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   1%|          | 6.30M/644M [00:18<24:30, 434kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   1%|          | 7.34M/644M [00:21<27:02, 393kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   1%|▏         | 8.39M/644M [00:22<22:36, 469kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   1%|▏         | 9.44M/644M [00:23<18:57, 558kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   2%|▏         | 10.5M/644M [00:26<19:50, 532kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   2%|▏         | 11.5M/644M [00:28<21:51, 482kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   2%|▏         | 12.6M/644M [00:30<21:03, 500kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   2%|▏         | 13.6M/644M [00:32<21:32, 488kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   2%|▏         | 14.7M/644M [00:34<18:45, 559kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   2%|▏         | 15.7M/644M [00:35<17:28, 600kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   3%|▎         | 16.8M/644M [00:37<18:01, 580kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   3%|▎         | 17.8M/644M [00:39<19:11, 544kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   3%|▎         | 18.9M/644M [00:40<16:32, 630kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   3%|▎         | 19.9M/644M [00:42<16:12, 642kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   3%|▎         | 21.0M/644M [00:43<15:41, 662kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   3%|▎         | 22.0M/644M [00:45<16:29, 629kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   4%|▎         | 23.1M/644M [00:47<16:37, 622kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   4%|▎         | 24.1M/644M [00:48<15:24, 670kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   4%|▍         | 25.2M/644M [00:50<15:41, 658kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   4%|▍         | 26.2M/644M [00:51<15:11, 678kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   4%|▍         | 27.3M/644M [00:53<15:53, 647kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   4%|▍         | 28.3M/644M [00:54<13:16, 773kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   5%|▍         | 29.4M/644M [00:55<13:44, 746kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   5%|▍         | 30.4M/644M [00:58<16:10, 633kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   5%|▍         | 31.5M/644M [00:59<14:48, 690kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   5%|▌         | 32.5M/644M [01:00<13:04, 779kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   5%|▌         | 33.6M/644M [01:01<11:54, 854kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   5%|▌         | 34.6M/644M [01:02<12:39, 803kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   6%|▌         | 35.7M/644M [01:03<11:56, 849kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   6%|▌         | 36.7M/644M [01:04<12:04, 839kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   6%|▌         | 37.8M/644M [01:06<12:16, 823kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   6%|▌         | 38.8M/644M [01:08<14:00, 720kB/s]
+qubes-template-openbsd-8-0:8.0.1-1:   6%|▌         | 39.8M/644M [01:10<15:01, 670kB/s]
+qubes-template-openbsd-8-0:8.0.1-1: 100%|█████████▉| 642M/644M [06:00<00:00, 5.66MB/s]
+qubes-template-openbsd-8-0:8.0.1-1: 100%|█████████▉| 643M/644M [06:00<00:00, 5.43MB/s]
+qubes-template-openbsd-8-0:8.0.1-1: 100%|█████████▉| 644M/644M [06:00<00:00, 5.74MB/s]
+qubes-template-openbsd-8-0:8.0.1-1: 100%|█████████▉| 644M/644M [06:00<00:00, 1.78MB/s]
+Installing template 'openbsd-8'...
+[rc=0] elapsed 670 s
+
+### state after install
+$ qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE,NETVM,MEMORY,VIRT_MODE openbsd-8
+openbsd-8|Halted|TemplateVM|-|-|-|hvm
+[rc=0]
+$ qvm-prefs openbsd-8
+appvm_default_bootmode  D  default
+audiovm                 D  dom0
+autostart               D  False
+backup_timestamp        U
+bootmode                D  default
+debug                   D  False
+default_dispvm          D  None
+default_user            D  user
+devices_denied          D  
+dns                     D  
+gateway                 D  
+gateway6                D  
+guivm                   D  dom0
+icon                    D  templatevm-black
+include_in_backups      D  True
+installed_by_rpm        -  False
+ip                      D  
+ip6                     D  
+kernel                  -  
+kernelopts              D  
+keyboard_layout         D  us++
+klass                   D  TemplateVM
+label                   -  black
+mac                     D  00:16:3e:5e:6c:00
+management_dispvm       D  default-mgmt-dvm
+maxmem                  D  0
+memory                  D  400
+name                    -  openbsd-8
+netvm                   D  None
+provides_network        D  False
+qid                     -  23
+qrexec_timeout          D  120
+shutdown_timeout        D  60
+start_time              D  
+stubdom_mem             U
+stubdom_uuid            D  
+stubdom_xid             D  -1
+updateable              D  True
+uuid                    -  <redacted>
+vcpus                   D  2
+virt_mode               -  hvm
+visible_gateway         D  
+visible_gateway6        D  
+visible_ip              D  
+visible_ip6             D  
+visible_netmask         D  
+xid                     D  -1
+[rc=0]
+$ qvm-features openbsd-8
+default-menu-items    xterm.desktop
+menu-items            xterm.desktop
+netvm-menu-items      
+gui                   1
+template-name         openbsd-8
+template-epoch        0
+template-version      8.0.1
+template-release      1
+template-reponame     qubes-bsd-guests
+template-buildtime    2026-12-14 01:07:09
+template-installtime  2026-12-14 11:29:16
+template-license      ISC+BSD-2-Clause+GPL-2.0-only+GPL-2.0-or-later+LGPL-2.1-or-later
+template-url          https://github.com/Nio692001/qubes-bsd-guests
+template-summary      OpenBSD 8.0 template for Qubes OS (tester drop 1)
+template-description  OpenBSD 8.0 template for Qubes OS 4.3, for testers: Qubes agents, GUI agent and X built in,|HVM mode with no Linux kernel. Kernel 8.0.35.4, agent 0.1.6.14, GUI agent 0.1.0.7.|Not part of Qubes OS or OpenBSD.
+[rc=0]
+$ qvm-tags openbsd-8
+audiovm-dom0
+created-by-dom0
+guivm-dom0
+[rc=0]
+$ qvm-volume info openbsd-8:root
+pool               vm-pool
+vid                qubes_dom0/vm-openbsd-8-root
+rw                 True
+source             
+save_on_stop       True
+snap_on_start      False
+size               6442450944
+usage              1566159824
+revisions_to_keep  2
+ephemeral          False
+is_outdated        False
+List of available revisions (for revert):
+  1797247613-back
+  1797247741-back
+[rc=0]
+$ qvm-volume info openbsd-8:private
+pool               vm-pool
+vid                qubes_dom0/vm-openbsd-8-private
+rw                 True
+source             
+save_on_stop       True
+snap_on_start      False
+size               2147483648
+usage              0
+revisions_to_keep  2
+ephemeral          False
+is_outdated        False
+List of available revisions (for revert):
+  1797247741-back
+[rc=0]
+$ rpm -q qubes-template-openbsd-8
+package qubes-template-openbsd-8 is not installed
+[rc=1]
+$ diff pre.gpg-pubkey.txt post.gpg-pubkey.txt
+(dom0 rpm keyring unchanged)
+$ diff pre.yum.txt post.yum.txt
+(dom0 package repositories and keys unchanged)
+$ ls -la /var/lib/qubes/vm-templates/openbsd-8
+total 8
+drwxr-sr-x 2 root qubes 4096 Dec 14 11:25 .
+drwxrws--- 7 root qubes 4096 Dec 14 11:25 ..
+[rc=0]
+$ ls -la /var/cache/qvm-template
+ls: cannot access '/var/cache/qvm-template': No such file or directory
+[rc=2]
+$ dom0 files newer than the marker (outside volatile and qubes state dirs)
+/etc/libvirt/libxl/disp-download.xml
+/etc/libvirt/libxl/openbsd-8.xml
+[end of list]
+$ journalctl -b --no-pager -q -t qubesd --since @1797247087 -o cat
+INFO: vm.openbsd-8: Creating directory: /var/lib/qubes/vm-templates/openbsd-8
+INFO: Updating appmenus for 'openbsd-8' in 'dom0'
+INFO: Updating appmenus for 'openbsd-8' in 'dom0'
+INFO: vm.openbsd-8: Starting qube openbsd-8
+INFO: vm.openbsd-8: Setting Qubes DB info for the qube
+INFO: vm.openbsd-8: Starting Qubes DB
+INFO: vm.openbsd-8: Activating qube
+ERROR: vm.openbsd-8: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-openbsd-8.log for details
+[rc=0]
+[2026-12-14 11:26:58] Logfile Opened
+
+### restore the shared lab: remove the repository file and the key
+$ rm -f /etc/qubes/repo-templates/qubes-bsd-guests.repo /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+$ ls -la /etc/qubes/repo-templates /etc/qubes/repo-templates/keys
+/etc/qubes/repo-templates:
+total 16
+drwxr-xr-x 3 root root 4096 Dec 14 11:30 .
+drwxr-xr-x 7 root root 4096 Dec  3 00:41 ..
+drwxr-xr-x 2 root root 4096 Dec 14 11:30 keys
+-rw-rw-r-- 1 root root 2006 Dec 14 06:40 qubes-templates.repo
+
+/etc/qubes/repo-templates/keys:
+total 16
+drwxr-xr-x 2 root root 4096 Dec 14 11:30 .
+drwxr-xr-x 3 root root 4096 Dec 14 11:30 ..
+-rw-r--r-- 1 root root 2415 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-primary
+-rw-r--r-- 1 root root  425 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-templates-community
+[rc=0]
+$ qvm-remove -f disp-download
+[rc=0]
+A-INSTALL-RESULT rc=0
+
+### dom0 files newer than the pre-install marker, listed again without LVM metadata archives (other users' qubes left out)
+/etc/libvirt/libxl/openbsd-8.xml
+/home/user/.config/menus/applications-merged/user-qubes-vm-directory_disp_ddownload.menu
+/home/user/.config/menus/applications-merged/user-qubes-vm-directory_openbsd_d8.menu
+/home/user/.config/menus/applications-merged/xdg-desktop-menu-dummy.menu
+/home/user/.local/share/applications/org.qubes-os.qubes-vm-settings._openbsd_d8.desktop
+/home/user/.local/share/desktop-directories/qubes-vm-directory_openbsd_d8.directory
+/home/user/.local/share/qubes-appmenus/openbsd-8/apps/org.qubes-os.qubes-vm-settings._openbsd_d8.desktop
+/home/user/.local/share/qubes-appmenus/openbsd-8/apps/qubes-vm-directory_openbsd_d8.directory
+/home/user/.local/share/qubes-appmenus/openbsd-8/apps.templates/qubes-start.desktop
+/home/user/.local/state/wireplumber/stream-properties
+/home/user/.xsession-errors
+/root/.gnupg/common.conf
+/usr/lib/sysimage/rpm/rpmdb.sqlite-shm
+[end of list]

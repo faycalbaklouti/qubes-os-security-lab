@@ -1,0 +1,135 @@
+
+### environment
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:03:12 PM UTC 2026
+[rc=0]
+
+### before: stock rules and sshd in the OpenBSD qube, probed from the directly connected network qube
+$ qvm-run -p -u root obsd-test pfctl -sr; netstat -ln -f inet | grep LISTEN
+block return all
+pass all flags S/SA
+block return in on ! lo0 proto tcp from any to any port 6000:6010
+block return out log proto tcp all user = 55
+block return out log proto udp all user = 55
+tcp          0      0  127.0.0.1.25           *.*                    LISTEN
+tcp          0      0  *.22                   *.*                    LISTEN
+[rc=0]
+$ (in test-net) connect to 10.137.0.27:22
+CONNECTED
+first line: SSH-2.0-OpenSSH_10.6
+[rc=0]
+$ qvm-run -p obsd-test nc -l 8000 < /dev/null > /dev/null 2>&1 & sleep 2; netstat -ln -f inet | grep "\.8000 "
+tcp          0      0  *.8000                 *.*                    LISTEN
+[rc=0]
+$ (in test-net) connect to 10.137.0.27:8000
+CONNECTED
+first line: 
+[rc=0]
+$ (in test-net) ping -c 2 10.137.0.27
+2 packets transmitted, 2 received, 0% packet loss, time 1009ms
+rtt min/avg/max/mdev = 4.092/4.269/4.446/0.177 ms
+
+### the same probe against the Linux qube, with a listener on 8000
+$ qvm-run -p linux-test python3 -m http.server 8000 > /dev/null 2>&1 & sleep 4; ss -ltn | grep ":8000 "
+LISTEN 0      5            0.0.0.0:8000      0.0.0.0:*   
+[rc=0]
+$ (in test-net) connect to 10.137.0.26:8000
+[rc=124]
+$ (in test-net) ping -c 2 10.137.0.26
+2 packets transmitted, 0 received, 100% packet loss, time 1016ms
+
+$ qvm-run -p -u root linux-test nft list chain ip qubes input | grep -E "policy|counter packets"
+		type filter hook input priority filter; policy drop;
+		ct state invalid counter packets 0 bytes 0 drop
+		iifgroup 2 udp dport 68 counter packets 0 bytes 0 drop
+		iifgroup 2 counter packets 0 bytes 0 reject with icmp host-prohibited
+		counter packets 15 bytes 844
+[rc=0]
+
+### change 1 (running qube only): inbound refused, outbound kept
+$ qvm-run -p -u root obsd-test printf "set skip on lo\nblock return\npass out\n" | pfctl -f - && pfctl -sr
+block return all
+pass out all flags S/SA
+[rc=0]
+$ (in test-net) connect to 10.137.0.27:22
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/10.137.0.27/22: Connection refused
+[rc=1]
+$ qvm-run -p obsd-test nc -l 8001 < /dev/null > /dev/null 2>&1 & sleep 2; netstat -ln -f inet | grep "\.8001 "
+tcp          0      0  *.8001                 *.*                    LISTEN
+[rc=0]
+$ (in test-net) connect to 10.137.0.27:8001
+bash: connect: Connection refused
+bash: line 1: /dev/tcp/10.137.0.27/8001: Connection refused
+[rc=1]
+$ (in test-net) ping -c 2 10.137.0.27
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1003ms
+
+
+### what must keep working with the stricter rules
+$ qvm-run -p obsd-test ftp -V -o /dev/null https://www.openbsd.org/ && echo https-ok; host -W 3 openbsd.org | head -1; echo qrexec-ok
+https-ok
+openbsd.org has address 199.185.178.80
+qrexec-ok
+[rc=0]
+$ qvm-run -p -u root obsd-test /usr/local/sbin/qubes-sync-time; echo "time sync rc=$?"; date -u
+time sync rc=0
+Mon Dec 14 12:03:53 UTC 2026
+[rc=0]
+dom0: Mon Dec 14 12:03:53 PM UTC 2026
+
+### change 2 (running qube only): sshd off
+$ qvm-run -p -u root obsd-test rcctl stop sshd; netstat -ln -f inet | grep LISTEN; netstat -ln -f inet6 | grep LISTEN
+ sshdtcp          0      0  127.0.0.1.25           *.*                    LISTEN
+tcp          0      0  *.8001                 *.*                    LISTEN
+tcp6         0      0  ::1.25                 *.*                    LISTEN
+tcp6         0      0  fe80::1%lo0.25         *.*                    LISTEN
+[rc=0]
+
+### outbound ping from both qubes (lab note: ICMP to the Internet)
+$ qvm-run -p linux-test ping -c 2 -W 3 9.9.9.9 | tail -2
+2 packets transmitted, 0 received, 100% packet loss, time 1051ms
+
+[rc=0]
+$ qvm-run -p obsd-test ping -c 2 -w 3 9.9.9.9 | tail -2
+--- 9.9.9.9 ping statistics ---
+2 packets transmitted, 0 packets received, 100.0% packet loss
+[rc=0]
+
+### what the OpenBSD qube has sent since it booted (counters in the network qube)
+$ qvm-run -p -u root test-net nft list set ip audit seen; nft list set ip audit seenother
+table ip audit {
+	set seen {
+		type inet_proto . ipv4_addr . inet_service
+		size 4096	# count 11
+		flags dynamic
+		elements = { tcp . 10.137.0.25 . 54292 counter packets 4 bytes 194,
+			     tcp . 10.137.0.25 . 52000 counter packets 1 bytes 40,
+			     tcp . 10.137.0.25 . 47148 counter packets 1 bytes 40,
+			     udp . 10.139.1.1 . 53 counter packets 7 bytes 415,
+			     tcp . 10.137.0.25 . 38732 counter packets 1 bytes 40,
+			     tcp . 10.137.0.25 . 42138 counter packets 4 bytes 194,
+			     tcp . 10.137.0.25 . 43162 counter packets 1 bytes 40,
+			     tcp . 10.137.0.25 . 36514 counter packets 1 bytes 40,
+			     tcp . 199.185.178.80 . 443 counter packets 4 bytes 208,
+			     tcp . 10.137.0.25 . 51410 counter packets 3 bytes 132,
+			     tcp . 10.137.0.25 . 46830 counter packets 1 bytes 40 }
+	}
+}
+table ip audit {
+	set seenother {
+		type inet_proto . ipv4_addr
+		size 4096	# count 2
+		flags dynamic
+		elements = { icmp . 9.9.9.9 counter packets 5 bytes 420,
+			     icmp . 10.137.0.25 counter packets 6 bytes 448 }
+	}
+}
+[rc=0]
+$ qvm-run -p -u root obsd-test uptime
+12:04PM  up 11 mins, 0 users, load averages: 0.32, 0.29, 0.23
+[rc=0]
+B4-RESULT done

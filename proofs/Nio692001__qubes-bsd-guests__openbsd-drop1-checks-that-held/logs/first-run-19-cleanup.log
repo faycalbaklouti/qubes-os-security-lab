@@ -1,0 +1,101 @@
+### cleanup: every qube and file this audit added to the shared lab
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 01:03:34 PM UTC 2026
+[rc=0]
+$ qvm-remove -f obsd-test
+[rc=0]
+$ qvm-remove -f linux-test
+[rc=0]
+obsd-net: not present
+test-update: not present
+disp-download: not present
+$ qvm-remove -f test-net
+[rc=0]
+$ qvm-remove -f openbsd-8
+[rc=0]
+$ rm -f /etc/qubes/policy.d/20-test.policy
+[rc=0]
+$ ls /etc/qubes/policy.d/
+10-lab-updates.policy
+35-compat.policy
+50-config-input.policy
+50-config-updates.policy
+80-whonix.policy
+85-admin-backup-restore.policy
+90-admin-default.policy
+90-admin-policy-default.policy
+90-default-gui-daemon.policy
+90-default-linux.policy
+90-default-pdf-convert.policy
+90-default.policy
+91-admin-default-deny.policy
+include
+README
+[rc=0]
+$ ls -la /etc/qubes/repo-templates /etc/qubes/repo-templates/keys
+/etc/qubes/repo-templates:
+total 16
+drwxr-xr-x 3 root root 4096 Dec 14 11:30 .
+drwxr-xr-x 7 root root 4096 Dec  3 00:41 ..
+drwxr-xr-x 2 root root 4096 Dec 14 11:30 keys
+-rw-rw-r-- 1 root root 2006 Dec 14 06:40 qubes-templates.repo
+
+/etc/qubes/repo-templates/keys:
+total 16
+drwxr-xr-x 2 root root 4096 Dec 14 11:30 .
+drwxr-xr-x 3 root root 4096 Dec 14 11:30 ..
+-rw-r--r-- 1 root root 2415 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-primary
+-rw-r--r-- 1 root root  425 Jan 26  2025 RPM-GPG-KEY-qubes-4.3-templates-community
+[rc=0]
+$ qvm-ls (anything left from this audit?)
+[grep rc=1 ; 1 means nothing left]
+$ volumes left
+[grep rc=1 ; 1 means nothing left]
+$ ls -la /root/.cache/qvm-template /var/lib/qubes/vm-templates
+/root/.cache/qvm-template:
+total 8
+drwxr-xr-x 2 root root 4096 Dec 14 11:29 .
+drwx------ 6 root root 4096 Dec 11 19:30 ..
+
+/var/lib/qubes/vm-templates:
+total 24
+drwxrws--- 6 root qubes 4096 Dec 14 13:04 .
+drwxrws--- 7 root qubes 4096 Dec 14 13:04 ..
+drwxr-sr-x 2 root qubes 4096 Dec  3 00:55 debian-13-xfce
+drwxr-sr-x 2 root qubes 4096 Dec  3 01:00 fedora-44-xfce
+drwxr-sr-x 2 root qubes 4096 Dec  3 01:05 whonix-gateway-18
+drwxr-sr-x 2 root qubes 4096 Dec  3 01:09 whonix-workstation-18
+[rc=0]
+$ rm -rf /root/audit/repo /root/audit/dl /root/audit/chkdb /root/audit/RPM-GPG-KEY-test-demo /root/audit/test-thirdparty.repo /root/audit/qubes-bsd-guests.repo /root/audit/RPM-GPG-KEY-qubes-bsd-guests /root/audit/marker.before
+[rc=0]
+lab lock: free
+$ xl info free_memory
+6331
+[rc=0]
+Z-RESULT done
+
+$ rm -f /root/.gnupg/common.conf && rmdir /root/.gnupg   # the directory gpg --show-keys created at 11:17 for the fingerprint check
+[rc=0]
+$ ls -d /root/.gnupg
+ls: cannot access '/root/.gnupg': No such file or directory
+$ qvm-ls --raw-data --fields NAME,STATE | grep -c -E "test|openbsd"
+0
+$ tail -n 2 /root/e2e/SWAP.log
+2026-12-14T11:14:35Z audit START third-party template repo file qubes-bsd-guests.repo and its key in /etc/qubes/repo-templates for 'qvm-template install openbsd-8' (boot_id <redacted>)
+2026-12-14T11:31:34Z audit END repo file and key removed from /etc/qubes/repo-templates; template qube openbsd-8 stays for the audit's tests and is removed at the end (install rc=0)
+Mon Dec 14 01:05:34 PM UTC 2026
+
+### a qrexec daemon of the removed network qube was still running (its Xen domain and its qube entry were gone)
+Mon Dec 14 01:18:09 PM UTC 2026
+$ ps -o pid,ppid,etimes,args -p 315470
+    PID    PPID ELAPSED COMMAND
+ 315470       1    4693 /usr/sbin/qrexec-daemon -q -u <redacted> -- 107 test-net user
+$ kill 315470
+[rc=0]
+$ pgrep -af 'qrexec-daemon .* test-'
+[rc=1 ; 1 means none left]
+$ xl list | grep -c audit
+0

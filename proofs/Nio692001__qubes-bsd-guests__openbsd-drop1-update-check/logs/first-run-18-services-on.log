@@ -1,0 +1,150 @@
+
+### what dom0 tells a qube about the update check by default
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:06:03 PM UTC 2026
+[rc=0]
+$ qubes-prefs check_updates_vm
+True
+[rc=0]
+$ qvm-service obsd-test
+[rc=0]
+$ qubesdb-list -d obsd-test /qubes-service/
+meminfo-writer
+[rc=0]
+$ qubesdb-read -d obsd-test /qubes-service/qubes-update-check
+Failed to read /qubes-service/qubes-update-check
+[rc=2]
+$ qubesdb-read -d linux-test /qubes-service/qubes-update-check
+Failed to read /qubes-service/qubes-update-check
+[rc=2]
+$ qvm-run -p linux-test systemctl is-active qubes-update-check.timer; systemctl list-timers qubes-update-check.timer --no-pager | sed -n 1,3p
+active
+NEXT                             LEFT LAST                           PASSED UNIT                     ACTIVATES
+Wed 2026-12-16 11:55:23 UTC 1 day 23h Mon 2026-12-14 11:55:23 UTC 10min ago qubes-update-check.timer qubes-update-check.service
+
+[rc=0]
+$ qvm-run -p -u root obsd-test grep -h update_check /var/log/qubes/qubes-late.log | tail -1; pgrep -lf qubes-update-check-loop; echo "update check loop running: rc=$?"
+Mon Dec 14 11:54:41 UTC 2026 qubes_update_check: the qubes-update-check service is off for this qube: not started
+update check loop running: rc=1
+[rc=0]
+$ qvm-features openbsd-8 updates-available
+[rc=1]
+
+### switch both services on for this qube and restart it
+$ qvm-shutdown --wait --timeout 180 obsd-test
+[rc=0]
+$ qvm-service obsd-test qubes-update-check on
+[rc=0]
+$ qvm-service obsd-test qubes-user-doas on
+[rc=0]
+counters-cleared
+$ qvm-start obsd-test
+[rc=0]
+start took 217 s
+$ qvm-run -p -u root obsd-test tail -n 8 /var/log/qubes/qubes-late.log; ls -la /etc/doas.conf; cat /etc/doas.conf; pgrep -lf qubes-update-check-loop
+qubes_audio(ok)
+Mon Dec 14 11:40:09 UTC 2026 start qubes_gui (qubesdb after 1 s)
+qubes_gui(ok)
+qubes-user-calls: on (/etc/doas.conf = /usr/local/share/qubes/doas.conf.qubes)
+qubes-sync-time: qubes.GetDate failed
+Mon Dec 14 12:10:02 UTC 2026 qubes-sync-time failed
+Mon Dec 14 12:10:02 UTC 2026 start qubes_update_check (qubesdb after 2 s)
+qubes_update_check(ok)
+-rw-------  1 root  wheel  1579 Dec 14 12:10 /etc/doas.conf
+# Qubes model A (bd-23, owner 2026-11-25), version 2 (r06, designs F3 and V1, owner's "f3 go" 2026-12-11):
+# the outgoing qrexec calls a normal user may make, one line each. Generated from doas.conf.qubes.in.
+# doas(1) takes the LAST matching rule, so this file must be the whole doas.conf (review finding 4):
+# install it as /etc/doas.conf, root:wheel 0600, and check it with: doas -C /etc/doas.conf
+# Never install it in a qube that provides network (the root wrappers also refuse there).
+#
+# A fixed call: exactly this command line and nothing else (no other service, no -l, no other target).
+permit nopass user as root cmd /usr/local/bin/qrexec-client-vm args @default qubes.GetDate
+# F3, file copy (qvm-copy, qvm-move): qfile-agent runs as the user; the root wrapper only carries
+# its stream to @default. One line per service name, arguments fixed.
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-filecopy args qubes.Filecopy
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-filecopy args qubes.Filecopy+allow-all-names
+# V1, one reviewed wrapper per service; no args here, so doas passes the user's TARGET and the
+# wrapper checks it (a qube name, @default, @dispvm or @dispvm:NAME).
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-openinvm
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-openurl
+# Fixed, no arguments at all (an empty args list): the GUI keeper's window icons to dom0 (qubes.WindowIconUpdater).
+permit nopass user as root cmd /usr/local/libexec/qubes/qubes-user-iconupdater args
+58143 /bin/sh /usr/local/libexec/qubes/qubes-update-check-loop
+[rc=0]
+
+### guide check 4 as the normal user, with qubes-user-doas on
+$ cat /etc/qubes/policy.d/20-test.policy
+qubes.Filecopy * obsd-test @default allow target=linux-test
+[rc=0]
+$ qvm-run -p obsd-test echo from-openbsd > ~/note2.txt; qvm-copy --without-progress ~/note2.txt; echo "qvm-copy rc=$?"
+qvm-copy rc=0
+[rc=0]
+$ qvm-run -p linux-test ls -la ~/QubesIncoming/obsd-test/ && cat ~/QubesIncoming/obsd-test/note2.txt
+total 12
+drwx------. 2 user user 4096 Dec 14 12:09 .
+drwx------. 3 user user 4096 Dec 14 12:09 ..
+-rw-r--r--. 1 user user   13 Dec 14  2026 note2.txt
+from-openbsd
+[rc=0]
+
+### what the user may run as root with that service on
+$ qvm-run -p obsd-test doas -n /bin/ksh -c id; echo "shell rc=$?"; doas -n /usr/local/bin/qrexec-client-vm dom0 qubes.VMShell; echo "other call rc=$?"; echo https://example.org | doas -n /usr/local/libexec/qubes/qubes-user-openurl "bad name"; echo "bad target rc=$?"
+doas: Operation not permitted
+shell rc=1
+doas: Operation not permitted
+other call rc=1
+qubes-user-openurl: refused: bad qube name
+bad target rc=64
+[rc=0]
+$ rm -f /etc/qubes/policy.d/20-test.policy
+[rc=0]
+started at 12:10:08; the update check waits 300 s after boot
+E1-RESULT done
+
+### after the update check has run in the OpenBSD app qube (service switched on by hand)
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:20:52 PM UTC 2026
+[rc=0]
+$ qvm-run -p -u root obsd-test uptime; tail -n 6 /var/log/qubes/qubes-update-check.log; grep qubes-update-check /var/log/messages | tail -3
+12:20PM  up 13 mins, 1 user, load averages: 3.02, 2.12, 1.09
+Dec 14 12:20:52 openbsd-8 qubes-update-check: told dom0: updates-available=1
+[rc=0]
+
+### what the qube sent since this boot (counters in the network qube; nothing else was run in the qube except one file copy)
+$ qvm-run -p -u root test-net nft list set ip audit seen; nft list set ip audit seenother
+table ip audit {
+	set seen {
+		type inet_proto . ipv4_addr . inet_service
+		size 4096	# count 3
+		flags dynamic
+		elements = { udp . 10.139.1.1 . 53 counter packets 92 bytes 5612,
+			     tcp . 151.101.23.52 . 443 counter packets 90 bytes 4680,
+			     tcp . 146.75.43.52 . 443 counter packets 2 bytes 104 }
+	}
+}
+table ip audit {
+	set seenother {
+		type inet_proto . ipv4_addr
+		size 4096
+		flags dynamic
+	}
+}
+[rc=0]
+$ qvm-run -p obsd-test host -W 3 cdn.openbsd.org | head -3
+cdn.openbsd.org is an alias for openbsd.map.fastlydns.net.
+openbsd.map.fastlydns.net has address 151.101.23.52
+openbsd.map.fastlydns.net has IPv6 address 2a04:4e42:7a::820
+[rc=0]
+
+### what dom0 now knows
+$ qvm-features openbsd-8 updates-available
+[rc=1]
+$ qvm-features obsd-test updates-available
+[rc=1]
+E2-RESULT done

@@ -1,0 +1,230 @@
+
+### tags, and the commits between them
+$ git rev-parse openbsd-drop1 openbsd-drop2
+2394eb61fc8ed344264e222c86eb3087f40e5c7c
+7824c4da4eaa4ec72137f46003bce1b0fcde88e0
+[rc=0]
+$ git log --format=%h %ad %s --date=iso openbsd-drop1..openbsd-drop2
+7824c4d 2026-12-14 17:20:52 -0800 OpenBSD tester drop 2 source snapshot
+[rc=0]
+$ git diff --shortstat openbsd-drop1 openbsd-drop2
+ 82 files changed, 3617 insertions(+), 476 deletions(-)
+[rc=0]
+
+### finding 1: syspatch in the image build recipe, and the kernel series
+$ git show openbsd-drop1:openbsd/template/mkimg-tmplx-openbsd-rel.sh | grep -c syspatch
+0
+$ git show openbsd-drop2:openbsd/template/mkimg-tmplx-openbsd-rel.sh | grep -c syspatch
+0
+$ git grep -n -E kernel \(bsd.xen|^Built: openbsd-drop2 -- openbsd/kernel-patches/SERIES
+openbsd-drop2:openbsd/kernel-patches/SERIES:3:This is the series the drop 2 kernel (bsd.xen, package qubes-vm-kernel-xen-8.0.35.11) was built from (36 patches,
+openbsd-drop2:openbsd/kernel-patches/SERIES:85:Built: 2026-12-14 on OpenBSD 8.0 amd64, GENERIC.MP; bsd.xen sha256 4b9954b4f99430db7aa21add590176f9c6abfe872fc8a9702709051268048633.
+[rc=0]
+
+### finding 1: the update scripts the workaround uses, every changed line between the tags
+$ git diff -U0 openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-update-env | grep -E "^[-+][^-+]"
+-# qubes-update-env: sourced by the OpenBSD update scripts (LAB, 2026-12-11). When the updates forwarder listens
++# qubes-update-env: sourced by the OpenBSD update scripts (2026-12-11). When the updates forwarder listens
+[rc=0]
+$ git diff -U0 openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/etc/qubes-rpc/qubes.InstallUpdatesGUI | grep -E "^[-+][^-+]"
+-# qubes.InstallUpdatesGUI for BSD templates (LAB, 2026-12-11). Upstream (v4.3.48) opens an xterm with the
++# qubes.InstallUpdatesGUI for BSD templates (2026-12-11). Upstream (v4.3.48) opens an xterm with the
+[rc=0]
+$ git diff -U0 openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-update-run | grep -E "^[-+][^-+]"
+-# qubes-update-run: install updates in an OpenBSD template (LAB, 2026-12-11). Guest side of Qubes 4.3's
++# qubes-update-run: install updates in an OpenBSD template (2026-12-11). Guest side of Qubes 4.3's
+[rc=0]
+$ git diff -U0 openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/vmupdate-python3 | grep -E "^[-+][^-+]"
+-# vmupdate-python3 (LAB, 2026-12-11; OWNER'S DECISION PENDING): what dom0's qubes-vm-update (Qubes 4.3,
++# vmupdate-python3 (2026-12-11; OWNER'S DECISION PENDING): what dom0's qubes-vm-update (Qubes 4.3,
+[rc=0]
+
+### finding 2: the update check condition at drop 2, and every changed line of the two scripts
+$ git grep -n qubes-service/qubes-update-check openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/etc/rc.d/qubes_update_check openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-late-start
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/etc/rc.d/qubes_update_check:4:# for this qube (qubesdb /qubes-service/qubes-update-check = 1; dom0 turns it on by default).
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/etc/rc.d/qubes_update_check:13:	[ "$(/usr/local/bin/qubesdb-read /qubes-service/qubes-update-check 2>/dev/null)" = 1 ]
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-late-start:23:	if [ $s = qubes_update_check ] && [ "$(/usr/local/bin/qubesdb-read /qubes-service/qubes-update-check 2>/dev/null)" != 1 ]; then
+[rc=0]
+$ git diff -U0 openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/etc/rc.d/qubes_update_check | grep -E "^[-+][^-+]"
+-# qubes_update_check (LAB, 2026-12-11): the periodic update check (5 min after boot, then every 2 days:
++# qubes_update_check (2026-12-11): the periodic update check (5 min after boot, then every 2 days:
+[rc=0]
+$ git diff -U0 openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-late-start | grep -E "^[-+][^-+]"
+-# qubes-late-start SERVICE... (LAB, 2026-12-11; 0.1.6): run by rc.d qubes_late. Waits until qubesdb answers
++# qubes-late-start SERVICE... (2026-12-11; 0.1.6): run by rc.d qubes_late. Waits until qubesdb answers
+[rc=0]
+
+### finding 5: the default for user calls through doas at drop 2
+$ git grep -n -E ON by default|0:1\|2:\*|0:0\) openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-user-calls-setup
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-user-calls-setup:8:# 0.1.6.20: ON by default: an absent service counts as on; only an explicit off (0) turns it off
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-user-calls-setup:53:	0:1|2:*) ;;
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/usr/local/libexec/qubes/qubes-user-calls-setup:54:	0:0) off "service qubes-user-doas off";;
+[rc=0]
+
+### finding 6: the net qube role at drop 2 (feature request, documents, the firewall agent's header)
+$ git grep -n qubes-firewall= openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/etc/qubes/post-install.d/10-qubes-agent-features.sh
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/etc/qubes/post-install.d/10-qubes-agent-features.sh:7:#   qubes-firewall=1 and supported-service.qubes-firewall / qubes-network when the netvm side is installed
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/etc/qubes/post-install.d/10-qubes-agent-features.sh:19:	fr qubes-firewall=1 supported-service.qubes-firewall=1 supported-service.qubes-network=1
+openbsd-drop2:openbsd/agent/qubes-vm-agent/files/etc/qubes/post-install.d/10-qubes-agent-features.sh:21:	fr qubes-firewall=0
+[rc=0]
+$ git grep -n -i -E network qube role|netvm role|qvm-firewall enforcement openbsd-drop2 -- docs/PARITY.md docs/TESTER-GUIDE.md README.md
+openbsd-drop2:docs/PARITY.md:13:| Network qube role | yes | yes | Not in drop 2 |
+openbsd-drop2:docs/PARITY.md:14:| qvm-firewall enforcement | yes | yes | Not in drop 2 |
+[rc=0]
+$ git show openbsd-drop2:openbsd/agent/qubes-vm-agent/files/usr/local/lib/qubes-agent/qubes-firewall-pf | sed -n 1,30p
+#!/usr/local/bin/python3
+"""qubes-firewall for an OpenBSD netvm. The FreeBSD port's pf backend (project 18,
+stage 4 step 3) with only the paths changed: pf's rule syntax used here is the same on both.
+
+Runs upstream's qubesagent/firewall.py (qubes-core-agent-linux release4.3, e1cf5585, unmodified): its
+FirewallWorker reads each client's rules from qubesdb, parses them, resolves host names, writes the
+results back to qubesdb and watches for changes. This file adds the pf backend in place of upstream's
+NftablesWorker. Each client gets the anchor qubes-firewall/<address> inside the ruleset that
+qubes-netvm-setup loads; its rules are quick, first match wins, as in upstream's chain.
+
+Started (and restarted if it dies) by qubes-xnb-net v3 when this qube is a netvm, unless the Qubes
+service qubes-firewall is explicitly off.
+
+v2 (branch net/ipv6, 2026-12-11): IPv6 clients. With the Qubes feature ipv6 a client has an IPv4 and
+an IPv6 address, and qubesd writes its rules under each (a dst4 rule only under the IPv4 one, a dst6 rule
+only under the IPv6 one). Rules under an IPv6 address go into their own anchor as inet6: icmp becomes icmp6,
+dst6 is the destination, dsthost is resolved for IPv6, drop answers with icmp6 admin-unr (upstream's
+nft "reject with icmpv6 type admin-prohibited"), dns uses the IPv6 nameservers in this netvm's resolv.conf
+(upstream's dns_addresses(6); with none, a dns rule under an IPv6 address matches nothing, as upstream). Before v2 the rules under an
+IPv6 address were skipped, so with the agent running an IPv6 client got nothing forwarded (fail closed,
+but no IPv6). Same change as the 2026-11-22 bench v2 (736615fa, never committed), written again here.
+"""
+import ipaddress
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, '/usr/local/lib/qubes-agent')
+from qubesagent.firewall import FirewallWorker, RuleParseError, RuleApplyError  # noqa: E402
+
+[rc=0]
+$ git diff --stat openbsd-drop1 openbsd-drop2 -- openbsd/agent/qubes-vm-agent/files/usr/local/lib/qubes-agent/qubes-firewall-pf openbsd/agent/qubes-vm-agent/files/usr/local/lib/qubes-agent/qubesagent/firewall.py openbsd/agent/qubes-vm-agent/files/usr/local/sbin/qubes-xnb-net openbsd/agent/qubes-vm-agent/files/usr/local/sbin/qubes-setup-network
+ .../usr/local/lib/qubes-agent/qubes-firewall-pf    | 173 +++++
+ .../local/lib/qubes-agent/qubesagent/firewall.py   | 702 +++++++++++++++++++++
+ .../files/usr/local/sbin/qubes-setup-network       | 176 ++++++
+ .../files/usr/local/sbin/qubes-xnb-net             | 329 ++++++++++
+ 4 files changed, 1380 insertions(+)
+[rc=0]
+
+### finding 7: the USB driver between the tags
+$ git diff --stat openbsd-drop1 openbsd-drop2 -- openbsd/kernel/qvhci openbsd/kernel-patches/0031-qvhci-usb-host-controller.patch
+[rc=0]
+$ git grep -n 0031 openbsd-drop2 -- openbsd/kernel-patches/SERIES
+openbsd-drop2:openbsd/kernel-patches/SERIES:57:   0001-0030 and 0038 are in git format, 0031-0033, 0036 and 0037 are plain diffs with a mail header added;
+openbsd-drop2:openbsd/kernel-patches/SERIES:62:patch (0031) takes: 104, the last cdevsw slot after this series; the kernel package installs it and
+openbsd-drop2:openbsd/kernel-patches/SERIES:79:| 0031 | qvhci(4): USB proxy host controller for qvm-usb |
+[rc=0]
+
+### finding 4: the repository file at drop 2, in the source and as the project's site serves it
+$ git grep -n -E ^(enabled|gpgcheck|baseurl)= openbsd-drop2 -- dom0/qubes-bsd-guests.repo
+openbsd-drop2:dom0/qubes-bsd-guests.repo:3:baseurl=https://nio692001.github.io/qubes-bsd-guests/templates/r4.3/
+openbsd-drop2:dom0/qubes-bsd-guests.repo:4:enabled=1
+openbsd-drop2:dom0/qubes-bsd-guests.repo:5:gpgcheck=1
+[rc=0]
+$ curl -fsS https://nio692001.github.io/qubes-bsd-guests/qubes-bsd-guests.repo | grep -n -E "^(enabled|gpgcheck|baseurl)="
+3:baseurl=https://nio692001.github.io/qubes-bsd-guests/templates/r4.3/
+4:enabled=1
+5:gpgcheck=1
+[rc=0]
+
+### the drop 2 release as GitHub lists it: publication time, assets, and the release notes in full
+$ curl -fsS https://api.github.com/repos/Nio692001/qubes-bsd-guests/releases/tags/openbsd-drop2 > /srv/openbsd-drop2-check/work/release-openbsd-drop2.json
+curl: (22) The requested URL returned error: 403
+[rc=22] the API refused (anonymous quota); reading the release feed instead
+$ curl -fsS https://github.com/Nio692001/qubes-bsd-guests/releases.atom > /srv/openbsd-drop2-check/work/releases.atom
+[rc=0]
+id: tag:github.com,2008:Repository/1495699355/openbsd-drop2
+updated: 2026-12-15T02:16:20Z
+title: OpenBSD 8.0 template, tester drop 2
+--- release notes (feed content, tags stripped) ---
+OpenBSD 8.0 template for Qubes OS 4.3: tester drop 2
+This is a test release of an OpenBSD 8.0 template for Qubes OS 4.3, made for people who signed up to test it.
+It is not part of Qubes OS and is not supported by the Qubes or OpenBSD projects. Use it on a machine where a broken
+qube costs you nothing.
+What you get:
+
+One template package, qubes-template-openbsd-8, with the Qubes agents, the GUI agent and X built in.
+The template runs in HVM mode on a stock Qubes 4.3 dom0. No dom0 changes are needed beyond adding this repository.
+The source of everything in the template that is not stock OpenBSD, as patches against pinned upstream versions
+(see docs/upstream.md and LICENSE-NOTES.md).
+
+Already on drop 1? In dom0: qvm-template upgrade openbsd-8, then restart your OpenBSD qubes. New testers: start with TESTER-GUIDE.md. How the template compares with a Linux qube: PARITY.md.
+Verify before you install
+The RPM and the repository metadata are signed with the release key:
+Fingerprint: 68A2907FEDF3499F11AC01172B878FCC2AE93423
+
+SHA256SUMS is signed with the same key. Check the fingerprint against the one posted in the forum thread before you
+import the key.
+Versions in this drop
+
+Part
+Version
+
+OpenBSD
+8.0, errata up to 035
+
+Xen kernel (bsd.xen, OpenBSD 8.0 GENERIC.MP with the Xen patch series)
+8.0.35.11
+
+Qubes VM agent
+0.1.6.20
+
+Qubes GUI agent
+0.1.0.12
+
+X
+OpenBSD 8.0 X sets (xbase, xfont, xserv, xshare)
+
+What changed since drop 1
+Thanks to the testers who reported the first four problems below in the forum thread.
+
+pkg_add -u in the template failed with connection errors (reported by a tester; also with Whonix or a VPN as the
+update path). Only the Qubes Update tool set the updates proxy; a shell in the template went direct and the template has
+no network. Now a login shell in the template (su -l) sets the proxy too. Fixed for the standard updates proxy; please
+tell us whether it works through Whonix or a VPN qube.
+qvm-copy failed for the normal user (reported by a tester): the user-level calls through doas were off unless
+switched on in dom0. They are now on by default in app qubes (not in templates or network qubes); qvm-service <qube> qubes-user-doas off switches them off.
+An xterm opened by itself, came back after closing, and appeared instead of the app when starting a halted qube from
+the menu (reported by a tester): a leftover test session. The session no longer opens a window.
+Firefox context menus opened shifted upward with an external monitor (reported by a tester): fix included in GUI
+agent 0.1.0.12 (after dom0 sends the monitor arrangement, the qube now refreshes its screen layout once, as a Linux qube
+does), not yet confirmed on the reporter's setup. If menus still shift, run xrandr once in the qube after it starts
+and tell us whether that helps.
+Security finding 1 (block devices from other qubes) is fixed in kernel 8.0.35.11: the disk driver keeps memory
+pages a departing disk's provider still holds until it lets go of them.
+Security finding 2 (firewall rules on network re-attach) is fixed in agent 0.1.6.20 (network qubes are still not a
+supported use of this template).
+Kernel 8.0.35.11 also passes disk trim (discard) to Qubes' virtual disks and keeps the kernel the qube was running as
+/bsd.xen.prev across updates.
+
+Versions: kernel 8.0.35.11, Qubes VM agent 0.1.6.20, Qubes GUI agent 0.1.0.12. Upgrade with qvm-template upgrade openbsd-8.
+Reporting problems
+Reply in the forum thread with: what you did, what you expected, what happened, and the output of
+qvm-features <qube> and qvm-prefs <qube> from dom0. Please don't post your own qube names or network details if you'd rather keep them private.
+--- end of release notes ---
+
+### the tester guide at drop 2: the lines about updates, errata and the X libraries
+$ git show openbsd-drop2:docs/TESTER-GUIDE.md | grep -n -i -E "syspatch|errata|update|X11|libraries"
+58:9. **Updates proxy:** in the template, `pkg_add -u` from a login shell (`su -l`) reaches the mirror through the updates proxy (the template itself has no netvm).
+61:## How updates work in this drop
+63:- **OpenBSD packages and errata** come from OpenBSD as usual: `syspatch` and `pkg_add -u` in the template. Run them from the
+64:  Qubes Update tool, or in the template's terminal from a login shell (`su -l`, then `pkg_add -u`): a login shell in the template
+65:  sets `http_proxy`/`https_proxy` to the Qubes updates proxy. Fixed in drop 2 for the standard updates proxy; if your template
+66:  updates through Whonix or a VPN qube, please tell us whether it works for you.
+67:- **The Qubes parts (agents, GUI agent, Xen kernel) and X** are updated only by a new template package:
+85:- **X and its libraries** are only updated with a new template package (they are OpenBSD's X sets, not packages).
+[rc=0]
+
+### finding 8: the agent package of the drop 2 source against the drop 2 image
+NOT RECOVERED /usr/local/lib/qubes-agent/qubesagent/__init__.py: 0 bytes in the source; listing: r/rrw-r--r-- 0 bytes
+agent package files of the drop 2 source: 53 identical to the image, 0 different, 1 not recovered
+the three scripts that differed from the source in drop 1:
+SAME /usr/local/sbin/qubes-setup-network (in the agent package of the drop 2 source)
+SAME /usr/local/lib/qubes-agent/qubesdb.py (in the agent package of the drop 2 source)
+SAME /usr/local/sbin/qubes-xnb-net (in the agent package of the drop 2 source)
+DROP2-03-END

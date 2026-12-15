@@ -1,0 +1,176 @@
+
+### download the four release assets
+$ curl -fsSL -o assets/SHA256SUMS https://github.com/Nio692001/qubes-bsd-guests/releases/download/openbsd-drop2/SHA256SUMS
+[rc=0]
+$ curl -fsSL -o assets/SHA256SUMS.asc https://github.com/Nio692001/qubes-bsd-guests/releases/download/openbsd-drop2/SHA256SUMS.asc
+[rc=0]
+$ curl -fsSL -o assets/RPM-GPG-KEY-qubes-bsd-guests https://github.com/Nio692001/qubes-bsd-guests/releases/download/openbsd-drop2/RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+$ curl -fsSL -o assets/qubes-template-openbsd-8-8.0.2-1.noarch.rpm https://github.com/Nio692001/qubes-bsd-guests/releases/download/openbsd-drop2/qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+[rc=0]
+$ ls -l SHA256SUMS SHA256SUMS.asc RPM-GPG-KEY-qubes-bsd-guests qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+-rw-r--r-- 1 root root 644032806 Dec 15 09:55 qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+-rw-r--r-- 1 root root       823 Dec 15 09:55 RPM-GPG-KEY-qubes-bsd-guests
+-rw-r--r-- 1 root root       196 Dec 15 09:55 SHA256SUMS
+-rw-r--r-- 1 root root       473 Dec 15 09:55 SHA256SUMS.asc
+[rc=0]
+$ sha256sum SHA256SUMS SHA256SUMS.asc RPM-GPG-KEY-qubes-bsd-guests qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+5db9180733e4d4989d8ee24049e4e82d67eef9f5964351bc654c2666c9d5681b  SHA256SUMS
+0ec861b94df11c899ee724b108c2fafb0298e7b9e69d584276abb51fe16cc13c  SHA256SUMS.asc
+af9eabcc2ec85b33bda5edf840c1b20d7054038446dbe72bae5ae7f366abee6f  RPM-GPG-KEY-qubes-bsd-guests
+c72c80da073f683843b7efb3fff7e4b983e866f044cc8b1d1918f95b1289fde8  qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+[rc=0]
+
+### release key: fingerprint against the one the project published
+$ gpg --batch --show-keys --with-subkey-fingerprints RPM-GPG-KEY-qubes-bsd-guests
+gpg: keybox '/srv/openbsd-drop2-check/work/gnupg/pubring.kbx' created
+pub   ed25519 2026-12-12 [C] [expires: 2028-12-11]
+      68A2907FEDF3499F11AC01172B878FCC2AE93423
+uid                      Qubes BSD and Redox guests release key
+sub   ed25519 2026-12-12 [S] [expires: 2027-12-12]
+      983BF3F363E1F669CF4A3BB3194A4118655619FB
+
+[rc=0]
+primary fingerprint in the file: 68A2907FEDF3499F11AC01172B878FCC2AE93423
+RELEASE KEY: fingerprint matches 68A2907FEDF3499F11AC01172B878FCC2AE93423
+$ gpg --batch --quiet --import RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+
+### checksum list: signature, then the signed text against the plain file
+$ gpg --batch --verify SHA256SUMS.asc
+gpg: Signature made Tue 15 Dec 2026 01:00:59 AM UTC
+gpg:                using EDDSA key 983BF3F363E1F669CF4A3BB3194A4118655619FB
+gpg: Good signature from "Qubes BSD and Redox guests release key" [unknown]
+gpg: WARNING: This key is not certified with a trusted signature!
+gpg:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 68A2 907F EDF3 499F 11AC  0117 2B87 8FCC 2AE9 3423
+     Subkey fingerprint: 983B F3F3 63E1 F669 CF4A  3BB3 194A 4118 6556 19FB
+gpg: WARNING: not a detached signature; file 'SHA256SUMS' was NOT verified!
+[rc=0]
+CHECKSUM LIST: the signed text equals SHA256SUMS
+$ cat SHA256SUMS
+c72c80da073f683843b7efb3fff7e4b983e866f044cc8b1d1918f95b1289fde8  qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+5a8045fef99c4502e455b7f79d50a7c5f4a95892722417fcad8762700fe7af49  repodata/repomd.xml
+[rc=0]
+
+### package hash against the checksum list
+$ sh -c grep ' qubes-template-openbsd-8-8.0.2-1.noarch.rpm$' SHA256SUMS | sha256sum -c -
+qubes-template-openbsd-8-8.0.2-1.noarch.rpm: OK
+[rc=0]
+
+### package signature, with the release key as the only key in an empty RPM database
+$ rpmkeys --dbpath /srv/openbsd-drop2-check/work/rpmdb --import RPM-GPG-KEY-qubes-bsd-guests
+[rc=0]
+$ rpmkeys --dbpath /srv/openbsd-drop2-check/work/rpmdb --define _pkgverify_level all --define _pkgverify_flags 0x0 --checksig -v qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+qubes-template-openbsd-8-8.0.2-1.noarch.rpm:
+    Header V4 EdDSA/SHA512 Signature, key ID 655619fb: OK
+    Header SHA256 digest: OK
+    Header SHA1 digest: OK
+    Payload SHA256 digest: OK
+    MD5 digest: OK
+[rc=0]
+
+### package header: name, version, build time, scriptlets, files
+$ rpm -qp --nosignature --qf NAME=%{NAME}\nVERSION=%{VERSION}\nRELEASE=%{RELEASE}\nBUILDTIME=%{BUILDTIME:date}\nBUILDHOST=%{BUILDHOST}\n qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+NAME=qubes-template-openbsd-8
+VERSION=8.0.2
+RELEASE=1
+BUILDTIME=Tue 15 Dec 2026 12:02:07 AM UTC
+BUILDHOST=localhost
+[rc=0]
+$ rpm -qp --nosignature --scripts qubes-template-openbsd-8-8.0.2-1.noarch.rpm | wc -l
+0
+$ rpm -qp --nosignature --qf [%{FILEMODES:perms} %{FILESIZES} %{FILENAMES}\n] qubes-template-openbsd-8-8.0.2-1.noarch.rpm
+drwxr-xr-x 0 /var/lib/qubes/vm-templates/openbsd-8
+-rw-r--r-- 0 /var/lib/qubes/vm-templates/openbsd-8/netvm-whitelisted-appmenus.list
+-rw-r--r-- 1073741824 /var/lib/qubes/vm-templates/openbsd-8/root.img.part.00
+-rw-r--r-- 471975936 /var/lib/qubes/vm-templates/openbsd-8/root.img.part.01
+-rw-r--r-- 37 /var/lib/qubes/vm-templates/openbsd-8/template.conf
+-rw-r--r-- 14 /var/lib/qubes/vm-templates/openbsd-8/vm-whitelisted-appmenus.list
+-rw-r--r-- 14 /var/lib/qubes/vm-templates/openbsd-8/whitelisted-appmenus.list
+[rc=0]
+
+### unpack the package and put the root image together
+$ rpm2cpio ../assets/qubes-template-openbsd-8-8.0.2-1.noarch.rpm | cpio -idm --quiet --no-absolute-filenames
+[rc=0]
+$ find var/lib/qubes/vm-templates/openbsd-8 -type f -printf %s %p\n
+37 var/lib/qubes/vm-templates/openbsd-8/template.conf
+14 var/lib/qubes/vm-templates/openbsd-8/whitelisted-appmenus.list
+14 var/lib/qubes/vm-templates/openbsd-8/vm-whitelisted-appmenus.list
+1073741824 var/lib/qubes/vm-templates/openbsd-8/root.img.part.00
+0 var/lib/qubes/vm-templates/openbsd-8/netvm-whitelisted-appmenus.list
+471975936 var/lib/qubes/vm-templates/openbsd-8/root.img.part.01
+[rc=0]
+--- template.conf ---
+virt-mode=hvm
+kernel=
+qrexec=1
+gui=1
+--- end ---
+--- whitelisted-appmenus.list ---
+xterm.desktop
+--- end ---
+--- vm-whitelisted-appmenus.list ---
+xterm.desktop
+--- end ---
+--- netvm-whitelisted-appmenus.list ---
+--- end ---
+$ cat var/lib/qubes/vm-templates/openbsd-8/root.img.part.* | tar -xSf - -C ../img
+[rc=0]
+$ ls -ls img
+total 1509464
+1509464 -rw-r--r-- 1 ubuntu ubuntu 6442450944 Dec 15 00:01 root.img
+[rc=0]
+$ sha256sum /srv/openbsd-drop2-check/work/img/root.img
+6239d2b99e6a1446dc858b52eef170ad87c926ff499da58d80579038ee7fd406  /srv/openbsd-drop2-check/work/img/root.img
+[rc=0]
+
+### partitions and the root file system
+$ mmls /srv/openbsd-drop2-check/work/img/root.img
+DOS Partition Table
+Offset Sector: 0
+Units are in 512-byte sectors
+
+      Slot      Start        End          Length       Description
+000:  Meta      0000000000   0000000000   0000000001   Primary Table (#0)
+001:  -------   0000000000   0000000063   0000000064   Unallocated
+002:  000:000   0000000064   0000532543   0000532480   EFI File System (0xef)
+003:  000:003   0000532544   0012582911   0012050368   OpenBSD (0xa6)
+[rc=0]
+OpenBSD slice starts at sector 532544
+$ mmls -t bsd -o 532544 /srv/openbsd-drop2-check/work/img/root.img
+BSD Disk Label
+Offset Sector: 532544
+Units are in 512-byte sectors
+
+      Slot      Start        End          Length       Description
+000:  002       0000000000   0012582911   0012582912   Unused (0x00)
+001:  Meta      0000000001   0000000001   0000000001   Partition Table
+002:  008       0000000064   0000532543   0000532480   MSDOS (0x08)
+003:  000       0000532544   0011534335   0011001792   4.2BSD (0x07)
+004:  001       0011534336   0012582911   0001048576   Swap (0x01)
+[rc=0]
+root file system starts at sector 532544
+$ fsstat -o 532544 img/root.img | head -12
+FILE SYSTEM INFORMATION
+--------------------------------------------
+File System Type: UFS 2
+Last Written: 2026-12-14 23:54:47 (UTC)
+Last Mount Point: /build/rel1/img/mnt
+Volume Name: 
+System UID: 0
+
+METADATA INFORMATION
+--------------------------------------------
+Inode Range: 0 - 699840
+Root Directory: 2
+
+### file listing and recovery (The Sleuth Kit), without mounting
+$ fls -r -m / -o 532544 img/root.img > body.txt
+[rc=0]
+body.txt: 18268 entries, fls.err: 0 bytes
+$ tsk_recover -a -o 532544 img/root.img root > tsk_recover.log
+[rc=0]
+Files Recovered: 15699
+regular files recovered under root/: 15699
+DROP2-01-END

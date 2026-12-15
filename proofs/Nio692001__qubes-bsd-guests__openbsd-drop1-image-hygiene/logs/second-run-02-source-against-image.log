@@ -1,0 +1,60 @@
+=== image vs repo diffs for qubes-setup-network, qubesdb.py, qubes-xnb-net ===
+$ ssh lab-host 'cat ./work/qubes-bsd-guests/openbsd/agent/base/qubes-setup-network' | diff -u - ./work/bins/img-qubes-setup-network || true
+--- -	2026-12-14 13:41:27.604887006 +0000
++++ ./work/bins/img-qubes-setup-network	2026-12-14 13:33:39.692613098 +0000
+@@ -1,10 +1,10 @@
+ #!/bin/sh
+ # qubes-setup-network (LAB): the client part of Qubes' setup-ip for OpenBSD. Sets the uplink xnf0 from
+ # qubesdb: address, a host route and a permanent ARP entry for the gateway (the netvm side of a Qubes vif
+-# is always FE-FF-FF-FF-FF-FF), the default route and /etc/resolv.conf. Honours the Qubes services
++# is always fe:ff:ff:ff:ff:ff), the default route and /etc/resolv.conf. Honours the Qubes services
+ # disable-default-route and disable-dns-server, as upstream. IPv4 only.
+ PATH=/sbin:/usr/sbin:/bin:/usr/bin
+-QDB=/root/qa/bin/qubesdb-read
++QDB=/usr/local/bin/qubesdb-read
+ q() { $QDB "$1" 2>/dev/null; }
+ IF=xnf0
+ ifconfig "$IF" > /dev/null 2>&1 || { logger -t qubes-setup-network "no $IF: no netvm"; exit 0; }
+[rc=0]
+$ ssh lab-host 'cat ./work/qubes-bsd-guests/openbsd/agent/base/qubesdb.py' | diff -u - ./work/bins/img-qubesdb.py || true
+--- -	2026-12-14 13:41:29.772419725 +0000
++++ ./work/bins/img-qubesdb.py	2026-12-14 13:33:39.726612415 +0000
+@@ -1,13 +1,13 @@
+ """Stand-in for the qubesdb Python module (C extension in qubes-core-qubesdb/python), for OpenBSD
+ (lab, project 19; from the FreeBSD stand-in of project 18, stage 4 step 3). Uses the qubesdb command-line client
+-of the OpenBSD lab build (/root/qa/bin)
++of the OpenBSD lab build (/usr/local/bin)
+ and covers what upstream's qubesagent/firewall.py uses: read, multiread, list, write, rm, watch,
+ read_watch. Values come back as bytes and paths as str, as from the C module."""
+ import errno
+ import select
+ import subprocess
+ 
+-B = '/root/qa/bin/'
++B = '/usr/local/bin/'
+ 
+ 
+ class Error(Exception):
+[rc=0]
+$ ssh lab-host 'cat ./work/qubes-bsd-guests/openbsd/agent/base/qubes-xnb-net' | diff -u - ./work/bins/img-qubes-xnb-net || true
+--- -	2026-12-14 13:41:31.937331449 +0000
++++ ./work/bins/img-qubes-xnb-net	2026-12-14 13:33:39.759611752 +0000
+@@ -6,7 +6,7 @@
+ #    with the Qubes feature ipv6, an IPv6 one), group qubes_vif, anti-spoofing (only the client's own
+ #    addresses on its vif). OpenBSD refuses the same IPv4 address on two interfaces, and a route through an
+ #    interface needs an address on it, so each xnbN gets its own 169.254.x.y/32 (never used by clients: they
+-#    send to the gateway's MAC, FE-FF-FF-FF-FF-FF). Since v6 each xnbN also answers ARP for the gateway
++#    send to the gateway's MAC fe:ff:ff:ff:ff:ff). Since v6 each xnbN also answers ARP for the gateway
+ #    address (a proxy-ARP entry added by xnb-proxyarp), as upstream's proxy_arp on the vif: before v6 only
+ #    clients that pin the gateway's MAC, as Qubes' Linux setup-ip does, had a network.
+ #    IPv6: OpenBSD creates a neighbour entry only for an on-link address, and a client's /128 is
+@@ -35,7 +35,7 @@
+ #  - the backend's "ip" key holds both addresses when ipv6 is on: v4 took the whole key as one address.
+ # v6 (lab, bench pass 2, 2026-11-22): ARP for the gateway on each xnbN (OpenBSD's arp(8) 'pub' puts
+ #  the entry on the uplink, which holds the gateway address, so it never answers on an xnb).
+-# v6.1 (review, 2026-11-23): finding 5, a client's addresses from the backend's "ip" key
++# v6.1 (review guest-bsd-review-bd24, 2026-11-23): finding 5, a client's addresses from the backend's "ip" key
+ #  are used only if they look like one IPv4 and one IPv6 address (else the client is skipped and logged);
+ #  finding 7, the ruleset header names this version, and a missing xnb-proxyarp is logged once at start.
+ # Exits after about a minute if this qube is not a netvm.
+[rc=0]

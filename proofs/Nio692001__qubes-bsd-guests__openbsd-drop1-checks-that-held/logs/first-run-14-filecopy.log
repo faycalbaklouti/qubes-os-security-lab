@@ -1,0 +1,185 @@
+
+### policy for the test pair only
+$ cat /etc/qubes/policy.d/20-test.policy
+qubes.Filecopy * linux-test obsd-test allow
+[rc=0]
+
+### normal copy from the Linux qube (guide check 4, other direction)
+$ qvm-run -p linux-test rm -rf tree1; mkdir -p tree1/dir && echo hello > tree1/plain.txt && cp /bin/true tree1/suid-bin && chmod 4755 tree1/suid-bin && ln -s plain.txt tree1/rel-link && ln -s /etc/passwd tree1/abs-link && echo inner > tree1/dir/inner && ls -laR tree1
+tree1:
+total 48
+drwxr-xr-x.  3 user user  4096 Dec 14 11:59 .
+drwx------. 15 user user  4096 Dec 14 11:59 ..
+lrwxrwxrwx.  1 user user    11 Dec 14 11:59 abs-link -> /etc/passwd
+drwxr-xr-x.  2 user user  4096 Dec 14 11:59 dir
+-rw-r--r--.  1 user user     6 Dec 14 11:59 plain.txt
+lrwxrwxrwx.  1 user user     9 Dec 14 11:59 rel-link -> plain.txt
+-rwsr-xr-x.  1 user user 32304 Dec 14 11:59 suid-bin
+
+tree1/dir:
+total 12
+drwxr-xr-x. 2 user user 4096 Dec 14 11:59 .
+drwxr-xr-x. 3 user user 4096 Dec 14 11:59 ..
+-rw-r--r--. 1 user user    6 Dec 14 11:59 inner
+[rc=0]
+$ qvm-run -p linux-test qrexec-client-vm obsd-test qubes.Filecopy /usr/lib/qubes/qfile-agent tree1; echo sender-rc=$?
+qfile-agent: Fatal error: Cannot verify that link at "/etc/passwd" would not be broken by copy (error type: Link has been severed)
+sender-rc=96
+[rc=0]
+$ qvm-run -p obsd-test ls -laR ~/QubesIncoming; mount | grep -E " /rw |on / "; cat ~/QubesIncoming/linux-test/tree1/plain.txt
+/home/user/QubesIncoming:
+total 12
+drwx------  3 user  user  512 Dec 14 11:59 .
+drwxr-xr-x  4 user  user  512 Dec 14 11:59 ..
+drwx------  3 user  user  512 Dec 14 11:59 linux-test
+
+/home/user/QubesIncoming/linux-test:
+total 12
+drwx------  3 user  user  512 Dec 14 11:59 .
+drwx------  3 user  user  512 Dec 14 11:59 ..
+drwx------  2 user  user  512 Dec 14 11:59 tree1
+
+/home/user/QubesIncoming/linux-test/tree1:
+total 8
+drwx------  2 user  user  512 Dec 14 11:59 .
+drwx------  3 user  user  512 Dec 14 11:59 ..
+/dev/sd0a on / type ffs (local)
+/dev/sd1a on /rw type ffs (local, nodev, nosuid)
+cat: /home/user/QubesIncoming/linux-test/tree1/plain.txt: No such file or directory
+[rc=1]
+
+### receiver process state during a transfer (sender pauses for 20 s in the middle of a file)
+[rc=0]
+$ qvm-run -p -u root obsd-test ps -axo pid,ppid,user,ruser,svuid,command | grep -E "[q]file-unpacker|PID"; for p in $(pgrep qfile-unpacker); do echo "--- fstat -p $p"; fstat -p $p | grep -E " (wd|root|text) |USER"; done; ls -di /rw/home/user/QubesIncoming/linux-test; ls -la /rw/home/user/QubesIncoming/linux-test
+  PID  PPID USER     RUSER    SVUID COMMAND
+ 6836 43234 root     user         0 /usr/local/libexec/qubes/qfile-unpacker
+42250  6836 user     user      1000 /usr/local/libexec/qubes/qfile-unpacker
+  488 44022 root     root         0 grep -E [q]file-unpacker|PID
+--- fstat -p 42250
+USER     CMD          PID   FD MOUNT        INUM  MODE          R/W    SZ|DV
+user     qfile-unpacker 42250 text /          311072  -r-sr-xr-x      r    75744
+user     qfile-unpacker 42250   wd /rw        207371  drwx------      r      512
+user     qfile-unpacker 42250 root /rw        207371  drwx------      r      512
+--- fstat -p 6836
+USER     CMD          PID   FD MOUNT        INUM  MODE          R/W    SZ|DV
+root     qfile-unpacker  6836 text /          311072  -r-sr-xr-x      r    75744
+root     qfile-unpacker  6836   wd /rw        207371  drwx------      r      512
+207371 /rw/home/user/QubesIncoming/linux-test
+total 16
+drwx------  3 user  user  512 Dec 14 11:59 .
+drwx------  3 user  user  512 Dec 14 11:59 ..
+----------  1 user  user    5 Dec 14 11:59 t-hold.bin
+drwx------  2 user  user  512 Dec 14 11:59 tree1
+[rc=0]
+case=hold receiver status code=0
+sender-rc=0
+
+### refusals the receiver must give (upstream unpacker behaviour)
+$ (in linux-test) qrexec-client-vm obsd-test qubes.Filecopy python3 craft.py parent
+case=parent receiver status code=84
+sender-rc=84
+$ (in linux-test) qrexec-client-vm obsd-test qubes.Filecopy python3 craft.py absolute
+case=absolute receiver status code=84
+sender-rc=84
+$ (in linux-test) qrexec-client-vm obsd-test qubes.Filecopy python3 craft.py through-link
+case=through-link receiver status code=67
+sender-rc=96
+$ qvm-run -p -u root obsd-test ls -la /rw/home/user/QubesIncoming/ /rw/home/user/QubesIncoming/linux-test/; ls -la /rw/home/user/t-escape /rw/home/user/QubesIncoming/t-escape /tmp/t-absolute /etc/t-through 2>&1; tail -n 12 /var/log/messages | grep -i -E "qubes|qfile" 
+/rw/home/user/QubesIncoming/:
+total 12
+drwx------  3 user  user  512 Dec 14 11:59 .
+drwxr-xr-x  4 user  user  512 Dec 14 11:59 ..
+drwx------  3 user  user  512 Dec 14 11:59 linux-test
+
+/rw/home/user/QubesIncoming/linux-test/:
+total 16
+drwx------  3 user  user  512 Dec 14 11:59 .
+drwx------  3 user  user  512 Dec 14 11:59 ..
+-rw-r--r--  1 user  user   10 Jan  1  1970 t-hold.bin
+drwx------  2 user  user  512 Dec 14 11:59 tree1
+ls: /etc/t-through: No such file or directory
+ls: /rw/home/user/QubesIncoming/t-escape: No such file or directory
+ls: /rw/home/user/t-escape: No such file or directory
+ls: /tmp/t-absolute: No such file or directory
+Dec 14 11:54:39 openbsd-8 qubes-rw-setup: formatted and mounted sd1 on /rw
+Dec 14 11:54:40 openbsd-8 qubes-user-calls: off (service qubes-user-doas not on)
+Dec 14 11:54:44 openbsd-8 qubes-setup-network: xnf0 10.137.0.27/255.255.255.255 gateway 10.137.0.25 dns 10.139.1.1 10.139.1.2
+Dec 14 11:54:46 openbsd-8 qubes-icon-sender: doas rc 1, sender rc 143, stderr: doas: doas is not enabled, /etc/doas.conf: No such file or directory 
+Dec 14 11:54:46 openbsd-8 qubes-icon-sender: connection ended after <5 s (rc 1), try 1 of 5
+Dec 14 11:54:49 openbsd-8 qubes-keymap: display :0: setxkbmap -layout us -option failed
+Dec 14 11:55:58 openbsd-8 qubes-xnb-net: no /qubes-netvm-gateway: not a netvm
+Dec 14 11:57:28 openbsd-8 qubes.VMShell+-dom0: doas: doas is not enabled, /etc/doas.conf: No such file or directory
+Dec 14 11:57:35 openbsd-8 qubes.VMShell+-dom0: /bin/ksh: <stdin>[1]: syntax error: `;' unexpected
+Dec 14 11:59:33 openbsd-8 qubes.VMShell+-dom0: cat: /home/user/QubesIncoming/linux-test/tree1/plain.txt: No such file or directory
+[rc=0]
+
+### a second qube that has no policy line is refused by dom0 (default policy asks; no GUI answer here)
+$ qvm-run -p test-net echo x > nopolicy.txt; timeout 20 qrexec-client-vm obsd-test qubes.Filecopy /usr/lib/qubes/qfile-agent nopolicy.txt; echo sender-rc=$?
+sender-rc=124
+[rc=0]
+
+### services other qubes could ask for that this template does not have
+$ (in linux-test) qrexec-client-vm obsd-test qubes.OpenInVM
+sender-rc=127
+$ (in linux-test) qrexec-client-vm obsd-test qubes.OpenURL
+sender-rc=127
+$ rm -f /etc/qubes/policy.d/20-test.policy
+[rc=0]
+B3-RESULT done
+
+### normal copy again (the first tree held a link to /etc/passwd, which the Linux sender itself refuses to send)
+$ cat /proc/sys/kernel/random/boot_id
+<redacted>
+[rc=0]
+$ date -u
+Mon Dec 14 12:01:20 PM UTC 2026
+[rc=0]
+$ qvm-run -p linux-test rm -rf tree2; mkdir -p tree2/dir && echo hello > tree2/plain.txt && cp /bin/true tree2/suid-bin && chmod 4755 tree2/suid-bin && ln -s plain.txt tree2/rel-link && echo inner > tree2/dir/inner && ls -la tree2
+total 48
+drwxr-xr-x.  3 user user  4096 Dec 14 12:01 .
+drwx------. 16 user user  4096 Dec 14 12:01 ..
+drwxr-xr-x.  2 user user  4096 Dec 14 12:01 dir
+-rw-r--r--.  1 user user     6 Dec 14 12:01 plain.txt
+lrwxrwxrwx.  1 user user     9 Dec 14 12:01 rel-link -> plain.txt
+-rwsr-xr-x.  1 user user 32304 Dec 14 12:01 suid-bin
+[rc=0]
+$ qvm-run -p linux-test qrexec-client-vm obsd-test qubes.Filecopy /usr/lib/qubes/qfile-agent tree2; echo sender-rc=$?
+sender-rc=0
+[rc=0]
+$ qvm-run -p obsd-test ls -laR ~/QubesIncoming/linux-test/tree2; cat ~/QubesIncoming/linux-test/tree2/plain.txt; mount | grep " /rw "
+/home/user/QubesIncoming/linux-test/tree2:
+total 80
+drwxr-xr-x  3 user  user    512 Dec 14 12:01 .
+drwx------  4 user  user    512 Dec 14 12:01 ..
+drwxr-xr-x  2 user  user    512 Dec 14 12:01 dir
+-rw-r--r--  1 user  user      6 Dec 14 12:01 plain.txt
+lrwxr-xr-x  1 user  user      9 Dec 14 12:01 rel-link -> plain.txt
+-rwsr-xr-x  1 user  user  32304 Dec 14 12:01 suid-bin
+
+/home/user/QubesIncoming/linux-test/tree2/dir:
+total 12
+drwxr-xr-x  2 user  user  512 Dec 14 12:01 .
+drwxr-xr-x  3 user  user  512 Dec 14 12:01 ..
+-rw-r--r--  1 user  user    6 Dec 14 12:01 inner
+hello
+/dev/sd1a on /rw type ffs (local, nodev, nosuid)
+[rc=0]
+
+### the same tree a second time is refused (files are created with O_EXCL)
+$ qvm-run -p linux-test qrexec-client-vm obsd-test qubes.Filecopy /usr/lib/qubes/qfile-agent tree2; echo sender-rc=$?
+qfile-agent: Fatal error: A file named "tree2/rel-link" already exists in QubesIncoming dir (error type: File exists)
+sender-rc=17
+[rc=0]
+
+### the user's own qvm-copy from the OpenBSD qube (guide check 4), as shipped
+$ qvm-run -p obsd-test echo from-openbsd > ~/note.txt; qvm-copy --without-progress ~/note.txt; echo "qvm-copy rc=$?"
+doas: doas is not enabled, /etc/doas.conf: No such file or directory
+EOF
+qvm-copy rc=1
+[rc=0]
+$ qvm-run -p linux-test ls -la ~/QubesIncoming/ 2>&1 | head
+ls: cannot access '/home/user/QubesIncoming/': No such file or directory
+[rc=0]
+$ rm -f /etc/qubes/policy.d/20-test.policy
+[rc=0]
+B3b-RESULT done
