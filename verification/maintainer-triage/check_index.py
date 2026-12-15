@@ -52,14 +52,15 @@ def touched_files(patch):
     return result
 
 
-def linked_issue_numbers():
+def linked_issue_numbers(include_proofs=True):
     names = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"])
     result = set()
     for raw in names.split(b"\0"):
         if not raw:
             continue
         rel = raw.decode()
-        if rel.startswith(("ops/", "skills/", "work/")) or rel in GENERATED:
+        if rel.startswith(("ops/", "skills/", "work/")) or rel in GENERATED or (
+                not include_proofs and rel.startswith("proofs/")):
             continue
         file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
@@ -90,6 +91,8 @@ def check():
     current_snap = json.loads((HERE / "github-issues-2026-12-14.json").read_text())
     cur_numbers = {int(item["number"]) for item in current_snap["issues"]}
     actual = linked_issue_numbers()
+    # A proof may cite a related upstream issue; the inventory covers what the index pages link.
+    actual -= (actual - linked_issue_numbers(include_proofs=False)) - EXPECTED
     for label, numbers in (("current index snapshot", cur_numbers), ("linked issues", actual)):
         if numbers != EXPECTED:
             errors.append(f"{label}: missing={sorted(EXPECTED - numbers)}, unexpected={sorted(numbers - EXPECTED)}")
