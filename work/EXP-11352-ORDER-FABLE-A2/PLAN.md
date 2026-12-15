@@ -226,3 +226,14 @@ no side in the docs discussion (D4.5; clear-human-communication s. 6).
 
 Choice, pending round A2-1: KS. Round A2-1 reviews this choice with the draft. Round A2-2 reviews the exact bytes
 to post, with the proof link filled, as the item's condition 2 requires.
+
+## Decision after round A2-1 (21:58 UTC)
+
+Both valid critics, GPT 6.3 Astra and Gemini 4 Neon, chose KS and kept N and K. Gemini 4 Carbon timed out. Choice:
+KS. The text changes are answered point by point in COUNCIL/EXP-11352-ORDER-FABLE-A2/round-1/RESPONSES.md. The
+corrections come first, then the failed start as behaviour, with one sentence saying I injected the failure. The
+reply says why a qube can start during its firewall qube's boot, credits only the stop by hand to the issue and
+names the restart apart. The fold holds the run details, the crash and kill result, the restart result, the second
+machine, the IPv6 state check and the untested system shutdown. The reply already carries the published README
+permalink (43e92464), so round A2-2 reviews the exact bytes to post. The judge holds if any comment follows
+7739812232, if a pinned comment body changed, or if the issue is closed or locked.

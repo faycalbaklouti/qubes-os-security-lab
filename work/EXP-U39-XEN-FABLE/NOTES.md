@@ -38,3 +38,12 @@ guide read: xen 2026-12-15T14:55:25Z
 
 skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-15T21:12:50Z (session 12, Claude Opus 5.5 as writer while Fable 5.2 is constrained)
 guide read: xen 2026-12-15T21:12:50Z
+
+## Progress (session 12, 21:08 UTC onward)
+
+- On resume: aws3 and aws4 don't answer on SSH or ping from aws2, the lab host or e2e1 (from 21:08 UTC), so lab u39xf on aws3 can't be reached or removed. Its last logged state (17:07 UTC): the locked sequence had staged the shipped hypervisor and was rebooting; the stub domain images were restored at 15:35 (rpm -V clean). The 08 single-change run had finished: no crash in 1,200 s, toggles=18937, host and qube answered, driver rebound.
+- Duplicate search repeated at 21:15 UTC (CLASSIFY.md): no match. New: XSA-552 (unrelated), msg01164 (our answer to Stefano), staging/master at 63ff34b475b8 with no change to the cited files. Jan's November locking series fixes none of the three.
+- Fixes found while checking claims: the -ENODATA path came with beb54596cfda (2020, XSA-337), not 4245d331e0e7; for 02 the logic, not the code, is the same across branches; upstream libxl also skips the unplug request on a forced detach from a guest with a stub domain (09 step 2 corrected). The 08 crash times are when the harness saw the crash.
+- Subjects now end with the [kind:priority] tag (checker FAIL otherwise; PLAN.md last section).
+- Proof READMEs got a Code history section; work/check-qubes-patches.sh checks the 80 Qubes patches against the cited files (none touches them).
+- Council: mail-08 round 2 (3 valid, blocking, answered), mail-02 round 3 (2 valid, blocking, answered), mail-09 round 3 (3 valid, blocking on the route plus one fixed point, answered). Rounds 08 r3, 02 r4, 09 r4 started 21:55 UTC with council-context-mail-r4.md.

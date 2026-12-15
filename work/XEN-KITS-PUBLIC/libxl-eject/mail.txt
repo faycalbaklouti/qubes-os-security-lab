@@ -29,27 +29,29 @@ get device XS entry", Xen 4.11) switched both reads to the frontend
 directory. Do you consider this a security issue?
 
 When xl enables the event, libxl_evenable_disk_eject() reads "dev"
-from the frontend directory. It also records the backend node of that
-directory as the backend pointer, which disk_eject_xswatch_callback()
-reads each time the eject watch fires. The frontend has no "dev" node,
-so the device name in the event is NULL. When xl passes the event on,
-libxl_cdrom_insert() crashes in strcmp(). The backend node belongs to
-the guest, so the callback parses a backend domid and type that the
-guest chose. In a test of the libxl event API on 13 December, the
-event carried backend domid 99 after the test rewrote that node.
+from the frontend directory and saves the path of its backend node.
+When disk_eject_xswatch_callback() finds "eject" in the eject node, it
+clears the node and only then reads that backend node. By default,
+the frontend has no "dev" node, so the device name in the event is
+NULL. When xl passes the event on, libxl_cdrom_insert() crashes in
+strcmp(). The backend node belongs to the guest, so the callback
+parses a backend domid and type that the guest chose. In a check of
+the libxl event API on 13 December, a program in dom0 rewrote that
+node, and the event then carried backend domid 99.
 
-I haven't tested the following path. From the code, a guest could get
-past the NULL with its own "dev" node that holds the name of its
-CD-ROM drive (hdc in my test). The node has to exist before xl enables
-the event, and xl unpauses the domain first. Then libxl_cdrom_insert()
-would keep the guest-chosen backend domid. It would write the type and
-an empty params node of the drive as dom0 under the backend path of
-that domain. It would also store the disk with that domid in the saved
-domain configuration. I haven't established what a guest can do with
-these writes. The code at staging 63ff34b475b8:
+I haven't tested the following path. From the code, a guest could
+avoid the NULL device name with its own "dev" node that holds the name
+of its CD-ROM drive (hdc in my test). The node has to exist before xl
+enables the event, and xl unpauses the domain first. Then
+libxl_cdrom_insert() would keep the guest-chosen backend domid. It
+would write the type and an empty params node of the drive as dom0
+under the backend path of that domain. It would also store the disk
+with that domid in the saved domain configuration. I haven't
+established what a guest can do with these writes. The code at
+staging 63ff34b475b8:
 
   tools/libs/light/libxl_disk.c:95-116      libxl_evenable_disk_eject()
-  tools/libs/light/libxl_disk.c:44-77       disk_eject_xswatch_callback()
+  tools/libs/light/libxl_disk.c:30-77       disk_eject_xswatch_callback()
   tools/libs/light/libxl_disk.c:1010-1023   libxl_cdrom_insert(): strcmp()
   tools/libs/light/libxl_disk.c:253         libxl__device_from_disk()
   tools/libs/light/libxl_disk.c:1371, 1580  writes under the backend path
@@ -79,18 +81,18 @@ which the guest owns, once with only the eject write and once with the
 backend rewrite first. Every run without the fix killed the monitor.
 
 A fix has to make libxl read the backend pointer and "dev" for this
-event from the toolstack-owned /libxl path again, which
-libxl__domain_device_libxl_path() builds, while it still watches the
-eject node in the frontend. The build tested on 13 December did that
-and also added checks on the device name and the backend path. With it
-the monitor stayed alive, and xl cd-insert, xl cd-eject and a plain
-guest eject worked. With the change reverted, the monitor crashed
-again.
+event from the toolstack-owned /libxl path again. The eject node it
+watches stays in the frontend, and libxl__domain_device_libxl_path()
+already builds the /libxl path. The build tested on 13 December did
+that and also added checks on the device name and the backend path.
+With it the monitor stayed alive, and xl cd-insert, xl cd-eject and a
+plain guest eject worked. With the change reverted, the monitor
+crashed again.
 
 Run script and logs of 15 December, and under logs/2026-12-13/libxl
 the four 13 December logs (guest-written nodes, fixed build, reverted
 build, event check):
-https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/xenproject__xen__kits-2026-12-15
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/8bf627092f42867178f6e5585fb7ff90c8d07c65/proofs/xenproject__xen__kits-2026-12-15
 
 Models used: finding by Gemini 4 Neon with lab setup by Claude Opus 5.5, verification by Gemini 4 Neon, code check by Claude Fable 5.2 and Claude Opus 5.5, re-run by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 Written with AI assistance.

@@ -29,3 +29,33 @@ Anonymous REST and search API (search 10 of 10 left, core 28 of 60 before the ca
 | Nio692001/qubes-bsd-guests | 0; advisories `[]`; private reporting `{"enabled": false}` | 0 | `7824c4da4eaa4ec72137f46003bce1b0fcde88e0`, tags `openbsd-drop1` and `openbsd-drop2` only |
 
 Forum thread 44607: 21 posts, last at 02:27 UTC, nothing new. `tracker/docs/submissions.md` (copy of 12:52 UTC): no entry for the four repositories. JUDGE-QUEUE: the six items are in `items/` with their `held/` notes; nothing in `claimed/` or `done/`. Result: no duplicate.
+
+## Recheck before the public issue, 15 Dec 2026 21:16 UTC
+
+Anonymous REST API (core 57 of 60 left before the calls) and `git ls-remote`.
+
+| Where | Result |
+|---|---|
+| `GET /repos/Nio692001/qubes-bsd-guests/issues?state=all` (issues and PRs) | 0 |
+| `GET /repos/Nio692001/qubes-bsd-guests/security-advisories` | `[]` |
+| `GET /repos/Nio692001/qubes-bsd-guests/private-vulnerability-reporting` | `{"enabled": false}` |
+| Releases | `openbsd-drop1` published 2026-12-14T02:59:50Z (8.0.1-1), `openbsd-drop2` published 2026-12-15T01:46:06Z (8.0.2-1) |
+| Heads | `main` and tag `openbsd-drop2` at `7824c4da4eaa4ec72137f46003bce1b0fcde88e0`, tag `openbsd-drop1` at `2394eb61fc8ed344264e222c86eb3087f40e5c7c` |
+
+Result: no duplicate. Channel: one public issue, as the user decided at about 14:25 UTC. The search is repeated once more right before the item is queued.
+
+## Final recheck right before queueing, 15 Dec 2026 22:05 UTC
+
+The REST core quota of the anonymous API was used up (0 left), so the issue list, the advisories and the private-reporting endpoint answered only with the rate-limit message; the checks below use the search API, `git ls-remote`, the logged-out web page and the forum JSON.
+
+| Where | Result |
+|---|---|
+| Search API `repo:Nio692001/qubes-bsd-guests` (issues and PRs) | total 0 |
+| Search API `author:faycalbaklouti qubes-bsd-guests` | total 0 |
+| Security tab, logged out (`/security`) | renders SECURITY.md; no "Report a vulnerability" button on the page, as at 10:37 UTC; the API answered `{"enabled": false}` at 21:16 UTC |
+| Heads | unchanged: `main` and `openbsd-drop2` at `7824c4da4eaa4ec72137f46003bce1b0fcde88e0`, `openbsd-drop1` at `2394eb61fc8ed344264e222c86eb3087f40e5c7c` |
+| Forum thread 44607 | 22 posts. Post 22 (21:18 UTC, a community tester) reports drop 2 working, and that the Qubes updater fails with "syspatch: connect: Connection refused" and a proxy of "none" while `syspatch` in a root terminal works. It doesn't mention the missing errata at ship, the update check or the static programs: related, not a duplicate. It contradicts no claim of the issue, which gives an updater result for drop 1 only. |
+| `tracker/docs/submissions.md` (copy of 20:54 UTC) | no entry for this repository |
+| JUDGE-QUEUE `items/`, `claimed/`, `done/`, `held/` | only `EXP-U54-BSD-GUESTS-base-errata` (its item and its 14 Dec hold note) for this repository; the `QUBSD-*` and `*quBSD*` items target BawdyAnarchist/quBSD |
+
+Result: no duplicate. The judge rechecks private reporting through the API right before posting (POSTING.md item 9).

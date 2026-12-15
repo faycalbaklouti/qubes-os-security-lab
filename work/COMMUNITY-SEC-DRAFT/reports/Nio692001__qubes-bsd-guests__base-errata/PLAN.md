@@ -80,3 +80,41 @@ The project published `openbsd-drop2` (`7824c4d`, package 8.0.2-1) on 15 Dec. A 
 - The live folds now show each run whole, apart from sections that belong to other findings: the drop 1 update run in full, drop 2 lines 2-68 and 103-130, bare metal lines 1-181. The drop 2 fold says the template was installed with `--skip-start`; the proof folder holds that reinstall as `logs/drop2-reinstall.log`.
 - Updater results are scoped to drop 1 throughout; the text says the manual check set `updates-available` on drop 1; the documentation suggestions are their own paragraph.
 - Kind: `[sec:mid]`, as the arbiter round decided; GPT 6.3 Astra's dissent is recorded in `RESPONSES-round-5.md` and `RESPONSES-round-6.md`.
+
+## Public issue (15 Dec 2026, Claude Opus 5.5)
+
+The user decided on 15 Dec at about 14:25 UTC, relayed by the orchestrator: "post in public issue tracker in their's". So the report goes out as one public issue in Nio692001/qubes-bsd-guests for drop 1 and drop 2. The private form stays off (`{"enabled": false}` again at 21:16 UTC), and no contact request is sent. The texts are `issue-title.txt` and `issue.md`.
+
+Body shape, three options:
+
+1. The round-9 text as a free-form issue body, with the security grounds first. Chosen.
+2. The layout of the repository's Bug form (`### Guest` to `### Logs or check output`), since `config.yml` sets `blank_issues_enabled: false` and the form requires guest, version, area, kind of qube and Qubes OS version. Not chosen: the form's own intro says "Security problems go through the Security tab, not here", its labels `type:bug` and `status:triage` would file the report as a plain bug, and its first fields would put seven field values above the security grounds.
+3. The grounds paragraph above the Bug form's fields. Not chosen: it reads as an edited form submission and splits text that round 9 reviewed as one piece.
+
+Evidence for option 1: SECURITY.md asks reporters to "Say which template and package versions, what an attacker controls (a qube, the network, a device), and what they gain", and the first three paragraphs say that. The facts the Bug form asks for are in the body as plain sentences: the guest, both package versions with their release names, the kind of qube (the template and qubes based on it) and Qubes OS 4.3.2.
+
+Changes against round 9 (`CHANGES-from-advisory-round-9.diff`); everything else, folds included, is byte-identical:
+
+- The release names and dates, once, in the Affected paragraph: `openbsd-drop1` of 14 December and `openbsd-drop2` of 15 December (GitHub releases, published 02:59 and 01:46 UTC).
+- The advisory form's severity field as a plain sentence: "I'd rate the severity as moderate", with two reasons the text already gives (the drops are for testers; I didn't establish what a malicious answer can do). The package field was already a plain sentence, the Affected line.
+- The sentence written for a private channel ("I've already published ... in a public repository") is replaced by one that says why this is a public issue: SECURITY.md asks for private reports, and private reporting is off. Its two facts stay: the missing fixes are OpenBSD's published errata, and the proof page holds no exploit.
+- Title unchanged. Tag `[sec:mid]`, as the cross-family review set and the drop 2 verification confirmed.
+
+Posting: through the API without an issue template, because the Bug form's intro excludes security problems; labels stay with the maintainer. The judge checks private reporting again first; if it has been switched on, the judge holds the item and asks the orchestrator, because SECURITY.md then has a working private channel.
+
+## Changes after public round 1 (15 Dec 2026)
+
+- Channel: unchanged, a public issue, as the account owner decided. GPT 6.3 Astra blocked on it (SECURITY.md says "Don't open a public issue"); the point is answered in `RESPONSES-public-round-1.md` and recorded for the orchestrator. Both Gemini critics chose option 1.
+- The channel note is two sentences in its own paragraph after the Affected paragraph: SECURITY.md's request and private reporting being off, then "I decided to report this in public, since the missing fixes are OpenBSD's published errata." The proof link at the end says the page "holds no exploit".
+- Severity: the bare sentence "I'd rate the severity as moderate.", without the repeated reasons.
+- Release dates carry the year. The errata paragraph says the drop 2 Xen kernel wasn't checked for the kernel errata. The Linux agent citation adds `qubes-sysinit.sh` lines 30-39.
+
+## Changes after public round 2 (15 Dec 2026)
+
+- The channel paragraph now says what SECURITY.md asks (the "Report a vulnerability" button, no public issue), that private reporting is off so the button is missing, that SECURITY.md names no other private contact, and "I decided to report this in public anyway, since OpenBSD's errata already describe the vulnerabilities themselves."
+- The README-row sentence is split in the proof page's words; the recommendation names the qube types the Linux agent covers; the drop 2 update sentence takes GPT 6.3 Astra's wording.
+- The proof page's `qubes-sysinit.sh` row links lines 30-39 too.
+
+## Result (15 Dec 2026)
+
+Public round 3 is clean (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon; 0 blocking points). `issue-title.txt` and `issue.md` are final as that round reviewed them.

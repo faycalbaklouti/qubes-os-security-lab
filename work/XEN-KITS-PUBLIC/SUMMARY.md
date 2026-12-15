@@ -14,10 +14,28 @@ Fable 5.2, which wasn't available, and Claude Fable 5.1 only errored. Lane notes
   (`XEN-KITS-PUBLIC/vcpu-time/WITHDRAWN.md`), and its held note says so.
 - The other five kits are not security issues. They stay held, and their held notes say so (no new non-security
   submissions, user decision of 14 Dec).
-- The four old security kits are marked superseded in their held notes. No judge should send them.
+- The five old security kits are marked superseded in their held notes: four by their reports, vcpu-time by
+  XSA-552. No judge should send them.
 - Council: vpic, stime2tsc and ioreq are clean in round 4 (three valid critiques each, 0 blocking points).
-  libxl-eject: round 5, the arbiter round, was still running when this interim summary was written (21:45 UTC); its queue item
-  is written only after a clean round.
+  libxl-eject is clean in round 6 (three valid critiques, 0 blocking points), after round 5 served as the arbiter
+  round.
+
+## Queue items (on aws, `JUDGE-QUEUE/items/`)
+
+Each is kind `mail`, To security@xenproject.org alone, no Cc, `not_before` empty, proof
+`XEN-KITS-PUBLIC/proof-for-publish/xenproject__xen__kits-2026-12-15`. The mail is byte-identical to the artifact of
+the item's last council round. The send order is vpic, stime2tsc, ioreq, libxl-eject, one at a time.
+
+| Item | Mail | sha256 | Last round | Supersedes |
+|---|---|---|---|---|
+| XEN-KITS-vpic | `XEN-KITS-PUBLIC/vpic/mail.txt` | `60af74ea3ece...` | round 4, clean | XKe2e2-xen-01-vpic-poll-lock |
+| XEN-KITS-stime2tsc | `XEN-KITS-PUBLIC/stime2tsc/mail.txt` | `7810be7163fc...` | round 4, clean | EXP-U19-ver-02-stime2tsc-saturate-rfc |
+| XEN-KITS-ioreq | `XEN-KITS-PUBLIC/ioreq/mail.txt` | `e2f45c5e39d9...` | round 4, clean | EXP-U19-ver-01-ioreq-alloc-pages-rfc |
+| XEN-KITS-libxl-eject | `XEN-KITS-PUBLIC/libxl-eject/mail.txt` | `c22e20f5e9e1...` | round 6, clean | EXP-U29-xen-libxl-disk-eject |
+
+The mails are patchless by design. No lane folder holds a patch: the test builds behind the "fixed" runs were
+local prototypes (branches `xk/*` in `/srv/lanes/XEN-KITS-PUBLIC/xen-work` on aws2, written by Claude Fable 5.2 on 14
+Dec) and are never to be sent, since Xen takes no patch without a real person's Signed-off-by.
 
 ## Council
 
@@ -25,17 +43,20 @@ Item folders: `/srv/lanes/council/XEN-KITS-<bug>/round-<n>/` on aws2 and `COUNCI
 each with PROMPT.md, the critiques, SUMMARY.md and RESPONSES.md. The plan round (XEN-KITS-PLAN round 1, 3 valid
 critiques) chose the route; `PLAN.md` records the decision.
 
-| Report | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 |
-|---|---|---|---|---|---|
-| vpic | blocking, 3 valid | blocking, 2 valid | incomplete, 1 valid | clean, 3 valid | - |
-| stime2tsc | blocking, 3 valid | blocking, 2 valid | blocking, 2 valid | clean, 3 valid | - |
-| ioreq | blocking, 3 valid | blocking, 3 valid | incomplete, 1 valid | clean, 3 valid | - |
-| libxl-eject | blocking, 3 valid | blocking, 2 valid | incomplete, 1 valid | blocking, 2 valid | running |
-| vcpu-time (withdrawn) | blocking, 3 valid | blocking, 2 valid | blocking, 2 valid | - | - |
+| Report | Round 1 | Round 2 | Round 3 | Round 4 | Round 5 | Round 6 |
+|---|---|---|---|---|---|---|
+| vpic | blocking, 3 valid | blocking, 2 valid | incomplete, 1 valid | clean, 3 valid | - | - |
+| stime2tsc | blocking, 3 valid | blocking, 2 valid | blocking, 2 valid | clean, 3 valid | - | - |
+| ioreq | blocking, 3 valid | blocking, 3 valid | incomplete, 1 valid | clean, 3 valid | - | - |
+| libxl-eject | blocking, 3 valid | blocking, 2 valid | incomplete, 1 valid | blocking, 2 valid | blocking, 3 valid (arbiter, 1 point) | clean, 3 valid |
+| vcpu-time (withdrawn) | blocking, 3 valid | blocking, 2 valid | blocking, 2 valid | - | - | - |
 
 The three clean reports stay exactly as judged in round 4. Their non-blocking points are answered in round-4
 RESPONSES.md, and the points about the linked page were applied to the proof README. libxl-eject's round 5 is the
 arbiter round that the council skill prescribes after four rounds, run with a question on the points the text keeps.
+It kept both structural choices (the source list stays before the reproduction, as Xen's AGENTS.md section 5.4
+orders a report), and its one blocking point corrected when the callback reads the backend pointer. The text
+follows it, and round 6 judges the exact final text, because a judge sends only a text whose last round is clean.
 
 ## Verdicts
 
@@ -109,6 +130,17 @@ unchanged copies of the earlier runs the reports cite (logs/2026-12-12, logs/202
 the run scripts. It holds no patch or diff. The judge publishes it first (publish_and_push.py) and replaces the token
 TRACKER_SHA in each report with the commit it prints. The README now says that the time-area race is XSA-552.
 
+## Files in the lane dir (aws, `XEN-KITS-PUBLIC/`)
+
+- `VERDICTS.md`: the verdict and the four grounds per kit, and Xen's own rules as read.
+- `PLAN.md`: the plan with its options and the route decision after the plan round.
+- `vpic/`, `stime2tsc/`, `ioreq/`, `libxl-eject/`: `mail.txt`, the text to send.
+- `vcpu-time/`: `mail.txt` (not to be sent) and `WITHDRAWN.md`.
+- `council/`: the context and evidence files the critics read (`ctx-mail.md`, `evidence-<bug>.md`).
+- `held-addenda/`: copies of the sections appended to the ten held notes.
+- `proof-for-publish/xenproject__xen__kits-2026-12-15/`: the proof folder to publish.
+- Council rounds: `COUNCIL/XEN-KITS-<bug>/round-<n>/` (aws) and `/srv/lanes/council/XEN-KITS-<bug>/` (aws2).
+
 ## Models per step
 
 From this lane's transcripts (assistant messages per model, attempts 1 to 12 on aws2) and the source lanes' SUMMARY
@@ -131,9 +163,9 @@ verification by a second family.
 Transcript counts (ok/errored assistant messages): attempt 1 Fable 5.2 90/58, Opus 5.5 76/28, GPT 6.3 Astra 0/8;
 attempts 2 and 3 Fable 5.2 0/21 each; attempt 4 Fable 5.2 54/20; attempt 5 Fable 5.1 0/19, Opus 5.5 4/17; attempt 6
 Fable 5.1 0/17, Opus 5.5 139/3; attempt 7 Opus 5.5 18/5; attempt 8 Opus 5.5 0/20; attempt 9 Opus 5.5 34/22, GPT 6.3
-Astra 0/4; attempt 10 Opus 5.5 134/49; attempt 11 Opus 5.5 5/20; attempt 12 (this run) Opus 5.5. Every file-writing
-tool call came from a Claude model. GPT 6.3 Astra and Claude Fable 5.1 appear only as declined or errored turns. No
-Gemini model wrote any file in this lane.
+Astra 0/4; attempt 10 Opus 5.5 134/49; attempt 11 Opus 5.5 5/20; attempt 12 (this run, from 21:07 UTC) Opus 5.5
+92/0. Every file-writing tool call came from a Claude model. GPT 6.3 Astra and Claude Fable 5.1 appear only as
+declined or errored turns. No Gemini model wrote any file in this lane.
 
 ## Style-check warnings and answers
 
@@ -148,15 +180,14 @@ Gemini model wrote any file in this lane.
   stop RMRR scope walks at the end"). It belongs to the VT-d reply lane, not this one.
 - Tracker entries on the vcpu_time race (for example `verification/xen-recheck-2026-12-12/11327-02-vcpu-time-area-race.md`)
   could now point to XSA-552. The tracker is read-only for this lane.
-- aws3 and aws4 didn't answer ssh at 21:10 and 21:42 UTC (connection timed out). No VM of this lane was running at the last
-  check that reached them (14:38 UTC), and attempts 10 to 12 started none, so nothing of this lane should be left
-  there.
+- aws3 and aws4 didn't answer ssh at 21:10 and 21:42 UTC (connection timed out). No VM of this lane was running at
+  the last check that reached them (14:38 UTC), and attempts 10 to 12 started none, so nothing of this lane should
+  be left there.
 
 ## Left open
 
 - Claude Fable 5.2 wrote none of the final text. It wasn't available on 15 Dec, so Claude Opus 5.5 wrote it, as the
   standing rule allows.
-- libxl-eject: the result of round 5 was pending when this interim summary was written.
 - Gemini 4 Carbon timed out (900 s) in most of rounds 2 and 3 and on libxl-eject in round 4, so those rounds rest on
   GPT 6.3 Astra and Gemini 4 Neon.
 - Follow-up outside this lane: the libxl-qmp-early-reply verdict has to be redone if the stub-domain case shows the

@@ -14,7 +14,7 @@ Queue item: `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/EXP-U35-F
 | `0001-drm-amdgpu-Validate-blob-size-of-GEM-buffers.patch`, `commit-msg.txt` | the commit as `git format-patch` output, and its message |
 | `virglrenderer-amdgpu-blob-size.bundle` | requires main 00f0626ffb5f93f7b5afbb082f2cae5ac98f6c18; `refs/heads/amdgpu-blob-size` = ff1e0496d8c4d99d081c75479b01227925a0dec2, tree 16a0432ce6a57363b9a2a393eabfedb1cbe25702 |
 | `SHAPE-TREE.md` | the tree the shape round passed |
-| `mr-title.txt`, `mr-body.md` | the merge request title and body as they would be posted; `mr-body.visible.md` and `models-line.txt` are its parts |
+| `mr-title.txt`, `mr-body.md` | the merge request title and body as they would be posted; `mr-body.visible.md`, `testing.md` (the Testing and verification spoiler) and `models-line.txt` are its parts |
 | `RESULTS-r9.md`, `proof/run-r9/` | the final proof run on ff1e0496, with the raw logs |
 | `proof/recipe-r9/` | the proof README's "Running it yourself" commands, run as written on the final folder |
 | `proof/compare-r7-r9.txt`, `proof/dupscan-final.out` | the comparison with Claude Fable 5.2's run r7, and the last upstream duplicate scan |
@@ -24,15 +24,17 @@ Queue item: `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/EXP-U35-F
 | `NOTES.md` | lane notes, with every `skills loaded:` line |
 | `superseded/` | the files of 14 Dec that were in this dir before |
 
-Council records: `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U35-F07/round-1` to `round-10` (plan, patch and shape) and `COUNCIL/EXP-U35-F07-MR/round-1` to `round-14` (merge request text), refreshed from `/srv/lanes/council/` on aws2 so that every round has its SUMMARY.md and RESPONSES.md.
+Council records: `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U35-F07/round-1` to `round-10` (plan, patch and shape) and `COUNCIL/EXP-U35-F07-MR/round-1` to `round-16` (merge request text), refreshed from `/srv/lanes/council/` on aws2 so that every round has its SUMMARY.md and RESPONSES.md.
 
 ## The patch
 
-One commit on main 00f0626ffb5f (still the upstream head at the last `git ls-remote`, 17:03 UTC on 15 Dec), author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, `1 file changed, 11 insertions(+)` in `src/drm/amdgpu/amdgpu_renderer.c`, one hunk in `amdgpu_renderer_get_blob()`. Trailers: `Fixes: 471447c8b35d ("drm/amdgpu: implement resource_map")`, then `Assisted-by: Claude:claude-opus-5-5` and `Assisted-by: Claude:claude-fable-5-2` in the form upstream uses (ec7b7cd9). No `Signed-off-by`: we can't certify the DCO under a pseudonym, and the MR text says so and asks a maintainer to take the patch over if the project needs one. No `Co-authored-by`. `style-check --kind commit-msg`: 0 failures, 0 warnings. `--kind shape` against 00f0626f: 0 failures, 0 warnings, tree 16a0432c, 11 changed lines.
+One commit on main 00f0626ffb5f, the upstream head at the shape round and the proof run, author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, `1 file changed, 11 insertions(+)` in `src/drm/amdgpu/amdgpu_renderer.c`, one hunk in `amdgpu_renderer_get_blob()`. Trailers: `Fixes: 471447c8b35d ("drm/amdgpu: implement resource_map")`, then `Assisted-by: Claude:claude-opus-5-5` and `Assisted-by: Claude:claude-fable-5-2` in the form upstream uses (ec7b7cd9). No `Signed-off-by`: we can't certify the DCO under a pseudonym, and the MR text says so and asks a maintainer to take the patch over if the project needs one. No `Co-authored-by`. `style-check --kind commit-msg`: 0 failures, 0 warnings. `--kind shape` against 00f0626f: 0 failures, 0 warnings, tree 16a0432c, 11 changed lines.
+
+Upstream main moved to b8fcefb9 by 21:10 UTC on 15 Dec: two commits by Marge Bot outside `src/drm` (41dbae68 leaves the fd of a failed blob import to the caller, b8fcefb9 changes vtest). `git merge-tree --write-tree origin/main ff1e0496` reports no conflict, and a rejected blob returns before any fd exists, so neither commit touches the path the fix or the proof uses. The commit stays on 00f0626f: a rebase would make a tree the shape round never saw, and Marge rebases a branch onto main when it merges.
 
 ## Proof (run r9, 15 Dec 14:07-14:11 UTC, commit ff1e0496)
 
-Built in the project's CI image (Debian clang 19.1.7) with ASan and UBSan, calling the library the way a VMM does, with libdrm and libdrm_amdgpu mocked at the ioctl boundary. It ran on aws2 at nice 19 because aws4 and aws3 answered CAPACITY WAIT. KSM was on there, which these tests can't notice (no timing or memory is measured).
+Built in the project's CI image (Debian clang 19.1.7) with ASan and UBSan, calling the library the way a VMM does, with a mock in place of libdrm and libdrm_amdgpu (`harness/fuzz_drm.c` defines their functions; neither library is linked). It ran on aws2 at nice 19 because aws4 and aws3 answered CAPACITY WAIT. KSM was on there, which these tests can't notice (no timing or memory is measured).
 
 | Case | main, reverted | 1.3.0 | patched, 1.3.0-patched |
 |---|---|---|---|
@@ -75,15 +77,17 @@ Merge request text (item EXP-U35-F07-MR):
 | 11 | incomplete (only Gemini 4 Neon answered: 0 blocking, 4 non-blocking points, all applied) |
 | 12 | clean (GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, 0 blocking); three of its non-blocking points fixed inaccurate comments and command lines in the folds |
 | 13 | clean (GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, 0 blocking); Astra's one non-blocking point fixed a path in the fold 1 comment |
-| 14 | clean (3 valid critiques, 0 blocking points): openai/gpt-6.3-astra ready; ai-gateway/gemini/gemini-4-neon ready; ai-gateway/gemini/gemini-4-carbon ready |
+| 14 | clean (3 valid critiques, 0 blocking points), on the text from before the 15 Dec rule that puts testing into a bold spoiler |
+| 15 | blocking (3 valid critiques, 2 blocking points): the new layout, with testing in the spoiler. Both points were one factual error in the spoiler (the mock described as sitting at the ioctl boundary; `fuzz_drm.c` defines the libdrm and libdrm_amdgpu functions and neither library is linked); fixed, with three more sentences reworded and one moved |
+| 16 | clean (3 valid critiques, 0 blocking points): openai/gpt-6.3-astra ready; ai-gateway/gemini/gemini-4-neon ready; ai-gateway/gemini/gemini-4-carbon ready |
 
-The prose council passed the skill's four rounds: rounds 4, 7, 8 and 11 were incomplete, and round 8 judged the rewritten text. The blocking points of rounds 9 and 10 were factual errors shown by evidence, so they were fixed, not arbitrated. Rounds 13 and 14 confirm the fold fixes after the clean round 12, so the posted body is byte-identical to the artifacts of the last council round. Every round has its RESPONSES.md.
+The prose council passed the skill's four rounds: rounds 4, 7, 8 and 11 were incomplete, and round 8 judged the rewritten text. The blocking points of rounds 9 and 10 were factual errors shown by evidence, so they were fixed, not arbitrated. Rounds 13 and 14 confirmed fold fixes after the clean round 12. Round 15 judged the layout that the 15 Dec rule asks for (marmarek's steer and the user's rule: testing goes into a bold Testing and verification spoiler above the plain trace folds). Its blocking point was a factual error introduced in that round and shown by the harness source, so it was fixed rather than arbitrated, and round 16 confirmed the fix. The posted title and body are byte-identical to round 16's inputs. Every round has its RESPONSES.md.
 
-Style checks on the final texts: `--kind pr-body --repo virgl/virglrenderer` with the title, 0 failures, 1 warning: S6 on the `Models used:` line, which the disclosure rule keeps as one line naming every model. The proof README with `--kind issue`: 0 failures and the same warning. `tested-paragraph.md`: 0 failures, 0 warnings.
+Style checks on the final texts (`final-checks.txt`, 21:51 UTC): `--kind pr-body --repo virgl/virglrenderer` with the title, 0 failures, 1 warning: S6 on the `Models used:` line, which the disclosure rule keeps as one line naming every model. The `testing-visible` warning that the round-14 text drew from the checker of 17:25 UTC is gone. The proof README with `--kind issue`: 0 failures and the same warning. `tested-paragraph.md`: 0 failures, 0 warnings.
 
 ## Model record
 
-Taken from the transcripts' per-message model (attempt-1 to attempt-9 and this session's out.jsonl on aws2), the finder and verifier lanes' transcripts, and the critics' session logs.
+Taken from the transcripts' per-message model (attempt-1 to attempt-11 and this session's out.jsonl on aws2), the finder and verifier lanes' transcripts, and the critics' session logs.
 
 | Step | Model |
 |---|---|
@@ -94,7 +98,7 @@ Taken from the transcripts' per-message model (attempt-1 to attempt-9 and this s
 | Commit message | body and trailers by Claude Fable 5.2 (15 Dec, session 6); Claude Opus 5.5 removed the two `Assisted-by:` trailers that named Gemini models (session 7, plan round 8) and rewrote one sentence (session 9, patch round 9) |
 | Harness | `fuzz_drm.c` (the GPU mock and fuzzer target) by Gemini 4 Carbon (EXP-U35, 14 Dec 10:25 UTC), edited by Claude Opus 5.5 (11:18 UTC); `verify_virgl.c` (the cases) by Gemini 4 Carbon (EXP-U35-ver, 14:03 UTC), edited by Claude Opus 5.5 (this lane, 15:41 UTC); `run-all.sh`, `run-harness.sh`, `run-ci.sh` by Claude Opus 5.5 (14 Dec, session 1), byte-identical in every run since |
 | Tests and proof runs | Claude Opus 5.5 (runs r3, r5, r6, r9 and the 15 Dec recipe runs), Claude Fable 5.2 (run r7 and the 14 Dec recipe runs) |
-| MR text | written again from the final diff by Claude Opus 5.5 (15 Dec, sessions 9 and 10), after Claude Fable 5.2's revision of 14 Dec 19:00-22:16 UTC |
+| MR text | written again from the final diff by Claude Opus 5.5 (15 Dec, sessions 9 and 10), after Claude Fable 5.2's revision of 14 Dec 19:00-22:16 UTC; laid out again with the Testing and verification spoiler by Claude Opus 5.5 (session 12, 21:25 UTC) |
 | Proof README | Claude Fable 5.2 (14 Dec 19:00 UTC rewrite), facts and hashes updated by Claude Opus 5.5 (sessions 9 and 10) |
 | Council critics | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Fable 5.2 (patch rounds 1-5, MR rounds 1 and 3) and Claude Opus 5.5 (plan round 7, MR rounds 4 and 5, and the Anthropic slot when it answered as Opus) |
 
@@ -117,21 +121,24 @@ Sessions of this lane (per-message model, answered messages):
 | 7 | 15 Dec 10:19-11:01 | claude-opus-5-5, 97 (writer gate) |
 | 8 | 15 Dec 11:10-13:04 | none: every turn failed with a provider error |
 | 9 | 15 Dec 13:39-14:27 | claude-opus-5-5, 56 (writer gate) |
-| 10 | 15 Dec from 14:36 | claude-opus-5-5 only (writer gate), 126 messages up to the final checks at 17:03 |
+| 10 | 15 Dec 14:36-17:11 | claude-opus-5-5 only (writer gate), 132 messages; then provider errors until it ended at 17:16, before STATUS |
+| 11 | 15 Dec 18:48-18:51 | none: 20 turns, all provider errors (Bedrock 503), no tool call |
+| 12 | 15 Dec 21:07-22:00 | claude-opus-5-5 only (writer gate), 79 messages up to 21:57 and a few more for the sync and STATUS: state check, upstream and duplicate checks, the MR text layout, prose rounds 15 and 16, queue item, this summary, cleanup, STATUS |
 
 ## What was redone after model changes
 
 - Gemini span, 14 Dec 17:02:08-17:03:32 UTC (3 messages of Gemini 4 Neon): its tool calls were reads only (prompt.md, two critiques, listings, a README diff, a model count). No file changed, so nothing Gemini-written exists in this item.
 - Opus span of 15 Dec 03:08:36-03:55 UTC, while Fable 5.2 was down: redone by Claude Fable 5.2 in session 6 (09:34-10:00 UTC). It derived the code and the rebase onto 00f0626f again (commit a7ae41da, tree 16a0432c, message by Fable), rewrote PLAN.md and ran proof run r7. The span's other files were replaced later: SHAPE-TREE.md, the shape round 6 answers, the prose round 5 answers, mr-body.visible.md, models-line.txt, make_traces.py, the proof README and tested-paragraph.md edits, the r6 run wrappers, RESULTS-r6.md, prose rounds 6 and 7, the queue draft, SUMMARY.wip.md and sync_lane.sh. None of them is a deliverable now.
-- From 10:16 UTC on 15 Dec the writer gate found Fable 5.2 and Fable 5.1 unavailable and started sessions 7, 9 and 10 on Claude Opus 5.5. Under the 15 Dec rule (AGENTS.md section 2: while Fable 5.2 access is constrained, Fable 5.1 or Opus 5.5 write), Opus 5.5 is the writer for those sessions and is named as `council.py --author`. Written there: the commit amends (trailers, then one sentence: 2c538391, then ff1e0496), the patch and bundle export, PLAN.md's decision and prose-round sections, shape round 10, proof run r9 and RESULTS-r9.md, the MR text, the proof folder pf-r9, the recipe rerun, the answers of plan rounds 7-8, patch round 9, shape round 10 and prose rounds 7-14, the final sync script, the queue item, this summary and STATUS.
+- From 10:16 UTC on 15 Dec the writer gate found Fable 5.2 and Fable 5.1 unavailable and started sessions 7, 9 and 10 on Claude Opus 5.5. Under the 15 Dec rule (AGENTS.md section 2: while Fable 5.2 access is constrained, Fable 5.1 or Opus 5.5 write), Opus 5.5 is the writer for those sessions and is named as `council.py --author`. Written there: the commit amends (trailers, then one sentence: 2c538391, then ff1e0496), the patch and bundle export, PLAN.md's decision and prose-round sections, shape round 10, proof run r9 and RESULTS-r9.md, the MR text, the proof folder pf-r9, the recipe rerun, the answers of plan rounds 7-8, patch round 9, shape round 10 and prose rounds 7-14, the final sync script, the queue item and the first version of this summary.
+- Session 12 (from 21:07 UTC, Claude Opus 5.5 under the same rule) wrote the MR text's new layout (`mr-body.visible.md`, the new `testing.md`, `mr-body.md`), PLAN.md's last section, the answers of prose rounds 15 and 16, `final-checks.sh`, the assembler's new argument, the sync script's file list, the queue item's base, target, push note, text credit and prose fields, the session-12 notes, this summary's updates and STATUS. The patch, bundle, title, model line, trace folds and proof folder are byte-identical to session 10's.
 
 ## Duplicate check
 
-Last run 15 Dec 14:50 UTC. Upstream: the diffs of all 64 open MRs, plus MR and issue searches for `blob_size`, `amdgpu_renderer_get_blob`, `Invalid blob size`, `blob size`, `amdgpu`, `munmap` and `map_fixed`. None adds the amdgpu GEM blob-size check (the same result as every scan since 14 Dec). Open MRs touching `amdgpu_renderer.c` are !1651, !1414 and !1413, none of them on this path. Ours: tracker `docs/submissions.md` (111b0fc5, 12:53 UTC) has no virglrenderer entry; the judge queue has only the superseded EXP-U35-ver item and its hold note; a GitHub search for author:faycalbaklouti virglrenderer gives 0; gitlab.freedesktop.org has no user faycalbaklouti. Not a duplicate.
+Last run 15 Dec 21:15 UTC. Upstream: the diffs of all 63 open MRs (64 at 14:50 UTC; !1744 was merged since), plus MR and issue searches for `blob_size`, `amdgpu_renderer_get_blob`, `Invalid blob size`, `blob size`, `amdgpu`, `munmap` and `map_fixed`. None adds the amdgpu GEM blob-size check (the same result as every scan since 14 Dec). Open MRs touching `amdgpu_renderer.c` are !1651, !1414 and !1413, none of them on this path. Ours: tracker `docs/submissions.md` (6ba87e62, 20:54 UTC) has no virglrenderer entry; the judge queue holds this lane's own EXP-U35-F07-FABLE item (session 10's version, replaced by this one) and the superseded EXP-U35-ver item with its hold note; a GitHub search for author:faycalbaklouti virglrenderer gives 0; gitlab.freedesktop.org has no user faycalbaklouti. Not a duplicate.
 
 ## Cleanup
 
-This session started no VM and no container. This lane's old run folders on aws4 (`/srv/e2e/runs/EXP-U35-F07-FABLE`, `-r5`, `-r7`, 46 MB each, their logs already copied into the lane dir) and the recipe scratch on aws2 (`tmp/recipe-r9`, 141 MB) were removed. No process of this lane is left on aws2, aws4 or the lab host.
+Session 12 started no VM and no container. It removed the 4.18 GB Mesa CI image this lane had pulled into root's Podman storage on aws2 (image 2d4242e77538, no container used it). aws3 and aws4 didn't answer ssh at 21:09 and 21:17 UTC, so their state rests on session 10's record. Session 10 removed this lane's old run folders on aws4 (`/srv/e2e/runs/EXP-U35-F07-FABLE`, `-r5`, `-r7`, 46 MB each, their logs already copied into the lane dir) and the recipe scratch on aws2 (`tmp/recipe-r9`, 141 MB) were removed. No process of this lane is left on aws2 or the lab host. The blobless clone and its worktrees stay in `tmp/` on aws2 (114 MB) for a later rebase or shape round and can go once the MR is posted.
 
 ## Follow-ups (tracker only, not in this MR)
 

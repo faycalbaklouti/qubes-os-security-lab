@@ -69,9 +69,11 @@ REPORTS = [
         "item": "EXP-U54-BSD-GUESTS-base-errata", "repo": "Nio692001/qubes-bsd-guests",
         "texts": ["advisory.md", "contact-request.md"], "proof": "Nio692001__qubes-bsd-guests__openbsd-base-errata",
         "page": "README.md",
-        "channel": "private GitHub security advisory (Security tab, 'Report a vulnerability') as SECURITY.md asks; one report for drop 1 and drop 2. Private reporting was off on 15 Dec at 10:37 and 13:25 UTC, so until the maintainer switches it on the judge posts only contact-request.md through createIssue with issueTemplate 'Bug'",
-        "kind": "private-advisory (fallback: contact-request issue)",
-        "author": "anthropic/claude-opus-5-5 (every version of both texts and the proof index, from the first draft for round 2 on 14 Dec through the drop 2 rewrite on 15 Dec and every revision after it); the joint plan of round 1 by anthropic/claude-fable-5-2",
+        "public": {"item": "COMMUNITY-SEC-DRAFT-bsd-public", "title": "issue-title.txt", "body": "issue.md",
+                   "files": ["style-check-public.txt", "CHANGES-from-advisory-round-9.diff"]},
+        "channel": "one public GitHub issue on Nio692001/qubes-bsd-guests for drop 1 and drop 2, as the user decided on 15 Dec 2026 at about 14:25 UTC; posted through the API without an issue template (POSTING.md note 9). Private vulnerability reporting was off at every check (API last at 15 Dec 21:16 UTC, Security tab page at 22:05 UTC); advisory.md and contact-request.md are the superseded private-channel texts and are not posted",
+        "kind": "new-issue",
+        "author": "anthropic/claude-opus-5-5 (every version of the advisory, the contact request and the proof index, from the first draft for round 2 on 14 Dec through every 15 Dec revision, and the public issue made from the round-9 advisory on 15 Dec); the joint plan of round 1 by anthropic/claude-fable-5-2",
         "dup": "qubes-bsd-guests/DUPLICATE-SEARCH-20261215.md",
     },
 ]
@@ -83,21 +85,28 @@ def result_line(log):
     return m.group(0)[len("RESULT: "):] if m else "not finished"
 
 
-def council_rows(rep):
-    rows = []
-    plan_log = OUT / rep["plan_dir"] / "council-round-1.log"
-    rows.append(("1", rep["plan_item"], "plan", result_line(plan_log)))
+def prose_rows(folder, prefix, item, first=2):
     logs = []
-    for log in (OUT / rep["dir"]).glob("council-round-*.log"):
-        m = re.fullmatch(r"council-round-(\d+)(?:-(\w+))?\.log", log.name)
-        if not m or m.group(1) == "1":
+    for log in folder.glob(f"{prefix}*.log"):
+        m = re.fullmatch(re.escape(prefix) + r"(\d+)(?:-(\w+))?\.log", log.name)
+        if not m or int(m.group(1)) < first:
             continue
         logs.append((int(m.group(1)), 0 if m.group(2) else 1, m.group(2), log))
+    rows = []
     for n, _, suffix, log in sorted(logs):
         res = result_line(log)
         if suffix:
             res = f"{suffix}, not counted ({res})"
-        rows.append((f"{n}-{suffix}" if suffix else str(n), rep["item"], "prose", res))
+        rows.append((f"{n}-{suffix}" if suffix else str(n), item, "prose", res))
+    return rows
+
+
+def council_rows(rep):
+    plan_log = OUT / rep["plan_dir"] / "council-round-1.log"
+    rows = [("1", rep["plan_item"], "plan", result_line(plan_log))]
+    rows += prose_rows(OUT / rep["dir"], "council-round-", rep["item"])
+    if rep.get("public"):
+        rows += prose_rows(OUT / rep["dir"], "council-public-round-", rep["public"]["item"], first=1)
     return rows
 
 
@@ -112,8 +121,10 @@ def models_of(path):
 
 
 def first_paragraph(path):
-    body = path.read_text().split("\n", 1)[1].strip()
-    return body.split("\n\n", 1)[0].strip()
+    body = path.read_text()
+    if body.startswith("Title: "):
+        body = body.split("\n", 1)[1]
+    return body.strip().split("\n\n", 1)[0].strip()
 
 
 def tag_of(title):
@@ -136,12 +147,17 @@ for rep in REPORTS:
             shutil.copy(src / extra, dst / extra)
     shutil.copy(OUT / "delivery" / "DUPLICATE-SEARCH.md", dst / "DUPLICATE-SEARCH.md")
     plan_src = OUT / rep["plan_dir"]
-    for f in sorted(plan_src.glob("PLAN-round-1.md")) + sorted(plan_src.glob("RESPONSES-*round-1.md")) + sorted(plan_src.glob("RESPONSES-round-1.md")):
+    for f in sorted(plan_src.glob("PLAN-round-1.md")) + sorted(plan_src.glob("RESPONSES-plan-round-1.md")) + sorted(plan_src.glob("RESPONSES-round-1.md")):
         shutil.copy(f, dst / ("plan-" + f.name))
     if not (dst / "PLAN.md").exists() and (plan_src / "PLAN.md").exists():
         shutil.copy(plan_src / "PLAN.md", dst / "PLAN.md")
     for f in sorted(src.glob("RESPONSES-round-*.md")):
         shutil.copy(f, dst / f.name)
+    pub = rep.get("public")
+    if pub:
+        for f in [src / pub["title"], src / pub["body"], *(src / n for n in pub["files"]),
+                  *sorted(src.glob("QUESTION-public-round-*.txt")), *sorted(src.glob("RESPONSES-public-round-*.md"))]:
+            shutil.copy(f, dst / f.name)
     rows = council_rows(rep)
     lines = [f"# Council record: {rep['name']}", "",
              f"Repository: {rep['repo']}. Every round's prompt, critiques, SUMMARY.md and RESPONSES.md are in the record folder.", "",
@@ -172,6 +188,28 @@ for rep in REPORTS:
         "duplicate_search": f"{LAB}/reports/{rep['name']}/DUPLICATE-SEARCH.md" + (f" and {LAB}/reports/{rep['name']}/DUPLICATE-SEARCH-20261215.md" if rep.get("dup") else ""),
         "writer_lane": "COMMUNITY-SEC-DRAFT",
     }
+    if pub:
+        body, title = (f"{LAB}/reports/{rep['name']}/{pub[k]}" for k in ("body", "title"))
+        updates[rep["item"]].update({
+            "lane": "COMMUNITY-SEC-DRAFT",
+            "title": title_of(dst / pub["title"]),
+            "kind_priority": tag_of(title_of(dst / pub["title"])),
+            "security_grounds": first_paragraph(dst / pub["body"]),
+            "planned": [body, title],
+            "body_file": body,
+            "title_file": title,
+            "planned_body": None,
+            "models_line": models_of(dst / pub["body"]),
+            "council_record": (f"{LAB}/reports/{rep['name']}/COUNCIL.md; public-issue rounds under {COUNCIL_LAB}/{pub['item']}/, "
+                               f"advisory rounds under {COUNCIL_LAB}/{rep['item']}/ and {COUNCIL_LAB}/{rep['plan_item']}/round-1/"),
+            "notes": ("User decision, 15 Dec 2026 at about 14:25 UTC, relayed by the orchestrator: \"post in public issue tracker in their's\". "
+                      "Post title_file as the title and body_file as the body of one public issue in Nio692001/qubes-bsd-guests, through the "
+                      "API without an issue template, after publishing the proof folder in proof and filling TRACKER_SHA as POSTING.md "
+                      "says. Right before posting, check private vulnerability reporting again; if it is on, hold the item and ask the "
+                      "orchestrator. advisory.md and contact-request.md in the report folder are the superseded private-channel texts: "
+                      "don't post them. The older planned texts and proof folders of the finder and verifier lanes must not be posted "
+                      "or published for this item."),
+        })
     print(rep["name"], "->", rows[-1][0], rows[-1][3])
 
 shutil.copy(OUT / "delivery" / "README-report-folder.md", OUT / "reports" / "README.md")

@@ -3,23 +3,21 @@ To: xen-devel@lists.xenproject.org
 Cc: security@xenproject.org, Jan Beulich <jan@xenproject.org>, Andrew Cooper <andrew.cooper3@citrix.com>, "Roger Pau Monné" <roger.pau@amd.com>, Teddy Astie <teddy.astie@vates.tech>, "Daniel P. Smith" <dpsmith@apertussolutions.com>
 Subject: [BUG] x86/vmsi: old owner keeps MSI-X mask access after forced detach [sec:low]
 
-After a forced PCI detach, the old HVM guest can still read and set the
-MSI-X mask bits of its former device. The device now belongs to
-another domain, so the old guest should have no access to it.
+An HVM guest can still read and set the MSI-X mask bits of its former
+device after a forced PCI detach, even once another domain owns it.
 
 This requires an administrator to force the detach (xl pci-detach -f)
-while at least one of the guest's vectors is still bound. For example,
-the guest or its device model doesn't finish the unplug. The old guest
-then only reads and writes its old MSI-X table address. In
-my test dom0 took the device, and the old guest masked the vector
-that dom0 used. While that vector was masked, dom0 got no interrupts
-from the device and didn't see a USB tablet that was plugged in.
-After the old guest unmasked it, dom0 saw the tablet. The old guest
-also read the mask state of dom0's vectors.
+while the guest still has an MSI-X vector bound. After that, the old
+guest needs only to read and write its old MSI-X table address. In my
+test dom0 took the device, and the old guest masked the interrupt
+that dom0 used. While the interrupt was masked, dom0 got no interrupts
+from the device and didn't see a USB tablet that I plugged in. After
+the old guest unmasked the interrupt, dom0 saw the tablet. The old
+guest also read the mask state of dom0's entries.
 
-I showed it with xen-hypervisor-4.19.6-7.fc41, the release build that
-Qubes OS 4.3.2 ships. The reproducer and the test logs are public in
-my tracker:
+I showed the effect with xen-hypervisor-4.19.6-7.fc41, the release
+build that Qubes OS 4.3.2 ships. The reproducer and the test logs are
+public in my tracker:
 
 PROOF_URL
 
@@ -27,42 +25,43 @@ To reproduce, with an xHCI that uses MSI-X and with the device model
 in a Linux stub domain:
 
 1. Assign the device to HVM guest A. In A, as root, unbind xhci_hcd
-   and run "msix-stale setup <BDF> 15" from that page. It programs
-   table entry 15 and sets MSI-X Enable, so one vector is bound.
-   Entry 15 lies above the entries that dom0 uses later.
+   and run "msix-stale setup <BDF> 15" from the proof page, with <BDF>
+   as in /sys/bus/pci/devices in A. The helper programs table entry
+   15, the last of the 16 on this xHCI, and sets MSI-X Enable, so one
+   vector is bound. Entry 15 lies above the entries that dom0 uses
+   later.
 2. In dom0, force the detach while A keeps running:
-   xl pci-detach -f A <SBDF>. "xl debug-key Q" still lists A's vector
-   on the device. On Qubes OS, xl goes straight to the
-   deassignment for these guests. With upstream xl, the guest or its
-   device model has to leave the unplug request unanswered until it
-   times out, and I didn't try that.
+   xl pci-detach -f A <SBDF>, with <SBDF> as dom0 sees the device. In
+   my runs xl went straight to the deassignment. By reading libxl,
+   it does that for any guest with a stub domain, because the PCI
+   backend entry belongs to the stub domain and not to A itself. "xl
+   debug-key Q" still lists A's IRQ on the device, and "xl debug-key
+   i" shows it bound to A.
 3. In dom0, run xl pci-assignable-remove <SBDF>, then bind xhci_hcd.
 4. In A, read the mask bits through the old table address:
-   msix-stale read <BDF> 0 0x3000 0 3. The arguments are the BAR and
+   msix-stale read <BDF> 0 0x3000 0 3. After <BDF> come the BAR and
    the table offset that step 1 printed, the first entry and the
-   number of entries. It prints dom0's bits, here
+   number of entries. The helper prints dom0's bits, here
    entry0=0x0 entry1=0x1 entry2=0x1.
-5. In A, set them: msix-stale write <BDF> 0 0x3000 0 3 1. In
-   "xl debug-key M", the vector of entry 0, the one dom0 uses,
-   changes from "mask=1/  /0" to "mask=1/ G/1". A USB device plugged
-   in now isn't seen. Writing 0 unmasks the vector, and dom0 sees the
-   device.
+5. In A, set them: msix-stale write <BDF> 0 0x3000 0 3 1. In "xl
+   debug-key M", dom0's IRQ for entry 0 changes from "mask=1/  /0" to
+   "mask=1/ G/1". dom0 then doesn't see a USB device that you plug
+   in. Writing 0 unmasks the interrupt, and dom0 sees the device.
 
 libxl logged twice that it couldn't reset this device ("The kernel
 doesn't support reset from sysfs"), and the detach still succeeded.
 The stale entry is state in Xen, not in the device, but I didn't test
 a device that libxl can reset.
 
-The cause, at staging commit 217b999d4264: deassign_device() moves the
-device without undoing the old owner's MSI pirqs or its MSI-X table
-entry (xen/drivers/passthrough/pci.c:894-959). And
-msixtbl_find_entry() matches on the guest address only
-(xen/arch/x86/hvm/vmsi.c:187-199). So when the old owner reads or
-writes its old table address, msixtbl_read() or msixtbl_write()
-still handles the access (vmsi.c:329-398 and 400-490). Both find the
-descriptor with msixtbl_addr_to_desc() (vmsi.c:201-222). It walks the
-current descriptor list of the device, which now holds the new
-owner's descriptors.
+I read the code at staging commit 217b999d4264. deassign_device()
+moves the device without undoing the old owner's MSI pirqs or its
+MSI-X table entry (xen/drivers/passthrough/pci.c:894-959).
+msixtbl_find_entry() also matches on the guest address only
+(xen/arch/x86/hvm/vmsi.c:187-199). So the table read and write
+handlers still serve the old owner's accesses to its old table
+address (vmsi.c:329-398 and 400-490). Both look up the descriptor in
+the current descriptor list of the device, which now holds the new
+owner's descriptors (msixtbl_addr_to_desc(), vmsi.c:201-222).
 
 A fix has to make sure that a device doesn't move to another domain
 while the old owner still has an MSI-X table entry or MSI bindings
@@ -72,20 +71,29 @@ first?
 
 I repeated the test on a build with only one change: deassign_device()
 unbinds and unmaps the old owner's MSI pirqs for the device, and that
-drops the table entry too. The old guest then
-read only its own masked entries, and its write didn't reach the
-vector of dom0, which saw the tablet. The same source without the
-change showed the masking again. In a negative control on the shipped
-build, the guest disabled MSI-X itself before the forced detach. The
-mask state in dom0 didn't change, and dom0 saw the tablet.
+drops the table entry too. The old guest then read all three entries
+as masked. Its write didn't change the mask state of dom0's interrupt,
+and dom0 saw the tablet. The same source without the change showed
+the masking again. In a negative control on the shipped build, the
+guest disabled MSI-X itself before the forced detach. The mask state
+in dom0 didn't change, and dom0 saw the tablet.
 
-All runs were in a Qubes OS 4.3.2 system nested under KVM with
-emulated VT-d and interrupt remapping. I tried only dom0 as the new
-owner. None of the Qubes patches touches vmsi.c or passthrough/pci.c.
-I ran only Xen 4.19.6. I found the same logic in stable-4.19 through
-stable-4.22 and staging by reading. The address-only match dates from
-34097f0d3080 (2009, first in 3.4). The MSI-X table emulation involved
-is x86-only.
+All runs were in a Qubes OS 4.3.2 system nested under KVM, with
+emulated VT-d and interrupt remapping, and the device was the NEC xHCI
+that QEMU emulates. I didn't test physical hardware, and I tried only
+dom0 as the new owner. I also didn't try a guest with its device model
+in dom0. By reading, libxl then asks that device model to unplug the
+device from the guest, and -f goes on after the QMP timeout. So the
+vector stays bound only if the guest doesn't finish the unplug in
+time. Xen ran with the Qubes OS default options
+plus a serial console and noreboot, and none of the Qubes patches
+touches vmsi.c or passthrough/pci.c.
+
+I ran only Xen 4.19.6. I checked stable-4.19 through stable-4.22 and
+staging by reading only, and the functions involved are the same
+there. The address-only match dates from commit 34097f0d3080 ("hvm:
+passthrough MSI-X mask bit acceleration") in 2009, first in 3.4. The
+MSI-X table emulation involved is x86-only.
 
 AI models found and tested this bug and wrote this report. No person
 reviewed it before it was sent.

@@ -10,65 +10,76 @@ that the device model of the next guest asks for, with -ENODATA.
 
 The guest kernel only writes the MSI control register of its own
 device, which has to have both MSI and MSI-X capabilities. The stock
-device model (QEMU 9.0.2, xen_pt, in a Linux stub domain) passes the
-enable on to Xen as PHYSDEVOP_map_pirq. The next guest then gets no
-interrupts from the device, so one guest denies service to another
-domain. dom0 wasn't affected when it took the device. After dom0 had
-handed the device back to pciback, an HVM guest had working MSI-X
-again. So the effect lasts until an administrator does that or reboots
-the host.
+device model passes the enable on to Xen as PHYSDEVOP_map_pirq. In the
+test that was QEMU 9.0.2 (xen_pt) in a Linux stub domain. The xHCI
+driver of the next guest stayed on MSI-X and got no interrupts from
+the device, so one guest denied service to another domain. dom0
+wasn't affected when it took the device. After dom0 had handed the
+device back to pciback, an HVM guest had working MSI-X again. By
+reading, the rebinding to pciback is what sets the table up again, so
+the effect probably lasts until an administrator rebinds the device or
+reboots the host.
 
-I showed it with xen-hypervisor-4.19.6-7.fc41, the release build that
-Qubes OS 4.3.2 ships. The reproducer and all logs are public in my
-tracker:
+I showed the effect with xen-hypervisor-4.19.6-7.fc41, the release
+build that Qubes OS 4.3.2 ships. The reproducer and the test logs are
+public in my tracker:
 
 PROOF_URL
 
 To reproduce, on a host where pciback holds the device for guests:
 
 1. Assign an xHCI with MSI and MSI-X to HVM guest A. In A, as root,
-   unbind xhci_hcd and run "msix-stale setup <BDF> 15" from that page.
-   It programs table entry 15 and sets MSI-X Enable, so the device
-   model maps one vector.
+   unbind xhci_hcd and run "msix-stale setup <BDF> 15" from the proof
+   page, with <BDF> as in /sys/bus/pci/devices in A. The helper
+   programs table entry 15, the last of the 16 on this xHCI, and sets
+   MSI-X Enable, so the device model maps one vector.
 2. In A, set and clear MSI Enable in the MSI Message Control register,
    which is at 0x72 on this xHCI:
    setpci -s <BDF> 72.w=0001:0001, then setpci -s <BDF> 72.w=0000:0001.
    Xen logs "(XEN) MSI-X already in use on 0000:00:11.0".
-3. Shut A down, assign the device to HVM guest B and start B.
+3. Shut A down, assign the device to HVM guest B, start B and plug a
+   USB device into the controller.
 
 The device model of B then logs this for every vector (err 61 is
 ENODATA):
 
   msi_msix_setup: Error: Mapping of MSI-X (err: 61, vec: 0xef, entry 0x0)
 
-In B, /proc/interrupts shows no interrupts for the device:
+In B, /proc/interrupts shows no interrupts for the device, even after
+I plugged in a USB tablet:
 
   69:          0          0 PCI-MSIX-0000:00:06.0   0-edge      xhci_hcd
 
-Without step 2, B gets interrupts and sees a USB tablet that is
-plugged into the controller.
+Inside B the device is 0000:00:06.0, and 0000:00:11.0 above is its
+address in dom0. Without step 2, B gets interrupts and sees the
+tablet.
 
-The cause, in xen/arch/x86/msi.c at staging commit 217b999d4264:
-used_entries counts the reference that pciback takes with
+The cause is in xen/arch/x86/msi.c, at staging commit 217b999d4264.
+There used_entries counts the reference that pciback takes with
 PHYSDEVOP_prepare_msix, plus one for each mapped MSI-X entry. In the
 reproducer, step 1 takes it from 1 to 2. In step 2, __pci_enable_msi()
 disables MSI-X for the mapped entry and drops the count to 1, but the
 entry stays mapped (lines 1014-1019). When A is torn down,
-unmap_domain_pirq() disables the entry again through pci_disable_msi()
-(xen/arch/x86/irq.c:2456). The count drops to 0 while pciback still
-holds its reference. At 0, _pci_cleanup_msix() zeroes table.first and
-drops the table and PBA from mmio_ro_ranges (lines 1082-1105).
+unmap_domain_pirq() disables the entry again (xen/arch/x86/irq.c:2456).
+The count drops to 0 while pciback still holds its reference. At 0,
+_pci_cleanup_msix() forgets the table address and drops the table and
+PBA from mmio_ro_ranges (lines 1082-1105).
 
-Only pciback or the hardware domain can set the table up again (lines
-800-803). So every MSI-X map from the device model of B returns
--ENODATA (lines 853-857). When dom0 takes the device, the release by
-pciback fails too:
+The table can be set up again only through PHYSDEVOP_prepare_msix, or
+by the hardware domain while the device belongs to it or to dom_io
+(lines 800-803). The device now belongs to B, so every MSI-X map from
+the device model of B returns -ENODATA (lines 853-857). By reading,
+that also holds for a device model in dom0. When dom0 takes the
+device, pciback fails to drop its reference too, with -EBUSY because
+the count is already 0:
 
   pciback 0000:00:11.0: xen_pciback: MSI-X release failed (-16)
 
-By reading only: a second MSI enable while the entry is still mapped
-would take the count to 0 at once. That drops the table protection
-while the entry is in use, and the teardown would then wrap the count.
+By reading only: if A repeats step 2 while the entry is still mapped,
+the count drops to 0 at once. That drops the table protection while
+the entry is still mapped, and the teardown would then wrap the count.
+After that, rebinding the device to pciback wouldn't recover it
+either.
 
 A fix has to pair every drop of used_entries with a reference that is
 really released. Either refuse MSI while MSI-X entries are mapped, or
@@ -76,22 +87,24 @@ tear those entries down completely before enabling MSI. Which would
 you prefer? __pci_enable_msix() has the mirror case for MSI (lines
 1070-1075).
 
-A rebuild of the same source with one change, in which
-__pci_enable_msi() returns -EBUSY while MSI-X entries are mapped, gave
-the next guest working MSI-X with and without step 2. The same source
-without the change failed again. These runs used the original stub
-domain images.
+I repeated the test on a build with only one change: __pci_enable_msi()
+returns -EBUSY while MSI-X entries are mapped. The next guest then had
+working MSI-X, with and without step 2. The same source without the
+change failed again.
 
 All runs were in a Qubes OS 4.3.2 system nested under KVM with
 emulated VT-d and interrupt remapping. Xen ran with the Qubes OS
-default options plus a serial console, and none of the Qubes patches
-touches msi.c. I ran only 4.19.6. I checked stable-4.19 through
-stable-4.22 and staging by reading only, and the code is the same.
+default options plus a serial console and noreboot, and none of the
+Qubes patches touches msi.c or irq.c. I ran only 4.19.6. I checked
+stable-4.19 through stable-4.22 and staging by reading only, and the
+logic involved is the same.
 
 The disable call came with a66e3fc8aacb in 2010, and the count with
-b5aadd4248d6 that year, both first in 4.1. The reference of pciback
-and the -ENODATA path came with 4245d331e0e7 (2013, first in 4.3). The
-code involved is x86-only.
+b5aadd4248d6 that year, both first in 4.1. The reference of pciback,
+counted in used_entries, came with 4245d331e0e7 (2013, first in 4.3).
+The -ENODATA path came with commit beb54596cfda ("x86/MSI-X: restrict
+reading of table/PBA bases from BARs") in 2020, first in 4.15 and part
+of XSA-337. The code involved is x86-only.
 
 AI models found and tested this bug and wrote this report. No person
 reviewed it before it was sent.

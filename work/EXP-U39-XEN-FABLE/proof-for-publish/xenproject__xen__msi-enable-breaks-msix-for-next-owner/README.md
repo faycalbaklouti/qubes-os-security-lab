@@ -20,7 +20,7 @@ Two more runs on the shipped package, after an attack:
 
 ## Why it happens
 
-Xen counts the MSI-X users of a device: one reference that pciback takes when it binds the device, plus one per mapped MSI-X entry (`used_entries` in `xen/arch/x86/msi.c`). The MSI enable disables MSI-X for the mapped entry and drops the count, but the entry stays mapped. The teardown of the guest drops the count again for the same entry. So the count reaches 0 while pciback still holds its reference, and Xen forgets where the MSI-X table is. Only pciback or dom0 can set it up again, so the device model of the next guest gets `-ENODATA`. The report has the lines at staging `217b999d4264`.
+Xen counts the MSI-X users of a device: one reference that pciback takes when it binds the device, plus one per mapped MSI-X entry (`used_entries` in `xen/arch/x86/msi.c`). The MSI enable disables MSI-X for the mapped entry and drops the count, but the entry stays mapped. The teardown of the guest drops the count again for the same entry. So the count reaches 0 while pciback still holds its reference, and Xen forgets where the MSI-X table is. Only the prepare call of pciback, or dom0 while the device belongs to dom0, can set it up again. The device now belongs to the next guest, so the device model of that guest gets `-ENODATA`. By reading, a device model in dom0 would get it too. The report has the lines at staging `217b999d4264`.
 
 ## Setup
 
@@ -33,6 +33,17 @@ Xen counts the MSI-X users of a device: one reference that pciback takes when it
 
 `scripts/run02c.sh <tag> control|attack` runs one sequence from the lab host. `scripts/run02d.sh` and `scripts/run02e.sh` are the dom0 and recovery checks. `poc/msix-stale.c` is the helper that maps one MSI-X vector in the first guest: build it with `gcc -O2 -Wall -Wextra -Werror -static -o msix-stale msix-stale.c`. The MSI enable is `setpci -s <BDF> 72.w=0001:0001`, then `72.w=0000:0001`, since the MSI capability of this xHCI is at 0x70.
 
+## Code history
+
+Checked by reading, in xen.git and in the Qubes OS patch queue:
+
+- Commit `a66e3fc8aacb` from 2010 added the MSI-X disable in the MSI enable path. Its subject is `msi: Avoid uninitialized msi descriptors`.
+- Commit `b5aadd4248d6` from 2010 added the count and the table protection. Its subject is `x86: protect MSI-X table and pending bit array from guest writes`. Both 2010 commits are first in 4.1.
+- Commit `4245d331e0e7` from 2013, first in 4.3.0-rc1, added the call with which pciback takes its reference. Its subject is `x86/MSI: add mechanism to fully protect MSI-X table from PV guest accesses`.
+- Commit `beb54596cfda` from 2020, first in 4.15.0-rc1, added the `-ENODATA` return. Its subject is `x86/MSI-X: restrict reading of table/PBA bases from BARs`. Its message says "This is part of XSA-337", and that the prepare call of pciback "counts as a 'pseudo' entry".
+- The cleanup function is the same, byte for byte, in `staging` `217b999d4264` and in `stable-4.19` to `stable-4.22`. The MSI enable path and the MSI-X set-up differ between these branches only in changes that don't touch this logic. These are a dropped NULL check on `staging`, the reading of VF BARs and a cached capability offset.
+- None of the 80 patches of the Qubes OS package `xen-4.19.6-7` touches the files involved, `msi.c` and `irq.c` under `xen/arch/x86/`.
+
 ## Must keep working
 
 - Without the MSI enable, the next guest gets MSI-X interrupts and sees the tablet, on every hypervisor that ran the control.
@@ -41,7 +52,7 @@ Xen counts the MSI-X users of a device: one reference that pciback takes when it
 ## Not covered
 
 - A device with a reset method. This one has none. So right after an attack, `sys-usb` couldn't start with it, because the MSI-X mask-all bit was still set and the assignment returned `-EBUSY`. A device that libxl can reset may behave differently there. The `-ENODATA` effect on the next guest doesn't depend on the device.
-- A second MSI enable while the entry is still mapped: read in the source only. It would drop the table protection while the entry is in use, and wrap the count at teardown.
+- A second MSI enable while the entry is still mapped: read in the source only. The count would drop to 0 at once and take the table protection away while the entry is still mapped, and the teardown would wrap the count. After that, rebinding the device to pciback wouldn't recover it either.
 
 ## Notes on the logs
 

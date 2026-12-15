@@ -1,0 +1,30 @@
+# DOCS-FRONT round 4: responses
+
+Claude Opus 5.5 wrote the round-4 artifact, these responses and the fixes (eighth session, 15 Dec).
+
+Valid critique: `openai/gpt-6.3-astra` (blocks submission, 4 blocking and 11 non-blocking points, 842 s). Not done: `ai-gateway/gemini/gemini-4-neon` and `ai-gateway/gemini/gemini-4-carbon` hit the 900 s critic timeout again, so the round is incomplete. Round 5 judges the three final pages as they will be published, which is what the council skill asks for prose: the critics read about 180 KB instead of paging through the 355 KB patch. Rounds 2 to 4 already compared the full patch with the base.
+
+Diff size, `git diff --shortstat` against base `32f9e19e`: round-4 input `1155 insertions(+), 184 deletions(-)`, round-5 input `1159 insertions(+), 184 deletions(-)`. The four new lines: one link definition for the advisory-index section linked from the combined row, the paragraph on the duplicate PR moved to "Recent changes" (with its blank line), and the restart step split out of step 2 of section 1a.
+
+Correction to the round-2 responses: blocking point 4 there said that ranks 4 and 9 name the manual start of `qubes-guid`. Only rank 9 does, because only Trace 42 started it by hand. Rank 4 names, as the base did, the test program that replaced the GUI agent and the 4.3.20 binary run from a temporary directory; Trace 43 records no manual start.
+
+## GPT 6.3 Astra, blocking
+
+1. The five pre-fix paths without their evidence limits. Fixed. The README table now has the two columns of the advisory index, "Advisory" and "Pre-fix path, and how far it was tested", and each row gives its evidence level: rank 1 shown live with lab-assisted dom0 execution, its timer-callback step modeled only; the XSA-543 grant unmap modeled and not tested live here; the two Windows chains run in Linux harnesses with no Windows VM; the build-host path needing an already compromised fetch cage and the manual `qb package diff` command. The lead-in says the paths "showed or modeled cross-boundary writes or program launches".
+2. "The other `11327-*` fixes are not". Fixed. The row now says that Xen `4.19.6-7` "carries no other `11327-*` fix", and that XSA-548 of 10 December covers `11327-04` and XSA-549 to XSA-551 of 11 December cover `11327-03` and `11327-05`, linking the dated record. Source: the 9 and 10 December fold of the advisory index ("Confirmed: ... `XSA-548` (`11327-04`). XSA-549, 550 and 551 followed on 11 December. They fix advisory 45 and the patches `11327-03` and `11327-05`").
+3. Section 2 says all its reports are in folder `02`. Fixed. The intro now says "Most reports in this section are in folder `02`", and that the row of source fixes for the earlier linked issues covers several reports, among them one in folder `03` (`#11320`, `03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md`) and one retracted (`#11323`), and links the advisory index instead. That row now links the index section "Withdrawn claims, and the source bugs that remain" as well as the index.
+4. The Advisory 38 row lost its devices and conditions. Fixed. The row names xHCI reentrancy in the `-full` stubdomain (`CVE-2026-17588`/`111819`), the loopback out-of-bounds read in `rtl8139` and the net core on networked HVMs, the `SIGFPE` on `nsector=0` in `piix3-ide`, and `host-libusb`, and says that the `hw/usb/xen-usb.c` part was reported to the Xen security team. The build count and the revision stay on the advisory page, as suggested.
+
+## GPT 6.3 Astra, non-blocking
+
+1. Lead. Fixed with the suggested form: "This independent, AI-assisted security audit reproduced the eleven security effects ranked below on running Qubes OS 4.3.2 systems, most important first." "Ranked below" keeps the count tied to section 1. "This repository is the public record of the audit" now ends the paragraph. The sentence about advisory links stays in the section 1 intro, because it tells the reader where the evidence of each row is before the table starts.
+2. The duplicate PR in rank 1. Fixed. Rank 1 keeps the maintainer's quote and the link to `#227`. The duplicate `#228`, its dates and the apology moved to "Recent changes", 12 December 2026, so both link targets and the apology stay on the page.
+3. "On the stock packages". Fixed: "after live Trace 42 (the installed 4.3.18, and the signed 4.3.20 binary run from a temporary directory)". On rank 4, see the correction above.
+4. Section 1a step 2. Fixed: the restart and the Anti Evil Maid reseal are now step 3, and verification is step 4. No text refers to the step numbers.
+5. The RemoteVM rows. Fixed: "The routing bug affects only RemoteVMs set up by hand that share one relay qube." The Advisory 20 row now adds "The policy of the other system still applies."
+6. The inventories in the Whonix and community rows. Rejected for this round. These rows list separate small fixes with their test results, and splitting them by component would lengthen rows that already carry their limits. The advisory pages hold the full list.
+7. "Their reasons:" in the precedent row. Fixed: "They gave three reasons.", then one sentence per reason, with the review links and the one-or-two-disposables limit kept.
+8. The docs folder link. No change; the critic accepts the checker constraint for now. SUMMARY.md asks the orchestrator to restore the direct link once the path passes the checker.
+9. SECURITY.md wording. Fixed: "Every finding, trace, verified patch and retraction is labeled with its evidence level, and every page states its evidence boundary. Read that before you use a result."; "The withdrawn patches remain listed in `patches/WITHDRAWN.md`."; "Section 1a of the overview shows how to check for these updates and install them."
+10. Chronology in the folder-02 section of the advisory index. Fixed: the 3 December frontier audits and their component list now come right after the sentence about the passes of 3 to 5 December, followed by Advisories 51 to 57 and then 58 to 65.
+11. Separation of the history, credits and status records. No change needed; the critic recommends keeping it.

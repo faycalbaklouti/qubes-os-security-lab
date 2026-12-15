@@ -1,0 +1,17 @@
+# EXP-U45-01-FABLE-A2 lane notes
+
+Model: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable at start, see family.note on aws2). Continues EXP-U45-01-FABLE, stranded on lanes4 since about 19:59 UTC.
+
+- skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-15T22:06:15Z
+- guide read: qubes-ansible (references/repos/qubes-ansible.md and families/management.md) 2026-12-15T22:06:15Z
+- WORKING: EXP-U45-01-FABLE - intake (2026-12-15T22:06:15Z)
+
+## Intake (2026-12-15T22:06:15Z)
+- Inherited from EXP-U45-01-FABLE (copied to from-EXP-U45-01-FABLE/): PLAN.md, FACTS.md, SHAPE-CONTEXT.md, the exported patch, commit message, PR title and a PR body that predates the round-6 answers. Council records: COUNCIL/EXP-U45-01-FABLE rounds 1-6 (round 5 shape: clean on tree 556e3130; round 6 prose draft: 9 blocking points, answered in its RESPONSES.md, not applied).
+- Lost with the unreachable hosts: every end-to-end and test log the old FACTS.md cites (arms.log, setup.log, fail.log, tests.log, mustkeep.log, newqubesd.log). The proof is run again.
+- Patch rebuilt on aws2 from the exported patch onto upstream main 81a852b5 (main unchanged, fetched 20:54 UTC): commit 4812a535, tree 556e3130667b8ff311649dbd40667568057969b7, identical to the shape-reviewed tree. Author and committer faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>, no trailers.
+- Read in full on the patched tree: QubesPlayExecutor.__init__, _start_mgmt_disp_vm(), run(). Exit-stack order on exit: tar unlink, rmtree, policy removal, log line, kill(), so policy removal still runs before kill() (check_tag() needs the DispVM for management-qube callers). git grep on the branch: no use of dispvm_mgmt_name or _dispvm_initially_running left.
+- Owner note (C1.2): Owner: QubesPlayExecutor (_start_mgmt_disp_vm() holds the only name lookup, run() owns the DispVM's lifetime). Helpers reused: DISPVM_NAME_MAXLEN, add_new_vm() with the target's management_dispvm and label, contextlib.ExitStack (already used in tests/qubes/test_module_dom0_update_units.py), secrets.token_hex as in QubesOS/qubes-mgmt-salt#50. Sibling: qubesctl in qubes-mgmt-salt (same fix in #50). Places changed: _start_mgmt_disp_vm(), run(), __init__, the removed property, collect_result input, two tests.
+- Duplication counts base -> head (from SHAPE-CONTEXT.md, re-checked with git grep): building the disp-mgmt- name 1 -> 1; app.domains.get(<management name>) 1 -> 0; dispvm.kill() 1 -> 1; _remove_rpc_policies() calls 1 -> 1; shutil.rmtree(self.temp_dir) 1 -> 1.
+- Duplicate search (2026-12-15T22:06:15Z): tracker docs/submissions.md (21:47 UTC) has only qubes-issues#11412 and qubes-mgmt-salt#50 (qubesctl); JUDGE-QUEUE has no EXP-U45-01-FABLE item (only the finder's EXP-U45-qubes-ansible-unique-mgmt-dispvm-pr, held); RESUBMIT-20261214/ACTIONS.md has nothing on qubes-ansible; GitHub search repo:QubesOS/qubes-ansible disp-mgmt finds only #15 (the strategy's original PR, closed); the PR list page shows 59 PRs, newest #59 (merged 6 Nov), none on this. The API list call hit the anonymous rate limit. Snapshot 21:43 UTC: #11412 last updated 14 Dec 14:59, qubes-mgmt-salt#50 14 Dec 04:28.
+- qubesd and failed starts (source, qubes-core-admin): v4.3.53 DispVM.start() calls cleanup() on failure, and cleanup() skips an auto_cleanup DispVM that never ran; v4.3.55 (3b2dcc1b, "Skip cleanup of named disposables") deletes it.

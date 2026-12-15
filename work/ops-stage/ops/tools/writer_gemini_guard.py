@@ -29,11 +29,12 @@ for d in sorted(glob.glob('/srv/lanes/*/')):
     last = None
     for m in assistant_messages(out, 400_000):
         last = m.get('model') or ''
-    if not last or 'gemini' not in last:
+    # Only Claude writes what we submit: any other family on a writer lane (Gemini, or GPT through an old refusal chain) stops it.
+    if not last or 'claude' in last:
         continue
     span_start = None
     for m in assistant_messages(out, 0):
-        if 'gemini' in (m.get('model') or ''):
+        if 'claude' not in (m.get('model') or 'claude'):
             span_start = span_start or (m.get('timestamp') or 0) / 1000
         else:
             span_start = None

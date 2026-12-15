@@ -1,0 +1,1 @@
+I read this as a council critique request - read `/srv/lanes/council/REV-1041-BEN-reply/round-1/PROMPT.md`, load required skills and referenced files, inspect the reply and context, and produce the review. I'll stop when the requested critique sections are complete and verified against all facts and rules.

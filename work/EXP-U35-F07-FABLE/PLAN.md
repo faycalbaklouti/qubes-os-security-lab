@@ -117,3 +117,27 @@ and with map and unmap when built against 1.2.0 and run with 1.3.0 or later; its
 display. They also narrowed the leak-check scope to the two cases that ran, fixed the fold 2 comment on the strace
 filter, and set the model line to "review by" and "harness". Round 10 was the arbiter round after four rounds, and
 all three critics kept the layout.
+
+## Merge request text: the testing spoiler (15 Dec rule; session 12, Claude Opus 5.5)
+
+marmarek's steer of 15 Dec (16:58-17:13 UTC) and the user's rule (17:16 UTC) keep testing out of the visible text.
+The visible part says what breaks, the security grounds, the cause and the fix, for the package maintainer. How it was
+tested goes into a bold `Testing and verification` spoiler above the plain trace folds (description skill D1.2,
+D2.1, D2.6). Prose round 14 (17:01 UTC) passed the text before the rule, and the checker of 17:25 UTC warns
+`testing-visible` on it. Options:
+A. Move only the testing paragraph into the spoiler. The result table stays visible, though D1.2 puts before/after
+   results in the spoiler.
+B. Visible: what breaks; the grounds, with their one clause on what was shown; the cause; the fix; the page-size
+   limit, which is a property of the fix; one sentence on the missing AMD GPU run, the request to @pepp and the Draft;
+   the DCO sentence. Spoiler: where and how the harness ran, the result table, LeakSanitizer, the CI jobs, what
+   wasn't tested and the reading of Mesa's driver, then the proof link with the Qubes OS sentence. Folds, model line
+   and disclosure line unchanged.
+C. B, and also move the QEMU source-reading sentences into the spoiler. They say which effect a real VMM gets, so
+   they are part of the precondition in the grounds, not testing.
+Choice: B. It follows D1.2 and D2.6, keeps every fact that rounds 8-14 checked, and keeps the wording of the
+sentences that stay visible. The Qubes OS sentence moves next to the proof link, where it says why a Qubes OS audit
+holds the proof. The assembler gets the spoiler as its own part, between the visible text and the folds.
+The spoiler, the title suffix and the disclosure line follow our submission rules, not a virglrenderer preference
+(prose round 15, Astra). Prose round 15 also corrected a loose phrase: the harness doesn't mock at the ioctl
+boundary, as the Tests section above says. `harness/fuzz_drm.c` defines the libdrm and libdrm_amdgpu functions
+themselves (`drmIoctl`, `amdgpu_bo_alloc` and the rest), and neither library is linked.

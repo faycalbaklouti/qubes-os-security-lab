@@ -2,7 +2,7 @@
 """Update the six judge-queue items in place from updates.json (run on the lab host).
 
 Usage: update_queue.py QUEUE_ITEMS_DIR UPDATES_JSON
-Each key of UPDATES_JSON names an item file (<id>.json); its value is a dict of fields to set.
+Each key of UPDATES_JSON names an item file (<id>.json); its value is a dict of fields to set (null removes a field).
 The old field values that are replaced are kept under "previous" so nothing is lost.
 """
 import datetime
@@ -21,7 +21,10 @@ for item_id, fields in updates.items():
     for key, value in fields.items():
         if first_pass and key in data and key != "previous" and data[key] != value and key not in previous:
             previous[key] = data[key]
-        data[key] = value
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
     data["updated_by"] = f"COMMUNITY-SEC-DRAFT {stamp}"
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     print(f"updated {path.name}: {', '.join(sorted(fields))}")

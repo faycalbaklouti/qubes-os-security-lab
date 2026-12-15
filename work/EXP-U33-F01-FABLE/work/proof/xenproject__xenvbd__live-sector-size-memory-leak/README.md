@@ -79,7 +79,7 @@ With the reference change, complete or partial, the scan found no bytes that the
 
 The change is in [reference-change.diff](reference-change.diff). It has no Signed-off-by and isn't a patch submission. It documents the build that the logs belong to. Applied to `db1af4dede92` it gives exactly the five source files whose hashes [build.log](logs/build.log) lists for 9.1.0.301. Build 9.1.0.302 is that change without part 1, and 9.1.0.303 is it without parts 1 and 2, as their source hashes show.
 
-Part 1 of the test build reads the sizes whenever the frontend is in `XENVBD_PREPARED`, and the frontend passes through that state again after suspend and resume. A reconnect would therefore still take a new size. Reading the sizes once for the lifetime of the frontend would close that, as upstream commit `ff333379afaa` does for the 0x80/0x83 inquiry pages. That variant wasn't built.
+Part 1 of the test build reads the sizes whenever the frontend is in `XENVBD_PREPARED`, and the frontend passes through that state again after suspend and resume and on each return from D3 to D0. A reconnect would therefore still take a new size. Reading the sizes once for the lifetime of the frontend would close that, as upstream commit `ff333379afaa` does for the 0x80/0x83 inquiry pages. That variant wasn't built.
 
 ## Checks that normal use still works with 9.1.0.301
 
@@ -141,5 +141,5 @@ Two earlier test runs found the same behaviour.
 - `reference-change.diff`: the change built as 9.1.0.301.
 - `earlier-run/`: three logs of the earlier run on the same machine, with the same replacement.
 
-Models used: finding by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, test programs by Claude Opus 5.5, reference change and test runs by Claude Fable 5.2 with Claude Opus 5.5 and GPT 6.3 Astra, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, test programs by Claude Opus 5.5, reference change and test runs by Claude Fable 5.2, test setup by Claude Opus 5.5, status checks by GPT 6.3 Astra, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
 Written with AI assistance.

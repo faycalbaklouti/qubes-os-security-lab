@@ -1,0 +1,42 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmp /run
+: >/etc/xen/xl.conf
+mkdir -p /run/xen /run/xenstored /var/log/xen/console /var/lib/xen /tmp
+ln -s /run /var/run
+echo "DOM0V: init on $(uname -r), Xen $(cat /sys/hypervisor/version/major 2>/dev/null).$(cat /sys/hypervisor/version/minor 2>/dev/null)"
+for m in xen-evtchn xen-gntdev xen-gntalloc xen-privcmd xenfs; do
+    case $m in xen-privcmd) a=unrestricted=1 ;; *) a= ;; esac
+    insmod /lib/xenmods/$m.ko $a || echo "DOM0V: insmod $m failed"
+done
+mount -t xenfs xenfs /proc/xen
+xenstored --pid-file /run/xenstored.pid
+usleep 2000000
+/usr/lib/xen/bin/xen-init-dom0 || echo "DOM0V: xen-init-dom0 failed"
+xenconsoled --log=guest --log-dir=/var/log/xen/console --pid-file=/run/xenconsoled.pid
+usleep 1000000
+/bin/dom0-victim &
+vpid=$!
+echo "DOM0V: started dom0-victim pid=$vpid"
+xl create /etc/xen/probe.cfg && echo "DOM0V: probe domU created"
+xl list
+xl vcpu-list
+i=0
+while [ $i -lt 900 ]; do
+    grep -q "Test result" /var/log/xen/console/guest-probe.log 2>/dev/null && break
+    usleep 1000000
+    i=$((i + 1))
+done
+kill "$vpid" 2>/dev/null || true
+echo "DOM0V: probe console after ${i}s:"
+cat /var/log/xen/console/guest-probe.log
+xl list
+xl destroy probe 2>/dev/null || true
+echo "DOM0V-END"
+poweroff -f

@@ -16,20 +16,21 @@ mkdir -p "$O/proof" "$O/tools" "$O/proof-for-publish"
 cp "$W/PLAN.md" "$W/RESULTS-r9.md" "$W/final-checks.txt" "$W/0001-drm-amdgpu-Validate-blob-size-of-GEM-buffers.patch" \
    "$W/virglrenderer-amdgpu-blob-size.bundle" "$L/NOTES.md" "$O/"
 cp "$W/shape-r10/SHAPE-TREE.md" "$O/SHAPE-TREE.md"
-cp "$W/mr-r9/mr-title.txt" "$W/mr-r9/mr-body.md" "$W/mr-r9/mr-body.visible.md" "$W/mr-r9/models-line.txt" "$O/"
+cp "$W/mr-r12/mr-title.txt" "$W/mr-r12/mr-body.md" "$W/mr-r12/mr-body.visible.md" "$W/mr-r12/testing.md" \
+   "$W/mr-r12/models-line.txt" "$O/"
 git -C "$L/tmp/virglrenderer" log -1 --format=%B amdgpu-blob-size > "$O/commit-msg.txt"
 cp -r "$W/pf-r9/$P" "$O/proof-for-publish/"
 cp -r "$W/run-copy-r9" "$O/proof/run-r9"
 mkdir -p "$O/proof/recipe-r9"
 cp "$W/recipe-r9/recipe.out" "$W/recipe-r9/recipe.sh" "$W/recipe-r9/run-recipe-aws2.sh" "$W/recipe-r9/folder.sha256" \
    "$O/proof/recipe-r9/"
-cp "$L/tmp/dupscan-r10.out" "$O/proof/dupscan-final.out"
+cp "$L/tmp/dupscan-r12.out" "$O/proof/dupscan-final.out"
 python3 "$W/compare_runs.py" "$W/run-copy-r7/logs/harness-run.log" "$W/run-copy-r9/logs/harness-run.log" \
   > "$O/proof/compare-r7-r9.txt"
 mkdir -p "$O/tools/run-r9"
 cp "$W/run-r9/run.sh" "$W/run-r9/prepare.sh" "$W/run-r9/run-all.sh" "$W/run-r9/run-harness.sh" "$W/run-r9/run-ci.sh" \
    "$O/tools/run-r9/"
-cp "$W/make_traces.py" "$W/assemble_mr_body.py" "$W/compare_runs.py" "$W/sync_lane_final.sh" "$O/tools/"
+cp "$W/make_traces.py" "$W/assemble_mr_body.py" "$W/compare_runs.py" "$W/sync_lane_final.sh" "$W/final-checks.sh" "$O/tools/"
 for f in SUMMARY.md STATUS; do [ -f "$W/$f" ] && cp "$W/$f" "$O/"; done
 
 $SSH "cd $R && if [ ! -d superseded ]; then mkdir superseded && for f in *; do [ \"\$f\" = superseded ] || mv \"\$f\" superseded/; done; fi; rm -rf proof proof-for-publish tools; ls superseded | wc -l"

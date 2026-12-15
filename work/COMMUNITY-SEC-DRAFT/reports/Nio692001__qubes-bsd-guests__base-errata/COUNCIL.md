@@ -16,3 +16,6 @@ Repository: Nio692001/qubes-bsd-guests. Every round's prompt, critiques, SUMMARY
 | 8 | `EXP-U54-BSD-GUESTS-base-errata` | prose | clean (2 valid critiques, 0 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U54-BSD-GUESTS-base-errata/round-8/` |
 | 9-incomplete | `EXP-U54-BSD-GUESTS-base-errata` | prose | incomplete, not counted (incomplete (1 valid critiques, 0 blocking points)) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U54-BSD-GUESTS-base-errata/round-9-incomplete/` |
 | 9 | `EXP-U54-BSD-GUESTS-base-errata` | prose | clean (2 valid critiques, 0 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/EXP-U54-BSD-GUESTS-base-errata/round-9/` |
+| 1 | `COMMUNITY-SEC-DRAFT-bsd-public` | prose | blocking (3 valid critiques, 2 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/COMMUNITY-SEC-DRAFT-bsd-public/round-1/` |
+| 2 | `COMMUNITY-SEC-DRAFT-bsd-public` | prose | blocking (3 valid critiques, 2 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/COMMUNITY-SEC-DRAFT-bsd-public/round-2/` |
+| 3 | `COMMUNITY-SEC-DRAFT-bsd-public` | prose | clean (3 valid critiques, 0 blocking points) | `/srv/qubes-lab/runs/completion-20261212/COUNCIL/COMMUNITY-SEC-DRAFT-bsd-public/round-3/` |

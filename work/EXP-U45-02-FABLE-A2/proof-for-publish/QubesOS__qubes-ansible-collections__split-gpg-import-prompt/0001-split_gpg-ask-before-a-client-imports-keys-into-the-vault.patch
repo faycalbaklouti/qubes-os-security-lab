@@ -1,0 +1,53 @@
+From a86acc0099e360be27ad15a7ef724949a0bf6d40 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 10:47:22 +0000
+Subject: [PATCH] split_gpg: ask before a client imports keys into the vault
+
+A compromised client qube can add public keys to the vault keyring
+without the user noticing. The policy allows qubes.GpgImportKey from
+each configured client, and the vault imports the key without asking.
+The other clients of that vault then get a good signature, with
+unknown validity, for data signed with such a key. Qubes OS ships no
+rule that allows this call.
+
+Ask instead, as qubes-gpg-import-key(1) describes. Keeping target=
+makes the prompt offer only the vault. Leave out default_target=,
+since the Split GPG documentation warns that a preselected target
+makes these prompts easier to accept by mistake. qubes.Gpg keeps its
+allow rule, because the vault asks before it serves a client.
+---
+ playbooks/templates/split-gpg.policy.j2 | 2 +-
+ tests/verify-split-gpg.yml              | 7 +++++++
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/playbooks/templates/split-gpg.policy.j2 b/playbooks/templates/split-gpg.policy.j2
+index 43e3d0e..97c828c 100644
+--- a/playbooks/templates/split-gpg.policy.j2
++++ b/playbooks/templates/split-gpg.policy.j2
+@@ -1,4 +1,4 @@
+ {% for client in client_list %}
+ qubes.Gpg * {{ client }} @default allow target={{ vault }}
+-qubes.GpgImportKey * {{ client }} @default allow target={{ vault }}
++qubes.GpgImportKey * {{ client }} @default ask target={{ vault }}
+ {% endfor %}
+diff --git a/tests/verify-split-gpg.yml b/tests/verify-split-gpg.yml
+index fd2e0b3..6d268c4 100644
+--- a/tests/verify-split-gpg.yml
++++ b/tests/verify-split-gpg.yml
+@@ -62,6 +62,13 @@
+           - "prefix + '-work' in (_gpg_policy.content | b64decode)"
+           - "prefix + '-vault-gpg' in (_gpg_policy.content | b64decode)"
+ 
++    - name: Assert GPG policy asks before key import
++      ansible.builtin.assert:
++        that:
++          - >-
++            ('qubes.GpgImportKey * ' + prefix + '-work @default ask target=' + prefix + '-vault-gpg')
++            in (_gpg_policy.content | b64decode).splitlines()
++
+ - name: Boot GPG vault qube
+   hosts: localhost
+   connection: ansible.builtin.local
+-- 
+2.43.0
+

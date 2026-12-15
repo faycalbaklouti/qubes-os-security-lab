@@ -18,7 +18,7 @@ Going by the source, Xen 4.19.6 in R4.3 switches lazily by default on AMD, on In
 
 I measured lock hardening (`spec-ctrl=lock-harden`) for cost only, comparing the fastest of seven hypercall-loop runs per boot. With the default HWP request, a one-thread dom0 `sched_yield` loop took 1.2% longer with lock hardening than on a fresh stock boot. But a second stock boot was as slow, after 21 hours of uptime with an idle qube from another test. So these runs can't separate a cost of that size from differences between boots. With four threads and the default HWP request, the fastest lock-hardened run fell between the two stock boots. Under the `performance` preset, it took 2.7 to 2.9% longer than both. But without lock hardening, the boot with `spec-ctrl=eager-fpu=0` was also 1.7 to 1.9% slower than both in that test. I saw no consistent change in qrexec calls or qube start times.
 
-I had no Intel hybrid CPU for the E-core item. The [measurement record](PROOF_URL) has every log, the probe sources and the commands.
+I had no Intel hybrid CPU for the E-core item. The [measurement record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/16daf53b4c9db97dfa199ef2c0cb858d319ee1fb/proofs/QubesOS__qubes-issues__11369-recheck/README.md) has every log, the probe sources and the commands.
 
 <details><summary>Frequency runs: bits right per run, sender on pCPU 2, receiver on pCPU 8</summary>
 

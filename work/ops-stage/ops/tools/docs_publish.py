@@ -14,6 +14,13 @@ TRACKER = '/srv/qubes-lab/tracker'
 # The gate stages with `git add -A`, so whatever a failed run leaves behind (tracked or new untracked files)
 # would go out with the next push or poison the checkout for every other publisher.
 UNDO = f'cd {TRACKER} && git reset -q --hard HEAD && git clean -q -fd'
+# gate_push.py's secret scan refuses VM machine IDs, which verbatim kernel command lines in logs carry; redact them in
+# the text files the patch changed instead of failing the publish (FINDINGS-EXP-U40, 15 Dec).
+MACHINE_ID = r'systemd\.machine_id=[0-9a-f]{32}'
+SCRUB = (f'cd {TRACKER} && {{ git diff --name-only HEAD; git ls-files --others --exclude-standard; }} | sort -u | '
+         'while IFS= read -r f; do case "$f" in *.md|*.log|*.txt|*.json|*.cast|*.yml|*.yaml|*.sh|*.py|*.patch|*.diff|*.csv) ;; '
+         f'*) continue ;; esac; [ -f "$f" ] && grep -q -E \'{MACHINE_ID}\' -- "$f" && '
+         f'sed -i -E \'s/{MACHINE_ID}/systemd.machine_id=<redacted>/g\' -- "$f" && echo "scrubbed $f"; done; true')
 STYLE_CHECK = os.path.expanduser('~/.omo/agent/skills/qubes-description-quality/tools/style-check')
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
@@ -113,6 +120,9 @@ def main(lane):
         if a.returncode != 0:
             ssh('aws', UNDO)
             return fail(lane, 'apply failed: ' + (a.stderr or a.stdout).strip()[-300:])
+        for line in ssh('aws', SCRUB).stdout.splitlines():
+            if line.startswith('scrubbed '):
+                print(f'DOCS-SCRUBBED {lane}: VM machine ID redacted in {line[9:]}', flush=True)
         g = subprocess.run(['python3', GATE, msg], capture_output=True, text=True, timeout=1200,
                            env=dict(os.environ, TRACKER_LOCK_HELD='1'))
         out = g.stdout + g.stderr

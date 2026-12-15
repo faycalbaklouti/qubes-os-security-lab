@@ -1,0 +1,43 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmp /run
+: >/etc/xen/xl.conf
+mkdir -p /run/xen /run/xenstored /var/log/xen/console /var/lib/xen /tmp
+ln -s /run /var/run
+echo "XDOM: init on $(uname -r), Xen $(cat /sys/hypervisor/version/major 2>/dev/null).$(cat /sys/hypervisor/version/minor 2>/dev/null)"
+for m in xen-evtchn xen-gntdev xen-gntalloc xen-privcmd xenfs; do
+    case $m in xen-privcmd) a=unrestricted=1 ;; *) a= ;; esac
+    insmod /lib/xenmods/$m.ko $a || echo "XDOM: insmod $m failed"
+done
+mount -t xenfs xenfs /proc/xen
+ls /dev/xen
+xenstored --pid-file /run/xenstored.pid
+sleep 2
+/usr/lib/xen/bin/xen-init-dom0 || echo "XDOM: xen-init-dom0 failed"
+xenconsoled --log=guest --log-dir=/var/log/xen/console --pid-file=/run/xenconsoled.pid
+sleep 1
+xl create /etc/xen/spin.cfg && echo "XDOM: spin created"
+xl create /etc/xen/recv.cfg && echo "XDOM: recv created"
+xl list
+xl vcpu-list
+i=0
+while [ $i -lt 900 ]; do
+    grep -q "Test result" /var/log/xen/console/guest-recv.log 2>/dev/null && break
+    sleep 1
+    i=$((i + 1))
+done
+echo "XDOM: receiver console after ${i}s:"
+cat /var/log/xen/console/guest-recv.log
+echo "XDOM: spinner console:"
+head -5 /var/log/xen/console/guest-spin.log
+xl list
+xl destroy spin
+xl destroy recv 2>/dev/null
+echo "XDOM-END"
+poweroff -f

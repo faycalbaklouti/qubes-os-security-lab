@@ -1,0 +1,15 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Title and priority (D2.1, D4.1) | Keep the imperative commit subject and `[sec:low]`. The demonstrated firewall bypass supports `sec`; the configuration and timing requirements limit priority. See [qubes-core-admin.md, sections 5–6](inputs/qubes-core-admin.md) and [SECURITY-WRITING.md, sections 2–4](inputs/prose/SECURITY-WRITING.md).
+- Opening and security grounds (T1, T7, D4.1) | Keep all four grounds. The text identifies the software controlling its own traffic, the net qube enforcing policy, the stale-rule precondition and the observed effect. The [type 3 documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/data-leaks.html#types-of-data-leaks) supports the limited claim about unintentional leaks.
+- Timing (W8, T7) | Keep “2.2 to 5.8 seconds.” The minimum is 2.18 seconds in F2-5 after restoring stock; the maximum is 5.78 seconds in V1. All five supplied counts files match their corresponding folds exactly. The visible sentence reports the security impact without narrating the test procedure.
+- Cause, design and exceptions (W7, S6, T2–T3) | Keep the separate address-reuse sentence, “the old net qube” and “It now replaces them”. The antecedent is qubesd. The patch supports the explanation of drop-all rules, shared addresses and failed writes. Explaining why entries cannot simply be removed follows [#915](https://github.com/QubesOS/qubes-core-admin/pull/915).
+- Remaining exposure and release scope (S3, T7) | Keep the visible limitation and “4.3 is affected.” L1 still recorded 242 blocked packets with the fix. The release is the subject of the latter sentence, so the passive is appropriate. See [qubes-core-admin.md, section 4](inputs/qubes-core-admin.md).
+- Evidence placement (D2.6) | Keep the bold testing spoiler above the seven plain trace folds. The table, negative control, fast lookups, regression exception, baseline failures, untested implementation and merge conflict belong there. The distinction between live results and local unit tests is clear. See [#859](https://github.com/QubesOS/qubes-core-admin/pull/859) and [#905](https://github.com/QubesOS/qubes-core-admin/pull/905).
+- Script location (W7) | “In that folder:” follows a reference to `rpms/`, which makes the working directory momentarily ambiguous. Prefer “From `/root/e2e/run`:”. That matches `D` in `lib.sh` and the [proof README](inputs/proof-README.md).
+- References and disclosure (D2.1, S6) | Keep `Related to` rather than claiming to close the broader issue. Keep the merge-check and proof links with the agreed SHA substitution. The style checker returned zero failures; its sole warning concerns the required “Models used:” attribution, which should remain intact. See [#825](https://github.com/QubesOS/qubes-core-admin/pull/825) and [#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+
+CHOICE: Keep `[sec:low]`, the measured range and the residual limitation visible. Keep the procedure and comparison results folded. This preserves the distinction between demonstrated impact and verification details.
+
+VERDICT: ready after the non-blocking changes

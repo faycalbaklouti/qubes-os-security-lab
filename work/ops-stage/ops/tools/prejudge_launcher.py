@@ -11,7 +11,7 @@ R = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 MAX_LANES = int(os.environ.get('PREJUDGE_MAX_LANES', '6'))
 BATCH = int(os.environ.get('PREJUDGE_BATCH', '6'))
-JUDGE_HOST = os.environ.get('PREJUDGE_HOST', 'lanes4')
+JUDGE_HOST = os.environ.get('PREJUDGE_HOST', 'aws2')  # lanes4 unreachable since 15 Dec ~19:59Z
 RUNNER_HOSTS = ('aws2', 'lanes4')
 FAMILIES = {
     'rework': {'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit'), 'prefix': 'PREJUDGE',

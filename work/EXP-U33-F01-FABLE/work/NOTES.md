@@ -96,3 +96,10 @@ checks this session: published reference-change.diff applied to db1af4dede92 rep
 duplicate re-check 2026-12-15T10:52:04Z: win-pv-devel 2026-12 still 82 messages, no xenvbd sector-size thread; GitHub searches unchanged (qubes-issues xenvbd 7, sector-size windows 8, pvdrivers sector 0, ours xenvbd 2 closed).
 council critics: Fable 5.2 critic calls are answered by Opus 5.5 at the moment (other items' round summaries, 10:29-10:47 UTC), and Opus 5.5 wrote this revision, so rounds on texts revised here run council.py with the pool narrowed to GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon (work/council_nonself.py). The issue round-1 re-run reviews the unchanged Fable 5.2 text, so it runs the unmodified tool.
 
+
+## Session resume (long-lived RPC session, writer Claude Opus 5.5 by the writer gate), 2026-12-15T22:04:16Z
+
+skills loaded: qubes-submission-council, qubes-description-quality (SKILL), clear-human-communication, qubes-code-quality (C7 mailing-list section) 2026-12-15T22:04:16Z
+model of this session: anthropic/claude-opus-5-5 (PI_MODEL)
+state found: no STATUS; mail round 4 incomplete (1 valid critique of 3, 1 blocking point), issue round 2 blocking (3 valid critiques, 8 blocking points), issue-r3 draft unreviewed; no lab VM, build or council job of this lane expected (checked below).
+
