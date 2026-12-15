@@ -1,180 +1,185 @@
 {
-  "about": "Always-on parts of the audit orchestrator when it runs as an omo session (since 2026-12-12 22:07 UTC). Start each monitor from an omo eval cell with tool.monitor({ description, command, filter, persistent: true }). The four waiters exit when they report something: handle it, then start the same waiter again.",
-  "waiters_restart_after_each_wake": [
-    {
-      "description": "Matrix steer waiter: exits when the user or an ITL account writes",
-      "command": "cd /tmp/opencode/completion-20261212/matrix && python3 matrix_bot.py wait 14000",
-      "filter": "(?!)"
-    },
-    {
-      "description": "Forum thread waiter: exits on a new audit-thread post",
-      "command": "cd /tmp/opencode/completion-20261212/matrix && python3 forum_watch.py wait 14000",
-      "filter": "(?!)"
-    },
-    {
-      "description": "GitHub watcher watch_qubes.py: exits on PR/issue/review/CI activity",
-      "command": "python3 -u /home/user/sec/watch_qubes.py",
-      "filter": "(?!)"
-    },
-    {
-      "description": "Proton mail watcher watch_mail.py: exits on new INBOX mail",
-      "command": "python3 -u /home/user/sec/watch_mail.py",
-      "filter": "(?!)"
-    }
-  ],
-  "loops": [
-    {
-      "description": "Matrix digest every 5 min (posts new public actions); wakes only on failure",
-      "command": "cd /tmp/opencode/completion-20261212/matrix && while true; do MATRIX_ORCHESTRATOR=1 timeout 120 python3 matrix_bot.py digest >> digest.log 2>&1 || echo \"DIGEST-FAIL rc=$? $(date -u +%FT%TZ)\"; sleep 300; done",
-      "filter": "^DIGEST-FAIL"
-    },
-    {
-      "description": "Steer fallback: Matrix watch every 1 min, forum watch every 2 min; wakes on undelivered steer",
-      "command": "cd /tmp/opencode/completion-20261212/matrix && i=0; while true; do timeout 50 python3 matrix_bot.py watch 2>&1 | grep -E '^MATRIX-NOTES'; if [ $((i % 2)) -eq 0 ]; then timeout 90 python3 forum_watch.py watch 2>&1 | grep -E '^FORUM-NOTES'; fi; i=$((i+1)); sleep 60; done",
-      "filter": "^(MATRIX|FORUM)-NOTES"
-    },
-    {
-      "description": "ops_sync + Radicle mirrors every 2 h; wakes on a non-zero exit",
-      "command": "cd /tmp/opencode/completion-20261212 && while true; do timeout 1500 python3 ops_sync.py >> ops-sync.log 2>&1; r1=$?; timeout 900 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-tracker.sh < RAD-PASSPHRASE.txt >> ops-sync.log 2>&1; r2=$?; timeout 600 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-perf-review.sh < RAD-PASSPHRASE.txt >> ops-sync.log 2>&1; r3=$?; echo \"OPS-SYNC $(date -u +%FT%TZ) ops_sync=$r1 rad_tracker=$r2 rad_perf=$r3\"; sleep 7200; done",
-      "filter": "^OPS-SYNC .*=[1-9]"
-    },
-    {
-      "description": "Encrypted transcripts backup every 6 h; wakes on a non-zero exit",
-      "command": "cd /tmp/opencode/completion-20261212 && while true; do timeout 3600 python3 backup_transcripts.py >> backup-run.log 2>&1; r1=$?; timeout 3600 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-backups.sh < RAD-PASSPHRASE.txt >> backup-run.log 2>&1; r2=$?; echo \"BACKUP $(date -u +%FT%TZ) backup=$r1 rad=$r2\"; sleep 21600; done",
-      "filter": "^BACKUP .*=[1-9]"
-    },
-    {
-      "description": "Upstream freshness every 6 h: fetch all audited clones on the lab host (ops/tools/refresh_repos.sh); wakes when upstream changed or a fetch failed",
-      "command": "while sleep 21600; do out=$(timeout 3000 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'nice -n 19 /srv/qubes-lab/scripts/refresh_repos.sh' 2>&1 | tail -n 1); case \"$out\" in *REFRESH-DONE*'changed=0 failed=0'*) ;; *REFRESH-DONE*) echo \"UPSTREAM-CHANGED $(date -u +%FT%TZ) $out\";; *) echo \"REFRESH-FAIL $(date -u +%FT%TZ) $out\";; esac; done",
-      "filter": "^(UPSTREAM-CHANGED|REFRESH-FAIL)"
-    },
-    {
-      "description": "Memory guard: MEMCRIT (avail<300MB and swapfree<1.2GB, or PSI full>30%), MEMROOM (avail>650MB, swapfree>2.2GB, PSI some60<10% for 3 min)",
-      "command": "bash /home/user/sec/ledger/memguard.sh",
-      "filter": "^MEM(CRIT|ROOM)"
-    },
-    {
-      "description": "Lane finished: a watched lane wrote STATUS done or blocked on aws (verify it and record the outcome)",
-      "command": "bash /home/user/sec/ledger/lane_status.sh",
-      "filter": "^LANE-STATUS"
-    },
-    {
-      "description": "Submissions page every 4 h: regenerate docs/submissions.md in the tracker and push it; wakes only on failure",
-      "command": "while sleep 14400; do out=$(timeout 1500 python3 /home/user/sec/ledger/refresh_submissions_job.py 2>&1 | tail -n 1); case \"$out\" in 'SUBMISSIONS-REFRESH ok'*|'SUBMISSIONS-REFRESH unchanged'*) ;; *) echo \"SUBMISSIONS-REFRESH-FAIL $(date -u +%FT%TZ) $out\";; esac; done",
-      "filter": "^SUBMISSIONS-REFRESH-FAIL"
-    },
-    {
-      "description": "aws2 memory guard: wakes when the lane host has under 4 GB available (and again when it recovers to 6 GB)",
-      "command": "low=0; while true; do m=$(timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none aws2 \"awk '/MemAvailable/{print int(\\$2/1048576)}' /proc/meminfo; pgrep -c -f '^/root/.omo/binary-runtime/5.1.107/omo --mode rpc'\" 2>/dev/null | tr '\\n' ' '); set -- $m; a=${1:-}; n=${2:-?}; if [ -n \"$a\" ] && [ \"$a\" -lt 4 ]; then [ $low = 0 ] && echo \"AWS2-MEMLOW avail=${a}G agents=$n: stop launching lanes there; consider pausing low-priority lanes\"; low=1; elif [ -n \"$a\" ] && [ \"$a\" -ge 6 ]; then [ $low = 1 ] && echo \"AWS2-MEMOK avail=${a}G agents=$n\"; low=0; fi; sleep 120; done",
-      "filter": "^AWS2-MEM(LOW|OK)"
-    },
-    {
-      "description": "GitHub snapshot of our open issues and PRs for the lanes, hourly; wakes only on failure",
-      "command": "bash /home/user/sec/ledger/gh_snapshot_loop.sh",
-      "filter": "^SNAPSHOT-FAIL"
-    },
-    {
-      "description": "Rework and post pipeline: launches remote pre-judge lanes (rework items with bodies; new posts from writer lanes), then runs resubmit_apply.py or post_apply.py on each post verdict (every 5 min)",
-      "command": "bash /home/user/sec/ledger/resubmit_apply_loop.sh",
-      "filter": "^(APPLY-|PREJUDGE-|PROOF-)"
-    },
-    {
-      "description": "Docs loop: publishes finished docs and findings lanes through the tracker gate; starts a Fable refresh every 6 h once the rewrite is done",
-      "command": "bash /home/user/sec/ledger/docs_loop.sh",
-      "filter": "^(DOCS-PUBLISHED|DOCS-PUBLISH-FAIL|DOCS-REFRESH-STARTED)"
-    },
-    {
-      "description": "Model path health: every 5 min counts successful vs stalled model calls of the aws2 lanes; wakes when stalls outnumber successes and on recovery",
-      "command": "bash /home/user/sec/ledger/model_path_watch.sh",
-      "filter": "^MODELPATH-"
-    },
-    {
-      "description": "GW-MUX 4 parallel reverse tunnels: aws2 4011-4014 -> workstation 4002",
-      "command": "bash /home/user/sec/ledger/gw_mux_tunnels.sh aws2 \"4011 4012 4013 4014\" 4002",
-      "filter": "^MUX-TUNNEL-DOWN"
-    },
-    {
-      "description": "RESUBMIT prose queue on lanes4 (gated Fable body/comment lanes, max 10)",
-      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-prose.queue 10 lanes4",
-      "filter": "^QUEUE-(ERROR|DONE)"
-    },
-    {
-      "description": "Writer guard (aws2 + lanes4): stops any writer lane moved onto Gemini and queues Claude resume",
-      "command": "bash /home/user/sec/ledger/writer_gemini_guard.sh",
-      "filter": "^WRITER-GUARD"
-    },
-    {
-      "description": "Remote lane exited without STATUS on aws2 or lanes4 (auto-resumes up to 4 attempts)",
-      "command": "bash /home/user/sec/ledger/lane_exit_watch.sh",
-      "filter": "^LANE-(AUTO-RESUMED|EXIT-NO-STATUS)"
-    },
-    {
-      "description": "GW-MUX 4 parallel reverse tunnels: lanes4 4011-4014 -> workstation 4002",
-      "command": "bash /home/user/sec/ledger/gw_mux_tunnels.sh lanes4 \"4011 4012 4013 4014\" 4002",
-      "filter": "^MUX-TUNNEL-DOWN"
-    },
-    {
-      "description": "Optimized gateway mux server on workstation :4002 (HTTP/2+zstd -> pooled ConnectTCP, maxInflight=96, hot-tunable)",
-      "command": "GW_MAX_INFLIGHT=96 exec bun run /home/user/sec/ledger/gw_mux_server.ts",
-      "filter": "^GW-MUX-SERVER"
-    },
-    {
-      "description": "Findings queue on lanes4 (Fable lanes publishing every audit in the tracker, max 10)",
-      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 10 lanes4",
-      "filter": "^QUEUE-(ERROR|DONE)"
-    },
-    {
-      "description": "Docs rewrite queue on lanes4 (Fable writer lanes for tracker docs, max 10, after OPS-RENDER)",
-      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/docs.queue 10 lanes4",
-      "filter": "^QUEUE-(ERROR|DONE)"
-    },
-    {
-      "description": "RESUBMIT code wave 2 on lanes4 (all other open PRs, Fable code lanes; counts lanes on both hosts, max 14)",
-      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave2.queue 14 lanes4",
-      "filter": "^QUEUE-(ERROR|DONE)"
-    },
-    {
-      "description": "RESUBMIT code wave 1 on lanes4 (security and maintainer-engaged PRs, Fable code lanes; counts lanes on both hosts, max 10)",
-      "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave1.queue 10 lanes4",
-      "filter": "^QUEUE-(ERROR|DONE)"
-    },
-    {
-      "description": "Fable gate: probes Claude Fable 5.2 on aws2 with fallback off; holds Fable lane launches and resumes while it is down (FABLE-DOWN/FABLE-UP on change)",
-      "command": "bash /home/user/sec/ledger/fable_gate.sh",
-      "filter": "^FABLE-(UP|DOWN)"
-    },
-    {
-      "description": "One-shot, idempotent: at 12:05 UTC on 15 Dec, once the eight Xen advisories are public, launch EXP-U60 (Opus finder, Gemini verifier); remote_chain.sh refuses a second start",
-      "command": "t=$(date -u -d 2026-12-15T12:05:00Z +%s); while [ $(date -u +%s) -lt $t ]; do sleep 60; done; bash /home/user/sec/ledger/remote_chain.sh EXP-U60 anthropic/claude-opus-5-5 max ai-gateway/gemini/gemini-4-neon xhigh /home/user/sec/ledger/briefs/EXP-U60.round4.md 2>&1 | tail -n 1 | sed 's/^/EXP-U60-TRIGGER /'",
-      "filter": "^EXP-U60-TRIGGER"
-    }
-  ],
-  "scheduled_prompts_utc": [
-    {
-      "at": "2026-12-13T03:20:00Z",
-      "what": "mail drain JQ26-MAIL: VT-d RFC 2/2 threaded first, then the remaining ready mail kits (see automations.json rfc-mail-queue-drain-2026-12-13-0320z)"
-    },
-    {
-      "at": "2026-12-13T09:30:00Z",
-      "what": "follow-up mail drain slot"
-    },
-    {
-      "at": "2026-12-13T15:00:00Z",
-      "what": "MV2 Mirage revisions posting window (rule 7e), judge pass first"
-    },
-    {
-      "at": "2026-12-14T14:00:00Z",
-      "what": "Mail window (job sch_4666ef4441e2): start the single mail judge with ~/sec/ledger/briefs/JQ-MAIL-REPLIES-20261214.prompt.md (Jan Beulich reply, Yongjin Lee correction, Xen security kits)"
-    },
-    {
-      "at": "2026-12-14T18:00:00Z",
-      "what": "Decision point for QubesOS/qubes-issues#11414 after marmarek asked HW42 whether it works as intended: close issue + core-admin#1033 politely if intended, one short answer if asked, else wait"
-    }
-  ],
-  "refusal_fallback": {
-    "extension": "ops/omo/extensions/refusal-fallback.ts -> ~/.omo/agent/extensions/refusal-fallback.ts",
-    "config": "ops/omo/refusal-fallback.json -> ~/.omo/agent/refusal-fallback.json",
-    "availability_chains": "the retry block of ops/omo/settings.json -> ~/.omo/agent/settings.json",
-    "test_fixture": "ops/omo/tests/refusal-sim.ts (test-only provider; load with -e)"
+ "about": "Always-on parts of the audit orchestrator when it runs as an omo session (since 2026-12-12 22:07 UTC). Start each monitor from an omo eval cell with tool.monitor({ description, command, filter, persistent: true }). The four waiters exit when they report something: handle it, then start the same waiter again.",
+ "waiters_restart_after_each_wake": [
+  {
+   "description": "Matrix steer waiter: exits when the user or an ITL account writes",
+   "command": "cd /tmp/opencode/completion-20261212/matrix && python3 matrix_bot.py wait 14000",
+   "filter": "(?!)"
+  },
+  {
+   "description": "Forum thread waiter: exits on a new audit-thread post",
+   "command": "cd /tmp/opencode/completion-20261212/matrix && python3 forum_watch.py wait 14000",
+   "filter": "(?!)"
+  },
+  {
+   "description": "GitHub watcher watch_qubes.py: exits on PR/issue/review/CI activity",
+   "command": "python3 -u /home/user/sec/watch_qubes.py",
+   "filter": "(?!)"
+  },
+  {
+   "description": "Proton mail watcher watch_mail.py: exits on new INBOX mail",
+   "command": "python3 -u /home/user/sec/watch_mail.py",
+   "filter": "(?!)"
   }
+ ],
+ "loops": [
+  {
+   "description": "Matrix digest every 5 min (posts new public actions); wakes only on failure",
+   "command": "cd /tmp/opencode/completion-20261212/matrix && while true; do MATRIX_ORCHESTRATOR=1 timeout 120 python3 matrix_bot.py digest >> digest.log 2>&1 || echo \"DIGEST-FAIL rc=$? $(date -u +%FT%TZ)\"; sleep 300; done",
+   "filter": "^DIGEST-FAIL"
+  },
+  {
+   "description": "Steer fallback: Matrix watch every 1 min, forum watch every 2 min; wakes on undelivered steer",
+   "command": "cd /tmp/opencode/completion-20261212/matrix && i=0; while true; do timeout 50 python3 matrix_bot.py watch 2>&1 | grep -E '^MATRIX-NOTES'; if [ $((i % 2)) -eq 0 ]; then timeout 90 python3 forum_watch.py watch 2>&1 | grep -E '^FORUM-NOTES'; fi; i=$((i+1)); sleep 60; done",
+   "filter": "^(MATRIX|FORUM)-NOTES"
+  },
+  {
+   "description": "ops_sync + Radicle mirrors every 2 h; wakes on a non-zero exit",
+   "command": "cd /tmp/opencode/completion-20261212 && while true; do timeout 1500 python3 ops_sync.py >> ops-sync.log 2>&1; r1=$?; timeout 900 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-tracker.sh < RAD-PASSPHRASE.txt >> ops-sync.log 2>&1; r2=$?; timeout 600 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-perf-review.sh < RAD-PASSPHRASE.txt >> ops-sync.log 2>&1; r3=$?; echo \"OPS-SYNC $(date -u +%FT%TZ) ops_sync=$r1 rad_tracker=$r2 rad_perf=$r3\"; sleep 7200; done",
+   "filter": "^OPS-SYNC .*=[1-9]"
+  },
+  {
+   "description": "Encrypted transcripts backup every 6 h; wakes on a non-zero exit",
+   "command": "cd /tmp/opencode/completion-20261212 && while true; do timeout 10800 python3 backup_transcripts.py >> backup-run.log 2>&1; r1=$?; timeout 3600 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws /srv/qubes-lab/radicle/sync-backups.sh < RAD-PASSPHRASE.txt >> backup-run.log 2>&1; r2=$?; echo \"BACKUP $(date -u +%FT%TZ) backup=$r1 rad=$r2\"; sleep 21600; done",
+   "filter": "^BACKUP .*=[1-9]"
+  },
+  {
+   "description": "Upstream freshness every 6 h: fetch all audited clones on the lab host (ops/tools/refresh_repos.sh); wakes when upstream changed or a fetch failed",
+   "command": "while sleep 21600; do out=$(timeout 3000 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'nice -n 19 /srv/qubes-lab/scripts/refresh_repos.sh' 2>&1 | tail -n 1); case \"$out\" in *REFRESH-DONE*'changed=0 failed=0'*) ;; *REFRESH-DONE*) echo \"UPSTREAM-CHANGED $(date -u +%FT%TZ) $out\";; *) echo \"REFRESH-FAIL $(date -u +%FT%TZ) $out\";; esac; done",
+   "filter": "^(UPSTREAM-CHANGED|REFRESH-FAIL)"
+  },
+  {
+   "description": "Memory guard: MEMCRIT (avail<300MB and swapfree<1.2GB, or PSI full>30%), MEMROOM (avail>650MB, swapfree>2.2GB, PSI some60<10% for 3 min)",
+   "command": "bash /home/user/sec/ledger/memguard.sh",
+   "filter": "^MEM(CRIT|ROOM)"
+  },
+  {
+   "description": "Lane finished: a watched lane wrote STATUS done or blocked on aws (verify it and record the outcome)",
+   "command": "bash /home/user/sec/ledger/lane_status.sh",
+   "filter": "^LANE-STATUS"
+  },
+  {
+   "description": "Submissions page every 4 h: regenerate docs/submissions.md in the tracker and push it; wakes only on failure",
+   "command": "while sleep 14400; do out=$(timeout 1500 python3 /home/user/sec/ledger/refresh_submissions_job.py 2>&1 | tail -n 1); case \"$out\" in 'SUBMISSIONS-REFRESH ok'*|'SUBMISSIONS-REFRESH unchanged'*) ;; *) echo \"SUBMISSIONS-REFRESH-FAIL $(date -u +%FT%TZ) $out\";; esac; done",
+   "filter": "^SUBMISSIONS-REFRESH-FAIL"
+  },
+  {
+   "description": "aws2 memory guard: wakes when the lane host has under 4 GB available (and again when it recovers to 6 GB)",
+   "command": "low=0; while true; do m=$(timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none aws2 \"awk '/MemAvailable/{print int(\\$2/1048576)}' /proc/meminfo; pgrep -c -f '^/root/.omo/binary-runtime/5.1.107/omo --mode rpc'\" 2>/dev/null | tr '\\n' ' '); set -- $m; a=${1:-}; n=${2:-?}; if [ -n \"$a\" ] && [ \"$a\" -lt 4 ]; then [ $low = 0 ] && echo \"AWS2-MEMLOW avail=${a}G agents=$n: stop launching lanes there; consider pausing low-priority lanes\"; low=1; elif [ -n \"$a\" ] && [ \"$a\" -ge 6 ]; then [ $low = 1 ] && echo \"AWS2-MEMOK avail=${a}G agents=$n\"; low=0; fi; sleep 120; done",
+   "filter": "^AWS2-MEM(LOW|OK)"
+  },
+  {
+   "description": "GitHub snapshot of our open issues and PRs for the lanes, hourly; wakes only on failure",
+   "command": "bash /home/user/sec/ledger/gh_snapshot_loop.sh",
+   "filter": "^SNAPSHOT-FAIL"
+  },
+  {
+   "description": "Rework and post pipeline: launches remote pre-judge lanes (rework items with bodies; new posts from writer lanes), then runs resubmit_apply.py or post_apply.py on each post verdict (every 5 min)",
+   "command": "bash /home/user/sec/ledger/resubmit_apply_loop.sh",
+   "filter": "^(APPLY-|PREJUDGE-|PROOF-)"
+  },
+  {
+   "description": "Docs loop: publishes finished docs and findings lanes through the tracker gate; starts a Fable refresh every 6 h once the rewrite is done",
+   "command": "bash /home/user/sec/ledger/docs_loop.sh",
+   "filter": "^(DOCS-PUBLISHED|DOCS-PUBLISH-FAIL|DOCS-REFRESH-STARTED)"
+  },
+  {
+   "description": "Model path health: every 5 min counts successful vs stalled model calls of the aws2 lanes; wakes when stalls outnumber successes and on recovery",
+   "command": "bash /home/user/sec/ledger/model_path_watch.sh",
+   "filter": "^MODELPATH-"
+  },
+  {
+   "description": "GW-MUX 4 parallel reverse tunnels: aws2 4011-4014 -> workstation 4002",
+   "command": "bash /home/user/sec/ledger/gw_mux_tunnels.sh aws2 \"4011 4012 4013 4014\" 4002",
+   "filter": "^MUX-TUNNEL-DOWN"
+  },
+  {
+   "description": "RESUBMIT prose queue on lanes4 (gated Fable body/comment lanes, max 10)",
+   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-prose.queue 10 lanes4",
+   "filter": "^QUEUE-(ERROR|DONE)"
+  },
+  {
+   "description": "Writer guard (aws2 + lanes4): stops any writer lane moved onto Gemini and queues Claude resume",
+   "command": "bash /home/user/sec/ledger/writer_gemini_guard.sh",
+   "filter": "^WRITER-GUARD"
+  },
+  {
+   "description": "Remote lane exited without STATUS on aws2 or lanes4 (auto-resumes up to 4 attempts)",
+   "command": "bash /home/user/sec/ledger/lane_exit_watch.sh",
+   "filter": "^LANE-(AUTO-RESUMED|EXIT-NO-STATUS)"
+  },
+  {
+   "description": "GW-MUX 4 parallel reverse tunnels: lanes4 4011-4014 -> workstation 4002",
+   "command": "bash /home/user/sec/ledger/gw_mux_tunnels.sh lanes4 \"4011 4012 4013 4014\" 4002",
+   "filter": "^MUX-TUNNEL-DOWN"
+  },
+  {
+   "description": "Optimized gateway mux server on workstation :4002 (HTTP/2+zstd -> pooled ConnectTCP, maxInflight=96, hot-tunable)",
+   "command": "GW_MAX_INFLIGHT=96 exec bun run /home/user/sec/ledger/gw_mux_server.ts",
+   "filter": "^GW-MUX-SERVER"
+  },
+  {
+   "description": "Findings queue on lanes4 (Fable lanes publishing every audit in the tracker, max 10)",
+   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 10 lanes4",
+   "filter": "^QUEUE-(ERROR|DONE)"
+  },
+  {
+   "description": "Docs rewrite queue on lanes4 (Fable writer lanes for tracker docs, max 10, after OPS-RENDER)",
+   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/docs.queue 10 lanes4",
+   "filter": "^QUEUE-(ERROR|DONE)"
+  },
+  {
+   "description": "RESUBMIT code wave 2 on lanes4 (all other open PRs, Fable code lanes; counts lanes on both hosts, max 14)",
+   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave2.queue 14 lanes4",
+   "filter": "^QUEUE-(ERROR|DONE)"
+  },
+  {
+   "description": "RESUBMIT code wave 1 on lanes4 (security and maintainer-engaged PRs, Fable code lanes; counts lanes on both hosts, max 10)",
+   "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/resubmit-wave1.queue 10 lanes4",
+   "filter": "^QUEUE-(ERROR|DONE)"
+  },
+  {
+   "description": "Fable gate: probes Claude Fable 5.2 on aws2 with fallback off; holds Fable lane launches and resumes while it is down (FABLE-DOWN/FABLE-UP on change)",
+   "command": "bash /home/user/sec/ledger/fable_gate.sh",
+   "filter": "^FABLE-(UP|DOWN)"
+  },
+  {
+   "description": "One-shot, idempotent: at 12:05 UTC on 15 Dec, once the eight Xen advisories are public, launch EXP-U60 (Opus finder, Gemini verifier); remote_chain.sh refuses a second start",
+   "command": "t=$(date -u -d 2026-12-15T12:05:00Z +%s); while [ $(date -u +%s) -lt $t ]; do sleep 60; done; bash /home/user/sec/ledger/remote_chain.sh EXP-U60 anthropic/claude-opus-5-5 max ai-gateway/gemini/gemini-4-neon xhigh /home/user/sec/ledger/briefs/EXP-U60.round4.md 2>&1 | tail -n 1 | sed 's/^/EXP-U60-TRIGGER /'",
+   "filter": "^EXP-U60-TRIGGER"
+  },
+  {
+   "description": "Security writers and owed replies on lanes4 (own runner, max 8, so they never wait behind RESUBMIT rework lanes); restarts itself after QUEUE-DONE so items added later still launch",
+   "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 8 lanes4; sleep 300; done",
+   "filter": "^QUEUE-(ERROR|LAUNCHED)"
+  }
+ ],
+ "scheduled_prompts_utc": [
+  {
+   "at": "2026-12-13T03:20:00Z",
+   "what": "mail drain JQ26-MAIL: VT-d RFC 2/2 threaded first, then the remaining ready mail kits (see automations.json rfc-mail-queue-drain-2026-12-13-0320z)"
+  },
+  {
+   "at": "2026-12-13T09:30:00Z",
+   "what": "follow-up mail drain slot"
+  },
+  {
+   "at": "2026-12-13T15:00:00Z",
+   "what": "MV2 Mirage revisions posting window (rule 7e), judge pass first"
+  },
+  {
+   "at": "2026-12-14T14:00:00Z",
+   "what": "Mail window (job sch_4666ef4441e2): start the single mail judge with ~/sec/ledger/briefs/JQ-MAIL-REPLIES-20261214.prompt.md (Jan Beulich reply, Yongjin Lee correction, Xen security kits)"
+  },
+  {
+   "at": "2026-12-14T18:00:00Z",
+   "what": "Decision point for QubesOS/qubes-issues#11414 after marmarek asked HW42 whether it works as intended: close issue + core-admin#1033 politely if intended, one short answer if asked, else wait"
+  }
+ ],
+ "refusal_fallback": {
+  "extension": "ops/omo/extensions/refusal-fallback.ts -> ~/.omo/agent/extensions/refusal-fallback.ts",
+  "config": "ops/omo/refusal-fallback.json -> ~/.omo/agent/refusal-fallback.json",
+  "availability_chains": "the retry block of ops/omo/settings.json -> ~/.omo/agent/settings.json",
+  "test_fixture": "ops/omo/tests/refusal-sim.ts (test-only provider; load with -e)"
+ }
 }

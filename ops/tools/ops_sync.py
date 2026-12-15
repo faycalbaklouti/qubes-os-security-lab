@@ -114,6 +114,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/resubmit-wave1.queue': 'ops/state/resubmit-wave1.queue',
     f'{HOME}/sec/ledger/resubmit-wave2.queue': 'ops/state/resubmit-wave2.queue',
     f'{HOME}/sec/ledger/resubmit-prose.queue': 'ops/state/resubmit-prose.queue',
+    f'{HOME}/sec/ledger/security-writers.queue': 'ops/state/security-writers.queue',
     f'{HOME}/sec/ledger/briefs/RESUBMIT-CODE.template.md': 'ops/tools/RESUBMIT-CODE.template.md',
     f'{HOME}/sec/ledger/briefs/RESUBMIT-PROSE-PR.template.md': 'ops/tools/RESUBMIT-PROSE-PR.template.md',
     f'{HOME}/sec/ledger/briefs/RESUBMIT-PROSE-ISSUES.template.md': 'ops/tools/RESUBMIT-PROSE-ISSUES.template.md',
