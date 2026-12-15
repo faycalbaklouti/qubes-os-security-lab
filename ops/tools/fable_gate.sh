@@ -1,21 +1,33 @@
 #!/bin/bash
-# Writes "up|down <epoch>" to ledger/fable.state from a Fable probe with the model fallback off. lane_exit_watch.sh
-# and lane_queue.py hold Fable lanes while it says down, and ignore a state older than 30 minutes.
+# Writer gate. Writes "up|down <epoch> <writer model>" to ledger/fable.state and to each runner's /srv/lanes/.fable.state:
+# the first model in WRITERS that answers a probe with the model fallback off. run_lane2.sh starts lanes queued on Fable
+# on that model; lane_exit_watch.sh and lane_queue.py hold them while none answers (a state older than 30 min counts as
+# unknown). While Fable 5.2 access is constrained, WRITERS leaves it out (user, 15 Dec: "replacing its use with either
+# Opus 5.5 or Fable 5.1"); put anthropic/claude-fable-5-2 back in front when the user says it is back.
 G=/home/user/sec/ledger/fable.state
 SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
-PROBE="cd /tmp && timeout 120 /root/.omo/binary-runtime/5.1.107/omo -p --no-model-fallback --model anthropic/claude-fable-5-2 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 3"
-prev=$(cut -d' ' -f1 "$G" 2>/dev/null)
+WRITERS="anthropic/claude-fable-5-1 anthropic/claude-opus-5-5"
+probe() {
+  timeout 150 ssh -n $SSHO aws2 "cd /tmp && timeout 120 /root/.omo/binary-runtime/5.1.107/omo -p --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 3" | grep -qi pong
+}
+{ read -r prev _ prevm < "$G"; } 2>/dev/null || true
 while true; do
-  out=$(timeout 150 ssh -n $SSHO aws2 "$PROBE")
-  if echo "$out" | grep -qi pong; then st=up; else st=down; fi
-  echo "$st $(date +%s)" > "$G.tmp" && mv "$G.tmp" "$G"
+  st=down
+  m=${prevm:--}
+  for w in $WRITERS; do
+    if probe "$w"; then st=up; m=$w; break; fi
+  done
+  echo "$st $(date +%s) $m" > "$G.tmp" && mv "$G.tmp" "$G"
   for h in aws2 lanes4; do
-    timeout 30 ssh -n $SSHO "$h" "echo '$st $(date +%s)' > /srv/lanes/.fable.state.tmp && mv /srv/lanes/.fable.state.tmp /srv/lanes/.fable.state" 2>/dev/null
+    timeout 30 ssh -n $SSHO "$h" "echo '$st $(date +%s) $m' > /srv/lanes/.fable.state.tmp && mv /srv/lanes/.fable.state.tmp /srv/lanes/.fable.state" 2>/dev/null
   done
   if [ "$st" != "$prev" ]; then
-    echo "FABLE-$(echo "$st" | tr a-z A-Z) $(date -u +%FT%TZ)"
+    echo "FABLE-$(echo "$st" | tr a-z A-Z) $(date -u +%FT%TZ) writer=$m"
     prev=$st
+  elif [ "$st" = up ] && [ "$m" != "${prevm:-}" ]; then
+    echo "FABLE-MODEL $(date -u +%FT%TZ) writer=$m"
   fi
+  prevm=$m
   # Every 3 minutes in both states: with 10 minutes while up, lanes were resumed into an outage that had already begun (15 Dec 07:2x).
   sleep 180
 done

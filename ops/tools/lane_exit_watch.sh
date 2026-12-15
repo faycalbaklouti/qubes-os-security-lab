@@ -12,7 +12,7 @@ MAX_ATTEMPTS=8
 MAX_RUNS=20
 # ledger/fable_gate.sh writes this; a Fable lane is not resumed while Fable is down (a state older than 30 min counts as unknown).
 GATE=/home/user/sec/ledger/fable.state
-fable_down() { local st ts; { read -r st ts < "$GATE"; } 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
+fable_down() { local st ts; { read -r st ts _ < "$GATE"; } 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
 HOSTS="aws2 lanes4"
 # Fable lanes resumed per 2-minute pass: after an outage dozens wait at once, and a provider just back answers a stampede with errors.
 FABLE_RESUME_CAP=${FABLE_RESUME_CAP:-8}
