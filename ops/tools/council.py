@@ -28,18 +28,9 @@ ITEM = ''
 CRITIC_MAX_FILE = int(os.environ.get('COUNCIL_CRITIC_MAX_FILE', str(2 << 30)))
 
 
-def limit_critic_files():
-    resource.setrlimit(resource.RLIMIT_FSIZE, (CRITIC_MAX_FILE, CRITIC_MAX_FILE))
-def active_pool():
-    pool = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high')]
-    try:
-        st, ts, wm = open('/srv/lanes/.fable.state').read().split()[:3]
-        if st == 'up' and time.time() - int(ts) < 1800 and 'fable' in wm:
-            pool.append((wm, 'high'))
-    except Exception:
-        pass
-    pool.append(('ai-gateway/gemini/gemini-4-carbon', 'high'))
-    return pool
+# Reserve Fable for writing. Each critic stays on its assigned model.
+POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'), ('anthropic/claude-opus-5-5', 'high'),
+        ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
 KINDS = {
     'plan': 'a plan for a change or a text, with its options and trade-offs, written before any code or prose',
@@ -56,6 +47,10 @@ SHAPE_QUESTIONS = [
     'Which hunks, branches and tests would you delete? Which tests exercise a guard instead of a behaviour?',
     'What changes beyond the bug: operators, defaults, public behaviour, existing tests?',
 ]
+
+
+def limit_critic_files():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (CRITIC_MAX_FILE, CRITIC_MAX_FILE))
 
 
 def family(model):
@@ -203,7 +198,7 @@ def critique(model, think, prompt_path, out):
     ask = f'Read {prompt_path} and follow it exactly. Your final message must contain only the sections it asks for.'
     if family(model) == 'google':
         ask += ' You review only: describe each change in words and do not write replacement text or code.'
-    proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--model', model, '--thinking', think, ask],
+    proc = subprocess.Popen([OMO, '--mode', 'json', '-p', '--no-model-fallback', '--model', model, '--thinking', think, ask],
                             cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                             text=True, start_new_session=True, preexec_fn=limit_critic_files)
     timer = threading.Timer(CRITIC_TIMEOUT, stop_group, args=(proc,))
@@ -238,7 +233,8 @@ def critique(model, think, prompt_path, out):
         code = 'timeout' if time.time() - started >= CRITIC_TIMEOUT else 'no agent_end'
     open(os.path.join(out, f'{tag}.md'), 'w').write(text + '\n')
     shutil.rmtree(work, ignore_errors=True)
-    ok = code == 0 and bool(text) and 'VERDICT:' in text and not (len(text) < 400 and REFUSAL.search(text))
+    matched = {name.split('/')[-1] for name in seen_models} == {model.split('/')[-1]}
+    ok = matched and code == 0 and 'VERDICT:' in text and not (len(text) < 400 and REFUSAL.search(text))
     return {'model': model, 'actual_models': seen_models, 'ok': ok, 'code': code, 'seconds': int(time.time() - started), 'text': text}
 
 
@@ -271,7 +267,7 @@ def main():
     guide_files = guides(args.repo, os.path.join(out, 'inputs'))
     prompt_path = prompt(args, artifacts, context, guide_files, out)
     author_family = family(args.author)
-    queue = [m for m in active_pool() if m[0] != args.author]
+    queue = [m for m in POOL if m[0].split('/')[-1] != args.author.split('/')[-1]]
     first = [m for m in queue if family(m[0]) != author_family][:2]
     first += [m for m in queue if family(m[0]) == 'anthropic' and m not in first][:1]
     first += [m for m in queue if m not in first][:max(0, 3 - len(first))]
@@ -291,7 +287,7 @@ def main():
         verdict = re.search(r'VERDICT:\s*(.+)', r['text'])
         am = ', '.join(r.get('actual_models') or []) or '-'
         rows.append(f"| {r['model']} (actual: {am}) | {'ok' if r['ok'] else 'failed or refused (' + str(r['code']) + ')'} | {len(b)} | {verdict.group(1).strip() if verdict else '-'} | {r['seconds']} s |")
-    result = 'incomplete' if len(valid) < 2 or len(families) < 1 else 'blocking' if total else 'clean'
+    result = 'incomplete' if len(families) < 2 else 'blocking' if total else 'clean'
     summary = [f'# Council {args.item}, round {args.round} ({args.kind}, {args.repo}), author {args.author}', '',
                '| critic | state | blocking points | verdict | time |', '|---|---|---|---|---|', *rows, '',
                f'RESULT: {result} ({len(valid)} valid critiques, {total} blocking points)', '',
