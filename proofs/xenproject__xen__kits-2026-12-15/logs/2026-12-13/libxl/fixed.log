@@ -1,0 +1,69 @@
+================================================================
+=== ARM2-PATCHED-FINAL-STAGING-fd1959f8f6f5+2patches 2026-12-13T15:52:05Z host=xke2e boot_id=7ac746e7-3c1f-479a-9a32-23c4a7c81d2b ===
+31bbd66fce57156b610ab66ca5e1b24a09ca9e90d9672a8f329e5a3e1b4d2dc7  /usr/lib/libxenlight.so.4.23.0
+e506a85c3b4e413819e794f78ed8744d84b3814f66ef2108495880d32ee6d1b8  /usr/sbin/xl
+xen_extra              : -unstable
+xen_version            : 4.23-unstable
+--- [1] xl create HVM guest with ISO CD-ROM (hdc:cdrom, qdisk) ---
+domid=11 xl_monitor_pid=4404
+UID          PID    PPID  C STIME TTY          TIME CMD
+root        4404       1  0 15:52 ?        00:00:00 xl create /tmp/hvm-cd-test.cfg
+--- [2] XenStore permissions on frontend vs /libxl ---
+/local/domain/11/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/11/5632"   (n11,r0)
+/local/domain/11/device/vbd/5632/backend-id = "0"   (n11,r0)
+/local/domain/11/device/vbd/5632/state = "1"   (n11,r0)
+/local/domain/11/device/vbd/5632/virtual-device = "5632"   (n11,r0)
+/local/domain/11/device/vbd/5632/device-type = "cdrom"   (n11,r0)
+/local/domain/11/device/vbd/5632/trusted = "1"   (n11,r0)
+/libxl/11/device/vbd/5632/frontend = "/local/domain/11/device/vbd/5632"   (n0)
+/libxl/11/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/11/5632"   (n0)
+/libxl/11/device/vbd/5632/params = "aio:/tmp/cd1.iso"   (n0)
+/libxl/11/device/vbd/5632/frontend-id = "11"   (n0)
+/libxl/11/device/vbd/5632/online = "1"   (n0)
+/libxl/11/device/vbd/5632/removable = "1"   (n0)
+/libxl/11/device/vbd/5632/bootable = "1"   (n0)
+/libxl/11/device/vbd/5632/state = "1"   (n0)
+/libxl/11/device/vbd/5632/dev = "hdc"   (n0)
+/libxl/11/device/vbd/5632/type = "qdisk"   (n0)
+/libxl/11/device/vbd/5632/mode = "r"   (n0)
+/libxl/11/device/vbd/5632/device-type = "cdrom"   (n0)
+/libxl/11/device/vbd/5632/discard-enable = "0"   (n0)
+/libxl/11/device/vbd/5632/specification = "xen"   (n0)
+guest_ready=1 after 32s
+--- [3] Unprivileged HVM guest overwrites its own frontend/backend and writes eject ---
+crw-------    1 0        0          10, 259 Dec 13 15:52 /dev/xen/xenbus\n/usr/bin/xenstore-write\n/usr/bin/xenstore-read\nGUEST_WROTE_BACKEND=/local/domain/99/backend/qdisk/11/5632\nGUEST_WROTE_EJECT=1\nEXIT_RC=0
+--- [4] Observe dom0 xl monitor daemon & XenStore after guest eject ---
+XL_MONITOR_STATUS=ALIVE (pid=4404)
+dmesg segfault lines:
+/libxl/11/device/vbd/5632/params now: 
+/local/domain/0/backend/qdisk/11/5632/params now: 
+/local/domain/11/device/vbd/5632/eject now: []
+/local/domain/99 check (must not exist): xenstore-ls: xs_directory (/local/domain/99): No such file or directory
+xl-hvm-cd-test.log:
+Waiting for domain hvm-cd-test (domid 11) to die [pid 4404]
+--- [5] MUST-KEEP-WORKING REGRESSION CHECKS (while hvm-cd-test is alive) ---
+5a. xl cd-insert hvm-cd-test hdc /tmp/cd2.iso:
+CD_INSERT_RC=0
+params after cd-insert: libxl=aio:/tmp/cd2.iso be=aio:/tmp/cd2.iso
+5b. xl cd-eject hvm-cd-test hdc:
+CD_EJECT_RC=0
+params after cd-eject: libxl=[] be=[]
+5c. xl cd-insert again + benign guest-initiated eject (unmodified frontend/backend):
+BENIGN_EJECT=1\nEXIT_RC=0
+XL_MONITOR_AFTER_BENIGN_EJECT=ALIVE
+params after benign guest eject: libxl=[] be=[]
+5d. xl shutdown/destroy cleans up monitor cleanly:
+XL_MONITOR_AFTER_DESTROY=EXITED_CLEANLY
+Waiting for domain hvm-cd-test (domid 11) to die [pid 4404]
+Domain 11 has been destroyed.
+5e. HVM guest with EMPTY CD-ROM (,raw,hdc:cdrom,r) xl create + cd-insert:
+EMPTY_CD_CREATE_RC=0
+empty cd domid=12 xl_pid=4630 dev=hdc
+EMPTY_CD_XL_MONITOR=ALIVE
+EMPTY_CD_INSERT_RC=0
+empty cd params after insert: aio:/tmp/cd1.iso
+5f. HVM guest with PHY CD-ROM (loop device) xl create + guest eject:
+PHY_CD_CREATE_RC=0
+phy cd domid=13 xl_pid=4670 dev=hdc type=qdisk
+PHY_CD_XL_MONITOR=ALIVE
+PHY_CD_EJECT_RC=0
