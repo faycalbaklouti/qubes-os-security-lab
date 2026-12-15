@@ -18,6 +18,10 @@ if ! idle=$(ssh "${SSHO[@]}" "$HOST" "bash /srv/lanes/lane_idle.sh $LANE" 2>&1);
   echo "not resumed: ${idle:-lane dir missing}"
   exit 1
 fi
+# Move the lane's earlier STATUS aside: the driver ends a session that finds a done/blocked STATUS at its first idle
+# check, and the exit watcher skips lanes that have one, so a stale STATUS would hide the resumed run.
+ssh "${SSHO[@]}" aws "S=/srv/qubes-lab/runs/completion-20261212/$LANE/STATUS; [ ! -e \$S ] || mv \$S \$S.prev-\$(date -u +%Y%m%dT%H%M%SZ)" \
+  || { echo "not resumed: could not move the old STATUS aside on aws"; exit 1; }
 ssh "${SSHO[@]}" "$HOST" "d=/srv/lanes/$LANE; n=\$(ls -d \$d/attempt-* 2>/dev/null | wc -l) && a=\$d/attempt-\$((n+1)) && mkdir \$a && for f in out.jsonl err.log started.at exit.code ended.at chain.note; do [ -e \$d/\$f ] && mv \$d/\$f \$a/; done; cp \$d/prompt.md \$a/prompt.md"
 { cat "/home/user/sec/ledger/attempts/$LANE.prompt.md" 2>/dev/null || ssh "${SSHO[@]}" "$HOST" "cat /srv/lanes/$LANE/prompt.md"; printf '\n\nRESUME NOTE FROM THE ORCHESTRATOR\n'; cat "$NOTE"; } > "/tmp/resume-$LANE.md"
 ssh "${SSHO[@]}" "$HOST" "cat > /srv/lanes/$LANE/prompt.md" < "/tmp/resume-$LANE.md"

@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-14 23:25 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 00:01 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -121,7 +121,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U32-11407-FABLE` | 2026-12-14 22:50 | yes |  | EXP-U32-11407-FABLE: in-place rewrite of QubesOS/qubes-issues#11407 |
 | `EXP-U32-ver` | 2026-12-14 15:49 | yes | verdicts.json | EXP-U32-ver: Independent Adversarial Verification of EXP-U32 |
 | `EXP-U33` | 2026-12-14 12:59 | yes |  | EXP-U33 Summary — Windows PV Drivers under a Hostile Backend, vchan, QWT & QWT-NG |
-| `EXP-U33-F01-FABLE` | 2026-12-14 20:32 | no |  |  |
+| `EXP-U33-F01-FABLE` | 2026-12-14 23:27 | yes |  | EXP-U33-F01-FABLE: internal handoff, 2026-12-14 UTC |
 | `EXP-U33-XFAM` | 2026-12-14 15:10 | yes |  | EXP-U33-XFAM summary |
 | `EXP-U33-ver` | 2026-12-14 14:41 | yes |  | EXP-U33-ver — Independent Adversarial Verification of EXP-U33 |
 | `EXP-U34` | 2026-12-14 17:10 | yes |  | EXP-U34: a nested lab running the R4.4 development packages, and the regression set on it |
@@ -319,7 +319,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-14 23:07 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-14 23:40 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -365,6 +365,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `N3v-verify` | 2026-12-12 09:13 | yes | verdicts.json | Lane N3v: check of the new qubes-vhost-frontend bug reports |
 | `N4-builder-github-qubsd` | 2026-12-12 08:01 | yes | results.json | Lane N4: qubes-builder-github and quBSD PR #14 recheck |
 | `NEXT-PLAN` | 2026-12-13 00:32 | no |  |  |
+| `OPENQA-202612141655` | 2026-12-14 23:38 | yes |  | openQA build 202612141655-devel (pull-requests): are our PRs behind the new failures? |
 | `OPS-AGENT-START-TIMEOUT` | 2026-12-14 16:49 | no |  |  |
 | `OPS-LAB-REBOOT` | 2026-12-13 00:35 | yes |  | OPS-LAB-REBOOT: main nested lab rebooted onto kernel 6.18.66-2 |
 | `OPS-POST-APPLY` | 2026-12-14 18:06 | yes |  | OPS-POST-APPLY |
