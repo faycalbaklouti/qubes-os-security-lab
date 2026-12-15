@@ -1,0 +1,81 @@
+=== FINDING 01: ClientPin setPIN / changePIN (wrong & right cur PIN) / 8-retry lockout / empty stdin / 64 MiB RSS ===
+Running as unit: swtok1.service; invocation ID: 907b2b6e241d440ba09ccd7e88b53936
+crw-rw----. 1 root qubes 242, 0 Dec 14 12:14 /dev/hidraw0
+--- 1a. Un-PINned token -> VMA silently calls setPIN (zero touch) ---
+F01_GETINFO rc=0 status=0x0 options={'rk': True, 'up': True, 'clientPin': False}
+F01_SET_PIN rc=0 st=0x0 body={} err=''
+F01_GETINFO rc=0 status=0x0 options={'rk': True, 'up': True, 'clientPin': True}
+F01_VICTIM_MC_NOPIN rc=0 status=0x36
+--- 1b. changePIN WITHOUT knowing current PIN vs WITH knowing current PIN ---
+F01_CHANGE_PIN cur='000000' new='556677' rc=0 st=0x31 body={}
+F01_CHANGE_PIN cur='112233' new='445566' rc=0 st=0x0 body={}
+--- 1c. 8 wrong PIN guesses across 2 power cycles -> permanent 0x32 PIN_BLOCKED ---
+F01_WRONG_PIN #1 rc=0 st=0x31 retries={3: 7, 4: False}
+F01_WRONG_PIN #2 rc=0 st=0x31 retries={3: 6, 4: False}
+F01_WRONG_PIN #3 rc=0 st=0x34 retries={3: 5, 4: True}
+{
+  "token": "VER Tok1",
+  "serial": "VER1",
+  "aaguid": "11223344556677889900aabbccddeeff",
+  "pin_set": true,
+  "pin_retries": 5,
+  "boot_retries": 3,
+  "pin_blocked": false,
+  "pin_auth_blocked": false,
+  "u2f_cred_count": 0,
+  "ctap2_cred_count": 0,
+  "ops_count": 38
+}F01_WRONG_PIN #1 rc=0 st=0x31 retries={3: 4, 4: False}
+F01_WRONG_PIN #2 rc=0 st=0x31 retries={3: 3, 4: False}
+F01_WRONG_PIN #3 rc=0 st=0x34 retries={3: 2, 4: True}
+{
+  "token": "VER Tok1",
+  "serial": "VER1",
+  "aaguid": "11223344556677889900aabbccddeeff",
+  "pin_set": true,
+  "pin_retries": 2,
+  "boot_retries": 3,
+  "pin_blocked": false,
+  "pin_auth_blocked": false,
+  "u2f_cred_count": 0,
+  "ctap2_cred_count": 0,
+  "ops_count": 57
+}F01_WRONG_PIN #1 rc=0 st=0x31 retries={3: 1, 4: False}
+F01_WRONG_PIN #2 rc=0 st=0x32 retries={3: 0, 4: False}
+{
+  "token": "VER Tok1",
+  "serial": "VER1",
+  "aaguid": "11223344556677889900aabbccddeeff",
+  "pin_set": true,
+  "pin_retries": 0,
+  "boot_retries": 3,
+  "pin_blocked": true,
+  "pin_auth_blocked": false,
+  "u2f_cred_count": 0,
+  "ctap2_cred_count": 0,
+  "ops_count": 70
+}--- Victim B tries CORRECT PIN 445566 after lockout ---
+F01_TRY_GOOD_PIN rc=0 st=0x32 has_tok=False
+--- 1d. bool sub_cmd=True, unknown sub_cmd=0x08, and 0-byte stdin crash ---
+F01_SUBCMD_bool_True rc=0 out=00a2030004f4
+F01_SUBCMD_unknown_0x08 rc=0 out=01
+F01_EMPTY_STDIN ctap.GetInfo rc=1 out=
+F01_EMPTY_STDIN ctap.ClientPin rc=1 out=
+F01_EMPTY_STDIN u2f.Register rc=1 out=
+F01_EMPTY_STDIN u2f.Authenticate+9ec994c8a579218205e839fb37dd8350 rc=1 out=
+--- 1e. 64 MiB stdin to ctap.GetInfo (KSM=0 bare metal VmHWM/VmRSS) ---
+Running as unit: rss-ver.service; invocation ID: 451ddb52b9d448b0982d3eaa89667d6d
+F01_STREAM64 sent_mb=64 broken=False rc=0 out=6a80 dt=2.08s
+MAX_VMHWM_KB=363108
+MAX_VMRSS_KB=320356
+SAMPLES=82
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=98060kB VmRSS=98060kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=99084kB VmRSS=99084kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=100108kB VmRSS=100108kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=101132kB VmRSS=101132kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=102572kB VmRSS=102572kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=138120kB VmRSS=138120kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=239384kB VmRSS=239384kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=320356kB VmRSS=320356kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=363108kB VmRSS=193516kB
+  pid=3685 cmd='/usr/bin/python3 /usr/bin/qctap-get-info' VmHWM=363108kB VmRSS=35612kB

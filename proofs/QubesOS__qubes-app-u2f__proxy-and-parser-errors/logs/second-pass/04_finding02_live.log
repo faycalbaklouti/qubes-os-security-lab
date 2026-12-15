@@ -1,0 +1,81 @@
+=== FINDING 02: _modify_info (_raw_ok + KeyError:6 + TypeError on error), hidemu CtapError hang, malformed allow_list ===
+--- 2a. Deny ctap.ClientPin for VMA and check _modify_info with key 0x06 present ---
+Running as unit: swtok1.service; invocation ID: 944fa714e9834ff49927fc950f703383
+crw-rw----. 1 root qubes 242, 0 Dec 14 12:14 /dev/hidraw0
+F02_MODINFO rcmd=0x83 st=0x0 has_0x06=True val_0x06=[2, 1]
+--- 2b. Token WITHOUT key 0x06 (--no-pin-protocols) -> expect KeyError: 6 + timeout ---
+Running as unit: swtok1.service; invocation ID: 6b24443620814f079f0569f5dae9a21f
+crw-rw----. 1 root qubes 242, 0 Dec 14 12:14 /dev/hidraw0
+F02_MODINFO NO_REPLY_TIMEOUT
+--- 2c. Invalid CTAP2 (0x07) via /dev/hidraw0 -> expect CtapError uncaught + timeout ---
+Running as unit: swtok1.service; invocation ID: 55e4afb134c047ebb85ab16a34387789
+crw-rw----. 1 root qubes 242, 0 Dec 14 12:14 /dev/hidraw0
+F02_HID_INVALID_0x07 rcmd=TIMEOUT buf=None
+--- 2d. Malformed allow_list ([{}], [{id:123}]) -> expect rc=1 crash, 0 token ops ---
+F02_MALFORMED_ALLOW empty_dict rc=1 out=
+F02_MALFORMED_ALLOW int_id rc=1 out=
+MALFORMED_ALLOW_TOKEN_OPS_BEFORE=1 AFTER=1
+--- VMA /var/log/qubes/qctap (KeyError: 6 and CtapError tracebacks) ---
+2026-12-14 12:14:07,674 Register __init__ exception:
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/qubesctap/ctap1.py", line 101, in __init__
+    self.p1 = self.verify_p1(untrusted_p1=untrusted_p1)
+              ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/ctap1.py", line 284, in verify_p1
+    p1 = U2F_AUTH(untrusted_p1)
+  File "/usr/lib64/python3.14/enum.py", line 709, in __call__
+    return cls.__new__(cls, value)
+           ~~~~~~~~~~~^^^^^^^^^^^^
+  File "/usr/lib64/python3.14/enum.py", line 1194, in __new__
+    raise ve_exc
+ValueError: 0 is not a valid U2F_AUTH
+2026-12-14 12:14:07,675 ctap.request APDU parsing error: 27264
+2026-12-14 12:14:07,675 ctap.request return InvalidRequest(WRONG_DATA)
+2026-12-14 12:14:08,097 CTAPHIDQrexecDevice.qrexec successfully registered; u2f.Authenticate+76d7a9898895b3b2de5a49ffcc113d9e
+2026-12-14 12:14:37,104 CTAPHIDQrexecDevice.qrexec qrexec call was denied: vmname usb-qube rpcname ctap.ClientPin returncode 126
+2026-12-14 12:14:38,989 CTAPHIDQrexecDevice.qrexec qrexec call was denied: vmname usb-qube rpcname ctap.ClientPin returncode 126
+2026-12-14 12:14:38,989 asyncio Task exception was never retrieved
+future: <Task finished name='Task-25' coro=<CTAPHIDDevice.handle_ctaphid_cbor() done, defined at /usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py:332> exception=KeyError(6)>
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 334, in handle_ctaphid_cbor
+    await self._handle_ctaphid_request(
+        cid, untrusted_cmd, ctaphid="cbor", protocol="fido2"
+    )
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 316, in _handle_ctaphid_request
+    bytes(await handle(request)))
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/qctap_proxy.py", line 103, in handle_fido2_get_info
+    self._modify_info(wrapped_resp)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/qctap_proxy.py", line 143, in _modify_info
+    del resp_dict[0x06]
+        ~~~~~~~~~^^^^^^
+KeyError: 6
+2026-12-14 12:14:44,422 ctap.request Parsing error: Request code 7 is not allowed
+2026-12-14 12:14:44,422 ctap.request return InvalidRequest(WRONG_DATA)
+2026-12-14 12:14:44,422 asyncio Task exception was never retrieved
+future: <Task finished name='Task-35' coro=<CTAPHIDDevice.handle_ctaphid_cbor() done, defined at /usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py:332> exception=CtapError('CTAP error: 0x6A80 - UNKNOWN')>
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 334, in handle_ctaphid_cbor
+    await self._handle_ctaphid_request(
+        cid, untrusted_cmd, ctaphid="cbor", protocol="fido2"
+    )
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 310, in _handle_ctaphid_request
+    request.raise_error(protocol=protocol)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/protocol.py", line 230, in raise_error
+    raise err
+fido2.ctap.CtapError: CTAP error: 0x6A80 - UNKNOWN
+--- USB journal (KeyError / TypeError on malformed allow_list) ---
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:         sys.stdin.buffer.read(),
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:         expected_type=(ctap1.Authenticate, ctap2.GetAssertion),
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:         credential_id_hash=args.credential_id_hash or "")
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:   File "/usr/lib/python3.14/site-packages/qubesctap/protocol.py", line 206, in from_bytes
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:     allowed = list(result.qrexec_args)
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:   File "/usr/lib/python3.14/site-packages/qubesctap/protocol.py", line 439, in qrexec_args
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:     yield qrexec_arg(cred['id'])
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:           ~~~~~~~~~~^^^^^^^^^^^^
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:   File "/usr/lib/python3.14/site-packages/qubesctap/util.py", line 195, in qrexec_arg
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:     return hashlib.sha256(key_handle).hexdigest()[:32]
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]:            ~~~~~~~~~~~~~~^^^^^^^^^^^^
+Dec 14 12:14:48 usb-qube u2f.Authenticate+9ec994c8a579218205e839fb37dd8350-work-a[4113]: TypeError: object supporting the buffer API required

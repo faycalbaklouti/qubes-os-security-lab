@@ -1,0 +1,99 @@
+=== ENV HEADER ===
+DATE=2026-12-14T11:33:53Z
+HOST=<lab-host> BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM=0
+xen_version            : 4.19.6
+6.18.66-2.qubes.fc41.x86_64
+qubes-ctap-2.0.8-1.fc44.noarch
+python3-fido2-2.2.1-1.fc44.noarch
+fido2-tools-1.16.0-5.fc44.x86_64
+Running as unit: swtoken-1.service; invocation ID: 87e3c4e6221c479abec0df9eb7d52075
+crw-rw----. 1 root qubes 242, 0 Dec 14 11:33 /dev/hidraw0
+=== TEST 1: Allowed qube work-a (U2F + CTAP2) ===
+[1a-HID] Device: /dev/hidraw0 Qubes OS CTAP proxy to usb-qube caps= 0x4
+[1a-HID] U2F version: U2F_V2
+[1a-HID] Ctap1.register (default p1=0x00) FAILED: APDU error: 0x6A80 0 bytes of data
+[1a-HID] Ctap1.register (p1=0x03) SUCCEEDED kh_len= 64
+[1a-HID] RegistrationData.verify() OK kh_hash= 2dfbe861f2354f12504a978d44111b0d
+[1a-HID] Ctap1.authenticate + SignatureData.verify() OK counter= 1
+[1b-HID] CTAP2 GetInfo via HID: TRUNCATED_TIMEOUT strict_err= CtapError('CTAP error: 0x01 - INVALID_COMMAND') cbor_status= 0x6c versions= None pin_protocols= None
+[1b-HID] MakeCredential WITHOUT rp.name (#11162): NO_REPLY_TIMEOUT resp_hex= 
+[1b-HID] MakeCredential WITH rp.name: RAW_CMD_0x83 status= 0x0 len= 263
+[1b-HID] CTAP2 MakeCredential OK cred_a_hash= 3d62ae745b7f9a8db46eaab366fef0d5
+[1b-HID] CTAP2 GetAssertion: RAW_CMD_0x83 status= 0x0 len= 171
+[1b-HID] CTAP2 GetAssertion OK sign_count= 1
+STATE_A={"u2f_kh_a": "c0f2a072e0e27f141054abd9f54be25721daaac55420b75631b4f3e86d95ed1edea69e6a09f576cc21591692133baaca72960af49b31c073c358fdb1db0091c3", "u2f_kh_a_hash": "2dfbe861f2354f12504a978d44111b0d", "u2f_app": "f1e2c7da767e6e0fc3eac0819fdd3a622967f18748c6f0a875c3a5b0a165031e", "ctap2_cred_a": "1001d51993fb5dd7efe6a2668b6c7713fdb11adc036b3601a3a188217f34acd2", "ctap2_cred_a_hash": "3d62ae745b7f9a8db46eaab366fef0d5"}
+=== dom0 60-registered-arguments.policy after A registered ===
+u2f.Authenticate +2dfbe861f2354f12504a978d44111b0d work-a usb-qube allow
+u2f.Authenticate +3d62ae745b7f9a8db46eaab366fef0d5 work-a usb-qube allow
+=== TEST 1/3 prep: Allowed qube work-b registers its own creds ===
+[B] Own U2F + CTAP2 register & auth OK kh_b_hash= 8b15d8fc6d464dfdcbf965f49189aab1 cred_b_hash= 2a9d619f23390c98657ef8cd0ea75fd0
+STATE_B={"u2f_kh_b": "65fe3d551d38c42754307083164773559f73d66a23cf2d973e71b21220fe4054765237adeda5029310c16c3a8ddcf435ceca59ca0478e0290e3d4d9eada0ae6c", "u2f_kh_b_hash": "8b15d8fc6d464dfdcbf965f49189aab1", "ctap2_cred_b": "973a785c3640368a2df6e0d70e313524a573253e8441e3c3303d35a9986823ac", "ctap2_cred_b_hash": "2a9d619f23390c98657ef8cd0ea75fd0"}
+=== dom0 60-registered-arguments.policy after B registered ===
+u2f.Authenticate +2dfbe861f2354f12504a978d44111b0d work-a usb-qube allow
+u2f.Authenticate +3d62ae745b7f9a8db46eaab366fef0d5 work-a usb-qube allow
+u2f.Authenticate +8b15d8fc6d464dfdcbf965f49189aab1 work-b usb-qube allow
+u2f.Authenticate +2a9d619f23390c98657ef8cd0ea75fd0 work-b usb-qube allow
+=== TEST 2: Unpermitted qube unpermitted ===
+[DENY-HID] U2F version (local in proxy): U2F_V2
+[DENY] HID U2F Register -> APDU error: 0x6985 0 bytes of data
+[DENY] HID U2F Auth(KH_A) -> APDU error: 0x6985 0 bytes of data
+[DENY-HID] CTAP2 GetInfo -> RAW_CMD_0x83 bytes=6985
+[DENY-QREXEC] ctap.GetInfo -> rc=126 stdout= stderr='Request refused'
+[DENY-QREXEC] ctap.ClientPin -> rc=126 stdout= stderr='Request refused'
+[DENY-QREXEC] u2f.Register -> rc=126 stdout= stderr='Request refused'
+[DENY-QREXEC] u2f.Authenticate+3d62ae745b7f9a8db46eaab366fef0d5 -> rc=126 stdout= stderr='Request refused'
+TOKEN_OPS_BEFORE_DENY=21 TOKEN_OPS_AFTER_DENY=21
+=== TEST 3: Key-handle scoping (A tries to use B's credentials & command confusion) ===
+[3a-U2F] A calls u2f.Authenticate+KH_B -> rc=126 stdout= stderr='Request refused'
+[3a-CTAP2] A calls u2f.Authenticate+CRED_B -> rc=126 stdout= stderr='Request refused'
+[3b-SMUGGLE-ONLY-B] A calls u2f.Authenticate+CRED_A with allow_list=[CRED_B] -> rc=0 stdout=01
+[3b-SMUGGLE-B-THEN-A] A calls u2f.Authenticate+CRED_A with allow_list=[CRED_B,CRED_A] -> rc=0 status=0x0 returned_cred_hash=3d62ae745b7f9a8db46eaab366fef0d5 (expected CRED_A=3d62ae745b7f9a8db46eaab366fef0d5, NOT CRED_B=2a9d619f23390c98657ef8cd0ea75fd0)
+[3b-SMUGGLE-U2F] A calls u2f.Authenticate+KH_A with U2F APDU for KH_B -> rc=0 stdout=6985
+[3c-CONFUSION] GetAssertion via u2f.Register -> rc=0 stdout=01
+[3c-CONFUSION] GetAssertion via ctap.GetInfo -> rc=0 stdout=01
+[3c-CONFUSION] GetAssertion via ctap.ClientPin -> rc=0 stdout=01
+[3c-CONFUSION] MakeCredential via ctap.GetInfo -> rc=0 stdout=01
+[3c-CONFUSION] ClientPIN via ctap.GetInfo -> rc=0 stdout=01
+[3c-CONFUSION] Discoverable GetAssertion (allow_list=None) via +CRED_A -> rc=0 stdout=01
+[3c-CONFUSION] GetAssertion with NO qrexec arg -> rc=126 stdout=
+[3d-EXCLUDE-PROBE] A calls u2f.Register with exclude_list=[CRED_B] -> rc=0 stdout=19 (0x19 = CREDENTIAL_EXCLUDED)
+=== BONUS 1c: _modify_info() check when ctap.ClientPin is DENIED for work-a ===
+[MODINFO-CHECK] GetInfo with ctap.ClientPin DENIED: RAW_CMD_0x83 status= 0x0 has_key_0x06_pin_protocols= True key_0x06= [2, 1]
+--- Now test _modify_info() with token lacking key 0x06 (no-pin-protocols) ---
+Running as unit: swtoken-1.service; invocation ID: 5f7a6dd10d8f4c768d69812047b2eb88
+[MODINFO-CHECK] GetInfo with ctap.ClientPin DENIED: RAW_CMD_0x83 status= 0x0 has_key_0x06_pin_protocols= False key_0x06= None
+--- Client qctap-proxy journal in work-a (check KeyError/CtapError!) ---
+Dec 14 11:28:04 work-a systemd[1]: /usr/lib/systemd/system/qubes-ctapproxy@.service:9: Standard output type syslog is obsolete, automatically updating to journal. Please update your unit file, and consider removing the setting altogether.
+Dec 14 11:28:04 work-a systemd[1]: Starting qubes-ctapproxy@usb-qube.service - CTAP proxy for usb-qube...
+Dec 14 11:28:04 work-a systemd[1]: Started qubes-ctapproxy@usb-qube.service - CTAP proxy for usb-qube.
+=== Token 1 audit log (/tmp/swtoken.jsonl) ===
+{"ts": 1797248034.561, "token": "Test Token 1", "event": "started", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "vendor": "0x1209", "product": "0x5070"}
+{"ts": 1797248035.68, "token": "Test Token 1", "event": "u2f_register_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "p1": 3, "kh_hash": "2dfbe861f2354f12504a978d44111b0d"}
+{"ts": 1797248035.999, "token": "Test Token 1", "event": "u2f_auth_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "p1": 3, "kh_hash": "2dfbe861f2354f12504a978d44111b0d", "counter": 1}
+{"ts": 1797248036.198, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248036.2, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248036.388, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248036.39, "token": "Test Token 1", "event": "client_pin_get_retries", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "proto": 1, "keys": [1, 2]}
+{"ts": 1797248036.616, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248036.618, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248036.822, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248036.824, "token": "Test Token 1", "event": "client_pin_get_retries", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "proto": 1, "keys": [1, 2]}
+{"ts": 1797248047.208, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248047.209, "token": "Test Token 1", "event": "ctap2_mc_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "rp_id": "webauthn.test", "rk": false, "uv": false, "cred_hash": "3d62ae745b7f9a8db46eaab366fef0d5", "rp_has_name": true}
+{"ts": 1797248047.512, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248047.514, "token": "Test Token 1", "event": "ctap2_ga_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "rp_id": "webauthn.test", "cred_hash": "3d62ae745b7f9a8db46eaab366fef0d5", "allow_hashes": ["3d62ae745b7f9a8db46eaab366fef0d5"], "uv": false, "up": true}
+{"ts": 1797248048.13, "token": "Test Token 1", "event": "u2f_register_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "p1": 3, "kh_hash": "8b15d8fc6d464dfdcbf965f49189aab1"}
+{"ts": 1797248048.423, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248048.424, "token": "Test Token 1", "event": "ctap2_mc_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "rp_id": "webauthn.test", "rk": false, "uv": false, "cred_hash": "2a9d619f23390c98657ef8cd0ea75fd0", "rp_has_name": true}
+{"ts": 1797248048.773, "token": "Test Token 1", "event": "u2f_auth_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "p1": 3, "kh_hash": "8b15d8fc6d464dfdcbf965f49189aab1", "counter": 1}
+{"ts": 1797248048.99, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248048.992, "token": "Test Token 1", "event": "ctap2_ga_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "rp_id": "webauthn.test", "cred_hash": "2a9d619f23390c98657ef8cd0ea75fd0", "allow_hashes": ["2a9d619f23390c98657ef8cd0ea75fd0"], "uv": false, "up": true}
+{"ts": 1797248050.578, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248050.581, "token": "Test Token 1", "event": "ctap2_ga_ok", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "rp_id": "webauthn.test", "cred_hash": "3d62ae745b7f9a8db46eaab366fef0d5", "allow_hashes": ["3d62ae745b7f9a8db46eaab366fef0d5"], "uv": false, "up": true}
+{"ts": 1797248052.306, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248052.307, "token": "Test Token 1", "event": "ctap2_mc_excluded", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "rp_id": "webauthn.test"}
+{"ts": 1797248052.861, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248052.863, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248053.084, "token": "Test Token 1", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248053.085, "token": "Test Token 1", "event": "client_pin_get_retries", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "proto": 1, "keys": [1, 2]}
+{"ts": 1797248053.34, "token": "Test Token 1", "event": "stopped", "pin_set": false, "pin_retries": 8, "boot_retries": 3}

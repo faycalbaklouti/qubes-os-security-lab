@@ -1,0 +1,190 @@
+=== TEST 4 ENV HEADER ===
+DATE=2026-12-14T11:35:24Z
+HOST=<lab-host> BOOT_ID=3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d KSM=0
+6.18.66-2.qubes.fc41.x86_64
+qubes-ctap-2.0.8-1.fc44.noarch
+python3-fido2-2.2.1-1.fc44.noarch
+Running as unit: swtoken-1.service; invocation ID: f8899c56335242c49c89f18fb5c0b987
+=== 4a: Fresh un-PINned token -> permitted qube A silently calls setPIN (NO user touch!) ===
+GET_INFO -> rc=0 status=0x0 options={'rk': True, 'up': True, 'clientPin': False}
+SET_PIN proto=2 svc=ctap.ClientPin -> rc=0 status=0x0 body={} err=''
+GET_INFO -> rc=0 status=0x0 options={'rk': True, 'up': True, 'clientPin': True}
+--- Victim qube B tries to register without attacker PIN ---
+VICTIM_REGISTER_NO_PIN -> rc=0 status=0x36 (0x36=PIN_REQUIRED)
+=== 4b: Permitted qube A silently calls changePIN (999999 -> 888888, NO touch!) ===
+CHANGE_PIN proto=2 svc=ctap.ClientPin -> rc=0 status=0x0 body={} err=''
+GET_TOKEN proto=2 sub_cmd=0x5 perms=None rpid=None svc=ctap.ClientPin -> rc=0 status=0x0 tok_len=32 err=''
+=== 4d: Live #11208 repro: sub_cmd=0x09 (getPinUvAuthTokenUsingPinWithPermissions) with keys 9 & 10 ===
+GET_TOKEN proto=2 sub_cmd=0x9 perms=3 rpid=webauthn.test svc=ctap.ClientPin -> rc=0 status=0x14 tok_len=None err=''
+=== 4c: Permitted qube A exhausts all 8 PIN retries -> permanent PIN_BLOCKED (0x32) ===
+--- Cycle 1: 3 wrong PINs (8 -> 5, 0x34 PIN_AUTH_BLOCKED) ---
+WRONG_PIN #1 -> rc=0 status=0x31 retries_now={3: 7, 4: False}
+WRONG_PIN #2 -> rc=0 status=0x31 retries_now={3: 6, 4: False}
+WRONG_PIN #3 -> rc=0 status=0x34 retries_now={3: 5, 4: True}
+--- Simulate USB replug (SIGHUP resets boot_retries=3, preserves pin_retries=5) ---
+{
+  "token": "Test Fresh Key",
+  "serial": "SWTOK-PIN",
+  "aaguid": "11223344556677889900aabbccddeeff",
+  "pin_set": true,
+  "pin_retries": 5,
+  "boot_retries": 3,
+  "pin_blocked": false,
+  "pin_auth_blocked": false,
+  "u2f_cred_count": 0,
+  "ctap2_cred_count": 0,
+  "ops_count": 42
+}--- Cycle 2: 3 wrong PINs (5 -> 2, 0x34 PIN_AUTH_BLOCKED) ---
+WRONG_PIN #1 -> rc=0 status=0x31 retries_now={3: 4, 4: False}
+WRONG_PIN #2 -> rc=0 status=0x31 retries_now={3: 3, 4: False}
+WRONG_PIN #3 -> rc=0 status=0x34 retries_now={3: 2, 4: True}
+--- Simulate USB replug #2 (SIGHUP resets boot_retries=3, preserves pin_retries=2) ---
+{
+  "token": "Test Fresh Key",
+  "serial": "SWTOK-PIN",
+  "aaguid": "11223344556677889900aabbccddeeff",
+  "pin_set": true,
+  "pin_retries": 2,
+  "boot_retries": 3,
+  "pin_blocked": false,
+  "pin_auth_blocked": false,
+  "u2f_cred_count": 0,
+  "ctap2_cred_count": 0,
+  "ops_count": 61
+}--- Cycle 3: 2 wrong PINs (2 -> 0, 0x32 PIN_BLOCKED permanent lockout!) ---
+WRONG_PIN #1 -> rc=0 status=0x31 retries_now={3: 1, 4: False}
+WRONG_PIN #2 -> rc=0 status=0x32 retries_now={3: 0, 4: False}
+--- Simulate USB replug #3 and victim B tries CORRECT PIN 888888 ---
+{
+  "token": "Test Fresh Key",
+  "serial": "SWTOK-PIN",
+  "aaguid": "11223344556677889900aabbccddeeff",
+  "pin_set": true,
+  "pin_retries": 0,
+  "boot_retries": 3,
+  "pin_blocked": true,
+  "pin_auth_blocked": false,
+  "u2f_cred_count": 0,
+  "ctap2_cred_count": 0,
+  "ops_count": 74
+}GET_TOKEN proto=2 sub_cmd=0x5 perms=None rpid=None svc=ctap.ClientPin -> rc=0 status=0x32 tok_len=None err=''
+=== 4e (re-check Bonus 1c): _modify_info() when ctap.ClientPin IS ACTUALLY DENIED ===
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+INFO:policy:qrexec: ctap.ClientPin: work-a -> usb-qube: denied: denied by policy /etc/qubes/policy.d/28-test-nopin.policy:1
+CONFIRMED_DENY_CLIENTPIN_FOR_A
+--- Token WITH key 0x06 [2,1] ---
+[MODINFO-CHECK] GetInfo with ctap.ClientPin DENIED: RAW_CMD_0x83 status= 0x0 has_key_0x06_pin_protocols= True key_0x06= [2, 1]
+--- Token WITHOUT key 0x06 (--no-pin-protocols) ---
+Running as unit: swtoken-1.service; invocation ID: f93c3a0ac36e4dbe8c6a1831e8101498
+[MODINFO-CHECK] GetInfo with ctap.ClientPin DENIED: NO_REPLY_TIMEOUT status= None has_key_0x06_pin_protocols= None key_0x06= None
+--- qctap-proxy log in work-a ---
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 310, in _handle_ctaphid_request
+    request.raise_error(protocol=protocol)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/protocol.py", line 230, in raise_error
+    raise err
+fido2.ctap.CtapError: CTAP error: 0x6A80 - UNKNOWN
+2026-12-14 11:35:37,946 CTAPHIDQrexecDevice.qrexec qrexec call was denied: vmname usb-qube rpcname ctap.ClientPin returncode 126
+2026-12-14 11:35:39,331 CTAPHIDQrexecDevice.qrexec qrexec call was denied: vmname usb-qube rpcname ctap.ClientPin returncode 126
+2026-12-14 11:35:39,331 asyncio Task exception was never retrieved
+future: <Task finished name='Task-129' coro=<CTAPHIDDevice.handle_ctaphid_cbor() done, defined at /usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py:332> exception=KeyError(6)>
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 334, in handle_ctaphid_cbor
+    await self._handle_ctaphid_request(
+        cid, untrusted_cmd, ctaphid="cbor", protocol="fido2"
+    )
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/hidemu.py", line 316, in _handle_ctaphid_request
+    bytes(await handle(request)))
+          ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/qctap_proxy.py", line 103, in handle_fido2_get_info
+    self._modify_info(wrapped_resp)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/qubesctap/client/qctap_proxy.py", line 143, in _modify_info
+    del resp_dict[0x06]
+        ~~~~~~~~~^^^^^^
+KeyError: 6
+Dec 14 11:28:04 work-a systemd[1]: /usr/lib/systemd/system/qubes-ctapproxy@.service:9: Standard output type syslog is obsolete, automatically updating to journal. Please update your unit file, and consider removing the setting altogether.
+Dec 14 11:28:04 work-a systemd[1]: Starting qubes-ctapproxy@usb-qube.service - CTAP proxy for usb-qube...
+Dec 14 11:28:04 work-a systemd[1]: Started qubes-ctapproxy@usb-qube.service - CTAP proxy for usb-qube.
+=== Token PIN audit log (/tmp/swtoken-pin.jsonl) ===
+{"ts": 1797248124.645, "token": "Test Fresh Key", "event": "started", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "vendor": "0x1209", "product": "0x5070"}
+{"ts": 1797248125.764, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248125.766, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248126.204, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248126.205, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": false, "pin_retries": 8, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248126.47, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": false, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248126.481, "token": "Test Fresh Key", "event": "client_pin_set_ok", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "pin_len": 6}
+{"ts": 1797248126.937, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248126.939, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248127.499, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248127.501, "token": "Test Fresh Key", "event": "ctap2_mc_pin_err", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "rp_id": "victim.test", "err_code": "0x36"}
+{"ts": 1797248127.92, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248127.922, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248128.133, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248128.135, "token": "Test Fresh Key", "event": "client_pin_change_ok", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "pin_len": 6}
+{"ts": 1797248128.584, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248128.585, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248128.826, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248128.827, "token": "Test Fresh Key", "event": "client_pin_0x05_ok", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "permissions": 3, "rpid": null, "keys": [1, 2, 3, 6]}
+{"ts": 1797248129.28, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248129.281, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248129.5, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248129.502, "token": "Test Fresh Key", "event": "client_pin_09_missing_perms", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "keys": [1, 2, 3, 6]}
+{"ts": 1797248129.921, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248129.923, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 8, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248130.161, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 8, "boot_retries": 3}
+{"ts": 1797248130.163, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 7, "boot_retries": 2, "proto": 2, "err_code": "0x31"}
+{"ts": 1797248130.392, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 7, "boot_retries": 2}
+{"ts": 1797248130.394, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 7, "boot_retries": 2, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248130.578, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 7, "boot_retries": 2}
+{"ts": 1797248130.579, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 7, "boot_retries": 2, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248130.779, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 7, "boot_retries": 2}
+{"ts": 1797248130.781, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 6, "boot_retries": 1, "proto": 2, "err_code": "0x31"}
+{"ts": 1797248131.004, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 6, "boot_retries": 1}
+{"ts": 1797248131.006, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 6, "boot_retries": 1, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248131.227, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 6, "boot_retries": 1}
+{"ts": 1797248131.229, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 6, "boot_retries": 1, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248131.465, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 6, "boot_retries": 1}
+{"ts": 1797248131.467, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 5, "boot_retries": 0, "proto": 2, "err_code": "0x34"}
+{"ts": 1797248131.676, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 5, "boot_retries": 0}
+{"ts": 1797248131.677, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 5, "boot_retries": 0, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248131.893, "token": "Test Fresh Key", "event": "power_cycle", "pin_set": true, "pin_retries": 5, "boot_retries": 3}
+{"ts": 1797248132.494, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 5, "boot_retries": 3}
+{"ts": 1797248132.496, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 5, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248132.715, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 5, "boot_retries": 3}
+{"ts": 1797248132.717, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 4, "boot_retries": 2, "proto": 2, "err_code": "0x31"}
+{"ts": 1797248132.945, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 4, "boot_retries": 2}
+{"ts": 1797248132.947, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 4, "boot_retries": 2, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248133.165, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 4, "boot_retries": 2}
+{"ts": 1797248133.167, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 4, "boot_retries": 2, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248133.419, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 4, "boot_retries": 2}
+{"ts": 1797248133.421, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 3, "boot_retries": 1, "proto": 2, "err_code": "0x31"}
+{"ts": 1797248133.65, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 3, "boot_retries": 1}
+{"ts": 1797248133.652, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 3, "boot_retries": 1, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248133.864, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 3, "boot_retries": 1}
+{"ts": 1797248133.866, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 3, "boot_retries": 1, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248134.074, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 3, "boot_retries": 1}
+{"ts": 1797248134.076, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 2, "boot_retries": 0, "proto": 2, "err_code": "0x34"}
+{"ts": 1797248134.281, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 2, "boot_retries": 0}
+{"ts": 1797248134.283, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 2, "boot_retries": 0, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248134.499, "token": "Test Fresh Key", "event": "power_cycle", "pin_set": true, "pin_retries": 2, "boot_retries": 3}
+{"ts": 1797248135.152, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 2, "boot_retries": 3}
+{"ts": 1797248135.154, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 2, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248135.379, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 2, "boot_retries": 3}
+{"ts": 1797248135.381, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 1, "boot_retries": 2, "proto": 2, "err_code": "0x31"}
+{"ts": 1797248135.585, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 1, "boot_retries": 2}
+{"ts": 1797248135.586, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 1, "boot_retries": 2, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248135.825, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 1, "boot_retries": 2}
+{"ts": 1797248135.827, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 1, "boot_retries": 2, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248136.041, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 1, "boot_retries": 2}
+{"ts": 1797248136.043, "token": "Test Fresh Key", "event": "client_pin_0x05_wrong", "pin_set": true, "pin_retries": 0, "boot_retries": 1, "proto": 2, "err_code": "0x32"}
+{"ts": 1797248136.235, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 0, "boot_retries": 1}
+{"ts": 1797248136.236, "token": "Test Fresh Key", "event": "client_pin_get_retries", "pin_set": true, "pin_retries": 0, "boot_retries": 1, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248136.469, "token": "Test Fresh Key", "event": "power_cycle", "pin_set": true, "pin_retries": 0, "boot_retries": 3}
+{"ts": 1797248137.057, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 0, "boot_retries": 3}
+{"ts": 1797248137.059, "token": "Test Fresh Key", "event": "client_pin_get_key_agreement", "pin_set": true, "pin_retries": 0, "boot_retries": 3, "proto": 2, "keys": [1, 2]}
+{"ts": 1797248137.299, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 0, "boot_retries": 3}
+{"ts": 1797248137.3, "token": "Test Fresh Key", "event": "client_pin_token_blocked", "pin_set": true, "pin_retries": 0, "boot_retries": 3, "proto": 2, "sub_cmd": 5}
+{"ts": 1797248137.904, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 0, "boot_retries": 3}
+{"ts": 1797248137.906, "token": "Test Fresh Key", "event": "ctap2_get_info", "pin_set": true, "pin_retries": 0, "boot_retries": 3}
+{"ts": 1797248138.158, "token": "Test Fresh Key", "event": "stopped", "pin_set": true, "pin_retries": 0, "boot_retries": 3}

@@ -1,0 +1,77 @@
+date -u: 2026-12-14T20:50:52Z
+$ git -C qubes-desktop-linux-manager rev-parse HEAD
+364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2
+$ git -C qubes-desktop-linux-manager merge-base --is-ancestor a8d226d9b8176bdb4e2b861d39fd1973f7811d45 HEAD && echo 'contains a8d226d'
+contains a8d226d
+$ git -C qubes-core-admin-client rev-parse HEAD
+1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d
+$ git -C qubes-core-qrexec describe --tags
+v4.3.15
+$ python3 --version; python3 -m pytest --version; python3 -c "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk; print('GTK', Gtk.get_major_version(), Gtk.get_minor_version(), Gtk.get_micro_version())"; python3 -m pip list --path pydeps 2>/dev/null | grep -i ansible
+Python 3.12.3
+pytest 7.4.4
+GTK 3 24 41
+ansible-runner 2.4.3
+$ cp test_ctap_policy_check.py qubes-desktop-linux-manager/qubes_config/tests/
+$ cd qubes-desktop-linux-manager && PYTHONPATH=../qubes-core-admin-client:../qubes-core-qrexec:../pydeps xvfb-run -a sh -c 'python3 -m pytest -s -q -p no:cacheprovider -p no:warnings qubes_config/tests/test_ctap_policy_check.py 2>../stderr.txt'
+
+--- rules that save() writes with the qubes 'vault' and 'fedora-35' enabled
+ctap.ClientPin	*	fedora-35	sys-usb	allow
+ctap.GetInfo	*	fedora-35	sys-usb	allow
+ctap.ClientPin	*	vault	sys-usb	allow
+ctap.GetInfo	*	vault	sys-usb	allow
+u2f.Register	*	@anyvm	@anyvm	deny
+policy.RegisterArgument	+u2f.Authenticate	@anyvm	@anyvm	deny
+  ctap.ClientPin +get-pin-retries  vault -> sys-usb: AllowResolution
+  ctap.ClientPin +set-pin          vault -> sys-usb: AllowResolution
+  ctap.ClientPin +change-pin       vault -> sys-usb: AllowResolution
+  ctap.ClientPin +                 vault -> sys-usb: AllowResolution
+
+--- the same rules below deny rules for set-pin and change-pin
+ctap.ClientPin +set-pin @anyvm @anyvm deny
+ctap.ClientPin +change-pin @anyvm @anyvm deny
+  ctap.ClientPin +get-pin-retries  vault -> sys-usb: AllowResolution
+  ctap.ClientPin +set-pin          vault -> sys-usb: AccessDenied
+  ctap.ClientPin +change-pin       vault -> sys-usb: AccessDenied
+  ctap.ClientPin +                 vault -> sys-usb: AllowResolution
+.
+--- rules that save() writes when U2F is switched off
+u2f.Authenticate	*	@anyvm	@anyvm	deny
+u2f.Register	*	@anyvm	@anyvm	deny
+policy.RegisterArgument	+u2f.Register	@anyvm	@anyvm	deny
+ctap.GetInfo	*	@anyvm	@anyvm	deny
+ctap.ClientPin	*	@anyvm	@anyvm	deny
+
+loading that file again: error box visible = True, rules listed:
+  'ctap.GetInfo\t*\t@anyvm\t@anyvm\tdeny'
+  'ctap.ClientPin\t*\t@anyvm\t@anyvm\tdeny'
+
+loading the three lines without the ctap rules: error box visible = False, rules listed: []
+.
+--- file with deny rules for set-pin and change-pin above the generated rules
+ctap.ClientPin +set-pin @anyvm @anyvm deny
+ctap.ClientPin +change-pin @anyvm @anyvm deny
+ctap.ClientPin	*	fedora-35	sys-usb	allow
+ctap.GetInfo	*	fedora-35	sys-usb	allow
+ctap.ClientPin	*	vault	sys-usb	allow
+ctap.GetInfo	*	vault	sys-usb	allow
+u2f.Register	*	@anyvm	@anyvm	deny
+policy.RegisterArgument	+u2f.Authenticate	@anyvm	@anyvm	deny
+
+loading that file: error box visible = True, rules listed:
+  'ctap.ClientPin\t+set-pin\t@anyvm\t@anyvm\tdeny'
+  'ctap.ClientPin\t+change-pin\t@anyvm\t@anyvm\tdeny'
+.
+3 passed in 0.41s
+$ sed -E 's/^\(__main__\.py:[0-9]+\): //; s/[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+: //; s#^.*/qubes-desktop-linux-manager/#qubes-desktop-linux-manager/#' stderr.txt | grep . | sort | uniq -c
+      1   GObject.signal_new(
+     10 Gtk-WARNING **: Cannot connect attribute 'background' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+      5 Gtk-WARNING **: Cannot connect attribute 'background' for cell renderer class 'GtkCellRendererText' since 'background' is already attributed to column 4
+     10 Gtk-WARNING **: Cannot connect attribute 'foreground' for cell renderer class 'GtkCellRendererPixbuf' since attribute does not exist
+      5 Gtk-WARNING **: Cannot connect attribute 'foreground' for cell renderer class 'GtkCellRendererText' since 'foreground' is already attributed to column 5
+      1 Gtk-WARNING **: Could not load a pixbuf from /org/gtk/libgtk/theme/Adwaita/assets/check-symbolic.svg.
+      1 This may indicate that pixbuf loaders or the mime database could not be found.
+      1 dbind-WARNING **: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+      1 qubes-desktop-linux-manager/qubes_config/global_config/global_config.py:343: Warning: ../../../gobject/gsignal.c:1645: signal "rules-changed" already exists in the 'GtkListBox' class ancestry
+$ cd qubes-desktop-linux-manager && PYTHONPATH=../qubes-core-admin-client:../qubes-core-qrexec:../pydeps xvfb-run -a sh -c 'python3 -m pytest -q -p no:cacheprovider -p no:warnings qubes_config/tests/test_usb_devices.py -k u2f 2>/dev/null' | tail -n 1
+18 passed, 11 deselected in 2.01s
