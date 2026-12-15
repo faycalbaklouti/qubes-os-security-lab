@@ -574,11 +574,11 @@ def mark_delivered(ids):
 
 
 def cmd_watch():
-    """Fallback path: sync once; keep trusted messages from the last 30 minutes in matrix-pending.json and print them.
+    """Fallback path: sync once and print the trusted messages that neither path has delivered yet.
 
-    Printed as one line 'MATRIX-NOTES <json>' (or 'none') so a Code Mode automation can read this command's
-    lastOutput and wake the orchestrator without ever seeing the token. Messages the fast path (`wait`) already
-    delivered are skipped.
+    Printed as one line 'MATRIX-NOTES <json>' (or 'none'), so the monitor wakes the orchestrator without ever
+    seeing the token. The monitor delivers every printed line, so printed messages are marked delivered: neither
+    this fallback nor the fast path (`wait`) repeats them.
     """
     s = load()
     q = '/_matrix/client/v3/sync?timeout=0&filter=' + urllib.parse.quote(sync_filter())
@@ -596,10 +596,13 @@ def cmd_watch():
                 f.write(json.dumps(n) + '\n')
         pending += trusted
     done = delivered_ids()
-    pending = [n for n in pending if now - n['seen'] < 1800 and n['id'] not in done][-10:]
+    pending = [n for n in pending if now - n['seen'] < 1800 and n['id'] not in done]
+    shown, pending = pending[:10], pending[10:]
     json.dump(pending, open(PENDING, 'w'))
     save(s)
-    print('MATRIX-NOTES ' + json.dumps([{k: v for k, v in n.items() if k != 'seen'} for n in pending]) if pending else 'none')
+    print('MATRIX-NOTES ' + json.dumps([{k: v for k, v in n.items() if k != 'seen'} for n in shown]) if shown else 'none',
+          flush=True)
+    mark_delivered([n['id'] for n in shown])
 
 
 def cmd_wait(args):
