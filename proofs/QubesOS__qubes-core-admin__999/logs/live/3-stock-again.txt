@@ -1,0 +1,132 @@
+
+### run stock-after  [2026-12-14T13:34:01Z]
+    host dom0, KSM run=0, Qubes release 4.3.2 (R4.3), xen 4.19.6, dom0 kernel 6.18.66-2.qubes.fc41.x86_64
+    qubes-core-dom0-4.3.53-1.fc41.noarch qubes-core-admin-client-4.3.36-1.fc41.noarch python3-3.13.9-1.fc41.x86_64 
+    f66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  firewall.py
+    9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  vm/mix/net.py
+    1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  vm/dispvm.py
+    bb20fce4b1adfb0b226a775c93276315dddca21534f53fd35485dfc3b064b4f6  app.py
+
+### A: running qube, rules: accept icmp for 100 s, then drop  [2026-12-14T13:34:01Z]
+    $ qvm-firewall test-work list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   accept  -     icmp      -        -               -          +100s   -
+    1   drop    -     -         -        -               -          -       -
+    QubesDB of test-fw, /qubes-firewall/10.137.0.15/ (read in test-fw):
+      0000 = action=accept proto=icmp
+      0001 = action=drop
+      policy = drop
+    PING test-work -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### restart qubesd  [2026-12-14T13:34:04Z]
+    qubesd: active, started Mon 2026-12-14 13:34:05 UTC
+
+### A: after the restart, 97 s before the rule expires (it must still apply)  [2026-12-14T13:34:05Z]
+    $ qvm-firewall test-work list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   accept  -     icmp      -        -               -          +97s    -
+    1   drop    -     -         -        -               -          -       -
+    QubesDB of test-fw, /qubes-firewall/10.137.0.15/ (read in test-fw):
+      0000 = action=accept proto=icmp
+      0001 = action=drop
+      policy = drop
+    PING test-work -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### B: disposable template with accept icmp for 150 s, then drop; a named disposable is created from it  [2026-12-14T13:34:07Z]
+    $ qvm-firewall test-disp list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   accept  -     icmp      -        -               -          +148s   -
+    1   drop    -     -         -        -               -          -       -
+    disposable running, 141 s before the rule expires
+    QubesDB of test-fw, /qubes-firewall/10.138.23.249/ (read in test-fw):
+      0000 = action=accept proto=icmp
+      0001 = action=drop
+      policy = drop
+    PING test-disp -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### A: 8 s after the rule expired (qubesd was restarted 97 s before that)  [2026-12-14T13:35:50Z]
+    $ qvm-firewall test-work list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   drop    -     -         -        -               -          -       -
+    QubesDB of test-fw, /qubes-firewall/10.137.0.15/ (read in test-fw):
+      0000 = action=accept proto=icmp
+      0001 = action=drop
+      policy = drop
+    PING test-work -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### B: 8 s after the rule expired  [2026-12-14T13:36:45Z]
+  disposable template:
+    $ qvm-firewall test-dvm list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   drop    -     -         -        -               -          -       -
+  disposable:
+    $ qvm-firewall test-disp list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   drop    -     -         -        -               -          -       -
+    QubesDB of test-fw, /qubes-firewall/10.138.23.249/ (read in test-fw):
+      0000 = action=accept proto=icmp
+      0001 = action=drop
+      policy = drop
+    PING test-disp -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### when the accept rule left the net qube's QubesDB (polled from dom0 every 0.2 s)  [2026-12-14T13:37:03Z]
+  A (test-work, expiry 13:35:42):
+    162 samples from -9.5 s to +24.8 s around the expiry time
+    accept rule STILL in the net qube's QubesDB at the last sample, +24.8 s after its expiry time
+  B (test-disp, expiry 13:36:37):
+    161 samples from -9.0 s to +25.0 s around the expiry time
+    accept rule STILL in the net qube's QubesDB at the last sample, +25.0 s after its expiry time
+
+### still works 1: a temporary rule without any restart ends on time (accept icmp for 20 s, then drop)  [2026-12-14T13:37:03Z]
+    PING test-work -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+    6 s after expiry:
+    QubesDB of test-fw, /qubes-firewall/10.137.0.15/ (read in test-fw):
+      0000 = action=drop
+      policy = drop
+    PING test-work -> 10.137.0.11: 3 sent, 0 received, echo requests that left test-fw: 0
+
+### still works 2: permanent rules apply at once (drop icmp first, then reset to the default accept)  [2026-12-14T13:37:30Z]
+    $ qvm-firewall test-work list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   drop    -     icmp      -        -               -          -       -
+    1   accept  -     -         -        -               -          -       -
+    PING test-work -> 10.137.0.11: 3 sent, 0 received, echo requests that left test-fw: 0
+    PING test-work -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### still works 3: a qube gets its rules when it starts (drop icmp, accept; qube restarted)  [2026-12-14T13:37:34Z]
+    restarted test-work
+    QubesDB of test-fw, /qubes-firewall/10.137.0.15/ (read in test-fw):
+      0000 = action=drop proto=icmp
+      0001 = action=accept
+      policy = drop
+    PING test-work -> 10.137.0.11: 3 sent, 0 received, echo requests that left test-fw: 0
+
+### still works 4: qubes removed while a temporary rule is pending (25 s): one plain qube, one disposable  [2026-12-14T13:37:45Z]
+    removed test-gone and test-gone2
+    qubesd journal since the removal: 'Exception in callback' lines: 3
+      2026-12-14T13:38:12+00:00 dom0 qubesd[311986]: ERROR: vm.test-gone: firewall save error: [Errno 2] No such file or directory: '/var/lib/qubes/appvms/test-gone/firewall.xml~e8m3wq_x'
+      2026-12-14T13:38:12+00:00 dom0 qubesd[311986]: ERROR: Exception in callback Firewall._expire_rules()
+      2026-12-14T13:38:12+00:00 dom0 qubesd[311986]: FileNotFoundError: [Errno 2] No such file or directory: '/var/lib/qubes/appvms/test-gone/firewall.xml~e8m3wq_x'
+      2026-12-14T13:38:12+00:00 dom0 qubesd[311986]: qubes.exc.QubesException: firewall save error: [Errno 2] No such file or directory: '/var/lib/qubes/appvms/test-gone/firewall.xml~e8m3wq_x'
+      2026-12-14T13:38:12+00:00 dom0 qubesd[311986]: ERROR: vm.test-gone: firewall save error: [Errno 2] No such file or directory: '/var/lib/qubes/appvms/test-gone/firewall.xml~k5ap0lc5'
+      2026-12-14T13:38:12+00:00 dom0 qubesd[311986]: ERROR: Exception in callback Firewall._expire_rules()
+
+### still works 5: qubesd starts with a qube whose firewall.xml it cannot load  [2026-12-14T13:38:25Z]
+
+### restart qubesd  [2026-12-14T13:38:27Z]
+    qubesd: active, started Mon 2026-12-14 13:38:28 UTC
+    qvm-ls answers: 20 qubes listed
+    $ qvm-firewall test-bad list
+    Error: Unsupported firewall.xml version: 3
+    exit code 1
+    journal since the restart, lines about the firewall of test-bad:
+    $ qvm-firewall test-work list
+    NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+    0   accept  -     -         -        -               -          -       -
+    PING test-work -> 10.137.0.11: 3 sent, 3 received, echo requests that left test-fw: 3
+
+### qubesd journal of this run  [2026-12-14T13:38:34Z]
+    712 lines; Traceback: 9; 'Exception in callback': 3; 'Task was destroyed': 0; 'firewall save error': 6; 'Cannot load firewall': 0
+    package at the end of the run: qubes-core-dom0-4.3.53-1.fc41.noarch
+
+### end of run stock-after  [2026-12-14T13:38:34Z]
