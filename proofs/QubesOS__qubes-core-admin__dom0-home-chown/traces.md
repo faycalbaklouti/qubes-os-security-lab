@@ -1,399 +1,659 @@
-<details><summary>Before: stock qubes-core-dom0 4.3.53, immutable file in dom0 home</summary>
+<details><summary>Before: stock qubes-core-dom0 4.3.53</summary>
 
 ```
-===== info A | 2026-12-14T04:36:52.985Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
---- before:
+fixture with-immutable created
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-### 2026-12-14T04:36:56.964Z [as user] $ python3 /var/tmp/r8867-info_as_manager.py
+===== backup summary (admin.backup.Info), arm A | 2026-12-14T21:23:48Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+--- before:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+### 2026-12-14T21:23:48Z [as user] $ python3 /var/tmp/bk8867-info_as_manager.py
 QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for details.
--> the backup wizard shows: "Failed to get backup summary: insufficient permissions"
+the wizard then shows: "Failed to get backup summary: insufficient permissions"
 ### exit=0
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-user:root 600 regular file '/home/user/r8867-root-owned.txt'
-user:root 755 directory '/home/user/r8867-root-dir'
-user:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:root 600 regular file '/home/user/bk8867-root-owned.txt'
+user:root 755 directory '/home/user/bk8867-root-dir'
+user:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
 --- qubesd journal since the call:
     root : PWD=/ ; USER=root ; COMMAND=/usr/bin/chown -R user /home/user
 pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)
+pam_unix(sudo:session): session closed for user root
 ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Info' dest=b'dom0' arg=b'qubes-manager-backup-tmp' len(untrusted_payload)=0
 Traceback (most recent call last):
   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
     response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
 --
     subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
     raise CalledProcessError(retcode, cmd)
 subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
-===== backup A immutable | 2026-12-14T04:32:25.113Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
---- before:
+fixture with-immutable created
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-### 2026-12-14T04:32:31.101Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk dom0
-
+===== qvm-backup of dom0, arm A, case immutable | 2026-12-14T21:23:53Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+--- before:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+### 2026-12-14T21:23:53Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 dom0
 Backup preparation error: Got empty response from qubesd. See journalctl in dom0 for details.
-
 Backup error: Got empty response from qubesd. See journalctl in dom0 for details.
 Skipping error as summary is not required to execute backup
-
 ### exit=1
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-user:root 600 regular file '/home/user/r8867-root-owned.txt'
-user:root 755 directory '/home/user/r8867-root-dir'
-user:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:root 600 regular file '/home/user/bk8867-root-owned.txt'
+user:root 755 directory '/home/user/bk8867-root-dir'
+user:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
 total 8
-drwxr-xr-x 2 user root 4096 Dec 14 04:31 .
-drwxrwxrwt 8 root root 4096 Dec 14 04:31 ..
+drwxr-xr-x 2 user root 4096 Dec 14 21:23 .
+drwxrwxrwt 8 root root 4096 Dec 14 21:23 ..
 --- qubesd journal since the call:
-pam_unix(sudo:session): session closed for user root
-ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Info' dest=b'dom0' arg=b'backup-run-5245' len(untrusted_payload)=0
+ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Info' dest=b'dom0' arg=b'backup-run-5422' len(untrusted_payload)=0
 Traceback (most recent call last):
   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
     response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
 --
     subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
     raise CalledProcessError(retcode, cmd)
 subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
     root : PWD=/ ; USER=root ; COMMAND=/usr/bin/chown -R user /home/user
 pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)
-ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Execute' dest=b'dom0' arg=b'backup-run-5245' len(untrusted_payload)=0
+pam_unix(sudo:session): session closed for user root
+ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Execute' dest=b'dom0' arg=b'backup-run-5422' len(untrusted_payload)=0
 Traceback (most recent call last):
   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
     response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
 --
     subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
     raise CalledProcessError(retcode, cmd)
 subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
+fixture no-immutable created
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+stat: cannot statx '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
+===== qvm-backup of dom0, arm A, case root-owned | 2026-12-14T21:23:54Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+--- before:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+stat: cannot statx '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
+### 2026-12-14T21:23:55Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 dom0
+Making a backup... 0.04%
+Making a backup... 0.51%
+Making a backup... 36.95%
+Making a backup... 40.42%
+Making a backup... 100.51%------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+             dom0 |    User home |     10.8 MiB |
+------------------+--------------+--------------+
+      Total size: |                    10.8 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ (16 qubes listed; full log: live/A-3-backup-root-owned.log)
+### exit=0
+--- after:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:root 600 regular file '/home/user/bk8867-root-owned.txt'
+user:root 755 directory '/home/user/bk8867-root-dir'
+user:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+stat: cannot statx '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
+total 4640
+drwxr-xr-x 2 user root    4096 Dec 14 21:23 .
+drwxrwxrwt 8 root root    4096 Dec 14 21:23 ..
+-rw-r--r-- 1 root root 4741120 Dec 14 21:24 qubes-2026-12-14T212355
+--- qubesd journal since the call:
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
+    raise CalledProcessError(retcode, cmd)
+subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
+    root : PWD=/ ; USER=root ; COMMAND=/usr/bin/chown -R user /home/user
+pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)
+pam_unix(sudo:session): session closed for user root
+ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Execute' dest=b'dom0' arg=b'backup-run-5422' len(untrusted_payload)=0
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+    response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+--
+    subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
+    raise CalledProcessError(retcode, cmd)
+subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
+    root : PWD=/ ; USER=root ; COMMAND=/usr/bin/chown -R user /home/user
+pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)
+pam_unix(sudo:session): session closed for user root
+    root : PWD=/ ; USER=root ; COMMAND=/usr/bin/chown -R user /home/user
+pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)
+pam_unix(sudo:session): session closed for user root
+tar: user/.cache/at-spi/bus: socket ignored
+===== qvm-backup-restore of dom0 home, arm A, case root-owned | 2026-12-14T21:24:20Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+### 2026-12-14T21:24:20Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867/qubes-2026-12-14T212355
+app: Checking backup content...
+(2 lines of the restore client's verbose log cut; full log: live/A-3-backup-root-owned.log)
+app: NOTE: The archived dom0 home directory will be restored to a new directory 'home-restore-<current-time>' created inside the dom0 home directory. Restored files should be copied or moved out of the new directory before using them.
+qubesadmin.backup: -> Restoring dom0...
+qubesadmin.backup: Extracting data: 10.8 MiB to restore
+The following VMs are included in the backup:
+------+---------+----------+-----------+-------+
+ name |    type | template |     netvm | label |
+------+---------+----------+-----------+-------+
+ dom0 | AdminVM |      n/a | (default) | black |
+qubesadmin.backup: Restoring home of user 'user' to 'home-restore-2026-12-14-212433' directory...
+qubesadmin.backup: -> Done.
+(1 lines of the restore client's verbose log cut; full log: live/A-3-backup-root-owned.log)
+### exit=0
+new restore dir: /home/user/home-restore-2026-12-14-212433
+--- restored copies (owner:group mode type name):
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212433/dom0-home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/home-restore-2026-12-14-212433/dom0-home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:user 600 regular file '/home/user/home-restore-2026-12-14-212433/dom0-home/user/bk8867-root-owned.txt'
+user:user 755 directory '/home/user/home-restore-2026-12-14-212433/dom0-home/user/bk8867-root-dir'
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212433/dom0-home/user/bk8867-root-dir/inner.txt'
+stat: cannot statx '/home/user/home-restore-2026-12-14-212433/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
+--- content (original against restored):
+same: bk8867-ordinary.txt
+same: bk8867-root-owned.txt
+same: bk8867-root-dir/inner.txt
+--- files in the restored tree not owned by user:
+(end)
+===== integration tests, arm A | 2026-12-14T21:26:27Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+### 2026-12-14T21:26:27Z $ sha256sum /root/proof/tests/backup_rev.py
+e3e838584323969a7a1af1b8f96e750e456611bc2bbbe44074009916c82ec5ad  /root/proof/tests/backup_rev.py
+### exit=0
+### 2026-12-14T21:26:27Z $ systemctl stop qubesd
+### exit=0
+### 2026-12-14T21:26:28Z $ env HOME=/root timeout 3000 python3 /root/proof/run_integ_30.py test_100_backup_dom0_no_restore test_101_backup_dom0_to_dom0_home test_102_backup_dom0_root_owned_file test_103_backup_dom0_immutable_file
+backup_rev/TC_00_Backup/test_100_backup_dom0_no_restore ... tar: user/.cache/at-spi/bus: socket ignored
+ok
+backup_rev/TC_00_Backup/test_101_backup_dom0_to_dom0_home ... ok
+backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored ... tar: user/.cache/at-spi/bus: socket ignored
+FAIL
+backup_rev/TC_00_Backup/test_103_backup_dom0_immutable_file
+Immutable file in dom0 home does not break backup ... chown: changing ownership of '/home/user/test-inst-immutable': Operation not permitted
+ERROR
+======================================================================
+ERROR: backup_rev/TC_00_Backup/test_103_backup_dom0_immutable_file
+Immutable file in dom0 home does not break backup
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/root/proof/tests/backup_rev.py", line 638, in test_103_backup_dom0_immutable_file
+    restored_home = self.backup_restore_dom0_home(user_info)
+  File "/root/proof/tests/backup_rev.py", line 608, in backup_restore_dom0_home
+    self.make_backup([self.app.domains[0]])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/proof/tests/backup_rev.py", line 205, in make_backup
+    backup = qubes.backup.Backup(
+        self.app, vms, target_dir=target, **kwargs
+    )
+  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 399, in __init__
+    self._files_to_backup = self.get_files_to_backup()
+                            ~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 469, in get_files_to_backup
+    subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
+    raise CalledProcessError(retcode, cmd)
+subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
+======================================================================
+FAIL: backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/root/proof/tests/backup_rev.py", line 624, in test_102_backup_dom0_root_owned_file
+    self.assertEqual(os.stat(path).st_uid, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1000 != 0
+----------------------------------------------------------------------
+Ran 4 tests in 39.013s
+FAILED (failures=1, errors=1)
+CalledProcessError(['sudo', 'chown', '-R', 'user', '/home/user']): stderr=None
+### exit=1
+### 2026-12-14T21:27:07Z $ systemctl start qubesd
+### exit=0
+### 2026-12-14T21:27:12Z $ systemctl is-active qubesd
+active
+### exit=0
+--- leftovers:
+ls: cannot access '/home/user/home-restore-*': No such file or directory
+ls: cannot access '/home/user/test-inst-*': No such file or directory
+ls: cannot access '/var/tmp/test-backup': No such file or directory
+2026-12-14T21:27:59Z wizard, arm A, qubes-core-dom0-4.3.53-1.fc41.noarch qubes-manager-4.3.25-1.fc41.noarch
+2026-12-14T21:28:02Z window 73400327: Qubes Backup
+2026-12-14T21:28:12Z key alt+n (page 1 to 2)
+2026-12-14T21:28:18Z key alt+n (page 2 to the summary)
+2026-12-14T21:28:38Z ready for the screenshot
+{'return': {}}
+30-A-wizard-summary.png (1280, 800) 282 colours in a 64x40 sample
+--- wizard output:
+Terminated
 ```
 
 </details>
 
-<details><summary>After: 4.3.53 rebuilt with this commit (immutable file, then root-owned files only, then a backup without dom0)</summary>
+<details><summary>After: qubes-core-dom0 4.3.53 rebuilt with this change</summary>
 
 ```
-===== info B | 2026-12-14T04:53:04.662Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
---- before:
+### 2026-12-14T21:28:49Z $ rpm -Uvh --oldpackage /root/proof/rpms/qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch.rpm
+qubes-core-dom0-4.3.53-1.pr1030.fc41  ########################################
+qubes-core-dom0-4.3.53-1.fc41         ########################################
+### exit=0
+### 2026-12-14T21:29:03Z $ rpm -q qubes-core-dom0
+qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch
+### exit=0
+### 2026-12-14T21:29:03Z $ systemctl restart qubesd
+### exit=0
+### 2026-12-14T21:29:10Z $ systemctl is-active qubesd qubes-qrexec-policy-daemon
+active
+active
+### exit=0
+### 2026-12-14T21:29:10Z $ sha256sum /usr/lib/python3.13/site-packages/qubes/ext/admin.py /usr/lib/python3.13/site-packages/qubes/ext/gui.py /etc/qubes/policy.d/85-admin-backup-restore.policy
+c5ddf2ec5cd47f2cc7fe29cea0959e55ade515279d6a22af35899ae069c6d2e6  /usr/lib/python3.13/site-packages/qubes/ext/admin.py
+fa23a879509022a45dc42c176240feba84ff47f0d04d98136e69a10a665c5315  /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+6b899b5fe4291ff990ed9077362bcb855db3af9e60e655eaca65f4d539c9d62e  /etc/qubes/policy.d/85-admin-backup-restore.policy
+### exit=0
+### 2026-12-14T21:29:10Z $ find /etc/qubes/policy.d -name *.rpm*
+### exit=0
+### 2026-12-14T21:29:10Z $ sha256sum /usr/lib/python3.13/site-packages/qubes/backup.py
+9341cea140183b5385b3d34ce35f7d72da264fde3371514d5a485f033da63d71  /usr/lib/python3.13/site-packages/qubes/backup.py
+### exit=0
+### 2026-12-14T21:29:10Z $ python3 -c import inspect, qubes.backup; print("Backup.get_files_to_backup runs chown:", "chown" in inspect.getsource(qubes.backup.Backup.get_files_to_backup))
+Backup.get_files_to_backup runs chown: False
+### exit=0
+### 2026-12-14T21:29:10Z $ rpm -V qubes-core-dom0
+.M.......    /var/run/qubes
+### exit=1
+fixture with-immutable created
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-### 2026-12-14T04:53:07.252Z [as user] $ python3 /var/tmp/r8867-info_as_manager.py
+===== backup summary (admin.backup.Info), arm B | 2026-12-14T21:29:11Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
+--- before:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+### 2026-12-14T21:29:11Z [as user] $ python3 /var/tmp/bk8867-info_as_manager.py
 admin.backup.Info returned:
 ------------------+--------------+--------------+
                VM |         type |         size |
 ------------------+--------------+--------------+
-             dom0 |    User home |     11.4 MiB |
+             dom0 |    User home |     10.8 MiB |
 ------------------+--------------+--------------+
-      Total size: |                    11.4 MiB |
+      Total size: |                    10.8 MiB |
 ------------------+--------------+--------------+
 VMs not selected for backup:
- [23 other qubes of the test system, list trimmed]
-
+ (16 qubes listed; full log: live/B-1-summary.log)
 ### exit=0
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
 --- qubesd journal since the call:
-===== backup B immutable | 2026-12-14T04:53:33.974Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
+fixture with-immutable created
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+===== qvm-backup of dom0, arm B, case immutable | 2026-12-14T21:29:11Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
 --- before:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-### 2026-12-14T04:53:36.793Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk dom0
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-------------------+--------------+--------------+
+### 2026-12-14T21:29:11Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 dom0
+Making a backup... 0.04%
+Making a backup... 0.51%
+Making a backup... 100.51%------------------+--------------+--------------+
                VM |         type |         size |
 ------------------+--------------+--------------+
-             dom0 |    User home |     11.4 MiB |
+             dom0 |    User home |     10.8 MiB |
 ------------------+--------------+--------------+
-      Total size: |                    11.4 MiB |
+      Total size: |                    10.8 MiB |
 ------------------+--------------+--------------+
 VMs not selected for backup:
- [23 other qubes of the test system, list trimmed]
-
+ (16 qubes listed; full log: live/B-2-backup-immutable.log)
 ### exit=0
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-total 4868
-drwxr-xr-x 2 user root    4096 Dec 14 04:53 .
-drwxrwxrwt 8 root root    4096 Dec 14 04:53 ..
--rw-r--r-- 1 root root 4976640 Dec 14 04:54 qubes-2026-12-14T045338
+total 4640
+drwxr-xr-x 2 user root    4096 Dec 14 21:29 .
+drwxrwxrwt 8 root root    4096 Dec 14 21:29 ..
+-rw-r--r-- 1 root root 4741120 Dec 14 21:29 qubes-2026-12-14T212912
 --- qubesd journal since the call:
-===== restore B immutable | 2026-12-14T04:54:16.269Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
-### 2026-12-14T04:54:17.475Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk/qubes-2026-12-14T045338
+===== qvm-backup-restore of dom0 home, arm B, case immutable | 2026-12-14T21:29:25Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
+### 2026-12-14T21:29:25Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867/qubes-2026-12-14T212912
 app: Checking backup content...
-app: The above VMs will be copied and added to your system.
-app: Existing VMs will NOT be removed.
+(2 lines of the restore client's verbose log cut; full log: live/B-2-backup-immutable.log)
 app: NOTE: The archived dom0 home directory will be restored to a new directory 'home-restore-<current-time>' created inside the dom0 home directory. Restored files should be copied or moved out of the new directory before using them.
 qubesadmin.backup: -> Restoring dom0...
-qubesadmin.backup: Extracting data: 11.4 MiB to restore
+qubesadmin.backup: Extracting data: 10.8 MiB to restore
 The following VMs are included in the backup:
-
 ------+---------+----------+-----------+-------+
  name |    type | template |     netvm | label |
 ------+---------+----------+-----------+-------+
  dom0 | AdminVM |      n/a | (default) | black |
-
-qubesadmin.backup: Restoring home of user 'user' to 'home-restore-2026-12-14-045442' directory...
+qubesadmin.backup: Restoring home of user 'user' to 'home-restore-2026-12-14-212936' directory...
 qubesadmin.backup: -> Done.
-qubesadmin.backup: -> Please install updates for all the restored templates.
+(1 lines of the restore client's verbose log cut; full log: live/B-2-backup-immutable.log)
 ### exit=0
-new restore dir: /home/user/home-restore-2026-12-14-045442
+new restore dir: /home/user/home-restore-2026-12-14-212936
 --- restored copies (owner:group mode type name):
-user:user 644 regular file '/home/user/home-restore-2026-12-14-045442/dom0-home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/home-restore-2026-12-14-045442/dom0-home/user/r8867-link' -> 'r8867-ordinary.txt'
-user:user 600 regular file '/home/user/home-restore-2026-12-14-045442/dom0-home/user/r8867-root-owned.txt'
-user:user 755 directory '/home/user/home-restore-2026-12-14-045442/dom0-home/user/r8867-root-dir'
-user:user 644 regular file '/home/user/home-restore-2026-12-14-045442/dom0-home/user/r8867-root-dir/inner.txt'
-user:user 644 regular file '/home/user/home-restore-2026-12-14-045442/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
---- content check (original vs restored):
-same: r8867-ordinary.txt
-same: r8867-root-owned.txt
-same: r8867-root-dir/inner.txt
---------------e------- /home/user/home-restore-2026-12-14-045442/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212936/dom0-home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/home-restore-2026-12-14-212936/dom0-home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:user 600 regular file '/home/user/home-restore-2026-12-14-212936/dom0-home/user/bk8867-root-owned.txt'
+user:user 755 directory '/home/user/home-restore-2026-12-14-212936/dom0-home/user/bk8867-root-dir'
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212936/dom0-home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212936/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+--- content (original against restored):
+same: bk8867-ordinary.txt
+same: bk8867-root-owned.txt
+same: bk8867-root-dir/inner.txt
+--------------e------- /home/user/home-restore-2026-12-14-212936/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
 --- files in the restored tree not owned by user:
 (end)
-===== backup B root-owned | 2026-12-14T04:55:05.372Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
+fixture no-immutable created
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+stat: cannot statx '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
+===== qvm-backup of dom0, arm B, case root-owned | 2026-12-14T21:29:36Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
 --- before:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 stat: cannot statx '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
-### 2026-12-14T04:55:06.590Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk dom0
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-
-Making a backup... (progress lines trimmed)
-------------------+--------------+--------------+
+### 2026-12-14T21:29:36Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 dom0
+Making a backup... 0.04%
+Making a backup... 0.51%
+Making a backup... 100.51%------------------+--------------+--------------+
                VM |         type |         size |
 ------------------+--------------+--------------+
-             dom0 |    User home |     11.4 MiB |
+             dom0 |    User home |     10.8 MiB |
 ------------------+--------------+--------------+
-      Total size: |                    11.4 MiB |
+      Total size: |                    10.8 MiB |
 ------------------+--------------+--------------+
 VMs not selected for backup:
- [23 other qubes of the test system, list trimmed]
-
+ (16 qubes listed; full log: live/B-3-backup-root-owned.log)
 ### exit=0
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 stat: cannot statx '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
-total 4868
-drwxr-xr-x 2 user root    4096 Dec 14 04:55 .
-drwxrwxrwt 8 root root    4096 Dec 14 04:53 ..
--rw-r--r-- 1 root root 4976640 Dec 14 04:55 qubes-2026-12-14T045508
+total 4640
+drwxr-xr-x 2 user root    4096 Dec 14 21:29 .
+drwxrwxrwt 8 root root    4096 Dec 14 21:29 ..
+-rw-r--r-- 1 root root 4741120 Dec 14 21:29 qubes-2026-12-14T212937
 --- qubesd journal since the call:
-===== restore B root-owned | 2026-12-14T04:55:29.787Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
-### 2026-12-14T04:55:32.601Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk/qubes-2026-12-14T045508
+===== qvm-backup-restore of dom0 home, arm B, case root-owned | 2026-12-14T21:29:46Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
+### 2026-12-14T21:29:46Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867/qubes-2026-12-14T212937
 app: Checking backup content...
-app: The above VMs will be copied and added to your system.
-app: Existing VMs will NOT be removed.
+(2 lines of the restore client's verbose log cut; full log: live/B-3-backup-root-owned.log)
 app: NOTE: The archived dom0 home directory will be restored to a new directory 'home-restore-<current-time>' created inside the dom0 home directory. Restored files should be copied or moved out of the new directory before using them.
 qubesadmin.backup: -> Restoring dom0...
-qubesadmin.backup: Extracting data: 11.4 MiB to restore
+qubesadmin.backup: Extracting data: 10.8 MiB to restore
 The following VMs are included in the backup:
-
 ------+---------+----------+-----------+-------+
  name |    type | template |     netvm | label |
 ------+---------+----------+-----------+-------+
  dom0 | AdminVM |      n/a | (default) | black |
-
-qubesadmin.backup: Restoring home of user 'user' to 'home-restore-2026-12-14-045545' directory...
+qubesadmin.backup: Restoring home of user 'user' to 'home-restore-2026-12-14-212955' directory...
 qubesadmin.backup: -> Done.
-qubesadmin.backup: -> Please install updates for all the restored templates.
+(1 lines of the restore client's verbose log cut; full log: live/B-3-backup-root-owned.log)
 ### exit=0
-new restore dir: /home/user/home-restore-2026-12-14-045545
+new restore dir: /home/user/home-restore-2026-12-14-212955
 --- restored copies (owner:group mode type name):
-user:user 644 regular file '/home/user/home-restore-2026-12-14-045545/dom0-home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/home-restore-2026-12-14-045545/dom0-home/user/r8867-link' -> 'r8867-ordinary.txt'
-user:user 600 regular file '/home/user/home-restore-2026-12-14-045545/dom0-home/user/r8867-root-owned.txt'
-user:user 755 directory '/home/user/home-restore-2026-12-14-045545/dom0-home/user/r8867-root-dir'
-user:user 644 regular file '/home/user/home-restore-2026-12-14-045545/dom0-home/user/r8867-root-dir/inner.txt'
-stat: cannot statx '/home/user/home-restore-2026-12-14-045545/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
---- content check (original vs restored):
-same: r8867-ordinary.txt
-same: r8867-root-owned.txt
-same: r8867-root-dir/inner.txt
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212955/dom0-home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/home-restore-2026-12-14-212955/dom0-home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:user 600 regular file '/home/user/home-restore-2026-12-14-212955/dom0-home/user/bk8867-root-owned.txt'
+user:user 755 directory '/home/user/home-restore-2026-12-14-212955/dom0-home/user/bk8867-root-dir'
+user:user 644 regular file '/home/user/home-restore-2026-12-14-212955/dom0-home/user/bk8867-root-dir/inner.txt'
+stat: cannot statx '/home/user/home-restore-2026-12-14-212955/dom0-home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc': No such file or directory
+--- content (original against restored):
+same: bk8867-ordinary.txt
+same: bk8867-root-owned.txt
+same: bk8867-root-dir/inner.txt
 --- files in the restored tree not owned by user:
 (end)
-===== nodom0 B | 2026-12-14T04:55:53.435Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
-### 2026-12-14T04:55:54.387Z $ qvm-create -l red e2e-reply8867-vm
+===== integration tests, arm B | 2026-12-14T21:31:31Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
+### 2026-12-14T21:31:31Z $ sha256sum /root/proof/tests/backup_rev.py
+e3e838584323969a7a1af1b8f96e750e456611bc2bbbe44074009916c82ec5ad  /root/proof/tests/backup_rev.py
 ### exit=0
-### 2026-12-14T04:56:19.291Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk e2e-reply8867-vm
-------------------+--------------+--------------+
-               VM |         type |         size |
-------------------+--------------+--------------+
- e2e-reply8867-vm |           VM |            0 |
-------------------+--------------+--------------+
-      Total size: |                           0 |
-------------------+--------------+--------------+
-VMs not selected for backup:
- [24 other qubes of the test system, list trimmed]
-
+### 2026-12-14T21:31:31Z $ systemctl stop qubesd
 ### exit=0
-total 48
-drwxr-xr-x 2 user root  4096 Dec 14 04:56 .
-drwxrwxrwt 8 root root  4096 Dec 14 04:56 ..
--rw-r--r-- 1 root root 40960 Dec 14 04:57 qubes-2026-12-14T045621
-### 2026-12-14T04:57:03.495Z $ qvm-remove -f e2e-reply8867-vm
+### 2026-12-14T21:31:31Z $ env HOME=/root timeout 3000 python3 /root/proof/run_integ_30.py test_100_backup_dom0_no_restore test_101_backup_dom0_to_dom0_home test_102_backup_dom0_root_owned_file test_103_backup_dom0_immutable_file
+backup_rev/TC_00_Backup/test_100_backup_dom0_no_restore ... tar: user/.cache/at-spi/bus: socket ignored
+ok
+backup_rev/TC_00_Backup/test_101_backup_dom0_to_dom0_home ... ok
+backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored ... tar: user/.cache/at-spi/bus: socket ignored
+ok
+backup_rev/TC_00_Backup/test_103_backup_dom0_immutable_file
+Immutable file in dom0 home does not break backup ... tar: user/.cache/at-spi/bus: socket ignored
+ok
+----------------------------------------------------------------------
+Ran 4 tests in 60.396s
+OK
 ### exit=0
-### 2026-12-14T04:58:10.129Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk/qubes-2026-12-14T045621
-app: Checking backup content...
-app: The above VMs will be copied and added to your system.
-app: Existing VMs will NOT be removed.
-qubesadmin.backup: -> Restoring e2e-reply8867-vm...
-qubesadmin.backup: Extracting data: 0 to restore
-The following VMs are included in the backup:
-
-------------------+-------+----------------+-----------+-------+
-             name |  type |       template |     netvm | label |
-------------------+-------+----------------+-----------+-------+
- e2e-reply8867-vm | AppVM | fedora-44-xfce | (default) |   red |
-
-qubesadmin.backup: -> Done.
-qubesadmin.backup: -> Please install updates for all the restored templates.
+### 2026-12-14T21:32:32Z $ systemctl start qubesd
 ### exit=0
-### 2026-12-14T04:58:43.323Z $ qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE,LABEL e2e-reply8867-vm
-e2e-reply8867-vm|AppVM|fedora-44-xfce|red
+### 2026-12-14T21:32:37Z $ systemctl is-active qubesd
+active
 ### exit=0
-### 2026-12-14T04:58:43.939Z $ qvm-remove -f e2e-reply8867-vm
+--- leftovers:
+ls: cannot access '/home/user/home-restore-*': No such file or directory
+ls: cannot access '/home/user/test-inst-*': No such file or directory
+ls: cannot access '/var/tmp/test-backup': No such file or directory
+2026-12-14T21:33:44Z wizard, arm B, qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch qubes-manager-4.3.25-1.fc41.noarch
+2026-12-14T21:33:47Z window 73400327: Qubes Backup
+2026-12-14T21:33:57Z key alt+n (page 1 to 2)
+2026-12-14T21:34:03Z key alt+n (page 2 to the summary)
+2026-12-14T21:34:23Z ready for the screenshot
+{'return': {}}
+30-B-wizard-summary.png (1280, 800) 289 colours in a 64x40 sample
+--- wizard output:
+Terminated
+===== test_102 with restore's own chown disabled | 2026-12-14T21:32:37Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
+### 2026-12-14T21:32:37Z $ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
 ### exit=0
+restore no longer changes the owner of home-restore-*
+### 2026-12-14T21:32:37Z $ systemctl stop qubesd
+### exit=0
+### 2026-12-14T21:32:37Z $ env HOME=/root timeout 1800 python3 /root/proof/run_integ_30.py test_102_backup_dom0_root_owned_file
+backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored ... tar: user/.cache/at-spi/bus: socket ignored
+FAIL
+======================================================================
+FAIL: backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/root/proof/tests/backup_rev.py", line 626, in test_102_backup_dom0_root_owned_file
+    self.assertEqual(os.stat(restored).st_uid, user_info.pw_uid)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1000
+----------------------------------------------------------------------
+Ran 1 test in 22.311s
+FAILED (failures=1)
+### exit=1
+### 2026-12-14T21:33:00Z $ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+### exit=0
+### 2026-12-14T21:33:00Z $ systemctl start qubesd
+### exit=0
+### 2026-12-14T21:33:04Z $ systemctl is-active qubesd
+active
+### exit=0
+--- leftovers:
+ls: cannot access '/home/user/home-restore-*': No such file or directory
+ls: cannot access '/home/user/test-inst-*': No such file or directory
+ls: cannot access '/var/tmp/test-backup': No such file or directory
 ```
 
 </details>
 
-<details><summary>Fix reverted: signed stock 4.3.53 reinstalled</summary>
+<details><summary>Stock package again</summary>
 
 ```
-===== swap stock 2026-12-14T05:13:39.937Z host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129
-### 2026-12-14T05:13:40.156Z $ sha256sum /root/test-8867/qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch.rpm /root/test-8867/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
-fa8b8aeec7fa9889456a3267eff1c4bb514ba19dd0f4a8e06dc184ece4f72cd2  /root/test-8867/qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch.rpm
-a76c08f55a98059aa13224a491a986562439e34df736c0f7a021eb7d692b3db6  /root/test-8867/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
-### exit=0
-### 2026-12-14T05:13:40.213Z $ rpm -K /root/test-8867/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
-/root/test-8867/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm: digests signatures OK
-### exit=0
-### 2026-12-14T05:13:40.344Z $ rpm -q qubes-core-dom0
-qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch
-### exit=0
-### 2026-12-14T05:13:40.392Z $ rpm -Uvh --oldpackage /root/test-8867/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
-Verifying...                          ########################################
-Preparing...                          ########################################
-Updating / installing...
+### 2026-12-14T21:34:33Z $ rpm -Uvh --oldpackage /root/proof/rpms/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
 qubes-core-dom0-4.3.53-1.fc41         ########################################
-Cleaning up / removing...
-qubes-core-dom0-4.3.53-1.fix8867.fc41 ########################################
+qubes-core-dom0-4.3.53-1.pr1030.fc41  ########################################
 ### exit=0
-### 2026-12-14T05:14:13.381Z $ rpm -q qubes-core-dom0
+### 2026-12-14T21:34:43Z $ rpm -q qubes-core-dom0
 qubes-core-dom0-4.3.53-1.fc41.noarch
 ### exit=0
-### 2026-12-14T05:14:13.749Z $ sh -c rpm -V qubes-core-dom0; echo rpm-V-exit=$?
-.M.......    /var/run/qubes
-rpm-V-exit=1
+### 2026-12-14T21:34:43Z $ systemctl restart qubesd
 ### exit=0
-### 2026-12-14T05:14:15.452Z $ sha256sum /usr/lib/python3.13/site-packages/qubes/backup.py
-f2c38795b81b2d55574b30300e31e0e759fb1003aea824659271130c00fb63b2  /usr/lib/python3.13/site-packages/qubes/backup.py
-### exit=0
-### 2026-12-14T05:14:15.855Z $ python3 -c import qubes.backup, inspect; print("Backup.get_files_to_backup runs chown:", "chown" in inspect.getsource(qubes.backup.Backup.get_files_to_backup))
-Backup.get_files_to_backup runs chown: True
-### exit=0
-### 2026-12-14T05:14:16.922Z $ systemctl restart qubesd
-### exit=0
-### 2026-12-14T05:14:29.163Z $ systemctl is-active qubesd
+### 2026-12-14T21:34:50Z $ systemctl is-active qubesd qubes-qrexec-policy-daemon
+active
 active
 ### exit=0
-### 2026-12-14T05:14:29.576Z $ tail -3 /root/e2e/SWAP.log
-2026-12-14T04:50:48Z test-8867 START qubes-core-dom0 4.3.53-1.fc41 -> 4.3.53-1.fix8867.fc41 (QubesOS/qubes-issues#8867 test; revert to the signed stock package)
-2026-12-14T05:14:11Z test-8867 END qubes-core-dom0 back to qubes-core-dom0-4.3.53-1.fc41.noarch
+### 2026-12-14T21:34:51Z $ sha256sum /usr/lib/python3.13/site-packages/qubes/ext/admin.py /usr/lib/python3.13/site-packages/qubes/ext/gui.py /etc/qubes/policy.d/85-admin-backup-restore.policy
+c5ddf2ec5cd47f2cc7fe29cea0959e55ade515279d6a22af35899ae069c6d2e6  /usr/lib/python3.13/site-packages/qubes/ext/admin.py
+fa23a879509022a45dc42c176240feba84ff47f0d04d98136e69a10a665c5315  /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+6b899b5fe4291ff990ed9077362bcb855db3af9e60e655eaca65f4d539c9d62e  /etc/qubes/policy.d/85-admin-backup-restore.policy
 ### exit=0
-===== info C | 2026-12-14T05:14:48.262Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
---- before:
+### 2026-12-14T21:34:51Z $ find /etc/qubes/policy.d -name *.rpm*
+### exit=0
+### 2026-12-14T21:34:51Z $ sha256sum /usr/lib/python3.13/site-packages/qubes/backup.py
+f2c38795b81b2d55574b30300e31e0e759fb1003aea824659271130c00fb63b2  /usr/lib/python3.13/site-packages/qubes/backup.py
+### exit=0
+### 2026-12-14T21:34:51Z $ python3 -c import inspect, qubes.backup; print("Backup.get_files_to_backup runs chown:", "chown" in inspect.getsource(qubes.backup.Backup.get_files_to_backup))
+Backup.get_files_to_backup runs chown: True
+### exit=0
+### 2026-12-14T21:34:51Z $ rpm -V qubes-core-dom0
+.M.......    /var/run/qubes
+### exit=1
+fixture with-immutable created
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-### 2026-12-14T05:14:49.304Z [as user] $ python3 /var/tmp/r8867-info_as_manager.py
+===== backup summary (admin.backup.Info), arm C | 2026-12-14T21:34:52Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+--- before:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+### 2026-12-14T21:34:52Z [as user] $ python3 /var/tmp/bk8867-info_as_manager.py
 QubesDaemonAccessError: Got empty response from qubesd. See journalctl in dom0 for details.
--> the backup wizard shows: "Failed to get backup summary: insufficient permissions"
+the wizard then shows: "Failed to get backup summary: insufficient permissions"
 ### exit=0
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-user:root 600 regular file '/home/user/r8867-root-owned.txt'
-user:root 755 directory '/home/user/r8867-root-dir'
-user:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:root 600 regular file '/home/user/bk8867-root-owned.txt'
+user:root 755 directory '/home/user/bk8867-root-dir'
+user:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
 --- qubesd journal since the call:
@@ -404,259 +664,293 @@ ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Info' d
 Traceback (most recent call last):
   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
     response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
 --
     subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
     raise CalledProcessError(retcode, cmd)
 subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
-===== backup C immutable | 2026-12-14T05:15:03.913Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
---- before:
+fixture with-immutable created
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-root:root 600 regular file '/home/user/r8867-root-owned.txt'
-root:root 755 directory '/home/user/r8867-root-dir'
-root:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
-### 2026-12-14T05:15:05.006Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/r8867-pass.txt /var/tmp/r8867-bk dom0
-
+===== qvm-backup of dom0, arm C, case immutable | 2026-12-14T21:34:53Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+--- before:
+--- files in /home/user (owner:group mode type name):
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+root:root 600 regular file '/home/user/bk8867-root-owned.txt'
+root:root 755 directory '/home/user/bk8867-root-dir'
+root:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
+----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
+### 2026-12-14T21:34:53Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 dom0
 Backup preparation error: Got empty response from qubesd. See journalctl in dom0 for details.
-
 Backup error: Got empty response from qubesd. See journalctl in dom0 for details.
 Skipping error as summary is not required to execute backup
-
 ### exit=1
 --- after:
 --- files in /home/user (owner:group mode type name):
-user:user 644 regular file '/home/user/r8867-ordinary.txt'
-user:user 777 symbolic link '/home/user/r8867-link' -> 'r8867-ordinary.txt'
-user:root 600 regular file '/home/user/r8867-root-owned.txt'
-user:root 755 directory '/home/user/r8867-root-dir'
-user:root 644 regular file '/home/user/r8867-root-dir/inner.txt'
+user:user 644 regular file '/home/user/bk8867-ordinary.txt'
+user:user 777 symbolic link '/home/user/bk8867-link' -> 'bk8867-ordinary.txt'
+user:root 600 regular file '/home/user/bk8867-root-owned.txt'
+user:root 755 directory '/home/user/bk8867-root-dir'
+user:root 644 regular file '/home/user/bk8867-root-dir/inner.txt'
 user:user 644 regular file '/home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc'
 ----i---------e------- /home/user/.config/xfce4/desktop/icons.screen0-1024x768.rc
 total 8
-drwxr-xr-x 2 user root 4096 Dec 14 04:59 .
-drwxrwxrwt 8 root root 4096 Dec 14 05:14 ..
+drwxr-xr-x 2 user root 4096 Dec 14 21:31 .
+drwxrwxrwt 8 root root 4096 Dec 14 21:34 ..
 --- qubesd journal since the call:
-ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Info' dest=b'dom0' arg=b'backup-run-21714' len(untrusted_payload)=0
+ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Info' dest=b'dom0' arg=b'backup-run-14389' len(untrusted_payload)=0
 Traceback (most recent call last):
   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
     response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
 --
     subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
     raise CalledProcessError(retcode, cmd)
 subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
     root : PWD=/ ; USER=root ; COMMAND=/usr/bin/chown -R user /home/user
 pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)
 pam_unix(sudo:session): session closed for user root
-ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Execute' dest=b'dom0' arg=b'backup-run-21714' len(untrusted_payload)=0
+ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.backup.Execute' dest=b'dom0' arg=b'backup-run-14389' len(untrusted_payload)=0
 Traceback (most recent call last):
   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
     response = await self.mgmt.execute(
+               ^^^^^^^^^^^^^^^^^^^^^^^^
 --
     subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
     raise CalledProcessError(retcode, cmd)
 subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
-===== restore C immutable | 2026-12-14T05:15:12.192Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
-no backup file to restore
+===== integration tests, arm C | 2026-12-14T21:35:31Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+### 2026-12-14T21:35:31Z $ sha256sum /root/proof/tests/backup_rev.py
+e3e838584323969a7a1af1b8f96e750e456611bc2bbbe44074009916c82ec5ad  /root/proof/tests/backup_rev.py
+### exit=0
+### 2026-12-14T21:35:31Z $ systemctl stop qubesd
+### exit=0
+### 2026-12-14T21:35:32Z $ env HOME=/root timeout 3000 python3 /root/proof/run_integ_30.py test_100_backup_dom0_no_restore test_101_backup_dom0_to_dom0_home test_102_backup_dom0_root_owned_file test_103_backup_dom0_immutable_file
+backup_rev/TC_00_Backup/test_100_backup_dom0_no_restore ... tar: user/.cache/at-spi/bus: socket ignored
+ok
+backup_rev/TC_00_Backup/test_101_backup_dom0_to_dom0_home ... ok
+backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored ... tar: user/.cache/at-spi/bus: socket ignored
+FAIL
+backup_rev/TC_00_Backup/test_103_backup_dom0_immutable_file
+Immutable file in dom0 home does not break backup ... chown: changing ownership of '/home/user/test-inst-immutable': Operation not permitted
+ERROR
+======================================================================
+ERROR: backup_rev/TC_00_Backup/test_103_backup_dom0_immutable_file
+Immutable file in dom0 home does not break backup
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/root/proof/tests/backup_rev.py", line 638, in test_103_backup_dom0_immutable_file
+    restored_home = self.backup_restore_dom0_home(user_info)
+  File "/root/proof/tests/backup_rev.py", line 608, in backup_restore_dom0_home
+    self.make_backup([self.app.domains[0]])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/proof/tests/backup_rev.py", line 205, in make_backup
+    backup = qubes.backup.Backup(
+        self.app, vms, target_dir=target, **kwargs
+    )
+  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 399, in __init__
+    self._files_to_backup = self.get_files_to_backup()
+                            ~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 469, in get_files_to_backup
+    subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
+    raise CalledProcessError(retcode, cmd)
+subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
+======================================================================
+FAIL: backup_rev/TC_00_Backup/test_102_backup_dom0_root_owned_file
+Root-owned file in dom0 home keeps its owner and is restored
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/root/proof/tests/backup_rev.py", line 624, in test_102_backup_dom0_root_owned_file
+    self.assertEqual(os.stat(path).st_uid, 0)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1000 != 0
+----------------------------------------------------------------------
+Ran 4 tests in 47.043s
+FAILED (failures=1, errors=1)
+CalledProcessError(['sudo', 'chown', '-R', 'user', '/home/user']): stderr=None
+### exit=1
+### 2026-12-14T21:36:19Z $ systemctl start qubesd
+### exit=0
+### 2026-12-14T21:36:24Z $ systemctl is-active qubesd
+active
+### exit=0
+--- leftovers:
+ls: cannot access '/home/user/home-restore-*': No such file or directory
+ls: cannot access '/home/user/test-inst-*': No such file or directory
+ls: cannot access '/var/tmp/test-backup': No such file or directory
+2026-12-14T21:37:09Z wizard, arm C, qubes-core-dom0-4.3.53-1.fc41.noarch qubes-manager-4.3.25-1.fc41.noarch
+2026-12-14T21:37:11Z window 73400327: Qubes Backup
+2026-12-14T21:37:21Z key alt+n (page 1 to 2)
+2026-12-14T21:37:27Z key alt+n (page 2 to the summary)
+2026-12-14T21:37:47Z ready for the screenshot
+{'return': {}}
+30-C-wizard-summary.png (1280, 800) 287 colours in a 64x40 sample
+--- wizard output:
+Terminated
 ```
 
 </details>
 
-<details><summary>Integration tests in all three arms, and test_102 with restore's own chown disabled</summary>
+<details><summary>Regression check: backup and restore of a qube without dom0, stock and rebuilt</summary>
 
 ```
-===== integ A | 2026-12-14T04:44:02.967Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
-scenario fixture removed (the integration tests make their own files)
-### 2026-12-14T04:44:03.450Z $ systemctl stop qubesd
+===== backup and restore of a qube without dom0, arm A | 2026-12-14T21:24:33Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
+### 2026-12-14T21:24:34Z $ qvm-create -l red bk8867-work
 ### exit=0
-### 2026-12-14T04:44:04.068Z $ env HOME=/root timeout 3600 python3 /root/test-8867/run_integ.py test_100_backup_dom0_no_restore test_101_backup_dom0_to_dom0_home test_102_backup_dom0_root_owned_file test_103_backup_dom0_immutable_file
-test_integ_backup_8867/TC_00_Backup/test_100_backup_dom0_no_restore ... tar: user/.cache/at-spi/bus: socket ignored
-ok
-test_integ_backup_8867/TC_00_Backup/test_101_backup_dom0_to_dom0_home ... ok
-test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user ... tar: user/.cache/at-spi/bus: socket ignored
-FAIL
-test_integ_backup_8867/TC_00_Backup/test_103_backup_dom0_immutable_file
-Immutable file in dom0 home does not break backup, see ... chown: changing ownership of '/home/user/test-inst-immutable': Operation not permitted
-ERROR
-======================================================================
-ERROR: test_integ_backup_8867/TC_00_Backup/test_103_backup_dom0_immutable_file
-Immutable file in dom0 home does not break backup, see
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
-    return func(*args, **kwds)
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 650, in test_103_backup_dom0_immutable_file
-    restored_home = self.backup_restore_dom0_home()
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 619, in backup_restore_dom0_home
-    self.make_backup([self.app.domains[0]])
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 205, in make_backup
-    backup = qubes.backup.Backup(
-        self.app, vms, target_dir=target, **kwargs
-    )
-  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 399, in __init__
-    self._files_to_backup = self.get_files_to_backup()
-  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 469, in get_files_to_backup
-    subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
-  File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
-    raise CalledProcessError(retcode, cmd)
-subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
-======================================================================
-FAIL: test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
-    return func(*args, **kwds)
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 633, in test_102_backup_dom0_root_owned_file
-    self.assertEqual(os.stat(path).st_uid, 0)
-AssertionError: 1000 != 0
-----------------------------------------------------------------------
-Ran 4 tests in 75.542s
-FAILED (failures=1, errors=1)
-CalledProcessError(['sudo', 'chown', '-R', 'user', '/home/user']): stderr=None
-### exit=1
-### 2026-12-14T04:45:20.391Z $ systemctl start qubesd
+### 2026-12-14T21:24:35Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 bk8867-work
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      bk8867-work |           VM |            0 |
+------------------+--------------+--------------+
+      Total size: |                           0 |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ (17 qubes listed; full log: live/A-4-nodom0.log)
 ### exit=0
-### 2026-12-14T04:45:24.458Z $ systemctl is-active qubesd
-active
+total 48
+drwxr-xr-x 2 user root  4096 Dec 14 21:24 .
+drwxrwxrwt 8 root root  4096 Dec 14 21:25 ..
+-rw-r--r-- 1 root root 40960 Dec 14 21:25 qubes-2026-12-14T212436
+### 2026-12-14T21:25:55Z $ qvm-remove -f bk8867-work
 ### exit=0
---- leftovers:
-ls: cannot access '/home/user/home-restore-*': No such file or directory
-ls: cannot access '/home/user/test-inst-*': No such file or directory
-ls: cannot access '/var/tmp/test-backup': No such file or directory
-===== integ B | 2026-12-14T04:59:38.588Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
-scenario fixture removed (the integration tests make their own files)
-### 2026-12-14T04:59:38.745Z $ systemctl stop qubesd
+### 2026-12-14T21:25:59Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867/qubes-2026-12-14T212436
+app: Checking backup content...
+(2 lines of the restore client's verbose log cut; full log: live/A-4-nodom0.log)
+qubesadmin.backup: -> Restoring bk8867-work...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+-------------+-------+----------------+-----------+-------+
+        name |  type |       template |     netvm | label |
+-------------+-------+----------------+-----------+-------+
+ bk8867-work | AppVM | fedora-44-xfce | (default) |   red |
+qubesadmin.backup: -> Done.
+(1 lines of the restore client's verbose log cut; full log: live/A-4-nodom0.log)
 ### exit=0
-### 2026-12-14T04:59:39.006Z $ env HOME=/root timeout 3600 python3 /root/test-8867/run_integ.py test_100_backup_dom0_no_restore test_101_backup_dom0_to_dom0_home test_102_backup_dom0_root_owned_file test_103_backup_dom0_immutable_file
-test_integ_backup_8867/TC_00_Backup/test_100_backup_dom0_no_restore ... tar: user/.cache/at-spi/bus: socket ignored
-ok
-test_integ_backup_8867/TC_00_Backup/test_101_backup_dom0_to_dom0_home ... ok
-test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user ... tar: user/.cache/at-spi/bus: socket ignored
-ok
-test_integ_backup_8867/TC_00_Backup/test_103_backup_dom0_immutable_file
-Immutable file in dom0 home does not break backup, see ... tar: user/.cache/at-spi/bus: socket ignored
-ok
-----------------------------------------------------------------------
-Ran 4 tests in 81.094s
-OK
+### 2026-12-14T21:26:23Z $ qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE,LABEL bk8867-work
+bk8867-work|AppVM|fedora-44-xfce|red
 ### exit=0
-### 2026-12-14T05:01:01.155Z $ systemctl start qubesd
+### 2026-12-14T21:26:23Z $ qvm-remove -f bk8867-work
 ### exit=0
-### 2026-12-14T05:01:06.485Z $ systemctl is-active qubesd
-active
+===== backup and restore of a qube without dom0, arm B | 2026-12-14T21:29:56Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
+### 2026-12-14T21:29:56Z $ qvm-create -l red bk8867-work
 ### exit=0
---- leftovers:
-ls: cannot access '/home/user/home-restore-*': No such file or directory
-ls: cannot access '/home/user/test-inst-*': No such file or directory
-ls: cannot access '/var/tmp/test-backup': No such file or directory
-===== mutant | 2026-12-14T05:01:09.572Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fix8867.fc41.noarch | backup.py sha256 9341cea140183b53
-scenario fixture removed (the integration tests make their own files)
-### 2026-12-14T05:01:09.872Z $ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
-def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+### 2026-12-14T21:29:58Z [as user] $ timeout 900 qvm-backup --yes --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867 bk8867-work
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      bk8867-work |           VM |            0 |
+------------------+--------------+--------------+
+      Total size: |                           0 |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ (17 qubes listed; full log: live/B-4-nodom0.log)
 ### exit=0
-mutant applied: restore no longer chowns home-restore-*
-### 2026-12-14T05:01:09.942Z $ systemctl stop qubesd
+total 48
+drwxr-xr-x 2 user root  4096 Dec 14 21:29 .
+drwxrwxrwt 8 root root  4096 Dec 14 21:30 ..
+-rw-r--r-- 1 root root 40960 Dec 14 21:30 qubes-2026-12-14T212958
+### 2026-12-14T21:30:55Z $ qvm-remove -f bk8867-work
 ### exit=0
-### 2026-12-14T05:01:10.155Z $ env HOME=/root timeout 1800 python3 /root/test-8867/run_integ.py test_102_backup_dom0_root_owned_file
-test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user ... tar: user/.cache/at-spi/bus: socket ignored
-FAIL
-======================================================================
-FAIL: test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
-    return func(*args, **kwds)
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 635, in test_102_backup_dom0_root_owned_file
-    self.assertEqual(
-        os.stat(restored).st_uid, pwd.getpwnam(local_user).pw_uid
-    )
-AssertionError: 0 != 1000
-----------------------------------------------------------------------
-Ran 1 test in 26.752s
-FAILED (failures=1)
-### exit=1
-### 2026-12-14T05:01:37.688Z $ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
-def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+### 2026-12-14T21:31:00Z [as user] $ timeout 900 qvm-backup-restore --passphrase-file /var/tmp/bk8867-pass.txt /var/tmp/bk8867/qubes-2026-12-14T212958
+app: Checking backup content...
+(2 lines of the restore client's verbose log cut; full log: live/B-4-nodom0.log)
+qubesadmin.backup: -> Restoring bk8867-work...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+-------------+-------+----------------+-----------+-------+
+        name |  type |       template |     netvm | label |
+-------------+-------+----------------+-----------+-------+
+ bk8867-work | AppVM | fedora-44-xfce | (default) |   red |
+qubesadmin.backup: -> Done.
+(1 lines of the restore client's verbose log cut; full log: live/B-4-nodom0.log)
 ### exit=0
-### 2026-12-14T05:01:37.727Z $ sh -c rpm -V python3-qubesadmin; echo rpm-V-exit=$?
-S.5....T.    /usr/lib/python3.13/site-packages/qubesadmin/backup/__pycache__/restore.cpython-313.pyc
-rpm-V-exit=1
+### 2026-12-14T21:31:26Z $ qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE,LABEL bk8867-work
+bk8867-work|AppVM|fedora-44-xfce|red
 ### exit=0
-### 2026-12-14T05:01:38.299Z $ systemctl start qubesd
+### 2026-12-14T21:31:26Z $ qvm-remove -f bk8867-work
 ### exit=0
-### 2026-12-14T05:01:42.686Z $ systemctl is-active qubesd
-active
-### exit=0
-===== integ C | 2026-12-14T05:16:17.535Z | host=dom0 boot_id=09b6c594-1984-48ef-bcc9-2797a695d129 | qubes-core-dom0-4.3.53-1.fc41.noarch | backup.py sha256 f2c38795b81b2d55
-scenario fixture removed (the integration tests make their own files)
-### 2026-12-14T05:16:18.123Z $ systemctl stop qubesd
-### exit=0
-### 2026-12-14T05:16:19.562Z $ env HOME=/root timeout 3600 python3 /root/test-8867/run_integ.py test_100_backup_dom0_no_restore test_101_backup_dom0_to_dom0_home test_102_backup_dom0_root_owned_file test_103_backup_dom0_immutable_file
-test_integ_backup_8867/TC_00_Backup/test_100_backup_dom0_no_restore ... tar: user/.cache/at-spi/bus: socket ignored
-ok
-test_integ_backup_8867/TC_00_Backup/test_101_backup_dom0_to_dom0_home ... ok
-test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user ... tar: user/.cache/at-spi/bus: socket ignored
-FAIL
-test_integ_backup_8867/TC_00_Backup/test_103_backup_dom0_immutable_file
-Immutable file in dom0 home does not break backup, see ... chown: changing ownership of '/home/user/test-inst-immutable': Operation not permitted
-ERROR
-======================================================================
-ERROR: test_integ_backup_8867/TC_00_Backup/test_103_backup_dom0_immutable_file
-Immutable file in dom0 home does not break backup, see
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
-    return func(*args, **kwds)
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 650, in test_103_backup_dom0_immutable_file
-    restored_home = self.backup_restore_dom0_home()
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 619, in backup_restore_dom0_home
-    self.make_backup([self.app.domains[0]])
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 205, in make_backup
-    backup = qubes.backup.Backup(
-        self.app, vms, target_dir=target, **kwargs
-    )
-  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 399, in __init__
-    self._files_to_backup = self.get_files_to_backup()
-  File "/usr/lib/python3.13/site-packages/qubes/backup.py", line 469, in get_files_to_backup
-    subprocess.check_call(["sudo", "chown", "-R", local_user, home_dir])
-  File "/usr/lib64/python3.13/subprocess.py", line 419, in check_call
-    raise CalledProcessError(retcode, cmd)
-subprocess.CalledProcessError: Command '['sudo', 'chown', '-R', 'user', '/home/user']' returned non-zero exit status 1.
-======================================================================
-FAIL: test_integ_backup_8867/TC_00_Backup/test_102_backup_dom0_root_owned_file
-Root-owned file in dom0 home is restored as owned by the user
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/usr/lib64/python3.13/contextlib.py", line 85, in inner
-    return func(*args, **kwds)
-  File "/root/test-8867/tests/test_integ_backup_8867.py", line 633, in test_102_backup_dom0_root_owned_file
-    self.assertEqual(os.stat(path).st_uid, 0)
-AssertionError: 1000 != 0
-----------------------------------------------------------------------
-Ran 4 tests in 76.330s
-FAILED (failures=1, errors=1)
-CalledProcessError(['sudo', 'chown', '-R', 'user', '/home/user']): stderr=None
-### exit=1
-### 2026-12-14T05:17:37.552Z $ systemctl start qubesd
-### exit=0
-### 2026-12-14T05:17:41.685Z $ systemctl is-active qubesd
-active
-### exit=0
---- leftovers:
-ls: cannot access '/home/user/home-restore-*': No such file or directory
-ls: cannot access '/home/user/test-inst-*': No such file or directory
-ls: cannot access '/var/tmp/test-backup': No such file or directory
+```
+
+</details>
+
+<details><summary>Unit test with main's code, the commit and the chown put back; CI's lint and test modules</summary>
+
+```
+### 2026-12-14T21:12:44Z commit 8e49acd89f48dd6d17facc08c8ec612e174b948a tree 131973b2732bdc59159f1c3815f2a73f4ae2d516, base a9419362d5b9acfb72f855c8037f8d7323180505
+=== arm: main's code with the changed test ===
+### files that differ from the commit: qubes/backup.py 
+### ./run-tests qubes/tests/api_admin.py -k 'test_613_backup_info_dom0_to_dom0_home'
+losetup: /tmp/tmp.UOYlildZLd: failed to set up loop device: No such file or directory
+E           AssertionError: Expected 'check_call' to not have been called. Called 1 times.
+FAILED qubes/tests/api_admin.py::TC_00_VMs::test_613_backup_info_dom0_to_dom0_home
+1 failed, 303 deselected, 1 warning in 0.76s
+### exit 1
+=== arm: the commit ===
+### files that differ from the commit: 
+### ./run-tests qubes/tests/api_admin.py -k 'test_613_backup_info_dom0_to_dom0_home'
+losetup: /tmp/tmp.KZbdp3IF0d: failed to set up loop device: No such file or directory
+1 passed, 303 deselected, 1 warning in 0.53s
+### exit 0
+=== arm: the commit with the chown put back ===
+### files that differ from the commit: qubes/backup.py 
+### ./run-tests qubes/tests/api_admin.py -k 'test_613_backup_info_dom0_to_dom0_home'
+losetup: /tmp/tmp.M6UhNpmSxi: failed to set up loop device: No such file or directory
+E           AssertionError: Expected 'check_call' to not have been called. Called 1 times.
+FAILED qubes/tests/api_admin.py::TC_00_VMs::test_613_backup_info_dom0_to_dom0_home
+1 failed, 303 deselected, 1 warning in 0.71s
+### exit 1
+### 2026-12-14T18:10:51Z main: commit a9419362d5b9acfb72f855c8037f8d7323180505 tree 34616caaf50120896f5007a10897cebe09fd6af0
+### black -l80 --check --extend-exclude artifacts/ qubes  (python -m black, 26.12.0 (compiled: yes))
+All done! ✨ 🍰 ✨
+134 files would be left unchanged.
+### black exit 0
+### python3 -m pylint qubes  (pylint 4.2.0)
+Your code has been rated at 10.00/10
+### pylint exit 0
+### mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ qubes  (mypy 1.16.0 (compiled: no))
+Success: no issues found in 63 source files
+### mypy exit 0
+### ./run-tests qubes/tests/api_admin.py qubes/tests/ext_admin.py qubes/tests/ext_gui.py qubes/tests/backup.py
+losetup: /tmp/tmp.DRWEjcE781: failed to set up loop device: No such file or directory
+328 passed, 5 skipped, 1 warning in 40.28s
+### run-tests exit 0 2026-12-14T18:12:09Z
+### 2026-12-14T21:11:21Z revision of #1030: commit 8e49acd89f48dd6d17facc08c8ec612e174b948a tree 131973b2732bdc59159f1c3815f2a73f4ae2d516
+### black -l80 --check --extend-exclude artifacts/ qubes  (python -m black, 26.12.0 (compiled: yes))
+All done! ✨ 🍰 ✨
+134 files would be left unchanged.
+### black exit 0
+### python3 -m pylint qubes  (pylint 4.2.0)
+Your code has been rated at 10.00/10
+### pylint exit 0
+### mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/ qubes  (mypy 1.16.0 (compiled: no))
+Success: no issues found in 63 source files
+### mypy exit 0
+### ./run-tests qubes/tests/api_admin.py qubes/tests/ext_admin.py qubes/tests/ext_gui.py qubes/tests/backup.py
+losetup: /tmp/tmp.DwKydbwdFj: failed to set up loop device: No such file or directory
+328 passed, 5 skipped, 1 warning in 44.94s
+### run-tests exit 0 2026-12-14T21:12:44Z
 ```
 
 </details>

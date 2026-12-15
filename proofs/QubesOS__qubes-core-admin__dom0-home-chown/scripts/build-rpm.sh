@@ -1,25 +1,39 @@
-#!/bin/sh
-# Build qubes-core-dom0 4.3.53 + the #8867 fix with the repo's own spec, in a Fedora 41 container (same way as the earlier backup proof).
-set -eu
-B=rpm
-REPO=src/qubes-core-admin
-REF=v4353-fix8867
-echo "host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) start=$(date -u +%FT%TZ) ref=$(git -C $REPO rev-parse $REF)"
-rm -rf $B/rpmbuild; mkdir -p $B/rpmbuild/SOURCES $B/rpmbuild/SPECS $B/rpms
-ver=$(git -C $REPO show $REF:version)
-git -C $REPO archive --format=tar.gz --prefix="qubes-core-dom0-$ver/" $REF > "$B/rpmbuild/SOURCES/qubes-core-dom0-$ver.tar.gz"
-git -C $REPO show $REF:rpm_spec/core-dom0.spec.in \
-  | sed -e "s/@VERSION@/$ver/" -e "s/@BACKEND_VMM@/xen/" \
-        -e "s/^Release:.*/Release:\t1.fix8867%{dist}/" \
-        -e "s/^@CHANGELOG@/* Mon Dec 14 2026 faycalbaklouti - $ver-1.fix8867\n- backup: don't chown dom0 home before backup (QubesOS\/qubes-issues#8867)/" \
-  > $B/rpmbuild/SPECS/qubes-core-dom0.spec
-grep -n -E '^(Version|Release|Source0)' $B/rpmbuild/SPECS/qubes-core-dom0.spec
-podman run --rm -v "$B/rpmbuild:/root/rpmbuild:Z" docker.io/library/fedora:41 sh -c '
+#!/bin/bash
+# Build qubes-core-dom0 from a v4.3.53-based worktree with the repository's own spec.
+# usage (host):      build-rpm.sh <worktree> <release-tag> <outdir>
+# usage (container): build-rpm.sh inner <release-tag>
 set -e
-dnf install -y -q dnf-plugins-core rpm-build >/dev/null
-dnf builddep -y -q --skip-unavailable /root/rpmbuild/SPECS/qubes-core-dom0.spec
-rpmbuild -ba --nodeps --define "dist .fc41" /root/rpmbuild/SPECS/qubes-core-dom0.spec
-' > $B/rpmbuild.log 2>&1
-cp $B/rpmbuild/RPMS/noarch/*.rpm $B/rpmbuild/SRPMS/*.rpm $B/rpms/
-ls -l $B/rpms; sha256sum $B/rpms/*.rpm
-echo "BUILD_DONE $(date -u +%FT%TZ)"
+N=qubes-core-dom0
+if [ "$1" != inner ]; then
+    WT=$1; TAG=$2; OUT=$3
+    SELF=$(readlink -f "$0")
+    cd "$WT"
+    test -z "$(git status --porcelain)" || { echo "dirty tree: $WT"; exit 1; }
+    V=$(cat version)
+    mkdir -p "$OUT"
+    git archive --prefix=$N-$V/ -o "$OUT/$N-$V.tar.gz" HEAD
+    sed -e "s/@VERSION@/$V/" -e "s/@BACKEND_VMM@/xen/" \
+        -e "s/^Release:.*/Release:\t1.$TAG%{dist}/" \
+        rpm_spec/core-dom0.spec.in > "$OUT/core-dom0.spec"
+    git rev-parse HEAD > "$OUT/SOURCE-COMMIT"
+    git rev-parse 'HEAD^{tree}' > "$OUT/SOURCE-TREE"
+    exec nice -n 10 podman run --rm -v "$OUT":/out -v "$SELF":/build-rpm.sh:ro \
+        localhost/qubes-test-f41 bash /build-rpm.sh inner "$TAG"
+fi
+TAG=$2
+TOP=/root/rpmbuild
+mkdir -p $TOP/SOURCES $TOP/SPECS
+cp /out/$N-*.tar.gz $TOP/SOURCES/
+cp /out/core-dom0.spec $TOP/SPECS/
+dnf install -y -q dnf-plugins-core >/dev/null
+dnf builddep -y -q --skip-unavailable $TOP/SPECS/core-dom0.spec >/dev/null
+# python3-xen ships only in the Qubes dom0 repository and is not used at build time
+NODEPS=
+rpm -q python3-xen >/dev/null || NODEPS=--nodeps
+rpmbuild -bb $NODEPS --define "dist .fc41" $TOP/SPECS/core-dom0.spec > /out/rpmbuild.log 2>&1 || {
+    tail -40 /out/rpmbuild.log
+    exit 1
+}
+cp $TOP/RPMS/noarch/$N-*.rpm /out/
+cd /out && sha256sum *.rpm > SHA256SUMS && cat SHA256SUMS
+tail -3 /out/rpmbuild.log
