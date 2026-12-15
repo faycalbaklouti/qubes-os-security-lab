@@ -1,0 +1,58 @@
+From f6357bcdb09aa7683e4c896cc0bf48957861f757 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 01:28:52 +0000
+Subject: [PATCH] enable-firewall: apply the lockdown in one transaction when
+ possible
+
+firewall_lockdown() runs nine separate nft commands. After a failed
+restart of whonix-firewall.service the previous ruleset is still loaded,
+and the fourth command deletes it before the last three add the drop
+policies. Until then nothing is filtered, so traffic that the old
+ruleset rejected can leave the gateway in the clear.
+
+Try the same statements as a single nft transaction first, which is how
+the firewall scripts load their own ruleset. The old ruleset then stays
+in place until the drop policies take over. If nft refuses the
+transaction, fall back to the existing commands, which apply as much of
+the lockdown as they can.
+
+Link: https://forums.whonix.org/t/23583
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/libexec/whonix-firewall/enable-firewall | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/usr/libexec/whonix-firewall/enable-firewall b/usr/libexec/whonix-firewall/enable-firewall
+index ccd5a78..66e7549 100755
+--- a/usr/libexec/whonix-firewall/enable-firewall
++++ b/usr/libexec/whonix-firewall/enable-firewall
+@@ -51,6 +51,26 @@ failed_status_file_create() {
+ }
+ 
+ firewall_lockdown() {
++  ## Try all of it in one transaction first. A firewall that is already
++  ## loaded (failed restart) then stays in place until the drop policies
++  ## take over, instead of being gone while the commands below run.
++  if ${nftables_cmd} --file - <<'EOF'
++add table inet nat
++add table inet filter
++delete table inet nat
++delete table inet filter
++add table inet nat
++add table inet filter
++add chain inet filter input { type filter hook input priority 0; policy drop; }
++add chain inet filter forward { type filter hook forward priority 0; policy drop; }
++add chain inet filter output { type filter hook output priority 0; policy drop; }
++EOF
++  then
++    return 0
++  fi
++
++  ## nft refused the transaction as a whole. Apply as much as possible.
++
+   ## Flush old rules.
+ 
+   ${nftables_cmd} add table inet nat
+-- 
+2.43.0
+

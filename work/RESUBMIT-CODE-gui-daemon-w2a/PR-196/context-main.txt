@@ -1,0 +1,305 @@
+### main 4d8c2519: gui-daemon/xside.c x11_error_handler (lines 250-279)
+static int x11_error_handler(Display * dpy, XErrorEvent * ev)
+{
+    /* log the error */
+    dummy_handler(dpy, ev);
+    if ((ev->request_code == X_DestroyWindow
+         || ev->request_code == X_UnmapWindow
+         || ev->request_code == X_ConfigureWindow
+         || ev->request_code == X_GetProperty)
+            && ev->error_code == BadWindow) {
+        fprintf(stderr, "  someone else already destroyed this window, ignoring\n");
+        return 0;
+    }
+    if (ev->request_code == X_SendEvent && ev->error_code == BadWindow) {
+        fprintf(stderr, "  likely window manager restart in progress, ignoring\n");
+        return 0;
+    }
+    /* Permit XGetWindowAttributes errors, as long as they're not for root_win */
+    if (ev->request_code == X_GetWindowAttributes &&
+        ev->error_code == BadWindow &&
+        ev->resourceid != ghandles.root_win) {
+
+        fprintf(stderr, "  someone else already destroyed this window, ignoring\n");
+        return 0;
+    }
+
+#ifdef MAKE_X11_ERRORS_FATAL
+    exit(1);
+#endif
+    return 0;
+}
+
+### main: update_work_area (lines 472-595)
+/* update g when the current desktop changes */
+static void update_work_area(Ghandles *g) {
+    unsigned long *scratch = NULL;
+    unsigned long nitems, bytesleft;
+    Atom act_type;
+    int ret, act_fmt;
+
+    ret = XGetWindowProperty(g->display, g->root_win, g->net_current_desktop,
+        0, 1, False, XA_CARDINAL, &act_type, &act_fmt, &nitems, &bytesleft,
+        (unsigned char**)&scratch);
+    if (ret != Success || nitems != 1 || act_fmt != 32 ||
+        act_type != XA_CARDINAL || bytesleft) {
+        if (ret == Success && None == act_fmt && !act_fmt && !bytesleft) {
+            if (g->log_level > 0)
+                fprintf(stderr, "Cannot obtain current desktop\n");
+            g->work_x = 0;
+            g->work_y = 0;
+            g->work_width = g->root_width;
+            g->work_height = g->root_height;
+            goto check_width_height;
+        }
+        /* Panic!  Serious window manager problem. */
+        fputs("PANIC: cannot obtain current desktop\n"
+              "Instead of creating a security hole we will just exit.\n",
+            stderr);
+        exit(1);
+    }
+    if (*scratch > max_display_width) {
+        fprintf(stderr, "Absurd current desktop (display width %lu exceeds "
+                "limit %lu), exiting\n", *scratch, max_display_width);
+        exit(1);
+    }
+    uint32_t current_desktop = (uint32_t)*scratch;
+    XFree(scratch);
+    scratch = NULL;
+    bool bad_work_area = false;
+    ret = XGetWindowProperty(g->display, g->root_win, g->wm_workarea,
+            current_desktop * desktop_coordinates_size,
+            desktop_coordinates_size, False, XA_CARDINAL, &act_type, &act_fmt,
+            &nitems, &bytesleft, (unsigned char**)&scratch);
+    if (ret != Success) {
+        fprintf(stderr, "Cannot obtain work area (ret %d)\n", ret);
+        exit(1);
+    }
+    if (act_fmt == 0) {
+        scratch = NULL;
+        if (g->log_level > 0)
+            fprintf(stderr, "No _NET_WORKAREA on root window\n");
+        g->work_x = 0;
+        g->work_y = 0;
+        g->work_width = g->root_width;
+        g->work_height = g->root_height;
+        goto check_width_height;
+    }
+    if (nitems != desktop_coordinates_size || act_fmt != 32 || act_type != XA_CARDINAL) {
+        fprintf(stderr,
+                "Invalid _NET_WORKAREA property (window manager bug?):\n"
+                "   act_fmt %d (expected 32)\n"
+                "   nitems %lu (expected %lu)\n"
+                "   act_type %lu (expected %lu)\n"
+                "Using old values:\n"
+                "      x: %d\n"
+                "      y: %d\n"
+                "  width: %d\n"
+                " height: %d\n",
+                act_fmt, nitems, desktop_coordinates_size, act_type, XA_CARDINAL,
+                g->work_x, g->work_y, g->work_width, g->work_height);
+        XFree(scratch);
+        scratch = NULL;
+        goto check_width_height;
+    }
+    for (unsigned long s = 0; s < desktop_coordinates_size; ++s) {
+        if (scratch[s] > max_display_width) {
+            fprintf(stderr,
+                    "WARNING: invalid work area (window manager bug?):\n"
+                    "      x: %1$lu (limit %5$lu)\n"
+                    "      y: %2$lu (limit %5$lu)\n"
+                    "  width: %3$lu (limit %5$lu)\n"
+                    " height: %4$lu (limit %5$lu)\n"
+                    "Using old values:\n"
+                    "      x: %6$d\n"
+                    "      y: %7$d\n"
+                    "  width: %8$d\n"
+                    " height: %9$d\n",
+                    scratch[0], scratch[1], scratch[2], scratch[3],
+                    max_display_width,
+                    g->work_x, g->work_y, g->work_width, g->work_height);
+            bad_work_area = true;
+            break;
+        }
+    }
+    if (!bad_work_area) {
+        g->work_x = scratch[0];
+        g->work_y = scratch[1];
+        g->work_width = scratch[2];
+        g->work_height = scratch[3];
+    }
+    if (g->log_level > 0)
+        fprintf(stderr, "work area %lu %lu %lu %lu\n",
+                scratch[0], scratch[1], scratch[2], scratch[3]);
+    if (scratch != NULL)
+        XFree(scratch);
+
+check_width_height:
+    if (g->work_width <= 2 * override_redirect_padding ||
+        g->work_height <= 2 * override_redirect_padding) {
+        /* Work area too small for a border??? */
+        fprintf(stderr, "Work area %dx%d smaller than 2 * border width %d???\n",
+                g->work_width, g->work_height, override_redirect_padding);
+        exit(1);
+    }
+}
+
+/*
+ * Internal all of the atoms we will use.  For performance reasons, we perform
+ * all atom interning at startup, and do so using a single XInternAtoms() call.
+ */
+static void intern_global_atoms(Ghandles *const g) {
+    char tray_sel_atom_name[64];
+    if ((unsigned)snprintf(tray_sel_atom_name, sizeof(tray_sel_atom_name),
+        "_NET_SYSTEM_TRAY_S%u", DefaultScreen(g->display)) >=
+        sizeof(tray_sel_atom_name))
+        abort();
+    const struct {
+
+### i3 src/ewmh.c (upstream, read for _NET_WORKAREA)
+
+/*
+ * i3 currently does not support _NET_WORKAREA, because it does not correspond
+ * to i3’s concept of workspaces. See also:
+ * https://bugs.i3wm.org/539
+ * https://bugs.i3wm.org/301
+ * https://bugs.i3wm.org/1038
+ *
+ * We need to actively delete this property because some display managers (e.g.
+ * LightDM) set it.
+ *
+ * EWMH: Contains a geometry for each desktop. These geometries specify an area
+ * that is completely contained within the viewport. Work area SHOULD be used by
+ * desktop applications to place desktop icons appropriately.
+ *
+ */
+void ewmh_update_workarea(void) {
+    xcb_delete_property(conn, root, A__NET_WORKAREA);
+}
+
+/*
+
+### awesome ewmh.c: atoms it sets (no _NET_WORKAREA)
+34:#define _NET_WM_STATE_REMOVE 0
+35:#define _NET_WM_STATE_ADD 1
+36:#define _NET_WM_STATE_TOGGLE 2
+51:        state[i++] = _NET_WM_STATE_MODAL;
+53:        state[i++] = _NET_WM_STATE_FULLSCREEN;
+55:        state[i++] = _NET_WM_STATE_MAXIMIZED_VERT;
+57:        state[i++] = _NET_WM_STATE_MAXIMIZED_HORZ;
+59:        state[i++] = _NET_WM_STATE_STICKY;
+61:        state[i++] = _NET_WM_STATE_SKIP_TASKBAR;
+63:        state[i++] = _NET_WM_STATE_ABOVE;
+65:        state[i++] = _NET_WM_STATE_BELOW;
+67:        state[i++] = _NET_WM_STATE_HIDDEN;
+69:        state[i++] = _NET_WM_STATE_DEMANDS_ATTENTION;
+72:                        c->window, _NET_WM_STATE, XCB_ATOM_ATOM, 32, i, state);
+89:			_NET_ACTIVE_WINDOW, XCB_ATOM_WINDOW, 32, 1, &win);
+105:                        _NET_CLIENT_LIST, XCB_ATOM_WINDOW, 32, n, wins);
+122:            c->window, _NET_FRAME_EXTENTS, XCB_ATOM_CARDINAL, 32, 4, extents);
+134:        _NET_SUPPORTED,
+135:        _NET_SUPPORTING_WM_CHECK,
+136:        _NET_STARTUP_ID,
+137:        _NET_CLIENT_LIST,
+138:        _NET_CLIENT_LIST_STACKING,
+139:        _NET_NUMBER_OF_DESKTOPS,
+140:        _NET_CURRENT_DESKTOP,
+141:        _NET_DESKTOP_NAMES,
+142:        _NET_ACTIVE_WINDOW,
+143:        _NET_CLOSE_WINDOW,
+144:        _NET_FRAME_EXTENTS,
+145:        _NET_WM_NAME,
+146:        _NET_WM_STRUT_PARTIAL,
+147:        _NET_WM_ICON_NAME,
+148:        _NET_WM_VISIBLE_ICON_NAME,
+149:        _NET_WM_DESKTOP,
+150:        _NET_WM_WINDOW_TYPE,
+151:        _NET_WM_WINDOW_TYPE_DESKTOP,
+152:        _NET_WM_WINDOW_TYPE_DOCK,
+153:        _NET_WM_WINDOW_TYPE_TOOLBAR,
+154:        _NET_WM_WINDOW_TYPE_MENU,
+155:        _NET_WM_WINDOW_TYPE_UTILITY,
+156:        _NET_WM_WINDOW_TYPE_SPLASH,
+
+### current PR head diff (bd2b839c)
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index a46bc72..e19bcb0 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -505,9 +505,18 @@ static void update_work_area(Ghandles *g) {
+     XFree(scratch);
+     scratch = NULL;
+     bool bad_work_area = false;
++    /*
++     * Read from the start of the property: a long_offset past its end makes
++     * the X server fail the request with BadValue, which x11_error_handler()
++     * treats as fatal, and _NET_CURRENT_DESKTOP can point past the end of
++     * _NET_WORKAREA (for example while a window manager changes the number
++     * of desktops, or when only one of the two properties is maintained).
++     */
++    const unsigned long work_area_items =
++        (current_desktop + 1UL) * desktop_coordinates_size;
++    const unsigned long *work_area;
+     ret = XGetWindowProperty(g->display, g->root_win, g->wm_workarea,
+-            current_desktop * desktop_coordinates_size,
+-            desktop_coordinates_size, False, XA_CARDINAL, &act_type, &act_fmt,
++            0, work_area_items, False, XA_CARDINAL, &act_type, &act_fmt,
+             &nitems, &bytesleft, (unsigned char**)&scratch);
+     if (ret != Success) {
+         fprintf(stderr, "Cannot obtain work area (ret %d)\n", ret);
+@@ -523,7 +532,7 @@ static void update_work_area(Ghandles *g) {
+         g->work_height = g->root_height;
+         goto check_width_height;
+     }
+-    if (nitems != desktop_coordinates_size || act_fmt != 32 || act_type != XA_CARDINAL) {
++    if (nitems != work_area_items || act_fmt != 32 || act_type != XA_CARDINAL) {
+         fprintf(stderr,
+                 "Invalid _NET_WORKAREA property (window manager bug?):\n"
+                 "   act_fmt %d (expected 32)\n"
+@@ -534,14 +543,15 @@ static void update_work_area(Ghandles *g) {
+                 "      y: %d\n"
+                 "  width: %d\n"
+                 " height: %d\n",
+-                act_fmt, nitems, desktop_coordinates_size, act_type, XA_CARDINAL,
++                act_fmt, nitems, work_area_items, act_type, XA_CARDINAL,
+                 g->work_x, g->work_y, g->work_width, g->work_height);
+         XFree(scratch);
+         scratch = NULL;
+         goto check_width_height;
+     }
++    work_area = scratch + current_desktop * desktop_coordinates_size;
+     for (unsigned long s = 0; s < desktop_coordinates_size; ++s) {
+-        if (scratch[s] > max_display_width) {
++        if (work_area[s] > max_display_width) {
+             fprintf(stderr,
+                     "WARNING: invalid work area (window manager bug?):\n"
+                     "      x: %1$lu (limit %5$lu)\n"
+@@ -553,7 +563,7 @@ static void update_work_area(Ghandles *g) {
+                     "      y: %7$d\n"
+                     "  width: %8$d\n"
+                     " height: %9$d\n",
+-                    scratch[0], scratch[1], scratch[2], scratch[3],
++                    work_area[0], work_area[1], work_area[2], work_area[3],
+                     max_display_width,
+                     g->work_x, g->work_y, g->work_width, g->work_height);
+             bad_work_area = true;
+@@ -561,14 +571,14 @@ static void update_work_area(Ghandles *g) {
+         }
+     }
+     if (!bad_work_area) {
+-        g->work_x = scratch[0];
+-        g->work_y = scratch[1];
+-        g->work_width = scratch[2];
+-        g->work_height = scratch[3];
++        g->work_x = work_area[0];
++        g->work_y = work_area[1];
++        g->work_width = work_area[2];
++        g->work_height = work_area[3];
+     }
+     if (g->log_level > 0)
+         fprintf(stderr, "work area %lu %lu %lu %lu\n",
+-                scratch[0], scratch[1], scratch[2], scratch[3]);
++                work_area[0], work_area[1], work_area[2], work_area[3]);
+     if (scratch != NULL)
+         XFree(scratch);
+ 

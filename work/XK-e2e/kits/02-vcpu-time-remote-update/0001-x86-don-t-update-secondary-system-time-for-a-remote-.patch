@@ -1,0 +1,81 @@
+From 930eded6f70ac72e5c1044922eb8916776bbccbe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:08:13 +0000
+Subject: [RFC PATCH] x86: don't update secondary system time for a remote vCPU
+
+VCPUOP_register_vcpu_time_memory_area (native and compat) and the
+vcpu_info case of map_guest_area() call force_update_vcpu_system_time()
+for the vCPU named by the caller, which need not be the current one.
+That reaches update_secondary_system_time(), which loads
+v->arch.time_guest_area.map and writes through it with no lock held, or
+copies into time_info_guest in current's address space.
+
+For the current vCPU this is safe because the area can only be replaced
+or unmapped by the vCPU itself or while it is paused. For a remote vCPU
+nothing keeps time_guest_area.map in place: the remote vCPU, or a third
+vCPU that has paused it, can unmap the area via
+VCPUOP_register_vcpu_time_phys_area between the pointer load and the
+final store. map_guest_area() pauses only the subject vCPU and holds the
+domain lock only across the pointer swap, so neither excludes a remote
+writer. The write then hits a page whose page and writable-type
+references were already dropped, or faults on the unmapped global vmap
+in debug builds.
+
+Guard force_update_vcpu_system_time() with v == current in the unlocked
+VCPUOP_register_vcpu_time_memory_area paths, and skip
+update_secondary_system_time() when v != current so VCPUOP_register_vcpu_info
+still populates primary vcpu_info.time for a paused remote vCPU. The
+remote vCPU updates its secondary time area when it is next scheduled.
+
+Fixes: c2e285ea0e6d ("x86: update GADDR based secondary time area")
+---
+ xen/arch/x86/domain.c        | 3 ++-
+ xen/arch/x86/time.c          | 3 +++
+ xen/arch/x86/x86_64/domain.c | 3 ++-
+ 3 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index 1b60046627..1d3827e82e 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -1722,7 +1722,8 @@ long do_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+         rc = 0;
+         v->arch.time_info_guest = area.addr.h;
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+ 
+         break;
+     }
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 7a99f1dfe0..796db82852 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1876,6 +1876,9 @@ bool update_secondary_system_time(struct vcpu *v,
+     struct vcpu_time_info *map = v->arch.time_guest_area.map;
+     struct guest_memory_policy policy = { .nested_guest_mode = false };
+ 
++    if ( v != current )
++        return true;
++
+     if ( map )
+     {
+         write_time_guest_area(map, u);
+diff --git a/xen/arch/x86/x86_64/domain.c b/xen/arch/x86/x86_64/domain.c
+index 533b0b21a0..cb61642470 100644
+--- a/xen/arch/x86/x86_64/domain.c
++++ b/xen/arch/x86/x86_64/domain.c
+@@ -113,7 +113,8 @@ compat_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+         rc = 0;
+         guest_from_compat_handle(v->arch.time_info_guest, area.addr.h);
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+ 
+         break;
+     }
+-- 
+2.43.0
+

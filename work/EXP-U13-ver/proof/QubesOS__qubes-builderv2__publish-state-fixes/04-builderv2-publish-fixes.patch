@@ -1,0 +1,230 @@
+diff --git a/qubesbuilder/plugins/publish/__init__.py b/qubesbuilder/plugins/publish/__init__.py
+index b49cb77..0c4f28f 100644
+--- a/qubesbuilder/plugins/publish/__init__.py
++++ b/qubesbuilder/plugins/publish/__init__.py
+@@ -121,19 +121,31 @@ class PublishPlugin(Plugin):
+             )
+             raise PublishError(msg)
+ 
+-    def is_published(self, basename, repository):
++    def is_published(self, basename, repository, check_source_hash=False):
+         publish_info = self.get_dist_artifacts_info(
+             stage="publish", basename=basename
+         )
+         if not publish_info:
+             return False
++        if check_source_hash and "source-hash" in publish_info:
++            build_info = self.get_dist_artifacts_info(
++                stage="build", basename=basename
++            )
++            if (
++                build_info
++                and "source-hash" in build_info
++                and build_info["source-hash"] != publish_info["source-hash"]
++            ):
++                return False
+         return repository in [
+             r["name"] for r in publish_info.get("repository-publish", [])
+         ]
+ 
+     def can_be_published_in_stable(self, basename, ignore_min_age):
+-        # Check packages are published
+-        if not self.is_published(basename, "current-testing"):
++        # Check packages are published (and match current build source-hash)
++        if not self.is_published(
++            basename, "current-testing", check_source_hash=True
++        ):
+             return False
+ 
+         # Check minimum day that packages are available for testing
+diff --git a/qubesbuilder/plugins/publish_archlinux/__init__.py b/qubesbuilder/plugins/publish_archlinux/__init__.py
+index af5c4b4..d30f76c 100644
+--- a/qubesbuilder/plugins/publish_archlinux/__init__.py
++++ b/qubesbuilder/plugins/publish_archlinux/__init__.py
+@@ -376,6 +376,7 @@ class ArchlinuxPublishPlugin(ArchlinuxRepoPlugin, PublishPlugin):
+                 self.is_published(
+                     basename=directory.mangle(),
+                     repository=repository_publish,
++                    check_source_hash=True,
+                 )
+                 for directory in parameters["build"]
+             ):
+@@ -432,7 +433,7 @@ class ArchlinuxPublishPlugin(ArchlinuxRepoPlugin, PublishPlugin):
+                                 executor=self.executor,
+                                 directory=directory,
+                                 sign_key=sign_key,
+-                                repository_publish=repository,
++                                repository_publish=repository["name"],
+                             )
+                     else:
+                         info = publish_info
+diff --git a/qubesbuilder/plugins/publish_deb/__init__.py b/qubesbuilder/plugins/publish_deb/__init__.py
+index ec4e466..075cb65 100644
+--- a/qubesbuilder/plugins/publish_deb/__init__.py
++++ b/qubesbuilder/plugins/publish_deb/__init__.py
+@@ -203,18 +203,28 @@ class DEBPublishPlugin(DEBRepoPlugin, PublishPlugin):
+ 
+         self.log_prefix = f"{self.component}:{self.dist}"
+ 
+-    def publish(self, executor, directory, keyring_dir, repository_publish):
++    def publish(
++        self,
++        executor,
++        directory,
++        keyring_dir,
++        repository_publish,
++        build_artifacts_dir=None,
++    ):
+         # directory basename will be used as prefix for some artifacts
+         directory_bn = directory.mangle()
+ 
+         # Build artifacts (source included)
+-        build_artifacts_dir = self.get_dist_component_artifacts_dir(
+-            stage="build"
+-        )
++        if build_artifacts_dir is None:
++            build_artifacts_dir = self.get_dist_component_artifacts_dir(
++                stage="build"
++            )
+ 
+         # Read information from build stage
+         build_info = self.get_dist_artifacts_info(
+-            stage="build", basename=directory_bn
++            stage="build",
++            basename=directory_bn,
++            artifacts_dir=build_artifacts_dir,
+         )
+ 
+         if not build_info.get("changes", None):
+@@ -453,6 +463,7 @@ class DEBPublishPlugin(DEBRepoPlugin, PublishPlugin):
+                 self.is_published(
+                     basename=directory.mangle(),
+                     repository=repository_publish,
++                    check_source_hash=True,
+                 )
+                 for directory in parameters["build"]
+             ):
+@@ -588,29 +599,53 @@ class DEBPublishPlugin(DEBRepoPlugin, PublishPlugin):
+ 
+                 # We republish previous package version that has been published previously in the
+                 # same repository. This is because reprepro does not manage multiversions officially.
++                current_publish_dir = self.get_dist_component_artifacts_dir(
++                    stage=self.stage
++                )
++                candidates = []
+                 for (
+                     artifacts_dir
+                 ) in self.get_dist_component_artifacts_dir_history(
+                     stage=self.stage
+                 ):
+-                    publish_info = self.get_dist_artifacts_info(
++                    if artifacts_dir == current_publish_dir:
++                        continue
++                    hist_publish_info = self.get_dist_artifacts_info(
+                         stage=self.stage,
+                         basename=directory_bn,
+                         artifacts_dir=artifacts_dir,
+                     )
+-                    if repository_publish in publish_info.get(
+-                        "repository-publish", []
+-                    ):
+-                        self.log.info(
+-                            f"{self.component}:{self.dist}:{directory}: Updating repository."
+-                        )
+-                        self.publish(
+-                            executor=self.executor,
+-                            directory=directory,
+-                            keyring_dir=keyring_dir,
+-                            repository_publish=repository_publish,
+-                        )
+-                        break
++                    matching = [
++                        r.get("timestamp", "")
++                        for r in hist_publish_info.get("repository-publish", [])
++                        if isinstance(r, dict)
++                        and r.get("name") == repository_publish
++                    ]
++                    if matching:
++                        candidates.append((max(matching), artifacts_dir))
++
++                if candidates:
++                    _, prev_publish_dir = max(
++                        candidates, key=lambda item: (item[0], str(item[1]))
++                    )
++                    prev_build_dir = prev_publish_dir.parent / "build"
++                    prev_keyring_dir = (
++                        prev_publish_dir.parent / "sign" / "keyring"
++                    )
++                    self.log.info(
++                        f"{self.component}:{self.dist}:{directory}: Updating repository."
++                    )
++                    self.publish(
++                        executor=self.executor,
++                        directory=directory,
++                        keyring_dir=(
++                            prev_keyring_dir
++                            if prev_keyring_dir.exists()
++                            else keyring_dir
++                        ),
++                        repository_publish=repository_publish,
++                        build_artifacts_dir=prev_build_dir,
++                    )
+ 
+ 
+ PLUGINS = [DEBRepoPlugin, DEBPublishPlugin]
+diff --git a/qubesbuilder/plugins/publish_rpm/__init__.py b/qubesbuilder/plugins/publish_rpm/__init__.py
+index 91076e9..aec2e89 100644
+--- a/qubesbuilder/plugins/publish_rpm/__init__.py
++++ b/qubesbuilder/plugins/publish_rpm/__init__.py
+@@ -389,7 +389,7 @@ class RPMPublishPlugin(RPMRepoPlugin, PublishPlugin):
+             # Check if we already published packages into the provided repository
+             if all(
+                 self.is_published(
+-                    basename=build.mangle(), repository=repository_publish
++                    basename=build.mangle(), repository=repository_publish, check_source_hash=True
+                 )
+                 for build in parameters["build"]
+             ):
+@@ -443,7 +443,7 @@ class RPMPublishPlugin(RPMRepoPlugin, PublishPlugin):
+                         ):
+                             self.unpublish(
+                                 build=build,
+-                                repository_publish=repository,
++                                repository_publish=repository["name"],
+                             )
+                     else:
+                         info = publish_info
+diff --git a/qubesbuilder/plugins/publish_windows/__init__.py b/qubesbuilder/plugins/publish_windows/__init__.py
+index 16a01f2..e731897 100644
+--- a/qubesbuilder/plugins/publish_windows/__init__.py
++++ b/qubesbuilder/plugins/publish_windows/__init__.py
+@@ -78,14 +78,17 @@ class WindowsPublishPlugin(PublishPlugin):
+ 
+     def sign_digest(self, component_dir: Path, sign_key: str):
+         """Generate SHA256SUMS for all published files and sign it with GPG."""
++        sha256sums = component_dir / "SHA256SUMS"
+         sums = []
+         for file in sorted(component_dir.rglob("*")):
+-            if file.is_file() and not file.name.endswith(".asc"):
++            if (
++                file.is_file()
++                and file != sha256sums
++                and not file.name.endswith(".asc")
++            ):
+                 sums.append(
+                     f"{sha256sum(file)}  {file.relative_to(component_dir)}"
+                 )
+-
+-        sha256sums = component_dir / "SHA256SUMS"
+         sha256sums.write_text("\n".join(sums) + "\n")
+ 
+         executor = self.config.get_executor_from_config("publish", self)
+@@ -203,7 +206,7 @@ class WindowsPublishPlugin(PublishPlugin):
+ 
+             if all(
+                 self.is_published(
+-                    basename=build.mangle(), repository=repository_publish
++                    basename=build.mangle(), repository=repository_publish, check_source_hash=True
+                 )
+                 for build in parameters["build"]
+             ):

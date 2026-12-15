@@ -1,0 +1,62 @@
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..32829d8 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -2165,10 +2165,39 @@ class ValidateParser(FilePolicy):
+             if path.parent == dirpath and content is not None:
+                 self.load_policy_file(io.StringIO(content), path)
+ 
++    def _validate_included_path(
++        self,
++        path: pathlib.Path,
++        included_path: pathlib.PurePosixPath,
++        *,
++        filepath,
++        lineno,
++        is_dir: bool = False,
++    ) -> None:
++        assert self.policy_path is not None
++        base_path = pathlib.Path(self.policy_path).resolve()
++        include_path = (base_path / "include").resolve()
++        if is_dir:
++            allowed = path == include_path
++        else:
++            allowed = path.parent in (base_path, include_path)
++        if not allowed:
++            raise exc.PolicySyntaxError(
++                filepath,
++                lineno,
++                "invalid path {}, only paths inside the directories "
++                "{policypath} and {policypath}/include are considered".format(
++                    included_path, policypath=self.policy_path
++                ),
++            )
++
+     def resolve_filepath(
+         self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+     ) -> Tuple[TextIO, pathlib.PurePath]:
+         path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
+         if path in self.overrides:
+             if self.overrides[path] is None:
+                 raise exc.PolicySyntaxError(
+@@ -2181,6 +2210,17 @@ class ValidateParser(FilePolicy):
+             included_path, filepath=filepath, lineno=lineno
+         )
+ 
++    def resolve_dirpath(
++        self, included_path: pathlib.PurePosixPath, *, filepath, lineno
++    ) -> pathlib.Path:
++        path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno, is_dir=True
++        )
++        return super().resolve_dirpath(
++            included_path, filepath=filepath, lineno=lineno
++        )
++
+     def handle_rule(self, rule, *, filepath, lineno):
+         pass
+ 

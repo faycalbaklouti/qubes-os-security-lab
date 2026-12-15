@@ -1,0 +1,1 @@
+L=/root/completion-20261212/EXP-U27; pgrep -af 'qubes-dom0-update|dnf' | head; tail -25 $L/dom0-update.log | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-200; free -m | head -2; xl list | head -12

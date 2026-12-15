@@ -1,0 +1,93 @@
+{
+  "lane": "D-review-fable",
+  "reviewed": {
+    "repo": "Whonix/onion-grater",
+    "upstream_master": "347c8f0af8c7481c0ef534007ad7fddfabdb4491",
+    "pr16_head": "9a658c5451b427b0a36df3d32ab00c1e8737c950",
+    "fix_commit": "4f150f02b04070d640a055addf1aa950f817bcc5",
+    "fix_diff": "../D-onion-grater-hsdesc/hsdesc-fix.diff"
+  },
+  "verdict": "FAIL",
+  "posted_or_pushed": false,
+  "defects": [
+    {
+      "id": 1,
+      "summary": "HSFETCH of another qube's onion address unlocks that service's UPLOAD/UPLOADED (and CREATED) events for good, so the asking qube learns that another qube on its gateway hosts the address",
+      "evidence_tier": "live Tor (tor 0.4.9.15, public network, real onion-grater process, shipped 40_bisq profile, container, two source addresses) + harness",
+      "evidence": ["logs/live-fix.log (S3: 32 events)", "logs/live-fix.timeline.txt", "logs/probes-fix-4f150f02.log (P1c)"],
+      "fixed_in_corrected": true
+    },
+    {
+      "id": 2,
+      "summary": "An HSFETCH that Tor refuses (513 '.onion' suffix, 552 unknown SERVER=) is still recorded, so a qube can watch any address for other qubes' lookups without any lookup of its own",
+      "evidence_tier": "live Tor + harness",
+      "evidence": ["logs/live-fix.log (S4)", "logs/probes-fix-4f150f02.log (P2, P3b)"],
+      "fixed_in_corrected": true
+    },
+    {
+      "id": 3,
+      "summary": "The fetched set is unbounded and stores any argument up to the 10 kB line limit: 3000 junk HSFETCH lines left 30 MB after 1.1 s",
+      "evidence_tier": "harness (measured in the harness process, not on a gateway)",
+      "evidence": ["logs/probes-fix-4f150f02.log (P11, P12)"],
+      "fixed_in_corrected": true
+    }
+  ],
+  "correction": {
+    "diff_on_pr16_head": "corrected-hsdesc-fix.diff",
+    "diff_on_fix_commit": "incremental-on-4f150f02.diff",
+    "sha256": {
+      "corrected-hsdesc-fix.diff": "575c5274750a21e5b67852795559f3fd771e6a1eeb641b737979d2d0134009ce",
+      "incremental-on-4f150f02.diff": "896b7df09f7ee5dbd5f6cbfc4b9563e8c6adf22ed1c761fc7e9be222db359472"
+    },
+    "diffstat_on_pr16_head": "usr/lib/onion-grater | 54 +",
+    "changes": [
+      "HSFETCH unlocks only REQUESTED/RECEIVED/FAILED/HS_DESC_CONTENT; CREATED/UPLOAD/UPLOADED only for the ADD_ONION owner",
+      "lookup recorded before sending, removed again if Tor's reply is not 250",
+      "last 1000 lookups per client kept (deque maxlen)"
+    ],
+    "commit_message_notes": "commit-msg-notes.txt (facts only, needs the prose lane)"
+  },
+  "tests": {
+    "lane_harness": {"fix_4f150f02": "28/28", "corrected": "28/28"},
+    "live_tor_leak_checks_S1_S4": {
+      "pr16_head": "S1, S2, S3, S4 fail",
+      "fix_4f150f02": "S1, S2 pass; S3, S4 fail",
+      "corrected": "all pass"
+    },
+    "review_probes_mock": {"pr16_head": "14/26", "fix_4f150f02": "15/26", "corrected": "22/26"},
+    "corrected_remaining_probe_failures": {
+      "P3": "known limit: after an accepted HSFETCH of X the qube sees later lookup events for X caused by other qubes (last 1000 lookups)",
+      "P13": "known limit: rejected upload uses the same FAILED format as a failed lookup",
+      "P8": "PR #16 design: ownership recorded after the ADD_ONION reply; only CREATED can be lost on real Tor, no app waits for it",
+      "P9x": "stem 1.8.2 TypeError on a truncated HS_DESC event, same on PR #16 head, Tor does not send such events"
+    },
+    "dist_ai_onion_grater_tests_09c734bc": {"fix_4f150f02": "96/96 + lint OK", "corrected": "96/96 + lint OK"},
+    "dist_ai_onion_grater_tests_e2e": {"fix_4f150f02": "15/15", "corrected": "15/15", "note": "container runs as root, sudo replaced by a pass-through shim"}
+  },
+  "claims_checked": {
+    "base_leak_real": "confirmed on live Tor at PR #16 head (logs/live-pr16.log)",
+    "default_sys_whonix_not_affected": "confirmed: 30_whonix-default.yml (anon-gw-anonymizer-config d85b013) allows neither HS_DESC nor HSFETCH; real code answers 510 to both (probe P0)",
+    "client_flows": "match the cited sources (bisq-network/tor bf20e2a0, haveno-dex/netlayer bedaba08, stem 1.8.2, bine v0.0.5)",
+    "event_ordering": "tor 0.4.9.15 control_cmd.c: 250 OK is sent before the fetch starts; 513/552 return before any fetch; confirmed live",
+    "other_channels": "no STREAM/CIRC/GETINFO path in the shipped profiles carries another qube's onion address to a remote client",
+    "project_suite": "passes, but it does not exercise event filtering"
+  },
+  "nits": [
+    "summary should say the dist-ai suite does not test event filtering",
+    "commit message needs the split, the refused-lookup rule and the remaining limit",
+    "lane SUMMARY trade-offs understate the residual",
+    "4f150f02 is unsigned",
+    "events for torrc-defined onion services now reach no remote client",
+    "PR #16: source IP as identity (IP reuse, table lost on onion-grater restart), not tested here"
+  ],
+  "not_done": [
+    "no real sys-whonix, no real Bisq/Haveno/OnionShare/Cwtch client",
+    "live test ran once per tree",
+    "memory growth measured in the harness process only"
+  ],
+  "sources": {
+    "tor_tarball": "https://dist.torproject.org/tor-0.4.9.15.tar.gz sha256 1911f5b216a6814ed143a08bbcff1c6dc96d2ca3b505df9a21876080a92963f3",
+    "dist_ai": "09c734bc",
+    "anon_gw_anonymizer_config": "d85b013"
+  }
+}

@@ -1,0 +1,90 @@
+From 0aa5dfdfb62225599ada6db19b634f10118b5c99 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:44:14 +0000
+Subject: [PATCH] policy: reject whitespace/newlines in render_rule and fix
+ README qrexec policy examples
+
+1. Reject whitespace and newline characters in qubes_provider/utils/policy.py
+   render_rule() fields so structured rule maps cannot inject extra policy lines.
+2. Add the missing 'allow' action keyword and admin.vm.Kill to the minimal
+   qrexec policy example in README.md (the verbatim lines raise PolicySyntaxError),
+   fix include/admin-global-rwx -> include/admin-local-rwx for per-qube writes,
+   and document the dom0-equivalent trust impact of qubes_policy / qubes_prefs.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ README.md                      | 21 ++++++++++++---------
+ qubes_provider/utils/policy.py |  7 +++++++
+ 2 files changed, 19 insertions(+), 9 deletions(-)
+
+diff --git a/README.md b/README.md
+index 63b4b35..7984e6e 100644
+--- a/README.md
++++ b/README.md
+@@ -232,12 +232,13 @@ verbs this provider uses:
+ 
+ ```
+ # Assuming 'work' is your management qube
+-admin.vm.Create.AppVM	*	work		@adminvm	target=dom0
+-admin.vm.List	      	*	work		@tag:created-by-work	target=dom0
+-admin.vm.Remove	   	*	work		@tag:created-by-work	target=dom0
+-admin.vm.property.Get	*	work		@tag:created-by-work	target=dom0
+-admin.vm.property.Set	*	work		@tag:created-by-work	target=dom0
+-admin.vm.CurrentState	*	work		@tag:created-by-work	target=dom0
++admin.vm.Create.AppVM	*	work		@adminvm		allow target=dom0
++admin.vm.List	      	*	work		@tag:created-by-work	allow target=dom0
++admin.vm.Kill	      	*	work		@tag:created-by-work	allow target=dom0
++admin.vm.Remove	   	*	work		@tag:created-by-work	allow target=dom0
++admin.vm.property.Get	*	work		@tag:created-by-work	allow target=dom0
++admin.vm.property.Set	*	work		@tag:created-by-work	allow target=dom0
++admin.vm.CurrentState	*	work		@tag:created-by-work	allow target=dom0
+ ```
+ 
+ Optionally, also allow the read-only `GetAll` verbs. Reads then fetch all of a qube's
+@@ -245,8 +246,8 @@ properties in one call instead of one call per property. Without them the provid
+ works, but dom0 logs one denied `GetAll` per qube read:
+ 
+ ```
+-admin.vm.property.GetAll	*	work		@tag:created-by-work	target=dom0
+-admin.property.GetAll	*	work		@adminvm		target=dom0
++admin.vm.property.GetAll	*	work		@tag:created-by-work	allow target=dom0
++admin.property.GetAll	*	work		@adminvm		allow target=dom0
+ ```
+ 
+ The capabilities added on top need their own verbs as you use them: `admin.vm.volume.Resize`
+@@ -264,11 +265,13 @@ work    @tag:created-by-work  allow   target=@adminvm
+ work    work                  allow   target=@adminvm
+ ```
+ 
+-`include/admin-global-rwx`:
++`include/admin-local-rwx` (per-qube writes on managed qubes; `admin-global-rwx` controls dom0-global verbs such as `admin.property.Set` and `admin.vm.Create.*` targeting `@adminvm`):
+ ```
+ work	@tag:created-by-work	allow	target=@adminvm
+ ```
+ 
++Note: granting `include/admin-policy-rwx` (required by `qubes_policy`) or `admin.property.Set` on `@adminvm` (required by `qubes_prefs`) gives the management qube full dom0-equivalent control over qrexec policy or system-wide update/management settings.
++
+ ## Development & tests
+ 
+ ```bash
+diff --git a/qubes_provider/utils/policy.py b/qubes_provider/utils/policy.py
+index 4636311..4a0acee 100644
+--- a/qubes_provider/utils/policy.py
++++ b/qubes_provider/utils/policy.py
+@@ -52,6 +52,13 @@ def render_rule(source: str, rule: dict) -> str:
+             raise QubesProviderError(f"policy rule needs {key!r}: {rule!r}")
+ 
+     argument = rule.get("argument") or "*"
++    tokens = [rule["service"], argument, source, rule["target"], rule["action"]]
++    for map_key, _ in _PARAMS:
++        if rule.get(map_key):
++            tokens.append(rule[map_key])
++    for tok in tokens:
++        if any(c in tok for c in ("\n", "\r", "\t", " ")):
++            raise QubesProviderError(f"policy rule field cannot contain whitespace or newlines: {tok!r}")
+     line = "\t".join((rule["service"], argument, source, rule["target"], rule["action"]))
+     for map_key, policy_key in _PARAMS:
+         if rule.get(map_key):
+-- 
+2.43.0
+

@@ -1,0 +1,71 @@
+From 42b6c7c19f955a45d07f83f633c0113952a6a866 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 2/2] xen-blkfront: do not connect a device again after an
+ error
+
+blkif_interrupt() puts the device into BLKIF_STATE_ERROR when the
+backend sends a response that cannot be valid, and the device is meant
+to stay disabled. blkfront_connect() has no case for that state. When
+the backend writes Connected once more, which it may do at any time to
+announce a capacity change, the code falls through to the initial setup
+of a device that is already set up: blkfront_setup_indirect() replaces
+the shadow state of requests still in flight or hits
+BUG_ON(!list_empty(&rinfo->indirect_pages)), and xlvbd_alloc_gendisk()
+hits BUG_ON(info->gd != NULL).
+
+So a misbehaving backend that was supposed to be contained can still
+crash the frontend with one more xenstore write. Return early for a
+device in BLKIF_STATE_ERROR.
+
+Fixes: b94e4b147fd1 ("xen/blkfront: don't trust the backend response data blindly")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance.
+
+Tested on the same Qubes OS 4.3.2 setup as patch 1. A small test module
+in the storage guest moved the shared ring's rsp_prod 1000 entries ahead
+and notified the frontend, then the storage guest wrote state 4 to its
+backend node.
+
+Frontend on c7e6e95444f8 (unpatched):
+
+  xvdi: illegal number of responses 1000
+  xvdi disabled for further use
+  kernel BUG at drivers/block/xen-blkfront.c:1083!
+  RIP: 0010:xlvbd_alloc_gendisk+0x487/0x710 [xen_blkfront]
+  Call Trace:
+   blkfront_connect+0x1a2/0x3a0 [xen_blkfront]
+   xenwatch_thread+0x92/0x1c0
+  Kernel panic - not syncing: Fatal exception
+
+With this patch: the same first two lines, then nothing. The guest
+keeps running, and the disk can be detached and a new one attached. The
+backend was untrusted (bounce buffers), so the indirect_pages BUG_ON was
+not reached; the gd BUG_ON was. Resume after save/restore was not
+exercised. Commands, test module and logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b28570cd493f1dec9df33078d0e5da2bfd9000f4/proofs/linux__xen-blk__e2e-2026-12-12/xen-blkfront-2/README.md
+
+
+ drivers/block/xen-blkfront.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/block/xen-blkfront.c b/drivers/block/xen-blkfront.c
+index 09adf65532a7..6f958053b5a1 100644
+--- a/drivers/block/xen-blkfront.c
++++ b/drivers/block/xen-blkfront.c
+@@ -2357,6 +2357,12 @@ static void blkfront_connect(struct blkfront_info *info)
+ 		 */
+ 		blkif_recover(info);
+ 		return;
++	case BLKIF_STATE_ERROR:
++		/*
++		 * The device was disabled after a bogus response and stays
++		 * that way: the setup below must not run a second time.
++		 */
++		return;
+ 
+ 	default:
+ 		break;

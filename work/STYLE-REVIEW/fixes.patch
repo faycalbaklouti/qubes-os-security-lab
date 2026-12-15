@@ -1,0 +1,513 @@
+--- a/skills/qubes-code-quality/references/repos/qubes-ansible-collections.md
++++ b/skills/qubes-code-quality/references/repos/qubes-ansible-collections.md
+@@ -3,7 +3,7 @@
+ | | |
+ |---|---|
+ | Family | `management` ([family guide](../families/management.md)) |
+-| Languages | Jinja |
++| Languages | YAML (Ansible), Jinja2 |
+ | Test | `sudo ansible-playbook -vvvv tests/test.yml -e test_template=fedora-44-xfce -e test_prefix=ci`, then `tests/cleanup.yml` |
+ | Lint | `yamllint .`; `ansible-lint`; `shellcheck -x -e SC1117` on shell scripts |
+ | Reuse | `ansible.builtin.assert` with a clear `fail_msg` for every variable; `collections: [qubesos.setup]` with short role names |
+--- a/skills/qubes-code-quality/references/repos/qubes-builder.md
++++ b/skills/qubes-code-quality/references/repos/qubes-builder.md
+@@ -3,7 +3,7 @@
+ | | |
+ |---|---|
+ | Family | `build-ci` ([family guide](../families/build-ci.md)) |
+-| Languages | Python |
++| Languages | Make, Shell |
+ | Test | retired: the legacy builder is no longer used |
+ | Lint | none in CI |
+ | Reuse | n/a (send changes to qubes-builderv2) |
+--- a/skills/qubes-code-quality/references/repos/qubes-core-agent-linux.md
++++ b/skills/qubes-code-quality/references/repos/qubes-core-agent-linux.md
+@@ -111,7 +111,7 @@
+ - dom0-side code, Whonix-specific logic or distribution workarounds that belong in another package.
+ - Changing proxy, firewall or DNS behaviour beyond the issue; Whonix and other derivatives depend on details such as tinyproxy's error page ([#671](https://github.com/QubesOS/qubes-core-agent-linux/pull/671)).
+ - Bumping `version`, editing `debian/changelog`, merge commits from `main`.
+-- Section headings, folds and code-block-heavy descriptions: the merged norm is 30-80 words of plain prose.
++- Section headings and code-block-heavy visible descriptions (no merged human PR has a fold; the user keeps our full traces folded, so keep the visible prose at the repo's 30-80 word norm).
+ 
+ ## 9. Sources
+ 
+--- a/skills/qubes-code-quality/references/repos/qubes-core-qubesdb.md
++++ b/skills/qubes-code-quality/references/repos/qubes-core-qubesdb.md
+@@ -4,7 +4,7 @@
+ |---|---|
+ | Family | `qrexec-ipc` ([family guide](../families/qrexec-ipc.md)) |
+ | Languages | C |
+-| Test | `make all`; fuzz target `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz` |
++| Test | `make all`; fuzz target `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz db-daemon_fuzzer` |
+ | Lint | none (C `-Werror`) |
+ | Reuse | `verify_hdr()`, `verify_path()`, `verify_data()` in `daemon/db-cmds.c`; keep the `_WIN32` branches compiling |
+ | Fixtures | the libFuzzer target in `fuzz/` |
+--- a/skills/qubes-code-quality/references/repos/qubes-mgmt-salt-dom0-qvm.md
++++ b/skills/qubes-code-quality/references/repos/qubes-mgmt-salt-dom0-qvm.md
+@@ -22,8 +22,8 @@
+   - `_states/ext_state_qvm.py` wraps module calls via `_state_action(_action, *varargs, **kwargs)` (`:121-140`), converting `SaltInvocationError`/`CommandExecutionError` into a failed `Status` dict (`vars(status)`).
+   - Support both kebab-case and snake_case option aliases in `prefs()` (`--provides-network`, `--provides_network`, commit `8caae9d3`) and keep backwards-compatible aliases (`--memory`/`--mem`, commit `facec4b5`).
+   - Newer code uses `qubesadmin` directly (`qubesadmin.Qubes()`, `qubesadmin.device_protocol.{VirtualDevice,DeviceAssignment}`, `qubesadmin.firewall.Rule`, `qubesadmin.vm.POWER_STATES`) instead of shelling out to `qvm-*` (`ext_module_qvm.py:42-46, 940-976, 1811`).
+-- Errors & test mode: raise `SaltInvocationError` for bad inputs / missing VMs (`:71, 1084`) and `CommandExecutionError` on command failure (`:2415`); catch `qubesadmin.exc.QubesException` and record via `qvm.save_status(retcode=1, message=str(e))` (`:1132, 1715`). Every state/module path must respect `__opts__['test']` without mutating VM state (`:1710, 1817`, `_states/ext_state_qvm.py:478`).
+-- Untrusted input & validation: validate device specs (`VirtualDevice.from_str`, `parse_device` checking 3-part `type:backend:id` at `:1076-1087`), firewall rules (`qubesadmin.firewall.Rule(r)` catching `(QubesException, ValueError)` at `:1811-1814`), and PCI device existence before assignment (`:940-952`). Keep CLI/YAML docstrings in `_modules/ext_module_qvm.py` and `README.rst` in sync with new options.
++- Errors & test mode: raise `SaltInvocationError` for bad inputs / missing VMs (`:68, 1118`) and `CommandExecutionError` on command failure (`:2416`); catch `qubesadmin.exc.QubesException` and record via `qvm.save_status(retcode=1, message=str(e))` (`:1167, 1727`). Every state/module path must respect `__opts__['test']` without mutating VM state (`:1720, 1832`, `_states/ext_state_qvm.py:478`).
++- Untrusted input & validation: validate device specs (`VirtualDevice.from_str`, `parse_device` checking 3-part `type:backend:id` at `:1102-1122`), firewall rules (`qubesadmin.firewall.Rule(r)` catching `(QubesException, ValueError)` at `:1825-1828`), and PCI device existence before assignment (`:940-952`). Keep CLI/YAML docstrings in `_modules/ext_module_qvm.py` and `README.rst` in sync with new options.
+ 
+ ## 3. Tests and CI
+ 
+@@ -41,7 +41,7 @@
+ 
+ - Targets (`.qubesbuilder`): host RPM only (`rpm_spec/qubes-mgmt-salt-dom0-qvm-dom0.spec.in`, requires `python3-qubesadmin >= 4.4.1`). Note `debian.dom0/` is legacy/unused (changelog frozen at `3.0.0-1` from 2015) and is not built by `.qubesbuilder`.
+ - Build system: `Makefile` includes generated `Makefile.vars` (from `FORMULA`: `formula-files: _modules _states`, `test-formula-files: README.rst LICENSE tests`) and `Makefile.install` from `qubes-mgmt-salt`.
+-- Manifests: `rpm_spec/qubes-mgmt-salt-dom0-qvm-dom0.spec.in:37-50` explicitly lists `_modules/ext_module_qvm.py*`, `_states/ext_state_qvm.py*`, and `tests/*`. Bump `Requires: python3-qubesadmin >= ...` when relying on new `qubesadmin` APIs (`a37ebdf9`).
++- Manifests: `rpm_spec/qubes-mgmt-salt-dom0-qvm-dom0.spec.in:38-52` explicitly lists `_modules/ext_module_qvm.py*`, `_states/ext_state_qvm.py*`, and `tests-salt-call`, `init.sls`, `init.top` under `/srv/formulas/test/qvm-formula/qvm/`. Bump `Requires: python3-qubesadmin >= ...` when relying on new `qubesadmin` APIs (`a37ebdf9`).
+ - Versions: `version` (`4.4.0`) and `FORMULA` (`version:`) are bumped only by `marmarek` (`763d186`, `6f4eae2`). Do not bump them in PRs.
+ 
+ ## 5. Commits
+--- a/skills/qubes-code-quality/references/repos/qubes-vmm-xen.md
++++ b/skills/qubes-code-quality/references/repos/qubes-vmm-xen.md
+@@ -15,8 +15,8 @@
+ 
+ ## 2. Code style
+ 
+-- **Patch format and numbering:** Patches use `git format-patch` headers (`From:`, `Date:`, `Subject: [PATCH] ...`, `Signed-off-by:`) and follow the numeric bands in `xen.spec.in:84-91`: `100+` Fedora, `200+` EFI workarounds, `300+` backports, `500+` security fixes, `600+` upstreamable patches, `1000+` Qubes-specific, `1100+` reproducibility/other, `1200+` GVT-g.
+-- **C code inside patches:** Match upstream Xen `CODING_STYLE` (4-space indentation, no tabs, braces on new lines, `<= 80` columns, `const` where possible, `cf_check` on indirect-call targets). Prefer `strtol`/`strtoul` over `atoi()` (review feedback on [#137](https://github.com/QubesOS/qubes-vmm-xen/pull/137)).
++- **Patch format and numbering:** Patches use `git format-patch` headers (`From:`, `Date:`, `Subject: [PATCH] ...`, `Signed-off-by:`) and follow the numeric bands in `xen.spec.in:84-91`: `100+` Fedora, `200+` EFI workarounds, `300+` backports, `500+` security fixes, `600+` upstreamable patches, `1000+` Qubes-specific, `1100+` others (including reproducibility), plus `1200+` for GVT-g (`xen.spec.in:170-172`).
++- **C code inside patches:** Match upstream Xen `CODING_STYLE` (4-space indentation, no tabs, braces on new lines, `<= 80` columns, `const` where possible, `cf_check` on indirect-call targets). Avoid `atoi()` (review feedback on [#137](https://github.com/QubesOS/qubes-vmm-xen/pull/137): "`atoi()` is recommended against").
+ - **RPM spec style (`xen.spec.in`):** Comment out lines containing RPM macros with `%dnl`, not `#` ([#196](https://github.com/QubesOS/qubes-vmm-xen/pull/196)). Wrap Qubes-only hunks inside `# BEGIN QUBES SPECIFIC PART` / `# END QUBES SPECIFIC PART` (used in 29 blocks, e.g. `xen.spec.in:417-423`, to preserve them across Fedora spec syncs). Guard distro conditionals cleanly (`%if 0%{?fedora} >= 37`, `xen.spec.in:419`, [#153](https://github.com/QubesOS/qubes-vmm-xen/pull/153)). Keep `PatchNNNN:` numbers synchronized with filenames (`xen.spec.in:94-151`); `%autosetup -p1` (`xen.spec.in:395`) applies every listed patch automatically.
+ - **Arch Linux (`archlinux/PKGBUILD.in`):** 4-space indentation in functions, explicit `_patches=(...)` array (`archlinux/PKGBUILD.in:16-24`) applied with `patch -s -F0 -E -p1 --no-backup-if-mismatch` (`archlinux/PKGBUILD.in:32`). Only VM-relevant patches go in `_patches`.
+ - **Trust boundaries:** Reviewers scrutinize any new guest-to-dom0 hypercall or interface (`1200-hypercall-XENMEM_get_mfn_from_pfn.patch`, [#125](https://github.com/QubesOS/qubes-vmm-xen/pull/125)). Do not expose new dom0 attack surface or disable compiler warnings (`-Werror`) instead of backporting real fixes ([#136](https://github.com/QubesOS/qubes-vmm-xen/pull/136)).
+--- a/skills/qubes-code-quality/references/repos.md
++++ b/skills/qubes-code-quality/references/repos.md
+@@ -17,7 +17,7 @@
+ | qubes-anaconda | installer | packaging (spec, Debian, Makefile) | `./qb -c anaconda -d host-fc41 package fetch prep build`, then an installer run (or `inst.updates=`) | none in CI (`python3 -m py_compile` on touched files) | [repos/qubes-anaconda.md](repos/qubes-anaconda.md) |
+ | qubes-anaconda-addon | installer | Python | `./qb -c anaconda-addon -d host-fc41 package fetch prep build`, then a first-boot `initial-setup` run (GUI and TUI) | none in CI (formatted with black's default 88 columns; `python3 -m py_compile` on touched files) | [repos/qubes-anaconda-addon.md](repos/qubes-anaconda-addon.md) |
+ | qubes-ansible | management | Python, Shell | `pytest -vvv tests/qubes/` in dom0 or the management qube (CI wraps it in `coverage run`) | `black -l80 -v --diff --color --check --extend-exclude artifacts/ .`; `antsibull-docs` for the docs | [repos/qubes-ansible.md](repos/qubes-ansible.md) |
+-| qubes-ansible-collections | management | Jinja | `sudo ansible-playbook -vvvv tests/test.yml -e test_template=fedora-44-xfce -e test_prefix=ci`, then `tests/cleanup.yml` | `yamllint .`; `ansible-lint`; `shellcheck -x -e SC1117` on shell scripts | [repos/qubes-ansible-collections.md](repos/qubes-ansible-collections.md) |
++| qubes-ansible-collections | management | YAML (Ansible), Jinja2 | `sudo ansible-playbook -vvvv tests/test.yml -e test_template=fedora-44-xfce -e test_prefix=ci`, then `tests/cleanup.yml` | `yamllint .`; `ansible-lint`; `shellcheck -x -e SC1117` on shell scripts | [repos/qubes-ansible-collections.md](repos/qubes-ansible-collections.md) |
+ | qubes-antievilmaid | agent-dom0 | Shell | none in the repository; boot real hardware with a TPM and TXT | `cd sbin/ && shellcheck -s bash * ../etc/anti-evil-maid.conf`; `cd 90anti-evil-maid/ && shellcheck -s bash anti-evil-maid-unseal ../sbin/anti-evil-maid-lib*` | [repos/qubes-antievilmaid.md](repos/qubes-antievilmaid.md) |
+ | qubes-app-linux-gpg-sign | apps | C | none; build with `make clean all`, then `printf data \| /etc/qubes-rpc/qubes.GpgArmorSign <FPR>` in a key qube | none in CI | [repos/qubes-app-linux-gpg-sign.md](repos/qubes-app-linux-gpg-sign.md) |
+ | qubes-app-linux-img-converter | apps | Python | none here; the library's tests run in qubes-linux-utils (`python3 -m coverage run -m unittest discover -v imgconverter -p test.py`) | none in CI | [repos/qubes-app-linux-img-converter.md](repos/qubes-app-linux-img-converter.md) |
+@@ -34,7 +34,7 @@
+ | qubes-app-yubikey | apps | Shell | none; by hand in dom0 with the package installed | `shellcheck bin/yk-auth` | [repos/qubes-app-yubikey.md](repos/qubes-app-yubikey.md) |
+ | qubes-artwork | desktop-ui | packaging (spec, Debian, Makefile) | none; build with the Makefiles and check the images by eye on Qubes OS | none in CI | [repos/qubes-artwork.md](repos/qubes-artwork.md) |
+ | qubes-blivet | installer | packaging (spec, Debian, Makefile) | `./qb -c blivet -d host-fc41 package fetch prep build`; upstream unit tests from `blivet-3.10.1-tests.tar.gz` | none in CI | [repos/qubes-blivet.md](repos/qubes-blivet.md) |
+-| qubes-builder | build-ci | Python | retired: the legacy builder is no longer used | none in CI | [repos/qubes-builder.md](repos/qubes-builder.md) |
++| qubes-builder | build-ci | Make, Shell | retired: the legacy builder is no longer used | none in CI | [repos/qubes-builder.md](repos/qubes-builder.md) |
+ | qubes-builder-archlinux | build-ci | Shell | `./qb -c builder-archlinux -t archlinux template all` (template build), then boot the template | none in CI | [repos/qubes-builder-archlinux.md](repos/qubes-builder-archlinux.md) |
+ | qubes-builder-debian | build-ci | Shell | a builderv2 template build (`./qb -c builder-debian -t debian-13-xfce template all`), then boot the template | none in CI | [repos/qubes-builder-debian.md](repos/qubes-builder-debian.md) |
+ | qubes-builder-rpm | build-ci | Shell | `./qb -c builder-rpm -t fedora-44-xfce template all`, then boot the template | `shellcheck -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))` | [repos/qubes-builder-rpm.md](repos/qubes-builder-rpm.md) |
+@@ -50,7 +50,7 @@
+ | qubes-core-agent-windows | windows | C, PowerShell | `build.cmd Release` with the EWDK, then install QWT in a Windows qube | MSVC `/W4 /WX` (`stdc17`) in the project files | [repos/qubes-core-agent-windows.md](repos/qubes-core-agent-windows.md) |
+ | qubes-core-libvirt | core-admin | Ruby | the RPM build runs libvirt's `%meson_test`; locally `git am` the queue on tag `v<version>`, then `meson setup build && ninja -C build test` | none (libvirt style inside the patches) | [repos/qubes-core-libvirt.md](repos/qubes-core-libvirt.md) |
+ | qubes-core-qrexec | qrexec-ipc | Python, C | `xvfb-run ./run-tests` (`USE_ASAN=1` for ASan/UBSan); `env TERM=dumb ./run-vim-tests`; `make -C fuzz test` | `black -l80 --check --diff qrexec`; `pylint qrexec` (shared `.lint`); C builds with `-Werror` | [repos/qubes-core-qrexec.md](repos/qubes-core-qrexec.md) |
+-| qubes-core-qubesdb | qrexec-ipc | C | `make all`; fuzz target `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz` | none (C `-Werror`) | [repos/qubes-core-qubesdb.md](repos/qubes-core-qubesdb.md) |
++| qubes-core-qubesdb | qrexec-ipc | C | `make all`; fuzz target `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz db-daemon_fuzzer` | none (C `-Werror`) | [repos/qubes-core-qubesdb.md](repos/qubes-core-qubesdb.md) |
+ | qubes-core-vchan-socket | qrexec-ipc | C, Python | `./run-tests` (no working CI) | none (C `-Werror`) | [repos/qubes-core-vchan-socket.md](repos/qubes-core-vchan-socket.md) |
+ | qubes-core-vchan-xen | qrexec-ipc | C | `make all && make -C test`; `test/node` and `test/node-select` for a manual run | none (C `-Werror`) | [repos/qubes-core-vchan-xen.md](repos/qubes-core-vchan-xen.md) |
+ | qubes-desktop-linux-awesome | desktop-ui | packaging (spec, Debian, Makefile) | none; build with qubes-builderv2 and run an awesome session in dom0 (CI builds R4.2 only) | none in CI | [repos/qubes-desktop-linux-awesome.md](repos/qubes-desktop-linux-awesome.md) |
+--- a/skills/qubes-code-quality/SKILL.md
++++ b/skills/qubes-code-quality/SKILL.md
+@@ -7,7 +7,7 @@
+ 
+ ## 0. Start here
+ 
+-- **C0.0 Read the repository's guide first.** Before writing any code in a repository, read `references/repos/<repo>.md` and its family guide (`references/families/<family>.md`); `references/repos.md` is the index. The guide's top table gives the exact test and lint commands, the helpers a change must reuse and the fixtures a test goes into. Write `guide read: <repo> <UTC time>` in the lane note. Where the guide and a general rule below differ, the guide wins: it was measured on that repository's own history. [SD]
++- **C0.0 Read the repository's guide first.** Before writing any code in a repository, read `references/repos/<repo>.md` and its family guide (`references/families/<family>.md`); `references/repos.md` is the index. The guide's top table gives the exact test and lint commands, the helpers a change must reuse and the fixtures a test goes into. Write `guide read: <repo> <UTC time>` in the lane note. Where the guide and a general rule below differ on repository coding, test, lint, packaging or commit conventions, the guide wins: it was measured on that repository's own history. Standing user and workspace rules (disclosure, title suffix, folded traces, signing, no pseudonym `Signed-off-by`, operational stops) always apply. [SD]
+ 
+ Good code for Qubes OS is the change a maintainer would have written: it fixes the cause of a problem users hit (or a demonstrated security issue) in the code that owns that state, reuses what the repository already has, and changes nothing else. A test in the repository's own fixtures fails without it and passes with it, and the component works when built and installed the way it ships. Marek's words for the opposite: "AI-assisted is one thing, but unfiltered LLM output is another" [MM14]. Each rule ends with its source (section 10). AGENTS.md rules (proof, identity, posting, judges) still apply and are not repeated.
+ 
+@@ -18,7 +18,7 @@
+ - **C0.3 Reviewed PRs before new PRs.** An unanswered review on one of our PRs comes before any new submission. [B06014]
+ - **C0.4 Worth a maintainer's time.** Send only a real bug with clear user or security impact; no minor hardening, theoretical fixes, or gains users won't notice. A threat model that is "a very strong assumption, false in practice" gets declined ([builder #199]). Features and large changes go to qubes-devel or the forum first. [#230] [#363] [#364] [QC]
+ - **C0.5 Project AI-policy gate.** Read the target project's AI policy first. QEMU and LLVM require human-written text, Gentoo and NetBSD reject AI-generated content, and libvirt declines contributions "believed to include or derive from AI generated content" [LIBV]. For those, non-security work stays in the tracker; a verified security fix follows the AGENTS.md exception. [QEMU] [LLVM] [GEN] [NBSD]
+-- **C0.6 Not ours to patch.** No PRs that apply XSA or other upstream patches Qubes takes from point releases, add unsupported features, or carry a downstream workaround for something being upstreamed. Check the guide's status first: retired or frozen repositories (builder v1, R4.1-only packaging, repositories without `.qubesbuilder`) get no PRs ("Legacy builder not relevant anymore", [builder #189]). Issue-first projects (palainp's Mirage unikernels, anyone who asks) get the issue and a wait. [#227] [#229] [#9] [F101] [SD]
++- **C0.6 Not ours to patch.** No PRs that apply XSA or other upstream patches Qubes takes from point releases, add unsupported features, or carry a downstream workaround for something being upstreamed. Check the guide's status first: retired or frozen repositories (builder v1, R4.1-only packaging, packaging repositories without `.qubesbuilder` or with `.qubesbuilder` set to `{}`) get no PRs ("Legacy builder not relevant anymore", [builder #189]); active non-packaged repositories such as `qubes-builderv2`, `openqa-tests-qubesos` and `qubes-doc` have no `.qubesbuilder` by design. Issue-first projects (palainp's Mirage unikernels, anyone who asks) get the issue and a wait. [#227] [#229] [#9] [F101] [SD]
+ 
+ ## 2. Understand before coding (C1)
+ 
+@@ -55,7 +55,7 @@
+ 
+ - **C4.1 The repository's framework and layout.** Tests go where the guide's Fixtures row says and run with its Test command. Repositories without unit tests (most packaging, build and Windows repositories) are verified by building every target in `.qubesbuilder` and testing the installed package; cross-qube behaviour is tested in qubes-core-admin `qubes/tests/integ/` or the component's `qubes.tests.extra` entry point. [QAT] [SD]
+ - **C4.2 Three arms.** The new test fails on the base, passes with the fix, and fails again with the fix reverted; record all three with their commands. [TOB]
+-- **C4.3 Tests in the module's own fixtures, sized to the behaviour.** One test per user-visible behaviour the commit message names, in the existing test class with the existing fixtures (the guide's Fixtures row: `TestQubesDB` and `TC_10_Firewall` in qubes-core-admin, `expected_calls` in qubes-core-admin-client). No new test class or `setUp` when an existing one can host the test, no asserts on private names, no test that only reaches a guard or raises coverage. Once added tests exceed 60 code lines they stay within 3 test lines per added non-test line unless a maintainer asked for more tests (`style_check.py` `test-ratio`, a FAIL). An existing test changes only when the behaviour it tests is the bug, and the description says so. [DUP]
++- **C4.3 Tests in the module's own fixtures, sized to the behaviour.** One test per user-visible behaviour the commit message names, in the existing test class with the existing fixtures (the guide's Fixtures row: `TestQubesDB` and `TC_10_Firewall` in qubes-core-admin, `expected_calls` in qubes-core-admin-client). No new test class or `setUp` when an existing one can host the test, no asserts on private names, no test that only reaches a guard or raises coverage. Once added tests exceed 60 code lines they stay within 3 test lines per added non-test line (`style_check.py` `test-ratio`: WARN from 61 to 120 test lines so small 1-5 line fixes with thorough unit tests can explain the ratio, FAIL above 120 test lines unless a maintainer asked for more tests). An existing test changes only when the behaviour it tests is the bug, and the description says so. [DUP]
+ - **C4.4 Test it the way it ships.** Build the package (builderv2, RPM, DEB, or the EWDK for Windows), install it on Qubes OS 4.3 or the target system, run the user-visible scenario before and after plus every item of C1.5. Keep in step what the guide lists for the repository: `rpm_spec/*.spec*` `%files`, `debian/`, `archlinux/PKGBUILD`, manpages (a new client option needs its manpage or the package build fails), SELinux policy, Debian `shlibs`, Salt `FORMULA`, `.qubesbuilder` and `.vcxproj` entries. Name the package repository used (`current`, `security-testing`, `current-testing`). Name throwaway qubes by role (`work`, `vault`, `test-hvm`) in private labs; on shared hosts keep unique per-lane names and map them to role names in public excerpts. [QB2] [QTR] [FA]
+ - **C4.5 Tests that can fail.** Each behaviour the commit message claims has a test that goes red when it breaks. In Python repositories with Codecov, test the changed module in-process. Don't assert strings that restate the code or mocks that echo their input; in the desktop tools, use the wrappers instead of Mock ("Do not use Mock.", [desktop-linux-manager #300]). [TOB]
+ - **C4.6 Regression run and openQA.** Run the touched module's suite and CI's lint on `main` and on the branch; a failure also on `main` isn't ours (say so, or fix it in its own PR [#1008]). Answer each openQA failure a maintainer links, showing unrelated ones also fail on `main`. [TOB] [SD]
+--- a/skills/qubes-description-quality/references/security-writing.md
++++ b/skills/qubes-description-quality/references/security-writing.md
+@@ -6,7 +6,7 @@
+ 
+ - Every QSB since 2024 (31 of 31) has the same sections in the same order: a header with number, date and title, then **User action**, **Summary**, **Impact**, **Affected systems**, **Patching**, **Credits**, **References** [TPL]. Optional sections are **Technical details** (code excerpts with file paths and line numbers), **Discussion** (why something is or isn't in scope), **Background** and **Changelog**.
+ - The title names the flaw the way a user meets it, plus the component. Examples: "Colored frame bypass on certain windows", "Global clipboard injection", "Partial filtering bypass in split-gpg2", "Dom0 arbitrary code execution in qvm-copy-to-vm error reporting". Titles never use function names or severity words. "Potential" marks a flaw not shown to be exploitable ("Potential attacker-controlled format string in qvm-open-in-vm", QSB-119).
+-- XSA announcements open with one verdict line, "The security of Qubes OS is **not** affected." or "**is affected**". Then comes one line per XSA, giving either the QSB or the reason it doesn't matter for Qubes ([2026-12-11 post][XP]).
++- XSA announcements open with one verdict line, "The security of Qubes OS is **not** affected." or "**is affected**". Then comes one line per XSA, giving either the QSB or the reason it doesn't matter for Qubes ([2026-12-11 post](https://www.qubes-os.org/news/2026/12/12/xsas-released-on-2026-12-11/)).
+ - Length: Summary plus Impact in the QSBs for Qubes' own code since August (118, 119, 120, 124, 127, 128) is 68 to 680 words, median 162. The flaw is explained once in plain words, and the code goes into Technical details.
+ 
+ ## 2. Attacker, what they control, and the boundary
+@@ -67,7 +67,7 @@
+ 
+ ## 7. Three QSBs as structural models
+ 
+-| | [QSB-118][Q118]: dom0 code execution in a Qubes tool | [QSB-128][Q128]: trust-indicator bypass, low impact | [QSB-129][Q129]: XSA-based, Linux backends |
++| | [QSB-118](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-118-2026.txt): dom0 code execution in a Qubes tool | [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt): trust-indicator bypass, low impact | [QSB-129](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt): XSA-based, Linux backends |
+ |---|---|---|---|
+ | Title | the effect and the tool | the user-visible effect ("Colored frame bypass") | the bug class and the XSA numbers |
+ | Summary | 1 sentence: "If `qvm-copy-to-vm` is used to copy a file from dom0 to a malicious qube, that qube can inject an arbitrary command into dom0." | 5 sentences: what override-redirect is, why the GUI daemon draws the frame, what went wrong | dated sentence plus the quoted XSA texts |
+--- a/skills/qubes-description-quality/SKILL.md
++++ b/skills/qubes-description-quality/SKILL.md
+@@ -27,7 +27,7 @@
+ - **W7 Pronoun links (reversed).** Start with `This` or `It` when the antecedent is the previous main clause; repeat the noun when it is further back.
+ - **W8 Numbers that decide something.** A number where it is known and matters; `some` otherwise. Counts nobody needs are our fault, not vagueness.
+ - **W9 One term per referent.** `qube` for users, `domain` for Xen objects, `VM` only when quoting code; identifiers in backticks exactly as spelled.
+-- **W10 Person (reversed).** `I` for your actions and views (`I tested`), `we` for the project, `you` for the reader; no phatic first person (`I'm happy to`).
++- **W10 Person (reversed).** `I` for your actions and views (`I tested`), `you` for the reader; name `Qubes OS` or the component instead of `we` (maintainers speak as the project, external contributors do not); no phatic first person (`I'm happy to`).
+ - **W11 At most two code identifiers per sentence.** Name the behaviour in words; move file:line references, test names and hashes to the fold, the proof or the diff (ours: 14.7 sentences with three or more per 1,000 words, theirs 0.9).
+ - **W12 Possessive chains.** At most one `'s` per sentence, never on a program, file or identifier (`the qube's netvm` is fine, `dracut's 90lvm` isn't).
+ 
+@@ -61,7 +61,7 @@
+ 
+ ## 2. Pull request descriptions (D2)
+ 
+-- **D2.1 Shape.** Plain paragraphs, no headings; a short list only for several separate changes, never with bold labels. For a one-commit PR the description is the commit message plus one verification sentence, and the title is the commit subject plus the tag. [PRS] [SD]
++- **D2.1 Shape.** Plain paragraphs, no headings; a short list only for several separate changes, never with bold labels. For a one-commit PR the description may reuse the commit body (if Sentence 1 states the user-visible problem without code names) plus one verification sentence, and the title is the commit subject plus the tag. [PRS] [SD]
+   1. What breaks: the user-visible problem, who hits it, when. Sentence 1 names no file, function or variable.
+   2. Security grounds, for a `sec` item only (D4.1).
+   3. Cause and fix: the cause in one sentence, the change in behaviour terms, why this design when a maintainer would ask.
+@@ -70,8 +70,8 @@
+ - **D2.2 Typical size (reference).** The repository's row in `prs-qubes.md`: its median, p75 and p90 of non-empty bodies, and a reference size (typical/long) that adds the lines only we write. Repositories with fewer than 15 bodies use 70/100. [PRS] [U14L]
+ - **D2.3 Facts a PR carries,** each in at most one clause: a user-visible behaviour change beyond the fix; the one case a reviewer would assume was tested but wasn't; the issue line (in the PR text: GitHub links and closes only from the exact form there [SD]); the proof link; the release, only where the repository has release branches and the change needs a backport (4% of the project's PRs mention one). [PRS]
+ - **D2.4 A long text is a symptom.** Split the PR (`qubes-code-quality` C1.6) or find the point; never pad or cut to reach a number. [LSP]
+-- **D2.5 Never in the visible text:** headings such as Summary or Testing; a recap of the commit message; version strings beyond the release and the changed package; host, lab, kernel or Xen versions and KSM state unless the claim is about timing or memory; numbers from other runs; lists of untested items or local commands ("Validation:", `py_compile`, `git diff --check`); how the bug was found; the PR's history; more than a few lines of tool output; lab qube names and lane IDs, folds included (name test qubes by role). [FA] [SD]
+-- **D2.6 Folds.** The full traces stay in the PR body (the user, 14 Dec): one collapsed `<details>` with a `<summary>` per run (before, after, regression, unit or CI), the exact commands and complete output; raw-log links in addition. Folds come after the visible text, which stands on its own: no human PR in the data uses folds, so ours are the only ones a maintainer sees. In repositories whose merge commits copy the PR body (79 of 163 recent merges in the desktop repositories), the folds land in signed history too. [U14] [SD]
++- **D2.5 Never in the visible text:** headings such as Summary or Testing; a separate commit-by-commit recap on top of the explanation; version strings beyond the release and the changed package; host, lab, kernel or Xen versions and KSM state unless the claim is about timing or memory; numbers from other runs; lists of untested items or local commands ("Validation:", `py_compile`, `git diff --check`); how the bug was found; the PR's history; more than a few lines of tool output; lab qube names and lane IDs, folds included (name test qubes by role). [FA] [SD]
++- **D2.6 Folds.** The full traces stay in the PR body (the user, 14 Dec): one collapsed `<details>` with a `<summary>` per run (before, after, regression, unit or CI), the exact commands and complete output; raw-log links in addition. Folds sit between the visible prose and the final trailer lines (`Fixes ...`, `Models used:`, `Written with AI assistance.`), which come last. The visible text stands on its own: no human PR in the data uses folds, so ours are the only ones a maintainer sees. In repositories whose merge commits copy the PR body (79 of 163 recent merges in the desktop repositories), the folds land in signed history too. [U14] [SD]
+ - **D2.7 GUI changes.** One full-screen before/after screenshot pair, visually checked, with one line under each; video only for a sequence (AGENTS.md media rules). [#366]
+ - **D2.8 Commit messages** follow `qubes-code-quality` C5.1 and the repository's guide: the commit message explains the change, the PR adds verification and disclosure. [QS]
+ - **D2.9 Regenerate, don't append.** After any change to the code or the rules, write the description again from the D1 fact list and the final diff: no "Changes in v2", no "EDIT:", no new section on top of an old text. Edit in place and run D6 again. [DUP]
+@@ -120,7 +120,7 @@
+ 
+ | # | Check |
+ |---|---|
+-| 1 | `style_check.py` exits 0 for the item's kind, and every warning (D0 detectors included) has its sentence |
++| 1 | `style_check.py` exits 0 for the item's kind, and every WARN (`[high]` D0 detectors included) has its sentence; `[low]` INFO items are re-read prompts |
+ | 2 | The text passes D0 (W1-W12, S1-S11, T1-T7), including what the data says we leave out: modality, pronoun links, and questions in replies |
+ | 3 | Sentence 1 (of Brief summary for issues) states the user-visible problem with no file, function or variable name (D2.1) |
+ | 4 | Each visible sentence has one reason (D1.2); none restates the diff or the title (D1.5, T6) |
+--- a/skills/qubes-description-quality/tools/style_check.py
++++ b/skills/qubes-description-quality/tools/style_check.py
+@@ -36,8 +36,8 @@
+ TITLE_TAG = re.compile(r"\[(bug|sec|perf|feat):(low|mid|high)\]$")
+ ANY_TAG = re.compile(r"\[(bug|sec|perf|feat):(low|mid|high)\]")
+ MODEL_RE = re.compile(
+-    r"\b(?:claude|anthropic|gemini|openai|chatgpt|gpt-?\d[\w.]*|kimi|moonshot|deepseek|qwen|mistral|grok|copilot|"
+-    r"llama[- ]?\d[\w.]*|(?:opus|sonnet|haiku|fable)[- ]?\d[\w.]*)\b", re.I)
++    r"\b(?:claude|anthropic|gemini|openai|chatgpt|gpt[- ]?[3456][\w.]*|kimi|moonshot|deepseek|qwen|mistral|grok|copilot|"
++    r"llama[- ]?[234][\w.]*|(?:opus|sonnet|haiku|fable)[- ]?[3456][\w.]*)\b", re.I)
+ MODELS_LINE = re.compile(r"^Models used: .+\.$")
+ STEP_RE = re.compile(r"\b(?:finding|reproduction|verification|patch|code|review|reviews|text|prose|testing|tests|"
+                      r"analysis|critique|council)\b[^,.]* by \S", re.I)
+@@ -56,18 +56,18 @@
+                                     r"[A-Za-z0-9][\w-]*")),
+     ("audit ID", re.compile(r"\bW\d+-\d+-\d+\b|\bM\d+-\d{2}\b")),
+     ("run ID", re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-20\d{6}\b")),
+-    ("lab host name", re.compile(r"\b(?:aws\d?|e2e\d|perf\dbm|disp\d{3,5}|qdb-test|qperf|lab\d-dom0)\b")),
++    ("lab host name", re.compile(r"\b(?:aws\d?|e2e\d|perf\dbm|<local-dispvm>|qdb-test|qperf|lab\d-dom0)\b", re.I)),
+     ("AWS instance ID", re.compile(r"\bi-0[0-9a-f]{8,17}\b")),
+-    ("internal path", re.compile(r"/srv/qubes-lab|/srv/lanes|/tmp/opencode|/home/user/")),
++    ("internal path", re.compile(r"/srv/qubes-lab|/srv/lanes|/tmp/opencode|/home/user/(?:aws2?|ghub|matrix-org-tok|vultr|ovh\d|perf2/|sec/|AGENTS\.md|\.omo/|\.config/opencode/)")),
+     ("our tool name", re.compile(r"\b(?:council|style_check|shape_check|gate_push|publish_and_push|ops_sync|"
+                                  r"matrix_bot|add_traces|log_action|hsend)\.(?:py|sh)\b")),
+     ("process vocabulary", re.compile(r"\b(?:lane (?:dir|note|ID|brief)s?|lanes?\b(?= (?:ran|found|wrote))|judge queue|"
+                                       r"JUDGE-QUEUE|the judge|orchestrator|three-arm|break review|shape review)\b",
+                                       re.I)),
+ ]
+-TIMING_ONLY = [("'nested lab'", re.compile(r"\bnested[- ]labs?\b", re.I)), ("KSM", re.compile(r"\bKSM\b"))]
++TIMING_ONLY = [("'nested lab'", re.compile(r"\bnested(?:[- ]\S+){0,4}[- ]labs?\b", re.I)), ("KSM", re.compile(r"\bKSM\b"))]
+ IPV4 = re.compile(r"(?<![\w.\-/])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w.\-/~+])")
+-VERSION_CONTEXT = re.compile(r"(?:version|release|rpm|deb|package|pkg|spec|tag|v)\W{0,3}$", re.I)
++VERSION_CONTEXT = re.compile(r"(?:version|release|rpm|deb|package|pkg|spec|tag|xen|linux|kernel|gcc|clang|python|qubes|fedora|debian|ubuntu|arch|systemd|libvirt|qemu|openssl|gnupg|gpg|lvm|dnf|oid|v)\W{0,4}$", re.I)
+ PUBLIC_RESOLVERS = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9"}
+ EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2B06\u2B07\u2934\u2935]")
+ BOLD_LABEL = re.compile(r"^\s*(?:[-*+]|\d+\.) \*\*[^*\n]+(?::\*\*|\*\*:)", re.M)
+@@ -77,18 +77,22 @@
+                     "The value to a user and who that user might be", "Completion criteria checklist"]
+ SEC_ELEMENTS = [
+     ("attacker", re.compile(r"\b(?:attacker\w*|malicious|compromised|untrusted|hostile|adversar\w*)\b", re.I)),
+-    ("what they control", re.compile(r"\b(?:control\w*|can (?:send|write|run|set|craft|choose|modify|inject|call|"
+-                                     r"create|supply|provide|read)|who (?:runs|owns|has|can)|with (?:root|code "
+-                                     r"execution|access)|able to|has access)\b", re.I)),
++    ("what they control", re.compile(r"\b(?:control\w*|running|sending|writing|crafting|supplying|passing|issuing|"
++                                     r"can (?:send|write|run|set|craft|choose|modify|inject|call|create|supply|"
++                                     r"provide|read|hide|spoof|bypass|escape|trigger|block|cause|get|make|force|"
++                                     r"point|redirect|overwrite|execute|escalate|forge|impersonate)|"
++                                     r"who (?:runs|owns|has|can)|with (?:root|code execution|access)|able to|"
++                                     r"has access|whatever\b[^.\n]{0,40}\b(?:sends?|writes?|returns?|supplies?))\b",
++                                     re.I)),
+     ("boundary", re.compile(r"\b(?:dom0|other qubes?|another qube|net ?qubes?|sys-[\w-]+|hypervisor|xen|isolation|"
+                             r"boundary|across|outside (?:its|the) qube|gui ?vm|admin ?vm|admin api|qrexec|template|"
+                             r"disposable|backup|the host)\b", re.I)),
+-    ("what was shown", re.compile(r"\b(?:shown|showed|demonstrated|reproduced|observed|verified|tested|confirmed)\b",
+-                                  re.I)),
++    ("what was shown", re.compile(r"\b(?:shown|showed|demonstrated|reproduced|observed|verified|tested|confirmed|"
++                                  r"in the runs? below|in the trace|leaked|arrived|accepted a)\b", re.I)),
+ ]
+ TEXT_TYPE = {"pr-body": "pr_description", "issue": "issue_body", "comment": "issue_comment", "reply": "pr_reply",
+              "mail": None}
+-LIMIT_SIZE, LIMIT_TEST_RATIO, LIMIT_TEST_LINES, LIMIT_REVIEW_GAP_H = 30, 3.0, 60, 24
++LIMIT_SIZE, LIMIT_TEST_RATIO, LIMIT_TEST_LINES, LIMIT_TEST_LINES_FAIL, LIMIT_REVIEW_GAP_H = 30, 3.0, 60, 120, 24
+ PRIVATE_RE = re.compile(r"(?<!self)\._[a-z]\w*")
+ 
+ 
+@@ -230,9 +234,18 @@
+         or ln == DISCLOSURE
+ 
+ 
++def mask_non_prose(text):
++    def keep_newlines(m):
++        return "\n" * m.group(0).count("\n")
++    text = HTML_COMMENT.sub(keep_newlines, text)
++    text = FOLD_RE.sub(keep_newlines, text)
++    return FENCE_RE.sub(keep_newlines, text)
++
++
+ def check_model_names(text, rep):
+-    for i, ln in enumerate(text.split("\n"), 1):
+-        if is_disclosure_line(ln.strip()):
++    for i, ln in enumerate(mask_non_prose(text).split("\n"), 1):
++        stripped = ln.strip()
++        if is_disclosure_line(stripped) or stripped.startswith(">"):
+             continue
+         for m in MODEL_RE.finditer(ln):
+             rep.add("FAIL", "model-name", "'%s' at line %d: model names go only in the model line and the "
+@@ -244,7 +257,7 @@
+         ip = m.group(0)
+         if any(int(x) > 255 for x in m.groups()) or ip in PUBLIC_RESOLVERS:
+             continue
+-        if VERSION_CONTEXT.search(text[max(0, m.start() - 12):m.start()]):
++        if VERSION_CONTEXT.search(text[max(0, m.start() - 24):m.start()]):
+             continue
+         addr = ipaddress.ip_address(ip)
+         if addr.is_global and not addr.is_multicast:
+@@ -259,13 +272,16 @@
+         return [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
+ 
+ 
+-def check_internal(text, rep):
++def check_internal(text, rep, title=None):
+     for label, pat in INTERNAL:
+         for m in pat.finditer(text):
+             rep.add("FAIL", "internal", "%s '%s' at line %d" % (label, m.group(0), line_of(text, m.start())))
++    doc_timing_re = re.compile(r"\b(?:timing|latency|benchmark\w*|performance|throughput|qmemman|memory|RSS|dedup\w*|side[- ]channel)\b", re.I)
++    doc_timing = bool(title and (re.search(r"\[perf:(?:low|mid|high)\]$", title.strip()) or doc_timing_re.search(title))) \
++        or bool(doc_timing_re.search(prose_only(text)))
+     for sent in sentences(text):
+         for label, pat in TIMING_ONLY:
+-            if pat.search(sent) and not TIMING.search(sent):
++            if pat.search(sent) and not TIMING.search(sent) and not (label == "KSM" and doc_timing):
+                 rep.add("FAIL", "internal", "%s outside a timing or memory claim: '%s'" % (label, sent.strip()[:70]))
+     for m in public_ipv4(text):
+         rep.add("FAIL", "internal", "public IP address '%s' at line %d" % (m.group(0), line_of(text, m.start())))
+@@ -277,18 +293,21 @@
+ 
+ def check_markup(text, kind, repo, rep):
+     prose = prose_only(text)
+-    headings = [(line_of(prose, m.start()), m.group(1).strip())
+-                for m in re.finditer(r"^#{1,6}\s+(.*)$", prose, flags=re.M)]
++    headings = [(line_of(prose, m.start()), len(m.group(1)), m.group(2).strip())
++                for m in re.finditer(r"^(#{1,6})\s+(.*)$", prose, flags=re.M)]
+     if kind == "pr-body" and headings:
+         level = "FAIL" if repo.qubes else "WARN"
+         rep.add(level, "headings", "%d heading(s) outside folds and code (first: '%s'); a PR body is plain "
+-                "paragraphs" % (len(headings), headings[0][1][:40]))
++                "paragraphs" % (len(headings), headings[0][2][:40]))
+     if kind == "issue" and repo.slug.lower() == "qubesos/qubes-issues":
+-        names = [h for _l, h in headings]
+-        if names not in (BUG_HEADINGS, FEATURE_HEADINGS):
++        names = [h for _l, _lvl, h in headings]
++        levels = [lvl for _l, lvl, _h in headings]
++        if names not in (BUG_HEADINGS, FEATURE_HEADINGS) or any(lvl != 3 for lvl in levels):
+             extra = [h for h in names if h not in BUG_HEADINGS + FEATURE_HEADINGS]
+-            rep.add("FAIL", "template", "qubes-issues bodies use exactly the template headings%s"
+-                    % ("; not in the template: %s" % ", ".join(extra[:3]) if extra else ""))
++            bad_lvl = any(lvl != 3 for lvl in levels)
++            detail = "; not in the template: %s" % ", ".join(extra[:3]) if extra else (
++                "; use ### (level-3) headings" if bad_lvl else "")
++            rep.add("FAIL", "template", "qubes-issues bodies use exactly the template headings%s" % detail)
+     if kind in ("comment", "reply", "mail") and headings:
+         rep.add("WARN", "headings", "headings in a %s" % kind)
+     for m in BOLD_LABEL.finditer(prose):
+@@ -358,7 +377,7 @@
+                 "never a gate)" % n)
+ 
+ 
+-def run_linguistics(rep, text, kind="markdown", text_type=None, subject=None):
++def run_linguistics(rep, text, kind="markdown", text_type=None, subject=None, line_offset=0, all_levels=False):
+     try:
+         import detectors
+         found = detectors.commit_subject(subject) if subject is not None else \
+@@ -372,18 +391,22 @@
+         quote = " ".join(w.quote.split())
+         quote = quote if len(quote) <= 70 else quote[:67] + "..."
+         hint = " -> %s" % w.rewrite if w.rewrite else ""
+-        rep.add("WARN", "%s %s" % (w.code, w.check), "[%s] line %d: \"%s\"%s"
+-                % (w.level, line_of(source, w.start), quote, hint))
++        sev = "WARN" if (w.level == "high" or all_levels) else "INFO"
++        rep.add(sev, "%s %s" % (w.code, w.check), "[%s] line %d: \"%s\"%s"
++                % (w.level, line_of(source, w.start) + line_offset, quote, hint))
+ 
+ 
+-def check_prose(text, kind, repo, title, sec, linguistics, rep):
++def check_prose(text, kind, repo, title, sec, linguistics, rep, all_linguistics=False):
+     if not repo.given:
+         rep.add("INFO", "repo", "no --repo given; checked as a QubesOS repository without repository data")
+     check_details(text, rep)
+     check_trailer(text, kind, repo, rep)
+     check_model_names(text, rep)
+-    check_internal(text, rep)
++    check_internal(text, rep, title=title)
+     check_markup(text, kind, repo, rep)
++    if kind == "pr-body" and repo.qubes and repo.slug.lower() != "qubesos/qubes-issues":
++        for m in re.finditer(r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|related to)\s*:?\s+#\d+", prose_only(text), flags=re.I):
++            rep.add("FAIL", "issue-ref", "'%s' points at this repository; write QubesOS/qubes-issues#N" % m.group(0))
+     if kind == "mail" and re.search(r"^Signed-off-by:", text, re.M):
+         rep.add("FAIL", "signed-off-by", "anonymous patches go out without Signed-off-by (C7.1)")
+     tag_kind = check_title(title, kind, rep)
+@@ -393,7 +416,7 @@
+         check_lead(text, kind, rep)
+     words_info(text, kind, repo, rep)
+     if linguistics:
+-        run_linguistics(rep, text, text_type=TEXT_TYPE.get(kind))
++        run_linguistics(rep, text, text_type=TEXT_TYPE.get(kind), all_levels=all_linguistics)
+ 
+ 
+ def subject_prefix(subject):
+@@ -401,7 +424,7 @@
+     return (m.group(1), m.group(2)) if m else (None, None)
+ 
+ 
+-def check_commit(text, repo, linguistics, rep):
++def check_commit(text, repo, linguistics, rep, all_linguistics=False):
+     lines = text.rstrip("\n").split("\n")
+     subject = lines[0].strip() if lines else ""
+     if not subject:
+@@ -452,9 +475,9 @@
+     rep.add("INFO", "subject", "%d characters; %s subjects: median %s, p90 %s" % (
+         len(subject), repo.slug, *(commit.get("subject_med_p90") or repo.overall["commit"]["subject_med_p90"])))
+     if linguistics:
+-        run_linguistics(rep, None, subject=subject)
++        run_linguistics(rep, None, subject=subject, all_levels=all_linguistics)
+         if body.strip():
+-            run_linguistics(rep, body, kind="commit", text_type="commit_body")
++            run_linguistics(rep, body, kind="commit", text_type="commit_body", line_offset=2, all_levels=all_linguistics)
+ 
+ 
+ def git(cwd, *args):
+@@ -499,8 +522,13 @@
+ def last_review_from_pr(spec):
+     repo, num = spec.split("#")
+     author = github("/repos/%s/pulls/%s" % (repo, num))["user"]["login"]
++    bots = {"qubesos-bot", "codecov"}
++    def human(login):
++        return login != author and not login.endswith("[bot]") and login.lower() not in bots
+     times = [parse_time(r["submitted_at"]) for r in github("/repos/%s/pulls/%s/reviews?per_page=100" % (repo, num))
+-             if r.get("submitted_at") and r["user"]["login"] != author and not r["user"]["login"].endswith("[bot]")]
++             if r.get("submitted_at") and human(r["user"]["login"])]
++    times += [parse_time(c["created_at"]) for c in github("/repos/%s/issues/%s/comments?per_page=100" % (repo, num))
++              if c.get("created_at") and human(c["user"]["login"])]
+     return max(times) if times else None
+ 
+ 
+@@ -517,9 +545,10 @@
+     prod, test = k4["prod"]["sig_added"], k4["test"]["sig_added"]
+     ratio = test / prod if prod else 0.0
+     if ratio > LIMIT_TEST_RATIO and test > LIMIT_TEST_LINES:
+-        rep.add("WARN" if args.tests_requested else "FAIL", "test-ratio", "%d test code lines for %d non-test lines "
+-                "(%.1f; limit %.1f once tests exceed %d lines, C4.3)" % (test, prod, ratio, LIMIT_TEST_RATIO,
+-                                                                        LIMIT_TEST_LINES))
++        sev = "WARN" if (args.tests_requested or test <= LIMIT_TEST_LINES_FAIL) else "FAIL"
++        rep.add(sev, "test-ratio", "%d test code lines for %d non-test lines "
++                "(%.1f; WARN above %d, FAIL above %d lines at ratio > %.1f, C4.3)"
++                % (test, prod, ratio, LIMIT_TEST_LINES, LIMIT_TEST_LINES_FAIL, LIMIT_TEST_RATIO))
+     else:
+         rep.add("INFO", "test-ratio", "%d test code lines for %d non-test lines" % (test, prod))
+     for b in [b for b in k4["blocks"] if b["kind"] == "prod"][:4]:
+@@ -560,7 +589,8 @@
+ 
+ 
+ def read_text(path):
+-    return sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
++    raw = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
++    return raw.replace("\r\n", "\n").replace("\r", "\n")
+ 
+ 
+ def main(argv=None):
+@@ -570,6 +600,7 @@
+     ap.add_argument("--title")
+     ap.add_argument("--sec", action="store_true", help="check security grounds without a [sec:...] title")
+     ap.add_argument("--no-linguistics", action="store_true")
++    ap.add_argument("--all-linguistics", action="store_true", help="report low-level linguistic prompts as WARN")
+     ap.add_argument("--git", help="checkout for --kind shape")
+     ap.add_argument("--base", default="origin/main")
+     ap.add_argument("--body", help="draft description for --kind shape")
+@@ -591,9 +622,9 @@
+                 ap.error("FILE is required for --kind %s" % args.kind)
+             text = read_text(args.file)
+             if args.kind == "commit-msg":
+-                check_commit(text, repo, not args.no_linguistics, rep)
++                check_commit(text, repo, not args.no_linguistics, rep, all_linguistics=args.all_linguistics)
+             else:
+-                check_prose(text, args.kind, repo, args.title, args.sec, not args.no_linguistics, rep)
++                check_prose(text, args.kind, repo, args.title, args.sec, not args.no_linguistics, rep, all_linguistics=args.all_linguistics)
+     except (subprocess.CalledProcessError, urllib.error.URLError, OSError, ValueError, KeyError) as err:
+         print("ERROR could not run: %s" % str(err).strip()[:200])
+         return 2
+--- a/skills/qubes-description-quality/tools/test_style_check.py
++++ b/skills/qubes-description-quality/tools/test_style_check.py
+@@ -151,6 +151,7 @@
+ 
+ @pytest.mark.parametrize("snippet", [
+     "The qube at 10.137.0.5 answered.", "It needs qubes-rpm 4.14.2.1 or later.",
++    "Xen 4.19.6.1 ran cleanly.", "Copied into /home/user/QubesIncoming on disp1234.",
+     "The nested lab added 40 ms of latency to each call.",
+ ])
+ def test_allowed_vocabulary_passes(tmp_path, snippet):
+@@ -329,3 +330,37 @@
+     rc, out = check(tmp_path, "pr-body", text, "--repo", REPO, "--title", TITLE, linguistics=True)
+     assert rc == 0, out
+     assert "WARN W6 discourse_marker:" in out, out
++
++
++def test_crlf_fenced_code_and_package_names_in_folds_pass(tmp_path):
++    fold = "<details><summary>After</summary>\r\n\r\n```sh\r\n# comment\r\nopus-1.5.1-1.fc41\r\n```\r\n</details>"
++    body = GOOD_PR.replace(FOLD, fold).replace("\n", "\r\n")
++    rc, out = pr(tmp_path, body)
++    assert rc == 0, out
++
++
++def test_perf_pr_allows_ksm_statement(tmp_path):
++    body = GOOD_PR.replace("Record:", "KSM was off in dom0. Record:")
++    rc, out = pr(tmp_path, body, title="Avoid redundant scan [perf:mid]")
++    assert rc == 0, out
++
++
++def test_issue_heading_level_and_pr_short_issue_ref_and_aws_case(tmp_path):
++    bad_issue = GOOD_ISSUE.replace("### ", "## ")
++    rc, out = check(tmp_path, "issue", bad_issue, "--repo", "QubesOS/qubes-issues",
++                    "--title", "App Menu fails [bug:mid]")
++    assert rc == 1 and failed(out, "template"), out
++    rc, out = pr(tmp_path, GOOD_PR.replace("Fixes QubesOS/qubes-issues#12345", "Related to #3498"))
++    assert rc == 1 and failed(out, "issue-ref"), out
++    rc, out = pr(tmp_path, GOOD_PR.replace("Record:", "Ran on an AWS host. Record:"))
++    assert rc == 1 and failed(out, "internal"), out
++
++
++def test_shape_small_fix_moderate_tests_warns_not_fails(branch):
++    repo, base = branch
++    (repo / "pkg" / "mod.py").write_text("def load(rules):\n    if not rules:\n        return []\n    return rules\n", encoding="utf-8")
++    tests = "".join("def test_case_%d():\n    assert load([%d]) == [%d]\n\n" % (i, i, i) for i in range(35))
++    (repo / "tests" / "test_mod.py").write_text(tests, encoding="utf-8")
++    git(repo, "commit", "-q", "-am", "head")
++    rc, out = shape(repo, base)
++    assert rc == 0 and "WARN test-ratio:" in out, out

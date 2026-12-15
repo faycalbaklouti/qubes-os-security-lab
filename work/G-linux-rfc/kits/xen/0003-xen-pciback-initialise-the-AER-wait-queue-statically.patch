@@ -1,0 +1,49 @@
+From 25bff870437cc5f50455480e8dc9d43db32b454d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 3/3] xen-pciback: initialise the AER wait queue statically
+
+xen_pcibk_aer_wait_queue is the one global wait queue on which
+common_process() sleeps, for up to 300 seconds, until pcifront has
+answered a PCIe AER request. pcistub_init_device() calls
+init_waitqueue_head() on it for every PCI device that pciback takes
+over.
+
+If a device is bound to pciback while an AER request for another
+device is waiting, the list head is reset with the waiter still linked
+to it. The frontend's answer then wakes nobody, the request sleeps
+until the timeout with pcistub_sem held, and finish_wait() unlinks an
+entry whose neighbour no longer points back at it. With
+CONFIG_LIST_HARDENED or CONFIG_DEBUG_LIST that is reported as list
+corruption in the AER recovery path.
+
+Define the queue with DECLARE_WAIT_QUEUE_HEAD() and drop the call.
+
+Fixes: 30edc14bf39a ("xen/pciback: xen pci backend driver.")
+---
+Testing: code reading and a W=1 -Werror build only.
+
+ drivers/xen/xen-pciback/pci_stub.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index d1a335233aab..5baac39caa0c 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -33,7 +33,7 @@
+ #define PCISTUB_DRIVER_NAME "pciback"
+ 
+ static char *pci_devs_to_hide;
+-wait_queue_head_t xen_pcibk_aer_wait_queue;
++DECLARE_WAIT_QUEUE_HEAD(xen_pcibk_aer_wait_queue);
+ /*Add sem for sync AER handling and xen_pcibk remove/reconfigue ops,
+ * We want to avoid in middle of AER ops, xen_pcibk devices is being removed
+ */
+@@ -411,7 +411,6 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 
+ 	dev_dbg(&dev->dev, "initializing config\n");
+ 
+-	init_waitqueue_head(&xen_pcibk_aer_wait_queue);
+ 	err = xen_pcibk_config_init_dev(dev);
+ 	if (err)
+ 		goto out;

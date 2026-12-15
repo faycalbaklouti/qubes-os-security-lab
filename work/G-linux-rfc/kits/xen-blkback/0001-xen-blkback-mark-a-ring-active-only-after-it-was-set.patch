@@ -1,0 +1,47 @@
+From cdf5ce3db1988323af69035107e4c067ef38fee9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 1/2] xen-blkback: mark a ring active only after it was set
+ up
+
+xen_blkif_alloc_rings() marks every ring active before
+read_per_ring_refs() has filled its pending_free list. If the frontend
+leaves out event-channel or a ring-ref, or gives values that cannot be
+mapped, read_per_ring_refs() fails with pending_free empty, and
+frontend_changed() calls xen_blkif_disconnect(). That function counts
+the pending_free entries of every active ring and hits
+WARN_ON(i != XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages), so any
+frontend can put a warning into the backend's log at will, or crash a
+backend that runs with panic_on_warn.
+
+Set ring->active once read_per_ring_refs() has succeeded. A ring that
+failed has already freed its requests and unmapped its ring, so
+xen_blkif_disconnect() has nothing to do for it.
+
+Fixes: 464644113077 ("xen/blkback: fix disconnect while I/Os in flight")
+---
+Testing: code reading and a W=1 -Werror build only.
+
+ drivers/block/xen-blkback/xenbus.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
+index 63b8d5b743d2..ca543666c8c3 100644
+--- a/drivers/block/xen-blkback/xenbus.c
++++ b/drivers/block/xen-blkback/xenbus.c
+@@ -160,7 +160,6 @@ static int xen_blkif_alloc_rings(struct xen_blkif *blkif,
+ 		init_waitqueue_head(&ring->shutdown_wq);
+ 		ring->blkif = blkif;
+ 		ring->st_print = jiffies;
+-		ring->active = true;
+ 	}
+ 
+ 	return 0;
+@@ -1056,6 +1055,7 @@ static int read_per_ring_refs(struct xen_blkif_ring *ring, const char *dir)
+ 		goto fail;
+ 	}
+ 
++	ring->active = true;
+ 	return 0;
+ 
+ fail:

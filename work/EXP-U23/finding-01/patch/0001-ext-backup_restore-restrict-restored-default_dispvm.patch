@@ -1,0 +1,157 @@
+From e717122c539334c27488977d6a54f4d7eebfd55f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:20:33 +0000
+Subject: [PATCH] ext/backup_restore: restrict restored default_dispvm
+
+In paranoid mode the restore runs in a DisposableVM, and the policy lets
+it set any property of the qubes it restores. A backup can therefore
+point a restored qube's default_dispvm at a disposable template that
+already exists on the host and is not part of the backup. When that qube
+runs, it can start a disposable of that template (the default policy
+allows qubes.VMShell to @dispvm) and read the template's data.
+
+Let the restore DisposableVM set default_dispvm only to a qube restored
+in the same operation. Paranoid restore already skips PCI device
+assignments for the same reason. Other callers are not affected.
+---
+ qubes/ext/backup_restore.py       | 23 ++++++++++
+ qubes/tests/__init__.py           |  1 +
+ qubes/tests/ext_backup_restore.py | 76 +++++++++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+)
+ create mode 100644 qubes/tests/ext_backup_restore.py
+
+diff --git a/qubes/ext/backup_restore.py b/qubes/ext/backup_restore.py
+index 7ed5630..04b5fd6 100644
+--- a/qubes/ext/backup_restore.py
++++ b/qubes/ext/backup_restore.py
+@@ -21,6 +21,8 @@
+ """
+ Backup restore related functionality. Specifically:
+  - prevent starting a domain currently being restored
++ - prevent the restore DispVM from pointing restored domains at existing
++   disposable templates
+ """
+ 
+ import qubes.api
+@@ -38,3 +40,24 @@ class BackupRestoreExtension(qubes.ext.Extension):
+             raise qubes.exc.QubesVMError(
+                 vm, "Restore of this domain in progress, cannot start"
+             )
++
++    @qubes.ext.handler("admin-permission:admin.vm.property.Set")
++    def on_property_set(self, vm, event, arg, newvalue, **kwargs):
++        """Restore DispVM may set default_dispvm only to a restored domain
++
++        Otherwise a domain from an untrusted backup could get DisposableVMs
++        of any existing disposable template, with that template's data.
++        """
++        # pylint: disable=unused-argument
++        if arg != "default_dispvm" or "backup-restore-mgmt" not in vm.tags:
++            return
++        if not newvalue:
++            return
++        try:
++            target = vm.app.domains[newvalue]
++        except KeyError:
++            return
++        if "backup-restore-in-progress" not in target.tags:
++            raise qubes.exc.PermissionDenied(
++                "default_dispvm of a restored domain must be a restored domain"
++            )
+diff --git a/qubes/tests/__init__.py b/qubes/tests/__init__.py
+index d0132b8..832f60f 100644
+--- a/qubes/tests/__init__.py
++++ b/qubes/tests/__init__.py
+@@ -1894,6 +1894,7 @@ def load_tests(loader, tests, pattern):  # pylint: disable=unused-argument
+         "qubes.tests.storage_zfs",
+         "qubes.tests.ext_admin",
+         "qubes.tests.ext_audio",
++        "qubes.tests.ext_backup_restore",
+         "qubes.tests.ext_core_features",
+         "qubes.tests.ext_custom_persist",
+         "qubes.tests.ext_gui",
+diff --git a/qubes/tests/ext_backup_restore.py b/qubes/tests/ext_backup_restore.py
+new file mode 100644
+index 0000000..23bb40f
+--- /dev/null
++++ b/qubes/tests/ext_backup_restore.py
+@@ -0,0 +1,76 @@
++# -*- encoding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2.1 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, see <https://www.gnu.org/licenses/>.
++
++import qubes.api.admin
++import qubes.exc
++import qubes.tests.api_admin
++
++
++class TC_00_BackupRestore(qubes.tests.api_admin.AdminAPITestCase):
++    def setUp(self):
++        super().setUp()
++        self.app.add_new_vm(
++            "AppVM",
++            label="red",
++            name="disp-backup-restore",
++            template="test-template",
++        ).tags.add("backup-restore-mgmt")
++        self.app.add_new_vm(
++            "AppVM",
++            label="red",
++            name="work-dvm",
++            template="test-template",
++            template_for_dispvms=True,
++        )
++        self.app.add_new_vm(
++            "AppVM",
++            label="red",
++            name="restored-dvm",
++            template="test-template",
++            template_for_dispvms=True,
++        ).tags.add("backup-restore-in-progress")
++        self.app.add_new_vm(
++            "AppVM", label="red", name="test-mgmt", template="test-template"
++        )
++        self.vm.tags.add("backup-restore-in-progress")
++
++    def set_default_dispvm(self, src, value):
++        mgmt_obj = qubes.api.admin.QubesAdminAPI(
++            self.app,
++            src,
++            b"admin.vm.property.Set",
++            b"test-vm1",
++            b"default_dispvm",
++        )
++        return self.loop.run_until_complete(
++            mgmt_obj.execute(untrusted_payload=value)
++        )
++
++    def test_000_restore_dvm_cannot_use_existing_dvm(self):
++        with self.assertRaises(qubes.exc.PermissionDenied):
++            self.set_default_dispvm(b"disp-backup-restore", b"work-dvm")
++        self.assertTrue(self.vm.property_is_default("default_dispvm"))
++
++    def test_001_restore_dvm_can_use_restored_dvm(self):
++        self.set_default_dispvm(b"disp-backup-restore", b"restored-dvm")
++        self.assertEqual(self.vm.default_dispvm.name, "restored-dvm")
++        self.set_default_dispvm(b"disp-backup-restore", b"")
++        self.assertIsNone(self.vm.default_dispvm)
++
++    def test_002_other_callers_unaffected(self):
++        self.set_default_dispvm(b"test-mgmt", b"work-dvm")
++        self.assertEqual(self.vm.default_dispvm.name, "work-dvm")
+-- 
+2.43.0
+

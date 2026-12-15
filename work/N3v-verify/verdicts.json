@@ -1,0 +1,87 @@
+{
+  "lane": "N3v-verify",
+  "date": "2026-12-12",
+  "report_under_review": "/srv/qubes-lab/runs/completion-20261212/N3-rust-vhost-fresh/",
+  "upstream": {
+    "repo": "QubesOS/qubes-vhost-frontend",
+    "branch": "xenbus",
+    "head_at_start": "890f0694ddeff74a9ddf6790456b0d779dcddaee",
+    "head_at_end": "890f0694ddeff74a9ddf6790456b0d779dcddaee",
+    "head_commit_date": "2026-12-12T00:37:52-03:00",
+    "shipped_in_qubes_4_3": false,
+    "repo_issues_enabled": false,
+    "repo_prs": 0
+  },
+  "evidence_tier": "harness: unmodified crate under cargo test (debug and release, rustc 1.100.1) with an LD_PRELOAD stand-in for /dev/xen/*, an in-process xenstored and vhost-user backend; not run on Xen",
+  "live_test": "not possible: the dom0 and guest kernel patches the daemon needs (IOCTL_EVTCHN_EVENTFD, virtio-mmio xenbus probing) are not public",
+  "tests": {"debug": "12 passed, 0 failed", "release": "12 passed, 0 failed", "control": "t0: a well-behaved guest activates the device with no panic"},
+  "claims": [
+    {
+      "id": 1,
+      "kit": "kits/C-device-evtchn-unbound",
+      "claim": "5fd299ac5aee drops the device's XenEventChannel at the end of XenDevice::setup, unbinding the interrupt event channel",
+      "verdict": "REAL (daemon side), effect UNPROVEN",
+      "tier": "harness + source",
+      "detail": "add_device issues BIND_INTERDOMAIN, EVENTFD, UNBIND, close on the device's evtchn handle before Connected; keeping the field (2 lines) removes UNBIND and close. Whether guest interrupts break depends on the unpublished kernel side of IOCTL_EVTCHN_EVENTFD.",
+      "attacker": "none (functional)",
+      "recommendation": "DO_NOT_SEND as an issue; optional one-paragraph note inside A if A is ever sent",
+      "low_priority_tag": true
+    },
+    {
+      "id": 2,
+      "kit": "kits/A-guest-mmio-panics",
+      "claim": "guest MMIO writes panic the frontend",
+      "verdict": "REAL",
+      "tier": "harness",
+      "sub": [
+        {"case": "QUEUE_READY=1 twice", "verdict": "REAL", "panic": "src/mmio.rs:439", "profiles": "debug, release"},
+        {"case": "QUEUE_READY 1,0,1 then second queue", "verdict": "REAL", "panic": "src/mmio.rs:439", "profiles": "debug, release"},
+        {"case": "overlapping ring addresses", "verdict": "REAL", "panic": "src/mmio.rs:439", "profiles": "debug, release"},
+        {"case": "ungranted ring address", "verdict": "REAL", "panic": "src/mmio.rs:313", "profiles": "debug, release", "note": "gntdev mmap() failure modelled after Linux v6.12"},
+        {"case": "QUEUE_NUM upper bits", "verdict": "REAL with a corrected value", "panic": "src/mmio.rs:313 for 0x01000400 (65540 grant pages > gntdev limit)", "profiles": "debug, release", "note": "the report's 0x00100400 is accepted and over-maps but panics only if the pages are not granted"},
+        {"case": "ring address below XEN_GRANT_ADDR_OFF", "verdict": "REAL in debug builds only", "panic": "src/mmio.rs:382", "profiles": "debug", "note": "wraps without a panic in release"}
+      ],
+      "effect": "only thread 'guest <domid>' dies; that guest's MMIO is never answered again; other guests keep working; in the :439 cases gdev is poisoned and remove_device panics at src/device.rs:202",
+      "attacker": "root in a qube that has a virtio-mmio device (preview only)",
+      "gain": "stops its own device; no effect on other qubes by itself; no memory corruption",
+      "class": "robustness bug, not a security issue by itself",
+      "recommendation": "DO_NOT_SEND now; re-check at preview announcement",
+      "low_priority_tag": true
+    },
+    {
+      "id": 3,
+      "kit": "kits/B-cross-guest-add-remove",
+      "claim": "cross-guest effects through XenFrontend.guests",
+      "verdict": "REAL",
+      "tier": "harness",
+      "sub": [
+        {"case": "guests held across guest-paced wait_state", "verdict": "REAL", "result": "add and remove for other guests blocked 25 s while the guest wrote every 3 s; released 10 s after it stopped", "needs": "one device; guest holds its frontend in Initialising during setup"},
+        {"case": "xec/xfm lock order", "verdict": "REAL", "result": "forced interleaving: deadlock every run; free-running: 3 of 6 runs (attempts 37, 5, 1 of 40)", "needs": "two devices in one guest"},
+        {"case": "poison reaches guests", "verdict": "REAL", "result": "add of second device panics at src/mmio.rs:113 with guests held; later add panics at src/frontend.rs:68, remove at src/frontend.rs:77", "needs": "two devices in one guest plus a panic from claim 2"}
+      ],
+      "effect": "device add and remove stop for every guest until the daemon restarts (case 1: until the guest stops); connected devices kept working in every test",
+      "attacker": "root in a qube that has a virtio-mmio device (preview only)",
+      "gain": "availability of virtio device setup/teardown for other qubes; nothing beyond availability",
+      "class": "cross-qube denial of service on an unreleased feature",
+      "recommendation": "DO_NOT_SEND now; first to send once the preview and kernel patches are public, after a run on real Xen",
+      "low_priority_tag": true
+    }
+  ],
+  "affected_setup": {
+    "where_frontend_runs": "dom0 (README provisioning script uses /local/domain/0/backend/virtio-mmio; the developer mentions a GPU domain as a later option on qubes-issues#8552)",
+    "who_drives_mmio": "the qube's kernel; root in the qube can load a module",
+    "users_affected_today": "none; not in Qubes OS 4.3, needs unpublished kernel patches"
+  },
+  "upstream_form": {
+    "tracking_issue": "none for this daemon; QubesOS/qubes-issues#8552 is the GPU acceleration meta-issue where the developer discusses the design",
+    "repo_issues": "disabled on QubesOS/qubes-vhost-frontend, so QubesOS/qubes-issues is the tracker",
+    "duplicates": "none found (qubes-issues open and closed searched for virtio-gpu, vhost-frontend, vhost-user, virtgpu, virtio-mmio)",
+    "recommended": "hold; do not post now",
+    "when": "when the technical preview or its kernel patches are published: re-run the harness on the current head, reproduce on real Xen, then file B (and A only if still present) as separate qubes-issues tickets in the official template",
+    "if_sent_anyway": "B alone, as one ticket; not a comment on #8552",
+    "prs": "none"
+  },
+  "priority_review": {"model": "ai-gateway/gemini/gemini-4-carbon (direct Google)", "scope": "facts file only, no code access", "result": {"A": "low, robustness bug, later", "B": "low, cross-guest DoS, later", "C": "not at all", "form": "nothing now", "low_priority_tag": {"A": true, "B": true}}, "file": "priority-review-gemini.md"},
+  "prose": {"model": "ai-gateway-anthropic/anthropic/claude-opus-5-5", "files": ["kits/A-guest-mmio-panics/issue.md", "kits/B-cross-guest-add-remove/issue.md", "kits/C-device-evtchn-unbound/optional-note.md"], "hand_edits": "A trimmed to 2,197 bytes; one qualifier added in A's summary and one in B's case 2"},
+  "posted": "nothing"
+}

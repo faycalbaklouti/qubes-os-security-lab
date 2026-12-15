@@ -1,0 +1,85 @@
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index ff39dc71..e8300b1f 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -40,6 +40,8 @@ CHECK_PERIOD_S = 3
+ CHECK_MB_S = 100
+ MIN_TOTAL_MEMORY_TRANSFER = 150 * 1024 * 1024
+ MIN_MEM_CHANGE_WHEN_UNDER_PREF = 15 * 1024 * 1024
++#: minimum time between two balances that only move surplus memory
++SURPLUS_BALANCE_INTERVAL_S = 5
+ #: number of loop iterations for CHECK_PERIOD_S seconds
+ CHECK_PERIOD = max(1, int((CHECK_PERIOD_S + 0.0) / BALLOON_DELAY))
+ #: number of free memory bytes expected to get during CHECK_PERIOD_S
+@@ -57,6 +59,8 @@ class SystemState:
+         self.xc: xen.lowlevel.xc.xc = None
+         self.xs: xen.lowlevel.xs.xs = None
+         self.all_phys_mem: int = 0
++        #: time.monotonic() of the last applied balance, 0.0 if there is none
++        self.last_balance: float = 0.0
+ 
+     def init(self) -> None:
+         self.xc = xen.lowlevel.xc.xc()
+@@ -84,6 +88,8 @@ class SystemState:
+     def del_domain(self, domid) -> None:
+         self.log.debug("del_domain(domid={!r})".format(domid))
+         self.dom_dict.pop(domid)
++        # give its memory to the other domains without waiting
++        self.last_balance = 0.0
+ 
+     def get_free_xen_mem(self) -> int:
+         xen_free = int(
+@@ -405,6 +411,7 @@ class SystemState:
+         )
+ 
+         total_mem_transfer = 0
++        surplus_only = True
+ 
+         # If xenfree to low, return immediately.
+         if XEN_FREE_MEM_LEFT - xenfree > MIN_MEM_CHANGE_WHEN_UNDER_PREF:
+@@ -425,6 +432,23 @@ class SystemState:
+                     "dom {} is below pref, allowing balance".format(domid)
+                 )
+                 return True
++            # a domain below its preferred memory gets more, or a domain
++            # loses all its surplus: memory is short
++            if (mem_change > 0 and last_target < pref) or (
++                mem_change < 0 and memset <= pref
++            ):
++                surplus_only = False
++
++        # Every meminfo update changes each domain's share. Don't move
++        # surplus back and forth on every one.
++        if (
++            surplus_only
++            and self.last_balance
++            and time.monotonic() - self.last_balance
++            < SURPLUS_BALANCE_INTERVAL_S
++        ):
++            self.log.debug("surplus was balanced recently, returning")
++            return False
+ 
+         ret = (
+             total_mem_transfer + abs(xenfree - XEN_FREE_MEM_LEFT)
+@@ -500,7 +524,10 @@ class SystemState:
+             xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+         )
+         if not self.is_balance_req_significant(memset_reqs, xenfree):
++            self.write_avail_mem(xenfree)
+             return
++        if memset_reqs:
++            self.last_balance = time.monotonic()
+ 
+         self.print_stats(xenfree, memset_reqs)
+ 
+@@ -547,7 +574,9 @@ class SystemState:
+                 continue
+             self.mem_set(domid, mem)
+ 
+-        xenfree = self.get_free_xen_mem()
++        self.write_avail_mem(self.get_free_xen_mem())
++
++    def write_avail_mem(self, xenfree) -> None:
+         mem_dict = qubes.qmemman.algo.mem_info(
+             xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+         )

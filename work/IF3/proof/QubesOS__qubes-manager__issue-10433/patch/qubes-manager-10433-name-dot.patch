@@ -1,0 +1,100 @@
+From 22379863f46e4d954833424d42fe3b57f62bd2d0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:06:07 +0000
+Subject: [PATCH] Accept dots in the clone name and search fields
+
+Qube names may contain dots, but the name field of the clone dialog
+and the Qube Manager search box only accept letters, digits, "_" and
+"-". When the source qube's name has a dot, the suggested name of the
+clone (for example "my.vm-clone-1") is already invalid, so the dialog
+refuses any edit that keeps the dot, and typing a dot in the search
+box does nothing.
+
+Add "." to both validators.
+
+Fixes QubesOS/qubes-issues#10433
+---
+ qubesmanager/clone_vm.py                |  2 +-
+ qubesmanager/qube_manager.py            |  2 +-
+ qubesmanager/tests/test_clone_vm.py     | 16 ++++++++++++++++
+ qubesmanager/tests/test_qube_manager.py |  7 +++++++
+ 4 files changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/qubesmanager/clone_vm.py b/qubesmanager/clone_vm.py
+index ffbf724..960cea9 100644
+--- a/qubesmanager/clone_vm.py
++++ b/qubesmanager/clone_vm.py
+@@ -80,7 +80,7 @@ class CloneVMDlg(QtWidgets.QDialog, Ui_CloneVMDlg):
+ 
+         self.name.setValidator(QtGui.QRegularExpressionValidator(
+             QtCore.QRegularExpression(
+-                "[a-zA-Z0-9_-]*",
++                "[a-zA-Z0-9_.-]*",
+                 QtCore.QRegularExpression.PatternOption.CaseInsensitiveOption),
+             None))
+         self.name.selectAll()
+diff --git a/qubesmanager/qube_manager.py b/qubesmanager/qube_manager.py
+index 37ee81a..256f6cc 100644
+--- a/qubesmanager/qube_manager.py
++++ b/qubesmanager/qube_manager.py
+@@ -865,7 +865,7 @@ class VmManagerWindow(ui_qubemanager.Ui_VmManagerWindow, QMainWindow):
+         self.searchbox = SearchBox()
+         self.searchbox.setValidator(QRegularExpressionValidator(
+             QRegularExpression(
+-                "[a-zA-Z0-9_-]*",
++                "[a-zA-Z0-9_.-]*",
+                 QRegularExpression.PatternOption.CaseInsensitiveOption),
+             None))
+         self.searchbox.textChanged.connect(self.do_search)
+diff --git a/qubesmanager/tests/test_clone_vm.py b/qubesmanager/tests/test_clone_vm.py
+index b094fa9..7978c0b 100644
+--- a/qubesmanager/tests/test_clone_vm.py
++++ b/qubesmanager/tests/test_clone_vm.py
+@@ -21,6 +21,7 @@
+ from unittest import mock
+ import pytest
+ 
++from qubesadmin.tests.mock_app import MockQube
+ from qubesmanager import clone_vm
+ 
+ # empty entry means the cloneVM dialog was called without specifying source VM
+@@ -208,3 +209,18 @@ def test_07_launch_settings(mock_subprocess, _mock_info, _mock_progress,
+         clone_dlg.buttonBox.StandardButton.Ok).click()
+ 
+     mock_subprocess(['qubes-vm-settings', "clone-test"])
++
++
++def test_08_edit_name_with_dot(qapp, test_qubes_app, qtbot):
++    # qube names may contain dots, so the suggested clone name can too
++    test_qubes_app._qubes["test.dot"] = MockQube(
++        name="test.dot", qapp=test_qubes_app, template="fedora-36")
++    test_qubes_app.update_vm_calls()
++    clone_dlg = clone_vm.CloneVMDlg(
++        qapp, test_qubes_app, src_vm=test_qubes_app.domains["test.dot"])
++    assert clone_dlg.name.text() == 'test.dot-clone-1'
++
++    clone_dlg.name.end(False)
++    qtbot.keyClicks(clone_dlg.name, '0')
++
++    assert clone_dlg.name.text() == 'test.dot-clone-10'
+diff --git a/qubesmanager/tests/test_qube_manager.py b/qubesmanager/tests/test_qube_manager.py
+index 1026444..ffcc3ae 100644
+--- a/qubesmanager/tests/test_qube_manager.py
++++ b/qubesmanager/tests/test_qube_manager.py
+@@ -741,6 +741,13 @@ def test_236_clear_searchbox(qubes_manager, qtbot):
+     assert expected_number == actual_number
+ 
+ 
++def test_237_searchbox_dot(qubes_manager, qtbot):
++    # qube names may contain dots
++    qtbot.keyClicks(qubes_manager.searchbox, 'sys.')
++
++    assert qubes_manager.searchbox.text() == 'sys.'
++
++
+ ### Test right click menus - template and netvm
+ 
+ 
+-- 
+2.43.0
+

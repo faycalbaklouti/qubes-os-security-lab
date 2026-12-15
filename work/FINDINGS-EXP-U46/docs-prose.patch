@@ -1,0 +1,929 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+new file mode 100644
+index 00000000..4bab40f4
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+@@ -0,0 +1,210 @@
++# openQA trigger API: symlinks in the repo archive of a pull request reach files of the openQA server
++
++Security grounds: the author of a pull request can make the openQA trigger API move files of the openQA server
++into a public directory, or publish symlinks to them, if they control the repo archive. The API does this when
++someone requests a test run for that pull request. The attacker needs no rights in the repository. They can probably
++control the repo archive that the CI pipeline of the pull request produces. In the three repositories checked,
++GitLab builds a pull request with the CI configuration that the pull request itself brings. No run tested that
++step. The boundary is the directory that the openQA server publishes for one build. Symlinks in the archive
++point outside it, at other files of the server. The precondition is an `openQArun` comment on the pull request
++without the `PR_LABEL` parameter. With that parameter the API unpacks no archive. It refuses a malformed label,
++and it asks GitLab for a pipeline on `main` only if a GitLab trigger is configured. A deployment can limit whose
++comment the API acts on, and by default the code accepts it from any GitHub user.
++Both effects were shown on a private openQA instance: the API moved its own program files and a queued test
++command into a published build, and it published symlinks to files under `/etc`.
++
++Only people who run this trigger API need to act. They should run the checks under "Am I affected?" and use the
++workaround until the fix is in. Users of Qubes OS don't need to do anything. Nothing was shown that reaches an
++installed Qubes OS, so the finding is in folder `02`, outside the Qubes OS threat model.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`sec:low`). Only test infrastructure is affected, no real secret was read, and a deployment can limit who requests a run. Whether openqa.qubes-os.org sets the allow-list is not known. |
++| **Affected version** | Every revision of the trigger API in openqa-tests-qubesos since `500709b` (June 2024). Tested at `75ca7bdbab52`, upstream `main` on 14 December 2026. The older revisions were not tested. |
++| **How it was proven** | A real openQA instance in a container, with the API started as its unit file starts it, behind Apache and nginx. The same requests ran on `main`, with the fix, and with the fix reverted. GitHub and GitLab were local stand-ins. |
++| **Verified fix** | [One patch][patch], tested. The commit in the pull request has the same tree. |
++| **Upstream** | Pull request [QubesOS/openqa-tests-qubesos#70][pr70], opened on 14 December 2026 and without an answer on 15 December. Its text gives the precondition as a comment from an allow-listed user, the case where the deployment sets the list. |
++
++The runs, scripts and logs are in the [proof folder][proof].
++
++[patch]: ../../proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/0001-api-refuse-unexpected-symlinks-in-a-repo-artifact.patch
++[proof]: ../../proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md
++[pr70]: https://github.com/QubesOS/openqa-tests-qubesos/pull/70
++[check]: ../../proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
++[notes]: ../../docs/audits/exp-u46-2026-12-14.md
++
++## Impact
++
++The trigger API is the file `api/gitlab_api.py` of openqa-tests-qubesos, checked at commit
++`75ca7bdbab520b1d09b50c30da3a412c19de3ac1`. The API downloads the archive of a build and unpacks it with `unzip`
++into a new directory under `/var/lib/openqa/factory/repo/`. It does so in two places: when a CI job requests a
++run, and when an `openQArun` comment on a pull request does. Then the API moves everything in the `repo` folder
++of the archive one level up. `unzip` restores the symlinks that an archive stores. A commit of June 2024
++(`500709b`) brought `unzip` in, because the Python module that the API used before restores no symlinks. No
++later commit changed the two calls.
++
++On `main` this had three effects in the test:
++
++1. Server files move into a published build. If `repo` itself is a symlink to a directory, the API moves every
++   file of that directory into the build. This emptied the directory where the API keeps queued `openQArun`
++   commands, and the directory of the API itself. Apache and nginx then served the moved files. The API can
++   only move files out of a directory that its user can write and that is on the same file system as the
++   builds, because it uses `os.rename`.
++2. Server files become readable through symlinks. The API publishes any other symlink as it is. The test
++   archive held symlinks to two files in `/etc/openqa` and to `/etc` itself. nginx served `openqa.ini` and
++   `/etc/passwd` in both nginx setups of openQA. The file `database.ini` belongs to the openQA user and has
++   mode 0640. nginx served it only in the setup that passes `/assets` on to the web UI, and answered 403 in
++   the setup where nginx reads the files itself. Apache answered 403 for every symlink.
++3. A broken archive leaves a symlink behind. If `unzip` stops with an error after it restored a symlink, the
++   build directory stays. In the test nginx served the target of such a symlink.
++
++What limits it:
++
++- Only the openQA server is affected. The runs in the proof folder requested no file that holds a private key
++  or a password. Two earlier runs read test files with made-up credentials. No real credential was read.
++- Nobody opened a pull request to test the first step. Only public facts about three of the twelve repositories
++  back the claim that the author controls the archive. GitLab has no custom CI path for them, and a bot mirrors
++  each pull request to an unprotected branch.
++- The only requests to openqa.qubes-os.org were public reads: its job list, and the response headers of four
++  files in each of two builds. No request went to its trigger API. That server runs nginx and returns the Arch
++  database symlink of one build with the size of the target of that symlink, so it probably follows symlinks
++  inside a build. Which directories there share a file system with the builds is not known.
++
++## Am I affected?
++
++Only if you run the trigger API from openqa-tests-qubesos, the `gitlab-api` service. Run these checks as root
++on the openQA server.
++
++First, see who may request a run. This command prints the allow-list from the environment of the running
++service:
++
++```sh
++tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value gitlab-api)/environ | grep '^USER_ALLOWLIST='
++```
++
++If the command prints nothing, or nothing after the `=`, the service accepts an `openQArun` comment from any
++GitHub user, the author of the pull request included. The code checks who wrote the comment only when that list
++has a value. An error about `/proc/0/environ` means that no unit named `gitlab-api` is running.
++
++The statement about the code comes from reading it. I tried the command on a stand-in unit under systemd 255
++that loads an environment file the way the unit of the API does, and not on an openQA server. There the command
++printed nothing when the line was commented out or the file was missing, and a changed file showed only after a
++restart. The script and its output are in a [proof folder of their own][check].
++
++Second, look at the code that runs:
++
++```sh
++grep -c "'unzip'" /var/lib/openqa/tests/qubesos/api/gitlab_api.py
++```
++
++At the checked commit this prints `2`: the file calls `unzip` at the two places described above, and the
++deployment has the bug. With the patch it prints `0`. A `0` alone doesn't prove that the fix is in, because
++versions from before June 2024 don't call `unzip` either. The function check under "Verify the fix" tests the
++unpack code in the file. It doesn't test the running service, which loads the file when it starts.
++
++Third, look for traces of an earlier use. The second command runs git as the owner of the checkout, `geekotest`
++in the setup notes of the repository, because git refuses to work in a repository that another user owns:
++
++```sh
++find /var/lib/openqa/factory/repo -type l -printf '%P -> %l\n' | sort
++runuser -u geekotest -- git -C /var/lib/openqa/tests/qubesos status --short --untracked-files=no
++```
++
++The six real archives that were checked hold no symlink other than these two, which `repo-add` creates in
++builds that carry Arch packages. The build name comes from the test instance, so it differs on a server:
++
++```text
++202612141904-devel/vm/archlinux/pkgs/qubes-test.db -> qubes-test.db.tar.gz
++202612141904-devel/vm/archlinux/pkgs/qubes-test.files -> qubes-test.files.tar.gz
++```
++
++Look into any other line of the first command, above all a link named `repo`, or a target that is absolute or
++climbs out with `..`. The second command lists files that are gone from the checkout of the API. In the test it
++printed this after the API had moved its own files:
++
++```text
++ D api/gitlab-api.ini
++ D api/gitlab-api.service
++ D api/gitlab_api.py
++```
++
++## Workaround
++
++No setting turns the unpacking off. Until the fix is deployed, do this:
++
++1. Limit who may request a run. Put a line such as `USER_ALLOWLIST=login-one login-two` into
++   `/etc/default/gitlab-api`, with the GitHub logins that may request a run, separated by spaces. Then restart
++   the service and run the first check again.
++2. Then don't request a run for a pull request whose author you don't trust. Reading the pull request first is
++   not enough. The API takes the archive of the newest commit when the command runs, and it reads the pull
++   request again for a command that waited for the build. So a push after the review changes what the API
++   unpacks. This follows from the code and was not run.
++
++Or apply the patch now. Save the [patch file][patch] on the server, for example as
++`/tmp/repo-artifact-symlinks.patch`. Apply it as the user that owns the checkout, which is `geekotest` in the
++setup notes of the repository. Then restart the service as root, because uwsgi loads the file when it starts:
++
++```sh
++runuser -u geekotest -- git -C /var/lib/openqa/tests/qubesos apply /tmp/repo-artifact-symlinks.patch
++systemctl restart gitlab-api
++```
++
++The patch stops new cases. It doesn't put moved files back, and it doesn't remove symlinks that are already
++published.
++
++Don't rely on a web server that doesn't follow symlinks. Apache didn't follow them in the test, so it kept the
++targets unreadable. But such a server doesn't stop the move of files, and it also refuses the Arch database
++symlink, which the Arch update test downloads.
++
++## Verify the fix
++
++The function check of the proof folder tells whether the deployed file has the fix. Copy the folder
++`function-check/` of the [proof folder][proof] to the server, for example to `/tmp/function-check/`. Start the
++check as root. `runuser` then runs it as the user `nobody`. It needs `unzip` and the Python that runs the API,
++because the API file needs Python 3.12:
++
++```sh
++runuser -u nobody -- python3.12 -W ignore /tmp/function-check/unpack_check.py \
++    /var/lib/openqa/tests/qubesos/api/gitlab_api.py > /tmp/unpack-check.jsonl
++```
++
++The check loads the unpack function from the file you name and runs it on 53 test archives in temporary
++directories. It replaces only the download. So it exercises that function and not the running service, and it
++doesn't touch the builds. One JSON line per archive goes to the output file, and the summary goes to the
++terminal. With the fix the summary is `53 archives, 0 not as expected with the patched code`. On a file without
++the fix the check stops with `AssertionError: unpack_repo_artifact() not found in` and the name of the file.
++The table in the proof folder has 59 archives, because that run also got six real archives.
++
++On 14 December 2026 I ran the search for `unzip`, the patch command and the function check as written here,
++against a copy of the checkout at `75ca7bdb` with another owner and path. That was on Ubuntu 24.04 with Python
++3.12.3 and UnZip 6.00. The symlink listing and the `git status` call come from the logs of the test instance,
++where git ran as root with an exception for checkouts of other users. On 15 December I ran the `git status` call
++as written here on a test checkout that another user owns, with git 2.43. It listed the deleted file, and as root
++git stopped with `detected dubious ownership`. I ran nothing on an openQA server, and I did not run the restart.
++
++## Fix state
++
++The patch unpacks with the `zipfile` module of Python, which creates no symlinks, into a temporary directory
++next to the builds. Then it re-creates a symlink only if the symlink points to a regular file in the same
++directory, the kind that `repo-add` makes. It refuses an archive with any other symlink. The patch adds 47 lines
++and removes 26 in `api/gitlab_api.py`.
++
++On the test instance the patched API answered HTTP 500 to each crafted archive. It moved and published nothing,
++left no build directory behind and scheduled no job. It published three real archives as on `main`, with the
++same content hashes, and scheduled one job for each. With the fix reverted, every request gave the
++result of `main` again. The fix changes a few other things, for example published files now get their modes
++from the umask of the service. The [proof folder][proof] lists them. Like `main`, the patched code sets no
++limit on the size of what an archive unpacks to.
++
++Two earlier fixes were dropped before the pull request, and the [audit notes][notes] describe them.
++
++## What was not tested
++
++- No pull request was opened and no GitLab pipeline was started. The archives came from a local stand-in.
++- No request went to the trigger API on openqa.qubes-os.org.
++- No worker was attached to the test instance, so the scheduled jobs did not run.
++- Kernel samepage merging was on where the test instance ran. No result depends on timing or memory.
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Gemini 4 Neon, independent review by Claude Opus 5.5, patch and its verification runs by Claude Fable 5.2, review of the patch by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, review of this text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2 and Claude Fable 5.1, corrections by Claude Opus 5.5. Claude Fable 5.2 declined the verification of the finding after reading the files.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u46-2026-12-14.md b/docs/audits/exp-u46-2026-12-14.md
+new file mode 100644
+index 00000000..48d53683
+--- /dev/null
++++ b/docs/audits/exp-u46-2026-12-14.md
+@@ -0,0 +1,197 @@
++# Audit notes: qubes-builderv2 job graph and caches, and the CI path into openQA (14 December 2026)
++
++This audit found no new way in which one job of qubes-builderv2 can change what a later, different job trusts. It
++covered the caches of the builder, its job graph, and the CI that feeds openQA. One security issue was
++demonstrated in the openQA trigger API, which unpacks the build archive of a pull request on the openQA server.
++Two hardening issues in the builder have no demonstrated security impact, and one lead was refuted.
++
++## What was audited
++
++All five repositories belong to the QubesOS organisation on GitHub.
++
++- qubes-builderv2 at `12fc331b832e` (1 December 2026): executors, job graph, caches, fetch, list-deps and
++  cleanup.
++- qubes-builderv2-github at `4d5630ed3c3c` (6 November 2026): the build trigger service.
++- qubes-continuous-integration at `47b178b862fb` (26 November 2026): pipeline templates and scripts.
++- openqa-tests-qubesos at `75ca7bdbab52` (11 December 2026): the trigger API, `api/gitlab_api.py`.
++- qubes-linux-utils at `a760ba7cd959` (29 November 2026): the file-copy validator.
++
++## How
++
++- Everything below was read in the code at these commits.
++- The two builder issues were checked with unit-level calls on the unchanged code, in the CI container of the
++  project and again on a second machine.
++- The openQA finding was first seen in a test harness. Two later runs reproduced it on a real openQA instance
++  in a container: one behind Apache, and one with the API started as its unit file starts it, behind Apache and
++  nginx.
++- The copy-out lead was run on a bare-metal Qubes OS 4.3 host with kernel samepage merging off.
++- Nothing was fuzzed.
++
++## Findings
++
++| Finding | Verdict, kind and where it went |
++|---|---|
++| 1. openQA trigger API: symlinks in the repo archive of a pull request reach files of the openQA server | Confirmed on a real openQA instance, `sec:low`. [Advisory 75][adv]. The fix is in pull request [#70][pr70] for openqa-tests-qubesos, open since 14 December 2026. |
++| 2. `qb list-deps` accepts dependency names that look like options or URLs | Confirmed, no security impact shown, `bug:low`. This tracker only: [proof][p2]. |
++| 3. A `.qubesbuilder` file may name files by absolute path | Confirmed, no security impact shown, `bug:low`. This tracker only: [proof][p3]. |
++| 4. Lead: a symlink could escape during copy-out with pull request [#274][pr274] for the builder | Refuted. [Proof][p4]. |
++
++Findings 2 and 3 stay in this tracker. Nobody has reported either as a practical problem, and no security
++impact was shown for them.
++
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++[p2]: ../../proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
++[p3]: ../../proofs/QubesOS__qubes-builderv2__qubesbuilder-absolute-paths/README.md
++[p4]: ../../proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md
++[pr274]: https://github.com/QubesOS/qubes-builderv2/pull/274
++[pr70]: https://github.com/QubesOS/openqa-tests-qubesos/pull/70
++[runs]: ../../proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md
++[adv63]: ../../advisories/02-outside-threat-model-worth-fixing/63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md
++[patches]: ../../patches/verified/final-completion-20261212/README.md
++
++## What later checks changed in finding 1
++
++A second pass repeated the first one on a real openQA instance. An independent review checked both, and the fix
++in pull request #70 was then written from scratch and tested in its own runs. These earlier statements and fixes
++changed:
++
++| Earlier statement or fix | Outcome |
++|---|---|
++| Finding 1 is shown in a harness, and what a real server exposes is open | Replaced. On a real openQA instance the API moved the files of three directories into a build, and Apache served them. |
++| The first fix refuses every symlink it finds after `unzip` | Rejected. It refuses the real archive of qubes-core-qrexec, which holds two symlinks of an Arch repository. And if `unzip` fails after it wrote a symlink, the check never runs and the symlink stays published. |
++| The second fix, with `zipfile` and a staging directory, is the one to send | Replaced. It passed the recorded cases and an independent review, but the patch in pull request #70 was written from scratch and is smaller. |
++| File symlinks expose the database settings of openQA | Narrowed, then shown. In the second pass Apache refused the database symlink, and only the web UI daemon on the server itself served the file. The later run added nginx, which served it in one of its two setups. |
++| A moved `client.conf` shows that an API key leaks | Not claimed. The test had put that file there with a made-up key, and Apache served it after the move. A harness run read a made-up key too. No real credential was read in any run. |
++
++The runs behind these rows are in the [folder with the earlier runs][runs] and in the proof folder of the
++advisory.
++
++## Finding 2: `qb list-deps` accepts names that look like options or URLs
++
++`qb list-deps update` writes the build dependencies that components declare into the package list of a chroot
++cache. `init-cache` later hands that list to the package tool of each distribution. The check on each name lets
++an option such as `--nogpgcheck` through, and a URL too.
++
++No security impact is claimed. A maintainer has to run the command and keep the result, and no run showed what
++a package tool does with such a name.
++
++A patch was tried. It refuses those names, and all 51 tests of `tests/test_cli_list_deps.py` passed with it.
++But it does so by removing the colon from names, so it also refuses `python3:any`, a normal Debian build
++dependency. A replacement has to tell such a qualifier from a URL and from an option-like name. None was
++written or tested. The check, the patch and its test log are in the [proof folder][p2].
++
++## Finding 3: `.qubesbuilder` may name files by absolute path
++
++The builder refuses a `.qubesbuilder` file that contains `..`, but it accepts absolute paths in it. The fetch
++stage joins such a path to a directory of the host, and the absolute path wins. In the code, the fetch stage
++then copies a key file named this way from the host into the fetch cage. On a forced fetch it removes an
++archive whose name was given this way. Only the parsing and the path building were run, so the copy and the
++removal are not shown.
++
++No security impact is claimed. By default the builder accepts the source of a component only with a valid
++signature on a tag, so the file has to come from someone who controls a signed component source. No patch was
++written. Details are in the [proof folder][p3].
++
++## Finding 4, refuted: no symlink escape through the staging rename
++
++Pull request #274 for the builder came out of this audit project earlier. With it the builder unpacks what a
++build disposable sends into a temporary directory and then renames the requested entry into place. The lead was
++that a symlink could be valid in the temporary directory and point at another component after the rename.
++
++The validator of the unpacker rules that out: a top-level entry cannot be a symlink, and a symlink cannot reach
++above its own top-level entry. So every link that the unpacker accepts stays inside the entry that the builder
++renames. The test of the validator passes at the audited commit. A run on a Qubes host showed the stock sender
++refusing three such links, and a hostile sender was not run. The [proof folder][p4] has both.
++
++## Other paths read in the code
++
++No new security issue was found on the paths below. They were read at the audited commits and not run, unless a run
++is named. Each item says what the code does.
++
++### Builder: caches
++
++- Cages get their input by copy and return files only through copy-out. Containers use the `cp` command of
++  podman or docker, qubes use the Qubes file-copy tools, and the Windows SSH executor uses `scp`.
++- No executor mounts `artifacts/` into a cage. The only mount of the container executor is `/dev/loop-control`.
++- Copy-out itself has one known gap, which #274 fixes: a compromised disposable of one component can write into
++  the directories of other components.
++- `init-cache` cages write the chroot caches, from the package list in `builder.yml` and not from component
++  content. Among the stage plugins only the `init-cache` ones copy files out into `cache/chroot/`. The build
++  stages for RPM, Debian and Arch copy from it, and so does the prep stage for RPM. Finding 2 is the one path
++  from component content into the package list.
++- The RPM, Debian and Arch plugins keep an existing chroot cache while the package list and the
++  `install-packages` flag are unchanged and nobody forces a new one. The Windows plugin creates no chroot. The
++  stages that read the cache copy it into their cage and use it without a check.
++- A file downloaded by URL reaches `distfiles/` only after the host checked its checksum or signature. A git
++  archive is verified inside the fetch cage. The fetch stage does not download a file again that is already
++  there, unless a fetch is forced.
++- Build cages of other components use the local repository of the builder without signature checks
++  (`gpgcheck=0`, `[trusted=yes]`). Packages reach it only from the build and sign stages of the same builder.
++- The template cache of the installer is not checked on read either. [Advisory 63][adv63] covers that.
++
++### Builder: job graph and stages
++
++- The component, distribution and stage of a job come from objects that the builder creates from
++  `builder.yml`. A `.qubesbuilder` file cannot add a dependency on another job, because the builder reads
++  dependencies only from `builder.yml`. The same holds for the verification mode, the maintainer keys and the
++  executor.
++- A dependency cycle stops the run with an error. A job runs after the jobs it depends on, and among the jobs
++  that are ready the one with the earlier stage runs first.
++- A build stage skips a component when the hash of its source tree equals the hash recorded for the last
++  build. The hash is a SHA-512 over the tree without `.git` and without the paths that `.gitignore` matches.
++- In its default mode the fetch stage verifies a signed tag each time it fetches. `builder.yml` can lower that
++  for a component, to signed commits or to no check, and it can skip the fetch.
++- Before the publish stage publishes an RPM, it checks that the RPM is signed.
++
++### Builder: other code on the host
++
++- `qb cleanup` deletes below `artifacts/` only. Its `distfiles` command walks the directory of one component
++  and removes the files that `.qubesbuilder` no longer lists.
++- The fetch stage puts the Git URL and the tag of an extra source from `.qubesbuilder` into a shell command
++  without quoting. The command runs in the executor of the fetch stage, which is a cage unless the builder is
++  set up without one. So a `.qubesbuilder` file can run commands in the fetch cage of its own component. The
++  build of that component runs its code in a cage anyway, so this was not counted as a finding.
++- The Windows SSH executor reuses one machine and clears only its build directory between builds. A comment in
++  the code says so. The executor also ignores the exit status of `scp`, so it can miss a failed copy. No failed
++  copy was tried, and nothing was sent for it.
++
++### qubes-builderv2-github
++
++- `qubesbuilder.TriggerBuild` takes one argument and starts a build of the component it names. It accepts the
++  name only if it has at most 64 characters and no slash, dot or space.
++
++### qubes-continuous-integration
++
++- The `publish:repo` job archives only the `repo` folder and signs it with a key that the job generates.
++- The templates for R4.2, R4.3 and devel take their chroot caches from jobs on the `main` branch of
++  qubes-builderv2, not from pull request jobs.
++- The GitLab templates and the scripts they call name no project secret. The only token they use is the
++  per-job token of GitLab, which a job sends to the openQA trigger API. The API accepts the token only for jobs on its
++  branch allow-list. One script left from Travis CI, `scripts/gitlab-deploy`, reads a GitHub token, but no
++  template calls it.
++
++### openQA trigger API, apart from finding 1
++
++- By default the API accepts an `openQArun` comment from any GitHub user. A deployment has to set
++  `USER_ALLOWLIST` to change that. The advisory treats this as the precondition of finding 1.
++- Without the `PR_LABEL` parameter, the handler of the comment checks the version, test, machine and flavor
++  values against patterns. With it, the handler checks only the label, and a malformed label gets HTTP 400.
++  For a valid label it asks GitLab for a pipeline on `main` with up to 14 allow-listed variables, or answers
++  HTTP 404 when no GitLab trigger is configured. Whoever may request a run chooses these values.
++- The first check of the whole comment matches anything. That is already recorded with patch `03` in the
++  [patch set of 12 December][patches]. The row there says that only allow-listed members can trigger the
++  handler. This holds only where `USER_ALLOWLIST` has a value, which is not the default.
++
++## Not assessed
++
++- What the dedicated CI runners expose to the pipeline of a pull request, for example the runners tagged
++  `qubes-windows`. Their configuration is not in these repositories.
++- The trigger API on openqa.qubes-os.org. No request went to it. The only requests to that server were public
++  reads of its job list and of response headers.
++- A real `init-cache` with a bad dependency name, and a real fetch with an absolute path.
++- A hostile sender during copy-out.
++- The Windows executors were read and not run.
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Gemini 4 Neon, independent review of finding 1 by Claude Opus 5.5, re-runs of the checks and text by Claude Fable 5.2, text revised by Claude Fable 5.1 and Claude Opus 5.5, review of the text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Claude Fable 5.2 declined the verification step after reading the files. The first fix for finding 1 and the patch for finding 2 come from the finding step, and its record doesn't say which of the three models wrote them. The second fix for finding 1 is by Gemini 4 Neon. The patch in the advisory is by Claude Fable 5.2, reviewed by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md b/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md
+new file mode 100644
+index 00000000..c8be93c2
+--- /dev/null
++++ b/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md
+@@ -0,0 +1,148 @@
++# openqa-tests-qubesos: earlier runs of the audit and two fixes that were not sent
++
++The openQA trigger API has a symlink bug, and two fixes for it were dropped before anything was sent. The first
++fix refused a real archive and could still leave a symlink published. The second passed the recorded cases and
++was then replaced by a smaller patch. This folder holds the runs that show both, and the first two observations
++of the bug.
++
++To check the bug or the patch in pull request [#70][pr70], read
++[the main proof folder](../QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/README.md) instead. It has the
++newest run and complete scripts. [Advisory 75][adv] describes the bug.
++
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++[pr70]: https://github.com/QubesOS/openqa-tests-qubesos/pull/70
++
++## What the runs show
++
++All runs use openqa-tests-qubesos at `75ca7bdbab520b1d09b50c30da3a412c19de3ac1`, which was upstream `main`.
++
++### 1. Harness: the first observation
++
++There are two kinds of harness, and neither uses an openQA instance.
++
++`harness/harness.py` copies the unpack lines out of the API and runs them alone, with the real Info-ZIP
++`unzip`. Its output is `harness/stock-run.log`:
++
++- A symlink to a file ends up in the published directory, and the file can be read through it (`CASE A`).
++  The file is a test file with a made-up key.
++- An archive whose `repo` entry is a symlink to a directory empties that directory into the published
++  directory (`CASE B`).
++
++The other two scripts load the real API file and call one of its entry points. GitHub, GitLab and the openQA
++client are stand-ins.
++
++- `harness/stock-patch-reverted-run.log` has three passes through the pull request entry point: unchanged code,
++  the first fix, and the fix reverted. On the unchanged code both crafted archives are published. With the
++  first fix both get HTTP 400, and the benign archive is still published. With the fix reverted, the results of
++  the unchanged code come back.
++- `harness/run_test-run.log` has two passes through the CI entry point: unchanged code and the first fix. The
++  benign archive and the symlinked `repo` give the same results as above. This log has no reverted pass.
++
++### 2. A real openQA instance behind Apache
++
++`openqa-apache/openqa-e2e.log` is one run in an openSUSE Leap 15.6 container with openQA and Apache. A script
++imports the API file and calls its two entry points. openQA, its client, `unzip` and Apache are real.
++
++On `main` (log lines 10 to 57):
++
++- With a symlinked `repo`, the API moved the files of three directories of the openQA user into a build (lines
++  50 to 52). These were the state directory, the client configuration directory and the directory of the API.
++  Each directory was empty afterwards, and Apache served the moved files with HTTP 200.
++- Two symlinks to files in `/etc/openqa` were published (line 47). The log records requests for one of them,
++  the database settings: Apache answered 403, and the web UI daemon on port 9526 served the file.
++
++The test had put the files into those three directories. One of them is a `client.conf` with a made-up key,
++which Apache served after the move. The setup notes of the repository put that file in `/etc/openqa`, so this
++run says nothing about keys on a real server.
++
++### 3. The first fix, `b7290b44`
++
++The first fix keeps `unzip` and refuses an archive if `find` sees any symlink afterwards. Lines 58 to 88 of the
++log, the section `COMPARISON`, show two problems:
++
++- The fix refuses a real archive: the `publish:repo` archive of qubes-core-qrexec from GitLab job 18935130851.
++  It holds the two symlinks that `repo-add` creates for an Arch repository. The API answered 400 and scheduled
++  no job (line 77).
++- The check can be skipped. If the archive has a symlink and then an entry that `unzip` cannot write, `unzip`
++  exits with status 2 before the check runs. The symlink stays in the published directory (line 86).
++
++So this fix was withdrawn before anything was sent.
++
++### 4. The second fix, `f6e79b1d`
++
++The second fix checks every entry first, unpacks with the `zipfile` module of Python into a private directory
++and renames the result into place. In the same run it published both real archives and refused all 11 crafted
++archives with HTTP 400. Nothing outside the build changed (lines 89 to 119). With the fix reverted, the results
++of `main` came back (lines 120 to 167). The CI entry point gave the same picture in three passes (lines 168 to
++216).
++
++An independent review found this fix correct. It was not sent either. The patch in pull request #70 was
++written from scratch: it adds 47 lines instead of 97, and it accepts only the kind of symlink that real
++archives contain.
++
++## Setup
++
++- Harness: container image `registry.gitlab.com/qubesos/docker-images/qubesos-ci:latest` with Flask 3.1.3 and
++  Info-ZIP UnZip 6.00.
++- openQA run: openSUSE Leap 15.6 with openQA 5.1770752472, Apache 2.4.58, UnZip 6.00 and Python 3.12.13. The
++  first lines of the log give the full package versions.
++- Real archives in the openQA run: qubes-core-admin job 18945262303 and qubes-core-qrexec job 18935130851.
++- No result here depends on timing or memory. The logs don't record whether kernel samepage merging was on.
++
++## Run the harness again
++
++The scripts need `unzip` and Python 3.12 with Flask, PyJWT, python-dateutil and requests:
++
++```sh
++git clone https://github.com/QubesOS/openqa-tests-qubesos
++git -C openqa-tests-qubesos checkout 75ca7bdbab520b1d09b50c30da3a412c19de3ac1
++python3 harness/run_test_pr_harness.py openqa-tests-qubesos/api/gitlab_api.py dir-symlink
++```
++
++On `main` the script prints one JSON line. These are three of its fields, with `<tmp>` for a temporary
++directory:
++
++```text
++"http_status": 200
++"published": ["api-command-x", "repo -> <tmp>/db"]
++"internal_db_after": []
++```
++
++The other cases are `benign` and `file-symlink`. I ran all three again on 14 December 2026 on Ubuntu 24.04 with
++Python 3.12.3, Flask 3.0.2 and UnZip 6.00, on `main` and with the first fix applied. The output matched the
++logs here.
++
++Nobody kept the commands that set up the openQA container, so that run can't be repeated from this folder.
++The main proof folder has a complete set of scripts for the same kind of instance.
++
++## Not tested
++
++- No real GitHub or GitLab took part, and these runs sent nothing to openqa.qubes-os.org.
++- The openQA log doesn't record which user ran the script. The notes of the run say it was the openQA user
++  `geekotest` with group `www`.
++- The scheduled openQA jobs did not run.
++
++## Files
++
++- `harness/harness.py`, `harness/stock-run.log`: the copied unpack code alone, and its output.
++- `harness/run_test_pr_harness.py`, `harness/stock-patch-reverted-run.log`: the pull request entry point in
++  three passes.
++- `harness/run_test_harness.py`, `harness/run_test-run.log`: the CI entry point in two passes, and a Pyflakes
++  summary.
++- `harness/0001-api-refuse-symlinks-in-repo-artifact.patch`: the first fix. Don't use it.
++- `openqa-apache/openqa_full_e2e.py`, `openqa-apache/openqa-e2e.log`: the openQA run.
++- `openqa-apache/pyflakes-check.log`: Pyflakes on `main` and on the second fix, with the same single warning.
++- `openqa-apache/0001-api-unpack-repo-artifacts-safely-in-a-staging-direct.patch`: the second fix. Use the patch
++  in the main proof folder instead.
++
++Some names in the raw files were replaced, and three logs were renamed: two of the harness and the one of the
++openQA run. No other byte changed.
++
++- A lab host name became `lab host`.
++- The host name of the test container became `container`.
++- A label for the first fix became `first patch` in one line and `first-patch-b7290b44` in others.
++- The name of one test case became `unzip-error-leftover`.
++
++Models used: finding and first fix by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification and second fix by Gemini 4 Neon, independent review by Claude Opus 5.5, re-run of the harness and text by Claude Fable 5.2, text revised by Claude Fable 5.1 and Claude Opus 5.5, review of the text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. The record of the finding step doesn't say which of its three models wrote the first fix. Claude Fable 5.2 declined the verification step after reading the files.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md b/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
+new file mode 100644
+index 00000000..2cf85a1c
+--- /dev/null
++++ b/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
+@@ -0,0 +1,58 @@
++# openqa-tests-qubesos: the allow-list check of advisory 75 on a stand-in unit
++
++[Advisory 75][adv] reads the allow-list from the environment of the running trigger API in its first check under
++"Am I affected?". I ran that command in seven cases on a stand-in: a transient systemd unit that loads an
++environment file the way the unit of the trigger API does. No openQA server took part.
++
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++
++## What the log shows
++
++`allowlist-standin.log` is the output of `allowlist-standin.sh`. The unit under test runs a `sleep` command and
++loads an optional environment file, as the unit of the API loads `/etc/default/gitlab-api`. The command is the
++one in the advisory, with the unit name changed.
++
++These are the seven cases and what the command printed. The number at the end is the exit status of `grep`.
++
++1. The file holds `USER_ALLOWLIST=login-one login-two`: that line, 0.
++2. The file holds `USER_ALLOWLIST=`: that line, 0.
++3. The line is commented out: nothing, 1.
++4. There is no environment file: nothing, 1.
++5. A file with a value appears while the unit runs, and the unit is not restarted: nothing, 1.
++6. The unit is restarted: that value, 0.
++7. The unit is stopped: the shell error `cannot open /proc/0/environ`, 1.
++
++So a line in the file is not enough. The value shows only after the unit starts with the line in place, and
++an empty value shows as empty. The advisory says, from the code, that the API enforces the list only when
++the value is not empty. This run shows only what the command prints.
++
++## Setup
++
++Ubuntu 24.04 with systemd 255, run as root on 15 December 2026. The log starts with the date, the boot ID and
++the systemd version. Kernel samepage merging was on, and the result does not depend on timing or memory.
++
++## Run it again
++
++As root, on a machine with systemd:
++
++```sh
++sh allowlist-standin.sh
++```
++
++The script starts and stops a transient unit named `allowlist-standin`, writes `/run/allowlist-standin.env` and
++removes that file at the end.
++
++## Not tested
++
++- No openQA server and no uwsgi took part. The real unit starts uwsgi as its main process, and the command
++  reads the environment of that process.
++- Nothing here shows whether an `openQArun` comment is accepted or refused.
++
++## Files
++
++- `allowlist-standin.sh`: the script.
++- `allowlist-standin.log`: its output. No name was replaced.
++
++Models used: the need for this check was raised in review by Claude Opus 5.5, Gemini 4 Carbon and Gemini 4 Neon, script by Claude Fable 5.2, changed and run by Claude Fable 5.1, text by Claude Fable 5.1, corrections by Claude Opus 5.5, review of the text by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md b/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md
+new file mode 100644
+index 00000000..11ad7a03
+--- /dev/null
++++ b/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md
+@@ -0,0 +1,91 @@
++# qubes-builderv2: symlinks cannot leave their entry during copy-out (lead refuted)
++
++The lead was a gap in pull request
++[QubesOS/qubes-builderv2#274](https://github.com/QubesOS/qubes-builderv2/pull/274), which this audit project
++opened earlier. The lead did not hold. The receiving side of copy-out refuses a symlink that points outside its own
++top-level entry, so the rename that #274 adds cannot change where an accepted link points. That refusal is in
++the code and the test table of the validator. A run on a Qubes host showed only the stock sender refusing such
++links.
++
++## The lead
++
++With #274 the Qubes executor unpacks what a build disposable sends into an empty temporary directory and then
++renames the requested entry into its destination, for example `artifacts/sources/`. The unpacker checks symlinks
++while it writes into the temporary directory. The question was whether a symlink that is fine there could point
++at a sibling, such as the sources of another component, once the entry sits in the destination.
++
++## Why it does not work
++
++The receiving side is `qfile-unpacker` from qubes-linux-utils. It validates every symlink before it creates the
++link, and the test table of the validator states the rules. At `a760ba7cd959279a9644a47e62c958d10375d600`:
++
++```text
++278:        // Top level cannot be symlink
++279-        TEST("a", "b", 0, false),
++280-        TEST("a/b", "../a", 0, false),
++281-        TEST("a", "b", 0, false),
++282-        // Symbolic links cannot escape
++283-        TEST("a/b", "../a", 0, false),
++284-        TEST("a/b", "../a", 0, false),
++285-        TEST("a/b", "../a/b/c", 0, false),
++286-        TEST("a/b", "../a/b/c", 0, false),
++287-        TEST("a/b/c", "../../a", 0, false),
++288-        TEST("a/b/c", "../../a", 0, false),
++289-        TEST("a/b", "a", 0, true),
++290-        TEST("a/b/c", "../a", 0, true),
++```
++
++The last field says whether the link is allowed. A top-level entry cannot be a symlink, and a symlink below
++`a/` cannot reach above `a/`. Every link that passes stays inside the one entry that the builder renames, so
++the rename cannot make the link point at a sibling. The test builds and passes at that commit
++(`validator-test.log`, exit status 0).
++
++## The run on a Qubes host
++
++`qfile-copy-bare-metal.log` is a run on a bare-metal Qubes OS 4.3 host with kernel samepage merging off. A
++throwaway qube sent four test entries through `qfile-agent` to `qfile-unpacker`. The qube had `qubes-utils`
++4.3.19 and `qubes-core-agent` 4.3.48. The test followed the sequence of #274: unpack into a staging directory,
++rename the entry, read it through its final path. The log doesn't say whether the test used the code of #274 or
++its own commands.
++
++- `good/x`, a link to a file in the same directory: the sender accepted it (exit 0), and the file was readable
++  after the rename.
++- `evil1/x -> ../sibling/target`: the sender refused it (exit 1), and nothing was there after the rename.
++- `evil-top -> sibling`, a link at the top level: refused in the same way.
++- `evil2/x -> ../../sibling/target`: refused in the same way.
++
++In the three refused cases the sender stopped with `Link has been severed`, the unpacker ended with status 67,
++and no link was written. The qube was removed afterwards (`leftover_qubes=0`).
++
++## What this does not cover
++
++The sender in that run was the stock `qfile-agent`, which refuses such links itself. A hostile sender that
++skips this check was not run. For that case the conclusion rests on the validator of the receiver and on its
++test table above, not on the run.
++
++The script that produced `qfile-copy-bare-metal.log` was not kept, so nobody can repeat that run from this
++folder. The validator test can be repeated:
++
++```sh
++git clone https://github.com/QubesOS/qubes-linux-utils
++git -C qubes-linux-utils checkout a760ba7cd959279a9644a47e62c958d10375d600
++sh run-validator-test.sh qubes-linux-utils
++```
++
++The script needs `gcc`, `make` and the ICU development files. I ran it on 14 December 2026 on Ubuntu 24.04 with
++gcc 13.3.0. Kernel samepage merging was on there, and the result does not depend on timing or memory.
++
++## Files
++
++- `qfile-copy-bare-metal.log`: the run on the Qubes host.
++- `run-validator-test.sh`, `validator-test.log`: the test of the validator at the named commit.
++
++Two names were replaced in the log of the run. The host name now reads `bare-metal host 2`, and the test qube
++now reads `build-cage`. The log file was renamed. No other byte changed.
++
++The proof for #274 itself is in
++[`../QubesOS__qubes-builderv2__copy-out-isolation/`](../QubesOS__qubes-builderv2__copy-out-isolation/README.md).
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Gemini 4 Neon, run of the validator test and text by Claude Fable 5.2, corrections by Claude Opus 5.5, review of the text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Claude Fable 5.2 declined the verification step after reading the files.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+new file mode 100644
+index 00000000..bfdc8efc
+--- /dev/null
++++ b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+@@ -0,0 +1,98 @@
++# qubes-builderv2: `qb list-deps` accepts dependency names that look like options or URLs
++
++`qb list-deps` accepts some option-like names and URLs as build dependencies. The names go into the package list
++of a chroot cache. No security impact was shown. A maintainer has to run the command and keep its result, and no
++run showed what a package tool does with such a name. The finding is a hardening note, `bug:low`, and it stays
++in this tracker.
++
++## What happens
++
++Components declare their build dependencies in a spec file, in `debian/control` or in a `PKGBUILD`. The
++list-deps stage collects those names. `qb list-deps update builder.yml` then merges them into the
++`cache.<dist>.packages` list of that file.
++
++`init-cache` later hands the list to the package tool of each distribution: mock for RPM, apt-get or pbuilder
++for Debian, and mkarchroot for Arch. The `apt-get install --download-only` call has no `--` before the names.
++
++The function `is_safe_dep()` accepts a name alone, or a name, a comparison operator and a version. It refuses a
++name with a `..` path component or with a character outside its pattern, but it accepts file paths, which RPM
++spec files can list as build dependencies. The pattern allows a hyphen, a colon and a slash in any position. So
++the first five of these pass on the unchanged code at `12fc331b832e7384ceeba902a2af6978464857cc`:
++
++```text
++qubes-builderv2 12fc331b832e7384ceeba902a2af6978464857cc, Python 3.12.3
++is_safe_dep('--nogpgcheck') = True
++is_safe_dep('-oAPT::Get::AllowUnauthenticated') = True
++is_safe_dep('https://attacker.invalid/x-1-1.fc41.x86_64.rpm') = True
++is_safe_dep('python3:any') = True
++is_safe_dep('gcc >= 11') = True
++is_safe_dep('gcc; rm -rf /') = False
++is_safe_dep('../../etc/shadow') = False
++```
++
++That is `check_is_safe_dep.log`. The verification run of the audit gave the same answers for the six names it
++checked (`verification-check.log`).
++
++## The patch that was tried, and why it is not ready
++
++The patch requires a letter, a digit, `_` or `/` as the first character of a name, and it removes the colon
++from the allowed characters. With the patch the check refuses the three bad names (`first-patch.log`). In the
++run of the audit the three new test cases failed on the unchanged code, and all 51 tests of
++`tests/test_cli_list_deps.py` passed with the patch (`list-deps-tests.log`).
++
++But the patch also refuses `python3:any`:
++
++```text
++patch applied to the tree of 12fc331b832e7384ceeba902a2af6978464857cc
++is_safe_dep('--nogpgcheck') = False
++is_safe_dep('-oAPT::Get::AllowUnauthenticated') = False
++is_safe_dep('https://attacker.invalid/x-1-1.fc41.x86_64.rpm') = False
++is_safe_dep('python3:any') = False
++is_safe_dep('gcc >= 11') = True
++```
++
++`python3:any` is a normal Debian build dependency, and the Debian parser of the builder passes it on unchanged
++(`debian-qualifier.log`). The patch stops the URL only because it removes the colon. So a replacement has to
++tell a Debian qualifier from a URL and from an option-like name. No replacement was written or tested.
++
++## Run it again
++
++The scripts import modules of the builder, so they need a checkout of the builder and its Python dependencies.
++In a fresh virtual environment the five packages of the first command were enough:
++
++```sh
++python3 -m pip install click PyYAML pathspec packaging python-dateutil
++git clone https://github.com/QubesOS/qubes-builderv2
++git -C qubes-builderv2 checkout 12fc331b832e7384ceeba902a2af6978464857cc
++python3 check_is_safe_dep.py qubes-builderv2
++sh try-first-patch.sh qubes-builderv2 "$PWD/list-deps-safe-dep.patch"
++sh debian-qualifier.sh qubes-builderv2
++```
++
++I ran the scripts on 14 December 2026 on Ubuntu 24.04 with Python 3.12.3, and again in a fresh virtual
++environment with only those five packages. Kernel samepage merging was on there, and no result depends on
++timing or memory.
++
++## Not tested
++
++- No `init-cache` ran with such a name, so what a package tool does with it is not shown.
++- The tests of the project were not run again here. `list-deps-tests.log` is from the run of the audit in the
++  `qubesos-ci` container, and it covers that one test file.
++
++## Files
++
++- `check_is_safe_dep.py`, `check_is_safe_dep.log`: the check on the unchanged code.
++- `verification-check.log`: the same check from the verification run of the audit, its part for this finding.
++- `list-deps-safe-dep.patch`: the patch that was tried. Don't use it as it is.
++- `try-first-patch.sh`, `first-patch.log`: the check with that patch applied.
++- `list-deps-tests.log`: the tests of that one file without and with the patch.
++- `debian-qualifier.sh`, `debian-qualifier.log`: the Debian parser of the builder on a control file that names
++  a dependency with a qualifier.
++
++Two names in `verification-check.log` were replaced. A label with an internal name now reads `finding-2`, and
++the host name of the test container now reads `container`. The log covered two findings, and this file has the
++lines for this one. No other byte changed.
++
++Models used: finding and the tried patch by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Gemini 4 Neon, re-run of the checks and text by Claude Fable 5.2, corrections by Claude Opus 5.5, review of the text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. The record of the finding step doesn't say which of its three models wrote the patch. Claude Fable 5.2 declined the verification step after reading the files.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-builderv2__qubesbuilder-absolute-paths/README.md b/proofs/QubesOS__qubes-builderv2__qubesbuilder-absolute-paths/README.md
+new file mode 100644
+index 00000000..9d7e0ef8
+--- /dev/null
++++ b/proofs/QubesOS__qubes-builderv2__qubesbuilder-absolute-paths/README.md
+@@ -0,0 +1,85 @@
++# qubes-builderv2: `.qubesbuilder` may name files by absolute path
++
++A component can name files of the build host by absolute path in the file that tells the builder what to fetch.
++That file is `.qubesbuilder`: the builder refuses `..` in it and accepts absolute paths, and the fetch stage
++then uses such a name as a path on the host. No security impact was shown. The checks show how the builder
++resolves those names. They don't show a file being copied or removed. The finding is a hardening note,
++`bug:low`, and it stays in this tracker.
++
++## What happens
++
++`.qubesbuilder` tells the builder what to build and which extra files to fetch. The builder refuses the file if
++any string in it contains `..`. An absolute path passes, on `main` at
++`12fc331b832e7384ceeba902a2af6978464857cc`:
++
++```text
++qubes-builderv2 12fc331b832e7384ceeba902a2af6978464857cc, Python 3.12.3
++.qubesbuilder with pubkeys ../../etc/passwd: <redacted> (Invalid '.qubesbuilder': Forbidden pattern '..' found in '../../etc/passwd'.)
++.qubesbuilder with pubkeys /etc/passwd: <redacted>
++.qubesbuilder with git-basename /tmp/victim: accepted
++Path('/builder/sources/c') / '/etc/passwd' = /etc/passwd
++get_archive_name(git-basename /tmp/victim) = '/tmp/victim.tar.gz'
++Path('/builder/distfiles/c') / name = /tmp/victim.tar.gz
++```
++
++That is `check_absolute_paths.log`. The script loads each test file through the component class of the
++builder. The verification run of the audit gave the same answers with direct calls (`verification-check.log`).
++
++The last three lines matter because the fetch stage joins these names to a directory of the host, and joining
++an absolute path replaces the directory. Reading `qubesbuilder/plugins/fetch/__init__.py` at that commit:
++
++- `pubkeys` of a `git-url` entry: the fetch stage copies each key file from the host into the fetch cage. With
++  an absolute name, the source of that copy is the named host file.
++- The checksum and key files of a `url` entry: the fetch stage passes each path to `verify-file`, which runs on
++  the host.
++- `git-basename`: the fetch stage uses it unchecked in the name of an archive. With the `force-fetch` option
++  it removes an existing archive of that name first, so an absolute name points that removal at a `.tar.gz`
++  file elsewhere.
++
++These three uses were read, not run.
++
++## Why no security impact is claimed
++
++By default the builder accepts the source of a component only if a tag on the fetched commit is signed by a key
++that the builder trusts. So a `.qubesbuilder` file with such a path has to come from someone who controls a
++signed component source. No case was found where someone else controls that file. And no run showed the copy or
++the removal, or what a fetch cage can do with a copied file.
++
++A fix would check the names where they are used. A key or checksum file should be a relative path that stays
++inside the source directory of the component. `git-basename` should be a plain name without a path separator.
++No patch was written.
++
++## Run it again
++
++The script imports modules of the builder, so it needs a checkout of the builder and its Python dependencies.
++In a fresh virtual environment the five packages of the first command were enough:
++
++```sh
++python3 -m pip install click PyYAML pathspec packaging python-dateutil
++git clone https://github.com/QubesOS/qubes-builderv2
++git -C qubes-builderv2 checkout 12fc331b832e7384ceeba902a2af6978464857cc
++python3 check_absolute_paths.py qubes-builderv2
++```
++
++I ran it on 14 December 2026 on Ubuntu 24.04 with Python 3.12.3, and again in a fresh virtual environment with
++only those five packages. Kernel samepage merging was on there, and no result depends on timing or memory.
++
++## Not tested
++
++- The fetch stage did not run with such a file. So the log shows the path that the code would use, and not a
++  copy into the fetch cage or the removal of an archive.
++- Nothing was tried with a real build host or its keys.
++
++## Files
++
++- `check_absolute_paths.py`, `check_absolute_paths.log`: the check on the unchanged code.
++- `verification-check.log`: the same question from the verification run of the audit, its part for this
++  finding.
++
++Two names in `verification-check.log` were replaced. A label with an internal name now reads `finding-3`, and
++the host name of the test container now reads `container`. The log covered two findings, and this file has the
++lines for this one. No other byte changed.
++
++Models used: finding by Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, verification by Gemini 4 Neon, re-run of the check and text by Claude Fable 5.2, corrections by Claude Opus 5.5, review of the text by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon. Claude Fable 5.2 declined the verification step after reading the files.
++
++Written with AI assistance.

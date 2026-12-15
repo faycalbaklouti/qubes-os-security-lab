@@ -1,0 +1,72 @@
+# settings and helpers for the QubesOS/qubes-core-admin#1029 live runs (sourced, root in dom0 of lab A)
+. /root/completion-20261212/RESUBMIT-CODE-core-admin/lib.sh
+P=e2e-rcca
+A=$P-fwa; B=$P-fwb; HVM=$P-hvm; HVMPV=$P-hvmpv
+APVH=$P-apvh; BPV=$P-bpv; ZPVH=$P-zpvh
+NETPY=/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+declare -A IP
+hm() { date -u +%H:%M:%S; }
+
+header() {
+  echo "== $1 start $(ts) host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+  rpm -q qubes-core-dom0 xen-runtime xen-hvm-stubdom-linux libvirt-daemon-driver-libxl
+  echo "dom0 kernel $(uname -r); default_kernel for qubes $(qubes-prefs default_kernel)"
+  echo "installed net.py sha256 $(sha256sum $NETPY | cut -d' ' -f1): $(grep -c 'def check_emulated_nic_netvm_change' $NETPY) new check, $(grep -c 'emulated network card would stay' $NETPY) refusal message"
+}
+
+load_ips() { local q; for q in "$@"; do IP[$q]=$(qvm-prefs $q ip); done; }
+
+vifs() { xl network-list "$1" 2>/dev/null | awk 'NR>1{printf "backend-domid=%s state=%s  ", $2, $5}'; }
+
+netstate() {
+  echo "  $(hm) domids: sys-firewall=$(xl domid sys-firewall 2>/dev/null) $A=$(xl domid $A 2>/dev/null) $B=$(xl domid $B 2>/dev/null); default_netvm=$(qubes-prefs default_netvm)"
+  local q
+  for q in "$@"; do
+    printf '    %-16s netvm=%-14s ip=%-12s %-8s vif: %s\n' "$q" "$(qvm-prefs $q netvm)" "${IP[$q]}" "$(qvm-check -q --running $q 2>/dev/null && echo running || echo halted)" "$(vifs $q)"
+    if [ "$(qvm-prefs $q virt_mode)" = hvm ] && qvm-check -q --running $q 2>/dev/null; then
+      printf '    %-16s stubdomain vif: %s\n' "$q-dm" "$(vifs $q-dm)"
+    fi
+  done
+}
+
+step() { echo "### $(hm) $*"; eval "$@"; echo "    exit code $?"; }
+
+traffic() { qvm-run -q -u root "$1" '(setsid bash -c "while :; do echo test > /dev/udp/9.9.9.9/9999 2>/dev/null; sleep 1; done" </dev/null >/dev/null 2>&1 &)'; }
+
+curl_code() { qvm-run -p -u root "$1" 'curl -s -m 5 -o /dev/null -w "%{http_code}" http://1.1.1.1/' 2>/dev/null; }
+
+capture() {
+  local label=$1 secs=$2 n q pids=()
+  shift 2
+  for n in "$@"; do
+    timeout $((secs + 180)) qvm-run -p -u root $n "TZ=UTC timeout $secs tcpdump -nn -l -i any 'udp port 9999' 2>&1" > $L/cap-$label-$n.txt 2>&1 &
+    pids+=($!)
+  done
+  wait "${pids[@]}"
+  echo "  $(hm) capture $label: UDP packets arriving in each net qube during $secs s, by sending qube"
+  for n in "$@"; do
+    local line
+    line=$(printf '    in %-14s' "$n")
+    for q in $QUBES; do
+      line+=" ${q#$P-}=$(grep -cE " In +IP ${IP[$q]//./\\.}\.[0-9]+ > 9\.9\.9\.9\.9999" $L/cap-$label-$n.txt)"
+    done
+    echo "$line"
+  done
+}
+
+start_retry() {
+  local i
+  for i in 1 2 3; do
+    qvm-start "$1" && return 0
+    echo "  $(hm) start attempt $i of $1 failed, killing it and retrying"
+    qvm-kill "$1" 2>/dev/null
+    sleep 3
+  done
+  return 1
+}
+
+start_hvm() {
+  start_retry "$1" && echo "  $(hm) $1 started: domid $(xl domid $1), stubdomain $1-dm domid $(xl domid $1-dm)"
+  qvm-run -p -u root "$1" 'bash -s' < $D/guest-setup.sh 2>&1 | sed 's/^/    guest: /'
+  sleep 20
+}

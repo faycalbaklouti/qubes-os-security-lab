@@ -1,0 +1,79 @@
+only in orig: none
+only in work: ['logs/live/journal-traceback-2-after-patched.txt', 'logs/probe-revision.txt', 'logs/unit/full-suite-failure-reasons.txt']
+changed: ['README.md', 'backport-equivalence.txt', 'traces.md']
+
+== traces.md: 25 original lines changed or removed
+   -  Qube names are mapped as described in README.md. Each run's first output line (host, KSM state, Xen and kernel
+   -  versions) is left out here and is in the logs.
+   -  <details><summary>Before (qubes-core-dom0 4.3.53-1): the expired rule is still in the firewall qube's QubesDB and pings pass, 8 s and 10 minutes late
+   -  ```
+   -  # Qubes, all based on fedora-44-xfce: test-up provides network and answers the pings, test-fw is the
+   -  # firewall qube (netvm test-up), test-work and the disposable template test-dvm use test-fw as net qube.
+   -  # The complete script is logs/live/run.sh in the proof. Each run's first output line (host, Xen and kernel
+   -  # versions) is left out here and is in the proof's logs.
+   -  # checks, with their output below
+   -  # the same as A with expire=+40, checked 1, 5 and 10 minutes after the rule expired
+   -  <details><summary>After (4.3.53-1 with this commit): the rule leaves QubesDB at its expiry time and pings are dropped</summary>
+   -  ```
+   -  # same commands, after: rpm -Uvh qubes-core-dom0-4.3.53-1.pr999.fc41.noarch.rpm; systemctl restart qubesd
+   -  <details><summary>Regression checks, before and after: expiry without a restart, permanent rules, qube restart, removed qubes, a firewall.xml that ca
+   -  ```
+   -  ##### qubes-core-dom0 4.3.53-1
+   -  ##### 4.3.53-1 with this commit
+   -  <details><summary>Unit tests and lint: the new tests fail on main and pass with the commit; black, pylint and mypy are clean</summary>
+   -  ```
+   -  # Fedora 41 container, Python 3.13.9, pytest 8.3.4; tests run with the repository's ./run-tests as in CI
+   -  # "base" is main's firewall.py and vm/mix/net.py under this commit's tests; the other variants undo or alter one piece of the change
+   -  main 54618967: 14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 355.16s (0:05:55)   (50 FAILED/ERROR lines)
+   -  this commit: 14 failed, 1076 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 320.61s (0:05:20)   (50 FAILED/ERROR lines)
+   -  the failing tests are the same on both: yes (storage_reflink, storage_file and the pool tests of app.py need loop devices and btrfs, which the contai
+   -  # lint, as in .gitlab-ci.yml
+
+== backport-equivalence.txt: 4 original lines changed or removed
+   -  Built and tested live: 434fe072e932662154d4045b588f4cebc5211dba = the backport of the commit's earlier revision; it differs from the line above only 
+   -  The cherry-pick had two conflicts, both from neighbouring lines that differ on release4.3, resolved by keeping both sides:
+   -  The package that was tested live was built from 434fe072. After that run one test was removed from
+   -  qubes/tests/vm/mix/net.py, one was renamed and one comment was reworded. No other file changed:
+
+== README.md: 42 fenced lines, 17 found in the logs byte for byte, 2 comment lines, 23 other lines not in the logs:
+     84 qvm-firewall test-work reset
+     85 qvm-firewall test-work add action=accept proto=icmp expire=+100
+     86 qvm-firewall test-work add action=drop
+     87 qvm-firewall test-work del --rule-no 0
+     88 systemctl restart qubesd
+     91 qvm-firewall test-dvm reset
+     92 qvm-firewall test-dvm add action=accept proto=icmp expire=+150
+     93 qvm-firewall test-dvm add action=drop
+     94 qvm-firewall test-dvm del --rule-no 0
+     95 qvm-create -q -l red --property qrexec_timeout=300 --property memory=400 --property maxmem=400 \
+     96     -C DispVM -t test-dvm --property netvm=test-fw test-disp
+     97 qvm-start -q test-disp
+    103 qvm-firewall test-work list
+    104 qvm-run -q -p --no-gui -u root test-fw 'qubesdb-multiread /qubes-firewall/10.137.0.15/'
+    105 qvm-run -q -p --no-gui -u root test-work 'ping -c 3 -i 0.5 -W 1 10.137.0.11'
+    113 qvm-firewall test-disp list
+    114 qvm-run -q -p --no-gui -u root test-fw "qubesdb-multiread /qubes-firewall/$(qvm-prefs test-disp ip)/"
+    115 qvm-run -q -p --no-gui -u root test-disp 'ping -c 3 -i 0.5 -W 1 10.137.0.11'
+    152 commit     b9dea620aa5313c03e1ee24a959e08c4feabbf35
+    153            on main 54618967645f712a6cab3f412b29584d8a2a75d1
+    154 backport   e48622683f81e0fec49b26fc9d0b382fb9570b6b on v4.3.53
+    155 run live   qubes-core-dom0-4.3.53-1.pr999.fc41.noarch.rpm
+    156            built from 434fe072e932662154d4045b588f4cebc5211dba
+
+== traces.md: 363 fenced lines, 326 found in the logs byte for byte, 21 comment lines, 16 other lines not in the logs:
+     18 qvm-firewall test-work reset
+     19 qvm-firewall test-work add action=accept proto=icmp expire=+100
+     20 qvm-firewall test-work add action=drop
+     21 qvm-firewall test-work del --rule-no 0
+     22 systemctl restart qubesd
+     25 qvm-firewall test-dvm reset
+     26 qvm-firewall test-dvm add action=accept proto=icmp expire=+150
+     27 qvm-firewall test-dvm add action=drop
+     28 qvm-firewall test-dvm del --rule-no 0
+     29 qvm-create -q -l red --property qrexec_timeout=300 --property memory=400 --property maxmem=400 \
+     30     -C DispVM -t test-dvm --property netvm=test-fw test-disp
+     31 qvm-start -q test-disp
+     34 qvm-firewall <qube> list
+     35 qvm-run -q -p --no-gui -u root test-fw 'qubesdb-multiread /qubes-firewall/<ip of the qube>/'
+     36 qvm-run -q -p --no-gui -u root <qube> 'ping -c 3 -i 0.5 -W 1 10.137.0.11'    # an nft counter in test-fw counts what left it
+     37 qubesdb-multiread -d test-fw /qubes-firewall/<ip of the qube>/              # from dom0, every 0.2 s around the expiry

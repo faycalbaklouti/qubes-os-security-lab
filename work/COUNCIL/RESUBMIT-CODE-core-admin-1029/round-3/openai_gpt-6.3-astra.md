@@ -1,0 +1,1 @@
+I read this as an independent patch review - I'll check the diff and commit message against the supplied evidence and maintainer norms. I'll stop right away when each decision has a verdict in the requested format.

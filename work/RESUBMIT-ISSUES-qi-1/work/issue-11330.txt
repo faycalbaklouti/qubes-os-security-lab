@@ -1,0 +1,136 @@
+# https://github.com/QubesOS/qubes-issues/issues/11330
+TITLE: qubes-gui-daemon: parse_cmdline_prop() allocates 4 bytes per long on LP64 and aborts on empty comma tokens [bug:low]
+STATE: OPEN  created 2026-12-02T13:53:59Z  updated 2026-12-13T00:19:15Z
+LABELS: C: gui-virtualization | P: minor | needs diagnosis | affects-4.3
+LINKED: https://github.com/QubesOS/qubes-gui-daemon/pull/191 (OPEN) ; https://github.com/QubesOS/qubes-gui-daemon/pull/200 (OPEN)
+
+===== BODY =====
+### Qubes OS release
+
+Qubes OS 4.3.2 (`qubes-gui-daemon-4.3.18-1.fc41.x86_64`).
+
+### Brief summary
+
+Parsing `-p PROP=c:v1,v2,...` cardinal properties in `qubes-guid` overflows a heap buffer on 64-bit systems and aborts on empty comma tokens.
+
+In `gui-daemon/xside.c:parse_cmdline_prop()` (`lines 4584-4612`):
+1. **Heap buffer overflow (`line 4602`):** `malloc(nelements * 4)` allocates 4 bytes per element, then `value_c[i] = strtoul(...)` writes 8-byte `long` values (required by Xlib for format-32 `XChangeProperty`), overflowing the buffer by `4 * nelements` bytes on LP64.
+2. **`assert()` abort on empty tokens (`line 4606`):** `nelements` counts commas (`1 + count(',')`), whereas `strtok(value, ",")` skips consecutive, leading, or trailing commas (`c:1,,2`), tripping `assert(i == nelements)` (`SIGABRT`).
+
+### Steps to reproduce
+
+In `dom0`:
+```sh
+/usr/bin/qubes-guid -d 9999 -N test -c 0xcc0000   -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -p "_TEST=c:1,,2"
+```
+*(Under ASan, `-p "_TEST=c:1"` also reports `heap-buffer-overflow WRITE of size 8` in `parse_cmdline_prop`.)*
+
+### Expected behavior
+
+`parse_cmdline_prop()` allocates `nelements * sizeof(*value_c)` bytes and rejects empty or invalid cardinal tokens cleanly with an error message.
+
+### Actual behavior
+
+`qubes-guid` overflows `value_c` on LP64 and aborts with `Assertion 'i == nelements' failed` (`exit=134`) on empty tokens.
+
+### Additional information
+
+PR: https://github.com/QubesOS/qubes-gui-daemon/pull/191
+
+Observed in dom0 on Qubes OS 4.3.2 (nested KVM lab) with the stock setuid `qubes-guid` 4.3.18, run as `user`:
+
+```text
+PRE_11330A arg='_TEST_CARD=c:1,,2' exit_code=134
+qubes-guid: xside.c:4367: parse_cmdline_prop: Assertion `i == nelements' failed.
+Aborted (core dumped)
+```
+
+The patched binary (an earlier version of the PR) exits with `Invalid empty cardinal value in -p argument` (exit 1) for `c:1,,2`, `c:,1` and `c:1,`. The heap overflow shows only under ASan; in an ASan/UBSan build of the real sources on `main` and `release4.3`, `c:1` and `c:1,2,3,0x10` report `heap-buffer-overflow WRITE of size 8` before the fix and nothing after it.
+
+The clipboard and `vmside.c` window-flags problems once listed here are covered by QubesOS/qubes-gui-daemon#188 and QubesOS/qubes-gui-agent-linux#278 / #279.
+
+Full traces (verbatim; only lab host names removed):
+
+<details><summary>Sanitizer run: real qubes-guid sources on main and release4.3, before and after</summary>
+
+ASan/UBSan build of the real gui-daemon sources in a Fedora 41 container.
+
+```text
+=== 11330a (M2-01) REAL-SOURCE BUILD & ASAN/UBSAN VERIFICATION (Fedora 41) ===
+--- [main] Run verify_m2_01_real_source.py against /srv/qubes-lab/runs/wave2-userspace-c/out/11330a-qubes-gui-daemon-cmdline-prop-main.patch ---
+PRE TEST_PROP=c:1 exit=1: FAIL heap-buffer-overflow WRITE of size 8
+PRE TEST_PROP=c:1,2,3,0x10 exit=1: FAIL heap-buffer-overflow WRITE of size 8
+POST TEST_PROP=c:1 exit=0: PASS no sanitizer error
+POST TEST_PROP=c:1,2,3,0x10 exit=0: PASS no sanitizer error
+RESULT=PASS: real upstream parser fails before; actual patched parser passes after
+patching file gui-daemon/xside.c
+--- [main post] Build REAL qubes-guid with GCC -Wall -Wextra -Werror -fsanitize=address,undefined ---
+/srv/qubes-lab/runs/wave2-userspace-c/work/t11330a-main-qP1F/post/gui-daemon/qubes-guid: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=d9ef682063159970dde14cba3d015bd7836d3af6, for GNU/Linux 3.2.0, with debug_info, not stripped
+--- [main pre vs post] Empty-token assert(i == nelements) SIGABRT test on real xside.c ---
+empty_tok_pre: /srv/qubes-lab/runs/wave2-userspace-c/work/t11330a-main-qP1F/pre/gui-daemon/xside.c:4610: void parse_cmdline_prop(Ghandles *): Assertion `i == nelements' failed.
+bash: line 96:   279 Aborted                 $T/empty_tok_$stage "TEST_PROP=c:1,"
+[main pre TEST_PROP=c:1,] exit=134 (134=SIGABRT, 1=clean error exit)
+Invalid empty cardinal value in -p argument
+[main post TEST_PROP=c:1,] exit=1 (134=SIGABRT, 1=clean error exit)
+--- [r43] Run verify_m2_01_real_source.py against /srv/qubes-lab/runs/wave2-userspace-c/out/11330a-qubes-gui-daemon-cmdline-prop-r43.patch ---
+PRE TEST_PROP=c:1 exit=1: FAIL heap-buffer-overflow WRITE of size 8
+PRE TEST_PROP=c:1,2,3,0x10 exit=1: FAIL heap-buffer-overflow WRITE of size 8
+POST TEST_PROP=c:1 exit=0: PASS no sanitizer error
+POST TEST_PROP=c:1,2,3,0x10 exit=0: PASS no sanitizer error
+RESULT=PASS: real upstream parser fails before; actual patched parser passes after
+patching file gui-daemon/xside.c
+--- [r43 post] Build REAL qubes-guid with GCC -Wall -Wextra -Werror -fsanitize=address,undefined ---
+/srv/qubes-lab/runs/wave2-userspace-c/work/t11330a-r43-SA0z/post/gui-daemon/qubes-guid: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=f24b5b782f732ea0b204a4879c187f68ec4204a8, for GNU/Linux 3.2.0, with debug_info, not stripped
+--- [r43 pre vs post] Empty-token assert(i == nelements) SIGABRT test on real xside.c ---
+empty_tok_pre: /srv/qubes-lab/runs/wave2-userspace-c/work/t11330a-r43-SA0z/pre/gui-daemon/xside.c:4367: void parse_cmdline_prop(Ghandles *): Assertion `i == nelements' failed.
+bash: line 96:   366 Aborted                 $T/empty_tok_$stage "TEST_PROP=c:1,"
+[r43 pre TEST_PROP=c:1,] exit=134 (134=SIGABRT, 1=clean error exit)
+Invalid empty cardinal value in -p argument
+[r43 post TEST_PROP=c:1,] exit=1 (134=SIGABRT, 1=clean error exit)
+```
+
+(20 compiler and make lines are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/verification/verified-patches/userspace-c/11330a-gui-daemon-cmdline-prop-build-and-test.log
+
+</details>
+
+<details><summary>Live dom0 on Qubes OS 4.3.2: stock setuid qubes-guid 4.3.18 with an empty token</summary>
+
+```text
+=== [PRE-FIX #11330a: STOCK SETUID /usr/bin/qubes-guid-4.3.18 -p EMPTY CARDINAL TOKEN AS user (qubes GROUP)] ===
+uid=1000(user) gid=1000(user) groups=1000(user),10(wheel),999(qubes)
+PRE_11330A arg='_TEST_CARD=c:1,,2' exit_code=134
+work area 0 31 1280 769
+qubes-guid: xside.c:4367: parse_cmdline_prop: Assertion `i == nelements' failed.
+Aborted (core dumped)
+```
+
+(Excerpt: lines before `=== [PRE-FIX #11330a` and lines from `=== [INSTALLING PATCHED` on are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt
+
+</details>
+
+<details><summary>Live dom0: patched qubes-guid</summary>
+
+This post-fix run tested an earlier version of the fix; the linked PR has changed since.
+
+```text
+=== [POST-FIX #11330a: PATCHED SETUID /usr/bin/qubes-guid -p CARDINAL VALIDATION AS user (qubes GROUP)] ===
+POST_11330A arg='_TEST_CARD=c:1,,2' exit_code=1 output='work area 0 31 1280 769 Invalid empty cardinal value in -p argument '
+POST_11330A arg='_TEST_CARD=c:,1' exit_code=1 output='work area 0 31 1280 769 Invalid empty cardinal value in -p argument '
+POST_11330A arg='_TEST_CARD=c:1,' exit_code=1 output='work area 0 31 1280 769 Invalid empty cardinal value in -p argument '
+POST_11330A arg='_TEST_CARD=c:1,xyz' exit_code=1 output='work area 0 31 1280 769 Invalid cardinal value in -p argument: xyz '
+```
+
+(Excerpt: lines before `=== [POST-FIX #11330a` and lines from `=== [POST-FIX #11316` on are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/29-live-gui-11316-11330ab-pre-and-post-fix.txt
+
+</details>
+
+Written with AI assistance.
+
+
+===== COMMENTS (0) =====

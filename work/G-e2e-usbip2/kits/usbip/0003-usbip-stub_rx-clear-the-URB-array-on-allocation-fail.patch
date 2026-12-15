@@ -1,0 +1,97 @@
+From c399cf31475661be94e04bc3ce87d7906db88376 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 3/4] usbip: stub_rx: clear the URB array on allocation
+ failure
+
+When usb_alloc_urb() fails in stub_recv_cmd_submit(), the error path
+frees priv->urbs but leaves the pointer and priv->num_urbs in place.
+When kmalloc_objs() for the array fails, priv->num_urbs is already set
+while priv->urbs is NULL. priv stays on priv_init, and the event
+handler later runs stub_device_cleanup_urbs(), which calls
+usb_kill_urb(priv->urbs[i]) for every URB and then
+stub_free_priv_and_urb(). That reads the freed array (or dereferences
+NULL), and can free it again. The URBs that the SG split path had
+already allocated are never freed.
+
+Set priv->num_urbs only after the array exists. On failure, free the
+URBs allocated so far and reset priv->urbs and priv->num_urbs, so the
+cleanup code sees an empty request.
+
+Fixes: ea44d190764b ("usbip: Implement SG support to vhci-hcd and stub driver")
+---
+Testing: live KASAN/UBSAN kernel at c7e6e95444f8, usbip between two
+KVM guests. Allocation failures were injected in the server with Linux
+failslab, using a stacktrace filter and fail-nth on the stub_rx task.
+
+Unpatched (7.4.0-rc6-00544-gc7e6e95444f8) server dmesg:
+  [usb_alloc_urb fail-nth=1]
+  BUG: KASAN: slab-use-after-free in stub_device_cleanup_urbs+0x3b3/0x570 [usbip_host]
+  Read of size 8 at addr ffff888007c1a000 by task kworker/u8:6/69
+  Workqueue: usbip_event event_handler [usbip_core]
+  [priv->urbs kmalloc_objs fail-nth=2]
+  Oops: general protection fault, probably for non-canonical address 0xdffffc0000000000: 0000 [#1] SMP KASAN NOPTI
+  KASAN: null-ptr-deref in range [0x0000000000000000-0x0000000000000007]
+  RIP: 0010:stub_device_cleanup_urbs+0x191/0x570 [usbip_host]
+
+Patched (7.4.0-rc6-00548-gfa7760d03e5f):
+  Both injected failures shut down cleanly via SDEV_EVENT_ERROR_MALLOC
+  with 0 KASAN/oops messages; after resetting failslab and re-attaching:
+  loopback_verify PASS: 16 x 4096-byte blocks (65536 bytes) matched byte-for-byte
+
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The change was prepared with an AI
+coding assistant.
+
+ drivers/usb/usbip/stub_rx.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index d2981f17d838..429da941a1f4 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -495,7 +495,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	int use_sg = pdu->u.cmd_submit.transfer_flags & USBIP_URB_DMA_MAP_SG;
+ 	int support_sg = 1;
+ 	int np = 0;
+-	int ret, i;
++	int ret, i = 0;
+ 	int is_tweaked;
+ 
+ 	if (pipe == -1)
+@@ -553,10 +553,10 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	}
+ 
+ 	/* allocate urb array */
+-	priv->num_urbs = num_urbs;
+ 	priv->urbs = kmalloc_objs(*priv->urbs, num_urbs);
+ 	if (!priv->urbs)
+ 		goto err_urbs;
++	priv->num_urbs = num_urbs;
+ 
+ 	/* setup a urb */
+ 	if (support_sg) {
+@@ -589,9 +589,6 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	} else {
+ 		for_each_sg(sgl, sg, nents, i) {
+ 			priv->urbs[i] = usb_alloc_urb(0, GFP_KERNEL);
+-			/* The URBs which is previously allocated will be freed
+-			 * in stub_device_cleanup_urbs() if error occurs.
+-			 */
+ 			if (!priv->urbs[i])
+ 				goto err_urb;
+ 
+@@ -663,7 +660,12 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	return;
+ 
+ err_urb:
++	/* priv stays on priv_init, so it must not point to freed memory */
++	while (i-- > 0)
++		usb_free_urb(priv->urbs[i]);
+ 	kfree(priv->urbs);
++	priv->urbs = NULL;
++	priv->num_urbs = 0;
+ err_urbs:
+ 	kfree(buffer);
+ 	sgl_free(sgl);

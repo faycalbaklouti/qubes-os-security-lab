@@ -1,0 +1,43 @@
+From c99eedf9cfed73872fe5d652a037433c3455f974 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:45:59 +0000
+Subject: [RFC PATCH] gnttab: cope with -EPERM from check_get_page_from_gfn()
+
+Since commit 753cb68e6530 ("x86/p2m: guard (in particular) identity
+mapping entries") check_get_page_from_gfn() returns -EPERM for a GFN
+of type p2m_mmio_direct. get_paged_frame() was not updated: its switch
+knows 0, -EAGAIN and -EINVAL, and sends everything else to
+ASSERT_UNREACHABLE().
+
+An HVM or PVH guest can pass such a GFN, for example the APIC access
+page at 0xfee00 on VMX, as a frame of DOMID_SELF to GNTTABOP_copy, or
+put it into a grant entry which another domain then maps. A debug
+build then stops on the assertion. A release build is not affected: it
+falls through to the -EINVAL case and returns GNTST_bad_page.
+
+Handle -EPERM like -EINVAL.
+
+This was looked at for security impact. The assertion exists only in
+debug builds, which are not security supported, and release builds
+already return the right error.
+
+Fixes: 753cb68e6530 ("x86/p2m: guard (in particular) identity mapping entries")
+---
+ xen/common/grant_table.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index e50057d92a..e10ad9134a 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -516,6 +516,7 @@ static int get_paged_frame(unsigned long gfn, mfn_t *mfn,
+         /* Fallthrough */
+ 
+     case -EINVAL:
++    case -EPERM:
+         return GNTST_bad_page;
+     }
+ 
+-- 
+2.43.0
+

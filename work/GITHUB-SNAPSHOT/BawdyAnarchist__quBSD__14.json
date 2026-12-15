@@ -1,0 +1,55 @@
+{
+ "__typename": "PullRequest",
+ "number": 14,
+ "title": "xephyr-xclip: clear Ctrl/Shift state on key release [sec:low]",
+ "body": "`xephyr-xclip` sets `ctrl_dn` and `shift_dn` to 1 on key release as well as on key press, so they never go back to 0. After the user has pressed Ctrl once, a plain `v` typed into a focused Xephyr nest opens the paste gate like Ctrl+V does. A client in that nest that asks for CLIPBOARD right after the keystroke (within `PASTE_XI_MS`, 50 ms) gets the clipboard although the user never pasted. Shift and `Insert` behave the same way. This PR changes the two release assignments to 0.\n\nYour commits `ac75170` to `ff1a077` already cover everything else this PR used to change. I dropped those hunks and rebased onto `ff1a077`, so the diff is now only these two lines. The old head also had a bug of its own: FreeBSD's `chflags` won't take `-R` together with `-h`, so its `exec.poststart` left appjails with no `schg` flags and at securelevel -1.\n\nTested on FreeBSD 14.5-RELEASE-p5 with Xvfb as the host display, two Xephyr nests and `xdotool`. Each try copies text in nest `:11`, focuses nest `:12`, sends the keys, and then requests CLIPBOARD from `:12`. Every case ran 3 times with the same result each time:\n\n| Keys before the paste request | `ff1a077` | this PR |\n|---|---|---|\n| Ctrl+V | served | served |\n| Shift+Insert | served | served |\n| plain `v` (Ctrl never pressed) | denied | denied |\n| Ctrl pressed and released, then `v` | served | denied |\n| Shift pressed and released, then `Insert` | served | denied |\n\nBoth builds compile with `cc -Wall -Wextra -Werror -std=c11`. This used Xvfb, not a real Xorg session with jailed apps.\n\nRecord and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/05c121f10b0fbd61e8dc7a9573707b7250bbc657/proofs/BawdyAnarchist__quBSD__14-rebase-ff1a077/README.md\n\n<details><summary>Before: ff1a077</summary>\n\n```text\n== main: 44cd426aec295b9dcce7c5f835c9d556b8bb04547318f982c1428a607728a491 /root/xephyr-xclip.main\n[main] no key pressed                     : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[main] Ctrl+V (normal paste)              : PASTE_SERVED\n[main] Shift+Insert (normal paste)        : PASTE_SERVED\n[main] plain v, Ctrl never pressed        : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[main] Ctrl pressed+released, then plain v: PASTE_SERVED\n[main] Shift pressed+released, then Insert: PASTE_SERVED\n[main] no key pressed                     : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[main] Ctrl+V (normal paste)              : PASTE_SERVED\n[main] Shift+Insert (normal paste)        : PASTE_SERVED\n[main] plain v, Ctrl never pressed        : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[main] Ctrl pressed+released, then plain v: PASTE_SERVED\n[main] Shift pressed+released, then Insert: PASTE_SERVED\n[main] no key pressed                     : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[main] Ctrl+V (normal paste)              : PASTE_SERVED\n[main] Shift+Insert (normal paste)        : PASTE_SERVED\n[main] plain v, Ctrl never pressed        : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[main] Ctrl pressed+released, then plain v: PASTE_SERVED\n[main] Shift pressed+released, then Insert: PASTE_SERVED\n```\n\n</details>\n\n<details><summary>After: this PR</summary>\n\n```text\n== fix: 84ee4afd7e72c8e9af7fb179f240b4f7d2e913f11b95a9c89afa3d6801e1411e /root/xephyr-xclip.fix\n[fix] no key pressed                     : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Ctrl+V (normal paste)              : PASTE_SERVED\n[fix] Shift+Insert (normal paste)        : PASTE_SERVED\n[fix] plain v, Ctrl never pressed        : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Ctrl pressed+released, then plain v: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Shift pressed+released, then Insert: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] no key pressed                     : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Ctrl+V (normal paste)              : PASTE_SERVED\n[fix] Shift+Insert (normal paste)        : PASTE_SERVED\n[fix] plain v, Ctrl never pressed        : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Ctrl pressed+released, then plain v: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Shift pressed+released, then Insert: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] no key pressed                     : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Ctrl+V (normal paste)              : PASTE_SERVED\n[fix] Shift+Insert (normal paste)        : PASTE_SERVED\n[fix] plain v, Ctrl never pressed        : denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Ctrl pressed+released, then plain v: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n[fix] Shift pressed+released, then Insert: denied (xclip: Error: window id 0x200001 cannot convert CLIPBOARD selection to target 'STRING')\n```\n\n</details>\n\nRefs #13\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T22:13:19Z",
+ "updatedAt": "2026-12-12T16:28:14Z",
+ "url": "https://github.com/BawdyAnarchist/quBSD/pull/14",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/host-eval-and-xephyr-clipboard",
+ "headRefOid": "286891d54e1e81392872bb0bddd7c9bd98072251",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "286891d54e1e81392872bb0bddd7c9bd98072251",
+     "messageHeadline": "xephyr-xclip: clear Ctrl/Shift state on key release",
+     "message": "xephyr-xclip: clear Ctrl/Shift state on key release\n\nThe XI_RawKeyRelease branch set ctrl_dn and shift_dn to 1 instead of 0.\nAfter the first Ctrl or Shift press they stayed set, so a plain v or\nInsert typed into the focused nest armed the paste gate the same way as\nCtrl+V or Shift+Insert.",
+     "authoredDate": "2026-12-12T15:44:23Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "c_code/xephyr-xclip.c",
+    "additions": 2,
+    "deletions": 2
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

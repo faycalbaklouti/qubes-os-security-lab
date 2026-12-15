@@ -1,0 +1,172 @@
+From 14ced27a8c51a9f8e51cb08d91361f8d355a7172 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:42:52 +0000
+Subject: [PATCH] client/protocol: fix _modify_info wire leak, CtapError hang,
+ Register p1=0, malformed allow_list
+
+Fix four live-reproduced client/protocol defects not covered by open
+upstream PRs (#40-#45):
+1. Clear wrapped_resp._raw_ok and use pop(0x06, None) in _modify_info()
+   so stripped pinUvAuthProtocols take effect on the wire and tokens
+   without key 0x06 do not crash with KeyError.
+2. Catch CtapError in CTAPHIDDevice._handle_ctaphid_request() so
+   invalid CTAP2 requests return an error frame instead of hanging the
+   HID reader forever.
+3. Accept spec-standard p1=0x00 in U2F Register.verify_p1().
+4. Catch KeyError/TypeError/ValueError when hashing GetAssertion
+   allow_list entries in RequestWrapper.from_bytes().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/client/hidemu.py                    |  7 +++
+ qubesctap/client/qctap_proxy.py               |  7 +--
+ qubesctap/ctap1.py                            |  2 +
+ qubesctap/protocol.py                         | 10 +++-
+ .../tests/test_proxy_and_protocol_bugs.py     | 55 +++++++++++++++++++
+ 5 files changed, 75 insertions(+), 6 deletions(-)
+ create mode 100644 qubesctap/tests/test_proxy_and_protocol_bugs.py
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 5271066..b26e657 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -320,6 +320,13 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+                 ctaphid, cid, err, exc_info=True)
+             await self.write_ctaphid_response(
+                 cid, CTAPHID.MSG, int_to_bytes(err.code))
++        except CtapError as err:
++            self.log.getChild('ctaphid').info(
++                'handle_ctaphid_%s(cid=%#08x) err=%r',
++                ctaphid, cid, err, exc_info=True)
++            code = err.code if 0 <= err.code <= 0xFF else int(CtapError.ERR.INVALID_COMMAND)
++            resp_cmd = CTAPHID.CBOR if ctaphid == "cbor" else CTAPHID.MSG
++            await self.write_ctaphid_response(cid, resp_cmd, bytes((code,)))
+ 
+     # 11.2.9.1.1 MSG
+     async def handle_ctaphid_msg(self, cid, untrusted_cmd):
+diff --git a/qubesctap/client/qctap_proxy.py b/qubesctap/client/qctap_proxy.py
+index a2bfd0f..50f9b45 100644
+--- a/qubesctap/client/qctap_proxy.py
++++ b/qubesctap/client/qctap_proxy.py
+@@ -137,14 +137,11 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+         aware of it and won't prompt for a PIN during authentication,
+         which would otherwise result in a timeout.
+         """
+-        # copy values of immutable Info object
+         resp_dict = {key: wrapped_resp.data[key] for key in wrapped_resp.data}
+-        # do a job
+-        del resp_dict[0x06]
+-        # construct new immutable Info object
++        resp_dict.pop(0x06, None)
+         _data = ctap2.Info.from_dict(resp_dict)
+-        # replace data in wrapper
+         wrapped_resp.data = _data
++        wrapped_resp._raw_ok = None
+ 
+ 
+     async def handle_fido2_client_pin(self, cbor):
+diff --git a/qubesctap/ctap1.py b/qubesctap/ctap1.py
+index a78685f..60daaa1 100644
+--- a/qubesctap/ctap1.py
++++ b/qubesctap/ctap1.py
+@@ -280,6 +280,8 @@ class Register(CommandAPDU):
+ 
+     # this is unspecified, but at least chromium seems to include it
+     def verify_p1(self, *, untrusted_p1):
++        if untrusted_p1 == 0x00:
++            return 0x00
+         # this raises ValueError if untrusted_p1 is not one of the enum values
+         p1 = U2F_AUTH(untrusted_p1)
+         return p1
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index cf6012c..81e0122 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -165,6 +165,10 @@ class RequestWrapper(CommunicatWrapper, ABC):
+                         "remove following files: %s",
+                         ", ".join(CTAP2_DISABLE_PATHS))
+ 
++        if not untrusted_data:
++            log.warning("empty request")
++            return CborRequestWrapper(InvalidRequest(APDU.WRONG_DATA))
++
+         req_type, _ = untrusted_data[0], untrusted_data[1:]
+         if req_type == 0 and 1 not in disable_protocols:
+             req_cls: Type[RequestWrapper] = ApduRequestWrapper
+@@ -203,7 +207,11 @@ class RequestWrapper(CommunicatWrapper, ABC):
+             return req_cls(InvalidRequest(reject))
+ 
+         if credential_id_hash is not None:
+-            allowed = list(result.qrexec_args)
++            try:
++                allowed = list(result.qrexec_args)
++            except (KeyError, TypeError, ValueError) as err:
++                log.warning("refusing malformed allow_list: %s", err)
++                return req_cls(InvalidRequest(reject))
+             if not credential_id_hash or credential_id_hash not in allowed:
+                 log.warning("refusing: credentials not allowed")
+                 return req_cls(InvalidRequest(reject))
+diff --git a/qubesctap/tests/test_proxy_and_protocol_bugs.py b/qubesctap/tests/test_proxy_and_protocol_bugs.py
+new file mode 100644
+index 0000000..037441d
+--- /dev/null
++++ b/qubesctap/tests/test_proxy_and_protocol_bugs.py
+@@ -0,0 +1,55 @@
++from unittest.mock import AsyncMock
++
++import pytest
++from fido2 import cbor
++from fido2.ctap import CtapError
++from fido2.ctap2 import Ctap2
++from fido2.hid import CTAPHID
++
++from qubesctap import ctap1, ctap2
++from qubesctap.client import hidemu, qctap_proxy
++from qubesctap.protocol import CborResponseWrapper, InvalidRequest, RequestWrapper
++
++
++def test_modify_info_clears_raw_ok_and_handles_missing_pin_protocols():
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++    raw_with_pin = b"\x00" + cbor.encode(
++        {1: ["FIDO_2_0"], 3: b"\x11" * 16, 4: {"up": True}, 6: [2, 1]}
++    )
++    wrapped = CborResponseWrapper.from_bytes(raw_with_pin, expected_type=ctap2.Info)
++    assert 0x06 in cbor.decode(bytes(wrapped)[1:])
++    dev._modify_info(wrapped)
++    assert 0x06 not in cbor.decode(bytes(wrapped)[1:])
++
++    raw_no_pin = b"\x00" + cbor.encode({1: ["FIDO_2_0"], 3: b"\x11" * 16, 4: {"up": True}})
++    wrapped_np = CborResponseWrapper.from_bytes(raw_no_pin, expected_type=ctap2.Info)
++    dev._modify_info(wrapped_np)
++    assert 0x06 not in cbor.decode(bytes(wrapped_np)[1:])
++
++
++@pytest.mark.asyncio
++async def test_hidemu_cbor_invalid_request_sends_error_reply():
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++    await dev.handle_ctaphid_cbor(1, b"\x07")
++    dev.write_ctaphid_response.assert_awaited_once()
++    cid, cmd, data = dev.write_ctaphid_response.await_args.args
++    assert cid == 1
++    assert cmd == CTAPHID.CBOR
++    assert data == bytes([int(CtapError.ERR.INVALID_COMMAND)])
++
++
++def test_u2f_register_accepts_spec_p1_zero():
++    apdu = b"\x00\x01\x00\x00\x00\x00\x40" + (b"\xaa" * 64) + b"\x00\x00"
++    req = RequestWrapper.from_bytes(apdu, expected_type=ctap1.Register)
++    assert isinstance(req.data, ctap1.Register)
++    assert req.data.p1 == 0x00
++
++
++@pytest.mark.parametrize("bad_allow", ([{}], [{"id": 123}]))
++def test_malformed_allow_list_returns_invalid_request(bad_allow):
++    raw = bytes([0x02]) + cbor.encode({1: "example.com", 2: b"\x00" * 32, 3: bad_allow})
++    req = RequestWrapper.from_bytes(
++        raw, expected_type=ctap2.GetAssertion, credential_id_hash="a" * 32
++    )
++    assert isinstance(req.data, InvalidRequest)
+-- 
+2.43.0
+

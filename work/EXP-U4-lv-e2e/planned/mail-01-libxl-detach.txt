@@ -1,0 +1,70 @@
+To: devel@lists.libvirt.org
+From: faycalbaklouti <uugzozefng@proton.me>
+Subject: [BUG] libxl: failed live detach frees a hostdev/controller that is still in vm->def
+
+When a live device detach fails in the libxl driver, the driver frees the device definition but leaves
+the pointer in the domain definition. After that, the device disappears from the live XML, the host
+device is never released on shutdown, and the daemon can crash later in virDomainHostdevDefFree().
+
+Current master (1ee0aa4abda9) still has this in three functions of src/libxl/libxl_driver.c:
+
+  libxlDomainDetachHostPCIDevice()
+    virDomainHostdevFind(vm->def, hostdev, &detach) returns the entry that stays in
+    vm->def->hostdevs[]. If libxlIsMultiFunctionDevice(), libxlMakePCI() or
+    libxl_device_pci_remove() fails, "goto error" runs virDomainHostdevDefFree(detach),
+    and virDomainHostdevRemove() is never called.
+
+  libxlDomainDetachControllerDevice()
+    "cleanup:" frees detach with virDomainControllerDefFree() on every path, including the
+    failures before virDomainControllerRemove().
+
+  libxlDomainDetachHostUSBDevice()
+    "cleanup:" frees detach with virDomainHostdevDefFree() on every path, including the
+    failures before virDomainHostdevRemove().
+
+In each case the free belongs only on the success path, after the entry has been removed from
+vm->def.
+
+How it shows up (libvirt 10.5.0 libxl driver, Xen 4.19.6, HVM guest with a stubdomain and one PCI
+NIC passed through; in this setup libxl_device_pci_remove() fails every time):
+
+  $ virsh -c xen:/// detach-device vm1 hostdev.xml --live
+  error: internal error: libxenlight failed to detach pci device 0000:00:05.0
+  $ virsh -c xen:/// dumpxml vm1 | grep -c '<hostdev'
+  0                      (the NIC is still in the guest)
+  ... guest shut down, then started again:
+  error: Requested operation is not valid: PCI device 0000:00:05.0 is in use by driver
+  xenlight, domain vm1
+
+The freed struct's first word is the allocator's free-list pointer, which lands on
+virDomainHostdevDef.parentnet, so the formatter and the shutdown re-attach code skip the entry as if
+it belonged to a network interface. The "in use" error then repeats until virtxend is restarted.
+
+Twice in the same session, shutting down a guest after such a failed detach crashed virtxend:
+
+  Signal: 11 (SEGV)
+  #0  virDomainNetTeamingInfoFree (libvirt.so.0 + 0xd7075)
+  #1  virDomainHostdevDefClear (libvirt.so.0 + 0xdd606)
+  #2  virDomainHostdevDefFree (libvirt.so.0 + 0xdd76a)
+  #3  virDomainDefFree (libvirt.so.0 + 0xdde04)
+  #4  virDomainObjRemoveTransientDef (libvirt.so.0 + 0xdeb96)
+  #5  libxlDomainCleanup (libvirt_driver_libxl.so + 0x12a7f)
+  #6  libxlDomainShutdownThread (libvirt_driver_libxl.so + 0x147d4)
+
+The crash is not deterministic in the live daemon. A small harness that links libxl_driver.c from
+10.5.0 under AddressSanitizer and makes the libxl calls fail reports heap-use-after-free for all five
+failure paths (PCI remove failure, multifunction, USB controller remove failure, USB device not
+found, USB device remove failure).
+
+With the free moved to the success path in all three functions, rebuilt into the same 10.5.0 RPM,
+the same steps keep the device in the live XML, the guest restarts normally across five cycles, and
+the daemon doesn't crash. The libxl driver tests pass in that build.
+
+Logs, scripts, core dump stacks and the harness:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ef63175b1de36397bfb4a1e9bef83fb54c72e523/proofs/libvirt__libxl-detach-uaf/README.md
+
+This was found and tested as part of an automated, AI-assisted audit of Qubes OS, which uses this
+driver. Because of the project's policy on AI-generated content I'm reporting it without a patch.
+The folder above also has the diff we tested; it is there only as a record of what was tested, not
+as a contribution. On Qubes itself this path isn't reachable from the normal tools, so there's no
+urgency from that side.

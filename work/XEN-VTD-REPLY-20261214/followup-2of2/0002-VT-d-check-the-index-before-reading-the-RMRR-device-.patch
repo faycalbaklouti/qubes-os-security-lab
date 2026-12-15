@@ -1,0 +1,40 @@
+From f8ea99a9b170efd38a02e688df87b0dc34a6222c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:08:11 +0000
+Subject: [RFC PATCH 2/2] VT-d: check the index before reading the RMRR device
+ scope array
+
+for_each_rmrr_device() reads rmrr->scope.devices[idx] before checking
+idx against rmrr->scope.devices_cnt, so every walk that reaches the end
+of a scope reads one element past the end of the array.  The value is
+not used, as the bound check that follows then ends the loop, but the
+access is still outside the allocation.
+
+Check the bound first, and parenthesize the macro parameters.
+
+Fixes: 7d621b2b1205 ("x86: Fix the dom0 booting hang when VT-d is enabled.")
+---
+This is 2/2 of the series. My mail provider refused it when 0/2 and
+1/2 went out on 12 Dec, so it comes on its own, after Jan asked about
+it in this thread. The question is the same as for 1/2: is the change
+right? No Signed-off-by, see the cover letter; prepared with an AI
+coding assistant. It still applies to staging 8deb1ca947a0.
+
+ xen/drivers/passthrough/vtd/dmar.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/vtd/dmar.h b/xen/drivers/passthrough/vtd/dmar.h
+index 47e6918b45..528a325837 100644
+--- a/xen/drivers/passthrough/vtd/dmar.h
++++ b/xen/drivers/passthrough/vtd/dmar.h
+@@ -107,8 +107,8 @@ struct acpi_satc_unit {
+ #define for_each_rmrr_device(rmrr, bdf, idx)            \
+     list_for_each_entry(rmrr, &acpi_rmrr_units, list)   \
+         /* assume there never is a bdf == 0 */          \
+-        for (idx = 0; (bdf = rmrr->scope.devices[idx]) && \
+-                 idx < rmrr->scope.devices_cnt; idx++)
++        for ( (idx) = 0; (idx) < (rmrr)->scope.devices_cnt && \
++              ((bdf) = (rmrr)->scope.devices[idx]); (idx)++ )
+ 
+ struct acpi_drhd_unit *acpi_find_matched_drhd_unit(const struct pci_dev *);
+ struct acpi_atsr_unit *acpi_find_matched_atsr_unit(const struct pci_dev *);

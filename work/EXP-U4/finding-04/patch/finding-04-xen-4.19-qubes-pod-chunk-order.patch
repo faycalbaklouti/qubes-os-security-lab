@@ -1,0 +1,29 @@
+diff --git a/xen/arch/x86/mm/p2m-pod.c b/xen/arch/x86/mm/p2m-pod.c
+index 43ef92c..e7eed17 100644
+--- a/xen/arch/x86/mm/p2m-pod.c
++++ b/xen/arch/x86/mm/p2m-pod.c
+@@ -1396,17 +1396,21 @@ int
+ guest_physmap_mark_populate_on_demand(struct domain *d, unsigned long gfn,
+                                       unsigned int order)
+ {
+-    unsigned long left = 1UL << order;
+-    unsigned int chunk_order = ffsl(gfn | left) - 1;
++    unsigned long left;
+     int rc;
+ 
+-    if ( !paging_mode_translate(d) )
++    if ( !paging_mode_translate(d) || order > PAGE_ORDER_1G )
+         return -EINVAL;
+ 
+     if ( has_arch_pdevs(d) || cache_flush_permitted(d) )
+         return -ENOTEMPTY;
+ 
++    left = 1UL << order;
+     do {
++        unsigned int align_order = gfn ? ffsl(gfn) - 1 : PAGE_ORDER_1G;
++        unsigned int rem_order = flsl(left) - 1;
++        unsigned int chunk_order = min(align_order, rem_order);
++
+         rc = mark_populate_on_demand(d, gfn, chunk_order);
+ 
+         left -= 1UL << chunk_order;

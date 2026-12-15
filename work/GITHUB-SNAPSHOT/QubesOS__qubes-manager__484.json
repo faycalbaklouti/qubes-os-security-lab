@@ -1,0 +1,121 @@
+{
+ "__typename": "PullRequest",
+ "number": 484,
+ "title": "clipboard: enforce size limit and update metadata on dom0 copy [bug:mid]",
+ "body": "Log Viewer's \"Copy to global clipboard\" button (`qubesmanager/clipboard.py`) writes only `qubes-clipboard.bin` and `.source`, so `.metadata` and `.image` from an earlier copy stay. With the image clipboard from `main` (`qubes-gui-daemon` and `qubes-gui-agent`, protocol 1.9), the next paste then delivers an image copied earlier in a qube instead of the log text. Released 4.3 GUI packages only copy text, so stock 4.3 doesn't hit the stale image. `LogDialog` also shows up to 1 MiB, more than the 256,000-byte limit checked by QubesOS/qubes-gui-agent-linux#278.\n\n`copy_text_to_qubes_clipboard()` now rejects empty text and UTF-8 payloads over 256,000 bytes, truncates `.image`, and writes `.xevent` and `.metadata` (timestamp in `time.monotonic()` milliseconds, the clock behind Xorg's `GetTimeInMillis()`). It sets `umask(0o007)` so files created under `sudo` stay group-writable, and shows error dialogs only after releasing `appviewer.lock`, closing the lock fd and restoring the umask. This matches QubesOS/qubes-desktop-linux-manager#361 (`qui-clipboard`) and QubesOS/qubes-desktop-linux-manager#365 (Global Config and updater).\n\n| step | official `4.3.25-1` | `release4.3` + this change |\n|---|---|---|\n| 1. copy a 400x300 image in qube A | `.image` 480,000 B, metadata from qube A | same |\n| 2. press **Copy to global clipboard** in Log Viewer | `.bin` 471 B, `.image` still 480,000 B, metadata still qube A's | `.bin` 471 B, `.image` 0 B, metadata `vmname: dom0` |\n| 3. paste into qube B (Ctrl+Shift+V) | the 400x300 image | the 471-byte log text |\n\n4.3.25: the paste after the Log Viewer copy delivers the old image (full dom0 screen):\n\n![4.3.25: old image pasted](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/193ce3482bc416c8cb2715b1ae70e263169f7b1d/proofs/QubesOS__qubes-manager__484/484-stock-paste-result.png)\n\nWith this change: the log text is pasted:\n\n![with this change: log text pasted](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/193ce3482bc416c8cb2715b1ae70e263169f7b1d/proofs/QubesOS__qubes-manager__484/484-bpqm484-paste-result.png)\n\nTested on bare-metal Qubes OS 4.3.2 with the official `4.3.25-1` RPM and with `release4.3` (4.3.25) plus this change (a dom0 package built from `main` doesn't install on 4.3). For the image clipboard, dom0 ran `qubes-gui-daemon` built from `main` and both qubes ran `qubes-gui-agent` from `main`. The text copy itself works with both builds.\n\nThe size limit wasn't re-run in this test. `pytest qubesmanager/tests/test_clipboard.py` covers it, and an earlier dom0 run rejected a 256,001-byte copy with the warning dialog. `pylint qubesmanager` is clean.\n\nFull log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/193ce3482bc416c8cb2715b1ae70e263169f7b1d/proofs/QubesOS__qubes-manager__484/README.md\n\n<details><summary>Before: official 4.3.25 RPM</summary>\n\n```text\n# e2e-l2-ca: python3 l2e_clip.py src 400 300; xdotool key ctrl+shift+c\n# dom0: press the copy button (Tab/space until qubes-clipboard.bin.source changes)\n# e2e-l2-cb: python3 l2e_clip.py dst; xdotool key ctrl+shift+v\n\n######## stock\nOK   qubes-manager-4.3.25-1.fc41.noarch\n   1) image copied from e2e-l2-ca (Ctrl+Shift+C):\n     .source=e2e-l2-ca .bin=0B .image=480000B metadata: { \"vmname\":\"e2e-l2-ca\", \"xevent_timestamp\":180874778, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":480000, \"buffer_size\":33554432, \"data_type\":1, \"imag\n   tool window: /var/tmp/l2e/logs/l2e-test.log\n/root/e2e/L2/shots/484/484-stock-tool.png (1024, 768) colours 10893 black% 0.8\n   the copy button was pressed (focus step 1)\n/root/e2e/L2/shots/484/484-stock-after-dom0-copy.png (1024, 768) colours 11821 black% 0.7\n   after the dom0 copy:\n     .source=dom0 .bin=471B .image=480000B metadata: { \"vmname\":\"e2e-l2-ca\", \"xevent_timestamp\":180874778, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":480000, \"buffer_size\":33554432, \"data_type\":1, \"imag\n     text in .bin: l2e log line 1|l2e log line 2|l2e log line 3|l2e log line 4|l2e log line 5|l2e log line 6|l2e log line 7|l2e log line 8|\n   3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:\n     DST clipboard now: TEXT None targets=\n     DST clipboard now: IMAGE 400x300 targets=image/png\n/root/e2e/L2/shots/484/484-stock-paste-result.png (1024, 768) colours 65312 black% 0.0\n```\n\n</details>\n\n<details><summary>After: release4.3 + this change</summary>\n\n```text\n######## bpqm484\nOK   qubes-manager-4.3.25-1.bpqm484.fc41.noarch\n   1) image copied from e2e-l2-ca (Ctrl+Shift+C):\n     .source=e2e-l2-ca .bin=0B .image=480000B metadata: { \"vmname\":\"e2e-l2-ca\", \"xevent_timestamp\":180925571, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":480000, \"buffer_size\":33554432, \"data_type\":1, \"imag\n   tool window: /var/tmp/l2e/logs/l2e-test.log\n/root/e2e/L2/shots/484/484-bpqm484-tool.png (1024, 768) colours 10893 black% 0.8\n   the copy button was pressed (focus step 1)\n/root/e2e/L2/shots/484/484-bpqm484-after-dom0-copy.png (1024, 768) colours 11821 black% 0.7\n   after the dom0 copy:\n     .source=dom0 .bin=471B .image=0B metadata: { \"vmname\":\"dom0\", \"xevent_timestamp\":180945189, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":471, \"buffer_size\":256000, \"data_type\":0, \"image_width\":0\n     text in .bin: l2e log line 1|l2e log line 2|l2e log line 3|l2e log line 4|l2e log line 5|l2e log line 6|l2e log line 7|l2e log line 8|\n   3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:\n     DST clipboard now: IMAGE 400x300 targets=image/png\n     DST clipboard now: TEXT 'l2e log line 1\\nl2e log line 2\\nl2e log line 3\\nl2e log line 4\\nl2e log line 5\\nl2e l' targets=STRING,UTF8_STRING\n/root/e2e/L2/shots/484/484-bpqm484-paste-result.png (1024, 768) colours 46932 black% 0.0\n\n######## restore\nOK   qubes-manager-4.3.25-1.fc41.noarch\n   rpm -V clean\n-- restore stock packages\n   OK   qubes-audio-daemon-4.3.20-1.fc41.x86_64\n   OK   qubes-audio-dom0-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-daemon-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-daemon-selinux-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-dom0-4.3.20-1.fc41.x86_64\n   rpm -V qubes-gui-daemon: clean\n   rpm -V qubes-audio-daemon: clean\n   rpm -V qubes-gui-dom0: clean\nshut down after the test: e2e-l2-ca e2e-l2-cb\n```\n\n</details>\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-04T12:53:27Z",
+ "updatedAt": "2026-12-12T15:21:59Z",
+ "url": "https://github.com/QubesOS/qubes-manager/pull/484",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-04T15:29:53Z",
+    "updatedAt": "2026-12-10T14:12:42Z",
+    "url": "https://github.com/QubesOS/qubes-manager/pull/484#issuecomment-7415948871",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/484?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 71.31%. Comparing base ([`55a87fe`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`4d4202a`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/4d4202a404c1db917e308669c5e1c5d368eff2c7?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #484      +/-   ##\n==========================================\n+ Coverage   70.66%   71.31%   +0.64%     \n==========================================\n  Files          17       17              \n  Lines        4173     4215      +42     \n==========================================\n+ Hits         2949     3006      +57     \n+ Misses       1224     1209      -15     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/484?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   },
+   {
+    "author": {
+     "login": "marmarta"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-10T12:23:18Z",
+    "updatedAt": "2026-12-10T12:23:18Z",
+    "url": "https://github.com/QubesOS/qubes-manager/pull/484#issuecomment-7585822351",
+    "body": "why those changes?"
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T12:26:24Z",
+    "updatedAt": "2026-12-10T12:26:24Z",
+    "url": "https://github.com/QubesOS/qubes-manager/pull/484#issuecomment-7585923782",
+    "body": "Three concrete bugs hit `qubesmanager/clipboard.py` (used by Log Viewer's \"Copy to Qubes clipboard\" button) after the recent clipboard changes in `qubes-gui-daemon` and `qui-clipboard`:\n\n- **Stale image pasted instead of dom0 text:** Today `qubesmanager/clipboard.py` writes only `qubes-clipboard.bin` and `.source` (`\"dom0\"`), leaving `.metadata` and `.image` untouched. If an image from another qube was copied earlier, `qubes-guid` reads `data_type: 1` from `.metadata` and checks policy using `.source` (`\"dom0\"`), so pasting sends the old image under `dom0`'s policy instead of the log text.\n- **Logs over 256 KB break target qubes:** `LogDialog` displays up to 1 MiB (`LOG_DISPLAY_SIZE`) and passes all of it to `copy_text_to_qubes_clipboard()`. With the size check added in QubesOS/qubes-gui-agent-linux#278 (and matched for `qui-clipboard` in QubesOS/qubes-desktop-linux-manager#361), pasting more than `256,000` bytes causes `qubes-gui` in the target qube to exit.\n- **Permissions and timestamp:** `umask(0o007)` avoids creating `0644` files when run under `sudo`, and updating `.metadata`/`.xevent` keeps `xevent_timestamp` in sync with `qubes-guid`.\n\nThe `ctypes` `libX11` helper is only there because PyQt6 has no `Gtk.get_current_event_time()` equivalent. If you would prefer dropping that helper (using `CLOCK_MONOTONIC` ms directly) or sharing the dom0 clipboard writer with `qui-clipboard` instead, I am happy to adjust the PR.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "marmarta"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-10T12:31:23Z",
+    "updatedAt": "2026-12-10T12:31:23Z",
+    "url": "https://github.com/QubesOS/qubes-manager/pull/484#issuecomment-7586092125",
+    "body": "Ok, that makes more sense, and yeah, I think we forgot this when adding support for images. Still, please do write as a person, the AI-written stuff is hard to read... (I'm not sure if it counts as \"written with AI assistance when it looks like a direct chatbot output\", it's just AI-written...)\r\nBut also, please do not use ctypes there, definitely not a good idea. Not sure which makes for the cleanest and least over-engineered solution, but ctypes is not it. "
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T12:44:16Z",
+    "updatedAt": "2026-12-10T12:50:07Z",
+    "url": "https://github.com/QubesOS/qubes-manager/pull/484#issuecomment-7586434058",
+    "body": "Sorry for the noise and for the robotic reply earlier. I'm doing my best to write clearer prose and explain things plainly. I'm running a security audit on Qubes OS and checking that fixes don't break existing functionality. As one person already burned out juggling other work, I just don't have the bandwidth to write and submit all of these manually. The main goal is just getting the findings and tested fixes out there. There's no urgency on any of this, so please don't feel any pressure to merge or change anything and take whatever time you need.\n\nOn the code: I dropped `ctypes` completely and switched to `time.monotonic()` milliseconds, which uses the same monotonic clock as Xorg's `GetTimeInMillis()`. Also rebased on `main` and left `get_qubes_clipboard_formatted_size()` untouched so the diff is smaller.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/dom0-clipboard-limits-and-metadata",
+ "headRefOid": "4d4202a404c1db917e308669c5e1c5d368eff2c7",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "4d4202a404c1db917e308669c5e1c5d368eff2c7",
+     "messageHeadline": "clipboard: enforce size limit and update metadata on dom0 copy",
+     "message": "clipboard: enforce size limit and update metadata on dom0 copy\n\ncopy_text_to_qubes_clipboard() previously wrote only\nqubes-clipboard.bin and .source, leaving .metadata and .image from\nearlier copies intact. If the previous copy held an image from another\nqube, qubes-guid pasted that stale image under dom0's policy instead of\nthe new text. LogDialog can also pass up to 1 MiB, exceeding the\n256,000-byte limit checked by qubes-gui-agent.\n\nReject empty text and UTF-8 payloads over 256,000 bytes, truncate\nqubes-clipboard.bin.image, write .xevent and .metadata using\ntime.monotonic() milliseconds (matching Xorg GetTimeInMillis), and set\numask 0007 before creating clipboard files so copies under sudo stay\ngroup-writable.",
+     "authoredDate": "2026-12-10T13:57:54Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "debian/install",
+    "additions": 1,
+    "deletions": 0
+   },
+   {
+    "path": "qubesmanager/clipboard.py",
+    "additions": 91,
+    "deletions": 24
+   },
+   {
+    "path": "qubesmanager/tests/test_clipboard.py",
+    "additions": 193,
+    "deletions": 0
+   },
+   {
+    "path": "rpm_spec/qmgr.spec.in",
+    "additions": 1,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

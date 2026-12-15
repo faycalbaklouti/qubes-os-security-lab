@@ -1,0 +1,15 @@
+# Own check of the patched side of the libc comparison (2026-12-14T14:46:55Z, lane host)
+
+$ curl -s -L -O https://cdn.openbsd.org/pub/OpenBSD/syspatch/8.0/amd64/syspatch80-015_libcasr.tgz   (and SHA256, SHA256.sig)
+$ sha256sum syspatch80-015_libcasr.tgz ; grep 015_libcasr SHA256
+d93b56c94a03c07f9a29e718f51db15062ea341aed73cceadff611d5b8f703d1  syspatch80-015_libcasr.tgz
+SHA256 (syspatch80-015_libcasr.tgz) = d93b56c94a03c07f9a29e718f51db15062ea341aed73cceadff611d5b8f703d1
+$ tar -xzf syspatch80-015_libcasr.tgz -C x ; sha256sum <libc.so.104.0> ; objdump -d --disassemble=unpack_dname <libc.so.104.0> | grep -E '0x402|0x401|0x100'
+ed1f2917998052608623e8ef32cac4dda66a33206e9d002e73ee3018c14c6b65  usr/lib/libc.so.104.0
+   a5269:	41 b9 01 04 00 00    	mov    $0x401,%r9d
+   a5397:	49 81 f8 00 01 00 00 	cmp    $0x100,%r8
+
+Result: the archive's sha256 equals the value in OpenBSD's SHA256 list on the mirror. Its libc has the sha256 the verifier logged for its
+patched side (ed1f2917...), and unpack_dname compares against 0x100 at the same address. The signify signature of SHA256.sig was not checked
+here (no signify on this host); inside the template, syspatch itself verified this archive before installing it ("Get/Verify syspatch80-015_libcasr.tgz").
+The shipped side (the template's own libc, cmp 0x402) is the verifier's observation; the template image was not re-extracted here.

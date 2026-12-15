@@ -1,0 +1,74 @@
+# Host: qubes-lab-aws2 (boot_id: 03c1f25f-f96a-42fc-a8fb-568056a3ad7b)
+# Repo: QubesOS/qubes-mgmt-salt @ f3619c8a669cc76961f551fae64ed618b0d6e4bb (unpatched HEAD)
+$ PYTHONPATH=/srv/qubes-lab/runs/completion-20261212/EXP-U17/src/qubes-mgmt-salt /srv/qubes-lab/runs/completion-20261212/EXP-U17/venv/bin/pytest -o asyncio_default_fixture_loop_scope=function -v /srv/qubes-lab/runs/completion-20261212/EXP-U17/out/finding-01/poc/test_finding_01.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /srv/qubes-lab/runs/completion-20261212/EXP-U17/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/qubes-lab/runs/completion-20261212/EXP-U17
+plugins: asyncio-1.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+../../out/finding-01/poc/test_finding_01.py::test_refuses_preplanted_appvm_named_disp_mgmt FAILED [ 50%]
+../../out/finding-01/poc/test_finding_01.py::test_replaces_stale_halted_dispvm_and_runs_cleanly FAILED [100%]
+
+=================================== FAILURES ===================================
+________________ test_refuses_preplanted_appvm_named_disp_mgmt _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-6/test_refuses_preplanted_appvm_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x719e9d5372c0>
+
+    def test_refuses_preplanted_appvm_named_disp_mgmt(tmp_path, monkeypatch):
+        monkeypatch.setattr(qubessalt, "LOGPATH", str(tmp_path))
+        policy_calls = []
+        monkeypatch.setattr(qubessalt, "qrexec_policy", lambda src, dst, allow: policy_calls.append((src, dst, allow)))
+        cfg_dir = tmp_path / "cfg"
+        cfg_dir.mkdir()
+        monkeypatch.setattr(qubessalt.ManageVM, "prepare_salt_config_for_vm", lambda self: str(cfg_dir))
+    
+        mgmt_dvm = FakeVM("default-mgmt-dvm", klass="AppVM", netvm=None, internal=True)
+        vault = FakeVM("vault", klass="AppVM", netvm=None)
+        vault.management_dispvm = mgmt_dvm
+        rogue_appvm = FakeVM("disp-mgmt-vault", klass="AppVM", template="fedora-44-xfce", netvm="sys-firewall", internal=True)
+    
+        app = FakeApp({"default-mgmt-dvm": mgmt_dvm, "vault": vault, "disp-mgmt-vault": rogue_appvm})
+        mgr = qubessalt.ManageVM(app, vault, mgmt_template=mgmt_dvm)
+    
+>       with pytest.raises(qubessalt.qubesadmin.exc.QubesException):
+E       Failed: DID NOT RAISE QubesException
+
+../../out/finding-01/poc/test_finding_01.py:88: Failed
+______________ test_replaces_stale_halted_dispvm_and_runs_cleanly ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-6/test_replaces_stale_halted_dis0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x719e9d3ba3c0>
+
+    def test_replaces_stale_halted_dispvm_and_runs_cleanly(tmp_path, monkeypatch):
+        monkeypatch.setattr(qubessalt, "LOGPATH", str(tmp_path))
+        policy_calls = []
+        monkeypatch.setattr(qubessalt, "qrexec_policy", lambda src, dst, allow: policy_calls.append((src, dst, allow)))
+        cfg_dir = tmp_path / "cfg"
+        cfg_dir.mkdir()
+        monkeypatch.setattr(qubessalt.ManageVM, "prepare_salt_config_for_vm", lambda self: str(cfg_dir))
+    
+        mgmt_dvm = FakeVM("default-mgmt-dvm", klass="AppVM", netvm=None, internal=True)
+        work = FakeVM("work", klass="AppVM", netvm="sys-firewall")
+        work.management_dispvm = mgmt_dvm
+        stale_disp = FakeVM("disp-mgmt-work", klass="DispVM", template=mgmt_dvm, netvm=None, internal=True, running=False)
+    
+        app = FakeApp({"default-mgmt-dvm": mgmt_dvm, "work": work, "disp-mgmt-work": stale_disp})
+        mgr = qubessalt.ManageVM(app, work, mgmt_template=mgmt_dvm)
+        rc, _ = mgr.salt_call("test.ping")
+        assert rc == 0
+>       assert len(app.created) == 1
+E       assert 0 == 1
+E        +  where 0 = len([])
+E        +    where [] = <test_finding_01.FakeApp object at 0x719e9d3b8770>.created
+
+../../out/finding-01/poc/test_finding_01.py:112: AssertionError
+=========================== short test summary info ============================
+FAILED ../../out/finding-01/poc/test_finding_01.py::test_refuses_preplanted_appvm_named_disp_mgmt
+FAILED ../../out/finding-01/poc/test_finding_01.py::test_replaces_stale_halted_dispvm_and_runs_cleanly
+============================== 2 failed in 0.06s ===============================
+
+[exit code: 1]

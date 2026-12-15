@@ -1,0 +1,52 @@
+From 262719aa8b9dff4c945872319bbd13c863fd427a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:10:51 +0100
+Subject: [PATCH 2/3] rules: do not skip drop rules whose dsthost= cannot be
+ resolved
+
+When the DNS lookup for a dsthost= rule failed, the rule was ignored
+whatever its action. With "drop dsthost=example.com" followed by
+"accept", a DNS timeout let traffic to example.com through.
+
+Treat an unresolved drop rule as matching, so the packet is dropped.
+An unresolved accept rule is still ignored. This is closer to the Linux
+firewall in Qubes, which drops all traffic of a qube whose rules contain
+a name that does not resolve.
+
+Refs #239
+---
+ rules.ml | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/rules.ml b/rules.ml
+index 83e12cf..f4d5844 100644
+--- a/rules.ml
++++ b/rules.ml
+@@ -68,11 +68,20 @@ module Classifier = struct
+         dns_client name >|= function
+         | Ok (_ttl, found_ips) ->
+             if Ipaddr.V4.Set.mem ip found_ips then `Match rule else `No_match
+-        | Error (`Msg m) ->
+-            Log.warn (fun f ->
+-                f "Ignoring rule %a, could not resolve" Q.pp_rule rule);
++        | Error (`Msg m) -> (
+             Log.debug (fun f -> f "%s" m);
+-            `No_match
++            (* Skipping an unresolved drop rule would let a later accept rule
++               allow the traffic it was meant to block. *)
++            match rule.Q.action with
++            | Q.Drop ->
++                Log.warn (fun f ->
++                    f "Could not resolve %a, dropping as if it matched"
++                      Q.pp_rule rule);
++                `Match rule
++            | Q.Accept ->
++                Log.warn (fun f ->
++                    f "Ignoring rule %a, could not resolve" Q.pp_rule rule);
++                `No_match)
+         | Error _ ->
+             assert
+               false (* TODO: fix type of dns_client so that this case can go *))
+-- 
+2.56.1
+

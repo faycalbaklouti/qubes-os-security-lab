@@ -1,0 +1,1 @@
+I read this as a council review request - read PROMPT.md and any referenced files/skills, verify all facts and rules against the draft, and produce a review-only response containing only the sections PROMPT.md asks for. I'll stop when the review is complete and formatted to PROMPT.md's exact specification.

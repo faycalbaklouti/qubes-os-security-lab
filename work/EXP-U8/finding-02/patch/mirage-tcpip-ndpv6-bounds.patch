@@ -1,0 +1,126 @@
+diff --git a/src/ipv6/ndpv6.ml b/src/ipv6/ndpv6.ml
+index bbe69d3b..83dbf286 100644
+--- a/src/ipv6/ndpv6.ml
++++ b/src/ipv6/ndpv6.ml
+@@ -736,16 +736,21 @@ module Parser = struct
+ 
+   let rec parse_options1 opts =
+     if Cstruct.length opts >= Ipv6_wire.Opt.sizeof_opt then
+-      (* TODO check for invalid len == 0 *)
+-      let opt, opts = Cstruct.split opts (Ipv6_wire.Opt.get_len opts * 8) in
+-      match Ipv6_wire.get_ty opt, Ipv6_wire.Opt.get_len opt with
+-      | 1, 1 ->
+-        SLLA (Ipv6_wire.Llopt.get_addr opt) :: parse_options1 opts
+-      | 2, 1 ->
+-        TLLA (Ipv6_wire.Llopt.get_addr opt) :: parse_options1 opts
+-      | 5, 1 ->
+-        MTU (Int32.to_int (Cstruct.BE.get_uint32 opt 4)) :: parse_options1 opts
+-      | 3, 4 ->
++      let raw_len = Ipv6_wire.Opt.get_len opts in
++      let opt_bytes = raw_len * 8 in
++      if raw_len = 0 || opt_bytes > Cstruct.length opts then (
++        Log.info (fun f -> f "ND6: Malformed ND option length %d, dropping remaining options" raw_len);
++        [])
++      else
++        let opt, opts = Cstruct.split opts opt_bytes in
++        match Ipv6_wire.get_ty opt, raw_len with
++        | 1, 1 ->
++          SLLA (Ipv6_wire.Llopt.get_addr opt) :: parse_options1 opts
++        | 2, 1 ->
++          TLLA (Ipv6_wire.Llopt.get_addr opt) :: parse_options1 opts
++        | 5, 1 ->
++          MTU (Int32.to_int (Cstruct.BE.get_uint32 opt 4)) :: parse_options1 opts
++        | 3, 4 when Ipv6_wire.Opt_prefix.get_prefix_len opt <= 128 ->
+         let pfx_prefix =
+           Ipaddr.Prefix.make
+             (Ipv6_wire.Opt_prefix.get_prefix_len opt)
+@@ -864,13 +869,17 @@ module Parser = struct
+   (* buf : icmp packet with ipv6 header *)
+   let parse_icmp ~src ~dst buf poff =
+     let icmpbuf  = Cstruct.shift buf poff in
++    if Cstruct.length icmpbuf < 4 then begin
++      Log.info (fun f -> f "ICMP6: Short packet (%d bytes), dropping" (Cstruct.length icmpbuf));
++      Drop
++    end else
+     let csum = checksum' ~proto:58 buf [ icmpbuf ] in
+     if csum != 0 then begin
+       Log.info (fun f -> f "ICMP6: Checksum error, dropping packet: csum=0x%x" csum);
+       Drop
+     end else begin
+       match Ipv6_wire.get_ty icmpbuf with
+-      | 128 -> (* Echo request *)
++      | 128 when Cstruct.length icmpbuf >= Ipv6_wire.Pingv6.sizeof_pingv6 -> (* Echo request *)
+         let id = Cstruct.BE.get_uint16 icmpbuf 4 in
+         let seq = Cstruct.BE.get_uint16 icmpbuf 6 in
+         Ping (src, dst, id, seq, Cstruct.shift icmpbuf 8)
+@@ -879,12 +888,12 @@ module Parser = struct
+       | 133 (* RS *) ->
+         (* RFC 4861, 2.6.2 *)
+         Drop
+-      | 134 (* RA *) ->
++      | 134 (* RA *) when Cstruct.length icmpbuf >= Ipv6_wire.Ra.sizeof_ra ->
+         if Ipv6_wire.get_hlim buf <> 255 then
+           Drop
+         else
+           RA (src, dst, parse_ra icmpbuf)
+-      | 135 (* NS *) ->
++      | 135 (* NS *) when Cstruct.length icmpbuf >= Ipv6_wire.Ns.sizeof_ns ->
+         if Ipv6_wire.get_hlim buf <> 255 then
+           Drop
+         else
+@@ -893,7 +902,7 @@ module Parser = struct
+             Drop
+           else
+             NS (src, dst, ns)
+-      | 136 (* NA *) ->
++      | 136 (* NA *) when Cstruct.length icmpbuf >= Ipv6_wire.Na.sizeof_na ->
+         if Ipv6_wire.get_hlim buf <> 255 then
+           Drop
+         else
+@@ -903,7 +912,7 @@ module Parser = struct
+             Drop
+           else
+             NA (src, dst, na)
+-      | 137 (* Redirect *) ->
++      | 137 (* Redirect *) when Cstruct.length icmpbuf >= Ipv6_wire.Redirect.sizeof_redirect ->
+         if Ipv6_wire.get_hlim buf <> 255 then
+           Drop
+         else
+@@ -959,10 +968,16 @@ module Parser = struct
+       Default (n, src, dst, Cstruct.shift buf poff)
+ 
+   and parse_options ~src ~dst buf poff =
++    if Cstruct.length buf < poff + Ipv6_wire.Opt.sizeof_opt then
++      Drop
++    else
+     let pbuf = Cstruct.shift buf poff in
+     let nhdr = Ipv6_wire.get_ty pbuf in
+     let olen = Ipv6_wire.Opt.get_len pbuf * 8 + 8 in
+     let oend = olen + poff in
++    if oend > Cstruct.length buf then
++      Drop
++    else
+     let rec loop ooff =
+       if ooff < oend then begin
+         let obuf = Cstruct.shift buf ooff in
+@@ -972,11 +987,18 @@ module Parser = struct
+           loop (ooff+1)
+         | 1 ->
+           Log.debug (fun f -> f "IP6: Processing PADN option");
+-          let len = Ipv6_wire.Opt.get_len obuf in
+-          loop (ooff+len+2)
++          if ooff + 2 > oend then Drop
++          else
++            let len = Ipv6_wire.Opt.get_len obuf in
++            if ooff + len + 2 > oend then Drop
++            else loop (ooff+len+2)
+         | _ as n ->
+           Log.info (fun f -> f "IP6: Processing unknown option, MSB %x" n);
++          if ooff + 2 > oend then Drop
++          else
+           let len = Ipv6_wire.Opt.get_len obuf in
++          if ooff + len + 2 > oend then Drop
++          else
+           match n land 0xc0 with
+           | 0x00 ->
+             loop (ooff+len+2)

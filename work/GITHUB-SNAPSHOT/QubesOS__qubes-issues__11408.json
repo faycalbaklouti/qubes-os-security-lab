@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11408,
+ "title": "Initial setup ignores unticking \"Automatically accept USB keyboard\" [sec:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2 (qubes-anaconda-addon 4.3.4, same code as current `main`)\n\n### Brief summary\n\nIn graphical initial setup, unticking \"Automatically accept USB keyboard\" has no effect. When a USB keyboard is detected the box starts ticked, and even after the user unticks it, the installed system lets sys-usb send keystrokes to dom0 without a prompt.\n\nKeystrokes from sys-usb reach dom0 as if the user typed them, so a compromised sys-usb (for example one taken over through a malicious USB device) could run commands in dom0. Unticking the box is how the user turns this off. The stock run below shows the `allow` policy and dom0 allowing sys-usb's keyboard after the box was unticked.\n\n### Steps to reproduce\n\n1. Install Qubes OS 4.3.2 on a machine with a USB keyboard attached. I used a VM with a PS/2 keyboard plus QEMU's emulated USB keyboard.\n2. In initial setup, on the Qubes OS screen, keep \"Use a qube to hold all USB controllers\" ticked and untick \"Automatically accept USB keyboard\":\n\n   ![Initial setup, Qubes OS screen with the USB keyboard box unticked](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/screenshots/02-stock-spoke-box-unticked.png)\n\n3. Finish setup, reboot, and run in dom0:\n\n   ```\n   grep InputKeyboard /etc/qubes/policy.d/50-config-input.policy\n   cat /proc/cmdline\n   ```\n\n### Expected behavior\n\n`qubes.InputKeyboard * sys-usb dom0 deny`, and `rd.qubes.hide_all_usb` on the dom0 kernel command line.\n\n### Actual behavior\n\nThe same result as with the box ticked:\n\n```\nqubes.InputKeyboard * sys-usb dom0 allow\n... rhgb quiet usbcore.authorized_default=0\n```\n\nWhen sys-usb starts, dom0 logs:\n\n```\nqrexec: qubes.InputKeyboard+usb-0000_00_06.0-1+3-627-1-111+68284-0000_00_04.0-1: sys-usb -> dom0: allowed to dom0\n```\n\n### Additional information\n\n`QubesOsSpoke.apply()` saves the mouse box but has no line for `allow_usb_keyboard`, so the value set at startup (true whenever a USB keyboard is detected) always wins. The line has been missing since the option was added in QubesOS/qubes-anaconda-addon#15. The reverse case is ignored too: ticking the box when no USB keyboard was detected leaves keyboard input from sys-usb denied.\n\nOnly graphical installs where a USB keyboard was detected and the user unticked the box are affected. Devices with a keyboard interface, such as a YubiKey, are detected as USB keyboards as well. The text-mode initial setup has no keyboard option.\n\nExisting installs keep `allow` until the policy line is changed by hand. The `qvm.usb-keyboard` pillar also stays enabled after initial setup (seen in the stock run), so re-running the `qvm.sys-usb` Salt state later would write `allow` again (from reading the state, not run).\n\nFix and end-to-end test: QubesOS/qubes-anaconda-addon#30. I installed from the signed 4.3.2 ISO in a nested KVM VM and ran initial setup with the stock package and with the fix. Logs, scripts and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/608db4e1a692fb2e5a9c656d9f091b597d67a3da/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md\n\n<details><summary>Stock install, box unticked: key lines from the logs</summary>\n\n```\n# initial setup journal (logs/30-stock-after-firstboot.txt)\norg.fedoraproject.Anaconda.Addons.QubesInitialSetup[5204]: INFO:program:Running... qubesctl top.enable qvm.usb-keyboard pillar=True\n\n# dom0 after the next boot (logs/40-stock-after-reboot-live.txt, logs/44-stock-reboot2-sysusb-input.txt)\n$ rpm -q qubes-anaconda-addon\nqubes-anaconda-addon-4.3.4-1.fc41.noarch\n$ grep InputKeyboard /etc/qubes/policy.d/50-config-input.policy\nqubes.InputKeyboard * sys-usb dom0 allow\n$ cat /proc/cmdline\nplaceholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-... rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles rhgb quiet usbcore.authorized_default=0\n$ journalctl -b | grep qubes.InputKeyboard\nqrexec-policy-daemon[8492]: qrexec: qubes.InputKeyboard+usb-0000_00_06.0-1+3-627-1-111+68284-0000_00_04.0-1: sys-usb -> dom0: allowed to dom0\n```\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T20:47:27Z",
+ "updatedAt": "2026-12-14T04:37:08Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11408",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: installer"
+   },
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-anaconda-addon/pull/30",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

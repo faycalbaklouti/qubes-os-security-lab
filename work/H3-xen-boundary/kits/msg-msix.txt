@@ -1,0 +1,24 @@
+x86/msi: free MSI descriptors via RCU
+
+msixtbl_read() and msixtbl_write() run on guest accesses to the MSI-X
+table of a passed through device. They hold only the msixtbl RCU read
+lock while msixtbl_addr_to_desc() walks pdev->msi_list. msi_free_irq(),
+reached from unmap_domain_pirq() with the pcidevs lock and the domain's
+event lock held, removes a descriptor from that list with list_del()
+and frees it at once. Neither lock is taken by the walker, and the
+descriptor is not freed through RCU, so a walk racing with the removal
+can follow the poisoned next pointer or read freed memory.
+
+The device model unmaps one pirq per vector when the guest clears MSI-X
+enable. The msixtbl entry stays in place until the last vector is
+unbound, so one vCPU of a guest can drive the removal while another one
+accesses the table.
+
+Add and remove descriptors with the RCU list primitives, free them with
+call_rcu(), and walk the list with list_for_each_entry_rcu().
+
+msixtbl_write() also reads msi_desc->irq twice outside of desc->lock
+and afterwards relies on ASSERT(msi_desc == desc->msi_desc). If the IRQ
+was freed and bound again in between, a release build masks or unmasks
+an entry of another descriptor. Read the IRQ once and compare the
+descriptors under the lock instead.

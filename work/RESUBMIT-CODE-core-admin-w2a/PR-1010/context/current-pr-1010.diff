@@ -1,0 +1,72 @@
+commit a25d39c9fa886a070e5593074d79a9a38c4cb2cf
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-10T07:46:09+00:00
+
+ext/admin: skip protected tags in tag-created-vm-with
+
+A qube that may set its own "tag-created-vm-with" feature could put
+tags such as "guivm-*" or "created-by-*" there, and they were added to
+every qube it created. admin.vm.tag.Set refuses these protected tags
+for any caller other than dom0.
+
+Skip them (with a warning in the new qube log) unless the creator is
+dom0, so this feature does not bypass that check.
+
+Related to QubesOS/qubes-issues#11317
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index f20cebc9..dd664360 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -216,6 +216,16 @@ class AdminExtension(qubes.ext.Extension):
+         created_by = vm.app.domains[tag.partition("created-by-")[2]]
+         tag_with = created_by.features.get("tag-created-vm-with", "")
+         for tag_with_single in tag_with.split():
++            if tag_with_single.startswith(
++                PROTECTED_TAG_PREFIXES
++            ) and not isinstance(created_by, qubes.vm.adminvm.AdminVM):
++                vm.log.warning(
++                    "Not adding protected tag %r from tag-created-vm-with "
++                    "of %s",
++                    tag_with_single,
++                    created_by.name,
++                )
++                continue
+             vm.tags.add(tag_with_single)
+ 
+     @qubes.ext.handler(
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..0d8de163 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -84,3 +84,29 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+         self.ext.on_tag_set_or_remove(
+             "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
+         )
++
++    def test_002_tag_created_vm_with_protected(self):
++        tags = (
++            "work created-by-dom0 guivm-sys-gui audiovm-sys-audio "
++            "relayvm-sys-relay project-1"
++        )
++        mgmt = mock.MagicMock()
++        mgmt.name = "mgmt"
++        mgmt.features = {"tag-created-vm-with": tags}
++        dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
++        dom0.name = "dom0"
++        dom0.features = {"tag-created-vm-with": tags}
++        for creator, expected in (
++            (mgmt, {"created-by-mgmt", "work", "project-1"}),
++            (dom0, {"created-by-dom0"} | set(tags.split())),
++        ):
++            with self.subTest(creator=creator.name):
++                vm = mock.MagicMock()
++                vm.app.domains = {creator.name: creator}
++                vm.tags = {f"created-by-{creator.name}"}
++                self.ext.on_tag_add(
++                    vm,
++                    f"domain-tag-add:created-by-{creator.name}",
++                    f"created-by-{creator.name}",
++                )
++                self.assertEqual(vm.tags, expected)

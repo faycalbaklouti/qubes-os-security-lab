@@ -1,0 +1,64 @@
+{
+ "__typename": "PullRequest",
+ "number": 46,
+ "title": "Ring.Rpc: bound prod - cons to nr_ents and avoid stuck loop [bug:mid]",
+ "body": "A netfront/netback peer can write a producer index that is more than one ring ahead of the consumer (or behind it, which is the same thing in 32-bit unsigned arithmetic). `Ring.Rpc.Back` and `Ring.Rpc.Front` then walk slots that don't exist and allocate until the unikernel runs out of memory. This PR fixes that unbounded loop and the slot indexing bug. An impossible index now raises a `Failure`, so the caller drops that ring and keeps running.\n\nFixes #45\n\n### Tested\n\nI built `qubes-mirage-firewall` `1c582c8` reproducibly against this PR (`7b0bbbc2`) and against `main` (`8278e6ea`). Each build ran on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) as the firewall between an innocent client qube and the NetVM. In the backend test, a hostile client qube set `req_prod` behind `req_cons`. In the frontend test, a hostile NetVM set `rsp_prod=0xfffffff0`.\n\nOn `main` the firewall ran out of memory and crashed both times, and the innocent client lost its network with it. With this PR the firewall rejected both rings and stayed up. The innocent client kept passing ping, DNS, UDP and HTTP.\n\n```text\nmain, backend:   Fatal error: allocation failure during minor GC\nmain, frontend:  Fatal error: allocation failure during minor GC\nPR,   backend:   Failure(\"Ring.Rpc.Back.ack_requests: Netif.Backend.TX: impossible req_prod 1 (req_cons 3, 256 slots)\")\nPR,   frontend:  Failure(\"Ring.Rpc.Front.ack_responses: Netif.RX.0: impossible rsp_prod 4294967280 (rsp_cons 7, 256 slots)\")\n```\n\nThe block rings weren't fault-injected separately. 32-bit index wraparound is covered only by the unit tests (`dune runtest`, 3/3).\n\nFull logs, binary hashes and setup: [proof README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/879db18236544e602e9d2f84774adcf4c06699a4/proofs/mirage__shared-memory-ring__46/README.md).\n\nFull traces of the runs above:\n\n<details><summary>Before: main 8278e6ea (Ring.Rpc.Back and Ring.Rpc.Front)</summary>\n\n```text\n================ Ring.Rpc.Back PASS: base (e2e-l6-smr-base) 2026-12-12T10:38:54Z ================\n                \"kernel\": \"/var/lib/qubes/vm-kernels/e2e-l6-smr-base/vmlinuz\",\na2be6be545412daf4af794e1ca6ac4f4a93d4eaf9e41f9429ed438e59762d350  /var/lib/qubes/vm-kernels/e2e-l6-smr-base/vmlinuz\n--- 1. Baseline innocent client traffic BEFORE ring corruption ---\n[before_attack] ping_198.51.100.7: rc=0 2 packets transmitted, 2 received, 0% packet loss, time 1001ms\n[before_attack] dns_query: OK(ip=198.51.100.7)\n[before_attack] udp_echo: OK(b'ECHO:good-udp')\n[before_attack] http_get: OK('SMR_OK!')\nName                                        ID   Mem VCPUs\tState\tTime(s)\ne2e-l6-sfw                                 976    64     1     -b----       0.1\n--- 2. Hostile peer e2e-l6-sbad sends 3 valid TX requests then bogus req_prod=1 (< req_cons=3) ---\n[smr46-front] backend domid=976 path=/local/domain/976/backend/vif/978/0\n[smr46-front] backend state=2\n[smr46-front] allocated tx_gref=1173 rx_gref=1205 data_gref=1204 evtchn=19\n[smr46-front] connected! backend state=4\n[smr46-front] baseline TX done: req_prod=3 rsp_prod=3\n[smr46-front] injected bogus req_prod=0x1 (1), notified evtchn\n--- 3. Firewall state after bogus req_prod ---\ne2e-l6-sfw is an invalid domain identifier (rc=-6)\nFIREWALL_DOMAIN_CRASHED_DEAD\n--- 4. Innocent client traffic AFTER ring corruption ---\n[after_attack] ping_198.51.100.7: rc=1 2 packets transmitted, 0 received, 100% packet loss, time 1058ms\n[after_attack] dns_query: ERR(OSError)\n[after_attack] udp_echo: ERR(OSError)\n[after_attack] http_get: ERR(OSError)\n--- Firewall console (relevant lines; boot/rule-sync trimmed) ---\n[2026-12-12 10:39:18] 2026-12-12T10:39:18-00:00: [INFO] [net-xen channel] [Backend] Connected to frontend\n[2026-12-12 10:39:18] 2026-12-12T10:39:18-00:00: [INFO] [dispatcher] Client 978:0 (IP: 10.137.0.100) ready\n[2026-12-12 10:39:18] Fatal error: allocation failure during minor GC\n[2026-12-12 10:39:18] Aborted\n[2026-12-12 10:39:18] Solo5: solo5_abort() called\n\n================ Ring.Rpc.Front PASS: base (e2e-l6-smr-base) 2026-12-12T10:40:58Z ================\nfw_domid=987\n[smr46-netback] fw_domid=987 rx_ref=10 prev(req=263,rsp=7) -> injected rsp_prod=0xfffffff0 (lport=18)\nName                                        ID   Mem VCPUs\tState\tTime(s)\ne2e-l6-sfw                                 987    64     1     --psc-       0.1\n--- Firewall console (relevant lines; boot/rule-sync trimmed) ---\n[2026-12-12 10:41:03] 2026-12-12T10:41:03-00:00: [INFO] [net-xen channel] [Frontend] Connected to backend dom:975/vif:0\n[2026-12-12 10:41:06] Fatal error: allocation failure during minor GC\n[2026-12-12 10:41:06] Aborted\n[2026-12-12 10:41:06] Solo5: solo5_abort() called\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/879db18236544e602e9d2f84774adcf4c06699a4/proofs/mirage__shared-memory-ring__46/raw/out/back-base/run.txt\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/879db18236544e602e9d2f84774adcf4c06699a4/proofs/mirage__shared-memory-ring__46/raw/out/front-base/run.txt\n\n</details>\n\n<details><summary>After: PR head 7b0bbbc2 (Ring.Rpc.Back and Ring.Rpc.Front) + innocent-client regression</summary>\n\n```text\n================ Ring.Rpc.Back PASS: head (e2e-l6-smr-head) 2026-12-12T10:39:42Z ================\n                \"kernel\": \"/var/lib/qubes/vm-kernels/e2e-l6-smr-head/vmlinuz\",\n358b95dbaa6b45a7de86404e774274e011f1d522f1d2d3326a04c522396e22c4  /var/lib/qubes/vm-kernels/e2e-l6-smr-head/vmlinuz\n--- 1. Baseline innocent client traffic BEFORE ring corruption ---\n[before_attack] ping_198.51.100.7: rc=0 2 packets transmitted, 2 received, 0% packet loss, time 1003ms\n[before_attack] dns_query: OK(ip=198.51.100.7)\n[before_attack] udp_echo: OK(b'ECHO:good-udp')\n[before_attack] http_get: OK('SMR_OK!')\nName                                        ID   Mem VCPUs\tState\tTime(s)\ne2e-l6-sfw                                 979    64     1     -b----       0.0\n--- 2. Hostile peer e2e-l6-sbad sends 3 valid TX requests then bogus req_prod=1 (< req_cons=3) ---\n[smr46-front] backend domid=979 path=/local/domain/979/backend/vif/982/0\n[smr46-front] backend state=2\n[smr46-front] allocated tx_gref=836 rx_gref=837 data_gref=838 evtchn=19\n[smr46-front] connected! backend state=4\n[smr46-front] baseline TX done: req_prod=3 rsp_prod=3\n[smr46-front] injected bogus req_prod=0x1 (1), notified evtchn\n--- 3. Firewall state after bogus req_prod ---\nName                                        ID   Mem VCPUs\tState\tTime(s)\ne2e-l6-sfw                                 979    64     1     -b----       0.0\n--- 4. Innocent client traffic AFTER ring corruption ---\n[after_attack] ping_198.51.100.7: rc=0 2 packets transmitted, 2 received, 0% packet loss, time 1027ms\n[after_attack] dns_query: OK(ip=198.51.100.7)\n[after_attack] udp_echo: OK(b'ECHO:good-udp')\n[after_attack] http_get: OK('SMR_OK!')\n--- Firewall console (relevant lines; boot/rule-sync trimmed) ---\n[2026-12-12 10:40:26] 2026-12-12T10:40:26-00:00: [INFO] [net-xen channel] [Backend] Connected to frontend\n[2026-12-12 10:40:26] 2026-12-12T10:40:26-00:00: [INFO] [dispatcher] Client 982:0 (IP: 10.137.0.100) ready\n[2026-12-12 10:40:26] 2026-12-12T10:40:26-00:00: [ERROR] [net-xen channel] [Backend-RX] Failed to read the ring: Failure(\"Ring.Rpc.Back.ack_requests: Netif.Backend.TX: impossible req_prod 1 (req_cons 3, 256 slots)\")\n\n================ Ring.Rpc.Front PASS: head (e2e-l6-smr-head) 2026-12-12T10:41:10Z ================\nfw_domid=988\n[smr46-netback] fw_domid=988 rx_ref=10 prev(req=263,rsp=7) -> injected rsp_prod=0xfffffff0 (lport=18)\nName                                        ID   Mem VCPUs\tState\tTime(s)\ne2e-l6-sfw                                 988    64     1     -b----       0.1\n--- Firewall console (relevant lines; boot/rule-sync trimmed) ---\n[2026-12-12 10:41:23] 2026-12-12T10:41:23-00:00: [INFO] [net-xen channel] [Frontend] Connected to backend dom:975/vif:0\n[2026-12-12 10:41:26] 2026-12-12T10:41:26-00:00: [ERROR] [net-xen channel] [Frontend-RX] Failed to read the ring: Failure(\"Ring.Rpc.Front.ack_responses: Netif.RX.0: impossible rsp_prod 4294967280 (rsp_cons 7, 256 slots)\")\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/879db18236544e602e9d2f84774adcf4c06699a4/proofs/mirage__shared-memory-ring__46/raw/out/back-head/run.txt\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/879db18236544e602e9d2f84774adcf4c06699a4/proofs/mirage__shared-memory-ring__46/raw/out/front-head/run.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T21:14:35Z",
+ "updatedAt": "2026-12-12T13:47:49Z",
+ "url": "https://github.com/mirage/shared-memory-ring/pull/46",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/ring-rpc-prod-cons-bounds",
+ "headRefOid": "7b0bbbc2c1129284c507af2135be08cf0d712c35",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "7b0bbbc2c1129284c507af2135be08cf0d712c35",
+     "messageHeadline": "Ring.Rpc: bound prod - cons to nr_ents and avoid stuck loop",
+     "message": "Ring.Rpc: bound prod - cons to nr_ents and avoid stuck loop\n\nFixes the unbounded loop and slot indexing bug in `Ring.Rpc.Back` and `Ring.Rpc.Front` when a peer sets `prod > cons + nr_ents` (verified with OCaml tests).\n\nFixes #45",
+     "authoredDate": "2026-12-11T21:14:32Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "lib/ring.ml",
+    "additions": 38,
+    "deletions": 16
+   },
+   {
+    "path": "lwt_test/lwt_test.ml",
+    "additions": 45,
+    "deletions": 1
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/mirage/shared-memory-ring/issues/45"
+   }
+  ]
+ }
+}

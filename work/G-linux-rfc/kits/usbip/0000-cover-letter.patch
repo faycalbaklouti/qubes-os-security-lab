@@ -1,0 +1,67 @@
+From 6ed65e775547d852041650830e4cb75cff4a543a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:04:32 +0000
+Subject: [RFC PATCH 0/4] usbip: fix use-after-free and cleanup bugs in stub and vhci
+
+Four fixes for usbip found while auditing the USB passthrough path of
+Qubes OS, where usbip-host runs in the USB qube and vhci_hcd in the qube
+that uses the device.
+
+Patches 1 and 2 fix use-after-free bugs in usbip-host that the usbip
+client can trigger: CMD_UNLINK keeps using stub_priv after dropping the
+lock, and the submit loop reads priv->num_urbs after the last URB may
+have completed and been freed. Patch 3 fixes the error path of
+stub_recv_cmd_submit() when an allocation fails. Patch 4 makes
+vhci_hcd give back URBs that were unlinked but never sent when the
+connection goes away; today usb_kill_urb() waits for them forever.
+
+Testing: each fix comes with a userspace test that builds the affected
+functions verbatim from this tree, with small stand-ins for the USB
+core, locks and allocator, under -fsanitize=address,undefined. Every
+test fails on the base commit (use-after-free, NULL dereference, or a
+URB that is never given back) and passes with the patch; a regression
+test of the normal submit/complete/unlink path passes before and after.
+The touched objects build with W=1 and -Werror at every commit. Nothing
+was run on hardware or in a live kernel.
+
+These do not overlap with the usbip v2 series I posted earlier (bounds
+checks in usbip_common.c, URB flag masking, stub_rx length and SG
+checks); patch 3 touches stub_recv_cmd_submit() too, and both series
+apply on top of each other in either order.
+
+Key output of the userspace tests (excerpt, sanitizer addresses trimmed;
+base = c7e6e95444f8):
+
+  harness-usbip-stub.log:
+    base         normal=PASS unlink_race=FAIL unlink_sync=FAIL submit_race=FAIL alloc_fail_urb=FAIL alloc_fail_array=FAIL
+    patch1       normal=PASS unlink_race=PASS unlink_sync=PASS submit_race=FAIL alloc_fail_urb=FAIL alloc_fail_array=FAIL
+    patch2       normal=PASS unlink_race=PASS unlink_sync=PASS submit_race=PASS alloc_fail_urb=FAIL alloc_fail_array=FAIL
+    patch3       normal=PASS unlink_race=PASS unlink_sync=PASS submit_race=PASS alloc_fail_urb=PASS alloc_fail_array=PASS
+    ---- [base] unlink_race: FAIL rc=99 ==2789763==ERROR: AddressSanitizer: heap-use-after-free on address 0x506000000054
+    ---- [base] unlink_sync: FAIL rc=99 ==2790096==ERROR: AddressSanitizer: heap-use-after-free on address 0x506000000050
+    ---- [base] submit_race: FAIL rc=99 ==2790162==ERROR: AddressSanitizer: heap-use-after-free on address 0x506000000050
+    ---- [base] alloc_fail_urb: FAIL rc=99 ==2790233==ERROR: AddressSanitizer: heap-use-after-free on address 0x504000000010
+    ---- [base] alloc_fail_array: FAIL rc=98 real_funcs.inc:171:4: runtime error: load of null pointer of type 'struct urb *'
+
+  harness-vhci-unlink.log:
+    base         sent_unlinked=PASS not_unlinked=PASS unsent_unlinked=FAIL
+    patched      sent_unlinked=PASS not_unlinked=PASS unsent_unlinked=PASS
+    ---- [base] unsent_unlinked: FAIL rc=1 FAIL: URB given back 0 times; usb_kill_urb()/usb_hcd_flush_endpoint() would wait forever
+
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The change was prepared with an AI
+coding assistant.
+
+faycalbaklouti (4):
+  usbip: stub_rx: do not use stub_priv after dropping the lock in unlink
+  usbip: stub_rx: do not read priv->num_urbs after the last submit
+  usbip: stub_rx: clear the URB array on allocation failure
+  usbip: vhci_hcd: give back unlinked URBs that were never sent
+
+ drivers/usb/usbip/stub_rx.c  | 53 ++++++++++++++++++++++++++----------
+ drivers/usb/usbip/vhci_hcd.c | 47 ++++++++++++++++++++++++++++++++
+ 2 files changed, 86 insertions(+), 14 deletions(-)
+
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a

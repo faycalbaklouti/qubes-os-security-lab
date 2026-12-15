@@ -1,0 +1,100 @@
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index e807b18d..c81c2410 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -511,18 +511,8 @@ class BlockDeviceExtension(qubes.ext.Extension):
+             )
+         )
+ 
+-    def pre_attachment_internal(
+-        self, vm, device, options, expected_attachment=None
+-    ):
+-        if isinstance(device, qubes.device_protocol.UnknownDevice):
+-            print(
+-                f"{device.devclass.capitalize()} device {device} "
+-                "not available, skipping.",
+-                file=sys.stderr,
+-            )
+-            raise qubes.exc.UnrecognizedDevice()
+-
+-        # validate options
++    @staticmethod
++    def _validate_options(options):
+         for option, value in options.items():
+             if option == "frontend-dev":
+                 if not value.startswith("xvd") and not value.startswith("sd"):
+@@ -544,6 +534,61 @@ class BlockDeviceExtension(qubes.ext.Extension):
+                     "Unsupported option {}".format(option)
+                 )
+ 
++    @qubes.ext.handler("device-pre-assign:block")
++    def on_device_pre_assign_block(self, vm, event, device, options):
++        # pylint: disable=unused-argument
++        self._validate_options(options)
++        if (
++            isinstance(device, BlockDevice)
++            and options.get("read-only", "no") == "no"
++            and device.mode == "r"
++        ):
++            if "read-only" in options:
++                raise qubes.exc.QubesValueError(
++                    "This device can be attached only read-only"
++                )
++            options["read-only"] = "yes"
++
++    @qubes.ext.handler("domain-pre-spawn")
++    def on_domain_pre_spawn(self, vm, _event, **_kwargs):
++        for assignment in vm.devices["block"].get_assigned_devices(
++            required_only=True
++        ):
++            self._validate_options(assignment.options)
++            for device in assignment.devices:
++                if isinstance(device, qubes.device_protocol.UnknownDevice):
++                    continue
++                if (
++                    "read-only" in assignment.options
++                    and assignment.options.get("read-only", "no") == "no"
++                    and device.mode == "r"
++                ):
++                    raise qubes.exc.QubesValueError(
++                        "This device can be attached only read-only"
++                    )
++                if device.attachment and device.attachment != vm:
++                    raise qubes.exc.DeviceAlreadyAttached(
++                        "Device {!s} already attached to {!s}".format(
++                            device, device.attachment
++                        )
++                    )
++                self.devices_cache[device.backend_domain.name][
++                    device.port_id
++                ] = vm
++
++    def pre_attachment_internal(
++        self, vm, device, options, expected_attachment=None
++    ):
++        if isinstance(device, qubes.device_protocol.UnknownDevice):
++            print(
++                f"{device.devclass.capitalize()} device {device} "
++                "not available, skipping.",
++                file=sys.stderr,
++            )
++            raise qubes.exc.UnrecognizedDevice()
++
++        self._validate_options(options)
++
+         if "read-only" not in options:
+             options["read-only"] = "yes" if device.mode == "r" else "no"
+         if options.get("read-only", "no") == "no" and device.mode == "r":
+diff --git a/templates/libvirt/devices/block.xml b/templates/libvirt/devices/block.xml
+index 25295566..206300e5 100644
+--- a/templates/libvirt/devices/block.xml
++++ b/templates/libvirt/devices/block.xml
+@@ -11,7 +11,7 @@
+         {% if counter.update({'i': counter.i + 1}) %}{% endif %}
+     {%- endif %}
+ 
+-    {%- if options.get('read-only', 'no') == 'yes' %}
++    {%- if options.get('read-only', 'no') == 'yes' or device.mode == 'r' %}
+     <readonly />
+     {%- endif %}
+ 

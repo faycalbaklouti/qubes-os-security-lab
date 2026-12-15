@@ -1,0 +1,192 @@
+From a4a7072aa0cf2e50ddd22f8180a1fe49b46d507c Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 03:51:08 +0000
+Subject: [PATCH] xen-blkfront: fix ring cleanup double-free, split-request
+ resume/teardown, and deferred grant pages
+
+Clear grants_used[] and indirect_grants[] slots when returning grants to
+rinfo->grants in blkif_completion(), skip BLKIF_OP_DISCARD shadows in
+blkif_free_ring(), and pass bounce/indirect pages directly to
+gnttab_end_foreign_access() whenever gref != INVALID_GRANT_REF so pages
+still mapped by an untrusted backend are deferred rather than freed early.
+
+Also handle both halves of split block requests in blkif_free_ring() and
+skip secondary split shadows in blkfront_resume() so split requests are
+never completed or requeued twice, and fix %lu -> %u on info->sector_size.
+
+Fixes: #11329
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkfront.c | 87 +++++++++++++++++++++++++++---------
+ 1 file changed, 66 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/block/xen-blkfront.c b/drivers/block/xen-blkfront.c
+index e8ab75d20..725112d95 100644
+--- a/drivers/block/xen-blkfront.c
++++ b/drivers/block/xen-blkfront.c
+@@ -302,6 +302,7 @@ static int add_id_to_freelist(struct blkfront_ring_info *rinfo,
+ 		return -EINVAL;
+ 	rinfo->shadow[id].req.u.rw.id  = rinfo->shadow_free;
+ 	rinfo->shadow[id].request = NULL;
++	rinfo->shadow[id].associated_id = NO_ASSOCIATED_ID;
+ 	rinfo->shadow_free = id;
+ 	return 0;
+ }
+@@ -1239,11 +1240,11 @@ static void blkif_free_ring(struct blkfront_ring_info *rinfo)
+ 			list_del(&persistent_gnt->node);
+ 			if (persistent_gnt->gref != INVALID_GRANT_REF) {
+ 				gnttab_end_foreign_access(persistent_gnt->gref,
+-							  NULL);
++					info->bounce ? persistent_gnt->page : NULL);
+ 				rinfo->persistent_gnts_c--;
+-			}
+-			if (info->bounce)
++			} else if (info->bounce) {
+ 				__free_page(persistent_gnt->page);
++			}
+ 			kfree(persistent_gnt);
+ 		}
+ 	}
+@@ -1254,16 +1255,32 @@ static void blkif_free_ring(struct blkfront_ring_info *rinfo)
+ 		 * Clear persistent grants present in requests already
+ 		 * on the shared ring
+ 		 */
+-		if (!rinfo->shadow[i].request)
++		if (!rinfo->shadow[i].request ||
++		    rinfo->shadow[i].req.operation == BLKIF_OP_DISCARD)
+ 			goto free_shadow;
+ 
+-		segs = rinfo->shadow[i].req.operation == BLKIF_OP_INDIRECT ?
+-		       rinfo->shadow[i].req.u.indirect.nr_segments :
+-		       rinfo->shadow[i].req.u.rw.nr_segments;
++		if (rinfo->shadow[i].associated_id != NO_ASSOCIATED_ID) {
++			unsigned long assoc_id = rinfo->shadow[i].associated_id;
++
++			if (rinfo->shadow[i].num_sg == 0)
++				goto free_shadow;
++			segs = rinfo->shadow[i].req.u.rw.nr_segments +
++			       rinfo->shadow[assoc_id].req.u.rw.nr_segments;
++		} else {
++			segs = rinfo->shadow[i].req.operation == BLKIF_OP_INDIRECT ?
++			       rinfo->shadow[i].req.u.indirect.nr_segments :
++			       rinfo->shadow[i].req.u.rw.nr_segments;
++		}
++
+ 		for (j = 0; j < segs; j++) {
+ 			persistent_gnt = rinfo->shadow[i].grants_used[j];
+-			gnttab_end_foreign_access(persistent_gnt->gref, NULL);
+-			if (info->bounce)
++			if (!persistent_gnt)
++				continue;
++			rinfo->shadow[i].grants_used[j] = NULL;
++			if (persistent_gnt->gref != INVALID_GRANT_REF)
++				gnttab_end_foreign_access(persistent_gnt->gref,
++					info->bounce ? persistent_gnt->page : NULL);
++			else if (info->bounce)
+ 				__free_page(persistent_gnt->page);
+ 			kfree(persistent_gnt);
+ 		}
+@@ -1277,8 +1294,14 @@ static void blkif_free_ring(struct blkfront_ring_info *rinfo)
+ 
+ 		for (j = 0; j < INDIRECT_GREFS(segs); j++) {
+ 			persistent_gnt = rinfo->shadow[i].indirect_grants[j];
+-			gnttab_end_foreign_access(persistent_gnt->gref, NULL);
+-			__free_page(persistent_gnt->page);
++			if (!persistent_gnt)
++				continue;
++			rinfo->shadow[i].indirect_grants[j] = NULL;
++			if (persistent_gnt->gref != INVALID_GRANT_REF)
++				gnttab_end_foreign_access(persistent_gnt->gref,
++							  persistent_gnt->page);
++			else
++				__free_page(persistent_gnt->page);
+ 			kfree(persistent_gnt);
+ 		}
+ 
+@@ -1429,6 +1452,7 @@ static int blkif_completion(unsigned long *id,
+ 			*id = s->associated_id;
+ 			s = s2;
+ 		}
++		s->req.u.rw.nr_segments = num_grant;
+ 
+ 		/*
+ 		 * We don't need anymore the second request, so recycling
+@@ -1437,6 +1461,7 @@ static int blkif_completion(unsigned long *id,
+ 		if (add_id_to_freelist(rinfo, s->associated_id))
+ 			WARN(1, "%s: can't recycle the second part (id = %ld) of the request\n",
+ 			     info->gd->disk_name, s->associated_id);
++		s->associated_id = NO_ASSOCIATED_ID;
+ 	}
+ 
+ 	data.s = s;
+@@ -1483,6 +1508,7 @@ static int blkif_completion(unsigned long *id,
+ 			s->grants_used[i]->gref = INVALID_GRANT_REF;
+ 			list_add_tail(&s->grants_used[i]->node, &rinfo->grants);
+ 		}
++		s->grants_used[i] = NULL;
+ 	}
+ 	if (s->req.operation == BLKIF_OP_INDIRECT) {
+ 		for (i = 0; i < INDIRECT_GREFS(num_grant); i++) {
+@@ -1508,6 +1534,7 @@ static int blkif_completion(unsigned long *id,
+ 				s->indirect_grants[i]->gref = INVALID_GRANT_REF;
+ 				list_add_tail(&s->indirect_grants[i]->node, &rinfo->grants);
+ 			}
++			s->indirect_grants[i] = NULL;
+ 		}
+ 	}
+ 
+@@ -2083,6 +2110,17 @@ static int blkfront_resume(struct xenbus_device *dev)
+ 			if (!shadow[j].request)
+ 				continue;
+ 
++			/*
++			 * Second half of a split request shares shadow[j].request
++			 * with the primary slot (num_sg > 0); skip it so the
++			 * request is only requeued or completed once.
++			 */
++			if (shadow[j].associated_id != NO_ASSOCIATED_ID &&
++			    shadow[j].num_sg == 0) {
++				shadow[j].request = NULL;
++				continue;
++			}
++
+ 			/*
+ 			 * Get the bios in the request so we can re-queue them.
+ 			 */
+@@ -2354,16 +2392,23 @@ static void blkfront_connect(struct blkfront_info *info)
+ 	dev_dbg(&info->xbdev->dev, "%s:%s.\n",
+ 		__func__, info->xbdev->otherend);
+ 
+-	err = xenbus_gather(XBT_NIL, info->xbdev->otherend,
+-			    "sectors", "%llu", &sectors,
+-			    "info", "%u", &info->vdisk_info,
+-			    "sector-size", "%lu", &info->sector_size,
+-			    NULL);
+-	if (err) {
+-		xenbus_dev_fatal(info->xbdev, err,
+-				 "reading backend fields at %s",
+-				 info->xbdev->otherend);
+-		return;
++	{
++		unsigned int vdisk_info = 0;
++		unsigned int sector_size = 0;
++
++		err = xenbus_gather(XBT_NIL, info->xbdev->otherend,
++				    "sectors", "%llu", &sectors,
++				    "info", "%u", &vdisk_info,
++				    "sector-size", "%u", &sector_size,
++				    NULL);
++		if (err || !sector_size || sector_size > U16_MAX) {
++			xenbus_dev_fatal(info->xbdev, err ? err : -EINVAL,
++					 "reading backend fields at %s",
++					 info->xbdev->otherend);
++			return;
++		}
++		info->vdisk_info = vdisk_info;
++		info->sector_size = sector_size;
+ 	}
+ 
+ 	/*
+-- 
+2.43.0
+

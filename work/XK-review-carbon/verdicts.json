@@ -1,0 +1,316 @@
+{
+  "lane": "XK-review-carbon",
+  "date": "2026-12-12",
+  "reviewer_model": "gemini/gemini-4-carbon",
+  "mode": "read-only hostile review (nothing sent)",
+  "xen_staging_base": "fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4",
+  "worktree_cleaned": true,
+  "global_findings": [
+    "CRITICAL (Kit B 02-vcpu-time-remote-update): Fixes: tag hash c2e285ea0e6c does NOT exist in xen.git (last hex digit hallucinated from 10-char c2e285ea0e). Real commit is c2e285ea0e6d (\"x86: update GADDR based secondary time area\").",
+    "CRITICAL (Kit B 03-gnttab-eperm): Commit hash 753cb68e653f in BOTH commit message body and Fixes: tag does NOT exist in xen.git (12th hex digit hallucinated from 10-char 753cb68e65). Real commit is 753cb68e6530 (\"x86/p2m: guard (in particular) identity mapping entries\").",
+    "CRITICAL (Kit A xen-vtd-fault-regs-rmrr): Cover letter 0000-cover-letter.patch has From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com> instead of From: faycalbaklouti <uugzozefng@proton.me>, plus \"found by reading the code\".",
+    "CRITICAL (Kit A xen-vtd-fault-regs-rmrr 2/2): Macro for_each_rmrr_device(rmrr, bdf, idx) in xen/drivers/passthrough/vtd/dmar.h violates MISRA C Rule 20.7 (unparenthesized macro parameters idx, rmrr, bdf — Andrew Cooper just fixed Rule 20.7 in dmar.h in commit 0c40d08f7c, and GitLab ECLAIR CI checks it) and Xen CODING_STYLE (missing spaces inside for ( ... )).",
+    "END-TO-END RULE (2026-12-12): Zero of the 10 patches has booted/run a patched Xen hypervisor or live installed toolstack binary end to end yet. Every patch below is marked SEND_CHANGED gated on executing its e2e_plan and embedding the before/after proof + public repo permalink (with 04-msix-desc-rcu explicitly falling back to HOLD if QEMU Q35 intel-iommu cannot run nested HVM MSI-X passthrough teardown).",
+    "PROSE RULE: Run the mandatory Claude Opus 5.5 prose pass on all final commit messages/cover letters/notes after inserting end-to-end logs and before mailing."
+  ],
+  "security_cc_judgement_group_b": {
+    "01-vpic-poll-lock": {
+      "cc_security_justified": true,
+      "agents_5_1_analysis": "Step 1: YES (unprivileged x86 HVM guest with >= 2 vCPUs via port I/O 0x20/0x21, no passthrough or stubdom). Step 2: YES (x86 HVM domU is Supported in 4.17..4.22). Step 3: YES (hits BUG_ON(irq < 0) in vpic_intack(), compiled into CONFIG_DEBUG=n release builds = host crash DoS). Already public since 2026-12-05 in faycalbaklouti/qubes-os-security-lab; Cc security@xenproject.org on public xen-devel mail once nested-KVM Xen e2e crash/fix proof is captured."
+    },
+    "02-vcpu-time-remote-update": {
+      "cc_security_justified": true,
+      "agents_5_1_analysis": "Step 1: YES (unprivileged x86 PV/HVM/PVH guest with >= 2 vCPUs via VCPUOP_register_vcpu_time_memory_area + VCPUOP_register_vcpu_time_phys_area). Step 2: YES (Supported in Xen 4.18..4.22). Step 3: YES / cannot rule out per 5.1 (unlocked 32-byte hypervisor write through time_guest_area.map after put_page_and_type(pg) dropped page and PGT_writable_page references; fatal hypervisor #PF in debug builds, write to freed/re-typed page in release builds). Already public since 2026-12-03; Cc security@xenproject.org justified once Fixes: hash is corrected and nested-KVM e2e test is run."
+    },
+    "03-gnttab-eperm": {
+      "cc_security_justified": false,
+      "agents_5_1_analysis": "Step 1 explicit exclusion: guest-reachable ASSERT_UNREACHABLE() that fires ONLY in CONFIG_DEBUG=y builds; release builds fall through to case -EINVAL and return GNTST_bad_page. Plain xen-devel public bug with no security@ Cc."
+    },
+    "04-msix-desc-rcu": {
+      "cc_security_justified_as_is": false,
+      "cc_security_justified_after_e2e": true,
+      "agents_5_1_analysis": "Mechanism verified in both Xen fd1959f8f6f5 and QEMU 9.0.2 (hw/xen/xen_pt_config_init.c:1556 calls xen_pt_msix_disable() -> unbind + xc_physdev_unmap_pirq() per vector when guest clears PCI_MSIX_FLAGS_ENABLE, running list_del() + xfree() while msixtbl_entry->refcnt > 0 and another guest vCPU walks pdev->msi_list under only msixtbl_rcu_lock). Steps 1-3 all YES for x86 HVM non-shared PCI passthrough (Supported, with caveats). However, source-only unexecuted lifetime changes in msi.c are too weak to mail to security@ as-is: run the QEMU Q35 intel-iommu + e1000e/nvme passthrough e2e_plan first, then send with Cc security@xenproject.org; if nested MSI-X passthrough cannot be executed end to end, HOLD completely."
+    }
+  },
+  "kits": [
+    {
+      "group": "A",
+      "kit": "xen-hvm-mtrr-save",
+      "patch": "0001-x86-HVM-MTRR-save-all-variable-range-MTRRs-not-just-.patch",
+      "subject": "x86/HVM/MTRR: save all variable range MTRRs, not just the first",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "Correct and minimal (2+/2-). Bounds check at mtrr.c:710 already caps VCNT to ARRAY_SIZE(hw_mtrr.msr_mtrr_var)/2 == MTRR_VCNT == 8. Indexing m->var_ranges[i] instead of m->var_ranges restores pre-343eb57023c7 behavior with no locking or ABI risk.",
+      "evidence_verified": "Live read-only pre-fix observation on Qubes 4.3.2 (Xen 4.19.6-7, xen-hvmctx on sys-net/sys-usb shows var 0..7 all equal to range 0). git am + x86_64 builds (CONFIG_DEBUG=y and =n) verified first-hand with 0 warnings. Patched hypervisor not yet booted.",
+      "fixes_tag_check": {
+        "current": "Fixes: 343eb57023c7 (\"x86/hvm: introduce hvm_save_mtrr_msr_one()\")",
+        "valid": true
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl (To: xen-devel@lists.xenproject.org; Cc: Jan Beulich, Andrew Cooper, Roger Pau Monné, Teddy Astie).",
+      "usefulness": "High: silent HVM variable MTRR corruption across save/restore and live migration since Xen 4.12 affecting every hvmloader-booted HVM guest.",
+      "required_changes": [
+        "Remove 'Not built for arm64 (no cross toolchain at hand).' from the note below --- (xen/arch/x86/hvm/mtrr.c is x86-only).",
+        "Run e2e_plan on a booted patched Xen and replace 'Not booted... The fixed version was not run.' with the before/after save/restore MTRR output and public log permalink.",
+        "Run Opus 5.5 prose pass on final note."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM VM on AWS (qemu-system-x86_64 -enable-kvm -cpu host,+vmx -m 4G -smp 2, based on automation/scripts/qemu-alpine-x86_64.sh + built staging tools/hvmloader) booting stock fd1959f8f6f5 xen.gz vs patched xen.gz + Linux dom0 + hvmloader HVM guest.",
+        "exact_trigger": "Boot HVM guest; record guest /proc/mtrr (or rdmsr 0x200..0x20f) showing distinct range 0 (0xf0000000) and range 1 (0xf8000000) with ranges 2..7 disabled; run 'xen-hvmctx <domid>' and 'xl save <domid> /tmp/m.chk && xl restore /tmp/m.chk', then re-check 'xen-hvmctx' and guest /proc/mtrr. Stock: var 1..7 turn into copies of var 0. Patched: var 0..7 match pre-save values.",
+        "regression_check": "Restored HVM guest continues normal execution (console, timers, I/O) and a second HVM guest boots and shuts down cleanly.",
+        "blockers_and_fixes": "Matching staging tools/hvmloader ABI: build xen + tools + hvmloader inside pf1-libxl-builder / registry.gitlab.com/xen-project/xen/debian:13-x86_64 Podman container on AWS."
+      }
+    },
+    {
+      "group": "A",
+      "kit": "xen-vtd-fault-regs-rmrr",
+      "patch": "0001-VT-d-clear_fault_bits-should-walk-all-fault-recordin.patch",
+      "subject": "VT-d: clear_fault_bits() should walk all fault recording registers",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "Correct (2+/1-). Scaling cap_num_fault_regs(iommu->cap) by PRIMARY_FAULT_REG_LEN (16) matches __do_iommu_page_fault() and iommu_alloc():1305 (which already checks FRO + NFR * PRIMARY_FAULT_REG_LEN <= PAGE_SIZE).",
+      "evidence_verified": "Source reading + first-hand git am + x86_64 builds (CONFIG_DEBUG=y and =n, alone and stacked, 0 warnings). Not yet booted.",
+      "fixes_tag_check": {
+        "current": "Fixes: 80589800ae62 (\"VT-d: clear_fault_bits() should clear all fault bits\")",
+        "valid": true
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl.",
+      "usefulness": "Clear bug fix to 80589800ae62 on VT-d hardware with >1 fault recording register.",
+      "required_changes": [
+        "Fix 0000-cover-letter.patch From: header from 'sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>' to 'faycalbaklouti <uugzozefng@proton.me>' (or send 1/2 and 2/2 as separate single patches without a cover letter).",
+        "Remove 'found by reading the code' and 'Not built for arm64' (VT-d is x86-only) from the cover letter, and add build + e2e proof notes below ---.",
+        "Execute e2e_plan under QEMU Q35 intel-iommu with >= 2 FRCD registers and attach before/after MMIO fault-register trace.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM Q35 VM on AWS (-M q35,kernel-irqchip=split -device intel-iommu,intremap=on) booting stock vs patched xen.gz with 'iommu=force,verbose,debug'.",
+        "exact_trigger": "Stock QEMU sets DMAR_FRCD_REG_NR = 1ULL (qemu-9.0.2/hw/i386/intel_iommu_internal.h:103). Build qemu-system-x86_64 on AWS with DMAR_FRCD_REG_NR = 4ULL (updating DMAR_REG_SIZE per comment at line 99) and seed VTD_FRCD_F in FRCD[0] and FRCD[1] + VTD_FSTS_PPF at reset (or trigger two unmapped DMA faults prior to S3 resume), logging vtd MMIO writes. Stock Xen writes DMA_FRCD_F only to FRCD[0], leaving FRCD[1].F and PPF set; patched Xen clears FRCD[0..3] and PPF.",
+        "regression_check": "Xen boots to Dom0 with Intel VT-d DMA remapping and interrupt remapping enabled without IOMMU faults.",
+        "blockers_and_fixes": "Stock QEMU exposes only 1 FRCD register: fix by building QEMU from /srv/qubes-lab/tcb/qemu-9.0.2 on AWS with DMAR_FRCD_REG_NR = 4ULL."
+      }
+    },
+    {
+      "group": "A",
+      "kit": "xen-vtd-fault-regs-rmrr",
+      "patch": "0002-VT-d-check-the-index-before-reading-the-RMRR-device-.patch",
+      "subject": "VT-d: check the index before reading the RMRR device scope array",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "Logic fix (checking idx < devices_cnt before reading devices[idx]) is right, BUT the patch introduces a MISRA C Rule 20.7 violation and Xen CODING_STYLE violation in xen/drivers/passthrough/vtd/dmar.h (where commit 0c40d08f7c just fixed Rule 20.7 macro parentheses).",
+      "evidence_verified": "Source reading + first-hand git am + x86_64 builds (CONFIG_DEBUG=y and =n, alone and stacked, 0 warnings). Not yet booted.",
+      "fixes_tag_check": {
+        "current": "Fixes: 7d621b2b1205 (\"x86: Fix the dom0 booting hang when VT-d is enabled.\")",
+        "valid": true
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl.",
+      "usefulness": "Useful cleanup of a clear C out-of-bounds read / MISRA Rule 18.1 violation on every full RMRR device-scope walk, provided Rule 20.7 brackets and CODING_STYLE spaces are fixed so ECLAIR CI passes.",
+      "required_changes": [
+        "Parenthesize macro parameters for MISRA C Rule 20.7 and add Xen CODING_STYLE spaces inside for ( ... ):\n  for ( (idx) = 0; (idx) < (rmrr)->scope.devices_cnt && \\\n        ((bdf) = (rmrr)->scope.devices[idx]); (idx)++ )",
+        "Fix cover letter From: sisyphus-dev-ai header and remove 'found by reading the code' / 'Not built for arm64'.",
+        "Execute e2e_plan booting QEMU Q35 intel-iommu with Xen command-line 'rmrr=' to exercise for_each_rmrr_device() end to end, paired with a userspace ASan test of the macro.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM Q35 VM on AWS (-M q35,kernel-irqchip=split -device intel-iommu,intremap=on -device e1000e,addr=0x2) booting stock vs patched xen.gz with 'iommu=force,verbose rmrr=0x100000=00:02.0', plus a small userspace ASan binary including the exact for_each_rmrr_device macro.",
+        "exact_trigger": "Xen command-line 'rmrr=0x100000=00:02.0' drives add_one_user_rmrr() and setup_hwdom_rmrr() through for_each_rmrr_device() during boot (verifying RMRR registration and identity mapping in 'xl dmesg'); the userspace ASan binary exercises a 1-element scope->devices heap array showing heap-buffer-overflow pre-fix and clean exit post-fix (since Xen's xmalloc rounds 2-byte allocations up to 16 bytes without hypervisor KASAN).",
+        "regression_check": "Dom0 boots cleanly with the user-specified RMRR mapped for 00:02.0 in VT-d page tables.",
+        "blockers_and_fixes": "QEMU Q35 default ACPI DMAR table lacks an RMRR structure: fix by passing Xen's documented 'rmrr=' command-line parameter (or QEMU -acpitable)."
+      }
+    },
+    {
+      "group": "A",
+      "kit": "xen-hypfs-path-buffer",
+      "patch": "0001-hypfs-don-t-share-the-path-buffer-between-concurrent.patch",
+      "subject": "hypfs: don't share the path buffer between concurrent calls",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "Correct (7+/1-). Replaces function-local static char path[1024] shared under hypfs_read_lock() with per-call xmalloc_array(char, XEN_HYPFS_MAX_PATHLEN) freed after hypfs_unlock(). All error paths go through 'out:' -> hypfs_unlock() -> xfree(path), so no leak is possible.",
+      "evidence_verified": "Source reading + first-hand git am + x86_64 builds (CONFIG_DEBUG=y and =n, 0 warnings). Common code not yet built on arm64; race not yet run on a booted Xen.",
+      "fixes_tag_check": {
+        "current": "Fixes: 5b5ccafb0c42 (\"xen: add basic hypervisor filesystem support\")",
+        "valid": true
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl (Juergen Gross <jgross@suse.com>).",
+      "usefulness": "High: real SMP data race and potential NUL-clobber over-read in common hypervisor code (dom0-only via XSM_PRIV, framed honestly per AGENTS.md 5.5).",
+      "required_changes": [
+        "Cross-build xen/common/hypfs.c for arm64 (CONFIG_DEBUG=y and =n) per Xen AGENTS.md 3.3 using gcc-aarch64-linux-gnu in a Podman container on AWS.",
+        "Execute e2e_plan on a booted multi-vCPU nested Xen VM to reproduce concurrent XEN_HYPFS_OP_read path clobbering on stock Xen and verify 0 errors on patched Xen; add the result and log permalink below ---.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM VM on AWS (-smp 4) booting stock vs patched xen.gz with a 4-vCPU Linux dom0 (or a 2-vCPU PV64 XTF image issuing __HYPERVISOR_hypfs_op directly).",
+        "exact_trigger": "Pin two threads/vCPUs in dom0 to vCPU 0 and vCPU 1 calling XEN_HYPFS_OP_read in a tight loop on two distinct paths ('/buildinfo/changeset' vs '/buildinfo/compile_date', plus a 1024-byte non-NUL buffer). Stock Xen: concurrent copies into static path[] return the wrong node's payload or spurious -ENOENT/-EINVAL. Patched Xen: 100,000+ parallel reads return exact expected content with 0 mismatches.",
+        "regression_check": "xenhypfs ls, tree, cat, and parameter write operations work normally.",
+        "blockers_and_fixes": "No arm64 cross-compiler on AWS host: install gcc-aarch64-linux-gnu inside a throwaway Debian/Fedora Podman container on AWS."
+      }
+    },
+    {
+      "group": "A",
+      "kit": "xen-libxl-qmp-early-reply",
+      "patch": "0001-libxl-reject-QMP-replies-to-commands-not-yet-sent.patch",
+      "subject": "libxl: reject QMP replies to commands not yet sent",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "Correct (12+). Verified across all libxl__ev_qmp states: POLLOUT runs before POLLIN in qmp_ev_fd_callback(), QMP events and ID-less errors are unaffected, and real QEMU never replies with a command's ID before write() finishes sending that command. Eliminates assert(!ev->tx_buf) SIGABRT and stale-ID reply spoofing.",
+      "evidence_verified": "Reran ASan/UBSan harness first-hand in pf1-libxl-builder against real staging libxenlight.a: pre-fix fails 2/3 (SIGABRT on case 1, forged reply accepted on case 2); post-fix passes 3/3. Clean git am and build.",
+      "fixes_tag_check": {
+        "current": "Fixes: a40e753fa1fe (\"libxl_qmp: Implementation of libxl__ev_qmp_*\")",
+        "valid": true
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl (Anthony PERARD, Juergen Gross).",
+      "usefulness": "Good 12-line defence-in-depth fix (device model / stubdom input per AGENTS.md 5.1) preventing libxl/libvirtd abort or spoofed QMP completion.",
+      "required_changes": [
+        "Execute e2e_plan with real 'xl' + built libxenlight.so against both a rogue early-reply QMP socket/device-model and a real running QEMU HVM guest, and cite the end-to-end trace below ---.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested Xen VM on AWS (or perf2bm under flock /root/e2e/LOCK using a throwaway HVM qube e2e-libxl-* and LD_LIBRARY_PATH to stock vs patched libxenlight.so without touching /usr/lib64).",
+        "exact_trigger": "Point a throwaway domain's QMP UNIX socket (/run/xen/qmp-libxl-<domid>) at a tiny responder sending the pipelined QMP greeting + '{\"return\":{},\"id\":2020372737}\\r\\n' before reading qmp_capabilities, and invoke 'xl qemu-monitor-command <domid> query-status'. Stock xl crashes with SIGABRT on assert(!ev->tx_buf); patched xl logs the protocol error and exits cleanly without aborting.",
+        "regression_check": "With patched libxenlight.so against the real QEMU/stubdom device model of a running HVM guest, 'xl create', 'xl qemu-monitor-command <domid> query-status', block attach/detach, and 'xl destroy' succeed.",
+        "blockers_and_fixes": "Protect host libxl: never replace dom0's installed libxenlight.so; run xl with LD_LIBRARY_PATH in an isolated run dir or inside nested Xen on AWS."
+      }
+    },
+    {
+      "group": "A",
+      "kit": "xen-vchan-socket-proxy-eagain",
+      "patch": "0001-tools-vchan-socket-proxy-don-t-shrink-the-input-buff.patch",
+      "subject": "tools/vchan-socket-proxy: don't shrink the input buffer on EAGAIN",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "Correct (2+/2-). Guards both verbose '%.*s' fprintf and 'insiz += ret' with 'ret > 0', matching socket_wr() at line 124 and preventing negative-size memmove()/libxenvchan_write() on EAGAIN.",
+      "evidence_verified": "Reran ASan/UBSan harness first-hand in pf1-libxl-builder on real staging vchan-socket-proxy.c (pre-fix ASan negative-size-param size=-1025 in memmove at line 112; post-fix PASS) and compiled standalone vchan-socket-proxy.o with -Wall -Werror.",
+      "fixes_tag_check": {
+        "current": "Fixes: 14fe3ace50c3 (\"tools: add simple vchan-socket-proxy\")",
+        "valid": true
+      },
+      "recipients_check": "get_maintainer.pl returns Anthony PERARD; also Cc author Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>.",
+      "usefulness": "Clear, tiny 2-line fix for broken non-blocking read() EAGAIN accounting.",
+      "required_changes": [
+        "Add Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com> (author of 14fe3ace50c3) to Cc.",
+        "Execute e2e_plan across two real vchan-socket-proxy endpoints over real Xen vchan rings and include the before/after proof below ---.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Two throwaway qubes e2e-vchan-srv and e2e-vchan-cli on perf2bm (or dom0 <-> domU in nested Xen on AWS) connected via real libxenvchan (/dev/xen/evtchn + gntdev/gntalloc + XenStore).",
+        "exact_trigger": "Run real stock vs patched vchan-socket-proxy in server and client modes bridging two UNIX sockets. Share the accepted UNIX socket fd between two reader processes (or wake select() and drain 1 byte from a sibling reader before vchan-socket-proxy calls read()) so the kernel returns real EAGAIN on read(). Stock proxy underflows insiz to -1, transmitting garbage over the live vchan ring / crashing; patched proxy keeps insiz intact and delivers only real bytes.",
+        "regression_check": "Transfer 1 MiB bidirectional payload across the two real vchan-socket-proxy endpoints and verify matching SHA-256 plus clean client reconnect.",
+        "blockers_and_fixes": "Natural select()->read() EAGAIN on AF_UNIX is rare without contention: two processes sharing one connected socket fd deterministically produce real kernel EAGAIN after select() with zero LD_PRELOAD mocking."
+      }
+    },
+    {
+      "group": "B",
+      "kit": "01-vpic-poll-lock",
+      "patch": "0001-x86-vpic-clear-the-poll-flag-with-the-vPIC-lock-held.patch",
+      "subject": "x86/vpic: clear the poll flag with the vPIC lock held",
+      "verdict": "SEND_CHANGED",
+      "cc_security": true,
+      "correctness": "Correct (17+/2-). Verified all .vpic/vpic-> accesses across xen/: every other writer to the bitfield byte holds vpic_lock(vpic). Locking around vpic->poll test-and-clear (dropping before vpic_intack(), which acquires vpic_lock itself) and around register reads closes the bitfield RMW race without lock-order issues.",
+      "evidence_verified": "Reran harness/vpic/run.sh first-hand on fd1959f8f6f5 (real vpic.c text, single-threaded replayed interleaving): unpatched hits BUG_ON(irq < 0) (exit 2); patched passes (exit 0). git am + x86_64 debug and non-debug builds pass with 0 warnings. Race not yet hit on a booted Xen.",
+      "fixes_tag_check": {
+        "current": "Fixes: 00a70f44a68c (\"[HVM] Update VPIC device model for new interrupt delivery code.\")",
+        "valid": true,
+        "note": "Trim trailing period in subject to match Jan Beulich's commit a66b02a6b6: Fixes: 00a70f44a68c (\"[HVM] Update VPIC device model for new interrupt delivery code\") and prefer prefix 'x86/vPIC:'."
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl + security@xenproject.org.",
+      "usefulness": "Very high: unprivileged 2-vCPU HVM guest-reachable release-build BUG_ON() host crash.",
+      "required_changes": [
+        "Match Fixes: line format to commit a66b02a6b6 (drop trailing period) and subject prefix 'x86/vPIC:'.",
+        "Execute e2e_plan on a booted release-build Xen inside a throwaway nested KVM VM on AWS to hit BUG_ON(irq < 0) on stock Xen and prove sustained survival on patched Xen; attach serial crash/survival logs below ---.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM VM on AWS ONLY (never perf2bm or shared lab dom0, as stock Xen panics) booting stock vs patched CONFIG_DEBUG=n xen.gz (console=com1) + 2-vCPU XTF hvm64 guest (or 2-vCPU Linux HVM guest).",
+        "exact_trigger": "Program master vPIC with higher-priority PIT IRQ0 in-service + masked in IMR and lower-priority UART IRQ4 (or slave IRQ) pending in IRR. Pin vCPU 0 to loop OCW3 poll write outb(0x0c, 0x20) + inb(0x20) while vCPU 1 loops OCW3 Special Mask Mode set/clear outb(0x68, 0x20) / outb(0x48, 0x20). Stock release xen.gz panics on serial console with 'Xen BUG at arch/x86/hvm/vpic.c:169'; patched release xen.gz survives >= 10^7 iterations without crash.",
+        "regression_check": "Standard multi-vCPU HVM guest boots through hvmloader/SeaBIOS (exercising legacy i8259 PIC interrupts) into Linux cleanly.",
+        "blockers_and_fixes": "Generating two distinct ISA PIC lines inside QEMU without extra hardware: use built-in emulated PIT (IRQ0) and 16550 UART THRE (IRQ4) or RTC (IRQ8)."
+      }
+    },
+    {
+      "group": "B",
+      "kit": "02-vcpu-time-remote-update",
+      "patch": "0001-x86-don-t-force-a-time-update-for-a-remote-vCPU-on-a.patch",
+      "subject": "x86: don't force a time update for a remote vCPU on area registration",
+      "verdict": "SEND_CHANGED",
+      "cc_security": true,
+      "correctness": "Race analysis is valid, BUT: (1) Fixes: hash c2e285ea0e6c is hallucinated (real hash: c2e285ea0e6d); (2) touching xen/common/domain.c:1953 (map_guest_area for VCPUOP_register_vcpu_info, where v IS paused) unnecessarily skips primary vcpu_info(v, time) initialization for remote vCPUs >= 32 and pulls in ARM maintainers. Putting 'if ( v != current ) return true;' at the top of update_secondary_system_time() in xen/arch/x86/time.c (plus 'if ( v == current )' at the two unlocked VCPUOP_register_vcpu_time_memory_area sites in x86/domain.c and x86_64/domain.c) keeps primary vcpu_info.time populated on VCPUOP_register_vcpu_info and keeps the patch 100% x86-only.",
+      "evidence_verified": "Source reading + first-hand git am + x86_64 builds (CONFIG_DEBUG=y and =n, 0 warnings). Nothing run yet.",
+      "fixes_tag_check": {
+        "current": "Fixes: c2e285ea0e6c (\"x86: update GADDR based secondary time area\")",
+        "valid": false,
+        "corrected": "Fixes: c2e285ea0e6d (\"x86: update GADDR based secondary time area\")"
+      },
+      "recipients_check": "Matches get_maintainer.pl + security@xenproject.org for the 3-file diff; if common/domain.c is replaced by xen/arch/x86/time.c as recommended, rerun get_maintainer.pl so ARM/common maintainers are not spammed.",
+      "usefulness": "High: fixes real unlocked remote-vCPU memory write after unmap/put_page_and_type (and wrong-address-space __copy_to_guest on remote VCPUOP_register_vcpu_time_memory_area).",
+      "required_changes": [
+        "MUST FIX hallucinated Fixes: commit hash c2e285ea0e6c -> c2e285ea0e6d.",
+        "Replace the xen/common/domain.c hunk with 'if ( v != current ) return true;' in update_secondary_system_time() (xen/arch/x86/time.c) while keeping 'if ( v == current )' in xen/arch/x86/domain.c and xen/arch/x86/x86_64/domain.c (or, if keeping common/domain.c, cross-build arm64).",
+        "Execute e2e_plan in a throwaway nested KVM VM on AWS to hit the unmapped-vmap hypervisor #PF on stock CONFIG_DEBUG=y Xen (and stale write check on release Xen) and prove survival on patched Xen.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM VM on AWS (-smp 2) booting stock vs patched xen.gz (CONFIG_DEBUG=y first, then CONFIG_DEBUG=n) with a 2-vCPU PV64 or dom0=pvh XTF image (direct -kernel xen -initrd xtf-test, <2s boot).",
+        "exact_trigger": "vCPU 0 tight-loops VCPUOP_register_vcpu_time_memory_area for vcpuid=1 while vCPU 1 tight-loops VCPUOP_register_vcpu_time_phys_area(vcpuid=1, gpa) followed by unmap (gaddr=~0ULL). Stock CONFIG_DEBUG=y xen.gz faults in write_time_guest_area() because unmap_domain_page_global() unmaps the vmap VA; in stock CONFIG_DEBUG=n, zeroing the guest page after unmap (~0ULL) detects stale post-unmap 32-byte writes. Patched xen.gz runs >= 10^6 iterations with zero faults and zero post-unmap writes.",
+        "regression_check": "2-vCPU Linux guest boots normally with pvclock monotonic timestamps advancing on all vCPUs, and current-vCPU secondary time registration populates immediately.",
+        "blockers_and_fixes": "None: uses direct XTF -kernel xen -initrd boot under KVM on AWS."
+      }
+    },
+    {
+      "group": "B",
+      "kit": "03-gnttab-eperm",
+      "patch": "0001-gnttab-cope-with-EPERM-from-check_get_page_from_gfn.patch",
+      "subject": "gnttab: cope with -EPERM from check_get_page_from_gfn()",
+      "verdict": "SEND_CHANGED",
+      "cc_security": false,
+      "correctness": "1-line fix (case -EPERM: in get_paged_frame()) is clearly right, BUT commit hash 753cb68e653f in BOTH commit body and Fixes: tag does NOT exist (real hash: 753cb68e6530). Also note: hvmemul_acquire_page() in xen/arch/x86/hvm/emulate.c:497 has the exact same switch on check_get_page_from_gfn() missing case -EPERM:.",
+      "evidence_verified": "Source reading + first-hand git am + x86_64 builds (CONFIG_DEBUG=y and =n, 0 warnings). Not yet booted/run.",
+      "fixes_tag_check": {
+        "current": "Fixes: 753cb68e653f (\"x86/p2m: guard (in particular) identity mapping entries\")",
+        "valid": false,
+        "corrected": "Fixes: 753cb68e6530 (\"x86/p2m: guard (in particular) identity mapping entries\")"
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl (To: xen-devel@lists.xenproject.org; no security@ Cc, per AGENTS.md 5.1 step 1).",
+      "usefulness": "High: 1-line fix preventing an easy 1-hypercall guest-triggered ASSERT_UNREACHABLE() crash on debug Xen builds.",
+      "required_changes": [
+        "MUST FIX hallucinated commit hash 753cb68e653f -> 753cb68e6530 in BOTH the commit message first line and the Fixes: tag.",
+        "Cross-build arm64 (CONFIG_DEBUG=y and =n) since xen/common/grant_table.c is common code.",
+        "Mention below --- that hvmemul_acquire_page() in xen/arch/x86/hvm/emulate.c:497 has an identical switch on check_get_page_from_gfn() without case -EPERM:.",
+        "Execute the trivial 1-hypercall e2e_plan on nested-KVM CONFIG_DEBUG=y Xen and include the before/after output below ---.",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM VM on AWS (-enable-kvm -cpu host,+vmx) booting stock vs patched CONFIG_DEBUG=y xen.gz + HVM guest (or dom0=pvh XTF guest with a p2m_mmio_direct GFN).",
+        "exact_trigger": "Issue one GNTTABOP_copy hypercall with source.domid = DOMID_SELF, source.u.gmfn = 0xfee00 (VMX APIC-access p2m_mmio_direct page, or an assigned PCI MMIO BAR GFN), flags = 0 (copy by GFN) to a valid guest RAM GFN. Stock CONFIG_DEBUG=y xen.gz panics at common/grant_table.c:515 (ASSERT_UNREACHABLE()); patched CONFIG_DEBUG=y xen.gz stays alive and returns GNTST_bad_page (-10).",
+        "regression_check": "GNTTABOP_copy between two valid guest RAM GFNs returns GNTST_okay (0) with data copied accurately.",
+        "blockers_and_fixes": "If nested VMX APIC-access page is disabled on the host CPU profile, use any p2m_mmio_direct GFN (e.g. PVH dom0 MMIO frame or emulated PCI BAR)."
+      }
+    },
+    {
+      "group": "B",
+      "kit": "04-msix-desc-rcu",
+      "patch": "0001-x86-msi-free-MSI-descriptors-via-RCU.patch",
+      "subject": "x86/msi: free MSI descriptors via RCU",
+      "verdict": "SEND_CHANGED",
+      "fallback_verdict_if_e2e_blocked": "HOLD",
+      "cc_security": true,
+      "correctness": "Code and race analysis verified on fd1959f8f6f5 and QEMU 9.0.2 (hw/xen/xen_pt_config_init.c:1556). RCU list primitives on pdev->msi_list + call_rcu(&entry->rcu, free_msi_entry) (safe for multi-vector MSI too since entry[0] holds both list and rcu) + single read_atomic(&msi_desc->irq) and desc->msi_desc == msi_desc check under desc->lock cleanly close both the list-walk UAF/LIST_POISON1 crash and the IRQ-reuse race.",
+      "evidence_verified": "Source reading (Xen + QEMU 9.0.2) + first-hand git am + x86_64 builds (CONFIG_DEBUG=y and =n, 0 warnings). Zero runtime execution so far.",
+      "fixes_tag_check": {
+        "current": null,
+        "valid": false,
+        "corrected": "Add Fixes: a35137373aa9 (\"x86: allow guest to set/clear MSI-X mask bit (try 2)\") and Fixes: 43147e03e8f4 (\"x86/MSI-X: cleanup\")."
+      },
+      "recipients_check": "Exact match to scripts/get_maintainer.pl + security@xenproject.org (only after e2e passes).",
+      "usefulness": "High if proven at runtime (fixes real RCU-reader vs non-RCU-free bug in HVM MSI-X passthrough), but too risky to mail unbooted.",
+      "required_changes": [
+        "Add missing Fixes: tags: Fixes: a35137373aa9 (\"x86: allow guest to set/clear MSI-X mask bit (try 2)\") and Fixes: 43147e03e8f4 (\"x86/MSI-X: cleanup\").",
+        "MUST execute e2e_plan using QEMU Q35 emulated VT-d + multi-vector MSI-X device (e1000e/nvme) passed through to a 2-vCPU nested HVM guest on AWS. If nested VT-d MSI-X passthrough cannot be run end to end, change verdict to HOLD (do NOT mail an unexecuted msi.c lifetime patch or Cc security@ without runtime verification).",
+        "Run Opus 5.5 prose pass."
+      ],
+      "e2e_plan": {
+        "environment": "Throwaway nested QEMU/KVM Q35 VM on AWS (-enable-kvm -cpu host,+vmx -M q35,kernel-irqchip=split -device intel-iommu,intremap=on,caching-mode=on -device e1000e,netdev=n0) booting stock vs patched CONFIG_DEBUG=y (and =n) xen.gz (iommu=force) + Linux dom0 (xen-pciback + QEMU xen_pt) + 2-vCPU HVM guest with 00:0X.0 passed through.",
+        "exact_trigger": "In the 2-vCPU HVM guest, allocate >= 4 MSI-X vectors on the passed-through e1000e/nvme device (so msixtbl_entry->refcnt >= 4). vCPU 0 loops toggling PCI_MSIX_FLAGS_ENABLE in PCI config space (driving QEMU xen_pt_msix_disable() -> PHYSDEVOP_unmap_pirq -> msi_free_irq() per vector while refcnt > 0) while vCPU 1 hammers 32-bit MMIO reads and mask-bit writes on the MSI-X table vector-control words. Stock xen.gz faults in msixtbl_addr_to_desc() on LIST_POISON1 (0x00100100) or 0xc2c2c2c2 debug poison; patched xen.gz survives sustained toggling + MMIO traffic cleanly.",
+        "regression_check": "Normal e1000e/nvme driver load in HVM guest, MSI-X interrupt delivery under network/disk I/O, rmmod, xl pci-detach / pci-attach, and domain destruction complete without IRQ leaks or RCU stalls.",
+        "blockers_and_fixes": "No spare physical passthrough box for crash testing (perf2bm must not be panicked): fix by emulating VT-d + e1000e/nvme in QEMU Q35 on AWS; if QEMU nested VT-d blocks HVM MSI-X passthrough, HOLD."
+      }
+    }
+  ]
+}

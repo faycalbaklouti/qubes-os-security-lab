@@ -1,0 +1,318 @@
+===== /srv/lanes/rules/EXP-RULES.md
+# Deep Security Audit — Uncovered Qubes OS Territories (12 Dec 2026)
+
+Goal: protect Qubes OS security at every boundary by auditing the real shipped dependencies, runtime interactions, and
+cross-component compositions that earlier single-repo QubesOS passes did not cover.
+
+Write-ups meant for upstream follow `qubes-description-quality` (D3 issues, D4 security grounds); patches follow `qubes-code-quality`.
+Run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` with `--kind issue` (or `pr-body`, or `mail` for list mail) on each write-up and `--kind commit-msg` on each commit before queueing.
+
+## Hard rules
+1. **Real shipped R4.3.2 code first:** check the exact RPM/package versions installed on `perf3bm` (`ssh perf3bm`, read-only
+   for queries; follow `BRIEF.md` lock rules for any live test) or inside real R4.3.2 templates (`fedora-44-xfce`,
+   `debian-13-xfce`, `whonix-18`), and inspect the exact upstream source / SRPMs on `ssh aws2` (build-only, 16 vCPU) or
+   `ssh aws3` / `ssh aws4` (32 vCPU, 123 GiB, `/dev/kvm`). Keep local `/tmp` scratch under 20 MB.
+2. **Never duplicate existing findings:** before digging deep or writing up a bug, grep `/srv/qubes-lab/tracker` on AWS
+   (`advisories/`, `proofs/`, `docs/`) and check upstream GitHub/Bugzilla/CVEs to confirm it is genuinely NEW (or a real
+   unfixed variant / regression).
+3. **Strict Qubes OS threat model & zero noise:** every security finding MUST identify:
+   - a realistic untrusted attacker (compromised AppVM, UpdateVM, `sys-net`, `sys-firewall`, `sys-usb`, `sys-audio`,
+     `sys-gui`, stubdom, external network peer, malicious USB device, untrusted backup/file);
+   - an affected real-world Qubes OS 4.3/4.4 configuration (state clearly whether default or opt-in);
+   - a real confidentiality, integrity, isolation, or DoS break across a trust boundary.
+   DROP dom0-attacking-dom0, root-in-VM attacking the same VM (unless crossing a real privilege boundary like setuid/polkit/
+   hypervisor), unreachable dead code, and cosmetic lint. Valid functional/reliability bugs are welcome when framed honestly.
+4. **Executable PoCs & honest evidence tiers:** prove every finding with a real executable PoC against the real shipped
+   code/binary (ASAN/UBSAN or live VM/qube run; live bare-metal or KVM run preferred where feasible). Keep evidence tiers
+   explicit (live bare-metal / nested Qubes / KVM VM / real binary + ASAN harness / source-only — NEVER claim a finding is
+   live if it was only run in a harness).
+5. **Minimal maintainer-view patches:** for every confirmed finding, read the surrounding codebase as its maintainer would
+   (rule 7e) and prepare the smallest general, idiomatic fix, tested before -> after + regression.
+6. **Negative results matter (eliminate uncertainty):** write `covered-clean.md` listing every component, package version,
+   file/function, and attack path you audited that held up cleanly, with why (e.g., exact guard/line numbers that block
+   exploitation). This turns "unknown" into "verified safe".
+7. **Do NOT post publicly:** never open issues/PRs, send mails, touch the tracker, or post on Matrix. Every finding goes
+   through a separate adversarial verifier (Fable + Gemini cross-check) and end-to-end proof lane first.
+
+## Required outputs in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on AWS
+- `SUMMARY.md`: ranked table of findings (severity, component, boundary crossed, default/opt-in, evidence tier, PoC result),
+  plus summary of clean surfaces audited.
+- `findings.json`: machine-readable list of findings (`id`, `title`, `component`, `version`, `attacker`, `victim`, `config`,
+  `boundary`, `severity`, `evidence_tier`, `reproduced`, `poc_path`, `patch_path`, `upstream_repo`, `duplicate_check`).
+- `covered-clean.md`: audited surfaces that held up cleanly (with file/line/guard citations).
+- `finding-NN/`: `report.md`, `poc/` (runnable script + verbatim before/after output), `patch/` (if fixed).
+
+## qubes-devel steer (12 Dec, marmarek msg06016 and ben msg06014)
+- marmarek: "Please priority existing issues (things users reported as practical problems) over issues you (or your agent) find by code analysis. Ofc this criteria does not apply to security issues if you find any."
+- So a non-security bug found only by code analysis is written up with its proof but marked `tracker-only` in findings.json (field `upstream: "tracker-only (code analysis, no user report)"`), unless a user already reported the problem on qubes-issues or the project's tracker; then link that report and mark it `existing-issue`.
+- Security findings that meet the claim bar (realistic attacker, affected default or common configuration, demonstrated boundary break) are exempt and go through the normal verify, judge and submit path.
+- DoS-only findings are not security under the Qubes threat model unless they cross into another qube's confidentiality or integrity; treat them as non-security.
+- Commit author for any patch: `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`.
+
+===== /srv/lanes/rules/PROOF-RULES.md
+# End-to-end proof lanes for already-open PRs (L1..L8 and similar)
+
+Goal (user, 12 Dec): every open PR is FULLY PROVEN: its current head tested end to end in its real environment,
+with public raw proof linked from the PR body. Fix blockers instead of stopping. If a PR truly cannot be tested end
+to end, it becomes a draft that says exactly what is untested.
+
+Inputs: `/srv/qubes-lab/runs/completion-20261212/PX0-proof-inventory/` (`inventory.json`, `PLAN.md` with a per-PR
+plan; local copy `/tmp/opencode/completion-20261212/PX0/PLAN.md`). Read `/tmp/opencode/completion-20261212/BRIEF.md`
+first (environments: bare-metal `perf2bm`, nested lab `dom0-raw`, second lab `e2e1-dom0` when announced; perf2bm
+approvals and lock; hygiene). Load skills `clear-human-communication` and `qubes-maintainer-review`.
+Also load `qubes-code-quality` (C4: three arms, built as shipped) and `qubes-description-quality` (D2.6: the full traces stay folded in the PR, per the user's 14 Dec decision; the visible text passes D0 and its length is reference data; run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` `--kind pr-body` after every body edit and `--kind issue` on every proof README and advisory before publishing).
+
+For each PR in your lane:
+1. Re-read the PR live (head SHA, body, comments, reviews, CI). If a maintainer asked for changes, do not
+   contradict them; note it.
+2. Build the PR head the way it ships when feasible (RPM for dom0/Fedora, DEB for Debian/Whonix templates, the real
+   binary/script otherwise; Qubes builder or a matching distro container on AWS), and a stock build of the same base
+   for "before". Copying the changed files over an installed package is acceptable only when you also show the
+   installed version and file hashes before and after, and restore them.
+3. Run the real user-facing scenario before (stock) and after (PR head) on a live Qubes OS system, plus a normal-use
+   regression check. Use throwaway qubes and remove them: in your own private lab give them role names (`work`, `vault`, `test-hvm`) so public traces carry no lab names; on shared hosts keep the unique `e2e-<lane>-*` names, and map them to role names in any excerpt meant for publication (say so in the proof README); back up and restore every dom0 file
+   you change, under `flock /root/e2e/LOCK` on perf2bm (or the lab's equivalent) for dom0-global steps.
+4. Capture proof in `/srv/qubes-lab/runs/completion-20261212/<lane>/proof/<owner>__<repo>__<number>/`:
+   `README.md` (PR head SHA tested; environment and versions (`rpm -q`/`dpkg -l`, `uname -r`, `xl info` xen_version);
+   exact commands; a 2-4 row before/after table; regression result; what was NOT covered and why), raw logs, and real
+   PNG screenshots for anything a user sees (visually inspect each one; non-blank; no secrets on screen). Screenshots
+   are full-screen captures of the real display (dom0 root window on `:0`, or the VM's whole framebuffer over
+   VNC/QMP), never cropped window grabs or simulated/stub GUI renderings; when the behavior is a sequence, also
+   record a short video of the real screen (root-window frames at ~2 fps or x11grab; a WebM/VP9 video uploaded with gh_attach.py and shown in GitHub's inline player), only if it
+   helps review, always with the cursor, click markers and pressed keys visible (overlay, or drawn afterwards from the
+   run's timestamped event log of pointer moves, clicks and keys). Add
+   anything else that spares reviewers a reproduction (pcaps, configs, generated files). (user rules, 12 Dec)
+5. Write `proof/<...>/tested-paragraph.md`: the 2-4 line "Tested" paragraph for the PR body (plain, versions,
+   before/after, `<PROOF_URL>` placeholder for the public proof link).
+5c. Clarity judgement before every post or edit (user rule, 12 Dec; overrides any checklist): before you change a PR
+   body, write the planned body (or the add_traces spec plus the resulting body from a dry run) to your lane dir and
+   have it judged by a SEPARATE subagent (model ai-gateway-anthropic/anthropic/claude-opus-5-5) that follows
+   `/tmp/opencode/completion-20261212/CLARITY-RULES.md`: what a busy maintainer needs first, which verbatim lines prove
+   the claim (visible), at most a few folds worth opening, one link to the full logs, nothing included just to tick a
+   box. Apply its judgement, then post. Keep its note in `proof/<...>/clarity.md`.
+5b. Publish and link it yourself (12 Dec, removes the orchestrator bottleneck): when a PR's proof is complete run
+   `python3 /tmp/opencode/completion-20261212/publish_and_push.py --src <proof dir on AWS> --name <owner>__<repo>__<n>
+   --row "| <owner>/<repo>#<n> | <what ran> | <result> | LINK |" --msg
+   "proofs: add the end-to-end record for <owner>/<repo>#<n>"`, where LINK is a Markdown link with the text README.md
+   pointing at `<owner>__<repo>__<n>/README.md` (tracker lock, scrubbing, secret scans, push; prints
+   TRACKER_SHA and the README permalink). Then update the PR body in place with
+   `python3 /tmp/opencode/completion-20261212/add_traces.py <spec.json>` (dry run) and `--post`: `insert_text` = the Tested
+   paragraph with the README permalink, `insert_marker` = its first words, `blocks` = your traces (files in the
+   tracker at TRACKER_SHA), `replace` = exact fixes of stale sentences (e.g. an old "not tested live" line); embed
+   full-screen screenshots with `https://github.com/faycalbaklouti/qubes-os-security-lab/raw/<sha>/<path>`, and a video as the
+   bare URL printed by `gh_attach.py`, alone in its own paragraph.
+   Re-read the PR's comments and reviews first, never change text a maintainer quoted, one edit per PR, and log it:
+   `/tmp/opencode/completion-20261212/log_action.sh "edited <owner>/<repo>#<n> body: Tested paragraph + traces at <sha>"`.
+5a. Also write `proof/<...>/traces.md` (user rule, 12 Dec): the full test traces ready to paste below the PR
+   description, one collapsed block per run, e.g. `<details><summary>Before: main 1.2.3 RPM</summary>` + a fenced
+   code block with every command and its verbatim output, then `</details>`; one each for before, after, the
+   normal-use regression and unit/CI output. Scrub only secrets and lab host names. No size cap beyond GitHub's
+   65,536-character body limit; if a trace cannot fit, keep the complete relevant sections and say where the rest is.
+6. If the test shows the PR is wrong or incomplete: fix it with the smallest change, signed commit (local key, see
+   BRIEF), `--force-with-lease` push after re-reading the PR, rerun the test on the new head. If you cannot make
+   it pass, record it in SUMMARY.md as NEEDS_ATTENTION (do not push half-fixes).
+7. Status per PR in `SUMMARY.md` + `status.json`: FULL (proof ready), DRAFT_NEEDED (cannot be tested end to end even
+   after fixing blockers; state exactly why), NEEDS_ATTENTION, or SKIPPED (with reason, e.g. maintainer already
+   merged/closed).
+Never post comments; never mail. Keep AWS disk use modest and clean up builds. Final message: per-PR status table.
+
+## Maintainer-view pre-review (palainp, 12 Dec)
+- **Maintainer-view pre-review and calm review replies (palainp, Qubes forum 12 Dec, post 44428/101):** our PRs answered their issue but had "no 'bird's-eye view' of the project", which leaves "a future maintenance burden with a lot of code lines that are very focused on issues", and quick fix pushes after a review left him "wondering if I took enough distance from the issue and the PR to give an approval". So: before any PR is posted, a separate reviewer agent acts as that project's maintainer, reads the repository as a whole (structure, existing helpers, conventions, related code paths) and looks for the more general fix that is still small; issue-shaped code that a maintainer would have to carry is reworked or not sent. After a maintainer's review, don't push an instant fix: redo the maintainer-view review, then push one considered revision with a short reply as soon as it is ready (no fixed waiting period; user, 14 Dec: "no need for arbitrary delays like 24h for anything"), and raise design questions with the maintainer instead of guessing. For palainp's projects (the Mirage unikernels) and any maintainer who asks the same, file the issue first and wait for the maintainers' or users' reaction before sending a PR. Fewer, better PRs beat speed (ben: "Less PRs, but more quality").
+
+## Three-arm proof and regression list (13 Dec, from Trail of Bits' patching playbook, 2026-12-08)
+The user asked us to check their playbook (blog.trailofbits.com/2026/12/08/a-patching-playbook-built-from-500-merged-fixes/); three of its practices close gaps in our proofs. Every fix (security fixes first) now shows all three:
+- **Reproduce on unmodified code first, by a different agent than the one who patches.** The lane that writes the fix records the baseline reproduction; the verification lane or judge reruns the same PoC on the untouched baseline before reading the patch. If the bug doesn't reproduce there, no patch is sent.
+- **Three arms, not two:** the regression test fails on the baseline, passes with the patch, and fails again after the patch is fully reverted (`git revert` or the pre-patch build), so the test is shown to depend on the fix. Put the three results in the proof's before/after table.
+- **A written "must keep working" list per change:** before the after-run, list in the proof the user-visible behaviour the patched code path also serves (for example normal firewall rule changes, attaching a non-affected device, the default VPN setup) and check each one after the patch. A judge rejects a proof without that list.
+
+## Judge queue (12 Dec, removes the orchestrator bottleneck)
+- When a planned public text is ready (PR body, issue edit, new issue or PR, comment, reply, mail), don't post it and don't wait for the orchestrator: add a manifest to `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/` on AWS as described in `JUDGE-QUEUE/README.md`, then stop. Standing judge workers review and post it.
+
+===== /srv/lanes/EXP-U39-ver/u39/SUMMARY.md
+# EXP-U39 Summary: Xen 4.19.6-7 MSI, MSI-X, and IOMMU Teardown Audit
+
+Line-by-line defensive audit of Xen's MSI, MSI-X, and IOMMU passthrough and teardown paths on shipped Qubes OS R4.3.2 (`xen-hypervisor-4.19.6-7`, Xen `RELEASE-4.19.6` `54ee7c511a` + `QubesOS/qubes-vmm-xen` `release4.3` `9a0e6ec`, 80 patches) compared against upstream `xen.git` `staging` (`fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4`) and `EXP-U24`'s XSA ledger.
+
+Scope covered: 15 files (`17,979` lines) across `xen/arch/x86/msi.c`, `xen/arch/x86/hvm/vmsi.c`, `xen/arch/x86/irq.c`, `xen/drivers/passthrough/{pci.c,msi.c}`, `xen/drivers/passthrough/x86/{hvm.c,iommu.c}`, `xen/drivers/passthrough/vtd/{iommu.c,intremap.c,qinval.c,quirks.c}`, and `xen/drivers/passthrough/amd/{iommu_intr.c,iommu_map.c,pci_amd_iommu.c,iommu_cmd.c}`. Zero of the 80 Qubes `release4.3` patches modify these 15 files.
+
+## Ranked Findings (11 Verified — All Present on Both 4.19.6-7 and Upstream `staging` `fd1959f8f6f5`)
+
+| ID | Kind / Severity | Finding | Evidence | Report |
+|---|---|---|---|---|
+| EXP-U39-01 (C3) | sec / high | Intel VT-d alloc_remap_entry() returns last index of free block instead of start index, overwriting up to nr-1 live IRTEs including Dom0 or other qubes' interrupts | Live VT-d dbg+rel | `finding-01/report.md` |
+| EXP-U39-02 (C2) | sec / high | __pci_enable_msi() calls __pci_disable_msix() without unlinking old_desc, stripping mmio_ro_ranges protection from physical MSI-X table and PBA | Live VT-d dbg+rel | `finding-02/report.md` |
+| EXP-U39-03 (C4) | sec / medium | allocate_pirq() skips MAP_PIRQ_TYPE_MULTI_MSI validation when pirq >= 0, triggering a Xen host #GP panic via alloc_msi_entry(0) ZERO_BLOCK_PTR | Live VT-d dbg+rel | `finding-03/report.md` |
+| EXP-U39-04 (C5) | sec / medium | pt_irq_create_bind() and pt_irq_destroy_bind() (PT_IRQ_TYPE_MSI) dereference NULL desc->msi_desc on a mapped GSI pirq, crashing Xen | Live VT-d dbg+rel | `finding-04/report.md` |
+| EXP-U39-05 (C6a/C6b) | sec / medium | msixtbl_pt_register() dereferences NULL pdev->msix on MSI-only devices (host crash), and pt_irq_destroy_bind() unconditionally decrements msixtbl_entry->refcnt on gtable==0 unbinds | Live VT-d dbg+rel | `finding-05/report.md` |
+| EXP-U39-06 (C7) | bug / medium | intel_iommu_quarantine_init() and amd_iommu_quarantine_init() zero host physical page MFN 0 on the second deassign_device() of an RMRR or IVMD PCI device under default CONFIG_IOMMU_QUARANTINE_BASIC=y | Live VT-d dbg+rel (AMD-Vi source) | `finding-06/report.md` |
+| EXP-U39-07 (F1) | bug / low-medium | msix_capability_init() leaks msix->host_maskall = 1 on five early error returns, permanently breaking subsequent device assignment with -EBUSY | Live VT-d dbg+rel + AMD-Vi TCG | `finding-07/report.md` |
+| EXP-U39-08 (C1 / H3) | sec / medium | msi_free_irq() unlinks and frees struct msi_desc non-RCU while HVM msixtbl_addr_to_desc() walks pdev->msi_list under msixtbl_rcu_lock only (H3 patch 04-msix-desc-rcu) | Source + live VT-d patch E2E | `finding-08/report.md` |
+| EXP-U39-09 (C10) | bug / low-medium | deassign_device() leaves stale msixtbl_entry entries in d->arch.hvm.msixtbl_list without owner validation in msixtbl_find_entry() | Source + partial live VT-d | `finding-09/report.md` |
+| EXP-U39-10 (C8) | bug / low | pci_clean_dpci_irq() clears pirq_dpci->flags before returning -ERESTART (freeing hvm_irq_dpci while dpci_softirq is still queued), and free_hvm_irq_dpci() leaks girq mappings | Source-verified | `finding-10/report.md` |
+| EXP-U39-11 (C9) | bug / low | msix_capability_init() omits sizeof(unsigned long) when computing msix->pba.last for mmio_ro_ranges | Source-verified | `finding-11/report.md` |
+
+### Key Live Proofs Captured (Stock vs Patched, Debug + Release)
+
+1. **`EXP-U39-01` (C3 — Intel VT-d cross-domain IRTE overwrite, HIGH `sec`):** On nested Xen 4.19.6-7 (Intel VT-d, both `stock-dbg` and `stock-rel`), an unprivileged PV stubdomain (`XSM_DM_PRIV`) freeing a 2-slot IRTE gap (`0025..0026`) before Dom0's live `00:06.0` IRTE `0027` (`SID=0030`) and issuing `PHYSDEVOP_map_pirq(MAP_PIRQ_TYPE_MULTI_MSI, entry_nr=2)` on `00:05.0` (`nec-usb-xhci`, `MSI Count=1/16`) **overwrites Dom0's live IRTE `0027`** with `00:05.0`'s `SID=0028` and vector (verified verbatim in `xl debug-key V`). Patched debug and release allocate `0025..0026` and leave Dom0's IRTE `0027` intact. AMD-Vi (`amd/iommu_intr.c:152`) is clean (`i - nr + 1`).
+2. **`EXP-U39-02` (C2 — `mmio_ro_ranges` bypass to physical MSI-X table, HIGH `sec`):** On both `stock-dbg` and `stock-rel`, calling `PHYSDEVOP_map_pirq(MAP_PIRQ_TYPE_MSI)` from a PV stubdomain while MSI-X vectors remain mapped invokes `__pci_disable_msix()` without unlinking `old_desc`, dropping `msix->used_entries` to 0 and removing physical MSI-X table MFN `0xfebd0` from `mmio_ro_ranges`. The stubdomain's RW probe flips from `#PF` (`write_fault=0x800e0003`, `rw=0`) to direct hardware write success (`write_fault=0x0`, `rw=1`). Patched debug and release return `-EBUSY` (`-16`) and keep `0xfebd0` read-only (`rw=0`).
+3. **`EXP-U39-03` (C4 — `MULTI_MSI` explicit `pirq >= 0` host crash, MEDIUM `sec` DoS):** Passing `pirq=30` (`< d->nr_pirqs`) and `entry_nr=0` from a PV stubdomain skips `allocate_pirq()`'s validation and crashes both `stock-dbg` (`alloc_msi_entry+0x2c`) and `stock-rel` (`pci_enable_msi+0x20e`) with `GENERAL PROTECTION FAULT` (`ZERO_BLOCK_PTR`). Patched debug and release return `-EDOM` (`-33`).
+4. **`EXP-U39-04` (C5 — GSI pirq bound as `PT_IRQ_TYPE_MSI` host crash, MEDIUM `sec` DoS):** Binding e1000e's mapped GSI pirq (20) as `PT_IRQ_TYPE_MSI` (`UNMASKED`) from a PV stubdomain panics `stock-dbg` (`Assertion 'MSI_IRQ(desc - irq_desc)'` in `hvm_migrate_pirq`) and panics `stock-rel` (`FATAL PAGE FAULT` at `0x2` in `guest_mask_msi_irq+0x8/0x20`). Patched debug and release return `-EINVAL` (`-22`).
+5. **`EXP-U39-05` (C6a/C6b — NULL `pdev->msix` host crash + `gtable==0` refcount bug, MEDIUM `sec` DoS):** Binding a plain-MSI pirq on MSI-only device `00:06.0` with `gtable != 0` panics both `stock-dbg` and `stock-rel` (`FATAL PAGE FAULT` at `0x0` in `msixtbl_pt_register`). Patched debug and release return `-EINVAL` (`-22`).
+6. **`EXP-U39-06` (C7 — basic IOMMU quarantine zeroes host physical MFN 0, MEDIUM `bug`):** Under default `CONFIG_IOMMU_QUARANTINE_BASIC=y` with `rmrr=0x7ffd9=00:04.0`, QEMU monitor `xp /8gx 0x0` proves physical page 0 (BIOS IVT `0xf000ff53...`) is wiped to all zeroes (`0x0000000000000000`) immediately on the 2nd `deassign_device()` on both `stock-dbg` and `stock-rel`, and preserved 100% across 3 cycles on `patched-dbg` and `patched-rel`. AMD-Vi (`amd/iommu_map.c:854-858`) has the identical code bug (QEMU 8.2 `amd-iommu` IVRS `PASize/VASize=0` blocks `ivmd=` CLI testing).
+7. **`EXP-U39-07` (F1 — `msix->host_maskall` leak, LOW-MEDIUM `bug`):** Triggering `-ENXIO` (`!memory_decoded`) in `msix_capability_init()` leaks `host_maskall=1`, forcing `0x4004` (`MASKALL`) on subsequent config writes and causing fresh HVM `assign_device` to fail with `-EBUSY` (`-16`). Reproduced and verified fixed live on VT-d (`stock-dbg`/`f1-dbg`/`patched-dbg`/`stock-rel`/`patched-rel`) AND on AMD-Vi QEMU TCG (`emulated CPU, not hardware`).
+
+## H3 (`04-msix-desc-rcu`) Verdict Against `XK-review-carbon` Gate
+
+- **Mechanism:** Confirmed present in both Qubes 4.19.6-7 and upstream `staging` (`fd1959f8f6f5`): `msi_free_irq()` uses non-RCU `list_del()` + `xfree()` while HVM `msixtbl_addr_to_desc()` walks `pdev->msi_list` under `rcu_read_lock(&msixtbl_rcu_lock)` only, and `msixtbl_write()` double-reads `msi_desc->irq`.
+- **End-to-end nested VT-d testing (`stock-dbg`, `patched-dbg`, `stock-rel`, `patched-rel`):** Patch `0001` (`04-msix-desc-rcu`) booted and passed with **zero regressions** across:
+  - 15,000 direct stubdomain `map_pirq`/`unmap_pirq` cycles against 3 concurrent HVM AP `msixtbl_read` threads (`h3full-*.log`),
+  - 2,900 guest-driven MSI-X toggle cycles (240,886 reads + 4,103 mask/unmask writes, `h3full-patched-rel.log` and `h3b-patched-dbg.log`),
+  - 10 destroy-mid-hammer cycles and 4 destroy-under-ping-flood cycles (`h3b-patched-dbg.log`),
+  - 6/6 repeated assign/deassign cycles, and
+  - Normal Linux HVM `e1000e` PCI passthrough (`3 MSI-X vectors`, `3 packets transmitted, 3 packets received, 0% packet loss`, `reg-patched-dbg.log` & `reg-patched-rel.log`).
+- **Honest stock-reproduction note:** Uninstrumented stock Xen did not hit the narrow nanosecond `list_del()` -> `LIST_POISON1` race window in nested KVM. A judge applying `XK-review-carbon`'s gate can either submit H3 as a source-verified race with complete end-to-end patch verification on nested VT-d, or hold H3 pending fault-injection/bare-metal crash reproduction while prioritizing the 7 live-reproduced findings (`EXP-U39-01` through `EXP-U39-07`).
+
+## AMD-Vi Verification (`emulated CPU, not hardware`)
+
+Booted Xen 4.19.6-7 `stock-dbg` and `patched-dbg` under QEMU TCG (`-machine q35,kernel-irqchip=split -accel tcg,tb-size=512 -cpu EPYC,-monitor,-smap -device amd-iommu,intremap=on` with `cpuid=no-mwait idle=poll smap=0`):
+- Confirmed `AMD-Vi: IOMMU 0 Enabled`, `HVM: SVM enabled`, `virt_caps: pv hvm hvm_directio pv_directio hap gnttab-v1`, and per-device AMD-Vi IRTE dumps via `xl debug-key V` (`logs/amd-tcg-stock-dbg.log`, `logs/amd-tcg-patched-dbg.log`).
+- Reproduced and verified fixed **F1** (`host_maskall` leak: `0x4004` on stock -> `0x0004` clean on patched) live on AMD-Vi TCG.
+- Confirmed QEMU 8.2 `amd-iommu` leaves IVRS `PASize/VASize=0`, so Xen rejects `ivmd=` CLI entries (`not IOMMU addressable`); C7 on AMD-Vi (`amd/iommu_map.c:854-858`) is verified by source equivalence to the live-proven VT-d bug.
+
+## Environment, Normal-Use Regression, and Cleanup
+
+- **Test host:** `aws3` (KVM `nested=Y`, `boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a`, `KSM on at L0`, `ksm_run=1`).
+- **Normal-use regression ("must keep working"):**
+  - Linux HVM `e1000e` `00:04.0` passthrough networking: `3 MSI-X vectors`, `3 packets transmitted, 3 packets received, 0% packet loss` on both `patched-dbg` (`logs/reg-patched-dbg.log`) and `patched-rel` (`logs/reg-patched-rel.log`), matching stock baseline (`logs/c1-stock-rel.log`).
+  - PV Linux `e1000e` passthrough: `xen_pcifront` did not expose an interface in the minimal initrd (`GUEST_NET_SMOKE_NO_IFACE`, baseline and patched); PV reachability was confirmed blocked by `XSM_DM_PRIV` in source review (`entry-points.md`).
+  - Repeated PCI assign/deassign (6/6), Multi-MSI valid allocation (`entry_nr=2`, `rc=0`), and 2,900 MSI-X toggle cycles all passed cleanly on `patched-dbg` and `patched-rel`.
+- **Cleanup:** All temporary QEMU VMs stopped, `/srv/qubes-lab/runs/exp-u39` removed on `aws3`, and scratch clones/builds removed on `aws2`.
+
+## Proof Folders Ready for Judge Publication (`proof-for-publish/`)
+
+All 7 `README.md` files were written by Claude Opus 5.5, scrubbed of lab hostnames/IPs/internal IDs, and checked with `qubes-description-quality/tools/style-check --kind issue` (0 FAIL):
+
+1. `proof-for-publish/xenproject__xen__vtd-multi-msi-irte-overwrite/` (`EXP-U39-01` / C3)
+2. `proof-for-publish/xenproject__xen__msi-mode-switch-mmio-ro/` (`EXP-U39-02` / C2)
+3. `proof-for-publish/xenproject__xen__multi-msi-explicit-pirq-crash/` (`EXP-U39-03` / C4)
+4. `proof-for-publish/xenproject__xen__pt-irq-msi-type-checks/` (`EXP-U39-04` + `EXP-U39-05` / C5 + C6a/C6b)
+5. `proof-for-publish/xenproject__xen__quarantine-mfn0-wipe/` (`EXP-U39-06` / C7)
+6. `proof-for-publish/xenproject__xen__msix-host-maskall-leak/` (`EXP-U39-07` / F1)
+7. `proof-for-publish/xenproject__xen__h3-msix-desc-rcu-nested-vtd/` (`EXP-U39-08` / H3 `04-msix-desc-rcu`)
+
+## Notes for Downstream Consumers (`EXP-U41` and Submission Lanes)
+
+- **For `EXP-U41`:** `entry-points.md`, `covered-clean.md`, and `findings.json` document every stubdomain/HVM/PV/Dom0 entry point into MSI, MSI-X, and IOMMU teardown across all 15 files (`17,979` lines), with exact `staging` drift (`fd1959f8f6f5`) and `EXP-U24` XSA cross-references.
+- **For submission/council lanes:** Duplicate checks against `submissions.md`, `tracker/`, `JUDGE-QUEUE`, and `EXP-U24` found zero duplicates for `EXP-U39-01`..`07` and `09`..`11` (`EXP-U39-08` is the assigned verification of `H3-xen-boundary` `04-msix-desc-rcu`). Because patches in `finding-NN/patch/` were prototyped during this mixed-model exploration lane (Gemini 4 Neon, Gemini 4 Carbon, Kimi K3.1, Claude Opus 5.5, Claude Fable 5.2), a Claude Fable 5.2 implementation lane should author the final upstream submission patches and cover letters via `qubes-submission-council` before mailing `xen-devel` / `security@xenproject.org`.
+
+$ timeout 40 ssh -o BatchMode=yes -o ConnectTimeout=15 aws4 'hostname; cat /proc/sys/kernel/random/boot_id; ls -la /srv/qubes-lab/runs/exp-u39-ver /srv/qubes-lab/runs/exp-u39-ver/* 2>&1 | head -80; pgrep -af "qemu-system.*expu39|expu39v" | head; uptime; free -g | head -2'
+[exit 0]
+<lab-host>
+f5499e3c-8777-430a-b19c-e05bdad32330
+-rwxr-xr-x  1 ubuntu ubuntu 2980 Dec 14 18:06 /srv/qubes-lab/runs/exp-u39-ver/build.sh
+-rwxr-xr-x  1 ubuntu ubuntu 3628 Dec 14 18:46 /srv/qubes-lab/runs/exp-u39-ver/setup.sh
+-rwxr-xr-x  1 ubuntu ubuntu 2966 Dec 14 18:46 /srv/qubes-lab/runs/exp-u39-ver/vm_ctl.sh
+
+/srv/qubes-lab/runs/exp-u39-ver:
+total 44
+drwxrwxr-x  8 ubuntu ubuntu 4096 Dec 14 18:46 .
+drwxr-xr-x 14 ubuntu ubuntu 4096 Dec 14 18:05 ..
+-rwxr-xr-x  1 ubuntu ubuntu 2980 Dec 14 18:06 build.sh
+drwxrwxr-x  5 ubuntu ubuntu 4096 Dec 14 18:08 builds
+drwxrwxr-x  2 ubuntu ubuntu 4096 Dec 14 18:47 logs
+drwxrwxr-x  2 ubuntu ubuntu 4096 Dec 14 18:50 runs
+-rwxr-xr-x  1 ubuntu ubuntu 3628 Dec 14 18:46 setup.sh
+drwxrwxr-x  8 ubuntu ubuntu 4096 Dec 14 18:46 src
+drwxrwxr-x  2 ubuntu ubuntu 4096 Dec 14 18:46 vm
+-rwxr-xr-x  1 ubuntu ubuntu 2966 Dec 14 18:46 vm_ctl.sh
+drwxrwxr-x 12 ubuntu ubuntu 4096 Dec 14 18:46 xtf
+
+/srv/qubes-lab/runs/exp-u39-ver/builds:
+total 66384
+drwxrwxr-x 5 ubuntu ubuntu     4096 Dec 14 18:08 .
+drwxrwxr-x 8 ubuntu ubuntu     4096 Dec 14 18:46 ..
+-rw-rw-r-- 1 ubuntu ubuntu 67949897 Dec 14 18:08 dist-419.tar.gz
+drwxrwxr-x 2 ubuntu ubuntu     4096 Dec 14 18:06 src-rel
+drwxrwxr-x 2 ubuntu ubuntu     4096 Dec 14 18:06 stock-dbg
+drwxrwxr-x 2 ubuntu ubuntu     4096 Dec 14 18:05 stock-rel-shipped
+
+/srv/qubes-lab/runs/exp-u39-ver/logs:
+total 1696
+drwxrwxr-x 2 ubuntu ubuntu    4096 Dec 14 18:47 .
+drwxrwxr-x 8 ubuntu ubuntu    4096 Dec 14 18:46 ..
+-rw-rw-r-- 1 ubuntu ubuntu     508 Dec 14 18:08 build-main.log
+-rw-rw-r-- 1 ubuntu ubuntu   27362 Dec 14 18:06 hv-src-rel-build.log
+-rw-rw-r-- 1 ubuntu ubuntu   27828 Dec 14 18:06 hv-stock-dbg-build.log
+-rw-rw-r-- 1 ubuntu ubuntu    2173 Dec 14 18:49 prep-dom0.log
+-rw-rw-r-- 1 ubuntu ubuntu    3351 Dec 14 18:50 setup-main.log
+-rw-rw-r-- 1 ubuntu ubuntu 1161384 Dec 14 18:08 tools-build.log
+-rw-rw-r-- 1 ubuntu ubuntu    6016 Dec 14 18:06 tools-configure.log
+-rw-rw-r-- 1 ubuntu ubuntu  485045 Dec 14 18:46 xtf-build.log
+
+/srv/qubes-lab/runs/exp-u39-ver/runs:
+total 8
+drwxrwxr-x 2 ubuntu ubuntu 4096 Dec 14 18:50 .
+drwxrwxr-x 8 ubuntu ubuntu 4096 Dec 14 18:46 ..
+
+/srv/qubes-lab/runs/exp-u39-ver/src:
+total 50856
+drwxrwxr-x  8 ubuntu ubuntu     4096 Dec 14 18:46 .
+drwxrwxr-x  8 ubuntu ubuntu     4096 Dec 14 18:46 ..
+drwxrwxr-x 14 ubuntu ubuntu     4096 Dec 14 18:06 hv-src-rel
+drwxrwxr-x 14 ubuntu ubuntu     4096 Dec 14 18:06 hv-stock-dbg
+-rw-r--r--  1 ubuntu ubuntu     3627 Dec 14 18:46 prep-dom0.sh
+drwxrwxr-x  2 ubuntu ubuntu     4096 Dec 14 18:46 probe
+drwxrwxr-x  3 ubuntu ubuntu    12288 Dec 14 18:05 qvx
+-rw-rw-r--  1 ubuntu ubuntu     4245 Dec 14 18:06 series.txt
+drwxrwxr-x 15 ubuntu ubuntu     4096 Dec 14 18:06 tools-tree
+drwxrwxr-x 14 ubuntu ubuntu     4096 Dec 14 18:06 tree
+-rw-rw-r--  1 ubuntu ubuntu 52018337 Dec 14 18:06 xen-4.19.6.tar.gz
+
+/srv/qubes-lab/runs/exp-u39-ver/vm:
+total 1174648
+drwxrwxr-x 2 ubuntu ubuntu      4096 Dec 14 18:46 .
+drwxrwxr-x 8 ubuntu ubuntu      4096 Dec 14 18:46 ..
+-rw-r--r-- 1 ubuntu ubuntu 730923008 Dec 14 18:50 base-dom0-419.qcow2
+-rw-r--r-- 1 ubuntu ubuntu 758317056 Dec 14 18:46 base-dom0.qcow2
+-rw------- 1 ubuntu ubuntu       419 Dec 14 18:06 vmkey
+-rw-r--r-- 1 ubuntu ubuntu       104 Dec 14 18:06 vmkey.pub
+
+/srv/qubes-lab/runs/exp-u39-ver/xtf:
+total 244
+drwxrwxr-x 12 ubuntu ubuntu   4096 Dec 14 18:46 .
+drwxrwxr-x  8 ubuntu ubuntu   4096 Dec 14 18:46 ..
+-rw-rw-r--  1 ubuntu ubuntu    589 Dec 14 18:46 .cirrus.yml
+drwxrwxr-x  8 ubuntu ubuntu   4096 Dec 14 18:46 .git
+-rw-rw-r--  1 ubuntu ubuntu     86 Dec 14 18:46 .gitattributes
+drwxrwxr-x  3 ubuntu ubuntu   4096 Dec 14 18:46 .github
+-rw-rw-r--  1 ubuntu ubuntu    178 Dec 14 18:46 .gitignore
+-rw-rw-r--  1 ubuntu ubuntu   1242 Dec 14 18:46 .pre-commit-config.yaml
+-rw-rw-r--  1 ubuntu ubuntu  10403 Dec 14 18:46 .pylintrc
+-rw-rw-r--  1 ubuntu ubuntu   2652 Dec 14 18:46 CODING_STYLE
+732133 bash -c hostname; cat /proc/sys/kernel/random/boot_id; ls -la /srv/qubes-lab/runs/exp-u39-ver /srv/qubes-lab/runs/exp-u39-ver/* 2>&1 | head -80; pgrep -af "qemu-system.*expu39|expu39v" | head; uptime; free -g | head -2
+ 19:48:02 up 2 days,  5:29, 51 users,  load average: 11.42, 9.16, 10.76
+               total        used        free      shared  buff/cache   available
+Mem:             123          56          19           0          48          66
+
+$ timeout 40 ssh -o BatchMode=yes -o ConnectTimeout=15 aws3 'hostname; pgrep -af "expu39|exp-u39" | head; ls -d /srv/qubes-lab/runs/exp-u39* 2>&1; uptime'
+[exit 0]
+<lab-host>
+62840 bash -c hostname; pgrep -af "expu39|exp-u39" | head; ls -d /srv/qubes-lab/runs/exp-u39* 2>&1; uptime
+ls: cannot access '/srv/qubes-lab/runs/exp-u39*': No such file or directory
+ 19:48:03 up 2 days,  5:29, 25 users,  load average: 12.37, 11.75, 10.75
+
+$ timeout 40 ssh -o BatchMode=yes -o ConnectTimeout=15 aws 'hostname; cat /proc/sys/kernel/random/boot_id; ls -la /srv/qubes-lab/runs/completion-20261212/EXP-U39-ver/ 2>&1; ls /srv/qubes-lab/runs/completion-20261212/EXP-U39/ 2>&1 | head'
+[exit 0]
+<lab-host>
+4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725
+ls: cannot access '/srv/qubes-lab/runs/completion-20261212/EXP-U39-ver/': No such file or directory
+STATUS
+SUMMARY.md
+covered-clean.md
+entry-points.md
+finding-01
+finding-02
+finding-03
+finding-04
+finding-05
+finding-06

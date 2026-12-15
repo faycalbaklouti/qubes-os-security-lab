@@ -1,0 +1,43 @@
+From 0e084a3629319d7466fcd5038436c24de9be83cd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 14:28:23 +0000
+Subject: [PATCH] Accept the Qubes 4.1+ service name
+
+Since Qubes 4.1, qrexec passes a call without an argument as if it had
+an empty one, so the command is "QUBESRPC qubes.SshAgent+ <source>"
+(QubesOS/qubes-core-qrexec@8462c4cb). That didn't match the
+"qubes.SshAgent " prefix, so every call from a qube was refused. Match
+the prefix without the separator, using String.starts_with, which also
+avoids String.sub raising on a command shorter than the prefix.
+
+Refs #19
+---
+ unikernel.ml | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/unikernel.ml b/unikernel.ml
+index d57cf44..415efba 100644
+--- a/unikernel.ml
++++ b/unikernel.ml
+@@ -3,7 +3,7 @@ open Lwt.Infix
+ let src = Logs.Src.create "unikernel" ~doc:"Main unikernel code"
+ module Log = (val Logs.src_log src : Logs.LOG)
+ 
+-let prefix = "QUBESRPC qubes.SshAgent "
++let prefix = "QUBESRPC qubes.SshAgent"
+ 
+ let with_faraday (f : Faraday.t -> unit) : string =
+   let buf = Faraday.create 1024 in
+@@ -15,8 +15,7 @@ let bigstring_of_unconsumed { Angstrom.Buffered.buf; len; off } =
+ 
+ let handler ~user command flow : int Lwt.t =
+   Log.info (fun f -> f "Connection %S:%S\n" user command);
+-  let prefix' = String.sub command 0 (String.length prefix) in
+-  if prefix <> prefix'
++  if not (String.starts_with ~prefix command)
+   then begin Log.info (fun f -> f "Wrong prefix");
+     Lwt.return 0 (* Ignore, I guess *) end
+   else
+-- 
+2.43.0
+

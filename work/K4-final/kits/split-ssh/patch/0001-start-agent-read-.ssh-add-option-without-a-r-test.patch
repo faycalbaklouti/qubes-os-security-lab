@@ -1,0 +1,37 @@
+From a6f5411b54cad3d58ae534d3b75a514ad5644215 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 10:17:59 +0000
+Subject: [PATCH] start-agent: read .ssh-add-option without a -r test
+
+On Fedora with SELinux enforcing, start-agent runs as init_t because
+the script is labelled lib_t. init_t is denied read access to files in
+~/.ssh, so the "[ -r ]" test fails and keys are loaded without their
+ssh-add options (-c, -h, -t). The commands the script runs (grep, cat,
+runuser) are not affected, so let cat decide whether the file exists.
+
+Fixes QubesOS/qubes-issues#<ISSUE>
+---
+ src/start-agent | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/src/start-agent b/src/start-agent
+index c96dbc9..baac254 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -40,10 +40,9 @@ for key in "$KEYDIR"/*; do
+         *.pub|*.ssh-add-option) continue ;;
+     esac
+     grep -q -- "PRIVATE KEY-----" "$key" || continue
+-    opts=""
+-    if [ -r "${key}.ssh-add-option" ]; then
+-        opts=$(cat -- "${key}.ssh-add-option")
+-    fi
++    # No "[ -r ]" test here: under SELinux this script runs as init_t, which
++    # is denied access to files in ~/.ssh, while the commands it runs are not.
++    opts=$(cat -- "${key}.ssh-add-option" 2>/dev/null || true)
+     # shellcheck disable=SC2086
+     runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" ssh-add $opts "$key" \
+         2>/dev/null || true
+-- 
+2.43.0
+

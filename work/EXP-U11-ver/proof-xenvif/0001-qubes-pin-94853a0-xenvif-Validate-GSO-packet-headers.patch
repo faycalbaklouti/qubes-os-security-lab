@@ -1,0 +1,148 @@
+From 65ba2650f2ed4eb017e030d0cfefb5bcd7d71dac Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 16:30:57 +0000
+Subject: [RFC PATCH] xenvif: Validate GSO packet headers and length before
+ segmenting
+
+ReceiverRingProcessLargePacket() computes the TCP payload length to
+segment by subtracting the parsed IP and TCP header lengths from the
+length field in the IP header. Both that IP length field and the
+XEN_NETIF_EXTRA_TYPE_GSO flag come from the backend, while ParsePacket()
+only rejects IP lengths that exceed the received frame data and still
+succeeds on non-IP, non-TCP, or fragmented frames.
+
+If a GSO-marked packet lacks parsed IP or TCP headers, release builds
+skip the debug ASSERTs and read offsets 0 of the frame buffer. If the IP
+header claims a length smaller than the parsed headers, the unsigned
+subtraction wraps Length close to 4 GiB: with large receive offload
+enabled __ReceiverRingBuildSegment() queues a segment carrying unwritten
+page bytes, and with large receive offload disabled the loop keeps
+allocating packets and pages until the packet cache is exhausted. In
+addition, a GSO packet whose IP length equals the header length (or is
+smaller than the received frame payload) leaves detached Payload.Mdl
+pages unfreed when Length reaches zero.
+
+Drop GSO packets unless IP and TCP headers were parsed and the derived
+TCP payload length is non-zero and within Payload.Length, checking the
+header length before subtracting, and free any remaining trailing
+Payload.Mdl pages when segmentation consumes Length.
+---
+ src/xenvif/receiver.c | 63 +++++++++++++++++++++++++++++++++----------
+ 1 file changed, 49 insertions(+), 14 deletions(-)
+
+diff --git a/src/xenvif/receiver.c b/src/xenvif/receiver.c
+index fcd91ab..89021e3 100644
+--- a/src/xenvif/receiver.c
++++ b/src/xenvif/receiver.c
+@@ -952,9 +952,7 @@ ReceiverRingProcessLargePacket(
+     Frontend = Receiver->Frontend;
+ 
+     Info = &Packet->Info;
+-    ASSERT(Info->IpHeader.Offset != 0);
+-    ASSERT(Info->TcpHeader.Offset != 0);
+-    
++
+     flags = (uint16_t)Packet->Flags.Value;
+     ASSERT(flags & NETRXF_csum_blank);
+     ASSERT(flags & NETRXF_data_validated);
+@@ -965,6 +963,10 @@ ReceiverRingProcessLargePacket(
+ 
+     Packet->Mdl.Next = NULL;
+ 
++    status = STATUS_INVALID_PARAMETER;
++    if (Info->IpHeader.Length == 0 || Info->TcpHeader.Length == 0)
++        goto fail1;
++
+     ASSERT(Packet->Mdl.MdlFlags & MDL_MAPPED_TO_SYSTEM_VA);
+     InfoVa = Packet->Mdl.MappedSystemVa;
+     ASSERT(InfoVa != NULL);
+@@ -982,27 +984,43 @@ ReceiverRingProcessLargePacket(
+ 
+     if (IpHeader->Version == 4) {
+         USHORT  PacketLength;
++        ULONG   HeaderLength;
+ 
+         PacketLength = NTOHS(IpHeader->Version4.PacketLength);
+-        
+-        Length = (ULONG)PacketLength -
+-                 Info->TcpOptions.Length -
+-                 Info->TcpHeader.Length -
+-                 Info->IpOptions.Length - 
+-                 Info->IpHeader.Length;
++
++        HeaderLength = Info->IpHeader.Length +
++                       Info->IpOptions.Length +
++                       Info->TcpHeader.Length +
++                       Info->TcpOptions.Length;
++
++        status = STATUS_INVALID_PARAMETER;
++        if ((ULONG)PacketLength < HeaderLength)
++            goto fail1;
++
++        Length = (ULONG)PacketLength - HeaderLength;
+     } else {
+         USHORT  PayloadLength;
++        ULONG   HeaderLength;
+ 
+         ASSERT3U(IpHeader->Version, ==, 6);
+ 
+         PayloadLength = NTOHS(IpHeader->Version6.PayloadLength);
+ 
+-        Length = (ULONG)PayloadLength -
+-                 Info->TcpOptions.Length -
+-                 Info->TcpHeader.Length -
+-                 Info->IpOptions.Length;
++        HeaderLength = Info->IpOptions.Length +
++                       Info->TcpHeader.Length +
++                       Info->TcpOptions.Length;
++
++        status = STATUS_INVALID_PARAMETER;
++        if ((ULONG)PayloadLength < HeaderLength)
++            goto fail1;
++
++        Length = (ULONG)PayloadLength - HeaderLength;
+     }
+ 
++    status = STATUS_INVALID_PARAMETER;
++    if (Length == 0 || Length > Payload.Length)
++        goto fail1;
++
+     while (Length > 0) {
+         ULONG                   SegmentSize;
+         PXENVIF_RECEIVER_PACKET Segment;
+@@ -1065,7 +1083,7 @@ ReceiverRingProcessLargePacket(
+         Packet->Mdl.Next = Payload.Mdl;
+         Packet->Length = Info->Length + Payload.Length;
+ 
+-        if (Payload.Length < Packet->MaximumSegmentSize)
++        if (Length < Packet->MaximumSegmentSize)
+             Packet->MaximumSegmentSize = 0;
+ 
+         if (Receiver->AlwaysPullup != 0)
+@@ -1073,6 +1091,23 @@ ReceiverRingProcessLargePacket(
+ 
+         ReceiverRingCompletePacket(Ring, Packet);
+     } else {
++        if (Payload.Length != 0) {
++            PMDL    Mdl = Payload.Mdl;
++
++            ASSERT(Mdl != NULL);
++
++            while (Mdl != NULL) {
++                PMDL    Next;
++
++                Next = Mdl->Next;
++                Mdl->Next = NULL;
++
++                __ReceiverRingPutMdl(Ring, Mdl, FALSE);
++
++                Mdl = Next;
++            }
++        }
++
+         __ReceiverRingPutPacket(Ring, Packet, FALSE);
+     }
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,96 @@
+diff --git a/api/gitlab_api.py b/api/gitlab_api.py
+index 1ee9835..a0b047b 100755
+--- a/api/gitlab_api.py
++++ b/api/gitlab_api.py
+@@ -301,24 +301,21 @@ def get_job_from_pr(pr_details, job_name="publish:repo"):
+         return False
+     return None
+ 
+-def _resolve_repo_symlink(parts, target):
+-    if not target or '\0' in target or '\\' in target or target.startswith('/'):
++def resolve_repo_symlink(parts, target):
++    if target.startswith('/'):
+         return None
+     cur = list(parts[1:-1])
+     for seg in PurePosixPath(target).parts:
+-        if seg in ('', '.'):
+-            continue
+-        if seg == '..':
+-            if not cur:
+-                return None
++        if seg != '..':
++            cur.append(seg)
++        elif cur:
+             cur.pop()
+         else:
+-            cur.append(seg)
++            return None
+     return cur or None
+ 
+ 
+ def unpack_repo_artifact(job_url, buildid):
+-    repo_dir = os.path.join(TARGET_REPO_DIR, buildid)
+     with requests.get(job_url + '/artifacts/download', stream=True) as r:
+         r.raise_for_status()
+         with tempfile.NamedTemporaryFile() as f:
+@@ -332,10 +329,7 @@ def unpack_repo_artifact(job_url, buildid):
+             with zf:
+                 entries, symlinks = [], []
+                 for zi in zf.infolist():
+-                    name = zi.filename
+-                    if '\0' in name or '\\' in name or name.startswith('/'):
+-                        return False
+-                    parts = PurePosixPath(name).parts
++                    parts = PurePosixPath(zi.filename).parts
+                     if not parts or parts[0] != 'repo' or '..' in parts:
+                         return False
+                     ftype = stat.S_IFMT(zi.external_attr >> 16)
+@@ -346,16 +340,14 @@ def unpack_repo_artifact(job_url, buildid):
+                             target = zf.read(zi).decode('utf-8')
+                         except (UnicodeDecodeError, zipfile.BadZipFile, zlib.error):
+                             return False
+-                        resolved_parts = _resolve_repo_symlink(parts, target)
++                        resolved_parts = resolve_repo_symlink(parts, target)
+                         if resolved_parts is None:
+                             return False
+-                        symlinks.append((name, target, resolved_parts))
++                        symlinks.append((zi.filename, target, resolved_parts))
+                     elif ftype in (0, stat.S_IFREG, stat.S_IFDIR):
+                         entries.append(zi)
+                     else:
+                         return False
+-                if not entries:
+-                    return False
+                 tmp_dir = tempfile.mkdtemp(prefix='.tmp-', dir=TARGET_REPO_DIR)
+                 try:
+                     try:
+@@ -365,26 +357,19 @@ def unpack_repo_artifact(job_url, buildid):
+                             NotADirectoryError, IsADirectoryError):
+                         return False
+                     extracted_repo = os.path.join(tmp_dir, 'repo')
+-                    if not os.path.isdir(extracted_repo) or os.path.islink(extracted_repo):
++                    if not os.path.isdir(extracted_repo):
+                         return False
+-                    repo_real = os.path.realpath(extracted_repo)
+                     for name, target, target_parts in symlinks:
+                         link_path = os.path.join(tmp_dir, name)
+                         resolved = os.path.join(extracted_repo, *target_parts)
+-                        if (os.path.lexists(link_path)
+-                                or not os.path.isfile(resolved)
+-                                or os.path.islink(resolved)
+-                                or os.path.commonpath([repo_real, os.path.realpath(resolved)]) != repo_real):
++                        if not os.path.isfile(resolved) or os.path.islink(resolved):
+                             return False
+                         try:
+                             os.makedirs(os.path.dirname(link_path), exist_ok=True)
+                             os.symlink(target, link_path)
+                         except (FileExistsError, NotADirectoryError, IsADirectoryError):
+                             return False
+-                    if os.path.exists(repo_dir):
+-                        raise FileExistsError(repo_dir)
+-                    os.chmod(extracted_repo, 0o755)
+-                    os.rename(extracted_repo, repo_dir)
++                    os.rename(extracted_repo, os.path.join(TARGET_REPO_DIR, buildid))
+                 finally:
+                     shutil.rmtree(tmp_dir, ignore_errors=True)
+     return True

@@ -1,0 +1,56 @@
+From c1cf21dddac185b6848cfc182e645733a74f5feb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:20:44 +0000
+Subject: [PATCH] api/admin: do not send features-request on admin.Events
+
+A qube can stop qvm-start-daemon in dom0 with one qubes.FeaturesRequest
+call. qubesd builds the untrusted_features argument of the
+features-request event from what the qube writes to its QubesDB.
+admin.Events sends this argument as one field. With 24 values of 3000
+bytes, the field exceeds the 64 KiB limit of an event listener in
+qubesadmin. The listener then fails with a LimitOverrunError, which
+its reconnect loop doesn't catch.
+
+The features-request event is internal to qubesd extensions. Drop it
+in vm_handler with the other internal events.
+---
+ qubes/api/admin.py       |  2 +-
+ qubes/tests/api_admin.py | 12 ++++++++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 30e0c679..0428d14a 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -77,7 +77,7 @@ class QubesMgmtEventsDispatcher:
+             return
+         if event.startswith("device-list-attached:"):
+             return
+-        if event in ("domain-is-fully-usable",):
++        if event in ("domain-is-fully-usable", "features-request"):
+             return
+ 
+         if not list(
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 45ba6171..e291d7a9 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -1873,6 +1873,18 @@ netvm default=True type=vm \n"""
+             after_connect,
+         )
+ 
++    def test_278_events_skip_features_request(self):
++        send_event = unittest.mock.Mock(spec=[])
++        dispatcher = qubes.api.admin.QubesMgmtEventsDispatcher([], send_event)
++        dispatcher.vm_handler(
++            self.vm, "features-request", untrusted_features={"x": "1"}
++        )
++        dispatcher.vm_handler(self.vm, "test-event", arg1="abc")
++        self.assertEqual(
++            send_event.mock_calls,
++            [unittest.mock.call(self.vm, "test-event", arg1="abc")],
++        )
++
+     def test_280_feature_list(self):
+         self.vm.features["test-feature"] = "some-value"
+         value = self.call_mgmt_func(b"admin.vm.feature.List", b"test-vm1")

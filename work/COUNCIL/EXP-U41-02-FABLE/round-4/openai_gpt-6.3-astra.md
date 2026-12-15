@@ -1,0 +1,1 @@
+The prompt calls for a review of three Linux patches and their cover letter. You need: 0/5 done. Now: Identify decisions in the patch series and mail. Next: Check each decision against linked maintainer guidance.

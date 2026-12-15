@@ -1,0 +1,1 @@
+I read this as an independent review of the proof pages - I’ll compare the patch and renders with the supplied evidence and writing rules. I’ll stop right away when I’ve checked every listed input and delivered the four requested sections.

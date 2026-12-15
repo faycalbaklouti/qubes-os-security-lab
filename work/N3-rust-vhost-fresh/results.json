@@ -1,0 +1,88 @@
+{
+  "lane": "N3-rust-vhost-fresh",
+  "date": "2026-12-12",
+  "shipped_in_qubes_r4_3": false,
+  "affected_users": "None on default Qubes OS R4.3 (4.3.2). Affects only developers and testers running the experimental, unshipped x86-64 PVH virtio-gpu technical preview (qubes-vhost-frontend + qubes-virtgpu-host + out-of-tree Linux kernel patches).",
+  "repositories": [
+    {
+      "repo": "QubesOS/qubes-vhost-frontend",
+      "branch": "xenbus",
+      "previous_audited_commit": "3c14c57b16212d9c722d40b24cc9ad788ed2be03",
+      "reviewed_head": "890f0694ddeff74a9ddf6790456b0d779dcddaee",
+      "compare_status": "diverged_force_pushed",
+      "ahead_by": 35,
+      "behind_by": 6,
+      "verdict": "BUG",
+      "qsb_eligible": false,
+      "evidence_tier": "harness_cargo_test_and_source_reading",
+      "bugs": [
+        {
+          "id": "N3-BUG-1",
+          "kind": "functional_lifetime_regression",
+          "introduced_in": "5fd299ac5aeed77e45ea8f3542229e77ce19a20b",
+          "locations": ["src/device.rs:79-80", "src/device.rs:114-130", "src/xec.rs:81-85"],
+          "summary": "Removing the xec field from XenDevice leaves XenEventChannel as a local in XenDevice::setup; Drop runs immediately on return and calls IOCTL_EVTCHN_UNBIND on local_evtch and closes /dev/xen/evtchn, destroying the device interrupt event channel.",
+          "evidence_tier": "source_reading"
+        },
+        {
+          "id": "N3-BUG-2",
+          "kind": "guest_mmio_dos_panics_and_underflow",
+          "locations": ["src/mmio.rs:242", "src/mmio.rs:269-281", "src/mmio.rs:313-314", "src/mmio.rs:371-385", "src/mmio.rs:394-440"],
+          "summary": "Guest MMIO writes can still panic the guest I/O thread via stale self.regions after VIRTIO_MMIO_QUEUE_READY=0 (destroy_vq), duplicate QUEUE_READY=1 writes, overlapping/ungranted ring addresses (.unwrap() in map_region and mem), unchecked `offset - XEN_GRANT_ADDR_OFF` u64 underflow when ring addr < (1<<63), and u32->u16 vq.size truncation without checking vq.size <= vq.size_max.",
+          "evidence_tier": "harness_cargo_test"
+        },
+        {
+          "id": "N3-BUG-3",
+          "kind": "cross_guest_shared_mutex_dos",
+          "locations": ["src/frontend.rs:68", "src/xs.rs:80-100", "src/guest.rs:139-140", "src/mmio.rs:113-115", "src/mmio.rs:447-451", "src/device.rs:202"],
+          "summary": "Global XenFrontend.guests mutex remains vulnerable in multi-guest mode via (a) guest-resettable per-iteration 10s wait_timeout loop on guest-writable frontend xenstore watch during add_device, (b) AB-BA lock-order inversion between guest.xec and guest.xfm during second-device hotplug, and (c) poisoned dev.gdev (receiver-first evaluation in activate_device) and guest.xfm poisoning global XenFrontend.guests when adding another device to the same guest.",
+          "evidence_tier": "harness_cargo_test_and_source_reading"
+        }
+      ],
+      "concerns": [
+        "XenForeignMemory::ioreq(&self, vcpu) fabricates aliasing &mut ioreq from &self without UnsafeCell/volatile access and lacks a vcpus <= 128 bound for the single mapped 4096-byte shared_iopage (src/xfm.rs:36-37, 61-71).",
+        "Writing 0 to VIRTIO_MMIO_STATUS does not reset VhostUserDevice, clear stale regions/features, or unpin backend virtqueue grant mappings across guest driver resets; clear_ioeventfd is never called on device teardown (src/mmio.rs:124, 241).",
+        "Grant mode with MmapXenFlags::GRANT | NO_ADVANCE_MAP is now mandatory (foreign mapping removed in b02396b816e5), while crates.io vm-memory 0.18.0 and QubesOS/rust-vmm still lack the unmerged lazy-grant UB fix (QubesOS/rust-vmm#1 / rust-vmm/rust-vmm#221)."
+      ]
+    },
+    {
+      "repo": "QubesOS/vhost",
+      "branch": "xen-frontend",
+      "previous_audited_commit": "4c3ab320fafc7f9654d32813d01aa2971c1b0dea",
+      "reviewed_head": "479090d4e28572a6b3c365c2838dc27edd793807",
+      "also_checked_main_head": "2a8b867a59a2afe4b63a0fa880cc8e05fb8820cf",
+      "ahead_by": 6,
+      "behind_by": 0,
+      "verdict": "CLEAN",
+      "qsb_eligible": false,
+      "evidence_tier": "harness_cargo_test_and_source_reading",
+      "notes": "Fixes socket-error unwrap panics in config read/write and fixes an unsafe libc::close(as_raw_fd()) double-close hazard in shutdown(); removed seccomp code was already inactive (SeccompAction::Allow). Repo is no longer depended on by qubes-vhost-frontend after unforking to crates.io vhost 0.18.1."
+    },
+    {
+      "repo": "QubesOS/rust-vmm-xen",
+      "branch": "virtio-pvh",
+      "previous_audited_commit": "a521dc7f11d6ffeda73ab1e04a0dc70e97cb82a8",
+      "reviewed_head": "96695ad21678039c0e39757989076f27675ededd",
+      "compare_status": "diverged",
+      "ahead_by": 2,
+      "behind_by": 1,
+      "verdict": "CLEAN",
+      "pre_existing_status": "CONCERN",
+      "qsb_eligible": false,
+      "evidence_tier": "harness_cargo_test_and_source_reading",
+      "notes": "c5e352a2c665 removes nix in favor of libc in xen-store; 96695ad21678 is an identical rebase of a521dc7f11d6 (IOCTL_EVTCHN_EVENTFD wrapper). Pre-existing privileged FFI error-cleanup issues in xen-ioctls/src/xfm/xfm.rs are unchanged."
+    }
+  ],
+  "previous_issues_status": {
+    "QubesOS/rust-vmm#1": "open_unchanged_head_f811a5d05cef",
+    "rust-vmm/rust-vmm#221": "open_unchanged_head_e2a837dd2831",
+    "shared_mutex_cross_guest_dos": "partially_mitigated_in_remove_device_still_triggerable_in_add_device_and_multi_device_panics"
+  },
+  "artifacts": [
+    "/srv/qubes-lab/runs/completion-20261212/N3-rust-vhost-fresh/SUMMARY.md",
+    "/srv/qubes-lab/runs/completion-20261212/N3-rust-vhost-fresh/review.md",
+    "/srv/qubes-lab/runs/completion-20261212/N3-rust-vhost-fresh/results.json",
+    "/srv/qubes-lab/runs/completion-20261212/N3-rust-vhost-fresh/verification-tests.diff",
+    "/srv/qubes-lab/runs/completion-20261212/N3-rust-vhost-fresh/cargo-test-verification.log"
+  ]
+}

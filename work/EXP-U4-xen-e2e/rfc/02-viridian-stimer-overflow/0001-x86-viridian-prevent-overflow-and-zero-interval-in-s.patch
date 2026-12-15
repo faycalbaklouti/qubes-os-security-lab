@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 17:20:00 +0000
+Subject: [RFC PATCH] x86/viridian: prevent overflow and zero interval in start_stimer()
+
+In start_stimer(), guest-supplied 64-bit vs->count values are added
+directly to signed int64_t now and then multiplied by 100ULL before
+programming vs->timer via set_timer(&vs->timer, timeout + NOW()).
+
+This causes three problems from an unprivileged HVM guest when
+HVMPV_stimer is enabled:
+
+1. Signed overflow on CONFIG_DEBUG=y: writing vs->count = 1ULL << 63
+   wraps expiration - now negative and triggers
+   ASSERT(expiration - now > 0), crashing the host.
+2. Host pCPU APIC-timer livelock on release builds (CONFIG_DEBUG=n):
+   writing vs->count = 0x00a3d70a3d70a3d8ULL produces a positive
+   timeout (~0x4000000000000020 ns) that overflows delta <<= scale->shift
+   inside stime2tsc() on >= 2 GHz CPUs (scale->shift >= 2).
+   MSR_IA32_TSC_DEADLINE is programmed in the past while vs->timer
+   remains in the future, causing a continuous APIC timer interrupt
+   storm and permanently stalling that host pCPU (dom0 soft lockup /
+   RCU stall).
+3. Zero catch-up interval: for non-lazy periodic timers with
+   vs->count < missed <= 3, vs->count / missed truncates to 0, setting
+   expiration == now and failing ASSERT(expiration - now > 0).
+
+Cap the per-timer delta in start_stimer() to DAYS(365) / 100 (1 year in
+100 ns ticks, < 2^55 ns so * 100ULL and stime2tsc() cannot overflow),
+compute missed periodic expirations using unsigned subtraction, and clamp
+the catch-up period to at least 1 tick.
+---
+Sent as an anonymous RFC without a Signed-off-by line (this account
+contributes anonymously; a maintainer is welcome to adopt and sign off
+on the change under their own name).  Prepared with AI assistance.
+
+Note on security@xenproject.org Cc: this finding is already public (no
+embargo), and live testing on CONFIG_DEBUG=n confirmed an unprivileged
+HVM guest with HVMPV_stimer enabled can permanently livelock a host pCPU
+via stime2tsc() overflow.  Note also that stime2tsc() itself does not
+saturate when delta <<= scale->shift overflows; clamping in start_stimer()
+fixes the Viridian entry point directly, and saturating stime2tsc() may
+be worth a follow-up patch.
+
+Tested on Xen staging fd1959f8f6f5 (both CONFIG_DEBUG=n and
+CONFIG_DEBUG=y, gcc 13.3.0) booted inside nested KVM QEMU (4 vCPUs,
+2.70 GHz x86_64; host KSM=1, dom0 KSM=0) with an HVM64 XTF guest
+configured with viridian = [ "base", "time_ref_count", "synic",
+"stimer", "stimer_direct" ].  Not tested on bare-metal Xen or Windows
+guests.
+
+Key before/after results:
+
+  Stock CONFIG_DEBUG=y (periodic count=0x8000000000000000ULL):
+    (XEN) Panic on CPU 1:
+    (XEN) Assertion 'expiration - now > 0' failed at arch/x86/hvm/viridian/time.c:215
+
+  Stock CONFIG_DEBUG=n (periodic count=0x00a3d70a3d70a3d8ULL):
+    [   45.335394] watchdog: BUG: soft lockup - CPU#1 stuck for 26s! [sshd:949]
+    (guest hung permanently, timed out after 35s)
+
+  Patched CONFIG_DEBUG=y and CONFIG_DEBUG=n:
+    Pre-edge normal periodic STIMER (5ms): received 5 periodic interrupts (want >= 5)
+    Edge case 1 (0x8000000000000000ULL periodic): survived cleanly
+    Edge case 2 (0x00a3d70a3d70a3d8ULL stime2tsc boundary): completed 50ms wait in 50.35ms
+    Edge case 3 (0x8000000000000000ULL one-shot): survived cleanly (premature irqs=0)
+    Edge case 4 (non-lazy periodic count=1): survived cleanly
+    Post-edge normal periodic STIMER (5ms): received 5 periodic interrupts (want >= 5)
+    XTF hvm64 selftest: Test result: SUCCESS
+
+Full verbatim logs and test sources:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/435f9e1c623b269d6f67517363f500527464a05e/proofs/xenproject__xen__viridian-stimer-overflow/README.md
+
+diff --git a/xen/arch/x86/hvm/viridian/time.c b/xen/arch/x86/hvm/viridian/time.c
+index 65654cf..99d54fe 100644
+--- a/xen/arch/x86/hvm/viridian/time.c
++++ b/xen/arch/x86/hvm/viridian/time.c
+@@ -150,6 +150,9 @@ static void start_stimer(struct viridian_stimer *vs)
+     int64_t now = time_ref_count(v->domain);
+     int64_t expiration;
+     s_time_t timeout;
++    /* Cap to 1 year (in 100ns ticks) so * 100ULL and stime2tsc() cannot overflow. */
++    const uint64_t max_ticks = DAYS(365) / 100;
++    uint64_t unow = max_t(int64_t, now, 0);
+ 
+     if ( !test_and_set_bit(stimerx, &vv->stimer_enabled) )
+         printk(XENLOG_G_INFO "%pv: VIRIDIAN STIMER%u: enabled\n", v,
+@@ -165,27 +168,28 @@ static void start_stimer(struct viridian_stimer *vs)
+ 
+     if ( vs->config.periodic )
+     {
++        uint64_t count = min(vs->count, max_ticks);
++
+         /*
+          * The specification says that if the timer is lazy then we
+          * skip over any missed expirations so we can treat this case
+          * as the same as if the timer is currently stopped, i.e. we
+          * just schedule expiration to be 'count' ticks from now.
+          */
+-        if ( !vs->started || vs->config.lazy )
+-            expiration = now + vs->count;
++        if ( !vs->started || vs->config.lazy || vs->expiration > unow )
++            expiration = now + count;
+         else
+         {
+-            unsigned int missed = 0;
++            uint64_t behind = unow - vs->expiration;
++            uint64_t missed = 0;
+ 
+             /*
+              * The timer is already started, so we're re-scheduling.
+              * Hence advance the timer expiration by one tick.
+              */
+-            expiration = vs->expiration + vs->count;
+-
+-            /* Now check to see if any expirations have been missed */
+-            if ( expiration - now <= 0 )
+-                missed = ((now - expiration) / vs->count) + 1;
++            if ( behind >= count )
++                missed = behind / count;
++            expiration = vs->expiration + count;
+ 
+             /*
+              * The specification says that if the timer is not lazy then
+@@ -197,20 +201,23 @@ static void start_stimer(struct viridian_stimer *vs)
+              * here is a pure guess.
+              */
+             if ( missed > 3 )
+-                expiration = now + vs->count;
++                expiration = now + count;
+             else if ( missed )
+-                expiration = now + (vs->count / missed);
++                expiration = now + max_t(uint64_t, count / missed, 1);
+         }
+     }
+     else
+     {
+-        expiration = vs->count;
+-        if ( expiration - now <= 0 )
++        uint64_t delta;
++
++        if ( vs->count <= unow )
+         {
+-            vs->expiration = expiration;
++            vs->expiration = vs->count;
+             stimer_expire(vs);
+             return;
+         }
++        delta = min(vs->count - unow, max_ticks);
++        expiration = now + delta;
+     }
+     ASSERT(expiration - now > 0);
+ 
+-- 
+2.43.0

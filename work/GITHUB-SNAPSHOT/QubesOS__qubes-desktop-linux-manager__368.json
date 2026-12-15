@@ -1,0 +1,75 @@
+{
+ "__typename": "PullRequest",
+ "number": 368,
+ "title": "qui-updater: refresh details pane on selection changes [bug:low]",
+ "body": "The updater's details pane can show the log of a different qube than the one highlighted in the list. This fixes both ways that happens. QubesOS/qubes-issues#10117 reports it on 4.2 and 4.3.\n\nThe pane is only updated from `row-activated`. With `activate-on-single-click`, GTK moves the selection when the mouse button goes down, but emits `row-activated` only if the button comes up over the same row. A click that slides onto another row before release moves the highlight and leaves the pane on the old qube. That is the \"click around quickly\" case from the issue.\n\n`row_selected()` also looks the qube up in `vms_to_update` by row number. The progress and summary lists share one `Gtk.ListStore`, so once the summary table is sorted by a column, row numbers stop matching `vms_to_update` and clicking a qube can show another qube's log.\n\nThe pane now follows `Gtk.TreeSelection::changed` and takes the row object from column 0 of the model. `row_selected()` only selects the row, which also covers going back from the summary page.\n\nQubes OS 4.3 is affected, and the commit cherry-picks cleanly onto `release4.3`. It touches the same files as #363 and #365, and `git merge-tree` shows no conflicts with either.\n\nTested on Qubes OS 4.3.2 in a nested lab (KSM on at the outer host). The first run used the stock `qubes-desktop-linux-manager-4.3.26-1.fc41`; the second used the same version rebuilt from `release4.3` with this commit, installed in dom0 with `rpm -U`. Each run started the updater for two test qubes, then clicked the rows with `xdotool` on dom0's display. The screenshots are full-screen captures of that display. The test qubes failed to start in this lab, so each log only holds the start error, but the header and log still show which qube the pane follows. `xvfb-run ./run-tests.sh` passes with this commit, and both new tests fail on `main` without the fix. Not tested on bare metal or with a separate GuiVM.\n\n| Scenario | Stock 4.3.26 | With this commit |\n|---|---|---|\n| Press on `test-vm-b`, release over `test-vm-a` | `test-vm-b` highlighted, pane shows `test-vm-a` | pane shows `test-vm-b` |\n| Sort the summary table by name (descending), click `test-vm-b` in the top row | back on the progress page, `test-vm-b` highlighted, pane shows `test-vm-a` | pane shows `test-vm-b` |\n| Copy details to global clipboard, then Next and Finish | not run | copies the shown log, updater exits cleanly |\n\nBefore (stock 4.3.26), after pressing on `test-vm-b` and releasing over `test-vm-a`:\n\n![Stock 4.3.26: test-vm-b is highlighted while the details pane still shows test-vm-a](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/c897057cccb7b9fc0b962b18d05921a908958274/proofs/QubesOS__qubes-desktop-linux-manager__updater-selection-details/01-before-rapid-click-mismatch.png)\n\nAfter (with this commit), same clicks:\n\n![With this commit: test-vm-b is highlighted and the details pane shows test-vm-b](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/c897057cccb7b9fc0b962b18d05921a908958274/proofs/QubesOS__qubes-desktop-linux-manager__updater-selection-details/03-after-rapid-click-synced.png)\n\n<details>\n<summary>Sorted summary table: before and after screenshots</summary>\n\nBefore (stock 4.3.26): `test-vm-b` is the top row after sorting, and clicking it shows `test-vm-a`.\n\n![Stock 4.3.26: sorted table, test-vm-b highlighted, details pane shows test-vm-a](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/c897057cccb7b9fc0b962b18d05921a908958274/proofs/QubesOS__qubes-desktop-linux-manager__updater-selection-details/02-before-sorted-summary-mismatch.png)\n\nAfter (with this commit): clicking the same row shows `test-vm-b`.\n\n![With this commit: sorted table, test-vm-b highlighted, details pane shows test-vm-b](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/c897057cccb7b9fc0b962b18d05921a908958274/proofs/QubesOS__qubes-desktop-linux-manager__updater-selection-details/04-after-sorted-summary-synced.png)\n\n</details>\n\n<details>\n<summary>Before run: versions and clicks with the stock package (the result is in the screenshots)</summary>\n\n```text\n$ hostname && cat /proc/sys/kernel/random/boot_id && uname -r && xl info | grep xen_version\ndom0\n7224ae64-3a36-4d89-9b7f-b443dfecc63f\n6.18.64-1.qubes.fc41.x86_64\nxen_version            : 4.19.6\n$ rpm -q qubes-core-dom0 python3-qubesadmin qubes-desktop-linux-manager && rpm -V qubes-desktop-linux-manager\nqubes-core-dom0-4.3.53-1.fc41.noarch\npython3-qubesadmin-4.3.36-1.fc41.noarch\nqubes-desktop-linux-manager-4.3.26-1.fc41.noarch\n2ee0f0ab4672c4b3eb07f4de1dec6701437722b96645ba1de21eeb848236a2ca  /usr/lib/python3.13/site-packages/qui/updater/progress_page.py\nWINDOW_ID=37748743\nWINDOW=37748743\nX=119\nY=89\nWIDTH=1050\nHEIGHT=700\nSCREEN=0\n$ xdotool mousemove 220 226 click 1 && xdotool mousemove 220 258 mousedown 1 mousemove 220 226 mouseup 1\n\n$ xdotool mousemove 185 252 click 1 && sleep 0.4 && xdotool mousemove 185 252 click 1 && sleep 0.4 && xdotool mousemove 185 286 click 1\n```\n\n</details>\n\n<details>\n<summary>After run: install, versions and clicks with this commit (the result is in the screenshots)</summary>\n\n```text\n$ rpm -Uvh --force /root/rpms/qubes-desktop-linux-manager-4.3.26-1.patched.fc41.noarch.rpm\nVerifying...                          ########################################\nPreparing...                          ########################################\nUpdating / installing...\nqubes-desktop-linux-manager-4.3.26-1.p########################################\nCleaning up / removing...\nqubes-desktop-linux-manager-4.3.26-1.f########################################\n$ rpm -q qubes-desktop-linux-manager && rpm -V qubes-desktop-linux-manager\nqubes-desktop-linux-manager-4.3.26-1.patched.fc41.noarch\n736deb37d8ba31c4a9db4417e5891c4a074ad113273578bdfdca4e85de46a9c8  /usr/lib/python3.13/site-packages/qui/updater/progress_page.py\nAFTER_WINDOW_ID=37748743\nWINDOW=37748743\nX=119\nY=89\nWIDTH=1050\nHEIGHT=700\nSCREEN=0\n$ xdotool mousemove 220 226 click 1 && xdotool mousemove 220 258 mousedown 1 mousemove 220 226 mouseup 1\n\n$ xdotool mousemove 1089 754 click 1 && sleep 1.2 && xdotool mousemove 185 252 click 1 && sleep 0.4 && xdotool mousemove 185 252 click 1 && sleep 0.4 && xdotool mousemove 185 286 click 1\n```\n\n</details>\n\n<details>\n<summary>Regression checks with this commit: copy to clipboard and Finish, then open and close the updater</summary>\n\nThe second check printed an asyncio `no running event loop` traceback from `qubesadmin.events` when the updater closed. All of its frames are in qubesadmin's event listener, which this commit doesn't touch, but this check wasn't repeated with the stock package.\n\n```text\n=== REGRESSION 1: Copy details to global clipboard & Finish clean exit ===\nUpdating test-vm-b\n\nStart failed: internal error: libxenlight failed to create new domain 'test-vm-b', see /var/log/libvirt/libxl/libxl-driver.log for details\n\ndom0\nEXITED_CLEANLY\n=== REGRESSION 2: Normal interactive IntroPage launch & window close ===\nINTRO_WINDOW_ID=37748743\n19111\n19114\nINTRO_STILL_RUNNING\nTask exception was never retrieved\nfuture: <Task finished name='Task-1' coro=<EventsDispatcher.listen_for_events() done, defined at /usr/lib/python3.13/site-packages/qubesadmin/events/__init__.py:127> exception=RuntimeError('no running event loop')>\nTraceback (most recent call last):\n  File \"/usr/lib/python3.13/site-packages/qubesadmin/events/__init__.py\", line 142, in listen_for_events\n    self._reader_task = asyncio.create_task(\n                        ~~~~~~~~~~~~~~~~~~~^\n        self._listen_for_events(vm))\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib64/python3.13/asyncio/tasks.py\", line 407, in create_task\n    loop = events.get_running_loop()\nRuntimeError: no running event loop\n<sys>:0: RuntimeWarning: coroutine 'EventsDispatcher._listen_for_events' was never awaited\nRuntimeWarning: Enable tracemalloc to get the object allocation traceback\n```\n\n</details>\n\n<details>\n<summary>Unit tests and linters: the new tests on main without the fix, then the CI commands with it</summary>\n\n```text\n# Fedora 41 container, commands from .gitlab-ci.yml; Python 3.13.9, pytest 8.3.4,\n# pylint 4.2.0, black 26.12.0, mypy 1.16.0; qubes-core-admin-client 9bd168a and\n# qubes-core-qrexec af10573 from main. Output trimmed to the result lines.\n\n$ git checkout main && git checkout <this PR> -- qui/updater/tests/test_progress_page.py\n$ PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run -a python3 -m pytest -q qui/updater/tests/test_progress_page.py\nE       assert None is <qui.updater.intro_page.UpdateRowWrapper object at 0x71e74d025400>\nE       assert <qui.updater.intro_page.UpdateRowWrapper object at 0x71e74ceef9a0> is <qui.updater.intro_page.UpdateRowWrapper object at 0x71e74ceefb60>\nFAILED qui/updater/tests/test_progress_page.py::test_selection_changed_updates_details\nFAILED qui/updater/tests/test_progress_page.py::test_back_by_row_selection_sorted_model\n2 failed, 12 passed, 1 warning in 0.37s\n\n$ git checkout <this PR>\n$ PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run -a ./run-tests.sh\n================ 448 passed, 1 skipped, 357 warnings in 54.92s =================\n\n$ black -l88 --check .\nAll done! \u2728 \ud83c\udf70 \u2728\n122 files would be left unchanged.\n\n$ PYTHONPATH=~/core-admin-client:~/core-qrexec python3 -m pylint --rcfile=.pylintrc qui qubes_config\nYour code has been rated at 10.00/10\n# (same 10.00/10 on main)\n\n$ mypy\nSuccess: no issues found in 32 source files\n```\n\n</details>\n\nFull proof record with the raw logs: [proofs/QubesOS__qubes-desktop-linux-manager__updater-selection-details](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c897057cccb7b9fc0b962b18d05921a908958274/proofs/QubesOS__qubes-desktop-linux-manager__updater-selection-details/README.md)\n\nFixes QubesOS/qubes-issues#10117\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-13T01:24:31Z",
+ "updatedAt": "2026-12-13T01:44:55Z",
+ "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/368",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-13T01:44:55Z",
+    "updatedAt": "2026-12-13T01:44:55Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/368#issuecomment-7663851461",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/368?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 87.86%. Comparing base ([`364dc8a`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`2818fba`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/2818fba1928b2828a81af8d51883146758c58422?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #368      +/-   ##\n==========================================\n+ Coverage   87.80%   87.86%   +0.05%     \n==========================================\n  Files          83       83              \n  Lines       17597    17634      +37     \n==========================================\n+ Hits        15451    15494      +43     \n+ Misses       2146     2140       -6     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/368?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/updater-selection-details",
+ "headRefOid": "2818fba1928b2828a81af8d51883146758c58422",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "2818fba1928b2828a81af8d51883146758c58422",
+     "messageHeadline": "qui-updater: refresh details pane on selection changes",
+     "message": "qui-updater: refresh details pane on selection changes\n\n`ProgressPage` only connected `GtkTreeView::row-activated` on\n`progress_list`. When clicking rapidly across rows, releasing the button\nafter slight pointer motion onto another row changes `Gtk.TreeSelection`\nwithout emitting `row-activated`, leaving the details header and log on\nthe previously active qube. `row_selected()` also indexed\n`self.vms_to_update` by `TreePath` index instead of reading the row from\nthe model, showing the wrong qube after sorting `summary_list`.\n\nConnect `GtkTreeSelection::changed` and read the `RowWrapper` from\ncolumn 0 of the model.\n\nFixes QubesOS/qubes-issues#10117\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-13T00:16:01Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qui/updater/progress_page.py",
+    "additions": 7,
+    "deletions": 2
+   },
+   {
+    "path": "qui/updater/tests/test_progress_page.py",
+    "additions": 76,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/10117"
+   }
+  ]
+ }
+}

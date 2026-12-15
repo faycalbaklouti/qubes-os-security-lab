@@ -1,0 +1,111 @@
+==== 511ab162ef x86/vmx: Remove lazy FPU support
+Remove lazy FPU support from the VMX code since fully_eager_fpu is now
+always true.
+
+No functional change intended.
+
+Signed-off-by: Ross Lagerwall <ross.lagerwall@citrix.com>
+Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+
+ xen/arch/x86/hvm/vmx/vmcs.c             |  8 +---
+ xen/arch/x86/hvm/vmx/vmx.c              | 70 +--------------------------------
+ xen/arch/x86/hvm/vmx/vvmx.c             | 15 +------
+ xen/arch/x86/include/asm/hvm/vmx/vmcs.h |  2 -
+ 4 files changed, 5 insertions(+), 90 deletions(-)
+==== 3356d685db x86/svm: Remove lazy FPU support
+Remove lazy FPU support from the SVM code since fully_eager_fpu is now
+always true.
+
+No functional change intended.
+
+Signed-off-by: Ross Lagerwall <ross.lagerwall@citrix.com>
+Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+
+ xen/arch/x86/hvm/svm/nestedsvm.c         | 67 +-------------------------
+ xen/arch/x86/hvm/svm/svm.c               | 81 +-------------------------------
+ xen/arch/x86/hvm/svm/vmcb.c              |  4 +-
+ xen/arch/x86/include/asm/hvm/svm-types.h |  6 ---
+ 4 files changed, 4 insertions(+), 154 deletions(-)
+==== dba44e0512 x86: Remove fully_eager_fpu
+Since fully_eager_fpu is always true, remove it and adjust the code
+accordingly. At the same time, rename vcpu_restore_fpu_nonlazy since it
+always does the full restore.
+
+No functional change intended.
+
+Signed-off-by: Ross Lagerwall <ross.lagerwall@citrix.com>
+Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+
+ xen/arch/x86/domain.c              |  2 +-
+ xen/arch/x86/hvm/emulate.c         | 18 +-----------------
+ xen/arch/x86/i387.c                | 35 +++++++++--------------------------
+ xen/arch/x86/include/asm/domain.h  |  3 ---
+ xen/arch/x86/include/asm/hvm/hvm.h |  2 --
+ xen/arch/x86/include/asm/i387.h    |  2 +-
+ xen/common/efi/runtime.c           |  2 +-
+ 7 files changed, 13 insertions(+), 51 deletions(-)
+==== 4b9851c645 x86: Remove fpu_initialised/fpu_dirty
+With lazy FPU removed, fpu_initialised and fpu_dirty are always set to
+true in vcpu_restore_fpu() so remove them and adjust the code
+accordingly.
+
+There is a small user-visible change here. After this commit, calling
+XEN_DOMCTL_getvcpucontext immediately after vCPU creation would show the
+FPU as initialized (with a clean state) whereas before it would show as
+uninitialized.
+
+Signed-off-by: Ross Lagerwall <ross.lagerwall@citrix.com>
+Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+
+ xen/arch/x86/domctl.c              |  5 ++---
+ xen/arch/x86/hvm/emulate.c         |  6 +-----
+ xen/arch/x86/hvm/hvm.c             | 15 ++++++---------
+ xen/arch/x86/hvm/vlapic.c          |  3 ---
+ xen/arch/x86/i387.c                | 31 ++-----------------------------
+ xen/arch/x86/include/asm/hvm/hvm.h |  1 -
+ xen/arch/x86/include/asm/xstate.h  | 11 -----------
+ xen/arch/x86/xstate.c              | 21 +++++----------------
+ xen/common/domain.c                |  2 --
+ xen/include/xen/sched.h            |  4 ----
+ 10 files changed, 16 insertions(+), 83 deletions(-)
+==== 7eb3d8420d x86/xstate: Stop tracking nonlazy xstate use
+With the removal of lazy FPU, the full state is always restored on context
+switch so stop tracking whether nonlazy xstate is used.
+
+Signed-off-by: Ross Lagerwall <ross.lagerwall@citrix.com>
+Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+
+ xen/arch/x86/domctl.c             |  1 -
+ xen/arch/x86/hvm/hvm.c            |  1 -
+ xen/arch/x86/i387.c               | 12 +-----------
+ xen/arch/x86/include/asm/domain.h |  3 ---
+ xen/arch/x86/include/asm/xstate.h |  6 ++----
+ xen/arch/x86/xstate.c             |  3 ---
+ 6 files changed, 3 insertions(+), 23 deletions(-)
+==== 1792bb9a99 x86: Cleanup cr0.TS flag handling
+Setting/clearing the cr0.TS bit is serializing and setting the cr0.TS
+bit in particular requires a write to CR0 which is implemented in
+microcode and is very slow. Therefore and with lazy FPU removed, avoid
+setting/clearing the cr0.TS flag on context switch except when
+saving/restoring the FPU for a PV guest.
+
+After this, Xen's context switch code and idle CPUs run with the TS bit
+cleared. An unfortunate side effect of this is that any mistaken use of
+XMM registers or extended state will not trap and will therefore be more
+difficult to detect.
+
+Signed-off-by: Ross Lagerwall <ross.lagerwall@citrix.com>
+Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
+
+
+ xen/arch/x86/cpu/common.c       |  3 ---
+ xen/arch/x86/hvm/emulate.c      | 14 ++------------
+ xen/arch/x86/i387.c             | 19 +------------------
+ xen/arch/x86/include/asm/i387.h |  1 -
+ xen/common/efi/runtime.c        |  2 +-
+ 5 files changed, 4 insertions(+), 35 deletions(-)

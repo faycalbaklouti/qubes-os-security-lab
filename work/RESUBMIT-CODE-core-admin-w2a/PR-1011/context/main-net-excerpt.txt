@@ -1,0 +1,189 @@
+# qubes/vm/mix/net.py on main 54618967: the functions that write the NetVM's QubesDB
+    def attach_network(self):
+        """Attach network in this machine to it's netvm."""
+
+        if not self.is_running():
+            raise qubes.exc.QubesVMNotRunningError(self)
+        if self.netvm is None:
+            raise qubes.exc.QubesVMError(
+                self, "netvm should not be {}".format(self.netvm)
+            )
+
+        if not self.netvm.is_running():  # pylint: disable=no-member
+            # pylint: disable=no-member
+            self.log.info("Starting NetVM ({0})".format(self.netvm.name))
+            self.netvm.start()
+
+        self.netvm.set_mapped_ip_info_for_vm(self)
+
+        if self.is_paused():
+            self.log.warning(
+                "Deferred attaching libvirt net device because qube is paused"
+            )
+            return
+        self.libvirt_domain.attachDevice(
+            self.app.env.get_template("libvirt/devices/net.xml").render(vm=self)
+        )
+
+    def reload_firewall_for_vm(self, vm):
+        """Reload the firewall rules for the vm"""
+        if not self.is_running():
+            return
+
+        for addr_family in (4, 6):
+            ip = vm.ip6 if addr_family == 6 else vm.ip
+            if ip is None:
+                continue
+            base_dir = "/qubes-firewall/{}/".format(ip)
+            # remove old entries if any (but don't touch base empty entry - it
+            # would trigger reload right away
+            self.untrusted_qdb.rm(base_dir)
+            # write new rules
+            for key, value in vm.firewall.qdb_entries(
+                addr_family=addr_family
+            ).items():
+                self.untrusted_qdb.write(base_dir + key, value)
+            # signal its done
+            self.untrusted_qdb.write(base_dir[:-1], "")
+
+    def set_mapped_ip_info_for_vm(self, vm):
+        """
+        Set configuration to possibly hide real IP from the VM.
+        This needs to be done before executing 'script'
+        (`/etc/xen/scripts/vif-route-qubes`) in network providing VM
+        """
+        # add info about remapped IPs (VM IP hidden from the VM itself)
+        mapped_ip_base = "/mapped-ip/{}".format(vm.ip)
+        if vm.visible_ip:
+            self.untrusted_qdb.write(
+                mapped_ip_base + "/visible-ip", str(vm.visible_ip)
+            )
+        else:
+            self.untrusted_qdb.rm(mapped_ip_base + "/visible-ip")
+        if vm.visible_gateway:
+            self.untrusted_qdb.write(
+                mapped_ip_base + "/visible-gateway", str(vm.visible_gateway)
+            )
+        else:
+            self.untrusted_qdb.rm(mapped_ip_base + "/visible-gateway")
+
+    def reload_connected_ips(self):
+        """
+        Update list of IPs possibly connected to this machine.
+        This is used by qubes-firewall to implement anti-spoofing.
+        """
+        connected_ips = [
+            str(vm.visible_ip)
+            for vm in self.connected_vms
+            if vm.visible_ip is not None
+        ]
+        connected_ips6 = [
+            str(vm.visible_ip6)
+            for vm in self.connected_vms
+            if vm.visible_ip6 is not None
+        ]
+
+        self.untrusted_qdb.write("/connected-ips", " ".join(connected_ips))
+        self.untrusted_qdb.write("/connected-ips6", " ".join(connected_ips6))
+
+    @qubes.events.handler("domain-qdb-create")
+    def on_domain_qdb_create(self, event):
+        """Fills the QubesDB with firewall entries."""
+        # pylint: disable=unused-argument
+        if not self.provides_network:
+            return
+
+        # Keep the following in sync with on_firewall_changed.
+        self.reload_connected_ips()
+        for vm in self.connected_vms:
+            if vm.is_running():
+                self.set_mapped_ip_info_for_vm(vm)
+                self.reload_firewall_for_vm(vm)
+
+    @qubes.events.handler("firewall-changed")
+    def on_firewall_changed(self, event, **kwargs):
+        """Reloads the firewall if vm is running and has a NetVM assigned"""
+        # pylint: disable=unused-argument
+        if self.is_running() and self.netvm:
+            self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+
+    @qubes.events.handler("domain-pre-spawn")
+    def on_pre_spawn(self, event, **kwargs):
+        """Prepare qubesdb in netvm entries before relevant interface
+        is created"""
+        # pylint: disable=unused-argument
+        if self.netvm:
+            self.netvm.reload_connected_ips()
+            self.netvm.set_mapped_ip_info_for_vm(self)
+            self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+
+    # CORE2: swallowed get_firewall_conf, write_firewall_conf,
+    # get_firewall_defaults
+    @property
+    def firewall(self):
+        if self._firewall is None:
+            self._firewall = qubes.firewall.Firewall(self)
+        return self._firewall
+
+# qubes/vm/qubesvm.py start(): where domain-pre-spawn fires
+                    qmemman_client.close()
+                raise
+
+            try:
+                await self.fire_event_async(
+                    "domain-pre-spawn", pre_event=True, start_guid=start_guid
+                )
+
+                self._update_libvirt_domain()
+
+                async with self.change_libvirt_state(event="STARTED"):
+                    self.libvirt_domain.createWithFlags(
+                        libvirt.VIR_DOMAIN_START_PAUSED,
+                    )
+                    # before the wait, or vm-stats can see the qube without
+                    # them; self.xid is only valid once STARTED is handled
+                    self.create_xs_entries(self.libvirt_domain.ID())
+
+                # the above allocates xid, lets announce that
+                self.log.info(
+                    "Received qid '%s' and xid '%s'", self.qid, self.xid
+                )
+                self.fire_event("property-reset:xid", name="xid")
+                self.fire_event(
+                    "property-reset:stubdom_xid", name="stubdom_xid"
+                )
+                self.fire_event("property-reset:start_time", name="start_time")
+            except libvirt.libvirtError as exc:
+                # missing IOMMU?
+                if (
+                    self.virt_mode == "hvm"
+                    and list(
+                        self.devices["pci"].get_assigned_devices(
+                            required_only=True
+                        )
+                    )
+                    and not self.app.host.is_iommu_supported()
+                ):
+                    exc = qubes.exc.QubesException(
+                        "Failed to start an HVM qube with PCI devices assigned "
+                        "- hardware does not support IOMMU/VT-d/AMD-Vi"
+                    )
+                await qubes.utils.async_shield(
+                    self.notify_failed_startup(exc=exc)
+                )
+                self._power_state = "Halted"
+                await qubes.utils.async_shield(self.storage.stop())
+                raise exc
+            except Exception as exc:
+                await qubes.utils.async_shield(
+                    self.notify_failed_startup(exc=exc)
+                )
+                self._power_state = "Halted"
+                await qubes.utils.async_shield(self.storage.stop())
+                raise
+
+            finally:
+                if qmemman_client:
+                    qmemman_client.close()
+
+            self._domain_stopped_event_received = False

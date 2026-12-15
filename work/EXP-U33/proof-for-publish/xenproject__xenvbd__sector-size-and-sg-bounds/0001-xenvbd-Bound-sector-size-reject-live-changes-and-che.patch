@@ -1,0 +1,156 @@
+From 08a490b10909b9eaec449afd15a8de69441ac98c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 12:48:59 +0000
+Subject: [RFC PATCH] xenvbd: Bound sector-size, reject live changes, and check
+ SG bounds
+
+FrontendReadDiskInfo accepts any power-of-two sector-size >= 512 without an
+upper bound, and FrontendBackend re-runs it on backend XenStore watch events
+while the disk is active. If a block backend raises sector-size after Windows
+mounts the disk (for example 512 -> 4096), BlkifRingPrepareReadWrite shifts
+Cdb_TransferBlock by the new SectorShift without checking
+Srb->DataTransferLength, and BlkifRingPrepareSegment walks SGList->List past
+SGList->NumberOfElements in AdapterGetNextSGEntry, where the bounds check is
+ASSERT-only.
+
+Reject sector-size values above PAGE_SIZE, keep the connected disk's existing
+sector-size on live watch updates, verify TransferSectors * BLKIF_SECTOR_SIZE
+fits in Srb->DataTransferLength, and add a release bounds check in
+AdapterGetNextSGEntry.
+
+Verified with an ASan/UBSan test (unpatched, patched, reverted) against verbatim functions from
+df4cd2c55715 (heap-buffer-overflow in AdapterGetNextSGEntry -> clean single
+grant -> reproduced on revert), EWDK release compilation, and live
+testing (stock, patched, reverted) on Windows 11 26H2 under Driver Verifier (stock xenvbd.sys accepted a
+live 512 -> 4096 XenStore change, dropped the GPT volume, and logged Disk
+Event ID 51 errors; patched xenvbd.sys kept 512-byte sectors and passed
+512-byte WriteThrough and raw PhysicalDrive reads with zero errors; reverting
+to stock xenvbd.sys triggered bugcheck 0x0000001a (0x1233, 0x89073, 0x1, 0x0)
+for an unowned PFN in the bounce MDL).
+---
+
+I cannot add a Signed-off-by line: I contribute anonymously, and Xen Project
+DCO sign-off requires the author's real name. If this fix is useful, please
+feel free to adopt or rewrite it under your own name.
+
+Proof archive: <PROOF_URL>
+
+Prepared with AI assistance.
+ src/xenvbd/adapter.c  |  6 +++++-
+ src/xenvbd/frontend.c | 12 ++++++++++++
+ src/xenvbd/ring.c     | 18 ++++++++++++++++--
+ 3 files changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/src/xenvbd/adapter.c b/src/xenvbd/adapter.c
+index 4ff4e80..4f84fb5 100644
+--- a/src/xenvbd/adapter.c
++++ b/src/xenvbd/adapter.c
+@@ -1672,7 +1672,11 @@ AdapterGetNextSGEntry(
+     UNREFERENCED_PARAMETER(Adapter);
+ 
+     ASSERT3P(SGList, !=, NULL);
+-    ASSERT3U(SrbExt->SGIndex, <, SGList->NumberOfElements);
++    if (SGList == NULL || SrbExt->SGIndex >= SGList->NumberOfElements) {
++        *Offset = 0;
++        *Length = 0;
++        return 0;
++    }
+ 
+     SGElement = &SGList->List[SrbExt->SGIndex];
+ 
+diff --git a/src/xenvbd/frontend.c b/src/xenvbd/frontend.c
+index 038de09..2023181 100644
+--- a/src/xenvbd/frontend.c
++++ b/src/xenvbd/frontend.c
+@@ -859,6 +859,7 @@ FrontendReadDiskInfo(
+ {
+     BOOLEAN                     Changed;
+     PXENVBD_DISKINFO            DiskInfo = &Frontend->DiskInfo;
++    const ULONG                 OldSectorSize = DiskInfo->SectorSize;
+ 
+     Changed = FrontendReadDiskValue32(Frontend,
+                                       "info",
+@@ -876,6 +877,16 @@ FrontendReadDiskInfo(
+     if (!Changed)
+         return;
+ 
++    if (Frontend->Caps.Connected &&
++        OldSectorSize != 0 &&
++        DiskInfo->SectorSize != OldSectorSize) {
++        Error("Target[%d] : Rejecting runtime SectorSize change %lu -> %lu!\n",
++              Frontend->TargetId,
++              OldSectorSize,
++              DiskInfo->SectorSize);
++        DiskInfo->SectorSize = OldSectorSize;
++    }
++
+     if (DiskInfo->DiskInfo & VDISK_READONLY) {
+         Warning("Target[%d] : DiskInfo contains VDISK_READONLY flag!\n",
+                 Frontend->TargetId);
+@@ -885,6 +896,7 @@ FrontendReadDiskInfo(
+                 Frontend->TargetId);
+     }
+     if (DiskInfo->SectorSize < BLKIF_SECTOR_SIZE ||
++        DiskInfo->SectorSize > PAGE_SIZE ||
+         (DiskInfo->SectorSize & (DiskInfo->SectorSize - 1)) != 0) {
+         Error("Target[%d] : Invalid SectorSize %lu, defaulting to %u!\n",
+               Frontend->TargetId,
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index 4a63ac8..690725b 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -740,6 +740,9 @@ BlkifRingPrepareSegment(
+                                 0,
+                                 &Offset,
+                                 &Length);
++    if (Length == 0)
++        goto fail1;
++
+     if ((Offset & (SectorSize - 1)) == 0 &&
+         (Length & (SectorSize - 1)) == 0) {
+         InterlockedIncrement(&Ring->Stats[XENVBD_STAT_SEGMENTS_GRANTED]);
+@@ -786,6 +789,8 @@ BlkifRingPrepareSegment(
+                                         Length,
+                                         &Offset,
+                                         &Length);
++            if (Length == 0)
++                goto fail1;
+             Mdl->Size += sizeof(PFN_NUMBER);
+             Mdl->ByteCount += Length;
+             Bounce->SourcePfn[1] = Pfn;
+@@ -845,11 +850,20 @@ BlkifRingPrepareReadWrite(
+     LIST_ENTRY                  List;
+     const ULONG                 MaxIndirect = FrontendGetFeatures(Frontend)->Indirect;
+     const ULONG                 SectorShift = FrontendGetDiskInfo(Frontend)->SectorShift;
++    const ULONG64               TransferSectors = (ULONG64)Cdb_TransferBlock(Srb) << SectorShift;
+     ULONG64                     SectorStart = Cdb_LogicalBlock(Srb) << SectorShift;
+-    ULONG                       SectorsLeft = Cdb_TransferBlock(Srb) << SectorShift;
++    ULONG                       SectorsLeft;
+ 
+     InitializeListHead(&List);
+ 
++    if (TransferSectors > MAXULONG ||
++        TransferSectors * BLKIF_SECTOR_SIZE > Srb->DataTransferLength) {
++        Srb->SrbStatus = SRB_STATUS_INVALID_REQUEST;
++        return STATUS_INVALID_PARAMETER;
++    }
++
++    SectorsLeft = (ULONG)TransferSectors;
++
+     __Operation(Cdb_OperationEx(Srb), &Operation, &ReadOnly);
+ 
+     Srb->SrbStatus = SRB_STATUS_PENDING;
+@@ -1064,7 +1078,7 @@ __BlkifRingPrepareSrb(
+         break;
+     }
+ 
+-    if (!NT_SUCCESS(status))
++    if (!NT_SUCCESS(status) && Srb->SrbStatus == SRB_STATUS_PENDING)
+         Srb->SrbStatus = SRB_STATUS_BUSY;
+ 
+     __BlkifRingPutSrb(BlkifRing, SrbExt);
+
+base-commit: df4cd2c55715cbca1e8f5739e346830e5f09d297
+-- 
+2.43.0
+

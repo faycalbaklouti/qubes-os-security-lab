@@ -1,0 +1,62 @@
+From ca93b7550556cd89e8189794ad6f6104fe370a1c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:57:58 +0000
+Subject: [PATCH 2/3] split-browser: Accept only http(s) bookmark and login
+ URLs
+
+A compromised disposable can send bookmark and login requests for any
+URL, and split-browser-bookmark saved them without a check. Accept only
+http and https URLs. Spaces in the path are allowed, because decoded
+UTF-8 URLs contain them. Other URLs that are already in bookmarks.tsv
+are skipped when the user opens a bookmark, so a bookmark that the user
+saved for an about: or file: address no longer opens either.
+---
+ vm/qubes-split-browser/usr/bin/split-browser-bookmark | 7 ++++++-
+ vm/qubes-split-browser/usr/bin/split-browser-login    | 1 +
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-bookmark b/vm/qubes-split-browser/usr/bin/split-browser-bookmark
+index 555c151..f789b07 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-bookmark
++++ b/vm/qubes-split-browser/usr/bin/split-browser-bookmark
+@@ -39,6 +39,8 @@ if [[ ! -e $SB_BOOKMARK_FILE ]]; then
+     sync --file-system -- "$SB_BOOKMARK_FILE"
+ fi
+ 
++url_re='^https?://[^[:space:][:cntrl:]/]+([/?#][^[:cntrl:]]*)?$'
++
+ case "$1" in
+     get)
+         [[ $# == 1 ]]
+@@ -57,12 +59,15 @@ case "$1" in
+         } |
+         SB_SCREEN=bookmarks sb_dmenu -i -l 20 |
+         split-browser-bookmark-pretty2url |
+-        while IFS= read -r url; do ${url:+split-browser-cmd newtab "$url"}; done
++        while IFS= read -r url; do
++            [[ ! $url =~ $url_re ]] || split-browser-cmd newtab "$url"
++        done
+     ;;
+     add)
+         [[ $# == 3 ]]
+         url=$2
+         title=$3
++        [[ $url =~ $url_re ]]
+ 
+         date=$(date --rfc-3339=seconds)
+ 
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-login b/vm/qubes-split-browser/usr/bin/split-browser-login
+index bd70ab0..88ce426 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-login
++++ b/vm/qubes-split-browser/usr/bin/split-browser-login
+@@ -36,6 +36,7 @@ mkcd "$SB_LOGIN_DIR"
+ 
+ [[ $1 == get && $# == [23] ]]
+ url=$2
++[[ $url =~ ^https?://[^[:space:][:cntrl:]/]+([/?#][^[:cntrl:]]*)?$ ]]
+ #title=$3
+ 
+ urls_textfile=urls.txt
+-- 
+2.43.0
+

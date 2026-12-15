@@ -1,0 +1,78 @@
+== template
+51938413-dbe2-4070-8b69-4e19d92f85cc
+qubes-core-agent-4.3.48-1.fc44.x86_64 qubes-core-agent-networking-4.3.48-1.fc44.noarch package qubes-core-qubesdb is not installed qubes-core-qrexec-vm-4.3.15-1.fc44.x86_64 nftables-1.1.6-2.fc44.x86_64 systemd-259.10-1.fc44.x86_64 kernel-7.2.5-200.fc44.x86_64 kernel-7.3.8-200.fc44.x86_64 
+rpm -V: [S.5....T.  c /etc/yum.conf.d/qubes-proxy.conf package qubes-core-qubesdb is not installed ]
+6f98f9ef9396bba35973ab90a2f463de97d2163c01d68263475b822b6da6a7ad  /usr/lib/systemd/system/qubes-firewall.service
+bfeab72b5b342c45d71156ba6c5566f733abfc45bb0b8c45c6e78e5005c26cee  /usr/lib/systemd/system/qubes-network.service
+3d7afd15a988d948fad924355d38c230c869ba87be7b9e93f9eba02d562188d9  /usr/lib/qubes/init/network-proxy-setup.sh
+601277b7871351d68c56ee6a77c19473c5e2f87a3ba56e9b0782f2fe25582cf4  /usr/lib/qubes/init/network-proxy-stop.sh
+1c7f00bc60cbb5b6d240e46fa70815665607ccc0cb4e8f8f96eb90005c75396d  /usr/lib/python3.14/site-packages/qubesagent/firewall.py
+969cc74780d3a069b1584bd3465b3d0e2bba0f1966a2607bcb975c715ac911c7  /usr/lib/systemd/system/qubes-db.service
+== sysctl files mentioning forwarding:
+none
+== unit ordering
+-- qubes-firewall
+Requires=system.slice sysinit.target
+Wants=
+Before=multi-user.target qubes-network.service shutdown.target qubes-misc-post.service
+After=systemd-journald.socket system.slice sysinit.target basic.target qubes-iptables.service
+DefaultDependencies=yes
+Type=notify-reload
+Restart=on-failure
+RestartUSec=5s
+-- qubes-network
+Requires=system.slice sysinit.target
+Wants=
+Before=shutdown.target qubes-misc-post.service multi-user.target network.target
+After=systemd-journald.socket network-pre.target qubes-iptables.service system.slice basic.target qubes-firewall.service sysinit.target
+DefaultDependencies=yes
+Type=oneshot
+Restart=no
+RestartUSec=100ms
+ExecStop={ path=/usr/lib/qubes/init/network-proxy-stop.sh ; argv[]=/usr/lib/qubes/init/network-proxy-stop.sh ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+-- qubes-db
+Requires=system.slice
+Wants=
+Before=systemd-random-seed.service qubes-early-vm-config.service qubes-sysinit.service
+After=fedora-loadmodules.service systemd-modules-load.service systemd-journald.socket system.slice
+DefaultDependencies=no
+Type=notify
+Restart=no
+RestartUSec=100ms
+-- systemd-user-sessions
+Requires=system.slice sysinit.target
+Wants=
+Before=qubes-qrexec-agent.service serial-getty@hvc0.service multi-user.target shutdown.target getty@tty1.service qubes-gui-agent.service systemd-ask-password-wall.service session-5.scope
+After=network.target systemd-pcrphase.service nss-user-lookup.target qubes-meminfo-writer.service systemd-journald.socket system.slice sysinit.target systemd-homed-activate.service home.mount authselect-apply-changes.service basic.target remote-fs.target sssd.service
+DefaultDependencies=yes
+Type=oneshot
+Restart=no
+RestartUSec=100ms
+ExecStop={ path=/usr/lib/systemd/systemd-user-sessions ; argv[]=/usr/lib/systemd/systemd-user-sessions stop ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }
+-- qubes-qrexec-agent
+Requires=system.slice sysinit.target
+Wants=
+Before=shutdown.target multi-user.target qubes-sync-time.service qubes-update-check.service
+After=system.slice systemd-user-sessions.service qubes-relabel-root.service sysinit.target basic.target qubes-relabel-rw.service systemd-journald.socket xendriverdomain.service
+DefaultDependencies=yes
+Type=notify
+Restart=no
+RestartUSec=100ms
+-- xendriverdomain
+Requires=system.slice sysinit.target
+Wants=
+Before=shutdown.target multi-user.target qubes-qrexec-agent.service
+After=sysinit.target basic.target system.slice systemd-journald.socket
+DefaultDependencies=yes
+Type=forking
+Restart=no
+RestartUSec=100ms
+-- qubes-iptables
+Requires=sysinit.target qubes-antispoof.service system.slice
+Wants=
+Before=shutdown.target qubes-network.service qubes-updates-proxy.service qubes-firewall.service network-pre.target
+After=basic.target system.slice sysinit.target qubes-antispoof.service systemd-journald.socket
+DefaultDependencies=yes
+Type=oneshot
+Restart=no
+RestartUSec=100ms

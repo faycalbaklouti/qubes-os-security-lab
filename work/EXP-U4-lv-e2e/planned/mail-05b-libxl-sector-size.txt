@@ -1,0 +1,37 @@
+To: devel@lists.libvirt.org
+From: faycalbaklouti <uugzozefng@proton.me>
+Subject: [BUG] libxl: guest can choose the sector size used for virDomainBlockStats byte counts
+
+With the libxl driver, a guest can make virDomainBlockStats() report rd_bytes/wr_bytes scaled by any
+value it likes. It only affects statistics, but the value comes from guest-writable xenstore.
+
+libxlDiskSectorSize() in src/libxl/libxl_driver.c (still the same on master 1ee0aa4abda9) reads
+
+  /local/domain/<domid>/device/vbd/<devno>/backend
+
+which is in the guest's own frontend directory and owned by the guest, then reads
+"<that path>/physical-sector-size". The guest can point "backend" at a node it owns. libxl keeps a
+dom0-only copy of the same path at /libxl/<domid>/device/vbd/<devno>/backend:
+
+  /local/domain/1/device/vbd/51712/backend = "/local/domain/0/backend/vbd/1/51712"  (n1,r0)
+  /libxl/1/device/vbd/51712/backend        = "/local/domain/0/backend/vbd/1/51712"  (n0)
+
+Reproducer (libvirt 10.5.0 libxl driver, Xen 4.19.6). In the guest, as root:
+
+  xenstore-write device/vbd/51712/backend /local/domain/<domid>/data/fake \
+                 data/fake/physical-sector-size 1048576
+
+In dom0:
+
+  $ virsh -c xen:/// domblkstat vm2 xvda | grep -E 'rd_req|rd_bytes'
+  before:  xvda rd_req 3397   xvda rd_bytes 90910208
+  after:   xvda rd_req 3782   xvda rd_bytes 211735805952
+
+Reading the backend path from /libxl/<domid>/... instead, and ignoring a non-positive sector size,
+keeps the result at 512-byte sectors in the same test (rd_bytes 103198208 for rd_req 3763).
+
+Logs and scripts:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45ad383cf34880daddea15a880bfb6c4732fb490/proofs/libvirt__virpcivpd-and-libxl-vbd/README.md
+
+Found and tested as part of an automated, AI-assisted audit of Qubes OS. Because of the project's
+policy on AI-generated content I'm reporting it without a patch.

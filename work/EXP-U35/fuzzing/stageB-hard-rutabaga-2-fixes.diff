@@ -1,0 +1,44 @@
+diff --git a/src/cross_domain/common.rs b/src/cross_domain/common.rs
+index b3ae5b1..72fbf4d 100644
+--- a/src/cross_domain/common.rs
++++ b/src/cross_domain/common.rs
+@@ -152,10 +152,11 @@ impl CrossDomainState {
+             .backing_iovecs
+             .as_mut()
+             .ok_or(RutabagaError::InvalidIovec)?;
++        let iovec = iovecs.first().ok_or(RutabagaError::InvalidIovec)?;
+         let slice =
+             // SAFETY:
+             // Safe because we've verified the iovecs are attached and owned only by this context.
+-            unsafe { std::slice::from_raw_parts_mut(iovecs[0].base as *mut u8, iovecs[0].len) };
++            unsafe { std::slice::from_raw_parts_mut(iovec.base as *mut u8, iovec.len) };
+ 
+         match ring_write {
+             RingWrite::Write(cmd, opaque_data_opt) => {
+@@ -201,6 +202,9 @@ impl CrossDomainState {
+                     slice.split_at_mut(size_of::<CrossDomainReadWrite>());
+ 
+                 if readable {
++                    if opaque_data_slice.len() < size_of::<u64>() {
++                        return Err(RutabagaError::InvalidIovec);
++                    }
+                     let value = event.wait()?;
+                     bytes_read = 8;
+                     opaque_data_slice[0..8].copy_from_slice(&value.to_le_bytes());
+diff --git a/src/cross_domain/context.rs b/src/cross_domain/context.rs
+index 66b4eeb..b3a5888 100644
+--- a/src/cross_domain/context.rs
++++ b/src/cross_domain/context.rs
+@@ -643,6 +643,12 @@ impl RutabagaContext for CrossDomainContext {
+             let (hdr, _) = CrossDomainHeader::read_from_prefix(commands)
+                 .map_err(|_| RutabagaError::InvalidCommandBuffer)?;
+ 
++            // A command covers at least its own header: a smaller size would
++            // never advance past it.
++            if (hdr.cmd_size as usize) < size_of::<CrossDomainHeader>() {
++                return Err(RutabagaError::InvalidCommandSize(hdr.cmd_size as usize));
++            }
++
+             match hdr.cmd {
+                 CROSS_DOMAIN_CMD_INIT
+                     if hdr.cmd_size as usize == size_of::<CrossDomainInitLegacy>() =>

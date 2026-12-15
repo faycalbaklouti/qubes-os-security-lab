@@ -1,0 +1,113 @@
+== qubes-network-uplink@eth0.service
+Requires="system-qubes\\x2dnetwork\\x2duplink.slice" sysinit.target network-pre.target
+Requisite=
+Wants=network.target
+BindsTo=
+RequiredBy=
+WantedBy=
+Before=shutdown.target network.target
+After="system-qubes\\x2dnetwork\\x2duplink.slice" systemd-journald.socket network-pre.target sysinit.target basic.target
+ConditionResult=yes
+== network-pre.target
+Requires=qubes-iptables.service qubes-antispoof.service
+Requisite=
+Wants=
+BindsTo=
+RequiredBy=qubes-network-uplink@eth0.service
+WantedBy=whonix-firewall.service qubes-early-vm-config.service
+Before=network.target systemd-networkd.service qubes-misc-post.service qubes-network-uplink@eth0.service shutdown.target qubes-whonix-network.service
+After=qubes-antispoof.service whonix-firewall.service qubes-early-vm-config.service qubes-iptables.service
+ConditionResult=yes
+== whonix-firewall.service
+Requires=system.slice
+Requisite=
+Wants=network-pre.target
+BindsTo=
+RequiredBy=qubes-whonix-network.service
+WantedBy=sysinit.target sysmaint-boot.target
+Before=shutdown.target network-pre.target qubes-gui-agent.service qubes-whonix-network.service whonix-firewall-restarter.service canary.service
+After=qubes-mount-dirs.service qubes-sysinit.target qubes-mount-home.service local-fs.target systemd-journald.socket system.slice systemd-modules-load.service
+ConditionResult=yes
+== qubes-iptables.service
+Requires=sysinit.target system.slice qubes-antispoof.service
+Requisite=
+Wants=
+BindsTo=
+RequiredBy=network-pre.target
+WantedBy=
+Before=network-pre.target qubes-firewall.service qubes-updates-proxy.service shutdown.target
+After=systemd-journald.socket basic.target sysinit.target qubes-antispoof.service system.slice
+ConditionResult=no
+== qubes-whonix-network.service
+Requires=whonix-firewall.service system.slice
+Requisite=
+Wants=network.target
+BindsTo=
+RequiredBy=
+WantedBy=sysmaint-boot.target network-online.target multi-user.target
+Before=network.target shutdown.target qubes-misc-post.service anon-gw-anonymizer-config.service
+After=sysinit.target system.slice systemd-journald.socket whonix-firewall.service network-pre.target qubes-firewall.service
+ConditionResult=yes
+== drop-ins
+# /usr/lib/systemd/system/qubes-network-uplink@.service
+After=network-pre.target
+Requires=network-pre.target
+Before=network.target
+Wants=network.target
+RemainAfterExit=yes
+# /usr/lib/systemd/system/qubes-iptables.service
+Requires=qubes-antispoof.service
+After=qubes-antispoof.service
+Before=network-pre.target
+RemainAfterExit=yes
+# /usr/lib/systemd/system/qubes-iptables.service.d/40_qubes-whonix.conf
+## Copyright (C) 2012 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## See the file COPYING for copying conditions.
+## Disable the upcoming qubes-iptables.service as it would interfere with Whonix's firewall.
+## https://github.com/QubesOS/qubes-issues/issues/1067
+## https://github.com/marmarek/qubes-core-agent-linux/commit/65e9e4c72cbbd188cd5c83f5dab2d63acf5efd4f
+ConditionPathExists=!/usr/lib/qubes-whonix
+# /usr/lib/systemd/system/whonix-firewall.service
+## Copyright (C) 2015 Jason Mehring <nrgaway@gmail.com>
+## Copyright (C) 2015 - 2025 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
+## License: GPL-2+
+#### meta start
+#### project Whonix
+#### category networking and firewall
+#### description
+## Runs <code>/usr/libexec/whonix-firewall/enable-firewall</code>.
+##
+## On Whonix-Gateway or Whonix-Workstation (if
+## <code>/usr/share/anon-gw-base-files/gateway</code> or
+## <code>/usr/share/anon-ws-base-files/workstation</code> exists),
+## loads Whonix Firewall.
+##
+## (Does nothing inside Qubes TemplateVMs.)
+##
+## If loading Whonix Firewall fails, creates
+## <code>/run/anon-firewall/failed.status</code>.
+#### meta end
+Before=network-pre.target
+Wants=network-pre.target
+== versions
+anon-gw-anonymizer-config 3:21.4-1
+helper-scripts 3:52.6-1
+nftables 1.1.3-1
+qubes-core-agent 4.3.46-1+deb13u1
+qubes-core-agent-networking 4.3.46-1+deb13u1
+qubes-whonix 1:25.0-1
+tinyproxy 1.11.2-1
+tor 0.4.9.11-1~d13.trixie+1
+whonix-firewall 3:18.9-1
+== tinyproxy upstream
+16:Allow 127.0.0.1
+17:Allow 10.137.0.0/16
+19:ConnectPort 443
+21:ConnectPort 873
+29:Upstream socks5 127.0.0.1:9104
+== /usr/local mount
+TARGET     SOURCE               FSTYPE OPTIONS
+/usr/local /dev/xvdb[/usrlocal] ext4   rw,nosuid,nodev,relatime,discard
+== which nft (service PATH)
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+-rwxr-xr-x 1 root root 999 Dec 15 04:12 /usr/local/sbin/nft

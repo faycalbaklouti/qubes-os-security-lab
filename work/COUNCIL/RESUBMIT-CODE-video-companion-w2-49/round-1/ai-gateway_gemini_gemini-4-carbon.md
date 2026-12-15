@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md`, load the required skills and repository context, inspect the proposed artifact/code, and return the review in the exact required sections without replacement text or code. I'll stop when the review verdict and required sections are complete and verified against the source files.

@@ -1,0 +1,1318 @@
+commit a8d226d9b8176bdb4e2b861d39fd1973f7811d45
+Author: Marta Marczykowska-Górecka <marmarta@invisiblethingslab.com>
+Date:   Mon Jun 22 14:25:15 2026 +0200
+
+    Implement ctap.GetInfo and ctap.ClientPin
+    
+    Bring implementation of u2f closer to new ctap-proxy.
+    Fix logic in refreshing / showing VM lists to make sure they don't break
+    on re-initializing data.
+    
+    fixes QubesOS/qubes-issues#8604
+
+diff --git a/.gitlab-ci.yml b/.gitlab-ci.yml
+index 3c90da2..5fb5e5c 100644
+--- a/.gitlab-ci.yml
++++ b/.gitlab-ci.yml
+@@ -16,7 +16,7 @@ checks:tests:
+     - "PATH=$PATH:$HOME/.local/bin"
+     - sudo dnf install -y python3-gobject gtk3 python3-pytest gtksourceview4
+       python3-coverage xorg-x11-server-Xvfb python3-pip cairo-devel python3-devel
+-      cairo-gobject-devel gobject-introspection-devel
++      cairo-gobject-devel gobject-introspection-devel python3-ansible-runner
+     - pip3 install --quiet -r ci/requirements.txt
+     - git clone https://github.com/QubesOS/qubes-core-admin-client ~/core-admin-client
+     - git clone https://github.com/QubesOS/qubes-core-qrexec ~/core-qrexec
+@@ -30,7 +30,7 @@ checks:pylint:
+   stage: checks
+   before_script:
+   - sudo dnf install -y python3-gobject gtk3 xorg-x11-server-Xvfb python3-mypy gtksourceview4 python3-pip curl cairo-devel python3-devel
+-    cairo-gobject-devel gobject-introspection-devel
++    cairo-gobject-devel gobject-introspection-devel python3-ansible-runner
+     python3-types-pyyaml
+   - pip3 install --quiet -r ci/requirements.txt
+   - mypy --install-types --non-interactive
+diff --git a/qubes_config/global_config/ansible_handler.py b/qubes_config/global_config/ansible_handler.py
+index 2118705..0da99e7 100644
+--- a/qubes_config/global_config/ansible_handler.py
++++ b/qubes_config/global_config/ansible_handler.py
+@@ -23,7 +23,7 @@ Use AnsibleHandler to execute ansible playbooks, and show progress.
+ 
+ import re
+ import threading
+-from typing import Callable
++from typing import Callable, Any
+ 
+ import ansible_runner
+ import gi
+@@ -44,9 +44,6 @@ _ = t.gettext
+ # regular expression to remove colors from console output
+ ANSI_ESCAPE = re.compile(r"\x1B[@-_][0-?]*[ -/]*[@-~]")
+ 
+-# TODO:
+-# - list of qubes to install ctap in seems too long
+-
+ 
+ class AnsibleProgressDialog(Gtk.Dialog):
+     """
+@@ -178,20 +175,23 @@ class AnsibleHandler:
+         :param playbook_file: path to the playbook file
+         :param operation_name: name of the operation to be performed; used in window
+         titles
+-        :param parent_window: Gtk.Window that should be the parent of modal dialogues displayed by this class
++        :param parent_window: Gtk.Window that should be the parent of modal
++         dialogues displayed by this class
+         :param finalize_callback: function to call when the playbook is done and the
+-        window is closed TODO: DOES THIS WORK
++        window is closed
+         """
+         self.playbook_file = playbook_file
+         self.operation_name = operation_name
+         self.parent_window = parent_window
+-        self.params = {}
+-        self.progress_dialog = None
++        self.params: dict[str, Any] = {}
++        self.progress_dialog: AnsibleProgressDialog | None = None
+         self.runner = None
+         self.finalize_callback = finalize_callback
+ 
+     def _handle_playbook_events(self, data):
+         """Update log, update status bar"""
++        if not self.progress_dialog:
++            return
+         stdout_data = data.get("stdout", "")
+         if stdout_data:
+             stdout_data = ANSI_ESCAPE.sub("", stdout_data)  # strip color codes
+@@ -233,7 +233,8 @@ class AnsibleHandler:
+                 )
+ 
+     def _on_playbook_finished(self):
+-        self.progress_dialog.finish(self.runner.rc == 0)
++        if self.progress_dialog and self.runner:
++            self.progress_dialog.finish(self.runner.rc == 0)
+         if self.finalize_callback:
+             GLib.idle_add(self.finalize_callback)
+ 
+@@ -247,11 +248,12 @@ class AnsibleHandler:
+ 
+         GLib.idle_add(self._on_playbook_finished)
+ 
+-    def run_playbook_for(self, params: dict, description: str):
++    def run_playbook_for(self, params: dict[str, Any], description: str):
+         """
+         Run the playbook for listed qubes.
+         :param params: parameters to be passed through to the playbook
+-        :param description: description of the action, used in asking the user "Are you sure???"
++        :param description: description of the action, used in asking
++         the user "Are you sure???"
+         :return:
+         """
+         self.params = params
+diff --git a/qubes_config/global_config/usb_devices.py b/qubes_config/global_config/usb_devices.py
+index c99cdfd..ab25b4b 100644
+--- a/qubes_config/global_config/usb_devices.py
++++ b/qubes_config/global_config/usb_devices.py
+@@ -254,6 +254,8 @@ class U2FPolicyHandler:
+     SERVICE_FEATURE = "service.qubes-ctap-proxy"
+     SUPPORTED_SERVICE_FEATURE = "supported-service.qubes-ctap-proxy"
+     AUTH_POLICY = "u2f.Authenticate"
++    GETINFO_POLICY = "ctap.GetInfo"
++    PIN_POLICY = "ctap.ClientPin"
+     REGISTER_POLICY = "u2f.Register"
+     POLICY_REGISTER_POLICY = "policy.RegisterArgument"
+ 
+@@ -266,6 +268,7 @@ class U2FPolicyHandler:
+     ):
+         self.qapp = qapp
+         self.policy_manager = policy_manager
++        self.gtk_builder = gtk_builder
+         self.policy_filename = "50-config-u2f"
+         self.usb_qubes = usb_qubes
+ 
+@@ -274,8 +277,9 @@ class U2FPolicyHandler:
+ u2f.Authenticate * @anyvm @anyvm deny
+ u2f.Register * @anyvm @anyvm deny
+ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
++ctap.GetInfo * @anyvm @anyvm deny
++ctap.ClientPin * @anyvm @anyvm deny
+ """
+-
+         self.problem_fatal_box: Gtk.Box = gtk_builder.get_object(
+             "usb_u2f_fatal_problem"
+         )
+@@ -319,41 +323,26 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         self.available_vms: List[qubesadmin.vm.QubesVM] = []
+         self.initial_register_vms: List[qubesadmin.vm.QubesVM] = []
+         self.initial_blanket_vms: List[qubesadmin.vm.QubesVM] = []
++
++        self.initial_enable_state: bool = False
++        self.initial_register_state: bool = False
++        self.initial_register_all_state: bool = False
++        self.initial_blanket_check_state: bool = False
++
+         self.allow_all_register: bool = False
+         self.current_token: Optional[str] = None
+         self.rules: List[Rule] = []
+         self.usb_qube_model: Optional[VMListModeler] = None
+-        self.usb_qubes_with_u2f = set()
++        self.other_qube_model: Optional[VMListModeler] = None
++        self.usb_qubes_with_u2f: set[qubesadmin.vm.QubesVM] = set()
+ 
+         self.error_handler = ErrorHandler(gtk_builder, "usb_u2f")
+ 
+-        self._initialize_data()
+-
+-        self.enable_some_handler = VMFlowboxHandler(
+-            gtk_builder,
+-            self.qapp,
+-            "usb_u2f_enable_some",
+-            self.initially_enabled_vms,
+-            lambda vm: vm in self.available_vms,
+-        )
+-
+-        self.register_some_handler = VMFlowboxHandler(
+-            gtk_builder,
+-            self.qapp,
+-            "usb_u2f_register_some",
+-            self.initial_register_vms,
+-            lambda vm: vm in self.available_vms,
+-            verification_callback=self._verify_additional_vm,
+-        )
++        self.enable_some_handler: VMFlowboxHandler | None = None
++        self.register_some_handler: VMFlowboxHandler | None = None
++        self.blanket_handler: VMFlowboxHandler | None = None
+ 
+-        self.blanket_handler = VMFlowboxHandler(
+-            gtk_builder,
+-            self.qapp,
+-            "usb_u2f_blanket",
+-            self.initial_blanket_vms,
+-            lambda vm: vm in self.available_vms,
+-            verification_callback=self._verify_additional_vm,
+-        )
++        self._initialize_data()
+ 
+         self.widget_to_box = {
+             self.enable_check: self.box,
+@@ -366,11 +355,6 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+             widget.connect("toggled", partial(self._enable_clicked, box))
+             self._enable_clicked(box, widget)
+ 
+-        self.initial_enable_state: bool = self.enable_check.get_active()
+-        self.initial_register_state: bool = self.register_check.get_active()
+-        self.initial_register_all_state: bool = self.register_all_radio.get_active()
+-        self.initial_blanket_check_state: bool = self.blanket_check.get_active()
+-
+         self.conflict_file_handler = ConflictFileHandler(
+             gtk_builder=gtk_builder,
+             prefix="usb_u2f",
+@@ -397,6 +381,8 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+ 
+     def _install_u2f_clicked(self, *_args):
+         """This button should be insensitive if there is no usb_qube selected"""
++        if not self.usb_qube_model:
++            return
+         usb_qube = self.usb_qube_model.get_selected()
+         if usb_qube:
+             self.install_u2f_handler.run_playbook_for(
+@@ -413,6 +399,8 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+ 
+     def _install_u2f_other_clicked(self, *_args):
+         """This button should be insensitive if there is no usb_qube selected"""
++        if not self.other_qube_model:
++            return
+         selected_qube = self.other_qube_model.get_selected()
+         if selected_qube:
+             self.install_u2f_handler.run_playbook_for(
+@@ -428,17 +416,20 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+             )
+ 
+     def _install_u2f_other_changed(self, *_args):
+-        self._install_other_button.set_sensitive(
+-            self.other_qube_model.get_selected() is not None
+-        )
++        if self.other_qube_model:
++            self._install_other_button.set_sensitive(
++                self.other_qube_model.get_selected() is not None
++            )
+ 
+     @staticmethod
+     def _enable_clicked(
+         related_box: Union[Gtk.Box, VMFlowboxHandler], widget: Gtk.CheckButton
+     ):
+-        related_box.set_visible(widget.get_active())
++        if related_box:
++            related_box.set_visible(widget.get_active())
+ 
+     def _verify_additional_vm(self, vm):
++        assert isinstance(self.enable_some_handler, VMFlowboxHandler)
+         if vm in self.enable_some_handler.selected_vms:
+             return True
+         response = ask_question(
+@@ -459,6 +450,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+ 
+         self.problem_fatal_box.set_visible(False)
+         self.available_vms.clear()
++        self.usb_qubes_with_u2f.clear()
+ 
+         # guess at the current sys-usb
+         self.rules, self.current_token = self.policy_manager.get_rules_from_filename(
+@@ -472,13 +464,18 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                 hide_install_button=True,
+                 disable_usb_select=True,
+             )
++            self.initial_enable_state = False
+             return
+ 
+         for qube in self.usb_qubes:
+-            if qube.features.check_with_template(self.SUPPORTED_SERVICE_FEATURE):
++            if qube.features.check_with_template_if_allowed(
++                self.SUPPORTED_SERVICE_FEATURE
++            ):
+                 self.usb_qubes_with_u2f.add(qube)
+         for qube in self.qapp.domains:
+-            if qube.features.check_with_template(self.SUPPORTED_SERVICE_FEATURE):
++            if qube.features.check_with_template_if_allowed(
++                self.SUPPORTED_SERVICE_FEATURE
++            ):
+                 self.available_vms.append(qube)
+ 
+         if self.usb_qube_model:
+@@ -503,7 +500,6 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                 filter_function=lambda vm: vm not in self.available_vms,
+                 style_changes=False,
+             )
+-
+         self.other_qube_model.connect_change_callback(self._install_u2f_other_changed)
+ 
+         policy_candidates = set()
+@@ -519,7 +515,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+             # just grab one
+             sys_usb = policy_candidates.pop()
+ 
+-        while sys_usb not in self.usb_qubes and policy_candidates:
++        while sys_usb not in self.usb_qubes_with_u2f and policy_candidates:
+             sys_usb = policy_candidates.pop()
+ 
+         if sys_usb not in self.usb_qubes_with_u2f:
+@@ -533,6 +529,41 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         self.usb_qube_model.select_value(sys_usb)
+         self.usb_qube_model.update_initial()
+ 
++        if self.enable_some_handler:
++            self.enable_some_handler.change_vm_list(lambda vm: vm in self.available_vms)
++        else:
++            self.enable_some_handler = VMFlowboxHandler(
++                self.gtk_builder,
++                self.qapp,
++                "usb_u2f_enable_some",
++                [],
++                lambda vm: vm in self.available_vms,
++            )
++        if self.register_some_handler:
++            self.register_some_handler.change_vm_list(
++                lambda vm: vm in self.available_vms
++            )
++        else:
++            self.register_some_handler = VMFlowboxHandler(
++                self.gtk_builder,
++                self.qapp,
++                "usb_u2f_register_some",
++                [],
++                lambda vm: vm in self.available_vms,
++                verification_callback=self._verify_additional_vm,
++            )
++        if self.blanket_handler:
++            self.blanket_handler.change_vm_list(lambda vm: vm in self.available_vms)
++        else:
++            self.blanket_handler = VMFlowboxHandler(
++                self.gtk_builder,
++                self.qapp,
++                "usb_u2f_blanket",
++                [],
++                lambda vm: vm in self.available_vms,
++                verification_callback=self._verify_additional_vm,
++            )
++
+         self.load_rules_for_usb_qube()
+ 
+     def load_rules_for_usb_qube(self):
+@@ -540,6 +571,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         if not self.usb_qube_model:
+             return
+         usb_qube = self.usb_qube_model.get_selected()
++        self.enable_u2f()
+         self.install_u2f_button.set_sensitive(usb_qube is not None)
+ 
+         if usb_qube and usb_qube not in self.usb_qubes_with_u2f:
+@@ -550,6 +582,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                     usb_qube
+                 )
+             )
++            self.initial_enable_state = False
+ 
+         self.allow_all_register = False
+         self.initially_enabled_vms.clear()
+@@ -565,6 +598,13 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                 self.initially_enabled_vms.append(vm)
+ 
+         self.enable_check.set_active(bool(self.initially_enabled_vms))
++
++        assert self.enable_some_handler
++        self.enable_some_handler.clear()
++        for vm in self.initially_enabled_vms:
++            self.enable_some_handler.add_selected_vm(vm)
++        self.enable_some_handler.save()
++
+         for rule in self.rules:
+             if rule.target not in [str(usb_qube), "@anyvm"]:
+                 self.error_handler.add_error(rule)
+@@ -593,6 +633,13 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                     except KeyError:
+                         self.error_handler.add_error(rule)
+                         continue
++            elif rule.service in [self.GETINFO_POLICY, self.PIN_POLICY]:
++                try:
++                    vm = self.qapp.domains[rule.source]
++                    if vm not in self.initially_enabled_vms:
++                        self.error_handler.add_error(rule)
++                except KeyError:
++                    self.error_handler.add_error(rule)
+             elif rule.service != self.POLICY_REGISTER_POLICY:
+                 self.error_handler.add_error(rule)
+                 continue
+@@ -602,18 +649,32 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+             self.register_all_radio.set_active(True)
+         else:
+             if self.initial_register_vms:
++                assert self.register_some_handler
+                 self.register_check.set_active(True)
+                 self.register_some_radio.set_active(True)
++                self.register_some_handler.clear()
++                for vm in self.initial_register_vms:
++                    self.register_some_handler.add_selected_vm(vm)
++                self.register_some_handler.save()
+             else:
+                 self.register_check.set_active(False)
+ 
++        assert self.blanket_handler
+         self.blanket_check.set_active(bool(self.initial_blanket_vms))
++        self.blanket_handler.clear()
++        for vm in self.initial_blanket_vms:
++            self.blanket_handler.add_selected_vm(vm)
++        self.blanket_handler.save()
++
++        self.initial_enable_state = self.enable_check.get_active()
++        self.initial_register_state = self.register_check.get_active()
++        self.initial_register_all_state = self.register_all_radio.get_active()
++        self.initial_blanket_check_state = self.blanket_check.get_active()
+ 
+     def enable_u2f(self):
+         self.problem_fatal_box.set_visible(False)
+         self.enable_check.set_sensitive(True)
+         self.install_u2f_button.set_visible(False)
+-        self.usb_qube_combo.set_active(True)
+ 
+     def disable_u2f(
+         self, reason: str, hide_install_button=False, disable_usb_select=False
+@@ -648,10 +709,10 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                 self.policy_manager.text_to_rules(self.deny_all_policy),
+                 self.current_token,
+             )
+-
+             self._initialize_data()
+             return
+ 
++        assert self.enable_some_handler
+         enabled_vms = self.enable_some_handler.selected_vms
+         if not enabled_vms:
+             show_error(
+@@ -675,6 +736,25 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         sys_usb = self.usb_qube_model.get_selected()
+         self.usb_qube_model.update_initial()
+ 
++        # Pin and GetInfo policies
++        for vm in enabled_vms:
++            rules.append(
++                self.policy_manager.new_rule(
++                    service=self.PIN_POLICY,
++                    source=str(vm),
++                    target=str(sys_usb),
++                    action="allow",
++                )
++            )
++            rules.append(
++                self.policy_manager.new_rule(
++                    service=self.GETINFO_POLICY,
++                    source=str(vm),
++                    target=str(sys_usb),
++                    action="allow",
++                )
++            )
++
+         # register rules
+         if not self.register_check.get_active():
+             rules.append(
+@@ -714,6 +794,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                     )
+                 )
+             else:
++                assert self.register_some_handler
+                 for vm in self.register_some_handler.selected_vms:
+                     rules.append(
+                         self.policy_manager.new_rule(
+@@ -733,7 +814,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+                     )
+                 )
+ 
+-        if self.blanket_check.get_active():
++        if self.blanket_check.get_active() and self.blanket_handler:
+             for vm in self.blanket_handler.selected_vms:
+                 rules.append(
+                     self.policy_manager.new_rule(
+@@ -753,9 +834,12 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         self.register_check.set_active(self.initial_register_state)
+         self.blanket_check.set_active(self.initial_blanket_check_state)
+         self.register_all_radio.set_active(self.initial_register_all_state)
+-        self.enable_some_handler.reset()
+-        self.register_some_handler.reset()
+-        self.blanket_handler.reset()
++        if self.enable_some_handler:
++            self.enable_some_handler.reset()
++        if self.register_some_handler:
++            self.register_some_handler.reset()
++        if self.blanket_handler:
++            self.blanket_handler.reset()
+         if self.usb_qube_model:
+             self.usb_qube_model.reset()
+ 
+@@ -774,19 +858,25 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         if self.usb_qube_model and self.usb_qube_model.is_changed():
+             unsaved.append(_("USB qube for U2F Proxy changed"))
+ 
+-        if self.enable_some_handler.selected_vms != self.initially_enabled_vms:
++        if (
++            self.enable_some_handler
++            and self.enable_some_handler.selected_vms != self.initially_enabled_vms
++        ):
+             unsaved.append(_("List of qubes with U2F enabled changed"))
+ 
+         if self.initial_register_state != self.register_check.get_active():
+             unsaved.append(_("U2F key registration settings changed"))
+         elif self.initial_register_all_state != self.register_all_radio.get_active():
+             unsaved.append(_("U2F key registration settings changed"))
+-        elif self.register_some_handler.selected_vms != self.initial_register_vms:
++        elif (
++            self.register_some_handler
++            and self.register_some_handler.selected_vms != self.initial_register_vms
++        ):
+             unsaved.append(_("U2F key registration settings changed"))
+ 
+-        if (
+-            self.initial_blanket_check_state != self.blanket_check.get_active()
+-            or self.blanket_handler.selected_vms != self.initial_blanket_vms
++        if self.initial_blanket_check_state != self.blanket_check.get_active() or (
++            self.blanket_handler
++            and self.blanket_handler.selected_vms != self.initial_blanket_vms
+         ):
+             unsaved.append(_("List of qubes with unrestricted U2F key access changed"))
+         return "\n".join(unsaved)
+diff --git a/qubes_config/global_config/vm_flowbox.py b/qubes_config/global_config/vm_flowbox.py
+index 780650e..b2298c8 100644
+--- a/qubes_config/global_config/vm_flowbox.py
++++ b/qubes_config/global_config/vm_flowbox.py
+@@ -256,3 +256,8 @@ class VMFlowboxHandler:
+ 
+     def connect_change_callback(self, func: Callable):
+         self._change_callback = func
++
++    def change_vm_list(self, filter_function, additional_options=None):
++        self.add_qube_model.refresh_data(
++            filter_function=filter_function, additional_options=additional_options
++        )
+diff --git a/qubes_config/tests/conftest.py b/qubes_config/tests/conftest.py
+index bfa8436..77d01c6 100644
+--- a/qubes_config/tests/conftest.py
++++ b/qubes_config/tests/conftest.py
+@@ -65,6 +65,10 @@ def test_qapp():
+     test_qapp._qubes["dom0"].features["gui-default-max-clipboard-size"] = None
+     test_qapp._qubes["dom0"].features["gui-default-max-clipboard-image-size"] = None
+     test_qapp._qubes["sys-usb"].features["supported-feature.keyboard-layout"] = "1"
++    test_qapp._qubes["sys-usb"].features["supported-service.qubes-ctap-proxy"] = "1"
++    test_qapp._qubes["fedora-35"].features["supported-service.qubes-ctap-proxy"] = "1"
++    test_qapp._qubes["vault"].features["supported-service.qubes-ctap-proxy"] = "1"
++    test_qapp._qubes["vault"].features["service.qubes-ctap-proxy"] = "1"
+     test_qapp.set_global_property("default_dispvm", "default-dvm")
+     test_qapp.update_global_properties()
+     test_qapp.update_vm_calls()
+diff --git a/qubes_config/tests/test.glade b/qubes_config/tests/test.glade
+index 4a14ee8..cbadeca 100644
+--- a/qubes_config/tests/test.glade
++++ b/qubes_config/tests/test.glade
+@@ -605,6 +605,114 @@
+             <property name="position">5</property>
+           </packing>
+         </child>
++        <child>
++          <object class="GtkBox" id="usb_box">
++            <property name="visible">True</property>
++            <property name="can-focus">False</property>
++            <property name="orientation">vertical</property>
++            <child>
++              <object class="GtkCheckButton" id="usb_u2f_enable_check">
++                <property name="label" translatable="yes">checkbutton</property>
++                <property name="visible">True</property>
++                <property name="can-focus">True</property>
++                <property name="receives-default">False</property>
++                <property name="draw-indicator">True</property>
++              </object>
++              <packing>
++                <property name="expand">False</property>
++                <property name="fill">True</property>
++                <property name="position">0</property>
++              </packing>
++            </child>
++            <child>
++              <object class="GtkCheckButton" id="usb_u2f_register_check">
++                <property name="label" translatable="yes">checkbutton</property>
++                <property name="visible">True</property>
++                <property name="can-focus">True</property>
++                <property name="receives-default">False</property>
++                <property name="draw-indicator">True</property>
++              </object>
++              <packing>
++                <property name="expand">False</property>
++                <property name="fill">True</property>
++                <property name="position">1</property>
++              </packing>
++            </child>
++            <child>
++              <object class="GtkCheckButton" id="usb_u2f_blanket_check">
++                <property name="label" translatable="yes">checkbutton</property>
++                <property name="visible">True</property>
++                <property name="can-focus">True</property>
++                <property name="receives-default">False</property>
++                <property name="draw-indicator">True</property>
++              </object>
++              <packing>
++                <property name="expand">False</property>
++                <property name="fill">True</property>
++                <property name="position">2</property>
++              </packing>
++            </child>
++            <child>
++              <object class="GtkRadioButton" id="usb_u2f_register_some_radio">
++                <property name="label" translatable="yes">radiobutton</property>
++                <property name="visible">True</property>
++                <property name="can-focus">True</property>
++                <property name="receives-default">False</property>
++                <property name="active">True</property>
++                <property name="draw-indicator">True</property>
++              </object>
++              <packing>
++                <property name="expand">False</property>
++                <property name="fill">True</property>
++                <property name="position">3</property>
++              </packing>
++            </child>
++            <child>
++              <object class="GtkBox" id="usb_u2f_enable_box">
++                <property name="visible">True</property>
++                <property name="can-focus">False</property>
++                <property name="orientation">vertical</property>
++                <child>
++                  <object class="GtkBox" id="usb_u2f_register_box">
++                    <property name="visible">True</property>
++                    <property name="can-focus">False</property>
++                    <property name="orientation">vertical</property>
++                    <child>
++                      <placeholder/>
++                    </child>
++                  </object>
++                  <packing>
++                    <property name="expand">False</property>
++                    <property name="fill">True</property>
++                    <property name="position">0</property>
++                  </packing>
++                </child>
++              </object>
++              <packing>
++                <property name="expand">False</property>
++                <property name="fill">True</property>
++                <property name="position">4</property>
++              </packing>
++            </child>
++            <child>
++              <placeholder/>
++            </child>
++            <child>
++              <placeholder/>
++            </child>
++            <child>
++              <placeholder/>
++            </child>
++          </object>
++          <packing>
++            <property name="expand">False</property>
++            <property name="fill">True</property>
++            <property name="position">6</property>
++          </packing>
++        </child>
++        <child>
++          <placeholder/>
++        </child>
+       </object>
+     </child>
+   </object>
+diff --git a/qubes_config/tests/test_usb_devices.py b/qubes_config/tests/test_usb_devices.py
+index 5590188..75c4f61 100644
+--- a/qubes_config/tests/test_usb_devices.py
++++ b/qubes_config/tests/test_usb_devices.py
+@@ -322,19 +322,19 @@ def test_u2f_handler_init(test_qapp, test_policy_manager, real_builder):
+ 
+     assert handler.get_unsaved() == ""
+ 
+-    # settings from conftest: only vms that have this available are 'test-vm'
+-    # and 'fedora-35', only test-vm can use the service, policy is default
+-    testvm = test_qapp.domains["test-vm"]
++    # settings from conftest: only vms that have this available are 'vault'
++    # and 'fedora-35', only vault can use the service, policy is default
++    vault = test_qapp.domains["vault"]
+     testred = test_qapp.domains["test-red"]
+     fedora35 = test_qapp.domains["fedora-35"]
+     sysusb = test_qapp.domains["sys-usb"]
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
+-    assert handler.enable_some_handler.add_qube_model.is_vm_available(testvm)
++    assert handler.enable_some_handler.selected_vms == [vault]
++    assert handler.enable_some_handler.add_qube_model.is_vm_available(vault)
+     assert handler.enable_some_handler.add_qube_model.is_vm_available(fedora35)
++    assert handler.enable_some_handler.add_qube_model.is_vm_available(sysusb)
+     assert not handler.enable_some_handler.add_qube_model.is_vm_available(testred)
+-    assert not handler.enable_some_handler.add_qube_model.is_vm_available(sysusb)
+ 
+     assert not handler.register_check.get_active()
+     assert not handler.register_some_handler.selected_vms
+@@ -345,9 +345,10 @@ def test_u2f_handler_init(test_qapp, test_policy_manager, real_builder):
+ 
+ def test_u2f_handler_init_disable(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+-            "test-vm",
++            "vault",
+             "admin.vm.feature.Get",
+             U2FPolicyHandler.SERVICE_FEATURE,
+             None,
+@@ -363,27 +364,68 @@ def test_u2f_handler_init_disable(test_qapp, test_policy_manager, real_builder):
+     assert not handler.enable_check.get_active()
+     assert not handler.problem_fatal_box.get_visible()
+ 
++    test_qapp._qubes["sys-usb"].features["supported-service.qubes-ctap-proxy"] = ""
++    test_qapp.update_vm_calls()
+ 
+-def test_u2f_handler_init_no_u2f_in_sysub(test_qapp, test_policy_manager, real_builder):
++    handler2 = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {vault})
++
++    assert not handler2.enable_check.get_active()
++    assert not handler2.problem_fatal_box.get_visible()
++
++
++def test_u2f_refresh_data(test_qapp, test_policy_manager, real_builder):
++    # check that multiple runs of initialize_data (used e.g. when refreshing things
++    # after install of CTAP package) do not cause dropdowns with multiplied entries
+     sys_usb = test_qapp.domains["sys-usb"]
+-    test_qapp.expected_calls[
+-        (
+-            "sys-usb",
+-            "admin.vm.feature.CheckWithTemplate",
+-            U2FPolicyHandler.SUPPORTED_SERVICE_FEATURE,
+-            None,
+-        )
+-    ] = (
+-        b"2\x00QubesFeatureNotFoundError\x00\x00"
+-        + str(U2FPolicyHandler.SERVICE_FEATURE).encode()
+-        + b"\x00"
++    test_standalone = test_qapp.domains["test-standalone"]
++    handler = U2FPolicyHandler(
++        test_qapp, test_policy_manager, real_builder, {sys_usb, test_standalone}
+     )
+ 
+-    handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
++    assert len(handler.usb_qube_combo.get_model()) == 2
+ 
++    for _ in range(3):
++        handler._initialize_data()
++
++    assert len(handler.usb_qube_combo.get_model()) == 2
++
++
++def test_u2f_changes_in_features(test_qapp, test_policy_manager, real_builder):
++    sys_usb = test_qapp.domains["sys-usb"]
++    test_red = test_qapp.domains["test-red"]
++    vault = test_qapp.domains["vault"]
++    # start with no qube having support for u2f
++    for name in ("sys-usb", "test-red", "fedora-35", "vault"):
++        test_qapp._qubes[name].features["supported-service.qubes-ctap-proxy"] = ""
++    test_qapp.update_vm_calls()
++
++    # at the start, there are two usb qubes, none of them supports ctap
++    handler = U2FPolicyHandler(
++        test_qapp, test_policy_manager, real_builder, {sys_usb, vault}
++    )
++
++    # nothing installed: test_red is offered for installation,
++    # cannot enable USB because no USB qube supports CTAP
++    assert handler.other_qube_model.is_vm_available(test_red)
++    assert not handler.enable_check.get_sensitive()
++
++    # package gets installed for test_red and for vault
++    test_qapp._qubes["vault"].features["supported-service.qubes-ctap-proxy"] = "1"
++    test_qapp._qubes["test-red"].features["supported-service.qubes-ctap-proxy"] = "1"
++    test_qapp.update_vm_calls()
++    handler._initialize_data()
++    assert not handler.other_qube_model.is_vm_available(test_red)
++    assert test_red in handler.available_vms
++
++    handler.usb_qube_model.select_value("sys-usb")
++    assert not handler.enable_check.get_sensitive()
++
++    handler.usb_qube_model.select_value("vault")
++    assert handler.enable_check.get_sensitive()
++
++    # clicking back and forth on the usb qube should enable/disable CTAP
++    handler.usb_qube_model.select_value("sys-usb")
+     assert not handler.enable_check.get_sensitive()
+-    assert not handler.enable_check.get_active()
+-    assert handler.problem_fatal_box.get_visible()
+ 
+ 
+ def test_u2f_handler_no_usb_vm(test_qapp, test_policy_manager, real_builder):
+@@ -397,7 +439,7 @@ def test_u2f_handler_no_usb_vm(test_qapp, test_policy_manager, real_builder):
+ def test_u2f_handler_init_policy(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     fedora35 = test_qapp.domains["fedora-35"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+             "fedora-35",
+@@ -410,22 +452,22 @@ def test_u2f_handler_init_policy(test_qapp, test_policy_manager, real_builder):
+     test_policy_manager.policy_client.files["50-config-u2f"] = """
+ policy.RegisterArgument +u2f.Register sys-usb @anyvm allow target=dom0
+ u2f.Register * fedora-35 sys-usb allow
+-u2f.Register * test-vm sys-usb allow
+-u2f.Authenticate * test-vm sys-usb allow
++u2f.Register * vault sys-usb allow
++u2f.Authenticate * vault sys-usb allow
+ """
+     test_policy_manager.policy_client.file_tokens["50-config-u2f"] = "55"
+ 
+     handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [fedora35, testvm]
++    assert handler.enable_some_handler.selected_vms == [fedora35, vault]
+ 
+     assert handler.register_check.get_active()
+     assert handler.register_some_radio.get_active()
+-    assert handler.register_some_handler.selected_vms == [fedora35, testvm]
++    assert handler.register_some_handler.selected_vms == [fedora35, vault]
+ 
+     assert handler.blanket_check.get_active()
+-    assert handler.blanket_handler.selected_vms == [testvm]
++    assert handler.blanket_handler.selected_vms == [vault]
+ 
+ 
+ def test_u2f_handler_init_no_policy(test_qapp, test_policy_manager, real_builder):
+@@ -433,7 +475,7 @@ def test_u2f_handler_init_no_policy(test_qapp, test_policy_manager, real_builder
+     # disable service
+     test_qapp.expected_calls[
+         (
+-            "test-vm",
++            "vault",
+             "admin.vm.feature.Get",
+             U2FPolicyHandler.SERVICE_FEATURE,
+             None,
+@@ -459,7 +501,7 @@ def test_u2f_handler_init_no_policy(test_qapp, test_policy_manager, real_builder
+ def test_u2f_handler_init_policy_2(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     fedora35 = test_qapp.domains["fedora-35"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+             "fedora-35",
+@@ -478,7 +520,7 @@ u2f.Register * @anyvm sys-usb allow
+     handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [fedora35, testvm]
++    assert handler.enable_some_handler.selected_vms == [fedora35, vault]
+ 
+     assert handler.register_check.get_active()
+     assert handler.register_all_radio.get_active()
+@@ -490,7 +532,7 @@ u2f.Register * @anyvm sys-usb allow
+ def test_u2f_handler_init_policy_mismatch(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     fedora35 = test_qapp.domains["fedora-35"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+             "fedora-35",
+@@ -522,7 +564,7 @@ u2f.Register * @anyvm test-standalone allow
+     assert handler.usb_qube_model.get_selected() == sys_usb
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [fedora35, testvm]
++    assert handler.enable_some_handler.selected_vms == [fedora35, vault]
+ 
+     assert not handler.register_check.get_active()
+ 
+@@ -534,7 +576,7 @@ u2f.Register * @anyvm test-standalone allow
+ def test_u2f_handler_2_usbvms(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     test_standalone = test_qapp.domains["test-standalone"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+             "test-standalone",
+@@ -565,7 +607,7 @@ u2f.Register * @anyvm test-standalone allow
+     assert handler.usb_qube_model.is_vm_available(sys_usb)
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     assert handler.register_check.get_active()
+ 
+@@ -577,7 +619,7 @@ u2f.Register * @anyvm test-standalone allow
+ def test_u2f_handler_2_usbvms_switch(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     test_standalone = test_qapp.domains["test-standalone"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+             "test-standalone",
+@@ -608,7 +650,7 @@ u2f.Register * @anyvm test-standalone allow
+     assert handler.usb_qube_model.is_vm_available(sys_usb)
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     assert handler.register_check.get_active()
+ 
+@@ -619,7 +661,7 @@ u2f.Register * @anyvm test-standalone allow
+     handler.usb_qube_model.select_value(sys_usb.name)
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [test_standalone, vault]
+ 
+     assert not handler.register_check.get_active()
+ 
+@@ -630,7 +672,7 @@ u2f.Register * @anyvm test-standalone allow
+     handler.usb_qube_model.select_value(test_standalone.name)
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     assert handler.register_check.get_active()
+ 
+@@ -642,7 +684,7 @@ u2f.Register * @anyvm test-standalone allow
+ def test_u2f_handler_2_usbvms_broken(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     test_standalone = test_qapp.domains["test-standalone"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     test_qapp.expected_calls[
+         (
+             "test-standalone",
+@@ -665,11 +707,12 @@ u2f.Register * @anyvm test-standalone allow
+     handler = U2FPolicyHandler(
+         test_qapp, test_policy_manager, real_builder, {sys_usb, test_standalone}
+     )
++
+     assert handler.usb_qube_model.get_selected() == sys_usb
+-    assert not handler.usb_qube_model.is_vm_available(test_standalone)
++    assert handler.usb_qube_model.is_vm_available(test_standalone)
+ 
+     assert handler.enable_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     assert not handler.register_check.get_active()
+ 
+@@ -681,13 +724,13 @@ u2f.Register * @anyvm test-standalone allow
+ def test_u2f_unsaved_reset(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     fedora35 = test_qapp.domains["fedora-35"]
+ 
+     assert handler.enable_check.get_active()
+     assert not handler.register_check.get_active()
+     assert not handler.blanket_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     handler.enable_check.set_active(False)
+     assert handler.get_unsaved() == "U2F disabled"
+@@ -700,14 +743,14 @@ def test_u2f_unsaved_reset(test_qapp, test_policy_manager, real_builder):
+     assert not handler.blanket_check.get_active()
+ 
+     handler.enable_some_handler.add_selected_vm(fedora35)
+-    assert handler.enable_some_handler.selected_vms == [fedora35, testvm]
++    assert handler.enable_some_handler.selected_vms == [fedora35, vault]
+     assert handler.get_unsaved() == "List of qubes with U2F enabled changed"
+ 
+     handler.reset()
+     assert handler.enable_check.get_active()
+     assert not handler.register_check.get_active()
+     assert not handler.blanket_check.get_active()
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+     assert handler.get_unsaved() == ""
+ 
+     handler.blanket_check.set_active(True)
+@@ -739,7 +782,7 @@ def test_u2f_save_disable(test_qapp, test_policy_manager, real_builder):
+         handler.save()
+ 
+         mock_apply.assert_called_with(
+-            test_qapp.domains["test-vm"], handler.SERVICE_FEATURE, None
++            test_qapp.domains["vault"], handler.SERVICE_FEATURE, None
+         )
+         assert len(mock_apply.mock_calls) == 1
+ 
+@@ -747,6 +790,8 @@ def test_u2f_save_disable(test_qapp, test_policy_manager, real_builder):
+ u2f.Authenticate * @anyvm @anyvm deny
+ u2f.Register * @anyvm @anyvm deny
+ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
++ctap.GetInfo * @anyvm @anyvm deny
++ctap.ClientPin * @anyvm @anyvm deny
+ """)
+         assert len(mock_save.mock_calls) == 1
+         _, rules, _ = mock_save.mock_calls[0].args
+@@ -762,16 +807,20 @@ def test_u2f_save_service(test_qapp, test_policy_manager, real_builder):
+     handler.enable_some_handler.add_selected_vm(fedora35)
+ 
+     test_qapp.expected_calls[
+-        ("fedora-35", "admin.vm.feature.Set", "service.qubes-u2f-proxy", b"1")
++        ("fedora-35", "admin.vm.feature.Set", "service.qubes-ctap-proxy", b"1")
+     ] = b"0\x00"
+     test_qapp.expected_calls[
+-        ("test-vm", "admin.vm.feature.Set", "service.qubes-u2f-proxy", b"1")
++        ("vault", "admin.vm.feature.Set", "service.qubes-ctap-proxy", b"1")
+     ] = b"0\x00"
+ 
+     with patch.object(handler.policy_manager, "save_rules") as mock_save:
+         handler.save()
+ 
+         expected_rules = handler.policy_manager.text_to_rules("""
++ctap.ClientPin * fedora-35 sys-usb allow
++ctap.GetInfo * fedora-35 sys-usb allow
++ctap.ClientPin * vault sys-usb allow
++ctap.GetInfo * vault sys-usb allow
+ u2f.Register * @anyvm @anyvm deny
+ policy.RegisterArgument +u2f.Authenticate @anyvm @anyvm deny
+ """)
+@@ -782,11 +831,11 @@ policy.RegisterArgument +u2f.Authenticate @anyvm @anyvm deny
+ 
+ def test_u2f_handler_save_complex(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     fedora35 = test_qapp.domains["fedora-35"]
+     test_qapp.expected_calls[
+         (
+-            "test-vm",
++            "vault",
+             "admin.vm.feature.Get",
+             U2FPolicyHandler.SERVICE_FEATURE,
+             None,
+@@ -802,14 +851,14 @@ def test_u2f_handler_save_complex(test_qapp, test_policy_manager, real_builder):
+     assert not handler.enable_check.get_active()
+ 
+     handler.enable_check.set_active(True)
+-    handler.enable_some_handler.add_selected_vm(testvm)
++    handler.enable_some_handler.add_selected_vm(vault)
+     handler.enable_some_handler.add_selected_vm(fedora35)
+ 
+     handler.register_check.set_active(True)
+     handler.register_all_radio.set_active(True)
+ 
+     handler.blanket_check.set_active(True)
+-    handler.blanket_handler.add_selected_vm(testvm)
++    handler.blanket_handler.add_selected_vm(vault)
+ 
+     with patch.object(handler.policy_manager, "save_rules") as mock_save, patch(
+         "qubes_config.global_config.usb_devices.apply_feature_change"
+@@ -817,7 +866,7 @@ def test_u2f_handler_save_complex(test_qapp, test_policy_manager, real_builder):
+         handler.save()
+ 
+         assert (
+-            call(test_qapp.domains["test-vm"], handler.SERVICE_FEATURE, True)
++            call(test_qapp.domains["vault"], handler.SERVICE_FEATURE, True)
+             in mock_apply.mock_calls
+         )
+         assert (
+@@ -827,9 +876,13 @@ def test_u2f_handler_save_complex(test_qapp, test_policy_manager, real_builder):
+         assert len(mock_apply.mock_calls) == 3
+ 
+         expected_rules = handler.policy_manager.text_to_rules("""
++ctap.ClientPin * fedora-35 sys-usb allow
++ctap.GetInfo * fedora-35 sys-usb allow
++ctap.ClientPin * vault sys-usb allow
++ctap.GetInfo * vault sys-usb allow
+ policy.RegisterArgument +u2f.Authenticate sys-usb @anyvm allow target=dom0
+ u2f.Register * @anyvm sys-usb allow
+-u2f.Authenticate * test-vm sys-usb allow
++u2f.Authenticate * vault sys-usb allow
+ """)
+         assert len(mock_save.mock_calls) == 1
+         _, rules, _ = mock_save.mock_calls[0].args
+@@ -838,11 +891,11 @@ u2f.Authenticate * test-vm sys-usb allow
+ 
+ def test_u2f_handler_save_complex_2(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     fedora35 = test_qapp.domains["fedora-35"]
+     test_qapp.expected_calls[
+         (
+-            "test-vm",
++            "vault",
+             "admin.vm.feature.Get",
+             U2FPolicyHandler.SERVICE_FEATURE,
+             None,
+@@ -858,13 +911,13 @@ def test_u2f_handler_save_complex_2(test_qapp, test_policy_manager, real_builder
+     assert not handler.enable_check.get_active()
+ 
+     handler.enable_check.set_active(True)
+-    handler.enable_some_handler.add_selected_vm(testvm)
++    handler.enable_some_handler.add_selected_vm(vault)
+     handler.enable_some_handler.add_selected_vm(fedora35)
+ 
+     handler.register_check.set_active(True)
+     handler.register_some_radio.set_active(True)
+     handler.register_some_handler.add_selected_vm(fedora35)
+-    handler.register_some_handler.add_selected_vm(testvm)
++    handler.register_some_handler.add_selected_vm(vault)
+ 
+     handler.blanket_check.set_active(False)
+ 
+@@ -874,7 +927,7 @@ def test_u2f_handler_save_complex_2(test_qapp, test_policy_manager, real_builder
+         handler.save()
+ 
+         assert (
+-            call(test_qapp.domains["test-vm"], handler.SERVICE_FEATURE, True)
++            call(test_qapp.domains["vault"], handler.SERVICE_FEATURE, True)
+             in mock_apply.mock_calls
+         )
+         assert (
+@@ -884,8 +937,12 @@ def test_u2f_handler_save_complex_2(test_qapp, test_policy_manager, real_builder
+         assert len(mock_apply.mock_calls) == 3
+ 
+         expected_rules = handler.policy_manager.text_to_rules("""
++ctap.ClientPin * fedora-35 sys-usb allow
++ctap.GetInfo * fedora-35 sys-usb allow
++ctap.ClientPin * vault sys-usb allow
++ctap.GetInfo * vault sys-usb allow
+ u2f.Register * fedora-35 sys-usb allow
+-u2f.Register * test-vm sys-usb allow
++u2f.Register * vault sys-usb allow
+ policy.RegisterArgument +u2f.Authenticate sys-usb @anyvm allow target=dom0
+ """)
+         assert len(mock_save.mock_calls) == 1
+@@ -896,19 +953,19 @@ policy.RegisterArgument +u2f.Authenticate sys-usb @anyvm allow target=dom0
+ def test_u2f_handler_add_without_service(test_qapp, test_policy_manager, real_builder):
+     sys_usb = test_qapp.domains["sys-usb"]
+     fedora35 = test_qapp.domains["fedora-35"]
+-    testvm = test_qapp.domains["test-vm"]
++    vault = test_qapp.domains["vault"]
+     handler = U2FPolicyHandler(test_qapp, test_policy_manager, real_builder, {sys_usb})
+ 
+     assert handler.get_unsaved() == ""
+ 
+-    # settings from conftest: only vms that have this available are 'test-vm'
+-    # and 'fedora-35', only test-vm can use the service, policy is default
++    # settings from conftest: only vms that have this available are 'vault'
++    # and 'fedora-35', only vault can use the service, policy is default
+ 
+     handler.register_check.set_active(True)
+     handler.register_some_radio.set_active(True)
+ 
+     assert not handler.register_some_handler.selected_vms
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     handler.register_some_handler.add_qube_model.select_value("fedora-35")
+     # refuse
+@@ -917,7 +974,7 @@ def test_u2f_handler_add_without_service(test_qapp, test_policy_manager, real_bu
+         handler.register_some_handler.add_button.clicked()
+         assert mock_question.mock_calls
+     assert not handler.register_some_handler.selected_vms
+-    assert handler.enable_some_handler.selected_vms == [testvm]
++    assert handler.enable_some_handler.selected_vms == [vault]
+ 
+     # accept
+     with patch("qubes_config.global_config.usb_devices.ask_question") as mock_question:
+@@ -926,7 +983,7 @@ def test_u2f_handler_add_without_service(test_qapp, test_policy_manager, real_bu
+         assert mock_question.mock_calls
+     assert handler.register_some_handler.selected_vms == [fedora35]
+ 
+-    assert handler.enable_some_handler.selected_vms == [fedora35, testvm]
++    assert handler.enable_some_handler.selected_vms == [fedora35, vault]
+ 
+ 
+ def test_devices_handler_unsaved(test_qapp, test_policy_manager, real_builder):
+diff --git a/qubes_config/widgets/gtk_widgets.py b/qubes_config/widgets/gtk_widgets.py
+index 221c3dd..a83ad65 100644
+--- a/qubes_config/widgets/gtk_widgets.py
++++ b/qubes_config/widgets/gtk_widgets.py
+@@ -265,6 +265,8 @@ class VMListModeler(TraitSelector):
+         """
+         self.qapp = qapp
+         self.combo = combobox
++        self.list_store = Gtk.ListStore(int, str, GdkPixbuf.Pixbuf, str, str, str)
++        self.completion: Gtk.EntryCompletion | None = None
+         self.entry_box = self.combo.get_child()
+         if event_callback:
+             self.change_functions = [event_callback]
+@@ -274,25 +276,16 @@ class VMListModeler(TraitSelector):
+         self.show_internal = show_internal
+ 
+         self._entries: dict[str, dict[str, Any]] = {}
++        self._initial_id = None
+ 
+         self._icons: dict[str, Gtk.Image] = {}
+         self._icon_size = 20
+ 
+-        self._create_entries(
++        self._setup_renderers()
++        self.refresh_data(
+             filter_function, default_value, additional_options, current_value
+         )
+ 
+-        self._apply_model()
+-
+-        self._initial_id = None
+-
+-        if current_value:
+-            self.select_value(current_value)
+-        elif default_value:
+-            self.select_value(default_value)
+-        else:
+-            self.combo.set_active(0)
+-
+         self._initial_id = self.combo.get_active_id()
+ 
+     def connect_change_callback(self, event_callback):
+@@ -423,13 +416,21 @@ class VMListModeler(TraitSelector):
+             if self.is_changed():
+                 self.entry_box.get_style_context().add_class("combo-changed")
+ 
+-    def _apply_model(self):
+-        assert isinstance(self.combo, Gtk.ComboBox)
+-        list_store = Gtk.ListStore(int, str, GdkPixbuf.Pixbuf, str, str, str)
+-
++    def refresh_data(
++        self,
++        filter_function: Callable[[qubesadmin.vm.QubesVM], bool] | None = None,
++        default_value: qubesadmin.vm.QubesVM | str | None = None,
++        additional_options: dict[qubesadmin.vm.QubesVM | str | None, str] | None = None,
++        current_value: str | None = None,
++    ):
++        self.list_store.clear()
++        self._entries.clear()
++        self._create_entries(
++            filter_function, default_value, additional_options, current_value
++        )
+         for entry_no, display_name in zip(itertools.count(), sorted(self._entries)):
+             entry = self._entries[display_name]
+-            list_store.append(
++            self.list_store.append(
+                 [
+                     entry_no,
+                     display_name,
+@@ -439,10 +440,21 @@ class VMListModeler(TraitSelector):
+                     "#000000" if entry["vm"] is None else None,  # foreground
+                 ]
+             )
++        assert isinstance(self.combo, Gtk.ComboBox)
++        assert isinstance(self.completion, Gtk.EntryCompletion)
+ 
+-        self.combo.set_model(list_store)
++        self.combo.set_model(self.list_store)
+         self.combo.set_id_column(1)
++        self.completion.set_model(self.list_store)
+ 
++        if current_value:
++            self.select_value(current_value)
++        elif default_value:
++            self.select_value(default_value)
++        else:
++            self.combo.set_active(0)
++
++    def _setup_renderers(self):
+         icon_column = Gtk.CellRendererPixbuf()
+         self.combo.pack_start(icon_column, False)
+         self.combo.add_attribute(icon_column, "pixbuf", 2)
+@@ -454,16 +466,14 @@ class VMListModeler(TraitSelector):
+         area.pack_start(icon_column, False, False, False)
+         area.add_attribute(icon_column, "pixbuf", 2)
+ 
+-        completion = Gtk.EntryCompletion.new_with_area(area)
+-        completion.set_inline_selection(True)
+-        completion.set_inline_completion(True)
+-        completion.set_popup_completion(True)
+-        completion.set_popup_single_match(False)
+-        completion.set_model(list_store)
+-        completion.set_text_column(1)
+-
+-        entry_box.set_completion(completion)
++        self.completion = Gtk.EntryCompletion.new_with_area(area)
++        self.completion.set_inline_selection(True)
++        self.completion.set_inline_completion(True)
++        self.completion.set_popup_completion(True)
++        self.completion.set_popup_single_match(False)
++        self.completion.set_text_column(1)
+ 
++        entry_box.set_completion(self.completion)
+         # A Combo with an entry has a text column already
+         text_column: Gtk.CellRenderer = self.combo.get_cells()[0]
+         self.combo.reorder(text_column, 1)
+diff --git a/qubes_config/widgets/utils.py b/qubes_config/widgets/utils.py
+index 2caf262..a5e1fc7 100644
+--- a/qubes_config/widgets/utils.py
++++ b/qubes_config/widgets/utils.py
+@@ -37,8 +37,7 @@ _ = t.gettext
+ def get_feature(vm, feature_name, default_value=None):
+     """Get feature, with a working default_value."""
+     try:
+-        return vm.features.check_with_template_if_allowed(feature_name,
+-                                                          default=default_value)
++        return vm.features.get(feature_name, default_value)
+     except qubesadmin.exc.QubesDaemonAccessError:
+         return default_value
+ 
+diff --git a/rpm_spec/qubes-desktop-linux-manager.spec.in b/rpm_spec/qubes-desktop-linux-manager.spec.in
+index 750e785..2dff72a 100644
+--- a/rpm_spec/qubes-desktop-linux-manager.spec.in
++++ b/rpm_spec/qubes-desktop-linux-manager.spec.in
+@@ -68,6 +68,7 @@ Requires:  qubes-artwork >= 4.1.5
+ Requires:  xhost
+ Requires:  gtksourceview4
+ Requires:  gnome-icon-theme
++Requires:  python3-ansible-runner
+ 
+ Provides:   qui = %{version}-%{release}
+ Obsoletes:  qui < 4.0.0

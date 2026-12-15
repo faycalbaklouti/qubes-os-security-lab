@@ -1,0 +1,119 @@
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 62e5570b..9e80b272 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -107,6 +107,7 @@ def __init__(
+ 
+         self.progress_list: Gtk.TreeView = self.builder.get_object("progress_list")
+         self.selection: Gtk.TreeSelection = self.progress_list.get_selection()
++        self.selection.connect("changed", self.selection_changed)
+         self.progress_list.connect("row-activated", self.row_selected)
+         progress_column: Gtk.TreeViewColumn = self.builder.get_object("progress_column")
+         renderer = CellRendererProgressWithResult()
+@@ -340,13 +341,17 @@ def show(self):
+         self.next_button.set_label(l("_Next"))
+         self.cancel_button.hide()
+ 
++    def selection_changed(self, selection):
++        """Update details pane when the selected row changes."""
++        model, tree_iter = selection.get_selected()
++        row = model[tree_iter][0] if tree_iter is not None else None
++        self.update_details.set_active_row(row)
++
+     def row_selected(self, _emitter, path, _col):
+         """Handle clicking on a row to show more info.
+ 
+         Set updated details (name of vm and textview)."""
+-        self.selection.unselect_all()
+         self.selection.select_path(path)
+-        self.update_details.set_active_row(self.vms_to_update[path.get_indices()[0]])
+ 
+     def get_update_summary(self):
+         """Returns update summary.
+diff --git a/qui/updater/tests/test_progress_page.py b/qui/updater/tests/test_progress_page.py
+index 37f555ef..24923464 100644
+--- a/qui/updater/tests/test_progress_page.py
++++ b/qui/updater/tests/test_progress_page.py
+@@ -81,6 +81,82 @@ def test_init_update(
+     mock_callback.assert_not_called()
+ 
+ 
++@patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
++def test_selection_changed_updates_details(
++    real_builder,
++    mock_next_button,
++    mock_cancel_button,
++    mock_label,
++    updateable_vms_list,
++):
++    sut = ProgressPage(
++        real_builder,
++        Mock(),
++        mock_label,
++        mock_next_button,
++        mock_cancel_button,
++        Mock(),
++    )
++    real_list = ListWrapper(UpdateRowWrapper, real_builder.get_object("list_store"))
++    for i, src_row in enumerate(updateable_vms_list):
++        row = real_list.append_vm(src_row.vm)
++        row.append_text_view(f"Log for {row.name} ({i})")
++    sut.vms_to_update = real_list
++    sut.progress_list.set_model(real_list.list_store_raw)
++
++    # Changing Gtk.TreeSelection without emitting row-activated (e.g. fast
++    # clicking across rows where button-release lands on another row) must
++    # still update the details header and log buffer.
++    sut.selection.select_path(Gtk.TreePath(0))
++    text_buf = sut.update_details.progress_textview.get_buffer()
++    assert sut.update_details.active_row is real_list[0]
++    assert sut.update_details.qube_label.get_text().strip() == real_list[0].name
++    assert (
++        text_buf.get_text(text_buf.get_start_iter(), text_buf.get_end_iter(), False)
++        == f"Log for {real_list[0].name} (0)"
++    )
++
++    sut.selection.select_path(Gtk.TreePath(1))
++    assert sut.update_details.active_row is real_list[1]
++    assert sut.update_details.qube_label.get_text().strip() == real_list[1].name
++    assert (
++        text_buf.get_text(text_buf.get_start_iter(), text_buf.get_end_iter(), False)
++        == f"Log for {real_list[1].name} (1)"
++    )
++
++    sut.selection.unselect_all()
++    assert sut.update_details.active_row is None
++
++
++@patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
++def test_back_by_row_selection_sorted_model(
++    real_builder,
++    mock_next_button,
++    mock_label,
++    updateable_vms_list,
++):
++    sut = ProgressPage(
++        real_builder,
++        Mock(),
++        mock_label,
++        mock_next_button,
++        real_builder.get_object("button_cancel"),
++        Mock(),
++    )
++    real_list = ListWrapper(UpdateRowWrapper, real_builder.get_object("list_store"))
++    for src_row in updateable_vms_list:
++        real_list.append_vm(src_row.vm)
++    sut.vms_to_update = real_list
++    store = real_list.list_store_raw
++    sut.progress_list.set_model(store)
++    store.set_sort_column_id(3, Gtk.SortType.DESCENDING)
++    expected_top_row = store[Gtk.TreePath(0)][0]
++    assert expected_top_row is not real_list[0]
++
++    sut.back_by_row_selection(None, Gtk.TreePath(0), None)
++    assert sut.update_details.active_row is expected_top_row
++
++
+ @patch("gi.repository.GLib.idle_add")
+ def test_perform_update(
+     idle_add,

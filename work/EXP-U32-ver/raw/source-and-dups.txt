@@ -1,0 +1,122 @@
+=== EXP-U32-ver source & duplicate verification snapshot 2026-12-14T15:48:55Z ===
+--- upstream repo heads ---
+qubes-core-admin-linux origin/main=f2120f69f8fa906698d994c68880c48a2ee87ddd
+qubes-linux-utils origin/main=3272160ced6ab83cdb43549c19b9e0c049f52e13
+qubes-linux-kernel origin/main=e5a69ec5ac2d816a274c482051e33acccd8f9a0f
+qubes-antievilmaid origin/main=c085d776c499618cffbb4de062a43c39dd85920d
+--- qubes-core-admin-linux release4.3 ---
+261db2ec539d01749966ecec7ef3466cb7eaad79
+--- qubes-pciback.sh re= ---
+39-
+40-if getargbool 0 rd.qubes.hide_all_usb; then
+41-    # Select all networking and USB devices
+42:    re='0(2|c03)'
+43-elif ! getargbool 1 usbcore.authorized_default; then
+44-    # Select only networking devices, but enable USBguard
+45:    re='02'
+46-    usb_in_dom0=true
+47-else
+48:    re='02'
+49-    warn 'USB in dom0 is not restricted. Consider rd.qubes.hide_all_usb or usbcore.authorized_default=0.'
+50-fi
+51-
+--- qubes-antievilmaid anti-evil-maid-check-mount-devs.service ---
+[Unit]
+Description=Anti Evil Maid system mount dev check
+DefaultDependencies=no
+ConditionKernelCommandLine=aem.uuid
+Before=initrd-root-fs.target sysroot.mount swap.target
+After=dracut-initqueue.service
+After=cryptsetup.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+ExecStart=/sbin/anti-evil-maid-check-mount-devs
+StandardOutput=journal+console
+StandardError=journal+console
+--- qubes-antievilmaid anti-evil-maid-check-mount-devs ---
+#!/bin/bash
+
+# shellcheck disable=SC1091
+. /lib/dracut-lib.sh
+
+# this cannot contain -u option because it causes an error inside
+# /lib/dracut-lib.sh
+set -eo pipefail
+shopt -s expand_aliases
+
+function check_device() {
+    local sysfs_path recursion_limit dm_name dm_target slave
+    sysfs_path="$1"
+    recursion_limit="${2:-10}"
+
+    if [ -r "$sysfs_path/dm/name" ]; then
+        dm_name=$(cat "$sysfs_path"/dm/name)
+        dm_target=$(dmsetup table "$dm_name" | cut -d ' ' -f 3)
+        # This also ensures that the dm table have only single entry
+        if [ "$dm_target" = "crypt" ]; then
+            return 0
+        elif [ -n "$(ls -A "$sysfs_path"/slaves)" ] && [ "$recursion_limit" -gt 0 ]; then
+            for slave in "$sysfs_path"/slaves/*; do
+                if ! check_device "$slave" "$(( recursion_limit - 1 ))"; then
+                    return 1
+                fi
+            done
+            return 0
+        else
+            return 1
+        fi
+    else
+        return 1
+    fi
+}
+
+
+root_name="$(getarg root)"
+if echo "$root_name" | grep -q = ; then
+    root_matches=$(blkid -t "$root_name" | wc -l)
+    if [ "$root_matches" -gt 1 ]; then
+        die "AEM: multiple devices matching $root_name found, aborting!"
+    fi
+    root_dev=$(blkid -o device -t "$root_name")
+else
+    root_dev=$root_name
+fi
+
+root_devid=$(lsblk -dnr -o MAJ:MIN "$root_dev")
+
+if ! check_device /sys/dev/block/"$root_devid"; then
+    die "AEM: (bogus?) root device found not encrypted!"
+fi
+
+for lv in $(getarg rd.lvm.lv); do
+    if [ -e /dev/"$lv" ]; then
+        devid=$(lsblk -dnr -o MAJ:MIN /dev/"$lv")
+        if ! check_device /sys/dev/block/"$devid"; then
+            die "AEM: (bogus?) device /dev/$lv found not encrypted!"
+        fi
+    fi
+done
+
+exit 0
+--- qubes-linux-kernel config-qubes:71 ---
+71:# CONFIG_HOTPLUG_PCI is not set
+--- qubes-linux-utils udev-block-add-change origin/main ---
+26:    for src in "${FSTAB_SOURCES[@]}"; do
+34:is_used() {
+38:    if lsblk -dnr -o MOUNTPOINT "/dev/$devname" | grep -q .; then
+58:refresh_another() {
+82:mapfile -t FSTAB_SOURCES < <(findmnt --fstab --evaluate -n -o SOURCE 2>/dev/null)
+87:    refresh_another /$(realpath --relative-to=/sys $parent)
+97:    refresh_another /$(realpath --relative-to=/sys $dev)
+115:if is_used /sys$DEVPATH; then
+123:for part in /sys$DEVPATH/$NAME*; do
+125:        if is_used $part || is_attached $part; then
+--- tracker submissions.md matching 11407/255/2055 ---
+| [QubesOS/qubes-core-admin-linux#255](https://github.com/QubesOS/qubes-core-admin-linux/pull/255) | PR | dracut: include the LVM devices file in hostonly initramfs | `sec:mid` | - | 2026-12-13 20:47 |
+| [QubesOS/qubes-issues#11407](https://github.com/QubesOS/qubes-issues/issues/11407) | issue | dom0 initramfs boots a qubes_dom0 volume group from any internal disk, ignoring the LVM devices file | `sec:mid` | C: storage, P: default, affects-4.3, needs diagnosis | 2026-12-13 15:13 |
+--- ISSUE-FIX-CLAIMS.txt matching 2055 ---
+QubesOS/qubes-issues#2055 EXP-U32 2026-12-14T10:17:07Z
+--- JUDGE-QUEUE matching 11407/255/2055/U32 ---
+-rw-rw-r-- 1 ubuntu ubuntu  4167 Dec 14 08:56 REV-255-UKI-revision.json

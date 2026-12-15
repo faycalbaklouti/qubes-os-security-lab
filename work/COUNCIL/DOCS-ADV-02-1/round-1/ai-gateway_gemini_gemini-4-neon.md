@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `/srv/lanes/council/DOCS-ADV-02-1/round-1/PROMPT.md` and inspect all referenced materials to produce a review with only the requested sections. I'll stop when the review is complete and verified against the files.

@@ -1,0 +1,49 @@
+diff --git a/qubes-rpc/qubes.GetDate b/qubes-rpc/qubes.GetDate
+index c353a3a4..10f090ab 100755
+--- a/qubes-rpc/qubes.GetDate
++++ b/qubes-rpc/qubes.GetDate
+@@ -34,6 +34,9 @@ import qubesadmin.exc
+ 
+ LOCKFILE = "/run/qubes/qubes.GetDate.lock"
+ CLOCKVM_TIMEOUT = 10.0
++# Waiting for requests of other qubes is not the clockvm being slow: every
++# running qube asks at the same time after resume from suspend.
++LOCK_TIMEOUT = 60.0
+ 
+ 
+ def _exec_dom0_date(arg):
+@@ -70,8 +73,9 @@ def _single_flight_lock(lockfile, deadline):
+         os.close(fd)
+ 
+ 
+-def _passthrough_clockvm(clockvm, arg, deadline):
+-    with _single_flight_lock(LOCKFILE, deadline):
++def _passthrough_clockvm(clockvm, arg):
++    with _single_flight_lock(LOCKFILE, time.monotonic() + LOCK_TIMEOUT):
++        deadline = time.monotonic() + CLOCKVM_TIMEOUT
+         if not clockvm.is_running():
+             _exec_dom0_date(arg)
+             return 0
+@@ -121,9 +125,8 @@ def main(argv=None):
+         _exec_dom0_date(arg)
+         return 0
+ 
+-    deadline = time.monotonic() + CLOCKVM_TIMEOUT
+     try:
+-        return _passthrough_clockvm(clockvm, arg, deadline)
++        return _passthrough_clockvm(clockvm, arg)
+     except TimeoutError as err:
+         print(f"qubes.GetDate: {err}", file=sys.stderr)
+         return 1
+diff --git a/qubes/tests/rpc_import.py b/qubes/tests/rpc_import.py
+index acf09e50..233cf251 100644
+--- a/qubes/tests/rpc_import.py
++++ b/qubes/tests/rpc_import.py
+@@ -323,6 +323,7 @@ class TestRpcGetDate(qubes.tests.QubesTestCase):
+ 
+     def test_00_getdate_hung_clockvm_single_flight_and_timeout(self):
+         self.getdate.CLOCKVM_TIMEOUT = 0.35
++        self.getdate.LOCK_TIMEOUT = 0.35
+         tracker = {
+             "lock": threading.Lock(),
+             "cur": 0,

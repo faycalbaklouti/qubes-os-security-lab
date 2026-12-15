@@ -1,0 +1,38 @@
+From 856914ea2a859521e634eabd2fdd270cc98f1ffc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:05:51 +0000
+Subject: [PATCH] dracut: hide SD host controllers from dom0 with
+ rd.qubes.hide_all_usb
+
+A card in a PCI SD reader (class 0805, sdhci-pci) shows up as a block
+device in dom0, so dom0's kernel parses its partition table and file
+systems, udev probes it and the hostonly initramfs picks up the MMC
+drivers. Hide these controllers together with the USB controllers so
+that they can be given to the USB qube, like USB card readers are.
+
+Card readers that report the generic class ff00 (for example Realtek
+RTS5227) are not matched and stay as they are.
+
+Part of QubesOS/qubes-issues#2055 (readers with class 0805).
+---
+ dracut/modules.d/90qubes-pciback/qubes-pciback.sh | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+index 713908c..e689cda 100755
+--- a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++++ b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+@@ -38,8 +38,8 @@ resolve_dev() {
+ usb_in_dom0=false
+ 
+ if getargbool 0 rd.qubes.hide_all_usb; then
+-    # Select all networking and USB devices
+-    re='0(2|c03)'
++    # Select all networking and USB devices, and SD host controllers
++    re='0(2|c03|805)'
+ elif ! getargbool 1 usbcore.authorized_default; then
+     # Select only networking devices, but enable USBguard
+     re='02'
+-- 
+2.43.0
+

@@ -1,0 +1,165 @@
+### main 4d8c2519: selinux/qubes-gui-daemon.te (Marek, e585798, 2024-06-14)
+policy_module(qubes-gui-daemon, 0.0.1)
+
+require {
+    type xserver_t, qubes_var_run_t;
+    type tmpfs_t;
+    type unconfined_t;
+}
+
+type qubes_gui_shmid_t;
+
+# Allow /run/qubes/shm.id.*
+filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.0")
+filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.1")
+filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.2")
+filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.3")
+filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.4")
+allow xserver_t qubes_gui_shmid_t:file { create lock open read write map unlink getattr setattr };
+allow qubes_gui_shmid_t tmpfs_t:filesystem { associate };
+
+# until qubes-guid gets its own type
+allow unconfined_t qubes_gui_shmid_t:file mmap_rw_file_perms;
+
+### main: rpm_spec/gui-daemon.spec.in selinux lines
+Requires:	qubes-core-qrexec >= 4.1.5
+Requires:	python%{python3_pkgversion}-qubesimgconverter >= 4.1.4
+Requires:	socat
+Requires:	group(qubes)
+Requires:   (%{name}-selinux if selinux-policy)
+Requires:   qubes-notification-daemon
+
+%package selinux
+
+BuildRequires: selinux-policy
+%{?selinux_requires}
+
+Summary: SELinux policy for qubes-gui-daemon
+License: GPLv2+
+
+%description selinux
+SELinux policy for qubes-gui-daemon.  You need this package to run qubes-guid
+on a system where SELinux is in enforcing mode.
+
+%post selinux
+%selinux_modules_install %{_datadir}/selinux/packages/qubes-gui-daemon.pp || :
+
+%postun selinux
+if [ "$1" -eq 0 ]; then
+    %selinux_modules_uninstall %{_datadir}/selinux/packages/qubes-gui-daemon.pp
+fi || :
+
+%posttrans selinux
+%selinux_relabel_post
+exit 0
+
+### qubes-core-qubesdb main ec6e829 selinux/qubes-core-qubesdb.te lines 1-26 (optional block for the same type)
+policy_module(qubes-core-qubesdb, 0.0.1)
+
+type qubes_qubesdb_daemon_t;
+type qubes_qubesdb_daemon_exec_t;
+type qubes_qubesdb_socket_t;
+attribute qubes_qubesdb_access;
+files_pid_file(qubes_qubesdb_socket_t)
+init_daemon_domain(qubes_qubesdb_daemon_t, qubes_qubesdb_daemon_exec_t)
+allow qubes_qubesdb_daemon_t self:process fork;
+allow qubes_qubesdb_daemon_t self:unix_dgram_socket { create getopt setopt write };
+kernel_dgram_send(qubes_qubesdb_daemon_t)
+allow qubes_qubesdb_daemon_t qubes_qubesdb_socket_t:sock_file { create getattr unlink };
+dev_rw_xen(qubes_qubesdb_daemon_t)
+
+optional {
+	require {
+		type qubes_var_run_t, var_run_t;
+	}
+	files_pid_file(qubes_var_run_t)
+	type_transition qubes_qubesdb_daemon_t var_run_t:dir qubes_var_run_t "qubes";
+	type_transition qubes_qubesdb_daemon_t qubes_var_run_t:sock_file qubes_qubesdb_socket_t "qubesdb.sock";
+	type_transition qubes_qubesdb_daemon_t qubes_var_run_t:sock_file qubes_qubesdb_socket_t "qubesdb.ro.sock";
+	allow qubes_qubesdb_daemon_t var_run_t:dir { add_name search write };
+	allow qubes_qubesdb_daemon_t qubes_var_run_t:dir { create add_name remove_name search write };
+}
+
+
+### qubes-gui-agent-linux main 2ff799a selinux/qubes-gui-agent.te lines 1-33
+policy_module(qubes-gui-agent, 0.0.1)
+
+require {
+	type xdm_t, etc_t, local_login_t, qubes_qrexec_socket_t, qubes_var_run_t, domain;
+	type xserver_port_t;
+	class passwd rootok;
+	class tcp_socket name_connect;
+}
+
+type qubes_gui_agent_state_file_t;
+files_type(qubes_gui_agent_state_file_t)
+
+allow xdm_t etc_t:file { create write };
+allow xdm_t self:passwd rootok;
+allow domain local_login_t:unix_stream_socket { rw_inherited_sock_file_perms ioctl };
+ipp_qubes_qrexec(xdm_t)
+udev_exec(xdm_t)
+init_domtrans_script(xdm_t)
+type_transition xdm_t qubes_var_run_t:sock_file qubes_qrexec_socket_t;
+manage_sock_files_pattern(xdm_t, qubes_var_run_t, qubes_qrexec_socket_t)
+write_sock_files_pattern(xdm_t, qubes_var_run_t, qubes_var_run_t)
+
+allow xdm_t qubes_gui_agent_state_file_t:file { create_file_perms write_file_perms delete_file_perms };
+allow xdm_t qubes_var_run_t:dir { add_entry_dir_perms del_entry_dir_perms };
+filetrans_pattern(xdm_t, qubes_var_run_t, qubes_gui_agent_state_file_t, file, "gui-agent.status")
+
+optional {
+    pulseaudio_domtrans(xdm_t)
+    dev_rw_xen(pulseaudio_t)
+}
+xserver_stream_connect_xdm(local_login_t)
+# the TCP connection is harmful; do not allow it
+dontaudit local_login_t xserver_port_t:tcp_socket name_connect;
+
+### qubes-core-qrexec selinux/qubes-core-qrexec.te optional_policy uses
+69:optional_policy(`
+70-        init_tcp_recvfrom_all_daemons(qubes_qrexec_agent_t)
+71-')
+72-
+73:optional_policy(`
+74-        ipsec_match_default_spd(qubes_qrexec_agent_t)
+75-')
+
+### current PR head diff (987b810b)
+diff --git a/selinux/qubes-gui-daemon.te b/selinux/qubes-gui-daemon.te
+index 9761c329..96e9064b 100644
+--- a/selinux/qubes-gui-daemon.te
++++ b/selinux/qubes-gui-daemon.te
+@@ -1,7 +1,7 @@
+ policy_module(qubes-gui-daemon, 0.0.1)
+ 
+ require {
+-    type xserver_t, qubes_var_run_t;
++    type xserver_t;
+     type tmpfs_t;
+     type unconfined_t;
+ }
+@@ -9,11 +9,18 @@ require {
+ type qubes_gui_shmid_t;
+ 
+ # Allow /run/qubes/shm.id.*
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.0")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.1")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.2")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.3")
+-filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.4")
++# qubes_var_run_t comes from qubes-core-agent-selinux, which is not installed
++# in dom0
++optional_policy(`
++    gen_require(`
++        type qubes_var_run_t;
++    ')
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.0")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.1")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.2")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.3")
++    filetrans_pattern(xserver_t, qubes_var_run_t, qubes_gui_shmid_t, file, "shm.id.4")
++')
+ allow xserver_t qubes_gui_shmid_t:file { create lock open read write map unlink getattr setattr };
+ allow qubes_gui_shmid_t tmpfs_t:filesystem { associate };
+ 

@@ -1,0 +1,1 @@
+I read this as checking `qubes-submission-council/SKILL.md` if present - making sure our review follows every council rule and format convention accurately. I'll stop once the file is read or confirmed absent.

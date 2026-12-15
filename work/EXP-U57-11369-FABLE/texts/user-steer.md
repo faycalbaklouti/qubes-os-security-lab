@@ -1,0 +1,11 @@
+# The user's steer for the reply to @ryrona2 (15 Dec 2026, about 12:05 UTC)
+
+The account owner gave this framing for answering @ryrona2's comment 7728989667 on QubesOS/qubes-issues#11369 (relayed by the orchestrator, quoted verbatim):
+
+> on the xen side channel issue you could answer something like "The basis of this issue is mitigating potential security weaknesses by walling off risky side channel features, so even though microcode fixes are preferable for actual issues, Qubes OS documents that it can't prevent all leaks ( https://doc.qubes-os.org/en/development/user/security-in-qubes/data-leaks.html ), the wall of text basically says that multiple side channels were found for inter-qube communication, an example of which is the Lazy FPU thing at 20 bits per second with 100% reliability and 200 bits per second at 95% reliability (which has a no performance impact mitigation so why not), the L2 cache share between modern Intel CPU Efficiency cores seems to be another risk area for side channels attacks (some of those chips have no hyper threading but they do have E-cores, so smt=off does nothing on those CPUs).
+>
+> It basically just comes to complete the rationale behind keeping smt=off by default. It makes sense to me"
+
+The orchestrator's instructions with it, in short: explain that the issue is about walling off architectural side-channel surfaces proactively, completing the rationale for keeping `smt=off` by default; microcode fixes are preferable for specific CPU bugs, while Qubes OS documents that it can't prevent every covert data-leak channel; summarize what the long comment showed in a couple of plain sentences with the Lazy FPU example, using only figures that the bare-metal re-check (EXP-U57) verified and the linked record shows; mention the shared L2 cache of Intel E-core clusters and that some newer Intel chips have no Hyper-Threading but do have E-cores, so `smt=off` doesn't separate qubes on those E-cores; answer @ryrona2's test offer concretely in one sentence.
+
+Checked against the evidence: the re-check measured 64 of 64 bits at 20 bit/s in four runs and 60 and 62 of 64 at 200 bit/s (the first measurements had 61 of 64 there, about 95%); eager FPU switching showed no consistent cost on the tested Xeon; nothing was measured on E-cores.

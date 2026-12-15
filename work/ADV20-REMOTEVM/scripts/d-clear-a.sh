@@ -1,0 +1,1 @@
+for q in a20-vault a20-drop; do qvm-run -q --no-gui $q 'rm -rf /home/user/QubesIncoming' < /dev/null; done; echo cleared

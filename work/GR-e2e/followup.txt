@@ -1,0 +1,43 @@
+To: grub-devel@lists.freedesktop.org
+Cc: Leo Sandoval <lsandova@redhat.com>,
+ Marta Lewandowska <mlewando@redhat.com>,
+ Alex Burmashev <alexander.burmashev@oracle.com>,
+ Vladimir 'phcoder' Serbinenko <phcoder@gmail.com>,
+ Aaron Rainbolt <arraybolt3@gmail.com>
+Subject: Re: [RFC PATCH 0/2] Two small loader fixes for a maintainer to carry
+In-Reply-To: <179706402945.2837119.16591537542667985791@proton.me>
+References: <179706402945.2837119.16591537542667985791@proton.me>
+
+Follow-up with booted GRUB tests on master 3f18b9a4954a (GCC 13.3.0), since the patches I sent earlier today only had user-space harness runs.
+
+For patch 1 (loader/multiboot_elfxx), I built stock and patched GRUB for i386-pc and x86_64-efi (`grub-mkrescue`) and booted both in QEMU 8.2.2 (BIOS and OVMF 2024.02). Both builds boot a normal ELF32 test kernel under `multiboot` and `multiboot2` (`MB_TEST_KERNEL_OK magic=0x2badb002` / `0x36d76289` on COM1). With `PT_LOAD[1]` (`0x04001000..0x04001fff`, `p_memsz=0x1000`) edited to `p_filesz=0x2000`, or edited to `p_memsz=0xfc000000` (`0x04001000 + 0xfc000000 == 0x00001000` wrap under `multiboot2` relocatable), pre-filling the 64 bytes past the allocated buffer with `0xdeadbeef` via `write_dword` gives:
+
+  # Stock i386-pc (serial + QEMU monitor xp /8wx 0x04002000):
+  grub> multiboot /boot/kernel-filesz.elf
+  466: out of range pointer: 0x5245564f
+  free magic is broken at 0x4002000: 0x465f425f
+  0000000004002000: 0x5245564f 0x574f4c46 0x465f425f 0x53454c49
+  0000000004002010: 0x54475f5a 0x4d454d5f 0x21215a53 0x42424242
+
+  # Patched i386-pc and x86_64-efi:
+  grub> multiboot /boot/kernel-filesz.elf
+  error: .../multiboot_elfxx.c:grub_multiboot_load_elf32:120:invalid ELF segment size.
+  0000000004002000: 0xdeadbeef 0xdeadbeef 0xdeadbeef 0xdeadbeef
+
+(On stock x86_64-efi, both malformed ELF32 images also overwrite the `0xdeadbeef` sentinel past the segment; ELF64 Multiboot was not booted.)
+
+For patch 2 (kern/xen/cmdline), I built `i386-xen_pvh` and `x86_64-xen` images with `grub-mkimage` and booted them as PVH and PV guest kernels on Xen 4.19.6 (Qubes OS 4.3.2). Both builds parse `xen_grub_env_alpha=hello xen_grub_env_beta='two words' xen_grub_env_flag` and reach `grub>`. Because a 1024-byte command line cannot exhaust guest RAM from outside, I added the same small `e2e_fail_alloc=N` hook in `cmdline.c` to both builds to make the Nth allocation return NULL. In booted PVH and PV GRUB, address `0x0` is mapped writable (physical page 0 in PVH; GRUB's own `_start` code in `x86_64-xen`), so stock GRUB does not fault on NULL: failing `param_keys[0]` (`N=16`) or bare-flag `param_vals[2]` (`N=21`) overwrites address `0x0` (clobbering `_start` on `x86_64-xen` and exporting `_start` bytes as `xen_grub_env_flag=1?$%`), while patched GRUB leaves `0x0` untouched and reports the error:
+
+  # Stock x86_64-xen (hexdump -s 0 -n 32 (mem), normal vs injected N=16):
+  00000000  48 8d 24 25 00 30 41 00  48 89 35 21 10 42 00 48  |H.$%.0A.H.5!.B.H|
+  --> with e2e_fail_alloc=16:
+  00000000  78 65 6e 5f 67 72 75 62  5f 65 6e 76 5f 61 6c 70  |xen_grub_env_alp|
+
+  # Patched x86_64-xen with e2e_fail_alloc=16:
+  error: .../kern/xen/cmdline.c:e2e_fail:52:e2e injected allocation failure.
+  00000000  48 8d 24 25 00 30 41 00  48 89 35 21 10 42 00 48  |H.$%.0A.H.5!.B.H|
+
+Full commands, test sources, QEMU memory dumps, screenshots, and raw serial and Xen console logs:
+<PROOF_URL>
+
+Written with AI assistance.

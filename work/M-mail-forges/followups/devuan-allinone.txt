@@ -1,0 +1,80 @@
+To: waterfish <26QijF1KPr@proton.me>
+In-Reply-To: <179706232691.2821643.16917241167608985966@proton.me>
+References: <179706232691.2821643.16917241167608985966@proton.me>
+Subject: Re: Devuan Qubes template: sys-firewall keeps forwarding when qubes-firewall stops
+
+Hi waterfish,
+
+I've now tested both patches end to end, and two things in my first
+mail were wrong. Patch 1/2 points apt and debootstrap at
+https://deb.devuan.org/merged, but that name doesn't work over HTTPS
+(none of its mirrors has a certificate for it). The firewall numbers I
+gave also compared two different ways of stopping the daemon. A fixed
+patch 1/2 (v2) follows as a reply. Patch 2/2 is unchanged.
+
+What I ran: rebuilt the agent .debs from the R4.3-0.0.7 sources, built
+devuan6-minimal with builder-devuan (01README fast build) three ways,
+installed each RPM on a bare-metal Qubes OS 4.3.2 machine (Xen 4.19.6,
+qubes-core-dom0 4.3.53) and used it as sys-firewall for a Fedora client
+whose rules are "accept UDP 8888 to 198.51.100.99, then drop". Each
+scenario sends 5 packets to port 9999 (blocked) and 3 to port 8888
+(allowed), and I counted what reached the upstream qube:
+
+  Scenario                               R4.3-0.0.7       with 2/2
+  qubes-firewall running                 0/5 blocked out  0/5
+  qubes-firewall killed (SIGKILL)        0/5              0/5
+  rc-service qubes-firewall stop         5/5              5/5
+  firewall stopped, qubes-network        5/5              0/5 (forwarding
+    restarted                                             refused, 0/3
+                                                          allowed too)
+  after restarting the qubes             0/3, 3/3 allowed 0/3, 3/3
+
+So patch 2/2 closes one case: forwarding that starts while
+qubes-firewall isn't running. It doesn't help after a clean stop,
+which leaks the same way on upstream Linux templates.
+
+Key output from the "qubes-network restarted" case:
+
+  R4.3-0.0.7:
+    [e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+     * Stopping qubes-firewall ... [ ok ]
+     * Stopping Qubes network forwarding ... [ ok ]
+     * Setting up Qubes network forwarding ...Failed to read /qubes-netvm-gateway6
+     [ ok ]
+    net.ipv4.ip_forward = 1
+    RESULT stock-S3-blocked port=9999 delivered=5/5
+
+  with 2/2:
+    [e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+     * Stopping Qubes firewall updater ... [ ok ]
+     * Stopping Qubes network forwarding ... [ ok ]
+     * Refusing to enable ip_forward: qubes-firewall table is missing (fail-closed)!
+     * ERROR: qubes-network failed to start
+    net.ipv4.ip_forward = 0
+    RESULT patched-S3-blocked port=9999 delivered=0/5
+
+The mirror problem:
+
+  build with 1/2 v1:
+    E: Failed getting release file https://deb.devuan.org/merged/dists/excalibur/Release
+    (distribution.sh then fell back to mirrors.dotsrc.org)
+
+  apt-get update after the in-place hardening script I linked:
+    apt-get update exit=100
+    E: Failed to fetch https://deb.devuan.org/merged/dists/excalibur/InRelease  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8082]
+
+v2 keeps your existing mirror (https://mirrors.dotsrc.org/devuan/merged)
+and only adds excalibur-updates, since your template already has
+-security. With v2 the build has no mirror errors and apt-get update
+through qubes.UpdatesProxy exits 0. The fixed script does the same.
+
+Also confirmed in booted AppVMs: root and user show "L" in passwd -S,
+/rw is mounted rw,nodev, and qrexec commands and file copy work.
+
+Not tested: USB passthrough in a Devuan sys-usb, and the natural
+boot-time race (I forced it by restarting qubes-network).
+
+Full logs, build hashes and scripts:
+<PROOF_URL>
+
+Written with AI assistance.

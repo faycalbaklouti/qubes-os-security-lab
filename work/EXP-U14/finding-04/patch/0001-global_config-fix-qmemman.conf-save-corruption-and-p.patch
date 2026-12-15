@@ -1,0 +1,133 @@
+From 751c91e7cb671e57e90ba1697127dc5812edcbf3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:34:55 +0000
+Subject: [PATCH] global_config: fix qmemman.conf save corruption and post-save
+ widget resets
+
+Write lines_to_add.values() instead of bare dict keys in
+QMemManHelper.save_values(), tolerate commented/missing keys in [global],
+update MemoryHandler.initial_values and dom0_updatevm_model initial state
+on save, compare UpdateProxy exceptions via _rule_filter() instead of
+hardcoded [:-2], and keep GlobalConfig open when _ok() fails to save.
+---
+ qubes_config/global_config/basics_handler.py  | 18 +++++++++++-------
+ qubes_config/global_config/global_config.py   |  9 +++++----
+ qubes_config/global_config/updates_handler.py |  8 +++++++-
+ 3 files changed, 23 insertions(+), 12 deletions(-)
+
+diff --git a/qubes_config/global_config/basics_handler.py b/qubes_config/global_config/basics_handler.py
+index f7419c0..ef744bd 100644
+--- a/qubes_config/global_config/basics_handler.py
++++ b/qubes_config/global_config/basics_handler.py
+@@ -25,7 +25,7 @@ from typing import Optional, Dict, Any, Callable, List
+ import abc
+ import logging
+ import itertools
+-from configparser import ConfigParser
++from configparser import ConfigParser, Error as ConfigParserError
+ 
+ import qubesadmin
+ import qubesadmin.events
+@@ -360,6 +360,8 @@ class QMemManHelper:
+ 
+         if self.qmemman_config.has_section("global"):
+             for key in result:
++                if not self.qmemman_config.has_option("global", key):
++                    continue
+                 str_value = self.qmemman_config.get("global", key)
+                 value = parse_size(str_value)
+                 result[key] = int(value / 1024 / 1024)
+@@ -405,15 +407,16 @@ class QMemManHelper:
+             config_lines = []
+             with open(self.QMEMMAN_CONFIG_PATH, "r") as qmemman_config_file:
+                 for line in qmemman_config_file:
+-                    for key in lines_to_add:
+-                        if line.strip().startswith(key):
+-                            config_lines.append(lines_to_add[key])
+-                            del lines_to_add[key]
++                    for key in list(lines_to_add):
++                        if re.match(rf"^\s*{re.escape(key)}\s*=", line):
++                            config_lines.append(lines_to_add.pop(key))
+                             break
+                     else:
+                         config_lines.append(line)
+ 
+-            for line in lines_to_add:
++            if lines_to_add and config_lines and not config_lines[-1].endswith("\n"):
++                config_lines[-1] += "\n"
++            for line in lines_to_add.values():
+                 config_lines.append(line)
+ 
+             with open(self.QMEMMAN_CONFIG_PATH, "w") as qmemman_config_file:
+@@ -445,7 +448,7 @@ class MemoryHandler(AbstractTraitHolder):
+ 
+         try:
+             self.initial_values = self.mem_helper.get_values()
+-        except qubesadmin.exc.QubesException:
++        except (qubesadmin.exc.QubesException, ConfigParserError, ValueError):
+             self.min_memory_spin.set_sensitive(False)
+             self.dom0_memory_spin.set_sensitive(False)
+ 
+@@ -474,6 +477,7 @@ class MemoryHandler(AbstractTraitHolder):
+         }
+ 
+         self.mem_helper.save_values(values)
++        self.initial_values = values
+ 
+     def reset(self):
+         """Reset selection to the initial value."""
+diff --git a/qubes_config/global_config/global_config.py b/qubes_config/global_config/global_config.py
+index b76ee2e..c21fb2d 100644
+--- a/qubes_config/global_config/global_config.py
++++ b/qubes_config/global_config/global_config.py
+@@ -681,10 +681,11 @@ qubes.Filecopy * @anyvm @anyvm ask""",
+ 
+         return response
+ 
+-    def _apply(self, _widget=None):
++    def _apply(self, _widget=None) -> bool:
+         page = self.get_current_page()
+         if page:
+-            self.save_page(page)
++            return self.save_page(page)
++        return True
+ 
+     def _reset(self, _widget=None):
+         page = self.get_current_page()
+@@ -700,8 +701,8 @@ qubes.Filecopy * @anyvm @anyvm ask""",
+         self.quit()
+ 
+     def _ok(self, widget):
+-        self._apply(widget)
+-        self._quit(widget)
++        if self._apply(widget):
++            self._quit(widget)
+ 
+     def _ask_to_quit(self, *_args):
+         can_quit = self.verify_changes()
+diff --git a/qubes_config/global_config/updates_handler.py b/qubes_config/global_config/updates_handler.py
+index 8c15e97..c0682cb 100644
+--- a/qubes_config/global_config/updates_handler.py
++++ b/qubes_config/global_config/updates_handler.py
+@@ -599,7 +599,12 @@ class UpdateProxy:
+             return True
+         if self.whonix_updatevm_model.is_changed():
+             return True
+-        if [rule.raw_rule for rule in self.current_exception_rules] != self.rules[:-2]:
++        initial_exceptions = [
++            rule for rule in self.rules if not self._rule_filter(rule)
++        ]
++        if [
++            rule.raw_rule for rule in self.current_exception_rules
++        ] != initial_exceptions:
+             return True
+         return False
+ 
+@@ -774,3 +779,4 @@ class UpdatesHandler(PageHandler):
+ 
+         if self.dom0_updatevm_model.is_changed():
+             self.qapp.updatevm = self.dom0_updatevm_model.get_selected()
++            self.dom0_updatevm_model.update_initial()
+-- 
+2.43.0
+

@@ -1,0 +1,59 @@
+{
+ "__typename": "PullRequest",
+ "number": 196,
+ "title": "gui-daemon: read _NET_WORKAREA from its start [bug:low]",
+ "body": "If `_NET_CURRENT_DESKTOP` points past the end of the root window's `_NET_WORKAREA` (a window-manager bug state), `qubes-guid` exits and all of that qube's windows disappear. With this change it keeps the old work area and keeps running.\n\n`update_work_area()` requested `_NET_WORKAREA` starting at `_NET_CURRENT_DESKTOP * 4`. When the current desktop points past the end of the property, the X server answered `BadValue`, and `x11_error_handler()` made `qubes-guid` exit. Now the property is read from offset 0 up to the current desktop's entry. If it is shorter, the existing \"Invalid _NET_WORKAREA property (window manager bug?)\" path keeps the old work area.\n\nTested on bare-metal Qubes OS 4.3.2 (KSM off) with dom0 RPMs built from `main` (`4d8c251`) and from this branch. `qubes-guid` for a test qube ran on a nested Xephyr screen without a window manager, whose root had a one-entry `_NET_WORKAREA`; then `_NET_CURRENT_DESKTOP` was set to 2:\n\n| | `main` | this branch |\n|---|---|---|\n| `qubes-guid` | exits: `ErrorHandler: BadValue (integer parameter out of range for operation)`, `Major opcode: 20 (X_GetProperty)` | keeps running: `nitems 4 (expected 12)`, `Using old values` |\n| qube windows on that screen | 0 | 1 |\n\nOn the real xfwm4 session with this branch, switching between the 4 workspaces keeps `qubes-guid` running, and a maximized qube window stops at the panel (`1024x713` at `0,55`).\n\nAlso tested under Xvfb with `qubes-guid` (ASan/UBSan build) and a test agent:\n\n| Root properties | Before | After |\n|---|---|---|\n| 1 work area entry, current desktop 2 | exits (`BadValue`) | keeps running, old work area |\n| 3 entries, current desktop 2 | uses entry 2 | uses entry 2 |\n| xfwm4 4.18 switching 4 to 1 desktops, 5 rounds | keeps running | keeps running |\n\nNo ASan or UBSan reports (one pre-existing UBSan suppression on `double_buffer_append`). Both builds use the Makefile's `-Wall -Wextra -Werror`. Not tested: a real window manager that produces this state (xfwm4 4.18 doesn't). dom0's other packages were not re-checked against `current` + `security-testing` for the bare-metal run. The commit merges cleanly with every open PR that still applies to main, including #190, #191 and #193, and cherry-picks cleanly onto release4.3. Full log and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/552ea19c5c46f11d3d93a663d192683c59f93e0b/proofs/QubesOS__qubes-gui-daemon__196/README.md\n\nFixes QubesOS/qubes-issues#11356\n\nFull traces of the live run (verbatim console output; lab host names removed):\n\n<details><summary>Before and after: main 4d8c251 vs this branch (bd2b839c) on the nested Xephyr screen</summary>\n\n```text\nXephyr :17 -ac -screen 800x560 -noreset   # as the desktop user, LD_PRELOAD=shmoverride.so\nxprop -display :17 -root -f _NET_CURRENT_DESKTOP 32c -set _NET_CURRENT_DESKTOP 0\nxprop -display :17 -root -f _NET_WORKAREA 32c -set _NET_WORKAREA 0,0,800,560\nDISPLAY=:17 qubes-guid -f -N e2e-l2-app ... -d <domid> &   # then an xterm in the qube\nxprop -display :17 -root -f _NET_CURRENT_DESKTOP 32c -set _NET_CURRENT_DESKTOP 2\n\n######## build gdmain\n-- install gdmain\n   Updating / installing...\n   installed: qubes-gui-daemon-4.4.0-1.gdmain.fc41.x86_64\n   installed: qubes-audio-daemon-4.4.0-1.gdmain.fc41.x86_64\n   installed: qubes-audio-dom0-4.4.0-1.gdmain.fc41.x86_64\n   installed: qubes-gui-dom0-4.4.0-1.gdmain.fc41.x86_64\n   installed: qubes-gui-daemon-selinux-4.4.0-1.gdmain.fc41.x86_64\n   sha256 /usr/bin/qubes-guid cb058feca96e4103  /usr/bin/pacat-simple-vchan e124a095a598f34d\n   Xephyr :17 pid 1200200, shm.id.17: /var/run/qubes/shm.id.17\n-- :17 root before:\n   _NET_CURRENT_DESKTOP(CARDINAL) = 0\n   _NET_WORKAREA(CARDINAL) = 0, 0, 800, 560\n-- qubes-guid pid 1200276 alive: yes; qube windows on :17: 1\n/root/e2e/L2/shots/196/196-gdmain-1-before-change.png (1024, 768) colours 8866 black% 53.8\n-- set _NET_CURRENT_DESKTOP=2 while _NET_WORKAREA has only 1 entry (a window-manager bug state)\n-- qubes-guid pid 1200276 alive: no; qube windows on :17: 0\n/root/e2e/L2/shots/196/196-gdmain-2-after-change.png (1024, 768) colours 8866 black% 58.0\n-- set a valid state again (3 desktops, current 2)\n-- qubes-guid alive: no\n-- qubes-guid stderr:\n   Icon size: 128x128\n   Falling back to setting _NET_WM_USER_TIME on the root window\n   ErrorHandler: BadValue (integer parameter out of range for operation)\n                    Major opcode: 20 (X_GetProperty)\n                    Minor opcode: 0\n                    Value:        0x8\n                    Failed serial number:  975\n                    Current serial number: 975\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/552ea19c5c46f11d3d93a663d192683c59f93e0b/proofs/QubesOS__qubes-gui-daemon__196/trace-1-before.txt\n\n```text\n######## build gd196\n-- install gd196\n   Updating / installing...\n   installed: qubes-gui-daemon-4.4.0-1.gd196.fc41.x86_64\n   installed: qubes-audio-daemon-4.4.0-1.gd196.fc41.x86_64\n   installed: qubes-audio-dom0-4.4.0-1.gd196.fc41.x86_64\n   installed: qubes-gui-dom0-4.4.0-1.gd196.fc41.x86_64\n   installed: qubes-gui-daemon-selinux-4.4.0-1.gd196.fc41.x86_64\n   sha256 /usr/bin/qubes-guid 4a5ac251291c98d4  /usr/bin/pacat-simple-vchan 1935b0a2a1ed79e8\n   Xephyr :17 pid 1203732, shm.id.17: /var/run/qubes/shm.id.17\n-- :17 root before:\n   _NET_CURRENT_DESKTOP(CARDINAL) = 0\n   _NET_WORKAREA(CARDINAL) = 0, 0, 800, 560\n-- qubes-guid pid 1203801 alive: yes; qube windows on :17: 1\n/root/e2e/L2/shots/196/196-gd196-1-before-change.png (1024, 768) colours 12087 black% 53.8\n-- set _NET_CURRENT_DESKTOP=2 while _NET_WORKAREA has only 1 entry (a window-manager bug state)\n-- qubes-guid pid 1203801 alive: yes; qube windows on :17: 1\n/root/e2e/L2/shots/196/196-gd196-2-after-change.png (1024, 768) colours 12087 black% 53.8\n-- set a valid state again (3 desktops, current 2)\n-- qubes-guid alive: yes\n-- qubes-guid stderr:\n      act_fmt 32 (expected 32)\n      nitems 4 (expected 12)\n      act_type 6 (expected 6)\n   Using old values:\n         x: 0\n         y: 0\n     width: 800\n    height: 560\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/552ea19c5c46f11d3d93a663d192683c59f93e0b/proofs/QubesOS__qubes-gui-daemon__196/trace-2-after.txt\n\n</details>\n\n<details><summary>Regression with this branch: real xfwm4 session, workspaces and maximize</summary>\n\n```text\n######## regression on the real :0 xfwm4 session with the PR build (guid started by qvm-start-daemon)\ne2e-l2-app: Starting GUI\ne2e-l2-app: AUDIO process exists. Skipping.\ne2e-l2-app: Sending monitor layout\nguid pid 1204181 exe sha 4a5ac251291c98d4\n0  * DG: 1024x768  VP: 0,0  WA: 0,31 1024x737  Workspace 1\n1  - DG: 1024x768  VP: N/A  WA: 0,31 1024x737  Workspace 2\n2  - DG: 1024x768  VP: N/A  WA: 0,31 1024x737  Workspace 3\n3  - DG: 1024x768  VP: N/A  WA: 0,31 1024x737  Workspace 4\n_NET_WORKAREA(CARDINAL) = 0, 31, 1024, 737, 0, 31, 1024, 737, 0, 31, 1024, 737, 0, 31, 1024, 737\nswitched to desktop 1, guid alive: yes\nswitched to desktop 0, guid alive: yes\n   maximized geometry: Window 58720651   Position: 0,55 (screen: 0)   Geometry: 1024x713 \n/root/e2e/L2/shots/196/196-regress-maximized-gd196.png (1024, 768) colours 1371 black% 0.7\nguid alive at end: yes\n-- restore stock packages\n   OK   qubes-audio-daemon-4.3.20-1.fc41.x86_64\n   OK   qubes-audio-dom0-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-daemon-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-daemon-selinux-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-dom0-4.3.20-1.fc41.x86_64\n   rpm -V qubes-gui-daemon: clean\n   rpm -V qubes-audio-daemon: clean\n   rpm -V qubes-gui-dom0: clean\ne2e-l2-app: Starting GUI\ne2e-l2-app: AUDIO process exists. Skipping.\ne2e-l2-app: Sending monitor layout\nXephyr removed: package xorg-x11-server-Xephyr is not installed\nshut down after the test: e2e-l2-app\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/552ea19c5c46f11d3d93a663d192683c59f93e0b/proofs/QubesOS__qubes-gui-daemon__196/trace-3-regression.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:09:52Z",
+ "updatedAt": "2026-12-12T15:22:27Z",
+ "url": "https://github.com/QubesOS/qubes-gui-daemon/pull/196",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/net-workarea-short-read",
+ "headRefOid": "bd2b839cbe816bb15254ffb40c36cec220674ed1",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "bd2b839cbe816bb15254ffb40c36cec220674ed1",
+     "messageHeadline": "gui-daemon: read _NET_WORKAREA from its start",
+     "message": "gui-daemon: read _NET_WORKAREA from its start\n\nupdate_work_area() asks the X server for _NET_WORKAREA starting at\n_NET_CURRENT_DESKTOP * 4. When _NET_CURRENT_DESKTOP points past the end\nof _NET_WORKAREA (the two root properties disagree), the GetProperty\nrequest fails with BadValue. x11_error_handler() treats that error as\nfatal, so every running qubes-guid exits and all qube windows\ndisappear. The function already has a \"window manager bug\" path that\nkeeps the old work area for an unusable _NET_WORKAREA, but it is never\nreached in this case.\n\nRequest the property from offset 0 up to the entry of the current\ndesktop, and use the existing \"keep the old values\" path when it is\nshorter than that.\n\nFixes QubesOS/qubes-issues#11356\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-10T07:49:41Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "gui-daemon/xside.c",
+    "additions": 21,
+    "deletions": 11
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11356"
+   }
+  ]
+ }
+}

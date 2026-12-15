@@ -1,0 +1,105 @@
+From f5d58f57591e43d3ba076be4e296a5b97c1f7b5b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:27:07 +0000
+Subject: [PATCH] init, nautilus: do not follow symlinks in initialize_home and
+ decode recent URIs
+
+Pass -h to chown/chgrp (and -r to xargs) in initialize_home() so UID/GID
+fixups on /rw/home do not dereference user symlinks when running as root,
+and decode file:// target URIs via Gio.File.new_for_uri().get_path() in
+Nautilus recent-item context-menu actions.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ init/functions                          | 8 ++++----
+ qubes-rpc/nautilus/qvm_copy_nautilus.py | 4 +++-
+ qubes-rpc/nautilus/qvm_dvm_nautilus.py  | 5 ++++-
+ qubes-rpc/nautilus/qvm_move_nautilus.py | 4 +++-
+ 4 files changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/init/functions b/init/functions
+index 6577644..e4779bf 100644
+--- a/init/functions
++++ b/init/functions
+@@ -262,9 +262,9 @@ initialize_home() {
+             fi
+             cp "-af$enable_selinux" -T /etc/skel "$home_root/$homedirwithouthome"
+             echo "initialize_home: adjusting permissions $mode on $home_root/$homedirwithouthome" >&2
+-            chown -R "$uid" "$home_root/$homedirwithouthome" &
++            chown -Rh "$uid" "$home_root/$homedirwithouthome" &
+             waitpids="$!"
+-            chgrp -R "$gid" "$home_root/$homedirwithouthome" &
++            chgrp -Rh "$gid" "$home_root/$homedirwithouthome" &
+             waitpids="$waitpids $!"
+             chmod 700 "$home_root/$homedirwithouthome" &
+             waitpids="$waitpids $!"
+@@ -275,12 +275,12 @@ initialize_home() {
+         homedir_gid=$(stat --format=%g "$home_root/$homedirwithouthome")
+         if [ "$uid" -ne "$homedir_uid" ]; then
+             echo "initialize_home: adjusting ownership on $home_root/$homedirwithouthome to $uid" >&2
+-            find "$home_root/$homedirwithouthome" -uid "$homedir_uid" -print0 | xargs -0 chown "$uid" &
++            find "$home_root/$homedirwithouthome" -uid "$homedir_uid" -print0 | xargs -0 -r chown -h "$uid" &
+             waitpids="$waitpids $!"
+         fi
+         if [ "$gid" -ne "$homedir_gid" ]; then
+             echo "initialize_home: adjusting groupship on $home_root/$homedirwithouthome to $gid" >&2
+-            find "$home_root/$homedirwithouthome" -gid "$homedir_gid" -print0 | xargs -0 chgrp "$gid" &
++            find "$home_root/$homedirwithouthome" -gid "$homedir_gid" -print0 | xargs -0 -r chgrp -h "$gid" &
+             waitpids="$waitpids $!"
+         fi
+         for waitpid in $waitpids ; do wait "$waitpid" ; done ; waitpids=
+diff --git a/qubes-rpc/nautilus/qvm_copy_nautilus.py b/qubes-rpc/nautilus/qvm_copy_nautilus.py
+index 0ac7aab..d430c8a 100644
+--- a/qubes-rpc/nautilus/qvm_copy_nautilus.py
++++ b/qubes-rpc/nautilus/qvm_copy_nautilus.py
+@@ -70,7 +70,9 @@ class CopyToAppvmItemExtension(GObject.GObject, Nautilus.MenuProvider):
+                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI, 0, None)
+                     target_uri = file_info.get_attribute_string(
+                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI)
+-                    paths.append(target_uri[7:])
++                    target_path = Gio.File.new_for_uri(target_uri).get_path()
++                    if target_path:
++                        paths.append(target_path)
+                 except GLib.GError:
+                     pass
+ 
+diff --git a/qubes-rpc/nautilus/qvm_dvm_nautilus.py b/qubes-rpc/nautilus/qvm_dvm_nautilus.py
+index ee62be6..569f59a 100644
+--- a/qubes-rpc/nautilus/qvm_dvm_nautilus.py
++++ b/qubes-rpc/nautilus/qvm_dvm_nautilus.py
+@@ -81,13 +81,16 @@ class OpenInDvmItemExtension(GObject.GObject, Nautilus.MenuProvider):
+                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI, 0, None)
+                     target_uri = file_info.get_attribute_string(
+                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI)
+-                    file_path = target_uri[7:]
++                    file_path = Gio.File.new_for_uri(target_uri).get_path()
++                    if not file_path:
++                        return
+                 except GLib.GError:
+                     return
+ 
+             command = ['/usr/bin/qvm-open-in-dvm']
+             if view_only:
+                 command.append('--view-only')
++            command.append('--')
+             command.append(file_path)
+ 
+             pid = GLib.spawn_async(command)[0]
+diff --git a/qubes-rpc/nautilus/qvm_move_nautilus.py b/qubes-rpc/nautilus/qvm_move_nautilus.py
+index a30298b..2dfc5b9 100644
+--- a/qubes-rpc/nautilus/qvm_move_nautilus.py
++++ b/qubes-rpc/nautilus/qvm_move_nautilus.py
+@@ -70,7 +70,9 @@ class MoveToAppvmItemExtension(GObject.GObject, Nautilus.MenuProvider):
+                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI, 0, None)
+                     target_uri = file_info.get_attribute_string(
+                             Gio.FILE_ATTRIBUTE_STANDARD_TARGET_URI)
+-                    paths.append(target_uri[7:])
++                    target_path = Gio.File.new_for_uri(target_uri).get_path()
++                    if target_path:
++                        paths.append(target_path)
+                 except GLib.GError:
+                     pass
+         # Double-check if the file is not gone in the meantime
+-- 
+2.43.0
+

@@ -1,0 +1,450 @@
+=== Upstream repository HEAD commits verified 2026-12-14 ===
+heads                ca3541e7732ad35e13051deec83ab9b9541d0553 2026-12-11 08:19:04 -0500 Merge pull request #2262 from tlaurion/deterministic-update-zip
+fwupd                735f9a6f355aba23e4bd33b59263bea273436562 2026-12-14 11:09:42 -0600 trivial: Translated using Weblate (Italian)
+qubes-fwupd          6029cc32f93ce0031c886dd0c4478e65bf4a2e24 2026-12-10 14:25:07 +0100 version 2.0.16-4
+qubes-antievilmaid   c085d776c499618cffbb4de062a43c39dd85920d 2024-08-21 03:20:58 +0200 version 4.2.1
+qubes-doc            43dfee9c459220c6460312505deecd9e7cc1e681 2026-12-09 18:30:38 +0800 Remove Fedora 43 from supported templates (EOL)
+
+--- fwupd/contrib/qubes/src/fwupd_receive_updates.py:65-100 ---
+  65      def _jcat_verification(self, file_path, file_directory, ignore_postquantum=False):
+  66          """Verifies SHA1+SHA256 checksum and PKCS#7 signature.
+  67  
+  68          Keyword argument:
+  69          file_path -- absolute path to jcat file
+  70          file_directory -- absolute path to the directory to jcat file location
+  71          """
+  72          assert file_path.startswith("/"), f"bad file path {file_path!r}"
+  73          cmd_jcat = ["jcat-tool", "verify", file_path, "--public-keys", FWUPD_PKI]
+  74          environ = os.environ.copy()
+  75          environ["LC_ALL"] = "C"
+  76          p = subprocess.Popen(
+  77              cmd_jcat,
+  78              cwd=file_directory,
+  79              stdout=subprocess.PIPE,
+  80              stderr=subprocess.PIPE,
+  81              env=environ,
+  82          )
+  83          stdout, stderr = p.communicate()
+  84          verification = stdout.decode("utf-8")
+  85          print(verification)
+  86          if p.returncode != 0:
+  87              if ignore_postquantum and self._jcat_verification_without_postquantum(
+  88                  verification
+  89              ):
+  90                  return
+  91              self.clean_cache()
+  92              stderr_str = stderr.decode()
+  93              if "SignatureNotValidYet" in stderr_str:
+  94                  raise RuntimeError(
+  95                      "PGP signature creation time is in the"
+  96                      " future (update-vm clock may be out of sync).\n"
+  97                      "Run /usr/bin/qvm-sync-clock to update the time.\n" + stderr_str
+  98                  )
+  99              else:
+ 100                  raise RuntimeError("jcat-tool: Verification failed")
+
+--- fwupd/contrib/qubes/src/qubes_fwupd_update.py:59-66 ---
+  59      def _check_updatevm(self):
+  60          """Checks if updatevm is running"""
+  61          cmd_xl_list = ["xl", "list", "--", self.updatevm]
+  62          p = subprocess.Popen(
+  63              cmd_xl_list, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+  64          )
+  65          return p.returncode == 0
+  66  
+
+--- fwupd/contrib/qubes/src/qubes_fwupd_update.py:109-126 ---
+ 109              cmd_firmware_download = [
+ 110                  "qvm-run",
+ 111                  "--pass-io",
+ 112                  "--quiet",
+ 113                  "--autostart",
+ 114                  "--no-shell",
+ 115                  "--color-output=31",
+ 116                  "--color-stderr=31",
+ 117                  "--",
+ 118                  self.updatevm,
+ 119                  FWUPD_VM_DOWNLOAD,
+ 120                  f"--url={url}",
+ 121                  f"--sha={sha}",
+ 122              ]
+ 123              p = subprocess.Popen(cmd_firmware_download, stdin=subprocess.DEVNULL)
+ 124              p.wait()
+ 125              if p.returncode != 0:
+ 126                  raise RuntimeError("Firmware download failed.")
+
+--- fwupd/contrib/qubes/src/qubes_fwupd_heads.py:115-140 ---
+ 115      def _copy_heads_firmware(self, arch_path):
+ 116          """
+ 117          Copies heads update to the boot path
+ 118          """
+ 119          heads_boot_path = os.path.join(HEADS_UPDATES_DIR, self.heads_update_version)
+ 120  
+ 121          heads_update_path = os.path.join(heads_boot_path, "firmware.rom")
+ 122          create_dirs(HEADS_UPDATES_DIR)
+ 123          if os.path.exists(heads_update_path):
+ 124              print(f"Heads Update == {self.heads_update_version} already downloaded.")
+ 125              return EXIT_CODES["NOTHING_TO_DO"]
+ 126          else:
+ 127              os.mkdir(heads_boot_path)
+ 128              with tempfile.TemporaryDirectory() as tmpdir:
+ 129                  cmd_extract = ["gcab", "-x", f"--directory={tmpdir}", "--", arch_path]
+ 130                  p = subprocess.Popen(cmd_extract, stdout=subprocess.PIPE)
+ 131                  p.communicate()
+ 132                  if p.returncode != 0:
+ 133                      raise RuntimeError(f"gcab: Error while extracting {arch_path}.")
+ 134                  update_path = os.path.join(tmpdir, "firmware.rom")
+ 135                  shutil.copyfile(update_path, heads_update_path)
+ 136              print(
+ 137                  f"Heads Update == {self.heads_update_version} "
+ 138                  f"available at {heads_boot_path}"
+ 139              )
+ 140              return EXIT_CODES["SUCCESS"]
+
+--- heads/initrd/bin/unpack_initramfs.sh:46-54 ---
+  46  unpack_cpio() {
+  47  	(
+  48  		cd "$dest_dir"
+  49  		# GNU cpio exits non-zero when trailing data follows the TRAILER entry
+  50  		# in a concatenated multi-segment archive.  BusyBox cpio ignores it.
+  51  		# Accept either exit code  --  extraction was successful either way.
+  52  		cpio -i -d "${CPIO_ARGS[@]}" 2>/dev/null || true
+  53  	)
+  54  }
+
+--- heads/initrd/bin/kexec-iso-init.sh:290-299 ---
+ 290  	for initramfs_relpath in $initramfs_paths; do
+ 291  		local initramfs_abspath="$bootdir/${initramfs_relpath#/}"
+ 292  		DEBUG "Step 5: checking initrd=$initramfs_abspath"
+ 293  		local unpack_dir
+ 294  		unpack_dir=$(mktemp -p /tmp -d)
+ 295  		DEBUG "Step 5: unpacking ${initramfs_relpath#/}"
+ 296  		unpack_initramfs.sh "$initramfs_abspath" "$unpack_dir" 2>/dev/null || true
+ 297  		if [ -z "$(ls -A "$unpack_dir" 2>/dev/null)" ]; then
+ 298  			DEBUG "Step 5: unpack_dir empty -- initrd may be corrupt or unsupported format"
+ 299  		fi
+
+--- heads/initrd/etc/gui_functions.sh:690-706 ---
+ 690  		u)
+ 691  			# "Update checksums now" from the integrity investigation
+ 692  			# whiptail menu.  If update_checksums set tpm_reset_required
+ 693  			# (e.g. check_tpm_counter hit "out of resources"),
+ 694  			# return 1 to exit the investigation loop and return to
+ 695  			# the main menu instead of looping back here.
+ 696  			prompt_update_checksums && return 0
+ 697  			if tpm_reset_required; then
+ 698  				return 1
+ 699  			fi
+ 700  			;;
+ 701  		*)
+ 702  			return 0
+ 703  			;;
+ 704  		esac
+ 705  	done
+ 706  }
+
+--- heads/initrd/etc/gui_functions.sh:919-926 ---
+ 919  	if [ ! -r /tmp/kexec/kexec_hashes.txt -o ! -r /tmp/kexec/kexec_tree.txt ]; then
+ 920  		check_config /boot force
+ 921  	fi
+ 922  	TMP_HASH_FILE="/tmp/kexec/kexec_hashes.txt"
+ 923  	TMP_TREE_FILE="/tmp/kexec/kexec_tree.txt"
+ 924  	TMP_PACKAGE_TRIGGER_PRE="/tmp/kexec/kexec_package_trigger_pre.txt"
+ 925  	TMP_PACKAGE_TRIGGER_POST="/tmp/kexec/kexec_package_trigger_post.txt"
+ 926  
+
+--- heads/initrd/etc/gui_functions.sh:961-1000 ---
+ 961  	elif [[ ! -f "$TMP_HASH_FILE" || ! -f "$TMP_TREE_FILE" ]]; then
+ 962  		DEBUG "verify_global_hashes: missing hash or tree file"
+ 963  		if (whiptail_error --title 'ERROR: Missing File!' \
+ 964  			--yesno "One of the files containing integrity information for /boot is missing!\n\nIf you are setting up heads for the first time or upgrading from an older version, select Yes to create the missing files.\n\nOtherwise this could indicate a compromise and you should select No to return to the main menu.\n\nWould you like to create the missing files now?" 0 80); then
+ 965  			if update_checksums; then
+ 966  				BG_COLOR_MAIN_MENU="normal"
+ 967  				return 0
+ 968  			else
+ 969  				whiptail_error --title 'ERROR' \
+ 970  					--msgbox "Failed to update checksums / sign default config" 0 80
+ 971  			fi
+ 972  		fi
+ 973  		BG_COLOR_MAIN_MENU="error"
+ 974  		return 1
+ 975  	else
+ 976  		DEBUG "verify_global_hashes: hash mismatch, checking changed files"
+ 977  		CHANGED_FILES=$(grep -v 'OK$' /tmp/hash_output | cut -f1 -d ':' | tee -a /tmp/hash_output_mismatches)
+ 978  		CHANGED_FILES_COUNT=$(wc -l /tmp/hash_output_mismatches | cut -f1 -d ' ')
+ 979  		DEBUG "verify_global_hashes: changed_files_count=$CHANGED_FILES_COUNT"
+ 980  
+ 981  		# if files changed before package manager started, show stern warning
+ 982  		if [ -f "$TMP_PACKAGE_TRIGGER_PRE" ]; then
+ 983  			DEBUG "verify_global_hashes: PRE trigger found"
+ 984  			PRE_CHANGED_FILES=$(grep '^CHANGED_FILES' "$TMP_PACKAGE_TRIGGER_POST" | cut -f 2 -d '=' | tr -d '"')
+ 985  			TEXT="The following files failed the verification process BEFORE package updates ran:\n${PRE_CHANGED_FILES}\n\nCompare against the files $CONFIG_BRAND_NAME has detected have changed:\n${CHANGED_FILES}\n\nThis could indicate a compromise!\n\nWould you like to update your checksums anyway?"
+ 986  
+ 987  		# if files changed after package manager started, probably caused by package manager
+ 988  		elif [ -f "$TMP_PACKAGE_TRIGGER_POST" ]; then
+ 989  			DEBUG "verify_global_hashes: POST trigger found"
+ 990  			LAST_PACKAGE_LIST=$(grep -E "^(Install|Remove|Upgrade|Reinstall):" "$TMP_PACKAGE_TRIGGER_POST")
+ 991  			UPDATE_INITRAMFS_PACKAGE=$(grep '^UPDATE_INITRAMFS_PACKAGE' "$TMP_PACKAGE_TRIGGER_POST" | cut -f 2 -d '=' | tr -d '"')
+ 992  
+ 993  			if [ "$UPDATE_INITRAMFS_PACKAGE" != "" ]; then
+ 994  				TEXT="The following files failed the verification process AFTER package updates ran:\n${CHANGED_FILES}\n\nThis is likely due to package triggers in$UPDATE_INITRAMFS_PACKAGE.\n\nYou will need to update your checksums for all files in /boot.\n\nWould you like to update your checksums now?"
+ 995  			else
+ 996  				TEXT="The following files failed the verification process AFTER package updates ran:\n${CHANGED_FILES}\n\nThis might be due to the following package updates:\n$LAST_PACKAGE_LIST.\n\nYou will need to update your checksums for all files in /boot.\n\nWould you like to update your checksums now?"
+ 997  			fi
+ 998  
+ 999  		else
+1000  			if [ $CHANGED_FILES_COUNT -gt 10 ]; then
+
+--- heads/initrd/etc/gui_functions.sh:1034-1057 ---
+1034  			option=$(cat /tmp/whiptail)
+1035  			DEBUG "verify_global_hashes: user chose '$option'"
+1036  			case "$option" in
+1037  			i)
+1038  				DEBUG "verify_global_hashes: investigating discrepancies"
+1039  				investigate_integrity_discrepancies
+1040  				;;
+1041  			u)
+1042  				DEBUG "verify_global_hashes: updating checksums"
+1043  				if update_checksums; then
+1044  					BG_COLOR_MAIN_MENU="normal"
+1045  					return 0
+1046  				else
+1047  					whiptail_error --title 'ERROR' \
+1048  						--msgbox "Failed to update checksums / sign default config" 0 80
+1049  				fi
+1050  				;;
+1051  			m | *)
+1052  				DEBUG "verify_global_hashes: returning to main menu"
+1053  				BG_COLOR_MAIN_MENU="error"
+1054  				return 1
+1055  				;;
+1056  			esac
+1057  		done
+
+--- heads/initrd/bin/kexec-select-boot.sh:87-102 ---
+  87  verify_rollback_counter() {
+  88  	TRACE_FUNC
+  89  	TPM_COUNTER=$(grep counter $TMP_ROLLBACK_FILE | cut -d- -f2)
+  90  
+  91  	if [ -z "$TPM_COUNTER" ]; then
+  92  		DIE "$TMP_ROLLBACK_FILE: TPM counter not found. Please reset TPM through the Heads menu: Options -> TPM/TOTP/HOTP Options -> Reset the TPM"
+  93  	fi
+  94  
+  95  	read_tpm_counter $TPM_COUNTER >/dev/null 2>&1 ||
+  96  		DIE "Failed to read TPM counter. Please reset TPM through the Heads menu: Options -> TPM/TOTP/HOTP Options -> Reset the TPM"
+  97  
+  98  	sha256sum -c $TMP_ROLLBACK_FILE >/dev/null 2>&1 ||
+  99  		DIE "Invalid TPM counter state. Please reset TPM through the Heads menu: Options -> TPM/TOTP/HOTP Options -> Reset the TPM"
+ 100  
+ 101  	valid_rollback="y"
+ 102  }
+
+--- heads/initrd/bin/kexec-select-boot.sh:383-424 ---
+ 383  parse_option() {
+ 384  	# Parse pipe-delimited boot entry into shell variables.
+ 385  	# Entry format: entry_name|kexectype|field3|field4|field5
+ 386  	#
+ 387  	# Most entries:  name|linux|vmlinuz-path params|initrd initrd-path|append ...
+ 388  	# Xen entries:   name|xen|xen.gz params|module vmlinuz-path kernel-params|module initrd-path
+ 389  	#
+ 390  	# For display purposes, "kernel" is always the Linux kernel path
+ 391  	# (for Xen entries, extracted from field4, not the hypervisor in field3).
+ 392  	name=$(echo $option | cut -d\| -f1)
+ 393  	kexectype=$(echo $option | cut -d\| -f2)
+ 394  	field4=$(echo $option | cut -d\| -f4)
+ 395  
+ 396  	if [ "$kexectype" = "xen" ]; then
+ 397  		# Xen multiboot: hypervisor at field3 (ignored), kernel at field4.
+ 398  		# Extract the vmlinuz path, stripping "module " prefix and kernel params.
+ 399  		kernel=$(echo "$field4" | sed 's/^module //' | cut -d' ' -f1 | sed 's|^/*||')
+ 400  	else
+ 401  		kernel=$(echo $option | cut -d\| -f3 | sed 's/^kernel //')
+ 402  	fi
+ 403  
+ 404  	initrd=""; params=""
+ 405  	case "$field4" in
+ 406  		initrd*) initrd="${field4#initrd }"; params=$(echo $option | cut -d\| -f5 | sed 's/append //' | xargs) ;;
+ 407  		append*) params=$(echo "$field4" | sed 's/^append //' | xargs) ;;
+ 408  		module*)
+ 409  			if [ "$kexectype" = "xen" ]; then
+ 410  				# field5 is the initramfs module path (no params).
+ 411  				initrd=$(echo $option | cut -d\| -f5 | sed 's/^module //')
+ 412  				initrd="${initrd%% *}"
+ 413  				# Kernel params are after the vmlinuz path in field4.
+ 414  				params=$(echo "$field4" | sed 's/^module //' | cut -d' ' -f2- | xargs)
+ 415  			else
+ 416  				# Non-Xen multiboot: field4 is the initramfs path.
+ 417  				initrd="${field4#module }"
+ 418  				initrd="${initrd%% *}"
+ 419  			fi
+ 420  			;;
+ 421  		*) ;;
+ 422  	esac
+ 423  	LOG "parse_option: name='$name' kernel='$kernel' initrd='$initrd' params='${params:0:80}...'"
+ 424  }
+
+--- heads/initrd/bin/kexec-select-boot.sh:795-856 ---
+ 795  while true; do
+ 796  	DEBUG "Step 7: top of boot menu loop"
+ 797  	if [ "$force_boot" = "y" -o "$CONFIG_BASIC" = "y" ]; then
+ 798  		DO_WITH_DEBUG check_config $paramsdir force
+ 799  	else
+ 800  		DO_WITH_DEBUG check_config $paramsdir
+ 801  	fi
+ 802  	TMP_DEFAULT_FILE=$(find /tmp/kexec/kexec_default.*.txt 2>/dev/null | head -1) || true
+ 803  	TMP_MENU_FILE="/tmp/kexec/kexec_menu.txt"
+ 804  	TMP_HASH_FILE="/tmp/kexec/kexec_hashes.txt"
+ 805  	TMP_TREE_FILE="/tmp/kexec/kexec_tree.txt"
+ 806  	TMP_DEFAULT_HASH_FILE="/tmp/kexec/kexec_default_hashes.txt"
+ 807  	TMP_ROLLBACK_FILE="/tmp/kexec/kexec_rollback.txt"
+ 808  	TMP_KEY_DEVICES="/tmp/kexec/kexec_key_devices.txt"
+ 809  	TMP_KEY_LVM="/tmp/kexec/kexec_key_lvm.txt"
+ 810  
+ 811  	# Allow a way for users to ignore warnings and boot into their systems
+ 812  	# even if hashes don't match
+ 813  	if [ "$force_boot" = "y" ]; then
+ 814  		scan_options
+ 815  		if [ "$CONFIG_BASIC" != "y" ]; then
+ 816  			# Remove boot splash and make background red in the event of a forced boot
+ 817  			add="$add vt.default_red=0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff"
+ 818  			remove="$remove splash quiet"
+ 819  		fi
+ 820  		user_select
+ 821  	fi
+ 822  
+ 823  	if [ "$CONFIG_TPM" = "y" ]; then
+ 824  		if [ ! -r "$TMP_KEY_DEVICES" ]; then
+ 825  			# Extend PCR4 as soon as possible
+ 826  			TRACE_FUNC
+ 827  			INFO "TPM: Extending PCR[4] with content of string 'generic' to prevent secret unsealing"
+ 828  			tpmr.sh extend -ix 4 -ic generic ||
+ 829  				DIE "Failed to extend TPM PCR[4]"
+ 830  		fi
+ 831  	fi
+ 832  
+ 833  	if [ "$CONFIG_BASIC" != "y" ]; then
+ 834  		# Optionally enforce device file hashes
+ 835  		if [ -r "$TMP_HASH_FILE" ]; then
+ 836  			valid_global_hash="n"
+ 837  
+ 838  			# verify_global_hashes() is defined in gui_functions.sh (not in
+ 839  			# this script).  The function returns 0 on success (hashes match,
+ 840  			# or user chose to update), and 1 on failure (user returned to
+ 841  			# menu, or whiptail failed).  Use && to set valid_global_hash
+ 842  			# only when the function succeeds.
+ 843  			verify_global_hashes && valid_global_hash="y"
+ 844  
+ 845  			if [ "$valid_global_hash" = "n" ]; then
+ 846  				DIE "Failed to verify global hashes"
+ 847  			fi
+ 848  		fi
+ 849  
+ 850  		if [ "$CONFIG_IGNORE_ROLLBACK" != "y" -a -r "$TMP_ROLLBACK_FILE" ]; then
+ 851  			# in the case of iso boot with a rollback file, do not assume valid
+ 852  			valid_rollback="n"
+ 853  
+ 854  			verify_rollback_counter
+ 855  		fi
+ 856  	fi
+
+--- heads/initrd/bin/kexec-insert-key.sh:44-71 ---
+  44  if [ -e /boot/kexec_lukshdr_hash.txt ] && [ -e /tmp/luksDump.txt ]; then
+  45  	if ! cmp -s /boot/kexec_lukshdr_hash.txt /tmp/luksDump.txt >/dev/null 2>&1; then
+  46  		#LUKS header hash part of detached signed hash digest under boot doesn't match qubes-measure-luks.sh tmp file
+  47  		WARN "Encrypted disk keys have changed since the TPM Disk Unlock Key was sealed. If you did not make this change, the disk may be compromised"
+  48  		exit 1
+  49  	else
+  50  		#LUKS header hash part of detached signed hash digest matches
+  51  		STATUS_OK "Encrypted disk keys have not changed since sealed in TPM Disk Unlock Key"
+  52  	fi
+  53  else
+  54  	WARN "Could not check for tampering of Encrypted disk keys"
+  55  	WARN "Re-seal the TPM Disk Unlock Key by re-selecting your default boot option to enable this check (Options -> Boot Options -> Show OS boot menu)."
+  56  fi
+  57  
+  58  # Attempt to unseal the Disk Unlock Key from the TPM
+  59  # should we give this some number of tries?
+  60  unseal_failed="n"
+  61  if ! kexec-unseal-key.sh "$INITRD_DIR/secret.key"; then
+  62  	unseal_failed="y"
+  63  	WARN "Failed to unseal the TPM LUKS Disk Unlock Key"
+  64  fi
+  65  
+  66  # Override PCR 4 so that user can't read the key
+  67  TRACE_FUNC
+  68  INFO "TPM: Extending PCR[4] with content of string 'generic' to prevent secret unsealing"
+  69  tpmr.sh extend -ix 4 -ic generic ||
+  70  	DIE 'Unable to scramble PCR'
+  71  
+
+--- qubes-doc/user/security-in-qubes/anti-evil-maid.rst:13-19 ---
+  13  ------------
+  14  
+  15  
+  16  The current package requires a TPM 1.2 interface and a working Intel TXT engine. If you cleaned your Intel Management Engine with e.g. `me_cleaner <https://github.com/corna/me_cleaner>`__ while installing `coreboot <https://www.coreboot.org/>`__ then you are out of luck. For now you have to choose between cleaning your BIOS and deploying Anti Evil Maid.
+  17  
+  18  `Discussion <https://groups.google.com/d/msg/qubes-users/sEmZfOZqYXM/j5rHeex1BAAJ>`__
+  19  
+
+--- qubes-antievilmaid/README:16-22 ---
+  16  Requirements and security notes ("before you start")
+  17  ====================================================
+  18  
+  19  * Only TPM version 1.2 is currently supported. It may be possible to
+  20    configure your 2.0 TPM to emulate the 1.2 interface.
+  21  
+  22  * AEM is not compatible with (U)EFI boot. Legacy boot is required.
+
+--- qubes-antievilmaid/README:128-142 ---
+ 128  b) Verify kernel support for TPM:
+ 129  
+ 130  # cat /sys/class/tpm/tpm0/pcrs
+ 131  
+ 132  If you see something like this:
+ 133  
+ 134  PCR-00: 67 DC B4 8C AB 8D C7 9B 28 84 D9 15 69 DE 82 F2 F0 E1 2A D8
+ 135  PCR-01: 11 75 9A 19 E5 BD E8 4E DA 1C 01 EC 53 87 FD 50 18 E1 94 1E
+ 136  PCR-02: 4B 43 98 82 65 04 E9 F4 14 78 26 F9 ED EA 92 91 6D FD AF D5
+ 137  PCR-03: B2 A8 3B 0E BF 2F 83 74 29 9A 5B 2B DF C3 1E A9 55 AD 72 36
+ 138  PCR-04: 93 33 4E 81 A6 9C 80 54 D6 87 C7 FD 76 7C 6F 4C 70 FC C6 73
+ 139  (...)
+ 140  
+ 141  ... then your TPM is supported by your kernel.
+ 142  
+
+--- qubes-antievilmaid/sbin/anti-evil-maid-lib:16-26 ---
+  16  # work with or without plymouth
+  17  
+  18  if command plymouth --ping 2>/dev/null; then
+  19      alias plymouth_active=true
+  20      alias message=plymouth_message
+  21  else
+  22      alias plymouth=:
+  23      alias plymouth_active=false
+  24      alias message=log
+  25  fi
+  26  
+
+--- qubes-antievilmaid/sbin/anti-evil-maid-seal:52-61 ---
+  52  # ensure that all standard PCRs configured to be used have been extended
+  53  
+  54  bad_pcrs=$(listbadpcrs) || true
+  55  if [ -n "$bad_pcrs" ]; then
+  56      message "PCR sanity check failed!"
+  57      message "Bad PCRs:"$'\n'"$bad_pcrs"
+  58      message "See /usr/share/doc/anti-evil-maid/README for details."
+  59      exit 1
+  60  fi
+  61  
+
+--- qubes-antievilmaid/sbin/anti-evil-maid-lib-tpm2:154-160 ---
+ 154  listbadpcrs() {
+ 155      # prints those standard PCRs configured to be used via $SEAL which haven't
+ 156      # been extended, output is empty there are no such PCRs
+ 157      _pcrs=$(printf %s "$SEAL" | grep -Eo '\b1[3789]\b') || true
+ 158      tpm2_pcrread "sha256:${_pcrs//$'\n'/,}" | grep -E ": 0x((00){32}|(FF){32})"
+ 159  }
+ 160  
+
+=== grep -rn 'boot/updates' heads/initrd ===
+rc=1 output=(empty)

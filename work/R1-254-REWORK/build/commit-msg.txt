@@ -1,0 +1,27 @@
+dom0-update: verify packages with the enabled repos' keys only
+
+qubes-receive-updates accepted packages whenever the UpdateVM sent
+them, signed by any key in dom0's RPM database. That includes keys of
+repositories that are not enabled, like the devel and community
+templates keys that fresh R4.3 installs import. Parallel transfers
+also each got their own 90% of the free space.
+
+qubes-dom0-update now writes the keys of the repositories that the
+UpdateVM's dnf uses for the run to /var/lib/qubes/updates/keyring.asc
+before the download, and removes the file once the packages are
+received. qubes-receive-updates refuses packages while that file is
+missing, checks signatures against its keys only, and holds a lock on
+it, so one transfer runs at a time.
+
+The new qubes-export-repo-keys helper picks the keys. It reads dom0's
+repository files with dnf --dump-repo-config, together with the
+options sent to the UpdateVM that select repositories or set the
+release or variables in their gpgkey (--enablerepo, --disablerepo,
+--repo, --releasever, --setopt, --setvar). So a --releasever call,
+like the one qubes-dist-upgrade makes, gets that release's key. The
+other options stay out: --dump-repo-config refuses options of dnf
+commands like --allowerasing.
+
+Related to QubesOS/qubes-issues#11404
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>

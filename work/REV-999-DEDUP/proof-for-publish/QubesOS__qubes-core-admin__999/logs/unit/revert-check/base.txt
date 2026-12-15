@@ -1,0 +1,208 @@
+# run base: main's firewall.py and vm/mix/net.py under the branch's tests
+# $ podman exec -w /w/run -e QUBES_TEST_SKIP_DEP=1 -e PYTHONPATH=test-packages:/opt/qubes-core-qrexec fc41 timeout 600 ./run-tests -q -p no:cacheprovider -rfE qubes/tests/firewall.py qubes/tests/vm/mix/net.py
+losetup: /tmp/tmp.pQAWhHIvdT: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+creating test-packages/qubes.egg-info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+..............x.....x................................F.FFFs............F [ 98%]
+.                                                                        [100%]
+=================================== FAILURES ===================================
+__________________ TC_10_Firewall.test_006_auto_expire_rules ___________________
+
+    def test_006_auto_expire_rules(self):
+        self.vm.app.vmm.offline_mode = False
+        fw = qubes.firewall.Firewall(self.vm, True)
+        rules = [
+            qubes.firewall.Rule(None, action="drop", proto="icmp"),
+            qubes.firewall.Rule(None, action="drop", proto="tcp", dstports=80),
+            qubes.firewall.Rule(
+                None,
+                action="accept",
+                proto="udp",
+                dstports=67,
+                expire=int(datetime.datetime.now().timestamp()) + 5,
+            ),
+            qubes.firewall.Rule(None, action="accept", specialtarget="dns"),
+        ]
+        fw.rules = list(rules)
+        fw.save()
+        self.assertEqual(fw.rules, rules)
+        self.loop.run_until_complete(asyncio.sleep(3))
+        # still old rules should be there
+        self.assertEqual(fw.rules, rules)
+    
+        rules.pop(2)
+        self.loop.run_until_complete(asyncio.sleep(3))
+        # expect new rules
+>       self.assertEqual(fw.rules, rules)
+E       AssertionError: Lists differ: [<qub[33 chars]2a1d5c70>, <qubes.firewall.Rule object at 0x70[103 chars]e50>] != [<qub[33 chars]2a1d56d0>, <qubes.firewall.Rule object at 0x70[55 chars]bd0>]
+E       
+E       First differing element 2:
+E       <qubes.firewall.Rule object at 0x70f12a1d5db0>
+E       <qubes.firewall.Rule object at 0x70f12a1d5bd0>
+E       
+E       First list contains 1 additional elements.
+E       First extra element 3:
+E       <qubes.firewall.Rule object at 0x70f12a1d5e50>
+E       
+E       Diff is 650 characters long. Set self.maxDiff to None to see it.
+
+qubes/tests/firewall.py:603: AssertionError
+________________ TC_10_Firewall.test_008_load_auto_expire_rules ________________
+
+    def test_008_load_auto_expire_rules(self):
+        # saved by a qubesd that stopped before the first rule expired
+        xml_txt = """<firewall version="2">
+            <rules>
+                <rule>
+                    <properties>
+                        <property name="action">accept</property>
+                        <property name="expire">1373300257</property>
+                    </properties>
+                </rule>
+                <rule>
+                    <properties>
+                        <property name="action">drop</property>
+                    </properties>
+                </rule>
+            </rules>
+        </firewall>
+        """
+        with open(os.path.join("/tmp", self.vm.firewall_conf), "w") as f:
+            f.write(xml_txt)
+        self.vm.app.vmm.offline_mode = False
+        rules = [qubes.firewall.Rule(None, action="drop")]
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw = qubes.firewall.Firewall(self.vm, True)
+            self.loop.run_until_complete(asyncio.sleep(0))
+>       fire_event.assert_called_once_with("firewall-changed")
+
+qubes/tests/firewall.py:649: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'fire_event' to be called once. Called 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+_______________ TC_10_Firewall.test_009_clone_auto_expire_rules ________________
+
+    def test_009_clone_auto_expire_rules(self):
+        other = qubes.firewall.Firewall(TestVM(), False)
+        other.rules = [
+            qubes.firewall.Rule(None, action="accept", expire=1373300257),
+            qubes.firewall.Rule(None, action="drop"),
+        ]
+        self.vm.app.vmm.offline_mode = False
+        fw = qubes.firewall.Firewall(self.vm, False)
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw.clone(other)
+            self.loop.run_until_complete(asyncio.sleep(0))
+>       fire_event.assert_called_once_with("firewall-changed")
+
+qubes/tests/firewall.py:664: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'fire_event' to be called once. Called 0 times.
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+________________ TC_10_Firewall.test_010_auto_expire_removed_vm ________________
+
+    def test_010_auto_expire_removed_vm(self):
+        fw = qubes.firewall.Firewall(self.vm, True)
+        self.vm.app.domains.remove(self.vm)
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw._expire_rules()
+>       fire_event.assert_not_called()
+
+qubes/tests/firewall.py:672: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_not_called(self):
+        """assert that the mock was never called.
+        """
+        if self.call_count != 0:
+            msg = ("Expected '%s' to not have been called. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'fire_event' to not have been called. Called 1 times.
+E           Calls: [call('firewall-changed')].
+
+/usr/lib64/python3.13/unittest/mock.py:940: AssertionError
+____________ TC_00_NetVMMixin.test_190_domain_load_firewall_broken _____________
+
+    def test_190_domain_load_firewall_broken(self):
+        vm = self.get_vm()
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch("qubes.config.qubes_base_dir", tmpdir),
+        ):
+            os.makedirs(vm.dir_path)
+            with open(
+                os.path.join(vm.dir_path, vm.firewall_conf),
+                "w",
+                encoding="ascii",
+            ) as conf:
+                conf.write('<firewall version="3"/>')
+>           with self.assertLogs(vm.log, "WARNING"):
+
+qubes/tests/vm/mix/net.py:423: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib64/python3.13/unittest/_log.py:84: in __exit__
+    self._raiseFailure(
+E   AssertionError: no logs of level WARNING or higher triggered on vm.QubesVM.test-inst-test
+=============================== warnings summary ===============================
+qubes/tests/firewall.py:34
+  /w/run/qubes/tests/firewall.py:34: PytestCollectionWarning: cannot collect test class 'TestOption' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestOption(qubes.firewall.RuleChoice):
+
+qubes/tests/firewall.py:40
+  /w/run/qubes/tests/firewall.py:40: PytestCollectionWarning: cannot collect test class 'TestVMM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVMM(object):
+
+qubes/tests/firewall.py:45
+  /w/run/qubes/tests/firewall.py:45: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestApp(object):
+
+qubes/tests/firewall.py:50
+  /w/run/qubes/tests/firewall.py:50: PytestCollectionWarning: cannot collect test class 'TestVM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVM(object):
+
+qubes/tests/firewall.py::TC_00_RuleChoice::test_000_accept_allowed
+  /w/run/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_006_auto_expire_rules - ...
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_008_load_auto_expire_rules
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_009_clone_auto_expire_rules
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_010_auto_expire_removed_vm
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_domain_load_firewall_broken
+5 failed, 65 passed, 1 skipped, 2 xfailed, 5 warnings in 10.99s

@@ -1,0 +1,123 @@
+diff --git a/network/qubes-ipv4.nft b/network/qubes-ipv4.nft
+index 0866c966..510b83cc 100644
+--- a/network/qubes-ipv4.nft
++++ b/network/qubes-ipv4.nft
+@@ -20,11 +20,16 @@ table ip qubes {
+    }
+ 
+    chain forward {
+-      type filter hook forward priority filter; policy accept;
++      type filter hook forward priority filter; policy drop;
+       jump custom-forward
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      # Allow downstream qubes (group 2), shared hotspots (group 3),
++      # and local container/VM bridges.
++      iifgroup { 2, 3 } accept
++      iifgroup 0 meta iifkind "bridge" accept
++      counter
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c0..cf6d5119 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -26,11 +26,16 @@ table ip6 qubes {
+    }
+ 
+    chain forward {
+-      type filter hook forward priority filter; policy accept;
++      type filter hook forward priority filter; policy drop;
+       jump custom-forward
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      # Allow downstream qubes (group 2), shared hotspots (group 3),
++      # and local container/VM bridges.
++      iifgroup { 2, 3 } accept
++      iifgroup 0 meta iifkind "bridge" accept
++      counter
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-nmhook b/network/qubes-nmhook
+index 322b8fde..09273def 100755
+--- a/network/qubes-nmhook
++++ b/network/qubes-nmhook
+@@ -1,10 +1,73 @@
+ #!/bin/sh
+ 
++PATH="$PATH:/usr/sbin:/sbin"
++export PATH
++
+ # Source Qubes library.
+ # shellcheck source=init/functions
+ . /usr/lib/qubes/init/functions
+ 
+-if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
++is_nm_iface_shared() {
++    python3 - "$1" << 'PYEOF'
++import sys
++import dbus
++
++iface = sys.argv[1]
++try:
++    bus = dbus.SystemBus()
++    nm = bus.get_object(
++        "org.freedesktop.NetworkManager",
++        "/org/freedesktop/NetworkManager",
++    )
++    dev_path = nm.GetDeviceByIpIface(
++        iface, dbus_interface="org.freedesktop.NetworkManager"
++    )
++    dev = bus.get_object("org.freedesktop.NetworkManager", dev_path)
++    conn, _ = dev.GetAppliedConnection(
++        0, dbus_interface="org.freedesktop.NetworkManager.Device"
++    )
++except dbus.exceptions.DBusException:
++    sys.exit(1)
++
++for section in ("ipv4", "ipv6"):
++    if conn.get(section, {}).get("method") == "shared":
++        sys.exit(0)
++sys.exit(1)
++PYEOF
++}
++
++iface="${1-}"
++action="${2-}"
++
++case "$iface" in
++    "" | */* | . | ..)
++        ;;
++    *)
++        if [ -r "/sys/class/net/$iface/netdev_group" ]; then
++            read -r cur_group < "/sys/class/net/$iface/netdev_group" || cur_group=
++            case "$action" in
++                up | reapply)
++                    if [ "$cur_group" = "0" ] || [ "$cur_group" = "3" ]; then
++                        if is_nm_iface_shared "$iface"; then
++                            if [ "$cur_group" != "3" ]; then
++                                ip link set dev "$iface" group 3 2>/dev/null || :
++                            fi
++                        elif [ "$cur_group" = "3" ]; then
++                            ip link set dev "$iface" group 0 2>/dev/null || :
++                        fi
++                    fi
++                    ;;
++                down)
++                    if [ "$cur_group" = "3" ]; then
++                        ip link set dev "$iface" group 0 2>/dev/null || :
++                    fi
++                    ;;
++            esac
++        fi
++        ;;
++esac
++
++if [ "$action" = "up" ] || [ "$action" = "vpn-up" ] || [ "$action" = "vpn-down" ] || [ "$action" = "dhcp4-change" ]; then
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+ 
+     # Do not restart updates proxy if DNS hasn't changed

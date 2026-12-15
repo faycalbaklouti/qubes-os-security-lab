@@ -1,0 +1,475 @@
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:08:22Z
+
+################ 11399 qubes-core-qrexec
+qubes-core-qrexec origin HEAD: af105736920a03d5ad1baa4c0406c67578404d20 fetched: 2026-12-14 16:30
+af105736920a03d5ad1baa4c0406c67578404d20
+mm_af105736
+v4.3.14 v4.3.15 
+  806      if (libvchan_send(vchan, untrusted_params, sizeof(*untrusted_params)) != sizeof(*untrusted_params)) {
+  807          LOG(ERROR, "Failed to send MSG_SERVICE_REFUSED to agent");
+  808          exit(1);
+  809      }
+  810  }
+  811  
+  812  /* clean zombies, check for denied service calls */
+  813  static void reap_children(void)
+  814  {
+  815      int status;
+  816      int i;
+  817  
+  818      pid_t pid;
+  819      while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
+  820          for (i = 0; i <= policy_pending_max; i++) {
+  821              if (policy_pending[i].pid == pid) {
+  822                  if (!WIFEXITED(status))
+  823                      continue;
+  824                  status = WEXITSTATUS(status);
+  825                  if (status != 0) {
+  826                      if (policy_pending[i].response_sent != RESPONSE_PENDING) {
+  827                          LOG(ERROR, "qrexec-policy-exec for connection %s exited with code %d, but the response (%s) was already sent",
+  828                                  policy_pending[i].params.ident, status,
+  829                                  policy_pending[i].response_sent == RESPONSE_ALLOW ? "allow" : "deny");
+  830                      } else {
+  831                          policy_pending[i].response_sent = RESPONSE_DENY;
+  832                          send_service_refused(vchan, &policy_pending[i].params);
+  833                      }
+  834                  } else {
+  835                      policy_pending[i].response_sent = RESPONSE_ALLOW;
+  836                  }
+  837                  /* in case of allowed calls, we will do the rest in
+  838                   * MSG_SERVICE_CONNECT from client handler */
+  839                  policy_pending[i].pid = 0;
+  840                  while (policy_pending_max > 0 &&
+  841                          policy_pending[policy_pending_max].pid == 0)
+  842                      policy_pending_max--;
+  843                  break;
+  844              }
+  845          }
+  846      }
+  847      child_exited = 0;
+  848  }
+  849  
+  850  static int find_policy_pending_slot(void) {
+  851      for (int i = 0; i < MAX_CLIENTS; i++) {
+  852          if (policy_pending[i].pid == 0) {
+  853              if (i > policy_pending_max)
+  854                  policy_pending_max = i;
+  855              return i;
+  856          }
+--- same function at v4.3.15:
+601:         * MSG_SERVICE_REFUSED when service process itself exit with non-zero
+798:    hdr.type = MSG_SERVICE_REFUSED;
+802:        LOG(ERROR, "Failed to send MSG_SERVICE_REFUSED hdr to agent");
+807:        LOG(ERROR, "Failed to send MSG_SERVICE_REFUSED to agent");
+813:static void reap_children(void)
+822:                if (!WIFEXITED(status))
+1153:            } while (!WIFEXITED(status));
+1770:            reap_children();
+--- diff of the file v4.3.15..af105736 (stat):
+ daemon/qrexec-daemon.c | 17 +++++------------
+ 1 file changed, 5 insertions(+), 12 deletions(-)
+
+################ 11400 qubes-core-admin
+qubes-core-admin origin HEAD: a9419362d5b9acfb72f855c8037f8d7323180505 fetched: 2026-12-14 17:12
+0843cf914472b296d2d32dc2f5bc734a074ae005
+0843cf914472b296d2d32dc2f5bc734a074ae005 Ben Grande 2024-12-31 Use correct internal exception
+401327a9 Merge remote-tracking branch 'origin/pr/799'
+71b5ab21 Merge remote-tracking branch 'origin/pr/751'
+--- what 0843cf91 changed for the two setters:
+53:+        wants_payload=False,
+73:+        wants_payload=False,
+93:+        wants_payload=False,
+106:+        wants_payload=False,
+127:+        wants_payload=False,
+140:+        wants_payload=False,
+157:+        wants_payload=False,
+171:+        wants_payload=False,
+193:+        wants_payload=False,
+205:+        wants_payload=False,
+225:+        wants_payload=None,
+240:+        wants_payload=None,
+258:+        wants_payload=False,
+271:+        wants_payload=False,
+289:+        wants_payload=False,
+302:+        wants_payload=False,
+320:+        wants_payload=False,
+338:+        wants_payload=False,
+358:+        wants_payload=False,
+380:+        wants_payload=True,
+410:+        wants_payload=False,
+441:+        wants_payload=True,
+493:+        wants_payload=True,
+518:+        wants_payload=False,
+539:+        wants_payload=True,
+562:+        wants_payload=True,
+590:+        wants_payload=True,
+618:+        wants_payload=False,
+636:+        wants_payload=False,
+650:+        wants_payload=False,
+664:+        wants_payload=False,
+678:+        wants_payload=False,
+696:+        wants_payload=False,
+713:+        wants_payload=False,
+732:+        wants_payload=False,
+751:+        wants_payload=False,
+771:+        wants_payload=True,
+855:+        wants_payload=False,
+874:+        wants_payload=False,
+893:+        wants_payload=True,
+--- on origin HEAD:
+2351-    @qubes.api.method(
+2352:        "admin.vm.firewall.Set",
+2353-        wants_arg=False,
+2354-        wants_payload=True,
+2355-        dest_adminvm=False,
+2356-        scope="local",
+2357-        write=True,
+2358-    )
+--
+2727-    @qubes.api.method(
+2728:        "admin.vm.notes.Set",
+2729-        wants_arg=False,
+2730-        wants_payload=True,
+2731-        dest_adminvm=False,
+2732-        scope="local",
+2733-        write=True,
+2734-    )
+--- docstring of qubes.api.method on origin HEAD:
+57-    called using remote management interface.
+58-
+59-    :param str name: qrexec rpc method name
+60:    :param bool dest_adminvm: if :py:obj:`True`, will barf if destination is \
+61:        not AdminVM; If :py:obj:`False`, will barf if destination is AdminVM. \
+62-        If :py:obj:`None`, checks are disabled.
+63:    :param bool wants_arg: if :py:obj:`False`, will barf on non-empty \
+64-        argument; also will not pass argument at all to the method. If \
+65:        :py:obj:`True`, will barf on empty argument. If :py:obj:`None`, \
+66-        checks are disabled.
+67:    :param bool wants_payload: if :py:obj:`False`, will barf on non-empty \
+68-        payload; also will not pass payload at all to the method. If \
+69:        :py:obj:`True`, will barf on empty payload. If :py:obj:`None`, \
+70-        checks are disabled.
+71-    :param iterable endpoints: if specified, method serve multiple API calls
+72-        generated by replacing `{endpoint}` with each value in this iterable
+--- on release4.3 / v4.3.53:
+1804:    @qubes.api.method("admin.vm.firewall.Set", scope="local", write=True)
+1805-    async def vm_firewall_set(self, untrusted_payload):
+1806-        self.enforce(not self.arg)
+1807-        rules = []
+1808-        for untrusted_line in untrusted_payload.decode(
+1809-            "ascii", errors="strict"
+1810-        ).splitlines():
+--
+2135:    @qubes.api.method("admin.vm.notes.Set", scope="local", write=True)
+2136-    async def vm_notes_set(self, untrusted_payload):
+2137-        """Set qube notes"""
+2138-        self.enforce(self.dest.name != "dom0")
+2139-        self.fire_event_for_permission()
+2140-        if len(untrusted_payload) > 256000:
+2141-            raise qubes.exc.ProtocolError(
+
+################ 11401 / 11402 qubes-core-admin-client
+qubes-core-admin-client origin HEAD: 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d fetched: 2026-12-14 17:28
+9bd168a0688eb48ff711a45994b393adcb1d9945
+v4.3.34 v4.3.35 v4.3.36 
+  300      os.close(pty_slave)
+  301      return p, open(pty_master, 'wb+', buffering=0)
+  302  
+  303  def launch_scrypt(action: str, input_name: str, output_name: str,
+  304                    passphrase: str) -> Popen:
+  305      '''
+  306      Launch 'scrypt' process, pass passphrase to it and return
+  307      subprocess.Popen object.
+  308  
+  309      :param action: 'enc' or 'dec'
+  310      :param input_name: input path or '-' for stdin
+  311      :param output_name: output path or '-' for stdout
+  312      :param passphrase: <redacted>
+  313      :return: subprocess.Popen object
+  314      '''
+  315      command_line = ['scrypt', action, '-f', input_name, output_name]
+  316      (p, pty) = launch_proc_with_pty(command_line,
+  317          stdin=subprocess.PIPE if input_name == '-' else None,
+  318          stdout=subprocess.PIPE if output_name == '-' else None,
+  319          stderr=subprocess.PIPE,
+  320          echo=False)
+  321      if action == 'enc':
+  322          prompts = (b'Please enter passphrase: ', b'Please confirm passphrase: ')
+  490      def handle_dir(self, dirname: str) -> None:
+  491          ''' Relocate files in given director when it's already extracted
+  492  
+  493          :param dirname: directory path to handle (relative to backup root),
+  494              without trailing slash
+  495          '''
+  496          assert self.handlers is not None
+  497          for fname, data_func in self.handlers.items():
+  498              if not fname.startswith(dirname + '/'):
+  499                  continue
+  500              if not os.path.exists(fname):
+  501                  # for example firewall.xml
+  502                  continue
+  503              with open(fname, 'rb') as input_file:
+  504                  data_func_kwargs = {}
+  505                  if 'file_size' in inspect.getfullargspec(data_func).kwonlyargs:
+  506                      data_func_kwargs['file_size'] = \
+  507                          os.stat(input_file.fileno()).st_size
+  508                  data_func(input_file, **data_func_kwargs)
+  509              os.unlink(fname)
+  510          shutil.rmtree(dirname)
+  511  
+  512      def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+  513          '''Cleanup running :py:attr:`tar2_process`
+  514  
+  515          :param wait: wait for it termination, otherwise method exit early if
+  516              process is still running
+  517          :param terminate: terminate the process if still running
+  518          '''
+  519          if self.tar2_process is None:
+  520              return
+--- v4.3.36 same spots:
+304:def launch_scrypt(action: str, input_name: str, output_name: str,
+507:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+531:                "ERROR: unable to extract files for %s, tar "
+--- diff restore.py v4.3.36..9bd168a0 (stat):
+ qubesadmin/backup/restore.py | 94 ++++++++++++++++++++++++++++++--------------
+ 1 file changed, 65 insertions(+), 29 deletions(-)
+--- commit that added -f:
+89ee4931fb0275fe750e165e184bba0ed9a5898f
+Marek Marczykowski-Górecki 2019-01-09
+backup: do not fail restore if scrypt anticipate more time needed
+
+For various reasons, decryption may be slower than initial encryption
+(different hardware, different system load etc). Do not fail the restore
+operation if scrypt anticipate it will take considerably more time or
+memory, than while creating the backup (where the scrypt parameters were
+originally set).
+
+Thanks to @jharveyb for the report and suggested solution.
+Fixes QubesOS/qubes-issues#4683
+
+--- how the restore reacts to the worker exit code:
+536:                "ERROR: unable to extract files for %s, tar "
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1449:                "unable to extract the qubes backup. "
+1633:            extract_proc.exitcode)
+1634:        if extract_proc.exitcode != 0:
+1636:                "unable to extract the qubes backup. "
+2064:                'Error extracting data, restored qubes may be incomplete: '
+
+################ 11403 qubes-vmm-xen-stubdom-linux
+qubes-vmm-xen-stubdom-linux origin HEAD: 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8 fetched: 2026-12-14 17:12
+33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+v4.3.0 v4.3.1 v4.3.2 v4.3.3 v4.3.4 v4.3.5 
+    1  From d9bcff1339f75648f8f9d24a0912dc7faaeeb5b5 Mon Sep 17 00:00:00 2001
+    2  From: =?UTF-8?q?Marek=20Marczykowski-G=C3=B3recki?=
+    3   <marmarek@invisiblethingslab.com>
+    4  Date: Mon, 14 Nov 2022 13:40:02 +0100
+    5  Subject: [PATCH 05/21] hw/xen/xen_pt: Save back data only for declared
+    6   registers
+    7  MIME-Version: 1.0
+    8  Content-Type: text/plain; charset=UTF-8
+    9  Content-Transfer-Encoding: 8bit
+   10  
+   11  Call pci_default_write_config() in xen_pt_pci_write_config() only for
+   12  registers that have matching XenPTRegInfo structure, and do that only after
+   13  resolving any custom handlers. This is important for two reasons:
+   14  1. XenPTRegInfo has ro_mask which needs to be enforced - Xen-specific
+   15     hooks do that on their own (especially xen_pt_*_reg_write()).
+   16  2. Not setting value early allows the hooks to see the old value too.
+   17  
+   18  If it would be only about the first point, setting PCIDevice.wmask would
+   19  probably be sufficient, but given the second point, restructure those
+   20  writes.
+   21  
+   22  Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+   23  ---
+   24   hw/xen/xen_pt.c | 22 +++++++++++++++++++++-
+   25   1 file changed, 21 insertions(+), 1 deletion(-)
+   26  
+   27  diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c
+   28  index 36e6f93c3..1c08990bf 100644
+   29  --- a/hw/xen/xen_pt.c
+   30  +++ b/hw/xen/xen_pt.c
+   31  @@ -255,6 +255,7 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   32       uint32_t find_addr = addr;
+   33       XenPTRegInfo *reg = NULL;
+   34       bool wp_flag = false;
+   35  +    uint32_t emul_mask = 0, write_val;
+   36   
+   37       if (xen_pt_pci_config_access_check(d, addr, len)) {
+   38           return;
+   39  @@ -310,7 +311,6 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   40       }
+   41   
+   42       memory_region_transaction_begin();
+   43  -    pci_default_write_config(d, addr, val, len);
+   44   
+   45       /* adjust the read and write value to appropriate CFC-CFF window */
+   46       read_val <<= (addr & 3) << 3;
+   47  @@ -370,6 +370,8 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   48                   return;
+   49               }
+   50   
+   51  +            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+   52  +
+   53               /* calculate next address to find */
+   54               emul_len -= reg->size;
+   55               if (emul_len > 0) {
+   56  @@ -396,6 +398,24 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   57       /* need to shift back before passing them to xen_host_pci_set_block. */
+   58       val >>= (addr & 3) << 3;
+   59   
+   60  +    /* store emulated registers after calling their handlers */
+   61  +    write_val = val;
+   62  +    for (index = 0; index < len; index += emul_len) {
+   63  +        emul_len = 0;
+   64  +        while (emul_mask & 0xff) {
+   65  +            emul_len++;
+   66  +            emul_mask >>= 8;
+   67  +        }
+   68  +        if (emul_len) {
+   69  +            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+   70  +            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
+   71  +        } else {
+   72  +            emul_mask >>= 8;
+   73  +            emul_len = 1;
+   74  +        }
+   75  +        write_val >>= emul_len * 8;
+   76  +    }
+   77  +
+   78       memory_region_transaction_commit();
+   79   
+   80   out:
+--- same line at v4.3.4:
+51:+            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+--- the earlier shift fix:
+f4981953b4ceb64d60a08d85efaa70bd9ff5dcb3
+Yukikoo 2024-03-12
+Fix integer overflow in qemu patch "hw-xen-xen_pt-Save-back-data-only-for-declared-regis"
+Fixes https://github.com/QubesOS/qubes-issues/issues/8631
+Fixes https://github.com/QubesOS/qubes-issues/issues/8783
+Fixes https://github.com/QubesOS/qubes-issues/issues/9003
+
+
+################ 11404 qubes-anaconda / qubes-release
+qubes-anaconda origin HEAD: 388f85b243a922c3f3efd08f9a3c0d64f351eedd fetched: 2026-12-14 15:47
+388f85b243a922c3f3efd08f9a3c0d64f351eedd
+    1  %post
+    2  
+    3  rpm --import /etc/pki/rpm-gpg/*
+    4  
+    5  %end
+qubes-qubes-release qubes-release-configs 
+qubes-qubes-release:
+b2387d6 2023-11-05 Remove old keys
+eb9fde6 2026-07-16 Add devel release key
+f5da609 version 4.4-0.1
+
+ rel     | 2 +-
+RPM-GPG-KEY-fedora-41-primary
+RPM-GPG-KEY-qubes-4.3-primary
+RPM-GPG-KEY-qubes-4.3-templates-community
+RPM-GPG-KEY-qubes-4.3-unstable
+RPM-GPG-KEY-qubes-devel-primary
+RPM-GPG-KEY-qubes-devel-templates-community
+
+################ 11405 qubes-core-agent-windows
+qubes-core-agent-windows origin HEAD: 02d51a15f681ffc9207e2c02d823126c672c105d fetched: 2026-12-14 15:47
+02d51a15f681ffc9207e2c02d823126c672c105d
+  184  
+  185      WindowTimeToUnix(&accessTime, &hdr.atime, &hdr.atime_nsec);
+  186      WindowTimeToUnix(&modificationTime, &hdr.mtime, &hdr.mtime_nsec);
+  187      SetProgressText(NULL, fileName);
+  188  
+  189      if ((fileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+  190      { /* FIXME: symlink */
+  191          FC_COPY_STATUS copyResult;
+  192          LARGE_INTEGER size;
+  193  
+  194          if (!GetFileSizeEx(input, &size))
+  218      {
+  219          hdr.filelen = 0;
+  220          WriteHeaders(&hdr, fileName);
+  221      }
+  222  
+  223      /* TODO */
+  224  #if 0
+  225      if (S_ISLNK(mode))
+  226      {
+  227          char name[st->st_size + 1];
+  228          if (readlink(pwszFilename, name, sizeof(name)) != st->st_size)
+  229              GuiFatal(L"readlink %s", pwszFilename);
+  230          hdr.filelen = st->st_size + 1;
+  231          write_headers(&hdr, pwszFilename);
+  232          if (!WriteWithCrc(1, name, st->st_size + 1))
+  233              exit(1);
+  234      }
+  235  #endif
+  236      CloseHandle(input);
+  237  }
+  238  
+  239  static INT64 GetFileSizeByPath(IN const WCHAR *filePath)
+  240  {
+  241      HANDLE file;
+  242      LARGE_INTEGER fileSize;
+  243  
+  244      file = CreateFile(filePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  245      if (file == INVALID_HANDLE_VALUE)
+  246          FcReportError(GetLastError(), L"Cannot open file '%s': 0x%x", filePath, GetLastError());
+  247  
+  248      if (!GetFileSizeEx(file, &fileSize))
+  249      {
+  250          CloseHandle(file);
+  251          FcReportError(GetLastError(), L"Cannot get file size of '%s'", filePath);
+  252      }
+  253  
+  254      CloseHandle(file);
+  255      LogDebug("%s: %I64d", filePath, fileSize.QuadPart);
+  256      return fileSize.QuadPart;
+  257  }
+  258  
+  259  static INT64 ProcessDirectory(IN const WCHAR *directoryPath, IN BOOL calculateSize)
+  260  {
+  261      WCHAR *currentPath;
+  262      size_t cchCurrentPath, cchSearchPath;
+  263      DWORD attributes;
+  264      WIN32_FIND_DATA findData;
+  265      WCHAR *searchPath;
+  266      HANDLE searchHandle;
+  267      INT64 size = 0;
+  268  
+  269      LogDebug("%s", directoryPath);
+  270      SetProgressText(NULL, directoryPath);
+  271      if ((attributes = GetFileAttributes(directoryPath)) == INVALID_FILE_ATTRIBUTES)
+  272          FcReportError(GetLastError(), L"Cannot get attributes of '%s'", directoryPath);
+  273  
+  274      if (!calculateSize)
+  275          ProcessSingleFile(directoryPath, attributes);
+  276  
+  277      if (!(attributes & FILE_ATTRIBUTE_DIRECTORY))
+  278      {
+  279          if (calculateSize)
+  280              return GetFileSizeByPath(directoryPath);
+  281          else
+  282              return 0;
+  283      }
+  284  
+  285      cchSearchPath = wcslen(directoryPath) + 3;
+  286      searchPath = malloc(sizeof(WCHAR)*cchSearchPath);
+  287  
+  288      if (!searchPath)
+  289      {
+  290          FcReportError(ERROR_OUTOFMEMORY, L"ProcessDirectory(%s) failed", directoryPath);
+  291      }
+  292  
+  293      if (FAILED(StringCchPrintf(searchPath, cchSearchPath, L"%s\\*", directoryPath)))
+  294          FcReportError(ERROR_BAD_PATHNAME, L"ProcessDirectory(%s) failed", directoryPath);
+  295  
+  296      searchHandle = FindFirstFile(searchPath, &findData);
+  297  
+  298      if (searchHandle == INVALID_HANDLE_VALUE)
+  299      {
+  300          DWORD status = GetLastError();
+
+################ 11406 qubes-anaconda dracut hooks

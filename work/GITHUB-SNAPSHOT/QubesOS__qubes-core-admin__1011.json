@@ -1,0 +1,80 @@
+{
+ "__typename": "PullRequest",
+ "number": 1011,
+ "title": "vm/net: refuse two running qubes with one IP on a NetVM [bug:low]",
+ "body": "Prevent two running qubes on the same NetVM from sharing an IP address and overwriting each other's `/qubes-firewall/<ip>/` rules in QubesDB, while keeping `qvm-clone` working on qubes with a manually set IP.\n\n`qvm-clone` creates the destination qube halted and copies `ip` via the Admin API. Rejecting duplicate IPs on halted qubes breaks `qvm-clone`, while letting two qubes share an IP on the same NetVM lets the second replace the first's firewall rules in `sys-firewall`.\n\nHalted qubes may still share an address, while at most one non-halted qube per address may use a given NetVM:\n\n- `on_pre_spawn()` and `attach_network()` refuse to connect when another non-halted qube holds the IPv4/IPv6 address on that NetVM. Active qubes track their live interface address until detach or shutdown (recovered from libvirt XML on `domain-load`) so online `ip` edits keep protecting the live interface.\n- Changing `ip`, `ip6`, `netvm`, or `default_netvm` on a non-halted qube fails on collision (checking auto IPv6 only when enabled on the target NetVM, without leaking qube names in Admin API errors).\n- `reload_firewall_for_vm()` and `set_mapped_ip_info_for_vm()` skip halted duplicates when a running qube owns the address; pre-existing running duplicates fail closed to `drop` until one halts.\n- `ip`/`ip6` use `clone=False` so disposables do not inherit manually set IPs, and new `qid`/`dispid` allocation avoids existing manually set addresses when free IDs exist.\n\n### Tested\n\nUnit tests: 15 new tests in `qubes/tests/vm/mix/net.py` fail on `main` and pass here (and on a `release4.3` backport; 100% diff coverage, `black -l 80`, 0 `pylint` 4.2 messages in touched files, conflict-free with #999/#1000/#1008/#1009/#1010). GitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-admin/-/pipelines/3182392023).\n\nEnd to end on Qubes OS 4.3.2 nested in KVM (Xen 4.19.6), with this commit cherry-picked onto `v4.3.53` (runtime changes identical, see [backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3b7df6851104cfac038f3d70ed2baee8dc825422/proofs/QubesOS__qubes-core-admin__1011/backport-equivalence.txt)) and installed as a `qubes-core-dom0` RPM. A running qube with the manually set IP `10.137.0.250` and the single rule `drop` was cloned with `qvm-clone`, and the clone's firewall was set to `accept`.\n\n| | Stock 4.3.53 | With this PR |\n|---|---|---|\n| Start the clone while the original runs | starts | refused |\n| NetVM rules for `10.137.0.250` | `accept` (the clone's) | `drop` (the original's) |\n| Original qube's pings leaving the NetVM | 3 | 0 |\n| Clone started after the original halts | starts with `accept` | starts with `accept` |\n| Clone + start of qubes with automatic IPs | works | works |\n\n```\n# stock 4.3.53, both qubes running with 10.137.0.250\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=accept\n    PROBE test-a11 -> 10.137.0.23: 0 received, echo requests leaving test-fws: 3\n# with this PR, qubesd journal\n2026-12-12T15:11:40+00:00 dom0 qubesd[104230]: ERROR: vm.test-b11: Start failed: Cannot start qube test-b11: address 10.137.0.250 is already used by another running qube on test-fws\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=drop\n    PROBE test-a11 -> 10.137.0.23: 0 received, echo requests leaving test-fws: 0\n```\n\nThe test harness retried the refused start several times, so the journal has the same refusal more than once ([journal excerpt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3b7df6851104cfac038f3d70ed2baee8dc825422/proofs/QubesOS__qubes-core-admin__1011/logs/qubesd-journal-pr1011-refusal.txt)). Full logs and the package swap record: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3b7df6851104cfac038f3d70ed2baee8dc825422/proofs/QubesOS__qubes-core-admin__1011/README.md). Qube names in the traces are shortened to `test-*`.\n\n<details><summary>Before: stock qubes-core-dom0 4.3.53</summary>\n\n```\n### run stock-pr1011 case 1011  [2026-12-12T15:06:03Z]\nqubes-core-dom0-4.3.53-1.fc41.noarch\nxen-runtime-4.19.6-7.fc41.x86_64\nqubes-core-admin-client-4.3.36-1.fc41.noarch\nxen_version            : 4.19.6\n6.18.64-1.qubes.fc41.x86_64\nf66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  firewall.py\n9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  vm/mix/net.py\n1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  vm/dispvm.py\ne4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  vm/mix/dvmtemplate.py\nbb20fce4b1adfb0b226a775c93276315dddca21534f53fd35485dfc3b064b4f6  app.py\nqubes-core-agent-networking-4.3.48-1.fc44.noarch\nserver ip 10.137.0.23\n\n### A test-a11: manually set IP 10.137.0.250, single rule drop, running  [2026-12-12T15:06:48Z]\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=drop\n      policy = drop\n    PROBE test-a11 -> 10.137.0.23: 0 received, echo requests leaving test-fws: 0\n\n### qvm-clone test-a11 -> test-b11 (copies the manually set IP), set test-b11 firewall to accept  [2026-12-12T15:06:51Z]\nclone rc=0\n    test-b11 ip: 10.137.0.250\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\n\n### start test-b11 while test-a11 is running  [2026-12-12T15:06:55Z]\nstart rc=0\ntest-a11|Running|10.137.0.250\ntest-b11|Running|10.137.0.250\n\n### is test-a11 still firewalled?  [2026-12-12T15:07:39Z]\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=accept\n      policy = drop\n    PROBE test-a11 -> 10.137.0.23: 0 received, echo requests leaving test-fws: 3\n\n### regression: halt test-a11, then test-b11 starts and has accept  [2026-12-12T15:07:45Z]\nstart rc=0\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=accept\n      policy = drop\n    PROBE test-b11 -> 10.137.0.23: 3 received, echo requests leaving test-fws: 3\n\n### regression: normal qube clone+start (auto IP)  [2026-12-12T15:08:41Z]\nboth started\ntest-c11|Running|10.137.0.40\ntest-c11b|Running|10.137.0.41\nTraceback (most recent call last):\nTraceback (most recent call last):\n(qubesd journal tracebacks end)\n\n### end stock-pr1011 1011  [2026-12-12T15:10:40Z]\n```\n\nFull log: [before-stock.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3b7df6851104cfac038f3d70ed2baee8dc825422/proofs/QubesOS__qubes-core-admin__1011/logs/before-stock.txt)\n\n</details>\n\n<details><summary>After: qubes-core-dom0 4.3.53 with this PR (same steps)</summary>\n\n```\n### run pr1011 case 1011  [2026-12-12T15:10:48Z]\nqubes-core-dom0-4.3.53-1.pr1011.fc41.noarch\nxen-runtime-4.19.6-7.fc41.x86_64\nqubes-core-admin-client-4.3.36-1.fc41.noarch\nxen_version            : 4.19.6\n6.18.64-1.qubes.fc41.x86_64\nf66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  firewall.py\n80bb34680e529b1f9c1cf74b18a788ef1d2622267783a9d734866293b594313d  vm/mix/net.py\n1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  vm/dispvm.py\ne4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  vm/mix/dvmtemplate.py\n5eace54fee53b6136866b7ac258782e942640a1f3a2e7e5ed7ed768185890abf  app.py\nqubes-core-agent-networking-4.3.48-1.fc44.noarch\nserver ip 10.137.0.23\n\n### A test-a11: manually set IP 10.137.0.250, single rule drop, running  [2026-12-12T15:11:32Z]\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=drop\n      policy = drop\n    PROBE test-a11 -> 10.137.0.23: 0 received, echo requests leaving test-fws: 0\n\n### qvm-clone test-a11 -> test-b11 (copies the manually set IP), set test-b11 firewall to accept  [2026-12-12T15:11:35Z]\nclone rc=0\n    test-b11 ip: 10.137.0.250\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\n\n### start test-b11 while test-a11 is running  [2026-12-12T15:11:39Z]\nWARN: qvm-start test-b11 failed (try 1)\nWARN: test-b11 qrexec not answering\nstart rc=1\ntest-a11|Running|10.137.0.250\ntest-b11|Halted|10.137.0.250\n\n### is test-a11 still firewalled?  [2026-12-12T15:32:51Z]\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=drop\n      policy = drop\n    PROBE test-a11 -> 10.137.0.23: 0 received, echo requests leaving test-fws: 0\n\n### regression: halt test-a11, then test-b11 starts and has accept  [2026-12-12T15:33:03Z]\nstart rc=0\n    QubesDB in test-fws /qubes-firewall/10.137.0.250/:\n      0000 = action=accept\n      policy = drop\n    PROBE test-b11 -> 10.137.0.23: 3 received, echo requests leaving test-fws: 3\n\n### regression: normal qube clone+start (auto IP)  [2026-12-12T15:34:30Z]\nboth started\ntest-c11|Running|10.137.0.40\ntest-c11b|Running|10.137.0.41\n(qubesd journal tracebacks end)\n\n### end pr1011 1011  [2026-12-12T15:41:22Z]\n```\n\nFull log: [after-pr1011.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3b7df6851104cfac038f3d70ed2baee8dc825422/proofs/QubesOS__qubes-core-admin__1011/logs/after-pr1011.txt)\n\n</details>\n\nFixes QubesOS/qubes-issues#11365\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T19:29:00Z",
+ "updatedAt": "2026-12-12T20:17:53Z",
+ "url": "https://github.com/QubesOS/qubes-core-admin/pull/1011",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T19:42:14Z",
+    "updatedAt": "2026-12-10T19:42:14Z",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1011#issuecomment-7598222372",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1011?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 74.79%. Comparing base ([`e27c86b`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/e27c86b604addabc59b89ebac42cfe50f3fe2908?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`a64b06f`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/a64b06faa969526518283c7f308504b3cb766ddb?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main    #1011      +/-   ##\n==========================================\n+ Coverage   74.19%   74.79%   +0.60%     \n==========================================\n  Files          61       61              \n  Lines       14429    14667     +238     \n==========================================\n+ Hits        10705    10970     +265     \n+ Misses       3724     3697      -27     \n```\n\n| [Flag](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1011/flags?src=pr&el=flags&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | Coverage \u0394 | |\n|---|---|---|\n| [unittests](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1011/flags?src=pr&el=flag&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | `74.79% <100.00%> (+0.60%)` | :arrow_up: |\n\nFlags with carried forward coverage won't be shown. [Click here](https://docs.codecov.io/docs/carryforward-flags?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#carryforward-flags-in-the-pull-request-comment) to find out more.\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1011?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/refuse-running-duplicate-ip",
+ "headRefOid": "a64b06faa969526518283c7f308504b3cb766ddb",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "a64b06faa969526518283c7f308504b3cb766ddb",
+     "messageHeadline": "vm/net: refuse two running qubes with one IP on a NetVM",
+     "message": "vm/net: refuse two running qubes with one IP on a NetVM\n\nNetVM firewall entries in QubesDB are keyed under /qubes-firewall/<ip>/.\nWhen two qubes connected to the same NetVM shared an IP address (for\nexample after cloning a qube with a static ip), starting the second qube\nreplaced the running qube's firewall rules.\n\nAllow halted qubes to share an address so an unmodified qvm-clone keeps\nworking, while preventing two non-halted qubes from sharing an address\non the same NetVM:\n\n- Refuse domain-pre-spawn and attach_network() when another non-halted\n  qube holds the same IPv4 or IPv6 address on that NetVM.\n- Track each active qube's live interface (NetVM qid, IPv4, IPv6) until\n  detach or shutdown (recovering it from libvirt XML on domain-load) so\n  changing ip/ip6 on a running qube or deferring a netvm change on a\n  paused qube keeps its live interface address protected.\n- Refuse ip, ip6, netvm, and default_netvm changes on a non-halted qube\n  when the target address is already active on that NetVM.\n- Skip halted duplicate-IP qubes in reload_firewall_for_vm() and\n  set_mapped_ip_info_for_vm() when a running qube owns the address.\n- Set clone=False on ip and ip6 so disposables do not inherit a\n  template's static address, and avoid static addresses when allocating\n  new qids and dispids if another ID is free.\n\nFixes QubesOS/qubes-issues#11365",
+     "authoredDate": "2026-12-10T19:28:57Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes/app.py",
+    "additions": 27,
+    "deletions": 1
+   },
+   {
+    "path": "qubes/tests/vm/mix/net.py",
+    "additions": 666,
+    "deletions": 0
+   },
+   {
+    "path": "qubes/vm/mix/net.py",
+    "additions": 400,
+    "deletions": 30
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11365"
+   }
+  ]
+ }
+}

@@ -1,0 +1,1 @@
+I read this as a council review task - read `round-11/PROMPT.md` and inspect all referenced artifacts and skills before producing the exact requested review sections. I'll stop when I have verified every detail and delivered only the sections `PROMPT.md` asks for.

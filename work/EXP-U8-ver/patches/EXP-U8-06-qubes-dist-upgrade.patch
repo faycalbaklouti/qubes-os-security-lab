@@ -1,0 +1,49 @@
+diff --git a/scripts/qubes-dist-upgrade-r4.2.sh b/scripts/qubes-dist-upgrade-r4.2.sh
+index 7f3111d..8a78fd9 100755
+--- a/scripts/qubes-dist-upgrade-r4.2.sh
++++ b/scripts/qubes-dist-upgrade-r4.2.sh
+@@ -395,10 +395,8 @@ if [ "$assumeyes" == "1" ] || confirm "-> Launch upgrade process?"; then
+                         exit 1
+                     fi
+                 fi
+-                qvm-run -q "$vm" "rm QubesIncoming/dom0/upgrade-template-standalone.sh" || true
+-                qvm-copy-to-vm "$vm" "$scriptsdir/upgrade-template-standalone.sh"
+                 exit_code=
+-                qvm-run -q -u root -p "$vm" "bash /home/user/QubesIncoming/dom0/upgrade-template-standalone.sh && rm -f /home/user/QubesIncoming/dom0/upgrade-template-standalone.sh" || exit_code=$?
++                qvm-run -q -u root -p "$vm" "tmp=\$(mktemp /run/qubes-dist-upgrade.XXXXXX) && trap 'rm -f \"\$tmp\"' EXIT && cat > \"\$tmp\" && bash \"\$tmp\" </dev/null" < "$scriptsdir/upgrade-template-standalone.sh" || exit_code=$?
+                 qvm-shutdown --wait "$vm"
+                 if [ -n "$exit_code" ]; then
+                     case "$exit_code" in
+diff --git a/scripts/qubes-dist-upgrade-r4.3-minimal-sys.py b/scripts/qubes-dist-upgrade-r4.3-minimal-sys.py
+index b18bae2..be96042 100755
+--- a/scripts/qubes-dist-upgrade-r4.3-minimal-sys.py
++++ b/scripts/qubes-dist-upgrade-r4.3-minimal-sys.py
+@@ -7,6 +7,8 @@ def main():
+     app = qubesadmin.Qubes()
+     for vm in app.domains:
+         for ass in vm.devices["pci"].get_assigned_devices():
++            if not ass.device.interfaces:
++                continue
+             if ass.device.interfaces[0].category == DeviceCategory.PCI_USB:
+                 if vm.features.check_with_template("supported-service.minimal-usbvm"):
+                     print(f"Enabling minimal-usbvm for {vm.name}")
+diff --git a/scripts/qubes-dist-upgrade-r4.3.sh b/scripts/qubes-dist-upgrade-r4.3.sh
+index e8de43a..e390bd1 100755
+--- a/scripts/qubes-dist-upgrade-r4.3.sh
++++ b/scripts/qubes-dist-upgrade-r4.3.sh
+@@ -499,14 +499,12 @@ if [ "$assumeyes" == "1" ] || confirm "-> Launch upgrade process?"; then
+                         exit 1
+                     fi
+                 fi
+-                qvm-run -q "$vm" "rm QubesIncoming/dom0/qubes-dist-upgrade-r4.3-vm.sh" || true
+-                qvm-copy-to-vm "$vm" "$scriptsdir/qubes-dist-upgrade-r4.3-vm.sh"
+                 exit_code=
+                 opt=
+                 if [ "$enable_current_testing" ]; then
+                     opt=--enable-current-testing
+                 fi
+-                qvm-run -q -u root -p "$vm" "user=\$(qubesdb-read /default-user || echo user); path=/home/\$user/QubesIncoming/dom0/qubes-dist-upgrade-r4.3-vm.sh; bash \"\$path\" $opt && rm -f \"\$path\"" || exit_code=$?
++                qvm-run -q -u root -p "$vm" "tmp=\$(mktemp /run/qubes-dist-upgrade.XXXXXX) && trap 'rm -f \"\$tmp\"' EXIT && cat > \"\$tmp\" && bash \"\$tmp\" $opt </dev/null" < "$scriptsdir/qubes-dist-upgrade-r4.3-vm.sh" || exit_code=$?
+                 qvm-shutdown --wait "$vm"
+                 if [ -n "$exit_code" ]; then
+                     case "$exit_code" in

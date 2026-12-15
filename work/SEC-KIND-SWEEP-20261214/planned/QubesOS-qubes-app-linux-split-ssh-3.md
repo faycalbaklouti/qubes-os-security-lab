@@ -1,0 +1,21 @@
+# Planned retitle and security grounds: QubesOS/qubes-app-linux-split-ssh#3
+
+- **Target URL:** https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3
+- **Target ref:** `QubesOS/qubes-app-linux-split-ssh#3`
+- **Old title:** `start-agent: read .ssh-add-option without a -r test [bug:mid]`
+- **New title:** `start-agent: read .ssh-add-option without a -r test [sec:mid]`
+- **Tag change:** `[bug:mid]` -> `[sec:mid]`
+- **Proof permalink:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9b40a2fe1af5542cf8d406b1f098b27d43bb0c4d/proofs/QubesOS__qubes-app-linux-split-ssh__selinux-option-files/README.md
+- **Root cause category:** `R2-folder02-proxy`
+
+## Body insertion (insert only; do not modify any existing or human-quoted sentence)
+
+**Insert as a new paragraph right after:** Paragraph 1 ("On a Fedora-based vault, split-ssh-agent@.service loads keys without the options...")
+
+```markdown
+Security grounds: a compromised client qube allowed to call qubes.SshAgent on a Fedora vault can get SSH signatures without confirmation (-c), past expiry (-t) or for disallowed hosts (-h), bypassing vault key restrictions. Affects opt-in qubes-split-ssh on Fedora vaults with SELinux enforcing. Shown: on Qubes OS 4.3.2 (1.1.0), a client signed with all three restricted keys after boot; this PR refuses them.
+```
+
+## Judge notes
+
+Fixes QubesOS/qubes-issues#11396. 0 comments. Insert paragraph after paragraph 1.

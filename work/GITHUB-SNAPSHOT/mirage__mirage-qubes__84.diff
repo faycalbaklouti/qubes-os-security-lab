@@ -1,0 +1,66 @@
+diff --git a/lib/dB.ml b/lib/dB.ml
+index 49f636e..3f4e427 100644
+--- a/lib/dB.ml
++++ b/lib/dB.ml
+@@ -56,7 +56,7 @@ let recv t =
+     | None -> Fmt.failwith "Invalid message type %d" ty
+     | Some ty -> ty in
+   let path = get_msg_header_path hdr in
+-  let path = String.sub path 0 (String.index path '\x00') in
++  let path = match String.index_opt path '\x00' with Some i -> String.sub path 0 i | None -> path in
+   Lwt.return (ty, path, data)
+ 
+ let values_for_key store key =
+diff --git a/lib/gUI.ml b/lib/gUI.ml
+index d5fd7e1..6bb39ab 100644
+--- a/lib/gUI.ml
++++ b/lib/gUI.ml
+@@ -79,17 +79,9 @@ let decode_MSG_CLOSE buf =
+   Window_close
+ 
+ let decode_CLIPBOARD_DATA buf =
+-  Log.warn (fun f -> f "Event: CLIPBOARD_DATA: %a" Ohex.pp buf);
+-  let len = get_msg_clipboard_data_len buf |> Int32.to_int in
+-  match
+-    Int32.compare (get_msg_clipboard_data_len buf) 0l = -1
+-    || String.length buf + sizeof_msg_clipboard_data <> len with
+-  | true ->
+-    Logs.warn (fun m -> m "Got invalid CLIPBOARD_DATA msg from dom0");
+-    UNIT ()
+-  | false ->
+-    (* TODO expose the window id of the recipient window *)
+-    Clipboard_data (String.sub buf sizeof_msg_clipboard_data len)
++  Log.debug (fun f -> f "Event: CLIPBOARD_DATA (%d bytes)" (String.length buf));
++  (* gui-daemon sends the clipboard bytes right after the message header *)
++  Clipboard_data buf
+ 
+ let int32_of_window (w : window) : int32 = w.no
+ 
+diff --git a/lib/msg_chan.ml b/lib/msg_chan.ml
+index 5f5032e..e5746fe 100644
+--- a/lib/msg_chan.ml
++++ b/lib/msg_chan.ml
+@@ -40,7 +40,9 @@ module Make (F : Formats.FRAMING) = struct
+   let recv t =
+     Lwt_mutex.with_lock t.read_lock (fun () ->
+       read_exactly t F.header_size >>!= fun hdr ->
+-      read_exactly t (F.body_size_from_header hdr) >>!= fun body ->
++      let size = F.body_size_from_header hdr in
++      if size < 0 then fail (Failure (Printf.sprintf "Msg_chan: invalid body size %d" size)) else
++      read_exactly t size >>!= fun body ->
+       return (`Ok (hdr, body))
+     )
+ 
+diff --git a/lib/rExec.ml b/lib/rExec.ml
+index b201f28..675ead4 100644
+--- a/lib/rExec.ml
++++ b/lib/rExec.ml
+@@ -116,7 +116,7 @@ module Flow = struct
+     match i with
+     | Some i ->
+         let retval = String.sub buf 0 i in
+-        flow.stdin_buf <- String.sub flow.stdin_buf i (String.length buf-i);
++        flow.stdin_buf <- String.sub buf (i + 1) (String.length buf - i - 1);
+         Lwt.return (`Ok retval)
+     | None ->
+         read_raw flow >>!= fun buf ->

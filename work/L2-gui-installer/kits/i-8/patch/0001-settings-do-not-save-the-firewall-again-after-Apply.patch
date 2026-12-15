@@ -1,0 +1,82 @@
+From 51bc6fe3c54d4a63934bef37f3167c3a11cac50f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:38:47 +0000
+Subject: [PATCH] settings: do not save the firewall again after Apply
+
+After Apply, the firewall model kept its "changed" flag and the old
+temporary full access deadline. Clicking Apply again or OK later saved
+the firewall once more and started a new "allow full access for N
+minutes" period from that moment, even if the first one had already
+ended.
+
+Remember what was saved, so later saves only write real changes.
+---
+ qubesmanager/firewall.py               | 10 ++++++++--
+ qubesmanager/tests/test_vm_settings.py | 23 +++++++++++++++++++++++
+ 2 files changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/qubesmanager/firewall.py b/qubesmanager/firewall.py
+index 51a8d52..78056d3 100644
+--- a/qubesmanager/firewall.py
++++ b/qubesmanager/firewall.py
+@@ -407,15 +407,21 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+ 
+         conf['rules'].extend(self.children)
+ 
++        expire = 0
+         if temp_full_access and not allow:
++            expire = int(datetime.datetime.now().strftime("%s")) + \
++                temp_full_access_time * 60
+             conf["rules"].append(qubesadmin.firewall.Rule(
+                 None,
+                 action='accept',
+-                expire=int(datetime.datetime.now().strftime("%s")) +
+-                       temp_full_access_time * 60))
++                expire=expire))
+ 
+         if self.fw_changed:
+             self.write_firewall_conf(self.__vm, conf)
++            # the next Apply or OK must not save (and restart) it again
++            self.fw_changed = False
++            self.allow = allow
++            self.temp_full_access_expire_time = expire
+ 
+     def populate_edit_dialog(self, dialog, row):
+         address = self.get_column_string(0, self.children[row])
+diff --git a/qubesmanager/tests/test_vm_settings.py b/qubesmanager/tests/test_vm_settings.py
+index 6a6e317..08bb1b6 100644
+--- a/qubesmanager/tests/test_vm_settings.py
++++ b/qubesmanager/tests/test_vm_settings.py
+@@ -1688,6 +1688,29 @@ def test_306_firewall_unlimit(settings_fixture):
+     assert expected_call in settings_window.qubesapp.actual_calls
+ 
+ 
++@check_errors
++@pytest.mark.parametrize("settings_fixture", ["test-vm-set"], indirect=True)
++@pytest.mark.parametrize("keep_full_access", [True, False])
++def test_306a_firewall_apply_then_ok(settings_fixture, keep_full_access):
++    """OK after Apply must not grant temporary full access again."""
++    settings_window, _, _ = settings_fixture
++    saved = []
++    settings_window.fw_model.write_firewall_conf = lambda vm, conf: saved.append(conf)
++
++    settings_window.temp_full_access.setChecked(True)
++    settings_window.apply()
++    assert len(saved) == 1
++    assert any(rule.expire for rule in saved[0]["rules"])
++
++    settings_window.temp_full_access.setChecked(keep_full_access)
++    settings_window.accept()
++    if keep_full_access:
++        assert len(saved) == 1
++    else:
++        assert len(saved) == 2
++        assert not any(rule.expire for rule in saved[1]["rules"])
++
++
+ @check_errors
+ @mock.patch("subprocess.check_output")
+ def test_306b_firewall_preserve_cli_comment(mock_subprocess, qapp, test_qubes_app):
+-- 
+2.43.0
+

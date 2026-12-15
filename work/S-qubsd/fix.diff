@@ -1,0 +1,52 @@
+commit 86d7cc8bd59dddbb33c7958554bbb4e20e4f5ba1
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date:   Sat Dec 12 09:10:03 2026 +0100
+
+    qb-cmd: read the jail's .Xresources inside the jail
+    
+    The symlink check on the jail's ~/.Xresources runs when the command
+    list is built, but host-root xrdb opened the file only after
+    life_await_xephyr_launch, which polls the jail's own bspc. A jail can
+    swap the file for a symlink in that window and get host files loaded
+    into its Xephyr resource database, where xrdb -query reads them back.
+    
+    Pipe the file through `jexec -l -U $_USER cat` instead, so it is opened
+    as the jail user inside the jail. The host fallback ~/.Xresources is
+    unchanged.
+
+diff --git a/usr/local/libexec/qubsd/qb-cmd b/usr/local/libexec/qubsd/qb-cmd
+index 4c091fa..0e96e9f 100755
+--- a/usr/local/libexec/qubsd/qb-cmd
++++ b/usr/local/libexec/qubsd/qb-cmd
+@@ -179,7 +179,7 @@ _resolve_socket() {
+ }
+ 
+ compose_xresources_modifications() {
+-    local _fn="compose_xresources_modifications" _xresources _q_xres
++    local _fn="compose_xresources_modifications" _xresources _jxres _q_xres
+ 
+     if [ -n "$_DPI" ] ; then
+         case $_DPI in
+@@ -203,13 +203,20 @@ compose_xresources_modifications() {
+     # Reject symlinks inside the jail to prevent host arbitrary file reads; fall back to host's file
+     if [ -z "$_xresources" ] || [ -L "$_xresources" ] || [ ! -f "$_xresources" ] ; then
+         _xresources="$HOME/.Xresources"
++    else
++        _jxres="${_xresources#"$R_MNT"}"
+     fi
+     [ -f "$_xresources" ] && [ ! -L "$_xresources" ] || unset _xresources
+ 
+     # Xresources and DPI go in only now. Always pass -nocpp so jail .Xresources cannot #include host files
++    # Read the jail's file inside the jail; it can be swapped for a symlink before xrdb runs
+     if [ "$_xresources" ] ; then
+-        _q_xres=$(_shquote "$_xresources") || return $(THROW 4 _generic "Invalid Xresources path")
+-        append _CMDS "quiet env DISPLAY=:$_socket xrdb -nocpp -merge $_q_xres"
++        _q_xres=$(_shquote "${_jxres:-$_xresources}") || return $(THROW 4 _generic "Invalid Xresources path")
++        if [ "$_jxres" ] ; then
++            append _CMDS "jexec -l -U '$_USER' '$CELL' cat $_q_xres 2>/dev/null | quiet env DISPLAY=:$_socket xrdb -nocpp -merge"
++        else
++            append _CMDS "quiet env DISPLAY=:$_socket xrdb -nocpp -merge $_q_xres"
++        fi
+     fi
+     [ "$_DPI" ] && append _CMDS "echo 'Xft.dpi: $_DPI' | quiet env DISPLAY=:$_socket xrdb -nocpp -merge"
+     return 0

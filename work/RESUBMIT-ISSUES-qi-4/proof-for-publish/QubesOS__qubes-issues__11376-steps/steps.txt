@@ -1,0 +1,18 @@
+# 1. Create a qube that provides network and a client qube that uses it, and start both
+qvm-create --class AppVM --label red --prop provides_network=True netqube
+qvm-create --class AppVM --label red --prop netvm=netqube client
+#!setup qvm-prefs netqube qrexec_timeout 1800; qvm-prefs client qrexec_timeout 1800
+qvm-start netqube client
+# 2. In netqube, drop the DNS servers it got from its own net qube, set a first DNS server on eth0 and update the DNS rules
+qvm-run -u root -p netqube 'printf "" > /etc/resolv.conf && resolvectl dns eth0 192.0.2.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns'
+# 3. In client, send a packet to port 53 of 10.139.1.1 every 0.5 s for 40 s, all from one UDP socket
+qvm-run -p client "python3 -c 'import socket, time; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [(s.sendto(b\"q\", (\"10.139.1.1\", 53)), time.sleep(0.5)) for i in range(80)]'" &
+# 4. After 5 s, switch netqube to a second DNS server, then show the DNS rules and the tracked connections to port 53 of 10.139.1.1
+sleep 5; qvm-run -u root -p netqube 'resolvectl dns eth0 198.51.100.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53'
+# 5. Remove the DNS server, then show the same again
+sleep 5; qvm-run -u root -p netqube "resolvectl dns eth0 '' && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53"
+#!check qvm-run -u root -p netqube 'rpm -q qubes-core-agent-networking conntrack-tools; resolvectl dns'
+# Afterwards: let the client finish, then stop and remove the two qubes
+sleep 30
+qvm-kill client netqube
+qvm-remove -f client netqube

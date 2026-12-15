@@ -1,0 +1,71 @@
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index 5dc58cba..1fcaed13 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -896,8 +896,9 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+             with self.assertRaises(qubes.exc.QubesVMNotFoundError):
+                 self.loop.run_until_complete(dispvm.start())
+ 
+-        # Calling on_domain_shutdown from inside _domain_stopped_future itself
+-        # must not deadlock, and domain-load cleans up interrupted preloads.
++        # Firing domain-shutdown from inside _domain_stopped_future (handlers
++        # run in their own task) must not deadlock, and domain-load cleans up
++        # interrupted preloads.
+         dispvm2 = self.loop.run_until_complete(
+             qubes.vm.dispvm.DispVM.from_appvm(self.appvm)
+         )
+@@ -906,7 +907,7 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+         ):
+ 
+             async def run_shutdown():
+-                await dispvm2.on_domain_shutdown("domain-shutdown")
++                await dispvm2.fire_event_async("domain-shutdown")
+ 
+             dispvm2._domain_stopped_future = asyncio.ensure_future(
+                 run_shutdown(), loop=self.loop
+@@ -916,7 +917,9 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+                 "kill",
+                 side_effect=qubes.exc.QubesVMNotStartedError(dispvm2),
+             ):
+-                self.loop.run_until_complete(dispvm2.cleanup())
++                self.loop.run_until_complete(
++                    asyncio.wait_for(dispvm2.cleanup(), 10)
++                )
+         self.assertNotIn(dispvm2, self.app.domains)
+ 
+         # Running named disposable cleanup() where kill() succeeds still
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index fefcde14..9c7e37e7 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -689,7 +689,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         """
+         if not self.auto_cleanup:
+             return
+-        await self._delete_domain()
++        # handlers run in their own task while _domain_stopped_future waits
++        # for them, so waiting for that future here would deadlock
++        await self._delete_domain(wait_for_stop=False)
+ 
+     @qubes.events.handler("domain-remove-from-disk")
+     def on_domain_remove_from_disk(self, _event, **_kwargs) -> None:
+@@ -943,14 +945,16 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+             )
+             self.template.remove_preload_from_list([self.name])
+ 
+-    async def _delete_domain(self) -> None:
++    async def _delete_domain(self, wait_for_stop: bool = True) -> None:
+         """
+         Delete the disposable qube.
++
++        :param bool wait_for_stop: wait for pending domain-stopped handling
+         """
+         if (
+-            self._domain_stopped_future is not None
++            wait_for_stop
++            and self._domain_stopped_future is not None
+             and not self._domain_stopped_future.done()
+-            and asyncio.current_task() is not self._domain_stopped_future
+         ):
+             await asyncio.wait([self._domain_stopped_future])
+         self._preload_cleanup()

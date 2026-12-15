@@ -1,0 +1,54 @@
+pre: objects compiled with ASan: 69
+== run pre (libxl_qmp.c sha256 739a16319ea64288)
+test-pre: libxl_qmp.c:1514: qmp_ev_callback_writable: Assertion `!ev->tx_buf' failed.
+  case1_pipelined_cap_neg_before_pollout               -> FAIL (exited=0 code=-1 sig=6)
+[case2] FAIL: forged reply accepted before command sent! cb_called=1 cb_rc=0
+  case2_pipelined_waiting_reply_before_msg_sent        -> FAIL (exited=1 code=21 sig=0)
+  case3_legitimate_qmp_roundtrip_succeeds              -> PASS (exited=1 code=0 sig=0)
+LIBXL_QMP_01_FAILS=2
+exit=1
+patched
+post: objects compiled with ASan: 69
+== run post (libxl_qmp.c sha256 572818b68376d95a)
+libxl: error: libxl_qmp.c:1815:qmp_ev_handle_message: Domain 42:Reply from QEMU to a command not yet sent: {
+    "return": {
+
+    },
+    "id": 2020372737
+}
+
+libxl: error: libxl_qmp.c:1491:qmp_ev_fd_callback: Domain 42:Error happened with the QMP connection to QEMU
+  case1_pipelined_cap_neg_before_pollout               -> PASS (exited=1 code=0 sig=0)
+libxl: error: libxl_qmp.c:1815:qmp_ev_handle_message: Domain 42:Reply from QEMU to a command not yet sent: {
+    "return": {
+        "forged": true
+    },
+    "id": 2020372737
+}
+
+libxl: error: libxl_qmp.c:1491:qmp_ev_fd_callback: Domain 42:Error happened with the QMP connection to QEMU
+  case2_pipelined_waiting_reply_before_msg_sent        -> PASS (exited=1 code=0 sig=0)
+  case3_legitimate_qmp_roundtrip_succeeds              -> PASS (exited=1 code=0 sig=0)
+LIBXL_QMP_01_FAILS=0
+exit=0
+--- /w/harness/qmp/libxl_qmp.c.orig	2026-12-12 08:10:56.593840551 +0000
++++ tools/libs/light/libxl_qmp.c	2026-12-12 08:11:15.888190587 +0000
+@@ -1806,6 +1806,18 @@
+             return ERROR_PROTOCOL_ERROR_QMP;
+         }
+ 
++        /*
++         * QEMU can't have replied to a command which hasn't been fully
++         * sent yet.
++         */
++        if (ev->tx_buf ||
++            (ev->state == qmp_state_waiting_reply && ev->msg)) {
++            LOGD(ERROR, ev->domid,
++                 "Reply from QEMU to a command not yet sent: %s",
++                 JSON(resp));
++            return ERROR_PROTOCOL_ERROR_QMP;
++        }
++
+         switch (ev->state) {
+         case qmp_state_capability_negotiation:
+             if (type != LIBXL__QMP_MESSAGE_TYPE_RETURN) {

@@ -1,0 +1,94 @@
+Excerpt (lines 184-200 and 726-800) of the linked file traces/66-baremetal-open-prs-live-verify-2026-12-12.txt at d99ad3fbd31c:
+
+Not tested: reloading the module, or a reboot with the config in place. We didn't unload `xen_gntalloc` on a live dom0. The admin-override line shows both values passed to `insmod`. The claim that the last value wins comes from kernel parameter parsing and was not observed live.
+
+## 6. Backup verify-only (core-admin-client#545)
+
+The PR targets `main`, which has moved past the installed 4.3.36 client. Five hunks failed against the installed files. The two missing pieces are the `max_size` accounting and the `extract_error` block, which exist only on `main`. We hand-ported the PR's own changed lines and left out that `main`-only context (appendix H). A sorted diff of changed lines against the real PR matches except for the `max_size`/`vms_max_size` context lines. So this run tests that port, not the exact PR head.
+
+The tampered archive keeps `backup-header`, `backup-header.hmac`, `qubes.xml.000.enc` and `vm8/firewall.xml.000.enc`, and drops `vm8/private.img.000.enc`. The VM got a firewall rule so its directory still exists in the archive. If the whole `vm8/` directory is missing, stock already fails with `tar: vm8: Not found in archive`. The two test archives are not published.
+
+```
+stock, honest backup:              qubesadmin.backup: -> Done.   exit code: 0
+stock, missing private volume:     qubesadmin.backup: -> Done.   exit code: 0
+PR,    honest backup:              qubesadmin.backup: -> Done.   exit code: 0
+PR,    missing private volume:     qvm-backup-restore: error: Backup is missing expected files: vm8/private.img   exit code: 1
+PR,    real restore (--rename-conflicting): restored as bmf5bak-1, exit code 0, firewall rule restored,
+       marker sha256 aefb4d80...7c66c4 identical to the original
+```
+
+=== APPENDIX G: backup verify-only (#545): stock and hand-ported PR ===
+
+--- run545-prefix.log ---
+=== run545 prefix 2026-12-12T03:20:43Z python3-qubesadmin-4.3.36-1.fc41.noarch
+269a376779a1ea5544102968a21cd6a1b6b15bef0fd78976d1b927dbb402b40b  /usr/lib/python3.13/site-packages/qubesadmin/backup/__init__.py
+f5ad6d0f8a0b9bd84a57aa9c809d121778f186b9d6f0d27b7ab5ca4a67e101e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py
+3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+ed9e8388e9304507afed9d878afc30b1d5d451a4da2fc968bbfa4a152ec5e127  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+stock: /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+stock: /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+--- qvm-backup-restore --verify-only on honest backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+exit code: 0  elapsed_ms=9307
+--- qvm-backup-restore --verify-only on missing-private-volume backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+exit code: 0  elapsed_ms=7220
+
+--- run545-postfix.log ---
+=== run545 postfix 2026-12-12T03:21:09Z python3-qubesadmin-4.3.36-1.fc41.noarch
+22c61231826787c084e594acc08efe6df0ae47d32edd9eb2d83b9d55ff9b419d  /usr/lib/python3.13/site-packages/qubesadmin/backup/__init__.py
+1a9ac88dfe6b2a422e7875a0dd9b932a5e0c362b166f18604c5a336a13538041  /usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py
+7bc7a9e8dfa9ff38da4fa0f5f91801bdc8f87d86b4125bf9c956e17f3e9670b4  /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py
+3ecaf217606f3e298d133f91aea4a4502443ba80cba0917c295a1eddfbadfa2b  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+9b96337079eb6c0d4c76a716bf1352801929bddbe742803fe326ef87d0f9ab8b  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+bind-mounted: /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
+bind-mounted: /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_backup_restore.py
+--- qvm-backup-restore --verify-only on honest backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qubesadmin.backup: -> Done.
+exit code: 0  elapsed_ms=9298
+--- qvm-backup-restore --verify-only on missing-private-volume backup
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying bmf5bak...
+qubesadmin.backup: Extracting data: 72.5 MiB to restore
+The following VMs are included in the backup:
+---------+-------+----------------+-------+-------+
+    name |  type |       template | netvm | label |
+---------+-------+----------------+-------+-------+
+ bmf5bak | AppVM | fedora-44-xfce |     - |   red |
+qvm-backup-restore: error: Backup is missing expected files: vm8/private.img
+exit code: 1  elapsed_ms=7242
+--- post-fix real restore round trip of the honest backup (--rename-conflicting)
+app: Checking backup content...

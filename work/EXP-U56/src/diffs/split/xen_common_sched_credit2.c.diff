@@ -1,0 +1,144 @@
+diff --git a/xen/common/sched/credit2.c b/xen/common/sched/credit2.c
+index de67ec046b..77475ee363 100644
+--- a/xen/common/sched/credit2.c
++++ b/xen/common/sched/credit2.c
+@@ -1,42 +1,49 @@
+ 
+ /****************************************************************************
+  * (C) 2009 - George Dunlap - Citrix Systems R&D UK, Ltd
+  ****************************************************************************
+  *
+- *        File: common/sched_credit2.c
+  *      Author: George Dunlap
+  *
+  * Description: Credit-based SMP CPU scheduler
+  * Based on an earlier verson by Emmanuel Ackaouy.
+  */
+ 
++#include <xen/errno.h>
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+-#include <xen/sched.h>
+-#include <xen/domain.h>
+-#include <xen/delay.h>
+-#include <xen/event.h>
+-#include <xen/time.h>
+ #include <xen/perfc.h>
++#include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/softirq.h>
+-#include <asm/div64.h>
+-#include <xen/errno.h>
++#include <xen/time.h>
+ #include <xen/trace.h>
+-#include <xen/cpu.h>
+-#include <xen/keyhandler.h>
+-#include <asm/cpufeature.h>
+-#include <asm/processor.h>
++
++#include <asm/div64.h>
+ 
+ #include "private.h"
+ 
+ /* Meant only for helping developers during debugging. */
+ /* #define d2printk printk */
+ #define d2printk(x...)
+ 
++/*
++ * TODO: Abstract this properly, and figure out what Credit2 wants to do with
++ *       the fact that x86_num_siblings doesn't even have the same meaning
++ *       between x86 vendors.
++ */
++static unsigned int cpu_nr_siblings(unsigned int cpu)
++{
++#ifdef CONFIG_X86
++    return cpu_data[cpu].x86_num_siblings;
++#else
++    return 1;
++#endif
++}
+ 
+ /*
+  * Credit2 tracing events ("only" 512 available!). Check
+  * include/public/trace.h for more details.
+  */
+ #define TRC_CSCHED2_TICK             TRC_SCHED_CLASS_EVT(CSCHED2, 1)
+@@ -1473,14 +1480,14 @@ static void runq_insert(struct csched2_unit *svc)
+ static inline void runq_remove(struct csched2_unit *svc)
+ {
+     ASSERT(unit_on_runq(svc));
+     list_del_init(&svc->runq_elem);
+ }
+ 
+-void burn_credits(struct csched2_runqueue_data *rqd, struct csched2_unit *svc,
+-                  s_time_t now);
++static void burn_credits(struct csched2_runqueue_data *rqd,
++                         struct csched2_unit *svc, s_time_t now);
+ 
+ static inline void
+ tickle_cpu(unsigned int cpu, struct csched2_runqueue_data *rqd)
+ {
+     __cpumask_set_cpu(cpu, &rqd->tickled);
+     smt_idle_mask_clear(cpu, &rqd->smt_idle);
+@@ -1852,14 +1859,14 @@ static void reset_credit(int cpu, s_time_t now, struct csched2_unit *snext)
+     ASSERT(snext->credit > 0);
+     SCHED_STAT_CRANK(credit_reset);
+ 
+     /* No need to resort runqueue, as everyone's order should be the same. */
+ }
+ 
+-void burn_credits(struct csched2_runqueue_data *rqd,
+-                  struct csched2_unit *svc, s_time_t now)
++static void burn_credits(struct csched2_runqueue_data *rqd,
++                         struct csched2_unit *svc, s_time_t now)
+ {
+     s_time_t delta;
+ 
+     ASSERT(svc == csched2_unit(curr_on_cpu(sched_unit_master(svc->unit))));
+ 
+     if ( unlikely(is_idle_unit(svc->unit)) )
+@@ -3120,12 +3127,13 @@ csched2_aff_cntl(const struct scheduler *ops, struct sched_unit *unit,
+     if ( cpumask_weight(hard) == 1 )
+         __set_bit(__CSFLAG_pinned, &svc->flags);
+     else
+         __clear_bit(__CSFLAG_pinned, &svc->flags);
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static int cf_check csched2_sys_cntl(
+     const struct scheduler *ops, struct xen_sysctl_scheduler_op *sc)
+ {
+     struct xen_sysctl_credit2_schedule *params = &sc->u.sched_credit2;
+     struct csched2_private *prv = csched2_priv(ops);
+     unsigned long flags;
+@@ -3151,12 +3159,13 @@ static int cf_check csched2_sys_cntl(
+         params->ratelimit_us = prv->ratelimit_us;
+         break;
+     }
+ 
+     return 0;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static void *cf_check
+ csched2_alloc_domdata(const struct scheduler *ops, struct domain *dom)
+ {
+     struct csched2_private *prv = csched2_priv(ops);
+     struct csched2_dom *sdom;
+@@ -4235,13 +4244,15 @@ static const struct scheduler sched_credit2_def = {
+     .sleep          = csched2_unit_sleep,
+     .wake           = csched2_unit_wake,
+     .yield          = csched2_unit_yield,
+ 
+     .adjust         = csched2_dom_cntl,
+     .adjust_affinity= csched2_aff_cntl,
++#ifdef CONFIG_SYSCTL
+     .adjust_global  = csched2_sys_cntl,
++#endif
+ 
+     .pick_resource  = csched2_res_pick,
+     .migrate        = csched2_unit_migrate,
+     .do_schedule    = csched2_schedule,
+     .context_saved  = csched2_context_saved,
+ 

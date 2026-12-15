@@ -1,0 +1,1 @@
+I’ve read the review brief for PR 1019. You need: 0/7 done; the verdict needs evidence from the code and linked maintainer decisions. Now: Read the supplied plan, patch, norms and skills. Next: Check the relevant code in all three checkouts.

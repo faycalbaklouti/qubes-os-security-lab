@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `PROMPT.md` and the referenced artifacts and skills to critique the submission. I'll stop when I deliver the exact review sections requested by `PROMPT.md`.

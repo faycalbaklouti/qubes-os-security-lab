@@ -1,0 +1,17 @@
+kern/xen/cmdline: Fix allocation failure checks
+
+grub_parse_xen_cmdline() checks the param_keys and param_vals arrays
+instead of the elements it has just allocated, so when one of these
+allocations fails, the following grub_strncpy() or assignment writes
+through a NULL pointer. Checking the elements alone is not enough: the
+arrays come from grub_malloc(), so the cleanup loop would then free the
+uninitialized value slot of the entry being built.
+
+In append_word_to_list(), words_count is incremented before the words
+array is grown. If grub_realloc() fails, ps->words is NULL but
+words_count is not 0, and the cleanup loop dereferences NULL.
+
+Check the elements, allocate the arrays with grub_calloc(), and only
+count a word once it has been stored.
+
+Fixes: 587db89af ("kern/xen: Add Xen command line parsing")

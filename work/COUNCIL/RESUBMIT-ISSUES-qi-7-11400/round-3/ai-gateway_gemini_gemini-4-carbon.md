@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md`, load the relevant Qubes quality and council skills, inspect all referenced artifacts, and return a review-only critique following the exact required format. I'll stop when the review verdict and required sections are complete and verified against the artifacts.

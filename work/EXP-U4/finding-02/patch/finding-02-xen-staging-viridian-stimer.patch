@@ -1,0 +1,69 @@
+diff --git a/xen/arch/x86/hvm/viridian/time.c b/xen/arch/x86/hvm/viridian/time.c
+index 65654cf..be904fe 100644
+--- a/xen/arch/x86/hvm/viridian/time.c
++++ b/xen/arch/x86/hvm/viridian/time.c
+@@ -165,6 +165,8 @@ static void start_stimer(struct viridian_stimer *vs)
+ 
+     if ( vs->config.periodic )
+     {
++        uint64_t count = min_t(uint64_t, vs->count, (~0ULL >> 2) / 100);
++
+         /*
+          * The specification says that if the timer is lazy then we
+          * skip over any missed expirations so we can treat this case
+@@ -172,20 +174,18 @@ static void start_stimer(struct viridian_stimer *vs)
+          * just schedule expiration to be 'count' ticks from now.
+          */
+         if ( !vs->started || vs->config.lazy )
+-            expiration = now + vs->count;
++            expiration = now + count;
+         else
+         {
+-            unsigned int missed = 0;
++            uint64_t missed = 0;
+ 
+             /*
+              * The timer is already started, so we're re-scheduling.
+              * Hence advance the timer expiration by one tick.
+              */
+-            expiration = vs->expiration + vs->count;
+-
+-            /* Now check to see if any expirations have been missed */
+-            if ( expiration - now <= 0 )
+-                missed = ((now - expiration) / vs->count) + 1;
++            if ( vs->expiration <= now - (int64_t)count )
++                missed = ((uint64_t)(now - vs->expiration) / count);
++            expiration = vs->expiration + count;
+ 
+             /*
+              * The specification says that if the timer is not lazy then
+@@ -197,20 +197,24 @@ static void start_stimer(struct viridian_stimer *vs)
+              * here is a pure guess.
+              */
+             if ( missed > 3 )
+-                expiration = now + vs->count;
++                expiration = now + count;
+             else if ( missed )
+-                expiration = now + (vs->count / missed);
++                expiration = now + max_t(uint64_t, count / missed, 1);
+         }
+     }
+     else
+     {
+-        expiration = vs->count;
+-        if ( expiration - now <= 0 )
++        uint64_t delta;
++
++        if ( vs->count <= (uint64_t)max_t(int64_t, now, 0) )
+         {
+-            vs->expiration = expiration;
++            vs->expiration = vs->count;
+             stimer_expire(vs);
+             return;
+         }
++        delta = min_t(uint64_t, vs->count - (uint64_t)max_t(int64_t, now, 0),
++                      (~0ULL >> 2) / 100);
++        expiration = now + delta;
+     }
+     ASSERT(expiration - now > 0);
+ 

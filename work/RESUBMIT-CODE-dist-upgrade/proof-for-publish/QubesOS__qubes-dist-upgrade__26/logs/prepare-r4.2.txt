@@ -1,0 +1,82 @@
+## prep date=2026-12-14T17:38:28Z host=dom0 boot_id=4ecfc8f8-788b-4512-a3c2-140fb76ee7bd
+Qubes release 4.2.4 (R4.2)
+6.6.77-1.qubes.fc37.x86_64
+lvm2-2.03.09-6.fc37.x86_64 qubes-core-dom0-4.2.36-1.fc37.noarch qubes-release-4.2-12.fc37.noarch
+## lab transport: Xen console on com1, long qrexec timeouts
+done
+GRUB_CMDLINE_XEN_DEFAULT="console=vga,com1 com1=115200,8n1 dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096"
+default-dvm|AppVM|Halted|fedora-41-xfce|pvh default-mgmt-dvm|AppVM|Halted|fedora-41-xfce|pvh dom0|AdminVM|Running|-|- fedora-41-xfce|TemplateVM|Halted|-|pvh sys-firewall|DispVM|Running|default-dvm|pvh sys-net|AppVM|Running|fedora-41-xfce|hvm sys-usb|DispVM|Running|default-dvm|hvm
+## setup (b) of QSB-078: ephemeral volatile volumes on the default pool
+driver              lvm_thin ephemeral_volatile  True thin_pool           vm-pool volume_group        qubes_dom0
+## setup (a) of QSB-078: a qube on the non-LVM pool next to the LVM pool
+dir_path            /var/lib/qubes driver              file
+create work rc=0
+pool               varlibqubes vid                appvms/work/volatile
+## sys-net builds the volume group qube_netvg and writes it onto /dev/xvdc at every boot
+start sys-net rc=0
+package lvm2 is not installed
+/rw/hdr/build-vg.sh: line 8: pvcreate: command not found
+build rc=127
+dd: failed to open '/rw/hdr/pv.img': No such file or directory
+## work builds the volume group qube_workvg and writes it onto /dev/xvdc at every boot
+start work rc=0
+package lvm2 is not installed
+/rw/hdr/build-vg.sh: line 8: pvcreate: command not found
+build rc=127
+dd: failed to open '/rw/hdr/pv.img': No such file or directory
+start sys-firewall sys-usb rc=0
+## network from sys-firewall: HTTP status 200
+PREP DONE 2026-12-14T17:41:27Z
+## prep2 date=2026-12-14T17:47:18Z host=dom0 boot_id=4ecfc8f8-788b-4512-a3c2-140fb76ee7bd
+950bde5f0b3811ef28f71b8cc4fd526468a64f0f14446966be80d01b81cdccb8  /root/t/vg-qube_netvg.img
+8342ac975581963dce3c80a061c49099f98f1c2fe4d0ef5a2d1e561cec929f2a  /root/t/vg-qube_workvg.img
+## sys-net writes vg-qube_netvg.img onto /dev/xvdc at every boot
+950bde5f0b3811ef28f71b8cc4fd526468a64f0f14446966be80d01b81cdccb8  /rw/hdr/pv.img
+#!/bin/bash
+# The first line is a lab transport setting for sys-net (forwarded traffic is lost with TX scatter-gather on in this lab).
+ethtool -K eth0 sg off 2>/dev/null || true
+swapoff -a 2>/dev/null || true
+dd if=/rw/hdr/pv.img of=/dev/xvdc bs=1M conv=notrunc,fsync oflag=direct status=none && echo "volume group written to xvdc" > /dev/kmsg
+## work writes vg-qube_workvg.img onto /dev/xvdc at every boot
+8342ac975581963dce3c80a061c49099f98f1c2fe4d0ef5a2d1e561cec929f2a  /rw/hdr/pv.img
+#!/bin/bash
+# The first line is a lab transport setting for sys-net (forwarded traffic is lost with TX scatter-gather on in this lab).
+ethtool -K eth0 sg off 2>/dev/null || true
+swapoff -a 2>/dev/null || true
+dd if=/rw/hdr/pv.img of=/dev/xvdc bs=1M conv=notrunc,fsync oflag=direct status=none && echo "volume group written to xvdc" > /dev/kmsg
+## all qubes restarted, as after a boot
+start rc=0
+## network from sys-firewall: HTTP status 200
+## R4.2-PREPARED date=2026-12-14T17:50:46Z host=dom0 boot_id=4ecfc8f8-788b-4512-a3c2-140fb76ee7bd
+Qubes release 4.2.4 (R4.2)
+6.6.77-1.qubes.fc37.x86_64
+qubes-release-4.2-12.fc37.noarch lvm2-2.03.09-6.fc37.x86_64 qubes-core-dom0-4.2.36-1.fc37.noarch package qubes-dist-upgrade is not installed
+## running qubes: dom0 sys-firewall sys-net sys-usb work
+## /etc/lvm/devices
+ls: cannot access '/etc/lvm/devices/': No such file or directory
+cat: /etc/lvm/devices/system.devices: No such file or directory
+## lvm-devices-import units: Failed to get unit file state for lvm-devices-import.path: No such file or directory
+## global_filter set in the LVM config: no
+## effective settings:   Configuration node devices/use_devicesfile not found scan_lvs=0 global_filter=["a|^/dev/disk/by-id/dm-uuid-CRYPT-LUKS[12]-|","a|^/dev/nvme[0-9]+n[0-9]+(p[0-9]+)?$|","a|^/dev/sd[a-z]+[0-9]*$|","a|^/dev/md[0-9]+(p[0-9]+)?$|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-qubes|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-vm|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-.*@crypt$|","a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|","a|^/dev/loop[0-9]+p[0-9]+$|","r|.*|"]
+## what the qubes wrote (their kernel logs)
+sys-net: [   31.100891] volume group written to xvdc
+work: [   28.673352] volume group written to xvdc
+## dom0 block devices of those volumes
+/dev/mapper/qubes_dom0-vm--sys--firewall--volatile@crypt
+/dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt
+/dev/mapper/qubes_dom0-vm--sys--usb--volatile@crypt
+/dev/loop6 /var/lib/qubes/appvms/work/private-cow.img
+/dev/loop7 /var/lib/qubes/appvms/work/volatile.img
+/dev/loop5 /var/lib/qubes/appvms/work/private.img
+## pvs as dom0 uses LVM now
+  PV                                                    VG         PV UUID                               
+  /dev/mapper/luks-885b4913-d70d-49dc-8525-e29fda3865a5 qubes_dom0 T4yurG-AZE7-V79r-yBE9-Nr2B-w9Zi-CH2kHJ
+## vgs as dom0 uses LVM now
+  VG         VG UUID                                #PV #LV
+  qubes_dom0 qiaWqp-28lg-czbp-04ph-ah3i-5FPx-Ewkp4T   1  24
+## pvs with no devices file and an accept-all filter (every PV dom0 could scan)
+  PV                                                    VG          PV UUID                               
+  /dev/loop7                                            qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
+  /dev/mapper/luks-885b4913-d70d-49dc-8525-e29fda3865a5 qubes_dom0  T4yurG-AZE7-V79r-yBE9-Nr2B-w9Zi-CH2kHJ
+  /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt   qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
+PREP2 DONE 2026-12-14T17:50:48Z

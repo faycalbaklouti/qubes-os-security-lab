@@ -1,0 +1,81 @@
+From 52972c6b6c9b97e6248ef9543838d23b567cc944 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:20:44 +0000
+Subject: [PATCH] Allow empty payload in firewall.Set and notes.Set
+
+qvm-firewall fails with "expected payload" when asked to delete the
+last rule of a qube. Cloning a qube with an empty rule list fails too.
+Restoring one from a backup reports a firewall error. Both leave the
+new qube accepting all traffic instead of blocking it.
+"qvm-notes --delete" fails with the same error.
+
+An empty payload is how a client sets an empty rule list or clears
+the notes. Use wants_payload=None, as admin.vm.feature.Set does for a
+value that may be empty.
+
+Fixes: 0843cf91 "Use correct internal exception"
+Fixes QubesOS/qubes-issues#11400
+---
+ qubes/api/admin.py       |  4 ++--
+ qubes/tests/api_admin.py | 19 +++++++++++++++++++
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 30e0c679..90fd5bef 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -2351,7 +2351,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+     @qubes.api.method(
+         "admin.vm.firewall.Set",
+         wants_arg=False,
+-        wants_payload=True,
++        wants_payload=None,
+         dest_adminvm=False,
+         scope="local",
+         write=True,
+@@ -2727,7 +2727,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+     @qubes.api.method(
+         "admin.vm.notes.Set",
+         wants_arg=False,
+-        wants_payload=True,
++        wants_payload=None,
+         dest_adminvm=False,
+         scope="local",
+         write=True,
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 45ba6171..c8eafae3 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -2631,6 +2631,15 @@ updatevm default=True type=vm \n""".format(maxmem=self.app.maxmem)
+             payload.decode()
+         )
+ 
++        # Empty note (qvm-notes --delete)
++        payload = b""
++        self.call_mgmt_func(
++            b"admin.vm.notes.Set",
++            b"test-vm1",
++            payload=payload,
++        )
++        self.app.domains["test-vm1"].set_notes.assert_called_with("")
++
+         # Note with new-line & tab characters
+         payload = b"def python_example_function():\n\tpass"
+         self.call_mgmt_func(
+@@ -4045,6 +4054,16 @@ updatevm default=True type=vm \n""".format(maxmem=self.app.maxmem)
+         self.vm.firewall.save.assert_not_called()
+         self.app.save.assert_not_called()
+ 
++    def test_587_firewall_set_empty(self):
++        self.vm.firewall.save = unittest.mock.Mock()
++        value = self.call_mgmt_func(
++            b"admin.vm.firewall.Set", b"test-vm1", b"", b""
++        )
++        self.assertIsNone(value)
++        self.assertEqual(self.vm.firewall.rules, [])
++        self.assertTrue(self.vm.firewall.save.called)
++        self.assertFalse(self.app.save.called)
++
+     def test_590_firewall_reload(self):
+         self.vm.firewall.save = unittest.mock.Mock()
+         self.app.domains["test-vm1"].fire_event = self.emitter.fire_event

@@ -1,0 +1,1928 @@
+diff --git a/xen/arch/x86/pv/callback.c b/xen/arch/x86/pv/callback.c
+index caec4fb16f..38b819b566 100644
+--- a/xen/arch/x86/pv/callback.c
++++ b/xen/arch/x86/pv/callback.c
+@@ -344,13 +344,13 @@ long do_set_trap_table(XEN_GUEST_HANDLE_PARAM(const_trap_info_t) traps)
+     struct trap_info *dst = curr->arch.pv.trap_ctxt;
+     long rc = 0;
+ 
+     /* If no table is presented then clear the entire virtual IDT. */
+     if ( guest_handle_is_null(traps) )
+     {
+-        memset(dst, 0, X86_NR_VECTORS * sizeof(*dst));
++        memset(dst, 0, X86_IDT_VECTORS * sizeof(*dst));
+         return 0;
+     }
+ 
+     for ( ; ; )
+     {
+         if ( copy_from_guest(&cur, traps, 1) )
+@@ -390,13 +390,13 @@ int compat_set_trap_table(XEN_GUEST_HANDLE(trap_info_compat_t) traps)
+     struct trap_info *dst = curr->arch.pv.trap_ctxt;
+     long rc = 0;
+ 
+     /* If no table is presented then clear the entire virtual IDT. */
+     if ( guest_handle_is_null(traps) )
+     {
+-        memset(dst, 0, X86_NR_VECTORS * sizeof(*dst));
++        memset(dst, 0, X86_IDT_VECTORS * sizeof(*dst));
+         return 0;
+     }
+ 
+     for ( ; ; )
+     {
+         if ( copy_from_guest(&cur, traps, 1) )
+diff --git a/xen/arch/x86/pv/descriptor-tables.c b/xen/arch/x86/pv/descriptor-tables.c
+index 02647a2c50..8a32b9ae5c 100644
+--- a/xen/arch/x86/pv/descriptor-tables.c
++++ b/xen/arch/x86/pv/descriptor-tables.c
+@@ -176,17 +176,14 @@ int compat_set_gdt(
+     return ret;
+ }
+ 
+ int compat_update_descriptor(
+     uint32_t pa_lo, uint32_t pa_hi, uint32_t desc_lo, uint32_t desc_hi)
+ {
+-    seg_desc_t d;
+-
+-    d.raw = ((uint64_t)desc_hi << 32) | desc_lo;
+-
+-    return do_update_descriptor(pa_lo | ((uint64_t)pa_hi << 32), d);
++    return do_update_descriptor(pa_lo | ((uint64_t)pa_hi << 32),
++                                desc_lo | ((uint64_t)desc_hi << 32));
+ }
+ 
+ #endif /* CONFIG_PV32 */
+ 
+ static bool check_descriptor(const struct domain *dom, seg_desc_t *d)
+ {
+@@ -213,13 +210,13 @@ static bool check_descriptor(const struct domain *dom, seg_desc_t *d)
+ 
+             /*
+              * Older PAE Linux guests use segments which are limited to
+              * 0xf6800000. Extend these to allow access to the larger read-only
+              * M2P table available in 32on64 mode.
+              */
+-            base = (b & 0xff000000) | ((b & 0xff) << 16) | (a >> 16);
++            base = (b & 0xff000000U) | ((b & 0xff) << 16) | (a >> 16);
+ 
+             limit = (b & 0xf0000) | (a & 0xffff);
+             limit++; /* We add one because limit is inclusive. */
+ 
+             if ( b & _SEGMENT_G )
+                 limit <<= 12;
+@@ -285,15 +282,16 @@ int validate_segdesc_page(struct page_info *page)
+ 
+     unmap_domain_page(descs);
+ 
+     return i == 512 ? 0 : -EINVAL;
+ }
+ 
+-long do_update_descriptor(uint64_t gaddr, seg_desc_t d)
++long do_update_descriptor(uint64_t gaddr, uint64_t desc)
+ {
+     struct domain *currd = current->domain;
++    seg_desc_t d = { .raw = desc };
+     gfn_t gfn = gaddr_to_gfn(gaddr);
+     mfn_t mfn;
+     seg_desc_t *entry;
+     struct page_info *page;
+     long ret = -EINVAL;
+ 
+diff --git a/xen/arch/x86/pv/dom0_build.c b/xen/arch/x86/pv/dom0_build.c
+index fe326a83ad..ddeb144b06 100644
+--- a/xen/arch/x86/pv/dom0_build.c
++++ b/xen/arch/x86/pv/dom0_build.c
+@@ -11,12 +11,13 @@
+ #include <xen/multiboot.h>
+ #include <xen/pfn.h>
+ #include <xen/sched.h>
+ #include <xen/softirq.h>
+ #include <xen/vga.h>
+ 
++#include <asm/bootinfo.h>
+ #include <asm/bzimage.h>
+ #include <asm/dom0_build.h>
+ #include <asm/guest.h>
+ #include <asm/page.h>
+ #include <asm/pv/mm.h>
+ #include <asm/setup.h>
+@@ -351,36 +352,38 @@ static struct page_info * __init alloc_chunk(struct domain *d,
+         else if ( pg2 )
+             free_domheap_pages(pg2, order);
+     }
+     return page;
+ }
+ 
+-static int __init dom0_construct(struct domain *d,
+-                                 const module_t *image,
+-                                 unsigned long image_headroom,
+-                                 module_t *initrd,
+-                                 const char *cmdline)
++static int __init dom0_construct(const struct boot_domain *bd)
+ {
+-    int i, rc, order, machine;
++    unsigned int i;
++    int rc, order, machine;
+     bool compatible, compat;
+     struct cpu_user_regs *regs;
+     unsigned long pfn, mfn;
+     unsigned long nr_pages;
+     unsigned long nr_pt_pages;
+     unsigned long alloc_spfn;
+     unsigned long alloc_epfn;
+     unsigned long initrd_pfn = -1, initrd_mfn = 0;
+     unsigned long count;
+     struct page_info *page = NULL;
+     unsigned int flush_flags = 0;
+     start_info_t *si;
++    struct domain *d = bd->d;
+     struct vcpu *v = d->vcpu[0];
+-    void *image_base = bootstrap_map(image);
+-    unsigned long image_len = image->mod_end;
+-    void *image_start = image_base + image_headroom;
+-    unsigned long initrd_len = initrd ? initrd->mod_end : 0;
++
++    struct boot_module *image = bd->kernel;
++    struct boot_module *initrd = bd->initrd;
++    void *image_base;
++    unsigned long image_len;
++    void *image_start;
++    unsigned long initrd_len = initrd ? initrd->size : 0;
++
+     l4_pgentry_t *l4tab = NULL, *l4start = NULL;
+     l3_pgentry_t *l3tab = NULL, *l3start = NULL;
+     l2_pgentry_t *l2tab = NULL, *l2start = NULL;
+     l1_pgentry_t *l1tab = NULL, *l1start = NULL;
+ 
+     /*
+@@ -411,12 +414,19 @@ static int __init dom0_construct(struct domain *d,
+ 
+     /* Machine address of next candidate page-table page. */
+     paddr_t mpt_alloc;
+ 
+     printk(XENLOG_INFO "*** Building a PV Dom%d ***\n", d->domain_id);
+ 
++    if ( !image )
++        panic("Missing kernel boot module for %pd construction\n", d);
++
++    image_base = bootstrap_map_bm(image);
++    image_len = image->size;
++    image_start = image_base + image->arch.headroom;
++
+     d->max_pages = ~0U;
+ 
+     if ( (rc = bzimage_parse(image_base, &image_start, &image_len)) != 0 )
+         return rc;
+ 
+     if ( (rc = elf_init(&elf, image_start, image_len)) != 0 )
+@@ -481,20 +491,14 @@ static int __init dom0_construct(struct domain *d,
+     if ( !compatible )
+     {
+         printk("Mismatch between Xen and DOM0 kernel\n");
+         return -EINVAL;
+     }
+ 
+-    if ( parms.elf_notes[XEN_ELFNOTE_SUPPORTED_FEATURES].type != XEN_ENT_NONE )
+-    {
+-        if ( !pv_shim && !test_bit(XENFEAT_dom0, parms.f_supported) )
+-        {
+-            printk("Kernel does not support Dom0 operation\n");
+-            return -EINVAL;
+-        }
+-    }
++    if ( (rc = initdom_check_parms(d, &parms)) != 0 )
++        return rc;
+ 
+     nr_pages = dom0_compute_nr_pages(d, &parms, initrd_len);
+ 
+ #ifdef CONFIG_PV32
+     if ( elf_32bit(&elf) )
+     {
+@@ -508,13 +512,13 @@ static int __init dom0_construct(struct domain *d,
+ 
+             if ( value > __HYPERVISOR_COMPAT_VIRT_START )
+             {
+                 printk("Dom0 expects too high a hypervisor start address\n");
+                 return -ERANGE;
+             }
+-            HYPERVISOR_COMPAT_VIRT_START(d) =
++            d->arch.pv.hv_compat_vstart =
+                 max_t(unsigned int, m2p_compat_vstart, value);
+         }
+ 
+         if ( parms.p2m_base != UNSET_ADDR )
+         {
+             printk(XENLOG_WARNING "P2M table base ignored\n");
+@@ -610,41 +614,53 @@ static int __init dom0_construct(struct domain *d,
+ 
+     if ( initrd_len )
+     {
+         initrd_pfn = vinitrd_start ?
+                      (vinitrd_start - v_start) >> PAGE_SHIFT :
+                      domain_tot_pages(d);
+-        initrd_mfn = mfn = initrd->mod_start;
++        initrd_mfn = paddr_to_pfn(initrd->start);
++        mfn = initrd_mfn;
+         count = PFN_UP(initrd_len);
+-        if ( d->arch.physaddr_bitsize &&
+-             ((mfn + count - 1) >> (d->arch.physaddr_bitsize - PAGE_SHIFT)) )
++
++#ifdef CONFIG_PV32
++        if ( d->arch.pv.physaddr_bitsize &&
++             ((mfn + count - 1) >> (d->arch.pv.physaddr_bitsize - PAGE_SHIFT)) )
+         {
+             order = get_order_from_pages(count);
+             page = alloc_domheap_pages(d, order, MEMF_no_scrub);
+             if ( !page )
+                 panic("Not enough RAM for domain 0 initrd\n");
+             for ( count = -count; order--; )
+                 if ( count & (1UL << order) )
+                 {
+                     free_domheap_pages(page, order);
+                     page += 1UL << order;
+                 }
+-            memcpy(page_to_virt(page), mfn_to_virt(initrd->mod_start),
+-                   initrd_len);
+-            mpt_alloc = (paddr_t)initrd->mod_start << PAGE_SHIFT;
+-            init_domheap_pages(mpt_alloc,
+-                               mpt_alloc + PAGE_ALIGN(initrd_len));
+-            initrd->mod_start = initrd_mfn = mfn_x(page_to_mfn(page));
++            memcpy(page_to_virt(page), __va(initrd->start), initrd_len);
++            /*
++             * The initrd was copied but the initrd variable is reused in the
++             * calculations below. As to not leak the memory used for the
++             * module free at this time.
++             */
++            release_boot_module(initrd);
++            initrd_mfn = mfn_x(page_to_mfn(page));
++            initrd->start = pfn_to_paddr(initrd_mfn);
+         }
+         else
++#endif
+         {
+             while ( count-- )
+                 if ( assign_pages(mfn_to_page(_mfn(mfn++)), 1, d, 0) )
+                     BUG();
++            /*
++             * We have mapped the initrd directly into dom0, and assigned the
++             * pages. Tell the boot_module handling that we've freed it, so the
++             * memory is left alone.
++             */
++            initrd->arch.released = true;
+         }
+-        initrd->mod_end = 0;
+ 
+         iommu_memory_setup(d, "initrd", mfn_to_page(_mfn(initrd_mfn)),
+                            PFN_UP(initrd_len), &flush_flags);
+     }
+ 
+     printk("PHYSICAL MEMORY ARRANGEMENT:\n"
+@@ -652,13 +668,13 @@ static int __init dom0_construct(struct domain *d,
+            pfn_to_paddr(alloc_spfn), pfn_to_paddr(alloc_epfn));
+     if ( domain_tot_pages(d) < nr_pages )
+         printk(" (%lu pages to be allocated)",
+                nr_pages - domain_tot_pages(d));
+     if ( initrd )
+     {
+-        mpt_alloc = (paddr_t)initrd->mod_start << PAGE_SHIFT;
++        mpt_alloc = initrd->start;
+         printk("\n Init. ramdisk: %"PRIpaddr"->%"PRIpaddr,
+                mpt_alloc, mpt_alloc + initrd_len);
+     }
+ 
+     printk("\nVIRTUAL MEMORY ARRANGEMENT:\n");
+     printk(" Loaded kernel: %p->%p\n", _p(vkern_start), _p(vkern_end));
+@@ -825,13 +841,13 @@ static int __init dom0_construct(struct domain *d,
+     if ( rc < 0 )
+     {
+         switch_cr3_cr4(current, current->arch.cr3, read_cr4());
+         printk("Failed to load the kernel binary\n");
+         goto out;
+     }
+-    bootstrap_map(NULL);
++    bootstrap_unmap();
+ 
+     if ( UNSET_ADDR != parms.virt_hypercall )
+     {
+         if ( (parms.virt_hypercall < v_start) ||
+              (parms.virt_hypercall >= v_end) )
+         {
+@@ -840,26 +856,26 @@ static int __init dom0_construct(struct domain *d,
+             return -EINVAL;
+         }
+         init_hypercall_page(d, _p(parms.virt_hypercall));
+     }
+ 
+     /* Free temporary buffers. */
+-    discard_initial_images();
++    free_boot_modules();
+ 
+     /* Set up start info area. */
+     si = (start_info_t *)vstartinfo_start;
+     clear_page(si);
+     si->nr_pages = nr_pages;
+ 
+     si->shared_info = virt_to_maddr(d->shared_info);
+ 
+     if ( !pv_shim )
+         si->flags    = SIF_PRIVILEGED | SIF_INITDOMAIN;
+     if ( !vinitrd_start && initrd_len )
+         si->flags   |= SIF_MOD_START_PFN;
+-    si->flags       |= (xen_processor_pmbits << 8) & SIF_PM_MASK;
++    si->flags       |= MASK_INSR(xen_processor_pmbits, SIF_PM_MASK);
+     si->pt_base      = vpt_start;
+     si->nr_pt_frames = nr_pt_pages;
+     si->mfn_list     = vphysmap_start;
+     snprintf(si->magic, sizeof(si->magic), "xen-3.0-x86_%d%s",
+              elf_64bit(&elf) ? 64 : 32, parms.pae ? "p" : "");
+ 
+@@ -877,13 +893,13 @@ static int __init dom0_construct(struct domain *d,
+     for ( pfn = 0; pfn < count; pfn++ )
+     {
+         mfn = pfn + alloc_spfn;
+         if ( pfn >= initrd_pfn )
+         {
+             if ( pfn < initrd_pfn + PFN_UP(initrd_len) )
+-                mfn = initrd->mod_start + (pfn - initrd_pfn);
++                mfn = paddr_to_pfn(initrd->start) + (pfn - initrd_pfn);
+             else
+                 mfn -= PFN_UP(initrd_len);
+         }
+ #ifndef NDEBUG
+ #define REVERSE_START ((v_end - v_start) >> PAGE_SHIFT)
+         if ( pfn > REVERSE_START && (vinitrd_start || pfn < initrd_pfn) )
+@@ -947,14 +963,14 @@ static int __init dom0_construct(struct domain *d,
+     {
+         si->mod_start = vinitrd_start ?: initrd_pfn;
+         si->mod_len   = initrd_len;
+     }
+ 
+     memset(si->cmd_line, 0, sizeof(si->cmd_line));
+-    if ( cmdline != NULL )
+-        strlcpy((char *)si->cmd_line, cmdline, sizeof(si->cmd_line));
++    if ( bd->cmdline )
++        strlcpy((char *)si->cmd_line, bd->cmdline, sizeof(si->cmd_line));
+ 
+ #ifdef CONFIG_VIDEO
+     if ( !pv_shim && fill_console_start_info((void *)(si + 1)) )
+     {
+         si->console.dom0.info_off  = sizeof(struct start_info);
+         si->console.dom0.info_size = sizeof(struct dom0_vga_console_info);
+@@ -986,20 +1002,22 @@ static int __init dom0_construct(struct domain *d,
+      *       CS:rIP = FLAT_KERNEL_CS:start_pc
+      *       SS:rSP = FLAT_KERNEL_SS:start_stack
+      *          rSI = start_info
+      *  [rAX,rBX,rCX,rDX,rDI,rBP,R8-R15 are zero]
+      */
+     regs = &v->arch.user_regs;
+-    regs->ds = regs->es = regs->fs = regs->gs =
+-               (compat ? FLAT_COMPAT_KERNEL_DS : FLAT_KERNEL_DS);
++    v->arch.pv.ds = (compat ? FLAT_COMPAT_KERNEL_DS : FLAT_KERNEL_DS);
++    v->arch.pv.es = (compat ? FLAT_COMPAT_KERNEL_DS : FLAT_KERNEL_DS);
++    v->arch.pv.fs = (compat ? FLAT_COMPAT_KERNEL_DS : FLAT_KERNEL_DS);
++    v->arch.pv.gs = (compat ? FLAT_COMPAT_KERNEL_DS : FLAT_KERNEL_DS);
+     regs->ss = (compat ? FLAT_COMPAT_KERNEL_SS : FLAT_KERNEL_SS);
+     regs->cs = (compat ? FLAT_COMPAT_KERNEL_CS : FLAT_KERNEL_CS);
+     regs->rip = parms.virt_entry;
+     regs->rsp = vstack_end;
+     regs->rsi = vstartinfo_start;
+-    regs->eflags = X86_EFLAGS_IF;
++    regs->eflags = X86_EFLAGS_IF | X86_EFLAGS_MBS;
+ 
+     /*
+      * We don't call arch_set_info_guest(), so some initialisation needs doing
+      * by hand:
+      *  - Reset the GDT to reference zero_page
+      */
+@@ -1044,37 +1062,38 @@ out:
+     if ( elf_check_broken(&elf) )
+         printk("%pd kernel: broken ELF: %s\n", d, elf_check_broken(&elf));
+ 
+     return rc;
+ }
+ 
+-int __init dom0_construct_pv(struct domain *d,
+-                             const module_t *image,
+-                             unsigned long image_headroom,
+-                             module_t *initrd,
+-                             const char *cmdline)
++int __init dom0_construct_pv(const struct boot_domain *bd)
+ {
++    unsigned long cr4 = read_cr4();
+     int rc;
+ 
+     /*
+      * Clear SMAP in CR4 to allow user-accesses in construct_dom0().  This
+-     * prevents us needing to rewrite construct_dom0() in terms of
++     * prevents us needing to write construct_dom0() in terms of
+      * copy_{to,from}_user().
+      */
+-    if ( boot_cpu_has(X86_FEATURE_XEN_SMAP) )
++    if ( cr4 & X86_CR4_SMAP )
+     {
+-        cr4_pv32_mask &= ~X86_CR4_SMAP;
+-        write_cr4(read_cr4() & ~X86_CR4_SMAP);
++        if ( IS_ENABLED(CONFIG_PV32) )
++            cr4_pv32_mask &= ~X86_CR4_SMAP;
++
++        write_cr4(cr4 & ~X86_CR4_SMAP);
+     }
+ 
+-    rc = dom0_construct(d, image, image_headroom, initrd, cmdline);
++    rc = dom0_construct(bd);
+ 
+-    if ( boot_cpu_has(X86_FEATURE_XEN_SMAP) )
++    if ( cr4 & X86_CR4_SMAP )
+     {
+-        write_cr4(read_cr4() | X86_CR4_SMAP);
+-        cr4_pv32_mask |= X86_CR4_SMAP;
++        write_cr4(cr4);
++
++        if ( IS_ENABLED(CONFIG_PV32) )
++            cr4_pv32_mask |= X86_CR4_SMAP;
+     }
+ 
+     return rc;
+ }
+ 
+ /*
+diff --git a/xen/arch/x86/pv/domain.c b/xen/arch/x86/pv/domain.c
+index 6d037075d6..0c42ae58aa 100644
+--- a/xen/arch/x86/pv/domain.c
++++ b/xen/arch/x86/pv/domain.c
+@@ -9,19 +9,22 @@
+ #include <xen/lib.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
+ 
+ #include <asm/cpu-policy.h>
+ #include <asm/cpufeature.h>
++#include <asm/fsgsbase.h>
+ #include <asm/invpcid.h>
+-#include <asm/spec_ctrl.h>
+ #include <asm/pv/domain.h>
+ #include <asm/shadow.h>
++#include <asm/spec_ctrl.h>
++#include <asm/traps.h>
+ 
+ #ifdef CONFIG_PV32
+ int8_t __read_mostly opt_pv32 = -1;
++unsigned long __ro_after_init cr4_pv32_mask;
+ #endif
+ 
+ static int __init cf_check parse_pv(const char *s)
+ {
+     const char *ss;
+     int val, rc = 0;
+@@ -169,13 +172,13 @@ static int8_t __read_mostly opt_global_pages = -1;
+ boolean_runtime_param("global-pages", opt_global_pages);
+ 
+ static int __init cf_check pge_init(void)
+ {
+     if ( opt_global_pages == -1 )
+         opt_global_pages = !cpu_has_hypervisor ||
+-                           !(boot_cpu_data.x86_vendor &
++                           !(boot_cpu_data.vendor &
+                              (X86_VENDOR_AMD | X86_VENDOR_HYGON));
+ 
+     return 0;
+ }
+ __initcall(pge_init);
+ 
+@@ -277,13 +280,19 @@ int switch_compat(struct domain *d)
+     {
+         if ( (rc = setup_compat_arg_xlat(v)) ||
+              (rc = setup_compat_l4(v)) )
+             goto undo_and_fail;
+     }
+ 
+-    domain_set_alloc_bitsize(d);
++    d->arch.pv.hv_compat_vstart = __HYPERVISOR_COMPAT_VIRT_START;
++
++    if ( MACH2PHYS_COMPAT_NR_ENTRIES(d) < max_page )
++        d->arch.pv.physaddr_bitsize =
++            /* 2^n entries can be contained in guest's p2m mapping space */
++            fls(MACH2PHYS_COMPAT_NR_ENTRIES(d)) - 1 + PAGE_SHIFT;
++
+     recalculate_cpuid_policy(d);
+ 
+     d->arch.x87_fip_width = 4;
+ 
+     d->arch.pv.xpti = false;
+     d->arch.pv.pcid = false;
+@@ -336,15 +345,15 @@ int pv_vcpu_initialise(struct vcpu *v)
+     ASSERT(!is_idle_domain(d));
+ 
+     rc = pv_create_gdt_ldt_l1tab(v);
+     if ( rc )
+         return rc;
+ 
+-    BUILD_BUG_ON(X86_NR_VECTORS * sizeof(*v->arch.pv.trap_ctxt) >
++    BUILD_BUG_ON(X86_IDT_VECTORS * sizeof(*v->arch.pv.trap_ctxt) >
+                  PAGE_SIZE);
+-    v->arch.pv.trap_ctxt = xzalloc_array(struct trap_info, X86_NR_VECTORS);
++    v->arch.pv.trap_ctxt = xzalloc_array(struct trap_info, X86_IDT_VECTORS);
+     if ( !v->arch.pv.trap_ctxt )
+     {
+         rc = -ENOMEM;
+         goto done;
+     }
+ 
+@@ -400,22 +409,14 @@ int pv_domain_initialise(struct domain *d)
+     clear_page(d->arch.pv.gdt_ldt_l1tab);
+ 
+     if ( levelling_caps & ~LCAP_faulting &&
+          (d->arch.pv.cpuidmasks = xmemdup(&cpuidmask_defaults)) == NULL )
+         goto fail;
+ 
+-    rc = create_perdomain_mapping(d, GDT_LDT_VIRT_START,
+-                                  GDT_LDT_MBYTES << (20 - PAGE_SHIFT),
+-                                  NULL, NULL);
+-    if ( rc )
+-        goto fail;
+-
+     d->arch.ctxt_switch = &pv_csw;
+ 
+-    d->arch.pv.xpti = is_hardware_domain(d) ? opt_xpti_hwdom : opt_xpti_domu;
+-
+     if ( !is_pv_32bit_domain(d) && use_invpcid && cpu_has_pcid )
+         switch ( ACCESS_ONCE(opt_pcid) )
+         {
+         case PCID_OFF:
+             break;
+ 
+@@ -520,17 +521,34 @@ void toggle_guest_mode(struct vcpu *v)
+ 
+     /*
+      * Update the cached value of the GS base about to become inactive, as a
+      * subsequent context switch won't bother re-reading it.
+      */
+     gs_base = read_gs_base();
++
++    /*
++     * In FRED mode, not only are the two GSes the other way around (i.e. we
++     * want to read GS_SHADOW here), the SWAPGS instruction is disallowed so
++     * we have to emulate it.
++     */
++    if ( opt_fred )
++    {
++        unsigned long gs_shadow = rdmsr(MSR_SHADOW_GS_BASE);
++
++        wrmsrns(MSR_SHADOW_GS_BASE, gs_base);
++        write_gs_base(gs_shadow);
++
++        gs_base = gs_shadow;
++    }
++    else
++        asm volatile ( "swapgs" );
++
+     if ( v->arch.flags & TF_kernel_mode )
+         v->arch.pv.gs_base_kernel = gs_base;
+     else
+         v->arch.pv.gs_base_user = gs_base;
+-    asm volatile ( "swapgs" );
+ 
+     _toggle_guest_pt(v);
+ 
+     if ( d->arch.pv.xpti )
+     {
+         struct cpu_info *cpu_info = get_cpu_info();
+diff --git a/xen/arch/x86/pv/emul-gate-op.c b/xen/arch/x86/pv/emul-gate-op.c
+index dcac0a0401..05262a983a 100644
+--- a/xen/arch/x86/pv/emul-gate-op.c
++++ b/xen/arch/x86/pv/emul-gate-op.c
+@@ -6,12 +6,14 @@
+  *
+  * Modifications to Linux original are copyright (c) 2002-2004, K A Fraser
+  */
+ 
+ #include <xen/err.h>
+ 
++#include <asm/pv/traps.h>
++
+ #include "emulate.h"
+ 
+ static int read_gate_descriptor(unsigned int gate_sel,
+                                 const struct vcpu *v,
+                                 unsigned int *sel,
+                                 unsigned long *off,
+@@ -29,13 +31,13 @@ static int read_gate_descriptor(unsigned int gate_sel,
+           (gate_sel & 4 ? v->arch.pv.ldt_ents
+                         : v->arch.pv.gdt_ents)) ||
+          get_unsafe(desc, pdesc) )
+         return 0;
+ 
+     *sel = (desc.a >> 16) & 0x0000fffc;
+-    *off = (desc.a & 0x0000ffff) | (desc.b & 0xffff0000);
++    *off = (desc.a & 0x0000ffff) | (desc.b & 0xffff0000U);
+     *ar = desc.b & 0x0000ffff;
+ 
+     /*
+      * check_descriptor() clears the DPL field and stores the
+      * guest requested DPL in the selector's RPL field.
+      */
+@@ -281,18 +283,19 @@ void pv_emulate_gate_op(struct cpu_user_regs *regs)
+         return;
+     }
+ 
+     if ( !jump )
+     {
+         unsigned int ss, esp, *stkp;
+-        int rc;
++        uint32_t value;
+ #define push(item) do \
+         { \
++            value = (item); \
+             --stkp; \
+             esp -= 4; \
+-            rc = __put_guest(item, stkp); \
++            rc = __copy_to_guest_pv(stkp, &value, sizeof(value)); \
+             if ( rc ) \
+             { \
+                 pv_inject_page_fault(PFEC_write_access, \
+                                      (unsigned long)(stkp + 1) - rc); \
+                 return; \
+             } \
+@@ -354,13 +357,13 @@ void pv_emulate_gate_op(struct cpu_user_regs *regs)
+                 }
+                 do
+                 {
+                     unsigned int parm;
+ 
+                     --ustkp;
+-                    rc = __get_guest(parm, ustkp);
++                    rc = __copy_from_guest_pv(&parm, ustkp, sizeof(parm));
+                     if ( rc )
+                     {
+                         pv_inject_page_fault(0, (unsigned long)(ustkp + 1) - rc);
+                         return;
+                     }
+                     push(parm);
+diff --git a/xen/arch/x86/pv/emul-inv-op.c b/xen/arch/x86/pv/emul-inv-op.c
+index 314ebd01cb..23d2928b00 100644
+--- a/xen/arch/x86/pv/emul-inv-op.c
++++ b/xen/arch/x86/pv/emul-inv-op.c
+@@ -5,12 +5,13 @@
+  * Emulate invalid op for PV guests
+  *
+  * Modifications to Linux original are copyright (c) 2002-2004, K A Fraser
+  */
+ 
+ #include <asm/pv/trace.h>
++#include <asm/pv/traps.h>
+ 
+ #include "emulate.h"
+ 
+ static int emulate_forced_invalid_op(struct cpu_user_regs *regs)
+ {
+     char sig[5], instr[2];
+@@ -23,13 +24,13 @@ static int emulate_forced_invalid_op(struct cpu_user_regs *regs)
+     /* Check for forced emulation signature: ud2 ; .ascii "xen". */
+     if ( (rc = copy_from_guest_pv(sig, (char __user *)eip, sizeof(sig))) != 0 )
+     {
+         pv_inject_page_fault(0, eip + sizeof(sig) - rc);
+         return EXCRET_fault_fixed;
+     }
+-    if ( memcmp(sig, "\xf\xbxen", sizeof(sig)) )
++    if ( memcmp(sig, "\xf\xb" "xen", sizeof(sig)) )
+         return 0;
+     eip += sizeof(sig);
+ 
+     /* We only emulate CPUID. */
+     if ( (rc = copy_from_guest_pv(instr, (char __user *)eip,
+                                   sizeof(instr))) != 0 )
+diff --git a/xen/arch/x86/pv/emul-priv-op.c b/xen/arch/x86/pv/emul-priv-op.c
+index af805d5efd..1a3e3012e2 100644
+--- a/xen/arch/x86/pv/emul-priv-op.c
++++ b/xen/arch/x86/pv/emul-priv-op.c
+@@ -14,17 +14,21 @@
+ #include <xen/hypercall.h>
+ #include <xen/iocap.h>
+ 
+ #include <asm/amd.h>
+ #include <asm/debugreg.h>
+ #include <asm/endbr.h>
++#include <asm/fsgsbase.h>
+ #include <asm/hpet.h>
+ #include <asm/mc146818rtc.h>
+ #include <asm/pv/domain.h>
+ #include <asm/pv/trace.h>
++#include <asm/pv/traps.h>
+ #include <asm/shared.h>
++#include <asm/stubs.h>
++#include <asm/traps.h>
+ 
+ #include <xsm/xsm.h>
+ 
+ #include "../x86_64/mmconfig.h"
+ #include "emulate.h"
+ #include "mm.h"
+@@ -36,16 +40,16 @@ struct priv_op_ctxt {
+     } cs;
+     char *io_emul_stub;
+     unsigned int bpmatch;
+ };
+ 
+ /* I/O emulation helpers.  Use non-standard calling conventions. */
+-void nocall load_guest_gprs(struct cpu_user_regs *);
++void nocall load_guest_gprs(struct cpu_user_regs *regs);
+ void nocall save_guest_gprs(void);
+ 
+-typedef void io_emul_stub_t(struct cpu_user_regs *);
++typedef void io_emul_stub_t(struct cpu_user_regs *regs);
+ 
+ static io_emul_stub_t *io_emul_stub_setup(struct priv_op_ctxt *ctxt, u8 opcode,
+                                           unsigned int port, unsigned int bytes)
+ {
+     /*
+      * Construct a stub for IN/OUT emulation.
+@@ -240,18 +244,18 @@ static bool pci_cfg_ok(struct domain *currd, unsigned int start,
+         if ( ro_map && test_bit(machine_bdf, ro_map) )
+             return false;
+     }
+     start |= CF8_ADDR_LO(currd->arch.pci_cf8);
+     /* AMD extended configuration space access? */
+     if ( CF8_ADDR_HI(currd->arch.pci_cf8) &&
+-         boot_cpu_data.x86_vendor == X86_VENDOR_AMD &&
+-         boot_cpu_data.x86 >= 0x10 && boot_cpu_data.x86 < 0x17 )
++         boot_cpu_data.vendor == X86_VENDOR_AMD &&
++         boot_cpu_data.family >= 0x10 && boot_cpu_data.family < 0x17 )
+     {
+         uint64_t msr_val;
+ 
+-        if ( rdmsr_safe(MSR_AMD64_NB_CFG, msr_val) )
++        if ( rdmsr_safe(MSR_AMD64_NB_CFG, &msr_val) )
+             return false;
+         if ( msr_val & (1ULL << AMD64_NB_CFG_CF8_EXT_ENABLE_BIT) )
+             start |= CF8_ADDR_HI(currd->arch.pci_cf8);
+     }
+ 
+     return !write ?
+@@ -403,12 +407,13 @@ static void _guest_io_write(unsigned int port, unsigned int bytes,
+     case 4:
+         outl(data, port);
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
++        break;
+     }
+ }
+ 
+ static void guest_io_write(unsigned int port, unsigned int bytes,
+                            uint32_t data, struct domain *currd)
+ {
+@@ -864,24 +869,37 @@ static uint64_t guest_efer(const struct domain *d)
+     /*
+      * Hide the 64-bit features from 32-bit guests.  SCE has
+      * vendor-dependent behaviour.
+      */
+     if ( is_pv_32bit_domain(d) )
+         val &= ~(EFER_LME | EFER_LMA |
+-                 (boot_cpu_data.x86_vendor == X86_VENDOR_INTEL
++                 (boot_cpu_data.vendor == X86_VENDOR_INTEL
+                   ? EFER_SCE : 0));
+     return val;
+ }
+ 
++static uint64_t soft_rdtsc(const struct vcpu *v)
++{
++    s_time_t old, new, now = get_s_time();
++    struct domain *d = v->domain;
++
++    do {
++        old = d->arch.vtsc_last;
++        new = now > d->arch.vtsc_last ? now : old + 1;
++    } while ( cmpxchg(&d->arch.vtsc_last, old, new) != old );
++
++    return gtime_to_gtsc(d, new);
++}
++
+ static int cf_check read_msr(
+     unsigned int reg, uint64_t *val, struct x86_emulate_ctxt *ctxt)
+ {
+     struct vcpu *curr = current;
+     const struct domain *currd = curr->domain;
+     const struct cpu_policy *cp = currd->arch.cpu_policy;
+-    bool vpmu_msr = false, warn = false;
++    bool warn = false;
+     uint64_t tmp;
+     int ret;
+ 
+     if ( (ret = guest_rdmsr(curr, reg, val)) != X86EMUL_UNHANDLEABLE )
+     {
+         if ( ret == X86EMUL_EXCEPTION )
+@@ -905,23 +923,24 @@ static int cf_check read_msr(
+         *val = read_fs_base();
+         return X86EMUL_OKAY;
+ 
+     case MSR_GS_BASE:
+         if ( !cp->extd.lm )
+             break;
+-        *val = read_gs_base();
++        /* Under FRED, GS is automatically swapped on privilege change. */
++        *val = opt_fred ? rdmsr(MSR_SHADOW_GS_BASE) : read_gs_base();
+         return X86EMUL_OKAY;
+ 
+     case MSR_SHADOW_GS_BASE:
+         if ( !cp->extd.lm )
+             break;
+         *val = curr->arch.pv.gs_base_user;
+         return X86EMUL_OKAY;
+ 
+     case MSR_IA32_TSC:
+-        *val = currd->arch.vtsc ? pv_soft_rdtsc(curr, ctxt->regs) : rdtsc();
++        *val = currd->arch.vtsc ? soft_rdtsc(curr) : rdtsc();
+         return X86EMUL_OKAY;
+ 
+     case MSR_EFER:
+         *val = guest_efer(currd);
+         return X86EMUL_OKAY;
+ 
+@@ -939,32 +958,32 @@ static int cf_check read_msr(
+     case MSR_K8_PSTATE2:
+     case MSR_K8_PSTATE3:
+     case MSR_K8_PSTATE4:
+     case MSR_K8_PSTATE5:
+     case MSR_K8_PSTATE6:
+     case MSR_K8_PSTATE7:
+-        if ( boot_cpu_data.x86_vendor != X86_VENDOR_AMD )
++        if ( boot_cpu_data.vendor != X86_VENDOR_AMD )
+             break;
+         if ( unlikely(is_cpufreq_controller(currd)) )
+             goto normal;
+         *val = 0;
+         return X86EMUL_OKAY;
+ 
+     case MSR_FAM10H_MMIO_CONF_BASE:
+-        if ( boot_cpu_data.x86_vendor != X86_VENDOR_AMD ||
+-             boot_cpu_data.x86 < 0x10 || boot_cpu_data.x86 >= 0x17 )
++        if ( boot_cpu_data.vendor != X86_VENDOR_AMD ||
++             boot_cpu_data.family < 0x10 || boot_cpu_data.family >= 0x17 )
+             break;
+         /* fall through */
+     case MSR_AMD64_NB_CFG:
+         if ( is_hwdom_pinned_vcpu(curr) )
+             goto normal;
+         *val = 0;
+         return X86EMUL_OKAY;
+ 
+     case MSR_IA32_MISC_ENABLE:
+-        if ( rdmsr_safe(reg, *val) )
++        if ( rdmsr_safe(reg, val) )
+             break;
+         *val = guest_misc_enable(*val);
+         return X86EMUL_OKAY;
+ 
+     case MSR_IA32_PERF_CAPABILITIES:
+         /* No extra capabilities are supported. */
+@@ -972,46 +991,46 @@ static int cf_check read_msr(
+         return X86EMUL_OKAY;
+ 
+     case MSR_P6_PERFCTR(0) ... MSR_P6_PERFCTR(7):
+     case MSR_P6_EVNTSEL(0) ... MSR_P6_EVNTSEL(7):
+     case MSR_CORE_PERF_FIXED_CTR0 ... MSR_CORE_PERF_FIXED_CTR2:
+     case MSR_CORE_PERF_FIXED_CTR_CTRL ... MSR_CORE_PERF_GLOBAL_OVF_CTRL:
+-        if ( boot_cpu_data.x86_vendor == X86_VENDOR_INTEL )
+-        {
+-            vpmu_msr = true;
+-            /* fall through */
++        if ( boot_cpu_data.vendor == X86_VENDOR_INTEL )
++            goto vpmu;
++        goto check_relaxed;
++
+     case MSR_AMD_FAM15H_EVNTSEL0 ... MSR_AMD_FAM15H_PERFCTR5:
+     case MSR_K7_EVNTSEL0 ... MSR_K7_PERFCTR3:
+-            if ( vpmu_msr || (boot_cpu_data.x86_vendor &
+-                              (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+-            {
+-                if ( vpmu_do_rdmsr(reg, val) )
+-                    break;
+-                return X86EMUL_OKAY;
+-            }
++        if ( boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
++        {
++    vpmu:
++            if ( vpmu_do_rdmsr(reg, val) )
++                break;
++            return X86EMUL_OKAY;
+         }
+         /* fall through */
+     default:
+-        if ( currd->arch.msr_relaxed && !rdmsr_safe(reg, tmp) )
++    check_relaxed:
++        if ( currd->arch.msr_relaxed && !rdmsr_safe(reg, &tmp) )
+         {
+             *val = 0;
+             return X86EMUL_OKAY;
+         }
+ 
+         warn = true;
+         break;
+ 
+     normal:
+-        if ( rdmsr_safe(reg, *val) )
++        if ( rdmsr_safe(reg, val) )
+             break;
+         return X86EMUL_OKAY;
+     }
+ 
+  done:
+     if ( ret != X86EMUL_OKAY && !curr->arch.pv.trap_ctxt[X86_EXC_GP].address &&
+-         (reg >> 16) != 0x4000 && !rdmsr_safe(reg, tmp) )
++         (reg >> 16) != 0x4000 && !rdmsr_safe(reg, &tmp) )
+     {
+         gprintk(XENLOG_WARNING, "faking RDMSR 0x%08x\n", reg);
+         *val = 0;
+         x86_emul_reset_event(ctxt);
+         ret = X86EMUL_OKAY;
+     }
+@@ -1019,49 +1038,54 @@ static int cf_check read_msr(
+         gdprintk(XENLOG_WARNING, "RDMSR 0x%08x unimplemented\n", reg);
+ 
+     return ret;
+ }
+ 
+ static int cf_check write_msr(
+-    unsigned int reg, uint64_t val, struct x86_emulate_ctxt *ctxt)
++    unsigned int reg, uint64_t val, struct x86_emulate_ctxt *ctxt,
++    bool explicit)
+ {
+     struct vcpu *curr = current;
+     const struct domain *currd = curr->domain;
+     const struct cpu_policy *cp = currd->arch.cpu_policy;
+-    bool vpmu_msr = false;
++    uint64_t temp = 0;
+     int ret;
+ 
+     if ( (ret = guest_wrmsr(curr, reg, val)) != X86EMUL_UNHANDLEABLE )
+     {
+         if ( ret == X86EMUL_EXCEPTION )
+             x86_emul_hw_exception(X86_EXC_GP, 0, ctxt);
+ 
+         return ret;
+     }
+ 
+     switch ( reg )
+     {
+-        uint64_t temp;
+-
+     case MSR_FS_BASE:
+     case MSR_GS_BASE:
+     case MSR_SHADOW_GS_BASE:
+         if ( !cp->extd.lm || !is_canonical_address(val) )
+             break;
+ 
+-        if ( reg == MSR_FS_BASE )
+-            write_fs_base(val);
+-        else if ( reg == MSR_GS_BASE )
+-            write_gs_base(val);
+-        else if ( reg == MSR_SHADOW_GS_BASE )
++        switch ( reg )
+         {
+-            write_gs_shadow(val);
++        case MSR_FS_BASE:
++            write_fs_base(val);
++            break;
++
++        case MSR_SHADOW_GS_BASE:
+             curr->arch.pv.gs_base_user = val;
++            fallthrough;
++        case MSR_GS_BASE:
++            /* Under FRED, GS is automatically swapped on privilege change. */
++            if ( (reg == MSR_GS_BASE) ^ opt_fred )
++                write_gs_base(val);
++            else
++                write_gs_shadow(val);
++            break;
+         }
+-        else
+-            ASSERT_UNREACHABLE();
+         return X86EMUL_OKAY;
+ 
+     case MSR_EFER:
+         /*
+          * Reject writes which change the value, but Linux depends on being
+          * able to write back the current value.
+@@ -1081,37 +1105,37 @@ static int cf_check write_msr(
+     case MSR_K8_PSTATE3:
+     case MSR_K8_PSTATE4:
+     case MSR_K8_PSTATE5:
+     case MSR_K8_PSTATE6:
+     case MSR_K8_PSTATE7:
+     case MSR_K8_HWCR:
+-        if ( !(boot_cpu_data.x86_vendor &
++        if ( !(boot_cpu_data.vendor &
+                (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+             break;
+         if ( likely(!is_cpufreq_controller(currd)) ||
+              wrmsr_safe(reg, val) == 0 )
+             return X86EMUL_OKAY;
+         break;
+ 
+     case MSR_AMD64_NB_CFG:
+         if ( !is_hwdom_pinned_vcpu(curr) )
+             return X86EMUL_OKAY;
+-        if ( (rdmsr_safe(MSR_AMD64_NB_CFG, temp) != 0) ||
++        if ( (rdmsr_safe(MSR_AMD64_NB_CFG, &temp) != 0) ||
+              ((val ^ temp) & ~(1ULL << AMD64_NB_CFG_CF8_EXT_ENABLE_BIT)) )
+             goto invalid;
+         if ( wrmsr_safe(MSR_AMD64_NB_CFG, val) == 0 )
+             return X86EMUL_OKAY;
+         break;
+ 
+     case MSR_FAM10H_MMIO_CONF_BASE:
+-        if ( boot_cpu_data.x86_vendor != X86_VENDOR_AMD ||
+-             boot_cpu_data.x86 < 0x10 || boot_cpu_data.x86 >= 0x17 )
++        if ( boot_cpu_data.vendor != X86_VENDOR_AMD ||
++             boot_cpu_data.family < 0x10 || boot_cpu_data.family >= 0x17 )
+             break;
+         if ( !is_hwdom_pinned_vcpu(curr) )
+             return X86EMUL_OKAY;
+-        if ( rdmsr_safe(MSR_FAM10H_MMIO_CONF_BASE, temp) != 0 )
++        if ( rdmsr_safe(MSR_FAM10H_MMIO_CONF_BASE, &temp) != 0 )
+             break;
+         if ( (pci_probe & PCI_PROBE_MASK) == PCI_PROBE_MMCONF ?
+              temp != val :
+              ((temp ^ val) &
+               ~(FAM10H_MMIO_CONF_ENABLE |
+                 (FAM10H_MMIO_CONF_BUSRANGE_MASK <<
+@@ -1121,60 +1145,61 @@ static int cf_check write_msr(
+             goto invalid;
+         if ( wrmsr_safe(MSR_FAM10H_MMIO_CONF_BASE, val) == 0 )
+             return X86EMUL_OKAY;
+         break;
+ 
+     case MSR_IA32_MISC_ENABLE:
+-        if ( rdmsr_safe(reg, temp) )
++        if ( rdmsr_safe(reg, &temp) )
+             break;
+         if ( val != guest_misc_enable(temp) )
+             goto invalid;
+         return X86EMUL_OKAY;
+ 
+     case MSR_IA32_MPERF:
+     case MSR_IA32_APERF:
+-        if ( !(boot_cpu_data.x86_vendor &
++        if ( !(boot_cpu_data.vendor &
+                (X86_VENDOR_INTEL | X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+             break;
+         if ( likely(!is_cpufreq_controller(currd)) ||
+              wrmsr_safe(reg, val) == 0 )
+             return X86EMUL_OKAY;
+         break;
+ 
+     case MSR_IA32_THERM_CONTROL:
+     case MSR_IA32_ENERGY_PERF_BIAS:
+-        if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL )
++        if ( boot_cpu_data.vendor != X86_VENDOR_INTEL )
+             break;
+         if ( !is_hwdom_pinned_vcpu(curr) || wrmsr_safe(reg, val) == 0 )
+             return X86EMUL_OKAY;
+         break;
+ 
+     case MSR_P6_PERFCTR(0) ... MSR_P6_PERFCTR(7):
+     case MSR_P6_EVNTSEL(0) ... MSR_P6_EVNTSEL(7):
+     case MSR_CORE_PERF_FIXED_CTR0 ... MSR_CORE_PERF_FIXED_CTR2:
+     case MSR_CORE_PERF_FIXED_CTR_CTRL ... MSR_CORE_PERF_GLOBAL_OVF_CTRL:
+-        if ( boot_cpu_data.x86_vendor == X86_VENDOR_INTEL )
+-        {
+-            vpmu_msr = true;
++        if ( boot_cpu_data.vendor == X86_VENDOR_INTEL )
++            goto vpmu;
++        goto check_relaxed;
++
+     case MSR_AMD_FAM15H_EVNTSEL0 ... MSR_AMD_FAM15H_PERFCTR5:
+     case MSR_K7_EVNTSEL0 ... MSR_K7_PERFCTR3:
+-            if ( vpmu_msr || (boot_cpu_data.x86_vendor &
+-                              (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+-            {
+-                if ( (vpmu_mode & XENPMU_MODE_ALL) &&
+-                     !is_hardware_domain(currd) )
+-                    return X86EMUL_OKAY;
+-
+-                if ( vpmu_do_wrmsr(reg, val) )
+-                    break;
++        if ( boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
++        {
++    vpmu:
++            if ( (vpmu_mode & XENPMU_MODE_ALL) &&
++                 !is_hardware_domain(currd) )
+                 return X86EMUL_OKAY;
+-            }
++
++            if ( vpmu_do_wrmsr(reg, val) )
++                break;
++            return X86EMUL_OKAY;
+         }
+         /* fall through */
+     default:
+-        if ( currd->arch.msr_relaxed && !rdmsr_safe(reg, val) )
++    check_relaxed:
++        if ( currd->arch.msr_relaxed && !rdmsr_safe(reg, &val) )
+             return X86EMUL_OKAY;
+ 
+         gdprintk(XENLOG_WARNING,
+                  "WRMSR 0x%08x val 0x%016"PRIx64" unimplemented\n",
+                  reg, val);
+         break;
+@@ -1199,14 +1224,16 @@ static int cf_check cache_op(
+     if ( !cache_flush_permitted(current->domain) )
+         /*
+          * Non-physdev domain attempted WBINVD; ignore for now since
+          * Linux uses this in some start-of-day code.
+          */
+         ;
++    else if ( op == x86emul_wbnoinvd /* && cpu_has_wbnoinvd */ )
++        flush_all(FLUSH_CACHE_WRITEBACK);
+     else
+-        flush_all(FLUSH_CACHE);
++        flush_all(FLUSH_CACHE_EVICT);
+ 
+     return X86EMUL_OKAY;
+ }
+ 
+ static int cf_check validate(
+     const struct x86_emulate_state *state, struct x86_emulate_ctxt *ctxt)
+diff --git a/xen/arch/x86/pv/emulate.c b/xen/arch/x86/pv/emulate.c
+index 8c44dea123..48052f9ac3 100644
+--- a/xen/arch/x86/pv/emulate.c
++++ b/xen/arch/x86/pv/emulate.c
+@@ -7,12 +7,13 @@
+  * Modifications to Linux original are copyright (c) 2002-2004, K A Fraser
+  */
+ 
+ #include <xen/guest_access.h>
+ 
+ #include <asm/debugreg.h>
++#include <asm/pv/domain.h>
+ 
+ #include "emulate.h"
+ 
+ int pv_emul_read_descriptor(unsigned int sel, const struct vcpu *v,
+                             unsigned long *base, unsigned long *limit,
+                             unsigned int *ar, bool insn_fetch)
+@@ -25,22 +26,28 @@ int pv_emul_read_descriptor(unsigned int sel, const struct vcpu *v,
+           * provided one. get_unsafe() will fail (without taking further
+           * action) for ones falling in the gap between guest populated
+           * and Xen ones.
+           */
+          ((sel & 4) && (sel >> 3) >= v->arch.pv.ldt_ents) )
+         desc.b = desc.a = 0;
+-    else if ( get_unsafe(desc, gdt_ldt_desc_ptr(sel)) )
+-        return 0;
++    else
++    {
++        const seg_desc_t *pdesc = gdt_ldt_desc_ptr(sel);
++
++        if ( get_unsafe(desc, pdesc) )
++            return 0;
++    }
++
+     if ( !insn_fetch )
+         desc.b &= ~_SEGMENT_L;
+ 
+     *ar = desc.b & 0x00f0ff00;
+     if ( !(desc.b & _SEGMENT_L) )
+     {
+         *base = ((desc.a >> 16) + ((desc.b & 0xff) << 16) +
+-                 (desc.b & 0xff000000));
++                 (desc.b & 0xff000000U));
+         *limit = (desc.a & 0xffff) | (desc.b & 0x000f0000);
+         if ( desc.b & _SEGMENT_G )
+             *limit = ((*limit + 1) << 12) - 1;
+ #ifndef NDEBUG
+         if ( sel > 3 )
+         {
+@@ -117,12 +124,13 @@ void pv_set_reg(struct vcpu *v, unsigned int reg, uint64_t val)
+         break;
+ 
+     default:
+         printk(XENLOG_G_ERR "%s(%pv, 0x%08x, 0x%016"PRIx64") Bad register\n",
+                __func__, v, reg, val);
+         domain_crash(d);
++        break;
+     }
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+diff --git a/xen/arch/x86/pv/emulate.h b/xen/arch/x86/pv/emulate.h
+index 49a4d34832..c74e45e50c 100644
+--- a/xen/arch/x86/pv/emulate.h
++++ b/xen/arch/x86/pv/emulate.h
+@@ -1,11 +1,12 @@
+ #ifndef __PV_EMULATE_H__
+ #define __PV_EMULATE_H__
+ 
+ #include <xen/sched.h>
+ 
++#include <asm/guest-msr.h>
+ #include <asm/processor.h>
+ #include <asm/x86_emulate.h>
+ 
+ int pv_emul_read_descriptor(unsigned int sel, const struct vcpu *v,
+                             unsigned long *base, unsigned long *limit,
+                             unsigned int *ar, bool insn_fetch);
+diff --git a/xen/arch/x86/pv/grant_table.c b/xen/arch/x86/pv/grant_table.c
+index 247436a015..1df68440a2 100644
+--- a/xen/arch/x86/pv/grant_table.c
++++ b/xen/arch/x86/pv/grant_table.c
+@@ -9,12 +9,13 @@
+ 
+ #include <xen/types.h>
+ 
+ #include <public/grant_table.h>
+ 
+ #include <asm/p2m.h>
++#include <asm/pv/grant_table.h>
+ #include <asm/pv/mm.h>
+ 
+ #include "mm.h"
+ 
+ static unsigned int grant_to_pte_flags(unsigned int grant_flags,
+                                        unsigned int cache_flags)
+diff --git a/xen/arch/x86/pv/hypercall.c b/xen/arch/x86/pv/hypercall.c
+index 4294e93012..b3b9a32555 100644
+--- a/xen/arch/x86/pv/hypercall.c
++++ b/xen/arch/x86/pv/hypercall.c
+@@ -8,22 +8,23 @@
+  */
+ 
+ #include <xen/compiler.h>
+ #include <xen/hypercall.h>
+ #include <xen/nospec.h>
+ #include <xen/trace.h>
++
+ #include <asm/apic.h>
++#include <asm/irq-vectors.h>
+ #include <asm/multicall.h>
+-#include <irq_vectors.h>
+ 
+ /* Forced inline to cause 'compat' to be evaluated at compile time. */
+ static void always_inline
+ _pv_hypercall(struct cpu_user_regs *regs, bool compat)
+ {
+     struct vcpu *curr = current;
+-    unsigned long eax;
++    unsigned long eax = -1; /* Clang -Wsometimes-uninitialized */
+ 
+     ASSERT(guest_kernel_mode(curr, regs));
+ 
+     curr->hcall_preempted = false;
+ 
+     if ( !compat )
+@@ -176,13 +177,13 @@ void pv_ring1_init_hypercall_page(void *p)
+         *(u32 *)(p+ 1) = i;
+         *(u16 *)(p+ 5) = (HYPERCALL_VECTOR << 8) | 0xcd; /* int  $xx */
+         *(u8  *)(p+ 7) = 0xc3;    /* ret */
+     }
+ }
+ 
+-void do_entry_int82(struct cpu_user_regs *regs)
++void asmlinkage do_entry_int82(struct cpu_user_regs *regs)
+ {
+     if ( unlikely(untrusted_msi) )
+         check_for_unexpected_msi((uint8_t)regs->entry_vector);
+ 
+     _pv_hypercall(regs, true /* compat */);
+ }
+diff --git a/xen/arch/x86/pv/iret.c b/xen/arch/x86/pv/iret.c
+index d3a1fb2c68..39ce316b8d 100644
+--- a/xen/arch/x86/pv/iret.c
++++ b/xen/arch/x86/pv/iret.c
+@@ -77,14 +77,15 @@ long do_iret(void)
+ 
+     if ( VM_ASSIST(v->domain, architectural_iopl) )
+         v->arch.pv.iopl = iret_saved.rflags & X86_EFLAGS_IOPL;
+ 
+     regs->rip    = iret_saved.rip;
+     regs->cs     = iret_saved.cs | 3; /* force guest privilege */
+-    regs->rflags = ((iret_saved.rflags & ~(X86_EFLAGS_IOPL|X86_EFLAGS_VM))
+-                    | X86_EFLAGS_IF);
++    regs->rflags = ((iret_saved.rflags & X86_EFLAGS_ALL &
++                     ~(X86_EFLAGS_IOPL | X86_EFLAGS_VM)) |
++                    X86_EFLAGS_IF | X86_EFLAGS_MBS);
+     regs->rsp    = iret_saved.rsp;
+     regs->ss     = iret_saved.ss | 3; /* force guest privilege */
+ 
+     if ( !(iret_saved.flags & VGCF_in_syscall) )
+     {
+         regs->entry_vector &= ~TRAP_syscall;
+@@ -140,13 +141,14 @@ int compat_iret(void)
+         return 0;
+     }
+ 
+     if ( VM_ASSIST(v->domain, architectural_iopl) )
+         v->arch.pv.iopl = eflags & X86_EFLAGS_IOPL;
+ 
+-    regs->eflags = (eflags & ~X86_EFLAGS_IOPL) | X86_EFLAGS_IF;
++    regs->eflags = ((eflags & X86_EFLAGS_ALL & ~X86_EFLAGS_IOPL) |
++                    X86_EFLAGS_IF | X86_EFLAGS_MBS);
+ 
+     if ( unlikely(eflags & X86_EFLAGS_VM) )
+     {
+         /*
+          * Cannot return to VM86 mode: inject a GP fault instead. Note that
+          * the GP fault is reported on the first VM86 mode instruction, not on
+diff --git a/xen/arch/x86/pv/misc-hypercalls.c b/xen/arch/x86/pv/misc-hypercalls.c
+index b529f00ea1..34a0717540 100644
+--- a/xen/arch/x86/pv/misc-hypercalls.c
++++ b/xen/arch/x86/pv/misc-hypercalls.c
+@@ -7,12 +7,14 @@
+  * Modifications to Linux original are copyright (c) 2002-2004, K A Fraser
+  */
+ 
+ #include <xen/hypercall.h>
+ 
+ #include <asm/debugreg.h>
++#include <asm/fsgsbase.h>
++#include <asm/traps.h>
+ 
+ long do_set_debugreg(int reg, unsigned long value)
+ {
+     return set_debugreg(current, reg, value);
+ }
+ 
+@@ -37,14 +39,13 @@ long do_fpu_taskswitch(int set)
+         v->arch.pv.ctrlreg[0] |= X86_CR0_TS;
+         stts();
+     }
+     else
+     {
+         v->arch.pv.ctrlreg[0] &= ~X86_CR0_TS;
+-        if ( v->fpu_dirtied )
+-            clts();
++        clts();
+     }
+ 
+     return 0;
+ }
+ 
+ /*
+@@ -172,44 +173,51 @@ long do_set_segment_base(unsigned int which, unsigned long base)
+     if ( is_pv_32bit_vcpu(v) )
+         return -ENOSYS; /* x86/64 only. */
+ 
+     switch ( which )
+     {
+     case SEGBASE_FS:
+-        if ( is_canonical_address(base) )
+-            write_fs_base(base);
+-        else
++    case SEGBASE_GS_USER:
++    case SEGBASE_GS_KERNEL:
++        if ( !is_canonical_address(base) )
++        {
+             ret = -EINVAL;
+-        break;
++            break;
++        }
+ 
+-    case SEGBASE_GS_USER:
+-        if ( is_canonical_address(base) )
++        switch ( which )
+         {
+-            write_gs_shadow(base);
++        case SEGBASE_FS:
++            write_fs_base(base);
++            break;
++
++        case SEGBASE_GS_USER:
+             v->arch.pv.gs_base_user = base;
++            fallthrough;
++        case SEGBASE_GS_KERNEL:
++            /* Under FRED, GS is automatically swapped on privilege change. */
++            if ( (which == SEGBASE_GS_KERNEL) ^ opt_fred )
++                write_gs_base(base);
++            else
++                write_gs_shadow(base);
++            break;
+         }
+-        else
+-            ret = -EINVAL;
+-        break;
+-
+-    case SEGBASE_GS_KERNEL:
+-        if ( is_canonical_address(base) )
+-            write_gs_base(base);
+-        else
+-            ret = -EINVAL;
+         break;
+ 
+     case SEGBASE_GS_USER_SEL:
+     {
+         unsigned int sel = (uint16_t)base;
+ 
+         /*
+-         * We wish to update the user %gs from the GDT/LDT.  Currently, the
+-         * guest kernel's GS_BASE is in context.
++         * We wish to update the user %gs from the GDT/LDT.  Currently, we are
++         * in guest kernel context.
++         *
++         * Under IDT, this means updating GS_SHADOW.  Under FRED, plain GS.
+          */
+-        asm volatile ( "swapgs" );
++        if ( !opt_fred )
++            asm volatile ( "swapgs" );
+ 
+         if ( sel > 3 )
+             /* Fix up RPL for non-NUL selectors. */
+             sel |= 3;
+         else if ( cpu_bug_null_seg )
+             /* Work around NUL segment behaviour on AMD hardware. */
+@@ -227,26 +235,28 @@ long do_set_segment_base(unsigned int which, unsigned long base)
+          * #GP context so perform the flat load unconditionally to avoid
+          * complicated logic.
+          *
+          * Anyone wanting to check for errors from this hypercall should
+          * re-read %gs and compare against the input.
+          */
+-        asm volatile ( "1: mov %[sel], %%gs\n\t"
+-                       ".section .fixup, \"ax\", @progbits\n\t"
+-                       "2: mov %k[flat], %%gs\n\t"
+-                       "   xor %[sel], %[sel]\n\t"
+-                       "   jmp 1b\n\t"
+-                       ".previous\n\t"
+-                       _ASM_EXTABLE(1b, 2b)
+-                       : [sel] "+r" (sel)
+-                       : [flat] "r" (FLAT_USER_DS32) );
++        asm_inline volatile (
++            "1: mov %[sel], %%gs\n\t"
++            ".section .fixup, \"ax\", @progbits\n\t"
++            "2: mov %k[flat], %%gs\n\t"
++            "   xor %[sel], %[sel]\n\t"
++            "   jmp 1b\n\t"
++            ".previous\n\t"
++            _ASM_EXTABLE(1b, 2b)
++            : [sel] "+r" (sel)
++            : [flat] "r" (FLAT_USER_DS32) );
+ 
+         /* Update the cache of the inactive base, as read from the GDT/LDT. */
+         v->arch.pv.gs_base_user = read_gs_base();
+ 
+-        asm volatile ( safe_swapgs );
++        if ( !opt_fred )
++            asm volatile ( safe_swapgs );
+         break;
+     }
+ 
+     default:
+         ret = -EINVAL;
+         break;
+diff --git a/xen/arch/x86/pv/mm.c b/xen/arch/x86/pv/mm.c
+index 24f0d2e4ff..5378299b8c 100644
+--- a/xen/arch/x86/pv/mm.c
++++ b/xen/arch/x86/pv/mm.c
+@@ -9,12 +9,13 @@
+  */
+ 
+ #include <xen/guest_access.h>
+ 
+ #include <asm/current.h>
+ #include <asm/p2m.h>
++#include <asm/pv/mm.h>
+ 
+ #include "mm.h"
+ 
+ /*
+  * Get a mapping of a PV guest's l1e for this linear address.  The return
+  * pointer should be unmapped using unmap_domain_page().
+@@ -49,16 +50,16 @@ l1_pgentry_t *map_guest_l1e(unsigned long linear, mfn_t *gl1mfn)
+  */
+ bool pv_map_ldt_shadow_page(unsigned int offset)
+ {
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+     struct page_info *page;
+-    l1_pgentry_t gl1e, *pl1e;
++    l1_pgentry_t gl1e, *pl1e, nl1e;
+     unsigned long linear = curr->arch.pv.ldt_base + offset;
+ 
+-    BUG_ON(unlikely(in_irq()));
++    BUG_ON(in_irq());
+ 
+     /*
+      * Prior limit checking should guarantee this property.  NB. This is
+      * safe as updates to the LDT can only be made by MMUEXT_SET_LDT to the
+      * current vcpu, and vcpu_reset() will block until this vcpu has been
+      * descheduled before continuing.
+@@ -84,15 +85,15 @@ bool pv_map_ldt_shadow_page(unsigned int offset)
+     {
+         put_page(page);
+         return false;
+     }
+ 
+     pl1e = &pv_ldt_ptes(curr)[offset >> PAGE_SHIFT];
+-    l1e_add_flags(gl1e, _PAGE_RW);
++    nl1e = l1e_from_pfn(l1e_get_pfn(gl1e), __PAGE_HYPERVISOR_RW);
+ 
+-    l1e_write(pl1e, gl1e);
++    l1e_write(pl1e, nl1e);
+ 
+     return true;
+ }
+ 
+ #ifdef CONFIG_PV32
+ void init_xen_pae_l2_slots(l2_pgentry_t *l2t, const struct domain *d)
+diff --git a/xen/arch/x86/pv/ro-page-fault.c b/xen/arch/x86/pv/ro-page-fault.c
+index d0fe07e3a1..d89306d34f 100644
+--- a/xen/arch/x86/pv/ro-page-fault.c
++++ b/xen/arch/x86/pv/ro-page-fault.c
+@@ -5,12 +5,13 @@
+  * Read-only page fault emulation for PV guests
+  *
+  * Copyright (c) 2002-2005 K A Fraser
+  * Copyright (c) 2004 Christian Limpach
+  */
+ 
++#include <asm/pv/mm.h>
+ #include <asm/pv/trace.h>
+ #include <asm/shadow.h>
+ 
+ #include "emulate.h"
+ #include "mm.h"
+ 
+@@ -295,12 +296,84 @@ static int ptwr_do_page_fault(struct x86_emulate_ctxt *ctxt,
+ }
+ 
+ /*****************************************
+  * fault handling for read-only MMIO pages
+  */
+ 
++struct mmio_ro_emulate_ctxt {
++    unsigned long cr2;
++    /* Used only for mmcfg case */
++    unsigned int seg, bdf;
++    /* Used only for non-mmcfg case */
++    mfn_t mfn;
++};
++
++static int cf_check mmcfg_intercept_write(
++    enum x86_segment seg,
++    unsigned long offset,
++    void *p_data,
++    unsigned int bytes,
++    struct x86_emulate_ctxt *ctxt)
++{
++    struct mmio_ro_emulate_ctxt *mmio_ctxt = ctxt->data;
++
++    /*
++     * Only allow naturally-aligned stores no wider than 4 bytes to the
++     * original %cr2 address.
++     */
++    if ( ((bytes | offset) & (bytes - 1)) || bytes > 4 || !bytes ||
++         offset != mmio_ctxt->cr2 )
++    {
++        gdprintk(XENLOG_WARNING, "bad write (cr2=%lx, addr=%lx, bytes=%u)\n",
++                mmio_ctxt->cr2, offset, bytes);
++        return X86EMUL_UNHANDLEABLE;
++    }
++
++    offset &= 0xfff;
++    if ( pci_conf_write_intercept(mmio_ctxt->seg, mmio_ctxt->bdf,
++                                  offset, bytes, p_data) >= 0 )
++        pci_mmcfg_write(mmio_ctxt->seg, PCI_BUS(mmio_ctxt->bdf),
++                        PCI_DEVFN(mmio_ctxt->bdf), offset, bytes,
++                        *(uint32_t *)p_data);
++
++    return X86EMUL_OKAY;
++}
++
++static int cf_check mmio_ro_emulated_write(
++    enum x86_segment seg,
++    unsigned long offset,
++    void *p_data,
++    unsigned int bytes,
++    struct x86_emulate_ctxt *ctxt)
++{
++    struct mmio_ro_emulate_ctxt *mmio_ro_ctxt = ctxt->data;
++    unsigned long data = 0;
++
++    /* Only allow naturally-aligned stores at the original %cr2 address. */
++    if ( ((bytes | offset) & (bytes - 1)) || !bytes ||
++         offset != mmio_ro_ctxt->cr2 )
++    {
++        gdprintk(XENLOG_WARNING, "bad access (cr2=%lx, addr=%lx, bytes=%u)\n",
++                mmio_ro_ctxt->cr2, offset, bytes);
++        return X86EMUL_UNHANDLEABLE;
++    }
++
++    if ( bytes <= sizeof(data) )
++    {
++        memcpy(&data, p_data, bytes);
++        subpage_mmio_write_emulate(mmio_ro_ctxt->mfn, PAGE_OFFSET(offset),
++                                   data, bytes);
++    }
++    else if ( subpage_mmio_find_page(mmio_ro_ctxt->mfn) )
++        gprintk(XENLOG_WARNING,
++                "unsupported %u-byte write to R/O MMIO 0x%"PRI_mfn"%03lx\n",
++                bytes, mfn_x(mmio_ro_ctxt->mfn), PAGE_OFFSET(offset));
++
++    return X86EMUL_OKAY;
++}
++
+ static const struct x86_emulate_ops mmio_ro_emulate_ops = {
+     .read       = x86emul_unhandleable_rw,
+     .insn_fetch = ptwr_emulated_insn_fetch,
+     .write      = mmio_ro_emulated_write,
+     .validate   = pv_emul_is_mem_write,
+ };
+@@ -330,14 +403,16 @@ static int mmio_ro_do_page_fault(struct x86_emulate_ctxt *ctxt,
+             return X86EMUL_UNHANDLEABLE;
+     }
+ 
+     ctxt->data = &mmio_ro_ctxt;
+     if ( pci_ro_mmcfg_decode(mfn_x(mfn), &mmio_ro_ctxt.seg, &mmio_ro_ctxt.bdf) )
+         return x86_emulate(ctxt, &mmcfg_intercept_ops);
+-    else
+-        return x86_emulate(ctxt, &mmio_ro_emulate_ops);
++
++    mmio_ro_ctxt.mfn = mfn;
++
++    return x86_emulate(ctxt, &mmio_ro_emulate_ops);
+ }
+ 
+ int pv_ro_page_fault(unsigned long addr, struct cpu_user_regs *regs)
+ {
+     l1_pgentry_t pte;
+     const struct domain *currd = current->domain;
+@@ -376,13 +451,13 @@ int pv_ro_page_fault(unsigned long addr, struct cpu_user_regs *regs)
+          *  - L1 pagetables.
+          *  - MMCFG space or read-only MFNs.
+          * We tolerate #PF (from hitting an adjacent page or a successful
+          * concurrent pagetable update).  Anything else is an emulation bug,
+          * or a guest playing with the instruction stream under Xen's feet.
+          */
+-        if ( ctxt.event.type == X86_EVENTTYPE_HW_EXCEPTION &&
++        if ( ctxt.event.type == X86_ET_HW_EXC &&
+              ctxt.event.vector == X86_EXC_PF )
+             pv_inject_event(&ctxt.event);
+         else
+             gdprintk(XENLOG_WARNING,
+                      "Unexpected event (type %u, vector %#x) from emulation\n",
+                      ctxt.event.type, ctxt.event.vector);
+diff --git a/xen/arch/x86/pv/shim.c b/xen/arch/x86/pv/shim.c
+index 81e4a0516d..41000b0523 100644
+--- a/xen/arch/x86/pv/shim.c
++++ b/xen/arch/x86/pv/shim.c
+@@ -121,14 +121,16 @@ void __init pv_shim_fixup_e820(void)
+     if ( rc )                                   \
+         panic("Unable to get " #p "\n");        \
+     mark_pfn_as_ram(pfn);                       \
+     ASSERT(i < ARRAY_SIZE(reserved_pages));     \
+     reserved_pages[i++].mfn = pfn;              \
+ })
++    /* SAF-6-safe Rule 20.12 expansion of macros HVM_PARAM_*. */
+     MARK_PARAM_RAM(HVM_PARAM_STORE_PFN);
+     if ( !pv_console )
++        /* SAF-6-safe Rule 20.12 expansion of macros HVM_PARAM_*. */
+         MARK_PARAM_RAM(HVM_PARAM_CONSOLE_PFN);
+ #undef MARK_PARAM_RAM
+ }
+ 
+ const struct platform_bad_page *__init pv_shim_reserved_pages(unsigned int *size)
+ {
+@@ -204,16 +206,20 @@ void __init pv_shim_setup_dom(struct domain *d, l4_pgentry_t *l4start,
+     else                                                                       \
+     {                                                                          \
+         BUG_ON(evtchn_allocate_port(d, param));                                \
+         evtchn_reserve(d, param);                                              \
+     }                                                                          \
+ })
++    /* SAF-6-safe Rule 20.12 expansion of macros HVM_PARAM_*. */
+     SET_AND_MAP_PARAM(HVM_PARAM_STORE_PFN, si->store_mfn, store_va);
++    /* SAF-6-safe Rule 20.12 expansion of macros HVM_PARAM_*. */
+     SET_AND_MAP_PARAM(HVM_PARAM_STORE_EVTCHN, si->store_evtchn, 0);
++    /* SAF-6-safe Rule 20.12 expansion of macros HVM_PARAM_*. */
+     SET_AND_MAP_PARAM(HVM_PARAM_CONSOLE_EVTCHN, si->console.domU.evtchn, 0);
+     if ( !pv_console )
++        /* SAF-6-safe Rule 20.12 expansion of macros HVM_PARAM_*. */
+         SET_AND_MAP_PARAM(HVM_PARAM_CONSOLE_PFN, si->console.domU.mfn,
+                           console_va);
+ #undef SET_AND_MAP_PARAM
+     else
+     {
+         /* Allocate a new page for DomU's PV console */
+@@ -235,12 +241,14 @@ void __init pv_shim_setup_dom(struct domain *d, l4_pgentry_t *l4start,
+ 
+     /*
+      * Set the max pages to the current number of pages to prevent the
+      * guest from depleting the shim memory pool.
+      */
+     d->max_pages = domain_tot_pages(d);
++
++    d->console->input_allowed = true;
+ }
+ 
+ static void write_start_info(struct domain *d)
+ {
+     struct cpu_user_regs *regs = guest_cpu_user_regs();
+     bool compat = is_pv_32bit_domain(d);
+@@ -600,14 +608,13 @@ long pv_shim_event_channel_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ 
+         if ( copy_from_guest(&send, arg, 1) != 0 )
+             return -EFAULT;
+ 
+         if ( pv_console && send.port == pv_console_evtchn() )
+         {
+-            consoled_guest_rx();
+-            rc = 0;
++            rc = consoled_guest_rx();
+         }
+         else
+             rc = xen_hypercall_event_channel_op(EVTCHNOP_send, &send);
+ 
+         break;
+     }
+@@ -1013,19 +1020,16 @@ void pv_shim_offline_memory(unsigned int nr, unsigned int order)
+                 "failed to offline some of the memory regions\n");
+         while ( (page = page_list_remove_head(&list)) != NULL )
+             free_domheap_pages(page, order);
+     }
+ }
+ 
+-domid_t get_initial_domain_id(void)
++domid_t pv_shim_get_initial_domain_id(void)
+ {
+     uint32_t eax, ebx, ecx, edx;
+ 
+-    if ( !pv_shim )
+-        return 0;
+-
+     cpuid(xen_cpuid_base + 4, &eax, &ebx, &ecx, &edx);
+ 
+     return (eax & XEN_HVM_CPUID_DOMID_PRESENT) ? ecx : 1;
+ }
+ 
+ /*
+diff --git a/xen/arch/x86/pv/traps.c b/xen/arch/x86/pv/traps.c
+index 5a7341abf0..c863ab9d37 100644
+--- a/xen/arch/x86/pv/traps.c
++++ b/xen/arch/x86/pv/traps.c
+@@ -10,36 +10,40 @@
+ #include <xen/event.h>
+ #include <xen/hypercall.h>
+ #include <xen/lib.h>
+ #include <xen/softirq.h>
+ 
+ #include <asm/debugreg.h>
++#include <asm/idt.h>
++#include <asm/irq-vectors.h>
+ #include <asm/pv/trace.h>
++#include <asm/pv/traps.h>
+ #include <asm/shared.h>
+ #include <asm/traps.h>
+-#include <irq_vectors.h>
++
++#include <public/callback.h>
+ 
+ void pv_inject_event(const struct x86_event *event)
+ {
+     struct vcpu *curr = current;
+     struct cpu_user_regs *regs = guest_cpu_user_regs();
+     struct trap_bounce *tb;
+     const struct trap_info *ti;
+     const uint8_t vector = event->vector;
+     unsigned int error_code = event->error_code;
+     bool use_error_code;
+ 
+     ASSERT(vector == event->vector); /* Confirm no truncation. */
+-    if ( event->type == X86_EVENTTYPE_HW_EXCEPTION )
++    if ( event->type == X86_ET_HW_EXC )
+     {
+         ASSERT(vector < 32);
+         use_error_code = X86_EXC_HAVE_EC & (1u << vector);
+     }
+     else
+     {
+-        ASSERT(event->type == X86_EVENTTYPE_SW_INTERRUPT);
++        ASSERT(event->type == X86_ET_SW_INT);
+         use_error_code = false;
+     }
+     if ( use_error_code )
+         ASSERT(error_code != X86_EVENT_NO_EC);
+     else
+         ASSERT(error_code == X86_EVENT_NO_EC);
+@@ -48,13 +52,13 @@ void pv_inject_event(const struct x86_event *event)
+     ti = &curr->arch.pv.trap_ctxt[vector];
+ 
+     tb->flags = TBF_EXCEPTION;
+     tb->cs    = ti->cs;
+     tb->eip   = ti->address;
+ 
+-    switch ( vector | -(event->type == X86_EVENTTYPE_SW_INTERRUPT) )
++    switch ( vector | -(event->type == X86_ET_SW_INT) )
+     {
+     case X86_EXC_PF:
+         curr->arch.pv.ctrlreg[2] = event->cr2;
+         arch_set_cr2(curr, event->cr2);
+ 
+         /* Re-set error_code.user flag appropriately for the guest. */
+@@ -91,17 +95,54 @@ void pv_inject_event(const struct x86_event *event)
+ 
+         if ( vector == X86_EXC_PF )
+             show_page_walk(event->cr2);
+     }
+ }
+ 
++void pv_inject_callback(unsigned int type)
++{
++    struct vcpu *curr = current;
++    struct trap_bounce *tb = &curr->arch.pv.trap_bounce;
++    unsigned long rip;
++    bool irq;
++
++    ASSERT(is_pv_64bit_vcpu(curr));
++
++    switch ( type )
++    {
++    case CALLBACKTYPE_syscall:
++        rip = curr->arch.pv.syscall_callback_eip;
++        irq = curr->arch.pv.vgc_flags & VGCF_syscall_disables_events;
++        break;
++
++    case CALLBACKTYPE_syscall32:
++        rip = curr->arch.pv.syscall32_callback_eip;
++        irq = curr->arch.pv.syscall32_disables_events;
++        break;
++
++    case CALLBACKTYPE_sysenter:
++        rip = curr->arch.pv.sysenter_callback_eip;
++        irq = curr->arch.pv.sysenter_disables_events;
++        break;
++
++    default:
++        ASSERT_UNREACHABLE();
++        rip = 0;
++        irq = false;
++        break;
++    }
++
++    tb->flags = TBF_EXCEPTION | (irq ? TBF_INTERRUPT : 0);
++    tb->eip = rip;
++}
++
+ /*
+  * Called from asm to set up the MCE trapbounce info.
+  * Returns false no callback is set up, else true.
+  */
+-bool set_guest_machinecheck_trapbounce(void)
++bool asmlinkage set_guest_machinecheck_trapbounce(void)
+ {
+     struct vcpu *curr = current;
+     struct trap_bounce *tb = &curr->arch.pv.trap_bounce;
+ 
+     pv_inject_hw_exception(X86_EXC_MC, X86_EVENT_NO_EC);
+     tb->flags &= ~TBF_EXCEPTION; /* not needed for MCE delivery path */
+@@ -110,13 +151,13 @@ bool set_guest_machinecheck_trapbounce(void)
+ }
+ 
+ /*
+  * Called from asm to set up the NMI trapbounce info.
+  * Returns false if no callback is set up, else true.
+  */
+-bool set_guest_nmi_trapbounce(void)
++bool asmlinkage set_guest_nmi_trapbounce(void)
+ {
+     struct vcpu *curr = current;
+     struct trap_bounce *tb = &curr->arch.pv.trap_bounce;
+ 
+     pv_inject_hw_exception(X86_EXC_NMI, X86_EVENT_NO_EC);
+     tb->flags &= ~TBF_EXCEPTION; /* not needed for NMI delivery path */
+@@ -137,29 +178,19 @@ static void cf_check nmi_softirq(void)
+      * context.
+      */
+     vcpu_kick(*v_ptr);
+     *v_ptr = NULL;
+ }
+ 
+-void nocall entry_int80(void);
+-void nocall entry_int82(void);
+-
+-void __init pv_trap_init(void)
++static int __init cf_check pv_trap_init(void)
+ {
+-#ifdef CONFIG_PV32
+-    /* The 32-on-64 hypercall vector is only accessible from ring 1. */
+-    _set_gate(idt_table + HYPERCALL_VECTOR,
+-              SYS_DESC_irq_gate, 1, entry_int82);
+-#endif
+-
+-    /* Fast trap for int80 (faster than taking the #GP-fixup path). */
+-    _set_gate(idt_table + LEGACY_SYSCALL_VECTOR, SYS_DESC_irq_gate, 3,
+-              &entry_int80);
+-
+     open_softirq(NMI_SOFTIRQ, nmi_softirq);
++
++    return 0;
+ }
++__initcall(pv_trap_init);
+ 
+ /*
+  * Deliver NMI to PV guest. Return 0 on success.
+  * Called in NMI context, so no use of printk().
+  */
+ int pv_raise_nmi(struct vcpu *v)

@@ -1,0 +1,1 @@
+L=/root/completion-20261212/EXP-U27; tail -n 25 $L/tpl-update.log | cut -c1-170; echo ======; tail -n 12 $L/whonix-update.log | cut -c1-170; xl list | tail -n +2 | awk '{print $1, $3}'

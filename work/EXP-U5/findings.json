@@ -1,0 +1,53 @@
+[
+  {
+    "id": "EXP-U5-01",
+    "title": "Changing a running qube's netvm clears /audio-input-config/<qube> via domain-qdb-create, making dom0 report the microphone detached and reject detach while pacat-simple-vchan keeps recording",
+    "component": "qubes-gui-daemon (qubesguidaemon/mic.py MicDeviceExtension.on_domain_qdb_create) + qubes-core-admin (qubes/vm/mix/net.py) + pacat-simple-vchan",
+    "version": "qubes-gui-dom0-4.3.20-1.fc41, qubes-audio-daemon-4.3.20-1.fc41, qubes-core-dom0-4.3.53-1.fc41 (mic.py still hooks domain-qdb-create on release4.3 0542143 and main 4d8c2519ec)",
+    "attacker": "compromised running qube to which the user had attached the microphone (passive beneficiary after user changes the qube's netvm or default_netvm)",
+    "victim": "dom0 microphone attachment state, qui-devices tray indicator, qvm-device mic detach, and user room-audio privacy",
+    "config": "default (audiovm = dom0)",
+    "boundary": "guest qube <-> dom0 AudioVM microphone revocation boundary (UI/CLI reports detached and refuses detach while live capture continues)",
+    "severity": "MEDIUM (functional/privacy revocation desync; not guest-self-triggered, outside QSB bar; suggested suffix [bug:mid])",
+    "evidence_tier": "live bare-metal Qubes OS 4.3.2 (perf3bm, KSM=0): stock before, patched mic.py after, and upstream core-admin ee08419b7d check, plus unit tests failing-before/passing-after on main and release4.3",
+    "reproduced": true,
+    "poc_path": "finding-01/poc/ (f1-poc.sh, rec.py, f1-swap.sh, f1-poc-stock.log, f1-poc-fixed.log, f1-poc-upstream.log, unit-test-before-after.log)",
+    "patch_path": "finding-01/patch/qubes-gui-daemon-mic-netvm-main.patch (and qubes-gui-daemon-mic-netvm-release4.3.patch)",
+    "upstream_repo": "QubesOS/qubes-gui-daemon",
+    "duplicate_check": "Not in tracker advisories 01..65 (Advisory 05 is vchan backpressure blocking QubesDB watch on detach; Advisory 23 H03-04 is sys-audio untrusted QubesDB on audiovm migration). Upstream qubes-core-admin cherry-picked ee08419b7d onto release4.3 on 2026-12-12 11:09 UTC (unshipped 4.3.54, for #9892 keyboard layout reset), which avoids firing domain-qdb-create on netvm change, but qubesguidaemon/mic.py on main and release4.3 still hooks domain-qdb-create instead of domain-spawn."
+  },
+  {
+    "id": "EXP-U5-02",
+    "title": "Unhandled asyncio.LimitOverrunError in qubesadmin.events.EventsDispatcher crashes qvm-start-daemon permanently and wedges dom0 desktop widgets when a qube sends >=64 KiB across ~23 QubesDB entries via qubes.FeaturesRequest",
+    "component": "qubes-core-admin-client (qubesadmin/events/__init__.py EventsDispatcher._listen_for_events) + qubes-core-admin (qubes/api/admin.py QubesMgmtEventsDispatcher.vm_handler)",
+    "version": "qubes-core-admin-client-4.3.36-1.fc41 (same on release4.3 57a4b6c and main 9bd168a), qubes-desktop-linux-manager-4.3.26-1.fc41, qubes-core-dom0-4.3.53-1.fc41",
+    "attacker": "unprivileged user inside any running AppVM or DisposableVM (@anyvm)",
+    "victim": "dom0 desktop session daemons (qvm-start-daemon --all --watch, qui-domains, qui-devices, qui-clipboard, qui-updates, qubes-app-menu, qubes-qube-manager) and opt-in sys-gui/sys-audio event listeners",
+    "config": "default (/etc/qubes/policy.d/90-default.policy:25 allows qubes.FeaturesRequest * @anyvm dom0 allow)",
+    "boundary": "guest qube -> dom0 desktop management & GUI/audio launcher session (availability / persistent daemon crash)",
+    "severity": "LOW (cross-boundary guest->dom0 desktop availability/DoS; outside QSB bar; suggested suffix [bug:low])",
+    "evidence_tier": "observed live on bare-metal Qubes OS 4.3.2 (perf3bm :0 AT-SPI dump of wedged qui-updates and qui-devices LimitOverrunError dialogs) + real AF_UNIX socket before/after harness and upstream qubesadmin.tests.events suite on release4.3 and main",
+    "reproduced": true,
+    "poc_path": "finding-02/poc/ (verify_events_overrun.py, verify_events_overrun.log, live-perf3bm-atspi-wedged-widgets.txt, unit-test-before-after.log)",
+    "patch_path": "finding-02/patch/qubes-core-admin-client-events-overrun-main.patch (also release4.3, plus companion qubes-core-admin-skip-features-request-{main,release4.3}.patch)",
+    "upstream_repo": "QubesOS/qubes-core-admin-client",
+    "duplicate_check": "Zero matches in tracker advisories 01..65 for LimitOverrunError in qubesadmin/events or qui/utils.py. Distinct from sibling EXP-U7-01 (which caps qubes.FeaturesRequest at 1024 keys for qubesd CPU stall): 23 keys x 3000 B = 69 KB (44x below 1024 keys, <15 ms in qubesd) still exceeds StreamReader's 64 KiB readuntil limit and crashes all EventsDispatcher clients."
+  },
+  {
+    "id": "EXP-U5-03",
+    "title": "Shipped R4.3.2 icon-receiver (qubes-gui-daemon release4.3 4.3.20) is missing the per-qube connection limit backport (7ca6dd713b5a / #11202), allowing one qube to hold unbounded 16 MiB icon buffers in dom0",
+    "component": "qubes-gui-daemon (window-icon-updater/icon-receiver IconReceiver.handle_client)",
+    "version": "qubes-gui-daemon-4.3.20-1.fc41 (origin/release4.3 0542143e1b; fixed on main in 7ca6dd713b5a)",
+    "attacker": "unprivileged user inside any running qube (@anyvm via qubes.WindowIconUpdater)",
+    "victim": "dom0 icon-receiver process and dom0 available RAM",
+    "config": "default (/etc/qubes/policy.d/90-default-gui-daemon.policy allows qubes.WindowIconUpdater * @anyvm dom0 allow)",
+    "boundary": "guest qube -> dom0 icon-receiver memory exhaustion (availability / missing R4.3 backport)",
+    "severity": "LOW (dom0 memory exhaustion DoS; missing release4.3 cherry-pick of upstream #11202 fix; suggested suffix [bug:low])",
+    "evidence_tier": "exact shipped release4.3 v4.3.20 binary/script parity + real AF_UNIX socket before/after verification harness with clean cherry-pick of 7ca6dd713b5a",
+    "reproduced": true,
+    "poc_path": "finding-03/poc/ (verify_icon_receiver_limit.py, verify_icon_receiver_limit.log)",
+    "patch_path": "finding-03/patch/qubes-gui-daemon-icon-receiver-conn-limit-release4.3.patch",
+    "upstream_repo": "QubesOS/qubes-gui-daemon",
+    "duplicate_check": "Not in tracker advisories 01..65 (Phase 1 F4 covered 2048x2048 X11 ChangeProperty max-request-length disconnect, not per-domain connection count). Fixed upstream on main (7ca6dd713b5a for #11202), while sibling commit c094093c1523 from 34s later was cherry-picked to release4.3 as 2e88c4f and 7ca6dd713b5a was missed."
+  }
+]

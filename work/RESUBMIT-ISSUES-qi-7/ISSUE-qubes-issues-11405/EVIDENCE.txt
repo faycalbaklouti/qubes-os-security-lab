@@ -1,0 +1,232 @@
+Evidence for qubes-issues#11405, cut from the read-only checks run on the lab host (files in verify/).
+
+======== v1-code.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:08:22Z)
+################ 11405 qubes-core-agent-windows
+qubes-core-agent-windows origin HEAD: 02d51a15f681ffc9207e2c02d823126c672c105d fetched: 2026-12-14 15:47
+02d51a15f681ffc9207e2c02d823126c672c105d
+  184  
+  185      WindowTimeToUnix(&accessTime, &hdr.atime, &hdr.atime_nsec);
+  186      WindowTimeToUnix(&modificationTime, &hdr.mtime, &hdr.mtime_nsec);
+  187      SetProgressText(NULL, fileName);
+  188  
+  189      if ((fileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+  190      { /* FIXME: symlink */
+  191          FC_COPY_STATUS copyResult;
+  192          LARGE_INTEGER size;
+  193  
+  194          if (!GetFileSizeEx(input, &size))
+  218      {
+  219          hdr.filelen = 0;
+  220          WriteHeaders(&hdr, fileName);
+  221      }
+  222  
+  223      /* TODO */
+  224  #if 0
+  225      if (S_ISLNK(mode))
+  226      {
+  227          char name[st->st_size + 1];
+  228          if (readlink(pwszFilename, name, sizeof(name)) != st->st_size)
+  229              GuiFatal(L"readlink %s", pwszFilename);
+  230          hdr.filelen = st->st_size + 1;
+  231          write_headers(&hdr, pwszFilename);
+  232          if (!WriteWithCrc(1, name, st->st_size + 1))
+  233              exit(1);
+  234      }
+  235  #endif
+  236      CloseHandle(input);
+  237  }
+  238  
+  239  static INT64 GetFileSizeByPath(IN const WCHAR *filePath)
+  240  {
+  241      HANDLE file;
+  242      LARGE_INTEGER fileSize;
+  243  
+  244      file = CreateFile(filePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  245      if (file == INVALID_HANDLE_VALUE)
+  246          FcReportError(GetLastError(), L"Cannot open file '%s': 0x%x", filePath, GetLastError());
+  247  
+  248      if (!GetFileSizeEx(file, &fileSize))
+  249      {
+  250          CloseHandle(file);
+  251          FcReportError(GetLastError(), L"Cannot get file size of '%s'", filePath);
+  252      }
+  253  
+  254      CloseHandle(file);
+  255      LogDebug("%s: %I64d", filePath, fileSize.QuadPart);
+  256      return fileSize.QuadPart;
+  257  }
+  258  
+  259  static INT64 ProcessDirectory(IN const WCHAR *directoryPath, IN BOOL calculateSize)
+  260  {
+  261      WCHAR *currentPath;
+  262      size_t cchCurrentPath, cchSearchPath;
+  263      DWORD attributes;
+  264      WIN32_FIND_DATA findData;
+  265      WCHAR *searchPath;
+  266      HANDLE searchHandle;
+  267      INT64 size = 0;
+  268  
+  269      LogDebug("%s", directoryPath);
+  270      SetProgressText(NULL, directoryPath);
+  271      if ((attributes = GetFileAttributes(directoryPath)) == INVALID_FILE_ATTRIBUTES)
+  272          FcReportError(GetLastError(), L"Cannot get attributes of '%s'", directoryPath);
+  273  
+  274      if (!calculateSize)
+  275          ProcessSingleFile(directoryPath, attributes);
+  276  
+  277      if (!(attributes & FILE_ATTRIBUTE_DIRECTORY))
+  278      {
+  279          if (calculateSize)
+  280              return GetFileSizeByPath(directoryPath);
+  281          else
+  282              return 0;
+  283      }
+  284  
+  285      cchSearchPath = wcslen(directoryPath) + 3;
+  286      searchPath = malloc(sizeof(WCHAR)*cchSearchPath);
+  287  
+  288      if (!searchPath)
+  289      {
+  290          FcReportError(ERROR_OUTOFMEMORY, L"ProcessDirectory(%s) failed", directoryPath);
+  291      }
+  292  
+  293      if (FAILED(StringCchPrintf(searchPath, cchSearchPath, L"%s\\*", directoryPath)))
+  294          FcReportError(ERROR_BAD_PATHNAME, L"ProcessDirectory(%s) failed", directoryPath);
+  295  
+  296      searchHandle = FindFirstFile(searchPath, &findData);
+  297  
+  298      if (searchHandle == INVALID_HANDLE_VALUE)
+  299      {
+  300          DWORD status = GetLastError();
+
+
+======== v4-pins.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T20:01:56Z)
+################ tags and their commits
+qubes-core-qrexec v4.3.15 -> 205db68abd6d89dff1bc03bce8ce0c88749b7248 | origin/HEAD af105736920a03d5ad1baa4c0406c67578404d20
+qubes-core-admin-client v4.3.36 -> 57a4b6c6baff05217abf071452da141e5a800f33 | origin/HEAD 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d
+qubes-vmm-xen-stubdom-linux v4.3.4 -> 45b6b8687b080947b2643910c5897ad3d95ddc50 | origin/HEAD 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+qubes-core-admin v4.3.53 -> 16d5a7333423497c0dcfd4ced50a69e958b0743b | origin/HEAD a9419362d5b9acfb72f855c8037f8d7323180505
+
+################ 11405: file-sender.c at 02d51a15: where ProcessDirectory recurses
+       1	        DWORD status = GetLastError();
+       2	        if (status == ERROR_FILE_NOT_FOUND) // empty directory
+       3	            return 0;
+       4	        FcReportError(status, L"Cannot list directory '%s'", directoryPath);
+       5	    }
+       6	
+       7	    do
+       8	    {
+       9	        if (!wcscmp(findData.cFileName, L".") || !wcscmp(findData.cFileName, L".."))
+      10	            continue;
+      11	
+      12	        cchCurrentPath = wcslen(directoryPath) + wcslen(findData.cFileName) + 2;
+      13	        currentPath = malloc(sizeof(WCHAR)*cchCurrentPath);
+      14	
+      15	        if (!currentPath)
+      16	            FcReportError(ERROR_OUTOFMEMORY, L"ProcessDirectory(%s) failed", directoryPath);
+      17	
+      18	        // use forward slash here to send it also to the other end
+      19	        if (FAILED(StringCchPrintf(currentPath, cchCurrentPath, L"%s/%s", directoryPath, findData.cFileName)))
+      20	            FcReportError(ERROR_BAD_PATHNAME, L"ProcessDirectory(%s) failed", directoryPath);
+      21	
+      22	        size += ProcessDirectory(currentPath, calculateSize);
+      23	        free(currentPath);
+      24	
+      25	        if (g_cancelOperation)
+      26	            break;
+      27	    } while (FindNextFile(searchHandle, &findData));
+      28	
+      29	    FindClose(searchHandle);
+      30	    // directory metadata is resent; this makes the code simple,
+      31	    // and the atime/mtime is set correctly at the second time
+      32	    if (!calculateSize)
+      33	        ProcessSingleFile(directoryPath, attributes);
+      34	    return size;
+      35	}
+      36	
+      37	static void NotifyEndAndWaitForResult(void)
+      38	{
+      39	    struct file_header endHeader;
+      40	
+      41	    LogVerbose("start");
+      42	    /* nofity end of transfer */
+      43	    ZeroMemory(&endHeader, sizeof(endHeader));
+      44	    endHeader.namelen = 0;
+      45	    endHeader.filelen = 0;
+      46	    WriteWithCrc(g_stdout, &endHeader, sizeof(endHeader));
+v3.2.2
+v4.0.0
+v4.2.1
+v4.2.2
+02d51a1 2026-10-21 Merge remote-tracking branch 'origin/pr/18'
+1967f8e 2026-10-19 builder: collect PDB files
+a75b5e1 2025-11-12 Don't use local .artifacts dir
+
+################ attribution: model lines and steps for the eight issues and their PRs
+== QubesOS/qubes-issues#11405
+   line: Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, review by Claude Opus 5.5, text by Gemini 4 Carbon and Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U11 [ses_d952f5d8fffeKyg73Gvrl8qItv] | judge-queue item EXP-U11-ver-file-sender-symlinks-issue (kind new-issue, lane EXP-U11-ver); finder lane by nam
+   verification Gemini 4 Carbon    EXP-U11-ver [ses_d94f432b8ffeUFca9p4NyoXidW] | judge-queue item EXP-U11-ver-file-sender-symlinks-issue (kind new-issue, lane EXP-U11-ver)
+   review       Claude Opus 5.5    JQ11-U11 [ses_d94dfe458ffe0afaolitKcsQzo] | ACTIONS 2026-12-12T16:47 create: judge JQ11-U11 opened it
+   text         Gemini 4 Carbon    EXP-U11-ver [ses_d94f432b8ffeUFca9p4NyoXidW] | judge-queue item EXP-U11-ver-file-sender-symlinks-issue (kind new-issue, lane EXP-U11-ver); planned body in th
+   text         Claude Opus 5.5    JQ11-U11 [ses_d94dfe458ffe0afaolitKcsQzo] | ACTIONS 2026-12-12T16:47 create: JQ11-U11 opened the item
+generated: 2026-12-14T14:51Z
+
+======== v3-traces.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:13:42Z)
+################ 11405 t5-filesender-before-after.log
+=== T5 2026-12-12T15:59:15Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch; KSM in dom0: 0
+2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  x/file-sender-patched.exe
+bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  x/file-sender-stock.exe
+2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  C:\Users\Public\u11\file-sender-patched.exe
+bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  C:\Users\Public\u11\file-sender-stock.exe
+1748c2681c5362515ed528df5883b505608db15853cdc36ba320abe8cd0d8a42  C:\Program Files\Qubes Tools\qubes-rpc-services\file-sender.exe
+--- scenario link-to-sibling, sender build: installed
+    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/more
+      ./fwd/more/not-selected.txt
+      ./fwd/photo.txt
+    sender has exited
+--- scenario link-to-sibling, sender build: stock
+    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/more
+      ./fwd/more/not-selected.txt
+      ./fwd/photo.txt
+    sender has exited
+--- scenario link-to-sibling, sender build: patched
+    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+    sender has exited
+--- scenario link-to-parent, sender build: installed
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+    sender still running after 15 s (pid 9112); stopped by the test
+--- scenario link-to-parent, sender build: stock
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+    sender still running after 15 s (pid 7204); stopped by the test
+--- scenario link-to-parent, sender build: patched
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+2026-12-12 16:02:15.815 qrexec-client[1543933]: process_io.c:251:qrexec_process_io: vchan connection closed early (fds: 1 -1 -1, status: -1 -1)
+--- scenario no-links-regression, sender build: installed
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday d:fwd/sub f:fwd/sub/notes.txt:n d:fwd/sub/empty
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+
+
+======== trace-check.txt (each line of the code blocks of body.md looked up in the published raw logs; lines marked ? are commands, cut marks or labels, not log lines)
+== 11405: 26 source lines
+   [### Steps to reproduce] 3 lines, 3 not in the sources
+      ? other/not-selected.txt
+      ? fwd/photo.txt
+      ? fwd/more -> ../other
+   [### Steps to reproduce] 1 lines, 1 not in the sources
+      ? qrexec-client-vm.exe <dest>|qubes.Filecopy|user|"C:\Program Files\Qubes Tools\qubes-rpc-services\file-sender.exe" %USERPROFILE%\Documents\QubesIncomin
+   [### Actual behavior] 12 lines, 0 not in the sources

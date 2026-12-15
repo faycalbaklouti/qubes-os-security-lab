@@ -1,0 +1,1 @@
+Tested on openSUSE Leap 15.6 with real `openQA-5.1770752472`, `apache2-2.4.58`, and `openqa-cli` running as `geekotest:www`, using real `qubes-core-admin` and `qubes-core-qrexec` `publish:repo` artifacts plus crafted archives before, with, and after reverting the fix. Live `openqa.qubes-os.org` was not queried (GitHub and GitLab endpoints served locally). Proof: <PROOF_URL>

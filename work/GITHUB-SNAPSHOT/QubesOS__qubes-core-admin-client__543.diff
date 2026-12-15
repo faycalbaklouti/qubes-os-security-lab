@@ -1,0 +1,51 @@
+diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
+index d06ee418..22ca8c61 100644
+--- a/qubesadmin/backup/dispvm.py
++++ b/qubesadmin/backup/dispvm.py
+@@ -251,11 +251,14 @@ def prepare_inner_args(self) -> list:
+     def finalize_tags(self) -> None:
+         """Make sure all the restored VMs are marked with
+         restored-from-backup-xxx tag, then remove backup-restore-in-progress
+-        tag"""
++        tag. Tags giving restore-only permissions are removed too, in case the
++        DisposableVM has set them on a restored VM."""
+         self.app.domains.clear_cache()
+         for domain in self.app.domains:
+             if 'backup-restore-in-progress' not in domain.tags:
+                 continue
++            domain.tags.discard(self.dispvm_tag)
++            domain.tags.discard(self.storage_tag)
+             if not any(t.startswith('restored-from-backup-')
+                        for t in domain.tags):
+                 self.log.warning('Restored domain %s was not tagged with '
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index c71b2622..48a334b6 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -261,8 +261,15 @@ def test_060_finalize_tags(self, mock_date):
+         self.app.expected_calls[
+             ('restored1', 'admin.vm.tag.List', None, None)] = \
+             b'0\0backup-restore-in-progress\n' \
++            b'backup-restore-mgmt\n' \
+             b'restored-from-backup-12345678\n' \
+             b'created-by-disp-backup-restore\n'
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.tag.Remove', 'backup-restore-mgmt',
++             None)] = b'0\0'
++        self.app.expected_calls[
++            ('restored1', 'admin.vm.tag.Remove', 'backup-restore-storage',
++             None)] = b'0\0'
+         self.app.expected_calls[
+             ('restored1', 'admin.vm.tag.Remove', 'backup-restore-in-progress',
+              None)] = b'0\0'
+@@ -273,6 +280,10 @@ def test_060_finalize_tags(self, mock_date):
+             ('restored2', 'admin.vm.tag.List', None, None)] = \
+             b'0\0backup-restore-in-progress\n' \
+             b'created-by-disp-backup-restore\n'
++        for tag in ('backup-restore-mgmt', 'backup-restore-storage'):
++            self.app.expected_calls[
++                ('restored2', 'admin.vm.tag.Remove', tag, None)] = \
++                b'2\x00QubesTagNotFoundError\x00\x00Tag not found\x00'
+         self.app.expected_calls[
+             ('restored2', 'admin.vm.tag.Set',
+              'restored-from-backup-at-2019-10-01',

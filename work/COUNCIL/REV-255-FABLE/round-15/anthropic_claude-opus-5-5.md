@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Sentence 1 can be misread: "a cmdline hook for no-hostonly images that writes the LVM devices file". The relative clause attaches to the nearest noun, so a reader can take "images that write" as the subject (S1, S6 reading). | "I added a cmdline hook that writes the LVM devices file at boot in no-hostonly images, when the kernel command line names LUKS devices."
+- The reply doesn't say whether the hostonly copy stays. marmarek called that copy "a temporary solution" (his comment on #255, 2026-12-13). Because of that gap, "dom0 will no longer boot if ..." reads as if it also applied to hostonly images, which the tests contradict (H2, R1). This is T7 scope, and the repo guide section 7 says "Don't break other callers and setups". One clause fixes both problems. | Before "LVM in the initramfs then ...", add: "Hostonly images keep the copy of dom0's own file, so the limit below applies only to no-hostonly images such as the UKI."
+- "if its root LV needs another PV": "another" has no clear antecedent, since the list it contrasts with is two clauses back (W7). | "if its root LV needs a PV that isn't one of those LUKS devices, for example an unencrypted PV in the root VG."
+- "the LUKS options already there": "there" refers back across a clause to "the kernel command line" (W7). | "the LUKS options already on the command line"
+- The question doesn't say what the explicit list would add. The reader has to infer that it is for the layout in the sentence before (T2). | "..., or should the hook also read an explicit list of devices from the kernel command line for such layouts?"
+
+CHOICE: Keep the LUKS devices as the only source for now, and add an explicit list only if a user reports the mixed layout. The repository's reviewers ask to reuse what exists and to keep things simple (repo guide section 7: "Use the helper that exists"; marmarta, desktop-linux-menu#71: "Please reduce the random overengineering"). `rd.luks.uuid=` already is the "list of devices ... via cmdline" that marmarek asked for, and it needs no installer or GRUB change. The installer doesn't create an unencrypted PV in the root VG, and the UKI is a new image type. The reply is still right to leave this decision to marmarek as a direct question, as AGENTS.md 7e asks, because the limit is a real behaviour change that reviewers here weigh, per the repo guide section 7 (#161, #191, #193).
+
+VERDICT: ready after the non-blocking changes

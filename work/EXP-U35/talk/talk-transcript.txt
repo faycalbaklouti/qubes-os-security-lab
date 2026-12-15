@@ -1,0 +1,213 @@
+Hello. So, hi, I'm Val. I've been working on GPU support for cubes. Couldn't make it
+to Berlin, sorry, but hopefully next time. So, what do we have currently for desktop
+support integration graphics? We currently use software rendering, of course, with this
+simple, very simple protocol that is just a custom protocol running over vchan which
+uses Zen Grants for shared memory and basically has these very simple messages that provide
+a very basic experience for Windows, globally positioned, but each domain only sees its
+own and it supports like keyboard and mouse, very basic events. The good thing about all
+this is that we get some like security by simplicity, but on the other hand, we sacrifice
+the experience quite a bit. It's like what I would lovingly call a Windows 95 era experience.
+We want these days we want high DPI screens with fractional scaling and touchpad gestures
+and drawing tablets and touch screens and high resolution mouse wheels and whatnot.
+And of course, of course, we want CPU accelerated rendering. So, are we the only ones doing
+this virtualization on a single integrated desktop? No, of course not. Famously, Chrome
+Windows launched the Linux VM for development and such back in 2019, actually. And let's
+see how and they use like basically an upstream stack with a more usual protocol which is
+Wayland. So, let's take a look at how desktop on Linux works. So, Wayland is a protocol that
+is used between the application and the compositor. It runs over a unique socket and it relies
+a lot on file descriptor passing to share memory buffers including GPU buffers. So,
+the current sort of architecture of what a desktop app does is it has the socket to talk
+to the compositor and it has access to the render node which is basically the access
+to the GPU hardware, to the GPU driver, but limited to only rendering not accessing monitors.
+So, how do we make it across VM? This is what basically Chrome OS did. We want to support
+the same applications without having to change anything about them. So, we replicate basically
+a similar situation inside of the guest. So, we have a regular render node which is the
+virtual GPU and we have a unique socket for it to talk to which is a proxy that represents
+the Wayland compositor inside of the guest VM. And it also talks through the virtual
+GPU channel. And on the host side, we have the device backend which can be like part
+of the VM in the KVM case or a standalone device process. And it talks to the render
+node basically on behalf of the client in the GPU rendering case and to the sockets
+that goes to the actual host compositor, the host desktop environment. Also, on behalf
+of the client in the guest, let's see how a very common operation that is sharing a
+buffer works in this situation. So, the client tells the render node which is basically like
+the kernel GPU driver export this buffer that I've been rendering to as a DMA buff which
+is a kernel object that represents a driver managed buffer. It gives back a file descriptor
+to the client. The client sends it over the unique socket. The compositor can then import
+it into its GPU context. And it gets a buffer ID that is used in the graphics API so it
+can render the whole screen. How this happens with the cross VM situation? It's similar.
+So the client tells the same thing, export this buffer and gets back a file descriptor.
+And this is inside of the VM guest. It's just a handle to a handle basically. It's a user
+space handle to the handle the kernel has to the host. It passes that to the proxy.
+The proxy imports it and gets the resource ID. And then because, yeah, the proxy got
+the message from the unique socket inside of the guest. And then the proxy forwards
+that message with the attached resource ID which the device back end on in the host user
+space can just use that resource ID to look up the handle it actually has. So it can replicate
+the same operation on the host. And send the file descriptor to the compositor over the
+unique socket. Which then the compositor imports and renders with. So it's basically the core
+idea of distributed virtualization is that we let the client application in the guest
+basically sort of puppeteer this device back end or at least one context inside of it.
+So this is how it looks. We have a whole system. This is with KVM. We start the VM. We can
+see that it's just booted recently. There's not much in it. But we can run Firefox. And
+it just spawns on the host desktop. And we can go to shader.com and view some nice graphics
+demos at full performance. This is not Chromium-wise. This was from a project we worked on but with
+a lot of the same technology. So basically how this all works is just protocols all the
+way down. The common base is VertIO which just defines
+virtualized devices. The keys and rings that the drivers and the back ends use. And it
+transports the PCI or MMIO. This doesn't say anything about what the device actually is.
+But in our case, the device we want is the TPU which defines context which are like sort
+of like stateful sessions basically. The term comes from graphics APIs where they are called
+context. And it defines resources mostly these days. These are blob resources which are just
+memory buffers. And, yeah, you can submit commands to a context using these resources.
+But it doesn't define the contents of these commands that depends on the type of the context.
+And there are various types. So initially there was Virgil which is a really bad wrapping
+of OpenGL. It's very legacy. Don't use it. Then there was Venus which is forwarding the
+Vulkan API. And it's still quite relevant. Especially if you don't have native contexts
+or DRM contexts which forward just the actually hardware driver specific IOC tools. So for
+performance reasons mostly. But it's also what like Chromium OS does use in fact. So
+it is intended as a security boundary and so on. And then there was the sort of innovation
+from the Chromium OS desktop integration which is the cross domain context type which speaks
+language of unique sockets. Basically it has the commands like send and receive. And that's
+the transport for the Wayland messages. So I don't have a lot of time to rant about this.
+But because this was all built very bottom up, the naming is kind of backwards. I would
+call the GPU device cross domain and the cross domain socket context. But, well, oh, well.
+So can we run all this fun stuff on Zen which we need for cubes? Yeah. The first thing that
+might come to mind is Kimo. But we don't really want that for reasons. It's not exactly designed
+for privilege separation and all that. But thankfully a lot of the work was already done
+in a project called Zen vhost frontend. And a lot of related changes were done to the
+Linux kernel in terms of the drivers, the Zen drivers to support it better. So vhost
+user is a little protocol for basically separating the device backends into their own processes.
+So this was kind of actually intended to verify that the device backends that are written
+in Rust for like the vhost devices project don't depend exclusively on KVM and run on
+other hypervisors. So they kind of picked Zen. And yeah, shout out to Resh Kumar at Linaro,
+who did a lot of this work a few years ago. And one caveat is that the work was done on
+for Zen on ARM. It was not tested on x86. And that was the first thing that I needed
+to port, let's say. So because Zen on ARM is new, and it tries to not burden the guest
+with Zen exclusive stuff. And because ARM is saying architecture that has a very general
+interrupt controller, for example, and so on. This whole thing is designed to just use
+virtual MMIO without any special setup. So the IRQFD, which is just a little kernel file
+descriptor that lets you send interrupts to the guest, it uses a command that says that
+sends an interrupt to the guest. That's not a thing on x86.
+There is a an operation for set ISA IRQ level for the first like 60 interrupts of legacy
+x86 machine that yeah, and yeah, these are often still used in virtualization. This requires
+HVM domains, we don't have those interrupt controllers in PV, PVH at all. So yeah, the
+first thing I did was to try this with with HVM and it sort of worked but it was kind
+of buggy. So in the end, basically, what I had to do was to make the setup of this device,
+use Zenbus Zen store properly. And the command to send interrupt is just an event channel
+send now. And the driver in the guest kernel initializes my using Zenbus basically.
+The other thing I saw when I first tried this stuff was a big kernel panic that was related
+to the fact that we use PV DOM zero. So this facility for these file descriptors, the special
+purpose file descriptors for interrupts, it did not expect PV DOM zero at all. But yeah,
+I fixed that one. But later, another thing required PVH DOM zero. So that's something
+to keep in mind. Everything I'm talking about kind of depends on PVH DOM zero right now,
+which mostly works with current Zen on most machines. But there are some cases where like
+some laptop hardware breaks a bit. I have a laptop where it breaks the keyboard and
+lead switch, like everything that's handled by the embedded controller. So anyway, we
+have the Vert.io basically working. We can attach simple devices like a random number
+generator or whatever. But Vert.io is about shared memory. The fun thing with shared memory
+is that on KVM, all you need to share a buffer from the host to the guest is a map. Like
+this seems a bit unhinged from our perspective. But that's what it is. KVM lets the virtual
+machine manager like in user space, the user space process that controls and launches the
+KVM and provides its devices. Like basically, it has the address space of the processes,
+the like part of the address space as the guest memory. So you can just a map at a fixed
+address and it works. So yeah, you'll never guess what Vert.io GPU blobs have been relying
+on. Yeah, this. We can't support that exactly because our memory sharing model is grants
+which are like a mutual consent mechanism. The guest needs to or I mean, one side needs
+to take the list of pages that the other side explicitly shared with it and map it itself.
+So how do we do shared memory with that? Thankfully, another existing work that was
+really helpful. The grant device DMA buff already exists in the kernel as well. So we
+can use them grants through the DMA buff API. So we can, for example, implement host blobs
+by replacing the map command in the protocol with the grant command, which would instead
+of like telling the guest telling the host like map this resource at this office in our
+shared region, it would instead return the granted page numbers in the response that
+the guest kernel driver would map. The slight problem with that is that we are exposing
+host page numbers to the guest, which is not really nice. So if we eventually end up implementing
+this as well, that would be kind of a concern and it would be nice to have some facility
+to do this more privately. But we can also switch to guest buffers. And on the host,
+we can create DMA buffs for the list of addresses that the guest shares with us. Sorry for constantly
+saying host. I mean like dumb zero essentially. So I basically spent a lot of time working
+on properly supporting guest buffers for all these use cases. As it is, the guest buffers
+were only used for little things that stay like in the device process. So like the Wayland
+socket buffer. And not much else. These buffers were not like shareable initially because
+that was not even like possible with KBM until you DMA buff was added to the kernel, which
+would be kind of equivalent to GNDF DMA buff in our case. So yeah, I'm proposing a change
+to the virtual GPU spec, which I still need to revise a bit. Which kind of restores a
+bit of work that the Chrome OS team sort of started working on, at least declared the
+flag but didn't really ship anywhere. So yeah, I made this sharing of guest buffers work.
+And we have it running on Zen. So here's like Firefox as a Wayland client inside of a cube
+rendering on the dumb zero compositor. The resizing is a bit slow with Firefox, but with
+like other applications like GTK for demo, the resizing is quite fast. So it mostly works
+on Zen. Yay. Still have to fix bugs. All it took was like patching across the entire stack
+of the software involved. First of all, the thing that I talked about, which is attaching
+the memory devices from Zenbus. Actually using Zenbus in the Zen, we host frontend, which
+is the little process that basically sets everything up for the device back end to interact with
+the guest domain. Then on the virtual GPU side in the guest driver, I needed to add
+support for this whole host being able to share guest buffers thing, which starts with
+a new feature flag. And then it's and then using it in like allowing the Maybach import
+into virtual GPU with the 3D back end enabled. And then there was the GFX library, which
+is kind of component for the device back ends that implements the dispatching between various
+context types and specifically itself implements the cross domain context type on the host
+side. It needed some fixes to support this way of using buffers. Then the virtual device
+GPU back end that was written in Rust in the virtual devices project, I kind of made a
+big fork of it, because it was in a kind of awkward state where it uses Surutabaga and
+also supports direct virtual renderer. And it was it needed a bit of a little simplification.
+So yeah, and of course, that's where I'm working on Zen support. And then the Wayland proxy
+in the guest, which I didn't talk much about, because I don't have much time, there are
+various projects that implement that role. Initially, there was the Google made the summoner,
+which was recently written in Rust, I think, but the initial version at least, it's not
+very good. Then there was a proxy someone made in OCaml, which is fun. But recently,
+there was a simplified proxy called wl cross domain proxy. Shout out to Victoria. I worked
+on that and I fixed a lot of bugs in there and continued with it. And that's what's running
+here. So it also needed changes to support guest buffers like that. And then the like,
+this initially, the guest buffer thing initially worked well on KVM. But then to make it work
+on Zen, I needed to do a few more changes to coordinate the lifecycle of the guest buffers
+because like KVM is on KVM, we just use udme buff on the host to basically create these
+file descriptors that refer to a subset of the guest RAM. So that's just like, there
+is no control over what is located at those addresses. But with grants, Zen drivers do
+enforce like that you don't free the grants when it's in use by the other side. So for
+the DMA buffs in general, I needed to add an event file descriptor that fires on release.
+So when everyone releases the buffer, we get an event that we can use for then on the guest
+side the driver needed to wait for the host acknowledgment on buffer release. And in our
+kubectl host, I basically made it use that event to do that delay. So here's just a fun
+bit that just is a funny distraction. What's wrong with this API that was sort of was intended
+for the same role as the event FD thing that I added? We don't have much time. So I won't
+like wait for the answers, which is awkward with remote anyway. But this is an API that
+blocks until the buffer is released. You call it with the file descriptor of the buffer.
+It will block until it's released, but you call it with the file descriptor. So when
+while you while you are holding the file descriptor, it won't be released. So the whole timeout
+thing is completely useless. The only way to even like make this unblock ever is to
+close the file descriptor from another thread once this has started like the blocking wait,
+which is not even like possible to do correctly because you don't know when it has actually
+started pulling. A person from AMD said that made my day when reviewing the Apache for
+the event FD thing. So anyway, enough technical details. A bit of product information, let's
+say, for the time we have left. Is this secure? Well, at least the privilege separation is
+pretty good with this software stack. We have this Zen vhost frontend, which is the only
+component that has the ability to issue somewhat privileged Zen commands like basically the
+IO rec thing, which sets up the initial area for the device in the memory in the guest
+memory. And it sets up these file descriptors for interrupt and such. It talks over a unique
+socket to the host, which actually implements the device actually processes all the untrusted
+input from the guest and everything. And that does not have access to the private command
+device. It only has the grant device. Well, that diagram seems oddly familiar, no? Yeah,
+that's just like the previous one. Yeah, it will only have the grant device and the Wayland
+socket and the GPU render node. So basically the attack surface will be mostly restricted
+to the compositor itself and the GPU device itself. The GPU device itself is a scary attack
+surface. Yeah. There have been pretty religious collations. They don't happen every day, but
+they happen. So is this fast? Mostly fine. We have zero copy software rendering kind
+of still need a bit of a optimization in the compositor, I think, to support this properly
+because we are passing these buffers in that kind of unexpected place. The one caveat with
+performance is that 3D applications on discrete GPUs will be slow. We cannot share device
+memory properly. Sadly. But integrated GPUs don't care. Use pass through for discrete
+GPUs. When? That's the question, right? The one promise I have, technical preview by the
+end of the year, the new year's present will be a technical preview, which is not a supported
+finished polish. Then you think just a very early test thing that lets you play with this
+stuff and preview it. Hopefully in the two months that I have, I'll make it at least
+like not super buggy. So, yeah. Thanks for your attention.
+I don't think, sadly, that we have time for questions because we have, like, five minutes
+until the next talk. But thank you so much. That was super interesting and very promising.
+I think I can say for everybody that we are waiting with bated breath.
+I mean, a very quick question, one sentence. Yes. Would it supersede legacy IGP virtualization
+that we have never seen but we were hoped to see before this? So can you consider this
+in favor of that? Yeah. Is it the way it's going to be?
+Yeah. I'm not sure what you're referring to with legacy IGP virtualization. If it's the
+Intel specific stuff that was attempt today, yes, some years ago, yeah, that's very dead.
+So there's only this. This is the only part of virtualization for GPUs that exists.
+Okay. Thank you so much, Val.

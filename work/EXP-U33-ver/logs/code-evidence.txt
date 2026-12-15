@@ -1,0 +1,860 @@
+# EXP-U33-ver code evidence, generated 2026-12-14T13:22:09Z on qubes-lab-aws2
+REPO xenvbd df4cd2c55715cbca1e8f5739e346830e5f09d297
+REPO xenvif c042e3b5beb149ab176bfffe785321388632540f
+REPO xennet 8df80054cfb427adb484ffe65bee65e710b0fec2
+REPO xenbus 2c88bee40300e7423962fe25fbebc1ee5a61e0f6
+REPO xeniface e2ae4b01e4079a612253576080d02bb62c097ba9
+REPO qubes-vmm-xen-windows-pvdrivers b3a10ee8e6597fa43a1ed826b449a9e92c675e68
+REPO qubes-core-agent-windows 02d51a15f681ffc9207e2c02d823126c672c105d
+REPO qubes-win-idd-driver fb242b3cf3f96cfa2aaed7fdcd842969070d19fe
+REPO xen 8deb1ca947a01c1c2117a6a5736efb4e29046ac7
+
+## F01 xenvbd (upstream master df4cd2c)
+### frontend.c FrontendBackend re-reads disk info on every backend watch event while Active
+  1849	static DECLSPEC_NOINLINE NTSTATUS
+  1850	FrontendBackend(
+  1851	    _In_ PXENVBD_THREAD             Thread,
+  1852	    _In_ PVOID                      Context
+  1853	    )
+  1854	{
+  1855	    PXENVBD_FRONTEND                Frontend = Context;
+  1856	
+  1857	    for (;;) {
+  1858	        KIRQL       Irql;
+  1859	
+  1860	        if (!ThreadWait(Thread))
+  1861	            break;
+  1862	
+  1863	        KeAcquireSpinLock(&Frontend->StateLock, &Irql);
+  1864	        // Only attempt this if Active, Active is set/cleared on D3->D0/D0->D3
+  1865	        if (Frontend->Active) {
+  1866	            FrontendReadDiskInfo(Frontend);
+  1867	            __CheckBackendForEject(Frontend);
+  1868	        }
+  1869	        KeReleaseSpinLock(&Frontend->StateLock, Irql);
+  1870	    }
+  1871	
+  1872	    return STATUS_SUCCESS;
+### frontend.c FrontendReadDiskInfo: no upper bound, no rejection of a live change
+   856	FrontendReadDiskInfo(
+   857	    _Inout_ PXENVBD_FRONTEND    Frontend
+   858	    )
+   859	{
+   860	    BOOLEAN                     Changed;
+   861	    PXENVBD_DISKINFO            DiskInfo = &Frontend->DiskInfo;
+   862	
+   863	    Changed = FrontendReadDiskValue32(Frontend,
+   864	                                      "info",
+   865	                                      &DiskInfo->DiskInfo);
+   866	    Changed |= FrontendReadDiskValue32(Frontend,
+   867	                                       "sector-size",
+   868	                                       &DiskInfo->SectorSize);
+   869	    Changed |= FrontendReadDiskValue32(Frontend,
+   870	                                       "physical-sector-size",
+   871	                                       &DiskInfo->PhysSectorSize);
+   872	    Changed |= FrontendReadValue64(Frontend,
+   873	                                   "sectors",
+   874	                                   &DiskInfo->BlkifSectorCount);
+   875	
+   876	    if (!Changed)
+   877	        return;
+   878	
+   879	    if (DiskInfo->DiskInfo & VDISK_READONLY) {
+   880	        Warning("Target[%d] : DiskInfo contains VDISK_READONLY flag!\n",
+   881	                Frontend->TargetId);
+   882	    }
+   883	    if (DiskInfo->DiskInfo & VDISK_CDROM) {
+   884	        Warning("Target[%d] : DiskInfo contains VDISK_CDROM flag!\n",
+   885	                Frontend->TargetId);
+   886	    }
+   887	    if (DiskInfo->SectorSize < BLKIF_SECTOR_SIZE ||
+   888	        (DiskInfo->SectorSize & (DiskInfo->SectorSize - 1)) != 0) {
+   889	        Error("Target[%d] : Invalid SectorSize %lu, defaulting to %u!\n",
+   890	              Frontend->TargetId,
+   891	              DiskInfo->SectorSize,
+   892	              BLKIF_SECTOR_SIZE);
+   893	        DiskInfo->SectorSize = BLKIF_SECTOR_SIZE;
+   894	    }
+   895	    // infallible due to check above
+   896	    BitScanForward(&DiskInfo->SectorShift, DiskInfo->SectorSize);
+   897	    DiskInfo->SectorShift -= BLKIF_SECTOR_SHIFT;
+   898	    if (DiskInfo->PhysSectorSize < DiskInfo->SectorSize ||
+### ring.c BlkifRingPrepareReadWrite: block count shifted by the current SectorShift, no DataTransferLength check
+   835	BlkifRingPrepareReadWrite(
+   836	    _Inout_ PXENVBD_BLKIF_RING  BlkifRing,
+   837	    _Inout_ PXENVBD_SRBEXT      SrbExt
+   838	    )
+   839	{
+   840	    PXENVBD_RING                Ring = BlkifRing->Ring;
+   841	    PXENVBD_FRONTEND            Frontend = Ring->Frontend;
+   842	    PSCSI_REQUEST_BLOCK         Srb = SrbExt->Srb;
+   843	    UCHAR                       Operation;
+   844	    BOOLEAN                     ReadOnly;
+   845	    LIST_ENTRY                  List;
+   846	    const ULONG                 MaxIndirect = FrontendGetFeatures(Frontend)->Indirect;
+   847	    const ULONG                 SectorShift = FrontendGetDiskInfo(Frontend)->SectorShift;
+   848	    ULONG64                     SectorStart = Cdb_LogicalBlock(Srb) << SectorShift;
+   849	    ULONG                       SectorsLeft = Cdb_TransferBlock(Srb) << SectorShift;
+### ring.c BlkifRingPrepareSegment: bounce path maps SourcePfn[1] and copies; direct path grants the PFN
+   736	    const ULONG             SectorSize = FrontendGetDiskInfo(Ring->Frontend)->SectorSize;
+   737	
+   738	    Pfn = AdapterGetNextSGEntry(Adapter,
+   739	                                SrbExt,
+   740	                                0,
+   741	                                &Offset,
+   742	                                &Length);
+   743	    if ((Offset & (SectorSize - 1)) == 0 &&
+   744	        (Length & (SectorSize - 1)) == 0) {
+   745	        InterlockedIncrement(&Ring->Stats[XENVBD_STAT_SEGMENTS_GRANTED]);
+   746	
+   747	        // get first sector, last sector and count
+   748	        Segment->FirstSector = (UCHAR)((Offset + BLKIF_SECTOR_SIZE - 1) / BLKIF_SECTOR_SIZE);
+   749	        *SectorsNow = __min(SectorsLeft, SECTORS_PER_PAGE - Segment->FirstSector);
+   750	        Segment->LastSector = (UCHAR)(Segment->FirstSector + *SectorsNow - 1);
+   751	
+   752	        ASSERT3U((Length / BLKIF_SECTOR_SIZE), == , *SectorsNow);
+   753	    } else {
+   754	        PXENVBD_BOUNCE      Bounce;
+   755	        PMDL                Mdl;
+   756	        PXENVBD_CAPS        Caps = FrontendGetCaps(Ring->Frontend);
+   757	
+   758	        InterlockedIncrement(&Ring->Stats[XENVBD_STAT_SEGMENTS_BOUNCED]);
+   759	
+   760	        // get first sector, last sector and count
+   761	        Segment->FirstSector = 0;
+   762	        *SectorsNow = __min(SectorsLeft, SECTORS_PER_PAGE);
+   763	        Segment->LastSector = (UCHAR)(*SectorsNow - 1);
+   764	
+   765	        Bounce = AdapterGetBounce(Adapter);
+   766	        if (Bounce == NULL)
+   767	            goto fail1;
+   768	        Segment->Bounce = Bounce;
+   769	
+   770	#pragma warning(push)
+   771	#pragma warning(disable:28145)
+   772	        Mdl = &Bounce->SourceMdl;
+   773	        Mdl->Next = NULL;
+   774	        Mdl->Size = (SHORT)(sizeof(MDL) + sizeof(PFN_NUMBER));
+   775	        Mdl->MdlFlags = MDL_PAGES_LOCKED;
+   776	        Mdl->Process = NULL;
+   777	        Mdl->MappedSystemVa = NULL;
+   778	        Mdl->StartVa = NULL;
+   779	        Mdl->ByteCount = Length;
+   780	        Mdl->ByteOffset = Offset;
+   781	        Bounce->SourcePfn[0] = Pfn;
+   782	
+   783	        if (Length < *SectorsNow * BLKIF_SECTOR_SIZE) {
+   784	            Pfn = AdapterGetNextSGEntry(Adapter,
+   785	                                        SrbExt,
+   786	                                        Length,
+   787	                                        &Offset,
+   788	                                        &Length);
+   789	            Mdl->Size += sizeof(PFN_NUMBER);
+   790	            Mdl->ByteCount += Length;
+   791	            Bounce->SourcePfn[1] = Pfn;
+   792	        }
+   793	#pragma warning(pop)
+   794	
+   795	        ASSERT((Mdl->ByteCount & (BLKIF_SECTOR_SIZE - 1)) == 0);
+   796	        ASSERT3U(Mdl->ByteCount, <= , PAGE_SIZE);
+   797	        ASSERT3U(*SectorsNow, == , (Mdl->ByteCount / BLKIF_SECTOR_SIZE));
+   798	
+   799	        Bounce->SourcePtr = MmMapLockedPagesSpecifyCache(Mdl,
+   800	                                                         KernelMode,
+   801	                                                         MmCached,
+   802	                                                         NULL,
+   803	                                                         FALSE,
+   804	                                                         __Priority(Caps));
+   805	        if (Bounce->SourcePtr == NULL)
+   806	            goto fail2;
+   807	
+   808	        ASSERT3P(MmGetMdlPfnArray(Mdl)[0], == , Bounce->SourcePfn[0]);
+   809	        ASSERT3P(MmGetMdlPfnArray(Mdl)[1], == , Bounce->SourcePfn[1]);
+   810	
+   811	        // copy contents in
+   812	        if (ReadOnly) { // Operation == BLKIF_OP_WRITE
+   813	            RtlCopyMemory(Bounce->BouncePtr,
+   814	                          Bounce->SourcePtr,
+   815	                          MmGetMdlByteCount(&Bounce->SourceMdl));
+   816	        }
+   817	
+   818	        Pfn = MmGetMdlPfnArray(Bounce->BounceMdl)[0];
+   819	    }
+   820	
+   821	    // Grant segment's page
+   822	    Status = GranterGet(Granter, Pfn, ReadOnly, &Segment->Grant);
+   823	    if (!NT_SUCCESS(Status))
+   824	        goto fail3;
+   825	
+   826	    return TRUE;
+   827	
+   828	fail3:
+   829	fail2:
+   830	fail1:
+### ring.c __BlkifRingCompleteResponse: read completion copies backend data into every mapped source page
+  1262	    switch (Status) {
+  1263	    case BLKIF_RSP_OKAY:
+  1264	        if (Request->Operation != BLKIF_OP_READ)
+  1265	            break;
+  1266	
+  1267	        for (ListEntry = Request->Segments.Flink;
+  1268	             ListEntry != &Request->Segments;
+  1269	             ListEntry = ListEntry->Flink) {
+  1270	            PXENVBD_SEGMENT Segment = CONTAINING_RECORD(ListEntry, XENVBD_SEGMENT, ListEntry);
+  1271	            PXENVBD_BOUNCE  Bounce = Segment->Bounce;
+  1272	
+  1273	            if (Bounce) {
+  1274	                RtlCopyMemory(Bounce->SourcePtr,
+  1275	                              Bounce->BouncePtr,
+  1276	                              MmGetMdlByteCount(&Bounce->SourceMdl));
+  1277	            }
+  1278	        }
+  1279	        break;
+### adapter.c AdapterGetNextSGEntry: SG index bound is ASSERT-only
+  1657	}
+  1658	
+  1659	PFN_NUMBER
+  1660	AdapterGetNextSGEntry(
+  1661	    _In_ PXENVBD_ADAPTER            Adapter,
+  1662	    _Inout_ PXENVBD_SRBEXT          SrbExt,
+  1663	    _In_ ULONG                      Existing,
+  1664	    _Out_ PULONG                    Offset,
+  1665	    _Out_ PULONG                    Length
+  1666	    )
+  1667	{
+  1668	    PSTOR_SCATTER_GATHER_LIST       SGList = SrbExt->SGList;
+  1669	    PSTOR_SCATTER_GATHER_ELEMENT    SGElement;
+  1670	    STOR_PHYSICAL_ADDRESS           PhysAddr;
+  1671	
+  1672	    UNREFERENCED_PARAMETER(Adapter);
+  1673	
+  1674	    ASSERT3P(SGList, !=, NULL);
+  1675	    ASSERT3U(SrbExt->SGIndex, <, SGList->NumberOfElements);
+  1676	
+  1677	    SGElement = &SGList->List[SrbExt->SGIndex];
+  1678	
+  1679	    PhysAddr.QuadPart = SGElement->PhysicalAddress.QuadPart + SrbExt->SGOffset;
+  1680	    *Offset           = (ULONG)(PhysAddr.QuadPart & (PAGE_SIZE - 1));
+  1681	    *Length           = __min(PAGE_SIZE - *Offset - Existing, SGElement->Length - SrbExt->SGOffset);
+  1682	
+  1683	    ASSERT3U(*Length, <=, PAGE_SIZE);
+  1684	    ASSERT3U(SrbExt->SGOffset, <, SGElement->Length);
+  1685	
+  1686	    SrbExt->SGOffset += *Length;
+  1687	    if (SrbExt->SGOffset >= SGElement->Length) {
+  1688	        SrbExt->SGIndex++;
+  1689	        SrbExt->SGOffset = 0;
+  1690	    }
+### target.c TargetReadWrite: existing per-SRB validation (where a length check fits)
+   212	static DECLSPEC_NOINLINE BOOLEAN
+   213	TargetReadWrite(
+   214	    _In_ PXENVBD_TARGET         Target,
+   215	    _In_ PSCSI_REQUEST_BLOCK    Srb
+   216	    )
+   217	{
+   218	    PXENVBD_SRBEXT              SrbExt = Srb->SrbExtension;
+   219	    PXENVBD_FRONTEND            Frontend = Target->Frontend;
+   220	    PXENVBD_RING                Ring = FrontendGetRing(Frontend);
+   221	    PXENVBD_DISKINFO            DiskInfo = FrontendGetDiskInfo(Frontend);
+   222	
+   223	    Srb->SrbStatus = SRB_STATUS_ERROR;
+   224	    if (!FrontendGetCaps(Frontend)->Connected)
+   225	        goto fail1;
+   226	
+   227	    // disallow writes to read-only disks
+   228	    if (DiskInfo->DiskInfo & VDISK_READONLY &&
+   229	        Cdb_OperationEx(Srb) == SCSIOP_WRITE)
+   230	        goto fail2;
+   231	
+   232	    Srb->SrbStatus = SRB_STATUS_INVALID_REQUEST;
+   233	    if (!DiskInfoIsValidExtent(DiskInfo,
+   234	                               Cdb_LogicalBlock(Srb),
+   235	                               Cdb_TransferBlock(Srb)))
+   236	        goto fail3;
+   237	
+   238	    Srb->SrbStatus = SRB_STATUS_PENDING;
+   239	    return RingQueueRequest(Ring, SrbExt);
+   240	
+   241	fail3:
+   242	    Error("fail3\n");
+   243	fail2:
+   244	    Error("fail2\n");
+   245	fail1:
+### ring.c __BlkifRingPrepareSrb: every prepare failure becomes SRB_STATUS_BUSY (retry) today
+  1032	__BlkifRingPrepareSrb(
+  1033	    _Inout_ PXENVBD_BLKIF_RING  BlkifRing,
+  1034	    _Inout_ PXENVBD_SRBEXT      SrbExt
+  1035	    )
+  1036	{
+  1037	    PSCSI_REQUEST_BLOCK         Srb = SrbExt->Srb;
+  1038	    NTSTATUS                    status;
+  1039	
+  1040	    // Held while the requests are built, so that releasing them on failure
+  1041	    // cannot complete the SRB before its status is set
+  1042	    SrbExt->RequestCount = 1;
+  1043	
+  1044	    switch (Cdb_OperationEx(Srb)) {
+  1045	    case SCSIOP_READ:
+  1046	    case SCSIOP_WRITE:
+  1047	        status = BlkifRingPrepareReadWrite(BlkifRing,
+  1048	                                           SrbExt);
+  1049	        break;
+  1050	
+  1051	    case SCSIOP_SYNCHRONIZE_CACHE:
+  1052	        status = BlkifRingPrepareSyncCache(BlkifRing,
+  1053	                                           SrbExt);
+  1054	        break;
+  1055	
+  1056	    case SCSIOP_UNMAP:
+  1057	        status = BlkifRingPrepareUnmap(BlkifRing,
+  1058	                                       SrbExt);
+  1059	        break;
+  1060	
+  1061	    default:
+  1062	        ASSERT(FALSE);
+  1063	        status = STATUS_NOT_SUPPORTED;
+  1064	        break;
+  1065	    }
+  1066	
+  1067	    if (!NT_SUCCESS(status))
+  1068	        Srb->SrbStatus = SRB_STATUS_BUSY;
+  1069	
+  1070	    __BlkifRingPutSrb(BlkifRing, SrbExt);
+  1071	}
+### Xen SUPPORT.md (xen master): Windows frontends trust the backend
+   549	## Virtual driver support, guest side
+   550	
+   551	### Blkfront
+   552	
+   553	Guest-side driver capable of speaking the Xen PV block protocol
+   554	
+   555	    Status, Linux: Supported
+   556	    Status, FreeBSD: Supported, Security support external
+   557	    Status, NetBSD: Supported, Security support external
+   558	    Status, OpenBSD: Supported, Security support external
+   559	    Status, Windows: Supported, with caveats
+   560	
+   561	Windows frontend currently trusts the backend;
+   562	bugs in the frontend which allow backend to cause mischief will not be
+   563	considered security vulnerabilities.
+   564	
+   565	### Netfront
+   566	
+   567	Guest-side driver capable of speaking the Xen PV networking protocol
+   568	
+   569	    Status, Linux: Supported
+   570	    Status, FreeBSD: Supported, Security support external
+   571	    Status, NetBSD: Supported, Security support external
+   572	    Status, OpenBSD: Supported, Security support external
+   573	    Status, Windows: Supported, with caveats
+   574	
+   575	Windows frontend currently trusts the backend;
+
+## F02 xenvbd multi-queue-max-queues=0
+  1177	FrontendSetNumQueues(
+  1178	    _Inout_ PXENVBD_FRONTEND    Frontend
+  1179	    )
+  1180	{
+  1181	    PCHAR                       Buffer;
+  1182	    ULONG                       BackendMaxQueues;
+  1183	    NTSTATUS                    status;
+  1184	
+  1185	    status = XENBUS_STORE(Read,
+  1186	                          &Frontend->StoreInterface,
+  1187	                          NULL,
+  1188	                          __FrontendGetBackendPath(Frontend),
+  1189	                          "multi-queue-max-queues",
+  1190	                          &Buffer);
+  1191	    if (NT_SUCCESS(status)) {
+  1192	        BackendMaxQueues = (ULONG)strtoul(Buffer, NULL, 10);
+  1193	
+  1194	        XENBUS_STORE(Free,
+  1195	                     &Frontend->StoreInterface,
+  1196	                     Buffer);
+  1197	    } else {
+  1198	        BackendMaxQueues = 1;
+  1199	    }
+  1200	
+  1201	    Frontend->NumQueues = __min(__FrontendGetMaxQueues(Frontend),
+  1202	                                BackendMaxQueues);
+  1203	
+  1204	    Verbose("Target[%u] NumQueues %u\n",
+  1205	            __FrontendGetTargetId(Frontend),
+  1206	            Frontend->NumQueues);
+  1207	}
+  3306	static FORCEINLINE PXENVBD_BLKIF_RING
+  3307	__RingGetBlkifRing(
+  3308	    _In_ PXENVBD_RING   Ring,
+  3309	    _In_ ULONG          Tag
+  3310	    )
+  3311	{
+  3312	    ULONG               Value;
+  3313	    ULONG               Index;
+  3314	
+  3315	    if (Tag == 0)
+  3316	        Value = KeGetCurrentProcessorNumberEx(NULL);
+  3317	    else
+  3318	        Value = Tag;
+  3319	
+  3320	    Index = Value % FrontendGetNumQueues(Ring->Frontend);
+  3321	
+  3322	    return Ring->Ring[Index];
+  3323	}
+## F03 xenvbd BlkifRingPoll / __WaitState
+  1312	BlkifRingPoll(
+  1313	    _Inout_ PXENVBD_BLKIF_RING  BlkifRing
+  1314	    )
+  1315	{
+  1316	#define XENVBD_BATCH(_Ring) (RING_SIZE(&(_Ring)->Front) / 4)
+  1317	
+  1318	    PXENVBD_RING            Ring;
+  1319	    BOOLEAN                 Retry;
+  1320	
+  1321	    Ring = BlkifRing->Ring;
+  1322	    Retry = FALSE;
+  1323	
+  1324	    if (!BlkifRing->Enabled)
+  1325	        goto done;
+  1326	
+  1327	    for (;;) {
+  1328	        RING_IDX            rsp_prod;
+  1329	        RING_IDX            rsp_cons;
+  1330	
+  1331	        KeMemoryBarrier();
+  1332	
+  1333	        rsp_prod = BlkifRing->Shared->rsp_prod;
+  1334	        rsp_cons = BlkifRing->Front.rsp_cons;
+  1335	
+  1336	        if (rsp_cons == rsp_prod || Retry)
+  1337	            break;
+  1338	
+  1339	        KeMemoryBarrier();
+  1340	
+  1341	        while (rsp_cons != rsp_prod && !Retry) {
+  1342	            blkif_response_t    *rsp;
+  1343	            PXENVBD_REQUEST     Request;
+  1344	
+  1345	            rsp = RING_GET_RESPONSE(&BlkifRing->Front, rsp_cons);
+  1346	            rsp_cons++;
+  1347	
+  1348	            BlkifRing->Stopped = FALSE;
+  1349	
+  1350	            Request = __BlkifRingGetSubmittedRequest(BlkifRing,
+  1351	                                                     rsp->id);
+  1352	            if (Request != NULL) {
+  1353	                BlkifRing->ResponsesProcessed++;
+  1354	                __BlkifRingCompleteResponse(BlkifRing,
+  1355	                                            Request,
+  1356	                                            rsp->status);
+  1357	            }
+  1358	
+  1359	            if (rsp_cons - BlkifRing->Front.rsp_cons > XENVBD_BATCH(BlkifRing))
+  1360	                Retry = TRUE;
+  1361	        }
+  1362	
+  1363	        KeMemoryBarrier();
+  1364	
+  1365	        BlkifRing->Front.rsp_cons = rsp_cons;
+  1366	        BlkifRing->Shared->rsp_event = rsp_cons + 1;
+  1367	    }
+  1368	
+  1369	done:
+  1370	    return Retry;
+   398	__WaitState(
+   399	    _In_ PXENVBD_FRONTEND   Frontend,
+   400	    _Inout_ XenbusState     *State
+   401	    )
+   402	{
+   403	    NTSTATUS                Status;
+   404	    XenbusState             OldState = *State;
+   405	    PXENBUS_STORE_WATCH     Watch;
+   406	    KEVENT                  Event;
+   407	    LARGE_INTEGER           Timeout;
+   408	
+   409	    LARGE_INTEGER   StartTime;
+   410	    LARGE_INTEGER   CurrentTime;
+   411	    ULONG           Count = 0;
+   412	
+   413	    KeInitializeEvent(&Event, NotificationEvent, FALSE);
+   414	    Timeout.QuadPart = 0;
+   415	
+   416	    ASSERT3P(Frontend->BackendPath, !=, NULL);
+   417	    Status = XENBUS_STORE(WatchAdd,
+   418	                          &Frontend->StoreInterface,
+   419	                          Frontend->BackendPath,
+   420	                          "state", 
+   421	                          &Event,
+   422	                          &Watch);
+   423	    if (!NT_SUCCESS(Status))
+   424	        goto fail1;
+   425	
+   426	    KeQuerySystemTime(&StartTime);
+   427	
+   428	    while (OldState == *State) {
+   429	        // check event and spin or read
+   430	#pragma prefast(suppress:28121)
+   431	        if (KeWaitForSingleObject(&Event, Executive, KernelMode, 
+   432	                                    FALSE, &Timeout) == STATUS_TIMEOUT) {
+   433	            XENBUS_STORE(Poll,
+   434	                         &Frontend->StoreInterface);
+   435	
+   436	            KeQuerySystemTime(&CurrentTime);
+   437	            if ((CurrentTime.QuadPart - StartTime.QuadPart) > 10000) {
+   438	                Warning("Target[%d] : %d Waited for %d ms\n", Frontend->TargetId, 
+   439	                            Count, (ULONG)((CurrentTime.QuadPart - StartTime.QuadPart) / 10));
+   440	                StartTime.QuadPart = CurrentTime.QuadPart;
+   441	                ++Count;
+   442	            }
+   443	
+   444	            continue;
+   445	        }
+## F04 xenvif receiver extra->type shift and status<0-only check
+  2120	            __ReceiverRingPutFragment(Ring, Fragment);
+  2121	
+  2122	            ASSERT(Mdl != NULL);
+  2123	
+  2124	            if (Extra) {
+  2125	                struct netif_extra_info *extra;
+  2126	
+  2127	                __ReceiverRingPutMdl(Ring, Mdl, TRUE);
+  2128	
+  2129	                extra = (struct netif_extra_info *)rsp;
+  2130	                Info |= (1 << extra->type);
+  2131	
+  2132	                switch (extra->type) {
+  2133	                case XEN_NETIF_EXTRA_TYPE_GSO:
+  2134	                    MaximumSegmentSize = extra->u.gso.size;
+  2135	                    break;
+  2183	                BaseVa += rsp->offset;
+  2184	                Mdl->MappedSystemVa = BaseVa;
+  2185	
+  2186	                Mdl->ByteCount = rsp->status;
+  2187	
+  2188	                if (rsp->status < 0)
+  2189	                    Error = TRUE;
+  2190	
+  2191	                if (Packet == NULL) {   // SOP
+  2192	                    Packet = CONTAINING_RECORD(Mdl, XENVIF_RECEIVER_PACKET, Mdl);
+## F05 xenvif ControllerGetResponse MaxTimeout only checked on wait timeout
+256: ControllerGetResponse(
+257:     _In_ PXENVIF_CONTROLLER         Controller,
+258:     _Out_opt_ PULONG                Data
+259:     )
+260: {
+261:     LARGE_INTEGER                   PollTimeout;
+262:     LARGE_INTEGER                   MaxTimeout;
+263:     LARGE_INTEGER                   Start;
+264:     NTSTATUS                        status;
+265: 
+266:     PollTimeout.QuadPart = TIME_RELATIVE(XENVIF_CONTROLLER_POLL_PERIOD);
+267:     MaxTimeout.QuadPart = TIME_RELATIVE(XENVIF_CONTROLLER_MAX_WAIT);
+268: 
+269:     KeQuerySystemTime(&Start);
+270: 
+271:     for (;;) {
+272:         ULONG   Count;
+273: 
+274:         Count = XENBUS_EVTCHN(GetCount,
+275:                               &Controller->EvtchnInterface,
+276:                               Controller->Channel);
+277: 
+278:         ControllerPoll(Controller);
+279:         KeMemoryBarrier();
+280: 
+281:         if (Controller->Response.id == Controller->Request.id)
+282:             break;
+283: 
+284:         status = XENBUS_EVTCHN(Wait,
+285:                                &Controller->EvtchnInterface,
+286:                                Controller->Channel,
+287:                                Count + 1,
+288:                                &PollTimeout);
+289:         if (status == STATUS_TIMEOUT) {
+290:             LARGE_INTEGER       Now;
+291:             LONGLONG            Delta;
+292: 
+293:             KeQuerySystemTime(&Now);
+294: 
+295:             // Relative timeout
+296:             Delta = Now.QuadPart - Start.QuadPart;
+297:             if (Delta > -MaxTimeout.QuadPart)
+298:                 break;
+299: 
+300:             __ControllerSend(Controller);
+301:         }
+302:     }
+303: 
+304:     // Use STATUS_TRANSACTION_TIMED_OUT as an error code since STATUS_TIMEOUT is
+## F06 xeniface rejects NumberPermissions > 255 / xenbus StorePermissionToString ASSERT
+   413	
+   414	    status = STATUS_INVALID_PARAMETER;
+   415	    if (In->NumberPermissions > 255)
+   416	        goto fail2;
+   417	
+   418	    status = STATUS_INVALID_BUFFER_SIZE;
+   419	    if (InLen != (ULONG)FIELD_OFFSET(XENIFACE_STORE_SET_PERMISSIONS_IN, Permissions[In->NumberPermissions]))
+   420	        goto fail3;
+  2074	StorePermissionToString(
+  2075	    _In_ PXENBUS_STORE_PERMISSION   Permission,
+  2076	    _Out_writes_to_(BufferSize, *UsedSize)
+  2077	    PSTR                            Buffer,
+  2078	    _In_ ULONG                      BufferSize,
+  2079	    _Out_ PULONG                    UsedSize
+  2080	    )
+  2081	{
+  2082	    size_t                          Remaining;
+  2083	    NTSTATUS                        status;
+  2084	
+  2085	    ASSERT(BufferSize > 1);
+  2086	
+  2087	    switch ((ULONG)Permission->Mask) {
+  2088	    case XENBUS_STORE_PERM_NONE:
+  2089	        *Buffer = 'n';
+  2090	        break;
+  2091	
+  2092	    case XENBUS_STORE_PERM_READ:
+  2093	        *Buffer = 'r';
+  2094	        break;
+  2095	
+  2096	    case XENBUS_STORE_PERM_WRITE:
+  2097	        *Buffer = 'w';
+  2098	        break;
+  2099	
+  2100	    case XENBUS_STORE_PERM_READ | XENBUS_STORE_PERM_WRITE:
+  2101	        *Buffer = 'b';
+  2102	        break;
+  2103	
+  2104	    default:
+  2105	        status = STATUS_INVALID_PARAMETER;
+  2106	        goto fail1;
+  2107	    }
+  2108	
+  2109	    status = RtlStringCbPrintfExA(Buffer + 1,
+  2110	                                  BufferSize - 1,
+  2111	                                  NULL,
+  2112	                                  &Remaining,
+  2113	                                  0,
+  2114	                                  "%u",
+  2115	                                  Permission->Domain);
+  2116	    if (!NT_SUCCESS(status))
+  2117	        goto fail2;
+  2118	
+  2119	    *UsedSize = BufferSize - (ULONG)Remaining + 1;
+  2120	
+## F07a qrexec-wrapper STDERR logged with %S, buffer not NUL-terminated
+   411	DWORD HandleRemoteData(
+   412	    _In_ const struct msg_header *header,
+   413	    _Inout_ PCHILD_STATE child
+   414	    )
+   415	{
+   416	    static void *buffer = NULL;
+   417	    DWORD status = ERROR_UNIDENTIFIED_ERROR;
+   418	
+   419	    assert(header);
+   420	    assert(child && child->Vchan);
+   421	
+   422	    LogVerbose("msg 0x%x, len %d, vchan data ready %d",
+   423	               header->type, header->len, VchanGetReadBufferSize(child->Vchan));
+   424	
+   425	    if (!buffer)
+   426	    {
+   427	        status = ERROR_NOT_ENOUGH_MEMORY;
+   428	        buffer = malloc(MAX_DATA_CHUNK);
+   429	        if (!buffer)
+   430	            goto cleanup;
+   431	    }
+   432	
+   433	    status = ERROR_INVALID_FUNCTION;
+   434	    if (!VchanReceiveBuffer(child->Vchan, buffer, header->len, header->type == MSG_DATA_STDERR ? L"stderr data" : L"inbound data"))
+   435	        goto cleanup;
+   436	
+   437	    if (header->type != MSG_DATA_STDERR)
+   438	    {
+   439	        assert(child->Stdin.WriteEndpoint);
+   440	        LogVerbose("writing %d bytes of inbound data to child", header->len);
+   441	        if (!QioWriteBuffer(child->Stdin.WriteEndpoint, buffer, header->len))
+   442	        {
+   443	            status = win_perror("writing stdin data");
+   444	            goto cleanup;
+   445	        }
+   446	    }
+   447	    else
+   448	    {
+   449	        // write to log file (also to our stderr)
+   450	        // FIXME: is this unicode or ascii or what? assuming ascii
+   451	        LogInfo("STDERR from vchan: %S", buffer);
+   452	    }
+   453	
+   454	    status = ERROR_SUCCESS;
+   455	
+   505	        LogError("VchanReceiveBuffer(header) failed");
+   506	        return ERROR_INVALID_FUNCTION;
+   507	    }
+   508	
+   509	    if (header.len > MAX_DATA_CHUNK)
+   510	    {
+   511	        LogError("msg 0x%x, size too big: %d (max %d)", header.type, header.len, MAX_DATA_CHUNK);
+   512	        return ERROR_INVALID_FUNCTION;
+   513	    }
+   514	
+   515	    // stdin and stdout messages are basically interchangeable depending on which role we're in (vchan server or client)
+## F07b libxenvchan io.c barriers, non-atomic OR, pos += sent
+    68	
+    69	#define inline __inline
+    70	#define xen_mb()  _ReadWriteBarrier()
+    71	#define xen_rmb() _ReadBarrier()
+    72	#define xen_wmb() _WriteBarrier()
+    73	
+    74	#ifndef __MINGW32__
+    75	#define __sync_or_and_fetch(a, b)   ((*(a)) |= (b))
+    76	#define __sync_fetch_and_and        InterlockedAnd8
+    77	#endif
+    78	
+   279	static int do_send(struct libxenvchan *ctrl, const void *data, size_t size)
+   280	{
+   281	    int real_idx = wr_prod(ctrl) & (wr_ring_size(ctrl) - 1);
+   282	    size_t avail_contig = wr_ring_size(ctrl) - real_idx;
+   283	
+   284	    if (avail_contig > size)
+   285	        avail_contig = size;
+   286	
+   287	    xen_mb(); /* read indexes /then/ write data */
+   288	    memcpy((uint8_t*)wr_ring(ctrl) + real_idx, data, avail_contig);
+   289	
+   290	    if (avail_contig < size)
+   291	    {
+   292	        // we rolled across the end of the ring
+   293	        memcpy(wr_ring(ctrl), (uint8_t*)data + avail_contig, size - avail_contig);
+   294	    }
+   295	
+   296	    xen_wmb(); /* write data /then/ notify */
+   297	    wr_prod(ctrl) += (uint32_t)size;
+   298	
+   299	    if (send_notify(ctrl, VCHAN_NOTIFY_WRITE))
+   300	    {
+   360	
+   361	    if (ctrl->blocking)
+   362	    {
+   363	        size_t pos = 0;
+   364	
+   365	        while (1)
+   366	        {
+   367	            avail = fast_get_buffer_space(ctrl, size - pos);
+   368	
+   369	            if (pos + avail > size)
+   370	                avail = size - pos;
+   371	
+   372	            if (avail)
+   373	            {
+   374	                sent = do_send(ctrl, (uint8_t*)data + pos, avail);
+   375	                pos += sent;
+   376	            }
+   377	
+   378	            if (pos == size)
+   379	            {
+   380	                return (int)pos;
+   381	            }
+   382	
+   383	            if (libxenvchan_wait(ctrl))
+   384	            {
+   385	                Log(XLL_ERROR, "wait failed");
+## F08a QWT-NG relay TargetOf/Allowed (unchanged ad7da1c6..HEAD)
+(empty diffstat = unchanged)
+   178	            "go.microsoft.com",             // ONLY to resolve the Defender fwlink redirect
+   179	        };
+   180	    }
+   181	    static bool Allowed(string target)
+   182	    {
+   183	        if (string.IsNullOrEmpty(target)) return false;
+   184	        int colon = target.IndexOf(':');
+   185	        string h = (colon > 0 ? target.Substring(0, colon) : target).Trim().ToLowerInvariant();
+   186	        foreach (string suffix in AllowList())
+   187	        {
+   188	            string sfx = suffix.Trim().ToLowerInvariant();
+   189	            if (sfx.Length == 0) continue;
+   190	            if (h == sfx || h.EndsWith("." + sfx)) return true;
+   191	        }
+   192	        return false;
+   193	    }
+   194	
+   195	    // Pull the destination out of an HTTP proxy request: "GET http://host/path" or "CONNECT host:443".
+   196	    static string TargetOf(string requestLine)
+   197	    {
+   198	        if (string.IsNullOrEmpty(requestLine)) return "";
+   199	        string[] parts = requestLine.Split(' ');
+   200	        if (parts.Length < 2) return "";
+   201	        string u = parts[1];
+   202	        if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) u = u.Substring(7);
+   203	        else if (u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) u = u.Substring(8);
+   204	        int slash = u.IndexOf('/');
+   205	        if (slash >= 0) u = u.Substring(0, slash);
+   206	        return u;
+   207	    }
+   208	
+   209	    static int DrainMs()
+   210	    {
+   211	        int d;
+   212	        if (int.TryParse(Environment.GetEnvironmentVariable("QUBES_UPDATES_DRAINMS"), out d) && d >= 0) return d;
+   213	        return 250;
+   214	    }
+   215	    static int MaxConn()
+   680	            bool named = false;
+   681	            foreach (string img in UpdateImages)
+   682	                if (string.Equals(p.ProcessName, img, StringComparison.OrdinalIgnoreCase)) { named = true; break; }
+   683	            bool ps = string.Equals(p.ProcessName, "powershell", StringComparison.OrdinalIgnoreCase);
+   684	            if (!named && !ps) return false;
+   685	            // Every update process runs as LocalSystem; a user's process, elevated or not, never does.
+   686	            if (!ProcessTokenIsSystem(pid)) { why += " - not LocalSystem"; return false; }
+   687	            if (named)
+   688	            {
+   689	                // ...and from where only an administrator can put an executable.
+   690	                string path = ProcessImagePath(pid);
+### ADR-updater: users can drive WU/DO/BITS, winget skips the allowlist
+   start ~8 s (65-75 ms bypassed). Asked to choose between this bypass and a relay that listens between passes, the
+   owner chose *"Both"*: the bypass in this cut, the standing relay after it.
+7. Command-line winget on a template goes through the relay, identified by binary and path, and may reach any host.
+   The owner, 2026-11-21: *"we want the command line winget to run. can we identify it by binary and path, not by
+   executable name?"* and *"yes lets allow any host"*. A peer is winget when its real image path is
+   `%ProgramFiles%\WindowsApps\Microsoft.DesktopAppInstaller_<version>_<arch>__8wekyb3d8bbwe\winget.exe` (only the AppX
+   deployment service writes there, and it names the folder after the signer's publisher id) and its package family,
+   read from the process, is `Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`. Path alone admits nothing a user can
+   place; identity alone is forgeable with `Invoke-CommandInDesktopPackage`. No LocalSystem rule applies to it, and
+   only it skips the host allowlist; Windows Update, Delivery Optimization and BITS keep that allowlist, since any user
+   can drive them. Built in `PeerIsWinget` and `IsWingetImagePath` (the relay). Point 2's test on a template guest: a
+   renamed curl, curl under `Invoke-CommandInDesktopPackage` and a user's powershell are refused, and winget's own
+## F08b qwt-ng guest_run_ps: hash checked, then executed from the user-writable QubesIncoming path
+   115	    for a in "${args[@]}"; do [[ "$a" =~ ^-?[A-Za-z0-9.]+(-[A-Za-z0-9.]+)*$ ]] || die "guest_run_ps: refused argument"; psargs="$psargs $a"; done
+   116	    need_session "$vm"
+   117	    tag="qwtng-$(date +%s)-$RANDOM"
+   118	    tmp=$(mktemp -d) || die mktemp
+   119	    name="$tag-$(basename "$src")"
+   120	    cp "$src" "$tmp/$name" || { rm -rf "$tmp"; die "copy $src"; }
+   121	    sha=$(sha256sum "$tmp/$name" | cut -d' ' -f1)
+   122	    if [ -n "$key" ]; then kname="$tag-key.txt"; (umask 077; cp "$key" "$tmp/$kname") || { rm -rf "$tmp"; die "read the key file"; }; fi
+   123	    qvm-copy-to-vm "$vm" "$tmp/$name" ${kname:+"$tmp/$kname"} >/dev/null 2>&1 || { rm -rf "$tmp"; die "could not copy into $vm"; }
+   124	    rm -rf "$tmp"
+   125	    [ -n "$kname" ] && psargs="$psargs -KeyFile \$k"
+   126	    wrap="\$ErrorActionPreference='Stop'; \$dirs=@(Get-ChildItem -Path 'C:\\Users\\*\\Documents\\QubesIncoming\\*' -Directory -EA SilentlyContinue)
+   127	\$s=\$null; \$k=\$null
+   128	foreach (\$d in \$dirs) { \$c=Join-Path \$d.FullName '$name'; if ((Test-Path -LiteralPath \$c) -and (Get-FileHash -LiteralPath \$c -Algorithm SHA256).Hash -eq '$sha') { \$s=\$c } }
+   129	if ('$kname') { foreach (\$d in \$dirs) { \$c=Join-Path \$d.FullName '$kname'; if (Test-Path -LiteralPath \$c) { \$k=\$c } } }
+   130	if (-not \$s) { if (\$k) { Remove-Item -LiteralPath \$k -Force }; 'RESULT REFUSE the pushed script was not found'; exit 2 }
+   131	try { & \$s$psargs; \$rc=\$LASTEXITCODE } catch { 'RESULT FAILED ' + \$_.FullyQualifiedErrorId; \$rc=1 }
+   132	Remove-Item -LiteralPath \$s -Force -EA SilentlyContinue; if (\$k) { Remove-Item -LiteralPath \$k -Force -EA SilentlyContinue }"
+   133	    enc=$(printf '%s' "$wrap" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
+   134	    guest_vmshell "$vm" "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc" \
+   135	        | tr -d '\r' | grep -aE '^(RESULT|IID|LIC|STATUS|LOG|staged|setup\.exe|task) ' | clean
+## F09 xennet Ieee8021QInfo uninitialised
+   290	
+   291	    if (TagControlInformation != 0) {
+   292	        NDIS_NET_BUFFER_LIST_8021Q_INFO Ieee8021QInfo;
+   293	
+   294	        UNPACK_TAG_CONTROL_INFORMATION(TagControlInformation,
+   295	                                       Ieee8021QInfo.TagHeader.UserPriority,
+   296	                                       Ieee8021QInfo.TagHeader.CanonicalFormatId,
+   297	                                       Ieee8021QInfo.TagHeader.VlanId);
+   298	
+   299	        if (Ieee8021QInfo.TagHeader.VlanId != 0)
+   300	            goto fail2;
+   301	
+   302	        NET_BUFFER_LIST_INFO(NetBufferList, Ieee8021QNetBufferListInfo) = Ieee8021QInfo.Value;

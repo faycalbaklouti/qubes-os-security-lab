@@ -1,0 +1,1 @@
+I read this as a council critique request - read `/srv/lanes/council/DOCS-ADV-01/round-5/PROMPT.md` and perform the requested review-only inspection. I'll stop when I have checked all referenced artifacts and returned a final message containing only the requested sections.

@@ -1,0 +1,29 @@
+{
+ "__typename": "Issue",
+ "number": 11416,
+ "title": "sys-gui keeps global write access after its permissions are lowered to ro [sec:low]",
+ "body": "### Qubes OS release\n\nR4.3 (`qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1)\n\n### Brief summary\n\nAn attacker who controls sys-gui can still create qubes and set global properties in dom0 after you lower its global permissions to read-only. This affects users who opt into sys-gui and lower its permissions after the first setup. I reproduced this with the stock package on Qubes OS 4.3.2.\n\n### Steps to reproduce\n\n1. Set up `sys-gui` as in the [GUI domain documentation](https://doc.qubes-os.org/en/latest/user/advanced-topics/gui-domain.html), with the shipped pillar (`admin-global-permissions: 'rwx'`). The dom0 part is enough:\n\n   ```sh\n   sudo qubesctl top.enable qvm.sys-gui\n   sudo qubesctl top.enable qvm.sys-gui pillar=True\n   sudo qubesctl --dom0-only state.highstate\n   sudo qubesctl top.disable qvm.sys-gui\n   ```\n\n2. Change the value to `'ro'` in `/srv/pillar/base/qvm/sys-gui.sls` and apply the state again:\n\n   ```sh\n   sudo qubesctl top.enable qvm.sys-gui\n   sudo qubesctl --dom0-only state.highstate\n   ```\n\n3. Start `sys-gui` and call `admin.vm.Create.AppVM` from it:\n\n   ```sh\n   qvm-start sys-gui\n   echo -n 'name=test label=red' | qvm-run -p sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce'\n   ```\n\n### Expected behavior\n\ndom0 refuses the call (`Request refused`), as it does when pillar has `ro` before the first setup.\n\n### Actual behavior\n\nSalt reports success, and the call creates the qube `test`. The policy file `/etc/qubes/policy.d/include/admin-global-rwx` still has the three lines that the first setup wrote:\n\n```text\nsys-gui @adminvm allow target=dom0\nsys-gui @tag:guivm-sys-gui allow target=dom0\nsys-gui sys-gui allow target=dom0\n```\n\n### Additional information\n\nWorkaround: delete the three `sys-gui` lines from `/etc/qubes/policy.d/include/admin-global-rwx` by hand.\n\nThe lines also stay after you remove `admin-global-permissions` from pillar to get the limited `sys-gui` that [#11323](https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918) describes. In that case, also delete any `sys-gui` lines from `admin-global-ro`. A build of `main` behaves the same. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/001b2a063060b81f96a6f313f1fb178d2a936c50/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md) has the complete runs.\n\n<details><summary>Observed on Qubes OS 4.3.2 with the stock package</summary>\n\nTerminal color codes are removed. Before `qvm-start`, the test script also gave `sys-gui` a longer qrexec timeout and fixed memory, because the test system is a virtual machine.\n\n```text\n$ cat /etc/qubes-release; rpm -q qubes-mgmt-salt-dom0-virtual-machines\nQubes release 4.3.2 (R4.3)\nqubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch\n\n# 1. Set up sys-gui with the shipped pillar\n$ grep admin-global-permissions /srv/pillar/base/qvm/sys-gui.sls\n        admin-global-permissions: 'rwx'\n$ sudo qubesctl top.enable qvm.sys-gui > /dev/null\n$ sudo qubesctl top.enable qvm.sys-gui pillar=True > /dev/null\n$ sudo qubesctl --dom0-only state.highstate > /dev/null 2>&1; echo \"exit code: $?\"\nexit code: 0\n$ sudo qubesctl top.disable qvm.sys-gui > /dev/null\n\n# 2. Lower the permission to ro and apply the state again\n$ sudo sed -i \"s/admin-global-permissions: 'rwx'/admin-global-permissions: 'ro'/\" /srv/pillar/base/qvm/sys-gui.sls\n$ sudo qubesctl top.enable qvm.sys-gui > /dev/null\n$ sudo qubesctl --dom0-only state.highstate 2> /dev/null | tail -n 8; echo \"exit code: ${PIPESTATUS[0]}\"\n\nSummary for local\n------------\nSucceeded: 7 (changed=1)\nFailed:    0\n------------\nTotal states run:     7\nTotal run time: 842.320 ms\nexit code: 0\n$ grep '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx\nsys-gui @adminvm allow target=dom0\nsys-gui @tag:guivm-sys-gui allow target=dom0\nsys-gui sys-gui allow target=dom0\n\n# 3. Create a qube from sys-gui\n$ qvm-start sys-gui\n$ echo -n 'name=test label=red' | qvm-run -p sys-gui 'qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce' | tr '\\0' ' '; rc=${PIPESTATUS[1]}; echo; echo \"exit code: $rc\"\n0 \nexit code: 0\n$ qvm-ls --no-spinner --fields NAME,CLASS,LABEL test\nNAME  CLASS  LABEL\ntest  AppVM  red\n```\n\n</details>\n\nModels used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 and Claude Fable 5.2, text by Claude Fable 5.2, Claude Fable 5.1 and Claude Opus 5.5.\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-15T12:49:45Z",
+ "updatedAt": "2026-12-15T12:49:45Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11416",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": []
+ }
+}

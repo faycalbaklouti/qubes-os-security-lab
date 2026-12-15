@@ -1,0 +1,965 @@
+# https://github.com/QubesOS/qubes-core-agent-linux/pull/705
+TITLE: network: drop unsolicited forwarding from uplinks by default [bug:mid]
+STATE: OPEN merged=undefined draft=false base=main head=fix/default-deny-forward headOid=64d6fd7d3c134fc6e35eb874ddad5a7198aa3a17
+created 2026-12-05T00:55:09Z updated 2026-12-14T12:28:06Z
+LABELS: openqa-pending
+reviewDecision: undefined
+FILES: network/qubes-ipv4.nft (+6/-1), network/qubes-ipv6.nft (+6/-1), network/qubes-nmhook (+64/-1)
+COMMITS: 64d6fd7d3c network: drop unsolicited forwarding from uplinks by default [undefined]
+LINKED: 
+CLOSING: {"nodes":[{"url":"https://github.com/QubesOS/qubes-issues/issues/11320"}]}
+
+===== BODY =====
+Drops unsolicited forwarding from untrusted uplinks by default while keeping downstream qubes, container bridges, and NetworkManager hotspots working in a single base chain.
+
+Follow-up to the discussion in QubesOS/qubes-issues#11320 (and #702).
+
+### Change
+
+- Switch `table ip/ip6 qubes` `chain forward` (`network/qubes-ipv4.nft`, `network/qubes-ipv6.nft`) from `policy accept` to `policy drop`. This blocks unsolicited forwarding between physical NICs (e.g. Ethernet <-> Wi-Fi in `sys-net`), from uplinks into VPN/container interfaces, and from untrusted VPN peers back to the uplink.
+- After `custom-forward`, `ct state related,established accept`, and `oifgroup 2 drop`, accept forwarding only from:
+  - `iifgroup 2`: downstream `vif*` qubes (still filtered per-VM by `qubes-firewall`).
+  - `iifgroup 3`: NetworkManager `shared` hotspot interfaces, managed in `network/qubes-nmhook` via D-Bus `GetAppliedConnection(0)` on `up`/`reapply` and reset to `group 0` on `down` or mode change.
+  - `iifgroup 0 meta iifkind "bridge"`: local container/VM bridges (`docker0`, `br-*`, `podman*`, `virbr0`) from the first packet without udev races.
+
+*(Note: external inbound `docker -p` port-forwards arriving on an uplink now require an explicit `custom-forward` rule, matching `custom-input`.)*
+
+### Tested
+
+Bare-metal Qubes OS 4.3.2 (Xen 4.19.6), with this commit built into `qubes-core-agent` 4.3.48 RPMs and installed in a Fedora 44 template clone. The three changed files are the same in `main` and `release4.3`, so they are identical to this head ([backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2f62d357427cafe4b8283f1458affb3e3011b54a/proofs/QubesOS__qubes-core-agent-linux__705/backport-equivalence.txt)). Inside the NetVM, veth pairs and network namespaces stood in for the uplink, a second NIC, a VPN-like inner interface, a container bridge and a NetworkManager hotspot.
+
+| Forwarding through the NetVM (4 pings each) | Stock 4.3.48 | With this PR |
+|---|---|---|
+| Uplink -> VPN-like inner interface (unsolicited) | 4/4 | 0/4 |
+| Uplink -> second NIC (unsolicited) | 4/4 | 0/4 |
+| Uplink -> container bridge (unsolicited) | 4/4 | 0/4 |
+| Downstream qube -> uplink | 4/4 | 4/4 |
+| Container on the bridge -> uplink | 4/4 | 4/4 |
+| Uplink -> inner interface with an explicit `custom-forward` rule | 4/4 | 4/4 |
+| NetworkManager `shared` client -> uplink | 4/4 (group 0) | 4/4 (`qubes-nmhook` set group 3, back to 0 on down) |
+
+```
+# stock 4.3.48
+uplink(isp0) -> VPN/inner iface 10.200.0.2:                    4 packets transmitted, 4 received, 0% packet loss, time 1514ms requests seen at destination: 0 
+# with this PR
+uplink(isp0) -> VPN/inner iface 10.200.0.2:                    4 packets transmitted, 0 received, 100% packet loss, time 1515ms requests seen at destination: 0 
+hs0 group after up: 3
+```
+
+Real Wi-Fi, Docker and VPN tunnels were emulated, not used. The `requests seen at destination` counter in the traces didn't work in this setup (it reads 0 even when replies came back), so the ping results are what counts. GitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-agent-linux/-/pipelines/3156073859). Full logs, including the template install: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2f62d357427cafe4b8283f1458affb3e3011b54a/proofs/QubesOS__qubes-core-agent-linux__705/README.md). Qube names in the traces are shortened to `test-*`.
+
+<details><summary>Before: stock qubes-core-agent 4.3.48 NetVM</summary>
+
+```
+### run stock: NetVM template fedora-44-xfce  [2026-12-12T18:14:36Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+xen_version            : 4.19.6
+### package and files under test  [2026-12-12T18:14:52Z]
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+qubes-core-agent-network-manager-4.3.48-1.fc44.noarch
+NetworkManager-1.56.1-2.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+dnsmasq-2.92rel2-10.fc44.x86_64
+6.18.66-2.qubes.fc41.x86_64
+25b2d7e5a6ddcab417eeea207e0adbfef32d03d7f255a1cae978fa87e95f3ca3  /etc/qubes/qubes-ipv4.nft
+3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft
+25b2d7e5a6ddcab417eeea207e0adbfef32d03d7f255a1cae978fa87e95f3ca3  /etc/qubes/qubes-ipv4.nft
+3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft
+b720c772abed4b9bd2ee6d5270c04307239613304a288d12fb31076137763310  /etc/NetworkManager/dispatcher.d/qubes-nmhook
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+### set up emulated interfaces inside test-net  [2026-12-12T18:14:52Z]
+net.ipv4.ip_forward = 1
+isp0 group 0
+wl0 group 0
+tun9 group 0
+br-test group 0
+### unsolicited forwarding from uplinks (attack side)  [2026-12-12T18:14:53Z]
+uplink(isp0) -> VPN/inner iface 10.200.0.2:                    4 packets transmitted, 4 received, 0% packet loss, time 1514ms requests seen at destination: 0 
+uplink(isp0) -> second NIC (wifi) 198.51.100.2:                4 packets transmitted, 4 received, 0% packet loss, time 1516ms requests seen at destination: 0 
+uplink(isp0) -> docker bridge 10.88.0.2:                       4 packets transmitted, 4 received, 0% packet loss, time 1515ms requests seen at destination: 0 
+### regression: allowed forwarding  [2026-12-12T18:15:19Z]
+docker bridge container -> uplink 192.0.2.2:                   4 packets transmitted, 4 received, 0% packet loss, time 1510ms requests seen at destination: 0 
+downstream qube 10.137.0.10 -> uplink 192.0.2.2:               4 packets transmitted, 4 received, 0% packet loss, time 1515ms
+custom-forward rule uplink -> 10.200.0.2 (explicit allow):     4 packets transmitted, 4 received, 0% packet loss, time 1512ms requests seen at destination: 0 
+### regression: NetworkManager shared (hotspot) connection on a veth  [2026-12-12T18:15:39Z]
+GENERAL.STATE:100 (connected)
+IP4.ADDRESS[1]:10.42.9.1/24
+hs0 group after up: 0
+hotspot client 10.42.9.2 -> uplink 192.0.2.2:                  4 packets transmitted, 4 received, 0% packet loss, time 1509ms requests seen at destination: 0 
+hs0 group after down: 0
+[forward chain counters]
+		type filter hook forward priority filter; policy accept;
+		ct state invalid counter packets 0 bytes 0 drop
+		oifgroup 2 counter packets 0 bytes 0 drop
+active
+active
+active
+(journal errors end)
+### end stock  [2026-12-12T18:16:04Z]
+```
+
+Full log: [before-stock.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2f62d357427cafe4b8283f1458affb3e3011b54a/proofs/QubesOS__qubes-core-agent-linux__705/logs/before-stock.txt)
+
+</details>
+
+<details><summary>After: qubes-core-agent 4.3.48 with this PR (same steps)</summary>
+
+```
+### run pr705: NetVM template test-t705  [2026-12-12T18:16:04Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+xen_version            : 4.19.6
+### package and files under test  [2026-12-12T18:16:20Z]
+qubes-core-agent-networking-4.3.48-1.pr705.fc44.noarch
+qubes-core-agent-network-manager-4.3.48-1.pr705.fc44.noarch
+NetworkManager-1.56.1-2.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+dnsmasq-2.92rel2-10.fc44.x86_64
+6.18.66-2.qubes.fc41.x86_64
+a59a3b8ea97f50b79a3df387c6a97fd6f3abd2bf28f46e24015fb123dba4fbb3  /etc/qubes/qubes-ipv4.nft
+8a107af8dbe471b80330fbe75d26be5d8db421d0561a1eba1998e2f67f2a0a8a  /etc/qubes/qubes-ipv6.nft
+a59a3b8ea97f50b79a3df387c6a97fd6f3abd2bf28f46e24015fb123dba4fbb3  /etc/qubes/qubes-ipv4.nft
+8a107af8dbe471b80330fbe75d26be5d8db421d0561a1eba1998e2f67f2a0a8a  /etc/qubes/qubes-ipv6.nft
+5b19a0181be92d15ccd977d77efec61f1e8e682f913116da75cb28830f60c270  /etc/NetworkManager/dispatcher.d/qubes-nmhook
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+		iifgroup { 2, 3 } accept
+		iifgroup "default" meta iifkind "bridge" accept
+		counter packets 0 bytes 0
+	}
+}
+### set up emulated interfaces inside test-net  [2026-12-12T18:16:20Z]
+net.ipv4.ip_forward = 1
+isp0 group 0
+wl0 group 0
+tun9 group 0
+br-test group 0
+### unsolicited forwarding from uplinks (attack side)  [2026-12-12T18:16:20Z]
+uplink(isp0) -> VPN/inner iface 10.200.0.2:                    4 packets transmitted, 0 received, 100% packet loss, time 1515ms requests seen at destination: 0 
+uplink(isp0) -> second NIC (wifi) 198.51.100.2:                4 packets transmitted, 0 received, 100% packet loss, time 1514ms requests seen at destination: 0 
+uplink(isp0) -> docker bridge 10.88.0.2:                       4 packets transmitted, 0 received, 100% packet loss, time 1512ms requests seen at destination: 0 
+### regression: allowed forwarding  [2026-12-12T18:16:50Z]
+docker bridge container -> uplink 192.0.2.2:                   4 packets transmitted, 4 received, 0% packet loss, time 1512ms requests seen at destination: 0 
+downstream qube 10.137.0.10 -> uplink 192.0.2.2:               4 packets transmitted, 4 received, 0% packet loss, time 1514ms
+custom-forward rule uplink -> 10.200.0.2 (explicit allow):     4 packets transmitted, 4 received, 0% packet loss, time 1514ms requests seen at destination: 0 
+### regression: NetworkManager shared (hotspot) connection on a veth  [2026-12-12T18:17:09Z]
+GENERAL.STATE:100 (connected)
+IP4.ADDRESS[1]:10.42.9.1/24
+hs0 group after up: 3
+hotspot client 10.42.9.2 -> uplink 192.0.2.2:                  4 packets transmitted, 4 received, 0% packet loss, time 1509ms requests seen at destination: 0 
+hs0 group after down: 0
+[forward chain counters]
+		type filter hook forward priority filter; policy drop;
+		ct state invalid counter packets 0 bytes 0 drop
+		oifgroup 2 counter packets 0 bytes 0 drop
+		iifgroup { 2, 3 } accept
+		iifgroup "default" meta iifkind "bridge" accept
+		counter packets 12 bytes 1008
+active
+active
+active
+(journal errors end)
+### end pr705  [2026-12-12T18:17:34Z]
+```
+
+Full log: [after-pr705.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2f62d357427cafe4b8283f1458affb3e3011b54a/proofs/QubesOS__qubes-core-agent-linux__705/logs/after-pr705.txt)
+
+</details>
+
+Fixes QubesOS/qubes-issues#11320
+
+Written with AI assistance.
+
+
+===== COMMENTS (2) =====
+
+--- codecov 2026-12-05T01:14:18Z https://github.com/QubesOS/qubes-core-agent-linux/pull/705#issuecomment-7429085916
+## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/705?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report
+:white_check_mark: All modified and coverable lines are covered by tests.
+:white_check_mark: Project coverage is 71.71%. Comparing base ([`573c5c0`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/573c5c057134b6966c2d507e671d7f55dfbd5e1b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`64d6fd7`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/64d6fd7d3c134fc6e35eb874ddad5a7198aa3a17?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).
+
+<details><summary>Additional details and impacted files</summary>
+
+
+
+```diff
+@@           Coverage Diff           @@
+##             main     #705   +/-   ##
+=======================================
+  Coverage   71.71%   71.71%           
+=======================================
+  Files           3        3           
+  Lines         502      502           
+=======================================
+  Hits          360      360           
+  Misses        142      142           
+```
+</details>
+
+[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/705?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   
+:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).
+<details><summary> :rocket: New features to boost your workflow: </summary>
+
+- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.
+</details>
+
+--- qubesos-bot 2026-12-05T08:45:43Z https://github.com/QubesOS/qubes-core-agent-linux/pull/705#issuecomment-7435129564
+# OpenQA test summary
+Complete test suite and dependencies: https://openqa.qubes-os.org/tests/overview?distri=qubesos&version=devel&build=202612140214-devel&flavor=pull-requests
+
+Test run included the following:
+- https://github.com/QubesOS/qubes-core-admin/pull/736 (https://github.com/QubesOS/qubes-core-admin/pull/736/commits/a3fc21c156442bb42fa5e13c994c3dfb51ba5e1c)
+- https://github.com/QubesOS/qubes-core-admin/pull/783 (https://github.com/QubesOS/qubes-core-admin/pull/783/commits/d986e136f690def501c10f6498e4a34c232a2276)
+- https://github.com/QubesOS/qubes-core-admin/pull/859 (https://github.com/QubesOS/qubes-core-admin/pull/859/commits/83b8bd2cb6d2deee00e99a8c3a5bcea772e8723e)
+- https://github.com/QubesOS/qubes-core-admin/pull/919 (https://github.com/QubesOS/qubes-core-admin/pull/919/commits/085fd868ffdfd9b284b8bf3143b4d67e74a44a5c)
+- https://github.com/QubesOS/qubes-core-agent-linux/pull/705 (https://github.com/QubesOS/qubes-core-agent-linux/pull/705/commits/64d6fd7d3c134fc6e35eb874ddad5a7198aa3a17)
+- https://github.com/QubesOS/qubes-desktop-linux-manager/pull/325 (https://github.com/QubesOS/qubes-desktop-linux-manager/pull/325/commits/b7bacb060ffededb182a267e274102166120922b)
+- https://github.com/QubesOS/qubes-desktop-linux-menu/pull/83 (https://github.com/QubesOS/qubes-desktop-linux-menu/pull/83/commits/91067f97703bc1be58700bd2cdf283d05525af7d)
+
+## Upload failures
+* system_tests_misc
+  * system_tests: [wait_serial](https://openqa.qubes-os.org/tests/208749#step/system_tests/32) (unknown)
+ `# Command: ./run-tests qubes.tests.integ.misc...`
+
+  * system_tests: [Failed](https://openqa.qubes-os.org/tests/208749#step/system_tests/33) (test died + timed out)
+ `# Test died: command './run-tests qubes.tests.integ.misc' timed out...`
+
+  * system_tests: [wait_serial](https://openqa.qubes-os.org/tests/208749#step/system_tests/71) (unknown)
+ `# Command: qvm-prefs sys-net > qvm-prefs-sys-net.log...`
+
+  * system_tests: [Failed
+(post)](https://openqa.qubes-os.org/tests/208749#step/system_tests/72) (unknown + timed out)
+ `# Post fail hook died: command 'qvm-prefs sys-net > qvm-prefs-sys-n...`
+
+## New failures, excluding unstable
+Compared to: https://openqa.qubes-os.org/tests/overview?distri=qubesos&version=devel&build=2026092502-devel&flavor=update
+* system_tests_pvgrub_salt_storage
+  * TC_10_VMSalt_debian-13-xfce: [test_002_grains_id](https://openqa.qubes-os.org/tests/208726#step/TC_10_VMSalt_debian-13-xfce/3) (failure + cleanup)
+ `Unexpected success`
+
+  * TC_10_VMSalt_fedora-44-xfce: [test_002_grains_id](https://openqa.qubes-os.org/tests/208726#step/TC_10_VMSalt_fedora-44-xfce/3) (failure + cleanup)
+ `Unexpected success`
+
+* system_tests_usbproxy
+  * TC_20_USBProxy_core3_debian-13-xfce: [test_075_attach_not_installed_back](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_debian-13-xfce/12) (failure + cleanup)
+ `Unexpected success`
+
+  * TC_20_USBProxy_core3_fedora-44-xfce: [test_030_detach](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_fedora-44-xfce/5) (failure + cleanup)
+ `E   qubes.exc.DeviceNotAssigned: 'usb device 1-1 not attached to te...`
+
+  * TC_20_USBProxy_core3_fedora-44-xfce: [test_075_attach_not_installed_back](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_fedora-44-xfce/12) (failure + cleanup)
+ `Unexpected success`
+
+* system_tests_network_updates
+  * TC_00_Dom0Upgrade_whonix-gateway-18: [test_001_update_check](https://openqa.qubes-os.org/tests/208734#step/TC_00_Dom0Upgrade_whonix-gateway-18/4) (failure + timeout + cleanup)
+ `E   AssertionError: 1 != 0 : updates check failed: Using test-inst-...`
+
+* system_tests_audio@hw1
+  * TC_20_AudioVM_PipeWire_whonix-workstation-18: [test_226_audio_playback_pipewire](https://openqa.qubes-os.org/tests/208744#step/TC_20_AudioVM_PipeWire_whonix-workstation-18/1) (failure + cleanup)
+ `E   AssertionError: audio has gaps, 0.6345578231292517s of silence ...`
+
+* system_tests_basic_vm_qrexec_gui_xfs
+  * TC_20_NonAudio_fedora-44-xfce-pool: [test_210_time_sync](https://openqa.qubes-os.org/tests/208761#step/TC_20_NonAudio_fedora-44-xfce-pool/15) (failure + cleanup)
+ `assert not leaked... E   AssertionError`
+
+* system_tests_qwt_win10@hw13
+  * windows_install: [wait_serial](https://openqa.qubes-os.org/tests/208763#step/windows_install/35) (wait serial expected)
+ `# wait_serial expected: qr/install-complete-\d+-/...`
+
+  * windows_install: [Failed](https://openqa.qubes-os.org/tests/208763#step/windows_install/36) (test died + timed out)
+ `# Test died: Install timed out at qubesos/tests/windows_install.pm ...`
+
+* system_tests_qwt_win10_seamless@hw13
+  * windows_install: [wait_serial](https://openqa.qubes-os.org/tests/208764#step/windows_install/35) (wait serial expected)
+ `# wait_serial expected: qr/install-complete-\d+-/...`
+
+  * windows_install: [Failed](https://openqa.qubes-os.org/tests/208764#step/windows_install/36) (test died + timed out)
+ `# Test died: Install timed out at qubesos/tests/windows_install.pm ...`
+
+* system_tests_qwt_win11@hw13
+  * windows_install: [wait_serial](https://openqa.qubes-os.org/tests/208765#step/windows_install/35) (wait serial expected)
+ `# wait_serial expected: qr/install-complete-\d+-/...`
+
+  * windows_install: [Failed](https://openqa.qubes-os.org/tests/208765#step/windows_install/36) (test died + timed out)
+ `# Test died: Install timed out at qubesos/tests/windows_install.pm ...`
+
+## Failed tests
+<details><summary>17 failures</summary>
+
+* system_tests_whonix
+  * [unstable] whonixcheck: [fail](https://openqa.qubes-os.org/tests/208719#step/whonixcheck/42) (unknown)
+ `Whonixcheck for sys-whonix failed...`
+
+  * [unstable] whonixcheck: [Failed](https://openqa.qubes-os.org/tests/208719#step/whonixcheck/64) (test died)
+ `# Test died: systemcheck failed at qubesos/tests/whonixcheck.pm lin...`
+
+* system_tests_pvgrub_salt_storage
+  * TC_10_VMSalt_debian-13-xfce: [test_002_grains_id](https://openqa.qubes-os.org/tests/208726#step/TC_10_VMSalt_debian-13-xfce/3) (failure + cleanup)
+ `Unexpected success`
+
+  * TC_10_VMSalt_fedora-44-xfce: [test_002_grains_id](https://openqa.qubes-os.org/tests/208726#step/TC_10_VMSalt_fedora-44-xfce/3) (failure + cleanup)
+ `Unexpected success`
+
+* system_tests_usbproxy
+  * [unstable] TC_20_USBProxy_core3_debian-13-xfce: [test_030_detach](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_debian-13-xfce/5) (failure + cleanup)
+ `E   qubes.exc.DeviceNotAssigned: 'usb device 1-1 not attached to te...`
+
+  * TC_20_USBProxy_core3_debian-13-xfce: [test_075_attach_not_installed_back](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_debian-13-xfce/12) (failure + cleanup)
+ `Unexpected success`
+
+  * TC_20_USBProxy_core3_fedora-44-xfce: [test_030_detach](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_fedora-44-xfce/5) (failure + cleanup)
+ `E   qubes.exc.DeviceNotAssigned: 'usb device 1-1 not attached to te...`
+
+  * TC_20_USBProxy_core3_fedora-44-xfce: [test_075_attach_not_installed_back](https://openqa.qubes-os.org/tests/208731#step/TC_20_USBProxy_core3_fedora-44-xfce/12) (failure + cleanup)
+ `Unexpected success`
+
+* system_tests_network_updates
+  * TC_00_Dom0Upgrade_whonix-gateway-18: [test_001_update_check](https://openqa.qubes-os.org/tests/208734#step/TC_00_Dom0Upgrade_whonix-gateway-18/4) (failure + timeout + cleanup)
+ `E   AssertionError: 1 != 0 : updates check failed: Using test-inst-...`
+
+* system_tests_audio@hw1
+  * TC_20_AudioVM_PipeWire_whonix-workstation-18: [test_226_audio_playback_pipewire](https://openqa.qubes-os.org/tests/208744#step/TC_20_AudioVM_PipeWire_whonix-workstation-18/1) (failure + cleanup)
+ `E   AssertionError: audio has gaps, 0.6345578231292517s of silence ...`
+
+* system_tests_basic_vm_qrexec_gui_xfs
+  * TC_20_NonAudio_fedora-44-xfce-pool: [test_210_time_sync](https://openqa.qubes-os.org/tests/208761#step/TC_20_NonAudio_fedora-44-xfce-pool/15) (failure + cleanup)
+ `assert not leaked... E   AssertionError`
+
+* system_tests_qwt_win10@hw13
+  * windows_install: [wait_serial](https://openqa.qubes-os.org/tests/208763#step/windows_install/35) (wait serial expected)
+ `# wait_serial expected: qr/install-complete-\d+-/...`
+
+  * windows_install: [Failed](https://openqa.qubes-os.org/tests/208763#step/windows_install/36) (test died + timed out)
+ `# Test died: Install timed out at qubesos/tests/windows_install.pm ...`
+
+* system_tests_qwt_win10_seamless@hw13
+  * windows_install: [wait_serial](https://openqa.qubes-os.org/tests/208764#step/windows_install/35) (wait serial expected)
+ `# wait_serial expected: qr/install-complete-\d+-/...`
+
+  * windows_install: [Failed](https://openqa.qubes-os.org/tests/208764#step/windows_install/36) (test died + timed out)
+ `# Test died: Install timed out at qubesos/tests/windows_install.pm ...`
+
+* system_tests_qwt_win11@hw13
+  * windows_install: [wait_serial](https://openqa.qubes-os.org/tests/208765#step/windows_install/35) (wait serial expected)
+ `# wait_serial expected: qr/install-complete-\d+-/...`
+
+  * windows_install: [Failed](https://openqa.qubes-os.org/tests/208765#step/windows_install/36) (test died + timed out)
+ `# Test died: Install timed out at qubesos/tests/windows_install.pm ...`
+
+</details>
+
+## Fixed failures
+Compared to: https://openqa.qubes-os.org/tests/197728#dependencies
+<details><summary>6 fixed</summary>
+
+* system_tests_whonix
+  * whonix_torbrowser: [unnamed test](https://openqa.qubes-os.org/tests/197806#step/whonix_torbrowser/9) (unknown)
+  * whonix_torbrowser: [Failed](https://openqa.qubes-os.org/tests/197806#step/whonix_torbrowser/10) (test died)
+ `# Test died: no candidate needle with tag(s) 'tor-browser-ipcheck-o...`
+
+  * whonix_torbrowser: [unnamed test](https://openqa.qubes-os.org/tests/197806#step/whonix_torbrowser/12) (unknown)
+* system_tests_extra
+  * system_tests: [Fail](https://openqa.qubes-os.org/tests/197818#step/system_tests/41) (unknown)
+ `Tests qubes.tests.extra failed (exit code 1), details reported sepa...`
+
+  * system_tests: [Failed](https://openqa.qubes-os.org/tests/197818#step/system_tests/70) (test died)
+ `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+
+  * TC_00_QVCTest_debian-13-xfce: [test_010_screenshare](https://openqa.qubes-os.org/tests/197818#step/TC_00_QVCTest_debian-13-xfce/1) (failure)
+ `~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^... AssertionError: 1179648 != 0`
+
+</details>
+
+## Unstable tests
+<details>
+
+* system_tests_whonix
+  <details><summary>whonixcheck/Failed (1/5 times with errors)</summary>
+
+   - [job 204368](https://openqa.qubes-os.org/tests/204368#step/whonixcheck/58) `# Test died: systemcheck failed at qubesos/tests/whonixcheck.pm lin...`
+  </details>
+
+  <details><summary>whonixcheck/Failed (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/85) `# Test died: systemcheck failed at qubesos/tests/whonixcheck.pm lin...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/24) `Whonixcheck for anon-whonix failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 204368](https://openqa.qubes-os.org/tests/204368#step/whonixcheck/40) `Whonixcheck for sys-whonix failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/41) `Whonixcheck for whonix-gateway-18 failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/58) `Whonixcheck for sys-whonix failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/73) `Whonixcheck for whonix-workstation-18 failed...`
+  </details>
+
+
+* system_tests_gui_tools
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/17) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/21) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/29) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/33) `None`
+  </details>
+
+  <details><summary>qubesmanager_templatemanager/ (1/5 times with errors)</summary>
+
+   - [job 206086](https://openqa.qubes-os.org/tests/206086#step/qubesmanager_templatemanager/16) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/18) `# Test died: no candidate needle with tag(s) 'new-qube-success' mat...`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/30) `# Test died: no candidate needle with tag(s) 'new-qube-success' mat...`
+  </details>
+
+  <details><summary>qubesmanager_templatemanager/Failed (1/5 times with errors)</summary>
+
+   - [job 206086](https://openqa.qubes-os.org/tests/206086#step/qubesmanager_templatemanager/17) `# Test died: no candidate needle with tag(s) 'template-ok' matched...`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed
+(post) (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/22) `# Post fail hook died: no candidate needle with tag(s) 'x11' matche...`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed
+(post) (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/34) `# Post fail hook died: no candidate needle with tag(s) 'x11' matche...`
+  </details>
+
+
+* system_tests_suspend
+  <details><summary>suspend/Failed (1/5 times with errors)</summary>
+
+   - [job 205208](https://openqa.qubes-os.org/tests/205208#step/suspend/33) `# Test died: command 'qvm-run -p --no-autostart sys-firewall true' ...`
+  </details>
+
+  <details><summary>suspend/wait_serial (1/5 times with errors)</summary>
+
+   - [job 205208](https://openqa.qubes-os.org/tests/205208#step/suspend/32) `# Command: qvm-run -p --no-autostart sys-firewall true...`
+  </details>
+
+
+* system_tests_basic_vm_qrexec_gui
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 203373](https://openqa.qubes-os.org/tests/203373#step/system_tests/76) `# Test died: command 'curl --form upload=@tests-qubes.tests.integ.v...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203373](https://openqa.qubes-os.org/tests/203373#step/system_tests/104) `# Command: curl --form upload=@journalctl.log --form upname=system_...`
+  </details>
+
+
+* system_tests_splitgpg
+  <details><summary>system_tests/Fail (2/5 times with errors)</summary>
+
+   - [job 203391](https://openqa.qubes-os.org/tests/203391#step/system_tests/41) `Tests qubes.tests.extra failed (exit code 1), details reported sepa...`
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/system_tests/41) `Tests qubes.tests.extra failed (exit code 1), details reported sepa...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 203391](https://openqa.qubes-os.org/tests/203391#step/system_tests/52) `# Test died: command 'curl --form upload=@nose2-junit-qubes.tests.e...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/system_tests/70) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+  </details>
+
+  <details><summary>TC_10_Thunderbird_whonix-gateway-18/test_000_send_receive_default (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/TC_10_Thunderbird_whonix-gateway-18/1) `dogtail.tree.SearchError: descendant of [panel | ]: child with name...`
+  </details>
+
+  <details><summary>TC_10_Thunderbird_whonix-workstation-18/test_000_send_receive_default (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/TC_10_Thunderbird_whonix-workstation-18/1) `dogtail.tree.SearchError: descendant of [panel | ]: child with name...`
+  </details>
+
+  <details><summary>TC_10_Thunderbird_whonix-gateway-18/test_010_send_receive_inline_signed_only (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/TC_10_Thunderbird_whonix-gateway-18/2) `dogtail.tree.SearchError: descendant of [panel | ]: child with name...`
+  </details>
+
+  <details><summary>TC_10_Thunderbird_whonix-workstation-18/test_010_send_receive_inline_signed_only (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/TC_10_Thunderbird_whonix-workstation-18/2) `dogtail.tree.SearchError: descendant of [panel | ]: child with name...`
+  </details>
+
+  <details><summary>TC_10_Thunderbird_whonix-workstation-18/test_020_send_receive_inline_with_attachment (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/TC_10_Thunderbird_whonix-workstation-18/3) `dogtail.tree.SearchError: descendant of [panel | ]: child with name...`
+  </details>
+
+  <details><summary>TC_00_Direct_fedora-44-xfce/test_041_import_via_wrapper (1/5 times with errors)</summary>
+
+   - [job 206095](https://openqa.qubes-os.org/tests/206095#step/TC_00_Direct_fedora-44-xfce/9) `AssertionError: 'user2@localhost' not found in '/home/user/.gnupg/p...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203391](https://openqa.qubes-os.org/tests/203391#step/system_tests/87) `# Command: curl --form upload=@/tmp/var_log.tar.gz --form upname=sy...`
+  </details>
+
+
+* system_tests_extra
+  <details><summary>system_tests/Fail (2/5 times with errors)</summary>
+
+   - [job 203380](https://openqa.qubes-os.org/tests/203380#step/system_tests/41) `Tests qubes.tests.extra failed (exit code 1), details reported sepa...`
+   - [job 207082](https://openqa.qubes-os.org/tests/207082#step/system_tests/41) `Tests qubes.tests.extra failed (exit code 1), details reported sepa...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 205196](https://openqa.qubes-os.org/tests/205196#step/system_tests/41) `# Test died: command 'testfunc qubes.tests.extra' timed out...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 203380](https://openqa.qubes-os.org/tests/203380#step/system_tests/52) `# Test died: command 'curl --form upload=@nose2-junit-qubes.tests.e...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 207082](https://openqa.qubes-os.org/tests/207082#step/system_tests/70) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+  </details>
+
+  <details><summary>TC_20_Evolution_whonix-gateway-18/test_000_send_receive_signed_encrypted (1/5 times with errors)</summary>
+
+   - [job 207082](https://openqa.qubes-os.org/tests/207082#step/TC_20_Evolution_whonix-gateway-18/1) `dogtail.tree.SearchError: child of [desktop frame | main]: 'org.gno...`
+  </details>
+
+  <details><summary>TC_20_Evolution_whonix-workstation-18/test_000_send_receive_signed_encrypted (1/5 times with errors)</summary>
+
+   - [job 207082](https://openqa.qubes-os.org/tests/207082#step/TC_20_Evolution_whonix-workstation-18/1) `dogtail.tree.SearchError: child of [desktop frame | main]: 'org.gno...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 205196](https://openqa.qubes-os.org/tests/205196#step/system_tests/40) `# Command: testfunc qubes.tests.extra...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203380](https://openqa.qubes-os.org/tests/203380#step/system_tests/80) `# Command: curl --form upload=@journalctl.log --form upname=system_...`
+  </details>
+
+
+* system_tests_usbproxy
+  <details><summary>system_tests/Fail (1/5 times with errors)</summary>
+
+   - [job 203360](https://openqa.qubes-os.org/tests/203360#step/system_tests/41) `Tests qubes.tests.extra failed (exit code 1), details reported sepa...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 203360](https://openqa.qubes-os.org/tests/203360#step/system_tests/70) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+  </details>
+
+  <details><summary>system_tests/Failed
+(post) (1/5 times with errors)</summary>
+
+   - [job 203360](https://openqa.qubes-os.org/tests/203360#step/system_tests/100) `# Post fail hook died: command 'curl --form upload=@journalctl.log ...`
+  </details>
+
+  <details><summary>TC_20_USBProxy_core3_debian-13-xfce/test_030_detach (1/5 times with errors)</summary>
+
+   - [job 203360](https://openqa.qubes-os.org/tests/203360#step/TC_20_USBProxy_core3_debian-13-xfce/5) `qubesusbproxy.core3ext.QubesUSBException: Device detach failed:  20...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203360](https://openqa.qubes-os.org/tests/203360#step/system_tests/99) `# Command: curl --form upload=@journalctl.log --form upname=system_...`
+  </details>
+
+
+* system_tests_network_ipv6
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 203387](https://openqa.qubes-os.org/tests/203387#step/system_tests/47) `# Test died: command 'curl --form upload=@nose2-junit.xml --form up...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203387](https://openqa.qubes-os.org/tests/203387#step/system_tests/75) `# Command: curl --form upload=@journalctl.log --form upname=system_...`
+  </details>
+
+
+* system_tests_network_updates
+  <details><summary>system_tests/Fail (3/5 times with errors)</summary>
+
+   - [job 203388](https://openqa.qubes-os.org/tests/203388#step/system_tests/39) `Tests qubes.tests.integ.dom0_update failed (exit code 1), details r...`
+   - [job 204395](https://openqa.qubes-os.org/tests/204395#step/system_tests/39) `Tests qubes.tests.integ.dom0_update failed (exit code 1), details r...`
+   - [job 205204](https://openqa.qubes-os.org/tests/205204#step/system_tests/39) `Tests qubes.tests.integ.dom0_update failed (exit code 1), details r...`
+  </details>
+
+  <details><summary>system_tests/Failed (3/5 times with errors)</summary>
+
+   - [job 203388](https://openqa.qubes-os.org/tests/203388#step/system_tests/105) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+   - [job 204395](https://openqa.qubes-os.org/tests/204395#step/system_tests/105) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+   - [job 205204](https://openqa.qubes-os.org/tests/205204#step/system_tests/105) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+  </details>
+
+  <details><summary>system_tests/Failed
+(post) (1/5 times with errors)</summary>
+
+   - [job 203388](https://openqa.qubes-os.org/tests/203388#step/system_tests/135) `# Post fail hook died: command 'curl --form upload=@journalctl.log ...`
+  </details>
+
+  <details><summary>TC_00_Dom0Upgrade_whonix-gateway-18/test_000_update (1/5 times with errors)</summary>
+
+   - [job 204395](https://openqa.qubes-os.org/tests/204395#step/TC_00_Dom0Upgrade_whonix-gateway-18/1) `Error: Failed to download metadata for repo 'test': Cannot download...`
+  </details>
+
+  <details><summary>TC_00_Dom0Upgrade_whonix-gateway-18/test_000_update_qubes_vm_update (1/5 times with errors)</summary>
+
+   - [job 203388](https://openqa.qubes-os.org/tests/203388#step/TC_00_Dom0Upgrade_whonix-gateway-18/2) `~~~~~~~~~^^^^^^^^^^^^^^^^^^... AssertionError: qubes-vm-update failed:`
+  </details>
+
+  <details><summary>TC_00_Dom0Upgrade_whonix-gateway-18/test_000_update_salt (1/5 times with errors)</summary>
+
+   - [job 203388](https://openqa.qubes-os.org/tests/203388#step/TC_00_Dom0Upgrade_whonix-gateway-18/3) `?[0;31mDuration: 125940.837 ms?[0;0m... ?[0;31m     Changes:   ?[0;0m`
+  </details>
+
+  <details><summary>TC_00_Dom0Upgrade_whonix-gateway-18/test_005_update_flag_clear (1/5 times with errors)</summary>
+
+   - [job 204395](https://openqa.qubes-os.org/tests/204395#step/TC_00_Dom0Upgrade_whonix-gateway-18/5) `Error: Failed to download metadata for repo 'test': Cannot download...`
+  </details>
+
+  <details><summary>TC_00_Dom0Upgrade_whonix-gateway-18/test_006_update_flag_clear (1/5 times with errors)</summary>
+
+   - [job 204395](https://openqa.qubes-os.org/tests/204395#step/TC_00_Dom0Upgrade_whonix-gateway-18/6) `Error: Failed to download metadata for repo 'test': Cannot download...`
+  </details>
+
+  <details><summary>TC_00_Dom0Upgrade_whonix-gateway-18/test_010_instal (1/5 times with errors)</summary>
+
+   - [job 205204](https://openqa.qubes-os.org/tests/205204#step/TC_00_Dom0Upgrade_whonix-gateway-18/7) `subprocess.CalledProcessError: Command 'timeout=120; while ! tor-ci...`
+  </details>
+
+  <details><summary>TC_11_QvmTemplateMgmtVM_fedora-44-xfce/test_010_template_install (1/5 times with errors)</summary>
+
+   - [job 204395](https://openqa.qubes-os.org/tests/204395#step/TC_11_QvmTemplateMgmtVM_fedora-44-xfce/2) `AssertionError: qvm-template failed: [Qrexec] ERROR: dnf command is...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203388](https://openqa.qubes-os.org/tests/203388#step/system_tests/134) `# Command: curl --form upload=@journalctl.log --form upname=system_...`
+  </details>
+
+
+* system_tests_whonix@hw1
+  <details><summary>whonixcheck/Failed (1/5 times with errors)</summary>
+
+   - [job 204368](https://openqa.qubes-os.org/tests/204368#step/whonixcheck/58) `# Test died: systemcheck failed at qubesos/tests/whonixcheck.pm lin...`
+  </details>
+
+  <details><summary>whonixcheck/Failed (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/85) `# Test died: systemcheck failed at qubesos/tests/whonixcheck.pm lin...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/24) `Whonixcheck for anon-whonix failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 204368](https://openqa.qubes-os.org/tests/204368#step/whonixcheck/40) `Whonixcheck for sys-whonix failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/41) `Whonixcheck for whonix-gateway-18 failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/58) `Whonixcheck for sys-whonix failed...`
+  </details>
+
+  <details><summary>whonixcheck/fail (1/5 times with errors)</summary>
+
+   - [job 206059](https://openqa.qubes-os.org/tests/206059#step/whonixcheck/73) `Whonixcheck for whonix-workstation-18 failed...`
+  </details>
+
+
+* system_tests_basic_vm_qrexec_gui_btrfs
+  <details><summary>system_tests/Fail (1/5 times with errors)</summary>
+
+   - [job 207076](https://openqa.qubes-os.org/tests/207076#step/system_tests/68) `Tests qubes.tests.integ.vm_qrexec_gui failed (exit code 1), details...`
+  </details>
+
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 207076](https://openqa.qubes-os.org/tests/207076#step/system_tests/101) `# Test died: Some tests failed at qubesos/tests/system_tests.pm lin...`
+  </details>
+
+  <details><summary>TC_20_NonAudio_whonix-workstation-18-pool/test_000_start_shutdown (1/5 times with errors)</summary>
+
+   - [job 207076](https://openqa.qubes-os.org/tests/207076#step/TC_20_NonAudio_whonix-workstation-18-pool/1) `qubes.exc.QubesVMShutdownTimeoutError: Domain shutdown timed out: '...`
+  </details>
+
+
+* system_tests_suspend@hw1
+  <details><summary>suspend/Failed (1/5 times with errors)</summary>
+
+   - [job 205208](https://openqa.qubes-os.org/tests/205208#step/suspend/33) `# Test died: command 'qvm-run -p --no-autostart sys-firewall true' ...`
+  </details>
+
+  <details><summary>suspend/wait_serial (1/5 times with errors)</summary>
+
+   - [job 205208](https://openqa.qubes-os.org/tests/205208#step/suspend/32) `# Command: qvm-run -p --no-autostart sys-firewall true...`
+  </details>
+
+
+* system_tests_basic_vm_qrexec_gui@hw7
+  <details><summary>system_tests/Failed (1/5 times with errors)</summary>
+
+   - [job 203373](https://openqa.qubes-os.org/tests/203373#step/system_tests/76) `# Test died: command 'curl --form upload=@tests-qubes.tests.integ.v...`
+  </details>
+
+  <details><summary>system_tests/wait_serial (1/5 times with errors)</summary>
+
+   - [job 203373](https://openqa.qubes-os.org/tests/203373#step/system_tests/104) `# Command: curl --form upload=@journalctl.log --form upname=system_...`
+  </details>
+
+
+* system_tests_gui_tools@hw7
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/17) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/21) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/29) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/ (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/33) `None`
+  </details>
+
+  <details><summary>qubesmanager_templatemanager/ (1/5 times with errors)</summary>
+
+   - [job 206086](https://openqa.qubes-os.org/tests/206086#step/qubesmanager_templatemanager/16) `None`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/18) `# Test died: no candidate needle with tag(s) 'new-qube-success' mat...`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/30) `# Test died: no candidate needle with tag(s) 'new-qube-success' mat...`
+  </details>
+
+  <details><summary>qubesmanager_templatemanager/Failed (1/5 times with errors)</summary>
+
+   - [job 206086](https://openqa.qubes-os.org/tests/206086#step/qubesmanager_templatemanager/17) `# Test died: no candidate needle with tag(s) 'template-ok' matched...`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed
+(post) (1/5 times with errors)</summary>
+
+   - [job 208098](https://openqa.qubes-os.org/tests/208098#step/desktop_linux_manager_create_qube/22) `# Post fail hook died: no candidate needle with tag(s) 'x11' matche...`
+  </details>
+
+  <details><summary>desktop_linux_manager_create_qube/Failed
+(post) (1/5 times with errors)</summary>
+
+   - [job 208131](https://openqa.qubes-os.org/tests/208131#step/desktop_linux_manager_create_qube/34) `# Post fail hook died: no candidate needle with tag(s) 'x11' matche...`
+  </details>
+
+
+
+</details>
+
+## Performance Tests
+
+### Performance degradation:
+
+<details><summary>28 performance degradations</summary>
+
+* debian-13-xfce_exec: 9.30 🔻 ( previous job: 8.43, degradation: 110.32%)
+* fedora-44-xfce_exec: 10.09 🔻 ( previous job: 9.13, degradation: 110.50%)
+* whonix-gateway-18_exec: 11.08 🔻 ( previous job: 7.52, degradation: 147.27%)
+* whonix-workstation-18_exec: 11.49 🔻 ( previous job: 8.39, degradation: 136.89%)
+* whonix-workstation-18_socket: 10.91 🔻 ( previous job: 9.56, degradation: 114.11%)
+* dom0_root_seq1m_q8t1_write 3:write_bandwidth_kb: 154370.00 🔻 ( previous job: 233952.00, degradation: 65.98%)
+* dom0_root_seq1m_q1t1_write 3:write_bandwidth_kb: 138056.00 🔻 ( previous job: 190977.00, degradation: 72.29%)
+* dom0_root_rnd4k_q32t1_read 3:read_bandwidth_kb: 93571.00 🔻 ( previous job: 111936.00, degradation: 83.59%)
+* dom0_root_rnd4k_q32t1_write 3:write_bandwidth_kb: 7115.00 🔻 ( previous job: 8312.00, degradation: 85.60%)
+* dom0_root_rnd4k_q1t1_read 3:read_bandwidth_kb: 9660.00 🔻 ( previous job: 13267.00, degradation: 72.81%)
+* dom0_varlibqubes_seq1m_q8t1_write 3:write_bandwidth_kb: 236432.00 🔻 ( previous job: 264858.00, degradation: 89.27%)
+* dom0_varlibqubes_seq1m_q1t1_write 3:write_bandwidth_kb: 145760.00 🔻 ( previous job: 199894.00, degradation: 72.92%)
+* dom0_varlibqubes_rnd4k_q32t1_write 3:write_bandwidth_kb: 7546.00 🔻 ( previous job: 9486.00, degradation: 79.55%)
+* fedora-44-xfce_root_seq1m_q8t1_read 3:read_bandwidth_kb: 368309.00 🔻 ( previous job: 416928.00, degradation: 88.34%)
+* fedora-44-xfce_root_seq1m_q8t1_write 3:write_bandwidth_kb: 144932.00 🔻 ( previous job: 188032.00, degradation: 77.08%)
+* fedora-44-xfce_root_seq1m_q1t1_write 3:write_bandwidth_kb: 20414.00 🔻 ( previous job: 33284.00, degradation: 61.33%)
+* fedora-44-xfce_private_seq1m_q1t1_write 3:write_bandwidth_kb: 42852.00 🔻 ( previous job: 67669.00, degradation: 63.33%)
+* fedora-44-xfce_private_rnd4k_q32t1_read 3:read_bandwidth_kb: 63449.00 🔻 ( previous job: 97592.00, degradation: 65.01%)
+* fedora-44-xfce_private_rnd4k_q1t1_write 3:write_bandwidth_kb: 472.00 🔻 ( previous job: 755.00, degradation: 62.52%)
+* fedora-44-xfce_volatile_seq1m_q8t1_write 3:write_bandwidth_kb: 97543.00 🔻 ( previous job: 137355.00, degradation: 71.02%)
+* fedora-44-xfce_volatile_seq1m_q1t1_write 3:write_bandwidth_kb: 19619.00 🔻 ( previous job: 26952.00, degradation: 72.79%)
+* debian-13-xfce_dom0-dispvm-gui-api (mean:9.143): 109.72 🔻 ( previous job: 99.42, degradation: 110.35%)
+* debian-13-xfce_dom0-dispvm-preload-2-gui-api (mean:5.073): 60.87 🔻 ( previous job: 53.94, degradation: 112.85%)
+* debian-13-xfce_dom0-dispvm-preload-6-gui-api (mean:3.492): 41.91 🔻 ( previous job: 36.84, degradation: 113.76%)
+* debian-13-xfce_dom0-vm-gui-api (mean:0.032): 0.39 🔻 ( previous job: 0.28, degradation: 136.62%)
+* fedora-44-xfce_dom0-dispvm-preload-6-gui-api (mean:3.813): 45.76 🔻 ( previous job: 40.56, degradation: 112.83%)
+* fedora-44-xfce_dom0-vm-api (mean:0.024): 0.28 🔻 ( previous job: 0.17, degradation: 166.08%)
+* whonix-workstation-18_dom0-vm-gui-api (mean:0.051): 0.61 🔻 ( previous job: 0.44, degradation: 138.41%)
+</details>
+
+### Remaining performance tests:
+
+<details><summary>83 tests</summary>
+
+* debian-13-xfce_exec-root: 17.75 🟢 ( previous job: 26.62, improvement: 66.69%)
+* debian-13-xfce_socket: 7.85 🟢 ( previous job: 8.83, improvement: 88.91%)
+* debian-13-xfce_socket-root: 7.95 🟢 ( previous job: 8.44, improvement: 94.21%)
+* debian-13-xfce_exec-data-simplex: 52.24 🟢 ( previous job: 68.52, improvement: 76.23%)
+* debian-13-xfce_exec-data-duplex: 53.47 🟢 ( previous job: 72.19, improvement: 74.07%)
+* debian-13-xfce_exec-data-duplex-root: 51.44 🟢 ( previous job: 83.55, improvement: 61.57%)
+* debian-13-xfce_socket-data-duplex: 80.17 🔻 ( previous job: 75.34, degradation: 106.41%)
+* fedora-44-xfce_exec-root: 40.60 🟢 ( previous job: 71.37, improvement: 56.88%)
+* fedora-44-xfce_socket: 7.88 🟢 ( previous job: 8.71, improvement: 90.46%)
+* fedora-44-xfce_socket-root: 7.78 🟢 ( previous job: 9.17, improvement: 84.92%)
+* fedora-44-xfce_exec-data-simplex: 40.41 🟢 ( previous job: 75.71, improvement: 53.37%)
+* fedora-44-xfce_exec-data-duplex: 56.95 🟢 ( previous job: 74.35, improvement: 76.59%)
+* fedora-44-xfce_exec-data-duplex-root: 69.01 🟢 ( previous job: 108.08, improvement: 63.85%)
+* fedora-44-xfce_socket-data-duplex: 71.82 🟢 ( previous job: 84.66, improvement: 84.84%)
+* whonix-gateway-18_exec-root: 31.40 🟢 ( previous job: 160.16, improvement: 19.60%)
+* whonix-gateway-18_socket: 8.24 🟢 ( previous job: 8.72, improvement: 94.53%)
+* whonix-gateway-18_socket-root: 8.63 🟢 ( previous job: 10.39, improvement: 83.04%)
+* whonix-gateway-18_exec-data-simplex: 54.35 🟢 ( previous job: 71.18, improvement: 76.36%)
+* whonix-gateway-18_exec-data-duplex: 64.11 🟢 ( previous job: 65.56, improvement: 97.78%)
+* whonix-gateway-18_exec-data-duplex-root: 68.83 🟢 ( previous job: 142.89, improvement: 48.17%)
+* whonix-gateway-18_socket-data-duplex: 96.79 🟢 ( previous job: 113.56, improvement: 85.24%)
+* whonix-workstation-18_exec-root: 32.70 🟢 ( previous job: 167.45, improvement: 19.53%)
+* whonix-workstation-18_socket-root: 10.71 🔻 ( previous job: 9.91, degradation: 108.01%)
+* whonix-workstation-18_exec-data-simplex: 57.62 🟢 ( previous job: 67.05, improvement: 85.93%)
+* whonix-workstation-18_exec-data-duplex: 59.71 🟢 ( previous job: 71.98, improvement: 82.95%)
+* whonix-workstation-18_exec-data-duplex-root: 66.78 🟢 ( previous job: 159.34, improvement: 41.91%)
+* whonix-workstation-18_socket-data-duplex: 84.24 🟢 ( previous job: 90.11, improvement: 93.49%)
+* dom0_root_seq1m_q8t1_read 3:read_bandwidth_kb: 404075.00 🔻 ( previous job: 437818.00, degradation: 92.29%)
+* dom0_root_seq1m_q1t1_read 3:read_bandwidth_kb: 447917.00 🟢 ( previous job: 446772.00, improvement: 100.26%)
+* dom0_root_rnd4k_q1t1_write 3:write_bandwidth_kb: 5810.00 🟢 ( previous job: 5326.00, improvement: 109.09%)
+* dom0_varlibqubes_seq1m_q8t1_read 3:read_bandwidth_kb: 426770.00 🟢 ( previous job: 405481.00, improvement: 105.25%)
+* dom0_varlibqubes_seq1m_q1t1_read 3:read_bandwidth_kb: 451194.00 🟢 ( previous job: 437453.00, improvement: 103.14%)
+* dom0_varlibqubes_rnd4k_q32t1_read 3:read_bandwidth_kb: 102929.00 🔻 ( previous job: 109233.00, degradation: 94.23%)
+* dom0_varlibqubes_rnd4k_q1t1_read 3:read_bandwidth_kb: 12183.00 🟢 ( previous job: 7753.00, improvement: 157.14%)
+* dom0_varlibqubes_rnd4k_q1t1_write 3:write_bandwidth_kb: 5743.00 🟢 ( previous job: 2786.00, improvement: 206.14%)
+* fedora-44-xfce_root_seq1m_q1t1_read 3:read_bandwidth_kb: 333835.00 🟢 ( previous job: 319492.00, improvement: 104.49%)
+* fedora-44-xfce_root_rnd4k_q32t1_read 3:read_bandwidth_kb: 85431.00 🟢 ( previous job: 84193.00, improvement: 101.47%)
+* fedora-44-xfce_root_rnd4k_q32t1_write 3:write_bandwidth_kb: 3212.00 🟢 ( previous job: 2530.00, improvement: 126.96%)
+* fedora-44-xfce_root_rnd4k_q1t1_read 3:read_bandwidth_kb: 12882.00 🟢 ( previous job: 9111.00, improvement: 141.39%)
+* fedora-44-xfce_root_rnd4k_q1t1_write 3:write_bandwidth_kb: 806.00 🟢 ( previous job: 595.00, improvement: 135.46%)
+* fedora-44-xfce_private_seq1m_q8t1_read 3:read_bandwidth_kb: 332353.00 🟢 ( previous job: 290303.00, improvement: 114.48%)
+* fedora-44-xfce_private_seq1m_q8t1_write 3:write_bandwidth_kb: 205248.00 🟢 ( previous job: 110839.00, improvement: 185.18%)
+* fedora-44-xfce_private_seq1m_q1t1_read 3:read_bandwidth_kb: 312821.00 🟢 ( previous job: 305707.00, improvement: 102.33%)
+* fedora-44-xfce_private_rnd4k_q32t1_write 3:write_bandwidth_kb: 2507.00 🟢 ( previous job: 1827.00, improvement: 137.22%)
+* fedora-44-xfce_private_rnd4k_q1t1_read 3:read_bandwidth_kb: 12405.00 🟢 ( previous job: 8845.00, improvement: 140.25%)
+* fedora-44-xfce_volatile_seq1m_q8t1_read 3:read_bandwidth_kb: 369868.00 🟢 ( previous job: 359470.00, improvement: 102.89%)
+* fedora-44-xfce_volatile_seq1m_q1t1_read 3:read_bandwidth_kb: 327270.00 🔻 ( previous job: 330781.00, degradation: 98.94%)
+* fedora-44-xfce_volatile_rnd4k_q32t1_read 3:read_bandwidth_kb: 83540.00 🟢 ( previous job: 78711.00, improvement: 106.14%)
+* fedora-44-xfce_volatile_rnd4k_q32t1_write 3:write_bandwidth_kb: 3587.00 🟢 ( previous job: 2719.00, improvement: 131.92%)
+* fedora-44-xfce_volatile_rnd4k_q1t1_read 3:read_bandwidth_kb: 14310.00 🟢 ( previous job: 7780.00, improvement: 183.93%)
+* fedora-44-xfce_volatile_rnd4k_q1t1_write 3:write_bandwidth_kb: 2361.00 🟢 ( previous job: 538.00, improvement: 438.85%)
+* debian-13-xfce_dom0-dispvm-api (mean:6.919): 83.02 🔻 ( previous job: 77.08, degradation: 107.71%)
+* debian-13-xfce_dom0-dispvm-preload-2-api (mean:3.456): 41.47 🔻 ( previous job: 39.85, degradation: 104.04%)
+* debian-13-xfce_dom0-dispvm-preload-2-delay-0-api (mean:3.128): 37.54 🔻 ( previous job: 35.27, degradation: 106.41%)
+* debian-13-xfce_dom0-dispvm-preload-2-delay-minus-1d2-api (mean:3.514): 42.17 🔻 ( previous job: 40.73, degradation: 103.53%)
+* debian-13-xfce_dom0-dispvm-preload-4-api (mean:2.413): 28.96 🔻 ( previous job: 28.92, degradation: 100.11%)
+* debian-13-xfce_dom0-dispvm-preload-4-delay-0-api (mean:2.496): 29.95 🔻 ( previous job: 28.90, degradation: 103.65%)
+* debian-13-xfce_dom0-dispvm-preload-4-delay-minus-1d2-api (mean:2.55): 30.60 🔻 ( previous job: 30.38, degradation: 100.73%)
+* debian-13-xfce_dom0-dispvm-preload-4-gui-api (mean:3.588): 43.06 🟢 ( previous job: 44.03, improvement: 97.80%)
+* debian-13-xfce_dom0-vm-api (mean:0.022): 0.27 🔻 ( previous job: 0.26, degradation: 101.90%)
+* fedora-44-xfce_dom0-dispvm-api (mean:8.764): 105.16 🔻 ( previous job: 101.65, degradation: 103.46%)
+* fedora-44-xfce_dom0-dispvm-gui-api (mean:11.053): 132.64 🔻 ( previous job: 127.70, degradation: 103.86%)
+* fedora-44-xfce_dom0-dispvm-preload-2-api (mean:4.305): 51.66 🔻 ( previous job: 48.20, degradation: 107.19%)
+* fedora-44-xfce_dom0-dispvm-preload-2-delay-0-api (mean:4.005): 48.06 🔻 ( previous job: 46.15, degradation: 104.14%)
+* fedora-44-xfce_dom0-dispvm-preload-2-delay-minus-1d2-api (mean:4.167): 50.00 🔻 ( previous job: 48.48, degradation: 103.13%)
+* fedora-44-xfce_dom0-dispvm-preload-4-api (mean:3.068): 36.81 🔻 ( previous job: 33.96, degradation: 108.40%)
+* fedora-44-xfce_dom0-dispvm-preload-4-delay-0-api (mean:2.986): 35.83 🔻 ( previous job: 33.87, degradation: 105.80%)
+* fedora-44-xfce_dom0-dispvm-preload-4-delay-minus-1d2-api (mean:3.175): 38.10 🔻 ( previous job: 34.75, degradation: 109.63%)
+* fedora-44-xfce_dom0-dispvm-preload-2-gui-api (mean:5.741): 68.90 🔻 ( previous job: 64.68, degradation: 106.52%)
+* fedora-44-xfce_dom0-dispvm-preload-4-gui-api (mean:4.323): 51.88 🔻 ( previous job: 50.97, degradation: 101.79%)
+* fedora-44-xfce_dom0-vm-gui-api (mean:0.024): 0.29 🟢 ( previous job: 0.38, improvement: 76.05%)
+* whonix-workstation-18_dom0-dispvm-api (mean:10.047): 120.56 🔻 ( previous job: 117.04, degradation: 103.01%)
+* whonix-workstation-18_dom0-dispvm-gui-api (mean:12.079): 144.95 🔻 ( previous job: 142.58, degradation: 101.66%)
+* whonix-workstation-18_dom0-dispvm-preload-2-api (mean:4.437): 53.25 🟢 ( previous job: 54.39, improvement: 97.89%)
+* whonix-workstation-18_dom0-dispvm-preload-2-delay-0-api (mean:4.495): 53.94 🟢 ( previous job: 54.28, improvement: 99.37%)
+* whonix-workstation-18_dom0-dispvm-preload-2-delay-minus-1d2-api (mean:4.713): 56.55 🟢 ( previous job: 64.84, improvement: 87.22%)
+* whonix-workstation-18_dom0-dispvm-preload-4-api (mean:3.586): 43.04 🔻 ( previous job: 42.76, degradation: 100.65%)
+* whonix-workstation-18_dom0-dispvm-preload-4-delay-0-api (mean:3.274): 39.29 🟢 ( previous job: 41.57, improvement: 94.52%)
+* whonix-workstation-18_dom0-dispvm-preload-4-delay-minus-1d2-api (mean:3.77): 45.24 🔻 ( previous job: 44.46, degradation: 101.74%)
+* whonix-workstation-18_dom0-dispvm-preload-2-gui-api (mean:6.09): 73.08 🔻 ( previous job: 71.82, degradation: 101.76%)
+* whonix-workstation-18_dom0-dispvm-preload-4-gui-api (mean:4.399): 52.78 🟢 ( previous job: 54.70, improvement: 96.49%)
+* whonix-workstation-18_dom0-dispvm-preload-6-gui-api (mean:3.902): 46.82 🟢 ( previous job: 47.40, improvement: 98.79%)
+* whonix-workstation-18_dom0-vm-api (mean:0.015): 0.18 🟢 ( previous job: 0.24, improvement: 77.22%)
+</details>
+
+
+
+===== REVIEWS (0) =====

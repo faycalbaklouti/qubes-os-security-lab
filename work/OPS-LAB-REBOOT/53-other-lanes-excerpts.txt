@@ -1,0 +1,66 @@
+### Verbatim excerpts (grep -n) from other lanes' notes on aws, 2026-12-13T00:18:55Z
+
+## /srv/qubes-lab/runs/completion-20261212/LABMUX/SUMMARY.md
+135:- Reset 3 (12:47, LABMUX): GRUB > Advanced > 6.18.64-1, edited for this boot only: Xen
+136:  `dom0_max_vcpus=4`, Linux `rd.udev.event_timeout=900 udev.event_timeout=900`. Passphrase typed at
+145:- Mux: the master connected at 12:52. Ten parallel `ssh dom0-raw 'sleep 20'` all ran, rc=0, in 34 s.
+163:  But sys-net then didn't start at all with the new default VM kernel 6.18.66-2.fc41 (HVM): five
+164:  attempts from 12:54 to 13:05 stopped after `APIC: Switch to symmetric I/O mode setup` and hit the
+166:  6.18.66 PVH booted in 73 s; 6.18.66 HVM reached systemd at 146 s but missed a 300 s qrexec timeout
+168:  regression. As a stopgap, LABMUX set `qvm-prefs sys-net kernel 6.18.64-1.fc41`, and sys-net now runs
+169:  (`uname -r` 6.18.64-1, qrexec works). Undo with `qvm-prefs sys-net kernel --default` once
+170:  6.18.66 HVM is confirmed. The test qube `e2e-labmux-k` was removed.
+
+## /srv/qubes-lab/runs/completion-20261212/INFRA-e2e1/SUMMARY.md (lines 61-80)
+    61	1. sys-net's uplink drops forwarded traffic when TX scatter-gather is on. HTTPS from sys-firewall
+    62	   and AppVMs hangs, while sys-net's own HTTPS works. Measured from sys-firewall: SG on 0/7, SG off
+    63	   12/12. The fix is `ethtool -K eth0 sg off` in sys-net, persisted as
+    64	   `/rw/config/rc.local.d/lab-e1000e-sg-off.rc`. It is installed in lab2 and set live there.
+    65	   In lab3 the first version of the script didn't match the device (`eth0` is a Xen vif, not an
+    66	   e1000e), so after a sys-net restart lab3 needs it re-applied:
+    67	   `qvm-run -u root sys-net 'ethtool -K eth0 sg off'`. The main AWS lab is very likely affected the
+    68	   same way (same disk); not checked.
+    69	2. CPU overload. Five VMs with 23 vCPUs on the 8-vCPU host (load 21) stopped sys-net in every lab
+    70	   from booting: qrexec timeouts, and HVM boots stuck after `clocksource: hpet` /
+    71	   `APIC: Switch to symmetric I/O mode setup`. lab2 now runs at 4 vCPU / 12 GiB (was 7 / 24). The
+    72	   other lanes' extra labs are gone. Now running: lab2, lab3, `i3-install` (12 vCPUs, load ~12).
+    73	3. HVM sys-net (with its stubdomain) often hangs early in boot under load, right after
+    74	   `APIC: Switch to symmetric I/O mode setup` (the IO-APIC timer check). `no_timer_check` in
+    75	   `kernelopts` didn't help. In these labs sys-net has no PCI device (the test stub bridges dom0's
+    76	   NIC into a vif), so in lab2 it now runs as PVH (`qvm-prefs sys-net virt_mode pvh`). It boots in
+    77	   about 3 minutes, without a stubdomain. lab3's sys-net is still HVM (550 MiB, set by a lane) and
+    78	   needs the same change: `qvm-shutdown --wait sys-firewall sys-net; qvm-prefs sys-net virt_mode pvh`.
+    79	   sys-net, sys-usb, sys-firewall and sys-whonix also have `qrexec_timeout 600` in both labs, since
+    80	   the default 120 s is too short here.
+
+## /srv/qubes-lab/runs/completion-20261212/INFRA4/SUMMARY.md
+23:| sys-net / sys-firewall / sys-whonix / sys-usb running after reboot | yes (sys-net PVH, sys-usb HVM) | yes |
+24:| sys-net `ethtool -k eth0` after reboot (rc.local.d script) | `scatter-gather: off` | `scatter-gather: off` |
+40:3. Lab fixes (dom0 `/root/completion-20261212/INFRA4/labfix.sh`, log `labfix.log`): sys-net PVH; SG-off script
+41:   in sys-net `/rw/config/rc.local.d/`; `qrexec_timeout 600` for sys-net, sys-usb, sys-firewall, sys-whonix.
+
+## /srv/qubes-lab/runs/completion-20261212/INFRA4/lab-e1000e-sg-off.rc (same file as INFRA-e2e1/lab-e1000e-sg-off.rc: identical)
+#!/bin/sh
+# Lab only (nested Qubes in QEMU/KVM): with TX scatter-gather on, sys-net's uplink loses
+# forwarded packets from downstream qubes, so TLS from sys-firewall and AppVMs hangs while
+# sys-net itself works. Turn SG off on the uplink (eth*) as soon as it exists.
+for i in $(seq 1 120); do
+    for dev in /sys/class/net/eth*; do
+        [ -e "$dev" ] || continue
+        ethtool -K "$(basename "$dev")" sg off >/dev/null 2>&1 && exit 0
+    done
+    sleep 1
+done
+
+## /srv/qubes-lab/runs/completion-20261212/E-lab-freshness/SUMMARY.md
+42:   host load was 35-167). A try with `updatevm=sys-firewall` could not download (curl timeouts); updatevm
+43:   was set back to `sys-net`.
+
+## /srv/qubes-lab/runs/completion-20261212/D4-qw/SUMMARY.md
+7:Host choice: perf3bm was up but has no sys-net. The main nested lab (`ssh dom0`) was tried first
+9:qrexec calls took 1.5-2.5 min, and Tor stopped at 45% with TLS handshake failures, while plain TCP from
+10:sys-firewall timed out intermittently. Logs: `mainlab-attempt/`. Moved to perf3bm with a lab-only Tor uplink:
+
+## /srv/qubes-lab/runs/completion-20261212/INFRA4/labfix.sh (how INFRA4 installed the SG-off script in sys-net)
+10:qvm-run -p -u root sys-net 'mkdir -p /rw/config/rc.local.d && cat > /rw/config/rc.local.d/lab-e1000e-sg-off.rc && chmod +x /rw/config/rc.local.d/lab-e1000e-sg-off.rc' < /root/completion-20261212/INFRA4/lab-e1000e-sg-off.rc; echo install rc=$?
+11:qvm-run -p -u root sys-net 'ethtool -K eth0 sg off; ethtool -k eth0 | grep ^scatter-gather:; uname -r; ip -4 -br a'

@@ -1,0 +1,55 @@
+{
+ "__typename": "PullRequest",
+ "number": 38,
+ "title": "git: keep git-qrexec's logging line off git's stdin (fixes Fedora clients hanging) [bug:mid]",
+ "body": "On client qubes whose `/bin/sh` is bash, which includes every Fedora template, `git clone`, `git pull` and `git push` through sys-git usually hang or fail. Debian clients (dash) work. This PR adds `</dev/null` to the background logging line in `git/git-qrexec`:\n\n```sh\n( echo $GIT_EXT_SERVICE $2 $3; exec cat)| tee -a  /home/user/log > /home/user/log2 &\n```\n\nWith job control off, POSIX gives a background command `/dev/null` as stdin. dash does that, but bash doesn't for this pipeline. So this `cat` and the `cat` on the next line both read git's stdin, and whatever the logging one gets never reaches `qrexec-client-vm`. During a hung clone on Fedora, `~/log2` should hold only the request line, but it holds git's request:\n\n```\ngit-upload-pack 3 small\n00a2want 0e1bb9773e919207cd217304500a25add98b32c1 multi_ack_detailed side-band-64k thin-pack no-progress ofs-delta deepen-since deepen-not agent=git/2.56.1-Linux\n0032want 0e1bb9773e919207cd217304500a25add98b32c1\n00000009done\n```\n\nTested on Qubes OS 4.3.2 (bare metal): `git.install` applied with `qubesctl` in a `debian-13-xfce` server, `git.install_client` in a stock `fedora-44-xfce` client (bash 5.3.9) and a `debian-13-xfce` client (dash).\n\n| Fedora 44 client | main `963a992` | this PR |\n|---|---|---|\n| `git clone` of a 9.7 MB repo, 30 times | 2 ok, 28 failed | 30 ok, `git fsck` clean |\n| `git clone` of a one-file repo, 5 times | 1 ok, 4 hung | 5 ok |\n| `git push` of a 4 MB commit, 5 times | 0 ok, nothing reached the server | 5 ok, all refs on the server |\n| README flow: `git init`, remote, `git pull sg master` | hung | ok |\n\nThe Debian client passed all 16 operations on both. With the patch, `~/log` still gets one request line per call (`git-upload-pack 3 big`), as on Debian today.\n\nTo see it without Qubes, every run below should print 108896. bash 5.3.9 printed `108896 2 108896 108896 2`; with `dash -c` every run prints 108896.\n\n```sh\nseq 1 20000 > in.txt\nfor i in 1 2 3 4 5; do bash -c '( echo x; exec cat) | tee /tmp/l > /dev/null & (echo x; exec cat) | wc -c' < in.txt; done\n```\n\nNot tested: the `ask` confirmation dialog (the policy used `allow`), a qube actually named `sys-git` created by `git.create` (the server was a throwaway qube with the same prefs, and the remotes used the `ext::git-qrexec <qube> 3 <repo>` format that `add-remote` writes), and Fedora 43 or Whonix client qubes (Fedora 43 was only run in a container, see below). This is the separate problem mentioned in #36; the two PRs change different files.\n\nFull record with all logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1e962be50bee3cad66823695f76baa5c30553251/proofs/unman__shaker__git-qrexec-stdin/README.md\n\n<details><summary>Before (main): Fedora 44 client, bash 5.3.9</summary>\n\n```\n=== [stock] client e2e-sg-fc  12:59:23 UTC\nclient e2e-sg-fc: /bin/sh -> /usr/bin/bash (5.3.9(1)-release), git version 2.56.1\ngit-qrexec sha256 d5dea509c0dbb992\n13:00:23 clone big #1           rc=124  60.0s  ~/log2=247 bytes HUNG(timeout 60s)\n13:01:24 clone big #2           rc=124  60.0s  ~/log2=247 bytes HUNG(timeout 60s)\n13:02:25 clone big #3           rc=124  60.0s  ~/log2=247 bytes HUNG(timeout 60s)\n13:02:26 clone big #4           rc=0     0.2s  ~/log2=22 bytes\n      ok: cd45ee3, 101 files, git fsck rc=0\n13:03:27 clone big #5           rc=124  60.0s  ~/log2=247 bytes HUNG(timeout 60s)\n13:03:28 clone small #1         rc=0     0.0s  ~/log2=24 bytes\n      ok: small\n13:04:28 clone small #2         rc=124  60.0s  ~/log2=249 bytes HUNG(timeout 60s)\n13:05:29 clone small #3         rc=124  60.0s  ~/log2=249 bytes HUNG(timeout 60s)\n13:06:30 clone small #4         rc=124  60.0s  ~/log2=249 bytes HUNG(timeout 60s)\n13:07:31 clone small #5         rc=124  60.0s  ~/log2=249 bytes HUNG(timeout 60s)\n13:07:32 push 4MB #1            rc=128   0.1s  ~/log2=3739577 bytes\n      | send-pack: unexpected disconnect while reading sideband packet\n      | fatal: the remote end hung up unexpectedly\n13:07:33 push 4MB #2            rc=128   0.2s  ~/log2=7872053 bytes\n      | send-pack: unexpected disconnect while reading sideband packet\n      | fatal: the remote end hung up unexpectedly\n13:07:35 push 4MB #3            rc=128   0.3s  ~/log2=11742437 bytes\n      | send-pack: unexpected disconnect while reading sideband packet\n      | fatal: the remote end hung up unexpectedly\n13:07:37 push 4MB #4            rc=128   0.9s  ~/log2=15612818 bytes\n      | send-pack: unexpected disconnect while reading sideband packet\n      | fatal: the remote end hung up unexpectedly\n13:07:39 push 4MB #5            rc=1     0.9s  ~/log2=19614040 bytes\n      |  ! [remote rejected] master -> stock-fc-5 (unpacker error)\n      | error: failed to push some refs to 'ext::git-qrexec e2e-sg-git 3 push'\n13:08:40 readme pull small      rc=124  60.0s  ~/log2=199 bytes HUNG(timeout 60s)\n=== [stock] server view of pushes from e2e-sg-fc\n+ [e2e-sg-git] git -C ~/repos/push for-each-ref --format='%(refname:short) %(objectname:short)' refs/heads/stock-fc-*\n  (rc=0)\n\n=== [stock] e2e-sg-fc 13:14:12 UTC\n30 clones of big (timeout 15s each): 2 succeeded (git fsck clean)\n~/log after the loop: 112 lines, 6942 bytes, 29 of them the request line 'git-upload-pack 3 big'\n```\n</details>\n\n<details><summary>After (this PR): Fedora 44 client, bash 5.3.9</summary>\n\n```\n=== [fixed] client e2e-sg-fc  13:12:34 UTC\nclient e2e-sg-fc: /bin/sh -> /usr/bin/bash (5.3.9(1)-release), git version 2.56.1\ngit-qrexec sha256 21437f180087a89e\n13:12:34 clone big #1           rc=0     0.2s  ~/log2=22 bytes\n      ok: cd45ee3, 101 files, git fsck rc=0\n13:12:34 clone big #2           rc=0     0.1s  ~/log2=22 bytes\n      ok: cd45ee3, 101 files, git fsck rc=0\n13:12:35 clone big #3           rc=0     0.1s  ~/log2=22 bytes\n      ok: cd45ee3, 101 files, git fsck rc=0\n13:12:35 clone big #4           rc=0     0.1s  ~/log2=22 bytes\n      ok: cd45ee3, 101 files, git fsck rc=0\n13:12:35 clone big #5           rc=0     0.1s  ~/log2=22 bytes\n      ok: cd45ee3, 101 files, git fsck rc=0\n13:12:35 clone small #1         rc=0     0.0s  ~/log2=24 bytes\n      ok: small\n13:12:35 clone small #2         rc=0     0.0s  ~/log2=24 bytes\n      ok: small\n13:12:35 clone small #3         rc=0     0.1s  ~/log2=24 bytes\n      ok: small\n13:12:35 clone small #4         rc=0     0.1s  ~/log2=24 bytes\n      ok: small\n13:12:35 clone small #5         rc=0     0.1s  ~/log2=24 bytes\n      ok: small\n13:12:36 push 4MB #1            rc=0     0.3s  ~/log2=24 bytes\n      ok: pushed 977f239\n13:12:36 push 4MB #2            rc=0     0.4s  ~/log2=24 bytes\n      ok: pushed 39a7d86\n13:12:37 push 4MB #3            rc=0     0.2s  ~/log2=24 bytes\n      ok: pushed 2ea03d9\n13:12:37 push 4MB #4            rc=0     0.2s  ~/log2=24 bytes\n      ok: pushed 673bace\n13:12:37 push 4MB #5            rc=0     0.2s  ~/log2=24 bytes\n      ok: pushed bc19e05\n13:12:37 readme pull small      rc=0     0.0s  ~/log2=24 bytes\n      ok: small\n=== [fixed] server view of pushes from e2e-sg-fc\n+ [e2e-sg-git] git -C ~/repos/push for-each-ref --format='%(refname:short) %(objectname:short)' refs/heads/fixed-fc-*\nfixed-fc-1 977f239\nfixed-fc-2 39a7d86\nfixed-fc-3 2ea03d9\nfixed-fc-4 673bace\nfixed-fc-5 bc19e05\n  (rc=0)\n\n=== [fixed] e2e-sg-fc 13:21:51 UTC\n30 clones of big (timeout 15s each): 30 succeeded (git fsck clean)\n~/log after the loop: 30 lines, 660 bytes, 30 of them the request line 'git-upload-pack 3 big'\n```\n\nThe Debian 13 (dash) client passed all 16 operations on main and with this PR: `logs/test-stock.log` and `logs/test-fixed.log` in the record.\n</details>\n\n<details><summary>Same logging line in containers: bash loses data on every version, dash never does</summary>\n\n`git-qrexec`'s two lines, with `wc -c` in place of `qrexec-client-vm`, run 20 times per shell on 108,917 bytes of input. The table shows how many runs got every byte.\n\n| Image | `/bin/sh` | main: `/bin/sh` / `bash` / `bash --posix` / `dash` | this PR |\n|---|---|---|---|\n| Fedora 42 | bash 5.2.37 | 2 / 5 / 4 / - | 20 of 20 for every shell |\n| Fedora 43 | bash 5.3.0 | 2 / 1 / 5 / - | 20 of 20 for every shell |\n| Fedora 44 | bash 5.3.9 | 3 / 1 / 0 / - | 20 of 20 for every shell |\n| Debian 12 | dash (bash 5.2.15) | 20 / 2 / 2 / 20 | 20 of 20 for every shell |\n| Debian 13 | dash (bash 5.2.37) | 20 / 2 / 5 / 20 | 20 of 20 for every shell |\n\nScript and raw output: `container-matrix/` in the record.\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T13:27:47Z",
+ "updatedAt": "2026-12-12T13:42:44Z",
+ "url": "https://github.com/unman/shaker/pull/38",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "git-qrexec-stdin",
+ "headRefOid": "abb38d44d9a1b9a87e1a93890d5b4be7c01e3681",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "abb38d44d9a1b9a87e1a93890d5b4be7c01e3681",
+     "messageHeadline": "git: keep git-qrexec's logging line off git's stdin",
+     "message": "git: keep git-qrexec's logging line off git's stdin\n\ngit-qrexec logs each request with a background pipeline,\n\"( echo ...; exec cat) | tee ... &\". When job control is off, POSIX\ngives a background command /dev/null as stdin. dash does that, but\nbash doesn't for this pipeline, so its cat reads part of git's data\nbefore qrexec-client-vm gets it. Clone, pull and push then hang or\nfail on any client whose /bin/sh is bash, which includes every Fedora\ntemplate.\n\nGive the logging pipeline /dev/null as stdin, as dash already does.\nThe log then holds only the request line on every shell.",
+     "authoredDate": "2026-12-12T12:32:58Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "git/git-qrexec",
+    "additions": 1,
+    "deletions": 1
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

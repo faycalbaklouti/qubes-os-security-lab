@@ -1,0 +1,85 @@
+{
+ "__typename": "PullRequest",
+ "number": 486,
+ "title": "Accept dots in the clone name and search fields [bug:low]",
+ "body": "The Clone qube dialog won't let you edit the suggested name when the source qube's name contains a dot (QubesOS/qubes-issues#10433). Qube names may contain dots, but the clone name field and the Qube Manager search box only accept letters, digits, `_` and `-`, so a suggested name such as `my.vm-clone-1` is already invalid. The search box drops a typed dot for the same reason. This change adds `.` to both validators.\n\nOnly some edits fail, which may be why the issue looked intermittent. `QLineEdit` undoes an edit that makes the text invalid only if the text was valid before. `CloneVMDlg` fills in the suggested name before it sets the validator, so the field starts out counted as valid and every keystroke that keeps the dot is undone. Typing straight over the preselected name replaces it with a valid one, so that works.\n\nTested on Qubes OS 4.3.2 running in a KVM virtual machine (Xen 4.19.6), in a real XFCE session on dom0's display with scripted mouse and keyboard input, cloning a throwaway qube named `e2e-if3.dot`:\n\n| Step | qubes-manager 4.3.25-1 | 4.3.25 with this change |\n|---|---|---|\n| Click at the end of the suggested name, Backspace 7 times, type `copy` | stays `e2e-if3.dot-clone-1` | `e2e-if3.dot-copy`, and OK creates the clone |\n| Type `e2e-if3.` in the Qube Manager search box | `e2e-if3` | `e2e-if3.` |\n\nBefore: the name is unchanged after Backspace and typing.\n\n![Before: the suggested clone name did not change](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/364fee3d6e1fb52d58f4496b9ceb4a33b5f61ff2/proofs/QubesOS__qubes-manager__issue-10433/shots/10433-before-04-edit-refused.png)\n\nAfter: the same keys edit the name.\n\n![After: the clone name was edited to e2e-if3.dot-copy](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/364fee3d6e1fb52d58f4496b9ceb4a33b5f61ff2/proofs/QubesOS__qubes-manager__issue-10433/shots/10433-after-02-name-edited.png)\n\nWith the change, typing over the preselected name still works, and spaces, `/` and `+` are still refused. Qube Settings uses the same pattern on its name field, but that field is always disabled (renaming goes through a separate dialog), so it's left alone. Unit tests: 424 passed, 1 skipped; the two new tests fail on `main`. The commit also applies cleanly to `release4.3`.\n\nNot tested on bare metal.\n\n<details><summary>Before: stock qubes-manager 4.3.25-1, the clone name cannot be edited, the search box drops the dot</summary>\n\n```\n## host: dom0 boot_id=d9411514-f9fe-493d-b191-a52096c150c8 2026-12-13T00:02:31Z\nqubes-manager-4.3.25-1.fc41.noarch\nrpm -V qubes-manager: clean\n/usr/lib/python3.13/site-packages/qubesmanager/clone_vm.py:82:                \"[a-zA-Z0-9_-]*\",\n/usr/lib/python3.13/site-packages/qubesmanager/qube_manager.py:804:                \"[a-zA-Z0-9_-]*\",\ne2e-if3.dot|Halted|AppVM\nqube manager window: 75497481\nterminal window: 73400323\n## 2026-12-13T00:03:09Z right-click e2e-if3.dot\n## 2026-12-13T00:03:27Z click Clone qube\nclone dialog: 75497560\nWindow 75497560\n  Position: 328,272 (screen: 0)\n  Geometry: 616x238\n## 2026-12-13T00:03:48Z click at end of the name field, BackSpace x7, type 'copy'\n## 2026-12-13T00:04:11Z Cancel the clone dialog, then type 'e2e-if3.' in the search box\n## qvm-ls after cancel (no clone expected):\ne2e-if3-a\ne2e-if3-b\ne2e-if3.dot\n## 2026-12-13T00:06:52Z close Qube Manager (Ctrl+Q) and the terminal\nXGetWindowProperty[_NET_WM_DESKTOP] failed (code=1)\n(qubes-qube-manager exited)\nterminal output:\n```\n\n</details>\n\n\n<details><summary>After: qubes-manager 4.3.25 + this commit, the name is edited and the clone is created</summary>\n\n```\n## host: dom0 boot_id=d9411514-f9fe-493d-b191-a52096c150c8 2026-12-13T00:16:50Z\n88041fcda36d5fa5891b1909fcb011043cb8e1eeab1ea8bb9efd39984003fc94  /root/completion-20261212/IF3/rpms/qubes-manager-4.3.25-1.0.if3.10433.fc41.noarch.rpm\nCleaning up / removing...\nqubes-manager-4.3.25-1.0.if3.10996.fc4########################################\nqubes-manager-4.3.25-1.0.if3.10433.fc41.noarch\n/usr/lib/python3.13/site-packages/qubesmanager/clone_vm.py:82:                \"[a-zA-Z0-9_.-]*\",\n/usr/lib/python3.13/site-packages/qubesmanager/qube_manager.py:804:                \"[a-zA-Z0-9_.-]*\",\n1214-                            msg)\n1215-\n1216:                self.threads_list.remove(thread)\nqube manager window: 75497481\n## 2026-12-13T00:17:06Z right-click e2e-if3.dot, Clone qube\nclone dialog: 75497560\nWindow 75497560\n  Position: 328,272 (screen: 0)\n  Geometry: 616x238\n## 2026-12-13T00:17:36Z click at end of the name field, BackSpace x7, type copy\n## 2026-12-13T00:17:40Z click OK (clone)\nclone check after ~2s:\ne2e-if3.dot|Halted|AppVM|fedora-44-xfce|green\ne2e-if3.dot-copy|Halted|AppVM|fedora-44-xfce|green\n75497479 Qube Manager Window 75497479   Position: 4,55 (screen: 0)   Geometry: 1280x520 \n75497560 Clone qube Window 75497560   Position: 328,272 (screen: 0)   Geometry: 616x238 \n75497576 Success Window 75497576   Position: 493,317 (screen: 0)   Geometry: 279x101 \n## 2026-12-13T00:18:15Z click OK on Success\n## 2026-12-13T00:18:17Z type e2e-if3. in the search box\n```\n\n</details>\n\n\n<details><summary>Regression with this commit: typing over the selection, invalid characters, Cancel</summary>\n\n```\n## host: dom0 boot_id=d9411514-f9fe-493d-b191-a52096c150c8 2026-12-13T00:18:20Z\nqubes-manager-4.3.25-1.0.if3.10433.fc41.noarch\n## R1: clear search (Escape), clone dialog for e2e-if3-a, type a name over the selection, then try invalid characters\n## 2026-12-13T00:18:50Z Clone qube for e2e-if3-a; type e2e-if3-new over the preselected name\n## 2026-12-13T00:18:55Z type \" x/y+z\" at the end (space, slash and plus must be refused)\n## 2026-12-13T00:18:57Z Cancel\nqubes named e2e-if3*:\ne2e-if3-a\ne2e-if3-c\ne2e-if3.dot\ne2e-if3.dot-copy\n75497479 Qube Manager\n```\n\n</details>\n\n\n<details><summary>Unit tests: main + only the new tests (fail), then the full suite with the change</summary>\n\n```\n## host: <lab-host> boot_id=f5499e3c-8777-430a-b19c-e05bdad32330 2026-12-13T00:06:07Z\n## ci.sh origin/main B-tests.patch qubesmanager/tests/test_clone_vm.py::test_08_edit_name_with_dot qubesmanager/tests/test_qube_manager.py::test_237_searchbox_dot\ncore-admin-client 9bd168a0688eb48ff711a45994b393adcb1d9945 Mon Dec 7 20:40:39 2026 +0100\nlinux-utils 3272160ced6ab83cdb43549c19b9e0c049f52e13 Wed Dec 9 08:48:39 2026 +0100\nqubes-manager 55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b Merge remote-tracking branch 'origin/pr/477'\n\ncollecting ... collected 2 items\n\nqubesmanager/tests/test_clone_vm.py::test_08_edit_name_with_dot FAILED   [ 50%]\nqubesmanager/tests/test_qube_manager.py::test_237_searchbox_dot FAILED   [100%]\n\n=================================== FAILURES ===================================\n__________________________ test_08_edit_name_with_dot __________________________\n\nqapp = <PyQt6.QtWidgets.QApplication object at 0x7bed59139590>\ntest_qubes_app = <qubesadmin.tests.mock_app.MockQubesComplete object at 0x7bed591f0ad0>\nqtbot = <pytestqt.qtbot.QtBot object at 0x7bed591f1400>\n\n    def test_08_edit_name_with_dot(qapp, test_qubes_app, qtbot):\n        # qube names may contain dots, so the suggested clone name can too\n        test_qubes_app._qubes[\"test.dot\"] = MockQube(\n            name=\"test.dot\", qapp=test_qubes_app, template=\"fedora-36\")\n        test_qubes_app.update_vm_calls()\n        clone_dlg = clone_vm.CloneVMDlg(\n            qapp, test_qubes_app, src_vm=test_qubes_app.domains[\"test.dot\"])\n        assert clone_dlg.name.text() == 'test.dot-clone-1'\n    \n        clone_dlg.name.end(False)\n        qtbot.keyClicks(clone_dlg.name, '0')\n    \n>       assert clone_dlg.name.text() == 'test.dot-clone-10'\nE       AssertionError: assert 'test.dot-clone-1' == 'test.dot-clone-10'\nE         \nE         - test.dot-clone-10\nE         ?                 -\nE         + test.dot-clone-1\n\nqubesmanager/tests/test_clone_vm.py:226: AssertionError\n____________________________ test_237_searchbox_dot ____________________________\n\nqubes_manager = <qubesmanager.qube_manager.VmManagerWindow object at 0x7bed58e30230>\nqtbot = <pytestqt.qtbot.QtBot object at 0x7bed58db7890>\n\n    def test_237_searchbox_dot(qubes_manager, qtbot):\n        # qube names may contain dots\n        qtbot.keyClicks(qubes_manager.searchbox, 'sys.')\n    \n>       assert qubes_manager.searchbox.text() == 'sys.'\nE       AssertionError: assert 'sys' == 'sys.'\nE         \nE         - sys.\nE         ?    -\nE         + sys\n\nqubesmanager/tests/test_qube_manager.py:748: AssertionError\n=========================== short test summary info ============================\nFAILED qubesmanager/tests/test_clone_vm.py::test_08_edit_name_with_dot - AssertionError: assert 'test.dot-clone-1' == 'test.dot-clone-10'\n  \n  - test.dot-clone-10\n  ?                 -\n  + test.dot-clone-1\nFAILED qubesmanager/tests/test_qube_manager.py::test_237_searchbox_dot - AssertionError: assert 'sys' == 'sys.'\n  \n  - sys.\n  ?    -\n  + sys\n============================== 2 failed in 0.42s ===============================\nPYTEST_RC=1\n## exit 0 2026-12-13T00:06:12Z\n\n## main 55a87fe, full suite:\n======================= 422 passed, 1 skipped in 54.38s ========================\nPYTEST_RC=0\n\n## this commit, full suite:\nqubes-manager 22379863f46e4d954833424d42fe3b57f62bd2d0 Accept dots in the clone name and search fields\nqubesmanager/tests/test_clone_vm.py::test_08_edit_name_with_dot PASSED   [  9%]\nqubesmanager/tests/test_qube_manager.py::test_237_searchbox_dot PASSED   [ 19%]\n======================= 424 passed, 1 skipped in 55.30s ========================\nPYTEST_RC=0\n```\n\n</details>\n\nFull record with every screenshot: [README.md](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/364fee3d6e1fb52d58f4496b9ceb4a33b5f61ff2/proofs/QubesOS__qubes-manager__issue-10433/README.md)\n\nFixes QubesOS/qubes-issues#10433\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-13T00:55:09Z",
+ "updatedAt": "2026-12-13T01:20:26Z",
+ "url": "https://github.com/QubesOS/qubes-manager/pull/486",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-13T01:20:26Z",
+    "updatedAt": "2026-12-13T01:20:26Z",
+    "url": "https://github.com/QubesOS/qubes-manager/pull/486#issuecomment-7663529963",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/486?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 70.62%. Comparing base ([`55a87fe`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`5dde992`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/5dde992eb9dec686c8a3a5a3f0c3492fa3dd0ac2?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #486      +/-   ##\n==========================================\n- Coverage   70.66%   70.62%   -0.05%     \n==========================================\n  Files          17       17              \n  Lines        4173     4173              \n==========================================\n- Hits         2949     2947       -2     \n- Misses       1224     1226       +2     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/486?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/10433-name-dot",
+ "headRefOid": "5dde992eb9dec686c8a3a5a3f0c3492fa3dd0ac2",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "5dde992eb9dec686c8a3a5a3f0c3492fa3dd0ac2",
+     "messageHeadline": "Accept dots in the clone name and search fields",
+     "message": "Accept dots in the clone name and search fields\n\nQube names may contain dots, but the name field of the clone dialog\nand the Qube Manager search box only accept letters, digits, \"_\" and\n\"-\". When the source qube's name has a dot, the suggested name of the\nclone (for example \"my.vm-clone-1\") is already invalid, so the dialog\nrefuses any edit that keeps the dot, and typing a dot in the search\nbox does nothing.\n\nAdd \".\" to both validators.\n\nFixes QubesOS/qubes-issues#10433",
+     "authoredDate": "2026-12-13T00:06:07Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubesmanager/clone_vm.py",
+    "additions": 1,
+    "deletions": 1
+   },
+   {
+    "path": "qubesmanager/qube_manager.py",
+    "additions": 1,
+    "deletions": 1
+   },
+   {
+    "path": "qubesmanager/tests/test_clone_vm.py",
+    "additions": 16,
+    "deletions": 0
+   },
+   {
+    "path": "qubesmanager/tests/test_qube_manager.py",
+    "additions": 7,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/10433"
+   }
+  ]
+ }
+}

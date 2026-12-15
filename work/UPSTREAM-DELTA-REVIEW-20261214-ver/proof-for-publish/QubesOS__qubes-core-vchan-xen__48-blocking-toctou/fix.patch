@@ -1,0 +1,147 @@
+From 0b19842b7578a0d0041da0158832600633b4f0d7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:23:32 +0000
+Subject: [PATCH] vchan: keep blocking waits inside death-watch loop
+
+When the @releaseDomain watch is active, libvchan_{write,send,read,recv}
+checked ring space or data and then called blocking libxenvchan_*(). A
+peer that flips its shared ring indices between the two checks can cause
+libxenvchan_*() to enter libxenvchan_wait() on the event channel alone,
+bypassing the death watch and leaving the dom0 process stuck after the
+peer domain is destroyed.
+
+Clear xenvchan->blocking around the libxenvchan_*() call so it returns 0
+instead of waiting, and perform all waiting in libvchan__wait_event().
+
+Related to QubesOS/qubes-issues#9884
+---
+ vchan/io.c | 82 +++++++++++++++++++++++++++++++-----------------------
+ 1 file changed, 47 insertions(+), 35 deletions(-)
+
+diff --git a/vchan/io.c b/vchan/io.c
+index c05f93d..574e3c2 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -233,22 +233,19 @@ int libvchan_write(libvchan_t *ctrl, const void *data, size_t size) {
+     if (!libxenvchan_is_open(xenvchan))
+         return -1;
+     while (pos < size) {
+-        int space, ret;
++        int ret;
+ 
+-        if (!libxenvchan_is_open(xenvchan))
++        xenvchan->blocking = 0;
++        ret = libxenvchan_write(xenvchan, (char*)data + pos, size - pos);
++        xenvchan->blocking = 1;
++        if (ret < 0)
+             return -1;
+-        space = libxenvchan_buffer_space(xenvchan);
+-        if (space == 0) {
++        if (ret == 0) {
+             if (libvchan__wait_event(ctrl, false) &&
+                     libxenvchan_buffer_space(xenvchan) == 0)
+                 return -1;
+             continue;
+         }
+-        if ((size_t)space > size - pos)
+-            space = size - pos;
+-        ret = libxenvchan_write(xenvchan, (char*)data + pos, space);
+-        if (ret < 0)
+-            return -1;
+         pos += ret;
+     }
+     return pos;
+@@ -261,16 +258,21 @@ int libvchan_send(libvchan_t *ctrl, const void *data, size_t size) {
+         errno = EAGAIN;
+         return -1;
+     }
+-    if (xenvchan->blocking && ctrl->death_xs &&
+-            size <= (1U << xenvchan->write.order)) {
+-        while (libxenvchan_is_open(xenvchan) &&
+-               (size_t)libxenvchan_buffer_space(xenvchan) < size) {
+-            if (libvchan__wait_event(ctrl, false) &&
+-                    (size_t)libxenvchan_buffer_space(xenvchan) < size)
+-                return -1;
+-        }
++    if (!xenvchan->blocking || !ctrl->death_xs ||
++            size > (1U << xenvchan->write.order))
++        return libxenvchan_send(xenvchan, (char*)data, size);
++    for (;;) {
++        int ret;
++
++        xenvchan->blocking = 0;
++        ret = libxenvchan_send(xenvchan, (char*)data, size);
++        xenvchan->blocking = 1;
++        if (ret != 0 || size == 0)
++            return ret;
++        if (libvchan__wait_event(ctrl, false) &&
++                (size_t)libxenvchan_buffer_space(xenvchan) < size)
++            return -1;
+     }
+-    return libxenvchan_send(xenvchan, (char*)data, size);
+ }
+ 
+ int libvchan_read(libvchan_t *ctrl, void *data, size_t size) {
+@@ -280,15 +282,20 @@ int libvchan_read(libvchan_t *ctrl, void *data, size_t size) {
+         errno = EAGAIN;
+         return -1;
+     }
+-    if (xenvchan->blocking && ctrl->death_xs) {
+-        while (libxenvchan_data_ready(xenvchan) == 0 &&
+-               libxenvchan_is_open(xenvchan)) {
+-            if (libvchan__wait_event(ctrl, false) &&
+-                    libxenvchan_data_ready(xenvchan) == 0)
+-                return -1;
+-        }
++    if (!xenvchan->blocking || !ctrl->death_xs)
++        return libxenvchan_read(xenvchan, (char*)data, size);
++    for (;;) {
++        int ret;
++
++        xenvchan->blocking = 0;
++        ret = libxenvchan_read(xenvchan, (char*)data, size);
++        xenvchan->blocking = 1;
++        if (ret != 0 || (size == 0 && libxenvchan_data_ready(xenvchan) > 0))
++            return ret;
++        if (libvchan__wait_event(ctrl, false) &&
++                libxenvchan_data_ready(xenvchan) == 0)
++            return -1;
+     }
+-    return libxenvchan_read(xenvchan, (char*)data, size);
+ }
+ 
+ void libvchan_set_blocking(libvchan_t *ctrl, bool blocking) {
+@@ -305,16 +312,21 @@ int libvchan_recv(libvchan_t *ctrl, void *data, size_t size) {
+         errno = EAGAIN;
+         return -1;
+     }
+-    if (xenvchan->blocking && ctrl->death_xs &&
+-            size <= (1U << xenvchan->read.order)) {
+-        while ((size_t)libxenvchan_data_ready(xenvchan) < size &&
+-               libxenvchan_is_open(xenvchan)) {
+-            if (libvchan__wait_event(ctrl, false) &&
+-                    (size_t)libxenvchan_data_ready(xenvchan) < size)
+-                return -1;
+-        }
++    if (!xenvchan->blocking || !ctrl->death_xs ||
++            size > (1U << xenvchan->read.order))
++        return libxenvchan_recv(xenvchan, (char*)data, size);
++    for (;;) {
++        int ret;
++
++        xenvchan->blocking = 0;
++        ret = libxenvchan_recv(xenvchan, (char*)data, size);
++        xenvchan->blocking = 1;
++        if (ret != 0 || size == 0)
++            return ret;
++        if (libvchan__wait_event(ctrl, false) &&
++                (size_t)libxenvchan_data_ready(xenvchan) < size)
++            return -1;
+     }
+-    return libxenvchan_recv(xenvchan, (char*)data, size);
+ }
+ 
+ int libvchan_wait(libvchan_t *ctrl) {
+-- 
+2.43.0
+

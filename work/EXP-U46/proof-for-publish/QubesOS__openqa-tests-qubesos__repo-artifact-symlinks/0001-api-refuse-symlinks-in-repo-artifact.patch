@@ -1,0 +1,110 @@
+From b7290b44996171db0e6a67548956d81bd2697a27 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:18:26 +0000
+Subject: [PATCH] api: refuse symlinks in the repo artifact of a test request
+
+The 'repo' artifact downloaded by run_test and run_test_pr is built by a
+gitlab job, which for run_test_pr is the pipeline of the pull request
+being tested. unzip restores symlinks from it, so a symlink in the
+artifact made files outside of the factory repo directory reachable
+under /assets/repo, and a top-level 'repo' symlink made the rename loop
+move every file of its target directory into the published directory.
+
+Move the duplicated download code into one helper and reject artifacts
+that contain any symlink.
+---
+ api/gitlab_api.py | 57 ++++++++++++++++++++++++++---------------------
+ 1 file changed, 31 insertions(+), 26 deletions(-)
+
+diff --git a/api/gitlab_api.py b/api/gitlab_api.py
+index 4006eb3..7c8c959 100755
+--- a/api/gitlab_api.py
++++ b/api/gitlab_api.py
+@@ -15,6 +15,7 @@ import json
+ import jwt
+ import time
+ import requests
++import shutil
+ import tempfile
+ import string
+ import hmac
+@@ -296,6 +297,32 @@ def get_job_from_pr(pr_details, job_name="publish:repo"):
+         return False
+     return None
+ 
++def unpack_repo_artifact(job_url, buildid):
++    """Unpack the 'repo' artifact of a gitlab job into TARGET_REPO_DIR/buildid.
++
++    The artifact may come from a pull request pipeline, so refuse symlinks:
++    they would make files outside of the published directory reachable, and a
++    'repo' symlink would make the rename below move them in.
++    """
++    repo_dir = TARGET_REPO_DIR + '/' + buildid
++    with requests.get(job_url + '/artifacts/download', stream=True) as r:
++        r.raise_for_status()
++        with tempfile.NamedTemporaryFile() as f:
++            for chunk in r.iter_content(chunk_size=8192):
++                f.write(chunk)
++            f.flush()
++            os.mkdir(repo_dir)
++            subprocess.check_output(
++                ['unzip', '-q', f.name, '-d', repo_dir])
++    if subprocess.check_output(['find', repo_dir, '-type', 'l']):
++        shutil.rmtree(repo_dir)
++        return False
++    # get rid of 'repo' dir nesting
++    for subdir in os.listdir(repo_dir + '/repo'):
++        os.rename(repo_dir + '/repo/' + subdir, repo_dir + '/' + subdir)
++    return True
++
++
+ @app.route('/api/run_test', methods=['POST'])
+ def run_test():
+ 
+@@ -334,19 +361,8 @@ def run_test():
+ 
+     # cannot serve repo directly from gitlab, because it refuses connections via Tor :/
+     repo_url = req_values['REPO_JOB'] + '/artifacts/raw/repo'
+-    with requests.get(req_values['REPO_JOB'] + '/artifacts/download', stream=True) as r:
+-        r.raise_for_status()
+-        with tempfile.NamedTemporaryFile() as f:
+-            for chunk in r.iter_content(chunk_size=8192):
+-                f.write(chunk)
+-            f.flush()
+-            repo_dir = TARGET_REPO_DIR + '/' + buildid
+-            os.mkdir(repo_dir)
+-            subprocess.check_output(
+-                ['unzip', '-q', f.name, '-d', repo_dir])
+-            # get rid of 'repo' dir nesting
+-            for subdir in os.listdir(repo_dir + '/repo'):
+-                os.rename(repo_dir + '/repo/' + subdir, repo_dir + '/' + subdir)
++    if not unpack_repo_artifact(req_values['REPO_JOB'], buildid):
++        return respond(400, 'symlinks are not allowed in the repo artifact')
+ 
+     values = {}
+     values['DISTRI'] = 'qubesos'
+@@ -561,19 +577,8 @@ def run_test_pr(comment_details):
+     buildid = time.strftime('%Y%m%d%H%M-') + version
+     # cannot serve repo directly from gitlab, because it refuses connections via Tor :/
+     repo_url = repo_job + '/artifacts/raw/repo'
+-    with requests.get(repo_job + '/artifacts/download', stream=True) as r:
+-        r.raise_for_status()
+-        with tempfile.NamedTemporaryFile() as f:
+-            for chunk in r.iter_content(chunk_size=8192):
+-                f.write(chunk)
+-            f.flush()
+-            repo_dir = TARGET_REPO_DIR + '/' + buildid
+-            os.mkdir(repo_dir)
+-            subprocess.check_output(
+-                ['unzip', '-q', f.name, '-d', repo_dir])
+-            # get rid of 'repo' dir nesting
+-            for subdir in os.listdir(repo_dir + '/repo'):
+-                os.rename(repo_dir + '/repo/' + subdir, repo_dir + '/' + subdir)
++    if not unpack_repo_artifact(repo_job, buildid):
++        return respond(400, 'symlinks are not allowed in the repo artifact')
+ 
+     values = {}
+     values['DISTRI'] = 'qubesos'
+-- 
+2.43.0
+

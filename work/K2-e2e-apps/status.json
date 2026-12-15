@@ -1,0 +1,87 @@
+{
+  "lane": "K2-e2e-apps",
+  "date": "2026-12-12",
+  "posted": false,
+  "environment": {
+    "host": "bare-metal Qubes OS 4.3.2 (perf2bm)",
+    "xen": "xen-hypervisor-4.19.6-7.fc41",
+    "dom0_core": "qubes-core-dom0-4.3.53-1.fc41 (stock, recorded at the start of every run)",
+    "template": "throwaway clone of fedora-44-xfce, removed afterwards",
+    "build": "Fedora 44 container on AWS, each repo's own rpm_spec"
+  },
+  "restored": {
+    "throwaway_qubes_removed": true,
+    "template_clone_removed": true,
+    "dom0_policy_file_removed": true,
+    "dom0_packages_changed": false,
+    "system_qubes_or_global_prefs_changed": false
+  },
+  "kits": [
+    {
+      "kit": "pdf-converter-archive-exdev",
+      "status": "READY",
+      "form": "qubes-issues ticket (official template) + one PR on QubesOS/qubes-app-linux-pdf-converter",
+      "title_tag": "[low priority]",
+      "upstream_sha": "7ea66b6",
+      "rpms": ["qubes-pdf-converter-2.2.2-1.k2a.main.fc44", "qubes-pdf-converter-2.2.2-1.k2b.exdev.fc44"],
+      "evidence_tier": "live bare metal (packaged RPM) + unit tests in container",
+      "before": "/tmp/doc.pdf: [Errno 18] Invalid cross-device link, 0/1, exit 1, original left in /tmp; same for loop-mounted ext4 and --archive; multi-file 3/4",
+      "after": "1/1, exit 0, original in ~/QubesUntrustedPDFs; multi-file 4/4",
+      "regression": "home PDF, --in-place on /tmp, same name already archived: unchanged; unit suite 96 passed, new test fails on main",
+      "not_tested": ["file-manager action", "real USB drive", "Debian template"],
+      "files": "proof/pdf-converter-archive-exdev/{README.md,issue.md,pr.md,patch/,logs/,scripts/}",
+      "placeholders": ["<PROOF_URL>", "#PR", "#ISSUE"]
+    },
+    {
+      "kit": "pdf-converter-pages-metadata",
+      "status": "READY",
+      "form": "qubes-issues ticket only (official template), no PR",
+      "title_tag": "[low priority]",
+      "upstream_sha": "7ea66b6",
+      "rpms": ["qubes-pdf-converter-2.2.2-1.k2a.main.fc44", "qubes-pdf-converter-2.2.2-1.k2c.pages.fc44"],
+      "evidence_tier": "live bare metal (packaged RPM in the disposable's template) + unit tests in container; exiftool reproducer step in container",
+      "before": "Title 'Summary (Pages: 1-4)': invalid literal for int(), 0/1, exit 1",
+      "after": "1/1, trusted PDF has 1 page",
+      "regression": "plain 1-page, 3-page (3 pages out), --password (encrypted output) unchanged; unit suite 96 passed",
+      "not_tested": ["subject/keywords/author fields", "LibreOffice path", "Debian template"],
+      "files": "proof/pdf-converter-pages-metadata/{README.md,issue.md,patch/,logs/,scripts/}",
+      "placeholders": ["<PROOF_URL>"]
+    },
+    {
+      "kit": "split-ssh-agent-filter",
+      "status": "READY",
+      "form": "one comment on QubesOS/qubes-issues#1962; no issue, no PR unless asked",
+      "upstream_sha": "b7082e9",
+      "rpms": ["qubes-split-ssh-1.1.0-1.k2a.main.fc44", "qubes-split-ssh-1.1.0-1.k2b.filter.fc44"],
+      "evidence_tier": "live bare metal (packaged RPM, real ssh logins through the filter) + harness for patch 3",
+      "before": "client A: own key added, PKCS#11 module loaded in the vault (token key visible to B), ssh-add -D and -x break client B's real ssh login",
+      "after": "all four refused (journal: refused request type 17/20/19+9/22); B logs in with ed25519, RSA and an ssh-add -h key; constrained key still refused for another host",
+      "unproven_claims_resolved": {
+        "client adds its own keys": "demonstrated live (T8)",
+        "client makes the agent load a PKCS#11 library from the vault's /usr/lib*": "demonstrated live with /usr/lib64/pkcs11/libsofthsm2.so (T9)",
+        "patch 2: constrained keys need session-bind": "demonstrated live (AB1)"
+      },
+      "co_authored_by_trailers": "removed from proof/split-ssh-agent-filter/patch/*; code identical to the tested RPM",
+      "caveat": "20 simultaneous logins from one client: stock 13-20/20, filter 10-14/20 ok (connections closed on the qvm-connect-tcp side); 8 parallel 8/8 both",
+      "not_tested": ["Debian template", "minimal template", "tests/splitssh dom0 integration suite", "git over ssh"],
+      "files": "proof/split-ssh-agent-filter/{README.md,comment.md,patch/,logs/,scripts/}",
+      "placeholders": ["<PROOF_URL>"]
+    }
+  ],
+  "side_findings": [
+    {
+      "id": "split-ssh-selinux-ssh-add-option",
+      "summary": "On Fedora 44 (SELinux enforcing) start-agent is denied reading .ssh-add-option, so keys are loaded without -c/-h/-t at service start; live: a -c key signed with no confirmation",
+      "tier": "live bare metal",
+      "log": "proof/side-findings/selinux-ssh-add-option.log",
+      "next": "needs judge pass (threat model, Debian, duplicates)"
+    },
+    {
+      "id": "pdf-converter-password-needs-qpdf",
+      "summary": "qvm-convert-pdf --password runs qpdf in the client but the package does not require qpdf; fails with No such file or directory: 'qpdf'",
+      "tier": "live bare metal (main 7ea66b6 RPM)",
+      "log": "proof/side-findings/pdf-main-before-qpdf.log",
+      "next": "check shipped 2.2.1, Debian packaging, duplicates"
+    }
+  ]
+}

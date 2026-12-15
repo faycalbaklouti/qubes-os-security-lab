@@ -1,0 +1,48 @@
+From 34984df1d7b84ee5b83fed2c640e8b0aef33fa84 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:25:34 +0000
+Subject: [PATCH] drm/amdgpu: validate blob_size against the GEM object size
+
+Unlike the msm, asahi, i915, panfrost, and panthor native-context
+backends, amdgpu_renderer_get_blob() never checks the guest's
+RESOURCE_CREATE_BLOB size against obj->base.size for non-shmem blobs.
+
+When a guest creates a small GEM BO (for example 4096 bytes) and passes
+a larger size in RESOURCE_CREATE_BLOB without BLOB_FLAG_USE_SHAREABLE,
+virgl_renderer_resource_create_blob() records res->map_size = args->size
+while amdgpu_renderer_resource_map() mmaps only obj->base.size bytes.
+virgl_renderer_resource_map() then reports the larger out_size to the
+caller, and virgl_renderer_resource_unmap() calls munmap(res->mapped,
+res->map_size), unmapping adjacent host-process virtual memory beyond
+the GEM mapping.
+
+Validate that blob_size matches obj->base.size rounded up to the host
+page size, freeing the retrieved object on mismatch.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/drm/amdgpu/amdgpu_renderer.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/drm/amdgpu/amdgpu_renderer.c b/src/drm/amdgpu/amdgpu_renderer.c
+index 37c9fd70..36c672ff 100644
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -426,6 +426,14 @@ amdgpu_renderer_get_blob(struct virgl_context *vctx, uint32_t res_id, uint64_t b
+       return -EINVAL;
+    }
+ 
++   uint64_t aligned_size = ALIGN_POT(obj->base.size, (uint64_t)getpagesize());
++   if (aligned_size < obj->base.size || aligned_size != blob_size) {
++      print(0, "Invalid blob size %" PRIu64 " for object of size %" PRIu64,
++            blob_size, obj->base.size);
++      amdgpu_renderer_free_object(dctx, &obj->base);
++      return -EINVAL;
++   }
++
+    amdgpu_object_set_res_id(ctx, obj, res_id);
+ 
+    if (blob_flags & VIRGL_RENDERER_BLOB_FLAG_USE_SHAREABLE) {
+-- 
+2.43.0
+

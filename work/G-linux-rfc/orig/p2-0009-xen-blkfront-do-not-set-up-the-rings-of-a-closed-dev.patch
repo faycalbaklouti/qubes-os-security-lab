@@ -1,0 +1,44 @@
+From c42c5f818da2ef0d87e6d26ed1744a35b71db688 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:27:12 +0000
+Subject: [PATCH 09/13] xen-blkfront: do not set up the rings of a closed
+ device again
+
+When the backend switches to Closing or Closed, blkfront_closing() marks
+the disk dead and moves the frontend to Closed, but the rings stay in
+place until the device is removed. If the backend then switches to
+Connected again, blkback_changed() sees a frontend state that is neither
+Initialised nor Connected and calls talk_to_blkback() a second time,
+which ends in BUG_ON(info->nr_rings) in negotiate_mq().
+
+The backend writes its xenbus state itself, so a block backend can stop
+the kernel of the domain it serves with two xenstore writes.
+
+Refuse to negotiate while the device still has rings. blkfront_resume()
+frees them before it calls talk_to_blkback(), and so does every error
+path of an earlier attempt, so nothing else changes.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/block/xen-blkfront.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/block/xen-blkfront.c b/drivers/block/xen-blkfront.c
+index 725112d95..ba3b426bb 100644
+--- a/drivers/block/xen-blkfront.c
++++ b/drivers/block/xen-blkfront.c
+@@ -1810,6 +1810,14 @@ static int talk_to_blkback(struct xenbus_device *dev,
+ 	if (!info)
+ 		return -ENODEV;
+ 
++	/*
++	 * A device that was closed keeps its rings until it is removed, and
++	 * the backend can switch to Connected again at any time. Such a
++	 * device is not set up a second time.
++	 */
++	if (info->nr_rings)
++		return -EBUSY;
++
+ 	/* Check if backend is trusted. */
+ 	info->bounce = !xen_blkif_trusted ||
+ 		       !xenbus_read_unsigned(dev->nodename, "trusted", 1);

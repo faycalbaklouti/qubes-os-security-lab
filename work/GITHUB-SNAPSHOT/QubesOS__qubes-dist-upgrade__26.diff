@@ -1,0 +1,60 @@
+diff --git a/scripts/qubes-dist-upgrade-r4.3.sh b/scripts/qubes-dist-upgrade-r4.3.sh
+index e8de43a..1c9b5b8 100755
+--- a/scripts/qubes-dist-upgrade-r4.3.sh
++++ b/scripts/qubes-dist-upgrade-r4.3.sh
+@@ -11,6 +11,12 @@ fi
+ scriptsdir=/usr/lib/qubes
+ boot_backup_path=/boot/qubes42upgrade-backup
+ 
++# Default global_filter of the R4.2 lvm2 package (the QSB-078 fix): it keeps
++# LVM away from devices that qubes can write, like loop-backed volumes and
++# encrypted volatile volumes. R4.3 relies on the devices file instead, so only
++# devices this filter accepts go into it (see import_lvm_devices).
++r42_lvm_filter='devices/global_filter=["a|^/dev/disk/by-id/dm-uuid-CRYPT-LUKS[12]-|","a|^/dev/nvme[0-9]+n[0-9]+(p[0-9]+)?$|","a|^/dev/sd[a-z]+[0-9]*$|","a|^/dev/md[0-9]+(p[0-9]+)?$|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-qubes|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-vm|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-.*@crypt$|","a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|","a|^/dev/loop[0-9]+p[0-9]+$|","r|.*|"]'
++
+ #-----------------------------------------------------------------------------#
+ 
+ usage() {
+@@ -153,6 +159,19 @@ has_updated_qubes_version() {
+     rpm -q qubes-core-qrexec-dom0 | grep -qF 4.3 || return 1
+ }
+ 
++import_lvm_devices() {
++    local opts=()
++    # keep a global_filter set in lvm.conf; otherwise apply the R4.2 default
++    if ! lvmconfig --typeconfig current devices/global_filter >/dev/null 2>&1; then
++        opts=(--config "$r42_lvm_filter")
++    fi
++    if [ -n "$(vgs --devicesfile "" "${opts[@]}")" ]; then
++        vgimportdevices --all "${opts[@]}"
++    else
++        lvmdevices --refresh --update
++    fi
++}
++
+ boot_backup() {
+     if [ -d "$boot_backup_path" ]; then
+         echo "INFO: $boot_backup_path already exists, not creating new backup"
+@@ -446,6 +465,9 @@ if [ "$assumeyes" == "1" ] || confirm "-> Launch upgrade process?"; then
+                     systemctl enable $autostart_before
+                 fi
+ 
++                echo "---> (STAGE 3) Creating LVM devices cache"
++                import_lvm_devices || echo "WARNING: failed, STAGE 5 will try again"
++
+                 # Replace xscreensaver with xfce4-screensaver
+                 if [ "$assumeyes" == 1 ]; then
+                     dnf swap --allowerasing -y xscreensaver-base xfce4-screensaver
+@@ -562,11 +584,7 @@ if [ "$assumeyes" == "1" ] || confirm "-> Launch upgrade process?"; then
+         runuser -u "$user" -- qvm-appmenus --all --update
+ 
+         echo "---> (STAGE 5) Creating LVM devices cache"
+-        if [ -n "$(vgs)" ]; then
+-            vgimportdevices --all
+-        else
+-            lvmdevices --refresh --update
+-        fi
++        import_lvm_devices
+ 
+         echo "---> (STAGE 5) Updating PCI device IDs"
+         "$scriptsdir/qubes-dist-upgrade-r4.3-pci.py"

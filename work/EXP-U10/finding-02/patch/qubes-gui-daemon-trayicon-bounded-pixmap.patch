@@ -1,0 +1,96 @@
+diff --git a/gui-daemon/trayicon.c b/gui-daemon/trayicon.c
+index 0a0ed8a..6e6a082 100644
+--- a/gui-daemon/trayicon.c
++++ b/gui-daemon/trayicon.c
+@@ -52,39 +52,29 @@ void fill_tray_bg_and_update(Ghandles *g, struct windowdata *vm_window,
+         /* TODO: implement screen_window handling */
+         return;
+     }
+-    /* allocate image_width _bits_ for each image line */
+-    data_sz =
+-        (vm_window->image_width / 8 +
+-         1) * vm_window->image_height;
+-    data = datap = calloc(1, data_sz);
+-    if (!data) {
+-        fprintf(stderr, "malloc(%dx%x -> %zu\n",
+-                vm_window->image_width, vm_window->image_height, data_sz);
+-        exit(1);
+-    }
+-
+-    /* Create local pixmap, put vmside image to it
+-     * then get local image of the copy.
+-     * This is needed because XGetPixel does not seem to work
+-     * with XShmImage data.
+-     *
+-     * Always use 0,0 w+x,h+y coordinates to generate proper mask. */
++    /* Always use 0,0 w+x,h+y coordinates to generate proper mask. */
+     w = w + x;
+     h = h + y;
+     if (w > vm_window->image_width)
+         w = vm_window->image_width;
+     if (h > vm_window->image_height)
+         h = vm_window->image_height;
++    if (w <= 0 || h <= 0)
++        return;
++
++    /* allocate w _bits_ for each image line */
++    data_sz = (size_t)(w / 8 + 1) * (size_t)h;
++    data = datap = calloc(1, data_sz);
++    if (!data) {
++        fprintf(stderr, "malloc(%dx%d -> %zu\n", w, h, data_sz);
++        exit(1);
++    }
++
++    /* Create local pixmap of the updated tray region only, put vmside image to
++     * it, then get local image of the copy. */
+     Pixmap pixmap =
+-        XCreatePixmap(g->display, vm_window->local_winid,
+-                vm_window->image_width,
+-                vm_window->image_height,
+-                24);
+-    put_shm_image(g, pixmap, vm_window,
+-        0, 0,
+-        vm_window->image_width,
+-        vm_window->image_height,
+-        0, 0);
++        XCreatePixmap(g->display, vm_window->local_winid, w, h, 24);
++    put_shm_image(g, pixmap, vm_window, 0, 0, w, h, 0, 0);
+     XImage *image = XGetImage(g->display, pixmap, 0, 0, w, h,
+             0xFFFFFFFF, ZPixmap);
+     /* Use top-left corner pixel color as transparency color */
+@@ -244,17 +234,12 @@ void tint_tray_and_update(Ghandles *g, struct windowdata *vm_window,
+      * This is needed because XGetPixel does not seem to work
+      * with XShmImage data.
+      */
++    if (w <= 0 || h <= 0)
++        return;
+     Pixmap pixmap =
+-        XCreatePixmap(g->display, vm_window->local_winid,
+-                vm_window->image_width,
+-                vm_window->image_height,
+-                24);
+-    put_shm_image(g, pixmap, vm_window,
+-        0, 0,
+-        vm_window->image_width,
+-        vm_window->image_height,
+-        0, 0);
+-    XImage *image = XGetImage(g->display, pixmap, x, y, w, h,
++        XCreatePixmap(g->display, vm_window->local_winid, w, h, 24);
++    put_shm_image(g, pixmap, vm_window, x, y, w, h, 0, 0);
++    XImage *image = XGetImage(g->display, pixmap, 0, 0, w, h,
+             0xFFFFFFFF, ZPixmap);
+     /* tint image */
+     for (yp = 0; yp < h; yp++) {
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index a46bc72..0b7c1d6 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3211,7 +3211,7 @@ static void handle_shmimage(Ghandles * g, struct windowdata *vm_window)
+     struct msg_shmimage untrusted_mx;
+ 
+     read_struct(g->vchan, untrusted_mx);
+-    if (!vm_window->is_mapped && !vm_window->is_docked)
++    if (!vm_window->is_mapped && vm_window->is_docked < 2)
+         return;
+     if (g->log_level >= 2) {
+         fprintf(stderr, "shmimage for 0x%x(remote 0x%x), x: %d, y: %d, w: %d, h: %d\n",

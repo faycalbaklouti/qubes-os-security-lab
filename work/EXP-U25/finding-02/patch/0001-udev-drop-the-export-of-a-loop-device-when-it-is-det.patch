@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:30:00 +0000
+Subject: [PATCH] udev: drop the export of a loop device when it is detached
+
+After `losetup -d`, the change event of the loop device no longer has a
+loop/backing_file attribute, so the ATTR{} match never sets
+QUBES_EXPORT_BLOCK_DEVICE, 99-qubes-block.rules skips the device, and
+udev-block-add-change never removes it from QubesDB. qvm-block then
+keeps listing the detached device, and when a qube's file-backed volume
+later gets the same loop number, the stale entry stands for that volume.
+
+Let a whole loop device without a backing file through, so that
+udev-block-add-change takes its "empty loop device" branch and removes
+the entry.
+
+Fixes QubesOS/qubes-issues#7000
+---
+ system-config/00-qubes-ignore-devices.rules | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/system-config/00-qubes-ignore-devices.rules b/system-config/00-qubes-ignore-devices.rules
+--- a/system-config/00-qubes-ignore-devices.rules
++++ b/system-config/00-qubes-ignore-devices.rules
+@@ -18,6 +18,9 @@ ATTR{dm/name}=="loop*p*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1"
+ GOTO="qubes-ignore-devices-end"
+ 
+ LABEL="qubes-devices-check-export"
++# A detached loop device has no backing file; let udev-block-add-change
++# remove it from the exported devices
++ENV{DEVTYPE}=="disk", TEST!="loop/backing_file", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1", GOTO="qubes-ignore-devices-end"
+ ATTR{loop/backing_file}!="*/appvms/*/*.img*|*/vm-templates/*/*.img*", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1"
+ 
+ LABEL="qubes-ignore-devices-end"
+-- 
+2.47.0
+

@@ -1,0 +1,465 @@
+{
+ "master": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+ "generated": "2026-12-12",
+ "records": [
+  {
+   "id": "11329a",
+   "files": [
+    "drivers/net/xen-netfront.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Compromised net backend (sys-net, sys-firewall or a VPN qube) against the frontend of a qube connected to it. Rewrites an RX slot between netfront's two copies.",
+   "evidence_tier": "harness (real xennet_get_responses()/xennet_fill_frags(), ASan)",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-netfront-rx.log",
+   "verdict": "SEND",
+   "series": "xen-netfront 1/2",
+   "notes": "Only the single-fetch part is kept. Harness: frag offset 4000 size 3000 and an out-of-bounds read before, offset 0 size 200 after. Possible leak of the reading qube's memory back to the backend (e.g. via an echo reply) is NOT demonstrated. XDP bounds hunk and READ_ONCE(rsp_prod) dropped (HOLD: XDP on netfront is not used in Qubes and the hunk changes XDP semantics). Frontend/backend isolation bug of the kind the Xen security team has handled as XSAs (XSA-376, XSA-546/547). Orchestrator should decide whether it goes to security@xenproject.org (public, no embargo asked) before or instead of the public RFC.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Throwaway NetVM with a patched netback that rewrites RX slot 1 after delivery; KASAN-enabled patched/unpatched frontend kernel in a throwaway client qube."
+  },
+  {
+   "id": "11329b",
+   "files": [
+    "drivers/block/xen-blkfront.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": "partly",
+   "fixed_upstream_by": "5d72720365f9 (partial)",
+   "attacker": "Qube exporting a block device with qvm-block (e.g. sys-usb) against the frontend qube.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Resume double completion fixed by 5d72720365f9. Remaining four unrelated changes (stale grants_used[]/indirect_grants[] pointers, discard shadows, split halves in blkif_free_ring(), bounce-page deferral) still in one patch; needs splitting, a Fixes: tag per part and a harness per part.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "11329d",
+   "files": [
+    "drivers/usb/usbip/vhci_hcd.c",
+    "vhci_rx.c",
+    "vhci_tx.c",
+    "vhci.h"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Compromised sys-usb (usbip server) against vhci_hcd in the client qube.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Four mixed changes (root-port lookup for hubs, hcpriv under priv_lock, unlink seqnum snapshot, deferred priv_rx publish). No race reproduced; needs splitting and a TSan/ordering harness. Does not apply cleanly on master.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "11331b",
+   "files": [
+    "drivers/xen/gntalloc.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None across a qube boundary: needs access to /dev/xen/gntalloc in the same domain.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Credible local use-after-free: gntalloc_mmap() walks the per-file list, gntalloc_vma_close() the global gref_list, so an mmap spanning two allocations of one fd with another fd's allocation in between frees the other fd's gref. Needs rebase (kmalloc_obj) and a harness before posting.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "s3/0005",
+   "files": [
+    "drivers/xen/gntalloc.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": "51d111301a3a (counters only)",
+   "attacker": "None across a qube boundary (local gntalloc user). Functional bug.",
+   "evidence_tier": "harness (real add_grefs()/__del_gref(), ASan/LSan)",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-gntalloc.log",
+   "verdict": "SEND_LOW",
+   "series": "xen 2/3",
+   "notes": "51d111301a3a made the counters unsigned; the off-by-one now wraps gref_size to UINT_MAX and every later allocation fails with -ENOSPC. Rebased to a reorder-only fix; the __del_gref() hunk is no longer needed.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "1/3 and 2/3: error/race paths, end-to-end needs fault injection (failslab / grant exhaustion) in a nested PV guest; 3/3 needs a PCIe AER event (aer-inject) while binding a device to pciback in a nested dom0."
+  },
+  {
+   "id": "11331c",
+   "files": [
+    "drivers/xen/gntdev.c",
+    "gntdev-dmabuf.c",
+    "gntdev-common.h"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": "partly",
+   "fixed_upstream_by": "7620a997e485 (copy_to_user deadlock part)",
+   "attacker": "None across a qube boundary (local gntdev user).",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "236-line rework mixing mremap rejection, VMA accounting, unmap_data preallocation and dmabuf list publishing; map ioctl rewritten by 7620a997e485. Needs splitting and per-part evidence; low value.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "s3/0004",
+   "files": [
+    "drivers/xen/gntdev-dmabuf.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None across a qube boundary: importer of a dma-buf from a local exporter.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "No in-tree exporter shown that produces the unaligned/short SG tables; reachability not demonstrated.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "11331d",
+   "files": [
+    "drivers/xen/events/events_base.c",
+    "drivers/xen/evtchn.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None across a qube boundary demonstrated.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "BIND_STATIC part already mailed (xen/evtchn RFC 1/2). kfree_rcu and eoi_list_lock changes are unproven race hardening and conflict with XSA-544 context.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "11331e",
+   "files": [
+    "drivers/xen/privcmd.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Not in Qubes (dom0 and stubdoms are PV). Upstream: deprivileged device model holding a restricted privcmd fd on a PVH/HVM domain.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Needs rebase (XEN_AUTO_XLATE removal) and a PVH reproduction. If confirmed, same class as XSA-487: security@xenproject.org, not a public RFC from this lane.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "s3/0003",
+   "files": [
+    "drivers/xen/privcmd.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Not in Qubes (privcmd_close() is a no-op in PV domains). Upstream: deprivileged device model on PVH/HVM, as in XSA-487.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Same-size mremap() of a privcmd VMA: copy_vma() duplicates vm_private_data without ->open, then privcmd_close() on the old VMA frees pages the new VMA still points to (mm/vma.c:2074-2085, mm/mremap.c:1312). Looks real by reading. Variant of XSA-487 (24daca4fc07f): route to security@xenproject.org after a PVH reproduction, not a public RFC.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "11331f",
+   "files": [
+    "drivers/xen/xen-pciback/xenbus.c",
+    "pciback_ops.c",
+    "pciback.h"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Compromised device-model stubdomain of a PCI qube (pcifront runs there) against dom0 pciback; DoS only.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Frontend keeping _XEN_PCIF_active set keeps xen_pcibk_do_op() looping, and flush_work() in xen_pcibk_disconnect() then blocks xenwatch. Plausible by reading; needs a harness and review of the disable_irq()/flush ordering change.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "p2/0007",
+   "files": [
+    "drivers/xen/xen-pciback/pci_stub.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None. Functional bug in dom0 (binding a device while an AER request waits).",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "SEND_LOW",
+   "series": "xen 3/3",
+   "notes": "One-line, obviously correct. Fixes 30edc14bf39a.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "1/3 and 2/3: error/race paths, end-to-end needs fault injection (failslab / grant exhaustion) in a nested PV guest; 3/3 needs a PCIe AER event (aer-inject) while binding a device to pciback in a nested dom0."
+  },
+  {
+   "id": "p2/0008",
+   "files": [
+    "drivers/xen/xen-pciback/pci_stub.c",
+    "pciback.h",
+    "xenbus.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Compromised stubdomain plus a real PCIe AER event.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "125-line locking change; needs a real AER event or a harness, and stacks on 11331f.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "11331g",
+   "files": [
+    "drivers/xen/xen-scsiback.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": "ca978f8a93d4/66aefc277ebb fix other paths",
+   "attacker": "Not used in Qubes. Upstream: malicious pvscsi frontend against scsiback.",
+   "evidence_tier": "source (+ older sa7 harness on 6.18)",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Four mixed changes; needs splitting and per-change evidence on master. Low priority (scsiback rarely deployed).",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "s3/0001",
+   "files": [
+    "drivers/net/xen-netback/netback.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": "d369d8cad458 (ctrl_irq unbind only)",
+   "attacker": "Compromised qube (frontend) against netback in sys-firewall/sys-net: one event makes the backend's control IRQ thread process 2^32-1 requests. Availability only.",
+   "evidence_tier": "harness (real xenvif_ctrl_action()/xenvif_ctrl_irq_fn() + ring.h macros)",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-netback-ctrl.log",
+   "verdict": "SEND",
+   "series": "xen-netback 1/1",
+   "notes": "Only the RING_REQUEST_PROD_OVERFLOW() part is kept. Disconnect reordering dropped (ctrl_irq part fixed by d369d8cad458; rest unproven). No overlap with the mailed netback RFC 1/2 and 2/2 (xdp-headroom, hash key/state). Frontend/backend isolation bug of the kind the Xen security team has handled as XSAs (XSA-376, XSA-546/547). Orchestrator should decide whether it goes to security@xenproject.org (public, no embargo asked) before or instead of the public RFC.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Throwaway client qube whose kernel module sets up a control ring and writes req_prod = req_cons - 1; observe the backend IRQ thread before/after in a throwaway NetVM."
+  },
+  {
+   "id": "s3/0002",
+   "files": [
+    "drivers/net/xen-netback/hash.c",
+    "interface.c",
+    "common.h"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": "partly",
+   "fixed_upstream_by": "d369d8cad458 (reset)",
+   "attacker": "Frontend can only cause wrong queue selection; no isolation impact.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "Same bounce-buffer idea as the mailed netback 2/2 (which covers the key); wait for feedback on 2/2 and send the mapping part as a follow-up if they take that approach.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "s3/0006",
+   "files": [
+    "drivers/xen/xenbus/xenbus_dev_frontend.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None across a qube boundary (/dev/xen/xenbus is root-only in the same domain).",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "HOLD",
+   "series": null,
+   "notes": "WARN_ON(!trans) + leaked request/kref confirmed by reading (tx_id 0 or pipelined duplicate XS_TRANSACTION_END). Needs a smaller fix and a harness; low priority.",
+   "e2e_status": "n/a (HOLD)"
+  },
+  {
+   "id": "s3/0007",
+   "files": [
+    "drivers/block/xen-blkback/xenbus.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Any frontend (qube) against blkback in dom0: a missing event-channel/ring-ref key triggers a WARN in dom0 (log spam, or a crash with panic_on_warn). The xenblkd part needs a kthread_run() failure.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "SEND_LOW",
+   "series": "xen-blkback 1/2 + 2/2",
+   "notes": "Split into two patches (one fix each).",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Throwaway frontend qube that omits event-channel when connecting a vbd; check dom0 dmesg for the WARN before/after (needs a patched dom0 kernel or a nested Xen with a patched backend domain)."
+  },
+  {
+   "id": "S3-01-K1",
+   "files": [
+    "drivers/usb/usbip/stub_rx.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Qube a USB device is attached to (usbip client) against usbip-host in sys-usb: use-after-free in the sys-usb kernel.",
+   "evidence_tier": "harness (real stub_rx/stub_tx/stub_main functions, ASan)",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-usbip-stub.log",
+   "verdict": "SEND",
+   "series": "usbip 1/4",
+   "notes": "Both the async (another CPU) and synchronous giveback cases give heap-use-after-free before, pass after. Duplicate-CMD_UNLINK hunk dropped (only hurts the client itself).",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Boot the patched kernel in a throwaway sys-usb-like qube and client qube (or two nested VMs with usbip over TCP) with KASAN; drive CMD_UNLINK/CMD_SUBMIT races from a modified userspace usbip client; detach with queued URBs for 4/4."
+  },
+  {
+   "id": "p2/0002",
+   "files": [
+    "drivers/usb/usbip/stub_rx.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Same as S3-01-K1 (client qube against sys-usb).",
+   "evidence_tier": "harness",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-usbip-stub.log",
+   "verdict": "SEND",
+   "series": "usbip 2/4",
+   "notes": "Use-after-free read of priv->num_urbs; ASan before, clean after.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Boot the patched kernel in a throwaway sys-usb-like qube and client qube (or two nested VMs with usbip over TCP) with KASAN; drive CMD_UNLINK/CMD_SUBMIT races from a modified userspace usbip client; detach with queued URBs for 4/4."
+  },
+  {
+   "id": "p2/0004",
+   "files": [
+    "drivers/usb/usbip/stub_rx.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Needs an allocation failure in sys-usb; a client can only make it more likely.",
+   "evidence_tier": "harness",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-usbip-stub.log",
+   "verdict": "SEND_LOW",
+   "series": "usbip 3/4",
+   "notes": "Rebased onto kmalloc_objs(). ASan UAF (usb_alloc_urb failure) and NULL deref (array failure) before.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Boot the patched kernel in a throwaway sys-usb-like qube and client qube (or two nested VMs with usbip over TCP) with KASAN; drive CMD_UNLINK/CMD_SUBMIT races from a modified userspace usbip client; detach with queued URBs for 4/4."
+  },
+  {
+   "id": "p2/0005",
+   "files": [
+    "drivers/usb/usbip/vhci_hcd.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Compromised or stalled sys-usb against the client qube: hung usb_kill_urb()/hub work. Also on a normal detach race.",
+   "evidence_tier": "harness (real vhci_urb_dequeue()/vhci_cleanup_unlink_list()/pickup_urb_and_free_priv())",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-vhci-unlink.log",
+   "verdict": "SEND",
+   "series": "usbip 4/4",
+   "notes": "URB never given back before, given back once after.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Boot the patched kernel in a throwaway sys-usb-like qube and client qube (or two nested VMs with usbip over TCP) with KASAN; drive CMD_UNLINK/CMD_SUBMIT races from a modified userspace usbip client; detach with queued URBs for 4/4."
+  },
+  {
+   "id": "p2/0009",
+   "files": [
+    "drivers/block/xen-blkfront.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Qube exporting a block device with qvm-block (e.g. sys-usb) against the frontend qube: BUG_ON with two xenstore writes to its own backend state node. Availability only.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "SEND",
+   "series": "xen-blkfront 1/3",
+   "notes": "Live test in the lab was not possible (dom0 exec timed out).",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "qvm-block a loop device from a throwaway backend qube to a throwaway frontend qube; in the backend write its state node 5 then 4 (1/3); 2/3 needs a backend that sends one bogus response."
+  },
+  {
+   "id": "p2/0010",
+   "files": [
+    "drivers/block/xen-blkfront.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "Same backend qube after it sent one bogus response: BUG_ON on the next Connected write.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "SEND",
+   "series": "xen-blkfront 2/3",
+   "notes": "",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "qvm-block a loop device from a throwaway backend qube to a throwaway frontend qube; in the backend write its state node 5 then 4 (1/3); 2/3 needs a backend that sends one bogus response."
+  },
+  {
+   "id": "p2/0011",
+   "files": [
+    "drivers/block/xen-blkfront.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None; error path after setup_blkring() fails.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "SEND_LOW",
+   "series": "xen-blkfront 3/3",
+   "notes": "Ends foreign access to grant ref 0 and puts it on the free list.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "qvm-block a loop device from a throwaway backend qube to a throwaway frontend qube; in the backend write its state node 5 then 4 (1/3); 2/3 needs a backend that sends one bogus response."
+  },
+  {
+   "id": "p2/0012",
+   "files": [
+    "drivers/net/xen-netfront.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None; error path after setup_netfront() fails.",
+   "evidence_tier": "source",
+   "evidence_log": null,
+   "verdict": "SEND_LOW",
+   "series": "xen-netfront 2/2",
+   "notes": "gnttab_end_foreign_access(0, virt_to_page(NULL)).",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "Throwaway NetVM with a patched netback that rewrites RX slot 1 after delivery; KASAN-enabled patched/unpatched frontend kernel in a throwaway client qube."
+  },
+  {
+   "id": "p2/0013",
+   "files": [
+    "arch/x86/xen/mmu_pv.c"
+   ],
+   "upstream_sha_checked": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+   "still_present": true,
+   "fixed_upstream_by": null,
+   "attacker": "None. Race between two DMA allocations of different orders in a PV kernel (Qubes dom0 is PV).",
+   "evidence_tier": "harness (real alloc_discontig_frames())",
+   "evidence_log": "/srv/qubes-lab/runs/completion-20261212/G-linux-rfc/logs/harness-x86xen-discontig.log",
+   "verdict": "SEND",
+   "series": "xen 1/3",
+   "notes": "Clear functional bug: an order-1 block is freed as order 2.",
+   "e2e_status": "NOT RUN: blocks sending under the 2026-12-12 end-to-end rule",
+   "e2e_plan": "1/3 and 2/3: error/race paths, end-to-end needs fault injection (failslab / grant exhaustion) in a nested PV guest; 3/3 needs a PCIe AER event (aer-inject) while binding a device to pciback in a nested dom0."
+  }
+ ],
+ "gating_note": "Under the 2026-12-12 rule every mailed patch needs an end-to-end run in its real environment (patched kernel booted, real scenario before/after, regression). None of the kits has one yet: the lab dom0 command timed out and no nested-Xen kernel boot was done in this lane. Kits are complete otherwise; send only after the e2e runs, or explicitly as untested RFCs."
+}

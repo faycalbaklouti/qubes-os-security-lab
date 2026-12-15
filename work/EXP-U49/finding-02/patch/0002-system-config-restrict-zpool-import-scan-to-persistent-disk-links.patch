@@ -1,0 +1,70 @@
+From fa382bc845661fcafae74c79886258c011da6489 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:40:28 +0000
+Subject: [PATCH] system-config: restrict zpool import scan to persistent disk
+ links
+
+Without -d or ZPOOL_IMPORT_PATH, zpool import and zfs-import-scan.service call blkid_probe_all_new() across every device in /proc/partitions, ignoring udev disable flags and probing untrusted qube zvols (/dev/zd*), loop devices, and thin LVs. A ZFS pool label written inside a qube volume is then listed by zpool import, blocks imports of same-named host pools, and is imported and mounted in dom0 if zfs-import-scan.service or zpool import -a runs.
+
+Restrict zfs-import-scan.service and default ZPOOL_IMPORT_PATH (preserved across sudo) to /dev/disk/by-id and /dev/disk/by-partuuid, where host disks, partitions, and LUKS mappings have persistent links while udev-ignored qube volumes do not.
+---
+ rpm_spec/core-dom0-linux.spec.in      | 4 ++++
+ system-config/qubes-zfs.sh            | 4 ++++
+ system-config/qubes.sudoers           | 1 +
+ system-config/zfs-import-scan.service | 2 ++
+ 4 files changed, 11 insertions(+)
+ create mode 100644 system-config/qubes-zfs.sh
+ create mode 100644 system-config/zfs-import-scan.service
+
+diff --git a/rpm_spec/core-dom0-linux.spec.in b/rpm_spec/core-dom0-linux.spec.in
+index 0e2594e..24870dd 100644
+--- a/rpm_spec/core-dom0-linux.spec.in
++++ b/rpm_spec/core-dom0-linux.spec.in
+@@ -161,6 +161,8 @@ install -m 644 system-config/12-qubes-ignore-lvm-devices.rules $RPM_BUILD_ROOT%_
+ install -m 644 system-config/11-qubes-ignore-zvol-devices.rules $RPM_BUILD_ROOT%_udevrulesdir
+ install -m 644 system-config/99z-qubes-mark-ready.rules $RPM_BUILD_ROOT%_udevrulesdir
+ install -m 644 -D system-config/disable-lesspipe.sh $RPM_BUILD_ROOT/etc/profile.d/zz-disable-lesspipe.sh
++install -m 644 -D system-config/qubes-zfs.sh $RPM_BUILD_ROOT/etc/profile.d/qubes-zfs.sh
++install -D -m 0644 -- system-config/zfs-import-scan.service "$RPM_BUILD_ROOT%_unitdir/zfs-import-scan.service.d/30_qubes.conf"
+ install -m 755 -D system-config/kernel-grub2.install $RPM_BUILD_ROOT/usr/lib/kernel/install.d/80-grub2.install
+ install -m 755 -D system-config/kernel-xen-efi.install $RPM_BUILD_ROOT/usr/lib/kernel/install.d/90-xen-efi.install
+ install -m 755 -D system-config/kernel-remove-bls.install $RPM_BUILD_ROOT/usr/lib/kernel/install.d/99-remove-bls.install
+@@ -338,6 +340,8 @@ chmod -x /etc/grub.d/10_linux
+ %attr(0644,root,root) /etc/cron.d/qubes-sync-clock.cron
+ /etc/cron.daily/lvm-cleanup
+ %config(noreplace) /etc/profile.d/zz-disable-lesspipe.sh
++%config(noreplace) /etc/profile.d/qubes-zfs.sh
++%_unitdir/zfs-import-scan.service.d/30_qubes.conf
+ %config(noreplace) /etc/dnf/protected.d/qubes-core-dom0.conf
+ %_presetdir/75-qubes-dom0.preset
+ %_presetdir/99-qubes-default-disable.preset
+diff --git a/system-config/qubes-zfs.sh b/system-config/qubes-zfs.sh
+new file mode 100644
+index 0000000..df5c7a3
+--- /dev/null
++++ b/system-config/qubes-zfs.sh
+@@ -0,0 +1,4 @@
++if [ -z "${ZPOOL_IMPORT_PATH:-}" ]; then
++    ZPOOL_IMPORT_PATH="/dev/disk/by-id:/dev/disk/by-partuuid"
++    export ZPOOL_IMPORT_PATH
++fi
+diff --git a/system-config/qubes.sudoers b/system-config/qubes.sudoers
+index 23086ed..33b5ab8 100644
+--- a/system-config/qubes.sudoers
++++ b/system-config/qubes.sudoers
+@@ -29,3 +29,4 @@
+ #
+ 
+ Defaults    !requiretty
++Defaults    env_keep += "ZPOOL_IMPORT_PATH"
+diff --git a/system-config/zfs-import-scan.service b/system-config/zfs-import-scan.service
+new file mode 100644
+index 0000000..48bbbc2
+--- /dev/null
++++ b/system-config/zfs-import-scan.service
+@@ -0,0 +1,2 @@
++[Service]
++Environment="ZPOOL_IMPORT_OPTS=-d /dev/disk/by-id -d /dev/disk/by-partuuid"
+-- 
+2.43.0
+

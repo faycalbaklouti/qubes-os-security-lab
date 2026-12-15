@@ -1,0 +1,1 @@
+I read this as an independent review of the documentation patch - I’ll compare the claims and screenshots with the supplied evidence and writing rules. I’ll stop right away when I’ve checked every listed input and can give the requested verdict.

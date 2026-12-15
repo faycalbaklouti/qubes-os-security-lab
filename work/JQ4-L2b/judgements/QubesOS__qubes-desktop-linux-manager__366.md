@@ -1,0 +1,1 @@
+marmarta asked for live test + screenshots; our reply comment has old cropped ones (left untouched). Body had cropped stills. Applied: plain lead on what a USB qube can do, 2 full-screen before/after stills visible (submenu shots show both row and header), live setup + not-covered (physical device, DetachWithWidget live), unit tests, 2 folds.

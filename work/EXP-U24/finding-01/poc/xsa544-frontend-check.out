@@ -1,0 +1,84 @@
+== v6.6.44 events_base.c: who passes a xenbus_device (dev) into the irq info
+353:static int xen_irq_info_evtchn_setup(struct irq_info *info,
+360:	info->u.interdomain = dev;
+612:		struct xenbus_device *dev = info->u.interdomain;
+975:			dev = info->u.interdomain;
+1198:static int bind_evtchn_to_irq_chip(evtchn_port_t evtchn, struct irq_chip *chip,
+1219:		ret = xen_irq_info_evtchn_setup(info, evtchn, dev);
+1245:int bind_evtchn_to_irq(evtchn_port_t evtchn)
+1247:	return bind_evtchn_to_irq_chip(evtchn, &xen_dynamic_chip, NULL, false);
+1251:int bind_evtchn_to_irq_lateeoi(evtchn_port_t evtchn)
+1253:	return bind_evtchn_to_irq_chip(evtchn, &xen_lateeoi_chip, NULL, false);
+1303:static int bind_interdomain_evtchn_to_irq_chip(struct xenbus_device *dev,
+1317:	return err ? : bind_evtchn_to_irq_chip(bind_interdomain.local_port,
+1321:int bind_interdomain_evtchn_to_irq_lateeoi(struct xenbus_device *dev,
+1324:	return bind_interdomain_evtchn_to_irq_chip(dev, remote_port,
+1327:EXPORT_SYMBOL_GPL(bind_interdomain_evtchn_to_irq_lateeoi);
+1441:	irq = bind_evtchn_to_irq_chip(evtchn, chip, NULL,
+1454:int bind_evtchn_to_irqhandler(evtchn_port_t evtchn,
+1465:int bind_evtchn_to_irqhandler_lateeoi(evtchn_port_t evtchn,
+1476:static int bind_interdomain_evtchn_to_irqhandler_chip(
+1483:	irq = bind_interdomain_evtchn_to_irq_chip(dev, remote_port, chip,
+1497:int bind_interdomain_evtchn_to_irqhandler_lateeoi(struct xenbus_device *dev,
+1504:	return bind_interdomain_evtchn_to_irqhandler_chip(dev,
+1508:EXPORT_SYMBOL_GPL(bind_interdomain_evtchn_to_irqhandler_lateeoi);
+1691:	dev = (info->type == IRQT_EVTCHN) ? info->u.interdomain : NULL;
+1765:	(void)xen_irq_info_evtchn_setup(info, evtchn, NULL);
+== v6.6.44 callers of bind_interdomain_evtchn_to_irq* (the only entry that passes dev)
+v6.6.44:drivers/block/xen-blkback/xenbus.c:253:	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(blkif->be->dev,
+v6.6.44:drivers/net/xen-netback/interface.c:638:	err = bind_interdomain_evtchn_to_irq_lateeoi(xendev, evtchn);
+v6.6.44:drivers/net/xen-netback/interface.c:746:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+v6.6.44:drivers/net/xen-netback/interface.c:757:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+v6.6.44:drivers/net/xen-netback/interface.c:767:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+v6.6.44:drivers/xen/pvcalls-back.c:356:	ret = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+v6.6.44:drivers/xen/pvcalls-back.c:955:	err = bind_interdomain_evtchn_to_irq_lateeoi(dev, evtchn);
+v6.6.44:drivers/xen/xen-pciback/xenbus.c:126:	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+v6.6.44:drivers/xen/xen-scsiback.c:861:	err = bind_interdomain_evtchn_to_irq_lateeoi(info->dev, evtchn);
+== v6.6.44 frontends: how they bind
+v6.6.44:drivers/block/xen-blkfront.c:1700:	err = bind_evtchn_to_irqhandler_lateeoi(rinfo->evtchn, blkif_interrupt,
+v6.6.44:drivers/block/xen-blkfront.c:1704:				 "bind_evtchn_to_irqhandler failed");
+v6.6.44:drivers/net/xen-netfront.c:1907:	err = bind_evtchn_to_irqhandler_lateeoi(queue->tx_evtchn,
+v6.6.44:drivers/net/xen-netfront.c:1938:	err = bind_evtchn_to_irqhandler_lateeoi(queue->tx_evtchn,
+v6.6.44:drivers/net/xen-netfront.c:1947:	err = bind_evtchn_to_irqhandler_lateeoi(queue->rx_evtchn,
+v6.6.44:drivers/pci/xen-pcifront.c:753:	err = bind_evtchn_to_irqhandler(pdev->evtchn, pcifront_handler_aer,
+v6.6.44:drivers/tty/hvc/hvc_xen.c:439:	irq = bind_evtchn_to_irq_lateeoi(evtchn);
+v6.6.44:drivers/tty/hvc/hvc_xen.c:619:		info->irq = bind_evtchn_to_irq_lateeoi(info->evtchn);
+== v6.6.44 bind helpers
+int bind_evtchn_to_irq(evtchn_port_t evtchn)
+{
+	return bind_evtchn_to_irq_chip(evtchn, &xen_dynamic_chip, NULL, false);
+}
+int bind_evtchn_to_irq_lateeoi(evtchn_port_t evtchn)
+{
+	return bind_evtchn_to_irq_chip(evtchn, &xen_lateeoi_chip, NULL, false);
+}
+1433:static int bind_evtchn_to_irqhandler_chip(evtchn_port_t evtchn,
+1434-					  irq_handler_t handler,
+1435-					  unsigned long irqflags,
+1436-					  const char *devname, void *dev_id,
+1437-					  struct irq_chip *chip)
+1438-{
+1439-	int irq, retval;
+1440-
+1441-	irq = bind_evtchn_to_irq_chip(evtchn, chip, NULL,
+1442-				      irqflags & IRQF_SHARED);
+1443-	if (irq < 0)
+1444-		return irq;
+1445-	retval = request_irq(irq, handler, irqflags, devname, dev_id);
+== v6.6.44 spurious path
+610-
+611-	if (spurious) {
+612:		struct xenbus_device *dev = info->u.interdomain;
+613-		unsigned int threshold = 1;
+614-
+615-		if (dev && dev->spurious_threshold)
+== mainline (2026-12-12) callers
+master:drivers/block/xen-blkback/xenbus.c:263:	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(blkif->be->dev,
+master:drivers/net/xen-netback/interface.c:642:	err = bind_interdomain_evtchn_to_irq_lateeoi(xendev, evtchn);
+master:drivers/net/xen-netback/interface.c:750:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+master:drivers/net/xen-netback/interface.c:761:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+master:drivers/net/xen-netback/interface.c:771:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+master:drivers/xen/pvcalls-back.c:356:	ret = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+master:drivers/xen/pvcalls-back.c:965:	err = bind_interdomain_evtchn_to_irq_lateeoi(dev, evtchn);
+master:drivers/xen/xen-pciback/xenbus.c:126:	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+master:drivers/xen/xen-scsiback.c:876:	err = bind_interdomain_evtchn_to_irq_lateeoi(info->dev, evtchn);

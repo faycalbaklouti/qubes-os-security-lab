@@ -1,0 +1,21 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Paragraph 1 repeats its own first sentence (D1.5, T7). "In both calls dom0 recoloured an existing PNG in place." says again what sentence 1 already says ("recolour an existing PNG"). The round-6 fix needs only the limit, so keep that and drop the restatement | Replace the last two sentences of paragraph 1 with: "Neither call changed more than that PNG in place, and neither demonstrated code execution."
+- In paragraph 1, the clause "and a path in that value is enough" leaves the reader asking: enough for what (W8/T7)? | "...on a qube they operate, and a file path in that value reaches files outside that qube's icon directory."
+- In paragraph 3 the step from the Admin API sentence to "The menu code trusts the value." has no connective, so the reader can't tell why the second follows (W6, T3) | "So the menu code trusts the value."
+- Paragraph 4 has a sentence with two propositions, and its last clause hides the real difference: the PR ignores bad entries, while the prototype refuses the whole value (S6, W9). The sentence is "The prototype refuses names with two dots in a row, which the PR keeps valid, and the PR skips only empty entries and entries with a slash." | Split it: "The prototype refuses the whole value if a name has two dots in a row. The Qubes PR keeps such names and only ignores entries that are empty or contain a slash."
+- Paragraph 4 spends seven sentences on a prototype that the maintainer won't see as code (D1.2, D1.5). A single-maintainer repo with one commit per version (PLAN, `CHANGELOG.md:12-13`) needs the rule, the result and the one caveat; the test-fixture detail can live on the proof page | Drop "The prototype also changed three tests that use dummy feature values." The proof page already states it.
+- The issue says "four other prototype changes", but the linked page `menu-items.md` doesn't state that number (D6 row 9). Only the folder index says "five changes" | Either add "The first prototype had five changes; the other four are described in README.md." to the proof page's "The tested change" section, or write "other prototype changes" in the issue.
+- The scope of "dom0" is left unstated. I checked `qubesappmenusext` at `3667bff`: `update_appmenus()` runs `qubes.UpdateAppMenusFor` in the qube's GUI VM, which is dom0 by default. With sys-gui the recolouring lands there instead. The text is correct for the tested (default) setup, and one clause would close the gap | After "The refresh runs as the dom0 user (...)", add: "when dom0 is the GUI qube, as by default".
+- The `Models used:` line triggers the S6 warning in `style-check.txt`. It's a fixed-form trailer required by AGENTS.md rule 4 | No change. Record the reason in the lane note.
+
+Checked and correct, no change needed:
+- Permalinks at `9bf3b7d`: `services.py` L45-48 holds the quoted allowlist comment, and L596-610 is `svc_set_feature`, which checks only type and length up to 4096.
+- Upstream sources: `UpdateAppMenusFor` L8-15 uses `runuser` to drop to the first member of the `qubes` group. In `appicons_create()` L521-554, the `split(' ')`, `os.path.join` and `tint` calls behave as the issue says. `template_for_file()` L105-111 returns only a file that exists. L604-612 copies `default-menu-items` into `menu-items`.
+- QubesOS/qubes-desktop-linux-common#84 is still open and unmerged.
+- Text-level decisions: the lead order (grounds first, then version and steps, cause, options, one direct question, proof link, one fold per run, trailer) follows PLAN decision 5 and D4.1. A public issue rather than a PR follows PLAN decision 3 (`OPEN_QUESTIONS.md:8-10`). qubes-mcp has no maintainer comments or merged outside PRs to cite, so no preference with a link exists beyond those in-repo files.
+
+CHOICE: Keep the direct question and lead with "check both menu features". Validation keeps a feature that the code deliberately allowlists (`FEATURE_KEYS`) and matches the direction of the Qubes-side fix (#84). Dropping the keys removes the only hub-settable features, and `CLAUDE.md:14` reserves trust-model changes for the operator. Leaving the decision to the maintainer as a question is the form the repository invites.
+
+VERDICT: ready after the non-blocking changes

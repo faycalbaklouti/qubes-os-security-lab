@@ -1,0 +1,77 @@
+{
+ "lane": "EXP-U55-ver",
+ "verifier_model": "anthropic/claude-opus-5-5 (295/295 assistant turns, no refusal fallback)",
+ "finder_lane": "EXP-U55",
+ "finder_model": "ai-gateway/gemini/gemini-4-neon (885/885 turns)",
+ "lab": {
+  "host": "aws4 (L0 boot_id f5499e3c-8777-430a-b19c-e05bdad32330, KSM on)",
+  "dom0_boot_ids": [
+   "6553da61-a691-4d60-a93a-cebfd835bd74 (lab Xen options, not used for runs)",
+   "b6bb8251-3301-4bcc-b48e-50e206690880 (run 01)",
+   "1af040f5-0213-41d2-a6ea-79d261eb4a0e (runs 02, 03, 04)"
+  ],
+  "xen": "xen-hypervisor-4.19.6-7.fc41, rpm -V clean, /boot/xen-4.19.6.gz sha256 03dbf51f24df1985713a7d6512d1fe0ea58e15eddf806c044202ba97537530e9",
+  "xen_cmdline": "placeholder console=vga,com1 com1=115200,8n1 noreboot dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096",
+  "removed": "2026-12-15T05:34:20Z"
+ },
+ "findings": [
+  {
+   "id": "EXP-U55-01",
+   "prior_id": "EXP-U39-08",
+   "verdict": "confirmed",
+   "evidence_tier": "live: nested Qubes OS 4.3.2 (KVM, emulated VT-d, KSM on at L0), shipped Xen binary, default Xen options plus serial console, independent reproducer; source on staging e1b61f9f54f7, RELEASE-4.19.6, RELEASE-4.22.0",
+   "runs": [
+    {
+     "run": "01",
+     "attacker": "sys-usb (default, HVM, 2 vCPUs)",
+     "device": "NEC xHCI, 16 vectors",
+     "result": "host crash after 143 s",
+     "decisive": "CONTEXT: hypervisor (d1v1); RIP msixtbl_addr_to_desc+0x4d via msixtbl_range; rdx 0100100100100100 (LIST_POISON1); rbx 00000000f20130fc (entry 15 vector control); rsi 0xf",
+     "log": "logs/run01-default2vcpu.log"
+    },
+    {
+     "run": "04",
+     "attacker": "sys-net (default, HVM, 2 vCPUs)",
+     "device": "Intel 82574L, 5 vectors",
+     "result": "host crash after 15 s",
+     "decisive": "CONTEXT: hypervisor (d3v1); same RIP and poison; rbx 00000000f219404c (entry 4 vector control); rsi 4",
+     "log": "logs/run04-sysnet.log"
+    }
+   ],
+   "kind_priority": {
+    "xen": "sec:mid",
+    "qubes": "bug:mid (DoS only)"
+   },
+   "route": "mail to Xen (bug report, no patch) via judge queue; Qubes: tracker note",
+   "queue_item": "EXP-U55-ver-xen-msix-desc-free-race",
+   "proof_folder": "proof-for-publish/xenproject__xen__msix-desc-free-race/",
+   "not_shown": "any effect beyond the crash (no use-after-free read observed)"
+  },
+  {
+   "id": "EXP-U55-02",
+   "prior_id": "EXP-U39-09",
+   "verdict": "confirmed, precondition narrowed",
+   "evidence_tier": "live: same lab, positive run plus negative control; source on staging e1b61f9f54f7, RELEASE-4.19.6, RELEASE-4.22.0",
+   "runs": [
+    {
+     "run": "02",
+     "result": "after xl pci-detach -f from running sys-usb and handover to dom0: sys-usb read dom0 mask bits [0,1,1], masked dom0 live xHCI vector (IRQ 40 mask=1/  /0 -> mask=1/ G/1), dom0 missed a USB tablet plug for 10 s until sys-usb unmasked (interrupts 41 -> 79, usb 1-2 enumerated)",
+     "log": "logs/run02-stale-entry.log"
+    },
+    {
+     "run": "03",
+     "result": "negative control: sys-usb disabled MSI-X before the forced detach; no MSI left on the device, reads returned the old guest's own latch [1,1,1], write had no effect, dom0 enumerated the tablet at once",
+     "log": "logs/run03-negative-control.log"
+    }
+   ],
+   "kind_priority": {
+    "xen": "sec:low",
+    "qubes": "not reachable with Qubes tools"
+   },
+   "route": "mail to Xen (bug report, no patch) via judge queue; Qubes: tracker note",
+   "queue_item": "EXP-U55-ver-xen-msix-stale-entry",
+   "proof_folder": "proof-for-publish/xenproject__xen__msix-stale-entry-after-forced-detach/",
+   "not_shown": "use-after-free on device hot-removal; interrupt redirection through the leftover descriptor; real hardware; a second HVM guest as new owner (shown only by the finder's lab)"
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- "and its own system then runs as dom0 at the next boot" (W7, T3): "its own system" can be read as the qube's own OS, not the root filesystem it wrote to the disk. | "and the system it wrote there then runs as dom0 at the next boot."
+- "So can another OS on that disk." (D4.2, SECURITY-WRITING): this sentence sits under "Security grounds:", but another OS on the same machine is outside the Qubes threat model. It can also rewrite dom0's unencrypted `/boot`, so it crosses no boundary that this commit protects, and a maintainer would dismiss it. The qube case carries the grounds alone. | Delete the sentence from the body. The commit message can keep it.
+- "Before the user has typed the passphrase, ... After the user unlocks the real disk" (S4, W9): the tenses don't match for one behaviour, and the same disk is called "its own" (sentence 1), "the real disk" (sentence 3) and "own disk" (table). | "Before the user types the passphrase, ..." and "After the user unlocks dom0's own disk, ...".
+- "and a PV added to `qubes_dom0` later reaches the initramfs the same way" (W4, T7): this is vague about the stale window between `vgextend` and the next rebuild. That window is what the reader has to act on. | "after adding a PV to `qubes_dom0`, run `dracut -f` again."
+- "A hostonly image now gets a copy of the file as it is at build time, if it exists." (T7): "if it exists" hides that a hostonly dom0 without `system.devices` keeps scanning every disk. That is the one remaining case of the takeover on the hostonly path, and the proof README ("Side effects and limits") states it. | Add one clause: "; a dom0 without a devices file is unchanged."
+- "in dom0 of that system" (W7): the antecedent is three paragraphs back. | "in dom0 of that KVM virtual machine".
+- "dom0 with this commit also booted normally from both kinds of initramfs, started a qube, and started another one whose private volume was on a second LVM pool." (T7): "normally" is unclear, and R1/R2 ran with the second disk attached. | "dom0 with this commit also booted from both kinds of initramfs without the second disk, and qubes started on the default pool and on a second LVM pool."
+- The same limitation appears twice (check 5, T2): paragraph 4 states the rule and the last two sentences of paragraph 7 show the mixed-VG run. | Move "One more layout had ... timed out waiting for the root device." to directly after paragraph 4 as its evidence. Paragraph 7 then keeps only the layouts that still boot and the proof link.
+- CI fold (rule 6b): CI lints and tests only `vmupdate/`, and the fold itself shows `git diff --name-only HEAD~1 HEAD -- vmupdate | wc -l` = 0. It proves nothing about this change, and the GitLab pipeline runs on the push anyway (push.md step 4). It also leaves the body at about 63.85 KB with the link, close to GitHub's 65,536 limit, with little room for later edits. | Drop the fold, or cut it to the `git diff --stat` / name-only lines and the four exit statuses.
+
+CHOICE: n/a. The text offers no options. Whether to push now or wait for the maintainer's answer is decided in round 10, and this body reads correctly as the description of the pushed revision, with the question left to reply.md.
+
+VERDICT: ready after the non-blocking changes

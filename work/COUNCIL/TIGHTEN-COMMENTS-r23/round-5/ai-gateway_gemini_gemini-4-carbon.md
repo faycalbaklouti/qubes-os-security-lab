@@ -1,0 +1,1 @@
+I read this as a council review request - read `PROMPT.md` and the artifacts and skills it references, verify every detail, and produce the exact review sections requested without replacement prose or code. I'll stop when the final review message containing only the requested sections is delivered.

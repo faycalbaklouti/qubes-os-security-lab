@@ -1,0 +1,3996 @@
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index fb413d4ab2..ba7244ccc5 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -8,72 +8,77 @@
+  *  Copyright (C) 1995  Linus Torvalds
+  *
+  *  Pentium III FXSR, SSE support
+  *  Gareth Hughes <gareth@valinux.com>, May 2000
+  */
+ 
+-#include <xen/init.h>
+-#include <xen/lib.h>
+-#include <xen/errno.h>
+-#include <xen/sched.h>
+-#include <xen/domain.h>
+-#include <xen/smp.h>
++#include <xen/acpi.h>
++#include <xen/compat.h>
++#include <xen/console.h>
++#include <xen/cpu.h>
+ #include <xen/delay.h>
+-#include <xen/softirq.h>
++#include <xen/domain.h>
++#include <xen/errno.h>
++#include <xen/event.h>
+ #include <xen/grant_table.h>
++#include <xen/guest_access.h>
++#include <xen/hypercall.h>
++#include <xen/init.h>
+ #include <xen/iocap.h>
++#include <xen/iommu.h>
++#include <xen/irq.h>
+ #include <xen/kernel.h>
+-#include <xen/hypercall.h>
++#include <xen/lib.h>
++#include <xen/livepatch.h>
+ #include <xen/multicall.h>
+-#include <xen/irq.h>
+-#include <xen/event.h>
+-#include <xen/console.h>
+-#include <xen/percpu.h>
+-#include <xen/compat.h>
+-#include <xen/acpi.h>
+-#include <xen/pci.h>
++#include <xen/numa.h>
+ #include <xen/paging.h>
+-#include <xen/cpu.h>
++#include <xen/pci.h>
++#include <xen/percpu.h>
++#include <xen/sched.h>
++#include <xen/smp.h>
++#include <xen/softirq.h>
+ #include <xen/wait.h>
+-#include <xen/guest_access.h>
+-#include <xen/livepatch.h>
+-#include <public/arch-x86/cpuid.h>
+-#include <public/sysctl.h>
+-#include <public/hvm/hvm_vcpu.h>
+-#include <asm/regs.h>
+-#include <asm/mc146818rtc.h>
+-#include <asm/system.h>
+-#include <asm/io.h>
+-#include <asm/processor.h>
+-#include <asm/desc.h>
+-#include <asm/i387.h>
+-#include <asm/xstate.h>
++
++#include <asm/amd.h>
++#include <asm/cpu-policy.h>
+ #include <asm/cpuidle.h>
+-#include <asm/mpspec.h>
+-#include <asm/ldt.h>
++#include <asm/debugreg.h>
++#include <asm/desc.h>
++#include <asm/fsgsbase.h>
++#include <asm/guest-msr.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/nestedhvm.h>
+-#include <asm/hvm/svm/svm.h>
++#include <asm/hvm/svm.h>
+ #include <asm/hvm/viridian.h>
+-#include <asm/debugreg.h>
++#include <asm/i387.h>
++#include <asm/idt.h>
++#include <asm/io.h>
++#include <asm/ldt.h>
++#include <asm/mc146818rtc.h>
++#include <asm/mce.h>
++#include <asm/mpspec.h>
+ #include <asm/msr.h>
+-#include <asm/spec_ctrl.h>
+-#include <asm/traps.h>
+ #include <asm/nmi.h>
+-#include <asm/mce.h>
+-#include <asm/amd.h>
+-#include <xen/numa.h>
+-#include <xen/iommu.h>
+-#ifdef CONFIG_COMPAT
+-#include <compat/vcpu.h>
+-#endif
+-#include <asm/cpu-policy.h>
++#include <asm/processor.h>
+ #include <asm/psr.h>
+ #include <asm/pv/domain.h>
+ #include <asm/pv/mm.h>
++#include <asm/regs.h>
+ #include <asm/spec_ctrl.h>
++#include <asm/system.h>
++#include <asm/traps.h>
++#include <asm/xstate.h>
++
++#include <public/arch-x86/cpuid.h>
++#include <public/hvm/hvm_vcpu.h>
++#include <public/sysctl.h>
++
++#ifdef CONFIG_COMPAT
++#include <compat/vcpu.h>
++#endif
+ 
+ DEFINE_PER_CPU(struct vcpu *, curr_vcpu);
+ 
+ static void cf_check default_idle(void);
+ void (*pm_idle) (void) __read_mostly = default_idle;
+ void (*dead_idle) (void) __read_mostly = default_dead_idle;
+@@ -110,13 +115,13 @@ void play_dead(void)
+ {
+     unsigned int cpu = smp_processor_id();
+ 
+     local_irq_disable();
+ 
+     /* Change the NMI handler to a nop (see comment below). */
+-    _set_gate_lower(&idt_tables[cpu][X86_EXC_NMI], SYS_DESC_irq_gate, 0,
++    _set_gate_lower(&this_cpu(idt)[X86_EXC_NMI], SYS_DESC_irq_gate, 0,
+                     &trap_nop);
+ 
+     /*
+      * NOTE: After cpu_exit_clear, per-cpu variables may no longer accessible,
+      * as they may be freed at any time if offline CPUs don't get parked. In
+      * this case, heap corruption or #PF can occur (when heap debugging is
+@@ -295,13 +300,13 @@ void domain_cpu_policy_changed(struct domain *d)
+ {
+     const struct cpu_policy *p = d->arch.cpu_policy;
+     struct vcpu *v;
+ 
+     if ( is_pv_domain(d) )
+     {
+-        if ( ((levelling_caps & LCAP_1cd) == LCAP_1cd) )
++        if ( levelling_caps & LCAP_1cd )
+         {
+             uint64_t mask = cpuidmask_defaults._1cd;
+             uint32_t ecx = p->basic._1c;
+             uint32_t edx = p->basic._1d;
+ 
+             /*
+@@ -311,13 +316,13 @@ void domain_cpu_policy_changed(struct domain *d)
+              */
+             if ( cpu_has_x2apic )
+                 ecx |= cpufeat_mask(X86_FEATURE_X2APIC);
+             if ( cpu_has_htt )
+                 edx |= cpufeat_mask(X86_FEATURE_HTT);
+ 
+-            switch ( boot_cpu_data.x86_vendor )
++            switch ( boot_cpu_data.vendor )
+             {
+             case X86_VENDOR_INTEL:
+                 /*
+                  * Intel masking MSRs are documented as AND masks.
+                  * Experimentally, they are applied after OSXSAVE and APIC
+                  * are fast-forwarded from real hardware state.
+@@ -360,51 +365,51 @@ void domain_cpu_policy_changed(struct domain *d)
+                 break;
+             }
+ 
+             d->arch.pv.cpuidmasks->_1cd = mask;
+         }
+ 
+-        if ( ((levelling_caps & LCAP_6c) == LCAP_6c) )
++        if ( levelling_caps & LCAP_6c )
+         {
+             uint64_t mask = cpuidmask_defaults._6c;
+ 
+-            if ( boot_cpu_data.x86_vendor == X86_VENDOR_AMD )
++            if ( boot_cpu_data.vendor == X86_VENDOR_AMD )
+                 mask &= (~0ULL << 32) | p->basic.raw[6].c;
+ 
+             d->arch.pv.cpuidmasks->_6c = mask;
+         }
+ 
+-        if ( ((levelling_caps & LCAP_7ab0) == LCAP_7ab0) )
++        if ( levelling_caps & LCAP_7ab0 )
+         {
+             uint64_t mask = cpuidmask_defaults._7ab0;
+ 
+             /*
+              * Leaf 7[0].eax is max_subleaf, not a feature mask.  Take it
+              * wholesale from the policy, but clamp the features in 7[0].ebx
+              * per usual.
+              */
+-            if ( boot_cpu_data.x86_vendor &
++            if ( boot_cpu_data.vendor &
+                  (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
+                 mask = (((uint64_t)p->feat.max_subleaf << 32) |
+                         ((uint32_t)mask & p->feat._7b0));
+ 
+             d->arch.pv.cpuidmasks->_7ab0 = mask;
+         }
+ 
+-        if ( ((levelling_caps & LCAP_Da1) == LCAP_Da1) )
++        if ( levelling_caps & LCAP_Da1 )
+         {
+             uint64_t mask = cpuidmask_defaults.Da1;
+             uint32_t eax = p->xstate.Da1;
+ 
+-            if ( boot_cpu_data.x86_vendor == X86_VENDOR_INTEL )
++            if ( boot_cpu_data.vendor == X86_VENDOR_INTEL )
+                 mask &= (~0ULL << 32) | eax;
+ 
+             d->arch.pv.cpuidmasks->Da1 = mask;
+         }
+ 
+-        if ( ((levelling_caps & LCAP_e1cd) == LCAP_e1cd) )
++        if ( levelling_caps & LCAP_e1cd )
+         {
+             uint64_t mask = cpuidmask_defaults.e1cd;
+             uint32_t ecx = p->extd.e1c;
+             uint32_t edx = p->extd.e1d;
+ 
+             /*
+@@ -419,13 +424,13 @@ void domain_cpu_policy_changed(struct domain *d)
+              * If not emulating AMD or Hygon, clear the duplicated features
+              * in e1d.
+              */
+             if ( !(p->x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+                 edx &= ~CPUID_COMMON_1D_FEATURES;
+ 
+-            switch ( boot_cpu_data.x86_vendor )
++            switch ( boot_cpu_data.vendor )
+             {
+             case X86_VENDOR_INTEL:
+                 mask &= ((uint64_t)edx << 32) | ecx;
+                 break;
+ 
+             case X86_VENDOR_AMD:
+@@ -449,99 +454,46 @@ void domain_cpu_policy_changed(struct domain *d)
+ 
+     for_each_vcpu ( d, v )
+     {
+         cpu_policy_updated(v);
+ 
+         /* If PMU version is zero then the guest doesn't have VPMU */
+-        if ( boot_cpu_data.x86_vendor == X86_VENDOR_INTEL &&
++        if ( boot_cpu_data.vendor == X86_VENDOR_INTEL &&
+              p->basic.pmu_version == 0 )
+             vpmu_destroy(v);
+     }
+ }
+ 
+-#if !defined(CONFIG_BIGMEM) && defined(CONFIG_PDX_COMPRESSION)
+-/*
+- * The hole may be at or above the 44-bit boundary, so we need to determine
+- * the total bit count until reaching 32 significant (not squashed out) bits
+- * in PFN representations.
+- * Note that the way "bits" gets initialized/updated/bounds-checked guarantees
+- * that the function will never return zero, and hence will never be called
+- * more than once (which is important due to it being deliberately placed in
+- * .init.text).
+- */
+-static unsigned int __init noinline _domain_struct_bits(void)
+-{
+-    unsigned int bits = 32 + PAGE_SHIFT;
+-    unsigned int sig = hweight32(~pfn_hole_mask);
+-    unsigned int mask = pfn_hole_mask >> 32;
+-
+-    for ( ; bits < BITS_PER_LONG && sig < 32; ++bits, mask >>= 1 )
+-        if ( !(mask & 1) )
+-            ++sig;
+-
+-    return bits;
+-}
+-#endif
+-
+-struct domain *alloc_domain_struct(void)
++unsigned int arch_domain_struct_memflags(void)
+ {
+-    struct domain *d;
+-
+     /*
+      * Without CONFIG_BIGMEM, we pack the PDX of the domain structure into
+      * a 32-bit field within the page_info structure. Hence the MEMF_bits()
+      * restriction. With PDX compression in place the number of bits must
+      * be calculated at runtime, but it's fixed otherwise.
+      *
+      * On systems with CONFIG_BIGMEM there's no packing, and so there's no
+      * such restriction.
+      */
+-#if defined(CONFIG_BIGMEM) || !defined(CONFIG_PDX_COMPRESSION)
+-    const unsigned int bits = IS_ENABLED(CONFIG_BIGMEM) ? 0 :
+-                                                          32 + PAGE_SHIFT;
++#if defined(CONFIG_BIGMEM)
++    const unsigned int bits = 0;
+ #else
+-    static unsigned int __read_mostly bits;
++    static unsigned int __ro_after_init bits;
+ 
+     if ( unlikely(!bits) )
+-         bits = _domain_struct_bits();
++         /*
++          * Get the width for the next pfn, and unconditionally subtract one
++          * from it to ensure the used width will not allocate past the PDX
++          * field limit.
++          */
++         bits = flsl(pdx_to_paddr(1UL <<
++                                  (sizeof(frame_table->v.inuse._domain) * 8)))
++                - 1;
+ #endif
+ 
+-    BUILD_BUG_ON(sizeof(*d) > PAGE_SIZE);
+-    d = alloc_xenheap_pages(0, MEMF_bits(bits));
+-    if ( d != NULL )
+-        clear_page(d);
+-    return d;
+-}
+-
+-void free_domain_struct(struct domain *d)
+-{
+-    free_xenheap_page(d);
+-}
+-
+-struct vcpu *alloc_vcpu_struct(const struct domain *d)
+-{
+-    struct vcpu *v;
+-    /*
+-     * This structure contains embedded PAE PDPTEs, used when an HVM guest
+-     * runs on shadow pagetables outside of 64-bit mode. In this case the CPU
+-     * may require that the shadow CR3 points below 4GB, and hence the whole
+-     * structure must satisfy this restriction. Thus we specify MEMF_bits(32).
+-     */
+-    unsigned int memflags =
+-        (is_hvm_domain(d) && paging_mode_shadow(d)) ? MEMF_bits(32) : 0;
+-
+-    BUILD_BUG_ON(sizeof(*v) > PAGE_SIZE);
+-    v = alloc_xenheap_pages(0, memflags);
+-    if ( v != NULL )
+-        clear_page(v);
+-    return v;
+-}
+-
+-void free_vcpu_struct(struct vcpu *v)
+-{
+-    free_xenheap_page(v);
++    return MEMF_bits(bits);
+ }
+ 
+ /* Initialise various registers to their architectural INIT/RESET state. */
+ void arch_vcpu_regs_init(struct vcpu *v)
+ {
+     memset(&v->arch.user_regs, 0, sizeof(v->arch.user_regs));
+@@ -581,21 +533,26 @@ int arch_vcpu_create(struct vcpu *v)
+         return rc;
+ 
+     spin_lock_init(&v->arch.vpmu.vpmu_lock);
+ 
+     if ( is_hvm_domain(d) )
+         rc = hvm_vcpu_initialise(v);
+-    else if ( !is_idle_domain(d) )
+-        rc = pv_vcpu_initialise(v);
+-    else
++    else if ( is_idle_domain(d) )
+     {
+         /* Idle domain */
+         v->arch.cr3 = __pa(idle_pg_table);
+         rc = 0;
+         v->arch.msrs = ZERO_BLOCK_PTR; /* Catch stray misuses */
+     }
++    else if ( IS_ENABLED(CONFIG_PV) )
++        rc = pv_vcpu_initialise(v);
++    else
++    {
++        ASSERT_UNREACHABLE();
++        rc = -EOPNOTSUPP;
++    }
+ 
+     if ( rc )
+         goto fail;
+ 
+     if ( !is_idle_domain(v->domain) )
+     {
+@@ -624,23 +581,25 @@ void arch_vcpu_destroy(struct vcpu *v)
+ 
+     xfree(v->arch.msrs);
+     v->arch.msrs = NULL;
+ 
+     if ( is_hvm_vcpu(v) )
+         hvm_vcpu_destroy(v);
+-    else
++    else if ( IS_ENABLED(CONFIG_PV) )
+         pv_vcpu_destroy(v);
++    else
++        ASSERT_UNREACHABLE();
+ }
+ 
+ int arch_sanitise_domain_config(struct xen_domctl_createdomain *config)
+ {
+     bool hvm = config->flags & XEN_DOMCTL_CDF_hvm;
+     bool hap = config->flags & XEN_DOMCTL_CDF_hap;
+     bool nested_virt = config->flags & XEN_DOMCTL_CDF_nested_virt;
+     unsigned int max_vcpus;
+-    unsigned int altp2m_mode = MASK_EXTR(config->altp2m_opts,
++    unsigned int altp2m_mode = MASK_EXTR(config->altp2m.opts,
+                                          XEN_DOMCTL_ALTP2M_mode_mask);
+ 
+     if ( hvm ? !hvm_enabled : !IS_ENABLED(CONFIG_PV) )
+     {
+         dprintk(XENLOG_INFO, "%s support not available\n", hvm ? "HVM" : "PV");
+         return -EINVAL;
+@@ -665,12 +624,18 @@ int arch_sanitise_domain_config(struct xen_domctl_createdomain *config)
+     if ( hap && !hvm_hap_supported() )
+     {
+         dprintk(XENLOG_INFO, "HAP requested but not available\n");
+         return -EINVAL;
+     }
+ 
++    if ( hvm && !hap && !IS_ENABLED(CONFIG_SHADOW_PAGING) )
++    {
++        dprintk(XENLOG_INFO, "Shadow paging requested but not available\n");
++        return -EINVAL;
++    }
++
+     if ( !hvm )
+         /*
+          * It is only meaningful for XEN_DOMCTL_CDF_oos_off to be clear
+          * for HVM guests.
+          */
+         config->flags |= XEN_DOMCTL_CDF_oos_off;
+@@ -707,68 +672,156 @@ int arch_sanitise_domain_config(struct xen_domctl_createdomain *config)
+         {
+             dprintk(XENLOG_INFO, "Unsupported vmtrace size: %#x\n", size);
+             return -EINVAL;
+         }
+     }
+ 
++    if ( config->flags & XEN_DOMCTL_CDF_trap_unmapped_accesses )
++    {
++        dprintk(XENLOG_INFO, "Unsupported trap_unmapped_accesses flag %#x\n",
++                config->flags);
++        return -EINVAL;
++    }
++
+     if ( config->arch.misc_flags & ~XEN_X86_MSR_RELAXED )
+     {
+         dprintk(XENLOG_INFO, "Invalid arch misc flags %#x\n",
+                 config->arch.misc_flags);
+         return -EINVAL;
+     }
+ 
+-    if ( config->altp2m_opts & ~XEN_DOMCTL_ALTP2M_mode_mask )
++    if ( config->altp2m.opts & ~XEN_DOMCTL_ALTP2M_mode_mask )
+     {
+         dprintk(XENLOG_INFO, "Invalid altp2m options selected: %#x\n",
+                 config->flags);
+         return -EINVAL;
+     }
+ 
+-    if ( altp2m_mode && nested_virt )
++    if ( altp2m_mode )
+     {
+-        dprintk(XENLOG_INFO,
+-                "Nested virt and altp2m are not supported together\n");
+-        return -EINVAL;
+-    }
++        if ( !hvm_altp2m_supported() )
++        {
++            dprintk(XENLOG_INFO, "altp2m is not supported\n");
++            return -EINVAL;
++        }
+ 
+-    if ( altp2m_mode && !hap )
++        if ( !hap )
++        {
++            dprintk(XENLOG_INFO, "altp2m is only supported with HAP\n");
++            return -EINVAL;
++        }
++
++        if ( nested_virt )
++        {
++            dprintk(XENLOG_INFO,
++                    "Nested virt and altp2m are not supported together\n");
++            return -EINVAL;
++        }
++
++        if ( !config->altp2m.nr )
++        {
++            dprintk(XENLOG_INFO,
++                    "altp2m must be requested with altp2m.nr > 0\n");
++            return -EINVAL;
++        }
++
++        if ( config->altp2m.nr > MAX_NR_ALTP2M )
++        {
++            dprintk(XENLOG_INFO, "altp2m.nr must be <= %lu\n", MAX_NR_ALTP2M);
++            return -EINVAL;
++        }
++    }
++    else if ( config->altp2m.nr )
+     {
+-        dprintk(XENLOG_INFO, "altp2m is only supported with HAP\n");
++        dprintk(XENLOG_INFO, "altp2m.nr must be zero when altp2m is off\n");
+         return -EINVAL;
+     }
+ 
+     return 0;
+ }
+ 
++/*
++ * Verify that the domain's emulation flags resolve to a supported configuration.
++ *
++ * This ensures we only allow a known, safe subset of emulation combinations
++ * (for both functionality and security). Arbitrary mixes are likely to cause
++ * errors (e.g. null pointer dereferences).
++ *
++ * NB: use the internal X86_EMU_XXX symbols, not the public XEN_X86_EMU_XXX
++ * symbols, to take build-time config options (e.g. CONFIG_HVM) into account
++ * for short-circuited emulations.
++ */
+ static bool emulation_flags_ok(const struct domain *d, uint32_t emflags)
+ {
++    enum {
++        CAP_PV          = BIT(0, U),
++        CAP_HVM         = BIT(1, U),
++        CAP_HWDOM       = BIT(2, U),
++        CAP_DOMU        = BIT(3, U),
++    };
++    static const struct {
++        unsigned int caps;
++        uint32_t min;
++        uint32_t opt;
++    } configs[] = {
++#ifdef CONFIG_PV
++        /* PV dom0 and domU */
++        {
++            .caps   = CAP_PV | CAP_HWDOM | CAP_DOMU,
++            .opt    = X86_EMU_PIT,
++        },
++#endif /* #ifdef CONFIG_PV */
++
++#ifdef CONFIG_HVM
++        /* PVH dom0 */
++        {
++            .caps   = CAP_HVM | CAP_HWDOM,
++            .min    = X86_EMU_LAPIC | X86_EMU_IOAPIC | X86_EMU_VPCI,
++        },
++
++        /* PVH domU */
++        {
++            .caps   = CAP_HVM | CAP_DOMU,
++            .min    = X86_EMU_LAPIC,
++        },
++
++        /* HVM domU */
++        {
++            .caps   = CAP_HVM | CAP_DOMU,
++            .min    = X86_EMU_ALL & ~(X86_EMU_VPCI | X86_EMU_USE_PIRQ),
++            /* HVM PIRQ feature is user-selectable. */
++            .opt    = X86_EMU_USE_PIRQ,
++        },
++#endif /* #ifdef CONFIG_HVM */
++    };
++    unsigned int i;
++    unsigned int caps = (is_pv_domain(d) ? CAP_PV : CAP_HVM) |
++                        (is_hardware_domain(d) ? CAP_HWDOM : CAP_DOMU);
++
+ #ifdef CONFIG_HVM
+     /* This doesn't catch !CONFIG_HVM case but it is better than nothing */
+     BUILD_BUG_ON(X86_EMU_ALL != XEN_X86_EMU_ALL);
+ #endif
+ 
+-    if ( is_hvm_domain(d) )
+-    {
+-        if ( is_hardware_domain(d) &&
+-             emflags != (X86_EMU_VPCI | X86_EMU_LAPIC | X86_EMU_IOAPIC) )
+-            return false;
+-        if ( !is_hardware_domain(d) &&
+-             /* HVM PIRQ feature is user-selectable. */
+-             (emflags & ~X86_EMU_USE_PIRQ) !=
+-             (X86_EMU_ALL & ~(X86_EMU_VPCI | X86_EMU_USE_PIRQ)) &&
+-             emflags != X86_EMU_LAPIC )
+-            return false;
+-    }
+-    else if ( emflags != 0 && emflags != X86_EMU_PIT )
+-    {
+-        /* PV or classic PVH. */
+-        return false;
+-    }
++    for ( i = 0; i < ARRAY_SIZE(configs); i++ )
++        if ( (caps & configs[i].caps) == caps &&
++             (emflags & ~configs[i].opt) == configs[i].min )
++            return true;
+ 
+-    return true;
++    return false;
++}
++
++void __init arch_init_idle_domain(struct domain *d)
++{
++    static const struct arch_csw idle_csw = {
++        .from = paravirt_ctxt_switch_from,
++        .to   = paravirt_ctxt_switch_to,
++        .tail = idle_loop,
++    };
++
++    d->arch.ctxt_switch = &idle_csw;
+ }
+ 
+ int arch_domain_create(struct domain *d,
+                        struct xen_domctl_createdomain *config,
+                        unsigned int flags)
+ {
+@@ -777,73 +830,52 @@ int arch_domain_create(struct domain *d,
+     int rc;
+ 
+     INIT_PAGE_LIST_HEAD(&d->arch.relmem_list);
+ 
+     spin_lock_init(&d->arch.e820_lock);
+ 
+-    /* Minimal initialisation for the idle domain. */
+-    if ( unlikely(is_idle_domain(d)) )
+-    {
+-        static const struct arch_csw idle_csw = {
+-            .from = paravirt_ctxt_switch_from,
+-            .to   = paravirt_ctxt_switch_to,
+-            .tail = idle_loop,
+-        };
+-
+-        d->arch.ctxt_switch = &idle_csw;
+-
+-        d->arch.cpu_policy = ZERO_BLOCK_PTR; /* Catch stray misuses. */
+-
+-        return 0;
+-    }
+-
+-    if ( !config )
+-    {
+-        /* Only IDLE is allowed with no config. */
+-        ASSERT_UNREACHABLE();
+-        return -EINVAL;
+-    }
+-
+     if ( d->domain_id && cpu_has_amd_erratum(&boot_cpu_data, AMD_ERRATUM_121) )
+     {
+         if ( !opt_allow_unsafe )
+         {
+-            printk(XENLOG_G_ERR "Xen does not allow DomU creation on this CPU"
+-                   " for security reasons.\n");
++            printk(XENLOG_G_ERR
++                   "%pd: will not create domU on this CPU for security reasons\n",
++                   d);
+             return -EPERM;
+         }
+         printk(XENLOG_G_WARNING
+-               "Dom%d may compromise security on this CPU.\n",
+-               d->domain_id);
++               "%pd: may compromise security on this CPU\n",
++               d);
+     }
+ 
+     emflags = config->arch.emulation_flags;
+ 
+     if ( is_hardware_domain(d) && is_pv_domain(d) )
+         emflags |= XEN_X86_EMU_PIT;
+ 
+     if ( emflags & ~XEN_X86_EMU_ALL )
+     {
+-        printk(XENLOG_G_ERR "d%d: Invalid emulation bitmap: %#x\n",
+-               d->domain_id, emflags);
++        printk(XENLOG_G_ERR
++               "%pd: invalid emulation bitmap: %#x\n",
++               d, emflags);
+         return -EINVAL;
+     }
+ 
+     if ( !emulation_flags_ok(d, emflags) )
+     {
+-        printk(XENLOG_G_ERR "d%d: Xen does not allow %s domain creation "
+-               "with the current selection of emulators: %#x\n",
+-               d->domain_id, is_hvm_domain(d) ? "HVM" : "PV", emflags);
++        printk(XENLOG_G_ERR
++               "%pd: will not create %s %sdomain with emulators: %#x\n",
++               d,
++               is_hvm_domain(d) ? "HVM" : "PV",
++               is_hardware_domain(d) ? "hardware " : "",
++               emflags);
+         return -EOPNOTSUPP;
+     }
+     d->arch.emulation_flags = emflags;
+ 
+-#ifdef CONFIG_PV32
+-    HYPERVISOR_COMPAT_VIRT_START(d) =
+-        is_pv_domain(d) ? __HYPERVISOR_COMPAT_VIRT_START : ~0u;
+-#endif
++    spec_ctrl_init_domain(d);
+ 
+     if ( (rc = paging_domain_init(d)) != 0 )
+         goto fail;
+     paging_initialised = true;
+ 
+     if ( (rc = init_domain_cpu_policy(d)) )
+@@ -901,14 +933,12 @@ int arch_domain_create(struct domain *d,
+     d->arch.x87_fip_width = cpu_has_fpu_sel ? 0 : 8;
+ 
+     domain_cpu_policy_changed(d);
+ 
+     d->arch.msr_relaxed = config->arch.misc_flags & XEN_X86_MSR_RELAXED;
+ 
+-    spec_ctrl_init_domain(d);
+-
+     return 0;
+ 
+  fail:
+     d->is_dying = DOMDYING_dead;
+     psr_domain_free(d);
+     iommu_domain_destroy(d);
+@@ -966,12 +996,13 @@ void arch_domain_pause(struct domain *d)
+ void arch_domain_unpause(struct domain *d)
+ {
+     if ( is_viridian_domain(d) )
+         viridian_time_domain_thaw(d);
+ }
+ 
++#ifdef CONFIG_HAS_SOFT_RESET
+ int arch_domain_soft_reset(struct domain *d)
+ {
+     struct page_info *page = virt_to_page(d->shared_info), *new_page;
+     int ret = 0;
+     struct domain *owner;
+     struct vcpu *v;
+@@ -1067,12 +1098,13 @@ int arch_domain_soft_reset(struct domain *d)
+     put_gfn(d, gfn_x(gfn));
+  exit_put_page:
+     put_page(page);
+ 
+     return ret;
+ }
++#endif /* CONFIG_HAS_SOFT_RESET */
+ 
+ void arch_domain_creation_finished(struct domain *d)
+ {
+     if ( is_hvm_domain(d) )
+         hvm_domain_creation_finished(d);
+ }
+@@ -1158,24 +1190,44 @@ int arch_set_info_guest(
+                     return -EINVAL;
+                 fixup_guest_code_selector(d, c.nat->trap_ctxt[i].cs);
+             }
+ 
+             if ( !__addr_ok(c.nat->ldt_base) )
+                 return -EINVAL;
++
++            /*
++             * IRET in Long Mode discards EFLAGS.VM, but in FRED mode ERET
++             * cares that it is zero.
++             *
++             * Guests can't see FRED, so emulate IRET behaviour.
++             */
++            c.nat->user_regs.rflags &= ~X86_EFLAGS_VM;
+         }
+ #ifdef CONFIG_COMPAT
+         else
+         {
+             fixup_guest_stack_selector(d, c.cmp->user_regs.ss);
+             fixup_guest_stack_selector(d, c.cmp->kernel_ss);
+             fixup_guest_code_selector(d, c.cmp->user_regs.cs);
+             fixup_guest_code_selector(d, c.cmp->event_callback_cs);
+             fixup_guest_code_selector(d, c.cmp->failsafe_callback_cs);
+ 
+             for ( i = 0; i < ARRAY_SIZE(c.cmp->trap_ctxt); i++ )
+                 fixup_guest_code_selector(d, c.cmp->trap_ctxt[i].cs);
++
++            /*
++             * Under 32bit Xen, PV guests could really use vm86 mode.  Under
++             * 64bit Xen, vm86 mode can't be entered even by PV32 guests.
++             *
++             * For backwards compatibility, compat HYPERCALL_iret will arrange
++             * to deliver #GP at the target of the IRET rather than to fail
++             * the IRET itself, but we can't arrange for the same behaviour
++             * here.  Reject the hypercall as the next best option.
++             */
++            if ( c.cmp->user_regs.eflags & X86_EFLAGS_VM )
++                return -EINVAL;
+         }
+ #endif
+ 
+         /* LDT safety checks. */
+         if ( ((c(ldt_base) & (PAGE_SIZE - 1)) != 0) ||
+              (c(ldt_ents) > 8192) )
+@@ -1191,27 +1243,70 @@ int arch_set_info_guest(
+           * update_cr3(), sh_update_cr3(), sh_walk_guest_tables(), and
+           * shadow_one_bit_disable() for why that is.
+           */
+          is_pv_64bit_domain(d) )
+         v->arch.flags &= ~TF_kernel_mode;
+ 
+-    vcpu_setup_fpu(v, v->arch.xsave_area,
+-                   flags & VGCF_I387_VALID ? &c.nat->fpu_ctxt : NULL,
+-                   FCW_DEFAULT);
++    if ( flags & VGCF_i387_valid )
++        vcpu_setup_fpu(v, &c.nat->fpu_ctxt);
++    else
++        vcpu_reset_fpu(v);
++
++    memset(&v->arch.user_regs, 0, sizeof(v->arch.user_regs));
+ 
+     if ( !compat )
+     {
+-        memcpy(&v->arch.user_regs, &c.nat->user_regs, sizeof(c.nat->user_regs));
++        v->arch.user_regs.r15               = c.nat->user_regs.r15;
++        v->arch.user_regs.r14               = c.nat->user_regs.r14;
++        v->arch.user_regs.r13               = c.nat->user_regs.r13;
++        v->arch.user_regs.r12               = c.nat->user_regs.r12;
++        v->arch.user_regs.r11               = c.nat->user_regs.r11;
++        v->arch.user_regs.r10               = c.nat->user_regs.r10;
++        v->arch.user_regs.r9                = c.nat->user_regs.r9;
++        v->arch.user_regs.r8                = c.nat->user_regs.r8;
++        v->arch.user_regs.rbx               = c.nat->user_regs.rbx;
++        v->arch.user_regs.rcx               = c.nat->user_regs.rcx;
++        v->arch.user_regs.rdx               = c.nat->user_regs.rdx;
++        v->arch.user_regs.rsi               = c.nat->user_regs.rsi;
++        v->arch.user_regs.rdi               = c.nat->user_regs.rdi;
++        v->arch.user_regs.rbp               = c.nat->user_regs.rbp;
++        v->arch.user_regs.rax               = c.nat->user_regs.rax;
++        v->arch.user_regs.rip               = c.nat->user_regs.rip;
++        v->arch.user_regs.cs                = c.nat->user_regs.cs;
++        v->arch.user_regs.rflags            = (c.nat->user_regs.rflags & X86_EFLAGS_ALL) | X86_EFLAGS_MBS;
++        v->arch.user_regs.rsp               = c.nat->user_regs.rsp;
++        v->arch.user_regs.ss                = c.nat->user_regs.ss;
++        v->arch.pv.es                       = c.nat->user_regs.es;
++        v->arch.pv.ds                       = c.nat->user_regs.ds;
++        v->arch.pv.fs                       = c.nat->user_regs.fs;
++        v->arch.pv.gs                       = c.nat->user_regs.gs;
++
+         if ( is_pv_domain(d) )
+             memcpy(v->arch.pv.trap_ctxt, c.nat->trap_ctxt,
+                    sizeof(c.nat->trap_ctxt));
+     }
+ #ifdef CONFIG_COMPAT
+     else
+     {
+-        XLAT_cpu_user_regs(&v->arch.user_regs, &c.cmp->user_regs);
++        v->arch.user_regs.ebx               = c.cmp->user_regs.ebx;
++        v->arch.user_regs.ecx               = c.cmp->user_regs.ecx;
++        v->arch.user_regs.edx               = c.cmp->user_regs.edx;
++        v->arch.user_regs.esi               = c.cmp->user_regs.esi;
++        v->arch.user_regs.edi               = c.cmp->user_regs.edi;
++        v->arch.user_regs.ebp               = c.cmp->user_regs.ebp;
++        v->arch.user_regs.eax               = c.cmp->user_regs.eax;
++        v->arch.user_regs.eip               = c.cmp->user_regs.eip;
++        v->arch.user_regs.cs                = c.cmp->user_regs.cs;
++        v->arch.user_regs.eflags            = (c.cmp->user_regs.eflags & X86_EFLAGS_ALL) | X86_EFLAGS_MBS;
++        v->arch.user_regs.esp               = c.cmp->user_regs.esp;
++        v->arch.user_regs.ss                = c.cmp->user_regs.ss;
++        v->arch.pv.es                       = c.cmp->user_regs.es;
++        v->arch.pv.ds                       = c.cmp->user_regs.ds;
++        v->arch.pv.fs                       = c.cmp->user_regs.fs;
++        v->arch.pv.gs                       = c.cmp->user_regs.gs;
++
+         if ( is_pv_domain(d) )
+         {
+             for ( i = 0; i < ARRAY_SIZE(c.cmp->trap_ctxt); ++i )
+                 XLAT_trap_info(v->arch.pv.trap_ctxt + i,
+                                c.cmp->trap_ctxt + i);
+         }
+@@ -1425,12 +1520,13 @@ int arch_set_info_guest(
+                                            !compat ? PGT_root_page_table
+                                                    : PGT_l3_page_table);
+         switch ( rc )
+         {
+         case -EINTR:
+             rc = -ERESTART;
++            fallthrough;
+         case -ERESTART:
+             break;
+         case 0:
+             if ( !compat && !VM_ASSIST(d, m2p_strict) )
+                 fill_ro_mpt(cr3_mfn);
+             break;
+@@ -1692,77 +1788,78 @@ long do_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+  * However, it is not an issue in practice.  NUL segments are unusable for
+  * 32bit guests (so any stale base won't be used), and we unconditionally
+  * write the full FS/GS bases for 64bit guests.
+  */
+ static void load_segments(struct vcpu *n)
+ {
+-    struct cpu_user_regs *uregs = &n->arch.user_regs;
+     unsigned long gsb = 0, gss = 0;
+     bool compat = is_pv_32bit_vcpu(n);
+     bool all_segs_okay = true, fs_gs_done = false;
+ 
+     /*
+      * Attempt to load @seg with selector @val.  On error, clear
+      * @all_segs_okay in function scope, and load NUL into @sel.
+      */
+ #define TRY_LOAD_SEG(seg, val)                          \
+-    asm volatile ( "1: mov %k[_val], %%" #seg "\n\t"    \
+-                   "2:\n\t"                             \
+-                   ".section .fixup, \"ax\"\n\t"        \
+-                   "3: xor %k[ok], %k[ok]\n\t"          \
+-                   "   mov %k[ok], %%" #seg "\n\t"      \
+-                   "   jmp 2b\n\t"                      \
+-                   ".previous\n\t"                      \
+-                   _ASM_EXTABLE(1b, 3b)                 \
+-                   : [ok] "+r" (all_segs_okay)          \
+-                   : [_val] "rm" (val) )
++    asm_inline volatile (                               \
++        "1: mov %k[_val], %%" #seg "\n\t"               \
++        "2:\n\t"                                        \
++        ".section .fixup, \"ax\"\n\t"                   \
++        "3: xor %k[ok], %k[ok]\n\t"                     \
++        "   mov %k[ok], %%" #seg "\n\t"                 \
++        "   jmp 2b\n\t"                                 \
++        ".previous\n\t"                                 \
++        _ASM_EXTABLE(1b, 3b)                            \
++        : [ok] "+r" (all_segs_okay)                     \
++        : [_val] "rm" (val) )
+ 
+     if ( !compat )
+     {
+         gsb = n->arch.pv.gs_base_kernel;
+         gss = n->arch.pv.gs_base_user;
+ 
+         /*
+          * Figure out which way around gsb/gss want to be.  gsb needs to be
+-         * the active context, and gss needs to be the inactive context.
++         * the active context, and gss needs to be the inactive context,
++         * unless we're in FRED mode where they're reversed.
+          */
+-        if ( !(n->arch.flags & TF_kernel_mode) )
++        if ( !(n->arch.flags & TF_kernel_mode) ^ opt_fred )
+             SWAP(gsb, gss);
+ 
+-#ifdef CONFIG_HVM
+-        if ( cpu_has_svm && (uregs->fs | uregs->gs) <= 3 )
++        if ( using_svm() && (n->arch.pv.fs | n->arch.pv.gs) <= 3 )
+             fs_gs_done = svm_load_segs(n->arch.pv.ldt_ents, LDT_VIRT_START(n),
+                                        n->arch.pv.fs_base, gsb, gss);
+-#endif
+     }
+ 
+     if ( !fs_gs_done )
+     {
+         load_LDT(n);
+ 
+-        TRY_LOAD_SEG(fs, uregs->fs);
+-        TRY_LOAD_SEG(gs, uregs->gs);
++        TRY_LOAD_SEG(fs, n->arch.pv.fs);
++        TRY_LOAD_SEG(gs, n->arch.pv.gs);
+     }
+ 
+-    TRY_LOAD_SEG(ds, uregs->ds);
+-    TRY_LOAD_SEG(es, uregs->es);
++    TRY_LOAD_SEG(ds, n->arch.pv.ds);
++    TRY_LOAD_SEG(es, n->arch.pv.es);
+ 
+     if ( !fs_gs_done && !compat )
+     {
+-        if ( read_cr4() & X86_CR4_FSGSBASE )
++        unsigned long cr4 = read_cr4();
++
++        if ( !(cr4 & X86_CR4_FRED) && (cr4 & X86_CR4_FSGSBASE) )
+         {
+             __wrgsbase(gss);
+             __wrfsbase(n->arch.pv.fs_base);
+             asm volatile ( "swapgs" );
+             __wrgsbase(gsb);
+         }
+         else
+         {
+-            wrmsrl(MSR_FS_BASE, n->arch.pv.fs_base);
+-            wrmsrl(MSR_GS_BASE, gsb);
+-            wrmsrl(MSR_SHADOW_GS_BASE, gss);
++            wrmsrns(MSR_FS_BASE, n->arch.pv.fs_base);
++            wrmsrns(MSR_GS_BASE, gsb);
++            wrmsrns(MSR_SHADOW_GS_BASE, gss);
+         }
+     }
+ 
+     if ( unlikely(!all_segs_okay) )
+     {
+         struct pv_vcpu *pv = &n->arch.pv;
+@@ -1794,19 +1891,19 @@ static void load_segments(struct vcpu *n)
+                 ret  = put_guest(regs->ss,  esp - 1);
+                 ret |= put_guest(regs->esp, esp - 2);
+                 esp -= 2;
+             }
+ 
+             if ( ret |
+-                 put_guest(rflags,      esp - 1) |
+-                 put_guest(cs_and_mask, esp - 2) |
+-                 put_guest(regs->eip,   esp - 3) |
+-                 put_guest(uregs->gs,   esp - 4) |
+-                 put_guest(uregs->fs,   esp - 5) |
+-                 put_guest(uregs->es,   esp - 6) |
+-                 put_guest(uregs->ds,   esp - 7) )
++                 put_guest(rflags,        esp - 1) |
++                 put_guest(cs_and_mask,   esp - 2) |
++                 put_guest(regs->eip,     esp - 3) |
++                 put_guest(n->arch.pv.gs, esp - 4) |
++                 put_guest(n->arch.pv.fs, esp - 5) |
++                 put_guest(n->arch.pv.es, esp - 6) |
++                 put_guest(n->arch.pv.ds, esp - 7) )
+                 domain_crash(n->domain,
+                              "Error creating compat failsafe callback frame\n");
+ 
+             if ( n->arch.pv.vgc_flags & VGCF_failsafe_disables_events )
+                 vcpu_info(n, evtchn_upcall_mask) = 1;
+ 
+@@ -1826,23 +1923,23 @@ static void load_segments(struct vcpu *n)
+             regs->cs &= ~3;
+ 
+         /* CS longword also contains full evtchn_upcall_mask. */
+         cs_and_mask = (unsigned long)regs->cs |
+             ((unsigned long)vcpu_info(n, evtchn_upcall_mask) << 32);
+ 
+-        if ( put_guest(regs->ss,    rsp -  1) |
+-             put_guest(regs->rsp,   rsp -  2) |
+-             put_guest(rflags,      rsp -  3) |
+-             put_guest(cs_and_mask, rsp -  4) |
+-             put_guest(regs->rip,   rsp -  5) |
+-             put_guest(uregs->gs,   rsp -  6) |
+-             put_guest(uregs->fs,   rsp -  7) |
+-             put_guest(uregs->es,   rsp -  8) |
+-             put_guest(uregs->ds,   rsp -  9) |
+-             put_guest(regs->r11,   rsp - 10) |
+-             put_guest(regs->rcx,   rsp - 11) )
++        if ( put_guest(regs->ss,      rsp -  1) |
++             put_guest(regs->rsp,     rsp -  2) |
++             put_guest(rflags,        rsp -  3) |
++             put_guest(cs_and_mask,   rsp -  4) |
++             put_guest(regs->rip,     rsp -  5) |
++             put_guest(n->arch.pv.gs, rsp -  6) |
++             put_guest(n->arch.pv.fs, rsp -  7) |
++             put_guest(n->arch.pv.es, rsp -  8) |
++             put_guest(n->arch.pv.ds, rsp -  9) |
++             put_guest(regs->r11,     rsp - 10) |
++             put_guest(regs->rcx,     rsp - 11) )
+             domain_crash(n->domain,
+                          "Error creating failsafe callback frame\n");
+ 
+         if ( n->arch.pv.vgc_flags & VGCF_failsafe_disables_events )
+             vcpu_info(n, evtchn_upcall_mask) = 1;
+ 
+@@ -1862,32 +1959,36 @@ static void load_segments(struct vcpu *n)
+  * changes to bases can also be made with the WR{FS,GS}BASE instructions, when
+  * enabled.
+  *
+  * Guests however cannot use SWAPGS, so there is no mechanism to modify the
+  * inactive GS base behind Xen's back.  Therefore, Xen's copy of the inactive
+  * GS base is still accurate, and doesn't need reading back from hardware.
++ *
++ * Under FRED, hardware automatically swaps GS for us, so SHADOW_GS is the
++ * active GS from the guest's point of view.
+  */
+ static void save_segments(struct vcpu *v)
+ {
+-    struct cpu_user_regs *regs = &v->arch.user_regs;
+-
+-    read_sregs(regs);
++    asm ( "mov %%ds, %0" : "=m" (v->arch.pv.ds) );
++    asm ( "mov %%es, %0" : "=m" (v->arch.pv.es) );
++    asm ( "mov %%fs, %0" : "=m" (v->arch.pv.fs) );
++    asm ( "mov %%gs, %0" : "=m" (v->arch.pv.gs) );
+ 
+     if ( !is_pv_32bit_vcpu(v) )
+     {
+         unsigned long fs_base, gs_base;
+ 
+         if ( read_cr4() & X86_CR4_FSGSBASE )
+         {
+             fs_base = __rdfsbase();
+-            gs_base = __rdgsbase();
++            gs_base = opt_fred ? rdmsr(MSR_SHADOW_GS_BASE) : __rdgsbase();
+         }
+         else
+         {
+-            rdmsrl(MSR_FS_BASE, fs_base);
+-            rdmsrl(MSR_GS_BASE, gs_base);
++            fs_base = rdmsr(MSR_FS_BASE);
++            gs_base = opt_fred ? rdmsr(MSR_SHADOW_GS_BASE) : rdmsr(MSR_GS_BASE);
+         }
+ 
+         v->arch.pv.fs_base = fs_base;
+         if ( v->arch.flags & TF_kernel_mode )
+             v->arch.pv.gs_base_kernel = gs_base;
+         else
+@@ -1959,12 +2060,14 @@ static always_inline bool need_full_gdt(const struct domain *d)
+ {
+     return is_pv_domain(d) && !is_idle_domain(d);
+ }
+ 
+ static void update_xen_slot_in_full_gdt(const struct vcpu *v, unsigned int cpu)
+ {
++    ASSERT(per_cpu(gdt_l1e, cpu).l1); /* Confirm these have been cached. */
++
+     l1e_write(pv_gdt_ptes(v) + FIRST_RESERVED_GDT_PAGE,
+               !is_pv_32bit_vcpu(v) ? per_cpu(gdt_l1e, cpu)
+                                    : per_cpu(compat_gdt_l1e, cpu));
+ }
+ 
+ static void load_full_gdt(const struct vcpu *v, unsigned int cpu)
+@@ -2027,13 +2130,13 @@ static void __context_switch(void)
+             if ( !set_xcr0(n->arch.xcr0 ?: XSTATE_FP_SSE) )
+                 BUG();
+ 
+             if ( cpu_has_xsaves && is_hvm_vcpu(n) )
+                 set_msr_xss(n->arch.msrs->xss.raw);
+         }
+-        vcpu_restore_fpu_nonlazy(n, false);
++        vcpu_restore_fpu(n);
+         nd->arch.ctxt_switch->to(n);
+     }
+ 
+     psr_ctxt_switch_to(nd);
+ 
+     if ( need_full_gdt(nd) )
+@@ -2042,15 +2145,15 @@ static void __context_switch(void)
+     if ( per_cpu(full_gdt_loaded, cpu) &&
+          ((p->vcpu_id != n->vcpu_id) || !need_full_gdt(nd)) )
+         load_default_gdt(cpu);
+ 
+     write_ptbase(n);
+ 
+-#if defined(CONFIG_PV) && defined(CONFIG_HVM)
++#ifdef CONFIG_PV
+     /* Prefetch the VMCB if we expect to use it later in the context switch */
+-    if ( cpu_has_svm && is_pv_64bit_domain(nd) && !is_idle_domain(nd) )
++    if ( using_svm() && is_pv_64bit_domain(nd) && !is_idle_domain(nd) )
+         svm_load_segs_prefetch();
+ #endif
+ 
+     if ( need_full_gdt(nd) && !per_cpu(full_gdt_loaded, cpu) )
+         load_full_gdt(n, cpu);
+ 
+diff --git a/xen/arch/x86/domctl.c b/xen/arch/x86/domctl.c
+index 0dc36be2ff..3ea4c650ee 100644
+--- a/xen/arch/x86/domctl.c
++++ b/xen/arch/x86/domctl.c
+@@ -1,44 +1,48 @@
+ /******************************************************************************
+  * Arch-specific domctl.c
+  *
+  * Copyright (c) 2002-2006, K A Fraser
+  */
+ 
+-#include <xen/types.h>
+-#include <xen/lib.h>
+-#include <xen/mm.h>
+-#include <xen/guest_access.h>
+ #include <xen/compat.h>
+-#include <xen/pci.h>
+-#include <public/domctl.h>
+-#include <xen/sched.h>
++#include <xen/console.h>
+ #include <xen/domain.h>
+-#include <xen/event.h>
+ #include <xen/domain_page.h>
+-#include <asm/msr.h>
+-#include <xen/trace.h>
+-#include <xen/console.h>
++#include <xen/event.h>
++#include <xen/guest_access.h>
++#include <xen/hypercall.h>
+ #include <xen/iocap.h>
++#include <xen/iommu.h>
++#include <xen/lib.h>
++#include <xen/mm.h>
+ #include <xen/paging.h>
++#include <xen/pci.h>
++#include <xen/sched.h>
++#include <xen/trace.h>
++#include <xen/types.h>
++#include <xen/vm_event.h>
+ 
++#include <asm/acpi.h>
++#include <asm/cpu-policy.h>
+ #include <asm/gdbsx.h>
+-#include <asm/irq.h>
++#include <asm/guest-msr.h>
+ #include <asm/hvm/emulate.h>
+ #include <asm/hvm/hvm.h>
++#include <asm/io_apic.h>
++#include <asm/irq.h>
++#include <asm/mem_sharing.h>
++#include <asm/msr.h>
+ #include <asm/processor.h>
+-#include <asm/acpi.h> /* for hvm_acpi_power_button */
+-#include <xen/hypercall.h> /* for arch_do_domctl */
++#include <asm/psr.h>
++#include <asm/xstate.h>
++
+ #include <xsm/xsm.h>
+-#include <xen/iommu.h>
+-#include <xen/vm_event.h>
++
++#include <public/domctl.h>
+ #include <public/vm_event.h>
+-#include <asm/mem_sharing.h>
+-#include <asm/xstate.h>
+-#include <asm/psr.h>
+-#include <asm/cpu-policy.h>
+ 
+ static int update_domain_cpu_policy(struct domain *d,
+                                     xen_domctl_cpu_policy_t *xdpc)
+ {
+     struct cpu_policy *new;
+     const struct cpu_policy *sys = is_pv_domain(d)
+@@ -147,12 +151,13 @@ void arch_get_domain_info(const struct domain *d,
+     info->gpaddr_bits = hap_paddr_bits;
+ }
+ 
+ static int do_vmtrace_op(struct domain *d, struct xen_domctl_vmtrace_op *op,
+                          XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ {
++#ifdef CONFIG_VMTRACE
+     struct vcpu *v;
+     int rc;
+ 
+     if ( !d->vmtrace_size || d == current->domain /* No vcpu_pause() */ )
+         return -EINVAL;
+ 
+@@ -191,12 +196,15 @@ static int do_vmtrace_op(struct domain *d, struct xen_domctl_vmtrace_op *op,
+         rc = -EOPNOTSUPP;
+         break;
+     }
+     vcpu_unpause(v);
+ 
+     return rc;
++#else
++    return -EOPNOTSUPP;
++#endif
+ }
+ 
+ #define MAX_IOPORTS 0x10000
+ 
+ long arch_do_domctl(
+     struct xen_domctl *domctl, struct domain *d,
+@@ -209,12 +217,16 @@ long arch_do_domctl(
+     unsigned long i;
+ 
+     switch ( domctl->cmd )
+     {
+ 
+     case XEN_DOMCTL_shadow_op:
++        ret = -EOPNOTSUPP;
++        if ( !IS_ENABLED(CONFIG_PAGING) )
++            break;
++
+         ret = paging_domctl(d, &domctl->u.shadow_op, u_domctl, 0);
+         if ( ret == -ERESTART )
+             return hypercall_create_continuation(
+                        __HYPERVISOR_paging_domctl_cont, "h", u_domctl);
+         copyback = true;
+         break;
+@@ -243,20 +255,89 @@ long arch_do_domctl(
+             ret = ioports_deny_access(d, fp, fp + np - 1);
+ 
+         iocaps_double_unlock(d, true);
+         break;
+     }
+ 
++    case XEN_DOMCTL_irq_permission:
++    {
++        unsigned int pirq = domctl->u.irq_permission.pirq, irq;
++        bool allow = domctl->u.irq_permission.allow_access;
++
++        ret = -EINVAL;
++        if ( pirq >= currd->nr_pirqs )
++            break;
++
++        irq = domain_pirq_to_irq(currd, pirq);
++
++        ret = -EPERM;
++        if ( irq )
++            ret = xsm_irq_permission(XSM_PRIV, d, irq, allow);
++        if ( ret )
++            break;
++
++        iocaps_double_lock(d, true);
++
++        if ( !irq_access_permitted(currd, irq) )
++            ret = -EPERM;
++        else if ( allow )
++            ret = irq_permit_access(d, irq);
++        else
++            ret = irq_deny_access(d, irq);
++
++        iocaps_double_unlock(d, true);
++        break;
++    }
++
++    case XEN_DOMCTL_gsi_permission:
++    {
++        int irq;
++        unsigned int gsi = domctl->u.gsi_permission.gsi;
++        uint32_t flags = domctl->u.gsi_permission.flags;
++
++        /* Check only valid bits are set */
++        ret = -EINVAL;
++        if ( flags & ~XEN_DOMCTL_GSI_ACTION_MASK )
++            break;
++
++        irq = gsi_2_irq(gsi);
++        if ( irq <= 0 )
++        {
++            ret = irq ?: -EACCES;
++            break;
++        }
++
++        ret = xsm_irq_permission(XSM_PRIV, d, irq, flags);
++        if ( ret )
++            break;
++
++        iocaps_double_lock(d, true);
++
++        if ( !irq_access_permitted(currd, irq) )
++            ret = -EPERM;
++        else if ( flags )
++            ret = irq_permit_access(d, irq);
++        else
++            ret = irq_deny_access(d, irq);
++
++        iocaps_double_unlock(d, true);
++        break;
++    }
++
+     case XEN_DOMCTL_getpageframeinfo3:
+     {
+         unsigned int num = domctl->u.getpageframeinfo3.num;
+         unsigned int width = has_32bit_shinfo(currd) ? 4 : 8;
+ 
+         /* Games to allow this code block to handle a compat guest. */
+         void __user *guest_handle = domctl->u.getpageframeinfo3.array.p;
+ 
++        ret = xsm_domctl(XSM_PRIV, d, domctl);
++        if ( ret )
++            break;
++
+         if ( unlikely(num > 1024) ||
+              unlikely(num != domctl->u.getpageframeinfo3.num) )
+         {
+             ret = -E2BIG;
+             break;
+         }
+@@ -523,12 +604,13 @@ long arch_do_domctl(
+                 hvm_acpi_sleep_button(d);
+             }
+             break;
+ 
+         default:
+             ret = -ENOSYS;
++            break;
+         }
+         break;
+     }
+ 
+     case XEN_DOMCTL_bind_pt_irq:
+     {
+@@ -824,17 +906,20 @@ long arch_do_domctl(
+                                domctl->u.tsc_info.gtsc_khz,
+                                domctl->u.tsc_info.incarnation);
+             domain_unpause(d);
+         }
+         break;
+ 
+-#ifdef CONFIG_HVM
+     case XEN_DOMCTL_debug_op:
+     {
+         struct vcpu *v;
+ 
++        ret = -EOPNOTSUPP;
++        if ( !IS_ENABLED(CONFIG_HVM) )
++            break;
++
+         ret = -EINVAL;
+         if ( (domctl->u.debug_op.vcpu >= d->max_vcpus) ||
+              ((v = d->vcpu[domctl->u.debug_op.vcpu]) == NULL) )
+             break;
+ 
+         ret = -EINVAL;
+@@ -842,13 +927,12 @@ long arch_do_domctl(
+              !is_hvm_domain(d) )
+             break;
+ 
+         ret = hvm_debug_op(v, domctl->u.debug_op.op);
+         break;
+     }
+-#endif
+ 
+     case XEN_DOMCTL_gdbsx_guestmemio:
+     case XEN_DOMCTL_gdbsx_pausevcpu:
+     case XEN_DOMCTL_gdbsx_unpausevcpu:
+     case XEN_DOMCTL_gdbsx_domstatus:
+         ret = gdbsx_domctl(d, domctl, &copyback);
+@@ -993,13 +1077,12 @@ long arch_do_domctl(
+             else
+             {
+                 vcpu_pause(v);
+ 
+                 v->arch.xcr0 = _xcr0;
+                 v->arch.xcr0_accum = _xcr0_accum;
+-                v->arch.nonlazy_xstate_used = _xcr0_accum & XSTATE_NONLAZY;
+                 compress_xsave_states(v, _xsave_area,
+                                       evc->size - PV_XSAVE_HDR_SIZE);
+ 
+                 if ( is_hvm_domain(d) )
+                     hvmemul_cancel(v);
+ 
+@@ -1015,32 +1098,34 @@ long arch_do_domctl(
+     vcpuextstate_out:
+         if ( domctl->cmd == XEN_DOMCTL_getvcpuextstate )
+             copyback = true;
+         break;
+     }
+ 
+-#ifdef CONFIG_MEM_SHARING
+     case XEN_DOMCTL_mem_sharing_op:
++        ret = -EOPNOTSUPP;
++        if ( !IS_ENABLED(CONFIG_MEM_SHARING) )
++            break;
++
+         ret = mem_sharing_domctl(d, &domctl->u.mem_sharing_op);
+         break;
+-#endif
+ 
+-#if P2M_AUDIT
+     case XEN_DOMCTL_audit_p2m:
+-        if ( d == currd )
++        if ( !P2M_AUDIT )
++            ret = -EOPNOTSUPP;
++        else if ( d == currd )
+             ret = -EPERM;
+         else
+         {
+             audit_p2m(d,
+                       &domctl->u.audit_p2m.orphans,
+                       &domctl->u.audit_p2m.m2p_bad,
+                       &domctl->u.audit_p2m.p2m_bad);
+             copyback = true;
+         }
+         break;
+-#endif /* P2M_AUDIT */
+ 
+     case XEN_DOMCTL_set_broken_page_p2m:
+     {
+         p2m_type_t pt;
+         unsigned long pfn = domctl->u.set_broken_page_p2m.pfn;
+ 
+@@ -1155,23 +1240,31 @@ long arch_do_domctl(
+                     break;
+ 
+                 ret = -EINVAL;
+                 if ( msr.reserved )
+                     break;
+ 
++                ret = -ENXIO;
+                 switch ( msr.index )
+                 {
+                 case MSR_SPEC_CTRL:
+                 case MSR_INTEL_MISC_FEATURES_ENABLES:
+                 case MSR_TSC_AUX:
+                 case MSR_AMD64_DR0_ADDRESS_MASK:
+                 case MSR_AMD64_DR1_ADDRESS_MASK ... MSR_AMD64_DR3_ADDRESS_MASK:
+                     if ( guest_wrmsr(v, msr.index, msr.value) != X86EMUL_OKAY )
++                    {
++                        printk(XENLOG_G_ERR
++                               "%pv load MSR %#x with value %#lx failed\n",
++                               v, msr.index, msr.value);
+                         break;
++                    }
+                     continue;
+                 }
++                printk(XENLOG_G_ERR "%pv attempted load of unhandled MSR %#x\n",
++                       v, msr.index);
+                 break;
+             }
+ 
+             vcpu_unpause(v);
+ 
+             if ( i == vmsrs->msr_count )
+@@ -1214,12 +1307,16 @@ long arch_do_domctl(
+             ret = -ENOSYS;
+             break;
+         }
+         break;
+ 
+     case XEN_DOMCTL_psr_alloc:
++        ret = -EOPNOTSUPP;
++        if ( !IS_ENABLED(CONFIG_X86_PSR) )
++            break;
++
+         switch ( domctl->u.psr_alloc.cmd )
+         {
+         case XEN_DOMCTL_PSR_SET_L3_CBM:
+             ret = psr_set_val(d, domctl->u.psr_alloc.target,
+                               domctl->u.psr_alloc.data,
+                               PSR_TYPE_L3_CBM);
+@@ -1359,38 +1456,84 @@ CHECK_FIELD_(struct, vcpu_guest_context, fpu_ctxt);
+ 
+ void arch_get_info_guest(struct vcpu *v, vcpu_guest_context_u c)
+ {
+     unsigned int i;
+     const struct domain *d = v->domain;
+     bool compat = is_pv_32bit_domain(d);
++    const struct xsave_struct *xsave_area;
+ #ifdef CONFIG_COMPAT
+ #define c(fld) (!compat ? (c.nat->fld) : (c.cmp->fld))
+ #else
+ #define c(fld) (c.nat->fld)
+ #endif
+ 
+-    memcpy(&c.nat->fpu_ctxt, v->arch.fpu_ctxt, sizeof(c.nat->fpu_ctxt));
++    xsave_area = VCPU_MAP_XSAVE_AREA(v);
++    BUILD_BUG_ON(sizeof(c.nat->fpu_ctxt) != sizeof(xsave_area->fpu_sse));
++    memcpy(&c.nat->fpu_ctxt, &xsave_area->fpu_sse, sizeof(c.nat->fpu_ctxt));
++    VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
++
+     if ( is_pv_domain(d) )
+-        c(flags = v->arch.pv.vgc_flags & ~(VGCF_i387_valid|VGCF_in_kernel));
++        c(flags = v->arch.pv.vgc_flags & ~VGCF_in_kernel);
+     else
+         c(flags = 0);
+-    if ( v->fpu_initialised )
+-        c(flags |= VGCF_i387_valid);
++    c(flags |= VGCF_i387_valid);
+     if ( !(v->pause_flags & VPF_down) )
+         c(flags |= VGCF_online);
+     if ( !compat )
+     {
+-        memcpy(&c.nat->user_regs, &v->arch.user_regs, sizeof(c.nat->user_regs));
++        /* Backing memory is pre-zeroed. */
++        c.nat->user_regs.r15               = v->arch.user_regs.r15;
++        c.nat->user_regs.r14               = v->arch.user_regs.r14;
++        c.nat->user_regs.r13               = v->arch.user_regs.r13;
++        c.nat->user_regs.r12               = v->arch.user_regs.r12;
++        c.nat->user_regs.r11               = v->arch.user_regs.r11;
++        c.nat->user_regs.r10               = v->arch.user_regs.r10;
++        c.nat->user_regs.r9                = v->arch.user_regs.r9;
++        c.nat->user_regs.r8                = v->arch.user_regs.r8;
++        c.nat->user_regs.rbx               = v->arch.user_regs.rbx;
++        c.nat->user_regs.rcx               = v->arch.user_regs.rcx;
++        c.nat->user_regs.rdx               = v->arch.user_regs.rdx;
++        c.nat->user_regs.rsi               = v->arch.user_regs.rsi;
++        c.nat->user_regs.rdi               = v->arch.user_regs.rdi;
++        c.nat->user_regs.rbp               = v->arch.user_regs.rbp;
++        c.nat->user_regs.rax               = v->arch.user_regs.rax;
++        c.nat->user_regs.rip               = v->arch.user_regs.rip;
++        c.nat->user_regs.cs                = v->arch.user_regs.cs;
++        c.nat->user_regs.rflags            = v->arch.user_regs.rflags;
++        c.nat->user_regs.rsp               = v->arch.user_regs.rsp;
++        c.nat->user_regs.ss                = v->arch.user_regs.ss;
++        c.nat->user_regs.es                = v->arch.pv.es;
++        c.nat->user_regs.ds                = v->arch.pv.ds;
++        c.nat->user_regs.fs                = v->arch.pv.fs;
++        c.nat->user_regs.gs                = v->arch.pv.gs;
++
+         if ( is_pv_domain(d) )
+             memcpy(c.nat->trap_ctxt, v->arch.pv.trap_ctxt,
+                    sizeof(c.nat->trap_ctxt));
+     }
+ #ifdef CONFIG_COMPAT
+     else
+     {
+-        XLAT_cpu_user_regs(&c.cmp->user_regs, &v->arch.user_regs);
++        /* Backing memory is pre-zeroed. */
++        c.cmp->user_regs.ebx               = v->arch.user_regs.ebx;
++        c.cmp->user_regs.ecx               = v->arch.user_regs.ecx;
++        c.cmp->user_regs.edx               = v->arch.user_regs.edx;
++        c.cmp->user_regs.esi               = v->arch.user_regs.esi;
++        c.cmp->user_regs.edi               = v->arch.user_regs.edi;
++        c.cmp->user_regs.ebp               = v->arch.user_regs.ebp;
++        c.cmp->user_regs.eax               = v->arch.user_regs.eax;
++        c.cmp->user_regs.eip               = v->arch.user_regs.eip;
++        c.cmp->user_regs.cs                = v->arch.user_regs.cs;
++        c.cmp->user_regs.eflags            = v->arch.user_regs.eflags;
++        c.cmp->user_regs.esp               = v->arch.user_regs.esp;
++        c.cmp->user_regs.ss                = v->arch.user_regs.ss;
++        c.cmp->user_regs.es                = v->arch.pv.es;
++        c.cmp->user_regs.ds                = v->arch.pv.ds;
++        c.cmp->user_regs.fs                = v->arch.pv.fs;
++        c.cmp->user_regs.gs                = v->arch.pv.gs;
++
+         if ( is_pv_domain(d) )
+         {
+             for ( i = 0; i < ARRAY_SIZE(c.cmp->trap_ctxt); ++i )
+                 XLAT_trap_info(c.cmp->trap_ctxt + i,
+                                v->arch.pv.trap_ctxt + i);
+         }
+diff --git a/xen/arch/x86/hypercall.c b/xen/arch/x86/hypercall.c
+index d292376b19..dc0a90ca09 100644
+--- a/xen/arch/x86/hypercall.c
++++ b/xen/arch/x86/hypercall.c
+@@ -38,13 +38,17 @@ unsigned long hypercall_create_continuation(
+ 
+     va_start(args, format);
+ 
+     if ( mcs->flags & MCSF_in_multicall )
+     {
+         for ( i = 0; *p != '\0'; i++ )
+-            mcs->call.args[i] = NEXT_ARG(p, args);
++        {
++            if ( i >= ARRAY_SIZE(mcs->call.args) )
++                goto bad_fmt;
++            array_access_nospec(mcs->call.args, i) = NEXT_ARG(p, args);
++        }
+     }
+     else
+     {
+         struct cpu_user_regs *regs = guest_cpu_user_regs();
+ 
+         regs->rax = op;
+@@ -62,13 +66,13 @@ unsigned long hypercall_create_continuation(
+                 {
+                 case 0: regs->rdi = arg; break;
+                 case 1: regs->rsi = arg; break;
+                 case 2: regs->rdx = arg; break;
+                 case 3: regs->r10 = arg; break;
+                 case 4: regs->r8  = arg; break;
+-                case 5: regs->r9  = arg; break;
++                default: goto bad_fmt;
+                 }
+             }
+         }
+         else
+         {
+             for ( i = 0; *p != '\0'; i++ )
+@@ -78,13 +82,13 @@ unsigned long hypercall_create_continuation(
+                 {
+                 case 0: regs->rbx = arg; break;
+                 case 1: regs->rcx = arg; break;
+                 case 2: regs->rdx = arg; break;
+                 case 3: regs->rsi = arg; break;
+                 case 4: regs->rdi = arg; break;
+-                case 5: regs->rbp = arg; break;
++                default: goto bad_fmt;
+                 }
+             }
+         }
+     }
+ 
+     va_end(args);
+@@ -174,13 +178,12 @@ int hypercall_xlat_continuation(unsigned int *id, unsigned int nr,
+             {
+             case 0: reg = &regs->rbx; break;
+             case 1: reg = &regs->rcx; break;
+             case 2: reg = &regs->rdx; break;
+             case 3: reg = &regs->rsi; break;
+             case 4: reg = &regs->rdi; break;
+-            case 5: reg = &regs->rbp; break;
+             default: BUG(); reg = NULL; break;
+             }
+             if ( (mask & 1) )
+             {
+                 nval = va_arg(args, unsigned long);
+                 cval = va_arg(args, unsigned int);
+diff --git a/xen/arch/x86/i387.c b/xen/arch/x86/i387.c
+index fcdee10a6e..c6796bc97b 100644
+--- a/xen/arch/x86/i387.c
++++ b/xen/arch/x86/i387.c
+@@ -21,13 +21,12 @@
+ /*******************************/
+ /* Restore x87 extended state */
+ static inline void fpu_xrstor(struct vcpu *v, uint64_t mask)
+ {
+     bool ok;
+ 
+-    ASSERT(v->arch.xsave_area);
+     /*
+      * XCR0 normally represents what guest OS set. In case of Xen itself,
+      * we set the accumulated feature mask before doing save/restore.
+      */
+     ok = set_xcr0(v->arch.xcr0_accum | XSTATE_FP_SSE);
+     ASSERT(ok);
+@@ -36,13 +35,13 @@ static inline void fpu_xrstor(struct vcpu *v, uint64_t mask)
+     ASSERT(ok);
+ }
+ 
+ /* Restore x87 FPU, MMX, SSE and SSE2 state */
+ static inline void fpu_fxrstor(struct vcpu *v)
+ {
+-    const typeof(v->arch.xsave_area->fpu_sse) *fpu_ctxt = v->arch.fpu_ctxt;
++    const fpusse_t *fpu_ctxt = &v->arch.xsave_area->fpu_sse;
+ 
+     /*
+      * Some CPUs don't save/restore FDP/FIP/FOP unless an exception
+      * is pending. Clear the x87 state here by setting it to fixed
+      * values. The hypervisor data segment can be sometimes 0 and
+      * sometimes new user value. Both should be ok. Use the FPU saved
+@@ -60,34 +59,33 @@ static inline void fpu_fxrstor(struct vcpu *v)
+      * possibility, which may occur if the block was passed to us by control
+      * tools or through VCPUOP_initialise, by silently clearing the block.
+      */
+     switch ( __builtin_expect(fpu_ctxt->x[FPU_WORD_SIZE_OFFSET], 8) )
+     {
+     default:
+-        asm volatile (
+-            /* See below for why the operands/constraints are this way. */
+-            "1: " REX64_PREFIX "fxrstor (%2)\n"
++        asm_inline volatile (
++            "1: fxrstorq %0\n"
+             ".section .fixup,\"ax\"   \n"
+             "2: push %%"__OP"ax       \n"
+             "   push %%"__OP"cx       \n"
+             "   push %%"__OP"di       \n"
+-            "   mov  %2,%%"__OP"di    \n"
++            "   lea  %0,%%"__OP"di    \n"
+             "   mov  %1,%%ecx         \n"
+             "   xor  %%eax,%%eax      \n"
+             "   rep ; stosl           \n"
+             "   pop  %%"__OP"di       \n"
+             "   pop  %%"__OP"cx       \n"
+             "   pop  %%"__OP"ax       \n"
+             "   jmp  1b               \n"
+             ".previous                \n"
+             _ASM_EXTABLE(1b, 2b)
+             :
+-            : "m" (*fpu_ctxt), "i" (sizeof(*fpu_ctxt) / 4), "R" (fpu_ctxt) );
++            : "m" (*fpu_ctxt), "i" (sizeof(*fpu_ctxt) / 4) );
+         break;
+     case 4: case 2:
+-        asm volatile (
++        asm_inline volatile (
+             "1: fxrstor %0         \n"
+             ".section .fixup,\"ax\"\n"
+             "2: push %%"__OP"ax    \n"
+             "   push %%"__OP"cx    \n"
+             "   push %%"__OP"di    \n"
+             "   lea  %0,%%"__OP"di \n"
+@@ -107,66 +105,37 @@ static inline void fpu_fxrstor(struct vcpu *v)
+ }
+ 
+ /*******************************/
+ /*      FPU Save Functions     */
+ /*******************************/
+ 
+-static inline uint64_t vcpu_xsave_mask(const struct vcpu *v)
+-{
+-    if ( v->fpu_dirtied )
+-        return v->arch.nonlazy_xstate_used ? XSTATE_ALL : XSTATE_LAZY;
+-
+-    ASSERT(v->arch.nonlazy_xstate_used);
+-
+-    /*
+-     * The offsets of components which live in the extended region of
+-     * compact xsave area are not fixed. Xsave area may be overwritten
+-     * when a xsave with v->fpu_dirtied set is followed by one with
+-     * v->fpu_dirtied clear.
+-     * In such case, if hypervisor uses compact xsave area and guest
+-     * has ever used lazy states (checking xcr0_accum excluding
+-     * XSTATE_FP_SSE), vcpu_xsave_mask will return XSTATE_ALL. Otherwise
+-     * return XSTATE_NONLAZY.
+-     */
+-    return xstate_all(v) ? XSTATE_ALL : XSTATE_NONLAZY;
+-}
+-
+ /* Save x87 extended state */
+ static inline void fpu_xsave(struct vcpu *v)
+ {
+     bool ok;
+-    uint64_t mask = vcpu_xsave_mask(v);
+ 
+-    ASSERT(mask);
+-    ASSERT(v->arch.xsave_area);
+     /*
+      * XCR0 normally represents what guest OS set. In case of Xen itself,
+      * we set the accumulated feature mask before doing save/restore.
+      */
+     ok = set_xcr0(v->arch.xcr0_accum | XSTATE_FP_SSE);
+     ASSERT(ok);
+-    xsave(v, mask);
++    xsave(v, XSTATE_ALL);
+     ok = set_xcr0(v->arch.xcr0 ?: XSTATE_FP_SSE);
+     ASSERT(ok);
+ }
+ 
+ /* Save x87 FPU, MMX, SSE and SSE2 state */
+ static inline void fpu_fxsave(struct vcpu *v)
+ {
+-    typeof(v->arch.xsave_area->fpu_sse) *fpu_ctxt = v->arch.fpu_ctxt;
++    fpusse_t *fpu_ctxt = &v->arch.xsave_area->fpu_sse;
+     unsigned int fip_width = v->domain->arch.x87_fip_width;
+ 
+     if ( fip_width != 4 )
+     {
+-        /*
+-         * The only way to force fxsaveq on a wide range of gas versions.
+-         * On older versions the rex64 prefix works only if we force an
+-         * addressing mode that doesn't require extended registers.
+-         */
+-        asm volatile ( REX64_PREFIX "fxsave (%1)"
+-                       : "=m" (*fpu_ctxt) : "R" (fpu_ctxt) );
++        asm volatile ( "fxsaveq %0" : "=m" (*fpu_ctxt) );
+ 
+         /*
+          * Some CPUs don't save/restore FDP/FIP/FOP unless an exception is
+          * pending.  In this case, the restore side will arrange safe values,
+          * and there is no point trying to collect FCS/FDS in addition.
+          */
+@@ -200,193 +169,81 @@ static inline void fpu_fxsave(struct vcpu *v)
+ }
+ 
+ /*******************************/
+ /*       VCPU FPU Functions    */
+ /*******************************/
+ /* Restore FPU state whenever VCPU is schduled in. */
+-void vcpu_restore_fpu_nonlazy(struct vcpu *v, bool need_stts)
+-{
+-    /* Restore nonlazy extended state (i.e. parts not tracked by CR0.TS). */
+-    if ( !v->arch.fully_eager_fpu && !v->arch.nonlazy_xstate_used )
+-        goto maybe_stts;
+-
+-    ASSERT(!is_idle_vcpu(v));
+-
+-    /* Avoid recursion */
+-    clts();
+-
+-    /*
+-     * When saving full state even with !v->fpu_dirtied (see vcpu_xsave_mask()
+-     * above) we also need to restore full state, to prevent subsequently
+-     * saving state belonging to another vCPU.
+-     */
+-    if ( v->arch.fully_eager_fpu || (v->arch.xsave_area && xstate_all(v)) )
+-    {
+-        if ( cpu_has_xsave )
+-            fpu_xrstor(v, XSTATE_ALL);
+-        else
+-            fpu_fxrstor(v);
+-
+-        v->fpu_initialised = 1;
+-        v->fpu_dirtied = 1;
+-
+-        /* Xen doesn't need TS set, but the guest might. */
+-        need_stts = is_pv_vcpu(v) && (v->arch.pv.ctrlreg[0] & X86_CR0_TS);
+-    }
+-    else
+-    {
+-        fpu_xrstor(v, XSTATE_NONLAZY);
+-        need_stts = true;
+-    }
+-
+- maybe_stts:
+-    if ( need_stts )
+-        stts();
+-}
+-
+-/* 
+- * Restore FPU state when #NM is triggered.
+- */
+-void vcpu_restore_fpu_lazy(struct vcpu *v)
++void vcpu_restore_fpu(struct vcpu *v)
+ {
+     ASSERT(!is_idle_vcpu(v));
+ 
+-    /* Avoid recursion. */
+-    clts();
+-
+-    if ( v->fpu_dirtied )
+-        return;
+-
+-    ASSERT(!v->arch.fully_eager_fpu);
+-
+     if ( cpu_has_xsave )
+-        fpu_xrstor(v, XSTATE_LAZY);
++        fpu_xrstor(v, XSTATE_ALL);
+     else
+         fpu_fxrstor(v);
+ 
+-    v->fpu_initialised = 1;
+-    v->fpu_dirtied = 1;
++    /* Xen doesn't need TS set, but the guest might. */
++    if ( is_pv_vcpu(v) && (v->arch.pv.ctrlreg[0] & X86_CR0_TS) )
++        stts();
+ }
+ 
+ /* 
+  * On each context switch, save the necessary FPU info of VCPU being switch 
+  * out. It dispatches saving operation based on CPU's capability.
+  */
+-static bool _vcpu_save_fpu(struct vcpu *v)
++void vcpu_save_fpu(struct vcpu *v)
+ {
+-    if ( !v->fpu_dirtied && !v->arch.nonlazy_xstate_used )
+-        return false;
+-
+     ASSERT(!is_idle_vcpu(v));
+ 
+     /* This can happen, if a paravirtualised guest OS has set its CR0.TS. */
+     clts();
+ 
+     if ( cpu_has_xsave )
+         fpu_xsave(v);
+     else
+         fpu_fxsave(v);
+-
+-    v->fpu_dirtied = 0;
+-
+-    return true;
+-}
+-
+-void vcpu_save_fpu(struct vcpu *v)
+-{
+-    _vcpu_save_fpu(v);
+-    stts();
+ }
+ 
+-void save_fpu_enable(void)
++/* Initialize FPU's context save area */
++int vcpu_init_fpu(struct vcpu *v)
+ {
+-    if ( !_vcpu_save_fpu(current) )
+-        clts();
++    return xstate_alloc_save_area(v);
+ }
+ 
+-/* Initialize FPU's context save area */
+-int vcpu_init_fpu(struct vcpu *v)
++void vcpu_reset_fpu(struct vcpu *v)
+ {
+-    int rc;
++    struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(v);
+ 
+-    v->arch.fully_eager_fpu = opt_eager_fpu;
++    *xsave_area = (struct xsave_struct) {
++        .xsave_hdr.xstate_bv = X86_XCR0_X87,
++    };
+ 
+-    if ( (rc = xstate_alloc_save_area(v)) != 0 )
+-        return rc;
++    /* Old gcc doesn't permit these to be part of the initializer. */
++    xsave_area->fpu_sse.mxcsr = MXCSR_DEFAULT;
++    xsave_area->fpu_sse.fcw = FCW_RESET;
++    xsave_area->fpu_sse.ftw = FXSAVE_FTW_RESET;
+ 
+-    if ( v->arch.xsave_area )
+-        v->arch.fpu_ctxt = &v->arch.xsave_area->fpu_sse;
+-    else
+-    {
+-        BUILD_BUG_ON(__alignof(v->arch.xsave_area->fpu_sse) < 16);
+-        v->arch.fpu_ctxt = _xzalloc(sizeof(v->arch.xsave_area->fpu_sse),
+-                                    __alignof(v->arch.xsave_area->fpu_sse));
+-        if ( v->arch.fpu_ctxt )
+-        {
+-            typeof(v->arch.xsave_area->fpu_sse) *fpu_sse = v->arch.fpu_ctxt;
+-
+-            fpu_sse->fcw = FCW_DEFAULT;
+-            fpu_sse->mxcsr = MXCSR_DEFAULT;
+-        }
+-        else
+-            rc = -ENOMEM;
+-    }
+-
+-    return rc;
++    VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
+ }
+ 
+-void vcpu_setup_fpu(struct vcpu *v, struct xsave_struct *xsave_area,
+-                    const void *data, unsigned int fcw_default)
++void vcpu_setup_fpu(struct vcpu *v, const void *data)
+ {
+-    /*
+-     * For the entire function please note that vcpu_init_fpu() (above) points
+-     * v->arch.fpu_ctxt into v->arch.xsave_area when XSAVE is available. Hence
+-     * accesses through both pointers alias one another, and the shorter form
+-     * is used here.
+-     */
+-    typeof(xsave_area->fpu_sse) *fpu_sse = v->arch.fpu_ctxt;
++    struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(v);
+ 
+-    ASSERT(!xsave_area || xsave_area == v->arch.xsave_area);
++    *xsave_area = (struct xsave_struct) {
++        .fpu_sse = *(const fpusse_t*)data,
++        .xsave_hdr.xstate_bv = XSTATE_FP_SSE,
++    };
+ 
+-    v->fpu_initialised = !!data;
+-
+-    if ( data )
+-    {
+-        memcpy(fpu_sse, data, sizeof(*fpu_sse));
+-        if ( xsave_area )
+-            xsave_area->xsave_hdr.xstate_bv = XSTATE_FP_SSE;
+-    }
+-    else if ( xsave_area && fcw_default == FCW_DEFAULT )
+-    {
+-        xsave_area->xsave_hdr.xstate_bv = 0;
+-        fpu_sse->mxcsr = MXCSR_DEFAULT;
+-    }
+-    else
+-    {
+-        memset(fpu_sse, 0, sizeof(*fpu_sse));
+-        fpu_sse->fcw = fcw_default;
+-        fpu_sse->mxcsr = MXCSR_DEFAULT;
+-        if ( v->arch.xsave_area )
+-        {
+-            v->arch.xsave_area->xsave_hdr.xstate_bv &= ~XSTATE_FP_SSE;
+-            if ( fcw_default != FCW_DEFAULT )
+-                v->arch.xsave_area->xsave_hdr.xstate_bv |= X86_XCR0_X87;
+-        }
+-    }
+-
+-    if ( xsave_area )
+-        xsave_area->xsave_hdr.xcomp_bv = 0;
++    VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
+ }
+ 
+ /* Free FPU's context save area */
+ void vcpu_destroy_fpu(struct vcpu *v)
+ {
+-    if ( v->arch.xsave_area )
+-        xstate_free_save_area(v);
+-    else
+-        xfree(v->arch.fpu_ctxt);
++    xstate_free_save_area(v);
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+diff --git a/xen/arch/x86/irq.c b/xen/arch/x86/irq.c
+index 03b7347aff..2082ad489d 100644
+--- a/xen/arch/x86/irq.c
++++ b/xen/arch/x86/irq.c
+@@ -18,24 +18,28 @@
+ #include <xen/iocap.h>
+ #include <xen/iommu.h>
+ #include <xen/symbols.h>
+ #include <xen/trace.h>
+ #include <xen/softirq.h>
+ #include <xsm/xsm.h>
++
++#include <asm/apic.h>
++#include <asm/genapic.h>
++#include <asm/io_apic.h>
++#include <asm/irq-vectors.h>
+ #include <asm/msi.h>
+ #include <asm/current.h>
+ #include <asm/flushtlb.h>
+-#include <asm/mach-generic/mach_apic.h>
+-#include <irq_vectors.h>
++
+ #include <public/physdev.h>
+ 
+ /* opt_noirqbalance: If true, software IRQ balancing/affinity is disabled. */
+ bool __read_mostly opt_noirqbalance;
+ boolean_param("noirqbalance", opt_noirqbalance);
+ 
+-unsigned int __read_mostly nr_irqs_gsi = 16;
++unsigned int __read_mostly nr_irqs_gsi = NR_ISA_IRQS;
+ unsigned int __read_mostly nr_irqs;
+ integer_param("nr_irqs", nr_irqs);
+ 
+ /* This default may be changed by the AMD IOMMU code */
+ int __read_mostly opt_irq_vector_map = OPT_IRQ_VECTOR_MAP_DEFAULT;
+ 
+@@ -44,13 +48,13 @@ static unsigned char __read_mostly irq_max_guests;
+ integer_param("irq-max-guests", irq_max_guests);
+ 
+ static vmask_t global_used_vector_map;
+ 
+ struct irq_desc __read_mostly *irq_desc = NULL;
+ 
+-static DECLARE_BITMAP(used_vectors, X86_NR_VECTORS);
++static DECLARE_BITMAP(used_vectors, X86_IDT_VECTORS) __ro_after_init;
+ 
+ static DEFINE_SPINLOCK(vector_lock);
+ 
+ DEFINE_PER_CPU(vector_irq_t, vector_irq);
+ 
+ static LIST_HEAD(irq_ratelimit_list);
+@@ -148,13 +152,13 @@ static void trace_irq_mask(uint32_t event, int irq, int vector,
+ static int __init _bind_irq_vector(struct irq_desc *desc, int vector,
+                                    const cpumask_t *cpu_mask)
+ {
+     cpumask_t online_mask;
+     int cpu;
+ 
+-    BUG_ON((unsigned)vector >= X86_NR_VECTORS);
++    BUG_ON((unsigned)vector >= X86_IDT_VECTORS);
+ 
+     cpumask_and(&online_mask, cpu_mask, &cpu_online_map);
+     if (cpumask_empty(&online_mask))
+         return -EINVAL;
+     if ( (desc->arch.vector == vector) &&
+          cpumask_equal(desc->arch.cpu_mask, &online_mask) )
+@@ -416,13 +420,13 @@ int arch_init_one_irq_desc(struct irq_desc *desc)
+ 
+ int __init init_irq_data(void)
+ {
+     struct irq_desc *desc;
+     int irq, vector;
+ 
+-    for ( vector = 0; vector < X86_NR_VECTORS; ++vector )
++    for ( vector = 0; vector < X86_IDT_VECTORS; ++vector )
+         this_cpu(vector_irq)[vector] = INT_MIN;
+ 
+     irq_desc = xzalloc_array(struct irq_desc, nr_irqs);
+     
+     if ( !irq_desc )
+         return -ENOMEM;
+@@ -443,18 +447,18 @@ int __init init_irq_data(void)
+ 
+     if ( !irq_max_guests )
+         irq_max_guests = 32;
+ 
+ #ifdef CONFIG_PV
+     /* Never allocate the Linux/BSD fast-trap vector. */
+-    set_bit(LEGACY_SYSCALL_VECTOR, used_vectors);
++    __set_bit(LEGACY_SYSCALL_VECTOR, used_vectors);
+ #endif
+ 
+ #ifdef CONFIG_PV32
+     /* Never allocate the hypercall vector. */
+-    set_bit(HYPERCALL_VECTOR, used_vectors);
++    __set_bit(HYPERCALL_VECTOR, used_vectors);
+ #endif
+     
+     /*
+      * Mark vectors up to the cleanup one as used, to prevent an infinite loop
+      * invoking irq_move_cleanup_interrupt.
+      */
+@@ -540,12 +544,26 @@ static int _assign_irq_vector(struct irq_desc *desc, const cpumask_t *mask)
+     old_vector = irq_to_vector(irq);
+     if ( valid_irq_vector(old_vector) )
+     {
+         cpumask_t tmp_mask;
+ 
+         cpumask_and(&tmp_mask, mask, &cpu_online_map);
++
++        /*
++         * High priority vectors are reserved on all CPUs, hence moving them
++         * just requires changing the target CPU.  There's no need for vector
++         * allocation on the destination.
++         */
++        if ( old_vector >= FIRST_HIPRIORITY_VECTOR &&
++             old_vector <= LAST_HIPRIORITY_VECTOR )
++        {
++            cpumask_copy(desc->arch.cpu_mask,
++                         cpumask_of(cpumask_any(&tmp_mask)));
++            return 0;
++        }
++
+         if (cpumask_intersects(&tmp_mask, desc->arch.cpu_mask)) {
+             desc->arch.vector = old_vector;
+             return 0;
+         }
+     }
+ 
+@@ -614,22 +632,18 @@ static int _assign_irq_vector(struct irq_desc *desc, const cpumask_t *mask)
+     }
+     else
+         irq_used_vectors = irq_get_used_vector_mask(irq);
+ 
+     for_each_cpu(cpu, mask)
+     {
+-        const cpumask_t *vec_mask;
+-        int new_cpu;
+         int vector, offset;
+ 
+         /* Only try and allocate irqs on cpus that are present. */
+         if (!cpu_online(cpu))
+             continue;
+ 
+-        vec_mask = vector_allocation_cpumask(cpu);
+-
+         vector = current_vector;
+         offset = current_offset;
+ next:
+         vector += 8;
+         if (vector > LAST_DYNAMIC_VECTOR) {
+             /* If out of vectors on large boxen, must share them. */
+@@ -643,19 +657,19 @@ next:
+             goto next;
+ 
+         if (irq_used_vectors
+             && test_bit(vector, irq_used_vectors) )
+             goto next;
+ 
+-        if ( cpumask_test_cpu(0, vec_mask) &&
++        if ( !cpu &&
+              vector >= FIRST_LEGACY_VECTOR && vector <= LAST_LEGACY_VECTOR )
+             goto next;
+ 
+-        for_each_cpu(new_cpu, vec_mask)
+-            if (per_cpu(vector_irq, new_cpu)[vector] >= 0)
+-                goto next;
++        if ( per_cpu(vector_irq, cpu)[vector] >= 0 )
++            goto next;
++
+         /* Found one! */
+         current_vector = vector;
+         current_offset = offset;
+ 
+         if ( desc->arch.move_in_progress || desc->arch.move_cleanup_count )
+         {
+@@ -681,18 +695,17 @@ next:
+                 desc->arch.move_in_progress = 1;
+             else
+                 /* This can happen while offlining a CPU. */
+                 release_old_vec(desc);
+         }
+ 
+-        trace_irq_mask(TRC_HW_IRQ_ASSIGN_VECTOR, irq, vector, vec_mask);
++        trace_irq_mask(TRC_HW_IRQ_ASSIGN_VECTOR, irq, vector, cpumask_of(cpu));
+ 
+-        for_each_cpu(new_cpu, vec_mask)
+-            per_cpu(vector_irq, new_cpu)[vector] = irq;
++        per_cpu(vector_irq, cpu)[vector] = irq;
+         desc->arch.vector = vector;
+-        cpumask_copy(desc->arch.cpu_mask, vec_mask);
++        cpumask_copy(desc->arch.cpu_mask, cpumask_of(cpu));
+ 
+         desc->arch.used = IRQ_USED;
+         ASSERT((desc->arch.used_vectors == NULL)
+                || (desc->arch.used_vectors == irq_used_vectors));
+         desc->arch.used_vectors = irq_used_vectors;
+ 
+@@ -744,28 +757,32 @@ int assign_irq_vector(int irq, const cpumask_t *mask)
+  */
+ void setup_vector_irq(unsigned int cpu)
+ {
+     unsigned int irq, vector;
+ 
+     /* Clear vector_irq */
+-    for ( vector = 0; vector < X86_NR_VECTORS; ++vector )
++    for ( vector = 0; vector < X86_IDT_VECTORS; ++vector )
+         per_cpu(vector_irq, cpu)[vector] = INT_MIN;
+     /* Mark the inuse vectors */
+     for ( irq = 0; irq < nr_irqs; ++irq )
+     {
+         struct irq_desc *desc = irq_to_desc(irq);
+ 
+         if ( !irq_desc_initialized(desc) )
+             continue;
+         vector = irq_to_vector(irq);
+-        if ( vector >= FIRST_HIPRIORITY_VECTOR &&
+-             vector <= LAST_HIPRIORITY_VECTOR )
+-            cpumask_set_cpu(cpu, desc->arch.cpu_mask);
+-        else if ( !cpumask_test_cpu(cpu, desc->arch.cpu_mask) )
+-            continue;
+-        per_cpu(vector_irq, cpu)[vector] = irq;
++        if ( cpumask_test_cpu(cpu, desc->arch.cpu_mask) ||
++             /*
++              * High-priority vectors are reserved on all CPUs.  Set
++              * the vector to IRQ assignment on all CPUs, even if the
++              * interrupt is not targeting this CPU.  That makes
++              * shuffling those interrupts around CPUs easier.
++              */
++             (vector >= FIRST_HIPRIORITY_VECTOR &&
++              vector <= LAST_HIPRIORITY_VECTOR) )
++            per_cpu(vector_irq, cpu)[vector] = irq;
+     }
+ }
+ 
+ void move_masked_irq(struct irq_desc *desc)
+ {
+     cpumask_t *pending_mask = desc->arch.pending_mask;
+@@ -971,13 +988,13 @@ uint8_t alloc_hipriority_vector(void)
+     static uint8_t next = FIRST_HIPRIORITY_VECTOR;
+     BUG_ON(next < FIRST_HIPRIORITY_VECTOR);
+     BUG_ON(next > LAST_HIPRIORITY_VECTOR);
+     return next++;
+ }
+ 
+-static void (*direct_apic_vector[X86_NR_VECTORS])(void);
++static void (*direct_apic_vector[X86_IDT_VECTORS])(void);
+ void set_direct_apic_vector(uint8_t vector, void (*handler)(void))
+ {
+     BUG_ON(direct_apic_vector[vector] != NULL);
+     direct_apic_vector[vector] = handler;
+ }
+ 
+@@ -1331,13 +1348,14 @@ static void clear_domain_irq_pirq(struct domain *d, int irq, struct pirq *pirq)
+         radix_tree_int_to_ptr(0));
+ }
+ 
+ static void cleanup_domain_irq_pirq(struct domain *d, int irq,
+                                     struct pirq *pirq)
+ {
+-    pirq_cleanup_check(pirq, d);
++    if ( !pirq->evtchn )
++        pirq_cleanup_check(pirq, d);
+     radix_tree_delete(&d->arch.irq_pirq, irq);
+ }
+ 
+ int init_domain_irq_mapping(struct domain *d)
+ {
+     unsigned int i;
+@@ -1389,13 +1407,13 @@ struct pirq *alloc_pirq_struct(struct domain *d)
+         }
+     }
+ 
+     return pirq;
+ }
+ 
+-void (pirq_cleanup_check)(struct pirq *pirq, struct domain *d)
++void pirq_cleanup_check(struct pirq *pirq, struct domain *d)
+ {
+     /*
+      * Check whether all fields have their default values, and delete
+      * the entry from the tree if so.
+      *
+      * NB: Common parts were already checked.
+@@ -1531,13 +1549,13 @@ void desc_guest_eoi(struct irq_desc *desc, struct pirq *pirq)
+         on_selected_cpus(&cpu_eoi_map, set_eoi_ready, desc, 0);
+ }
+ 
+ int pirq_guest_unmask(struct domain *d)
+ {
+     unsigned int pirq = 0, n, i;
+-    struct pirq *pirqs[16];
++    struct pirq *pirqs[NR_ISA_IRQS];
+ 
+     do {
+         n = radix_tree_gang_lookup(&d->pirq_tree, (void **)pirqs, pirq,
+                                    ARRAY_SIZE(pirqs));
+         for ( i = 0; i < n; ++i )
+         {
+@@ -1990,14 +2008,14 @@ void do_IRQ(struct cpu_user_regs *regs)
+                      * For AMD/Hygon do spurious PIC interrupt
+                      * detection on all CPUs, as it has been observed
+                      * that during unknown circumstances spurious PIC
+                      * interrupts have been delivered to CPUs
+                      * different than the BSP.
+                      */
+-                    (boot_cpu_data.x86_vendor & (X86_VENDOR_AMD |
+-                                                 X86_VENDOR_HYGON))) &&
++                    (boot_cpu_data.vendor & (X86_VENDOR_AMD |
++                                             X86_VENDOR_HYGON))) &&
+                    bogus_8259A_irq(vector - FIRST_LEGACY_VECTOR)) )
+             {
+                 printk("CPU%u: No irq handler for vector %02x (IRQ %d%s)\n",
+                        smp_processor_id(), vector, irq, kind);
+                 desc = irq_to_desc(~irq);
+                 if ( ~irq < nr_irqs && irq_desc_initialized(desc) )
+@@ -2067,13 +2085,15 @@ void do_IRQ(struct cpu_user_regs *regs)
+     if ( desc->status & (IRQ_DISABLED | IRQ_INPROGRESS) )
+         goto out;
+ 
+     desc->status |= IRQ_INPROGRESS;
+ 
+     action = desc->action;
+-    while ( desc->status & IRQ_PENDING )
++
++    /* Deal with IRQ_DISABLED being set while inside the loop body. */
++    while ( (desc->status & (IRQ_PENDING | IRQ_DISABLED)) == IRQ_PENDING )
+     {
+         desc->status &= ~IRQ_PENDING;
+         spin_unlock_irq(&desc->lock);
+ 
+         tsc_in = tb_init_done ? get_cycles() : 0;
+         action->handler(irq, action->dev_id);
+@@ -2119,13 +2139,13 @@ int get_free_pirq(struct domain *d, int type)
+     int i;
+ 
+     ASSERT(rw_is_write_locked(&d->event_lock));
+ 
+     if ( type == MAP_PIRQ_TYPE_GSI )
+     {
+-        for ( i = 16; i < nr_irqs_gsi; i++ )
++        for ( i = NR_ISA_IRQS; i < nr_irqs_gsi; i++ )
+             if ( is_free_pirq(d, pirq_info(d, i)) )
+             {
+                 pirq_get_info(d, i);
+                 return i;
+             }
+     }
+@@ -2578,13 +2598,13 @@ static void cf_check dump_irqs(unsigned char key)
+ 
+         xfree(ssid);
+     }
+ 
+     process_pending_softirqs();
+     printk("Direct vector information:\n");
+-    for ( i = FIRST_DYNAMIC_VECTOR; i < X86_NR_VECTORS; ++i )
++    for ( i = FIRST_DYNAMIC_VECTOR; i < X86_IDT_VECTORS; ++i )
+         if ( direct_apic_vector[i] )
+             printk("   %#02x -> %ps()\n", i, direct_apic_vector[i]);
+ 
+     dump_ioapic_irq_info();
+ }
+ 
+@@ -2596,42 +2616,50 @@ static int __init cf_check setup_dump_irqs(void)
+ 
+     register_keyhandler('i', dump_irqs, "dump interrupt bindings", 1);
+     return 0;
+ }
+ __initcall(setup_dump_irqs);
+ 
+-/* Evacuate interrupts assigned to CPUs not present in the input CPU mask. */
+-void fixup_irqs(const cpumask_t *mask, bool verbose)
++/* Evacuate interrupts assigned to CPUs not present in the CPU online map. */
++void fixup_irqs(void)
+ {
++    const unsigned int cpu = smp_processor_id();
+     unsigned int irq;
+     static int warned;
+     struct irq_desc *desc;
+ 
++    /* Only to be called from the context of a CPU going offline. */
++    ASSERT(!cpu_online(cpu));
++
+     for ( irq = 0; irq < nr_irqs; irq++ )
+     {
+         bool break_affinity = false, set_affinity = true, check_irr = false;
+-        unsigned int vector, cpu = smp_processor_id();
++        unsigned int vector;
+         cpumask_t *affinity = this_cpu(scratch_cpumask);
+ 
+         if ( irq == 2 )
+             continue;
+ 
+         desc = irq_to_desc(irq);
+         if ( !irq_desc_initialized(desc) )
+             continue;
+ 
+         spin_lock(&desc->lock);
+ 
+         vector = irq_to_vector(irq);
+-        if ( vector >= FIRST_HIPRIORITY_VECTOR &&
+-             vector <= LAST_HIPRIORITY_VECTOR &&
+-             desc->handler == &no_irq_type )
++        if ( (vector >= FIRST_HIPRIORITY_VECTOR &&
++              vector <= LAST_HIPRIORITY_VECTOR &&
++              desc->handler == &no_irq_type) ||
++             test_bit(vector, used_vectors) )
+         {
+             /*
+              * This can in particular happen when parking secondary threads
+              * during boot and when the serial console wants to use a PCI IRQ.
++             *
++             * Globally used vectors (like the HPET broadcast IRQ ones), need
++             * to be left alone in any event.
+              */
+             spin_unlock(&desc->lock);
+             continue;
+         }
+ 
+         if ( desc->arch.move_cleanup_count )
+@@ -2650,18 +2678,12 @@ void fixup_irqs(const cpumask_t *mask, bool verbose)
+                  */
+                 cpumask_andnot(desc->arch.old_cpu_mask, desc->arch.old_cpu_mask,
+                                affinity);
+         }
+ 
+         if ( desc->arch.move_in_progress &&
+-             /*
+-              * Only attempt to adjust the mask if the current CPU is going
+-              * offline, otherwise the whole system is going down and leaving
+-              * stale data in the masks is fine.
+-              */
+-             !cpu_online(cpu) &&
+              cpumask_test_cpu(cpu, desc->arch.old_cpu_mask) )
+         {
+             /*
+              * This to be offlined CPU was the target of an interrupt that's
+              * been moved, and the new destination target hasn't yet
+              * acknowledged any interrupt from it.
+@@ -2697,22 +2719,23 @@ void fixup_irqs(const cpumask_t *mask, bool verbose)
+                 release_old_vec(desc);
+             }
+         }
+ 
+         /*
+          * Avoid shuffling the interrupt around as long as current target CPUs
+-         * are a subset of the input mask.  What fixup_irqs() cares about is
+-         * evacuating interrupts from CPUs not in the input mask.
++         * are a subset of the online mask.  What fixup_irqs() cares about is
++         * evacuating interrupts from CPUs not in the online mask.
+          */
+-        if ( !desc->action || cpumask_subset(desc->arch.cpu_mask, mask) )
++        if ( !desc->action || cpumask_subset(desc->arch.cpu_mask,
++                                             &cpu_online_map) )
+         {
+             spin_unlock(&desc->lock);
+             continue;
+         }
+ 
+-        if ( !cpumask_intersects(mask, desc->affinity) )
++        if ( !cpumask_intersects(&cpu_online_map, desc->affinity) )
+         {
+             break_affinity = true;
+             cpumask_setall(affinity);
+         }
+         else
+             cpumask_copy(affinity, desc->affinity);
+@@ -2722,13 +2745,13 @@ void fixup_irqs(const cpumask_t *mask, bool verbose)
+ 
+         /*
+          * If the current CPU is going offline and is (one of) the target(s) of
+          * the interrupt, signal to check whether there are any pending vectors
+          * to be handled in the local APIC after the interrupt has been moved.
+          */
+-        if ( !cpu_online(cpu) && cpumask_test_cpu(cpu, desc->arch.cpu_mask) )
++        if ( cpumask_test_cpu(cpu, desc->arch.cpu_mask) )
+             check_irr = true;
+ 
+         if ( desc->handler->set_affinity )
+             desc->handler->set_affinity(desc, affinity);
+         else if ( !(warned++) )
+             set_affinity = false;
+@@ -2749,15 +2772,12 @@ void fixup_irqs(const cpumask_t *mask, bool verbose)
+              */
+             send_IPI_mask(cpumask_of(cpumask_any(desc->arch.cpu_mask)),
+                           desc->arch.vector);
+ 
+         spin_unlock(&desc->lock);
+ 
+-        if ( !verbose )
+-            continue;
+-
+         if ( !set_affinity )
+             printk("Cannot set affinity for IRQ%u\n", irq);
+         else if ( break_affinity )
+             printk("Broke affinity for IRQ%u, new: {%*pbl}\n",
+                    irq, CPUMASK_PR(affinity));
+     }
+@@ -2833,13 +2853,14 @@ int map_domain_emuirq_pirq(struct domain *d, int pirq, int emuirq)
+             radix_tree_replace_slot(
+                 radix_tree_lookup_slot(
+                     &d->arch.hvm.emuirq_pirq, emuirq),
+                 radix_tree_int_to_ptr(pirq));
+             break;
+         default:
+-            pirq_cleanup_check(info, d);
++            if ( !info->evtchn )
++                pirq_cleanup_check(info, d);
+             return err;
+         }
+     }
+     info->arch.hvm.emuirq = emuirq;
+ 
+     return 0;
+@@ -2868,13 +2889,14 @@ int unmap_domain_pirq_emuirq(struct domain *d, int pirq)
+     }
+ 
+     info = pirq_info(d, pirq);
+     if ( info )
+     {
+         info->arch.hvm.emuirq = IRQ_UNBOUND;
+-        pirq_cleanup_check(info, d);
++        if ( !info->evtchn )
++            pirq_cleanup_check(info, d);
+     }
+     if ( emuirq != IRQ_PT )
+         radix_tree_delete(&d->arch.hvm.emuirq_pirq, emuirq);
+ 
+  done:
+     return ret;
+diff --git a/xen/arch/x86/pci.c b/xen/arch/x86/pci.c
+index 26bb7f6a3c..fd0715fb6a 100644
+--- a/xen/arch/x86/pci.c
++++ b/xen/arch/x86/pci.c
+@@ -3,13 +3,16 @@
+  * 
+  * Architecture-dependent PCI access functions.
+  */
+ 
+ #include <xen/spinlock.h>
+ #include <xen/pci.h>
++
++#include <asm/acpi.h>
+ #include <asm/io.h>
++
+ #include <xsm/xsm.h>
+ 
+ static DEFINE_SPINLOCK(pci_config_lock);
+ 
+ uint32_t pci_conf_read(uint32_t cf8, uint8_t offset, uint8_t bytes)
+ {
+@@ -136,12 +139,25 @@ int pci_sanitize_bar_memory(struct rangeset *r)
+             return rc;
+     }
+ 
+     return 0;
+ }
+ 
++void __init pci_setup(void)
++{
++    /*
++     * Ahead of any ACPI table parsing make sure we have control structures
++     * for PCI segment 0.
++     */
++    if ( pci_add_segment(0) )
++        panic("Could not initialize PCI segment 0\n");
++
++    /* Parse ACPI MMCFG to see if other segments are available. */
++    acpi_mmcfg_init();
++}
++
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+diff --git a/xen/arch/x86/physdev.c b/xen/arch/x86/physdev.c
+index 69fd42667c..5bbcf3b530 100644
+--- a/xen/arch/x86/physdev.c
++++ b/xen/arch/x86/physdev.c
+@@ -5,12 +5,14 @@
+ #include <xen/sched.h>
+ #include <xen/irq.h>
+ #include <xen/event.h>
+ #include <xen/guest_access.h>
+ #include <xen/iocap.h>
+ #include <xen/serial.h>
++#include <xen/vpci.h>
++
+ #include <asm/current.h>
+ #include <asm/io_apic.h>
+ #include <asm/msi.h>
+ #include <asm/hvm/irq.h>
+ #include <xen/hypercall.h>
+ #include <public/xen.h>
+@@ -19,12 +21,14 @@
+ #include <asm/p2m.h>
+ 
+ int physdev_map_pirq(struct domain *d, int type, int *index, int *pirq_p,
+                      struct msi_info *msi);
+ int physdev_unmap_pirq(struct domain *d, int pirq);
+ 
++int cf_check physdev_check_pci_extcfg(struct pci_dev *pdev, void *arg);
++
+ #include "x86_64/mmconfig.h"
+ 
+ #ifndef COMPAT
+ typedef long ret_t;
+ 
+ static int physdev_hvm_map_pirq(
+@@ -157,12 +161,34 @@ int physdev_unmap_pirq(struct domain *d, int pirq)
+     ret = unmap_domain_pirq(d, pirq);
+     write_unlock(&d->event_lock);
+     pcidevs_unlock();
+ 
+     return ret;
+ }
++
++int cf_check physdev_check_pci_extcfg(struct pci_dev *pdev, void *arg)
++{
++    const struct physdev_pci_mmcfg_reserved *info = arg;
++
++    ASSERT(pdev->seg == info->segment);
++    if ( pdev->bus >= info->start_bus && pdev->bus <= info->end_bus )
++    {
++        pci_check_extcfg(pdev);
++
++        /*
++         * The re-init failing doesn't mean the device becomes entirely non-
++         * functional.  In case of failure, a message was already logged.
++         * Hence don't otherwise act upon failure.
++         *
++         * FIXME: Re-visit when DomU support is added to vPCI.
++         */
++        vpci_reinit_ext_capabilities(pdev);
++    }
++
++    return 0;
++}
+ #endif /* COMPAT */
+ 
+ ret_t do_physdev_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
+     int irq;
+     ret_t ret;
+@@ -195,13 +221,13 @@ ret_t do_physdev_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+         {
+             struct hvm_irq *hvm_irq = hvm_domain_irq(currd);
+             int gsi = domain_pirq_to_emuirq(currd, eoi.irq);
+ 
+             /* if this is a level irq and count > 0, send another
+              * notification */ 
+-            if ( gsi >= NR_ISAIRQS /* ISA irqs are edge triggered */
++            if ( gsi >= NR_ISA_IRQS /* ISA irqs are edge triggered */
+                     && hvm_irq->gsi_assert_count[gsi] )
+                 send_guest_pirq(currd, pirq);
+         }
+         read_unlock(&currd->event_lock);
+         ret = 0;
+         break;
+@@ -508,12 +534,19 @@ ret_t do_physdev_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+         ret = -EFAULT;
+         if ( copy_from_guest(&info, arg, 1) )
+             break;
+ 
+         ret = pci_mmcfg_reserved(info.address, info.segment,
+                                  info.start_bus, info.end_bus, info.flags);
++
++        if ( !ret )
++            ret = pci_segment_iterate(info.segment, physdev_check_pci_extcfg,
++                                      &info);
++        else if ( ret > 0 ) /* Indication of "no change". */
++            ret = 0;
++
+         if ( !ret && has_vpci(currd) && (info.flags & XEN_PCI_MMCFG_RESERVED) )
+         {
+             /*
+              * For HVM (PVH) domains try to add the newly found MMCFG to the
+              * domain.
+              */
+diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+index ef198c2211..bc8538a56f 100644
+--- a/xen/arch/x86/spec_ctrl.c
++++ b/xen/arch/x86/spec_ctrl.c
+@@ -8,13 +8,13 @@
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+ #include <xen/warning.h>
+ 
+ #include <asm/amd.h>
+-#include <asm/hvm/svm/svm.h>
++#include <asm/hvm/svm.h>
+ #include <asm/intel-family.h>
+ #include <asm/microcode.h>
+ #include <asm/msr.h>
+ #include <asm/pv/domain.h>
+ #include <asm/pv/shim.h>
+ #include <asm/setup.h>
+@@ -58,13 +58,12 @@ static int8_t __initdata opt_ibrs = -1;
+ static int8_t __initdata opt_stibp = -1;
+ bool __ro_after_init opt_ssbd;
+ static int8_t __initdata opt_psfd = -1;
+ int8_t __ro_after_init opt_bhi_dis_s = -1;
+ 
+ int8_t __ro_after_init opt_ibpb_ctxt_switch = -1;
+-int8_t __ro_after_init opt_eager_fpu = -1;
+ int8_t __ro_after_init opt_l1d_flush = -1;
+ static bool __initdata opt_branch_harden =
+     IS_ENABLED(CONFIG_SPECULATIVE_HARDEN_BRANCH);
+ static bool __initdata opt_lock_harden;
+ 
+ bool __initdata bsp_delay_spec_ctrl;
+@@ -101,14 +100,12 @@ static int __init cf_check parse_spec_ctrl(const char *s)
+         val = parse_bool(s, ss);
+         if ( !val )
+         {
+             opt_msr_sc_pv = false;
+             opt_msr_sc_hvm = false;
+ 
+-            opt_eager_fpu = 0;
+-
+             if ( opt_xpti_hwdom < 0 )
+                 opt_xpti_hwdom = 0;
+             if ( opt_xpti_domu < 0 )
+                 opt_xpti_domu = 0;
+ 
+             if ( opt_smt < 0 )
+@@ -116,14 +113,16 @@ static int __init cf_check parse_spec_ctrl(const char *s)
+ 
+             if ( opt_pv_l1tf_hwdom < 0 )
+                 opt_pv_l1tf_hwdom = 0;
+             if ( opt_pv_l1tf_domu < 0 )
+                 opt_pv_l1tf_domu = 0;
+ 
++#ifdef CONFIG_INTEL
+             if ( opt_tsx == -1 )
+                 opt_tsx = -3;
++#endif
+ 
+         disable_common:
+             opt_rsb_pv = false;
+             opt_rsb_hvm = false;
+             opt_verw_pv = 0;
+             opt_verw_hvm = 0;
+@@ -331,14 +330,12 @@ static int __init cf_check parse_spec_ctrl(const char *s)
+         else if ( (val = parse_boolean("bhi-dis-s", s, ss)) >= 0 )
+             opt_bhi_dis_s = val;
+ 
+         /* Misc settings. */
+         else if ( (val = parse_boolean("ibpb", s, ss)) >= 0 )
+             opt_ibpb_ctxt_switch = val;
+-        else if ( (val = parse_boolean("eager-fpu", s, ss)) >= 0 )
+-            opt_eager_fpu = val;
+         else if ( (val = parse_boolean("l1d-flush", s, ss)) >= 0 )
+             opt_l1d_flush = val;
+         else if ( (val = parse_boolean("branch-harden", s, ss)) >= 0 )
+         {
+             if ( IS_ENABLED(CONFIG_SPECULATIVE_HARDEN_BRANCH) )
+                 opt_branch_harden = val;
+@@ -383,13 +380,13 @@ custom_param("spec-ctrl", parse_spec_ctrl);
+ 
+ int8_t __ro_after_init opt_xpti_hwdom = -1;
+ int8_t __ro_after_init opt_xpti_domu = -1;
+ 
+ static __init void xpti_init_default(void)
+ {
+-    if ( (boot_cpu_data.x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) ||
++    if ( (boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) ||
+          cpu_has_rdcl_no )
+     {
+         if ( opt_xpti_hwdom < 0 )
+             opt_xpti_hwdom = 0;
+         if ( opt_xpti_domu < 0 )
+             opt_xpti_domu = 0;
+@@ -643,38 +640,36 @@ static void __init print_details(enum ind_thunk thunk)
+ 
+     /*
+      * Alternatives blocks for protecting against and/or virtualising
+      * mitigation support for guests.
+      */
+ #ifdef CONFIG_HVM
+-    printk("  Support for HVM VMs:%s%s%s%s%s%s%s%s\n",
++    printk("  Support for HVM VMs:%s%s%s%s%s%s%s\n",
+            (boot_cpu_has(X86_FEATURE_SC_MSR_HVM) ||
+             boot_cpu_has(X86_FEATURE_SC_RSB_HVM) ||
+             boot_cpu_has(X86_FEATURE_IBPB_ENTRY_HVM) ||
+             opt_bhb_entry_hvm || amd_virt_spec_ctrl ||
+-            opt_eager_fpu || opt_verw_hvm)           ? ""               : " None",
++            opt_verw_hvm)                            ? ""               : " None",
+            boot_cpu_has(X86_FEATURE_SC_MSR_HVM)      ? " MSR_SPEC_CTRL" : "",
+            (boot_cpu_has(X86_FEATURE_SC_MSR_HVM) ||
+             amd_virt_spec_ctrl)                      ? " MSR_VIRT_SPEC_CTRL" : "",
+            boot_cpu_has(X86_FEATURE_SC_RSB_HVM)      ? " RSB"           : "",
+-           opt_eager_fpu                             ? " EAGER_FPU"     : "",
+            opt_verw_hvm                              ? " VERW"          : "",
+            boot_cpu_has(X86_FEATURE_IBPB_ENTRY_HVM)  ? " IBPB-entry"    : "",
+            opt_bhb_entry_hvm                         ? " BHB-entry"     : "");
+ 
+ #endif
+ #ifdef CONFIG_PV
+-    printk("  Support for PV VMs:%s%s%s%s%s%s%s\n",
++    printk("  Support for PV VMs:%s%s%s%s%s%s\n",
+            (boot_cpu_has(X86_FEATURE_SC_MSR_PV) ||
+             boot_cpu_has(X86_FEATURE_SC_RSB_PV) ||
+             boot_cpu_has(X86_FEATURE_IBPB_ENTRY_PV) ||
+             opt_bhb_entry_pv ||
+-            opt_eager_fpu || opt_verw_pv)            ? ""               : " None",
++            opt_verw_pv)                             ? ""               : " None",
+            boot_cpu_has(X86_FEATURE_SC_MSR_PV)       ? " MSR_SPEC_CTRL" : "",
+            boot_cpu_has(X86_FEATURE_SC_RSB_PV)       ? " RSB"           : "",
+-           opt_eager_fpu                             ? " EAGER_FPU"     : "",
+            opt_verw_pv                               ? " VERW"          : "",
+            boot_cpu_has(X86_FEATURE_IBPB_ENTRY_PV)   ? " IBPB-entry"    : "",
+            opt_bhb_entry_pv                          ? " BHB-entry"     : "");
+ 
+     printk("  XPTI (64-bit PV only): Dom0 %s, DomU %s (with%s PCID)\n",
+            opt_xpti_hwdom ? "enabled" : "disabled",
+@@ -707,15 +702,15 @@ static bool __init check_smt_enabled(void)
+      * Intel Nehalem and later hardware does have an MSR which reports the
+      * current count of cores/threads in the package.
+      *
+      * At the time of writing, it is almost completely undocumented, so isn't
+      * virtualised reliably.
+      */
+-    if ( boot_cpu_data.x86_vendor == X86_VENDOR_INTEL &&
+-         boot_cpu_data.x86 != 0xf && !cpu_has_hypervisor &&
+-         !rdmsr_safe(MSR_INTEL_CORE_THREAD_COUNT, val) )
++    if ( boot_cpu_data.vendor == X86_VENDOR_INTEL &&
++         boot_cpu_data.family != 0xf && !cpu_has_hypervisor &&
++         !rdmsr_safe(MSR_INTEL_CORE_THREAD_COUNT, &val) )
+         return (MASK_EXTR(val, MSR_CTC_CORE_MASK) !=
+                 MASK_EXTR(val, MSR_CTC_THREAD_MASK));
+ 
+     /*
+      * Search over the CPUs reported in the ACPI tables.  Any whose APIC ID
+      * has a non-zero thread id component indicates that SMT is active.
+@@ -733,17 +728,17 @@ static bool __init check_smt_enabled(void)
+  */
+ static bool __init retpoline_calculations(void)
+ {
+     unsigned int ucode_rev = this_cpu(cpu_sig).rev;
+     bool safe = false;
+ 
+-    if ( boot_cpu_data.x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
++    if ( boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
+         return true;
+ 
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
++         boot_cpu_data.family != 6 )
+         return false;
+ 
+     /*
+      * The meaning of the RSBA and RRSBA bits have evolved over time.  The
+      * agreed upon meaning at the time of writing (May 2023) is thus:
+      *
+@@ -788,14 +783,14 @@ static bool __init retpoline_calculations(void)
+      */
+     if ( cpu_has_eibrs ? cpu_has_rsba  /* Rows 7, 8 */
+                        : cpu_has_rrsba /* Rows 2, 6 */ )
+     {
+         printk(XENLOG_ERR
+                "FIRMWARE BUG: CPU %02x-%02x-%02x, ucode 0x%08x: RSBA %u, EIBRS %u, RRSBA %u\n",
+-               boot_cpu_data.x86, boot_cpu_data.x86_model,
+-               boot_cpu_data.x86_mask, ucode_rev,
++               boot_cpu_data.family, boot_cpu_data.model,
++               boot_cpu_data.stepping, ucode_rev,
+                cpu_has_rsba, cpu_has_eibrs, cpu_has_rrsba);
+         add_taint(TAINT_CPU_OUT_OF_SPEC);
+     }
+ 
+     /*
+      * Processors offering Enhanced IBRS are not guarenteed to be
+@@ -828,13 +823,13 @@ static bool __init retpoline_calculations(void)
+      * without RSBA or EIBRS, and if we're virtualised we can't rely the model
+      * check anyway.
+      */
+     if ( cpu_has_arch_caps )
+         return true;
+ 
+-    switch ( boot_cpu_data.x86_model )
++    switch ( boot_cpu_data.model )
+     {
+     case 0x17: /* Penryn */
+     case 0x1d: /* Dunnington */
+     case 0x1e: /* Nehalem */
+     case 0x1f: /* Auburndale / Havendale */
+     case 0x1a: /* Nehalem EP */
+@@ -861,21 +856,21 @@ static bool __init retpoline_calculations(void)
+         safe = ucode_rev >= 0x2a;      break;
+     case 0x47: /* Broadwell H */
+         safe = ucode_rev >= 0x1d;      break;
+     case 0x4f: /* Broadwell EP/EX */
+         safe = ucode_rev >= 0xb000021; break;
+     case 0x56: /* Broadwell D */
+-        switch ( boot_cpu_data.x86_mask )
++        switch ( boot_cpu_data.stepping )
+         {
+         case 2:  safe = ucode_rev >= 0x15;      break;
+         case 3:  safe = ucode_rev >= 0x7000012; break;
+         case 4:  safe = ucode_rev >= 0xf000011; break;
+         case 5:  safe = ucode_rev >= 0xe000009; break;
+         default:
+             printk("Unrecognised CPU stepping %#x - assuming not reptpoline safe\n",
+-                   boot_cpu_data.x86_mask);
++                   boot_cpu_data.stepping);
+             safe = false;
+             break;
+         }
+         break;
+ 
+         /*
+@@ -900,23 +895,21 @@ static bool __init retpoline_calculations(void)
+     case 0x35: /* Cloverview */
+     case 0x36: /* Cedarview */
+     case 0x37: /* Baytrail / Valleyview (Silvermont) */
+     case 0x4d: /* Avaton / Rangely (Silvermont) */
+     case 0x4c: /* Cherrytrail / Brasswell */
+     case 0x4a: /* Merrifield */
+-    case 0x57: /* Knights Landing */
+     case 0x5a: /* Moorefield */
+     case 0x5c: /* Goldmont */
+     case 0x5f: /* Denverton */
+-    case 0x85: /* Knights Mill */
+         safe = true;
+         break;
+ 
+     default:
+         printk("Unrecognised CPU model %#x - assuming not reptpoline safe\n",
+-               boot_cpu_data.x86_model);
++               boot_cpu_data.model);
+         safe = false;
+         break;
+     }
+ 
+     if ( !safe )
+     {
+@@ -935,17 +928,17 @@ static bool __init retpoline_calculations(void)
+  *
+  * Silvermont and Airmont based cores are 64bit but only have a 32bit wide
+  * RSB, which impacts the safety of using SMEP to avoid RSB-overwriting.
+  */
+ static bool __init rsb_is_full_width(void)
+ {
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
++         boot_cpu_data.family != 6 )
+         return true;
+ 
+-    switch ( boot_cpu_data.x86_model )
++    switch ( boot_cpu_data.model )
+     {
+     case 0x37: /* Baytrail / Valleyview (Silvermont) */
+     case 0x4a: /* Merrifield */
+     case 0x4c: /* Cherrytrail / Brasswell */
+     case 0x4d: /* Avaton / Rangely (Silvermont) */
+     case 0x5a: /* Moorefield */
+@@ -956,105 +949,28 @@ static bool __init rsb_is_full_width(void)
+         return false;
+     }
+ 
+     return true;
+ }
+ 
+-/* Calculate whether this CPU speculates past #NM */
+-static bool __init should_use_eager_fpu(void)
+-{
+-    /*
+-     * Assume all unrecognised processors are ok.  This is only known to
+-     * affect Intel Family 6 processors.
+-     */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
+-        return false;
+-
+-    switch ( boot_cpu_data.x86_model )
+-    {
+-        /*
+-         * Core processors since at least Nehalem are vulnerable.
+-         */
+-    case 0x1e: /* Nehalem */
+-    case 0x1f: /* Auburndale / Havendale */
+-    case 0x1a: /* Nehalem EP */
+-    case 0x2e: /* Nehalem EX */
+-    case 0x25: /* Westmere */
+-    case 0x2c: /* Westmere EP */
+-    case 0x2f: /* Westmere EX */
+-    case 0x2a: /* SandyBridge */
+-    case 0x2d: /* SandyBridge EP/EX */
+-    case 0x3a: /* IvyBridge */
+-    case 0x3e: /* IvyBridge EP/EX */
+-    case 0x3c: /* Haswell */
+-    case 0x3f: /* Haswell EX/EP */
+-    case 0x45: /* Haswell D */
+-    case 0x46: /* Haswell H */
+-    case 0x3d: /* Broadwell */
+-    case 0x47: /* Broadwell H */
+-    case 0x4f: /* Broadwell EP/EX */
+-    case 0x56: /* Broadwell D */
+-    case 0x4e: /* Skylake M */
+-    case 0x55: /* Skylake X */
+-    case 0x5e: /* Skylake D */
+-    case 0x66: /* Cannonlake */
+-    case 0x67: /* Cannonlake? */
+-    case 0x8e: /* Kabylake M */
+-    case 0x9e: /* Kabylake D */
+-        return true;
+-
+-        /*
+-         * Atom processors are not vulnerable.
+-         */
+-    case 0x1c: /* Pineview */
+-    case 0x26: /* Lincroft */
+-    case 0x27: /* Penwell */
+-    case 0x35: /* Cloverview */
+-    case 0x36: /* Cedarview */
+-    case 0x37: /* Baytrail / Valleyview (Silvermont) */
+-    case 0x4d: /* Avaton / Rangely (Silvermont) */
+-    case 0x4c: /* Cherrytrail / Brasswell */
+-    case 0x4a: /* Merrifield */
+-    case 0x5a: /* Moorefield */
+-    case 0x5c: /* Goldmont */
+-    case 0x5f: /* Denverton */
+-    case 0x7a: /* Gemini Lake */
+-        return false;
+-
+-        /*
+-         * Knights processors are not vulnerable.
+-         */
+-    case 0x57: /* Knights Landing */
+-    case 0x85: /* Knights Mill */
+-        return false;
+-
+-    default:
+-        printk("Unrecognised CPU model %#x - assuming vulnerable to LazyFPU\n",
+-               boot_cpu_data.x86_model);
+-        return true;
+-    }
+-}
+-
+ /*
+  * https://www.amd.com/content/dam/amd/en/documents/corporate/cr/speculative-return-stack-overflow-whitepaper.pdf
+  */
+ static void __init srso_calculations(bool hw_smt_enabled)
+ {
+-    if ( !(boot_cpu_data.x86_vendor &
+-           (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
++    if ( !(boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+         return;
+ 
+     /*
+      * If virtualised, none of these heuristics are safe.  Trust the
+      * hypervisor completely.
+      */
+     if ( cpu_has_hypervisor )
+         return;
+ 
+-    if ( boot_cpu_data.x86 == 0x19 )
++    if ( boot_cpu_data.family == 0x19 )
+     {
+         /*
+          * We could have a table of models/microcode revisions.  ...or we
+          * could just look for the new feature added.
+          */
+         if ( wrmsr_safe(MSR_PRED_CMD, PRED_CMD_SBPB) == 0 )
+@@ -1063,13 +979,13 @@ static void __init srso_calculations(bool hw_smt_enabled)
+             setup_force_cpu_cap(X86_FEATURE_SBPB);
+         }
+         else
+             printk(XENLOG_WARNING
+                    "Vulnerable to SRSO, without suitable microcode to mitigate\n");
+     }
+-    else if ( boot_cpu_data.x86 < 0x19 )
++    else if ( boot_cpu_data.family < 0x19 )
+     {
+         /*
+          * Zen1/2 (which have the IBPB microcode) have IBPB_BRTYPE behaviour
+          * already.
+          *
+          * Older CPUs are unknown, but their IBPB likely does flush branch
+@@ -1088,13 +1004,13 @@ static void __init srso_calculations(bool hw_smt_enabled)
+      * hardware.
+      *
+      * Booting with smt=0, or using xen-hptool should be effective too, but
+      * they can be altered at runtime so it's not safe to presume SRSO_NO.
+      */
+     if ( !hw_smt_enabled &&
+-         (boot_cpu_data.x86 == 0x17 || boot_cpu_data.x86 == 0x18) )
++         (boot_cpu_data.family == 0x17 || boot_cpu_data.family == 0x18) )
+         setup_force_cpu_cap(X86_FEATURE_SRSO_NO);
+ }
+ 
+ /*
+  * The Div leakage issue is specific to the AMD Zen1 microarchitecure.
+  *
+@@ -1104,17 +1020,16 @@ static void __init srso_calculations(bool hw_smt_enabled)
+  *
+  * Don't check the hypervisor bit, so at least we do the safe thing when
+  * booting on something that looks like a Zen1 CPU.
+  */
+ static bool __init has_div_vuln(void)
+ {
+-    if ( !(boot_cpu_data.x86_vendor &
+-           (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
++    if ( !(boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+         return false;
+ 
+-    if ( boot_cpu_data.x86 != 0x17 && boot_cpu_data.x86 != 0x18 )
++    if ( boot_cpu_data.family != 0x17 && boot_cpu_data.family != 0x18 )
+         return false;
+ 
+     return is_zen1_uarch();
+ }
+ 
+ static void __init div_calculations(bool hw_smt_enabled)
+@@ -1143,13 +1058,13 @@ static void __init ibpb_calculations(void)
+     {
+         opt_ibpb_entry_hvm = opt_ibpb_entry_pv = opt_ibpb_ctxt_switch = 0;
+         opt_ibpb_entry_dom0 = false;
+         return;
+     }
+ 
+-    if ( boot_cpu_data.x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
++    if ( boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON) )
+     {
+         /*
+          * AMD/Hygon CPUs to date (June 2022) don't flush the RAS.  Future
+          * CPUs are expected to enumerate IBPB_RET when this has been fixed.
+          * Until then, cover the difference with the software sequence.
+          */
+@@ -1228,16 +1143,16 @@ static __init void l1tf_calculations(void)
+ {
+     bool hit_default = false;
+ 
+     l1d_maxphysaddr = paddr_bits;
+ 
+     /* L1TF is only known to affect Intel Family 6 processors at this time. */
+-    if ( boot_cpu_data.x86_vendor == X86_VENDOR_INTEL &&
+-         boot_cpu_data.x86 == 6 )
++    if ( boot_cpu_data.vendor == X86_VENDOR_INTEL &&
++         boot_cpu_data.family == 6 )
+     {
+-        switch ( boot_cpu_data.x86_model )
++        switch ( boot_cpu_data.model )
+         {
+             /*
+              * Core processors since at least Penryn are vulnerable.
+              */
+         case 0x17: /* Penryn */
+         case 0x1d: /* Dunnington */
+@@ -1293,19 +1208,12 @@ static __init void l1tf_calculations(void)
+         case 0x5a: /* Moorefield */
+         case 0x5c: /* Goldmont */
+         case 0x5f: /* Denverton */
+         case 0x7a: /* Gemini Lake */
+             break;
+ 
+-            /*
+-             * Knights processors are not vulnerable.
+-             */
+-        case 0x57: /* Knights Landing */
+-        case 0x85: /* Knights Mill */
+-            break;
+-
+         default:
+             /* Defer printk() until we've accounted for RDCL_NO. */
+             hit_default = true;
+             cpu_has_bug_l1tf = true;
+             break;
+         }
+@@ -1314,13 +1222,13 @@ static __init void l1tf_calculations(void)
+     /* Any processor advertising RDCL_NO should be not vulnerable to L1TF. */
+     if ( cpu_has_rdcl_no )
+         cpu_has_bug_l1tf = false;
+ 
+     if ( cpu_has_bug_l1tf && hit_default )
+         printk("Unrecognised CPU model %#x - assuming vulnerable to L1TF\n",
+-               boot_cpu_data.x86_model);
++               boot_cpu_data.model);
+ 
+     /*
+      * L1TF safe address heuristics.  These apply to the real hardware we are
+      * running on, and are best-effort-only if Xen is virtualised.
+      *
+      * The address mask which the L1D cache uses, which might be wider than
+@@ -1371,21 +1279,21 @@ static __init void l1tf_calculations(void)
+ }
+ 
+ /* Calculate whether this CPU is vulnerable to MDS. */
+ static __init void mds_calculations(void)
+ {
+     /* MDS is only known to affect Intel Family 6 processors at this time. */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
++         boot_cpu_data.family != 6 )
+         return;
+ 
+     /* Any processor advertising MDS_NO should be not vulnerable to MDS. */
+     if ( cpu_has_mds_no )
+         return;
+ 
+-    switch ( boot_cpu_data.x86_model )
++    switch ( boot_cpu_data.model )
+     {
+         /*
+          * Core processors since at least Nehalem are vulnerable.
+          */
+     case 0x1f: /* Auburndale / Havendale */
+     case 0x1e: /* Nehalem */
+@@ -1412,23 +1320,23 @@ static __init void mds_calculations(void)
+         break;
+ 
+         /*
+          * Some Core processors have per-stepping vulnerability.
+          */
+     case 0x55: /* Skylake-X / Cascade Lake */
+-        if ( boot_cpu_data.x86_mask <= 5 )
++        if ( boot_cpu_data.stepping <= 5 )
+             cpu_has_bug_mds = true;
+         break;
+ 
+     case 0x8e: /* Kaby / Coffee / Whiskey Lake M */
+-        if ( boot_cpu_data.x86_mask <= 0xb )
++        if ( boot_cpu_data.stepping <= 0xb )
+             cpu_has_bug_mds = true;
+         break;
+ 
+     case 0x9e: /* Kaby / Coffee / Whiskey Lake D */
+-        if ( boot_cpu_data.x86_mask <= 0xc )
++        if ( boot_cpu_data.stepping <= 0xc )
+             cpu_has_bug_mds = true;
+         break;
+ 
+         /*
+          * Very old and very new Atom processors are not vulnerable.
+          */
+@@ -1450,25 +1358,18 @@ static __init void mds_calculations(void)
+     case 0x4d: /* Avaton / Rangely (Silvermont) */
+     case 0x5a: /* Moorefield */
+     case 0x5d: /* SoFIA 3G Granite/ES2.1 */
+     case 0x65: /* SoFIA LTE AOSP */
+     case 0x6e: /* Cougar Mountain */
+     case 0x75: /* Lightning Mountain */
+-        /*
+-         * Knights processors (which are based on the Silvermont/Airmont
+-         * microarchitecture) are similarly only affected by the Store Buffer
+-         * aspect.
+-         */
+-    case 0x57: /* Knights Landing */
+-    case 0x85: /* Knights Mill */
+         cpu_has_bug_msbds_only = true;
+         break;
+ 
+     default:
+         printk("Unrecognised CPU model %#x - assuming vulnerable to MDS\n",
+-               boot_cpu_data.x86_model);
++               boot_cpu_data.model);
+         cpu_has_bug_mds = true;
+         break;
+     }
+ }
+ 
+ /*
+@@ -1489,14 +1390,14 @@ static __init void mds_calculations(void)
+  *
+  * https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/advisory-guidance/register-file-data-sampling.html
+  */
+ static void __init rfds_calculations(void)
+ {
+     /* RFDS is only known to affect Intel Family 6 processors at this time. */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
++         boot_cpu_data.family != 6 )
+         return;
+ 
+     /*
+      * If RFDS_NO or RFDS_CLEAR are visible, we've either got suitable
+      * microcode, or an RFDS-aware hypervisor is levelling us in a pool.
+      */
+@@ -1508,38 +1409,38 @@ static void __init rfds_calculations(void)
+         return;
+ 
+     /*
+      * Not all CPUs are expected to get a microcode update enumerating one of
+      * RFDS_{NO,CLEAR}, or we might have out-of-date microcode.
+      */
+-    switch ( boot_cpu_data.x86_model )
++    switch ( boot_cpu_data.vfm )
+     {
+-    case INTEL_FAM6_ALDERLAKE:
+-    case INTEL_FAM6_RAPTORLAKE:
++    case INTEL_ALDERLAKE:
++    case INTEL_RAPTORLAKE:
+         /*
+          * Alder Lake and Raptor Lake might be a client SKU (with the
+          * Gracemont cores active, and therefore vulnerable) or might be a
+          * server SKU (with the Gracemont cores disabled, and therefore not
+          * vulnerable).
+          *
+          * See if the CPU identifies as hybrid to distinguish the two cases.
+          */
+         if ( !cpu_has_hybrid )
+             break;
+         fallthrough;
+-    case INTEL_FAM6_ALDERLAKE_L:
+-    case INTEL_FAM6_RAPTORLAKE_P:
+-    case INTEL_FAM6_RAPTORLAKE_S:
+-
+-    case INTEL_FAM6_ATOM_GOLDMONT:      /* Apollo Lake */
+-    case INTEL_FAM6_ATOM_GOLDMONT_D:    /* Denverton */
+-    case INTEL_FAM6_ATOM_GOLDMONT_PLUS: /* Gemini Lake */
+-    case INTEL_FAM6_ATOM_TREMONT_D:     /* Snow Ridge / Parker Ridge */
+-    case INTEL_FAM6_ATOM_TREMONT:       /* Elkhart Lake */
+-    case INTEL_FAM6_ATOM_TREMONT_L:     /* Jasper Lake */
+-    case INTEL_FAM6_ATOM_GRACEMONT:     /* Alder Lake N */
++    case INTEL_ALDERLAKE_L:
++    case INTEL_RAPTORLAKE_P:
++    case INTEL_RAPTORLAKE_S:
++
++    case INTEL_ATOM_GOLDMONT:      /* Apollo Lake */
++    case INTEL_ATOM_GOLDMONT_D:    /* Denverton */
++    case INTEL_ATOM_GOLDMONT_PLUS: /* Gemini Lake */
++    case INTEL_ATOM_TREMONT_D:     /* Snow Ridge / Parker Ridge */
++    case INTEL_ATOM_TREMONT:       /* Elkhart Lake */
++    case INTEL_ATOM_TREMONT_L:     /* Jasper Lake */
++    case INTEL_ATOM_GRACEMONT:     /* Alder Lake N */
+         return;
+     }
+ 
+     /*
+      * We appear to be on an unaffected CPU which didn't enumerate RFDS_NO,
+      * perhaps because of it's age or because of out-of-date microcode.
+@@ -1555,13 +1456,13 @@ static void __init rfds_calculations(void)
+  */
+ static void __init tsa_calculations(void)
+ {
+     unsigned int curr_rev, min_rev;
+ 
+     /* TSA is only known to affect AMD processors at this time. */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_AMD )
++    if ( boot_cpu_data.vendor != X86_VENDOR_AMD )
+         return;
+ 
+     /* If we're virtualised, don't attempt to synthesise anything. */
+     if ( cpu_has_hypervisor )
+         return;
+ 
+@@ -1574,13 +1475,13 @@ static void __init tsa_calculations(void)
+         return;
+ 
+     /*
+      * ... otherwise, synthesise them.  CPUs other than Fam19 (Zen3/4) are
+      * stated to be not vulnerable.
+      */
+-    if ( boot_cpu_data.x86 != 0x19 )
++    if ( boot_cpu_data.family != 0x19 )
+     {
+         setup_force_cpu_cap(X86_FEATURE_TSA_SQ_NO);
+         setup_force_cpu_cap(X86_FEATURE_TSA_L1_NO);
+         return;
+     }
+ 
+@@ -1607,14 +1508,14 @@ static void __init tsa_calculations(void)
+     case 0x0a7080: min_rev = 0x0a708008; break;
+     case 0x0a70c0: min_rev = 0x0a70c008; break;
+     case 0x0aa002: min_rev = 0x0aa00216; break;
+     default:
+         printk(XENLOG_WARNING
+                "Unrecognised CPU %02x-%02x-%02x, ucode 0x%08x for TSA mitigation\n",
+-               boot_cpu_data.x86, boot_cpu_data.x86_model,
+-               boot_cpu_data.x86_mask, curr_rev);
++               boot_cpu_data.family, boot_cpu_data.model,
++               boot_cpu_data.stepping, curr_rev);
+         return;
+     }
+ 
+     if ( curr_rev >= min_rev )
+         setup_force_cpu_cap(X86_FEATURE_VERW_CLEAR);
+ }
+@@ -1649,13 +1550,13 @@ static bool __init cpu_has_gds(void)
+ 
+     /*
+      * GDS affects the Core line from Skylake up to but not including Golden
+      * Cove (Alder Lake, Sapphire Rapids).  Broadwell and older, and the Atom
+      * line, and all hybrid parts are unaffected.
+      */
+-    switch ( boot_cpu_data.x86_model )
++    switch ( boot_cpu_data.model )
+     {
+     case 0x55: /* Skylake/Cascade Lake/Cooper Lake SP */
+     case 0x6a: /* Ice Lake SP */
+     case 0x6c: /* Ice Lake D */
+     case 0x7e: /* Ice Lake U/Y */
+     case 0x8c: /* Tiger Lake U */
+@@ -1679,14 +1580,14 @@ static bool __init cpu_has_gds(void)
+ 
+ static void __init gds_calculations(void)
+ {
+     bool cpu_has_bug_gds, mitigated = false;
+ 
+     /* GDS is only known to affect Intel Family 6 processors at this time. */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
++         boot_cpu_data.family != 6 )
+         return;
+ 
+     cpu_has_bug_gds = cpu_has_gds();
+ 
+     /*
+      * If we've got GDS_CTRL, we're either native with up-to-date microcode on
+@@ -1702,14 +1603,14 @@ static void __init gds_calculations(void)
+             /*
+              * We don't expect to ever see GDS_CTL and GDS_NO set together.
+              * Complain loudly, and forgo playing with other features.
+              */
+             printk(XENLOG_ERR
+                    "FIRMWARE BUG: CPU %02x-%02x-%02x, ucode 0x%08x: GDS_CTRL && GDS_NO\n",
+-                   boot_cpu_data.x86, boot_cpu_data.x86_model,
+-                   boot_cpu_data.x86_mask, this_cpu(cpu_sig).rev);
++                   boot_cpu_data.family, boot_cpu_data.model,
++                   boot_cpu_data.stepping, this_cpu(cpu_sig).rev);
+             return add_taint(TAINT_CPU_OUT_OF_SPEC);
+         }
+ 
+         rdmsrl(MSR_MCU_OPT_CTRL, opt_ctrl);
+ 
+         mitigated = !(opt_ctrl & MCU_OPT_CTRL_GDS_MIT_DIS);
+@@ -1774,14 +1675,14 @@ static void __init gds_calculations(void)
+ /*
+  * https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/technical-documentation/branch-history-injection.html
+  */
+ static bool __init cpu_has_bug_bhi(void)
+ {
+     /* BHI is only known to affect Intel Family 6 processors at this time. */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+-         boot_cpu_data.x86 != 6 )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
++         boot_cpu_data.family != 6 )
+         return false;
+ 
+     if ( boot_cpu_has(X86_FEATURE_BHI_NO) )
+         return false;
+ 
+     if ( cpu_has_hypervisor )
+@@ -1898,43 +1799,43 @@ static void __init its_calculations(void)
+      * migrate somewhere unsafe.
+      */
+     if ( cpu_has_its_no || cpu_has_hypervisor )
+         return;
+ 
+     /* ITS is only known to affect Intel processors at this time. */
+-    if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL )
++    if ( boot_cpu_data.vendor != X86_VENDOR_INTEL )
+         return;
+ 
+     /*
+      * ITS does not exist on:
+      *  - non-Family 6 CPUs
+      *  - those without eIBRS
+      *  - those with BHI_CTRL
+      * but we still need to synthesise ITS_NO.
+      */
+-    if ( boot_cpu_data.x86 != 6 || !cpu_has_eibrs ||
++    if ( boot_cpu_data.family != 6 || !cpu_has_eibrs ||
+          boot_cpu_has(X86_FEATURE_BHI_CTRL) )
+         goto synthesise;
+ 
+-    switch ( boot_cpu_data.x86_model )
++    switch ( boot_cpu_data.vfm )
+     {
+         /* These Skylake-uarch cores suffer cases #2 and #3. */
+-    case INTEL_FAM6_SKYLAKE_X:
+-    case INTEL_FAM6_KABYLAKE_L:
+-    case INTEL_FAM6_KABYLAKE:
+-    case INTEL_FAM6_COMETLAKE:
+-    case INTEL_FAM6_COMETLAKE_L:
++    case INTEL_SKYLAKE_X:
++    case INTEL_KABYLAKE_L:
++    case INTEL_KABYLAKE:
++    case INTEL_COMETLAKE:
++    case INTEL_COMETLAKE_L:
+         return;
+ 
+         /* These Sunny/Willow/Cypress Cove cores suffer case #3. */
+-    case INTEL_FAM6_ICELAKE_X:
+-    case INTEL_FAM6_ICELAKE_D:
+-    case INTEL_FAM6_ICELAKE_L:
+-    case INTEL_FAM6_TIGERLAKE_L:
+-    case INTEL_FAM6_TIGERLAKE:
+-    case INTEL_FAM6_ROCKETLAKE:
++    case INTEL_ICELAKE_X:
++    case INTEL_ICELAKE_D:
++    case INTEL_ICELAKE_L:
++    case INTEL_TIGERLAKE_L:
++    case INTEL_TIGERLAKE:
++    case INTEL_ROCKETLAKE:
+         return;
+ 
+     default:
+         break;
+     }
+ 
+@@ -1958,12 +1859,16 @@ void spec_ctrl_init_domain(struct domain *d)
+ 
+     d->arch.scf =
+         (verw   ? SCF_verw         : 0) |
+         (ibpb   ? SCF_entry_ibpb   : 0) |
+         (bhb    ? SCF_entry_bhb    : 0) |
+         0;
++
++    if ( pv )
++        d->arch.pv.xpti = is_hardware_domain(d) ? opt_xpti_hwdom
++                                                : opt_xpti_domu;
+ }
+ 
+ void __init init_speculation_mitigations(void)
+ {
+     enum ind_thunk thunk = THUNK_DEFAULT;
+     bool has_spec_ctrl, ibrs = false, hw_smt_enabled;
+@@ -2197,14 +2102,14 @@ void __init init_speculation_mitigations(void)
+          *
+          * Most cases flush on entry to Xen anyway.  The one case where we
+          * don't is when using the SMEP optimisation for PV guests.  Flushing
+          * before going idle is less overhead than flushing on PV entry.
+          */
+         if ( !opt_rsb_pv && hw_smt_enabled &&
+-             (boot_cpu_data.x86_vendor & (X86_VENDOR_AMD|X86_VENDOR_HYGON)) &&
+-             (boot_cpu_data.x86 == 0x17 || boot_cpu_data.x86 == 0x18) )
++             (boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) &&
++             (boot_cpu_data.family == 0x17 || boot_cpu_data.family == 0x18) )
+             setup_force_cpu_cap(X86_FEATURE_SC_RSB_IDLE);
+     }
+ 
+     if ( opt_rsb_pv )
+     {
+         setup_force_cpu_cap(X86_FEATURE_SC_RSB_PV);
+@@ -2237,18 +2142,14 @@ void __init init_speculation_mitigations(void)
+     srso_calculations(hw_smt_enabled);
+ 
+     ibpb_calculations();
+ 
+     div_calculations(hw_smt_enabled);
+ 
+-    /* Check whether Eager FPU should be enabled by default. */
+-    if ( opt_eager_fpu == -1 )
+-        opt_eager_fpu = should_use_eager_fpu();
+-
+     /* (Re)init BSP state now that default_scf has been calculated. */
+-    init_shadow_spec_ctrl_state();
++    init_shadow_spec_ctrl_state(get_cpu_info());
+ 
+     /*
+      * For microcoded IBRS only (i.e. Intel, pre eIBRS), it is recommended to
+      * clear MSR_SPEC_CTRL before going idle, to avoid impacting sibling
+      * threads.  Activate this if SMT is enabled, and Xen is using a non-zero
+      * MSR_SPEC_CTRL setting.
+@@ -2469,19 +2370,21 @@ void __init init_speculation_mitigations(void)
+      * If we're on affected hardware, able to do something about it (which
+      * implies that VERW might work), no explicit TSX choice and traditional
+      * MDS mitigations (no-SMT, VERW) not obviosuly in use (someone might
+      * plausibly value TSX higher than Hyperthreading...), disable TSX to
+      * mitigate TAA.
+      */
++#ifdef CONFIG_INTEL
+     if ( opt_tsx == -1 && cpu_has_bug_taa && cpu_has_tsx_ctrl &&
+          ((hw_smt_enabled && opt_smt) ||
+           !boot_cpu_has(X86_FEATURE_SC_VERW_IDLE)) )
+     {
+         opt_tsx = 0;
+         tsx_init();
+     }
++#endif
+ 
+     /*
+      * On some SRBDS-affected hardware, it may be safe to relax srb-lock by
+      * default.
+      *
+      * All parts with SRBDS_CTRL suffer SSDP, the mechanism by which stale RNG
+diff --git a/xen/arch/x86/xstate.c b/xen/arch/x86/xstate.c
+index 68cdd8fcf0..8336414c52 100644
+--- a/xen/arch/x86/xstate.c
++++ b/xen/arch/x86/xstate.c
+@@ -5,19 +5,21 @@
+  *
+  */
+ 
+ #include <xen/param.h>
+ #include <xen/percpu.h>
+ #include <xen/sched.h>
++#include <xen/xvmalloc.h>
+ 
++#include <asm/asm_defns.h>
+ #include <asm/cpu-policy.h>
+ #include <asm/current.h>
+-#include <asm/processor.h>
+ #include <asm/i387.h>
++#include <asm/msr.h>
++#include <asm/processor.h>
+ #include <asm/xstate.h>
+-#include <asm/asm_defns.h>
+ 
+ /*
+  * Maximum size (in byte) of the XSAVE/XRSTOR save area required by all
+  * the supported and enabled features on the processor, including the
+  * XSAVE.HEADER. We only enable XCNTXT_MASK that we have known.
+  */
+@@ -36,27 +38,28 @@ uint32_t __read_mostly mxcsr_mask = 0x0000ffbf;
+ /* Cached xcr0 for fast read */
+ static DEFINE_PER_CPU(uint64_t, xcr0);
+ 
+ /* Because XCR0 is cached for each CPU, xsetbv() is not exposed. Users should 
+  * use set_xcr0() instead.
+  */
+-static inline bool xsetbv(u32 index, u64 xfeatures)
++static inline bool xsetbv(uint32_t xcr, uint64_t val)
+ {
+-    u32 hi = xfeatures >> 32;
+-    u32 lo = (u32)xfeatures;
+-
+-    asm volatile ( "1: .byte 0x0f,0x01,0xd1\n"
+-                   "3:                     \n"
+-                   ".section .fixup,\"ax\" \n"
+-                   "2: xor %0,%0           \n"
+-                   "   jmp 3b              \n"
+-                   ".previous              \n"
+-                   _ASM_EXTABLE(1b, 2b)
+-                   : "+a" (lo)
+-                   : "c" (index), "d" (hi));
+-    return lo != 0;
++    uint32_t hi = val >> 32, lo = val;
++
++    asm_inline goto (
++        "1: xsetbv\n\t"
++        _ASM_EXTABLE(1b, %l[fault])
++        :
++        : "a" (lo), "c" (xcr), "d" (hi)
++        :
++        : fault );
++
++    return true;
++
++ fault:
++    return false;
+ }
+ 
+ bool set_xcr0(u64 xfeatures)
+ {
+     uint64_t *this_xcr0 = &this_cpu(xcr0);
+ 
+@@ -173,13 +176,13 @@ static void setup_xstate_comp(uint16_t *comp_offsets,
+  *
+  * It is the callers responsibility to ensure that there is xsave state to
+  * serialise, and that the provided buffer is exactly the right size.
+  */
+ void expand_xsave_states(const struct vcpu *v, void *dest, unsigned int size)
+ {
+-    const struct xsave_struct *xstate = v->arch.xsave_area;
++    const struct xsave_struct *xstate = VCPU_MAP_XSAVE_AREA(v);
+     const void *src;
+     uint16_t comp_offsets[sizeof(xfeature_mask)*8];
+     u64 xstate_bv = xstate->xsave_hdr.xstate_bv;
+     u64 valid;
+ 
+     /* Check there is state to serialise (i.e. at least an XSAVE_HDR) */
+@@ -187,13 +190,13 @@ void expand_xsave_states(const struct vcpu *v, void *dest, unsigned int size)
+     /* Check there is the correct room to decompress into. */
+     BUG_ON(size != xstate_uncompressed_size(v->arch.xcr0_accum));
+ 
+     if ( !(xstate->xsave_hdr.xcomp_bv & XSTATE_COMPACTION_ENABLED) )
+     {
+         memcpy(dest, xstate, size);
+-        return;
++        goto out;
+     }
+ 
+     ASSERT(xsave_area_compressed(xstate));
+     setup_xstate_comp(comp_offsets, xstate->xsave_hdr.xcomp_bv);
+ 
+     /*
+@@ -224,12 +227,15 @@ void expand_xsave_states(const struct vcpu *v, void *dest, unsigned int size)
+ 
+         memcpy(dest + xstate_offsets[index], src + comp_offsets[index],
+                xstate_sizes[index]);
+ 
+         valid &= ~feature;
+     }
++
++ out:
++    VCPU_UNMAP_XSAVE_AREA(v, xstate);
+ }
+ 
+ /*
+  * Deserialise a toolstack's xsave state representation suitably for a vcpu.
+  *
+  * Internally a vcpus xsave state may be compressed or uncompressed, depending
+@@ -238,13 +244,13 @@ void expand_xsave_states(const struct vcpu *v, void *dest, unsigned int size)
+  *
+  * It is the callers responsibility to ensure that the source buffer contains
+  * xsave state, is uncompressed, and is exactly the right size.
+  */
+ void compress_xsave_states(struct vcpu *v, const void *src, unsigned int size)
+ {
+-    struct xsave_struct *xstate = v->arch.xsave_area;
++    struct xsave_struct *xstate = VCPU_MAP_XSAVE_AREA(v);
+     void *dest;
+     uint16_t comp_offsets[sizeof(xfeature_mask)*8];
+     u64 xstate_bv, valid;
+ 
+     BUG_ON(!v->arch.xcr0_accum);
+     BUG_ON(size != xstate_uncompressed_size(v->arch.xcr0_accum));
+@@ -252,13 +258,13 @@ void compress_xsave_states(struct vcpu *v, const void *src, unsigned int size)
+ 
+     xstate_bv = ((const struct xsave_struct *)src)->xsave_hdr.xstate_bv;
+ 
+     if ( !(v->arch.xcr0_accum & XSTATE_XSAVES_ONLY) )
+     {
+         memcpy(xstate, src, size);
+-        return;
++        goto out;
+     }
+ 
+     /*
+      * Copy legacy XSAVE area, to avoid complications with CPUID
+      * leaves 0 and 1 in the loop below.
+      */
+@@ -290,12 +296,15 @@ void compress_xsave_states(struct vcpu *v, const void *src, unsigned int size)
+ 
+         memcpy(dest + comp_offsets[index], src + xstate_offsets[index],
+                xstate_sizes[index]);
+ 
+         valid &= ~feature;
+     }
++
++ out:
++    VCPU_UNMAP_XSAVE_AREA(v, xstate);
+ }
+ 
+ void xsave(struct vcpu *v, uint64_t mask)
+ {
+     struct xsave_struct *ptr = v->arch.xsave_area;
+     uint32_t hmask = mask >> 32;
+@@ -504,15 +513,21 @@ bool xsave_enabled(const struct vcpu *v)
+ int xstate_alloc_save_area(struct vcpu *v)
+ {
+     struct xsave_struct *save_area;
+     unsigned int size;
+ 
+     if ( !cpu_has_xsave )
+-        return 0;
+-
+-    if ( !is_idle_vcpu(v) || !cpu_has_xsavec )
++    {
++        /*
++         * On non-XSAVE systems, we allocate an XSTATE buffer for simplicity.
++         * XSTATE is backwards compatible to FXSAVE, and only one cacheline
++         * larger.
++         */
++        size = XSTATE_AREA_MIN_SIZE;
++    }
++    else if ( !is_idle_vcpu(v) || !cpu_has_xsavec )
+     {
+         size = xsave_cntxt_size;
+         BUG_ON(size < XSTATE_AREA_MIN_SIZE);
+     }
+     else
+     {
+@@ -527,35 +542,45 @@ int xstate_alloc_save_area(struct vcpu *v)
+                 size = xstate_sizes[i];
+         size += XSTATE_AREA_MIN_SIZE;
+     }
+ 
+     /* XSAVE/XRSTOR requires the save area be 64-byte-boundary aligned. */
+     BUILD_BUG_ON(__alignof(*save_area) < 64);
+-    save_area = _xzalloc(size, __alignof(*save_area));
++    save_area = _xvzalloc(size, __alignof(*save_area));
+     if ( save_area == NULL )
+         return -ENOMEM;
+ 
+     /*
+-     * Set the memory image to default values, but don't force the context
+-     * to be loaded from memory (i.e. keep save_area->xsave_hdr.xstate_bv
+-     * clear).
++     * We're creating a vCPU, so conceptually we should be choosing the
++     * architectural #RESET values.
++     *
++     * However for historical reasons of configuring the external
++     * co-processor, FCW's #RESET state is different to what F(N)INIT and
++     * XSTATE consider the "initial configuration".
++     *
++     * Guests won't care about the difference; all software tends to executes
++     * FNINIT very early during setup.
++     *
++     * Use XSTATE's idea of initial configuration.  This allows XSTATE_BV to
++     * remain clear and for CPUs to use the INIT optimisation where
++     * applicable.
+      */
+     save_area->fpu_sse.fcw = FCW_DEFAULT;
++    save_area->fpu_sse.ftw = FXSAVE_FTW_RESET;
+     save_area->fpu_sse.mxcsr = MXCSR_DEFAULT;
+ 
+     v->arch.xsave_area = save_area;
+     v->arch.xcr0 = 0;
+     v->arch.xcr0_accum = 0;
+ 
+     return 0;
+ }
+ 
+ void xstate_free_save_area(struct vcpu *v)
+ {
+-    xfree(v->arch.xsave_area);
+-    v->arch.xsave_area = NULL;
++    XVFREE(v->arch.xsave_area);
+ }
+ 
+ static bool valid_xcr0(uint64_t xcr0)
+ {
+     /* FP must be unconditionally set. */
+     if ( !(xcr0 & X86_XCR0_X87) )
+@@ -586,13 +611,13 @@ static bool valid_xcr0(uint64_t xcr0)
+ 
+     return true;
+ }
+ 
+ unsigned int xstate_uncompressed_size(uint64_t xcr0)
+ {
+-    unsigned int size = XSTATE_AREA_MIN_SIZE, i;
++    unsigned int size = XSTATE_AREA_MIN_SIZE;
+ 
+     /* Non-XCR0 states don't exist in an uncompressed image. */
+     ASSERT((xcr0 & ~X86_XCR0_STATES) == 0);
+ 
+     if ( xcr0 == 0 )
+         return 0;
+@@ -603,13 +628,13 @@ unsigned int xstate_uncompressed_size(uint64_t xcr0)
+     /*
+      * For the non-legacy states, search all activate states and find the
+      * maximum offset+size.  Some states (e.g. LWP, APX_F) are out-of-order
+      * with respect their index.
+      */
+     xcr0 &= ~(X86_XCR0_SSE | X86_XCR0_X87);
+-    for_each_set_bit ( i, &xcr0, 63 )
++    for_each_set_bit ( i, xcr0 )
+     {
+         const struct xstate_component *c = &raw_cpu_policy.xstate.comp[i];
+         unsigned int s = c->offset + c->size;
+ 
+         ASSERT(c->offset && c->size);
+ 
+@@ -618,26 +643,28 @@ unsigned int xstate_uncompressed_size(uint64_t xcr0)
+ 
+     return size;
+ }
+ 
+ unsigned int xstate_compressed_size(uint64_t xstates)
+ {
+-    unsigned int i, size = XSTATE_AREA_MIN_SIZE;
++    unsigned int size = XSTATE_AREA_MIN_SIZE;
++
++    ASSERT((xstates & ~(X86_XCR0_STATES | X86_XSS_STATES)) == 0);
+ 
+     if ( xstates == 0 )
+         return 0;
+ 
+     if ( xstates <= (X86_XCR0_SSE | X86_XCR0_X87) )
+         return size;
+ 
+     /*
+      * For the compressed size, every non-legacy component matters.  Some
+      * componenets require aligning to 64 first.
+      */
+     xstates &= ~(X86_XCR0_SSE | X86_XCR0_X87);
+-    for_each_set_bit ( i, &xstates, 63 )
++    for_each_set_bit ( i, xstates )
+     {
+         const struct xstate_component *c = &raw_cpu_policy.xstate.comp[i];
+ 
+         ASSERT(c->size);
+ 
+         if ( c->align )
+@@ -843,13 +870,13 @@ void xstate_init(struct cpuinfo_x86 *c)
+     bool bsp = c == &boot_cpu_data;
+     u32 eax, ebx, ecx, edx;
+     u64 feature_mask;
+ 
+     if ( bsp )
+     {
+-        static typeof(current->arch.xsave_area->fpu_sse) __initdata ctxt;
++        static fpusse_t __initdata ctxt;
+ 
+         asm ( "fxsave %0" : "=m" (ctxt) );
+         if ( ctxt.mxcsr_mask )
+             mxcsr_mask = ctxt.mxcsr_mask;
+     }
+ 
+@@ -972,31 +999,23 @@ int handle_xsetbv(u32 index, u64 new_bv)
+     }
+ 
+     mask = new_bv & ~curr->arch.xcr0_accum;
+     curr->arch.xcr0 = new_bv;
+     curr->arch.xcr0_accum |= new_bv;
+ 
+-    if ( new_bv & XSTATE_NONLAZY )
+-        curr->arch.nonlazy_xstate_used = 1;
+-
+-    mask &= curr->fpu_dirtied ? ~XSTATE_FP_SSE : XSTATE_NONLAZY;
++    mask &= ~XSTATE_FP_SSE;
+     if ( mask )
+     {
+         unsigned long cr0 = read_cr0();
++        /* Has a fastpath for `current`, so there's no actual map */
++        struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(curr);
+ 
+         clts();
+-        if ( curr->fpu_dirtied )
+-            asm ( "stmxcsr %0" : "=m" (curr->arch.xsave_area->fpu_sse.mxcsr) );
+-        else if ( xstate_all(curr) )
+-        {
+-            /* See the comment in i387.c:vcpu_restore_fpu_eager(). */
+-            mask |= XSTATE_LAZY;
+-            curr->fpu_initialised = 1;
+-            curr->fpu_dirtied = 1;
+-            cr0 &= ~X86_CR0_TS;
+-        }
++
++        asm ( "stmxcsr %0" : "=m" (xsave_area->fpu_sse.mxcsr) );
++        VCPU_UNMAP_XSAVE_AREA(curr, xsave_area);
+         xrstor(curr, mask);
+         if ( cr0 & X86_CR0_TS )
+             write_cr0(cr0);
+     }
+ 
+     return 0;
+@@ -1037,27 +1056,29 @@ uint64_t read_bndcfgu(void)
+ 
+ void xstate_set_init(uint64_t mask)
+ {
+     unsigned long cr0 = read_cr0();
+     unsigned long xcr0 = this_cpu(xcr0);
+     struct vcpu *v = idle_vcpu[smp_processor_id()];
+-    struct xsave_struct *xstate = v->arch.xsave_area;
++    struct xsave_struct *xstate;
+ 
+     if ( ~xfeature_mask & mask )
+     {
+         ASSERT_UNREACHABLE();
+         return;
+     }
+ 
+     if ( (~xcr0 & mask) && !set_xcr0(xcr0 | mask) )
+         return;
+ 
+     clts();
+ 
++    xstate = VCPU_MAP_XSAVE_AREA(v);
+     memset(&xstate->xsave_hdr, 0, sizeof(xstate->xsave_hdr));
+     xrstor(v, mask);
++    VCPU_UNMAP_XSAVE_AREA(v, xstate);
+ 
+     if ( cr0 & X86_CR0_TS )
+         write_cr0(cr0);
+ 
+     if ( (~xcr0 & mask) && !set_xcr0(xcr0) )
+         BUG();

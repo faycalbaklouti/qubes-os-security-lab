@@ -1,0 +1,127 @@
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-12T23:24:53Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 23:24:53 installed devices.py: unassign + AssignedCollection
+    async def unassign(self, assignment: DeviceAssignment):
+        """
+        Unassign device from domain.
+        """
+        for assign in self.get_assigned_devices():
+            if assignment == assign:
+                # load all options
+                assignment = assign
+                break
+        else:
+            raise DeviceNotAssigned(
+                f"{self._bus} device {assignment} not assigned to {self._vm!s}"
+            )
+
+        self._set.discard(assignment)
+
+        await self._vm.fire_event_async(
+            "device-unassign:" + self._bus, device=assignment.virtual_device
+        )
+
+    def get_dedicated_devices(self) -> Iterable[DeviceAssignment]:
+        """
+        List devices which are attached or assigned to this vm.
+        """
+        yield from itertools.chain(
+            self.get_attached_devices(), self.get_assigned_devices()
+        )
+
+    def get_attached_devices(self) -> Iterable[DeviceAssignment]:
+        """
+        List devices which are attached to this vm.
+        """
+        attached = self._vm.fire_event("device-list-attached:" + self._bus)
+        for dev, options in attached:
+            for assignment in self._set:
+                if dev == assignment:
+                    yield assignment
+                    break
+            else:
+                yield DeviceAssignment(
+                    dev,
+                    frontend_domain=self._vm,
+                    options=options,
+                    mode="manual",
+                )
+
+    def get_assigned_devices(
+class AssignedCollection:
+    """
+    Helper object managing assigned devices.
+    """
+
+    def __init__(self):
+        self._dict = {}
+
+    def add(self, assignment: DeviceAssignment):
+        """Add assignment to collection"""
+        assert assignment.attach_automatically
+        vm = assignment.backend_domain
+        port_id = assignment.port_id
+        dev_id = assignment.device_id
+        key = (vm, port_id, dev_id)
+        assert key not in self._dict
+
+        self._dict[key] = assignment
+
+    def discard(self, assignment: DeviceAssignment):
+        """
+        Discard assignment from a collection.
+        """
+        assert assignment.attach_automatically
+        vm = assignment.backend_domain
+        port_id = assignment.port_id
+        dev_id = assignment.device_id
+        key = (vm, port_id, dev_id)
+        if key not in self._dict:
+            raise KeyError
+        del self._dict[key]
+
+    def __contains__(self, device) -> bool:
+        key = (device.backend_domain, device.port_id, device.device_id)
+        return key in self._dict
+
+    def get(self, device: DeviceInfo) -> DeviceAssignment:
+        """
+        Returns the corresponding `DeviceAssignment` for the device.
+        """
+        key = (device.backend_domain, device.port_id, device.device_id)
+        return self._dict[key]
+
+    def __iter__(self):
+        return self._dict.values().__iter__()
+
+    def __len__(self) -> int:
+        return len(self._dict.keys())
+
+### 23:24:53 before: assignments of sys-net (qubes.xml + qubesd)
+4
+dom0:00_03.0  any device                                                    *sys-net (required: no-strict-reset=True)
+dom0:00_04.0  any device                                                    *sys-net (required: no-strict-reset=True)
+dom0:00_05.0  any device                                                    *sys-net (required: no-strict-reset=True)
+dom0:00_06.0  any device                                                    *sys-net (required: no-strict-reset=True)
+
+### 23:24:54 qvm-device pci unassign --port sys-net dom0:00_05.0
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach sys-net dom0:00_05.0
+unassign rc=0
+
+### 23:24:54 after: qubesd view and qubes.xml
+dom0:00_03.0  any device                                                    *sys-net (required: no-strict-reset=True)
+dom0:00_04.0  any device                                                    *sys-net (required: no-strict-reset=True)
+dom0:00_06.0  any device                                                    *sys-net (required: no-strict-reset=True)
+672:        <device backend-domain="dom0" id="00_03.0" mode="required" identity="*">
+675:        <device backend-domain="dom0" id="00_04.0" mode="required" identity="*">
+678:        <device backend-domain="dom0" id="00_06.0" mode="required" identity="*">

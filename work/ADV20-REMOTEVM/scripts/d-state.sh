@@ -1,0 +1,1 @@
+cat /root/adv20/logs/A5-filecopy-ask-baseline.out; pgrep -af 'qvm-copy' | cut -c1-100

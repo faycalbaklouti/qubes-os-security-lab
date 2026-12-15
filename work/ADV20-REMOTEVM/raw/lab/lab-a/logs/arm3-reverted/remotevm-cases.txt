@@ -1,0 +1,66 @@
+boot_id adefbacc-da71-476b-beb7-59605ee60071 host dom0 date 2026-12-13T17:41:45Z
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+
+== Part A: RemoteVM target named by the policy vs the one the transport gets
+### A1-control-direct
+  [a20-work]$ qrexec-client-vm a20-vault-remote test.Where+direct
+    ran-in=a20-vault source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+direct: a20-work -> a20-vault-remote: allowed to a20-vault-remote
+    qrexec: test.Where+direct: a20-work-remote -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    executed: QUBESRPC test.Relay+a20-vault-remote+test.Where+direct a20-work
+
+### A2-redirect
+  [a20-work]$ qrexec-client-vm a20-vault-remote test.Where+redirect
+    ran-in=a20-vault source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+redirect: a20-work -> a20-vault-remote: allowed to a20-drop-remote
+    qrexec: test.Where+redirect: a20-work-remote -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    executed: QUBESRPC test.Relay+a20-vault-remote+test.Where+redirect a20-work
+
+### A2c-redirect-same-name
+  [a20-work]$ qrexec-client-vm a20-drop-remote test.Where+redirect
+    ran-in=a20-drop source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+redirect: a20-work -> a20-drop-remote: allowed to a20-drop-remote
+    qrexec: test.Where+redirect: a20-work-remote -> a20-drop: allowed to a20-drop
+  relay qube executed:
+    executed: QUBESRPC test.Relay+a20-drop-remote+test.Where+redirect a20-work
+
+### A3-redirect-from-default
+  [a20-work]$ qrexec-client-vm @default test.Where+default
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+default: a20-work -> @default: allowed to a20-drop-remote
+    qrexec: test.Where+default: a20-relay -> @default: denied: no matching rule found
+  relay qube executed:
+    executed: QUBESRPC test.Relay+@default+test.Where+default a20-work
+
+== Part B: source name a dom0 service sees for a call relayed from a RemoteVM
+### B1-control-vm-target
+  [a20-relay]$ qrexec-client-vm --source-qube=a20-work-remote a20-vault test.Where+b1
+    ran-in=a20-vault source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+b1: a20-work-remote -> a20-vault: allowed to a20-vault
+  relay qube executed:
+    (no transport call)
+
+### B2-dom0-target
+  [a20-relay]$ qrexec-client-vm --source-qube=a20-work-remote dom0 test.WhoAmI+remote
+    ran-in=dom0 source-seen=a20-relay
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.WhoAmI+remote: a20-work-remote -> dom0: allowed to dom0
+  relay qube executed:
+    (no transport call)
+

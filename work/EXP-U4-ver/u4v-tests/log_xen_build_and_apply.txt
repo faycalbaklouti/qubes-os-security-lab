@@ -1,0 +1,26 @@
+PATCH 01 apply --check: libvirt-master=OK libvirt-10.5.0-qubes=OK
+PATCH 05a & 05b apply --check: libvirt-master=OK
+All 3 Xen patches applied cleanly to xen-staging!
+Makefile:57: "You must use e.g. 'make menuconfig' to enable/disable debug now."
+ln -f  .xen.efi.1s.o ./.cst.$$; objdump -t ./.cst.$$ >  .xen.efi.1s.o.sym; ln -f  .xen.efi.2s.o ./.cst.$$; objdump -t ./.cst.$$ >  .xen.efi.2s.o.sym; rm -f ./.cst.$$; diff -u  .xen.efi.1s.o.sym  .xen.efi.2s.o.sym
+ld -mi386pep --no-warn-rwx-segments --subsystem=10 --enable-long-section-names --disable-high-entropy-va --dynamicbase --image-base=0xffff82d040000000 --stack=0,0 --heap=0,0 --section-alignment=0x200000 --file-alignment=0x20 --major-image-version=4 --minor-image-version=23 --major-os-version=2 --minor-os-version=0 --major-subsystem-version=2 --minor-subsystem-version=0 --nxcompat --build-id=sha1 -T arch/x86/efi.lds prelink.o arch/x86/efi/relocs-empty.o .xen.efi.2r.o .xen.efi.2s.o \
+      --orphan-handling=warn -b pe-x86-64 arch/x86/efi/buildid.o -o .xen.efi.2
+: "No debug info in xen.efi"
+nm -pa --format=sysv .xen.efi.2 \
+  | ./tools/symbols --all-symbols --xensyms --sysv --sort \
+  > xen.efi.map
+objcopy -O elf64-x86-64 .xen.efi.2 xen.efi.elf
+/bin/sh ./tools/check-endbr.sh  .xen.efi.2
+mv .xen.efi.2 xen.efi
+rm -f ./.xen.efi.[0-9]* ./..xen.efi.[0-9]*
+arch/x86/boot/mkelf32 --notes xen-syms ./.xen.elf32 0x200000
+od -t x4 -N 8192 ./.xen.elf32  | grep 1badb002 > /dev/null || \
+	{ echo "No Multiboot1 header found" >&2; false; }
+od -t x4 -N 32768 ./.xen.elf32 | grep e85250d6 > /dev/null || \
+	{ echo "No Multiboot2 header found" >&2; false; }
+mv ./.xen.elf32 xen
+gzip -n -f -9 < xen > xen.gz.new
+mv xen.gz.new xen.gz
+make: Leaving directory '/srv/qubes-lab/runs/EXP-U4-ver/xen-staging-check/xen'
+-rw-r--r-- 1 root root 1265765 Dec 12 16:37 /srv/qubes-lab/runs/EXP-U4-ver/xen-staging-check/xen/xen.gz
+XEN_STAGING_DEBUG_BUILD=OK

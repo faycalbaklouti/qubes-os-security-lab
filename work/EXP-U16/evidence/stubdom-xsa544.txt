@@ -1,0 +1,49 @@
+# Does XSA-544 reach the stubdom kernel? Shipped R4.3 stubdom: xen-hvm-stubdom-linux-4.3.4-1.fc41.src.rpm
+# sha256 67fd0f57eb6ccb343dcd68d0caa453cb53760e4498491e280fde638dc4284b7d
+
+$ grep -n "u.interdomain\|bind_evtchn_to_irq_chip(" drivers/xen/events/events_base.c
+360:	info->u.interdomain = dev;
+612:		struct xenbus_device *dev = info->u.interdomain;
+975:			dev = info->u.interdomain;
+1198:static int bind_evtchn_to_irq_chip(evtchn_port_t evtchn, struct irq_chip *chip,
+1247:	return bind_evtchn_to_irq_chip(evtchn, &xen_dynamic_chip, NULL, false);
+1253:	return bind_evtchn_to_irq_chip(evtchn, &xen_lateeoi_chip, NULL, false);
+1317:	return err ? : bind_evtchn_to_irq_chip(bind_interdomain.local_port,
+1441:	irq = bind_evtchn_to_irq_chip(evtchn, chip, NULL,
+1691:	dev = (info->type == IRQT_EVTCHN) ? info->u.interdomain : NULL;
+
+$ grep -rn "bind_interdomain_evtchn_to_irq" drivers   # callers outside events_base.c: backends only
+drivers/block/xen-blkback/xenbus.c:253:	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(blkif->be->dev,
+drivers/xen/pvcalls-back.c:356:	ret = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+drivers/xen/pvcalls-back.c:955:	err = bind_interdomain_evtchn_to_irq_lateeoi(dev, evtchn);
+drivers/xen/xen-pciback/xenbus.c:126:	err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+drivers/xen/xen-scsiback.c:861:	err = bind_interdomain_evtchn_to_irq_lateeoi(info->dev, evtchn);
+drivers/net/xen-netback/interface.c:638:	err = bind_interdomain_evtchn_to_irq_lateeoi(xendev, evtchn);
+drivers/net/xen-netback/interface.c:746:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+drivers/net/xen-netback/interface.c:757:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+drivers/net/xen-netback/interface.c:767:		err = bind_interdomain_evtchn_to_irqhandler_lateeoi(
+
+$ grep -n "bind_evtchn_to_irqhandler" <frontends the stubdom builds>   # dev = NULL path
+drivers/net/xen-netfront.c:1907:	err = bind_evtchn_to_irqhandler_lateeoi(queue->tx_evtchn,
+drivers/net/xen-netfront.c:1938:	err = bind_evtchn_to_irqhandler_lateeoi(queue->tx_evtchn,
+drivers/net/xen-netfront.c:1947:	err = bind_evtchn_to_irqhandler_lateeoi(queue->rx_evtchn,
+drivers/block/xen-blkfront.c:1700:	err = bind_evtchn_to_irqhandler_lateeoi(rinfo->evtchn, blkif_interrupt,
+drivers/block/xen-blkfront.c:1704:				 "bind_evtchn_to_irqhandler failed");
+drivers/pci/xen-pcifront.c:753:	err = bind_evtchn_to_irqhandler(pdev->evtchn, pcifront_handler_aer,
+
+$ cat linux/config/* | grep -E "XEN|FRONTEND|BACKEND|HVC"   # stubdom kernel config
+CONFIG_XEN=y
+CONFIG_XEN_PV=y
+CONFIG_XEN_512GB=y
+CONFIG_XENFS=y
+CONFIG_HVC_XEN=y
+CONFIG_HVC_XEN_FRONTEND=y
+CONFIG_XEN_NETDEV_FRONTEND=y
+CONFIG_XEN_BLKDEV_FRONTEND=y
+CONFIG_XEN_PCIDEV_FRONTEND=y
+CONFIG_XEN_DEV_EVTCHN=y
+CONFIG_XEN_GRANT_DEV_ALLOC=y
+CONFIG_XEN_GNTDEV=y
+
+$ patch -p1 --dry-run < xsa544-linux-1.patch   # applies, so the fix is absent; the code it changes only runs for interdomain (backend) channels
+checking file drivers/xen/events/events_base.c

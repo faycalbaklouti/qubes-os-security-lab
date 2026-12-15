@@ -1,0 +1,221 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+Subject: [RFC PATCH net] igb: fix VF MAC filter hijack, CLR rejection, and leak across VF reset
+
+An untrusted SR-IOV Virtual Function (`trust off`, `spoofchk on`, default
+setup without an administrator-assigned MAC) can hijack host PF unicast
+traffic, intercept sibling VF unicast traffic, and leak secondary unicast
+MAC filters across VF PCIe FLR and reassignment to a different tenant VM.
+
+Security grounds:
+- Attacker: root inside an untrusted guest VM assigned an 82576 (`igb`) VF.
+- Boundary crossed: guest VF to host PF receive path (blackholing PF
+  unicast traffic and diverting it to the VF), sibling VF unicast
+  confidentiality, and cross-tenant VF reuse confidentiality across FLR.
+- Precondition: Linux `igb` PF with SR-IOV VFs enabled and assigned to
+  untrusted VMs without an administrator-preassigned per-VF MAC.
+- Demonstrated: reproduced on Linux 6.18.64 (nested Qubes OS 4.3.2 / Xen
+  4.19.6) and verified before and after on Linux 6.18.66 in QEMU 8.2.2
+  (`-device igb`).
+
+Three bugs in `drivers/net/ethernet/intel/igb/igb_main.c` combine here:
+
+1. `igb_add_mac_filter_flags()` uses `igb_mac_entry_can_be_used()`, which
+   matches any existing `IGB_MAC_STATE_IN_USE` entry with the same MAC
+   address and overwrites `adapter->mac_table[i].queue`. When an untrusted
+   VF sends `E1000_VF_SET_MAC_ADDR | E1000_VF_MAC_FILTER_ADD` with the
+   PF's own MAC address, `igb_add_mac_filter()` matches `mac_table[0]`
+   (`IGB_MAC_STATE_DEFAULT`) and rewrites `RAR[0]` to route PF unicast
+   frames to the VF instead of the PF (`pf` receives 0/3, `vf0` receives
+   3/3). Requesting a sibling VF's MAC installs a duplicate RAR entry
+   pointing at the attacker VF (`vf0` receives 3/3 copies of `vf1`'s
+   unicast frames). Setting the VF primary MAC via `E1000_VF_SET_MAC_ADDR`
+   likewise accepts the PF's or a sibling VF's MAC.
+
+2. Commit 584af82154f5 ("igb: Fix removal of unicast MAC filters of VFs")
+   moved `is_valid_ether_addr(addr)` above `switch (info)` in
+   `igb_set_vf_mac_filter()`. Because `igbvf_set_rx_mode()` sends a zero
+   MAC address with `E1000_VF_MAC_FILTER_CLR`, every clear request is
+   rejected with `-EINVAL` ("VF N attempted to set invalid MAC filter").
+   Deleted macvlan filters stay programmed in hardware RAR entries, and
+   repeated `set_rx_mode` calls leak all `adapter->vf_macs` slots until
+   the PF rejects all further VF MAC filters with `-ENOSPC`.
+
+3. `igb_vf_reset()` clears VF VLAN filters and multicast hashes but never
+   clears `adapter->vf_macs` or their RAR entries. Secondary MAC filters
+   added by tenant A therefore persist across hardware PCIe FLR
+   (`igb_vf_reset_event()`), VF mailbox reset (`igb_vf_reset_msg()`), and
+   reassignment to tenant B, delivering tenant A's unicast frames to
+   tenant B's unconfigured non-promiscuous interface.
+
+Fix all three in `igb_main.c`:
+- Add `igb_clear_vf_mac_filters()` and call it from both
+  `E1000_VF_MAC_FILTER_CLR` and `igb_vf_reset()`.
+- Move `is_valid_ether_addr(addr)` into `case E1000_VF_MAC_FILTER_ADD:` so
+  `E1000_VF_MAC_FILTER_CLR` with a zero address works again.
+- Add `igb_vf_mac_filter_in_use()` to reject VF primary and secondary MAC
+  requests matching `hw->mac.addr` or any in-use `mac_table[]` entry owned
+  by another queue (`-EADDRINUSE`).
+- Deduplicate repeated `ADD` requests for the same `(vf, addr)` and only
+  claim a `vf_macs` list entry after `igb_add_mac_filter()` succeeds.
+
+Fixes: 584af82154f5 ("igb: Fix removal of unicast MAC filters of VFs")
+Fixes: 4827cc37796a ("igb/igbvf: Add VF MAC filter request capabilities")
+---
+Contributor note: I am an anonymous contributor and cannot attach a
+real-name Signed-off-by: per Documentation/process/submitting-patches.rst,
+so this is sent as an RFC patch for a maintainer to review and adopt under
+their own sign-off if acceptable. Written with AI assistance.
+
+Tested (QEMU 8.2.2 emulated 82576 PF + 2 VFs, Linux v6.18.66, compiled
+with W=1; not tested on physical 82576 hardware; also applies cleanly to
+7.3.7):
+
+| Check | Stock v6.18.66 | Patched v6.18.66 |
+|---|---|---|
+| Normal VF macvlan (`mv1`) RX | 3/3 | 3/3 |
+| Deleted macvlan (`mv2`) after CLR | 3/3 (leaked, RAR[2] stuck) | 0/3 (RAR[2] cleared) |
+| Stale `mv1`/`mv2` after VF PCIe FLR + rebind | 3/3 each (leaked) | 0/3 each (RAR cleared on FLR) |
+| Post-FLR VF own MAC RX (regression) | 3/3 | 3/3 |
+| VF macvlan with PF MAC (`RAR[0]`) | RAR[0]->vf0; pf=0/3, vf0=3/3 | RAR[0]->pf; pf=3/3, vf0=0/3 |
+| VF macvlan with sibling VF1 MAC | RAR[1]->vf0; vf1=3/3, vf0=3/3 | rejected; vf1=3/3, vf0=0/3 |
+| VF primary MAC set to PF / VF1 MAC | rc=0 / rc=0 | rc=-1 (EADDRNOTAVAIL) / rc=-1 |
+
+Full logs and standalone reproducer:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/linux__igb__vf-mac-filter-hijack-and-flr-leak/README.md
+
+--- a/drivers/net/ethernet/intel/igb/igb_main.c
++++ b/drivers/net/ethernet/intel/igb/igb_main.c
+@@ -7641,6 +7641,8 @@ static int igb_set_vf_vlan(struct igb_adapter *adapter, u32 *msgbuf, u32 vf)
+ 	return ret;
+ }
+ 
++static void igb_clear_vf_mac_filters(struct igb_adapter *adapter, const int vf);
++
+ static inline void igb_vf_reset(struct igb_adapter *adapter, u32 vf)
+ {
+ 	struct vf_data_storage *vf_data = &adapter->vf_data[vf];
+@@ -7657,6 +7659,9 @@ static inline void igb_vf_reset(struct igb_adapter *adapter, u32 vf)
+ 	igb_set_vmolr(adapter, vf, !vf_data->pf_vlan);
+ 	igb_set_vf_vlan_strip(adapter, vf, !!(vf_data->pf_vlan));
+ 
++	/* clear secondary unicast MAC filters owned by this VF */
++	igb_clear_vf_mac_filters(adapter, vf);
++
+ 	/* reset multicast table array for vf */
+ 	adapter->vf_data[vf].num_vf_mc_hashes = 0;
+ 
+@@ -7920,6 +7925,38 @@ static int igb_uc_unsync(struct net_device *netdev, const unsigned char *addr)
+ 	return 0;
+ }
+ 
++static void igb_clear_vf_mac_filters(struct igb_adapter *adapter, const int vf)
++{
++	struct vf_mac_filter *entry;
++
++	list_for_each_entry(entry, &adapter->vf_macs.l, l) {
++		if (entry->vf == vf) {
++			entry->vf = -1;
++			entry->free = true;
++			igb_del_mac_filter(adapter, entry->vf_mac, vf);
++		}
++	}
++}
++
++static bool igb_vf_mac_filter_in_use(struct igb_adapter *adapter, const int vf,
++				     const u8 *addr)
++{
++	struct e1000_hw *hw = &adapter->hw;
++	int i;
++
++	if (ether_addr_equal(addr, hw->mac.addr))
++		return true;
++
++	for (i = 0; i < hw->mac.rar_entry_count; i++) {
++		if (!(adapter->mac_table[i].state & IGB_MAC_STATE_IN_USE))
++			continue;
++		if (adapter->mac_table[i].queue != vf &&
++		    ether_addr_equal(addr, adapter->mac_table[i].addr))
++			return true;
++	}
++	return false;
++}
++
+ static int igb_set_vf_mac_filter(struct igb_adapter *adapter, const int vf,
+ 				 const u32 info, const u8 *addr)
+ {
+@@ -7936,25 +7973,30 @@ static int igb_set_vf_mac_filter(struct igb_adapter *adapter, const int vf,
+ 			  vf);
+ 		return -EINVAL;
+ 	}
+-	if (!is_valid_ether_addr(addr)) {
+-		dev_warn(&pdev->dev,
+-			 "VF %d attempted to set invalid MAC filter\n",
+-			  vf);
+-		return -EINVAL;
+-	}
+ 
+ 	switch (info) {
+ 	case E1000_VF_MAC_FILTER_CLR:
+ 		/* remove all unicast MAC filters related to the current VF */
+-		list_for_each_entry(entry, &adapter->vf_macs.l, l) {
+-			if (entry->vf == vf) {
+-				entry->vf = -1;
+-				entry->free = true;
+-				igb_del_mac_filter(adapter, entry->vf_mac, vf);
+-			}
+-		}
++		igb_clear_vf_mac_filters(adapter, vf);
+ 		break;
+ 	case E1000_VF_MAC_FILTER_ADD:
++		if (!is_valid_ether_addr(addr)) {
++			dev_warn(&pdev->dev,
++				 "VF %d attempted to set invalid MAC filter\n",
++				 vf);
++			return -EINVAL;
++		}
++		if (igb_vf_mac_filter_in_use(adapter, vf, addr)) {
++			dev_warn(&pdev->dev,
++				 "VF %d attempted to claim MAC %pM already in use\n",
++				 vf, addr);
++			return -EADDRINUSE;
++		}
++		list_for_each_entry(entry, &adapter->vf_macs.l, l) {
++			if (!entry->free && entry->vf == vf &&
++			    ether_addr_equal(entry->vf_mac, addr))
++				return 0;
++		}
+ 		/* try to find empty slot in the list */
+ 		list_for_each_entry(entry, &adapter->vf_macs.l, l) {
+ 			if (entry->free) {
+@@ -7964,12 +8006,13 @@ static int igb_set_vf_mac_filter(struct igb_adapter *adapter, const int vf,
+ 		}
+ 
+ 		if (found) {
+-			entry->free = false;
+-			entry->vf = vf;
+-			ether_addr_copy(entry->vf_mac, addr);
+-
+ 			ret = igb_add_mac_filter(adapter, addr, vf);
+-			ret = min_t(int, ret, 0);
++			if (ret >= 0) {
++				entry->free = false;
++				entry->vf = vf;
++				ether_addr_copy(entry->vf_mac, addr);
++				ret = 0;
++			}
+ 		} else {
+ 			ret = -ENOSPC;
+ 		}
+@@ -8014,6 +8057,12 @@ static int igb_set_vf_mac_addr(struct igb_adapter *adapter, u32 *msg, int vf)
+ 				 vf);
+ 			return -EINVAL;
+ 		}
++		if (igb_vf_mac_filter_in_use(adapter, vf, addr)) {
++			dev_warn(&pdev->dev,
++				 "VF %d attempted to claim MAC %pM already in use\n",
++				 vf, addr);
++			return -EADDRINUSE;
++		}
+ 
+ 		ret = igb_set_vf_mac(adapter, vf, addr);
+ 	} else {

@@ -1,0 +1,77 @@
+commit 465ea49ca8234da9fd455f10d042e9315b5933dd
+Author:     Ben Grande <ben@invisiblethingslab.com>
+AuthorDate: Wed Oct 14 17:09:42 2026 +0200
+Commit:     Ben Grande <ben@invisiblethingslab.com>
+CommitDate: Sun Dec 13 19:55:09 2026 +0100
+
+    React to reboot request from shutdown reason
+---
+ qubes/app.py        |  4 +++-
+ qubes/vm/qubesvm.py | 12 +++++++-----
+ 2 files changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/qubes/app.py b/qubes/app.py
+index 4ff82c69..f1c806e9 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -1945,7 +1945,9 @@ class Qubes(qubes.PropertyHolder):
+             # events.
+             for vm in self.domains.values():
+                 if not vm.is_running():
+-                    vm.on_libvirt_domain_stopped()
++                    vm.on_libvirt_domain_stopped(
++                        detail=libvirt.VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN
++                    )
+ 
+     def _domain_event_callback(self, _conn, domain, event, detail, _opaque):
+         """Generic libvirt event handler (virConnectDomainEventCallback),
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 6b5eb1b0..de7505a0 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1791,7 +1791,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         elif event == libvirt.VIR_DOMAIN_EVENT_RESUMED:
+             self.on_libvirt_domain_resumed()
+         elif event == libvirt.VIR_DOMAIN_EVENT_STOPPED:
+-            self.on_libvirt_domain_stopped()
++            self.on_libvirt_domain_stopped(detail=detail)
+ 
+     def on_libvirt_domain_defined(self):
+         """Handle VIR_DOMAIN_EVENT_DEFINED event from libvirt.
+@@ -1863,7 +1863,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             self.log.exception("Uncaught exception from %s handler ", event)
+         self.end_lifecycle_waiter(event="RESUMED")
+ 
+-    def on_libvirt_domain_stopped(self):
++    def on_libvirt_domain_stopped(self, detail):
+         """Handle VIR_DOMAIN_EVENT_STOPPED events from libvirt.
+ 
+         This is not a Qubes event handler. Instead we do some sanity checks
+@@ -1883,9 +1883,9 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             return
+         self._domain_stopped_event_received = True
+ 
+-        asyncio.ensure_future(self._domain_stopped_coro())
++        asyncio.ensure_future(self._domain_stopped_coro(detail=detail))
+ 
+-    async def _domain_stopped_coro(self):
++    async def _domain_stopped_coro(self, detail):
+         async with self._domain_stopped_lock:
+             assert not self._domain_stopped_event_handled
+ 
+@@ -1896,12 +1896,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             # an exception gets thrown.
+             self._domain_stopped_event_handled = True
+ 
++            if detail == libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT:
++                self._check_reboot_counter()
++
+             while self.get_power_state() == "Halting":
+                 await asyncio.sleep(0.25)
+             try:
+                 await self.fire_event_async("domain-stopped")
+                 await self.fire_event_async("domain-shutdown")
+-                self._check_reboot_counter()
+                 if self._start_requested:
+                     self._start_requested = False
+                     self.log.info("Starting domain after domain stop")

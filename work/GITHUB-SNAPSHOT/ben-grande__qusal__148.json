@@ -1,0 +1,223 @@
+{
+ "__typename": "PullRequest",
+ "number": 148,
+ "title": "Validate WireGuard Endpoint, fix DNS drop and audiovm events [bug:mid]",
+ "body": "Fixes three of the four problems from #147. The `qusal.SshAgent` filter is no longer part of this PR.\n\n`qvm-wireguard` in dom0 takes only the first uncommented `Endpoint` from `sys-wireguard` and refuses anything other than one host or address and one port. That keeps the `qvm-firewall add accept` rule from widening to every host and port, as `Endpoint = 0.0.0.0/0:1-65535` did on `main`. It can't stop a compromised `sys-wireguard` from naming a different single endpoint. Hostnames must be lowercase, as `qvm-firewall` requires. The parser also handles `Endpoint=host:port` without spaces and IPv6 endpoints, which failed before.\n\nWhen `DNS=` is missing, `50-sys-wireguard-var` drops only DNS forwarded from client qubes, instead of inserting a bare `drop` into `custom-dnat`. On `main` that `drop` blocks all new connections from client qubes, not only DNS (last table row).\n\nThe sys-audio and sys-usb policies allow the `property-pre-set`, `property-set`, `property-pre-reset` and `property-reset` events for `audiovm`. Policy arguments use `_` where the event name has `:`. The `pre-` events matter because core-admin moves the `audiovm-<name>` tag before `property-set` is filtered, so only `property-pre-set` reaches the old audio qube when a qube leaves it. Also fixes the `bitcoin-clinet` tag typo.\n\nTested on a Qubes OS 4.3.2 dom0 (bare metal, qubes-core-dom0 4.3.53), comparing `main` (`ec65bd82`) and this branch (`5d329b7a`) with the real scripts and policy on throwaway qubes. Full record: [README.md](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/51103dc909fda630eb0a2998ebdc94a9849409ba/proofs/ben-grande__qusal__148/README.md)\n\n| Check | `main` | this PR |\n|---|---|---|\n| `qvm-wireguard`, `Endpoint = vpn.example.com:51820` | accept vpn.example.com udp/tcp 51820, then drop | same |\n| `qvm-wireguard`, `Endpoint = 0.0.0.0/0:1-65535` | accept any host, udp/tcp 1-65535 | `Invalid Endpoint host/IPv4 address: 0.0.0.0/0`, firewall unchanged |\n| `qvm-wireguard`, `Endpoint=198.51.100.7:51820` / `[2001:db8::1]:51820` | `Endpoint (IP:Port) not found` / `ip: unbound variable` | single-host accept rules |\n| audio qube subscribed to `admin.Events`; a qube joins, then leaves it | no audiovm events | `property-set` on join, `property-pre-set` (newvalue dom0) on leave |\n| netvm without `DNS=`: client ping to netvm; forwarded TCP/443 and UDP/53 packets leaving | 0/2 replies; 0 and 0 | 2/2 replies; 3 and 0 |\n\nNothing was logged in dom0's journal for the events the policy filters out.\n\nHarness checks (output in the record above): `qvm-wireguard` with stubbed `qvm-*` tools passes 11 cases, 9 of which fail on `main`; `shellcheck` is clean; both policy files parse with the `qubes-core-qrexec` policy parser.\n\nNot tested: a real WireGuard tunnel (the test qube has no `wg-quick`, and a dummy uplink stands in for the tunnel), `55-sys-wireguard-tunnel`, and a running audio qube with `qvm-start-daemon`. The events were received by a subscriber on qubesd's socket. The sys-usb copy of the policy has the same four lines and was only checked with the parser.\n\n<details><summary>Trace: qvm-wireguard in dom0, main vs PR, four Endpoint lines</summary>\n\n```\n## environment\nSat Dec 12 12:08:19 PM UTC 2026\nqubes-core-dom0-4.3.53-1.fc41.noarch\nqubes-core-admin-client-4.3.36-1.fc41.noarch\nqubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64\nxen-4.19.6-7.fc41.x86_64\nfree_memory            : 2594\nxen_version            : 4.19.6\nKSM run=0\n30e26be1767d8f572d218f3fbf1e5cf128495b1f478d1fcfca9bbee9b7d43847  /root/e2e/I/main/salt/sys-wireguard/files/admin/bin/qvm-wireguard\n645bd2bca805efce149b88cf9a6f7954f3ccb171d1f5a687cfd91ddee46b749b  /root/e2e/I/pr/salt/sys-wireguard/files/admin/bin/qvm-wireguard\n2e9d646ee25e2ca0af266427c63c94be9141ab32c936d2442ebb66164c3ff8a7  /root/e2e/I/main/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var\nd24136af5efa6cc7504d41619be115adde24e274f19d991df12eb08d581b4f48  /root/e2e/I/pr/salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var\n329e9cc0a65ec925ac3cbad873dc2eef1fca20565c196c90bbda31fdf0577398  /root/e2e/I/main/salt/sys-audio/files/admin/policy/default.policy\n2581cb45a52bf1332108a076863b8b6389451df6663d3b374447cfb1165e77bb  /root/e2e/I/pr/salt/sys-audio/files/admin/policy/default.policy\n\n# A. qvm-wireguard\n$ qvm-start e2e-I-wg\n\n## A: 'Endpoint = vpn.example.com:51820' with qvm-wireguard from main\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nFirewalling e2e-I-wg to reach only 'vpn.example.com:51820'\ne2e-I-wg: command failed with code: 127\nexit status: 127 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  vpn.example.com  udp       51820    -               -          -       -\n1   accept  vpn.example.com  tcp       51820    -               -          -       -\n2   drop    -                -         -        -               -          -       -\n\n## A: 'Endpoint = vpn.example.com:51820' with qvm-wireguard from pr\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nFirewalling e2e-I-wg to reach only 'vpn.example.com:51820'\ne2e-I-wg: command failed with code: 127\nexit status: 127 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  vpn.example.com  udp       51820    -               -          -       -\n1   accept  vpn.example.com  tcp       51820    -               -          -       -\n2   drop    -                -         -        -               -          -       -\n\n## A: 'Endpoint=198.51.100.7:51820' with qvm-wireguard from main\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nEndpoint (IP:Port) not found: /etc/wireguard/wireguard.conf\nexit status: 1 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\n\n## A: 'Endpoint=198.51.100.7:51820' with qvm-wireguard from pr\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nFirewalling e2e-I-wg to reach only '198.51.100.7:51820'\ne2e-I-wg: command failed with code: 127\nexit status: 127 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  198.51.100.7/32  udp       51820    -               -          -       -\n1   accept  198.51.100.7/32  tcp       51820    -               -          -       -\n2   drop    -                -         -        -               -          -       -\n\n## A: 'Endpoint = [2001:db8::1]:51820' with qvm-wireguard from main\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\n/root/e2e/I/main/salt/sys-wireguard/files/admin/bin/qvm-wireguard: line 55: ip: unbound variable\nexit status: 1 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\n\n## A: 'Endpoint = [2001:db8::1]:51820' with qvm-wireguard from pr\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nFirewalling e2e-I-wg to reach only '2001:db8::1:51820'\ne2e-I-wg: command failed with code: 127\nexit status: 127 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST             PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  2001:db8::1/128  udp       51820    -               -          -       -\n1   accept  2001:db8::1/128  tcp       51820    -               -          -       -\n2   drop    -                -         -        -               -          -       -\n\n## A: 'Endpoint = 0.0.0.0/0:1-65535' with qvm-wireguard from main\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nFirewalling e2e-I-wg to reach only '0.0.0.0/0:1-65535'\ne2e-I-wg: command failed with code: 127\nexit status: 127 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     udp       1-65535  -               -          -       -\n1   accept  -     tcp       1-65535  -               -          -       -\n2   drop    -     -         -        -               -          -       -\n\n## A: 'Endpoint = 0.0.0.0/0:1-65535' with qvm-wireguard from pr\n$ qvm-wireguard e2e-I-wg\nRunning 'test' on e2e-I-wg\nRunning 'cp' on e2e-I-wg\nInvalid Endpoint host/IPv4 address: 0.0.0.0/0\nexit status: 1 (non-zero after the firewall step only means wg-quick is missing)\n$ qvm-firewall e2e-I-wg list\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\n```\n\n</details>\n\n<details><summary>Trace: audiovm events reaching the audio qube, main vs PR policy</summary>\n\n```\n# B. sys-audio admin.Events policy (audiovm = e2e-I-aud)\n\n## B: policy from main\n$ qubes-policy-lint (full rendered file)\nlint: OK\n$ cat /etc/qubes/policy.d/29-e2e-i.policy\nadmin.Events *                @tag:audiovm   @adminvm allow target=dom0\nadmin.Events +domain-start    e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +domain-stopped  e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +domain-shutdown e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +connection-established e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events * @tag:audiovm   @anyvm deny\n$ qvm-prefs e2e-I-cli audiovm e2e-I-aud   # qube joins the audio qube\n$ qvm-prefs e2e-I-cli audiovm dom0        # qube leaves the audio qube\n$ qvm-prefs -D e2e-I-cli audiovm\nevents delivered to e2e-I-aud about e2e-I-cli:\n  (none)\ndom0 journal lines since 2026-12-12 12:11:08 mentioning e2e-I / denied / error / traceback:\n[2 unrelated qubesd warnings about admin.vm.device.webcam.Attached for other qubes removed]\n(end of journal lines)\n\n## B: policy from pr\n$ qubes-policy-lint (full rendered file)\nlint: OK\n$ cat /etc/qubes/policy.d/29-e2e-i.policy\nadmin.Events *                @tag:audiovm   @adminvm allow target=dom0\nadmin.Events +domain-start    e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +domain-stopped  e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +domain-shutdown e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +connection-established e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +property-pre-set_audiovm e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +property-set_audiovm e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +property-pre-reset_audiovm e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events +property-reset_audiovm e2e-I-aud @tag:audiovm-e2e-I-aud allow target=dom0\nadmin.Events * @tag:audiovm   @anyvm deny\n$ qvm-prefs e2e-I-cli audiovm e2e-I-aud   # qube joins the audio qube\n$ qvm-prefs e2e-I-cli audiovm dom0        # qube leaves the audio qube\n$ qvm-prefs -D e2e-I-cli audiovm\nevents delivered to e2e-I-aud about e2e-I-cli:\n  event: e2e-I-cli property-set:audiovm name audiovm newvalue e2e-I-aud oldvalue dom0\n  event: e2e-I-cli property-pre-set:audiovm name audiovm newvalue dom0 oldvalue e2e-I-aud\ndom0 journal lines since 2026-12-12 12:11:26 mentioning e2e-I / denied / error / traceback:\n[1 unrelated qubesd warning about admin.vm.device.webcam.Attached for another qube removed]\n(end of journal lines)\n```\n\n</details>\n\n<details><summary>Trace: 50-sys-wireguard-var without DNS= in a netvm qube, main vs PR</summary>\n\n```\n# C. 50-sys-wireguard-var without DNS=, applied by 60-sys-wireguard-nat, in a netvm qube\n$ qvm-start e2e-I-net\n$ qvm-start e2e-I-cli\n\n## C: 50-sys-wireguard-var from main (wireguard.conf has no DNS=)\n$ sh 50-sys-wireguard-var && nft -f 60-sys-wireguard-nat\ninsert rule ip  qubes custom-dnat drop\ninsert rule ip6 qubes custom-dnat drop\nnft -f 60-sys-wireguard-nat: OK\ntable ip qubes {\n\tchain custom-dnat {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t\tdrop\n\t}\n}\ntable ip qubes {\n\tchain custom-forward {\n\t}\n}\n$ (in e2e-I-cli) ping -c 2 -W 2 10.137.0.12\n2 packets transmitted, 0 received, 100% packet loss, time 1054ms\n$ (in e2e-I-cli) 3x TCP connect to 192.0.2.1:443 (normal traffic leaving through the uplink)\n$ (in e2e-I-cli) 3x UDP DNS query to 192.0.2.1:53\npackets leaving e2e-I-net through dummy0: TCP/443: 0, UDP/53: 0\n\n## C: 50-sys-wireguard-var from pr (wireguard.conf has no DNS=)\n$ sh 50-sys-wireguard-var && nft -f 60-sys-wireguard-nat\ninsert rule ip  qubes custom-forward iifgroup 2 udp dport 53 drop\ninsert rule ip  qubes custom-forward iifgroup 2 tcp dport 53 drop\ninsert rule ip6 qubes custom-forward iifgroup 2 udp dport 53 drop\ninsert rule ip6 qubes custom-forward iifgroup 2 tcp dport 53 drop\nnft -f 60-sys-wireguard-nat: OK\ntable ip qubes {\n\tchain custom-dnat {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n\t}\n}\ntable ip qubes {\n\tchain custom-forward {\n\t\tiifgroup 2 tcp dport 53 drop\n\t\tiifgroup 2 udp dport 53 drop\n\t}\n}\n$ (in e2e-I-cli) ping -c 2 -W 2 10.137.0.12\n2 packets transmitted, 2 received, 0% packet loss, time 1019ms\n$ (in e2e-I-cli) 3x TCP connect to 192.0.2.1:443 (normal traffic leaving through the uplink)\n$ (in e2e-I-cli) 3x UDP DNS query to 192.0.2.1:53\npackets leaving e2e-I-net through dummy0: TCP/443: 3, UDP/53: 0\n\n## cleanup: policy file present: no; e2e-I qubes left: 0\n```\n\n</details>\n\nRelated to #147\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T21:15:32Z",
+ "updatedAt": "2026-12-12T13:47:43Z",
+ "url": "https://github.com/ben-grande/qusal/pull/148",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/wireguard-endpoint-ssh-agent-audiovm",
+ "headRefOid": "5d329b7a163b64f1c02011f53eee2f5e10adc0e8",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": [
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "OWNER",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-11T21:41:22Z",
+    "body": "",
+    "url": "https://github.com/ben-grande/qusal/pull/148#pullrequestreview-6307061439",
+    "comments": {
+     "nodes": [
+      {
+       "path": "salt/sys-ssh-agent/files/server/rpc/qusal.SshAgent",
+       "line": null,
+       "originalLine": 43,
+       "body": "I recommend submitting a proxy filter to upstream distributions such as Debian and Fedora, so us in downstream can benefit from wider test suites and user base.",
+       "createdAt": "2026-12-11T21:41:22Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4894291215"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "OWNER",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-11T21:47:43Z",
+    "body": "Thanks for the review.",
+    "url": "https://github.com/ben-grande/qusal/pull/148#pullrequestreview-6307089605",
+    "comments": {
+     "nodes": [
+      {
+       "path": "salt/sys-wireguard/files/admin/bin/qvm-wireguard",
+       "line": null,
+       "originalLine": 67,
+       "body": "Technically, if `sys-wireguard` is compromised, and you run `qvm-wireguard`, it can set the endpoint to the attackers controlled domain, so filtering 0.0.0.0 doesn't prevent that.",
+       "createdAt": "2026-12-11T21:43:36Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4894314164"
+      },
+      {
+       "path": "salt/sys-audio/files/admin/policy/default.policy",
+       "line": null,
+       "originalLine": 25,
+       "body": "The `pre-` events aren't necessary functionality wise on an admin qube such audiovms. Are error notifications logged if not adding those arguments to the policy?",
+       "createdAt": "2026-12-11T21:44:42Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4894325901"
+      },
+      {
+       "path": "salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var",
+       "line": 36,
+       "originalLine": 36,
+       "body": "Not sure, will have to check it later.",
+       "createdAt": "2026-12-11T21:46:58Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4894348888"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-12T08:17:29Z",
+    "body": "",
+    "url": "https://github.com/ben-grande/qusal/pull/148#pullrequestreview-6311887486",
+    "comments": {
+     "nodes": [
+      {
+       "path": "salt/sys-ssh-agent/files/server/rpc/qusal.SshAgent",
+       "line": null,
+       "originalLine": 43,
+       "body": "Agreed, I took the SshAgent filter out of this PR, so it now only has the WireGuard and audiovm changes. A filtering proxy belongs upstream, as you say.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-12T08:17:29Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4897693633"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-12T08:17:31Z",
+    "body": "",
+    "url": "https://github.com/ben-grande/qusal/pull/148#pullrequestreview-6311887578",
+    "comments": {
+     "nodes": [
+      {
+       "path": "salt/sys-wireguard/files/admin/bin/qvm-wireguard",
+       "line": null,
+       "originalLine": 67,
+       "body": "You're right, it can't stop a compromised `sys-wireguard` from picking its own endpoint. What it stops is the rule getting wider than one host and one port: `Endpoint = 0.0.0.0/0:1-65535` used to become `add accept dsthost=0.0.0.0/0 dstports=1-65535`. I dropped the `0.0.0.0` check, since a bare `0.0.0.0` is only a /32 and added nothing.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-12T08:17:31Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4897693727"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-12T08:17:32Z",
+    "body": "",
+    "url": "https://github.com/ben-grande/qusal/pull/148#pullrequestreview-6311887666",
+    "comments": {
+     "nodes": [
+      {
+       "path": "salt/sys-audio/files/admin/policy/default.policy",
+       "line": null,
+       "originalLine": 25,
+       "body": "Nothing is logged when an event is denied; qubesd filters events silently. But I tested on a 4.3 dom0 and the `pre-` events are needed: core-admin moves the `audiovm-<name>` tag before `property-set` is filtered, so when a qube leaves the audio qube, only `property-pre-set` still matches and lets `qvm-start-daemon` stop its `pacat-simple-vchan`. I kept them but changed `:` to `_` (`+property-pre-set_audiovm`), since qrexec policy rejects `:` and the earlier file failed to parse.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-12T08:17:32Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/ben-grande/qusal/pull/148#discussion_r4897693808"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "5d329b7a163b64f1c02011f53eee2f5e10adc0e8",
+     "messageHeadline": "fix: validate WireGuard Endpoint, DNS drop, audiovm events",
+     "message": "fix: validate WireGuard Endpoint, DNS drop, audiovm events\n\nqvm-wireguard takes only the first uncommented Endpoint from sys-wireguard\nand accepts it only as one host or address and one port, so the dom0\n\"qvm-firewall add accept\" rule can't become a network or a port range\n(Endpoint = 0.0.0.0/0:1-65535 used to allow everything). It also handles\n\"Endpoint=host:port\" without spaces and IPv6 endpoints, which failed before.\n\nWithout DNS=, 50-sys-wireguard-var drops only DNS forwarded from client\nqubes instead of adding a bare drop to custom-dnat.\n\nThe sys-audio and sys-usb policies allow the property-*set and\nproperty-*reset events for audiovm. qrexec policy arguments use \"_\" where\nthe event name has \":\". The pre- events are needed because core-admin moves\nthe audiovm-<name> tag before the property-set event is filtered, so only\nthe pre- event reaches the old audio qube when a qube leaves it. Also fix\nthe bitcoin-clinet tag typo.\n\nRelated to #147",
+     "authoredDate": "2026-12-11T21:15:29Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "salt/sys-audio/files/admin/policy/default.policy",
+    "additions": 4,
+    "deletions": 0
+   },
+   {
+    "path": "salt/sys-bitcoin/files/admin/policy/default.policy",
+    "additions": 1,
+    "deletions": 1
+   },
+   {
+    "path": "salt/sys-usb/files/admin/policy/default.policy",
+    "additions": 4,
+    "deletions": 0
+   },
+   {
+    "path": "salt/sys-wireguard/files/admin/bin/qvm-wireguard",
+    "additions": 28,
+    "deletions": 9
+   },
+   {
+    "path": "salt/sys-wireguard/files/server/qubes-firewall.d/50-sys-wireguard-var",
+    "additions": 4,
+    "deletions": 2
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

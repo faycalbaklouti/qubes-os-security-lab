@@ -1,0 +1,32 @@
+# EXP-U39-XEN-FABLE lane notes
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-14T21:05:29Z
+guide read: xen 2026-12-14T21:05:29Z
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-15T10:10:22Z (new session, Claude Opus 5.5 as refusal fallback for Claude Fable 5.1)
+guide read: xen 2026-12-15T10:10:22Z
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-15T11:05:13Z (session 6, Claude Opus 5.5 as writer while Fable 5.2 is constrained)
+guide read: xen 2026-12-15T11:05:13Z
+
+## Progress (session 6)
+
+- Lab: private nested Qubes OS 4.3.2 `u39xf` on aws3 (KVM, emulated VT-d with interrupt remapping, KSM on at L0), Qubes default Xen options plus `console=vga,com1 com1=115200,8n1 noreboot`. A spare e1000e and an xHCI are attached to sys-net and sys-usb, plus an MSI-only ich9-ahci (dom0 00:12.0, guest slot 00:08.0) attached to sys-net for 03, 04 and 05.
+- Stub-domain probe `work/poc/u39xf-dmprobe.c` (static) was added to both Qubes stub-domain rootfs images with a xenstore command loop (`work/lab/dm-install.sh`). The originals are kept in dom0 `/root/u39xf/orig-*` and must be restored before the lab is removed.
+- Arm 1, shipped xen-hypervisor-4.19.6-7 (rpm -V clean):
+  - 09 reproduced: dom0's IRQ 43 went to `mask=1/ G/1` after sys-usb's stale write; the tablet was not seen while masked and was seen after the unmask (41 -> 79 interrupts).
+  - 08 reproduced: host crash after 675 s, `msixtbl_addr_to_desc+0x4d` from `msixtbl_range`, rdx LIST_POISON1, `CONTEXT: hypervisor (d1v1)`.
+  - 01 reproduced (boot A2): the two-vector MSI from sys-usb's stub domain got entries 0x2e and 0x2f; dom0's AHCI entry 0x2f changed from SID 00fa vector 62 to SID 0088 vector 5b.
+- Classification change after council round 1: 01, 03, 04 and 05 become "security, disputed" (SUPPORT.md precedence and XSA-238/XSA-276 against AGENTS.md 5.1, which Roger Pau Monne wrote on 4 Dec), the same as XEN-KITS-PUBLIC's ioreq kit. 02 re-opened: the source shows `__pci_enable_msi()` drops one MSI-X count for an entry that stays mapped, so `used_entries` can reach 0 and `msix_capability_init()` then crashes the next owner. Being tested live.
+- Builds (aws2 `work/builds`): fix08, fix09 (reworked: release pirqs at deassign), reverted (stock source, my compiler), fixall (all seven test changes, sha256 5cc46915c939...).
+- Lesson: never pass note text through a shell string (backticks became command substitutions once; nothing ran).
+
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-15T14:55:25Z (session 10, Claude Opus 5.5 as writer while Fable 5.2 is constrained)
+guide read: xen 2026-12-15T14:55:25Z
+
+## Progress (session 10)
+
+- On resume (14:38 UTC): lab u39xf on aws3 still up; the test sequence `rest` (seq.sh with steps-rest.txt) was at step 13 of 33. Its monitor had died with session 9; a new standing monitor watches seq-rest.log.
+- 02, new evidence (shipped arm, 14:24 run): sys-usb's kernel sets the MSI enable bit through the stock device model while one MSI-X entry is bound. Xen prints "MSI-X already in use", and after sys-usb shuts down every MSI-X mapping of the next owner fails with err 61 (ENODATA, msix_capability_init() with used_entries != 0 and table.first == 0). Control run (no toggle) works; fix-all build: both control and attack work. Classification: security under Xen's step 1 (unprivileged guest through an emulated device), sec:low.
+- 04: the bind still returns EBUSY on the shipped build, because dom0 (pciback's handler) keeps GSI 21 bound. The guest's COMMAND=0 write does not reach the device (QEMU emulates the decode bits). The reverted and shipped 04u steps left in the sequence will likely show the same.
+- sys-usb could not be started again after the 02 attack: xc_assign_device EBUSY (pci_reset_msix_state() sees MASKALL on a device with no reset method). Lab-specific, not claimed.

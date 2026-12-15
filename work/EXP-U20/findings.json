@@ -1,0 +1,59 @@
+[
+ {
+  "id": "EXP-U20-01",
+  "title": "QEMU EHCI: a qTD with PID SETUP or the reserved PID on a non-zero endpoint aborts QEMU (usb_ep_get assertion)",
+  "component": "QEMU hw/usb/hcd-ehci.c ehci_execute() (upstream code) in the Linux stubdomain of every HVM qube",
+  "version": {
+   "qubes_r4.3.2": "xen-hvm-stubdom-linux 4.3.4-1.fc41: QEMU 9.0.2 + qubes-vmm-xen-stubdom-linux release4.3 45b6b86 patch queue (live on perf3bm)",
+   "qubes_main": "qubes-vmm-xen-stubdom-linux main 33cfacf (4.4.0): QEMU 11.1.3 + main patch queue",
+   "upstream": "QEMU master 20c0565dea (v11.2.0-rc4, 2026-12-11; still HEAD after git fetch on 2026-12-13)"
+  },
+  "attacker": "code with kernel privileges inside an HVM qube",
+  "victim": "the same HVM qube (its own stubdomain QEMU aborts; the qube stops working)",
+  "config": "default: every HVM qube (libxl adds usb-ehci + usb-tablet via Qubes libxl patch 1006; never unplugged)",
+  "boundary": "none: guest -> its own device model (self-inflicted denial of service)",
+  "severity": "low (non-security)",
+  "security": false,
+  "kind_priority": "[bug:low]",
+  "evidence_tier": "real binaries (shipped 9.0.2 + Qubes release4.3 queue, r43fix, 11.1.3 + Qubes main queue, upstream master) built with ASan/UBSan, driven by qtest; device presence confirmed live on bare-metal R4.3.2 (devset/); not run in a live Qubes HVM",
+  "reproduced": true,
+  "results": "stock: assertion abort on 4 of 4 builds for both bad PIDs; fixed: rejected with 'guest queued token with invalid pid', no abort, on 4 of 4; valid-IN control processed on all 8; QEMU usb-hcd-ehci-test 6/6 on all 8",
+  "found_by": "campaign: r43fix/ehci-tablet crash-0d4cd798466f8170c5969f9aa3e8647aa01f82d8 (wave 1), main/ehci-tablet crash-ec23023982f04ded70ecf90795dda140b5009511 (wave 2)",
+  "poc_path": "finding-01/poc/",
+  "patch_path": "finding-01/patch/0001-hw-usb-hcd-ehci-reject-invalid-qTD-PID-before-usb_ep.patch",
+  "upstream_repo": "https://gitlab.com/qemu-project/qemu (hw/usb/hcd-ehci.c); not Qubes' stubdom patch queue",
+  "upstream": "tracker-only (found by fuzzing, no user report; non-security under the Qubes threat model and QEMU docs/system/security.rst; QEMU docs/devel/llm-usage.rst requires a human to file fuzzer findings and write commit messages)",
+  "duplicate_check": "tracker 0552b45: no hit (p3-qemu-902/0007 touches EHCI DMA errors only); upstream: ehci_execute unchanged on master, OHCI fixed in 3c3c233677, UHCI fixed in d0af3cd027 (CVE-2024-8354, QEMU issue 2548), no EHCI report found; 1ec51a500b (2026-12-04) runs after usb_ep_get and does not prevent it"
+ },
+ {
+  "id": "EXP-U20-02",
+  "title": "QEMU DMA helpers: a partly mapped IDE DMA leaks the bounce buffer and never completes; cancelling a DMA that waits for the bounce buffer never returns, so a guest reset hangs QEMU",
+  "component": "QEMU system/dma-helpers.c dma_blk_cb() and dma_aio_cancel() (upstream code), reached through piix3-ide bus-master DMA in the Linux stubdomain",
+  "version": {
+   "qubes_r4.3.2": "xen-hvm-stubdom-linux 4.3.4-1.fc41: QEMU 9.0.2 + qubes-vmm-xen-stubdom-linux release4.3 45b6b86 patch queue (live on perf3bm)",
+   "qubes_main": "qubes-vmm-xen-stubdom-linux main 33cfacf (4.4.0): QEMU 11.1.3 + main patch queue",
+   "upstream": "QEMU master 20c0565dea (v11.2.0-rc4, 2026-12-11; still HEAD after git fetch on 2026-12-13)"
+  },
+  "attacker": "code with kernel privileges inside an HVM qube",
+  "victim": "the same HVM qube (its own stubdomain QEMU hangs for good or aborts)",
+  "config": "default for HVM qubes with emulated IDE disks present: StandaloneVM HVMs without PV drivers (3 ide-hd on 2 channels), any HVM before its kernel unplugs the emulated disks; not HVMs booting the dom0-provided kernel after boot (default sys-net, sys-usb)",
+  "boundary": "none: guest -> its own device model (self-inflicted denial of service)",
+  "severity": "low (non-security)",
+  "security": false,
+  "kind_priority": "[bug:low]",
+  "evidence_tier": "real binaries (shipped 9.0.2 + Qubes release4.3 queue, r43fix, 11.1.3 + Qubes main queue, upstream master) built with ASan/UBSan, driven by qtest; live gdb inspection of 3 hung campaign workers; not run in a live Qubes HVM",
+  "reproduced": true,
+  "results": "stock 4 of 4 builds: DMA stuck (0x01/0x58), guest reset hangs in bdrv_aio_cancel <- ide_bus_reset (exit 124, gdb), bus-master stop aborts in ide_cancel_dma_sync, race reset hangs; both patches 4 of 4: DMA completes (0x04/0x50), reset returns, stop clean, race reset returns; patch 1 alone leaves the race hang, patch 2 alone leaves the stall; QEMU ide-test unchanged (13/13, 13/13, 19/19, 28/28 + 1 skip)",
+  "residual": "not fixed: bus-master stop while the request waits for a bounce buffer held by the other channel still aborts in ide_cancel_dma_sync() on every build (finding-02/poc/dma-race-bmstop.qtest); IDE design decision, no patch proposed",
+  "found_by": "campaign: 5 of 5 IDE jobs lost a worker to this hang (killed at budget+600 s); 3 wave-3 workers inspected with gdb (finding-02/campaign-origin/)",
+  "regressions_introduced_upstream": "99868af3d0a7 (2016, inverted discard length); 539343c0a47e (2019, cancel calls the callback but never releases the request)",
+  "poc_path": "finding-02/poc/",
+  "patch_path": [
+   "finding-02/patch/0001-system-dma-helpers-keep-whole-blocks-when-only-part-.patch",
+   "finding-02/patch/0002-system-dma-helpers-release-the-request-when-cancelli.patch"
+  ],
+  "upstream_repo": "https://gitlab.com/qemu-project/qemu (system/dma-helpers.c); not Qubes' stubdom patch queue",
+  "upstream": "tracker-only (found by fuzzing, no user report; non-security under the Qubes threat model and QEMU docs/system/security.rst; QEMU docs/devel/llm-usage.rst requires a human to file fuzzer findings and write commit messages)",
+  "duplicate_check": "tracker 0552b45: no finding (functions only listed as an audited entry point); upstream: both blocks unchanged on master, git log -S shows only 58f423fbd5, 99868af3d0, 539343c0a4; Launchpad 1878255 is a different bdrv_aio_cancel abort (ENOMEDIUM, fixed 2020); CVE-2023-5088 reset-ordering fix present in all builds"
+ }
+]

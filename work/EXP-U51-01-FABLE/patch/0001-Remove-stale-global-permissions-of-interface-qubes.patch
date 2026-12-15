@@ -1,0 +1,74 @@
+From 1b75990bbdc767e9c7b9eed73998c64f8f1c2bd5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:09:03 +0000
+Subject: [PATCH] Remove stale global permissions of interface qubes
+
+An interface qube (sys-gui and its variants) keeps global write access
+to the Admin API after admin-global-permissions is lowered to 'ro' or
+removed in pillar. The state only appends the qube's policy entries,
+so the 'rwx' entries stay while the state run reports success. A
+compromised interface qube can then still create qubes and set global
+properties.
+
+Append the entries for the value that pillar sets and remove those for
+the other value. The state removes only lines in the exact form it
+writes, whoever added them.
+
+If pillar sets neither 'ro' nor 'rwx' (no key, a disabled pillar top
+or another value), both sets of entries are removed. A new setup gets
+no global permissions in that case either.
+
+If you already lowered the permission, apply the state once more after
+updating, with its pillar enabled.
+
+Fixes QubesOS/qubes-issues#11416
+---
+ qvm/template-gui.jinja | 30 +++++++++++++++---------------
+ 1 file changed, 15 insertions(+), 15 deletions(-)
+
+diff --git a/qvm/template-gui.jinja b/qvm/template-gui.jinja
+index 291c11a..166e149 100644
+--- a/qvm/template-gui.jinja
++++ b/qvm/template-gui.jinja
+@@ -60,26 +60,26 @@
+         {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+         {{ vmname }} {{ vmname }} allow target=dom0
+ 
+-# GuiVM (AdminVM) with global 'ro' permissions
+-{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+-{{ vmname }}-admin-global-ro:
++# GuiVM (AdminVM) with global 'ro' or 'rwx' permissions, as set in pillar;
++# entries for a value that pillar doesn't set are removed
++{% set vmname_re = vmname|regex_escape %}
++{% for permissions in ['ro', 'rwx'] %}
++{{ vmname }}-admin-global-{{ permissions }}:
++{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == permissions %}
+   file.append:
+-    - name: /etc/qubes/policy.d/include/admin-global-ro
+-    - text: |
+-        {{ vmname }} @adminvm allow target=dom0
+-        {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+-        {{ vmname }} {{ vmname }} allow target=dom0
+-{% endif %}
+-
+-{% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+-# GuiVM (AdminVM) with global 'rwx' permissions
+-{{ vmname }}-admin-global-rwx:
+-  file.append:
+-    - name: /etc/qubes/policy.d/include/admin-global-rwx
++    - name: /etc/qubes/policy.d/include/admin-global-{{ permissions }}
+     - text: |
+         {{ vmname }} @adminvm allow target=dom0
+         {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+         {{ vmname }} {{ vmname }} allow target=dom0
++{% else %}
++  file.replace:
++    - name: /etc/qubes/policy.d/include/admin-global-{{ permissions }}
++    - pattern: '^{{ vmname_re }} (@adminvm|@tag:guivm-{{ vmname_re }}|{{ vmname_re }}) allow target=dom0$\n?'
++    - repl: ''
++    # no .bak copy: policy tools list every file in include/
++    - backup: False
+ {% endif %}
++{% endfor %}
+ {%- endmacro %}
+ 

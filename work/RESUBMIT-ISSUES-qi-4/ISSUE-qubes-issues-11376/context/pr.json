@@ -1,0 +1,80 @@
+{
+ "__typename": "PullRequest",
+ "number": 711,
+ "title": "network: flush port-53 conntrack flows on DNS DNAT change [bug:mid]",
+ "body": "When a NetVM's DNS servers change or `dnat-dns` switches to `drop`, active port-53 conntrack entries (including `qubes-accel` `[OFFLOAD]` flows) keep forwarding traffic from reused UDP/53 sockets or open TCP/53 streams to the old resolver.\n\nReuse the passed `dns` argument, apply rules via `nft -f -`, and flush IPv4 UDP/TCP port-53 conntrack entries for VM nameserver addresses (handling missing `conntrack` cleanly).\n\nTested with `./run-tests` (`40/40`), `pytest` (`5/5`), `pylint`, and Linux network namespaces with real `nft`/`conntrack`/`qubes-accel` `[OFFLOAD]` (`2/2` UDP and `1/1` TCP leaked pre-fix -> `0` post-fix). Clean cherry-pick to `release4.3` and `0` merge conflicts across active PRs.\n\nEnd to end on a bare-metal Qubes OS 4.3.2 system (Xen 4.19.6): this commit was built into `qubes-core-agent` 4.3.48 RPMs and installed in the NetVM's Fedora 44 template. The script is the same in `main` and `release4.3`, so it is identical to this head ([backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/backport-equivalence.txt)). A client kept one UDP socket querying `10.139.1.1` and one TCP/53 connection open while the NetVM's DNS changed from OLD (`192.0.2.53`) to NEW (`198.51.100.53`) and then to none (`resolvectl` + `qubes-setup-dnat-to-ns`).\n\n| | Stock 4.3.48 | With this PR |\n|---|---|---|\n| UDP queries after the switch to NEW | 21, all to OLD | 21, all to NEW |\n| UDP queries after the switch to drop mode | 20, all to OLD | none forwarded |\n| Open TCP/53 connection across the switches | all 24 messages to OLD | reset after the switch (11 to OLD before it) |\n| Fresh query after DNS was restored | 6/6 | 6/6 |\n\n```\n# stock 4.3.48: queries per upstream server per phase\ncount A-start OLD 19\ncount B-start OLD 21\ncount C-start OLD 20\n# with this PR\ncount A-start OLD 19\ncount B-start NEW 21\n# with this PR, the open TCP/53 connection after the switch\nsend error [Errno 104] Connection reset by peer\n```\n\nGitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-agent-linux/-/pipelines/3187758605). Full logs: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md). Qube names in the traces are shortened to `test-*`.\n\n<details><summary>Before: stock qubes-core-agent 4.3.48 NetVM</summary>\n\n```\n### run stock case 711: NetVM test-n711s template fedora-44-xfce  [2026-12-12T19:48:23Z]\nqubes-core-dom0-4.3.53-1.fc41.noarch\nxen-runtime-4.19.6-7.fc41.x86_64\nxen_version            : 4.19.6\nipv6 feature on test-n711s: '' (empty = IPv6 off, the default)\nqubes-core-agent-networking-4.3.48-1.fc44.noarch\nnftables-1.1.6-2.fc44.x86_64\nconntrack-tools-1.4.9-2.fc44.x86_64\n6.18.66-2.qubes.fc41.x86_64\ne07a2ba3a5d80021137d55052bfae31f61c4528a6e9c5d7f7523f766110f1349  /usr/lib/qubes/init/qubes-iptables\n3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft\n1e300fabc982b386b7fcf66fd1e34b0251ec9f7822b6ffc65fdcd3a3ab71da13  /etc/qubes/qubes-ipv6-disabled.nft\n446823d3f5c3b3689bad2da5e0eb9c04d0db6e406a72fbfc37a362be6d790c33  /usr/lib/qubes/qubes-setup-dnat-to-ns\n### set up two upstream DNS servers in test-up: OLD 192.0.2.53, NEW 198.51.100.53  [2026-12-12T19:48:32Z]\n4\ndnat-rc=0\n--- test-n711s: phase A: DNS = OLD 192.0.2.53\nGlobal:\nLink 2 (eth0): 192.0.2.53\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53\n[conntrack udp/53, client socket sport=40053]\n(none)\n--- test-n711s: phase A after 8s of client traffic\nGlobal:\nLink 2 (eth0): 192.0.2.53\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53\n[conntrack udp/53, client socket sport=40053]\nudp      17 src=10.137.0.13 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.16 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2\ndnat-rc=0\n--- test-n711s: phase B: 9s after switch to NEW 198.51.100.53\nGlobal:\nLink 2 (eth0): 198.51.100.53\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53\n\t\tip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53\n\t\tip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53\n\t\tip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53\n[conntrack udp/53, client socket sport=40053]\nudp      17 src=10.137.0.13 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.16 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2\ndnat-rc=0\n--- test-n711s: phase C: end (dnat-dns in drop mode)\nGlobal:\nLink 2 (eth0):\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 drop\n\t\tip daddr 10.139.1.1 tcp dport 53 drop\n\t\tip daddr 10.139.1.2 udp dport 53 drop\n\t\tip daddr 10.139.1.2 tcp dport 53 drop\n[conntrack udp/53, client socket sport=40053]\nudp      17 src=10.137.0.13 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.16 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2\nclient: sent=60 replies=60 src_port=40053\n--- test-up: client-socket queries received per upstream server per phase\n1797104916.853 MARK A-start OLD\n1797104926.445 MARK B-start switched to NEW\n1797104937.027 MARK C-start switched to drop\n1797104947.484 MARK end\ncount A-start OLD 19\ncount B-start OLD 21\ncount C-start OLD 20\n### TCP/53: one open TCP connection to 10.139.1.1:53 across the DNS switch  [2026-12-12T19:49:07Z]\ndnat-rc=0\ndnat-rc=0\ndnat-rc=0\ntcp client done\n[TCP/53 messages received per server: OLD before switch is expected]\n     24 OLD\nOLD msg22\nOLD msg23\n### regression: after DNS restored, a fresh DNS query from the client works  [2026-12-12T19:49:26Z]\ndnat-rc=0\nclient: sent=6 replies=6 src_port=40053\n### end stock 711  [2026-12-12T19:50:01Z]\n```\n\nFull log: [before-stock.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/logs/before-stock.txt)\n\n</details>\n\n<details><summary>After: qubes-core-agent 4.3.48 with this PR (same steps)</summary>\n\n```\n### run pr711 case 711: NetVM test-f711 template test-t711  [2026-12-12T19:50:01Z]\nqubes-core-dom0-4.3.53-1.fc41.noarch\nxen-runtime-4.19.6-7.fc41.x86_64\nxen_version            : 4.19.6\nipv6 feature on test-f711: '' (empty = IPv6 off, the default)\nqubes-core-agent-networking-4.3.48-1.pr711.fc44.noarch\nnftables-1.1.6-2.fc44.x86_64\nconntrack-tools-1.4.9-2.fc44.x86_64\n6.18.66-2.qubes.fc41.x86_64\ne07a2ba3a5d80021137d55052bfae31f61c4528a6e9c5d7f7523f766110f1349  /usr/lib/qubes/init/qubes-iptables\n3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft\n1e300fabc982b386b7fcf66fd1e34b0251ec9f7822b6ffc65fdcd3a3ab71da13  /etc/qubes/qubes-ipv6-disabled.nft\nf2834c056212c9452acf457d392d1d8bbebb5eed03698b69e43ff1c2cecc5afd  /usr/lib/qubes/qubes-setup-dnat-to-ns\n### set up two upstream DNS servers in test-up: OLD 192.0.2.53, NEW 198.51.100.53  [2026-12-12T19:50:11Z]\n4\ndnat-rc=0\n--- test-f711: phase A: DNS = OLD 192.0.2.53\nGlobal:\nLink 2 (eth0): 192.0.2.53\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53\n[conntrack udp/53, client socket sport=40053]\n(none)\n--- test-f711: phase A after 8s of client traffic\nGlobal:\nLink 2 (eth0): 192.0.2.53\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53\n\t\tip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53\n[conntrack udp/53, client socket sport=40053]\nudp      17 src=10.137.0.13 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.17 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2\ndnat-rc=0\n--- test-f711: phase B: 9s after switch to NEW 198.51.100.53\nGlobal:\nLink 2 (eth0): 198.51.100.53\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53\n\t\tip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53\n\t\tip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53\n\t\tip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53\n[conntrack udp/53, client socket sport=40053]\nudp      17 src=10.137.0.13 dst=10.139.1.1 sport=40053 dport=53 src=198.51.100.53 dst=10.137.0.17 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2\ndnat-rc=0\n--- test-f711: phase C: end (dnat-dns in drop mode)\nGlobal:\nLink 2 (eth0):\n\tchain dnat-dns {\n\t\tip daddr 10.139.1.1 udp dport 53 drop\n\t\tip daddr 10.139.1.1 tcp dport 53 drop\n\t\tip daddr 10.139.1.2 udp dport 53 drop\n\t\tip daddr 10.139.1.2 tcp dport 53 drop\n[conntrack udp/53, client socket sport=40053]\n(none)\nclient: sent=52 replies=40 src_port=40053\n--- test-up: client-socket queries received per upstream server per phase\n1797105015.721 MARK A-start OLD\n1797105025.338 MARK B-start switched to NEW\n1797105036.129 MARK C-start switched to drop\n1797105047.470 MARK end\ncount A-start OLD 19\ncount B-start NEW 21\n### TCP/53: one open TCP connection to 10.139.1.1:53 across the DNS switch  [2026-12-12T19:50:47Z]\ndnat-rc=0\ndnat-rc=0\ndnat-rc=0\nsend error [Errno 104] Connection reset by peer\ntcp client done\n[TCP/53 messages received per server: OLD before switch is expected]\n     11 OLD\nOLD msg09\nOLD msg10\n### regression: after DNS restored, a fresh DNS query from the client works  [2026-12-12T19:51:06Z]\ndnat-rc=0\nclient: sent=6 replies=6 src_port=40053\n### end pr711 711  [2026-12-12T19:51:41Z]\n```\n\nFull log: [after-pr711.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/logs/after-pr711.txt)\n\n</details>\n\nFixes QubesOS/qubes-issues#11376\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:36:02Z",
+ "updatedAt": "2026-12-12T20:18:12Z",
+ "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/711",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-11T21:25:16Z",
+    "updatedAt": "2026-12-11T21:25:16Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/711#issuecomment-7635430713",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/711?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 71.71%. Comparing base ([`573c5c0`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/573c5c057134b6966c2d507e671d7f55dfbd5e1b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`672cdac`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/672cdac443d76a347c41843c3ffa6008fd7ebdba?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@           Coverage Diff           @@\n##             main     #711   +/-   ##\n=======================================\n  Coverage   71.71%   71.71%           \n=======================================\n  Files           3        3           \n  Lines         502      502           \n=======================================\n  Hits          360      360           \n  Misses        142      142           \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/711?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/setup-dnat-to-ns-flush-conntrack",
+ "headRefOid": "672cdac443d76a347c41843c3ffa6008fd7ebdba",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "672cdac443d76a347c41843c3ffa6008fd7ebdba",
+     "messageHeadline": "network: flush port-53 conntrack flows on DNS DNAT change",
+     "message": "network: flush port-53 conntrack flows on DNS DNAT change\n\nqubes-setup-dnat-to-ns replaces table ip qubes chain dnat-dns (a type\nnat prerouting hook), which netfilter evaluates only for new connections.\nExisting UDP or TCP port-53 conntrack entries targeting\n/qubes-netvm-primary-dns and /qubes-netvm-secondary-dns (including flows\noffloaded by flowtable qubes-accel) kept their previous DNAT destination\nacross resolver changes or switches to drop.\n\nApply the nftables ruleset via nft -f - (preserving nft's exit status on\nerror), then delete matching IPv4 UDP and TCP port-53 conntrack entries\nwith conntrack -D. Also reuse the dns list already passed to\ninstall_firewall_rules() instead of querying resolved a second time.\n\nFixes QubesOS/qubes-issues#11376",
+     "authoredDate": "2026-12-11T20:35:59Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "network/qubes-setup-dnat-to-ns",
+    "additions": 37,
+    "deletions": 2
+   },
+   {
+    "path": "qubesagent/test_setup_dnat_to_ns.py",
+    "additions": 225,
+    "deletions": 0
+   },
+   {
+    "path": "rpm_spec/core-agent.spec.in",
+    "additions": 1,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11376"
+   }
+  ]
+ }
+}

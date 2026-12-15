@@ -1,0 +1,64 @@
+{
+ "__typename": "PullRequest",
+ "number": 543,
+ "title": "backup: drop restore-only tags from restored qubes [bug:mid]",
+ "body": "During a paranoid-mode restore, the DisposableVM may set tags on the qubes it restores. It could add `backup-restore-mgmt`, and `finalize_tags()` left it there. The restored qube then kept the restore-only permissions of `85-admin-backup-restore.policy` until the next paranoid restore. `finalize_tags()` now removes `backup-restore-mgmt` and `backup-restore-storage` from every restored qube before it removes `backup-restore-in-progress`.\n\n`test_060_finalize_tags` now expects these removals. It fails before the change and passes after. The other `qubesadmin.tests.backup.dispvm` and `qvm_backup_restore` tests pass, pylint reports nothing new, and in-process coverage hits the new lines. The repo is not black-formatted; the new lines follow the file's style. Only two stale PRs (#427, #428) touch these files. The commit cherry-picks cleanly onto release4.3.\n\nTested on a bare-metal Qubes OS 4.3.2 machine (Xen 4.19.6, KSM off in dom0) as a 4.3 port: this commit cherry-picked onto the 4.3.36 client (clean) and built as RPMs, against the signed 4.3.36. The exact `main` head was not installed, because the `main` client needs a 4.4 dom0. To have the restore DisposableVM set the tag, the source qube was tagged `backup-restore-mgmt` before `qvm-backup`, so the restore code sets it on the restored qube through `admin.vm.tag.Set`, the same call a compromised restore DisposableVM can make. Then, with each client:\n\n```\nqvm-backup-restore --paranoid-mode --auto-close --passphrase-file pass -d e2e-l1-store <backup>\nqvm-run -p e2e-l1-bk3 'qrexec-client-vm dom0 admin.vm.List'\n```\n\n| | stock 4.3.36 | with this commit |\n|---|---|---|\n| restore | exit 0 | exit 0 |\n| tags of the restored qube | `audiovm-dom0 backup-restore-mgmt created-by-disp-backup-restore guivm-dom0 restored-from-backup-at-2026-12-12` | the same without `backup-restore-mgmt` |\n| `admin.vm.List` from the restored qube | allowed: lists `dom0 class=AdminVM ...` and the other qubes | `Request refused` |\n\nNot tried: a backup whose `qubes.xml` already carries the tag.\n\n<details><summary>Stock 4.3.36</summary>\n\n```text\n[14:25:12] ##### ARM before: pkgs/stock\n[14:25:12] installing: python3-qubesadmin-4.3.36-1.fc41.noarch.rpm qubes-core-admin-client-4.3.36-1.fc41.noarch.rpm \nqubes-core-admin-client-4.3.36-1.fc41 ########################################\npython3-qubesadmin-4.3.36-1.fc41      ########################################\n[14:25:13] now: python3-qubesadmin-4.3.36-1.fc41.noarch qubes-core-admin-client-4.3.36-1.fc41.noarch \nb461cd25234b057f6f8f751bb3693b7a9807e32d09ad0c8d7b422b378bfa14e6 /usr/lib/python3.13/site-packages/qubesadmin/app.py\n269a376779a1ea5544102968a21cd6a1b6b15bef0fd78976d1b927dbb402b40b /usr/lib/python3.13/site-packages/qubesadmin/backup/__init__.py\nf5ad6d0f8a0b9bd84a57aa9c809d121778f186b9d6f0d27b7ab5ca4a67e101e8 /usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py\n3c98aeab746d9eb1771c1b2129b225e650d95f832e88d4c6750d2b0f165d42e8 /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py\ndef0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956 /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py\nd951890bf826f79d6bf809cca8fc7f22d768751cc163ed13e0359b0f59946192 /usr/lib/python3.13/site-packages/qubesadmin/tests/backup/__init__.py\n0d62924219d6159437ce294249bb05a9bf14e3b80cb1990cf7a76482ed882b3c /usr/lib/python3.13/site-packages/qubesadmin/tests/backup/dispvm.py\ncd3f69b90a576420d070894c3566371fcc5170f7676316c29b357f7cf976112f /usr/lib/python3.13/site-packages/qubesadmin/tests/tools/qvm_template.py\n97e3a258c812e599d4c0b974d4afadfd9ddff82e8af508f3068f12b60379cc6e /usr/lib/python3.13/site-packages/qubesadmin/tests/tools/qvm_template_postprocess.py\n86c489a75832f5165cf0a92f4dac693a05f5c31d5430b6828ed9290d333a19fb /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template.py\n74b1e2d5eb89768e8a5926ac9a88da28bf34adcb8d3abff311770da8c39981f8 /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py\n[14:25:13] [before] management_dispvm: '' -> 'e2e-l1-mgmtdvm' (template e2e-l1-tpl)\n[14:25:13] [before] qvm-backup-restore --paranoid-mode --auto-close -d e2e-l1-store /home/user/bk/qubes-backup-2026-12-12T094930\n       name |  type |       template | netvm | label |\n------------+-------+----------------+-------+-------+\n e2e-l1-bk3 | AppVM | fedora-44-xfce |     - |   red |\nqubesadmin.backup: -> Done.\nqubesadmin.backup: -> Please install updates for all the restored templates.\nexit code: 0\n[14:25:40] [before] exit=0\n[14:25:40] [before] tags of restored e2e-l1-bk3: audiovm-dom0 backup-restore-mgmt created-by-disp-backup-restore guivm-dom0 restored-from-backup-at-2026-12-12 \n[14:25:40] [before] qubes with tag backup-restore-mgmt: e2e-l1-bk3 \n[14:25:48] [before] from restored e2e-l1-bk3: qrexec-client-vm dom0 admin.vm.List => 0 dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000\ndebian-13-xfce class=TemplateVM state=Halted uuid=210c636a-66f5-42b6-a41e-29c16fe65 [rc=0]\n[14:25:56] [before] management_dispvm restored: ''\n[14:25:56] [before] leftover restore tags: e2e-l1-store \n[14:25:56] [before] removed the leftover backup-restore-storage tag from e2e-l1-store so the next run starts clean\n[14:25:56] ##### ARM before done\n```\n\n</details>\n\n<details><summary>4.3.36 with this commit</summary>\n\n```text\n[14:25:56] ##### ARM after: pkgs/rpms/l1bp543\n[14:25:56] installing: python3-qubesadmin-4.3.36-1.l1bp543.fc41.noarch.rpm qubes-core-admin-client-4.3.36-1.l1bp543.fc41.noarch.rpm \nqubes-core-admin-client-4.3.36-1.fc41 ########################################\npython3-qubesadmin-4.3.36-1.fc41      ########################################\n[14:25:57] now: python3-qubesadmin-4.3.36-1.l1bp543.fc41.noarch qubes-core-admin-client-4.3.36-1.l1bp543.fc41.noarch \nb461cd25234b057f6f8f751bb3693b7a9807e32d09ad0c8d7b422b378bfa14e6 /usr/lib/python3.13/site-packages/qubesadmin/app.py\n269a376779a1ea5544102968a21cd6a1b6b15bef0fd78976d1b927dbb402b40b /usr/lib/python3.13/site-packages/qubesadmin/backup/__init__.py\nf5ad6d0f8a0b9bd84a57aa9c809d121778f186b9d6f0d27b7ab5ca4a67e101e8 /usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py\nade9d02359d59a8f7ea6dc261e6f5b358f65dc1614e8d540ae80557f5f24fab8 /usr/lib/python3.13/site-packages/qubesadmin/backup/dispvm.py\ndef0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956 /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py\nd951890bf826f79d6bf809cca8fc7f22d768751cc163ed13e0359b0f59946192 /usr/lib/python3.13/site-packages/qubesadmin/tests/backup/__init__.py\nf74b4a7fb5be55f99013eb528534aff36a20060bddd130c3ee0694116d539fe6 /usr/lib/python3.13/site-packages/qubesadmin/tests/backup/dispvm.py\ncd3f69b90a576420d070894c3566371fcc5170f7676316c29b357f7cf976112f /usr/lib/python3.13/site-packages/qubesadmin/tests/tools/qvm_template.py\n97e3a258c812e599d4c0b974d4afadfd9ddff82e8af508f3068f12b60379cc6e /usr/lib/python3.13/site-packages/qubesadmin/tests/tools/qvm_template_postprocess.py\n86c489a75832f5165cf0a92f4dac693a05f5c31d5430b6828ed9290d333a19fb /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template.py\n74b1e2d5eb89768e8a5926ac9a88da28bf34adcb8d3abff311770da8c39981f8 /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py\n[14:25:57] [after] management_dispvm: '' -> 'e2e-l1-mgmtdvm' (template e2e-l1-tpl)\n[14:25:57] [after] qvm-backup-restore --paranoid-mode --auto-close -d e2e-l1-store /home/user/bk/qubes-backup-2026-12-12T094930\n       name |  type |       template | netvm | label |\n------------+-------+----------------+-------+-------+\n e2e-l1-bk3 | AppVM | fedora-44-xfce |     - |   red |\nqubesadmin.backup: -> Done.\nqubesadmin.backup: -> Please install updates for all the restored templates.\nexit code: 0\n[14:26:24] [after] exit=0\n[14:26:24] [after] tags of restored e2e-l1-bk3: audiovm-dom0 created-by-disp-backup-restore guivm-dom0 restored-from-backup-at-2026-12-12 \n[14:26:25] [after] qubes with tag backup-restore-mgmt: \n[14:26:32] [after] from restored e2e-l1-bk3: qrexec-client-vm dom0 admin.vm.List => Request refused\n [rc=0]\n[14:26:40] [after] management_dispvm restored: ''\n[14:26:40] [after] leftover restore tags: e2e-l1-store \n[14:26:40] [after] removed the leftover backup-restore-storage tag from e2e-l1-store so the next run starts clean\n[14:26:40] ##### ARM after done\n```\n\nBoth runs leave `backup-restore-storage` on the storage qube `e2e-l1-store` (this change covers restored qubes only); the script removes it between runs. The restore DisposableVM's template had 1200 MiB of memory: with 400 MiB on the loaded machine, the restore failed in that DisposableVM with `Corrupted backup header (hmac verification failed)` for stock and this commit alike (scrypt needs 256 MiB); those earlier attempts are in the raw logs.\n\n</details>\n\nRaw logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd4738b4c79bb6e577852dd62aece31ed8cc2d2c/proofs/QubesOS__qubes-core-admin-client__543/README.md\n\nFixes QubesOS/qubes-issues#11358\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:10:44Z",
+ "updatedAt": "2026-12-12T15:15:21Z",
+ "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/543",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/paranoid-restore-strip-mgmt-tags",
+ "headRefOid": "8df821b6cb0ebf9f9be50eca0ad51c50d522e22e",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "8df821b6cb0ebf9f9be50eca0ad51c50d522e22e",
+     "messageHeadline": "backup: drop restore-only tags from restored qubes",
+     "message": "backup: drop restore-only tags from restored qubes\n\nDuring a paranoid-mode restore, the DisposableVM that reads the backup\nis allowed to set tags on the qubes it restores (admin.vm.tag.Set for\n@tag:backup-restore-in-progress). It could add \"backup-restore-mgmt\"\nto one of them, and finalize_tags() left it there. That qube then kept\nthe restore-only permissions of 85-admin-backup-restore.policy, such as\nadmin.vm.List for all qubes and admin.vm.Create.*, until the next\nparanoid restore cleared the tag.\n\nRemove \"backup-restore-mgmt\" and \"backup-restore-storage\" from every\nrestored qube in finalize_tags(), before removing\n\"backup-restore-in-progress\".\n\nFixes QubesOS/qubes-issues#11358\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-10T07:50:39Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubesadmin/backup/dispvm.py",
+    "additions": 4,
+    "deletions": 1
+   },
+   {
+    "path": "qubesadmin/tests/backup/dispvm.py",
+    "additions": 11,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11358"
+   }
+  ]
+ }
+}

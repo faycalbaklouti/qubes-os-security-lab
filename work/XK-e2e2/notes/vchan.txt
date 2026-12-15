@@ -1,0 +1,21 @@
+Tested on staging fd1959f8f6f5 with vchan-socket-proxy built from it,
+in a KVM guest running Xen and a Linux dom0, over a real vchan to a PV
+Linux guest. The dom0 proxy runs in server mode with stdin/stdout as
+its socket; a test driver feeds it one byte at a time over a
+non-blocking socket while a second reader on the same socket takes
+bytes away, so read() returns EAGAIN after poll() said data was ready.
+
+  stock:   *** buffer overflow detected ***: terminated
+           (proxy killed by SIGABRT while the guest client is connected)
+  patched: the proxy keeps forwarding (the guest receives the bytes
+           the second reader didn't take) and exits 0 at EOF
+
+Regression: 1 MiB of random data in each direction between a dom0
+server socket and a guest client through the patched proxy arrives
+intact (SHA-256 equal on both sides).
+
+The "buffer overflow detected" abort comes from _FORTIFY_SOURCE in the
+Ubuntu toolchain catching the negative length; without it the bad
+size goes into libxenvchan_write() and memmove().
+
+Logs and test code: <PROOF_URL>

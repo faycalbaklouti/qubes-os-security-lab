@@ -1,0 +1,1 @@
+Part (b) of this run is NOT valid: restarting qubes-guid by hand broke the qube GUI connection, so the unlocked control saw 0 popups and the locked zeros mean nothing. Part (a) (notifications through the default proxy, 0 of 1306 locked frames, control frame a-notification-unlocked.png) is valid.

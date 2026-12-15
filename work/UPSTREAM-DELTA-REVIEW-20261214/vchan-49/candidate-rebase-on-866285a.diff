@@ -1,0 +1,369 @@
+diff --git a/vchan/init.c b/vchan/init.c
+index 5f6c2e3..0107d62 100644
+--- a/vchan/init.c
++++ b/vchan/init.c
+@@ -24,6 +24,8 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <poll.h>
++#include <fcntl.h>
++#include <unistd.h>
+ #include <xenstore.h>
+ #include <xenctrl.h>
+ #include <assert.h>
+@@ -50,6 +52,7 @@ libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t w
+     ctrl = calloc(1, sizeof(*ctrl));
+     if (!ctrl)
+         return NULL;
++    ctrl->evtchn_fd = -1;
+ 
+     if (asprintf(&ctrl->xs_path, "data/vchan/%d/%d", domain, port) < 0)
+         goto err_asprintf;
+@@ -58,7 +61,8 @@ libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t w
+         goto err_server_init;
+     ctrl->xenvchan->blocking = 1;
+     ctrl->remote_domain = domain;
+-    if (!(ctrl->xc_handle = xc_interface_open(NULL, NULL, 0)))
++    if (libvchan__use_xc_at_init() &&
++            !(ctrl->xc_handle = xc_interface_open(NULL, NULL, 0)))
+         goto err_xc_open;
+     libvchan__watch_peer_death(ctrl);
+     return ctrl;
+@@ -73,8 +77,9 @@ err_asprintf:
+ 
+ libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd) {
+     libvchan_t *ctrl;
+-    xc_interface *xc_handle;
++    xc_interface *xc_handle = NULL;
+     struct xs_handle *xs;
++    int evtchn_fd = -1;
+ 
+     if (domain < 0 || (unsigned)domain >= DOMID_FIRST_RESERVED) {
+         fprintf(stderr, "Invalid peer domain ID %d\n", domain);
+@@ -86,10 +91,19 @@ libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd) {
+         return NULL;
+     }
+ 
+-    xc_handle = xc_interface_open(NULL, NULL, 0);
+-    if (!xc_handle) {
+-        /* error already logged by xc_interface_open */
+-        goto err;
++    if (libvchan__use_xc_at_init()) {
++        xc_handle = xc_interface_open(NULL, NULL, 0);
++        if (!xc_handle) {
++            /* error already logged by xc_interface_open */
++            goto err;
++        }
++    } else {
++        /* used by libvchan__check_domain_alive() while waiting */
++        evtchn_fd = open("/dev/xen/evtchn", O_RDWR | O_CLOEXEC);
++        if (evtchn_fd < 0) {
++            perror("open /dev/xen/evtchn");
++            goto err;
++        }
+     }
+ 
+     /* wait for server to appear */
+@@ -113,6 +127,7 @@ libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd) {
+         goto err_xs;
+     ctrl->xs = xs;
+     ctrl->xc_handle = xc_handle;
++    ctrl->evtchn_fd = evtchn_fd;
+     ctrl->remote_domain = domain;
+     ctrl->local_domain = DOMID_INVALID;
+     ctrl->port = port;
+@@ -128,7 +143,10 @@ libvchan_t *libvchan_client_init_async(int domain, int port, int *watch_fd) {
+ err_xs:
+     xs_close(xs);
+ err_xc:
+-    xc_interface_close(xc_handle);
++    if (xc_handle)
++        xc_interface_close(xc_handle);
++    if (evtchn_fd >= 0)
++        close(evtchn_fd);
+ err:
+     return NULL;
+ }
+@@ -210,7 +228,7 @@ int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking) {
+     if (tmp_str)
+         free(tmp_str);
+     else {
+-        if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain)) {
++        if (!libvchan__check_domain_alive(ctrl, ctrl->remote_domain)) {
+             fprintf(stderr, "domain dead\n");
+             goto err;
+         }
+@@ -237,6 +255,11 @@ int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking) {
+     ctrl->xs_path = NULL;
+     if (!ctrl->xenvchan)
+         goto err;
++    /* from now on, the vchan's own event channel fd is used */
++    if (ctrl->evtchn_fd >= 0) {
++        close(ctrl->evtchn_fd);
++        ctrl->evtchn_fd = -1;
++    }
+     ctrl->xenvchan->blocking = blocking;
+     libvchan__watch_peer_death(ctrl);
+     /* notify server */
+diff --git a/vchan/io.c b/vchan/io.c
+index c05f93d..829f260 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -35,6 +35,80 @@
+ #include "libvchan.h"
+ #include "libvchan_private.h"
+ 
++#if defined(__linux__) && !defined(CONFIG_STUBDOM)
++#define HAVE_EVTCHN_STATUS_IOCTL
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#if defined(__has_include) && __has_include(<xen/evtchn.h>)
++#include <xen/evtchn.h>
++#else
++#include <xen/sys/evtchn.h>
++#endif
++
++#ifndef IOCTL_EVTCHN_STATUS
++#define IOCTL_EVTCHN_STATUS \
++    _IOC(_IOC_READ | _IOC_WRITE, 'E', 8, sizeof(struct ioctl_evtchn_status))
++struct ioctl_evtchn_status {
++    unsigned int dom;
++    unsigned int port;
++    unsigned int status;
++};
++#endif
++
++/*
++ * Only dom0 keeps opening libxenctrl (/dev/xen/privcmd) up front, so it can
++ * still check XEN_DOMINF_dying. Other domains query event channel status
++ * through /dev/xen/evtchn, which does not need privcmd access or
++ * xen_privcmd.unrestricted.
++ */
++bool libvchan__use_xc_at_init(void) {
++    char buf[64] = { 0 };
++    ssize_t len;
++    int fd;
++
++    fd = open("/proc/xen/capabilities", O_RDONLY | O_CLOEXEC);
++    if (fd < 0)
++        return false;
++    len = read(fd, buf, sizeof(buf) - 1);
++    close(fd);
++    return len > 0 && strstr(buf, "control_d") != NULL;
++}
++
++/* returns -1 with errno ENOTTY if the kernel lacks IOCTL_EVTCHN_STATUS */
++static int evtchn_fd_status(int fd, unsigned int dom, unsigned int port,
++                            unsigned int *status) {
++    struct ioctl_evtchn_status st = {
++        .dom = dom,
++        .port = port,
++    };
++
++    if (fd < 0) {
++        errno = EBADF;
++        return -1;
++    }
++    if (ioctl(fd, IOCTL_EVTCHN_STATUS, &st) < 0)
++        return -1;
++    *status = st.status;
++    return 0;
++}
++#else
++bool libvchan__use_xc_at_init(void) {
++    return true;
++}
++#endif
++
++/*
++ * Outside dom0 libxenctrl is only a fallback for kernels without
++ * IOCTL_EVTCHN_STATUS, so open it on first use.
++ */
++static xc_interface *get_xc_handle(libvchan_t *ctrl) {
++    if (!ctrl->xc_handle && !ctrl->xc_open_tried) {
++        ctrl->xc_open_tried = true;
++        ctrl->xc_handle = xc_interface_open(NULL, NULL, 0);
++    }
++    return ctrl->xc_handle;
++}
++
+ /*
+  * Check the remote domain with domctl: 1 alive, 0 dead or dying, -1 if
+  * domctl is not available (only a privileged domain can use it).
+@@ -59,10 +133,32 @@ static int libvchan__domctl_alive(xc_interface *xc_handle, int dom) {
+ }
+ 
+ /* check if domain is still alive */
+-int libvchan__check_domain_alive(xc_interface *xc_handle, int dom) {
++int libvchan__check_domain_alive(libvchan_t *ctrl, int dom) {
++    xc_interface *xc_handle;
+     struct evtchn_status evst;
+     int ret;
+ 
++#ifdef HAVE_EVTCHN_STATUS_IOCTL
++    if (!ctrl->xc_handle) {
++        int fd = ctrl->xenvchan ?
++            libxenvchan_fd_for_select(ctrl->xenvchan) : ctrl->evtchn_fd;
++        unsigned int status;
++
++        /* same ESRCH vs EINVAL logic as the xc_evtchn_status() fallback
++         * below; the kernel reports EINVAL (domain exists) as success */
++        if (evtchn_fd_status(fd, dom, ~0U, &status) == 0)
++            return 1;
++        if (errno == ESRCH)
++            return 0;
++        if (errno != ENOTTY && errno != ENOSYS)
++            return 1;
++    }
++#endif
++
++    xc_handle = get_xc_handle(ctrl);
++    if (!xc_handle)
++        return 1;
++
+     ret = libvchan__domctl_alive(xc_handle, dom);
+     if (ret >= 0)
+         return ret;
+@@ -107,7 +203,10 @@ void libvchan__watch_peer_death(libvchan_t *ctrl) {
+     const char *path = "@releaseDomain";
+ #endif
+ 
+-    if (libvchan__domctl_alive(ctrl->xc_handle, ctrl->remote_domain) != 1)
++    /* outside dom0 libxenctrl is not open at this point, see
++     * libvchan__use_xc_at_init(); the watch is for privileged callers only */
++    if (!ctrl->xc_handle ||
++            libvchan__domctl_alive(ctrl->xc_handle, ctrl->remote_domain) != 1)
+         return;
+     xs = xs_open(0);
+     if (!xs) {
+@@ -163,7 +262,7 @@ static void libvchan__arm_death_watch(libvchan_t *ctrl) {
+         return;
+     }
+     ctrl->death_watch_armed = true;
+-    if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain))
++    if (!libvchan__check_domain_alive(ctrl, ctrl->remote_domain))
+         ctrl->peer_dead = true;
+ #else
+     (void)ctrl;
+@@ -201,7 +300,7 @@ static int libvchan__wait_event(libvchan_t *ctrl, bool once) {
+         if (ctrl->death_watch_armed && fds[1].revents) {
+             while ((vec = xs_check_watch(ctrl->death_xs)))
+                 free(vec);
+-            if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain)) {
++            if (!libvchan__check_domain_alive(ctrl, ctrl->remote_domain)) {
+                 ctrl->peer_dead = true;
+                 return -1;
+             }
+@@ -346,7 +445,7 @@ int libvchan_wait(libvchan_t *ctrl) {
+             };
+             switch (poll(fds, 1, 10000)) {
+                 case 0:
+-                    if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain))
++                    if (!libvchan__check_domain_alive(ctrl, ctrl->remote_domain))
+                         return -1;
+                     break;
+                 case 1:
+@@ -430,6 +529,8 @@ void libvchan_close(libvchan_t *ctrl) {
+         close(ctrl->epoll_fd);
+         xs_close(ctrl->death_xs);
+     }
++    if (ctrl->evtchn_fd >= 0)
++        close(ctrl->evtchn_fd);
+     if (ctrl->xc_handle)
+         xc_interface_close(ctrl->xc_handle);
+     free(ctrl);
+@@ -457,9 +558,19 @@ int libvchan_buffer_space(libvchan_t *ctrl) {
+     return libxenvchan_buffer_space(ctrl->xenvchan);
+ }
+ 
++static int interdomain_status_to_state(libvchan_t *ctrl, int status) {
++    if (status != EVTCHNSTAT_interdomain) {
++        if (!ctrl->xenvchan->is_server)
++            ctrl->xenvchan->ring->srv_live = 0;
++        return VCHAN_DISCONNECTED;
++    }
++    return VCHAN_CONNECTED;
++}
++
+ int libvchan_is_open(libvchan_t *ctrl) {
+     int ret;
+     struct evtchn_status evst;
++    xc_interface *xc_handle;
+ 
+     if (!ctrl->xenvchan)
+         return VCHAN_WAITING;
+@@ -468,23 +579,41 @@ int libvchan_is_open(libvchan_t *ctrl) {
+ 
+     ret = libxenvchan_is_open(ctrl->xenvchan);
+     if (ret == 2) {
+-        if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain))
++        if (!libvchan__check_domain_alive(ctrl, ctrl->remote_domain))
+             return VCHAN_DISCONNECTED;
+         return VCHAN_WAITING;
+     }
+     if (!ret)
+         return VCHAN_DISCONNECTED;
+     /* slow check in case of domain destroy */
++#ifdef HAVE_EVTCHN_STATUS_IOCTL
++    if (!ctrl->xc_handle) {
++        unsigned int status;
++
++        if (evtchn_fd_status(libxenvchan_fd_for_select(ctrl->xenvchan),
++                             DOMID_SELF, ctrl->xenvchan->event_port,
++                             &status) == 0)
++            return interdomain_status_to_state(ctrl, status);
++        if (errno != ENOTTY && errno != ENOSYS) {
++            perror("IOCTL_EVTCHN_STATUS");
++            return VCHAN_DISCONNECTED;
++        }
++    }
++#endif
++    xc_handle = get_xc_handle(ctrl);
++    /* Neither IOCTL_EVTCHN_STATUS nor hypercalls through privcmd are
++     * available (old kernel without xen_privcmd.unrestricted, or no access
++     * to privcmd). Rely on the ring flags only; an abruptly destroyed peer
++     * will not be noticed here. */
++    if (!xc_handle)
++        return VCHAN_CONNECTED;
+     evst.port = ctrl->xenvchan->event_port;
+     evst.dom = DOMID_SELF;
+-    if (xc_evtchn_status(ctrl->xc_handle, &evst)) {
++    if (xc_evtchn_status(xc_handle, &evst)) {
++        if (errno == EPERM)
++            return VCHAN_CONNECTED;
+         perror("xc_evtchn_status");
+         return VCHAN_DISCONNECTED;
+     }
+-    if (evst.status != EVTCHNSTAT_interdomain) {
+-        if (!ctrl->xenvchan->is_server)
+-            ctrl->xenvchan->ring->srv_live = 0;
+-        return VCHAN_DISCONNECTED;
+-    }
+-    return VCHAN_CONNECTED;
++    return interdomain_status_to_state(ctrl, evst.status);
+ }
+diff --git a/vchan/libvchan_private.h b/vchan/libvchan_private.h
+index 7d019d4..4feec60 100644
+--- a/vchan/libvchan_private.h
++++ b/vchan/libvchan_private.h
+@@ -34,6 +34,10 @@ struct libvchan {
+     int remote_domain;
+     int local_domain;
+     int port;
++    /* client only, until connected: used to query event channel status */
++    int evtchn_fd;
++    /* outside dom0 xc_handle is opened on first use, see io.c */
++    bool xc_open_tried;
+     xc_interface *xc_handle;
+     struct xs_handle *xs;
+     /* @releaseDomain watch; NULL if not available */
+@@ -45,7 +49,8 @@ struct libvchan {
+     bool peer_dead;
+ };
+ 
+-int libvchan__check_domain_alive(xc_interface *xc_handle, int dom);
++bool libvchan__use_xc_at_init(void);
++int libvchan__check_domain_alive(struct libvchan *ctrl, int dom);
+ void libvchan__watch_peer_death(libvchan_t *ctrl);
+ 
+ #endif

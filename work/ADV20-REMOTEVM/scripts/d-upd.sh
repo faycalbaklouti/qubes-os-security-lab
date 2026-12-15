@@ -1,0 +1,1 @@
+cat /root/adv20/update-check.log | tail -n 40

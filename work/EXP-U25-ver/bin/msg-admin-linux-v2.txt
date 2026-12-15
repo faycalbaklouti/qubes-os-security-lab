@@ -1,0 +1,14 @@
+udev: drop the export of a loop device when it is detached
+
+After `losetup -d`, the change event of the loop device no longer has a
+loop/backing_file attribute, so the ATTR{} match never sets
+QUBES_EXPORT_BLOCK_DEVICE, 99-qubes-block.rules skips the device, and
+udev-block-add-change never removes it from QubesDB. qvm-block then
+keeps listing the detached device, and when a qube's file-backed volume
+later gets the same loop number, the stale entry stands for that volume.
+
+Let a detached whole loop device through on change events, so that
+udev-block-add-change takes its "empty loop device" branch and removes
+the entry without running on add events of unused loop devices.
+
+Fixes QubesOS/qubes-issues#7000

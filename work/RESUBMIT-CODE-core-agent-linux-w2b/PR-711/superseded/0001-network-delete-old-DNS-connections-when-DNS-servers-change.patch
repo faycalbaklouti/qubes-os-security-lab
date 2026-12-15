@@ -1,0 +1,45 @@
+From 1a5422e0f4f17be2bedb5d0f77838e74e0daf9b8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:24:49 +0000
+Subject: [PATCH] network: delete old DNS connections when DNS servers change
+
+qubes-setup-dnat-to-ns replaces the dnat-dns rules when the DNS servers
+of a net qube change, but NAT rules apply only to new connections. A
+client that keeps one UDP socket or TCP connection to a Qubes DNS
+address still reaches the old server, even when no DNS server is left
+and the new rules drop.
+
+Delete the port 53 connections to the Qubes DNS addresses once the new
+rules are loaded. The script has to go on after nft for that, so call
+nft instead of replacing the process with it.
+
+Fixes QubesOS/qubes-issues#11376
+---
+ network/qubes-setup-dnat-to-ns | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index caf95e42..e92ab296 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -148,7 +148,16 @@ def install_firewall_rules(dns):
+                          "qubes-firewall.service"
+         ])
+ 
+-    os.execvp("nft", ("nft", "--", "\n".join(preamble + rules)))
++    subprocess.check_call(["nft", "--", "\n".join(preamble + rules)])
++
++    # NAT rules apply only to new connections. Delete the existing ones, so
++    # they don't keep using the old DNS server. conntrack exits with 1 if it
++    # finds none.
++    for vm_nameserver in qubesdb_dns:
++        for proto in ("udp", "tcp"):
++            subprocess.call(["conntrack", "-D", "--dst", str(vm_nameserver),
++                             "--proto", proto, "--dport", "53"],
++                            stdout=subprocess.DEVNULL)
+ 
+ if __name__ == '__main__':
+     install_firewall_rules(get_dns_resolved())
+-- 
+2.43.0
+

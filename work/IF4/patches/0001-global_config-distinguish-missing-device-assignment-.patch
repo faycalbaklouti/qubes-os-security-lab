@@ -1,0 +1,255 @@
+From 4218b29d7c806ea2c3734dc97f1e4e87dfc65098 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:34:52 +0000
+Subject: [PATCH] global_config: distinguish missing device assignment rules
+
+When assigned devices are unplugged (or match multiple ports), Global
+Config wrapped them with an empty or identical UnknownDevice label and
+checked for duplicate rules by comparing the rendered device_description
+strings. Two distinct unplugged device-identity rules on the same qube
+therefore appeared identical and triggered a false 'Duplicate rules'
+error whenever any rule was added or edited; opening Edit on an
+unplugged port='*' rule also failed to mark the device unavailable.
+
+Compare rules by (backend_domain, devclass, port_id, device_id) instead
+of the display string, prepend the saved device_id to UnknownDevice
+labels (with Pango markup escaping), and check UnknownDevice in the Edit
+dialogs.
+
+Fixes QubesOS/qubes-issues#10896
+---
+ .../global_config/device_attachments.py       |  53 +++++++--
+ qubes_config/tests/test_device_attachments.py | 106 ++++++++++++++++++
+ 2 files changed, 147 insertions(+), 12 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index cac27dd..f960f9a 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -30,6 +30,7 @@ from qubesadmin.device_protocol import (
+     Port,
+     DeviceInterface,
+     ProtocolError,
++    UnknownDevice,
+ )
+ 
+ from ..widgets.gtk_widgets import TokenName
+@@ -50,7 +51,7 @@ import qubesadmin.vm
+ import qubesadmin.exc
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk, Pango
++from gi.repository import GLib, Gtk, Pango
+ 
+ import gettext
+ 
+@@ -332,7 +333,8 @@ class AutoDeviceDialog(DevPolicyDialogHandler):
+         for qube in row.assignment_wrapper.frontends:
+             self.qube_handler.add_selected_vm(qube)
+ 
+-        if not row.assignment_wrapper.device.device.is_device_id_set:
++        dev = row.assignment_wrapper.device.device
++        if dev is None or isinstance(dev, UnknownDevice):
+             if row.assignment_wrapper.device_identity_required:
+                 self.unknown_box.set_visible(True)
+             else:
+@@ -533,7 +535,8 @@ class RequiredDeviceDialog(DevPolicyDialogHandler):
+         for qube in row.assignment_wrapper.frontends:
+             self.qube_handler.add_selected_vm(qube)
+ 
+-        if row.assignment_wrapper.device.device.is_device_id_set:
++        dev = row.assignment_wrapper.device.device
++        if dev is not None and not isinstance(dev, UnknownDevice):
+             self.unknown_box.set_visible(False)
+         else:
+             self.unknown_box.set_visible(True)
+@@ -672,14 +675,17 @@ class AssignmentWrapper:
+         this assumes the DeviceAssignments are appropriately grouped"""
+         try:
+             device = assignments[0].device
+-            wrapped_device = DeviceWrapper.new_from_device_info(device_info=device)
+         except ProtocolError:
+-            wrapped_device = DeviceWrapper(
+-                assignments[0].devclass, assignments[0].backend_domain
++            device = UnknownDevice(
++                assignments[0].port, device_id=assignments[0].device_id
+             )
++        wrapped_device = DeviceWrapper.new_from_device_info(device_info=device)
++        if isinstance(device, UnknownDevice):
+             wrapped_device.device_id = assignments[0].device_id
+-            wrapped_device.port = assignments[0].port
+-            wrapped_device.port_id = assignments[0].port_id
++            if assignments[0].device_id not in ("*", "0000:0000::?******"):
++                wrapped_device.long_name = (
++                    f"{assignments[0].device_id} ({wrapped_device.long_name})"
++                )
+ 
+         aw = cls(wrapped_device)
+         aw.assignments = assignments
+@@ -743,13 +749,36 @@ class AssignmentWrapper:
+                 self.device.devclass, str(self.port)
+             )
+         # device ID required
++        escaped_name = GLib.markup_escape_text(self.device.long_name)
+         if self.port_required:
+             return "<b>({}) {}</b> ".format(
+-                str(self.device.port_id), self.device.long_name
++                GLib.markup_escape_text(str(self.device.port_id)),
++                escaped_name,
+             )
+ 
+         return "<b>({}) {}</b> ".format(
+-            self.device.backend_domain, self.device.long_name
++            GLib.markup_escape_text(str(self.device.backend_domain)),
++            escaped_name,
++        )
++
++    def rule_device_key(
++        self,
++    ) -> Tuple[Optional[qubesadmin.vm.QubesVM], str, str, str]:
++        """Unique target device/port tuple for duplicate rule detection."""
++        if not self.port_required:
++            port_id = "*"
++        elif not self.changed and self.port is not None:
++            port_id = self.port.port_id
++        elif self.device.port is not None:
++            port_id = self.device.port.port_id
++        else:
++            port_id = "*"
++        device_id = self.device.device_id if self.device_identity_required else "*"
++        return (
++            self.device.backend_domain,
++            self.device.devclass,
++            port_id,
++            device_id,
+         )
+ 
+     def remove(self):
+@@ -856,8 +885,8 @@ class AttachmentDescriptionRow(DevPolicyRow):
+             if row == self:
+                 continue
+             if (
+-                row.assignment_wrapper.device_description()
+-                == self.assignment_wrapper.device_description()
++                row.assignment_wrapper.rule_device_key()
++                == self.assignment_wrapper.rule_device_key()
+             ):
+                 for vm in self.assignment_wrapper.frontends:
+                     if vm in row.assignment_wrapper.frontends:
+diff --git a/qubes_config/tests/test_device_attachments.py b/qubes_config/tests/test_device_attachments.py
+index 4b9fd6c..d0f9887 100644
+--- a/qubes_config/tests/test_device_attachments.py
++++ b/qubes_config/tests/test_device_attachments.py
+@@ -1351,3 +1351,109 @@ def test_req_port_not_required(required_handler):
+ 
+     for call in expected_calls:
+         assert call in qapp.actual_calls
++
++
++def test_missing_device_rules_no_false_duplicate(real_builder, test_qapp_devices):
++    call = ("test-vm", "admin.vm.device.usb.Assigned", None, None)
++    extra = (
++        "sys-usb+_ device_id='0781:5581:AA11:u080650' "
++        "port_id='*' devclass='usb' "
++        "backend_domain='sys-usb' mode='auto-attach' "
++        "frontend_domain='test-vm'\n"
++        "sys-usb+_ device_id='0951:1666:BB22:u080650' "
++        "port_id='*' devclass='usb' "
++        "backend_domain='sys-usb' mode='auto-attach' "
++        "frontend_domain='test-vm'\n"
++    ).encode()
++    test_qapp_devices.expected_calls[call] += extra
++
++    with patch(
++        "qubes_config.global_config.device_attachments.show_error"
++    ) as mock_error:
++        handler = DevAttachmentHandler(test_qapp_devices, real_builder)
++        auto_handler = handler.auto_attach_handler
++        labels = [
++            row.dev_label.get_text() for row in auto_handler.rule_list.get_children()
++        ]
++        assert any("0781:5581:AA11:u080650" in text for text in labels)
++        assert any("0951:1666:BB22:u080650" in text for text in labels)
++
++        # Adding a third distinct rule must not flag unplugged rules
++        auto_handler.add_button.clicked()
++        auto_handler.edit_dialog.dev_combo.set_active_id("1:2:u011010")
++        auto_handler.edit_dialog.port_check.set_active(False)
++        auto_handler.edit_dialog.qube_handler.add_selected_vm(
++            test_qapp_devices.domains["test-vm"]
++        )
++        auto_handler.edit_dialog.ok_button.clicked()
++        assert not mock_error.called
++        for row in auto_handler.rule_list.get_children():
++            assert not row.get_style_context().has_class("error_row")
++
++        # Opening Edit on an unplugged port='*' rule must show the unavailable box
++        for row in auto_handler.rule_list.get_children():
++            if "0781:5581:AA11:u080650" in row.dev_label.get_text():
++                auto_handler.rule_list.select_row(row)
++                break
++        else:
++            assert False
++        auto_handler.edit_button.clicked()
++        assert auto_handler.edit_dialog.unknown_box.get_visible()
++        assert not auto_handler.edit_dialog.dev_combo.get_sensitive()
++        auto_handler.edit_dialog.cancel_button.clicked()
++
++        # Adding a true duplicate rule for the same device + VM must fail
++        auto_handler.add_button.clicked()
++        auto_handler.edit_dialog.dev_combo.set_active_id("1:2:u011010")
++        auto_handler.edit_dialog.port_check.set_active(False)
++        auto_handler.edit_dialog.qube_handler.add_selected_vm(
++            test_qapp_devices.domains["test-vm"]
++        )
++        auto_handler.edit_dialog.ok_button.clicked()
++        assert mock_error.called
++
++
++def test_ambiguous_device_protocol_error_fallback(real_builder, test_qapp_devices):
++    # Two connected devices matching the same port='*' + device_id assignment
++    test_qapp_devices._devices.append(
++        MockDevice(
++            test_qapp_devices,
++            dev_class="usb",
++            product="Hammer",
++            vendor="ACME",
++            backend_vm="sys-usb",
++            device_id="1:2:u011010",
++            port="2-24",
++        )
++    )
++    test_qapp_devices.update_vm_calls()
++    call = ("test-vm", "admin.vm.device.usb.Assigned", None, None)
++    test_qapp_devices.expected_calls[call] += (
++        "sys-usb+_ device_id='1:2:u011010' "
++        "port_id='*' devclass='usb' "
++        "backend_domain='sys-usb' mode='auto-attach' "
++        "frontend_domain='test-vm'\n"
++    ).encode()
++
++    dev_policy_manager = DeviceManager(test_qapp_devices)
++    dev_policy_manager.load_data()
++    handler = AttachmentHandler(
++        qapp=test_qapp_devices,
++        builder=real_builder,
++        device_policy_manager=dev_policy_manager,
++        classes=AUTO_CLASSES,
++        assignment_filter=DevAttachmentHandler._filter_auto,
++        edit_dialog_class=AutoDeviceDialog,
++        prefix="devices_auto",
++    )
++    target_row = None
++    for row in handler.rule_list.get_children():
++        if not row.assignment_wrapper.port_required:
++            target_row = row
++            break
++    assert target_row is not None
++    assert "1:2:u011010" in target_row.dev_label.get_text()
++    handler.rule_list.select_row(target_row)
++    handler.edit_button.clicked()
++    assert handler.edit_dialog.unknown_box.get_visible()
++    handler.edit_dialog.cancel_button.clicked()
+-- 
+2.43.0
+

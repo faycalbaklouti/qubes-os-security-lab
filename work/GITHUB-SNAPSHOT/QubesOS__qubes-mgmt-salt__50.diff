@@ -1,0 +1,58 @@
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..99e3277 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -23,6 +23,7 @@
+ import logging
+ import multiprocessing
+ import os
++import secrets
+ import shlex
+ import signal
+ import tempfile
+@@ -143,22 +144,19 @@ def salt_call(self, command='state.highstate', return_output=False):
+         appvmtpl = self.mgmt_template
+ 
+         name = 'disp-mgmt-{}'.format(self.vm.name)
+-        # name is limited to 31 chars
+-        if len(name) > 31:
+-            name = name[:31]
++        # always create a new DispVM, with a random suffix to make the name
++        # unique; name is limited to 31 chars
++        name = '{}-{}'.format(name[:22].rstrip('-'), secrets.token_hex(4))
++        dispvm = self.app.add_new_vm('DispVM',
++            template=appvmtpl,
++            label=appvmtpl.label,
++            name=name)
++        return_data = "NO RESULT"
+         try:
+-            dispvm = self.app.domains[name]
+-        except KeyError:
+-            dispvm = self.app.add_new_vm('DispVM',
+-                template=appvmtpl,
+-                label=appvmtpl.label,
+-                name=name)
+             dispvm.features['internal'] = True
+             dispvm.features['gui'] = False
+             dispvm.netvm = None
+             dispvm.auto_cleanup = True
+-        return_data = "NO RESULT"
+-        try:
+             qrexec_policy(dispvm.name, self.vm.name, True)
+             initially_running = self.vm.is_running()
+             if not dispvm.is_running():
+@@ -242,7 +240,13 @@ def salt_call(self, command='state.highstate', return_output=False):
+                 qrexec_policy(dispvm.name, self.vm.name, False)
+                 try:
+                     dispvm.kill()
+-                except (qubesadmin.exc.QubesVMNotStartedError,
++                except qubesadmin.exc.QubesVMNotStartedError:
++                    # never started, so auto_cleanup won't remove it
++                    try:
++                        del self.app.domains[dispvm.name]
++                    except qubesadmin.exc.QubesVMNotFoundError:
++                        pass
++                except (qubesadmin.exc.QubesVMNotFoundError,
+                         qubesadmin.exc.QubesDaemonNoResponseError):
+                     pass
+             finally:

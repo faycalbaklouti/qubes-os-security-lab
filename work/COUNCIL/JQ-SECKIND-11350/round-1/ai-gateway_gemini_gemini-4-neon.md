@@ -1,0 +1,1 @@
+I read this as a council critique task — I'll read `/srv/lanes/council/JQ-SECKIND-11350/round-1/PROMPT.md` and inspect every referenced artifact to produce the exact critique sections requested. I'll stop when all required evidence is verified and the final message contains only the sections PROMPT.md asks for.

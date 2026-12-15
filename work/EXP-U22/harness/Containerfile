@@ -1,0 +1,19 @@
+FROM registry.fedoraproject.org/fedora:41
+# Qubes OS R4.3 dom0 package repositories (current + security-testing), signature-checked
+RUN curl -fsS -o /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary https://keys.qubes-os.org/keys/qubes-release-4.3-signing-key.asc
+COPY qubes-dom0.repo /etc/yum.repos.d/qubes-dom0.repo
+RUN dnf -y --setopt=install_weak_deps=False install \
+      clang compiler-rt llvm make gcc git-core pkgconf-pkg-config binutils diffutils findutils cpio file which \
+      procps-ng util-linux python3 gdb valgrind \
+      glib2-devel libX11-devel libxcb-devel xcb-util-devel libXext-devel libXtst-devel \
+      libXdamage-devel libXcomposite-devel libXcursor-devel libXfixes-devel \
+      libpng-devel libnotify-devel libconfig-devel libunistring-devel dbus-devel \
+      xorg-x11-server-Xvfb xorg-x11-fonts-misc xprop xwininfo xdpyinfo \
+      qubes-gui-common-devel qubes-libvchan-xen-devel qubes-utils-devel qubes-db-devel xen-libs \
+ && dnf clean all
+# shipped dom0 binaries (not installed, only unpacked): qubes-guid, shmoverride.so, guid.conf
+RUN mkdir -p /opt/shipped && cd /opt/shipped \
+ && dnf -y download qubes-gui-daemon qubes-gui-dom0 \
+ && for r in *.rpm; do rpm -K "$r"; rpm2cpio "$r" | cpio -idm --quiet; done \
+ && rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /opt/shipped/rpm-qa.txt \
+ && ls -la /opt/shipped

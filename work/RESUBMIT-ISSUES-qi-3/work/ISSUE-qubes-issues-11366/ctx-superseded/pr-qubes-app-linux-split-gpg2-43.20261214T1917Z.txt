@@ -1,0 +1,215 @@
+PR https://github.com/QubesOS/qubes-app-linux-split-gpg2/pull/43
+Title: Enforce OpenPGP key usage flags on SIGKEY/PKSIGN and SETKEY/PKDECRYPT [sec:mid]
+State: OPEN draft=false head=e1983c03b8c3d1dfc2d233dc1d00a394dade4d02 updated=2026-12-12T13:56:04Z
+Closes: ["https://github.com/QubesOS/qubes-issues/issues/11366"]
+
+===== BODY =====
+With RSA keys, `pkdecrypt_autoaccept = yes` and `pksign_autoaccept = no`, a client qube can get a valid signature from the vault's signing subkey without any PKSIGN prompt, by sending the request as a PKDECRYPT. This PR makes split-gpg2 enforce per-key OpenPGP usage flags (`e` for `SETKEY`/`PKDECRYPT`, `s`/`c`/`a` for `SIGKEY`/`PKSIGN`) before forwarding operations to `gpg-agent`.
+
+`gpg-agent` stores raw key files in `private-keys-v1.d` without OpenPGP usage flags, while `split-gpg2` already parses `BaseKeyInfo.capabilities` from `gpg --with-colons`. Without checking those flags, `SETKEY` + `PKDECRYPT` on an RSA `[S]` subkey computes a valid RSA signature (`gpg --verify` passes) without a `PKSIGN` prompt (auto-accepted when `pkdecrypt_autoaccept` is enabled and `pksign_autoaccept = no`), and `SIGKEY` + `PKSIGN` signs with an `[E]` subkey. (Ed25519 is rejected by libgcrypt on `PKDECRYPT`, and P-256 ECDSA returns only an ECDH point.)
+
+`SIGKEY` and `SETKEY` now check each key's lowercase usage flags and reject `#` secret-less stubs, returning standard Assuan `ERR` lines (`Wrong key usage` / `No secret key`) instead of dropping the connection so `gpg --decrypt` on `--throw-keyids` ciphertexts skips non-encryption subkeys cleanly. Because `gpg-agent` shares one selected key slot between `SIGKEY` and `SETKEY`, every selection resets both `sign_key_ok` and `decrypt_key_ok` from the new key (blocking `SETKEY <E>` -> `SIGKEY <S>` -> `PKDECRYPT`), and `RESET` clears both. Expired `[E]` subkeys keep `e` so decrypting archived mail still works.
+
+### Verification
+
+- Unit & real-agent tests: `./run-tests.sh --coverage` passes (33 passed, 1 skipped, including 7 new tests on real `gpg-agent` 2.2/2.4 covering `[S]`/`[A]`/`[E]`/`#`-stub flags, single-slot replacement, expired `[E]` subkeys, and `--throw-keyids`), `mypy --strict` (0 issues), `pylint` (10.00/10).
+
+Fixes QubesOS/qubes-issues#11366
+
+Tested end to end on bare-metal Qubes OS 4.3.2 with Fedora 44 qubes and GnuPG 2.4.9: this head (`e1983c03`) and `main` built as RPMs, installed in two server qubes, called from a client qube over real qrexec (`pkdecrypt_autoaccept = yes`, `pksign_autoaccept = no`). On `main`, `SETKEY <[S]>` + `PKDECRYPT` returns a valid RSA signature by the signing subkey with no PKSIGN prompt, and `SIGKEY <[E]>` + `PKSIGN` signs with the encryption subkey; with this change all mismatched combinations get `Wrong key usage` or `Unusable secret key`. Normal decrypt (including `--throw-keyids`) and approved signing with real `gpg` work the same on both. Ed25519/ECDSA keys, `#` stub keys and expired `[E]` subkeys were not tested live; the unit tests cover them. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/README.md
+
+```text
+# main (c72f19ce), raw Assuan from the client qube
+RESULT A: PKDECRYPT returned 257 bytes; pow(result, e, n) == PKCS#1 v1.5 SHA-256 encoding of an unapproved message: True -> valid RSA signature by the [S] subkey without a PKSIGN prompt
+RESULT C: signed with the [E] subkey
+server prompt log: [notify-send] split-gpg2: command PKDECRYPT automatically allowed
+# this PR (e1983c03)
+RESULT A: SETKEY on the [S] subkey refused: ERR 67108989 Wrong key usage <GPG Agent>
+RESULT B: PKDECRYPT refused   (ERR 67108918 Unusable secret key)
+RESULT C: SIGKEY on the [E] subkey refused: ERR 67108989 Wrong key usage <GPG Agent>
+```
+
+
+
+Full traces of the end-to-end runs (verbatim; lab host names removed):
+
+<details><summary>Before: server with main (c72f19ce)</summary>
+
+```text
+######## server e2e-l3-gvs
+gpg: checking the trustdb
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
+sec:u:2048:1:FD4535C454C8A9E9:1797070057:::u:::cESC:::+:::23::0:
+fpr:::::::::03B411C8B1AB23E618DB4D6AFD4535C454C8A9E9:
+grp:::::::::A01A5A950D43BA9F3BC93BDB8000D0DE96747E64:
+uid:u::::1797070057::528AB19925B762C579EFB5CC7651FBB0FAD91FE9::L3 Vault <l3@example.org>::::::::::0:
+ssb:u:2048:1:4894CD7C76E734E9:1797070057::::::s:::+:::23:
+fpr:::::::::1451E87AC0B4015ADF9B2E734894CD7C76E734E9:
+grp:::::::::91149B6F522B0013F1057ADC237786DD228E2B5B:
+ssb:u:2048:1:2F02B60364EB2348:1797070057::::::e:::+:::23:
+fpr:::::::::D279C84E49332A11B3CB0DEE2F02B60364EB2348:
+grp:::::::::F60C2F61FE0032DCFA89368A5CB16FAF78367BAC:
+--- raw Assuan probe from e2e-l3-gc (pkdecrypt_autoaccept=yes, pksign_autoaccept=no; prompt stub answers yes only for C)
+
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/splitgpg2/__init__.py", line 529, in handle_command
+    await command(untrusted_args=untrusted_args)
+  File "/usr/lib/python3.14/site-packages/splitgpg2/__init__.py", line 989, in command_PKSIGN
+    self.request_timer('PKSIGN')
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/splitgpg2/__init__.py", line 638, in request_timer
+    raise Filtered
+splitgpg2.Filtered
+
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/splitgpg2/__init__.py", line 529, in handle_command
+    await command(untrusted_args=untrusted_args)
+  File "/usr/lib/python3.14/site-packages/splitgpg2/__init__.py", line 989, in command_PKSIGN
+    self.request_timer('PKSIGN')
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.14/site-packages/splitgpg2/__init__.py", line 638, in request_timer
+    raise Filtered
+splitgpg2.Filtered
+command filtered out; Closing!
+keygrips: {'C': 'A01A5A950D43BA9F3BC93BDB8000D0DE96747E64', 'S': '91149B6F522B0013F1057ADC237786DD228E2B5B', 'E': 'F60C2F61FE0032DCFA89368A5CB16FAF78367BAC'}
+
+== A: SETKEY <[S] signing subkey> then PKDECRYPT (signing via the decrypt path)
+  > SETKEY 91149B6F522B0013F1057ADC237786DD228E2B5B 
+  < OK
+  > PKDECRYPT 
+  < S INQUIRE_MAXLEN 4096 | INQUIRE CIPHERTEXT
+  > D <ciphertext> END
+  < D (5:value257:????B?
+�NH
+6????E?;????G?-&<?3>Et?
+?N??}?,f?D?w??JPO? | OK
+RESULT A: PKDECRYPT returned 257 bytes; pow(result, e, n) == PKCS#1 v1.5 SHA-256 encoding of an unapproved message: True -> valid RSA signature by the [S] subkey without a PKSIGN prompt
+
+== B: SETKEY <[E]> then SIGKEY <[S]> then PKDECRYPT (shared key slot)
+  > SETKEY F60C2F61FE0032DCFA89368A5CB16FAF78367BAC 
+  < OK
+  > SIGKEY 91149B6F522B0013F1057ADC237786DD228E2B5B 
+  < OK
+  > PKDECRYPT 
+  < S INQUIRE_MAXLEN 4096 | INQUIRE CIPHERTEXT
+  > D <ciphertext> END
+  < D (5:value257:????B?
+�NH
+6????E?;????G?-&<?3>Et?
+?N??}?,f?D?w??JPO? | OK
+RESULT B: PKDECRYPT returned 257 bytes; pow(result, e, n) == PKCS#1 v1.5 SHA-256 encoding of an unapproved message: True -> valid RSA signature by the [S] subkey without a PKSIGN prompt
+
+== C: SIGKEY <[E] encryption subkey> then PKSIGN (user approves the prompt)
+== C: SIGKEY <[E] encryption subkey> then PKSIGN (user approves the prompt)
+  > SIGKEY F60C2F61FE0032DCFA89368A5CB16FAF78367BAC 
+  < OK
+  > SETHASH 8 18EE037CEE36F495B82D5A55B8785DFF22D0FACB1B003040E879291F8C1DE522 
+  < OK
+  > PKSIGN 
+  < D (7:sig-val(3:rsa(1:s256:~l�Y
+?????"9
+4%25?)P?N????$Gb?"???-?u??1?+ | OK
+RESULT C: signed with the [E] subkey
+server prompt log:
+  [notify-send] split-gpg2: command PKDECRYPT automatically allowed
+  [notify-send] split-gpg2: command PKDECRYPT automatically allowed
+  [zenity no] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  Do you want to allow this? --timeout 30
+  [notify-send] split-gpg2: command filtered out
+  [notify-send] split-gpg2: command PKDECRYPT automatically allowed
+  [notify-send] split-gpg2: command PKDECRYPT automatically allowed
+  [zenity yes] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  Do you want to allow this? --timeout 30
+  [notify-send] split-gpg2: command PKSIGN allowed
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/traces/02-before-server-with-main-c72f19ce.txt
+
+</details>
+
+<details><summary>After: server with this change (e1983c03)</summary>
+
+```text
+######## server e2e-l3-gvp
+gpg: checking the trustdb
+gpg: marginals needed: 3  completes needed: 1  trust model: pgp
+gpg: depth: 0  valid:   1  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 1u
+sec:u:2048:1:1ABFB1ADB987CDA3:1797070068:::u:::cESC:::+:::23::0:
+fpr:::::::::C04C658B8632091A85BC24F31ABFB1ADB987CDA3:
+grp:::::::::A767EBDB39926B4B2606CA160745A3D740B3DCAA:
+uid:u::::1797070068::528AB19925B762C579EFB5CC7651FBB0FAD91FE9::L3 Vault <l3@example.org>::::::::::0:
+ssb:u:2048:1:91F00E3B530A4540:1797070068::::::s:::+:::23:
+fpr:::::::::6656DEEBCF720722A7577B1F91F00E3B530A4540:
+grp:::::::::0958870DBEBF4D767ED0B72E8C5725DC18C09BA0:
+ssb:u:2048:1:8B0B8E4B955F8FE6:1797070068::::::e:::+:::23:
+fpr:::::::::BA0E764BB6EA56C9DE36D7908B0B8E4B955F8FE6:
+grp:::::::::54BCA875DE7BB465D576642D4D47BBAF1A22CFCF:
+--- raw Assuan probe from e2e-l3-gc (pkdecrypt_autoaccept=yes, pksign_autoaccept=no; prompt stub answers yes only for C)
+keygrips: {'C': 'A767EBDB39926B4B2606CA160745A3D740B3DCAA', 'S': '0958870DBEBF4D767ED0B72E8C5725DC18C09BA0', 'E': '54BCA875DE7BB465D576642D4D47BBAF1A22CFCF'}
+
+== A: SETKEY <[S] signing subkey> then PKDECRYPT (signing via the decrypt path)
+  > SETKEY 0958870DBEBF4D767ED0B72E8C5725DC18C09BA0 
+  < ERR 67108989 Wrong key usage <GPG Agent>
+RESULT A: SETKEY on the [S] subkey refused: ERR 67108989 Wrong key usage <GPG Agent>
+
+== B: SETKEY <[E]> then SIGKEY <[S]> then PKDECRYPT (shared key slot)
+  > SETKEY 54BCA875DE7BB465D576642D4D47BBAF1A22CFCF 
+  < OK
+  > SIGKEY 0958870DBEBF4D767ED0B72E8C5725DC18C09BA0 
+  < OK
+  > PKDECRYPT 
+  < ERR 67108918 Unusable secret key <GPG Agent>
+RESULT B: PKDECRYPT refused
+
+== C: SIGKEY <[E] encryption subkey> then PKSIGN (user approves the prompt)
+== C: SIGKEY <[E] encryption subkey> then PKSIGN (user approves the prompt)
+  > SIGKEY 54BCA875DE7BB465D576642D4D47BBAF1A22CFCF 
+  < ERR 67108989 Wrong key usage <GPG Agent>
+RESULT C: SIGKEY on the [E] subkey refused: ERR 67108989 Wrong key usage <GPG Agent>
+server prompt log:
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/traces/03-after-server-with-this-change-e1983c03.txt
+
+</details>
+
+<details><summary>Regression: real gpg through split-gpg2-client, both servers</summary>
+
+```text
+######## server e2e-l3-gvs
+  [zenity no] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  [zenity yes] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  [notify-send] split-gpg2: command PKSIGN allowed
+--- normal use with real gpg in e2e-l3-gc through split-gpg2-client
+decrypt: hello-l3 
+decrypt --throw-keyids: hello-l3 
+sign with prompt denied: exit=2
+sign with prompt approved: exit=0
+gpg: Good signature from "L3 Vault <l3@example.org>" [unknown]
+  [zenity no] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  [zenity yes] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  [notify-send] split-gpg2: command PKSIGN allowed
+######## server e2e-l3-gvp
+--- normal use with real gpg in e2e-l3-gc through split-gpg2-client
+decrypt: hello-l3 
+decrypt --throw-keyids: hello-l3 
+sign with prompt denied: exit=2
+sign with prompt approved: exit=0
+gpg: Good signature from "L3 Vault <l3@example.org>" [unknown]
+  [zenity no] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  [zenity yes] --question --title split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN --text split-gpg2: 'e2e-l3-gc' wants to execute PKSIGN
+  [notify-send] split-gpg2: command PKSIGN allowed
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/traces/04-regression-real-gpg-through-split-gpg2-c.txt
+
+</details>
+
+Written with AI assistance.
+
+
+===== REVIEWS =====
+
+===== COMMENTS =====
+--- comment by codecov at 2026-12-10T20:21:33Z: (coverage bot report, left out)

@@ -1,0 +1,50 @@
+## read-only facts, lab1 dom0 (shared, not modified): boot_id=ad2c0b25-3d68-41b2-aed9-295fd7370e9e host=dom0 date=2026-12-14T08:45:17Z
+dracut-103-4.fc41.x86_64
+lvm2-2.03.25-4.fc41.x86_64
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+== lvmconfig --typeconfig default (compiled-in defaults)
+# use_devicesfile=1
+# search_for_devnames="all"
+# device_ids_refresh=1
+# device_ids_refresh_checks=["product_uuid","hostname"]
+== lvm.conf use_devicesfile line
+129:	# use_devicesfile = 1
+== hostonly initramfs: hostname and LVM files
+-rw-r--r--   1 root     root            5 Aug 21  2025 etc/hostname
+drwxr-xr-x   2 root     root            0 Aug 21  2025 etc/lvm
+-rw-r--r--   1 root     root       114539 Jul 12  2024 etc/lvm/lvm.conf
+-rw-r--r--   1 root     root         2299 Jul 12  2024 etc/lvm/lvmlocal.conf
+etc/hostname: dom0
+== dracut 90lvm: module-setup.sh install() lines about lvm.conf and the devices file
+8:    [[ $hostonly ]] || [[ $mount_needs ]] && {
+46:    hostonly='' dracut_instmods -o -P ".*/(bcache/|md-cluster).*" "=drivers/md"
+53:    if [[ $hostonly_cmdline == "yes" ]]; then
+56:        [[ $_lvmconf ]] && printf "%s\n" "$_lvmconf" >> "${initdir}/etc/cmdline.d/90lvm.conf"
+61:    if [[ $hostonly ]] || [[ $lvmconf == "yes" ]]; then
+62:        if [[ -f $dracutsysrootdir/etc/lvm/lvm.conf ]]; then
+63:            inst_simple -H /etc/lvm/lvm.conf
+68:        if [[ -f $dracutsysrootdir/etc/lvm/lvmlocal.conf ]]; then
+69:            inst_simple -H /etc/lvm/lvmlocal.conf
+92:    if [[ $hostonly ]] && find_binary lvs &> /dev/null; then
+110:    if ! [[ $hostonly ]]; then
+== dracut 90lvm: lvm_scan.sh filter generation
+35:no_lvm_conf_filter() {
+36:    if [ ! -e /etc/lvm/lvm.conf ]; then
+40:    if [ -e /run/lvm/initrd_no_filter ]; then
+44:    if [ -e /run/lvm/initrd_filter ]; then
+48:    if [ -e /run/lvm/initrd_global_filter ]; then
+52:    # Save lvm config results in /run to avoid running
+53:    # lvm config commands for every PV that's scanned.
+55:    filter=$(lvm config devices/filter 2> /dev/null | grep "$filter=")
+56:    if [ -n "$filter" ]; then
+57:        printf '%s\n' "$filter" > /run/lvm/initrd_filter
+61:    global_filter=$(lvm config devices/global_filter 2> /dev/null | grep "$global_filter=")
+62:    if [ -n "$global_filter" ]; then
+63:        printf '%s\n' "$global_filter" > /run/lvm/initrd_global_filter
+67:    # /etc/lvm/lvm.conf exists with no filter setting
+68:    true > /run/lvm/initrd_no_filter
+72:# If no lvm.conf exists, create a basic one with a global section.
+73:if [ ! -e /etc/lvm/lvm.conf ]; then
+77:    } > /etc/lvm/lvm.conf
+81:# Save the original lvm.conf before appending a filter setting.
+82:if [ ! -e /etc/lvm/lvm.conf.orig ]; then

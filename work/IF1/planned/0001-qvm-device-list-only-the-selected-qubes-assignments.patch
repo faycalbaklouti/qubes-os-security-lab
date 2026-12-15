@@ -1,0 +1,82 @@
+From a266483abd277904bd471c91d0601b7d677ddb32 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:52:15 +0100
+Subject: [PATCH] qvm-device: list only the selected qubes' assignments
+
+"qvm-device CLASS list -s QUBE" loads the assignments of all qubes,
+because the selected qube can be the backend of a device assigned to
+another qube, but then it listed all of them. Keep only the
+assignments where one of the selected qubes is the frontend or the
+backend.
+
+Fixes QubesOS/qubes-issues#9890
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tests/tools/qvm_device.py | 28 ++++++++++++++++++++++++++++
+ qubesadmin/tools/qvm_device.py       | 10 ++++++++++
+ 2 files changed, 38 insertions(+)
+
+diff --git a/qubesadmin/tests/tools/qvm_device.py b/qubesadmin/tests/tools/qvm_device.py
+index 80b5759..e3a9de0 100644
+--- a/qubesadmin/tests/tools/qvm_device.py
++++ b/qubesadmin/tests/tools/qvm_device.py
+@@ -272,6 +272,34 @@ class TC_00_qvm_device(qubesadmin.tests.QubesTestCase):
+ 
+         self.assertEqual(args.devclass, "testclass")
+ 
++    def test_007_list_assignments_of_other_vms(self):
++        """
++        Do not list assignments where the selected qube is neither the
++        frontend nor the backend.
++        """
++        self.expected_device_call('test-vm2', 'Available')
++        self.expected_device_call('test-vm2', 'Attached')
++        self.expected_device_call('test-vm1', 'Assigned')
++        self.expected_device_call(
++            'test-vm2', 'Assigned',
++            b"0\0test-vm1+dev1 port_id='dev1' devclass='testclass' "
++            b"backend_domain='test-vm1' mode='required'\n"
++        )
++        # This shouldn't be listed
++        self.expected_device_call(
++            'test-vm3', 'Assigned',
++            b"0\0test-vm1+dev2 port_id='dev2' devclass='testclass' "
++            b"backend_domain='test-vm1' mode='required'\n"
++        )
++
++        with qubesadmin.tests.tools.StdoutBuffer() as buf:
++            qubesadmin.tools.qvm_device.main(
++                ['testclass', 'list', '-s', 'test-vm2'], app=self.app)
++            self.assertEqual(
++                buf.getvalue(),
++                'test-vm1:dev1  any device  *test-vm2 (required)\n'
++            )
++
+     def test_010_attach(self):
+         """ Test attach action """
+         self.app.expected_calls[(
+diff --git a/qubesadmin/tools/qvm_device.py b/qubesadmin/tools/qvm_device.py
+index fe9a960..a58ad71 100644
+--- a/qubesadmin/tools/qvm_device.py
++++ b/qubesadmin/tools/qvm_device.py
+@@ -121,6 +121,16 @@ def list_devices(args):
+         extra_lines = _load_lines(
+             args.app, [], args.devclass, actual_devices=False
+         )
++        if domains:
++            # keep only assignments where selected vm is frontend or backend
++            assigned = _load_devices(
++                args.app, domains, args.devclass, actual_devices=False
++            )
++            extra_lines = {
++                dev: line
++                for dev, line in extra_lines.items()
++                if dev in assigned or dev.backend_domain in domains
++            }
+         lines += list(extra_lines.values())
+     qubesadmin.tools.print_table(
+         prepare_table(lines, with_sbdf=getattr(args, "with_sbdf", False))
+-- 
+2.56.1
+

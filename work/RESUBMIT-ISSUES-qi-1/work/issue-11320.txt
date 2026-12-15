@@ -1,0 +1,255 @@
+# https://github.com/QubesOS/qubes-issues/issues/11320
+TITLE: qubes-core-agent-linux: non-vif* forward exemption allows unsolicited forwarding from uplink into non-vif interfaces [bug:mid]
+STATE: OPEN  created 2026-12-02T00:20:02Z  updated 2026-12-12T14:02:26Z
+LABELS: P: default | needs diagnosis | C: networking | affects-4.3
+LINKED: https://github.com/QubesOS/qubes-core-agent-linux/pull/702 (CLOSED) ; https://github.com/QubesOS/qubes-core-agent-linux/pull/705 (OPEN)
+
+===== BODY =====
+### Qubes OS release
+
+Qubes OS 4.3.2 (`qubes-core-agent-networking-4.3.48-1.fc44.noarch`, `nftables-1.1.6`).
+
+### Brief summary
+
+In Qubes NetVMs and ProxyVMs, unsolicited new packets arriving on an uplink (such as `eth0` in a VPN ProxyVM, or between Ethernet and client Wi-Fi in `sys-net`) are forwarded out any non-`vif*` interface by default.
+
+Two `forward` base chains run with IP forwarding enabled:
+- `table ip/ip6 qubes` `chain forward` (`network/qubes-ipv4.nft`, `network/qubes-ipv6.nft`) uses `policy accept` and drops only `oifgroup 2` (traffic toward downstream `vif*`).
+- `table ip/ip6 qubes-firewall` `chain forward` (`qubesagent/firewall.py:658-664`) uses `policy drop`, but exempts all non-`vif*` ingress traffic via `iifname != "vif*" accept` (for local container bridges `#3644` and NetworkManager `shared` hotspots `#8222`).
+
+### Steps to reproduce
+
+1. In a ProxyVM, add a non-`vif*` interface (`ip link add wg0 type dummy && ip addr add 10.200.0.1/24 dev wg0 && ip link set wg0 up`).
+2. From the upstream NetVM, route a new packet to `10.200.0.2` via the ProxyVM's `eth0` IP.
+3. Observe `qubes-firewall` matching `iifname != "vif*" accept` and `qubes` `forward` forwarding the packet to `wg0`.
+
+### Expected behavior
+
+Unsolicited new forwarding from untrusted uplinks is dropped by default without breaking downstream `vif*`, `docker0`, or NetworkManager `shared` hotspots (see discussion below on `nftables` base-chain interactions).
+
+### Actual behavior
+
+Unsolicited new packets arriving on `eth0` or non-`shared` physical NICs are forwarded to any non-`vif*` interface.
+
+### Additional information
+
+PR: https://github.com/QubesOS/qubes-core-agent-linux/pull/705
+
+Observed live in sys-firewall on Qubes OS 4.3.2 (nested KVM lab). After adding a dummy interface `wg_test0` (10.200.0.1/24), three pings sent from sys-net to 10.200.0.2 through sys-firewall's `eth0` address went out of `wg_test0` (the source address is rewritten by sys-firewall's `masquerade` rule):
+
+```text
+$ qvm-run -p -u root sys-net 'ip route replace 10.200.0.2/32 via 10.138.38.122 && ping -c 3 -W 1 -n 10.200.0.2 || true'
+3 packets transmitted, 0 received, 100% packet loss, time 2059ms
+$ qvm-run -p -u root sys-firewall 'nft list chain ip qubes trace_out'
+		oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter packets 3 bytes 252
+```
+
+Full trace (verbatim; only lab host names removed):
+
+<details><summary>Observation: live run in sys-firewall on Qubes OS 4.3.2, upstream packets reach a dummy non-vif interface</summary>
+
+The header of this trace still names an earlier explanation of the cause, which the discussion below corrected; the packet counter is the observation. The original run's second half used a manual broad drop rule, not the PR, so it is cut here.
+
+```text
+LIVE LAB: Qubes OS 4.3.2 on AWS nested KVM (latest + security-testing)
+TEST: H12-04 — Missing 'iifgroup 2' in qubes-ipv4.nft forward & postrouting masquerade allows upstream NetVM (sys-net) to inject NAT-masqueraded packets into a downstream ProxyVM tunnel interface
+$ rpm -q qubes-core-dom0 ... && qvm-run -p sys-firewall 'rpm -q qubes-core-agent ...'
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-gui-dom0-4.3.18-1.fc41.x86_64
+qubes-db-libs-4.3.3-1.fc41.x86_64
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.63-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+
+$ qvm-prefs sys-firewall ip
+10.138.38.122
+(rc=0)
+
+# Inspect stock qubes-ipv4.nft forward and postrouting chains on live sys-firewall:
+$ qvm-run -p -u root sys-firewall 'nft list chain ip qubes forward; nft list chain ip qubes postrouting'
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifgroup 2 accept
+		oif "lo" accept
+		masquerade
+	}
+}
+(rc=0)
+
+# Create a benign dummy tunnel interface wg_test0 (10.200.0.1/24, group 1) on sys-firewall and an accounting counter on oifname wg_test0:
+$ qvm-run -p -u root sys-firewall 'ip link del wg_test0 2>/dev/null || true; ip link add wg_test0 type dummy && ip addr add 10.200.0.1/24 dev wg_test0 && ip link set wg_test0 up && ip neigh replace 10.200.0.2 lladdr 02:00:00:00:00:02 dev wg_test0 nud permanent'
+(rc=0)
+
+$ qvm-run -p -u root sys-firewall 'nft add chain ip qubes trace_out { type filter hook postrouting priority srcnat + 10\; policy accept\; } && nft add rule ip qubes trace_out oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter'
+(rc=0)
+
+# BEFORE observable: from upstream sys-net (connected to sys-firewall eth0, group 1), route 10.200.0.2/32 via sys-firewall and send 3 packets:
+$ qvm-run -p -u root sys-net 'ip route replace 10.200.0.2/32 via 10.138.38.122 && ping -c 3 -W 1 -n 10.200.0.2 || true'
+PING 10.200.0.2 (10.200.0.2) 56(84) bytes of data.
+
+--- 10.200.0.2 ping statistics ---
+3 packets transmitted, 0 received, 100% packet loss, time 2059ms
+(rc=0)
+
+$ qvm-run -p -u root sys-firewall 'nft list chain ip qubes trace_out'
+table ip qubes {
+	chain trace_out {
+		type filter hook postrouting priority srcnat + 10; policy accept;
+		oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter packets 3 bytes 252
+	}
+}
+(rc=0)
+```
+
+(Excerpt: lines from `# AFTER observable` on are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/13-live-nftables-forward-missing-iifgroup2-vpn-injection.txt
+
+</details>
+
+Written with AI assistance.
+
+
+===== COMMENTS (6) =====
+
+--- HW42 2026-12-03T05:47:13Z https://github.com/QubesOS/qubes-issues/issues/11320#issuecomment-7369112054 
+The described behavior (forwarding allowed to non vif interfaces) is correct, but the reasoning is wrong.
+
+There is actual a forward drop policy in the nft rules. See the `qubes-firewall` tables (not to be confused with the `qubes` tables; naming things is hard ...). The problem is that [non-vif interfaces are exempt](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L658-L664):
+
+```
+table ip qubes-firewall {
+        chain forward {
+                type filter hook forward priority filter; policy drop;
+                ct state established,related accept
+                iifname != "vif*" accept
+                jump qubes-forward
+        }
+}
+```
+
+This problem was probably [1] introduced in when [fixing issue #3644](https://github.com/QubesOS/qubes-core-agent-linux/commit/53c9b45c76052aa923a396be52b348c1a2c3e8a5). It affected only the nftables version since in the iptables version it added only a return to the `QBS-FORWARD` chain and the later drop policy would still apply.
+
+When fully switching to nftables this was [temporarily fixed](https://github.com/QubesOS/qubes-core-agent-linux/commit/28b95535c7cbd15543c804e822c0e4c997f5966e#diff-80a878b7e4fc2bd2e1b909a2b402ebcf4c3cd7af27b30109070126ce4a5c3069R27). Only to be undone to [fix issue #8222](https://github.com/QubesOS/qubes-core-agent-linux/commit/6cc53076add38c08b2f42c2e6a167a8b995a4b2d).
+
+So when fixing this we need to be careful to not break those use cases again. But this is tricky since we enable ip forwarding and Linux's default is then to allow everything. But for forwarding that is most likely not what you want. In nftables this is more tricky since we have our own table, unlike the shared iptables FORWARD table.
+
+Just dropping `iifgroup 1` as suggested is in my opinion not correct. This will still allow forwarding between other interfaces (for example Wifi and wired Ethernet when both are connected), which should not be the default.
+
+[1]: The history is based on looking through old commits. I did not recreate the old situation to check if I missed something. So there might be some inaccuracies here.
+
+--- HW42 2026-12-03T06:19:58Z https://github.com/QubesOS/qubes-issues/issues/11320#issuecomment-7369716338 
+From docker on Fedora 44:
+
+```
+# Warning: table ip filter is managed by iptables-nft, do not touch!
+table ip filter {
+        chain DOCKER {
+                iifname != "docker0" oifname "docker0" counter packets 0 bytes 0 drop
+        }
+
+        chain DOCKER-FORWARD {
+                counter packets 4960 bytes 12882714 jump DOCKER-CT
+                counter packets 2063 bytes 132601 jump DOCKER-INTERNAL
+                counter packets 2063 bytes 132601 jump DOCKER-BRIDGE
+                iifname "docker0" counter packets 1693 bytes 101521 accept
+        }
+
+        chain DOCKER-BRIDGE {
+                oifname "docker0" counter packets 0 bytes 0 jump DOCKER
+        }
+
+        chain DOCKER-CT {
+                oifname "docker0" ct state related,established counter packets 2897 bytes 12750113 accept
+        }
+
+        chain DOCKER-INTERNAL {
+        }
+
+        chain FORWARD {
+                type filter hook forward priority filter; policy drop;
+                counter packets 4960 bytes 12882714 jump DOCKER-USER
+                counter packets 4960 bytes 12882714 jump DOCKER-FORWARD
+        }
+
+        chain DOCKER-USER {
+        }
+}
+```
+
+This is tricky with nftables. Since these are separate tables if we drop docker breaks. If we order our priority later, docker breaks.
+
+What we could do is add another table with a later priority that drops non-vif traffic, if nothing before allowed it. This still breaks use cases that rely on a accept policy. But it should work with dockers rule (untested).
+
+--- HW42 2026-12-03T06:45:35Z https://github.com/QubesOS/qubes-issues/issues/11320#issuecomment-7370198779 
+NetworkManager has a different approach ("sharing" the connection from ens6 with the hostpot on wls7):
+```
+table ip nm-shared-wls7 {
+        chain nat_postrouting {
+                type nat hook postrouting priority srcnat; policy accept;
+                ip saddr 10.42.0.0/24 ip daddr != 10.42.0.0/24 masquerade
+        }
+
+        chain filter_forward {
+                type filter hook forward priority filter; policy accept;
+                ip daddr 10.42.0.0/24 oifname "wls7" ct state { established, related } accept
+                ip saddr 10.42.0.0/24 iifname "wls7" accept
+                iifname "wls7" oifname "wls7" accept
+                iifname "wls7" reject
+                oifname "wls7" reject
+        }
+}
+```
+and enables forwarding only for the involved interfaces:
+```
+net.ipv4.conf.all.forwarding = 0
+net.ipv4.conf.default.forwarding = 0
+net.ipv4.conf.ens6.forwarding = 1
+net.ipv4.conf.lo.forwarding = 0
+net.ipv4.conf.wls7.forwarding = 1
+net.ipv4.ip_forward = 0
+```
+
+While interesting approach I think that's not ideal. If something else enables forwarding for another interface (via the global or interface specific setting), routing to/from ens6 would be unprotected.
+
+--- HW42 2026-12-03T06:46:41Z https://github.com/QubesOS/qubes-issues/issues/11320#issuecomment-7370220577 
+> What we could do is add another table with a later priority that drops non-vif traffic, if nothing before allowed it. This still breaks use cases that rely on a accept policy. But it should work with dockers rule (untested).
+
+I think that should also work with NetworkManager's approach (still untested).
+
+--- faycalbaklouti 2026-12-03T14:06:29Z https://github.com/QubesOS/qubes-issues/issues/11320#issuecomment-7380900290 
+Thanks @HW42 — both of your points are spot on:
+
+1. **Root-cause accuracy:** You are right that `table ip/ip6 qubes-firewall` *does* have `policy drop`, and `iifname != "vif*" accept` (`qubesagent/firewall.py:658-664`, from #3644 / #8222) is what exempts non-`vif*` ingress traffic so `table ip/ip6 qubes` (`policy accept`) becomes the deciding chain for non-`vif*` interfaces. I updated the issue description above to state that directly without the old stacked edit notes.
+2. **Testing your later-priority drop-table idea in `ip netns`:** I tested your exact Fedora 44 Docker `table ip filter` and NetworkManager `table ip nm-shared-wls7` rulesets in Linux `ip netns` (`nftables 1.1.6`, kernel `6.18`/`7.0`) alongside a later base chain (`priority filter + 10`) dropping `iifname != "vif*"`:
+   - Because `NF_ACCEPT` in `nf_tables` only terminates the *current* base chain (`table ip filter` at `priority filter`), the packet still traverses `priority filter + 10` and gets **dropped** (`iifname "docker0" counter packets 1 bytes 84 accept` in `DOCKER-FORWARD`, followed immediately by `iifname != "vif*" counter packets 1 bytes 84 drop` in the `filter + 10` chain). The same happens to `nm-shared-wls7` unless an explicit packet/ct mark is set by those external tools (which unmodified Docker and NM do not set).
+3. **Handling dual physical NICs (`ens6` <-> `wls7`) + Docker + NM hotspot:**
+   - Currently `network/setup-ip` puts Xen uplink `eth0` into interface `group 1`, while NM-managed physical NICs (`ens6`, `wls7`) stay in `group 0`.
+   - If `network/qubes-nmhook` also assigns `ip link set dev "$DEVICE_IP_IFACE" group 1` for normal NM uplink connections (`ipv4.method != shared` and `ipv6.method != shared`) and sets `group 0` when `method == shared`, then `iifgroup 1 drop` (after `ct state established,related accept`) in `qubes-ipv4.nft` / `qubes-ipv6.nft` passes all 9 cases in `ip netns`:
+     - `vif* (group 2) -> ens6 / wg0`: **allowed** (governed by `qubes-firewall`)
+     - `eth0 / ens6 (group 1) -> wg0 (group 0)`: **dropped**
+     - `ens6 (group 1) <-> client wls7 (group 1)` when both Ethernet and Wi-Fi are connected: **dropped** in both directions
+     - `wls7` in NM hotspot `shared` mode (`group 0`) -> `ens6 (group 1)`: **allowed** (+ `established,related` replies; unsolicited `ens6 -> wls7` **dropped**)
+     - `docker0 (group 0)` -> `ens6 (group 1)`: **allowed** (+ `established,related` replies; unsolicited `ens6 -> docker0` **dropped**)
+
+
+--- HW42 2026-12-03T16:38:22Z https://github.com/QubesOS/qubes-issues/issues/11320#issuecomment-7385183925 
+@HW42 wrote:
+> What we could do is add another table with a later priority that drops non-vif traffic, if nothing before allowed it. This still breaks use cases that rely on a accept policy. But it should work with dockers rule (untested).
+
+Yeah, no that doesn't work. I got confused again how nftables priorities and accept/drop interact. Accept continues evaluation the next "base chain". So a later drop will break things. (As also pointed out above by @faycalbaklouti)

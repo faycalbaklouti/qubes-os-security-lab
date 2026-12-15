@@ -1,0 +1,4 @@
+BLOCKING: none
+NON-BLOCKING: none
+CHOICE: Option A from PLAN.md (inline reply quoting only Stefano Stabellini's first bullet). Inline trimmed quoting matches xen-devel norms in this thread—Jan Beulich quoted single points in msg00976, our reply followed the same form in msg01030, and Stefano quoted only the closing two paragraphs in msg01088 (https://lists.xen.org/archives/html/xen-devel/2026-12/threads.html)—and matches qubes-description-quality D5.1 (answer first, one reference, no recap). On the trade-offs, Option A beats Option B because quoting the DCO paragraph and second bullet adds repetition and invites further discussion of human sign-off already settled, and beats Option C because top-posting without a quote breaks mailing-list threading conventions and drops which of Stefano's two options is being adopted.
+VERDICT: ready

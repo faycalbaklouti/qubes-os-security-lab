@@ -1,0 +1,1147 @@
+== boot 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 <lab-host> 2026-12-13T01:36:50Z
+######## CAC: history of the /0 skip
+51f77d5 2017-07-17 Marek Marczykowski-Górecki firewall: fix handling DstHost.prefixlen=0
+-- git show 51f77d5834cb
+51f77d5834cbd2733f3dd06ccdf8af48a56fd5ca
+Marek Marczykowski-Górecki Mon Jul 17 02:33:50 2017 +0200
+
+firewall: fix handling DstHost.prefixlen=0
+
+Do not silently convert it into 32 or 128 netmask. And also do not
+include it actual rule (it's no-op check).
+
+
+ qubesadmin/firewall.py | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+commit 51f77d5834cbd2733f3dd06ccdf8af48a56fd5ca
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Mon Jul 17 02:33:50 2017 +0200
+
+    firewall: fix handling DstHost.prefixlen=0
+    
+    Do not silently convert it into 32 or 128 netmask. And also do not
+    include it actual rule (it's no-op check).
+
+diff --git a/qubesadmin/firewall.py b/qubesadmin/firewall.py
+index b95f6d0..a1067c9 100644
+--- a/qubesadmin/firewall.py
++++ b/qubesadmin/firewall.py
+@@ -88,7 +88,10 @@ class DstHost(RuleOption):
+             # add prefix length to bare IP addresses
+             try:
+                 socket.inet_pton(socket.AF_INET6, value)
+-                self.prefixlen = prefixlen or 128
++                if prefixlen is not None:
++                    self.prefixlen = prefixlen
++                else:
++                    self.prefixlen = 128
+                 if self.prefixlen < 0 or self.prefixlen > 128:
+                     raise ValueError(
+                         'netmask for IPv6 must be between 0 and 128')
+@@ -100,7 +103,10 @@ class DstHost(RuleOption):
+                     if value.count('.') != 3:
+                         raise ValueError(
+                             'Invalid number of dots in IPv4 address')
+-                    self.prefixlen = prefixlen or 32
++                    if prefixlen is not None:
++                        self.prefixlen = prefixlen
++                    else:
++                        self.prefixlen = 32
+                     if self.prefixlen < 0 or self.prefixlen > 32:
+                         raise ValueError(
+                             'netmask for IPv4 must be between 0 and 32')
+@@ -137,6 +143,10 @@ class DstHost(RuleOption):
+     @property
+     def rule(self):
+         '''API representation of this rule element'''
++        if self.prefixlen == 0 and self.type != 'dsthost':
++            # 0.0.0.0/0 or ::/0, doesn't limit to any particular host,
++            # so skip it
++            return None
+         return self.type + '=' + str(self)
+ 
+ 
+######## CAC: firewall.py DstHost + Rule
+90:
+91:class DstHost(RuleOption):
+92:    '''Represent host/network address: either IPv4, IPv6, or DNS name'''
+93:    def __init__(self, value: str, prefixlen: int | None=None):
+94:        # TODO: in python >= 3.3 ipaddress module could be used
+95:        if value.count('/') > 1:
+96:            raise ValueError('Too many /: ' + value)
+97:        if not value.count('/'):
+98:            # add prefix length to bare IP addresses
+99:            try:
+100:                socket.inet_pton(socket.AF_INET6, value)
+101:                if prefixlen is not None:
+102:                    self.prefixlen = prefixlen
+103:                else:
+104:                    self.prefixlen = 128
+105:                if self.prefixlen < 0 or self.prefixlen > 128:
+106:                    raise ValueError(
+107:                        'netmask for IPv6 must be between 0 and 128')
+108:                value += '/' + str(self.prefixlen)
+109:                self.type = 'dst6'
+110:            except socket.error:
+111:                try:
+112:                    socket.inet_pton(socket.AF_INET, value)
+113:                    if value.count('.') != 3:
+114:                        raise ValueError(
+115:                            'Invalid number of dots in IPv4 address')
+116:                    if prefixlen is not None:
+117:                        self.prefixlen = prefixlen
+118:                    else:
+119:                        self.prefixlen = 32
+120:                    if self.prefixlen < 0 or self.prefixlen > 32:
+121:                        raise ValueError(
+122:                            'netmask for IPv4 must be between 0 and 32')
+123:                    value += '/' + str(self.prefixlen)
+124:                    self.type = 'dst4'
+125:                except socket.error:
+126:                    self.type = 'dsthost'
+127:                    self.prefixlen = 0
+128:                    safe_set = string.ascii_lowercase + string.digits + '-._'
+129:                    if not all(c in safe_set for c in value):
+130:                        raise ValueError('Invalid hostname')
+131:        else:
+132:            host, prefixlen_str = value.split('/', 1)
+133:            prefixlen = int(prefixlen_str)
+134:            if prefixlen < 0:
+135:                raise ValueError('netmask must be non-negative')
+136:            self.prefixlen = prefixlen
+137:            try:
+138:                socket.inet_pton(socket.AF_INET6, host)
+139:                if prefixlen > 128:
+140:                    raise ValueError('netmask for IPv6 must be <= 128')
+141:                self.type = 'dst6'
+142:            except socket.error:
+143:                try:
+144:                    socket.inet_pton(socket.AF_INET, host)
+145:                    if prefixlen > 32:
+146:                        raise ValueError('netmask for IPv4 must be <= 32')
+147:                    self.type = 'dst4'
+148:                    if host.count('.') != 3:
+149:                        raise ValueError(
+150:                            'Invalid number of dots in IPv4 address')
+151:                except socket.error:
+152:                    raise ValueError('Invalid IP address: ' + host)
+153:
+154:        super().__init__(value)
+155:
+156:    @property
+157:    def rule(self) -> str | None:
+158:        '''API representation of this rule element'''
+159:        if self.prefixlen == 0 and self.type != 'dsthost':
+160:            # 0.0.0.0/0 or ::/0, doesn't limit to any particular host,
+161:            # so skip it
+162:            return None
+163:        return self.type + '=' + str(self)
+164:
+165:
+166:class DstPorts(RuleOption):
+167:    '''Destination port(s), for TCP/UDP only'''
+168:    def __init__(self, value: int | str) -> None:
+169:        value: str = str(value) if isinstance(value, int) else value
+170:        if value.count('-') == 1:
+171:            self.range = [int(x) for x in value.split('-', 1)]
+172:        elif not value.count('-'):
+173:            self.range = [int(value), int(value)]
+174:        else:
+175:            raise ValueError(value)
+176:        if any(port < 0 or port > 65536 for port in self.range):
+177:            raise ValueError('Ports out of range')
+178:        if self.range[0] > self.range[1]:
+179:            raise ValueError('Invalid port range')
+180:        super().__init__(
+181:            str(self.range[0]) if self.range[0] == self.range[1]
+182:            else '{!s}-{!s}'.format(*self.range))
+183:
+184:    @property
+185:    def rule(self) -> str:
+186:        '''API representation of this rule element'''
+187:        return 'dstports=' + '{!s}-{!s}'.format(*self.range)
+188:
+189:
+190:class IcmpType(RuleOption):
+191:    '''ICMP packet type'''
+192:    def __init__(self, value: SupportsInt) -> None:
+193:        super().__init__(value)
+194:        value = int(value)
+195:        if value < 0 or value > 255:
+196:            raise ValueError('ICMP type out of range')
+197:
+198:    @property
+199:    def rule(self) -> str:
+200:        '''API representation of this rule element'''
+201:        return 'icmptype=' + str(self)
+202:
+203:
+204:class SpecialTarget(RuleChoice):
+205:    '''Special destination'''
+206:    dns: str = 'dns'
+207:
+208:    @property
+209:    def rule(self) -> str:
+210:        '''API representation of this rule element'''
+211:        return 'specialtarget=' + str(self)
+212:
+213:
+214:class Expire(RuleOption):
+215:    '''Rule expire time'''
+216:    def __init__(self, value: SupportsInt) -> None:
+217:        super().__init__(value)
+218:        self.datetime = datetime.datetime.fromtimestamp(int(value),
+219:                                                        datetime.timezone.utc)
+220:
+221:    @property
+222:    def rule(self) -> str:
+223:        '''API representation of this rule element'''
+224:        return 'expire=' + str(self)
+225:
+226:    @property
+227:    def expired(self) -> bool:
+228:        '''Has this rule expired already?'''
+229:        return self.datetime < datetime.datetime.now(datetime.timezone.utc)
+230:
+231:    @property
+232:    def pretty_value(self) -> str:
+233:        '''Human readable representation'''
+234:        now = datetime.datetime.now(datetime.timezone.utc)
+235:        duration = (self.datetime - now).total_seconds()
+236:        return "{:+.0f}s".format(duration)
+237:
+238:
+239:class Comment(RuleOption):
+240:    '''User comment'''
+241:    @property
+242:    def rule(self) -> str:
+243:        '''API representation of this rule element'''
+244:        return 'comment=' + str(self)
+245:
+246:
+247:class Rule:
+248:    '''A single firewall rule'''
+249:
+250:    def __init__(self, rule: str | None, **kwargs):
+251:        '''Single firewall rule
+252:
+253:        :param xml: XML element describing rule, or None
+254:        :param kwargs: rule elements
+255:        '''
+256:        self._action: Action | None = None
+257:        self._proto: Proto | None = None
+258:        self._dsthost: DstHost | None = None
+259:        self._dstports: DstPorts | None = None
+260:        self._icmptype: IcmpType | None = None
+######## CAC: backup/core2.py rule_from_xml_v1
+30:
+31:from qubesadmin.firewall import Rule, Action, Proto, DstHost, SpecialTarget
+32:import qubesadmin.backup
+33:from qubesadmin.vm import QubesVM
+34:
+35:service_to_feature = {
+36:    'ntpd': 'service.ntpd',
+37:    'qubes-update-check': 'service.qubes-update-check',
+38:    'meminfo-writer': 'service.meminfo-writer',
+39:}
+40:
+41:class Core2VM(qubesadmin.backup.BackupVM):
+42:    '''VM object'''
+43:    def __init__(self) -> None:
+44:        super().__init__()
+45:        self.backup_content = False
+46:
+47:    @property
+48:    def included_in_backup(self) -> bool:
+49:        return self.backup_content
+50:
+51:    @staticmethod
+52:    def rule_from_xml_v1(node: _Element, action: str) -> Rule:
+53:        '''Parse single rule in old XML format (pre Qubes 4.0)
+54:
+55:        :param node: XML node for the rule
+56:        :param action: action to apply (in old format it wasn't part of the
+57:            rule itself)
+58:        '''
+59:        netmask = node.get('netmask')
+60:        if netmask is None:
+61:            netmask = 32
+62:        else:
+63:            netmask = int(netmask)
+64:        address = node.get('address')
+65:        if address:
+66:            dsthost = DstHost(address, netmask)
+67:        else:
+68:            dsthost = None
+69:
+70:        proto = node.get('proto')
+71:
+72:        port = node.get('port')
+73:        toport = node.get('toport')
+74:        if port and toport:
+75:            dstports = port + '-' + toport
+76:        elif port:
+77:            dstports = port
+78:        else:
+79:            dstports = None
+80:
+81:        # backward compatibility: protocol defaults to TCP if port is specified
+82:        if dstports and not proto:
+83:            proto = 'tcp'
+84:
+85:        if proto == 'any':
+86:            proto = None
+87:
+88:        expire = node.get('expire')
+89:
+90:        kwargs: dict[str, object] = {
+91:            'action': action,
+92:        }
+93:        if dsthost:
+94:            kwargs['dsthost'] = dsthost
+95:        if dstports:
+96:            kwargs['dstports'] = dstports
+97:        if proto:
+98:            kwargs['proto'] = proto
+99:        if expire:
+100:            kwargs['expire'] = expire
+101:
+102:        return Rule(None, **kwargs)
+103:
+104:
+105:    def handle_firewall_xml(self, vm: QubesVM, stream: io.BytesIO) -> None:
+106:        '''Load old (Qubes < 4.0) firewall XML format'''
+107:        try:
+108:            tree = lxml.etree.parse(stream)  # pylint: disable=no-member
+109:            xml_root = tree.getroot()
+110:            policy_v1 = xml_root.get('policy')
+111:            assert policy_v1 in ('allow', 'deny')
+112:            default_policy_is_accept = (policy_v1 == 'allow')
+113:            rules: list[Rule] = []
+114:
+115:            def _translate_action(key: str) -> str:
+116:                '''Translate action name'''
+117:                if xml_root.get(key, policy_v1) == 'allow':
+118:                    return Action.accept
+119:                return Action.drop
+120:
+121:            rules.append(Rule(None,
+122:                action=_translate_action('dns'),
+123:                specialtarget=SpecialTarget('dns')))
+124:
+125:            rules.append(Rule(None,
+126:                action=_translate_action('icmp'),
+127:                proto=Proto.icmp))
+128:
+129:            if default_policy_is_accept:
+130:                rule_action = Action.drop
+131:            else:
+132:                rule_action = Action.accept
+133:
+134:            for element in xml_root:
+135:                rule = self.rule_from_xml_v1(element, rule_action)
+136:                rules.append(rule)
+137:            if default_policy_is_accept:
+138:                rules.append(Rule(None, action='accept'))
+139:            else:
+140:                rules.append(Rule(None, action='drop'))
+######## CAC: v3-firewall.xml
+<QubesFirewallRules dns="allow" icmp="allow" policy="deny" yumProxy="allow">
+  <rule address="0.0.0.0" proto="tcp" netmask="0" port="22"/>
+  <rule address="0.0.0.0" proto="tcp" netmask="0" port="9418"/>
+  <rule address="192.168.0.1" proto="tcp" port="1234"/>
+  <rule address="fedorahosted.org" proto="tcp" port="443"/>
+  <rule address="xenbits.xen.org" proto="tcp" port="80"/>
+</QubesFirewallRules>
+######## CAC: other netmask/0 users
+qubesadmin/backup/core2.py:59:        netmask = node.get('netmask')
+qubesadmin/backup/core2.py:60:        if netmask is None:
+qubesadmin/backup/core2.py:61:            netmask = 32
+qubesadmin/backup/core2.py:63:            netmask = int(netmask)
+qubesadmin/backup/core2.py:66:            dsthost = DstHost(address, netmask)
+qubesadmin/firewall.py:93:    def __init__(self, value: str, prefixlen: int | None=None):
+qubesadmin/firewall.py:101:                if prefixlen is not None:
+qubesadmin/firewall.py:102:                    self.prefixlen = prefixlen
+qubesadmin/firewall.py:104:                    self.prefixlen = 128
+qubesadmin/firewall.py:105:                if self.prefixlen < 0 or self.prefixlen > 128:
+qubesadmin/firewall.py:107:                        'netmask for IPv6 must be between 0 and 128')
+qubesadmin/firewall.py:108:                value += '/' + str(self.prefixlen)
+qubesadmin/firewall.py:116:                    if prefixlen is not None:
+qubesadmin/firewall.py:117:                        self.prefixlen = prefixlen
+qubesadmin/firewall.py:119:                        self.prefixlen = 32
+qubesadmin/firewall.py:120:                    if self.prefixlen < 0 or self.prefixlen > 32:
+qubesadmin/firewall.py:122:                            'netmask for IPv4 must be between 0 and 32')
+qubesadmin/firewall.py:123:                    value += '/' + str(self.prefixlen)
+qubesadmin/firewall.py:127:                    self.prefixlen = 0
+qubesadmin/firewall.py:132:            host, prefixlen_str = value.split('/', 1)
+qubesadmin/firewall.py:133:            prefixlen = int(prefixlen_str)
+qubesadmin/firewall.py:134:            if prefixlen < 0:
+qubesadmin/firewall.py:135:                raise ValueError('netmask must be non-negative')
+qubesadmin/firewall.py:136:            self.prefixlen = prefixlen
+qubesadmin/firewall.py:139:                if prefixlen > 128:
+qubesadmin/firewall.py:140:                    raise ValueError('netmask for IPv6 must be <= 128')
+qubesadmin/firewall.py:145:                    if prefixlen > 32:
+qubesadmin/firewall.py:146:                        raise ValueError('netmask for IPv4 must be <= 32')
+qubesadmin/firewall.py:159:        if self.prefixlen == 0 and self.type != 'dsthost':
+qubesadmin/firewall.py:160:            # 0.0.0.0/0 or ::/0, doesn't limit to any particular host,
+qubesadmin/tools/qvm_template_postprocess.py:362:            'net.fake-netmask'):
+######## CAC: backupcompatibility uses of firewall
+50:import qubesadmin.firewall
+127:<QubesVmCollection clockvm="2" default_fw_netvm="2" default_kernel="3.2.7-10" default_netvm="3" default_template="1" updatevm="3"><QubesTemplateVm conf_file="fedora-17-x64.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/vm-templates/fedora-17-x64" include_in_backups="True" installed_by_rpm="True" internal="False" kernel="3.2.7-10" kernelopts="" label="gray" maxmem="4063" memory="400" name="fedora-17-x64" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="1" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="none" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesNetVm conf_file="netvm.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/servicevms/netvm" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="iommu=soft swiotlb=2048" label="red" maxmem="4063" memory="200" name="netvm" netid="1" pcidevs="[&apos;00:19.0&apos;, &apos;03:00.0&apos;]" private_img="private.img" qid="2" root_img="root.img" services="{&apos;ntpd&apos;: False, &apos;meminfo-writer&apos;: False}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" vcpus="2" volatile_img="volatile.img" /><QubesProxyVm conf_file="firewallvm.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/servicevms/firewallvm" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="green" maxmem="4063" memory="200" name="firewallvm" netid="2" netvm_qid="2" pcidevs="[]" private_img="private.img" qid="3" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="fedora-17-x64-dvm.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/fedora-17-x64-dvm" include_in_backups="True" installed_by_rpm="False" internal="True" kernel="3.2.7-10" kernelopts="" label="gray" maxmem="4063" memory="400" name="fedora-17-x64-dvm" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="4" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="1" volatile_img="volatile.img" /><QubesAppVm conf_file="test-work.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/test-work" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="green" maxmem="4063" memory="400" name="test-work" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="5" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="personal.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/personal" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="yellow" maxmem="4063" memory="400" name="personal" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="6" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="banking.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/banking" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="green" maxmem="4063" memory="400" name="banking" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="7" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="untrusted.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/untrusted" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="red" maxmem="4063" memory="400" name="untrusted" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="8" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="test-standalonevm.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/test-standalonevm" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="None" kernelopts="" label="red" maxmem="4063" memory="400" name="test-standalonevm" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="9" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="none" uses_default_kernel="False" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="test-testvm.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/test-testvm" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="red" mac="00:16:3E:5E:6C:55" maxmem="4063" memory="400" name="test-testvm" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="10" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesTemplateVm conf_file="test-template-clone.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/vm-templates/test-template-clone" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="gray" maxmem="4063" memory="400" name="test-template-clone" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="11" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="none" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesAppVm conf_file="test-custom-template-appvm.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/appvms/test-custom-template-appvm" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="yellow" maxmem="4063" memory="400" name="test-custom-template-appvm" netvm_qid="3" pcidevs="[]" private_img="private.img" qid="12" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="11" uses_default_kernel="True" uses_default_kernelopts="True" uses_default_netvm="True" vcpus="2" volatile_img="volatile.img" /><QubesProxyVm conf_file="test-testproxy.conf" debug="False" default_user="user" dir_path="/var/lib/qubes/servicevms/test-testproxy" include_in_backups="True" installed_by_rpm="False" internal="False" kernel="3.2.7-10" kernelopts="" label="yellow" maxmem="4063" memory="200" name="test-testproxy" netid="3" netvm_qid="2" pcidevs="[]" private_img="private.img" qid="13" root_img="root.img" services="{&apos;meminfo-writer&apos;: True}" template_qid="1" uses_default_kernel="True" uses_default_kernelopts="True" vcpus="2" volatile_img="volatile.img" /></QubesVmCollection>
+200:        'firewallvm': {
+422:        'default_netvm': 'firewallvm',
+424:        'updatevm': 'firewallvm'
+508:        'sys-firewall': {
+578:            'properties': {'netvm': 'sys-firewall'},
+726:        'default_netvm': 'sys-firewall',
+730:        'updatevm': 'sys-firewall'
+821:class MockFirewall(qubesadmin.firewall.Firewall):
+890:        # normal AppVM, with firewall
+897:        with open(self.fullpath("appvms/test-work/firewall.xml"), "wb") \
+898:                as f_firewall:
+900:                "tests/backup/v3-firewall.xml"
+901:            f_firewall.write(xml_path.read_bytes())
+1062:        # setup firewall only on one VM
+1063:        with open(self.fullpath("appvms/test-work/firewall.xml"), "wb") \
+1064:                  as f_firewall:
+1066:                "tests/backup/v4-firewall.xml"
+1067:            f_firewall.write(xml_path.read_bytes())
+1565:        firewall_data = (
+1577:            ('test-work', 'admin.vm.firewall.Set', None,
+1578:            firewall_data.encode())] = b'0\0'
+1580:            ('test-custom-template-appvm', 'admin.vm.firewall.Set', None,
+1581:            firewall_data.encode())] = b'0\0'
+1596:                'qubesadmin.firewall.Firewall',
+1641:        firewall_data = (
+1653:            ('test-work', 'admin.vm.firewall.Set', None,
+1654:            firewall_data.encode())] = b'0\0'
+1656:            ('test-custom-template-appvm', 'admin.vm.firewall.Set', None,
+1657:            firewall_data.encode())] = b'0\0'
+1673:                'qubesadmin.firewall.Firewall',
+1717:        firewall_data = (
+1729:            ('test-work', 'admin.vm.firewall.Set', None,
+1730:            firewall_data.encode())] = b'0\0'
+1732:            ('test-custom-template-appvm', 'admin.vm.firewall.Set', None,
+1733:            firewall_data.encode())] = b'0\0'
+1749:                'qubesadmin.firewall.Firewall',
+1797:        firewall_data = (
+1807:            ('test-work', 'admin.vm.firewall.Set', None,
+######## CAC: CI
+.
+..
+.git
+.gitignore
+.gitlab-ci.yml
+.pylintrc
+.qubesbuilder
+.readthedocs.yaml
+Dockerfile.run_tests
+LICENSE
+Makefile
+Makefile.builder
+README.md
+archlinux
+ci
+debian
+doc
+etc
+pyproject.toml
+qubesadmin
+rpm_spec
+run-tests
+scripts
+test-packages
+version
+include:
+- file: /devel/gitlab-base.yml
+  project: QubesOS/qubes-continuous-integration
+- file: /devel/gitlab-host.yml
+  project: QubesOS/qubes-continuous-integration
+- file: /devel/gitlab-vm.yml
+  project: QubesOS/qubes-continuous-integration
+checks:pylint:
+  before_script:
+  - sudo dnf install -y python3-rpm python3-xlib
+  - pip3 install --quiet --group=dev .
+  script:
+  - export PATH="$HOME/.local/bin:$PATH"
+  - PYTHONPATH=test-packages pylint --extension-pkg-whitelist=rpm,lxml qubesadmin
+  stage: checks
+  tags:
+  - docker
+checks:tests:
+  after_script:
+  - ci/codecov-wrapper
+  before_script:
+  - sudo dnf install -y openssl python3-rpm sequoia-sqv python3-xlib libnotify
+  - sudo dnf install -y zstd
+  - sudo dnf install -y --enablerepo=qubes-host-r4.3-current-testing scrypt
+  - pip3 install --quiet --group=dev --group=build .
+  - git config --global --add safe.directory "$PWD"
+  script:
+  # --no-isolation to use distro packages instead of downloading missing ones
+  - python3 -m build --no-isolation
+  # simulate "normal" qubes env for most tests
+  - xvfb-run ./run-tests
+  - xvfb-run python3 -m coverage xml
+  stage: checks
+  tags:
+  - docker
+  variables:
+    ENABLE_SLOW_TESTS: 1
+    USER: gitlab-runner
+codecov-keys.asc
+codecov-wrapper
+coveragerc
+#!/bin/sh
+
+: "${PYTHON:=python3}"
+: "${ROOTDIR:=.}"
+: "${TESTPYTHONPATH:=$ROOTDIR/test-packages}"
+
+PYTHONPATH="${TESTPYTHONPATH}:${PYTHONPATH}"
+export PYTHONPATH
+
+[ -r version ] || ln -s ${ROOTDIR}/version ./
+"${PYTHON}" -m pip install -e . --no-deps
+
+"${PYTHON}" -m coverage run --rcfile=$ROOTDIR/ci/coveragerc -m unittest discover -s qubesadmin/tests -p '*.py' -v "$@"
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qubesadmin"
+dynamic = ["version"]
+authors = [
+    {name = "Invisible Things Lab", email = "marmarek@invisiblethingslab.com"}
+]
+description = "Qubes Admin API package"
+license = {text = "LGPL-2.1-only"}
+urls = {Homepage = "https://www.qubes-os.org/"}
+requires-python = ">=3.10"
+dependencies = [
+    "lxml>=5.3",
+    "pyxdg>=0.27",
+    "pyyaml>=6.0",
+    "tqdm>=4.67",
+    "xcffib>=1.5",
+    "python-xlib>=0.33",
+    "rpm>=0.4.0",
+]
+
+[dependency-groups]
+build = [
+    "build>=1.4.0",
+    "wheel>=0.46.3",
+]
+dev = [
+    "types-lxml>=2026.1.1",
+    "pylint>=4.0.4",
+    "mock>=5.2.0",
+    "docutils>=0.22.4",
+    "sphinx>=3.5.3",
+    "setuptools>=82.0.0",
+    "black>=26.1.0",
+    "mypy>=1.19.1",
+]
+future-dev = [  # those tools are very efficient but not packaged for major distributions yet
+######## CAC: test file tail (TC_11_Firewall end)
+        self.assertListEqual(rules, [
+            qubesadmin.firewall.Rule('action=accept dsthost=qubes-os.org'),
+            qubesadmin.firewall.Rule('action=drop proto=icmp'),
+        ])
+        # check caching
+        del self.app.expected_calls[('test-vm', 'admin.vm.firewall.Get',
+                None, None)]
+        rules2 = self.vm.firewall.rules
+        self.assertEqual(rules, rules2)
+        # then force reload
+        self.app.expected_calls[('test-vm', 'admin.vm.firewall.Get',
+                None, None)] = \
+            b'0\0action=accept dsthost=qubes-os.org proto=tcp dstports=443\n'
+        self.vm.firewall.load_rules()
+        rules3 = self.vm.firewall.rules
+        self.assertListEqual(rules3, [
+            qubesadmin.firewall.Rule(
+                'action=accept dsthost=qubes-os.org proto=tcp dstports=443')])
+        self.assertAllCalled()
+
+    def test_020_set_rules(self):
+        rules_txt = (
+            'action=accept proto=tcp dsthost=qubes-os.org dstports=443-443',
+            'action=accept dsthost=example.com',
+        )
+        rules = [qubesadmin.firewall.Rule(rule) for rule in rules_txt]
+        self.app.expected_calls[('test-vm', 'admin.vm.firewall.Set', None,
+        ''.join(rule + '\n' for rule in rules_txt).encode('ascii'))] = b'0\0'
+        self.vm.firewall.rules = rules
+        self.assertAllCalled()
+######## CAC: double blank lines inside classes in tests/firewall.py (existing)
+qubesadmin/tests/firewall.py:336:     def test_002_dstports(self):
+qubesadmin/tests/tools/qvm_firewall.py:616:     def test_002_list_expire(self):
+######## CAC: release4.3 firewall.py rule() same?
+34:    def rule(self):
+35-        '''API representation of this rule element'''
+36-        raise NotImplementedError
+37-
+38-    @property
+39-    def pretty_value(self):
+40-        '''Human readable representation'''
+41-        return str(self)
+42-
+--
+70:    def rule(self):
+71-        '''API representation of this rule element'''
+72-        return 'action=' + str(self)
+73-
+74-
+75-class Proto(RuleChoice):
+76-    '''Protocol name'''
+77-    tcp = 'tcp'
+78-    udp = 'udp'
+--
+82:    def rule(self):
+83-        '''API representation of this rule element'''
+84-        return 'proto=' + str(self)
+85-
+86-
+87-class DstHost(RuleOption):
+88-    '''Represent host/network address: either IPv4, IPv6, or DNS name'''
+89-    def __init__(self, value, prefixlen=None):
+90-        # TODO: in python >= 3.3 ipaddress module could be used
+--
+153:    def rule(self):
+154-        '''API representation of this rule element'''
+155-        if self.prefixlen == 0 and self.type != 'dsthost':
+156-            # 0.0.0.0/0 or ::/0, doesn't limit to any particular host,
+157-            # so skip it
+158-            return None
+159-        return self.type + '=' + str(self)
+160-
+161-
+--
+######## CORE-ADMIN DstHost.rule
+95-        return "proto=" + str(self)
+96-
+97-
+98:class DstHost(RuleOption):
+99-    """Represent host/network address: either IPv4, IPv6, or DNS name"""
+100-
+101-    def __init__(self, untrusted_value, prefixlen=None):
+102-        if untrusted_value is None:
+103-            raise ValueError("Destination address cannot be empty")
+104-        if untrusted_value.count("/") > 1:
+105-            raise ValueError("Too many /: " + untrusted_value)
+106-        if not untrusted_value.count("/"):
+107-            # add prefix length to bare IP addresses
+108-            try:
+109-                socket.inet_pton(socket.AF_INET6, untrusted_value)
+110-                value = untrusted_value
+48:    def rule(self):
+49-        raise NotImplementedError
+50-
+51-    @property
+52-    def api_rule(self):
+53-        return self.rule
+54-
+--
+84:    def rule(self):
+85-        return "action=" + str(self)
+86-
+87-
+88-class Proto(RuleChoice):
+89-    tcp = "tcp"
+90-    udp = "udp"
+--
+94:    def rule(self):
+95-        return "proto=" + str(self)
+96-
+97-
+98-class DstHost(RuleOption):
+99-    """Represent host/network address: either IPv4, IPv6, or DNS name"""
+100-
+--
+171:    def rule(self):
+172-        return self.type + "=" + str(self)
+173-
+174-
+175-class DstPorts(RuleOption):
+176-    def __init__(self, untrusted_value):
+177-        if isinstance(untrusted_value, int):
+--
+196:    def rule(self):
+197-        return "dstports=" + "{!s}-{!s}".format(*self.range)
+198-
+199-
+200-class IcmpType(RuleOption):
+201-    def __init__(self, untrusted_value):
+202-        if not isinstance(untrusted_value, int) and (
+--
+212:    def rule(self):
+213-        return "icmptype=" + str(self)
+214-
+215-
+216-class SpecialTarget(RuleChoice):
+217-    dns = "dns"
+218-
+--
+220:    def rule(self):
+221-        return "specialtarget=" + str(self)
+222-
+223-
+224-class Expire(RuleOption):
+225-    def __init__(self, untrusted_value):
+226-        super().__init__(untrusted_value)
+--
+235:    def rule(self):
+236-        pass
+237-
+238-    @property
+######## QUBES-MANAGER firewall rule construction
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:79:        rule = qubesadmin.firewall.Rule(None, action='accept')
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:306:        if last_rule == qubesadmin.firewall.Rule('action=accept') \
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:307:                or last_rule == qubesadmin.firewall.Rule('action=drop'):
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:313:        dns_rule = qubesadmin.firewall.Rule(None,
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:315:        icmp_rule = qubesadmin.firewall.Rule(None,
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:363:            rules.append(qubesadmin.firewall.Rule(
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:367:            rules.append(qubesadmin.firewall.Rule(
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:371:            rules.append(qubesadmin.firewall.Rule(
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:374:            rules.append(qubesadmin.firewall.Rule(
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-manager/qubesmanager/firewall.py:411:            conf["rules"].append(qubesadmin.firewall.Rule(
+######## desktop-linux-manager firewall
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-desktop-linux-manager/qubes_config/tests/test_disposables.py
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-desktop-linux-manager/qubes_config/tests/test_update_handler.py
+######## salt qvm firewall
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-mgmt-salt-dom0-qvm/README.rst
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-mgmt-salt-dom0-qvm/_modules/ext_module_qvm.py
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-mgmt-salt-dom0-qvm/tests/init.sls
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-mgmt-salt-dom0-qvm/tests/tests-salt-call
+/srv/qubes-lab/runs/completion-20261212/JQ-IF5/work/qubes-mgmt-salt-dom0-qvm/_states/ext_state_qvm.py
+######## CAL: history of qubes-setup-dnat-to-ns
+59736122 2026-05-04 heinrich5991 Only consider global DNS servers if they exist
+08f9d2a3 2025-12-13 Marek Marczykowski-Górecki network: reload firewall rules on DNS change
+2256411a 2025-11-18 Simon Gaiser network: Update specialtarget=dns rules on DNS change
+3dbe9c39 2025-07-06 3np fix(qubes-setup-dnat-to-ns): handle null dns dbus response as error
+84b38894 2025-07-06 Marek Marczykowski-Górecki Merge remote-tracking branch 'origin/pr/595'
+7014a248 2025-07-05 3np chore(network-agent): consistently memoize ip_address stringification
+385b4abe 2025-07-05 3np perf(network-agent): use cycle instead of manually doubling nameserver list for zip
+ba0c61b0 2025-07-05 3np chore(qubes-setup-dnat-to-ns): remove unused import
+01aa298f 2024-11-01 Marek Marczykowski-Górecki network: do not restart tinyproxy if DNS hasn't changed
+6473a285 2024-06-19 Ali Mirjamali DNS leakage when only one DNS is set in a NetVM
+28b95535 2023-02-04 Demi Marie Obenour Replace iptables with nftables
+f8a5028a 2023-01-30 Rusty Bird Follow ShellCheck suggestions
+cbe782bd 2022-05-01 Marek Marczykowski-Górecki network: extract DNS servers IP from resolved service
+bb220ce2 2017-09-30 Marek Marczykowski-Górecki network: fix issues found by shellcheck
+982babb6 2017-03-19 unman If there is only 1 DNS server make both DNAT rules point to it
+ce443b2e 2015-10-12 Marek Marczykowski-Górecki network: forward TCP DNS queries
+48864115 2014-09-26 HW42 various patches for debian
+ecc812f3 2013-03-13 Marek Marczykowski The Underscores Revolution: filenames
+-- git show 59736122
+commit 5973612264a9b6a2c05d414909174d809ae2de52
+Author: heinrich5991 <heinrich5991@gmail.com>
+Date:   Mon May 4 14:26:37 2026 +0200
+
+    Only consider global DNS servers if they exist
+    
+    Previously, a mix of global and non-global DNS servers were used.
+    
+    This caused a problem with my tailscale qube. Tailscale only sets a
+    single name server 100.100.100.100, but the script additionally added
+    the interface-specific (and QubesOS-specific upstream NetVM) entry,
+    leaking DNS requests.
+
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index 6d740ef6..caf95e42 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -72,14 +72,14 @@ def get_dns_resolved():
+         ) or error.startswith('org.freedesktop.systemd1.'):
+             return get_dns_resolv_conf()
+         raise
+-    # Use global entries first
+-    dns.sort(key=lambda x: x[0] != 0)
+     # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+     # addresses.
+-    # ToDo: We only need abridged IPv4 DNS entries for ifindex == 0.
+-    # to ensure static DNS of disconnected network interfaces are not added.
+-    return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns
+-            if family == 2]
++    dns = [entry for entry in dns if entry[1] == 2]
++    # Use global entries only if they exist. Otherwise fall back to
++    # interface-specific DNS entries.
++    if any(ifindex == 0 for ifindex, family, addr in dns):
++        dns = [entry for entry in dns if entry[0] == 0]
++    return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns]
+ 
+ def install_firewall_rules(dns):
+     qdb = qubesdb.QubesDB()
+######## CAL: qubes-setup-dnat-to-ns at main
+1:#!/usr/bin/python3
+2:#
+3:# The Qubes OS Project, http://www.qubes-os.org
+4:#
+5:# Copyright (C) 2022  Marek Marczykowski-Górecki
+6:#                               <marmarek@invisiblethingslab.com>
+7:#
+8:# This program is free software; you can redistribute it and/or
+9:# modify it under the terms of the GNU General Public License
+10:# as published by the Free Software Foundation; either version 2
+11:# of the License, or (at your option) any later version.
+12:#
+13:# This program is distributed in the hope that it will be useful,
+14:# but WITHOUT ANY WARRANTY; without even the implied warranty of
+15:# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+16:# GNU General Public License for more details.
+17:#
+18:# You should have received a copy of the GNU General Public License
+19:# along with this program. If not, see <https://www.gnu.org/licenses/>.
+20:#
+21:
+22:from __future__ import annotations
+23:
+24:from itertools import cycle
+25:import subprocess
+26:import sys
+27:
+28:import dbus
+29:import qubesdb
+30:from ipaddress import IPv4Address
+31:import os
+32:
+33:def get_dns_resolv_conf():
+34:    nameservers = []
+35:    try:
+36:        resolv = open("/etc/resolv.conf", "r", encoding="UTF-8")
+37:    except IOError:
+38:        return nameservers
+39:    with resolv:
+40:        for line in resolv:
+41:            tokens = line.split(None, 2)
+42:            if len(tokens) < 2 or tokens[0] != "nameserver":
+43:                continue
+44:            try:
+45:                nameservers.append(IPv4Address(tokens[1]))
+46:            except ValueError:
+47:                pass
+48:    return nameservers
+49:
+50:def get_dns_resolved():
+51:    try:
+52:        bus = dbus.SystemBus()
+53:    except dbus.exceptions.DBusException as s:
+54:        if s.get_dbus_name() == 'org.freedesktop.DBus.Error.NoReply':
+55:            return get_dns_resolv_conf()
+56:        raise
+57:    try:
+58:        resolve1 = bus.get_object('org.freedesktop.resolve1',
+59:                                  '/org/freedesktop/resolve1')
+60:        dns = resolve1.Get('org.freedesktop.resolve1.Manager',
+61:                           'DNS',
+62:                           dbus_interface='org.freedesktop.DBus.Properties')
+63:        if dns is None:
+64:            return get_dns_resolv_conf()
+65:
+66:    except dbus.exceptions.DBusException as s:
+67:        error = s.get_dbus_name()
+68:        if error in (
+69:            'org.freedesktop.DBus.Error.ServiceUnknown',
+70:            'org.freedesktop.DBus.Error.NameHasNoOwner',
+71:            'org.freedesktop.DBus.Error.NoSuchUnit',
+72:        ) or error.startswith('org.freedesktop.systemd1.'):
+73:            return get_dns_resolv_conf()
+74:        raise
+75:    # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+76:    # addresses.
+77:    dns = [entry for entry in dns if entry[1] == 2]
+78:    # Use global entries only if they exist. Otherwise fall back to
+79:    # interface-specific DNS entries.
+80:    if any(ifindex == 0 for ifindex, family, addr in dns):
+81:        dns = [entry for entry in dns if entry[0] == 0]
+82:    return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns]
+83:
+84:def install_firewall_rules(dns):
+85:    qdb = qubesdb.QubesDB()
+86:    qubesdb_dns = []
+87:    for i in ('/qubes-netvm-primary-dns', '/qubes-netvm-secondary-dns'):
+88:        ns_maybe = qdb.read(i)
+89:        if ns_maybe is None:
+90:            continue
+91:        try:
+92:            qubesdb_dns.append(IPv4Address(ns_maybe.decode("ascii", "strict")))
+93:        except (UnicodeDecodeError, ValueError):
+94:            pass
+95:    preamble = [
+96:        'add table ip qubes',
+97:        # Add the chain so that the subsequent delete will work. If the chain already
+98:        # exists this is a harmless no-op.
+99:        'add chain ip qubes dnat-dns',
+100:        # Delete the chain so that if the chain already exists, it will be removed.
+101:        # The removal of the old chain and addition of the new one happen as a single
+102:        # atomic operation, so there is no period where neither chain is present or
+103:        # where both are present.
+104:        'delete chain ip qubes dnat-dns',
+105:    ]
+106:    rules = [
+107:        'table ip qubes {',
+108:        'chain dnat-dns {',
+109:        'type nat hook prerouting priority dstnat; policy accept;',
+110:    ]
+111:    dns_resolved = get_dns_resolved()
+112:    if not dns_resolved:
+113:        # User has no IPv4 DNS set in sys-net. Maybe IPv6 only environment.
+114:        # Or maybe user wants to enforce DNS-Over-HTTPS.
+115:        # Drop IPv4 DNS requests to qubesdb_dns addresses.
+116:        for vm_nameserver in qubesdb_dns:
+117:            vm_ns_ = str(vm_nameserver)
+118:            rules += [
+119:                f"ip daddr {vm_ns_} udp dport 53 drop",
+120:                f"ip daddr {vm_ns_} tcp dport 53 drop",
+121:            ]
+122:    else:
+123:        for vm_nameserver, dest in zip(qubesdb_dns, cycle(dns_resolved)):
+124:            vm_ns_ = str(vm_nameserver)
+125:            dns_ = str(dest)
+126:            rules += [
+127:                f"ip daddr {vm_ns_} udp dport 53 dnat to {dns_}",
+128:                f"ip daddr {vm_ns_} tcp dport 53 dnat to {dns_}",
+129:            ]
+130:    rules += ["}", "}"]
+131:
+132:    # check if new rules are the same as the old ones - if so, don't reload
+133:    # and return that info via exit code
+134:    try:
+135:        old_rules = subprocess.check_output(
+136:            ["nft", "list", "chain", "ip", "qubes", "dnat-dns"]).decode().splitlines()
+137:    except subprocess.CalledProcessError:
+138:        old_rules = []
+139:    old_rules = [line.strip() for line in old_rules]
+140:
+141:    if old_rules == rules:
+142:        sys.exit(100)
+143:
+144:    if os.path.exists('/run/qubes-service/qubes-firewall'):
+145:        subprocess.call(["systemctl",
+146:                         "--no-block",
+147:                         "try-reload-or-restart",
+148:                         "qubes-firewall.service"
+149:        ])
+150:
+151:    os.execvp("nft", ("nft", "--", "\n".join(preamble + rules)))
+152:
+153:if __name__ == '__main__':
+154:    install_firewall_rules(get_dns_resolved())
+######## CAL: qubes-nmhook at main + history
+1:#!/bin/sh
+2:
+3:# Source Qubes library.
+4:# shellcheck source=init/functions
+5:. /usr/lib/qubes/init/functions
+6:
+7:if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
+8:    /usr/lib/qubes/qubes-setup-dnat-to-ns
+9:
+10:    # Do not restart updates proxy if DNS hasn't changed
+11:    # (qubes-setup-dnat-to-ns exits with 100 in such a case)
+12:    if [ $? -ne 100 ]; then
+13:        # FIXME: Tinyproxy does not reload DNS servers.
+14:        if under_systemd ; then
+15:            systemctl --no-block try-restart qubes-updates-proxy.service
+16:        else
+17:            service qubes-updates-proxy try-restart
+18:        fi
+19:    fi
+20:fi
+01aa298f 2024-11-01 Marek Marczykowski-Górecki network: do not restart tinyproxy if DNS hasn't changed
+899c1027 2024-02-29 Jan Hustak #8991 - support for the dhcp4-change event in qubes-nmhook
+3259dfd3 2021-10-18 Ivan Kardykov network: reload DNS on vpn-down event too
+c94e02cd 2021-09-23 Gabor Seljan network: also reload DNS on "vpn-up" event from NetworkManager
+0639a4b9 2018-02-10 Marek Marczykowski-Górecki network: reload DNS only on "up" event from NetworkManager
+bb220ce2 2017-09-30 Marek Marczykowski-Górecki network: fix issues found by shellcheck
+59aec8e5 2016-10-22 Manuel Amador (Rudd-O) Clean up early initialization and setup of /rw
+4e3076f0 2015-12-19 Marek Marczykowski-Górecki updates-proxy: restart on network configuration change to reload DNS
+ecc812f3 2013-03-13 Marek Marczykowski The Underscores Revolution: filenames
+######## CAL: rc-manager / NM conf / resolved
+./network/qubes-setup-dnat-to-ns:33:def get_dns_resolv_conf():
+./network/qubes-setup-dnat-to-ns:36:        resolv = open("/etc/resolv.conf", "r", encoding="UTF-8")
+./network/qubes-setup-dnat-to-ns:50:def get_dns_resolved():
+./network/qubes-setup-dnat-to-ns:55:            return get_dns_resolv_conf()
+./network/qubes-setup-dnat-to-ns:64:            return get_dns_resolv_conf()
+./network/qubes-setup-dnat-to-ns:73:            return get_dns_resolv_conf()
+./network/qubes-setup-dnat-to-ns:75:    # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+./network/qubes-setup-dnat-to-ns:111:    dns_resolved = get_dns_resolved()
+./network/qubes-setup-dnat-to-ns:112:    if not dns_resolved:
+./network/qubes-setup-dnat-to-ns:123:        for vm_nameserver, dest in zip(qubesdb_dns, cycle(dns_resolved)):
+./network/qubes-setup-dnat-to-ns:154:    install_firewall_rules(get_dns_resolved())
+./network/nm-30-qubes.conf:2:rc-manager=file
+./network/setup-ip:61:    if ! is_protected_file /etc/resolv.conf ; then
+./network/setup-ip:62:        # workaround systemd-resolved stupidity
+./network/setup-ip:64:        if [ -h /etc/resolv.conf ]; then
+./network/setup-ip:65:            rm -f /etc/resolv.conf
+./network/setup-ip:67:        echo > /etc/resolv.conf
+./network/setup-ip:69:            echo "nameserver $primary_dns" > /etc/resolv.conf
+./network/setup-ip:70:            echo "nameserver $secondary_dns" >> /etc/resolv.conf
+./network/setup-ip:74:            systemctl is-enabled -q systemd-resolved.service && \
+./package-managers/dnf-qubes-hooks.py:60:    def resolved(self):
+./Makefile:162:		$(DESTDIR)$(SYSLIBDIR)/systemd/resolved.conf.d/ \
+./Makefile:170:	install -m 0644 vm-systemd/30_resolved-no-mdns-or-llmnr.conf $(DESTDIR)$(SYSLIBDIR)/systemd/resolved.conf.d/
+./debian/qubes-core-agent.postinst:121:            # resolved to 127.0.1.1)
+./debian/changelog:1260:  * Workaround systemd's broken /etc/resolv.conf symlink
+./debian/changelog:1261:  * Register DNS server in systemd-resolved
+./debian/changelog:1268:  * network: extract DNS servers IP from resolved service
+./debian/changelog:3134:  * Configure NetworkManager to keep /etc/resolv.conf as plain file
+./debian/qubes-core-agent.install:126:lib/systemd/resolved.conf.d/30_resolved-no-mdns-or-llmnr.conf
+./rpm_spec/core-agent.spec.in:1094:%dir /usr/lib/systemd/resolved.conf.d
+./rpm_spec/core-agent.spec.in:1095:/usr/lib/systemd/resolved.conf.d/30_resolved-no-mdns-or-llmnr.conf
+./qubesagent/firewall.py:159:        Write resolved DNS addresses back to QubesDB. This can be useful
+./qubesagent/firewall.py:161:        IPs resolved during firewall setup.
+./qubesagent/firewall.py:335:        with open('/etc/resolv.conf') as resolv:
+./qubesagent/firewall.py:508:        :return: tuple: (input for nft, dict of DNS records resolved
+30-qubes-external-ip
+80-qubes.conf
+81-qubes.conf.optional
+82-qubes-minimal-sys-net.conf.optional
+Makefile
+ip6tables
+ip6tables-enabled
+iptables
+network-manager-prepare-conf-dir
+nm-30-qubes.conf
+nm-31-randomize-mac.conf
+qubes-antispoof.nft
+qubes-fix-nm-conf.sh
+qubes-iptables
+qubes-ipv4.nft
+qubes-ipv6-disabled.nft
+qubes-ipv6.nft
+qubes-nmhook
+qubes-setup-dnat-to-ns
+qvm-connect-tcp
+setup-ip
+show-hide-nm-applet.desktop
+show-hide-nm-applet.sh
+tinyproxy-neutral.html
+tinyproxy-updates.conf
+udev-qubes-network.rules
+update-proxy-configs
+updates-blacklist
+vif-qubes-nat.sh
+vif-route-qubes
+######## CAL: tests + CI + packaging
+__init__.py
+firewall.py
+test_firewall.py
+test_getimgrgba.py
+test_tools.py
+test_vmexec.py
+test_xdg.py
+vmexec.py
+xdg.py
+checks:tests:
+  after_script:
+  - ci/codecov-wrapper
+  before_script:
+  - sudo dnf install -y python3-pip python3-gobject-base ShellCheck
+      'pkgconfig(icu-uc)' sequoia-sqv GraphicsMagick librsvg2-tools
+  - pip3 install --quiet -r ci/requirements.txt
+  - git clone https://github.com/QubesOS/qubes-linux-utils ~/qubes-linux-utils
+  - make -C ~/qubes-linux-utils/qrexec-lib all
+  - sudo make -C ~/qubes-linux-utils/qrexec-lib install
+      LIBDIR=/usr/lib64 INCLUDEDIR=/usr/include
+  script:
+  - ./run-tests
+  - shellcheck -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))
+  stage: checks
+include:
+- file: /devel/gitlab-base.yml
+  project: QubesOS/qubes-continuous-integration
+- file: /devel/gitlab-vm.yml
+  project: QubesOS/qubes-continuous-integration
+
+devel:repro:vm-bookworm:
+  allow_failure: true
+rpm_spec/core-agent.spec.in:1103:%{python3_sitelib}/qubesagent/test_firewall.py*
+rpm_spec/core-agent.spec.in:1105:%{python3_sitelib}/qubesagent/test_vmexec.py*
+rpm_spec/core-agent.spec.in:1107:%{python3_sitelib}/qubesagent/test_xdg.py*
+rpm_spec/core-agent.spec.in:1108:%{python3_sitelib}/qubesagent/test_tools.py*
+rpm_spec/core-agent.spec.in:1109:%{python3_sitelib}/qubesagent/test_getimgrgba.py*
+debian/changelog:24:  * qubesagent/test_getimgrgba: skip when tools unavailable
+debian/changelog:867:  * tests: add test_tools.py to test the tools in qubes-rpc/
+run-tests:17:"${PYTHON}" -m coverage run -m unittest discover -p 'test_*.py' -v "$@"
+-- test_tools.py head
+import os
+import os.path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+BIN = os.path.join(os.path.dirname(__file__), '..', 'qubes-rpc')
+assert os.path.isdir(BIN)
+
+MISSING_FOR_FILECOPY = [f for f in ['qfile-agent', 'qfile-unpacker']
+                        if not os.path.exists(os.path.join(BIN, f))]
+
+@unittest.skipIf(MISSING_FOR_FILECOPY, f'{MISSING_FOR_FILECOPY} not built')
+class TestFilecopy(unittest.TestCase):
+    def setUp(self):
+        self.incoming = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.incoming)
+
+        self.source = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.source)
+
+        self.fifo = tempfile.mktemp()
+        os.mkfifo(self.fifo)
+        self.addCleanup(os.unlink, self.fifo)
+
+    def _local_filecopy(self, *files):
+        env = os.environ.copy()
+        env['bin'] = BIN
+        env['fifo'] = self.fifo
+        env['incoming'] = self.incoming
+
+        bash_code = ('trap \'echo PIPESTATUS: ${PIPESTATUS[@]} >&2\' EXIT;'
+                     '"$bin"/qfile-agent "$@" <"$fifo" |'
+                     'sudo "$bin"/qfile-unpacker $EUID "$incoming" >"$fifo"')
+        subprocess_run_diagnosable(
+            ['bash', '-euo', 'pipefail', '-c', bash_code, 'bash', *files],
+            env=env)
+
+    def test_00_trivial(self):
+        fn_rel = 'file'
+        fn_abs = os.path.join(self.source, fn_rel)
+        fn_dst = os.path.join(self.incoming, fn_rel)
+        with open(fn_abs, 'wb'): pass
+        self.assertFalse(os.path.exists(fn_dst))
+        self._local_filecopy(fn_abs)
+        self.assertTrue(os.path.exists(fn_dst))
+
+    def test_10_shadowed_by_mount(self):
+        fn_rel = 'file'
+        fn_abs = os.path.join(self.source, fn_rel)
+        fn_dst = os.path.join(self.incoming, fn_rel)
+        with open(fn_abs, 'wb') as f: f.write(b'foo')
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.source)
+        subprocess_run_diagnosable(
+            ['sudo', 'mount', '-t', 'tmpfs', 'tmpfs', self.source])
+        self.addCleanup(subprocess_run_diagnosable,
+            ['sudo', 'umount', self.source])
+        with open(fn_abs, 'wb') as f: f.write(b'bar')
+        with open(fn_abs, 'rb') as f: self.assertEqual(f.read(), b'bar')
+        with open(fn_rel, 'rb') as f: self.assertEqual(f.read(), b'foo')
+        self.assertFalse(os.path.exists(fn_dst))
+        self._local_filecopy(fn_rel)
+        with open(fn_dst, 'rb') as f: self.assertEqual(f.read(), b'foo')
+
+
+def subprocess_run_diagnosable(*args, **kwargs):
+    try:
+        return subprocess.run(*args, check=True, capture_output=True, **kwargs)
+    except subprocess.CalledProcessError as e:
+        note = f'stdout={e.stdout!r} stderr={e.stderr!r}'
+        #e.add_note(note)  # only available in Python 3.11+
+        #raise
+        raise Exception(str(e) + ' ' + note) from e
+-- who imports test_tools

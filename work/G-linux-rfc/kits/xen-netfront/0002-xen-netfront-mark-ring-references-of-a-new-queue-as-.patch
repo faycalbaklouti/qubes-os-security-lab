@@ -1,0 +1,41 @@
+From 1ebc8bd90747b6a6d172e13d5a15106f58c5561c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH net 2/2] xen-netfront: mark ring references of a new queue
+ as invalid
+
+xennet_create_queues() allocates the queues zeroed, so tx_ring_ref and
+rx_ring_ref of a queue stay 0 until setup_netfront() runs for it. If
+setup_netfront() fails for one queue, talk_to_netback() calls
+xennet_disconnect_backend(), which walks all queues and calls
+xennet_end_access() for every reference that is not INVALID_GRANT_REF.
+For the queues that were never set up that is
+gnttab_end_foreign_access(0, virt_to_page(NULL)). Grant reference 0 is
+the reserved console reference, not ours: it gets revoked and put on the
+free list, and put_page() is called on a page derived from NULL.
+
+Initialise both references to INVALID_GRANT_REF in xennet_init_queue().
+
+Fixes: 50ee60611bf0 ("xen-netfront: Add support for multiple queues")
+---
+Testing: code reading and a W=1 -Werror build only; the failing
+setup_netfront() path was not exercised.
+
+ drivers/net/xen-netfront.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/net/xen-netfront.c b/drivers/net/xen-netfront.c
+index 9a5984d0493b..32f8f7ca158d 100644
+--- a/drivers/net/xen-netfront.c
++++ b/drivers/net/xen-netfront.c
+@@ -2048,6 +2048,10 @@ static int xennet_init_queue(struct netfront_queue *queue)
+ 	spin_lock_init(&queue->rx_lock);
+ 	spin_lock_init(&queue->rx_cons_lock);
+ 
++	/* xennet_disconnect_backend() may see queues setup_netfront() skipped */
++	queue->tx_ring_ref = INVALID_GRANT_REF;
++	queue->rx_ring_ref = INVALID_GRANT_REF;
++
+ 	timer_setup(&queue->rx_refill_timer, rx_refill_timeout, 0);
+ 
+ 	devid = strrchr(queue->info->xbdev->nodename, '/') + 1;

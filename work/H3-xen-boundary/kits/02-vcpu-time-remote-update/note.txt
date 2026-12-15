@@ -1,0 +1,37 @@
+No Signed-off-by: I contribute under a pseudonym and so cannot certify
+the DCO. An AI coding assistant prepared this patch and the analysis.
+It is sent as an RFC for a maintainer to check and, if it is right, to
+take over under their own name.
+
+The defect and an earlier version of the fix have been public since
+3 December 2026 in https://github.com/faycalbaklouti/qubes-os-security-lab,
+so this goes to the list directly, with security@ in Cc.
+
+Who can reach it: an x86 PV, HVM or PVH guest with two or more vCPUs,
+using VCPUOP_register_vcpu_time_phys_area (Xen 4.18 and later) on one
+vCPU and VCPUOP_register_vcpu_time_memory_area or the first
+VCPUOP_register_vcpu_info for that vCPU from another one.
+
+What was checked, on staging fd1959f8f6f5: the path by reading
+(x86/domain.c:1711-1727, x86_64/domain.c:101-119,
+common/domain.c:1858-1966, x86/time.c:1826-1883), and x86_64
+defconfig builds with and without CONFIG_DEBUG. arm64 was not built;
+common/domain.c is the only shared file and the change there is one
+condition.
+
+What was not done: nothing was run. The race was not hit, and I did
+not show an effect beyond the stale write itself. In a release build
+map_domain_page_global() returns a directmap address for most hosts,
+so the write does not fault; it lands in a page the guest may have
+freed in the meantime. Whether that can be turned into corruption of
+memory owned by someone else depends on fitting the free and reuse
+into the window, which I did not attempt.
+
+Trade-off: when one vCPU registers the handle based area for another
+one, the area is no longer written at once. The other vCPU's next
+update_vcpu_system_time() fills it, and that is skipped while the
+primary time info is unchanged, so it can take until the next time
+calibration. Linux registers this area only for the current vCPU.
+Taking the domain lock around the forced update for a paused remote
+vCPU would keep the old behaviour; I did not do that because it needs
+the hypercall_deadlock_mutex/-ERESTART pattern and is a bigger change.

@@ -1,0 +1,338 @@
+commit 977be25435ec0b31a9ad926e74bc0cf309329cb7
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Sat Nov 28 23:15:30 2026 +0900
+
+    tests: add list_extra_tests() for pytest
+    
+    unittest and nose2 load the extra tests of other packages through load_tests(), which pytest does not call. Add list_extra_tests(), which returns the extra test classes, for the pytest collector added in the next commit. Both functions share the code that finds the classes.
+
+diff --git a/qubes/tests/extra.py b/qubes/tests/extra.py
+index 68ab741e..2237239b 100644
+--- a/qubes/tests/extra.py
++++ b/qubes/tests/extra.py
+@@ -22,11 +22,15 @@ import asyncio
+ import os
+ import subprocess
+ import sys
++import unittest
++from collections.abc import Iterator
++from typing import NoReturn
+ 
+ import importlib.metadata
+ 
+ import qubes.tests
+ import qubes.vm.appvm
++from qubes.tests import QubesTestCase
+ 
+ 
+ class ProcessWrapper(object):
+@@ -267,7 +271,11 @@ class ExtraTestCase(qubes.tests.SystemTestCase):
+             self.addCleanup(os.unlink, "/etc/qubes/policy.d/10-test.policy")
+ 
+ 
+-def load_tests(loader, tests, pattern):
++def _extra_entry_points() -> (
++    Iterator[tuple[importlib.metadata.EntryPoint, bool]]
++):
++    """Yield (entry point, for_template) for each extra tests entry point
++    that QUBES_TEST_EXTRA_INCLUDE and QUBES_TEST_EXTRA_EXCLUDE let through"""
+     include_list = None
+     if "QUBES_TEST_EXTRA_INCLUDE" in os.environ:
+         include_list = os.environ["QUBES_TEST_EXTRA_INCLUDE"].split()
+@@ -275,62 +283,95 @@ def load_tests(loader, tests, pattern):
+     if "QUBES_TEST_EXTRA_EXCLUDE" in os.environ:
+         exclude_list = os.environ["QUBES_TEST_EXTRA_EXCLUDE"].split()
+ 
+-    for entry in importlib.metadata.entry_points(group="qubes.tests.extra"):
+-        if include_list is not None and entry.name not in include_list:
+-            continue
+-        if entry.name in exclude_list:
++    for group, for_template in (
++        ("qubes.tests.extra", False),
++        ("qubes.tests.extra.for_template", True),
++    ):
++        for entry in importlib.metadata.entry_points(group=group):
++            if include_list is not None and entry.name not in include_list:
++                continue
++            if entry.name in exclude_list:
++                continue
++            yield entry, for_template
++
++
++def _entry_test_classes(
++    entry: importlib.metadata.EntryPoint, for_template: bool
++) -> Iterator[type]:
++    """Yield the test classes of an entry point.
++
++    If for_template is set, yield a copy of each class per template.
++    """
++    for test_case in entry.load()():
++        if not for_template:
++            yield test_case
+             continue
++        module = sys.modules[test_case.__module__]
++        list(
++            qubes.tests.create_testcases_for_templates(
++                test_case.__name__, test_case, module=module
++            )
++        )
++        for template in qubes.tests.list_templates():
++            yield getattr(module, test_case.__name__ + "_" + template)
++
++
++def _load_failure_name(for_template: bool) -> str:
++    """Return the class name prefix for an extra test entry point that fails to
++    load.
++    """
++    if for_template:
++        return "ExtraForTemplateLoadFailure"
++    return "ExtraLoadFailure"
++
++
++def _load_failure(name: str, method_name: str, err: BaseException) -> type:
++    """Return a test class called name whose method_name test raises err."""
++
++    def test(self: QubesTestCase, err: BaseException = err) -> NoReturn:
++        # pylint: disable=unused-argument
++        raise err
++
++    return type(name, (qubes.tests.QubesTestCase,), {method_name: test})
++
++
++def list_extra_tests() -> Iterator[tuple[str, type]]:
++    """Yield (unique name, class) for each extra test class, for pytest.
++
++    For an entry point that fails to load, yield a class with one test
++    that fails with the error.
++    """
++    for entry, for_template in _extra_entry_points():
+         try:
+-            for test_case in entry.load()():
+-                tests.addTests(
+-                    loader.loadTestsFromNames(
+-                        [
+-                            "{}.{}".format(
+-                                test_case.__module__, test_case.__name__
+-                            )
+-                        ]
+-                    )
++            for test_case in _entry_test_classes(entry, for_template):
++                yield (
++                    "{}.{}".format(test_case.__module__, test_case.__name__),
++                    test_case,
+                 )
+         except Exception as err:  # pylint: disable=broad-except
++            name = _load_failure_name(for_template) + "_" + entry.name
++            yield name, _load_failure(name, "test_load", err)
+ 
+-            def runTest(self, err=err):
+-                raise err
+ 
+-            ExtraLoadFailure = type(
+-                "ExtraLoadFailure",
+-                (qubes.tests.QubesTestCase,),
+-                {entry.name: runTest},
+-            )
+-            tests.addTest(ExtraLoadFailure(entry.name))
+-
+-    for entry in importlib.metadata.entry_points(
+-        group="qubes.tests.extra.for_template"
+-    ):
+-        if include_list is not None and entry.name not in include_list:
+-            continue
+-        if entry.name in exclude_list:
+-            continue
++def load_tests(  # pylint: disable=unused-argument
++    loader: unittest.TestLoader,
++    tests: unittest.TestSuite,
++    pattern: str | None,
++) -> unittest.TestSuite:
++    for entry, for_template in _extra_entry_points():
+         try:
+-            for test_case in entry.load()():
++            for test_case in _entry_test_classes(entry, for_template):
+                 tests.addTests(
+                     loader.loadTestsFromNames(
+-                        qubes.tests.create_testcases_for_templates(
+-                            test_case.__name__,
+-                            test_case,
+-                            module=sys.modules[test_case.__module__],
+-                        )
++                        [
++                            "{}.{}".format(
++                                test_case.__module__, test_case.__name__
++                            )
++                        ]
+                     )
+                 )
+         except Exception as err:  # pylint: disable=broad-except
+-
+-            def runTest(self, err=err):
+-                raise err
+-
+-            ExtraForTemplateLoadFailure = type(
+-                "ExtraForTemplateLoadFailure",
+-                (qubes.tests.QubesTestCase,),
+-                {entry.name: runTest},
+-            )
+-            tests.addTest(ExtraForTemplateLoadFailure(entry.name))
++            name = _load_failure_name(for_template)
++            tests.addTest(_load_failure(name, entry.name, err)(entry.name))
+ 
+     return tests
+diff --git a/qubes/tests/selftest.py b/qubes/tests/selftest.py
+index e2d58d27..a1f9edbf 100644
+--- a/qubes/tests/selftest.py
++++ b/qubes/tests/selftest.py
+@@ -17,9 +17,15 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import os
++import sys
++import types
+ import unittest
++import unittest.mock
++from collections.abc import Callable, Iterator
+ 
+ import qubes.tests
++import qubes.tests.extra
+ 
+ 
+ class TC_00_SelfTest(qubes.tests.QubesTestCase):
+@@ -34,3 +40,135 @@ class TC_00_SelfTest(qubes.tests.QubesTestCase):
+ 
+ async def intentionally_never_awaited():
+     pass
++
++
++class _FakeEntryPoint:
++    """An entry point stand-in whose load returns func, or raises it if it is an
++    exception.
++    """
++
++    def __init__(
++        self, name: str, func: Callable[[], object] | Exception
++    ) -> None:
++        self.name = name
++        self._func = func
++
++    def load(self) -> object:
++        """Return the stored value, or raise it if it is an exception."""
++        if isinstance(self._func, Exception):
++            raise self._func
++        return self._func
++
++
++def _fake_test_module(name: str) -> types.ModuleType:
++    """Return a module called name that holds one passing test class,
++    TC_00_Direct.
++    """
++    module = types.ModuleType(name)
++
++    class TC_00_Direct(unittest.TestCase):
++        def test_000(self) -> None:
++            pass
++
++    TC_00_Direct.__module__ = name
++    TC_00_Direct.__qualname__ = "TC_00_Direct"
++    setattr(module, "TC_00_Direct", TC_00_Direct)
++    return module
++
++
++class TC_10_ExtraTests(qubes.tests.QubesTestCase):
++    """Tests for listing the extra tests registered by other packages."""
++
++    def setUp(self) -> None:
++        """Register fake extra test entry points, one of which fails to load,
++        and two fake templates.
++        """
++        super().setUp()
++        self.mod_a = _fake_test_module("fake_extra_a")
++        self.mod_b = _fake_test_module("fake_extra_b")
++        groups = {
++            "qubes.tests.extra": [
++                _FakeEntryPoint("a", lambda: [self.mod_a.TC_00_Direct]),
++                _FakeEntryPoint("b", lambda: [self.mod_b.TC_00_Direct]),
++                _FakeEntryPoint("broken", ImportError("no such module")),
++            ],
++            "qubes.tests.extra.for_template": [
++                _FakeEntryPoint("a", lambda: [self.mod_a.TC_00_Direct]),
++            ],
++        }
++        for patch in (
++            unittest.mock.patch.dict(
++                sys.modules,
++                {"fake_extra_a": self.mod_a, "fake_extra_b": self.mod_b},
++            ),
++            unittest.mock.patch(
++                "importlib.metadata.entry_points",
++                lambda group: groups[group],
++            ),
++            unittest.mock.patch(
++                "qubes.tests.list_templates", lambda: ("fedora-42", "debian-13")
++            ),
++            unittest.mock.patch.dict(os.environ),
++        ):
++            patch.start()
++            self.addCleanup(patch.stop)
++
++    def test_000_list_extra_tests(self) -> None:
++        """list_extra_tests gives unique names, per-template classes and a
++        failing test for an entry point that does not load"""
++        tests = dict(qubes.tests.extra.list_extra_tests())
++        self.assertEqual(
++            sorted(tests),
++            [
++                "ExtraLoadFailure_broken",
++                "fake_extra_a.TC_00_Direct",
++                "fake_extra_a.TC_00_Direct_debian-13",
++                "fake_extra_a.TC_00_Direct_fedora-42",
++                "fake_extra_b.TC_00_Direct",
++            ],
++        )
++        self.assertEqual(
++            getattr(tests["fake_extra_a.TC_00_Direct_fedora-42"], "template"),
++            "fedora-42",
++        )
++        result = unittest.TestResult()
++        tests["ExtraLoadFailure_broken"]("test_load").run(result)
++        self.assertEqual(len(result.errors), 1)
++
++    def test_001_list_extra_tests_include_exclude(self) -> None:
++        """QUBES_TEST_EXTRA_INCLUDE/EXCLUDE filter entry points by name"""
++        os.environ["QUBES_TEST_EXTRA_INCLUDE"] = "a broken"
++        os.environ["QUBES_TEST_EXTRA_EXCLUDE"] = "broken"
++        self.assertEqual(
++            sorted(name for name, _ in qubes.tests.extra.list_extra_tests()),
++            [
++                "fake_extra_a.TC_00_Direct",
++                "fake_extra_a.TC_00_Direct_debian-13",
++                "fake_extra_a.TC_00_Direct_fedora-42",
++            ],
++        )
++
++    def test_002_load_tests(self) -> None:
++        """Test that load_tests() loads the extra tests and template copies"""
++        suite = qubes.tests.extra.load_tests(
++            unittest.TestLoader(), unittest.TestSuite(), None
++        )
++        self.assertEqual(
++            sorted(_test_ids(suite)),
++            [
++                "fake_extra_a.TC_00_Direct.test_000",
++                "fake_extra_a.TC_00_Direct_debian-13.test_000",
++                "fake_extra_a.TC_00_Direct_fedora-42.test_000",
++                "fake_extra_b.TC_00_Direct.test_000",
++                "qubes.tests.extra.ExtraLoadFailure.broken",
++            ],
++        )
++
++
++def _test_ids(suite: unittest.TestSuite) -> Iterator[str]:
++    """Yield the ids of the tests in suite, through nested suites."""
++    for test in suite:
++        if isinstance(test, unittest.TestSuite):
++            yield from _test_ids(test)
++        else:
++            yield test.id()

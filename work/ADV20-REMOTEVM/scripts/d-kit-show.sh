@@ -1,0 +1,1 @@
+cd /root/adv20/logs/kit; for f in 0-setup 1-stock 2-fixed 3-official-again 4-cleanup; do echo "--- $f"; cat $f.txt | cut -c1-170 | tail -n 14; done; grep -E 'after|rpm -V|parser.py' 2-install-fixed.txt 3-install-official.txt | cut -c1-200; rpm -q qubes-core-qrexec; qvm-ls --raw-data --fields NAME | grep -c rvtest

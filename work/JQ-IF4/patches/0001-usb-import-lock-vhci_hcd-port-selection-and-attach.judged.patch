@@ -1,0 +1,48 @@
+From 41f8c36e06c9928586e8ad666b9b74196f4f2a2d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:19:59 +0000
+Subject: [PATCH] usb-import: lock vhci_hcd port selection and attach
+
+When two or more USB devices are attached to a qube at the same time
+(for example several auto-attach devices on qube startup), concurrent
+usb-import processes can read the same free port from vhci_hcd/status
+before either of them writes to vhci_hcd/attach. The kernel then
+rejects the second write with EBUSY ("Device or resource busy") and
+that device stays unattached.
+
+Hold an exclusive flock on usb-import.lock, next to the state files,
+while looking up the free port and writing the attach request. The
+lookup now runs after the SIGUSR1 request to qrexec, so the lock covers
+only those two steps, and it is released before waiting for the device
+to appear and, later, to be detached.
+
+Fixes QubesOS/qubes-issues#11120
+---
+ src/usb-import | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/src/usb-import b/src/usb-import
+index ce78a26..190114f 100755
+--- a/src/usb-import
++++ b/src/usb-import
+@@ -159,12 +159,15 @@ if [ "$speed" -ge 5 ]; then
+ else
+     hub_type="hs"
+ fi
+-port=$(find_port $hub_type)
+-
+ # Request that both IN and OUT be handled on a single (stdin) socket
+ kill -USR1 "$QREXEC_AGENT_PID" || exit 1
+ 
++lockfile="$(dirname -- "$statefile")/usb-import.lock"
++exec 9>"$lockfile"
++flock 9 || exit 1
++port=$(find_port "$hub_type")
+ attach "$port" "$devid" "$speed" || exit 1
++exec 9>&-
+ 
+ echo "$port" >"$statefile"
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,119 @@
+staging HEAD: 8deb1ca947a01c1c2117a6a5736efb4e29046ac7
+### 01 vtd alloc_remap_entry
+[exit 0]
+1:233:static unsigned int alloc_remap_entry(struct vtd_iommu *iommu, unsigned int nr)
+4:236-    unsigned int i, found;
+8:240-    for ( found = i = 0; i < IREMAP_ENTRY_NR; i++ )
+24:256-            found = 0;
+25:257-        else if ( ++found == nr )
+33:265-        iommu->intremap.num += nr;
+35:267-    return i;
+530:            free_remap_entry(iommu, msi_desc->remap_index + i);
+541:            msi_desc[i].remap_index = index + i;
+
+### 02 __pci_enable_msi
+[exit 0]
+1017:        printk(XENLOG_WARNING "MSI-X already in use on %pp\n", &pdev->sbdf);
+1018:        __pci_disable_msix(old_desc);
+1082:    if ( !--msix->used_entries )
+1084:        if ( rangeset_remove_range(mmio_ro_ranges, msix->table.first,
+1101:        if ( rangeset_remove_range(mmio_ro_ranges, msix->pba.first,
+
+### 03 allocate_pirq MULTI_MSI
+[exit 0]
+xen/arch/x86/irq.c:2246:    if ( type == MAP_PIRQ_TYPE_MSI || type == MAP_PIRQ_TYPE_MULTI_MSI )
+xen/arch/x86/irq.c:2941:        else if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
+xen/arch/x86/irq.c:3034:    case MAP_PIRQ_TYPE_MULTI_MSI:
+xen/arch/x86/irq.c:3076:        case MAP_PIRQ_TYPE_MULTI_MSI:
+xen/arch/x86/physdev.c:124:    case MAP_PIRQ_TYPE_MULTI_MSI:
+xen/arch/x86/physdev.c:336:        case MAP_PIRQ_TYPE_MULTI_MSI:
+xen/arch/x86/physdev.c:360:        if ( map.type == MAP_PIRQ_TYPE_MULTI_MSI )
+479:static struct msi_desc *alloc_msi_entry(unsigned int nr)
+607:    if ( nvec > dev->msi_maxvec )
+615:    entry = alloc_msi_entry(nvec);
+
+### 04 pt_irq_create_bind MSI
+[exit 0]
+290:    case PT_IRQ_TYPE_MSI:
+414:            guest_mask_msi_irq(desc, false);
+610:    case PT_IRQ_TYPE_MSI:
+620:        guest_mask_msi_irq(desc, true);
+
+### 05 msixtbl_pt_register
+[exit 0]
+384:        if ( !msi_desc )
+467:    if ( !msi_desc || msi_desc->irq < 0 )
+594:    entry->table_len = pdev->msix->nr_entries * PCI_MSIX_ENTRY_SIZE;
+616:int msixtbl_pt_register(struct domain *d, struct pirq *pirq, uint64_t gtable)
+646:    if ( !msi_desc )
+
+### 06 quarantine_init
+[exit 0]
+xen/drivers/passthrough/vtd/iommu.c:3173:        clear_domain_page(pdev->arch.leaf_mfn);
+xen/drivers/passthrough/vtd/iommu.c:3222:        pdev->arch.leaf_mfn = page_to_mfn(pgs[0]);
+xen/drivers/passthrough/amd/iommu_map.c:848:        clear_domain_page(pdev->arch.leaf_mfn);
+xen/drivers/passthrough/amd/iommu_map.c:877:        pdev->arch.leaf_mfn = page_to_mfn(pgs[0]);
+
+### 07 host_maskall
+[exit 0]
+339:        maskall = pdev->msix->host_maskall;
+344:            pdev->msix->host_maskall = 1;
+373:        pdev->msix->host_maskall = maskall;
+759:    bool maskall = msix->host_maskall, zap_on_error = false;
+774:    msix->host_maskall = 1;
+984:    msix->host_maskall = maskall;
+1115:    bool maskall = dev->msix->host_maskall;
+1121:        dev->msix->host_maskall = 1;
+1137:    dev->msix->host_maskall = maskall;
+1245:     * host_maskall = guest_maskall = false and all entries should have the
+1253:    pdev->msix->host_maskall = false;
+1277:            if ( pdev->msix->host_maskall )
+
+### 08 msi_free_irq / walkers
+[exit 0]
+xen/arch/x86/msi.c:564:    list_del(&entry->list);
+xen/arch/x86/msi.c:565:    xfree(entry);
+xen/arch/x86/msi.c:826:                xfree(entry);
+xen/arch/x86/msi.c:856:        xfree(entry);
+xen/arch/x86/msi.c:881:            xfree(entry);
+xen/arch/x86/hvm/vmsi.c:216:    list_for_each_entry( desc, &entry->pdev->msi_list, list )
+xen/arch/x86/hvm/vmsi.c:341:    rcu_read_lock(&msixtbl_rcu_lock);
+xen/arch/x86/hvm/vmsi.c:414:    rcu_read_lock(&msixtbl_rcu_lock);
+xen/arch/x86/hvm/vmsi.c:519:    rcu_read_lock(&msixtbl_rcu_lock);
+xen/arch/x86/hvm/vmsi.c:607:    xfree(entry);
+xen/arch/x86/hvm/vmsi.c:767:        rcu_read_lock(&msixtbl_rcu_lock);
+
+### 09 msixtbl_find_entry
+[exit 0]
+187:static struct msixtbl_entry *msixtbl_find_entry(
+188-    struct vcpu *v, unsigned long addr)
+189-{
+190-    struct msixtbl_entry *entry;
+191-    struct domain *d = v->domain;
+192-
+193-    list_for_each_entry( entry, &d->arch.hvm.msixtbl_list, list )
+194-        if ( PFN_DOWN(addr) >= PFN_DOWN(entry->gtable) &&
+195-             PFN_DOWN(addr) <= PFN_DOWN(entry->gtable + entry->table_len - 1) )
+196-            return entry;
+197-
+198-    return NULL;
+199-}
+
+### 10 pci_clean_dpci_irq
+[exit 0]
+6:1030-    if ( !pirq_dpci->flags )
+18:1042-    pirq_dpci->flags = 0;
+20:1044-    return pt_pirq_softirq_active(pirq_dpci) ? -ERESTART : 0;
+
+### 11 pba.last
+[exit 0]
+845:        msix->pba.first = PFN_DOWN(pba_paddr);
+846:        msix->pba.last = PFN_DOWN(pba_paddr +
+848:        WARN_ON(rangeset_overlaps_range(mmio_ro_ranges, msix->pba.first,
+849:                                        msix->pba.last));
+875:                msix->pba.first = 0;
+946:        if ( rangeset_add_range(mmio_ro_ranges, msix->pba.first,
+947:                                msix->pba.last) )
+1101:        if ( rangeset_remove_range(mmio_ro_ranges, msix->pba.first,
+1102:                                   msix->pba.last) )
+1104:        msix->pba.first = 0;

@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- “I misread the report” (T1, T2) | Keep the concession first, but name the mistake: “I misread the report. I tested locking rather than unlocking.” No separate apology or recap. This answers [marmarek’s correction on #11050](https://github.com/QubesOS/qubes-issues/issues/11050) directly (PRS.md §5, D1.5).
+- “one passphrase each time, so not reproduced in a VM” (W4, W10, S4, S8, T7) | Prefer the observed result: “I only had to enter the passphrase once in each test.” Name Lock Screen, suspend/resume and Switch User, with and without `xss-lock`. The distinction matters because the reporter describes an intermittent problem. [#10924](https://github.com/QubesOS/qubes-issues/issues/10924) illustrates why comparative tests help diagnosis (ISSUES.md §6).
+- “a VM without lid switch or real GPU” (W1, W9, T7) | Use “I ran Qubes OS 4.3.2 in a virtual machine without a lid switch or physical GPU.” This identifies the environment without confusing it with an individual qube. Keep the hardware limitation visible; leave the remaining configuration details in the linked results. See [#10847](https://github.com/QubesOS/qubes-issues/issues/10847) and DOCS.md §6.
+- Evidence placement and scope | Use one permalink to the test table, without an inline trace or fold. Check that it supports both `xss-lock` settings and the prompt counts (D5.1, D6.9). Leave the locker trace, repeated lock requests and menu incident there. A second lock request does not establish a second authentication prompt. See [#11320](https://github.com/QubesOS/qubes-issues/issues/11320) on mistaken causes and [#11331](https://github.com/QubesOS/qubes-issues/issues/11331) on separate problems.
+- Reply boundaries and disclosure | Send one reply in the existing thread. Omit the reporter question, PR offer and any proposed diagnosis (T4, T7). End with the parenthesized disclosure using the actual model records, as D5.1 requires. [desktop-linux-manager#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338) supports answering in context and disclosing what AI did.
+
+CHOICE: B. A corrects the mistake but withholds a relevant retest. C risks confusing repeated lock requests with the reported double prompt. B gives maintainers the observation and its limits without suggesting the intermittent problem is resolved. The reason to choose it is the diagnostic value of the comparison, not the PR reply length statistics.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,1 @@
+The brief sets the scope for the independent review. You need: 0/6 done, with a linked basis for each judgment. Now: Read the plan, evidence, norms and skills. Next: Identify each decision in the plan.

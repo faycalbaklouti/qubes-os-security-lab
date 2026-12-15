@@ -1,0 +1,109 @@
+## runA Sat Dec 12 10:51:03 AM UTC 2026  dom0: Qubes release 4.3.2 (R4.3), qubes-core-dom0-4.3.53-1.fc41.noarch, Xen 4.19.6, dom0 KSM run=0
+
+### A1. issue reproducer, run verbatim as user in a fresh vault (e2e-k4-repro1) with the shipped package
+qubes-split-ssh-1.1.0-1.fc44.noarch, getenforce Enforcing
+[10:51:11] $ mkdir -m 0700 -p ~/.ssh/identities.d/work && cd ~/.ssh/identities.d/work
+(exit 0)
+[10:51:11] $ ssh-keygen -q -t ed25519 -N '' -f id_life
+(exit 0)
+[10:51:11] $ echo '-t 30' > id_life.ssh-add-option
+(exit 0)
+[10:51:11] $ sudo systemctl restart split-ssh-agent@work.service   # what the split_ssh Ansible role runs at every boot
+(exit 0)
+[10:51:11] $ sleep 40; split-ssh list work
+256 SHA256:nfKRt/D6XXGQiBfUOHhWq/UGxIi8ilmRAxN36aNVfSM user@e2e-k4-repro1 (ED25519)
+(exit 0)
+[10:51:51] $ sudo ausearch -m avc -ts boot -c start-agent
+----
+time->Sat Dec 12 10:51:12 2026
+type=AVC msg=audit(1797072672.193:146): avc:  denied  { read } for  pid=895 comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" ino=96 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+(exit 0)
+
+### A2. vault with four keys (three with option files, one without) and the Ansible boot hook
+total 44
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 411 Dec 12 10:52 id_confirm
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  98 Dec 12 10:52 id_confirm.pub
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0   3 Dec 12 10:52 id_confirm.ssh-add-option
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 399 Dec 12 10:52 id_dest
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  93 Dec 12 10:52 id_dest.pub
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  14 Dec 12 10:52 id_dest.ssh-add-option
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 399 Dec 12 10:52 id_life
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  94 Dec 12 10:52 id_life.pub
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0   6 Dec 12 10:52 id_life.ssh-add-option
+-rw-------. 1 user user unconfined_u:object_r:ssh_home_t:s0 399 Dec 12 10:52 id_plain
+-rw-r--r--. 1 user user unconfined_u:object_r:ssh_home_t:s0  92 Dec 12 10:52 id_plain.pub
+id_confirm.ssh-add-option: -c
+id_life.ssh-add-option: -t 30
+id_dest.ssh-add-option: -h github.com
+#!/bin/sh
+systemctl --no-block restart split-ssh-agent@work.service
+active
+
+### A3. SHIPPED: vault rebooted, keys loaded by the service at boot; 45 s later
+vault: qubes-split-ssh-1.1.0-1.fc44.noarch, getenforce Enforcing, agent service active since Sat 2026-12-12 10:52:25 UTC, now 10:53:11
+$ split-ssh list work
+256 SHA256:+gnz8ud5coW2Xhsj3nb9Jt/w34hbE3E0sUC4dbTdAFc confirm-each-use (ED25519)
+256 SHA256:ZCpa4qn92eg4B0U9c16LZFrFNR50yrdgIjPV9KFBkbs only-github (ED25519)
+256 SHA256:CWuvvms0k3HaiBBWX8+89Ug9EJJymCZfceJdgww5wXg lifetime-30s (ED25519)
+256 SHA256:cMT5OmrLLWz9wJ83LoCz4HvsqxsBGaG3i185UtrKxPQ no-options (ED25519)
+start-agent AVC denials this boot: 3
+avc:  denied  { read } for  pid=605 comm="start-agent" name="id_confirm.ssh-add-option" dev="xvdb" ino=75 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+avc:  denied  { read } for  pid=605 comm="start-agent" name="id_dest.ssh-add-option" dev="xvdb" ino=77 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+avc:  denied  { read } for  pid=605 comm="start-agent" name="id_life.ssh-add-option" dev="xvdb" ino=76 scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0
+client: forwarder active, now 10:53:12
+$ ssh-add -l
+256 SHA256:+gnz8ud5coW2Xhsj3nb9Jt/w34hbE3E0sUC4dbTdAFc confirm-each-use (ED25519)
+256 SHA256:ZCpa4qn92eg4B0U9c16LZFrFNR50yrdgIjPV9KFBkbs only-github (ED25519)
+256 SHA256:CWuvvms0k3HaiBBWX8+89Ug9EJJymCZfceJdgww5wXg lifetime-30s (ED25519)
+256 SHA256:cMT5OmrLLWz9wJ83LoCz4HvsqxsBGaG3i185UtrKxPQ no-options (ED25519)
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'lifetime-30s'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'only-github'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'no-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+
+### A4. SHIPPED: after the user runs 'split-ssh reload work' in the vault; 40 s later
+Identity added: /home/user/.ssh/identities.d/work/id_confirm (confirm-each-use)
+The user must confirm each use of the key
+Identity added: /home/user/.ssh/identities.d/work/id_dest (only-github)
+Identity added: /home/user/.ssh/identities.d/work/id_life (lifetime-30s)
+Lifetime set to 00:00:30
+Identity added: /home/user/.ssh/identities.d/work/id_plain (no-options)
+vault: qubes-split-ssh-1.1.0-1.fc44.noarch, getenforce Enforcing, agent service active since Sat 2026-12-12 10:52:25 UTC, now 10:53:53
+$ split-ssh list work
+256 SHA256:+gnz8ud5coW2Xhsj3nb9Jt/w34hbE3E0sUC4dbTdAFc confirm-each-use (ED25519)
+256 SHA256:ZCpa4qn92eg4B0U9c16LZFrFNR50yrdgIjPV9KFBkbs only-github (ED25519)
+256 SHA256:cMT5OmrLLWz9wJ83LoCz4HvsqxsBGaG3i185UtrKxPQ no-options (ED25519)
+start-agent AVC denials this boot: 3
+client: forwarder active, now 10:53:53
+$ ssh-add -l
+256 SHA256:+gnz8ud5coW2Xhsj3nb9Jt/w34hbE3E0sUC4dbTdAFc confirm-each-use (ED25519)
+256 SHA256:ZCpa4qn92eg4B0U9c16LZFrFNR50yrdgIjPV9KFBkbs only-github (ED25519)
+256 SHA256:cMT5OmrLLWz9wJ83LoCz4HvsqxsBGaG3i185UtrKxPQ no-options (ED25519)
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+key 'lifetime-30s': not offered by the agent
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'only-github'
+Signing file m
+Couldn't sign message (signer): agent refused operation
+Signing m failed: agent refused operation
+  => refused
+$ ssh-keygen -Y sign -f k.pub -n test m   # key 'no-options'
+Signing file m
+Write signature to m.sig
+  => SIGNED for the client
+## runA done Sat Dec 12 10:53:53 AM UTC 2026  dom0: Qubes release 4.3.2 (R4.3), qubes-core-dom0-4.3.53-1.fc41.noarch, Xen 4.19.6, dom0 KSM run=0

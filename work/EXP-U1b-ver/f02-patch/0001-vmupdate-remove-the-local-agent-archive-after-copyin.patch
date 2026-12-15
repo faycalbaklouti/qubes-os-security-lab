@@ -1,0 +1,110 @@
+From cda3a835b2f4d1458e149e9d0cb47c9175e2c7ae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:36:33 +0000
+Subject: [PATCH] vmupdate: remove the local agent archive after copying it
+
+transfer_agent() packs the update agent into a directory made with
+tempfile.mkdtemp() and never removes it, so every updated qube leaves
+a /tmp/tmpXXXXXXXX/agent.tar.gz (about 90 KB) behind in dom0 until
+the next reboot. Build the archive in a TemporaryDirectory instead.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vmupdate/qube_connection.py            | 18 +++++++-------
+ vmupdate/tests/test_qube_connection.py | 33 ++++++++++++++++++++++++++
+ 2 files changed, 42 insertions(+), 9 deletions(-)
+
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index 2f7bf8a..eaf595f 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -147,24 +147,24 @@ class QubeConnection:
+ 
+         arch_format = ".tar.gz"
+ 
+-        arch_dir = tempfile.mkdtemp()
+         root_dir = os.path.dirname(src_dir)
+         base_dir = os.path.basename(src_dir.strip(os.sep))
+-        src_arch = join(arch_dir, base_dir + arch_format)
+         dest_arch = join(self.dest_dir, base_dir + arch_format)
+-        shutil.make_archive(
+-            base_name=join(arch_dir, base_dir),
+-            format="gztar",
+-            root_dir=root_dir,
+-            base_dir=base_dir,
+-        )
+ 
+         command = ["mkdir", "-p", self.dest_dir]
+         result = self._run_shell_command_in_qube(self.qube, command)
+         if result:
+             return result
+ 
+-        result += self._copy_file_from_dom0(src_arch, dest_arch)
++        with tempfile.TemporaryDirectory() as arch_dir:
++            src_arch = join(arch_dir, base_dir + arch_format)
++            shutil.make_archive(
++                base_name=join(arch_dir, base_dir),
++                format="gztar",
++                root_dir=root_dir,
++                base_dir=base_dir,
++            )
++            result += self._copy_file_from_dom0(src_arch, dest_arch)
+         if result:
+             return result
+ 
+diff --git a/vmupdate/tests/test_qube_connection.py b/vmupdate/tests/test_qube_connection.py
+index 1ebf340..e81fd5a 100644
+--- a/vmupdate/tests/test_qube_connection.py
++++ b/vmupdate/tests/test_qube_connection.py
+@@ -19,8 +19,11 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ import io
++import os
++import tempfile
+ from unittest.mock import Mock, patch
+ 
++from vmupdate.agent.source.common.process_result import ProcessResult
+ from vmupdate.qube_connection import QubeConnection
+ 
+ 
+@@ -96,6 +99,36 @@ def test_do_not_shutdown_if_vm_was_already_running(shutdown_domains):
+     shutdown_domains.assert_not_called()
+ 
+ 
++def test_transfer_agent_removes_local_archive(tmp_path, monkeypatch):
++    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
++    src_dir = os.path.join(os.path.dirname(__file__), "..", "agent")
++    copied = []
++    vm = Mock()
++    vm.name = "test-vm"
++    vm.is_running.return_value = True
++
++    with QubeConnection(
++        vm,
++        "/run/qubes/update",
++        cleanup=False,
++        logger=Mock(),
++        show_progress=False,
++        status_notifier=Mock(),
++    ) as qconn:
++        with patch.object(
++            qconn, "_run_shell_command_in_qube", return_value=ProcessResult()
++        ), patch.object(
++            qconn,
++            "_copy_file_from_dom0",
++            side_effect=lambda src, dest: copied.append(os.path.getsize(src))
++            or ProcessResult(),
++        ):
++            assert not qconn.transfer_agent(src_dir)
++
++    assert copied and copied[0] > 0
++    assert not os.listdir(tmp_path)
++
++
+ @patch.object(QubeConnection, "MAX_LINE_BYTES", 4)
+ @patch.object(QubeConnection, "MAX_OUTPUT_LINES", 3)
+ @patch.object(QubeConnection, "MAX_OUTPUT_BYTES", 100)
+-- 
+2.43.0
+

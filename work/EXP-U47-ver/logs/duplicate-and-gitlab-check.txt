@@ -1,0 +1,29 @@
+=== EXP-U47-ver: Duplicate & Upstream Literature Verification ===
+Date: 2026-12-14 UTC
+
+1. Internal audit records checked on aws:
+   - /srv/qubes-lab/tracker/docs/submissions.md:
+     * QubesOS/qubes-issues#11403 (open, bug:low): stubdom xen_pt Patch0005 4-byte config save-back (1 << 32) -> covers EXP-U47's Patch0005 observation.
+     * QubesOS/qubes-issues#11326 (self-closed 2026-12-05): xen-hvm-stubdom-linux QEMU 9.0.2 source-level bounds (covered R4.3 11326c for QSTUB-02).
+     * Zero issues or PRs on ide_cancel_dma_sync, ide_issue_trim, or CONFIG_STUBDOM.
+   - /srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/{items,claimed,done,held}:
+     * Only T6-live-stubdom-xen-pt-patch0005 (#11403) and unrelated B2D-trenchboot-grub-49-qemu. Zero EXP-U47/IDE/LSI items queued.
+   - Tracker advisories:
+     * Advisory 30 (02-outside-threat-model-worth-fixing/30-MEDIUM-UPSTREAM-qemu-lsi-unplug-uaf-xen-pt-and-qubes-gui-stubdom.md): already covers QSTUB-02, QSTUB-04, QSTUB-08.
+     * Advisory 46 (02-outside-threat-model-worth-fixing/46-MEDIUM-qemu-902-stubdom-stdvga-cve-ide-uas-xhci-and-scsi-hardening.md): p3-qemu-902/0018 (different reset bug) and p3-qemu-902/0019 (backports upstream 095c08a7ba, which introduces finding-01 onto 9.0.2).
+     * Prior lane EXP-U20: finding-02 documents the cross-channel bounce-buffer wait residual hit by EXP-U47 after fixing finding-01.
+
+2. Public GitHub & Upstream QEMU GitLab / lore.kernel.org checks:
+   - GitHub org:QubesOS search for ide_cancel_dma_sync OR ide_issue_trim: 0 results.
+   - GitHub org:QubesOS search for CONFIG_STUBDOM: 0 results.
+   - GitHub QubesOS/qubes-vmm-xen-stubdom-linux PRs (all states): #77 (closed, Update to QEMU 11.1.0, merged into main), #75 (open, Q35 patches); no IDE TRIM or LSI unplug PRs.
+   - Upstream QEMU GitLab for finding-01:
+     * #2043 (opened 2023-12-19): TRIM vs bdrv_drain_all deadlock (led to upstream 095c08a7ba).
+     * #4052 (closed 2026-07-20) & #905 (closed 2022-03-12): adjacent-slot NULL blk_drain during SRST (fixed by e4fba03864).
+     * #3957 (opened 2026-07-06): reentrant IDE-DMA command overwrites shared s->sg -> NULL AddressSpace in address_space_register_map_client (distinct bug).
+     * Zero upstream reports of post-095c08a7ba multi-pass bounce-buffer TRIM + SRST assertion in ide_cancel_dma_sync() -> finding-01 is genuinely new.
+   - Upstream QEMU GitLab for QSTUB-02 (MISSED BY QSTUB02-REPRO AND EXP-U47):
+     * #3090 (closed 2026-03-30, CVE-2024-6519): fixed incompletely by 4862d2c95104 ("lsi53c895a: keep a reference to the device while SCRIPTS execute").
+     * #3777 (filed 2026-05-06 via qemu-security by woni9911@gmail.com: "hw/scsi/lsi53c895a: heap-use-after-free via SCRIPTS-triggered ACPI PCI hot-unplug"): EXPLICITLY reported that SCRIPTS-triggered ACPI PCI hot-unplug still triggers heap-use-after-free (pci_get_byte on freed PCIDevice->config) AFTER commit 4862d2c9!
+     * On 2026-07-03, @berrange noted on #3677 that lsi53c895a is classified under QEMU's non-virtualization use case and excluded from security handling (docs/system/security.rst).
+     * On 2026-07-15T07:33:39Z, @bonzini closed #3777 as "Duplicate of #3677" (which had been closed 3 minutes earlier as fixed by d459131ff590 for self-BAR1 SCSIRequest UAF), leaving #3777's post-unrealize PCIDevice->config and scripts_timer UAFs unfixed on master 20c0565dea.

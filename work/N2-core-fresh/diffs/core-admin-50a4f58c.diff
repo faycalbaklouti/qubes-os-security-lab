@@ -1,0 +1,32 @@
+commit 50a4f58ce8dd669cba436c08ce68b3aa8eed15d3
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Sat Dec 5 00:43:41 2026 +0900
+
+    tests: do not collect the integration tests outside dom0
+    
+    qubes.tests.run loaded the integration tests only in dom0. pytest imported them everywhere, and some fail to import outside dom0: dom0_update.py asks rpm for the dom0 release, audio.py needs numpy. Skip the qubes/tests/integ directory outside dom0.
+
+diff --git a/qubes/tests/conftest.py b/qubes/tests/conftest.py
+index 528547d5..e4aa2d3a 100644
+--- a/qubes/tests/conftest.py
++++ b/qubes/tests/conftest.py
+@@ -104,6 +104,19 @@ class _ExtraModule(pytest.Module):
+                 yield items
+ 
+ 
++def pytest_ignore_collect(
++    collection_path: pathlib.Path, config: pytest.Config
++) -> bool | None:
++    """Outside dom0, do not import the integration tests: they need dom0 and
++    its packages."""
++    # pylint: disable=unused-argument
++    if not qubes.tests.in_dom0 and collection_path == (
++        pathlib.Path(__file__).parent / "integ"
++    ):
++        return True
++    return None
++
++
+ @pytest.hookimpl(tryfirst=True)
+ def pytest_pycollect_makemodule(
+     module_path: pathlib.Path, parent: pytest.Collector

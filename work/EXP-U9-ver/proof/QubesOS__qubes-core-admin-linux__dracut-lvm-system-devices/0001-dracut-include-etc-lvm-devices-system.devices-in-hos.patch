@@ -1,0 +1,46 @@
+From 169fcb71c90d610febede6ceeb32b69d229a5fe8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:15:04 +0000
+Subject: [PATCH] dracut: include /etc/lvm/devices/system.devices in hostonly
+ initramfs
+
+Anaconda writes /etc/lvm/devices/system.devices restricting dom0 LVM to
+the encrypted LUKS device (IDTYPE=crypt_uuid), so the running dom0
+ignores LVM metadata on secondary disks. Upstream dracut 90lvm copies
+lvm.conf and lvmlocal.conf into the initramfs without system.devices.
+
+Without system.devices in the initramfs, udev and lvm_scan scan all
+visible disks before the primary LUKS container is unlocked. If a
+secondary internal disk (for example a drive attached to a qube via
+qvm-block, a dual-boot drive, or an unmeasured second drive under Anti
+Evil Maid) carries an unencrypted volume group named qubes_dom0 with a
+root LV, lvm_scan activates /dev/mapper/qubes_dom0-root from that disk
+while dracut still waits for the real LUKS passphrase. Once the user
+unlocks the real LUKS disk, sysroot mounts the already-active
+unencrypted qubes_dom0-root with the unlocked LUKS volume open in
+/dev/mapper.
+
+Include /etc/lvm/devices/system.devices in hostonly initramfs builds
+when readable so initramfs LVM enforces the same device allowlist as
+the running dom0.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dracut/modules.d/90qubes-udev/module-setup.sh | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/dracut/modules.d/90qubes-udev/module-setup.sh b/dracut/modules.d/90qubes-udev/module-setup.sh
+index c355995..481aca4 100644
+--- a/dracut/modules.d/90qubes-udev/module-setup.sh
++++ b/dracut/modules.d/90qubes-udev/module-setup.sh
+@@ -4,4 +4,7 @@ install () {
+     inst /usr/lib/udev/rules.d/00-qubes-ignore-devices.rules
+     inst /usr/lib/udev/rules.d/12-qubes-ignore-lvm-devices.rules
+     inst /usr/lib/udev/rules.d/99z-qubes-mark-ready.rules
++    if [[ $hostonly ]] && [[ -r "$dracutsysrootdir/etc/lvm/devices/system.devices" ]]; then
++        inst_simple -H /etc/lvm/devices/system.devices
++    fi
+ }
+-- 
+2.43.0
+

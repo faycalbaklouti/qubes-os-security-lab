@@ -1,0 +1,34 @@
+{
+  "target": {
+    "repo": "Kicksecure/systemcheck",
+    "number": 8
+  },
+  "tracker_sha": "65e4dde080708dd0739ec8894666bc8d495ad0bd",
+  "intro": "Full traces of the runs above (verbatim; lab host names removed):",
+  "replace": {
+    "Fixes #7: removes the four leftover `NOPASSWD` log/anondate sudoers rules (`journalctl`, `dmesg`, `apparmor-info`, `/usr/sbin/anondate`) while keeping `onion-time-pre-script` and `fuser` intact for `helper-scripts`.\n\nVerified with `visudo -c` and `sudo -n -l` in a Debian trixie container.\n\nFixes #7": "`etc/sudoers.d/systemcheck` still has five `NOPASSWD` rules for commands that `systemcheck` now runs through privleap actions (`usr/lib/privleap/conf.d/systemcheck.conf`): `dmesg \"\"`, `apparmor-info --boot`, `journalctl --boot --no-pager`, `journalctl --boot --no-pager --priority=0..4` and `/usr/sbin/anondate` with any arguments. Where `user` can run `sudo`, they let it read the whole boot journal and run `anondate` as root without a password, outside privleap's log checker. This removes those five rules and keeps the others, including `onion-time-pre-script` and `fuser`, which `helper-scripts` still uses.\n\nOn a default Qubes-Whonix 18 install, `user-sysmaint-split` sets `/usr/bin/sudo` to `4750 root:sysmaint`, so `user` can't run `sudo` at all and the rules have no effect there (`permission denied`, exit 126, on both builds).\n\nFixes #7\n\nKey lines from the live runs (full traces below), run as `user` with `/usr/bin/sudo` temporarily set to `4755`:\n\n```text\n# base 53be64f2\nCMD: sudo -n /usr/bin/journalctl --boot --no-pager -> rc=0 | first_line: Dec 13 00:28:01 host kernel: Linux version 6.18.64-1.qubes.fc41.x86_64 (mockbuild@e8c05f52d30e4161be87e2ee2d41e722) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4), GNU ld version 2.43.1-14.fc41) #1 SMP PREEMPT_DYNAMIC Tue Nov 24 07:25:54 UTC 2026\nCMD: sudo -n /usr/bin/journalctl --boot --no-pager --priority=0..4 -> rc=0 | first_line: Dec 13 00:28:01 host kernel: ACPI: No IOAPIC entries present\nCMD: sudo -n /usr/sbin/apparmor-info --boot -> rc=1 | first_line: AVC apparmor=\"ALLOWED\" operation=\"exec\" class=\"file\" profile=\"/usr/libexec/whonix-firewall/**\" name=\"/usr/bin/safe-rm\" comm=\"firewall-restar\" requested_mask=\"x\" denied_mask=\"x\"\nCMD: sudo -n /usr/sbin/anondate --has-consensus -> rc=4 | first_line: /usr/sbin/anondate: ERROR: Cannot read consensus file: '/var/lib/tor/cached-microdesc-consensus'\n# head e56b3410\nCMD: sudo -n /usr/bin/journalctl --boot --no-pager -> rc=1 | first_line: sudo: a password is required\nCMD: sudo -n /usr/bin/journalctl --boot --no-pager --priority=0..4 -> rc=1 | first_line: sudo: a password is required\nCMD: sudo -n /usr/sbin/apparmor-info --boot -> rc=1 | first_line: sudo: a password is required\nCMD: sudo -n /usr/sbin/anondate --has-consensus -> rc=1 | first_line: sudo: a password is required\nCMD: sudo -n /usr/bin/systemctl --no-pager --no-block status whonix-firewall -> rc=0 | first_line: ● whonix-firewall.service - Whonix firewall loader\n```\n\nOn base, sudo ran all four as root without a password; `apparmor-info` and `anondate` then exited non-zero on their own (exit 1 after printing audit lines, exit 4 without a Tor consensus). With this PR all four are refused, and `systemctl status whonix-firewall`, one of the kept rules, still works. `sudo -l -U user` lists the `dmesg \"\"` rule on base and not on head. The test called `dmesg` with an empty-string argument, which that rule (no arguments allowed) doesn't match, so sudo asked for a password on both builds.\n\nTested on Qubes OS 4.3.2 in a nested KVM lab (KSM on at the outer host; functional checks only). `systemcheck` `3:53.4-1` `.deb` packages built from base `53be64f2` and this PR's head `e56b3410` were installed in a `whonix-workstation-18` clone (Debian 13.5, `sudo` `1.9.16p2-3+deb13u2`, `privleap` `3:7.2-1`), and `visudo -c` parses every file in `/etc/sudoers.d` on both builds. With the head build, `systemcheck --cli` ran to the end as `user` on a Whonix-Workstation and a Whonix-Gateway qube, calling privleap actions (`leaprun system-ready-check`, `leaprun read-systemctl-logs-failed-units-pretty`) and printing no sudo password prompt. It exited 1 on both: the test qubes had failed units, so the system-ready check failed, and `helper-scripts` `3:55.8-1` had been installed without `uuid-runtime`, so the upgrade simulation failed. There is no base run of `systemcheck --cli` to compare.\n\nFull end-to-end record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/65e4dde080708dd0739ec8894666bc8d495ad0bd/proofs/Kicksecure__systemcheck__8/README.md"
+  },
+  "append_at_end": false,
+  "scrub": {
+    "e2e-l5-olct": "test-ws2-template",
+    "e2e-l5-gwt2": "test-gw-template",
+    "e2e-l5-olc": "test-ws2",
+    "e2e-l5-gw2": "test-gw",
+    "e2e-l5-ws": "test-ws"
+  },
+  "blocks": [
+    {
+      "summary": "Before: base 53be64f2 DEB, sudoers policy and sudo -n checks",
+      "path": "proofs/Kicksecure__systemcheck__8/logs/before-base.log"
+    },
+    {
+      "summary": "After: head e56b3410 DEB, sudoers policy and sudo -n checks",
+      "path": "proofs/Kicksecure__systemcheck__8/logs/after-head.log"
+    },
+    {
+      "summary": "Regression on head: systemcheck --cli as user on Whonix-Workstation and Whonix-Gateway",
+      "path": "proofs/Kicksecure__systemcheck__8/logs/regression-systemcheck-cli.log"
+    }
+  ],
+  "strip_ansi": true
+}

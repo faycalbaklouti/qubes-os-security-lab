@@ -1,0 +1,62 @@
+From 39f771fcfe68ce113af4c224469ca3e0d6cf77e7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 14:28:23 +0000
+Subject: [PATCH 1/2] rules: apply specialtarget=dns limits whatever proto=
+ says
+
+A rule such as "accept specialtarget=dns proto=udp" took the
+"Some rule_proto" branch of matches_proto, which never looked at
+specialtarget, so it accepted UDP to any address and port.
+
+Check specialtarget=dns once (destination is a DNS server, TCP/UDP port
+53) and AND it with the proto=/dstports= checks, as the Linux
+qubes-firewall does. With proto=icmp such a rule never matches.
+
+Fixes #238
+---
+ rules.ml | 29 +++++++++++++++--------------
+ 1 file changed, 15 insertions(+), 14 deletions(-)
+
+diff --git a/rules.ml b/rules.ml
+index c85a596..6196d31 100644
+--- a/rules.ml
++++ b/rules.ml
+@@ -20,20 +20,21 @@ module Classifier = struct
+     | Some (Q.Range_inclusive (min, max)) -> min <= port && port <= max
+ 
+   let matches_proto rule dns_servers packet =
+-    match (rule.Q.proto, rule.Q.specialtarget) with
+-    | None, None -> true
+-    | None, Some `dns
+-      when List.mem packet.ipv4_header.Ipv4_packet.dst dns_servers -> (
+-        (* specialtarget=dns applies only to the specialtarget destination IPs, and
+-         specialtarget=dns is also implicitly tcp/udp port 53 *)
+-        match packet.transport_header with
+-        | `TCP header -> header.Tcp.Tcp_packet.dst_port = dns_port
+-        | `UDP header -> header.Udp_packet.dst_port = dns_port
+-        | _ -> false)
+-    (* DNS rules can only match traffic headed to the specialtarget hosts, so any other destination
+-   isn't a match for DNS rules *)
+-    | None, Some `dns -> false
+-    | Some rule_proto, _ -> (
++    (* specialtarget=dns applies only to the specialtarget destination IPs, and
++       is also implicitly tcp/udp port 53, whatever proto= says *)
++    let matches_dns_target () =
++      List.mem packet.ipv4_header.Ipv4_packet.dst dns_servers
++      &&
++      match packet.transport_header with
++      | `TCP header -> header.Tcp.Tcp_packet.dst_port = dns_port
++      | `UDP header -> header.Udp_packet.dst_port = dns_port
++      | _ -> false
++    in
++    (rule.Q.specialtarget = None || matches_dns_target ())
++    &&
++    match rule.Q.proto with
++    | None -> true
++    | Some rule_proto -> (
+         match (rule_proto, packet.transport_header) with
+         | `tcp, `TCP header ->
+             matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
+-- 
+2.43.0
+

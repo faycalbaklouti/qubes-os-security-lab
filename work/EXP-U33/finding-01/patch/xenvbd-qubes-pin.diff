@@ -1,0 +1,199 @@
+diff --git a/src/xenvbd/adapter.c b/src/xenvbd/adapter.c
+index 0f9500c..cabcfc8 100644
+--- a/src/xenvbd/adapter.c
++++ b/src/xenvbd/adapter.c
+@@ -1619,7 +1619,11 @@ AdapterGetNextSGEntry(
+     UNREFERENCED_PARAMETER(Adapter);
+ 
+     ASSERT3P(SGList, !=, NULL);
+-    ASSERT3U(SrbExt->SGIndex, <, SGList->NumberOfElements);
++    if (SGList == NULL || SrbExt->SGIndex >= SGList->NumberOfElements) {
++        *Offset = 0;
++        *Length = 0;
++        return 0;
++    }
+ 
+     SGElement = &SGList->List[SrbExt->SGIndex];
+ 
+diff --git a/src/xenvbd/frontend.c b/src/xenvbd/frontend.c
+index d8e3287..f42830b 100644
+--- a/src/xenvbd/frontend.c
++++ b/src/xenvbd/frontend.c
+@@ -405,6 +405,7 @@ __WaitState(
+     LARGE_INTEGER   Timeout;
+ 
+     LARGE_INTEGER   StartTime;
++    LARGE_INTEGER   BeginTime;
+     LARGE_INTEGER   CurrentTime;
+     ULONG           Count = 0;
+ 
+@@ -422,9 +423,9 @@ __WaitState(
+         goto fail1;
+ 
+     KeQuerySystemTime(&StartTime);
++    BeginTime = StartTime;
+ 
+     while (OldState == *State) {
+-        // check event and spin or read
+ #pragma prefast(suppress:28121)
+         if (KeWaitForSingleObject(&Event, Executive, KernelMode, 
+                                     FALSE, &Timeout) == STATUS_TIMEOUT) {
+@@ -439,12 +440,26 @@ __WaitState(
+                 ++Count;
+             }
+ 
++            if ((CurrentTime.QuadPart - BeginTime.QuadPart) > 1200000000LL) {
++                Status = STATUS_IO_TIMEOUT;
++                goto fail2;
++            }
++
+             continue;
+         }
+ 
++        KeClearEvent(&Event);
++
+         Status = __ReadState(Frontend, NULL, Frontend->BackendPath, State);
+         if (!NT_SUCCESS(Status))
+             goto fail2;
++
++        KeQuerySystemTime(&CurrentTime);
++        if ((CurrentTime.QuadPart - BeginTime.QuadPart) > 1200000000LL &&
++            OldState == *State) {
++            Status = STATUS_IO_TIMEOUT;
++            goto fail2;
++        }
+     }
+ 
+     XENBUS_STORE(WatchRemove,
+@@ -857,6 +872,7 @@ FrontendReadDiskInfo(
+ {
+     BOOLEAN                 Changed;
+     PXENVBD_DISKINFO        DiskInfo = &Frontend->DiskInfo;
++    const ULONG             OldSectorSize = DiskInfo->SectorSize;
+ 
+     Changed = FrontendReadDiskValue32(Frontend,
+                                       "info",
+@@ -874,6 +890,16 @@ FrontendReadDiskInfo(
+     if (!Changed)
+         return;
+ 
++    if (Frontend->Caps.Connected &&
++        OldSectorSize != 0 &&
++        DiskInfo->SectorSize != OldSectorSize) {
++        Error("Target[%d] : Rejecting runtime SectorSize change %lu -> %lu!\n",
++              Frontend->TargetId,
++              OldSectorSize,
++              DiskInfo->SectorSize);
++        DiskInfo->SectorSize = OldSectorSize;
++    }
++
+     if (DiskInfo->DiskInfo & VDISK_READONLY) {
+         Warning("Target[%d] : DiskInfo contains VDISK_READONLY flag!\n",
+                 Frontend->TargetId);
+@@ -883,6 +909,7 @@ FrontendReadDiskInfo(
+                 Frontend->TargetId);
+     }
+     if (DiskInfo->SectorSize < BLKIF_SECTOR_SIZE ||
++        DiskInfo->SectorSize > PAGE_SIZE ||
+         (DiskInfo->SectorSize & (DiskInfo->SectorSize - 1)) != 0) {
+         Error("Target[%d] : Invalid SectorSize %lu, defaulting to %u!\n",
+               Frontend->TargetId,
+@@ -1151,6 +1178,9 @@ FrontendSetNumQueues(
+         XENBUS_STORE(Free,
+                      &Frontend->StoreInterface,
+                      Buffer);
++
++        if (BackendMaxQueues == 0)
++            BackendMaxQueues = 1;
+     } else {
+         BackendMaxQueues = 1;
+     }
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index d7daaab..d986d8b 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -644,6 +644,9 @@ BlkifRingPrepareSegment(
+                                 0,
+                                 &Offset,
+                                 &Length);
++    if (Length == 0)
++        goto fail1;
++
+     if ((Offset & (SectorSize - 1)) == 0 &&
+         (Length & (SectorSize - 1)) == 0) {
+         InterlockedIncrement(&Ring->Stats[XENVBD_STAT_SEGMENTS_GRANTED]);
+@@ -690,6 +693,8 @@ BlkifRingPrepareSegment(
+                                         Length,
+                                         &Offset,
+                                         &Length);
++            if (Length == 0)
++                goto fail1;
+             Mdl->Size += sizeof(PFN_NUMBER);
+             Mdl->ByteCount += Length;
+             Bounce->SourcePfn[1] = Pfn;
+@@ -749,11 +754,20 @@ BlkifRingPrepareReadWrite(
+     LIST_ENTRY              List;
+     const ULONG             MaxIndirect = FrontendGetFeatures(Frontend)->Indirect;
+     const ULONG             SectorShift = FrontendGetDiskInfo(Frontend)->SectorShift;
++    const ULONG64           TransferSectors = (ULONG64)Cdb_TransferBlock(Srb) << SectorShift;
+     ULONG64                 SectorStart = Cdb_LogicalBlock(Srb) << SectorShift;
+-    ULONG                   SectorsLeft = Cdb_TransferBlock(Srb) << SectorShift;
++    ULONG                   SectorsLeft;
+ 
+     InitializeListHead(&List);
+ 
++    if (TransferSectors > MAXULONG ||
++        TransferSectors * BLKIF_SECTOR_SIZE > Srb->DataTransferLength) {
++        Srb->SrbStatus = SRB_STATUS_INVALID_REQUEST;
++        return STATUS_INVALID_PARAMETER;
++    }
++
++    SectorsLeft = (ULONG)TransferSectors;
++
+     __Operation(Cdb_OperationEx(Srb), &Operation, &ReadOnly);
+ 
+     Srb->SrbStatus = SRB_STATUS_PENDING;
+@@ -1236,24 +1250,31 @@ BlkifRingPoll(
+         if (rsp_cons == rsp_prod || Retry)
+             break;
+ 
++        if (rsp_prod - rsp_cons > BlkifRing->Front.req_prod_pvt - rsp_cons)
++            break;
++
+         KeMemoryBarrier();
+ 
+         while (rsp_cons != rsp_prod && !Retry) {
+             blkif_response_t    *rsp;
++            ULONG64             id;
++            SHORT               status;
+             PXENVBD_REQUEST     Request;
+ 
+             rsp = RING_GET_RESPONSE(&BlkifRing->Front, rsp_cons);
++            id = (ULONG64)ReadNoFence64((LONG64 volatile *)&rsp->id);
++            status = ReadNoFence16(&rsp->status);
+             rsp_cons++;
+ 
+             BlkifRing->Stopped = FALSE;
+ 
+             Request = __BlkifRingGetSubmittedRequest(BlkifRing,
+-                                                     rsp->id);
++                                                     id);
+             if (Request != NULL) {
+                 BlkifRing->ResponsesProcessed++;
+                 __BlkifRingCompleteResponse(BlkifRing,
+                                             Request,
+-                                            rsp->status);
++                                            status);
+             }
+ 
+             if (rsp_cons - BlkifRing->Front.rsp_cons > XENVBD_BATCH(BlkifRing))
+@@ -1410,7 +1431,8 @@ BlkifRingSchedule(
+         status = __BlkifRingPrepareSrb(BlkifRing, SrbExt);
+         if (!NT_SUCCESS(status)) {
+             PSCSI_REQUEST_BLOCK Srb = SrbExt->Srb;
+-            Srb->SrbStatus = SRB_STATUS_BUSY;
++            if (Srb->SrbStatus == SRB_STATUS_PENDING || Srb->SrbStatus == 0)
++                Srb->SrbStatus = SRB_STATUS_BUSY;
+             __BlkifRingCompleteSrb(BlkifRing, SrbExt);
+         }
+     }

@@ -1,0 +1,51 @@
+--- a/generate-boot-img.sh
++++ b/generate-boot-img.sh
+@@ -34,16 +34,30 @@
+ # Create mount point directory and output directory
+ mkdir -p "${MNTDIR}" "${OUTPUTDIR}"
+ 
++EFI_BIN="${WORKDIR}/bootx64.efi"
++rpm2cpio "${RPM}" | cpio -i --to-stdout './boot/uki-xen-signed-*.efi' > "${EFI_BIN}"
++if [ ! -s "${EFI_BIN}" ]; then
++    echo "Failed to extract uki-xen-signed-*.efi from ${RPM}" >&2
++    exit 1
++fi
++
++EFI_BYTES=$(stat -c %s "${EFI_BIN}")
++PART_MIB=$(( (EFI_BYTES + 1048575) / 1048576 + 32 ))
++if [ "${PART_MIB}" -lt 100 ]; then
++    PART_MIB=100
++fi
++IMG_MIB=$(( PART_MIB + 28 ))
++
+ # Create raw image
+ IMG="${OUTPUTDIR}/boot.img"
+ rm -f "${IMG}"
+-truncate -s 128MiB "${IMG}"
++truncate -s "${IMG_MIB}MiB" "${IMG}"
+ 
+ # Have static UUIDs to make partition table reproducible
+ /usr/sbin/sfdisk "$IMG" <<EOF || exit 1
+ label: gpt
+ label-id: f4796a2a-e377-45bd-b539-d6d49e569055
+-size=100MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=fa4d6529-56da-47c7-ae88-e2dfecb72621, name="EFI System"
++size=${PART_MIB}MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid=fa4d6529-56da-47c7-ae88-e2dfecb72621, name="EFI System"
+ EOF
+ 
+ # Create loop device associated to the boot image
+@@ -54,9 +68,13 @@
+ # Mount loop device and copy EFI binary
+ mount "${EFI_IMG_DEV}" "${MNTDIR}"
+ mkdir -p "${MNTDIR}/EFI/BOOT/"
+-rpm2cpio "${RPM}" | cpio -i --to-stdout './boot/xen-signed-*.efi' > "${MNTDIR}/EFI/BOOT/bootx64.efi"
++cp "${EFI_BIN}" "${MNTDIR}/EFI/BOOT/bootx64.efi"
+ cp "${MNTDIR}/EFI/BOOT/bootx64.efi" "$OUTPUTDIR"
+ 
+ # Debug info
+-tree "${MNTDIR}"
++if command -v tree >/dev/null 2>&1; then
++    tree "${MNTDIR}"
++else
++    find "${MNTDIR}" -ls
++fi
+ sha256sum "${MNTDIR}/EFI/BOOT/bootx64.efi"

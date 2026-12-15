@@ -1,0 +1,123 @@
+== 2026-12-14T20:44:26Z verify-only with a missing private volume (qubes-issues#11383)
+Qubes release 4.3.2 (R4.3) kernel 6.18.66-2.qubes.fc41.x86_64 xen 4.19.6
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+
+######## steps as written in the issue
+
+$ qvm-create --label red backup-test
+
+$ qvm-firewall backup-test add accept dsthost=192.0.2.1
+
+$ echo test-passphrase > pass
+
+$ qvm-backup -p pass -y backup-test.bk backup-test
+Making a backup... 158.84%Making a backup... 2200.00%Making a backup... 2205.35%Making a backup... 2300.00%------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      backup-test |           VM |      4.0 KiB |
+------------------+--------------+--------------+
+      Total size: |                     4.0 KiB |
+------------------+--------------+--------------+
+(list of qubes not selected left out)
+$ python3 drop_private.py backup-test.bk backup-test-missing.bk
+
+$ qvm-backup-restore --verify-only --passphrase-file pass backup-test-missing.bk; echo "exit code: $?"
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying backup-test...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+-------------+-------+----------------+-----------+-------+
+        name |  type |       template |     netvm | label |
+-------------+-------+----------------+-----------+-------+
+ backup-test | AppVM | fedora-44-xfce | (default) |   red |
+
+qubesadmin.backup: -> Done.
+exit code: 0
+
+######## control: the complete backup
+
+$ qvm-backup-restore --verify-only --passphrase-file pass backup-test.bk; echo "exit code: $?"
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying backup-test...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+-------------+-------+----------------+-----------+-------+
+        name |  type |       template |     netvm | label |
+-------------+-------+----------------+-----------+-------+
+ backup-test | AppVM | fedora-44-xfce | (default) |   red |
+
+qubesadmin.backup: -> Done.
+exit code: 0
+
+######## what the two files hold
+
+$ tar -tif backup-test.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+vm22/private.img.000.enc
+vm22/firewall.xml.000.enc
+
+$ tar -tif backup-test-missing.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+vm22/firewall.xml.000.enc
+
+######## a qube without a firewall rule: its whole directory goes with the private volume
+
+$ qvm-create --label red backup-test2
+
+$ qvm-backup -p pass -y backup-test2.bk backup-test2
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+     backup-test2 |           VM |            0 |
+------------------+--------------+--------------+
+      Total size: |                           0 |
+------------------+--------------+--------------+
+(list of qubes not selected left out)
+$ python3 drop_private.py backup-test2.bk backup-test2-missing.bk
+
+$ tar -tif backup-test2.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+vm23/private.img.000.enc
+
+$ tar -tif backup-test2-missing.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+
+$ qvm-backup-restore --verify-only --passphrase-file pass backup-test2-missing.bk; echo "exit code: $?"
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying backup-test2...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+
+--------------+-------+----------------+-----------+-------+
+         name |  type |       template |     netvm | label |
+--------------+-------+----------------+-----------+-------+
+ backup-test2 | AppVM | fedora-44-xfce | (default) |   red |
+
+qvm-backup-restore: error: unable to read the qubes backup file backup-test2-missing.bk (2): b'tar: vm23: Not found in archive\ntar: Exiting with failure status due to previous errors\n'
+exit code: 1
+
+######## cleanup
+
+$ qvm-remove -f backup-test backup-test2
+
+$ qvm-ls --raw-list | grep -c backup-test
+0
+== 2026-12-14T20:45:42Z DONE

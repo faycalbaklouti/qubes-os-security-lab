@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md`, load required skills and artifacts, and produce the review strictly in the requested format. I'll stop when the complete review matching the exact required sections (with no replacement prose or code) is delivered.

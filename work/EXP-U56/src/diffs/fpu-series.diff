@@ -1,0 +1,1614 @@
+==== 511ab162ef x86/vmx: Remove lazy FPU support
+
+diff --git a/xen/arch/x86/hvm/vmx/vmcs.c b/xen/arch/x86/hvm/vmx/vmcs.c
+index c2e7f9aed3..8e52ef4d49 100644
+--- a/xen/arch/x86/hvm/vmx/vmcs.c
++++ b/xen/arch/x86/hvm/vmx/vmcs.c
+@@ -1244,16 +1244,13 @@ static int construct_vmcs(struct vcpu *v)
+     __vmwrite(HOST_GS_SELECTOR, 0);
+     __vmwrite(HOST_FS_BASE, 0);
+     __vmwrite(HOST_GS_BASE, 0);
+     __vmwrite(HOST_TR_SELECTOR, TSS_SELECTOR);
+ 
+     /* Host control registers. */
+-    v->arch.hvm.vmx.host_cr0 = read_cr0() & ~X86_CR0_TS;
+-    if ( !v->arch.fully_eager_fpu )
+-        v->arch.hvm.vmx.host_cr0 |= X86_CR0_TS;
+-    __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
++    __vmwrite(HOST_CR0, read_cr0());
+     __vmwrite(HOST_CR4, mmu_cr4_features);
+     if ( cpu_has_vmx_efer )
+         __vmwrite(HOST_EFER, read_efer());
+ 
+     /* Host CS:RIP. */
+     __vmwrite(HOST_CS_SELECTOR, __HYPERVISOR_CS);
+@@ -1327,14 +1324,13 @@ static int construct_vmcs(struct vcpu *v)
+ 
+     __vmwrite(GUEST_INTERRUPTIBILITY_INFO, 0);
+     __vmwrite(GUEST_DR7, 0);
+     __vmwrite(VMCS_LINK_POINTER, ~0UL);
+ 
+     v->arch.hvm.vmx.exception_bitmap = HVM_TRAP_MASK
+-              | (paging_mode_hap(d) ? 0 : (1U << X86_EXC_PF))
+-              | (v->arch.fully_eager_fpu ? 0 : (1U << X86_EXC_NM));
++              | (paging_mode_hap(d) ? 0 : (1U << X86_EXC_PF));
+ 
+     if ( cpu_has_vmx_notify_vm_exiting )
+         __vmwrite(NOTIFY_WINDOW, vm_notify_window);
+ 
+     vmx_update_exception_bitmap(v);
+ 
+diff --git a/xen/arch/x86/hvm/vmx/vmx.c b/xen/arch/x86/hvm/vmx/vmx.c
+index 82c55f49ae..03daf2f52b 100644
+--- a/xen/arch/x86/hvm/vmx/vmx.c
++++ b/xen/arch/x86/hvm/vmx/vmx.c
+@@ -65,13 +65,12 @@ static int  vmx_alloc_vlapic_mapping(struct domain *d);
+ static void vmx_free_vlapic_mapping(struct domain *d);
+ static void vmx_install_vlapic_mapping(struct vcpu *v);
+ static void cf_check vmx_update_guest_cr(
+     struct vcpu *v, unsigned int cr, unsigned int flags);
+ static void cf_check vmx_update_guest_efer(struct vcpu *v);
+ static void cf_check vmx_wbinvd_intercept(void);
+-static void cf_check vmx_fpu_dirty_intercept(void);
+ static int cf_check vmx_msr_read_intercept(
+     unsigned int msr, uint64_t *msr_content);
+ static int cf_check vmx_msr_write_intercept(
+     unsigned int msr, uint64_t msr_content);
+ static void cf_check vmx_invlpg(struct vcpu *v, unsigned long linear);
+ 
+@@ -1127,47 +1126,12 @@ static int cf_check vmx_load_vmcs_ctxt(struct vcpu *v, struct hvm_hw_cpu *ctxt)
+         return -EINVAL;
+     }
+ 
+     return 0;
+ }
+ 
+-static void vmx_fpu_enter(struct vcpu *v)
+-{
+-    vcpu_restore_fpu_lazy(v);
+-    v->arch.hvm.vmx.exception_bitmap &= ~(1u << X86_EXC_NM);
+-    vmx_update_exception_bitmap(v);
+-    v->arch.hvm.vmx.host_cr0 &= ~X86_CR0_TS;
+-    __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
+-}
+-
+-static void cf_check vmx_fpu_leave(struct vcpu *v)
+-{
+-    ASSERT(!v->fpu_dirtied);
+-    ASSERT(read_cr0() & X86_CR0_TS);
+-
+-    if ( !(v->arch.hvm.vmx.host_cr0 & X86_CR0_TS) )
+-    {
+-        v->arch.hvm.vmx.host_cr0 |= X86_CR0_TS;
+-        __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
+-    }
+-
+-    /*
+-     * If the guest does not have TS enabled then we must cause and handle an
+-     * exception on first use of the FPU. If the guest *does* have TS enabled
+-     * then this is not necessary: no FPU activity can occur until the guest
+-     * clears CR0.TS, and we will initialise the FPU when that happens.
+-     */
+-    if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-    {
+-        v->arch.hvm.hw_cr[0] |= X86_CR0_TS;
+-        __vmwrite(GUEST_CR0, v->arch.hvm.hw_cr[0]);
+-        v->arch.hvm.vmx.exception_bitmap |= (1u << X86_EXC_NM);
+-        vmx_update_exception_bitmap(v);
+-    }
+-}
+-
+ static void cf_check vmx_ctxt_switch_from(struct vcpu *v)
+ {
+     /*
+      * Return early if trying to do a context switch without VMX enabled,
+      * this can happen when the hypervisor shuts down with HVM guests
+      * still running.
+@@ -1184,14 +1148,12 @@ static void cf_check vmx_ctxt_switch_from(struct vcpu *v)
+          * away the VMCS from us. As we're running with interrupts disabled,
+          * we also can't call vmx_vmcs_enter().
+          */
+         vmx_vmcs_reload(v);
+     }
+ 
+-    if ( !v->arch.fully_eager_fpu )
+-        vmx_fpu_leave(v);
+     vmx_save_guest_msrs(v);
+     vmx_restore_host_msrs();
+     vmx_save_dr(v);
+ 
+     if ( v->domain->arch.hvm.pi_ops.flags & PI_CSW_FROM )
+         vmx_pi_switch_from(v);
+@@ -1768,23 +1730,12 @@ static void cf_check vmx_update_guest_cr(
+ 
+         if ( !nestedhvm_vcpu_in_guestmode(v) )
+             __vmwrite(CR0_READ_SHADOW, v->arch.hvm.guest_cr[0]);
+         else
+             nvmx_set_cr_read_shadow(v, 0);
+ 
+-        if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-        {
+-            if ( v != current )
+-            {
+-                if ( !v->arch.fully_eager_fpu )
+-                    hw_cr0_mask |= X86_CR0_TS;
+-            }
+-            else if ( v->arch.hvm.hw_cr[0] & X86_CR0_TS )
+-                vmx_fpu_enter(v);
+-        }
+-
+         realmode = !(v->arch.hvm.guest_cr[0] & X86_CR0_PE);
+ 
+         if ( !vmx_unrestricted_guest(v) &&
+              (realmode != v->arch.hvm.vmx.vmx_realmode) )
+         {
+             enum x86_segment s;
+@@ -2912,25 +2863,23 @@ static struct hvm_function_table __initdata_cf_clobber vmx_function_table = {
+     .get_segment_register = vmx_get_segment_register,
+     .set_segment_register = vmx_set_segment_register,
+     .update_host_cr3      = vmx_update_host_cr3,
+     .update_guest_cr      = vmx_update_guest_cr,
+     .update_guest_efer    = vmx_update_guest_efer,
+     .cpuid_policy_changed = vmx_cpuid_policy_changed,
+-    .fpu_leave            = vmx_fpu_leave,
+     .set_guest_pat        = vmx_set_guest_pat,
+     .get_guest_pat        = vmx_get_guest_pat,
+     .set_tsc_offset       = vmx_set_tsc_offset,
+     .inject_event         = vmx_inject_event,
+     .init_hypercall_page  = vmx_init_hypercall_page,
+     .event_pending        = vmx_event_pending,
+     .get_pending_event    = vmx_get_pending_event,
+     .invlpg               = vmx_invlpg,
+     .cpu_up               = vmx_cpu_up,
+     .cpu_down             = vmx_cpu_down,
+     .wbinvd_intercept     = vmx_wbinvd_intercept,
+-    .fpu_dirty_intercept  = vmx_fpu_dirty_intercept,
+     .msr_read_intercept   = vmx_msr_read_intercept,
+     .msr_write_intercept  = vmx_msr_write_intercept,
+     .handle_cd            = vmx_handle_cd,
+     .set_info_guest       = vmx_set_info_guest,
+     .set_rdtsc_exiting    = vmx_set_rdtsc_exiting,
+     .nhvm_vcpu_initialise = nvmx_vcpu_initialise,
+@@ -3278,26 +3227,12 @@ void update_guest_eip(void)
+     }
+ 
+     if ( regs->eflags & X86_EFLAGS_TF )
+         hvm_inject_hw_exception(X86_EXC_DB, X86_EVENT_NO_EC);
+ }
+ 
+-static void cf_check vmx_fpu_dirty_intercept(void)
+-{
+-    struct vcpu *curr = current;
+-
+-    vmx_fpu_enter(curr);
+-
+-    /* Disable TS in guest CR0 unless the guest wants the exception too. */
+-    if ( !(curr->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-    {
+-        curr->arch.hvm.hw_cr[0] &= ~X86_CR0_TS;
+-        __vmwrite(GUEST_CR0, curr->arch.hvm.hw_cr[0]);
+-    }
+-}
+-
+ static void vmx_dr_access(unsigned long exit_qualification,
+                           struct cpu_user_regs *regs)
+ {
+     struct vcpu *v = current;
+ 
+     TRACE(TRC_HVM_DR_WRITE);
+@@ -4540,16 +4475,13 @@ void asmlinkage vmx_vmexit_handler(struct cpu_user_regs *regs)
+             {
+                 update_guest_eip(); /* Safe: INT3 */
+                 v->arch.gdbsx_vcpu_event = X86_EXC_BP;
+                 domain_pause_for_debugger();
+             }
+             break;
+-        case X86_EXC_NM:
+-            TRACE(TRC_HVM_TRAP, vector);
+-            vmx_fpu_dirty_intercept();
+-            break;
++
+         case X86_EXC_PF:
+             __vmread(EXIT_QUALIFICATION, &exit_qualification);
+             __vmread(VM_EXIT_INTR_ERROR_CODE, &ecode);
+             regs->error_code = ecode;
+ 
+             HVM_DBG_LOG(DBG_LEVEL_VMMU,
+diff --git a/xen/arch/x86/hvm/vmx/vvmx.c b/xen/arch/x86/hvm/vmx/vvmx.c
+index 38952f0696..e4cdfe55c1 100644
+--- a/xen/arch/x86/hvm/vmx/vvmx.c
++++ b/xen/arch/x86/hvm/vmx/vvmx.c
+@@ -1235,15 +1235,12 @@ static void virtual_vmentry(struct cpu_user_regs *regs)
+         vvmcs_to_shadow_bulk(v, ARRAY_SIZE(gpdpte_fields), gpdpte_fields);
+ 
+     regs->rip = get_vvmcs(v, GUEST_RIP);
+     regs->rsp = get_vvmcs(v, GUEST_RSP);
+     regs->rflags = get_vvmcs(v, GUEST_RFLAGS);
+ 
+-    /* updating host cr0 to sync TS bit */
+-    __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
+-
+     /* Setup virtual ETP for L2 guest*/
+     if ( nestedhvm_paging_mode_hap(v) )
+         /* This will setup the initial np2m for the nested vCPU */
+         __vmwrite(EPT_POINTER, get_shadow_eptp(v));
+     else
+         __vmwrite(EPT_POINTER, get_host_eptp(v));
+@@ -1465,15 +1462,12 @@ static void virtual_vmexit(struct cpu_user_regs *regs)
+ 
+     regs->rip = get_vvmcs(v, HOST_RIP);
+     regs->rsp = get_vvmcs(v, HOST_RSP);
+     /* VM exit clears all bits except bit 1 */
+     regs->rflags = X86_EFLAGS_MBS;
+ 
+-    /* updating host cr0 to sync TS bit */
+-    __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
+-
+     if ( cpu_has_vmx_virtual_intr_delivery )
+         nvmx_update_apicv(v);
+ 
+     nvcpu->nv_vmswitch_in_progress = 0;
+ }
+ 
+@@ -2455,25 +2449,20 @@ int nvmx_n2_vmexit_handler(struct cpu_user_regs *regs,
+         u64 exec_bitmap;
+         int vector;
+ 
+         __vmread(VM_EXIT_INTR_INFO, &intr_info);
+         vector = intr_info & INTR_INFO_VECTOR_MASK;
+         /*
+-         * decided by L0 and L1 exception bitmap, if the vetor is set by
+-         * both, L0 has priority on #PF and #NM, L1 has priority on others
++         * decided by L0 and L1 exception bitmap, if the vector is set by
++         * both, L0 has priority on #PF, L1 has priority on others
+          */
+         if ( vector == X86_EXC_PF )
+         {
+             if ( paging_mode_hap(v->domain) )
+                 nvcpu->nv_vmexit_pending = 1;
+         }
+-        else if ( vector == X86_EXC_NM )
+-        {
+-            if ( v->fpu_dirtied )
+-                nvcpu->nv_vmexit_pending = 1;
+-        }
+         else if ( (intr_info & valid_mask) == valid_mask )
+         {
+             exec_bitmap = get_vvmcs(v, EXCEPTION_BITMAP);
+ 
+             if ( exec_bitmap & (1 << vector) )
+                 nvcpu->nv_vmexit_pending = 1;
+diff --git a/xen/arch/x86/include/asm/hvm/vmx/vmcs.h b/xen/arch/x86/include/asm/hvm/vmx/vmcs.h
+index 879ec10cef..88bded5190 100644
+--- a/xen/arch/x86/include/asm/hvm/vmx/vmcs.h
++++ b/xen/arch/x86/include/asm/hvm/vmx/vmcs.h
+@@ -146,14 +146,12 @@ struct vmx_vcpu {
+     unsigned int         host_msr_count;
+ 
+     unsigned long        eoi_exitmap_changed;
+     DECLARE_BITMAP(eoi_exit_bitmap, X86_IDT_VECTORS);
+     struct pi_desc       pi_desc;
+ 
+-    unsigned long        host_cr0;
+-
+     /* Do we need to tolerate a spurious EPT_MISCONFIG VM exit? */
+     bool                 ept_spurious_misconfig;
+ 
+ #ifdef CONFIG_VMTRACE
+     /* Processor Trace configured and enabled for the vcpu. */
+     bool                 ipt_active;
+==== 3356d685db x86/svm: Remove lazy FPU support
+
+diff --git a/xen/arch/x86/hvm/svm/nestedsvm.c b/xen/arch/x86/hvm/svm/nestedsvm.c
+index a63ec61346..ef6fa5d23b 100644
+--- a/xen/arch/x86/hvm/svm/nestedsvm.c
++++ b/xen/arch/x86/hvm/svm/nestedsvm.c
+@@ -162,64 +162,12 @@ int cf_check nsvm_vcpu_reset(struct vcpu *v)
+     svm->ns_iomap = NULL;
+ 
+     nestedsvm_vcpu_stgi(v);
+     return 0;
+ }
+ 
+-static uint64_t nestedsvm_fpu_vmentry(uint64_t n1cr0,
+-    struct vmcb_struct *vvmcb,
+-    struct vmcb_struct *n1vmcb, struct vmcb_struct *n2vmcb)
+-{
+-    uint64_t vcr0;
+-
+-    vcr0 = vvmcb->_cr0;
+-    if ( !(n1cr0 & X86_CR0_TS) && (n1vmcb->_cr0 & X86_CR0_TS) )
+-    {
+-        /*
+-         * svm_fpu_leave() run while l1 guest was running.
+-         * Sync FPU state with l2 guest.
+-         */
+-        vcr0 |= X86_CR0_TS;
+-        n2vmcb->_exception_intercepts |= (1U << X86_EXC_NM);
+-    }
+-    else if ( !(vcr0 & X86_CR0_TS) && (n2vmcb->_cr0 & X86_CR0_TS) )
+-    {
+-        /*
+-         * svm_fpu_enter() run while l1 guest was running.
+-         * Sync FPU state with l2 guest.
+-         */
+-        vcr0 &= ~X86_CR0_TS;
+-        n2vmcb->_exception_intercepts &= ~(1U << X86_EXC_NM);
+-    }
+-
+-    return vcr0;
+-}
+-
+-static void nestedsvm_fpu_vmexit(struct vmcb_struct *n1vmcb,
+-    struct vmcb_struct *n2vmcb, uint64_t n1cr0, uint64_t guest_cr0)
+-{
+-    if ( !(guest_cr0 & X86_CR0_TS) && (n2vmcb->_cr0 & X86_CR0_TS) )
+-    {
+-        /*
+-         * svm_fpu_leave() run while l2 guest was running.
+-         * Sync FPU state with l1 guest.
+-         */
+-        n1vmcb->_cr0 |= X86_CR0_TS;
+-        n1vmcb->_exception_intercepts |= (1U << X86_EXC_NM);
+-    }
+-    else if ( !(n1cr0 & X86_CR0_TS) && (n1vmcb->_cr0 & X86_CR0_TS) )
+-    {
+-        /*
+-         * svm_fpu_enter() run while l2 guest was running.
+-         * Sync FPU state with l1 guest.
+-         */
+-        n1vmcb->_cr0 &= ~X86_CR0_TS;
+-        n1vmcb->_exception_intercepts &= ~(1U << X86_EXC_NM);
+-    }
+-}
+-
+ static int nsvm_vcpu_hostsave(struct vcpu *v, unsigned int inst_len)
+ {
+     struct nestedsvm *svm = &vcpu_nestedsvm(v);
+     struct nestedvcpu *nv = &vcpu_nestedhvm(v);
+     struct vmcb_struct *n1vmcb;
+ 
+@@ -243,13 +191,12 @@ static int nsvm_vcpu_hostsave(struct vcpu *v, unsigned int inst_len)
+     return 0;
+ }
+ 
+ static int nsvm_vcpu_hostrestore(struct vcpu *v, struct cpu_user_regs *regs)
+ {
+     struct nestedvcpu *nv = &vcpu_nestedhvm(v);
+-    struct nestedsvm *svm = &vcpu_nestedsvm(v);
+     struct vmcb_struct *n1vmcb, *n2vmcb;
+     int rc;
+ 
+     n1vmcb = nv->nv_n1vmcx;
+     n2vmcb = nv->nv_n2vmcx;
+     ASSERT(n1vmcb != NULL);
+@@ -278,22 +225,19 @@ static int nsvm_vcpu_hostrestore(struct vcpu *v, struct cpu_user_regs *regs)
+     if ( rc == X86EMUL_EXCEPTION )
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+     if ( rc != X86EMUL_OKAY )
+         gdprintk(XENLOG_ERR, "hvm_set_cr4 failed, rc: %u\n", rc);
+ 
+     /* CR0 */
+-    nestedsvm_fpu_vmexit(n1vmcb, n2vmcb,
+-        svm->ns_cr0, v->arch.hvm.guest_cr[0]);
+     v->arch.hvm.guest_cr[0] = n1vmcb->_cr0 | X86_CR0_PE;
+     n1vmcb->rflags &= ~X86_EFLAGS_VM;
+     rc = hvm_set_cr0(n1vmcb->_cr0 | X86_CR0_PE, true);
+     if ( rc == X86EMUL_EXCEPTION )
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+     if ( rc != X86EMUL_OKAY )
+         gdprintk(XENLOG_ERR, "hvm_set_cr0 failed, rc: %u\n", rc);
+-    svm->ns_cr0 = v->arch.hvm.guest_cr[0];
+ 
+     /* CR2 */
+     v->arch.hvm.guest_cr[2] = n1vmcb->_cr2;
+     hvm_update_guest_cr(v, 2);
+ 
+     /* CR3 */
+@@ -415,13 +359,12 @@ static int nsvm_vmcb_prepare4vmrun(struct vcpu *v, struct cpu_user_regs *regs)
+ {
+     struct nestedvcpu *nv = &vcpu_nestedhvm(v);
+     struct nestedsvm *svm = &vcpu_nestedsvm(v);
+     struct vmcb_struct *ns_vmcb, *n1vmcb, *n2vmcb;
+     vmcbcleanbits_t clean = {};
+     int rc;
+-    uint64_t cr0;
+ 
+     ns_vmcb = nv->nv_vvmcx;
+     n1vmcb = nv->nv_n1vmcx;
+     n2vmcb = nv->nv_n2vmcx;
+     ASSERT(ns_vmcb != NULL);
+     ASSERT(n1vmcb != NULL);
+@@ -449,13 +392,12 @@ static int nsvm_vmcb_prepare4vmrun(struct vcpu *v, struct cpu_user_regs *regs)
+      * But this effort is not worth doing because:
+      * - Only the intercepts bit of the n1vmcb can effectively be used here
+      * - The CPU runs more instructions for the tracking than can be
+      *   safed here.
+      * The overhead comes from (ordered from highest to lowest):
+      * - svm_ctxt_switch_to (CPU context switching)
+-     * - svm_fpu_enter, svm_fpu_leave (lazy FPU switching)
+      * - emulated CLGI (clears VINTR intercept)
+      * - host clears VINTR intercept
+      * Test results show that the overhead is high enough that the
+      * tracked intercepts bit of the n1vmcb is practically *always* cleared.
+      */
+ 
+@@ -548,16 +490,14 @@ static int nsvm_vmcb_prepare4vmrun(struct vcpu *v, struct cpu_user_regs *regs)
+     if ( rc == X86EMUL_EXCEPTION )
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+     if ( rc != X86EMUL_OKAY )
+         gdprintk(XENLOG_ERR, "hvm_set_cr4 failed, rc: %u\n", rc);
+ 
+     /* CR0 */
+-    svm->ns_cr0 = v->arch.hvm.guest_cr[0];
+-    cr0 = nestedsvm_fpu_vmentry(svm->ns_cr0, ns_vmcb, n1vmcb, n2vmcb);
+     v->arch.hvm.guest_cr[0] = ns_vmcb->_cr0;
+-    rc = hvm_set_cr0(cr0, true);
++    rc = hvm_set_cr0(ns_vmcb->_cr0, true);
+     if ( rc == X86EMUL_EXCEPTION )
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+     if ( rc != X86EMUL_OKAY )
+         gdprintk(XENLOG_ERR, "hvm_set_cr0 failed, rc: %u\n", rc);
+ 
+     /* CR2 */
+@@ -1302,17 +1242,12 @@ nestedsvm_check_intercepts(struct vcpu *v, struct cpu_user_regs *regs,
+             return NESTEDHVM_VMEXIT_INJECT;
+         return NESTEDHVM_VMEXIT_HOST;
+ 
+     case VMEXIT_INTR:
+     case VMEXIT_NMI:
+         return NESTEDHVM_VMEXIT_HOST;
+-    case VMEXIT_EXCEPTION_NM:
+-        /* Host must handle lazy fpu context switching first.
+-         * Then inject the VMEXIT if L1 guest intercepts this.
+-         */
+-        return NESTEDHVM_VMEXIT_HOST;
+ 
+     case VMEXIT_NPF:
+         if ( nestedhvm_paging_mode_hap(v) )
+         {
+             if ( !is_intercepted )
+                 return NESTEDHVM_VMEXIT_FATALERROR;
+diff --git a/xen/arch/x86/hvm/svm/svm.c b/xen/arch/x86/hvm/svm/svm.c
+index 243c41fb13..2546705d24 100644
+--- a/xen/arch/x86/hvm/svm/svm.c
++++ b/xen/arch/x86/hvm/svm/svm.c
+@@ -101,83 +101,37 @@ void __update_guest_eip(struct cpu_user_regs *regs, unsigned int inst_len)
+ 
+ static void cf_check svm_cpu_down(void)
+ {
+     write_efer(read_efer() & ~EFER_SVME);
+ }
+ 
+-static void svm_fpu_enter(struct vcpu *v)
+-{
+-    struct vmcb_struct *n1vmcb = vcpu_nestedhvm(v).nv_n1vmcx;
+-
+-    vcpu_restore_fpu_lazy(v);
+-    vmcb_set_exception_intercepts(
+-        n1vmcb,
+-        vmcb_get_exception_intercepts(n1vmcb) & ~(1U << X86_EXC_NM));
+-}
+-
+-static void cf_check svm_fpu_leave(struct vcpu *v)
+-{
+-    struct vmcb_struct *n1vmcb = vcpu_nestedhvm(v).nv_n1vmcx;
+-
+-    ASSERT(!v->fpu_dirtied);
+-    ASSERT(read_cr0() & X86_CR0_TS);
+-
+-    /*
+-     * If the guest does not have TS enabled then we must cause and handle an
+-     * exception on first use of the FPU. If the guest *does* have TS enabled
+-     * then this is not necessary: no FPU activity can occur until the guest
+-     * clears CR0.TS, and we will initialise the FPU when that happens.
+-     */
+-    if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-    {
+-        vmcb_set_exception_intercepts(
+-            n1vmcb,
+-            vmcb_get_exception_intercepts(n1vmcb) | (1U << X86_EXC_NM));
+-        vmcb_set_cr0(n1vmcb, vmcb_get_cr0(n1vmcb) | X86_CR0_TS);
+-    }
+-}
+-
+ static void cf_check svm_update_guest_cr(
+     struct vcpu *v, unsigned int cr, unsigned int flags)
+ {
+     struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
+     uint64_t value;
+ 
+     switch ( cr )
+     {
+     case 0:
+-    {
+-        unsigned long hw_cr0_mask = 0;
+-
+-        if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-        {
+-            if ( v != current )
+-            {
+-                if ( !v->arch.fully_eager_fpu )
+-                    hw_cr0_mask |= X86_CR0_TS;
+-            }
+-            else if ( vmcb_get_cr0(vmcb) & X86_CR0_TS )
+-                svm_fpu_enter(v);
+-        }
+-
+         if ( paging_mode_hap(v->domain) )
+         {
+             uint32_t intercepts = vmcb_get_cr_intercepts(vmcb);
+ 
+             /* Trap CR3 updates if CR3 memory events are enabled. */
+             if ( v->domain->arch.monitor.write_ctrlreg_enabled &
+                  monitor_ctrlreg_bitmask(VM_EVENT_X86_CR3) )
+                vmcb_set_cr_intercepts(vmcb, intercepts | CR_INTERCEPT_CR3_WRITE);
+         }
+ 
+-        value = v->arch.hvm.guest_cr[0] | hw_cr0_mask;
++        value = v->arch.hvm.guest_cr[0];
+         if ( paging_mode_shadow(v->domain) )
+             value |= X86_CR0_PG | X86_CR0_WP;
+         vmcb_set_cr0(vmcb, value);
+         break;
+-    }
++
+     case 2:
+         vmcb_set_cr2(vmcb, v->arch.hvm.guest_cr[2]);
+         break;
+     case 3:
+         vmcb_set_cr3(vmcb, v->arch.hvm.hw_cr[3]);
+         if ( !nestedhvm_enabled(v->domain) )
+@@ -906,15 +860,12 @@ static void cf_check svm_ctxt_switch_from(struct vcpu *v)
+      * this can happen when the hypervisor shuts down with HVM guests
+      * still running.
+      */
+     if ( unlikely((read_efer() & EFER_SVME) == 0) )
+         return;
+ 
+-    if ( !v->arch.fully_eager_fpu )
+-        svm_fpu_leave(v);
+-
+     svm_save_dr(v);
+     svm_tsc_ratio_save(v);
+ 
+     svm_sync_vmcb(v, vmcb_needs_vmload);
+     svm_vmload_pa(per_cpu(host_vmcb, cpu));
+ 
+@@ -1675,34 +1626,12 @@ static void svm_do_nested_pgfault(struct vcpu *v,
+     gdprintk(XENLOG_ERR,
+          "SVM violation gpa %#"PRIpaddr", mfn %#lx, type %i\n",
+          gpa, mfn_x(mfn), p2mt);
+     domain_crash(v->domain);
+ }
+ 
+-static void cf_check svm_fpu_dirty_intercept(void)
+-{
+-    struct vcpu *v = current;
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
+-    struct vmcb_struct *n1vmcb = vcpu_nestedhvm(v).nv_n1vmcx;
+-
+-    svm_fpu_enter(v);
+-
+-    if ( vmcb != n1vmcb )
+-    {
+-       /* Check if l1 guest must make FPU ready for the l2 guest */
+-       if ( v->arch.hvm.guest_cr[0] & X86_CR0_TS )
+-           hvm_inject_hw_exception(X86_EXC_NM, X86_EVENT_NO_EC);
+-       else
+-           vmcb_set_cr0(n1vmcb, vmcb_get_cr0(n1vmcb) & ~X86_CR0_TS);
+-       return;
+-    }
+-
+-    if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-        vmcb_set_cr0(vmcb, vmcb_get_cr0(vmcb) & ~X86_CR0_TS);
+-}
+-
+ static void svm_vmexit_do_cr_access(
+     struct vmcb_struct *vmcb, struct cpu_user_regs *regs)
+ {
+     int gp, cr, dir, rc;
+ 
+     cr = vmcb->exitcode - VMEXIT_CR0_READ;
+@@ -2456,23 +2385,21 @@ static struct hvm_function_table __initdata_cf_clobber svm_function_table = {
+     .get_cpl              = svm_get_cpl,
+     .get_segment_register = svm_get_segment_register,
+     .set_segment_register = svm_set_segment_register,
+     .update_guest_cr      = svm_update_guest_cr,
+     .update_guest_efer    = svm_update_guest_efer,
+     .cpuid_policy_changed = svm_cpuid_policy_changed,
+-    .fpu_leave            = svm_fpu_leave,
+     .set_guest_pat        = svm_set_guest_pat,
+     .get_guest_pat        = svm_get_guest_pat,
+     .set_tsc_offset       = svm_set_tsc_offset,
+     .inject_event         = svm_inject_event,
+     .init_hypercall_page  = svm_init_hypercall_page,
+     .event_pending        = svm_event_pending,
+     .get_pending_event    = svm_get_pending_event,
+     .invlpg               = svm_invlpg,
+     .wbinvd_intercept     = svm_wbinvd_intercept,
+-    .fpu_dirty_intercept  = svm_fpu_dirty_intercept,
+     .msr_read_intercept   = svm_msr_read_intercept,
+     .msr_write_intercept  = svm_msr_write_intercept,
+ #ifdef CONFIG_VM_EVENT
+     .enable_msr_interception = svm_enable_msr_interception,
+     .set_descriptor_access_exiting = svm_set_descriptor_access_exiting,
+ #endif
+@@ -2780,16 +2707,12 @@ void asmlinkage svm_vmexit_handler(void)
+             if ( !rc )
+                 hvm_inject_exception(X86_EXC_BP, X86_ET_SW_EXC,
+                                      insn_len, X86_EVENT_NO_EC);
+         }
+         break;
+ 
+-    case VMEXIT_EXCEPTION_NM:
+-        svm_fpu_dirty_intercept();
+-        break;
+-
+     case VMEXIT_EXCEPTION_PF:
+     {
+         unsigned long va = vmcb->ei.exc.cr2;
+         int rc;
+ 
+         regs->error_code = vmcb->ei.exc.ec;
+diff --git a/xen/arch/x86/hvm/svm/vmcb.c b/xen/arch/x86/hvm/svm/vmcb.c
+index e583ef8548..5ed7123d9a 100644
+--- a/xen/arch/x86/hvm/svm/vmcb.c
++++ b/xen/arch/x86/hvm/svm/vmcb.c
+@@ -135,15 +135,13 @@ static int construct_vmcb(struct vcpu *v)
+     hvm_update_guest_efer(v);
+     hvm_update_guest_cr(v, 0);
+     hvm_update_guest_cr(v, 4);
+ 
+     paging_update_paging_modes(v);
+ 
+-    vmcb->_exception_intercepts =
+-        HVM_TRAP_MASK |
+-        (v->arch.fully_eager_fpu ? 0 : (1U << X86_EXC_NM));
++    vmcb->_exception_intercepts = HVM_TRAP_MASK;
+ 
+     if ( paging_mode_hap(v->domain) )
+     {
+         vmcb_set_np(vmcb, true); /* enable nested paging */
+         vmcb->_g_pat = MSR_IA32_CR_PAT_RESET; /* guest PAT */
+         vmcb->_h_cr3 = pagetable_get_paddr(
+diff --git a/xen/arch/x86/include/asm/hvm/svm-types.h b/xen/arch/x86/include/asm/hvm/svm-types.h
+index 051b235d8f..3ede62cade 100644
+--- a/xen/arch/x86/include/asm/hvm/svm-types.h
++++ b/xen/arch/x86/include/asm/hvm/svm-types.h
+@@ -62,18 +62,12 @@ struct nestedsvm {
+ 
+     /* guest physical address of virtual io permission map */
+     paddr_t ns_iomap_pa, ns_oiomap_pa;
+     /* Shadow io permission map */
+     unsigned long *ns_iomap;
+ 
+-     /*
+-      * Cached guest_cr[0] of l1 guest while l2 guest runs.  Needed to handle
+-      * FPU context switching.
+-      */
+-    uint64_t ns_cr0;
+-
+     /*
+      * Cache guest cr3/host cr3 the guest sets up for the l2 guest.
+      * Used by Shadow-on-Shadow and Nested-on-Nested.
+      * ns_vmcb_guestcr3: in l2 guest physical address space and points to
+      *     the l2 guest page table
+      * ns_vmcb_hostcr3: in l1 guest physical address space and points to
+==== dba44e0512 x86: Remove fully_eager_fpu
+
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index 9ba2774762..c9ae8ee6e3 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -2122,13 +2122,13 @@ static void __context_switch(void)
+             if ( !set_xcr0(n->arch.xcr0 ?: XSTATE_FP_SSE) )
+                 BUG();
+ 
+             if ( cpu_has_xsaves && is_hvm_vcpu(n) )
+                 set_msr_xss(n->arch.msrs->xss.raw);
+         }
+-        vcpu_restore_fpu_nonlazy(n, false);
++        vcpu_restore_fpu(n);
+         nd->arch.ctxt_switch->to(n);
+     }
+ 
+     psr_ctxt_switch_to(nd);
+ 
+     if ( need_full_gdt(nd) )
+diff --git a/xen/arch/x86/hvm/emulate.c b/xen/arch/x86/hvm/emulate.c
+index 86b1f75356..2daea084f1 100644
+--- a/xen/arch/x86/hvm/emulate.c
++++ b/xen/arch/x86/hvm/emulate.c
+@@ -2627,29 +2627,13 @@ static void cf_check hvmemul_put_fpu(
+ 
+         /* Re-use backout code below. */
+         backout = X86EMUL_FPU_fpu;
+     }
+ 
+     if ( backout == X86EMUL_FPU_fpu )
+-    {
+-        /*
+-         * To back out changes to the register file
+-         * - in fully eager mode, restore original state immediately,
+-         * - in lazy mode, simply adjust state such that upon next FPU insn
+-         *   use by the guest we'll reload the state saved (or freshly loaded)
+-         *   by hvmemul_get_fpu().
+-         */
+-        if ( curr->arch.fully_eager_fpu )
+-            vcpu_restore_fpu_nonlazy(curr, false);
+-        else
+-        {
+-            curr->fpu_dirtied = false;
+-            stts();
+-            alternative_vcall(hvm_funcs.fpu_leave, curr);
+-        }
+-    }
++        vcpu_restore_fpu(curr);
+ }
+ 
+ static int cf_check hvmemul_tlb_op(
+     enum x86emul_tlb_op op,
+     unsigned long addr,
+     unsigned long aux,
+diff --git a/xen/arch/x86/i387.c b/xen/arch/x86/i387.c
+index 7da731865f..88018397b1 100644
+--- a/xen/arch/x86/i387.c
++++ b/xen/arch/x86/i387.c
+@@ -191,49 +191,34 @@ static inline void fpu_fxsave(struct vcpu *v)
+ }
+ 
+ /*******************************/
+ /*       VCPU FPU Functions    */
+ /*******************************/
+ /* Restore FPU state whenever VCPU is schduled in. */
+-void vcpu_restore_fpu_nonlazy(struct vcpu *v, bool need_stts)
++void vcpu_restore_fpu(struct vcpu *v)
+ {
+-    /* Restore nonlazy extended state (i.e. parts not tracked by CR0.TS). */
+-    if ( !v->arch.fully_eager_fpu && !v->arch.nonlazy_xstate_used )
+-        goto maybe_stts;
+-
+     ASSERT(!is_idle_vcpu(v));
+ 
+     /* Avoid recursion */
+     clts();
+ 
+     /*
+      * When saving full state even with !v->fpu_dirtied (see vcpu_xsave_mask()
+      * above) we also need to restore full state, to prevent subsequently
+      * saving state belonging to another vCPU.
+      */
+-    if ( v->arch.fully_eager_fpu || xstate_all(v) )
+-    {
+-        if ( cpu_has_xsave )
+-            fpu_xrstor(v, XSTATE_ALL);
+-        else
+-            fpu_fxrstor(v);
+-
+-        v->fpu_initialised = 1;
+-        v->fpu_dirtied = 1;
+-
+-        /* Xen doesn't need TS set, but the guest might. */
+-        need_stts = is_pv_vcpu(v) && (v->arch.pv.ctrlreg[0] & X86_CR0_TS);
+-    }
++    if ( cpu_has_xsave )
++        fpu_xrstor(v, XSTATE_ALL);
+     else
+-    {
+-        fpu_xrstor(v, XSTATE_NONLAZY);
+-        need_stts = true;
+-    }
++        fpu_fxrstor(v);
+ 
+- maybe_stts:
+-    if ( need_stts )
++    v->fpu_initialised = 1;
++    v->fpu_dirtied = 1;
++
++    /* Xen doesn't need TS set, but the guest might. */
++    if ( is_pv_vcpu(v) && (v->arch.pv.ctrlreg[0] & X86_CR0_TS) )
+         stts();
+ }
+ 
+ /* 
+  * On each context switch, save the necessary FPU info of VCPU being switch 
+  * out. It dispatches saving operation based on CPU's capability.
+@@ -270,14 +255,12 @@ void save_fpu_enable(void)
+         clts();
+ }
+ 
+ /* Initialize FPU's context save area */
+ int vcpu_init_fpu(struct vcpu *v)
+ {
+-    v->arch.fully_eager_fpu = true;
+-
+     return xstate_alloc_save_area(v);
+ }
+ 
+ void vcpu_reset_fpu(struct vcpu *v)
+ {
+     struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(v);
+diff --git a/xen/arch/x86/include/asm/domain.h b/xen/arch/x86/include/asm/domain.h
+index ad7f6adb2c..bd7b02085e 100644
+--- a/xen/arch/x86/include/asm/domain.h
++++ b/xen/arch/x86/include/asm/domain.h
+@@ -668,15 +668,12 @@ struct arch_vcpu
+      */
+     uint64_t xcr0_accum;
+     /* This variable determines whether nonlazy extended state has been used,
+      * and thus should be saved/restored. */
+     bool nonlazy_xstate_used;
+ 
+-    /* Restore all FPU state (lazy and non-lazy state) on context switch? */
+-    bool fully_eager_fpu;
+-
+     struct vmce vmce;
+ 
+     struct paging_vcpu paging;
+ 
+     uint32_t gdbsx_vcpu_event;
+ 
+diff --git a/xen/arch/x86/include/asm/hvm/hvm.h b/xen/arch/x86/include/asm/hvm/hvm.h
+index 7d9774df59..a9425c8cff 100644
+--- a/xen/arch/x86/include/asm/hvm/hvm.h
++++ b/xen/arch/x86/include/asm/hvm/hvm.h
+@@ -157,14 +157,12 @@ struct hvm_function_table {
+     void (*update_guest_cr)(struct vcpu *v, unsigned int cr,
+                             unsigned int flags);
+     void (*update_guest_efer)(struct vcpu *v);
+ 
+     void (*cpuid_policy_changed)(struct vcpu *v);
+ 
+-    void (*fpu_leave)(struct vcpu *v);
+-
+     int  (*get_guest_pat)(struct vcpu *v, uint64_t *gpat);
+     int  (*set_guest_pat)(struct vcpu *v, uint64_t gpat);
+ 
+     void (*set_tsc_offset)(struct vcpu *v, uint64_t offset);
+ 
+     void (*inject_event)(const struct x86_event *event);
+diff --git a/xen/arch/x86/include/asm/i387.h b/xen/arch/x86/include/asm/i387.h
+index da0c7e945f..fe5e4419b6 100644
+--- a/xen/arch/x86/include/asm/i387.h
++++ b/xen/arch/x86/include/asm/i387.h
+@@ -24,13 +24,13 @@ struct ix87_env {
+     uint16_t fcs;
+     uint16_t fop;
+     uint32_t fdp;
+     uint16_t fds, _res6;
+ };
+ 
+-void vcpu_restore_fpu_nonlazy(struct vcpu *v, bool need_stts);
++void vcpu_restore_fpu(struct vcpu *v);
+ void vcpu_save_fpu(struct vcpu *v);
+ void save_fpu_enable(void);
+ int vcpu_init_fpu(struct vcpu *v);
+ void vcpu_destroy_fpu(struct vcpu *v);
+ 
+ /*
+diff --git a/xen/common/efi/runtime.c b/xen/common/efi/runtime.c
+index ba27c62132..982e42e8f3 100644
+--- a/xen/common/efi/runtime.c
++++ b/xen/common/efi/runtime.c
+@@ -154,13 +154,13 @@ void efi_rs_leave(struct efi_rs_state *state)
+ 
+         lgdt(&gdt_desc);
+     }
+     irq_exit();
+     efi_rs_on_cpu = NR_CPUS;
+     spin_unlock(&efi_rs_lock);
+-    vcpu_restore_fpu_nonlazy(curr, true);
++    vcpu_restore_fpu(curr);
+ }
+ 
+ bool efi_rs_using_pgtables(void)
+ {
+     return !mfn_eq(efi_l4_mfn, INVALID_MFN) &&
+            (smp_processor_id() == efi_rs_on_cpu) &&
+==== 4b9851c645 x86: Remove fpu_initialised/fpu_dirty
+
+diff --git a/xen/arch/x86/domctl.c b/xen/arch/x86/domctl.c
+index 942f41c584..8d474b7623 100644
+--- a/xen/arch/x86/domctl.c
++++ b/xen/arch/x86/domctl.c
+@@ -1403,17 +1403,16 @@ void arch_get_info_guest(struct vcpu *v, vcpu_guest_context_u c)
+     xsave_area = VCPU_MAP_XSAVE_AREA(v);
+     BUILD_BUG_ON(sizeof(c.nat->fpu_ctxt) != sizeof(xsave_area->fpu_sse));
+     memcpy(&c.nat->fpu_ctxt, &xsave_area->fpu_sse, sizeof(c.nat->fpu_ctxt));
+     VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
+ 
+     if ( is_pv_domain(d) )
+-        c(flags = v->arch.pv.vgc_flags & ~(VGCF_i387_valid|VGCF_in_kernel));
++        c(flags = v->arch.pv.vgc_flags & ~VGCF_in_kernel);
+     else
+         c(flags = 0);
+-    if ( v->fpu_initialised )
+-        c(flags |= VGCF_i387_valid);
++    c(flags |= VGCF_i387_valid);
+     if ( !(v->pause_flags & VPF_down) )
+         c(flags |= VGCF_online);
+     if ( !compat )
+     {
+         /* Backing memory is pre-zeroed. */
+         c.nat->user_regs.rbx               = v->arch.user_regs.rbx;
+diff --git a/xen/arch/x86/hvm/emulate.c b/xen/arch/x86/hvm/emulate.c
+index 2daea084f1..48c7320360 100644
+--- a/xen/arch/x86/hvm/emulate.c
++++ b/xen/arch/x86/hvm/emulate.c
+@@ -2514,15 +2514,13 @@ static int cf_check hvmemul_cache_op(
+ static int cf_check hvmemul_get_fpu(
+     enum x86_emulate_fpu_type type,
+     struct x86_emulate_ctxt *ctxt)
+ {
+     struct vcpu *curr = current;
+ 
+-    if ( !curr->fpu_dirtied )
+-        alternative_vcall(hvm_funcs.fpu_dirty_intercept);
+-    else if ( type == X86EMUL_FPU_fpu )
++    if ( type == X86EMUL_FPU_fpu )
+     {
+         /* Has a fastpath for `current`, so there's no actual map */
+         const struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(curr);
+         const fpusse_t *fpu_ctxt = &xsave_area->fpu_sse;
+ 
+         /*
+@@ -2534,14 +2532,12 @@ static int cf_check hvmemul_get_fpu(
+          * overhead should be low enough to not warrant introduction of yet
+          * another slightly different function. However, we need to undo the
+          * ->fpu_dirtied clearing the function does as well as the possible
+          * masking of all exceptions by FNSTENV.)
+          */
+         save_fpu_enable();
+-        curr->fpu_initialised = true;
+-        curr->fpu_dirtied = true;
+         if ( (fpu_ctxt->fcw & 0x3f) != 0x3f )
+         {
+             uint16_t fcw;
+ 
+             asm ( "fnstcw %0" : "=m" (fcw) );
+             if ( (fcw & 0x3f) == 0x3f )
+diff --git a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
+index b62b058861..3edc2491e2 100644
+--- a/xen/arch/x86/hvm/hvm.c
++++ b/xen/arch/x86/hvm/hvm.c
+@@ -863,12 +863,13 @@ static int cf_check hvm_save_cpu_ctxt(struct vcpu *v, hvm_domain_context_t *h)
+         .dr2 = v->arch.dr[2],
+         .dr3 = v->arch.dr[3],
+         .dr6 = v->arch.dr6,
+         .dr7 = v->arch.dr7,
+         .msr_efer = v->arch.hvm.guest_efer,
+     };
++    const struct xsave_struct *xsave_area;
+ 
+     /*
+      * We don't need to save state for a vcpu that is down; the restore
+      * code will leave it down if there is nothing saved.
+      */
+     if ( v->pause_flags & VPF_down )
+@@ -930,21 +931,17 @@ static int cf_check hvm_save_cpu_ctxt(struct vcpu *v, hvm_domain_context_t *h)
+     hvm_get_segment_register(v, x86_seg_ldtr, &seg);
+     ctxt.ldtr_sel = seg.sel;
+     ctxt.ldtr_limit = seg.limit;
+     ctxt.ldtr_base = seg.base;
+     ctxt.ldtr_arbytes = seg.attr;
+ 
+-    if ( v->fpu_initialised )
+-    {
+-        const struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(v);
+-
+-        BUILD_BUG_ON(sizeof(ctxt.fpu_regs) != sizeof(xsave_area->fpu_sse));
+-        memcpy(ctxt.fpu_regs, &xsave_area->fpu_sse, sizeof(ctxt.fpu_regs));
+-        VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
+-        ctxt.flags = XEN_X86_FPU_INITIALISED;
+-    }
++    xsave_area = VCPU_MAP_XSAVE_AREA(v);
++    BUILD_BUG_ON(sizeof(ctxt.fpu_regs) != sizeof(xsave_area->fpu_sse));
++    memcpy(ctxt.fpu_regs, &xsave_area->fpu_sse, sizeof(ctxt.fpu_regs));
++    VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
++    ctxt.flags = XEN_X86_FPU_INITIALISED;
+ 
+     return hvm_save_entry(CPU, v->vcpu_id, h, &ctxt);
+ }
+ 
+ /* Return a string indicating the error, or NULL for valid. */
+ const char *hvm_efer_valid(const struct vcpu *v, uint64_t value,
+diff --git a/xen/arch/x86/hvm/vlapic.c b/xen/arch/x86/hvm/vlapic.c
+index 79697487ba..885f5d304b 100644
+--- a/xen/arch/x86/hvm/vlapic.c
++++ b/xen/arch/x86/hvm/vlapic.c
+@@ -273,29 +273,26 @@ static void vlapic_init_sipi_one(struct vcpu *target, uint32_t icr)
+ {
+     vcpu_pause(target);
+ 
+     switch ( icr & APIC_DM_MASK )
+     {
+     case APIC_DM_INIT: {
+-        bool fpu_initialised;
+         int rc;
+ 
+         /* No work on INIT de-assert for P4-type APIC. */
+         if ( (icr & (APIC_INT_LEVELTRIG | APIC_INT_ASSERT)) ==
+              APIC_INT_LEVELTRIG )
+             break;
+         /* Nothing to do if the VCPU is already reset. */
+         if ( !target->is_initialised )
+             break;
+         hvm_vcpu_down(target);
+         domain_lock(target->domain);
+         /* Reset necessary VCPU state. This does not include FPU state. */
+-        fpu_initialised = target->fpu_initialised;
+         rc = vcpu_reset(target);
+         ASSERT(!rc);
+-        target->fpu_initialised = fpu_initialised;
+         vlapic_do_init(vcpu_vlapic(target));
+         domain_unlock(target->domain);
+         break;
+     }
+ 
+     case APIC_DM_STARTUP: {
+diff --git a/xen/arch/x86/i387.c b/xen/arch/x86/i387.c
+index 88018397b1..5e893a2aab 100644
+--- a/xen/arch/x86/i387.c
++++ b/xen/arch/x86/i387.c
+@@ -107,28 +107,13 @@ static inline void fpu_fxrstor(struct vcpu *v)
+ /*******************************/
+ /*      FPU Save Functions     */
+ /*******************************/
+ 
+ static inline uint64_t vcpu_xsave_mask(const struct vcpu *v)
+ {
+-    if ( v->fpu_dirtied )
+-        return v->arch.nonlazy_xstate_used ? XSTATE_ALL : XSTATE_LAZY;
+-
+-    ASSERT(v->arch.nonlazy_xstate_used);
+-
+-    /*
+-     * The offsets of components which live in the extended region of
+-     * compact xsave area are not fixed. Xsave area may be overwritten
+-     * when a xsave with v->fpu_dirtied set is followed by one with
+-     * v->fpu_dirtied clear.
+-     * In such case, if hypervisor uses compact xsave area and guest
+-     * has ever used lazy states (checking xcr0_accum excluding
+-     * XSTATE_FP_SSE), vcpu_xsave_mask will return XSTATE_ALL. Otherwise
+-     * return XSTATE_NONLAZY.
+-     */
+-    return xstate_all(v) ? XSTATE_ALL : XSTATE_NONLAZY;
++    return v->arch.nonlazy_xstate_used ? XSTATE_ALL : XSTATE_LAZY;
+ }
+ 
+ /* Save x87 extended state */
+ static inline void fpu_xsave(struct vcpu *v)
+ {
+     bool ok;
+@@ -198,51 +183,41 @@ void vcpu_restore_fpu(struct vcpu *v)
+ {
+     ASSERT(!is_idle_vcpu(v));
+ 
+     /* Avoid recursion */
+     clts();
+ 
+-    /*
+-     * When saving full state even with !v->fpu_dirtied (see vcpu_xsave_mask()
+-     * above) we also need to restore full state, to prevent subsequently
+-     * saving state belonging to another vCPU.
+-     */
+     if ( cpu_has_xsave )
+         fpu_xrstor(v, XSTATE_ALL);
+     else
+         fpu_fxrstor(v);
+ 
+-    v->fpu_initialised = 1;
+-    v->fpu_dirtied = 1;
+-
+     /* Xen doesn't need TS set, but the guest might. */
+     if ( is_pv_vcpu(v) && (v->arch.pv.ctrlreg[0] & X86_CR0_TS) )
+         stts();
+ }
+ 
+ /* 
+  * On each context switch, save the necessary FPU info of VCPU being switch 
+  * out. It dispatches saving operation based on CPU's capability.
+  */
+ static bool _vcpu_save_fpu(struct vcpu *v)
+ {
+-    if ( !v->fpu_dirtied && !v->arch.nonlazy_xstate_used )
++    if ( !v->arch.nonlazy_xstate_used )
+         return false;
+ 
+     ASSERT(!is_idle_vcpu(v));
+ 
+     /* This can happen, if a paravirtualised guest OS has set its CR0.TS. */
+     clts();
+ 
+     if ( cpu_has_xsave )
+         fpu_xsave(v);
+     else
+         fpu_fxsave(v);
+ 
+-    v->fpu_dirtied = 0;
+-
+     return true;
+ }
+ 
+ void vcpu_save_fpu(struct vcpu *v)
+ {
+     _vcpu_save_fpu(v);
+@@ -262,13 +237,12 @@ int vcpu_init_fpu(struct vcpu *v)
+ }
+ 
+ void vcpu_reset_fpu(struct vcpu *v)
+ {
+     struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(v);
+ 
+-    v->fpu_initialised = false;
+     *xsave_area = (struct xsave_struct) {
+         .xsave_hdr.xstate_bv = X86_XCR0_X87,
+     };
+ 
+     /* Old gcc doesn't permit these to be part of the initializer. */
+     xsave_area->fpu_sse.mxcsr = MXCSR_DEFAULT;
+@@ -279,13 +253,12 @@ void vcpu_reset_fpu(struct vcpu *v)
+ }
+ 
+ void vcpu_setup_fpu(struct vcpu *v, const void *data)
+ {
+     struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(v);
+ 
+-    v->fpu_initialised = true;
+     *xsave_area = (struct xsave_struct) {
+         .fpu_sse = *(const fpusse_t*)data,
+         .xsave_hdr.xstate_bv = XSTATE_FP_SSE,
+     };
+ 
+     VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
+diff --git a/xen/arch/x86/include/asm/hvm/hvm.h b/xen/arch/x86/include/asm/hvm/hvm.h
+index a9425c8cff..846b91ebef 100644
+--- a/xen/arch/x86/include/asm/hvm/hvm.h
++++ b/xen/arch/x86/include/asm/hvm/hvm.h
+@@ -181,13 +181,12 @@ struct hvm_function_table {
+ 
+     /* Copy up to 15 bytes from cached instruction bytes at current rIP. */
+     unsigned int (*get_insn_bytes)(struct vcpu *v, uint8_t *buf);
+ 
+     /* Instruction intercepts: non-void return values are X86EMUL codes. */
+     void (*wbinvd_intercept)(void);
+-    void (*fpu_dirty_intercept)(void);
+     int (*msr_read_intercept)(unsigned int msr, uint64_t *msr_content);
+     int (*msr_write_intercept)(unsigned int msr, uint64_t msr_content);
+     void (*handle_cd)(struct vcpu *v, unsigned long value);
+     void (*set_info_guest)(struct vcpu *v);
+     void (*set_rdtsc_exiting)(struct vcpu *v, bool enable);
+ 
+diff --git a/xen/arch/x86/include/asm/xstate.h b/xen/arch/x86/include/asm/xstate.h
+index e3b9745543..ca38c43ec1 100644
+--- a/xen/arch/x86/include/asm/xstate.h
++++ b/xen/arch/x86/include/asm/xstate.h
+@@ -129,23 +129,12 @@ static inline uint64_t xgetbv(unsigned int index)
+ static inline bool __nonnull(1)
+ xsave_area_compressed(const struct xsave_struct *xsave_area)
+ {
+     return xsave_area->xsave_hdr.xcomp_bv & XSTATE_COMPACTION_ENABLED;
+ }
+ 
+-static inline bool xstate_all(const struct vcpu *v)
+-{
+-    /*
+-     * XSTATE_FP_SSE may be excluded, because the offsets of XSTATE_FP_SSE
+-     * (in the legacy region of xsave area) are fixed, so saving
+-     * XSTATE_FP_SSE will not cause overwriting problem with XSAVES/XSAVEC.
+-     */
+-    return xsave_area_compressed(v->arch.xsave_area) &&
+-           (v->arch.xcr0_accum & XSTATE_LAZY & ~XSTATE_FP_SSE);
+-}
+-
+ /*
+  * Fetch a pointer to a vCPU's XSAVE area
+  *
+  * TL;DR: If v == current, the mapping is guaranteed to already exist.
+  *
+  * Despite the name, this macro might not actually map anything. The only case
+diff --git a/xen/arch/x86/xstate.c b/xen/arch/x86/xstate.c
+index defe9b3f0c..c42cdc9462 100644
+--- a/xen/arch/x86/xstate.c
++++ b/xen/arch/x86/xstate.c
+@@ -1002,34 +1002,23 @@ int handle_xsetbv(u32 index, u64 new_bv)
+     curr->arch.xcr0 = new_bv;
+     curr->arch.xcr0_accum |= new_bv;
+ 
+     if ( new_bv & XSTATE_NONLAZY )
+         curr->arch.nonlazy_xstate_used = 1;
+ 
+-    mask &= curr->fpu_dirtied ? ~XSTATE_FP_SSE : XSTATE_NONLAZY;
++    mask &= ~XSTATE_FP_SSE;
+     if ( mask )
+     {
+         unsigned long cr0 = read_cr0();
++        /* Has a fastpath for `current`, so there's no actual map */
++        struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(curr);
+ 
+         clts();
+-        if ( curr->fpu_dirtied )
+-        {
+-            /* Has a fastpath for `current`, so there's no actual map */
+-            struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(curr);
+ 
+-            asm ( "stmxcsr %0" : "=m" (xsave_area->fpu_sse.mxcsr) );
+-            VCPU_UNMAP_XSAVE_AREA(curr, xsave_area);
+-        }
+-        else if ( xstate_all(curr) )
+-        {
+-            /* See the comment in i387.c:vcpu_restore_fpu_eager(). */
+-            mask |= XSTATE_LAZY;
+-            curr->fpu_initialised = 1;
+-            curr->fpu_dirtied = 1;
+-            cr0 &= ~X86_CR0_TS;
+-        }
++        asm ( "stmxcsr %0" : "=m" (xsave_area->fpu_sse.mxcsr) );
++        VCPU_UNMAP_XSAVE_AREA(curr, xsave_area);
+         xrstor(curr, mask);
+         if ( cr0 & X86_CR0_TS )
+             write_cr0(cr0);
+     }
+ 
+     return 0;
+diff --git a/xen/common/domain.c b/xen/common/domain.c
+index ab910fcf93..30cfea3045 100644
+--- a/xen/common/domain.c
++++ b/xen/common/domain.c
+@@ -1821,14 +1821,12 @@ int vcpu_reset(struct vcpu *v)
+ 
+     set_bit(_VPF_down, &v->pause_flags);
+ 
+     clear_bit(v->vcpu_id, d->poll_mask);
+     v->poll_evtchn = 0;
+ 
+-    v->fpu_initialised = 0;
+-    v->fpu_dirtied     = 0;
+     v->is_initialised  = 0;
+     if ( v->affinity_broken & VCPU_AFFINITY_OVERRIDE )
+         vcpu_temporary_affinity(v, NR_CPUS, VCPU_AFFINITY_OVERRIDE);
+     if ( v->affinity_broken & VCPU_AFFINITY_WAIT )
+         vcpu_temporary_affinity(v, NR_CPUS, VCPU_AFFINITY_WAIT);
+     clear_bit(_VPF_blocked, &v->pause_flags);
+diff --git a/xen/include/xen/sched.h b/xen/include/xen/sched.h
+index 40a35fc15c..212c7d765c 100644
+--- a/xen/include/xen/sched.h
++++ b/xen/include/xen/sched.h
+@@ -209,16 +209,12 @@ struct vcpu
+         XEN_GUEST_HANDLE(vcpu_runstate_info_compat_t) compat;
+     } runstate_guest; /* guest address */
+ #endif
+     struct guest_area runstate_guest_area;
+     unsigned int     new_state;
+ 
+-    /* Has the FPU been initialised? */
+-    bool             fpu_initialised;
+-    /* Has the FPU been used since it was last saved? */
+-    bool             fpu_dirtied;
+     /* Initialization completed for this VCPU? */
+     bool             is_initialised;
+     /* Currently running on a CPU? */
+     bool             is_running;
+     /* VCPU should wake fast (do not deep sleep the CPU). */
+     bool             is_urgent;
+==== 7eb3d8420d x86/xstate: Stop tracking nonlazy xstate use
+
+diff --git a/xen/arch/x86/domctl.c b/xen/arch/x86/domctl.c
+index 8d474b7623..bfbc35c08b 100644
+--- a/xen/arch/x86/domctl.c
++++ b/xen/arch/x86/domctl.c
+@@ -1010,13 +1010,12 @@ long arch_do_domctl(
+             else
+             {
+                 vcpu_pause(v);
+ 
+                 v->arch.xcr0 = _xcr0;
+                 v->arch.xcr0_accum = _xcr0_accum;
+-                v->arch.nonlazy_xstate_used = _xcr0_accum & XSTATE_NONLAZY;
+                 compress_xsave_states(v, _xsave_area,
+                                       evc->size - PV_XSAVE_HDR_SIZE);
+ 
+                 if ( is_hvm_domain(d) )
+                     hvmemul_cancel(v);
+ 
+diff --git a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
+index 3edc2491e2..11e9b2bc88 100644
+--- a/xen/arch/x86/hvm/hvm.c
++++ b/xen/arch/x86/hvm/hvm.c
+@@ -1381,13 +1381,12 @@ static int cf_check hvm_load_cpu_xsave_states(
+         return -EINVAL;
+     }
+     /* Checking finished */
+ 
+     v->arch.xcr0 = ctxt->xcr0;
+     v->arch.xcr0_accum = ctxt->xcr0_accum;
+-    v->arch.nonlazy_xstate_used = ctxt->xcr0_accum & XSTATE_NONLAZY;
+     compress_xsave_states(v, &ctxt->save_area,
+                           size - offsetof(struct hvm_hw_cpu_xsave, save_area));
+ 
+     return 0;
+ }
+ 
+diff --git a/xen/arch/x86/i387.c b/xen/arch/x86/i387.c
+index 5e893a2aab..9acaaf4673 100644
+--- a/xen/arch/x86/i387.c
++++ b/xen/arch/x86/i387.c
+@@ -105,31 +105,24 @@ static inline void fpu_fxrstor(struct vcpu *v)
+ }
+ 
+ /*******************************/
+ /*      FPU Save Functions     */
+ /*******************************/
+ 
+-static inline uint64_t vcpu_xsave_mask(const struct vcpu *v)
+-{
+-    return v->arch.nonlazy_xstate_used ? XSTATE_ALL : XSTATE_LAZY;
+-}
+-
+ /* Save x87 extended state */
+ static inline void fpu_xsave(struct vcpu *v)
+ {
+     bool ok;
+-    uint64_t mask = vcpu_xsave_mask(v);
+ 
+-    ASSERT(mask);
+     /*
+      * XCR0 normally represents what guest OS set. In case of Xen itself,
+      * we set the accumulated feature mask before doing save/restore.
+      */
+     ok = set_xcr0(v->arch.xcr0_accum | XSTATE_FP_SSE);
+     ASSERT(ok);
+-    xsave(v, mask);
++    xsave(v, XSTATE_ALL);
+     ok = set_xcr0(v->arch.xcr0 ?: XSTATE_FP_SSE);
+     ASSERT(ok);
+ }
+ 
+ /* Save x87 FPU, MMX, SSE and SSE2 state */
+ static inline void fpu_fxsave(struct vcpu *v)
+@@ -199,15 +192,12 @@ void vcpu_restore_fpu(struct vcpu *v)
+ /* 
+  * On each context switch, save the necessary FPU info of VCPU being switch 
+  * out. It dispatches saving operation based on CPU's capability.
+  */
+ static bool _vcpu_save_fpu(struct vcpu *v)
+ {
+-    if ( !v->arch.nonlazy_xstate_used )
+-        return false;
+-
+     ASSERT(!is_idle_vcpu(v));
+ 
+     /* This can happen, if a paravirtualised guest OS has set its CR0.TS. */
+     clts();
+ 
+     if ( cpu_has_xsave )
+diff --git a/xen/arch/x86/include/asm/domain.h b/xen/arch/x86/include/asm/domain.h
+index bd7b02085e..385a6666da 100644
+--- a/xen/arch/x86/include/asm/domain.h
++++ b/xen/arch/x86/include/asm/domain.h
+@@ -664,15 +664,12 @@ struct arch_vcpu
+      * preservation whenever guest OS clears one feature flag (for example,
+      * temporarily).
+      * However, processor should not be able to touch eXtended states before
+      * it explicitly enables it via xcr0.
+      */
+     uint64_t xcr0_accum;
+-    /* This variable determines whether nonlazy extended state has been used,
+-     * and thus should be saved/restored. */
+-    bool nonlazy_xstate_used;
+ 
+     struct vmce vmce;
+ 
+     struct paging_vcpu paging;
+ 
+     uint32_t gdbsx_vcpu_event;
+diff --git a/xen/arch/x86/include/asm/xstate.h b/xen/arch/x86/include/asm/xstate.h
+index ca38c43ec1..c96d75e38b 100644
+--- a/xen/arch/x86/include/asm/xstate.h
++++ b/xen/arch/x86/include/asm/xstate.h
+@@ -30,18 +30,16 @@ extern uint32_t mxcsr_mask;
+ #define XSAVE_HDR_OFFSET          FXSAVE_SIZE
+ #define XSTATE_AREA_MIN_SIZE      (FXSAVE_SIZE + XSAVE_HDR_SIZE)
+ 
+ #define XSTATE_FP_SSE  (X86_XCR0_X87 | X86_XCR0_SSE)
+ #define XCNTXT_MASK    (X86_XCR0_X87 | X86_XCR0_SSE | X86_XCR0_YMM | \
+                         X86_XCR0_OPMASK | X86_XCR0_ZMM | X86_XCR0_HI_ZMM | \
+-                        XSTATE_NONLAZY)
++                        X86_XCR0_BNDREGS | X86_XCR0_BNDCSR | X86_XCR0_PKRU | \
++                        X86_XCR0_TILE_CFG | X86_XCR0_TILE_DATA)
+ 
+ #define XSTATE_ALL     (~(1ULL << 63))
+-#define XSTATE_NONLAZY (X86_XCR0_BNDREGS | X86_XCR0_BNDCSR | X86_XCR0_PKRU | \
+-                        X86_XCR0_TILE_CFG | X86_XCR0_TILE_DATA)
+-#define XSTATE_LAZY    (XSTATE_ALL & ~XSTATE_NONLAZY)
+ #define XSTATE_XSAVES_ONLY         0
+ #define XSTATE_COMPACTION_ENABLED  (1ULL << 63)
+ 
+ #define XSTATE_XSS     (1U << 0)
+ #define XSTATE_ALIGN64 (1U << 1)
+ 
+diff --git a/xen/arch/x86/xstate.c b/xen/arch/x86/xstate.c
+index c42cdc9462..8336414c52 100644
+--- a/xen/arch/x86/xstate.c
++++ b/xen/arch/x86/xstate.c
+@@ -999,15 +999,12 @@ int handle_xsetbv(u32 index, u64 new_bv)
+     }
+ 
+     mask = new_bv & ~curr->arch.xcr0_accum;
+     curr->arch.xcr0 = new_bv;
+     curr->arch.xcr0_accum |= new_bv;
+ 
+-    if ( new_bv & XSTATE_NONLAZY )
+-        curr->arch.nonlazy_xstate_used = 1;
+-
+     mask &= ~XSTATE_FP_SSE;
+     if ( mask )
+     {
+         unsigned long cr0 = read_cr0();
+         /* Has a fastpath for `current`, so there's no actual map */
+         struct xsave_struct *xsave_area = VCPU_MAP_XSAVE_AREA(curr);
+==== 1792bb9a99 x86: Cleanup cr0.TS flag handling
+
+diff --git a/xen/arch/x86/cpu/common.c b/xen/arch/x86/cpu/common.c
+index 5ac76897ae..057592b7c8 100644
+--- a/xen/arch/x86/cpu/common.c
++++ b/xen/arch/x86/cpu/common.c
+@@ -884,15 +884,12 @@ void cpu_init(void)
+ 	if (opt_cpu_info)
+ 		printk("Initializing CPU#%d\n", cpu);
+ 
+ 	/* Install correct page table. */
+ 	write_ptbase(current);
+ 
+-	/* Ensure FPU gets initialised for each domain. */
+-	stts();
+-
+ 	/* Reset debug registers: */
+ 	write_debugreg(0, 0);
+ 	write_debugreg(1, 0);
+ 	write_debugreg(2, 0);
+ 	write_debugreg(3, 0);
+ 	write_debugreg(6, X86_DR6_DEFAULT);
+diff --git a/xen/arch/x86/hvm/emulate.c b/xen/arch/x86/hvm/emulate.c
+index 48c7320360..f3aae158e9 100644
+--- a/xen/arch/x86/hvm/emulate.c
++++ b/xen/arch/x86/hvm/emulate.c
+@@ -2524,20 +2524,14 @@ static int cf_check hvmemul_get_fpu(
+         const fpusse_t *fpu_ctxt = &xsave_area->fpu_sse;
+ 
+         /*
+          * Latch current register state so that we can back out changes
+          * if needed (namely when a memory write fails after register state
+          * has already been updated).
+-         * NB: We don't really need the "enable" part of the called function
+-         * (->fpu_dirtied set implies CR0.TS clear), but the additional
+-         * overhead should be low enough to not warrant introduction of yet
+-         * another slightly different function. However, we need to undo the
+-         * ->fpu_dirtied clearing the function does as well as the possible
+-         * masking of all exceptions by FNSTENV.)
+          */
+-        save_fpu_enable();
++        vcpu_save_fpu(curr);
+         if ( (fpu_ctxt->fcw & 0x3f) != 0x3f )
+         {
+             uint16_t fcw;
+ 
+             asm ( "fnstcw %0" : "=m" (fcw) );
+             if ( (fcw & 0x3f) == 0x3f )
+@@ -2569,18 +2563,14 @@ static void cf_check hvmemul_put_fpu(
+ 
+         ASSERT(backout == X86EMUL_FPU_none);
+         /*
+          * Latch current register state so that we can replace FIP/FDP/FOP
+          * (which have values resulting from our own invocation of the FPU
+          * instruction during emulation).
+-         * NB: See also the comment in hvmemul_get_fpu(); we don't need to
+-         * set ->fpu_dirtied here as it is going to be cleared below, and
+-         * we also don't need to reload FCW as we're forcing full state to
+-         * be reloaded anyway.
+          */
+-        save_fpu_enable();
++        vcpu_save_fpu(curr);
+ 
+         if ( boot_cpu_has(X86_FEATURE_FDP_EXCP_ONLY) &&
+              !(fpu_ctxt->fsw & ~fpu_ctxt->fcw & 0x003f) )
+             dval = false;
+ 
+         switch ( mode )
+diff --git a/xen/arch/x86/i387.c b/xen/arch/x86/i387.c
+index 9acaaf4673..c6796bc97b 100644
+--- a/xen/arch/x86/i387.c
++++ b/xen/arch/x86/i387.c
+@@ -173,15 +173,12 @@ static inline void fpu_fxsave(struct vcpu *v)
+ /*******************************/
+ /* Restore FPU state whenever VCPU is schduled in. */
+ void vcpu_restore_fpu(struct vcpu *v)
+ {
+     ASSERT(!is_idle_vcpu(v));
+ 
+-    /* Avoid recursion */
+-    clts();
+-
+     if ( cpu_has_xsave )
+         fpu_xrstor(v, XSTATE_ALL);
+     else
+         fpu_fxrstor(v);
+ 
+     /* Xen doesn't need TS set, but the guest might. */
+@@ -190,37 +187,23 @@ void vcpu_restore_fpu(struct vcpu *v)
+ }
+ 
+ /* 
+  * On each context switch, save the necessary FPU info of VCPU being switch 
+  * out. It dispatches saving operation based on CPU's capability.
+  */
+-static bool _vcpu_save_fpu(struct vcpu *v)
++void vcpu_save_fpu(struct vcpu *v)
+ {
+     ASSERT(!is_idle_vcpu(v));
+ 
+     /* This can happen, if a paravirtualised guest OS has set its CR0.TS. */
+     clts();
+ 
+     if ( cpu_has_xsave )
+         fpu_xsave(v);
+     else
+         fpu_fxsave(v);
+-
+-    return true;
+-}
+-
+-void vcpu_save_fpu(struct vcpu *v)
+-{
+-    _vcpu_save_fpu(v);
+-    stts();
+-}
+-
+-void save_fpu_enable(void)
+-{
+-    if ( !_vcpu_save_fpu(current) )
+-        clts();
+ }
+ 
+ /* Initialize FPU's context save area */
+ int vcpu_init_fpu(struct vcpu *v)
+ {
+     return xstate_alloc_save_area(v);
+diff --git a/xen/arch/x86/include/asm/i387.h b/xen/arch/x86/include/asm/i387.h
+index fe5e4419b6..0717005d31 100644
+--- a/xen/arch/x86/include/asm/i387.h
++++ b/xen/arch/x86/include/asm/i387.h
+@@ -26,13 +26,12 @@ struct ix87_env {
+     uint32_t fdp;
+     uint16_t fds, _res6;
+ };
+ 
+ void vcpu_restore_fpu(struct vcpu *v);
+ void vcpu_save_fpu(struct vcpu *v);
+-void save_fpu_enable(void);
+ int vcpu_init_fpu(struct vcpu *v);
+ void vcpu_destroy_fpu(struct vcpu *v);
+ 
+ /*
+  * Restore v's FPU to power-on reset values
+  *
+diff --git a/xen/common/efi/runtime.c b/xen/common/efi/runtime.c
+index 982e42e8f3..0f1cc765ec 100644
+--- a/xen/common/efi/runtime.c
++++ b/xen/common/efi/runtime.c
+@@ -91,13 +91,13 @@ struct efi_rs_state efi_rs_enter(void)
+     struct efi_rs_state state = { .cr3 = 0 };
+ 
+     if ( mfn_eq(efi_l4_mfn, INVALID_MFN) )
+         return state;
+ 
+     state.cr3 = read_cr3();
+-    save_fpu_enable();
++    vcpu_save_fpu(current);
+     asm volatile ( "fnclex; fldcw %0" :: "m" (fcw) );
+     asm volatile ( "ldmxcsr %0" :: "m" (mxcsr) );
+ 
+     spin_lock(&efi_rs_lock);
+ 
+     efi_rs_on_cpu = smp_processor_id();

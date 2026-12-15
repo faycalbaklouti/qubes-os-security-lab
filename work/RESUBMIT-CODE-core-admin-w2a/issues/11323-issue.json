@@ -1,0 +1,117 @@
+{
+  "url": "https://api.github.com/repos/QubesOS/qubes-issues/issues/11323",
+  "repository_url": "https://api.github.com/repos/QubesOS/qubes-issues",
+  "labels_url": "https://api.github.com/repos/QubesOS/qubes-issues/issues/11323/labels{/name}",
+  "comments_url": "https://api.github.com/repos/QubesOS/qubes-issues/issues/11323/comments",
+  "events_url": "https://api.github.com/repos/QubesOS/qubes-issues/issues/11323/events",
+  "html_url": "https://github.com/QubesOS/qubes-issues/issues/11323",
+  "id": 6733763572,
+  "node_id": "I_kwDOAeTFYs8AAAABkV0T9A",
+  "number": 11323,
+  "title": "`admin.vm.device.*`: missing `backend_domain` authorization check lets `sys-gui*` attach/assign arbitrary `dom0` devices, and `devices_denied` is bypassed by `mode='auto-attach'`",
+  "user": {
+    "login": "faycalbaklouti",
+    "id": 133955468,
+    "node_id": "U_kgDOB_v_jA",
+    "avatar_url": "https://avatars.githubusercontent.com/u/133955468?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/faycalbaklouti",
+    "html_url": "https://github.com/faycalbaklouti",
+    "followers_url": "https://api.github.com/users/faycalbaklouti/followers",
+    "following_url": "https://api.github.com/users/faycalbaklouti/following{/other_user}",
+    "gists_url": "https://api.github.com/users/faycalbaklouti/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/faycalbaklouti/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/faycalbaklouti/subscriptions",
+    "organizations_url": "https://api.github.com/users/faycalbaklouti/orgs",
+    "repos_url": "https://api.github.com/users/faycalbaklouti/repos",
+    "events_url": "https://api.github.com/users/faycalbaklouti/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/faycalbaklouti/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "labels": [
+    {
+      "id": 183969435,
+      "node_id": "MDU6TGFiZWwxODM5Njk0MzU=",
+      "url": "https://api.github.com/repos/QubesOS/qubes-issues/labels/R:%20not%20applicable",
+      "name": "R: not applicable",
+      "color": "BFDADC",
+      "default": false,
+      "description": "E.g., help/support requests, questions, discussions, \"not a bug,\" not enough info, not actionable.",
+      "archived_at": null,
+      "archived_by": null
+    }
+  ],
+  "state": "closed",
+  "locked": false,
+  "assignees": [
+
+  ],
+  "milestone": null,
+  "comments": 2,
+  "created_at": "2026-12-02T00:20:15Z",
+  "updated_at": "2026-12-12T07:48:21Z",
+  "closed_at": "2026-12-02T00:53:17Z",
+  "assignee": null,
+  "author_association": "NONE",
+  "issue_field_values": [
+
+  ],
+  "type": null,
+  "status": {
+    "id": 6,
+    "name": "Not planned",
+    "category": "not_planned"
+  },
+  "active_lock_reason": null,
+  "sub_issues_summary": {
+    "total": 0,
+    "completed": 0,
+    "percent_completed": 0
+  },
+  "issue_dependencies_summary": {
+    "blocked_by": 0,
+    "total_blocked_by": 0,
+    "blocking": 0,
+    "total_blocking": 0
+  },
+  "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-core-dom0-4.3.53-1.fc41.noarch`; verified against upstream `qubes-core-admin` @ `afb194637fe5`).\n\n### Brief summary\n\nTwo authorization gaps exist in `qubes-core-admin`'s device management API:\n\n1. **Missing `backend_domain` authorization check (`qubes/api/admin.py:2039-2214`):** `admin.vm.device.<class>.{Assign,Attach,Detach,Unassign,Set.assignment}` validates qrexec policy only on the frontend destination VM (`self.dest`), never checking whether the caller has permission over the device's `backend_domain` embedded in the argument (`<backend_domain>+<port_id>`). In opt-in GUI-domain setups (`sys-gui`, `sys-gui-gpu`, `sys-gui-vnc`), Salt's `gui_common()` grants `<sys-gui> @tag:guivm-<sys-gui> allow target=dom0` in `include/admin-local-rwx` for `admin.vm.device.{mic,usb,block,pci}.*`, allowing a compromised `sys-gui` to attach or assign arbitrary `dom0`-owned PCI/block/USB devices (or devices from non-managed VMs like `vault`) to itself or any VM it manages.\n2. **Per-qube `devices_denied` bypassed by `mode='auto-attach'` (`qubes/ext/admin.py:221-250`):** `AdminExtension.on_device_attach()` enforces `devices_denied` only when `mode == 'manual'`. Passing `mode='auto-attach'` in `admin.vm.device.<class>.Attach`, or using `Assign` / automatic port attachment (`qubes/ext/utils.py`, `qubes/ext/block.py`), skips `devices_denied` completely.\n\n### Steps to reproduce\n\nRun the deterministic unit test suite against `qubes-core-admin` (`4.3.53` or `afb194637fe5`):\n```bash\nPYTHONDONTWRITEBYTECODE=1 python3 \\\n  reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py\n```\n- `test_h05a_04_backend_domain_not_checked`: demonstrates a caller authorized only for `self.dest` (`gui-managed-vm`) calling `admin.vm.device.pci.Attach` with `backend_domain=dom0` succeeds without checking caller permissions against `dom0`.\n- `test_h05a_03_devices_denied_bypassed_by_auto_attach`: demonstrates `mode='auto-attach'` bypassing a configured `devices_denied` rule on the target VM.\n\n### Expected behavior\n\n- `admin.vm.device.*` mutation endpoints must verify that the caller is authorized over `backend_domain` (e.g. via `enforce` / policy check against `backend_domain` or requiring `src == dom0` for `dom0`-backed PCI devices).\n- `devices_denied` must be enforced unconditionally across all attachment modes (`manual`, `auto-attach`, `required`) and in `Assign` / automatic attachment handlers.\n\n### Actual behavior\n\n- `load_device_info()` (`qubes/api/admin.py:2070-2086`) resolves `self.app.domains[backend_domain]` with no authorization check on `backend_domain`.\n- `on_device_attach()` skips `devices_denied` whenever `mode != 'manual'`.\n\n### Additional information\n\n- Scope note: on a default dom0-GUI installation, `include/admin-local-rwx` is empty; `H05A-04` is HIGH impact specifically on opt-in `sys-gui*` / delegated AdminVM deployments.\n- Full advisory: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/advisories/retracted/RETRACTED-19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md\n- Reproducer: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py\n- Proposed minimal patch (`git am` clean on `afb194637fe5`, pre-fix FAIL -> post-fix PASS): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch\n",
+  "closed_by": {
+    "login": "github-actions[bot]",
+    "id": 41898282,
+    "node_id": "MDM6Qm90NDE4OTgyODI=",
+    "avatar_url": "https://avatars.githubusercontent.com/in/15368?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/github-actions%5Bbot%5D",
+    "html_url": "https://github.com/apps/github-actions",
+    "followers_url": "https://api.github.com/users/github-actions%5Bbot%5D/followers",
+    "following_url": "https://api.github.com/users/github-actions%5Bbot%5D/following{/other_user}",
+    "gists_url": "https://api.github.com/users/github-actions%5Bbot%5D/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/github-actions%5Bbot%5D/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/github-actions%5Bbot%5D/subscriptions",
+    "organizations_url": "https://api.github.com/users/github-actions%5Bbot%5D/orgs",
+    "repos_url": "https://api.github.com/users/github-actions%5Bbot%5D/repos",
+    "events_url": "https://api.github.com/users/github-actions%5Bbot%5D/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/github-actions%5Bbot%5D/received_events",
+    "type": "Bot",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "reactions": {
+    "url": "https://api.github.com/repos/QubesOS/qubes-issues/issues/11323/reactions",
+    "total_count": 0,
+    "+1": 0,
+    "-1": 0,
+    "laugh": 0,
+    "hooray": 0,
+    "confused": 0,
+    "heart": 0,
+    "rocket": 0,
+    "eyes": 0
+  },
+  "timeline_url": "https://api.github.com/repos/QubesOS/qubes-issues/issues/11323/timeline",
+  "performed_via_github_app": null,
+  "state_reason": "not_planned",
+  "pinned_comment": null
+}

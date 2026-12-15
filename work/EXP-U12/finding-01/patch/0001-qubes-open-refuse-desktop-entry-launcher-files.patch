@@ -1,0 +1,140 @@
+From f798d1c0b9d263b5f5a94cb83036947f17037326 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:27:04 +0000
+Subject: [PATCH] qubes-open: refuse desktop entry launcher files
+
+On Xfce templates, xdg-open overrides DE=generic when XDG_CURRENT_DESKTOP
+is set in the session and invokes exo-open, which directly executes
+local .desktop files regardless of file permissions (including 0400
+--view-only) and dispatches content-sniffed application/x-desktop files
+to panel-desktop-handler.desktop. Reject desktop launcher files before
+invoking xdg-open.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes-open   |  4 ++++
+ qubesagent/test_xdg.py | 29 +++++++++++++++++++++++++++-
+ qubesagent/xdg.py      | 43 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qubes-open b/qubes-rpc/qubes-open
+index a0a5d5b..01ce90c 100644
+--- a/qubes-rpc/qubes-open
++++ b/qubes-rpc/qubes-open
+@@ -19,6 +19,10 @@ fi
+ #
+ # We also want to make sure that `xdg-open`'s exit code is emitted back to
+ # parent process in case of any errors.
++if ! python3 -P -m qubesagent.xdg --refuse-desktop-launcher "$@"; then
++    exit 1
++fi
++
+ export DE=generic
+ xdg-open "$@"
+ XDG_OPEN_EXIT_CODE=$?
+diff --git a/qubesagent/test_xdg.py b/qubesagent/test_xdg.py
+index 58a22a8..f0a613e 100644
+--- a/qubesagent/test_xdg.py
++++ b/qubesagent/test_xdg.py
+@@ -4,7 +4,7 @@ import shutil
+ import os
+ 
+ from qubesagent.xdg import find_dropins, load_desktop_entry_with_dropins, \
+-    ini_to_string
++    ini_to_string, is_desktop_launcher
+ 
+ 
+ class TestXdg(TestCase):
+@@ -65,3 +65,30 @@ X-Key=yes
+         desktop_entry = load_desktop_entry_with_dropins(filename, [])
+         output = ini_to_string(desktop_entry)
+         self.assertEqual(output.rstrip(), content.rstrip())
++
++    def test_02_is_desktop_launcher(self):
++        desktop_file = os.path.join(self.tempdir, 'evil.desktop')
++        with open(desktop_file, 'w') as f:
++            f.write('[Desktop Entry]\nType=Application\nName=Test\nExec=true\n')
++        self.assertTrue(is_desktop_launcher(desktop_file))
++        self.assertTrue(is_desktop_launcher('file://' + desktop_file.replace('.desktop', '.%64esktop')))
++
++        upper_file = os.path.join(self.tempdir, 'EVIL.DESKTOP')
++        with open(upper_file, 'w') as f:
++            f.write('plain')
++        self.assertTrue(is_desktop_launcher(upper_file))
++
++        kdelnk_file = os.path.join(self.tempdir, 'launcher.kdelnk')
++        with open(kdelnk_file, 'w') as f:
++            f.write('[Desktop Entry]\nType=Application\nName=Panel\nExec=true\n')
++        self.assertTrue(is_desktop_launcher(kdelnk_file))
++
++        symlink_file = os.path.join(self.tempdir, 'innocent.txt')
++        os.symlink(desktop_file, symlink_file)
++        self.assertTrue(is_desktop_launcher(symlink_file))
++
++        plain_file = os.path.join(self.tempdir, 'notes.txt')
++        with open(plain_file, 'w') as f:
++            f.write('Hello world\n')
++        self.assertFalse(is_desktop_launcher(plain_file))
++        self.assertFalse(is_desktop_launcher('https://www.qubes-os.org/foo.desktop'))
+diff --git a/qubesagent/xdg.py b/qubesagent/xdg.py
+index e5703f4..921d919 100755
+--- a/qubesagent/xdg.py
++++ b/qubesagent/xdg.py
+@@ -10,6 +10,43 @@ from xdg.DesktopEntry import DesktopEntry
+ 
+ DROPINS_DIR = '/etc/qubes/applications'
+ 
++DESKTOP_LAUNCHER_SUFFIXES = ('.desktop', '.kdelnk', '.theme')
++
++
++def is_desktop_launcher(target):
++    gfile = Gio.File.new_for_commandline_arg(target)
++    scheme = gfile.get_uri_scheme()
++    if scheme and scheme.lower() != 'file':
++        return False
++    path = gfile.get_path()
++    candidates = [target]
++    if path:
++        candidates.append(path)
++        candidates.append(os.path.realpath(path))
++    for candidate in candidates:
++        if candidate.lower().endswith(DESKTOP_LAUNCHER_SUFFIXES):
++            return True
++    check_paths = []
++    if path:
++        for p in (path, os.path.realpath(path)):
++            if p not in check_paths and os.path.exists(p):
++                check_paths.append(p)
++    for candidate_path in check_paths:
++        try:
++            info = Gio.File.new_for_path(candidate_path).query_info(
++                'standard::content-type,standard::fast-content-type',
++                Gio.FileQueryInfoFlags.NONE,
++                None,
++            )
++        except GLib.Error:
++            continue
++        for attr in ('standard::content-type', 'standard::fast-content-type'):
++            ctype = info.get_attribute_string(attr)
++            if ctype and Gio.content_type_is_a(ctype, 'application/x-desktop'):
++                return True
++    return False
++
++
+ 
+ def find_dropins(filename, dropins_dir):
+     result = []
+@@ -145,4 +182,10 @@ def launch(filename_or_entry, *files, **kwargs):
+         launcher.launch(files, None)
+ 
+ if __name__ == "__main__":
++    if len(sys.argv) >= 2 and sys.argv[1] == "--refuse-desktop-launcher":
++        for _arg in sys.argv[2:]:
++            if is_desktop_launcher(_arg):
++                print(f"qubes-open: refusing to open desktop launcher: {_arg}", file=sys.stderr)
++                sys.exit(1)
++        sys.exit(0)
+     launch(*sys.argv[1:])
+-- 
+2.43.0
+

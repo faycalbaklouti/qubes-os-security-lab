@@ -1,0 +1,268 @@
+{
+  "lane": "C2-review-carbon",
+  "model": "gemini/gemini-4-carbon",
+  "date_utc": "2026-12-12",
+  "lane_dir": "/srv/qubes-lab/runs/completion-20261212/C2-review-carbon",
+  "summary_counts": {
+    "total_prs_reviewed": 9,
+    "PASS": 1,
+    "PASS_WITH_NITS": 6,
+    "FAIL": 2
+  },
+  "reviews": [
+    {
+      "pr": "QubesOS/qubes-antievilmaid#49",
+      "url": "https://github.com/QubesOS/qubes-antievilmaid/pull/49",
+      "title": "aem: validate label, refuse symlinks, harden mounts",
+      "head_sha": "934af7ec77d29e61b78814319cc9534df6a4c731",
+      "base_ref": "main",
+      "base_sha": "c085d776c499618cffbb4de062a43c39dd85920d",
+      "verdict": "FAIL",
+      "evidence_tier": "harness + live-dom0 read-only initramfs check",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real MEDIUM issue in folder 02 (requires physical access to an opt-in external AEM boot device). Pre-fix `[[ \"$LABEL\" != \"aem\"* ]]` accepts 16-byte ext4 labels containing `/` such as `aem/../../../lib` (which `lsblk -dnr -o LABEL` prints unescaped), causing dom0 `anti-evil-maid-seal` to write outside `/var/lib/anti-evil-maid` and mount the stick over `/usr/lib`. The PR also fixes a real pre-existing bug in `assignslottosuffix` where quoting `$_slotfilesglob` prevented glob expansion and assigned slot 0 to every AEM device. Not inflated.",
+      "smallest_idiomatic_fix": true,
+      "defect": {
+        "summary": "Missed untrusted device label traversal on `OLD_LABEL` in `sbin/anti-evil-maid-install` lines 182-186 (plus `find` omitted from `90anti-evil-maid/module-setup.sh` explicit `dracut_install` list).",
+        "details": "`sbin/anti-evil-maid-install` already sources `anti-evil-maid-lib` (line 4), reads `OLD_LABEL=$(lsblk -dnr -o LABEL \"$PART_DEV\")` from the target partition/USB stick at line 159 BEFORE `mkfs.ext4` formats it, and then runs `if [ -n \"$OLD_LABEL\" ] && [ -e \"$AEM_DIR/$OLD_LABEL\" ] && [ ! -e \"$AEM_DIR/$LABEL\" ]; then mv -v \"$AEM_DIR/$OLD_LABEL\" \"$AEM_DIR/$LABEL\"; fi` as root in dom0 at lines 182-186 without calling `validlabel \"$OLD_LABEL\"`. Enrolling a repurposed or attacker-supplied USB stick whose existing filesystem label is `../qubes` (8 bytes, valid on ext4/FAT/exFAT/NTFS/XFS) moves `/var/lib/qubes` into `/var/lib/anti-evil-maid/aem` after `mkfs.ext4` finishes. Separately, `90anti-evil-maid/anti-evil-maid-unseal` adds `if [ -n \"$(find \"$MNT/aem\" -type l -print -quit)\" ]`, which relies on `/usr/bin/find` coming from another dracut module (`usr/bin/find` is present on live Qubes 4.3.2 dom0 initramfs `6.18.64-1.qubes.fc41.x86_64`, but if omitted in a custom dracut build, command-not-found inside `$(...)` evaluates to empty string and silently skips the symlink check).",
+        "reproducer": "Run `OLD_LABEL=../qubes AEM_DIR=$TMP/var/lib/anti-evil-maid LABEL=aem` through `sbin/anti-evil-maid-install` lines 182-186 when `$TMP/var/lib/qubes/qubes.xml` exists and `$AEM_DIR/aem` does not: `mv -v` renames `$TMP/var/lib/anti-evil-maid/../qubes` -> `$TMP/var/lib/anti-evil-maid/aem` (see `logs/pr49-antievilmaid-tests.log`).",
+        "suggested_fix_diff": "/srv/qubes-lab/runs/completion-20261212/C2-review-carbon/fix-pr49-antievilmaid.diff"
+      },
+      "nits": [
+        "Pre-existing trap overwrite in `anti-evil-maid-unseal`: `trap 'umount \"$MNT\"' EXIT` on line 70 is overwritten on TPM2 systems when `validatetpm` on line 77 sources `anti-evil-maid-lib-tpm2` (`trap 'tpm2_flushcontext -tls' EXIT`), so exiting on line 83 when symlinks are detected leaves `$MNT` mounted in initramfs."
+      ],
+      "tests_run": [
+        "GitLab CI `shellcheck -s bash` and `bash -n` on all scripts in `sbin/` and `90anti-evil-maid/` (`logs/pr49-antievilmaid-lint.log`)",
+        "15-case `validlabel` accept/reject matrix under `LC_ALL=C` and `LC_ALL=C.UTF-8` (`logs/pr49-antievilmaid-tests.log`)",
+        "Pre-fix (`slots=0,0,0`) vs post-fix (`slots=0,1,2`) `assignslottosuffix` test (`logs/pr49-antievilmaid-tests.log`)",
+        "`synctpms` and `unseal` symlink rejection tests (`logs/pr49-antievilmaid-tests.log`)",
+        "Live Qubes 4.3.2 dom0 read-only `lsinitrd` check confirming `usr/bin/find` presence in `initramfs-6.18.64-1.qubes.fc41.x86_64.img`",
+        "Reproducer and post-correction verification for `fix-pr49-antievilmaid.diff` (`logs/verify-suggested-fixes.log`)"
+      ],
+      "untested": [
+        "Live hardware TPM + TrenchBoot/tboot AEM boot and unseal/seal cycle"
+      ]
+    },
+    {
+      "pr": "QubesOS/qubes-builderv2#272",
+      "url": "https://github.com/QubesOS/qubes-builderv2/pull/272",
+      "title": "[low priority] sign_rpm: validate filenames in update-rpmbuildinfo",
+      "head_sha": "5577325734ef9b618207d218a3224f7bf8f7345b",
+      "base_ref": "main",
+      "base_sha": "12fc331b832e7384ceeba902a2af6978464857cc",
+      "verdict": "PASS",
+      "evidence_tier": "harness + unit tests",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real hardening bug honestly tagged `[low priority]`: `update-rpmbuildinfo` runs on the signing host over `.buildinfo` generated inside the build cage and previously hashed `$dir/$name` without rejecting `..`, `/`, or symlinks. PR body accurately notes a compromised cage already gets its built RPMs signed.",
+      "smallest_idiomatic_fix": true,
+      "defect": null,
+      "nits": [],
+      "tests_run": [
+        "`sh -n`, `dash -n`, `bash -n`, and `shellcheck -s sh` on `qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo` (`logs/pr272-273-builderv2-tests.log`)",
+        "Pre-fix traversal proof (`../secret.txt` hashed and clearsigned) vs post-fix rejection across `sh`, `dash`, and `bash` for `../secret.txt`, `.hidden.rpm`, `.`, `..`, `sub/a.rpm`, symlinks inside `$dir`, and missing files (`logs/pr272-273-builderv2-tests.log`)",
+        "Valid signing (including hardlinked `.src.rpm` matching `build_rpm/__init__.py` `os.link()`, relative `dir='.'`, re-signing an already-clearsigned `.buildinfo`, and `gpg --verify`) (`logs/pr272-273-builderv2-tests.log`)",
+        "Upstream `qubes-builderv2` non-container unit tests (`logs/pr272-builderv2-pytest.log`) and GitHub CI status check (success)"
+      ],
+      "untested": [
+        "Full end-to-end `qb package sign` + `publish` run with live `reprepro`/`createrepo_c`"
+      ]
+    },
+    {
+      "pr": "QubesOS/qubes-builderv2#273",
+      "url": "https://github.com/QubesOS/qubes-builderv2/pull/273",
+      "title": "installer: verify RPM signatures on downloaded templates",
+      "head_sha": "988b6b6a5ebef0d3127759fd134e6ab34536e525",
+      "base_ref": "main",
+      "base_sha": "12fc331b832e7384ceeba902a2af6978464857cc",
+      "verdict": "PASS_WITH_NITS",
+      "evidence_tier": "container",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real MEDIUM build-host supply-chain bug when `cache.templates` is configured: `iso-online*.ks` uses plain `http://yum.qubes-os.org`, `dnf-3 download` (and `dnf5 download`) ignores `gpgcheck=1`, `update-templates-cache` places the downloaded RPMs into `[qubes-host]` (`gpgcheck=0`), and first-boot installs them via `qvm-template install --nogpgcheck`. Not inflated.",
+      "smallest_idiomatic_fix": true,
+      "defect": null,
+      "nits": [
+        "The `awk` key-import filter uses a 2-entry denylist (`r!=\"[fedora]\" && r!=\"[fedora-updates]\"`) rather than excluding other disabled non-template repo names (note `LORAX_OPTS` on line 56 of the same `Makefile` also disables `updates`, and `[qubes-r4.3]` imports the Qubes dom0 host primary key alongside the Qubes template keys). All current `qubes-release/conf/*.ks` kickstarts only name Fedora repos `[fedora]` and `[fedora-updates]`, and the Qubes primary key is ITL-controlled, so no third-party bypass exists today, but matching only enabled/template repos (or also excluding `[updates]`/`[fedora-*]`) would be slightly tighter."
+      ],
+      "tests_run": [
+        "Rendered real `qubes-release/conf/iso-online.ks` + `qubes-kickstart.cfg` and verified `awk` excludes Fedora keys while importing Qubes keys (`logs/pr272-273-builderv2-tests.log`)",
+        "Container test in `qubesos-ci` (`rpmbuild` + `rpmsign` + `rpmkeys`) verifying plain `rpmkeys --checksig` accepts unsigned RPMs on older configs / naive key import accepts Fedora-signed spoofed template RPMs, whereas PR #273's `rpmkeys --define '_pkgverify_level all' --define '_pkgverify_flags 0x0' --checksig --` rejects unsigned, tampered, attacker-signed, and Fedora-signed RPMs while accepting Qubes-signed template RPMs (`logs/pr272-273-builderv2-tests.log`)"
+      ],
+      "untested": [
+        "End-to-end Qubes OS ISO build (`qb installer init-cache prep build`) and first-boot template installation"
+      ]
+    },
+    {
+      "pr": "QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101",
+      "url": "https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101",
+      "title": "[low priority] sys-gui: quote password hash in YAML and lock if unset",
+      "head_sha": "400dd3cbb7e2f77a5b4c4f79e71c40dd89ff7561",
+      "base_ref": "main",
+      "base_sha": "e0836d5424d984fa4e3ba69509889efd44bb7dfe",
+      "verdict": "PASS_WITH_NITS",
+      "evidence_tier": "harness",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real functional + hardening bug honestly tagged `[low priority]`: unquoted `{{ password_hash }}` crashes YAML pillar parsing on `!!` (`ScannerError`), `*` (`ScannerError`), and `!$y$...` (`ConstructorError`), turns `!` into `None`, and assigns password `123456` (`$1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11`) when dom0 `user` has an empty password hash.",
+      "smallest_idiomatic_fix": true,
+      "defect": null,
+      "nits": [
+        "Workflow note completeness: both `sys-gui-vnc` and `sys-gui-gpu` enable `lightdm` without autologin (`qvm/sys-gui-gpu.sls` line 46). On a passwordless dom0 install (`password_hash == ''`), locking `user` (`!`) also blocks local LightDM console login in `sys-gui-gpu` (not just VNC login and screen unlock as mentioned in the PR body/comment) until a dom0 password is set and the state is re-applied."
+      ],
+      "tests_run": [
+        "Jinja2 + PyYAML `safe_load` rendering across 7 `/etc/shadow` formats (`$y$...`, `$6$...`, `!!`, `!`, `!$y$...`, `*`, `''`) for both `pillar/qvm/sys-gui-gpu.sls` and `pillar/qvm/sys-gui-vnc.sls`, plus downstream `qvm/sys-gui-{gpu,vnc}-vm.sls` rendering and `/bin/sh` verification of `sudo usermod -p` (`logs/pr101-salt-sys-gui-tests.log`)"
+      ],
+      "untested": [
+        "Live `qubesctl` highstate provisioning and login inside a booted `sys-gui-gpu` or `sys-gui-vnc` qube"
+      ]
+    },
+    {
+      "pr": "freedomofpress/securedrop-workstation#2071",
+      "url": "https://github.com/freedomofpress/securedrop-workstation/pull/2071",
+      "title": "[low priority] copy_pub_key_to_usb: check /media/ before shlex.quote",
+      "head_sha": "9f77268572f429ade6700db11b90accdf7d8682e",
+      "base_ref": "main",
+      "base_sha": "b7f8edbd553f5f133546ec22c94fc290dfacb87e",
+      "verdict": "PASS_WITH_NITS",
+      "evidence_tier": "harness + unit tests",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real functional bug honestly framed with zero security claim: `shlex.quote()` ran before `.startswith(('/media/', '/run/media/'))`, wrapping paths containing spaces in single quotes so `.startswith` always returned `False`; `.decode('ascii', errors='ignore')` stripped non-ASCII UTF-8 characters from USB volume labels; and successful `udisksctl unmount` printed `'Failed to unmount drive'`.",
+      "smallest_idiomatic_fix": true,
+      "defect": null,
+      "nits": [
+        "No regression unit test for `copy_pub_key_to_usb` was added to `tests/test_submission_key.py` (which currently only covers `generate`).",
+        "Pre-existing design quirk preserved by minimal diff: `directory = shlex.quote(untrusted_directory)` is interpolated into `target_path` before calling `copy_file_to_qube`, which runs `Path(target_path).parent` on an already shell-quoted string (`PosixPath(\"'/media/user/USB DISK'\")`). This executes properly in `/bin/sh` across spaces, UTF-8, and single quotes, though quoting inside `copy_file_to_qube` would be cleaner."
+      ],
+      "tests_run": [
+        "`ruff check` and `ruff format --check` on `files/securedrop-submission-key.py` (`logs/pr2071-securedrop-tests.log`)",
+        "Upstream `pytest -v tests/test_submission_key.py` (`3/3` passed in Fedora container) (`logs/pr2071-securedrop-tests.log`)",
+        "Pre-fix fails / post-fix passes harness executing the generated `test`, `mkdir -p`, `tee`, and `udisksctl unmount` commands under real `/bin/sh` across `/media/user/USB DISK`, `/run/media/user/Clé USB 2026`, `/media/user/Alice's Secure USB`, `/media/user/NoSpaces`, non-USB `/home/user/Documents` rejection, `sudo=True`, and unmount `CalledProcessError` stderr warning (`logs/pr2071-securedrop-tests.log`)"
+      ],
+      "untested": [
+        "Live SecureDrop Workstation `dom0` + `vault` USB stick export run"
+      ]
+    },
+    {
+      "pr": "QubesOS/qubes-core-admin#1016",
+      "url": "https://github.com/QubesOS/qubes-core-admin/pull/1016",
+      "title": "rpc/GetDate, qvm-sync-clock: add lock and timeout",
+      "head_sha": "09163b4f803199e79c8833188ec8220bbc0f7bba",
+      "base_ref": "main",
+      "base_sha": "d6f47cb426bfe65aff8cc444d37cde7e147d5c3d",
+      "verdict": "FAIL",
+      "evidence_tier": "harness + live-dom0 trace",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real MEDIUM availability bug (requires a compromised `clockvm`, `sys-net` by default): `/etc/qubes-rpc/qubes.GetDate` (allowed from `@anyvm`) and `qvm-sync-clock` block indefinitely on a stalled `clockvm`, each holding a dom0 `qrexec-client` (33 `xen_gntalloc` pages against dom0's 1024-page default limit). Confirmed live on Qubes 4.3.2 (`Trace 66`, and `/run/qubes` verified as `2770 root:qubes` on live AWS dom0 so `/run/qubes/qubes.GetDate.lock` works across `user` and `root` without `fs.protected_regular` issues). Not inflated.",
+      "smallest_idiomatic_fix": false,
+      "defect": {
+        "summary": "`qvm-sync-clock` (line 61, newly added `if clockvm.klass != \"AdminVM\":`) and `qubes.GetDate` (line 119, `if clockvm.klass == \"AdminVM\"`) crash with `AssertionError` whenever `clockvm == dom0`, contradicting the PR's explicit `(preserving clockvm == dom0)` claim.",
+        "details": "To avoid passing `connect_timeout` on `dom0 -> dom0` `run_service()` calls (which `qubesadmin/app.py:1029` detects via `if dest == \"dom0\":`), `qvm-tools/qvm-sync-clock` line 61 checks `if clockvm.klass != \"AdminVM\":`. However, `Qubes().clockvm` returns a blind `QubesVM` (`_klass is None`), so accessing `clockvm.klass` when `clockvm` is `dom0` invokes `qubesd_call(\"dom0\", \"admin.vm.List\")`. In `qubes/api/admin.py:154`, `admin.vm.List` with `dest == \"dom0\"` lists ALL domains on the system (multiple lines), causing `qubesadmin/vm/__init__.py:510` (`assert vm_list_data.count(b\"\\n\") == 1`) to raise an unhandled `AssertionError` on every real Qubes system. `test_05_sync_clock_dom0_clockvm` missed this because it mocked `clockvm.klass = \"AdminVM\"`. Checking `clockvm.name == \"dom0\"` / `clockvm.name != \"dom0\"` (matching `qubesadmin/app.py:1029`) fixes both `qubes.GetDate` and `qvm-sync-clock` so `clockvm == dom0` works end-to-end without an extra Admin API call.",
+        "reproducer": "Configure `clockvm = dom0` (`admin.property.Get +clockvm -> dom0`) with realistic `admin.vm.List` output on `dom0` (returning `dom0` + `sys-net`) using real `qubesadmin` (`scripts/pr1016_253_test.py`): both `qubes.GetDate` and `qvm-sync-clock` raise `AssertionError` in `qubesadmin/vm/__init__.py` (`logs/pr1016-253-core-admin-tests.log`; also seen live on bare-metal Qubes 4.3.2 in `Trace 66` lines 636-651).",
+        "suggested_fix_diff": "/srv/qubes-lab/runs/completion-20261212/C2-review-carbon/fix-pr1016-core-admin.diff"
+      },
+      "nits": [
+        "Diff size (`+596/-58`): running `black` over the untouched lower half of `qvm-tools/qvm-sync-clock` introduced ~45 lines of unrelated single-quote to double-quote churn (`qubes-core-admin` CI only runs `.lint` on `DIR: qubes`), and `qubes/tests/rpc_import.py` places top-level `import` statements mid-file at line 219."
+      ],
+      "tests_run": [
+        "`pytest -vv -k TestRpcGetDate qubes/tests/rpc_import.py` (`6/6` passed) (`logs/pr1016-253-core-admin-tests.log`)",
+        "`black -l 80 --check` (`rc=0`) and `pylint` (`10.00/10`) on `qubes-rpc/qubes.GetDate` and `qvm-tools/qvm-sync-clock` (`logs/pr1016-253-core-admin-tests.log`)",
+        "Live AWS Qubes 4.3.2 dom0 read-only check confirming `/run/qubes` mode `2770 root:qubes` (setgid `qubes`, non-sticky)",
+        "Hostile real-`qubesadmin` reproducer confirming `AssertionError` on `clockvm == dom0`, followed by post-fix verification of `fix-pr1016-core-admin.diff` (`pytest 6/6`, `black`, `pylint 10.00/10`, and end-to-end `clockvm == dom0` pass) (`logs/verify-suggested-fixes.log`)"
+      ],
+      "untested": [
+        "Live 31-process `xen_gntalloc` pool exhaustion in dom0 (avoided per lab safety rules)"
+      ]
+    },
+    {
+      "pr": "QubesOS/qubes-core-admin-linux#253",
+      "url": "https://github.com/QubesOS/qubes-core-admin-linux/pull/253",
+      "title": "dom0: raise default xen_gntalloc limit to 65536 pages",
+      "head_sha": "6b501059a2687d66108091469b658ff1cdeec568",
+      "base_ref": "main",
+      "base_sha": "f2120f69f8fa906698d994c68880c48a2ee87ddd",
+      "verdict": "PASS_WITH_NITS",
+      "evidence_tier": "container + live-dom0 read-only check + bare-metal trace",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real dom0 hardening/scalability fix: live Qubes 4.3.2 dom0 runs with `/sys/module/xen_gntalloc/parameters/limit = 1024` (confirmed on live AWS dom0), whereas GUI qubes and stubdomains already raise it to `2^30`. Raising the ceiling to 65536 pages (256 MiB max grantable) allocates zero idle RAM and prevents ~31 concurrent `qrexec-client` calls or ~341 running qubes from exhausting `dom0` `gntalloc`. Accurately framed.",
+      "smallest_idiomatic_fix": true,
+      "defect": null,
+      "nits": [
+        "`vmupdate/tests/test_dom0_gntalloc.py` adds 130 lines of Python tests (87% of the PR's `+150` lines) under `vmupdate/tests/` for an 8-line config/udev/spec change (placed there because `run-tests.sh` runs `pytest vmupdate/tests`, matching `test_check_reboot_required.py`, though slightly heavy for a static config file).",
+        "If an administrator explicitly created `/etc/modprobe.d/custom.conf` setting `limit=1024`, `50-qubes-xen-gntalloc.rules` (`ATTR{parameters/limit}==\"1024\"`) would still raise it to `65536` on udev `add` trigger (any non-1024 custom override such as `2048` or `131072` is preserved)."
+      ],
+      "tests_run": [
+        "Full upstream test suite `python3 -m pytest -vv vmupdate/tests` (`49/49` passed) (`logs/pr253-core-admin-linux-tests.log`)",
+        "`udevadm verify system-config/50-qubes-xen-gntalloc.rules` (`Success: 1, Fail: 0`) (`logs/pr253-core-admin-linux-tests.log`)",
+        "`modprobe -C ... -c` option ordering check confirming `00-qubes-xen-gntalloc.conf` (`limit=65536`) precedes admin overrides (`limit=2048`) (`logs/pr253-core-admin-linux-tests.log`)",
+        "`mypy` (`0` issues) and `pylint` (`10.00/10`) on `vmupdate/tests/test_dom0_gntalloc.py` (`logs/pr253-core-admin-linux-tests.log`)",
+        "Live AWS Qubes 4.3.2 dom0 read-only `/sys/module/xen_gntalloc/parameters/limit` check (`1024`)"
+      ],
+      "untested": [
+        "Full dom0 RPM upgrade + reboot cycle with regenerated and unregenerated initramfs"
+      ]
+    },
+    {
+      "pr": "mirage/qubes-mirage-firewall#241",
+      "url": "https://github.com/mirage/qubes-mirage-firewall/pull/241",
+      "title": "[low priority] my_nat: use Mirage_crypto_rng instead of unseeded Random",
+      "head_sha": "143f3e056ec5f2d8cc8e4f6a0e26e2ffb3448e37",
+      "base_ref": "main",
+      "base_sha": "1c582c82f6da3516e430b543b884df1d60598baa",
+      "verdict": "PASS_WITH_NITS",
+      "evidence_tier": "container reproducible Xen unikernel build + OCaml harness",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "Real hardening issue honestly tagged `[low priority]`: `my_nat.ml` used unseeded `Stdlib.Random.int`, generating identical NAT and internal DNS source port sequences on every boot.",
+      "smallest_idiomatic_fix": true,
+      "defect": null,
+      "nits": [
+        "Stale verification note in PR body and commit message: both state `(not yet built with full Mirage opam toolchain)`, even though `qubes-firewall.sha256` WAS updated to `74e92df2ab94183c968e128ba751e4fa78674ebca5df77d944252100edf250f9` from a full Mirage opam build and passes GitHub Actions' and our independent reproducible Xen build.",
+        "Merge conflict with sibling open PR `#242`: both PRs touch `my_nat.ml` (`pick_port` / `create`) and `qubes-firewall.sha256` (`#242` still contains `Random.int` in `my_nat.ml`), so whichever merges second will need a rebase and fresh `qubes-firewall.sha256`.",
+        "Minor ~1.5% modulo bias (`String.get_uint16_be buf 0 mod (0xffff - 1024)`) and port `65535` excluded (preserving the pre-existing `1024..65534` range)."
+      ],
+      "tests_run": [
+        "`ocamlformat 0.27.0 --check` across all `.ml`/`.mli` files (`rc=0`) (`logs/pr241-242-mirage-tests.log`)",
+        "Verified generated Mirage 4 `mirage/main.ml` initializes `Mirage_crypto_rng_mirage.initialize (module Mirage_crypto_rng.Fortuna)` before `Unikernel.start` calls `My_nat.create`",
+        "Full reproducible Xen unikernel build (`mirage configure -t xen && make depend && make unikernel`) matching `qubes-firewall.sha256` (`74e92df2ab94183c968e128ba751e4fa78674ebca5df77d944252100edf250f9`) (`logs/pr241-242-mirage-tests.log`)",
+        "Pre-fix fails / post-fix passes OCaml harness confirming port variation across CSPRNG seeds (`logs/pr241-242-mirage-tests.log`)"
+      ],
+      "untested": [
+        "Live Xen PVH boot of the `#241` standalone unikernel binary"
+      ]
+    },
+    {
+      "pr": "mirage/qubes-mirage-firewall#242",
+      "url": "https://github.com/mirage/qubes-mirage-firewall/pull/242",
+      "title": "Enforce DNS proto/port checks and OpenBSD-flip dsthost= rules",
+      "head_sha": "84ea88fa25f28acea7124861f65b8c74f3d4b980",
+      "base_ref": "main",
+      "base_sha": "1c582c82f6da3516e430b543b884df1d60598baa",
+      "verdict": "PASS_WITH_NITS",
+      "evidence_tier": "container reproducible Xen unikernel build + 17-scenario dune harness + bare-metal trace",
+      "problem_real": true,
+      "impact_framing_accurate": true,
+      "impact_notes": "All underlying bugs in `#238` and `#239` are real and serious for Mirage firewall users: `specialtarget=dns` combined with `proto=udp/tcp` allowed arbitrary external UDP/TCP destinations and ports; client-to-client packets were forwarded across sibling AppVMs; `--ipv4-gw` (OpenBSD-flip) could not send or receive `dsthost=` DNS queries; unresolvable `action=drop dsthost=` rules returned `No_match` and failed open; and `My_nat.free_udp_port` checked the outbound tuple instead of `mirage-nat`'s inbound reply tuple.",
+      "smallest_idiomatic_fix": false,
+      "defect": null,
+      "nits": [
+        "Scope bundling / PR body omission (`+558/-185` across 8 files in 1 commit): in addition to fixing `#238` and `#239`, the commit bundles four additional hardening/bugfix changes that are not mentioned in the PR title, PR body, `#238`, or `#239`: (1) a 115-line hardening rewrite of `SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls`, (2) rewriting `dao.ml` `read_rules` to handle rule-number gaps and `/policy` `accept`/`drop` plus `0.0.0.0`/trim checks in `try_read_network_config`, (3) `client_eth.ml` / `dispatcher.ml` dual-VIF HVM disconnect `assert` & race fix, and (4) a ~160-line `inbound_owner` `Hashtbl` shadow table + ICMP error inner-header parser in `my_nat.ml` working around `mirage-nat`'s `Storage.remove_connections` leaving inbound mappings behind. All four extra changes are technically sound and pass every test, so they do not break users, but a maintainer reviewing `#242` will likely find them unexpected unless documented in the PR body or split into separate PRs/commits.",
+        "Merge conflict with `#241` on `my_nat.ml` and `qubes-firewall.sha256`."
+      ],
+      "tests_run": [
+        "`ocamlformat 0.27.0 --check` across all `.ml`/`.mli` files (`rc=0`) (`logs/pr241-242-mirage-tests.log`)",
+        "Full reproducible Xen unikernel build (`mirage configure -t xen && make depend && make unikernel`) matching `qubes-firewall.sha256` (`78935fec9a73d8d1469f29028630ae4c9384579f4e21122c896f5d684dacd45e`) (`logs/pr241-242-mirage-tests.log`)",
+        "17-scenario `dune -warn-error +A` real-pipeline test (`logs/pr242-mirage-dune-scenarios.log`) against real `mirage-nat`, `tcpip`, `pf-qubes`, and `dns-client` comparing `BASE` vs `PR242` (OpenBSD-flip DNS resolution, spoofed DNS IP/port rejection, NAT port collision, fail-closed `drop dsthost=` on DNS timeout/failure, inter-client TCP/UDP/ICMP drop, OpenBSD gateway control & dual-VIF HVM shutdown/restart)",
+        "Verified `my_nat.ml` `Nat.is_port_free` ICMP/TCP/UDP argument order and `remove_connections` behavior directly against vendored `mirage-nat` `Storage` source",
+        "Jinja2 + PyYAML + `sh -n` test of `SaltScriptToDownloadAndInstallMirageFirewallInQubes.sls` across valid dotted Qubes 4.3 template names, `v0.9.6`, up-to-date no-op, and 4 command-injection inputs (`logs/pr241-242-mirage-tests.log`)"
+      ],
+      "untested": [
+        "New live Xen boot during this review pass (previously booted live on bare-metal Xen 4.19.6 + OpenBSD 7.6 HVM in `Traces 51` and `65`)"
+      ]
+    }
+  ]
+}

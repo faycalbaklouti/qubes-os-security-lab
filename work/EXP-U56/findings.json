@@ -1,0 +1,141 @@
+[
+  {
+    "id": "EXP-U56-F01",
+    "title": "x86/fred: #PF on ERETU to a PV guest carries stale per-CPU event data, including another domain's page-fault address",
+    "status": "held private: possible Xen security issue, demonstrated on an emulated FRED CPU within one guest and across two PV guests, not queued",
+    "kind": "sec (to be re-judged by the priority judge)",
+    "kind_reason": "the leak was shown across two PV domUs on an emulated FRED CPU with the shipped R4.4 hypervisor, the R4.4 dom0 kernel and the Xen 4.22 toolstack; kind follows demonstrated impact, evidence tier: emulated CPU, not FRED hardware",
+    "xen_classification": "possible security issue under Xen's AGENTS.md section 5.1 (unprivileged PV guest kernel; FRED fully supported on AMD; other-domain disclosure can't be ruled out): goes to security@xenproject.org first and nowhere else",
+    "security_claim": "emulated-CPU tier only; real FRED hardware not run",
+    "suggested_priority": "low",
+    "attacker": "the kernel of any 64-bit PV guest, one vCPU, no privileges (in Qubes: a compromised stub domain or a PV qube)",
+    "victims_by_reading": "other PV vCPUs on the same physical CPU, of the same or another PV domain (shown across two domUs), including dom0",
+    "what_leaks": "event data only: page-fault linear addresses, pending #DB bits, NMI source bits, XFD_ERR; no memory contents",
+    "precondition": "FRED in use: default on AMD CPUs with FRED (Zen 6) from Xen 4.22.0; off on Intel unless fred=1 (tech preview); 4.21.1-4.21.3 only with fred=1",
+    "code": "xen/arch/x86/traps.c handle_eretu_event(): line 2578 at RELEASE-4.22.0 d45d5687f144 and RELEASE-4.22.1 fca4befacbcc, 2576 at stable-4.21 ae2d74419311, 2552 at staging e1b61f9f54f7",
+    "introduced": "99edc6c2a0f5 x86/pv: ERETU error handling (2025-08-13); stable-4.21 backport 6ad825078ee9; AMD default 286059a3bbc7",
+    "affected_releases_by_source": [
+      "4.21.1",
+      "4.21.2",
+      "4.21.3",
+      "4.22.0",
+      "4.22.1"
+    ],
+    "not_affected": [
+      "4.20.x",
+      "4.21.0"
+    ],
+    "evidence": [
+      "source reading of 4.21.x, 4.22.0, 4.22.1, stable-4.21, stable-4.22 and staging",
+      "XTF pv-ldt-return SUCCESS under IDT on xen-hypervisor-4.19.6-7 (dom0 boot_id bc0c5942-3438-4f30-a797-90a308f0e0b7) and on xen-hypervisor-4.22.0-1.18 (private R4.4 overlay, dom0 boot_id 4db99a0d-f687-440f-bfb2-7e1ef7bfe266); nested labs under KVM, KSM on at L0",
+      "Bochs 1a795b1c94c3 (wildcat_lake, 1 CPU, emulated FRED) on aws3 boot_id b09c74d7-8e85-44e6-8f77-eae7f8c6831a, Xen 4.22.0 built with the Qubes config: pv-ldt-return stock FAILURE (cr2 0 instead of 0x110000), line swapped SUCCESS, swapped back FAILURE, stock with fred=0 SUCCESS",
+      "Bochs, pv-ldt-return-2vcpu (2 vCPUs, 1 CPU, 20,000 returns): stock 20,000 faults, 375 with vCPU1's marker 0x5ec7e7000000 as cr2; line swapped 0 faults; swapped back same as stock; stock with fred=0 0 faults",
+      "regression with FRED on: test-pv64-example and test-pv64-selftest SUCCESS on stock and swapped",
+      "Bochs, pv-ldt-return-xdom with pv-pf-spin (two PV domUs created by xl from the R4.4 dom0 kernel 6.18.66-2.qubes.33.fc41 and Xen 4.22 tools, both pinned to CPU 0, 50,000 returns): stock 50,000 faults, 272 with the other domain's marker 0x1dead0000000; line swapped 0 faults; swapped back 50,000 faults, 430 with the marker; stock fred=0 0 faults; shipped xen-hypervisor-4.22.0-1.18 binary 50,000 faults, 79 with the marker",
+      "shipped xen-hypervisor-4.22.0-1.18 binary (sha256 2f9b02b8ef9a...): pv-ldt-return FAILURE and pv-ldt-return-2vcpu FAILURE (1 of 20,000 with vCPU1's marker) with fred=1, both SUCCESS with fred=0"
+    ],
+    "not_done": "real FRED hardware; independent verification; council round 2 on the final report text (held with the item)",
+    "fix_in_words": "copy the event data from the fault frame to the guest frame (destination cpu_regs_fred_info(gregs), source cpu_regs_fred_info(regs)), like the four assignments after it",
+    "workaround": "fred=0 on the Xen command line (IDT delivery); verified in the Bochs fred=0 runs",
+    "files": [
+      "finding-01/report.md",
+      "finding-01/poc/",
+      "finding-01/arms/",
+      "finding-01/mail/",
+      "finding-01/proof-held/xenproject__xen__fred-eretu-stale-event-data/",
+      "finding-01/patch/PATCH-SPEC.md",
+      "finding-01/poc/xdom/"
+    ],
+    "queued": false,
+    "why_not_queued": "needs an independent verifier, and the user has to decide how Xen's AGENTS.md (private report, no publication, no other model services) fits our zero-embargo rule",
+    "duplicate_check": "no tracker, queue, submissions or snapshot item; no change to the line on staging or stable-4.22 after 4.22.0; no xen-devel subject in Nov-Dec 2026; XSA list to XSA-551 has no FRED or ERETU entry; re-checked 15 Dec 09:00Z: staging still at e1b61f9f54 and stable-4.22 at 0de4c39a86 with the line unchanged, the XSA list still ends at XSA-551 with no FRED or ERETU entry, and the only new FRED thread on xen-devel in December ('x86/traps: refresh the BSP's rsp0 under FRED when its stack moves') is about another path",
+    "model_note": "finding, tests, all Bochs runs and the finding texts by anthropic/claude-opus-5-5 (lane session; the two-domain results were recorded in report.md, findings.json and the summary draft by a forked memory-reflection session, also anthropic/claude-opus-5-5, 07:25-07:31Z); a recheck of the two-domain logs and test sources, the archive of the raw runs and a lane note by ai-gateway/gemini/gemini-4-neon in one refusal-fallback turn (07:24:55-07:29:20Z), which means the finding's details reached that service too; the 15 Dec 08:53Z session (anthropic/claude-opus-5-5) re-read handle_eretu_event() and the frame layout in 4.22.0, re-ran the duplicate checks and changed only the lane records"
+  },
+  {
+    "id": "EXP-U56-N01",
+    "title": "Xen 4.20 to 4.22: the r_pw access setting lets page walks write to read-only mappings",
+    "status": "tracker note",
+    "kind": "bug",
+    "security_claim": false,
+    "qubes_reachable": false,
+    "why": "needs altp2m (Tech Preview) or VM introspection (not security supported), neither enabled for qubes; no lab exposes EPT paging-write",
+    "evidence": [
+      "source reading of 4.22.0 and staging"
+    ],
+    "files": [
+      "notes/tracker-note-ept-paging-write.md"
+    ],
+    "style_check": "0 failures, 0 warnings"
+  },
+  {
+    "id": "EXP-U56-N02",
+    "title": "R4.4 development Xen needs 4.22.1 and five later stable fixes",
+    "status": "tracker note",
+    "kind": "bug",
+    "security_claim": false,
+    "evidence": [
+      "source comparison of 4.22.0-1.18 inputs, RELEASE-4.22.1, stable-4.22 0de4c39a86"
+    ],
+    "files": [
+      "notes/tracker-note-rdevel-xen-4.22.md"
+    ],
+    "style_check": "0 failures, 0 warnings"
+  },
+  {
+    "id": "EXP-U56-N03",
+    "title": "The CPU-policy fuzz harness leaks 48 bytes per call, so our long libFuzzer campaigns hit the RSS limit",
+    "status": "lane record only: test harness under tools/fuzz, not hypervisor code and not reachable from a guest; too minor for a tracker note",
+    "kind": "bug",
+    "security_claim": false,
+    "where": "tools/fuzz/cpu-policy/afl-policy-fuzzer.c check_policy(): msrs is allocated at line 25 (sized with sizeof(xen_cpuid_leaf_t), 48 bytes) and never freed; only leaves is freed at line 86. Same in RELEASE-4.19.6, RELEASE-4.22.0 and staging e1b61f9f54f7",
+    "effect": "our libFuzzer wrapper calls upstream's check_policy() once per input, so the leak adds up: the 6 h campaigns recorded 10 out-of-memory events on 4.19.6 and 6 on 4.22.0, each saved as the empty unit oom-da39a3ee5e6b4b0d3255bfef95601890afd80709; under the AFL main the harness was written for the leak doesn't matter",
+    "evidence": [
+      "replay of the empty unit with ASAN_OPTIONS=detect_leaks=0: rc 0 on both versions; peak RSS 32 MB at -runs=1 and 499 MB at -runs=2000000",
+      "replay with leak detection on: LeakSanitizer 'Direct leak of 48 byte(s) in 1 object(s)' from check_policy afl-policy-fuzzer.c:25, both versions",
+      "host aws3 boot_id b09c74d7-8e85-44e6-8f77-eae7f8c6831a; logs in fuzz/triage/oom/",
+      "final triage 15 Dec 09:08Z: the saved OOM unit runs in 0.015 s with rc 0 on both builds (fuzz/triage/final/summary.txt)"
+    ],
+    "files": [
+      "fuzz/triage/oom/"
+    ]
+  },
+  {
+    "id": "EXP-U56-N04",
+    "title": "multicall continuation still passes the remaining count as a 32-bit value after nr_calls became unsigned long",
+    "status": "lane record only: non-security, found by code reading, affects only the calling guest's own batch",
+    "kind": "bug",
+    "security_claim": false,
+    "where": "xen/common/multicall.c do_multicall(): nr_calls is unsigned long since d2bbb0d455 (2024-06-21), but the continuation at line 124 still uses the 'hi' format, and NEXT_ARG() reads an 'i' argument as unsigned int (xen/arch/x86/hypercall.c); same in staging e1b61f9f54",
+    "effect": "a batch with more than 2^32 entries left at the first preemption continues with the count cut to 32 bits; the commit itself calls such counts bogus and found no users; no other domain or Xen state is affected",
+    "evidence": [
+      "source reading of RELEASE-4.19.6, RELEASE-4.22.0 and staging"
+    ],
+    "files": [
+      "covered-clean.md (multicall.c row)"
+    ]
+  },
+  {
+    "id": "EXP-U56-D01",
+    "title": "stime2tsc() still doesn't saturate a large positive delta in 4.22.0 and staging e1b61f9f54",
+    "status": "duplicate",
+    "duplicate_of": "JUDGE-QUEUE/items/EXP-U19-ver-02-stime2tsc-saturate-rfc.json (held 14 Dec 14:17 UTC, not sent)"
+  },
+  {
+    "id": "EXP-U56-D02",
+    "title": "ioreq server used before it is set up (stable-4.22 00e7dfe520)",
+    "status": "duplicate",
+    "duplicate_of": "tracker verification/xen-recheck-2026-12-12/xsa-542-551-mapping.md (tracker item 11327-07)"
+  },
+  {
+    "id": "EXP-U56-D03",
+    "title": "special p2m entries could be replaced (stable-4.22 8d8d8662dd)",
+    "status": "duplicate",
+    "duplicate_of": "tracker verification/xen-recheck-2026-12-12/xsa-542-551-mapping.md"
+  },
+  {
+    "id": "EXP-U56-D04",
+    "title": "XSA-524, 525, 535 and 543 missing from rdevel 4.22.0-1.18",
+    "status": "duplicate",
+    "duplicate_of": "EXP-U34 (R4.4 lab) and EXP-U16 findings"
+  }
+]

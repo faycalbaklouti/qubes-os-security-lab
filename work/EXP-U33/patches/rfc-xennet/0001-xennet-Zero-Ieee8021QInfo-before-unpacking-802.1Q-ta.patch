@@ -1,0 +1,31 @@
+From 46d0f712814e24ad7c39ade36244fbf65239e808 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 10:11:16 +0000
+Subject: [RFC PATCH] xennet: Zero Ieee8021QInfo before unpacking 802.1Q tag
+ control bits
+
+__ReceiverReceivePacket declares NDIS_NET_BUFFER_LIST_8021Q_INFO on the stack without initializing it and sets only UserPriority, CanonicalFormatId, and VlanId (16 bits) before storing the 64-bit pointer-sized Value into NET_BUFFER_LIST_INFO.
+
+Zero Ieee8021QInfo.Value first so upper bits do not carry uninitialized kernel stack bytes.
+---
+ src/xennet/receiver.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/xennet/receiver.c b/src/xennet/receiver.c
+index e449682..2ef0828 100644
+--- a/src/xennet/receiver.c
++++ b/src/xennet/receiver.c
+@@ -291,6 +291,8 @@ __ReceiverReceivePacket(
+     if (TagControlInformation != 0) {
+         NDIS_NET_BUFFER_LIST_8021Q_INFO Ieee8021QInfo;
+ 
++        Ieee8021QInfo.Value = NULL;
++
+         UNPACK_TAG_CONTROL_INFORMATION(TagControlInformation,
+                                        Ieee8021QInfo.TagHeader.UserPriority,
+                                        Ieee8021QInfo.TagHeader.CanonicalFormatId,
+
+base-commit: 8df80054cfb427adb484ffe65bee65e710b0fec2
+-- 
+2.43.0
+

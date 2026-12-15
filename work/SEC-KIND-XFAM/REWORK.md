@@ -1,0 +1,23 @@
+# Left for the 48-hour rework pass (not part of the retitle edits)
+
+These items were found during the review and its council rounds. They don't contradict the new first paragraphs, so the retitle edits leave them for the whole-body rework. Nothing here blocks the 23 edits marked `"apply": true`; the first tracker item below blocks the two held edits.
+
+## Tracker work before or with the edits
+- QubesOS/qubes-core-admin-client#543 proof README: align its "Not covered" line with the PR's new sentence "Not tried: a restore with a modified restore disposable.", publish it, and replace the proof permalink commit `fd4738b4` in #543 with the new commit. Only then apply #543 and QubesOS/qubes-issues#11358 (their manifests say so in `hold_until`).
+- split-ssh proof README: reword "Not a qube-isolation break" to "The client is already allowed to use the key; it loses the restrictions the user configured", then repoint the proof links of both QubesOS/qubes-issues#11396 and QubesOS/qubes-app-linux-split-ssh#3 to the new commit.
+
+## Whole-body rework of the edited items
+- The `Models used:` line on every item (/srv/lanes/AGENTS.md: "existing items get the line in the rework"). For the first paragraphs of this edit: text by anthropic/claude-opus-5-5 (lane SEC-KIND-XFAM); review by openai/gpt-6.3-astra, ai-gateway/gemini/gemini-4-neon and ai-gateway/gemini/gemini-4-carbon (council SEC-KIND-XFAM-grounds; anthropic/claude-fable-5-2 reviewed in rounds 1 to 4 and failed in round 5). The finding, verification and patch models come from each item's own lane records.
+- Headings in five PR bodies (description skill D2.1: plain paragraphs): QubesOS/qubes-core-admin#1015, QubesOS/qubes-core-agent-windows#20 and #21, QubesOS/qubes-gentoo#41, QubesOS/qvm-create-windows-qube#102.
+- Lab qube names (`e2e-*`) inside verbatim trace folds: QubesOS/qubes-core-admin-client#543, QubesOS/qubes-issues#11358, QubesOS/qubes-core-agent-linux#714 and #715, QubesOS/qubes-gentoo#41, QubesOS/qubes-builder-gentoo#15, arkenoi/qubes-win-idd-driver#10 and #11 (also QubesOS/qubes-antievilmaid#49, not edited now). They were left in this edit because renaming a qube inside a trace changes the commands shown (for example `qvm-ls --raw-list | grep -c e2e-u12v`), and the folds must stay the exact commands and output. The rework should either re-run with neutral names or mark each redaction visibly, and keep the folds matching the linked raw logs.
+- "KSM off" and "nested lab" or "nested KVM" notes outside timing claims (QubesOS/qubes-app-linux-split-ssh#3, QubesOS/qubes-core-admin-client#543, QubesOS/qubes-gentoo#41, QubesOS/qubes-issues#11387, arkenoi/qubes-dispvm-fetch#2, QubesOS/qubes-core-agent-linux#715, QubesOS/qubes-issues#11358). They are true test-environment facts (the lab rules require the KSM state in every proof, and "nested" tells the reader the test tier), so the rework may move them into the trace folds but must not drop them.
+- Repetition between the new first paragraph and the old lead that now follows it (for example QubesOS/qubes-core-agent-linux#715, QubesOS/qubes-core-admin#1015 and QubesOS/qubes-issues#11372, arkenoi/qubes-dispvm-fetch#1 and #2, QubesOS/qubes-builder-gentoo#15 and QubesOS/qubes-issues#11386, QubesOS/qubes-issues#11396, Whonix/onion-grater#16), and between the new paragraph and later sections (QubesOS/qubes-issues#11396's Actual behavior, Whonix/onion-grater#16's Tested section). The rework can merge the old lead into the first paragraph.
+- Diary notes: "(Correction: ...)" in QubesOS/qubes-issues#11364's Brief summary, "With the fix (an earlier version of the PR):" in QubesOS/qubes-issues#11363.
+- QubesOS/qubes-issues#11387: replace the table's earlier QubesOS/qubes-gentoo#41 rows with the current run.
+- "DisposableVM" beside the new "disposable" in QubesOS/qubes-core-admin-client#543 and QubesOS/qubes-issues#11358.
+- mirage/qubes-mirage-firewall#239's title (scenario prefix, over 70 characters before the tag): maintainers triaged it under this title; the rework decides the wording.
+
+## Other follow-ups
+- QubesOS/qubes-builderv2#273 is superseded by fepitre's b462830d ("Supersedes QubesOS/qubes-builderv2#273"); it could be closed with one line pointing there.
+- Code question for an implementation lane: `install.sh` in QubesOS/qvm-create-windows-qube imports `maintainers.asc` from the clone (line 119), so the HEAD check of #102 still trusts keys the repository supplies.
+- QubesOS/qubes-antievilmaid#49 and QubesOS/qubes-issues#11382 stay `[bug:mid]` until a run shows the variant inside AEM's threat model (the attacker has the laptop but not the AEM stick); see VERDICTS.md.

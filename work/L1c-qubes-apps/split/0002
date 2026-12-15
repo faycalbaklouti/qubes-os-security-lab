@@ -1,0 +1,37 @@
+From fc7ed2e0eb02d7714ff042d9d93e9e38e023e54f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 18:04:12 +0000
+Subject: [PATCH 2/5] start-agent: create the key directory as the user
+
+start-agent runs as root and created ~/.ssh/identities.d/<agent> with
+"install -d -o $USER -g $USER -m 0700". If that path is a symlink,
+install follows it and changes the owner and mode of the symlink
+target, for example a root-owned directory elsewhere in the
+filesystem. Missing parent directories, such as ~/.ssh, were created
+owned by root.
+
+Create the directory as the user instead, so it can only touch what
+the user can already change.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ src/start-agent | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/start-agent b/src/start-agent
+index e57c299..8cef0a6 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -22,7 +22,7 @@ SOCK="$SOCK_DIR/${AGENT}.sock"
+ KEYDIR="$USER_HOME/.ssh/identities.d/$AGENT"
+ 
+ install -d -o "$USER" -g "$USER" -m 0700 "$SOCK_DIR"
+-install -d -o "$USER" -g "$USER" -m 0700 "$KEYDIR"
++runuser -u "$USER" -- mkdir -p -m 0700 "$KEYDIR"
+ rm -f "$SOCK"
+ 
+ runuser -u "$USER" -- ssh-agent -P "" -D -a "$SOCK" &
+-- 
+2.43.0
+
+

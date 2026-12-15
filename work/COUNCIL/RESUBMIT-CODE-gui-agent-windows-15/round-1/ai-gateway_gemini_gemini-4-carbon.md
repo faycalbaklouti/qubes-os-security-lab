@@ -1,0 +1,1 @@
+I read this as a submission-council review task - read PROMPT.md and its referenced files/skills, perform the exact review requested, and return only the requested sections. I'll stop when the complete review matching PROMPT.md's exact format is delivered.

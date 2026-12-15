@@ -1,0 +1,29 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- marmarek asked for an explicit device list on the command line. B builds the list from the LUKS options instead, and the plan doesn't say how the reply will handle that. The plan also calls his suggestion "a guess"; if that reaches the reply, it fails T5. | Put the trade-off to him as a question (C6.3 "Ask design questions as questions", AGENTS rule 7e), for example: "This builds the LVM device list from the `rd.luks.uuid=`/`rd.luks.name=` options already on the command line, so the installer, grub and existing installs need no change. Should I add an explicit option for root VGs with a PV outside those LUKS devices, which can't boot the unified image this way?"
+- The test list doesn't boot any of the paths the plan adds or describes: `rd.luks.name=` (sub-decision 3), a root VG on two LUKS PVs (two `rd.luks.uuid=`, which the installer writes for a two-disk install), and the "PV elsewhere" layouts. `tests/hook-logic.log` only checks the written file. | Add three generic-image boots to "Must keep working": one with `rd.luks.name=<UUID>=<name>`, one with a two-PV root VG, and one limitation layout (an unencrypted PV added with `vgextend`, or LUKS inside an LV). Then state what that boot showed in the PR instead of "would not boot".
+- "by reading LVM, the two same-named VGs are then visible together and activation by name fails, which is a failed boot and not a foreign root (not tested)" fails four checks: no agent for "by reading" (S3), three propositions (S6), a parenthetical (S11), and an outcome the evidence doesn't support (T7). 64-lvm.rules queues `lvm_scan --settled` for each new PV, and lvm_scan.sh (lines 15-20 and 90-102) filters to the PVs udev has seen so far. It can therefore run while only the second disk is present. | Write "On an unencrypted install the hook writes nothing, so the generic image behaves as it does today." Claim no more unless a boot shows it.
+- With B, every boot of the unified image prints lvm_scan's "Please remove the lvm.conf filter, it is ignored with the devices file." on the console. lvm_scan.sh:90-102 appends a filter, lvm2 filter-regex.c:167-177 warns when a devices file is in use, and dracut-initqueue.service sets `StandardError=journal+console`. The line appears in arm-U2-noho-patched.txt:51, and in the current PR body's trace (pr-body.md:104) it lands inside the passphrase prompt. | Add it to "Must keep working" as a known side effect, and keep the PR's one-line note, now covering both image types.
+- Two of the plan's maintainer arguments don't hold, and one number is wrong:
+  - The "amount of duplication" remark was made in the Matrix room about code duplication in qubes-core-admin#999 (CONTEXT.md). It has no public link and says nothing about the command line.
+  - #237 and #85 asked for fixups to be squashed, and B is not a fixup.
+  - Option A's argument in arm-U2's command line is 118 characters, so it costs 119 bytes with its space, not 109.
+  | Drop the #999 sentence. Justify one commit by the lane brief, by the trailer that forces a rewrite anyway, and by the fact that both branches of one if/else make one behaviour (C5.2 allows a force-push to replace a single commit). Write 119.
+- The commit subject and the PR title still describe only the hostonly copy. | Use `dracut: limit initramfs LVM to dom0's own devices` (49 characters, lowercase after the prefix, norms section 5). Keep `Fixes QubesOS/qubes-issues#11407` as the last line, with no `Co-authored-by`, and retitle the PR to match with `[sec:mid]`.
+- The rerun inherits REV-255-UKI's gap: the unified image itself was never booted under UEFI. Only its byte-compared initramfs was booted, under BIOS (UKI-SUMMARY.md, "Difference from the ask"). | Say so in the PR's verification sentence.
+- Two phrases in the B entry will likely end up in the commit body:
+  - "the unified image is protected on every default install once it is rebuilt, with no change to the installer, to upgrades or to grub, and no longer command line" uses an agentless passive (S3) and a non-parallel coordination (S7).
+  - "A root VG with a PV elsewhere" is vague (W1).
+  | Rewrite them as "Once rebuilt, the unified image protects every default install. The installer, upgrades, grub and the command line stay as they are." and "A root VG with a PV that isn't one of those LUKS devices".
+
+CHOICE: B, as one commit, with the hook installed only when `$hostonly` is unset, and reading `rd.luks.name=` too.
+- C gives one code path but breaks hostonly boots that work today (custom crypttab names, md on LUKS). The maintainers keep existing setups working: section 7 of the repository guide names no-hostonly and UKI initramfs.
+- A covers any PV type, but it protects nobody until the installer, an upgrade step or `25_unified_xen_linux` changes in another repository. It also costs 119 bytes per PV of a 1024-byte command line, and its 44-line generator has no caller (no `print-cmdline` in qubes-core-admin-linux or qubes-vmm-xen-unified). The maintainers would take coverage of default installs now.
+- B gets that coverage from dracut's `getargs` (#85) and LVM's own devices file. The signed image picks it up on its next rebuild, because its spec BuildRequires `qubes-core-dom0-linux` and runs `dracut --no-hostonly`.
+- D is upstream's decision.
+- Splitting at build time keeps hostonly images exactly as reviewed. Its cost, an installer-built initramfs that stays unprotected until it is regenerated, is already stated in the PR. Splitting at boot time would bring back C's crypttab problem.
+- Reading `rd.luks.name=` is required for correctness, because dracut names the mapping from it (parse-crypt.sh:12-22 and 134-139).
+- B's remaining cost is that root VGs with a PV outside the named LUKS devices stop booting the unified image. That is marmarek's decision, so the reply offers A's option, without its generator, as the way out.
+
+VERDICT: ready after the non-blocking changes

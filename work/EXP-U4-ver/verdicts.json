@@ -1,0 +1,120 @@
+[
+  {
+    "id": "EXP-U4-01",
+    "verdict": "CONFIRMED_ASAN_HARNESS",
+    "tag": "[sec:mid]",
+    "component": "libvirt (src/libxl/libxl_driver.c)",
+    "shipped_r432_version": "libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64",
+    "upstream_head_checked": "libvirt master 1ee0aa4abda91f1d0f28be72c6a005552ffb031a",
+    "unfixed_upstream": true,
+    "reachable_in_r432": true,
+    "r432_reachability_notes": "qvm-pci detach calls qubes/ext/pci.py:506 -> vm.libvirt_domain.detachDevice() -> dom0 root virtxend libxlDomainDetachHostPCIDevice(). Triggered on failed/timed-out live PCI detach or multifunction PCI detach. qvm-usb detach on Qubes uses USB/IP (qubes-app-linux-usb-proxy), not libvirt, though ControllerDevice and HostUSBDevice have the identical bug in upstream libvirt.",
+    "evidence_logs": [
+      "logs/log_01_stock_pci-fail.txt",
+      "logs/log_01_stock_pci-multifunc.txt",
+      "logs/log_01_stock_usbctrl-fail.txt",
+      "logs/log_01_stock_usbdev-notfound.txt",
+      "logs/log_01_stock_usbdev-fail.txt",
+      "logs/log_01_fix_pci-fail.txt",
+      "logs/log_01_fix_pci-multifunc.txt",
+      "logs/log_01_fix_usbctrl-fail.txt",
+      "logs/log_01_fix_usbdev-notfound.txt",
+      "logs/log_01_fix_usbdev-fail.txt",
+      "logs/log_01_fix_pci-ok.txt",
+      "logs/log_01_fix_usbctrl-ok.txt",
+      "logs/log_01_fix_usbdev-ok.txt"
+    ],
+    "verified_patch": "patches/01-libvirt-master-libxl-detach-uaf.patch",
+    "merits_upstream": true,
+    "upstream_targets": [
+      "libvirt (gitlab.com/libvirt/libvirt / devel@lists.libvirt.org)",
+      "QubesOS/qubes-core-libvirt (after live dom0 virtxend E2E proof)"
+    ]
+  },
+  {
+    "id": "EXP-U4-04",
+    "verdict": "DOWNGRADED",
+    "tag": "[bug:low]",
+    "component": "xen (xen/common/memory.c, xen/arch/x86/mm/p2m-pod.c)",
+    "shipped_r432_version": "xen-hypervisor-4.19.6-7.fc41.x86_64",
+    "upstream_head_checked": "xen staging fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4",
+    "unfixed_upstream": true,
+    "reachable_in_r432": true,
+    "r432_reachability_notes": "Reachable only from an already-compromised non-PCI HVM stubdomain (XSM_TARGET, # CONFIG_XSM is not set) bypassing max_order(curr_d)=9 via MEMF_populate_on_demand ? MAX_ORDER (20). Not gated by pod.count or creation_finished. First-pass 4K EPT allocation is bounded by HAP pool size (~512k iters on 400 MiB HVM, 1,048,576 on >=4 GiB HVM); subsequent passes on the same range allocate 0 pages. Qubes Xen cmdline does not enable NMI watchdog. EXP-U4's p2m-pod.c-only patch was incomplete (bypassable via pre-shattered 1G range + aligned order=18); refined patch also gates MAX_ORDER bypass in memory.c to is_control_domain(curr_d).",
+    "evidence_logs": [
+      "logs/log_xen_math_ubsan.txt",
+      "logs/log_xen_build_and_apply.txt"
+    ],
+    "verified_patch": "patches/04-xen-staging-pod-order-and-chunk.patch",
+    "merits_upstream": true,
+    "upstream_targets": [
+      "xen-devel ([RFC PATCH] without Signed-off-by; do NOT patch downstream in QubesOS/qubes-vmm-xen)"
+    ]
+  },
+  {
+    "id": "EXP-U4-05",
+    "verdict": "CONFIRMED_ASAN_HARNESS",
+    "tag": "[bug:low]",
+    "component": "libvirt (src/util/virpcivpd.c, src/libxl/libxl_driver.c)",
+    "shipped_r432_version": "libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64",
+    "upstream_head_checked": "libvirt master 1ee0aa4abda91f1d0f28be72c6a005552ffb031a",
+    "unfixed_upstream": true,
+    "reachable_in_r432": false,
+    "r432_reachability_notes": "virpcivpd CP heap over-read confirmed under ASAN only when opt-in VIR_LOG_DEBUG is enabled on virtnodedevd; repeated 0x82 leak confirmed under LSAN (10-byte leak) but 0x82 resides in VPD-R EEPROM; libxlDiskSectorSize guest-writable /local/domain/<domid>/device/vbd/<id>/backend vs dom0-only /libxl/<domid>/device/vbd/<id>/backend verified live on aws4-lab-dom0, but Qubes R4.3.2 has zero callers of virDomainBlockStats/libxlDiskSectorSize. Split into two single-purpose upstream libvirt patches.",
+    "evidence_logs": [
+      "logs/log_05_stock_cp_asan.txt",
+      "logs/log_05_fix_cp_asan.txt",
+      "logs/log_05_stock_vpd-dup-0x82-leak.txt",
+      "logs/log_05_fix_vpd-dup-0x82-leak.txt",
+      "logs/log_05_live_xenstore_vbd.txt",
+      "logs/log_xen_build_and_apply.txt"
+    ],
+    "verified_patch": [
+      "patches/05a-libvirt-master-virpcivpd.patch",
+      "patches/05b-libvirt-master-libxl-vbd-xenstore.patch"
+    ],
+    "merits_upstream": true,
+    "upstream_targets": [
+      "libvirt ONLY (split into two patches; do NOT patch downstream in QubesOS/qubes-core-libvirt)"
+    ]
+  },
+  {
+    "id": "EXP-U4-02",
+    "verdict": "DOWNGRADED",
+    "tag": "[bug:low]",
+    "component": "xen (xen/arch/x86/hvm/viridian/time.c)",
+    "shipped_r432_version": "xen-hypervisor-4.19.6-7.fc41.x86_64",
+    "upstream_head_checked": "xen staging fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4",
+    "unfixed_upstream": true,
+    "reachable_in_r432": false,
+    "r432_reachability_notes": "Real upstream Xen bug (ASSERT(expiration - now > 0) panic on CONFIG_DEBUG=y, signed overflow & 0-ns timer on release), but Qubes R4.3.2 default <viridian/> does not enable HVMPV_stimer AND Qubes ships CONFIG_DEBUG=n.",
+    "evidence_logs": [
+      "logs/log_xen_math_ubsan.txt",
+      "logs/log_xen_build_and_apply.txt"
+    ],
+    "verified_patch": "patches/02-xen-staging-viridian-stimer.patch",
+    "merits_upstream": true,
+    "upstream_targets": [
+      "xen-devel ([RFC PATCH] without Signed-off-by; do NOT patch downstream in QubesOS/qubes-vmm-xen)"
+    ]
+  },
+  {
+    "id": "EXP-U4-03",
+    "verdict": "DOWNGRADED",
+    "tag": "[bug:low]",
+    "component": "xen (xen/arch/x86/hvm/hpet.c, xen/arch/x86/hvm/vpt.c)",
+    "shipped_r432_version": "xen-hypervisor-4.19.6-7.fc41.x86_64",
+    "upstream_head_checked": "xen staging fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4",
+    "unfixed_upstream": true,
+    "reachable_in_r432": false,
+    "r432_reachability_notes": "Real 2-vCPU race between pt_irq_fired() (drops pt_vcpu_lock before invoking cb) and HPET_Tn_CMP write, hitting ASSERT_UNREACHABLE() on CONFIG_DEBUG=y Xen builds only. Shipped Qubes R4.3.2 compiles with # CONFIG_DEBUG is not set, where ASSERT_UNREACHABLE() is do {} while (0) with zero host impact.",
+    "evidence_logs": [
+      "logs/log_xen_build_and_apply.txt"
+    ],
+    "verified_patch": "patches/03-xen-staging-hpet-isr-race.patch",
+    "merits_upstream": true,
+    "upstream_targets": [
+      "xen-devel ([RFC PATCH] without Signed-off-by; do NOT patch downstream in QubesOS/qubes-vmm-xen)"
+    ]
+  }
+]

@@ -1,0 +1,39 @@
+qubes.SshAgent: allow only listing keys and signing
+
+qubes.SshAgent connected the client qube to the vault's ssh-agent with
+socat, so a client could send any agent request: add its own keys,
+remove all keys, lock the agent with a password of its choice, or make
+the agent load a PKCS#11 library from the vault's /usr/lib*. To
+ssh-agent, the client looks like a local user of the vault.
+
+Replace socat with ssh-agent-filter, which forwards only
+SSH2_AGENTC_REQUEST_IDENTITIES (11) and SSH2_AGENTC_SIGN_REQUEST (13)
+and answers every other request with SSH_AGENT_FAILURE. Messages
+longer than 256 KiB, the limit ssh-agent itself uses, end the
+connection.
+
+
+-----
+ssh-agent-filter: allow the session-bind extension
+
+ssh(1) sends the session-bind@openssh.com extension request to bind
+the agent connection to the server's host key. ssh-agent refuses to
+sign with a key added with destination constraints (ssh-add -h) on a
+connection that was not bound this way, so with only listing and
+signing allowed, such keys could no longer be used from client qubes.
+
+Forward SSH_AGENTC_EXTENSION requests for session-bind@openssh.com
+only. The binding only limits which hosts the keys may be used for on
+that connection; all other extensions are still refused.
+
+
+-----
+ssh-agent-filter: report connection errors without a traceback
+
+When the client closed its end of the connection early, or the agent
+socket could not be connected, the filter exited with a Python
+traceback on stderr, which ends up in the vault's journal. Print a
+one-line error and exit with status 1, as for protocol errors.
+
+
+-----

@@ -1,0 +1,23 @@
+# Lane IF5 Triage — Existing Networking & Firewall Issues (QubesOS/qubes-issues)
+
+- QubesOS/qubes-issues#9323 | doable (claimed by IF5) | Reproduced live on Qubes 4.3.2 (`qubes-core-admin-client` 4.3.36-1.fc41 and `main` 9bd168a0): `qubesadmin.firewall.DstHost.rule` returns `None` for `prefixlen == 0` (`::/0` and `0.0.0.0/0`), silently turning `dst6=::/0` or `dst4=0.0.0.0/0` into an unrestricted dual-stack rule; R2/R3 v1 backup XML (`netmask="0"`) belongs in `qubesadmin/backup/core2.py:rule_from_xml_v1`. Zero open PR overlap.
+- QubesOS/qubes-issues#9582 | doable (claimed by IF5) | Confirmed Qubes bug by `@ben-grande` (2026-02-06) and reproduced live on Qubes 4.3.2 (`qubes-core-agent-networking` 4.3.48-1.fc44 and `main` 573c5c05): in `network/qubes-setup-dnat-to-ns`, `get_dns_resolved()` prefers `ifindex == 0` even when `systemd-resolved` is in `ResolvConfMode == "foreign"` (mirroring `/etc/resolv.conf`, which races on VPN up and appends `eth0`'s `10.139.1.1`/`10.139.1.2` behind 1-DNS VPNs) and does not filter per-link DNS by active `DefaultRoute`/`ScopesMask`, while `network/qubes-nmhook` misses `down` and `dns-change` (leaving `dnat-dns` stuck on dead VPN DNS after WireGuard `nmcli connection down`).
+- QubesOS/qubes-issues#11352 | being worked on | Already has a verified fail-closed patch and comment posted by our audit pass (`issuecomment-7654293522`).
+- QubesOS/qubes-issues#11347 | skip | Hardware-specific Ethernet packet loss on NovaCustom V56TNx physical NIC; cannot reproduce without that laptop hardware.
+- QubesOS/qubes-issues#11311 | being worked on | Open PR `QubesOS/qubes-core-admin-client#539` (`Document ipv6 feature in qvm-features man page`) already addresses this.
+- QubesOS/qubes-issues#11292 | being worked on | Open PR `QubesOS/qubes-core-agent-linux#698` (`firewall: drop zone index from IPv6 nameservers`) already addresses this.
+- QubesOS/qubes-issues#11211 | being worked on | Assigned to `@crass`, with open resize PRs `#694`/`#697`.
+- QubesOS/qubes-issues#11156 | skip | `@ben-grande` and `@Atrate` are discussing whether to document `protected-files.d` for `/etc/hosts` or protect `/etc/hosts` separately (design/doc question, not a tcpdump networking fix).
+- QubesOS/qubes-issues#11048 | being worked on | Assigned to `@Totodile999` (motherboard-specific Intel I219-V FLR hardware quirk).
+- QubesOS/qubes-issues#10859 | being worked on | Open PR `QubesOS/qubes-core-agent-linux#680` (`allow qubes-firewall cleanup during shutdown`) already addresses this.
+- QubesOS/qubes-issues#10706 | skip | `@unman` noted on 2026-03-01 that he is documenting `hostname-mode=none` in VPN docs; changing `hostname-mode` globally for all NetworkManager qubes touches DHCP hostname policy and needs maintainer design input first.
+- QubesOS/qubes-issues#10643 | obsolete | Fixed on `main` by merged PR `QubesOS/qubes-core-agent-linux#644` (`edd4a4a9f0a8`, blocking `SIGHUP`/`SIGTERM` around `qdb` operations).
+- QubesOS/qubes-issues#10605 | skip | Feature/UX gap around NetworkManager Bond/Team kernel modules and GUI expectations in `sys-net`.
+- QubesOS/qubes-issues#10395 | skip | Intentional fail-closed behavior in `qubesagent/firewall.py`: when a rule's `dsthost` (`socks.host.com`) fails DNS resolution, `handle_addr()` applies fallback `action=drop` blocking all traffic for that VM.
+- QubesOS/qubes-issues#10166 | being worked on | Assigned to `@marmarek` (NovaCustom V54 `iwlwifi` hardware panic).
+- QubesOS/qubes-issues#9376 | being worked on | Cross-referenced to open IPv6 Virtual DNS PRs (`qubes-core-agent-linux#462`/`#592`, `qubes-core-admin#558`/`#695`).
+- QubesOS/qubes-issues#9084 | obsolete | Mitigated on `main` by merged PR `QubesOS/qubes-core-agent-linux#559` (catching >64-byte QubesDB `/dns/` path error instead of aborting `qubes-firewall`); underlying limit tracked in `#9085`.
+- QubesOS/qubes-issues#8892 | skip | GUI design/feature request to expose implicit DNS/ICMP checkboxes in Qube Settings Firewall tab.
+- QubesOS/qubes-issues#8765 | being worked on | Assigned to `@1cho1ce` (IPv6 Virtual DNS series).
+- QubesOS/qubes-issues#7284 | skip | `80-qubes-vif.link` (`49ec7d97`) and `systemctl restart --job-mode=replace` (`736803f4`) landed; remaining standalone `enX0` cases depend on custom/minimal template package subsets.
+- QubesOS/qubes-issues#7276 | obsolete | Fixed on `main` in `qubes-core-admin-addon-whonix` (`on_property_set_template` calls `apply_tags_and_features(vm)`).

@@ -1,0 +1,85 @@
+{
+  "lane": "H1-review-carbon",
+  "reviewed_lane": "/srv/qubes-lab/runs/completion-20261212/H1-xenstored",
+  "generated_utc": "2026-12-12",
+  "base_commit": "fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4",
+  "reviewed_commits": [
+    "aa1fa2b4cb5bd9a4ba69f60646b2da936f495fc1",
+    "1a31767e1d114aef6dd47ac6c0ee399444e986cb"
+  ],
+  "verdict": "PASS_WITH_NITS",
+  "evidence_tier": "harness (independent rebuild + rerun of real tools/xenstored/*.c under ASan/UBSan/LSan across modes 1-9 plus new modes 10-12; real tools/xenstored builds debug=y and debug=n with -Werror; git am tested in both orders 1->2 and 2->1) + source reading of upstream xen.git staging fd1959f8f6f5 and QubesOS/qubes-vmm-xen origin/release4.3",
+  "claims_checked": {
+    "1_patch1_and_upstream_libxl_sequence": {
+      "status": "PASS",
+      "xenstored_bug_verified": "tools/xenstored/domain.c:1264-1281 do_release() calls talloc_free(domain->conn). When a stubdomain holds talloc_reference(stubdom->conn, guest->conn) from do_set_target() (domain.c:1237-1238), talloc_free() (talloc.c:558-561) calls talloc_reference_destructor(tc->refs) and returns -1: guest->conn and struct domain remain alive and introduced under talloc_autofree_context(), while stubdom->conn->target remains non-NULL with zero talloc reference.",
+      "no_hidden_guard": "Checked all talloc_reference/talloc_unlink/talloc_steal/target sites across tools/xenstored/*.c. onearg_domain() -> find_connected_domain() requires domain->conn != NULL, so do_check_domain() has not unlinked domain->conn yet. Alone, guest death while stubdom lives triggers heap UAF READ in perm_allows_conn() (core.c:889), dump_state_connections() (domain.c:2151, proven in extra mode 12), and destroy_conn() (core.c:429).",
+      "upstream_libxl_sequence_verified": "Real in upstream staging fd1959f8f6f5: (1) HVM guest calls SCHEDOP_shutdown(SHUTDOWN_soft_reset) (arch_domain_soft_reset x86/domain.c:1030 allows HVM; domain_shutdown pauses vCPUs without STATE_DEAD so xenstored do_check_domain() keeps guest->conn; unique_id, guest RAM, and active GNTTAB_RESERVED_XENSTORE mapping remain intact). (2) xl defaults on_soft_reset='soft-reset' (xl_parse.c:1706-1707) and calls libxl_domain_soft_reset() (xl_vmcontrol.c:981). (3) With device_model_stubdomain_override=1, upstream libxl_dm.c:2312-2354 sets need_qemu=1, attaches stubdom console 1 (STUBDOM_CONSOLE_SAVE) to /var/lib/xen/qemu-save.<guest_domid>, and runs qmp-vchan-proxy; libxl__qmp_suspend_save() (libxl_qmp.c:1057-1059) saves QEMU state to fdset 1 -> qemu-save.<guest_domid>. (4) soft_reset_dm_suspended() (libxl_create.c:2305-2311) calls xs_release_domain(domid) while stubdom is still alive, then libxl__domain_destroy(soft_reset=true) destroys stubdom and calls xc_domain_soft_reset(domid). (5) domain_soft_reset_cb() (libxl_create.c:2168-2179) renames qemu-save.<domid> -> qemu-resume.<domid> and calls initiate_domain_create() -> domcreate_stream_done() -> libxl__build_post() (libxl_dom.c:510) -> xs_introduce_domain(domid) (default xenstore_feature_mask is ~0U so xs_set_features_domain is skipped).",
+      "harness_realism": "Links real unmodified tools/xenstored/{core,watch,domain,transaction,control,lu,talloc,utils,hashtable}.c with ASan/UBSan and minimal Xen library stubs; no artificial failure injection. Extra mode 10 also verified the exact libxl ordering (XS_INTRODUCE(guest) before spawning and targeting the new stubdom) across two consecutive soft resets under LSan."
+    },
+    "2_patch2_domain_conn_reset": {
+      "status": "PASS",
+      "details": "tools/xenstored/domain.c:1073 calls talloc_free(conn->in) without conn->in = NULL (unlike ignore_connection() at line 1101-1102). Alone reachable only by privileged XS_INTRODUCE (XS_FLAG_PRIV) re-introducing a live domain with partial input buffered; chained with Patch 1's bug across HVM+stubdom soft reset, guest's next ring write hits handle_input() (core.c:2171-2183) causing a 4-byte heap UAF WRITE to in->pend.ref.domid followed by ring copy into freed heap memory."
+    },
+    "3_patches_quality_style_builds_regression": {
+      "status": "PASS_WITH_NITS",
+      "minimal_and_style": "Patch 1 (+13 lines) and Patch 2 (+1 line) follow tools/xenstored/domain.c Linux coding style (8-col tabs, <80 cols, proper /* ... */ multi-line comment, zero trailing whitespace). Commit messages stand purely on technical reasoning (<75 cols body, no 'tool found' justification, no Signed-off-by:, DCO takeover + AI disclosure note below ---, exact get_maintainer.pl recipients).",
+      "fixes_tags": "Both commits verified via git show: f9f932931386 (added do_set_target() with talloc_reference right above do_release()) and cc0612464896 (replaced memset(conn->in) with talloc_free(conn->in) in domain_conn_reset()). Minor nit on f9f932931386 Fixes line length/inner quotes (see nits).",
+      "independent_builds_and_am": "git am (without --3way) succeeded in both orders (0001->0002 and 0002->0001) on clean fd1959f8f6f5 worktree. Real tools/xenstored builds succeeded with debug=y (-Og -Werror) and debug=n (-O2 -Werror) for pre, patch 1 alone, patch 2 alone, and patch 1+2.",
+      "harness_rerun_and_normal_lifecycle": "All 36 cells (pre/A/B/AB x modes 1-9) matched H1-xenstored/harness/logs/matrix.txt identically. Extra modes 10 (exact libxl order + target permission checks + 2 soft-reset cycles), 11 (watches, transactions, release without stubdom, stubdom-dies-first, guest-dies-first), and 12 (live-update dump_state_connections after XS_RELEASE + guest death) passed on AB with ASAN_OPTIONS=detect_leaks=1."
+    },
+    "4_cover_letter_publish_qubes_n1_consistency_disclosure": {
+      "status": "PASS_WITH_NITS",
+      "qubes_r4_3_and_n1_consistency": "Verified against QubesOS/qubes-vmm-xen origin/release4.3 patches 0612, 0618, 1003 and N1's wt-4196-7 tree. N1 and H1 are 100% consistent: on Qubes R4.3, HVM SHUTDOWN_soft_reset enters virtxend -> libxl_domain_soft_reset(); Qubes patches suspend the stubdomain without creating /var/lib/xen/qemu-save.<domid>; soft_reset_dm_suspended() DOES send XS_RELEASE(guest) and libxl__domain_destroy(soft_reset=true) DOES destroy the stubdomain and issue xc_domain_soft_reset(guest) (so hypervisor-side XSA-548 runs, as N1 found); then domain_soft_reset_cb() fails at rename(qemu-save.<domid>, qemu-resume.<domid>) with ENOENT BEFORE initiate_domain_create() -> libxl__build_post() can send XS_INTRODUCE(guest) (so the xenstored UAF write does not happen, and stubdom died before guest so normal teardown does not hit the mode-3 UAF read either).",
+      "disclosure_dates": "Verified in /srv/qubes-lab/tracker on origin/main: commit 26264db5e0ed (2026-12-02 13:40:38 UTC) published advisory 26; commit f3f90a575bb4 (2026-12-11 11:17:29 UTC) published patch bundle 03. URLs and dates in 0000-cover-letter.patch are exact."
+    },
+    "5_followup_replies_05_and_08": {
+      "status": "PASS_WITH_NITS",
+      "technical_accuracy": "Verified against submitted-rfc-mails.json Message-IDs, staging fd1959f8f6f5 source (core.c:1160-1191, watch.c:336-412, xenstore_state.h:106-113), SUPPORT.md (C xenstored and Liveupdate both Supported), and git tags (b5c0bdb96d33 in 4.17.0; 6b30eca0e388 in staging and 1672ef1a5fd4 in RELEASE-4.22.1). Both meet Xen AGENTS.md 5.1 guest-triggerable DoS criteria for security@ Cc and are phrased plainly."
+    }
+  },
+  "nits": [
+    {
+      "id": "NIT-1",
+      "severity": "must-polish-before-send",
+      "file": "kits/01-xenstored-release-stubdom-uaf/0000-cover-letter.patch",
+      "line": 86,
+      "issue": "Self-referential sentence at the end of the cover letter: 'The details are in the cover letter.' (copied from build/note.txt, which was written for the below-'---' note in patches 1 and 2).",
+      "fix": "Remove ' The details are in the cover letter.' from line 86 of 0000-cover-letter.patch (keep it in 0001 and 0002)."
+    },
+    {
+      "id": "NIT-2",
+      "severity": "minor-formatting-and-sending",
+      "file": "followups/05-watch-stall-cc-security.txt and followups/08-xsa514-pad-cc-security.txt",
+      "lines": "05:L12,L15; 08:L17",
+      "issue": "(a) 05-watch-stall-cc-security.txt L12 is 87 columns (>75 col wrap). (b) 05 L15 uses 10-digit 'b5c0bdb96d' and 08 L17 uses 10-digit '1672ef1a5f', whereas xen.git AGENTS.md 3.4 asks for at least 12 hex digits ('b5c0bdb96d33' and '1672ef1a5fd4'). (c) Operational check: /home/user/perf2/mail/hsend.py ignores In-Reply-To headers inside the first input file, so whichever command sends followups/*.txt must explicitly pass In-Reply-To and References for <179702201014.2145917.10148309666026579964@proton.me> and <179702205200.2146249.12105238401246341791@proton.me>.",
+      "fix": "Wrap 05 L12 to <=75 cols, widen the two hashes to 12 hex digits, and ensure the mail sender sets In-Reply-To + References."
+    },
+    {
+      "id": "NIT-3",
+      "severity": "optional-style",
+      "file": "kits/01-xenstored-release-stubdom-uaf/0001-tools-xenstored-drop-device-model-references-in-do_r.patch",
+      "line": 38,
+      "issue": "Fixes: f9f932931386 uses full git %s (395 chars, with inner '\"target\"' double quotes) because 2008 hg-imported commit f9f932931386 had no blank line after 'New XS_SET_TARGET'. xen.git has both full-%s Fixes lines (>150 chars) and first-line-only Fixes lines (e.g. 1163d45b56) for hg commits, and 395 < 998 SMTP line limit, so it works as-is, though shortening or leaving for the committer is worth noting.",
+      "fix": "Optional: leave as-is (exact git %s) or shorten to Fixes: f9f932931386 (\"New XS_SET_TARGET\")."
+    },
+    {
+      "id": "NIT-4",
+      "severity": "optional-clarification",
+      "file": "publish/xenstored-release-stubdom-reference.md",
+      "line": 9,
+      "issue": "Accurately says Qubes 4.3 is not known to be affected by the write because Qubes' libxl patches make soft reset fail before XS_INTRODUCE. To make the Qubes R4.3 sequence self-contained for both the write and read modes (and explicitly aligned with N1's XSA-548 note), it could add one sentence noting that XS_RELEASE and xc_domain_soft_reset() still run before rename(qemu-save.<domid>, ...) fails, and that libxl__domain_destroy(soft_reset=true) destroys the stubdomain while the guest is still alive so mode 3's UAF read does not happen in normal teardown either.",
+      "fix": "Optional 1-sentence addition in publish/xenstored-release-stubdom-reference.md."
+    }
+  ],
+  "artifacts": {
+    "summary": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/SUMMARY.md",
+    "verdict_json": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/verdict.json",
+    "harness_matrix_rerun": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/harness/logs/matrix-rerun.txt",
+    "extra_lifecycle_test": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/harness/extra_test.c",
+    "extra_lifecycle_matrix": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/harness/logs/extra-matrix.txt",
+    "real_builds_summary": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/logs/real-builds-summary.txt",
+    "git_am_1_2_log": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/logs/git-am-1-2.log",
+    "git_am_2_1_log": "/srv/qubes-lab/runs/completion-20261212/H1-review-carbon/logs/git-am-2-1.log"
+  }
+}

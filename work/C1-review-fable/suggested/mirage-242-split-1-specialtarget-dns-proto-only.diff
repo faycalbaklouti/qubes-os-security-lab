@@ -1,0 +1,77 @@
+diff --git a/qubes-firewall.sha256 b/qubes-firewall.sha256
+index 91f6da7..fc62d66 100644
+--- a/qubes-firewall.sha256
++++ b/qubes-firewall.sha256
+@@ -1 +1 @@
+-a2be6be545412daf4af794e1ca6ac4f4a93d4eaf9e41f9429ed438e59762d350  dist/qubes-firewall.xen
++29154ad17f47e4b12a5dc162c429e2befa725fffd2d6790fd328e07c05d5a33f  dist/qubes-firewall.xen
+diff --git a/rules.ml b/rules.ml
+index c85a596..8635b66 100644
+--- a/rules.ml
++++ b/rules.ml
+@@ -20,33 +20,38 @@ module Classifier = struct
+     | Some (Q.Range_inclusive (min, max)) -> min <= port && port <= max
+ 
+   let matches_proto rule dns_servers packet =
+-    match (rule.Q.proto, rule.Q.specialtarget) with
+-    | None, None -> true
+-    | None, Some `dns
+-      when List.mem packet.ipv4_header.Ipv4_packet.dst dns_servers -> (
+-        (* specialtarget=dns applies only to the specialtarget destination IPs, and
+-         specialtarget=dns is also implicitly tcp/udp port 53 *)
+-        match packet.transport_header with
+-        | `TCP header -> header.Tcp.Tcp_packet.dst_port = dns_port
+-        | `UDP header -> header.Udp_packet.dst_port = dns_port
+-        | _ -> false)
+-    (* DNS rules can only match traffic headed to the specialtarget hosts, so any other destination
+-   isn't a match for DNS rules *)
+-    | None, Some `dns -> false
+-    | Some rule_proto, _ -> (
+-        match (rule_proto, packet.transport_header) with
+-        | `tcp, `TCP header ->
+-            matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
+-        | `udp, `UDP header ->
+-            matches_port rule.Q.dstports header.Udp_packet.dst_port
+-        | `icmp, `ICMP header -> (
+-            match rule.Q.icmp_type with
+-            | None -> true
+-            | Some rule_icmp_type ->
+-                0
+-                = compare rule_icmp_type
+-                  @@ Icmpv4_wire.ty_to_int header.Icmpv4_packet.ty)
+-        | _, _ -> false)
++    (* specialtarget=dns applies only to the configured DNS destination IPs
++       on TCP/UDP port 53, even when proto is explicitly specified. *)
++    match rule.Q.specialtarget with
++    | Some `dns -> (
++        if not (List.mem packet.ipv4_header.Ipv4_packet.dst dns_servers) then
++          false
++        else
++          match (rule.Q.proto, packet.transport_header) with
++          | (None | Some `tcp), `TCP header ->
++              header.Tcp.Tcp_packet.dst_port = dns_port
++              && matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
++          | (None | Some `udp), `UDP header ->
++              header.Udp_packet.dst_port = dns_port
++              && matches_port rule.Q.dstports header.Udp_packet.dst_port
++          | _, _ -> false)
++    | None -> (
++        match rule.Q.proto with
++        | None -> true
++        | Some rule_proto -> (
++            match (rule_proto, packet.transport_header) with
++            | `tcp, `TCP header ->
++                matches_port rule.Q.dstports header.Tcp.Tcp_packet.dst_port
++            | `udp, `UDP header ->
++                matches_port rule.Q.dstports header.Udp_packet.dst_port
++            | `icmp, `ICMP header -> (
++                match rule.Q.icmp_type with
++                | None -> true
++                | Some rule_icmp_type ->
++                    0
++                    = compare rule_icmp_type
++                      @@ Icmpv4_wire.ty_to_int header.Icmpv4_packet.ty)
++            | _, _ -> false))
+ 
+   let matches_dest dns_client rule packet =
+     let ip = packet.ipv4_header.Ipv4_packet.dst in

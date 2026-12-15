@@ -1,0 +1,92 @@
+{
+ "__typename": "Issue",
+ "number": 11402,
+ "title": "qvm-backup-restore: a VM archive that fails to extract is logged, but the restore still exits 0 [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-core-admin-client` `main` `9bd168a0`)\n\n### Brief summary\n\nSplit out of #11383.\n\nWhen the inner `tar` for one VM archive fails during restore, `ExtractWorker3.cleanup_tar2()` logs `ERROR: unable to extract files for ...` and moves on, but the worker process still exits 0. `_restore_vm_data()` only raises when the worker's exit code is non-zero, so the restore ends with `-> Done.` and exit code 0. Anything that checks the exit code can't tell that a qube came back incomplete.\n\n### Steps to reproduce\n\n1. Run `ExtractWorker3` on two archives: first a file that isn't a tar archive (for `vm1/private.img`), then a valid one (for `vm2/private.img`). The unit test `test_bad_archive_fails_worker_but_later_archives_are_processed` does this.\n2. Check the worker's exit code.\n\n### Expected behavior\n\nThe worker still extracts the remaining archives, then exits non-zero and names the archives that failed, so `qvm-backup-restore` reports the failure.\n\n### Actual behavior\n\nThe worker exits 0 after the failed archive:\n\n```text\n>       assert worker.exitcode != 0\nE       AssertionError: assert 0 != 0\nE        +  where 0 = <ExtractWorker3 name='ExtractWorker3-1' pid=650852 parent=624504 stopped exitcode=0>.exitcode\n```\n\n### Additional information\n\nEvidence: a unit test against the real `ExtractWorker3` in a container, plus reading `_restore_vm_data()`. It wasn't reproduced with a real backup in dom0.\n\nThe test [fails on `main`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11383/v2-regression-base.log) and [passes with the fix](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11383/v2-regression-v2.log).\n\nFix: QubesOS/qubes-core-admin-client#545 records each failed archive and raises `Failed to extract: ...` after the remaining archives are done.\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T14:19:39Z",
+ "updatedAt": "2026-12-13T00:18:40Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11402",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: core"
+   },
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T17:31:36Z",
+    "updatedAt": "2026-12-12T17:31:36Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11402#issuecomment-7656552822",
+    "body": "There are many backup issues opened by other users. Could you also please check that?"
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T17:43:34Z",
+    "updatedAt": "2026-12-12T17:43:34Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11402#issuecomment-7656741117",
+    "body": "I checked, and neither this issue nor #11401 duplicates an open one.\n\nQubesOS/qubes-core-admin-client#520 is merged on `main` and fixes #7198. It covers the outer `Error extracting data` path. This issue is about the inner worker path that's still left: `ExtractWorker3.cleanup_tar2()` logs `Error: unable to extract files for ...` and the restore still exits 0. The closest user report is #5393. It was auto-closed in 2023, and someone asked in September whether it still applies. The open #10558 hits the outer path on 4.3, because QubesOS/qubes-core-admin-client#520 isn't on `release4.3`.\n\nI did find real overlap with our earlier #11383, where `--verify-only` misses a VM volume. It's mostly the same problem as #3498. A comment there already suggests checking the volumes listed in `qubes.xml`. If you prefer, I can close #11383 as a duplicate of #3498 and link QubesOS/qubes-core-admin-client#545 to #3498 directly.\n\nI also went through the other open backup issues from users: #9739, #8481, #9256, #9963, #10558, #8867 and #4493. Commit QubesOS/qubes-core-admin-client@5856be34fb may already fix #9256. #9963, #8481 and #9739 still look unresolved. Should I try to diagnose any of them?\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T17:59:15Z",
+    "updatedAt": "2026-12-12T17:59:15Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11402#issuecomment-7656978121",
+    "body": "Diagnose and PR to the mentioned issues are welcome."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T23:55:22Z",
+    "updatedAt": "2026-12-12T23:55:22Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11402#issuecomment-7662363461",
+    "body": "I opened three PRs for the backup issues listed above. QubesOS/qubes-core-admin#1024 fixes #9739, and QubesOS/qubes-core-admin#1026 fixes #8481. QubesOS/qubes-core-admin#1025 fixes #9963 and #8618, plus the `KeyError` that's still left in #9256.\n\nFor #10558 and #8867 I posted a diagnosis instead: `--ignore-missing` has nothing to fall back on when `default_template` is unset, and the dom0 backup's `chown -R` fails on immutable files in the home directory. Both fixes would change what users see, so I'd like a maintainer's view in those threads before opening PRs. I didn't take on #4493, since that thread points to a hardware-specific problem rather than the backup code.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-issues/issues/11383",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/545",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

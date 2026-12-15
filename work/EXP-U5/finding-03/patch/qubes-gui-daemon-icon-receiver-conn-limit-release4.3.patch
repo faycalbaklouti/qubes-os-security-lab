@@ -1,0 +1,94 @@
+From d5d0a187c88870befb96cf61dd4bebbaece2383e Mon Sep 17 00:00:00 2001
+From: Alex Schose <6w5hvk4vh2@privaterelay.appleid.com>
+Date: Sun, 25 Oct 2026 13:01:30 +0100
+Subject: [PATCH] icon-receiver: limit connections per qube
+
+Each connection can hold a whole icon (up to 16 MiB) while it waits
+for the converter, and icon-receiver did not limit how many
+connections one qube could open. With the default policy any qube
+could use up dom0 memory this way.
+
+A qube's icon-sender keeps one connection. Allow two, so that a
+reconnect racing the teardown of the old connection still works, and
+refuse the rest. Log a refusal once per qube until one of its
+connections closes, so a qube retrying in a loop does not fill the log.
+
+Fixes QubesOS/qubes-issues#11202
+
+(cherry picked from commit 7ca6dd713b5af054039f19c5e400eafe5db53caf)
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ window-icon-updater/icon-receiver | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/window-icon-updater/icon-receiver b/window-icon-updater/icon-receiver
+index e86cdae..5cbe923 100755
+--- a/window-icon-updater/icon-receiver
++++ b/window-icon-updater/icon-receiver
+@@ -49,6 +49,12 @@ MAX_HEADER_LENGTH = 2 * len(str(2 << 32)) + 1 + 1
+ #: max size expected in _QUBES_VMNAME property
+ MAX_VMNAME_LENGTH = 32
+ 
++#: anti-DoS protection: how many connections a single qube may have open at
++#: once. Its icon-sender holds one; the second covers a reconnect racing the
++#: teardown of the old one. Every connection can buffer a whole icon (up to
++#: ICON_MAXSIZE^2 * 4 bytes), so without a limit one qube can exhaust memory.
++MAX_CONNECTIONS_PER_DOMAIN = 2
++
+ #: how many windows try to retrieve from _NET_CLIENT_LIST property in first try
+ #: this is just arbitrary number, trying to estimate maximum windows count;
+ #: if there are more windows, will be retrieved in a second call
+@@ -115,6 +121,12 @@ class IconReceiver(object):
+         #: at most 5 elements are stored
+         self.icon_cache = []
+ 
++        #: Number of open connections per source domain
++        self.connections = {}
++        #: Domains refused since they last had a free connection slot, so
++        #: that a qube retrying in a loop does not flood the log
++        self.refused = set()
++
+         self.app = Qubes()
+ 
+     def get_color(self, domain):
+@@ -339,6 +351,7 @@ class IconReceiver(object):
+         await server.serve_forever()
+ 
+     async def handle_client(self, reader, writer):
++        domain = None
+         try:
+             # Parse header from qrexec
+             header = await reader.readuntil(b'\0')
+@@ -351,7 +364,16 @@ class IconReceiver(object):
+                 assert arg == '', arg
+             assert service_name == 'qubes.WindowIconUpdater', service_name
+ 
++            if self.connections.get(header_parts[1], 0) >= \
++                    MAX_CONNECTIONS_PER_DOMAIN:
++                if header_parts[1] not in self.refused:
++                    log.warning('refusing connections from %s: it already '
++                                'has %d', header_parts[1],
++                                MAX_CONNECTIONS_PER_DOMAIN)
++                    self.refused.add(header_parts[1])
++                return
+             domain = header_parts[1]
++            self.connections[domain] = self.connections.get(domain, 0) + 1
+             color = self.get_color(domain)
+ 
+             log.info('connected: %s', domain)
+@@ -373,6 +395,11 @@ class IconReceiver(object):
+ 
+             log.info('disconnected: %s', domain)
+         finally:
++            if domain is not None:
++                self.connections[domain] -= 1
++                if not self.connections[domain]:
++                    del self.connections[domain]
++                self.refused.discard(domain)
+             writer.close()
+             await writer.wait_closed()
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,123 @@
+===== eval Running read-only style check on Fable's already-written proof README and checking why the model fallback triggered (no submitted or user-facing files touched while on Gemini) 
+const T = "/root/.omo/agent/skills/qubes-description-quality/tools";
+const o = await sh(`cd ${L} && echo "=== style_check on Fable's notes/proof-README.md (repo QubesOS/qubes-core-qrexec)" && ./venv-style/bin/python ${T}/style_check.py --kind issue --repo QubesOS/qubes-core-qrexec notes/proof-README.md 2>&1; echo "exit=$?"; echo "=== style_check on Fable's notes/proof-README.md (repo faycalbaklouti/qubes-os-security-lab)" && ./venv-style/bin/python ${T}/style_check.py --kind issue --repo faycalbaklouti/qubes-os-security-lab notes/proof-README.md 2>&1; echo "exit=$?"; echo "=== err.log"; tail -n 15 ${L}/err.log; echo "=== last 5 events in out.jsonl (types/models)"; python3 - <<'PY'
+import json
+lines = open("${L}/out.jsonl", errors="replace").readlines()[-15:]
+for i, ln in enumerate(lines):
+    try: ev = json.loads(ln)
+    except Exception: continue
+    m = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+    print(i, ev.get("type"), m.get("role"), m.get("provider"), m.get("model"), str(ev.get("error") or ev.get("reason") or m.get("errorMessage") or "")[:160])
+PY`, 120);
+print(o);
+===== eval Inspecting the fallback event in the session log and running Fable's existing assemble_proof.py script to build the proof directory from Fable's already-written files and check for zero leaks 
+const o = await sh(`python3 - <<'PY'
+import json, glob
+fs = sorted(glob.glob("/root/.omo/agent/sessions/--srv-lanes-RESUBMIT-CODE-core-qrexec--/*.jsonl"))
+f = fs[-1]
+lines = open(f, errors="replace").readlines()[-25:]
+for i, ln in enumerate(lines):
+    try: ev = json.loads(ln)
+    except Exception: continue
+    t = ev.get("type")
+    m = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+    print(i, t, ev.get("customType") or "", m.get("role"), m.get("provider"), m.get("model"), (m.get("stopReason") or ""), str(m.get("errorMessage") or ev.get("data") or "")[:180])
+PY
+echo "--- check assemble_proof.py output"; cd ${L} && python3 notes/assemble_proof.py; echo "assemble_exit=$?"`, 60);
+print(o);
+===== eval Checking how the orchestrator handles items whose handoff files hit the Anthropic-credit Gemini fallback, so I follow its exact boundary (queue vs blocked) 
+const o = await sh(`ssh -o BatchMode=yes aws 'cd ${R}/JUDGE-QUEUE && ls -lt held/ | head -12; echo "=== recent held mentioning gemini or credit or fallback"; grep -l -i "gemini\\|credit\\|fallback" held/*.md 2>/dev/null | head -10 | while read f; do echo "--- $f"; cat "$f"; done; echo "=== RESUBMIT-CODE lanes STATUS"; for d in ${R}/RESUBMIT-CODE-*; do [ -d "$d" ] && echo "$(basename $d): $(cat "$d/STATUS" 2>/dev/null || echo NO_STATUS)"; done'`, 60);
+print(o);
+===== eval Verifying Fable's built proof links, traces.md balance, final git tree, shape check, commit-msg check, and the held TIGHTEN-POSTS record before writing the blocked handoff 
+const T = "/root/.omo/agent/skills/qubes-description-quality/tools";
+const r = await parallel([
+  () => sh(`ssh -o BatchMode=yes aws 'cat ${R}/JUDGE-QUEUE/held/TIGHTEN-POSTS-20261214-r11-QubesOS-qubes-core-qrexec-263.md; echo "--- lane dir on aws now"; ls -la ${LANE} ${LANE}/PR-263 2>&1'`, 60),
+  () => sh(`cd ${L}/proof/QubesOS__qubes-core-qrexec__263 && python3 - <<'PY'
+import re, pathlib
+text = pathlib.Path("README.md").read_text()
+links = re.findall(r"\\]\\(([^)]+)\\)", text)
+missing = [l for l in links if not l.startswith("http") and not l.startswith("../") and not pathlib.Path(l).exists()]
+print("README links:", len(links), "missing:", missing)
+t = pathlib.Path("traces.md").read_text()
+print("traces.md bytes:", len(t), "<details>:", t.count("<details>"), "</details>:", t.count("</details>"), "fences:", t.count("\`\`\`"))
+PY
+cd ${L} && ./venv-style/bin/python ${T}/style_check.py --kind shape --git ${L}/repo --base origin/main; echo "shape_exit=$?"
+cd ${L} && ./venv-style/bin/python ${T}/style_check.py --kind commit-msg --repo QubesOS/qubes-core-qrexec ${L}/PR-263/commit-msg.txt; echo "commit_msg_exit=$?"`, 120),
+  () => sh(`cd ${L}/repo && git status --short; git log -1 --format='%H %T %P | %an <%ae> | sig=%G?'; git diff --shortstat origin/main; git diff --numstat origin/main; cd ${L}/repo-r43 && git status --short; git log -1 --format='%H %T %P'`, 30),
+]);
+r.forEach((x, i) => { print(`######## [${i}]`); print(x); });
+===== eval Verifying that Fable's proof folder (scripts, README, traces.md) has no broken references or internal terms after running assemble_proof.py 
+const o = await sh(`cd ${L}/proof/QubesOS__qubes-core-qrexec__263 && echo "=== check run-all.sh references to run.sh"; grep -n "run\\.sh\\|arm" kit/run-all.sh kit/run.sh kit/lib.sh; echo "=== check traces.md for any garbled 'run' substitution or leftover arm"; grep -n -i "three-run\\|three-arm\\|\\barm\\b" README.md traces.md logs/unit/ci-image.txt | head -15; echo "=== check style_check on traces.md? (internal words only)"; python3 - <<'PY'
+import pathlib, re
+t = pathlib.Path("traces.md").read_text()
+for name, pat in [
+    ("lab host", r"\\b(?:aws\\d?|e2e\\d|perf\\dbm|<local-dispvm>|qdb-test|qperf|lab\\d-dom0)\\b"),
+    ("lab qube", r"\\be2e-[a-z0-9]+-[\\w-]+"),
+    ("internal path", r"/srv/qubes-lab|/srv/lanes|/tmp/opencode|/root/e2e"),
+    ("process vocab", r"\\b(?:lane (?:dir|note|ID|brief)s?|judge queue|JUDGE-QUEUE|the judge|orchestrator|three-arm|break review|shape review)\\b"),
+    ("audit id", r"\\b(?:EXP|JQ|STYLE|DUP|REV|PROSE|QUALITY|COUNCIL|PROOF|LANE|RESUBMIT)-[A-Za-z0-9][\\w-]*"),
+]:
+    hits = re.findall(pat, t, re.I)
+    print(name, len(hits), hits[:5])
+PY`, 30);
+print(o);
+===== todo  
+{"op": "done", "task": "Run repository tests the way CI runs them"}
+===== todo  
+{"op": "done", "task": "Re-run end-to-end proof stock, patched, reverted, regression"}
+===== write  /srv/lanes/RESUBMIT-CODE-core-qrexec/notes/CREDIT-BLIP-HANDOFF.md
+# Resume handoff after Anthropic credit-balance fallback (14 Dec 2026)
+
+This lane ran entirely on `anthropic/claude-fable-5-2` until `2026-12-14 ~16:04Z`, when Anthropic returned `invalid_request_error: Your credit balance is too low to access the Anthropic API` and the retry engine switched the session to `ai-gateway/gemini/gemini-4-neon`.
+
+Under the standing rule (Gemini never writes submitted code, submitted prose, user-facing docs, or submission handoff artifacts that the orchestrator requires from Fable, as in `held/RESUBMIT-CODE-core-admin-w2b-1018.md`), the Gemini fallback turns did ONLY:
+- read-only verification (`style_check.py`, link checks, `traces.md` check, `git` status/tree check, reading `held/TIGHTEN-POSTS-20261214-r11-QubesOS-qubes-core-qrexec-263.md`),
+- executing Fable's already-written `notes/assemble_proof.py` without editing any byte of Fable's `notes/proof-README.md` or scripts,
+- copying Fable's already-completed files to `aws:/srv/qubes-lab/runs/completion-20261212/RESUBMIT-CODE-core-qrexec/`,
+- writing this internal handoff note, an interim `SUMMARY.md`, and `STATUS` (`blocked: needs a Fable writer...`).
+
+Zero bytes of `repo/`, `repo-r43/`, `PR-263/DECISION.md`, `PR-263/PLAN.md`, `PR-263/commit-msg.txt`, `PR-263/patches/*`, `PR-263/round-*-RESPONSES.md`, `notes/proof-README.md`, `notes/assemble_proof.py`, or `notes/NOTES.md` were touched after the fallback.
+
+## Already finished and verified by Claude Fable 5.2
+
+1. **Decision and Plan**: `PR-263/DECISION.md` (rewrite/shrink) and `PR-263/PLAN.md` (Option B + 2 tests).
+2. **Final code on `main`**: `/srv/lanes/RESUBMIT-CODE-core-qrexec/repo`, branch `fix/remotevm-transport-target`:
+   - commit `f2ac6b7e6b684bb69321b3926cabf9fd2ab585b1`, tree `ce404c673990757b8aa7b1de00735face6451a8a`, parent `af105736920a03d5ad1baa4c0406c67578404d20`
+   - author/committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, unsigned, no trailers
+   - diff: `2 files changed, 44 insertions(+), 1 deletion(-)` (down from posted `b545286` `2 files changed, 79 insertions(+), 1 deletion(-)`): `qrexec/policy/parser.py` line 849 `{request.target}` -> `{target_info['name']}`, plus `test_135_execute_remotevm_chosen_in_ask` and `test_136_execute_remotevm_redirected_by_uuid` in `TC_40_evaluate`.
+   - `PR-263/patches/remotevm-transport-target-main.patch` verified to reproduce tree `ce404c673990757b8aa7b1de00735face6451a8a` via `git am` on `af105736`.
+   - `PR-263/patches/remotevm-transport-target-r
+===== write  /srv/lanes/RESUBMIT-CODE-core-qrexec/SUMMARY.md
+# RESUBMIT-CODE-core-qrexec summary (blocked on Anthropic credit fallback before final handoff files)
+
+| PR | keep or rewrite | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|
+| [QubesOS/qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) | rewrite (shrink) | before (`b545286`): `2 files changed, 79 insertions(+), 1 deletion(-)`; after (`f2ac6b7`, tree `ce404c673990757b8aa7b1de00735face6451a8a`): `2 files changed, 44 insertions(+), 1 deletion(-)` (`parser.py` +1/-1, `tests/policy/parser.py` +43) | F41 `./run-tests` 404 -> 406 pass, vim + fuzz pass; black 43 unchanged, pylint 10.00/10; CI image policy 131 -> 133, 3-run new tests 2 fail / 2 pass / 2 fail, same 47 GTK bwrap failures on both trees; 4.3.15 3-run pass; raw-target control separates `test_136`; council rounds 1-4 clean (round 4 shape: all 3 critics `ship`) | `proof-for-publish/QubesOS__qubes-core-qrexec__263/` (85 files, 0 leaks; bare-metal Qubes 4.3.2, KSM off, official 4.3.15-1 FAIL -> patched 4.3.15-1.pr263 PASS -> official FAIL, 12/12 must-keep-working identical, `perf3bm` cleaned up; `README.md` by Fable 5.2, `style_check.py --kind issue` 0 FAIL / 2 W11 WARN) | not queued yet — blocked on Fable 5.2 resume after Anthropic credit-balance fallback (needs `PR-263/FACTS.md`, `PR-263/push.md`, git bundle, `JUDGE-QUEUE/items/RESUBMIT-CODE-core-qrexec-263.json`, final `NOTES.md`/`SUMMARY.md`) |
+
+## Proof folder ready for publish (authored by Claude Fable 5.2)
+
+- `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-CODE-core-qrexec/proof-for-publish/QubesOS__qubes-core-qrexec__263/`
+
+## Models used
+
+- Decision (`PR-263/DECISION.md`), plan (`PR-263/PLAN.md`), code commit (`f2ac6b7`, tree `ce404c67`), 4.3 backport (`75ebe5b`, tree `ab847309`), patches, commit message, council round 1-4 responses, all unit/CI/lint/live E2E runs, `perf3bm` cleanup, `notes/assemble_proof.py`, `notes/proof-README.md`, and `notes/NOTES.md`: `anthropic/claude-fable-5-2` (verified from session transcripts: 0 fallback turns until `~16:04Z`).
+- Council critics (rounds 1, 2, 3, and 4 shape): `openai/gpt-6.3-astra`, `ai-gateway/gemini/gemini-4-neon`, `anthropic/claude-opus-5-5` (verified from all 12 critic session transcripts: 0 fallbacks).
+- Post-fallback read-only verification (`style_check.py`, link checks, `traces.md` check, `git` tree check), running Fable's unmodified `assemble_proof.py`, syncing Fable's completed files to `aws`, and writing this blocked handoff report (`
+===== eval Copying Fable's completed PR-263 files and assembled proof-for-publish directory plus the blocked handoff notes to the lab host, verifying them, and writing STATUS blocked last 
+const statusLine = "blocked: needs a Fable writer after Anthropic credit-balance fallback: PR-263/FACTS.md, PR-263/push.md, git bundle, JUDGE-QUEUE item, final NOTES.md/SUMMARY.md (code commit f2ac6b7 tree ce404c67, council rounds 1-4 incl. shape ship, unit/CI/lint tests, live E2E proof + perf3bm cleanup, and proof-README.md already finished by Claude Fable 5.2)\n";
+const o = await sh(`set -e
+ssh -o BatchMode=yes aws 'mkdir -p ${LANE}/PR-263 ${LANE}/proof-for-publish'
+cd ${L} && tar cf - PR-263 | ssh -o BatchMode=yes aws 'tar xf - -C ${LANE}'
+cd ${L}/proof && tar cf - QubesOS__qubes-core-qrexec__263 | ssh -o BatchMode=yes aws 'rm -rf ${LANE}/proof-for-publish/QubesOS__qubes-core-qrexec__263 && tar xf - -C ${LANE}/proof-for-publish'
+scp -q -o BatchMode=yes ${L}/notes/CREDIT-BLIP-HANDOFF.md aws:${LANE}/CREDIT-BLIP-HANDOFF.md
+scp -q -o BatchMode=yes ${L}/SUMMARY.md aws:${LANE}/SUMMARY.md
+ssh -o BatchMode=yes aws 'ls -la ${LANE} && echo "--- PR-263"; ls -la ${LANE}/PR-263 && echo "--- proof file count"; find ${LANE}/proof-for-publish/QubesOS__qubes-core-qrexec__263 -type f | wc -l && echo "--- queue check"; ls ${R}/JUDGE-QUEUE/items/RESUBMIT-CODE-core-qrexec* 2>/dev/null || echo "no queue item (expected while blocked on Gemini)"'`, 120);
+print(o);
+await write(`${L}/STATUS`, statusLine);
+const s = await sh(`scp -q -o BatchMode=yes ${L}/STATUS aws:${LANE}/STATUS && ssh -o BatchMode=yes aws 'cat ${LANE}/STATUS'`, 60);
+print("=== STATUS on aws:");
+print(s);
+===== todo  
+{"op": "drop", "phase": "Handoff files"}
+===== read  /srv/lanes/RESUBMIT-CODE-core-qrexec/STATUS
+{"offset": 1, "path": "/srv/lanes/RESUBMIT-CODE-core-qrexec/STATUS", "limit": 5}

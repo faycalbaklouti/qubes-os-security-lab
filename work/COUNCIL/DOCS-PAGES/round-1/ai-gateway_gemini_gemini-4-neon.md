@@ -1,0 +1,1 @@
+I read this as a council review task - I'll read PROMPT.md and all referenced artifacts/rules, perform a thorough critique without writing replacement text or code, and deliver only the requested sections. I'll stop when the review report matching PROMPT.md is delivered.

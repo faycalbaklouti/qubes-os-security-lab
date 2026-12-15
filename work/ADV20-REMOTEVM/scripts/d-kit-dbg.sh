@@ -1,0 +1,1 @@
+ls -la /root/adv20/logs/kit/ 2>&1; pgrep -af 'kit-three|repro-|qvm-' | cut -c1-140; cat /root/adv20/logs/kit/0-setup.txt 2>&1 | tail -n 12; qvm-ls --raw-data --fields NAME,CLASS,STATE | grep -E 'rvtest|sys-' ; xl info | grep free_memory; date -u +%T

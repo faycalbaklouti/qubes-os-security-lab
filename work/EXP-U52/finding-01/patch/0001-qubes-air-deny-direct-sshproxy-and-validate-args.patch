@@ -1,0 +1,110 @@
+From 92782cf15b8041bb112f2ab20d78e9d1e0335999 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:35:25 +0000
+Subject: [PATCH] policy: deny direct qubesair.SSHProxy calls to relay and
+ validate SSHProxy args
+
+Qubes OS R4.3 rewrites RemoteVM calls to transport_rpc inside dom0 after
+evaluating the target RemoteVM policy rule (Section A); it never re-evaluates
+a second policy rule for qubesair.SSHProxy. Allowing @tag:remote-work to call
+qubesair.SSHProxy * directly on @tag:relay lets any tagged local AppVM bypass
+every ask and deny rule in Section A and reach arbitrary remote services.
+
+Remove the direct allow rule so only the fallback deny remains, and validate
+target/service/source arguments in relay/transport/qubesair.SSHProxy to match
+qubesair.GrpcProxy.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dom0-scripts/policy.d/30-qubes-air.policy | 17 ++++++++---------
+ relay/transport/qubesair.SSHProxy         | 22 ++++++++++++++++++++--
+ 2 files changed, 28 insertions(+), 11 deletions(-)
+
+diff --git a/dom0-scripts/policy.d/30-qubes-air.policy b/dom0-scripts/policy.d/30-qubes-air.policy
+index 704e45a..f914582 100644
+--- a/dom0-scripts/policy.d/30-qubes-air.policy
++++ b/dom0-scripts/policy.d/30-qubes-air.policy
+@@ -28,9 +28,9 @@
+ #   当本地 AppVM 对一个 RemoteVM 目标发起 qrexec 调用时, dom0 policy 引擎识别目标是
+ #   RemoteVM, 自动把请求改写成对其 relayvm 的一次调用:
+ #       transport_rpc + <RemoteVM名> + <原服务> + <原参数>
+-#   即 Relay 上实际收到的服务是 `qubesair.SSHProxy`。因此授权分两层:
+-#     (a) 允许本地 AppVM 把该服务发往 RemoteVM 目标 (下方 A 段);
+-#     (b) 允许改写后的 qubesair.SSHProxy 落到 Relay (下方 B 段)。
++#   即 Relay 上实际收到的服务是 `qubesair.SSHProxy`。该改写在 dom0 通过下方 A 段授权后
++#   由 qrexec 内部完成, 不会二次匹配 qubesair.SSHProxy 策略, 因此 B 段必须对直接调用
++#   qubesair.SSHProxy 一律 deny, 防止绕过 A 段的 ask/deny 限制。
+ # =====================================================================
+ 
+ 
+@@ -59,15 +59,14 @@ qubesair.Deploy         *   @tag:remote-work   @tag:remote-zone   ask
+ 
+ 
+ # ---------------------------------------------------------------------
+-# B 段: transport 改写后落到 Relay (qubesair.SSHProxy)
++# B 段: 禁止直接调用 Relay transport (qubesair.SSHProxy)
+ #
+-# 改写后 dom0 会以"原始 SOURCE (本地 AppVM)"为来源、Relay 为目标, 调用 transport_rpc。
+-# 仅允许被 @tag:remote-work 的本地 AppVM 使用 transport, 且目标必须是 @tag:relay。
++# Qubes R4.3 的 RemoteVM 改写在 dom0 策略通过 A 段后由 qrexec 内部直接把调用转交
++# 给 relayvm (见 qrexec/policy/parser.py AllowResolution), 不会再次匹配 transport_rpc
++# 规则。若在此处对 @tag:remote-work -> @tag:relay 放行 qubesair.SSHProxy *,
++# 本地 AppVM 可直接呼叫 Relay 从而绕过 A 段的所有 ask/deny 与 @tag:remote-zone 限制。
+ # ---------------------------------------------------------------------
+ 
+-qubesair.SSHProxy       *   @tag:remote-work   @tag:relay         allow
+-
+-# 其它任何来源想调用 transport 一律拒绝 (防止非授权 qube 借道 Relay)
+ qubesair.SSHProxy       *   @anyvm             @anyvm             deny
+ 
+ 
+diff --git a/relay/transport/qubesair.SSHProxy b/relay/transport/qubesair.SSHProxy
+index a56774d..00e2062 100755
+--- a/relay/transport/qubesair.SSHProxy
++++ b/relay/transport/qubesair.SSHProxy
+@@ -31,13 +31,23 @@ if [[ -z "$arg" ]]; then
+     exit 1
+ fi
+ 
++export LC_ALL=C
+ target="${arg%%+*}"      # 第一个 + 之前
+ service="${arg#*+}"      # 第一个 + 之后 (保留后续 +arg)
++service="${service%+}"   # 去掉 RemoteVM 无参调用改写时附加的尾部 '+'
+ 
+ if [[ -z "$target" || -z "$service" || "$target" == "$arg" ]]; then
+     log "参数格式错误, 期望 'target+service[+arg]', 实得: '$arg'"
+     exit 1
+ fi
++if [[ ! "$target" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
++    log "拒绝: 非法 target '$target'"
++    exit 126
++fi
++if [[ ! "$service" =~ ^[a-zA-Z][a-zA-Z0-9._+-]*$ || "$service" == *..* || ${#service} -gt 128 ]]; then
++    log "拒绝: 非法 service '$service'"
++    exit 126
++fi
+ 
+ # ---- 2. QubesDB 名字翻译: 本地 RemoteVM 名 -> 远端原始名 ----
+ remote_qube="$(qubesdb-read "/remote/$target" 2>/dev/null || true)"
+@@ -58,8 +68,16 @@ source_qube="${QREXEC_REMOTE_DOMAIN:-unknown}"
+ # stdin/stdout 由 qrexec 与 ssh 天然对接 (RPC 数据流透传)。
+ log "转发: source=$source_qube target=$target(remote=$remote_qube) service=$service"
+ 
+-exec ssh -F "$HOME/.ssh/config" "$remote_qube" \
+-    qrexec-client-vm --source-qube="$source_qube" "$remote_qube" "$service"
++if [[ ! "$remote_qube" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
++    log "拒绝: QubesDB 中非法 remote_qube '$remote_qube'"
++    exit 126
++fi
++if [[ ! "$source_qube" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
++    log "拒绝: 非法 source_qube '$source_qube'"
++    exit 126
++fi
++exec ssh -T -F "$HOME/.ssh/config" -- "$remote_qube" \
++    qrexec-client-vm --source-qube="$source_qube" -- "$remote_qube" "$service"
+ 
+ # =====================================================================
+ # 官方核对:
+-- 
+2.43.0
+

@@ -1,0 +1,1 @@
+I read this as an independent review of the revised PR 1021 patch - I’ll compare it with the supplied evidence and repository norms. I’ll stop right away when I’ve checked every round 2 blocker and can give the requested verdict.

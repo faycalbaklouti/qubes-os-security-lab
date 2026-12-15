@@ -1,0 +1,44 @@
+qubes-receive-updates: allow only one transfer at a time
+
+qfile-dom0-unpacker limits one transfer to min(4 GiB, 90% of free space),
+computed when that transfer starts. The UpdateVM may call
+qubes.ReceiveUpdates several times at once, and each call gets its own
+limit, so together they can fill the dom0 root filesystem. Parallel calls
+also remove each other's /var/lib/qubes/updates/rpm directory.
+
+Take an exclusive lock for the whole run and refuse a second call.
+The lock is separate from qubes-dom0-update.lock, which qubes-dom0-update
+already holds while the UpdateVM calls this service.
+
+--- a/dom0-updates/qubes-receive-updates
++++ b/dom0-updates/qubes-receive-updates
+@@ -22,6 +22,7 @@
+ import os
+ import os.path
+ import stat
++import fcntl
+ import re
+ import sys
+ import subprocess
+@@ -34,6 +35,7 @@ updates_dir = "/var/lib/qubes/updates"
+ updates_rpm_dir = updates_dir + "/rpm"
+ updates_repodata_dir = updates_dir + "/repodata"
+ updates_error_file = updates_dir + "/errors"
++lock_file = "/run/qubes/qubes-receive-updates.lock"
+ 
+ comps_file = None
+ if os.path.exists('/usr/share/qubes/Qubes-comps.xml'):
+@@ -66,6 +68,13 @@ def handle_dom0updates(updatevm):
+         print('Domain ' + str(source) + ' not allowed to send dom0 updates',
+             file=sys.stderr)
+         exit(1)
++    # kept open (and locked) until the process exits
++    lock = open(lock_file, "w")
++    try:
++        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++    except OSError:
++        print('Another update transfer is in progress', file=sys.stderr)
++        exit(1)
+     # Clean old packages
+     if os.path.exists(updates_rpm_dir):
+         shutil.rmtree(updates_rpm_dir)

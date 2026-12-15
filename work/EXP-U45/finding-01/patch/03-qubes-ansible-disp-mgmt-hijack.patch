@@ -1,0 +1,176 @@
+diff --git a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+index eb0e57f..83c8c14 100644
+--- a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
++++ b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
+@@ -18,6 +18,7 @@
+ import multiprocessing
+ import os
+ import re
++import secrets
+ import shutil
+ import subprocess
+ import tarfile
+@@ -164,6 +165,9 @@ class QubesPlayExecutor:
+             self.host_name = self.host.name._strip_unsafe()
+         else:
+             self.host_name = self.host.name
++        self._dispvm_mgmt_name = (
++            f"disp-mgmt-{self.host_name[:12]}-{secrets.token_hex(4)}"
++        )
+         self.temp_dir = Path(
+             tempfile.TemporaryDirectory(prefix="qubes-ansible-").name
+         )
+@@ -172,7 +176,7 @@ class QubesPlayExecutor:
+ 
+     @property
+     def dispvm_mgmt_name(self):
+-        return f"disp-mgmt-{self.host_name}"[:DISPVM_NAME_MAXLEN]
++        return self._dispvm_mgmt_name
+ 
+     @property
+     def tar_file_path(self):
+@@ -446,25 +450,30 @@ class QubesPlayExecutor:
+         )
+ 
+     def _start_mgmt_disp_vm(self):
+-        self.vvv(f"Lookup for dispvm_mgmt {self.dispvm_mgmt_name}")
+-        dispvm = self.app.domains.get(self.dispvm_mgmt_name)
+-        self.vvv(f"Found dispvm: {dispvm}")
+-        if dispvm is None:
+-            self.vvv(f"Creating dispvm {self.dispvm_mgmt_name}")
+-            dispvm = self.app.add_new_vm(
+-                "DispVM",
+-                template=self.vm.management_dispvm,
+-                label=self.vm.management_dispvm.label,
+-                name=self.dispvm_mgmt_name,
++        if self.vm.management_dispvm is None:
++            raise QubesProxyError(
++                f"Target {self.vm.name} has no management_dispvm configured"
+             )
++        self.vvv(f"Creating dispvm {self.dispvm_mgmt_name}")
++        dispvm = self.app.add_new_vm(
++            "DispVM",
++            template=self.vm.management_dispvm,
++            label=self.vm.management_dispvm.label,
++            name=self.dispvm_mgmt_name,
++        )
++        try:
+             dispvm.features["internal"] = True
+             dispvm.features["gui"] = False
+             dispvm.netvm = None
+             dispvm.auto_cleanup = True
+-        self.vvv(f"Dispvm <{dispvm.name}> was running: {dispvm.is_running()}")
+-        self._dispvm_initially_running = dispvm.is_running()
+-        if not dispvm.is_running():
++            self._dispvm_initially_running = False
+             dispvm.start()
++        except Exception:
++            try:
++                del self.app.domains[dispvm.name]
++            except qubesadmin.exc.QubesVMNotFoundError:
++                pass
++            raise
+         return dispvm
+ 
+     def run(self):
+@@ -476,11 +485,12 @@ class QubesPlayExecutor:
+         self.vvv(f"Found VM {self.vm}")
+ 
+         dispvm = self._start_mgmt_disp_vm()
+-
+-        self._add_rpc_policies(dispvm.name)
+-        self.temp_dir.mkdir(mode=0o700)
++        policies_added = False
+ 
+         try:
++            self._add_rpc_policies(dispvm.name)
++            policies_added = True
++            self.temp_dir.mkdir(mode=0o700)
+             self._add_play(self.play)
+             self._add_roles(self.play)
+             self._add_host_vars()
+@@ -542,13 +552,25 @@ class QubesPlayExecutor:
+             )
+ 
+         finally:
+-            self._remove_rpc_policies(dispvm.name)
+-            shutil.rmtree(self.temp_dir)
+-            # the tar may contain vault secrets, do not leave it behind
++            if policies_added:
++                try:
++                    self._remove_rpc_policies(dispvm.name)
++                except Exception as exc:
++                    display.warning(
++                        f"Failed to remove temporary Ansible RPC policies for {dispvm.name}: {exc}"
++                    )
++            if self.temp_dir.exists():
++                shutil.rmtree(self.temp_dir, ignore_errors=True)
+             self.tar_file_path.unlink(missing_ok=True)
+             if not self._dispvm_initially_running:
+                 self.vvv(f"Stopping {dispvm.name}")
+-                dispvm.kill()
++                try:
++                    dispvm.kill()
++                except (
++                    qubesadmin.exc.QubesVMNotStartedError,
++                    qubesadmin.exc.QubesVMNotFoundError,
++                ):
++                    pass
+ 
+     def _verbose(self, msg: str, level: int):
+         getattr(display, "v" * level)(f"<{self.host_name}> {msg}")
+diff --git a/qubes-rpc/qubes-ansible-manage-policies b/qubes-rpc/qubes-ansible-manage-policies
+index de4e820..34f76e2 100755
+--- a/qubes-rpc/qubes-ansible-manage-policies
++++ b/qubes-rpc/qubes-ansible-manage-policies
+@@ -29,16 +29,28 @@ import sys
+ QUBES_ANSIBLE_POLICY_FILE = "/run/qubes/policy.d/30-qubes-ansible.policy"
+ 
+ 
+-def check_tag(dispvm):
++def validate_dispvm(dispvm_name, require_alive=True):
+     app = qubesadmin.Qubes()
+     remote_domain = os.environ['QREXEC_REMOTE_DOMAIN']
++    if dispvm_name not in app.domains:
++        if not require_alive and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,30}", dispvm_name):
++            return
++        print(f"Unknown management dispvm: {dispvm_name}", file=sys.stderr)
++        exit(1)
++    dom = app.domains[dispvm_name]
++    if dom.klass != "DispVM" or not bool(dom.features.get("internal", False)) or dom.netvm is not None:
++        print(
++            f"Refusing policy change for non-internal or networked non-DispVM {dispvm_name}",
++            file=sys.stderr,
++        )
++        exit(1)
+     if remote_domain == "dom0":
+         return
+     expected_tag = f"created-by-{remote_domain}"
+-    if not expected_tag in app.domains[dispvm].tags:
++    if expected_tag not in dom.tags:
+         print(
+-            f"${remote_domain} is not allowed to grant permissions to {dispvm}",
+-            file=sys.stderr
++            f"{remote_domain} is not allowed to grant permissions to {dispvm_name}",
++            file=sys.stderr,
+         )
+         exit(1)
+ 
+@@ -87,12 +99,16 @@ def main(argv):
+     service = os.environ["QREXEC_SERVICE_FULL_NAME"]
+     target_mgmt_dispvm = sys.argv[1].strip()
+ 
+-    check_tag(target_mgmt_dispvm)
++    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,30}", target):
++        print(f"Invalid target domain name: {target}", file=sys.stderr)
++        exit(1)
+ 
+     if service.startswith("ansible.CreateManagementPolicies"):
++        validate_dispvm(target_mgmt_dispvm, require_alive=True)
+         create_policies(target_mgmt_dispvm, target)
+ 
+     elif service.startswith("ansible.RemoveManagementPolicies"):
++        validate_dispvm(target_mgmt_dispvm, require_alive=False)
+         remove_policies(target_mgmt_dispvm)
+ 
+     else:

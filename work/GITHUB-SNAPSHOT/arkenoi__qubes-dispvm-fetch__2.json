@@ -1,0 +1,59 @@
+{
+ "__typename": "PullRequest",
+ "number": 2,
+ "title": "Restrict --file/--sha256 receive() to requested member [sec:low]",
+ "body": "Security grounds: a compromised disposable can write extra files into dom0 while the tool logs \"SHA-256 verified in dom0\". Only `--file --sha256` mode is affected, and the extra files have mode `0644` in the output directory. Shown: on Qubes OS 4.3.2, stock `1cb87db` wrote `planted-extra.txt` into dom0. With the fix, `receive()` rejected the archive and wrote nothing.\n\nIn `--file --sha256` mode, `qubes-dispvm-fetch` checks the hash of the requested file but extracts the whole archive, so a compromised disposable can add extra files and they are written into dom0 too. This PR makes `receive()` extract only the requested member in `--file` mode. Multi-file `--git` clones keep working.\n\nLive result with a disposable that adds `planted-extra.txt` next to the correct `artifact.txt`:\n\n```text\n# stock 1cb87db: rc=0\nqubes-dispvm-fetch: SHA-256 verified in dom0\nqubes-dispvm-fetch: received 2 file(s), 102 bytes\n       89      4 -rw-r--r--   1 user     user           44 Dec 12 10:07 /home/user/test-qdf-out/stock-attack/20261212-100720-artifact.txt/planted-extra.txt\n\n# this PR 76afb78: rc=1, nothing written to dom0\nqubes-dispvm-fetch: REJECTED: unexpected archive entry in --file mode: planted-extra.txt\n```\n\nNormal `--file --sha256` downloads and `--git` smart-HTTP (`git-http-backend`) clones still succeed in fresh disposables with this PR.\n\nTested end to end on bare-metal Qubes OS 4.3.2 dom0 (Xen 4.19.6, kernel 6.18.64-1.qubes.fc41.x86_64, qubes-core-dom0 4.3.53, KSM off) with real unnamed disposables (`qvm-run --dispvm`) fetching over HTTP from a server qube. Public HTTPS remotes were not contacted, because the test qubes had no internet access. Unit and hostile-archive suites pass (39/39 bypass checks, 25/25 `hostile.sh`). Record and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/253190c1563b1b819f3cdf50124fae7fa1fb88b9/proofs/arkenoi__qubes-dispvm-fetch__2/README.md\n\nFixes #1\n\nFull traces of the runs above (verbatim; lab host names removed):\n\n<details><summary>Before: stock 1cb87db --file --sha256 with extra archive member from disposable</summary>\n\n```text\n=== arkenoi/qubes-dispvm-fetch#2 Live End-to-End Proof ===\nDate (UTC): 2026-12-12T10:05:56Z\nHost: bare-metal Qubes OS 4.3.2 dom0\nKernel: 6.18.64-1.qubes.fc41.x86_64\nrelease                : 6.18.64-1.qubes.fc41.x86_64\nxen_version            : 4.19.6\nqubes-core-dom0-4.3.53-1.fc41.noarch\npython3-qubesadmin-4.3.36-1.fc41.noarch\nStock base SHA: 1cb87db8c9d99a9aa984a6075c7d78198fe61e3a (sha256: 222ce524cebe534ec92dd0156312a6117685a21269086e0ec43bb0a9b7f4d068)\nPR #2 head SHA: 76afb7860b98b67553ed4c795ea07cd170785c23 (sha256: 36b256f4ede3b77123bad41d8208159df057fda2d33f884caf6a09c6925c7ee1)\ngit version 2.56.1\nServer NetVM visible_ip: 10.137.0.48\n20e08e97ebc5ff83ea96d439cd16a26031fb5fbb\tHEAD\n20e08e97ebc5ff83ea96d439cd16a26031fb5fbb\trefs/heads/main\nFile URL: http://10.137.0.48:8000/artifact.txt (expected sha256: c58d5359713c9bcc7a26161918b2a584a06d7eb607def148acf278e9faedf851)\nGit URL:  http://10.137.0.48:8000/sample.git\n\n--- 1. BEFORE(stock 1cb87db8c9d99a9aa984a6075c7d78198fe61e3a): --file --sha256 from compromised disposable ---\nStock exit code: 0\nqubes-dispvm-fetch: fetching (file) in a disposable from test-evldvm: http://10.137.0.48:8000/artifact.txt\nqubes-dispvm-fetch: SHA-256 verified in dom0\nqubes-dispvm-fetch: received 2 file(s), 102 bytes\n/home/user/test-qdf-out/stock-attack/20261212-100720-artifact.txt\nFiles landed in dom0 under stock:\n       82      4 drwxr-xr-x   3 user     user         4096 Dec 12 10:07 /home/user/test-qdf-out/stock-attack\n       87      4 drwxr-xr-x   2 user     user         4096 Dec 12 10:07 /home/user/test-qdf-out/stock-attack/20261212-100720-artifact.txt\n       88      4 -rw-r--r--   1 user     user           58 Dec 12 10:07 /home/user/test-qdf-out/stock-attack/20261212-100720-artifact.txt/artifact.txt\n       89      4 -rw-r--r--   1 user     user           44 Dec 12 10:07 /home/user/test-qdf-out/stock-attack/20261212-100720-artifact.txt/planted-extra.txt\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/253190c1563b1b819f3cdf50124fae7fa1fb88b9/proofs/arkenoi__qubes-dispvm-fetch__2/trace-before-stock.log\n\n</details>\n\n<details><summary>After: PR #2 (76afb78) rejects extra archive member before writing to dom0</summary>\n\n```text\n=== arkenoi/qubes-dispvm-fetch#2 Live End-to-End Proof ===\nDate (UTC): 2026-12-12T10:05:56Z\nHost: bare-metal Qubes OS 4.3.2 dom0\nKernel: 6.18.64-1.qubes.fc41.x86_64\nrelease                : 6.18.64-1.qubes.fc41.x86_64\nxen_version            : 4.19.6\nqubes-core-dom0-4.3.53-1.fc41.noarch\npython3-qubesadmin-4.3.36-1.fc41.noarch\nStock base SHA: 1cb87db8c9d99a9aa984a6075c7d78198fe61e3a (sha256: 222ce524cebe534ec92dd0156312a6117685a21269086e0ec43bb0a9b7f4d068)\nPR #2 head SHA: 76afb7860b98b67553ed4c795ea07cd170785c23 (sha256: 36b256f4ede3b77123bad41d8208159df057fda2d33f884caf6a09c6925c7ee1)\ngit version 2.56.1\nServer NetVM visible_ip: 10.137.0.48\n20e08e97ebc5ff83ea96d439cd16a26031fb5fbb\tHEAD\n20e08e97ebc5ff83ea96d439cd16a26031fb5fbb\trefs/heads/main\nFile URL: http://10.137.0.48:8000/artifact.txt (expected sha256: c58d5359713c9bcc7a26161918b2a584a06d7eb607def148acf278e9faedf851)\nGit URL:  http://10.137.0.48:8000/sample.git\n\n--- 2. AFTER(PR #2 head 76afb7860b98b67553ed4c795ea07cd170785c23): --file --sha256 from compromised disposable ---\nPatched exit code: 1\nqubes-dispvm-fetch: fetching (file) in a disposable from test-evldvm: http://10.137.0.48:8000/artifact.txt\nqubes-dispvm-fetch: REJECTED: unexpected archive entry in --file mode: planted-extra.txt\nFiles landed in dom0 under patched:\n       83      4 drwxr-xr-x   2 user     user         4096 Dec 12 10:07 /home/user/test-qdf-out/patched-attack\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/253190c1563b1b819f3cdf50124fae7fa1fb88b9/proofs/arkenoi__qubes-dispvm-fetch__2/trace-after-pr2.log\n\n</details>\n\n<details><summary>Regression: clean disposable --file --sha256 and --git smart-HTTP clone</summary>\n\n```text\n--- 3. REGRESSION A(PR #2 head): clean disposable --file --sha256 ---\nqubes-dispvm-fetch: fetching (file) in a disposable from test-clndvm: http://10.137.0.48:8000/artifact.txt\nqubes-dispvm-fetch: SHA-256 verified in dom0\nqubes-dispvm-fetch: received 1 file(s), 58 bytes\n/home/user/test-qdf-out/patched-normal-file/20261212-100746-artifact.txt\nc58d5359713c9bcc7a26161918b2a584a06d7eb607def148acf278e9faedf851  /home/user/test-qdf-out/patched-normal-file/20261212-100746-artifact.txt/artifact.txt\n\n--- 4. REGRESSION B (PR #2 head): clean disposable multi-file --git clone ---\n\n=== arkenoi/qubes-dispvm-fetch#2 Live --git Smart-HTTP Disposable Regression Proof ===\nDate (UTC): 2026-12-12T12:10:59Z\nKernel: 6.18.64-1.qubes.fc41.x86_64 | Xen: 4.19.6\nPR #2 head SHA: 76afb7860b98b67553ed4c795ea07cd170785c23 (sha256: 36b256f4ede3b77123bad41d8208159df057fda2d33f884caf6a09c6925c7ee1)\ngit version 2.47.3\n--- Running patched qubes-dispvm-fetch --git --allow-http --dispvm test-gitdvm2 --dest test-gitdest2 http://127.0.0.1:18080/cgi-bin/git/upstream.git ---\n/home/user/test-gitdest2/20261212-121153-upstream\n--- Verifying fetched repository contents in dom0 /home/user/test-gitdest2/20261212-121153-upstream ---\ntotal 12\ndrwxr-xr-x 2 user user 4096 Dec 12 12:11 .\ndrwxr-xr-x 3 user user 4096 Dec 12 12:11 ..\n-rw-r--r-- 1 user user   31 Dec 12 12:11 README.md\nhello from smart-http git repo\n=== DISPVM-FETCH #2 --GIT REGRESSION COMPLETE ===\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/253190c1563b1b819f3cdf50124fae7fa1fb88b9/proofs/arkenoi__qubes-dispvm-fetch__2/trace-regression.log\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T04:29:42Z",
+ "updatedAt": "2026-12-14T21:06:09Z",
+ "url": "https://github.com/arkenoi/qubes-dispvm-fetch/pull/2",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/single-file-tar-extraction",
+ "headRefOid": "76afb7860b98b67553ed4c795ea07cd170785c23",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "76afb7860b98b67553ed4c795ea07cd170785c23",
+     "messageHeadline": "[low priority] Restrict --file/--sha256 receive() to requested member",
+     "message": "[low priority] Restrict --file/--sha256 receive() to requested member\n\nFixes #1: restricts `--file` / `--sha256` extraction in `receive()` to the single requested member while keeping multi-file `--git` clones working.\n\nTested with `39/39` bypass checks, `25/25` `hostile.sh`, and a real `curl`/`tar` fetch.\n\nFixes #1",
+     "authoredDate": "2026-12-12T04:29:39Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes-dispvm-fetch",
+    "additions": 6,
+    "deletions": 2
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/arkenoi/qubes-dispvm-fetch/issues/1"
+   }
+  ]
+ }
+}

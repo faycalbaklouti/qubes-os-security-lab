@@ -1,0 +1,17 @@
+#!/usr/bin/python3
+# Lab stand-in for securedrop-log (securedrop.Log -> redis_log.py -> log_saver.py) without Redis:
+# same per-line sanitising and the same file layout, ~/QubesIncomingLogs/<calling qube>/syslog.log.
+import os
+import sys
+
+caller = os.environ["QREXEC_REMOTE_DOMAIN"]
+logdir = os.path.join(os.environ.get("HOME", "/home/user"), "QubesIncomingLogs", caller)
+os.makedirs(logdir, exist_ok=True)
+with open(os.path.join(logdir, "syslog.log"), "a") as fh:
+    while True:
+        untrusted_line = sys.stdin.buffer.readline(1000)
+        if not untrusted_line:
+            break
+        clean = bytes(c if 0x20 <= c <= 0x7E else 0x2E for c in untrusted_line.rstrip(b"\n"))
+        fh.write(clean.decode("ascii") + "\n")
+        fh.flush()

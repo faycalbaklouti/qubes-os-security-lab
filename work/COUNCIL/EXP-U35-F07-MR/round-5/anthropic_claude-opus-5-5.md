@@ -1,0 +1,18 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Fourth fold, "The scripts that ran inside the image", is not a run. D2.6 asks for one fold per run, and `run-harness.sh` and `run-ci.sh` are already in the proof folder's `harness/` and its "Running it yourself" steps. GitLab also puts the whole description into the notification mail that @pepp and @robclark get, so this fold makes that mail longer and doesn't help them check the result. | Delete this fold and leave the scripts behind the proof link. Keep the harness fold and the two CI folds, as D2.6 and the user's 14 Dec decision require.
+- Model line: style-check gives `WARN S6 long_sentence [high]`. The line repeats the same three models for finding and for verification. | Merge them: `Models used: finding and verification by Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5, patch by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Fable 5.2 and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.`
+- "@pepp, could you or someone else with an AMD GPU check that the patched renderer works with a Mesa guest?" breaks S2 (style-check flags the heavy subject). The text also never says why the MR is a draft or what would end that, which is T7. pepp is the right person: he wrote 471447c8, the commit the `Fixes:` tag names. | Rewrite as: "@pepp, could you try this with a Mesa guest on an AMD GPU? It stays a draft until someone has."
+- "I think msm and asahi leak the object here for the same reason, and I left that for a separate change." The sentence carries two propositions (S6), and "I left" tells the story of the work instead of saying what happens now (S4). The claim itself matches the code on main: `msm_renderer.c:474-477` and `asahi_renderer.c:306-309` return `-EINVAL` without freeing the object. | Rewrite as: "I think msm and asahi leak the object here too. That fix belongs in a separate MR."
+- Precondition, how common it is (D4.1). The text only says "off by default". It leaves out the one fact that tells a maintainer real users can hit this: Arch's 1.3.0 package enables the renderer (README, Security grounds, with the PKGBUILD link). | After "...which is off by default." add: "Arch Linux's package turns it on."
+- "Outside GitLab CI, I ran the amdgpu build job, the `mesa check meson` job and two amdgpu builds with `-Dwerror=true` in the CI image, and they all passed." This is a list of local runs in the visible text (D2.5). The MR's own pipeline repeats these jobs, and the CI folds already hold the full output. | Shorten to: "The amdgpu and `mesa check meson` CI jobs pass in the CI image."
+
+CHOICE: The text sets up two trade-offs.
+
+- **Freeing the object on reject, or copying msm and asahi exactly.** Keep the free. The leak check shows the no-free draft leaking the 40-byte object for each rejected blob. `amdgpu_renderer_free_object()` only calls `amdgpu_bo_free()` and `free()`, and nothing else in the file still points to the object at that point. The text gives the one-sentence reason that VERDICTS asked for. The check line and its comment still match msm and asahi, which is what @robclark would compare it with (!1124).
+- **Draft or ready.** Stay a draft. Nothing ran on an AMD GPU or under QEMU. The AGENTS rules allow a patch that isn't fully tested end to end only as a draft that says what is untested. The MR asks the AMD maintainer to test it, which fits the usual review path for amdgpu security fixes in this repository (!1639 pinged @robclark).
+
+The TRACKER_SHA placeholder is fine as the author describes it: the judge replaces it with the tracker commit hash and opens the link logged out before posting.
+
+VERDICT: ready after the non-blocking changes

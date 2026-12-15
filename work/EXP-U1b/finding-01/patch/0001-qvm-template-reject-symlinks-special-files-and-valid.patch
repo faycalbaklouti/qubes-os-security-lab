@@ -1,0 +1,282 @@
+From 2a4a10d7dbed8d489e3b2d20d91de3dbac90202b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:13:20 +0000
+Subject: [PATCH] qvm-template: reject symlinks/special files and validate
+ template names
+
+Reject symlinks, hardlinks, and non-regular files in extracted template
+directories before running truncate or importing root.img, appmenu
+whitelists, and template.conf in dom0. Also validate template names
+from RPMTAG_NAME and repoquery against VM_NAME_RE, and use
+ipaddress.IPv4Address in validate_ip().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tools/qvm_template.py             | 39 ++++++++-
+ qubesadmin/tools/qvm_template_postprocess.py | 84 ++++++++++++--------
+ 2 files changed, 88 insertions(+), 35 deletions(-)
+
+diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
+index 338eced..18cf2d6 100644
+--- a/qubesadmin/tools/qvm_template.py
++++ b/qubesadmin/tools/qvm_template.py
+@@ -35,6 +35,7 @@ import operator
+ import os
+ import re
+ import shutil
++import stat
+ import subprocess
+ import sys
+ import tempfile
+@@ -429,6 +430,16 @@ def get_managed_template_vm(app: qubesadmin.app.QubesBase, name: str
+     return vm
+ 
+ 
++def is_valid_template_name(name: str) -> bool:
++    """Return whether ``name`` is a valid template VM name."""
++    return (
++        len(name) <= VM_NAME_MAX_LEN
++        and bool(VM_NAME_RE.match(name))
++        and name not in VM_NAME_RESERVED
++        and not name.endswith('-dm')
++    )
++
++
+ def check_target_name(args: argparse.Namespace,
+                       app: qubesadmin.app.QubesBase
+                       ) -> typing.Optional[str]:
+@@ -440,8 +451,7 @@ def check_target_name(args: argparse.Namespace,
+         return None
+     if len(args.templates) != 1:
+         parser.error('--name requires exactly one TEMPLATESPEC.')
+-    if len(name) > VM_NAME_MAX_LEN or not VM_NAME_RE.match(name) \
+-            or name in VM_NAME_RESERVED or name.endswith('-dm'):
++    if not is_valid_template_name(name):
+         parser.error(f"Invalid template name '{name}'.")
+     if name in app.domains:
+         parser.error(f"A qube named '{name}' already exists.")
+@@ -651,7 +661,7 @@ def qrexec_repoquery(
+             name = name[len(PACKAGE_NAME_PREFIX):]
+ 
+             # Check that the values make sense
+-            if not re.fullmatch(name_re, name):
++            if not is_valid_template_name(name):
+                 raise ValueError
+             for val in [epoch, version, release]:
+                 if not re.fullmatch(evr_re, val):
+@@ -825,6 +835,22 @@ def verify_rpm(path: str, key: str, *, nogpgcheck: bool = False,
+     return hdr
+ 
+ 
++def _validate_extracted_tree(root_dir: str) -> bool:
++    """Reject symlinks, hardlinks, and special files in extracted archive."""
++    if os.path.islink(root_dir):
++        return False
++    for dirpath, dirnames, filenames in os.walk(root_dir, followlinks=False):
++        for entry in dirnames:
++            st = os.lstat(os.path.join(dirpath, entry))
++            if not stat.S_ISDIR(st.st_mode):
++                return False
++        for entry in filenames:
++            st = os.lstat(os.path.join(dirpath, entry))
++            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
++                return False
++    return True
++
++
+ def extract_rpm(name: str, path: str, target: str) -> bool:
+     """Extract a template RPM package.
+        If the package contains root.img file split across multiple parts,
+@@ -851,7 +877,12 @@ def extract_rpm(name: str, path: str, target: str) -> bool:
+     if rpm2archive.returncode != 0 or tar.returncode != 0:
+         return False
+ 
++    if not _validate_extracted_tree(target):
++        return False
++
+     part_00_path = f'{target}/{PATH_PREFIX}/{name}/root.img.part.00'
++    if os.path.islink(part_00_path):
++        return False
+     if os.path.exists(part_00_path):
+         # retain minimal data needed to interrogate root.img size
+         with subprocess.Popen([
+@@ -1105,6 +1136,8 @@ def install(
+             parser.error(f"Illegal package name for package '{rpmfile}'.")
+         # Remove prefix to get the real template name
+         name = package_name[len(PACKAGE_NAME_PREFIX):]
++        if not is_valid_template_name(name):
++            parser.error(f"Illegal package name for package '{rpmfile}'.")
+         vm_name = target_name if target_name is not None else name
+ 
+         # Check if already installed
+diff --git a/qubesadmin/tools/qvm_template_postprocess.py b/qubesadmin/tools/qvm_template_postprocess.py
+index 52ada23..71bd4cc 100644
+--- a/qubesadmin/tools/qvm_template_postprocess.py
++++ b/qubesadmin/tools/qvm_template_postprocess.py
+@@ -22,8 +22,10 @@
+ 
+ import asyncio
+ import glob
++import ipaddress
+ import os
+ import pathlib
++import stat
+ 
+ import shutil
+ import subprocess
+@@ -64,15 +66,37 @@ parser.add_argument('dir', action='store',
+     help='Template directory')
+ 
+ 
++def _ensure_source_dir(source_dir):
++    '''Reject symlinked template source directory'''
++    if os.path.islink(os.fspath(source_dir).rstrip(os.sep)):
++        raise qubesadmin.exc.QubesException(
++            f'Refusing symlinked template directory: {source_dir}')
++
++
++def _is_regular_file(path):
++    '''Return True if *path* exists as a regular file, raise on symlink/special.'''
++    try:
++        st = os.lstat(path)
++    except FileNotFoundError:
++        return False
++    if not stat.S_ISREG(st.st_mode):
++        raise qubesadmin.exc.QubesException(
++            f'Refusing non-regular file in template directory: {path}')
++    return True
++
++
+ def get_root_img_size(source_dir):
+     '''Extract size of root.img to be imported'''
++    _ensure_source_dir(source_dir)
+     root_path = os.path.join(source_dir, 'root.img')
+     # deal with both cases: split tar and non-split tar
+     part_path = root_path + '.part.00'
+     tar_path = root_path + '.tar'
+-    if os.path.exists(part_path) or os.path.exists(tar_path):
++    has_part = _is_regular_file(part_path)
++    has_tar = _is_regular_file(tar_path) if not has_part else False
++    if has_part or has_tar:
+         # get just file root_size from the tar header
+-        path = part_path if os.path.exists(part_path) else tar_path
++        path = part_path if has_part else tar_path
+         with subprocess.Popen(
+                 ['tar', 'tvf', path],
+                 stdout=subprocess.PIPE,
+@@ -80,7 +104,7 @@ def get_root_img_size(source_dir):
+             (stdout, _) = p.communicate()
+         # -rw-r--r-- 0/0      1073741824 1970-01-01 01:00 root.img
+         root_size = int(stdout.split()[2])
+-    elif os.path.exists(root_path):
++    elif _is_regular_file(root_path):
+         root_size = os.path.getsize(root_path)
+     else:
+         raise qubesadmin.exc.QubesException('root.img not found')
+@@ -96,7 +120,7 @@ def import_root_img(vm, source_dir):
+     root_size = get_root_img_size(source_dir)
+ 
+     root_path = os.path.join(source_dir, 'root.img')
+-    if os.path.exists(root_path + '.part.00'):
++    if _is_regular_file(root_path + '.part.00'):
+         rpm_symlink = os.path.join(source_dir, 'template.rpm')
+         if not os.path.exists(rpm_symlink) or not os.path.islink(rpm_symlink):
+             raise qubesadmin.exc.QubesException(
+@@ -130,14 +154,14 @@ def import_root_img(vm, source_dir):
+         ):
+             raise qubesadmin.exc.QubesException(
+                 'root.img extraction failed')
+-    elif os.path.exists(root_path + '.tar'):
++    elif _is_regular_file(root_path + '.tar'):
+         with subprocess.Popen(['tar', 'xSOf', root_path + '.tar'],
+                 stdout=subprocess.PIPE) as tar:
+             vm.volumes['root'].import_data_with_size(
+                 stream=tar.stdout, size=root_size)
+         if tar.returncode != 0:
+             raise qubesadmin.exc.QubesException('root.img extraction failed')
+-    elif os.path.exists(root_path):
++    elif _is_regular_file(root_path):
+         if vm.app.qubesd_connection_type == 'socket':
+             # check if root.img was already overwritten, i.e. if the source
+             # and destination paths are the same
+@@ -181,29 +205,18 @@ def import_appmenus(vm, source_dir, skip_generate=True):
+     # store the whitelists in VM features
+     # separated by spaces should be ok as there should be no spaces in the file
+     # name according to the FreeDesktop spec
++    _ensure_source_dir(source_dir)
+     source_dir = pathlib.Path(source_dir)
+-    try:
+-        with open(source_dir / 'vm-whitelisted-appmenus.list', 'r',
+-                  encoding='ascii') as fd:
+-            vm.features['default-menu-items'] = \
+-                ' '.join([x.rstrip() for x in fd])
+-    except FileNotFoundError as e:
+-        vm.log.warning('Cannot set default-menu-items, %s not found',
+-                       e.filename)
+-    try:
+-        with open(source_dir / 'whitelisted-appmenus.list', 'r',
+-                  encoding='ascii') as fd:
+-            vm.features['menu-items'] = ' '.join([x.rstrip() for x in fd])
+-    except FileNotFoundError as e:
+-        vm.log.warning('Cannot set menu-items, %s not found',
+-                       e.filename)
+-    try:
+-        with open(source_dir / 'netvm-whitelisted-appmenus.list', 'r',
+-                  encoding='ascii') as fd:
+-            vm.features['netvm-menu-items'] = ' '.join([x.rstrip() for x in fd])
+-    except FileNotFoundError as e:
+-        vm.log.warning('Cannot set netvm-menu-items, %s not found',
+-                       e.filename)
++    for filename, feature in (
++            ('vm-whitelisted-appmenus.list', 'default-menu-items'),
++            ('whitelisted-appmenus.list', 'menu-items'),
++            ('netvm-whitelisted-appmenus.list', 'netvm-menu-items')):
++        list_path = source_dir / filename
++        if not _is_regular_file(list_path):
++            vm.log.warning('Cannot set %s, %s not found', feature, list_path)
++            continue
++        with open(list_path, 'r', encoding='ascii') as fd:
++            vm.features[feature] = ' '.join([x.rstrip() for x in fd])
+ 
+     if skip_generate:
+         return
+@@ -222,8 +235,14 @@ def import_appmenus(vm, source_dir, skip_generate=True):
+ 
+ def parse_template_config(path):
+     '''Parse template.conf from template package. (KEY=VALUE format)'''
++    if not _is_regular_file(path):
++        raise qubesadmin.exc.QubesException(f'{path} not found')
+     with open(path, 'r', encoding='ascii') as fd:
+-        return dict(line.rstrip('\n').split('=', 1) for line in fd)
++        return dict(
++            line.rstrip('\n').split('=', 1)
++            for line in fd
++            if line.strip() and not line.lstrip().startswith('#')
++        )
+ 
+ async def call_postinstall_service(vm):
+     '''Call qubes.PostInstall service
+@@ -274,8 +293,9 @@ async def call_postinstall_service(vm):
+ def validate_ip(ip):
+     """Check if given string has a valid IP address syntax"""
+     try:
+-        return all(0 <= int(part) <= 255 for part in ip.split('.', 3))
+-    except ValueError:
++        ipaddress.IPv4Address(ip)
++        return True
++    except ipaddress.AddressValueError:
+         return False
+ 
+ async def post_install(args):
+@@ -326,7 +346,7 @@ async def post_install(args):
+     import_appmenus(vm, args.dir, skip_generate=not args.skip_start)
+ 
+     conf_path = os.path.join(args.dir, 'template.conf')
+-    if os.path.exists(conf_path):
++    if _is_regular_file(conf_path):
+         import_template_config(args, conf_path, vm)
+ 
+     if not args.skip_start:
+-- 
+2.43.0
+

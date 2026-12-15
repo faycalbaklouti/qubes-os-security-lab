@@ -1,0 +1,1 @@
+qvm-pool list 2>&1; df -h / /var/lib/qubes 2>&1 | head; pgrep -af 'cp |dd |qvm-clone|qvm-start|blkdiscard|thin' | head; lvs 2>/dev/null | head -30; vmstat 1 3; tail -n 3 /root/completion-20261212/EXP-U27/tpl-update.log; xl list

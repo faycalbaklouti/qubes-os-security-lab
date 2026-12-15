@@ -1,0 +1,1 @@
+tail -n 14 /root/adv20/setup-b.log | cut -c1-200

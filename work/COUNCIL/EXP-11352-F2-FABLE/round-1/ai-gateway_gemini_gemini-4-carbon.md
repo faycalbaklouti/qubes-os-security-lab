@@ -1,0 +1,1 @@
+I read this as a council critique request - read `PROMPT.md` and the referenced artifacts/skills to produce the exact review sections requested. I'll stop when the review is complete and delivered in the exact format specified by `PROMPT.md`.

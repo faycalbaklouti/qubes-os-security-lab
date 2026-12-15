@@ -1,0 +1,28 @@
+# EXP-U13 Security & Reliability Audit Summary
+
+Defensive source-code and configuration audit of 5 Qubes OS repositories against shipped Qubes OS 4.3.2 (`aws4-lab-dom0`, read-only) and current upstream `main`:
+1. `QubesOS/qubes-builderv2` (`12fc331b832e7384ceeba902a2af6978464857cc`)
+2. `QubesOS/qubes-app-linux-img-converter` (`a2a93245a43cbee90ba76a6fe933cb1c7beb18ca`, shipped `1.2.19-1.fc44` / `1.2.19-1.fc41`)
+3. `rustybird/qubes-split-dm-crypt` (`cd18d4232742de016c8f4bd89a6171192b247479`)
+4. `QubesOS/qubes-core-admin-addon-whonix` (`cc2b3689c8e0b1f7776dd377043887e4b9302dff`, shipped `4.3.7-1.fc41`)
+5. `QubesOS/qubes-app-linux-snapd-helper` (`98932848c9be0715fe88155e8173bea1fadf5484`)
+
+## Ranked Confirmed Findings
+
+| ID | Severity / Tag | Component (`version`) | Boundary Crossed | Config | Evidence Tier | PoC & Patch Result |
+|---|---|---|---|---|---|---|
+| `EXP-U13-01` (`finding-01`) | **MEDIUM** (`[sec:mid]`) | `QubesOS/qubes-builderv2` (`12fc331b832e`) | Compromised fetch/build DispVM or container -> builder host/qube & sibling component `artifacts/sources/` trees via `copy_out` + `QubesComponent` symlink traversal | Opt-in (`qubes-builderv2`) | Compiled C `libqubes-rpc-filecopy` (`-Wall -Wextra -Werror -fsanitize=address,undefined`) + rootless `podman` + `qubesos-ci` `pytest` (`105 passed`) | Pre-fix `FAIL` -> Post-fix `PASS`; `git apply --check` clean |
+| `EXP-U13-02` (`finding-02`) | **LOW** (`[sec:low]`) | `QubesOS/qubes-app-linux-img-converter` (`1.2.19` / `a2a93245a43c`) | Untrusted archive/directory `<file>-untrusted` dir-symlink -> plants **unsanitized** file outside directory (exit `0` masked by `zenity`) + destination symlink overwrite via `gm convert` | Default (`qubes-img-converter` in AppVMs; `-dom0` in `dom0`) | Real `qubesimgconverter` + real GraphicsMagick `gm` + `shellcheck` | Pre-fix `FAIL` -> Post-fix `PASS`; `git apply --check` clean |
+| `EXP-U13-03` (`finding-03`) | **LOW** (`[bug:low]`) | `rustybird/qubes-split-dm-crypt` (`cd18d4232742`) | `dom0` `qvm-block-split` screen-scrapes `qvm-block list` without `DispVM` check (kills persistent AppVM on `detach`), hangs on multi-VM `--ro` detach, and leaks running `HEADER_DISP` (with `--key-file` in RAM) & `DEV_DISP` on aborted unlock | Opt-in (community `qubes-split-dm-crypt`) | Qubes 4.3.2 `BlockDevice` + `column -t` + `qubesadmin` harness + `bash -n` + `shellcheck` | Pre-fix `FAIL` -> Post-fix `PASS`; `git apply --check` clean |
+| `EXP-U13-04` (`finding-04`) | **LOW** (`[bug:low]`) | `QubesOS/qubes-builderv2` (`12fc331b832e`) | Functional / repo-integrity: `publish_rpm` & `publish_archlinux` pass `dict` to `unpublish()` (leaving stale RPMs or raising `TypeError`), `is_published()` ignores `source-hash`, `publish_deb` rollback fails (`str in list[dict]`), `publish_windows` self-hashes `SHA256SUMS` | Opt-in (`qubes-builderv2` `publish` stage) | `qubesos-ci:latest` container running real `PublishPlugin` classes + `sha256sum -c` + `pytest` (`65 passed`) | Pre-fix `FAIL` -> Post-fix `PASS`; `git apply --check` clean |
+| `EXP-U13-05` (`finding-05`) | **LOW** (`[bug:low]`) | `QubesOS/qubes-builderv2` (`12fc331b832e`) | Defense-in-depth & functional: `get-and-verify-source.py` accepts unsigned annotated tags when `--minimum-distinct-maintainers <= 0`, `archlinux.yml`/`kali.yml`/`gentoo.yml` omit `git.maintainers`, and `edit-iso-dispvm.sh` breaks on `/`, `\`, `&`, `<`, `>` in random `WIN_PASS` (~58.3% rate) | Opt-in (`qubes-builderv2` `fetch` & Windows ISO helper) | `qubesos-ci:latest` container (`git` + `gpg` + `ElementTree`) + `shellcheck` + `pytest` (`90 passed`) | Pre-fix `FAIL` -> Post-fix `PASS`; `git apply --check` clean |
+
+*(Note: All three `qubes-builderv2` patches in `finding-01`, `finding-04`, and `finding-05` also pass `git apply --check` together without conflict.)*
+
+## Summary of Audited-Clean Surfaces (`covered-clean.md`)
+
+- **`QubesOS/qubes-core-admin-addon-whonix` (`cc2b3689c8e0`, shipped `4.3.7-1.fc41`):** 0 new vulnerabilities. Verified `on_features_request` enforces `vm.klass == 'TemplateVM'` (`qubeswhonix/__init__.py:126-135`), matching Whonix `/etc/qubes/post-install.d/30-whonix-{gw,ws}.sh`, and `qubes/features.py:193-200` (`active_template=True`) prevents mid-run template-switch feature confusion.
+- **`QubesOS/qubes-app-linux-snapd-helper` (`98932848c9be`):** 0 new vulnerabilities across all 12 files (single-VM systemd/bind-dirs scripts with zero cross-VM or dom0 attack surfaces; `qubes-snapd-mount` already covered by `S6-11`).
+- **`QubesOS/qubes-app-linux-img-converter` & `qubesimgconverter`:** `qubes.GetImageRGBA` isolates untrusted image parsing inside `@dispvm`, `MAX_IMAGE_EDGE = 32768` bounds raw RGBA stream dimensions (`qubesimgconverter/__init__.py:141-190`), and `parse_color()` validates `qvm-get-tinted-image` colors cleanly.
+- **`rustybird/qubes-split-dm-crypt` (`vm/` RPC handlers):** `no_part_scan=Y` + `00-blockdev-parsing-disabled.rules` + `CheckDeviceUnparsed` prevent kernel/udev parsing of untrusted disks in `DEV_DISP`; `split-dm-crypt.Map` enforces a strict `aes-xts-plain64` / `aes-adiantum-plain64` hex-key regex; `ReceiveHeader` / `ReplaceHeader` bound offsets strictly below LUKS ciphertext.
+- **`QubesOS/qubes-builderv2` (refuted hypotheses & clean surfaces):** Experimentally verified in `qubesos-ci:latest` that `dnf-3 --downloadonly install` (`iso-packages-anaconda`/`lorax`) enforces `gpgcheck=1` and rejects unsigned RPMs, and verified in `archlinux:latest` (`pacman` 7.1.0) that `pacman.conf.j2` repositories without explicit `SigLevel` inherit `libalpm`'s `PackageRequired` default. `encode_for_vmexec()`, `sanitize_line()`, distfile SHA256/512 verification, and `self_upgrade.py` isolated keyring checks all held up cleanly.

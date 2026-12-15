@@ -1,0 +1,95 @@
+To: Antoine Martin <dev@ayakael.net>
+In-Reply-To: <179706235706.2821853.11098308739323581918@proton.me>
+References: <179706235706.2821853.11098308739323581918@proton.me>
+Subject: Re: Alpine Qubes template: git-remote-qubes ignores the qrexec argument, builder skips package signatures
+
+Hi Antoine,
+
+I've now run the series end to end on a real Qubes OS 4.3.2 machine,
+and it changes what I'd ask you to take. Patches 1/4 and the builder
+patch work as described. Please drop 2/4: it doesn't build on v3.25 and
+doesn't make the firewall role work. 3/4 is right, but the reason in
+its commit message is wrong; a v2 with a corrected message follows as
+a reply.
+
+Setup: Xen 4.19.6, qubes-core-dom0 4.3.53. "Before" is your published
+qubes-template-alpine325-4.3.0-202612042030 RPM with packages from your
+v3.25/qubes-r4.3 repo. "After" is a template built with the patched
+qubes-builder-alpine (steps from your release-build workflow, in
+alpine:3.25), from your r4.3 packages with git-remote-qubes,
+qubes-vm-core and qubes-input-proxy rebuilt from r4.3 plus the series.
+
+1/4 git-remote-qubes. dom0 policy allows the client only
+ruddo.Git+-home-user-git-repoA. The client calls that service, then
+asks for repoB on stdin:
+
+  before:
+    service=ruddo.Git+-home-user-git-repoA requested_path=/home/user/git/repoB server_said=b'confirmed\n'
+    REF ddb848ffabf31c3866f7664d93120e2896484b07 refs/heads/secret-in-repoB
+  after:
+    service=ruddo.Git+-home-user-git-repoA requested_path=/home/user/git/repoB server_said=b'confirmed\n'
+    REF 26d441d1fdd9caefbf45cf7ed1b7b7c5a4a319c9 refs/heads/only-in-repoA
+
+Normal use also changes. Before, "git clone qubes://<server>/home/user/
+git/repoA" fails with "Request refused" under that policy, because the
+client never sends the argument. After, it clones repoA, and cloning
+repoB is refused by policy.
+
+Builder patch. The bootstrap ran apk.static over
+https://dl-cdn.alpinelinux.org with the vendored keys and no
+--allow-untrusted, and the template booted. Mounts in a running AppVM,
+before:
+
+  /dev/xvdb /rw ext4 rw,relatime,discard 0 0
+  /dev/xvdb /home ext4 rw,relatime,discard 0 0
+
+after:
+
+  /dev/xvdb /rw ext4 rw,nosuid,nodev,relatime,discard 0 0
+  /dev/xvdb /home ext4 rw,nosuid,nodev,relatime,discard 0 0
+  /dev/xvdb /usr/local ext4 rw,nosuid,nodev,relatime,discard 0 0
+  tmpfs /dev/shm tmpfs rw,nosuid,nodev,relatime,size=1048576k,inode64 0 0
+
+apk update through qubes.UpdatesProxy worked on both templates.
+
+2/4 qubes-vm-core, please drop it. Three problems showed up:
+
+  - abuild 3.18 (Alpine 3.25, which your CI builds) checks checksums in
+    source= order, and I put the new patch's line out of order:
+      setupip-do-not-use-systemctl.patch: FAILED
+      >>> ERROR: qubes-vm-core: Use 'abuild checksum' to generate/update the checksum(s)
+  - With that fixed, qubes-iptables still fails, because the upstream
+    helper checks /sbin/$IPTABLES and Alpine has /usr/sbin/nft:
+      nft: /sbin/nft does not exist.
+  - Even with that worked around by hand, qubes-core-netvm can't start:
+      * start-stop-daemon: /usr/lib/qubes/init/network-proxy-setup does not exist
+
+So with or without 2/4, an Alpine qube with provides_network=True
+doesn't forward traffic (ip_forward stays 0, 0 of 3 allowed packets got
+through). That matches your README; the role needs more porting than
+this patch.
+
+3/4 qubes-input-proxy. Your template ships GNU sed, so the
+"qubes.Inputumouse" problem from my commit message doesn't happen. What
+the test did show, with virtual uinput devices and dom0's qrexec log:
+
+  before (mouse, then keyboard+mouse):
+    qrexec: qubes.InputMouse: e2e-m-ain -> dom0
+    qrexec: qubes.InputMouse: e2e-m-ain -> dom0
+  after:
+    qrexec: qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0
+    qrexec: qubes.InputKeyboard+3-1234-5678-1: e2e-m-ain -> dom0
+    qrexec: qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0
+
+Before, the device argument is missing, so device-scoped dom0 policies
+never match, and a keyboard+mouse device is only offered as a mouse.
+v2 has the same code with that explanation.
+
+4/4 (CI mirror) wasn't run; it only changes the URL scheme.
+
+Not tested: a real USB keyboard or mouse in an Alpine sys-usb.
+
+Full logs, build hashes and scripts:
+<PROOF_URL>
+
+Written with AI assistance.

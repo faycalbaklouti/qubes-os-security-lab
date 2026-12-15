@@ -1,0 +1,1 @@
+bash /root/adv20/run/poc-h0201-noninteractive.sh 2>&1 | tee /root/adv20/logs/h0201-noninteractive-baseline-try1.txt

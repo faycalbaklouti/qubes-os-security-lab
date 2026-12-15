@@ -1,0 +1,34 @@
+{
+  "target": {
+    "repo": "Whonix/qubes-whonix",
+    "number": 11
+  },
+  "tracker_sha": "6231894643f731e1e3cd2fb5de27dd07f67bfc32",
+  "intro": "Full traces of the runs above (verbatim; lab host names removed):",
+  "replace": {
+    "Walks `/home` paths using descriptor-based `O_NOFOLLOW` so root `replace-ips` does not follow user-controlled symlinks or block on FIFOs (`9/9` edge-case tests pass; dotfile symlinks under `/home/user` will be skipped with an error log).\n\nFixes #10": "At boot, `qubes-whonix-postinit.service` runs `/usr/lib/qubes-whonix/replace-ips` as root to update IP addresses in config files under `/etc` and `/home/user` (`~/.xchat2/xchat.conf`, `~/.config/hexchat/hexchat.conf`, `~/.torchat/torchat.ini`). It opens the `/home/user` paths with plain `open()`, so the unprivileged `user` can point one of them at a root-owned file with a symlink and have root rewrite IP addresses in that file, or put a FIFO there and hang the service at boot.\n\nThis walks `/home/...` paths one component at a time with `O_DIRECTORY | O_NOFOLLOW` and opens the file with `O_NOFOLLOW | O_NONBLOCK`, refusing anything that isn't a regular file or is owned by root. Trade-off: a config path under `/home/user` that goes through a symlink (the file or a parent directory) is now skipped with an error log instead of rewritten.\n\nFixes #10\n\nKey lines from the live runs (full traces below):\n\n```text\n# setup: ~/.xchat2/xchat.conf -> root-owned 0600 /rw/l5-victim.conf (default_ws = 10.152.152.11),\n#        ~/.config/hexchat/hexchat.conf is a FIFO; the qube's IP is changed and it boots\n# base f4176a73: service still starting, replace-ips blocked on the FIFO, root file rewritten\nActiveState=activating\nSubState=start\n    981       00:19 /usr/bin/python3 -Bsu /usr/lib/qubes-whonix/replace-ips\ndefault_ws = 10.137.0.231\n# head b392e8c9: both paths refused, service finished, root file unchanged\nActiveState=active\nSubState=exited\nno hung replace-ips process\nERROR: IPv4: file existing but failed to open for reading: '/home/user/.xchat2/xchat.conf'\nERROR: IPv4: file existing but failed to open for reading: '/home/user/.config/hexchat/hexchat.conf'\ndefault_ws = 10.152.152.11\n```\n\nTested on Qubes OS 4.3.2 in a nested KVM lab (KSM on at the outer host; functional checks only). `qubes-whonix` `1:25.9-1` `.deb` packages built from base `f4176a73` and this PR's head `b392e8c9` were installed in a `whonix-workstation-18` clone (Debian 13.5); each run set the AppVM's IP to `10.137.0.231` and booted it. On the head build, after another IP change, a regular user-owned `~/.xchat2/xchat.conf` (`network_server = 10.137.0.25`) and `/etc/resolv.conf` (`nameserver 10.137.0.25`) were still updated. The 9 `secure_update_open()` edge-case checks pass, including a symlinked parent directory and a `..` component that the live run didn't cover (log below).\n\nNot tested: IPv6 rewrites (`/qubes-ip6`, `/qubes-gateway6`), because the qube had only IPv4 addresses in QubesDB.\n\nFull end-to-end record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6231894643f731e1e3cd2fb5de27dd07f67bfc32/proofs/Whonix__qubes-whonix__11/README.md"
+  },
+  "append_at_end": false,
+  "scrub": {
+    "e2e-l5-ws": "test-ws",
+    "e2e-l5-olc": "test-ws2"
+  },
+  "blocks": [
+    {
+      "summary": "Before: base f4176a73 DEB, boot after an IP change (symlink followed, FIFO hang)",
+      "path": "proofs/Whonix__qubes-whonix__11/logs/before-base.log"
+    },
+    {
+      "summary": "After: head b392e8c9 DEB, boot after an IP change (symlink and FIFO refused)",
+      "path": "proofs/Whonix__qubes-whonix__11/logs/after-head.log"
+    },
+    {
+      "summary": "Regression on head: regular ~/.xchat2/xchat.conf and /etc/resolv.conf updated",
+      "path": "proofs/Whonix__qubes-whonix__11/logs/regression-normal-files.log"
+    },
+    {
+      "summary": "Unit checks: 9 secure_update_open() edge cases",
+      "path": "proofs/Whonix__qubes-whonix__11/logs/unit-ci.log"
+    }
+  ]
+}

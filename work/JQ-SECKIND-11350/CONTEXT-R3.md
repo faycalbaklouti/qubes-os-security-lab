@@ -1,0 +1,24 @@
+# Context for JQ-SECKIND-11350 (read with PLAN.md and BODIES-CURRENT.md)
+
+## Constraints from the brief (not negotiable in this round)
+- Edit in place through the API: change only the title tag ([bug:high] -> [sec:high]) and insert one paragraph per body. Never change an existing sentence (insert, don't rewrite); no new comments.
+- Every claim in the inserted text must be visible in the item itself or on the page it links (qubes-description-quality D6 row 9a).
+- The insertion is two or three sentences in the item's existing language: who the attacker is and what they control, which boundary is crossed, the precondition (users of the Arch community templates built since f077e5e) and what was shown (D4.1).
+- Existing text that is outside the insertion is out of scope here even if it could be better; point it out as NON-BLOCKING if you must.
+
+## Thread facts
+- QubesOS/qubes-issues#11350 labels (all by andrewdavidwong, 2026-12-09 10:23 UTC): P: major, security, C: Arch Linux, needs diagnosis, affects-4.3, community template, pr submitted.
+- marmarek, 2026-12-10, https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7585578905 : "FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing."
+- Antiz96 (Arch Linux maintainer), 2026-12-10, #issuecomment-7583397382 (edited to "Disregard this comment", then followed up) and #issuecomment-7584528188: confirms that f077e5e drops the chroot path argument, so the key lands in the image; earlier wrote that a shared, ultimately trusted key "can theoretically be abused by a malicious actor to distribute / inject malicious packages signed from this key"; found the AI prose hard to follow.
+- h01ger, #issuecomment-7583804006: objected to our 1-minute reply after Antiz96's long post. kpcyrd pointed to VOA (no secret keys). besendorf noted similar issues got a QSB.
+- Nobody quoted any sentence of the three bodies. #83 has no comments or reviews; #712 only a codecov bot comment.
+
+## Claim-to-evidence map for the round 3 texts
+- "an attacker who controls an update mirror": the security team's attacker for the same class of bug, QSB-122 (https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-122-2026.txt) line 48; the template's default mirror is HTTPS (`template_archlinux/04_install_qubes.sh` line 30 enables https://mirrors.kernel.org/), and QSB-122 lines 83-84 say HTTPS by default rules out the man-in-the-middle path. So the attacker is the mirror, not the network.
+- "can compromise the template and every qube based on it": Qubes design, stated by the project itself (QSB-122 lines 98-100 "If a template is compromised, then all the qubes based on that template will also be compromised"; `arch-chroot-lite` lines 22-24 "Anyone with access to the files in it can compromise the built TemplateVM and all VMs based on it"). Not a test result, and kept out of "Shown".
+- "pacman accepts packages signed with the key copied from the public template RPM": #11350 Brief summary ("anyone can extract it from the public template RPM, and pacman trusts packages signed with it"), Actual behavior and its trace (installed, rc=0; a package signed with an unrelated key was refused); proof page rows; `arch-chroot-lite` README lines 38-40 ("Anyone who has this key can sign packages that Pacman will accept").
+- "Only systems with a community Arch (Linux) template built since f077e5e are affected": #11350 Brief summary cause sentence ("Since f077e5e, ... pacman-key --init writes the key into the image"); Antiz96 confirmed f077e5e introduced the regression (#issuecomment-7584528188); label `community template`; #83 paragraph 2 and #712 paragraph 2 say the same. The sentence bounds where the bug can be; it does not claim every build was checked.
+- #11350 Shown: Actual behavior, second paragraph ("Re-checked on 12 Dec in the real template: qubes-template-archlinux-4.3.0-202608190001 installed with qvm-template on Qubes OS 4.3.2 ... pacman installs a package from a test repository (SigLevel = Required) signed with the key copied out of the public RPM") and the trace below it.
+- #83 Shown, first clause: the block right after paragraph 2 ("[stock] ... leaked_secret_keys=1") under "On-disk keyring state after 09_cleanup.sh"; Verification "Stock 02f6d3b leaves the master .key and a .rev revocation certificate on persistent disk"; #83 proof table. Second clause: #11350 as above.
+- #712 Shown: #11350 as above; #712 Verification table row "Signature forged in an untrusted AppVM, checked in a sibling AppVM with pacman-key -v | Accepted" and row "Underlying private-keys-v1.d (seen via mount --bind) ... readable in an untrusted AppVM"; #712 proof table.
+- Round 2 decisions and the reasons for rejected suggestions: RESPONSES-round-2.md.

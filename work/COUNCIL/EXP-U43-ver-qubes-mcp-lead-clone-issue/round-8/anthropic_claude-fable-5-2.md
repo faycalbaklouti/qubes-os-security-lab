@@ -1,0 +1,26 @@
+BLOCKING:
+- `proof-page.md`, "What the project says", bullet 2: "Rulebook A8 denies the hub the firewall of a qube tagged `qmcp-lead`". The issue text itself has no blocking error. | The linked lines 141-147 say "The hub may still read it." A8 denies only `admin.vm.firewall.Set` and `.Reload` (lines 146-147). E2 line 586 allows the hub `admin.vm.firewall.Get` on every `ai-managed` target, and no earlier rule denies Get on a lead. Since round 7 the second half reads "the other managed qubes", so the pair now says the hub can't read a lead's firewall. Neon raised the A8 half in round 7, and `RESPONSES-round-7.md` left it unanswered. The issue has it right ("stops the hub from writing"). | Replace the bullet's two sentences, keeping both links: "Rulebook A8 stops the hub from writing the firewall of a qube tagged `qmcp-lead` ([policy/30-mcp-control.policy lines 141-147](…#L141-L147)). The hub may still read it. Rulebook E2 allows that write for the other managed qubes that no earlier rule refuses ([lines 582-588](…#L582-L588))."
+
+NON-BLOCKING:
+- Round-7 corrections, confirmed | No change. The run driver creates the hub, `ai-hub-w1` and `ai-hub-whonix` with `qvm-prefs <name> netvm ''`, and the lead spawns `ai-alpha-w1` with `"netvm": null`. Both anonymous leads sit on `gw-tor`, so "the lead was the only managed qube on `gw-lead`" holds. `services.py` L903-L912 supports "An enrolled gateway it names in a create". The reviewer list matches the council logs of rounds 2 to 7.
+- Links and traces, checked | No change. Every permalink in the issue and on the proof page shows the cited lines at `9bf3b7d`, and `git ls-remote` still gives that commit as `main`. The folds match the trace files, which match the raw logs apart from the declared name mapping. The prototype description matches the tested diff. `TRACKER_SHA` is the judge's step (`POSTING.md` 1). The checker exits 0 on the current text.
+- Channel, one finding, issue first, one direct question, no diff | Keep. `OPEN_QUESTIONS.md` L8-L10 invites "a GitHub issue", and `CLAUDE.md` L16 says of the trust model "Do not change them without the operator's sign-off". `ISSUES.md` rule 1 and qubes-issues#11331 ask for one problem per issue.
+- Opening | Keep. The attacker is the subject, the project rule is quoted with permalinks, and the last sentence says what was shown (`SECURITY-WRITING.md` s. 2 and 4, `ISSUES.md` rule 9).
+- Precondition, unaffected walkthrough, "I sent no traffic" | Keep. The limits are as exact as the impact (`SECURITY-WRITING.md` s. 4).
+- Reproduction as program, arguments and input, with four output lines | Keep (`ISSUES.md` rules 5 and 7).
+- D1.5, issue paragraph 2: "In my test the hub had no network and no birth egress, and the lead was the only managed qube on `gw-lead`." repeats the last sentence of paragraph 1. Neon raised it in round 7 and it wasn't applied. | "In my test the lead was the only managed qube on `gw-lead`."
+- S2, issue paragraph 1: "An enrolled gateway it names in a create must [match…]" has an eight-word subject; the checker lists it. | "In a create it can name an enrolled gateway only if that gateway [matches the inherited birth egress](…#L903-L912)."
+- W7/T3, proof page: "the two other managed qubes of the hub" has nothing on that page for "other" to refer to. | "the hub's two managed qubes, `ai-hub-w1` and `ai-hub-whonix`,"
+- D3.5, proof page, anonymous section: the script ran the gate as the dom0 user, not as shown. | Show `su - user -c "qmcp gate"`, and write "The script then ran two commands in dom0, the second as the dom0 user:".
+- Optional, options paragraph: the refusal has a precedent too, and its comment describes this case. `svc_clone` refuses to clone a proxy because "its copy would provide network without the badge that makes it one" (`services.py` L1209-L1211). | Add after the `--keep-old` sentence: "The first has one too: a proxy [is never cloned](…#L1209-L1211)."
+- Trade-off, length against completeness: 707 visible words against a human median of 144 | Keep. The design question needs the rule chain, and the maintainer's own README and design document are long and exact. Length is information only.
+- Trade-off, prototype described without its diff | Keep. The project ships one commit per version (`CHANGELOG.md` L12-L13) and has merged no outside PR, so the maintainer would write the change himself.
+- Trade-off, README cited instead of the design document | Keep. The README states the same rules, and the proof page folds the design-document permalinks.
+
+CHOICE: The second option for ordinary leads, with the prototype's refusal for the lead of an anonymous project. This is an inference from the code, not a recorded maintainer decision.
+- A clone of a lead is a documented feature ("A clone of a lead … joins no slot", `CLAUDE.md` L478-L482), so a blanket refusal removes something the design keeps.
+- Creating it without a network follows `--keep-old` (`fleet.py` L5368-L5386) and the rule in `_birth_netvm()` that "null is always allowed (offline cannot leak)" (`services.py` L866-L867).
+- A separate firewall lock adds a badge and a rule to a static rulebook.
+- Only a refusal closes the anonymity-gate case, which the issue says.
+
+VERDICT: blocks submission

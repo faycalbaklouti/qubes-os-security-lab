@@ -1,0 +1,69 @@
+To: seabios@seabios.org
+Subject: tcgbios: CBFS payloads started from bootorder are not measured [sec:low]
+
+SeaBIOS runs a CBFS payload (an img/* file picked from the boot menu or
+from bootorder) without measuring it into the TPM. The payload runs
+before the OS, and afterwards every PCR has the same value as on a boot
+without it. Boot sectors, CD-ROM boot images and option ROMs are all
+measured, so this looks like a gap rather than a choice. Please say so
+if it is intended.
+
+Why it matters for security: measured boot should show the owner, or a
+remote verifier, that new code ran before the OS. The attacker here can
+write the flash chip outside the bootblock, for example during brief
+physical access. The board protects only the bootblock, with Boot Guard
+or a write-protected range, and coreboot runs without CBFS verification
+(its default). The attacker adds a payload img/x and a bootorder file
+that lists /rom@img/x first. Every file coreboot measures stays the
+same, SeaBIOS runs the new code without a measurement, and secrets
+sealed to the PCRs still unseal. Where the
+bootblock itself is writable the attacker can fake every measurement
+anyway, so the bug adds nothing there.
+
+Where: boot_cbfs() in src/boot.c calls cbfs_run_payload() in
+src/fw/coreboot.c, which copies the segments and calls the entry point.
+Neither calls into tcgbios.c. boot_disk() and boot_cdrom() call
+tpm_add_bcv() and tpm_add_cdrom() before they jump, and
+optionroms.c:init_optionrom() calls tpm_option_rom().
+
+How I tested it: coreboot main b141b70b for QEMU q35 with
+TPM_MEASURED_BOOT and TPM2, SeaBIOS master 28aa4634 as the payload,
+QEMU 8.2.2 with KVM, swtpm 0.7.3, and a new TPM state for each boot. A
+Linux initramfs on the disk prints the 24 SHA-256 PCRs. The test
+payload prints one line on COM1 and returns, so SeaBIOS moves on to the
+disk. It was added to the stock image like this:
+
+  printf '/rom@img/u64ver\n/pci@i0cf8/*@1f,2/drive@0/disk@0\n' > bootorder
+  cbfstool coreboot.rom add-payload -f probe.elf -n img/u64ver -c none
+  cbfstool coreboot.rom add -f bootorder -n bootorder -t raw
+
+The serial log of that boot shows:
+
+  Booting from CBFS..Run img/u64ver
+  [U64-VER] CBFS payload img/u64ver ran, returning to SeaBIOS
+  Booting from Hard Disk..Booting from 0000:7c00
+
+All 24 PCRs match the stock boot. Each file coreboot measures
+(bootblock, romstage, postcar, ramstage, fallback/payload, FMAP) has
+the same hash in both images. The event log SeaBIOS hands to the OS
+has the same 17 entries in both boots. As a control, changing one byte
+in romstage changes PCR 2.
+
+With CBFS verification on, cbfstool rewrites the hash anchor in the
+bootblock when a file is added, so a correct coreboot would show the
+change in PCR 2. Current coreboot main doesn't, because of a separate
+coreboot bug: with CBFS verification on, the bootblock and romstage
+measurements are skipped. The default setup without CBFS verification
+is the case this mail is about.
+
+What a fix needs: cbfs_run_payload() should measure the payload and
+log the event before it calls the entry point. Hashing the CBFS file as
+stored, or each segment as it loads, would both work. SeaBIOS already
+does the same for boot sectors, into PCR 4, before it jumps to them. PCR 4 seems the right place,
+since this is the boot path. I haven't written a patch, because I
+can't give a Signed-off-by under my real name. The full logs, build
+configs and scripts are here:
+
+  <PROOF LINK: fill in after publishing proof-for-publish/seabios-cbfs-payload-unmeasured>
+
+Written with AI assistance (finding by Gemini 4 Neon, verification and text by Claude Opus 5.5).

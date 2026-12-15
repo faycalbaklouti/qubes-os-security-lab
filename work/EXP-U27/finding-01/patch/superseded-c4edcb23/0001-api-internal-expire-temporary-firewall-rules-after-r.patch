@@ -1,0 +1,91 @@
+From c4edcb2387f1743712fed9989e77476252485b37 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:20:11 +0000
+Subject: [PATCH] api/internal: expire temporary firewall rules after resume
+
+Timers that end temporary (expire=) firewall rules run on the event
+loop clock, which does not advance while the system is suspended. A
+rule whose end time passed during sleep therefore stayed in force
+after resume for the time that was left before suspending, while
+qvm-firewall already hid it as expired.
+
+Run the expiry check for every qube with expiring rules right after
+the qubes are resumed.
+---
+ qubes/api/internal.py       | 13 +++++++++++++
+ qubes/tests/api_internal.py | 35 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 884a72a2..5f51b83a 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -417,6 +417,19 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+         if coros:
+             await asyncio.wait(coros)
+ 
++        # Timers ending temporary (expire=) firewall rules count only the
++        # time the system was awake. Drop rules that expired during sleep
++        # now, instead of after the time that was left before suspending.
++        for vm in self.app.domains:
++            firewall = getattr(vm, "_firewall", None)
++            if firewall is None or not any(r.expire for r in firewall.rules):
++                continue
++            try:
++                # pylint: disable=protected-access
++                firewall._expire_rules()
++            except Exception as e:  # pylint: disable=broad-except
++                vm.log.warning("Failed to expire firewall rules: %s", str(e))
++
+         # then notify all VMs (except previously paused ones)
+         processes = []
+         for vm in self.app.domains:
+diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
+index 96ed4dd0..2b72a5b4 100644
+--- a/qubes/tests/api_internal.py
++++ b/qubes/tests/api_internal.py
+@@ -218,6 +218,41 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+         )
+         self.assertNotIn(("resume", (), {}), paused_vm.mock_calls)
+ 
++    def test_002_suspend_post_expire_firewall_rules(self):
++        expiring_vm = self.create_mockvm(features={"qrexec": True})
++        expiring_vm.is_running.return_value = True
++        expiring_vm.get_power_state.return_value = "Paused"
++        expiring_vm._firewall = mock.Mock()
++        expiring_vm._firewall.rules = [mock.Mock(expire=None), mock.Mock()]
++
++        plain_vm = self.create_mockvm(features={"qrexec": True})
++        plain_vm.is_running.return_value = True
++        plain_vm.get_power_state.return_value = "Paused"
++        plain_vm._firewall = mock.Mock()
++        plain_vm._firewall.rules = [mock.Mock(expire=None)]
++
++        unloaded_vm = self.create_mockvm(features={"qrexec": True})
++        unloaded_vm.is_running.return_value = True
++        unloaded_vm.get_power_state.return_value = "Paused"
++
++        self.domains.update(
++            {
++                "expiring": expiring_vm,
++                "plain": plain_vm,
++                "unloaded": unloaded_vm,
++            }
++        )
++
++        with mock.patch.object(
++            qubes.api.internal,
++            "PREVIOUSLY_PAUSED",
++            "/tmp/qubes-previously-paused.tmp",
++        ):
++            ret = self.call_mgmt_func(b"internal.SuspendPost")
++        self.assertIsNone(ret)
++        expiring_vm._firewall._expire_rules.assert_called_once_with()
++        plain_vm._firewall._expire_rules.assert_not_called()
++
+     def test_010_get_system_info(self):
+         self.dom0.name = "dom0"
+         self.dom0.features = {}
+-- 
+2.43.0
+

@@ -1,0 +1,45 @@
+diff --git a/unikernel.ml b/unikernel.ml
+index 28a4a4e..4248290 100644
+--- a/unikernel.ml
++++ b/unikernel.ml
+@@ -299,9 +299,12 @@ module Main (KV : Mirage_kv.RO) = struct
+   (* Add the packet to the NAT table, and forward uplink it afterward *)
+   let nat_and_forward t packet =
+     match
+-      Mirage_nat_lru.add t.table packet t.uplink.ip
+-        (fun () -> Some (Randomconv.int16 Mirage_crypto_rng.generate))
+-        `NAT
++      (* the flow may already be known, e.g. a client reusing its DNS socket *)
++      if Result.is_ok (Mirage_nat_lru.translate t.table packet) then Ok ()
++      else
++        Mirage_nat_lru.add t.table packet t.uplink.ip
++          (fun () -> Some (Randomconv.int16 Mirage_crypto_rng.generate))
++          `NAT
+     with
+     | Error err ->
+         Logs.warn (fun m ->
+@@ -317,15 +320,20 @@ module Main (KV : Mirage_kv.RO) = struct
+   let handle_private t primary_t vif packet =
+     let _ = Qubes.Misc.check_memory ~fraction:20 () in
+     (* TODO: do something when Memory_critical is returned *)
+-    match Mirage_nat_lru.translate t.table packet with
++    let (`IPv4 (hdr, payload)) = packet in
++    let dns0, dns1 = t.dns in
++    (* packets to the resolvers are always inspected, even on a known flow *)
++    match
++      if compare dns0 hdr.Ipv4_packet.dst || compare dns1 hdr.Ipv4_packet.dst
++      then Error `Untranslated
++      else Mirage_nat_lru.translate t.table packet
++    with
+     | Ok packet -> to_upstream t packet
+     | Error `TTL_exceeded ->
+         Logs.warn (fun m -> m "TTL exceeded");
+         Lwt.return_unit
+     | Error `Untranslated ->
+-        (* A new flow packet *)
+-        let (`IPv4 (hdr, payload)) = packet in
+-        let dns0, dns1 = t.dns in
++        (* A new flow, or a packet to the resolvers *)
+         (* Let's check if we have a DNS packet, otherwise forward it upstream *)
+         if compare dns0 hdr.Ipv4_packet.dst || compare dns1 hdr.Ipv4_packet.dst
+         then

@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W4, T7: “This affects users who opt into sys-gui or one of its variants” gives the variants the same evidentiary status as sys-gui. The linked record distinguishes rendering from live testing. The revised third sentence narrows the demonstration, but the second still makes an unconditional claim. [ISSUES.md §8, #11250](https://github.com/QubesOS/qubes-issues/issues/11250) distinguishes untested cases explicitly. | Drop “or one of its variants” from the summary. Leave the variants and their shared implementation in the linked record.
+- W1, D3.2: “R4.3” follows ISSUES.md §1, but `qubes-maintainer-review` §0b.13 explicitly requests “Qubes OS 4.3”. This is a conflict between internal guides, not a demonstrated maintainer objection. | Use “Qubes OS 4.3.2” and retain the package version.
+- W7, T7: “which is how #11323 suggests limiting `sys-gui`” attributes a specific operation to a comment that says “disable”. The [maintainer’s comment](https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918) supports the intended restriction. | Use “See also #11323, where marmarek suggests disabling this permission.”
+- D3.1, D3.7: The title, six headings, single example, separate Expected and Actual, workaround and related reference serve distinct purposes. The folded transcript matches the supplied stock log exactly. The control, package versions, remaining entries, second observed effect and `main` result are accounted for in the supplied record. Keep the implementation explanation and additional runs there. The [issue guidelines](https://doc.qubes-os.org/en/latest/introduction/issue-tracking.html) and [PR linking precedent](https://github.com/QubesOS/qubes-core-admin/pull/825) support this division. | No structural change. Retain the agreed ticket-first sequence.
+- D4.1, S6: The opening supplies the attacker, boundary, precondition and observed effects before implementation details, consistent with [SECURITY-WRITING.md §2](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-118-2026.txt). The checker returned zero failures and one warning on the mandatory model line. “This” has an immediate antecedent, and “has the complete runs” is plain English. | Keep the opening and disclosure format. The S6 exception is justified by the executor requirement.
+
+CHOICE: Keep the short ticket and let the companion PR carry the explanation and closing reference. Prefer the narrower live-tested scope over naming every variant in the summary.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,1 @@
+I read this as a council critique request - I will read `/srv/lanes/council/FINDINGS-EXP-U40/round-6/PROMPT.md` and inspect all referenced materials and skills before delivering the exact sections requested. I'll stop when my final message delivers the review strictly in the required format with no replacement prose or code.

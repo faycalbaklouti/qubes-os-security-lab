@@ -1,0 +1,81 @@
+diff --git a/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js b/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+index ace2d82..2a533b4 100644
+--- a/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
++++ b/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+@@ -212,7 +212,7 @@
+       const browser = WindowMediator.getMostRecentBrowserWindow().gBrowser;
+       const params  = {
+         skipAnimation: urls.length > 1,
+-        triggeringPrincipal: ScriptSecurity.getSystemPrincipal(),
++        triggeringPrincipal: ScriptSecurity.createNullPrincipal({}),
+         fromExternal: true
+       };
+ 
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser b/vm/qubes-split-browser/usr/bin/split-browser
+index 92d803c..2d42066 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser
++++ b/vm/qubes-split-browser/usr/bin/split-browser
+@@ -62,10 +62,18 @@ sanitize_ascii() {  # replace any byte with _ but printable ASCII, tab, newline
+     LC_ALL=C stdbuf -oL tr -c '\040-\176\t\n' _
+ }
+ 
+-sanitize_utf-8() {  # replace null byte with _; then validate as UTF-8
+-    LC_ALL=C stdbuf -oL tr '\0' _ |
++sanitize_utf-8() {  # validate UTF-8; replace controls and BiDi/line-sep chars with _
+     LC_ALL=C PYTHONIOENCODING=utf-8:strict \
+-    python3 -Suc 'import sys; sys.stdout.writelines(sys.stdin)'
++    python3 -Suc '
++import sys
++sys.stdin.reconfigure(newline="\n")
++bad = dict.fromkeys((*range(0x00, 0x09), *range(0x0B, 0x20), 0x7F,
++                     *range(0x80, 0xA0), 0x061C, 0x200E, 0x200F,
++                     *range(0x2028, 0x202F), *range(0x2066, 0x206A)), "_")
++for line in sys.stdin:
++    sys.stdout.write(line.translate(bad))
++    sys.stdout.flush()
++'
+ }
+ 
+ 
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-bookmark b/vm/qubes-split-browser/usr/bin/split-browser-bookmark
+index 555c151..f789b07 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-bookmark
++++ b/vm/qubes-split-browser/usr/bin/split-browser-bookmark
+@@ -39,6 +39,8 @@ if [[ ! -e $SB_BOOKMARK_FILE ]]; then
+     sync --file-system -- "$SB_BOOKMARK_FILE"
+ fi
+ 
++url_re='^https?://[^[:space:][:cntrl:]/]+([/?#][^[:cntrl:]]*)?$'
++
+ case "$1" in
+     get)
+         [[ $# == 1 ]]
+@@ -57,12 +59,15 @@ case "$1" in
+         } |
+         SB_SCREEN=bookmarks sb_dmenu -i -l 20 |
+         split-browser-bookmark-pretty2url |
+-        while IFS= read -r url; do ${url:+split-browser-cmd newtab "$url"}; done
++        while IFS= read -r url; do
++            [[ ! $url =~ $url_re ]] || split-browser-cmd newtab "$url"
++        done
+     ;;
+     add)
+         [[ $# == 3 ]]
+         url=$2
+         title=$3
++        [[ $url =~ $url_re ]]
+ 
+         date=$(date --rfc-3339=seconds)
+ 
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-login b/vm/qubes-split-browser/usr/bin/split-browser-login
+index bd70ab0..88ce426 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-login
++++ b/vm/qubes-split-browser/usr/bin/split-browser-login
+@@ -36,6 +36,7 @@ mkcd "$SB_LOGIN_DIR"
+ 
+ [[ $1 == get && $# == [23] ]]
+ url=$2
++[[ $url =~ ^https?://[^[:space:][:cntrl:]/]+([/?#][^[:cntrl:]]*)?$ ]]
+ #title=$3
+ 
+ urls_textfile=urls.txt

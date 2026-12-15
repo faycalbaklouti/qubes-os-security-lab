@@ -1,0 +1,43 @@
+From dbe1b7a57d8ed45aa7dee888913a90431facf5f6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:20:24 +0000
+Subject: [PATCH] Drop client IPv6 traffic instead of leaking it
+
+qubes-vpn only routes IPv4 into the tunnel. When IPv6 is enabled on the
+VPN qube, IPv6 packets from client qubes take the main routing table
+and leave eth0 unencrypted, before, during and after the VPN session.
+
+Mark IPv6 from vif+ the same way as IPv4 and send it to a blackhole
+route in table 78, and undo this in "off".
+---
+ src/usr/sbin/qubes-vpn-forwarding.in | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/usr/sbin/qubes-vpn-forwarding.in b/src/usr/sbin/qubes-vpn-forwarding.in
+index 091daf0..188190f 100755
+--- a/src/usr/sbin/qubes-vpn-forwarding.in
++++ b/src/usr/sbin/qubes-vpn-forwarding.in
+@@ -8,6 +8,10 @@ if [ "$1" == "on" ] ; then
+     @SBINDIR@/ip route add table 78 blackhole default metric 1000
+     @SBINDIR@/ip rule add fwmark 0x78 table 78
+     @SBINDIR@/iptables -t mangle -A PREROUTING -j MARK --set-mark 0x78 -i vif+
++    # The tunnel only carries IPv4, so IPv6 from client VMs is always dropped.
++    @SBINDIR@/ip -6 route add table 78 blackhole default metric 1000
++    @SBINDIR@/ip -6 rule add fwmark 0x78 table 78
++    @SBINDIR@/ip6tables -t mangle -A PREROUTING -j MARK --set-mark 0x78 -i vif+
+     @SBINDIR@/iptables -t nat -L QUBES-VPN >& /dev/null || {
+         @SBINDIR@/iptables -t nat -N QUBES-VPN
+     }
+@@ -18,6 +22,9 @@ elif [ "$1" == "off" ] ; then
+     @SBINDIR@/iptables -t mangle -F PREROUTING
+     @SBINDIR@/ip rule del fwmark 0x78
+     @SBINDIR@/ip route flush table 78
++    @SBINDIR@/ip6tables -t mangle -F PREROUTING
++    @SBINDIR@/ip -6 rule del fwmark 0x78
++    @SBINDIR@/ip -6 route flush table 78
+ elif [ "$1" == "blackhole" ] ; then
+     while true ; do
+       if [ "$( @SBINDIR@/ip route list table 78 | head -1 | grep -v ^blackhole || true )" == "" ] ; then
+-- 
+2.43.0
+

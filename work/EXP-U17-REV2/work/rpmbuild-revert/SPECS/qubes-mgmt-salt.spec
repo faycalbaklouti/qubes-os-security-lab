@@ -1,0 +1,135 @@
+Name:      qubes-mgmt-salt
+Version:   4.2.4
+Release: 2.u17r2revert%{?dist}
+Summary:   Installs salts configuration files, directory layout and qubesctl
+License:   GPL 2.0
+URL:	   http://www.qubes-os.org/
+
+Group:     System administration tools
+BuildArch: noarch
+Requires:  salt >= 2015.5
+Requires:  salt-minion
+Requires:  qubes-mgmt-salt-base
+%if 0%{?rhel} == 7
+BuildRequires: python%{python3_pkgversion}-PyYAML
+%else
+BuildRequires: python%{python3_pkgversion}-pyyaml
+%endif
+BuildRequires: make
+BuildRequires: tree
+BuildRequires: pandoc
+BuildRequires: python%{python3_pkgversion}-setuptools
+BuildRequires: python%{python3_pkgversion}-devel
+
+Source0: %{name}-%{version}.tar.gz
+
+%description
+Installs salts configuration files, directory layout and qubesctl
+
+- qubes-mgmt-salt:
+    Installs salt and base configuration and modules
+
+- qubes-mgmt-salt-dom0:
+    qubes-mgmt-salt + dom0 depends
+
+- qubes-mgmt-salt-dom0-formulas:
+    All dom0 formulas
+
+- qubes-mgmt-salt-vm:
+    qubes-mgmt-salt + VM depends
+
+- qubes-mgmt-salt-vm-formulas:
+    All VM formulas
+
+- qubes-mgmt-salt-extra-formulas:
+    All extra formulas (qubes-mgmt-all-*)
+
+%package config
+Summary:   Qubes+Salt Management base configuration for SaltStack's Salt Infrastructure automation and management system.
+Group:     System administration tools
+Requires:  salt
+Requires:  salt-minion
+Conflicts:  qubes-mgmt-salt-base-top < 4.1.0
+%if 0%{?rhel} == 7
+BuildRequires: python%{python3_pkgversion}-PyYAML
+%else
+BuildRequires: python%{python3_pkgversion}-pyyaml
+%endif
+BuildArch: noarch
+
+%description config
+Qubes+Salt Management base configuration for SaltStack's Salt Infrastructure automation and management system.
+
+%package shared-formulas
+Summary:   All Qubes+Salt Management shared (qubes-mgmt-all-*) formulas
+Group:     System administration tools
+BuildArch: noarch
+Requires:  qubes-mgmt-salt
+
+%description shared-formulas
+Qubes+Salt Management shared (qubes-mgmt-all-*) formulas.
+
+%package admin-tools
+Summary:    Management tools integrating dom0 and VM management
+Group:     System administration tools
+BuildArch: noarch
+Requires:  qubes-mgmt-salt
+# doesn't work with old Admin API policy layout
+Conflicts: qubes-core-dom0 < 4.1.12
+
+%description admin-tools
+Tools to integrate dom0 and VM management into a single qubesctl tool.
+
+%prep
+%setup -q
+
+%install
+make install DESTDIR=%{buildroot} LIBDIR=%{_libdir} BINDIR=%{_bindir} SBINDIR=%{_sbindir} SYSCONFDIR=%{_sysconfdir} PYTHON=%{__python3}
+make install-dom0 DESTDIR=%{buildroot} PYTHON=%{__python3}
+rm -rf %{buildroot}/srv/formulas/.gitignore
+
+%files
+%defattr(-,root,root)
+%attr(766, root, root)
+%{_mandir}/man1/qubesctl.1*
+
+%files config
+%defattr(-,root,root)
+%config(noreplace) /etc/salt/minion.d/f_defaults.conf
+/etc/salt/minion.dist
+/etc/salt/minion.dom0.conf
+/etc/salt/minion.vm.conf
+/etc/salt/spm
+/etc/salt/spm.repos.d/local.repo
+
+%attr(750, root, root) %dir /srv/formulas
+
+%attr(750, root, root) %dir /srv/pillar
+%config(noreplace) /srv/pillar/top.sls
+/srv/pillar/top.sls.old
+
+%attr(750, root, root) %dir /srv/reactor
+/srv/reactor/import_keys
+/srv/reactor/sync_all.sls
+
+%attr(750, root, root) %dir /srv/salt
+%config(noreplace) /srv/salt/top.sls
+/srv/salt/top.jinja
+/srv/salt/top.sls.old
+
+%files admin-tools
+/usr/bin/qubesctl
+%dir %{python3_sitelib}/qubessalt-*egg-info
+%{python3_sitelib}/qubessalt-*egg-info/*
+%dir %{python3_sitelib}/qubessalt
+%{python3_sitelib}/qubessalt/__init__.py*
+%{python3_sitelib}/qubessalt/__pycache__/*
+
+
+%files shared-formulas
+%defattr(-,root,root)
+
+%changelog
+* Sun Dec 13 2026 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> - 4.2.4-2.u17r2revert
+- EXP-U17-REV2 test build of revert (a6168a49491b)
+

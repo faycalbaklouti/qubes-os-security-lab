@@ -1,0 +1,1 @@
+which xwininfo xdotool wmctrl xprop xte 2>&1 | head; vmstat 1 3 | tail -n 3

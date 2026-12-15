@@ -1,0 +1,272 @@
+1:  6873d571 = 1:  d5ecd3e8 tests: add qmemman significance and urgent balance tests
+2:  8b194aea ! 2:  556875ea qmemman: rate-limit surplus-only memory rebalances
+    @@ Metadata
+      ## Commit message ##
+         qmemman: rate-limit surplus-only memory rebalances
+     
+    -    do_balance() runs on every meminfo update while holding GLOBAL_LOCK and
+    -    recomputes targets for every qube proportionally to pref_mem(). When a
+    -    host has plenty of free RAM, small usage changes in one qube re-target
+    -    all running qubes several times per second (4.3 balances/s in the
+    +    do_balance() runs on every meminfo update while holding GLOBAL_LOCK.
+    +    When there is memory to spare, it rewrites the memory target of every
+    +    running qube each time, even if no target changes (4.3 balances/s in the
+         QubesOS/qubes-issues#11121 log).
+     
+    -    Change three things:
+    +    Run these surplus-only rebalances at most once every 5 seconds, from a
+    +    timer in qmemmand. Balances are not postponed when a qube is below
+    +    pref_mem(), Xen free or total memory is low, a new qube reports for the
+    +    first time, a qube below its maximum grew by more than 300 MiB since the
+    +    last balance, or a qube's new target exceeds its old maximum after a
+    +    maxmem raise. Judge significance by the net memory a balance moves to or
+    +    from Xen: balance() leaves some memory free on purpose, so the old
+    +    distance to XEN_FREE_MEM_LEFT never reached zero. Keep qmemman-avail-mem
+    +    current when a balance is skipped, postponed or aborted.
+     
+    -    - In is_balance_req_significant(), measure the net memory moved to or
+    -      from Xen instead of abs(xenfree - XEN_FREE_MEM_LEFT). Because
+    -      balance() intentionally leaves 0.1% of RAM free (plus any memory above
+    -      all domains' maxmem), the old distance never reached zero and shrank
+    -      the 150 MiB threshold on larger hosts.
+    -    - Limit surplus-only rebalances to at most once every 5 seconds
+    -      (MIN_SURPLUS_BALANCE_INTERVAL_S), scheduling a deferred timer in
+    -      qmemmand for postponed updates. Urgent balances still run immediately:
+    -      any qube below pref_mem(), low Xen free memory, insufficient total
+    -      memory, a new qube's first meminfo report, a qube below maxmem
+    -      growing by more than 300 MiB since the last balance, or a qube whose
+    -      maximum memory was raised (qvm-prefs maxmem on a running qube) when
+    -      its new target exceeds the old maximum.
+    -    - Keep qmemman-avail-mem updated when a balance is skipped, postponed,
+    -      or aborted, and wait for XSWatcher to add newly created domains before
+    -      running a deferred balance (QubesOS/qubes-issues#1389).
+    +    The timer waits until XSWatcher has added a newly started or restarted
+    +    qube (QubesOS/qubes-issues#1389), and also fires when a reboot
+    +    reservation expires, so unclaimed memory is still released on time.
+     
+         Related to QubesOS/qubes-issues#11121
+     
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+              self.all_phys_mem: int = 0
+     +        #: time.monotonic() of the last balance that set memory targets
+     +        self.last_balance_time: Optional[float] = None
+    -+        #: time.monotonic() when a postponed balance is due, or None
+    ++        #: time.monotonic() when a postponed balance (or the release of
+    ++        #: reserved memory) is due, or None
+     +        self.deferred_balance_time: Optional[float] = None
+     +        #: used memory of each domain at the last balance
+     +        self.last_balance_used: dict[str, int] = {}
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+          def init(self) -> None:
+              self.xc = xen.lowlevel.xc.xc()
+     @@ qubes/qmemman/systemstate.py: class SystemState:
+    -     def del_domain(self, domid) -> None:
+    -         self.log.debug("del_domain(domid={!r})".format(domid))
+    +             )
+    +             return
+              self.dom_dict.pop(domid)
+     +        self.last_balance_used.pop(domid, None)
+     +        self.last_balance_max.pop(domid, None)
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +            if not domain["dying"]
+     +        )
+      
+    +     def save_mem(self, domid) -> bool:
+    +         self.log.debug("save_mem(domid={!r})".format(domid))
+    +@@ qubes/qmemman/systemstate.py: class SystemState:
+    +                 dom.reserved = 0.0
+    +                 self.del_domain(dom.domid)
+    + 
+    ++    def reserved_mem_expiry(self) -> Optional[float]:
+    ++        """When the first memory reservation expires, or None."""
+    ++        return min(
+    ++            (
+    ++                dom.reserved + UNCLAIMED_EXPIRATION_S
+    ++                for dom in self.dom_dict.values()
+    ++                if dom.reserved
+    ++            ),
+    ++            default=None,
+    ++        )
+    ++
+    ++    def defer_balance(self, due: Optional[float]) -> None:
+    ++        """Make the deferred balance due at *due* at the latest."""
+    ++        if due is not None and (
+    ++            self.deferred_balance_time is None
+    ++            or due < self.deferred_balance_time
+    ++        ):
+    ++            self.deferred_balance_time = due
+    ++
+          def get_free_xen_mem(self) -> int:
+              xen_free = int(
+    +             self.xc.physinfo()["free_memory"] * 1024 * MEM_OVERHEAD_FACTOR
+     @@ qubes/qmemman/systemstate.py: class SystemState:
+              )
+              self.do_balance()
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     -    # small adjustments.
+     -    def is_balance_req_significant(self, memset_reqs, xenfree) -> bool:
+     -        self.log.debug(
+    --            "is_balance_req_significant(memset_reqs={}, xenfree={})".format(
+    +-            "is_balance_req_significant(memset_reqs={}, xenfree={:,})".format(
+     -                memset_reqs, xenfree
+     -            )
+     -        )
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +    # small adjustments.
+     +    def is_balance_req_significant(self, memset_reqs, xenfree) -> bool:
+     +        self.log.debug(
+    -+            "is_balance_req_significant(memset_reqs={}, xenfree={})".format(
+    ++            "is_balance_req_significant(memset_reqs={}, xenfree={:,})".format(
+     +                memset_reqs, xenfree
+     +            )
+     +        )
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +        )
+     +        if mem_dict["total_available_mem"] <= 0:
+     +            return False
+    -+        if self.deferred_balance_time is None:
+    -+            self.deferred_balance_time = due
+    ++        self.defer_balance(due)
+     +        self.log.debug("balance postponed by {:.1f}s".format(due - now))
+     +        return True
+     +
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +        )
+     +
+          def print_stats(self, xenfree, memset_reqs) -> None:
+    +         memset = dict(memset_reqs)
+              for domid, dom in self.dom_dict.items():
+    -             if dom.mem_used is not None:
+     @@ qubes/qmemman/systemstate.py: class SystemState:
+    +             return
+    + 
+    +         self.release_unclaimed_mem()
+    ++        # release the remaining reservations on time, even if nothing else
+    ++        # triggers a balance
+    ++        self.defer_balance(self.reserved_mem_expiry())
+    +         self.refresh_mem_actual()
+    +         self.clear_outdated_error_markers()
+    +         xenfree = self.get_free_xen_mem()
+              memset_reqs = qubes.qmemman.algo.balance(
+                  xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+              )
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +            self.update_avail_mem_file(xenfree)
+                  return
+     +        self.last_balance_time = time.monotonic()
+    -+        self.deferred_balance_time = None
+    ++        self.deferred_balance_time = self.reserved_mem_expiry()
+     +        self.last_balance_used = {
+     +            domid: dom.mem_used
+     +            for domid, dom in self.dom_dict.items()
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+                              - XEN_FREE_MEM_LEFT,
+                          )
+     +                    # distribute the rest later, even without meminfo updates
+    -+                    self.deferred_balance_time = (
+    ++                    self.defer_balance(
+     +                        time.monotonic() + MIN_SURPLUS_BALANCE_INTERVAL_S
+     +                    )
+     +                    self.refresh_mem_actual()
+    @@ qubes/tests/qmemman.py: class FakeXen:
+                      "dying": False,
+                      "mem_kb": mem // 1024,
+                  }
+    +@@ qubes/tests/qmemman.py: def converge(dom_dict, xen_free_mem):
+    +     return xen_free_mem
+    + 
+    + 
+    ++def keep_reserved(system_state, xen, domid, now):
+    ++    """Destroy a domain that asked to reboot, keeping its memory reserved
+    ++    the way SystemState.save_mem() does."""
+    ++    mem_size = xen.mem.pop(domid)
+    ++    dom = system_state.dom_dict[domid]
+    ++    dom.reserved = now
+    ++    dom.paused = dom.no_progress = True
+    ++    dom.mem_current = 0
+    ++    dom.mem_actual = dom.mem_max = dom.mem_used = dom.last_target = mem_size
+    ++
+    ++
+    + class TC_10_Qmemman_significance(qubes.tests.QubesTestCase):
+    +     def setUp(self):
+    +         super().setUp()
+     @@ qubes/tests/qmemman.py: class TC_10_Qmemman_significance(qubes.tests.QubesTestCase):
+                      last_target=mem_actual,
+                  )
+    @@ qubes/tests/qmemman.py: class TC_20_Qmemman_do_balance(qubes.tests.QubesTestCase
+                  self.system_state.dom_dict["3"].last_target, 1200 * MB
+              )
+     +
+    ++    def test_024_reservation_expiry_does_not_delay_postponed_balance(self):
+    ++        # a qube asked to reboot: its memory is released after a while
+    ++        keep_reserved(self.system_state, self.xen, "3", self.now)
+    ++        self.system_state.do_balance()
+    ++        expiry = self.now + systemstate.UNCLAIMED_EXPIRATION_S
+    ++        self.assertEqual(self.system_state.deferred_balance_time, expiry)
+    ++        # meanwhile a surplus balance runs, and the next one is postponed
+    ++        # until the end of the rate limit interval, not until the
+    ++        # reservation expires
+    ++        self.set_used("1", 500)
+    ++        self.system_state.do_balance()
+    ++        self.assertNotEqual(self.xen.target_writes, [])
+    ++        first_balance = self.now
+    ++        self.xen.target_writes.clear()
+    ++        self.now += 1
+    ++        self.set_used("1", 400)
+    ++        self.assertEqual(self.request(), (True, False))
+    ++        self.system_state.do_balance()
+    ++        self.assertEqual(self.xen.target_writes, [])
+    ++        due = first_balance + systemstate.MIN_SURPLUS_BALANCE_INTERVAL_S
+    ++        self.assertEqual(self.system_state.deferred_balance_time, due)
+    ++
+     +
+     +class TC_30_Qmemmand_deferred_balance(qubes.tests.QubesTestCase):
+     +    def setUp(self):
+    @@ qubes/tests/qmemman.py: class TC_20_Qmemman_do_balance(qubes.tests.QubesTestCase
+     +            (b"2:0", True, False),  # set_mem() for a preloaded disposable
+     +            (b"104857600", False, False),  # request_mem() failed
+     +            (b"104857600", True, True),  # memory to start a new domain
+    ++            (b"save 3", True, False),  # save_mem() for a qube that reboots
+    ++            (b"claim 3 104857600", False, False),  # claim_mem() failed
+    ++            (b"claim 3 104857600", True, True),  # memory to start it again
+     +        ):
+     +            qmemmand.force_refresh_domain_list = False
+     +            self.system_state.do_balloon.return_value = result
+     +            self.system_state.do_balloon_dom.return_value = result
+    ++            self.system_state.save_mem.return_value = result
+    ++            self.system_state.claim_mem.return_value = result
+     +            handler = qmemmand.QMemmanReqHandler.__new__(
+     +                qmemmand.QMemmanReqHandler
+     +            )
+    @@ qubes/tests/qmemman.py: class TC_20_Qmemman_do_balance(qubes.tests.QubesTestCase
+     +        self.assertFalse(qmemmand.force_refresh_domain_list)
+     +        self.run_timers(self.now + 30)
+     +        self.assertIn("1", [domid for domid, _ in self.xen.target_writes])
+    ++        self.assertEqual(self.timers, [])
+    ++
+    ++    def test_003_unclaimed_reserved_memory_released_on_time(self):
+    ++        # a qube asks to reboot, but is not started again
+    ++        keep_reserved(self.system_state, self.xen, "2", self.now)
+    ++        self.watcher.domain_list_changed()
+    ++        self.assertIn("2", self.system_state.dom_dict)
+    ++        self.xen.target_writes.clear()
+    ++        # with no meminfo update and no request, the reserved memory is
+    ++        # still released and given to the other qubes when it expires
+    ++        self.run_timers(self.now + systemstate.UNCLAIMED_EXPIRATION_S)
+    ++        self.assertNotIn("2", self.system_state.dom_dict)
+    ++        self.assertIn("1", [domid for domid, _ in self.xen.target_writes])
+     +        self.assertEqual(self.timers, [])
+     
+      ## qubes/tools/qmemmand.py ##
+    @@ qubes/tools/qmemmand.py: class QMemmanReqHandler(socketserver.BaseRequestHandler
+                      elif ":" in data_args[0]:
+                          resp = "FAIL"
+                          dom_memset = {
+    +@@ qubes/tools/qmemmand.py: class QMemmanReqHandler(socketserver.BaseRequestHandler):
+    +                             old_domid=data_args[1], mem_size=int(data_args[2])
+    +                         ):
+    +                             resp = "OK"
+    ++                            got_memory = True
+    +                 resp = str(resp + "\n").encode("ascii")
+    + 
+    +                 self.log.debug("resp={!r}".format(resp))

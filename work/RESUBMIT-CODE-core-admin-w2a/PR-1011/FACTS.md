@@ -1,0 +1,105 @@
+# Facts for the prose step: QubesOS/qubes-core-admin#1011 (revision)
+
+Written by Claude Fable 5.2 on 14 Dec 2026 from the final diff (commit 39d53465, tree 0b14d66f), the proof
+folder `proof-for-publish/QubesOS__qubes-core-admin__1011-revision/` and the live PR and issue
+(PR-1011/gh-recheck-1945/, read at 19:46 UTC; PR-1011/context/issue-11365-thread.md).
+
+Two texts are to be written:
+
+1. The PR description (qubes-description-quality D2), written again from this file.
+2. One short comment on QubesOS/qubes-issues#11365 (D5.2). It corrects what we wrote there on 11 Dec.
+
+The title changes with the commit subject: `Refuse to start a qube with an IP in use on its netvm [bug:low]`.
+The tag stays the issue's tag.
+
+Placement: V = visible, F = fold, P = stays in the proof folder, X = leave out.
+
+## Text 1, the PR description
+
+| # | Fact | Place |
+|---|---|---|
+| 1 | Symptom: when a qube starts with the IP address of a qube that already runs behind the same net qube, the running qube gets the new qube's firewall rules. In the test a running qube's `drop` became the clone's `accept`. | V, first. Sentence 1 names no file, function or property. |
+| 2 | Who and when: someone who clones a qube with a manually set IP and starts the clone while the original runs. `qvm-clone` copies the IP. Automatic addresses are unique, so qubes without a manually set IP are not affected. | V, one sentence |
+| 3 | Cause: the net qube keeps each qube's firewall rules under its IP address, so the second qube's rules are written over the first qube's. | V, one sentence |
+| 4 | The change: qubesd refuses to start a qube while another qube on the same net qube, not halted, has one of its addresses (IPv4 or IPv6). The error is "Another running qube on <net qube> has the same IP address". | V, one sentence |
+| 5 | Why this design: marmarek wrote on the issue that the same IP on several qubes "should be okay, as long as they are not running at the same time", and that a clone is a copy. So halted qubes may still share an address and `qvm-clone` still copies it. The refusal is a `domain-pre-start` handler like the other start refusals here, so a refused start changes nothing. | V, one or two sentences. Quote marmarek only if it fits in a clause; the link is the issue. |
+| 6 | Behaviour change beyond the reported case: a disposable template with a manually set IP gives that IP to its disposables, so a second disposable is refused while the first one runs. | V, one clause (D2.3) |
+| 7 | Verification: on bare-metal Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53 rebuilt as an RPM with the commit. Signed package: the clone starts, the rule for the address in the firewall qube becomes the clone's `accept`, and the clone's ping gets a reply. With the commit: the start is refused and the rule stays `drop`. Signed package again: as in the first run. | V, two sentences, with the one proof link |
+| 8 | Still works with the commit: the clone starts once the original is halted; a clone with an automatic IP runs beside the original; the same manually set IP behind another net qube runs at the same time; a refused start leaves the qube's volume revisions as they were. | V, one sentence |
+| 9 | The unit test fails on main, passes with the commit and fails again after a revert. CI's test and lint commands give the same result on main and on the branch, with one test more. | V, one clause; details F |
+| 10 | The one case a reviewer would assume was tested but wasn't: a build of main was not run live. qubesd from main uses a libvirt constant that Qubes OS 4.3.2 doesn't have. On main the change is covered by the unit test and CI's commands. | V, one sentence |
+| 11 | Limit: the commit checks a start. Two qubes that start at the same moment can both pass. In the 4.3.53 run that happened for two qubes started together and for two preloaded disposables. | V, one sentence. It is the limitation that can change the merge decision. |
+| 12 | Limit, from reading the code and not run: on main `start()` marks a qube as starting before the event fires, so of two qubes that libvirt already knows, the second is refused. Two qubes that were never started can still both pass. | X in the body unless a maintainer asks. Do not state it as tested. |
+| 13 | Not checked by the commit and not tested: a change of `netvm` or `ip` on a qube that already runs. | V only inside the limit sentence of fact 11 if it fits in a clause ("a start, not a later change of `netvm` or `ip`"). |
+| 14 | 4.3: the commit applies to release4.3 without conflict, and the tested package is 4.3.53. | V, one clause |
+| 15 | The one example: step 2 of the run, before and after. From `logs/run-stock.log` the lines `$ qvm-start work-clone`, `qvm-start exit code: 0`, the QubesDB line with `action=accept` and `from work-clone: ping 10.137.0.16: reply`. From `logs/run-patched.log` the lines `$ qvm-start work-clone`, `Error: Another running qube on test-fw has the same IP address`, `qvm-start exit code: 1` and the QubesDB line with `action=drop`. | V, one code block |
+| 16 | The three arms, the unit test and CI's commands in full: `traces.md` of the proof folder, five folds. | F |
+| 17 | Package comparison (625 paths, two source files, one man page and 250 compiled files differ), checksums, `rpm -V` output, the setup log. | P |
+| 18 | On 4.3.53 the refused disposable stayed behind as a halted qube until the test removed it. | P. It is how 4.3 treats any disposable whose start failed. |
+| 19 | The options that were not taken, the council rounds, how the commit shrank from 1093 added lines to 47, the earlier session with the flawed test. | X (D2.9: current state only) |
+
+### Limits the text must respect
+
+- "Refused" and "starts" are the observed results on the 4.3.53 package. Nothing was observed on a build of main.
+- Do not write that two qubes can no longer run with the same IP. Starts at the same moment are not caught.
+- Do not write that `netvm`, `default_netvm` or `ip` changes are refused. The old head did that; this commit
+  does not.
+- `rpm -V qubes-core-dom0` printed one line, a mode difference on /var/run/qubes, before the first swap and after
+  the last. Do not write "clean".
+- In the body and its folds the qubes have role names: `work`, `work-clone`, `test-fw`, `test-net`, `test-dvm`,
+  `pair-a`, `pair-b`. The rebuilt package has the release tag `pr1011`. The proof README lists every replaced
+  name. The folds in `traces.md` already have no host name, boot id or internal path.
+- Use "net qube", "firewall qube", "manually set IP" and "disposable template" (the project's terms; unman
+  objected to "static IP" on the issue). The commit message says "netvm" as the repository's log does.
+
+### Trailer lines, in this order
+
+```
+Fixes QubesOS/qubes-issues#11365
+Models used: finding by <model of the 10 Dec finding, from that lane's record>, verification by Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by <the model of the prose step>.
+Written with AI assistance.
+```
+
+Models, from this lane's records: the commit and its message, the unit and CI runs and the live run are by Claude
+Fable 5.2 (transcripts on aws2; the Gemini turns of 16:09 to 16:19 UTC wrote nothing that is used). The reviews
+are the council rounds: round 1 by GPT 6.3 Astra and Gemini 4 Carbon, rounds 2 to 4 by GPT 6.3 Astra, Gemini 4
+Neon and Claude Opus 5.5. This lane has no record of the model that found the issue on 10 Dec or wrote the
+commit this revision replaces (a64b06fa, which names a tool). After the push that commit is no longer on the
+branch.
+
+## Text 2, the comment on QubesOS/qubes-issues#11365
+
+Why it is owed: on 11 Dec at 12:57 UTC we wrote there that #1011 also runs its check on `netvm`,
+`default_netvm` and `ip` changes, and that moving a running qube to a net qube where a running qube has its IP
+is rejected. unman answered that comment, so it can't be edited. With this revision those sentences are no
+longer true.
+
+Facts for the comment, in this order, two or three sentences:
+
+1. #1011 is now one check when a qube starts: qubesd refuses the start while another running qube on the same
+   net qube has its IP address.
+2. It no longer checks a change of `netvm`, `default_netvm` or `ip` on a running qube, so what we wrote above
+   about those no longer holds.
+3. Halted qubes may still share an address and `qvm-clone` still copies it, as marmarek described.
+
+Tone: plain, no apology paragraph, no recap of the thread. It ends
+`Written with AI assistance (<steps and models>).` It gets its own council round and `style-check --kind reply`.
+
+Post it after the push, on the issue, as one comment. Nothing is posted on the PR: nobody has commented there.
+
+## References
+
+- PR: https://github.com/QubesOS/qubes-core-admin/pull/1011, head to replace
+  a64b06faa969526518283c7f308504b3cb766ddb, branch `fix/refuse-running-duplicate-ip`.
+- Issue: https://github.com/QubesOS/qubes-issues/issues/11365. marmarek's two comments of 11 Dec (12:50 and 13:04
+  UTC) and unman's of 12:59 UTC are in PR-1011/context/issue-11365-thread.md.
+- Proof: `<PROOF_URL>` = the permalink of `README.md` in the proof folder once the judge has published it as
+  `proofs/QubesOS__qubes-core-admin__1011-revision/`. The page now linked from the PR body describes the old
+  head.
+- Where the repository refuses starts: https://github.com/QubesOS/qubes-core-admin/blob/a9419362/qubes/ext/backup_restore.py#L33-L40
+  and https://github.com/QubesOS/qubes-core-admin/blob/a9419362/qubes/vm/mix/dvmtemplate.py#L124-L142.
+
+## The live body
+
+The body now on the PR describes the 1093-line head: live interface tracking, the refused property changes, the
+clone change. Write the description again from this file (D2.9). Nobody has quoted the old text.

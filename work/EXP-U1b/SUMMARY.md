@@ -1,0 +1,21 @@
+# EXP-U1b: Pre-Signature Parsers, `qvm-template-postprocess`, `qubes-vm-update`, and UpdateVM Scripts (Qubes OS 4.3.2)
+
+This lane completes the unaudited parts of Territory 1 listed at the end of `EXP-U1/covered-clean.md`. No memory-safety bug or signature bypass was found in `qubes-rpm-oxide` (`rpmcanon`), `librpm` 4.20.1, or `rpm-sequoia` 1.7.0 under source review and 40,000 ASAN/UBSAN executions. Three defense-in-depth and availability bugs were confirmed in `qvm-template` / `qvm-template-postprocess` and `qubes-vm-update`, each with a minimal fix and passing upstream test suite.
+
+Nothing was posted publicly or on Matrix.
+
+## Ranked Findings
+
+| ID | Severity | Component | Boundary Crossed | Config | Evidence Tier | Verification Result |
+|---|---|---|---|---|---|---|
+| `EXP-U1b-01` | Medium (defense-in-depth) | `qubes-core-admin-client` 4.3.36 (`qvm_template.py`, `qvm_template_postprocess.py`) | Template RPM archive -> `dom0` filesystem & TemplateVM `root` volume | Opt-in (`qubes-templates-community` or `--nogpgcheck`), or default keyring + `H08-01` if a template key signs a crafted RPM | Live R4.3.2 `dom0` read-only check + shipped tools (`rpmbuild`, `rpm2archive`, `tar`, `truncate`) in Fedora 41 container | Pre-fix: symlinked `root.img.part.00` truncates 2048 B canary to 512 B and symlinked `root.img` imports canary file into VM `root` stream; post-fix: rejected, `134/134` `pytest` pass |
+| `EXP-U1b-02` | Low (DoS / `/tmp` leak) | `qubes-core-dom0-linux` 4.3.26 (`vmupdate/qube_connection.py`, `process_result.py`, `log_config.py`) | Updated target VM -> `dom0` RAM, `/var/log/qubes/`, and `/tmp` | Default (`qubes-vm-update`) | Live R4.3.2 `dom0` read-only check + shipped `vmupdate` in Fedora 41 container | Pre-fix: leaks `/tmp/tmp*` archive dir, reads unbounded guest log/stdout, leaves guest `update-agent.log` `0664`; post-fix: 0 leaks, capped at 1 MiB, guest log `0600`, `24/24` `pytest` pass |
+| `EXP-U1b-03` | Low (DoS) | `qubes-core-admin-client` 4.3.36 (`qvm_template.py`) | Compromised UpdateVM -> `dom0` disk space (`qubes.TemplateDownload` -> `rpmcanon`) | Default (`qvm-template download/install/upgrade`) | Live R4.3.2 `dom0` read-only check + shipped `qvm_template` in Fedora 41 container | Pre-fix: accepts negative/100 TiB `dlsize` and consumes full stream before EOF check; post-fix: aborts immediately on overshoot or low disk space, `134/134` `pytest` pass |
+
+## Clean Surfaces Audited (Details in `covered-clean.md`)
+
+- `librpm` 4.20.1 (`rpmVerifySignatures`, `rpmReadPackageFile`, `hdrblobRead`, `hdrblobInit`, `hdrblobVerifyRegion`, `hdrblobVerifyInfo`, `hdrblobImport`, `rpmvsVerify`) + `rpm-sequoia` 1.7.0 (`_pgpPrtParams2`, `_pgpVerifySignature2`, decompression disabled in `Cargo.toml`): built with `-DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DWITH_SEQUOIA=ON` on Fedora 41 and exercised across boundary header/trailer offsets (`-32..-1`, `0`, `INT32_MIN`, `INT32_MAX`) and 40,000 mutated RPM/OpenPGP inputs with 0 ASAN or UBSAN errors.
+- `qubes-rpm-oxide` 0.2.9 (`openpgp-parser`, `rpm-crypto`, `rpm-parser`, `rpm-writer`, `rpmcanon`): full line-by-line audit of pre-signature parsing and parser differentials against `librpm` + `rpm-sequoia`, plus all 59 workspace tests and `rpmcanon --allow-old-pkgs` run with `LD_PRELOAD` against ASAN/UBSAN `librpm` (0 new issues beyond existing advisories 35 and 50).
+- `admin.vm.volume.ImportWithSize` (`/etc/qubes-rpc/admin.vm.volume.ImportWithSize`, `qubes/api/internal.py`): enforces exact byte count in both directions (`bytes_copied != size` and 1-byte extra-read check) before committing imported volume data.
+- `qubes.repos.{List,Enable,Disable}` (`qubes-core-dom0-linux` 4.3.26): denied to all VMs by default policy; exact dictionary lookup on `base.repos[reponame]` only toggles `enabled` to `'0'` or `'1'` on existing repo IDs.
+- UpdateVM-side scripts (`qubes-download-dom0-updates.sh`, `qubes-download-dom0-updates-init.sh`, `qubes-download-dom0-updates-finish.sh`, `qvm-template-repo-query`, `tinyproxy-updates.conf`, `qubes-updates-proxy-forwarder`) and `qubes-mgmt-salt-dom0-update` 4.3.5 (`_modules/qubes_dom0_update.py`, `update/*.sls`): no command injection, argument injection, or proxy/signature bypass across trust boundaries.

@@ -1,0 +1,28 @@
+commit 323a8efc729b146ee3261b18ab358bf29a030250
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+
+backup: don't chown dom0 home before backup
+
+Every backup that included dom0 first ran "sudo chown -R <user> <home>"
+on dom0's home directory, even when only the backup summary was
+requested (admin.backup.Info). It came from the time when qvm-backup
+ran as the dom0 user and its tar couldn't read root-owned files, like a
+.bash_history written under "sudo bash" (QubesOS/qubes-issues#492).
+Now qubesd runs that tar as root, so it reads those files itself, and
+restore already gives the restored files to the dom0 user.
+
+The chown changed the owner of root-owned files in dom0's home as a
+side effect, even when the backup then failed. It also failed on an
+immutable file, even one with the right owner. That CalledProcessError
+isn't a QubesException, so the client only got an empty response,
+which the backup GUI shows as "insufficient permissions".
+
+The new integration tests back up and restore dom0 home with a
+root-owned file and with an immutable file, and check that the
+originals are left as they were and the restored copies belong to the
+user.
+
+Fixes QubesOS/qubes-issues#8867
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+

@@ -1,0 +1,143 @@
+From 9ae8b9594b5f3692612a48b257ff294c44485f6c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:08:23 +0000
+Subject: [PATCH] remount-secure: fix level 1, --check default, and cmdline
+ BASH_REMATCH clobber
+
+Fix three parse_options() regressions on main:
+- level_to_mount_options() never set parsed=true, so "remount-secure 1"
+  fell through to /proc/cmdline parsing and failed with a syntax error
+  (or hit the BASH_REMATCH crash below).
+- --check set parsed=true prematurely, making the level-3 default
+  fallback unreachable dead code so bare "remount-secure --check"
+  audited level 1 instead of level 3.
+- The second =~ check validating BASH_REMATCH[3] overwrote BASH_REMATCH,
+  causing level_to_mount_options "${BASH_REMATCH[3]}" to abort under
+  set -u ("BASH_REMATCH[3]: unbound variable") whenever
+  remountsecure=0|1|2|3 was passed on /proc/cmdline.
+
+Save BASH_REMATCH[3] into a local variable before matching it, set
+parsed=true inside level_to_mount_options(), drop the premature
+parsed=true from --check, and resolve defaults before logging options.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/remount-secure#security-misc-shared | 56 ++++++++++-----------
+ 1 file changed, 27 insertions(+), 29 deletions(-)
+
+diff --git a/usr/bin/remount-secure#security-misc-shared b/usr/bin/remount-secure#security-misc-shared
+index 7070310..e0498ba 100755
+--- a/usr/bin/remount-secure#security-misc-shared
++++ b/usr/bin/remount-secure#security-misc-shared
+@@ -97,15 +97,18 @@ level_to_mount_options() {
+          ;;
+       1)
+          "${output_command[@]}" "INFO: level 1/3 (low)"
++         parsed='true'
+          ;;
+       2)
+          "${output_command[@]}" "INFO: level 2/3 (medium)"
+          most_noexec_maybe=",noexec"
++         parsed='true'
+          ;;
+       3)
+          "${output_command[@]}" "INFO: level 3/3 (high)"
+          most_noexec_maybe=",noexec"
+          home_noexec_maybe=",noexec"
++         parsed='true'
+          ;;
+       *)
+          "${output_command[@]}" "ERROR: Unrecognized level '${1}'!"
+@@ -128,7 +131,6 @@ parse_options() {
+            --check)
+                "${output_command[@]}" "INFO: --check (audit only)"
+                option_check=true
+-               parsed=true
+                shift
+                ;;
+            --force)
+@@ -156,28 +158,11 @@ parse_options() {
+    [[ -v home_noexec_maybe ]] || home_noexec_maybe=""
+    [[ -v most_noexec_maybe ]] || most_noexec_maybe=""
+ 
+-   "${output_command[@]}" "INFO: using nosuid,nodev: yes"
+-
+-   if [ "${home_noexec_maybe}" = "" ]; then
+-      "${output_command[@]}" "INFO: using noexec for all: no"
+-   else
+-      "${output_command[@]}" "INFO: using noexec for all: yes"
+-      return 0
+-   fi
+-
+-   if [ "${most_noexec_maybe}" = "" ]; then
+-      "${output_command[@]}" "INFO: using noexec for most: no"
+-   else
+-      "${output_command[@]}" "INFO: using noexec for most (not all): yes"
+-      return 0
+-   fi
+-
+    if [ "${parsed}" = 'false' ]; then
+       if [ "${option_check}" = 'true' ]; then
+          level_to_mount_options 3
+-         parsed='true'
+       else
+-         local cmdline
++         local cmdline cmdline_level
+          cmdline=''
+          if [ -r /proc/cmdline ]; then
+             read -r cmdline < /proc/cmdline || true
+@@ -185,28 +170,41 @@ parse_options() {
+             cmdline="$(tr '\0' ' ' < /proc/1/cmdline)" || true
+          fi
+          if [[ "${cmdline}" =~ (^| )"remountsecure"(=([^ ]*)?)?($| ) ]]; then
+-            if [ -n "${BASH_REMATCH[3]:-}" ] \
+-               && [[ "${BASH_REMATCH[3]}" =~ ^(0|1|2|3)$ ]]; then
+-               level_to_mount_options "${BASH_REMATCH[3]}"
++            cmdline_level="${BASH_REMATCH[3]:-}"
++            if [ -n "${cmdline_level}" ] \
++               && [[ "${cmdline_level}" =~ ^(0|1|2|3)$ ]]; then
++               level_to_mount_options "${cmdline_level}"
+             else
+                level_to_mount_options 3
+             fi
+-            parsed='true'
+          fi
+       fi
+    fi
+ 
+-   if [ "${parsed}" = "true" ]; then
+-      return 0
+-   fi
+-
+-   "${output_command[@]}" "ERROR: syntax error. use either:
++   if [ "${parsed}" != "true" ]; then
++      "${output_command[@]}" "ERROR: syntax error. use either:
+ $0 0
+ $0 1
+ $0 2
+ $0 3"
++      exit 1
++   fi
++
++   "${output_command[@]}" "INFO: using nosuid,nodev: yes"
++
++   if [ "${home_noexec_maybe}" = "" ]; then
++      "${output_command[@]}" "INFO: using noexec for all: no"
++   else
++      "${output_command[@]}" "INFO: using noexec for all: yes"
++      return 0
++   fi
+ 
+-   exit 1
++   if [ "${most_noexec_maybe}" = "" ]; then
++      "${output_command[@]}" "INFO: using noexec for most: no"
++   else
++      "${output_command[@]}" "INFO: using noexec for most (not all): yes"
++      return 0
++   fi
+ }
+ 
+ preparation() {
+-- 
+2.43.0
+

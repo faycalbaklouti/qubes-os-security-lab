@@ -1,0 +1,22 @@
+qmemman: rate-limit surplus-only memory rebalances
+
+do_balance() runs on every meminfo update while holding GLOBAL_LOCK.
+When there is memory to spare, it rewrites the memory target of every
+running qube each time, even if no target changes (4.3 balances/s in the
+QubesOS/qubes-issues#11121 log).
+
+Run these surplus-only rebalances at most once every 5 seconds, from a
+timer in qmemmand. Balances are not postponed when a qube is below
+pref_mem(), Xen free or total memory is low, a new qube reports for the
+first time, a qube below its maximum grew by more than 300 MiB since the
+last balance, or a qube's new target exceeds its old maximum after a
+maxmem raise. Judge significance by the net memory a balance moves to or
+from Xen: balance() leaves some memory free on purpose, so the old
+distance to XEN_FREE_MEM_LEFT never reached zero. Keep qmemman-avail-mem
+current when a balance is skipped, postponed or aborted.
+
+The timer waits until XSWatcher has added a newly started or restarted
+qube (QubesOS/qubes-issues#1389), and also fires when a reboot
+reservation expires, so unclaimed memory is still released on time.
+
+Related to QubesOS/qubes-issues#11121

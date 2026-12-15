@@ -1,0 +1,341 @@
+==========================================
+PR: QubesOS/qubes-core-admin-linux#251
+Title: dracut: honour repeated rd.qubes.hide_pci options
+Head: f2ca1b27a3ac0fc81cef2266375e9ea35d37e54f Repo: faycalbaklouti/qubes-core-admin-linux Ref: fix/pciback-repeated-hide-pci Base: main
+CI: status=pending checks=[]
+  File: dracut/modules.d/90qubes-pciback/qubes-pciback.sh +4/-1
+--- BODY ---
+With `rd.qubes.hide_pci=` given more than once, `qubes-pciback.sh` used only the last occurrence, so devices from the earlier ones stayed bound to dom0 drivers. It now collects all occurrences with `getargs` (one value per line). A bare option without a value is still ignored.
+
+Behaviour change to be aware of: values in earlier occurrences were ignored until now. They are now used, so an invalid one makes the script `die`, as a single invalid option already does.
+
+Tested in initramfs images built by dracut 103 (Fedora 41, as in dom0) and dracut 107 with this module, running the `cmdline` hook against a fake `/sys/bus/pci`. Of 11 command lines, 6 behave as expected before and 11 after. A single comma-separated list, no option, a bare option and `rd.qubes.dom0_usb` are unchanged. `bash -n` passes and shellcheck reports nothing new.
+
+R4.3 is affected; the commit cherry-picks cleanly onto release4.3. It merges cleanly with #233 and #166, which touch other parts of the same file.
+
+Fixes QubesOS/qubes-issues#11359
+
+Written with AI assistance.
+
+==========================================
+PR: QubesOS/qubes-builder-archlinux#83
+Title: arch-chroot-lite: keep pacman master key out of the image
+Head: 620536335c04cfd69aab21931c25321031aadbee Repo: faycalbaklouti/qubes-builder-archlinux Ref: fix/pacman-master-key-ramfs Base: main
+CI: status=success checks=[]
+  File: prepare-chroot-base +5/-0
+  File: template_archlinux/00_prepare.sh +3/-0
+  File: template_archlinux/04_install_qubes.sh +9/-3
+  File: template_archlinux/09_cleanup.sh +62/-0
+  File: template_archlinux/arch-chroot-lite +10/-3
+--- BODY ---
+Fixes the Arch Linux template build writing the pacman master secret key into the published template image.
+
+Since `f077e5e`, `arch-chroot-lite` called `setup_volatile_secret_key_dir` without passing the chroot path, so the ramfs mounted on the build host instead of inside the chroot and `pacman-key --init` saved the master key onto the image disk.
+
+### Change
+
+- Pass `"$1"` to `setup_volatile_secret_key_dir` in `arch-chroot-lite`, fail closed if `$1` is empty, and enforce `chmod 0000` on pre-existing `private-keys-v1.d` directories before `chattr -R +i`.
+- Initialize and sign the Qubes repository key within a single `arch-chroot-lite` call in `04_install_qubes.sh`, and set `mode=000` on the fallback `/etc/fstab` `ramfs` entry to match `arch-chroot-lite`.
+- Clear `chattr +i` on `BOOTSTRAP_DIR`'s key directory in `prepare-chroot-base`'s exit trap and before `rm -rf` in `template_archlinux/00_prepare.sh`.
+- Scrub ephemeral `openpgp-revocs.d/*.rev`, backup rings, `random_seed`, and stale sockets in `template_archlinux/09_cleanup.sh`, and fail closed if `README` is missing, mode is not `0000`, `+i` is missing, or any secret key, `.rev` file, or non-empty `secring.gpg` remains on disk.
+
+### Verification
+
+- Verified with full R4.3 template builds, cached rebuilds, bootstrap refreshes, cache cleanup on ext4, `shellcheck`, and `09_cleanup.sh` pass/fail checks: 0 secret keys and 0 `.rev` files on disk, `private-keys-v1.d` mode `0000` with `+i`, Qubes key at `[ full ]` trust, and both Arch and Qubes packages verify.
+
+Companion PR for existing installed templates: QubesOS/qubes-core-agent-linux#712.
+
+Related to QubesOS/qubes-issues#11350
+
+Written with AI assistance.
+==========================================
+PR: QubesOS/qubes-core-admin-linux#253
+Title: dom0: raise default xen_gntalloc limit to 65536 pages
+Head: 6b501059a2687d66108091469b658ff1cdeec568 Repo: faycalbaklouti/qubes-core-admin-linux Ref: fix/dom0-xen-gntalloc-limit Base: main
+CI: status=pending checks=[]
+  File: rpm_spec/core-dom0-linux.spec.in +12/-0
+  File: system-config/00-qubes-xen-gntalloc.conf +4/-0
+  File: system-config/50-qubes-xen-gntalloc.rules +4/-0
+  File: vmupdate/tests/test_dom0_gntalloc.py +130/-0
+--- BODY ---
+`dom0` loads `xen_gntalloc` at Linux's 1024-page (4 MiB) default, whereas VMs and stubdomains already raise it. Each `dom0` `qrexec-client` server uses 33 pages and each running qube's `qubesdb-daemon` uses 3, so the pool holds about 31 concurrent dom0-to-qube calls, fewer with many qubes running. A clock qube that stalls `qubes.GetDate` calls (QubesOS/qubes-issues#11373) fills it, after which new qubes and new dom0-to-qube calls fail. 65536 pages (256 MiB) leaves room for about 2,000 such calls and still keeps a bound.
+
+There are three pieces because dom0 loads `xen-gntalloc` from the initramfs:
+
+- `/usr/lib/modprobe.d/00-qubes-xen-gntalloc.conf` (`limit=65536`, sorting before `/etc/modprobe.d/` admin overrides) applies once the initramfs is rebuilt.
+- Until then, a udev rule raises the limit on the module `add` event that boot coldplug replays after switch-root, but only while it is still 1024. An admin override of exactly 1024 is raised too.
+- `%post` raises it right away on a Xen `dom0`.
+
+Tested with `./run-tests.sh` (`48/48`), `kmod`/`modprobe -c`, `udevadm verify`, `pylint 10.00/10` and `mypy`. The udev rule was also run in a Qubes 4.3.2 dom0 (systemd 256.17): with the rule file installed, `udevadm trigger --action=add /sys/module/xen_gntalloc` raised the limit from 1024 to 65536, left a custom 2048 unchanged, and a `change` event did nothing. The package was not built or installed, and no reboot was done.
+
+Related to QubesOS/qubes-issues#11373
+
+Written with AI assistance.
+==========================================
+PR: QubesOS/qubes-vmm-xen#226
+Title: Fix domctl lock leak in sequential domid patch
+Head: efc337f0f399a4e03fb4512f8fa8554d9cdbcef3 Repo: faycalbaklouti/qubes-vmm-xen Ref: fix/domctl-createdomain-lock-leak Base: release4.3
+CI: status=failure checks=[]
+  File: 1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch +15/-12
+--- BODY ---
+On R4.3, patch 1011's `XEN_DOMCTL_createdomain` code returned from `do_domctl()` with `domctl_lock` held on its three error paths. After the domain IDs run out (or after a request with an explicit domain ID), every later locked domctl hung. This sets `ret` and uses `break`, so the normal unlock path runs. The change is only in the 1011 patch file.
+
+Tested in a nested Xen (QEMU/KVM, minimal PV dom0, a probe calling the hypercalls) built from the signed 4.19.6 tarball with every release4.3 patch, before and after:
+
+| Case | Before | After |
+|---|---|---|
+| 32,752nd create (`-ENOMEM`), then a locked domctl | never returns (20 s timeout) | returns `-ENOMEM` again |
+| Explicit domain ID (`-EINVAL`), then create + destroy | never returns | both succeed |
+
+All 80 patches apply with `-F0` and the hypervisor builds with the R4.3 `config` (no new warnings). This PR targets release4.3 only: on main the logic is in `domid_alloc()`, and `do_domctl()` handles its failure with a normal `break`.
+
+Fixes QubesOS/qubes-issues#11354
+
+Written with AI assistance.
+
+==========================================
+PR: BawdyAnarchist/quBSD#14
+Title: Fix jail-to-host eval injection and stuck xephyr-xclip keys
+Head: 86d7cc8bd59dddbb33c7958554bbb4e20e4f5ba1 Repo: faycalbaklouti/quBSD Ref: fix/host-eval-and-xephyr-clipboard Base: main
+CI: status=pending checks=[]
+  File: c_code/xephyr-xclip.c +2/-2
+  File: usr/local/lib/qubsd/ops.sh +2/-2
+  File: usr/local/lib/qubsd/query.sh +3/-0
+  File: usr/local/libexec/qubsd/exec.created +1/-2
+  File: usr/local/libexec/qubsd/exec.poststart +16/-10
+  File: usr/local/libexec/qubsd/qb-cmd +116/-39
+--- BODY ---
+Fixes the cross-boundary isolation bugs reported in #13 on top of `f433e66` (preserving `append _CMDS` / `execute_commands` / `QB_DRY_RUN` / `TRY`):
+
+- Validates `$CELL`, `$_USER`, `$_SHELL`, `$_COMPAT`, `$_DPI`, `$_socket`, and `$_REDIRECT` with whole-string POSIX `case` checks (blocking multiline smuggling across line-by-line `eval` and `master.passwd.local`), single-quotes `$_CMD`, `$_xresources`, and `daemon -t` titles, and passes `/compat` commands via positional parameters.
+- Rejects symlinks on jail `.Xresources` and parent dirs and passes `-nocpp` to `xrdb`. The jail's file is read with `jexec -l -U "$_USER" ... cat` and piped to `xrdb`, because the jail controls how long `life_await_xephyr_launch` waits and could swap the file for a symlink to a host file before host-root `xrdb` opened it.
+- Rejects unsafe/multiline `/compat/*` names in `exec.poststart`, removes `resolvconf.conf` symlinks inside `chroot` in `exec.created`, mounts VM zvols `nosuid,noexec` in `ops.sh`, and fixes `XI_RawKeyRelease` leaving `ctrl_dn`/`shift_dn` stuck in `c_code/xephyr-xclip.c`.
+
+Tested with `/bin/sh -n` and `bash --posix -n` (`5/5`), Clang ASan/UBSan (`4/4`), shell security suite (`8/8`), and functional `qb-cmd` `DRY_RUN`/`TRY` tests (`3/3`). The `.Xresources` change was tested on Linux with Xvfb, running the real `compose_xresources_modifications` with `jexec` stubbed by `chroot`: a symlink swapped in after the check no longer loads the host file, and normal jail and host `.Xresources` still load. Not booted on FreeBSD.
+
+Fixes #13
+
+Written with AI assistance.
+
+==========================================
+PR: Gizooyx/qubes-os-helper#2
+Title: Harden tar extraction and Salt formula name validation
+Head: ddc2c72b49029fa0d15bf046dc3d1365103b48a4 Repo: faycalbaklouti/qubes-os-helper Ref: fix/harden-tar-copy-and-formula-names Base: main
+CI: status=pending checks=[]
+  File: qubes_helper/core.py +8/-4
+--- BODY ---
+Fixes #1 in +8/-4 lines in `qubes_helper/core.py`:
+
+- Allow-list only regular files and directories (`^[-d]`) in the tar listing (blocking symlinks, hardlinks, device nodes, and FIFOs, and eliminating the early-pipe-break bypass).
+- Pass `--no-same-owner --no-same-permissions --no-wildcards --no-unquote -C <dest> -- <remote_name>` to GNU `tar` and reject empty/dot/slash `remote_name` values.
+- Quote `{qube}` with `_shquote()` and restrict `detect_formulas()` to `^[A-Za-z0-9][A-Za-z0-9_-]*$` so an untrusted qube cannot advertise `_grains` / `_modules` / `top.sls`.
+
+Tested with `pytest`: `119/119` upstream tests + `22/22` security tests pass (mocked `qvm-run`; not run live on `dom0`).
+
+Fixes #1
+
+Written with AI assistance.
+
+==========================================
+PR: QubesOS/qubes-builder-gentoo#15
+Title: prepare-chroot-base: use HTTPS and parse gpg --decrypt
+Head: bc829d15c2337dc838289715a96f9b8d879fad13 Repo: faycalbaklouti/qubes-builder-gentoo Ref: fix/gentoo-digests-gpg-decrypt Base: main
+CI: status=failure checks=[]
+  File: Makefile.gentoo +1/-1
+  File: prepare-chroot-base +12/-4
+--- BODY ---
+`prepare-chroot-base` fetches stage3 over plain `http://`, runs `gpg --verify "$STAGE_FILE.DIGESTS"`, and then parses the raw `.DIGESTS` file with `awk`, allowing unsigned appended `# SHA512 HASH` lines to pass verification.
+
+Use `https://` and parse only the verified output written by `gpg --output ... --decrypt`.
+
+Tested against a real Gentoo-signed file with an appended unsigned hash line (rejected post-fix) and against a real current Gentoo stage3 `.DIGESTS` (accepted).
+
+Fixes QubesOS/qubes-issues#11386
+
+Written with AI assistance.
+
+==========================================
+PR: QubesOS/qubes-builder-rpm#161
+Title: [low priority] template_rpm: use HTTPS, repo_gpgcheck=1, new Chrome key
+Head: 5c45ce33b283b5ef3911347a61134eb0aaed1bbd Repo: faycalbaklouti/qubes-builder-rpm Ref: fix/google-chrome-https-and-key Base: main
+CI: status=pending checks=[]
+  File: template_rpm/3rd_party_software/google-linux_signing_key.pub +71/-33
+  File: template_rpm/add_3rd_party_software.sh +3/-2
+--- BODY ---
+`template_rpm/add_3rd_party_software.sh` writes `google-chrome.repo` with plain `http://`, `repo_gpgcheck=0`, and a retired 2007 1024-bit DSA key lacking Google's current RSA-4096 subkeys.
+
+Switch the repo URL to `https://`, enable `repo_gpgcheck=1`, and update `google-linux_signing_key.pub` to Google's current published signing key.
+
+Tested in a Fedora 44 container (`dnf install google-chrome-stable` passes with `repo_gpgcheck=1`) and `bash -n`.
+
+Fixes QubesOS/qubes-issues#11385
+
+Written with AI assistance.
+
+==========================================
+PR: QubesOS/qubes-builderv2#272
+Title: [low priority] sign_rpm: validate filenames in update-rpmbuildinfo
+Head: 5577325734ef9b618207d218a3224f7bf8f7345b Repo: faycalbaklouti/qubes-builderv2 Ref: fix/rpmbuildinfo-validate-filenames Base: main
+CI: status=success checks=['codecov/patch:success', 'codecov/project:success']
+  File: qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo +16/-0
+--- BODY ---
+`update-rpmbuildinfo` hashes `$dir/$name` without rejecting path separators or `..`, letting a build container reference files outside the build directory on the signing host (hardening fix; preserves re-signing of already-signed files).
+
+Validate filename components in `update-rpmbuildinfo`.
+
+This also turns a listed file that wasn't copied out of the build into a signing error. Before, the script signed a buildinfo that silently dropped that file from `Signed-Checksums-Sha256` and exited 0.
+
+Tested against `qubes-builderv2` unit tests (`116` pass, same `1` env failure as baseline) and re-signing tests. Not tested with live `reprepro`.
+
+Fixes QubesOS/qubes-issues#11390
+
+Written with AI assistance.
+==========================================
+PR: QubesOS/qubes-builderv2#273
+Title: installer: verify RPM signatures on downloaded templates
+Head: 988b6b6a5ebef0d3127759fd134e6ab34536e525 Repo: faycalbaklouti/qubes-builderv2 Ref: fix/installer-verify-template-rpm-signatures Base: main
+CI: status=success checks=['codecov/patch:success', 'codecov/project:success']
+  File: qubesbuilder/plugins/installer/Makefile +3/-1
+--- BODY ---
+Verify RPM OpenPGP signatures on template RPMs downloaded in `iso-templates-cache` so an unsigned or non-Qubes-signed template cannot enter a signed Qubes OS ISO.
+
+`dnf download` ignores `gpgcheck=1`, and no later step verifies template RPMs before first-boot runs `qvm-template install --nogpgcheck`. Importing keys from disabled `[fedora]`/`[fedora-updates]` repos would also let a Fedora-signed non-template RPM pass `rpmkeys`.
+
+| Case (Fedora 41 `rpm-4.20.1` & Fedora 44 `rpm-6.0.2`) | Before | After |
+|---|---|---|
+| Unsigned RPM (valid SHA256 digest) | Accepted | Rejected |
+| Tampered payload / attacker key / Fedora-key spoof | Accepted | Rejected |
+| Real Qubes 4.3 ITL (RSA-4096) & Community (Ed25519) templates | Accepted | Accepted |
+
+Trade-offs: a private ISO build that takes templates from an unsigned repository now fails at this step. Keys are not tied to a repository, so any key imported from the remaining repo files (including the Qubes dom0 repo) is accepted for any template. The filter skips keys only by the section names `[fedora]` and `[fedora-updates]`, the names `DNF_OPTS_TEMPLATES` disables; a kickstart naming its Fedora updates repo `[updates]` (which `LORAX_OPTS` also disables) would have that key imported.
+
+Tested against the real `Makefile` targets and `ksparser` in Fedora 41 and Fedora 44 containers. Full ISO build and install were not run.
+
+Fixes QubesOS/qubes-issues#11391
+
+Written with AI assistance.
+==========================================
+PR: QubesOS/qubes-core-agent-linux#712
+Title: archlinux: remediate leaked pacman master key on upgrade
+Head: ba4c3a6ed88c3fb2728e885ad72536b93f34971c Repo: faycalbaklouti/qubes-core-agent-linux Ref: fix/arch-pacman-keyring-remediation Base: main
+CI: status=pending checks=['codecov/patch:success', 'codecov/project:success']
+  File: archlinux/PKGBUILD.in +5/-1
+  File: archlinux/PKGBUILD.install +6/-0
+  File: archlinux/PKGBUILD.qubes-fix-pacman-keyring +719/-0
+  File: archlinux/PKGBUILD.qubes-pacman-keyring-wipe.hook +10/-0
+--- BODY ---
+Removes and rotates leaked pacman master secret keys on existing Arch templates when `qubes-vm-core` upgrades, so mutually untrusting AppVMs sharing a template root volume never share a secret key (#6242).
+
+Published R4.2, R4.3, and devel Arch templates built since `qubes-builder-archlinux` `f077e5e` shipped the pacman master secret key on disk under `/etc/pacman.d/gnupg/private-keys-v1.d`. Rebuilding new images (QubesOS/qubes-builder-archlinux#83) does not fix existing TemplateVMs, clones, or StandaloneVMs.
+
+### Change
+
+- Ship `/usr/lib/qubes/fix-pacman-keyring` and a `PostTransaction` hook (`99-qubes-pacman-keyring-wipe.hook`) in `qubes-vm-core`, run from `update_qubesconfig()`, and set `mode=000` in `fstab.qubes`.
+- Ensure `/etc/fstab` mounts `private-keys-v1.d` as `ramfs` (`mode=000`), covering StandaloneVMs without `dmroot` and upgrading legacy `tmpfs` entries and mounts.
+- Detect compromised keys from disk keygrips (via a private bind mount) and all 8 published R4.2/R4.3/devel fingerprints, including custom `GPGDir` and `use-keyboxd` setups. Refuse rotation unless `ramfs` is mounted so unprivileged chroots do not lose disk evidence.
+- Delete only compromised keys, rotate in `ramfs`, repopulate keyrings (with per-keyring fallback), re-lsign preserved non-revoked release/custom keys, scrub `.rev` files and lock disk (`0000` + `+i`), and wipe the ephemeral key from `ramfs` after the transaction. Clean templates take a fast no-op path.
+
+### Verification
+
+- Tested across 14 scenarios in Arch containers on ext4 (`chattr +i`, `ramfs` `mode=000`, `pacman 7.1.0`) across all 8 published template RPMs: AppVM A/B isolation, same-transaction keyring updates, custom keys/repos/`GPGDir`/`gpg.conf`/`pacman.conf`/`use-keyboxd`/fstab, unprivileged recovery, idempotency (~83 ms), and `shellcheck`. Not tested in a live Qubes TemplateVM boot.
+- Applies cleanly to `release4.3` and `release4.2`. Overlaps on `archlinux/PKGBUILD.*` with `#681`, `#689`, `#703`, and `#708`; I can rebase if any merge first.
+
+Related to QubesOS/qubes-issues#11350
+
+Written with AI assistance.
+==========================================
+PR: QubesOS/qubes-gentoo#41
+Title: qubes.eclass: verify requested tag directly and fix netvm
+Head: 6a364048b87bbfa6507e81a3e6fbaf01d225f85c Repo: faycalbaklouti/qubes-gentoo Ref: fix/qubes-eclass-tag-verify-and-netvm Base: release4.2
+CI: status=success checks=[]
+  File: app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0 +26/-17
+  File: eclass/qubes.eclass +25/-12
+--- BODY ---
+`eclass/qubes.eclass` verifies `git tag --points-at="$1"` instead of tag `"$1"` itself, allowing an unsigned tag pointing at an older commit with a signed tag to pass (rollback). Also decouple `install-netvm` / `nftables` from `USE="network-manager"` in `.qubes-core-agent-linux.ebuild.0`.
+
+Note: this modifies the `.ebuild.0` template; maintainers will need to regenerate PGP-signed ebuild Manifests if updating shipped ebuilds.
+
+Tested in container with real GPG-signed Git tags (rollback fails post-fix, valid signed tag passes).
+
+Fixes QubesOS/qubes-issues#11387
+
+Written with AI assistance.
+
+==========================================
+PR: QubesOS/rust-vmm#1
+Title: vm-memory: fix lazy Xen grant pointer, slice, and array UB
+Head: 14af3454e61b36c5cc2005a609ba8d685ebde7d6 Repo: faycalbaklouti/rust-vmm Ref: fix/vm-memory-lazy-xen-grant-safety Base: os-handle
+CI: status=success checks=[]
+  File: vm-memory/src/guest_memory.rs +1/-0
+  File: vm-memory/src/mmap/mod.rs +8/-7
+  File: vm-memory/src/mmap/xen.rs +205/-1
+  File: vm-memory/src/volatile_memory.rs +123/-38
+--- BODY ---
+Fixes five memory-safety bugs in `MmapXenFlags::GRANT | NO_ADVANCE_MAP`: null-pointer `inbounds` GEP UB, unguarded slice/atomic dereferences, `VolatileArrayRef` byte-length mismatch, overlapping dual-VMA copy corruption, zero-length `mmap(0)` panic, and `get_host_address` placeholder leakage.
+
+Tested with `cargo fmt --check`, `cargo clippy --all-targets --all-features` (0 new warnings), `143+36` `--all-features`, `123+36` Xen tests, `54+4` `virtio-queue`, and `7/7` nightly Miri Tree Borrows. Xen ioctls were mocked.
+
+Related to rust-vmm/rust-vmm#221
+
+Written with AI assistance.
+
+==========================================
+PR: Rudd-O/ansible-qubes#23
+Title: Validate stderr_len, decode_exception stream, and frame size
+Head: 885091cfa311911c50495996700857290f4f0194 Repo: faycalbaklouti/ansible-qubes Ref: fix/stderr-len-and-frame-bounds Base: master
+CI: status=pending checks=[]
+  File: bin/bombshell-client +16/-0
+  File: connection_plugins/qubes.py +19/-10
+--- BODY ---
+Fixes the three protocol bounds bugs reported in #22: checks `stderr_len` instead of checking `stdout_len` twice in `connection_plugins/qubes.py`, passes `stdout` (not write-only `stdin`) with a cap to `decode_exception`, and bounds `!I` frames in `bombshell-client`.
+
+Tested with `3/3` security tests, `16/16` upstream tests, and byte-identical 5 MiB file transfers / 10 MiB Bombshell output.
+
+Fixes #22
+
+Written with AI assistance.
+
+==========================================
+PR: arkenoi/qubes-dispvm-fetch#2
+Title: [low priority] Restrict --file/--sha256 receive() to requested member
+Head: 76afb7860b98b67553ed4c795ea07cd170785c23 Repo: faycalbaklouti/qubes-dispvm-fetch Ref: fix/single-file-tar-extraction Base: main
+CI: status=pending checks=[]
+  File: qubes-dispvm-fetch +6/-2
+--- BODY ---
+Fixes #1: restricts `--file` / `--sha256` extraction in `receive()` to the single requested member while keeping multi-file `--git` clones working.
+
+Tested with `39/39` bypass checks, `25/25` `hostile.sh`, and a real `curl`/`tar` fetch.
+
+Fixes #1
+
+Written with AI assistance.
+
+==========================================
+PR: freedomofpress/securedrop-workstation#2071
+Title: [low priority] copy_pub_key_to_usb: check /media/ before shlex.quote
+Head: 9f77268572f429ade6700db11b90accdf7d8682e Repo: faycalbaklouti/securedrop-workstation Ref: fix/usb-mount-path-with-spaces Base: main
+CI: status=pending checks=['local-tests (Qubes 4.3, 41, 3.13):success', 'lint (Qubes 4.3, 41, 3.13):success', 'build-rpm (Qubes 4.3, 41, 3.13):success', 'dependency-review:success']
+  File: files/securedrop-submission-key.py +6/-4
+--- BODY ---
+Fixes #2070
+
+`securedrop-submission-key` refused USB folders whose path contains a space, such as `/media/user/USB DISK`. It checked the `/media/` prefix after `shlex.quote()`, which adds a leading `'` to such paths. The check now runs on the unquoted path; the shell commands still get the quoted one.
+
+Two smaller fixes in the same function:
+
+- The folder path from `qubes.SelectDirectory` is decoded as UTF-8 instead of ASCII. With `ascii` and `errors="ignore"`, non-ASCII characters were dropped, so a label like `CLÉ` became `/media/user/CL` and the copy went to the wrong path.
+- A successful unmount printed "Failed to unmount drive". It now prints "USB drive unmounted".
+
+## Test plan
+
+- `ruff check` and `ruff format --check` pass, and CI (lint, local-tests, build-rpm) is green.
+- Ran the real `copy_pub_key_to_usb` before and after the change with a stub qube that runs the generated commands in `/bin/sh`. Labels with a space, an apostrophe, shell characters such as `$` and `;` or non-ASCII characters were refused before and export to the right folder after. A path outside `/media` and an existing key without `--overwrite` are still refused.
+- Not tested with a real vault qube, folder picker, USB drive or `udisksctl`. No unit test added.
+
+## Checklist
+
+This change accounts for:
+- [x] any necessary RPM packaging updates (no files added or removed)
+- [x] any required documentation (none needed)
+
+Written with AI assistance.

@@ -1,0 +1,1 @@
+I read this as a prose review task - I will read the council prompt and all referenced artifacts, inspect the draft against the required skills and evidence, and produce a review-only verdict containing only the sections requested by the prompt. I'll stop when the review is complete and verified against all evidence and rules.

@@ -1,0 +1,44 @@
+Two small, independent VT-d fixes.
+
+Patch 1 makes clear_fault_bits() clear all fault recording registers.
+Today it stops after the first one, so on an IOMMU with several of
+them, F bits left in the others (and with them PPF) stay set after the
+IOMMU is enabled or resumed.
+
+Patch 2 stops for_each_rmrr_device() from reading one element past the
+end of the RMRR device scope array at the end of every walk. The value
+is never used, so this is a correctness fix only.
+
+I don't know of a security impact for either.
+
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO. If the changes look right, please take them over
+under your own name. The patches and this analysis were prepared with
+an AI coding assistant.
+
+Tested on staging fd1959f8f6f5 (x86_64, gcc 13.3), Xen booted under
+QEMU q35 with an emulated intel-iommu (intremap=on) inside KVM.
+
+Patch 1: QEMU's VT-d model has a single fault recording register, so
+for this test QEMU was built with four (DMAR_FRCD_REG_NR = 4) and sets
+F in FRCD[0..2] and PPF at reset. QEMU's trace of the register state
+when Xen writes FSTS at the end of clear_fault_bits():
+
+  stock:   FRCD[0..3].F=[0,1,1,0] FSTS=0x2 (PPF=1)
+  patched: FRCD[0..3].F=[0,0,0,0] FSTS=0x0 (PPF=0)
+
+Patch 2: the extra read isn't visible in Xen, because xmalloc rounds
+the small array up. The macro was checked in a userspace build with
+AddressSanitizer and a one-entry scope: the stock macro reports
+"heap-buffer-overflow ... READ of size 2", the patched one walks the
+entry and stops. Xen with "rmrr=0xf0=00:02.0" registers the RMRR with
+both versions ("Adding RMRR for 1 device ([0]: 0x10) range [f0-f0]").
+
+Regression: Xen with both patches (debug and release), booted with
+"iommu=force,verbose rmrr=0xf0=00:02.0", brings up a Linux dom0 with
+DMA and interrupt remapping enabled, runs an HVM guest (XTF selftest
+passes) and logs no IOMMU faults, same as stock.
+
+Not tested: real VT-d hardware.
+
+Logs, the QEMU change and the test code: <PROOF_URL>

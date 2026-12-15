@@ -1,0 +1,23 @@
+qubes-input-proxy: pass the device argument and handle keyboard+mouse devices
+
+qubes-input-sender.openrc never runs input-proxy-arg, so the sender
+calls qubes.InputMouse (or Keyboard/Tablet) without the device
+argument. dom0 policies scoped to one device, such as
+"qubes.InputMouse +3-1234-5678-1 sys-usb dom0 allow", never match.
+A device that is both keyboard and mouse is also only offered as
+qubes.InputMouse, so its keys never reach dom0.
+
+Map the service suffix to the RPC name with a case statement, accept
+only event* device names, run input-proxy-arg and append its argument,
+and for keyboard+mouse devices try qubes.InputKeyboard first and fall
+back to qubes.InputMouse, as the upstream systemd units do. The
+trigger patch is updated to start qubes-input-sender.keyboard-mouse.*.
+
+Tested end to end on Qubes OS 4.3.2 with the alpine325 template and
+virtual uinput devices; dom0 qrexec log:
+
+  before: qubes.InputMouse: e2e-m-ain -> dom0  (mouse)
+          qubes.InputMouse: e2e-m-ain -> dom0  (keyboard+mouse)
+  after:  qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0
+          qubes.InputKeyboard+3-1234-5678-1: e2e-m-ain -> dom0
+          qubes.InputMouse+3-1234-5678-1: e2e-m-ain -> dom0

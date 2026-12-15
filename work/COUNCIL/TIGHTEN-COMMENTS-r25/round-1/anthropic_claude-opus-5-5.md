@@ -1,0 +1,13 @@
+BLOCKING:
+- "Nobody outside dom0 can trigger this: someone in dom0 has to attach the stale entry." | RULES.md says "The rewrite adds no claim, promise or request that the posted comment doesn't make." This sentence is new, and PLAN.md admits that. Being on the linked page doesn't make it allowed here. It also overstates the limit. In Qubes 4.3, a GuiVM or a management qube that the qrexec policy allows to call `admin.vm.device.block.Attach` can attach a dom0 block device, so "nobody outside dom0" holds only for the default setup. That is the kind of precision gap QSB wording avoids ("limits as precise as the impact", SECURITY-WRITING.md §4). Marek would pick at it on a thread that isn't even ours. | Delete the sentence. If the council wants a limit visible, first put a correct one on the proof page, for example "Attaching the stale entry needs dom0, or a qube that policy allows to attach dom0 devices." Then put it through a new round as an added claim.
+
+NON-BLOCKING:
+- "so the stale `dom0:loopN` entry now stands for its private volume" (W7: "its" could mean the entry or the qube) | "so the stale `dom0:loopN` entry now stands for that qube's private volume"
+- "Without the commit, the next qube that starts takes the freed loop number" (T7: this only happens with file-based pools, and the record says LVM is "Not covered") | "Without the commit, on Btrfs the next qube that starts takes the freed loop number". Or move "Btrfs" out of the setup sentence into this one.
+- "it has to run `udevadm settle` after the detach" (W4/T7: the record calls the udev race only "the likely reason", and "has to" states it as fact) | "...pass with this commit once `test_003_list_loop_detached` runs `udevadm settle` after the detach."
+- "As written, that test failed with every build, fixed or not." (W9/T7: "every build" points to five builds the reader never sees) | "As written, that test fails with and without this commit."
+- Closing line: I am one of the critics it names (Claude Opus 5.5). The judge must check that the other two critics named, GPT 6.3 Astra and Gemini 4 Neon, actually answered this round, and correct the line if not (RULES.md). | Check it against the council record before the edit.
+
+CHOICE: Option B. The test result helps crass and Marek on a draft (marmarta asked for testing on a real Qubes OS machine, qubes-desktop-linux-manager#366), and the inline comment needs this body as its test basis. Option C drops both. Option A keeps the 40-word first sentence that marmarek's "it's really hard to read" (qubes-core-vchan-xen#48) argues against. Take B without the added limit sentence.
+
+VERDICT: blocks submission

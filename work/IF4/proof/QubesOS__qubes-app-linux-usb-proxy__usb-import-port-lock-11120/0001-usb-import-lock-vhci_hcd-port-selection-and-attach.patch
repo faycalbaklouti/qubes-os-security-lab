@@ -1,0 +1,108 @@
+From 98e68d75d0d23095fd358c3d8e566dce2f115425 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:19:59 +0000
+Subject: [PATCH] usb-import: lock vhci_hcd port selection and attach
+
+When two or more USB devices are attached concurrently (for example
+multiple auto-attach devices on qube startup), concurrent usb-import
+processes can read the same free port from vhci_hcd/status before
+writing to vhci_hcd/attach, causing all but one write to fail with
+EBUSY ('Device or resource busy').
+
+Serialize find_port and attach with flock on usb-import.lock in the
+statefile directory, closing the lock file descriptor before waiting
+for attachment and detachment.
+
+Fixes QubesOS/qubes-issues#11120
+---
+ qubesusbproxy/tests.py | 51 ++++++++++++++++++++++++++++++++++++++++++
+ src/usb-import         |  7 ++++--
+ 2 files changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/qubesusbproxy/tests.py b/qubesusbproxy/tests.py
+index 89b5473..e0c85dd 100644
+--- a/qubesusbproxy/tests.py
++++ b/qubesusbproxy/tests.py
+@@ -337,6 +337,57 @@ class TC_20_USBProxy_core3(qubes.tests.extra.ExtraTestCase):
+ 
+         self.assertEqual(usb_dev.attachment, self.frontend)
+ 
++    @unittest.skipIf(LEGACY, "new feature")
++    def test_012_assign_multiple(self):
++        reload_two_gadgets = ";".join(
++            [
++                "set -e",
++                "echo > /sys/kernel/config/usb_gadget/test_g1/UDC",
++                "rmmod dummy_hcd",
++                "modprobe dummy_hcd num=2",
++                "echo dummy_udc.0 > /sys/kernel/config/usb_gadget/test_g1/UDC",
++                "cd /sys/kernel/config/usb_gadget",
++                "mkdir test_g2 && cd test_g2",
++                "echo 0x1235 > idProduct",
++                "echo 0x1234 > idVendor",
++                "mkdir strings/0x409",
++                "echo 9876543210 > strings/0x409/serialnumber",
++                "echo Qubes > strings/0x409/manufacturer",
++                "echo Second device > strings/0x409/product",
++                "mkdir configs/c.1",
++                "mkdir functions/mass_storage.ms1",
++                "truncate -s 64M /var/tmp/test-file2",
++                "echo /var/tmp/test-file2 > functions/mass_storage.ms1/lun.0/file",
++                "ln -s functions/mass_storage.ms1 configs/c.1",
++                "echo dummy_udc.1 > UDC",
++                "sleep 2; udevadm settle",
++            ]
++        )
++        if self.backend.run(reload_two_gadgets, user="root", wait=True) != 0:
++            self.skipTest("dummy_hcd num=2 not supported")
++        idents = [dev.port_id for dev in self.backend.devices["usb"]]
++        self.assertGreaterEqual(len(idents), 2)
++        for ident in idents:
++            assign(
++                self,
++                self.frontend.devices["usb"],
++                make_assignment(self.backend, ident, auto_attach=True),
++            )
++        try:
++            self.frontend.start()
++        except qubesusbproxy.core3ext.USBProxyNotInstalled as e:
++            self.skipTest(str(e))
++        for pid in ("1234", "1235"):
++            self.assertEqual(
++                self.frontend.run(f"lsusb -d 1234:{pid}", wait=True),
++                0,
++                f"Device 1234:{pid} connection failed",
++            )
++        for ident in idents:
++            self.assertEqual(
++                self.backend.devices["usb"][ident].attachment, self.frontend
++            )
++
+     def test_020_attach(self):
+         self.frontend.start()
+         usb_dev = self.backend.devices["usb"][self.usbdev_ident]
+diff --git a/src/usb-import b/src/usb-import
+index ce78a26..190114f 100755
+--- a/src/usb-import
++++ b/src/usb-import
+@@ -159,12 +159,15 @@ if [ "$speed" -ge 5 ]; then
+ else
+     hub_type="hs"
+ fi
+-port=$(find_port $hub_type)
+-
+ # Request that both IN and OUT be handled on a single (stdin) socket
+ kill -USR1 "$QREXEC_AGENT_PID" || exit 1
+ 
++lockfile="$(dirname -- "$statefile")/usb-import.lock"
++exec 9>"$lockfile"
++flock 9 || exit 1
++port=$(find_port "$hub_type")
+ attach "$port" "$devid" "$speed" || exit 1
++exec 9>&-
+ 
+ echo "$port" >"$statefile"
+ 
+-- 
+2.43.0
+

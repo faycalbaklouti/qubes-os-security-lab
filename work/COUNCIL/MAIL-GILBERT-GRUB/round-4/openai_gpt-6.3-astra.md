@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W4, T7: “They didn't.” asserts non-delivery. The [archive check](../inputs/CONTEXT-mike.md#L10-L13) establishes absence from the archive, not what happened to the original messages. | Replace with “I can't find them in the archive either.” Keep the sending date and the moderator's approval date. Don't infer that the original series was held or rejected.
+- Threading and audience: a private answer alone leaves the public thread incomplete. [Mike's archived headers](../inputs/CONTEXT-mike.md#L52-L54) and [PRS §5](../inputs/prose/PRS.md#5-replies-and-revisions-by-pr-authors) support answering in place. | Keep Mike as recipient, the list on Cc, the existing subject, the complete References chain and the single quoted observation. Omit the private correspondence, greeting and unrelated recipients.
+- T1–T3, S7: direct patch links add length but let readers retrieve either patch without searching the proof folder. The base revision identifies where to apply them. [DOCS §§1–3](../inputs/prose/DOCS.md#1-where-a-change-goes) supports linking rather than repeating material. | Keep both patch subjects, the base revision and the separate boot-log link. Leave test details, sign-off history, severity and internal decisions out. No folds or inline patches.
+- Publication: the [three URL substitutions](../inputs/CONTEXT-mike.md#L20-L24) are an explicit publishing step. | Use the same published commit for all three links. Retain the planned anonymous HTTP checks and `git am` check against `3f18b9a4954a`. Those checks remain pending.
+- T4–T5: the closing decision resolves whether readers should expect another series. [GRUB's CONTRIBUTING excerpt](../inputs/CONTEXT-mike.md#L14-L16) establishes the submission channel. | Keep the merge-request explanation and unconditional decision against resending. Don't invite requests for another posting or promise a merge request.
+- Disclosure: the single 149-character line exceeds the mail brief's wrapping convention. The [round-three response](../inputs/RESPONSES-round-3.md#non-blocking) documents why the checker needs it intact. | Accept the exception. Keep all four reviewers and the writer in the disclosure, limited to this reply. The exact draft passed `style-check --kind mail --repo gnu/grub` with zero failures and zero warnings.
+- The supplied prose studies describe Qubes contributors, not GRUB maintainers. | Treat them as editorial guidance. Only the supplied GRUB contribution policy establishes a project-specific preference here.
+
+CHOICE: Send one short public reply alongside the separate private reply. The public thread lacks the patches its boot results describe. Direct links fill that gap without resubmitting code through a channel GRUB no longer uses for contributions.
+
+VERDICT: ready after the non-blocking changes

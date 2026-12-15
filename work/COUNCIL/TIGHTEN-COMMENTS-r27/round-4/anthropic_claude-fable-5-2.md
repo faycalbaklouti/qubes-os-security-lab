@@ -1,0 +1,20 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- "I attached a partitioned image whose path matches `*/appvms/*/*.img*` with `losetup -P`." (S2, W9): the instrument sits after the relative clause, so it reads as "matches ... with `losetup -P`". "Attached" is also the review body's word for giving a device to a qube ("attaching the stale `dom0:loopN`"). The round-3 sentence had neither problem. | "I set up a loop device with `losetup -P` for a partitioned image whose path matches `*/appvms/*/*.img*`."
+- "`qvm-block` then showed its partition" (W9): the same event is "lists" in the second paragraph and "listed" on the proof page. | "`qvm-block` then listed its partition while the whole device stayed hidden."
+- RESPONSES-round-3 says the marker-file sentence was written anew. It is the round-3 sentence with "With the suggestion," in front, and "would need a change to the helper in qubes-linux-utils" matches GPT's round-1 line word for word. | Correct the record, or rewrite those two clauses if the lane holds to its own standard. Gemini's round-3 answer gave no replacement wording, so no Gemini text is in the comment.
+- Disclosure line, S6 WARN: keep it as one sentence. Marek asked for "just a sentence saying it was used, preferably with info what was done with AI and what manually" (https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338). The names match the round files: GPT 6.3 Astra, Gemini 4 Neon and Opus 5.5 in rounds 1 and 2, Fable 5.2 in rounds 3 and 4. | Write the WARN's sentence in the lane note. Correct the line and rerun if a round-4 critic's answer is missing or invalid.
+- Live thread: the API was rate-limited again. The public PR page, fetched during this round, shows the posted comment unchanged with no reply under it. | The judge's re-read before the edit stays mandatory.
+- Suggestion block: no change. It is byte-identical to original.md and to the posted copy in thread.md.
+- Facts: no change. Each is on record.md (Result table last row, case D4, "What follows from this", "Not covered"). "Still" in the test sentence holds, because the unchanged draft also passes 9 of 9. "With the suggestion, ... still lists" now reads against the draft, not the official package.
+- Finding first, on the lines, with the suggestion: no change. It reports a regression that lists part of a qube's image, and marmarek gave a "Strong NACK" to making qube disks easier to attach (https://github.com/QubesOS/qubes-core-admin-linux/pull/243). Ben wants answers in the review thread (https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+- One sentence per changed token: no change. The two tokens are hard to spot in a nine-line suggestion, and each sentence gives the reason, not the diff.
+- Marker-file case and "I haven't tested one.": no change. marmarek names the remaining limit himself: "It's not perfect - there is still a window where another apt-get instance can start" (https://github.com/QubesOS/qubes-core-admin-linux/pull/174). One-sentence test notes are the norm: "Untested but hopefully obviously correct" (https://github.com/QubesOS/qubes-core-admin-linux/pull/207).
+- Trade-off, the test sentence repeats "dom0 list tests of QubesOS/qubes-core-admin#805" from the review body: keep it. Without the qualifier the sentence claims more than was run when it is read alone in the Files view (T7).
+- Trade-off, six short sentences against the posted dense ones: maintainers would take the split text. Marek on our earlier review: "it's really hard to read" (https://github.com/QubesOS/qubes-core-vchan-xen/pull/48).
+- Other D0 checks pass: the point is first, the run is in past tense with `I`, the inferred fix has "would", and no sentence has more than two code identifiers. "That's because" links to the previous main clause (W7), and there is one parenthetical and no dashes.
+
+CHOICE: n/a for the artifact, which offers no options. Of the plan's options, B. Option A keeps the dense sentences. Option C hides the one case the suggestion leaves open, which the draft's author needs before applying it.
+
+VERDICT: ready after the non-blocking changes

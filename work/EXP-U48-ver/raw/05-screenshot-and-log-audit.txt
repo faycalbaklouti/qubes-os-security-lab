@@ -1,0 +1,29 @@
+=== Visual inspection of EXP-U48 framebuffer screenshots & raw log cross-check (2026-12-14) ===
+
+Screenshots visually inspected via image read from aws:/srv/qubes-lab/runs/completion-20261212/EXP-U48/work/evid/heads/:
+1. 039-tamper-initramfs-plus-trigger.png (EXP-U48-04):
+   - Confirmed non-blank QEMU fbwhiptail error dialog: "ERROR: Boot Hash Mismatch" -> "The following files failed the verification process AFTER package updates ran: ./initramfs-6.18.64-1.qubes.fc41.x86_64.img" -> "This is likely due to package triggers indracut." -> "You will need to update your checksums for all files in /boot." (compromise warning omitted).
+   - Matches EXP-U48/work/evid/heads/serial-no-trace.log lines 13113-13123.
+
+2. 043-tamper-second-disk-default-boot.png (EXP-U48-06):
+   - Confirmed non-blank QEMU fbwhiptail error dialog: "ERROR: Missing File!" -> "One of the files containing integrity information for /boot is missing! ... Otherwise this could indicate a compromise and you should select No to return to the main menu. Would you like to create the missing files now?" with button "Yes" highlighted by default and "No" unhighlighted.
+
+3. 050-resign-after-pin.png (EXP-U48-07):
+   - Confirmed non-blank QEMU fbwhiptail error dialog redrawing "ERROR: Boot Hash Mismatch" with the 7 stale files (./grub2/grubenv, ./grub2/grub.cfg, and 5 new 6.18.66-2 files).
+   - Matches EXP-U48/work/evid/heads/serial-no-trace.log lines 22069-22092: kexec-sign-config.sh signing succeeded at 322.537s, moved staged files to /boot at 322.612s, check_config /boot verified kexec.sig at 322.671s, and verify_global_hashes immediately redrew the stale dialog at 322.743s.
+
+4. 053-resign-confirm-new-entry.png (EXP-U48-05):
+   - Confirmed non-blank QEMU console capture at confirm_menu_option (kexec-select-boot.sh:287-293): prints Board adds/removes and "Final kernel cmdline: placeholder root=/dev/mapper/qubes_dom0-root ..." and prompt "Boot (Y), make default (d), edit (e), back to menu (b) [Y/d/e/b]:"; Xen binary and Xen cmdline (field 3) are never displayed.
+   - Matches EXP-U48/work/evid/dom0-logs/dom0-after-kernel-update-resign.txt (kernel 6.18.66-2.qubes.fc41.x86_64, xl info xen_commandline contains smt=on, systemd-cryptsetup unlocked LUKS via /secret.key).
+
+5. 058-tamper-replay-old-boot.png (covered-clean.md Tamper Case 9):
+   - Confirmed non-blank QEMU console capture: "OK Boot file checksums verified against signed boot hashes" -> verify_rollback_counter -> "Counter file /tmp/counter-1e825c3 read successfully." -> "!!! ERROR: Invalid TPM counter state. Please reset TPM through the Heads menu: Options -> TPM/TOTP/HOTP Options -> Reset the TPM !!!".
+   - Matches EXP-U48/work/evid/heads/serial-no-trace.log lines 28474-28481.
+
+6. 067-cpio-recovery-shell-lock_chip.png (EXP-U48-09):
+   - Confirmed non-blank QEMU recovery shell capture: sha256sum prints "b23f7cd8dad014025dd2ff9faff07da32ac939f5c3c5e232dd7b1d29f2ada1f5  /bin/lock_chip.sh", file content is "#!/bin/bash / echo EXP-U48: lock_chip.sh replaced by the ISO initrd, SPI flash left unlocked" (91 bytes), and /tmp/tmp.djhChF is already removed.
+   - Matches EXP-U48/work/evid/heads/serial-no-trace.log lines 29521-29635 (also confirming PCR 4 was extended and TOTP failed on returning from USB boot).
+
+Other EXP-U48 logs audited verbatim:
+- EXP-U48/work/m5/matrix-run4.log lines 17-306: shipped R4.3.2 accepted G and rejected F1/F2/F3; upstream main (with fix_check_updatevm=True) accepted F1 against both test CA and real /etc/pki/fwupd and wrote /boot/updates/0.2.9/firmware.rom (sha256=1eb56a2b...).
+- EXP-U48/work/evid/dom0-logs/aem-01-install.txt, aem-03-boot1.txt, aem-04-seal.txt, and work/evid/aem/serial-clean.log lines 3961-4007: verified tboot 1.11.2 SMX/SINIT errors, PCR 13 extension, absent reason in journalctl under plymouth, and manual fail-closed PCR 17-19 rejection.

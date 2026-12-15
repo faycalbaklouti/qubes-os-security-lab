@@ -1,0 +1,14 @@
+# Judgement: v4l2loopback/v4l2loopback, "Clamp bytesused of queued output buffers to the buffer length"
+
+Live re-check (12 Dec): default branch `main`, HEAD `10231486c47a` (3 Dec 2026), the same base. Open PRs #656 (OUTPUT DQBUF queue management), #680 (DQBUF memory=0), #683 (open/close vs CTL_REMOVE race), #684 (RHEL file handles) and #665 (dma-buf). None of them touch `bytesused` in `vidioc_qbuf()`, so no duplicate and no textual conflict with the one-line hunk. Search for bytesused/usercopy: only the closed #543 (fixed-size path). No CONTRIBUTING, PR template or AI policy. `.github/ISSUE_TEMPLATE` covers issues only. SECURITY.md asks for confidential reports on git.iem.at, and the PR answers that in one sentence. Status: READY.
+
+Started from the second lane's rewrite on AWS (which added the ffmpeg/`tests/` regression), then:
+- Went back to the first lane's plainer first two paragraphs ("most distro kernels", not "standard distro kernels").
+- Added a visible verbatim block (usercopy line, `kernel BUG`, `v4l2_loopback_read` frame on main; `read() -> 1228800` and clean dmesg with the PR). The table now has short results only. The "n/a" cells became "not run", and `writer.c` is named for the 60-JPEG row.
+- Untested scope now has all of it: no kernel built without HARDENED_USERCOPY; with `hardened_usercopy=off`, nobody checked whether main copied bytes past the buffer before `EFAULT`; GStreamer `v4l2sink` fails as a writer on both builds, so it isn't in the regression set.
+- The SECURITY.md sentence now links the 4 Dec commit of the larger tracker patch (permalink `ba340c45`, the first public commit, which names the MJPEG bytesused clamp). It used to link advisory 39, a long multi-component page with audit IDs and AI-review file names that would confuse this maintainer. The date "4 December" was checked against that commit.
+- Folds: 3, unchanged (before, after, regression with ffmpeg writers and the upstream `tests/`).
+
+Media from the second lane (`v4l2loopback-streaming.{mp4,gif,png}`, `events.log`, `guest-G-patched-video.log`): left out of the PR. The 5 s video shows two ffplay windows and a dmesg counter. It shows no sequence, timing or interaction that the byte-identical frame checks and the clean-dmesg logs don't already prove. The "input overlay" only says `clicks=none keys=none`. Its guest log also reports a module sha256 (`faa5170b...`) that differs from the tested patched build (`4985e868...`), so it isn't even tied to the tested binary. The GIF/MP4 formats also break the new inline-media rule. Recommendation for the publish step: don't publish these five files, and remove the "Boot G" paragraph from `proof/v4l2loopback/README.md`. No WebP conversion was made because no motion is kept. Keep `logs/guest-F-*` and `logs/serial-F-*` (they back the ffmpeg and `tests/` rows). `logs/poc.c` is byte-identical to `poc.c` and can go.
+
+Commit message: unchanged (accurate).

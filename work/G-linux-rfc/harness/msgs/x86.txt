@@ -1,0 +1,15 @@
+x86/xen: free the unused discontig frames array with its own order
+
+xen_create_contiguous_region() compares the requested order with
+discontig_frames_order without holding xen_reservation_lock and calls
+alloc_discontig_frames() when the array is too small. Two callers with
+different orders can both get there. If the one with the larger order
+installs its array first, alloc_discontig_frames() finds for the other
+one that nothing needs replacing and frees the array it has just
+allocated, but with old_order, the order of the installed array. That
+is larger than the order the pages were allocated with, so
+free_pages() hands back pages that were never part of the allocation.
+
+Free the unused array with the order it was allocated with.
+
+Fixes: e93ec87286bd ("x86/xen: allow larger contiguous memory regions in PV guests")

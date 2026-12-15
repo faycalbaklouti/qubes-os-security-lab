@@ -1,0 +1,44 @@
+Only pass on HS_DESC events about the client's own onions
+
+Tor sends every HS_DESC event to every control connection that
+subscribed to HS_DESC. With the opt-in Bisq, Cwtch, Haveno or
+OnionShare profile, a workstation that subscribes sees the onion
+addresses that other workstations on the same gateway host (UPLOAD,
+UPLOADED, and CREATED with the OnionShare profile) or look up
+(RECEIVED, and FAILED with the Bisq profile).
+
+For remote clients, an HS_DESC or HS_DESC_CONTENT event is now passed
+on only if the same source address added that onion service with
+ADD_ONION, or if it is a lookup event (REQUESTED, RECEIVED, FAILED,
+HS_DESC_CONTENT) for an address the same source address asked for with
+HSFETCH. HSFETCH doesn't unlock CREATED, UPLOAD or UPLOADED: only the
+Tor that hosts a service emits them, so they would tell the client
+that another workstation hosts that address.
+
+An HSFETCH target is recorded only after Tor replies 250, so a refused
+HSFETCH can't be used to watch an address. Tor can emit the first
+event of a lookup or of a new service before onion-grater has read the
+reply. So while a client has an ADD_ONION or HSFETCH in flight, an
+HS_DESC event that isn't yet known to be that client's is held until
+Tor's reply arrives, for at most 1 second, and then checked again.
+Only the client whose command is in flight waits. If Tor takes longer
+than 1 second to reply, such an early event is dropped. Only the last
+1000 lookups per client are kept.
+
+This covers what the apps wait for: Bisq 2, Haveno and OnionShare wait
+for UPLOAD/UPLOADED of their own service, and Bisq 2 waits for RECEIVED
+or FAILED after its own HSFETCH. Local clients and --complain behave
+as before.
+
+Remaining limit: a client that looked up an address still sees later
+lookup events for it, including those caused by other workstations.
+Tor's descriptor cache doesn't prevent this. With the default Whonix
+profile merged with an opt-in profile such as Bisq, a workstation can
+send one accepted HSFETCH X, then SIGNAL NEWNYM (allowed to every
+workstation; it empties Tor's descriptor cache), and later see
+"HS_DESC RECEIVED X" when another workstation visits X. So a
+compromised workstation can still check whether other workstations on
+the gateway visit up to 1000 addresses it chose. Filtering on the
+address can't close this, because Tor doesn't say which client caused
+a lookup. Tor also reports a rejected descriptor upload in the same
+FAILED format as a failed lookup, so such a client would see that too.

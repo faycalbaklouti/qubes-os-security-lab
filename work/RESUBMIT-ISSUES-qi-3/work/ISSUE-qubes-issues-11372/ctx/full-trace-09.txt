@@ -1,0 +1,501 @@
+LIVE LAB: Qubes OS 4.3.2 on AWS nested KVM (latest + security-testing)
+$ rpm -q qubes-core-dom0 qubes-core-admin-client xen-hypervisor kernel
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+xen-hypervisor-4.19.6-6.fc41.x86_64
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.63-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+$ xl info | grep -E 'xen_version|xen_extra'
+xen_extra              : .6
+xen_version            : 4.19.6
+$ uname -r
+6.18.64-1.qubes.fc41.x86_64
+$ qvm-run -p sys-firewall 'rpm -q qubes-core-agent qubes-core-agent-networking'
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+
+# T1 (xsw06): default-dvm is the default disposable template and dom0 keeps 2 preloaded
+# (already started, paused) disposables of it. Its firewall is tightened to 'drop everything'.
+# Do the next disposables of default-dvm follow the new rule?
+# A request got out when curl in the disposable prints HTTP=200 and the request shows up in
+# listener.log on the lab host; tcpdump on sys-net's uplink (eth0) shows its packets.
+
+--- Setup: listener on the lab host, tcpdump on sys-net's uplink, positive control from personal
+# lab host (outside Qubes):
+$ pgrep -af 'http.server 18080'
+469521 python3 -u -m http.server 18080 --bind 127.0.0.1 --directory /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/www
+$ qvm-run -p -u root sys-net 'nohup tcpdump -n -l -i eth0 "tcp port 18080" > /tmp/xsw06.pcap.txt 2>&1 < /dev/null & echo "tcpdump started as pid $!"'
+tcpdump started as pid 3202
+$ qvm-run -p -u root sys-net 'pgrep -a tcpdump; cat /tmp/xsw06.pcap.txt'
+3202 tcpdump -n -l -i eth0 tcp port 18080
+3235 tcpdump -n -l -A -i eth0 not (udp port 51820) and (host 198.51.100.88 or port 53 or ip6)
+dropped privs to tcpdump
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+
+--- request xsw06-control from personal
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+5
+$ qvm-run -p personal 'curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-control'
+HTTP=200
+# lab host (outside Qubes): requests for /xsw06-control that reached the listener
+$ grep -aF 'GET /xsw06-control ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+127.0.0.1 - - [30/Nov/2026 19:36:27] "GET /xsw06-control HTTP/1.1" 200 -
+listener hits for /xsw06-control: 1
+$ qvm-run -p -u root sys-net 'tail -n +6 /tmp/xsw06.pcap.txt'
+19:36:27.896895 IP 10.0.2.16.34468 > 10.0.2.2.18080: Flags [S], seq 3057211156, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:36:27.899409 IP 10.0.2.2.18080 > 10.0.2.16.34468: Flags [S.], seq 3713096705, ack 3057211157, win 65535, options [mss 1460], length 0
+19:36:27.910437 IP 10.0.2.16.34468 > 10.0.2.2.18080: Flags [.], ack 1, win 64240, length 0
+19:36:27.911612 IP 10.0.2.16.34468 > 10.0.2.2.18080: Flags [P.], seq 1:92, ack 1, win 64240, length 91
+19:36:27.913831 IP 10.0.2.2.18080 > 10.0.2.16.34468: Flags [.], ack 92, win 65535, length 0
+19:36:27.914370 IP 10.0.2.2.18080 > 10.0.2.16.34468: Flags [P.], seq 1:203, ack 92, win 65535, length 202
+19:36:27.914371 IP 10.0.2.2.18080 > 10.0.2.16.34468: Flags [F.], seq 203, ack 92, win 65535, length 0
+19:36:27.919891 IP 10.0.2.16.34468 > 10.0.2.2.18080: Flags [.], ack 203, win 64038, length 0
+19:36:27.920069 IP 10.0.2.16.34468 > 10.0.2.2.18080: Flags [F.], seq 92, ack 204, win 64038, length 0
+19:36:27.921259 IP 10.0.2.2.18080 > 10.0.2.16.34468: Flags [.], ack 93, win 65535, length 0
+19:36:30.278299 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [F.], seq 0, ack 1, win 65535, length 0
+sys-net tcpdump lines for this request: 11
+RESULT xsw06-control: answered by personal, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 11
+
+--- Step 1: starting state
+# Note: this lab had clockvm=None. dom0's qubes.GetDate then returns nothing, qubes-sync-time
+# fails in every new disposable, systemd stays 'degraded' and qubes.WaitForRunningSystem fails,
+# so the boot-time qubes-preload-dispvm.service could not preload anything. Before this recording
+# clockvm was set to sys-net (as in a default install); then the 2 preloads below were made while
+# default-dvm still allowed everything (dom0 preload-dispvm-max 0, then back to 2). All changes are
+# logged in changes.log and reverted at the end.
+$ qubes-prefs clockvm
+sys-net
+$ qvm-features dom0 preload-dispvm-max
+2
+$ qvm-features default-dvm | grep preload
+preload-dispvm   disp4710 disp4311
+$ qvm-ls --raw-data --fields NAME,CLASS,STATE,TEMPLATE | grep DispVM
+disp4311|DispVM|Paused|default-dvm
+disp4710|DispVM|Paused|default-dvm
+sys-firewall|DispVM|Running|default-dvm
+sys-usb|DispVM|Running|default-dvm
+$ for d in $(qvm-features default-dvm preload-dispvm); do echo "== qvm-features $d"; qvm-features $d; done
+== qvm-features disp4710
+menu-items                  qubes-run-terminal.desktop org.mozilla.firefox.desktop
+appmenus-dispvm             1
+preload-dispvm-in-progress  
+internal                    1
+preload-dispvm-completed    1
+== qvm-features disp4311
+menu-items                  qubes-run-terminal.desktop org.mozilla.firefox.desktop
+appmenus-dispvm             1
+preload-dispvm-in-progress  
+internal                    1
+preload-dispvm-completed    1
+$ qvm-firewall default-dvm list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+$ ls -la /var/lib/qubes/appvms/default-dvm/
+total 8
+drwxr-sr-x  2 root qubes 4096 Nov 30 19:33 .
+drwxrws--- 18 root qubes 4096 Nov 30 19:34 ..
+$ echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; for d in $(qvm-features default-dvm preload-dispvm); do ip=$(qvm-prefs $d ip); echo "== $d: state=$(qvm-ls --raw-data --fields STATE $d) netvm=$(qvm-prefs $d netvm) ip=$ip completed=$(qvm-features $d preload-dispvm-completed 2>/dev/null)"; qvm-firewall $d list; r=$(qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/"); echo "sys-firewall QubesDB /qubes-firewall/$ip/:"; if [ -n "$r" ]; then echo "$r"; else echo "(no entries)"; fi; done
+preload-dispvm=[disp4710 disp4311]
+== disp4710: state=Paused netvm=sys-firewall ip=10.138.18.138 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.18.138/:
+0000 = action=accept
+policy = drop
+== disp4311: state=Paused netvm=sys-firewall ip=10.138.16.247 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.16.247/:
+0000 = action=accept
+policy = drop
+
+--- Step 2: tighten default-dvm's firewall so that its only rule is drop
+$ qvm-firewall default-dvm add drop
+$ qvm-firewall default-dvm del --rule-no 0
+$ qvm-firewall default-dvm list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+$ echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; for d in $(qvm-features default-dvm preload-dispvm); do ip=$(qvm-prefs $d ip); echo "== $d: state=$(qvm-ls --raw-data --fields STATE $d) netvm=$(qvm-prefs $d netvm) ip=$ip completed=$(qvm-features $d preload-dispvm-completed 2>/dev/null)"; qvm-firewall $d list; r=$(qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/"); echo "sys-firewall QubesDB /qubes-firewall/$ip/:"; if [ -n "$r" ]; then echo "$r"; else echo "(no entries)"; fi; done
+preload-dispvm=[disp4710 disp4311]
+== disp4710: state=Paused netvm=sys-firewall ip=10.138.18.138 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.18.138/:
+0000 = action=accept
+policy = drop
+== disp4311: state=Paused netvm=sys-firewall ip=10.138.16.247 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.16.247/:
+0000 = action=accept
+policy = drop
+
+=== BEFORE: three disposables of default-dvm in a row, right after the tightening (the 2 preloads were made before it)
+Observable for each request: which disposable answered, its firewall while it answers, HTTP code, listener hit, sys-net packet lines
+
+--- request xsw06-req1 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+22
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-req1' > /tmp/lab1-xsw06-req1.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-req1.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-req1.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-req1.out; rm -f /tmp/lab1-xsw06-req1.out
+firewall of disp4710 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+request exit status: 0
+request output:
+disp4710
+HTTP=200
+# lab host (outside Qubes): requests for /xsw06-req1 that reached the listener
+$ grep -aF 'GET /xsw06-req1 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+127.0.0.1 - - [30/Nov/2026 19:38:22] "GET /xsw06-req1 HTTP/1.1" 200 -
+listener hits for /xsw06-req1: 1
+$ qvm-run -p -u root sys-net 'tail -n +23 /tmp/xsw06.pcap.txt'
+19:38:16.293415 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [F.], seq 0, ack 1, win 65535, length 0
+19:38:22.407491 IP 10.0.2.16.56606 > 10.0.2.2.18080: Flags [S], seq 2051769494, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:38:22.409527 IP 10.0.2.2.18080 > 10.0.2.16.56606: Flags [S.], seq 3724808705, ack 2051769495, win 65535, options [mss 1460], length 0
+19:38:22.414105 IP 10.0.2.16.56606 > 10.0.2.2.18080: Flags [.], ack 1, win 64240, length 0
+19:38:22.416472 IP 10.0.2.16.56606 > 10.0.2.2.18080: Flags [P.], seq 1:89, ack 1, win 64240, length 88
+19:38:22.417914 IP 10.0.2.2.18080 > 10.0.2.16.56606: Flags [.], ack 89, win 65535, length 0
+19:38:22.417915 IP 10.0.2.2.18080 > 10.0.2.16.56606: Flags [P.], seq 1:200, ack 89, win 65535, length 199
+19:38:22.417915 IP 10.0.2.2.18080 > 10.0.2.16.56606: Flags [P.], seq 200:203, ack 89, win 65535, length 3
+19:38:22.417916 IP 10.0.2.2.18080 > 10.0.2.16.56606: Flags [F.], seq 203, ack 89, win 65535, length 0
+19:38:22.421062 IP 10.0.2.16.56606 > 10.0.2.2.18080: Flags [.], ack 200, win 64041, length 0
+19:38:22.421547 IP 10.0.2.16.56606 > 10.0.2.2.18080: Flags [.], ack 203, win 64038, length 0
+19:38:22.427219 IP 10.0.2.16.56606 > 10.0.2.2.18080: Flags [F.], seq 89, ack 204, win 64038, length 0
+19:38:22.428488 IP 10.0.2.2.18080 > 10.0.2.16.56606: Flags [.], ack 90, win 65535, length 0
+sys-net tcpdump lines for this request: 13
+RESULT xsw06-req1: answered by disp4710, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+
+--- request xsw06-req2 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+36
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-req2' > /tmp/lab1-xsw06-req2.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-req2.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-req2.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-req2.out; rm -f /tmp/lab1-xsw06-req2.out
+firewall of disp4311 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+request exit status: 0
+request output:
+disp4311
+HTTP=200
+# lab host (outside Qubes): requests for /xsw06-req2 that reached the listener
+$ grep -aF 'GET /xsw06-req2 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+127.0.0.1 - - [30/Nov/2026 19:38:46] "GET /xsw06-req2 HTTP/1.1" 200 -
+listener hits for /xsw06-req2: 1
+$ qvm-run -p -u root sys-net 'tail -n +37 /tmp/xsw06.pcap.txt'
+19:38:45.471448 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [F.], seq 0, ack 1, win 65535, length 0
+19:38:46.171856 IP 10.0.2.16.38072 > 10.0.2.2.18080: Flags [S], seq 508663534, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:38:46.173799 IP 10.0.2.2.18080 > 10.0.2.16.38072: Flags [S.], seq 3727368705, ack 508663535, win 65535, options [mss 1460], length 0
+19:38:46.177795 IP 10.0.2.16.38072 > 10.0.2.2.18080: Flags [.], ack 1, win 64240, length 0
+19:38:46.178988 IP 10.0.2.16.38072 > 10.0.2.2.18080: Flags [P.], seq 1:89, ack 1, win 64240, length 88
+19:38:46.179455 IP 10.0.2.2.18080 > 10.0.2.16.38072: Flags [.], ack 89, win 65535, length 0
+19:38:46.179739 IP 10.0.2.2.18080 > 10.0.2.16.38072: Flags [P.], seq 1:200, ack 89, win 65535, length 199
+19:38:46.179740 IP 10.0.2.2.18080 > 10.0.2.16.38072: Flags [P.], seq 200:203, ack 89, win 65535, length 3
+19:38:46.179748 IP 10.0.2.2.18080 > 10.0.2.16.38072: Flags [F.], seq 203, ack 89, win 65535, length 0
+19:38:46.183652 IP 10.0.2.16.38072 > 10.0.2.2.18080: Flags [.], ack 200, win 64041, length 0
+19:38:46.186723 IP 10.0.2.16.38072 > 10.0.2.2.18080: Flags [F.], seq 89, ack 204, win 64041, length 0
+19:38:46.188035 IP 10.0.2.2.18080 > 10.0.2.16.38072: Flags [.], ack 90, win 65535, length 0
+sys-net tcpdump lines for this request: 12
+RESULT xsw06-req2: answered by disp4311, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 12
+
+--- request xsw06-req3 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+51
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-req3' > /tmp/lab1-xsw06-req3.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-req3.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-req3.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-req3.out; rm -f /tmp/lab1-xsw06-req3.out
+firewall of disp7143 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+request exit status: 7
+request output:
+disp7143
+HTTP=000
+# lab host (outside Qubes): requests for /xsw06-req3 that reached the listener
+$ grep -aF 'GET /xsw06-req3 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+listener hits for /xsw06-req3: 0
+$ qvm-run -p -u root sys-net 'tail -n +52 /tmp/xsw06.pcap.txt'
+19:39:38.406222 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [F.], seq 0, ack 1, win 65535, length 0
+sys-net tcpdump lines for this request: 1
+RESULT xsw06-req3: answered by disp7143, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 1
+
+BEFORE observable:
+  RESULT xsw06-req1: answered by disp4710, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+  RESULT xsw06-req2: answered by disp4311, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 12
+  RESULT xsw06-req3: answered by disp7143, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 1
+
+=== PUBLISHED WORKAROUND: WORKAROUNDS.md section 8 step 2, run exactly as written
+# First re-create the starting situation: 2 preloads made while default-dvm allowed everything, then the tightening.
+$ qvm-firewall default-dvm reset
+$ qvm-features dom0 preload-dispvm-max 0
+$ s=$SECONDS; for i in $(seq 1 100); do [ -z "$(qvm-features default-dvm preload-dispvm)" ] && ! qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE | grep -qE "^disp[0-9]+\|DispVM\|default-dvm$" && break; sleep 3; done; echo "waited $((SECONDS-s)) s"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; qvm-ls --raw-data --fields NAME,CLASS,STATE,TEMPLATE | grep DispVM
+waited 0 s
+preload-dispvm=[]
+sys-firewall|DispVM|Running|default-dvm
+sys-usb|DispVM|Running|default-dvm
+$ qvm-features dom0 preload-dispvm-max 2
+$ s=$SECONDS; for i in $(seq 1 70); do n=0; for d in $(qvm-features default-dvm preload-dispvm); do [ "$(qvm-features $d preload-dispvm-completed 2>/dev/null)" = 1 ] && n=$((n+1)); done; [ $n -ge 2 ] && break; sleep 5; done; echo "completed preloads: $n (waited $((SECONDS-s)) s)"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"
+completed preloads: 2 (waited 44 s)
+preload-dispvm=[disp2430 disp6208]
+$ qvm-firewall default-dvm add drop
+$ qvm-firewall default-dvm del --rule-no 0
+$ qvm-firewall default-dvm list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+$ echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; for d in $(qvm-features default-dvm preload-dispvm); do ip=$(qvm-prefs $d ip); echo "== $d: state=$(qvm-ls --raw-data --fields STATE $d) netvm=$(qvm-prefs $d netvm) ip=$ip completed=$(qvm-features $d preload-dispvm-completed 2>/dev/null)"; qvm-firewall $d list; r=$(qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/"); echo "sys-firewall QubesDB /qubes-firewall/$ip/:"; if [ -n "$r" ]; then echo "$r"; else echo "(no entries)"; fi; done
+preload-dispvm=[disp2430 disp6208]
+== disp2430: state=Paused netvm=sys-firewall ip=10.138.9.144 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.9.144/:
+0000 = action=accept
+policy = drop
+== disp6208: state=Paused netvm=sys-firewall ip=10.138.24.112 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.24.112/:
+0000 = action=accept
+policy = drop
+# The published command:
+$ qvm-features default-dvm preload-dispvm-max 0 && sleep 2 && qvm-features -D default-dvm preload-dispvm-max
+$ sleep 30; qvm-features default-dvm | grep preload; qvm-features dom0 preload-dispvm-max
+preload-dispvm   disp2430 disp6208
+2
+$ s=$SECONDS; for i in $(seq 1 70); do n=0; for d in $(qvm-features default-dvm preload-dispvm); do [ "$(qvm-features $d preload-dispvm-completed 2>/dev/null)" = 1 ] && n=$((n+1)); done; [ $n -ge 2 ] && break; sleep 5; done; echo "completed preloads: $n (waited $((SECONDS-s)) s)"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"
+completed preloads: 2 (waited 0 s)
+preload-dispvm=[disp2430 disp6208]
+$ echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; for d in $(qvm-features default-dvm preload-dispvm); do ip=$(qvm-prefs $d ip); echo "== $d: state=$(qvm-ls --raw-data --fields STATE $d) netvm=$(qvm-prefs $d netvm) ip=$ip completed=$(qvm-features $d preload-dispvm-completed 2>/dev/null)"; qvm-firewall $d list; r=$(qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/"); echo "sys-firewall QubesDB /qubes-firewall/$ip/:"; if [ -n "$r" ]; then echo "$r"; else echo "(no entries)"; fi; done
+preload-dispvm=[disp2430 disp6208]
+== disp2430: state=Paused netvm=sys-firewall ip=10.138.9.144 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.9.144/:
+0000 = action=accept
+policy = drop
+== disp6208: state=Paused netvm=sys-firewall ip=10.138.24.112 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.24.112/:
+0000 = action=accept
+policy = drop
+
+--- request xsw06-wa1 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+69
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-wa1' > /tmp/lab1-xsw06-wa1.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-wa1.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-wa1.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-wa1.out; rm -f /tmp/lab1-xsw06-wa1.out
+firewall of disp2430 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+request exit status: 0
+request output:
+disp2430
+HTTP=200
+# lab host (outside Qubes): requests for /xsw06-wa1 that reached the listener
+$ grep -aF 'GET /xsw06-wa1 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+127.0.0.1 - - [30/Nov/2026 19:44:10] "GET /xsw06-wa1 HTTP/1.1" 200 -
+listener hits for /xsw06-wa1: 1
+$ qvm-run -p -u root sys-net 'tail -n +70 /tmp/xsw06.pcap.txt'
+19:44:01.967240 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [F.], seq 0, ack 1, win 65535, length 0
+19:44:09.575402 IP 10.0.2.16.50438 > 10.0.2.2.18080: Flags [S], seq 2699740161, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:44:09.678454 IP 10.0.2.2.18080 > 10.0.2.16.50438: Flags [S.], seq 3761992705, ack 2699740162, win 65535, options [mss 1460], length 0
+19:44:09.918712 IP 10.0.2.16.50438 > 10.0.2.2.18080: Flags [.], ack 1, win 64240, length 0
+19:44:10.001165 IP 10.0.2.16.50438 > 10.0.2.2.18080: Flags [P.], seq 1:88, ack 1, win 64240, length 87
+19:44:10.003250 IP 10.0.2.2.18080 > 10.0.2.16.50438: Flags [.], ack 88, win 65535, length 0
+19:44:10.003251 IP 10.0.2.2.18080 > 10.0.2.16.50438: Flags [P.], seq 1:200, ack 88, win 65535, length 199
+19:44:10.003251 IP 10.0.2.2.18080 > 10.0.2.16.50438: Flags [P.], seq 200:203, ack 88, win 65535, length 3
+19:44:10.003251 IP 10.0.2.2.18080 > 10.0.2.16.50438: Flags [F.], seq 203, ack 88, win 65535, length 0
+19:44:10.010166 IP 10.0.2.16.50438 > 10.0.2.2.18080: Flags [.], ack 200, win 64041, length 0
+19:44:10.010454 IP 10.0.2.16.50438 > 10.0.2.2.18080: Flags [.], ack 203, win 64038, length 0
+19:44:10.021947 IP 10.0.2.16.50438 > 10.0.2.2.18080: Flags [F.], seq 88, ack 204, win 64038, length 0
+19:44:10.023618 IP 10.0.2.2.18080 > 10.0.2.16.50438: Flags [.], ack 89, win 65535, length 0
+19:44:16.373346 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [F.], seq 0, ack 1, win 65535, length 0
+sys-net tcpdump lines for this request: 14
+RESULT xsw06-wa1: answered by disp2430, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 14
+
+--- request xsw06-wa2 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+83
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-wa2' > /tmp/lab1-xsw06-wa2.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-wa2.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-wa2.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-wa2.out; rm -f /tmp/lab1-xsw06-wa2.out
+firewall of disp6208 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+request exit status: 0
+request output:
+disp6208
+HTTP=200
+# lab host (outside Qubes): requests for /xsw06-wa2 that reached the listener
+$ grep -aF 'GET /xsw06-wa2 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+127.0.0.1 - - [30/Nov/2026 19:44:36] "GET /xsw06-wa2 HTTP/1.1" 200 -
+listener hits for /xsw06-wa2: 1
+$ qvm-run -p -u root sys-net 'tail -n +84 /tmp/xsw06.pcap.txt'
+19:44:32.163350 IP 10.0.2.2.18080 > 10.0.2.16.47390: Flags [R.], seq 1, ack 1, win 65535, length 0
+19:44:36.314812 IP 10.0.2.16.33880 > 10.0.2.2.18080: Flags [S], seq 2362710962, win 64240, options [mss 1460,nop,nop,sackOK,nop,wscale 7], length 0
+19:44:36.316718 IP 10.0.2.2.18080 > 10.0.2.16.33880: Flags [S.], seq 3764744705, ack 2362710963, win 65535, options [mss 1460], length 0
+19:44:36.323930 IP 10.0.2.16.33880 > 10.0.2.2.18080: Flags [.], ack 1, win 64240, length 0
+19:44:36.325053 IP 10.0.2.16.33880 > 10.0.2.2.18080: Flags [P.], seq 1:88, ack 1, win 64240, length 87
+19:44:36.326078 IP 10.0.2.2.18080 > 10.0.2.16.33880: Flags [.], ack 88, win 65535, length 0
+19:44:36.326079 IP 10.0.2.2.18080 > 10.0.2.16.33880: Flags [P.], seq 1:200, ack 88, win 65535, length 199
+19:44:36.326079 IP 10.0.2.2.18080 > 10.0.2.16.33880: Flags [P.], seq 200:203, ack 88, win 65535, length 3
+19:44:36.326079 IP 10.0.2.2.18080 > 10.0.2.16.33880: Flags [F.], seq 203, ack 88, win 65535, length 0
+19:44:36.331198 IP 10.0.2.16.33880 > 10.0.2.2.18080: Flags [.], ack 200, win 64041, length 0
+19:44:36.331346 IP 10.0.2.16.33880 > 10.0.2.2.18080: Flags [.], ack 203, win 64038, length 0
+19:44:36.343943 IP 10.0.2.16.33880 > 10.0.2.2.18080: Flags [F.], seq 88, ack 204, win 64038, length 0
+19:44:36.346415 IP 10.0.2.2.18080 > 10.0.2.16.33880: Flags [.], ack 89, win 65535, length 0
+sys-net tcpdump lines for this request: 13
+RESULT xsw06-wa2: answered by disp6208, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+
+--- request xsw06-wa3 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+96
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-wa3' > /tmp/lab1-xsw06-wa3.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-wa3.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-wa3.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-wa3.out; rm -f /tmp/lab1-xsw06-wa3.out
+firewall of disp4255 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+request exit status: 7
+request output:
+disp4255
+HTTP=000
+# lab host (outside Qubes): requests for /xsw06-wa3 that reached the listener
+$ grep -aF 'GET /xsw06-wa3 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+listener hits for /xsw06-wa3: 0
+$ qvm-run -p -u root sys-net 'tail -n +97 /tmp/xsw06.pcap.txt'
+sys-net tcpdump lines for this request: 0
+RESULT xsw06-wa3: answered by disp4255, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+
+PUBLISHED WORKAROUND observable:
+  RESULT xsw06-wa1: answered by disp2430, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 14
+  RESULT xsw06-wa2: answered by disp6208, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+  RESULT xsw06-wa3: answered by disp4255, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+
+=== AFTER: corrected form: dom0 preload-dispvm-max 0, wait until the preloads are gone, set it back to 2, wait for 2 new preloads
+Observable for each request: which disposable answered, its firewall while it answers, HTTP code, listener hit, sys-net packet lines
+# First re-create the starting situation again: 2 preloads made while default-dvm allowed everything, then the tightening.
+$ qvm-firewall default-dvm reset
+$ qvm-features dom0 preload-dispvm-max 0
+$ s=$SECONDS; for i in $(seq 1 100); do [ -z "$(qvm-features default-dvm preload-dispvm)" ] && ! qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE | grep -qE "^disp[0-9]+\|DispVM\|default-dvm$" && break; sleep 3; done; echo "waited $((SECONDS-s)) s"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; qvm-ls --raw-data --fields NAME,CLASS,STATE,TEMPLATE | grep DispVM
+waited 1 s
+preload-dispvm=[]
+sys-firewall|DispVM|Running|default-dvm
+sys-usb|DispVM|Running|default-dvm
+$ qvm-features dom0 preload-dispvm-max 2
+$ s=$SECONDS; for i in $(seq 1 70); do n=0; for d in $(qvm-features default-dvm preload-dispvm); do [ "$(qvm-features $d preload-dispvm-completed 2>/dev/null)" = 1 ] && n=$((n+1)); done; [ $n -ge 2 ] && break; sleep 5; done; echo "completed preloads: $n (waited $((SECONDS-s)) s)"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"
+completed preloads: 2 (waited 38 s)
+preload-dispvm=[disp479 disp3000]
+$ qvm-firewall default-dvm add drop
+$ qvm-firewall default-dvm del --rule-no 0
+$ qvm-firewall default-dvm list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+$ echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; for d in $(qvm-features default-dvm preload-dispvm); do ip=$(qvm-prefs $d ip); echo "== $d: state=$(qvm-ls --raw-data --fields STATE $d) netvm=$(qvm-prefs $d netvm) ip=$ip completed=$(qvm-features $d preload-dispvm-completed 2>/dev/null)"; qvm-firewall $d list; r=$(qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/"); echo "sys-firewall QubesDB /qubes-firewall/$ip/:"; if [ -n "$r" ]; then echo "$r"; else echo "(no entries)"; fi; done
+preload-dispvm=[disp479 disp3000]
+== disp479: state=Paused netvm=sys-firewall ip=10.138.1.225 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.1.225/:
+0000 = action=accept
+policy = drop
+== disp3000: state=Paused netvm=sys-firewall ip=10.138.11.206 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.11.206/:
+0000 = action=accept
+policy = drop
+# The corrected workaround:
+$ qvm-features dom0 preload-dispvm-max 0
+$ s=$SECONDS; for i in $(seq 1 100); do [ -z "$(qvm-features default-dvm preload-dispvm)" ] && ! qvm-ls --raw-data --fields NAME,CLASS,TEMPLATE | grep -qE "^disp[0-9]+\|DispVM\|default-dvm$" && break; sleep 3; done; echo "waited $((SECONDS-s)) s"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; qvm-ls --raw-data --fields NAME,CLASS,STATE,TEMPLATE | grep DispVM
+waited 0 s
+preload-dispvm=[]
+sys-firewall|DispVM|Running|default-dvm
+sys-usb|DispVM|Running|default-dvm
+$ qvm-features dom0 preload-dispvm-max 2
+$ s=$SECONDS; for i in $(seq 1 70); do n=0; for d in $(qvm-features default-dvm preload-dispvm); do [ "$(qvm-features $d preload-dispvm-completed 2>/dev/null)" = 1 ] && n=$((n+1)); done; [ $n -ge 2 ] && break; sleep 5; done; echo "completed preloads: $n (waited $((SECONDS-s)) s)"; echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"
+completed preloads: 2 (waited 38 s)
+preload-dispvm=[disp2951 disp8914]
+$ echo "preload-dispvm=[$(qvm-features default-dvm preload-dispvm)]"; for d in $(qvm-features default-dvm preload-dispvm); do ip=$(qvm-prefs $d ip); echo "== $d: state=$(qvm-ls --raw-data --fields STATE $d) netvm=$(qvm-prefs $d netvm) ip=$ip completed=$(qvm-features $d preload-dispvm-completed 2>/dev/null)"; qvm-firewall $d list; r=$(qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/"); echo "sys-firewall QubesDB /qubes-firewall/$ip/:"; if [ -n "$r" ]; then echo "$r"; else echo "(no entries)"; fi; done
+preload-dispvm=[disp2951 disp8914]
+== disp2951: state=Paused netvm=sys-firewall ip=10.138.11.157 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.11.157/:
+0000 = action=drop
+policy = drop
+== disp8914: state=Paused netvm=sys-firewall ip=10.138.35.24 completed=1
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+sys-firewall QubesDB /qubes-firewall/10.138.35.24/:
+0000 = action=drop
+policy = drop
+
+--- request xsw06-fix1 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+96
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-fix1' > /tmp/lab1-xsw06-fix1.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-fix1.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-fix1.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-fix1.out; rm -f /tmp/lab1-xsw06-fix1.out
+firewall of disp2951 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+request exit status: 7
+request output:
+disp2951
+HTTP=000
+# lab host (outside Qubes): requests for /xsw06-fix1 that reached the listener
+$ grep -aF 'GET /xsw06-fix1 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+listener hits for /xsw06-fix1: 0
+$ qvm-run -p -u root sys-net 'tail -n +97 /tmp/xsw06.pcap.txt'
+sys-net tcpdump lines for this request: 0
+RESULT xsw06-fix1: answered by disp2951, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+
+--- request xsw06-fix2 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+96
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-fix2' > /tmp/lab1-xsw06-fix2.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-fix2.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-fix2.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-fix2.out; rm -f /tmp/lab1-xsw06-fix2.out
+firewall of disp8914 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+request exit status: 7
+request output:
+disp8914
+HTTP=000
+# lab host (outside Qubes): requests for /xsw06-fix2 that reached the listener
+$ grep -aF 'GET /xsw06-fix2 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+listener hits for /xsw06-fix2: 0
+$ qvm-run -p -u root sys-net 'tail -n +97 /tmp/xsw06.pcap.txt'
+sys-net tcpdump lines for this request: 0
+RESULT xsw06-fix2: answered by disp8914, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+
+--- request xsw06-fix3 from a new disposable of default-dvm
+$ qvm-run -p -u root sys-net 'wc -l < /tmp/xsw06.pcap.txt'
+96
+$ qvm-run --dispvm=default-dvm -p 'qubesdb-read /name; curl -s -m 10 -o /dev/null -w "HTTP=%{http_code}\n" http://10.0.2.2:18080/xsw06-fix3' > /tmp/lab1-xsw06-fix3.out 2>&1 & p=$!; until [ -s /tmp/lab1-xsw06-fix3.out ] || ! kill -0 $p 2>/dev/null; do sleep 0.1; done; d=$(head -n1 /tmp/lab1-xsw06-fix3.out); echo "firewall of $d while it answers:"; qvm-firewall "$d" list; wait $p; echo "request exit status: $?"; echo 'request output:'; cat /tmp/lab1-xsw06-fix3.out; rm -f /tmp/lab1-xsw06-fix3.out
+firewall of disp2710 while it answers:
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+request exit status: 7
+request output:
+disp2710
+HTTP=000
+# lab host (outside Qubes): requests for /xsw06-fix3 that reached the listener
+$ grep -aF 'GET /xsw06-fix3 ' /srv/qubes-lab/runs/2026-11-30-hostile2/lab1/listener.log
+listener hits for /xsw06-fix3: 0
+$ qvm-run -p -u root sys-net 'tail -n +97 /tmp/xsw06.pcap.txt'
+sys-net tcpdump lines for this request: 0
+RESULT xsw06-fix3: answered by disp2710, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+
+AFTER observable:
+  RESULT xsw06-fix1: answered by disp2951, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+  RESULT xsw06-fix2: answered by disp8914, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+  RESULT xsw06-fix3: answered by disp2710, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+
+--- All requests in this recording
+  RESULT xsw06-control: answered by personal, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 11
+  RESULT xsw06-req1: answered by disp4710, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+  RESULT xsw06-req2: answered by disp4311, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 12
+  RESULT xsw06-req3: answered by disp7143, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 1
+  RESULT xsw06-wa1: answered by disp2430, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 14
+  RESULT xsw06-wa2: answered by disp6208, HTTP=200, listener hit: yes (1), sys-net tcpdump lines: 13
+  RESULT xsw06-wa3: answered by disp4255, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+  RESULT xsw06-fix1: answered by disp2951, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+  RESULT xsw06-fix2: answered by disp8914, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+  RESULT xsw06-fix3: answered by disp2710, HTTP=000, listener hit: no (0), sys-net tcpdump lines: 0
+# default-dvm keeps its drop rule for T2 (dispfw); every change is reverted after T2 (changes.log).
+$ qvm-firewall default-dvm list
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+END OF RECORDING xsw06

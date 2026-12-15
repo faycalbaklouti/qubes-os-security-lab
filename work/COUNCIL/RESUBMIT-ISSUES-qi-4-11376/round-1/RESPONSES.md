@@ -1,0 +1,5 @@
+# Responses to round 1, RESUBMIT-ISSUES-qi-4-11376 (QubesOS/qubes-issues#11376)
+
+Round 1 is incomplete: all four critics (GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.2, Gemini 4 Carbon) failed or returned empty answers between 22:15 and 22:21 UTC on 14 Dec, when the lane host's disk was full. There are no points to answer, and none of these critics is named in the review list.
+
+Round 2 judges a new text by Claude Opus 5.5 (15 Dec). Its steps ran as written on 15 Dec 2026 (13:53 to 13:59 UTC) in a private Qubes OS 4.3.2 test system with two new qubes, `netqube` and `client`. Steps, Actual and the fold come from that run, in `proof-for-publish/QubesOS__qubes-issues__11376-steps/` (PROOF_URL in the body). An earlier two-qube run on 15 Dec (11:43 UTC) had no result: the rules never changed (`qubes-setup-dnat-to-ns` exit status 100), because the server set on `eth0` doesn't count while `/etc/resolv.conf` lists the Qubes DNS addresses, so step 2 now empties that file first, as the published test of the fix did.

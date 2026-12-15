@@ -1,0 +1,68 @@
+# palainp/qubes-mirage-dnshole#14: end-to-end test on bare-metal Qubes OS 4.3.2
+
+palainp asked on #14 whether the PR fixes palainp/qubes-mirage-dnshole#12. In this test it does, for both points:
+
+| Probe from the client qube | main `2ea93b74` | #14 `db3cdc8d` |
+|---|---|---|
+| allowed name `example.com`, then blocked `tracker.example.com` from the same UDP source port 53111 (point 2) | blocked name answered with its real address `198.51.100.99` | `127.0.0.1` |
+| same with `--pass=true`: listed `tracker.example.com`, then unlisted `example.com` from port 53111 | unlisted name answered with its real address `93.184.215.14` | `127.0.0.1` |
+| two DNS queries with the spoofed source address `10.137.0.250` (point 1) | processed (`10.137.0.250 does not exist as a client` when the replies come back) | dropped at the client interface (`Incorrect source IP 10.137.0.250 in IP packet from 10.137.0.16 (dropping)`) |
+
+Three arms: `2ea93b74` is both current `main` and the base of #14, so the "PR reverted" arm is the same image as the "before" arm.
+
+## Must keep working (checked on both builds, in deny mode and with `--pass=true`)
+
+| Behaviour | Probe | main | #14 |
+|---|---|---|---|
+| allowed names are forwarded | `1_allowed_example_com` (deny mode), `2_blocked_direct` (listed name in `--pass=true` mode) | real address | real address |
+| blocked names get localhost | `2_blocked_direct` (deny), `1_allowed_example_com` (`--pass=true`, unlisted) | `127.0.0.1` | `127.0.0.1` |
+| DNS sent to another port of the resolver address is still filtered | `5a_udp5353_blocked_dns` | filtered | filtered |
+| non-DNS UDP to the resolver address is dropped | `5b_udp5353_nondns_payload` | dropped | dropped (now logged) |
+| TCP to the resolver address is dropped | `5c_tcp53_to_resolver`, `5c_tcp5353_to_resolver` | dropped | dropped (now logged) |
+| ICMP to the resolver and to another host | `6a`, `6b` | rc=0 | rc=0 |
+| HTTP to another host | `6c_regression_http_93.184.215.14` | works | works |
+
+## What left dnshole (capture on its vif in the netvm; 10.137.0.15 is the dnshole qube)
+
+```text
+# main: the blocked name on the reused port and the two spoofed queries reach the netvm
+1797178509.960 vif476.0 10.137.0.15 -> 10.139.1.1 ip_id=0x0c84 tot=65 UDP 22106->53 ulen=45 mf=0 dns_q='tracker.example.com'
+1797178509.961 vif476.0 10.137.0.15 -> 10.139.1.1 ip_id=0x1337 tot=65 UDP 54749->53 ulen=45 mf=0 dns_q='spoofed.example.com'
+1797178509.961 vif476.0 10.137.0.15 -> 10.139.1.1 ip_id=0x1337 tot=65 UDP 54749->53 ulen=45 mf=0 dns_q='tracker.example.com'
+# #14: only the two queries for the allowed name example.com reach the netvm
+1797178568.043 vif481.0 10.137.0.15 -> 10.139.1.1 ip_id=0x543f tot=57 UDP 34853->53 ulen=37 mf=0 dns_q='example.com'
+1797178568.043 vif481.0 10.137.0.15 -> 10.139.1.1 ip_id=0x5441 tot=57 UDP 28236->53 ulen=37 mf=0 dns_q='example.com'
+# main with --pass=true: the unlisted example.com on the reused port 11632 reaches the netvm
+1797178629.066 vif488.0 10.137.0.15 -> 10.139.1.1 ip_id=0x1ec6 tot=57 UDP 11632->53 ulen=37 mf=0 dns_q='example.com'
+# #14 with --pass=true: only the listed names reach the netvm
+1797178689.042 vif494.0 10.137.0.15 -> 10.139.1.1 ip_id=0xd209 tot=66 UDP 18586->53 ulen=46 mf=0 dns_q='blocked.example.test'
+1797178689.043 vif494.0 10.137.0.15 -> 10.139.1.1 ip_id=0xd20a tot=65 UDP 8045->53 ulen=45 mf=0 dns_q='tracker.example.com'
+```
+
+The spoofed packets were sent (two frames with source 10.137.0.250 on the client's `eth0` in every pass, `out/<pass>/client.txt`). The full per-pass captures are `out/<pass>/uplink.txt` and `.pcap`.
+
+
+## What was built
+
+Both images were built with the project's own `Dockerfile`, using the same steps as `build-with.sh` (`podman build`, then `podman run --rm -i -v $PWD:/tmp/orb-build:Z`), from a `git archive` of the commit:
+
+| Image | Commit | sha256 of `dist/qubes-dnshole.xen` | Matches the committed `qubes-dnshole.sha256` |
+|---|---|---|---|
+| main | `2ea93b74cb2dd6fb74af8bd25fe31c52959c3883` | `59ae6ee6da1a7c73f78571a0812fba95d994dee60d6d65e7f4f13513c1a5aa92` | yes |
+| #14 head | `db3cdc8d194674a4f8d15867dfedc92441f60955` | `ecd2a971b3801838645040d60d7ea2b82f4348ec27f329988b08527a004e4ae4` | yes |
+
+Build logs: `build/logs/build-dh-*.log`.
+
+## Where it ran
+
+Bare-metal Qubes OS 4.3.2 (real Xen, no nesting), KSM off in dom0 (`/sys/kernel/mm/ksm/run` = 0): Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel `6.18.66-2.qubes.fc41`, `qubes-core-dom0-4.3.53-1`. Test qubes use the Fedora 44 template (`python3-3.14.10`, `nftables-1.1.6`). dom0 package freshness against latest + security-testing was not re-checked (the host's qubes have no network).
+
+Throwaway qubes, removed afterwards: `e2e-mv2t-dcli` (Fedora 44 client) -> `e2e-mv2t-dns` (dnshole, PVH, 128 MB, block list `tracking.txt` with `blocked.example.test` and `tracker.example.com`, imported into its root volume) -> `e2e-mv2t-dnet` (Fedora 44 netvm without uplink, serving DNS on `10.139.1.1:53` and `:5353`, where names containing `tracker` or `blocked` resolve to `198.51.100.99` and others to `93.184.215.14`, plus HTTP on `93.184.215.14:80`).
+
+As in the earlier record for #13, the test netvm uses one `netdev ingress` rule that rewrites the destination MAC of frames from dnshole (they are sent to dnshole's own MAC), so that Linux accepts them. It is the same for both builds and unrelated to the change.
+
+Script: `run_dnshole2.sh` (driver in dom0), `dnshole_e2e.py` (upstream responder and client probe), `sniff_pcap.py` (captures). Raw output per pass: `out/<pass>/` (`run.txt`, `dnshole-console.txt`, `uplink.txt`/`.pcap` = frames dnshole sent to the netvm, `client.txt`/`.pcap` = frames on the client's `eth0`).
+
+## Not covered
+
+The `qubes.Notifications` popup for blocked names, `--subdomains=true`, IPv6, and a real uplink to the internet. palainp removed the check on the destination address from the anti-spoofing commit on purpose; it was not tested.

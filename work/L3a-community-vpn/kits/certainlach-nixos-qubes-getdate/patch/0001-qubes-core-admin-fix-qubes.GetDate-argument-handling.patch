@@ -1,0 +1,40 @@
+From 07b6c88caaeb52300e68664350068437c48f52fa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:36:31 +0000
+Subject: [PATCH] qubes-core-admin: fix qubes.GetDate argument handling (slop)
+
+The bash port of qubes.GetDate counted arguments like Python's sys.argv,
+which includes the program name. So a plain qubes.GetDate call (used by
+Qubes Windows Tools) failed with "wrong number of arguments", and
+qubes.GetDate+nanoseconds (used by qvm-sync-clock in Linux qubes) only
+returned whole seconds.
+
+Accept zero or one argument and return nanoseconds when the argument is
+non-empty, like upstream qubes-core-admin.
+---
+ pkgs/development/python-modules/qubes-core-admin/default.nix | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/pkgs/development/python-modules/qubes-core-admin/default.nix b/pkgs/development/python-modules/qubes-core-admin/default.nix
+index d719d46..d5f5977 100644
+--- a/pkgs/development/python-modules/qubes-core-admin/default.nix
++++ b/pkgs/development/python-modules/qubes-core-admin/default.nix
+@@ -41,13 +41,13 @@ let
+   # The only bad thing here is that original supports ClockVM... But they are
+   # not used in dom0 anyway.
+   getDateRpc = writeShellScript "qubes.GetDate" ''
+-    if test "$#" -lt 1 || test "$#" -gt 2; then
++    if test "$#" -gt 1; then
+       echo "wrong number of arguments, must have at most 1" >&2
+       exit 1
+     fi
+ 
+     arg="-Iseconds"
+-    if test "$#" -ge 2 && test "$1" -ne 0; then
++    if test "$#" -eq 1 && test -n "$1"; then
+       arg="-Ins"
+     fi
+ 
+-- 
+2.43.0
+

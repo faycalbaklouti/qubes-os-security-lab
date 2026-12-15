@@ -1,0 +1,419 @@
+================ HARNESS ARM: BEFORE (9bf3b7d) ================
+--- test_poc_lead_clone.py ---
+.clone netvm=ai-model-gw tags=['ai-managed', 'qmcp-owner_mcp-control'] hub firewall.Set on clone=allow
+Fclone call: {'ok': True, 'name': 'ai-hub-alc'}
+clone netvm=ai-net-tor tags=['ai-managed', 'qmcp-owner_mcp-control'] judged_by_gate=False OpenURL->sys-net=ask
+F
+=================================== FAILURES ===================================
+_ LeadOnItsOwnGateway.test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network _
+
+self = <test_poc_lead_clone.LeadOnItsOwnGateway testMethod=test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network>
+
+    def test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network(self):
+        r = self.call("qmcp.CloneAIManagedQube", {"source": LEAD, "name": "ai-hub-lc"})
+        assert r.get("ok"), r
+        clone = self.app.domains["ai-hub-lc"]
+        net = None if clone.netvm is None else clone.netvm.name
+        fw = decide(self.app, "admin.vm.firewall.Set", HUB, "ai-hub-lc")
+        print(f"clone netvm={net} tags={sorted(self.tags('ai-hub-lc'))} "
+              f"hub firewall.Set on clone={fw}")
+        # Secure: the copy is not a qube on the lead's gateway whose firewall the hub writes.
+>       self.assertFalse(net == "ai-model-gw" and fw == "allow",
+                         "the hub got a qube on the lead's gateway with a firewall it writes")
+E       AssertionError: True is not false : the hub got a qube on the lead's gateway with a firewall it writes
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py:70: AssertionError
+_ VisibleAnonymousLead.test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous _
+
+self = <test_poc_lead_clone.VisibleAnonymousLead testMethod=test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous>
+
+    def test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous(self):
+        p = self.make(hub_sees=True, quota="40G")
+        self.green(p)
+        r = self.call("qmcp.CloneAIManagedQube", {"source": p.lead, "name": "ai-hub-alc"})
+        print("clone call:", r)
+        if not r.get("ok"):
+            return                          # refused: secure
+        clone = self.app.domains["ai-hub-alc"]
+        tags = self.tags("ai-hub-alc")
+        net = None if clone.netvm is None else clone.netvm.name
+        judged = any("ai-hub-alc" in str(v.problems) or "ai-hub-alc" in getattr(v, "qubes", ())
+                     for v in anon.run(self.app, act=False))
+        print(f"clone netvm={net} tags={sorted(tags)} judged_by_gate={judged} "
+              f"OpenURL->sys-net={decide(self.app, 'qubes.OpenURL', 'ai-hub-alc', 'sys-net')}")
+        # Secure: a copy of an anonymous project's lead keeps the anonymous badge,
+        # as the hub's clone of that project's member does (test_anon.py:1196).
+>       self.assertIn(projects.ANON, tags)
+E       AssertionError: 'qmcp-anon' not found in {'qmcp-owner_mcp-control', 'ai-managed'}
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py:91: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py::LeadOnItsOwnGateway::test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py::VisibleAnonymousLead::test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous
+2 failed, 1 passed in 0.45s
+RC=1
+--- test_poc_menu_items.py ---
+lead -> {'ok': True, 'feature': 'menu-items', 'value': '../../../../../../home/user/Pictures/photo.desktop'}
+F.hub menu-items='../../../../../../home/user/Pictures/photo.desktop' -> {'ok': True, 'feature': 'menu-items', 'value': '../../../../../../home/user/Pictures/photo.desktop'} stored='../../../../../../home/user/Pictures/photo.desktop'
+F
+=================================== FAILURES ===================================
+___________ MenuItems.test_a_lead_cannot_put_a_path_into_menu_items ____________
+
+self = <test_poc_menu_items.MenuItems testMethod=test_a_lead_cannot_put_a_path_into_menu_items>
+
+    def test_a_lead_cannot_put_a_path_into_menu_items(self):
+        r = self.lcall("qmcp.SetFeatureAIManaged",
+                       {"name": "ai-osint-w1", "feature": "menu-items", "value": BAD[0]}, lead=LEAD)
+        print("lead ->", r)
+>       self.assertFalse(r.get("ok"))
+E       AssertionError: True is not false
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py:38: AssertionError
+___________ MenuItems.test_the_hub_cannot_put_a_path_into_menu_items ___________
+
+self = <test_poc_menu_items.MenuItems testMethod=test_the_hub_cannot_put_a_path_into_menu_items>
+
+    def test_the_hub_cannot_put_a_path_into_menu_items(self):
+        for value in BAD:
+            for key in ("menu-items", "default-menu-items"):
+                r = self.call("qmcp.SetFeatureAIManaged",
+                              {"name": "ai-hubq", "feature": key, "value": value})
+                print(f"hub {key}={value!r} -> {r} stored="
+                      f"{self.app.domains['ai-hubq'].features.get(key)!r}")
+>               self.assertFalse(r.get("ok"), (key, value))
+E               AssertionError: True is not false : ('menu-items', '../../../../../../home/user/Pictures/photo.desktop')
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py:32: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py::MenuItems::test_a_lead_cannot_put_a_path_into_menu_items
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py::MenuItems::test_the_hub_cannot_put_a_path_into_menu_items
+2 failed, 1 passed in 0.07s
+RC=1
+--- test_poc_whonix_policy.py ---
+F
+=================================== FAILURES ===================================
+_ WhonixPolicyLeak.test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway _
+
+self = <test_poc_whonix_policy.WhonixPolicyLeak testMethod=test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway>
+
+    def test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="u43whx-"))
+        try:
+            base = HERE / "data/upstream-policy-4.3"
+            for f in base.iterdir():
+                if f.is_dir():
+                    shutil.copytree(f, tmp / f.name)
+                else:
+                    shutil.copy(f, tmp / f.name)
+            (tmp / "80-whonix.policy").write_text(WHONIX_LINES)
+            shutil.copy(HERE.parent / "policy/30-mcp-control.policy", tmp / "30-mcp-control.policy")
+            pol = parser.FilePolicy(policy_path=[tmp])
+            info = {"domains": {
+                "dom0": {"type": "AdminVM", "tags": [], "power_state": "Running", "uuid": "00000000-0000-0000-0000-000000000000"},
+                "ai-whonix": {"type": "AppVM", "tags": ["ai-managed", "anon-vm", "sdwdate-gui-client"], "power_state": "Running", "uuid": "11111111-1111-1111-1111-111111111111"},
+                "sys-whonix": {"type": "AppVM", "tags": ["anon-gateway", "sdwdate-gui-server"], "power_state": "Running", "uuid": "22222222-2222-2222-2222-222222222222"},
+                "normal-ws": {"type": "AppVM", "tags": ["anon-vm", "sdwdate-gui-client"], "power_state": "Running", "uuid": "33333333-3333-3333-3333-333333333333"},
+            }}
+            for svc in ("sdwdate-gui.Connect", "sdwdate-gui.ConnectCheck",
+                        "sdwdate.Connect", "sdwdate.ConnectCheck", "whonix.NewStatus"):
+                req_ctl = parser.Request(svc, "+", "normal-ws", "sys-whonix", system_info=info,
+                                         allow_resolution_type=_Allow, ask_resolution_type=_Ask)
+                self.assertIsInstance(pol.evaluate(req_ctl), parser.AllowResolution)
+                req_ai = parser.Request(svc, "+", "ai-whonix", "sys-whonix", system_info=info,
+                                        allow_resolution_type=_Allow, ask_resolution_type=_Ask)
+>               with self.assertRaises(AccessDenied, msg=f"{svc} allowed from ai-whonix to sys-whonix"):
+E               AssertionError: AccessDenied not raised : sdwdate-gui.Connect allowed from ai-whonix to sys-whonix
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-03/poc/test_poc_whonix_policy.py:59: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-03/poc/test_poc_whonix_policy.py::WhonixPolicyLeak::test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway
+1 failed in 0.03s
+RC=1
+--- test_poc_getdate_oracle.py ---
+.GetDate ai-work -> hub (mcp-control): deny (missing=allow->dom0)
+F
+=================================== FAILURES ===================================
+_ GetDateOracle.test_getdate_does_not_distinguish_special_targets_from_missing_names _
+
+self = <test_poc_getdate_oracle.GetDateOracle testMethod=test_getdate_does_not_distinguish_special_targets_from_missing_names>
+
+    def test_getdate_does_not_distinguish_special_targets_from_missing_names(self):
+        p_hid = self.make(hub_sees=False, quota="40G")
+        self.app.vm("ai-whonix", tags={"ai-managed", "anon-vm"})
+        missing = decide(self.app, "qubes.GetDate", "ai-work", "no-such-qube")
+        self.assertEqual(missing, "allow->dom0")
+        for label, tgt in (
+            ("hub", HUB),
+            ("lead", LEAD),
+            ("guarded", "ai-debian-13-g"),
+            ("hidden-lead", p_hid.lead),
+        ):
+            got = decide(self.app, "qubes.GetDate", "ai-work", tgt)
+            print(f"GetDate ai-work -> {label} ({tgt}): {got} (missing={missing})")
+>           self.assertEqual(got, missing, f"GetDate oracle on {label}")
+E           AssertionError: 'deny' != 'allow->dom0'
+E           - deny
+E           + allow->dom0
+E            : GetDate oracle on hub
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-04/poc/test_poc_getdate_oracle.py:53: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  root:parser.py:445 qrexec: target 'no-such-qube' does not exist, using @default instead
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-04/poc/test_poc_getdate_oracle.py::GetDateOracle::test_getdate_does_not_distinguish_special_targets_from_missing_names
+1 failed, 1 passed in 0.14s
+RC=1
+--- test_poc_hidden_manage.py ---
+.outside_dependants(tpl-hid-only)=[]
+F
+=================================== FAILURES ===================================
+_ HiddenTemplateManage.test_hub_qube_manage_refuses_template_used_by_hidden_project _
+
+self = <test_poc_hidden_manage.HiddenTemplateManage testMethod=test_hub_qube_manage_refuses_template_used_by_hidden_project>
+
+    def test_hub_qube_manage_refuses_template_used_by_hidden_project(self):
+        tpl = self.app.vm("tpl-hid-only", klass="TemplateVM", netvm=None,
+                          tags={"ai-managed", "qmcp-guarded"})
+        fleet.create_project(self.app, None, "template", tpl.name,
+                             templates=[tpl.name], networks=["ai-net-tor"],
+                             quota="10G", lead_netvm="ai-net-tor",
+                             model="api.example.org:443", anonymous=True, hub_sees=False)
+        p = next(v for v in projects.load().values() if v.hidden)
+        deps = fleet.outside_dependants(self.app, tpl.name)
+        print(f"outside_dependants({tpl.name})={deps}")
+>       self.assertIn(p.lead, deps)
+E       AssertionError: 'ai-th6beau9-lead' not found in []
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-05/poc/test_poc_hidden_manage.py:24: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-05/poc/test_poc_hidden_manage.py::HiddenTemplateManage::test_hub_qube_manage_refuses_template_used_by_hidden_project
+1 failed, 1 passed in 0.10s
+RC=1
+================ HARNESS ARM: AFTER (EXP-U43 patch) ================
+--- test_poc_lead_clone.py ---
+.clone netvm=None tags=['ai-managed', 'qmcp-owner_mcp-control'] hub firewall.Set on clone=allow
+.clone call: {'ok': False, 'error': "an anonymous project's lead cannot be cloned"}
+.
+3 passed in 0.26s
+RC=0
+--- test_poc_menu_items.py ---
+lead -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'}
+..hub menu-items='../../../../../../home/user/Pictures/photo.desktop' -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'} stored=None
+hub default-menu-items='../../../../../../home/user/Pictures/photo.desktop' -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'} stored=None
+hub menu-items='/home/user/.local/share/icons/vault.desktop' -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'} stored=None
+hub default-menu-items='/home/user/.local/share/icons/vault.desktop' -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'} stored=None
+hub menu-items='../../vault/apps.icons/org.gnome.Nautilus.desktop' -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'} stored=None
+hub default-menu-items='../../vault/apps.icons/org.gnome.Nautilus.desktop' -> {'ok': False, 'error': 'menu items must be space-separated .desktop file names'} stored=None
+.
+3 passed in 0.08s
+RC=0
+--- test_poc_whonix_policy.py ---
+.
+1 passed in 0.02s
+RC=0
+--- test_poc_getdate_oracle.py ---
+.GetDate ai-work -> hub (mcp-control): allow->dom0 (missing=allow->dom0)
+GetDate ai-work -> lead (ai-osint-lead): allow->dom0 (missing=allow->dom0)
+GetDate ai-work -> guarded (ai-debian-13-g): allow->dom0 (missing=allow->dom0)
+GetDate ai-work -> hidden-lead (ai-op6eqfau-lead): allow->dom0 (missing=allow->dom0)
+.
+2 passed in 0.19s
+RC=0
+--- test_poc_hidden_manage.py ---
+.outside_dependants(tpl-hid-only)=['ai-jget8j1s-lead']
+proposal show plan: tpl-hid-only is the template of qubes the hub does not operate (outside AI space or guarded) (ai-jget8j1s-lead), which a hub's proposal cannot manage, so accepting it will fail and change nothing
+proposal accept: False ["stopped: 'tpl-hid-only' is the template of qubes the hub does not operate (outside AI space or guarded) (ai-jget8j1s-lead): a hub's proposal cannot manage it, since the hub would have root in what they run (qmcp manage tpl-hid-only yourself if you mean it)"]
+.
+2 passed in 0.15s
+RC=0
+================ HARNESS ARM: REVERTED (9bf3b7d) ================
+--- test_poc_lead_clone.py ---
+.clone netvm=ai-model-gw tags=['ai-managed', 'qmcp-owner_mcp-control'] hub firewall.Set on clone=allow
+Fclone call: {'ok': True, 'name': 'ai-hub-alc'}
+clone netvm=ai-net-tor tags=['ai-managed', 'qmcp-owner_mcp-control'] judged_by_gate=False OpenURL->sys-net=ask
+F
+=================================== FAILURES ===================================
+_ LeadOnItsOwnGateway.test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network _
+
+self = <test_poc_lead_clone.LeadOnItsOwnGateway testMethod=test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network>
+
+    def test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network(self):
+        r = self.call("qmcp.CloneAIManagedQube", {"source": LEAD, "name": "ai-hub-lc"})
+        assert r.get("ok"), r
+        clone = self.app.domains["ai-hub-lc"]
+        net = None if clone.netvm is None else clone.netvm.name
+        fw = decide(self.app, "admin.vm.firewall.Set", HUB, "ai-hub-lc")
+        print(f"clone netvm={net} tags={sorted(self.tags('ai-hub-lc'))} "
+              f"hub firewall.Set on clone={fw}")
+        # Secure: the copy is not a qube on the lead's gateway whose firewall the hub writes.
+>       self.assertFalse(net == "ai-model-gw" and fw == "allow",
+                         "the hub got a qube on the lead's gateway with a firewall it writes")
+E       AssertionError: True is not false : the hub got a qube on the lead's gateway with a firewall it writes
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py:70: AssertionError
+_ VisibleAnonymousLead.test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous _
+
+self = <test_poc_lead_clone.VisibleAnonymousLead testMethod=test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous>
+
+    def test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous(self):
+        p = self.make(hub_sees=True, quota="40G")
+        self.green(p)
+        r = self.call("qmcp.CloneAIManagedQube", {"source": p.lead, "name": "ai-hub-alc"})
+        print("clone call:", r)
+        if not r.get("ok"):
+            return                          # refused: secure
+        clone = self.app.domains["ai-hub-alc"]
+        tags = self.tags("ai-hub-alc")
+        net = None if clone.netvm is None else clone.netvm.name
+        judged = any("ai-hub-alc" in str(v.problems) or "ai-hub-alc" in getattr(v, "qubes", ())
+                     for v in anon.run(self.app, act=False))
+        print(f"clone netvm={net} tags={sorted(tags)} judged_by_gate={judged} "
+              f"OpenURL->sys-net={decide(self.app, 'qubes.OpenURL', 'ai-hub-alc', 'sys-net')}")
+        # Secure: a copy of an anonymous project's lead keeps the anonymous badge,
+        # as the hub's clone of that project's member does (test_anon.py:1196).
+>       self.assertIn(projects.ANON, tags)
+E       AssertionError: 'qmcp-anon' not found in {'ai-managed', 'qmcp-owner_mcp-control'}
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py:91: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py::LeadOnItsOwnGateway::test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-01/poc/test_poc_lead_clone.py::VisibleAnonymousLead::test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous
+2 failed, 1 passed in 0.29s
+RC=1
+--- test_poc_menu_items.py ---
+lead -> {'ok': True, 'feature': 'menu-items', 'value': '../../../../../../home/user/Pictures/photo.desktop'}
+F.hub menu-items='../../../../../../home/user/Pictures/photo.desktop' -> {'ok': True, 'feature': 'menu-items', 'value': '../../../../../../home/user/Pictures/photo.desktop'} stored='../../../../../../home/user/Pictures/photo.desktop'
+F
+=================================== FAILURES ===================================
+___________ MenuItems.test_a_lead_cannot_put_a_path_into_menu_items ____________
+
+self = <test_poc_menu_items.MenuItems testMethod=test_a_lead_cannot_put_a_path_into_menu_items>
+
+    def test_a_lead_cannot_put_a_path_into_menu_items(self):
+        r = self.lcall("qmcp.SetFeatureAIManaged",
+                       {"name": "ai-osint-w1", "feature": "menu-items", "value": BAD[0]}, lead=LEAD)
+        print("lead ->", r)
+>       self.assertFalse(r.get("ok"))
+E       AssertionError: True is not false
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py:38: AssertionError
+___________ MenuItems.test_the_hub_cannot_put_a_path_into_menu_items ___________
+
+self = <test_poc_menu_items.MenuItems testMethod=test_the_hub_cannot_put_a_path_into_menu_items>
+
+    def test_the_hub_cannot_put_a_path_into_menu_items(self):
+        for value in BAD:
+            for key in ("menu-items", "default-menu-items"):
+                r = self.call("qmcp.SetFeatureAIManaged",
+                              {"name": "ai-hubq", "feature": key, "value": value})
+                print(f"hub {key}={value!r} -> {r} stored="
+                      f"{self.app.domains['ai-hubq'].features.get(key)!r}")
+>               self.assertFalse(r.get("ok"), (key, value))
+E               AssertionError: True is not false : ('menu-items', '../../../../../../home/user/Pictures/photo.desktop')
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py:32: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py::MenuItems::test_a_lead_cannot_put_a_path_into_menu_items
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-02/poc/test_poc_menu_items.py::MenuItems::test_the_hub_cannot_put_a_path_into_menu_items
+2 failed, 1 passed in 0.07s
+RC=1
+--- test_poc_whonix_policy.py ---
+F
+=================================== FAILURES ===================================
+_ WhonixPolicyLeak.test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway _
+
+self = <test_poc_whonix_policy.WhonixPolicyLeak testMethod=test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway>
+
+    def test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway(self):
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix="u43whx-"))
+        try:
+            base = HERE / "data/upstream-policy-4.3"
+            for f in base.iterdir():
+                if f.is_dir():
+                    shutil.copytree(f, tmp / f.name)
+                else:
+                    shutil.copy(f, tmp / f.name)
+            (tmp / "80-whonix.policy").write_text(WHONIX_LINES)
+            shutil.copy(HERE.parent / "policy/30-mcp-control.policy", tmp / "30-mcp-control.policy")
+            pol = parser.FilePolicy(policy_path=[tmp])
+            info = {"domains": {
+                "dom0": {"type": "AdminVM", "tags": [], "power_state": "Running", "uuid": "00000000-0000-0000-0000-000000000000"},
+                "ai-whonix": {"type": "AppVM", "tags": ["ai-managed", "anon-vm", "sdwdate-gui-client"], "power_state": "Running", "uuid": "11111111-1111-1111-1111-111111111111"},
+                "sys-whonix": {"type": "AppVM", "tags": ["anon-gateway", "sdwdate-gui-server"], "power_state": "Running", "uuid": "22222222-2222-2222-2222-222222222222"},
+                "normal-ws": {"type": "AppVM", "tags": ["anon-vm", "sdwdate-gui-client"], "power_state": "Running", "uuid": "33333333-3333-3333-3333-333333333333"},
+            }}
+            for svc in ("sdwdate-gui.Connect", "sdwdate-gui.ConnectCheck",
+                        "sdwdate.Connect", "sdwdate.ConnectCheck", "whonix.NewStatus"):
+                req_ctl = parser.Request(svc, "+", "normal-ws", "sys-whonix", system_info=info,
+                                         allow_resolution_type=_Allow, ask_resolution_type=_Ask)
+                self.assertIsInstance(pol.evaluate(req_ctl), parser.AllowResolution)
+                req_ai = parser.Request(svc, "+", "ai-whonix", "sys-whonix", system_info=info,
+                                        allow_resolution_type=_Allow, ask_resolution_type=_Ask)
+>               with self.assertRaises(AccessDenied, msg=f"{svc} allowed from ai-whonix to sys-whonix"):
+E               AssertionError: AccessDenied not raised : sdwdate-gui.Connect allowed from ai-whonix to sys-whonix
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-03/poc/test_poc_whonix_policy.py:59: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-03/poc/test_poc_whonix_policy.py::WhonixPolicyLeak::test_ai_whonix_qube_cannot_reach_out_of_scope_whonix_gateway
+1 failed in 0.03s
+RC=1
+--- test_poc_getdate_oracle.py ---
+.GetDate ai-work -> hub (mcp-control): deny (missing=allow->dom0)
+F
+=================================== FAILURES ===================================
+_ GetDateOracle.test_getdate_does_not_distinguish_special_targets_from_missing_names _
+
+self = <test_poc_getdate_oracle.GetDateOracle testMethod=test_getdate_does_not_distinguish_special_targets_from_missing_names>
+
+    def test_getdate_does_not_distinguish_special_targets_from_missing_names(self):
+        p_hid = self.make(hub_sees=False, quota="40G")
+        self.app.vm("ai-whonix", tags={"ai-managed", "anon-vm"})
+        missing = decide(self.app, "qubes.GetDate", "ai-work", "no-such-qube")
+        self.assertEqual(missing, "allow->dom0")
+        for label, tgt in (
+            ("hub", HUB),
+            ("lead", LEAD),
+            ("guarded", "ai-debian-13-g"),
+            ("hidden-lead", p_hid.lead),
+        ):
+            got = decide(self.app, "qubes.GetDate", "ai-work", tgt)
+            print(f"GetDate ai-work -> {label} ({tgt}): {got} (missing={missing})")
+>           self.assertEqual(got, missing, f"GetDate oracle on {label}")
+E           AssertionError: 'deny' != 'allow->dom0'
+E           - deny
+E           + allow->dom0
+E            : GetDate oracle on hub
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-04/poc/test_poc_getdate_oracle.py:53: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  root:parser.py:445 qrexec: target 'no-such-qube' does not exist, using @default instead
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-04/poc/test_poc_getdate_oracle.py::GetDateOracle::test_getdate_does_not_distinguish_special_targets_from_missing_names
+1 failed, 1 passed in 0.14s
+RC=1
+--- test_poc_hidden_manage.py ---
+.outside_dependants(tpl-hid-only)=[]
+F
+=================================== FAILURES ===================================
+_ HiddenTemplateManage.test_hub_qube_manage_refuses_template_used_by_hidden_project _
+
+self = <test_poc_hidden_manage.HiddenTemplateManage testMethod=test_hub_qube_manage_refuses_template_used_by_hidden_project>
+
+    def test_hub_qube_manage_refuses_template_used_by_hidden_project(self):
+        tpl = self.app.vm("tpl-hid-only", klass="TemplateVM", netvm=None,
+                          tags={"ai-managed", "qmcp-guarded"})
+        fleet.create_project(self.app, None, "template", tpl.name,
+                             templates=[tpl.name], networks=["ai-net-tor"],
+                             quota="10G", lead_netvm="ai-net-tor",
+                             model="api.example.org:443", anonymous=True, hub_sees=False)
+        p = next(v for v in projects.load().values() if v.hidden)
+        deps = fleet.outside_dependants(self.app, tpl.name)
+        print(f"outside_dependants({tpl.name})={deps}")
+>       self.assertIn(p.lead, deps)
+E       AssertionError: 'ai-ensolni1-lead' not found in []
+
+/srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-05/poc/test_poc_hidden_manage.py:24: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../../srv/qubes-lab/runs/completion-20261212/EXP-U43/finding-05/poc/test_poc_hidden_manage.py::HiddenTemplateManage::test_hub_qube_manage_refuses_template_used_by_hidden_project
+1 failed, 1 passed in 0.10s
+RC=1

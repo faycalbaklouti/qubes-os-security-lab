@@ -1,0 +1,141 @@
+From 930eded6f70ac72e5c1044922eb8916776bbccbe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:08:13 +0000
+Subject: [RFC PATCH] x86: don't update secondary system time for a remote vCPU
+
+VCPUOP_register_vcpu_time_memory_area (native and compat) and the
+vcpu_info case of map_guest_area() call force_update_vcpu_system_time()
+for the vCPU named by the caller, which need not be the current one.
+That reaches update_secondary_system_time(), which loads
+v->arch.time_guest_area.map and writes through it with no lock held, or
+copies into time_info_guest in current's address space.
+
+For the current vCPU this is safe because the area can only be replaced
+or unmapped by the vCPU itself or while it is paused. For a remote vCPU
+nothing keeps time_guest_area.map in place: the remote vCPU, or a third
+vCPU that has paused it, can unmap the area via
+VCPUOP_register_vcpu_time_phys_area between the pointer load and the
+final store. map_guest_area() pauses only the subject vCPU and holds the
+domain lock only across the pointer swap, so neither excludes a remote
+writer. The write then hits a page whose page and writable-type
+references were already dropped, or faults on the unmapped global vmap
+in debug builds.
+
+Guard force_update_vcpu_system_time() with v == current in the unlocked
+VCPUOP_register_vcpu_time_memory_area paths, and skip
+update_secondary_system_time() when v != current so VCPUOP_register_vcpu_info
+still populates primary vcpu_info.time for a paused remote vCPU. The
+remote vCPU updates its secondary time area when it is next scheduled.
+
+Fixes: c2e285ea0e6d ("x86: update GADDR based secondary time area")
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO. If the change looks right, please take it over under
+your own name. The patch and this analysis were prepared with an AI
+coding assistant.
+
+Tested on staging fd1959f8f6f5 (x86_64, gcc 13.3), Xen booted in a
+KVM guest with a Linux dom0. An XTF HVM guest with two vCPUs runs this
+loop: vCPU1 registers its own area with
+VCPUOP_register_vcpu_time_phys_area, unregisters it again (addr ~0)
+and zeroes it, cycling over 8 pages; vCPU0 keeps calling
+VCPUOP_register_vcpu_time_memory_area for vCPU1. The test was run as
+hvm64 (do_vcpu_op) and hvm32 (compat_vcpu_op).
+
+Stock, debug build, hvm32 run:
+
+  (XEN) ----[ Xen-4.23-unstable  x86_64  debug=y  Not tainted ]----
+  (XEN) RIP:    e008:[<ffff82d04037c3f9>] update_secondary_system_time+0x10e/0x21b
+  (XEN) Xen call trace:
+  (XEN)    [<ffff82d04037c3f9>] R update_secondary_system_time+0x10e/0x21b
+  (XEN)    [<ffff82d04037cb8f>] F arch/x86/time.c#__update_vcpu_system_time+0x98/0xfc
+  (XEN)    [<ffff82d04037cfd4>] F force_update_vcpu_system_time+0xe/0x14
+  (XEN)    [<ffff82d040348e63>] F compat_vcpu_op+0x347/0x371
+  (XEN)    [<ffff82d04030d756>] F hvm_hypercall+0x663/0x995
+  (XEN) Panic on CPU 0:
+  (XEN) FATAL PAGE FAULT
+  (XEN) [error_code=0002]
+  (XEN) Faulting linear address: ffff82c000265000
+
+That is vCPU0's hypercall writing through vCPU1's mapping after vCPU1
+had unmapped it. Both stock debug runs crashed this way in the hvm32
+part, within 200,000 iterations; the hvm64 parts finished without
+hitting it.
+
+In a release build map_domain_page_global() returns the directmap
+address, so the same late write doesn't fault and lands in the page
+after its references were dropped. The release runs (2 x 200,000
+iterations) didn't catch such a write in the guest's own page, and I
+did not try to get the page freed and reused in the window.
+
+With this patch, debug and release builds, hvm64 and hvm32,
+200,000 iterations each: no fault and no write into an unregistered
+area ("post_unmap_writes=0"). An XTF selftest guest still passes, and
+registering the area for the current vCPU still fills it at once.
+
+The QEMU threads of the outer VM were pinned to two host CPUs for
+these runs, so that a Xen pCPU can be preempted inside the window.
+
+Trade-off: when one vCPU registers the handle based area for another
+one, the area is no longer written at once. The other vCPU's next
+update_vcpu_system_time() fills it, and that is skipped while the
+primary time info is unchanged, so it can take until the next time
+calibration. Linux registers this area only for the current vCPU.
+Taking the domain lock around the forced update for a remote vCPU
+would keep the old behaviour, but needs the
+hypercall_deadlock_mutex/-ERESTART pattern and is a bigger change.
+
+The defect has been public since 3 December 2026 in
+https://github.com/faycalbaklouti/qubes-os-security-lab, so this goes
+to the list directly, with security@ in Cc.
+
+Logs and test code:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9c59367ef779dc3a476fadacfc69e426e95e919d/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+
+ xen/arch/x86/domain.c        | 3 ++-
+ xen/arch/x86/time.c          | 3 +++
+ xen/arch/x86/x86_64/domain.c | 3 ++-
+ 3 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index 1b60046627..1d3827e82e 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -1722,7 +1722,8 @@ long do_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+         rc = 0;
+         v->arch.time_info_guest = area.addr.h;
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+ 
+         break;
+     }
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 7a99f1dfe0..796db82852 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1876,6 +1876,9 @@ bool update_secondary_system_time(struct vcpu *v,
+     struct vcpu_time_info *map = v->arch.time_guest_area.map;
+     struct guest_memory_policy policy = { .nested_guest_mode = false };
+ 
++    if ( v != current )
++        return true;
++
+     if ( map )
+     {
+         write_time_guest_area(map, u);
+diff --git a/xen/arch/x86/x86_64/domain.c b/xen/arch/x86/x86_64/domain.c
+index 533b0b21a0..cb61642470 100644
+--- a/xen/arch/x86/x86_64/domain.c
++++ b/xen/arch/x86/x86_64/domain.c
+@@ -113,7 +113,8 @@ compat_vcpu_op(int cmd, unsigned int vcpuid, XEN_GUEST_HANDLE_PARAM(void) arg)
+         rc = 0;
+         guest_from_compat_handle(v->arch.time_info_guest, area.addr.h);
+ 
+-        force_update_vcpu_system_time(v);
++        if ( v == current )
++            force_update_vcpu_system_time(v);
+ 
+         break;
+     }

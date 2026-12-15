@@ -1,0 +1,74 @@
+I've now built and booted both patches on GRUB master 3f18b9a4954a, and
+the results match the series: nothing in either patch needs changing.
+The notes under the patches say GRUB itself was not built or booted;
+it now has been, and the boot logs are linked at the end.
+
+Patch 1 (multiboot_elfxx) was booted in QEMU on i386-pc (BIOS) and
+x86_64-efi (OVMF). A normal ELF32 test kernel boots under multiboot and
+multiboot2 on both stock and patched builds. For the malformed images,
+GRUB's write_dword first fills the 64 bytes past the segment buffer
+with 0xdeadbeef, then the image is loaded. With p_filesz > p_memsz on
+i386-pc:
+
+  stock:
+  grub> multiboot /boot/kernel-filesz.elf
+  466: out of range pointer: 0x5245564f
+  free magic is broken at 0x4002000: 0x465f425f
+  (repeats until the screen fills)
+  0000000004002000: 0x5245564f 0x574f4c46 0x465f425f 0x53454c49
+
+  patched:
+  grub> multiboot /boot/kernel-filesz.elf
+  error: .../loader/multiboot_elfxx.c:grub_multiboot_load_elf32:120:
+  invalid ELF segment size.
+  grub>
+  0000000004002000: 0xdeadbeef 0xdeadbeef 0xdeadbeef 0xdeadbeef
+
+The 32-bit wrap case (multiboot2, relocatable header) behaves the same
+way: stock panics with "free magic is broken at 0x4001000", patched
+prints "invalid ELF segment size". On x86_64-efi stock overwrites the
+same bytes without panicking, and patched rejects both images. ELF64
+Multiboot images were not booted.
+
+Patch 2 (kern/xen/cmdline) was booted as i386-xen_pvh and x86_64-xen
+images in PVH and PV guests on Xen 4.19.6 (Qubes OS 4.3.2, bare
+metal). A normal command line exports the xen_grub_env_* variables and
+reaches grub> on both builds.
+
+A 1024-byte command line can't make an allocation fail, so I added a
+small test-only hook to cmdline.c in both the stock and the patched
+build: e2e_fail_alloc=N on the guest command line makes the Nth
+allocation return NULL and print "e2e injected allocation failure".
+The hook is not part of the patch. Both builds print the hook's error;
+the difference is what happens next.
+
+Address 0 is mapped writable in booted Xen GRUB, so the NULL write
+doesn't fault. On x86_64-xen it lands on GRUB's own _start code. With
+e2e_fail_alloc=16 (param_keys[0] fails):
+
+  stock:
+  ENV xen_grub_env_alpha=hello
+  00000000  78 65 6e 5f 67 72 75 62  5f 65 6e 76 5f 61 6c 70  |xen_grub_env_alp|
+
+  patched:
+  ENV xen_grub_env_alpha=
+  00000000  48 8d 24 25 00 30 41 00  48 89 35 21 10 42 00 48  |H.$%.0A.H.5!.B.H|
+  grub>
+
+(The patched bytes are the normal _start code, identical to a boot
+without injection.) The same holds for a failing param_vals entry
+(N=17, N=21) and on PVH, where stock writes to physical page 0. One
+part was not reached by the boot: the hook can't fail the words
+realloc in append_word_to_list() with the size already incremented, so
+that fix is still covered only by the user-space harness.
+
+Commands, test sources, QEMU memory dumps, screenshots, and the raw
+serial and Xen console logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8e2ac97d51a48059b0511b60fe3082b3efa178c2/proofs/gnu-grub__grub__multiboot-xen-cmdline/README.md
+
+How to pick these up is unchanged: GRUB now takes merge requests on
+gitlab.freedesktop.org, and I have no account there. I send under a
+pseudonym and can't add a Signed-off-by, so if the patches look right,
+one of you would need to carry them under your own name.
+
+Written with AI assistance.

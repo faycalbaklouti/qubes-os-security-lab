@@ -1,0 +1,43 @@
+From 4c856235956ff98634ea15d9a77873a545b8199c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 02:55:22 +0000
+Subject: [RFC PATCH] libxl: fix memcmp OOB read and empty drive name in
+ device_virtdisk_matches
+
+device_virtdisk_matches() uses memcmp(virtpath, devtype, tl) where tl is
+strlen(devtype) (2 or 3), which reads past the end of virtpath when
+virtpath is shorter than devtype. Use strncmp() instead.
+
+In addition, when virtpath equals devtype with no drive letter (such as
+"xvd"), the loop exits with *index_r == -1 and device_virtdisk_matches()
+still returns 1, causing libxl__device_disk_dev_number() to compute
+(-1) << 4 (undefined behaviour) and return -16. Reject *index_r < 0.
+---
+ tools/libs/light/libxl_device.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+index 42d71c1..bae2638 100644
+--- a/tools/libs/light/libxl_device.c
++++ b/tools/libs/light/libxl_device.c
+@@ -564,7 +564,7 @@ static int device_virtdisk_matches(const char *virtpath, const char *devtype,
+     long pl;
+ 
+     tl = strlen(devtype);
+-    if (memcmp(virtpath, devtype, tl))
++    if (strncmp(virtpath, devtype, tl))
+         return 0;
+ 
+     /* We decode the drive letter as if it were in base 52
+@@ -586,6 +586,8 @@ static int device_virtdisk_matches(const char *virtpath, const char *devtype,
+         if (*index_r > max_index)
+             return 0;
+     }
++    if (*index_r < 0)
++        return 0;
+ 
+     if (!*p) {
+         *partition_r = 0;
+-- 
+2.43.0
+

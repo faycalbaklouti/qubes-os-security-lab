@@ -1,0 +1,137 @@
+From 63ede85e84c05408e6c05087835dae335cb2c237 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:36:34 +0000
+Subject: [PATCH 01/10] x86/msi: free MSI descriptors via RCU (H3 / C1)
+
+---
+ xen/arch/x86/hvm/vmsi.c        | 18 ++++++++++--------
+ xen/arch/x86/include/asm/msi.h |  2 ++
+ xen/arch/x86/msi.c             | 14 ++++++++++----
+ 3 files changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+index e175b5e..e2ca162 100644
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -213,7 +213,7 @@ static struct msi_desc *msixtbl_addr_to_desc(
+ 
+     nr_entry = (addr - entry->gtable) / PCI_MSIX_ENTRY_SIZE;
+ 
+-    list_for_each_entry( desc, &entry->pdev->msi_list, list )
++    list_for_each_entry_rcu( desc, &entry->pdev->msi_list, list )
+         if ( desc->msi_attrib.type == PCI_CAP_ID_MSIX &&
+              desc->msi_attrib.entry_nr == nr_entry )
+             return desc;
+@@ -446,7 +446,7 @@ static int msixtbl_write(struct vcpu *v, unsigned long address,
+     struct msixtbl_entry *entry;
+     const struct msi_desc *msi_desc;
+     unsigned int nr_entry, index;
+-    int r = X86EMUL_UNHANDLEABLE;
++    int irq, r = X86EMUL_UNHANDLEABLE;
+     unsigned long flags;
+     struct irq_desc *desc;
+ 
+@@ -506,19 +506,21 @@ static int msixtbl_write(struct vcpu *v, unsigned long address,
+     }
+ 
+     msi_desc = msixtbl_addr_to_desc(entry, address);
+-    if ( !msi_desc || msi_desc->irq < 0 )
++    if ( !msi_desc )
+         goto out;
+-    
+-    desc = irq_to_desc(msi_desc->irq);
++
++    irq = read_atomic(&msi_desc->irq);
++    if ( irq < 0 )
++        goto out;
++
++    desc = irq_to_desc(irq);
+     if ( !desc )
+         goto out;
+ 
+     spin_lock_irqsave(&desc->lock, flags);
+ 
+-    if ( !desc->msi_desc )
++    if ( desc->msi_desc != msi_desc )
+         goto unlock;
+-
+-    ASSERT(msi_desc == desc->msi_desc);
+    
+     guest_mask_msi_irq(desc, !!(val & PCI_MSIX_VECTOR_BITMASK));
+ 
+diff --git a/xen/arch/x86/include/asm/msi.h b/xen/arch/x86/include/asm/msi.h
+index 6e6fede..ae48db3 100644
+--- a/xen/arch/x86/include/asm/msi.h
++++ b/xen/arch/x86/include/asm/msi.h
+@@ -3,6 +3,7 @@
+ 
+ #include <xen/cpumask.h>
+ #include <xen/pci.h>
++#include <xen/rcupdate.h>
+ #include <asm/byteorder.h>
+ #include <asm/hvm/vmx/vmcs.h>
+ 
+@@ -111,6 +112,7 @@ struct msi_desc {
+     const struct pi_desc *pi_desc; /* pointer to posted descriptor */
+ 
+     struct list_head list;
++    struct rcu_head rcu;
+ 
+     union {
+         void __iomem *mask_base; /* va for the entry in mask table */
+diff --git a/xen/arch/x86/msi.c b/xen/arch/x86/msi.c
+index 0c09921..85d2007 100644
+--- a/xen/arch/x86/msi.c
++++ b/xen/arch/x86/msi.c
+@@ -485,6 +485,7 @@ static struct msi_desc *alloc_msi_entry(unsigned int nr)
+         return NULL;
+ 
+     INIT_LIST_HEAD(&entry->list);
++    INIT_RCU_HEAD(&entry->rcu);
+     while ( nr-- )
+     {
+         entry[nr].dev = NULL;
+@@ -542,6 +543,11 @@ int __setup_msi_irq(struct irq_desc *desc, struct msi_desc *msidesc,
+     return ret;
+ }
+ 
++static void cf_check free_msi_entry(struct rcu_head *rcu)
++{
++    xfree(container_of(rcu, struct msi_desc, rcu));
++}
++
+ int msi_free_irq(struct msi_desc *entry)
+ {
+     unsigned int nr = entry->msi_attrib.type != PCI_CAP_ID_MSIX
+@@ -561,8 +567,8 @@ int msi_free_irq(struct msi_desc *entry)
+         msix_put_fixmap(entry->dev->msix,
+                         virt_to_fix((unsigned long)entry->mask_base));
+ 
+-    list_del(&entry->list);
+-    xfree(entry);
++    list_del_rcu(&entry->list);
++    call_rcu(&entry->rcu, free_msi_entry);
+     return 0;
+ }
+ 
+@@ -643,7 +649,7 @@ static int msi_capability_init(struct pci_dev *dev,
+         maskbits |= ~(uint32_t)0 >> (32 - dev->msi_maxvec);
+         pci_conf_write32(dev->sbdf, mpos, maskbits);
+     }
+-    list_add_tail(&entry->list, &dev->msi_list);
++    list_add_tail_rcu(&entry->list, &dev->msi_list);
+ 
+     *desc = entry;
+     /* Restore the original MSI enabled bits  */
+@@ -917,7 +923,7 @@ static int msix_capability_init(struct pci_dev *dev,
+         entry->dev = dev;
+         entry->mask_base = base;
+ 
+-        list_add_tail(&entry->list, &dev->msi_list);
++        list_add_tail_rcu(&entry->list, &dev->msi_list);
+         *desc = entry;
+     }
+     else
+-- 
+2.43.0
+

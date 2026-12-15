@@ -1,0 +1,15 @@
+# EXP-U34: checked and clean (or not a finding)
+
+| What | Result | Evidence |
+|---|---|---|
+| Development ISO `Qubes-devel.202612061907-x86_64.iso` | `.asc` and `.DIGESTS.asc` good signatures (Qubes OS Weekly Builds Signing Key `9B7E61D3...57BB`), SHA-256 and SHA-512 match | `install-sources/aws4/logs/verify-iso-v2.log` |
+| All 1378 RPMs on that ISO | signature OK; 141 devel host key, 1235 Fedora 41, 2 devel community templates; 0 failures | `install-sources/aws4/logs/iso-rpm-sigs.log` |
+| Devel package keys vs qubes-secpack | devel host / Fedora / Debian / community-templates keys are in secpack `808dbca`, added by commits `761ada7` and `eded22e` with good signatures from the master-key-certified "Qubes security pack" key `D655A4F21830E06A` | `install-sources/secpack-key-chain.log` |
+| Weekly-builds ISO key | not in secpack (58 primary keys checked); named as the ISO signing key in `qubes-release-configs` `Rdevel/qubes-os-devel-iso-online-testing.yml` | `install-sources/secpack-key-chain.log`, `install-sources/README.md` (documentation point, not a vulnerability: the ISO's packages are covered by secpack keys, the installer boot files only by this key) |
+| Installed R4.4 packages vs `origin/main` | all tested dom0 and `fedora-44-xfce` script/Python files match `origin/main` (14 Dec 2026) byte-for-byte (or after RPM's `/usr/bin/*` shebang rewrite); `qubes-gui-daemon-4.4.0-1.14` / `qubes-audio-daemon-4.4.0-1.14` match `qubes-gui-daemon@4d8c251` | `regression/logs/pin-dom0-vs-main.log`, `regression/logs/pin-vm-vs-main.log`, `regression/logs/pin-gui-binaries.log` |
+| Whonix systemcheck `whonix_firewall failed to load!` on sys-whonix | transient: systemcheck ran during a 25 s reload; `whonix-firewall` is `active (exited)`, "Whonix firewall loaded." | `bringup/README.md` |
+| First `qvm-start untrusted` failing with `unable to add vif devices` (libxl rc -9) | start race while sys-firewall was still booting right after dom0 boot, under ~60% host CPU steal; not seen on the settled system | `bringup/dom0/EXP-U34/bringup-pass1-early-boot.log`, `bringup.log` |
+| sys-usb start failure during initial setup | R4.4 default `qrexec_timeout` (60 s) shorter than the nested HVM boot; starts fine with 600 s | `bringup/README.md` |
+| One-off `NEW CONNECTION OPENED` after firewall tightening in `704-r44-stock.log` (15:56) | not reproduced in two follow-up runs (`diag-704-c.log`, `704-r44-stock-verify.log`), both of which showed `tcp dport 2000-20000 reject with icmp admin-prohibited` in `nft` and blocked new TCP connections with `OSError: [Errno 113] No route to host` | `regression/logs/704-r44-stock-verify.log`, `regression/logs/diag-704-c.log` |
+| dom0 package freshness | `qubes-dom0-update --enablerepo=qubes-dom0-current-testing --check-only`: no updates (11:40 UTC) | `bringup/dom0/EXP-U34/bringup.log` |
+| Running Xen = packaged build | build ID `0996e8ad9f9b3b3cc52d4f59fe29404eec3576d5` of the running hypervisor equals that of `/boot/xen-4.22.0.gz` from `xen-hypervisor-4.22.0-1.18.fc41` (`rpm -V` clean) | `xsa/xsa-running-hypervisor.log` |

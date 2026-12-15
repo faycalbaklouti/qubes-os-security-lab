@@ -1,0 +1,123 @@
+From 0e4a51cd28699a5ce253a0017bf4d532c7169660 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:41:32 +0000
+Subject: [PATCH] xen/gntalloc: record per-VMA gref pointers instead of walking
+ global gref_list
+
+gntalloc_mmap() walks per-file next_file entries while gntalloc_vma_close()
+walked the global next_gref list, freeing unrelated file descriptors' live
+grants when allocations across descriptors were interleaved.
+
+Record the exact mapped struct gntalloc_gref pointers in vm_priv->grefs[]
+and roll back partial vm_insert_page() failures cleanly.
+
+Fixes: #11331
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/gntalloc.c | 35 ++++++++++++++++++++++-------------
+ 1 file changed, 22 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
+index 462f67dc3..770e7721e 100644
+--- a/drivers/xen/gntalloc.c
++++ b/drivers/xen/gntalloc.c
+@@ -102,9 +102,9 @@ struct gntalloc_file_private_data {
+ };
+ 
+ struct gntalloc_vma_private_data {
+-	struct gntalloc_gref *gref;
+ 	int users;
+ 	int count;
++	struct gntalloc_gref *grefs[];
+ };
+ 
+ static void __del_gref(struct gntalloc_gref *gref);
+@@ -469,7 +469,7 @@ static void gntalloc_vma_open(struct vm_area_struct *vma)
+ static void gntalloc_vma_close(struct vm_area_struct *vma)
+ {
+ 	struct gntalloc_vma_private_data *priv = vma->vm_private_data;
+-	struct gntalloc_gref *gref, *next;
++	struct gntalloc_gref *gref;
+ 	int i;
+ 
+ 	if (!priv)
+@@ -478,16 +478,13 @@ static void gntalloc_vma_close(struct vm_area_struct *vma)
+ 	mutex_lock(&gref_mutex);
+ 	priv->users--;
+ 	if (priv->users == 0) {
+-		gref = priv->gref;
+ 		for (i = 0; i < priv->count; i++) {
++			gref = priv->grefs[i];
+ 			gref->users--;
+-			next = list_entry(gref->next_gref.next,
+-					  struct gntalloc_gref, next_gref);
+ 			if (gref->users == 0)
+ 				__del_gref(gref);
+-			gref = next;
+ 		}
+-		kfree(priv);
++		kvfree(priv);
+ 	}
+ 	mutex_unlock(&gref_mutex);
+ }
+@@ -502,15 +499,19 @@ static int gntalloc_mmap(struct file *filp, struct vm_area_struct *vma)
+ 	struct gntalloc_file_private_data *priv = filp->private_data;
+ 	struct gntalloc_vma_private_data *vm_priv;
+ 	struct gntalloc_gref *gref;
+-	int count = vma_pages(vma);
+-	int rv, i;
++	unsigned long nr_pages = vma_pages(vma);
++	int count, rv, i;
+ 
+ 	if (!(vma->vm_flags & VM_SHARED)) {
+ 		pr_err("%s: Mapping must be shared\n", __func__);
+ 		return -EINVAL;
+ 	}
+ 
+-	vm_priv = kmalloc(sizeof(*vm_priv), GFP_KERNEL);
++	if (!nr_pages || nr_pages > INT_MAX)
++		return -EINVAL;
++	count = nr_pages;
++
++	vm_priv = kvzalloc(struct_size(vm_priv, grefs, count), GFP_KERNEL);
+ 	if (!vm_priv)
+ 		return -ENOMEM;
+ 
+@@ -524,11 +525,10 @@ static int gntalloc_mmap(struct file *filp, struct vm_area_struct *vma)
+ 		rv = -ENOENT;
+ 		pr_debug("%s: Could not find grant reference",
+ 				__func__);
+-		kfree(vm_priv);
++		kvfree(vm_priv);
+ 		goto out_unlock;
+ 	}
+ 
+-	vm_priv->gref = gref;
+ 	vm_priv->users = 1;
+ 	vm_priv->count = count;
+ 
+@@ -539,11 +539,20 @@ static int gntalloc_mmap(struct file *filp, struct vm_area_struct *vma)
+ 	vma->vm_ops = &gntalloc_vmops;
+ 
+ 	for (i = 0; i < count; i++) {
++		vm_priv->grefs[i] = gref;
+ 		gref->users++;
+ 		rv = vm_insert_page(vma, vma->vm_start + i * PAGE_SIZE,
+ 				gref->page);
+-		if (rv)
++		if (rv) {
++			while (i >= 0) {
++				vm_priv->grefs[i]->users--;
++				i--;
++			}
++			vma->vm_private_data = NULL;
++			vma->vm_ops = NULL;
++			kvfree(vm_priv);
+ 			goto out_unlock;
++		}
+ 
+ 		gref = list_entry(gref->next_file.next,
+ 				struct gntalloc_gref, next_file);
+-- 
+2.43.0
+

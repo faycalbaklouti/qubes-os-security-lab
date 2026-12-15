@@ -1,0 +1,92 @@
+1:  6873d571 = 1:  d5ecd3e8 tests: add qmemman significance and urgent balance tests
+2:  8b194aea ! 2:  2b7c0adc qmemman: rate-limit surplus-only memory rebalances
+    @@ Commit message
+           maximum memory was raised (qvm-prefs maxmem on a running qube) when
+           its new target exceeds the old maximum.
+         - Keep qmemman-avail-mem updated when a balance is skipped, postponed,
+    -      or aborted, and wait for XSWatcher to add newly created domains before
+    -      running a deferred balance (QubesOS/qubes-issues#1389).
+    +      or aborted, and wait for XSWatcher to add a newly created domain (also
+    +      one started with memory claimed after a reboot) before running a
+    +      deferred balance (QubesOS/qubes-issues#1389).
+     
+         Related to QubesOS/qubes-issues#11121
+     
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+          def init(self) -> None:
+              self.xc = xen.lowlevel.xc.xc()
+     @@ qubes/qmemman/systemstate.py: class SystemState:
+    -     def del_domain(self, domid) -> None:
+    -         self.log.debug("del_domain(domid={!r})".format(domid))
+    +             )
+    +             return
+              self.dom_dict.pop(domid)
+     +        self.last_balance_used.pop(domid, None)
+     +        self.last_balance_max.pop(domid, None)
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +            if not domain["dying"]
+     +        )
+      
+    -     def get_free_xen_mem(self) -> int:
+    -         xen_free = int(
+    +     def save_mem(self, domid) -> bool:
+    +         self.log.debug("save_mem(domid={!r})".format(domid))
+     @@ qubes/qmemman/systemstate.py: class SystemState:
+              )
+              self.do_balance()
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     -    # small adjustments.
+     -    def is_balance_req_significant(self, memset_reqs, xenfree) -> bool:
+     -        self.log.debug(
+    --            "is_balance_req_significant(memset_reqs={}, xenfree={})".format(
+    +-            "is_balance_req_significant(memset_reqs={}, xenfree={:,})".format(
+     -                memset_reqs, xenfree
+     -            )
+     -        )
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +    # small adjustments.
+     +    def is_balance_req_significant(self, memset_reqs, xenfree) -> bool:
+     +        self.log.debug(
+    -+            "is_balance_req_significant(memset_reqs={}, xenfree={})".format(
+    ++            "is_balance_req_significant(memset_reqs={}, xenfree={:,})".format(
+     +                memset_reqs, xenfree
+     +            )
+     +        )
+    @@ qubes/qmemman/systemstate.py: class SystemState:
+     +        )
+     +
+          def print_stats(self, xenfree, memset_reqs) -> None:
+    +         memset = dict(memset_reqs)
+              for domid, dom in self.dom_dict.items():
+    -             if dom.mem_used is not None:
+     @@ qubes/qmemman/systemstate.py: class SystemState:
+              memset_reqs = qubes.qmemman.algo.balance(
+                  xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+    @@ qubes/tests/qmemman.py: class TC_20_Qmemman_do_balance(qubes.tests.QubesTestCase
+     +            (b"2:0", True, False),  # set_mem() for a preloaded disposable
+     +            (b"104857600", False, False),  # request_mem() failed
+     +            (b"104857600", True, True),  # memory to start a new domain
+    ++            (b"save 3", True, False),  # save_mem() for a qube that reboots
+    ++            (b"claim 3 104857600", False, False),  # claim_mem() failed
+    ++            (b"claim 3 104857600", True, True),  # memory to start it again
+     +        ):
+     +            qmemmand.force_refresh_domain_list = False
+     +            self.system_state.do_balloon.return_value = result
+     +            self.system_state.do_balloon_dom.return_value = result
+    ++            self.system_state.save_mem.return_value = result
+    ++            self.system_state.claim_mem.return_value = result
+     +            handler = qmemmand.QMemmanReqHandler.__new__(
+     +                qmemmand.QMemmanReqHandler
+     +            )
+    @@ qubes/tools/qmemmand.py: class QMemmanReqHandler(socketserver.BaseRequestHandler
+                      elif ":" in data_args[0]:
+                          resp = "FAIL"
+                          dom_memset = {
+    +@@ qubes/tools/qmemmand.py: class QMemmanReqHandler(socketserver.BaseRequestHandler):
+    +                             old_domid=data_args[1], mem_size=int(data_args[2])
+    +                         ):
+    +                             resp = "OK"
+    ++                            got_memory = True
+    +                 resp = str(resp + "\n").encode("ascii")
+    + 
+    +                 self.log.debug("resp={!r}".format(resp))

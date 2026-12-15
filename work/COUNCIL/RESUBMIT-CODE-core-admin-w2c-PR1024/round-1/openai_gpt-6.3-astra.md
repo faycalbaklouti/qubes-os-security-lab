@@ -1,0 +1,1 @@
+I’ve read the review instructions for PR 1024. You need: 0/6 done; the review must tie each preference to evidence. Now: Read all supplied evidence and relevant source. Next: Identify every decision in the proposed plan.

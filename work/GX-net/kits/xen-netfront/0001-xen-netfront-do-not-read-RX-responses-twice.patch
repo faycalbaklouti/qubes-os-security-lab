@@ -1,0 +1,74 @@
+From 788e5be97d05bea420811f261708fa1bf8dd33d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH net] xen-netfront: do not read RX responses twice
+
+xennet_get_responses() copies each RX response from the shared ring
+and checks that offset + status fits in the granted page. For every
+slot after the first, xennet_fill_frags() then copies the response
+from the ring again and builds the fragment from that second copy,
+which was never checked.
+
+Record the checked offset and size in the slot's fragment in
+xennet_get_responses() and use them in xennet_fill_frags().
+
+A compromised backend can change the response between the two reads
+and make the guest accept a packet offset or length outside the
+granted RX page. No memory leak back to the backend or any other
+impact was shown.
+
+Fixes: 8446066bf8c1 ("xen/netfront: read response from backend only once")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The change was prepared with AI
+assistance.
+
+security@xenproject.org is in Cc because this crosses a Xen domain
+boundary.
+
+Testing:
+__NF_TESTING__
+
+Full logs: <PROOF_URL>
+
+ drivers/net/xen-netfront.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/xen-netfront.c b/drivers/net/xen-netfront.c
+index b82b3bdb2fb3..9a5984d0493b 100644
+--- a/drivers/net/xen-netfront.c
++++ b/drivers/net/xen-netfront.c
+@@ -1100,6 +1100,9 @@ static int xennet_get_responses(struct netfront_queue *queue,
+ 		}
+ 		rcu_read_unlock();
+ 
++		/* xennet_fill_frags() uses these, not a new copy of the slot */
++		skb_frag_off_set(&skb_shinfo(skb)->frags[0], rx->offset);
++		skb_frag_size_set(&skb_shinfo(skb)->frags[0], rx->status);
+ 		__skb_queue_tail(list, skb);
+ 
+ next:
+@@ -1169,10 +1172,9 @@ static int xennet_fill_frags(struct netfront_queue *queue,
+ 	struct sk_buff *nskb;
+ 
+ 	while ((nskb = __skb_dequeue(list))) {
+-		struct xen_netif_rx_response rx;
+ 		skb_frag_t *nfrag = &skb_shinfo(nskb)->frags[0];
+ 
+-		RING_COPY_RESPONSE(&queue->rx, ++cons, &rx);
++		cons++;
+ 
+ 		if (skb_shinfo(skb)->nr_frags == MAX_SKB_FRAGS) {
+ 			unsigned int pull_to = NETFRONT_SKB_CB(skb)->pull_to;
+@@ -1188,8 +1190,8 @@ static int xennet_fill_frags(struct netfront_queue *queue,
+ 		}
+ 
+ 		skb_add_rx_frag(skb, skb_shinfo(skb)->nr_frags,
+-				skb_frag_page(nfrag),
+-				rx.offset, rx.status, PAGE_SIZE);
++				skb_frag_page(nfrag), skb_frag_off(nfrag),
++				skb_frag_size(nfrag), PAGE_SIZE);
+ 
+ 		skb_shinfo(nskb)->nr_frags = 0;
+ 		kfree_skb(nskb);

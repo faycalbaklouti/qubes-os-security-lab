@@ -1,0 +1,56 @@
+From e7dc4ca768b58e53830327dd94ff5e092b9aa8e3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:11:43 +0000
+Subject: [RFC PATCH] tools/vchan-socket-proxy: don't shrink the input buffer
+ on EAGAIN
+
+The socket is non-blocking, and data_loop() tolerates read() failing
+with EAGAIN, but then adds the -1 it returned to insiz.  insiz goes
+negative (or loses the last byte read), and the next vchan_wr() passes
+it to libxenvchan_write() as a huge size_t and to memmove().
+
+Only account for data that was actually read.  Likewise only print it
+in verbose mode when there is some.
+
+Fixes: 14fe3ace50c3 ("tools: add simple vchan-socket-proxy")
+---
+RFC only because the author writes under a pseudonym and cannot
+certify the DCO, so there is no Signed-off-by and the patch cannot be
+committed as is. If the change is useful, please take it over under
+your own name. It was prepared with the help of an AI coding assistant.
+
+Tested in user space with the real vchan-socket-proxy.c from staging
+and libxenvchan stubbed: select() is made to report the socket
+readable when no data is there, so read() fails with EAGAIN. Before,
+ASan reports a negative-size memmove() in vchan_wr(); after, insiz
+stays 0. Built with -Wall -Wextra -Werror. When EAGAIN happens on a
+real system was not investigated beyond the spurious-wakeup case.
+
+ tools/vchan/vchan-socket-proxy.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/vchan/vchan-socket-proxy.c b/tools/vchan/vchan-socket-proxy.c
+index 9c4c336b03..399a5303d1 100644
+--- a/tools/vchan/vchan-socket-proxy.c
++++ b/tools/vchan/vchan-socket-proxy.c
+@@ -339,7 +339,7 @@ int data_loop(struct vchan_proxy_state *state)
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+             if (ret < 0 && errno != EAGAIN)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-unix: %.*s\n", ret, inbuf + insiz);
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+@@ -355,7 +355,7 @@ int data_loop(struct vchan_proxy_state *state)
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+-            if (ret)
++            if (ret > 0)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }
+-- 
+2.43.0
+

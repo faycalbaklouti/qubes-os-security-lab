@@ -1,0 +1,1 @@
+cat /root/adv20/logs/phase2.progress

@@ -1,0 +1,351 @@
+{
+ "qubes-desktop-linux-manager#365": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "ce1a405d0f540e26cdafb3f8858e6a20c418fc82",
+  "headref": "fix/gtk-utils-clipboard-metadata",
+  "headrepo": "faycalbaklouti/qubes-desktop-linux-manager",
+  "base": "main",
+  "title": "gtk_utils: enforce size limit and write clipboard metadata on dom0 copy",
+  "body": "Fix `copy_to_global_clipboard()` in `qubes_config/widgets/gtk_utils.py` (used by Qubes Update and Global Config's \"copy to global clipboard\" buttons) leaving stale image metadata and allowing oversized copies, matching QubesOS/qubes-desktop-linux-manager#361 and QubesOS/qubes-manager#484.\n\n`copy_to_global_clipboard()` wrote `qubes-clipboard.bin`, `.source`, and `.xevent`, leaving `.metadata` and `.image` from earlier copies untouched and closing `.source` before `.xevent`. Since `qubes-guid` reads the operation timestamp and `data_type` from `.metadata`, an earlier image copy from a qube caused pasting to deliver that stale image under `dom0`'s policy instead of the `dom0` text (and a delayed qube copy reply could overwrite the `dom0` copy). Update logs over 256,000 UTF-8 bytes also exceeded the 256,000-byte clipboard protocol limit.\n\n`copy_to_global_clipboard()` now rejects empty text and UTF-8 payloads over 256,000 bytes, sets `umask(0o007)` (`0660`) around `appviewer.lock`, truncates `.image`, writes `.xevent` and `.metadata` using `time.monotonic()` milliseconds, and writes `.source` last in place so `qui-clipboard`'s inode watch fires after all files are ready. `QubeUpdateDetails.copy_content()` catches `ValueError` and `OSError` and shows an error dialog when a log exceeds the limit.\n\n### Verification\n\n- Unit tests & linters: 448 tests passing (`100%` diff coverage), `pylint 4.2.0` 10.00/10, `mypy` clean, `black -l 88 --check` clean, and `git merge-tree` conflict-free with #361, #362, #363, and #364. Also tested against real ASan/UBSan `qubes-guid` 4.3.20 under `Xvfb` (`release4.3` cherry-picks cleanly with 379 tests passing).\n- Live Qubes OS 4.3.2 `dom0` (`qubes-gui-daemon` 4.3.20): after seeding `data_type: 1` metadata and a 4,096-byte `.image`, `copy_to_global_clipboard()` truncated `.image` to 0 bytes, wrote `data_type: 0` with `0660` permissions and `.source` last in place, and rejected empty and >256,000-byte UTF-8 inputs.\n\n<details><summary>Live Qubes OS 4.3.2 dom0 screenshot (oversized copy error dialog)</summary>\n\nLive GTK3 error dialog in `qui-updater` `QubeUpdateDetails` on a >256 KB update log:\n![after](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/dlm-365-after.png)\n\n</details>\n\nWritten with AI assistance.",
+  "comments": [
+   [
+    "codecov[bot]",
+    "2026-12-10T18:15:26Z",
+    "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/365?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 87.83%. Comparing base ([`d5aefb9`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/d5aefb9de99c211056bf1df86667d37d1555ab11?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term="
+   ]
+  ],
+  "reviews": []
+ },
+ "qubes-desktop-linux-manager#366": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "cc17bfb885d1fb502e3db5777252b96b96764405",
+  "headref": "fix/qui-devices-escape-markup",
+  "headrepo": "faycalbaklouti/qubes-desktop-linux-manager",
+  "base": "main",
+  "title": "qui-devices: escape device names before Pango markup",
+  "body": "USB device names containing `<`, `>`, `&`, or `\"` pass through `device_protocol.py` and `usb-proxy` into `qui-devices` GTK labels rendered as Pango markup.\n\nEscape device and parent names with `GLib.markup_escape_text()` in `MainDeviceWidget`, `DeviceHeaderWidget` (including `device.parent`), and `DetachWithWidget`, and add a regression test in `qui/tests/test_device_widget.py`.\n\n### Verification\n\n- Tested live on Qubes OS 4.3.2 `dom0` (`qubes-desktop-linux-manager-4.3.26`) with a real USB device entry propagated from `sys-net` QubesDB through `qubesd` and `qubesadmin` into `qui.devices.actionable_widgets`.\n- Unit tests (`pytest qui/tests/test_device_widget.py`: 10/10), `pylint` 4.2 (10.00/10), `black`, and `mypy` all pass.\n\n<details><summary>Live Qubes OS 4.3.2 screenshots (before / after)</summary>\n\nBefore (stock `4.3.26`, Pango markup renders red bold text):\n![before](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/dlm-366-before.png)\n\nAfter (with PR `#366`, literal escaped text in all four labels):\n![after](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/dlm-366-after.png)\n\n</details>\n\nFixes QubesOS/qubes-issues#11384\n\nWritten with AI assistance.",
+  "comments": [
+   [
+    "codecov[bot]",
+    "2026-12-11T22:45:07Z",
+    "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/366?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 88.37%. Comparing base ([`e6682af`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/e6682aff83f084dabd44def9265c80d7f6d9b660?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term="
+   ],
+   [
+    "marmarta",
+    "2026-12-11T22:45:17Z",
+    "Before making further pull requests, please test them on an actual Qubes OS machine. For GUI pull requests, put a screenshot of the changes or the PR working in the PR. Otherwise, the PRs will be closed without reading, because your untested PR is a lot of time of testing for the team. The requirement to test the PRs yourself before posting applies to other repos as well. "
+   ],
+   [
+    "faycalbaklouti",
+    "2026-12-12T02:28:56Z",
+    "Tested live on Qubes OS 4.3.2 `dom0` with a USB device entry propagated from `sys-net` QubesDB through `qubesd` and `qubesadmin` into `qui.devices.actionable_widgets`. While testing live, I also caught that `DeviceHeaderWidget` passed `str(device.parent)` into `set_markup()` unescaped, so I added that fix and a regression unit test to the branch.\n\nBefore (stock `4.3.26`):\n![before](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/dlm-366-before.png)\n\nAfter (with `#366`):\n![after](https://raw.githubusercontent.c"
+   ]
+  ],
+  "reviews": []
+ },
+ "qubes-gui-daemon#193": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "63761e0a605abae5f6953e249faac4764a43d88d",
+  "headref": "fix/keep-managed-windows-non-or",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "gui-daemon: keep WM-managed windows non-override-redirect",
+  "body": "Prevents a qube from getting `qubes-guid` to set `override_redirect` on a window that the window manager still keeps inside a frame, which let the qube cover its own `[qube-name]` title bar and three colored borders.\n\n### Change\n\n- In `handle_map()`, keep the window managed (do not apply `override_redirect`) when it is already mapped, has a pending non-override-redirect `MapRequest` (`XNextRequest()`), or is reparented inside a WM frame.\n- As defense in depth (can be dropped if a smaller diff is preferred), require `root_win` as parent for `override_redirect` and clear it when a window is reparented into a frame.\n\n### Verification\n\n- Tested with real `qubes-guid` (ASan/UBSan and `-O2`) under `Xvfb` with `xfwm4` 4.18 (stock and Qubes-patched) and `awesome`:\n  - 1 ms map/unmap race: reproduced 15 to 25 of 30 before, 0 of 30 after.\n  - Minimized window sequence: 5 of 5 before, 0 of 5 after.\n  - Post-frame sequence: 3 of 3 before, 0 of 3 after.\n  - Normal managed/override-redirect regression checks: 6 of 6 pass, 0 sanitizer reports.\n- Live Qubes OS 4.3.2 `dom0` (`:0`, installed `qubes-gui-daemon` 4.3.20 started normally via `qvm-start-daemon`, with a test GUI client inside a disposable test qube): 5 of 5 sequences hid the title bar and three borders on unpatched 4.3.20, and 0 of 5 with this patch.\n- 4.3: Affects 4.3.18 and 4.3.20; cherry-picks cleanly onto `release4.3`.\n\nFixes QubesOS/qubes-issues#11351\n\nWritten with AI assistance.",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#198": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "be749abed84779afb1b1f3f619898ee04b4b6116",
+  "headref": "fix/pacat-mic-detach",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "pulse: disconnect mic stream on detach when vchan stalls",
+  "body": "Disconnect the PipeWire/PulseAudio capture stream immediately on microphone detach even when a guest stalls reads on vchan port `4714`.\n\nRight now `pacat-simple-vchan` writes recorded PCM with a blocking `libvchan_write()` call, and the GLib main loop dispatches audio socket callbacks before the QubesDB watch. A compromised qube reading port `4714` slowly or pausing reads blocks or starves `control_socket_callback()`, keeping `u->rec_stream` recording in dom0 after `qvm-device mic detach` returns and the tray shows the mic detached.\n\nThis change switches both vchans to non-blocking mode, tracks partial record fragments on the main loop (4-byte frame-aligned, preserving `#8887` `-b` buffering up to `512 KiB`), polls the QubesDB watch before forwarding recorded data, handles `-ENOENT` on key removal, and corks, flushes, and disconnects `u->rec_stream` on detach.\n\nTested with:\n- Bare-metal Qubes OS 4.3.2 (`xen-hypervisor-4.19.6-7`, `qubes-audio-daemon-4.3.20-1`, `pipewire-pulseaudio-1.2.8-1`): stock `4.3.20-1` leaked `881,856` B (`5.00 s`) of post-detach `0x5A` PCM in `slow_reader` and `881,852` B in `stall_reattach` (`/audio-input/<vm>` stayed `1`); this exact patch delivered `0` B in both modes and set `/audio-input/<vm>=0` in `80.6 ms` (`slow_reader`) and `78.1 ms` (`stall_reattach`).\n- Fedora 41 PipeWire `1.2.8` container ASan/UBSan/LSan suite (`10/10` pass, including `rapid_attach_detach`, `zero_read_wedge`, `stall_reattach`, `0` leaks).\n- `-Wall -Wextra -Werror` builds on Fedora 41 (GCC 14), Fedora 44 (GCC 16), Fedora 45, and Clang 19, plus `black -l80` and `qubesguidaemon/tests/test_mic.py` (`9/9`).\n- Not tested inside a separate `sys-audio` qube or against legacy PulseAudio on bare metal.\n\nApplies cleanly to `release4.3` (4.3 is affected).\n\nFixes QubesOS/qubes-issues#11368\n\nWritten with AI assistance.",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-manager#484": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "4d4202a404c1db917e308669c5e1c5d368eff2c7",
+  "headref": "fix/dom0-clipboard-limits-and-metadata",
+  "headrepo": "faycalbaklouti/qubes-manager",
+  "base": "main",
+  "title": "clipboard: enforce size limit and update metadata on dom0 copy",
+  "body": "Fix Log Viewer's \"Copy to Qubes clipboard\" button leaving stale image metadata and allowing oversized copies.\n\n`qubesmanager/clipboard.py` only writes `qubes-clipboard.bin` and `.source`, leaving `.metadata` and `.image` from earlier copies untouched. If an image from another qube was copied before, `qubes-guid` sees `data_type: 1` in `.metadata` and pastes that old image under `dom0`'s policy instead of the log text. `LogDialog` also displays up to 1 MiB, which exceeds the 256,000-byte limit checked by QubesOS/qubes-gui-agent-linux#278 (matched for `qui-clipboard` in QubesOS/qubes-desktop-linux-manager#361).\n\n`copy_text_to_qubes_clipboard()` now rejects empty text and UTF-8 payloads over 256,000 bytes, truncates `.image`, writes `.xevent` and `.metadata` using `time.monotonic()` milliseconds (matching Xorg's `GetTimeInMillis()` clock), and sets `umask(0o007)` so files created under `sudo` stay group-writable. Error dialogs are shown only after releasing `appviewer.lock`, closing the lock fd, and restoring `umask`.\n\nTested with `pytest qubesmanager/tests/test_clipboard.py` and `pylint qubesmanager` in a Fedora 41 container, and in a live Qubes OS 4.3.2 `dom0` Xfce session (`:0`, `qubes-gui-daemon` 4.3.20): after seeding `data_type: 1` metadata and a 4,096-byte `.image`, copying text truncated `.image` to 0 bytes, wrote `data_type: 0` with `0660` permissions and a timestamp matching X11 server time, and rejected a 256,001-byte payload with the error dialog.\n\n<details><summary>Live Qubes OS 4.3.2 dom0 screenshot (oversized Log Viewer copy warning)</summary>\n\nLive PyQt6 `LogDialog` warning dialog in `dom0` when copying a >256 KB log:\n![after](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/qmgr-484-after.png)\n\n</details>\n\nWritten with AI assistance.",
+  "comments": [
+   [
+    "codecov[bot]",
+    "2026-12-04T15:29:53Z",
+    "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/484?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 71.31%. Comparing base ([`55a87fe`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`4d4202a"
+   ],
+   [
+    "marmarta",
+    "2026-12-10T12:23:18Z",
+    "why those changes?"
+   ],
+   [
+    "faycalbaklouti",
+    "2026-12-10T12:26:24Z",
+    "Three concrete bugs hit `qubesmanager/clipboard.py` (used by Log Viewer's \"Copy to Qubes clipboard\" button) after the recent clipboard changes in `qubes-gui-daemon` and `qui-clipboard`:\n\n- **Stale image pasted instead of dom0 text:** Today `qubesmanager/clipboard.py` writes only `qubes-clipboard.bin` and `.source` (`\"dom0\"`), leaving `.metadata` and `.image` untouched. If an image from another qube was copied earlier, `qubes-guid` reads `data_type: 1` from `.metadata` and checks policy using `.source` (`\"dom0\"`), so pasting sends the old image under `dom0`'s policy instead of the log text.\n- *"
+   ],
+   [
+    "marmarta",
+    "2026-12-10T12:31:23Z",
+    "Ok, that makes more sense, and yeah, I think we forgot this when adding support for images. Still, please do write as a person, the AI-written stuff is hard to read... (I'm not sure if it counts as \"written with AI assistance when it looks like a direct chatbot output\", it's just AI-written...)\r\nBut also, please do not use ctypes there, definitely not a good idea. Not sure which makes for the cleanest and least over-engineered solution, but ctypes is not it. "
+   ],
+   [
+    "faycalbaklouti",
+    "2026-12-10T12:44:16Z",
+    "Sorry for the noise and for the robotic reply earlier. I'm doing my best to write clearer prose and explain things plainly. I'm running a security audit on Qubes OS and checking that fixes don't break existing functionality. As one person already burned out juggling other work, I just don't have the bandwidth to write and submit all of these manually. The main goal is just getting the findings and tested fixes out there. There's no urgency on any of this, so please don't feel any pressure to merge or change anything and take whatever time you need.\n\nOn the code: I dropped `ctypes` completely a"
+   ]
+  ],
+  "reviews": []
+ },
+ "qubes-gui-daemon#191": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "c61820dec99913b896dd7e4c9efa5360d0129277",
+  "headref": "fix/cmdline-prop-cardinal",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "gui-daemon: fix -p cardinal parsing in parse_cmdline_prop",
+  "body": "Fixes a heap buffer overflow and an `assert()` abort in `parse_cmdline_prop()` (`gui-daemon/xside.c`) when parsing `-p PROP=c:v1,v2,...` X11 cardinal properties.\n\n### Change\n\n- Allocate `sizeof(*value_c)` (`unsigned long`) per element via `reallocarray()` instead of 4 bytes on LP64, matching Xlib format-32 `XChangeProperty`.\n- Parse comma-separated tokens in a single pass with `strsep()`, rejecting empty, negative, non-numeric, or `> UINT32_MAX` tokens cleanly with `errx(1, ...)` instead of hitting `assert(i == nelements)`.\n\nFixes QubesOS/qubes-issues#11330\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#196": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "bd2b839cbe816bb15254ffb40c36cec220674ed1",
+  "headref": "fix/net-workarea-short-read",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "gui-daemon: read _NET_WORKAREA from its start",
+  "body": "`update_work_area()` requested `_NET_WORKAREA` starting at `_NET_CURRENT_DESKTOP * 4`. When the current desktop points past the end of the property, the X server answered `BadValue`, and `x11_error_handler()` made `qubes-guid` exit. Now the property is read from offset 0 up to the current desktop's entry. If it is shorter, the existing \"Invalid _NET_WORKAREA property (window manager bug?)\" path keeps the old work area.\n\nTested under Xvfb with `qubes-guid` (ASan/UBSan build) and a test agent:\n\n| Root properties | Before | After |\n|---|---|---|\n| 1 work area entry, current desktop 2 | exits (`BadValue`) | keeps running, old work area |\n| 3 entries, current desktop 2 | uses entry 2 | uses entry 2 |\n| xfwm4 4.18 switching 4 to 1 desktops, 5 rounds | keeps running | keeps running |\n\nNo ASan or UBSan reports (one pre-existing UBSan suppression on `double_buffer_append`). Both builds use the Makefile's `-Wall -Wextra -Werror`. The commit merges cleanly with every open PR that still applies to main, including #190, #191 and #193, and cherry-picks cleanly onto release4.3.\n\nFixes QubesOS/qubes-issues#11356\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#195": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "987b810bc7aa8b7aa70926595a5ee96979b6880c",
+  "headref": "fix/selinux-optional-qubes-var-run",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "selinux: make the qubes_var_run_t rules optional",
+  "body": "Every dom0 install or update of `qubes-gui-daemon-selinux` prints `Failed to resolve typeattributeset statement ... qubes-gui-daemon/cil:5` and `semodule: Failed!`. This change lets the module install in dom0, so the error goes away.\n\nThe module requires the type `qubes_var_run_t`. Only the `qubes-misc` module from `qubes-core-agent-selinux` defines it, and that package is installed in qubes, not in dom0. dom0 still gets `qubes-gui-daemon-selinux` through `Requires: (qubes-gui-daemon-selinux if selinux-policy)`, so `semodule` rejects the whole module there.\n\n### Change\n\nThe five `filetrans_pattern` rules that use `qubes_var_run_t` move into an `optional_policy` block with their own `gen_require`, as qubes-core-qubesdb already does for this type. The module installs without the type, and the rules apply wherever `qubes-misc` is present. dom0 runs with SELinux disabled, so the module has no runtime effect there.\n\n### Verification\n\n- R4.3 dom0 in a nested test VM (`selinux-policy-targeted` 41.47-1.fc41, `qubes-gui-daemon-selinux` 4.3.20), using the `%post` command `semodule -n -s targeted -X 200 -i`: the shipped module fails with the error above, and the patched module installs. The test install was removed again.\n- Booted Fedora 41 VM with SELinux in enforcing mode (`getenforce` = `Enforcing`), plus Fedora 41 container check:\n\n| Policy store | Unmodified | With this change |\n|---|---|---|\n| without `qubes-misc`, as in dom0 | `semodule: Failed!` | installs cleanly with 0 denials |\n| with `qubes-misc`, as in a qube / `sys-gui` | installs | installs; all 5 `xserver_t` `type_transition` rules active (`sesearch`), `policy.33` and `file_contexts` byte-identical to unmodified |\n\n- Not tested in a full running `sys-gui` qube. The file is identical on `release4.3`, so the commit cherry-picks cleanly.\n\nFixes QubesOS/qubes-issues#10373\n\nWritten with AI assistance.",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-mgmt-salt-dom0-virtual-machines#101": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "400dd3cbb7e2f77a5b4c4f79e71c40dd89ff7561",
+  "headref": "fix/sys-gui-quote-password-and-lock",
+  "headrepo": "faycalbaklouti/qubes-mgmt-salt-dom0-virtual-machines",
+  "base": "main",
+  "title": "[low priority] sys-gui: quote password hash in YAML and lock if unset",
+  "body": "The `sys-gui-gpu` and `sys-gui-vnc` Salt formulas emit `dom0`'s user password hash unquoted into YAML (breaking pillar parsing on a locked `!!` account) and fall back to password `123456` when `dom0` `user` has no hash.\n\nQuote the hash in YAML and lock the account (`!`) when unset.\n\nTrade-off: when dom0 `user` has no password, `user` in the GUI qube gets a locked password until a dom0 password is set and the state is re-applied. Neither formula sets up autologin, so this blocks every password login there: the LightDM greeter on `sys-gui-gpu`'s own display, the VNC login on `sys-gui-vnc`, and screen unlock in both.\n\nTested with PyYAML rendering, and with Salt 3007.15 in a Qubes 4.3.2 dom0, across normal (`$y$`, `$6$`), locked (`!!`, `!<hash>`), `*` and empty hashes: `main` fails to render the locked and `*` cases, this branch renders all of them as strings. Not applied, and not run on a live `sys-gui` qube.\n\nFixes QubesOS/qubes-issues#11389\n\nWritten with AI assistance.",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-core-admin-client#544": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "9b36a8a3d863c0791b70cabcb91929a39e2519b4",
+  "headref": "fix/qvm-start-daemon-audio-only-spawn",
+  "headrepo": "faycalbaklouti/qubes-core-admin-client",
+  "base": "main",
+  "title": "qvm-start-daemon: skip stubdom GUI on audio-only spawn",
+  "body": "Audio-only `sys-audio` daemons (`--audio` without `--gui`) still enter `on_domain_spawn()` and probe `admin.vm.feature.CheckWithTemplate+gui`, causing policy denial spam or prompting users to over-grant `+gui`.\n\nReturn early in `on_domain_spawn()` when `guivm` is not in `self.enabled_services` (fix suggested by `@adromanov` in #10534).\n\nTested with `pytest` under Xvfb (`test_043` fails on `main` and passes with this fix; `28` passed, `2` skipped) and `pylint 10.00/10`. Merges cleanly with #533. Not tested on a live Qubes system.\n\nRelated to QubesOS/qubes-issues#10534\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-core-admin-linux#250": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "c8d37420d5a801efe305394182af142cb7da33c7",
+  "headref": "vmupdate-progress-values",
+  "headrepo": "faycalbaklouti/qubes-core-admin-linux",
+  "base": "main",
+  "title": "perf(vmupdate): take only 0-100 as progress, print changed bars",
+  "body": "`qubes-vm-update --just-print-progress`, which the updater GUI reads, prints every qube's bar twice per progress value of any qube. Measured on an x86 server CPU (not in a qube) with the GUI's `read_stderrs()`/`handle_err_line()` on a GLib loop fed by the real bars (no GTK window; medians of 5 runs that differ by under 3 MiB): 8 qubes sending 1000 values each at once make it read 128064 lines, queue 256016 idle callbacks and peak at 216 MiB RSS; here 96 lines, 192 callbacks, 49.5 MiB (one of 8 qubes alternating two values 5000 times: 152 vs 53 MiB). Related to QubesOS/qubes-issues#10473 (not a fix); not seen in a real update.\n\n1. `_collect_stderr()` (`vmupdate/qube_connection.py:341-356`) takes the last word of a qube's stderr line as progress if `float()` accepts it, so `nan`, `inf`, `-3` or `250` reach the bars: a bar that got `nan` stays at `nan`, and `<qube> updating inf` is printed (GUI side: QubesOS/qubes-desktop-linux-manager#363). A line of only spaces raises `IndexError` and the qube's update is reported as failed. The first commit takes only 0-100 as progress, other lines as text; parsing still ends at 100.\n2. The second commit prints a bar's own line, same format, only when its status or whole percent changes, not all bars (`TerminalMultiBar.print()`); its `int()` relies on the first commit.\n\nTested on main a2ff2c3b in a Fedora 45 container set up like CI (not a real dom0):\n- Unit tests: the 5 new cases fail on main (`nan`/`inf`/`-3`/`250` taken as progress; `IndexError`; 14436 lines, not 612 or 606; reset bar repeats) and pass here; suite 45 -> 50. black, pylint 10.00/10, mypy: clean.\n- Replaying 200 random traces (79840 events) in `handle_err_line()`: rows match main after every event; the total bar, recomputed only on `updating` lines, takes a finished qube's 100 at another qube's next whole percent, not next value.\n\n4.3 has both problems (no `IndexError` there); the commits do not cherry-pick, I can backport.\n\n#212 and #213 already conflict with main in `vmupdate/tests/test_qube_connection.py`, where this adds a test; #213's `_collect_stderr()` change merges cleanly and its test passes. I can rebase.\n\nWritten with AI assistance.\n",
+  "comments": [
+   [
+    "codecov-commenter",
+    "2026-12-10T02:54:51Z",
+    "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-admin-linux/pull/250?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 81.59%. Comparing base ([`a2ff2c3`](https://app.codecov.io/gh/QubesOS/qubes-core-admin-linux/commit/a2ff2c3b286439df7f7efa8808dfd749f6ce86a0?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) "
+   ]
+  ],
+  "reviews": []
+ },
+ "qubes-core-agent-linux#707": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "584cd3007b7d059bd4f973b4b7eed0bd27e5a354",
+  "headref": "printer-applet-only-with-cups",
+  "headrepo": "faycalbaklouti/qubes-core-agent-linux",
+  "base": "main",
+  "title": "perf: Start the printer applet only if the cups service is enabled",
+  "body": "Stops the `system-config-printer` tray applet from starting automatically in Debian GUI qubes when the `cups` service is disabled.\n\nDebian's `qubes-core-agent` recommends `system-config-printer` (`debian/control:76`), whose autostart entry launches `applet.py` in every GUI session even though `cups` is off by default. `init/control-printer-icon.sh` was intended to hide it, but under systemd it only runs in `cups.service`'s `ExecStartPost`, so it never runs when `cups` is disabled.\n\n### Change\n\n- Add a `qubes-session-autostart` drop-in for `print-applet.desktop` with `AutostartCondition=if-exists /run/qubes-service/cups` (matching `evolution-alarm-notify`).\n- When `cups` is enabled (or if the user copies the entry into `~/.config/autostart` for a remote CUPS server), the applet starts as before.\n\n### Verification\n\n- Unit tests: Added `qubesagent/test_autostart_dropins.py`, which installs the drop-ins via the Makefile and checks `entry_should_be_started()`. Fails on `main` (starts applet without `cups`) and passes with this PR; shellcheck and existing `./run-tests` are unchanged.\n- Memory saved (Debian 13 container under Xvfb, 5 runs, not measured in a live qube): 1 process (`python3 /usr/share/system-config-printer/applet.py`), median 35.9 MiB RSS (17.1 MiB anonymous).\n- 4.3 & conflicts: R4.3 has the same code; cherry-picks cleanly onto `release4.3` with tests passing. Open PRs share only the RPM spec with this one, and `git merge-tree` adds no conflict with any of them.\n\nWritten with AI assistance.\n",
+  "comments": [
+   [
+    "codecov[bot]",
+    "2026-12-09T12:56:07Z",
+    "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/707?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 71.31%. Comparing base ([`573c5c0`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/573c5c057134b6966c2d507e671d7f55dfbd5e1b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) "
+   ]
+  ],
+  "reviews": []
+ },
+ "qubes-gui-agent-wayland#1": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "5f4717219b3929d059019ba1d9a06de28bc4e060",
+  "headref": "fix/wayland-clipboard-size-on-eagain",
+  "headrepo": "faycalbaklouti/qubes-gui-agent-wayland",
+  "base": "for-review",
+  "title": "[low priority] clipboard: advance wl_array size only after read succeeds",
+  "body": "`qubes_on_clipboard_data()` advances `clipboard_data->size` via `wl_array_add()` before non-blocking `read()`, leaking uninitialized compositor heap bytes into `MSG_CLIPBOARD_DATA` when `read()` returns `EAGAIN` before `EOF` (and aborting at 32,756 bytes). Also fixes 0-byte `memcpy` UB in `qubes_data_source.c` and NULL `parent` dereference in `qubes_xwayland.c`.\n\nAdvance `size` only by bytes actually read.\n\nTested with `-Wall -Wextra -Werror -fsanitize=address,undefined` pre-fix FAIL -> post-fix PASS harness covering partial reads, `EAGAIN`, and `EOF`.\n\nFixes QubesOS/qubes-issues#11388\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#190": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "f14872854767c358e0fd8c4f3e67f612cc1d06ae",
+  "headref": "fix/double-buffer-image-max",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "gui-common: raise BUFFER_SIZE_MAX to fit clipboard images",
+  "body": "Raises `BUFFER_SIZE_MAX` in `gui-common/double-buffer.c` so pasting large clipboard images (up to 64 MiB in protocol 1.9) does not terminate `qubes-guid`.\n\nProtocol 1.9 (`QubesOS/qubes-gui-common@f592b8d`) raised `MAX_CLIPBOARD_IMAGE_BUFFER_SIZE` to 64 MiB (32 MiB default for 4K screenshots), while `double_buffer_append()` still capped its internal buffer at `10,000,000` bytes (~9.5 MiB).\n\n### Change\n\n- Raise `BUFFER_SIZE_MAX` to `MAX_CLIPBOARD_IMAGE_BUFFER_SIZE + 65536`.\n- Compact `data_offset` in place when drained space suffices, and grow `buffer_size` geometrically (`2x`) to avoid `O(N^2)` reallocations if a qube stops reading from `vchan`.\n- Return early on `size == 0` so `write_data(vchan, NULL, 0)` flushes do not call `memcpy(..., NULL, 0)`.\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#199": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "5d74d55e743fe842b1b93adeb00b59825e56675d",
+  "headref": "fix/shmoverride-optional-privcmd-9717",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "[low priority] shmoverride: keep grant-ref mode active without privcmd",
+  "body": "`shmoverride.so` currently disables itself when `xc_interface_open()` fails (`EACCES`), which blocks making `/dev/xen/privcmd` root-only in VMs (#9717). It also has an inverted `if (!xc_hnd)` cleanup check.\n\nKeep `shmoverride.so` active for `SHM_ARGS_TYPE_GRANT_REFS` when `xc_hnd == NULL`, return `MAP_FAILED`/`EINVAL` for `SHM_ARGS_TYPE_MFNS`, and fix the cleanup check.\n\nTested with `make -C shmoverride check` (`2/3` fail on `main`, `3/3` pass post-fix under UBSan and `-Wall -Wextra -Werror` on Fedora 41 and Fedora 44). Merges cleanly with #190..#198. Not tested on a live Qubes system.\n\nRelated to QubesOS/qubes-issues#9717\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#200": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "91b48a02a2d0c0a47007382fb83bb1f895e35afb",
+  "headref": "fix/pacat-cmd-flood-coalesce",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "pulse: guard post-drain cork and coalesce command floods",
+  "body": "In `pacat-simple-vchan`, a `CORK`/`UNCORK` command arriving after the final drain drops `u->play_stream` aborts inside libpulse (`pa_stream_is_corked(NULL)`), and rapid command floods leak `pa_operation` objects (2M UNCORK commands grow peak RSS by `+1.07 GiB`).\n\nGuard `u->play_stream != NULL`, coalesce repeated commands per read batch, and unref each `pa_stream_cork()` operation (reducing 2M-command peak RSS growth from `+1.07 GiB` to `+80 kB`).\n\nTested with `-Wall -Wextra -Werror` on Fedora 41 and Fedora 44 and PipeWire 1.2.8 / PulseAudio 17.0 sanitizer containers (`12/12` pass when combined with #198; merges cleanly with #198). Resource/stability fix only; not tested on a live Qubes host.\n\nRelated to QubesOS/qubes-issues#11330\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-video-companion#48": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "63d4b5b8c828781664a6569f5b32491637d5bdb3",
+  "headref": "fix/webcam-reject-unsupported-port",
+  "headrepo": "faycalbaklouti/qubes-video-companion",
+  "base": "main",
+  "title": "[low priority] webcam: exit non-zero on unsupported port IDs",
+  "body": "`sender/webcam.py` logs an unsupported-port message when `untrusted_port_id != 'dev-video0'` without calling `sys.exit(1)`, continuing to stream `/dev/video0` under an untracked QubesDB path.\n\nExit non-zero immediately on unsupported port IDs (matching commit `4dcf565`).\n\nTested with unit tests (`4` fail on `main`, `5/5` pass with fix). Not tested live on a webcam.\n\nFixes QubesOS/qubes-issues#11380\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-video-companion#49": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "8cc65e2e89a6a01e84e127f322589a84a7e7016d",
+  "headref": "fix/core3ext-qdb-hardening",
+  "headrepo": "faycalbaklouti/qubes-video-companion",
+  "base": "main",
+  "title": "[low priority] core3ext: handle malformed QubesDB parent and format data",
+  "body": "`core3ext/qvc/__init__.py` raises unhandled `RecursionError`, `ValueError`, and `UnicodeDecodeError` in `qubesd` when a webcam backend writes self-referential `/parent`, a colon-less `/parent`, or non-ASCII bytes under `/formats/*`.\n\nBreak parent cycles and skip malformed QubesDB entries cleanly without requiring newer `qubes-core-admin` APIs.\n\nTested with unit tests (`7` fail pre-fix, pass with fix). Not tested live on `dom0`.\n\nFixes QubesOS/qubes-issues#11381\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-desktop-linux-manager#363": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "931a8ba17616646051eb33081428aed325c6f90d",
+  "headref": "qui-updater-finite-progress",
+  "headrepo": "faycalbaklouti/qubes-desktop-linux-manager",
+  "base": "main",
+  "title": "qui-updater: ignore progress values that are not finite",
+  "body": "Keeps an `inf` progress value from stopping the `qui-updater` progress page.\n\n`ProgressPage.handle_err_line()` converts progress text with `int(float(info))` and catches only `ValueError` (`qui/updater/progress_page.py:274,281`). If `qubes-vm-update` emits `inf` (reachable from a qube's stderr in current `qubes-core-admin-linux` `main`), `int()` raises `OverflowError`, ending `read_stderrs()` and leaving the dialog stuck on *\"Update in progress...\"* with **Next** disabled.\n\n### Change\n\n- Ignore non-finite progress values (`math.isfinite`) and clamp valid values to `0\u2013100`.\n\n### Verification\n\n- Unit test: `test_handle_err_line_progress_values` fails on `main` with `OverflowError` and passes here (445 tests passing; `pylint` 10.00/10, `mypy`, and `black` clean).\n- Widget test: Ran `ProgressPage` against a mock `qubes-vm-update` printing `inf` followed by `50.0` / `done success` for a second qube: `main` stays stuck on *\"In progress\"*, while this PR finishes cleanly. Also tested live on Qubes OS 4.3.2 `dom0` (screenshots below).\n- 4.3: R4.3 has the same conversion in its thread-based updater (`qui/updater/progress_page.py:375,382`), so this commit does not cherry-pick directly; I can send a `release4.3` backport if wanted.\n\nRelated: QubesOS/qubes-core-admin-linux#250 (stops `qubes-vm-update` from printing such values).\n\n<details><summary>Live Qubes OS 4.3.2 dom0 screenshots (before / after)</summary>\n\nBefore (stock `4.3.26`, `inf` triggers `OverflowError` and leaves both template rows stuck at 25% / 0%):\n![before](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/dlm-363-before.png)\n\nAfter (with `#363`, `inf` is ignored and both templates finish with green checkmarks):\n![after](https://raw.githubusercontent.com/faycalbaklouti/qubes-os-security-lab/c8159c401b72e67da7f9004c2c81331ae29424bc/evidence/screenshots/dlm-363-after.png)\n\n</details>\n\nWritten with AI assistance.",
+  "comments": [
+   [
+    "marmarek",
+    "2026-12-09T13:26:06Z",
+    "While an useful hardening (if correct), this does not appear to be something that hit any real user (and there is not really security impact here). Thus, I'm placing it under \"low priority\" review order, due to the volume of PRs. And generally, fixes for mostly theoretical issues falls into this category."
+   ],
+   [
+    "codecov[bot]",
+    "2026-12-09T15:25:06Z",
+    "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/363?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 87.74%. Comparing base ([`d5aefb9`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/d5aefb9de99c211056bf1df86667d37d1555ab11?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term="
+   ],
+   [
+    "faycalbaklouti",
+    "2026-12-10T02:51:56Z",
+    "Makes complete sense, and sorry for adding so many PRs to your review queue at once. Please take all the time you need with this and the rest \u2014 there is no rush at all. I figured having concrete, tested patches ready in the queue is more helpful than leaving vague issues with no known fixes, and I am happy to rebase or close any that aren't worth the review time.\n\nWritten with AI assistance."
+   ]
+  ],
+  "reviews": []
+ },
+ "qubes-gui-agent-linux#280": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "595931b12e8f82f4a19df717b8c04ebfaa9ab07b",
+  "headref": "dummyqbs-backing-pixmaps-only",
+  "headrepo": "faycalbaklouti/qubes-gui-agent-linux",
+  "base": "main",
+  "title": "perf(dummyqbs): grant-share only window backing pixmaps",
+  "body": "The qube's X driver (`dummyqbs`) now shares Xen grant pages only for window backing pixmaps. Temporary pixmaps, such as the frame GTK3 paints into on every repaint, become ordinary memory and no longer allocate, grant, map, unmap and revoke pages.\n\nThe GUI daemon only maps window contents: `dump_window_grant_refs()` sends the grants of the window pixmap, which for a redirected window is a composite backing pixmap. Every other pixmap is now allocated with `fbCreatePixmap()`, as zero-sized pixmaps already are, so nothing changes for the GUI daemon. #233 moved the framebuffer off grant tables in the same way.\n\nA new unit test of the pixmap hooks (`make -C xf86-video-dummy/test check`) fails on `main` for the 5 non-window cases and passes all 9 with the change. Its driver object is built with `-Wno-error=unused-but-set-variable`, because gcc 16 flags an unused variable in the unchanged `DUMMYAdjustFrame()`.\n\nBare metal, Qubes 4.3.2, fedora-44-xfce, 3 stock/patched pairs per load in the qube's GUI session ([results](https://github.com/faycalbaklouti/qubes-os-performance-review/blob/cb8ca036877d8ca0e3dcfe45274d5e1cdb5d9b37/bare-metal/gui/RESULTS.md)):\n\n| Load | Qube Xorg, mean % of a CPU, stock / patched | Temporary grants (10 ms poll) | Same work |\n|---|---|---|---|\n| Terminal | 2.39 / 1.57 (-34%) | 20.6 MB/s / none seen | 0.7% terminal CPU both |\n| GTK images | 9.16 / 5.06 (-45%) | 77.4 MB/s / none seen | 30.1 / 30.1 frames/s |\n| Firefox | 2.47 / 2.46 | none seen either way | 21.4 / 21.5 frames/s |\n\nThe dom0 screen saver had blanked the screen in these runs. With the screen on, a GTK rerun gave -42% for the qube's Xorg, and dom0's Xorg was 1% higher with the patched driver in all three pairs. I did not look for the cause. Normal, ARGB, shaped, override-redirect and tray-icon windows look identical in dom0 with both drivers.\n\nR4.3 is affected and the commit cherry-picks cleanly to `release4.3`. It merges cleanly with #277 in either order, non-backing pixmaps stay off #277's re-share list, and the test passes on the merged tree. Not tested: Qubes 4.4, `glamor` in the qube, real dom0 GPUs or displays, other templates, openQA GUI tests.\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ },
+ "qubes-gui-daemon#197": {
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head": "aa2cd1409908dd4fc2906e67ff3aab35441396ef",
+  "headref": "vchan-read-events-full-ring",
+  "headrepo": "faycalbaklouti/qubes-gui-daemon",
+  "base": "main",
+  "title": "perf(gui-common): ask for vchan read events only on a full ring",
+  "body": "`qubes-guid` asks the GUI agent for a read event after every message it sends, even when the ring has room. So almost every pointer, key or focus message from dom0 wakes `qubes-guid` once more for nothing. With the Xen backend, this change flushes with a non-blocking write, so the event is requested only when the data does not fit (details in the commit message).\n\nBare-metal Qubes OS 4.3.2, `qubes-guid` 4.3.20 rebuilt with and without the change, one PVH qube, 3 interleaved pairs, min to max ([results and raw logs](https://github.com/faycalbaklouti/qubes-os-performance-review/blob/73f5987b9bd2e11a07587b259fd349e13624f0d0/bare-metal/guid/RESULTS.md)):\n\n| dom0 `qubes-guid` | 4.3.20 | With the change |\n|---|---|---|\n| 3000 pointer moves: event-channel interrupts | 3002-3003 | 0-1 |\n| 3000 pointer moves: wakeups | 6005-6006 | 3003-3004 |\n| 500 key presses: event-channel interrupts | 781-999 | 0 |\n| 500 key presses: wakeups | 1283-1501 | 502 |\n\nBoth builds passed the same 18 checks there (windows, tray icon, clipboard including a 60000-byte paste while the qube was paused, agent restarts, shutdown). No user-visible difference was seen.\n\n`make -C gui-common check` (ASan, UBSan) fails on `main` and passes with the change. One behaviour change: when the agent has closed the vchan, `write_data()` now returns and the daemon restarts through `vchan_at_eof`, where `main` calls `exit(0)` if the ring still had room. Only the unit test covers that path.\n\nThe changed files are identical in `release4.3`. #181 also touches `txrx-vchan.c`; the two merge cleanly, and the merged tree builds and passes the test. Not tested: a running daemon built from `main`, HVM qubes with a stubdomain, a GUI domain other than dom0. No CPU saving is claimed.\n\nWritten with AI assistance.\n",
+  "comments": [],
+  "reviews": []
+ }
+}

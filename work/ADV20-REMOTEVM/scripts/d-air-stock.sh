@@ -1,0 +1,1 @@
+sleep 2; bash /root/adv20/run/poc-air.sh > /root/adv20/logs/arm1-stock/two-systems-cases.txt 2>&1; cat /root/adv20/logs/arm1-stock/two-systems-cases.txt

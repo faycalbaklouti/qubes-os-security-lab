@@ -1,0 +1,281 @@
+--- /srv/lanes/EXP-U41/src/wt-rebase/qubes/ext/pci.py	2026-12-14 11:30:32.153156563 +0000
++++ /srv/lanes/EXP-U41/src/wt-pr-audit-fix/qubes/ext/pci.py	2026-12-14 13:48:18.979945530 +0000
+@@ -34,6 +34,7 @@
+ import qubes.device_protocol
+ import qubes.devices
+ import qubes.ext
++import qubes.ext.sriov
+ from qubes.device_protocol import Port, UnknownDevice
+ from qubes.exc import DeviceNotFound
+ from qubes.utils import sbdf_to_path, path_to_sbdf, is_pci_path
+@@ -425,10 +426,11 @@
+                     ),
+                     libvirt_name=libvirt_name,
+                 )
+-            except DeviceNotFound as e:
++            except (DeviceNotFound, UnsupportedDevice) as e:
+                 # removed while attached
++                port_id = getattr(e, "dev_id", None) or e.args[0]
+                 dev = UnknownDevice(
+-                    Port(vm.app.domains[0], e.args[0], "pci"),
++                    Port(vm.app.domains[0], port_id, "pci"),
+                 )
+             yield dev, {}
+ 
+@@ -536,6 +538,7 @@
+                     raise qubes.exc.QubesException(
+                         "PCI device {!s} is not available".format(device.port)
+                     )
++                qubes.ext.sriov.check_pf_vf_conflict(vm, device)
+                 self.bind_pci_to_pciback(vm.app, device)
+ 
+     @staticmethod
+@@ -575,10 +578,16 @@
+ 
+ # FIXME: needs to be smarter when pci-hotplug arrives
+ @functools.lru_cache(maxsize=None)
++def _cache_get_known(vm, port_id):
++    return PCIDevice(Port(vm, port_id, "pci"))
++
++
+ def _cache_get(vm, port_id):
+-    """Caching wrapper around `PCIDevice(vm, port_id)`."""
++    """Caching wrapper around `PCIDevice(vm, port_id)` without caching misses."""
+     try:
+-        dev = PCIDevice(Port(vm, port_id, "pci"))
++        return _cache_get_known(vm, port_id)
+     except DeviceNotFound:
+-        dev = UnknownDevice(Port(vm, port_id, "pci"))
+-    return dev
++        return UnknownDevice(Port(vm, port_id, "pci"))
++
++
++_cache_get.cache_clear = _cache_get_known.cache_clear
+--- /srv/lanes/EXP-U41/src/wt-rebase/qubes/ext/sriov.py	2026-12-14 11:30:32.204155534 +0000
++++ /srv/lanes/EXP-U41/src/wt-pr-audit-fix/qubes/ext/sriov.py	2026-12-14 13:48:18.976945590 +0000
+@@ -37,6 +37,7 @@
+ import qubes.exc
+ import qubes.ext
+ import qubes.utils
++import qubes.vm.adminvm
+ 
+ FEATURE = "sriov-pool"
+ 
+@@ -70,6 +71,40 @@
+     return value[2:] if value.startswith("0x") else value
+ 
+ 
++def _physfn_info(vf_path):
++    """Return ``(pf_port_id, pf_vendor, pf_device)`` for a VF sysfs path, or None."""
++    physfn_link = os.path.join(vf_path, "physfn")
++    if not os.path.lexists(physfn_link):
++        return None
++    pf_real = os.path.realpath(physfn_link)
++    pf_sbdf = os.path.basename(pf_real)
++    try:
++        pf_port_id = qubes.utils.sbdf_to_path(pf_sbdf)
++    except (OSError, ValueError):
++        return None
++    if pf_port_id is None:
++        return None
++    return (
++        pf_port_id,
++        _read_id(os.path.join(pf_real, "vendor")),
++        _read_id(os.path.join(pf_real, "device")),
++    )
++
++
++def _normalize_port_id(port_id):
++    """Convert a legacy SBDF port_id to its canonical PCI path if possible."""
++    if port_id == "*":
++        return port_id
++    try:
++        if not qubes.utils.is_pci_path(port_id):
++            resolved = qubes.utils.sbdf_to_path(port_id)
++            if resolved is not None:
++                return resolved
++    except (OSError, ValueError):
++        pass
++    return port_id
++
++
+ def find_virtual_functions(vendor, device):
+     """List the virtual functions of the given type present in the host.
+ 
+@@ -112,27 +147,33 @@
+     if assignment.port_id == port_id:
+         return True
+     if assignment.port_id != "*":
+-        return False
++        return _normalize_port_id(assignment.port_id) == port_id
++    if assignment.device_id == "*":
++        return True
+     # Assigned by device ID, any port: it may hold this device too.
+     ids = [part.lower() for part in assignment.device_id.split(":")[:2]]
+     ids = [part[2:] if part.startswith("0x") else part for part in ids]
+     return ids == [vendor, device]
+ 
+ 
+-def is_in_use(app, port_id, vendor, device):
++def is_in_use(app, port_id, vendor, device, exclude=None, running_only=False):
+     """Check if any qube has the device assigned or attached.
+ 
+-    Assignments of halted qubes count too.
++    Assignments of halted qubes count too unless ``running_only`` is true.
+ 
+     :param qubes.Qubes app: the application
+     :param str port_id: port ID of the device in dom0
+     :param str vendor: vendor ID of the device
+     :param str device: device ID of the device
++    :param exclude: optional qube to skip
++    :param bool running_only: check only running qubes
+     :rtype: bool
+     """
+     backend = app.domains[0]
+     for qube in app.domains:
+-        if qube == backend:
++        if qube == backend or qube == exclude:
++            continue
++        if running_only and not qube.is_running():
+             continue
+         pci = qube.devices["pci"]
+         for assignment in itertools.chain(
+@@ -143,6 +184,70 @@
+     return False
+ 
+ 
++def _vf_sysfs_path(port_id):
++    try:
++        sbdf = (
++            qubes.utils.path_to_sbdf(port_id)
++            if qubes.utils.is_pci_path(port_id)
++            else port_id.replace("_", ":")
++        )
++    except (OSError, ValueError):
++        return None
++    if sbdf is None:
++        return None
++    if len(sbdf.split(":")) == 2:
++        sbdf = "0000:" + sbdf
++    return os.path.join(qubes.utils.SYSFS_BASE, "bus", "pci", "devices", sbdf)
++
++
++def _pf_in_use(app, port_id, exclude=None, running_only=False):
++    vf_path = _vf_sysfs_path(port_id)
++    if vf_path is None:
++        return False
++    pf_info = _physfn_info(vf_path)
++    if pf_info is None:
++        return False
++    pf_port_id, pf_vendor, pf_device = pf_info
++    return is_in_use(
++        app,
++        pf_port_id,
++        pf_vendor,
++        pf_device,
++        exclude=exclude,
++        running_only=running_only,
++    )
++
++
++def _any_vf_of_pf_in_use(app, pf_port_id, exclude=None, running_only=False):
++    base = os.path.join(qubes.utils.SYSFS_BASE, "bus", "pci", "devices")
++    try:
++        sbdfs = os.listdir(base)
++    except OSError:
++        return False
++    norm_pf = _normalize_port_id(pf_port_id)
++    for sbdf in sbdfs:
++        path = os.path.join(base, sbdf)
++        pf_info = _physfn_info(path)
++        if pf_info is None or pf_info[0] != norm_pf:
++            continue
++        try:
++            vf_port_id = qubes.utils.sbdf_to_path(sbdf)
++        except (OSError, ValueError):
++            continue
++        if vf_port_id is None:
++            continue
++        if is_in_use(
++            app,
++            vf_port_id,
++            _read_id(os.path.join(path, "vendor")),
++            _read_id(os.path.join(path, "device")),
++            exclude=exclude,
++            running_only=running_only,
++        ):
++            return True
++    return False
++
++
+ def pick_free_virtual_function(vm, vendor, device):
+     """Find a virtual function which no qube has.
+ 
+@@ -156,6 +261,8 @@
+     for port_id in find_virtual_functions(vendor, device):
+         if is_in_use(vm.app, port_id, vendor, device):
+             continue
++        if _pf_in_use(vm.app, port_id):
++            continue
+         dev = backend.devices["pci"][port_id]
+         if isinstance(dev, qubes.device_protocol.UnknownDevice):
+             vm.log.warning(
+@@ -166,11 +273,44 @@
+     return None
+ 
+ 
++def check_pf_vf_conflict(vm, device):
++    """Refuse starting a qube whose PCI PF/VF conflicts with a running qube."""
++    if device.backend_domain != vm.app.domains[0] or device.port_id == "*":
++        return
++    norm_port = _normalize_port_id(device.port_id)
++    dev_path = _vf_sysfs_path(norm_port)
++    if dev_path and os.path.lexists(os.path.join(dev_path, "physfn")):
++        if _pf_in_use(vm.app, norm_port, exclude=vm, running_only=True):
++            raise qubes.exc.QubesException(
++                "Cannot start {}: parent physical function of {} is "
++                "attached to a running qube".format(vm.name, norm_port)
++            )
++    elif _any_vf_of_pf_in_use(
++        vm.app, norm_port, exclude=vm, running_only=True
++    ):
++        raise qubes.exc.QubesException(
++            "Cannot start {}: physical function {} has virtual "
++            "functions attached to a running qube".format(vm.name, norm_port)
++        )
++
++
+ class SRIOVPoolExtension(qubes.ext.Extension):
+     """Assign a free SR-IOV virtual function to new disposables."""
+ 
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.feature.Set",
++        "admin-permission:admin.vm.feature.Remove",
++    )
++    def on_feature_set_or_remove(self, vm, event, arg, **kwargs):
++        """Restrict changing the ``sriov-pool`` feature to dom0."""
++        # pylint: disable=unused-argument
++        if arg == FEATURE and not isinstance(vm, qubes.vm.adminvm.AdminVM):
++            raise qubes.exc.PermissionDenied(
++                "changing {} feature is restricted to dom0".format(FEATURE)
++            )
++
+     @qubes.ext.handler("domain-dispvm-created")
+-    async def on_domain_dispvm_created(self, vm, event, **kwargs):
++    async def on_domain_dispvm_created(self, vm, event, preload=False, **kwargs):
+         """Assign a virtual function to a new disposable, if its template has
+         the ``sriov-pool`` feature.
+ 
+@@ -181,6 +321,12 @@
+         selector = vm.template.features.get(FEATURE, None)
+         if not selector:
+             return
++        if preload:
++            raise qubes.exc.QubesException(
++                "Preloaded disposables are not supported with {}".format(
++                    FEATURE
++                )
++            )
+         vendor, device = parse_selector(selector)
+ 
+         # There must be no await between choosing the device and assign()

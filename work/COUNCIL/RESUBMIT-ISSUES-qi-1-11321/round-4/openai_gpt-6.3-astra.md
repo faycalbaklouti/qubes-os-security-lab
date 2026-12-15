@@ -1,0 +1,15 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Release, template and title (D3.2–3.4) | Keep the six headings and the affected package version. The title prefix remains a style warning, but changing it is outside this revision’s scope. [ISSUES.md §§3–4](inputs/prose/ISSUES.md)
+- Security grounds (W1, W4, W8, S1, T1, T7) | Keep the compromised qube as the subject, the enforcement boundary, the precondition and the distinction between existing and new connections. The narrower default-service claim matches `vm-systemd/qubes-sysinit.sh:9–10`, the service preset and `rpm_spec/core-agent.spec.in:1127–1159` at v4.3.48. [SECURITY-WRITING.md §§2–4](inputs/prose/SECURITY-WRITING.md)
+- Reproduction (S5, S7, T4) | Keep the three temporary qubes, template, unused-name requirement, failure instruction, control attempts and cleanup. All seven steps match the recorded commands. The extra setup earns its place because the reader can start from a known state without changing an existing qube. [Maintainer request in #11042](https://github.com/QubesOS/qubes-issues/issues/11042)
+- Expected and Actual (W4, S3, S4, T2–T3) | Keep the observable success criteria and the reference to #4141. Commit `292a8ac1` supports the intended behavior. Both visible excerpt segments match `run.txt`; the final log lines distinguish continued communication from errors that merely increase the line counts. [ISSUES.md §4](inputs/prose/ISSUES.md)
+- Cause and limitation (W2, W4, W7, W9, T7) | Keep the numerical example, separate ICMP explanation, forward-chain ordering and qualified UDP inference. The cited source supports both causes, and the conntrack listing now correctly precedes cleanup. [ISSUES.md §§7–8](inputs/prose/ISSUES.md)
+- Fix comparison (W8, T7) | Optional precision: replace “after the rule change” with “from five seconds after the rule change until the reset”. The [PR’s full logs](https://github.com/QubesOS/qubes-core-agent-linux/pull/704) use that interval for the 3300 bytes and 33 replies. Its separate 15-second measurement reports 3100 bytes. The current numbers are correct.
+- Evidence placement (T5–T7, D3.7) | Keep one stock-run fold and the raw-log link. The fold matches `run.txt` byte for byte. Leave the older experiments and the PR’s separate traces out. Replace `TRACKER_SHA` at publication as planned. [ISSUES.md §4](inputs/prose/ISSUES.md)
+- Attribution and editing hygiene (S6, D3.8) | Keep the model line and disclosure. The checker returned zero failures; its other warning concerns the required attribution sentence. The issue snapshot has no comments, and the PR has only Codecov’s comment, so no human-quoted sentence was changed. [Disclosure guidance in #338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338)
+
+CHOICE: Amended A. It preserves a reproducible stock result and one complete trace while directing maintainers to #704 for the fix and its independent comparison. B would restore superseded evidence; C would retain the old explanation and unsupported TCP demonstration.
+
+VERDICT: ready

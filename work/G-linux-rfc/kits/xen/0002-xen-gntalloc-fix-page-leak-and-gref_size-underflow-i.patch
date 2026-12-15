@@ -1,0 +1,61 @@
+From f073c81241c7a834e4d3b03a29f88b005374e7e1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 2/3] xen/gntalloc: fix page leak and gref_size underflow
+ in add_grefs()
+
+add_grefs() puts each new gref on the queue lists before it allocates
+the page and grants access to it. If alloc_page() or
+gnttab_grant_foreign_access() fails for gref i, the undo path subtracts
+op->count - i from gref_size and then calls __del_gref(), which
+decrements gref_size once more for each of the i + 1 queued grefs. That
+is one more than gntalloc_ioctl_alloc() added, so gref_size wraps
+around and every later GNTALLOC_IOCTL_ALLOC_GREF on the system fails
+with -ENOSPC. If the grant failed, gref->gref_id is still 0, so
+__del_gref() does not free the page and it leaks.
+
+Queue a gref only after its page is granted, and free the page and the
+gref directly when one of the two steps fails.
+
+Fixes: dd3140588d95 ("xen-gntalloc: Userspace grant allocation driver")
+---
+Testing: userspace test with the real add_grefs()/__del_gref() under
+ASan/LSan; gref_size underflow and page leak before, clean after.
+
+ drivers/xen/gntalloc.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
+index c0dffabbf1b3..c7c3bf8de0d2 100644
+--- a/drivers/xen/gntalloc.c
++++ b/drivers/xen/gntalloc.c
+@@ -133,12 +133,11 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 			rc = -ENOMEM;
+ 			goto undo;
+ 		}
+-		list_add_tail(&gref->next_gref, &queue_gref);
+-		list_add_tail(&gref->next_file, &queue_file);
+ 		gref->users = 1;
+ 		gref->file_index = op->index + i * PAGE_SIZE;
+ 		gref->page = alloc_page(GFP_KERNEL|__GFP_ZERO);
+ 		if (!gref->page) {
++			kfree(gref);
+ 			rc = -ENOMEM;
+ 			goto undo;
+ 		}
+@@ -147,9 +146,14 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 		rc = gnttab_grant_foreign_access(op->domid,
+ 						 xen_page_to_gfn(gref->page),
+ 						 readonly);
+-		if (rc < 0)
++		if (rc < 0) {
++			__free_page(gref->page);
++			kfree(gref);
+ 			goto undo;
++		}
+ 		gref_ids[i] = gref->gref_id = rc;
++		list_add_tail(&gref->next_gref, &queue_gref);
++		list_add_tail(&gref->next_file, &queue_file);
+ 	}
+ 
+ 	/* Add to gref lists. */

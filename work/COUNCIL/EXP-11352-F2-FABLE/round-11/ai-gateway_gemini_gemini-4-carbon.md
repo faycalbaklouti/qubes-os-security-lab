@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/EXP-11352-F2-FABLE/round-11/PROMPT.md`, load any required skills and artifacts, verify every technical and style requirement, and return the requested review sections. I'll stop when the final review message containing only the requested sections is delivered.

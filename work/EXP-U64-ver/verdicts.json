@@ -1,0 +1,48 @@
+{
+  "lane": "EXP-U64-ver",
+  "verifies": "EXP-U64 (finder model: ai-gateway/gemini/gemini-4-neon:xhigh, 100% of turns per its SUMMARY.md)",
+  "verifier_model": "claude-opus-5-5 only: attempt-1 228 anthropic + 36 ai-gateway-anthropic turns, attempt 2 235 anthropic turns at 10:23 UTC (logs/M1-model-mix.txt), rest of attempt 2 on ai-gateway-anthropic/claude-opus-5-5 after a provider fallback; no other family ran a turn",
+  "upstream_refs": {
+    "coreboot": "main b141b70b0241898f48306e81d528d8ced488665e (finder f7f284cf + 1 unrelated commit)",
+    "seabios": "master 28aa46349b97ef0ebf742ae4fb9f9fad03578670",
+    "dasharo-edk2": "dasharo branch 32ed970012 (DasharoVariablesLib.c identical to the finder's 994cdd45 copy)"
+  },
+  "lab": "build on aws2 (coreboot-sdk 2026-09-27 image), boots on aws4 boot_id f5499e3c-8777-430a-b19c-e05bdad32330, KSM on at L0 (does not affect PCR values), QEMU 8.2.2 KVM, swtpm 0.7.3, fresh TPM per boot",
+  "findings": [
+    {
+      "id": "F01", "target": "coreboot src/security/tpm/tspi/crtm.c tspi_init_crtm()",
+      "verdict": "confirmed as a bug, downgraded from sec:mid",
+      "tier": "live (QEMU+swtpm, current main) + source + design docs",
+      "evidence": ["logs/compare.txt B vs B-bbmod: no PCR differs", "logs/compare.txt C vs C-bbmod: PCR 2,10 differ", "logs/runs/B/serial.log CBFS ERROR bootblock does not have a file hash", "logs/D2-design-and-source.txt CBFS_VERIFICATION Kconfig help, CL 89691"],
+      "kind_priority": "bug:mid", "destination": "tracker only", "duplicate": "none (logs/D1-duplicate-check.txt)"
+    },
+    {
+      "id": "F02", "target": "SeaBIOS src/fw/coreboot.c cbfs_run_payload() via src/boot.c boot_cbfs()",
+      "verdict": "confirmed, priority downgraded mid -> low",
+      "tier": "live (QEMU+swtpm, current master) + source",
+      "evidence": ["logs/compare.txt A vs A-probe: no PCR differs, probe marker in logs/runs/A-probe/serial.log", "logs/variants.log: every measured file identical A vs A-probe", "logs/evlog-A-B.txt: same 17 events", "logs/compare.txt A vs A-rsmod: PCR 2,10 (control)"],
+      "kind_priority": "sec:low",
+      "security_grounds": "attacker who can write the flash outside a hardware-protected bootblock (Boot Guard or partial write protection), coreboot without CBFS verification; boundary: measured boot of pre-OS code; shown: added payload runs and all 24 PCRs stay equal",
+      "not_affected": "Qubes default AEM (TXT, PCR 13/17/18/19); boards whose bootblock is writable (no added capability)",
+      "destination": "mail (bug report, no patch) to seabios@seabios.org",
+      "queue_item": "judge-queue-items/EXP-U64-ver-seabios-cbfs-payload-mail.json",
+      "proof": "proof-for-publish/seabios-cbfs-payload-unmeasured/",
+      "duplicate": "none (seabios list archive, SeaBIOS git log, submissions.md, JUDGE-QUEUE, GitHub search)"
+    },
+    {
+      "id": "F03a", "target": "Dasharo edk2 DasharoMeasureVariables(): UserAuthentication not measured",
+      "verdict": "refuted as security", "tier": "source + design + finder's live PCR runs (not re-run)",
+      "kind_priority": "none (design)", "destination": "tracker only"
+    },
+    {
+      "id": "F03b", "target": "Dasharo edk2 MeasureVariable(): digest over VarData only",
+      "verdict": "confirmed, non-security", "tier": "source",
+      "kind_priority": "bug:low", "destination": "tracker only"
+    },
+    {
+      "id": "F03c", "target": "Dasharo edk2 MeasureVariables(): CHAR16 SortBuf with ElementSize 8",
+      "verdict": "confirmed, non-security", "tier": "source + sanitizer harness (logs/f03c-sanitizer.txt)",
+      "kind_priority": "bug:low", "destination": "tracker only"
+    }
+  ]
+}

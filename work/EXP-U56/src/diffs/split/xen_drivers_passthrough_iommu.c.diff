@@ -1,0 +1,103 @@
+diff --git a/xen/drivers/passthrough/iommu.c b/xen/drivers/passthrough/iommu.c
+index 1a3180708c..c9425d6971 100644
+--- a/xen/drivers/passthrough/iommu.c
++++ b/xen/drivers/passthrough/iommu.c
+@@ -267,12 +267,10 @@ static void cf_check iommu_dump_page_tables(unsigned char key)
+ void __hwdom_init iommu_hwdom_init(struct domain *d)
+ {
+     struct domain_iommu *hd = dom_iommu(d);
+ 
+     if ( !is_iommu_enabled(d) )
+         return;
+ 
+-    register_keyhandler('o', &iommu_dump_page_tables, "dump iommu page tables", 0);
+-
+     iommu_vcall(hd->platform_ops, hwdom_init, d);
+ }
+ 
+@@ -552,60 +550,63 @@ static int __init iommu_quarantine_init(void)
+ int __init iommu_setup(void)
+ {
+     int rc = -ENODEV;
+     bool force_intremap = force_iommu && iommu_intremap;
+ 
+     if ( iommu_hwdom_strict )
+         iommu_hwdom_passthrough = false;
+ 
+     if ( iommu_enable )
+     {
+         const struct iommu_ops *ops = NULL;
+ 
+         rc = iommu_hardware_setup();
+         if ( !rc )
+             ops = iommu_get_ops();
+         if ( ops && (ISOLATE_LSB(ops->page_sizes)) != PAGE_SIZE )
+         {
+             printk(XENLOG_ERR "IOMMU: page size mask %lx unsupported\n",
+                    ops->page_sizes);
+             rc = ops->page_sizes ? -EPERM : -ENODATA;
+         }
+         iommu_enabled = (rc == 0);
+     }
+ 
+ #ifndef iommu_intremap
+     if ( !iommu_enabled )
+         iommu_intremap = iommu_intremap_off;
+ #endif
+ 
+     if ( (force_iommu && !iommu_enabled) ||
+          (force_intremap && !iommu_intremap) )
+         panic("Couldn't enable %s and iommu=required/force\n",
+               !iommu_enabled ? "IOMMU" : "Interrupt Remapping");
+ 
+ #ifndef iommu_intpost
+     if ( !iommu_intremap )
+         iommu_intpost = false;
+ #endif
+ 
+     printk("I/O virtualisation %sabled\n", iommu_enabled ? "en" : "dis");
+     if ( !iommu_enabled )
+     {
+         iommu_hwdom_passthrough = false;
+         iommu_hwdom_strict = false;
+     }
+     else
+     {
+         if ( iommu_quarantine_init() )
+             panic("Could not set up quarantine\n");
+ 
+         printk(" - Dom0 mode: %s\n",
+                iommu_hwdom_passthrough ? "Passthrough" :
+                iommu_hwdom_strict ? "Strict" : "Relaxed");
+ #ifndef iommu_intremap
+         printk("Interrupt remapping %sabled\n", iommu_intremap ? "en" : "dis");
+ #endif
++
++        register_keyhandler('o', &iommu_dump_page_tables,
++                            "dump iommu page tables", 0);
+     }
+ 
+     return rc;
+ }
+@@ -627,20 +628,20 @@ void iommu_resume(void)
+ int iommu_do_domctl(
+     struct xen_domctl *domctl, struct domain *d,
+     XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ {
+     int ret = -ENODEV;
+ 
+     if ( !(d ? is_iommu_enabled(d) : iommu_enabled) )
+         return -EOPNOTSUPP;
+ 
+ #ifdef CONFIG_HAS_PCI
+     ret = iommu_do_pci_domctl(domctl, d, u_domctl);
+ #endif
+ 
+-#ifdef CONFIG_HAS_DEVICE_TREE
++#ifdef CONFIG_HAS_DEVICE_TREE_DISCOVERY
+     if ( ret == -ENODEV )
+         ret = iommu_do_dt_domctl(domctl, d, u_domctl);
+ #endif
+ 
+     return ret;
+ }

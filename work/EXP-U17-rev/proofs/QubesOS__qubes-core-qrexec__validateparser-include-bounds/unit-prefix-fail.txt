@@ -1,0 +1,46 @@
+/usr/lib/python3.13/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.13.9, pytest-8.3.4, pluggy-1.5.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /tmp/base
+plugins: asyncio-0.24.0
+asyncio: mode=Mode.STRICT, default_loop_scope=None
+collecting ... collected 12 items / 10 deselected / 2 selected
+
+qrexec/tests/policy/admin.py::test_api_replace_rejects_out_of_bounds_includes FAILED [ 50%]
+qrexec/tests/policy/admin.py::test_api_replace_preserves_existing_external_includes PASSED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_api_replace_rejects_out_of_bounds_includes ________________
+
+policy_dir = PosixPath('/tmp/tmpxk3jq2a3')
+api = <qrexec.policy.admin.PolicyAdmin object at 0x7325c35c4050>
+
+    def test_api_replace_rejects_out_of_bounds_includes(policy_dir, api):
+        outside_file = policy_dir.parent / "dom0_secret.txt"
+        outside_file.write_text("TOKEN_1 TOKEN_2 SECRET_TOKEN_3\n")
+        outside_dir = policy_dir.parent / "outside.d"
+        outside_dir.mkdir()
+        (outside_dir / "10-ext.policy").write_text("rpc.Name * * * deny\n")
+    
+        with pytest.raises(PolicyAdminSyntaxException) as exc_info:
+            api.handle_request(
+                "policy.Replace",
+                "30-test",
+                f"new\n!include-service rpc.Name * {outside_file}\n".encode(),
+            )
+>       assert "SECRET_TOKEN_3" not in str(exc_info.value)
+E       AssertionError: assert 'SECRET_TOKEN_3' not in 'Policy chan...CRET_TOKEN_3'
+E         
+E         'SECRET_TOKEN_3' is contained here:
+E           Policy change validation failed: /tmp/dom0_secret.txt:1: invalid action: SECRET_TOKEN_3
+E         ?                                                                          ++++++++++++++
+
+qrexec/tests/policy/admin.py:296: AssertionError
+=========================== short test summary info ============================
+FAILED qrexec/tests/policy/admin.py::test_api_replace_rejects_out_of_bounds_includes
+================== 1 failed, 1 passed, 10 deselected in 0.08s ==================
+PRE_FIX_EXPECTED_FAIL_RC=1

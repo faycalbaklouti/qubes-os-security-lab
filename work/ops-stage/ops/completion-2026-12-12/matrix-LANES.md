@@ -1,0 +1,13 @@
+### Running now
+- **Xen hypervisor fixes:** remaining patches booted in nested Xen, before and after each fix, ahead of xen-devel
+- **Linux Xen drivers:** blkfront, blkback, netfront, netback and xen patches tested on the new kernels, before and after
+- **privcmd:** reproduction in a PVH guest and a check of who can reach each bug
+- **Windows tools:** six QWT PRs on a bare-metal Qubes host, and Whonix-Installer under VirtualBox
+- **Whonix/Kicksecure:** eight PRs in a nested Qubes lab
+- **onion-grater#16:** the same test on real Qubes-Whonix
+- **Mirage:** smaller, more general versions of four PRs, posted no earlier than tomorrow 15:00 UTC
+- **Performance:** core-admin#1007, admin-client#540 and desktop-linux-common#83 rebuilt as RPMs and timed on bare metal without KSM
+- **Builders and boot:** the last 5 of 16 end-to-end runs
+- **Completeness sweep:** the real evidence level of every tracker finding, and what is left to submit
+- **Test capacity:** two more nested Qubes labs on new KVM hosts
+- **anaconda first boot:** full Qubes install and first boot in a nested VM

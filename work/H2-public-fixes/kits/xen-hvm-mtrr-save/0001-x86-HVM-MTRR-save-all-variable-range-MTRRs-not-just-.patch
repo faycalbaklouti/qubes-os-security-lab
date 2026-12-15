@@ -1,0 +1,58 @@
+From fac6fd912edc31dc7addc25bbbdb4815d4c20996 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:46:19 +0000
+Subject: [RFC PATCH] x86/HVM/MTRR: save all variable range MTRRs, not just the
+ first
+
+hvm_save_mtrr_msr() loops over the variable range MTRRs, but stores
+m->var_ranges->base and ->mask, i.e. range 0, into every slot of the
+save record.  Ranges 1 and up are lost on save/restore and migration:
+after hvm_load_mtrr_msr() all of them hold a copy of range 0.
+
+This hits ordinary guests.  hvmloader covers the default MMIO hole
+(0xf0000000-0xfc000000) with two UC ranges, so after a migration the
+second one (0xf8000000-0xfc000000) has turned into a duplicate of the
+first, and the guest reads back MTRR values it never wrote.  The same
+wrong record is returned by XEN_DOMCTL_gethvmcontext{,_partial}, e.g. to
+xen-hvmctx.
+
+Index the array with the loop variable, as the code did before the
+function was split out.
+
+Fixes: 343eb57023c7 ("x86/hvm: introduce hvm_save_mtrr_msr_one()")
+---
+RFC only because the author writes under a pseudonym and cannot
+certify the DCO, so there is no Signed-off-by and the patch cannot be
+committed as is. If the change is useful, please take it over under
+your own name. It was prepared with the help of an AI coding assistant.
+
+Built on staging (fd1959f8f6f5) for x86_64 with defconfig, both
+CONFIG_DEBUG=y and CONFIG_DEBUG=n, gcc 13.3, no warnings. Not built
+for arm64 (no cross toolchain at hand). Not booted.
+
+Observed on a running Xen 4.19.6 host, which has the same code: for
+an HVM guest booted through hvmloader, xen-hvmctx prints var 0..7
+all as base 0x00000f0000000 mask 0x0fffff8000800 (valid bit set),
+i.e. eight copies of range 0. The fixed version was not run.
+
+ xen/arch/x86/hvm/mtrr.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/mtrr.c b/xen/arch/x86/hvm/mtrr.c
+index 8f99501020..ddfae18a77 100644
+--- a/xen/arch/x86/hvm/mtrr.c
++++ b/xen/arch/x86/hvm/mtrr.c
+@@ -720,8 +720,8 @@ static int cf_check hvm_save_mtrr_msr(struct vcpu *v, hvm_domain_context_t *h)
+ 
+     for ( i = 0; i < MASK_EXTR(hw_mtrr.msr_mtrr_cap, MTRRcap_VCNT); i++ )
+     {
+-        hw_mtrr.msr_mtrr_var[i * 2] = m->var_ranges->base;
+-        hw_mtrr.msr_mtrr_var[i * 2 + 1] = m->var_ranges->mask;
++        hw_mtrr.msr_mtrr_var[i * 2] = m->var_ranges[i].base;
++        hw_mtrr.msr_mtrr_var[i * 2 + 1] = m->var_ranges[i].mask;
+     }
+ 
+     BUILD_BUG_ON(sizeof(hw_mtrr.msr_mtrr_fixed) !=
+-- 
+2.43.0
+

@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 02:00:00 +0000
+Subject: [RFC PATCH] xen/ioreq: do not free guest GFN page on ioreq_server_alloc_pages() failure
+
+A device-model stubdomain can cause Xen to free a RAM page belonging to
+its target HVM guest while leaving that GFN mapped read-write in the
+guest's P2M and IOMMU.
+
+When an ioreq server has already mapped guest GFNs via
+XEN_DMOP_get_ioreq_server_info, a subsequent XENMEM_acquire_resource
+call invokes ioreq_server_alloc_pages().  ioreq_server_alloc_mfn(s,
+false) detects !gfn_eq(iorp->gfn, INVALID_GFN) and returns -EPERM,
+but ioreq_server_alloc_pages() unconditionally runs
+ioreq_server_free_mfn(s, false) on any non-zero rc.
+
+ioreq_server_free_mfn() clears iorp->page and iorp->va (leaving
+iorp->gfn set) and calls put_page_alloc_ref() followed by
+put_page_and_type().  That clears _PGC_allocated and returns the
+target HVM guest's RAM page to Xen's domheap, while the GFN stays
+mapped p2m_ram_rw in the target's P2M and IOMMU because the disabled
+server never called hvm_remove_ioreq_gfn().
+
+Only roll back s->ioreq via ioreq_server_free_mfn() when allocating
+s->bufioreq fails after s->ioreq succeeded, and assert in
+ioreq_server_free_mfn() that iorp->gfn is INVALID_GFN.
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO.  If the change looks right, please take it over under
+your own name.  The patch and this analysis were prepared with AI
+assistance.
+
+Note on security@xenproject.org Cc: this finding is already public (no
+embargo), and live testing confirmed that a non-control PV64
+device-model stubdomain (paired via XEN_DOMCTL_set_target under the
+default dummy XSM policy) drops its target HVM guest's tot_pages by 1
+while leaving the GFN mapped HVMMEM_ram_rw.  This path is independent
+of the hvm_add_ioreq_gfn() P2M re-insertion bug on teardown.
+
+Tested on Xen staging fd1959f8f6f5 (both CONFIG_DEBUG=n and
+CONFIG_DEBUG=y, gcc 13.3.0) booted inside nested KVM QEMU (4 vCPUs,
+2.70 GHz x86_64; host KSM=1, dom0 KSM=0), plus -Werror build and
+xen-syms disassembly on stable-4.19 (43da705865, Qubes R4.3 config)
+and git apply --check on Qubes's 4.19.6 tree.  Defensive check only:
+no cross-domain read/write or page reallocation exploit was run, and
+this was not booted on bare-metal Xen hardware.
+
+Key before/after results (non-control PV64 XTF stubdomain targeting a
+paused HVM domain, get_info gfn=0xfeff0 followed by
+XENMEM_acquire_resource):
+
+  Stock staging (CONFIG_DEBUG=n and CONFIG_DEBUG=y; no ASSERT fires):
+    acq_rc=-1 pages_before=32752 pages_after=32751 delta=-1
+    mem_type_before=0(rc=0) mem_type_after=0(rc=0)
+    INVARIANT_VIOLATION: target tot_pages dropped 32752 -> 32751
+    (destroy rc=0, final=32751) while GFN 0xfeff0 remains
+    mem_type=0(rc=0, HVMMEM_ram_rw=0)
+
+  Patched staging (CONFIG_DEBUG=n and CONFIG_DEBUG=y):
+    acq_rc=-1 pages_before=32752 pages_after=32752 delta=0
+    mem_type_before=0(rc=0) mem_type_after=0(rc=0)
+    Normal acquire_resource ioreq lifecycle: PASS 1
+    Target server enable -> disable -> destroy: final=32752 (SUCCESS)
+    Standard XTF hvm64 and pv64 selftest: Test result: SUCCESS
+
+Full verbatim logs, xen-syms disassembly, and test sources:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c40f8c49fbfd2232868d1df33b7c44aa9994b73e/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/README.md
+
+ xen/common/ioreq.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
+index 727187c..8825f5e 100644
+--- a/xen/common/ioreq.c
++++ b/xen/common/ioreq.c
+@@ -314,6 +314,8 @@ static void ioreq_server_free_mfn(struct ioreq_server *s, bool buf)
+     if ( !page )
+         return;
+ 
++    ASSERT(gfn_eq(iorp->gfn, INVALID_GFN));
++
+     iorp->page = NULL;
+ 
+     unmap_domain_page_global(iorp->va);
+@@ -471,10 +473,11 @@ static int ioreq_server_alloc_pages(struct ioreq_server *s)
+     rc = ioreq_server_alloc_mfn(s, false);
+ 
+     if ( !rc && (s->bufioreq_handling != HVM_IOREQSRV_BUFIOREQ_OFF) )
++    {
+         rc = ioreq_server_alloc_mfn(s, true);
+-
+-    if ( rc )
+-        ioreq_server_free_mfn(s, false);
++        if ( rc )
++            ioreq_server_free_mfn(s, false);
++    }
+ 
+     return rc;
+ }
+-- 
+2.43.0
+

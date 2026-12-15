@@ -1,0 +1,21 @@
+# REPLY-MIRAGE-RING-45, round 2 (reply): responses
+
+Critics: GPT 6.3 Astra (ok, 0 blocking, "ready after the non-blocking changes"), Gemini 4 Neon (ok, 2 blocking), Gemini 4 Carbon (timeout at 900 s; not counted, not credited in the trailer).
+A first attempt of this round (13:59Z to 14:30Z) produced no critique: all three critic sessions ended after their opening line or with no text, so `council.py` counted none of them. It is kept as `round-2-incomplete-1430Z` on the lane host and in `COUNCIL/` on the lab host; this round is the rerun on the same artifact (sha256 28a14607...).
+
+## Blocking (Neon)
+1. P1 claimed that the other client lost its network in both live runs, and its long subject could read as if #46 ran out of memory. Accepted. Checked the proof: only the client-qube run (`Ring.Rpc.Back`, `raw/out/back-*/run.txt`) probed a second client; the net-qube run (`raw/out/front-*/run.txt`) recorded only the firewall state and console. P1 now says what both runs showed, with the agent as subject and "on main" explicit: "a client qube crashed the firewall on main with one impossible `req_prod`, and the net qube did the same with `rsp_prod`". The second-client result is left out of the reply (it is in #46).
+2. P1 said "the firewall rejects that ring and stays up", which overstates teardown, has no antecedent and switches tense. Accepted. With #46, `ack_requests` and `ack_responses` raise `Failure`; mirage-net-xen logs it ("Failed to read the ring") and the unikernel stays alive (proof README, both head runs). P1 now says "With #46, the firewall logged an error for the impossible index and kept running", in past tense.
+
+## Non-blocking
+- Astra 1 (split the long subject; keep both directions): accepted, merged with Neon blocking 1.
+- Astra 2 ("rejected the invalid index and stayed up"; no ring lifecycle): accepted in substance (Neon blocking 2), worded as "logged an error for the impossible index and kept running", which is what the firewall console shows.
+- Astra 3 and Neon 2 (name the mechanism of the 2^31 mistake; mention `Int32`): accepted. P2 now says "I was wrong about `Int32` and 2^31. `Ring.Rpc` uses OCaml ints, which hold the full unsigned 32-bit range on 64-bit builds, so nothing happens at 2^31."
+- Astra 4 and Neon 3 (give the reconnect fact its own sentence): accepted.
+- Astra 5 ("I was also wrong to say the unit tests covered wraparound"): accepted, as "I was also wrong, here and in #46, to say the unit tests covered the wraparound", which also covers Neon 1's point that the #46 description repeats the claim.
+- Astra 6 and Neon 4 (past tense, scoped to that run; "read past the 200 queued requests"; no claim of an endless loop or a live failure at an honest wrap): accepted. P3 reports the run in past tense: "At the wrap, the backend on main read past the 200 queued requests. With #46, every request and response arrived once and in order."
+- Astra 7 (CPU times in the fold differ from CONTEXT.md): no change. The fold shows the verbatim re-run of the posted commands (92.1 s and 94.4 s); the first run (76.3 s and 78.5 s) is in the lane evidence. Program, counts, states and exit codes are identical.
+- Astra 8 (one reply, newest comment first, no request for action): kept.
+- Astra 9 and Neon 6 (trailer from the records, Carbon not credited): kept; the trailer names Opus 5.5 as writer and Astra and Neon as reviewers. It will be updated only if another model completes a critique in a later round.
+- Neon 1 (say that neither the existing tests nor #46 test `Ring.Rpc` wraparound; the `lib_test` wraparound tests cover `Pipe`): accepted. P3 says "No test takes `Ring.Rpc` across 2^32, neither in the repository nor in #46." The #46 description is covered by "here and in #46"; its in-place correction stays a follow-up for the orchestrator.
+- Neon 5 (fold instruction: ambiguous "it", "empty directory that holds", and the imprecise "the version qubes-mirage-firewall locks"): accepted. Checked: cstruct 6.3.0 came from the lock file our firewall build generated, not from a file in that repository, so the clause is dropped. The line is now "Run the commands below once per commit, in a fresh directory that contains only `wraptest.ml`. I used OCaml 4.14.1 on amd64 and cstruct v6.3.0."

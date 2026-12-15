@@ -1,0 +1,107 @@
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index e0741367..61a39bc3 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -283,7 +283,10 @@ class DetachWithWidget(ActionableWidget, SimpleActionWidget):
+ 
+     def __init__(self, vm: backend.VM, device: backend.Device, variant: str = "dark"):
+         second_device_names = ", ".join(
+-            [dev.name for dev in device.devices_to_attach_with_me]
++            [
++                GLib.markup_escape_text(dev.name)
++                for dev in device.devices_to_attach_with_me
++            ]
+         )
+         super().__init__(
+             "detach",
+@@ -531,7 +534,7 @@ def __init__(self, device: backend.Device, variant: str = "dark"):
+         a button to rename the device."""
+         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+         self.device_label = Gtk.Label()
+-        self.device_label.set_markup(device.name)
++        self.device_label.set_markup(GLib.markup_escape_text(device.name))
+         self.device_label.get_style_context().add_class("device_name")
+         self.device_label.set_xalign(Gtk.Align.CENTER)
+         self.device_label.set_halign(Gtk.Align.CENTER)
+@@ -546,7 +549,9 @@ def __init__(self, device: backend.Device, variant: str = "dark"):
+             parent_label = Gtk.Label()
+             parent_label.set_halign(Gtk.Align.CENTER)
+             parent_label.set_markup(
+-                "This device is a child of <b>" + str(device.parent) + "</b>"
++                "This device is a child of <b>"
++                + GLib.markup_escape_text(str(device.parent))
++                + "</b>"
+             )
+             self.add(parent_label)
+ 
+@@ -597,7 +602,7 @@ def __init__(self, device: backend.Device, variant: str = "dark"):
+ 
+         self.device_label = Gtk.Label(xalign=0)
+ 
+-        label_markup = device.name
++        label_markup = GLib.markup_escape_text(device.name)
+         if (
+             device.connection_timestamp
+             and int(time.monotonic() - device.connection_timestamp) < 120
+diff --git a/qui/tests/test_device_widget.py b/qui/tests/test_device_widget.py
+index a98bc003..8319a5f7 100644
+--- a/qui/tests/test_device_widget.py
++++ b/qui/tests/test_device_widget.py
+@@ -8,6 +8,11 @@
+ import pytest
+ 
+ from qui.devices.device_widget import DevicesTray, Gio, GLib, MIC_ID
++from qui.devices.actionable_widgets import (
++    DetachWithWidget,
++    DeviceHeaderWidget,
++    MainDeviceWidget,
++)
+ 
+ 
+ @pytest.fixture
+@@ -111,3 +116,45 @@ def test_attach_mic_no_mic(tray):
+     tray.qapp.domains = mock.MagicMock()
+     DevicesTray.do_attach_mic(tray, None, GLib.Variant.new_string("work"))
+     tray.qapp.domains.__getitem__.assert_not_called()
++
++
++def _fake_device(name, parent="", aux_names=()):
++    dev = mock.MagicMock()
++    dev.name = name
++    dev.parent = parent
++    dev.device_icon = "usb"
++    dev.device_class = "usb"
++    dev.connection_timestamp = None
++    dev.attachments = set()
++    dev.assignments = set()
++    dev.backend_domain = mock.MagicMock()
++    dev.backend_domain.name = "sys-usb"
++    dev.backend_domain.icon_name = "appvm-red"
++    dev.port = "sys-usb:1-1"
++    dev.devices_to_attach_with_me = [mock.MagicMock(name=n) for n in aux_names]
++    for aux, aux_name in zip(dev.devices_to_attach_with_me, aux_names):
++        aux.name = aux_name
++    return dev
++
++
++def test_device_markup_escaping():
++    """Untrusted USB device names with Pango markup render as plain text."""
++    payload = '<span foreground="red"><b>Fake</b></span> & USB'
++    parent_payload = "<b>Hub</b> & Co"
++    aux_payload = "<i>Aux</i> & Cam"
++    dev = _fake_device(payload, parent=parent_payload, aux_names=(aux_payload,))
++    fake_vm = mock.MagicMock()
++    fake_vm.name = "work"
++
++    main_w = MainDeviceWidget(dev, variant="dark")
++    assert main_w.device_label.get_text() == payload
++
++    header_w = DeviceHeaderWidget(dev, variant="dark")
++    assert header_w.device_label.get_text() == payload
++    child_texts = [
++        w.get_text() for w in header_w.get_children() if hasattr(w, "get_text")
++    ]
++    assert f"This device is a child of {parent_payload}" in child_texts
++
++    detach_w = DetachWithWidget(fake_vm, dev, variant="dark")
++    assert detach_w.text_label.get_text() == f"Detach from work with {aux_payload}"

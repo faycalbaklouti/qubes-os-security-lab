@@ -1,0 +1,337 @@
+== qubes-rpc-dom0/policy.RegisterArgument at origin/main
+af105736920a03d5ad1baa4c0406c67578404d20 Mon Dec 7 12:07:41 2026 +0100
+     1	#!/usr/bin/env python3
+     2	#
+     3	# The Qubes OS Project, https://www.qubes-os.org/
+     4	#
+     5	# Copyright (C) 2017  Wojtek Porczyk <woju@invisiblethingslab.com>
+     6	#
+     7	# This library is free software; you can redistribute it and/or
+     8	# modify it under the terms of the GNU Lesser General Public
+     9	# License as published by the Free Software Foundation; either
+    10	# version 2.1 of the License, or (at your option) any later version.
+    11	#
+    12	# This library is distributed in the hope that it will be useful,
+    13	# but WITHOUT ANY WARRANTY; without even the implied warranty of
+    14	# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+    15	# Lesser General Public License for more details.
+    16	#
+    17	# You should have received a copy of the GNU Lesser General Public
+    18	# License along with this library; if not, see <https://www.gnu.org/licenses/>.
+    19	#
+    20	
+    21	"""policy.RegisterArgument
+    22	
+    23	This qrexec is meant for services, which require some kind of "registering"
+    24	before use (say ``example.Register`` and ``example.Perform+ARGUMENT``). After
+    25	registering, the backend should invoke this call with frontend as the intended
+    26	destination, with the actual service in argument of this call and the argument
+    27	as the payload. The policy generated will be a single line with explicit
+    28	frontend and backend domain names, and a plain "allow", without further
+    29	qualifiers.
+    30	
+    31	The call allows for registering an argument only once, for one frontend domain.
+    32	There is not possibility of deregistering or reregistering for another frontend.
+    33	The backend can always register another argument for any frontend, including
+    34	one that is already registered for some other argument.
+    35	
+    36	By default this qrexec is disabled by policy. To actually use it you should
+    37	drop a policy for an exact call you want to register which will redirect the
+    38	call to dom0.
+    39	
+    40	.. code-block:: none
+    41	    :caption: /etc/qubes/policy.d/30-user.policy
+    42	
+    43	    policy.RegisterArgument +example.Perform backendvm @anyvm allow,target=dom0
+    44	
+    45	It will generate, for argument ``EXAMPLE``:
+    46	
+    47	.. code-bloc:: none
+    48	    :caption: /etc/qubes/policy.d/60-registered-arguments.policy
+    49	
+    50	    example.Perform +EXAMPLE frontendvm backendvm allow
+    51	"""
+    52	import contextlib
+    53	import fcntl
+    54	import logging
+    55	import os
+    56	import string
+    57	import sys
+    58	import pathlib
+    59	
+    60	from qrexec.policy.parser import FilePolicy
+    61	from qrexec import POLICYPATH
+    62	
+    63	POLICY_FILE = POLICYPATH / '60-registered-arguments.policy'
+    64	POLICY_RULE = '{service} +{argument} {frontend} {backend} allow\n'
+    65	
+    66	# core-qrexec/qrexec-lib/qrexec.h
+    67	MAX_ARGUMENT_LEN = 65000
+    68	
+    69	# core-qrexec/daemon/qrexec-daemon.c
+    70	VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._+'))
+    71	
+    72	def die(*args, **kwargs):
+    73	    logging.error(*args, **kwargs)
+    74	    sys.exit(1)
+    75	
+    76	@contextlib.contextmanager
+    77	def _lock():
+    78	    """
+    79	    Acquire an exclusive lock to policy directory.
+    80	    """
+    81	
+    82	    lock_fd = os.open(str(POLICYPATH), os.O_DIRECTORY)
+    83	    try:
+    84	        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    85	        yield
+    86	    finally:
+    87	        os.close(lock_fd)
+    88	
+    89	
+    90	def main():
+    91	    # pylint: disable=missing-docstring
+    92	    logging.basicConfig(
+    93	        level=logging.WARNING,
+    94	        filename='/var/log/qubes/policy-register.log',
+    95	        format='%(asctime)s %(message)s')
+    96	
+    97	    backend = os.environ['QREXEC_REMOTE_DOMAIN']
+    98	    frontend = os.environ['QREXEC_REQUESTED_TARGET']
+    99	    rpcname = os.environ['QREXEC_SERVICE_ARGUMENT']
+   100	
+   101	    logging.debug('%s %s → %s request, reading argument',
+   102	            rpcname, frontend, backend)
+   103	
+   104	    untrusted_argument = sys.stdin.buffer.read(MAX_ARGUMENT_LEN)
+   105	    untrusted_overflow = sys.stdin.buffer.read(1)
+   106	    sys.stdin.buffer.close()
+   107	
+   108	    if untrusted_overflow:
+   109	        die('%s: %s → %s request refused: argument too long',
+   110	            rpcname, frontend, backend)
+   111	
+   112	    if not untrusted_argument:
+   113	        die('%s: %s → %s request refused: empty argument',
+   114	            rpcname, frontend, backend)
+   115	
+   116	    if any(c not in VALID_CHARS for c in untrusted_argument):
+   117	        die('%s: %s → %s request refused: invalid argument',
+   118	            rpcname, frontend, backend)
+   119	
+   120	    # argument may also be too long, so that length of rpcname, separator and
+   121	    # argument exceed 64 bytes, but that's fine, the call just wont work
+   122	
+   123	    argument = untrusted_argument
+   124	    del untrusted_argument
+   125	    argument = argument.decode('ascii', errors='strict')
+   126	
+   127	    logging.debug('%s %s → %s argument %s',
+   128	            rpcname, frontend, backend, argument)
+   129	
+   130	    with _lock():
+   131	        # check if the argument isn't registered already
+   132	        policy = FilePolicy()
+   133	        for rule in policy.rules:
+   134	            if rule.service == rpcname and rule.argument == "+" + argument:
+   135	                die('%s: %s → %s %s argument failed: argument already registered',
+   136	                    rpcname, frontend, backend, argument)
+   137	        with open(str(POLICY_FILE), 'a') as file:
+   138	            rule = POLICY_RULE.format(
+   139	                service=rpcname,
+   140	                argument=argument,
+   141	                frontend=frontend,
+   142	                backend=backend)
+   143	            logging.warning('%s: %s → %s %s argument allowed',
+   144	                rpcname, frontend, backend, argument)
+   145	            logging.debug('%s: %s → %s %s adding rule %r',
+   146	                rpcname, frontend, backend, rule)
+   147	            file.write(rule)
+   148	
+   149	
+   150	if __name__ == '__main__':
+   151	    main()
+== at 205db68 (v4.3.15)
+     1	#!/usr/bin/env python3
+     2	#
+     3	# The Qubes OS Project, https://www.qubes-os.org/
+     4	#
+     5	# Copyright (C) 2017  Wojtek Porczyk <woju@invisiblethingslab.com>
+     6	#
+     7	# This library is free software; you can redistribute it and/or
+     8	# modify it under the terms of the GNU Lesser General Public
+     9	# License as published by the Free Software Foundation; either
+    10	# version 2.1 of the License, or (at your option) any later version.
+    11	#
+    12	# This library is distributed in the hope that it will be useful,
+    13	# but WITHOUT ANY WARRANTY; without even the implied warranty of
+    14	# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+    15	# Lesser General Public License for more details.
+    16	#
+    17	# You should have received a copy of the GNU Lesser General Public
+    18	# License along with this library; if not, see <https://www.gnu.org/licenses/>.
+    19	#
+    20	
+    21	"""policy.RegisterArgument
+    22	
+    23	This qrexec is meant for services, which require some kind of "registering"
+    24	before use (say ``example.Register`` and ``example.Perform+ARGUMENT``). After
+    25	registering, the backend should invoke this call with frontend as the intended
+    26	destination, with the actual service in argument of this call and the argument
+    27	as the payload. The policy generated will be a single line with explicit
+    28	frontend and backend domain names, and a plain "allow", without further
+    29	qualifiers.
+    30	
+    31	The call allows for registering an argument only once, for one frontend domain.
+    32	There is not possibility of deregistering or reregistering for another frontend.
+    33	The backend can always register another argument for any frontend, including
+    34	one that is already registered for some other argument.
+    35	
+    36	By default this qrexec is disabled by policy. To actually use it you should
+    37	drop a policy for an exact call you want to register which will redirect the
+    38	call to dom0.
+    39	
+    40	.. code-block:: none
+    41	    :caption: /etc/qubes/policy.d/30-user.policy
+    42	
+    43	    policy.RegisterArgument +example.Perform backendvm @anyvm allow,target=dom0
+    44	
+    45	It will generate, for argument ``EXAMPLE``:
+    46	
+    47	.. code-bloc:: none
+    48	    :caption: /etc/qubes/policy.d/60-registered-arguments.policy
+    49	
+    50	    example.Perform +EXAMPLE frontendvm backendvm allow
+    51	"""
+    52	import contextlib
+    53	import fcntl
+    54	import logging
+    55	import os
+    56	import string
+    57	import sys
+    58	import pathlib
+    59	
+    60	from qrexec.policy.parser import FilePolicy
+    61	from qrexec import POLICYPATH
+    62	
+    63	POLICY_FILE = POLICYPATH / '60-registered-arguments.policy'
+    64	POLICY_RULE = '{service} +{argument} {frontend} {backend} allow\n'
+    65	
+    66	# linux-utils/qrexec-lib/qrexec.h
+    67	MAX_ARGUMENT_LEN = 64
+    68	
+    69	# core-admin-linux/qrexec/qrexec-daemon.c
+    70	VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._'))
+    71	
+    72	def die(*args, **kwargs):
+    73	    logging.error(*args, **kwargs)
+    74	    sys.exit(1)
+    75	
+    76	@contextlib.contextmanager
+    77	def _lock():
+    78	    """
+    79	    Acquire an exclusive lock to policy directory.
+    80	    """
+    81	
+    82	    lock_fd = os.open(str(POLICYPATH), os.O_DIRECTORY)
+    83	    try:
+    84	        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    85	        yield
+    86	    finally:
+    87	        os.close(lock_fd)
+    88	
+    89	
+    90	def main():
+    91	    # pylint: disable=missing-docstring
+    92	    logging.basicConfig(
+    93	        level=logging.WARNING,
+    94	        filename='/var/log/qubes/policy-register.log',
+    95	        format='%(asctime)s %(message)s')
+    96	
+    97	    backend = os.environ['QREXEC_REMOTE_DOMAIN']
+    98	    frontend = os.environ['QREXEC_REQUESTED_TARGET']
+    99	    rpcname = os.environ['QREXEC_SERVICE_ARGUMENT']
+   100	
+   101	    logging.debug('%s %s → %s request, reading argument',
+   102	            rpcname, frontend, backend)
+   103	
+   104	    untrusted_argument = sys.stdin.buffer.read(MAX_ARGUMENT_LEN)
+   105	    untrusted_overflow = sys.stdin.buffer.read(1)
+   106	    sys.stdin.buffer.close()
+   107	
+   108	    if untrusted_overflow:
+   109	        die('%s: %s → %s request refused: argument too long',
+   110	            rpcname, frontend, backend)
+   111	
+   112	    if not untrusted_argument:
+   113	        die('%s: %s → %s request refused: empty argument',
+   114	            rpcname, frontend, backend)
+   115	
+   116	    if any(c not in VALID_CHARS for c in untrusted_argument):
+   117	        die('%s: %s → %s request refused: invalid argument',
+   118	            rpcname, frontend, backend)
+   119	
+   120	    # argument may also be too long, so that length of rpcname, separator and
+   121	    # argument exceed 64 bytes, but that's fine, the call just wont work
+   122	
+   123	    argument = untrusted_argument
+   124	    del untrusted_argument
+   125	    argument = argument.decode('ascii', errors='strict')
+   126	
+   127	    logging.debug('%s %s → %s argument %s',
+   128	            rpcname, frontend, backend, argument)
+   129	
+   130	    with _lock():
+   131	        # check if the argument isn't registered already
+   132	        policy = FilePolicy()
+   133	        for rule in policy.rules:
+   134	            if rule.service == rpcname and rule.argument == "+" + argument:
+   135	                die('%s: %s → %s %s argument failed: argument already registered',
+   136	                    rpcname, frontend, backend, argument)
+   137	        with open(str(POLICY_FILE), 'a') as file:
+   138	            rule = POLICY_RULE.format(
+   139	                service=rpcname,
+   140	                argument=argument,
+   141	                frontend=frontend,
+   142	                backend=backend)
+   143	            logging.warning('%s: %s → %s %s argument allowed',
+   144	                rpcname, frontend, backend, argument)
+   145	            logging.debug('%s: %s → %s %s adding rule %r',
+   146	                rpcname, frontend, backend, rule)
+   147	            file.write(rule)
+   148	
+   149	
+   150	if __name__ == '__main__':
+   151	    main()
+== 662cbf08
+commit 662cbf08f7433633470d34b5cd05676b035c609f
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Sun Oct 25 15:40:24 2026 +0100
+
+    Update qrexec arg constraints in policy.RegisterArgument
+    
+    The argument can be a lot longer nowadays, and also it can include +
+    
+    Related to QubesOS/qubes-issues#8670
+
+diff --git a/qubes-rpc-dom0/policy.RegisterArgument b/qubes-rpc-dom0/policy.RegisterArgument
+index a4294ff..a0e909f 100755
+--- a/qubes-rpc-dom0/policy.RegisterArgument
++++ b/qubes-rpc-dom0/policy.RegisterArgument
+@@ -63,11 +63,11 @@ from qrexec import POLICYPATH
+ POLICY_FILE = POLICYPATH / '60-registered-arguments.policy'
+ POLICY_RULE = '{service} +{argument} {frontend} {backend} allow\n'
+ 
+-# linux-utils/qrexec-lib/qrexec.h
+-MAX_ARGUMENT_LEN = 64
++# core-qrexec/qrexec-lib/qrexec.h
++MAX_ARGUMENT_LEN = 65000
+ 
+-# core-admin-linux/qrexec/qrexec-daemon.c
+-VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._'))
++# core-qrexec/daemon/qrexec-daemon.c
++VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._+'))
+ 
+ def die(*args, **kwargs):
+     logging.error(*args, **kwargs)
+662cbf08 is not in v4.3.15

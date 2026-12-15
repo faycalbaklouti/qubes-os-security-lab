@@ -1,0 +1,72 @@
+From 666bbc372bbe9b63900926ae44002d7daf034b9c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:53:11 +0000
+Subject: [PATCH] qvm: use group.info for qubes user in dvm appmenus states
+
+groupmems -l -g qubes prints all members separated by spaces on one
+line, breaking cmd.run runas when multiple users belong to the qubes
+group and producing runas: None when the group is empty. Use
+salt['group.info']('qubes') consistently with the sys-gui pillars.
+---
+ qvm/default-dispvm.sls         | 5 ++++-
+ qvm/whonix-workstation-dvm.sls | 5 ++++-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/qvm/default-dispvm.sls b/qvm/default-dispvm.sls
+index 1e35af1..36523d0 100644
+--- a/qvm/default-dispvm.sls
++++ b/qvm/default-dispvm.sls
+@@ -14,7 +14,8 @@
+ include:
+   - qvm.disposable-preload
+ 
+-{% set gui_user = salt['cmd.shell']('groupmems -l -g qubes') %}
++{% set qubes_users = salt['group.info']('qubes').get('members', []) %}
++{% set gui_user = qubes_users[0] if qubes_users else '' %}
+ {% set default_template = salt['cmd.shell']('qubes-prefs default-template') %}
+ 
+ default-dvm:
+@@ -28,9 +29,11 @@ default-dvm:
+      - enable:
+        - appmenus-dispvm
+ 
++{% if gui_user %}
+ # Handle org.gnome.Terminal, xfce4-terminal, and xterm, as well as firefox vs firefox-esr
+ qvm-appmenus --get-default-whitelist {{default_template}} | grep -i 'firefox\|term' | qvm-appmenus --set-whitelist=- --update default-dvm:
+   cmd.run:
+     - runas: {{ gui_user }}
+     - require:
+       - qvm: default-dvm
++{% endif %}
+diff --git a/qvm/whonix-workstation-dvm.sls b/qvm/whonix-workstation-dvm.sls
+index 546b0e2..9168216 100644
+--- a/qvm/whonix-workstation-dvm.sls
++++ b/qvm/whonix-workstation-dvm.sls
+@@ -23,7 +23,8 @@ include:
+ {%- import "qvm/whonix.jinja" as whonix -%}
+ {%- from "qvm/template.jinja" import load -%}
+ 
+-{% set gui_user = salt['cmd.shell']('groupmems -l -g qubes') %}
++{% set qubes_users = salt['group.info']('qubes').get('members', []) %}
++{% set gui_user = qubes_users[0] if qubes_users else '' %}
+ 
+ {% load_yaml as defaults -%}
+ name:          whonix-workstation-{{ whonix.whonix_version }}-dvm
+@@ -44,11 +45,13 @@ require:
+   - qvm:       sys-whonix
+ {%- endload %}
+ 
++{% if gui_user %}
+ qvm-appmenus --update whonix-workstation-{{ whonix.whonix_version }}-dvm:
+   cmd.run:
+     - runas: {{ gui_user }}
+     - onchanges:
+       - qvm:  whonix-workstation-{{ whonix.whonix_version }}-dvm
++{% endif %}
+ 
+ {{ load(defaults) }}
+ 
+-- 
+2.43.0
+
+

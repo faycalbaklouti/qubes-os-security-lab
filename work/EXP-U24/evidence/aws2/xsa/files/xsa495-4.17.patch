@@ -1,0 +1,91 @@
+From: Jan Beulich <jbeulich@suse.com>
+Subject: x86: SHADOW_PAGING is deprecated
+
+Addressing certain issues, in particular related to operations which may
+take excessively long and therefore would need preemption, has turned out
+overly costly. Since alternatives (HVM/PVH: HAP, PV: shim) are commonly
+available, the decision was to deprecate the functionality, while still
+retaining it for people to use at their own (security) risk. Memory-wise
+small enough guests may still be okay to run.
+
+Some CI testing depends on SHADOW_PAGING.  Explicitly enable it when needed.
+
+This is CVE-2026-42493 / XSA-495.
+
+Signed-off-by: Jan Beulich <jbeulich@suse.com>
+Reviewed-by: Juergen Gross <jgross@suse.com>
+
+diff --git a/SUPPORT.md b/SUPPORT.md
+index a55910fccecd..b040f95242a9 100644
+--- a/SUPPORT.md
++++ b/SUPPORT.md
+@@ -286,6 +286,16 @@ This is typically done by a guest kernel agent known as a "balloon driver".
+ 
+     Status: Supported
+ 
++### Shadow paging
++
++Allows fully virtualized guests (HVM / PVH) to be run without (host side) page
++translation support by hardware (AMD: NPT, Intel: EPT).
++
++It is also required to migrate PV guests, and to allow L1TF-vulnerable guests
++to continue to run without compromising host security.
++
++    Status: Supported, not security supported
++
+ ### Populate-on-demand memory
+ 
+ This is a mechanism that allows normal operating systems with only a balloon driver
+@@ -411,7 +421,7 @@ This feature is independent
+ of the ARM "page granularity" feature (see below).
+ 
+     Status, x86 HVM/PVH, HAP: Supported
+-    Status, x86 HVM/PVH, Shadow, 2MiB: Supported
++    Status, x86 HVM/PVH, Shadow, 2MiB: Supported, not security supported
+     Status, ARM: Supported
+ 
+ On x86 in shadow mode, only 2MiB (L2) superpages are available;
+diff --git a/automation/gitlab-ci/build.yaml b/automation/gitlab-ci/build.yaml
+index 1b27e5c01b75..34490488d084 100644
+--- a/automation/gitlab-ci/build.yaml
++++ b/automation/gitlab-ci/build.yaml
+@@ -238,6 +238,8 @@ debian-stretch-gcc-debug:
+   extends: .gcc-x86-64-build-debug
+   variables:
+     CONTAINER: debian:stretch
++    EXTRA_XEN_CONFIG: |
++      CONFIG_SHADOW_PAGING=y
+ 
+ debian-stretch-32-clang-debug:
+   extends: .clang-x86-32-build-debug
+@@ -266,6 +268,8 @@ debian-bookworm-clang-debug:
+   extends: .clang-x86-64-build-debug
+   variables:
+     CONTAINER: debian:bookworm
++    EXTRA_XEN_CONFIG: |
++      CONFIG_SHADOW_PAGING=y
+ 
+ debian-bookworm-gcc:
+   extends: .gcc-x86-64-build
+diff --git a/xen/arch/x86/Kconfig b/xen/arch/x86/Kconfig
+index 370558756f0d..f4e38588c6de 100644
+--- a/xen/arch/x86/Kconfig
++++ b/xen/arch/x86/Kconfig
+@@ -151,7 +151,6 @@ config XEN_IBT
+ 
+ config SHADOW_PAGING
+ 	bool "Shadow Paging"
+-	default !PV_SHIM_EXCLUSIVE
+ 	depends on PV || HVM
+ 	---help---
+ 
+@@ -167,7 +166,8 @@ config SHADOW_PAGING
+           Under a small number of specific workloads, shadow paging may be
+           deliberately used as a performance optimisation.
+ 
+-          If unsure, say Y.
++	  NOTE: This feature is now deprecated. It is in particular no longer
++	        security supported.
+ 
+ config BIGMEM
+ 	bool "big memory support"

@@ -1,0 +1,108 @@
+# qubes/qmemman/systemstate.py on main 54618967: is_balance_req_significant() and do_balance()
+    def is_balance_req_significant(self, memset_reqs, xenfree) -> bool:
+        self.log.debug(
+            "is_balance_req_significant(memset_reqs={}, xenfree={:,})".format(
+                memset_reqs, xenfree
+            )
+        )
+
+        total_mem_transfer = 0
+
+        # If xenfree to low, return immediately.
+        if XEN_FREE_MEM_LEFT - xenfree > MIN_MEM_CHANGE_WHEN_UNDER_PREF:
+            self.log.debug("xenfree is too low, returning")
+            return True
+
+        for domid, memset in memset_reqs:
+            last_target = self.dom_dict[domid].last_target
+            mem_change = memset - last_target
+            total_mem_transfer += abs(mem_change)
+            pref = qubes.qmemman.algo.pref_mem(self.dom_dict[domid])
+
+            if (
+                0 < last_target < pref
+                and mem_change > MIN_MEM_CHANGE_WHEN_UNDER_PREF
+            ):
+                self.log.info(
+                    "dom {} is below pref, allowing balance".format(domid)
+                )
+                return True
+
+        ret = (
+            total_mem_transfer + abs(xenfree - XEN_FREE_MEM_LEFT)
+            > MIN_TOTAL_MEMORY_TRANSFER
+        )
+        self.log.debug("is_balance_req_significant return {}".format(ret))
+        return ret
+
+    def do_balance(self) -> None:
+        self.log.debug("do_balance()")
+        if os.path.isfile("/var/run/qubes/do-not-membalance"):
+            self.log.debug("do-not-membalance file present, returning")
+            return
+
+        self.release_unclaimed_mem()
+        self.refresh_mem_actual()
+        self.clear_outdated_error_markers()
+        xenfree = self.get_free_xen_mem()
+        memset_reqs = qubes.qmemman.algo.balance(
+            xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+        )
+        if not self.is_balance_req_significant(memset_reqs, xenfree):
+            return
+
+        self.print_stats(xenfree, memset_reqs)
+
+        prev_mem_actual: dict[str, Optional[int]] = {}
+        for domid, dom in self.dom_dict.items():
+            prev_mem_actual[domid] = dom.mem_actual
+        for req in memset_reqs:
+            domid, mem = req
+            dom = self.dom_dict[domid]
+            # Force to always have at least 0.9*XEN_FREE_MEM_LEFT (some margin
+            # for rounding errors). Before giving memory to domain, ensure that
+            # others have gave it back. If not, wait a little.
+            ntries = 5
+            while (
+                self.get_free_xen_mem() - (mem - dom.mem_actual)
+                < 0.9 * XEN_FREE_MEM_LEFT
+            ):
+                self.log.debug(
+                    "do_balance dom={!r} sleeping ntries={}".format(
+                        domid, ntries
+                    )
+                )
+                time.sleep(BALLOON_DELAY)
+                self.refresh_mem_actual()
+                if dom.paused:
+                    break
+                ntries -= 1
+                if ntries <= 0:
+                    # Waiting hasn't helped. Find which domain got stuck and
+                    # abort balance (after distributing what we have).
+                    self.debug_stuck_balance(
+                        domid, memset_reqs, prev_mem_actual
+                    )
+                    assert isinstance(dom.mem_actual, int)
+                    self.mem_set(
+                        domid,
+                        self.get_free_xen_mem()
+                        + dom.mem_actual
+                        - XEN_FREE_MEM_LEFT,
+                    )
+                    return
+
+            if dom.paused:
+                continue
+            self.mem_set(domid, mem)
+
+        xenfree = self.get_free_xen_mem()
+        mem_dict = qubes.qmemman.algo.mem_info(
+            xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+        )
+        avail_mem_file = qubes.config.qmemman_avail_mem_file
+        avail_mem_file_tmp = Path(avail_mem_file).with_suffix(".tmp")
+        with open(avail_mem_file_tmp, "w", encoding="ascii") as file:
+            file.write(str(mem_dict["total_available_mem"]))
+        os.chmod(avail_mem_file_tmp, 0o644)
+        os.replace(avail_mem_file_tmp, avail_mem_file)

@@ -1,0 +1,3 @@
+With a working `qubes-firewall`, start-up and shutdown didn't leak in our runs with the released 4.3.2 packages ([counts per run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fbb956ee0e376111928daf8846df87b2138a1038/proofs/QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/startup-shutdown-counts.md)). In 10 shutdowns with the client still sending, no forbidden packet passed; nothing was forwarded during boot, and 2 normal starts let none through. The one leak is a failing start: forwarding comes up anyway and every forbidden packet passes (6 runs). No connected qube can cause that failure; failing closed there is #2248.
+
+Written with AI assistance.

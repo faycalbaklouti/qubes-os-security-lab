@@ -1,0 +1,42 @@
+From faf645a48c9d353759649ba12181d3ee9f10947c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:46:36 +0000
+Subject: [RFC PATCH 2/2] VT-d: check the index before reading the RMRR device
+ scope array
+
+for_each_rmrr_device() reads rmrr->scope.devices[idx] before checking
+idx against rmrr->scope.devices_cnt, so every walk that reaches the end
+of a scope reads one element past the end of the array.  The value is
+not used, as the bound check that follows then ends the loop, but the
+access is still outside the allocation.
+
+Check the bound first.
+
+Fixes: 7d621b2b1205 ("x86: Fix the dom0 booting hang when VT-d is enabled.")
+---
+RFC only because the author writes under a pseudonym and cannot
+certify the DCO, so there is no Signed-off-by and the patch cannot be
+committed as is. If the change is useful, please take it over under
+your own name. It was prepared with the help of an AI coding assistant.
+
+ xen/drivers/passthrough/vtd/dmar.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/vtd/dmar.h b/xen/drivers/passthrough/vtd/dmar.h
+index 47e6918b45..a2766006fd 100644
+--- a/xen/drivers/passthrough/vtd/dmar.h
++++ b/xen/drivers/passthrough/vtd/dmar.h
+@@ -107,8 +107,8 @@ struct acpi_satc_unit {
+ #define for_each_rmrr_device(rmrr, bdf, idx)            \
+     list_for_each_entry(rmrr, &acpi_rmrr_units, list)   \
+         /* assume there never is a bdf == 0 */          \
+-        for (idx = 0; (bdf = rmrr->scope.devices[idx]) && \
+-                 idx < rmrr->scope.devices_cnt; idx++)
++        for (idx = 0; idx < rmrr->scope.devices_cnt &&  \
++                 (bdf = rmrr->scope.devices[idx]); idx++)
+ 
+ struct acpi_drhd_unit *acpi_find_matched_drhd_unit(const struct pci_dev *);
+ struct acpi_atsr_unit *acpi_find_matched_atsr_unit(const struct pci_dev *);
+-- 
+2.43.0
+

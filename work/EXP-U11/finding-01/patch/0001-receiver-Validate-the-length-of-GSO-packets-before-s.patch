@@ -1,0 +1,61 @@
+From 3991da2b6e25a2d6ebce8d2428a9fb239f9caa53 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 16:15:54 +0000
+Subject: [PATCH] receiver: Validate the length of GSO packets before
+ segmenting them
+
+ReceiverRingProcessLargePacket() works out how much TCP payload to
+segment by subtracting the header lengths from the length field of the
+IP header. Both that field and the decision to treat the packet as GSO
+come from the backend. ParsePacket() only rejects a length field that is
+larger than the data received, so a length field smaller than the
+headers wraps Length to almost 4 GiB.
+
+__ReceiverRingBuildSegment() then builds a segment whose payload was
+never written, because ReceiverRingPullup() fails once the real payload
+has run out and its result is ignored. With large receive offload
+enabled that is one bogus segment per packet. With it disabled the loop
+keeps allocating a packet and a page per segment until the packet cache
+is exhausted. The GSO path is also taken for packets in which no TCP
+header was parsed.
+
+Drop a GSO packet unless IP and TCP headers were parsed and the payload
+length derived from the IP header is covered by the data received.
+
+This is an RFC patch from an anonymous contributor and carries no
+Signed-off-by.
+---
+ src/xenvif/receiver.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/xenvif/receiver.c b/src/xenvif/receiver.c
+index 1c7972c..e0a7ebc 100644
+--- a/src/xenvif/receiver.c
++++ b/src/xenvif/receiver.c
+@@ -965,6 +965,11 @@ ReceiverRingProcessLargePacket(
+ 
+     Packet->Mdl.Next = NULL;
+ 
++    // The backend chose to mark this packet as GSO: check that it is TCP/IP
++    status = STATUS_INVALID_PARAMETER;
++    if (Info->IpHeader.Length == 0 || Info->TcpHeader.Length == 0)
++        goto fail1;
++
+     ASSERT(Packet->Mdl.MdlFlags & MDL_MAPPED_TO_SYSTEM_VA);
+     InfoVa = Packet->Mdl.MappedSystemVa;
+     ASSERT(InfoVa != NULL);
+@@ -1003,6 +1008,11 @@ ReceiverRingProcessLargePacket(
+                  Info->IpOptions.Length;
+     }
+ 
++    // The IP header length field came from the backend too and may claim
++    // less than the headers (wrapping Length) or more than the data we hold
++    if (Length > Payload.Length)
++        goto fail1;
++
+     while (Length > 0) {
+         ULONG                   SegmentSize;
+         PXENVIF_RECEIVER_PACKET Segment;
+-- 
+2.43.0
+

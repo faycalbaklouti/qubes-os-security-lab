@@ -1,0 +1,36 @@
+devuan-qports: keep sys-firewall closed without qubes-firewall, fix OpenRC services
+
+When qubes-firewall is not running in a Devuan sys-firewall, client
+qubes keep full network access: the base forward policy is accept and
+nothing stops forwarding. On bare-metal Xen 4.19.6, a client whose only
+rule is "drop" got 5 of 5 UDP packets out after the daemon was stopped.
+
+qubes-firewall now starts after qubes-sysinit, waits until its
+"ip qubes-firewall" table exists, and fails if it doesn't appear.
+qubes-network starts after qubes-firewall and refuses to enable
+forwarding when that table is missing. With this change the same test
+leaked 0 of 5 packets (daemon killed with SIGKILL, and table missing at
+start), while 3 of 3 allowed packets were still delivered.
+
+Other OpenRC fixes in the same packages:
+- qubes-setup-dnat-to-ns: add the missing comma that turned
+  "qubes-firewall" "restart" into the service name qubes-firewallrestart
+- qubes-updates-proxy: create /run/tinyproxy-updates and don't bind
+  127.0.0.1:8082 inside the proxy qube itself
+- vif-route-qubes and setup-ip: stop calling systemd-sysctl/systemctl
+- bind-dirs.sh and rc.local-early run after /rw is mounted
+- 10-qubes-core-agent-features.sh reports qubes-firewall from OpenRC
+- input proxy: register devices present at boot, map keyboard+mouse
+  devices to the right RPC, pass input-proxy-arg
+- pipewireset.sh: use id -u instead of $EUID, which dash doesn't set
+- qubes-gpg-split: create /var/run/qubes-gpg-split
+- backports from current Qubes R4.3 packages: the qopen-in-vm format
+  string crash, firewall.py port ranges compared as strings, and
+  qubes-ipv4/6.nft dropping new connections that arrive from the uplink
+
+Tested: all 7 patched source packages built with dpkg-buildpackage in a
+devuan/devuan:excalibur container, plus the firewall and template
+checks above on bare-metal Xen 4.19.6 with the rebuilt packages. Not
+tested: physical USB passthrough in a Devuan sys-usb. A clean SIGTERM
+stop of qubes-firewall still removes its table while forwarding stays
+on, the same as upstream Linux templates.

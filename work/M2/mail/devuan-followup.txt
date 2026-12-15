@@ -1,0 +1,87 @@
+Hi waterfish,
+
+Two things in my first mail were wrong. The firewall numbers ("5 of 5
+leaked as shipped, 0 of 5 with patch 2/2") compared two different ways
+of stopping qubes-firewall, so patch 2/2 fixes less than I said. And
+patch 1/2 points apt and debootstrap at https://deb.devuan.org/merged,
+which doesn't work over HTTPS: none of the mirrors behind that name has
+a certificate for it. The in-place script I linked has the same bug
+and breaks apt-get update.
+
+What still holds: patch 2/2 works as sent, and patch 1/2 does lock the
+root and user passwords, adds nodev on /rw and adds excalibur-updates.
+A v2 of patch 1/2 follows as a reply. It keeps your current mirror
+(https://mirrors.dotsrc.org/devuan/merged); nothing else changes.
+Patch 2/2 has no v2.
+
+This time I built whole templates instead of putting rebuilt packages
+on the 0.0.5 template. I rebuilt the agent .debs from the R4.3-0.0.7
+sources and built devuan6-minimal with builder-devuan (01README fast
+build), unpatched and patched. I installed each template on a
+bare-metal Qubes OS 4.3.2 machine (Xen 4.19.6, qubes-core-dom0 4.3.53)
+and used it as sys-firewall. The client's rules were "accept UDP 8888
+to 198.51.100.99, then drop". Each case sent 5 packets to blocked port
+9999 and 3 to allowed port 8888. Packets that reached the upstream
+qube:
+
+  Case                                  R4.3-0.0.7     with 2/2
+                                        blocked allow  blocked allow
+  qubes-firewall running                0/5     3/3    0/5     3/3
+  qubes-firewall killed (SIGKILL)       0/5     3/3    0/5     3/3
+  rc-service qubes-firewall stop        5/5     3/3    5/5     3/3
+  firewall stopped, then qubes-network  5/5     3/3    0/5     0/3
+    restarted
+  after restarting the qubes            0/3     3/3    0/3     3/3
+
+So patch 2/2 closes one case: forwarding that starts while
+qubes-firewall isn't running. It doesn't help after a clean stop,
+which leaks the same way on the upstream Linux templates.
+
+The "qubes-network restarted" case:
+
+  R4.3-0.0.7:
+    [e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+     * Stopping qubes-firewall ... [ ok ]
+     * Stopping Qubes network forwarding ... [ ok ]
+     * Setting up Qubes network forwarding ...Failed to read /qubes-netvm-gateway6
+     [ ok ]
+    net.ipv4.ip_forward = 1
+    RESULT stock-S3-blocked port=9999 delivered=5/5
+
+  with 2/2:
+    [e2e-m-dfw]# rc-service qubes-firewall stop; rc-service qubes-network restart; sleep 2
+     * Stopping Qubes firewall updater ... [ ok ]
+     * Stopping Qubes network forwarding ... [ ok ]
+     * Refusing to enable ip_forward: qubes-firewall table is missing (fail-closed)!
+     * ERROR: qubes-network failed to start
+    net.ipv4.ip_forward = 0
+    RESULT patched-S3-blocked port=9999 delivered=0/5
+
+The mirror problem:
+
+  template build with patch 1/2 as sent:
+    E: Failed getting release file https://deb.devuan.org/merged/dists/excalibur/Release
+    (distribution.sh then fell back to mirrors.dotsrc.org)
+
+  apt-get update after the in-place script from my first mail:
+    apt-get update exit=100
+    E: Failed to fetch https://deb.devuan.org/merged/dists/excalibur/InRelease  SSL connection failed: error:0A000086:SSL routines::certificate verify failed / Success [IP: 127.0.0.1 8082]
+
+With v2 the build shows no mirror errors, and apt-get update through
+qubes.UpdatesProxy exits 0. The fixed in-place script also exits 0:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e64f3f0e6c29fca3885c1d1a1568a4f98d478114/proofs/waterfish__allinone__mail-series/patches/07-devuan-harden-existing-template-v2.sh
+
+Also checked in booted AppVMs: root and user show "L" in passwd -S,
+/rw is mounted rw,nodev, and qrexec commands and file copy work.
+
+One side effect of patch 2/2: the updates-proxy forwarder now starts a
+few seconds after qrexec. An update run right after boot failed once
+with "Unable to connect to 127.0.0.1:8082"; a moment later it worked.
+
+Not tested: USB passthrough in a Devuan sys-usb, and the boot-time race
+in its natural form (I forced it by restarting qubes-network).
+
+Logs, build hashes and scripts:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e64f3f0e6c29fca3885c1d1a1568a4f98d478114/proofs/waterfish__allinone__mail-series/README.md
+
+Written with AI assistance.

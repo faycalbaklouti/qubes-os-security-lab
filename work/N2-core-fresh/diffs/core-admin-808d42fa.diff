@@ -1,0 +1,30 @@
+commit 808d42fa0bf45be3a1257b0fa27581bfb4e48e66
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Sat Dec 5 02:13:28 2026 +0900
+
+    tests: do not collect the extra tests outside dom0
+    
+    qubes.tests.run loaded the extra tests only in dom0. pytest loaded them everywhere. Outside dom0, the extra tests of installed packages such as qubes-pdf-converter fail to load, because there are no templates to list. The test that reports the load failure keeps the error, and the error keeps a Qubes object alive, so every test fails its leak check. Skip qubes/tests/extra.py outside dom0.
+
+diff --git a/qubes/tests/conftest.py b/qubes/tests/conftest.py
+index e4aa2d3a..f5369b57 100644
+--- a/qubes/tests/conftest.py
++++ b/qubes/tests/conftest.py
+@@ -107,11 +107,13 @@ class _ExtraModule(pytest.Module):
+ def pytest_ignore_collect(
+     collection_path: pathlib.Path, config: pytest.Config
+ ) -> bool | None:
+-    """Outside dom0, do not import the integration tests: they need dom0 and
+-    its packages."""
++    """Outside dom0, do not import the integration tests and the extra tests:
++    they need dom0 and its packages."""
+     # pylint: disable=unused-argument
+-    if not qubes.tests.in_dom0 and collection_path == (
+-        pathlib.Path(__file__).parent / "integ"
++    tests_dir = pathlib.Path(__file__).parent
++    if not qubes.tests.in_dom0 and collection_path in (
++        tests_dir / "integ",
++        tests_dir / "extra.py",
+     ):
+         return True
+     return None

@@ -1,0 +1,58 @@
+== L2 firewall.rst 'Enabling networking between two qubes' 2026-12-13T17:33:39Z dom0_boot_id=621fb83e-456a-4082-86eb-0795952b0163
+e2e-u28-a ready, boot_id=af6cb807-4cb3-4fa8-9102-c171998c6cd9, 733 MiB
+e2e-u28-b ready, boot_id=3dd156da-e1f2-4f38-bc65-ea211aaedbae, 733 MiB
+untrusted ready, boot_id=b55e2755-a4ba-480b-b3fe-ace0ed229a84, 733 MiB
+usage: qvm-ls [--verbose] [--quiet] [--help] [--version] [--all]
+              [--exclude EXCLUDE] [--format FORMAT] [--fields FIELD,...]
+              [--tree] [--raw-data] [--raw-list] [--disk] [--network]
+              [--kernel] [--help-formats] [--help-columns]
+              [--class CLASS [CLASS ...]] [--label LABEL [LABEL ...]]
+              [--tags TAG [TAG ...]] [--exclude-tags TAG [TAG ...]]
+              [--running] [--paused] [--halted]
+              [--template-source TEMPLATE [TEMPLATE ...]]
+              [--netvm-is NETVM [NETVM ...]] [--internal <y|n>]
+              [--servicevm <y|n>] [--pending-update]
+              [--features FEATURE=VALUE [FEATURE=VALUE ...]]
+              [--prefs PREFERENCE=VALUE [PREFERENCE=VALUE ...]]
+              [--sort COLUMN] [--reverse] [--ignore-case] [--spinner]
+              [--no-spinner]
+              [VMNAME ...]
+qvm-ls: error: argument --fields/-O: not allowed with argument --network/-n
+A=10.137.0.30 B=10.137.0.31 untrusted=10.137.0.9
+sys-firewall boot_id=829a41e8-3752-4de7-8034-96f49c880a96
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+nftables-1.1.6-2.fc44.x86_64
+table ip qubes {
+	chain custom-forward {
+	}
+}
+Running '(setsid python3 -m http.server 8080 >/tmp/b8080.log 2>&1 &)' on e2e-u28-b
+Running '(setsid python3 -m http.server 8081 >/tmp/a8081.log 2>&1 &)' on e2e-u28-a
+
+######## BEFORE any rule (default isolation)
+   A->B           tcp/8080: 000BLOCKED ping-blocked 
+   B->A           tcp/8081: 000BLOCKED ping-blocked 
+   untrusted->B   tcp/8080: 000BLOCKED ping-blocked 
+
+######## page commands (firewall VM rule, then rule in B)
+[rc=0]
+[rc=0]
+   A->B           tcp/8080: 200ping-ok 
+   B->A           tcp/8081: 000BLOCKED ping-blocked 
+   untrusted->B   tcp/8080: 000BLOCKED ping-blocked 
+table ip qubes {
+	chain custom-forward {
+		ip saddr 10.137.0.30 ip daddr 10.137.0.31 ct state established,related,new counter packets 7 bytes 460 accept
+	}
+}
+table ip qubes {
+	chain custom-input {
+		ip saddr 10.137.0.30 ct state established,related,new counter packets 7 bytes 460 accept
+	}
+}
+
+######## UNDO (rules removed) -> back to isolation
+   A->B           tcp/8080: 000BLOCKED ping-blocked 
+   B->A           tcp/8081: 000BLOCKED ping-blocked 
+   untrusted->B   tcp/8080: 000BLOCKED ping-blocked 
+[[SCRIPT-END L2-twoqubes]]

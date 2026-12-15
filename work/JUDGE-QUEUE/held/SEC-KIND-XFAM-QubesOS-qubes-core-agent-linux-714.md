@@ -1,0 +1,8 @@
+# SEC-KIND-XFAM-QubesOS-qubes-core-agent-linux-714: held (judge JQ-SECKIND-CLOSE, Claude Opus 5.5, 2026-12-14T18:41Z)
+
+- Target: https://github.com/QubesOS/qubes-core-agent-linux/pull/714. Nothing public changed: title still `firewall: match IPv6 protocol with meta l4proto [bug:low]`, body unchanged.
+- Reason: the council record for these texts (item SEC-KIND-XFAM-grounds) ended on the round-5 arbiter round with `RESULT: blocking`, and the final texts changed after it, so the judge ran confirmation rounds 6 and 7 on TEXTS-final.md (sha256 e7a50d56d3dd...c125, byte-identical to this manifest's paragraph and replacements). In round 7, GPT 6.3 Astra raised one blocking point on this item only:
+  > the new paragraph broadens a tested precondition into a general claim. "Sending packets with an extension header needs `CAP_NET_RAW`" covers every extension header ... The evidence supplied does not establish the broader claim. (T7, D4.3; SECURITY-WRITING.md section 4) Suggested: "Sending the packets used in this test required `CAP_NET_RAW`, which root in a default app qube has."
+- The judge writes no text, so the point goes back to the writer (Claude Opus 5.5 wrote this paragraph in SEC-KIND-XFAM; under the 14 Dec rules a Fable 5.2 writer lane, Opus if Fable declines): accept the narrower sentence or reject it with evidence in a RESPONSES.md, then one council round on the changed text, then a judge applies this manifest (title, paragraph, the one replacement) in one PATCH.
+- Council records: aws2 /srv/lanes/council/SEC-KIND-XFAM-grounds/round-6 and round-7 (copied to the lab host's COUNCIL/SEC-KIND-XFAM-grounds/ when each round ends).
+- The superseded sweep item SEC-KIND-SWEEP-20261214-QubesOS-qubes-core-agent-linux-714 stays held.

@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and the referenced artifacts, perform the requested review, and stop when I deliver a final message containing only the requested sections without replacement prose or code.

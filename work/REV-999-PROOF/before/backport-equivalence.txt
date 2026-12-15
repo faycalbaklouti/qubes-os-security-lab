@@ -1,0 +1,116 @@
+Commit for main:       b9dea620aa5313c03e1ee24a959e08c4feabbf35 (parent: main 54618967645f712a6cab3f412b29584d8a2a75d1)
+Backport to v4.3.53:   e48622683f81e0fec49b26fc9d0b382fb9570b6b = the same commit cherry-picked onto v4.3.53 (16d5a7333423497c0dcfd4ced50a69e958b0743b)
+Built and tested live: 434fe072e932662154d4045b588f4cebc5211dba = the backport of the commit's earlier revision; it differs from the line above only in one test file (see below)
+
+The cherry-pick had two conflicts, both from neighbouring lines that differ on release4.3, resolved by keeping both sides:
+  qubes/vm/mix/net.py        release4.3 has has_firewall() right after the firewall property; the new handler follows it
+  qubes/tests/vm/mix/net.py  release4.3 has no 'from unittest import mock' line and a shorter test_180_shutdown
+
+Added and removed lines of each file, commit for main vs backport:
+  identical  qubes/firewall.py  (21 added, 12 removed)
+  identical  qubes/vm/mix/net.py  (11 added, 0 removed)
+  identical  qubes/tests/firewall.py  (58 added, 2 removed)
+  identical  qubes/tests/vm/mix/net.py  (21 added, 0 removed)
+
+The package that was tested live was built from 434fe072. After that run one test was removed from
+qubes/tests/vm/mix/net.py, one was renamed and one comment was reworded. No other file changed:
+
+$ git diff --stat 434fe072 e4862268
+ qubes/tests/vm/mix/net.py | 9 ++-------
+ 1 file changed, 2 insertions(+), 7 deletions(-)
+
+$ git rev-parse <commit>:<file>    (blob of each file in 434fe072 | in e4862268)
+  same       qubes/firewall.py  66aaaaf3608aec47d2984d3da6fbd7b488c777b4 | 66aaaaf3608aec47d2984d3da6fbd7b488c777b4
+  same       qubes/vm/mix/net.py  1997b9da05fe37aef6cb9066fb07ac811049c043 | 1997b9da05fe37aef6cb9066fb07ac811049c043
+  same       qubes/tests/firewall.py  5a87e6688237a20ecea557f146a14f0e4aff8b13 | 5a87e6688237a20ecea557f146a14f0e4aff8b13
+  different  qubes/tests/vm/mix/net.py  17704f8ca62d5a68c88508de7c8ee0cf8c6bc0a7 | e72eede12e72a8ae0a56dd95f8abbc48022fcaf1
+
+$ git diff 434fe072 e4862268
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 17704f8c..e72eede1 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -399,12 +399,7 @@ class TC_00_NetVMMixin(
+             vm.is_preload = True
+             self.loop.run_until_complete(vm.netvm.shutdown())
+ 
+-    def test_190_domain_load_firewall(self):
+-        vm = self.get_vm()
+-        vm.fire_event("domain-load")
+-        self.assertIsNotNone(vm._firewall)
+-
+-    def test_191_domain_load_firewall_broken(self):
++    def test_190_domain_load_firewall_broken(self):
+         vm = self.get_vm()
+         with (
+             tempfile.TemporaryDirectory() as tmpdir,
+@@ -419,7 +414,7 @@ class TC_00_NetVMMixin(
+                 conf.write('<firewall version="3"/>')
+             with self.assertLogs(vm.log, "WARNING"):
+                 vm.fire_event("domain-load")
+-            # starting the qube must still fail, not use the default rules
++            # using the firewall must still fail, not give the default rules
+             with self.assertRaises(qubes.exc.QubesVMError):
+                 vm.firewall.qdb_entries()
+
+$ git range-diff b9dea620~1..b9dea620 e4862268~1..e4862268
+1:  b9dea620 ! 1:  e4862268 firewall: schedule rule expiry on load and clone
+    @@ Commit message
+     
+         Fixes QubesOS/qubes-issues#11319
+     
+    +    (cherry picked from commit b9dea620aa5313c03e1ee24a959e08c4feabbf35)
+    +
+      ## qubes/firewall.py ##
+     @@ qubes/firewall.py: class Firewall:
+                  new_rule.clone_properties(rule)
+    @@ qubes/firewall.py: class Firewall:
+                  self.load_defaults()
+     +        self._schedule_expire_rules()
+      
+    -     def load_v2(self, xml_root):
+    -         """Load new (Qubes >= 4.0) firewall XML format"""
+    +     def load_v1(self, xml_root):
+    +         """Load old (Qubes < 4.0) firewall XML format"""
+     @@ qubes/firewall.py: class Firewall:
+                  self.rules.append(rule)
+      
+    @@ qubes/tests/firewall.py: import os
+      import unittest
+     +import unittest.mock
+      
+    - import qubes.exc
+      import qubes.firewall
+    + import qubes.tests
+     @@ qubes/tests/firewall.py: class TestVM(object):
+              self.firewall_conf = "test-firewall.xml"
+              self.dir_path = "/tmp"
+    @@ qubes/tests/vm/mix/net.py
+      import ipaddress
+     +import os
+     +import tempfile
+    - from unittest import mock
+      from unittest.mock import patch
+      
+    + import qubes
+     @@ qubes/tests/vm/mix/net.py: class TC_00_NetVMMixin(
+    -                 mock_vmm.is_xen = True
+    -                 self.loop.run_until_complete(vm.netvm.shutdown())
+    +             vm.is_preload = True
+    +             self.loop.run_until_complete(vm.netvm.shutdown())
+      
+     +    def test_190_domain_load_firewall_broken(self):
+     +        vm = self.get_vm()
+    @@ qubes/tests/vm/mix/net.py: class TC_00_NetVMMixin(
+     
+      ## qubes/vm/mix/net.py ##
+     @@ qubes/vm/mix/net.py: class NetVMMixin(qubes.events.Emitter):
+    -         if self._firewall is None:
+    -             self._firewall = qubes.firewall.Firewall(self)
+    -         return self._firewall
+    +     def has_firewall(self):
+    +         """Return `True` if there are some vm specific firewall rules set"""
+    +         return os.path.exists(os.path.join(self.dir_path, self.firewall_conf))
+     +
+     +    @qubes.events.handler("domain-load")
+     +    def on_domain_load_firewall(self, event):

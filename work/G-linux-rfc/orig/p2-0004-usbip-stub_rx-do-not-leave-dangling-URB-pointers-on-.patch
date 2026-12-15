@@ -1,0 +1,86 @@
+From f37f0334f7a5b9d97c1c1ffdf202880a21c69133 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:11:15 +0000
+Subject: [PATCH 04/13] usbip: stub_rx: do not leave dangling URB pointers on
+ allocation failure
+
+When usb_alloc_urb() or the allocation of priv->urbs fails in
+stub_recv_cmd_submit(), the error path frees priv->urbs (err_urb) or
+leaves it NULL (err_urbs) but keeps priv->num_urbs at its non-zero
+value. priv stays linked on priv_init, so when the event handler tears
+the connection down, stub_device_cleanup_urbs() walks
+
+	for (i = 0; i < priv->num_urbs; i++)
+		usb_kill_urb(priv->urbs[i]);
+
+over the freed (or NULL) array, and stub_free_priv_and_urb() reads the
+freed array again; if the stale entries are non-NULL it treats them as
+URBs and finally frees the array a second time, otherwise it returns
+early and leaks priv. In the SG-split path the URBs allocated before the
+failing one additionally keep transfer_buffer pointers into the
+scatterlist that the error path frees.
+
+Set priv->num_urbs only once the array exists, and on failure release
+the URBs allocated so far, clear priv->urbs and reset priv->num_urbs so
+that the cleanup code sees an empty request.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/stub_rx.c | 19 +++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index 5a393105e..63732883b 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -500,7 +500,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	int use_sg = pdu->u.cmd_submit.transfer_flags & USBIP_URB_DMA_MAP_SG;
+ 	int support_sg = 1;
+ 	int np = 0;
+-	int ret, i;
++	int ret, i = 0;
+ 	int is_tweaked;
+ 
+ 	if (pipe == -1)
+@@ -578,10 +578,10 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	}
+ 
+ 	/* allocate urb array */
+-	priv->num_urbs = num_urbs;
+-	priv->urbs = kmalloc_array(num_urbs, sizeof(*priv->urbs), GFP_KERNEL);
++	priv->urbs = kcalloc(num_urbs, sizeof(*priv->urbs), GFP_KERNEL);
+ 	if (!priv->urbs)
+ 		goto err_urbs;
++	priv->num_urbs = num_urbs;
+ 
+ 	/* setup a urb */
+ 	if (support_sg) {
+@@ -614,9 +614,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	} else {
+ 		for_each_sg(sgl, sg, nents, i) {
+ 			priv->urbs[i] = usb_alloc_urb(0, GFP_KERNEL);
+-			/* The URBs which is previously allocated will be freed
+-			 * in stub_device_cleanup_urbs() if error occurs.
+-			 */
++			/* The URBs allocated so far are freed at err_urb */
+ 			if (!priv->urbs[i])
+ 				goto err_urb;
+ 
+@@ -689,8 +687,17 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	return;
+ 
+ err_urb:
++	/*
++	 * priv stays on priv_init until the event handler cleans up, so it
++	 * must not keep pointers to anything freed here. The URBs of the
++	 * SG-split path point into sgl, which is freed below.
++	 */
++	while (i-- > 0)
++		usb_free_urb(priv->urbs[i]);
+ 	kfree(priv->urbs);
++	priv->urbs = NULL;
+ err_urbs:
++	priv->num_urbs = 0;
+ 	kfree(buffer);
+ 	sgl_free(sgl);
+ err_malloc:

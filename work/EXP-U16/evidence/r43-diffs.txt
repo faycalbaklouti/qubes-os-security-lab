@@ -1,0 +1,5312 @@
+######## 0200-EFI-early-Add-noexit-to-inhibit-calling-ExitBootServ.patch
+diff --git a/xen/arch/x86/efi/efi-boot.h b/xen/arch/x86/efi/efi-boot.h
+index f282358435f1..39cc8baef4bc 100644
+--- a/xen/arch/x86/efi/efi-boot.h
++++ b/xen/arch/x86/efi/efi-boot.h
+@@ -909,7 +909,7 @@ void asmlinkage __init efi_multiboot2(EFI_HANDLE ImageHandle,
+ 
+     efi_relocate_esrt(SystemTable);
+ 
+-    efi_exit_boot(ImageHandle, SystemTable);
++    efi_exit_boot(ImageHandle, SystemTable, true);
+ }
+ 
+ /*
+diff --git a/xen/common/efi/boot.c b/xen/common/efi/boot.c
+index efbec00af9da..8004cf4d1303 100644
+--- a/xen/common/efi/boot.c
++++ b/xen/common/efi/boot.c
+@@ -146,7 +146,7 @@ static void efi_tables(void);
+ static void setup_efi_pci(void);
+ static void efi_variables(void);
+ static void efi_set_gop_mode(EFI_GRAPHICS_OUTPUT_PROTOCOL *gop, UINTN gop_mode);
+-static void efi_exit_boot(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable);
++static void efi_exit_boot(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable, bool exit_boot_services);
+ 
+ static const EFI_BOOT_SERVICES *__initdata efi_bs;
+ static UINT32 __initdata efi_bs_revision;
+@@ -1180,7 +1180,7 @@ static void __init efi_set_gop_mode(EFI_GRAPHICS_OUTPUT_PROTOCOL *gop, UINTN gop
+ #define INVALID_VIRTUAL_ADDRESS (0xBAAADUL << \
+                                  (EFI_PAGE_SHIFT + BITS_PER_LONG - 32))
+ 
+-static void __init efi_exit_boot(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
++static void __init efi_exit_boot(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable, bool exit_boot_services)
+ {
+     EFI_STATUS status;
+     UINTN info_size = 0, map_key;
+@@ -1211,8 +1211,11 @@ static void __init efi_exit_boot(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *Syste
+ 
+         efi_arch_pre_exit_boot();
+ 
+-        status = SystemTable->BootServices->ExitBootServices(ImageHandle,
++        if (exit_boot_services)
++            status = SystemTable->BootServices->ExitBootServices(ImageHandle,
+                                                              map_key);
++        else
++            status = 0;
+         efi_bs = NULL;
+         if ( status != EFI_INVALID_PARAMETER || retry )
+             break;
+@@ -1268,7 +1271,7 @@ void EFIAPI __init noreturn efi_start(EFI_HANDLE ImageHandle,
+     EFI_SHIM_LOCK_PROTOCOL *shim_lock;
+     EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
+     union string section = { NULL }, name;
+-    bool base_video = false;
++    bool base_video = false, exit_boot_services = true;
+     const char *option_str;
+     bool use_cfg_file;
+     int dt_modules_found;
+@@ -1318,6 +1321,8 @@ void EFIAPI __init noreturn efi_start(EFI_HANDLE ImageHandle,
+                     base_video = true;
+                 else if ( wstrcmp(ptr + 1, L"mapbs") == 0 )
+                     map_bs = true;
++                else if ( wstrcmp(ptr + 1, L"noexitboot") == 0 )
++                    exit_boot_services = false;
+                 else if ( wstrncmp(ptr + 1, L"cfg=", 4) == 0 )
+                     cfg_file_name = ptr + 5;
+                 else if ( i + 1 < argc && wstrcmp(ptr + 1, L"cfg") == 0 )
+@@ -1328,6 +1333,7 @@ void EFIAPI __init noreturn efi_start(EFI_HANDLE ImageHandle,
+                     PrintStr(L"Xen EFI Loader options:\r\n");
+                     PrintStr(L"-basevideo   retain current video mode\r\n");
+                     PrintStr(L"-mapbs       map EfiBootServices{Code,Data}\r\n");
++                    PrintStr(L"-noexitboot  Do not call ExitBootServices\r\n");
+                     PrintStr(L"-cfg=<file>  specify configuration file\r\n");
+                     PrintStr(L"-help, -?    display this help\r\n");
+                     blexit(NULL);
+@@ -1541,7 +1547,7 @@ void EFIAPI __init noreturn efi_start(EFI_HANDLE ImageHandle,
+ 
+     efi_relocate_esrt(SystemTable);
+ 
+-    efi_exit_boot(ImageHandle, SystemTable);
++    efi_exit_boot(ImageHandle, SystemTable, exit_boot_services);
+ 
+     efi_arch_post_exit_boot(); /* Doesn't return. */
+ }
+-- 
+2.44.0
+
+######## 0201-efi-Ensure-incorrectly-typed-runtime-services-get-ma.patch
+diff --git a/xen/common/efi/boot.c b/xen/common/efi/boot.c
+index 8004cf4d1303..b34521c5e74a 100644
+--- a/xen/common/efi/boot.c
++++ b/xen/common/efi/boot.c
+@@ -157,6 +157,7 @@ static SIMPLE_TEXT_OUTPUT_INTERFACE *__initdata StdErr;
+ 
+ static UINT32 __initdata mdesc_ver;
+ static bool __initdata map_bs;
++static bool __initdata map_res = true;
+ 
+ static struct file __initdata cfg;
+ static struct file __initdata kernel;
+@@ -1723,6 +1724,11 @@ void __init efi_init_memory(void)
+                 if ( !map_bs )
+                     continue;
+                 break;
++
++            case EfiReservedMemoryType:
++                if ( !map_res )
++                    continue;
++                break;
+             }
+         }
+ 
+-- 
+2.44.0
+
+######## 0202-Add-xen.cfg-options-for-mapbs-and-noexitboot.patch
+diff --git a/xen/common/efi/boot.c b/xen/common/efi/boot.c
+index b34521c5e74a..ad8488f7f9d7 100644
+--- a/xen/common/efi/boot.c
++++ b/xen/common/efi/boot.c
+@@ -1472,6 +1472,18 @@ void EFIAPI __init noreturn efi_start(EFI_HANDLE ImageHandle,
+         name.s = get_value(&cfg, section.s, "options");
+         efi_arch_handle_cmdline(options, name.s);
+ 
++        name.s = get_value(&cfg, section.s, "mapbs");
++        if ( name.s )
++        {
++            map_bs = name.s[0] == '1';
++        }
++
++        name.s = get_value(&cfg, section.s, "noexitboot");
++        if ( name.s )
++        {
++            exit_boot_services = name.s[0] == '0';
++        }
++
+         if ( !base_video )
+         {
+             name.cs = get_value(&cfg, section.s, "video");
+-- 
+2.44.0
+
+######## 0203-xen.efi.build.patch
+diff --git a/xen/arch/x86/arch.mk b/xen/arch/x86/arch.mk
+index b88d097a844b..96980ebf4622 100644
+--- a/xen/arch/x86/arch.mk
++++ b/xen/arch/x86/arch.mk
+@@ -97,7 +97,9 @@ XEN_BUILD_EFI := $(call if-success,$(CC) $(filter-out -include %/include/xen/con
+                                          -c $(srctree)/$(efi-check).c -o $(efi-check).o,y)
+ 
+ # Check if the linker supports PE.
+-EFI_LDFLAGS := $(patsubst -m%,-mi386pep,$(LDFLAGS)) --subsystem=10
++#EFI_LDFLAGS := $(patsubst -m%,-mi386pep,$(LDFLAGS)) --subsystem=10
++# use a reduced set of options from LDFLAGS
++EFI_LDFLAGS = --as-needed --build-id=sha1 -mi386pep --subsystem=10
+ LD_PE_check_cmd = $(call ld-option,$(EFI_LDFLAGS) --image-base=0x100000000 -o $(efi-check).efi $(efi-check).o)
+ XEN_BUILD_PE := $(LD_PE_check_cmd)
+ 
+-- 
+2.48.1
+
+######## 0300-xen-list-add-LIST_HEAD_RO_AFTER_INIT.patch
+diff --git a/xen/include/xen/list.h b/xen/include/xen/list.h
+index 6506ac40893b..62169f46742e 100644
+--- a/xen/include/xen/list.h
++++ b/xen/include/xen/list.h
+@@ -42,6 +42,9 @@ struct list_head {
+ #define LIST_HEAD_READ_MOSTLY(name) \
+     struct list_head __read_mostly name = LIST_HEAD_INIT(name)
+ 
++#define LIST_HEAD_RO_AFTER_INIT(name) \
++    struct list_head __ro_after_init name = LIST_HEAD_INIT(name)
++
+ static inline void INIT_LIST_HEAD(struct list_head *list)
+ {
+     list->next = list;
+-- 
+2.46.0
+
+######## 0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
+diff --git a/xen/arch/x86/hvm/emulate.c b/xen/arch/x86/hvm/emulate.c
+index f4b9352c3915..7943a85c9cfa 100644
+--- a/xen/arch/x86/hvm/emulate.c
++++ b/xen/arch/x86/hvm/emulate.c
+@@ -2881,7 +2881,7 @@ int hvm_emulate_one_mmio(unsigned long mfn, unsigned long gla)
+         .write      = mmio_ro_emulated_write,
+         .validate   = hvmemul_validate,
+     };
+-    struct mmio_ro_emulate_ctxt mmio_ro_ctxt = { .cr2 = gla };
++    struct mmio_ro_emulate_ctxt mmio_ro_ctxt = { .cr2 = gla, .mfn = _mfn(mfn) };
+     struct hvm_emulate_ctxt ctxt;
+     const struct x86_emulate_ops *ops;
+     unsigned int seg, bdf;
+diff --git a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
+index fbca7e49495a..74ec4cd954e1 100644
+--- a/xen/arch/x86/hvm/hvm.c
++++ b/xen/arch/x86/hvm/hvm.c
+@@ -2014,8 +2014,8 @@ int hvm_hap_nested_page_fault(paddr_t gpa, unsigned long gla,
+         goto out_put_gfn;
+     }
+ 
+-    if ( (p2mt == p2m_mmio_direct) && is_hardware_domain(currd) &&
+-         npfec.write_access && npfec.present &&
++    if ( (p2mt == p2m_mmio_direct) && npfec.write_access && npfec.present &&
++         (is_hardware_domain(currd) || subpage_mmio_write_accept(mfn, gla)) &&
+          (hvm_emulate_one_mmio(mfn_x(mfn), gla) == X86EMUL_OKAY) )
+     {
+         rc = 1;
+diff --git a/xen/arch/x86/include/asm/mm.h b/xen/arch/x86/include/asm/mm.h
+index 98b66edaca5e..a457f0d2b1b3 100644
+--- a/xen/arch/x86/include/asm/mm.h
++++ b/xen/arch/x86/include/asm/mm.h
+@@ -522,9 +522,32 @@ extern struct rangeset *mmio_ro_ranges;
+ void memguard_guard_stack(void *p);
+ void memguard_unguard_stack(void *p);
+ 
++/*
++ * Add more precise r/o marking for a MMIO page. Range specified here
++ * will still be R/O, but the rest of the page (not marked as R/O via another
++ * call) will have writes passed through.
++ * The start address and the size must be aligned to MMIO_RO_SUBPAGE_GRAN.
++ *
++ * This API cannot be used for overlapping ranges, nor for pages already added
++ * to mmio_ro_ranges separately.
++ *
++ * Since there is currently no subpage_mmio_ro_remove(), relevant device should
++ * not be hot-unplugged.
++ *
++ * Return values:
++ *  - negative: error
++ *  - 0: success
++ */
++#define MMIO_RO_SUBPAGE_GRAN 8
++int subpage_mmio_ro_add(paddr_t start, size_t size);
++bool subpage_mmio_write_accept(mfn_t mfn, unsigned long gla);
++
+ struct mmio_ro_emulate_ctxt {
+         unsigned long cr2;
++        /* Used only for mmcfg case */
+         unsigned int seg, bdf;
++        /* Used only for non-mmcfg case */
++        mfn_t mfn;
+ };
+ 
+ int cf_check mmio_ro_emulated_write(
+diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+index c3e15a029b48..2f107cccb1e6 100644
+--- a/xen/arch/x86/mm.c
++++ b/xen/arch/x86/mm.c
+@@ -151,6 +151,18 @@ bool __read_mostly machine_to_phys_mapping_valid;
+ struct rangeset *__read_mostly mmio_ro_ranges;
+ 
+ static uint32_t base_disallow_mask;
++
++/* Handling sub-page read-only MMIO regions */
++struct subpage_ro_range {
++    struct list_head list;
++    mfn_t mfn;
++    void __iomem *mapped;
++    DECLARE_BITMAP(ro_elems, PAGE_SIZE / MMIO_RO_SUBPAGE_GRAN);
++};
++
++static LIST_HEAD_RO_AFTER_INIT(subpage_ro_ranges);
++static DEFINE_SPINLOCK(subpage_ro_lock);
++
+ /* Global bit is allowed to be set on L1 PTEs. Intended for user mappings. */
+ #define L1_DISALLOW_MASK ((base_disallow_mask | _PAGE_GNTTAB) & ~_PAGE_GLOBAL)
+ 
+@@ -4910,6 +4922,253 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+     return rc;
+ }
+ 
++static struct subpage_ro_range *subpage_mmio_find_page(mfn_t mfn)
++{
++    struct subpage_ro_range *entry;
++
++    list_for_each_entry(entry, &subpage_ro_ranges, list)
++        if ( mfn_eq(entry->mfn, mfn) )
++            return entry;
++
++    return NULL;
++}
++
++/*
++ * Mark part of the page as R/O.
++ * Returns:
++ * - 0 on success - first range in the page
++ * - 1 on success - subsequent range in the page
++ * - <0 on error
++ */
++static int __init subpage_mmio_ro_add_page(
++    mfn_t mfn,
++    unsigned int offset_s,
++    unsigned int offset_e)
++{
++    struct subpage_ro_range *entry = NULL;
++    bool new_entry = false;
++    unsigned int i;
++
++    entry = subpage_mmio_find_page(mfn);
++    if ( !entry )
++    {
++        entry = xzalloc(struct subpage_ro_range);
++        if ( !entry )
++            return -ENOMEM;
++        entry->mfn = mfn;
++        list_add(&entry->list, &subpage_ro_ranges);
++        new_entry = true;
++    }
++
++    for ( i = offset_s; i <= offset_e; i += MMIO_RO_SUBPAGE_GRAN )
++    {
++        bool oldbit = __test_and_set_bit(i / MMIO_RO_SUBPAGE_GRAN,
++                                         entry->ro_elems);
++        ASSERT(!oldbit);
++    }
++
++    return !new_entry;
++}
++
++static void __init subpage_mmio_ro_remove_page(
++    mfn_t mfn,
++    unsigned int offset_s,
++    unsigned int offset_e)
++{
++    struct subpage_ro_range *entry = NULL;
++    unsigned int i;
++
++    entry = subpage_mmio_find_page(mfn);
++    if ( !entry )
++        return;
++
++    for ( i = offset_s; i <= offset_e; i += MMIO_RO_SUBPAGE_GRAN )
++        __clear_bit(i / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems);
++
++    if ( !bitmap_empty(entry->ro_elems, PAGE_SIZE / MMIO_RO_SUBPAGE_GRAN) )
++        return;
++
++    list_del(&entry->list);
++    if ( entry->mapped )
++        iounmap(entry->mapped);
++    xfree(entry);
++}
++
++int __init subpage_mmio_ro_add(
++    paddr_t start,
++    size_t size)
++{
++    mfn_t mfn_start = maddr_to_mfn(start);
++    paddr_t end = start + size - 1;
++    mfn_t mfn_end = maddr_to_mfn(end);
++    unsigned int offset_end = 0;
++    int rc;
++    bool subpage_start, subpage_end;
++
++    ASSERT(IS_ALIGNED(start, MMIO_RO_SUBPAGE_GRAN));
++    ASSERT(IS_ALIGNED(size, MMIO_RO_SUBPAGE_GRAN));
++    if ( !IS_ALIGNED(start, MMIO_RO_SUBPAGE_GRAN) ||
++         !IS_ALIGNED(size, MMIO_RO_SUBPAGE_GRAN) )
++        return -EINVAL;
++
++    if ( !size )
++        return 0;
++
++    if ( mfn_eq(mfn_start, mfn_end) )
++    {
++        /* Both starting and ending parts handled at once */
++        subpage_start = PAGE_OFFSET(start) || PAGE_OFFSET(end) != PAGE_SIZE - 1;
++        subpage_end = false;
++    }
++    else
++    {
++        subpage_start = PAGE_OFFSET(start);
++        subpage_end = PAGE_OFFSET(end) != PAGE_SIZE - 1;
++    }
++
++    if ( subpage_start )
++    {
++        offset_end = mfn_eq(mfn_start, mfn_end) ?
++                     PAGE_OFFSET(end) :
++                     (PAGE_SIZE - 1);
++        rc = subpage_mmio_ro_add_page(mfn_start,
++                                      PAGE_OFFSET(start),
++                                      offset_end);
++        if ( rc < 0 )
++            goto err_unlock;
++        /* Check if not marking R/W part of a page intended to be fully R/O */
++        ASSERT(rc || !rangeset_contains_singleton(mmio_ro_ranges,
++                                                  mfn_x(mfn_start)));
++    }
++
++    if ( subpage_end )
++    {
++        rc = subpage_mmio_ro_add_page(mfn_end, 0, PAGE_OFFSET(end));
++        if ( rc < 0 )
++            goto err_unlock_remove;
++        /* Check if not marking R/W part of a page intended to be fully R/O */
++        ASSERT(rc || !rangeset_contains_singleton(mmio_ro_ranges,
++                                                  mfn_x(mfn_end)));
++    }
++
++    rc = rangeset_add_range(mmio_ro_ranges, mfn_x(mfn_start), mfn_x(mfn_end));
++    if ( rc )
++        goto err_remove;
++
++    return 0;
++
++ err_remove:
++    if ( subpage_end )
++        subpage_mmio_ro_remove_page(mfn_end, 0, PAGE_OFFSET(end));
++ err_unlock_remove:
++    if ( subpage_start )
++        subpage_mmio_ro_remove_page(mfn_start, PAGE_OFFSET(start), offset_end);
++ err_unlock:
++    return rc;
++}
++
++static void __iomem *subpage_mmio_map_page(
++    struct subpage_ro_range *entry)
++{
++    void __iomem *mapped_page;
++
++    if ( entry->mapped )
++        return entry->mapped;
++
++    mapped_page = ioremap(mfn_to_maddr(entry->mfn), PAGE_SIZE);
++
++    spin_lock(&subpage_ro_lock);
++    /* Re-check under the lock */
++    if ( entry->mapped )
++    {
++        spin_unlock(&subpage_ro_lock);
++        if ( mapped_page )
++            iounmap(mapped_page);
++        return entry->mapped;
++    }
++
++    entry->mapped = mapped_page;
++    spin_unlock(&subpage_ro_lock);
++    return entry->mapped;
++}
++
++static void subpage_mmio_write_emulate(
++    mfn_t mfn,
++    unsigned int offset,
++    const void *data,
++    unsigned int len)
++{
++    struct subpage_ro_range *entry;
++    volatile void __iomem *addr;
++
++    entry = subpage_mmio_find_page(mfn);
++    if ( !entry )
++        /* Do not print message for pages without any writable parts. */
++        return;
++
++    if ( test_bit(offset / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems) )
++    {
++ write_ignored:
++        gprintk(XENLOG_WARNING,
++                "ignoring write to R/O MMIO 0x%"PRI_mfn"%03x len %u\n",
++                mfn_x(mfn), offset, len);
++        return;
++    }
++
++    addr = subpage_mmio_map_page(entry);
++    if ( !addr )
++    {
++        gprintk(XENLOG_ERR,
++                "Failed to map page for MMIO write at 0x%"PRI_mfn"%03x\n",
++                mfn_x(mfn), offset);
++        return;
++    }
++
++    switch ( len )
++    {
++    case 1:
++        writeb(*(const uint8_t*)data, addr);
++        break;
++    case 2:
++        writew(*(const uint16_t*)data, addr);
++        break;
++    case 4:
++        writel(*(const uint32_t*)data, addr);
++        break;
++    case 8:
++        writeq(*(const uint64_t*)data, addr);
++        break;
++    default:
++        /* mmio_ro_emulated_write() already validated the size */
++        ASSERT_UNREACHABLE();
++        goto write_ignored;
++    }
++}
++
++#ifdef CONFIG_HVM
++bool subpage_mmio_write_accept(mfn_t mfn, unsigned long gla)
++{
++    unsigned int offset = PAGE_OFFSET(gla);
++    const struct subpage_ro_range *entry;
++
++    entry = subpage_mmio_find_page(mfn);
++    if ( !entry )
++        return false;
++
++    if ( !test_bit(offset / MMIO_RO_SUBPAGE_GRAN, entry->ro_elems) )
++    {
++        /*
++         * We don't know the write size at this point yet, so it could be
++         * an unaligned write, but accept it here anyway and deal with it
++         * later.
++         */
++        return true;
++    }
++
++    return false;
++}
++#endif
++
+ int cf_check mmio_ro_emulated_write(
+     enum x86_segment seg,
+     unsigned long offset,
+@@ -4928,6 +5187,9 @@ int cf_check mmio_ro_emulated_write(
+         return X86EMUL_UNHANDLEABLE;
+     }
+ 
++    subpage_mmio_write_emulate(mmio_ro_ctxt->mfn, PAGE_OFFSET(offset),
++                               p_data, bytes);
++
+     return X86EMUL_OKAY;
+ }
+ 
+diff --git a/xen/arch/x86/pv/ro-page-fault.c b/xen/arch/x86/pv/ro-page-fault.c
+index d0fe07e3a109..17770b6c7e03 100644
+--- a/xen/arch/x86/pv/ro-page-fault.c
++++ b/xen/arch/x86/pv/ro-page-fault.c
+@@ -333,8 +333,10 @@ static int mmio_ro_do_page_fault(struct x86_emulate_ctxt *ctxt,
+     ctxt->data = &mmio_ro_ctxt;
+     if ( pci_ro_mmcfg_decode(mfn_x(mfn), &mmio_ro_ctxt.seg, &mmio_ro_ctxt.bdf) )
+         return x86_emulate(ctxt, &mmcfg_intercept_ops);
+-    else
+-        return x86_emulate(ctxt, &mmio_ro_emulate_ops);
++
++    mmio_ro_ctxt.mfn = mfn;
++
++    return x86_emulate(ctxt, &mmio_ro_emulate_ops);
+ }
+ 
+ int pv_ro_page_fault(unsigned long addr, struct cpu_user_regs *regs)
+-- 
+2.48.1
+
+######## 0302-drivers-char-Use-sub-page-ro-API-to-make-just-xhci-d.patch
+diff --git a/xen/drivers/char/xhci-dbc.c b/xen/drivers/char/xhci-dbc.c
+index 8e2037f1a5f7..c45e4b6825cc 100644
+--- a/xen/drivers/char/xhci-dbc.c
++++ b/xen/drivers/char/xhci-dbc.c
+@@ -1216,20 +1216,28 @@ static void __init cf_check dbc_uart_init_postirq(struct serial_port *port)
+         break;
+     }
+ #ifdef CONFIG_X86
+-    /*
+-     * This marks the whole page as R/O, which may include other registers
+-     * unrelated to DbC. Xen needs only DbC area protected, but it seems
+-     * Linux's XHCI driver (as of 5.18) works without writting to the whole
+-     * page, so keep it simple.
+-     */
+-    if ( rangeset_add_range(mmio_ro_ranges,
+-                PFN_DOWN((uart->dbc.bar_val & PCI_BASE_ADDRESS_MEM_MASK) +
+-                         uart->dbc.xhc_dbc_offset),
+-                PFN_UP((uart->dbc.bar_val & PCI_BASE_ADDRESS_MEM_MASK) +
+-                       uart->dbc.xhc_dbc_offset +
+-                sizeof(*uart->dbc.dbc_reg)) - 1) )
+-        printk(XENLOG_INFO
+-               "Error while adding MMIO range of device to mmio_ro_ranges\n");
++    if ( subpage_mmio_ro_add(
++             (uart->dbc.bar_val & PCI_BASE_ADDRESS_MEM_MASK) +
++              uart->dbc.xhc_dbc_offset,
++             sizeof(*uart->dbc.dbc_reg)) )
++    {
++        printk(XENLOG_WARNING
++               "Error while marking MMIO range of XHCI console as R/O, "
++               "making the whole device R/O (share=no)\n");
++        uart->dbc.share = XHCI_SHARE_NONE;
++        if ( pci_ro_device(0, uart->dbc.sbdf.bus, uart->dbc.sbdf.devfn) )
++            printk(XENLOG_WARNING
++                   "Failed to mark read-only %pp used for XHCI console\n",
++                   &uart->dbc.sbdf);
++        if ( rangeset_add_range(mmio_ro_ranges,
++                 PFN_DOWN((uart->dbc.bar_val & PCI_BASE_ADDRESS_MEM_MASK) +
++                          uart->dbc.xhc_dbc_offset),
++                 PFN_UP((uart->dbc.bar_val & PCI_BASE_ADDRESS_MEM_MASK) +
++                        uart->dbc.xhc_dbc_offset +
++                        sizeof(*uart->dbc.dbc_reg)) - 1) )
++            printk(XENLOG_INFO
++                   "Error while adding MMIO range of device to mmio_ro_ranges\n");
++    }
+ #endif
+ }
+ 
+-- 
+2.48.1
+
+######## 0304-x86-time-do-not-kill-calibration-timer-on-suspend.patch
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index e98fe78b5b0e..006a2c1761d8 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -2726,7 +2726,7 @@ int time_suspend(void)
+     {
+         cmos_utc_offset = -get_wallclock_time();
+         cmos_utc_offset += get_sec();
+-        kill_timer(&calibration_timer);
++        stop_timer(&calibration_timer);
+ 
+         /* Sync platform timer stamps. */
+         platform_time_calibration();
+-- 
+2.53.0
+
+######## 0305-x86-time-use-native-TSC-scaling-factors-when-TSC-is-.patch
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 4233ea507d40..244277c0a921 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1710,17 +1710,25 @@ static void collect_time_info(const struct vcpu *v,
+     else
+     {
+         if ( is_hvm_domain(d) && hvm_tsc_scaling_supported )
+-        {
+             tsc_stamp            = hvm_scale_tsc(d, t->stamp.local_tsc);
+-            u->tsc_to_system_mul = d->arch.vtsc_to_ns.mul_frac;
+-            u->tsc_shift         = d->arch.vtsc_to_ns.shift;
+-        }
+         else
+-        {
+             tsc_stamp            = t->stamp.local_tsc;
++
++        /*
++         * HVM guests using the native TSC ratio should use the same per-CPU
++         * scaling factors as Xen.  This ensures time keeping is always in sync
++         * between Xen and the guest.
++         */
++        if ( tsc_stamp == t->stamp.local_tsc )
++        {
+             u->tsc_to_system_mul = t->tsc_scale.mul_frac;
+             u->tsc_shift         = t->tsc_scale.shift;
+         }
++        else
++        {
++            u->tsc_to_system_mul = d->arch.vtsc_to_ns.mul_frac;
++            u->tsc_shift         = d->arch.vtsc_to_ns.shift;
++        }
+     }
+ 
+     u->tsc_timestamp = tsc_stamp;
+-- 
+2.54.0
+
+######## 0306-drivers-char-add-timeout-for-XHCI-console-cable.patch
+diff --git a/xen/drivers/char/xhci-dbc.c b/xen/drivers/char/xhci-dbc.c
+index 5651cb179b5a..52bccaa230ee 100644
+--- a/xen/drivers/char/xhci-dbc.c
++++ b/xen/drivers/char/xhci-dbc.c
+@@ -844,9 +844,15 @@ static void dbc_reset_debug_port(struct dbc *dbc)
+     }
+ }
+ 
+-static void dbc_enable_dbc(struct dbc *dbc)
++static bool dbc_enable_dbc(struct dbc *dbc)
+ {
+     struct dbc_reg *reg = dbc->dbc_reg;
++    cycles_t start;
++    /*
++     * Too early for proper time calibration, assume a 5GHz CPU and let it wait
++     * about 1s, with still reasonable timeout on a slower CPU.
++     */
++    cycles_t timeout_ticks = 5UL * 1000 * 1000 * 1000;
+ 
+     wmb();
+     writel(readl(&reg->ctrl) | (1U << DBC_CTRL_DCE), &reg->ctrl);
+@@ -863,8 +869,12 @@ static void dbc_enable_dbc(struct dbc *dbc)
+     writel(readl(&reg->portsc) | (1U << DBC_PSC_PED), &reg->portsc);
+     wmb();
+ 
+-    while ( (readl(&reg->ctrl) & (1U << DBC_CTRL_DCR)) == 0 )
++    start = get_cycles();
++    while ( (readl(&reg->ctrl) & (1U << DBC_CTRL_DCR)) == 0 &&
++            get_cycles() - start < timeout_ticks )
+         cpu_relax();
++
++    return readl(&reg->ctrl) & (1U << DBC_CTRL_DCR);
+ }
+ 
+ static void dbc_disable_dbc(struct dbc *dbc)
+@@ -963,7 +973,8 @@ static bool __init dbc_open(struct dbc *dbc)
+ 
+     dbc_init_work_ring(dbc, &dbc->dbc_owork);
+     dbc_init_work_ring(dbc, &dbc->dbc_iwork);
+-    dbc_enable_dbc(dbc);
++    if ( !dbc_enable_dbc(dbc) )
++        printk(XENLOG_WARNING "Timeout waiting for XHCI console cable\n");
+     dbc->open = true;
+ 
+     return true;
+@@ -1298,7 +1309,8 @@ static void cf_check dbc_uart_resume(struct serial_port *port)
+         return;
+     }
+ 
+-    dbc_enable_dbc(dbc);
++    if ( !dbc_enable_dbc(dbc) )
++        printk(XENLOG_WARNING "Timeout waiting for XHCI console cable\n");
+     dbc->suspended = false;
+     dbc_flush(dbc, &dbc->dbc_oring, &dbc->dbc_owork);
+     set_timer(&uart->timer, NOW() + MICROSECS(DBC_POLL_INTERVAL));
+-- 
+2.54.0
+
+######## 0307-drivers-char-Add-several-newer-PCI-IDs-for-Intel-LPS.patch
+diff --git a/xen/drivers/char/ns16550.c b/xen/drivers/char/ns16550.c
+index cdda28879e66..be388c8e6582 100644
+--- a/xen/drivers/char/ns16550.c
++++ b/xen/drivers/char/ns16550.c
+@@ -1245,6 +1245,138 @@ static const struct ns16550_config __initconst uart_config[] =
+         .dev_id = 0x7adc,
+         .param = param_intel_lpss
+     },
++    /* Intel Corp. RPL-S LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7a28,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. RPL-S LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7a29,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. RPL-S LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7a5c,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. LNL-M LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xa825,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. LNL-M LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xa826,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. LNL-M LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xa852,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTL-P LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7e25,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTL-P LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7e26,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTL-P LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7e52,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTP-S LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7f28,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTP-S LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7f29,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTP-S LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7f5c,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. MTP-S LPSS PCI UART #3 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0x7f5d,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. NVL-H LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xd325,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. NVL-H LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xd326,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. NVL-H LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xd352,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. PTL-H LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xe325,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. PTL-H LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xe326,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. PTL-H LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xe352,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. PTL-P LPSS PCI UART #0 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xe425,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. PTL-P LPSS PCI UART #1 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xe426,
++        .param = param_intel_lpss
++    },
++    /* Intel Corp. PTL-P LPSS PCI UART #2 */
++    {
++        .vendor_id = PCI_VENDOR_ID_INTEL,
++        .dev_id = 0xe452,
++        .param = param_intel_lpss
++    },
+ };
+ 
+ static int __init
+-- 
+2.54.0
+
+######## 0500-xsa515.patch
+diff --git a/xen/arch/x86/cpu/amd.c b/xen/arch/x86/cpu/amd.c
+index 3416fb1a93ee..22e0a439e1ab 100644
+--- a/xen/arch/x86/cpu/amd.c
++++ b/xen/arch/x86/cpu/amd.c
+@@ -926,7 +926,12 @@ static bool zenbleed_use_chickenbit(void)
+         return is_zen2_uarch();
+     }
+ 
+-    return (uint8_t)curr_rev >= fixed_rev;
++    /*
++     * Zenbleed can be mitigated by disabling Floating-Point
++     * Mov-Elimination, but this is expensive.  Only do so when we
++     * don't have a fix in microcode.
++     */
++    return (uint8_t)curr_rev < fixed_rev;
+ }
+ 
+ void amd_init_de_cfg(const struct cpuinfo_x86 *c)
+-- 
+2.54.0
+
+######## 0501-xsa523-1.patch
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index b15805f3f94d..3dc5ff88da85 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -3083,10 +3083,10 @@ static bool gnttab_copy_buf_valid(
+     const struct gnttab_copy_ptr *p, const struct gnttab_copy_buf *b,
+     bool has_gref)
+ {
+-    if ( !b->virt )
++    if ( !b->virt || b->have_grant != has_gref )
+         return 0;
+     if ( has_gref )
+-        return b->have_grant && p->u.ref == b->ptr.u.ref;
++        return p->u.ref == b->ptr.u.ref;
+     return p->u.gmfn == b->ptr.u.gmfn;
+ }
+ 
+######## 0502-xsa523-2.patch
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index 3dc5ff88da85..5e79c012b695 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -2936,13 +2936,8 @@ struct gnttab_copy_buf {
+     bool have_type;
+ };
+ 
+-static int gnttab_copy_lock_domain(domid_t domid, bool is_gref,
+-                                   struct gnttab_copy_buf *buf)
++static int gnttab_copy_lock_domain(domid_t domid, struct gnttab_copy_buf *buf)
+ {
+-    /* Only DOMID_SELF may reference via frame. */
+-    if ( domid != DOMID_SELF && !is_gref )
+-        return GNTST_permission_denied;
+-
+     buf->domain = rcu_lock_domain_by_any_id(domid);
+ 
+     if ( !buf->domain )
+@@ -2974,12 +2969,10 @@ static int gnttab_copy_lock_domains(const struct gnttab_copy *op,
+ {
+     int rc;
+ 
+-    rc = gnttab_copy_lock_domain(op->source.domid,
+-                                 op->flags & GNTCOPY_source_gref, src);
++    rc = gnttab_copy_lock_domain(op->source.domid, src);
+     if ( rc < 0 )
+         goto error;
+-    rc = gnttab_copy_lock_domain(op->dest.domid,
+-                                 op->flags & GNTCOPY_dest_gref, dest);
++    rc = gnttab_copy_lock_domain(op->dest.domid, dest);
+     if ( rc < 0 )
+         goto error;
+ 
+@@ -3042,6 +3035,9 @@ static int gnttab_copy_claim_buf(const struct gnttab_copy *op,
+         buf->ptr.u.ref = ptr->u.ref;
+         buf->have_grant = 1;
+     }
++    /* Only DOMID_SELF may reference via frame. */
++    else if ( ptr->domid != DOMID_SELF )
++        return GNTST_permission_denied;
+     else
+     {
+         rc = get_paged_frame(ptr->u.gmfn, &buf->mfn, &buf->page,
+######## 0503-AMD-IOMMU-allocate-at-least-one-spare-device-table-e.patch
+--- a/xen/drivers/passthrough/amd/iommu-defs.h
++++ b/xen/drivers/passthrough/amd/iommu-defs.h
+@@ -104,7 +104,7 @@ struct amd_iommu_dte {
+     /* 0 - 63 */
+     bool v:1;
+     bool tv:1;
+-    unsigned int :5;
++    unsigned int rsvd:5;
+     unsigned int had:2;
+ #define IOMMU_MAX_PT_LEVELS 6
+     unsigned int paging_mode:3;
+--- a/xen/drivers/passthrough/amd/iommu.h
++++ b/xen/drivers/passthrough/amd/iommu.h
+@@ -54,7 +54,6 @@ typedef struct cmd_entry
+ struct table_struct {
+     void *buffer;
+     unsigned long entries;
+-    unsigned long alloc_size;
+ };
+ 
+ struct ring_buffer {
+--- a/xen/drivers/passthrough/amd/iommu_init.c
++++ b/xen/drivers/passthrough/amd/iommu_init.c
+@@ -80,7 +80,8 @@ static void register_iommu_dev_table_in_mmio_space(struct amd_iommu *iommu)
+ 
+     entry = 0;
+     iommu_set_addr_lo_to_reg(&entry, addr_lo >> PAGE_SHIFT);
+-    set_field_in_reg_u32((iommu->dev_table.alloc_size / PAGE_SIZE) - 1,
++    set_field_in_reg_u32(PFN_UP(iommu->dev_table.entries *
++                                IOMMU_DEV_TABLE_ENTRY_SIZE) - 1,
+                          entry, IOMMU_DEV_TABLE_SIZE_MASK,
+                          IOMMU_DEV_TABLE_SIZE_SHIFT, &entry);
+     writel(entry, iommu->mmio_base + IOMMU_DEV_TABLE_BASE_LOW_OFFSET);
+@@ -948,8 +949,21 @@ static void disable_iommu(struct amd_iommu *iommu)
+ 
+ static unsigned int __init dt_alloc_size(void)
+ {
+-    return PAGE_SIZE << get_order_from_bytes(ivrs_bdf_entries *
+-                                             IOMMU_DEV_TABLE_ENTRY_SIZE);
++    unsigned int nr = ROUNDUP(ivrs_bdf_entries,
++                              PAGE_SIZE / IOMMU_DEV_TABLE_ENTRY_SIZE);
++
++    /*
++     * AMD SN-3060 / CVE-2024-21963
++     *
++     * Some IOMMUs read beyond the programmed Device Table limit.  When the
++     * total size of the Device Table is less than 2M (covering all 2^16 BDFs
++     * in a single PCI Segment), we must allocate one extra entry to avoid the
++     * IOMMU reading unrelated memory and treating it as a valid entry.
++     */
++    if ( nr < (1U << 16) )
++        ++nr;
++
++    return PAGE_SIZE << get_order_from_bytes(nr * IOMMU_DEV_TABLE_ENTRY_SIZE);
+ }
+ 
+ static void __init deallocate_buffer(void *buf, unsigned long sz)
+@@ -1089,9 +1103,8 @@ static int __init amd_iommu_init_one(struct amd_iommu *iommu, bool intr)
+     if ( !IVRS_MAPPINGS_DEVTAB(ivrs_mappings) )
+         goto error_out;
+ 
+-    iommu->dev_table.alloc_size = dt_alloc_size();
+-    iommu->dev_table.entries = iommu->dev_table.alloc_size /
+-                               IOMMU_DEV_TABLE_ENTRY_SIZE;
++    /* There may be trailing "scratch" entries, which should not be used. */
++    iommu->dev_table.entries = ivrs_bdf_entries;
+     iommu->dev_table.buffer = IVRS_MAPPINGS_DEVTAB(ivrs_mappings);
+ 
+     enable_iommu(iommu);
+@@ -1255,11 +1268,21 @@ static int __init cf_check amd_iommu_setup_device_table(
+          * IOMMU_DEV_TABLE_INT_CONTROL_ABORTED all being zero, and us also
+          * wanting at least TV, GV, I, and EX set to false.
+          */
+-        for ( bdf = 0, size /= sizeof(*dt); bdf < size; ++bdf )
++        for ( bdf = 0; bdf < ivrs_bdf_entries; ++bdf )
+             dt[bdf] = (struct amd_iommu_dte){
+                           .v = true,
+                           .iv = iommu_intremap,
+                       };
++
++        /*
++         * Prefill extra DTEs such that their use will raise an
++         * ILLEGAL_DEV_TABLE_ENTRY event.
++         */
++        for ( size /= sizeof(*dt); bdf < size; ++bdf )
++            dt[bdf] = (struct amd_iommu_dte){
++                          .v = true,
++                          .rsvd = 3, /* As per AMD recommendation. */
++                      };
+     }
+ 
+     /* Add device table entries */
+######## 0504-x86-spec-ctrl-Rename-tsa_calculations.patch
+diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+index ef198c221139..f12971f37db7 100644
+--- a/xen/arch/x86/spec_ctrl.c
++++ b/xen/arch/x86/spec_ctrl.c
+@@ -1549,11 +1549,11 @@ static void __init rfds_calculations(void)
+ }
+ 
+ /*
+- * Transient Scheduler Attacks
++ * Transient Scheduler Attacks (Store Queue and L1)
+  *
+  * https://www.amd.com/content/dam/amd/en/documents/resources/bulletin/technical-guidance-for-mitigating-transient-scheduler-attacks.pdf
+  */
+-static void __init tsa_calculations(void)
++static void __init tsa_sq_l1_calculations(void)
+ {
+     unsigned int curr_rev, min_rev;
+ 
+@@ -2346,9 +2346,9 @@ void __init init_speculation_mitigations(void)
+      * - March 2023, for RFDS.  Enumerate RFDS_CLEAR to mean that VERW now
+      *   scrubs non-architectural entries from certain register files.
+      *
+-     * - July 2025, for TSA.  Introduces VERW side effects to mitigate
+-     *   TSA_{SQ/L1}.  Xen must synthesise the VERW_CLEAR feature based on
+-     *   microcode version.
++     * - July 2025, for TSA-L1/SQ.  Introduces VERW side effects on Zen3/4.
++     *   Xen must synthesise the VERW_CLEAR feature based on microcode
++     *   version.
+      *
+      *   Note, these microcode updates were produced before the remediation of
+      *   the microcode signature issues, and are included in the firwmare
+@@ -2356,7 +2356,7 @@ void __init init_speculation_mitigations(void)
+      */
+     mds_calculations();
+     rfds_calculations();
+-    tsa_calculations();
++    tsa_sq_l1_calculations();
+ 
+     /*
+      * Parts which enumerate FB_CLEAR are those with now-updated microcode
+-- 
+2.56.0
+
+######## 0505-x86-spec-ctrl-Extend-TSA-SQ-L1-mitigations-to-Zen5-C.patch
+diff --git a/xen/arch/x86/cpu-policy.c b/xen/arch/x86/cpu-policy.c
+index c594f05ea9b2..e405f43b88c1 100644
+--- a/xen/arch/x86/cpu-policy.c
++++ b/xen/arch/x86/cpu-policy.c
+@@ -487,6 +487,23 @@ static void __init guest_common_max_feature_adjustments(uint32_t *fs)
+          * has been around since the 286.
+          */
+         __set_bit(X86_FEATURE_VERW_CLEAR, fs);
++
++        /*
++         * Between July 2025 and Nov 2026, AMD had said that Zen5 was not
++         * vulnerable to TSA and to synthesise the TSA_SQ/L1_NO bits, but this
++         * statement has been retracted.
++         *
++         * VM's booted during that period on Zen5 CPUs will have seen the
++         * bits.  Tolerate such VMs; they'll be in no worse a position than
++         * prior to Nov 2026.
++         *
++         * Zen6 enumerates TSA_SQ/L1_NO, so there's no change from this logic.
++         */
++        if ( boot_cpu_data.x86 == 0x1a )
++        {
++            __set_bit(X86_FEATURE_TSA_SQ_NO, fs);
++            __set_bit(X86_FEATURE_TSA_L1_NO, fs);
++        }
+         break;
+     }
+ 
+@@ -576,6 +593,20 @@ static void __init guest_common_default_feature_adjustments(uint32_t *fs)
+          */
+         if ( !cpu_has_verw_clear )
+             __clear_bit(X86_FEATURE_VERW_CLEAR, fs);
++
++        /*
++         * Between July 2025 and Nov 2026, AMD had said that Zen5 was not
++         * vulnerable to TSA and to synthesise the TSA_SQ/L1_NO bits, but this
++         * statement has been retracted.
++         *
++         * The max policy has these set for migration compatibility, but a VM
++         * should not see them by default if the hardware is affected.
++         */
++        if ( !cpu_has_tsa_sq_no )
++            __clear_bit(X86_FEATURE_TSA_SQ_NO, fs);
++
++        if ( !cpu_has_tsa_l1_no )
++            __clear_bit(X86_FEATURE_TSA_L1_NO, fs);
+         break;
+     }
+ 
+diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+index f12971f37db7..3fb9a52fa5a6 100644
+--- a/xen/arch/x86/spec_ctrl.c
++++ b/xen/arch/x86/spec_ctrl.c
+@@ -1566,18 +1566,22 @@ static void __init tsa_sq_l1_calculations(void)
+         return;
+ 
+     /*
+-     * According to the whitepaper, some Fam1A CPUs (Models 0x00...0x4f,
+-     * 0x60...0x7f) are not vulnerable but don't enumerate TSA_{SQ,L1}_NO.  If
+-     * we see either enumerated, assume both are correct ...
++     * Zen6 and later are stated not to be vulnerable to the 3 known TSA
++     * variants, and enumerate all TSA_*_NO bits.
++     *
++     * Zen5 is vulnerable to all 3.  It gets VERW_CLEAR with new enough
++     * microcode, which is enumerated in CPUID.
++     *
++     * No synthesis should be performed.
+      */
+-    if ( cpu_has_tsa_sq_no || cpu_has_tsa_l1_no )
++    if ( boot_cpu_data.x86 > 0x19 )
+         return;
+ 
+     /*
+-     * ... otherwise, synthesise them.  CPUs other than Fam19 (Zen3/4) are
+-     * stated to be not vulnerable.
++     * Zen2 and older are stated not to be vulnerable, and need to synthesise
++     * TSA_SQ/L1_NO.
+      */
+-    if ( boot_cpu_data.x86 != 0x19 )
++    if ( boot_cpu_data.x86 < 0x19 )
+     {
+         setup_force_cpu_cap(X86_FEATURE_TSA_SQ_NO);
+         setup_force_cpu_cap(X86_FEATURE_TSA_L1_NO);
+@@ -1585,7 +1589,7 @@ static void __init tsa_sq_l1_calculations(void)
+     }
+ 
+     /*
+-     * Fam19 CPUs get VERW_CLEAR with new enough microcode, but must
++     * Zen3 and Zen4 get VERW_CLEAR with new enough microcode, but must
+      * synthesise the CPUID bit.
+      */
+     curr_rev = this_cpu(cpu_sig).rev;
+@@ -2353,6 +2357,9 @@ void __init init_speculation_mitigations(void)
+      *   Note, these microcode updates were produced before the remediation of
+      *   the microcode signature issues, and are included in the firwmare
+      *   updates fixing the entrysign vulnerability from ~December 2024.
++     *
++     * - September 2026, for TSA-L1/SQ/Fill.  Introduces VERW side effects on
++     *   Zen5, and enumerates VERW_CLEAR.
+      */
+     mds_calculations();
+     rfds_calculations();
+diff --git a/xen/include/public/arch-x86/cpufeatureset.h b/xen/include/public/arch-x86/cpufeatureset.h
+index d61dccc464ea..a593ec2f73f3 100644
+--- a/xen/include/public/arch-x86/cpufeatureset.h
++++ b/xen/include/public/arch-x86/cpufeatureset.h
+@@ -372,8 +372,8 @@ XEN_CPUFEATURE(PB_OPT_CTRL,        16*32+32) /*   MSR_PB_OPT_CTRL.IBPB_ALT */
+ XEN_CPUFEATURE(ITS_NO,             16*32+62) /*!A No Indirect Target Selection */
+ 
+ /* AMD-defined CPU features, CPUID level 0x80000021.ecx, word 18 */
+-XEN_CPUFEATURE(TSA_SQ_NO,          18*32+ 1) /*A  No Store Queue Transitive Scheduler Attacks */
+-XEN_CPUFEATURE(TSA_L1_NO,          18*32+ 2) /*A  No L1D Transitive Scheduler Attacks */
++XEN_CPUFEATURE(TSA_SQ_NO,          18*32+ 1) /*!A No Store Queue Transitive Scheduler Attacks */
++XEN_CPUFEATURE(TSA_L1_NO,          18*32+ 2) /*!A No L1D Transitive Scheduler Attacks */
+ 
+ #endif /* XEN_CPUFEATURE */
+ 
+-- 
+2.56.0
+
+######## 0506-x86-spec-ctrl-Mitigate-the-new-TSA-Fill-variant.patch
+diff --git a/xen/arch/x86/include/asm/cpufeature.h b/xen/arch/x86/include/asm/cpufeature.h
+index ad50e5356a49..f70d4c3730c0 100644
+--- a/xen/arch/x86/include/asm/cpufeature.h
++++ b/xen/arch/x86/include/asm/cpufeature.h
+@@ -227,6 +227,7 @@ static inline bool boot_cpu_has(unsigned int feat)
+ /* CPUID level 0x80000021.ecx */
+ #define cpu_has_tsa_sq_no       boot_cpu_has(X86_FEATURE_TSA_SQ_NO)
+ #define cpu_has_tsa_l1_no       boot_cpu_has(X86_FEATURE_TSA_L1_NO)
++#define cpu_has_tsa_fill_no     boot_cpu_has(X86_FEATURE_TSA_FILL_NO)
+ 
+ /* Synthesized. */
+ #define cpu_has_arch_perfmon    boot_cpu_has(X86_FEATURE_ARCH_PERFMON)
+diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+index 3fb9a52fa5a6..a13e1e18e66a 100644
+--- a/xen/arch/x86/spec_ctrl.c
++++ b/xen/arch/x86/spec_ctrl.c
+@@ -513,7 +513,7 @@ static void __init print_details(enum ind_thunk thunk)
+      * Hardware read-only information, stating immunity to certain issues, or
+      * suggestions of which mitigation to use.
+      */
+-    printk("  Hardware hints:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
++    printk("  Hardware hints:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
+            (caps & ARCH_CAPS_RDCL_NO)                        ? " RDCL_NO"        : "",
+            (caps & ARCH_CAPS_EIBRS)                          ? " EIBRS"          : "",
+            (caps & ARCH_CAPS_RSBA)                           ? " RSBA"           : "",
+@@ -540,7 +540,8 @@ static void __init print_details(enum ind_thunk thunk)
+            (e21a & cpufeat_mask(X86_FEATURE_SRSO_NO))        ? " SRSO_NO"        : "",
+            (e21a & cpufeat_mask(X86_FEATURE_SRSO_US_NO))     ? " SRSO_US_NO"     : "",
+            (e21c & cpufeat_mask(X86_FEATURE_TSA_SQ_NO))      ? " TSA_SQ_NO"      : "",
+-           (e21c & cpufeat_mask(X86_FEATURE_TSA_L1_NO))      ? " TSA_L1_NO"      : "");
++           (e21c & cpufeat_mask(X86_FEATURE_TSA_L1_NO))      ? " TSA_L1_NO"      : "",
++           (e21c & cpufeat_mask(X86_FEATURE_TSA_FILL_NO))    ? " TSA_FILL_NO"    : "");
+ 
+     /* Hardware features which need driving to mitigate issues. */
+     printk("  Hardware features:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
+@@ -1623,6 +1624,33 @@ static void __init tsa_sq_l1_calculations(void)
+         setup_force_cpu_cap(X86_FEATURE_VERW_CLEAR);
+ }
+ 
++/*
++ * Transient Scheduler Attacks (L1-Fill)
++ *
++ * https://www.amd.com/content/dam/amd/en/documents/resources/bulletin/technical-guidance-for-mitigating-transient-scheduler-attacks.pdf
++ */
++static void __init tsa_fill_calculations(void)
++{
++    /* TSA is only known to affect AMD processors at this time. */
++    if ( boot_cpu_data.x86_vendor != X86_VENDOR_AMD )
++        return;
++
++    /* If we're virtualised, don't attempt to synthesise anything. */
++    if ( cpu_has_hypervisor )
++        return;
++
++    /*
++     * Zen6 and later CPUs are expected to enumerate TSA_FILL_NO.
++     *
++     * Zen5 CPUs are vulnerable and get VERW_CLEAR in microcode.
++     *
++     * Zen4 and earlier are not believed to be affected, but do not enumerate
++     * TSA_FILL_NO.  Synthesise it.
++     */
++    if ( boot_cpu_data.x86 < 0x1a )
++        setup_force_cpu_cap(X86_FEATURE_TSA_FILL_NO);
++}
++
+ static bool __init cpu_has_gds(void)
+ {
+     /*
+@@ -2364,6 +2392,7 @@ void __init init_speculation_mitigations(void)
+     mds_calculations();
+     rfds_calculations();
+     tsa_sq_l1_calculations();
++    tsa_fill_calculations();
+ 
+     /*
+      * Parts which enumerate FB_CLEAR are those with now-updated microcode
+diff --git a/xen/include/public/arch-x86/cpufeatureset.h b/xen/include/public/arch-x86/cpufeatureset.h
+index a593ec2f73f3..a05002eeeb1d 100644
+--- a/xen/include/public/arch-x86/cpufeatureset.h
++++ b/xen/include/public/arch-x86/cpufeatureset.h
+@@ -374,6 +374,7 @@ XEN_CPUFEATURE(ITS_NO,             16*32+62) /*!A No Indirect Target Selection *
+ /* AMD-defined CPU features, CPUID level 0x80000021.ecx, word 18 */
+ XEN_CPUFEATURE(TSA_SQ_NO,          18*32+ 1) /*!A No Store Queue Transitive Scheduler Attacks */
+ XEN_CPUFEATURE(TSA_L1_NO,          18*32+ 2) /*!A No L1D Transitive Scheduler Attacks */
++XEN_CPUFEATURE(TSA_FILL_NO,        18*32+ 7) /*A  No L1D-Fill Transitive Scheduler Attacks */
+ 
+ #endif /* XEN_CPUFEATURE */
+ 
+-- 
+2.56.0
+
+######## 0507-xsa535-1.patch
+diff --git a/xen/common/memory.c b/xen/common/memory.c
+index 4afa2271b7fe..3abdf27d2d3b 100644
+--- a/xen/common/memory.c
++++ b/xen/common/memory.c
+@@ -408,7 +408,7 @@ out:
+ 
+ int guest_remove_page(struct domain *d, unsigned long gmfn)
+ {
+-    struct page_info *page;
++    struct page_info *page = NULL;
+ #ifdef CONFIG_X86
+     p2m_type_t p2mt;
+ #endif
+@@ -529,13 +529,19 @@ int guest_remove_page(struct domain *d, unsigned long gmfn)
+     if ( !rc && !is_domain_direct_mapped(d) )
+         put_page_alloc_ref(page);
+ 
+-    put_page(page);
+-
+ #ifdef CONFIG_X86
+  out_put_gfn:
+     put_gfn(d, gmfn);
+ #endif
+ 
++    /*
++     * Do the final put page after the p2m flush possibly done when putting the
++     * gfn.  Otherwise we risk freeing the page while there are stale p2m TLB
++     * entries.
++     */
++    if ( page )
++        put_page(page);
++
+     /*
+      * Filter out -ENOENT return values that aren't a result of an empty p2m
+      * entry.
+-- 
+2.55.0
+
+######## 0508-xsa535-2.patch
+diff --git a/xen/arch/x86/mm/p2m.c b/xen/arch/x86/mm/p2m.c
+index bb0356396ce1..588aedbb28bc 100644
+--- a/xen/arch/x86/mm/p2m.c
++++ b/xen/arch/x86/mm/p2m.c
+@@ -2001,13 +2001,15 @@ int xenmem_add_to_physmap_one(
+     unsigned long idx,
+     gfn_t gfn)
+ {
+-    struct page_info *page = NULL;
++    struct page_info *page = NULL, *prev_page = NULL;
+     unsigned long gmfn = 0 /* gcc ... */, old_gfn;
+     mfn_t prev_mfn;
+     int rc = 0;
+     mfn_t mfn = INVALID_MFN;
+     p2m_type_t p2mt;
+ 
++    ASSERT(!p2m_locked_by_me(p2m_get_hostp2m(d)));
++
+     switch ( space )
+     {
+     case XENMAPSPACE_shared_info:
+@@ -2063,8 +2065,15 @@ int xenmem_add_to_physmap_one(
+      * general, for pages which can subsequently be freed this imperative:
+      * Upon freeing we wouldn't be able to find other mappings in the P2M
+      * (unless we did a brute force search).
++     *
++     * FIXME: remove a shared p2m entry directly, without unsharing first.
+      */
+-    prev_mfn = get_gfn(d, gfn_x(gfn), &p2mt);
++    prev_mfn = get_gfn_unshare(d, gfn_x(gfn), &p2mt);
++    if ( p2m_is_shared(p2mt) )
++    {
++        rc = -ENOMEM;
++        goto put_all;
++    }
+ 
+     /* XENMAPSPACE_gmfn: Check if the MFN is associated with another GFN. */
+     old_gfn = get_gpfn_from_mfn(mfn_x(mfn));
+@@ -2084,8 +2093,17 @@ int xenmem_add_to_physmap_one(
+             /* Special pages are simply unhooked from this phys slot. */
+             rc = p2m_remove_page(d, gfn, prev_mfn, PAGE_ORDER_4K);
+         else if ( !mfn_eq(mfn, prev_mfn) )
++        {
++            prev_page = mfn_to_page(prev_mfn);
++            if ( !get_page(prev_page, d) )
++            {
++                prev_page = NULL;
++                rc = -ENXIO;
++                goto put_all;
++            }
+             /* Normal domain memory is freed, to avoid leaking memory. */
+             rc = guest_remove_page(d, gfn_x(gfn));
++        }
+     }
+ 
+     /* Unmap from old location, if any. */
+@@ -2127,6 +2145,9 @@ int xenmem_add_to_physmap_one(
+     if ( page )
+         put_page(page);
+ 
++    if ( prev_page )
++        put_page(prev_page);
++
+     return rc;
+ }
+ 
+-- 
+2.55.0
+
+######## 0509-xsa535-3.patch
+diff --git a/xen/arch/x86/mm/p2m.c b/xen/arch/x86/mm/p2m.c
+index 588aedbb28bc..578d00ee3093 100644
+--- a/xen/arch/x86/mm/p2m.c
++++ b/xen/arch/x86/mm/p2m.c
+@@ -1910,10 +1910,12 @@ static int p2m_add_foreign(struct domain *tdom, unsigned long fgfn,
+ {
+     p2m_type_t p2mt, p2mt_prev;
+     mfn_t prev_mfn, mfn;
+-    struct page_info *page;
++    struct page_info *page, *prev_page = NULL;
+     int rc;
+     struct domain *fdom;
+ 
++    ASSERT(!p2m_locked_by_me(p2m_get_hostp2m(tdom)));
++
+     if ( !arch_acquire_resource_check(tdom) )
+         return -EPERM;
+ 
+@@ -1953,15 +1955,30 @@ static int p2m_add_foreign(struct domain *tdom, unsigned long fgfn,
+     mfn = page_to_mfn(page);
+ 
+     /* Remove previously mapped page if it is present. */
+-    prev_mfn = get_gfn(tdom, gpfn, &p2mt_prev);
++    prev_mfn = get_gfn_unshare(tdom, gpfn, &p2mt_prev);
++    if ( p2m_is_shared(p2mt_prev) )
++    {
++        rc = -ENOMEM;
++        goto put_both;
++    }
++
+     if ( mfn_valid(prev_mfn) )
+     {
+         if ( is_special_page(mfn_to_page(prev_mfn)) )
+             /* Special pages are simply unhooked from this phys slot */
+             rc = p2m_remove_page(tdom, _gfn(gpfn), prev_mfn, 0);
+         else
++        {
++            prev_page = mfn_to_page(prev_mfn);
++            if ( !get_page(prev_page, tdom) )
++            {
++                prev_page = NULL;
++                rc = -ENXIO;
++                goto put_both;
++            }
+             /* Normal domain memory is freed, to avoid leaking memory. */
+             rc = guest_remove_page(tdom, gpfn);
++        }
+         if ( rc )
+             goto put_both;
+     }
+@@ -1984,6 +2001,9 @@ static int p2m_add_foreign(struct domain *tdom, unsigned long fgfn,
+      */
+     put_gfn(tdom, gpfn);
+ 
++    if ( prev_page )
++        put_page(prev_page);
++
+  put_one:
+     put_page(page);
+ 
+-- 
+2.55.0
+
+######## 0510-xsa543.patch
+diff --git a/xen/arch/x86/hvm/grant_table.c b/xen/arch/x86/hvm/grant_table.c
+index afe449d8882c..fa8c17199da4 100644
+--- a/xen/arch/x86/hvm/grant_table.c
++++ b/xen/arch/x86/hvm/grant_table.c
+@@ -38,7 +38,8 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
+                               uint64_t new_addr, unsigned int flags)
+ {
+     unsigned long gfn = (unsigned long)(addr >> PAGE_SHIFT);
+-    p2m_type_t type;
++    p2m_type_t type, exp_type = (flags & GNTMAP_readonly) ? p2m_grant_map_ro
++                                                          : p2m_grant_map_rw;
+     mfn_t old_mfn;
+     struct domain *d = current->domain;
+ 
+@@ -46,7 +47,7 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
+         return GNTST_general_error;
+ 
+     old_mfn = get_gfn_query(d, gfn, &type);
+-    if ( !p2m_is_grant(type) || !mfn_eq(old_mfn, frame) )
++    if ( type != exp_type || !mfn_eq(old_mfn, frame) )
+     {
+         put_gfn(d, gfn);
+         gdprintk(XENLOG_WARNING,
+-- 
+2.56.0
+
+######## 0600-libxl-create-writable-error-xenstore-dir.patch
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index edeadd57ef5a..48c625992149 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -900,6 +900,9 @@ retry_transaction:
+     libxl__xs_mknod(gc, t,
+                     GCSPRINTF("%s/data", dom_path),
+                     rwperm, ARRAY_SIZE(rwperm));
++    libxl__xs_mknod(gc, t,
++                    GCSPRINTF("%s/error", dom_path),
++                    rwperm, ARRAY_SIZE(rwperm));
+     libxl__xs_mknod(gc, t,
+                     GCSPRINTF("%s/drivers", dom_path),
+                     rwperm, ARRAY_SIZE(rwperm));
+-- 
+2.44.0
+
+######## 0601-libxl-do-not-wait-for-backend-on-PCI-remove-when-bac.patch
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 96cb4da0794e..38bffed56238 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -226,7 +226,7 @@ out:
+ static int libxl__device_pci_remove_xenstore(libxl__gc *gc, uint32_t domid, libxl_device_pci *pci)
+ {
+     libxl_ctx *ctx = libxl__gc_owner(gc);
+-    char *be_path, *num_devs_path, *num_devs, *xsdev, *tmp, *tmppath;
++    char *be_path, *num_devs_path, *num_devs, *xsdev, *tmp, *tmppath, *state_before;
+     int num, i, j;
+     xs_transaction_t t;
+ 
+@@ -237,12 +237,13 @@ static int libxl__device_pci_remove_xenstore(libxl__gc *gc, uint32_t domid, libx
+     if (!num_devs)
+         return ERROR_INVAL;
+     num = atoi(num_devs);
++    state_before = libxl__xs_read(gc, XBT_NULL, libxl__sprintf(gc, "%s/state", be_path));
+ 
+     libxl_domain_type domtype = libxl__domain_type(gc, domid);
+     if (domtype == LIBXL_DOMAIN_TYPE_INVALID)
+         return ERROR_FAIL;
+ 
+-    if (domtype == LIBXL_DOMAIN_TYPE_PV) {
++    if (domtype == LIBXL_DOMAIN_TYPE_PV && state_before && atoi(state_before) != 6) {
+         if (libxl__wait_for_backend(gc, be_path, GCSPRINTF("%d", XenbusStateConnected)) < 0) {
+             LOGD(DEBUG, domid, "pci backend at %s is not ready", be_path);
+             return ERROR_FAIL;
+@@ -264,6 +265,8 @@ static int libxl__device_pci_remove_xenstore(libxl__gc *gc, uint32_t domid, libx
+     }
+ 
+ retry_transaction:
++    if (state_before && atoi(state_before) == XenbusStateClosed)
++        goto retry_transaction2;
+     t = xs_transaction_start(ctx->xsh);
+     xs_write(ctx->xsh, t, GCSPRINTF("%s/state-%d", be_path, i), GCSPRINTF("%d", XenbusStateClosing), 1);
+     xs_write(ctx->xsh, t, GCSPRINTF("%s/state", be_path), GCSPRINTF("%d", XenbusStateReconfiguring), 1);
+-- 
+2.44.0
+
+######## 0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
+diff --git a/tools/libs/vchan/io.c b/tools/libs/vchan/io.c
+index 1f201ad554f2..9339e97c79d0 100644
+--- a/tools/libs/vchan/io.c
++++ b/tools/libs/vchan/io.c
+@@ -362,9 +362,11 @@ void libxenvchan_close(struct libxenvchan *ctrl)
+ 	if (!ctrl)
+ 		return;
+ 	if (ctrl->read.order >= PAGE_SHIFT)
+-		munmap(ctrl->read.buffer, 1 << ctrl->read.order);
++		xengntshr_unshare(ctrl->gntshr, ctrl->read.buffer,
++				1 << (ctrl->read.order - PAGE_SHIFT));
+ 	if (ctrl->write.order >= PAGE_SHIFT)
+-		munmap(ctrl->write.buffer, 1 << ctrl->write.order);
++		xengntshr_unshare(ctrl->gntshr, ctrl->write.buffer,
++				1 << (ctrl->write.order - PAGE_SHIFT));
+ 	if (ctrl->ring) {
+ 		if (ctrl->is_server) {
+ 			ctrl->ring->srv_live = 0;
+-- 
+2.48.1
+
+######## 0603-x86-time-Don-t-use-EFI-s-GetTime-call-by-default.patch
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index a97d78484105..45f6baf6270b 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1245,20 +1245,25 @@ static void __get_cmos_time(struct rtc_time *rtc)
+         rtc->year += 100;
+ }
+ 
++/* EFI's GetTime() is frequently broken so don't use it by default. */
++#undef USE_EFI_GET_TIME
++
+ static unsigned long get_cmos_time(void)
+ {
+-    unsigned long res, flags;
++    unsigned long flags;
+     struct rtc_time rtc;
+     unsigned int seconds = 60;
+     static bool __read_mostly cmos_rtc_probe;
+     boolean_param("cmos-rtc-probe", cmos_rtc_probe);
+ 
++#ifdef USE_EFI_GET_TIME
+     if ( efi_enabled(EFI_RS) )
+     {
+-        res = efi_get_time();
++        unsigned long res = efi_get_time();
+         if ( res )
+             return res;
+     }
++#endif
+ 
+     if ( likely(!(acpi_gbl_FADT.boot_flags & ACPI_FADT_NO_CMOS_RTC)) )
+         cmos_rtc_probe = false;
+-- 
+2.48.1
+
+######## 0604-libxl-automatically-enable-gfx_passthru-if-IGD-is-as.patch
+diff --git a/docs/man/xl.cfg.5.pod.in b/docs/man/xl.cfg.5.pod.in
+index ac3f88fd5718..bce4b2979881 100644
+--- a/docs/man/xl.cfg.5.pod.in
++++ b/docs/man/xl.cfg.5.pod.in
+@@ -1247,6 +1247,9 @@ Intel Graphics Device.
+ 
+ =back
+ 
++By default, this option is enabled if Intel Graphics Device is assigned to the
++VM.
++
+ Note that some graphics cards (AMD/ATI cards, for example) do not
+ necessarily require the B<gfx_passthru> option, so you can use the normal Xen
+ PCI passthrough to assign the graphics card as a secondary graphics
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index 48c625992149..ac8d3c395163 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -71,6 +71,22 @@ void libxl__rdm_setdefault(libxl__gc *gc, libxl_domain_build_info *b_info)
+                             LIBXL_RDM_MEM_BOUNDARY_MEMKB_DEFAULT;
+ }
+ 
++static enum libxl_gfx_passthru_kind
++libxl__detect_gfx_passthru_kind(libxl__gc *gc,
++                                const libxl_domain_config *guest_config)
++{
++    const libxl_domain_build_info *b_info = &guest_config->b_info;
++
++    if (b_info->u.hvm.gfx_passthru_kind != LIBXL_GFX_PASSTHRU_KIND_DEFAULT)
++        return b_info->u.hvm.gfx_passthru_kind;
++
++    if (libxl__is_igd_vga_passthru(gc, guest_config)) {
++        return LIBXL_GFX_PASSTHRU_KIND_IGD;
++    }
++
++    return LIBXL_GFX_PASSTHRU_KIND_DEFAULT;
++}
++
+ int libxl__domain_build_info_setdefault(libxl__gc *gc,
+                                         libxl_domain_build_info *b_info)
+ {
+@@ -423,7 +439,8 @@ int libxl__domain_build_info_setdefault(libxl__gc *gc,
+ 
+         libxl_defbool_setdefault(&b_info->u.hvm.nographic, false);
+ 
+-        libxl_defbool_setdefault(&b_info->u.hvm.gfx_passthru, false);
++        libxl_defbool_setdefault(&b_info->u.hvm.gfx_passthru,
++                b_info->u.hvm.gfx_passthru_kind != LIBXL_GFX_PASSTHRU_KIND_DEFAULT);
+ 
+         libxl__rdm_setdefault(gc, b_info);
+         break;
+@@ -1265,6 +1282,14 @@ int libxl__domain_config_setdefault(libxl__gc *gc,
+             ? libxl__get_required_iommu_memory(d_config->b_info.max_memkb)
+             : 0;
+ 
++    if (d_config->b_info.type == LIBXL_DOMAIN_TYPE_HVM) {
++        if (d_config->b_info.u.hvm.gfx_passthru_kind == LIBXL_GFX_PASSTHRU_KIND_DEFAULT) {
++            /* this may also keep LIBXL_GFX_PASSTHRU_KIND_DEFAULT */
++            d_config->b_info.u.hvm.gfx_passthru_kind =
++                libxl__detect_gfx_passthru_kind(gc, d_config);
++        }
++    }
++
+     ret = libxl__domain_build_info_setdefault(gc, &d_config->b_info);
+     if (ret) {
+         LOGD(ERROR, domid, "Unable to set domain build info defaults");
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index ff8ddeec9a37..bcbaac8d8f1d 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -996,22 +996,6 @@ static char *dm_spice_options(libxl__gc *gc,
+     return opt;
+ }
+ 
+-static enum libxl_gfx_passthru_kind
+-libxl__detect_gfx_passthru_kind(libxl__gc *gc,
+-                                const libxl_domain_config *guest_config)
+-{
+-    const libxl_domain_build_info *b_info = &guest_config->b_info;
+-
+-    if (b_info->u.hvm.gfx_passthru_kind != LIBXL_GFX_PASSTHRU_KIND_DEFAULT)
+-        return b_info->u.hvm.gfx_passthru_kind;
+-
+-    if (libxl__is_igd_vga_passthru(gc, guest_config)) {
+-        return LIBXL_GFX_PASSTHRU_KIND_IGD;
+-    }
+-
+-    return LIBXL_GFX_PASSTHRU_KIND_DEFAULT;
+-}
+-
+ /* colo mode */
+ enum {
+     LIBXL__COLO_NONE = 0,
+@@ -1832,9 +1816,7 @@ static int libxl__build_device_model_args_new(libxl__gc *gc,
+         }
+ 
+         if (libxl_defbool_val(b_info->u.hvm.gfx_passthru)) {
+-            enum libxl_gfx_passthru_kind gfx_passthru_kind =
+-                            libxl__detect_gfx_passthru_kind(gc, guest_config);
+-            switch (gfx_passthru_kind) {
++            switch (b_info->u.hvm.gfx_passthru_kind) {
+             case LIBXL_GFX_PASSTHRU_KIND_IGD:
+                 machinearg = GCSPRINTF("%s,igd-passthru=on", machinearg);
+                 break;
+-- 
+2.48.1
+
+######## 0605-autoconf-fix-handling-absolute-PYTHON-path.patch
+diff --git a/m4/python_devel.m4 b/m4/python_devel.m4
+index bb60857b030a..c3b38052ae69 100644
+--- a/m4/python_devel.m4
++++ b/m4/python_devel.m4
+@@ -2,7 +2,11 @@ AC_DEFUN([AX_CHECK_PYTHON_DEVEL], [
+ ac_previous_cppflags=$CPPFLAGS
+ ac_previous_ldflags=$LDFLAGS
+ ac_previous_libs=$LIBS
+-AC_PATH_PROG([pyconfig], [$PYTHON-config], [no])
++AS_IF([echo "$PYTHON" | grep -q "^/"], [
++    pyconfig="$PYTHON-config"
++], [
++    AC_PATH_PROG([pyconfig], [$PYTHON-config], [no])
++])
+ AS_IF([test x"$pyconfig" = x"no"], [
+     dnl For those that don't have python-config
+     CPPFLAGS="$CFLAGS `$PYTHON -c 'import sysconfig; \
+diff --git a/tools/configure.ac b/tools/configure.ac
+index 0dd6d747abb5..de0620e00d67 100644
+--- a/tools/configure.ac
++++ b/tools/configure.ac
+@@ -382,7 +382,6 @@ AS_IF([test -z "$PYTHON"], [AC_CHECK_PROGS([PYTHON], [python3 python python2], e
+ AS_IF([test "$PYTHON" = "err"], [AC_MSG_ERROR([No python interpreter found])])
+ AS_IF([echo "$PYTHON" | grep -q "^/"], [], [AC_PATH_PROG([PYTHON], [$PYTHON])])
+ PYTHONPATH=$PYTHON
+-PYTHON=`basename $PYTHONPATH`
+ 
+ AX_PATH_PROG_OR_FAIL([PYTHONPATH], [$PYTHON])
+ AX_CHECK_PYTHON_VERSION([2], [7])
+-- 
+2.48.1
+
+######## 0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+index 4faa5fa3bd11..36938b16b658 100644
+--- a/tools/libs/light/libxl_device.c
++++ b/tools/libs/light/libxl_device.c
+@@ -75,6 +75,25 @@ char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device)
+                      device->devid);
+ }
+ 
++const char *libxl__live_device_backend_path(libxl__gc *gc, libxl__device *device)
++{
++    const char *libxl_dom_path = libxl__device_libxl_path(gc, device);
++    const char *be_path;
++    int rc;
++
++    rc = libxl__xs_read_checked(gc, XBT_NULL,
++                                GCSPRINTF("%s/backend", libxl_dom_path),
++                                &be_path);
++    if (rc)
++        /* read failure */
++        return NULL;
++    if (be_path)
++        return be_path;
++
++    /* fallback to constructing the path */
++    return libxl__device_backend_path(gc, device);
++}
++
+ char *libxl__domain_device_libxl_path(libxl__gc *gc,  uint32_t domid, uint32_t devid,
+                                       libxl__device_kind device_kind)
+ {
+@@ -1017,7 +1036,7 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+ {
+     STATE_AO_GC(aodev->ao);
+     xs_transaction_t t = 0;
+-    char *be_path = libxl__device_backend_path(gc, aodev->dev);
++    const char *be_path = libxl__live_device_backend_path(gc, aodev->dev);
+     char *state_path = GCSPRINTF("%s/state", be_path);
+     char *online_path = GCSPRINTF("%s/online", be_path);
+     const char *state;
+@@ -1025,6 +1044,17 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+     uint32_t my_domid, domid = aodev->dev->domid;
+     int rc = 0;
+ 
++    if (!aodev->dev->backend_domid) {
++        /*
++         * Deduce backend_domid if not given explicitly (left as 0), but don't
++         * override explicit non-zero value, to work also in the backend domain
++         * (not a toolstack domain).
++         */
++        rc = libxl__backendpath_parse_domid(gc, be_path,
++                                            &aodev->dev->backend_domid);
++        if (rc) goto out;
++    }
++
+     libxl_dominfo_init(&info);
+ 
+     rc = libxl__get_domid(gc, &my_domid);
+diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+index 96d14f5746e1..b8646ddad364 100644
+--- a/tools/libs/light/libxl_internal.h
++++ b/tools/libs/light/libxl_internal.h
+@@ -1525,6 +1525,7 @@ _hidden char *libxl__domain_device_backend_path(libxl__gc *gc, uint32_t backend_
+ _hidden char *libxl__device_libxl_path(libxl__gc *gc, libxl__device *device);
+ _hidden char *libxl__domain_device_libxl_path(libxl__gc *gc, uint32_t domid, uint32_t devid,
+                                               libxl__device_kind device_kind);
++_hidden const char *libxl__live_device_backend_path(libxl__gc *gc, libxl__device *device);
+ _hidden int libxl__parse_backend_path(libxl__gc *gc, const char *path,
+                                       libxl__device *dev);
+ _hidden int libxl__console_tty_path(libxl__gc *gc, uint32_t domid, int cons_num,
+-- 
+2.48.1
+
+######## 0607-libxl-add-pcidevs-to-stubdomain-earlier.patch
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index bcbaac8d8f1d..160d4e065d08 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -2232,6 +2232,9 @@ static void spawn_stubdom_pvqemu_cb(libxl__egc *egc,
+                                 libxl__dm_spawn_state *stubdom_dmss,
+                                 int rc);
+ 
++static void spawn_stub_pcis_dm(libxl__egc *egc,
++                               libxl__multidev *multidev, int ret);
++
+ static void spawn_stub_launch_dm(libxl__egc *egc,
+                                  libxl__multidev *aodevs, int ret);
+ 
+@@ -2447,7 +2450,7 @@ retry_transaction:
+             goto retry_transaction;
+ 
+     libxl__multidev_begin(ao, &sdss->multidev);
+-    sdss->multidev.callback = spawn_stub_launch_dm;
++    sdss->multidev.callback = spawn_stub_pcis_dm;
+     libxl__add_disks(egc, ao, dm_domid, dm_config, &sdss->multidev);
+     libxl__multidev_prepared(egc, &sdss->multidev, 0);
+ 
+@@ -2458,6 +2461,33 @@ out:
+     spawn_stubdom_pvqemu_cb(egc, &sdss->pvqemu, ret);
+ }
+ 
++static void spawn_stub_pcis_dm(libxl__egc *egc,
++                               libxl__multidev *multidev, int ret)
++{
++    libxl__stub_dm_spawn_state *sdss = CONTAINER_OF(multidev, *sdss, multidev);
++    STATE_AO_GC(sdss->dm.spawn.ao);
++
++    /* convenience aliases */
++    libxl_domain_config *const guest_config = sdss->dm.guest_config;
++    const int guest_domid = sdss->dm.guest_domid;
++    uint32_t dm_domid = sdss->pvqemu.guest_domid;
++
++    if (ret) {
++        LOGD(ERROR, guest_domid, "error connecting disk devices");
++        goto out;
++    }
++
++    libxl__multidev_begin(ao, &sdss->multidev);
++    sdss->multidev.callback = spawn_stub_launch_dm;
++    libxl__add_pcis(egc, ao, dm_domid, guest_config, &sdss->multidev);
++    libxl__multidev_prepared(egc, &sdss->multidev, 0);
++    return;
++
++out:
++    assert(ret);
++    spawn_stubdom_pvqemu_cb(egc, &sdss->pvqemu, ret);
++}
++
+ static void spawn_stub_launch_dm(libxl__egc *egc,
+                                  libxl__multidev *multidev, int ret)
+ {
+@@ -2477,7 +2507,7 @@ static void spawn_stub_launch_dm(libxl__egc *egc,
+     int need_qemu;
+ 
+     if (ret) {
+-        LOGD(ERROR, guest_domid, "error connecting disk devices");
++        LOGD(ERROR, guest_domid, "error connecting pci devices");
+         goto out;
+      }
+ 
+diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+index b8646ddad364..e784ef39f2dd 100644
+--- a/tools/libs/light/libxl_internal.h
++++ b/tools/libs/light/libxl_internal.h
+@@ -1731,6 +1731,9 @@ _hidden int libxl__device_pci_setdefault(libxl__gc *gc, uint32_t domid,
+                                          libxl_device_pci *pci, bool hotplug);
+ _hidden bool libxl__is_igd_vga_passthru(libxl__gc *gc,
+                                         const libxl_domain_config *d_config);
++_hidden void libxl__add_pcis(libxl__egc *egc, libxl__ao *ao, uint32_t domid,
++                             libxl_domain_config *d_config,
++                             libxl__multidev *multidev);
+ 
+ /* from libxl_dtdev */
+ 
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 38bffed56238..bf4acb46d6e8 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1434,10 +1434,6 @@ static void pci_add_dm_done(libxl__egc *egc,
+ 
+     if (rc) goto out;
+ 
+-    /* stubdomain is always running by now, even at create time */
+-    if (isstubdom)
+-        starting = false;
+-
+     sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/resource", pci->domain,
+                            pci->bus, pci->dev, pci->func);
+     f = fopen(sysfs_path, "r");
+@@ -1670,6 +1666,13 @@ void libxl__device_pci_add(libxl__egc *egc, uint32_t domid,
+     rc = libxl__device_pci_setdefault(gc, domid, pci, !starting);
+     if (rc) goto out;
+ 
++    stubdomid = libxl_get_stubdom_id(ctx, domid);
++    if (stubdomid != 0 && starting) {
++        /* Initial work already done when attaching to the stubdom */
++        device_pci_add_stubdom_done(egc, pas, 0); /* must be last */
++        return;
++    }
++
+     if (pci->seize && !pciback_dev_is_assigned(gc, pci)) {
+         rc = libxl__device_pci_assignable_add(gc, pci, 1);
+         if ( rc )
+@@ -1688,8 +1691,7 @@ void libxl__device_pci_add(libxl__egc *egc, uint32_t domid,
+ 
+     libxl__device_pci_reset(gc, pci->domain, pci->bus, pci->dev, pci->func);
+ 
+-    stubdomid = libxl_get_stubdom_id(ctx, domid);
+-    if (stubdomid != 0) {
++    if (stubdomid != 0 && !starting) {
+         pas->callback = device_pci_add_stubdom_wait;
+ 
+         do_pci_add(egc, stubdomid, pas); /* must be last */
+@@ -1831,9 +1833,9 @@ typedef struct {
+ 
+ static void add_pcis_done(libxl__egc *, libxl__multidev *, int rc);
+ 
+-static void libxl__add_pcis(libxl__egc *egc, libxl__ao *ao, uint32_t domid,
+-                            libxl_domain_config *d_config,
+-                            libxl__multidev *multidev)
++void libxl__add_pcis(libxl__egc *egc, libxl__ao *ao, uint32_t domid,
++                     libxl_domain_config *d_config,
++                     libxl__multidev *multidev)
+ {
+     AO_GC;
+     add_pcis_state *apds;
+-- 
+2.48.1
+
+######## 0609-vchan-socket-proxy-add-reconnect-marker-support.patch
+diff --git a/tools/vchan/vchan-socket-proxy.c b/tools/vchan/vchan-socket-proxy.c
+index 9c4c336b03bb..250ee137d0a5 100644
+--- a/tools/vchan/vchan-socket-proxy.c
++++ b/tools/vchan/vchan-socket-proxy.c
+@@ -31,6 +31,7 @@
+  * One client is served at a time, clients needs to coordinate this themselves.
+  */
+ 
++#define _GNU_SOURCE
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -54,6 +55,9 @@ static void usage(char** argv)
+         "\t-m, --mode=client|server - vchan connection mode (client by default)\n"
+         "\t-s, --state-path=path - xenstore path where write \"running\" to \n"
+         "\t                        at startup\n"
++        "\t-r, --reconnect-marker=value - send(client)/expect(server) a\n"
++        "\t                single-byte marker to detect quick reconnects and\n"
++        "\t                force reconnecting UNIX socket\n"
+         "\t-v, --verbose - verbose logging\n"
+         "\n"
+         "client: client of a vchan connection, fourth parameter can be:\n"
+@@ -61,7 +65,7 @@ static void usage(char** argv)
+         "\t             whenever new connection is accepted;\n"
+         "\t             handle multiple _subsequent_ connections, until terminated\n"
+         "\n"
+-        "\tfile-no:     except open FD of a socket in listen mode;\n"
++        "\tfile-no:     expect open FD of a socket in listen mode;\n"
+         "\t             otherwise similar to socket-path\n"
+         "\n"
+         "\t-:           open vchan connection immediately and pass the data\n"
+@@ -88,6 +92,7 @@ char outbuf[BUFSIZE];
+ int insiz = 0;
+ int outsiz = 0;
+ int verbose = 0;
++int reconnect_marker_value = -1;
+ 
+ struct vchan_proxy_state {
+     struct libxenvchan *ctrl;
+@@ -291,6 +296,7 @@ int data_loop(struct vchan_proxy_state *state)
+     int ret;
+     int libxenvchan_fd;
+     int max_fd;
++    bool just_connected = true;
+ 
+     libxenvchan_fd = libxenvchan_fd_for_select(state->ctrl);
+     for (;;) {
+@@ -368,8 +374,33 @@ int data_loop(struct vchan_proxy_state *state)
+                 exit(1);
+             if (verbose)
+                 fprintf(stderr, "from-vchan: %.*s\n", ret, outbuf + outsiz);
++            if (reconnect_marker_value != -1) {
++                char *reconnect_found =
++                    memrchr(outbuf + outsiz, reconnect_marker_value, ret);
++                if (just_connected && reconnect_found == outbuf + outsiz) {
++                    /* skip reconnect marker at the very first byte of the data
++                     * stream */
++                    memmove(outbuf + outsiz, outbuf + outsiz + 1, ret - 1);
++                    ret -= 1;
++                } else if (reconnect_found) {
++                    size_t newsiz = outbuf + outsiz + ret - reconnect_found - 1;
++                    if (verbose)
++                        fprintf(stderr, "reconnect marker found\n");
++                    /* discard everything before and including the reconnect
++                     * marker */
++                    memmove(outbuf, reconnect_found + 1, newsiz);
++                    outsiz = newsiz;
++                    /* then handle it as the client had just disconnected */
++                    close(state->output_fd);
++                    state->output_fd = -1;
++                    close(state->input_fd);
++                    state->input_fd = -1;
++                    return 0;
++                }
++            }
+             outsiz += ret;
+             socket_wr(state->output_fd);
++            just_connected = false;
+         }
+     }
+     return 0;
+@@ -385,6 +416,7 @@ static struct option options[] = {
+     { "mode",       required_argument, NULL, 'm' },
+     { "verbose",          no_argument, NULL, 'v' },
+     { "state-path", required_argument, NULL, 's' },
++    { "reconnect-marker", required_argument, NULL, 'r' },
+     { }
+ };
+ 
+@@ -421,6 +453,14 @@ int main(int argc, char **argv)
+             case 's':
+                 state_path = optarg;
+                 break;
++            case 'r':
++                reconnect_marker_value = atoi(optarg);
++                if (reconnect_marker_value < 0 || reconnect_marker_value > 255) {
++                    fprintf(stderr, "invalid argument for --reconnect-marker, "
++                                    "must be a number between 0 and 255\n");
++                    usage(argv);
++                }
++                break;
+             case '?':
+                 usage(argv);
+         }
+@@ -509,6 +549,15 @@ int main(int argc, char **argv)
+                 ret = 1;
+                 break;
+             }
++            if (reconnect_marker_value != -1) {
++                const char marker_buf[] = { reconnect_marker_value };
++
++                if (libxenvchan_write(state.ctrl, marker_buf, sizeof(marker_buf))
++                        != sizeof(marker_buf)) {
++                    fprintf(stderr, "failed to send reconnect marker\n");
++                    break;
++                }
++            }
+             if (data_loop(&state) != 0)
+                 break;
+             /* don't reconnect if output was stdout */
+-- 
+2.48.1
+
+######## 0610-tools-libxl-enable-in-band-reconnect-marker-for-stub.patch
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index 160d4e065d08..d3df66786c45 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -2646,10 +2646,11 @@ static void spawn_qmp_proxy(libxl__egc *egc,
+     sdss->qmp_proxy_spawn.failure_cb = qmp_proxy_startup_failed;
+     sdss->qmp_proxy_spawn.detached_cb = qmp_proxy_detached;
+ 
+-    const int arraysize = 6;
++    const int arraysize = 7;
+     GCNEW_ARRAY(args, arraysize);
+     args[nr++] = STUBDOM_QMP_PROXY_PATH;
+     args[nr++] = GCSPRINTF("--state-path=%s", sdss->qmp_proxy_spawn.xspath);
++    args[nr++] = "--reconnect-marker=1";
+     args[nr++] = GCSPRINTF("%u", dm_domid);
+     args[nr++] = GCSPRINTF("%s/device-model/%u/qmp-vchan", dom_path, guest_domid);
+     args[nr++] = (char*)libxl__qemu_qmp_path(gc, guest_domid);
+-- 
+2.48.1
+
+######## 0611-libxl-Add-a-utility-function-for-domain-resume.patch
+diff --git a/tools/libs/light/libxl_dom_suspend.c b/tools/libs/light/libxl_dom_suspend.c
+index 6091a5f3f695..ce501a932643 100644
+--- a/tools/libs/light/libxl_dom_suspend.c
++++ b/tools/libs/light/libxl_dom_suspend.c
+@@ -446,6 +446,22 @@ int libxl__domain_resume_device_model_deprecated(libxl__gc *gc, uint32_t domid)
+     return 0;
+ }
+ 
++/* Just resumes the domain.  The device model must have been resumed already. */
++static int domain_resume_raw(libxl__gc *gc, uint32_t domid, int suspend_cancel)
++{
++    if (xc_domain_resume(CTX->xch, domid, suspend_cancel)) {
++        LOGED(ERROR, domid, "xc_domain_resume failed");
++        return ERROR_FAIL;
++    }
++
++    if (!xs_resume_domain(CTX->xsh, domid)) {
++        LOGED(ERROR, domid, "xs_resume_domain failed");
++        return ERROR_FAIL;
++    }
++
++    return 0;
++}
++
+ int libxl__domain_resume_deprecated(libxl__gc *gc, uint32_t domid, int suspend_cancel)
+ {
+     int rc = 0;
+@@ -464,16 +480,7 @@ int libxl__domain_resume_deprecated(libxl__gc *gc, uint32_t domid, int suspend_c
+         }
+     }
+ 
+-    if (xc_domain_resume(CTX->xch, domid, suspend_cancel)) {
+-        LOGED(ERROR, domid, "xc_domain_resume failed");
+-        rc = ERROR_FAIL;
+-        goto out;
+-    }
+-
+-    if (!xs_resume_domain(CTX->xsh, domid)) {
+-        LOGED(ERROR, domid, "xs_resume_domain failed");
+-        rc = ERROR_FAIL;
+-    }
++    rc = domain_resume_raw(gc, domid, suspend_cancel);
+ out:
+     return rc;
+ }
+@@ -655,19 +662,9 @@ static void domain_resume_done(libxl__egc *egc,
+     /* Convenience aliases */
+     libxl_domid domid = dmrs->domid;
+ 
+-    if (rc) goto out;
+-
+-    if (xc_domain_resume(CTX->xch, domid, dmrs->suspend_cancel)) {
+-        LOGED(ERROR, domid, "xc_domain_resume failed");
+-        rc = ERROR_FAIL;
+-        goto out;
+-    }
++    if (!rc)
++        rc = domain_resume_raw(gc, domid, dmrs->suspend_cancel);
+ 
+-    if (!xs_resume_domain(CTX->xsh, domid)) {
+-        LOGED(ERROR, domid, "xs_resume_domain failed");
+-        rc = ERROR_FAIL;
+-    }
+-out:
+     dmrs->callback(egc, dmrs, rc);
+ }
+ 
+-- 
+2.48.1
+
+######## 0612-libxl-Properly-suspend-stubdomains.patch
+diff --git a/tools/libs/light/libxl_dom_suspend.c b/tools/libs/light/libxl_dom_suspend.c
+index ce501a932643..1c7ceee60dbf 100644
+--- a/tools/libs/light/libxl_dom_suspend.c
++++ b/tools/libs/light/libxl_dom_suspend.c
+@@ -19,9 +19,9 @@
+ 
+ /*====================== Domain suspend =======================*/
+ 
+-int libxl__domain_suspend_init(libxl__egc *egc,
+-                               libxl__domain_suspend_state *dsps,
+-                               libxl_domain_type type)
++static int libxl__domain_suspend_init_inner(libxl__egc *egc,
++                                            libxl__domain_suspend_state *dsps,
++                                            libxl_domain_type type)
+ {
+     STATE_AO_GC(dsps->ao);
+     int rc = ERROR_FAIL;
+@@ -35,6 +35,7 @@ int libxl__domain_suspend_init(libxl__egc *egc,
+     libxl__ev_xswatch_init(&dsps->guest_watch);
+     libxl__ev_time_init(&dsps->guest_timeout);
+     libxl__ev_qmp_init(&dsps->qmp);
++    dsps->dm_dsps = dsps->parent_dsps = NULL;
+ 
+     if (type == LIBXL_DOMAIN_TYPE_INVALID) goto out;
+     dsps->type = type;
+@@ -67,18 +68,95 @@ out:
+     return rc;
+ }
+ 
++static void domain_suspend_device_model_domain_callback(libxl__egc *egc,
++                                       libxl__domain_suspend_state *dsps,
++                                       int rc);
++
++int libxl__domain_suspend_init(libxl__egc *egc,
++                               libxl__domain_suspend_state *dsps,
++                               libxl_domain_type type)
++{
++    STATE_AO_GC(dsps->ao);
++    uint32_t const domid = dsps->domid;
++    int rc = libxl__domain_suspend_init_inner(egc, dsps, type);
++
++    LOGD(DEBUG, domid, "Initialized suspend state");
++    if (type != LIBXL_DOMAIN_TYPE_HVM ||
++        !libxl__stubdomain_is_linux_running(gc, domid))
++        return rc;
++
++    LOGD(DEBUG, domid, "Need to suspend stubdomain too");
++    /* need to suspend the stubdomain too */
++    uint32_t const dm_domid = libxl_get_stubdom_id(CTX, domid);
++    if (rc == 0 && dm_domid != 0) {
++        libxl__domain_suspend_state *dm_dsps;
++
++        GCNEW(dm_dsps);
++        dm_dsps->domid = dm_domid;
++        dm_dsps->ao = dsps->ao;
++
++        dm_dsps->type = libxl__domain_type(gc, dm_domid);
++        if (dm_dsps->type == LIBXL_DOMAIN_TYPE_PV ||
++            dm_dsps->type == LIBXL_DOMAIN_TYPE_PVH) {
++            rc = libxl__domain_suspend_init_inner(egc, dm_dsps, dm_dsps->type);
++        } else {
++            LOGD(ERROR, domid, "Stubdomain %" PRIu32 " detected as neither PV "
++                               "nor PVH (got %d), cannot suspend", dm_domid, dm_dsps->type);
++            rc = ERROR_FAIL;
++        }
++        if (rc)
++            libxl__domain_suspend_dispose(gc, dsps);
++        else {
++            dm_dsps->callback_common_done = domain_suspend_device_model_domain_callback;
++            dsps->dm_dsps = dm_dsps;
++            dm_dsps->parent_dsps = dsps;
++        }
++    }
++    return rc;
++}
++
+ void libxl__domain_suspend_dispose(libxl__gc *gc,
+                                    libxl__domain_suspend_state  *dsps)
+ {
+-    libxl__xswait_stop(gc, &dsps->pvcontrol);
+-    libxl__ev_evtchn_cancel(gc, &dsps->guest_evtchn);
+-    libxl__ev_xswatch_deregister(gc, &dsps->guest_watch);
+-    libxl__ev_time_deregister(gc, &dsps->guest_timeout);
+-    libxl__ev_qmp_dispose(gc, &dsps->qmp);
++    for (;;) {
++        libxl__xswait_stop(gc, &dsps->pvcontrol);
++        libxl__ev_evtchn_cancel(gc, &dsps->guest_evtchn);
++        libxl__ev_xswatch_deregister(gc, &dsps->guest_watch);
++        libxl__ev_time_deregister(gc, &dsps->guest_timeout);
++        libxl__ev_qmp_dispose(gc, &dsps->qmp);
++        if (dsps->dm_dsps == NULL)
++            break;
++        assert(dsps->parent_dsps == NULL);
++        assert(dsps->dm_dsps->parent_dsps == dsps);
++        dsps = dsps->dm_dsps;
++        assert(dsps->dm_dsps == NULL);
++    }
+ }
+ 
+ /*----- callbacks, called by xc_domain_save -----*/
+ 
++static void domain_suspend_device_model_domain_callback(libxl__egc *egc,
++                                       libxl__domain_suspend_state *dm_dsps,
++                                       int rc)
++{
++    STATE_AO_GC(dm_dsps->ao);
++    libxl__domain_suspend_state *dsps = dm_dsps->parent_dsps;
++    assert(dm_dsps->dm_dsps == NULL);
++    assert(dsps);
++    assert(dsps->dm_dsps == dm_dsps);
++    if (rc) {
++        LOGD(ERROR, dsps->domid,
++             "failed to suspend device model (stubdom id %d), rc=%d", dm_dsps->domid, rc);
++    } else {
++        LOGD(DEBUG, dsps->domid,
++             "Successfully suspended stubdomain (stubdom id %d)", dm_dsps->domid);
++    }
++    dsps->callback_device_model_done(egc, dsps, rc); /* must be last */
++}
++
++static void domain_suspend_callback_common(libxl__egc *egc,
++                                           libxl__domain_suspend_state *dsps);
++
+ void libxl__domain_suspend_device_model(libxl__egc *egc,
+                                        libxl__domain_suspend_state *dsps)
+ {
+@@ -86,6 +164,7 @@ void libxl__domain_suspend_device_model(libxl__egc *egc,
+     int rc = 0;
+     uint32_t const domid = dsps->domid;
+     const char *const filename = dsps->dm_savefile;
++    libxl__domain_suspend_state *dm_dsps = dsps->dm_dsps;
+ 
+     switch (libxl__device_model_version_running(gc, domid)) {
+     case LIBXL_DEVICE_MODEL_VERSION_QEMU_XEN_TRADITIONAL: {
+@@ -95,15 +174,24 @@ void libxl__domain_suspend_device_model(libxl__egc *egc,
+         break;
+     }
+     case LIBXL_DEVICE_MODEL_VERSION_QEMU_XEN:
+-        /* calls dsps->callback_device_model_done when done */
+-        libxl__qmp_suspend_save(egc, dsps); /* must be last */
++        if (dm_dsps) {
++            assert(dm_dsps->type == LIBXL_DOMAIN_TYPE_PVH ||
++                   dm_dsps->type == LIBXL_DOMAIN_TYPE_PV);
++            LOGD(DEBUG, domid, "Suspending stubdomain (domid %" PRIu32 ")",
++                 dm_dsps->domid);
++            /* calls dm_dsps->callback_common_done when done */
++            domain_suspend_callback_common(egc, dm_dsps); /* must be last */
++        } else {
++            LOGD(DEBUG, domid, "Stubdomain not in use");
++            /* calls dsps->callback_device_model_done when done */
++            libxl__qmp_suspend_save(egc, dsps); /* must be last */
++        }
+         return;
+     default:
+         rc = ERROR_INVAL;
+-        goto out;
++        break;
+     }
+ 
+-out:
+     if (rc)
+         LOGD(ERROR, dsps->domid,
+              "failed to suspend device model, rc=%d", rc);
+@@ -130,8 +218,6 @@ static void domain_suspend_common_done(libxl__egc *egc,
+                                        libxl__domain_suspend_state *dsps,
+                                        int rc);
+ 
+-static void domain_suspend_callback_common(libxl__egc *egc,
+-                                           libxl__domain_suspend_state *dsps);
+ static void domain_suspend_callback_common_done(libxl__egc *egc,
+                                 libxl__domain_suspend_state *dsps, int rc);
+ 
+@@ -308,6 +394,7 @@ static void domain_suspend_common_wait_guest(libxl__egc *egc,
+                                      suspend_common_wait_guest_timeout,
+                                      60*1000);
+     if (rc) goto err;
++
+     return;
+ 
+  err:
+@@ -514,6 +601,7 @@ void libxl__dm_resume(libxl__egc *egc,
+ {
+     STATE_AO_GC(dmrs->ao);
+     int rc = 0;
++    uint32_t dm_domid = libxl_get_stubdom_id(CTX, dmrs->domid);
+ 
+     /* Convenience aliases */
+     libxl_domid domid = dmrs->domid;
+@@ -529,7 +617,6 @@ void libxl__dm_resume(libxl__egc *egc,
+ 
+     switch (libxl__device_model_version_running(gc, domid)) {
+     case LIBXL_DEVICE_MODEL_VERSION_QEMU_XEN_TRADITIONAL: {
+-        uint32_t dm_domid = libxl_get_stubdom_id(CTX, domid);
+         const char *path, *state;
+ 
+         path = DEVICE_MODEL_XS_PATH(gc, dm_domid, domid, "/state");
+@@ -549,14 +636,57 @@ void libxl__dm_resume(libxl__egc *egc,
+         if (rc) goto out;
+         break;
+     }
+-    case LIBXL_DEVICE_MODEL_VERSION_QEMU_XEN:
+-        qmp->ao = dmrs->ao;
+-        qmp->domid = domid;
+-        qmp->callback = dm_resume_qmp_done;
+-        qmp->payload_fd = -1;
+-        rc = libxl__ev_qmp_send(egc, qmp, "cont", NULL);
+-        if (rc) goto out;
+-        break;
++    case LIBXL_DEVICE_MODEL_VERSION_QEMU_XEN: {
++        xc_domaininfo_t dm_info;
++
++        if (dm_domid == 0 /* || !libxl__stubdomain_is_linux_running() */) {
++            LOGD(DEBUG, domid, "Resuming dom0 device model using QMP");
++            qmp->ao = dmrs->ao;
++            qmp->domid = domid;
++            qmp->callback = dm_resume_qmp_done;
++            qmp->payload_fd = -1;
++            rc = libxl__ev_qmp_send(egc, qmp, "cont", NULL);
++            if (rc) goto out;
++            return;
++        }
++
++        LOGD(DEBUG, domid, "Resuming modern stubdomain: ID %" PRIu32, dm_domid);
++
++        rc = xc_domain_getinfo_single(CTX->xch, dm_domid, &dm_info);
++        if (rc < 0) {
++            LOGED(ERROR, dm_domid, "guest we were resuming has been destroyed");
++            goto out;
++        }
++
++        if ((dm_info.flags & XEN_DOMINF_paused)) {
++            rc = xc_domain_unpause(CTX->xch, dm_domid);
++            if (rc < 0) {
++                LOGED(ERROR, domid,
++                      "xc_domain_unpause failed for stubdomain %" PRIu32,
++                      dm_domid);
++                goto out;
++            }
++            LOGD(DEBUG, domid,
++                 "xc_domain_unpause succeeded for stubdomain %" PRIu32,
++                 dm_domid);
++        }
++
++        if ((dm_info.flags & XEN_DOMINF_shutdown)) {
++            int shutdown_reason =
++                (dm_info.flags >> XEN_DOMINF_shutdownshift)
++                & XEN_DOMINF_shutdownmask;
++            if (shutdown_reason != SHUTDOWN_suspend) {
++                LOGD(ERROR, domid, "stubdomain %d being resumed shut down"
++                     " with unexpected reason code %d",
++                     dm_domid, shutdown_reason);
++                rc = ERROR_FAIL;
++                goto out;
++            }
++
++            rc = domain_resume_raw(gc, dm_domid, dmrs->suspend_cancel);
++        }
++        goto out;
++    }
+     default:
+         rc = ERROR_INVAL;
+         goto out;
+diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+index e784ef39f2dd..3a1841b2ed90 100644
+--- a/tools/libs/light/libxl_internal.h
++++ b/tools/libs/light/libxl_internal.h
+@@ -3629,6 +3629,7 @@ struct libxl__domain_suspend_state {
+                               struct libxl__domain_suspend_state*, int rc);
+     void (*callback_common_done)(libxl__egc*,
+                                  struct libxl__domain_suspend_state*, int ok);
++    struct libxl__domain_suspend_state *dm_dsps, *parent_dsps;
+ };
+ int libxl__domain_suspend_init(libxl__egc *egc,
+                                libxl__domain_suspend_state *dsps,
+-- 
+2.48.1
+
+######## 0613-libxl-Fix-race-condition-in-domain-suspension.patch
+diff --git a/tools/libs/light/libxl_dom_suspend.c b/tools/libs/light/libxl_dom_suspend.c
+index 1c7ceee60dbf..1ee3e5d88af8 100644
+--- a/tools/libs/light/libxl_dom_suspend.c
++++ b/tools/libs/light/libxl_dom_suspend.c
+@@ -209,7 +209,8 @@ static void domain_suspend_common_wait_guest_evtchn(libxl__egc *egc,
+         libxl__ev_evtchn *evev);
+ static void suspend_common_wait_guest_watch(libxl__egc *egc,
+       libxl__ev_xswatch *xsw, const char *watch_path, const char *event_path);
+-static void suspend_common_wait_guest_check(libxl__egc *egc,
++/* Returns true if a callback was called, false otherwise */
++static bool suspend_common_wait_guest_check(libxl__egc *egc,
+         libxl__domain_suspend_state *dsps);
+ static void suspend_common_wait_guest_timeout(libxl__egc *egc,
+       libxl__ev_time *ev, const struct timeval *requested_abs, int rc);
+@@ -408,7 +409,7 @@ static void suspend_common_wait_guest_watch(libxl__egc *egc,
+     suspend_common_wait_guest_check(egc, dsps);
+ }
+ 
+-static void suspend_common_wait_guest_check(libxl__egc *egc,
++static bool suspend_common_wait_guest_check(libxl__egc *egc,
+         libxl__domain_suspend_state *dsps)
+ {
+     STATE_AO_GC(dsps->ao);
+@@ -427,7 +428,7 @@ static void suspend_common_wait_guest_check(libxl__egc *egc,
+ 
+     if (!(info.flags & XEN_DOMINF_shutdown))
+         /* keep waiting */
+-        return;
++        return false;
+ 
+     shutdown_reason = (info.flags >> XEN_DOMINF_shutdownshift)
+         & XEN_DOMINF_shutdownmask;
+@@ -438,11 +439,15 @@ static void suspend_common_wait_guest_check(libxl__egc *egc,
+     }
+ 
+     LOGD(DEBUG, domid, "guest has suspended");
++    dsps->guest_responded = 1;
++    libxl__xswait_stop(gc, &dsps->pvcontrol);
+     domain_suspend_common_guest_suspended(egc, dsps);
+-    return;
++    return true;
+ 
+  err:
++    libxl__xswait_stop(gc, &dsps->pvcontrol);
+     domain_suspend_common_done(egc, dsps, ERROR_FAIL);
++    return true;
+ }
+ 
+ static void suspend_common_wait_guest_timeout(libxl__egc *egc,
+@@ -450,6 +455,8 @@ static void suspend_common_wait_guest_timeout(libxl__egc *egc,
+ {
+     libxl__domain_suspend_state *dsps = CONTAINER_OF(ev, *dsps, guest_timeout);
+     STATE_AO_GC(dsps->ao);
++    if (suspend_common_wait_guest_check(egc, dsps))
++        return;
+     if (rc == ERROR_TIMEDOUT) {
+         LOGD(ERROR, dsps->domid, "guest did not suspend, timed out");
+         rc = ERROR_GUEST_TIMEDOUT;
+-- 
+2.48.1
+
+######## 0614-libxl-Add-additional-domain-suspend-resume-logs.patch
+diff --git a/tools/libs/light/libxl_dom_suspend.c b/tools/libs/light/libxl_dom_suspend.c
+index 1ee3e5d88af8..3d53a8f7b460 100644
+--- a/tools/libs/light/libxl_dom_suspend.c
++++ b/tools/libs/light/libxl_dom_suspend.c
+@@ -321,9 +321,11 @@ static void domain_suspend_common_pvcontrol_suspending(libxl__egc *egc,
+     STATE_AO_GC(dsps->ao);
+     xs_transaction_t t = 0;
+ 
+-    if (!rc && !domain_suspend_pvcontrol_acked(state))
++    if (!rc && !domain_suspend_pvcontrol_acked(state)) {
+         /* keep waiting */
++        LOGD(DEBUG, dsps->domid, "PV control callback without ack");
+         return;
++    }
+ 
+     libxl__xswait_stop(gc, &dsps->pvcontrol);
+ 
+@@ -405,7 +407,10 @@ static void domain_suspend_common_wait_guest(libxl__egc *egc,
+ static void suspend_common_wait_guest_watch(libxl__egc *egc,
+       libxl__ev_xswatch *xsw, const char *watch_path, const char *event_path)
+ {
++    EGC_GC;
+     libxl__domain_suspend_state *dsps = CONTAINER_OF(xsw, *dsps, guest_watch);
++
++    LOGD(DEBUG, dsps->domid, "@releaseDomain watch fired, checking guest status");
+     suspend_common_wait_guest_check(egc, dsps);
+ }
+ 
+@@ -426,9 +431,11 @@ static bool suspend_common_wait_guest_check(libxl__egc *egc,
+         goto err;
+     }
+ 
+-    if (!(info.flags & XEN_DOMINF_shutdown))
++    if (!(info.flags & XEN_DOMINF_shutdown)) {
++        LOGD(DEBUG, domid, "guest we were suspending has not shut down yet");
+         /* keep waiting */
+         return false;
++    }
+ 
+     shutdown_reason = (info.flags >> XEN_DOMINF_shutdownshift)
+         & XEN_DOMINF_shutdownmask;
+@@ -455,11 +462,14 @@ static void suspend_common_wait_guest_timeout(libxl__egc *egc,
+ {
+     libxl__domain_suspend_state *dsps = CONTAINER_OF(ev, *dsps, guest_timeout);
+     STATE_AO_GC(dsps->ao);
++    LOGD(DEBUG, dsps->domid, "Timeout callback triggered");
+     if (suspend_common_wait_guest_check(egc, dsps))
+         return;
+     if (rc == ERROR_TIMEDOUT) {
+         LOGD(ERROR, dsps->domid, "guest did not suspend, timed out");
+         rc = ERROR_GUEST_TIMEDOUT;
++    } else {
++        LOGD(ERROR, dsps->domid, "error in timeout handler (code %d)", rc);
+     }
+     domain_suspend_common_done(egc, dsps, rc);
+ }
+@@ -614,6 +624,8 @@ void libxl__dm_resume(libxl__egc *egc,
+     libxl_domid domid = dmrs->domid;
+     libxl__ev_qmp *qmp = &dmrs->qmp;
+ 
++    LOGD(DEBUG, domid, "Resuming device model");
++
+     dm_resume_init(dmrs);
+ 
+     rc = libxl__ev_time_register_rel(dmrs->ao,
+@@ -626,6 +638,7 @@ void libxl__dm_resume(libxl__egc *egc,
+     case LIBXL_DEVICE_MODEL_VERSION_QEMU_XEN_TRADITIONAL: {
+         const char *path, *state;
+ 
++        LOGD(DEBUG, domid, "Resuming legacy device model: stubdomain ID %" PRIu32, dm_domid);
+         path = DEVICE_MODEL_XS_PATH(gc, dm_domid, domid, "/state");
+         rc = libxl__xs_read_checked(gc, XBT_NULL, path, &state);
+         if (rc) goto out;
+@@ -695,6 +708,7 @@ void libxl__dm_resume(libxl__egc *egc,
+         goto out;
+     }
+     default:
++        LOGD(ERROR, domid, "Invalid device model type, cannot resume");
+         rc = ERROR_INVAL;
+         goto out;
+     }
+@@ -771,6 +785,8 @@ void libxl__domain_resume(libxl__egc *egc,
+     int rc = 0;
+     libxl_domain_type type = libxl__domain_type(gc, dmrs->domid);
+ 
++    LOGD(DEBUG, dmrs->domid, "Resuming domain");
++
+     if (type == LIBXL_DOMAIN_TYPE_INVALID) {
+         rc = ERROR_FAIL;
+         goto out;
+diff --git a/tools/libs/light/libxl_domain.c b/tools/libs/light/libxl_domain.c
+index 6751fc785f72..324a4c6607e7 100644
+--- a/tools/libs/light/libxl_domain.c
++++ b/tools/libs/light/libxl_domain.c
+@@ -563,6 +563,7 @@ int libxl_domain_suspend_only(libxl_ctx *ctx, uint32_t domid,
+     dsps->ao = ao;
+     dsps->domid = domid;
+     dsps->type = type;
++    LOGD(DEBUG, domid, "Received request to suspend domain");
+     rc = libxl__domain_suspend_init(egc, dsps, type);
+     if (rc < 0) goto out_err;
+     dsps->callback_common_done = domain_suspend_empty_cb;
+-- 
+2.48.1
+
+######## 0615-libxl-workaround-for-Windows-PV-drivers-removing-con.patch
+diff --git a/tools/libs/light/libxl_domain.c b/tools/libs/light/libxl_domain.c
+index 324a4c6607e7..25cde778352d 100644
+--- a/tools/libs/light/libxl_domain.c
++++ b/tools/libs/light/libxl_domain.c
+@@ -767,7 +767,12 @@ int libxl__domain_pvcontrol(libxl__egc *egc, libxl__xswait_state *pvcontrol,
+                             domid_t domid, const char *cmd)
+ {
+     STATE_AO_GC(pvcontrol->ao);
++    libxl_ctx *ctx = libxl__gc_owner(gc);
+     const char *shutdown_path;
++    xs_transaction_t t;
++    struct xs_permissions perms[] = {
++        { .id = domid, .perms = XS_PERM_NONE },
++    };
+     int rc;
+ 
+     rc = libxl__domain_pvcontrol_available(gc, domid);
+@@ -781,9 +786,28 @@ int libxl__domain_pvcontrol(libxl__egc *egc, libxl__xswait_state *pvcontrol,
+     if (!shutdown_path)
+         return ERROR_FAIL;
+ 
+-    rc = libxl__xs_printf(gc, XBT_NULL, shutdown_path, "%s", cmd);
+-    if (rc)
++ retry_transaction:
++    t = xs_transaction_start(ctx->xsh);
++    if (!t)
++        return ERROR_FAIL;
++
++    rc = libxl__xs_printf(gc, t, shutdown_path, "%s", cmd);
++    if (rc) {
++        xs_transaction_end(ctx->xsh, t, 1);
+         return rc;
++    }
++
++    if (!xs_set_permissions(ctx->xsh, t, shutdown_path, perms, ARRAY_SIZE(perms))) {
++        xs_transaction_end(ctx->xsh, t, 1);
++        return ERROR_FAIL;
++    }
++
++    if (!xs_transaction_end(ctx->xsh, t, 0)) {
++        if (errno == EAGAIN)
++            goto retry_transaction;
++        else
++            return ERROR_FAIL;
++    }
+ 
+     pvcontrol->path = shutdown_path;
+     pvcontrol->what = GCSPRINTF("guest acknowledgement of %s request", cmd);
+-- 
+2.48.1
+
+######## 0616-libxl-check-control-feature-before-issuing-pvcontrol.patch
+diff --git a/tools/libs/light/libxl_domain.c b/tools/libs/light/libxl_domain.c
+index 25cde778352d..f4bcb0b198cb 100644
+--- a/tools/libs/light/libxl_domain.c
++++ b/tools/libs/light/libxl_domain.c
+@@ -773,6 +773,7 @@ int libxl__domain_pvcontrol(libxl__egc *egc, libxl__xswait_state *pvcontrol,
+     struct xs_permissions perms[] = {
+         { .id = domid, .perms = XS_PERM_NONE },
+     };
++    char *feature;
+     int rc;
+ 
+     rc = libxl__domain_pvcontrol_available(gc, domid);
+@@ -791,6 +792,15 @@ int libxl__domain_pvcontrol(libxl__egc *egc, libxl__xswait_state *pvcontrol,
+     if (!t)
+         return ERROR_FAIL;
+ 
++    feature = libxl__xs_read(gc, t, GCSPRINTF("%s/control/feature-%s",
++                                              libxl__xs_get_dompath(gc, domid),
++                                              cmd));
++    if (!feature || strcmp(feature, "1")) {
++        LOGD(ERROR, domid, "PV control '%s' not supported by this domain", cmd);
++        xs_transaction_end(ctx->xsh, t, 1);
++        return ERROR_NOPARAVIRT;
++    }
++
+     rc = libxl__xs_printf(gc, t, shutdown_path, "%s", cmd);
+     if (rc) {
+         xs_transaction_end(ctx->xsh, t, 1);
+-- 
+2.48.1
+
+######## 0617-tools-kdd-mute-spurious-gcc-warning.patch
+diff --git a/tools/debugger/kdd/kdd.c b/tools/debugger/kdd/kdd.c
+index 320c623edabe..c42a19989ab9 100644
+--- a/tools/debugger/kdd/kdd.c
++++ b/tools/debugger/kdd/kdd.c
+@@ -1030,7 +1030,10 @@ static void kdd_handle_read_ctrl(kdd_state *s)
+             KDD_LOG(s, "Request outside of known control space\n");
+             len = 0;
+         } else {
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Warray-bounds"
+             memcpy(buf, ((uint8_t *)&ctrl.c32) + offset, len);
++#pragma GCC diagnostic pop
+         }
+     }
+ 
+-- 
+2.48.1
+
+######## 0618-libxl-do-not-start-qemu-in-dom0-just-for-extra-conso.patch
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index d3df66786c45..e1593e255be7 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -2592,7 +2592,7 @@ static void spawn_stub_launch_dm(libxl__egc *egc,
+      * Until xenconsoled learns how to handle multiple consoles, require qemu
+      * in dom0 to serve consoles for a stubdomain - it require at least 3 of them.
+      */
+-    need_qemu = 1 || libxl__need_xenpv_qemu(gc, &sdss->dm_config);
++    need_qemu = libxl__need_xenpv_qemu(gc, &sdss->dm_config);
+ 
+     for (i = 0; i < num_console; i++) {
+         libxl__device device;
+@@ -2729,7 +2729,7 @@ static void qmp_proxy_spawn_outcome(libxl__egc *egc,
+      * Until xenconsoled learns how to handle multiple consoles, require qemu
+      * in dom0 to serve consoles for a stubdomain - it require at least 3 of them.
+      */
+-    int need_pvqemu = 1 || libxl__need_xenpv_qemu(gc, &sdss->dm_config);
++    int need_pvqemu = libxl__need_xenpv_qemu(gc, &sdss->dm_config);
+ 
+     if (rc) goto out;
+ 
+-- 
+2.48.1
+
+######## 0619-libxl-Allow-stubdomain-to-control-interupts-of-PCI-d.patch
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index bf4acb46d6e8..e87c58100127 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1512,6 +1512,17 @@ static void pci_add_dm_done(libxl__egc *egc,
+             rc = ERROR_FAIL;
+             goto out;
+         }
++    } else if (libxl_is_stubdom(ctx, domid, NULL)) {
++        /* Allow acces to MSI enable flag in PCI config space for the stubdom */
++        if ( sysfs_write_bdf(gc, SYSFS_PCIBACK_DRIVER"/allow_interrupt_control",
++                             pci) < 0 ) {
++            if ( sysfs_write_bdf(gc, SYSFS_PCIBACK_DRIVER"/allow_msi_enable",
++                                 pci) < 0 ) {
++                LOGD(ERROR, domainid, "Setting allow_msi_enable for device");
++                rc = ERROR_FAIL;
++                goto out;
++            }
++        }
+     }
+ 
+ out_no_irq:
+-- 
+2.48.1
+
+######## 0620-Validate-EFI-memory-descriptors.patch
+diff --git a/xen/arch/x86/efi/efi-boot.h b/xen/arch/x86/efi/efi-boot.h
+index 39cc8baef4bc..d9666517f256 100644
+--- a/xen/arch/x86/efi/efi-boot.h
++++ b/xen/arch/x86/efi/efi-boot.h
+@@ -164,9 +164,11 @@ static void __init efi_arch_process_memory_map(EFI_SYSTEM_TABLE *SystemTable,
+     for ( e820_raw.nr_map = i = 0; i < map_size; i += desc_size )
+     {
+         EFI_MEMORY_DESCRIPTOR *desc = map + i;
+-        u64 len = desc->NumberOfPages << EFI_PAGE_SHIFT;
++        uint64_t len = efi_memory_descriptor_len(desc);
+         u32 type;
+ 
++        if ( len == 0 )
++            continue;
+         switch ( desc->Type )
+         {
+         default:
+diff --git a/xen/common/efi/boot.c b/xen/common/efi/boot.c
+index ad8488f7f9d7..8d017abf9be8 100644
+--- a/xen/common/efi/boot.c
++++ b/xen/common/efi/boot.c
+@@ -593,15 +593,14 @@ static UINTN __initdata esrt = EFI_INVALID_TABLE_ADDR;
+ 
+ static size_t __init get_esrt_size(const EFI_MEMORY_DESCRIPTOR *desc)
+ {
+-    size_t available_len, len;
++    UINT64 available_len, len = efi_memory_descriptor_len(desc);
+     const UINTN physical_start = desc->PhysicalStart;
+     const EFI_SYSTEM_RESOURCE_TABLE *esrt_ptr;
+ 
+-    len = desc->NumberOfPages << EFI_PAGE_SHIFT;
+     if ( esrt == EFI_INVALID_TABLE_ADDR )
+-        return 0;
++        return 0; /* invalid ESRT */
+     if ( physical_start > esrt || esrt - physical_start >= len )
+-        return 0;
++        return 0; /* ESRT not in this memory region */
+     /*
+      * The specification requires EfiBootServicesData, but also accept
+      * EfiRuntimeServicesData (for compatibility with buggy firmware)
+@@ -1688,7 +1687,7 @@ void __init efi_init_memory(void)
+     for ( i = 0; i < efi_memmap_size; i += efi_mdesc_size )
+     {
+         EFI_MEMORY_DESCRIPTOR *desc = efi_memmap + i;
+-        u64 len = desc->NumberOfPages << EFI_PAGE_SHIFT;
++        uint64_t len = efi_memory_descriptor_len(desc);
+         unsigned long smfn, emfn;
+         unsigned int prot = PAGE_HYPERVISOR_RWX;
+         paddr_t mem_base;
+@@ -1709,6 +1708,16 @@ void __init efi_init_memory(void)
+                     ROUNDUP(desc->PhysicalStart + len, PAGE_SIZE));
+         }
+ 
++        if ( len == 0 )
++        {
++            printk(XENLOG_ERR "BAD EFI MEMORY DESCRIPTOR: "
++                   "PhysicalStart=%016" PRIx64 " NumberOfPages=%016" PRIx64
++                   " type=%" PRIu32 " attr=%016" PRIx64 "\n",
++                   desc->PhysicalStart, desc->NumberOfPages,
++                   desc->Type, desc->Attribute);
++            continue;
++        }
++
+         if ( !efi_enabled(EFI_RS) )
+             continue;
+ 
+diff --git a/xen/common/efi/efi.h b/xen/common/efi/efi.h
+index c02fbb7b69fc..c86450eb7093 100644
+--- a/xen/common/efi/efi.h
++++ b/xen/common/efi/efi.h
+@@ -51,3 +51,24 @@ void free_ebmalloc_unused_mem(void);
+ 
+ const void *pe_find_section(const void *image, const UINTN image_size,
+                             const CHAR16 *section_name, UINTN *size_out);
++
++static inline UINT64
++efi_memory_descriptor_len(const EFI_MEMORY_DESCRIPTOR *desc)
++{
++    uint64_t remaining_space, limit = 1ULL << PADDR_BITS;
++
++    BUILD_BUG_ON(PADDR_BITS >= 64 || PADDR_BITS < 32);
++
++    if ( desc->PhysicalStart & (EFI_PAGE_SIZE - 1) )
++        return 0; /* misaligned start address */
++
++    if ( desc->PhysicalStart >= limit )
++        return 0; /* physical start out of range */
++
++    remaining_space = limit - desc->PhysicalStart;
++
++    if ( desc->NumberOfPages > (remaining_space >> EFI_PAGE_SHIFT) )
++        return 0; /* too many pages */
++
++    return desc->NumberOfPages << EFI_PAGE_SHIFT;
++}
+diff --git a/xen/common/efi/runtime.c b/xen/common/efi/runtime.c
+index d952c3ba785e..84cc5f73f8b0 100644
+--- a/xen/common/efi/runtime.c
++++ b/xen/common/efi/runtime.c
+@@ -270,7 +270,7 @@ int efi_get_info(uint32_t idx, union xenpf_efi_info *info)
+         for ( i = 0; i < efi_memmap_size; i += efi_mdesc_size )
+         {
+             EFI_MEMORY_DESCRIPTOR *desc = efi_memmap + i;
+-            u64 len = desc->NumberOfPages << EFI_PAGE_SHIFT;
++            uint64_t len = efi_memory_descriptor_len(desc);
+ 
+             if ( info->mem.addr >= desc->PhysicalStart &&
+                  info->mem.addr < desc->PhysicalStart + len )
+-- 
+2.48.1
+
+######## 0621-x86-mm-make-code-robust-to-future-PAT-changes.patch
+diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+index 2f107cccb1e6..d52ccdc7cdde 100644
+--- a/xen/arch/x86/mm.c
++++ b/xen/arch/x86/mm.c
+@@ -6633,6 +6633,11 @@ unsigned long get_upper_mfn_bound(void)
+     return min(max_mfn, 1UL << (paddr_bits - PAGE_SHIFT)) - 1;
+ }
+ 
++
++/*
++ * A bunch of static assertions to check that the XEN_MSR_PAT is valid
++ * and consistent with the _PAGE_* macros, and that _PAGE_WB is zero.
++ */
+ static void __init __maybe_unused build_assertions(void)
+ {
+     /*
+@@ -6642,6 +6647,72 @@ static void __init __maybe_unused build_assertions(void)
+      * using different PATs will not work.
+      */
+     BUILD_BUG_ON(XEN_MSR_PAT != 0x050100070406ULL);
++
++    /*
++     * _PAGE_WB must be zero for several reasons, not least because Linux
++     * assumes it.
++     */
++    BUILD_BUG_ON(_PAGE_WB);
++
++    /* A macro to convert from cache attributes to actual cacheability */
++#define PAT_ENTRY(v) (0xFF & (XEN_MSR_PAT >> (8 * (v))))
++
++    /* Validate at compile-time that v is a valid value for a PAT entry */
++#define CHECK_PAT_ENTRY_VALUE(v)                                               \
++    BUILD_BUG_ON((v) < 0 || (v) > 7 ||                                         \
++                 (v) == X86_MT_RSVD_2 || (v) == X86_MT_RSVD_3)
++
++    /* Validate at compile-time that PAT entry v is valid */
++#define CHECK_PAT_ENTRY(v) do {                                                \
++    BUILD_BUG_ON((v) < 0 || (v) > 7);                                          \
++    CHECK_PAT_ENTRY_VALUE(PAT_ENTRY(v));                                       \
++} while (0);
++
++    /*
++     * If one of these trips, the corresponding entry in XEN_MSR_PAT is invalid.
++     * This would cause Xen to crash (with #GP) at startup.
++     */
++    CHECK_PAT_ENTRY(0);
++    CHECK_PAT_ENTRY(1);
++    CHECK_PAT_ENTRY(2);
++    CHECK_PAT_ENTRY(3);
++    CHECK_PAT_ENTRY(4);
++    CHECK_PAT_ENTRY(5);
++    CHECK_PAT_ENTRY(6);
++    CHECK_PAT_ENTRY(7);
++
++#undef CHECK_PAT_ENTRY
++#undef CHECK_PAT_ENTRY_VALUE
++
++    /* Macro version of page_flags_to_cacheattr(), for use in BUILD_BUG_ON()s */
++#define PAGE_FLAGS_TO_CACHEATTR(page_value)                                    \
++    ((((page_value) >> 5) & 4) | (((page_value) >> 3) & 3))
++
++    /* Check that a PAT-related _PAGE_* macro is correct */
++#define CHECK_PAGE_VALUE(page_value) do {                                      \
++    /* Check that the _PAGE_* macros only use bits from PAGE_CACHE_ATTRS */    \
++    BUILD_BUG_ON(((_PAGE_##page_value) & PAGE_CACHE_ATTRS) !=                  \
++                  (_PAGE_##page_value));                                       \
++    /* Check that the _PAGE_* are consistent with XEN_MSR_PAT */               \
++    BUILD_BUG_ON(PAT_ENTRY(PAGE_FLAGS_TO_CACHEATTR(_PAGE_##page_value)) !=     \
++                 (X86_MT_##page_value));                                       \
++} while (0)
++
++    /*
++     * If one of these trips, the corresponding _PAGE_* macro is inconsistent
++     * with XEN_MSR_PAT.  This would cause Xen to use incorrect cacheability
++     * flags, with results that are undefined and probably harmful.
++     */
++    CHECK_PAGE_VALUE(WT);
++    CHECK_PAGE_VALUE(WB);
++    CHECK_PAGE_VALUE(WC);
++    CHECK_PAGE_VALUE(UC);
++    CHECK_PAGE_VALUE(UCM);
++    CHECK_PAGE_VALUE(WP);
++
++#undef CHECK_PAGE_VALUE
++#undef PAGE_FLAGS_TO_CACHEATTR
++#undef PAT_ENTRY
+ }
+ 
+ /*
+-- 
+2.48.1
+
+######## 0622-Drop-ELF-notes-from-non-EFI-binary-too.patch
+diff --git a/xen/arch/x86/xen.lds.S b/xen/arch/x86/xen.lds.S
+index 26a23a7b0651..09c068db41cd 100644
+--- a/xen/arch/x86/xen.lds.S
++++ b/xen/arch/x86/xen.lds.S
+@@ -180,13 +180,6 @@ SECTIONS
+ #endif
+ #endif
+ 
+-#ifndef EFI
+-  /* Retain these just for the purpose of possible analysis tools. */
+-  DECL_SECTION(.note) {
+-       *(.note.*)
+-  } PHDR(note) PHDR(text)
+-#endif
+-
+   _erodata = .;
+ 
+   . = ALIGN(SECTION_ALIGN);
+-- 
+2.48.1
+
+######## 0623-xenpm-Factor-out-a-non-fatal-cpuid_parse-variant.patch
+diff --git a/tools/misc/xenpm.c b/tools/misc/xenpm.c
+index db658ebaddd5..1f3d2743da11 100644
+--- a/tools/misc/xenpm.c
++++ b/tools/misc/xenpm.c
+@@ -105,17 +105,26 @@ void help_func(int argc, char *argv[])
+     show_help();
+ }
+ 
+-static void parse_cpuid(const char *arg, int *cpuid)
++static int parse_cpuid_non_fatal(const char *arg, int *cpuid)
+ {
+     if ( sscanf(arg, "%d", cpuid) != 1 || *cpuid < 0 )
+     {
+         if ( strcasecmp(arg, "all") )
+-        {
+-            fprintf(stderr, "Invalid CPU identifier: '%s'\n", arg);
+-            exit(EINVAL);
+-        }
++            return -1;
++
+         *cpuid = -1;
+     }
++
++    return 0;
++}
++
++static void parse_cpuid(const char *arg, int *cpuid)
++{
++    if ( parse_cpuid_non_fatal(arg, cpuid) )
++    {
++        fprintf(stderr, "Invalid CPU identifier: '%s'\n", arg);
++        exit(EINVAL);
++    }
+ }
+ 
+ static void parse_cpuid_and_int(int argc, char *argv[],
+-- 
+2.48.1
+
+######## 0624-x86-idle-Get-PC-8.10-counters-for-Tiger-and-Alder-La.patch
+diff --git a/xen/arch/x86/acpi/cpu_idle.c b/xen/arch/x86/acpi/cpu_idle.c
+index 52808f980993..183db9f62c88 100644
+--- a/xen/arch/x86/acpi/cpu_idle.c
++++ b/xen/arch/x86/acpi/cpu_idle.c
+@@ -155,6 +155,12 @@ static void cf_check do_get_hw_residencies(void *arg)
+ 
+     switch ( c->x86_model )
+     {
++    /* Tiger Lake */
++    case 0x8C:
++    case 0x8D:
++    /* Alder Lake */
++    case 0x97:
++    case 0x9A:
+     /* 4th generation Intel Core (Haswell) */
+     case 0x45:
+         GET_PC8_RES(hw_res->pc8);
+@@ -185,9 +191,6 @@ static void cf_check do_get_hw_residencies(void *arg)
+     case 0x6C:
+     case 0x7D:
+     case 0x7E:
+-    /* Tiger Lake */
+-    case 0x8C:
+-    case 0x8D:
+     /* Kaby Lake */
+     case 0x8E:
+     case 0x9E:
+-- 
+2.48.1
+
+######## 0625-x86-ACPI-Ignore-entries-marked-as-unusable-when-pars.patch
+diff --git a/xen/arch/x86/acpi/boot.c b/xen/arch/x86/acpi/boot.c
+index 170f9783c55e..15ce62be0480 100644
+--- a/xen/arch/x86/acpi/boot.c
++++ b/xen/arch/x86/acpi/boot.c
+@@ -77,6 +77,17 @@ static int __init cf_check acpi_parse_madt(struct acpi_table_header *table)
+ 	return 0;
+ }
+ 
++static bool __init acpi_is_processor_usable(uint32_t lapic_flags)
++{
++	if (lapic_flags & ACPI_MADT_ENABLED)
++		return true;
++
++	if (madt_revision >= 5 && (lapic_flags & ACPI_MADT_ONLINE_CAPABLE))
++		return true;
++
++	return false;
++}
++
+ static int __init cf_check
+ acpi_parse_x2apic(struct acpi_subtable_header *header, const unsigned long end)
+ {
+@@ -88,9 +99,7 @@ acpi_parse_x2apic(struct acpi_subtable_header *header, const unsigned long end)
+ 		return -EINVAL;
+ 
+ 	/* Don't register processors that cannot be onlined. */
+-	if (madt_revision >= 5 &&
+-	    !(processor->lapic_flags & ACPI_MADT_ENABLED) &&
+-	    !(processor->lapic_flags & ACPI_MADT_ONLINE_CAPABLE))
++	if (!acpi_is_processor_usable(processor->lapic_flags))
+ 		return 0;
+ 
+ 	if ((processor->lapic_flags & ACPI_MADT_ENABLED) ||
+@@ -148,9 +157,7 @@ acpi_parse_lapic(struct acpi_subtable_header * header, const unsigned long end)
+ 		return -EINVAL;
+ 
+ 	/* Don't register processors that cannot be onlined. */
+-	if (madt_revision >= 5 &&
+-	    !(processor->lapic_flags & ACPI_MADT_ENABLED) &&
+-	    !(processor->lapic_flags & ACPI_MADT_ONLINE_CAPABLE))
++	if (!acpi_is_processor_usable(processor->lapic_flags))
+ 		return 0;
+ 
+ 	if ((processor->lapic_flags & ACPI_MADT_ENABLED) ||
+-- 
+2.48.1
+
+######## 0626-x86-msr-Allow-hardware-domain-to-read-package-C-stat.patch
+diff --git a/xen/arch/x86/include/asm/msr-index.h b/xen/arch/x86/include/asm/msr-index.h
+index 22d9e76e5521..b324356fd550 100644
+--- a/xen/arch/x86/include/asm/msr-index.h
++++ b/xen/arch/x86/include/asm/msr-index.h
+@@ -699,4 +699,13 @@
+ #define MSR_PKGC9_IRTL			0x00000634
+ #define MSR_PKGC10_IRTL			0x00000635
+ 
++/* Package C-state residency counters */
++#define MSR_PKG_C2_RESIDENCY            0x0000060d
++#define MSR_PKG_C3_RESIDENCY            0x000003f8
++#define MSR_PKG_C6_RESIDENCY            0x000003f9
++#define MSR_PKG_C7_RESIDENCY            0x000003fa
++#define MSR_PKG_C8_RESIDENCY            0x00000630
++#define MSR_PKG_C9_RESIDENCY            0x00000631
++#define MSR_PKG_C10_RESIDENCY           0x00000632
++
+ #endif /* __ASM_MSR_INDEX_H */
+diff --git a/xen/arch/x86/pv/emul-priv-op.c b/xen/arch/x86/pv/emul-priv-op.c
+index 70150c272276..848b115e3272 100644
+--- a/xen/arch/x86/pv/emul-priv-op.c
++++ b/xen/arch/x86/pv/emul-priv-op.c
+@@ -969,6 +969,25 @@ static int cf_check read_msr(
+         *val = 0;
+         return X86EMUL_OKAY;
+ 
++    case MSR_PKG_C2_RESIDENCY:
++    case MSR_PKG_C3_RESIDENCY:
++    case MSR_PKG_C6_RESIDENCY:
++    case MSR_PKG_C7_RESIDENCY:
++    case MSR_PKG_C8_RESIDENCY:
++    case MSR_PKG_C9_RESIDENCY:
++    case MSR_PKG_C10_RESIDENCY:
++        if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL )
++            break;
++        if ( !is_hardware_domain(currd) )
++            break;
++        if ( nr_sockets > 1 ) {
++            // When being rescheduled the VM might see inconsistent data when
++            // running on a system with multiple sockets, since those MSRs are
++            // per package.
++            break;
++        }
++        goto normal;
++
+     case MSR_P6_PERFCTR(0) ... MSR_P6_PERFCTR(7):
+     case MSR_P6_EVNTSEL(0) ... MSR_P6_EVNTSEL(7):
+     case MSR_CORE_PERF_FIXED_CTR0 ... MSR_CORE_PERF_FIXED_CTR2:
+-- 
+2.48.1
+
+######## 0627-x86-mwait-idle-Use-ACPI-for-CPUs-without-hardcoded-C.patch
+diff --git a/xen/arch/x86/acpi/cpu_idle.c b/xen/arch/x86/acpi/cpu_idle.c
+index 183db9f62c88..c4d787b5fce9 100644
+--- a/xen/arch/x86/acpi/cpu_idle.c
++++ b/xen/arch/x86/acpi/cpu_idle.c
+@@ -78,6 +78,7 @@
+ static void cf_check lapic_timer_nop(void) { }
+ void (*__read_mostly lapic_timer_off)(void);
+ void (*__read_mostly lapic_timer_on)(void);
++static struct notifier_block cpu_nfb;
+ 
+ bool lapic_timer_init(void)
+ {
+@@ -1316,6 +1317,26 @@ static void print_cx_pminfo(uint32_t cpu, struct xen_processor_power *power)
+ #define print_cx_pminfo(c, p)
+ #endif
+ 
++
++static void repark_cpu(int cpu_id)
++{
++    uint32_t apic_id = x86_cpu_to_apicid[cpu_id];
++
++    /*
++     * If we've just learned of more available C states, wake the CPU if
++     * it's parked, so it can go back to sleep in perhaps a deeper state.
++     */
++    if ( park_offline_cpus && apic_id != BAD_APICID )
++    {
++        unsigned long flags;
++
++        local_irq_save(flags);
++        apic_wait_icr_idle();
++        apic_icr_write(APIC_DM_NMI | APIC_DEST_PHYSICAL, apic_id);
++        local_irq_restore(flags);
++    }
++}
++
+ long set_cx_pminfo(uint32_t acpi_id, struct xen_processor_power *power)
+ {
+     XEN_GUEST_HANDLE(xen_processor_cx_t) states;
+@@ -1363,24 +1384,27 @@ long set_cx_pminfo(uint32_t acpi_id, struct xen_processor_power *power)
+         set_cx(acpi_power, &xen_cx);
+     }
+ 
+-    if ( !cpu_online(cpu_id) )
+-    {
+-        uint32_t apic_id = x86_cpu_to_apicid[cpu_id];
+-
+-        /*
+-         * If we've just learned of more available C states, wake the CPU if
+-         * it's parked, so it can go back to sleep in perhaps a deeper state.
+-         */
+-        if ( park_offline_cpus && apic_id != BAD_APICID )
+-        {
+-            unsigned long flags;
+-
+-            local_irq_save(flags);
+-            apic_wait_icr_idle();
+-            apic_icr_write(APIC_DM_NMI | APIC_DEST_PHYSICAL, apic_id);
+-            local_irq_restore(flags);
++    if ( cpu_id == 0 && pm_idle_save == NULL ) {
++        /* Now that we have the ACPI info from dom0, try again to setup
++         * mwait-idle*/
++        ret = mwait_idle_init(&cpu_nfb, true);
++        if (ret >= 0) {
++            unsigned int cpu;
++            /* mwait-idle took over, call it's initializer for all CPUs*/
++            for_each_present_cpu ( cpu )
++            {
++                cpu_nfb.notifier_call(&cpu_nfb, CPU_UP_PREPARE, (void *)(long)cpu);
++                cpu_nfb.notifier_call(&cpu_nfb, CPU_ONLINE, (void *)(long)cpu);
++                if ( !cpu_online(cpu) ) {
++                    repark_cpu(cpu);
++                }
++            }
++            return 0;
+         }
+     }
++
++    if ( !cpu_online(cpu_id) )
++        repark_cpu(cpu_id);
+     else if ( cpuidle_current_governor->enable )
+     {
+         ret = cpuidle_current_governor->enable(acpi_power);
+@@ -1681,7 +1705,7 @@ static int __init cf_check cpuidle_presmp_init(void)
+     if ( !xen_cpuidle )
+         return 0;
+ 
+-    mwait_idle_init(&cpu_nfb);
++    mwait_idle_init(&cpu_nfb, false);
+     cpu_nfb.notifier_call(&cpu_nfb, CPU_UP_PREPARE, cpu);
+     cpu_nfb.notifier_call(&cpu_nfb, CPU_ONLINE, cpu);
+     register_cpu_notifier(&cpu_nfb);
+diff --git a/xen/arch/x86/cpu/mwait-idle.c b/xen/arch/x86/cpu/mwait-idle.c
+index ae6987117169..511c666f2d6b 100644
+--- a/xen/arch/x86/cpu/mwait-idle.c
++++ b/xen/arch/x86/cpu/mwait-idle.c
+@@ -60,15 +60,20 @@
+ #undef PREFIX
+ #define PREFIX "mwait-idle: "
+ 
++#define pr_err(fmt...) printk(KERN_ERR fmt)
++
+ #ifdef DEBUG
+ # define pr_debug(fmt...) printk(KERN_DEBUG fmt)
+ #else
+ # define pr_debug(fmt...)
+ #endif
+ 
+-static __initdata bool opt_mwait_idle = true;
++static bool opt_mwait_idle = true;
+ boolean_param("mwait-idle", opt_mwait_idle);
+ 
++static bool opt_mwait_idle_acpi = false;
++boolean_param("mwait-idle-acpi", opt_mwait_idle_acpi);
++
+ static unsigned int mwait_substates;
+ 
+ /*
+@@ -81,7 +86,7 @@ static unsigned int mwait_substates;
+  * exclusive C-states, this parameter has no effect.
+  */
+ static unsigned int __ro_after_init preferred_states_mask;
+-static char __initdata preferred_states[64];
++static char preferred_states[64];
+ string_param("preferred-cstates", preferred_states);
+ 
+ #define LAPIC_TIMER_ALWAYS_RELIABLE 0xFFFFFFFF
+@@ -1140,6 +1145,9 @@ static const struct idle_cpu idle_cpu_snr = {
+ 	.c1e_promotion = C1E_PROMOTION_DISABLE,
+ };
+ 
++static struct idle_cpu __read_mostly idle_cpu_acpi = {
++};
++
+ #define ICPU(model, cpu) \
+ 	{ X86_VENDOR_INTEL, 6, INTEL_FAM6_ ## model, X86_FEATURE_ALWAYS, \
+ 	  &idle_cpu_ ## cpu}
+@@ -1425,21 +1433,92 @@ static void __init mwait_idle_state_table_update(void)
+ 	}
+ }
+ 
+-static int __init mwait_idle_probe(void)
++static int mwait_idle_state_table_from_acpi(void) {
++	// Linux tries every CPU until it finds one that declares FFH as entry
++	// method for all C-states in it's ACPI table. It assumes that the
++	// config is identical for all CPUs. So let's just check the first CPU.
++
++	int rc = -EINVAL;
++	struct acpi_processor_power *acpi_power = processor_powers[0];
++	struct cpuidle_state *state_table = xzalloc_array(
++			struct cpuidle_state,
++			acpi_power->count + 1 /* NULL at end */ - 1 /* no C0 */
++			);
++
++	if (state_table == NULL) {
++		pr_err(PREFIX "failed to allocate state table\n");
++		rc = -ENOMEM;
++		goto ret;
++	}
++
++	for (unsigned int cstate = 1; cstate < acpi_power->count; ++cstate) {
++		struct acpi_processor_cx *acpi_cx = &acpi_power->states[cstate];
++		struct cpuidle_state *idle_cx = &state_table[cstate - 1];
++		if (acpi_cx->entry_method != ACPI_CSTATE_EM_FFH) {
++			pr_debug(PREFIX "ACPI based config not usable: Entry method for C-state %u isn't FFH\n", cstate);
++			rc = -ENODEV;
++			goto ret;
++		}
++
++		snprintf(idle_cx->name, sizeof(idle_cx->name), "C%u", cstate);
++
++		idle_cx->flags = MWAIT2flg(acpi_cx->address);
++		if (acpi_cx->type > ACPI_STATE_C2)
++			idle_cx->flags |= CPUIDLE_FLAG_TLB_FLUSHED;
++		// Like Linux we don't set CPUIDLE_FLAG_IBRS
++
++		idle_cx->exit_latency = acpi_cx->latency;
++
++		idle_cx->target_residency = acpi_cx->latency;
++		if (acpi_cx->type > ACPI_STATE_C1)
++			idle_cx->target_residency *= 3;
++	}
++
++	idle_cpu_acpi.state_table = state_table;
++	rc = 0;
++	pr_debug(PREFIX "config read from ACPI\n");
++
++ret:
++	if (rc < 0 && state_table != NULL) {
++		xfree(state_table);
++	}
++	return rc;
++}
++
++static int mwait_idle_probe(bool from_acpi)
+ {
+ 	unsigned int eax, ebx, ecx;
+-	const struct x86_cpu_id *id = x86_match_cpu(intel_idle_ids);
+ 	const char *str;
+ 
+-	if (!id) {
+-		pr_debug(PREFIX "does not run on family %d model %d\n",
+-			 boot_cpu_data.x86, boot_cpu_data.x86_model);
+-		return -ENODEV;
+-	}
++	if (from_acpi) {
++		int rc;
+ 
+-	if (!boot_cpu_has(X86_FEATURE_MONITOR)) {
+-		pr_debug(PREFIX "Please enable MWAIT in BIOS SETUP\n");
+-		return -ENODEV;
++		if (boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
++		    boot_cpu_data.x86 != 6 ||
++		    !boot_cpu_has(X86_FEATURE_MONITOR)) {
++			pr_debug(PREFIX "skipping ACPI check on unsupported CPU\n");
++			return -ENODEV;
++		}
++
++		rc = mwait_idle_state_table_from_acpi();
++		if (rc < 0)
++			return rc;
++
++		icpu = &idle_cpu_acpi;
++	} else {
++		const struct x86_cpu_id *id = x86_match_cpu(intel_idle_ids);
++		if (!id) {
++			pr_debug(PREFIX "no interal config for family %d model %d\n",
++				 boot_cpu_data.x86, boot_cpu_data.x86_model);
++			return -ENODEV;
++		}
++
++		if (!boot_cpu_has(X86_FEATURE_MONITOR)) {
++			pr_debug(PREFIX "Please enable MWAIT in BIOS SETUP\n");
++			return -ENODEV;
++		}
++
++		icpu = id->driver_data;
+ 	}
+ 
+ 	if (boot_cpu_data.cpuid_level < CPUID_MWAIT_LEAF)
+@@ -1459,7 +1538,6 @@ static int __init mwait_idle_probe(void)
+ 
+ 	pr_debug(PREFIX "MWAIT substates: %#x\n", mwait_substates);
+ 
+-	icpu = id->driver_data;
+ 	cpuidle_state_table = icpu->state_table;
+ 
+ 	if (boot_cpu_has(X86_FEATURE_ARAT))
+@@ -1504,7 +1582,8 @@ static int __init mwait_idle_probe(void)
+ 	if (str[0])
+ 		printk("unrecognized \"preferred-cstates=%s\"\n", str);
+ 
+-	mwait_idle_state_table_update();
++	if (!from_acpi)
++		mwait_idle_state_table_update();
+ 
+ 	return 0;
+ }
+@@ -1613,14 +1692,19 @@ static int cf_check mwait_idle_cpu_init(
+ 	return NOTIFY_DONE;
+ }
+ 
+-int __init mwait_idle_init(struct notifier_block *nfb)
++int mwait_idle_init(struct notifier_block *nfb, bool from_acpi)
+ {
+ 	int err;
+ 
++	if (from_acpi && !opt_mwait_idle_acpi) {
++		pr_debug(PREFIX "ACPI based config disabled\n");
++		return -EPERM;
++	}
++
+ 	if (pm_idle_save)
+ 		return -ENODEV;
+ 
+-	err = mwait_idle_probe();
++	err = mwait_idle_probe(from_acpi);
+ 	if (!err && !boot_cpu_has(X86_FEATURE_ARAT)) {
+ 		hpet_broadcast_init();
+ 		if (xen_cpuidle < 0 && !hpet_broadcast_is_available())
+diff --git a/xen/arch/x86/include/asm/cpuidle.h b/xen/arch/x86/include/asm/cpuidle.h
+index 707b3e948d45..3f5cd40fd596 100644
+--- a/xen/arch/x86/include/asm/cpuidle.h
++++ b/xen/arch/x86/include/asm/cpuidle.h
+@@ -15,7 +15,7 @@ extern void (*lapic_timer_on)(void);
+ 
+ extern uint64_t (*cpuidle_get_tick)(void);
+ 
+-int mwait_idle_init(struct notifier_block *nfb);
++int mwait_idle_init(struct notifier_block *nfb, bool);
+ int cpuidle_init_cpu(unsigned int cpu);
+ void cf_check default_dead_idle(void);
+ void cf_check acpi_dead_idle(void);
+-- 
+2.48.1
+
+######## 0628-libxl_pci-Pass-power_mgmt-via-QMP.patch
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index e87c58100127..a6b0e3adcb68 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1243,6 +1243,8 @@ static void pci_add_qmp_device_add(libxl__egc *egc, pci_add_state *pas)
+      */
+     if (pci->permissive)
+         libxl__qmp_param_add_bool(gc, &args, "permissive", true);
++    if (pci->power_mgmt)
++        libxl__qmp_param_add_bool(gc, &args, "power_mgmt", true);
+ 
+     qmp->ao = pas->aodev->ao;
+     qmp->domid = domid;
+-- 
+2.48.1
+
+######## 0629-python-avoid-conflicting-_FORTIFY_SOURCE-values.patch
+diff --git a/tools/python/setup.py b/tools/python/setup.py
+index 02354f698653..a73c95a9e766 100644
+--- a/tools/python/setup.py
++++ b/tools/python/setup.py
+@@ -20,6 +20,9 @@ PATH_LIBXENCTRL = XEN_ROOT + "/tools/libs/ctrl"
+ PATH_LIBXENGUEST = XEN_ROOT + "/tools/libs/guest"
+ PATH_XENSTORE = XEN_ROOT + "/tools/libs/store"
+ 
++if "-D_FORTIFY_SOURCE=" in os.environ.get("CFLAGS", ""):
++    os.environ["CFLAGS"] = "-Wp,-U_FORTIFY_SOURCE " + os.environ["CFLAGS"]
++
+ xc = Extension("xc",
+                extra_compile_args = extra_compile_args,
+                include_dirs       = [ PATH_XEN,
+-- 
+2.48.1
+
+######## 0630-libxl-extend-IGD-check.patch
+diff --git a/tools/firmware/hvmloader/pci.c b/tools/firmware/hvmloader/pci.c
+index c3c61ca060a6..1ee97a5b4b20 100644
+--- a/tools/firmware/hvmloader/pci.c
++++ b/tools/firmware/hvmloader/pci.c
+@@ -173,6 +173,7 @@ void pci_setup(void)
+         switch ( class )
+         {
+         case 0x0300:
++        case 0x0380:
+             /* If emulated VGA is found, preserve it as primary VGA. */
+             if ( (vendor_id == 0x1234) && (device_id == 0x1111) )
+             {
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index a6b0e3adcb68..6b8d8945b390 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -635,7 +635,7 @@ bool libxl__is_igd_vga_passthru(libxl__gc *gc,
+ 
+         if (sysfs_dev_get_class(gc, pci, &class))
+             continue;
+-        if (class == 0x030000)
++        if (class == 0x030000 || class == 0x038000)
+             return true;
+     }
+ 
+@@ -2573,7 +2573,8 @@ int libxl__grant_vga_iomem_permission(libxl__gc *gc, const uint32_t domid,
+ 
+         if (sysfs_dev_get_class(gc, pci, &pci_device_class))
+             continue;
+-        if (pci_device_class != 0x030000) /* VGA class */
++        if (pci_device_class != 0x030000 && /* VGA class */
++                pci_device_class != 0x038000) /* Display class */
+             continue;
+ 
+         stubdom_domid = libxl_get_stubdom_id(CTX, domid);
+-- 
+2.48.1
+
+######## 0631-libxl-Skip-missing-legacy-IRQ.patch
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 68d4d50cad9e..a3bb946c2de8 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1486,7 +1486,7 @@ static void pci_add_dm_done(libxl__egc *egc,
+         LOGED(ERROR, domainid, "Couldn't open %s", sysfs_path);
+         goto out_no_irq;
+     }
+-    if ((fscanf(f, "%u", &irq) == 1) && irq) {
++    if ((fscanf(f, "%u", &irq) == 1) && irq > 0 && irq < 0xff) {
+         r = xc_physdev_map_pirq(ctx->xch, domid, irq, &irq);
+         if (r < 0) {
+             LOGED(ERROR, domainid, "xc_physdev_map_pirq irq=%d (error=%d)",
+-- 
+2.48.1
+
+######## 0632-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 35e3e1360423..cd9acb21efa6 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -633,6 +633,9 @@ bool libxl__is_igd_vga_passthru(libxl__gc *gc,
+             pt_vendor != 0x8086)
+             continue;
+ 
++        /* Skip VF, those don't need QEMU hack */
++        if (pci->func)
++            continue;
+         if (sysfs_dev_get_class(gc, pci, &class))
+             continue;
+         if (class == 0x030000 || class == 0x038000)
+-- 
+2.48.1
+
+######## 1000-Do-not-access-network-during-the-build.patch
+diff --git a/config/StdGNU.mk b/config/StdGNU.mk
+index aaa0d007f721..e9dd6e96556e 100644
+--- a/config/StdGNU.mk
++++ b/config/StdGNU.mk
+@@ -20,7 +20,7 @@ OBJDUMP    = $(CROSS_COMPILE)objdump
+ SIZEUTIL   = $(CROSS_COMPILE)size
+ 
+ # Allow git to be wrappered in the environment
+-GIT        ?= git
++GIT        ?= false
+ 
+ INSTALL      = install
+ INSTALL_DIR  = $(INSTALL) -d -m0755 -p
+diff --git a/m4/fetcher.m4 b/m4/fetcher.m4
+index c1a72c189c8f..e800e29366b9 100644
+--- a/m4/fetcher.m4
++++ b/m4/fetcher.m4
+@@ -1,16 +1,5 @@
+ AC_DEFUN([AX_CHECK_FETCHER], [
+-AC_PATH_PROG([WGET],[wget], [no])
+ AC_PATH_PROG([FALSE],[false], [/bin/false])
+-AS_IF([test x"$WGET" != x"no"], [
+-    FETCHER="$WGET -c -O"
+-], [
+-    AC_PATH_PROG([FTP],[ftp], [no])
+-    AS_IF([test x"$FTP" != x"no"], [
+-        FETCHER="$FTP -o"
+-    ], [
+-        FETCHER="$FALSE"
+-        AC_MSG_WARN([cannot find wget or ftp])
+-    ])
+-])
++FETCHER="false"
+ AC_SUBST(FETCHER)
+ ])
+-- 
+2.44.0
+
+######## 1001-hotplug-store-block-params-for-cleanup.patch
+diff --git a/tools/hotplug/Linux/block b/tools/hotplug/Linux/block
+index 2691b56951c9..dc4466906e70 100644
+--- a/tools/hotplug/Linux/block
++++ b/tools/hotplug/Linux/block
+@@ -3,6 +3,8 @@
+ dir=$(dirname "$0")
+ . "$dir/block-common.sh"
+ 
++HOTPLUG_STORE="/run/xen-hotplug/${XENBUS_PATH//\//-}"
++
+ expand_dev() {
+   local dev
+   case $1 in
+@@ -256,6 +258,9 @@ case "$command" in
+       # script to be called twice, so just bail.
+       exit 0
+     fi
++    echo $p > "$HOTPLUG_STORE-params"
++    echo $mode > "$HOTPLUG_STORE-mode"
++    echo $truetype > "$HOTPLUG_STORE-type"
+ 
+     FRONTEND_ID=$(xenstore_read "$XENBUS_PATH/frontend-id")
+     FRONTEND_UUID=$(xenstore_read_default \
+@@ -332,6 +337,7 @@ mount it read-write in a guest domain."
+         fi
+         do_or_die losetup $roflag "$loopdev" "$file"
+         xenstore_write "$XENBUS_PATH/node" "$loopdev"
++        echo $loopdev > "$HOTPLUG_STORE-node"
+         write_dev "$loopdev"
+         release_lock "block"
+         exit 0
+@@ -346,6 +352,7 @@ mount it read-write in a guest domain."
+     ;;
+ 
+   remove)
++    truetype=$(cat $HOTPLUG_STORE-type || echo $truetype)
+     case $truetype in
+       phy)
+ 	exit 0
+@@ -353,8 +360,8 @@ mount it read-write in a guest domain."
+ 
+       file)
+         claim_lock "block"
+-        node=$(xenstore_read "$XENBUS_PATH/node")
+-	losetup -d "$node"
++        node=$(cat "$HOTPLUG_STORE-node")
++        losetup -d "$node"
+         release_lock "block"
+ 	exit 0
+ 	;;
+-- 
+2.44.0
+
+######## 1002-libxl-do-not-start-dom0-qemu-when-not-needed.patch
+diff --git a/tools/libs/light/libxl_disk.c b/tools/libs/light/libxl_disk.c
+index 1f1e5c6567da..2ec7f5f37eda 100644
+--- a/tools/libs/light/libxl_disk.c
++++ b/tools/libs/light/libxl_disk.c
+@@ -57,11 +57,12 @@ static void disk_eject_xswatch_callback(libxl__egc *egc, libxl__ev_xswatch *w,
+            "[a-z]/%*d/%*d",
+            &disk->backend_domid, backend_type);
+     if (!strcmp(backend_type, "tap") ||
+-        !strcmp(backend_type, "vbd") ||
+         !strcmp(backend_type, "vbd3")) {
+         disk->backend = LIBXL_DISK_BACKEND_TAP;
+     } else if (!strcmp(backend_type, "qdisk")) {
+         disk->backend = LIBXL_DISK_BACKEND_QDISK;
++    } else if (!strcmp(backend_type, "vbd")) {
++        disk->backend = LIBXL_DISK_BACKEND_PHY;
+     } else {
+         disk->backend = LIBXL_DISK_BACKEND_UNKNOWN;
+     }
+-- 
+2.44.0
+
+######## 1003-libxl-do-not-start-qemu-in-dom0-if-possible.patch
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index e1593e255be7..2a09c8953423 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -2539,6 +2539,9 @@ static void spawn_stub_launch_dm(libxl__egc *egc,
+         while (*(serial++))
+             num_console++;
+     }
++    else
++        /* Qubes hack */
++        num_console = 1;
+ 
+     console = libxl__calloc(gc, num_console, sizeof(libxl__device_console));
+ 
+-- 
+2.44.0
+
+######## 1004-systemd-enable-xenconsoled-logging-by-default.patch
+diff --git a/tools/hotplug/Linux/systemd/xenconsoled.service.in b/tools/hotplug/Linux/systemd/xenconsoled.service.in
+index d84c09aa9c51..206d75625d44 100644
+--- a/tools/hotplug/Linux/systemd/xenconsoled.service.in
++++ b/tools/hotplug/Linux/systemd/xenconsoled.service.in
+@@ -6,8 +6,8 @@ ConditionPathExists=/proc/xen/capabilities
+ 
+ [Service]
+ Type=simple
+-Environment=XENCONSOLED_ARGS=
+-Environment=XENCONSOLED_TRACE=none
++Environment=XENCONSOLED_ARGS="--replace-escape --timestamp=all"
++Environment=XENCONSOLED_TRACE=all
+ Environment=XENCONSOLED_LOG_DIR=@XEN_LOG_DIR@/console
+ EnvironmentFile=-@CONFIG_DIR@/@CONFIG_LEAF_DIR@/xencommons
+ ExecStartPre=/bin/grep -q control_d /proc/xen/capabilities
+-- 
+2.44.0
+
+######## 1005-hotplug-trigger-udev-event-on-block-attach-detach.patch
+diff --git a/tools/hotplug/Linux/block b/tools/hotplug/Linux/block
+index dc4466906e70..c0d509ef8ccd 100644
+--- a/tools/hotplug/Linux/block
++++ b/tools/hotplug/Linux/block
+@@ -281,6 +281,12 @@ case "$command" in
+         check_device_sharing "$dev" "$mode"
+ 	write_dev "$dev"
+         release_lock "block"
++        # update QubesDB entries
++        if [ -f "/sys/class/block/$(basename $dev)/partition" ]; then
++            udevadm trigger --property-match=DEVNAME=$dev
++        else
++            udevadm trigger --parent-match=/sys/class/block/$(basename $dev)
++        fi
+ 	exit 0
+ 	;;
+ 
+@@ -353,8 +359,20 @@ mount it read-write in a guest domain."
+ 
+   remove)
+     truetype=$(cat $HOTPLUG_STORE-type || echo $truetype)
++    p=$(cat $HOTPLUG_STORE-params || echo $p)
+     case $truetype in
+       phy)
++        dev=$(expand_dev $p)
++        if [ -L "$dev" ]
++        then
++          dev=$(readlink -f "$dev") || fatal "$dev link does not exist."
++        fi
++        # update QubesDB entries
++        if [ -f "/sys/class/block/$(basename $dev)/partition" ]; then
++            udevadm trigger --property-match=DEVNAME=$dev
++        else
++            udevadm trigger --parent-match=/sys/class/block/$(basename $dev)
++        fi
+ 	exit 0
+ 	;;
+ 
+-- 
+2.44.0
+
+######## 1006-libxl-use-EHCI-for-providing-tablet-USB-device.patch
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index 2a09c8953423..7fd53df13ed0 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -1463,18 +1463,20 @@ static int libxl__build_device_model_args_new(libxl__gc *gc,
+                 LOGD(ERROR, guest_domid, "Both usbdevice and usbdevice_list set");
+                 return ERROR_INVAL;
+             }
+-            flexarray_append(dm_args, "-usb");
++            flexarray_append_pair(dm_args,
++                                  "-device", "usb-ehci,id=ehci");
+             if (b_info->u.hvm.usbdevice) {
+-                flexarray_vappend(dm_args,
+-                                  "-usbdevice", b_info->u.hvm.usbdevice, NULL);
++                flexarray_vappend(dm_args, "-device",
++                                  GCSPRINTF("usb-%s,bus=ehci.0",
++                                            b_info->u.hvm.usbdevice),
++                                  NULL);
+             } else if (b_info->u.hvm.usbdevice_list) {
+                 char **p;
+                 for (p = b_info->u.hvm.usbdevice_list;
+                      *p;
+                      p++) {
+-                    flexarray_vappend(dm_args,
+-                                      "-usbdevice",
+-                                      *p, NULL);
++                    flexarray_vappend(dm_args, "-device",
++                                      GCSPRINTF("usb-%s,bus=ehci.0", *p), NULL);
+                 }
+             }
+         } else if (b_info->u.hvm.usbversion) {
+-- 
+2.44.0
+
+######## 1007-libxl-allow-kernel-cmdline-without-kernel-if-stubdom.patch
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index ac8d3c395163..7629f6157832 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -182,7 +182,8 @@ int libxl__domain_build_info_setdefault(libxl__gc *gc,
+         /* Check HVM direct boot parameters, we should honour ->ramdisk and
+          * ->cmdline iff ->kernel is set.
+          */
+-        if (!b_info->kernel && (b_info->ramdisk || b_info->cmdline)) {
++        if (!b_info->kernel && (b_info->ramdisk || (b_info->cmdline &&
++            !libxl_defbool_val(b_info->device_model_stubdomain)))) {
+             LOG(ERROR, "direct boot parameters specified but kernel missing");
+             return ERROR_INVAL;
+         }
+-- 
+2.44.0
+
+######## 1008-libxl-Force-emulating-readonly-disks-as-SCSI.patch
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index 7fd53df13ed0..ed2772ab0456 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -1364,7 +1364,7 @@ static int libxl__build_device_model_args_new(libxl__gc *gc,
+             if (disks[i].is_cdrom) {
+                 continue;
+             }
+-            if (strncmp(disks[i].vdev, "sd", 2) == 0) {
++            if (strncmp(disks[i].vdev, "sd", 2) == 0 || !disks[i].readwrite) {
+                 flexarray_vappend(dm_args, "-device", "lsi53c895a", NULL);
+                 break;
+             }
+@@ -1952,7 +1952,7 @@ static int libxl__build_device_model_args_new(libxl__gc *gc,
+                     colo_mode = LIBXL__COLO_NONE;
+                 }
+ 
+-                if (strncmp(disks[i].vdev, "sd", 2) == 0) {
++                if (strncmp(disks[i].vdev, "sd", 2) == 0 || !disks[i].readwrite) {
+                     const char *drive_id;
+                     if (colo_mode == LIBXL__COLO_SECONDARY) {
+                         drive = libxl__sprintf
+-- 
+2.44.0
+
+######## 1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+diff --git a/tools/console/client/main.c b/tools/console/client/main.c
+index d2dcc3ddcac3..3d6cea805908 100644
+--- a/tools/console/client/main.c
++++ b/tools/console/client/main.c
+@@ -78,6 +78,7 @@ static void usage(const char *program) {
+ 	       "  --type TYPE      console type. must be 'pv', 'serial' or 'vuart'\n"
+ 	       "  --start-notify-fd N file descriptor used to notify parent\n"
+ 	       "  --escape E       escape sequence to exit console\n"
++	       "  -r, --no-replace-escape Do not replace ESC character with dot\n"
+ 	       , program);
+ }
+ 
+@@ -175,7 +176,8 @@ static void restore_term(int fd, struct termios *old)
+ }
+ 
+ static int console_loop(int fd, struct xs_handle *xs, char *pty_path,
+-			bool interactive, char escape_character)
++			bool interactive, char escape_character,
++			bool replace_escape)
+ {
+ 	int ret, xs_fd = xs_fileno(xs), max_fd = -1;
+ 
+@@ -249,6 +251,12 @@ static int console_loop(int fd, struct xs_handle *xs, char *pty_path,
+ 				fd = -1;
+ 				continue;
+ 			}
++			if (replace_escape) {
++				int i;
++				for (i = 0; i < len; i++)
++					if (msg[i] == '\033')
++						msg[i] = '.';
++			}
+ 
+ 			if (!write_sync(STDOUT_FILENO, msg, len)) {
+ 				perror("write() failed");
+@@ -325,7 +333,7 @@ int main(int argc, char **argv)
+ {
+ 	struct termios attr;
+ 	int domid;
+-	const char *sopt = "hn:";
++	const char *sopt = "hn:r";
+ 	int ch;
+ 	unsigned int num = 0;
+ 	int opt_ind=0;
+@@ -337,6 +345,7 @@ int main(int argc, char **argv)
+ 		{ "start-notify-fd", 1, 0, 's' },
+ 		{ "interactive", 0, 0, 'i' },
+ 		{ "escape",  1, 0, 'e' },
++		{ "no-replace-escape", 0, 0, 'r' },
+ 		{ 0 },
+ 
+ 	};
+@@ -346,9 +355,13 @@ int main(int argc, char **argv)
+ 	char *end;
+ 	console_type type = CONSOLE_INVAL;
+ 	bool interactive = 0;
++	bool replace_escape = 1;
+ 	const char *console_names = "serial, pv, vuart";
+ 	char escape_character = DEFAULT_ESCAPE_CHARACTER;
+ 
++	if (getenv("XEN_CONSOLE_REPLACE_ESCAPE"))
++		replace_escape = atoi(getenv("XEN_CONSOLE_REPLACE_ESCAPE"));
++
+ 	while((ch = getopt_long(argc, argv, sopt, lopt, &opt_ind)) != -1) {
+ 		switch(ch) {
+ 		case 'h':
+@@ -387,6 +400,8 @@ int main(int argc, char **argv)
+ 				fprintf(stderr, "Invalid escape argument\n");
+ 				exit(EINVAL);
+ 			}
++		case 'r':
++			replace_escape = 0;
+ 			break;
+ 		default:
+ 			fprintf(stderr, "Invalid argument\n");
+@@ -506,7 +521,7 @@ int main(int argc, char **argv)
+ 		close(start_notify_fd);
+ 	}
+ 
+-	console_loop(spty, xs, path, interactive, escape_character);
++	console_loop(spty, xs, path, interactive, escape_character, replace_escape);
+ 
+ 	free(path);
+ 	free(dom_path);
+diff --git a/tools/xl/xl_cmdtable.c b/tools/xl/xl_cmdtable.c
+index 42751228c1d1..2185777525d2 100644
+--- a/tools/xl/xl_cmdtable.c
++++ b/tools/xl/xl_cmdtable.c
+@@ -142,7 +142,8 @@ const struct cmd_spec cmd_table[] = {
+       "[options] <Domain>\n"
+       "-t <type>       console type, pv , serial or vuart\n"
+       "-n <number>     console number\n"
+-      "-e <escape>     escape character"
++      "-e <escape>     escape character\n"
++      "-r              do not replace ESC character with dot"
+     },
+     { "vncviewer",
+       &main_vncviewer, 0, 0,
+diff --git a/tools/xl/xl_console.c b/tools/xl/xl_console.c
+index 5633c6f6f7e6..0d8b3e858303 100644
+--- a/tools/xl/xl_console.c
++++ b/tools/xl/xl_console.c
+@@ -27,10 +27,11 @@ int main_console(int argc, char **argv)
+     uint32_t domid;
+     int opt = 0, num = 0;
+     libxl_console_type type = 0;
++    bool replace_escape = true;
+     const char *console_names = "pv, serial, vuart";
+     char* escape_character = NULL;
+ 
+-    SWITCH_FOREACH_OPT(opt, "n:t:e:", NULL, "console", 1) {
++    SWITCH_FOREACH_OPT(opt, "n:t:e:r", NULL, "console", 1) {
+     case 't':
+         if (!strcmp(optarg, "pv"))
+             type = LIBXL_CONSOLE_TYPE_PV;
+@@ -48,9 +49,13 @@ int main_console(int argc, char **argv)
+         break;
+     case 'e':
+         escape_character = optarg;
++    case 'r':
++        replace_escape = false;
+         break;
+     }
+ 
++    setenv("XEN_CONSOLE_REPLACE_ESCAPE", replace_escape ? "1" : "0", 1);
++
+     domid = find_domain(argv[optind]);
+     if (!type)
+         libxl_primary_console_exec(ctx, domid, -1, escape_character);
+-- 
+2.44.0
+
+######## 1010-libxl-disable-vkb-by-default.patch
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index 7629f6157832..1d43725d5eed 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -390,7 +390,7 @@ int libxl__domain_build_info_setdefault(libxl__gc *gc,
+         libxl_defbool_setdefault(&b_info->u.hvm.hpet,               true);
+         libxl_defbool_setdefault(&b_info->u.hvm.vpt_align,          true);
+         libxl_defbool_setdefault(&b_info->u.hvm.usb,                false);
+-        libxl_defbool_setdefault(&b_info->u.hvm.vkb_device,         true);
++        libxl_defbool_setdefault(&b_info->u.hvm.vkb_device,         false);
+         libxl_defbool_setdefault(&b_info->u.hvm.xen_platform_pci,   true);
+         libxl_defbool_setdefault(&b_info->u.hvm.pirq,               false);
+ 
+-- 
+2.44.0
+
+######## 1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+diff --git a/xen/common/domctl.c b/xen/common/domctl.c
+index ea16b759109e..3ed121725089 100644
+--- a/xen/common/domctl.c
++++ b/xen/common/domctl.c
+@@ -414,32 +414,22 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+     case XEN_DOMCTL_createdomain:
+     {
+         domid_t        dom;
+-        static domid_t rover = 0;
++        static domid_t rover = 1;
+ 
+-        dom = op->domain;
+-        if ( (dom > 0) && (dom < DOMID_FIRST_RESERVED) )
+-        {
+-            ret = -EEXIST;
+-            if ( !is_free_domid(dom) )
+-                break;
+-        }
+-        else
+-        {
+-            for ( dom = rover + 1; dom != rover; dom++ )
+-            {
+-                if ( dom == DOMID_FIRST_RESERVED )
+-                    dom = 1;
+-                if ( is_free_domid(dom) )
+-                    break;
+-            }
+-
+-            ret = -ENOMEM;
+-            if ( dom == rover )
+-                break;
+-
+-            rover = dom;
++        /* Refuse explicit domid via op->domain */
++        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
++            return -EINVAL;
++
++        if ( rover >= DOMID_FIRST_RESERVED ) {
++            printk(XENLOG_ERR
++                   "domctl: out of available domid values, reboot the system\n");
++            return -ENOMEM;
+         }
+ 
++        dom = rover++;
++        if ( ! is_free_domid(dom) )
++            return -EEXIST;
++
+         d = domain_create(dom, &op->u.createdomain, false);
+         if ( IS_ERR(d) )
+         {
+-- 
+2.44.0
+
+######## 1012-libxl-add-qubes-gui-graphics.patch
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index 1d43725d5eed..0ed0d026de2e 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -429,6 +429,18 @@ int libxl__domain_build_info_setdefault(libxl__gc *gc,
+             libxl_defbool_setdefault(&b_info->u.hvm.sdl.opengl, false);
+         }
+ 
++        libxl_defbool_setdefault(&b_info->u.hvm.qubes_gui.enable, false);
++        if (libxl_defbool_val(b_info->u.hvm.qubes_gui.enable)) {
++            if (b_info->u.hvm.qubes_gui.domname) {
++                if (libxl__resolve_domid(gc,
++                                         b_info->u.hvm.qubes_gui.domname,
++                                         &b_info->u.hvm.qubes_gui.domid) < 0) {
++                    LOG(ERROR, "Qubes GUI domain not found.");
++                    return ERROR_INVAL;
++                }
++            }
++        }
++
+         if (libxl_defbool_val(b_info->u.hvm.spice.enable)) {
+             libxl_defbool_setdefault(&b_info->u.hvm.spice.disable_ticketing,
+                                      false);
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index ed2772ab0456..4710ded5deec 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -1720,6 +1720,13 @@ static int libxl__build_device_model_args_new(libxl__gc *gc,
+             flexarray_append(dm_args, "-net");
+             flexarray_append(dm_args, "none");
+         }
++
++        if (libxl_defbool_val(b_info->u.hvm.qubes_gui.enable)) {
++            flexarray_append_pair(dm_args, "-display",
++                                  GCSPRINTF("qubes-gui,domid=%u,log-level=%i",
++                                            b_info->u.hvm.qubes_gui.domid,
++                                            b_info->u.hvm.qubes_gui.log_level));
++        }
+     } else {
+         if (!sdl && !vnc) {
+             flexarray_append(dm_args, "-nographic");
+diff --git a/tools/libs/light/libxl_types.idl b/tools/libs/light/libxl_types.idl
+index 4e65e6fda5f1..1ad4d8dd1d3f 100644
+--- a/tools/libs/light/libxl_types.idl
++++ b/tools/libs/light/libxl_types.idl
+@@ -354,6 +354,13 @@ libxl_sdl_info = Struct("sdl_info", [
+     ("xauthority",    string),
+     ])
+ 
++libxl_qubes_gui_info = Struct("qubes_gui_info", [
++    ("enable", libxl_defbool),
++    ("domid", libxl_domid),
++    ("domname", string),
++    ("log_level", integer),
++    ])
++
+ libxl_dominfo = Struct("dominfo",[
+     ("uuid",        libxl_uuid),
+     ("domid",       libxl_domid),
+@@ -699,6 +706,7 @@ libxl_domain_build_info = Struct("domain_build_info",[
+                                        ("rdm_mem_boundary_memkb", MemKB),
+                                        ("mca_caps",         uint64),
+                                        ("pirq",             libxl_defbool),
++                                       ("qubes_gui",        libxl_qubes_gui_info),
+                                        ])),
+                  ("pv", Struct(None, [("kernel", string, {'deprecated_by': 'kernel'}),
+                                       ("slack_memkb", MemKB),
+-- 
+2.44.0
+
+######## 1013-Additional-support-in-ACPI-builder-to-support-SLIC-a.patch
+diff --git a/tools/libacpi/build.c b/tools/libacpi/build.c
+index 2f29863db154..55cc81ff18ce 100644
+--- a/tools/libacpi/build.c
++++ b/tools/libacpi/build.c
+@@ -332,6 +332,66 @@ static int construct_passthrough_tables(struct acpi_ctxt *ctxt,
+     return nr_added;
+ }
+ 
++static void fixup_headers(struct acpi_header *dest, struct acpi_header *src)
++{
++    char bounce[9];
++
++    if (dest == src)
++        return;
++
++    memset(bounce, 0, 9);
++    memcpy(bounce, dest->oem_id, 6);
++    printf("  Overwriting '%s'   with ", bounce);
++    memset(bounce, 0, 9);
++    memcpy(bounce, src->oem_id, 6);
++    printf("'%s'   in ", bounce);
++    printf("%c%c%c%c's OEM_ID\n",
++           ((char*)(&dest->signature))[0],
++           ((char*)(&dest->signature))[1],
++           ((char*)(&dest->signature))[2],
++           ((char*)(&dest->signature))[3]);
++
++
++    memcpy(dest->oem_id, src->oem_id, 6);
++
++    memset(bounce, 0, 9);
++    memcpy(bounce, dest->oem_table_id, 8);
++    printf("  Overwriting '%s' with ", bounce);
++    memset(bounce, 0, 9);
++    memcpy(bounce, src->oem_table_id, 8);
++    printf("'%s' in ", bounce);
++    printf("%c%c%c%c's OEM_TABLE_ID\n",
++           ((char*)(&dest->signature))[0],
++           ((char*)(&dest->signature))[1],
++           ((char*)(&dest->signature))[2],
++           ((char*)(&dest->signature))[3]);
++
++
++    memcpy(dest->oem_table_id, src->oem_table_id, 8);
++    set_checksum(dest, offsetof(struct acpi_header, checksum), dest->length);
++}
++
++static int is_slic(struct acpi_header *table)
++{
++    printf("  Table (%c%c%c%c) is ",
++           ((char*)(&table->signature))[0],
++           ((char*)(&table->signature))[1],
++           ((char*)(&table->signature))[2],
++           ((char*)(&table->signature))[3]);
++
++
++    if ( ( ((char*)(&table->signature))[0] == 'S' ) &&
++         ( ((char*)(&table->signature))[1] == 'L' ) &&
++         ( ((char*)(&table->signature))[2] == 'I' ) &&
++         ( ((char*)(&table->signature))[3] == 'C' ) ) {
++        printf("SLIC\n");
++        return 1;
++    }
++
++    printf ("NOT SLIC\n");
++    return 0;
++}
++
+ static int construct_secondary_tables(struct acpi_ctxt *ctxt,
+                                       unsigned long *table_ptrs,
+                                       struct acpi_config *config,
+@@ -552,6 +612,8 @@ int acpi_build_tables(struct acpi_ctxt *ctxt, struct acpi_config *config)
+     unsigned long        secondary_tables[ACPI_MAX_SECONDARY_TABLES];
+     int                  nr_secondaries, i;
+     unsigned int         fadt_size;
++    struct acpi_header  *slic_header = NULL;
++    int                  needs_id_fixup = 0;
+ 
+     acpi_info = (struct acpi_info *)config->infop;
+     memset(acpi_info, 0, sizeof(*acpi_info));
+@@ -671,6 +733,27 @@ int acpi_build_tables(struct acpi_ctxt *ctxt, struct acpi_config *config)
+     if ( nr_secondaries < 0 )
+         goto oom;
+ 
++    /* We can only have a SLIC if it was passed through. */
++    if ( config->pt.addr ) {
++        /* Check to see if one of the secondary tables is a SLIC. */
++        for (i = 0; i < nr_secondaries; i++) {
++            if (is_slic((struct acpi_header *)secondary_tables[i])) {
++                slic_header = (struct acpi_header *)secondary_tables[i];
++                needs_id_fixup = 1;
++                break;
++            }
++        }
++    }
++
++    /* If we have a SLIC, patch up the other tables to match it. */
++    if (needs_id_fixup) {
++        for (i = 0; i < nr_secondaries; i++) {
++            fixup_headers((struct acpi_header *)secondary_tables[i], slic_header);
++        }
++        fixup_headers(&fadt_10->header, slic_header);
++        fixup_headers(&fadt->header, slic_header);
++    }
++
+     xsdt = ctxt->mem_ops.alloc(ctxt, sizeof(struct acpi_20_xsdt) + 
+                                sizeof(uint64_t) * nr_secondaries,
+                                16);
+@@ -680,9 +763,13 @@ int acpi_build_tables(struct acpi_ctxt *ctxt, struct acpi_config *config)
+     for ( i = 0; secondary_tables[i]; i++ )
+         xsdt->entry[i+1] = secondary_tables[i];
+     xsdt->header.length = sizeof(struct acpi_header) + (i+1)*sizeof(uint64_t);
+-    set_checksum(xsdt,
+-                 offsetof(struct acpi_header, checksum),
+-                 xsdt->header.length);
++    if (needs_id_fixup) {
++        fixup_headers(&xsdt->header, slic_header);
++    } else {
++        set_checksum(xsdt,
++                     offsetof(struct acpi_header, checksum),
++                     xsdt->header.length);
++    }
+ 
+     rsdt = ctxt->mem_ops.alloc(ctxt, sizeof(struct acpi_20_rsdt) +
+                                sizeof(uint32_t) * nr_secondaries,
+@@ -693,9 +780,13 @@ int acpi_build_tables(struct acpi_ctxt *ctxt, struct acpi_config *config)
+     for ( i = 0; secondary_tables[i]; i++ )
+         rsdt->entry[i+1] = secondary_tables[i];
+     rsdt->header.length = sizeof(struct acpi_header) + (i+1)*sizeof(uint32_t);
+-    set_checksum(rsdt,
+-                 offsetof(struct acpi_header, checksum),
+-                 rsdt->header.length);
++    if (needs_id_fixup) {
++        fixup_headers(&rsdt->header, slic_header);
++    } else {
++        set_checksum(rsdt,
++                     offsetof(struct acpi_header, checksum),
++                     rsdt->header.length);
++    }
+ 
+     /*
+      * Fill in low-memory data structures: acpi_info and RSDP.
+@@ -705,6 +796,9 @@ int acpi_build_tables(struct acpi_ctxt *ctxt, struct acpi_config *config)
+     memcpy(rsdp, &Rsdp, sizeof(struct acpi_20_rsdp));
+     rsdp->rsdt_address = ctxt->mem_ops.v2p(ctxt, rsdt);
+     rsdp->xsdt_address = ctxt->mem_ops.v2p(ctxt, xsdt);
++    if (needs_id_fixup) {
++        memcpy(rsdp->oem_id, slic_header->oem_id, 6);
++    }
+     set_checksum(rsdp,
+                  offsetof(struct acpi_10_rsdp, checksum),
+                  sizeof(struct acpi_10_rsdp));
+-- 
+2.44.0
+
+######## 1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index 0ed0d026de2e..d89515b8693e 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -1209,12 +1209,18 @@ int libxl__domain_config_setdefault(libxl__gc *gc,
+      * This will be insufficient if and when ARM does PCI hotplug.
+      */
+     bool need_pt = d_config->num_pcidevs || d_config->num_dtdevs;
++    bool iommu_enabled = physinfo.cap_hvm_directio;
++    if (need_pt && !iommu_enabled &&
++            c_info->type == LIBXL_DOMAIN_TYPE_PV &&
++            libxl__is_insecure_pv_passthrough_enabled(gc)) {
++        /* allow insecure PV with IOMMU usage */
++        need_pt = false;
++    }
+     if (c_info->passthrough == LIBXL_PASSTHROUGH_DEFAULT) {
+         c_info->passthrough = need_pt
+             ? LIBXL_PASSTHROUGH_ENABLED : LIBXL_PASSTHROUGH_DISABLED;
+     }
+ 
+-    bool iommu_enabled = physinfo.cap_hvm_directio;
+     if (c_info->passthrough != LIBXL_PASSTHROUGH_DISABLED && !iommu_enabled) {
+         LOGD(ERROR, domid,
+              "passthrough not supported on this platform\n");
+diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+index 3a1841b2ed90..532c42cda89c 100644
+--- a/tools/libs/light/libxl_internal.h
++++ b/tools/libs/light/libxl_internal.h
+@@ -4850,6 +4850,8 @@ static inline const char *libxl__qemu_qmp_path(libxl__gc *gc, int domid)
+     return GCSPRINTF("%s/qmp-libxl-%d", libxl__run_dir_path(), domid);
+ }
+ 
++_hidden bool libxl__is_insecure_pv_passthrough_enabled(libxl__gc *gc);
++
+ /* Send control commands over xenstore and wait for an Ack. */
+ _hidden int libxl__domain_pvcontrol(libxl__egc *egc,
+                                     libxl__xswait_state *pvcontrol,
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 6b8d8945b390..3a449d1cc0b7 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1539,8 +1539,10 @@ out_no_irq:
+         r = xc_assign_device(ctx->xch, domid, pci_encode_bdf(pci), flag);
+         if (r < 0 && (hvm || errno != ENOSYS)) {
+             LOGED(ERROR, domainid, "xc_assign_device failed");
+-            rc = ERROR_FAIL;
+-            goto out;
++            if (hvm || errno != EOPNOTSUPP || !libxl__is_insecure_pv_passthrough_enabled(gc)) {
++                rc = ERROR_FAIL;
++                goto out;
++            }
+         }
+     }
+ 
+@@ -1591,6 +1593,41 @@ static int libxl__device_pci_reset(libxl__gc *gc, unsigned int domain, unsigned
+     return -1;
+ }
+ 
++bool libxl__is_insecure_pv_passthrough_enabled(libxl__gc *gc)
++{
++    FILE *f = fopen("/proc/cmdline", "r");
++    char cmdline[4096], *tok;
++    size_t read_s;
++    static int is_enabled = -1;
++
++    if (is_enabled != -1)
++        return is_enabled;
++
++    if (!f) {
++        LOG(WARN, "Failed to open /proc/cmdline: %d", errno);
++        return false;
++    }
++    read_s = fread(cmdline, 1, sizeof(cmdline) - 1, f);
++    if (!feof(f) || ferror(f)) {
++        LOG(WARN, "Failed to read /proc/cmdline: %d", errno);
++        fclose(f);
++        return false;
++    }
++    cmdline[read_s] = 0;
++    fclose(f);
++
++    tok = strtok(cmdline, " \n");
++    while (tok) {
++        if (strcmp(tok, "qubes.enable_insecure_pv_passthrough") == 0) {
++            is_enabled = 1;
++            return true;
++        }
++        tok = strtok(NULL, " \n");
++    }
++    is_enabled = 0;
++    return false;
++}
++
+ int libxl__device_pci_setdefault(libxl__gc *gc, uint32_t domid,
+                                  libxl_device_pci *pci, bool hotplug)
+ {
+-- 
+2.48.1
+
+######## 1015-gnttab-disable-grant-tables-v2-by-default.patch
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index ebe2d2a3ceec..632c4c307c33 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -179,7 +179,7 @@ static int cf_check parse_gnttab_max_maptrack_frames(const char *arg)
+ }
+ 
+ #ifndef GNTTAB_MAX_VERSION
+-#define GNTTAB_MAX_VERSION 2
++#define GNTTAB_MAX_VERSION 1
+ #endif
+ 
+ unsigned int __read_mostly opt_gnttab_max_version = GNTTAB_MAX_VERSION;
+-- 
+2.44.0
+
+######## 1016-cpufreq-enable-HWP-by-default.patch
+diff --git a/docs/misc/xen-command-line.pandoc b/docs/misc/xen-command-line.pandoc
+index 98a45211556b..2096ae5841de 100644
+--- a/docs/misc/xen-command-line.pandoc
++++ b/docs/misc/xen-command-line.pandoc
+@@ -513,7 +513,7 @@ choice of `dom0-kernel` is deprecated and not supported by all Dom0 kernels.
+   for `xen`.  It is a boolean for `hwp`.
+ * `hwp` selects Hardware-Controlled Performance States (HWP) on supported Intel
+   hardware.  HWP is a Skylake+ feature which provides better CPU power
+-  management.  The default is disabled.  If `hwp` is selected, but hardware
++  management.  The default is enabled.  If `hwp` is selected, but hardware
+   support is not available, Xen will fallback to cpufreq=xen.
+ * `<hdc>` is a boolean to enable Hardware Duty Cycling (HDC).  HDC enables the
+   processor to autonomously force physical package components into idle state.
+diff --git a/xen/drivers/cpufreq/cpufreq.c b/xen/drivers/cpufreq/cpufreq.c
+index 8659ad3aee51..cfea722b3683 100644
+--- a/xen/drivers/cpufreq/cpufreq.c
++++ b/xen/drivers/cpufreq/cpufreq.c
+@@ -64,8 +64,8 @@ LIST_HEAD_READ_MOSTLY(cpufreq_governor_list);
+ /* set xen as default cpufreq */
+ enum cpufreq_controller cpufreq_controller = FREQCTL_xen;
+ 
+-enum cpufreq_xen_opt __initdata cpufreq_xen_opts[2] = { CPUFREQ_xen,
+-                                                        CPUFREQ_none };
++enum cpufreq_xen_opt __initdata cpufreq_xen_opts[2] = { CPUFREQ_hwp,
++                                                        CPUFREQ_xen };
+ unsigned int __initdata cpufreq_xen_cnt = 1;
+ 
+ static int __init cpufreq_cmdline_parse(const char *s, const char *e);
+-- 
+2.44.0
+
+######## 1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 0302b5990f06..35e3e1360423 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -2594,17 +2594,128 @@ void libxl__device_pci_destroy_all(libxl__egc *egc, uint32_t domid,
+     libxl_device_pci_list_free(pcis, num);
+ }
+ 
++static int libxl__grant_legacy_vga_permissions(libxl__gc *gc, const uint32_t domid) {
++    int ret, i;
++    uint64_t vga_iomem_start = 0xa0000 >> XC_PAGE_SHIFT;
++    uint64_t vga_iomem_npages = 0x20; // vga ram + vbios
++    uint64_t vga_vbios_start = 0xc0000 >> XC_PAGE_SHIFT;
++    uint64_t vga_vbios_npages = 0x20;
++    uint32_t stubdom_domid = libxl_get_stubdom_id(CTX, domid);
++    uint64_t vga_ioport_start[] = {0x3B0, 0x3C0};
++    uint64_t vga_ioport_size[] = {0xC, 0x20};
++
++    // VGA RAM
++    ret = xc_domain_iomem_permission(CTX->xch, stubdom_domid,
++                                     vga_iomem_start, vga_iomem_npages, 1);
++    if (ret < 0) {
++        LOGED(ERROR, domid,
++              "failed to give stubdom%d access to iomem range "
++              "%"PRIx64"-%"PRIx64" for VGA passthru",
++              stubdom_domid,
++              vga_iomem_start, (vga_iomem_start + (vga_iomem_npages << XC_PAGE_SHIFT) - 1));
++        return ret;
++    }
++    ret = xc_domain_iomem_permission(CTX->xch, domid,
++                                     vga_iomem_start, vga_iomem_npages, 1);
++    if (ret < 0) {
++        LOGED(ERROR, domid,
++              "failed to give dom%d access to iomem range "
++              "%"PRIx64"-%"PRIx64" for VGA passthru",
++              domid, vga_iomem_start, (vga_iomem_start + (vga_iomem_npages << XC_PAGE_SHIFT) - 1));
++        return ret;
++    }
++
++    // VGA ROM
++    ret = xc_domain_memory_mapping(CTX->xch, stubdom_domid, vga_vbios_start, vga_vbios_start, vga_vbios_npages, DPCI_ADD_MAPPING);
++    if (ret < 0) {
++        LOGED(ERROR, domid, "failed to map VBIOS to stubdom%d", stubdom_domid);
++        return ret;
++    }
++
++    // VGA IOPORTS
++    for (i = 0 ; i < 2 ; i++) {
++        ret = xc_domain_ioport_permission(CTX->xch, stubdom_domid,
++                                          vga_ioport_start[i], vga_ioport_size[i], 1);
++        if (ret < 0) {
++            LOGED(ERROR, domid,
++                  "failed to give stubdom%d access to ioport range "
++                  "%"PRIx64"-%"PRIx64" for VGA passthru",
++                  stubdom_domid,
++                  vga_ioport_start[i], (vga_ioport_start[i] + vga_ioport_size[i] - 1));
++            return ret;
++        }
++        ret = xc_domain_ioport_permission(CTX->xch, domid,
++                                          vga_ioport_start[i], vga_ioport_size[i], 1);
++        if (ret < 0) {
++            LOGED(ERROR, domid,
++                  "failed to give dom%d access to ioport range "
++                  "%"PRIx64"-%"PRIx64" for VGA passthru",
++                  domid, vga_ioport_start[i], (vga_ioport_start[i] + vga_ioport_size[i] - 1));
++            return ret;
++        }
++    }
++
++    return 0;
++}
++
++static int libxl__grant_igd_opregion_permission(libxl__gc *gc, const uint32_t domid) {
++    char* sysfs_path;
++    FILE* f;
++    uint32_t igd_host_opregion;
++    int ret = 0;
++    uint32_t stubdom_domid = libxl_get_stubdom_id(CTX, domid);
++
++    sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/config", 0, 0, 2, 0);
++    f = fopen(sysfs_path, "r");
++    if (!f) {
++        LOGED(ERROR, domid, "Unable to access IGD config space");
++        return ERROR_FAIL;
++    }
++
++    ret = fseek(f, 0xfc, SEEK_SET);
++    if (ret < 0) {
++        LOGED(ERROR, domid, "Unable to lseek in PCI config space");
++        goto out;
++    }
++
++    ret = fread((void*)&igd_host_opregion, 4, 1, f);
++    if (ret < 0) {
++        LOGED(ERROR, domid, "Unable to read opregion register");
++        goto out;
++    }
++
++    ret = xc_domain_iomem_permission(CTX->xch, stubdom_domid,
++                                     (unsigned long)(igd_host_opregion >> XC_PAGE_SHIFT), 0x3, 1);
++    if (ret < 0) {
++        LOGED(ERROR, domid,
++              "failed to give stubdom%d access to %"PRIx32" opregions for igd passthrough", stubdom_domid, igd_host_opregion);
++        goto out;
++    }
++
++    ret = xc_domain_iomem_permission(CTX->xch, domid,
++                                     (unsigned long)(igd_host_opregion >> XC_PAGE_SHIFT), 0x3, 1);
++    if (ret < 0) {
++        LOGED(ERROR, domid,
++              "failed to give dom%d access to %"PRIx32" opregions for igd passthrough", domid, igd_host_opregion);
++        goto out;
++    }
++
++    out:
++    if(f)
++        fclose(f);
++    return ret;
++}
++
+ int libxl__grant_vga_iomem_permission(libxl__gc *gc, const uint32_t domid,
+                                       libxl_domain_config *const d_config)
+ {
+-    int i, ret;
++    int i, ret = 0;
++    bool vga_found = false, igd_found = false;
+ 
+     if (!libxl_defbool_val(d_config->b_info.u.hvm.gfx_passthru))
+         return 0;
+ 
+-    for (i = 0 ; i < d_config->num_pcidevs ; i++) {
+-        uint64_t vga_iomem_start = 0xa0000 >> XC_PAGE_SHIFT;
+-        uint32_t stubdom_domid;
++    for (i = 0 ; i < d_config->num_pcidevs && !igd_found ; i++) {
+         libxl_device_pci *pci = &d_config->pcidevs[i];
+         unsigned long pci_device_class;
+ 
+@@ -2613,30 +2724,19 @@ int libxl__grant_vga_iomem_permission(libxl__gc *gc, const uint32_t domid,
+                 pci_device_class != 0x038000) /* Display class */
+             continue;
+ 
+-        stubdom_domid = libxl_get_stubdom_id(CTX, domid);
+-        ret = xc_domain_iomem_permission(CTX->xch, stubdom_domid,
+-                                         vga_iomem_start, 0x20, 1);
+-        if (ret < 0) {
+-            LOGED(ERROR, domid,
+-                  "failed to give stubdom%d access to iomem range "
+-                  "%"PRIx64"-%"PRIx64" for VGA passthru",
+-                  stubdom_domid,
+-                  vga_iomem_start, (vga_iomem_start + 0x20 - 1));
+-            return ret;
+-        }
+-        ret = xc_domain_iomem_permission(CTX->xch, domid,
+-                                         vga_iomem_start, 0x20, 1);
+-        if (ret < 0) {
+-            LOGED(ERROR, domid,
+-                  "failed to give dom%d access to iomem range "
+-                  "%"PRIx64"-%"PRIx64" for VGA passthru",
+-                  domid, vga_iomem_start, (vga_iomem_start + 0x20 - 1));
+-            return ret;
+-        }
+-        break;
++        vga_found = true;
++        if (pci->bus == 0 && pci->dev == 2 && pci->func == 0)
++            igd_found = true;
+     }
+ 
+-    return 0;
++    if (vga_found)
++        ret = libxl__grant_legacy_vga_permissions(gc, domid);
++    if (ret < 0)
++        return ret;
++    if (igd_found)
++        ret = libxl__grant_igd_opregion_permission(gc, domid);
++
++    return ret;
+ }
+ 
+ static int libxl_device_pci_compare(const libxl_device_pci *d1,
+-- 
+2.44.0
+
+######## 1018-x86-Use-Linux-s-PAT.patch
+diff --git a/xen/arch/x86/include/asm/page.h b/xen/arch/x86/include/asm/page.h
+index 350d1fb1100f..2624cc6bdae5 100644
+--- a/xen/arch/x86/include/asm/page.h
++++ b/xen/arch/x86/include/asm/page.h
+@@ -333,11 +333,11 @@ void efi_update_l4_pgtable(unsigned int l4idx, l4_pgentry_t l4e);
+ 
+ /* Memory types, encoded under Xen's choice of MSR_PAT. */
+ #define _PAGE_WB         (                                0)
+-#define _PAGE_WT         (                        _PAGE_PWT)
++#define _PAGE_WC         (                        _PAGE_PWT)
+ #define _PAGE_UCM        (            _PAGE_PCD            )
+ #define _PAGE_UC         (            _PAGE_PCD | _PAGE_PWT)
+-#define _PAGE_WC         (_PAGE_PAT                        )
+ #define _PAGE_WP         (_PAGE_PAT |             _PAGE_PWT)
++#define _PAGE_WT         (_PAGE_PAT | _PAGE_PCD | _PAGE_PWT)
+ 
+ /*
+  * Debug option: Ensure that granted mappings are not implicitly unmapped.
+diff --git a/xen/arch/x86/include/asm/processor.h b/xen/arch/x86/include/asm/processor.h
+index c26ef9090c3a..ec881b880d4d 100644
+--- a/xen/arch/x86/include/asm/processor.h
++++ b/xen/arch/x86/include/asm/processor.h
+@@ -65,16 +65,17 @@
+ 
+ /*
+  * Host IA32_CR_PAT value to cover all memory types.  This is not the default
+- * MSR_PAT value, and is an ABI with PV guests.
++ * MSR_PAT value, and is and is the same one used by Linux.  The proprietary
++ * Nvidia driver (and possibly other kernel code) requires this value.
+  */
+ #define XEN_MSR_PAT ((_AC(X86_MT_WB,  ULL) << 0x00) | \
+-                     (_AC(X86_MT_WT,  ULL) << 0x08) | \
++                     (_AC(X86_MT_WC,  ULL) << 0x08) | \
+                      (_AC(X86_MT_UCM, ULL) << 0x10) | \
+                      (_AC(X86_MT_UC,  ULL) << 0x18) | \
+-                     (_AC(X86_MT_WC,  ULL) << 0x20) | \
++                     (_AC(X86_MT_WB,  ULL) << 0x20) | \
+                      (_AC(X86_MT_WP,  ULL) << 0x28) | \
+-                     (_AC(X86_MT_UC,  ULL) << 0x30) | \
+-                     (_AC(X86_MT_UC,  ULL) << 0x38))
++                     (_AC(X86_MT_UCM, ULL) << 0x30) | \
++                     (_AC(X86_MT_WT,  ULL) << 0x38))
+ 
+ #ifndef __ASSEMBLY__
+ 
+diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+index 702c76a879e5..b30453b9de11 100644
+--- a/xen/arch/x86/mm.c
++++ b/xen/arch/x86/mm.c
+@@ -6365,14 +6365,6 @@ unsigned long get_upper_mfn_bound(void)
+  */
+ static void __init __maybe_unused build_assertions(void)
+ {
+-    /*
+-     * If this trips, any guests that blindly rely on the public API in xen.h
+-     * (instead of reading the PAT from Xen, as Linux 3.19+ does) will be
+-     * broken.  Furthermore, live migration of PV guests between Xen versions
+-     * using different PATs will not work.
+-     */
+-    BUILD_BUG_ON(XEN_MSR_PAT != 0x050100070406ULL);
+-
+     /*
+      * _PAGE_WB must be zero for several reasons, not least because Linux
+      * assumes it.
+-- 
+2.44.0
+
+######## 1020-xen-tools-qubes-vm.patch
+diff --git a/tools/Makefile b/tools/Makefile
+index 9e28027835..bf06a778bb 100644
+--- a/tools/Makefile
++++ b/tools/Makefile
+@@ -6,40 +6,17 @@ include $(XEN_ROOT)/tools/Rules.mk
+ 
+ SUBDIRS-y :=
+ SUBDIRS-y += libs
+-SUBDIRS-y += flask
+-SUBDIRS-y += fuzz
+ SUBDIRS-y += xs-clients
+ SUBDIRS-$(XENSTORE_XENSTORED) += xenstored
+-SUBDIRS-y += misc
+-SUBDIRS-y += examples
+ SUBDIRS-y += hotplug
+-SUBDIRS-y += xentrace
+-SUBDIRS-$(CONFIG_XCUTILS) += xcutils
+-SUBDIRS-$(CONFIG_X86) += firmware
+-SUBDIRS-y += console
+-SUBDIRS-y += xenmon
+-SUBDIRS-$(XENSTAT_XENTOP) += xentop
+-SUBDIRS-$(CONFIG_LIBFSIMAGE) += libfsimage
+ SUBDIRS-$(CONFIG_Linux) += vchan
+ 
+-# do not recurse in to a dir we are about to delete
+-ifneq "$(MAKECMDGOALS)" "distclean"
+-SUBDIRS-$(CONFIG_QEMU_TRAD) += qemu-xen-traditional-dir
+-SUBDIRS-$(CONFIG_QEMU_XEN) += qemu-xen-dir
+-endif
+-
+-SUBDIRS-y += xenpmd
+ SUBDIRS-$(CONFIG_GOLANG) += golang
+ SUBDIRS-y += xl
+ SUBDIRS-y += helpers
+ SUBDIRS-y += 9pfsd
+-SUBDIRS-$(CONFIG_X86) += xenpaging
+-SUBDIRS-$(CONFIG_X86) += debugger
+-SUBDIRS-$(CONFIG_TESTS) += tests
+ 
+ SUBDIRS-y += python
+-SUBDIRS-$(CONFIG_PYGRUB) += pygrub
+-SUBDIRS-$(OCAML_TOOLS) += ocaml
+ 
+ ifeq ($(CONFIG_RUMP),y)
+ SUBDIRS-y := libs
+-- 
+2.37.3
+
+######## 1100-Define-build-dates-time-based-on-SOURCE_DATE_EPOCH.patch
+diff --git a/Config.mk b/Config.mk
+index e7aa8ceaaf3b..729ed9e8434e 100644
+--- a/Config.mk
++++ b/Config.mk
+@@ -249,3 +249,5 @@ QEMU_UPSTREAM_LOC ?= $(call or,$(wildcard $(QEMU_UPSTREAM_INTREE)),\
+                                $(QEMU_UPSTREAM_URL))
+ 
+ CONFIG_TESTS       ?= y
++
++DATE_EPOCH_OPTS := $(if $(SOURCE_DATE_EPOCH),-u -d "@$(SOURCE_DATE_EPOCH)")
+\ No newline at end of file
+diff --git a/INSTALL b/INSTALL
+index 88c1464816bd..22fce650f9a0 100644
+--- a/INSTALL
++++ b/INSTALL
+@@ -235,6 +235,12 @@ XEN_BUILD_TIME=hh:mm:ss
+ SMBIOS_REL_DATE=mm/dd/yyyy
+ VGABIOS_REL_DATE="dd Mon yyyy"
+ 
++It is sufficient to define only SOURCE_DATE_EPOCH instead of the above
++variables for having reproducible builds. By default, they use
++SOURCE_DATE_EPOCH if defined. For specifications of SOURCE_DATE_EPOCH,
++we refer to https://reproducible-builds.org/docs/source-date-epoch.
++SOURCE_DATE_EPOCH=
++
+ This variable can be used to point to a different git binary to be used.
+ GIT=
+ 
+diff --git a/tools/firmware/hvmloader/Makefile b/tools/firmware/hvmloader/Makefile
+index 84cba171cd6b..d94df1cd88b6 100644
+--- a/tools/firmware/hvmloader/Makefile
++++ b/tools/firmware/hvmloader/Makefile
+@@ -23,7 +23,7 @@ include $(XEN_ROOT)/tools/firmware/Rules.mk
+ ld-option = $(shell if $(LD) -v $(1) >/dev/null 2>&1; then echo y; else echo n; fi)
+ 
+ # SMBIOS spec requires format mm/dd/yyyy
+-SMBIOS_REL_DATE ?= $(shell date +%m/%d/%Y)
++SMBIOS_REL_DATE ?= $(shell date $(DATE_EPOCH_OPTS) +%m/%d/%Y)
+ 
+ CFLAGS += $(CFLAGS_xeninclude) -fno-pic
+ 
+diff --git a/tools/firmware/vgabios/Makefile b/tools/firmware/vgabios/Makefile
+index 3284812fdec8..4350ef402127 100644
+--- a/tools/firmware/vgabios/Makefile
++++ b/tools/firmware/vgabios/Makefile
+@@ -5,7 +5,8 @@ BCC = bcc
+ AS86 = as86
+ 
+ RELEASE = `pwd | sed "s-.*/--"`
+-VGABIOS_REL_DATE ?= `date '+%d %b %Y'`
++VGABIOS_REL_DATE ?= $(shell date $(DATE_EPOCH_OPTS) +%d %b %Y)
++
+ RELVERS = `pwd | sed "s-.*/--" | sed "s/vgabios//" | sed "s/-//"`
+ 
+ VGABIOS_DATE = "-DVGABIOS_DATE=\"$(VGABIOS_REL_DATE)\""
+diff --git a/xen/Makefile b/xen/Makefile
+index e9fd19536f2c..02e947da95a0 100644
+--- a/xen/Makefile
++++ b/xen/Makefile
+@@ -15,10 +15,10 @@ ifeq ($(origin XEN_DOMAIN), undefined)
+ export XEN_DOMAIN	:= $(shell ([ -x /bin/dnsdomainname ] && /bin/dnsdomainname) || ([ -x /bin/domainname ] && /bin/domainname || echo [unknown]))
+ endif
+ ifeq ($(origin XEN_BUILD_DATE), undefined)
+-export XEN_BUILD_DATE	:= $(shell LC_ALL=C date)
++export XEN_BUILD_DATE	:= $(shell LC_ALL=C date $(DATE_EPOCH_OPTS))
+ endif
+ ifeq ($(origin XEN_BUILD_TIME), undefined)
+-export XEN_BUILD_TIME	:= $(shell LC_ALL=C date +%T)
++export XEN_BUILD_TIME	:= $(shell LC_ALL=C date $(DATE_EPOCH_OPTS) +%T)
+ endif
+ ifeq ($(origin XEN_BUILD_HOST), undefined)
+ export XEN_BUILD_HOST	:= $(shell hostname)
+-- 
+2.44.0
+
+######## 1101-docs-rename-DATE-to-PANDOC_REL_DATE-and-allow-to-spe.patch
+diff --git a/INSTALL b/INSTALL
+index 22fce650f9a0..14edf0b8ccce 100644
+--- a/INSTALL
++++ b/INSTALL
+@@ -234,6 +234,7 @@ XEN_BUILD_DATE=<output of date(1)>
+ XEN_BUILD_TIME=hh:mm:ss
+ SMBIOS_REL_DATE=mm/dd/yyyy
+ VGABIOS_REL_DATE="dd Mon yyyy"
++PANDOC_REL_DATE="+%Y-%m-%d"
+ 
+ It is sufficient to define only SOURCE_DATE_EPOCH instead of the above
+ variables for having reproducible builds. By default, they use
+diff --git a/docs/Makefile b/docs/Makefile
+index 966a104490ac..a9da3ce3e9b1 100644
+--- a/docs/Makefile
++++ b/docs/Makefile
+@@ -3,7 +3,7 @@ include $(XEN_ROOT)/Config.mk
+ -include $(XEN_ROOT)/config/Docs.mk
+ 
+ VERSION		:= $(shell $(MAKE) -C $(XEN_ROOT)/xen --no-print-directory xenversion)
+-DATE		:= $(shell date +%Y-%m-%d)
++PANDOC_REL_DATE	?= $(shell date $(DATE_EPOCH_OPTS) +%Y-%m-%d)
+ 
+ DOC_ARCHES      := arm x86_32 x86_64
+ MAN_SECTIONS    := 1 5 7 8
+@@ -98,7 +98,7 @@ man$(1)/%.$(1): man/%.$(1).pandoc Makefile
+ ifneq ($(PANDOC),)
+ 	@$(INSTALL_DIR) $$(@D)
+ 	$(PANDOC) --standalone -V title=$$* -V section=$(1) \
+-		      -V date="$(DATE)" -V footer="$(VERSION)" \
++		      -V date="$(PANDOC_REL_DATE)" -V footer="$(VERSION)" \
+ 			  -V header=Xen $$< -t man --output $$@
+ else
+ 	@echo "pandoc not installed; skipping $$@"
+-- 
+2.44.0
+
+######## 1102-docs-xen-headers-use-alphabetical-sorting-for-incont.patch
+diff --git a/docs/xen-headers b/docs/xen-headers
+index 8c434d77e20e..98ffe814500b 100755
+--- a/docs/xen-headers
++++ b/docs/xen-headers
+@@ -331,7 +331,7 @@ sub output_index () {
+ <h2>Starting points</h2>
+ <ul>
+ END
+-    foreach my $ic (sort { $a->{Seq} <=> $b->{Seq} or $a->{Title} cmp $b->{Title} } @incontents) {
++    foreach my $ic (sort { $a->{Href} cmp $b->{Href} } @incontents) {
+         $o .= "<li><a href=\"$ic->{Href}\">$ic->{Title}</a></li>\n";
+     }
+     $o .= "</ul>\n";
+-- 
+2.44.0
+
+######## 1103-Strip-build-path-directories-in-tools-xen-and-xen-ar.patch
+diff --git a/tools/Rules.mk b/tools/Rules.mk
+index 18cf83f5be83..5bb089e6b238 100644
+--- a/tools/Rules.mk
++++ b/tools/Rules.mk
+@@ -176,6 +176,8 @@ endif
+ CFLAGS-$(CONFIG_X86_32) += $(call cc-option,$(CC),-mno-tls-direct-seg-refs)
+ CFLAGS += $(CFLAGS-y)
+ 
++CFLAGS += -ffile-prefix-map=$(XEN_ROOT)=.
++
+ CFLAGS += $(EXTRA_CFLAGS_XEN_TOOLS)
+ 
+ INSTALL_PYTHON_PROG = \
+diff --git a/xen/Makefile b/xen/Makefile
+index 02e947da95a0..c7340bedbe40 100644
+--- a/xen/Makefile
++++ b/xen/Makefile
+@@ -408,6 +408,8 @@ ifneq ($(CONFIG_CC_IS_CLANG),y)
+ CFLAGS += -Wa,--strip-local-absolute
+ endif
+ 
++CFLAGS += -ffile-prefix-map=$(XEN_ROOT)=.
++
+ AFLAGS += -D__ASSEMBLY__
+ 
+ $(call cc-option-add,CFLAGS,CC,-Wa$$(comma)--noexecstack)
+diff --git a/xen/arch/x86/Makefile b/xen/arch/x86/Makefile
+index d902fb7accd9..898065e78950 100644
+--- a/xen/arch/x86/Makefile
++++ b/xen/arch/x86/Makefile
+@@ -135,6 +135,7 @@ $(TARGET): $(TARGET)-syms $(efi-y) $(obj)/boot/mkelf32
+ 	mv $(TMP) $(TARGET)
+ 
+ CFLAGS-$(XEN_BUILD_EFI) += -DXEN_BUILD_EFI
++CFLAGS-$(XEN_BUILD_EFI) += -ffile-prefix-map=$(XEN_ROOT)=.
+ 
+ $(TARGET)-syms: $(objtree)/prelink.o $(obj)/xen.lds
+ 	$(LD) $(XEN_LDFLAGS) -T $(obj)/xen.lds $< $(build_id_linker) \
+-- 
+2.44.0
+
+######## 1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+index b30453b9de11..54734371681e 100644
+--- a/xen/arch/x86/mm.c
++++ b/xen/arch/x86/mm.c
+@@ -4693,6 +4693,61 @@ static int cf_check handle_iomem_range(
+     return err || s > e ? err : _handle_iomem_range(s, e, p);
+ }
+ 
++static int get_mfn_from_pfn(XEN_GUEST_HANDLE(xen_get_mfn_from_pfn_t) arg)
++{
++    struct xen_get_mfn_from_pfn cmd_info;
++    struct domain *d;
++    int rc=0, i;
++    xen_pfn_t *pfns = NULL;
++    xen_pfn_t pfn;
++    struct p2m_domain *p2m;
++    p2m_type_t t;
++
++    if ( !is_hardware_domain(current->domain) )
++        return -EPERM;
++
++    if ( copy_from_guest(&cmd_info, arg, 1) )
++        return -EFAULT;
++
++    d = rcu_lock_domain_by_any_id(cmd_info.domid);
++    if ( d == NULL )
++        return -ESRCH;
++
++    /* sanity check for security */
++    if (cmd_info.nr_pfns > 2048 )
++        return -ENOMEM;
++
++    pfns = xmalloc_array(xen_pfn_t, cmd_info.nr_pfns);
++    if (pfns == NULL)
++        return -ENOMEM;
++
++    if (copy_from_guest(pfns, cmd_info.pfn_list, cmd_info.nr_pfns)){
++        rc = -EFAULT;
++        goto out;
++    }
++
++    p2m = p2m_get_hostp2m(d);
++    for(i=0; i < cmd_info.nr_pfns; i++){
++        pfn = pfns[i];
++        pfns[i] = mfn_x(get_gfn_query(d, pfn, &t));
++		if(pfns[i] == mfn_x(INVALID_MFN)){
++			rc = -EINVAL;
++			goto out;
++		}
++		put_gfn(d, pfn);
++    }
++
++    if (copy_to_guest(cmd_info.pfn_list, pfns, cmd_info.nr_pfns)){
++        rc = -EFAULT;
++        goto out;
++    }
++
++out:
++    rcu_unlock_domain(d);
++    xfree(pfns);
++    return rc;
++}
++
+ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
+     int rc;
+@@ -4915,6 +4970,15 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+     }
+ #endif
+ 
++#ifdef __x86_64__
++    case XENMEM_get_sharing_freed_pages:
++        return mem_sharing_get_nr_saved_mfns();
++#endif
++
++    case XENMEM_get_mfn_from_pfn:
++        return get_mfn_from_pfn(guest_handle_cast(arg, xen_get_mfn_from_pfn_t));
++        break;
++
+     default:
+         return subarch_memory_op(cmd, arg);
+     }
+diff --git a/xen/include/public/memory.h b/xen/include/public/memory.h
+index 5e545ae9a418..c522241e141f 100644
+--- a/xen/include/public/memory.h
++++ b/xen/include/public/memory.h
+@@ -682,6 +682,29 @@ struct xen_mem_acquire_resource {
+ typedef struct xen_mem_acquire_resource xen_mem_acquire_resource_t;
+ DEFINE_XEN_GUEST_HANDLE(xen_mem_acquire_resource_t);
+ 
++/*
++ * Translate the given guest PFNs to MFNs
++ */
++#define XENMEM_get_mfn_from_pfn    29
++struct xen_get_mfn_from_pfn {
++    /*
++     * Pointer to buffer to fill with list of pfn.
++     * for IN, it contains the guest PFN that need to translated
++     * for OUT, it contains the translated MFN. or INVALID_MFN if no valid translation
++     */
++    XEN_GUEST_HANDLE(xen_pfn_t) pfn_list;
++
++    /*
++     * IN: Size of the pfn_array.
++     */
++    unsigned int nr_pfns;
++
++    /* IN: which domain */
++    domid_t domid;
++};
++typedef struct xen_get_mfn_from_pfn xen_get_mfn_from_pfn_t;
++DEFINE_XEN_GUEST_HANDLE(xen_get_mfn_from_pfn_t);
++
+ /*
+  * XENMEM_get_vnumainfo used by guest to get
+  * vNUMA topology from hypervisor.
+-- 
+2.48.1
+
+######## 1201-patch-gvt-hvmloader.patch.patch
+diff --git a/tools/firmware/hvmloader/config.h b/tools/firmware/hvmloader/config.h
+index cd716bf39245..c9184366641b 100644
+--- a/tools/firmware/hvmloader/config.h
++++ b/tools/firmware/hvmloader/config.h
+@@ -4,7 +4,7 @@
+ #include <stdint.h>
+ #include <stdbool.h>
+ 
+-enum virtual_vga { VGA_none, VGA_std, VGA_cirrus, VGA_pt };
++enum virtual_vga { VGA_none, VGA_std, VGA_cirrus, VGA_pt, VGA_vgt };
+ extern enum virtual_vga virtual_vga;
+ 
+ extern unsigned long igd_opregion_pgbase;
+diff --git a/tools/firmware/hvmloader/pci.c b/tools/firmware/hvmloader/pci.c
+index c3c61ca060a6..fe5ad75e9eb4 100644
+--- a/tools/firmware/hvmloader/pci.c
++++ b/tools/firmware/hvmloader/pci.c
+@@ -23,6 +23,7 @@
+ #include "hypercall.h"
+ #include "config.h"
+ #include "pci_regs.h"
++#include "vgt.h"
+ 
+ #include <xen/memory.h>
+ #include <xen/hvm/ioreq.h>
+@@ -91,6 +92,7 @@ void pci_setup(void)
+     uint16_t class, vendor_id, device_id;
+     unsigned int bar, pin, link, isa_irq;
+     uint8_t pci_devfn_decode_type[256] = {};
++    uint8_t intel_gpu_present = 0;
+ 
+     /* Resources assignable to PCI devices via BARs. */
+     struct resource {
+@@ -170,6 +172,9 @@ void pci_setup(void)
+         ASSERT((devfn != PCI_ISA_DEVFN) ||
+                ((vendor_id == 0x8086) && (device_id == 0x7000)));
+ 
++        if (( vendor_id == 0x8086 ) && (class == 0x0300 || class == 0x0380))
++            intel_gpu_present = 1;
++
+         switch ( class )
+         {
+         case 0x0300:
+@@ -548,6 +553,36 @@ void pci_setup(void)
+ 
+     if ( vga_devfn != 256 )
+     {
++        if ( intel_gpu_present )
++        {
++            uint32_t bar = pci_readl(vga_devfn, PCI_BASE_ADDRESS_0)
++                                        & PCI_BASE_ADDRESS_MEM_MASK;
++
++            void *pvinfo = (void *)bar + VGT_PVINFO_PAGE;
++            uint64_t *magic = pvinfo;
++
++            if (*magic == VGT_MAGIC) {
++		uint32_t vga_bar = pci_readl(vga_devfn, PCI_BASE_ADDRESS_5)
++						& PCI_BASE_ADDRESS_MEM_MASK;
++                /*
++                 * Found VGT device, and use standard VGA bios.
++                 */
++                virtual_vga = VGA_vgt;
++
++                /* XXX: we use this hack to tell vGT driver the
++                 * top of <4G mem, so vGT can avoid unnecessary
++                 * attempts to map the mem hole. This optimization
++                 * can speed up guest bootup time and improve Win7
++                 * SMP guest's stability.
++                 * NOTE: here we're actually trying to write 32 bits
++                 * into VENDOR_ID and DEVICE_ID -- we assume normally
++                 * sane codes in guest won't do this...
++                 */
++                 pci_writel(vga_devfn, PCI_VENDOR_ID, hvm_info->low_mem_pgend);
++		 /* XXX: Let QEMU legacy VGA emulator know the vga bar address*/
++                 pci_writel(0, 0xf8, vga_bar);
++            }
++        }
+         /*
+          * VGA registers live in I/O space so ensure that primary VGA
+          * has IO enabled, even if there is no I/O BAR on that
+diff --git a/tools/firmware/hvmloader/rombios.c b/tools/firmware/hvmloader/rombios.c
+index 46f331e46596..ba33c0a5caea 100644
+--- a/tools/firmware/hvmloader/rombios.c
++++ b/tools/firmware/hvmloader/rombios.c
+@@ -78,6 +78,7 @@ static void rombios_load_roms(void)
+                vgabios_cirrusvga, sizeof(vgabios_cirrusvga));
+         vgabios_sz = round_option_rom(sizeof(vgabios_cirrusvga));
+         break;
++    case VGA_vgt:
+     case VGA_std:
+         printf("Loading Standard VGABIOS ...\n");
+         memcpy((void *)VGABIOS_PHYSICAL_ADDRESS,
+diff --git a/tools/firmware/hvmloader/vgt.h b/tools/firmware/hvmloader/vgt.h
+new file mode 100644
+index 000000000000..f5b3f3475392
+--- /dev/null
++++ b/tools/firmware/hvmloader/vgt.h
+@@ -0,0 +1,24 @@
++/*
++ * Copyright (c) 2012-2013, Intel Corporation.
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms and conditions of the GNU General Public License,
++ * version 2, as published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along with
++ * this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin St - Fifth Floor, Boston, MA 02110-1301 USA.
++ */
++
++#ifndef _VGT_DEVTABLE_H
++#define _VGT_DEVTABLE_H
++
++#define VGT_PVINFO_PAGE 	0x78000
++#define VGT_MAGIC		0x4776544776544776    /* 'vGTvGTvG' */
++
++#endif  /* _VGT_DEVTABLE_H */
+-- 
+2.44.0
+
+######## 1202-libxl-Add-partially-Intel-GVT-g-support-xengt-device.patch
+diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+index d89515b8693e..a3a1e99ace44 100644
+--- a/tools/libs/light/libxl_create.c
++++ b/tools/libs/light/libxl_create.c
+@@ -26,6 +26,36 @@
+ 
+ #include <xen-xsm/flask/flask.h>
+ 
++/* The format of the string is:
++ * domid,aperture_size,gm_size,fence_size. This means we want the vgt
++ * driver to create a vgt instance for Domain domid with the required
++ * parameters. NOTE: aperture_size and gm_size are in MB.
++ */
++static void domcreate_vgt_instance(libxl__gc *gc, uint32_t domid,
++                              libxl_domain_build_info *b_info)
++{
++    const char *path = "/sys/kernel/vgt/control/create_vgt_instance";
++    FILE *vgt_file;
++    int low_gm = b_info->u.hvm.vgt_low_gm_sz ?: 64;
++    int high_gm = b_info->u.hvm.vgt_high_gm_sz ?: 448;
++    int fence = b_info->u.hvm.vgt_fence_sz ?: 4;
++
++    if ((vgt_file = fopen(path, "w")) == NULL) {
++        LOGD(ERROR, domid, "vGT: fopen failed\n");
++        return;
++    }
++
++    LOGD(INFO, domid, "vGT: fprintf %u,%u,%u,%u,-1,0\n",
++		    domid, low_gm, high_gm, fence);
++
++    if (fprintf(vgt_file, "%u,%u,%u,%u,-1,0\n",
++               domid, low_gm, high_gm, fence) < 0)
++        LOGD(ERROR, domid, "vGT: fprintf failed %d\n", errno);
++
++    fclose(vgt_file);
++    return;
++}
++
+ int libxl__domain_create_info_setdefault(libxl__gc *gc,
+                                          libxl_domain_create_info *c_info,
+                                          const libxl_physinfo *info)
+@@ -334,6 +364,7 @@ int libxl__domain_build_info_setdefault(libxl__gc *gc,
+                     return ERROR_INVAL;
+                 }
+                 break;
++            case LIBXL_VGA_INTERFACE_TYPE_XENGT:
+             case LIBXL_VGA_INTERFACE_TYPE_CIRRUS:
+             default:
+                 if (b_info->video_memkb == LIBXL_MEMKB_DEFAULT)
+@@ -1877,6 +1908,9 @@ static void domcreate_launch_dm(libxl__egc *egc, libxl__multidev *multidev,
+         if ( ret )
+             goto error_out;
+ 
++	if (d_config->b_info.u.hvm.vga.kind == LIBXL_VGA_INTERFACE_TYPE_XENGT)
++            domcreate_vgt_instance(gc, domid, &d_config->b_info);
++
+         return;
+     }
+     case LIBXL_DOMAIN_TYPE_PV:
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index 4710ded5deec..af96dcae5ffd 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -1446,6 +1446,9 @@ static int libxl__build_device_model_args_new(libxl__gc *gc,
+                 GCSPRINTF("qxl-vga,vram_size_mb=%"PRIu64",ram_size_mb=%"PRIu64,
+                 (b_info->video_memkb/2/1024), (b_info->video_memkb/2/1024) ) );
+             break;
++        case LIBXL_VGA_INTERFACE_TYPE_XENGT:
++            flexarray_vappend(dm_args, "-vga", "xengt", NULL);
++	     break;
+         default:
+             LOGD(ERROR, guest_domid, "Invalid emulated video card specified");
+             return ERROR_INVAL;
+diff --git a/tools/libs/light/libxl_domain.c b/tools/libs/light/libxl_domain.c
+index f4bcb0b198cb..db257d45ebb7 100644
+--- a/tools/libs/light/libxl_domain.c
++++ b/tools/libs/light/libxl_domain.c
+@@ -1110,6 +1110,30 @@ static void domain_destroy_callback(libxl__egc *egc,
+ static void destroy_finish_check(libxl__egc *egc,
+                                  libxl__domain_destroy_state *dds);
+ 
++/* We don't care the return value:
++ * 1) the guest may not be a VGT guest;
++ * 2) normally when a VGT guest shutdown, the ioemu has already tried to
++ * destroy the vgt instance and we shouldn't come here by "xl dest dom_id".
++ * 3) we come here because the ioemu didn't destroy the vgt instance
++ * successfully(e.g., ioemu exits abnormally) or we want to kill the guest by
++ * force while it's running. In this case, we still try our best to destroy
++ * the vgt instance.
++ */
++static void destroy_vgt_instance(int domid)
++{
++    const char *path = "/sys/kernel/vgt/control/create_vgt_instance";
++    FILE *vgt_file;
++
++    if (domid <= 0)
++        return;
++
++    if ((vgt_file = fopen(path, "w")) == NULL)
++        return;
++
++    (void)fprintf(vgt_file, "%d\n", -domid);
++    (void)fclose(vgt_file);
++}
++
+ void libxl__domain_destroy(libxl__egc *egc, libxl__domain_destroy_state *dds)
+ {
+     STATE_AO_GC(dds->ao);
+@@ -1583,6 +1607,8 @@ static void devices_destroy_cb(libxl__egc *egc,
+     }
+     libxl__userdata_destroyall(gc, domid);
+ 
++    destroy_vgt_instance(domid);
++
+     libxl__unlock_file(lock);
+ 
+     /* Clean up qemu-save and qemu-resume files. They are
+diff --git a/tools/libs/light/libxl_types.idl b/tools/libs/light/libxl_types.idl
+index 1ad4d8dd1d3f..ba362dc43e61 100644
+--- a/tools/libs/light/libxl_types.idl
++++ b/tools/libs/light/libxl_types.idl
+@@ -38,6 +38,7 @@ libxl_ms_vm_genid = Builtin("ms_vm_genid", passby=PASS_BY_REFERENCE, check_defau
+ #
+ 
+ MemKB = UInt(64, init_val = "LIBXL_MEMKB_DEFAULT", json_gen_fn = "libxl__uint64_gen_json")
++VgtInt = UInt(32, init_val = "0UL")
+ 
+ #
+ # Constants / Enumerations
+@@ -238,6 +239,7 @@ libxl_vga_interface_type = Enumeration("vga_interface_type", [
+     (2, "STD"),
+     (3, "NONE"),
+     (4, "QXL"),
++    (5, "XENGT"),
+     ], init_val = "LIBXL_VGA_INTERFACE_TYPE_UNKNOWN")
+ 
+ libxl_vendor_device = Enumeration("vendor_device", [
+@@ -677,6 +679,9 @@ libxl_domain_build_info = Struct("domain_build_info",[
+                                        ("hdtype",           libxl_hdtype),
+                                        ("nographic",        libxl_defbool),
+                                        ("vga",              libxl_vga_interface_info),
++                                       ("vgt_low_gm_sz",    VgtInt),
++                                       ("vgt_high_gm_sz",   VgtInt),
++                                       ("vgt_fence_sz",     VgtInt),
+                                        ("vnc",              libxl_vnc_info),
+                                        # keyboard layout, default is en-us keyboard
+                                        ("keymap",           string),
+-- 
+2.44.0
+

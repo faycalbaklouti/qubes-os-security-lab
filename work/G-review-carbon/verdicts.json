@@ -1,0 +1,320 @@
+{
+  "reviewer": "gemini-4-carbon (G-review-carbon)",
+  "generated": "2026-12-12",
+  "base_commit": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+  "mechanical_checks": {
+    "git_am_on_base": "PASS (all 6 series apply cleanly)",
+    "checkpatch_strict_no_signoff": "PASS (0 errors, 0 warnings, 0 checks across all 15 patches)",
+    "build_W1_Werror": "PASS (rc=0, warnings=0 at base and after every commit across all 6 series; see logs/build-W1.log)",
+    "harnesses_rerun": "PASS (all 6 ASan/UBSan harnesses fail on base and pass patched; see logs/harness-*.log)",
+    "live_e2e_tested_yet": false
+  },
+  "cross_cutting_findings": [
+    "No patch has been booted or exercised in a live kernel yet. Under the 2026-12-12 standing end-to-end rule, every kept patch is SEND_CHANGED gated on executing its e2e_plan, publishing raw before/after logs in faycalbaklouti/qubes-os-security-lab, and updating the Testing: note.",
+    "Three Fixes: tags are wrong by 3 weeks to 8 years because xen-netfront and xen-blkfront defined GRANT_INVALID_REF as 0 until April 2022 (145daab239a1, 21b539711a40), and blkfront Connected->talk_to_blkback was added in c31ecf6c126d rather than 3db70a853202.",
+    "security@xenproject.org is missing from Cc: in both kits/xen-netfront/recipients.txt and kits/xen-netback/recipients.txt, and neither kit explicitly states the bounded Qubes/Xen impact required when Cc-ing security@xenproject.org.",
+    "finalize.py only puts the No Signed-off-by: / AI-assistance disclosure below --- on 1-patch series (xen-netback) and omits it from individual patches 0001..000N of the five multi-patch series.",
+    "kits/xen/recipients.txt runs get_maintainer.pl across all three patches combined, pulling five x86 architecture maintainers and x86@kernel.org into To:/Cc: for unrelated drivers/xen/gntalloc.c and drivers/xen/xen-pciback/pci_stub.c patches."
+  ],
+  "patches": [
+    {
+      "series": "usbip",
+      "patch_num": "1/4",
+      "patch_file": "kits/usbip/0001-usbip-stub_rx-do-not-use-stub_priv-after-dropping-th.patch",
+      "tracker_id": "S3-01-K1",
+      "subject": "usbip: stub_rx: do not use stub_priv after dropping the lock in unlink",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "4d7b5c7f8ad4 (OK)",
+      "current_evidence_tier": "harness (real stub_rx/stub_tx/stub_main under ASan; async + sync giveback UAF)",
+      "attacker_or_trigger": "USB client qube sends CMD_UNLINK racing URB completion -> heap UAF in sys-usb kernel.",
+      "required_changes": [
+        "Add short No Signed-off-by: / AI-assistance note below --- on the patch itself (currently only in 0000-cover-letter.patch).",
+        "Run live KASAN kernel end-to-end test (see e2e_plan), publish raw before/after dmesg in public repo, and update Testing: in 0000 and 0001."
+      ],
+      "e2e_plan": {
+        "kernel_config": "x86_64_defconfig + CONFIG_KASAN=y, CONFIG_KASAN_INLINE=y, CONFIG_UBSAN=y, CONFIG_USB=y, CONFIG_USB_GADGET=y, CONFIG_USB_DUMMY_HCD=m, CONFIG_USB_G_ZERO=m, CONFIG_USBIP_CORE=m, CONFIG_USBIP_HOST=m, CONFIG_USBIP_VHCI_HCD=m",
+        "where_to_boot": "Two 2-vCPU KVM VMs on AWS (server VM running usbip-host + dummy_hcd + g_zero; client VM running vhci_hcd / raw USBIP client over virtio-net).",
+        "before_after_trigger": "Export g_zero via usbipd in server VM; from client VM flood CMD_SUBMIT + immediate CMD_UNLINK racing completion (if race window is narrow over virtio-net, verify deterministic trigger via a 1ms kprobe delay right after spin_unlock_irqrestore(&sdev->priv_lock) in stub_recv_cmd_unlink, plus unassisted tight flood). Stock kernel: KASAN slab-use-after-free in stub_recv_cmd_unlink. Patched kernel: 0 KASAN reports.",
+        "regression_check": "Normal usbip attach, bulk read/write transfers, normal URB unlink/cancel, usbip detach, clean dmesg.",
+        "expected_blockers_and_fixes": "No physical USB hardware needed: dummy_hcd + g_zero provides a real in-kernel HCD and USB device inside any KVM VM. Keep VM qcow2 inside lane dir (<1.5 GB) and delete after capturing logs."
+      }
+    },
+    {
+      "series": "usbip",
+      "patch_num": "2/4",
+      "patch_file": "kits/usbip/0002-usbip-stub_rx-do-not-read-priv-num_urbs-after-the-la.patch",
+      "tracker_id": "p2/0002",
+      "subject": "usbip: stub_rx: do not read priv->num_urbs after the last submit",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "ea44d190764b (OK)",
+      "current_evidence_tier": "harness (real stub_recv_cmd_submit/stub_complete under ASan)",
+      "attacker_or_trigger": "USB client qube submits requests (especially tweaked control requests completing synchronously in stub_rx while stub_tx frees priv on another vCPU) -> heap UAF read of priv->num_urbs in sys-usb.",
+      "required_changes": [
+        "Add short No Signed-off-by: / AI-assistance note below --- on 0002.",
+        "Run live KASAN kernel end-to-end test in the same 2-VM usbip setup and update Testing:."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Same KASAN + CONFIG_PREEMPT=y + dummy_hcd + usbip config as usbip 1/4.",
+        "where_to_boot": "Same two 2-vCPU KVM VMs on AWS (pin stub_rx kthread to vCPU 0 and stub_tx kthread to vCPU 1).",
+        "before_after_trigger": "Flood CMD_SUBMIT CLEAR_FEATURE(ENDPOINT_HALT) control requests (is_tweaked=1, so stub_recv_cmd_submit calls stub_complete synchronously and wakes stub_tx before re-evaluating i < priv->num_urbs). Stock kernel: KASAN slab-use-after-free in stub_recv_cmd_submit. Patched kernel: 0 KASAN reports.",
+        "regression_check": "Normal control + bulk + SG transfers over usbip attach/detach.",
+        "expected_blockers_and_fixes": "If stub_rx wins the race back to the loop header too often on idle KVM, add CPU load on vCPU 0 or a brief schedule/kprobe delay after wake_up(&sdev->tx_waitq) to make stub_tx win deterministically before and after."
+      }
+    },
+    {
+      "series": "usbip",
+      "patch_num": "3/4",
+      "patch_file": "kits/usbip/0003-usbip-stub_rx-clear-the-URB-array-on-allocation-fail.patch",
+      "tracker_id": "p2/0004",
+      "subject": "usbip: stub_rx: clear the URB array on allocation failure",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "ea44d190764b (OK)",
+      "current_evidence_tier": "harness (real stub_recv_cmd_submit + stub_device_cleanup_urbs under ASan)",
+      "attacker_or_trigger": "Allocation failure in stub_recv_cmd_submit (client-assisted via large SG URB array on non-SG HCD or memory pressure) -> guaranteed double-free/UAF or NULL deref in stub_device_cleanup_urbs(). Trivially obviously right (+7/-5 lines in same file as 1/4 and 2/4).",
+      "required_changes": [
+        "Add short No Signed-off-by: / AI-assistance note below --- on 0003.",
+        "Exercise end-to-end in the live KASAN usbip VM using Linux failslab fault injection on stub_rx and disclose failslab plainly in Testing: (or drop 3/4 if fault-injection-assisted e2e tests are excluded)."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Same KASAN + usbip config + CONFIG_FAULT_INJECTION=y, CONFIG_FAILSLAB=y, CONFIG_FAULT_INJECTION_DEBUG_FS=y.",
+        "where_to_boot": "Same server KVM VM on AWS with dummy_hcd (force sg_tablesize=0 or test both support_sg=1 and support_sg=0).",
+        "before_after_trigger": "Enable failslab task-filter=Y and set /proc/<stub_rx_pid>/make-it-fail=1 while client sends a 5-page SG CMD_SUBMIT. Stock kernel: NULL dereference or KASAN slab-use-after-free in stub_device_cleanup_urbs(). Patched kernel: clean SDEV_EVENT_ERROR_MALLOC disconnect with zero KASAN/oops/leaks.",
+        "regression_check": "Disable failslab, re-export and attach device, verify normal SG and non-SG USB transfers succeed.",
+        "expected_blockers_and_fixes": "dummy_hcd sets sg_tablesize; if testing the SG split loop (support_sg=0), clear sg_tablesize via a 1-line module param/debugfs or test kmalloc_objs failure on support_sg=1 directly via failslab."
+      }
+    },
+    {
+      "series": "usbip",
+      "patch_num": "4/4",
+      "patch_file": "kits/usbip/0004-usbip-vhci_hcd-give-back-unlinked-URBs-that-were-nev.patch",
+      "tracker_id": "p2/0005",
+      "subject": "usbip: vhci_hcd: give back unlinked URBs that were never sent",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "258c81b341c8 (OK)",
+      "current_evidence_tier": "harness (real vhci_urb_dequeue + vhci_cleanup_unlink_list + pickup_urb_and_free_priv)",
+      "attacker_or_trigger": "Stalled or malicious usbip server (sys-usb) stops reading TCP socket while client unlinks a queued URB and detaches (also hits on normal detach race) -> usb_kill_urb() and usb_hcd_flush_endpoint() hang forever in client qube.",
+      "required_changes": [
+        "Add short No Signed-off-by: / AI-assistance note below --- on 0004.",
+        "Run unassisted live kernel end-to-end test reproducing the hung task on stock kernel and instant clean disconnect on patched kernel; update Testing:."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Same usbip kernel config + CONFIG_DETECT_HUNG_TASK=y, CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=10.",
+        "where_to_boot": "Client KVM VM on AWS running vhci-hcd.ko against a small Python USB/IP TCP server (or paused usbipd) in the peer VM/host.",
+        "before_after_trigger": "Attach vhci port to Python TCP server that completes enumeration, shrinks SO_RCVBUF, and stops reading from the socket so vhci_tx blocks in kernel_sendmsg with URBs still on priv_tx. Submit one bulk URB via usbfs (USBDEVFS_SUBMITURB), unlink it (USBDEVFS_DISCARDURB -> sets urb->unlinked and queues CMD_UNLINK while URB is still on priv_tx), then close the TCP socket. Stock kernel: usb_hcd_flush_endpoint() -> usb_kill_urb() hangs forever in D state (hung_task backtrace in dmesg). Patched kernel: URB is given back with -ENODEV and port disconnects cleanly in <50ms.",
+        "regression_check": "Normal usbip attach to real usbip-host, bulk transfers, normal active-connection URB unlink (RET_UNLINK), and normal usbip detach.",
+        "expected_blockers_and_fixes": "None: 100% unassisted network/usbfs reproduction."
+      }
+    },
+    {
+      "series": "xen-netfront",
+      "patch_num": "1/2",
+      "patch_file": "kits/xen-netfront/0001-xen-netfront-do-not-read-RX-responses-twice.patch",
+      "tracker_id": "11329a",
+      "subject": "xen-netfront: do not read RX responses twice",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "8446066bf8c1 (OK)",
+      "current_evidence_tier": "harness (real xennet_get_responses + xennet_fill_frags under ASan)",
+      "attacker_or_trigger": "Compromised net backend domain (sys-net, sys-firewall, VPN qube) rewrites RX ring slot >= 1 between netfront two copies -> frontend kernel builds skb frag pointing up to ~68 KB past granted RX page.",
+      "required_changes": [
+        "Unbundle from patch 2/2 (which is DROPped) and send as a standalone 1-patch [RFC PATCH net].",
+        "Add security@xenproject.org to Cc: in recipients.txt.",
+        "State the Xen/Qubes impact accurately in the commit message or note below ---: a compromised net backend domain can make a connected guest kernel read memory past the granted RX page as packet data; explicitly state that a leak of that memory back to the backend domain is not shown, and security@xenproject.org is in Cc.",
+        "Include No Signed-off-by: / AI-assistance note below --- on the patch itself.",
+        "Run live two-qube Xen end-to-end test and include proof + permalink in Testing:."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Guest kernel with CONFIG_XEN=y, CONFIG_XEN_NETDEV_FRONTEND=m, CONFIG_XEN_NETDEV_BACKEND=m, CONFIG_KASAN=y, CONFIG_KPROBES=y.",
+        "where_to_boot": "Two throwaway qubes on bare-metal Qubes host perf2bm (e2e-netback as netvm for e2e-netfront, using /root/e2e/LOCK and custom VM kernels in /var/lib/qubes/vm-kernels/; never touch real sys-net/sys-firewall).",
+        "before_after_trigger": "In e2e-netback, run a test module/kthread that sends multi-slot RX frames (e.g. ping -s 6000 / GSO) while continuously racing slot 1 offset=4000, status=3000 right after pushing rsp_prod. In e2e-netfront, observe skb_shinfo(skb)->frags[1] in napi_gro_receive (via kprobe/test module + KASAN). Stock kernel: frag[1] accepted with offset+size = 7000 > PAGE_SIZE (out-of-bounds page read). Patched kernel: frag[1] always retains the validated offset+size <= 4096.",
+        "regression_check": "Normal multi-queue ping -s 8000, TCP iperf3/HTTP throughput, ethtool stats, interface down/up across e2e-netback <-> e2e-netfront.",
+        "expected_blockers_and_fixes": "If timing window between xennet_get_responses() and xennet_fill_frags() is tight on idle vCPUs, run high packet rate + racer thread on a dedicated vCPU in e2e-netback (or verify deterministic hit with a 50us kprobe delay on xennet_fill_frags entry, plus unassisted race run)."
+      }
+    },
+    {
+      "series": "xen-netfront",
+      "patch_num": "2/2",
+      "patch_file": "kits/xen-netfront/0002-xen-netfront-mark-ring-references-of-a-new-queue-as-.patch",
+      "tracker_id": "p2/0012",
+      "subject": "xen-netfront: mark ring references of a new queue as invalid",
+      "verdict": "DROP",
+      "fixes_tag_checked": "WRONG: patch cites 50ee60611bf0 (2014), where GRANT_INVALID_REF was 0 so zeroed refs were valid; actual Fixes: is 145daab239a1 (\"xen/netfront: switch netfront to use INVALID_GRANT_REF\", Apr 2022).",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "None across a domain boundary; local setup_netfront() failure after xennet_create_queues() already allocated 512 grant refs per queue.",
+      "drop_reason": "Error-path-only with no cross-domain attacker, had wrong Fixes: tag (50ee60611bf0 instead of 145daab239a1), cannot stay bundled with 1/2 once security@xenproject.org is Cc-ed, cannot be triggered live without fault injection, and is not worth a standalone anonymous no-Signed-off-by [RFC PATCH net] thread on netdev. Keep documented in public tracker with corrected Fixes: 145daab239a1."
+    },
+    {
+      "series": "xen-netback",
+      "patch_num": "1/1",
+      "patch_file": "kits/xen-netback/0001-xen-netback-check-the-control-ring-producer-index.patch",
+      "tracker_id": "s3/0001",
+      "subject": "xen-netback: check the control ring producer index",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "4e15ee2cb46f (OK)",
+      "current_evidence_tier": "harness (real xenvif_ctrl_action/xenvif_ctrl_irq_fn + ring.h macros)",
+      "attacker_or_trigger": "Malicious guest frontend sets ctrl.sring->req_prod = req_cons - 1 and fires one event -> backend control IRQ thread in sys-firewall/sys-net loops 2^32 - 1 times (availability only).",
+      "required_changes": [
+        "Add security@xenproject.org to Cc: in recipients.txt.",
+        "State explicitly in the commit message or note below --- that Qubes/Xen cross-domain impact is availability only (CPU stall of the backend control interrupt thread in the net domain) and security@xenproject.org is in Cc.",
+        "Optional hardening polish: use READ_ONCE(vif->ctrl.sring->req_prod) at line 1709.",
+        "Run live two-qube Xen end-to-end test on perf2bm and add proof + permalink to Testing:."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Backend kernel with CONFIG_XEN=y, CONFIG_XEN_NETDEV_BACKEND=m (2+ vCPUs so feature-ctrl-ring=1 is advertised).",
+        "where_to_boot": "Two throwaway qubes on perf2bm: e2e-netback (2 vCPUs, booting stock vs patched kernel) as netvm for e2e-netfront (never test against real sys-net/sys-firewall).",
+        "before_after_trigger": "In e2e-netfront, load a small test module mapping/attaching the vif control ring (or poking xen-netfront ctrl ring) to set ctrl.sring->req_prod = req_cons - 1 (or req_cons + 100000000 for a bounded 5-second spin on stock so the throwaway e2e-netback VM stays responsive for log capture, plus req_cons - 1 verification) and send one event on ctrl-ring-evtchn. Stock kernel: xenvif_ctrl_irq_fn spins at 100% CPU processing millions/billions of bogus requests. Patched kernel: logs \"Impossible number of control requests\" once, processes 0 requests, leaves ctrl event channel masked (0% CPU on subsequent events), while data rings stay intact.",
+        "regression_check": "Normal multi-queue xen-netfront connection configuring Toeplitz RSS hash over the control ring (ethtool -X / hash key+mapping) plus normal ping/TCP traffic.",
+        "expected_blockers_and_fixes": "xen-netback only exposes feature-ctrl-ring when xenvif_max_queues > 1 (default min(8, num_online_cpus())); give e2e-netback 2 vCPUs so control ring is enabled."
+      }
+    },
+    {
+      "series": "xen-blkfront",
+      "patch_num": "1/3",
+      "patch_file": "kits/xen-blkfront/0001-xen-blkfront-do-not-set-up-the-rings-of-a-closed-dev.patch",
+      "tracker_id": "p2/0009",
+      "subject": "xen-blkfront: do not set up the rings of a closed device again",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "WRONG: patch cites 3db70a853202 (Nov 2015), which did not call talk_to_blkback() in case XenbusStateConnected; change Fixes: to c31ecf6c126d (\"xen/blkfront: Fix crash if backend doesn't follow the right states.\", Dec 2015).",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "Untrusted block backend qube (e.g. sys-usb via qvm-block) writes Closing (5) then Connected (4) to its own xenstore backend state node -> BUG_ON(info->nr_rings) kernel panic in receiving qube (availability only).",
+      "required_changes": [
+        "Change Fixes: tag from 3db70a853202 to c31ecf6c126d (\"xen/blkfront: Fix crash if backend doesn't follow the right states.\").",
+        "Renumber series to 2 patches (1/2 and 2/2) after dropping 3/3, and add No Signed-off-by: / AI-assistance note below --- on 0001.",
+        "Run live two-qube qvm-block end-to-end test on perf2bm and add proof + permalink."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Guest kernel with CONFIG_XEN=y, CONFIG_XEN_BLKDEV_FRONTEND=m, CONFIG_XEN_BLKDEV_BACKEND=m.",
+        "where_to_boot": "Two throwaway qubes on perf2bm: e2e-blkback (exporting a 64 MiB losetup file via qvm-block attach) and e2e-blkfront (booting stock vs patched kernel).",
+        "before_after_trigger": "After qvm-block attach e2e-blkfront e2e-blkback:loop0 connects /dev/xvdi, run inside e2e-blkback: xenstore-write backend/vbd/<front_id>/<dev_id>/state 5, sleep 1, xenstore-write backend/vbd/<front_id>/<dev_id>/state 4. Stock kernel: e2e-blkfront crashes immediately with kernel BUG at drivers/block/xen-blkfront.c:1903! (captured in /var/log/xen/console/guest-e2e-blkfront.log). Patched kernel: talk_to_blkback returns -EBUSY and e2e-blkfront stays alive with zero BUG/oops.",
+        "regression_check": "Normal qvm-block attach, mkfs.ext4 + mount + read/write/fsync, live capacity resize (losetup -c + backend writes Connected=4 while connected), and qvm-block detach.",
+        "expected_blockers_and_fixes": "None: two xenstore-write commands in the unprivileged backend qube trigger it deterministically."
+      }
+    },
+    {
+      "series": "xen-blkfront",
+      "patch_num": "2/3",
+      "patch_file": "kits/xen-blkfront/0002-xen-blkfront-do-not-connect-a-device-again-after-an-.patch",
+      "tracker_id": "p2/0010",
+      "subject": "xen-blkfront: do not connect a device again after an error",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "b94e4b147fd1 (OK)",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "Untrusted block backend qube sends one bogus ring response (putting blkfront into BLKIF_STATE_ERROR) and then writes Connected (4) to its xenstore state node -> BUG_ON kernel panic in receiving qube.",
+      "required_changes": [
+        "Renumber as 2/2 (after dropping 3/3) and add No Signed-off-by: / AI-assistance note below --- on 0002.",
+        "Run live two-qube qvm-block end-to-end test on perf2bm and add proof + permalink."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Same guest kernel config as xen-blkfront 1/3.",
+        "where_to_boot": "Same two throwaway qubes e2e-blkback and e2e-blkfront on perf2bm.",
+        "before_after_trigger": "With /dev/xvdi connected, load a 30-line test module in e2e-blkback (or kprobe on xen-blkback ring push) that writes bogus sring->rsp_prod = rsp_prod + 1000 and notifies the vbd event channel, putting e2e-blkfront into BLKIF_STATE_ERROR (\"xvdi disabled for further use\"). Then in e2e-blkback run xenstore-write backend/vbd/<front_id>/<dev_id>/state 4. Stock kernel: e2e-blkfront panics at BUG_ON(!list_empty(&rinfo->indirect_pages)) or BUG_ON(info->gd != NULL). Patched kernel: blkfront_connect returns immediately and e2e-blkfront stays up cleanly.",
+        "regression_check": "Same qvm-block attach/IO/resize/detach regression test as 1/3.",
+        "expected_blockers_and_fixes": "None."
+      }
+    },
+    {
+      "series": "xen-blkfront",
+      "patch_num": "3/3",
+      "patch_file": "kits/xen-blkfront/0003-xen-blkfront-mark-ring-references-of-a-new-ring-as-i.patch",
+      "tracker_id": "p2/0011",
+      "subject": "xen-blkfront: mark ring references of a new ring as invalid",
+      "verdict": "DROP",
+      "fixes_tag_checked": "WRONG: patch cites 3df0e5059908 (2015), where GRANT_INVALID_REF was 0 and nr_rings was hardcoded to 1; actual Fixes: is 21b539711a40 (\"xen/blkfront: switch blkfront to use INVALID_GRANT_REF\", Apr 2022).",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "None across a domain boundary; local setup_blkring() failure on a multi-queue block device.",
+      "drop_reason": "Error-path-only with no cross-domain attacker, had wrong Fixes: tag (3df0e5059908 instead of 21b539711a40), cannot be exercised live without fault injection, and dropping it leaves xen-blkfront as a tight 2-patch series where every patch stops a live-reproducible untrusted-backend BUG_ON. Keep in public tracker with corrected Fixes: 21b539711a40."
+    },
+    {
+      "series": "xen-blkback",
+      "patch_num": "1/2",
+      "patch_file": "kits/xen-blkback/0001-xen-blkback-mark-a-ring-active-only-after-it-was-set.patch",
+      "tracker_id": "s3/0007 (part 1)",
+      "subject": "xen-blkback: mark a ring active only after it was set up",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "464644113077 (OK)",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "Any guest frontend omits event-channel or ring-ref in xenstore and switches to Initialised/Connected -> triggers WARN_ON in backend domain (dom0 or storage domain; crash if panic_on_warn=1).",
+      "required_changes": [
+        "Send as a standalone 1-patch [RFC PATCH] (since 2/2 is DROPped; remove Arianna Avanzini from Cc: in recipients.txt because 2fb1ef4f1226 belongs only to 2/2).",
+        "Include No Signed-off-by: / AI-assistance note below --- on the patch.",
+        "Run live two-qube test on perf2bm (using a throwaway storage qube for blkback, never dom0!) and add before/after proof + permalink."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Guest kernel with CONFIG_XEN=y, CONFIG_XEN_BLKDEV_BACKEND=m.",
+        "where_to_boot": "Two throwaway qubes on perf2bm: e2e-blkback (booting stock vs patched kernel, running xen-blkback on a loop device) and e2e-blkfront (booting with module_blacklist=xen_blkfront so userspace controls device/vbd/* in xenstore; never trigger WARN_ON in perf2bm dom0!).",
+        "before_after_trigger": "Attach e2e-blkback:loop0 to e2e-blkfront via qvm-block. Inside e2e-blkfront (with xen_blkfront blacklisted), remove ring-ref/event-channel if present and run xenstore-write device/vbd/<dev_id>/state 3. Stock kernel in e2e-blkback: hits WARNING at drivers/block/xen-blkback/xenbus.c:338 (xen_blkif_disconnect). Patched kernel in e2e-blkback: logs clean xenbus_dev_fatal reading event-channel and disconnects with zero WARN_ON.",
+        "regression_check": "Boot normal frontend qube with xen_blkfront loaded, qvm-block attach e2e-blkback:loop0, run mkfs + fio/dd read-write + qvm-block detach.",
+        "expected_blockers_and_fixes": "Testing blkback in a throwaway storage qube via qvm-block avoids touching or tainting dom0 completely."
+      }
+    },
+    {
+      "series": "xen-blkback",
+      "patch_num": "2/2",
+      "patch_file": "kits/xen-blkback/0002-xen-blkback-clear-xenblkd-after-stopping-it-on-a-sta.patch",
+      "tracker_id": "s3/0007 (part 2)",
+      "subject": "xen-blkback: clear xenblkd after stopping it on a start error",
+      "verdict": "DROP",
+      "fixes_tag_checked": "2fb1ef4f1226 (OK)",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "None; requires kthread_run() in backend domain to succeed for ring 0, fail for ring >= 1, and kthread_stop() to stop ring 0 before its threadfn runs.",
+      "drop_reason": "Pure dom0/backend kthread fork-failure error path with no cross-domain attacker, zero runtime occurrence in practice, and cannot be exercised end-to-end without artificial kprobe override on kthread_create_on_node. Dropping protects maintainers' time and leaves xen-blkback 1/1 100% live-reproducible."
+    },
+    {
+      "series": "xen",
+      "patch_num": "1/3",
+      "patch_file": "kits/xen/0001-x86-xen-free-the-unused-discontig-frames-array-with-.patch",
+      "tracker_id": "p2/0013",
+      "subject": "x86/xen: free the unused discontig frames array with its own order",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "e93ec87286bd (OK, Feb 2025)",
+      "current_evidence_tier": "harness (real alloc_discontig_frames())",
+      "attacker_or_trigger": "Real functional allocator corruption in Xen PV kernels (including Qubes dom0): two racing xen_create_contiguous_region() callers of different orders free the smaller unused array with the larger installed order.",
+      "required_changes": [
+        "Split into its own standalone 1-patch [RFC PATCH] (x86/xen) so x86 maintainers (tglx, mingo, bp, dave.hansen, hpa, x86@kernel.org) do not receive unrelated drivers/xen/ patches.",
+        "Include No Signed-off-by: / AI-assistance note below ---.",
+        "Run live Xen PV guest end-to-end test on perf2bm and add before/after dmesg proof + permalink."
+      ],
+      "e2e_plan": {
+        "kernel_config": "PV guest kernel with CONFIG_XEN=y, CONFIG_XEN_PV=y, CONFIG_DEBUG_VM=y, CONFIG_KALLSYMS=y.",
+        "where_to_boot": "Throwaway 2-vCPU Xen PV qube (qvm-create --property virt_mode=pv e2e-x86xen) on perf2bm booting the custom kernel (never boot test kernels as perf2bm dom0).",
+        "before_after_trigger": "Load a small 35-line test kernel module inside e2e-x86xen spawning 2 kthreads pinned to vCPU 0 and vCPU 1, synchronized at an atomic barrier, calling xen_create_contiguous_region() (or dma_alloc_coherent) with order=10 (4 MiB) and order=11 (8 MiB) so both pass order > discontig_frames_order (9) and race into alloc_discontig_frames(). Stock PV kernel: free_pages() frees an order-1 block as order-2, triggering BUG: Bad page state in process ... in mm/page_alloc.c. Patched PV kernel: frees with order-1 cleanly, zero Bad page state.",
+        "regression_check": "Normal PV guest boot, network/block I/O, sequential 2 MiB -> 4 MiB -> 8 MiB dma_alloc_coherent / dma_free_coherent allocations.",
+        "expected_blockers_and_fixes": "xen_create_contiguous_region() is exported/callable in PV kernels; running inside a throwaway PV domU exercises the exact same mmu_pv.c code as PV dom0 safely."
+      }
+    },
+    {
+      "series": "xen",
+      "patch_num": "2/3",
+      "patch_file": "kits/xen/0002-xen-gntalloc-fix-page-leak-and-gref_size-underflow-i.patch",
+      "tracker_id": "s3/0005",
+      "subject": "xen/gntalloc: fix page leak and gref_size underflow in add_grefs()",
+      "verdict": "SEND_CHANGED",
+      "fixes_tag_checked": "dd3140588d95 (OK)",
+      "current_evidence_tier": "harness (real add_grefs/__del_gref under ASan/LSan)",
+      "attacker_or_trigger": "Real functional bug: whenever IOCTL_GNTALLOC_ALLOC_GREF hits grant-table exhaustion (-ENOSPC in gnttab_grant_foreign_access()), gref_size wraps to UINT_MAX and permanently bricks /dev/xen/gntalloc with -ENOSPC until reboot while leaking a page.",
+      "required_changes": [
+        "Split into its own standalone 1-patch [RFC PATCH] for drivers/xen/gntalloc.c addressed only to Xen maintainers (Juergen Gross, Stefano Stabellini, Oleksandr Tyshchenko, xen-devel, linux-kernel \u2014 drop x86 maintainers from To:/Cc:).",
+        "Include No Signed-off-by: / AI-assistance note below ---.",
+        "Run unassisted live Xen guest end-to-end test on perf2bm and add proof + permalink."
+      ],
+      "e2e_plan": {
+        "kernel_config": "Guest kernel with CONFIG_XEN=y, CONFIG_XEN_GRANT_DEV_ALLOC=m, CONFIG_DEBUG_KMEMLEAK=y.",
+        "where_to_boot": "Throwaway Xen qube e2e-gntalloc on perf2bm booted with kernel cmdline gnttab_max_frames=1 (~512 total grant refs).",
+        "before_after_trigger": "Load xen-gntalloc.ko, set /sys/module/xen_gntalloc/parameters/limit to 2048, and run a 25-line C userspace reproducer that calls IOCTL_GNTALLOC_ALLOC_GREF with count=600 (fails naturally at ~400 grefs with -ENOSPC from gnttab_grant_foreign_access), followed by IOCTL_GNTALLOC_ALLOC_GREF with count=1. Stock kernel: second ioctl(count=1) fails with -ENOSPC because gref_size wrapped to UINT_MAX, and kmemleak/MemFree shows leaked page. Patched kernel: second ioctl(count=1) succeeds, mmap + dealloc work, zero leaks.",
+        "regression_check": "Normal IOCTL_GNTALLOC_ALLOC_GREF, mmap(), read/write, IOCTL_GNTALLOC_SET_UNMAP_NOTIFY, IOCTL_GNTALLOC_DEALLOC_GREF, close().",
+        "expected_blockers_and_fixes": "None: gnttab_max_frames=1 is a standard Linux Xen boot parameter that makes grant exhaustion 100% deterministic without fault injection."
+      }
+    },
+    {
+      "series": "xen",
+      "patch_num": "3/3",
+      "patch_file": "kits/xen/0003-xen-pciback-initialise-the-AER-wait-queue-statically.patch",
+      "tracker_id": "p2/0007",
+      "subject": "xen-pciback: initialise the AER wait queue statically",
+      "verdict": "HOLD",
+      "fixes_tag_checked": "30edc14bf39a (OK)",
+      "current_evidence_tier": "source",
+      "attacker_or_trigger": "No attacker; requires binding a new PCI device to xen-pciback in dom0 while another passed-through PCIe device is sleeping in common_process() waiting for pcifront AER recovery.",
+      "hold_reason": "Patch (+1/-2 lines) is obviously right by inspection, but exercising the changed waitqueue path end-to-end requires building a nested QEMU q35 (PCIe root port with AER) + Xen + PV dom0 (CONFIG_PCIEAER_INJECT=m + xen-pciback) + PV xen-pcifront guest environment, and tracker item p2/0008 (125-line xen-pciback AER locking fix in the same file) is already on HOLD awaiting that exact AER test setup. Hold p2/0007 to test and send together with p2/0008 rather than sending two separate xen-pciback AER threads or mailing untested."
+    }
+  ]
+}

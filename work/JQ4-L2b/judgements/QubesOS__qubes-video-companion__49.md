@@ -1,0 +1,1 @@
+Old body: exceptions listed but 'Not tested live on dom0' now stale. Applied: plain lead, 4-row table visible (valid/self-parent/no-colon/non-ASCII), stated the behaviour change that parents must be usb:/pci:, live scope + untested (attach, real backend), 2 folds.

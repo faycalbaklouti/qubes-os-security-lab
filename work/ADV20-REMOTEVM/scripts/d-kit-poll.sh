@@ -1,0 +1,1 @@
+cat /root/adv20/logs/kit/progress 2>/dev/null; xl info | grep free_memory; qvm-ls --running --raw-data --fields NAME,MEMORY | tr '\n' ' '; echo; tail -n 5 /root/adv20/logs/kit/0-setup.txt 2>/dev/null

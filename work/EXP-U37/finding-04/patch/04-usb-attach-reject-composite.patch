@@ -1,0 +1,85 @@
+From 5e970e49bde467f375661402b77186df84da09e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:19:59 +0000
+Subject: [PATCH] usb-attach: require strict allowlist of USB interface
+ categories
+
+securedrop-usb-attach previously attached any USB device as long as at
+least one interface matched USB_Storage or Printer, automatically passing
+composite devices (such as Mass Storage + HID Keyboard or Network) into
+sd-devices or sd-printers.
+
+Use a strict interface-category allowlist: auto-attach storage devices
+only when all interfaces are USB_Storage, and printers only when
+interfaces are within {Printer, Camera, Other}. Also catch QubesException
+on attach so transient failures do not terminate the daemon.
+---
+ files/securedrop-usb-attach.py | 44 +++++++++++++++++++++++++++-------
+ 1 file changed, 35 insertions(+), 9 deletions(-)
+
+diff --git a/files/securedrop-usb-attach.py b/files/securedrop-usb-attach.py
+index b7fbf2c..208014d 100755
+--- a/files/securedrop-usb-attach.py
++++ b/files/securedrop-usb-attach.py
+@@ -37,23 +37,49 @@ def usb_attach(device: DeviceInfo, frontend_domain: QubesVM) -> None:
+         log.error(f"Failed to start '{frontend_domain.name} due to {str(e)}'")
+         return
+ 
+-    frontend_domain.devices["usb"].attach(DeviceAssignment(device))
++    try:
++        frontend_domain.devices["usb"].attach(DeviceAssignment(device))
++    except qubesadmin.exc.QubesException as e:
++        log.error(f"Failed to attach USB device to '{frontend_domain.name}': {e}")
++        return
+     log.info(f"Attached '{device.description[:30] + "..."}' to '{frontend_domain.name}'")
+ 
+ 
++ALLOWED_PRINTER_CATEGORIES = {
++    DeviceCategory.Printer,
++    DeviceCategory.Camera,
++    DeviceCategory.Other,
++}
++
++
++def select_target_qube(
++    device_categories: set[DeviceCategory],
++    attach_map: dict[DeviceCategory, QubesVM],
++) -> QubesVM | None:
++    if device_categories == {DeviceCategory.USB_Storage}:
++        return attach_map.get(DeviceCategory.USB_Storage)
++    if (
++        DeviceCategory.Printer in device_categories
++        and device_categories <= ALLOWED_PRINTER_CATEGORIES
++    ):
++        return attach_map.get(DeviceCategory.Printer)
++    return None
++
++
+ async def main(app: qubesadmin.Qubes) -> None:
+     loop = asyncio.get_running_loop()
+ 
+     def on_usb_added(backend: QubesVM, event: str, device: DeviceInfo) -> None:
+         device_categories = {interface.category for interface in device.interfaces}
+-
+-        # Filter out non-relevant devices
+-        for category, qube in device_attach_map.items():
+-            if category in device_categories:
+-                usb_attach(device, qube)
+-                return
+-
+-        log.info("New USB device did not match criteria for auto-attachment")
++        target_qube = select_target_qube(device_categories, device_attach_map)
++        if target_qube is not None:
++            usb_attach(device, target_qube)
++            return
++
++        log.info(
++            "New USB device did not match strict auto-attachment criteria (categories=%s)",
++            sorted(c.name for c in device_categories),
++        )
+ 
+     log.info("Waiting for USB devices...")
+     dispatcher = qubesadmin.events.EventsDispatcher(app)
+-- 
+2.43.0
+

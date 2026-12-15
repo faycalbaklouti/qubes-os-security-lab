@@ -1,0 +1,185 @@
+== utils.uuid_to_name
+def uuid_to_name(info: SystemInfo, uuid_or_name: str) -> str:
+== daemon requested_target use (1190-1230)
+    int close_range_res = syscall(SYS_close_range, 3, ~0U, 0);
+#else
+    int close_range_res = -1;
+#endif
+    if (close_range_res != 0)
+        for (i = 3; i < MAX_FDS; i++)
+            close(i);
+
+    char *user = NULL, *target = NULL, *requested_target = NULL, *target_uuid = NULL,
+        *service_name = NULL, *policy_source = NULL;
+    int autostart = -1;
+    int policy_response = connect_daemon_socket(remote_domain_name,
+        requested_source_domain, target_domain, requested_service_name,
+        &user, &target_uuid, &target, &requested_target, &service_name, &autostart, &policy_source);
+    if (policy_response != RESPONSE_ALLOW)
+        daemon__exit(QREXEC_EXIT_REQUEST_REFUSED);
+
+    /* Replace the target domain with the version normalized by the policy engine */
+    target_domain = requested_target;
+    char *cmd = NULL;
+    const char *target_service_name = NULL;
+    if (service_name) {
+        /* If policy program has not provided service replacement then,
+         use the requested one. Service replacement happens for RemoteVM. */
+        target_service_name = service_name;
+    } else {
+        target_service_name = requested_service_name;
+    }
+
+    /* If source domain is not provided by policies, use remote domain name*/
+    const char *source_domain = NULL;
+    if (policy_source) {
+        source_domain = policy_source;
+    } else {
+        source_domain = remote_domain_name;
+    }
+
+    /*
+     * If there was no service argument, pretend that an empty argument was
+     * provided by appending "+" to the service name.
+     */
+    const char *const trailer = strchr(target_service_name, '+') ? "" : "+";
+
+== libqrexec exec.c 165-215
+            PERROR("execve");
+            _exit(QREXEC_EXIT_PROBLEM);
+        }
+        _exit(QREXEC_EXIT_SERVICE_NOT_FOUND);
+    }
+
+    // Generate a shell command and call it with the correct arguments.
+    // Note that is_name and is_keyword are mutually exclusive.
+    bool is_name = i == 5 && strcmp(argv[3], "name") == 0;
+    bool is_keyword = i == 5 && strcmp(argv[3], "keyword") == 0;
+    const char *requested_target = i == 5 ? argv[4] : NULL;
+    argv[0] = "/bin/sh";
+    argv[1] = "-lc";
+    // Build a shell script that emulates the old multiplexer.
+    // The shell script is only built from string literals,
+    // never data from the provided command.  Reviewers are
+    // invited to check that the produced script is always
+    // valid no matter what the inputs are.  To improve
+    // readability and maintainability, separating whitespace
+    // is included in the format string, so the arguments do
+    // not need to include it.  This means that the produced
+    // script might have unnecessary whitespace, but this is
+    // harmless.
+    if (asprintf((char **)(argv + 2),
+                // Unset the variables in case the user's shell init code did something weird,
+                // like mark them read-only or make them an array.
+                // Use set -e in case there is a problem.  Note that sh -el does not work
+                // because the startup files are not compatible with -e.
+                "set -e\n"
+                "unset QREXEC_SERVICE_FULL_NAME QREXEC_REMOTE_DOMAIN QREXEC_REQUESTED_TARGET_TYPE "
+                "QREXEC_SERVICE_ARGUMENT QREXEC_REQUESTED_TARGET QREXEC_REQUESTED_TARGET_KEYWORD\n"
+                "export \"QREXEC_SERVICE_FULL_NAME=$2\" \"QREXEC_REMOTE_DOMAIN=$3\" QREXEC_REQUESTED_TARGET_TYPE=%s %s\n"
+                // This could just be written as ${4:+"$4"}, which works just as well.
+                // I decided to make the C code more complicated so the shell has less work
+                // to do.
+                "exec \"$1\" %s",
+                is_keyword ? "keyword QREXEC_REQUESTED_TARGET_KEYWORD=\"$5\"" :
+                (is_name ? "name QREXEC_REQUESTED_TARGET=\"$5\"" : ""),
+                p == NULL ? "" : "\"QREXEC_SERVICE_ARGUMENT=$4\"",
+                (p != NULL && p[1] != '\0') ? "\"$4\"" : "") < 0)
+        goto bad_asprintf;
+    argv[3] = "sh";
+    argv[4] = program;
+    argv[5] = full_name;
+    argv[6] = remote_domain;
+    argv[7] = p ? p + 1 : "";
+    argv[8] = requested_target;
+    argv[9] = NULL;
+    execve("/bin/sh", (char *const *)argv, buf);
+    /* /bin/sh should always exist */
+    PERROR("execve /bin/sh");
+== doc/qrexec-remotevm.rst transport script parts
+22:   ``relayvm`` property of ``Local-Qube``.
+24:   specified by the ``transport_rpc`` property of ``Local-Qube`` (later called TRANSPORT_RPC) and available
+30:   The original RPC request is relayed through a call made from ``Local-Qube`` to ``Local-Relay`` after the policy process.
+32:   The service name for this relayed call is:
+65:   - If the policy allows, the request is executed, and the response is sent back along the same relay chain
+70:      The policy engine verifies that the correct relay is being used, but it has some limitations.
+71:      For example, if you have ``AppVM1``, ``AppVM2``, and ``AppVM3`` behind ``Local-Relay``, the relay could
+81:      In the future, it might be possible to implement a mapping system for connections from specific relays.
+113:1. **Local-Qube to Local-Relay**: The `transport_rpc` property of `Remote‑Qube` is used to refer to RPC call to be made from Local-Qube to Local-Relay with arguments of the form:
+127:Below is an example Bash script implementing the ``qubesair.SSHProxy`` transport RPC. It parses a destination and service, looks up the remote Qube name, and invokes ``qrexec-client-vm`` over SSH.
+== test_134 context
+2568:    def test_130_execute_unexistent_source(self):
+2586:    def test_131_execute_no_transport_rpc(self):
+2621:    def test_132_execute_no_relayvm(self):
+2656:    def test_133_execute_loopback(self):
+2689:    def test_134_execute_localvm_to_remotevm_with_user(self, mock_logger):
+== proof folder (lane copy)
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target:
+README.md
+logs
+patches
+rerun-kit
+screenshots
+setup
+traces.md
+
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target/logs:
+arm1-stock
+arm1b-stock-rebuild
+arm2-fixed
+arm3-reverted
+environment
+limits-official
+rerun-kit-on-second-system
+rpm-build
+three-arm-sequence
+unit
+
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target/logs/arm1-stock:
+arm1-stock-AIR.b.txt
+arm1-stock-G1-filecopy-named-remotevm.txt
+arm1-stock-G2-filecopy-default-target.txt
+arm1-stock-G3-filecopy-two-systems.b.txt
+arm1-stock-G3-filecopy-two-systems.txt
+arm1-stock-G4-local-ask.txt
+must-keep-working.txt
+remotevm-cases.txt
+two-systems-cases.txt
+
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target/logs/arm1b-stock-rebuild:
+install.txt
+regression-test.txt
+
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target/logs/arm2-fixed:
+arm2-fixed-AIR.b.txt
+arm2-fixed-G1-filecopy-named-remotevm.txt
+arm2-fixed-G2-filecopy-default-target.txt
+arm2-fixed-G3-filecopy-two-systems.b.txt
+arm2-fixed-G3-filecopy-two-systems.txt
+arm2-fixed-G4-local-ask.txt
+install.txt
+must-keep-working.txt
+remotevm-cases.txt
+two-systems-cases.txt
+
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target/logs/arm3-reverted:
+arm3-reverted-AIR.b.txt
+arm3-reverted-G1-filecopy-named-remotevm.txt
+install.txt
+remotevm-cases.txt
+two-systems-cases.txt
+
+/srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/proof/QubesOS__qubes-core-qrexec__remotevm-transport-target/logs/environment:
+lab-host.txt
+rpm-sha256sums-as-installed.txt
+versions-calling-system.txt
+versions-second-system.txt
+== rpms kept?
+== rerun kit
+total 24
+drwxrwxr-x 2 ubuntu ubuntu 4096 Dec 13 18:27 .
+drwxrwxr-x 7 ubuntu ubuntu 4096 Dec 13 18:27 ..
+-rw-rw-r-- 1 ubuntu ubuntu  539 Dec 13 18:27 repro-cleanup.sh
+-rw-rw-r-- 1 ubuntu ubuntu 1405 Dec 13 18:27 repro-run.sh
+-rw-rw-r-- 1 ubuntu ubuntu 2455 Dec 13 18:27 repro-setup.sh
+-rw-rw-r-- 1 ubuntu ubuntu  191 Dec 13 18:27 test.Relay

@@ -1,0 +1,1 @@
+I read this as a council prose-review task — read `PROMPT.md`, load the required Qubes prose/code/maintainer review skills, inspect all referenced artifacts, and evaluate the draft against every rule. I'll stop when I deliver the review containing only the exact sections requested by `PROMPT.md`.

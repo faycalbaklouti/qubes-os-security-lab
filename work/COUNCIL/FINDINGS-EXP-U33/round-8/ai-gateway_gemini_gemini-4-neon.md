@@ -1,0 +1,4 @@
+BLOCKING: none
+NON-BLOCKING: none
+CHOICE: Publish the five pages as structured — one `sec:mid` advisory (`67-MEDIUM-OPTIN`) placed in folder `02`, nine `bug:low` findings and one refuted claim on the audit page, three proof folders with raw logs, and no prototype patches — because only `U33-F01` demonstrates a cross-qube boundary violation under the Qubes threat model (`VERDICTS.md`, `SECURITY-WRITING.md` s.5), its opt-in Windows PV disk setup fits folder `02` rather than common-install folder `01`, the prototype `xenvbd` patch breaks StorPort retries on resource shortages (`VERDICTS.md` s.1) and all prototype patches were written by Gemini, and the Round 8 edits resolve every Round 7 point without introducing factual, link, or D0 style errors (`style-check` exits 0 with 0 failures on all five pages).
+VERDICT: ready

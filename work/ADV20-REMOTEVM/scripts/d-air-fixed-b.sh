@@ -1,0 +1,1 @@
+bash /root/adv20/run/gui-evidence-b.sh arm2-fixed arm2-fixed-AIR no

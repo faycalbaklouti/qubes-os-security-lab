@@ -1,0 +1,171 @@
+{
+  "lane": "H1-xenstored",
+  "generated_utc": "2026-12-12",
+  "base": {
+    "repo": "xen.git",
+    "branch": "staging",
+    "commit": "fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4"
+  },
+  "disclosure_route_note": "User rule 2026-12-12: everything public; parts Xen AGENTS.md 5.1 would class as security go to xen-devel with security@xenproject.org in Cc, stating they are already public. Nothing sent by this lane.",
+  "bundle_03": {
+    "file": "patches/verified/ecosystem-xenstored-20261211/03-xen-staging-xenstored-0001-connection-reset-target-release.patch",
+    "applies_to_staging": true,
+    "harness_with_03": "passes all memory checks (modes 1,2,3,5-9); mode 4 differs by design (03 keeps the released connection orphaned under the stubdomain instead of freeing it)",
+    "parts": [
+      {
+        "id": "03-a-do_release-stubdom-reference",
+        "summary": "do_release() calls talloc_free() on a connection a stubdomain holds a talloc reference to; only the reference is dropped, guest stays introduced, stubdomain conn->target dangles once the guest connection is freed",
+        "still_present": "tools/xenstored/domain.c do_release() (talloc_free(domain->conn) after conn_delete_all_watches) at fd1959f8f6f5; do_set_target() takes talloc_reference(domain->conn, tdomain->conn)",
+        "introduced": "f9f932931386 (XS_SET_TARGET, 2008); twin pattern fixed in domain cleanup by 562a1c0f7ef3 (XSA-233) but not in do_release()",
+        "least_privileged_trigger": "unprivileged HVM guest with a device-model stubdomain on upstream xl/libxl, via SCHEDOP_shutdown(SHUTDOWN_soft_reset) (xl default on_soft_reset=soft-reset; libxl soft_reset_dm_suspended() sends XS_RELEASE). Source reading only for the libxl side. Qubes 4.3: soft reset aborts before XS_INTRODUCE (earlier source-level verification of Qubes libxl patches 0612/1003/0618).",
+        "effect": "with 03-b: heap use-after-free WRITE of guest-controlled bytes in dom0 xenstored (root). Alone: heap use-after-free READ in perm_allows_conn() if the guest dies while the stubdomain lives",
+        "xen_agents_5_1": "step1 guest: yes (via toolstack soft-reset path); step2 C xenstored Supported, Linux stubdomains Supported with caveats, HVM soft-reset not listed in SUPPORT.md (only 'Soft-reset for PV guests') -> cannot rule out; step3 memory corruption in dom0 daemon -> yes. Treat as security.",
+        "evidence_tier": "harness (real tools/xenstored/*.c, ASan/UBSan, Xen libs mocked) + source reading of libxl; not run end-to-end on Xen",
+        "harness": {
+          "pre": {
+            "mode1": "heap-use-after-free WRITE handle_input core.c:2178",
+            "mode3": "heap-use-after-free READ perm_allows_conn core.c:889",
+            "mode4": "FAIL"
+          },
+          "post_fix_only": {
+            "mode1": "PASS",
+            "mode3": "PASS",
+            "mode4": "PASS"
+          }
+        },
+        "verdict": "PUBLIC_RFC_CC_SECURITY_HOLD_E2E",
+        "kit_patch": "kits/01-xenstored-release-stubdom-uaf/0001-tools-xenstored-drop-device-model-references-in-do_r.patch",
+        "kit_commit": "aa1fa2b4cb5bd9a4ba69f60646b2da936f495fc1",
+        "publish_note": "publish/xenstored-release-stubdom-reference.md",
+        "send_gate": "User rule 2026-12-12 (end-to-end proof before any mailed patch): hold until an end-to-end soft reset of an HVM guest with a Linux stubdomain under upstream Xen staging + C xenstored (nested on AWS) shows the use-after-free before and none after. Not done in this lane. Harness evidence only."
+      },
+      {
+        "id": "03-b-domain_conn_reset-dangling-in",
+        "summary": "domain_conn_reset() frees conn->in without clearing it; next ring bytes are written into the freed buffer",
+        "still_present": "tools/xenstored/domain.c domain_conn_reset(): talloc_free(conn->in) with no conn->in = NULL (line 1073 at fd1959f8f6f5); handle_input() core.c:2171-2178 reuses non-NULL conn->in",
+        "introduced": "cc0612464896 (Xen 4.9.0)",
+        "least_privileged_trigger": "alone: control domain (XS_INTRODUCE of a live domain). Combined with 03-a: unprivileged HVM guest with stubdomain via soft reset (upstream)",
+        "effect": "heap use-after-free WRITE in dom0 xenstored",
+        "xen_agents_5_1": "security only as part of the 03-a chain; alone it is a dom0-only bug",
+        "evidence_tier": "harness",
+        "harness": {
+          "pre": {
+            "mode1": "heap-use-after-free WRITE",
+            "mode2": "heap-use-after-free WRITE handle_input"
+          },
+          "post_fix_only": {
+            "mode1": "PASS",
+            "mode2": "PASS"
+          }
+        },
+        "verdict": "PUBLIC_RFC_CC_SECURITY_HOLD_E2E",
+        "kit_patch": "kits/01-xenstored-release-stubdom-uaf/0002-tools-xenstored-clear-conn-in-in-domain_conn_reset.patch",
+        "kit_commit": "1a31767e1d114aef6dd47ac6c0ee399444e986cb",
+        "publish_note": "publish/xenstored-conn-reset-dangling-in.md",
+        "send_gate": "User rule 2026-12-12 (end-to-end proof before any mailed patch): hold until an end-to-end soft reset of an HVM guest with a Linux stubdomain under upstream Xen staging + C xenstored (nested on AWS) shows the use-after-free before and none after. Not done in this lane. Harness evidence only."
+      },
+      {
+        "id": "03-c-do_check_domain-disconnect",
+        "summary": "03 rewrote do_check_domain() to use disconnect_domain()",
+        "still_present": "no bug shown: harness mode 5 (guest dies while stubdomain alive, stubdomain request, stubdomain dies) passes on unpatched staging, no leak under LSan",
+        "least_privileged_trigger": "n/a",
+        "evidence_tier": "harness",
+        "verdict": "DROP",
+        "reason": "claimed problem does not reproduce; current talloc hand-over to the stubdomain is intended",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      },
+      {
+        "id": "03-d-set_target-retarget",
+        "summary": "drop old reference when a stubdomain is retargeted",
+        "still_present": "no bug shown: mode 7 frees all connections on unpatched staging",
+        "least_privileged_trigger": "dom0 only",
+        "evidence_tier": "harness",
+        "verdict": "DROP",
+        "reason": "does not reproduce",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      },
+      {
+        "id": "03-e-set_target-cycle",
+        "summary": "XS_SET_TARGET cycle (A->B, B->A) leaks both connections",
+        "still_present": "yes: mode 8 leaves connections for both dead domains",
+        "least_privileged_trigger": "dom0 only (XS_SET_TARGET privileged); libxl never creates a cycle",
+        "evidence_tier": "harness",
+        "verdict": "DROP",
+        "reason": "dom0 attacking dom0, no realistic trigger",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      },
+      {
+        "id": "03-f-delayed-requests-on-ignored-conn",
+        "summary": "ignore_connection()/domain_conn_reset() leave conn->delayed; a delayed XS_TRANSACTION_START runs on an ignored connection after a live update ends",
+        "still_present": "yes: mode 9 creates a transaction on the ignored guest connection",
+        "least_privileged_trigger": "guest, only while an admin-started live update is pending",
+        "effect": "open transaction on the guest's own dead connection; no new capability (any guest can hold a transaction open)",
+        "evidence_tier": "harness",
+        "verdict": "DROP",
+        "reason": "no effect beyond the guest's own connection; 03's purge also freed requests lu_status->in still points to and would need rework",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      },
+      {
+        "id": "03-g-lu_abort_for_conn",
+        "summary": "abort live update when its connection is reset/ignored/destroyed",
+        "still_present": "no bug shown: lu_status is a talloc child of its connection (lu.c lu_begin) and is freed with it",
+        "least_privileged_trigger": "dom0 only",
+        "evidence_tier": "source reading",
+        "verdict": "DROP",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      },
+      {
+        "id": "03-h-memcpy-null-zero",
+        "summary": "memcpy(dst, NULL, 0) in write_node_raw()/add_child()",
+        "still_present": "yes (UBSan core.c:850/852 on nearly every node write)",
+        "least_privileged_trigger": "anyone",
+        "effect": "none observable (glibc, no later null-dependent code; defined in C2y)",
+        "evidence_tier": "harness (UBSan report)",
+        "verdict": "DROP",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      },
+      {
+        "id": "03-i-fd-guards",
+        "summary": "fd >= 0 checks in destroy_conn(), initialize_fds(), dump_state_connections()",
+        "still_present": "not a separate bug; needed only by 03's orphaned-connection design",
+        "verdict": "DROP",
+        "publish_note": "publish/xenstored-bundle-03-parts-not-sent.md"
+      }
+    ]
+  },
+  "mailed_patches_standalone": {
+    "method": "git am --3way on clean worktree at fd1959f8f6f5, one patch at a time, then make -C tools/xenstored (or tools/console) with normal tools flags after configure + tools/libs build",
+    "sources": "sent files from master-completion-20261211/sub-v11-adversarial-x1-c-xenstored/patches/0002..0006 (diffs identical to tracker 04..08); 11 = tracker 11-xen-staging-xenconsoled-log-cap-v2.diff (sent file not found on disk; lore raw blocked by bot check)",
+    "results": {
+      "04": "applies cleanly, builds",
+      "05": "applies cleanly, builds",
+      "06": "applies cleanly, builds",
+      "07": "applies cleanly, builds",
+      "08": "applies cleanly, builds",
+      "11": "applies cleanly, builds"
+    },
+    "depends_on_03": false,
+    "also": "04..08 apply cleanly and build on top of the new two-patch kit",
+    "follow_up_needed_for_dependency": false,
+    "sent_xenconsoled_file_search": "find over /srv/qubes-lab/runs and tracker for the sent 0001-tools-xenconsoled-bound-per-file file and kit-07 dirs: none found"
+  },
+  "recommended_followups_not_dependency": [
+    {
+      "thread": "xenstored watch-stall (05)",
+      "message_id": "<179702201014.2145917.10148309666026579964@proton.me>",
+      "why": "any guest stalls xenstored for all domains (~30 s per commit in earlier harness run); AGENTS.md 5.1 would class as security; mailed without security@ Cc",
+      "draft": "followups/05-watch-stall-cc-security.txt"
+    },
+    {
+      "thread": "xenstored xsa514-pad (08)",
+      "message_id": "<179702205200.2146249.12105238401246341791@proton.me>",
+      "why": "any guest's depth watch makes the next C xenstored live update abort or corrupt watches; in staging and RELEASE-4.22.1 (1672ef1a5f); mailed without security@ Cc",
+      "draft": "followups/08-xsa514-pad-cc-security.txt"
+    }
+  ],
+  "builds": {
+    "pre": "staging fd1959f8f6f5: configure + tools/libs + tools/xenstored, debug=y (-Og -Werror) and debug=n (-O2 -Werror): OK",
+    "post": "kit (aa1fa2b4cb, 1a31767e1d; tree 51934197c64e): debug=y and debug=n OK",
+    "compiler": "gcc 13.3.0, x86_64 only"
+  }
+}

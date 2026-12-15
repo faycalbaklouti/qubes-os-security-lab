@@ -1,0 +1,86 @@
+From cdf5ce3db1988323af69035107e4c067ef38fee9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH] xen-blkback: mark a ring active only after it was set
+ up
+
+xen_blkif_alloc_rings() marks every ring active before
+read_per_ring_refs() has filled its pending_free list. If the frontend
+leaves out event-channel or a ring-ref, or gives values that cannot be
+mapped, read_per_ring_refs() fails with pending_free empty, and
+frontend_changed() calls xen_blkif_disconnect(). That function counts
+the pending_free entries of every active ring and hits
+WARN_ON(i != XEN_BLKIF_REQS_PER_PAGE * blkif->nr_ring_pages), so any
+frontend can put a warning into the backend's log at will, or crash a
+backend that runs with panic_on_warn.
+
+Set ring->active once read_per_ring_refs() has succeeded. A ring that
+failed has already freed its requests and unmapped its ring, so
+xen_blkif_disconnect() has nothing to do for it.
+
+Fixes: 464644113077 ("xen/blkback: fix disconnect while I/Os in flight")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance.
+
+Tested on Qubes OS 4.3.2 (Xen 4.19.6, bare metal) with xen-blkback in a
+PVH storage guest exporting a 64 MiB loop device, and a frontend guest
+where the new vbd was left without a driver (drivers_autoprobe set to
+0 before the attach), so its xenstore nodes could be written by hand:
+
+  xenstore-write device/vbd/51840/state 3   # no event-channel or ring-ref
+
+Backend on c7e6e95444f8 (unpatched):
+
+  vbd vbd-1652-51840: 22 reading /local/domain/1652/device/vbd/51840/event-channel
+  ------------[ cut here ]------------
+  WARNING: drivers/block/xen-blkback/xenbus.c:338 at xen_blkif_disconnect+0x29a/0x2d0 [xen_blkback], CPU#1: xenwatch/66
+  Call Trace:
+   xenwatch_thread+0x92/0x1c0
+
+With this patch only the first line is logged. The same holds for a
+ring-ref that cannot be mapped (ring-ref 999999, event-channel 1:
+"2 mapping ring-ref port 1", then the WARN without the patch, nothing
+with it). With the patch, the device then detached, the backend device
+was released, a normal attach read back fine, and kmemleak reported
+nothing. A normal-use run (mkfs, 32 MiB write/read with checksums,
+detach/re-attach, online resize, frontend restart with the disk
+attached) gave the same results with and without the patch. The
+patched test kernel also carried two xen-blkfront fixes and four
+unrelated Xen driver fixes in other files. Only one ring was used; a
+failure on a later ring of a multi-queue frontend was not exercised.
+Commands and full logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b28570cd493f1dec9df33078d0e5da2bfd9000f4/proofs/linux__xen-blk__e2e-2026-12-12/xen-blkback-1/README.md
+
+The patch is against Linus' tree (c7e6e95444f8), which is what was
+tested. On the linux-next branch of xen/tip.git the first hunk does not
+apply as is, because ba32fc11f07e ("xen-blkback: Remove statistics
+logging on console") removed the ring->st_print line next to it. The
+change itself is the same there.
+
+
+ drivers/block/xen-blkback/xenbus.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
+index 63b8d5b743d2..ca543666c8c3 100644
+--- a/drivers/block/xen-blkback/xenbus.c
++++ b/drivers/block/xen-blkback/xenbus.c
+@@ -160,7 +160,6 @@ static int xen_blkif_alloc_rings(struct xen_blkif *blkif,
+ 		init_waitqueue_head(&ring->shutdown_wq);
+ 		ring->blkif = blkif;
+ 		ring->st_print = jiffies;
+-		ring->active = true;
+ 	}
+ 
+ 	return 0;
+@@ -1056,6 +1055,7 @@ static int read_per_ring_refs(struct xen_blkif_ring *ring, const char *dir)
+ 		goto fail;
+ 	}
+ 
++	ring->active = true;
+ 	return 0;
+ 
+ fail:

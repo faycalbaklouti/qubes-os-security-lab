@@ -1,0 +1,39 @@
+From 87f1b724e35de1749f354e70399caacd74319eae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:30:58 +0000
+Subject: [PATCH] tools/xenstored: clear conn->in in domain_conn_reset()
+
+domain_conn_reset() frees conn->in but leaves the pointer set. The next
+bytes the guest puts on its ring make handle_input() write into the
+freed buffer. ignore_connection() already clears the pointer after the
+same talloc_free().
+
+A guest can reach this on its own. If it leaves a partial request in
+its ring and then asks for a soft reset, libxl sends XS_RELEASE and later
+XS_INTRODUCE for the same domid. When the guest has a device model
+stubdomain, the XS_SET_TARGET reference keeps the guest's connection
+alive across XS_RELEASE, so XS_INTRODUCE finds the old
+connection and domain_conn_reset() runs on it.
+
+Set conn->in to NULL after freeing it.
+
+Fixes: cc0612464896 ("xenstore: add small default data buffer to internal struct")
+---
+ tools/xenstored/domain.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/tools/xenstored/domain.c b/tools/xenstored/domain.c
+index 429868928e..5b4e7b0ef0 100644
+--- a/tools/xenstored/domain.c
++++ b/tools/xenstored/domain.c
+@@ -1071,6 +1071,7 @@ static void domain_conn_reset(struct domain *domain)
+ 	conn_free_buffered_data(conn);
+ 
+ 	talloc_free(conn->in);
++	conn->in = NULL;
+ 
+ 	domain->interface->req_cons = domain->interface->req_prod = 0;
+ 	domain->interface->rsp_cons = domain->interface->rsp_prod = 0;
+-- 
+2.43.0
+

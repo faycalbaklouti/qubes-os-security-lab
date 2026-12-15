@@ -1,0 +1,141 @@
+{
+ "__typename": "PullRequest",
+ "number": 15,
+ "title": "gui-agent: sync screen size from capture before grants [bug:mid]",
+ "body": "When the Windows desktop changes resolution outside `SetVideoMode()` (for example from Windows' own display settings), the seamless windows of a Windows qube go blank in dom0. `CaptureInitialize()` allocates `(*capture)->grant_refs` for the new desktop size, while `g_ScreenWidth` and `g_ScreenHeight` still hold the old one. `StartFrameProcessing()` then passes the old size to `SendScreenGrants()`, which reads past `grant_refs` when the desktop shrinks (or sends too few grant refs when it grows) and announces stale dimensions in `MSG_WINDOW_DUMP`.\n\nThis change gives the capture path ownership of the active dimensions and leaves mode switching and registry updates to `SetVideoMode()`:\n- Update `g_ScreenWidth` and `g_ScreenHeight` from `*capture` in `StartFrameProcessing()` and pass those dimensions to `SendScreenGrants()`.\n- Use `g_ScreenWidth` and `g_ScreenHeight` in `SendWindowCreate(NULL)` instead of re-querying `GetSystemMetrics()`.\n- Stop writing `g_ScreenWidth`/`g_ScreenHeight` in `SetVideoMode()` and save the newly set `width`/`height` directly to the registry.\n- Replace `ALIGN` and `FRAMEBUFFER_PAGE_COUNT` in `capture.h` with `NUM_PAGES` from `qubes-gui-protocol.h`.\n\n### Tested\n\nTested end to end in a seamless Windows 11 qube on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, dom0 screen 1024x768) running stock Qubes Windows Tools 4.3.0-1, with `gui-agent.exe` from this branch built with the EWDK and swapped in. With Notepad open, the resolution inside Windows was lowered to 800x600 with `ChangeDisplaySettings()` and set back to 1024x768 20 s later.\n\n| After the change to 800x600 | QWT 4.3.0 (`master`) | This branch |\n|---|---|---|\n| Notepad window in dom0 | blank | keeps rendering |\n| dom0 GUI daemon log | `xcb_shm_attach_fd failed`, `BadAccess` | nothing new |\n| gui-agent | capture restarts, no resolution sync | capture restarts, then follows the host size back to 1024x768 |\n\nQWT 4.3.0 after the change to 800x600: the Notepad window from the Windows qube is blank.\n\n![QWT 4.3.0: blank window after the resolution change](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/579e3156fe4a2736c63d3aa21b5f2713785bb613/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-before-stock/screen-2-800x600.png)\n\nThis branch, same step: the window keeps rendering.\n\n![This branch: window renders after the resolution change](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/579e3156fe4a2736c63d3aa21b5f2713785bb613/proofs/QubesOS__qubes-gui-agent-windows__15/runs/pr15-after-pr15/screen-2-800x600.png)\n\ndom0 GUI daemon log with QWT 4.3.0 right after the change:\n\n```text\nxcb_shm_attach_fd failed for window 0x380018f(remote 0x0)\nErrorHandler: BadAccess (attempt to access private resource denied)\n```\n\ngui-agent log with this branch after the change:\n\n```text\nResolutionChangeThread: resolution change: 1024x768\nSetVideoModeInternal: New resolution: 1024 x 768\n```\n\nStartup resolution sync, qubes.VMShell, file copy into the qube and seamless windows still work after the swap. An earlier mingw-w64 test driver under Wine, with `grant_refs` placed just before a guard page, showed the out-of-bounds read itself: shrinking 1920x1080 to 800x600 made `master` read 8100 bytes from the 1876-byte array and fault, while this branch announced 800x600 and sent 1876 bytes.\n\nNot covered: growing past the host size, multi-monitor layouts, Windows 10/Server, and a full QWT installer built from this branch.\n\nFull traces, scripts, hashes and all screenshots (including after the switch back to 1024x768): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/579e3156fe4a2736c63d3aa21b5f2713785bb613/proofs/QubesOS__qubes-gui-agent-windows__15/README.md\n\n<details><summary>Before: stock QWT 4.3.0-1</summary>\n\n```text\n=== pr15 before-stock 2026-12-12T14:27:26Z boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da\nwin11: AUDIO process exists. Skipping.\n1271734 /usr/bin/qubes-guid -N win11 -c 0xcc0000 -i /us\ngui-agent.exe sha256: dee69d138507108d72fc38527596e810e9bbd6e1894273b6f2a0414943e28b24\nruns/pr15-before-stock/screen-1-start.png (1024, 768) colours(64x48): 491\n--- in win11: set 800x600\ncurrent mode: 0x0\nChangeDisplaySettings(800x600) returned 0 (0 = DISP_CHANGE_SUCCESSFUL)\nmode now: 800x600\nruns/pr15-before-stock/screen-2-800x600.png (1024, 768) colours(64x48): 254\n--- gui-agent log after the change\ngui-agent log: gui-agent-20261212-142340-7080.log\n[20261212.142340.690-7012-I] LogInit: Log started, module name: gui-agent\n[20261212.142340.690-7012-I] LogInit: System uptime: 19.453 seconds\n[20261212.142340.690-7012-I] LogInit: Running as user: SYSTEM, process ID: 7080\n[20261212.142340.690-7012-I] LogInit: Module version: 4.2.3.0\n[20261212.142340.690-7012-I] LogInit: Session: 1\n[20261212.142340.690-7012-I] LogInit: Command line: \"C:\\Program Files\\Qubes Tools\\bin\\gui-agent.exe\"\n[20261212.142340.690-7012-I] Init: Fullscreen desktop name: win11\n[20261212.142340.696-7012-I] XcOpen: XenIface handle: 0000000000000240\n[20261212.142340.696-7012-I] WatchForEvents: Awaiting for a vchan client, write buffer size: 65536\n[20261212.142340.698-7012-I] WatchForEvents: A vchan client has connected\n[20261212.142340.698-7012-W] VchanReceiveBuffer: (0000020D0B831440, version): no data, blocking read\n[20261212.142340.709-7012-I] HandleXconf: host resolution: 1024x768, mem: 3073, depth: 24\n[20261212.142340.709-7012-I] SetVideoModeInternal: New resolution: 1024 x 768\n[20261212.142340.750-7012-I] XcOpen: XenIface handle: 0000000000000260\n[20261212.142340.816-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142340.816-7012-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.142457.199-7012-I] SendWindowMap: Mapping window 0x202b6\n[20261212.142457.238-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142457.493-7012-I] SendWindowUnmap: Unmapping window 0x202b6\n[20261212.142458.303-7012-I] SendWindowMap: Mapping window 0x302b6\n[20261212.142458.348-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142548.879-7012-I] SendWindowUnmap: Unmapping window 0x302b6\n[20261212.142549.725-7012-I] SendWindowMap: Mapping window 0x402d0\n[20261212.142549.750-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142550.310-7012-I] SendWindowMap: Mapping window 0x202d4\n[20261212.142641.457-7012-I] SendWindowUnmap: Unmapping window 0x202d4\n[20261212.142645.149-7012-I] SendWindowUnmap: Unmapping window 0x402d0\n[20261212.142734.086-7012-I] SendWindowMap: Mapping window 0x502d4\n[20261212.142734.118-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142749.704-6760-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.142749.704-6760-W] CaptureThread: failed to get frame\n[20261212.142749.825-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142749.837-7012-I] XcOpen: XenIface handle: 0000000000000320\n[20261212.142749.857-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142749.857-7012-I] SendWindowUnmap: Unmapping window 0x502d4\n[20261212.142749.858-7012-I] SendWindowMap: Mapping window 0x502d4\n[20261212.142749.865-7012-I] SetSeamlessMode: Seamless mode changed to 1\ngui-agent processes: pid=7080 started=14:23:40\n--- in win11: set 1024x768 again\ncurrent mode: 0x0\nChangeDisplaySettings(1024x768) returned 0 (0 = DISP_CHANGE_SUCCESSFUL)\nmode now: 1024x768\nruns/pr15-before-stock/screen-3-1024x768.png (1024, 768) colours(64x48): 464\n--- gui-agent log after restoring\ngui-agent log: gui-agent-20261212-142340-7080.log\n[20261212.142340.816-7012-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.142457.199-7012-I] SendWindowMap: Mapping window 0x202b6\n[20261212.142457.238-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142457.493-7012-I] SendWindowUnmap: Unmapping window 0x202b6\n[20261212.142458.303-7012-I] SendWindowMap: Mapping window 0x302b6\n[20261212.142458.348-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142548.879-7012-I] SendWindowUnmap: Unmapping window 0x302b6\n[20261212.142549.725-7012-I] SendWindowMap: Mapping window 0x402d0\n[20261212.142549.750-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142550.310-7012-I] SendWindowMap: Mapping window 0x202d4\n[20261212.142641.457-7012-I] SendWindowUnmap: Unmapping window 0x202d4\n[20261212.142645.149-7012-I] SendWindowUnmap: Unmapping window 0x402d0\n[20261212.142734.086-7012-I] SendWindowMap: Mapping window 0x502d4\n[20261212.142734.118-7012-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.142749.704-6760-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.142749.704-6760-W] CaptureThread: failed to get frame\n[20261212.142749.825-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142749.837-7012-I] XcOpen: XenIface handle: 0000000000000320\n[20261212.142749.857-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142749.857-7012-I] SendWindowUnmap: Unmapping window 0x502d4\n[20261212.142749.858-7012-I] SendWindowMap: Mapping window 0x502d4\n[20261212.142749.865-7012-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.142820.332-5156-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.142820.332-5156-W] CaptureThread: failed to get frame\n[20261212.142820.437-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142820.443-7012-I] XcOpen: XenIface handle: 00000000000002D0\n[20261212.142820.472-7012-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.142820.472-7012-I] SendWindowUnmap: Unmapping window 0x502d4\n[20261212.142820.474-7012-I] SendWindowMap: Mapping window 0x502d4\n[20261212.142820.479-7012-I] SetSeamlessMode: Seamless mode changed to 1\ngui-agent processes: pid=7080 started=14:23:40\n--- dom0 GUI daemon log (/var/log/qubes/guid.win11.log), new lines\nxcb_shm_attach_fd failed for window 0x380018f(remote 0x0)\nErrorHandler: BadAccess (attempt to access private resource denied)\n                 Major opcode: 130 ()\n                 Minor opcode: 6\n                 ResourceID:   0x1b2\n                 Failed serial number:  1758\n                 Current serial number: 1757\n482773 /usr/bin/qubes-guid -N winmgmt-test -c 0x000000 -i /usr/share/icons/hicolor/128x128/devices/appvm-bla\n1271734 /usr/bin/qubes-guid -N win11 -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.pn\n```\n\n</details>\n\n<details><summary>After: gui-agent.exe from this branch</summary>\n\n```text\n=== pr15 after-pr15 2026-12-12T14:37:40Z boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da\nwin11: AUDIO process exists. Skipping.\n1309042 /usr/bin/qubes-guid -N win11 -c 0xcc0000 -i /us\ngui-agent.exe sha256: 6f01cdada8cf00193d7eedc1278fae75d416a40edebae12a4963af8bccdf6cbc\nruns/pr15-after-pr15/screen-1-start.png (1024, 768) colours(64x48): 490\n--- in win11: set 800x600\ncurrent mode: 0x0\nChangeDisplaySettings(800x600) returned 0 (0 = DISP_CHANGE_SUCCESSFUL)\nmode now: 800x600\nruns/pr15-after-pr15/screen-2-800x600.png (1024, 768) colours(64x48): 520\n--- gui-agent log after the change\ngui-agent log: gui-agent-20261212-143634-6952.log\n[20261212.143634.628-5892-I] LogInit: Log started, module name: gui-agent\n[20261212.143634.628-5892-I] LogInit: System uptime: 18.218 seconds\n[20261212.143634.630-5892-I] LogInit: Running as user: SYSTEM, process ID: 6952\n[20261212.143634.630-5892-I] LogInit: Module version: 4.2.3.0\n[20261212.143634.630-5892-I] LogInit: Session: 1\n[20261212.143634.630-5892-I] LogInit: Command line: \"C:\\Program Files\\Qubes Tools\\bin\\gui-agent.exe\"\n[20261212.143634.630-5892-I] Init: Fullscreen desktop name: win11\n[20261212.143634.641-5892-I] XcOpen: XenIface handle: 0000000000000248\n[20261212.143634.642-5892-I] WatchForEvents: Awaiting for a vchan client, write buffer size: 65536\n[20261212.143634.643-5892-I] WatchForEvents: A vchan client has connected\n[20261212.143634.644-5892-W] VchanReceiveBuffer: (000001E91FA91540, version): no data, blocking read\n[20261212.143634.654-5892-I] HandleXconf: host resolution: 1024x768, mem: 3073, depth: 24\n[20261212.143634.654-5892-I] SetVideoModeInternal: New resolution: 1024 x 768\n[20261212.143634.679-5892-I] XcOpen: XenIface handle: 0000000000000260\n[20261212.143634.759-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143634.762-5892-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.143748.397-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143748.412-5892-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.143803.870-1168-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.143803.870-1168-W] CaptureThread: failed to get frame\n[20261212.143803.972-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143803.976-5892-I] XcOpen: XenIface handle: 00000000000002FC\n[20261212.143803.994-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143803.994-5892-I] SendWindowUnmap: Unmapping window 0x30298\n[20261212.143803.995-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143803.996-5892-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.143804.499-1468-I] ResolutionChangeThread: resolution change: 1024x768\n[20261212.143804.500-1468-I] SetVideoModeInternal: New resolution: 1024 x 768\n[20261212.143804.500-1468-E] AttachToInputDesktop: CloseDesktop(previous) failed with error 0xaa: The requested resource is in use.\n[20261212.143804.502-8672-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.143804.502-8672-W] CaptureThread: failed to get frame\n[20261212.143804.599-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143804.607-5892-I] XcOpen: XenIface handle: 00000000000002D8\n[20261212.143804.636-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143804.636-5892-I] SendWindowUnmap: Unmapping window 0x30298\n[20261212.143804.638-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143804.638-5892-I] SetSeamlessMode: Seamless mode changed to 1\ngui-agent processes: pid=6952 started=14:36:34\n--- in win11: set 1024x768 again\ncurrent mode: 0x0\nChangeDisplaySettings(1024x768) returned 0 (0 = DISP_CHANGE_SUCCESSFUL)\nmode now: 1024x768\nruns/pr15-after-pr15/screen-3-1024x768.png (1024, 768) colours(64x48): 437\n--- gui-agent log after restoring\ngui-agent log: gui-agent-20261212-143634-6952.log\n[20261212.143634.762-5892-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.143748.397-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143748.412-5892-W] HandleServerData: got unknown msg type 127, ignoring\n[20261212.143803.870-1168-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.143803.870-1168-W] CaptureThread: failed to get frame\n[20261212.143803.972-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143803.976-5892-I] XcOpen: XenIface handle: 00000000000002FC\n[20261212.143803.994-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143803.994-5892-I] SendWindowUnmap: Unmapping window 0x30298\n[20261212.143803.995-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143803.996-5892-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.143804.499-1468-I] ResolutionChangeThread: resolution change: 1024x768\n[20261212.143804.500-1468-I] SetVideoModeInternal: New resolution: 1024 x 768\n[20261212.143804.500-1468-E] AttachToInputDesktop: CloseDesktop(previous) failed with error 0xaa: The requested resource is in use.\n[20261212.143804.502-8672-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.143804.502-8672-W] CaptureThread: failed to get frame\n[20261212.143804.599-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143804.607-5892-I] XcOpen: XenIface handle: 00000000000002D8\n[20261212.143804.636-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143804.636-5892-I] SendWindowUnmap: Unmapping window 0x30298\n[20261212.143804.638-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143804.638-5892-I] SetSeamlessMode: Seamless mode changed to 1\n[20261212.143834.414-8676-E] GetFrame: duplication->AcquireNextFrame() failed with error 0x887a0026: The keyed mutex was abandoned.\n[20261212.143834.414-8676-W] CaptureThread: failed to get frame\n[20261212.143834.421-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143834.423-5892-I] XcOpen: XenIface handle: 00000000000002CC\n[20261212.143834.457-5892-I] SendWindowUnmap: Unmapping window 0x0\n[20261212.143834.457-5892-I] SendWindowUnmap: Unmapping window 0x30298\n[20261212.143834.457-5892-I] SendWindowMap: Mapping window 0x30298\n[20261212.143834.459-5892-I] SetSeamlessMode: Seamless mode changed to 1\ngui-agent processes: pid=6952 started=14:36:34\n--- dom0 GUI daemon log (/var/log/qubes/guid.win11.log), new lines\n482773 /usr/bin/qubes-guid -N winmgmt-test -c 0x000000 -i /usr/share/icons/hicolor/128x128/devices/appvm-bla\n1309042 /usr/bin/qubes-guid -N win11 -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.pn\n```\n\n</details>\n\n<details><summary>Regression after the swap: VMShell, file copy into the qube, seamless Notepad</summary>\n\n```text\n=== regression pr15 2026-12-12T14:39:04Z\n--- qvm-run --pass-io win11 'ver' (qubes.VMShell)\nMicrosoft Windows [Version 10.0.26300.9457]\nMicrosoft Windows [Version 10.0.26300.9457]\n--- qubes.Filecopy dom0->mgmt->win and file hashes (wps)\nfiles in use:\n  e43b7e4d40949c53683a4511e8314f2cab5fae14e5eb45b9763d174437ae8a20 windows-utils.dll\n  bb07f808b4ec9c22223e9fdf8cb3a92aad1a21066fc46dc8c819c24fb77a3a93 qrexec-agent.exe\n  6f01cdada8cf00193d7eedc1278fae75d416a40edebae12a4963af8bccdf6cbc gui-agent.exe\n  d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42 open-url.exe\n  b697880d6a25251223b3c21157140e17d46c33d9af97437184f24a3bec2759ca vm-file-editor.exe\n  service QrexecAgent=Running\n  service QubesGuiWatchdog=Running\n--- GUI: qvm-run win11 notepad (seamless window), full-screen capture\nruns/reg-pr15/screen.png (1024, 768) colours(64x48): 509\nnotepad pid=1480 title=l7b-reg.txt - Notepad\n```\n\n</details>\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:50:59Z",
+ "updatedAt": "2026-12-12T19:39:27Z",
+ "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/15",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T16:55:06Z",
+    "updatedAt": "2026-12-10T16:55:26Z",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/15#issuecomment-7593644894",
+    "body": "Updated all three: replaced `ALIGN` and `FRAMEBUFFER_PAGE_COUNT` with `NUM_PAGES` from `qubes-gui-protocol.h`, switched `SendWindowCreate(NULL)` to use the capture-synced `g_ScreenWidth`/`g_ScreenHeight` instead of `GetSystemMetrics()`, and removed the `g_ScreenWidth`/`g_ScreenHeight` assignment from `SetVideoMode()` so it writes the new `width`/`height` directly to the registry while the capture path owns the active dimensions.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/screen-grants-size",
+ "headRefOid": "582914b63b483b152e00bcb162e5f7d548975f27",
+ "baseRefName": "master",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": [
+   {
+    "author": {
+     "login": "omeg"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-10T16:50:50Z",
+    "body": "Good catch. While fixing this let's also make `SetVideoMode()` write correct dimensions to the registry config (capture path should own active dimensions, resize thread handle mode changing and registry).",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/15#pullrequestreview-6284104768",
+    "comments": {
+     "nodes": [
+      {
+       "path": "gui-agent/capture.h",
+       "line": null,
+       "originalLine": 31,
+       "body": "We can replace these with `NUM_PAGES` from `qubes-gui-protocol.h`",
+       "createdAt": "2026-12-10T16:36:50Z",
+       "author": {
+        "login": "omeg"
+       },
+       "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/15#discussion_r4875759309"
+      },
+      {
+       "path": "gui-agent/send.c",
+       "line": null,
+       "originalLine": 118,
+       "body": "While we're at it, this should use the capture context dimensions  in case display mode changes after capture initialization.",
+       "createdAt": "2026-12-10T16:43:25Z",
+       "author": {
+        "login": "omeg"
+       },
+       "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/15#discussion_r4875851119"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "omeg"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "APPROVED",
+    "submittedAt": "2026-12-10T18:48:52Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/15#pullrequestreview-6286145595",
+    "comments": {
+     "nodes": []
+    }
+   }
+  ]
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "582914b63b483b152e00bcb162e5f7d548975f27",
+     "messageHeadline": "gui-agent: sync screen size from capture before grants",
+     "message": "gui-agent: sync screen size from capture before grants\n\nHave the capture path own the active screen dimensions (g_ScreenWidth,\ng_ScreenHeight) and let SetVideoMode() handle mode changes and saving\nthe chosen dimensions to the registry.\n\n- Update g_ScreenWidth and g_ScreenHeight from the capture context in\n  StartFrameProcessing() and pass those dimensions to SendScreenGrants().\n- Use g_ScreenWidth and g_ScreenHeight in SendWindowCreate(NULL) instead\n  of re-querying GetSystemMetrics().\n- Stop mutating g_ScreenWidth and g_ScreenHeight in SetVideoMode() and\n  write the newly set width and height directly to the registry.\n- Replace ALIGN and FRAMEBUFFER_PAGE_COUNT in capture.h with NUM_PAGES\n  from qubes-gui-protocol.h.",
+     "authoredDate": "2026-12-10T16:54:39Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "gui-agent/capture.c",
+    "additions": 6,
+    "deletions": 1
+   },
+   {
+    "path": "gui-agent/capture.h",
+    "additions": 0,
+    "deletions": 3
+   },
+   {
+    "path": "gui-agent/main.c",
+    "additions": 6,
+    "deletions": 1
+   },
+   {
+    "path": "gui-agent/resolution.c",
+    "additions": 2,
+    "deletions": 4
+   },
+   {
+    "path": "gui-agent/send.c",
+    "additions": 5,
+    "deletions": 5
+   },
+   {
+    "path": "gui-agent/send.h",
+    "additions": 1,
+    "deletions": 1
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

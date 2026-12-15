@@ -1,0 +1,53 @@
+[
+  {
+    "id": "EXP-U1b-01",
+    "title": "qvm-template and qvm-template-postprocess follow symlinks inside extracted template packages and omit VM_NAME_RE validation on RPMTAG_NAME",
+    "component": "qubes-core-admin-client (qubesadmin/tools/qvm_template.py, qubesadmin/tools/qvm_template_postprocess.py)",
+    "version": "qubes-core-admin-client 4.3.36-1.fc41 (57a4b6c6baff)",
+    "attacker": "compromised template repository signing key (such as Community Templates key RPM-GPG-KEY-qubes-4.3-templates-community, trusted by qvm-template on disk by default per H08-01 or when Community Templates are enabled) or untrusted third-party template RPM installed with --nogpgcheck",
+    "victim": "dom0 (file truncation via truncate --size=512 on symlinked root.img.part.00; dom0 file disclosure into TemplateVM root volume via symlinked root.img / root.img.tar / appmenu lists; path traversal on unvalidated RPMTAG_NAME with --name)",
+    "config": "opt-in when Community Templates or local --nogpgcheck template RPMs are installed; reachable under default repo-templates keyring when combined with H08-01 if a template signing key signs a crafted template package",
+    "boundary": "Template RPM archive -> dom0 extraction & volume import (qvm-template / qvm-template-postprocess)",
+    "severity": "medium (defense-in-depth template-to-dom0 isolation; requires a template package signed by a trusted template key or --nogpgcheck, not exploitable by an UpdateVM without a valid signature)",
+    "evidence_tier": "read-only package/permission verification on live Qubes OS 4.3.2 dom0 + real shipped rpmbuild/rpm2archive/tar/truncate and python3-qubesadmin 4.3.36 code in a Fedora 41 container (pre-fix failing -> post-fix passing + 134/134 upstream pytest passed); not run end-to-end on live dom0",
+    "reproduced": true,
+    "poc_path": "finding-01/poc/verify_finding_01.py",
+    "patch_path": "finding-01/patch/0001-qvm-template-reject-symlinks-special-files-and-valid.patch",
+    "upstream_repo": "QubesOS/qubes-core-admin-client",
+    "duplicate_check": "Checked advisories 01..65 (specifically 02-MEDIUM net.fake-ip in qubes-core-admin, 21-LOW appicons, 25-LOW H08-01 disabled template repo keys, 63-MEDIUM builderv2) and EXP-U1 (which explicitly listed qvm-template-postprocess as unchecked). Genuinely new."
+  },
+  {
+    "id": "EXP-U1b-02",
+    "title": "qubes-vm-update reads unbounded guest logs and stdout/stderr into dom0 memory and /var/log/qubes/ and leaks temporary archives in dom0 /tmp",
+    "component": "qubes-core-admin-linux (vmupdate/qube_connection.py, vmupdate/agent/source/common/process_result.py, vmupdate/agent/source/log_config.py)",
+    "version": "qubes-core-dom0-linux 4.3.26-1.fc41 (261db2ec539d)",
+    "attacker": "compromised target VM being updated (TemplateVM, StandaloneVM, or running AppVM under default --all / --apps), or unprivileged qubes-group user inside a user-sysmaint-split VM writing to 0664 /var/log/qubes/qubes-update/update-agent.log",
+    "victim": "dom0 (qubes-vm-update memory exhaustion, /var/log/qubes/update-<vm>.log root filesystem fill, and /tmp/tmp* directory leak per updated qube)",
+    "config": "default",
+    "boundary": "Updated target VM -> dom0 updater (qubes-vm-update)",
+    "severity": "low (availability / dom0 resource exhaustion and /tmp hygiene; no code execution or escape)",
+    "evidence_tier": "read-only package check on live Qubes OS 4.3.2 dom0 + real shipped vmupdate 4.3.26 code in a Fedora 41 container (pre-fix failing -> post-fix passing + 24/24 upstream pytest passed); not run end-to-end on live dom0",
+    "reproduced": true,
+    "poc_path": "finding-02/poc/verify_finding_02.py",
+    "patch_path": "finding-02/patch/0001-vmupdate-bound-guest-log-stream-output-and-clean-up-.patch",
+    "upstream_repo": "QubesOS/qubes-core-admin-linux",
+    "duplicate_check": "Checked advisory 11-LOW and qubes-core-admin-linux#250 (which only cover float/NaN progress parsing in _collect_stderr) and EXP-U1. Genuinely new."
+  },
+  {
+    "id": "EXP-U1b-03",
+    "title": "qvm-template streams unbounded qubes.TemplateDownload payload bytes to dom0 disk via rpmcanon before checking dlsize or free disk space at EOF",
+    "component": "qubes-core-admin-client (qubesadmin/tools/qvm_template.py)",
+    "version": "qubes-core-admin-client 4.3.36-1.fc41 (57a4b6c6baff)",
+    "attacker": "compromised UpdateVM (sys-firewall or sys-whonix)",
+    "victim": "dom0 (filesystem exhaustion in ~/.cache/qvm-template or --downloaddir while a template download is open)",
+    "config": "default (whenever qvm-template download/install/upgrade runs)",
+    "boundary": "UpdateVM -> dom0 disk space (qubes.TemplateSearch + qubes.TemplateDownload -> rpmcanon)",
+    "severity": "low (denial of service — dom0 disk space exhaustion during template download, plus swapped actual/expected size error message)",
+    "evidence_tier": "read-only check on live Qubes OS 4.3.2 dom0 + real shipped qvm_template 4.3.36 code in a Fedora 41 container (pre-fix failing -> post-fix passing + 134/134 upstream pytest passed); not run end-to-end on live dom0",
+    "reproduced": true,
+    "poc_path": "finding-03/poc/verify_finding_03.py",
+    "patch_path": "finding-03/patch/0001-qvm-template-enforce-dlsize-and-free-space-limits-du.patch",
+    "upstream_repo": "QubesOS/qubes-core-admin-client",
+    "duplicate_check": "Distinct from EXP-U1-02 (parallel qubes.ReceiveUpdates calls bypassing qfile-dom0-unpacker's per-call limit in qubes-core-admin-linux); qvm-template does not use qfile-dom0-unpacker and lacked any streaming or free-space cap."
+  }
+]

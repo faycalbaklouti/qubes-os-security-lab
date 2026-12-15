@@ -1,0 +1,16 @@
+# EXP-U41-02: Linux `igb` PF VF MAC Filter Hijack (`RAR[0]`), Sibling Interception, `CLR` Regression, and Cross-FLR Leak
+
+## Security Grounds
+- **Attacker:** Root inside an untrusted guest VM assigned an Intel 82576 (`igb`) SR-IOV Virtual Function (`trust off`, `spoofchk on`, default setup with no administrator-preassigned MAC).
+- **Boundary crossed:** Untrusted guest VF -> host PF receive path (blackholing PF unicast traffic and diverting it to the VF via `RAR[0]` overwrite), sibling VF unicast confidentiality (adding sibling VF MAC to `RAR`), and cross-tenant VF reuse confidentiality across PCIe FLR + VM destruction.
+- **Precondition:** Linux `igb` PF driver (`6.18.64`, `6.18.66`, `7.3.7`, mainline) with SR-IOV VFs assigned to untrusted guests without an administrator-preassigned per-VF MAC. Opt-in on Qubes OS (Qubes does not run `igb` in dom0 or pass NIC VFs by default); standard default configuration for Linux KVM/Xen SR-IOV.
+- **Demonstrated:**
+  1. **Nested Qubes OS 4.3.2 (`6.18.64-1.qubes.fc41`, Xen `4.19.6-7`, QEMU `8.2.2` emulated 82576):**
+     - `01-vf-reuse.log`: `u41-a` created macvlans `mv1` (`02:41:aa:00:00:11`) and `mv2` (`02:41:aa:00:00:12`), then deleted `mv2`. Dom0 `igb` rejected `E1000_VF_MAC_FILTER_CLR` with `VF 0 attempted to set invalid MAC filter` and leaked all 18 `adapter->vf_macs` entries (`no space for it`). After `u41-a` stopped, `xen-pciback` ran PCIe FLR (`resetting` -> `reset done`), Xen quarantined VF0 (`DomIO:8007`), and `u41-b` booted unconfigured (non-promiscuous, random MAC `ae:73:62:3f:ae:c9`), `RAR[1]` and `RAR[2]` persisted and `u41-b` received `3/3` `STALE-A-MV1` and `3/3` `STALE-A-MV2` frames (while primary MAC `STALE-A-PRIM` and `STALE-A-VLAN42` were `0/3`).
+     - `02-spoof-and-policy.log`: Under default PF policy (`trust off`, `spoofchk on`), untrusted HVM `u41-a` added a macvlan with sibling `u41-b`'s MAC (`5a:b6:d3:d4:e0:aa`) -> `RAR[1]->vf0`, intercepting `3/3` `UNICAST-TO-B` frames. Adding a macvlan with dom0 PF's own MAC (`52:54:00:12:34:56`) overwrote `RAR[0]` from `pf` (`hi=0x80105634`) to `vf0` (`hi=0x80045634`), cutting dom0 PF off (`PF-AFTER: 0/3`, down from `PF-BEFORE: 3/3`) while `u41-a` stole `3/3` `TO-PF-AFTER` frames. `RAR[0]` stayed hijacked after `u41-a` deleted `hjpf`.
+  2. **Standalone QEMU 8.2.2 Linux `v6.18.66` before vs after verification (`igb-v6.18.66-verify/`):**
+     - Stock `v6.18.66`: `mv2-deleted: 3/3`, `post-flr-mv1: 3/3`, `post-flr-mv2: 3/3`, `pf-after-hj: pf=0/3 vf0=3/3` (`RAR[0]->vf0`), `sibling-mac: vf1=3/3 vf0=3/3`, primary MAC hijack `rc=0`.
+     - Patched `v6.18.66` (compiled with `W=1`, zero warnings; dry-run clean on `7.3.7`): `mv1-active: 3/3` (regression), `mv2-deleted: 0/3`, `post-flr-own: 3/3` (regression), `post-flr-mv1: 0/3`, `post-flr-mv2: 0/3`, `pf-after-hj: pf=3/3 vf0=0/3` (`RAR[0]->pf`), `sibling-mac: vf1=3/3 vf0=0/3`, primary MAC hijack `rc=-1 (EADDRNOTAVAIL)`.
+
+## Emulation Caveat
+Tested on QEMU 8.2.2's emulated Intel 82576 (`igb`), not physical 82576 silicon. All three bugs are in the Linux `igb` PF driver's `mac_table[]` / `vf_macs` / `igb_set_vf_mac_filter()` / `igb_vf_reset()` software logic and RAR register writes, which run identically on real hardware; QEMU's lack of TX source-MAC anti-spoofing (`DTXSWC`) is excluded from this finding.

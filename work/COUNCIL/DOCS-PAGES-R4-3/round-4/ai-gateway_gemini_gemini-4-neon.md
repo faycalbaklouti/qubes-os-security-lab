@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-PAGES-R4-3/round-4/PROMPT.md`, examine the referenced documents/screenshots/checks, and produce a review-only critique in the exact sections requested. I'll stop when all required material has been audited and the final structured review is delivered.

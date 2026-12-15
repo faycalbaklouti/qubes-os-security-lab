@@ -1,0 +1,1 @@
+PRIORITY-REJUDGE-20261215 re-judged QubesOS/qubes-issues#11368 to [sec:mid] with title "Qube can keep recording from a detached microphone by reading slowly [sec:mid]". Replace any 8 s ceiling with the verified 64 s slow-reader and paused-reader results from tracker proof a1ef3c18.

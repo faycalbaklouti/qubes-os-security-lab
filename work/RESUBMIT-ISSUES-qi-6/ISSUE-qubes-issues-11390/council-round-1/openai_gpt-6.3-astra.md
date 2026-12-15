@@ -1,0 +1,1 @@
+I read this as an independent review of the issue plan - I’ll compare its decisions with the supplied evidence and maintainer guidance. I’ll stop right away when each decision has a supported judgment and the requested verdict is ready.

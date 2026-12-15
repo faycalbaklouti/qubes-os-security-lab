@@ -1,0 +1,96 @@
+From 0174d8b2d4f889baf3488fdbd4ba9faf68658159 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:39:27 +0000
+Subject: [PATCH] api/internal: drop expired firewall rules on resume
+
+Temporary (expire=) firewall rules are removed by a timer on the event
+loop clock, which does not advance while the system is suspended. After
+a suspend such a rule stayed enforced in the net qube for as long as the
+system slept (at most the time the rule had left), while qvm-firewall
+already hid it as expired.
+
+When the system wakes up, save the firewall of every qube that has
+expiring rules, before the qubes are resumed. Firewall.save() skips
+expired rules, updates the net qube's QubesDB and schedules the timer
+again for the rules that are still valid.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/api/internal.py       | 15 +++++++++++++++
+ qubes/tests/api_internal.py | 27 +++++++++++++++++++++++++++
+ 2 files changed, 42 insertions(+)
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 573ed654..4426a90b 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -364,6 +364,21 @@ class QubesInternalAPI(qubes.api.AbstractQubesAPI):
+         except OSError:
+             previously_paused = []
+ 
++        # Timers that end temporary (expire=) firewall rules count only the
++        # time the system was awake. Before any qube runs again, drop the
++        # rules that expired meanwhile; saving also re-arms the timer for
++        # those still valid.
++        for vm in self.app.domains:
++            if isinstance(vm, qubes.vm.adminvm.AdminVM):
++                continue
++            if not isinstance(vm, qubes.vm.LocalVM):
++                continue
++            try:
++                if any(rule.expire for rule in vm.firewall.rules):
++                    vm.firewall.save()
++            except Exception as e:  # pylint: disable=broad-except
++                vm.log.warning("Failed to expire firewall rules: %s", str(e))
++
+         coros = []
+         # first resume/unpause VMs
+         for vm in self.app.domains:
+diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
+index e3f1f876..003e2039 100644
+--- a/qubes/tests/api_internal.py
++++ b/qubes/tests/api_internal.py
+@@ -73,6 +73,7 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+             is_running=mock.Mock(),
+             get_power_state=mock.Mock(),
+             remove_preload_excess=mock.Mock(),
++            firewall=mock.Mock(rules=[]),
+         )
+         vm.features.check_with_template.side_effect = features.get
+         vm.features.get.side_effect = features.get
+@@ -218,6 +219,32 @@ class TC_00_API_Misc(qubes.tests.QubesTestCase):
+         )
+         self.assertNotIn(("resume", (), {}), paused_vm.mock_calls)
+ 
++    def test_002_suspend_post_expire_firewall_rules(self):
++        expiring_vm = self.create_mockvm(features={"qrexec": True})
++        expiring_vm.is_running.return_value = True
++        expiring_vm.get_power_state.return_value = "Paused"
++        expiring_vm.firewall.rules = [mock.Mock(expire=None), mock.Mock()]
++
++        plain_vm = self.create_mockvm(features={"qrexec": True})
++        plain_vm.is_running.return_value = True
++        plain_vm.get_power_state.return_value = "Paused"
++        plain_vm.firewall.rules = [mock.Mock(expire=None)]
++
++        self.domains.update({"expiring": expiring_vm, "plain": plain_vm})
++
++        with mock.patch.object(
++            qubes.api.internal,
++            "PREVIOUSLY_PAUSED",
++            "/tmp/qubes-previously-paused.tmp",
++        ):
++            ret = self.call_mgmt_func(b"internal.SuspendPost")
++        self.assertIsNone(ret)
++        expiring_vm.firewall.save.assert_called_once_with()
++        plain_vm.firewall.save.assert_not_called()
++        # expired rules must be gone before any qube runs again
++        calls = [c[0] for c in expiring_vm.mock_calls]
++        self.assertLess(calls.index("firewall.save"), calls.index("resume"))
++
+     def test_010_get_system_info(self):
+         self.dom0.name = "dom0"
+         self.dom0.features = {}
+-- 
+2.43.0
+

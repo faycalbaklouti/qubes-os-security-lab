@@ -1,0 +1,119 @@
+From 8d05fe7e5bf19cba49b7a206ce782d1d3bea72bc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 14:45:00 +0000
+Subject: [RFC PATCH] xen/privcmd: validate VMA geometry and roll back pages in
+ privcmd_ioctl_mmap_resource()
+
+privcmd_ioctl_mmap_resource() looks up the target VMA with find_vma()
+and checks only vma->vm_ops == &privcmd_vm_ops. Unlike
+privcmd_ioctl_mmap_batch(), it does not check that vma->vm_private_data
+is still NULL, that kdata.addr equals vma->vm_start, or that the
+requested frame count covers vma_pages(vma). If XENMEM_acquire_resource
+fails after alloc_empty_pages() ran on a non-PV guest, it also leaves
+the allocated pages array attached to vma->vm_private_data.
+
+As a result, calling IOCTL_PRIVCMD_MMAP_RESOURCE with kdata.num smaller
+than vma_pages(vma) and then unmapping the VMA makes privcmd_close()
+walk vma_pages(vma) entries past the end of the smaller pages array. A
+second IOCTL_PRIVCMD_MMAP_RESOURCE call on a VMA after a failed
+XENMEM_acquire_resource hits BUG_ON(vma->vm_private_data != NULL) in
+alloc_empty_pages().
+
+Require an unpopulated privcmd VMA whose start address and page count
+match the request, bound kdata.num to INT_MAX, free the unpopulated
+pages and clear vma->vm_private_data when XENMEM_acquire_resource fails,
+and pass the VMA byte length to xen_remap_vma_range().
+
+Fixes: 3ad0876554ca ("xen/privcmd: add IOCTL_PRIVCMD_MMAP_RESOURCE")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance.
+
+Who can trigger it: root inside a non-PV (PVH/HVM) guest (even with
+default unrestricted=0 / DOMID_IDLE restriction), or a local process
+holding a restricted privcmd descriptor in a non-PV domain. Xen rejects
+the foreign-domain hypercall (-ESRCH), so the effect is confined to the
+calling guest's own kernel, with no effect on the hypervisor or other
+domains. Does not overlap XSA-544 (d03e35d8317a, 9a4a429a9682) or
+XSA-546 (eefd1a52182c), both already in base c7e6e95444f8.
+
+Tested on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) in a Fedora 44
+PVH domU running torvalds/linux c7e6e95444f8 with and without this
+patch (booted with slub_debug=FZPU):
+
+Unpatched (7.4.0-rc6-gxprivstock):
+1) 16-page privcmd VMA, IOCTL_PRIVCMD_MMAP_RESOURCE with addr = vma + 4K
+   and with num = 1 both reach Xen and return -1 (ESRCH), then munmap()
+   walks 16 entries past the 1-entry pages array (verbatim dmesg):
+     [    9.516248] Oops: general protection fault, probably for non-canonical address 0xccccccccccccccdc: 0000 [#1] SMP NOPTI
+     [    9.516292] RIP: 0010:xen_free_unpopulated_pages+0x47/0x80
+     [    9.516351] RDX: cccccccccccccccc RSI: ffff888005a17248 RDI: 00000000000077ba
+     [    9.516445]  privcmd_close+0x6d/0x80 [xen_privcmd]
+2) 16-page privcmd VMA, IOCTL_PRIVCMD_MMAP_RESOURCE with num = 16 fails
+   with -1 (ESRCH), and a second call on the same VMA hits BUG_ON
+   (verbatim dmesg):
+     [    9.770938] kernel BUG at drivers/xen/privcmd.c:462!
+     [    9.770985] RIP: 0010:alloc_empty_pages+0xbe/0xf0 [xen_privcmd]
+     [    9.771190]  privcmd_ioctl_mmap_resource.isra.0+0x351/0x420 [xen_privcmd]
+
+Patched (7.4.0-rc6-gxprivpatched):
+1) addr = vma + 4K and num = 1 on a 16-page VMA both return -1 (EINVAL),
+   and munmap() returns 0.
+2) Two consecutive num = 16 calls on a 16-page VMA both return -1
+   (ESRCH), and munmap() returns 0 with zero kernel warnings or Oopses.
+
+Normal-use regression on the patched PVH guest: clean boot with zero
+kernel warnings/bugs, qrexec user/root round-trip ok, and qubes-guid
+mapped an xfce4-terminal window onto dom0 :0. drivers/xen/privcmd.o
+builds cleanly with W=1 KCFLAGS=-Werror. A succeeding
+XENMEM_acquire_resource mapping from a privileged PVH tools domain was
+not exercised live.
+Reproducer and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2d333738d40a0848d1321829b8b495afc2b47cb9/proofs/linux__xen-privcmd__e2e-2026-12-12/README.md
+
+ drivers/xen/privcmd.c | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index 221b31611343..d48da0bc0b4a 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -783,7 +783,9 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	mmap_write_lock(mm);
+ 
+ 	vma = find_vma(mm, kdata.addr);
+-	if (!vma || vma->vm_ops != &privcmd_vm_ops) {
++	if (!vma || vma->vm_ops != &privcmd_vm_ops || vma->vm_private_data ||
++	    kdata.addr != vma->vm_start || kdata.num > INT_MAX ||
++	    DIV_ROUND_UP_ULL(kdata.num, XEN_PFN_PER_PAGE) != vma_pages(vma)) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+@@ -822,11 +824,19 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	rc = HYPERVISOR_memory_op(XENMEM_acquire_resource, &xdata);
+ 	xen_preemptible_hcall_end();
+ 
+-	if (rc)
++	if (rc) {
++		if (!xen_pv_domain()) {
++			xen_free_unpopulated_pages(vma_pages(vma),
++						   vma->vm_private_data);
++			kvfree(vma->vm_private_data);
++		}
++		vma->vm_private_data = NULL;
+ 		goto out;
++	}
+ 
+ 	if (!xen_pv_domain()) {
+-		rc = xen_remap_vma_range(vma, kdata.addr, kdata.num << PAGE_SHIFT);
++		rc = xen_remap_vma_range(vma, kdata.addr,
++					 vma_pages(vma) << PAGE_SHIFT);
+ 	} else {
+ 		unsigned int domid =
+ 			(xdata.flags & XENMEM_rsrc_acq_caller_owned) ?
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

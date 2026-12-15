@@ -1,0 +1,76 @@
+From 4dde261f68474f01b7030e59b0ddec9eb1ca6615 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:20:00 +0000
+Subject: [PATCH] sdw_updater: bound netcheck decode/timeout and guard progress
+ parser
+
+Guard _is_netcheck_successful against non-UTF-8 output or hangs from
+sys-net, and guard _qubes_updater_parse_progress against unknown VM
+names and non-finite (inf/nan) progress values.
+---
+ sdw_updater/Updater.py    | 15 ++++++++++++++-
+ sdw_updater/UpdaterApp.py |  8 ++++----
+ 2 files changed, 18 insertions(+), 5 deletions(-)
+
+diff --git a/sdw_updater/Updater.py b/sdw_updater/Updater.py
+index 9970f1f..d57b02b 100644
+--- a/sdw_updater/Updater.py
++++ b/sdw_updater/Updater.py
+@@ -9,6 +9,7 @@ is opened by the user when clicking on the desktop, opening
+ from __future__ import annotations
+ 
+ import json
++import math
+ import os
+ import re
+ import subprocess
+@@ -261,12 +262,24 @@ def _qubes_updater_parse_progress(
+             sdlog.warning("Line in Qubes updater's output could not be parsed")
+             continue
+ 
++        if vm not in result:
++            sdlog.warning("Ignoring progress line for unexpected VM")
++            continue
++
+         if status == "updating":
+             if update_progress.get(vm) is None:
+                 sdlog.info(f"Starting update on template: '{vm}'")
+                 update_progress[vm] = 0
+             else:
+-                vm_progress = int(float(info))
++                try:
++                    raw_progress = float(info)
++                except ValueError:
++                    sdlog.warning("Invalid progress value in Qubes updater output")
++                    continue
++                if not math.isfinite(raw_progress):
++                    sdlog.warning("Non-finite progress value in Qubes updater output")
++                    continue
++                vm_progress = max(0, min(100, int(raw_progress)))
+                 update_progress[vm] = vm_progress
+                 if progress_callback:
+                     progress_callback(sum(update_progress.values()) // len(templates))
+diff --git a/sdw_updater/UpdaterApp.py b/sdw_updater/UpdaterApp.py
+index 4592e68..fbbc20c 100644
+--- a/sdw_updater/UpdaterApp.py
++++ b/sdw_updater/UpdaterApp.py
+@@ -261,12 +261,12 @@ def _is_netcheck_successful() -> bool:
+     try:
+         # Use of `--pass-io` is required to check on network status, since
+         # nmcli returns 0 for all connection states we need to report back to dom0.
+-        result = subprocess.check_output(["qvm-run", "-p", "sys-net", command])
+-        return result.decode("utf-8").strip() == "full"
+-    except subprocess.CalledProcessError as e:
++        result = subprocess.check_output(["qvm-run", "-p", "sys-net", command], timeout=30)
++        return result[:64].decode("utf-8", errors="replace").strip() == "full"
++    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+         logger.error(
+             "{} (connectivity check) failed; state reported as {}".format(
+-                command.decode("utf-8"), e.output
++                command.decode("utf-8"), getattr(e, "output", b"")
+             )
+         )
+         return False
+-- 
+2.43.0
+

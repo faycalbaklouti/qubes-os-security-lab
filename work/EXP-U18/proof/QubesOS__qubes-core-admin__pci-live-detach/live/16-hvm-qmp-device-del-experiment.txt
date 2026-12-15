@@ -1,0 +1,138 @@
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-13T00:15:37Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 00:15:37 move dom0:00_06.0 from e2e-u18-pv to the throwaway HVM qube e2e-u18-hvm
+shutdown pv rc=0
+unassign from pv rc=0
+assign to hvm rc=0
+start hvm rc=0
+domid=29 virt_mode=hvm stubdom=30
+
+### 00:16:33 guest before
+0000:00:00.0 0x8086:0x1237 driver=
+0000:00:01.0 0x8086:0x7000 driver=
+0000:00:01.1 0x8086:0x7010 driver=ata_piix
+0000:00:01.3 0x8086:0x7113 driver=
+0000:00:02.0 0x5853:0x0001 driver=xen-platform-pci
+0000:00:04.0 0x1234:0x1111 driver=
+0000:00:05.0 0x8086:0x24cd driver=ehci-pci
+0000:00:06.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 00:16:35 QEMU view (HMP through libxl's QMP connection to the stubdomain): info pci
+  Bus  0, device   0, function 0:
+      id ""
+  Bus  0, device   1, function 0:
+      id ""
+  Bus  0, device   1, function 1:
+      id ""
+  Bus  0, device   1, function 3:
+      id ""
+  Bus  0, device   2, function 0:
+      id ""
+  Bus  0, device   4, function 0:
+      id ""
+  Bus  0, device   5, function 0:
+      id "ehci"
+  Bus  0, device   6, function 0:
+    Class 0000: PCI device 8086:10d3
+      id "pci-pt-00_06.0"
+
+### 00:16:35 device_del pci-pt-00_06.0 (what libxl would send if do_pci_remove got past its list check)
+
+device_del rc=0
+pci-pt-00_06.0 entries left in QEMU: 1
+
+### 00:16:56 guest kernel since device_del (ACPI eject handling)
+-- No entries --
+
+### 00:16:57 guest after
+0000:00:00.0 0x8086:0x1237 driver=
+0000:00:01.0 0x8086:0x7000 driver=
+0000:00:01.1 0x8086:0x7010 driver=ata_piix
+0000:00:01.3 0x8086:0x7113 driver=
+0000:00:02.0 0x5853:0x0001 driver=xen-platform-pci
+0000:00:04.0 0x1234:0x1111 driver=
+0000:00:05.0 0x8086:0x24cd driver=ehci-pci
+0000:00:06.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 00:16:58 dom0 view after (libxl/libvirt still think it is attached; expected, since only QEMU was told)
+Vdev Device
+00.0 0000:00:06.0
+hostdevs in live libvirt XML: 1
+
+### 00:16:58 clean up: shut the HVM qube down (libxl tears the device down with the domain), give 06 back to the PV qube
+shutdown hvm rc=0
+06 back to pv rc=0
+06 assignable again (1 = free): 1
+### END rc=0
+### HVM guest (sys-net): PCI hotplug slots and ACPI hotplug drivers
+1
+10
+11
+12
+13
+14
+15
+16
+17
+18
+slots: 31
+[    0.238233] CPU topo: Allowing 2 present CPUs plus 0 hotplug CPUs
+[   10.739780] acpi PNP0A03:00: _OSC: OS supports [ASPM ClockPM Segments MSI EDR HPX-Type3]
+[   10.740657] acpi PNP0A03:00: _OSC: not requesting OS control; OS requires [ExtendedConfig ASPM ClockPM MSI]
+[   10.741788] acpi PNP0A03:00: fail to add MMCONFIG information, can't access extended configuration space under this bridge
+### stubdomain console of e2e-u18-hvm around the device_del (00:16:35)
+740:[2026-12-13 00:16:35] from-unix: {"QMP": {"version": {"qemu": {"micro": 2, "minor": 0, "major": 9}, "package": ""}, "capabilities": ["oob"]}}
+741:[2026-12-13 00:16:35] 
+742:[2026-12-13 00:16:35] wrote 110 bytes to vchan
+743:[2026-12-13 00:16:35] from-vchan: 
+744:[2026-12-13 00:16:35] from-vchan: {"execute":"qmp_capabilities","id":2020372737}
+745:[2026-12-13 00:16:35] 
+746:[2026-12-13 00:16:35] from-unix: {"return": {}, "id": 2020372737}
+747:[2026-12-13 00:16:35] 
+748:[2026-12-13 00:16:35] wrote 34 bytes to vchan
+749:[2026-12-13 00:16:35] from-vchan: {"execute":"human-monitor-command","id":2020372736,"arguments":{"command-line":"info pci"}}
+750:[2026-12-13 00:16:35] 
+751:[2026-12-13 00:16:35] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    IS
+752:[2026-12-13 00:16:35] 
+753:[2026-12-13 00:16:35] wrote 1854 bytes to vchan
+754:[2026-12-13 00:16:35] vchan client disconnected
+755:[2026-12-13 00:16:36] from-unix: {"QMP": {"version": {"qemu": {"micro": 2, "minor": 0, "major": 9}, "package": ""}, "capabilities": ["oob"]}}
+756:[2026-12-13 00:16:36] 
+757:[2026-12-13 00:16:36] wrote 110 bytes to vchan
+758:[2026-12-13 00:16:36] from-vchan: 
+759:[2026-12-13 00:16:36] from-vchan: {"execute":"qmp_capabilities","id":2020372737}
+### HVM guest console of e2e-u18-hvm around the device_del
+819:[2026-12-13 00:16:34]          Starting .[0;1;39msystemd-hostnamed.service.[0m - Hostname Service...
+820:[2026-12-13 00:16:34] [.[0;32m  OK  .[0m] Started .[0;1;39msystemd-hostnamed.service.[0m - Hostname Service.
+821:[2026-12-13 00:16:34] [.[0;32m  OK  .[0m] Started .[0;1;39msession-2.scope.[0m - Session 2 of User root.
+822:[2026-12-13 00:16:35] [.[0;32m  OK  .[0m] Finished .[0;1;39mqubes-sync-time.service.[0m - Update time from ClockVM.
+823:[2026-12-13 00:16:35] [.[0;32m  OK  .[0m] Started .[0;1;39msession-3.scope.[0m - Session 3 of User root.
+824:[2026-12-13 00:16:42] .[!p.]104.\.[0m.[?7h.[1G.[0J.[6n.[32766;32766H.[6n[2026-12-13 00:16:44] .[!p.]104.\.[0m.[?7h.[1G.[0J.[6n.[32766;32766H.[6n.]3008;start=8edb9d70196448faa6514b4749ddd48d;user=r
+825:[2026-12-13 00:16:46] Fedora Linux 44 (Forty Four)
+826:[2026-12-13 00:16:46] Kernel 6.18.64-1.qubes.fc41.x86_64 on x86_64 (hvc0)
+827:[2026-12-13 00:16:46] 
+828:[2026-12-13 00:16:46] Fedora Linux 44 (Forty Four)
+### stubdomain console: the device_del exchange
+731:[2026-12-13 00:16:01] {"timestamp": {"seconds": 1797120961, "microseconds": 215539}, "event": "DEVICE_DELETED", "data": {"path": "/machine/unattached/device[8]"}}
+732:[2026-12-13 00:16:01] {"timestamp": {"seconds": 1797120961, "microseconds": 217910}, "event": "DEVICE_DELETED", "data": {"path": "/machine/unattached/device[7]"}}
+733:[2026-12-13 00:16:01] {"timestamp": {"seconds": 1797120961, "microseconds": 218150}, "event": "DEVICE_DELETED", "data": {"path": "/machine/unattached/device[6]"}}
+734:[2026-12-13 00:16:01] {"timestamp": {"seconds": 1797120961, "microseconds": 218284}, "event": "DEVICE_DELETED", "data": {"path": "/machine/peripheral-anon/device[3]"}}
+735:[2026-12-13 00:16:01] {"timestamp": {"seconds": 1797120961, "microseconds": 218305}, "event": "DEVICE_DELETED", "data": {"path": "/machine/peripheral-anon/device[0]"}}
+751:[2026-12-13 00:16:35] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    ISA bridge: PCI device 8086:7000\r\n      PCI subsystem 1af4:1100\r\n      id \"\"
+764:[2026-12-13 00:16:36] from-vchan: {"execute":"human-monitor-command","id":2020372736,"arguments":{"command-line":"device_del pci-pt-00_06.0"}}
+781:[2026-12-13 00:16:36] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    ISA bridge: PCI device 8086:7000\r\n      PCI subsystem 1af4:1100\r\n      id \"\"
+796:[2026-12-13 00:16:37] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    ISA bridge: PCI device 8086:7000\r\n      PCI subsystem 1af4:1100\r\n      id \"\"
+811:[2026-12-13 00:16:38] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    ISA bridge: PCI device 8086:7000\r\n      PCI subsystem 1af4:1100\r\n      id \"\"
+826:[2026-12-13 00:16:39] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    ISA bridge: PCI device 8086:7000\r\n      PCI subsystem 1af4:1100\r\n      id \"\"
+841:[2026-12-13 00:16:40] from-unix: {"return": "  Bus  0, device   0, function 0:\r\n    Host bridge: PCI device 8086:1237\r\n      PCI subsystem 1af4:1100\r\n      id \"\"\r\n  Bus  0, device   1, function 0:\r\n    ISA bridge: PCI device 8086:7000\r\n      PCI subsystem 1af4:1100\r\n      id \"\"

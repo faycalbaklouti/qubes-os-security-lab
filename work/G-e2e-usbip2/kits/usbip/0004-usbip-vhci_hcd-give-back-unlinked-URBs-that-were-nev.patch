@@ -1,0 +1,122 @@
+From fa7760d03e5fde3e0c722816a2d5e8cbc493c226 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 4/4] usbip: vhci_hcd: give back unlinked URBs that were
+ never sent
+
+When a driver unlinks a URB while the connection is up,
+vhci_urb_dequeue() marks it with usb_hcd_check_unlink_urb() and queues
+a CMD_UNLINK. If the connection goes down before vhci_tx has sent the
+URB, vhci_cleanup_unlink_list() does not find it, because
+pickup_urb_and_free_priv() only looks at priv_rx. The unlink entry is
+freed and the URB stays on priv_tx.
+
+Nothing gives that URB back later. The USB core flushes the endpoint
+on disconnect and calls vhci_urb_dequeue() again, which now fails with
+-EBUSY in usb_hcd_check_unlink_urb(). usb_kill_urb() in the driver and
+usb_hcd_flush_endpoint() then wait forever. The same happens when the
+GFP_ATOMIC allocation of the unlink request fails after the URB was
+marked.
+
+This can happen on a normal detach. A server that stops reading from
+the socket makes it easy to hit, because vhci_tx then blocks with URBs
+still queued.
+
+After the unlink lists were processed, give back every URB on priv_tx
+and priv_rx that is already marked as unlinked. URBs that are not
+unlinked are still given back by vhci_urb_dequeue() when the USB core
+flushes them.
+
+Fixes: 258c81b341c8 ("usbip: give back URBs for unsent unlink requests during cleanup")
+---
+Testing: live KASAN/UBSAN kernel with DETECT_HUNG_TASK at
+c7e6e95444f8, usbip between two KVM guests. With the server link down,
+the client queues 8 x 16 KiB bulk OUT URBs until vhci_tx blocks in
+kernel_sendmsg(), submits a ninth URB onto priv_tx, unlinks it with
+USBDEVFS_DISCARDURB, and detaches port 0 via sysfs.
+
+Unpatched (7.4.0-rc6-00544-gc7e6e95444f8) client dmesg:
+  INFO: task kworker/1:1:32 blocked for more than 5 seconds.
+  Workqueue: usb_hub_wq hub_event
+   usb_disconnect+0xdd/0x950
+  INFO: task e2e_usbip_tests:116 blocked for more than 5 seconds.
+   usb_kill_urb.part.0+0x18c/0x220
+   usbdev_ioctl+0x8c9/0x3c40
+
+Patched (7.4.0-rc6-00548-gfa7760d03e5f):
+  patch4_unsent_unlink summary: total_urbs=9 reaped=9 unsent_reaped=1 unsent_status=-2 discard_child_done=1 discard_child_rc=0 elapsed_ms=22 task_stuck_in_usb_kill_urb=0 (none)
+  (0 hung-task warnings; subsequent re-attach + 64 KiB loopback_verify PASS)
+
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The change was prepared with an AI
+coding assistant.
+
+ drivers/usb/usbip/vhci_hcd.c | 47 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/drivers/usb/usbip/vhci_hcd.c b/drivers/usb/usbip/vhci_hcd.c
+index 39e8faf4c18c..ab6c66c588af 100644
+--- a/drivers/usb/usbip/vhci_hcd.c
++++ b/drivers/usb/usbip/vhci_hcd.c
+@@ -1022,6 +1022,49 @@ static void vhci_cleanup_unlink_list(struct vhci_device *vdev,
+ 	spin_unlock_irqrestore(&vhci->lock, flags);
+ }
+ 
++/*
++ * An unlinked URB cannot be dequeued again: usb_hcd_check_unlink_urb()
++ * returns -EBUSY. vhci_cleanup_unlink_list() only finds URBs on priv_rx
++ * that have an unlink request, so give back all other unlinked URBs here.
++ */
++static void vhci_giveback_unlinked_urbs(struct vhci_device *vdev,
++					struct list_head *priv_list)
++{
++	struct vhci_hcd *vhci_hcd = vdev_to_vhci_hcd(vdev);
++	struct usb_hcd *hcd = vhci_hcd_to_hcd(vhci_hcd);
++	struct vhci *vhci = vhci_hcd->vhci;
++	struct vhci_priv *priv;
++	unsigned long flags;
++	struct urb *urb;
++
++	spin_lock_irqsave(&vhci->lock, flags);
++	spin_lock(&vdev->priv_lock);
++restart:
++	list_for_each_entry(priv, priv_list, list) {
++		urb = priv->urb;
++		if (!urb->unlinked)
++			continue;
++
++		list_del(&priv->list);
++		kfree(priv);
++		urb->hcpriv = NULL;
++
++		urb->status = -ENODEV;
++		usb_hcd_unlink_urb_from_ep(hcd, urb);
++
++		spin_unlock(&vdev->priv_lock);
++		spin_unlock_irqrestore(&vhci->lock, flags);
++
++		usb_hcd_giveback_urb(hcd, urb, urb->status);
++
++		spin_lock_irqsave(&vhci->lock, flags);
++		spin_lock(&vdev->priv_lock);
++		goto restart;
++	}
++	spin_unlock(&vdev->priv_lock);
++	spin_unlock_irqrestore(&vhci->lock, flags);
++}
++
+ static void vhci_device_unlink_cleanup(struct vhci_device *vdev)
+ {
+ 	/* give back URB of unsent unlink request */
+@@ -1029,6 +1072,10 @@ static void vhci_device_unlink_cleanup(struct vhci_device *vdev)
+ 
+ 	/* give back URB of unanswered unlink request */
+ 	vhci_cleanup_unlink_list(vdev, &vdev->unlink_rx);
++
++	/* give back unlinked URBs that were not sent or have no unlink */
++	vhci_giveback_unlinked_urbs(vdev, &vdev->priv_tx);
++	vhci_giveback_unlinked_urbs(vdev, &vdev->priv_rx);
+ }
+ 
+ /*

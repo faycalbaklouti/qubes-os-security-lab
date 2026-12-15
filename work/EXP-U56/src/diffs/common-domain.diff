@@ -1,0 +1,879 @@
+diff --git a/xen/common/domain.c b/xen/common/domain.c
+index 79135aadfa..9289f78bd1 100644
+--- a/xen/common/domain.c
++++ b/xen/common/domain.c
+@@ -11,6 +11,7 @@
+ #include <xen/err.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/domain.h>
+ #include <xen/mm.h>
+ #include <xen/event.h>
+@@ -25,14 +26,16 @@
+ #include <xen/hypercall.h>
+ #include <xen/delay.h>
+ #include <xen/shutdown.h>
++#include <xen/suspend.h>
+ #include <xen/percpu.h>
+ #include <xen/multicall.h>
+ #include <xen/rcupdate.h>
+ #include <xen/wait.h>
+ #include <xen/grant_table.h>
+-#include <xen/xenoprof.h>
+ #include <xen/irq.h>
+ #include <xen/argo.h>
++#include <xen/llc-coloring.h>
++#include <xen/xvmalloc.h>
+ #include <asm/p2m.h>
+ #include <asm/processor.h>
+ #include <public/sched.h>
+@@ -63,6 +66,58 @@ DEFINE_RCU_READ_LOCK(domlist_read_lock);
+ static struct domain *domain_hash[DOMAIN_HASH_SIZE];
+ struct domain *domain_list;
+ 
++/*
++ * Insert a domain into the domlist/hash.  This allows the domain to be looked
++ * up by domid, and therefore to be the subject of hypercalls/etc.
++ */
++static void domlist_insert(struct domain *d)
++{
++    struct domain **pd;
++
++    spin_lock(&domlist_update_lock);
++
++    /* domain_list is maintained in domid order. */
++    for ( pd = &domain_list; *pd != NULL; pd = &(*pd)->next_in_list )
++        if ( (*pd)->domain_id > d->domain_id )
++            break;
++
++    d->next_in_list = *pd;
++    rcu_assign_pointer(*pd, d);
++
++    pd = &domain_hash[DOMAIN_HASH(d->domain_id)];
++    d->next_in_hashbucket = *pd;
++    rcu_assign_pointer(*pd, d);
++
++    spin_unlock(&domlist_update_lock);
++}
++
++/*
++ * Remove a domain from the domlist/hash.  This means the domain can no longer
++ * be looked up by domid, and therefore can no longer be the subject of
++ * *subsequent* hypercalls/etc.  In-progress hypercalls/etc can still operate
++ * on the domain.
++ */
++static void domlist_remove(struct domain *d)
++{
++    struct domain **pd;
++
++    spin_lock(&domlist_update_lock);
++
++    pd = &domain_list;
++    while ( *pd != d )
++        pd = &(*pd)->next_in_list;
++
++    rcu_assign_pointer(*pd, d->next_in_list);
++
++    pd = &domain_hash[DOMAIN_HASH(d->domain_id)];
++    while ( *pd != d )
++        pd = &(*pd)->next_in_hashbucket;
++
++    rcu_assign_pointer(*pd, d->next_in_hashbucket);
++
++    spin_unlock(&domlist_update_lock);
++}
++
+ struct domain *hardware_domain __read_mostly;
+ 
+ #ifdef CONFIG_LATE_HWDOM
+@@ -81,10 +136,142 @@ struct vcpu *idle_vcpu[NR_CPUS] __read_mostly;
+ 
+ vcpu_info_t dummy_vcpu_info;
+ 
++#ifdef CONFIG_VMTRACE
+ bool __read_mostly vmtrace_available;
++#endif
+ 
+ bool __read_mostly vpmu_is_available;
+ 
++static unsigned long *__read_mostly dom_state_changed;
++
++int domain_init_states(void)
++{
++    const struct domain *d;
++
++    ASSERT(!dom_state_changed);
++    ASSERT(rw_is_write_locked_by_me(&current->domain->event_lock));
++
++    dom_state_changed = xvzalloc_array(unsigned long,
++                                       BITS_TO_LONGS(DOMID_FIRST_RESERVED));
++    if ( !dom_state_changed )
++        return -ENOMEM;
++
++    rcu_read_lock(&domlist_read_lock);
++
++    for_each_domain ( d )
++        __set_bit(d->domain_id, dom_state_changed);
++
++    rcu_read_unlock(&domlist_read_lock);
++
++    return 0;
++}
++
++void domain_deinit_states(const struct domain *d)
++{
++    ASSERT(rw_is_write_locked_by_me(&d->event_lock));
++
++    XVFREE(dom_state_changed);
++}
++
++static void domain_changed_state(const struct domain *d)
++{
++    struct domain *hdl;
++
++    hdl = lock_dom_exc_handler();
++    if ( unlikely(!hdl) )
++        return;
++
++    if ( dom_state_changed )
++        set_bit(d->domain_id, dom_state_changed);
++
++    unlock_dom_exc_handler(hdl);
++}
++
++static void set_domain_state_info(struct xen_domctl_get_domain_state *info,
++                                  const struct domain *d)
++{
++    info->state = XEN_DOMCTL_GETDOMSTATE_STATE_EXIST;
++    if ( d->is_shut_down )
++        info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_SHUTDOWN;
++    if ( d->is_dying == DOMDYING_dying )
++        info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_DYING;
++    if ( d->is_dying == DOMDYING_dead )
++        info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_DEAD;
++
++    info->caps = 0;
++    if ( is_control_domain(d) )
++        info->caps |= XEN_DOMCTL_GETDOMSTATE_CAP_CONTROL;
++    if ( is_hardware_domain(d) )
++        info->caps |= XEN_DOMCTL_GETDOMSTATE_CAP_HARDWARE;
++    if ( is_xenstore_domain(d) )
++        info->caps |= XEN_DOMCTL_GETDOMSTATE_CAP_XENSTORE;
++    info->unique_id = d->unique_id;
++}
++
++int get_domain_state(struct xen_domctl_get_domain_state *info, struct domain *d,
++                     domid_t *domid)
++{
++    unsigned int dom = -1;
++    int rc = -ENOENT;
++    struct domain *hdl;
++
++    if ( info->pad0 )
++        return -EINVAL;
++
++    if ( d != dom_xen )
++    {
++        set_domain_state_info(info, d);
++
++        return 0;
++    }
++
++    hdl = lock_dom_exc_handler();
++
++    /*
++     * Only domain registered for VIRQ_DOM_EXC event is allowed to query
++     * domains having changed state.
++     */
++    if ( current->domain != hdl )
++    {
++        rc = -EACCES;
++        goto out;
++    }
++
++    while ( dom_state_changed )
++    {
++        dom = find_next_bit(dom_state_changed, DOMID_MASK + 1, dom + 1);
++        if ( dom >= DOMID_FIRST_RESERVED )
++            break;
++
++        d = rcu_lock_domain_by_id(dom);
++        if ( (d && xsm_get_domain_state(XSM_XS_PRIV, d)) ||
++             !test_and_clear_bit(dom, dom_state_changed) )
++        {
++            if ( d )
++                rcu_unlock_domain(d);
++            continue;
++        }
++
++        *domid = dom;
++
++        if ( d )
++        {
++            set_domain_state_info(info, d);
++            rcu_unlock_domain(d);
++        }
++        else
++            memset(info, 0, sizeof(*info));
++
++        rc = 0;
++        break;
++    }
++
++ out:
++    unlock_dom_exc_handler(hdl);
++
++    return rc;
++}
++
+ static void __domain_finalise_shutdown(struct domain *d)
+ {
+     struct vcpu *v;
+@@ -99,6 +286,7 @@ static void __domain_finalise_shutdown(struct domain *d)
+             return;
+ 
+     d->is_shut_down = 1;
++    domain_changed_state(d);
+     if ( (d->shutdown_code == SHUTDOWN_suspend) && d->suspend_evtchn )
+         evtchn_send(d, d->suspend_evtchn);
+     else
+@@ -133,8 +321,50 @@ void vcpu_info_reset(struct vcpu *v)
+          : &dummy_vcpu_info);
+ }
+ 
++static struct domain *alloc_domain_struct(void)
++{
++#ifndef arch_domain_struct_memflags
++# define arch_domain_struct_memflags() 0
++#endif
++
++    struct domain *d = alloc_xenheap_pages(0, arch_domain_struct_memflags());
++
++    BUILD_BUG_ON(sizeof(*d) > PAGE_SIZE);
++
++    if ( d )
++        clear_page(d);
++
++    return d;
++}
++
++static void free_domain_struct(struct domain *d)
++{
++    free_xenheap_page(d);
++}
++
++static struct vcpu *alloc_vcpu_struct(const struct domain *d)
++{
++#ifndef arch_vcpu_struct_memflags
++# define arch_vcpu_struct_memflags(d) ((void)(d), 0)
++#endif
++    struct vcpu *v;
++
++    BUILD_BUG_ON(sizeof(*v) > PAGE_SIZE);
++    v = alloc_xenheap_pages(0, arch_vcpu_struct_memflags(d));
++    if ( v )
++        clear_page(v);
++
++    return v;
++}
++
++static void free_vcpu_struct(struct vcpu *v)
++{
++    free_xenheap_page(v);
++}
++
+ static void vmtrace_free_buffer(struct vcpu *v)
+ {
++#ifdef CONFIG_VMTRACE
+     const struct domain *d = v->domain;
+     struct page_info *pg = v->vmtrace.pg;
+     unsigned int i;
+@@ -149,10 +379,12 @@ static void vmtrace_free_buffer(struct vcpu *v)
+         put_page_alloc_ref(&pg[i]);
+         put_page_and_type(&pg[i]);
+     }
++#endif
+ }
+ 
+ static int vmtrace_alloc_buffer(struct vcpu *v)
+ {
++#ifdef CONFIG_VMTRACE
+     struct domain *d = v->domain;
+     struct page_info *pg;
+     unsigned int i;
+@@ -194,6 +426,9 @@ static int vmtrace_alloc_buffer(struct vcpu *v)
+     }
+ 
+     return -ENODATA;
++#else
++    return 0;
++#endif
+ }
+ 
+ /*
+@@ -244,12 +479,6 @@ struct vcpu *vcpu_create(struct domain *d, unsigned int vcpu_id)
+     v->vcpu_id = vcpu_id;
+     v->dirty_cpu = VCPU_CPU_CLEAN;
+ 
+-    rwlock_init(&v->virq_lock);
+-
+-    tasklet_init(&v->continue_hypercall_tasklet, NULL, NULL);
+-
+-    grant_table_init_vcpu(v);
+-
+     if ( is_idle_domain(d) )
+     {
+         v->runstate.state = RUNSTATE_running;
+@@ -257,6 +486,12 @@ struct vcpu *vcpu_create(struct domain *d, unsigned int vcpu_id)
+     }
+     else
+     {
++        rwlock_init(&v->virq_lock);
++
++        tasklet_init(&v->continue_hypercall_tasklet, NULL, NULL);
++
++        grant_table_init_vcpu(v);
++
+         v->runstate.state = RUNSTATE_offline;
+         v->runstate.state_entry_time = NOW();
+         set_bit(_VPF_down, &v->pause_flags);
+@@ -285,7 +520,8 @@ struct vcpu *vcpu_create(struct domain *d, unsigned int vcpu_id)
+     }
+ 
+     /* Must be called after making new vcpu visible to for_each_vcpu(). */
+-    vcpu_check_shutdown(v);
++    if ( !is_idle_domain(d) )
++        vcpu_check_shutdown(v);
+ 
+     return v;
+ 
+@@ -397,6 +633,18 @@ static int __init cf_check parse_dom0_param(const char *s)
+ }
+ custom_param("dom0", parse_dom0_param);
+ 
++static void domain_pending_scrub_free(struct domain *d)
++{
++    rspin_lock(&d->page_alloc_lock);
++    if ( d->pending_scrub )
++    {
++        FREE_DOMHEAP_PAGES(d->pending_scrub, d->pending_scrub_order);
++        d->pending_scrub_order = 0;
++        d->pending_scrub_index = 0;
++    }
++    rspin_unlock(&d->page_alloc_lock);
++}
++
+ /*
+  * Release resources held by a domain.  There may or may not be live
+  * references to the domain, and it may or may not be fully constructed.
+@@ -456,6 +704,10 @@ static int domain_teardown(struct domain *d)
+     case PROG_none:
+         BUILD_BUG_ON(PROG_none != 0);
+ 
++        /* Trivial teardown, not long-running enough to need a preemption check. */
++        domain_llc_coloring_free(d);
++        domain_pending_scrub_free(d);
++
+     PROGRESS(gnttab_mappings):
+         rc = gnttab_release_mappings(d);
+         if ( rc )
+@@ -498,8 +750,9 @@ static void _domain_destroy(struct domain *d)
+ {
+     BUG_ON(!d->is_dying);
+     BUG_ON(atomic_read(&d->refcnt) != DOMAIN_DESTROYED);
++    ASSERT(!d->pending_scrub);
+ 
+-    xfree(d->pbuf);
++    XVFREE(d->console);
+ 
+     argo_destroy(d);
+ 
+@@ -511,9 +764,37 @@ static void _domain_destroy(struct domain *d)
+ 
+     lock_profile_deregister_struct(LOCKPROF_TYPE_PERDOM, d);
+ 
++    domid_free(d->domain_id);
++
+     free_domain_struct(d);
+ }
+ 
++static uint64_t get_unique_id(void)
++{
++    static uint64_t unique_id;
++    static DEFINE_SPINLOCK(lock);
++    uint64_t x;
++
++    spin_lock(&lock);
++
++    x = unique_id ? : NOW();
++
++    /*
++     * Pseudo-randomize id in order to avoid consumers relying on sequence.
++     * Randomization algorithm has a period of 2^64 - 1.
++     * Unique id is not repeatable between resets and each id has the same
++     * lifetime as the domain it is associated with.
++     */
++    x ^= x << 13;
++    x ^= x >> 7;
++    x ^= x << 17;
++    unique_id = x;
++
++    spin_unlock(&lock);
++
++    return x;
++}
++
+ static int sanitise_domain_config(struct xen_domctl_createdomain *config)
+ {
+     bool hvm = config->flags & XEN_DOMCTL_CDF_hvm;
+@@ -525,7 +806,8 @@ static int sanitise_domain_config(struct xen_domctl_createdomain *config)
+          ~(XEN_DOMCTL_CDF_hvm | XEN_DOMCTL_CDF_hap |
+            XEN_DOMCTL_CDF_s3_integrity | XEN_DOMCTL_CDF_oos_off |
+            XEN_DOMCTL_CDF_xs_domain | XEN_DOMCTL_CDF_iommu |
+-           XEN_DOMCTL_CDF_nested_virt | XEN_DOMCTL_CDF_vpmu) )
++           XEN_DOMCTL_CDF_nested_virt | XEN_DOMCTL_CDF_vpmu |
++           XEN_DOMCTL_CDF_trap_unmapped_accesses) )
+     {
+         dprintk(XENLOG_INFO, "Unknown CDF flags %#x\n", config->flags);
+         return -EINVAL;
+@@ -593,7 +875,7 @@ struct domain *domain_create(domid_t domid,
+                              struct xen_domctl_createdomain *config,
+                              unsigned int flags)
+ {
+-    struct domain *d, **pd, *old_hwdom = NULL;
++    struct domain *d, *old_hwdom = NULL;
+     enum { INIT_watchdog = 1u<<1,
+            INIT_evtchn = 1u<<3, INIT_gnttab = 1u<<4, INIT_arch = 1u<<5 };
+     int err, init_status = 0;
+@@ -606,9 +888,7 @@ struct domain *domain_create(domid_t domid,
+ 
+     /* Sort out our idea of is_system_domain(). */
+     d->domain_id = domid;
+-
+-    /* Holding CDF_* internal flags. */
+-    d->cdf = flags;
++    d->unique_id = get_unique_id();
+ 
+     /* Debug sanity. */
+     ASSERT(is_system_domain(d) ? config == NULL : config != NULL);
+@@ -616,22 +896,43 @@ struct domain *domain_create(domid_t domid,
+     if ( config )
+     {
+         d->options = config->flags;
++#ifdef CONFIG_ALTP2M
++        d->nr_altp2m = config->altp2m.nr;
++#else
++        ASSERT(!config->altp2m.nr);
++#endif
++
++#ifdef CONFIG_VMTRACE
+         d->vmtrace_size = config->vmtrace_size;
++#endif
+     }
+ 
+     /* Sort out our idea of is_control_domain(). */
+     d->is_privileged = flags & CDF_privileged;
+ 
+     /* Sort out our idea of is_hardware_domain(). */
+-    if ( domid == 0 || domid == hardware_domid )
++    if ( (flags & CDF_hardware) || domid == hardware_domid )
+     {
+         if ( hardware_domid < 0 || hardware_domid >= DOMID_FIRST_RESERVED )
+             panic("The value of hardware_dom must be a valid domain ID\n");
+ 
++        /* late_hwdom is only allowed for dom0. */
++        if ( hardware_domain && hardware_domain->domain_id )
++        {
++            free_domain_struct(d);
++            return ERR_PTR(-EINVAL);
++        }
++
+         old_hwdom = hardware_domain;
+         hardware_domain = d;
++        flags |= CDF_hardware;
++        if ( old_hwdom )
++            old_hwdom->cdf &= ~CDF_hardware;
+     }
+ 
++    /* Holding CDF_* internal flags. */
++    d->cdf = flags;
++
+     TRACE_TIME(TRC_DOM0_DOM_ADD, d->domain_id);
+ 
+     lock_profile_register_struct(LOCKPROF_TYPE_PERDOM, d, domid);
+@@ -657,8 +958,6 @@ struct domain *domain_create(domid_t domid,
+     spin_lock_init(&d->shutdown_lock);
+     d->shutdown_code = SHUTDOWN_CODE_INVALID;
+ 
+-    spin_lock_init(&d->pbuf_lock);
+-
+     rwlock_init(&d->vnuma_rwlock);
+ 
+ #ifdef CONFIG_HAS_PCI
+@@ -666,6 +965,12 @@ struct domain *domain_create(domid_t domid,
+     rwlock_init(&d->pci_lock);
+ #endif
+ 
++    /*
++     * Doesn't allocate memory itself, but does set up data relevant for
++     * memory allocations.
++     */
++    domain_llc_coloring_init(d);
++
+     /* All error paths can depend on the above setup. */
+ 
+     /*
+@@ -691,95 +996,86 @@ struct domain *domain_create(domid_t domid,
+ 
+     rangeset_domain_initialise(d);
+ 
+-    /* DOMID_{XEN,IO,etc} (other than IDLE) are sufficiently constructed. */
+-    if ( is_system_domain(d) && !is_idle_domain(d) )
++    if ( is_idle_domain(d) )
++        arch_init_idle_domain(d);
++
++    /* DOMID_{XEN,IO,IDLE,etc} are sufficiently constructed. */
++    if ( is_system_domain(d) )
+         return d;
+ 
++    err = -ENOMEM;
++    d->console = xvzalloc(typeof(*d->console));
++    if ( !d->console )
++        goto fail;
++
++    spin_lock_init(&d->console->lock);
++    d->console->input_allowed = is_hardware_domain(d);
++
++    /*
++     * This assertion helps static analysis tools infer that config cannot be
++     * NULL in this branch, which in turn means that it can be safely
++     * dereferenced. Therefore, this assertion is not redundant.
++     */
++    ASSERT(config);
++
++    memcpy(d->handle, config->handle, sizeof(d->handle));
++
+ #ifdef CONFIG_HAS_PIRQ
+-    if ( !is_idle_domain(d) )
+-    {
+-        if ( !is_hardware_domain(d) )
+-            d->nr_pirqs = nr_static_irqs + extra_domU_irqs;
+-        else
+-            d->nr_pirqs = extra_hwdom_irqs ? nr_static_irqs + extra_hwdom_irqs
+-                                           : arch_hwdom_irqs(d);
+-        d->nr_pirqs = min(d->nr_pirqs, nr_irqs);
++    if ( !is_hardware_domain(d) )
++        d->nr_pirqs = nr_static_irqs + extra_domU_irqs;
++    else
++        d->nr_pirqs = extra_hwdom_irqs ? nr_static_irqs + extra_hwdom_irqs
++                                       : arch_hwdom_irqs(d);
++    d->nr_pirqs = min(d->nr_pirqs, nr_irqs);
+ 
+-        radix_tree_init(&d->pirq_tree);
+-    }
++    radix_tree_init(&d->pirq_tree);
+ #endif
+ 
+     if ( (err = arch_domain_create(d, config, flags)) != 0 )
+         goto fail;
+     init_status |= INIT_arch;
+ 
+-    if ( !is_idle_domain(d) )
+-    {
+-        /*
+-         * The assertion helps static analysis tools infer that config cannot
+-         * be NULL in this branch, which in turn means that it can be safely
+-         * dereferenced. Therefore, this assertion is not redundant.
+-         */
+-        ASSERT(config);
+-
+-        watchdog_domain_init(d);
+-        init_status |= INIT_watchdog;
+-
+-        err = -ENOMEM;
+-        d->iomem_caps = rangeset_new(d, "I/O Memory", RANGESETF_prettyprint_hex);
+-        d->irq_caps   = rangeset_new(d, "Interrupts", 0);
+-        if ( !d->iomem_caps || !d->irq_caps )
+-            goto fail;
+-
+-        if ( (err = xsm_domain_create(XSM_HOOK, d, config->ssidref)) != 0 )
+-            goto fail;
++    watchdog_domain_init(d);
++    init_status |= INIT_watchdog;
+ 
+-        d->controller_pause_count = 1;
+-        atomic_inc(&d->pause_count);
+-
+-        if ( (err = evtchn_init(d, config->max_evtchn_port)) != 0 )
+-            goto fail;
+-        init_status |= INIT_evtchn;
++    err = -ENOMEM;
++    d->iomem_caps = rangeset_new(d, "I/O Memory", RANGESETF_prettyprint_hex);
++    d->irq_caps   = rangeset_new(d, "Interrupts", 0);
++    if ( !d->iomem_caps || !d->irq_caps )
++        goto fail;
+ 
+-        if ( (err = grant_table_init(d, config->max_grant_frames,
+-                                     config->max_maptrack_frames,
+-                                     config->grant_opts)) != 0 )
+-            goto fail;
+-        init_status |= INIT_gnttab;
++    if ( (err = xsm_domain_create(XSM_HOOK, d, config->ssidref)) != 0 )
++        goto fail;
+ 
+-        if ( (err = argo_init(d)) != 0 )
+-            goto fail;
++    d->controller_pause_count = 1;
++    atomic_inc(&d->pause_count);
+ 
+-        err = -ENOMEM;
++    if ( (err = evtchn_init(d, config->max_evtchn_port)) != 0 )
++        goto fail;
++    init_status |= INIT_evtchn;
+ 
+-        d->pbuf = xzalloc_array(char, DOMAIN_PBUF_SIZE);
+-        if ( !d->pbuf )
+-            goto fail;
++    if ( (err = grant_table_init(d, config->max_grant_frames,
++                                 config->max_maptrack_frames,
++                                 config->grant_opts)) != 0 )
++        goto fail;
++    init_status |= INIT_gnttab;
+ 
+-        if ( (err = sched_init_domain(d, config->cpupool_id)) != 0 )
+-            goto fail;
++    if ( (err = argo_init(d)) != 0 )
++        goto fail;
+ 
+-        if ( (err = late_hwdom_init(d)) != 0 )
+-            goto fail;
++    if ( (err = sched_init_domain(d, config->cpupool_id)) != 0 )
++        goto fail;
+ 
+-        /*
+-         * Must not fail beyond this point, as our caller doesn't know whether
+-         * the domain has been entered into domain_list or not.
+-         */
++    if ( (err = late_hwdom_init(d)) != 0 )
++        goto fail;
+ 
+-        spin_lock(&domlist_update_lock);
+-        pd = &domain_list; /* NB. domain_list maintained in order of domid. */
+-        for ( pd = &domain_list; *pd != NULL; pd = &(*pd)->next_in_list )
+-            if ( (*pd)->domain_id > d->domain_id )
+-                break;
+-        d->next_in_list = *pd;
+-        d->next_in_hashbucket = domain_hash[DOMAIN_HASH(domid)];
+-        rcu_assign_pointer(*pd, d);
+-        rcu_assign_pointer(domain_hash[DOMAIN_HASH(domid)], d);
+-        spin_unlock(&domlist_update_lock);
++    /*
++     * Must not fail beyond this point, as our caller doesn't know whether
++     * the domain has been entered into domain_list or not.
++     */
++    domlist_insert(d);
+ 
+-        memcpy(d->handle, config->handle, sizeof(d->handle));
+-    }
++    domain_changed_state(d);
+ 
+     return d;
+ 
+@@ -789,7 +1085,11 @@ struct domain *domain_create(domid_t domid,
+ 
+     d->is_dying = DOMDYING_dead;
+     if ( hardware_domain == d )
++    {
++        if ( old_hwdom )
++            old_hwdom->cdf |= CDF_hardware;
+         hardware_domain = old_hwdom;
++    }
+     atomic_set(&d->refcnt, DOMAIN_DESTROYED);
+ 
+     sched_destroy_domain(d);
+@@ -1044,6 +1344,7 @@ int domain_kill(struct domain *d)
+         /* Mem event cleanup has to go here because the rings 
+          * have to be put before we call put_domain. */
+         vm_event_cleanup(d);
++        domain_changed_state(d);
+         put_domain(d);
+         send_global_virq(VIRQ_DOM_EXC);
+         /* fallthrough */
+@@ -1137,6 +1438,9 @@ void domain_resume(struct domain *d)
+     spin_lock(&d->shutdown_lock);
+ 
+     d->is_shutting_down = d->is_shut_down = 0;
++
++    arch_domain_resume(d);
++
+     d->shutdown_code = SHUTDOWN_CODE_INVALID;
+ 
+     for_each_vcpu ( d, v )
+@@ -1177,7 +1481,7 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+ {
+     struct domain *d = container_of(head, struct domain, rcu);
+     struct vcpu *v;
+-    int i;
++    unsigned int i;
+ 
+     /*
+      * Flush all state for the vCPU previously having run on the current CPU.
+@@ -1187,7 +1491,11 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+      */
+     sync_local_execstate();
+ 
+-    for ( i = d->max_vcpus - 1; i >= 0; i-- )
++    /*
++     * Iterating downwards is a requirement here, as e.g. sched_destroy_vcpu()
++     * relies on this.
++     */
++    for ( i = d->max_vcpus; i-- > 0; )
+     {
+         if ( (v = d->vcpu[i]) == NULL )
+             continue;
+@@ -1205,11 +1513,6 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+ 
+     sched_destroy_domain(d);
+ 
+-    /* Free page used by xen oprofile buffer. */
+-#ifdef CONFIG_XENOPROF
+-    free_xenoprof_pages(d);
+-#endif
+-
+ #ifdef CONFIG_MEM_PAGING
+     xfree(d->vm_event_paging);
+ #endif
+@@ -1218,7 +1521,7 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+     xfree(d->vm_event_share);
+ #endif
+ 
+-    for ( i = d->max_vcpus - 1; i >= 0; i-- )
++    for ( i = d->max_vcpus; i-- > 0; )
+         if ( (v = d->vcpu[i]) != NULL )
+             vcpu_destroy(v);
+ 
+@@ -1233,6 +1536,8 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+ 
+     xfree(d->vcpu);
+ 
++    domain_changed_state(d);
++
+     _domain_destroy(d);
+ 
+     send_global_virq(VIRQ_DOM_EXC);
+@@ -1241,8 +1546,6 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+ /* Release resources belonging to task @p. */
+ void domain_destroy(struct domain *d)
+ {
+-    struct domain **pd;
+-
+     BUG_ON(!d->is_dying);
+ 
+     /* May be already destroyed, or get_domain() can race us. */
+@@ -1251,17 +1554,8 @@ void domain_destroy(struct domain *d)
+ 
+     TRACE_TIME(TRC_DOM0_DOM_REM, d->domain_id);
+ 
+-    /* Delete from task list and task hashtable. */
+-    spin_lock(&domlist_update_lock);
+-    pd = &domain_list;
+-    while ( *pd != d ) 
+-        pd = &(*pd)->next_in_list;
+-    rcu_assign_pointer(*pd, d->next_in_list);
+-    pd = &domain_hash[DOMAIN_HASH(d->domain_id)];
+-    while ( *pd != d ) 
+-        pd = &(*pd)->next_in_hashbucket;
+-    rcu_assign_pointer(*pd, d->next_in_hashbucket);
+-    spin_unlock(&domlist_update_lock);
++    /* Remove from the domlist/hash. */
++    domlist_remove(d);
+ 
+     /* Schedule RCU asynchronous completion of domain destroy. */
+     call_rcu(&d->rcu, complete_domain_destroy);
+@@ -1426,6 +1720,15 @@ int domain_unpause_by_systemcontroller(struct domain *d)
+      */
+     if ( new == 0 && !d->creation_finished )
+     {
++        if ( d->pending_scrub )
++        {
++            printk(XENLOG_ERR
++                   "%pd: cannot be started with pending unscrubbed pages, destroying\n",
++                   d);
++            domain_crash(d);
++            domain_pending_scrub_free(d);
++            return -EBUSY;
++        }
+         d->creation_finished = true;
+         arch_domain_creation_finished(d);
+     }
+@@ -1469,6 +1772,7 @@ void domain_unpause_except_self(struct domain *d)
+         domain_unpause(d);
+ }
+ 
++#ifdef CONFIG_HAS_SOFT_RESET
+ int domain_soft_reset(struct domain *d, bool resuming)
+ {
+     struct vcpu *v;
+@@ -1506,6 +1810,7 @@ int domain_soft_reset(struct domain *d, bool resuming)
+ 
+     return rc;
+ }
++#endif /* CONFIG_HAS_SOFT_RESET */
+ 
+ int vcpu_reset(struct vcpu *v)
+ {
+@@ -1525,8 +1830,6 @@ int vcpu_reset(struct vcpu *v)
+     clear_bit(v->vcpu_id, d->poll_mask);
+     v->poll_evtchn = 0;
+ 
+-    v->fpu_initialised = 0;
+-    v->fpu_dirtied     = 0;
+     v->is_initialised  = 0;
+     if ( v->affinity_broken & VCPU_AFFINITY_OVERRIDE )
+         vcpu_temporary_affinity(v, NR_CPUS, VCPU_AFFINITY_OVERRIDE);
+@@ -2207,6 +2510,44 @@ int continue_hypercall_on_cpu(
+     return 0;
+ }
+ 
++domid_t get_initial_domain_id(void)
++{
++#ifdef CONFIG_X86
++    if ( pv_shim )
++        return pv_shim_get_initial_domain_id();
++#endif
++    return 0;
++}
++
++#ifdef CONFIG_SYSTEM_SUSPEND
++
++void freeze_domains(void)
++{
++    struct domain *d;
++
++    rcu_read_lock(&domlist_read_lock);
++    /*
++     * Note that we iterate in order of domain-id. Hence we will pause dom0
++     * first which is required for correctness (as only dom0 can add domains to
++     * the domain list). Otherwise we could miss concurrently-created domains.
++     */
++    for_each_domain ( d )
++        domain_pause(d);
++    rcu_read_unlock(&domlist_read_lock);
++}
++
++void thaw_domains(void)
++{
++    struct domain *d;
++
++    rcu_read_lock(&domlist_read_lock);
++    for_each_domain ( d )
++        domain_unpause(d);
++    rcu_read_unlock(&domlist_read_lock);
++}
++
++#endif /* CONFIG_SYSTEM_SUSPEND */
++
+ /*
+  * Local variables:
+  * mode: C

@@ -1,0 +1,1 @@
+I read this as a review task - read `/srv/lanes/council/EXP-U36-01-FABLE/round-6/PROMPT.md` and perform the requested review following its exact output contract. I'll stop when the final review message containing only the requested sections is delivered.

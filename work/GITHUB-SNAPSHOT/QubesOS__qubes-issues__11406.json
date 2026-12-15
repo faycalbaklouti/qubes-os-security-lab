@@ -1,0 +1,129 @@
+{
+ "__typename": "Issue",
+ "number": 11406,
+ "title": "installer: default boot entry runs /ks.cfg and unsigned driver updates from any OEMDRV-labelled volume [sec:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2 (`Qubes-R4.3.2-x86_64.iso`, `anaconda-41.35-3.fc41`). `QubesOS/qubes-anaconda` main has the same code.\n\n### Brief summary\n\nIf a disk or partition labelled `OEMDRV` is attached when the R4.3.2 ISO boots with the default \"Install Qubes OS R4.3.2\" entry, the installer runs `/ks.cfg` from it as root and installs unsigned driver-update RPMs from it. Nothing in GRUB or the installer says that this happened.\n\nA filesystem label is something any qube can set on a block device attached to it. So a USB drive or second disk that was attached to an untrusted qube, and is still connected during a (re)install, can run code as root in the installer (`%pre`, shown below) and, through `%post`, in the installed dom0.\n\nThis is upstream Anaconda's OEMDRV feature (`dracut/kickstart-genrules.sh` and `dracut/driver-updates-genrules.sh`), which Qubes doesn't use. Qubes has its own opt-in path for unattended installs: when a `QUBES_OEM` volume is present, GRUB shows an \"OEM installation (with kickstart file)\" entry that passes `inst.ks=hd:LABEL=QUBES_OEM`. That entry also becomes the default, but unlike OEMDRV it is visible in the menu.\n\n### Steps to reproduce\n\n1. Make a small FAT image labelled `OEMDRV` with this `ks.cfg` and attach it as a USB stick or second disk:\n   ```\n   %pre\n   echo \"EXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=$(id -u) ($(id -un))\" > /dev/console\n   %end\n   ```\n   (`mkfs.vfat -n OEMDRV stick.img && mcopy -i stick.img ks.cfg ::`)\n2. Boot `Qubes-R4.3.2-x86_64.iso` and pick the default \"Install Qubes OS R4.3.2\" entry. Don't add `inst.ks=` or `inst.dd=`.\n\n### Expected behavior\n\nThe installer ignores the `OEMDRV` volume unless `inst.ks=` or `inst.dd=` points to it, and starts the normal interactive install.\n\n### Actual behavior\n\nThe `%pre` script runs as root and the installer treats the boot as an automated install. A driver-update RPM on the same stick (`rhdd3` plus an unsigned `rpms/x86_64/*.rpm`) is unpacked into the installer before stage 2 starts. Serial console of the official ISO booted in KVM with the default boot arguments:\n\n```\n[    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0\nEXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.\n17:13:26 Running pre-installation scripts\nEXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)\n```\n\nThe same stick relabelled `NOTOEM` is ignored.\n\n### Additional information\n\nWorkaround: disconnect every USB drive that isn't the installer before booting it, and check that no internal disk has a filesystem labelled `OEMDRV` (`blkid -L OEMDRV`).\n\nFix: QubesOS/qubes-anaconda#43. It drops the two automatic `LABEL=OEMDRV` rules; `inst.ks=hd:LABEL=OEMDRV:/ks.cfg` and `inst.dd=hd:LABEL=OEMDRV` still work when given explicitly, and the `QUBES_OEM` entry is not affected.\n\nFull logs, the test driver-update RPM and the boot script: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e970615be0032ceb6324c143c15bdce27b775d09/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md\n\n<details><summary>Full serial console excerpt, stock ISO with the OEMDRV stick</summary>\n\n```\n[    0.000000] Linux version 6.18.51-1.qubes.fc41.x86_64 (mockbuild@e2e76aaef52f4bc9be1fb6cb4f9a9659) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4), GNU ld version 2.43.1-14.fc41) #1 SMP PREEMPT_DYNAMIC Sat Sep 12 20:19:12 UTC 2026\n[    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0\n[   16.230233] usb-storage 2-1:1.0: USB Mass Storage device detected\n[   17.331732] sd 7:0:0:0: [sda] Attached SCSI removable disk\nEXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.\n17:13:26 Running pre-installation scripts\nEXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.[K\n17:13:26 Running pre-installation scripts[K\n[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 [m(B[?25h[9;1H17:13:28 Not asking for VNC because of an automated install\nStartup finished in 210ms.\n```\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T18:14:48Z",
+ "updatedAt": "2026-12-13T15:21:02Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11406",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: installer"
+   },
+   {
+    "name": "security"
+   },
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "diagnosed"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "ryrona2"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T18:55:34Z",
+    "updatedAt": "2026-12-12T18:57:24Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7657842968",
+    "body": "Okay, this sounds like a serious security issue, since it breaks the most important reason for reinstall, to recover from system compromise.\n\nNew official ISOs should be built with a fix when available."
+   },
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-12T19:01:32Z",
+    "updatedAt": "2026-12-12T19:01:32Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7657931537",
+    "body": "This is very much intentional for unattended installation from trusted installation image. If user doesn't mean to use that, still have the menu (with 60s timeout) to select a different one. And the entry is hidden if OEM install device is not found."
+   },
+   {
+    "author": {
+     "login": "github-actions"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T19:01:46Z",
+    "updatedAt": "2026-12-13T15:19:19Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7657935221",
+    "body": "This issue has been closed as \"not applicable.\" Here are some common examples of cases in which issues are closed as not applicable:\n\n- Help and support requests (please see [Help, support, mailing lists, and forum](https://doc.qubes-os.org/en/latest/introduction/support.html))\n- Questions (please see [Help, support, mailing lists, and forum](https://doc.qubes-os.org/en/latest/introduction/support.html))\n- Discussion issues (please see [Help, support, mailing lists, and forum](https://doc.qubes-os.org/en/latest/introduction/support.html))\n- Bug reports for behavior that is already working as intended\n- Feature requests to add features that already exist\n- Issues that rest on mistaken assumptions or misunderstandings\n- Issues that do not provide enough information\n- Issues that are not actionable\n\nWe respect the time and effort you have taken to file this issue, and we understand that this outcome may be unsatisfying. Please accept our sincere apologies and know that we greatly value your participation and membership in the Qubes community.\n\nRegarding help and support requests, please note that this issue tracker (qubes-issues) is not intended to serve as a help desk or tech support center. Instead, we've set up other [venues where you can ask for help and support, ask questions, and have discussions](https://doc.qubes-os.org/en/latest/introduction/support.html). By contrast, the issue tracker is more of a technical tool intended to support our developers in their work. We thank you for your understanding.\n\nIf anyone reading this believes that this issue was closed in error or that the resolution of \"not applicable\" is not accurate, please leave a comment below saying so, and we will review this issue again. For more information, see [How issues get closed](https://doc.qubes-os.org/en/latest/introduction/issue-tracking.html#how-issues-get-closed)."
+   },
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-12T19:03:42Z",
+    "updatedAt": "2026-12-12T19:03:42Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7657964567",
+    "body": "Hm, wait, you meant OEMDRV (which isn't visible in the boot menu), not QUBES_OEM. Ok, we can disable OEMDRV as an extra hardening (but if your system was compromised before, malware could still hide in firmware, and qubes installer can do nothing about it)."
+   },
+   {
+    "author": {
+     "login": "ryrona2"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T21:01:16Z",
+    "updatedAt": "2026-12-12T21:01:16Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7659772295",
+    "body": "> but if your system was compromised before, malware could still hide in firmware\n\nYour UEFI firmware is supposed to remain secure even if you intentionally boot malicious code. Compromising the UEFI firmware itself would require a ring -2 (SMM) compromise to bypass flash write protections. No booted code can run in ring -2, ring -1 (hypervisor) is the highest. So the reinstall to recover case is very valid. UEFI specs are designed specifically to support this, but it of course assumes the booted image is also secure."
+   },
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-13T00:07:28Z",
+    "updatedAt": "2026-12-13T00:07:28Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7662535042",
+    "body": "Sure, world would be much better place if firmware wouldn't have bugs (and UEFI is far from the only place where malware can persist, see https://blog.invisiblethings.org/papers/2015/x86_harmful.pdf)"
+   },
+   {
+    "author": {
+     "login": "ryrona2"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-13T09:16:58Z",
+    "updatedAt": "2026-12-13T09:16:58Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7669606775",
+    "body": "I don't know what this attitude is. We are security researchers, right? So we find, report and fix security issues, whether they are in the kernel, the hypervisor, the OS installer, or the firmware.\n\nI know there are bugs in BIOS/UEFI firmware, I have one critical severity vulnerability I am preparing to responsibly disclose to one firmware vendor right now, among other security issues my audit found.\n\nBut there are critical severity bugs in Xen too. And the CPU microcode too. We don't have a defeatist attitude like \"if an individual qube is compromised, they can just compromise the hypervisor too, so recreating the qube is pointless\". We expect the hypervisor to give us certain security properties. Same with UEFI."
+   },
+   {
+    "author": {
+     "login": "chris64322"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-13T12:01:54Z",
+    "updatedAt": "2026-12-13T12:01:54Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406#issuecomment-7671817677",
+    "body": "> I don't know what this attitude is. We are security researchers, right? So we find, report and fix security issues, whether they are in the kernel, the hypervisor, the OS installer, or the firmware.\n> \n\nI think @marmarek is addressing the issue anyway, don't you see? It's just a fact, don't expect too much from that fix.\n"
+   }
+  ]
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-anaconda/pull/43",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

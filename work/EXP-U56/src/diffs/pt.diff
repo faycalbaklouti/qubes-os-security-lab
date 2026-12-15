@@ -1,0 +1,4297 @@
+diff --git a/xen/drivers/passthrough/amd/iommu_acpi.c b/xen/drivers/passthrough/amd/iommu_acpi.c
+index c416120326..39ae637959 100644
+--- a/xen/drivers/passthrough/amd/iommu_acpi.c
++++ b/xen/drivers/passthrough/amd/iommu_acpi.c
+@@ -57,51 +57,51 @@ union acpi_ivhd_device {
+ static void __init add_ivrs_mapping_entry(
+     uint16_t bdf, uint16_t alias_id, uint8_t flags, unsigned int ext_flags,
+     bool alloc_irt, struct amd_iommu *iommu)
+ {
+-    struct ivrs_mappings *ivrs_mappings = get_ivrs_mappings(iommu->seg);
++    struct ivrs_mappings *ivrs_mappings = get_ivrs_mappings(iommu->sbdf.seg);
+ 
+     ASSERT( ivrs_mappings != NULL );
+ 
+     /* setup requestor id */
+     ivrs_mappings[bdf].dte_requestor_id = alias_id;
+ 
+     /* override flags for range of devices */
+     ivrs_mappings[bdf].block_ats = ext_flags & ACPI_IVHD_ATS_DISABLED;
+     ivrs_mappings[bdf].device_flags = flags;
+ 
+     /* Don't map an IOMMU by itself. */
+-    if ( iommu->bdf == bdf )
++    if ( iommu->sbdf.bdf == bdf )
+         return;
+ 
+     /* Allocate interrupt remapping table if needed. */
+     if ( iommu_intremap && !ivrs_mappings[alias_id].intremap_table )
+     {
+         if ( !amd_iommu_perdev_intremap )
+         {
+             if ( !shared_intremap_table )
+                 shared_intremap_table = amd_iommu_alloc_intremap_table(
+                     iommu, &shared_intremap_inuse, 0);
+ 
+             if ( !shared_intremap_table )
+                 panic("No memory for shared IRT\n");
+ 
+             ivrs_mappings[alias_id].intremap_table = shared_intremap_table;
+             ivrs_mappings[alias_id].intremap_inuse = shared_intremap_inuse;
+         }
+         else if ( alloc_irt )
+         {
+             ivrs_mappings[alias_id].intremap_table =
+                 amd_iommu_alloc_intremap_table(
+                     iommu, &ivrs_mappings[alias_id].intremap_inuse, 0);
+ 
+             if ( !ivrs_mappings[alias_id].intremap_table )
+                 panic("No memory for %pp's IRT\n",
+-                      &PCI_SBDF(iommu->seg, alias_id));
++                      &PCI_SBDF(iommu->sbdf.seg, alias_id));
+         }
+     }
+ 
+     ivrs_mappings[alias_id].valid = true;
+ 
+     /* Assign IOMMU hardware. */
+     ivrs_mappings[bdf].iommu = iommu;
+ }
+@@ -109,12 +109,12 @@ static void __init add_ivrs_mapping_entry(
+ static struct amd_iommu * __init find_iommu_from_bdf_cap(
+     u16 seg, u16 bdf, u16 cap_offset)
+ {
+     struct amd_iommu *iommu;
+ 
+     for_each_amd_iommu ( iommu )
+-        if ( (iommu->seg == seg) && (iommu->bdf == bdf) &&
++        if ( (iommu->sbdf.sbdf == PCI_SBDF(seg, bdf).sbdf) &&
+              (iommu->cap_offset == cap_offset) )
+             return iommu;
+ 
+     return NULL;
+ }
+@@ -238,41 +238,41 @@ static int __init register_range_for_all_devices(
+ static int __init register_range_for_device(
+     unsigned int bdf, paddr_t base, paddr_t limit,
+     bool iw, bool ir, bool exclusion)
+ {
+-    int seg = 0; /* XXX */
+-    struct ivrs_mappings *ivrs_mappings = get_ivrs_mappings(seg);
++    pci_sbdf_t sbdf = { .seg = 0 /* XXX */, .bdf = bdf };
++    struct ivrs_mappings *ivrs_mappings = get_ivrs_mappings(sbdf.seg);
+     struct amd_iommu *iommu;
+     u16 req;
+     int rc = 0;
+ 
+-    iommu = find_iommu_for_device(seg, bdf);
++    iommu = find_iommu_for_device(sbdf);
+     if ( !iommu )
+     {
+         AMD_IOMMU_WARN("IVMD: no IOMMU for device %pp - ignoring constrain\n",
+-                       &PCI_SBDF(seg, bdf));
++                       &sbdf);
+         return 0;
+     }
+     req = ivrs_mappings[bdf].dte_requestor_id;
+ 
+     /* note: 'limit' parameter is assumed to be page-aligned */
+     if ( exclusion )
+         rc = reserve_iommu_exclusion_range(iommu, base, limit,
+                                            false /* all */);
+     if ( !exclusion || rc )
+     {
+         paddr_t length = limit + PAGE_SIZE - base;
+ 
+         /* reserve unity-mapped page entries for device */
+-        rc = reserve_unity_map_for_device(seg, bdf, base, length, iw, ir,
++        rc = reserve_unity_map_for_device(sbdf.seg, bdf, base, length, iw, ir,
+                                           false) ?:
+-             reserve_unity_map_for_device(seg, req, base, length, iw, ir,
++             reserve_unity_map_for_device(sbdf.seg, req, base, length, iw, ir,
+                                           false);
+     }
+     else
+     {
+         ivrs_mappings[bdf].dte_allow_exclusion = true;
+         ivrs_mappings[req].dte_allow_exclusion = true;
+     }
+ 
+     return rc;
+ }
+@@ -280,32 +280,32 @@ static int __init register_range_for_device(
+ static int __init register_range_for_iommu_devices(
+     struct amd_iommu *iommu, paddr_t base, paddr_t limit,
+     bool iw, bool ir, bool exclusion)
+ {
+     /* note: 'limit' parameter is assumed to be page-aligned */
+     paddr_t length = limit + PAGE_SIZE - base;
+     unsigned int bdf;
+     u16 req;
+     int rc;
+ 
+     if ( exclusion )
+     {
+         rc = reserve_iommu_exclusion_range(iommu, base, limit, true /* all */);
+         if ( !rc )
+             return 0;
+     }
+ 
+     /* reserve unity-mapped page entries for devices */
+     for ( bdf = rc = 0; !rc && bdf < ivrs_bdf_entries; bdf++ )
+     {
+-        if ( iommu != find_iommu_for_device(iommu->seg, bdf) )
++        if ( iommu != find_iommu_for_device(PCI_SBDF(iommu->sbdf.seg, bdf)) )
+             continue;
+ 
+-        req = get_ivrs_mappings(iommu->seg)[bdf].dte_requestor_id;
+-        rc = reserve_unity_map_for_device(iommu->seg, bdf, base, length,
++        req = get_ivrs_mappings(iommu->sbdf.seg)[bdf].dte_requestor_id;
++        rc = reserve_unity_map_for_device(iommu->sbdf.seg, bdf, base, length,
+                                           iw, ir, false) ?:
+-             reserve_unity_map_for_device(iommu->seg, req, base, length,
++             reserve_unity_map_for_device(iommu->sbdf.seg, req, base, length,
+                                           iw, ir, false);
+     }
+ 
+     return rc;
+ }
+@@ -681,36 +681,35 @@ static u16 __init parse_ivhd_device_extended_range(
+ static int __init cf_check parse_ivrs_ioapic(const char *str)
+ {
+     const char *s = str;
+     unsigned long id;
+     unsigned int seg, bus, dev, func;
+     unsigned int idx;
+ 
+     if ( *s != '[' )
+         return -EINVAL;
+ 
+     id = simple_strtoul(s + 1, &s, 0);
+     if ( *s != ']' || *++s != '=' )
+         return -EINVAL;
+ 
+     s = parse_pci(s + 1, &seg, &bus, &dev, &func);
+     if ( !s || *s )
+         return -EINVAL;
+ 
+     idx = ioapic_id_to_index(id);
+     if ( idx == MAX_IO_APICS )
+     {
+         idx = get_next_ioapic_sbdf_index();
+         if ( idx == MAX_IO_APICS )
+         {
+             printk(XENLOG_ERR "Error: %s: Too many IO APICs.\n", __func__);
+             return -EINVAL;
+         }
+     }
+ 
+-    ioapic_sbdf[idx].bdf = PCI_BDF(bus, dev, func);
+-    ioapic_sbdf[idx].seg = seg;
++    ioapic_sbdf[idx].sbdf = PCI_SBDF(seg, bus, dev, func);
+     ioapic_sbdf[idx].id = id;
+     ioapic_sbdf[idx].cmdline = true;
+ 
+     return 0;
+ }
+@@ -719,24 +718,23 @@ custom_param("ivrs_ioapic[", parse_ivrs_ioapic);
+ static int __init cf_check parse_ivrs_hpet(const char *str)
+ {
+     const char *s = str;
+     unsigned long id;
+     unsigned int seg, bus, dev, func;
+ 
+     if ( *s != '[' )
+         return -EINVAL;
+ 
+     id = simple_strtoul(s + 1, &s, 0);
+     if ( id != (typeof(hpet_sbdf.id))id || *s != ']' || *++s != '=' )
+         return -EINVAL;
+ 
+     s = parse_pci(s + 1, &seg, &bus, &dev, &func);
+     if ( !s || *s )
+         return -EINVAL;
+ 
+     hpet_sbdf.id = id;
+-    hpet_sbdf.bdf = PCI_BDF(bus, dev, func);
+-    hpet_sbdf.seg = seg;
++    hpet_sbdf.sbdf = PCI_SBDF(seg, bus, dev, func);
+     hpet_sbdf.init = HPET_CMDL;
+ 
+     return 0;
+ }
+@@ -745,142 +743,139 @@ custom_param("ivrs_hpet[", parse_ivrs_hpet);
+ static u16 __init parse_ivhd_device_special(
+     const struct acpi_ivrs_device8c *special, u16 seg,
+     u16 header_length, u16 block_length, struct amd_iommu *iommu)
+ {
+-    u16 dev_length, bdf;
++    uint16_t dev_length;
+     unsigned int apic, idx;
++    pci_sbdf_t sbdf;
+ 
+     dev_length = sizeof(*special);
+     if ( header_length < (block_length + dev_length) )
+     {
+         AMD_IOMMU_ERROR("IVHD: invalid Device_Entry length\n");
+         return 0;
+     }
+ 
+-    bdf = special->used_id;
+-    if ( bdf >= ivrs_bdf_entries )
++    sbdf = PCI_SBDF(seg, special->used_id);
++    if ( sbdf.bdf >= ivrs_bdf_entries )
+     {
+-        AMD_IOMMU_ERROR("IVHD: invalid Device_Entry Dev_Id %#x\n", bdf);
++        AMD_IOMMU_ERROR("IVHD: invalid Device_Entry Dev_Id %#x\n", sbdf.bdf);
+         return 0;
+     }
+ 
+     AMD_IOMMU_DEBUG("IVHD Special: %pp variety %#x handle %#x\n",
+-                    &PCI_SBDF(seg, bdf), special->variety, special->handle);
+-    add_ivrs_mapping_entry(bdf, bdf, special->header.data_setting, 0, true,
++                    &sbdf, special->variety, special->handle);
++    add_ivrs_mapping_entry(sbdf.bdf, sbdf.bdf, special->header.data_setting, 0, true,
+                            iommu);
+ 
+     switch ( special->variety )
+     {
+     case ACPI_IVHD_IOAPIC:
+         if ( !iommu_intremap )
+             break;
+         /*
+          * Some BIOSes have IOAPIC broken entries so we check for IVRS
+          * consistency here --- whether entry's IOAPIC ID is valid and
+          * whether there are conflicting/duplicated entries.
+          */
+         for ( idx = 0; idx < nr_ioapic_sbdf; idx++ )
+         {
+-            if ( ioapic_sbdf[idx].bdf == bdf &&
+-                 ioapic_sbdf[idx].seg == seg &&
++            if ( ioapic_sbdf[idx].sbdf.sbdf == sbdf.sbdf &&
+                  ioapic_sbdf[idx].cmdline )
+                 break;
+         }
+         if ( idx < nr_ioapic_sbdf )
+         {
+             AMD_IOMMU_DEBUG("IVHD: Command line override present for IO-APIC %#x"
+                             "(IVRS: %#x devID %pp)\n",
+                             ioapic_sbdf[idx].id, special->handle,
+-                            &PCI_SBDF(seg, bdf));
++                            &sbdf);
+             break;
+         }
+ 
+         for ( apic = 0; apic < nr_ioapics; apic++ )
+         {
+             if ( IO_APIC_ID(apic) != special->handle )
+                 continue;
+ 
+             idx = ioapic_id_to_index(special->handle);
+             if ( idx != MAX_IO_APICS && ioapic_sbdf[idx].cmdline )
+                 AMD_IOMMU_DEBUG("IVHD: Command line override present for IO-APIC %#x\n",
+                                 special->handle);
+             else if ( idx != MAX_IO_APICS && ioapic_sbdf[idx].pin_2_idx )
+             {
+-                if ( ioapic_sbdf[idx].bdf == bdf &&
+-                     ioapic_sbdf[idx].seg == seg )
++                if ( ioapic_sbdf[idx].sbdf.sbdf == sbdf.sbdf )
+                     AMD_IOMMU_WARN("IVHD: duplicate IO-APIC %#x entries\n",
+                                     special->handle);
+                 else
+                 {
+                     AMD_IOMMU_ERROR("IVHD: conflicting IO-APIC %#x entries\n",
+                                     special->handle);
+                     if ( amd_iommu_perdev_intremap )
+                         return 0;
+                 }
+             }
+             else
+             {
+                 idx = get_next_ioapic_sbdf_index();
+                 if ( idx == MAX_IO_APICS )
+                 {
+                     printk(XENLOG_ERR "IVHD Error: Too many IO APICs.\n");
+                     return 0;
+                 }
+ 
+                 /* set device id of ioapic */
+-                ioapic_sbdf[idx].bdf = bdf;
+-                ioapic_sbdf[idx].seg = seg;
++                ioapic_sbdf[idx].sbdf = sbdf;
+                 ioapic_sbdf[idx].id = special->handle;
+ 
+                 ioapic_sbdf[idx].pin_2_idx = xmalloc_array(
+                     u16, nr_ioapic_entries[apic]);
+                 if ( nr_ioapic_entries[apic] &&
+                      !ioapic_sbdf[idx].pin_2_idx )
+                 {
+                     printk(XENLOG_ERR "IVHD Error: Out of memory\n");
+                     return 0;
+                 }
+                 memset(ioapic_sbdf[idx].pin_2_idx, -1,
+                        nr_ioapic_entries[apic] *
+                        sizeof(*ioapic_sbdf->pin_2_idx));
+             }
+             break;
+         }
+         if ( apic == nr_ioapics )
+         {
+             printk(XENLOG_ERR "IVHD Error: Invalid IO-APIC %#x\n",
+                    special->handle);
+             return 0;
+         }
+         break;
+     case ACPI_IVHD_HPET:
+         switch (hpet_sbdf.init)
+         {
+         case HPET_IVHD:
+             printk(XENLOG_WARNING "Only one IVHD HPET entry is supported.\n");
+             break;
+         case HPET_CMDL:
+             AMD_IOMMU_DEBUG("IVHD: Command line override present for HPET %#x "
+                             "(IVRS: %#x devID %pp)\n",
+                             hpet_sbdf.id, special->handle,
+-                            &PCI_SBDF(seg, bdf));
++                            &sbdf);
+             break;
+         case HPET_NONE:
+             /* set device id of hpet */
+             hpet_sbdf.id = special->handle;
+-            hpet_sbdf.bdf = bdf;
+-            hpet_sbdf.seg = seg;
++            hpet_sbdf.sbdf = sbdf;
+             hpet_sbdf.init = HPET_IVHD;
+             break;
+         default:
+             ASSERT_UNREACHABLE();
+             break;
+         }
+         break;
+     default:
+         printk(XENLOG_ERR "Unrecognized IVHD special variety %#x\n",
+                special->variety);
+         return 0;
+     }
+ 
+     return dev_length;
+ }
+@@ -901,94 +896,99 @@ get_ivhd_header_size(const struct acpi_ivrs_hardware *ivhd_block)
+ static int __init parse_ivhd_block(const struct acpi_ivrs_hardware *ivhd_block)
+ {
+     const union acpi_ivhd_device *ivhd_device;
+     u16 block_length, dev_length;
+     size_t hdr_size = get_ivhd_header_size(ivhd_block) ;
+     struct amd_iommu *iommu;
+ 
+     if ( ivhd_block->header.length < hdr_size )
+     {
+         AMD_IOMMU_ERROR("IVHD: invalid block length\n");
+         return -ENODEV;
+     }
+ 
++    AMD_IOMMU_DEBUG("IVHD: IOMMU @ %#lx cap @ %#x seg 0x%04x info %#x attr %#x\n",
++                    ivhd_block->base_address, ivhd_block->capability_offset,
++                    ivhd_block->pci_segment_group, ivhd_block->info,
++                    ivhd_block->iommu_attr);
++
+     iommu = find_iommu_from_bdf_cap(ivhd_block->pci_segment_group,
+                                     ivhd_block->header.device_id,
+                                     ivhd_block->capability_offset);
+     if ( !iommu )
+     {
+         AMD_IOMMU_ERROR("IVHD: no IOMMU for Dev_Id %#x Cap %#x\n",
+                         ivhd_block->header.device_id,
+                         ivhd_block->capability_offset);
+         return -ENODEV;
+     }
+ 
+     /* parse Device Entries */
+     block_length = hdr_size;
+     while ( ivhd_block->header.length >=
+             (block_length + sizeof(struct acpi_ivrs_de_header)) )
+     {
+         ivhd_device = (const void *)((const u8 *)ivhd_block + block_length);
+ 
+         AMD_IOMMU_DEBUG("IVHD Device Entry: type %#x id %#x flags %#x\n",
+                         ivhd_device->header.type, ivhd_device->header.id,
+                         ivhd_device->header.data_setting);
+ 
+         switch ( ivhd_device->header.type )
+         {
+         case ACPI_IVRS_TYPE_PAD4:
+             dev_length = parse_ivhd_device_padding(
+                 sizeof(u32),
+                 ivhd_block->header.length, block_length);
+             break;
+         case ACPI_IVRS_TYPE_PAD8:
+             dev_length = parse_ivhd_device_padding(
+                 sizeof(u64),
+                 ivhd_block->header.length, block_length);
+             break;
+         case ACPI_IVRS_TYPE_SELECT:
+             dev_length = parse_ivhd_device_select(&ivhd_device->select, iommu);
+             break;
+         case ACPI_IVRS_TYPE_START:
+             dev_length = parse_ivhd_device_range(
+                 &ivhd_device->range,
+                 ivhd_block->header.length, block_length, iommu);
+             break;
+         case ACPI_IVRS_TYPE_ALIAS_SELECT:
+             dev_length = parse_ivhd_device_alias(
+                 &ivhd_device->alias,
+                 ivhd_block->header.length, block_length, iommu);
+             break;
+         case ACPI_IVRS_TYPE_ALIAS_START:
+             dev_length = parse_ivhd_device_alias_range(
+                 &ivhd_device->alias_range,
+                 ivhd_block->header.length, block_length, iommu);
+             break;
+         case ACPI_IVRS_TYPE_EXT_SELECT:
+             dev_length = parse_ivhd_device_extended(
+                 &ivhd_device->extended,
+                 ivhd_block->header.length, block_length, iommu);
+             break;
+         case ACPI_IVRS_TYPE_EXT_START:
+             dev_length = parse_ivhd_device_extended_range(
+                 &ivhd_device->extended_range,
+                 ivhd_block->header.length, block_length, iommu);
+             break;
+         case ACPI_IVRS_TYPE_SPECIAL:
+             dev_length = parse_ivhd_device_special(
+                 &ivhd_device->special, ivhd_block->pci_segment_group,
+                 ivhd_block->header.length, block_length, iommu);
+             break;
+         default:
+             AMD_IOMMU_WARN("IVHD: unknown device type %#x\n",
+                            ivhd_device->header.type);
+             dev_length = 0;
+             break;
+         }
+ 
+         block_length += dev_length;
+         if ( !dev_length )
+             return -ENODEV;
+     }
+ 
+     return 0;
+ }
+@@ -1074,93 +1074,92 @@ static int __init cf_check add_one_extra_ivmd(unsigned long start,
+ static int __init cf_check parse_ivrs_table(struct acpi_table_header *table)
+ {
+     const struct acpi_ivrs_header *ivrs_block;
+     unsigned long length;
+     unsigned int apic, i;
+     bool sb_ioapic = !iommu_intremap;
+     int error = 0;
+ 
+     BUG_ON(!table);
+ 
+     if ( iommu_debug )
+         dump_acpi_table_header(table);
+ 
+     /* parse IVRS blocks */
+     length = sizeof(struct acpi_table_ivrs);
+     while ( (error == 0) && (table->length > (length + sizeof(*ivrs_block))) )
+     {
+         ivrs_block = (struct acpi_ivrs_header *)((u8 *)table + length);
+ 
+         AMD_IOMMU_DEBUG("IVRS Block: type %#x flags %#x len %#x id %#x\n",
+                         ivrs_block->type, ivrs_block->flags,
+                         ivrs_block->length, ivrs_block->device_id);
+ 
+         if ( table->length < (length + ivrs_block->length) )
+         {
+             AMD_IOMMU_ERROR("IVRS: table length exceeded: %#x -> %#lx\n",
+                             table->length,
+                             (length + ivrs_block->length));
+             return -ENODEV;
+         }
+ 
+         if ( ivrs_block->type == ivhd_type )
+             error = parse_ivhd_block(to_ivhd_block(ivrs_block));
+         else if ( is_ivmd_block (ivrs_block->type) )
+             error = parse_ivmd_block(to_ivmd_block(ivrs_block));
+         length += ivrs_block->length;
+     }
+ 
+     /* Add command line specified IVMD-equivalents. */
+     if ( nr_ivmd )
+         AMD_IOMMU_DEBUG("IVMD: %u command line provided entries\n", nr_ivmd);
+     for ( i = 0; !error && i < nr_ivmd; ++i )
+         error = parse_ivmd_block(user_ivmds + i);
+     if ( !error )
+         error = iommu_get_extra_reserved_device_memory(add_one_extra_ivmd, NULL);
+ 
+     /* Each IO-APIC must have been mentioned in the table. */
+     for ( apic = 0; !error && iommu_intremap && apic < nr_ioapics; ++apic )
+     {
+         unsigned int idx;
+ 
+         if ( !nr_ioapic_entries[apic] )
+             continue;
+ 
+         idx = ioapic_id_to_index(IO_APIC_ID(apic));
+         if ( idx == MAX_IO_APICS )
+         {
+             printk(XENLOG_ERR "IVHD Error: no information for IO-APIC %#x\n",
+                    IO_APIC_ID(apic));
+             if ( amd_iommu_perdev_intremap )
+                 return -ENXIO;
+         }
+ 
+-        if ( !ioapic_sbdf[idx].seg &&
+-             /* SB IO-APIC is always on this device in AMD systems. */
+-             ioapic_sbdf[idx].bdf == PCI_BDF(0, 0x14, 0) )
++        /* SB IO-APIC is always on this device in AMD systems. */
++        if ( ioapic_sbdf[idx].sbdf.sbdf == PCI_SBDF(0, 0, 0x14, 0).sbdf )
+             sb_ioapic = 1;
+ 
+         if ( ioapic_sbdf[idx].pin_2_idx )
+             continue;
+ 
+         ioapic_sbdf[idx].pin_2_idx = xmalloc_array(
+             u16, nr_ioapic_entries[apic]);
+         if ( ioapic_sbdf[idx].pin_2_idx )
+             memset(ioapic_sbdf[idx].pin_2_idx, -1,
+                    nr_ioapic_entries[apic] * sizeof(*ioapic_sbdf->pin_2_idx));
+         else
+         {
+             printk(XENLOG_ERR "IVHD Error: Out of memory\n");
+             error = -ENOMEM;
+         }
+     }
+ 
+     if ( !error && !sb_ioapic )
+     {
+         if ( amd_iommu_perdev_intremap )
+             error = -ENXIO;
+         printk("%sNo southbridge IO-APIC found in IVRS table\n",
+                amd_iommu_perdev_intremap ? XENLOG_ERR : XENLOG_WARNING);
+     }
+ 
+     return error;
+ }
+diff --git a/xen/drivers/passthrough/amd/iommu_detect.c b/xen/drivers/passthrough/amd/iommu_detect.c
+index cede44e651..94ee297424 100644
+--- a/xen/drivers/passthrough/amd/iommu_detect.c
++++ b/xen/drivers/passthrough/amd/iommu_detect.c
+@@ -23,34 +23,34 @@
+ #include "iommu.h"
+ 
+ static int __init get_iommu_msi_capabilities(
+-    u16 seg, u8 bus, u8 dev, u8 func, struct amd_iommu *iommu)
++    pci_sbdf_t sbdf, struct amd_iommu *iommu)
+ {
+     int pos;
+ 
+-    pos = pci_find_cap_offset(PCI_SBDF(seg, bus, dev, func), PCI_CAP_ID_MSI);
++    pos = pci_find_cap_offset(sbdf, PCI_CAP_ID_MSI);
+ 
+     if ( !pos )
+         return -ENODEV;
+ 
+     AMD_IOMMU_DEBUG("Found MSI capability block at %#x\n", pos);
+ 
+     iommu->msi.msi_attrib.type = PCI_CAP_ID_MSI;
+     iommu->msi.msi_attrib.pos = pos;
+     iommu->msi.msi_attrib.is_64 = 1;
+     return 0;
+ }
+ 
+ static int __init get_iommu_capabilities(
+-    u16 seg, u8 bus, u8 dev, u8 func, u16 cap_ptr, struct amd_iommu *iommu)
++    pci_sbdf_t sbdf, u16 cap_ptr, struct amd_iommu *iommu)
+ {
+     u8 type;
+ 
+-    iommu->cap.header = pci_conf_read32(PCI_SBDF(seg, bus, dev, func), cap_ptr);
++    iommu->cap.header = pci_conf_read32(sbdf, cap_ptr);
+     type = get_field_from_reg_u32(iommu->cap.header, PCI_CAP_TYPE_MASK,
+                                   PCI_CAP_TYPE_SHIFT);
+ 
+     if ( type != PCI_CAP_TYPE_IOMMU )
+         return -ENODEV;
+ 
+     return 0;
+ }
+@@ -135,113 +135,112 @@ void __init get_iommu_features(struct amd_iommu *iommu)
+ int __init amd_iommu_detect_one_acpi(
+     const struct acpi_ivrs_hardware *ivhd_block)
+ {
+     struct amd_iommu *iommu;
+     u8 bus, dev, func;
+     int rt = 0;
+ 
+     if ( ivhd_block->header.length < sizeof(*ivhd_block) )
+     {
+         AMD_IOMMU_ERROR("invalid IVHD block length\n");
+         return -ENODEV;
+     }
+ 
+     if ( !ivhd_block->header.device_id ||
+         !ivhd_block->capability_offset || !ivhd_block->base_address)
+     {
+         AMD_IOMMU_ERROR("invalid IVHD block\n");
+         return -ENODEV;
+     }
+ 
+     iommu = xzalloc(struct amd_iommu);
+     if ( !iommu )
+     {
+         AMD_IOMMU_ERROR("cannot allocate amd_iommu\n");
+         return -ENOMEM;
+     }
+ 
+     spin_lock_init(&iommu->lock);
+     INIT_LIST_HEAD(&iommu->ats_devices);
+ 
+-    iommu->seg = ivhd_block->pci_segment_group;
+-    iommu->bdf = ivhd_block->header.device_id;
++    iommu->sbdf = PCI_SBDF(ivhd_block->pci_segment_group,
++                           ivhd_block->header.device_id);
+     iommu->cap_offset = ivhd_block->capability_offset;
+     iommu->mmio_base_phys = ivhd_block->base_address;
+ 
+     if ( ivhd_type != ACPI_IVRS_TYPE_HARDWARE )
+         iommu->features.raw = ivhd_block->efr_image;
+     else if ( amd_iommu_acpi_info & ACPI_IVRS_EFR_SUP )
+     {
+         union {
+             uint32_t raw;
+             struct {
+                 unsigned int xt_sup:1;
+                 unsigned int nx_sup:1;
+                 unsigned int gt_sup:1;
+                 unsigned int glx_sup:2;
+                 unsigned int ia_sup:1;
+                 unsigned int ga_sup:1;
+                 unsigned int he_sup:1;
+                 unsigned int pas_max:5;
+                 unsigned int pn_counters:4;
+                 unsigned int pn_banks:6;
+                 unsigned int msi_num_ppr:5;
+                 unsigned int gats:2;
+                 unsigned int hats:2;
+             };
+         } attr = { .raw = ivhd_block->iommu_attr };
+ 
+         iommu->features.flds.xt_sup = attr.xt_sup;
+         iommu->features.flds.nx_sup = attr.nx_sup;
+         iommu->features.flds.gt_sup = attr.gt_sup;
+         iommu->features.flds.glx_sup = attr.glx_sup;
+         iommu->features.flds.ia_sup = attr.ia_sup;
+         iommu->features.flds.ga_sup = attr.ga_sup;
+         iommu->features.flds.pas_max = attr.pas_max;
+         iommu->features.flds.gats = attr.gats;
+         iommu->features.flds.hats = attr.hats;
+     }
+     else if ( list_empty(&amd_iommu_head) )
+         AMD_IOMMU_DEBUG("EFRSup not set in ACPI table; will fall back to hardware\n");
+ 
+     if ( (amd_iommu_acpi_info & ACPI_IVRS_EFR_SUP) &&
+          4 + iommu->features.flds.hats < amd_iommu_max_paging_mode )
+         amd_iommu_max_paging_mode = 4 + iommu->features.flds.hats;
+ 
+     /* override IOMMU HT flags */
+     iommu->ht_flags = ivhd_block->header.flags;
+ 
+-    bus = PCI_BUS(iommu->bdf);
+-    dev = PCI_SLOT(iommu->bdf);
+-    func = PCI_FUNC(iommu->bdf);
++    bus = PCI_BUS(iommu->sbdf.bdf);
++    dev = PCI_SLOT(iommu->sbdf.bdf);
++    func = PCI_FUNC(iommu->sbdf.bdf);
+ 
+-    rt = get_iommu_capabilities(iommu->seg, bus, dev, func,
+-                                iommu->cap_offset, iommu);
++    rt = get_iommu_capabilities(iommu->sbdf, iommu->cap_offset, iommu);
+     if ( rt )
+         goto out;
+ 
+-    rt = get_iommu_msi_capabilities(iommu->seg, bus, dev, func, iommu);
++    rt = get_iommu_msi_capabilities(iommu->sbdf, iommu);
+     if ( rt )
+         goto out;
+ 
+     iommu->domid_map = iommu_init_domid(DOMID_INVALID);
+     rt = -ENOMEM;
+     if ( !iommu->domid_map )
+         goto out;
+ 
+-    rt = pci_ro_device(iommu->seg, bus, PCI_DEVFN(dev, func));
++    rt = pci_ro_device(iommu->sbdf.seg, bus, PCI_DEVFN(dev, func));
+     if ( rt )
+         printk(XENLOG_ERR "Could not mark config space of %pp read-only (%d)\n",
+-               &PCI_SBDF(iommu->seg, iommu->bdf), rt);
++               &iommu->sbdf, rt);
+ 
+     list_add_tail(&iommu->list, &amd_iommu_head);
+     rt = 0;
+ 
+  out:
+     if ( rt )
+     {
+         xfree(iommu->domid_map);
+         xfree(iommu);
+     }
+ 
+     return rt;
+ }
+diff --git a/xen/drivers/passthrough/amd/iommu_init.c b/xen/drivers/passthrough/amd/iommu_init.c
+index cc1493f7db..e0c8925c33 100644
+--- a/xen/drivers/passthrough/amd/iommu_init.c
++++ b/xen/drivers/passthrough/amd/iommu_init.c
+@@ -32,7 +32,7 @@ unsigned int __read_mostly amd_iommu_acpi_info;
+ unsigned int __read_mostly ivrs_bdf_entries;
+ u8 __read_mostly ivhd_type;
+ static RADIX_TREE(ivrs_maps);
+-LIST_HEAD_READ_MOSTLY(amd_iommu_head);
++LIST_HEAD_RO_AFTER_INIT(amd_iommu_head);
+ bool iommuv2_enabled;
+ 
+ bool __ro_after_init amd_iommu_perdev_intremap = true;
+@@ -42,18 +42,6 @@ static bool iommu_has_ht_flag(struct amd_iommu *iommu, u8 mask)
+     return iommu->ht_flags & mask;
+ }
+ 
+-static int __init map_iommu_mmio_region(struct amd_iommu *iommu)
+-{
+-    iommu->mmio_base = ioremap(iommu->mmio_base_phys,
+-                               IOMMU_MMIO_REGION_LENGTH);
+-    if ( !iommu->mmio_base )
+-        return -ENOMEM;
+-
+-    memset(iommu->mmio_base, 0, IOMMU_MMIO_REGION_LENGTH);
+-
+-    return 0;
+-}
+-
+ static void __init unmap_iommu_mmio_region(struct amd_iommu *iommu)
+ {
+     if ( iommu->mmio_base )
+@@ -409,8 +397,7 @@ static void iommu_reset_log(struct amd_iommu *iommu,
+ 
+ static void amd_iommu_msi_enable(struct amd_iommu *iommu, int flag)
+ {
+-    __msi_set_enable(iommu->seg, PCI_BUS(iommu->bdf), PCI_SLOT(iommu->bdf),
+-                     PCI_FUNC(iommu->bdf), iommu->msi.msi_attrib.pos, flag);
++    __msi_set_enable(iommu->sbdf, iommu->msi.msi_attrib.pos, flag);
+ }
+ 
+ static void cf_check iommu_msi_unmask(struct irq_desc *desc)
+@@ -539,59 +526,59 @@ static hw_irq_controller iommu_x2apic_type = {
+ static void cf_check parse_event_log_entry(struct amd_iommu *iommu, u32 entry[])
+ {
+     u32 code;
+     static const char *const event_str[] = {
+ #define EVENT_STR(name) [IOMMU_EVENT_##name - 1] = #name
+         EVENT_STR(ILLEGAL_DEV_TABLE_ENTRY),
+         EVENT_STR(IO_PAGE_FAULT),
+         EVENT_STR(DEV_TABLE_HW_ERROR),
+         EVENT_STR(PAGE_TABLE_HW_ERROR),
+         EVENT_STR(ILLEGAL_COMMAND_ERROR),
+         EVENT_STR(COMMAND_HW_ERROR),
+         EVENT_STR(IOTLB_INV_TIMEOUT),
+         EVENT_STR(INVALID_DEV_REQUEST)
+ #undef EVENT_STR
+     };
+     const char *code_str = "event";
+ 
+     code = get_field_from_reg_u32(entry[1], IOMMU_EVENT_CODE_MASK,
+                                             IOMMU_EVENT_CODE_SHIFT);
+ 
+     /* Look up the symbolic name for code. */
+     if ( code <= ARRAY_SIZE(event_str) )
+         code_str = event_str[code - 1];
+ 
+     if ( code == IOMMU_EVENT_IO_PAGE_FAULT )
+     {
+         unsigned int bdf;
+         unsigned int device_id = MASK_EXTR(entry[0], IOMMU_EVENT_DEVICE_ID_MASK);
+         unsigned int domain_id = MASK_EXTR(entry[1], IOMMU_EVENT_DOMAIN_ID_MASK);
+         unsigned int flags = MASK_EXTR(entry[1], IOMMU_EVENT_FLAGS_MASK);
+         uint64_t addr = *(uint64_t *)(entry + 2);
+ 
+         printk(XENLOG_ERR "AMD-Vi: %s: %pp d%u addr %016"PRIx64
+                " flags %#x%s%s%s%s%s%s%s%s%s%s\n",
+-               code_str, &PCI_SBDF(iommu->seg, device_id),
++               code_str, &PCI_SBDF(iommu->sbdf.seg, device_id),
+                domain_id, addr, flags,
+                (flags & 0xe00) ? " ??" : "",
+                (flags & 0x100) ? " TR" : "",
+                (flags & 0x080) ? " RZ" : "",
+                (flags & 0x040) ? " PE" : "",
+                (flags & 0x020) ? " RW" : "",
+                (flags & 0x010) ? " PR" : "",
+                (flags & 0x008) ? " I" : "",
+                (flags & 0x004) ? " US" : "",
+                (flags & 0x002) ? " NX" : "",
+                (flags & 0x001) ? " GN" : "");
+ 
+         if ( iommu_verbose )
+             amd_iommu_print_entries(iommu, device_id, daddr_to_dfn(addr));
+ 
+         for ( bdf = 0; bdf < ivrs_bdf_entries; bdf++ )
+-            if ( get_dma_requestor_id(iommu->seg, bdf) == device_id )
+-                pci_check_disable_device(iommu->seg, PCI_BUS(bdf),
++            if ( get_dma_requestor_id(iommu->sbdf.seg, bdf) == device_id )
++                pci_check_disable_device(iommu->sbdf.seg, PCI_BUS(bdf),
+                                          PCI_DEVFN(bdf));
+     }
+     else
+         printk(XENLOG_ERR "%s %08x %08x %08x %08x\n",
+                code_str, entry[0], entry[1], entry[2], entry[3]);
+ }
+@@ -643,13 +630,13 @@ static void iommu_check_event_log(struct amd_iommu *iommu)
+ static void cf_check parse_ppr_log_entry(struct amd_iommu *iommu, u32 entry[])
+ {
+     /* here device_id is physical value */
+     uint16_t device_id = iommu_get_devid_from_cmd(entry[0]);
+     struct pci_dev *pdev;
+ 
+     pcidevs_lock();
+-    pdev = pci_get_real_pdev(PCI_SBDF(iommu->seg, device_id));
++    pdev = pci_get_real_pdev(PCI_SBDF(iommu->sbdf.seg, device_id));
+     pcidevs_unlock();
+ 
+     if ( pdev )
+         /* guest_iommu_add_ppr_log(pdev->domain, entry) */;
+ }
+@@ -747,69 +734,68 @@ static void cf_check iommu_interrupt_handler(int irq, void *dev_id)
+ static bool __init set_iommu_interrupt_handler(struct amd_iommu *iommu)
+ {
+     int irq, ret;
+ 
+     irq = create_irq(NUMA_NO_NODE, false);
+     if ( irq <= 0 )
+     {
+         dprintk(XENLOG_ERR, "IOMMU: no irqs\n");
+         return 0;
+     }
+ 
+     pcidevs_lock();
+-    iommu->msi.dev = pci_get_pdev(NULL, PCI_SBDF(iommu->seg, iommu->bdf));
++    iommu->msi.dev = pci_get_pdev(NULL, iommu->sbdf);
+     pcidevs_unlock();
+     if ( !iommu->msi.dev )
+     {
+-        AMD_IOMMU_WARN("no pdev for %pp\n",
+-                       &PCI_SBDF(iommu->seg, iommu->bdf));
++        AMD_IOMMU_WARN("no pdev for %pp\n", &iommu->sbdf);
+         return 0;
+     }
+ 
+     if ( iommu->ctrl.int_cap_xt_en )
+     {
+         struct irq_desc *desc = irq_to_desc(irq);
+ 
+         iommu->msi.msi_attrib.pos = MSI_TYPE_IOMMU;
+         iommu->msi.msi_attrib.maskbit = 0;
+         iommu->msi.msi_attrib.is_64 = 1;
+ 
+         desc->msi_desc = &iommu->msi;
+         desc->handler = &iommu_x2apic_type;
+ 
+         ret = 0;
+     }
+     else
+     {
+         hw_irq_controller *handler;
+         u16 control;
+ 
+-        control = pci_conf_read16(PCI_SBDF(iommu->seg, iommu->bdf),
++        control = pci_conf_read16(iommu->sbdf,
+                                   iommu->msi.msi_attrib.pos + PCI_MSI_FLAGS);
+ 
+         iommu->msi.msi.nvec = 1;
+         if ( is_mask_bit_support(control) )
+         {
+             iommu->msi.msi_attrib.maskbit = 1;
+             iommu->msi.msi.mpos = msi_mask_bits_reg(iommu->msi.msi_attrib.pos,
+                                                     is_64bit_address(control));
+             handler = &iommu_maskable_msi_type;
+         }
+         else
+             handler = &iommu_msi_type;
+ 
+         ret = __setup_msi_irq(irq_to_desc(irq), &iommu->msi, handler);
+     }
+ 
+     if ( !ret )
+         ret = request_irq(irq, 0, iommu_interrupt_handler, "amd_iommu", iommu);
+     if ( ret )
+     {
+         destroy_irq(irq);
+         AMD_IOMMU_ERROR("can't request irq\n");
+         return 0;
+     }
+ 
+     iommu->msi.irq = irq;
+ 
+     return 1;
+ }
+@@ -835,100 +821,98 @@ void cf_check iov_adjust_irq_affinities(void)
+ /*
+  * Family15h Model 10h-1fh erratum 746 (IOMMU Logging May Stall Translations)
+  * Workaround:
+  *     BIOS should disable L2B micellaneous clock gating by setting
+  *     L2_L2B_CK_GATE_CONTROL[CKGateL2BMiscDisable](D0F2xF4_x90[2]) = 1b
+  */
+ static void amd_iommu_erratum_746_workaround(struct amd_iommu *iommu)
+ {
+     u32 value;
+ 
+-    if ( (boot_cpu_data.x86 != 0x15) ||
+-         (boot_cpu_data.x86_model < 0x10) ||
+-         (boot_cpu_data.x86_model > 0x1f) )
++    if ( (boot_cpu_data.family != 0x15) ||
++         (boot_cpu_data.model < 0x10) ||
++         (boot_cpu_data.model > 0x1f) )
+         return;
+ 
+-    pci_conf_write32(PCI_SBDF(iommu->seg, iommu->bdf), 0xf0, 0x90);
+-    value = pci_conf_read32(PCI_SBDF(iommu->seg, iommu->bdf), 0xf4);
++    pci_conf_write32(iommu->sbdf, 0xf0, 0x90);
++    value = pci_conf_read32(iommu->sbdf, 0xf4);
+ 
+     if ( value & (1 << 2) )
+         return;
+ 
+     /* Select NB indirect register 0x90 and enable writing */
+-    pci_conf_write32(PCI_SBDF(iommu->seg, iommu->bdf), 0xf0, 0x90 | (1 << 8));
++    pci_conf_write32(iommu->sbdf, 0xf0, 0x90 | (1 << 8));
+ 
+-    pci_conf_write32(PCI_SBDF(iommu->seg, iommu->bdf), 0xf4, value | (1 << 2));
++    pci_conf_write32(iommu->sbdf, 0xf4, value | (1 << 2));
+     printk(XENLOG_INFO
+            "AMD-Vi: Applying erratum 746 workaround for IOMMU at %pp\n",
+-           &PCI_SBDF(iommu->seg, iommu->bdf));
++           &iommu->sbdf);
+ 
+     /* Clear the enable writing bit */
+-    pci_conf_write32(PCI_SBDF(iommu->seg, iommu->bdf), 0xf0, 0x90);
++    pci_conf_write32(iommu->sbdf, 0xf0, 0x90);
+ }
+ 
+ static void enable_iommu(struct amd_iommu *iommu)
+ {
+     unsigned long flags;
+ 
+     spin_lock_irqsave(&iommu->lock, flags);
+ 
+     if ( unlikely(iommu->enabled) )
+     {
+         spin_unlock_irqrestore(&iommu->lock, flags);
+         return;
+     }
+ 
+     amd_iommu_erratum_746_workaround(iommu);
+ 
+     register_iommu_dev_table_in_mmio_space(iommu);
+     register_iommu_cmd_buffer_in_mmio_space(iommu);
+     register_iommu_event_log_in_mmio_space(iommu);
+     register_iommu_exclusion_range(iommu);
+ 
+     if ( iommu->features.flds.ppr_sup )
+         register_iommu_ppr_log_in_mmio_space(iommu);
+ 
+     if ( iommu->msi.irq > 0 )
+     {
+         struct irq_desc *desc = irq_to_desc(iommu->msi.irq);
+ 
+         spin_lock(&desc->lock);
+ 
+         if ( iommu->ctrl.int_cap_xt_en )
+         {
+             set_x2apic_affinity(desc, NULL);
+             spin_unlock(&desc->lock);
+         }
+         else
+         {
+             set_msi_affinity(desc, NULL);
+             spin_unlock(&desc->lock);
+ 
+             amd_iommu_msi_enable(iommu, IOMMU_CONTROL_ENABLED);
+         }
+     }
+ 
+-    amd_iommu_msi_enable(iommu, IOMMU_CONTROL_ENABLED);
+-
+     set_iommu_ht_flags(iommu);
+     set_iommu_command_buffer_control(iommu, IOMMU_CONTROL_ENABLED);
+ 
+     if ( iommu->msi.irq > 0 )
+     {
+         set_iommu_event_log_control(iommu, IOMMU_CONTROL_ENABLED);
+ 
+         if ( iommu->features.flds.ppr_sup )
+             set_iommu_ppr_log_control(iommu, IOMMU_CONTROL_ENABLED);
+     }
+ 
+     if ( iommu->features.flds.gt_sup )
+         set_iommu_guest_translation_control(iommu, IOMMU_CONTROL_ENABLED);
+ 
+     set_iommu_translation_control(iommu, IOMMU_CONTROL_ENABLED);
+ 
+     iommu->enabled = 1;
+ 
+     spin_unlock_irqrestore(&iommu->lock, flags);
+ 
+     if ( iommu->features.flds.ia_sup )
+         amd_iommu_flush_all_caches(iommu);
+ }
+@@ -1087,31 +1071,31 @@ static void __init cf_check free_ivrs_mapping_callback(void *ptr)
+ static int __init amd_iommu_init_one(struct amd_iommu *iommu, bool intr)
+ {
+     const struct ivrs_mappings *ivrs_mappings;
+ 
+     if ( allocate_cmd_buffer(iommu) == NULL )
+         goto error_out;
+ 
+     if ( allocate_event_log(iommu) == NULL )
+         goto error_out;
+ 
+     if ( iommu->features.flds.ppr_sup && !allocate_ppr_log(iommu) )
+         goto error_out;
+ 
+     if ( intr && !set_iommu_interrupt_handler(iommu) )
+         goto error_out;
+ 
+     /* Make sure that the device table has been successfully allocated. */
+-    ivrs_mappings = get_ivrs_mappings(iommu->seg);
++    ivrs_mappings = get_ivrs_mappings(iommu->sbdf.seg);
+     if ( !IVRS_MAPPINGS_DEVTAB(ivrs_mappings) )
+         goto error_out;
+ 
+     iommu->dev_table.alloc_size = dt_alloc_size();
+     iommu->dev_table.entries = iommu->dev_table.alloc_size /
+                                IOMMU_DEV_TABLE_ENTRY_SIZE;
+     iommu->dev_table.buffer = IVRS_MAPPINGS_DEVTAB(ivrs_mappings);
+ 
+     enable_iommu(iommu);
+     printk("AMD-Vi: IOMMU %d Enabled.\n", nr_amd_iommus );
+     nr_amd_iommus++;
+ 
+     return 0;
+@@ -1369,22 +1353,39 @@ static bool __init amd_sp5100_erratum28(void)
+ 
+ static int __init amd_iommu_prepare_one(struct amd_iommu *iommu)
+ {
+-    int rc = alloc_ivrs_mappings(iommu->seg);
++    int rc = alloc_ivrs_mappings(iommu->sbdf.seg);
+ 
+-    if ( !rc )
+-        rc = map_iommu_mmio_region(iommu);
+     if ( rc )
+         return rc;
+ 
++    iommu->mmio_base = ioremap(iommu->mmio_base_phys,
++                               IOMMU_MMIO_REGION_LENGTH);
++    if ( !iommu->mmio_base )
++        return -ENOMEM;
++
+     get_iommu_features(iommu);
+ 
+     /*
+      * Late extended feature determination may cause previously mappable
+      * IVMD ranges to become unmappable.
+      */
+     if ( amd_iommu_max_paging_mode < amd_iommu_min_paging_mode )
+         return -ERANGE;
+ 
++    /*
++     * Check whether the IOMMU is already enabled and unconditionally disable
++     * it (zero the control register) ahead of Xen setup.  Needs to be
++     * revisited to support Preboot DMA Protection.
++     */
++    iommu->ctrl.raw = readq(iommu->mmio_base + IOMMU_CONTROL_MMIO_OFFSET);
++    if ( iommu->ctrl.iommu_en )
++        printk(XENLOG_WARNING
++               "AMD-Vi: IOMMU %pp enabled by firmware (ctrl %016lx)\n",
++               &iommu->sbdf, iommu->ctrl.raw);
++
++    iommu->ctrl.raw = 0;
++    writeq(0, iommu->mmio_base + IOMMU_CONTROL_MMIO_OFFSET);
++
+     return 0;
+ }
+ 
+@@ -1549,24 +1550,24 @@ static void invalidate_all_domain_pages(void)
+ static int cf_check _invalidate_all_devices(
+     u16 seg, struct ivrs_mappings *ivrs_mappings)
+ {
+-    unsigned int bdf; 
++    unsigned int bdf;
+     u16 req_id;
+     struct amd_iommu *iommu;
+ 
+     for ( bdf = 0; bdf < ivrs_bdf_entries; bdf++ )
+     {
+-        iommu = find_iommu_for_device(seg, bdf);
++        iommu = find_iommu_for_device(PCI_SBDF(seg, bdf));
+         req_id = ivrs_mappings[bdf].dte_requestor_id;
+         if ( iommu )
+         {
+             /*
+              * IOMMU TLB flush performed separately (see
+              * invalidate_all_domain_pages()).
+              */
+             amd_iommu_flush_device(iommu, req_id, DOMID_INVALID);
+             amd_iommu_flush_intremap(iommu, req_id);
+         }
+     }
+ 
+     return 0;
+ }
+diff --git a/xen/drivers/passthrough/ats.c b/xen/drivers/passthrough/ats.c
+index 0da183d057..cb8268adea 100644
+--- a/xen/drivers/passthrough/ats.c
++++ b/xen/drivers/passthrough/ats.c
+@@ -23,62 +23,60 @@ boolean_param("ats", ats_enabled);
+ 
+ int enable_ats_device(struct pci_dev *pdev, struct list_head *ats_list)
+ {
+-    u32 value;
+-    int pos;
++    uint16_t value;
++    unsigned int pos = pci_find_ext_capability(pdev, PCI_EXT_CAP_ID_ATS);
+ 
+-    pos = pci_find_ext_capability(pdev->sbdf, PCI_EXT_CAP_ID_ATS);
+     BUG_ON(!pos);
+ 
+     if ( iommu_verbose )
+         dprintk(XENLOG_INFO, "%pp: ATS capability found\n", &pdev->sbdf);
+ 
+     value = pci_conf_read16(pdev->sbdf, pos + ATS_REG_CTL);
+     if ( value & ATS_ENABLE )
+     {
+-        struct pci_dev *other;
++        const struct pci_dev *other;
+ 
+         list_for_each_entry ( other, ats_list, ats.list )
+             if ( other == pdev )
+             {
+                 pos = 0;
+                 break;
+             }
+     }
+-
+-    if ( !(value & ATS_ENABLE) )
++    else
+     {
+         value |= ATS_ENABLE;
+         pci_conf_write16(pdev->sbdf, pos + ATS_REG_CTL, value);
+     }
+ 
+     if ( pos )
+     {
+         pdev->ats.cap_pos = pos;
+         value = pci_conf_read16(pdev->sbdf, pos + ATS_REG_CAP);
+         pdev->ats.queue_depth = value & ATS_QUEUE_DEPTH_MASK ?:
+                                 ATS_QUEUE_DEPTH_MASK + 1;
+         list_add(&pdev->ats.list, ats_list);
+     }
+ 
+     if ( iommu_verbose )
+         dprintk(XENLOG_INFO, "%pp: ATS %s enabled\n",
+                 &pdev->sbdf, pos ? "is" : "was");
+ 
+     return pos;
+ }
+ 
+ void disable_ats_device(struct pci_dev *pdev)
+ {
+-    u32 value;
++    uint16_t value;
+ 
+     BUG_ON(!pdev->ats.cap_pos);
+ 
+     value = pci_conf_read16(pdev->sbdf, pdev->ats.cap_pos + ATS_REG_CTL);
+     value &= ~ATS_ENABLE;
+     pci_conf_write16(pdev->sbdf, pdev->ats.cap_pos + ATS_REG_CTL, value);
+ 
+     list_del(&pdev->ats.list);
+ 
+     if ( iommu_verbose )
+         dprintk(XENLOG_INFO, "%pp: ATS is disabled\n", &pdev->sbdf);
+ }
+diff --git a/xen/drivers/passthrough/iommu.c b/xen/drivers/passthrough/iommu.c
+index 1a3180708c..c9425d6971 100644
+--- a/xen/drivers/passthrough/iommu.c
++++ b/xen/drivers/passthrough/iommu.c
+@@ -267,12 +267,10 @@ static void cf_check iommu_dump_page_tables(unsigned char key)
+ void __hwdom_init iommu_hwdom_init(struct domain *d)
+ {
+     struct domain_iommu *hd = dom_iommu(d);
+ 
+     if ( !is_iommu_enabled(d) )
+         return;
+ 
+-    register_keyhandler('o', &iommu_dump_page_tables, "dump iommu page tables", 0);
+-
+     iommu_vcall(hd->platform_ops, hwdom_init, d);
+ }
+ 
+@@ -552,60 +550,63 @@ static int __init iommu_quarantine_init(void)
+ int __init iommu_setup(void)
+ {
+     int rc = -ENODEV;
+     bool force_intremap = force_iommu && iommu_intremap;
+ 
+     if ( iommu_hwdom_strict )
+         iommu_hwdom_passthrough = false;
+ 
+     if ( iommu_enable )
+     {
+         const struct iommu_ops *ops = NULL;
+ 
+         rc = iommu_hardware_setup();
+         if ( !rc )
+             ops = iommu_get_ops();
+         if ( ops && (ISOLATE_LSB(ops->page_sizes)) != PAGE_SIZE )
+         {
+             printk(XENLOG_ERR "IOMMU: page size mask %lx unsupported\n",
+                    ops->page_sizes);
+             rc = ops->page_sizes ? -EPERM : -ENODATA;
+         }
+         iommu_enabled = (rc == 0);
+     }
+ 
+ #ifndef iommu_intremap
+     if ( !iommu_enabled )
+         iommu_intremap = iommu_intremap_off;
+ #endif
+ 
+     if ( (force_iommu && !iommu_enabled) ||
+          (force_intremap && !iommu_intremap) )
+         panic("Couldn't enable %s and iommu=required/force\n",
+               !iommu_enabled ? "IOMMU" : "Interrupt Remapping");
+ 
+ #ifndef iommu_intpost
+     if ( !iommu_intremap )
+         iommu_intpost = false;
+ #endif
+ 
+     printk("I/O virtualisation %sabled\n", iommu_enabled ? "en" : "dis");
+     if ( !iommu_enabled )
+     {
+         iommu_hwdom_passthrough = false;
+         iommu_hwdom_strict = false;
+     }
+     else
+     {
+         if ( iommu_quarantine_init() )
+             panic("Could not set up quarantine\n");
+ 
+         printk(" - Dom0 mode: %s\n",
+                iommu_hwdom_passthrough ? "Passthrough" :
+                iommu_hwdom_strict ? "Strict" : "Relaxed");
+ #ifndef iommu_intremap
+         printk("Interrupt remapping %sabled\n", iommu_intremap ? "en" : "dis");
+ #endif
++
++        register_keyhandler('o', &iommu_dump_page_tables,
++                            "dump iommu page tables", 0);
+     }
+ 
+     return rc;
+ }
+@@ -627,20 +628,20 @@ void iommu_resume(void)
+ int iommu_do_domctl(
+     struct xen_domctl *domctl, struct domain *d,
+     XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ {
+     int ret = -ENODEV;
+ 
+     if ( !(d ? is_iommu_enabled(d) : iommu_enabled) )
+         return -EOPNOTSUPP;
+ 
+ #ifdef CONFIG_HAS_PCI
+     ret = iommu_do_pci_domctl(domctl, d, u_domctl);
+ #endif
+ 
+-#ifdef CONFIG_HAS_DEVICE_TREE
++#ifdef CONFIG_HAS_DEVICE_TREE_DISCOVERY
+     if ( ret == -ENODEV )
+         ret = iommu_do_dt_domctl(domctl, d, u_domctl);
+ #endif
+ 
+     return ret;
+ }
+diff --git a/xen/drivers/pci/pci.c b/xen/drivers/pci/pci.c
+index edf5b9f7ae..084be3880c 100644
+--- a/xen/drivers/pci/pci.c
++++ b/xen/drivers/pci/pci.c
+@@ -11,30 +11,30 @@
+ unsigned int pci_find_cap_offset(pci_sbdf_t sbdf, unsigned int cap)
+ {
+     u8 id;
+-    int max_cap = 48;
++    int max_cap = 48; /* 192 bytes, minimum 4 bytes per capability */
+     u8 pos = PCI_CAPABILITY_LIST;
+     u16 status;
+ 
+     status = pci_conf_read16(sbdf, PCI_STATUS);
+     if ( (status & PCI_STATUS_CAP_LIST) == 0 )
+         return 0;
+ 
+     while ( max_cap-- )
+     {
+         pos = pci_conf_read8(sbdf, pos);
+         if ( pos < 0x40 )
+             break;
+ 
+         pos &= ~3;
+         id = pci_conf_read8(sbdf, pos + PCI_CAP_LIST_ID);
+ 
+         if ( id == 0xff )
+             break;
+         else if ( id == cap )
+             return pos;
+ 
+         pos += PCI_CAP_LIST_NEXT;
+     }
+ 
+     return 0;
+ }
+@@ -42,27 +42,32 @@ unsigned int pci_find_cap_offset(pci_sbdf_t sbdf, unsigned int cap)
+ unsigned int pci_find_next_cap_ttl(pci_sbdf_t sbdf, unsigned int pos,
+                                    const unsigned int caps[], unsigned int n,
+                                    unsigned int *ttl)
+ {
+     while ( (*ttl)-- )
+     {
+         unsigned int id, i;
+ 
+         pos = pci_conf_read8(sbdf, pos);
+         if ( pos < 0x40 )
+             break;
+ 
+         id = pci_conf_read8(sbdf, (pos & ~3) + PCI_CAP_LIST_ID);
+ 
+         if ( id == 0xff )
+             break;
++
++        if ( !n )
++            return pos;
++        ASSERT(caps);
++
+         for ( i = 0; i < n; i++ )
+         {
+             if ( id == caps[i] )
+                 return pos;
+         }
+ 
+         pos = (pos & ~3) + PCI_CAP_LIST_NEXT;
+     }
+ 
+     return 0;
+ }
+@@ -78,51 +83,59 @@ unsigned int pci_find_next_cap(pci_sbdf_t sbdf, unsigned int pos,
+ /**
+  * pci_find_ext_capability - Find an extended capability
+  * @sbdf: PCI device to query
+  * @cap: capability code
+  *
+  * Returns the address of the requested extended capability structure
+  * within the device's PCI configuration space or 0 if the device does
+  * not support it.
+  */
+-unsigned int pci_find_ext_capability(pci_sbdf_t sbdf, unsigned int cap)
++unsigned int pci_find_ext_capability(const struct pci_dev *pdev,
++                                     unsigned int cap)
+ {
+-    return pci_find_next_ext_capability(sbdf, 0, cap);
++    return pci_find_next_ext_capability(pdev, 0, cap);
+ }
+ 
+ /**
+  * pci_find_next_ext_capability - Find another extended capability
+  * @sbdf: PCI device to query
+  * @start: starting position
+  * @cap: capability code
+  *
+  * Returns the address of the requested extended capability structure
+  * within the device's PCI configuration space or 0 if the device does
+  * not support it.
+  */
+-unsigned int pci_find_next_ext_capability(pci_sbdf_t sbdf, unsigned int start,
++unsigned int pci_find_next_ext_capability(const struct pci_dev *pdev,
++                                          unsigned int start,
+                                           unsigned int cap)
+ {
+     u32 header;
+     int ttl = 480; /* 3840 bytes, minimum 8 bytes per capability */
+-    unsigned int pos = max(start, 0x100U);
++    unsigned int pos = max(start, PCI_CFG_SPACE_SIZE + 0U);
++
++    if ( !pdev->ext_cfg )
++    {
++        ASSERT(!start);
++        return 0;
++    }
+ 
+-    header = pci_conf_read32(sbdf, pos);
++    header = pci_conf_read32(pdev->sbdf, pos);
+ 
+     /*
+      * If we have no capabilities, this is indicated by cap ID,
+      * cap version and next pointer all being 0.
+      */
+     if ( (header == 0) || (header == -1) )
+         return 0;
+     ASSERT(start != pos || PCI_EXT_CAP_ID(header) == cap);
+ 
+     while ( ttl-- > 0 ) {
+         if ( PCI_EXT_CAP_ID(header) == cap && pos != start )
+             return pos;
+         pos = PCI_EXT_CAP_NEXT(header);
+-        if ( pos < 0x100 )
++        if ( pos < PCI_CFG_SPACE_SIZE )
+             break;
+-        header = pci_conf_read32(sbdf, pos);
++        header = pci_conf_read32(pdev->sbdf, pos);
+     }
+     return 0;
+ }
+diff --git a/xen/drivers/pci/physdev.c b/xen/drivers/pci/physdev.c
+index 42db3e6d13..d46501b884 100644
+--- a/xen/drivers/pci/physdev.c
++++ b/xen/drivers/pci/physdev.c
+@@ -1,7 +1,8 @@
+ 
+ #include <xen/guest_access.h>
+ #include <xen/hypercall.h>
+ #include <xen/init.h>
++#include <xen/vpci.h>
+ 
+ #ifndef COMPAT
+ typedef long ret_t;
+@@ -10,77 +11,131 @@ typedef long ret_t;
+ ret_t pci_physdev_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
+     ret_t ret;
+ 
+     switch ( cmd )
+     {
+     case PHYSDEVOP_pci_device_add: {
+         struct physdev_pci_device_add add;
+         struct pci_dev_info pdev_info;
+         nodeid_t node = NUMA_NO_NODE;
+ 
+-        if ( !is_pci_passthrough_enabled() )
++        if ( !is_pci_passthrough_enabled() && !arch_pci_device_physdevop() )
+             return -EOPNOTSUPP;
+ 
+         ret = -EFAULT;
+         if ( copy_from_guest(&add, arg, 1) != 0 )
+             break;
+ 
+         pdev_info.is_extfn = (add.flags & XEN_PCI_DEV_EXTFN);
+         if ( add.flags & XEN_PCI_DEV_VIRTFN )
+         {
+             pdev_info.is_virtfn = true;
+             pdev_info.physfn.bus = add.physfn.bus;
+             pdev_info.physfn.devfn = add.physfn.devfn;
+         }
+         else
+             pdev_info.is_virtfn = false;
+ 
+ #ifdef CONFIG_NUMA
+         if ( add.flags & XEN_PCI_DEV_PXM )
+         {
+             uint32_t pxm;
+             size_t optarr_off = offsetof(struct physdev_pci_device_add, optarr) /
+                                 sizeof(add.optarr[0]);
+ 
+             if ( copy_from_guest_offset(&pxm, arg, optarr_off, 1) )
+                 break;
+ 
+             node = pxm_to_node(pxm);
+         }
+ #endif
+ 
+         ret = pci_add_device(add.seg, add.bus, add.devfn, &pdev_info, node);
+         break;
+     }
+ 
+     case PHYSDEVOP_pci_device_remove: {
+         struct physdev_pci_device dev;
+ 
+-        if ( !is_pci_passthrough_enabled() )
++        if ( !is_pci_passthrough_enabled() && !arch_pci_device_physdevop() )
+             return -EOPNOTSUPP;
+ 
+         ret = -EFAULT;
+         if ( copy_from_guest(&dev, arg, 1) != 0 )
+             break;
+ 
+         ret = pci_remove_device(dev.seg, dev.bus, dev.devfn);
+         break;
+     }
+ 
++    case PHYSDEVOP_pci_device_reset:
++    {
++        struct pci_device_reset dev_reset;
++        struct pci_dev *pdev;
++        pci_sbdf_t sbdf;
++
++        if ( !is_pci_passthrough_enabled() && !arch_pci_device_physdevop() )
++            return -EOPNOTSUPP;
++
++        ret = -EFAULT;
++        if ( copy_from_guest(&dev_reset, arg, 1) != 0 )
++            break;
++
++        ret = -EINVAL;
++        if ( dev_reset.flags & ~PCI_DEVICE_RESET_MASK )
++            break;
++
++        sbdf = PCI_SBDF(dev_reset.dev.seg,
++                        dev_reset.dev.bus,
++                        dev_reset.dev.devfn);
++
++        ret = xsm_resource_setup_pci(XSM_PRIV, sbdf.sbdf);
++        if ( ret )
++            break;
++
++        pcidevs_lock();
++        pdev = pci_get_pdev(NULL, sbdf);
++        if ( !pdev )
++        {
++            pcidevs_unlock();
++            ret = -ENODEV;
++            break;
++        }
++
++        write_lock(&pdev->domain->pci_lock);
++        pcidevs_unlock();
++        switch ( dev_reset.flags & PCI_DEVICE_RESET_MASK )
++        {
++        case PCI_DEVICE_RESET_COLD:
++        case PCI_DEVICE_RESET_WARM:
++        case PCI_DEVICE_RESET_HOT:
++        case PCI_DEVICE_RESET_FLR:
++            ret = vpci_reset_device(pdev);
++            break;
++
++        default:
++            ret = -EINVAL;
++            break;
++        }
++        write_unlock(&pdev->domain->pci_lock);
++
++        break;
++    }
++
+     default:
+         ret = -ENOSYS;
+         break;
+     }
+ 
+     return ret;
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/drivers/vpci/Makefile b/xen/drivers/vpci/Makefile
+index 1a1413b93e..9793a4f9b0 100644
+--- a/xen/drivers/vpci/Makefile
++++ b/xen/drivers/vpci/Makefile
+@@ -1,2 +1,3 @@
+-obj-y += vpci.o header.o
++obj-y += cap.o
++obj-y += vpci.o header.o rebar.o
+ obj-$(CONFIG_HAS_PCI_MSI) += msi.o msix.o
+diff --git a/xen/drivers/vpci/cap.c b/xen/drivers/vpci/cap.c
+new file mode 100644
+index 0000000000..3c3e6ce1d3
+--- /dev/null
++++ b/xen/drivers/vpci/cap.c
+@@ -0,0 +1,421 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Capability handling for guest PCI configuration space.
++ */
++
++#include "private.h"
++
++#include <xen/sched.h>
++
++extern const vpci_capability_t __start_vpci_array[];
++extern const vpci_capability_t __end_vpci_array[];
++#define NUM_VPCI_INIT (__end_vpci_array - __start_vpci_array)
++
++static struct vpci_register *vpci_get_previous_cap_register(
++    const struct vpci *vpci, unsigned int offset)
++{
++    unsigned int next;
++    struct vpci_register *r;
++
++    if ( offset < 0x40 )
++    {
++        ASSERT_UNREACHABLE();
++        return NULL;
++    }
++
++    for ( r = vpci_get_register(vpci, PCI_CAPABILITY_LIST, 1); r;
++          r = next >= 0x40 ? vpci_get_register(vpci,
++                                               next + PCI_CAP_LIST_NEXT, 1)
++                           : NULL )
++    {
++        next = (unsigned int)(uintptr_t)r->private;
++        ASSERT(next == (uintptr_t)r->private);
++        if ( next == offset )
++            break;
++    }
++
++    return r;
++}
++
++static int vpci_capability_hide(const struct pci_dev *pdev, unsigned int cap)
++{
++    const unsigned int offset = pci_find_cap_offset(pdev->sbdf, cap);
++    struct vpci_register *prev_r, *next_r;
++    struct vpci *vpci = pdev->vpci;
++
++    if ( !offset )
++    {
++        ASSERT_UNREACHABLE();
++        return 0;
++    }
++
++    spin_lock(&vpci->lock);
++    prev_r = vpci_get_previous_cap_register(vpci, offset);
++    next_r = vpci_get_register(vpci, offset + PCI_CAP_LIST_NEXT, 1);
++    if ( !prev_r || !next_r )
++    {
++        spin_unlock(&vpci->lock);
++        return -ENODEV;
++    }
++
++    prev_r->private = next_r->private;
++    /*
++     * Not calling vpci_remove_registers() here is to avoid redoing
++     * the register search.
++     */
++    list_del(&next_r->node);
++    spin_unlock(&vpci->lock);
++    xfree(next_r);
++
++    if ( !is_hardware_domain(pdev->domain) )
++        return vpci_remove_registers(vpci, offset + PCI_CAP_LIST_ID, 1);
++
++    return 0;
++}
++
++static struct vpci_register *vpci_get_previous_ext_cap_register(
++    const struct vpci *vpci, unsigned int offset)
++{
++    unsigned int pos = PCI_CFG_SPACE_SIZE;
++    struct vpci_register *r;
++
++    if ( offset <= PCI_CFG_SPACE_SIZE )
++    {
++        ASSERT_UNREACHABLE();
++        return NULL;
++    }
++
++    for ( r = vpci_get_register(vpci, pos, 4); r;
++          r = pos > PCI_CFG_SPACE_SIZE ? vpci_get_register(vpci, pos, 4)
++                                       : NULL )
++    {
++        uint32_t header = (uint32_t)(uintptr_t)r->private;
++
++        ASSERT(header == (uintptr_t)r->private);
++
++        pos = PCI_EXT_CAP_NEXT(header);
++        if ( pos == offset )
++            break;
++    }
++
++    return r;
++}
++
++static int vpci_ext_capability_hide(
++    const struct pci_dev *pdev, unsigned int cap)
++{
++    const unsigned int offset = pci_find_ext_capability(pdev, cap);
++    struct vpci_register *r, *prev_r;
++    struct vpci *vpci = pdev->vpci;
++    uint32_t header, pre_header;
++
++    if ( offset < PCI_CFG_SPACE_SIZE )
++    {
++        ASSERT_UNREACHABLE();
++        return 0;
++    }
++
++    spin_lock(&vpci->lock);
++    r = vpci_get_register(vpci, offset, 4);
++    if ( !r )
++    {
++        spin_unlock(&vpci->lock);
++        return -ENODEV;
++    }
++
++    header = (uint32_t)(uintptr_t)r->private;
++    if ( offset == PCI_CFG_SPACE_SIZE )
++    {
++        if ( PCI_EXT_CAP_NEXT(header) <= PCI_CFG_SPACE_SIZE )
++            r->private = (void *)0;
++        else
++            /*
++             * The first extended capability (0x100) can not be removed from
++             * the linked list, so instead mask its capability ID to return 0
++             * hopefully forcing OSes to skip it.
++             */
++            r->private = (void *)(uintptr_t)(header & ~PCI_EXT_CAP_ID(header));
++
++        spin_unlock(&vpci->lock);
++        return 0;
++    }
++
++    prev_r = vpci_get_previous_ext_cap_register(vpci, offset);
++    if ( !prev_r )
++    {
++        spin_unlock(&vpci->lock);
++        return -ENODEV;
++    }
++
++    pre_header = (uint32_t)(uintptr_t)prev_r->private;
++    pre_header &= ~PCI_EXT_CAP_NEXT_MASK;
++    pre_header |= header & PCI_EXT_CAP_NEXT_MASK;
++    prev_r->private = (void *)(uintptr_t)pre_header;
++
++    list_del(&r->node);
++    spin_unlock(&vpci->lock);
++    xfree(r);
++
++    return 0;
++}
++
++static int vpci_init_capability_list(struct pci_dev *pdev)
++{
++    int rc;
++    bool mask_cap_list = false;
++    bool is_hwdom = is_hardware_domain(pdev->domain);
++
++    if ( pci_conf_read16(pdev->sbdf, PCI_STATUS) & PCI_STATUS_CAP_LIST )
++    {
++        /* Only expose capabilities to the guest that vPCI can handle. */
++        unsigned int next, ttl = 48;
++        static const unsigned int supported_caps[] = {
++            PCI_CAP_ID_MSI,
++            PCI_CAP_ID_MSIX,
++        };
++        /*
++         * For dom0, we should expose all capabilities instead of a fixed
++         * capabilities array, so setting n to 0 here is to get the next
++         * capability position directly in pci_find_next_cap_ttl.
++         */
++        const unsigned int n = is_hwdom ? 0 : ARRAY_SIZE(supported_caps);
++
++        next = pci_find_next_cap_ttl(pdev->sbdf, PCI_CAPABILITY_LIST,
++                                     supported_caps, n, &ttl);
++
++        rc = vpci_add_register(pdev->vpci, vpci_read_val,
++                               is_hwdom ? vpci_hw_write8 : NULL,
++                               PCI_CAPABILITY_LIST, 1,
++                               (void *)(uintptr_t)next);
++        if ( rc )
++            return rc;
++
++        next &= ~3;
++
++        if ( !next && !is_hwdom )
++            /*
++             * If we don't have any supported capabilities to expose to the
++             * guest, mask the PCI_STATUS_CAP_LIST bit in the status
++             * register.
++             */
++            mask_cap_list = true;
++
++        while ( next && ttl )
++        {
++            unsigned int pos = next;
++
++            next = pci_find_next_cap_ttl(pdev->sbdf,
++                                         pos + PCI_CAP_LIST_NEXT,
++                                         supported_caps, n, &ttl);
++
++            if ( !is_hwdom )
++            {
++                rc = vpci_add_register(pdev->vpci, vpci_hw_read8, NULL,
++                                       pos + PCI_CAP_LIST_ID, 1, NULL);
++                if ( rc )
++                    return rc;
++            }
++
++            rc = vpci_add_register(pdev->vpci, vpci_read_val,
++                                   is_hwdom ? vpci_hw_write8 : NULL,
++                                   pos + PCI_CAP_LIST_NEXT, 1,
++                                   (void *)(uintptr_t)next);
++            if ( rc )
++                return rc;
++
++            next &= ~3;
++        }
++    }
++
++    /* Return early for the hw domain, no masking of PCI_STATUS. */
++    if ( is_hwdom )
++        return 0;
++
++    /* Utilize rsvdp_mask to hide PCI_STATUS_CAP_LIST from the guest. */
++    return vpci_add_register_mask(pdev->vpci, vpci_hw_read16, vpci_hw_write16,
++                                  PCI_STATUS, 2, NULL,
++                                  PCI_STATUS_RO_MASK &
++                                    ~(mask_cap_list ? PCI_STATUS_CAP_LIST : 0),
++                                  PCI_STATUS_RW1C_MASK,
++                                  mask_cap_list ? PCI_STATUS_CAP_LIST : 0,
++                                  PCI_STATUS_RSVDZ_MASK);
++}
++
++static int vpci_init_ext_capability_list(const struct pci_dev *pdev)
++{
++    unsigned int pos = PCI_CFG_SPACE_SIZE;
++
++    if ( !pdev->ext_cfg )
++        return 0;
++
++    if ( !is_hardware_domain(pdev->domain) )
++        /* Extended capabilities read as zero, write ignore for DomU */
++        return vpci_add_register(pdev->vpci, vpci_read_val, NULL,
++                                 pos, 4, (void *)0);
++
++    do
++    {
++        uint32_t header = pci_conf_read32(pdev->sbdf, pos);
++        int rc;
++
++        if ( header == 0xffffffffU )
++        {
++            printk(XENLOG_WARNING
++                   "%pd %pp: broken extended cap list, offset %#x\n",
++                   pdev->domain, &pdev->sbdf, pos);
++            return 0;
++        }
++
++        rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL,
++                               pos, 4, (void *)(uintptr_t)header);
++        if ( rc == -EEXIST )
++        {
++            printk(XENLOG_WARNING
++                   "%pd %pp: overlap in extended cap list, offset %#x\n",
++                   pdev->domain, &pdev->sbdf, pos);
++            return 0;
++        }
++
++        if ( rc )
++            return rc;
++
++        pos = PCI_EXT_CAP_NEXT(header);
++    } while ( pos >= PCI_CFG_SPACE_SIZE );
++
++    return 0;
++}
++
++int vpci_init_capabilities(struct pci_dev *pdev, bool ext_only)
++{
++    int rc, accum_rc = 0;
++
++    if ( !ext_only )
++    {
++        rc = vpci_init_capability_list(pdev);
++        if ( rc )
++            return rc;
++    }
++
++    rc = vpci_init_ext_capability_list(pdev);
++    if ( rc )
++        return rc;
++
++    for ( unsigned int i = 0; i < NUM_VPCI_INIT; i++ )
++    {
++        const vpci_capability_t *capability = &__start_vpci_array[i];
++        const unsigned int cap = capability->id;
++        const bool is_ext = capability->is_ext;
++        unsigned int pos = 0;
++
++        if ( !is_ext )
++            pos = !ext_only ? pci_find_cap_offset(pdev->sbdf, cap) : 0;
++        else if ( is_hardware_domain(pdev->domain) )
++            pos = pci_find_ext_capability(pdev, cap);
++
++        if ( !pos )
++            continue;
++
++        rc = capability->init(pdev);
++        if ( rc )
++        {
++            const char *type = is_ext ? "extended" : "legacy";
++
++            printk(XENLOG_WARNING
++                   "%pd %pp: init %s cap %u fail rc=%d, mask it\n",
++                   pdev->domain, &pdev->sbdf, type, cap, rc);
++
++            if ( capability->cleanup )
++            {
++                rc = capability->cleanup(pdev, true);
++                if ( rc )
++                {
++                    printk(XENLOG_ERR "%pd %pp: clean %s cap %u fail rc=%d\n",
++                           pdev->domain, &pdev->sbdf, type, cap, rc);
++                    if ( !is_hardware_domain(pdev->domain) )
++                        return rc;
++                }
++            }
++
++            if ( !is_ext )
++                rc = vpci_capability_hide(pdev, cap);
++            else
++                rc = vpci_ext_capability_hide(pdev, cap);
++            if ( rc )
++            {
++                printk(XENLOG_ERR "%pd %pp: hide %s cap %u fail rc=%d\n",
++                       pdev->domain, &pdev->sbdf, type, cap, rc);
++
++                /* Best effort for the re-init case. */
++                if ( !ext_only )
++                    return rc;
++
++                if ( !accum_rc )
++                    accum_rc = rc;
++            }
++        }
++    }
++
++    return accum_rc;
++}
++
++void vpci_cleanup_capabilities(struct pci_dev *pdev, bool ext_only)
++{
++    for ( unsigned int i = 0; i < NUM_VPCI_INIT; i++ )
++    {
++        const vpci_capability_t *capability = &__start_vpci_array[i];
++        const unsigned int cap = capability->id;
++
++        if ( !capability->cleanup )
++            continue;
++
++        /*
++         * Cannot call pci_find_ext_capability() here, as extended config space
++         * may (no longer) be accessible.  As a result, extended capability
++         * ->cleanup() handlers need to cope with being called despite ->init()
++         * never having been called.  Which in turn allows calling them even
++         * for DomU-s, no matter that vpci_init_capabilities() excludes them
++         * there for now.
++         */
++        if ( capability->is_ext
++             || (!ext_only && pci_find_cap_offset(pdev->sbdf, cap)) )
++        {
++            int rc = capability->cleanup(pdev, false);
++
++            if ( rc )
++                printk(XENLOG_ERR "%pd %pp: clean %s cap %u fail rc=%d\n",
++                       pdev->domain, &pdev->sbdf,
++                       capability->is_ext ? "extended" : "legacy", cap, rc);
++        }
++    }
++}
++
++int vpci_reinit_ext_capabilities(struct pci_dev *pdev)
++{
++    if ( !pdev->vpci )
++        return 0;
++
++    /*
++     * FIXME: DomU support is missing.  For already running domains we may
++     * need to pause them around the entire re-evaluation of extended config
++     * space accessibility.
++     */
++    ASSERT(pdev->domain == hardware_domain);
++
++    if ( vpci_remove_registers(pdev->vpci, PCI_CFG_SPACE_SIZE,
++                               PCI_CFG_SPACE_EXP_SIZE - PCI_CFG_SPACE_SIZE) )
++        ASSERT_UNREACHABLE();
++
++    vpci_cleanup_capabilities(pdev, true);
++
++    return vpci_init_capabilities(pdev, true);
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/drivers/vpci/header.c b/xen/drivers/vpci/header.c
+index 1f0ab9d177..d1c92cf77f 100644
+--- a/xen/drivers/vpci/header.c
++++ b/xen/drivers/vpci/header.c
+@@ -1,33 +1,34 @@
+ /*
+  * Generic functionality for handling accesses to the PCI header from the
+  * configuration space.
+  *
+  * Copyright (C) 2017 Citrix Systems R&D
+  *
+  * This program is free software; you can redistribute it and/or
+  * modify it under the terms and conditions of the GNU General Public
+  * License, version 2, as published by the Free Software Foundation.
+  *
+  * This program is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * General Public License for more details.
+  *
+  * You should have received a copy of the GNU General Public
+  * License along with this program; If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "private.h"
++
+ #include <xen/iocap.h>
+ #include <xen/lib.h>
+ #include <xen/sched.h>
+ #include <xen/softirq.h>
+-#include <xen/vpci.h>
+ 
+ #include <xsm/xsm.h>
+ 
+ #include <asm/event.h>
+ #include <asm/p2m.h>
+ 
+ #define MAPPABLE_BAR(x)                                                 \
+     ((x)->type == VPCI_BAR_MEM32 || (x)->type == VPCI_BAR_MEM64_LO ||   \
+      (x)->type == VPCI_BAR_ROM)
+@@ -113,136 +114,136 @@ static int cf_check map_range(
+ /*
+  * The rom_only parameter is used to signal the map/unmap helpers that the ROM
+  * BAR's enable bit has changed with the memory decoding bit already enabled.
+  * If rom_only is not set then it's the memory decoding bit that changed.
+  */
+ static void modify_decoding(const struct pci_dev *pdev, uint16_t cmd,
+                             bool rom_only)
+ {
+     struct vpci_header *header = &pdev->vpci->header;
+     bool map = cmd & PCI_COMMAND_MEMORY;
+     unsigned int i;
+ 
+-    /*
+-     * Make sure there are no mappings in the MSIX MMIO areas, so that accesses
+-     * can be trapped (and emulated) by Xen when the memory decoding bit is
+-     * enabled.
+-     *
+-     * FIXME: punching holes after the p2m has been set up might be racy for
+-     * DomU usage, needs to be revisited.
+-     */
+-#ifdef CONFIG_HAS_PCI_MSI
+-    if ( map && !rom_only && vpci_make_msix_hole(pdev) )
+-        return;
+-#endif
+-
+     for ( i = 0; i < ARRAY_SIZE(header->bars); i++ )
+     {
+         struct vpci_bar *bar = &header->bars[i];
+ 
+         if ( !MAPPABLE_BAR(bar) )
+             continue;
+ 
+         if ( rom_only && bar->type == VPCI_BAR_ROM )
+         {
+             unsigned int rom_pos = (i == PCI_HEADER_NORMAL_NR_BARS)
+                                    ? PCI_ROM_ADDRESS : PCI_ROM_ADDRESS1;
+             uint32_t val = bar->addr |
+                            (map ? PCI_ROM_ADDRESS_ENABLE : 0);
+ 
+             if ( pci_check_bar(pdev, _mfn(PFN_DOWN(bar->addr)),
+                                _mfn(PFN_DOWN(bar->addr + bar->size - 1))) )
+                 bar->enabled = map;
+             header->rom_enabled = map;
+             pci_conf_write32(pdev->sbdf, rom_pos, val);
+             return;
+         }
+ 
+         if ( !rom_only &&
+              (bar->type != VPCI_BAR_ROM || header->rom_enabled) &&
+              pci_check_bar(pdev, _mfn(PFN_DOWN(bar->addr)),
+                            _mfn(PFN_DOWN(bar->addr + bar->size - 1))) )
+             bar->enabled = map;
+     }
+ 
++    /*
++     * Make sure there are no mappings in the MSIX MMIO areas, so that accesses
++     * can be trapped (and emulated) by Xen when the memory decoding bit is
++     * enabled.
++     *
++     * FIXME: punching holes after the p2m has been set up might be racy for
++     * DomU usage, needs to be revisited.
++     */
++#ifdef CONFIG_HAS_PCI_MSI
++    if ( map && !rom_only && vpci_make_msix_hole(pdev) )
++        return;
++#endif
++
+     if ( !rom_only )
+     {
+         pci_conf_write16(pdev->sbdf, PCI_COMMAND, cmd);
+         header->bars_mapped = map;
+     }
+     else
+         ASSERT_UNREACHABLE();
+ }
+ 
+ bool vpci_process_pending(struct vcpu *v)
+ {
+-    struct pci_dev *pdev = v->vpci.pdev;
++    const struct pci_dev *pdev = v->vpci.pdev;
+     struct vpci_header *header = NULL;
+     unsigned int i;
+ 
+     if ( !pdev )
+         return false;
+ 
+     read_lock(&v->domain->pci_lock);
+ 
+     if ( !pdev->vpci || (v->domain != pdev->domain) )
+     {
+         v->vpci.pdev = NULL;
+         read_unlock(&v->domain->pci_lock);
+         return false;
+     }
+ 
+     header = &pdev->vpci->header;
+     for ( i = 0; i < ARRAY_SIZE(header->bars); i++ )
+     {
+         struct vpci_bar *bar = &header->bars[i];
+         struct map_data data = {
+             .d = v->domain,
+             .map = v->vpci.cmd & PCI_COMMAND_MEMORY,
+             .bar = bar,
+         };
+         int rc;
+ 
+         if ( rangeset_is_empty(bar->mem) )
+             continue;
+ 
+         rc = rangeset_consume_ranges(bar->mem, map_range, &data);
+ 
+         if ( rc == -ERESTART )
+         {
+             read_unlock(&v->domain->pci_lock);
+             return true;
+         }
+ 
+         if ( rc )
+         {
+             spin_lock(&pdev->vpci->lock);
+             /* Disable memory decoding unconditionally on failure. */
+             modify_decoding(pdev, v->vpci.cmd & ~PCI_COMMAND_MEMORY,
+                             false);
+             spin_unlock(&pdev->vpci->lock);
+ 
+             /* Clean all the rangesets */
+             for ( i = 0; i < ARRAY_SIZE(header->bars); i++ )
+                 if ( !rangeset_is_empty(header->bars[i].mem) )
+                      rangeset_purge(header->bars[i].mem);
+ 
+             v->vpci.pdev = NULL;
+ 
+             read_unlock(&v->domain->pci_lock);
+ 
+             if ( !is_hardware_domain(v->domain) )
+                 domain_crash(v->domain);
+ 
+             return false;
+         }
+     }
+     v->vpci.pdev = NULL;
+ 
+     spin_lock(&pdev->vpci->lock);
+     modify_decoding(pdev, v->vpci.cmd, v->vpci.rom_only);
+     spin_unlock(&pdev->vpci->lock);
+ 
+     read_unlock(&v->domain->pci_lock);
+ 
+     return false;
+ }
+@@ -283,24 +284,23 @@ static int __init apply_map(struct domain *d, const struct pci_dev *pdev,
+     return rc;
+ }
+ 
+-static void defer_map(struct domain *d, struct pci_dev *pdev,
+-                      uint16_t cmd, bool rom_only)
++static void defer_map(const struct pci_dev *pdev, uint16_t cmd, bool rom_only)
+ {
+     struct vcpu *curr = current;
+ 
+     /*
+      * FIXME: when deferring the {un}map the state of the device should not
+      * be trusted. For example the enable bit is toggled after the device
+      * is mapped. This can lead to parallel mapping operations being
+      * started for the same device if the domain is not well-behaved.
+      */
+     curr->vpci.pdev = pdev;
+     curr->vpci.cmd = cmd;
+     curr->vpci.rom_only = rom_only;
+     /*
+      * Raise a scheduler softirq in order to prevent the guest from resuming
+      * execution with pending mapping operations, to trigger the invocation
+      * of vpci_process_pending().
+      */
+     raise_softirq(SCHEDULE_SOFTIRQ);
+ }
+@@ -308,222 +308,212 @@ static void defer_map(struct domain *d, struct pci_dev *pdev,
+ static int modify_bars(const struct pci_dev *pdev, uint16_t cmd, bool rom_only)
+ {
+     struct vpci_header *header = &pdev->vpci->header;
+-    struct pci_dev *tmp, *dev = NULL;
++    struct pci_dev *tmp;
+     const struct domain *d;
+     const struct vpci_msix *msix = pdev->vpci->msix;
+     unsigned int i, j;
+     int rc;
+ 
+     ASSERT(rw_is_write_locked(&pdev->domain->pci_lock));
+ 
+     /*
+      * Create a rangeset per BAR that represents the current device memory
+      * region and compare it against all the currently active BAR memory
+      * regions. If an overlap is found, subtract it from the region to be
+      * mapped/unmapped.
+      *
+      * First fill the rangesets with the BAR of this device or with the ROM
+      * BAR only, depending on whether the guest is toggling the memory decode
+      * bit of the command register, or the enable bit of the ROM BAR register.
+      *
+      * For non-hardware domain we use guest physical addresses.
+      */
+     for ( i = 0; i < ARRAY_SIZE(header->bars); i++ )
+     {
+         struct vpci_bar *bar = &header->bars[i];
+         unsigned long start = PFN_DOWN(bar->addr);
+         unsigned long end = PFN_DOWN(bar->addr + bar->size - 1);
+         unsigned long start_guest = PFN_DOWN(bar->guest_addr);
+         unsigned long end_guest = PFN_DOWN(bar->guest_addr + bar->size - 1);
+ 
+         if ( !bar->mem )
+             continue;
+ 
+         if ( !MAPPABLE_BAR(bar) ||
+              (rom_only ? bar->type != VPCI_BAR_ROM
+                        : (bar->type == VPCI_BAR_ROM && !header->rom_enabled)) ||
+              /* Skip BARs already in the requested state. */
+              bar->enabled == !!(cmd & PCI_COMMAND_MEMORY) )
+             continue;
+ 
+         if ( !pci_check_bar(pdev, _mfn(start), _mfn(end)) )
+         {
+             printk(XENLOG_G_WARNING
+                    "%pp: not mapping BAR [%lx, %lx] invalid position\n",
+                    &pdev->sbdf, start, end);
+             continue;
+         }
+ 
+         ASSERT(rangeset_is_empty(bar->mem));
+ 
+         /*
+          * Make sure that the guest set address has the same page offset
+          * as the physical address on the host or otherwise things won't work as
+          * expected.
+          */
+         if ( PAGE_OFFSET(bar->guest_addr) != PAGE_OFFSET(bar->addr) )
+         {
+             gprintk(XENLOG_G_WARNING,
+                     "%pp: can't map BAR%u - offset mismatch: %#lx vs %#lx\n",
+                     &pdev->sbdf, i, bar->guest_addr, bar->addr);
+             return -EINVAL;
+         }
+ 
+         rc = rangeset_add_range(bar->mem, start_guest, end_guest);
+         if ( rc )
+         {
+             printk(XENLOG_G_WARNING "Failed to add [%lx, %lx]: %d\n",
+                    start_guest, end_guest, rc);
+             return rc;
+         }
+ 
+         /* Check for overlap with the already setup BAR ranges. */
+         for ( j = 0; j < i; j++ )
+         {
+             struct vpci_bar *prev_bar = &header->bars[j];
+ 
+             if ( rangeset_is_empty(prev_bar->mem) )
+                 continue;
+ 
+             rc = rangeset_remove_range(prev_bar->mem, start_guest, end_guest);
+             if ( rc )
+             {
+                 gprintk(XENLOG_WARNING,
+                        "%pp: failed to remove overlapping range [%lx, %lx]: %d\n",
+                         &pdev->sbdf, start_guest, end_guest, rc);
+                 return rc;
+             }
+         }
+ 
+         rc = pci_sanitize_bar_memory(bar->mem);
+         if ( rc )
+         {
+             gprintk(XENLOG_WARNING,
+                     "%pp: failed to sanitize BAR#%u memory: %d\n",
+                     &pdev->sbdf, i, rc);
+             return rc;
+         }
+     }
+ 
+     /* Remove any MSIX regions if present. */
+     for ( i = 0; msix && i < ARRAY_SIZE(msix->tables); i++ )
+     {
+         unsigned long start = PFN_DOWN(vmsix_table_addr(pdev->vpci, i));
+         unsigned long end = PFN_DOWN(vmsix_table_addr(pdev->vpci, i) +
+                                      vmsix_table_size(pdev->vpci, i) - 1);
+ 
+         for ( j = 0; j < ARRAY_SIZE(header->bars); j++ )
+         {
+             const struct vpci_bar *bar = &header->bars[j];
+ 
+             if ( rangeset_is_empty(bar->mem) )
+                 continue;
+ 
+             rc = rangeset_remove_range(bar->mem, start, end);
+             if ( rc )
+             {
+                 gprintk(XENLOG_WARNING,
+                        "%pp: failed to remove MSIX table [%lx, %lx]: %d\n",
+                         &pdev->sbdf, start, end, rc);
+                 return rc;
+             }
+         }
+     }
+ 
+     /*
+      * Check for overlaps with other BARs. Note that only BARs that are
+      * currently mapped (enabled) are checked for overlaps. Note also that
+      * for hwdom we also need to include hidden, i.e. DomXEN's, devices.
+      */
+     for ( d = pdev->domain != dom_xen ? pdev->domain : hardware_domain; ; )
+     {
+         for_each_pdev ( d, tmp )
+         {
+             if ( !tmp->vpci )
+                 /*
+                  * For the hardware domain it's possible to have devices
+                  * assigned to it that are not handled by vPCI, either because
+                  * those are read-only devices, or because vPCI setup has
+                  * failed.
+                  */
+                 continue;
+ 
+-            if ( tmp == pdev )
+-            {
++            if ( tmp == pdev && !rom_only )
+                 /*
+-                 * Need to store the device so it's not constified and defer_map
+-                 * can modify it in case of error.
++                 * If memory decoding is toggled avoid checking against the
++                 * same device, or else all regions will be removed from the
++                 * memory map in the unmap case.
+                  */
+-                dev = tmp;
+-                if ( !rom_only )
+-                    /*
+-                     * If memory decoding is toggled avoid checking against the
+-                     * same device, or else all regions will be removed from the
+-                     * memory map in the unmap case.
+-                     */
+-                    continue;
+-            }
++                continue;
+ 
+             for ( i = 0; i < ARRAY_SIZE(tmp->vpci->header.bars); i++ )
+             {
+                 const struct vpci_bar *remote_bar = &tmp->vpci->header.bars[i];
+                 unsigned long start = PFN_DOWN(remote_bar->guest_addr);
+                 unsigned long end = PFN_DOWN(remote_bar->guest_addr +
+                                              remote_bar->size - 1);
+ 
+                 if ( !remote_bar->enabled )
+                     continue;
+ 
+                 for ( j = 0; j < ARRAY_SIZE(header->bars); j++)
+                 {
+                     const struct vpci_bar *bar = &header->bars[j];
+ 
+                     if ( !rangeset_overlaps_range(bar->mem, start, end) ||
+                          /*
+                           * If only the ROM enable bit is toggled check against
+                           * other BARs in the same device for overlaps, but not
+                           * against the same ROM BAR.
+                           */
+                          (rom_only &&
+                           tmp == pdev &&
+                           bar->type == VPCI_BAR_ROM) )
+                         continue;
+ 
+                     rc = rangeset_remove_range(bar->mem, start, end);
+                     if ( rc )
+                     {
+                         gprintk(XENLOG_WARNING,
+                                 "%pp: failed to remove [%lx, %lx]: %d\n",
+                                 &pdev->sbdf, start, end, rc);
+                         return rc;
+                     }
+                 }
+             }
+         }
+ 
+         if ( !is_hardware_domain(d) )
+             break;
+ 
+         d = dom_xen;
+     }
+ 
+-    ASSERT(dev);
+-
+     if ( system_state < SYS_STATE_active )
+     {
+         /*
+          * Mappings might be created when building Dom0 if the memory decoding
+          * bit of PCI devices is enabled. In that case it's not possible to
+          * defer the operation, so call apply_map in order to create the
+          * mappings right away. Note that at build time this function will only
+          * be called iff the memory decoding bit is enabled, thus the operation
+          * will always be to establish mappings and process all the BARs.
+          */
+         ASSERT((cmd & PCI_COMMAND_MEMORY) && !rom_only);
+         return apply_map(pdev->domain, pdev, cmd);
+     }
+ 
+-    defer_map(dev->domain, dev, cmd, rom_only);
++    defer_map(pdev, cmd, rom_only);
+ 
+     return 0;
+ }
+@@ -754,276 +744,201 @@ static int bar_add_rangeset(const struct pci_dev *pdev, struct vpci_bar *bar,
+     return !bar->mem ? -ENOMEM : 0;
+ }
+ 
+-static int cf_check init_header(struct pci_dev *pdev)
++int vpci_init_header(struct pci_dev *pdev)
+ {
+     uint16_t cmd;
+     uint64_t addr, size;
+     unsigned int i, num_bars, rom_reg;
+     struct vpci_header *header = &pdev->vpci->header;
+     struct vpci_bar *bars = header->bars;
+     int rc;
+-    bool mask_cap_list = false;
+     bool is_hwdom = is_hardware_domain(pdev->domain);
+ 
+     ASSERT(rw_is_write_locked(&pdev->domain->pci_lock));
+ 
+     switch ( pci_conf_read8(pdev->sbdf, PCI_HEADER_TYPE) & 0x7f )
+     {
+     case PCI_HEADER_TYPE_NORMAL:
+         num_bars = PCI_HEADER_NORMAL_NR_BARS;
+         rom_reg = PCI_ROM_ADDRESS;
+         break;
+ 
+     case PCI_HEADER_TYPE_BRIDGE:
+         num_bars = PCI_HEADER_BRIDGE_NR_BARS;
+         rom_reg = PCI_ROM_ADDRESS1;
+         break;
+ 
+     default:
+         return -EOPNOTSUPP;
+     }
+ 
+     /*
+      * Setup a handler for the command register.
+      *
+      * TODO: If support for emulated bits is added, re-visit how to handle
+      * PCI_COMMAND_PARITY, PCI_COMMAND_SERR, and PCI_COMMAND_FAST_BACK.
+      */
+     rc = vpci_add_register_mask(pdev->vpci,
+                                 is_hwdom ? vpci_hw_read16 : guest_cmd_read,
+                                 cmd_write, PCI_COMMAND, 2, header, 0, 0,
+                                 is_hwdom ? 0
+                                          : PCI_COMMAND_RSVDP_MASK |
+                                            PCI_COMMAND_IO |
+                                            PCI_COMMAND_PARITY |
+                                            PCI_COMMAND_WAIT |
+                                            PCI_COMMAND_SERR |
+                                            PCI_COMMAND_FAST_BACK,
+                                 0);
+     if ( rc )
+         return rc;
+ 
+-    if ( !is_hwdom )
+-    {
+-        if ( pci_conf_read16(pdev->sbdf, PCI_STATUS) & PCI_STATUS_CAP_LIST )
+-        {
+-            /* Only expose capabilities to the guest that vPCI can handle. */
+-            unsigned int next, ttl = 48;
+-            static const unsigned int supported_caps[] = {
+-                PCI_CAP_ID_MSI,
+-                PCI_CAP_ID_MSIX,
+-            };
+-
+-            next = pci_find_next_cap_ttl(pdev->sbdf, PCI_CAPABILITY_LIST,
+-                                         supported_caps,
+-                                         ARRAY_SIZE(supported_caps), &ttl);
+-
+-            rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL,
+-                                   PCI_CAPABILITY_LIST, 1,
+-                                   (void *)(uintptr_t)next);
+-            if ( rc )
+-                return rc;
+-
+-            next &= ~3;
+-
+-            if ( !next )
+-                /*
+-                 * If we don't have any supported capabilities to expose to the
+-                 * guest, mask the PCI_STATUS_CAP_LIST bit in the status
+-                 * register.
+-                 */
+-                mask_cap_list = true;
+-
+-            while ( next && ttl )
+-            {
+-                unsigned int pos = next;
+-
+-                next = pci_find_next_cap_ttl(pdev->sbdf,
+-                                             pos + PCI_CAP_LIST_NEXT,
+-                                             supported_caps,
+-                                             ARRAY_SIZE(supported_caps), &ttl);
+-
+-                rc = vpci_add_register(pdev->vpci, vpci_hw_read8, NULL,
+-                                       pos + PCI_CAP_LIST_ID, 1, NULL);
+-                if ( rc )
+-                    return rc;
+-
+-                rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL,
+-                                       pos + PCI_CAP_LIST_NEXT, 1,
+-                                       (void *)(uintptr_t)next);
+-                if ( rc )
+-                    return rc;
+-
+-                next &= ~3;
+-            }
+-        }
+-
+-        /* Extended capabilities read as zero, write ignore */
+-        rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL, 0x100, 4,
+-                               (void *)0);
+-        if ( rc )
+-            return rc;
+-    }
+-
+-    /* Utilize rsvdp_mask to hide PCI_STATUS_CAP_LIST from the guest. */
+-    rc = vpci_add_register_mask(pdev->vpci, vpci_hw_read16, vpci_hw_write16,
+-                                PCI_STATUS, 2, NULL,
+-                                PCI_STATUS_RO_MASK &
+-                                    ~(mask_cap_list ? PCI_STATUS_CAP_LIST : 0),
+-                                PCI_STATUS_RW1C_MASK,
+-                                mask_cap_list ? PCI_STATUS_CAP_LIST : 0,
+-                                PCI_STATUS_RSVDZ_MASK);
+-    if ( rc )
+-        return rc;
+-
+     if ( pdev->ignore_bars )
+         return 0;
+ 
+     cmd = pci_conf_read16(pdev->sbdf, PCI_COMMAND);
+ 
+     /*
+      * For DomUs, clear PCI_COMMAND_{MASTER,MEMORY,IO} and other
+      * DomU-controllable bits in PCI_COMMAND. Devices assigned to DomUs will
+      * start with memory decoding disabled, and modify_bars() will not be called
+      * at the end of this function.
+      */
+     if ( !is_hwdom )
+         cmd &= ~(PCI_COMMAND_VGA_PALETTE | PCI_COMMAND_INVALIDATE |
+                  PCI_COMMAND_SPECIAL | PCI_COMMAND_MASTER | PCI_COMMAND_MEMORY |
+                  PCI_COMMAND_IO);
+ 
+     header->guest_cmd = cmd;
+ 
+     /* Disable memory decoding before sizing. */
+     if ( !is_hwdom || (cmd & PCI_COMMAND_MEMORY) )
+         pci_conf_write16(pdev->sbdf, PCI_COMMAND, cmd & ~PCI_COMMAND_MEMORY);
+ 
+     for ( i = 0; i < num_bars; i++ )
+     {
+         uint8_t reg = PCI_BASE_ADDRESS_0 + i * 4;
+         uint32_t val;
+ 
+         if ( i && bars[i - 1].type == VPCI_BAR_MEM64_LO )
+         {
+             bars[i].type = VPCI_BAR_MEM64_HI;
+             rc = vpci_add_register(pdev->vpci,
+                                    is_hwdom ? vpci_hw_read32
+                                             : guest_mem_bar_read,
+                                    is_hwdom ? bar_write : guest_mem_bar_write,
+                                    reg, 4, &bars[i]);
+             if ( rc )
+                 goto fail;
+ 
+             continue;
+         }
+ 
+         val = pci_conf_read32(pdev->sbdf, reg);
+         if ( (val & PCI_BASE_ADDRESS_SPACE) == PCI_BASE_ADDRESS_SPACE_IO )
+         {
+             bars[i].type = VPCI_BAR_IO;
+             if ( !IS_ENABLED(CONFIG_X86) && !is_hwdom )
+             {
+                 rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL,
+                                        reg, 4, (void *)0);
+                 if ( rc )
+                     goto fail;
+             }
+ 
+             continue;
+         }
+         if ( (val & PCI_BASE_ADDRESS_MEM_TYPE_MASK) ==
+              PCI_BASE_ADDRESS_MEM_TYPE_64 )
+             bars[i].type = VPCI_BAR_MEM64_LO;
+         else
+             bars[i].type = VPCI_BAR_MEM32;
+ 
+         rc = bar_add_rangeset(pdev, &bars[i], i);
+         if ( rc )
+             goto fail;
+ 
+         rc = pci_size_mem_bar(pdev->sbdf, reg, &addr, &size,
+                               (i == num_bars - 1) ? PCI_BAR_LAST : 0);
+         if ( rc < 0 )
+             goto fail;
+ 
+         if ( size == 0 )
+         {
+             bars[i].type = VPCI_BAR_EMPTY;
+ 
+             if ( !is_hwdom )
+             {
+                 rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL,
+                                        reg, 4, (void *)0);
+                 if ( rc )
+                     goto fail;
+             }
+ 
+             continue;
+         }
+ 
+         bars[i].addr = addr;
+         bars[i].guest_addr = addr;
+         bars[i].size = size;
+         bars[i].prefetchable = val & PCI_BASE_ADDRESS_MEM_PREFETCH;
+ 
+         rc = vpci_add_register(pdev->vpci,
+                                is_hwdom ? vpci_hw_read32 : guest_mem_bar_read,
+                                is_hwdom ? bar_write : guest_mem_bar_write,
+                                reg, 4, &bars[i]);
+         if ( rc )
+             goto fail;
+     }
+ 
+     /* Check expansion ROM. */
+     rc = is_hwdom ? pci_size_mem_bar(pdev->sbdf, rom_reg, &addr, &size,
+                                      PCI_BAR_ROM)
+                   : 0;
+     if ( rc > 0 && size )
+     {
+         struct vpci_bar *rom = &header->bars[num_bars];
+ 
+         rom->type = VPCI_BAR_ROM;
+         rom->size = size;
+         rom->addr = addr;
+         rom->guest_addr = addr;
+         header->rom_enabled = pci_conf_read32(pdev->sbdf, rom_reg) &
+                               PCI_ROM_ADDRESS_ENABLE;
+ 
+         rc = vpci_add_register(pdev->vpci, vpci_hw_read32, rom_write, rom_reg,
+                                4, rom);
+         if ( rc )
+             rom->type = VPCI_BAR_EMPTY;
+         else
+         {
+             rc = bar_add_rangeset(pdev, rom, num_bars);
+             if ( rc )
+                 goto fail;
+         }
+     }
+     else if ( !is_hwdom )
+     {
+         /* TODO: Check expansion ROM, we do not handle ROM for guests for now */
+         header->bars[num_bars].type = VPCI_BAR_EMPTY;
+         rc = vpci_add_register(pdev->vpci, vpci_read_val, NULL,
+                                rom_reg, 4, (void *)0);
+         if ( rc )
+             goto fail;
+     }
+ 
+     return (cmd & PCI_COMMAND_MEMORY) ? modify_bars(pdev, cmd, false) : 0;
+ 
+  fail:
+     pci_conf_write16(pdev->sbdf, PCI_COMMAND, cmd);
+     return rc;
+ }
+-REGISTER_VPCI_INIT(init_header, VPCI_PRIORITY_HIGH);
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/drivers/vpci/msi.c b/xen/drivers/vpci/msi.c
+index dd6620ec56..f736054b2b 100644
+--- a/xen/drivers/vpci/msi.c
++++ b/xen/drivers/vpci/msi.c
+@@ -1,24 +1,25 @@
+ /*
+  * Handlers for accesses to the MSI capability structure.
+  *
+  * Copyright (C) 2017 Citrix Systems R&D
+  *
+  * This program is free software; you can redistribute it and/or
+  * modify it under the terms and conditions of the GNU General Public
+  * License, version 2, as published by the Free Software Foundation.
+  *
+  * This program is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * General Public License for more details.
+  *
+  * You should have received a copy of the GNU General Public
+  * License along with this program; If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "private.h"
++
+ #include <xen/sched.h>
+ #include <xen/softirq.h>
+-#include <xen/vpci.h>
+ 
+ #include <asm/msi.h>
+ 
+@@ -193,84 +194,144 @@ static void cf_check mask_write(
+     msi->mask = val;
+ }
+ 
++static int cf_check cleanup_msi(const struct pci_dev *pdev, bool hide)
++{
++    int rc;
++    unsigned int end;
++    struct vpci *vpci = pdev->vpci;
++    const unsigned int msi_pos = pdev->msi_pos;
++    const unsigned int ctrl = msi_control_reg(msi_pos);
++
++    if ( !hide )
++    {
++        XFREE(vpci->msi);
++        return 0;
++    }
++
++    if ( vpci->msi )
++    {
++        uint16_t control = pci_conf_read16(pdev->sbdf, ctrl);
++        bool address64 = is_64bit_address(control);
++
++        if ( is_mask_bit_support(control) )
++            end = msi_pending_bits_reg(msi_pos, address64);
++        else
++            /*
++            * "-2" here is to cut the reserved 2 bytes of Message Data when
++            * there is no masking support.
++            */
++            end = msi_mask_bits_reg(msi_pos, address64) - 2;
++
++        rc = vpci_remove_registers(vpci, ctrl, end - ctrl);
++        if ( rc )
++        {
++            printk(XENLOG_ERR "%pd %pp: fail to remove MSI handlers rc=%d\n",
++                pdev->domain, &pdev->sbdf, rc);
++            ASSERT_UNREACHABLE();
++            return rc;
++        }
++
++        XFREE(vpci->msi);
++    }
++
++    /*
++     * Unprivileged domains have a deny by default register access policy, no
++     * need to add any further handlers for them.
++     */
++    if ( !is_hardware_domain(pdev->domain) )
++        return 0;
++
++    /*
++     * The driver may not traverse the capability list and think device
++     * supports MSI by default. So here let the control register of MSI
++     * be Read-Only is to ensure MSI disabled.
++     */
++    rc = vpci_add_register(vpci, vpci_hw_read16, NULL, ctrl, 2, NULL);
++    if ( rc )
++        printk(XENLOG_ERR "%pd %pp: fail to add MSI ctrl handler rc=%d\n",
++               pdev->domain, &pdev->sbdf, rc);
++
++    return rc;
++}
++
+ static int cf_check init_msi(struct pci_dev *pdev)
+ {
+-    unsigned int pos = pci_find_cap_offset(pdev->sbdf, PCI_CAP_ID_MSI);
++    unsigned int pos = pdev->msi_pos;
+     uint16_t control;
+     int ret;
+ 
+     if ( !pos )
+         return 0;
+ 
+     pdev->vpci->msi = xzalloc(struct vpci_msi);
+     if ( !pdev->vpci->msi )
+         return -ENOMEM;
+ 
+     ret = vpci_add_register(pdev->vpci, control_read, control_write,
+                             msi_control_reg(pos), 2, pdev->vpci->msi);
+     if ( ret )
+         /*
+          * NB: there's no need to free the msi struct or remove the register
+          * handlers form the config space, the caller will take care of the
+          * cleanup.
+          */
+         return ret;
+ 
+     /* Get the maximum number of vectors the device supports. */
+     control = pci_conf_read16(pdev->sbdf, msi_control_reg(pos));
+ 
+     /*
+      * FIXME: I've only been able to test this code with devices using a single
+      * MSI interrupt and no mask register.
+      */
+     ASSERT(pdev->msi_maxvec <= 32);
+ 
+     /* The multiple message enable is 0 after reset (1 message enabled). */
+     pdev->vpci->msi->vectors = 1;
+ 
+     /* No PIRQ bound yet. */
+     vpci_msi_arch_init(pdev->vpci->msi);
+ 
+     pdev->vpci->msi->address64 = is_64bit_address(control);
+     pdev->vpci->msi->masking = is_mask_bit_support(control);
+ 
+     ret = vpci_add_register(pdev->vpci, address_read, address_write,
+                             msi_lower_address_reg(pos), 4, pdev->vpci->msi);
+     if ( ret )
+         return ret;
+ 
+     ret = vpci_add_register(pdev->vpci, data_read, data_write,
+                             msi_data_reg(pos, pdev->vpci->msi->address64), 2,
+                             pdev->vpci->msi);
+     if ( ret )
+         return ret;
+ 
+     if ( pdev->vpci->msi->address64 )
+     {
+         ret = vpci_add_register(pdev->vpci, address_hi_read, address_hi_write,
+                                 msi_upper_address_reg(pos), 4, pdev->vpci->msi);
+         if ( ret )
+             return ret;
+     }
+ 
+     if ( pdev->vpci->msi->masking )
+     {
+         ret = vpci_add_register(pdev->vpci, mask_read, mask_write,
+                                 msi_mask_bits_reg(pos,
+                                                   pdev->vpci->msi->address64),
+                                 4, pdev->vpci->msi);
+         if ( ret )
+             return ret;
+         /*
+          * FIXME: do not add any handler for the pending bits for the hardware
+          * domain, which means direct access. This will be revisited when
+          * adding unprivileged domain support.
+          */
+     }
+ 
+     return 0;
+ }
+-REGISTER_VPCI_INIT(init_msi, VPCI_PRIORITY_LOW);
++REGISTER_VPCI_CAP(MSI, init_msi, cleanup_msi);
+ 
+ void vpci_dump_msi(void)
+ {
+diff --git a/xen/drivers/vpci/msix.c b/xen/drivers/vpci/msix.c
+index 140f5ab284..bbe4f213ac 100644
+--- a/xen/drivers/vpci/msix.c
++++ b/xen/drivers/vpci/msix.c
+@@ -1,34 +1,36 @@
+ /*
+  * Handlers for accesses to the MSI-X capability structure and the memory
+  * region.
+  *
+  * Copyright (C) 2017 Citrix Systems R&D
+  *
+  * This program is free software; you can redistribute it and/or
+  * modify it under the terms and conditions of the GNU General Public
+  * License, version 2, as published by the Free Software Foundation.
+  *
+  * This program is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * General Public License for more details.
+  *
+  * You should have received a copy of the GNU General Public
+  * License along with this program; If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "private.h"
++
++#include <xen/io.h>
+ #include <xen/lib.h>
+ #include <xen/sched.h>
+-#include <xen/vpci.h>
+ 
+ #include <asm/msi.h>
+ #include <asm/p2m.h>
+ 
+ #define VMSIX_ADDR_IN_RANGE(addr, vpci, nr)                               \
+     ((addr) >= vmsix_table_addr(vpci, nr) &&                              \
+      (addr) < vmsix_table_addr(vpci, nr) + vmsix_table_size(vpci, nr))
+ 
+ #define VMSIX_ADDR_SAME_PAGE(addr, vpci, nr)                              \
+     (PFN_DOWN(addr) >= PFN_DOWN(vmsix_table_addr(vpci, nr)) &&            \
+      PFN_DOWN(addr) <= PFN_DOWN(vmsix_table_addr(vpci, nr) +              \
+                                 vmsix_table_size(vpci, nr) - 1))
+@@ -46,27 +48,27 @@ static uint32_t cf_check control_read(
+ static void update_entry(struct vpci_msix_entry *entry,
+                          const struct pci_dev *pdev, unsigned int nr)
+ {
+     int rc = vpci_msix_arch_disable_entry(entry, pdev);
+ 
+     /* Ignore ENOENT, it means the entry wasn't setup. */
+     if ( rc && rc != -ENOENT )
+     {
+         gprintk(XENLOG_WARNING,
+                 "%pp: unable to disable entry %u for update: %d\n",
+                 &pdev->sbdf, nr, rc);
+         return;
+     }
+ 
+     rc = vpci_msix_arch_enable_entry(entry, pdev,
+-                                     vmsix_table_base(pdev->vpci,
+-                                                      VPCI_MSIX_TABLE));
++                                     vmsix_table_host_base(pdev->vpci,
++                                                           VPCI_MSIX_TABLE));
+     if ( rc )
+     {
+         gprintk(XENLOG_WARNING, "%pp: unable to enable entry %u: %d\n",
+                 &pdev->sbdf, nr, rc);
+         /* Entry is likely not properly configured. */
+         return;
+     }
+ 
+     entry->updated = false;
+ }
+@@ -206,35 +208,35 @@ static struct vpci_msix_entry *get_entry(struct vpci_msix *msix,
+ static void __iomem *get_table(const struct vpci *vpci, unsigned int slot)
+ {
+     struct vpci_msix *msix = vpci->msix;
+     paddr_t addr = 0;
+ 
+     ASSERT(spin_is_locked(&vpci->lock));
+ 
+     if ( likely(msix->table[slot]) )
+         return msix->table[slot];
+ 
+     switch ( slot )
+     {
+     case VPCI_MSIX_TBL_TAIL:
+         addr = vmsix_table_size(vpci, VPCI_MSIX_TABLE);
+         fallthrough;
+     case VPCI_MSIX_TBL_HEAD:
+-        addr += vmsix_table_addr(vpci, VPCI_MSIX_TABLE);
++        addr += vmsix_table_host_addr(vpci, VPCI_MSIX_TABLE);
+         break;
+ 
+     case VPCI_MSIX_PBA_TAIL:
+         addr = vmsix_table_size(vpci, VPCI_MSIX_PBA);
+         fallthrough;
+     case VPCI_MSIX_PBA_HEAD:
+-        addr += vmsix_table_addr(vpci, VPCI_MSIX_PBA);
++        addr += vmsix_table_host_addr(vpci, VPCI_MSIX_PBA);
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
+         return NULL;
+     }
+ 
+     msix->table[slot] = ioremap(round_pgdown(addr), PAGE_SIZE);
+ 
+     return msix->table[slot];
+ }
+@@ -242,24 +244,18 @@ static void __iomem *get_table(const struct vpci *vpci, unsigned int slot)
+ static unsigned int get_slot(const struct vpci *vpci, unsigned long addr)
+ {
+     unsigned long pfn = PFN_DOWN(addr);
+ 
+-    /*
+-     * The logic below relies on having the tables identity mapped to the guest
+-     * address space, or for the `addr` parameter to be translated into its
+-     * host physical memory address equivalent.
+-     */
+-
+     if ( pfn == PFN_DOWN(vmsix_table_addr(vpci, VPCI_MSIX_TABLE)) )
+         return VPCI_MSIX_TBL_HEAD;
+     if ( pfn == PFN_DOWN(vmsix_table_addr(vpci, VPCI_MSIX_TABLE) +
+                          vmsix_table_size(vpci, VPCI_MSIX_TABLE) - 1) )
+         return VPCI_MSIX_TBL_TAIL;
+     if ( pfn == PFN_DOWN(vmsix_table_addr(vpci, VPCI_MSIX_PBA)) )
+         return VPCI_MSIX_PBA_HEAD;
+     if ( pfn == PFN_DOWN(vmsix_table_addr(vpci, VPCI_MSIX_PBA) +
+                          vmsix_table_size(vpci, VPCI_MSIX_PBA) - 1) )
+         return VPCI_MSIX_PBA_TAIL;
+ 
+     ASSERT_UNREACHABLE();
+     return -1;
+ }
+@@ -284,89 +280,69 @@ static bool adjacent_handle(const struct vpci_msix *msix, unsigned long addr)
+ static int adjacent_read(const struct domain *d, const struct vpci_msix *msix,
+                          unsigned long addr, unsigned int len,
+                          unsigned long *data)
+ {
+     const void __iomem *mem;
+     struct vpci *vpci = msix->pdev->vpci;
+     unsigned int slot;
+ 
+     *data = ~0UL;
+ 
+     if ( !adjacent_handle(msix, addr + len - 1) )
+         return X86EMUL_OKAY;
+ 
+     if ( VMSIX_ADDR_IN_RANGE(addr, vpci, VPCI_MSIX_PBA) &&
+          !access_allowed(msix->pdev, addr, len) )
+         /* PBA accesses must be aligned and 4 or 8 bytes in size. */
+         return X86EMUL_OKAY;
+ 
+     slot = get_slot(vpci, addr);
+     if ( slot >= ARRAY_SIZE(msix->table) )
+         return X86EMUL_OKAY;
+ 
+     if ( unlikely(!IS_ALIGNED(addr, len)) )
+     {
+         unsigned int i;
+ 
+         gprintk(XENLOG_DEBUG, "%pp: unaligned read to MSI-X related page\n",
+                 &msix->pdev->sbdf);
+ 
+         /*
+          * Split unaligned accesses into byte sized ones. Shouldn't happen in
+          * the first place, but devices shouldn't have registers in the same 4K
+          * page as the MSIX tables either.
+          *
+          * It's unclear whether this could cause issues if a guest expects
+          * registers to be accessed atomically, it better use an aligned access
+          * if it has such expectations.
+          */
+         for ( i = 0; i < len; i++ )
+         {
+             unsigned long partial = ~0UL;
+             int rc = adjacent_read(d, msix, addr + i, 1, &partial);
+ 
+             if ( rc != X86EMUL_OKAY )
+                 return rc;
+ 
+             *data &= ~(0xffUL << (i * 8));
+             *data |= (partial & 0xff) << (i * 8);
+         }
+ 
+         return X86EMUL_OKAY;
+     }
+ 
+     spin_lock(&vpci->lock);
+     mem = get_table(vpci, slot);
+     if ( !mem )
+     {
+         spin_unlock(&vpci->lock);
+         gprintk(XENLOG_WARNING,
+                 "%pp: unable to map MSI-X page, returning all bits set\n",
+                 &msix->pdev->sbdf);
+         return X86EMUL_OKAY;
+     }
+ 
+-    switch ( len )
+-    {
+-    case 1:
+-        *data = readb(mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    case 2:
+-        *data = readw(mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    case 4:
+-        *data = readl(mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    case 8:
+-        *data = readq(mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    default:
+-        ASSERT_UNREACHABLE();
+-    }
++    *data = read_mmio(mem + PAGE_OFFSET(addr), len);
+     spin_unlock(&vpci->lock);
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -442,79 +418,59 @@ static int cf_check msix_read(
+ static int adjacent_write(const struct domain *d, const struct vpci_msix *msix,
+                           unsigned long addr, unsigned int len,
+                           unsigned long data)
+ {
+     void __iomem *mem;
+     struct vpci *vpci = msix->pdev->vpci;
+     unsigned int slot;
+ 
+     if ( !adjacent_handle(msix, addr + len - 1) )
+         return X86EMUL_OKAY;
+ 
+     /*
+      * Only check start and end of the access because the size of the PBA is
+      * assumed to be equal or bigger (8 bytes) than the length of any access
+      * handled here.
+      */
+     if ( VMSIX_ADDR_IN_RANGE(addr, vpci, VPCI_MSIX_PBA) &&
+          (!access_allowed(msix->pdev, addr, len) || !is_hardware_domain(d)) )
+         /* Ignore writes to PBA for DomUs, it's undefined behavior. */
+         return X86EMUL_OKAY;
+ 
+     slot = get_slot(vpci, addr);
+     if ( slot >= ARRAY_SIZE(msix->table) )
+         return X86EMUL_OKAY;
+ 
+     if ( unlikely(!IS_ALIGNED(addr, len)) )
+     {
+         unsigned int i;
+ 
+         gprintk(XENLOG_DEBUG, "%pp: unaligned write to MSI-X related page\n",
+                 &msix->pdev->sbdf);
+ 
+         for ( i = 0; i < len; i++ )
+         {
+             int rc = adjacent_write(d, msix, addr + i, 1, data >> (i * 8));
+ 
+             if ( rc != X86EMUL_OKAY )
+                 return rc;
+         }
+ 
+         return X86EMUL_OKAY;
+     }
+ 
+     spin_lock(&vpci->lock);
+     mem = get_table(vpci, slot);
+     if ( !mem )
+     {
+         spin_unlock(&vpci->lock);
+         gprintk(XENLOG_WARNING,
+                 "%pp: unable to map MSI-X page, dropping write\n",
+                 &msix->pdev->sbdf);
+         return X86EMUL_OKAY;
+     }
+ 
+-    switch ( len )
+-    {
+-    case 1:
+-        writeb(data, mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    case 2:
+-        writew(data, mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    case 4:
+-        writel(data, mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    case 8:
+-        writeq(data, mem + PAGE_OFFSET(addr));
+-        break;
+-
+-    default:
+-        ASSERT_UNREACHABLE();
+-    }
++    write_mmio(mem + PAGE_OFFSET(addr), data, len);
+     spin_unlock(&vpci->lock);
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -638,173 +594,224 @@ static const struct hvm_mmio_ops vpci_msix_table_ops = {
+ int vpci_make_msix_hole(const struct pci_dev *pdev)
+ {
+     struct domain *d = pdev->domain;
+     unsigned int i;
+ 
+     if ( !pdev->vpci->msix )
+         return 0;
+ 
+     /* Make sure there's a hole for the MSIX table/PBA in the p2m. */
+     for ( i = 0; i < ARRAY_SIZE(pdev->vpci->msix->tables); i++ )
+     {
+         unsigned long start = PFN_DOWN(vmsix_table_addr(pdev->vpci, i));
+         unsigned long end = PFN_DOWN(vmsix_table_addr(pdev->vpci, i) +
+                                      vmsix_table_size(pdev->vpci, i) - 1);
+ 
++        if ( !vmsix_table_bar_valid(pdev->vpci, i) )
++            continue;
++
+         for ( ; start <= end; start++ )
+         {
+             p2m_type_t t;
+             mfn_t mfn = get_gfn_query(d, start, &t);
+ 
+             switch ( t )
+             {
+             case p2m_mmio_dm:
+             case p2m_invalid:
+                 break;
+             case p2m_mmio_direct:
+                 if ( mfn_x(mfn) == start )
+                 {
+                     p2m_remove_identity_entry(d, start);
+                     break;
+                 }
+                 /* fallthrough. */
+             default:
+                 put_gfn(d, start);
+                 gprintk(XENLOG_WARNING,
+-                        "%pp: existing mapping (mfn: %" PRI_mfn
+-                        "type: %d) at %#lx clobbers MSIX MMIO area\n",
++                        "%pp: existing mapping (mfn: %" PRI_mfn " type: %d) at %#lx clobbers MSIX MMIO area\n",
+                         &pdev->sbdf, mfn_x(mfn), t, start);
+                 return -EEXIST;
+             }
+             put_gfn(d, start);
+         }
+     }
+ 
+     if ( is_hardware_domain(d) )
+     {
+         /*
+          * For dom0 only: remove any hypervisor mappings of the MSIX or PBA
+          * related areas, as dom0 is capable of moving the position of the BARs
+          * in the host address space.
+          *
+          * We rely on being called with the vPCI lock held once the domain is
+          * running, so the maps are not in use.
+          */
+         for ( i = 0; i < ARRAY_SIZE(pdev->vpci->msix->table); i++ )
+             if ( pdev->vpci->msix->table[i] )
+             {
+                 /* If there are any maps, the domain must be running. */
+                 ASSERT(spin_is_locked(&pdev->vpci->lock));
+                 iounmap(pdev->vpci->msix->table[i]);
+                 pdev->vpci->msix->table[i] = NULL;
+             }
+     }
+ 
+     return 0;
+ }
+ 
++static int cf_check cleanup_msix(const struct pci_dev *pdev, bool hide)
++{
++    int rc;
++    struct vpci *vpci = pdev->vpci;
++    const unsigned int msix_pos = pdev->msix_pos;
++
++    if ( vpci->msix )
++    {
++        list_del(&vpci->msix->next);
++        for ( unsigned int i = 0; i < ARRAY_SIZE(vpci->msix->table); i++ )
++            if ( vpci->msix->table[i] )
++                iounmap(vpci->msix->table[i]);
++
++        XFREE(vpci->msix);
++    }
++
++    if ( !hide )
++        return 0;
++
++    rc = vpci_remove_registers(vpci, msix_control_reg(msix_pos), 2);
++    if ( rc )
++    {
++        printk(XENLOG_ERR "%pd %pp: fail to remove MSIX handlers rc=%d\n",
++               pdev->domain, &pdev->sbdf, rc);
++        ASSERT_UNREACHABLE();
++        return rc;
++    }
++
++    /*
++     * Unprivileged domains have a deny by default register access policy, no
++     * need to add any further handlers for them.
++     */
++    if ( !is_hardware_domain(pdev->domain) )
++        return 0;
++
++    /*
++     * The driver may not traverse the capability list and think device
++     * supports MSIX by default. So here let the control register of MSIX
++     * be Read-Only is to ensure MSIX disabled.
++     */
++    rc = vpci_add_register(vpci, vpci_hw_read16, NULL,
++                           msix_control_reg(msix_pos), 2, NULL);
++    if ( rc )
++        printk(XENLOG_ERR "%pd %pp: fail to add MSIX ctrl handler rc=%d\n",
++               pdev->domain, &pdev->sbdf, rc);
++
++    return rc;
++}
++
+ static int cf_check init_msix(struct pci_dev *pdev)
+ {
+     struct domain *d = pdev->domain;
+     unsigned int msix_offset, i, max_entries;
+     uint16_t control;
+     struct vpci_msix *msix;
+     int rc;
+ 
+-    msix_offset = pci_find_cap_offset(pdev->sbdf, PCI_CAP_ID_MSIX);
++    msix_offset = pdev->msix_pos;
+     if ( !msix_offset )
+         return 0;
+ 
+     control = pci_conf_read16(pdev->sbdf, msix_control_reg(msix_offset));
+ 
+     max_entries = msix_table_size(control);
+ 
+     msix = xzalloc_flex_struct(struct vpci_msix, entries, max_entries);
+     if ( !msix )
+         return -ENOMEM;
+ 
+     msix->tables[VPCI_MSIX_TABLE] =
+         pci_conf_read32(pdev->sbdf, msix_table_offset_reg(msix_offset));
+     msix->tables[VPCI_MSIX_PBA] =
+         pci_conf_read32(pdev->sbdf, msix_pba_offset_reg(msix_offset));
+ 
+     /* Check that the referenced BAR(s) regions are valid. */
+     for ( i = 0; i < ARRAY_SIZE(msix->tables); i++ )
+     {
+         const char *name = (i == VPCI_MSIX_TABLE) ? "vector" : "PBA";
+         const struct vpci_bar *bars = pdev->vpci->header.bars;
+         unsigned int bir = msix->tables[i] & PCI_MSIX_BIRMASK;
+         unsigned int type;
+         unsigned int offset = msix->tables[i] & ~PCI_MSIX_BIRMASK;
+         unsigned int size =
+             (i == VPCI_MSIX_TABLE) ? max_entries * PCI_MSIX_ENTRY_SIZE
+                                    : ROUNDUP(DIV_ROUND_UP(max_entries, 8), 8);
+ 
+         if ( bir >= ARRAY_SIZE(pdev->vpci->header.bars) )
+         {
+             printk(XENLOG_ERR DEV_BUG_PREFIX
+                    "%pp: MSI-X %s table with out of range BIR %u\n",
+                    &pdev->sbdf, name, bir);
+  invalid:
+             xfree(msix);
+             return -ENODEV;
+         }
+ 
+         type = bars[bir].type;
+         if ( type != VPCI_BAR_MEM32 && type != VPCI_BAR_MEM64_LO )
+         {
+             printk(XENLOG_ERR DEV_BUG_PREFIX
+                    "%pp: MSI-X %s table at invalid BAR%u with type %u\n",
+                    &pdev->sbdf, name, bir, type);
+             goto invalid;
+         }
+ 
+         if ( (uint64_t)offset + size > bars[bir].size )
+         {
+             printk(XENLOG_ERR DEV_BUG_PREFIX
+                    "%pp: MSI-X %s table offset %#x size %#x outside of BAR%u size %#lx\n",
+                    &pdev->sbdf, name, offset, size, bir, bars[bir].size);
+             goto invalid;
+         }
+     }
+ 
+     rc = vpci_add_register(pdev->vpci, control_read, control_write,
+                            msix_control_reg(msix_offset), 2, msix);
+     if ( rc )
+     {
+         xfree(msix);
+         return rc;
+     }
+ 
+     msix->max_entries = max_entries;
+     msix->pdev = pdev;
+ 
+     for ( i = 0; i < max_entries; i++)
+     {
+         msix->entries[i].masked = true;
+         vpci_msix_arch_init_entry(&msix->entries[i]);
+     }
+ 
+     if ( list_empty(&d->arch.hvm.msix_tables) )
+         register_mmio_handler(d, &vpci_msix_table_ops);
+ 
+     pdev->vpci->msix = msix;
+     list_add(&msix->next, &d->arch.hvm.msix_tables);
+ 
+     /*
+      * vPCI header initialization will have mapped the whole BAR into the
+-     * p2m, as MSI-X capability was not yet initialized.  Crave a hole for
++     * p2m, as MSI-X capability was not yet initialized.  Carve a hole for
+      * the MSI-X table here, so that Xen can trap accesses.
+      */
+     return vpci_make_msix_hole(pdev);
+ }
+-REGISTER_VPCI_INIT(init_msix, VPCI_PRIORITY_MIDDLE);
++REGISTER_VPCI_CAP(MSIX, init_msix, cleanup_msix);
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/drivers/vpci/private.h b/xen/drivers/vpci/private.h
+new file mode 100644
+index 0000000000..2907f6b40f
+--- /dev/null
++++ b/xen/drivers/vpci/private.h
+@@ -0,0 +1,153 @@
++#ifndef VPCI_PRIVATE_H
++#define VPCI_PRIVATE_H
++
++#include <xen/vpci.h>
++
++typedef uint32_t vpci_read_t(const struct pci_dev *pdev, unsigned int reg,
++                             void *data);
++
++typedef void vpci_write_t(const struct pci_dev *pdev, unsigned int reg,
++                          uint32_t val, void *data);
++
++/* Internal struct to store the emulated PCI registers. */
++struct vpci_register {
++    vpci_read_t *read;
++    vpci_write_t *write;
++    unsigned int size;
++    unsigned int offset;
++    void *private;
++    struct list_head node;
++    uint32_t ro_mask;
++    uint32_t rw1c_mask;
++    uint32_t rsvdp_mask;
++    uint32_t rsvdz_mask;
++};
++
++typedef struct {
++    unsigned int id;
++    bool is_ext;
++    int (* init)(struct pci_dev *pdev);
++    int (* cleanup)(const struct pci_dev *pdev, bool hide);
++} vpci_capability_t;
++
++#define REGISTER_VPCI_CAPABILITY(cap, name, finit, fclean, ext) \
++    static const vpci_capability_t name##_entry \
++        __used_section(".data.rel.ro.vpci") = { \
++        .id = (cap), \
++        .init = (finit), \
++        .cleanup = (fclean), \
++        .is_ext = (ext), \
++    }
++
++#define REGISTER_VPCI_CAP(name, finit, fclean) \
++    REGISTER_VPCI_CAPABILITY(PCI_CAP_ID_##name, name, finit, fclean, false)
++#define REGISTER_VPCI_EXTCAP(name, finit, fclean) \
++    REGISTER_VPCI_CAPABILITY(PCI_EXT_CAP_ID_##name, name, finit, fclean, true)
++
++int __must_check vpci_init_header(struct pci_dev *pdev);
++
++int vpci_init_capabilities(struct pci_dev *pdev, bool ext_only);
++void vpci_cleanup_capabilities(struct pci_dev *pdev, bool ext_only);
++
++/* Add/remove a register handler. */
++int __must_check vpci_add_register_mask(struct vpci *vpci,
++                                        vpci_read_t *read_handler,
++                                        vpci_write_t *write_handler,
++                                        unsigned int offset, unsigned int size,
++                                        void *data, uint32_t ro_mask,
++                                        uint32_t rw1c_mask, uint32_t rsvdp_mask,
++                                        uint32_t rsvdz_mask);
++int __must_check vpci_add_register(struct vpci *vpci,
++                                   vpci_read_t *read_handler,
++                                   vpci_write_t *write_handler,
++                                   unsigned int offset, unsigned int size,
++                                   void *data);
++
++int vpci_remove_registers(struct vpci *vpci, unsigned int start,
++                          unsigned int size);
++
++struct vpci_register *vpci_get_register(const struct vpci *vpci,
++                                        unsigned int offset,
++                                        unsigned int size);
++
++/* Helper to return the value passed in data. */
++uint32_t cf_check vpci_read_val(
++    const struct pci_dev *pdev, unsigned int reg, void *data);
++
++/* Passthrough handlers. */
++uint32_t cf_check vpci_hw_read8(
++    const struct pci_dev *pdev, unsigned int reg, void *data);
++uint32_t cf_check vpci_hw_read16(
++    const struct pci_dev *pdev, unsigned int reg, void *data);
++uint32_t cf_check vpci_hw_read32(
++    const struct pci_dev *pdev, unsigned int reg, void *data);
++void cf_check vpci_hw_write8(
++    const struct pci_dev *pdev, unsigned int reg, uint32_t val, void *data);
++void cf_check vpci_hw_write16(
++    const struct pci_dev *pdev, unsigned int reg, uint32_t val, void *data);
++
++#ifdef __XEN__
++/* Make sure there's a hole in the p2m for the MSIX mmio areas. */
++int vpci_make_msix_hole(const struct pci_dev *pdev);
++
++/*
++ * Helper functions to fetch MSIX related data. They are used by both the
++ * emulated MSIX code and the BAR handlers.
++ */
++static inline paddr_t vmsix_table_host_base(const struct vpci *vpci,
++                                            unsigned int nr)
++{
++    return vpci->header.bars[vpci->msix->tables[nr] & PCI_MSIX_BIRMASK].addr;
++}
++
++static inline paddr_t vmsix_table_host_addr(const struct vpci *vpci,
++                                            unsigned int nr)
++{
++    return vmsix_table_host_base(vpci, nr) +
++           (vpci->msix->tables[nr] & ~PCI_MSIX_BIRMASK);
++}
++
++static inline paddr_t vmsix_table_base(const struct vpci *vpci, unsigned int nr)
++{
++    return vpci->header.bars[vpci->msix->tables[nr] &
++                             PCI_MSIX_BIRMASK].guest_addr;
++}
++
++static inline paddr_t vmsix_table_addr(const struct vpci *vpci, unsigned int nr)
++{
++    return vmsix_table_base(vpci, nr) +
++           (vpci->msix->tables[nr] & ~PCI_MSIX_BIRMASK);
++}
++
++static inline bool vmsix_table_bar_valid(const struct vpci *vpci,
++                                         unsigned int nr)
++{
++    return vpci->header.bars[vpci->msix->tables[nr] & PCI_MSIX_BIRMASK].enabled;
++}
++
++/*
++ * Note regarding the size calculation of the PBA: the spec mentions "The last
++ * QWORD will not necessarily be fully populated", so it implies that the PBA
++ * size is 64-bit aligned.
++ */
++static inline size_t vmsix_table_size(const struct vpci *vpci, unsigned int nr)
++{
++    return
++        (nr == VPCI_MSIX_TABLE) ? vpci->msix->max_entries * PCI_MSIX_ENTRY_SIZE
++                                : ROUNDUP(DIV_ROUND_UP(vpci->msix->max_entries,
++                                                       8), 8);
++}
++
++#endif /* __XEN__ */
++
++#endif /* VPCI_PRIVATE_H */
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/drivers/vpci/rebar.c b/xen/drivers/vpci/rebar.c
+new file mode 100644
+index 0000000000..1bb3dd7045
+--- /dev/null
++++ b/xen/drivers/vpci/rebar.c
+@@ -0,0 +1,176 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright (C) 2025 Advanced Micro Devices, Inc. All Rights Reserved.
++ *
++ * Author: Jiqian Chen <Jiqian.Chen@amd.com>
++ */
++
++#include "private.h"
++
++#include <xen/sched.h>
++
++static void cf_check rebar_ctrl_write(const struct pci_dev *pdev,
++                                      unsigned int reg,
++                                      uint32_t val,
++                                      void *data)
++{
++    struct vpci_bar *bar = data;
++    const unsigned int index = bar - pdev->vpci->header.bars;
++    const uint64_t size = PCI_REBAR_CTRL_SIZE(val);
++
++    if ( bar->enabled )
++    {
++        /*
++         * Refuse to resize a BAR while memory decoding is enabled, as
++         * otherwise the size of the mapped region in the p2m would become
++         * stale with the newly set BAR size, and the position of the BAR
++         * would be reset to undefined.  Note the PCIe specification also
++         * forbids resizing a BAR with memory decoding enabled.
++         */
++        if ( size != bar->size )
++            gprintk(XENLOG_ERR,
++                    "%pp: refuse to resize BAR#%u with memory decoding enabled\n",
++                    &pdev->sbdf, index);
++        return;
++    }
++
++    if ( !((size >> PCI_REBAR_CTRL_SIZE_BIAS) & bar->resizable_sizes) )
++        gprintk(XENLOG_WARNING,
++                "%pp: new BAR#%u size %#lx is not supported by hardware\n",
++                &pdev->sbdf, index, size);
++
++    pci_conf_write32(pdev->sbdf, reg, val);
++
++    pci_size_mem_bar(pdev->sbdf,
++                     PCI_BASE_ADDRESS_0 + index * 4,
++                     &bar->addr,
++                     &bar->size,
++                     (index == PCI_HEADER_NORMAL_NR_BARS - 1) ?
++                      PCI_BAR_LAST : 0);
++    bar->guest_addr = bar->addr;
++}
++
++static int cf_check cleanup_rebar(const struct pci_dev *pdev, bool hide)
++{
++    int rc;
++    unsigned int nbars = pdev->vpci->rebar.nbars;
++    unsigned int rebar_offset = pdev->vpci->rebar.offset;
++
++    if ( !rebar_offset || !nbars || !hide )
++        return 0;
++
++    rc = vpci_remove_registers(pdev->vpci, rebar_offset + PCI_REBAR_CAP(0),
++                               PCI_REBAR_CTRL(nbars - 1));
++    if ( rc )
++    {
++        printk(XENLOG_ERR "%pd %pp: fail to remove Rebar handlers rc=%d\n",
++               pdev->domain, &pdev->sbdf, rc);
++        ASSERT_UNREACHABLE();
++        return rc;
++    }
++
++    /*
++     * Unprivileged domains have a deny by default register access policy, no
++     * need to add any further handlers for them.
++     */
++    if ( !is_hardware_domain(pdev->domain) )
++        return 0;
++
++    /*
++     * The driver may not traverse the capability list and think device
++     * supports Rebar by default. So here let the control register of Rebar
++     * be Read-Only is to ensure Rebar disabled.
++     */
++    for ( unsigned int i = 0; i < nbars; i++ )
++    {
++        rc = vpci_add_register(pdev->vpci, vpci_hw_read32, NULL,
++                               rebar_offset + PCI_REBAR_CTRL(i), 4, NULL);
++        if ( rc )
++        {
++            printk(XENLOG_ERR
++                   "%pd %pp: fail to add Rebar ctrl handler rc=%d\n",
++                   pdev->domain, &pdev->sbdf, rc);
++            return rc;
++        }
++    }
++
++    return 0;
++}
++
++static int cf_check init_rebar(struct pci_dev *pdev)
++{
++    uint32_t ctrl;
++    unsigned int nbars;
++    unsigned int rebar_offset = pci_find_ext_capability(pdev,
++                                                        PCI_EXT_CAP_ID_REBAR);
++
++    if ( !rebar_offset )
++        return 0;
++
++    if ( !is_hardware_domain(pdev->domain) )
++    {
++        printk(XENLOG_ERR "%pp: resizable BARs unsupported for unpriv %pd\n",
++               &pdev->sbdf, pdev->domain);
++        return -EOPNOTSUPP;
++    }
++
++    ctrl = pci_conf_read32(pdev->sbdf, rebar_offset + PCI_REBAR_CTRL(0));
++    nbars = MASK_EXTR(ctrl, PCI_REBAR_CTRL_NBAR_MASK);
++
++    pdev->vpci->rebar.offset = rebar_offset;
++    pdev->vpci->rebar.nbars  = nbars;
++
++    for ( unsigned int i = 0; i < nbars; i++ )
++    {
++        int rc;
++        struct vpci_bar *bar;
++        unsigned int index;
++
++        ctrl = pci_conf_read32(pdev->sbdf, rebar_offset + PCI_REBAR_CTRL(i));
++        index = ctrl & PCI_REBAR_CTRL_BAR_IDX;
++        if ( index >= PCI_HEADER_NORMAL_NR_BARS )
++        {
++            printk(XENLOG_ERR "%pd %pp: too big BAR number %u in REBAR_CTRL\n",
++                   pdev->domain, &pdev->sbdf, index);
++            continue;
++        }
++
++        bar = &pdev->vpci->header.bars[index];
++        if ( bar->type != VPCI_BAR_MEM64_LO && bar->type != VPCI_BAR_MEM32 )
++        {
++            printk(XENLOG_ERR "%pd %pp: BAR%u is not in memory space\n",
++                   pdev->domain, &pdev->sbdf, index);
++            continue;
++        }
++
++        rc = vpci_add_register(pdev->vpci, vpci_hw_read32, rebar_ctrl_write,
++                               rebar_offset + PCI_REBAR_CTRL(i), 4, bar);
++        if ( rc )
++        {
++            printk(XENLOG_ERR "%pd %pp: BAR%u fail to add reg of REBAR_CTRL rc=%d\n",
++                   pdev->domain, &pdev->sbdf, index, rc);
++            return rc;
++        }
++
++        bar->resizable_sizes =
++            MASK_EXTR(pci_conf_read32(pdev->sbdf,
++                                      rebar_offset + PCI_REBAR_CAP(i)),
++                      PCI_REBAR_CAP_SIZES_MASK);
++        bar->resizable_sizes |=
++            (((uint64_t)MASK_EXTR(ctrl, PCI_REBAR_CTRL_SIZES_MASK) << 32) /
++             ISOLATE_LSB(PCI_REBAR_CAP_SIZES_MASK));
++    }
++
++    return 0;
++}
++REGISTER_VPCI_EXTCAP(REBAR, init_rebar, cleanup_rebar);
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/drivers/vpci/vpci.c b/xen/drivers/vpci/vpci.c
+index 1e6aa5d799..0ac9ec8b04 100644
+--- a/xen/drivers/vpci/vpci.c
++++ b/xen/drivers/vpci/vpci.c
+@@ -1,44 +1,28 @@
+ /*
+  * Generic functionality for handling accesses to the PCI configuration space
+  * from guests.
+  *
+  * Copyright (C) 2017 Citrix Systems R&D
+  *
+  * This program is free software; you can redistribute it and/or
+  * modify it under the terms and conditions of the GNU General Public
+  * License, version 2, as published by the Free Software Foundation.
+  *
+  * This program is distributed in the hope that it will be useful,
+  * but WITHOUT ANY WARRANTY; without even the implied warranty of
+  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  * General Public License for more details.
+  *
+  * You should have received a copy of the GNU General Public
+  * License along with this program; If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "private.h"
++
+ #include <xen/sched.h>
+-#include <xen/vpci.h>
+ #include <xen/vmap.h>
+ 
+-/* Internal struct to store the emulated PCI registers. */
+-struct vpci_register {
+-    vpci_read_t *read;
+-    vpci_write_t *write;
+-    unsigned int size;
+-    unsigned int offset;
+-    void *private;
+-    struct list_head node;
+-    uint32_t ro_mask;
+-    uint32_t rw1c_mask;
+-    uint32_t rsvdp_mask;
+-    uint32_t rsvdz_mask;
+-};
+-
+ #ifdef __XEN__
+-extern vpci_register_init_t *const __start_vpci_array[];
+-extern vpci_register_init_t *const __end_vpci_array[];
+-#define NUM_VPCI_INIT (__end_vpci_array - __start_vpci_array)
+ 
+ #ifdef CONFIG_HAS_VPCI_GUEST_SUPPORT
+ static int assign_virtual_sbdf(struct pci_dev *pdev)
+@@ -83,97 +67,137 @@ static int assign_virtual_sbdf(struct pci_dev *pdev)
+ 
+ #endif /* CONFIG_HAS_VPCI_GUEST_SUPPORT */
+ 
++struct vpci_register *vpci_get_register(const struct vpci *vpci,
++                                        unsigned int offset,
++                                        unsigned int size)
++{
++    struct vpci_register *r;
++
++    ASSERT(spin_is_locked(&vpci->lock));
++
++    list_for_each_entry ( r, &vpci->handlers, node )
++    {
++        if ( r->offset == offset && r->size == size )
++            return r;
++
++        if ( offset <= r->offset )
++            break;
++    }
++
++    return NULL;
++}
++
+ void vpci_deassign_device(struct pci_dev *pdev)
+ {
+     unsigned int i;
+ 
+     ASSERT(rw_is_write_locked(&pdev->domain->pci_lock));
+ 
+     if ( !has_vpci(pdev->domain) || !pdev->vpci )
+         return;
+ 
+ #ifdef CONFIG_HAS_VPCI_GUEST_SUPPORT
+     if ( pdev->vpci->guest_sbdf.sbdf != ~0 )
+         __clear_bit(pdev->vpci->guest_sbdf.dev,
+                     &pdev->domain->vpci_dev_assigned_map);
+ #endif
+ 
++    vpci_cleanup_capabilities(pdev, false);
++
+     spin_lock(&pdev->vpci->lock);
+     while ( !list_empty(&pdev->vpci->handlers) )
+     {
+         struct vpci_register *r = list_first_entry(&pdev->vpci->handlers,
+                                                    struct vpci_register,
+                                                    node);
+ 
+         list_del(&r->node);
+         xfree(r);
+     }
+     spin_unlock(&pdev->vpci->lock);
+-    if ( pdev->vpci->msix )
+-    {
+-        list_del(&pdev->vpci->msix->next);
+-        for ( i = 0; i < ARRAY_SIZE(pdev->vpci->msix->table); i++ )
+-            if ( pdev->vpci->msix->table[i] )
+-                iounmap(pdev->vpci->msix->table[i]);
+-    }
+ 
+     for ( i = 0; i < ARRAY_SIZE(pdev->vpci->header.bars); i++ )
+         rangeset_destroy(pdev->vpci->header.bars[i].mem);
+ 
+-    xfree(pdev->vpci->msix);
+-    xfree(pdev->vpci->msi);
+     xfree(pdev->vpci);
+     pdev->vpci = NULL;
+ }
+ 
+ int vpci_assign_device(struct pci_dev *pdev)
+ {
+-    unsigned int i;
+     const unsigned long *ro_map;
+     int rc = 0;
+ 
+     ASSERT(rw_is_write_locked(&pdev->domain->pci_lock));
+ 
+     if ( !has_vpci(pdev->domain) )
+         return 0;
+ 
+     /* We should not get here twice for the same device. */
+     ASSERT(!pdev->vpci);
+ 
+     /* No vPCI for r/o devices. */
+     ro_map = pci_get_ro_map(pdev->sbdf.seg);
+     if ( ro_map && test_bit(pdev->sbdf.bdf, ro_map) )
+         return 0;
+ 
+     pdev->vpci = xzalloc(struct vpci);
+     if ( !pdev->vpci )
+         return -ENOMEM;
+ 
+     INIT_LIST_HEAD(&pdev->vpci->handlers);
+     spin_lock_init(&pdev->vpci->lock);
+ 
+ #ifdef CONFIG_HAS_VPCI_GUEST_SUPPORT
+     pdev->vpci->guest_sbdf = INVALID_GUEST_SBDF;
+     rc = assign_virtual_sbdf(pdev);
+     if ( rc )
+         goto out;
+ #endif
+ 
+-    for ( i = 0; i < NUM_VPCI_INIT; i++ )
+-    {
+-        rc = __start_vpci_array[i](pdev);
+-        if ( rc )
+-            break;
+-    }
++    rc = vpci_init_header(pdev);
++    if ( rc )
++        goto out;
++
++    rc = vpci_init_capabilities(pdev, false);
+ 
+- out: __maybe_unused;
++ out:
+     if ( rc )
+         vpci_deassign_device(pdev);
+ 
+     return rc;
+ }
+ #endif /* __XEN__ */
+ 
++/*
++ * Find the physical device which is mapped to the virtual device
++ * and translate virtual SBDF to the physical one.
++ */
++static const struct pci_dev *translate_virtual_device(const struct domain *d,
++                                                      pci_sbdf_t *sbdf)
++{
++#ifdef CONFIG_HAS_VPCI_GUEST_SUPPORT
++    const struct pci_dev *pdev;
++
++    ASSERT(!is_hardware_domain(d));
++    ASSERT(rw_is_locked(&d->pci_lock));
++
++    for_each_pdev ( d, pdev )
++    {
++        if ( pdev->vpci && (pdev->vpci->guest_sbdf.sbdf == sbdf->sbdf) )
++        {
++            /* Replace guest SBDF with the physical one. */
++            *sbdf = pdev->sbdf;
++            return pdev;
++        }
++    }
++#else /* !CONFIG_HAS_VPCI_GUEST_SUPPORT */
++    ASSERT_UNREACHABLE();
++#endif /* CONFIG_HAS_VPCI_GUEST_SUPPORT */
++
++    return NULL;
++}
++
+ static int vpci_register_cmp(const struct vpci_register *r1,
+                              const struct vpci_register *r2)
+ {
+@@ -226,6 +250,12 @@ uint32_t cf_check vpci_hw_read32(
+     return pci_conf_read32(pdev->sbdf, reg);
+ }
+ 
++void cf_check vpci_hw_write8(
++    const struct pci_dev *pdev, unsigned int reg, uint32_t val, void *data)
++{
++    pci_conf_write8(pdev->sbdf, reg, val);
++}
++
+ void cf_check vpci_hw_write16(
+     const struct pci_dev *pdev, unsigned int reg, uint32_t val, void *data)
+ {
+@@ -293,34 +323,44 @@ int vpci_add_register_mask(struct vpci *vpci, vpci_read_t *read_handler,
+     return 0;
+ }
+ 
+-int vpci_remove_register(struct vpci *vpci, unsigned int offset,
+-                         unsigned int size)
++int vpci_add_register(struct vpci *vpci, vpci_read_t *read_handler,
++                      vpci_write_t *write_handler, unsigned int offset,
++                      unsigned int size, void *data)
++{
++    return vpci_add_register_mask(vpci, read_handler, write_handler, offset,
++                                  size, data, 0, 0, 0, 0);
++}
++
++int vpci_remove_registers(struct vpci *vpci, unsigned int start,
++                          unsigned int size)
+ {
+-    const struct vpci_register r = { .offset = offset, .size = size };
+-    struct vpci_register *rm;
++    struct vpci_register *rm, *tmp;
++    unsigned int end = start + size;
+ 
+     spin_lock(&vpci->lock);
+-    list_for_each_entry ( rm, &vpci->handlers, node )
++    list_for_each_entry_safe ( rm, tmp, &vpci->handlers, node )
+     {
+-        int cmp = vpci_register_cmp(&r, rm);
+-
+-        /*
+-         * NB: do not use a switch so that we can use break to
+-         * get out of the list loop earlier if required.
+-         */
+-        if ( !cmp && rm->offset == offset && rm->size == size )
++        /* Remove rm if rm is inside the range. */
++        if ( rm->offset >= start && rm->offset + rm->size <= end )
+         {
+             list_del(&rm->node);
+-            spin_unlock(&vpci->lock);
+             xfree(rm);
+-            return 0;
++            continue;
++        }
++
++        /* Return error if registers overlap but not inside. */
++        if ( rm->offset + rm->size > start && rm->offset < end )
++        {
++            spin_unlock(&vpci->lock);
++            return -ERANGE;
+         }
+-        if ( cmp <= 0 )
++
++        if ( start < rm->offset )
+             break;
+     }
+     spin_unlock(&vpci->lock);
+ 
+-    return -ENOENT;
++    return 0;
+ }
+ 
+ /* Wrappers for performing reads/writes to the underlying hardware. */
+@@ -435,92 +475,98 @@ static uint32_t merge_result(uint32_t data, uint32_t new, unsigned int size,
+ uint32_t vpci_read(pci_sbdf_t sbdf, unsigned int reg, unsigned int size)
+ {
+     struct domain *d = current->domain;
+     const struct pci_dev *pdev;
+     const struct vpci_register *r;
+     unsigned int data_offset = 0;
+     uint32_t data = ~(uint32_t)0;
+ 
+     if ( !size )
+     {
+         ASSERT_UNREACHABLE();
+         return data;
+     }
+ 
+     /*
+      * Find the PCI dev matching the address, which for hwdom also requires
+      * consulting DomXEN.  Passthrough everything that's not trapped.
+      * If this is hwdom and the device is assigned to DomXEN, acquiring hwdom's
+      * pci_lock is sufficient.
+      */
+     read_lock(&d->pci_lock);
+-    pdev = pci_get_pdev(d, sbdf);
+-    if ( !pdev && is_hardware_domain(d) )
+-        pdev = pci_get_pdev(dom_xen, sbdf);
++    if ( is_hardware_domain(d) )
++    {
++        pdev = pci_get_pdev(d, sbdf);
++        if ( !pdev )
++            pdev = pci_get_pdev(dom_xen, sbdf);
++    }
++    else
++        pdev = translate_virtual_device(d, &sbdf);
++
+     if ( !pdev || !pdev->vpci )
+     {
+         read_unlock(&d->pci_lock);
+         return vpci_read_hw(sbdf, reg, size);
+     }
+ 
+     spin_lock(&pdev->vpci->lock);
+ 
+     /* Read from the hardware or the emulated register handlers. */
+     list_for_each_entry ( r, &pdev->vpci->handlers, node )
+     {
+         const struct vpci_register emu = {
+             .offset = reg + data_offset,
+             .size = size - data_offset
+         };
+         int cmp = vpci_register_cmp(&emu, r);
+         uint32_t val;
+         unsigned int read_size;
+ 
+         if ( cmp < 0 )
+             break;
+         if ( cmp > 0 )
+             continue;
+ 
+         if ( emu.offset < r->offset )
+         {
+             /* Heading gap, read partial content from hardware. */
+             read_size = r->offset - emu.offset;
+             val = vpci_read_hw(sbdf, emu.offset, read_size);
+             data = merge_result(data, val, read_size, data_offset);
+             data_offset += read_size;
+         }
+ 
+         val = r->read(pdev, r->offset, r->private);
+         val &= ~(r->rsvdp_mask | r->rsvdz_mask);
+ 
+         /* Check if the read is in the middle of a register. */
+         if ( r->offset < emu.offset )
+             val >>= (emu.offset - r->offset) * 8;
+ 
+         /* Find the intersection size between the two sets. */
+         read_size = min(emu.offset + emu.size, r->offset + r->size) -
+                     max(emu.offset, r->offset);
+         /* Merge the emulated data into the native read value. */
+         data = merge_result(data, val, read_size, data_offset);
+         data_offset += read_size;
+         if ( data_offset == size )
+             break;
+         ASSERT(data_offset < size);
+     }
+     spin_unlock(&pdev->vpci->lock);
+     read_unlock(&d->pci_lock);
+ 
+     if ( data_offset < size )
+     {
+         /* Tailing gap, read the remaining. */
+         uint32_t tmp_data = vpci_read_hw(sbdf, reg + data_offset,
+                                          size - data_offset);
+ 
+         data = merge_result(data, tmp_data, size - data_offset, data_offset);
+     }
+ 
+     return data & (0xffffffffU >> (32 - 8 * size));
+ }
+ 
+ /*
+  * Perform a maybe partial write to a register.
+  */
+@@ -550,84 +596,90 @@ static void vpci_write_helper(const struct pci_dev *pdev,
+ void vpci_write(pci_sbdf_t sbdf, unsigned int reg, unsigned int size,
+                 uint32_t data)
+ {
+     struct domain *d = current->domain;
+     const struct pci_dev *pdev;
+     const struct vpci_register *r;
+     unsigned int data_offset = 0;
+ 
+     if ( !size )
+     {
+         ASSERT_UNREACHABLE();
+         return;
+     }
+ 
+     /*
+      * Find the PCI dev matching the address, which for hwdom also requires
+      * consulting DomXEN.  Passthrough everything that's not trapped.
+      * If this is hwdom and the device is assigned to DomXEN, acquiring hwdom's
+      * pci_lock is sufficient.
+      *
+      * TODO: We need to take pci_locks in exclusive mode only if we
+      * are modifying BARs, so there is a room for improvement.
+      */
+     write_lock(&d->pci_lock);
+-    pdev = pci_get_pdev(d, sbdf);
+-    if ( !pdev && is_hardware_domain(d) )
+-        pdev = pci_get_pdev(dom_xen, sbdf);
++    if ( is_hardware_domain(d) )
++    {
++        pdev = pci_get_pdev(d, sbdf);
++        if ( !pdev )
++            pdev = pci_get_pdev(dom_xen, sbdf);
++    }
++    else
++        pdev = translate_virtual_device(d, &sbdf);
++
+     if ( !pdev || !pdev->vpci )
+     {
+         /* Ignore writes to read-only devices, which have no ->vpci. */
+         const unsigned long *ro_map = pci_get_ro_map(sbdf.seg);
+ 
+         write_unlock(&d->pci_lock);
+ 
+         if ( !ro_map || !test_bit(sbdf.bdf, ro_map) )
+             vpci_write_hw(sbdf, reg, size, data);
+         return;
+     }
+ 
+     spin_lock(&pdev->vpci->lock);
+ 
+     /* Write the value to the hardware or emulated registers. */
+     list_for_each_entry ( r, &pdev->vpci->handlers, node )
+     {
+         const struct vpci_register emu = {
+             .offset = reg + data_offset,
+             .size = size - data_offset
+         };
+         int cmp = vpci_register_cmp(&emu, r);
+         unsigned int write_size;
+ 
+         if ( cmp < 0 )
+             break;
+         if ( cmp > 0 )
+             continue;
+ 
+         if ( emu.offset < r->offset )
+         {
+             /* Heading gap, write partial content to hardware. */
+             vpci_write_hw(sbdf, emu.offset, r->offset - emu.offset,
+                           data >> (data_offset * 8));
+             data_offset += r->offset - emu.offset;
+         }
+ 
+         /* Find the intersection size between the two sets. */
+         write_size = min(emu.offset + emu.size, r->offset + r->size) -
+                      max(emu.offset, r->offset);
+         vpci_write_helper(pdev, r, write_size, reg + data_offset - r->offset,
+                           data >> (data_offset * 8));
+         data_offset += write_size;
+         if ( data_offset == size )
+             break;
+         ASSERT(data_offset < size);
+     }
+     spin_unlock(&pdev->vpci->lock);
+     write_unlock(&d->pci_lock);
+ 
+     if ( data_offset < size )
+         /* Tailing gap, write the remaining. */
+         vpci_write_hw(sbdf, reg + data_offset, size - data_offset,
+                       data >> (data_offset * 8));
+ }
+ 
+ /* Helper function to check an access size and alignment on vpci space. */

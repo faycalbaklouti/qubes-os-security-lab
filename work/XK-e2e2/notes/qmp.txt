@@ -1,0 +1,27 @@
+Tested on staging fd1959f8f6f5 with xl and libxenlight.so built from
+it, in a KVM guest running Xen and a Linux dom0. For the bad cases a
+small Python QMP server takes the place of QEMU on the domain's QMP
+socket, and "xl qemu-monitor-command <domid> 'info status'" talks to
+it.
+
+Reply to qmp_capabilities sent together with the greeting:
+
+  stock:   xl: libxl_qmp.c:1514: qmp_ev_callback_writable: Assertion `!ev->tx_buf' failed.
+           (xl killed by SIGABRT, exit 134)
+  patched: libxl: error: libxl_qmp.c:1815:qmp_ev_handle_message: Domain 13:Reply from QEMU to a command not yet sent: {...}
+           (exit 1)
+
+Second reply carrying the id of qmp_capabilities, sent before the
+caller's command:
+
+  stock:   xl prints FORGED_STALE_ID_REPLY as the result and exits 0
+  patched: same protocol error as above, exit 1
+
+With the patched library against a real QEMU 9.1.0 device model,
+"xl qemu-monitor-command" (info status, info version) and "xl save" /
+"xl restore" of an HVM guest work as before.
+
+Not tested: a device model running in a stub domain; the fake server
+ran in dom0.
+
+Logs and test code: <PROOF_URL>

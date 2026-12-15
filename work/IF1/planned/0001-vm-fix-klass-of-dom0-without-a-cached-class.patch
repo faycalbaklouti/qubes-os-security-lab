@@ -1,0 +1,69 @@
+From 3fbec7c707774df18ccb7fd2f383e52fa2f6fd41 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:52:34 +0100
+Subject: [PATCH] vm: fix klass of dom0 without a cached class
+
+Called on dom0, admin.vm.List lists all the qubes, so reading klass
+of a dom0 object whose class was not cached yet failed the "one line"
+assertion. qvm-remove hits this when it removes several qubes and a
+later one is in use: the earlier removal clears the qube list cache,
+vm_dependencies() gets dom0 as the value of default_guivm, and the
+next refresh_cache() reads its klass:
+
+    $ qvm-remove debian-12 debian-12-xfce
+    ...
+      File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 461, in klass
+        assert vm_list_data.count(b"\n") == 1
+    AssertionError
+
+Take the qube's own line from the reply instead.
+
+Fixes QubesOS/qubes-issues#10926
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tests/vm/properties.py |  9 +++++++++
+ qubesadmin/vm/__init__.py         | 10 ++++++----
+ 2 files changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/qubesadmin/tests/vm/properties.py b/qubesadmin/tests/vm/properties.py
+index 325eae8..5d0b81c 100644
+--- a/qubesadmin/tests/vm/properties.py
++++ b/qubesadmin/tests/vm/properties.py
+@@ -333,3 +333,12 @@ class TC_01_SpecialCases(qubesadmin.tests.vm.VMTestCase):
+             b"0\x00test-vm class=AppVM state=Running\n"
+         self.assertEqual(vm.klass, "AppVM")
+         self.assertAllCalled()
++
++    def test_021_klass_dom0(self):
++        vm = qubesadmin.vm.QubesVM(self.app, "dom0")
++        # on dom0, admin.vm.List lists all the qubes
++        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = \
++            b"0\x00dom0 class=AdminVM state=Running\n" \
++            b"test-vm class=AppVM state=Running\n"
++        self.assertEqual(vm.klass, "AdminVM")
++        self.assertAllCalled()
+diff --git a/qubesadmin/vm/__init__.py b/qubesadmin/vm/__init__.py
+index 813abe6..54f2243 100644
+--- a/qubesadmin/vm/__init__.py
++++ b/qubesadmin/vm/__init__.py
+@@ -507,10 +507,12 @@ class QubesVM(qubesadmin.base.PropertyHolder):
+                 vm_list_data = self.qubesd_call(
+                     self._method_dest, "admin.vm.List"
+                 )
+-                assert vm_list_data.count(b"\n") == 1
+-                vm_name, props = vm_list_data.decode("ascii").split(" ", 1)
+-                assert vm_name == self.name
+-                props = props.split(" ")
++                # called on dom0, admin.vm.List lists all the qubes
++                vm_list = dict(
++                    vm_data.split(" ", 1)
++                    for vm_data in vm_list_data.decode("ascii").splitlines()
++                )
++                props = vm_list[self.name].split(" ")
+                 props_dict = dict([vm_prop.split("=", 1) for vm_prop in props])
+                 self._klass = props_dict["class"]
+             except qubesadmin.exc.QubesDaemonAccessError:
+-- 
+2.56.1
+

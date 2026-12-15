@@ -1,0 +1,45 @@
+From 0eae03cf20ca0ec95174cf293331ff48b317ca43 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:34:52 +0000
+Subject: [PATCH] sshd: listen on localhost only
+
+services.qubes.sshd only needs sshd for qubes.Sshd, which connects to
+localhost:22 with socat. Enabling it also opened port 22 in the NixOS
+firewall and made sshd listen on all addresses, so the qube's netvm could
+reach it over the network.
+
+Listen on 127.0.0.1 and ::1 and keep the firewall closed. Both are
+mkDefault, so a configuration that wants network sshd can still set them.
+---
+ modules/qubes/sshd.nix | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/modules/qubes/sshd.nix b/modules/qubes/sshd.nix
+index f2eb7f5..3f39aa7 100644
+--- a/modules/qubes/sshd.nix
++++ b/modules/qubes/sshd.nix
+@@ -12,6 +12,20 @@ with lib; {
+     services.qubes.qrexec.enable = true;
+ 
+     services.qubes.qrexec.packages = [pkgs.qubes-sshd];
+-    services.openssh.enable = true;
++    # qubes.Sshd connects to localhost:22; keep sshd off the network
++    services.openssh = {
++      enable = true;
++      openFirewall = mkDefault false;
++      listenAddresses = mkDefault [
++        {
++          addr = "127.0.0.1";
++          port = 22;
++        }
++        {
++          addr = "[::1]";
++          port = 22;
++        }
++      ];
++    };
+   };
+ }
+-- 
+2.43.0
+

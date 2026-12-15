@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and the relevant Qubes review/prose skills, inspect all referenced artifacts, and deliver the exact review sections requested. I'll stop when the full critique is verified and output in the exact required format.

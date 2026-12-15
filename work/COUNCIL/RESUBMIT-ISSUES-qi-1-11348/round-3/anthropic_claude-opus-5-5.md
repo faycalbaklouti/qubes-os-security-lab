@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- The cause sentence ends with "and `release4.3` didn't get that change", but the next line says #1005 was merged into `release4.3`. Read together, the two lines contradict each other in tense (S4, T7). The past tense also states the branch's history, when the issue's subject is the 4.3.53 package. | Change it to "and 4.3.53 doesn't have that change."
+- Actual names the traceback as part of the behaviour ("then fails with a traceback from its cleanup step"). After the fix, `qvm-run` still exits 1 with a traceback (`QubesVMNotFoundError: No such domain: 'disp7739'`, in the "This branch" fold of qubes-core-admin#1005). A maintainer who tests 4.3.55 for the `r4.3-host-cur-test` label could read that traceback as "not fixed". Expected is correctly limited to removal, so nothing is wrong, but the Actual sentence points at the wrong signal (T7). | Change it to "Each `qvm-run` reports that there isn't enough memory and exits with an error. Both disposables stay in the list as halted:". The traceback lines in the excerpt and the fold can stay as they are.
+- The same cause sentence carries three identifiers: `main`, QubesOS/qubes-core-admin#867 and `release4.3` (W11, borderline). | Optional: drop "On `main`,", because #867 already names the change. The sentence then reads "QubesOS/qubes-core-admin#867 later brought it back on `main` for unnamed disposables only, and 4.3.53 doesn't have that change."
+
+What I checked, for the record: the fold is byte-identical to fold-4.3.53.txt. Commit a91f44d43350… is Marek's revert on `release4.3` with "Fixes …/11042" and "cherry picked from d4eaffe9", which matches the cause sentence. updates-status#7106 is titled "core-admin v4.3.55 (r4.3)", which backs the Fix line. #1005 is merged into `release4.3` (merge 8c29e525). The issue has no comments (checked in the snapshot and with a live API call), so no quoted text was rewritten. The title is unchanged, as the brief requires. style-check `--kind issue` exits 0 with one WARN, S6 on the fixed-form `Models used:` line, which is acceptable.
+
+Trade-offs, and the side maintainers would choose. The body is a pointer issue that keeps a short cause paragraph and the fold. A pure pointer would be shorter, but #1005 is merged and the issue stays open only until the update moves from testing to stable. A maintainer checking that the fix landed gains from the two cause sentences and the one trace, so maintainers would keep it (D3.7; settled as N9 in round 2). Additional information runs past the guide's 60 words (ISSUES.md rule 8). That number is information only, and each sentence there has its own reason, so it stays.
+
+CHOICE: n/a. The artifact offers no options. The plan's option A, as amended in rounds 1 and 2, is the one maintainers would prefer: ben-grande's 12 Dec steer that the PR carries the explanation, and D3.1 and D3.7.
+
+VERDICT: ready after the non-blocking changes

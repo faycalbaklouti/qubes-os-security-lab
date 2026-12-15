@@ -1,0 +1,1 @@
+cd /root/adv20/logs/arm1-stock; ls -la; grep -E '^(###|== )|ran-in|refused|exit code|sent |      /' must-keep-working.txt | cut -c1-150

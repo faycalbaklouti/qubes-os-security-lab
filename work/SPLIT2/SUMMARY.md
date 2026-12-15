@@ -1,0 +1,4 @@
+# SPLIT2 summary (12 Dec)
+Split: QubesOS/qubes-issues#11383 -> kept for --verify-only missing volume (live); new #11401 (scrypt pre-auth work, probe + unit test, minor), #11402 (inner tar errors exit 0, unit test, minor). qubes.xml bounded read not filed (read after HMAC). core-admin-client#545 Fixes lines updated.
+Already split earlier by lane SPLIT: #11331 -> #11399.
+Left as is (reasons in final message): qubes-issues #11389 #11377 #11372 #11330 #11321 #11400 #11373 #11381 #11364; TrenchBoot/grub#49, tor-control-panel#6, arkenoi/qubes-win-idd-driver#10, Gizooyx/qubes-os-helper#1, securedrop-workstation#2070, Rudd-O/ansible-qubes#22, ben-grande/qusal#147, quBSD#13, reynir/qubes-mirage-ssh-agent#19, palainp/qubes-mirage-dnshole#12, mirage/mirage-qubes#83, Whonix/onion-grater#15, mirage/qubes-mirage-firewall#238 #239, mirage/shared-memory-ring#45, rust-vmm#221, linuxboot/heads#2280, James333666999/qubes-core-wg#1.

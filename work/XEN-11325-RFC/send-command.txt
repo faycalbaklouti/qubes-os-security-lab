@@ -1,0 +1,48 @@
+# For the mail judge (queue item XEN-11325-RFC). Run on the workstation with the mail lock and
+# hydroxide-serve.sh / hydroxide-restore.sh as in JUDGE-QUEUE/README.md step 4.
+# Read the mailbox read-only until step 6. On any HOLD, write held/XEN-11325-RFC.md with the reason.
+#
+# 0. Not before 2026-12-15 13:00 UTC. XSA-533, XSA-534 and XSA-536 to XSA-541 are embargoed until
+#    12:00 UTC that day. Read https://xenbits.xen.org/xsa/ . If a published advisory covers this bug
+#    (Xen frees a legacy ioreq page that stays mapped in the target HVM's P2M): HOLD, no mail is
+#    needed, and tell the orchestrator so the tracker advisory gets the XSA number. If an advisory
+#    touches ioreq or P2M teardown and doesn't clearly exclude this bug: HOLD and send the item
+#    back for a new plan. If the page can't be read, try again later; send nothing without
+#    having read it, and HOLD if it stays unreadable.
+# 1. In Sent, find our mails to security@xenproject.org about the ioreq P2M bug:
+#    FIRST 2026-12-02 14:08:14 UTC, subject starts "Xen 4.19.6 / staging Ring -1 & Toolstack"
+#    LAST  2026-12-10 03:21:11 UTC, subject starts "Re: Xen 4.19.6 / staging", ends "(ioreq)"
+#    Can't find or read FIRST or LAST: HOLD. Never send with the subject that is in mail.txt.
+# 2. Inbox and Sent since 2 Dec, about this bug or in either thread (ours with
+#    security@xenproject.org, or the xen-devel thread of msg00877):
+#    any reply written by a person, whoever it is: HOLD. If it says the bug is public or closes
+#    the report, no mail is needed; any other reply goes back for a new plan;
+#    a later mail of ours to security@xenproject.org already says this bug is public: HOLD (duplicate);
+#    no reply, or only an automated receipt: continue.
+# 3. Read the bodies of FIRST and LAST. If either already tells security@xenproject.org that the
+#    ioreq P2M bug is public (a link to QubesOS/qubes-issues#11325 or to the tracker, or a statement
+#    that it is public): HOLD and record the quote in the item's note. This is the expected case: the
+#    9 Dec draft behind LAST says "Public status (no embargo requested)". Continue only if neither does.
+#    In a hold note, also record that msg00877 itself told the maintainers in its Cc on 11 Dec that
+#    the bug was reported to security@xenproject.org and is public in QubesOS/qubes-issues#11325.
+# 4. Open https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html . If the page
+#    lists a follow-up: HOLD, because that reply decides what we say next. It listed none on
+#    15 Dec 09:41 UTC. If the page can't be read, try again later; send nothing without having
+#    read it, and HOLD if it stays unreadable.
+# 5. Threading: --in-reply-to is LAST's Message-ID. --references comes from LAST's own headers,
+#    read in the .eml the send tool saved for LAST (hydroxide's IMAP view shows neither References
+#    nor In-Reply-To): LAST's References followed by LAST's Message-ID; if LAST has no References
+#    but an In-Reply-To, that ID followed by LAST's Message-ID; if neither can be read, only
+#    LAST's Message-ID. Never add FIRST from dates or subjects. --subject-replace NEW is LAST's exact subject, so only the
+#    Subject header changes and the body goes out byte for byte.
+# 6. Copy mail.txt to a local scratch dir, run the command with --dry-run, check the .eml (To is only
+#    security@xenproject.org, no Cc, Subject equals LAST's, threading headers as in step 5, body equal
+#    to mail.txt below its header block), then run it once without --dry-run. Log it with
+#    log_action.sh and append the Message-ID to sent-ids.txt.
+python3 /home/user/perf2/mail/hsend.py \
+  --to "security@xenproject.org" \
+  --subject-replace "ioreq P2M bug: already public" "<LAST subject>" \
+  --in-reply-to "<LAST Message-ID>" \
+  --references <IDs from step 5, each quoted> \
+  --out-dir /tmp/opencode/completion-20261212/XEN-11325-RFC-sent \
+  --dry-run mail.txt

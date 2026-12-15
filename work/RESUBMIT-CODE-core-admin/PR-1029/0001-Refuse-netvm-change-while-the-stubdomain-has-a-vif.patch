@@ -1,0 +1,196 @@
+From bb91b99fe13b995c6ddff41e3ebbc2a924550fec Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:11:05 +0000
+Subject: [PATCH] Refuse netvm change while the stubdomain has a vif
+
+A running HVM keeps using its old net qube after a netvm change if
+the guest uses the emulated network card, even when the new value is
+none. The stubdomain backs that card with a vif of its own, and the
+change moves only the guest's vif.
+
+Until the toolstack moves the stubdomain's vif too, refuse the change
+while that vif exists. The error says to shut the qube down first.
+The Linux stubdomain removes its vif when PV drivers unplug the card,
+so such an HVM can still switch while running. A default_netvm change
+checks every qube that uses the default before it detaches any.
+
+QubesOS/qubes-issues#6829
+---
+ qubes/app.py              | 31 +++++++++++++++++++------------
+ qubes/tests/app.py        | 33 +++++++++++++++++++++++++++++++++
+ qubes/tests/vm/mix/net.py | 34 ++++++++++++++++++++++++++++++++++
+ qubes/vm/mix/net.py       | 23 +++++++++++++++++++++++
+ 4 files changed, 109 insertions(+), 12 deletions(-)
+
+diff --git a/qubes/app.py b/qubes/app.py
+index f1c806e9..ee5cacdc 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -2042,18 +2042,25 @@ class Qubes(qubes.PropertyHolder):
+     ):
+         # pylint: disable=unused-argument,invalid-name
+         # on reset, newvalue is not given: the default is None
+-        for vm in self.domains:
+-            if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
+-                # Use pre-set event instead of pre-reset, so it can get both
+-                # old and new values, and perform necessary actions.
+-                # Especially, it needs to detach old netvm.
+-                vm.fire_event(
+-                    "property-pre-set:netvm",
+-                    pre_event=True,
+-                    name="netvm",
+-                    newvalue=newvalue,
+-                    oldvalue=oldvalue,
+-                )
++        vms = [
++            vm
++            for vm in self.domains
++            if hasattr(vm, "netvm") and vm.property_is_default("netvm")
++        ]
++        # refuse before the first qube is detached
++        for vm in vms:
++            vm.check_emulated_nic_netvm_change(newvalue)
++        for vm in vms:
++            # Use pre-set event instead of pre-reset, so it can get both
++            # old and new values, and perform necessary actions.
++            # Especially, it needs to detach old netvm.
++            vm.fire_event(
++                "property-pre-set:netvm",
++                pre_event=True,
++                name="netvm",
++                newvalue=newvalue,
++                oldvalue=oldvalue,
++            )
+ 
+     @qubes.events.handler(
+         "property-set:default_netvm", "property-reset:default_netvm"
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 1b66fe22..2b2c3835 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1504,6 +1504,39 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.app.default_netvm = None
+ 
++    def test_210_default_netvm_change_emulated_nic(self):
++        netvm = self.app.add_new_vm(
++            "AppVM",
++            name="netvm1",
++            template=self.template,
++            label="red",
++            provides_network=True,
++            netvm=None,
++        )
++        self.app.default_netvm = netvm
++        self.appvm.virt_mode = "hvm"
++        with (
++            mock.patch.object(self.app, "vmm", offline_mode=False) as mock_vmm,
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.detach_network"
++            ) as mock_detach,
++        ):
++            # the stubdomain, and its network interface
++            mock_vmm.xs.read.return_value = b"5"
++            mock_vmm.xs.ls.side_effect = lambda _, path: (
++                ["0"] if path == "/local/domain/5/device/vif" else None
++            )
++            with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                self.app.default_netvm = None
++            with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                del self.app.default_netvm
++            # the other qubes on the default netvm stay attached
++            mock_detach.assert_not_called()
++        self.assertIs(self.app.default_netvm, netvm)
++
++        self.app.default_netvm = None
++
+     def test_300_preload_default_dispvm(self):
+         """Fire event for new setting from no previous one."""
+         self.appvm.features["preload-dispvm-max"] = "1"
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..2136b58d 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -329,6 +329,40 @@ class TC_00_NetVMMixin(
+             vm.is_preload = False
+             del vm.features["deferred-netvm-original"]
+ 
++    def test_147_netvm_change_emulated_nic(self):
++        vm = self.get_vm(virt_mode="hvm")
++        self.setup_netvms(vm)
++        vifs = {"/local/domain/5/device/vif": ["0"]}
++        with (
++            patch.object(vm.app, "vmm", offline_mode=False) as mock_vmm,
++            patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            patch("qubes.vm.mix.net.NetVMMixin.attach_network"),
++            patch("qubes.vm.mix.net.NetVMMixin.detach_network") as mock_detach,
++            patch("qubes.vm.qubesvm.QubesVM.update_qdb_netvm_entries"),
++        ):
++            # the stubdomain, and its network interface
++            mock_vmm.xs.read.return_value = b"5"
++            mock_vmm.xs.ls.side_effect = lambda _, path: vifs.get(path)
++            for netvm in (self.netvm2, None):
++                with self.subTest(netvm=netvm):
++                    with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                        vm.netvm = netvm
++            mock_detach.assert_not_called()
++            self.assertIs(vm.netvm, self.netvm1)
++
++            # the netvm it already has is not a change
++            vm.netvm = self.netvm1
++
++            # once the qube is shut down
++            with patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: False):
++                vm.netvm = self.netvm2
++            self.assertIs(vm.netvm, self.netvm2)
++
++            # the guest's PV drivers unplugged the emulated card
++            vifs["/local/domain/5/device/vif"] = []
++            vm.netvm = self.netvm1
++            self.assertIs(vm.netvm, self.netvm1)
++
+     def test_150_ip(self):
+         vm = self.get_vm()
+         self.setup_netvms(vm)
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..c15c49d9 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -593,10 +593,33 @@ class NetVMMixin(qubes.events.Emitter):
+             oldvalue=oldvalue,
+         )
+ 
++    def check_emulated_nic_netvm_change(self, newvalue):
++        """Refuse a netvm change while the stubdomain has a network interface.
++
++        That interface backs the network card emulated for an HVM, and it
++        stays connected to the old netvm. The Linux stubdomain removes it
++        when the guest's PV drivers unplug the emulated card.
++        """
++        if (
++            newvalue != self.netvm
++            and self.is_running()
++            and self.stubdom_xid != -1
++            and self.app.vmm.xs.ls(
++                "", "/local/domain/{}/device/vif".format(self.stubdom_xid)
++            )
++        ):
++            raise qubes.exc.QubesVMNotHaltedError(
++                self,
++                "Cannot change netvm of {!s} until it is shut down: its "
++                "emulated network card would stay connected to the old "
++                "netvm".format(self),
++            )
++
+     @qubes.events.handler("property-pre-set:netvm")
+     def on_property_pre_set_netvm(self, event, name, newvalue, oldvalue=None):
+         """Run sanity checks before setting a new NetVM"""
+         # pylint: disable=unused-argument
++        self.check_emulated_nic_netvm_change(newvalue)
+         if newvalue is not None:
+             if (
+                 not self.app.vmm.offline_mode
+-- 
+2.43.0
+

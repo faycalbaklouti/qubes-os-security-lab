@@ -1,0 +1,48 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [RFC PATCH] xen/ioreq: do not free guest GFN page on ioreq_server_alloc_pages() failure
+
+When an ioreq server has already mapped its pages from guest GFNs via
+XEN_DMOP_get_ioreq_server_info (legacy GFN path), a subsequent
+XENMEM_acquire_resource call invokes ioreq_server_alloc_pages().
+ioreq_server_alloc_mfn(s, false) detects !gfn_eq(iorp->gfn, INVALID_GFN)
+and returns -EPERM, but ioreq_server_alloc_pages() unconditionally runs
+ioreq_server_free_mfn(s, false) on any non-zero rc.
+
+Because ioreq_server_free_mfn() unmaps iorp->va, clears iorp->page, and
+calls put_page_alloc_ref() followed by put_page_and_type(), this drops
+PGC_allocated and frees the target HVM guest's RAM page back to Xen's
+domheap while the GFN remains mapped writable in the target domain's P2M
+and IOMMU (and leaves iorp->gfn set with iorp->va == NULL).
+
+Only roll back s->ioreq via ioreq_server_free_mfn() when allocating
+s->bufioreq fails after s->ioreq succeeded, and assert in
+ioreq_server_free_mfn() that iorp->gfn is INVALID_GFN.
+---
+diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
+index 727187c..8825f5e 100644
+--- a/xen/common/ioreq.c
++++ b/xen/common/ioreq.c
+@@ -314,6 +314,8 @@ static void ioreq_server_free_mfn(struct ioreq_server *s, bool buf)
+     if ( !page )
+         return;
+ 
++    ASSERT(gfn_eq(iorp->gfn, INVALID_GFN));
++
+     iorp->page = NULL;
+ 
+     unmap_domain_page_global(iorp->va);
+@@ -471,10 +473,11 @@ static int ioreq_server_alloc_pages(struct ioreq_server *s)
+     rc = ioreq_server_alloc_mfn(s, false);
+ 
+     if ( !rc && (s->bufioreq_handling != HVM_IOREQSRV_BUFIOREQ_OFF) )
++    {
+         rc = ioreq_server_alloc_mfn(s, true);
+-
+-    if ( rc )
+-        ioreq_server_free_mfn(s, false);
++        if ( rc )
++            ioreq_server_free_mfn(s, false);
++    }
+ 
+     return rc;
+ }

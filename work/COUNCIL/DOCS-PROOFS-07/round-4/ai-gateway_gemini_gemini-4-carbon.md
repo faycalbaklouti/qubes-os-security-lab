@@ -1,0 +1,1 @@
+I read this as a council review task - read PROMPT.md and inspect all referenced proof documents and rules to deliver the requested critique. I'll stop when the review is complete and formatted strictly with the sections PROMPT.md specifies.

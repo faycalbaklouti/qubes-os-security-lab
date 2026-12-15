@@ -1,0 +1,56 @@
+boot_id adefbacc-da71-476b-beb7-59605ee60071 host dom0 date 2026-12-13T18:04:53Z
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+
+air-other: RemoteVM, relayvm=a20-drop (a20-relay does not serve it)
+  policy: 29:test.Where  +denyvault   a20-work  a20-vault-remote  deny
+  policy: 30:test.Where  +denyvault   a20-work  @anyvm            allow target=a20-drop-remote
+  policy: 32:test.Where  +otherrelay  a20-work  @anyvm            allow target=air-drop
+
+== An explicit deny for the RemoteVM the caller names
+### L1-deny-for-named-remotevm
+  [a20-work]$ qrexec-client-vm a20-vault-remote test.Where+denyvault
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+denyvault: a20-work -> a20-vault-remote: denied: denied by policy /etc/qubes/policy.d/30-adv20.policy:29
+  relay qube executed:
+    (no transport call)
+
+### L1c-same-service-other-remotevm
+  [a20-work]$ qrexec-client-vm a20-drop-remote test.Where+denyvault
+    ran-in=a20-drop source-seen=a20-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+denyvault: a20-work -> a20-drop-remote: allowed to a20-drop-remote
+    qrexec: test.Where+denyvault: a20-work-remote -> a20-drop: allowed to a20-drop
+  relay qube executed:
+    executed: QUBESRPC test.Relay+a20-drop-remote+test.Where+denyvault a20-work
+
+== The caller names a qube that the resolved target's relay does not serve (documented qubesair.SSHProxy script)
+### L2-remotevm-behind-another-relay
+  [a20-work]$ qrexec-client-vm air-other test.Where+otherrelay
+    Error: Could not read remote qube for target 'air-other'.
+    exit code 1
+  dom0 policy daemon:
+    qrexec: test.Where+otherrelay: a20-work -> air-other: allowed to air-drop
+  relay qube executed:
+    executed: QUBESRPC qubesair.SSHProxy+air-other+test.Where+otherrelay a20-work
+
+### L3-local-qube-named
+  [a20-work]$ qrexec-client-vm a20-vault test.Where+otherrelay
+    Error: Could not read remote qube for target 'a20-vault'.
+    exit code 1
+  dom0 policy daemon:
+    qrexec: test.Where+otherrelay: a20-work -> a20-vault: allowed to air-drop
+  relay qube executed:
+    executed: QUBESRPC qubesair.SSHProxy+a20-vault+test.Where+otherrelay a20-work
+
+relay qube's QubesDB /remote entries:
+  a20-drop-remote
+  a20-vault-remote
+  a20-work-remote
+  air-drop
+  air-vault

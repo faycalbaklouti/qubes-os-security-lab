@@ -1,0 +1,194 @@
+### main 4d8c2519: gui-daemon/xside.c parse_cmdline_prop (lines 4617-4690)
+static void parse_cmdline_prop(Ghandles *g) {
+    int prop_num;
+    char *name, *type, *value;
+
+    for (prop_num = 0; prop_num < MAX_EXTRA_PROPS; prop_num++) {
+        if (!g->extra_props[prop_num].raw_option)
+            continue;
+
+        name = strtok(g->extra_props[prop_num].raw_option, "=");
+        type = strtok(NULL, ":");
+        value = strtok(NULL, "");
+
+        if (!name || !type || !value) {
+            fprintf(stderr, "Invalid -p argument format: should be PROP_NAME=TYPE:VALUE\n");
+            exit(1);
+        }
+
+        g->extra_props[prop_num].prop = XInternAtom(g->display, name, False);
+        if (g->extra_props[prop_num].prop == None) {
+            fprintf(stderr, "Failed to get %s atom\n", name);
+            exit(1);
+        }
+        if (strcmp(type, "s") == 0) {
+            g->extra_props[prop_num].type = XA_STRING;
+            g->extra_props[prop_num].format = 8;
+            g->extra_props[prop_num].data = strdup(value);
+            g->extra_props[prop_num].nelements = strlen(value);
+        } else if (strcmp(type, "a") == 0) {
+            Atom value_a;
+            g->extra_props[prop_num].type = XA_ATOM;
+            g->extra_props[prop_num].format = 32;
+            g->extra_props[prop_num].data = malloc(sizeof(Atom));
+            value_a = XInternAtom(g->display, value, False);
+            if (value_a == None) {
+                fprintf(stderr, "Failed to get %s atom\n", value);
+                exit(1);
+            }
+            *(Atom*)g->extra_props[prop_num].data = value_a;
+            g->extra_props[prop_num].nelements = 1;
+        } else if (strcmp(type, "c") == 0) {
+            char *value_tok;
+            long *value_c;
+            int nelements, i;
+
+            nelements = 1;
+            for (i = 0; value[i] != '\0'; i++)
+                if (value[i] == ',')
+                    nelements++;
+
+            value_c = malloc(nelements * 4);
+            if (!value_c) {
+                fprintf(stderr, "Out of memory\n");
+                exit(1);
+            }
+            i = 0;
+            while ((value_tok = strtok(value, ","))) {
+                errno = 0;
+                value_c[i] = strtoul(value_tok, NULL, 0);
+                if (errno) {
+                    perror("strtoul");
+                    exit(1);
+                }
+                i++;
+                value = NULL;
+            }
+            assert(i == nelements);
+            g->extra_props[prop_num].type = XA_CARDINAL;
+            g->extra_props[prop_num].format = 32;
+            g->extra_props[prop_num].data = (char*)value_c;
+            g->extra_props[prop_num].nelements = nelements;
+        } else {
+            fprintf(stderr, "Unsupported -p format: %s\n", type);
+            exit(1);
+        }
+
+### main: where extra_props are applied (lines 440-455)
+            32, PropModeReplace,
+            (const unsigned char *)&vm_window->remote_winid,
+            1);
+
+    /* extra properties from command line */
+    for (i = 0; i < MAX_EXTRA_PROPS; i++) {
+        if (g->extra_props[i].prop) {
+            XChangeProperty(g->display, child_win, g->extra_props[i].prop,
+                    g->extra_props[i].type, g->extra_props[i].format,
+                    PropModeReplace,
+                    (const unsigned char*)g->extra_props[i].data,
+                    g->extra_props[i].nelements);
+        }
+    }
+
+    if (vm_window->remote_winid == FULLSCREEN_WINDOW_ID) {
+
+### qubes-core-admin-client main e0746d6 qubesadmin/tools/qvm_start_daemon.py kde_guid_args (the only -p caller)
+    @staticmethod
+    def kde_guid_args(vm):
+        """Return KDE-specific arguments for gui-daemon, if applicable"""
+
+        guid_cmd = []
+        # native decoration plugins is used, so adjust window properties
+        # accordingly
+        guid_cmd += ["-T"]  # prefix window titles with VM name
+        # get owner of X11 session
+        session_owner = None
+        for line in subprocess.check_output(["xhost"]).splitlines():
+            if line == b"SI:localuser:root":
+                pass
+            elif line.startswith(b"SI:localuser:"):
+                session_owner = line.split(b":")[2].decode()
+        if session_owner is not None:
+            data_dir = os.path.expanduser(
+                "~{}/.local/share".format(session_owner)
+            )
+        else:
+            # fallback to current user
+            data_dir = os.path.expanduser("~/.local/share")
+
+        guid_cmd += [
+            "-p",
+            "_KDE_NET_WM_COLOR_SCHEME=s:{}".format(
+                os.path.join(data_dir, "qubes-kde", vm.label.name + ".colors")
+            ),
+        ]
+        return guid_cmd
+
+
+### current PR head diff (c61820de)
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 89ad85a6..1a49c28b 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -25,6 +25,7 @@
+ #define _GNU_SOURCE 1
+ #include <stdio.h>
+ #include <inttypes.h>
++#include <ctype.h>
+ #include <stdlib.h>
+ #include <err.h>
+ #include <sys/types.h>
+@@ -4582,32 +4583,29 @@ static void parse_cmdline_prop(Ghandles *g) {
+             *(Atom*)g->extra_props[prop_num].data = value_a;
+             g->extra_props[prop_num].nelements = 1;
+         } else if (strcmp(type, "c") == 0) {
+-            char *value_tok;
+-            long *value_c;
+-            int nelements, i;
+-
+-            nelements = 1;
+-            for (i = 0; value[i] != '\0'; i++)
+-                if (value[i] == ',')
+-                    nelements++;
+-
+-            value_c = malloc(nelements * 4);
+-            if (!value_c) {
+-                fprintf(stderr, "Out of memory\n");
+-                exit(1);
+-            }
+-            i = 0;
+-            while ((value_tok = strtok(value, ","))) {
++            char *value_tok, *endptr;
++            unsigned long *value_c = NULL;
++            int nelements = 0;
++
++            while ((value_tok = strsep(&value, ",")) != NULL) {
++                const char *p = value_tok;
++                unsigned long val;
++
++                while (isspace((unsigned char)*p))
++                    p++;
+                 errno = 0;
+-                value_c[i] = strtoul(value_tok, NULL, 0);
+-                if (errno) {
+-                    perror("strtoul");
+-                    exit(1);
+-                }
+-                i++;
+-                value = NULL;
++                val = strtoul(p, &endptr, 0);
++                while (isspace((unsigned char)*endptr))
++                    endptr++;
++                if (errno || *p == '-' || endptr == p ||
++                        *endptr != '\0' || val > UINT32_MAX)
++                    errx(1, "Invalid cardinal value in -p argument: '%s'",
++                         value_tok);
++                value_c = reallocarray(value_c, nelements + 1, sizeof(*value_c));
++                if (!value_c)
++                    err(1, "reallocarray");
++                value_c[nelements++] = val;
+             }
+-            assert(i == nelements);
+             g->extra_props[prop_num].type = XA_CARDINAL;
+             g->extra_props[prop_num].format = 32;
+             g->extra_props[prop_num].data = (char*)value_c;

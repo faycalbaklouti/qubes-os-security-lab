@@ -1,0 +1,1 @@
+I read this as a council review request - read `PROMPT.md` and the required Qubes review skills, inspect every referenced artifact, and deliver the exact review sections requested without writing replacement text or code. I'll stop when the review verdict and all required sections from `PROMPT.md` are delivered.

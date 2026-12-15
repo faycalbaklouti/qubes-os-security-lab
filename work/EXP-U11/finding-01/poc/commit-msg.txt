@@ -1,0 +1,22 @@
+receiver: Validate the length of GSO packets before segmenting them
+
+ReceiverRingProcessLargePacket() works out how much TCP payload to
+segment by subtracting the header lengths from the length field of the
+IP header. Both that field and the decision to treat the packet as GSO
+come from the backend. ParsePacket() only rejects a length field that is
+larger than the data received, so a length field smaller than the
+headers wraps Length to almost 4 GiB.
+
+__ReceiverRingBuildSegment() then builds a segment whose payload was
+never written, because ReceiverRingPullup() fails once the real payload
+has run out and its result is ignored. With large receive offload
+enabled that is one bogus segment per packet. With it disabled the loop
+keeps allocating a packet and a page per segment until the packet cache
+is exhausted. The GSO path is also taken for packets in which no TCP
+header was parsed.
+
+Drop a GSO packet unless IP and TCP headers were parsed and the payload
+length derived from the IP header is covered by the data received.
+
+This is an RFC patch from an anonymous contributor and carries no
+Signed-off-by.

@@ -1,0 +1,73 @@
+From a6a2da17a51a972168a66dc71c313ba3c0e91980 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:39:39 +0000
+Subject: [PATCH] xside: ignore stale _NET_FRAME_EXTENTS on unframed windows
+
+Window managers such as xfwm4 leave _NET_FRAME_EXTENTS on a client window after unmapping and unframing it. When the window is later mapped with override_redirect=1, moveresize_vm_window() still subtracted those stale extents, pushing negative boundary coordinates past -MAX_WINDOW_WIDTH/-MAX_WINDOW_HEIGHT (aborting qubes-guid in do_shm_update()) and causing repeated ConfigureNotify/force_on_screen() move loops near the top work-area edge.
+
+Only subtract _NET_FRAME_EXTENTS while the window is non-override-redirect and currently reparented in a WM frame, and delete stale _NET_FRAME_EXTENTS on override-redirect moves.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/xside.c | 39 +++++++++++++++++++++++----------------
+ 1 file changed, 23 insertions(+), 16 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index a46bc72..6f9daa3 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2091,28 +2091,35 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
+     int x = 0, y = 0;
+     Window win;
+     Atom act_type;
+-    long *frame_extents; // left, right, top, bottom
+-    unsigned long nitems, bytesleft;
+-    int ret, act_fmt;
++    long *frame_extents = NULL; // left, right, top, bottom
++    unsigned long nitems = 0, bytesleft = 0;
++    int ret, act_fmt = 0;
+     XSetWindowAttributes attr;
+ 
+     assert(!(vm_window->is_docked && apply_override_redirect));
+ 
+     if (!vm_window->is_docked) {
+         /* we have window content coordinates, but XMoveResizeWindow requires
+-         * left top *border* pixel coordinates (if any border is present). */
+-        ret = XGetWindowProperty(g->display, vm_window->local_winid,
+-                g->frame_extents, 0, desktop_coordinates_size,
+-                False, XA_CARDINAL, &act_type, &act_fmt, &nitems, &bytesleft,
+-                (unsigned char**)&frame_extents);
+-        if (ret == Success && nitems == desktop_coordinates_size) {
+-            x = vm_window->x - frame_extents[0];
+-            y = vm_window->y - frame_extents[2];
+-            XFree(frame_extents);
+-        } else {
+-            /* assume no border */
+-            x = vm_window->x;
+-            y = vm_window->y;
++         * left top *border* pixel coordinates (if any border is present).
++         * Override-redirect or unframed windows have no WM frame, so ignore
++         * any stale _NET_FRAME_EXTENTS left from an earlier mapped state. */
++        x = vm_window->x;
++        y = vm_window->y;
++        if (!vm_window->override_redirect && vm_window->local_frame_winid != 0) {
++            ret = XGetWindowProperty(g->display, vm_window->local_winid,
++                    g->frame_extents, 0, desktop_coordinates_size,
++                    False, XA_CARDINAL, &act_type, &act_fmt, &nitems, &bytesleft,
++                    (unsigned char**)&frame_extents);
++            if (ret == Success) {
++                if (act_type == XA_CARDINAL && act_fmt == 32 &&
++                        nitems == desktop_coordinates_size) {
++                    x = vm_window->x - frame_extents[0];
++                    y = vm_window->y - frame_extents[2];
++                }
++                XFree(frame_extents);
++            }
++        } else if (vm_window->override_redirect) {
++            XDeleteProperty(g->display, vm_window->local_winid, g->frame_extents);
+         }
+     } else
+         if (!XTranslateCoordinates(g->display, g->root_win,
+-- 
+2.43.0
+

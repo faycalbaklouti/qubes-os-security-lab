@@ -1,0 +1,111 @@
+xenvbd can send a block backend pages of guest memory that Windows never
+wrote to the disk. The backend only has to raise "sector-size" in
+XenStore while the disk is connected.
+
+I saw this with xenvbd version 9.1.0.0 built from db1af4dede92, the
+commit used by Qubes Windows Tools 4.3.0-1, on 64-bit Windows 11 with
+Driver Verifier off. After a change from 512 to 4096, one 4 KiB write
+reached the backend as a 32 KiB request at 8 times the offset. The seven
+extra pages held 20,495 non-zero bytes of other guest memory, and one of
+them matched a buffer of another process. Master df4cd2c55715 has the
+same code in the places named below. I read it but didn't build or run
+it.
+
+SUPPORT.md says the Windows frontend trusts its backend, so I'm
+reporting a normal bug. The bug matters for Qubes OS, where the disk
+backend can run in a less trusted domain than the Windows guest. That
+domain can't choose which pages it gets.
+
+While the disk is active, FrontendBackend() calls FrontendReadDiskInfo()
+on backend watch events. That function reads "sector-size" again, as the
+original driver already did. Windows isn't told about the new size, and
+in my runs it went on issuing requests in 512-byte blocks for a while.
+TargetReadWrite() checks the extent of a request against the size of the
+disk but not against its data buffer. BlkifRingPrepareReadWrite() then
+turns the 8 blocks of a 4 KiB write into 8 << 3 = 64 blkif sectors of
+512 bytes. For this write the scatter-gather list describes one page.
+AdapterGetNextSGEntry() checks its index only with ASSERT3U, so a
+release build walks past the last entry. For a write, the driver grants
+the backend whatever pages the memory behind the list names, or copies
+them into a bounce page for it. For a read, the code grants such pages
+writable or copies the data of the backend into them afterwards. I only
+read that path: in every run the other process found its buffer
+unchanged.
+
+A fix could have three parts, and I'd take all three:
+
+1. In FrontendReadDiskInfo(), read the two sector sizes only while
+   connecting, and keep reading "sectors" on watch events. This part
+   removes the cause, because the size can no longer change under a
+   connected disk. Linux blkfront reads only "sectors" again on a
+   connected device [1]. FrontendConnect() also runs after suspend and
+   resume, so a different size would still be taken then.
+
+2. In TargetReadWrite(), next to the extent check, fail the SRB as an
+   invalid request when its blocks, at the current sector size, need
+   more bytes than its data buffer has. This check catches a request
+   that doesn't match the size when it is queued, for example after such
+   a reconnect. Alone it leaves a window, because the size is read again
+   when the request is prepared.
+
+3. In AdapterGetNextSGEntry(), return failure in release builds too when
+   the index reaches NumberOfElements, so that the segment fails. This
+   bound protects the walk itself when the request is prepared.
+
+I built db1af4dede92 with all three parts using the EWDK and ran the
+test below on the same machine. The driver ignored the new value, all
+four writes landed complete at the right offsets, and the backend got no
+other bytes. An unmodified build from the same tree behaved like the
+shipped driver. The changed build also handled disks that start with
+4096-byte and with 512-byte sectors, and an online resize from 64 to 96
+MiB.
+
+I also ran two builds without part 1. With parts 2 and 3, all four
+writes and both reads failed at once with error 1. With part 3 only,
+Windows retried the first three writes for about 25 seconds each and
+then returned error 1117, because a failed prepare is reported as busy.
+The fourth write then succeeded at the right offset, so Windows had
+apparently picked up the new size by then. Neither build sent the
+backend bytes that the test hadn't written.
+
+I didn't test older releases, suspend and resume, 32-bit Windows, or the
+changed build under Driver Verifier.
+
+To reproduce:
+
+1. Give a Windows guest a zero-filled disk with 512-byte sectors. I used
+   a 128 MiB image in a second domain, attached with qvm-block.
+2. In the guest, open the raw disk unbuffered, write 512 bytes at offset
+   51200 and keep the handle open.
+3. In the backend domain (the path is for Linux blkback), run
+     xenstore-write backend/vbd/<guest domid>/<devid>/sector-size 4096
+4. In the guest, write 4096 bytes at offset 1 MiB.
+5. In the backend, look at the image at offsets 1 MiB and 8 MiB.
+
+In my run with the shipped driver the write returned success, and the
+scan of the image printed:
+
+  REGION W1PAGE-unshifted(lba512=2048) off=0x100000 len=4096 nonzero=0 trigger_bytes=0 other_nonzero=0 victim_secret_hits=0
+  REGION W1PAGE-shifted-x8(lba512=2048) off=0x800000 len=32768 nonzero=24591 trigger_bytes=4096 other_nonzero=20495 victim_secret_hits=64
+
+trigger_bytes are the bytes that the test wrote. victim_secret_hits
+counts 64-byte lines of a marked buffer that a second process writes to
+C:. The test starts that process only to recognise one of the pages.
+What the extra pages held varied between runs.
+
+Logs, scripts and the build output are here:
+PROOF_URL
+
+That folder also has the unsigned diff, only to document the build I
+tested. I can't give a Signed-off-by under my real name, so I'm sending
+a description instead of a patch, as with the xencrsh report [2].
+
+[1] https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/drivers/block/xen-blkfront.c?id=0c2bc7e77f8a46125d6da37a048612fe7dd4be24#n2328
+[2] https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00075.html
+
+Models used: finding by Gemini 4 Carbon and Gemini 4 Neon.
+Models used: verification by Claude Opus 5.5 and Gemini 4 Neon.
+Models used: reference change and text by Claude Fable 5.2.
+Models used: tests by Claude Fable 5.2, Claude Opus 5.5 and GPT 6.3 Astra.
+Models used: review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+Written with AI assistance.

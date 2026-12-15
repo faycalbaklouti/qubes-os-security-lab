@@ -1,0 +1,60 @@
+{
+ "__typename": "PullRequest",
+ "number": 224,
+ "title": "libxenvchan: fix use of uninitialized fields on init failure [bug:mid]",
+ "body": "Fixes a crash in `libxenvchan` when `libxenvchan_server_init()` fails early (for example when a qube hits its `xen_gntalloc` page limit).\n\nOn init failure, `libxenvchan_close()` runs on a partially initialized `struct libxenvchan`: it frees an uninitialized `xs_path` pointer (since upstream `3ab6ea992b0e`) and can unmap ring buffers that were never mapped, crashing the caller instead of returning `NULL`.\n\n### Change\n\n- Add patch `0630` (after `0602`, which touches the same function): use `calloc()` in both init functions and unmap only buffers that were mapped.\n\n### Verification\n\n- Live nested Qubes OS 4.3 (Fedora 44 qube, Fedora `xen-libs` 4.21.2, whose `tools/libs/vchan` matches 4.22.0 and `master`):\n  - Direct `libxenvchan_server_init()` with no grant pages available: `SIGSEGV` before -> returns `NULL` after.\n  - Second concurrent 1 MiB qrexec call at `gntalloc` limit `1024` under `MALLOC_PERTURB_=165`: `SIGSEGV` before -> fails cleanly (or succeeds via fallback in QubesOS/qubes-core-qrexec#257) after.\n- `dom0` (where `qrexec-client` uses this library), Xen 4.19.6 `xen-libs` with this patch: see \"End-to-end test in dom0\" below. There the failure was forced for one process; the second-1 MiB-call scenario itself was not run in `dom0`.\n- Scripts, raw logs, and upstream patch: https://gist.github.com/faycalbaklouti/837c684c7daf071a46f08bfc19090076\n\n### Packaging notes\n\n- Applies to `dom0` only (Arch does not apply `0602`; Fedora/Debian guests receive the fix via upstream Xen (not submitted to `xen-devel` yet, no `Signed-off-by`)).\n- Patch number `0630` is free on `main` (renumber as needed for `release4.3` or #200).\n- CI: all jobs pass, including the Arch VM build and install.\n\n### End-to-end test in dom0\n\nTested end to end on Qubes OS 4.3.2 (nested lab, dom0 Xen 4.19.6): the official `xen-4.19.6-7.fc41` source RPM plus this patch (byte-identical, applied with `--fuzz=0` after 0602), rebuilt and installed as dom0's `xen-libs`. To make `libxenvchan_server_init()` fail early, `qrexec-client -d <qube> user:true` ran in a private mount namespace with `/dev/null` over `/dev/xen/gntalloc`, so only that process loses grant sharing.\n\nWith stock `xen-libs` and `MALLOC_PERTURB_=165` it dies with SIGSEGV (3/3, also reproduced on bare metal); with this change it exits with `Failed to start data vchan server` (3/3). Normal dom0 -> qube calls and a 5 MB transfer worked with the patched library (one of six calls hit a vchan connection timeout right after the swap in the slow nested lab). Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a429659f733ee56a2c1d04ba063c5f2f7e65eaab/proofs/QubesOS__qubes-vmm-xen__224/README.md\n\n```text\n-- stock xen-libs: xen-libs-4.19.6-7.fc41.x86_64 libxenvchan eb8a9241544ec895\n   failing grant sharing, env 'MALLOC_PERTURB_=165', 3 runs, exit codes: 139 139 139  (125 = clean failure, 139 = SIGSEGV)\n-- PR xen-libs: xen-libs-4.19.6-7.fc41.l3pr224.x86_64 libxenvchan 94d89e08e644754d\n   failing grant sharing, env 'MALLOC_PERTURB_=165', 3 runs, exit codes: 125 125 125  (125 = clean failure, 139 = SIGSEGV)\n```\n\n\n\nFull traces of the end-to-end runs (verbatim; lab host names removed):\n\n<details><summary>Before: stock xen-libs 4.19.6-7 (nested lab)</summary>\n\n```text\n== 2026-12-12T12:01:43Z nested lab dom0 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6 KSM at L0: on (nested lab)\n-- stock xen-libs: xen-libs-4.19.6-7.fc41.x86_64 libxenvchan eb8a9241544ec895\n   normal calls: call1:ok call2:ok call3:ok | 5 MB through dom0 -> qube: 5000000\n   failing grant sharing, env 'none', 3 runs, exit codes: 125 125 125  (125 = clean failure, 139 = SIGSEGV)\n   failing grant sharing, env 'MALLOC_PERTURB_=165', 3 runs, exit codes: 139 139 139  (125 = clean failure, 139 = SIGSEGV)\n   normal calls afterwards: call1:ok call2:ok call3:ok | 5 MB through dom0 -> qube: 5000000\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a429659f733ee56a2c1d04ba063c5f2f7e65eaab/proofs/QubesOS__qubes-vmm-xen__224/traces/01-before-stock-xen-libs-4-19-6-7-nested-la.txt\n\n</details>\n\n<details><summary>After: xen-libs with this patch</summary>\n\n```text\n-- PR xen-libs: xen-libs-4.19.6-7.fc41.l3pr224.x86_64 libxenvchan 94d89e08e644754d\n   normal calls: call1:2026-12-12 12:09:01.680 qrexec-client[32751]: vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout\n2026-12-12 12:09:01.681 qrexec-client[32751]: qrexec-client.c:408:main: qrexec connection timeout call2:ok call3:ok | 5 MB through dom0 -> qube: 5000000\n   failing grant sharing, env 'none', 3 runs, exit codes: 125 125 125  (125 = clean failure, 139 = SIGSEGV)\n   failing grant sharing, env 'MALLOC_PERTURB_=165', 3 runs, exit codes: 125 125 125  (125 = clean failure, 139 = SIGSEGV)\n   normal calls afterwards: call1:ok call2:ok call3:ok | 5 MB through dom0 -> qube: 5000000\nxen-libs-2001:4.19.6-7.fc41.l3pr224   \n-- restored: xen-libs-4.19.6-7.fc41.x86_64 libxenvchan eb8a9241544ec895\nrpm -V xen-libs: clean\n== done 2026-12-12T12:11:22Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a429659f733ee56a2c1d04ba063c5f2f7e65eaab/proofs/QubesOS__qubes-vmm-xen__224/traces/02-after-xen-libs-with-this-patch.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-07T02:13:45Z",
+ "updatedAt": "2026-12-12T14:00:58Z",
+ "url": "https://github.com/QubesOS/qubes-vmm-xen/pull/224",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/libxenvchan-init-failure",
+ "headRefOid": "dcfefe003d03213ad9b07398bd94eebd921cbf50",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "dcfefe003d03213ad9b07398bd94eebd921cbf50",
+     "messageHeadline": "libxenvchan: fix use of uninitialized fields on init failure",
+     "message": "libxenvchan: fix use of uninitialized fields on init failure\n\nWhen libxenvchan_server_init() cannot set up its event channel or its\ngrant pages, for example because the domain reached its gntalloc page\nlimit, libxenvchan_close() frees xs_path and may unmap ring buffers that\nwere never set, so the caller can crash instead of getting NULL back.\n\nAdd the fix as patch 0630, after 0602, which changes the same function.\nIt is not upstream yet.\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-07T02:09:46Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "0630-tools-libs-vchan-initialize-the-structure-before-err.patch",
+    "additions": 81,
+    "deletions": 0
+   },
+   {
+    "path": "xen.spec.in",
+    "additions": 1,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

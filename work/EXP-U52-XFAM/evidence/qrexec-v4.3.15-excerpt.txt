@@ -1,0 +1,111 @@
+# QubesOS/qubes-core-qrexec tag v4.3.15, daemon/qrexec-daemon.c lines 1195-1275 (one policy call at 1203, RemoteVM service replacement at 1212-1219, execution on the relay at 1271)
+1195: #endif
+1196:     if (close_range_res != 0)
+1197:         for (i = 3; i < MAX_FDS; i++)
+1198:             close(i);
+1199: 
+1200:     char *user = NULL, *target = NULL, *requested_target = NULL, *target_uuid = NULL,
+1201:         *service_name = NULL, *policy_source = NULL;
+1202:     int autostart = -1;
+1203:     int policy_response = connect_daemon_socket(remote_domain_name,
+1204:         requested_source_domain, target_domain, requested_service_name,
+1205:         &user, &target_uuid, &target, &requested_target, &service_name, &autostart, &policy_source);
+1206:     if (policy_response != RESPONSE_ALLOW)
+1207:         daemon__exit(QREXEC_EXIT_REQUEST_REFUSED);
+1208: 
+1209:     /* Replace the target domain with the version normalized by the policy engine */
+1210:     target_domain = requested_target;
+1211:     char *cmd = NULL;
+1212:     const char *target_service_name = NULL;
+1213:     if (service_name) {
+1214:         /* If policy program has not provided service replacement then,
+1215:          use the requested one. Service replacement happens for RemoteVM. */
+1216:         target_service_name = service_name;
+1217:     } else {
+1218:         target_service_name = requested_service_name;
+1219:     }
+1220: 
+1221:     /* If source domain is not provided by policies, use remote domain name*/
+1222:     const char *source_domain = NULL;
+1223:     if (policy_source) {
+1224:         source_domain = policy_source;
+1225:     } else {
+1226:         source_domain = remote_domain_name;
+1227:     }
+1228: 
+1229:     /*
+1230:      * If there was no service argument, pretend that an empty argument was
+1231:      * provided by appending "+" to the service name.
+1232:      */
+1233:     const char *const trailer = strchr(target_service_name, '+') ? "" : "+";
+1234: 
+1235:     /* Check if the target is dom0, which requires special handling. */
+1236:     bool target_is_dom0 = target_refers_to_dom0(target);
+1237:     if (target_is_dom0) {
+1238:         char *type;
+1239:         bool target_is_keyword = target_domain[0] == '@';
+1240:         if (target_is_keyword) {
+1241:             target_domain++;
+1242:             type = "keyword";
+1243:         } else {
+1244:             type = "name";
+1245:         }
+1246:         if (asprintf(&cmd, "QUBESRPC %s%s %s %s %s",
+1247:                      target_service_name,
+1248:                      trailer,
+1249:                      source_domain,
+1250:                      type,
+1251:                      target_domain) <= 0)
+1252:             daemon__exit(QREXEC_EXIT_PROBLEM);
+1253:         register_exec_func(&do_exec);
+1254:         daemon__exit(run_qrexec_to_dom0(request_id,
+1255:                            remote_domain_id,
+1256:                            source_domain,
+1257:                            cmd,
+1258:                            5 /* 5 second timeout */,
+1259:                            false /* return 0 not remote status code */,
+1260:                            NULL /* prefix data */));
+1261:     } else {
+1262:         bool const use_uuid = target_uuid != NULL;
+1263:         const char *const selected_target = use_uuid ? target_uuid : target;
+1264:         int service_length = asprintf(&cmd, "%s:QUBESRPC %s%s %s",
+1265:                                       user,
+1266:                                       target_service_name,
+1267:                                       trailer,
+1268:                                       source_domain);
+1269:         if (service_length < 0)
+1270:             daemon__exit(QREXEC_EXIT_PROBLEM);
+1271:         daemon__exit(qrexec_execute_vm(selected_target, autostart,
+1272:                                        remote_domain_id,
+1273:                                        cmd,
+1274:                                        (size_t)service_length + 1,
+1275:                                        request_id->ident, false, false,
+
+# qrexec/policy/parser.py lines 836-862 (AllowResolution.execute, RemoteVM case)
+836:         # RemoteVM case
+837:         if target_info.get("type") == "RemoteVM":
+838:             if not target_info.get("relayvm"):
+839:                 raise AccessDenied(f"{self.target}: relayvm is not set")
+840:             if not target_info.get("transport_rpc"):
+841:                 raise AccessDenied(f"{self.target}: transport RPC is not set")
+842:             relayvm_name = target_info["relayvm"]
+843:             relayvm_info = request.system_info["domains"][relayvm_name]
+844:             transport_rpc = target_info["transport_rpc"]
+845: 
+846:             lines.extend(
+847:                 [
+848:                     f"target={relayvm_name}",
+849:                     f"target_uuid=uuid:{relayvm_info['uuid']}",
+850:                     f"autostart={self.autostart}",
+851:                     f"requested_target={request.target}",
+852:                     f"service={transport_rpc}+{request.target}+{request.service}{request.argument}",
+853:                 ]
+854:             )
+855:             if request.requested_source:
+856:                 lines.append(f"policy_source={request.source}")
+857:             return "\n".join(lines)
+858: 
+859:         # Default case
+860:         lines.extend(
+861:             [
+862:                 f"target={self.target}",

@@ -1,0 +1,171 @@
+From bd41250882bd7213b620cf16d86a16117a1db14e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:39:00 +0000
+Subject: [PATCH] dom0-update: verify packages with the enabled repos' keys
+
+qubes-receive-updates accepted packages whenever the UpdateVM sent
+them, signed by any key in dom0's RPM database. That includes keys of
+repositories that are not enabled, like the devel and community
+templates keys that fresh R4.3 installs import. Parallel transfers
+also each got their own 90% of the free space.
+
+qubes-dom0-update now writes the keys of the repositories enabled for
+the run, after --enablerepo and --disablerepo, to
+/var/lib/qubes/updates/keyring.asc before the UpdateVM downloads, and
+removes the file once the packages are received. qubes-receive-updates
+refuses packages while that file is missing, checks signatures against
+its keys only, and holds a lock on it, so one transfer runs at a time.
+
+Related to QubesOS/qubes-issues#11404
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dom0-updates/qubes-dom0-update     | 38 ++++++++++++++++++++++++++++++
+ dom0-updates/qubes-receive-updates | 26 ++++++++++++++++++--
+ 2 files changed, 62 insertions(+), 2 deletions(-)
+
+diff --git a/dom0-updates/qubes-dom0-update b/dom0-updates/qubes-dom0-update
+index 83b9287..e20ec13 100755
+--- a/dom0-updates/qubes-dom0-update
++++ b/dom0-updates/qubes-dom0-update
+@@ -43,6 +43,7 @@ if [ "$1" = "--help" ]; then
+ fi
+ 
+ PKGS=()
++REPO_OPTS=()
+ YUM_OPTS=()
+ UPDATEVM_OPTS=()
+ QVMTEMPLATE_OPTS=()
+@@ -62,6 +63,7 @@ while [ $# -gt 0 ]; do
+     case "$1" in
+         --enablerepo=*|\
+         --disablerepo=*)
++            REPO_OPTS+=( "$1" )
+             UPDATEVM_OPTS+=( "$1" )
+             QVMTEMPLATE_OPTS+=( "$1" )
+             ;;
+@@ -265,6 +267,36 @@ if [ -n "$CLEAN" ]; then
+ fi
+ rm -f /var/lib/qubes/updates/errors
+ 
++# qubes-receive-updates accepts packages only while this file exists, and only
++# if one of the keys in it signed them
++UPDATES_KEYRING=/var/lib/qubes/updates/keyring.asc
++rm -f -- "$UPDATES_KEYRING"
++
++# Write the signing keys of the repositories enabled for this run there
++export_repo_keys() {
++    local url keys=()
++    while read -r url; do
++        if [[ "$url" = file:///* ]] && [ -r "${url#file://}" ]; then
++            keys+=( "${url#file://}" )
++        else
++            echo "WARNING: cannot use signing key $url" >&2
++        fi
++    done < <(dnf -q --setopt=reposdir=/etc/yum.repos.d "${REPO_OPTS[@]}" \
++            --dump-repo-config='*' | awk '
++        /^======== / { if (enabled) printf "%s", urls; enabled = 0; urls = "" }
++        $1 == "enabled" && $2 == "=" { enabled = ($3 == "1") }
++        $1 == "gpgkey" && $2 == "=" {
++            n = split(substr($0, index($0, "=") + 1), k, /[ ,]+/)
++            for (i = 1; i <= n; i++) if (k[i] != "") urls = urls k[i] "\n"
++        }
++        END { if (enabled) printf "%s", urls }' | sort -u)
++    if [ "${#keys[@]}" -eq 0 ]; then
++        echo "ERROR: cannot find signing keys of the enabled repositories" >&2
++        return 1
++    fi
++    cat -- "${keys[@]}" > "$UPDATES_KEYRING"
++}
++
+ # Synopsis: check_mounted MOUNTPOINT
+ check_mounted() {
+     local CHOICE
+@@ -349,6 +381,10 @@ if [ -n "$base_vm" ]; then
+     fi
+ fi
+ 
++if [ "$REMOTE_ONLY" != 1 ]; then
++    trap 'rm -f -- "$UPDATES_KEYRING"' EXIT
++    export_repo_keys || exit 1
++fi
+ 
+ if [ "$PROGRESS_REPORTING" == "1" ] && [ "$OLD_VERSION" == "0" ]; then
+     CMD="/usr/lib/qubes/qubes-download-dom0-updates-init.sh"
+@@ -426,6 +462,8 @@ if [[ "$REMOTE_ONLY" = '1' ]] || [ "${RETCODE-0}" -ne 0 ]; then
+ fi
+ # Wait for download completed
+ while pidof -x qubes-receive-updates >/dev/null; do sleep 0.5; done
++# Stop accepting packages, after a transfer that is still running
++flock "$UPDATES_KEYRING" rm -f -- "$UPDATES_KEYRING"
+ 
+ if [ -r /var/lib/qubes/updates/errors ]; then
+     echo "*** ERROR while receiving updates:" >&2
+diff --git a/dom0-updates/qubes-receive-updates b/dom0-updates/qubes-receive-updates
+index 9fe9a64..6544eab 100755
+--- a/dom0-updates/qubes-receive-updates
++++ b/dom0-updates/qubes-receive-updates
+@@ -20,6 +20,7 @@
+ #
+ import os
+ import os.path
++import fcntl
+ import stat
+ import re
+ import sys
+@@ -33,6 +34,9 @@ updates_dir = "/var/lib/qubes/updates"
+ updates_rpm_dir = updates_dir + "/rpm"
+ updates_repodata_dir = updates_dir + "/repodata"
+ updates_error_file = updates_dir + "/errors"
++# Signing keys of the repositories qubes-dom0-update uses; it removes this
++# file when it no longer expects packages
++updates_keyring = updates_dir + "/keyring.asc"
+ 
+ comps_file = None
+ if os.path.exists('/usr/share/qubes/Qubes-comps.xml'):
+@@ -65,6 +69,19 @@ def handle_dom0updates(updatevm):
+         print('Domain ' + str(source) + ' not allowed to send dom0 updates',
+             file=sys.stderr)
+         exit(1)
++    try:
++        keyring_fd = os.open(updates_keyring, os.O_RDONLY)
++        fcntl.flock(keyring_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++    except FileNotFoundError:
++        print('No dom0 update in progress', file=sys.stderr)
++        exit(1)
++    except BlockingIOError:
++        print('Another update transfer is in progress', file=sys.stderr)
++        exit(1)
++    # qubes-dom0-update removes the keyring under this lock when it is done
++    if os.fstat(keyring_fd).st_nlink == 0:
++        print('No dom0 update in progress', file=sys.stderr)
++        exit(1)
+     # Clean old packages
+     if os.path.exists(updates_rpm_dir):
+         shutil.rmtree(updates_rpm_dir)
+@@ -81,7 +98,11 @@ def handle_dom0updates(updatevm):
+         with tempfile.TemporaryDirectory(
+                 dir='/var/tmp',
+                 prefix='qubes-updates-tmp',
+-                suffix='.UNTRUSTED') as tmp_dir:
++                suffix='.UNTRUSTED') as tmp_dir, \
++                tempfile.TemporaryDirectory() as keys_dir:
++            # rpmkeys -K below trusts only the keys in this database
++            subprocess.check_call(('rpmkeys', '--dbpath', keys_dir,
++                                   '--import', '--', updates_keyring))
+             subprocess.check_call(["/usr/libexec/qubes/qfile-dom0-unpacker",
+                 str(os.getuid()), tmp_dir, '--only-regular-files'])
+             # Verify received files
+@@ -109,7 +130,8 @@ def handle_dom0updates(updatevm):
+                 os.unlink(tmp_full_path)
+                 # _pkgverify_level all: force digest + signature verification
+                 # _pkgverify_flags 0x0: force all signatures and digests to be checked
+-                rpm_argv = ("rpmkeys", "-K", "--define=_pkgverify_level all",
++                rpm_argv = ("rpmkeys", "-K", "--dbpath", keys_dir,
++                            "--define=_pkgverify_level all",
+                             "--define=_pkgverify_flags 0x0", "--", full_path)
+                 # rpmkeys output is localized, sigh
+                 p = subprocess.Popen(rpm_argv,
+-- 
+2.43.0
+

@@ -1,0 +1,95 @@
+diff -ruN '--exclude=*.o' '--exclude=*.dep' '--exclude=pecheck' '--exclude=test-winpe' a/winpe.c b/winpe.c
+--- a/winpe.c	2025-12-25 19:20:01.000000000 +0000
++++ b/winpe.c	2026-12-14 11:28:53.112155246 +0000
+@@ -450,6 +450,7 @@
+ parse_headers(struct PeBuffer full, bool verbose, struct ParsedImage *image, bool strict)
+ {
+    uint32_t untrusted_size_of_headers;
++   uint32_t untrusted_size_of_image;
+    uint32_t untrusted_data_directory_count;
+    size_t data_directory_offset;
+    uint64_t untrusted_image_base;
+@@ -475,6 +476,7 @@
+       untrusted_image_base = untrusted_pe_header->Pe32Plus.OptionalHeader.ImageBase;
+       untrusted_section_alignment = untrusted_pe_header->Pe32Plus.OptionalHeader.SectionAlignment;
+       untrusted_size_of_headers = untrusted_pe_header->Pe32Plus.OptionalHeader.SizeOfHeaders;
++      untrusted_size_of_image = untrusted_pe_header->Pe32Plus.OptionalHeader.SizeOfImage;
+       image->max_address = UINT64_MAX;
+       break;
+    case EFI_IMAGE_NT_OPTIONAL_HDR32_MAGIC:
+@@ -487,6 +489,7 @@
+       untrusted_image_base = untrusted_pe_header->Pe32.OptionalHeader.ImageBase;
+       untrusted_section_alignment = untrusted_pe_header->Pe32.OptionalHeader.SectionAlignment;
+       untrusted_size_of_headers = untrusted_pe_header->Pe32.OptionalHeader.SizeOfHeaders;
++      untrusted_size_of_image = untrusted_pe_header->Pe32.OptionalHeader.SizeOfImage;
+       image->max_address = UINT32_MAX;
+       break;
+    default:
+@@ -501,6 +504,7 @@
+    }
+    /* sanitize size of headers end */
+    image->size_of_headers = untrusted_size_of_headers;
++   image->size_of_image = untrusted_size_of_image;
+    struct PeBuffer headers = {.ptr = full.ptr, .size = untrusted_size_of_headers};
+ 
+    if (untrusted_data_directory_count > EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES) {
+@@ -570,6 +574,11 @@
+    image->section_alignment = untrusted_section_alignment;
+    image->image_base = untrusted_image_base;
+    image->characteristics = untrusted_pe_header->Pe32.FileHeader.Characteristics;
++   if (image->size_of_image < image->size_of_headers) {
++      LOG("Invalid SizeOfImage 0x%" PRIx32 " (headers 0x%" PRIx32 ", alignment 0x%" PRIx32 ")",
++          image->size_of_image, image->size_of_headers, image->section_alignment);
++      return false;
++   }
+ 
+    uint32_t untrusted_pointer_to_symbol_table =
+       untrusted_pe_header->Pe32.FileHeader.PointerToSymbolTable;
+@@ -845,10 +854,23 @@
+          if (strict)
+             return false;
+       }
+-      if (untrusted_characteristics &
+-          (EFI_IMAGE_SCN_CNT_CODE|EFI_IMAGE_SCN_CNT_INITIALIZED_DATA|EFI_IMAGE_SCN_CNT_UNINITIALIZED_DATA)) {
+-         /* First section in memory must be aligned.  Subsequent ones do not need to be. */
+-         if (last_virtual_address == 0 && !IS_ALIGNED(untrusted_virtual_address, image->section_alignment)) {
++      if ((untrusted_characteristics &
++           (EFI_IMAGE_SCN_CNT_CODE|EFI_IMAGE_SCN_CNT_INITIALIZED_DATA|EFI_IMAGE_SCN_CNT_UNINITIALIZED_DATA)) ||
++          image->sections[i].SizeOfRawData != 0 || image->sections[i].Misc.VirtualSize != 0) {
++         uint32_t loaded_size = image->sections[i].Misc.VirtualSize;
++         if (loaded_size == 0)
++            loaded_size = image->sections[i].SizeOfRawData;
++         if (image->sections[i].VirtualAddress < image->size_of_headers) {
++            LOG_SECTION("VMA 0x%" PRIx32 " overlaps PE headers (end 0x%" PRIx32 ")",
++                        image->sections[i].VirtualAddress, image->size_of_headers);
++            return false;
++         }
++         if (image->sections[i].VirtualAddress > image->size_of_image ||
++             image->size_of_image - image->sections[i].VirtualAddress < loaded_size) {
++            LOG_SECTION("extends past SizeOfImage 0x%" PRIx32, image->size_of_image);
++            return false;
++         }
++         if (last_section_name == NULL && !IS_ALIGNED(untrusted_virtual_address, image->section_alignment)) {
+             LOG_SECTION("has misaligned VMA: 0x%" PRIx64 " not aligned to 0x%" PRIx32,
+                         untrusted_virtual_address, image->section_alignment);
+             return false;
+@@ -870,7 +892,7 @@
+             return false;
+          }
+          last_virtual_address = untrusted_virtual_address;
+-         last_virtual_address_end = last_virtual_address + image->sections[i].Misc.VirtualSize;
++         last_virtual_address_end = last_virtual_address + loaded_size;
+          last_section_name = section_name;
+          last_section_name_len = section_name_len;
+ 
+diff -ruN '--exclude=*.o' '--exclude=*.dep' '--exclude=pecheck' '--exclude=test-winpe' a/winpe.h b/winpe.h
+--- a/winpe.h	2025-12-25 19:20:01.000000000 +0000
++++ b/winpe.h	2026-12-14 11:28:05.085124448 +0000
+@@ -30,6 +30,7 @@
+    uint32_t directory_entries;
+    uint32_t n_sections;
+    uint32_t size_of_headers;
++   uint32_t size_of_image;
+    uint32_t characteristics;
+    const char *string_table;
+    size_t string_table_size;

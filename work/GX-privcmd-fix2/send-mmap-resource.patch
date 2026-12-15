@@ -1,0 +1,123 @@
+From 2995fde9ea3d2b918ddd0d3aadaeef41ebd546ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 17:00:00 +0000
+Subject: [RFC PATCH] xen/privcmd: validate the VMA in
+ privcmd_ioctl_mmap_resource()
+
+privcmd_ioctl_mmap_resource() looks up the target VMA with find_vma()
+and only checks that vma->vm_ops is &privcmd_vm_ops. Unlike
+privcmd_ioctl_mmap_batch(), it doesn't check that the VMA is still
+unpopulated, that kdata.addr is vma->vm_start, or that kdata.num
+covers the whole VMA. On non-PV guests this breaks in two ways.
+
+If kdata.num is smaller than vma_pages(vma), alloc_empty_pages()
+allocates a pages array for kdata.num frames only. When the VMA is
+unmapped, privcmd_close() walks vma_pages(vma) entries of that array
+and reads past its end.
+
+If XENMEM_acquire_resource fails, the pages array stays attached to
+vma->vm_private_data, and a second IOCTL_PRIVCMD_MMAP_RESOURCE on the
+same VMA hits BUG_ON(vma->vm_private_data != NULL) in
+alloc_empty_pages().
+
+Return -EINVAL unless the VMA is still unpopulated, starts at
+kdata.addr and has exactly the number of pages kdata.num needs. Also
+bound kdata.num to INT_MAX, since alloc_empty_pages() and
+privcmd_close() count pages in an int. A pages array left behind by a
+failed hypercall is still released by privcmd_close() at munmap()
+time, as before, and with the size check it now matches the VMA.
+
+This is the same class of bug as XSA-487 (24daca4fc07f "xen/privcmd:
+fix double free via VMA splitting"): root in a PVH or HVM guest
+corrupting kernel memory through privcmd.
+
+Fixes: 3ad0876554ca ("xen/privcmd: add IOCTL_PRIVCMD_MMAP_RESOURCE")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a
+known identity. If the change looks right, could a maintainer take it
+over and sign it off under their own name? The patch was written with
+AI assistance.
+
+security@xenproject.org is in Cc because this is the same class as
+XSA-487: root in a Linux PVH or HVM guest corrupting kernel memory
+through privcmd, which XSA-487 treats as a kernel lockdown (secure
+boot) bypass. Under lockdown privcmd stays usable with its fds limited
+to DOMID_IDLE (the "unrestricted" parameter is ignored), and that is
+enough here: Xen fails the hypercall with -ESRCH, and the bad state is
+left behind anyway. I did not test with lockdown enabled and did not
+try to exploit the out-of-bounds read beyond the crash below. PV
+domains are not affected, since privcmd_close() returns early there.
+That includes Qubes OS dom0 and its device-model stubdomains, which
+are PV.
+
+Tested on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) in a Fedora
+44 PVH domU running torvalds/linux c7e6e95444f8, as root, booted with
+slub_debug=FZPU. The guest loaded xen-privcmd.ko built from
+drivers/xen/privcmd.c at c7e6e95444f8 with and without this patch,
+nothing else changed. The reproducer restricts its fd to DOMID_IDLE
+with IOCTL_PRIVCMD_RESTRICT, the state a domU fd starts in when
+"unrestricted" is off (the guest itself was booted with
+xen_privcmd.unrestricted and the module loaded with unrestricted=1).
+
+Unpatched:
+1) 16-page privcmd VMA, IOCTL_PRIVCMD_MMAP_RESOURCE with num = 1 (and
+   with addr = vma + 4K) reaches Xen and returns -1 (ESRCH). munmap()
+   then walks 16 entries of the 1-entry pages array (verbatim dmesg):
+     [    7.162938] Oops: general protection fault, probably for non-canonical address 0xccccccccccccccdc: 0000 [#1] SMP NOPTI
+     [    7.162985] RIP: 0010:xen_free_unpopulated_pages+0x47/0x80
+     [    7.163045] RDX: cccccccccccccccc RSI: ffff88800a16d948 RDI: 00000000000077db
+     [    7.163145]  privcmd_close+0x6d/0x80 [xen_privcmd]
+2) 16-page privcmd VMA, IOCTL_PRIVCMD_MMAP_RESOURCE with num = 16
+   fails with -1 (ESRCH), and a second call on the same VMA hits the
+   BUG_ON (verbatim dmesg):
+     [    7.403696] kernel BUG at privcmd.c:462!
+     [    7.403737] RIP: 0010:alloc_empty_pages+0xbe/0xf0 [xen_privcmd]
+     [    7.403894]  privcmd_ioctl_mmap_resource.isra.0+0x351/0x420 [xen_privcmd]
+
+Patched:
+1) num = 1 and addr = vma + 4K both return -1 (EINVAL), and munmap()
+   returns 0.
+2) The first num = 16 call returns -1 (ESRCH), the second returns -1
+   (EINVAL), and munmap() returns 0. No kernel warnings, Oopses or
+   SLUB reports.
+
+Well-formed requests (addr at the VMA start, num equal to the VMA
+size) still reach Xen and behave as before, as does the size query.
+All privcmd users in the guest (qubesdb, qrexec, the GUI agent and xl
+devd) ran on the patched module, and qrexec calls as user and root
+worked. drivers/xen/privcmd.o builds cleanly with W=1 KCFLAGS=-Werror.
+A successful XENMEM_acquire_resource mapping from a PVH or HVM tools
+domain was not run. libxenforeignmemory mmap()s exactly nr_frames
+pages and passes that address, so it should pass the new check. The
+patch applies cleanly to xen/tip for-linus-7.5 and linux-next.
+
+The xen_remap_vma_range() call further down still passes kdata.num <<
+PAGE_SHIFT, which looks too long for 64K-page arm64 guests. I left it
+alone because I can't test that here.
+
+Reproducer and full logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/95f0da3146abfc15c4bb5204d9c3c858b338644e/proofs/linux__xen-privcmd__mmap-resource-v2/README.md
+
+ drivers/xen/privcmd.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index 221b31611..b79430d2e 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -783,7 +783,9 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	mmap_write_lock(mm);
+ 
+ 	vma = find_vma(mm, kdata.addr);
+-	if (!vma || vma->vm_ops != &privcmd_vm_ops) {
++	if (!vma || vma->vm_ops != &privcmd_vm_ops || vma->vm_private_data ||
++	    kdata.addr != vma->vm_start || kdata.num > INT_MAX ||
++	    DIV_ROUND_UP_ULL(kdata.num, XEN_PFN_PER_PAGE) != vma_pages(vma)) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

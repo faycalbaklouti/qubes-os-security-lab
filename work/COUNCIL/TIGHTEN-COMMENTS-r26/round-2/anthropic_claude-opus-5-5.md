@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Sentence 1 puts a comma before "and" in a list of only two items: "the three parsing fixes from #83, and one negative-size check" (S7, parallel list). | Drop the comma: "the three parsing fixes from #83 and one negative-size check in `Msg_chan.recv` ...".
+- "the three framings" is our own word, not one the repository uses. The PR text says "QubesDB, GUI and qrexec ... all read through it" (W1, project term). The posted comment had the same word, and the meaning is clear from context, so this doesn't block. | "instead of one in each of the QubesDB, GUI and qrexec readers", or keep it as it is.
+- "I retested the branch" is true only if the "After" run in the PR text (`bd97c03`) is the PR's current head. The thread doesn't show the head SHA (T7, scope; D6 row 9). | Before the judge edits, check that the PR head is `bd97c03`. If it isn't, hold the item.
+- The disclosure line names "GPT 6.3 Astra". The `gpt-astra` category is listed as GPT 6.2 Astra, and it falls back to Claude Fable 5.2. RULES.md says to correct the line if another critic answered. RESPONSES-round-1 also says the critics' session records have not been checked yet. | Fill in the model names from the critics' session records for rounds 1 and 2. If Astra fell back, write "Claude Fable 5.2 (fallback for GPT ...)". If any name changes, run the round again, as RULES.md requires.
+- The disclosure is about as long as the body. That is accepted under the user's full-disclosure rule (AGENTS.md rule 4), so it is not a style fault. | No change. Don't shorten it below one model per step.
+
+CHOICE: B, from PLAN.md. The maintainers would choose it. D5.1 and D5.2 ask for a reply of one or two sentences on what changed and where, with "One reference, no recap". The posted comment repeated the PR's results table and its proof link, which is exactly what PRS.md section 5 shows as our outlier: 76 words at the median, while replies maintainers answered had a median of 13. Option A keeps that repetition. Option C deletes the only text that tells someone who read the first version that the size caps were dropped and that the cut-down branch was retested. That second fact is also what palainp's forum post 44428/101 asks for: say plainly what is left out. On the remaining trade-off, keeping the one retest clause or dropping it, a maintainer would keep it. It is the only place a reader of the thread learns that the four-commit branch itself was tested, and it costs one clause.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,1 @@
+I read this as a code/prose council review task - read the round-3 prompt and all referenced artifacts, inspect the code and context, and deliver a review containing only the requested sections. I'll stop when the review is complete and verified against every file and rule referenced in the prompt.

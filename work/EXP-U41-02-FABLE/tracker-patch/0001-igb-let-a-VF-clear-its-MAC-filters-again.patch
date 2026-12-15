@@ -1,0 +1,71 @@
+From 771d776040b531eb77fea662687bf5bce2a18ab4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 20:00:00 +0000
+Subject: [RFC PATCH iwl-net] igb: let a VF clear its MAC filters again
+
+igbvf sends its clear request with no address, so the address field of
+the message is zero. Since commit 584af82154f5 ("igb: Fix removal of
+unicast MAC filters of VFs") the PF checks that field with
+is_valid_ether_addr() before it looks at the type of the request. The
+PF therefore rejects every clear request and logs "VF %d attempted to
+set invalid MAC filter".
+
+So a VF keeps every filter it has added, and each one keeps its slot in
+the list that all VFs share. The address of a removed macvlan stays in
+the receive address registers. When the list is full, further requests
+fail with -ENOSPC.
+
+Check the address only for a request that adds a filter. The check for
+an untrusted VF whose MAC the host has set stays in front of both
+requests, where that commit put it.
+
+An AI code review found this. AI tools wrote this patch, the test
+scripts and this message, and ran the tests. The tests confirmed the
+bug on an unmodified kernel, without error injection, on the 82576 that
+QEMU 8.2.2 emulates (-device igb), with the PF and two igbvf VFs in one
+kernel. A VF
+removed a macvlan and still got frames for its address. After twenty
+add and remove cycles the VF couldn't add another filter. With this
+patch the address was gone from the receive address registers, and a
+filter added after the twenty cycles worked. No kernel selftest was
+run, because none covers igb SR-IOV. Not tested on real hardware.
+
+Fixes: 584af82154f5 ("igb: Fix removal of unicast MAC filters of VFs")
+---
+ drivers/net/ethernet/intel/igb/igb_main.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/ethernet/intel/igb/igb_main.c b/drivers/net/ethernet/intel/igb/igb_main.c
+index 174da9af25c4..b2be600f2401 100644
+--- a/drivers/net/ethernet/intel/igb/igb_main.c
++++ b/drivers/net/ethernet/intel/igb/igb_main.c
+@@ -8096,12 +8096,6 @@ static int igb_set_vf_mac_filter(struct igb_adapter *adapter, const int vf,
+ 			  vf);
+ 		return -EINVAL;
+ 	}
+-	if (!is_valid_ether_addr(addr)) {
+-		dev_warn(&pdev->dev,
+-			 "VF %d attempted to set invalid MAC filter\n",
+-			  vf);
+-		return -EINVAL;
+-	}
+ 
+ 	switch (info) {
+ 	case E1000_VF_MAC_FILTER_CLR:
+@@ -8109,6 +8103,13 @@ static int igb_set_vf_mac_filter(struct igb_adapter *adapter, const int vf,
+ 		igb_clear_vf_mac_filters(adapter, vf);
+ 		break;
+ 	case E1000_VF_MAC_FILTER_ADD:
++		if (!is_valid_ether_addr(addr)) {
++			dev_warn(&pdev->dev,
++				 "VF %d attempted to set invalid MAC filter\n",
++				 vf);
++			return -EINVAL;
++		}
++
+ 		/* try to find empty slot in the list */
+ 		list_for_each_entry(entry, &adapter->vf_macs.l, l) {
+ 			if (entry->free) {
+-- 
+2.43.0
+

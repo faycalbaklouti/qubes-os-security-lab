@@ -1,0 +1,43 @@
+diff --git a/xen/arch/x86/mm/p2m-pod.c b/xen/arch/x86/mm/p2m-pod.c
+index ee5a7aa..0334be0 100644
+--- a/xen/arch/x86/mm/p2m-pod.c
++++ b/xen/arch/x86/mm/p2m-pod.c
+@@ -1385,17 +1385,21 @@ int
+ guest_physmap_mark_populate_on_demand(struct domain *d, unsigned long gfn,
+                                       unsigned int order)
+ {
+-    unsigned long left = 1UL << order;
+-    unsigned int chunk_order = ffsl(gfn | left) - 1;
++    unsigned long left;
+     int rc;
+ 
+-    if ( !paging_mode_translate(d) )
++    if ( !paging_mode_translate(d) || order > PAGE_ORDER_1G )
+         return -EINVAL;
+ 
+     if ( has_arch_pdevs(d) || has_arch_io_resources(d) )
+         return -ENOTEMPTY;
+ 
++    left = 1UL << order;
+     do {
++        unsigned int align_order = gfn ? ffsl(gfn) - 1 : PAGE_ORDER_1G;
++        unsigned int rem_order = flsl(left) - 1;
++        unsigned int chunk_order = min(align_order, rem_order);
++
+         rc = mark_populate_on_demand(d, gfn, chunk_order);
+ 
+         left -= 1UL << chunk_order;
+diff --git a/xen/common/memory.c b/xen/common/memory.c
+index 8f4561c..e5a978d 100644
+--- a/xen/common/memory.c
++++ b/xen/common/memory.c
+@@ -238,7 +238,8 @@ static void populate_physmap(struct memop_args *a)
+                                      a->nr_extents-1) )
+         return;
+ 
+-    if ( a->extent_order > (a->memflags & MEMF_populate_on_demand ? MAX_ORDER :
++    if ( a->extent_order > ((a->memflags & MEMF_populate_on_demand) &&
++                            is_control_domain(curr_d) ? MAX_ORDER :
+                             max_order(curr_d)) )
+         return;
+ 

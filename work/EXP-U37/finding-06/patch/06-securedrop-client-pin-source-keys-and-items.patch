@@ -1,0 +1,252 @@
+From a020307a1d3ba3dfff6f071b706424ad21fd0f2a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:20:00 +0000
+Subject: [PATCH] db: pin source key material and item identity across
+ delete-then-reinsert
+
+sources_key_material_immutable, items_source_immutable, and
+items_kind_immutable only fire on BEFORE UPDATE. A compromised sd-proxy
+or server can omit a source (or item) from /api/v1/index or return null
+in /api/v1/batch so reconcileIndex/updateSources hard-deletes the row,
+then re-insert the same UUID on the next sync with an attacker-chosen
+public_key and fingerprint (or reassigned item source/kind).
+
+Record first-seen source key material and item identity in append-only
+SQLite pin tables and enforce them on both INSERT and UPDATE.
+---
+ ...261214000000_pin_source_keys_and_items.sql | 195 ++++++++++++++++++
+ app/src/main/datastore.test.ts                |  16 ++
+ 2 files changed, 211 insertions(+)
+ create mode 100644 app/src/main/database/migrations/20261214000000_pin_source_keys_and_items.sql
+
+diff --git a/app/src/main/database/migrations/20261214000000_pin_source_keys_and_items.sql b/app/src/main/database/migrations/20261214000000_pin_source_keys_and_items.sql
+new file mode 100644
+index 0000000..54b858c
+--- /dev/null
++++ b/app/src/main/database/migrations/20261214000000_pin_source_keys_and_items.sql
+@@ -0,0 +1,195 @@
++-- migrate:up
++-- Preserve TOFU immutability for source key material and item identity across
++-- server-driven delete-then-reinsert cycles (reconcileIndex / null batch entries).
++
++CREATE TABLE source_key_pins (
++    source_uuid TEXT PRIMARY KEY,
++    public_key TEXT NOT NULL,
++    fingerprint TEXT NOT NULL
++);
++
++INSERT INTO source_key_pins (source_uuid, public_key, fingerprint)
++SELECT
++    uuid,
++    json_extract(data, '$.public_key'),
++    json_extract(data, '$.fingerprint')
++FROM sources
++WHERE json_extract(data, '$.public_key') IS NOT NULL
++  AND json_extract(data, '$.fingerprint') IS NOT NULL;
++
++CREATE TRIGGER source_key_pins_no_update
++BEFORE UPDATE ON source_key_pins
++BEGIN
++    SELECT RAISE(ABORT, 'source_key_pins is immutable');
++END;
++
++CREATE TRIGGER source_key_pins_no_delete
++BEFORE DELETE ON source_key_pins
++BEGIN
++    SELECT RAISE(ABORT, 'source_key_pins is immutable');
++END;
++
++CREATE TRIGGER sources_key_material_pinned_on_insert
++BEFORE INSERT ON sources
++FOR EACH ROW
++WHEN EXISTS (
++    SELECT 1 FROM source_key_pins p
++    WHERE p.source_uuid = NEW.uuid
++      AND (
++          json_extract(NEW.data, '$.public_key') IS NOT p.public_key
++          OR json_extract(NEW.data, '$.fingerprint') IS NOT p.fingerprint
++      )
++)
++BEGIN
++    SELECT RAISE(ABORT, 'sources key material is immutable');
++END;
++
++CREATE TRIGGER sources_key_material_pinned_on_update
++BEFORE UPDATE OF data ON sources
++FOR EACH ROW
++WHEN EXISTS (
++    SELECT 1 FROM source_key_pins p
++    WHERE p.source_uuid = NEW.uuid
++      AND (
++          json_extract(NEW.data, '$.public_key') IS NOT p.public_key
++          OR json_extract(NEW.data, '$.fingerprint') IS NOT p.fingerprint
++      )
++)
++BEGIN
++    SELECT RAISE(ABORT, 'sources key material is immutable');
++END;
++
++CREATE TRIGGER sources_key_material_pin_record_insert
++AFTER INSERT ON sources
++FOR EACH ROW
++WHEN json_extract(NEW.data, '$.public_key') IS NOT NULL
++ AND json_extract(NEW.data, '$.fingerprint') IS NOT NULL
++ AND NOT EXISTS (SELECT 1 FROM source_key_pins WHERE source_uuid = NEW.uuid)
++BEGIN
++    INSERT INTO source_key_pins (source_uuid, public_key, fingerprint)
++    VALUES (
++        NEW.uuid,
++        json_extract(NEW.data, '$.public_key'),
++        json_extract(NEW.data, '$.fingerprint')
++    );
++END;
++
++CREATE TRIGGER sources_key_material_pin_record_update
++AFTER UPDATE OF data ON sources
++FOR EACH ROW
++WHEN json_extract(NEW.data, '$.public_key') IS NOT NULL
++ AND json_extract(NEW.data, '$.fingerprint') IS NOT NULL
++ AND NOT EXISTS (SELECT 1 FROM source_key_pins WHERE source_uuid = NEW.uuid)
++BEGIN
++    INSERT INTO source_key_pins (source_uuid, public_key, fingerprint)
++    VALUES (
++        NEW.uuid,
++        json_extract(NEW.data, '$.public_key'),
++        json_extract(NEW.data, '$.fingerprint')
++    );
++END;
++
++CREATE TABLE item_identity_pins (
++    item_uuid TEXT PRIMARY KEY,
++    source_uuid TEXT NOT NULL,
++    kind TEXT NOT NULL
++);
++
++INSERT INTO item_identity_pins (item_uuid, source_uuid, kind)
++SELECT
++    uuid,
++    json_extract(data, '$.source'),
++    json_extract(data, '$.kind')
++FROM items
++WHERE json_extract(data, '$.source') IS NOT NULL
++  AND json_extract(data, '$.kind') IS NOT NULL;
++
++CREATE TRIGGER item_identity_pins_no_update
++BEFORE UPDATE ON item_identity_pins
++BEGIN
++    SELECT RAISE(ABORT, 'item_identity_pins is immutable');
++END;
++
++CREATE TRIGGER item_identity_pins_no_delete
++BEFORE DELETE ON item_identity_pins
++BEGIN
++    SELECT RAISE(ABORT, 'item_identity_pins is immutable');
++END;
++
++CREATE TRIGGER items_identity_pinned_on_insert
++BEFORE INSERT ON items
++FOR EACH ROW
++WHEN EXISTS (
++    SELECT 1 FROM item_identity_pins p
++    WHERE p.item_uuid = NEW.uuid
++      AND (
++          json_extract(NEW.data, '$.source') IS NOT p.source_uuid
++          OR json_extract(NEW.data, '$.kind') IS NOT p.kind
++      )
++)
++BEGIN
++    SELECT RAISE(ABORT, 'items identity is immutable');
++END;
++
++CREATE TRIGGER items_identity_pinned_on_update
++BEFORE UPDATE OF data ON items
++FOR EACH ROW
++WHEN EXISTS (
++    SELECT 1 FROM item_identity_pins p
++    WHERE p.item_uuid = NEW.uuid
++      AND (
++          json_extract(NEW.data, '$.source') IS NOT p.source_uuid
++          OR json_extract(NEW.data, '$.kind') IS NOT p.kind
++      )
++)
++BEGIN
++    SELECT RAISE(ABORT, 'items identity is immutable');
++END;
++
++CREATE TRIGGER items_identity_pin_record_insert
++AFTER INSERT ON items
++FOR EACH ROW
++WHEN json_extract(NEW.data, '$.source') IS NOT NULL
++ AND json_extract(NEW.data, '$.kind') IS NOT NULL
++ AND NOT EXISTS (SELECT 1 FROM item_identity_pins WHERE item_uuid = NEW.uuid)
++BEGIN
++    INSERT INTO item_identity_pins (item_uuid, source_uuid, kind)
++    VALUES (
++        NEW.uuid,
++        json_extract(NEW.data, '$.source'),
++        json_extract(NEW.data, '$.kind')
++    );
++END;
++
++CREATE TRIGGER items_identity_pin_record_update
++AFTER UPDATE OF data ON items
++FOR EACH ROW
++WHEN json_extract(NEW.data, '$.source') IS NOT NULL
++ AND json_extract(NEW.data, '$.kind') IS NOT NULL
++ AND NOT EXISTS (SELECT 1 FROM item_identity_pins WHERE item_uuid = NEW.uuid)
++BEGIN
++    INSERT INTO item_identity_pins (item_uuid, source_uuid, kind)
++    VALUES (
++        NEW.uuid,
++        json_extract(NEW.data, '$.source'),
++        json_extract(NEW.data, '$.kind')
++    );
++END;
++
++-- migrate:down
++
++DROP TRIGGER IF EXISTS items_identity_pin_record_update;
++DROP TRIGGER IF EXISTS items_identity_pin_record_insert;
++DROP TRIGGER IF EXISTS items_identity_pinned_on_update;
++DROP TRIGGER IF EXISTS items_identity_pinned_on_insert;
++DROP TRIGGER IF EXISTS item_identity_pins_no_delete;
++DROP TRIGGER IF EXISTS item_identity_pins_no_update;
++DROP TABLE IF EXISTS item_identity_pins;
++
++DROP TRIGGER IF EXISTS sources_key_material_pin_record_update;
++DROP TRIGGER IF EXISTS sources_key_material_pin_record_insert;
++DROP TRIGGER IF EXISTS sources_key_material_pinned_on_update;
++DROP TRIGGER IF EXISTS sources_key_material_pinned_on_insert;
++DROP TRIGGER IF EXISTS source_key_pins_no_delete;
++DROP TRIGGER IF EXISTS source_key_pins_no_update;
++DROP TABLE IF EXISTS source_key_pins;
+diff --git a/app/src/main/datastore.test.ts b/app/src/main/datastore.test.ts
+index 381c617..84dd693 100644
+--- a/app/src/main/datastore.test.ts
++++ b/app/src/main/datastore.test.ts
+@@ -311,6 +311,22 @@ describe("DB Component Tests", () => {
+         }),
+       ).toThrow("sources key material is immutable");
+     });
++
++    it("rejects source key replacement after delete-then-reinsert across syncs", async () => {
++      db = new Datastore(crypto, new Storage());
++
++      db.updateSources({ [sourceUuid]: sourceMetadata() });
++      await db.deleteSourcesAsync([sourceUuid]);
++
++      expect(() =>
++        db.updateSources({
++          [sourceUuid]: sourceMetadata({
++            publicKey: "source-public-key-b",
++            fingerprint: "source-fingerprint-b",
++          }),
++        }),
++      ).toThrow("sources key material is immutable");
++    });
+   });
+ });
+ 
+-- 
+2.43.0
+

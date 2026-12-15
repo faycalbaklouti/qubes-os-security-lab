@@ -1,0 +1,58 @@
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..a314664 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -2165,10 +2165,35 @@ class ValidateParser(FilePolicy):
+             if path.parent == dirpath and content is not None:
+                 self.load_policy_file(io.StringIO(content), path)
+ 
++    def _validate_included_path(
++        self,
++        path: pathlib.Path,
++        included_path: pathlib.PurePosixPath,
++        *,
++        filepath,
++        lineno,
++    ) -> None:
++        if filepath not in self.overrides:
++            return
++        assert self.policy_path is not None
++        base_path = pathlib.Path(self.policy_path).resolve()
++        if base_path not in path.parents:
++            raise exc.PolicySyntaxError(
++                filepath,
++                lineno,
++                "invalid path {}, only paths inside {policypath} "
++                "are allowed".format(
++                    included_path, policypath=self.policy_path
++                ),
++            )
++
+     def resolve_filepath(
+         self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+     ) -> Tuple[TextIO, pathlib.PurePath]:
+         path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
+         if path in self.overrides:
+             if self.overrides[path] is None:
+                 raise exc.PolicySyntaxError(
+@@ -2181,6 +2206,17 @@ class ValidateParser(FilePolicy):
+             included_path, filepath=filepath, lineno=lineno
+         )
+ 
++    def resolve_dirpath(
++        self, included_path: pathlib.PurePosixPath, *, filepath, lineno
++    ) -> pathlib.Path:
++        path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
++        return super().resolve_dirpath(
++            included_path, filepath=filepath, lineno=lineno
++        )
++
+     def handle_rule(self, rule, *, filepath, lineno):
+         pass
+ 

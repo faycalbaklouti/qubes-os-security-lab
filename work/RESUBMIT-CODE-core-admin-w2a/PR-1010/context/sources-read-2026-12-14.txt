@@ -1,0 +1,750 @@
+Verbatim excerpts of the sources behind PR-1010/PLAN.md, read on 14 Dec 2026 from the upstream branches.
+
+### qubes-core-admin origin/main a9419362: qubes/ext/admin.py lines 53, 81-123, 227-234
+  53  PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
+  81      @qubes.ext.handler(
+  82          "admin-permission:admin.vm.feature.Set",
+  83          "admin-permission:admin.vm.feature.Remove",
+  84      )
+  85      def on_feature_set_or_remove(self, vm, event, arg, **kwargs):
+  86          """Forbid changing specific features"""
+  87          # pylint: disable=unused-argument
+  88          if arg in PROHIBITED_FEATURES:
+  89              raise qubes.exc.PermissionDenied(
+  90                  "changing this feature is prohibited by {}.{}".format(
+  91                      __name__, type(self).__name__
+  92                  )
+  93              )
+  94  
+  95      @qubes.ext.handler(
+  96          "admin-permission:admin.vm.property.Set",
+  97          "admin-permission:admin.vm.property.Reset",
+  98      )
+  99      def on_property_set_or_remove(self, vm, event, arg, **kwargs):
+ 100          """Forbid changing specific properties"""
+ 101          # pylint: disable=unused-argument
+ 102          if arg in PROHIBITED_PROPERTIES:
+ 103              raise qubes.exc.PermissionDenied(
+ 104                  "changing this property is prohibited by {}.{}".format(
+ 105                      __name__, type(self).__name__
+ 106                  )
+ 107              )
+ 108  
+ 109      @qubes.ext.handler(
+ 110          "admin-permission:admin.vm.tag.Set",
+ 111          "admin-permission:admin.vm.tag.Remove",
+ 112      )
+ 113      def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
+ 114          """Forbid changing specific tags"""
+ 115          # pylint: disable=unused-argument
+ 116          if arg.startswith(PROTECTED_TAG_PREFIXES) and not isinstance(
+ 117              vm, qubes.vm.adminvm.AdminVM
+ 118          ):
+ 119              raise qubes.exc.PermissionDenied(
+ 120                  "changing this tag is prohibited by {}.{}".format(
+ 121                      __name__, type(self).__name__
+ 122                  )
+ 123              )
+ 227      @qubes.ext.handler("domain-tag-add:created-by-*")
+ 228      def on_tag_add(self, vm, event, tag, **kwargs):
+ 229          """Add extra tags based on creators 'tag-created-vm-with' feature"""
+ 230          # pylint: disable=unused-argument
+ 231          created_by = vm.app.domains[tag.partition("created-by-")[2]]
+ 232          tag_with = created_by.features.get("tag-created-vm-with", "")
+ 233          for tag_with_single in tag_with.split():
+ 234              vm.tags.add(tag_with_single)
+
+### qubes/api/admin.py: classifiers of the methods named in the plan, and where vm_feature_set/vm_feature_remove fire the permission event
+ 826      @qubes.api.method(
+ 827          "admin.vm.tag.Set",
+ 828          wants_arg=True,
+ 829          wants_payload=False,
+ 830          dest_adminvm=None,
+ 831          scope="local",
+ 832          write=True,
+ 833      )
+1517      @qubes.api.method(
+1518          "admin.vm.feature.Remove",
+1519          wants_arg=True,
+1520          wants_payload=False,
+1521          dest_adminvm=None,
+1522          scope="local",
+1523          write=True,
+1524      )
+1525      async def vm_feature_remove(self):
+1526          _validate_feature_name(self.arg)
+1527          self.fire_event_for_permission()
+1528          try:
+1529              del self.dest.features[self.arg]
+1530          except KeyError:
+1531              raise qubes.exc.QubesFeatureNotFoundError(self.dest, self.arg)
+1532          self.app.save()
+1533  
+1534      @qubes.api.method(
+1535          "admin.vm.feature.Set",
+1536          wants_arg=True,
+1537          wants_payload=None,
+1538          dest_adminvm=None,
+1539          scope="local",
+1540          write=True,
+1541      )
+1542      async def vm_feature_set(self, untrusted_payload):
+1543          _validate_feature_name(self.arg)
+1544          try:
+1545              untrusted_value = untrusted_payload.decode("ascii", errors="strict")
+1546          except UnicodeDecodeError:
+1547              raise qubes.exc.ProtocolError(
+1548                  "Feature value contains non-ASCII characters"
+1549              )
+1550  
+1551          del untrusted_payload
+1552          if re.match(r"\A[\x20-\x7E]*\Z", untrusted_value) is None:
+1553              raise qubes.exc.ProtocolError(
+1554                  f"{self.arg} value contains illegal characters"
+1555              )
+1556          value = untrusted_value
+1557          del untrusted_value
+1558  
+1559          self.fire_event_for_permission(value=value)
+1560          self.dest.features[self.arg] = value
+1561          self.app.save()
+1562  
+1563      @qubes.api.method(
+1564          "admin.vm.Create.{endpoint}",
+1565          endpoints=(
+1566              ep.name
+1567              for ep in importlib.metadata.entry_points(
+1568                  group=qubes.vm.VM_ENTRY_POINT
+1569              )
+1570          ),
+1571          wants_arg=None,
+1572          wants_payload=None,
+1573          dest_adminvm=True,
+1574          scope="global",
+1575          write=True,
+1576      )
+1577      def vm_create(self, endpoint, untrusted_payload=None):
+1582      @qubes.api.method(
+1583          "admin.vm.CreateInPool.{endpoint}",
+1584          endpoints=(
+1585              ep.name
+1586              for ep in importlib.metadata.entry_points(
+1587                  group=qubes.vm.VM_ENTRY_POINT
+1588              )
+1589          ),
+1590          wants_arg=None,
+1591          wants_payload=None,
+1592          dest_adminvm=True,
+1593          scope="global",
+1594          write=True,
+1595      )
+1596      def vm_create_in_pool(self, endpoint, untrusted_payload=None):
+1744      @qubes.api.method(
+1745          "admin.vm.CreateDisposable",
+1746          wants_arg=None,
+1747          wants_payload=None,
+1748          dest_adminvm=None,
+1749          scope="global",
+1750          write=True,
+1751      )
+### qubes/api/__init__.py fire_event_for_permission
+ 319      def fire_event_for_permission(self, **kwargs):
+ 320          """Fire an event on the source qube to check for permission"""
+ 321          return self.src.fire_event(
+ 322              "admin-permission:" + self.method,
+ 323              pre_event=True,
+ 324              dest=self.dest,
+ 325              arg=getattr(self, "arg", ""),
+ 326              **kwargs,
+ 327          )
+
+### qubes-rpc-policy/generate-admin-policy lines 46-66
+  46  def write_default_policy(args, apiname, classifiers, f):
+  47      ''' Write single default policy for given API call '''
+  48      assert 'scope' in classifiers, \
+  49          'Method {} lack scope classifier'.format(apiname)
+  50      assert any(attr in classifiers for attr in ('read', 'write', 'execute')), \
+  51          'Method {} lack read/write/execute classifier'.format(apiname)
+  52      assert classifiers['scope'] in ('local', 'global'), \
+  53          'Method {} have invalid scope: {}'.format(apiname, classifiers['scope'])
+  54  
+  55      file_to_include = 'admin-{scope}-{rwx}'.format(
+  56          scope=classifiers['scope'],
+  57          rwx=('rwx' if classifiers.get('write', False) or
+  58                        classifiers.get('execute', False)
+  59          else 'ro'))
+  60  
+  61      if args.verbose:
+  62          print('Service {}: include {}'.format(apiname, file_to_include),
+  63              file=sys.stderr)
+  64      f.write('!include-service {} * {}\n'.format(
+  65          apiname,
+  66          os.path.join(args.include_base, file_to_include)))
+### qubes-rpc-policy/admin-local-rwx (shipped include file, whole file)
+## This file is included from all local read-write admin.* policy files
+## _in default configuration_. To allow only specific action,
+## edit specific policy file.
+
+## Note that policy parsing stops at the first match.
+
+## Please use a single # to start your custom comments
+
+## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+
+### qubes-rpc-policy/admin-global-rwx (shipped include file, whole file)
+## This file is included from all global read-write admin.* policy files
+## _in default configuration_. To allow only specific action,
+## edit specific policy file.
+
+## Note that policy parsing stops at the first match.
+
+## Please use a single # to start your custom comments
+
+## Add your entries here, make sure to append "target=dom0" to all allow/ask actions
+
+### qubes/ext/gui.py lines 114-130 and 210-218
+ 114      @qubes.ext.handler("property-set:guivm")
+ 115      def on_property_set(self, subject, event, name, newvalue, oldvalue=None):
+ 116          # Clean other 'guivm-XXX' tags.
+ 117          # gui-daemon can connect to only one domain
+ 118          tags_list = list(subject.tags)
+ 119          found = False
+ 120          for tag in tags_list:
+ 121              if tag.startswith("guivm-"):
+ 122                  if newvalue and tag == "guivm-" + newvalue.name:
+ 123                      found = True
+ 124                      continue
+ 125                  subject.tags.remove(tag)
+ 126          if found:
+ 127              return
+ 128          if newvalue:
+ 129              guivm = "guivm-" + newvalue.name
+ 130              subject.tags.add(guivm)
+ 210      @qubes.ext.handler("domain-tag-add:created-by-*")
+ 211      def set_guivm_on_created_by(self, vm, event, tag, **kwargs):
+ 212          """Set GuiVM based on 'tag-created-vm-with' and 'set-created-guivm'
+ 213          features
+ 214          """
+ 215          # pylint: disable=unused-argument
+ 216          created_by = vm.app.domains[tag.partition("created-by-")[2]]
+ 217          if created_guivm := created_by.features.get("set-created-guivm", None):
+ 218              vm.guivm = vm.app.domains[created_guivm]
+### history
+2942f8bc Wojtek Porczyk 2017-06-14: qubes: admin extension
+for managing tags
+
+6f87f310 Marek Marczykowski-Górecki 2019-09-15: Add support for 'tag-created-vm-with' feature
+When a VM with 'tag-created-vm-with' feature set creates a VM (using
+Admin API), that VM will get all the tags listed in the feature.
+Multiple tags can be separated with spaces.
+
+This will be useful to tag VMs created during paranoid mode backup
+restore.
+
+QubesOS/qubes-issues#5310
+
+1f590d4d Frédéric Pierret (fepitre) 2026-09-29: gui: refuse guivm loops, protect guivm, audiovm and relayvm tags
+A qube cannot be its own guivm, directly or through other qubes. Refuse
+such a loop when guivm is set or reset and when default_guivm changes.
+At load, remove the guivm of a qube in a loop, like for netvm. Such a
+loop crashes qubesd.
+
+Closes QubesOS/qubes-issues#6750
+QubesOS/qubes-issues#8957
+
+### qubes-mgmt-salt-dom0-virtual-machines origin/main e0836d5: qvm/template-gui.jinja, the Admin API part
+  38          # Parts of Admin API necessary for GUI-related tools to work
+  39          admin.vm.List                       *   {{ vmname }}             dom0                             allow
+  40          admin.vm.List                       *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+  41          admin.Events                        *   {{ vmname }}             dom0                             allow
+  42          admin.Events                        *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+  43          admin.label.Get                     *   {{ vmname }}             dom0                             allow
+  44          admin.label.Index                   *   {{ vmname }}             dom0                             allow
+  45          admin.vm.feature.Set +keyboard-layout   {{ vmname }}             {{ vmname }}                     allow target=dom0
+  46          admin.vm.property.Get               *   {{ vmname }}             dom0                             allow
+  47          admin.vm.volume.List                *   {{ vmname }}             dom0                             allow
+  48          admin.vm.device.pci.Available       *   {{ vmname }}             dom0                             allow
+  49          admin.vm.device.mic.Available       *   {{ vmname }}             dom0                             allow
+  50          admin.vm.feature.Get        +internal   {{ vmname }}             dom0                             allow
+  51          admin.vm.feature.Get        +servicevm  {{ vmname }}             dom0                             allow
+  52          # TODO: find a way to avoid this one (ram, cpu usage)
+  53          admin.vm.CurrentState               *   {{ vmname }}             dom0                             allow
+  54  
+  55  # GuiVM (AdminVM) with local 'rwx' permissions
+  56  {{ vmname }}-admin-local-rwx:
+  57    file.append:
+  58      - name: /etc/qubes/policy.d/include/admin-local-rwx
+  59      - text: |
+  60          {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+  61          {{ vmname }} {{ vmname }} allow target=dom0
+  62  
+  63  # GuiVM (AdminVM) with global 'ro' permissions
+  64  {% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+  65  {{ vmname }}-admin-global-ro:
+  66    file.append:
+  67      - name: /etc/qubes/policy.d/include/admin-global-ro
+  68      - text: |
+  69          {{ vmname }} @adminvm allow target=dom0
+  70          {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+  71          {{ vmname }} {{ vmname }} allow target=dom0
+  72  {% endif %}
+  73  
+  74  {% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+  75  # GuiVM (AdminVM) with global 'rwx' permissions
+  76  {{ vmname }}-admin-global-rwx:
+  77    file.append:
+  78      - name: /etc/qubes/policy.d/include/admin-global-rwx
+  79      - text: |
+  80          {{ vmname }} @adminvm allow target=dom0
+  81          {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+  82          {{ vmname }} {{ vmname }} allow target=dom0
+  83  {% endif %}
+  84  {%- endmacro %}
+### origin/main pillar/qvm/sys-gui.sls (lines with admin-global-permissions)
+1-qvm:
+2-    sys-gui:
+3:        admin-global-permissions: 'rwx'
+### origin/main pillar/qvm/sys-gui-gpu.sls (lines with admin-global-permissions)
+15-qvm:
+16-    sys-gui-gpu:
+17:        admin-global-permissions: 'rwx'
+### origin/main pillar/qvm/sys-gui-vnc.sls (lines with admin-global-permissions)
+15-qvm:
+16-    sys-gui-vnc:
+17:        admin-global-permissions: 'rwx'
+### qubes-mgmt-salt-dom0-virtual-machines origin/release4.3 823040c: qvm/template-gui.jinja, the Admin API part
+  36          # Parts of Admin API necessary for GUI-related tools to work
+  37          admin.vm.List                       *   {{ vmname }}             dom0                             allow
+  38          admin.vm.List                       *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+  39          admin.Events                        *   {{ vmname }}             dom0                             allow
+  40          admin.Events                        *   {{ vmname }}             @tag:guivm-{{ vmname }}          allow target=dom0
+  41          admin.label.Get                     *   {{ vmname }}             dom0                             allow
+  42          admin.label.Index                   *   {{ vmname }}             dom0                             allow
+  43          admin.vm.feature.Set +keyboard-layout   {{ vmname }}             {{ vmname }}                     allow target=dom0
+  44          admin.vm.property.Get               *   {{ vmname }}             dom0                             allow
+  45          admin.vm.volume.List                *   {{ vmname }}             dom0                             allow
+  46          admin.vm.device.pci.Available       *   {{ vmname }}             dom0                             allow
+  47          admin.vm.device.mic.Available       *   {{ vmname }}             dom0                             allow
+  48          admin.vm.feature.Get        +internal   {{ vmname }}             dom0                             allow
+  49          admin.vm.feature.Get        +servicevm  {{ vmname }}             dom0                             allow
+  50          # TODO: find a way to avoid this one (ram, cpu usage)
+  51          admin.vm.CurrentState               *   {{ vmname }}             dom0                             allow
+  52  
+  53  # GuiVM (AdminVM) with local 'rwx' permissions
+  54  {{ vmname }}-admin-local-rwx:
+  55    file.append:
+  56      - name: /etc/qubes/policy.d/include/admin-local-rwx
+  57      - text: |
+  58          {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+  59          {{ vmname }} {{ vmname }} allow target=dom0
+  60  
+  61  # GuiVM (AdminVM) with global 'ro' permissions
+  62  {% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'ro' %}
+  63  {{ vmname }}-admin-global-ro:
+  64    file.append:
+  65      - name: /etc/qubes/policy.d/include/admin-global-ro
+  66      - text: |
+  67          {{ vmname }} @adminvm allow target=dom0
+  68          {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+  69          {{ vmname }} {{ vmname }} allow target=dom0
+  70  {% endif %}
+  71  
+  72  {% if salt['pillar.get']('qvm:' + vmname + ':admin-global-permissions') == 'rwx' %}
+  73  # GuiVM (AdminVM) with global 'rwx' permissions
+  74  {{ vmname }}-admin-global-rwx:
+  75    file.append:
+  76      - name: /etc/qubes/policy.d/include/admin-global-rwx
+  77      - text: |
+  78          {{ vmname }} @adminvm allow target=dom0
+  79          {{ vmname }} @tag:guivm-{{ vmname }} allow target=dom0
+  80          {{ vmname }} {{ vmname }} allow target=dom0
+  81  {% endif %}
+  82  {%- endmacro %}
+### origin/release4.3 pillar/qvm/sys-gui.sls (lines with admin-global-permissions)
+1-qvm:
+2-    sys-gui:
+3:        admin-global-permissions: 'rwx'
+### origin/release4.3 pillar/qvm/sys-gui-gpu.sls (lines with admin-global-permissions)
+15-qvm:
+16-    sys-gui-gpu:
+17:        admin-global-permissions: 'rwx'
+### origin/release4.3 pillar/qvm/sys-gui-vnc.sls (lines with admin-global-permissions)
+15-qvm:
+16-    sys-gui-vnc:
+17:        admin-global-permissions: 'rwx'
+### qubes-core-admin-client origin/main 38dc70d: qubesadmin/backup/dispvm.py
+ 130          # only one backup restore is allowed at the time, use constant names
+ 131          #: name of DisposableVM using to extract the backup
+ 132          self.dispvm_name = 'disp-backup-restore'
+ 133          #: tag given to this DisposableVM - qrexec policy is configured for it
+ 134          self.dispvm_tag = 'backup-restore-mgmt'
+ 135          #: tag automatically added to restored VMs
+ 136          self.restored_tag = 'backup-restore-in-progress'
+ 137          #: tag added to a VM storing the backup archive
+ 138          self.storage_tag = 'backup-restore-storage'
+ 168              domain.tags.discard(self.storage_tag)
+ 169  
+ 170      def create_dispvm(self) -> None:
+ 171          """Create DisposableVM used to restore"""
+ 172          self.dispvm = self.app.add_new_vm('DispVM', self.dispvm_name, 'red',
+ 173                                            template=self.app.management_dispvm)
+ 174          self.dispvm.auto_cleanup = True
+ 175          self.dispvm.features['tag-created-vm-with'] = self.restored_tag
+ 176
+
+### QubesOS/qubes-issues#11323, marmarek's comment (whole), https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918
+2026-12-02T00:52:24Z
+Assigning devices is inherently privileged operation. When setting up limited Interface qube, such operations should not be granted (at least not without extra filtering - for example by allowing just specific devices). The salt formula for sys-gui (and similar) is _not_ that - it's just moving GUI to another qube, but give if full control over the system (see `admin-global-permissions: 'rwx'` in pillar). But, if you want limited sys-gui, then you can disable `admin-global-permissions` and then sys-gui should get only permissions necessary to use the system (but not modify its configuration, including devices). Something in between requires manual configuration not covered by salt formula we provide.
+
+> 2\. Per-qube `devices_denied` bypassed by `mode='auto-attach'`
+
+This is very much intentional. `devices_denied` is supposed to protect against accidental manual attach to a wrong qube (miss-click in the UI). UI for setting blocked devices says that explicitly - see sentence at the top: https://gitlab.com/QubesOS/qubes-desktop-linux-manager/-/jobs/18443695566/artifacts/file/screenshots/global-config-attachments.png
+
+
+In short: stuff works as intended.
+
+### QubesOS/qubes-issues#11317: state, labels, events
+closed not_planned ['C: core', 'security', 'P: default', 'affects-4.3', 'R: self-closed']
+2026-12-02T09:48:05Z issue_type_added andrewdavidwong 
+2026-12-02T09:48:13Z labeled andrewdavidwong C: core
+2026-12-02T09:48:13Z labeled andrewdavidwong security
+2026-12-02T09:48:13Z labeled andrewdavidwong needs diagnosis
+2026-12-02T09:48:13Z labeled andrewdavidwong affects-4.3
+2026-12-02T09:48:17Z labeled andrewdavidwong P: default
+2026-12-02T22:26:47Z renamed faycalbaklouti 
+2026-12-03T14:06:11Z renamed faycalbaklouti 
+2026-12-04T13:43:31Z renamed faycalbaklouti 
+2026-12-04T15:08:56Z closed faycalbaklouti 
+2026-12-05T11:03:22Z unlabeled andrewdavidwong needs diagnosis
+2026-12-05T11:03:22Z labeled andrewdavidwong R: self-closed
+2026-12-12T07:39:23Z referenced faycalbaklouti
+
+### QubesOS/qubes-vmm-xen#230, marmarek's comment
+https://github.com/QubesOS/qubes-vmm-xen/pull/230#issuecomment-7637522476 2026-12-11T22:46:04Z
+This is not wanted, may cause loosing important logs. And also, please do not open minor pull request, as you are basically doing denial of service on our review.
+
+######## Added for round 4 (the restore path, the interface qube's second policy line, the audio formula, the other repositories)
+
+### Other repositories searched (default branch) for a grant of admin.vm.feature.Set, qube creation, or a line added to the rwx include files
+== qubes-mgmt-salt-dom0-qvm 763d186: 0 matching lines
+== qubes-core-admin-addon-whonix cc2b368: 0 matching lines
+== qubes-core-admin-addon-kicksecure a889f19: 0 matching lines
+== qubes-gui-daemon 4d8c251: 0 matching lines
+== qubes-core-qrexec af10573: 3 matching lines
+daemon/qrexec-daemon-common.c:139:                           "admin.vm.CreateDisposable", "",
+daemon/qrexec-daemon-common.c:163:                LOG(ERROR, "invalid response to admin.vm.CreateDisposable");
+qrexec/tools/qrexec_policy_exec.py:311:                target, "admin.vm.CreateDisposable", payload=b"uuid"
+== qubes-core-admin-linux f2120f6: 0 matching lines
+== qubes-desktop-linux-manager 364dc8a: 0 matching lines
+== qubes-app-linux-usb-proxy 4591e95: 0 matching lines
+== qubes-app-linux-input-proxy 6a517c4: 0 matching lines
+== qubes-core-agent-linux 573c5c05: 0 matching lines
+== qubes-app-linux-split-gpg2 c72f19c: 0 matching lines
+== qubes-mgmt-salt f3619c8: 0 matching lines
+== qubes-mgmt-salt-base 1e7a340: 0 matching lines
+
+### qubes-core-admin-client origin/main 1fa992e: qubesadmin/backup/restore.py lines 2179-2200 (features and tags of a restored qube)
+2179              for feature, value in vm.features.items():
+2180                  try:
+2181                      new_vm.features[feature] = value
+2182                  except Exception as err:  # pylint: disable=broad-except
+2183                      self.log.error('Error setting %s.features[%s] to %s: %s',
+2184                          vm.name, feature, value, err)
+2185  
+2186              for tag in vm.tags:
+2187                  if tag.startswith("created-by-"):
+2188                      continue
+2189                  if tag.startswith("guivm-"):
+2190                      continue
+2191                  if tag.startswith("audiovm-"):
+2192                      continue
+2193                  if tag.startswith("relayvm-"):
+2194                      continue
+2195                  try:
+2196                      new_vm.tags.add(tag)
+2197                  except Exception as err:  # pylint: disable=broad-except
+2198                      if tag not in new_vm.tags:
+2199                          self.log.error('Error adding tag %s to %s: %s',
+2200                              tag, vm.name, err)
+### qubesadmin/backup/dispvm.py lines 130-138, 163-176, 251-267, 320-322, 367-380
+ 130          # only one backup restore is allowed at the time, use constant names
+ 131          #: name of DisposableVM using to extract the backup
+ 132          self.dispvm_name = 'disp-backup-restore'
+ 133          #: tag given to this DisposableVM - qrexec policy is configured for it
+ 134          self.dispvm_tag = 'backup-restore-mgmt'
+ 135          #: tag automatically added to restored VMs
+ 136          self.restored_tag = 'backup-restore-in-progress'
+ 137          #: tag added to a VM storing the backup archive
+ 138          self.storage_tag = 'backup-restore-storage'
+ 163      def clear_old_tags(self) -> None:
+ 164          """Remove tags from old restore operation"""
+ 165          for domain in self.app.domains:
+ 166              domain.tags.discard(self.restored_tag)
+ 167              domain.tags.discard(self.dispvm_tag)
+ 168              domain.tags.discard(self.storage_tag)
+ 169  
+ 170      def create_dispvm(self) -> None:
+ 171          """Create DisposableVM used to restore"""
+ 172          self.dispvm = self.app.add_new_vm('DispVM', self.dispvm_name, 'red',
+ 173                                            template=self.app.management_dispvm)
+ 174          self.dispvm.auto_cleanup = True
+ 175          self.dispvm.features['tag-created-vm-with'] = self.restored_tag
+ 176  
+ 251      def finalize_tags(self) -> None:
+ 252          """Make sure all the restored VMs are marked with
+ 253          restored-from-backup-xxx tag, then remove backup-restore-in-progress
+ 254          tag"""
+ 255          self.app.domains.clear_cache()
+ 256          for domain in self.app.domains:
+ 257              if 'backup-restore-in-progress' not in domain.tags:
+ 258                  continue
+ 259              if not any(t.startswith('restored-from-backup-')
+ 260                         for t in domain.tags):
+ 261                  self.log.warning('Restored domain %s was not tagged with '
+ 262                                   'restored-from-backup-* tag',
+ 263                                   domain.name)
+ 264                  # add fallback tag
+ 265                  domain.tags.add('restored-from-backup-at-{}'.format(
+ 266                      datetime.date.strftime(datetime.date.today(), '%F')))
+ 267              domain.tags.discard('backup-restore-in-progress')
+ 320              args = self.prepare_inner_args()
+ 321              self.dispvm.tags.add(self.dispvm_tag)
+ 322              self.dispvm.run_with_args(*self.terminal_app,
+ 367          finally:
+ 368              if self.dispvm is not None:
+ 369                  # first revoke permission, then cleanup
+ 370                  self.dispvm.tags.discard(self.dispvm_tag)
+ 371                  # autocleanup removes the VM
+ 372                  try:
+ 373                      self.dispvm.kill()
+ 374                  except qubesadmin.exc.QubesVMNotStartedError:
+ 375                      # delete it manually
+ 376                      del self.app.domains[self.dispvm]
+ 377              if self.storage_access_proc is not None:
+ 378                  self.invalidate_backup_access()
+ 379              self.finalize_tags()
+ 380              lock.release()
+
+### qubes-core-admin origin/main a9419362: qubes-rpc-policy/85-admin-backup-restore.policy is installed by default
+Makefile:166:	install -m 0644 qubes-rpc-policy/85-admin-backup-restore.policy \
+Makefile:167:		$(DESTDIR)/etc/qubes/policy.d/85-admin-backup-restore.policy
+rpm_spec/core-dom0.spec.in:573:%attr(0664,root,qubes) %config /etc/qubes/policy.d/85-admin-backup-restore.policy
+### qubes/ext/admin.py lines 30-35 (the feature names the permission handler refuses)
+  30  PROHIBITED_FEATURES = [
+  31      "deferred-netvm-original",
+  32      "preload-dispvm",
+  33      "preload-dispvm-completed",
+  34      "preload-dispvm-in-progress",
+  35  ]
+### qubes/ext/gui.py lines 170-176 (a new qube gets the tag of its GUI assignment) and qubes/vm/qubesvm.py guivm default
+ 170      @qubes.ext.handler("domain-init", "domain-load")
+ 171      def on_domain_init_load(self, vm, event):
+ 172          guivm = getattr(vm, "guivm", None)
+ 173          if not guivm:
+ 174              return
+ 175          if "guivm-" + guivm.name not in vm.tags:
+ 176              self.on_property_set(vm, event, name="guivm", newvalue=guivm)
+ 824      guivm = qubes.VMProperty(
+ 825          "guivm",
+ 826          load_stage=4,
+ 827          allow_none=True,
+ 828          default=(lambda self: self.app.default_guivm),
+ 829          doc="VM used for Gui",
+ 830      )
+### protected tag prefixes in shipped policy sources of qubes-core-admin
+qubes-rpc-policy/admin.vm.Console.policy:10:# Example of policy: mgmtvm $tag:created-by-mgmtvm allow,target=dom0
+
+### qubes-mgmt-salt-dom0-virtual-machines origin/main e0836d5: qvm/default-guivm.sls
+# Set 'sys-gui' as default GuiVM
+sys-gui-default-guivm:
+  cmd.run:
+    - name: qubes-prefs default_guivm sys-gui### qvm/sys-audio.sls lines 40-59 and 75-80 (what the audio qube formula grants)
+  40  sys-audio-rpc:
+  41    file.managed:
+  42      - name: /etc/qubes/policy.d/50-sys-audio.policy
+  43      - contents: |
+  44          admin.Events          *   sys-audio     sys-audio               allow   target=dom0
+  45          admin.Events          *   sys-audio     @adminvm                allow   target=dom0
+  46          admin.Events          *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  47          admin.vm.CurrentState *   sys-audio     sys-audio               allow   target=dom0
+  48          admin.vm.CurrentState *   sys-audio     @adminvm                allow   target=dom0
+  49          admin.vm.CurrentState *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  50          admin.vm.List         *   sys-audio     sys-audio               allow   target=dom0
+  51          admin.vm.List         *   sys-audio     @adminvm                allow   target=dom0
+  52          admin.vm.List         *   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  53          admin.vm.property.Get               +audiovm sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  54          admin.vm.property.Get               +xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  55          admin.vm.property.Get               +stubdom_xid     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  56          admin.vm.property.Get               +virt_mode     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  57          admin.vm.property.Get               +is_preload     sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  58          admin.vm.feature.CheckWithTemplate  +audio   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  59          admin.vm.feature.CheckWithTemplate  +audio-model   sys-audio     @tag:audiovm-sys-audio  allow   target=dom0
+  75  # AudioVM (AdminVM) with local 'ro' permissions
+  76  /etc/qubes/policy.d/include/admin-local-ro:
+  77    file.append:
+  78      - text: |
+  79          {{ vmname }} @tag:audiovm-{{ vmname }} allow target=dom0
+  80          {{ vmname }} {{ vmname }} allow target=dom0
+### every formula file that writes an Admin API include file
+qvm/sys-audio.sls:76:/etc/qubes/policy.d/include/admin-local-ro:
+qvm/template-gui.jinja:58:    - name: /etc/qubes/policy.d/include/admin-local-rwx
+qvm/template-gui.jinja:67:    - name: /etc/qubes/policy.d/include/admin-global-ro
+qvm/template-gui.jinja:78:    - name: /etc/qubes/policy.d/include/admin-global-rwx
+### protected tag prefixes in the formulas policy lines, other than guivm- and audiovm-
+0
+
+### Our open report and fixes for the leftover restore tag, read from the GitHub API on 14 Dec 2026 at 17:37 UTC
+https://github.com/QubesOS/qubes-issues/issues/11358 | open | Paranoid backup restore can leave backup-restore-mgmt on a restored qube [bug:mid] | labels: C: core, P: default, needs diagnosis, pr submitted, affects-4.3 | 0 comments
+https://github.com/QubesOS/qubes-core-admin-client/pull/543 | open, not merged | backup: drop restore-only tags from restored qubes [bug:mid] | 0 comments
+https://github.com/QubesOS/qubes-core-admin/pull/1032 | open, not merged | ext/admin: let only dom0 change backup-restore-* tags [sec:low] | 1 comment
+
+######## Added for round 6 (the PR as it is on GitHub, the merge check, release4.3, the date of the earlier test)
+
+### QubesOS/qubes-core-admin#1010 from the GitHub API, read anonymously on 14 Dec 2026 at 19:46 UTC
+title: ext/admin: skip protected tags in tag-created-vm-with [bug:low]
+state: open | merged: False | head: a25d39c9fa886a070e5593074d79a9a38c4cb2cf | base: main | commits: 1 | updated_at: 2026-12-12T13:57:51Z
+issue comments: codecov[bot] at 2026-12-12T07:56:18Z
+reviews: 0 | inline review comments: 0
+
+### merge check on 14 Dec 2026 at 19:46 UTC: git merge-tree --write-tree origin/main pr/1010
+origin/main is a9419362d5b9acfb72f855c8037f8d7323180505, the PR head is a25d39c9fa886a070e5593074d79a9a38c4cb2cf
+result: merges without conflict
+
+### qubes-core-admin origin/release4.3 d092db8b: the tag permission handler in qubes/ext/admin.py
+48:PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
+83:        if arg.startswith(PROTECTED_TAG_PREFIXES) and not isinstance(
+194:    @qubes.ext.handler("domain-tag-add:created-by-*")
+198:        created_by = vm.app.domains[tag.partition("created-by-")[2]]
+(grep for PROTECTED_TAG_PREFIXES and created-by- in that file; the whole handler follows)
+75-
+76-    @qubes.ext.handler(
+77:        "admin-permission:admin.vm.tag.Set",
+78-        "admin-permission:admin.vm.tag.Remove",
+79-    )
+80-    def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
+81-        """Forbid changing specific tags"""
+82-        # pylint: disable=unused-argument
+83-        if arg.startswith(PROTECTED_TAG_PREFIXES) and not isinstance(
+84-            vm, qubes.vm.adminvm.AdminVM
+85-        ):
+86-            raise qubes.exc.PermissionDenied(
+87-                "changing this tag is prohibited by {}.{}".format(
+88-                    __name__, type(self).__name__
+89-                )
+90-            )
+91-
+92-    # TODO create that tag here (need to figure out how to pass mgmtvm name)
+93-
+
+### git cherry-pick of the PR commit onto origin/release4.3
+result: applies
+
+### date of the earlier end-to-end test (published proof page of the PR)
+proofs/QubesOS__qubes-core-admin__1010/README.md last changed in tracker commit d07a6ff on 2026-12-12T11:18:02+00:00
+4:head `a25d39c9fa886a070e5593074d79a9a38c4cb2cf`, base `main`. Tested 2026-12-12 09:27 UTC.
+### git grep -n 'domain-tag-add' -- qubes ':!qubes/tests' on main a9419362 (which handlers react to a created-by tag)
+qubes/api/internal.py:45:        "domain-tag-add:*",
+qubes/ext/admin.py:227:    @qubes.ext.handler("domain-tag-add:created-by-*")
+qubes/ext/gui.py:210:    @qubes.ext.handler("domain-tag-add:created-by-*")
+qubes/vm/__init__.py:217:        self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+
+### qubes/ext/gui.py lines 210-217 on main a9419362
+    @qubes.ext.handler("domain-tag-add:created-by-*")
+    def set_guivm_on_created_by(self, vm, event, tag, **kwargs):
+        """Set GuiVM based on 'tag-created-vm-with' and 'set-created-guivm'
+        features
+        """
+        # pylint: disable=unused-argument
+        created_by = vm.app.domains[tag.partition("created-by-")[2]]
+        if created_guivm := created_by.features.get("set-created-guivm", None):
+            vm.guivm = vm.app.domains[created_guivm]
+
+### QubesOS/qubes-core-admin#1032 (ours, open), its diff of qubes/ext/admin.py, read on 14 Dec 2026 at 19:50 UTC
+-PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
++PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++    "backup-restore-",
++)
+
+######## Added after round 6 (the arbiter round)
+
+### QubesOS/qubes-issues#11317 from the GitHub API, read anonymously on 14 Dec 2026 at 20:34 UTC
+state: closed | state_reason: not_planned | labels: C: core, security, P: default, affects-4.3, R: self-closed | comments: 1 | updated_at: 2026-12-05T11:03:22Z
+title: qubes-core-admin: tag-created-vm-with stamps protected system tags onto newly created VMs
+
+### qubes-devel, msg06016 (Marek Marczykowski-Górecki, Nov 2026), fetched on 14 Dec 2026 from
+### http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html
+Thanks for reaching out! Yes, you made a lot of PRs :) Most are nice,
+you clearly reviewed what LLM produced before submitting. As for the
+scale, that's more than we can review in a short time, so I'll be
+labeling low priority ones to defer their review for latter (and not
+clutter my list). I have also two requests:
+1. Please priority existing issues (things users reported as practical
+problems) over issues you (or your agent) find by code analysis. Ofc
+this criteria does not apply to security issues if you find any.
+
+### The published proof page of the PR, proofs/QubesOS__qubes-core-admin__1010/README.md at tracker commit d07a6fff
+# QubesOS/qubes-core-admin#1010: end-to-end test
+
+PR: https://github.com/QubesOS/qubes-core-admin/pull/1010 ("ext/admin: skip protected tags in tag-created-vm-with"),
+head `a25d39c9fa886a070e5593074d79a9a38c4cb2cf`, base `main`. Tested 2026-12-12 09:27 UTC.
+
+Evidence tier: live, bare metal. The PR uses `main`'s `PROTECTED_TAG_PREFIXES`, which release4.3 does not have, so
+the whole `main` qubes-core-dom0 package was installed: before = `main` `d6f47cb4` (the PR's merge base), after =
+PR head, both built as RPMs. `qubes.xml` round trip `main` -> 4.3.53 was checked offline first (identical saves).
+
+Environment: Bare-metal Qubes OS 4.3.2 test machine (Xen 4.19.6, dom0 kernel 6.18.64-1.qubes.fc41, 32 GiB), dom0 stock qubes-core-dom0-4.3.53-1.fc41, python3-qubesadmin/qubes-core-admin-client 4.3.36, qubes-core-qrexec-dom0 4.3.15; test qubes based on fedora-44-xfce.
+
+## What was run
+
+dom0 sets on the throwaway management qube `e2e-l1-mgmt`:
+`tag-created-vm-with = "e2e-l1-normal created-by-dom0 guivm-e2e-l1-fake audiovm-e2e-l1-fake relayvm-e2e-l1-fake"`.
+A temporary policy line allows `admin.vm.Create.AppVM * e2e-l1-mgmt dom0 allow target=dom0`. Inside
+`e2e-l1-mgmt`: `printf 'name=e2e-l1-child label=red' | qrexec-client-vm dom0 admin.vm.Create.AppVM+fedora-44-xfce`.
+
+| tags of the qube created by `e2e-l1-mgmt` | main `d6f47cb4` | PR head `a25d39c9` |
+|---|---|---|
+| `e2e-l1-normal` (normal tag) | added | added |
+| `created-by-dom0` | added (next to `created-by-e2e-l1-mgmt`) | not added, warning logged |
+| `guivm-e2e-l1-fake`, `audiovm-e2e-l1-fake`, `relayvm-e2e-l1-fake` | added | not added, warning logged |
+
+qubesd log with the PR: `WARNING vm.AppVM.e2e-l1-child: Not adding protected tag 'created-by-dom0' from
+tag-created-vm-with of e2e-l1-mgmt` (one line per skipped tag).
+
+Regression (both arms): with `tag-created-vm-with = "e2e-l1-normal relayvm-e2e-l1-fake"` set on dom0, a qube created
+by `qvm-create` in dom0 gets both tags (dom0 is still allowed protected tags). dom0's feature was unset before and
+after the run.
+
+Restore: signed `qubes-core-dom0-4.3.53-1.fc41` reinstalled, `rpm -V` clean apart from the pre-existing
+`/var/run/qubes` mode note; the policy file and the test qubes `e2e-l1-child*` were removed.
+
+## Not covered
+
+The management qube did not set `tag-created-vm-with` on itself (that needs an extra `admin.vm.feature.Set` policy
+rule); dom0 set it. The PR checks who creates the qube, not who set the feature, so the result is the same.
+
+Files: `raw/run-1010.log`, `traces.md`.
+
+### qubes/api/internal.py lines 36-46 on main a9419362 (the wildcard match of the search for domain-tag-add)
+class SystemInfoCache:
+    cache = None
+    cache_for_app = None
+
+    # list of VM events that may affect the content of system_info
+    vm_events = (
+        "domain-spawn",
+        "domain-start",
+        "domain-shutdown",
+        "domain-tag-add:*",
+        "domain-tag-delete:*",
+
+### qubes/ext/admin.py lines 30-35 on main a9419362 (set-created-guivm is not among the refused feature names)
+PROHIBITED_FEATURES = [
+    "deferred-netvm-original",
+    "preload-dispvm",
+    "preload-dispvm-completed",
+    "preload-dispvm-in-progress",
+]

@@ -1,0 +1,283 @@
+diff --git a/qubesbuilder/common.py b/qubesbuilder/common.py
+index 155d880..08ca5c3 100644
+--- a/qubesbuilder/common.py
++++ b/qubesbuilder/common.py
+@@ -210,3 +210,37 @@ def extract_lines_before(
+         except Exception:
+             pass
+     return None, None
++
++
++
++def remove_destination_path(dst_path: Path) -> None:
++    if os.path.lexists(dst_path):
++        if dst_path.is_dir() and not dst_path.is_symlink():
++            shutil.rmtree(dst_path)
++        else:
++            os.unlink(dst_path)
++
++
++def check_no_escaping_symlinks(path: Path) -> None:
++    if path.is_symlink():
++        raise ValueError(
++            f"Refusing top-level symlink artifact '{path}' -> '{os.readlink(path)}'"
++        )
++    if not path.is_dir():
++        return
++    resolved_root = path.resolve()
++    for root, dirs, files in os.walk(path, followlinks=False):
++        root_p = Path(root)
++        for name in (*dirs, *files):
++            entry = root_p / name
++            if entry.is_symlink():
++                target_raw = os.readlink(entry)
++                if os.path.isabs(target_raw):
++                    raise ValueError(
++                        f"Refusing absolute symlink '{entry}' -> '{target_raw}'"
++                    )
++                resolved_target = (entry.parent / target_raw).resolve()
++                if not resolved_target.is_relative_to(resolved_root):
++                    raise ValueError(
++                        f"Refusing escaping symlink '{entry}' -> '{target_raw}'"
++                    )
+diff --git a/qubesbuilder/component.py b/qubesbuilder/component.py
+index 82cc47c..d2b1af9 100644
+--- a/qubesbuilder/component.py
++++ b/qubesbuilder/component.py
+@@ -18,6 +18,7 @@
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ import hashlib
++import os
+ import re
+ import subprocess
+ from pathlib import Path
+@@ -151,6 +152,10 @@ class QubesComponent:
+             return self.version
+         version = ""
+         version_file = self.source_dir / "version"
++        if version_file.is_symlink() and not version_file.resolve().is_relative_to(
++            self.source_dir.resolve()
++        ):
++            raise ComponentError(f"Unsafe symlink 'version' in {self.source_dir}.")
+         if version_file.exists():
+             try:
+                 with open(version_file) as fd:
+@@ -189,6 +194,10 @@ class QubesComponent:
+         release_file = self.source_dir / "rel"
+         if self.release:
+             return self.release
++        if release_file.is_symlink() and not release_file.resolve().is_relative_to(
++            self.source_dir.resolve()
++        ):
++            raise ComponentError(f"Unsafe symlink 'rel' in {self.source_dir}.")
+         if not release_file.exists():
+             release = "1"
+         else:
+@@ -227,6 +236,12 @@ class QubesComponent:
+         if self.is_plugin or not self.has_packages:
+             return {}
+ 
++        if build_file.is_symlink() and not build_file.resolve().is_relative_to(
++            self.source_dir.resolve()
++        ):
++            raise ComponentError(
++                f"Unsafe symlink '.qubesbuilder' in {self.source_dir}."
++            )
+         if not build_file.exists():
+             raise NoQubesBuilderFileError(
+                 f"Cannot find '.qubesbuilder' in {self.source_dir}."
+@@ -283,9 +298,19 @@ class QubesComponent:
+         sorted_paths = [path for path in paths if path not in excluded_paths]
+         # We ensure to compute hash always in a sorted order
+         sorted_paths = sorted(sorted_paths, key=lambda p: str(p).lower())
++        resolved_root = self.source_dir.resolve()
+         for path in sorted_paths:
+             hash.update(path.name.encode())
+-            if path.is_file():
++            if path.is_symlink():
++                target_raw = os.readlink(path)
++                if os.path.isabs(target_raw) or not (
++                    path.parent / target_raw
++                ).resolve().is_relative_to(resolved_root):
++                    raise ComponentError(
++                        f"Unsafe symlink '{path}' in {self.source_dir}."
++                    )
++                hash.update(b"symlink\0" + os.fsencode(target_raw))
++            elif path.is_file():
+                 hash = self._update_hash_from_file(path, hash)
+             elif path.is_dir():
+                 hash = self._update_hash_from_dir(path, hash)
+diff --git a/qubesbuilder/executors/container.py b/qubesbuilder/executors/container.py
+index ad2a21f..2e28e31 100644
+--- a/qubesbuilder/executors/container.py
++++ b/qubesbuilder/executors/container.py
+@@ -16,6 +16,7 @@
+ # with this program. If not, see <https://www.gnu.org/licenses/>.
+ #
+ # SPDX-License-Identifier: GPL-3.0-or-later
++import os
+ import subprocess
+ import tempfile
+ from contextlib import contextmanager
+@@ -23,7 +24,11 @@ from pathlib import Path, PurePath
+ from shlex import quote
+ from typing import List, Tuple, Union, Dict, Any
+ 
+-from qubesbuilder.common import sanitize_line
++from qubesbuilder.common import (
++    check_no_escaping_symlinks,
++    remove_destination_path,
++    sanitize_line,
++)
+ from qubesbuilder.executors import Executor, ExecutorError
+ 
+ try:
+@@ -140,21 +145,41 @@ class ContainerExecutor(Executor):
+     def copy_out(self, source_path: PurePath, destination_dir: Path):  # type: ignore
+         src = source_path.as_posix()
+         dst = destination_dir.resolve()
++        dst_path = dst / source_path.name
++        dst.mkdir(parents=True, exist_ok=True)
+ 
+-        cmd = [
+-            self._container_client,
+-            "cp",
+-            f"{self.container.id}:{src}",
+-            str(dst),
+-        ]
+-        try:
+-            self.log.debug(f"copy-out (cmd): {' '.join(cmd)}")
+-            dst.mkdir(parents=True, exist_ok=True)
+-            subprocess.run(cmd, check=True, capture_output=True)
+-        except subprocess.CalledProcessError as e:
+-            content = sanitize_line(e.stderr.rstrip(b"\n")).rstrip()
+-            msg = f"Failed to copy-out: {content}"
+-            raise ExecutorError(msg, name=self.container.id)
++        with tempfile.TemporaryDirectory(
++            prefix=".copy-out-", dir=dst
++        ) as stage_dir:
++            cmd = [
++                self._container_client,
++                "cp",
++                f"{self.container.id}:{src}",
++                stage_dir,
++            ]
++            try:
++                self.log.debug(f"copy-out (cmd): {' '.join(cmd)}")
++                subprocess.run(cmd, check=True, capture_output=True)
++            except subprocess.CalledProcessError as e:
++                content = sanitize_line(e.stderr.rstrip(b"\n")).rstrip()
++                msg = f"Failed to copy-out: {content}"
++                raise ExecutorError(msg, name=self.container.id)
++
++            entries = os.listdir(stage_dir)
++            if entries != [source_path.name]:
++                raise ExecutorError(
++                    f"Unexpected entries in copy-out: expected {[source_path.name]}, got {sorted(entries)}",
++                    name=self.container.id,
++                )
++            staged_item = Path(stage_dir) / source_path.name
++            try:
++                check_no_escaping_symlinks(staged_item)
++            except ValueError as e:
++                raise ExecutorError(
++                    f"Unsafe symlink in copy-out: {e}", name=self.container.id
++                ) from e
++            remove_destination_path(dst_path)
++            os.replace(staged_item, dst_path)
+ 
+     def cleanup(self):
+         if self.container:
+diff --git a/qubesbuilder/executors/qubes.py b/qubesbuilder/executors/qubes.py
+index 9dfdece..292e3d8 100644
+--- a/qubesbuilder/executors/qubes.py
++++ b/qubesbuilder/executors/qubes.py
+@@ -21,12 +21,18 @@ import os
+ import re
+ import shutil
+ import subprocess
++import tempfile
+ from pathlib import Path, PurePath
+ from shlex import quote
+ from time import sleep
+ from typing import List, Optional, Tuple, Union
+ 
+-from qubesbuilder.common import sanitize_line, PROJECT_PATH
++from qubesbuilder.common import (
++    PROJECT_PATH,
++    check_no_escaping_symlinks,
++    remove_destination_path,
++    sanitize_line,
++)
+ from qubesbuilder.executors import Executor, ExecutorError
+ from qubesbuilder.executors.qrexec import (
+     create_dispvm,
+@@ -116,15 +122,8 @@ class QubesExecutor(Executor):
+         src = source_path
+         dst = destination_dir.resolve()
+ 
+-        # Remove local file or directory if exists
+-        dst_path = dst / src.name
+-        if os.path.exists(dst_path):
+-            if dst_path.is_dir():
+-                shutil.rmtree(dst / src.name)
+-            else:
+-                os.remove(dst_path)
+-
+         dst.mkdir(parents=True, exist_ok=True)
++        dst_path = dst / src.name
+ 
+         old_unpacker_path = "/usr/lib/qubes/qfile-unpacker"
+         new_unpacker_path = "/usr/bin/qfile-unpacker"
+@@ -133,19 +132,37 @@ class QubesExecutor(Executor):
+         else:
+             unpacker_path = old_unpacker_path
+         encoded_src_path = encode_for_vmexec(str(src))
+-        qrexec_call(
+-            executor=self,
+-            what="copy-out",
+-            vm=self.dispvm,
+-            service=f"{self.copy_out_service}+{encoded_src_path}",
+-            args=[
+-                unpacker_path,
+-                str(os.getuid()),
+-                str(dst),
+-            ],
+-        )
+-
+-        if dig_holes and not dst_path.is_dir():
++        with tempfile.TemporaryDirectory(
++            prefix=".copy-out-", dir=dst
++        ) as stage_dir:
++            qrexec_call(
++                executor=self,
++                what="copy-out",
++                vm=self.dispvm,
++                service=f"{self.copy_out_service}+{encoded_src_path}",
++                args=[
++                    unpacker_path,
++                    str(os.getuid()),
++                    stage_dir,
++                ],
++            )
++            entries = os.listdir(stage_dir)
++            if entries != [src.name]:
++                raise ExecutorError(
++                    f"Unexpected entries unpacked during copy-out: expected {[src.name]}, got {sorted(entries)}",
++                    name=self.dispvm,
++                )
++            staged_item = Path(stage_dir) / src.name
++            try:
++                check_no_escaping_symlinks(staged_item)
++            except ValueError as e:
++                raise ExecutorError(
++                    f"Unsafe symlink in copy-out: {e}", name=self.dispvm
++                ) from e
++            remove_destination_path(dst_path)
++            os.replace(staged_item, dst_path)
++
++        if dig_holes and not dst_path.is_dir() and not dst_path.is_symlink():
+             try:
+                 self.log.debug(
+                     "copy-out (detect zeroes and replace with holes)"

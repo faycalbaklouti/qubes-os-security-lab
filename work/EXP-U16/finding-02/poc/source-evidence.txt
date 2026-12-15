@@ -1,0 +1,55 @@
+$ date -u; hostname; cat /proc/sys/kernel/random/boot_id
+Sat Dec 12 23:53:03 UTC 2026
+<lab-host>
+b09c74d7-8e85-44e6-8f77-eae7f8c6831a
+$ ./source-evidence.sh <xen-4.19.6 tarball tree> <qubes-vmm-xen release4.3 @9a0e6ec>
+applied 80 patches from qubes-vmm-xen 9a0e6ec (xen.spec.in order) to xen-4.19.6
+
+== 0. 0302/0301 put the XHCI DbC page into mmio_ro_ranges, so its NPT/EPT entry is read-only for any domain it is mapped into
+5115:    rc = rangeset_add_range(mmio_ro_ranges, mfn_x(mfn_start), mfn_x(mfn_end));
+21:        flags |= P2M_BASE_FLAGS | _PAGE_RW | _PAGE_NX_BIT;
+23:            return flags & ~_PAGE_RW;
+30:        return flags | P2M_BASE_FLAGS | _PAGE_RW;
+33:        return flags | P2M_BASE_FLAGS | _PAGE_RW | _PAGE_NX_BIT;
+34:    case p2m_mmio_direct:
+35:        if ( !rangeset_contains_singleton(mmio_ro_ranges, mfn_x(mfn)) )
+36:            flags |= _PAGE_RW | _PAGE_UCM;
+
+== 1. SVM passes no guest linear address (gla = ~0UL) to the nested page fault handler
+xen/arch/x86/hvm/svm/svm.c:1617:    ret = hvm_hap_nested_page_fault(gpa, ~0UL, npfec);
+xen/arch/x86/hvm/vmx/vmx.c:3826:    ret = hvm_hap_nested_page_fault(gpa, gla, npfec);
+
+== 2. 0301: non-hwdom HVM writes to a sub-page r/o MMIO page are emulated with cr2 = gla
+2024:    if ( (p2mt == p2m_mmio_direct) && npfec.write_access && npfec.present &&
+2025-         (is_hardware_domain(currd) || subpage_mmio_write_accept(mfn, gla)) &&
+2026-         (hvm_emulate_one_mmio(mfn_x(mfn), gla) == X86EMUL_OKAY) )
+2027-    {
+2886:    struct mmio_ro_emulate_ctxt mmio_ro_ctxt = { .cr2 = gla, .mfn = _mfn(mfn) };
+
+== 3. mmio_ro_emulated_write() refuses any store whose address differs from cr2, before subpage_mmio_write_emulate()
+5240-    struct mmio_ro_emulate_ctxt *mmio_ro_ctxt = ctxt->data;
+5241-
+5242:    /* Only allow naturally-aligned stores at the original %cr2 address. */
+5243-    if ( ((bytes | offset) & (bytes - 1)) || !bytes ||
+5244-         offset != mmio_ro_ctxt->cr2 )
+5245-    {
+5246-        gdprintk(XENLOG_WARNING, "bad access (cr2=%lx, addr=%lx, bytes=%u)\n",
+5247-                mmio_ro_ctxt->cr2, offset, bytes);
+5248-        return X86EMUL_UNHANDLEABLE;
+5249-    }
+5250-
+5251-    subpage_mmio_write_emulate(mmio_ro_ctxt->mfn, PAGE_OFFSET(offset),
+5252-                               p_data, bytes);
+
+== 4. With the emulation refused, hvm_hap_nested_page_fault() falls through to rc = 0 and SVM crashes the domain
+11:    int rc, fall_through = 0, paged = 0;
+173:                fall_through = 1;
+187:    if ( (p2mt == p2m_mmio_dm) ||
+189:          (p2m_is_discard_write(p2mt) || (p2mt == p2m_ioreq_server))) )
+252:    rc = fall_through;
+254: out_put_gfn:
+29:    ret = hvm_hap_nested_page_fault(gpa, ~0UL, npfec);
+53:    case 1:
+55:    case -1:
+69:         "SVM violation gpa %#"PRIpaddr", mfn %#lx, type %i\n",
+71:    domain_crash(v->domain);

@@ -1,0 +1,63 @@
+From ab82c980f6e7de2c390c438ded006f9a4a1aa5df Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:30:00 +0000
+Subject: [PATCH] events: reconnect when an event field is too long
+
+StreamReader.readuntil() raises LimitOverrunError for a field longer
+than the 64 KiB stream limit. listen_for_events() caught only OSError
+and QubesDaemonCommunicationError, so this ended the listener for good:
+qvm-start-daemon exited and the qui widgets stopped on an error dialog.
+
+Handle it like a broken connection: drop the connection and reconnect.
+The connection-established event lets handlers catch up.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/events/__init__.py |  3 ++-
+ qubesadmin/tests/events.py    | 16 ++++++++++++++++
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/events/__init__.py b/qubesadmin/events/__init__.py
+index bd2826f..2fd4de1 100644
+--- a/qubesadmin/events/__init__.py
++++ b/qubesadmin/events/__init__.py
+@@ -142,7 +142,8 @@ class EventsDispatcher:
+                 self._reader_task = asyncio.create_task(
+                     self._listen_for_events(vm))
+                 await self._reader_task
+-            except (OSError, qubesadmin.exc.QubesDaemonCommunicationError):
++            except (OSError, asyncio.LimitOverrunError,
++                    qubesadmin.exc.QubesDaemonCommunicationError):
+                 pass
+             except asyncio.CancelledError:
+                 break
+diff --git a/qubesadmin/tests/events.py b/qubesadmin/tests/events.py
+index 8900f8d..4dba72c 100644
+--- a/qubesadmin/tests/events.py
++++ b/qubesadmin/tests/events.py
+@@ -150,6 +150,22 @@ class TC_00_Events(qubesadmin.tests.QubesTestCase):
+             buf += data
+         return buf
+ 
++    def test_011_listen_for_events_oversized_field(self):
++        loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(loop)
++        stream = asyncio.StreamReader()
++        cleanup_func = unittest.mock.Mock()
++        self.dispatcher._get_events_reader = \
++            lambda vm=None: self.mock_get_events_reader(stream, cleanup_func,
++                None, vm)
++        stream.feed_data(
++            b'1\0some-vm\0some-event\0arg1\0' + b'x' * 70000 + b'\0\0')
++        stream.feed_eof()
++        # must not raise asyncio.LimitOverrunError
++        loop.run_until_complete(self.dispatcher.listen_for_events(
++            reconnect=False))
++        cleanup_func.assert_called_once_with()
++
+     def test_020_get_events_reader_local(self):
+         self.app.qubesd_connection_type = 'socket'
+         loop = asyncio.new_event_loop()
+-- 
+2.43.0
+

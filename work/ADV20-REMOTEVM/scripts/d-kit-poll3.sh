@@ -1,0 +1,1 @@
+cat /root/adv20/logs/kit/progress 2>/dev/null

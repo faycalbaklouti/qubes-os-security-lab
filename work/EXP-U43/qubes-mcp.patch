@@ -1,0 +1,243 @@
+diff --git a/dom0/qmcp/fleet.py b/dom0/qmcp/fleet.py
+index d3c5f0a..ed62873 100644
+--- a/dom0/qmcp/fleet.py
++++ b/dom0/qmcp/fleet.py
+@@ -2481,7 +2481,7 @@ def outside_dependants(app, name: str) -> list:
+                 continue
+             if name in {t.name for t in _template_chain(vm)}:
+                 tags = core.tags_of(vm)
+-                if core.UMBRELLA not in tags or core.GUARDED in tags:
++                if core.UMBRELLA not in tags or core.GUARDED in tags or projects.HUBBLIND in tags:
+                     out.append(n)
+         except core.Gone:
+             continue
+diff --git a/dom0/qmcp/services.py b/dom0/qmcp/services.py
+index 1cc6aaa..40da502 100644
+--- a/dom0/qmcp/services.py
++++ b/dom0/qmcp/services.py
+@@ -46,6 +46,7 @@ SETTABLE_PROPS = frozenset({"label", "memory", "maxmem", "vcpus", "netvm"})
+ #: outside the qube itself. Every other key, including any a future Qubes adds,
+ #: is operator-only.
+ FEATURE_KEYS = frozenset({"menu-items", "default-menu-items"})
++_MENU_ENTRY_RE = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.+@:-]{0,250}\.desktop\Z")
+ FEATURE_PREFIXES = ("service.", "vm-config.")
+ _FEATURE_SUFFIX_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
+ MAX_FEATURE_VALUE = 4096
+@@ -608,6 +609,10 @@ def svc_set_feature(app, call, req):
+         text = value
+     else:
+         raise refuse("value must be a string, integer or boolean (removal is operator-only)")
++    if feature in FEATURE_KEYS and text:
++        if any(ord(c) < 32 or ord(c) == 127 for c in text) or not all(
++                _MENU_ENTRY_RE.match(t) and ".." not in t for t in text.split(" ") if t):
++            raise refuse("menu items must be space-separated .desktop file names")
+     try:
+         same = vm.features.get(feature, None) == text
+     except Exception:
+@@ -1166,6 +1171,23 @@ def _clone_target(app, who, src):
+     return slot, p
+ 
+ 
++def _hub_lead_copy(who, src) -> tuple:
++    """(is_lead_copy, is_anonymous_lead) when the hub clones a lead."""
++    if not who.is_hub():
++        return False, False
++    tags = core.tags_of(src)
++    lead_slots = projects.lead_slots(tags)
++    if projects.LEAD not in tags and not lead_slots:
++        return False, False
++    if projects.ANON in tags:
++        return True, True
++    try:
++        records = projects.load()
++    except (projects.ProjectsError, OSError):
++        return True, True
++    return True, any(records.get(s) is not None and records[s].anonymous for s in lead_slots)
++
++
+ def _clone_network(who, project, netvm) -> None:
+     """The hub's clone into a project sits on one of the project's worker
+     networks, as the project's members do (a lead's clone is judged by
+@@ -1221,7 +1243,15 @@ def svc_clone(app, call, req):
+     _claim_name(app, call, name)
+     # A clone is the same kind of qube as its source, so the source always
+     # answers for its own network — a cloned template stays off the network.
+-    netvm = _birth_netvm(app, call, {}, src, authoritative=True, slot=slot, project=project)
++    # A lead's network carries the operator's firewall (A8), which a copy in no
++    # slot does not keep: the hub's copy of a lead is born offline, and in
++    # normal mode cloning an anonymous project's lead is refused so its copy
++    # never leaves the project's anonymity gate or loses qmcp-anon.
++    lead_copy, anon_lead = _hub_lead_copy(who, src)
++    if anon_lead and not _hub_mode():
++        raise refuse("an anonymous project's lead cannot be cloned")
++    netvm = None if lead_copy else _birth_netvm(app, call, {}, src, authoritative=True,
++                                                slot=slot, project=project)
+     _clone_network(who, project, netvm)
+ 
+     call.fds.append(budget.acquire_create_lock())
+@@ -1238,13 +1268,18 @@ def svc_clone(app, call, req):
+     _reviewed(src)
+     _clone_base(who, src)
+     again, now = _clone_target(app, who, src)
++    lead_again, anon_again = _hub_lead_copy(who, src)
++    if anon_again and not _hub_mode():
++        raise refuse("an anonymous project's lead cannot be cloned")
+     if again != slot or core.is_template(src) != src_is_template \
++            or lead_again != lead_copy \
+             or (now is None) != (project is None) \
+             or (now is not None and now.label != project.label):
+         raise refuse("the source moved while this call waited; try again")
+     project = now
+-    _same_network(netvm, _birth_netvm(app, call, {}, src, authoritative=True, slot=slot,
+-                                      project=project), "source")
++    if not lead_copy:
++        _same_network(netvm, _birth_netvm(app, call, {}, src, authoritative=True, slot=slot,
++                                          project=project), "source")
+     _clone_network(who, project, netvm)
+     _check_budget(app, call, _estimate(budget.persistent_bytes, src),
+                   project if who.is_hub() else None)
+diff --git a/policy/30-mcp-control.policy b/policy/30-mcp-control.policy
+index 698d5ef..58489cd 100644
+--- a/policy/30-mcp-control.policy
++++ b/policy/30-mcp-control.policy
+@@ -62,7 +62,6 @@ qubes.GetDate              *  @tag:qmcp-blocked     @anyvm              deny  no
+ qubes.GetDate              *  @tag:qmcp-quarantine  @anyvm              deny  notify=no
+ qubes.WindowIconUpdater    *  @tag:qmcp-blocked     @adminvm            deny  notify=no
+ qubes.WindowIconUpdater    *  @tag:qmcp-quarantine  @adminvm            deny  notify=no
+-*                          *  @anyvm           @tag:qmcp-blocked        deny
+ *                          *  @tag:qmcp-blocked  @adminvm               deny
+ *                          *  @tag:qmcp-blocked  @anyvm                 deny
+ # A qube that came back from a backup, or was copied by hand, wears
+@@ -70,10 +69,8 @@ qubes.WindowIconUpdater    *  @tag:qmcp-quarantine  @adminvm            deny  no
+ # matches its UUID. Whatever badges it came back with, nothing reaches it and it
+ # reaches nothing, dom0's services included, as for a stopped qube. Only dom0
+ # writes this badge, and only the operator takes it off.
+-*                          *  @anyvm           @tag:qmcp-quarantine     deny
+ *                          *  @tag:qmcp-quarantine  @adminvm            deny
+ *                          *  @tag:qmcp-quarantine  @anyvm              deny
+-*                          *  mcp-control      @tag:qmcp-hubblind       deny
+ # An anonymous project's qubes open nothing in another qube, not even through a
+ # dialog: a URL or a file opened in a clearnet qube leaves outside its router.
+ # In anonymous mode the hub and every qube it creates wear qmcp-anon too.
+@@ -88,6 +85,19 @@ qubes.OpenInVM             *  @tag:qmcp-anon   @anyvm                   deny
+ *                          *  @tag:ai-managed  @dispvm                  deny
+ *                          *  @anyvm           @dispvm:@tag:ai-managed  deny
+ 
++# Clock sync from AI space always runs in dom0 (target=dom0) and never wakes
++# or touches the named target. Placed above the target-specific denies below
++# (blocked, held, hubblind, hub, leads, guarded) so qubes.GetDate cannot act
++# as a silent zero-dialog existence oracle for those names. Whonix qubes keep
++# 90-default.policy's deny.
++qubes.GetDate              *  @tag:anon-vm     @anyvm                   deny
++qubes.GetDate              *  @tag:ai-managed  @anyvm                   allow  target=dom0
++
++# Target-side denies for stopped, held, and hidden qubes.
++*                          *  @anyvm           @tag:qmcp-blocked        deny
++*                          *  @anyvm           @tag:qmcp-quarantine     deny
++*                          *  mcp-control      @tag:qmcp-hubblind       deny
++
+ # A2. No command execution from AI space into another qube, whatever form the
+ # target takes, including a named disposable template outside AI space.
+ qubes.VMShell              *  @tag:ai-managed  @anyvm                   deny
+@@ -558,6 +568,16 @@ qubes.ConnectTCP           *  @tag:ai-managed  @anyvm                   deny
+ qubes.StartApp             *  @tag:ai-managed  @anyvm                   deny
+ qubes.GetImageRGBA         *  @tag:ai-managed  @anyvm                   deny
+ 
++# D6. Whonix's 80-whonix.policy allows @tag:sdwdate-gui-client and @tag:anon-vm
++# to reach @tag:sdwdate-gui-server and @tag:anon-gateway (sys-whonix, outside
++# AI space) with no dialog. Deny them from AI space (notify=no because
++# sdwdate-gui's proxy retries every second).
++sdwdate-gui.Connect        *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate-gui.ConnectCheck   *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate.Connect            *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate.ConnectCheck       *  @tag:ai-managed  @anyvm                   deny  notify=no
++whonix.NewStatus           *  @tag:ai-managed  @anyvm                   deny  notify=no
++
+ # =========================================================================
+ # E. THE HUB
+ # =========================================================================
+diff --git a/tests/test_dom0.py b/tests/test_dom0.py
+index 8809201..56f6455 100644
+--- a/tests/test_dom0.py
++++ b/tests/test_dom0.py
+@@ -446,7 +446,7 @@ class Funnel(Base):
+                     ("set.memory.landed", "qmcp.SetPropertyAIManaged",
+                      {"name": "ai-work", "property": "memory", "value": 701}),
+                     ("feature.set.landed", "qmcp.SetFeatureAIManaged",
+-                     {"name": "ai-work", "feature": key, "value": "7"})):
++                     {"name": "ai-work", "feature": key, "value": "firefox.desktop"})):
+                 with self.subTest(fail):
+                     self.app.fail.add(fail)
+                     n = len(self.audit_lines())
+@@ -461,7 +461,7 @@ class Funnel(Base):
+         key = sorted(services.FEATURE_KEYS)[0]
+         self.app.fail.add("feature.set")
+         with mock.patch.object(audit, "REFUSALS_PER_HOUR", 0):
+-            r = self.call("qmcp.SetFeatureAIManaged", {"name": "ai-work", "feature": key, "value": "1"})
++            r = self.call("qmcp.SetFeatureAIManaged", {"name": "ai-work", "feature": key, "value": "firefox.desktop"})
+             self.assertEqual(r, {"ok": False, "error": "feature.Set failed"})
+             r = self.call("qmcp.SpawnAIManagedQube", {"name": "ai-hub-x", "template": "ai-debian-13",
+                                                       "klass": []})
+@@ -476,14 +476,14 @@ class Funnel(Base):
+         vm.label = "gray"
+         vm.__dict__["_defaults"].discard("label")
+         key = sorted(services.FEATURE_KEYS)[0]
+-        vm.features[key] = "1"
++        vm.features[key] = "firefox.desktop"
+         with mock.patch.object(audit, "REFUSALS_PER_HOUR", 0):
+             for _ in range(3):
+                 self.assertEqual(self.call("qmcp.SetPropertyAIManaged",
+                                            {"name": "ai-work", "property": "label", "value": "gray"}),
+                                  {"ok": True})
+                 self.assertTrue(self.call("qmcp.SetFeatureAIManaged",
+-                                          {"name": "ai-work", "feature": key, "value": "1"})["ok"])
++                                          {"name": "ai-work", "feature": key, "value": "firefox.desktop"})["ok"])
+             self.assertEqual(self.logged(), [])
+             r = self.call("qmcp.SetPropertyAIManaged",
+                           {"name": "ai-work", "property": "label", "value": "blue"})
+diff --git a/tests/test_policy.py b/tests/test_policy.py
+index 264167d..7f1dbe3 100644
+--- a/tests/test_policy.py
++++ b/tests/test_policy.py
+@@ -114,6 +114,8 @@ FLEET = {
+     "sys-net": _dom(),
+     "sys-firewall": _dom(),
+     "sys-usb": _dom(),
++    "ai-whonix": _dom(tags=[AI, "anon-vm", "sdwdate-gui-client"]),
++    "sys-whonix": _dom(tags=["anon-gateway", "sdwdate-gui-server"]),
+ }
+ # Every slot: a lead (p01-p15), two members and a dump sink.
+ for _s in SLOTS:
+@@ -521,6 +523,10 @@ def _cases() -> list[Case]:
+                 add("ai space starts or reads into another qube", svc, src, tgt, "deny", "deny")
+     for svc in ("qubes.OpenInVM", "qubes.OpenURL"):
+         add("RESIDUAL ai open in a named non-ai qube", svc, "ai-work", "personal", "ask", "allow")
++    for svc in ("sdwdate-gui.Connect", "sdwdate-gui.ConnectCheck",
++                "sdwdate.Connect", "sdwdate.ConnectCheck", "whonix.NewStatus"):
++        add("ai whonix does not reach sys-whonix", svc, "ai-whonix", "sys-whonix",
++            "deny notify=no", "deny notify=no")
+ 
+     # --- AI never reaches the hub
+     for svc in CHILD_TO_HUB:
+@@ -535,7 +541,11 @@ def _cases() -> list[Case]:
+     add("operator drains the drop box", "qubes.Filecopy", "ai-sink", "personal", "ask", "allow")
+ 
+     # --- upstream behaviour this file leaves alone
+-    add("ai clock sync", "qubes.GetDate", "ai-work", "@default", "allow target=dom0", "allow")
++    add("ai clock sync", "qubes.GetDate", "ai-work", "@default", "allow target=dom0", "allow target=dom0")
++    for tgt in ("no-such-qube", HUB, "lead-p01", "ai-gw", "w-p07-hidden", "w-p01-blocked", "w-p01-held"):
++        add("ai GetDate is no existence oracle", "qubes.GetDate", "ai-work", tgt,
++            "allow target=dom0", "allow target=dom0")
++    add("ai whonix GetDate stays denied", "qubes.GetDate", "ai-whonix", "@default", "deny", "deny")
+     add("RESIDUAL managed template updates", "qubes.UpdatesProxy", "ai-tpl", "@default", UPSTREAM_SAYS, "allow")
+     add("appvm update proxy", "qubes.UpdatesProxy", "ai-work", "@default", "deny", "allow")
+     add("operator qube untouched", "qubes.OpenInVM", "personal", "@dispvm", "allow", "allow")
+@@ -728,7 +738,7 @@ class PolicyShape(unittest.TestCase):
+         # `@tag:qmcp-anon`, `@tag:qmcp-blocked` and `@tag:qmcp-quarantine` only
+         # deny (A0): the next test holds every allow to a principal.
+         allowed = {HUB, "@tag:ai-managed", "@anyvm", "@tag:ai-dump", "@tag:qmcp-anon",
+-                   "@tag:qmcp-blocked", "@tag:qmcp-quarantine"} \
++                   "@tag:qmcp-blocked", "@tag:qmcp-quarantine", "@tag:anon-vm"} \
+             | self.SLOT_SOURCES
+         bad = [(n, l) for n, l in self.lines if l.split()[2] not in allowed]
+         self.assertEqual(bad, [])

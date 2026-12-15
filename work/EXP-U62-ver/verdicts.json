@@ -1,0 +1,124 @@
+{
+  "lane": "EXP-U62-ver",
+  "verifies": "EXP-U62",
+  "date_utc": "2026-12-15",
+  "verifier_model": "anthropic/claude-opus-5-5 (max), every turn; no refusal fallback used",
+  "finder_model": "ai-gateway/gemini/gemini-4-neon:xhigh",
+  "environment": {
+    "lab": "nested Qubes OS 4.3.2 lab on aws3 (lab1, KVM; KSM on at L0, off in dom0; no timing or memory claim depends on it)",
+    "dom0_boot_id": "ad2c0b25-3d68-41b2-aed9-295fd7370e9e",
+    "xen": "4.19.6",
+    "dom0_kernel": "6.18.66-2.qubes.fc41.x86_64",
+    "stock_rpms_rpm_V_clean_before_and_after": [
+      "qubes-core-dom0-linux-4.3.26-1.fc41.x86_64",
+      "qubes-desktop-linux-manager-4.3.26-1.fc41.noarch",
+      "qubes-core-dom0-4.3.53-1.fc41.noarch",
+      "qubes-core-admin-client-4.3.36-1.fc41.noarch",
+      "python3-tqdm-4.67.1-4.fc41.noarch",
+      "python3-gobject-3.48.2-3.fc41.x86_64",
+      "python3-3.13.9-1.fc41.x86_64"
+    ],
+    "main_checkouts_run_from_PYTHONPATH": {
+      "qubes-core-admin-linux": "f2120f69f8fa906698d994c68880c48a2ee87ddd",
+      "qubes-desktop-linux-manager": "364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2",
+      "qubes-core-admin-client": "1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d"
+    },
+    "upstream_heads_checked_2026-12-15": {
+      "qubes-core-admin-linux": {"main": "f2120f69f8fa", "release4.3": "261db2ec539d"},
+      "qubes-desktop-linux-manager": {"main": "364dc8a94d3d", "release4.3": "abed786495fb"},
+      "qubes-core-admin": {"main": "fb2b66d8a11b", "release4.3": "d092db8bd99f"},
+      "qubes-core-admin-client": {"main": "1fa992e94c71", "release4.3": "57a4b6c6baff"},
+      "qubes-core-qrexec": {"main": "af105736920a"}
+    },
+    "throwaway_qubes": "e2e-exp-u62-ver-sa (StandaloneVM) and e2e-exp-u62-ver-tm (TemplateVM), both from fedora-44-xfce, no netvm, qubes.UpdatesProxy denied by 29-e2e-exp-u62-ver.policy; all removed",
+    "attacker_model": "root in the updated qube: /usr/bin/python3 replaced by a wrapper that runs poc/u62v_agent.py instead of the transferred agent; dom0 code unmodified"
+  },
+  "verdicts": [
+    {
+      "id": "EXP-U62 (lane claim: no security issue in qubes-vm-update, qui-updater and updates-available output handling)",
+      "verdict": "CONFIRMED",
+      "evidence_tier": "live nested lab, stock 4.3.26 RPMs and main checkouts, own stand-in with different probes; source on main and release4.3",
+      "kind_priority": "n/a",
+      "route": "tracker only (coverage record)",
+      "evidence": [
+        "results/cli_stand-in_results.json: every esc_* run, both variants, TTY and pipes: tagged_lines_with_nonprintable=0, esc=0, high=0 on the terminal, stdout, stderr and both per-qube dom0 logs",
+        "captures/esc_jpp_show_pipes__{stock,main}.stdout: all 12 spoof lines start with the standalone's own prefix; the template's status lines are only its own (5.0, 60.0, 100.0, done success)",
+        "logs/05-extra-checks.log: qvm-run --filter-escape-chars over pipes turns the qube's ESC, UTF-8 C1 and 0xFF bytes into '_' (only BEL, CR, BS, TAB pass, by design); qubes.NotifyUpdates rejects abc, 1<ESC>[31m and 4500 digits with rc=1",
+        "source: dom0-updates/qubes-dom0-update sends the only unfiltered --pass-io call to /dev/null (main :314, release4.3 :306)"
+      ]
+    },
+    {
+      "id": "EXP-U62-01",
+      "title": "Qubes Update window (main) stops on a 64 KiB qube output line",
+      "verdict": "CONFIRMED",
+      "security": "no: denial of service of the updater window only; a qube being updated can already stall it",
+      "evidence_tier": "live nested lab: real ProgressPage code driven directly with real qubes and real qubes-vm-update, 4 arms; finder's full-screen :0 screenshots checked by eye",
+      "kind_priority": "bug:low",
+      "route": "tracker only (non-security submissions stopped, 14 Dec); main only, no release tag contains 5bcf944",
+      "duplicate_check": "no issue or PR covers it (ours: qubes-desktop-linux-manager#363 and #368 touch other lines; GitHub search for the error text finds only qubes-core-admin#1022, a different reader)",
+      "evidence": [
+        "logs/gui_G1_main_gui_main_cli_long64k.log: RESULT: EXCEPTION ValueError: Separator is found, but chunk is longer than limit",
+        "logs/gui_G2_main_gui_main_cli_ok.log: RESULT: OK retcode=0",
+        "logs/gui_G3_stock_gui_stock_cli_long64k.log: RESULT: OK retcode=0, longest_line=65536",
+        "logs/gui_G4_main_gui_stock_cli_long64k.log: RESULT: EXCEPTION ValueError",
+        "results/cli_stand-in_results.json long64k_jpp_show_pipes: max_stdout_line_bytes=65561 on stock and main"
+      ],
+      "proof": "proof-for-publish/QubesOS__qubes-desktop-linux-manager__updater-64k-line-stall/"
+    },
+    {
+      "id": "EXP-U62-02",
+      "title": "qubes-vm-update --no-progress --show-output loses (4.3.26) or doubles (main) a failed update's error output",
+      "verdict": "CONFIRMED",
+      "security": "no: the qube's own output in dom0's terminal, no boundary crossed",
+      "evidence_tier": "live nested lab: stand-in failure (exit 24) and the real agent failing without network (exit 23), stock 4.3.26 and main",
+      "kind_priority": "bug:low",
+      "route": "tracker only (non-security submissions stopped, 14 Dec)",
+      "duplicate_check": "not reported; the symptom is visible, unremarked, in the pasted output of QubesOS/qubes-issues#9449 (R4.2.2, qubes-vmupdate 4.2.28): the :err: block repeats the :out: block line for line",
+      "evidence": [
+        "captures/fail_noprog_show_pipes__stock.stdout: stdout line under :out: and again under :err:, the stderr line is missing",
+        "captures/fail_noprog_show_pipes__main.stdout: both lines under :out: and again under :err:",
+        "captures/real_noprog_show_pipes__stock.stdout: 'Failed to download metadata' is missing; captures/real_show_pipes__stock.stdout shows it"
+      ],
+      "proof": "proof-for-publish/QubesOS__qubes-core-admin-linux__vmupdate-no-progress-lost-stderr/"
+    },
+    {
+      "id": "EXP-U62-03",
+      "title": "UpdatesTray mixes QubesVM objects and str names",
+      "verdict": "REFUTED",
+      "reason": "qubesadmin QubesVM.__eq__ compares equal to its name string and __hash__ is hash(name) (core-admin-client main and release4.3), so membership tests and set.remove() work across the two types; marmarek's merged qubes-desktop-linux-manager#210 relies on this",
+      "evidence_tier": "live harness against real qubesd with real qubesadmin objects and real feature changes, stock 4.3.26 and main tray modules; source",
+      "evidence": ["logs/05-extra-checks.log: 'name in {vm}: True | vm in {name}: True'; steps 2, 4 and 6 end with both sets empty"],
+      "kind_priority": "none",
+      "route": "tracker only: record as not a bug"
+    },
+    {
+      "id": "tracker audit/tcb/historical-qsb-gap-components.md Finding 06(b), qubes-update-gui part",
+      "verdict": "DOWNGRADED (qube-triggered path refuted)",
+      "reason": "no qube or UpdateVM byte above 0x7E reaches progress_page._sanitize_line(): qubes-vm-update keeps only printable ASCII from qubes and qubes-dom0-update's UpdateVM output is filtered to '_'; only dom0's own command output could carry non-UTF-8 there",
+      "evidence_tier": "live (invalid UTF-8 probes from a qube: 0 high bytes in the GUI-mode stream, stock and main; qvm-run filter live) and source",
+      "not_checked": "the qvm-template-gui part of Finding 06(b)",
+      "route": "tracker correction note: tracker-notes/finding06-correction.md"
+    },
+    {
+      "id": "EXP-U62 hardening note: agent-log lines land unprefixed in dom0's update-<qube>.log",
+      "verdict": "CONFIRMED, no security impact",
+      "reason": "the qube can only add printable-ASCII lines to its own log file; the shared qubes-vm-update.log gets dom0 lines only",
+      "evidence": ["logs/esc_jpp_show_pipes__stock.sa_log", "logs/esc_jpp_show_pipes__stock.main_log"],
+      "route": "none"
+    },
+    {
+      "id": "EXP-U62 already-covered list",
+      "verdict": "CONFIRMED as covered",
+      "items": [
+        "non-finite and out-of-range progress, whitespace stderr: our open QubesOS/qubes-core-admin-linux#250 and QubesOS/qubes-desktop-linux-manager#363 (diffs read)",
+        "output caps: hippalectryon's 5072bfb, on main only",
+        "qubes.NotifyUpdates 4500 digits: EXP-U36-05, rc=1 again here",
+        "--restart KeyError: QubesOS/qubes-issues#9449 (open)",
+        "transfer_agent /tmp leak: EXP-U1b-ver (held queue item EXP-U1b-ver-vmupdate-agent-archive-pr); re-observed: 32 leaked agent.tar.gz dirs, one per qube update, removed at cleanup"
+      ],
+      "route": "none (duplicates)"
+    }
+  ],
+  "judge_queue_items": [],
+  "judge_queue_reason": "no confirmed security finding; non-security findings get tracker notes only (user decision, 14 Dec)"
+}

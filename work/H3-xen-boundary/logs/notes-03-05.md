@@ -1,0 +1,4 @@
+# 11327-03 and 11327-05: fixed upstream by XSAs (checked after git fetch origin, 2026-12-12)
+- 03: XSA-550 / CVE-2026-142567, staging 5bbc5247c3fb (2026-12-10) "compat/memory: Skip copy-out for translated guests in XENMEM_increase_reservation"; backports stable-4.17 ea997a87b3, 4.18 3afa18c911, 4.19 272fc1e923, 4.20 6d953b3425, 4.21 e757463b75, 4.22 ef846c1186. staging fd1959f8f6f5 xen/common/compat/memory.c:113-127 has the "translated" check.
+- 05: XSA-551 / CVE-2026-142568, staging 2bd1a40c2a34 "x86/pv: Always provide addr_size and policy for emulation"; backports stable-4.17 bc331423ef, 4.18 f1e71090c5, 4.19 43da705865, 4.20 363053a414, 4.21 ae2d744193, 4.22 0de4c39a86. Commit message: "A separate report against Xen 4.19 noted that this also allowed hitting a BUG() in ModRM/SIB handling" (BUG() only in <= 4.19; 4.20+ b8cdfac2be38 made it ASSERT_UNREACHABLE).
+- Nothing left to report for either. Lab Xen 4.19.6 predates both backports unless Qubes ships them.

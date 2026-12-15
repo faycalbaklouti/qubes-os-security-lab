@@ -1,0 +1,38 @@
+Facts for the commit message of the corrected diff (input for the prose lane, not final wording).
+The title of the lane's draft can stay: "Only pass on HS_DESC events about the client's own onions".
+
+What the corrected commit does (all verified, see SUMMARY.md):
+
+- Tor sends every HS_DESC event to every control connection subscribed to HS_DESC. With the opt-in
+  Bisq, Cwtch, Haveno or OnionShare profile, a workstation that subscribes sees the onion addresses
+  other workstations on the same gateway host (UPLOAD, UPLOADED; CREATED with the OnionShare
+  profile) or look up (RECEIVED; FAILED with the Bisq profile).
+- For remote clients an HS_DESC or HS_DESC_CONTENT event is passed on only if
+  (a) the same source address added that onion service with ADD_ONION, or
+  (b) it is a lookup event (REQUESTED, RECEIVED, FAILED, HS_DESC_CONTENT) for an address the same
+      source address asked for with HSFETCH.
+- HSFETCH does not unlock CREATED, UPLOAD or UPLOADED: only the Tor that hosts a service emits them,
+  so they would tell a client that another workstation on its gateway hosts that address.
+- A lookup is recorded before HSFETCH is sent, because Tor emits the first event right after its
+  reply. It is removed again when Tor's reply is not 250 (513 invalid address, 552 unknown SERVER=),
+  so a refused command can't be used to watch an address.
+- Only the last 1000 lookups per client are kept.
+- That covers what the apps wait for: Bisq 2, Haveno and OnionShare wait for UPLOAD/UPLOADED of
+  their own service, Bisq 2 waits for RECEIVED or FAILED after its own HSFETCH.
+- Events for lookups Tor starts on its own for a SOCKS connection go only to clients that asked for
+  that address with HSFETCH. None of these apps use them.
+- Local clients and --complain behave as before.
+
+Limit to state in one sentence (lane's draft has none):
+
+- A workstation that looked an address up with HSFETCH also sees later lookup events for that
+  address that another workstation causes, while it is among its last 1000 lookups.
+
+Tested (say only this): lane harness 28/28; live with tor 0.4.9.15 on the public network and the
+real onion-grater process (container, clients told apart by source address, not a Whonix gateway).
+
+Lane draft sentences that need changing:
+- "only if its address is an onion service that the same source address added with ADD_ONION or
+  asked for with HSFETCH": no longer the rule, see (a)/(b).
+- "Events for lookups that Tor starts on its own for a SOCKS connection now go to no client": not
+  true for a client that fetched the same address.

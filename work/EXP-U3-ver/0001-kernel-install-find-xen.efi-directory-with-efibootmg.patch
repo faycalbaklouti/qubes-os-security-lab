@@ -1,0 +1,41 @@
+From 251ec6041203542e85bec4a1c0039cd337d6fe42 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:59:11 +0100
+Subject: [PATCH] kernel-install: find xen.efi directory with efibootmgr >= 18
+
+efibootmgr 18 prints the file node of a boot entry as \EFI\qubes\xen.efi
+instead of File(\EFI\qubes\xen.efi). The awk script then printed the whole
+efibootmgr line as the ESP directory, the xen.cfg check failed, and the plugin
+exited 0 without adding the new kernel to xen.cfg. Systems that boot xen.efi
+directly kept booting the old dom0 kernel.
+
+Match the path itself so both output formats work.
+---
+ system-config/kernel-xen-efi.install | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/system-config/kernel-xen-efi.install b/system-config/kernel-xen-efi.install
+index 9b83010..a9beaa1 100755
+--- a/system-config/kernel-xen-efi.install
++++ b/system-config/kernel-xen-efi.install
+@@ -10,11 +10,12 @@ ESP_MOUNTPOINT=/boot/efi
+ EFI_DIR=$(efibootmgr -v 2>/dev/null | awk '
+         /^BootCurrent:/ { current=$2; }
+         /^Boot....\* .*xen\.efi/ { 
+-            if ("Boot" current "*" == $1) {
+-                sub(".*File\\(", "");
+-                sub("\\\\xen.efi\\).*", "");
+-                gsub("\\\\", "/");
+-                print;
++            # efibootmgr < 18 prints File(\EFI\qubes\xen.efi),
++            # efibootmgr >= 18 prints .../\EFI\qubes\xen.efi
++            if ("Boot" current "*" == $1 && match($0, /\\[^()\t]*\\xen\.efi/)) {
++                path = substr($0, RSTART, RLENGTH - length("\\xen.efi"));
++                gsub("\\\\", "/", path);
++                print path;
+             }
+         }')
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,900 @@
+diff --git a/xen/arch/x86/hvm/vlapic.c b/xen/arch/x86/hvm/vlapic.c
+index f34bbfb3cc..885f5d304b 100644
+--- a/xen/arch/x86/hvm/vlapic.c
++++ b/xen/arch/x86/hvm/vlapic.c
+@@ -72,15 +72,15 @@ static void vlapic_do_init(struct vlapic *vlapic);
+ static int vlapic_find_highest_vector(const void *bitmap)
+ {
+     const uint32_t *word = bitmap;
+-    unsigned int word_offset = X86_NR_VECTORS / 32;
++    unsigned int word_offset = X86_IDT_VECTORS / 32;
+ 
+     /* Work backwards through the bitmap (first 32-bit word in every four). */
+     while ( (word_offset != 0) && (word[(--word_offset)*4] == 0) )
+         continue;
+ 
+     return (fls(word[word_offset*4]) - 1) + (word_offset * 32);
+ }
+ 
+ /*
+  * IRR-specific bitmap update & search routines.
+  */
+@@ -102,47 +102,46 @@ static int vlapic_find_highest_irr(struct vlapic *vlapic)
+     return vlapic_find_highest_vector(&vlapic->regs->data[APIC_IRR]);
+ }
+ 
+-static void vlapic_error(struct vlapic *vlapic, unsigned int errmask)
++static void vlapic_error(struct vlapic *vlapic, unsigned int err_bit)
+ {
+-    unsigned long flags;
+-    uint32_t esr;
+-
+-    spin_lock_irqsave(&vlapic->esr_lock, flags);
+-    esr = vlapic->hw.pending_esr;
+-    if ( (esr & errmask) != errmask )
++    /*
++     * Whether LVTERR is delivered on a per-bit basis, or only on
++     * pending_esr becoming nonzero is implementation specific.
++     *
++     * Xen implements the per-bit behaviour as it can be expressed
++     * locklessly.
++     */
++    if ( !test_and_set_bit(err_bit, &vlapic->hw.pending_esr) )
+     {
+         uint32_t lvterr = vlapic_get_reg(vlapic, APIC_LVTERR);
+         bool inj = false;
+ 
+         if ( !(lvterr & APIC_LVT_MASKED) )
+         {
+             /*
+              * If LVTERR is unmasked and has an illegal vector, vlapic_set_irq()
+              * will end up back here.  Break the cycle by only injecting LVTERR
+              * if it will succeed, and folding in RECVILL otherwise.
+              */
+-            if ( (lvterr & APIC_VECTOR_MASK) >= 16 )
+-                 inj = true;
++            if ( APIC_VECTOR_VALID(lvterr) )
++                inj = true;
+             else
+-                 errmask |= APIC_ESR_RECVILL;
++                set_bit(ilog2(APIC_ESR_RECVILL), &vlapic->hw.pending_esr);
+         }
+ 
+-        vlapic->hw.pending_esr |= errmask;
+-
+         if ( inj )
+             vlapic_set_irq(vlapic, lvterr & APIC_VECTOR_MASK, 0);
+     }
+-    spin_unlock_irqrestore(&vlapic->esr_lock, flags);
+ }
+ 
+ bool vlapic_test_irq(const struct vlapic *vlapic, uint8_t vec)
+ {
+-    if ( unlikely(vec < 16) )
++    if ( unlikely(!APIC_VECTOR_VALID(vec)) )
+         return false;
+ 
+     if ( hvm_funcs.test_pir &&
+          alternative_call(hvm_funcs.test_pir, const_vlapic_vcpu(vlapic), vec) )
+         return true;
+ 
+     return vlapic_test_vector(vec, &vlapic->regs->data[APIC_IRR]);
+ }
+@@ -150,23 +149,23 @@ bool vlapic_test_irq(const struct vlapic *vlapic, uint8_t vec)
+ void vlapic_set_irq(struct vlapic *vlapic, uint8_t vec, uint8_t trig)
+ {
+     struct vcpu *target = vlapic_vcpu(vlapic);
+ 
+-    if ( unlikely(vec < 16) )
++    if ( unlikely(!APIC_VECTOR_VALID(vec)) )
+     {
+-        vlapic_error(vlapic, APIC_ESR_RECVILL);
++        vlapic_error(vlapic, ilog2(APIC_ESR_RECVILL));
+         return;
+     }
+ 
+     if ( trig )
+         vlapic_set_vector(vec, &vlapic->regs->data[APIC_TMR]);
+     else
+         vlapic_clear_vector(vec, &vlapic->regs->data[APIC_TMR]);
+ 
+     if ( hvm_funcs.update_eoi_exit_bitmap )
+         alternative_vcall(hvm_funcs.update_eoi_exit_bitmap, target, vec, trig);
+ 
+     if ( hvm_funcs.deliver_posted_intr )
+         alternative_vcall(hvm_funcs.deliver_posted_intr, target, vec);
+     else if ( !vlapic_test_and_set_irr(vec, vlapic) )
+         vcpu_kick(target);
+ }
+@@ -273,43 +272,40 @@ bool vlapic_match_dest(
+ static void vlapic_init_sipi_one(struct vcpu *target, uint32_t icr)
+ {
+     vcpu_pause(target);
+ 
+     switch ( icr & APIC_DM_MASK )
+     {
+     case APIC_DM_INIT: {
+-        bool fpu_initialised;
+         int rc;
+ 
+         /* No work on INIT de-assert for P4-type APIC. */
+         if ( (icr & (APIC_INT_LEVELTRIG | APIC_INT_ASSERT)) ==
+              APIC_INT_LEVELTRIG )
+             break;
+         /* Nothing to do if the VCPU is already reset. */
+         if ( !target->is_initialised )
+             break;
+         hvm_vcpu_down(target);
+         domain_lock(target->domain);
+         /* Reset necessary VCPU state. This does not include FPU state. */
+-        fpu_initialised = target->fpu_initialised;
+         rc = vcpu_reset(target);
+         ASSERT(!rc);
+-        target->fpu_initialised = fpu_initialised;
+         vlapic_do_init(vcpu_vlapic(target));
+         domain_unlock(target->domain);
+         break;
+     }
+ 
+     case APIC_DM_STARTUP: {
+         uint16_t reset_cs = (icr & 0xffu) << 8;
+         hvm_vcpu_reset_state(target, reset_cs, 0);
+         break;
+     }
+ 
+     default:
+         BUG();
+     }
+ 
+     hvmemul_cancel(target);
+ 
+     vcpu_unpause(target);
+ }
+@@ -340,48 +336,49 @@ static void cf_check vlapic_init_sipi_action(void *data)
+ /* Add a pending IRQ into lapic. */
+ static void vlapic_accept_irq(struct vcpu *v, uint32_t icr_low)
+ {
+     struct vlapic *vlapic = vcpu_vlapic(v);
+     uint8_t vector = (uint8_t)icr_low;
+ 
+     switch ( icr_low & APIC_DM_MASK )
+     {
+     case APIC_DM_FIXED:
+     case APIC_DM_LOWEST:
+         if ( vlapic_enabled(vlapic) )
+             vlapic_set_irq(vlapic, vector, 0);
+         break;
+ 
+     case APIC_DM_REMRD:
+         gdprintk(XENLOG_WARNING, "Ignoring delivery mode 3\n");
+         break;
+ 
+     case APIC_DM_SMI:
+         gdprintk(XENLOG_WARNING, "Ignoring guest SMI\n");
+         break;
+ 
+     case APIC_DM_NMI:
+         if ( !test_and_set_bool(v->arch.nmi_pending) )
+         {
+             bool wake = false;
+ 
+             domain_lock(v->domain);
+             if ( v->is_initialised )
+                 wake = test_and_clear_bit(_VPF_down, &v->pause_flags);
+             domain_unlock(v->domain);
+             if ( wake )
+                 vcpu_wake(v);
+             vcpu_kick(v);
+         }
+         break;
+ 
+     case APIC_DM_INIT:
+     case APIC_DM_STARTUP:
+         BUG(); /* Handled in vlapic_ipi(). */
+ 
+     default:
+         gdprintk(XENLOG_ERR, "TODO: unsupported delivery mode in ICR %x\n",
+                  icr_low);
+         domain_crash(v->domain);
++        break;
+     }
+ }
+ 
+@@ -419,43 +416,44 @@ struct vlapic *vlapic_lowest_prio(
+ void vlapic_EOI_set(struct vlapic *vlapic)
+ {
+     struct vcpu *v = vlapic_vcpu(vlapic);
+     /*
+      * If APIC assist was set then an EOI may have been avoided and
+      * hence this EOI actually relates to a lower priority vector.
+      * Thus it is necessary to first emulate the EOI for the higher
+      * priority vector and then recurse to handle the lower priority
+      * vector.
+      */
+-    bool missed_eoi = viridian_apic_assist_completed(v);
++    bool missed_eoi = has_viridian_apic_assist(v->domain) &&
++                      viridian_apic_assist_completed(v);
+     int vector;
+ 
+  again:
+     vector = vlapic_find_highest_isr(vlapic);
+ 
+     /* Some EOI writes may not have a matching to an in-service interrupt. */
+     if ( vector == -1 )
+         return;
+ 
+     /*
+      * If APIC assist was set but the guest chose to EOI anyway then
+      * we need to clean up state.
+      * NOTE: It is harmless to call viridian_apic_assist_clear() on a
+      *       recursion, even though it is not necessary.
+      */
+-    if ( !missed_eoi )
++    if ( has_viridian_apic_assist(v->domain) && !missed_eoi )
+         viridian_apic_assist_clear(v);
+ 
+     vlapic_clear_vector(vector, &vlapic->regs->data[APIC_ISR]);
+ 
+     if ( hvm_funcs.handle_eoi )
+         alternative_vcall(hvm_funcs.handle_eoi, vector,
+                           vlapic_find_highest_isr(vlapic));
+ 
+     vlapic_handle_EOI(vlapic, vector);
+ 
+     if ( missed_eoi )
+     {
+         missed_eoi = false;
+         goto again;
+     }
+ }
+@@ -474,19 +472,21 @@ void vlapic_handle_EOI(struct vlapic *vlapic, u8 vector)
+ static bool is_multicast_dest(struct vlapic *vlapic, unsigned int short_hand,
+                               uint32_t dest, bool dest_mode)
+ {
+     if ( vlapic_domain(vlapic)->max_vcpus <= 2 )
+         return false;
+ 
+     if ( short_hand )
+         return short_hand != APIC_DEST_SELF;
+ 
+     if ( vlapic_x2apic_mode(vlapic) )
+-        return dest_mode ? hweight16(dest) > 1 : dest == 0xffffffffU;
++        return dest_mode ? multiple_bits_set((uint16_t)dest)
++                         : dest == 0xffffffffU;
+ 
+     if ( dest_mode )
+-        return hweight8(dest &
+-                        GET_xAPIC_DEST_FIELD(vlapic_get_reg(vlapic,
+-                                                            APIC_DFR))) > 1;
++    {
++        dest &= GET_xAPIC_DEST_FIELD(vlapic_get_reg(vlapic, APIC_DFR));
++        return multiple_bits_set((uint8_t)dest);
++    }
+ 
+     return dest == 0xff;
+ }
+@@ -494,62 +494,62 @@ static bool is_multicast_dest(struct vlapic *vlapic, unsigned int short_hand,
+ void vlapic_ipi(
+     struct vlapic *vlapic, uint32_t icr_low, uint32_t icr_high)
+ {
+     unsigned int dest;
+     unsigned int short_hand = icr_low & APIC_SHORT_MASK;
+     bool dest_mode = icr_low & APIC_DEST_MASK;
+ 
+     HVM_DBG_LOG(DBG_LEVEL_VLAPIC, "icr = 0x%08x:%08x", icr_high, icr_low);
+ 
+     dest = _VLAPIC_ID(vlapic, icr_high);
+ 
+     switch ( icr_low & APIC_DM_MASK )
+     {
+     case APIC_DM_INIT:
+     case APIC_DM_STARTUP:
+         if ( vlapic->init_sipi.icr != 0 )
+         {
+             WARN(); /* should be impossible but don't BUG, just in case */
+             break;
+         }
+         vcpu_pause_nosync(vlapic_vcpu(vlapic));
+         vlapic->init_sipi.icr = icr_low;
+         vlapic->init_sipi.dest = dest;
+         tasklet_schedule(&vlapic->init_sipi.tasklet);
+         break;
+ 
+     case APIC_DM_LOWEST: {
+         struct vlapic *target = vlapic_lowest_prio(
+             vlapic_domain(vlapic), vlapic, short_hand, dest, dest_mode);
+ 
+-        if ( unlikely((icr_low & APIC_VECTOR_MASK) < 16) )
+-            vlapic_error(vlapic, APIC_ESR_SENDILL);
++        if ( unlikely(!APIC_VECTOR_VALID(icr_low)) )
++            vlapic_error(vlapic, ilog2(APIC_ESR_SENDILL));
+         else if ( target )
+             vlapic_accept_irq(vlapic_vcpu(target), icr_low);
+         break;
+     }
+ 
+     case APIC_DM_FIXED:
+-        if ( unlikely((icr_low & APIC_VECTOR_MASK) < 16) )
++        if ( unlikely(!APIC_VECTOR_VALID(icr_low)) )
+         {
+-            vlapic_error(vlapic, APIC_ESR_SENDILL);
++            vlapic_error(vlapic, ilog2(APIC_ESR_SENDILL));
+             break;
+         }
+         /* fall through */
+     default: {
+         struct vcpu *v;
+         bool batch = is_multicast_dest(vlapic, short_hand, dest, dest_mode);
+ 
+         if ( batch )
+             cpu_raise_softirq_batch_begin();
+         for_each_vcpu ( vlapic_domain(vlapic), v )
+         {
+             if ( vlapic_match_dest(vcpu_vlapic(v), vlapic,
+                                    short_hand, dest, dest_mode) )
+                 vlapic_accept_irq(v, icr_low);
+         }
+         if ( batch )
+             cpu_raise_softirq_batch_finish();
+         break;
+     }
+     }
+ }
+@@ -655,41 +655,41 @@ static int cf_check vlapic_mmio_read(
+ int guest_rdmsr_x2apic(const struct vcpu *v, uint32_t msr, uint64_t *val)
+ {
+     static const unsigned long readable[] = {
+ #define REG(x) (1UL << (APIC_ ## x >> 4))
+         REG(ID)    | REG(LVR)  | REG(TASKPRI) | REG(PROCPRI) |
+         REG(LDR)   | REG(SPIV) | REG(ESR)     | REG(ICR)     |
+         REG(CMCI)  | REG(LVTT) | REG(LVTTHMR) | REG(LVTPC)   |
+         REG(LVT0)  | REG(LVT1) | REG(LVTERR)  | REG(TMICT)   |
+         REG(TMCCT) | REG(TDCR) |
+ #undef REG
+-#define REGBLOCK(x) (((1UL << (X86_NR_VECTORS / 32)) - 1) << (APIC_ ## x >> 4))
++#define REGBLOCK(x) (((1UL << (X86_IDT_VECTORS / 32)) - 1) << (APIC_ ## x >> 4))
+         REGBLOCK(ISR) | REGBLOCK(TMR) | REGBLOCK(IRR)
+ #undef REGBLOCK
+     };
+     const struct vlapic *vlapic = vcpu_vlapic(v);
+     uint64_t high = 0;
+     uint32_t reg = msr - MSR_X2APIC_FIRST, offset;
+ 
+     /*
+      * The read side looks as if it might be safe to use outside of current
+      * context, but the write side is most certainly not.  As we don't need
+      * any non-current access, enforce symmetry with the write side.
+      */
+     ASSERT(v == current);
+ 
+     if ( !vlapic_x2apic_mode(vlapic) ||
+          (reg >= sizeof(readable) * 8) )
+         return X86EMUL_EXCEPTION;
+ 
+     reg = array_index_nospec(reg, sizeof(readable) * 8);
+     if ( !test_bit(reg, readable) )
+         return X86EMUL_EXCEPTION;
+ 
+     offset = reg << 4;
+     if ( offset == APIC_ICR )
+         high = (uint64_t)vlapic_read_aligned(vlapic, APIC_ICR2) << 32;
+ 
+     *val = high | vlapic_read_aligned(vlapic, offset);
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -790,134 +790,126 @@ static void vlapic_update_timer(struct vlapic *vlapic, uint32_t lvtt,
+ void vlapic_reg_write(struct vcpu *v, unsigned int reg, uint32_t val)
+ {
+     struct vlapic *vlapic = vcpu_vlapic(v);
+ 
+     memset(&vlapic->loaded, 0, sizeof(vlapic->loaded));
+ 
+     switch ( reg )
+     {
+     case APIC_ID:
+         vlapic_set_reg(vlapic, APIC_ID, val);
+         break;
+ 
+     case APIC_ESR:
+-    {
+-        unsigned long flags;
+-
+-        spin_lock_irqsave(&vlapic->esr_lock, flags);
+-        val = vlapic->hw.pending_esr;
+-        vlapic->hw.pending_esr = 0;
+-        spin_unlock_irqrestore(&vlapic->esr_lock, flags);
+-
++        val = xchg(&vlapic->hw.pending_esr, 0);
+         vlapic_set_reg(vlapic, APIC_ESR, val);
+         break;
+-    }
+ 
+     case APIC_TASKPRI:
+         vlapic_set_reg(vlapic, APIC_TASKPRI, val & 0xff);
+         break;
+ 
+     case APIC_EOI:
+         vlapic_EOI_set(vlapic);
+         break;
+ 
+     case APIC_LDR:
+         vlapic_set_reg(vlapic, APIC_LDR, val & APIC_LDR_MASK);
+         break;
+ 
+     case APIC_DFR:
+         vlapic_set_reg(vlapic, APIC_DFR, val | 0x0FFFFFFF);
+         break;
+ 
+     case APIC_SPIV:
+         vlapic_set_reg(vlapic, APIC_SPIV, val & 0x3ff);
+ 
+         if ( !(val & APIC_SPIV_APIC_ENABLED) )
+         {
+             int i;
+             uint32_t lvt_val;
+ 
+             vlapic->hw.disabled |= VLAPIC_SW_DISABLED;
+ 
+             for ( i = 0; i < VLAPIC_LVT_NUM; i++ )
+             {
+                 lvt_val = vlapic_get_reg(vlapic, APIC_LVTT + 0x10 * i);
+                 vlapic_set_reg(vlapic, APIC_LVTT + 0x10 * i,
+                                lvt_val | APIC_LVT_MASKED);
+             }
+         }
+         else
+         {
+             vlapic->hw.disabled &= ~VLAPIC_SW_DISABLED;
+             pt_may_unmask_irq(vlapic_domain(vlapic), &vlapic->pt);
+             if ( v->arch.hvm.evtchn_upcall_vector &&
+                  vcpu_info(v, evtchn_upcall_pending) )
+                 vlapic_set_irq(vlapic, v->arch.hvm.evtchn_upcall_vector, 0);
+         }
+         break;
+ 
+     case APIC_ICR:
+         val &= ~(1 << 12); /* always clear the pending bit */
+         vlapic_ipi(vlapic, val, vlapic_get_reg(vlapic, APIC_ICR2));
+         vlapic_set_reg(vlapic, APIC_ICR, val);
+         break;
+ 
+     case APIC_ICR2:
+         vlapic_set_reg(vlapic, APIC_ICR2, val & 0xff000000U);
+         break;
+ 
+     case APIC_LVTT:         /* LVT Timer Reg */
+         if ( vlapic_lvtt_tdt(vlapic) !=
+              ((val & APIC_TIMER_MODE_MASK) == APIC_TIMER_MODE_TSC_DEADLINE) )
+         {
+             vlapic_set_reg(vlapic, APIC_TMICT, 0);
+             vlapic->hw.tdt_msr = 0;
+         }
+         vlapic->pt.irq = val & APIC_VECTOR_MASK;
+ 
+         vlapic_update_timer(vlapic, val, false, vlapic->hw.timer_divisor);
+ 
+         /* fallthrough */
+     case APIC_LVTTHMR:      /* LVT Thermal Monitor */
+     case APIC_LVTPC:        /* LVT Performance Counter */
+     case APIC_LVT0:         /* LVT LINT0 Reg */
+     case APIC_LVT1:         /* LVT Lint1 Reg */
+     case APIC_LVTERR:       /* LVT Error Reg */
+         if ( vlapic_sw_disabled(vlapic) )
+             val |= APIC_LVT_MASKED;
+         val &= array_access_nospec(vlapic_lvt_mask, (reg - APIC_LVTT) >> 4);
+         vlapic_set_reg(vlapic, reg, val);
+         if ( reg == APIC_LVT0 )
+         {
+             vlapic_adjust_i8259_target(v->domain);
+             pt_may_unmask_irq(v->domain, NULL);
+         }
+         if ( (reg == APIC_LVTT) && !(val & APIC_LVT_MASKED) )
+             pt_may_unmask_irq(NULL, &vlapic->pt);
+         if ( reg == APIC_LVTPC )
+             vpmu_lvtpc_update(val);
+         break;
+ 
+     case APIC_TMICT:
+         if ( !vlapic_lvtt_oneshot(vlapic) && !vlapic_lvtt_period(vlapic) )
+             break;
+ 
+         vlapic_set_reg(vlapic, APIC_TMICT, val);
+ 
+         vlapic_update_timer(vlapic, vlapic_get_reg(vlapic, APIC_LVTT), true,
+                             vlapic->hw.timer_divisor);
+         break;
+ 
+     case APIC_TDCR:
+     {
+         uint32_t current_divisor = vlapic->hw.timer_divisor;
+ 
+         vlapic_set_tdcr(vlapic, val);
+ 
+         vlapic_update_timer(vlapic, vlapic_get_reg(vlapic, APIC_LVTT), false,
+                             current_divisor);
+         HVM_DBG_LOG(DBG_LEVEL_VLAPIC_TIMER, "timer divisor is %#x",
+                     vlapic->hw.timer_divisor);
+         break;
+     }
+     }
+ }
+@@ -1217,61 +1209,61 @@ uint64_t vlapic_tdt_msr_get(struct vlapic *vlapic)
+ void vlapic_tdt_msr_set(struct vlapic *vlapic, uint64_t value)
+ {
+     uint64_t guest_tsc;
+     struct vcpu *v = vlapic_vcpu(vlapic);
+ 
+     if ( vlapic_hw_disabled(vlapic) )
+         return;
+ 
+     if ( !vlapic_lvtt_tdt(vlapic) )
+     {
+         HVM_DBG_LOG(DBG_LEVEL_VLAPIC_TIMER, "ignore tsc deadline msr write");
+         return;
+     }
+ 
+     /* new_value = 0, >0 && <= now, > now */
+     guest_tsc = hvm_get_guest_tsc(v);
+     if ( value > guest_tsc )
+     {
+         uint64_t delta = gtsc_to_gtime(v->domain, value - guest_tsc);
+-        delta = max_t(s64, delta, 0);
++        delta = max_t(int64_t, delta, 0);
+ 
+         HVM_DBG_LOG(DBG_LEVEL_VLAPIC_TIMER, "delta[0x%016"PRIx64"]", delta);
+ 
+         vlapic->hw.tdt_msr = value;
+         /* .... reprogram tdt timer */
+         TRACE_TIME(TRC_HVM_EMUL_LAPIC_START_TIMER, delta, delta >> 32,
+                    0, 0, vlapic->pt.irq);
+         create_periodic_time(v, &vlapic->pt, delta, 0,
+                              vlapic->pt.irq, vlapic_tdt_pt_cb,
+                              &vlapic->timer_last_update, false);
+         vlapic->timer_last_update = vlapic->pt.last_plt_gtime;
+     }
+     else
+     {
+         vlapic->hw.tdt_msr = 0;
+ 
+         /* trigger a timer event if needed */
+         if ( value > 0 )
+         {
+             TRACE_TIME(TRC_HVM_EMUL_LAPIC_START_TIMER, 0, 0,
+                        0, 0, vlapic->pt.irq);
+             create_periodic_time(v, &vlapic->pt, 0, 0,
+                                  vlapic->pt.irq, vlapic_tdt_pt_cb,
+                                  &vlapic->timer_last_update, false);
+             vlapic->timer_last_update = vlapic->pt.last_plt_gtime;
+         }
+         else
+         {
+             /* .... stop tdt timer */
+             TRACE_TIME(TRC_HVM_EMUL_LAPIC_STOP_TIMER);
+             destroy_periodic_time(&vlapic->pt);
+         }
+ 
+         HVM_DBG_LOG(DBG_LEVEL_VLAPIC_TIMER, "value[0x%016"PRIx64"]", value);
+     }
+ 
+     HVM_DBG_LOG(DBG_LEVEL_VLAPIC_TIMER,
+                 "tdt_msr[0x%016"PRIx64"],"
+                 " gtsc[0x%016"PRIx64"]",
+                 vlapic->hw.tdt_msr, guest_tsc);
+ }
+@@ -1341,47 +1333,49 @@ void vlapic_adjust_i8259_target(struct domain *d)
+ int vlapic_has_pending_irq(struct vcpu *v)
+ {
+     struct vlapic *vlapic = vcpu_vlapic(v);
+     int irr, isr;
+ 
+     if ( !vlapic_enabled(vlapic) )
+         return -1;
+ 
+     /*
+      * Poll the viridian message queues before checking the IRR since
+      * a synthetic interrupt may be asserted during the poll.
+      */
+     if ( has_viridian_synic(v->domain) )
+         viridian_synic_poll(v);
+ 
+     irr = vlapic_find_highest_irr(vlapic);
+     if ( irr == -1 )
+         return -1;
+ 
+     if ( hvm_funcs.caps.virtual_intr_delivery &&
+          !nestedhvm_vcpu_in_guestmode(v) )
+         return irr;
+ 
+     /*
+      * If APIC assist was set then an EOI may have been avoided.
+      * If so, we need to emulate the EOI here before comparing ISR
+      * with IRR.
+      */
+-    if ( viridian_apic_assist_completed(v) )
++    if ( has_viridian_apic_assist(v->domain) &&
++         viridian_apic_assist_completed(v) )
+         vlapic_EOI_set(vlapic);
+ 
+     isr = vlapic_find_highest_isr(vlapic);
+ 
+     /*
+      * The specification says that if APIC assist is set and a
+      * subsequent interrupt of lower priority occurs then APIC assist
+      * needs to be cleared.
+      */
+     if ( isr >= 0 &&
+          (irr & 0xf0) <= (isr & 0xf0) )
+     {
+-        viridian_apic_assist_clear(v);
++        if ( has_viridian_apic_assist(v->domain) )
++            viridian_apic_assist_clear(v);
+         return -1;
+     }
+ 
+     return irr;
+ }
+@@ -1581,116 +1575,142 @@ static void lapic_load_fixup(struct vlapic *vlapic)
+                v, vlapic->loaded.id, vlapic->loaded.ldr, good_ldr);
+ }
+ 
+-static int cf_check lapic_load_hidden(struct domain *d, hvm_domain_context_t *h)
+-{
+-    unsigned int vcpuid = hvm_load_instance(h);
+-    struct vcpu *v;
+-    struct vlapic *s;
+ 
++static int lapic_check_common(const struct domain *d, unsigned int vcpuid)
++{
+     if ( !has_vlapic(d) )
+         return -ENODEV;
+ 
+     /* Which vlapic to load? */
+-    if ( vcpuid >= d->max_vcpus || (v = d->vcpu[vcpuid]) == NULL )
++    if ( !domain_vcpu(d, vcpuid) )
+     {
+-        dprintk(XENLOG_G_ERR, "HVM restore: dom%d has no apic%u\n",
++        dprintk(XENLOG_G_ERR, "HVM restore: dom%d has no vCPU %u\n",
+                 d->domain_id, vcpuid);
+         return -EINVAL;
+     }
+-    s = vcpu_vlapic(v);
++
++    return 0;
++}
++
++static int cf_check lapic_check_hidden(const struct domain *d,
++                                       hvm_domain_context_t *h)
++{
++    unsigned int vcpuid = hvm_load_instance(h);
++    struct hvm_hw_lapic s;
++    int rc = lapic_check_common(d, vcpuid);
++
++    if ( rc )
++        return rc;
++
++    if ( hvm_load_entry_zeroextend(LAPIC, h, &s) != 0 )
++        return -ENODATA;
++
++    /* EN=0 with EXTD=1 is illegal */
++    if ( (s.apic_base_msr & (APIC_BASE_ENABLE | APIC_BASE_EXTD)) ==
++         APIC_BASE_EXTD )
++        return -EINVAL;
++
++    return 0;
++}
++
++static int cf_check lapic_load_hidden(struct domain *d, hvm_domain_context_t *h)
++{
++    unsigned int vcpuid = hvm_load_instance(h);
++    struct vcpu *v = d->vcpu[vcpuid];
++    struct vlapic *s = vcpu_vlapic(v);
+ 
+     if ( hvm_load_entry_zeroextend(LAPIC, h, &s->hw) != 0 )
++    {
++        ASSERT_UNREACHABLE();
+         return -EINVAL;
++    }
+ 
+     s->loaded.hw = 1;
+     if ( s->loaded.regs )
+         lapic_load_fixup(s);
+ 
+-    if ( !(s->hw.apic_base_msr & APIC_BASE_ENABLE) &&
+-         unlikely(vlapic_x2apic_mode(s)) )
+-        return -EINVAL;
+-
+     hvm_update_vlapic_mode(v);
+ 
+     return 0;
+ }
+ 
+-static int cf_check lapic_load_regs(struct domain *d, hvm_domain_context_t *h)
++static int cf_check lapic_check_regs(const struct domain *d,
++                                     hvm_domain_context_t *h)
+ {
+     unsigned int vcpuid = hvm_load_instance(h);
+-    struct vcpu *v;
+-    struct vlapic *s;
++    int rc;
+ 
+-    if ( !has_vlapic(d) )
+-        return -ENODEV;
++    if ( (rc = lapic_check_common(d, vcpuid)) )
++        return rc;
+ 
+-    /* Which vlapic to load? */
+-    if ( vcpuid >= d->max_vcpus || (v = d->vcpu[vcpuid]) == NULL )
+-    {
+-        dprintk(XENLOG_G_ERR, "HVM restore: dom%d has no apic%u\n",
+-                d->domain_id, vcpuid);
+-        return -EINVAL;
+-    }
+-    s = vcpu_vlapic(v);
++    if ( !hvm_get_entry(LAPIC_REGS, h) )
++        return -ENODATA;
++
++    return 0;
++}
++
++static int cf_check lapic_load_regs(struct domain *d, hvm_domain_context_t *h)
++{
++    unsigned int vcpuid = hvm_load_instance(h);
++    struct vcpu *v = d->vcpu[vcpuid];
++    struct vlapic *s = vcpu_vlapic(v);
+ 
+     if ( hvm_load_entry(LAPIC_REGS, h, s->regs) != 0 )
+-        return -EINVAL;
++        ASSERT_UNREACHABLE();
+ 
+     s->loaded.id = vlapic_get_reg(s, APIC_ID);
+     s->loaded.ldr = vlapic_get_reg(s, APIC_LDR);
+     s->loaded.regs = 1;
+     if ( s->loaded.hw )
+         lapic_load_fixup(s);
+ 
+     if ( hvm_funcs.process_isr )
+         alternative_vcall(hvm_funcs.process_isr,
+                           vlapic_find_highest_isr(s), v);
+ 
+     vlapic_adjust_i8259_target(d);
+     lapic_rearm(s);
+     return 0;
+ }
+ 
+-HVM_REGISTER_SAVE_RESTORE(LAPIC, lapic_save_hidden, NULL,
++HVM_REGISTER_SAVE_RESTORE(LAPIC, lapic_save_hidden, lapic_check_hidden,
+                           lapic_load_hidden, 1, HVMSR_PER_VCPU);
+-HVM_REGISTER_SAVE_RESTORE(LAPIC_REGS, lapic_save_regs, NULL,
++HVM_REGISTER_SAVE_RESTORE(LAPIC_REGS, lapic_save_regs, lapic_check_regs,
+                           lapic_load_regs, 1, HVMSR_PER_VCPU);
+ 
+ int vlapic_init(struct vcpu *v)
+ {
+     struct vlapic *vlapic = vcpu_vlapic(v);
+ 
+     HVM_DBG_LOG(DBG_LEVEL_VLAPIC, "%d", v->vcpu_id);
+ 
+     if ( !has_vlapic(v->domain) )
+     {
+         vlapic->hw.disabled = VLAPIC_HW_DISABLED;
+         return 0;
+     }
+ 
+     vlapic->pt.source = PTSRC_lapic;
+ 
+     vlapic->regs_page = alloc_domheap_page(v->domain, MEMF_no_owner);
+     if ( !vlapic->regs_page )
+         return -ENOMEM;
+ 
+     vlapic->regs = __map_domain_page_global(vlapic->regs_page);
+     if ( vlapic->regs == NULL )
+     {
+         free_domheap_page(vlapic->regs_page);
+         return -ENOMEM;
+     }
+ 
+     clear_page(vlapic->regs);
+ 
+     vlapic_reset(vlapic);
+ 
+-    spin_lock_init(&vlapic->esr_lock);
+-
+     tasklet_init(&vlapic->init_sipi.tasklet, vlapic_init_sipi_action, v);
+ 
+     if ( v->vcpu_id == 0 )
+         register_mmio_handler(v->domain, &vlapic_mmio_ops);
+ 
+     return 0;
+ }
+diff --git a/xen/arch/x86/include/asm/hvm/vlapic.h b/xen/arch/x86/include/asm/hvm/vlapic.h
+index 2c4ff94ae7..f442dec3d9 100644
+--- a/xen/arch/x86/include/asm/hvm/vlapic.h
++++ b/xen/arch/x86/include/asm/hvm/vlapic.h
+@@ -1,63 +1,65 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * hvm_vlapic.h: virtualize LAPIC definitions.
+  *
+  * Copyright (c) 2004, Intel Corporation.
+  * Copyright (c) 2006 Keir Fraser, XenSource Inc.
+  */
+ 
+ #ifndef __ASM_X86_HVM_VLAPIC_H__
+ #define __ASM_X86_HVM_VLAPIC_H__
+ 
+ #include <xen/tasklet.h>
+ #include <asm/hvm/vpt.h>
+ 
++#include <public/hvm/save.h>
++
+ #define vcpu_vlapic(x)   (&(x)->arch.hvm.vlapic)
+ #define vlapic_vcpu(x)   (container_of((x), struct vcpu, arch.hvm.vlapic))
+ #define const_vlapic_vcpu(x) (container_of((x), const struct vcpu, \
+                               arch.hvm.vlapic))
+ #define vlapic_domain(x) (vlapic_vcpu(x)->domain)
+ 
+ #define _VLAPIC_ID(vlapic, id) (vlapic_x2apic_mode(vlapic) \
+                                 ? (id) : GET_xAPIC_ID(id))
+ #define VLAPIC_ID(vlapic) _VLAPIC_ID(vlapic, vlapic_get_reg(vlapic, APIC_ID))
+ 
+ /*
+  * APIC can be disabled in two ways:
+  *  1. 'Hardware disable': via IA32_APIC_BASE_MSR[11]
+  *     CPU should behave as if it does not have an APIC.
+  *  2. 'Software disable': via APIC_SPIV[8].
+  *     APIC is visible but does not respond to interrupt messages.
+  */
+ #define VLAPIC_HW_DISABLED              0x1
+ #define VLAPIC_SW_DISABLED              0x2
+ #define vlapic_sw_disabled(vlapic) ((vlapic)->hw.disabled & VLAPIC_SW_DISABLED)
+ #define vlapic_hw_disabled(vlapic) ((vlapic)->hw.disabled & VLAPIC_HW_DISABLED)
+ #define vlapic_disabled(vlapic)    ((vlapic)->hw.disabled)
+ #define vlapic_enabled(vlapic)     (!vlapic_disabled(vlapic))
+ 
+ #define vlapic_base_address(vlapic)                             \
+     ((vlapic)->hw.apic_base_msr & APIC_BASE_ADDR_MASK)
+ /* Only check EXTD bit as EXTD can't be set if it is disabled by hardware */
+ #define vlapic_x2apic_mode(vlapic)                              \
+     ((vlapic)->hw.apic_base_msr & APIC_BASE_EXTD)
+ #define vlapic_xapic_mode(vlapic)                               \
+     (!vlapic_hw_disabled(vlapic) && \
+      !((vlapic)->hw.apic_base_msr & APIC_BASE_EXTD))
+ 
+ /*
+  * Generic APIC bitmap vector update & search routines.
+  */
+ 
+ #define VEC_POS(v) ((v) % 32)
+ #define REG_POS(v) (((v) / 32) * 0x10)
+ #define vlapic_test_vector(vec, bitmap)                                 \
+     test_bit(VEC_POS(vec), (const uint32_t *)((bitmap) + REG_POS(vec)))
+ #define vlapic_test_and_set_vector(vec, bitmap)                         \
+     test_and_set_bit(VEC_POS(vec), (uint32_t *)((bitmap) + REG_POS(vec)))
+ #define vlapic_test_and_clear_vector(vec, bitmap)                       \
+     test_and_clear_bit(VEC_POS(vec), (uint32_t *)((bitmap) + REG_POS(vec)))
+ #define vlapic_set_vector(vec, bitmap)                                  \
+     set_bit(VEC_POS(vec), (uint32_t *)((bitmap) + REG_POS(vec)))
+ #define vlapic_clear_vector(vec, bitmap)                                \
+     clear_bit(VEC_POS(vec), (uint32_t *)((bitmap) + REG_POS(vec)))
+@@ -65,20 +67,19 @@
+ struct vlapic {
+     struct hvm_hw_lapic      hw;
+     struct hvm_hw_lapic_regs *regs;
+     struct {
+         bool                 hw, regs;
+         uint32_t             id, ldr;
+     }                        loaded;
+-    spinlock_t               esr_lock;
+     struct periodic_time     pt;
+     s_time_t                 timer_last_update;
+     struct page_info         *regs_page;
+     /* INIT-SIPI-SIPI work gets deferred to a tasklet. */
+     struct {
+         uint32_t             icr, dest;
+         struct tasklet       tasklet;
+     } init_sipi;
+ };
+ 
+ /* vlapic's frequence is 100 MHz */
+ #define APIC_BUS_CYCLE_NS               10

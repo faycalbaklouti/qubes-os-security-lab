@@ -1,0 +1,1 @@
+bash /root/adv20/run/gui-evidence-b.sh arm3-reverted arm3-reverted-AIR no

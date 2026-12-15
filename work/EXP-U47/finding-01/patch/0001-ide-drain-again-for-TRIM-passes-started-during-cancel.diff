@@ -1,0 +1,31 @@
+--- a/hw/ide/core.c	2026-12-14 16:13:21.242121939 +0000
++++ b/hw/ide/core.c	2026-12-14 16:13:21.243121919 +0000
+@@ -757,14 +757,24 @@
+      *
+      * Note: s->bus->dma->aiocb might belong to the adjacent IDEState,
+      * so we have to drain both drives to get it cleared.
++     *
++     * dma_blk_cb() splits a request into several passes when guest
++     * memory has to go through bounce buffers, and each TRIM pass is
++     * started from the completion of the previous one.  A pass started
++     * while we drain waits in blk_co_start_request() until the drained
++     * section ends, so drain again, at most once per scatter/gather entry.
+      */
+     if (s->bus->dma->aiocb) {
++        int passes = s->bus->ifs[0].sg.nsg + s->bus->ifs[1].sg.nsg;
++
+         trace_ide_cancel_dma_sync_remaining();
+-        for (int i = 0; i < 2; i++) {
+-            if (s->bus->ifs[i].blk) {
+-                blk_drain(s->bus->ifs[i].blk);
++        do {
++            for (int i = 0; i < 2; i++) {
++                if (s->bus->ifs[i].blk) {
++                    blk_drain(s->bus->ifs[i].blk);
++                }
+             }
+-        }
++        } while (s->bus->dma->aiocb && passes-- > 0);
+         assert(s->bus->dma->aiocb == NULL);
+     }
+ }

@@ -1,0 +1,4963 @@
+diff --git a/xen/arch/x86/hvm/vmx/entry.S b/xen/arch/x86/hvm/vmx/entry.S
+index 7233e771d8..2bfee715b3 100644
+--- a/xen/arch/x86/hvm/vmx/entry.S
++++ b/xen/arch/x86/hvm/vmx/entry.S
+@@ -1,102 +1,99 @@
+ /*
+  * entry.S: VMX architecture-specific entry/exit handling.
+  * Copyright (c) 2004, Intel Corporation.
+  * Copyright (c) 2008, Citrix Systems, Inc.
+  *
+  * This program is free software; you can redistribute it and/or modify it
+  * under the terms and conditions of the GNU General Public License,
+  * version 2, as published by the Free Software Foundation.
+  *
+  * This program is distributed in the hope it will be useful, but WITHOUT
+  * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+  * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for
+  * more details.
+  *
+  * You should have received a copy of the GNU General Public License along with
+  * this program; If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
+         .file "vmx/entry.S"
+ 
+ #include <asm/asm_defns.h>
+ #include <asm/page.h>
+ 
+-#define VMRESUME     .byte 0x0f,0x01,0xc3
+-#define VMLAUNCH     .byte 0x0f,0x01,0xc2
+-
+-ENTRY(vmx_asm_vmexit_handler)
++FUNC(vmx_asm_vmexit_handler)
+         SAVE_ALL
+ 
+         mov  %cr2,%rax
+         GET_CURRENT(bx)
+ 
+         movb $1,VCPU_vmx_launched(%rbx)
+         mov  %rax,VCPU_hvm_guest_cr2(%rbx)
+ 
+         /* SPEC_CTRL_ENTRY_FROM_VMX    Req: b=curr %rsp=regs/cpuinfo, Clob: acd */
+         /*
+          * RSB stuffing is to prevents RET predictions following guest
+          * entries.  This is *not* sufficient to flush all RSB entries on
+          * parts enumerating eIBRS, although the following restore_spec_ctrl
+          * does covers us.
+          */
+         ALTERNATIVE "", DO_OVERWRITE_RSB, X86_FEATURE_SC_RSB_HVM
+ 
+         /*
+          * Restore Xen's MSR_SPEC_CTRL setting.  The guest's value resides in
+          * the MSR load/save list.  For Legacy IBRS, this flushes/inhibits
+          * indirect predictions and does not flush the RSB.  For eIBRS, this
+          * prevents CALLs/JMPs using predictions learnt at a lower predictor
+          * mode, and it flushes the RSB.  On eIBRS parts that also suffer from
+          * PBRSB, the prior RSB stuffing suffices to make the RSB safe.
+          */
+         .macro restore_spec_ctrl
+             mov    $MSR_SPEC_CTRL, %ecx
+             mov    CPUINFO_xen_spec_ctrl(%rsp), %eax
+             xor    %edx, %edx
+             wrmsr
+         .endm
+         ALTERNATIVE "", restore_spec_ctrl, X86_FEATURE_SC_MSR_HVM
+ 
+         /*
+          * Clear the BHB to mitigate BHI.  Used on eIBRS parts, and uses RETs
+          * itself so must be after we've perfomed all the RET-safety we can.
+          */
+         testb $SCF_entry_bhb, CPUINFO_scf(%rsp)
+         jz .L_skip_bhb
+         ALTERNATIVE_2 "",                                    \
+             "call clear_bhb_loops", X86_SPEC_BHB_LOOPS,      \
+             "call clear_bhb_tsx", X86_SPEC_BHB_TSX
+ .L_skip_bhb:
+ 
+         ALTERNATIVE "lfence", "", X86_SPEC_NO_LFENCE_ENTRY_VMX
+         /* WARNING! `ret`, `call *`, `jmp *` not safe before this point. */
+ 
+         /* Hardware clears MSR_DEBUGCTL on VMExit.  Reinstate it if debugging Xen. */
+         .macro restore_lbr
+             mov $IA32_DEBUGCTLMSR_LBR, %eax
+             mov $MSR_IA32_DEBUGCTLMSR, %ecx
+             xor %edx, %edx
+             wrmsr
+         .endm
+         ALTERNATIVE "", restore_lbr, X86_FEATURE_XEN_LBR
+ 
+         mov  %rsp,%rdi
+         call vmx_vmexit_handler
+ 
+ .Lvmx_do_vmentry:
+         call vmx_intr_assist
+         call nvmx_switch_guest
+         ASSERT_NOT_IN_ATOMIC
+ 
+         mov  VCPU_processor(%rbx),%eax
+         lea  irq_stat+IRQSTAT_softirq_pending(%rip),%rdx
+         xor  %ecx,%ecx
+         shl  $IRQSTAT_shift,%eax
+         cli
+         cmp  %ecx,(%rdx,%rax,1)
+         jnz  .Lvmx_process_softirqs
+ 
+         cmp  %cl,VCPU_vmx_emulate(%rbx)
+         jne .Lvmx_goto_emulator
+         cmp  %cl,VCPU_vmx_realmode(%rbx)
+@@ -104,107 +101,105 @@ UNLIKELY_START(ne, realmode)
+         cmp  %cx,VCPU_vm86_seg_mask(%rbx)
+         jnz .Lvmx_goto_emulator
+         mov  %rsp,%rdi
+         call vmx_enter_realmode
+ UNLIKELY_END(realmode)
+ 
+         mov  %rsp,%rdi
+         call vmx_vmenter_helper
+         test %al, %al
+         jz .Lvmx_vmentry_restart
+ 
+         /* WARNING! `ret`, `call *`, `jmp *` not safe beyond this point. */
+         /* SPEC_CTRL_EXIT_TO_VMX   Req: %rsp=regs/cpuinfo              Clob:    */
+         /*
+          * All speculation safety work happens to be elsewhere.  VERW is after
+          * popping the GPRs, while restoring the guest MSR_SPEC_CTRL is left
+          * to the MSR load list.
+          */
+ 
+         mov  VCPU_hvm_guest_cr2(%rbx),%rax
+         mov  %rax, %cr2
+ 
+         /*
+          * We need to perform two conditional actions (VERW, and Resume vs
+          * Launch) after popping GPRs.  With some cunning, we can encode both
+          * of these in eflags together.
+          *
+          * Parity is only calculated over the bottom byte of the answer, while
+          * Sign is simply the top bit.
+          *
+          * Therefore, the final OR instruction ends up producing:
+          *   SF = VCPU_vmx_launched
+          *   PF = !SCF_verw
+          */
+         BUILD_BUG_ON(SCF_verw & ~0xff)
+         movzbl VCPU_vmx_launched(%rbx), %ecx
+         shl  $31, %ecx
+         movzbl CPUINFO_scf(%rsp), %eax
+         and  $SCF_verw, %eax
+         or   %eax, %ecx
+ 
+         pop  %r15
+         pop  %r14
+         pop  %r13
+         pop  %r12
+         pop  %rbp
+         pop  %rbx
+         pop  %r11
+         pop  %r10
+         pop  %r9
+         pop  %r8
+         pop  %rax
+         pop  %rcx
+         pop  %rdx
+         pop  %rsi
+         pop  %rdi
+ 
+         jpe  .L_skip_verw
+         /* VERW clobbers ZF, but preserves all others, including SF. */
+         verw STK_REL(CPUINFO_verw_sel, CPUINFO_error_code)(%rsp)
+ .L_skip_verw:
+ 
+         jns  .Lvmx_launch
+ 
+ /*.Lvmx_resume:*/
+-        VMRESUME
++        vmresume
+         jmp  .Lvmx_vmentry_fail
+ 
+ .Lvmx_launch:
+-        VMLAUNCH
++        vmlaunch
+ 
+ .Lvmx_vmentry_fail:
+         sti
+         SAVE_ALL
+ 
+         /*
+          * SPEC_CTRL_ENTRY notes
+          *
+          * If we end up here, no guest code has executed.  The MSR lists have
+          * not been processed, so we still have Xen's choice of MSR_SPEC_CTRL
+          * in context, and the RSB is unchanged.
+          */
+ 
+         call vmx_vmentry_failure
+         jmp  .Lvmx_process_softirqs
+ 
+-ENTRY(vmx_asm_do_vmentry)
++LABEL(vmx_asm_do_vmentry)
+         GET_CURRENT(bx)
+         jmp  .Lvmx_do_vmentry
+ 
+ .Lvmx_vmentry_restart:
+         sti
+         jmp  .Lvmx_do_vmentry
+ 
+ .Lvmx_goto_emulator:
+         sti
+         mov  %rsp,%rdi
+         call vmx_realmode
+         jmp  .Lvmx_do_vmentry
+ 
+ .Lvmx_process_softirqs:
+         sti
+         call do_softirq
+         jmp  .Lvmx_do_vmentry
+-
+-        .type vmx_asm_vmexit_handler, @function
+-        .size vmx_asm_vmexit_handler, . - vmx_asm_vmexit_handler
++END(vmx_asm_vmexit_handler)
+diff --git a/xen/arch/x86/hvm/vmx/intr.c b/xen/arch/x86/hvm/vmx/intr.c
+index 1a4dfb499b..a8ced95871 100644
+--- a/xen/arch/x86/hvm/vmx/intr.c
++++ b/xen/arch/x86/hvm/vmx/intr.c
+@@ -1,56 +1,55 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * intr.c: handling I/O, interrupts related VMX entry/exit
+  * Copyright (c) 2004, Intel Corporation.
+  * Copyright (c) 2004-2007, XenSource Inc.
+  */
+ 
+ #include <xen/init.h>
+ #include <xen/mm.h>
+ #include <xen/lib.h>
+ #include <xen/errno.h>
+ #include <xen/trace.h>
+ #include <xen/event.h>
+ #include <asm/apicdef.h>
+ #include <asm/current.h>
+ #include <asm/cpufeature.h>
+ #include <asm/processor.h>
+ #include <asm/msr.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/io.h>
+ #include <asm/hvm/vmx/vmx.h>
+ #include <asm/hvm/vmx/vmcs.h>
+-#include <asm/hvm/vpic.h>
+ #include <asm/hvm/vlapic.h>
+ #include <asm/hvm/nestedhvm.h>
+ #include <public/hvm/ioreq.h>
+ #include <asm/vm_event.h>
+ 
+ /*
+  * A few notes on virtual NMI and INTR delivery, and interactions with
+  * interruptibility states:
+  * 
+  * We can only inject an ExtInt if EFLAGS.IF = 1 and no blocking by
+  * STI nor MOV SS. Otherwise the VM entry fails. The 'virtual interrupt
+  * pending' control causes a VM exit when all these checks succeed. It will
+  * exit immediately after VM entry if the checks succeed at that point.
+  * 
+  * We can only inject an NMI if no blocking by MOV SS (also, depending on
+  * implementation, if no blocking by STI). If pin-based 'virtual NMIs'
+  * control is specified then the NMI-blocking interruptibility flag is
+  * also checked. The 'virtual NMI pending' control (available only in
+  * conjunction with 'virtual NMIs') causes a VM exit when all these checks
+  * succeed. It will exit immediately after VM entry if the checks succeed
+  * at that point.
+  * 
+  * Because a processor may or may not check blocking-by-STI when injecting
+  * a virtual NMI, it will be necessary to convert that to block-by-MOV-SS
+  * before specifying the 'virtual NMI pending' control. Otherwise we could
+  * enter an infinite loop where we check blocking-by-STI in software and
+  * thus delay delivery of a virtual NMI, but the processor causes immediate
+  * VM exit because it does not check blocking-by-STI.
+  * 
+  * Injecting a virtual NMI sets the NMI-blocking interruptibility flag only
+  * if the 'virtual NMIs' control is set. Injecting *any* kind of event clears
+  * the STI- and MOV-SS-blocking interruptibility-state flags.
+  */
+@@ -226,197 +225,197 @@ void vmx_sync_exit_bitmap(struct vcpu *v)
+ void asmlinkage vmx_intr_assist(void)
+ {
+     struct hvm_intack intack;
+     struct vcpu *v = current;
+     unsigned int tpr_threshold = 0;
+     enum hvm_intblk intblk;
+     int pt_vector;
+ 
+     /* Block event injection when single step with MTF. */
+     if ( unlikely(v->arch.hvm.single_step) )
+     {
+         v->arch.hvm.vmx.exec_control |= CPU_BASED_MONITOR_TRAP_FLAG;
+         vmx_update_cpu_exec_control(v);
+         return;
+     }
+ 
+     /* Block event injection while handling a sync vm_event. */
+-    if ( unlikely(v->arch.vm_event) && v->arch.vm_event->sync_event )
++    if ( unlikely(vm_event_is_enabled(v)) && v->arch.vm_event->sync_event )
+         return;
+ 
+ #ifdef CONFIG_MEM_SHARING
+     /* Block event injection for VM fork if requested */
+     if ( unlikely(v->domain->arch.hvm.mem_sharing.block_interrupts) )
+         return;
+ #endif
+ 
+     /* Crank the handle on interrupt state. */
+     pt_vector = pt_update_irq(v);
+ 
+     do {
+         unsigned long intr_info;
+ 
+         intack = hvm_vcpu_has_pending_irq(v);
+         if ( likely(intack.source == hvm_intsrc_none) )
+             goto out;
+ 
+         if ( unlikely(nvmx_intr_intercept(v, intack)) )
+             goto out;
+ 
+         intblk = hvm_interrupt_blocked(v, intack);
+         if ( cpu_has_vmx_virtual_intr_delivery )
+         {
+             /* Set "Interrupt-window exiting" for ExtINT and NMI. */
+             if ( (intblk != hvm_intblk_none) &&
+                  (intack.source == hvm_intsrc_pic ||
+                   intack.source == hvm_intsrc_vector ||
+                   intack.source == hvm_intsrc_nmi) )
+             {
+                 vmx_enable_intr_window(v, intack);
+                 goto out;
+             }
+ 
+             __vmread(VM_ENTRY_INTR_INFO, &intr_info);
+             if ( intr_info & INTR_INFO_VALID_MASK )
+             {
+                 if ( (intack.source == hvm_intsrc_pic) ||
+                      (intack.source == hvm_intsrc_nmi) ||
+                      (intack.source == hvm_intsrc_mce) )
+                     vmx_enable_intr_window(v, intack);
+ 
+                 goto out;
+             }
+         } else if ( intblk == hvm_intblk_tpr )
+         {
+             ASSERT(vlapic_enabled(vcpu_vlapic(v)));
+             ASSERT(intack.source == hvm_intsrc_lapic);
+             tpr_threshold = intack.vector >> 4;
+             goto out;
+         }
+         else if ( intblk != hvm_intblk_none )
+         {
+             vmx_enable_intr_window(v, intack);
+             goto out;
+         }
+         else
+         {
+             __vmread(VM_ENTRY_INTR_INFO, &intr_info);
+             if ( intr_info & INTR_INFO_VALID_MASK )
+             {
+                 vmx_enable_intr_window(v, intack);
+                 goto out;
+             }
+         }
+ 
+         intack = hvm_vcpu_ack_pending_irq(v, intack);
+     } while ( intack.source == hvm_intsrc_none );
+ 
+     if ( intack.source == hvm_intsrc_nmi )
+     {
+         vmx_inject_nmi();
+     }
+     else if ( intack.source == hvm_intsrc_mce )
+     {
+         hvm_inject_hw_exception(X86_EXC_MC, X86_EVENT_NO_EC);
+     }
+     else if ( cpu_has_vmx_virtual_intr_delivery &&
+               intack.source != hvm_intsrc_pic &&
+               intack.source != hvm_intsrc_vector )
+     {
+         unsigned long status;
+ 
+        /*
+         * intack.vector is the highest priority vector. So we set eoi_exit_bitmap
+         * for intack.vector - give a chance to post periodic time interrupts when
+         * periodic time interrupts become the highest one
+         */
+         if ( pt_vector != -1 )
+         {
+ #ifndef NDEBUG
+             /*
+              * We assert that intack.vector is the highest priority vector for
+              * only an interrupt from vlapic can reach this point and the
+              * highest vector is chosen in hvm_vcpu_has_pending_irq().
+              * But, in fact, the assertion failed sometimes. It is suspected
+              * that PIR is not synced to vIRR which makes pt_vector is left in
+              * PIR. In order to verify this suspicion, dump some information
+              * when the assertion fails.
+              */
+             if ( unlikely(intack.vector < pt_vector) )
+             {
+                 const struct vlapic *vlapic;
+                 const struct pi_desc *pi_desc;
+                 const uint32_t *word;
+                 unsigned int i;
+ 
+                 printk(XENLOG_ERR "%pv: intack: %u:%02x pt: %02x\n",
+                        current, intack.source, intack.vector, pt_vector);
+ 
+                 vlapic = vcpu_vlapic(v);
+                 if ( vlapic && vlapic->regs )
+                 {
+                     word = (const void *)&vlapic->regs->data[APIC_IRR];
+                     printk(XENLOG_ERR "vIRR:");
+-                    for ( i = X86_NR_VECTORS / 32; i-- ; )
++                    for ( i = X86_IDT_VECTORS / 32; i-- ; )
+                         printk(" %08x", word[i*4]);
+                     printk("\n");
+                 }
+ 
+                 pi_desc = &v->arch.hvm.vmx.pi_desc;
+                 if ( pi_desc )
+                 {
+                     word = (const void *)&pi_desc->pir;
+                     printk(XENLOG_ERR " PIR:");
+-                    for ( i = X86_NR_VECTORS / 32; i-- ; )
++                    for ( i = X86_IDT_VECTORS / 32; i-- ; )
+                         printk(" %08x", word[i]);
+                     printk("\n");
+                 }
+             }
+ #endif
+             ASSERT(intack.vector >= pt_vector);
+             vmx_set_eoi_exit_bitmap(v, intack.vector);
+         }
+ 
+         /* we need update the RVI field */
+         __vmread(GUEST_INTR_STATUS, &status);
+         status &= ~VMX_GUEST_INTR_STATUS_SUBFIELD_BITMASK;
+         status |= VMX_GUEST_INTR_STATUS_SUBFIELD_BITMASK &
+                     intack.vector;
+         __vmwrite(GUEST_INTR_STATUS, status);
+ 
+         vmx_sync_exit_bitmap(v);
+ 
+         pt_intr_post(v, intack);
+     }
+     else
+     {
+         TRACE(TRC_HVM_INJ_VIRQ, intack.vector, /*fake=*/ 0);
+         vmx_inject_extint(intack.vector, intack.source);
+         pt_intr_post(v, intack);
+     }
+ 
+     /* Is there another IRQ to queue up behind this one? */
+     intack = hvm_vcpu_has_pending_irq(v);
+     if ( !cpu_has_vmx_virtual_intr_delivery ||
+          intack.source == hvm_intsrc_pic ||
+          intack.source == hvm_intsrc_vector )
+     {
+         if ( unlikely(intack.source != hvm_intsrc_none) )
+             vmx_enable_intr_window(v, intack);
+     }
+ 
+  out:
+     if ( !nestedhvm_vcpu_in_guestmode(v) &&
+          !cpu_has_vmx_virtual_intr_delivery &&
+          cpu_has_vmx_tpr_shadow )
+         __vmwrite(TPR_THRESHOLD, tpr_threshold);
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/arch/x86/hvm/vmx/vmcs.c b/xen/arch/x86/hvm/vmx/vmcs.c
+index 49344bcbc6..8e52ef4d49 100644
+--- a/xen/arch/x86/hvm/vmx/vmcs.c
++++ b/xen/arch/x86/hvm/vmx/vmcs.c
+@@ -1,36 +1,38 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * vmcs.c: VMCS management
+  * Copyright (c) 2004, Intel Corporation.
+  */
+ 
+-#include <xen/init.h>
+-#include <xen/mm.h>
+-#include <xen/lib.h>
+-#include <xen/param.h>
+-#include <xen/errno.h>
+ #include <xen/domain_page.h>
++#include <xen/errno.h>
+ #include <xen/event.h>
++#include <xen/init.h>
+ #include <xen/kernel.h>
+ #include <xen/keyhandler.h>
++#include <xen/lib.h>
++#include <xen/mm.h>
++#include <xen/param.h>
+ #include <xen/vm_event.h>
+-#include <asm/current.h>
++
++#include <asm/apic.h>
+ #include <asm/cpufeature.h>
+-#include <asm/processor.h>
+-#include <asm/msr.h>
+-#include <asm/xstate.h>
++#include <asm/current.h>
++#include <asm/flushtlb.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/io.h>
+ #include <asm/hvm/nestedhvm.h>
++#include <asm/hvm/vmx/vmcs.h>
+ #include <asm/hvm/vmx/vmx.h>
+ #include <asm/hvm/vmx/vvmx.h>
+-#include <asm/hvm/vmx/vmcs.h>
+-#include <asm/flushtlb.h>
++#include <asm/idt.h>
+ #include <asm/monitor.h>
++#include <asm/msr.h>
++#include <asm/processor.h>
+ #include <asm/shadow.h>
+ #include <asm/spec_ctrl.h>
+ #include <asm/tboot.h>
+-#include <asm/apic.h>
++#include <asm/xstate.h>
+ 
+ static bool __read_mostly opt_vpid_enabled = true;
+ boolean_param("vpid", opt_vpid_enabled);
+@@ -59,7 +61,7 @@ static unsigned int __ro_after_init vm_notify_window;
+ integer_param("vm-notify-window", vm_notify_window);
+ 
+ static bool __read_mostly opt_ept_pml = true;
+-static s8 __read_mostly opt_ept_ad = -1;
++static int8_t __ro_after_init opt_ept_ad = -1;
+ int8_t __read_mostly opt_ept_exec_sp = -1;
+ 
+ static int __init cf_check parse_ept_param(const char *s)
+@@ -110,101 +112,94 @@ custom_runtime_only_param("ept", parse_ept_param_runtime, init_ept_param);
+ static int cf_check parse_ept_param_runtime(const char *s)
+ {
+     struct domain *d;
+     int val;
+ 
+     if ( !cpu_has_vmx_ept || !hvm_funcs.caps.hap ||
+          !(hvm_funcs.caps.hap_superpage_2mb ||
+            hvm_funcs.caps.hap_superpage_1gb) )
+     {
+         printk("VMX: EPT not available, or not in use - ignoring\n");
+         return 0;
+     }
+ 
+     if ( (val = parse_boolean("exec-sp", s, NULL)) < 0 )
+         return -EINVAL;
+ 
+     opt_ept_exec_sp = val;
+ 
+     update_ept_param();
+     custom_runtime_set_var(param_2_parfs(parse_ept_param_runtime),
+                            opt_ept_setting);
+ 
+     rcu_read_lock(&domlist_read_lock);
+     for_each_domain ( d )
+     {
+         /* PV, or HVM Shadow domain?  Not applicable. */
+-        if ( !paging_mode_hap(d) )
++        if ( paging_mode_shadow(d) )
+             continue;
+ 
+         /* Hardware domain? Not applicable. */
+         if ( is_hardware_domain(d) )
+             continue;
+ 
+         /* Nested Virt?  Broken and exec_sp forced on to avoid livelocks. */
+         if ( nestedhvm_enabled(d) )
+             continue;
+ 
+         /* Setting already matches?  No need to rebuild the p2m. */
+         if ( d->arch.hvm.vmx.exec_sp == val )
+             continue;
+ 
+         d->arch.hvm.vmx.exec_sp = val;
+         p2m_change_entry_type_global(d, p2m_ram_rw, p2m_ram_rw);
+     }
+     rcu_read_unlock(&domlist_read_lock);
+ 
+     printk("VMX: EPT executable superpages %sabled\n",
+            val ? "en" : "dis");
+ 
+     return 0;
+ }
+ #endif
+ 
+ /* Dynamic (run-time adjusted) execution control flags. */
+-u32 vmx_pin_based_exec_control __read_mostly;
+-u32 vmx_cpu_based_exec_control __read_mostly;
+-u32 vmx_secondary_exec_control __read_mostly;
+-uint64_t vmx_tertiary_exec_control __read_mostly;
+-u32 vmx_vmexit_control __read_mostly;
+-u32 vmx_vmentry_control __read_mostly;
+-u64 vmx_ept_vpid_cap __read_mostly;
+-static uint64_t __read_mostly vmx_vmfunc;
++struct vmx_caps __ro_after_init vmx_caps;
+ 
+ static DEFINE_PER_CPU_READ_MOSTLY(paddr_t, vmxon_region);
+ static DEFINE_PER_CPU(paddr_t, current_vmcs);
+ static DEFINE_PER_CPU(struct list_head, active_vmcs_list);
+ DEFINE_PER_CPU(bool, vmxon);
+ 
+-static u32 vmcs_revision_id __read_mostly;
+-u64 __read_mostly vmx_basic_msr;
++#define vmcs_revision_id (vmx_caps.basic_msr & VMX_BASIC_REVISION_MASK)
+ 
+ static void __init vmx_display_features(void)
+ {
+     int printed = 0;
+ 
+     printk("VMX: Supported advanced features:\n");
+ 
+ #define P(p,s) if ( p ) { printk(" - %s\n", s); printed = 1; }
+     P(cpu_has_vmx_virtualize_apic_accesses, "APIC MMIO access virtualisation");
+     P(cpu_has_vmx_tpr_shadow, "APIC TPR shadow");
+     P(cpu_has_vmx_ept, "Extended Page Tables (EPT)");
+     P(cpu_has_vmx_vpid, "Virtual-Processor Identifiers (VPID)");
+     P(cpu_has_vmx_vnmi, "Virtual NMI");
+     P(cpu_has_vmx_msr_bitmap, "MSR direct-access bitmap");
+     P(cpu_has_vmx_unrestricted_guest, "Unrestricted Guest");
+     P(cpu_has_vmx_apic_reg_virt, "APIC Register Virtualization");
+     P(cpu_has_vmx_virtual_intr_delivery, "Virtual Interrupt Delivery");
+     P(cpu_has_vmx_posted_intr_processing, "Posted Interrupt Processing");
+     P(cpu_has_vmx_vmcs_shadowing, "VMCS shadowing");
+     P(cpu_has_vmx_vmfunc, "VM Functions");
+     P(cpu_has_vmx_virt_exceptions, "Virtualisation Exceptions");
+     P(cpu_has_vmx_pml, "Page Modification Logging");
+     P(cpu_has_vmx_tsc_scaling, "TSC Scaling");
+     P(cpu_has_vmx_bus_lock_detection, "Bus Lock Detection");
+     P(cpu_has_vmx_notify_vm_exiting, "Notify VM Exit");
+     P(cpu_has_vmx_virt_spec_ctrl, "Virtualize SPEC_CTRL");
++    P(cpu_has_vmx_ept_paging_write, "EPT Paging-Write");
+ #undef P
+ 
+     if ( !printed )
+         printk(" - none\n");
+ }
+@@ -212,20 +207,24 @@ static void __init vmx_display_features(void)
+ static u32 adjust_vmx_controls(
+     const char *name, u32 ctl_min, u32 ctl_opt, u32 msr, bool *mismatch)
+ {
++    uint64_t val;
+     u32 vmx_msr_low, vmx_msr_high, ctl = ctl_min | ctl_opt;
+ 
+-    rdmsr(msr, vmx_msr_low, vmx_msr_high);
++    val = rdmsr(msr);
++
++    vmx_msr_low = val;
++    vmx_msr_high = val >> 32;
+ 
+     ctl &= vmx_msr_high; /* bit == 0 in high word ==> must be zero */
+     ctl |= vmx_msr_low;  /* bit == 1 in low word  ==> must be one  */
+ 
+     /* Ensure minimum (required) set of control bits are supported. */
+     if ( ctl_min & ~ctl )
+     {
+         *mismatch = 1;
+         printk("VMX: CPU%d has insufficient %s (%08x; requires %08x)\n",
+                smp_processor_id(), name, ctl, ctl_min);
+     }
+ 
+     return ctl;
+ }
+@@ -262,338 +261,337 @@ static bool cap_check(
+ static int vmx_init_vmcs_config(bool bsp)
+ {
+     u32 vmx_basic_msr_low, vmx_basic_msr_high, min, opt;
+-    u32 _vmx_pin_based_exec_control;
+-    u32 _vmx_cpu_based_exec_control;
+-    u32 _vmx_secondary_exec_control = 0;
+-    uint64_t _vmx_tertiary_exec_control = 0;
+-    u64 _vmx_ept_vpid_cap = 0;
+-    u64 _vmx_misc_cap = 0;
+-    u32 _vmx_vmexit_control;
+-    u32 _vmx_vmentry_control;
+-    u64 _vmx_vmfunc = 0;
++    struct vmx_caps caps = {};
++    uint64_t _vmx_misc_cap = 0, val;
+     bool mismatch = false;
+ 
+-    rdmsr(MSR_IA32_VMX_BASIC, vmx_basic_msr_low, vmx_basic_msr_high);
++    val = rdmsr(MSR_IA32_VMX_BASIC);
++
++    vmx_basic_msr_low = val;
++    vmx_basic_msr_high = val >> 32;
+ 
+     min = (PIN_BASED_EXT_INTR_MASK |
+            PIN_BASED_NMI_EXITING);
+     opt = (PIN_BASED_VIRTUAL_NMIS |
+            PIN_BASED_POSTED_INTERRUPT);
+-    _vmx_pin_based_exec_control = adjust_vmx_controls(
++    caps.pin_based_exec_control = adjust_vmx_controls(
+         "Pin-Based Exec Control", min, opt,
+         MSR_IA32_VMX_PINBASED_CTLS, &mismatch);
+ 
+     min = (CPU_BASED_HLT_EXITING |
+            CPU_BASED_VIRTUAL_INTR_PENDING |
+            CPU_BASED_CR8_LOAD_EXITING |
+            CPU_BASED_CR8_STORE_EXITING |
+            CPU_BASED_INVLPG_EXITING |
+            CPU_BASED_CR3_LOAD_EXITING |
+            CPU_BASED_CR3_STORE_EXITING |
+            CPU_BASED_MONITOR_EXITING |
+            CPU_BASED_MWAIT_EXITING |
+            CPU_BASED_MOV_DR_EXITING |
+            CPU_BASED_ACTIVATE_IO_BITMAP |
+            CPU_BASED_USE_TSC_OFFSETING |
+            CPU_BASED_RDTSC_EXITING);
+     opt = (CPU_BASED_ACTIVATE_MSR_BITMAP |
+            CPU_BASED_TPR_SHADOW |
+            CPU_BASED_MONITOR_TRAP_FLAG |
+            CPU_BASED_ACTIVATE_SECONDARY_CONTROLS |
+            CPU_BASED_ACTIVATE_TERTIARY_CONTROLS);
+-    _vmx_cpu_based_exec_control = adjust_vmx_controls(
++    caps.cpu_based_exec_control = adjust_vmx_controls(
+         "CPU-Based Exec Control", min, opt,
+         MSR_IA32_VMX_PROCBASED_CTLS, &mismatch);
+-    _vmx_cpu_based_exec_control &= ~CPU_BASED_RDTSC_EXITING;
+-    if ( _vmx_cpu_based_exec_control & CPU_BASED_TPR_SHADOW )
+-        _vmx_cpu_based_exec_control &=
++    caps.cpu_based_exec_control &= ~CPU_BASED_RDTSC_EXITING;
++    if ( caps.cpu_based_exec_control & CPU_BASED_TPR_SHADOW )
++        caps.cpu_based_exec_control &=
+             ~(CPU_BASED_CR8_LOAD_EXITING | CPU_BASED_CR8_STORE_EXITING);
+ 
+     rdmsrl(MSR_IA32_VMX_MISC, _vmx_misc_cap);
+ 
++#ifdef CONFIG_VMTRACE
+     /* Check whether IPT is supported in VMX operation. */
+     if ( bsp )
+         vmtrace_available = cpu_has_proc_trace &&
+                             (_vmx_misc_cap & VMX_MISC_PROC_TRACE);
+     else if ( vmtrace_available &&
+               !(_vmx_misc_cap & VMX_MISC_PROC_TRACE) )
+     {
+         printk("VMX: IPT capabilities differ between CPU%u and BSP\n",
+                smp_processor_id());
+         return -EINVAL;
+     }
++#endif
+ 
+-    if ( _vmx_cpu_based_exec_control & CPU_BASED_ACTIVATE_SECONDARY_CONTROLS )
++    if ( caps.cpu_based_exec_control & CPU_BASED_ACTIVATE_SECONDARY_CONTROLS )
+     {
+         min = 0;
+         opt = (SECONDARY_EXEC_VIRTUALIZE_APIC_ACCESSES |
+                SECONDARY_EXEC_WBINVD_EXITING |
+                SECONDARY_EXEC_ENABLE_EPT |
+                SECONDARY_EXEC_DESCRIPTOR_TABLE_EXITING |
+                SECONDARY_EXEC_ENABLE_RDTSCP |
+                SECONDARY_EXEC_PAUSE_LOOP_EXITING |
+                SECONDARY_EXEC_ENABLE_INVPCID |
+                SECONDARY_EXEC_ENABLE_VM_FUNCTIONS |
+                SECONDARY_EXEC_ENABLE_VIRT_EXCEPTIONS |
+                SECONDARY_EXEC_XSAVES |
+                SECONDARY_EXEC_TSC_SCALING |
+                SECONDARY_EXEC_BUS_LOCK_DETECTION);
+         if ( _vmx_misc_cap & VMX_MISC_VMWRITE_ALL )
+             opt |= SECONDARY_EXEC_ENABLE_VMCS_SHADOWING;
+         if ( opt_vpid_enabled )
+             opt |= SECONDARY_EXEC_ENABLE_VPID;
+         if ( opt_unrestricted_guest_enabled )
+             opt |= SECONDARY_EXEC_UNRESTRICTED_GUEST;
+         if ( opt_ept_pml )
+             opt |= SECONDARY_EXEC_ENABLE_PML;
+         if ( vm_notify_window != ~0u )
+             opt |= SECONDARY_EXEC_NOTIFY_VM_EXITING;
+ 
+         /*
+          * "APIC Register Virtualization" and "Virtual Interrupt Delivery"
+          * can be set only when "use TPR shadow" is set
+          */
+-        if ( (_vmx_cpu_based_exec_control & CPU_BASED_TPR_SHADOW) &&
++        if ( (caps.cpu_based_exec_control & CPU_BASED_TPR_SHADOW) &&
+              opt_apicv_enabled )
+             opt |= SECONDARY_EXEC_APIC_REGISTER_VIRT |
+                    SECONDARY_EXEC_VIRTUAL_INTR_DELIVERY |
+                    SECONDARY_EXEC_VIRTUALIZE_X2APIC_MODE;
+ 
+-        _vmx_secondary_exec_control = adjust_vmx_controls(
++        caps.secondary_exec_control = adjust_vmx_controls(
+             "Secondary Exec Control", min, opt,
+             MSR_IA32_VMX_PROCBASED_CTLS2, &mismatch);
+     }
+ 
+-    if ( _vmx_cpu_based_exec_control & CPU_BASED_ACTIVATE_TERTIARY_CONTROLS )
++    if ( caps.cpu_based_exec_control & CPU_BASED_ACTIVATE_TERTIARY_CONTROLS )
+     {
+-        uint64_t opt = TERTIARY_EXEC_VIRT_SPEC_CTRL;
++        uint64_t opt = (TERTIARY_EXEC_VIRT_SPEC_CTRL |
++                        TERTIARY_EXEC_EPT_PAGING_WRITE);
+ 
+-        _vmx_tertiary_exec_control = adjust_vmx_controls2(
++        caps.tertiary_exec_control = adjust_vmx_controls2(
+             "Tertiary Exec Control", 0, opt,
+             MSR_IA32_VMX_PROCBASED_CTLS3, &mismatch);
+     }
+ 
+     /* The IA32_VMX_EPT_VPID_CAP MSR exists only when EPT or VPID available */
+-    if ( _vmx_secondary_exec_control & (SECONDARY_EXEC_ENABLE_EPT |
++    if ( caps.secondary_exec_control & (SECONDARY_EXEC_ENABLE_EPT |
+                                         SECONDARY_EXEC_ENABLE_VPID) )
+     {
+-        rdmsrl(MSR_IA32_VMX_EPT_VPID_CAP, _vmx_ept_vpid_cap);
++        val = rdmsr(MSR_IA32_VMX_EPT_VPID_CAP);
++
++        caps.ept = val;
++        caps.vpid = val >> 32;
+ 
+         if ( !opt_ept_ad )
+-            _vmx_ept_vpid_cap &= ~VMX_EPT_AD_BIT;
++            caps.ept &= ~VMX_EPT_AD_BIT;
+ 
+         /*
+          * Additional sanity checking before using EPT:
+          * 1) the CPU we are running on must support EPT WB, as we will set
+          *    ept paging structures memory type to WB;
+          * 2) the CPU must support the EPT page-walk length of 4 according to
+          *    Intel SDM 25.2.2.
+          * 3) the CPU must support INVEPT all context invalidation, because we
+          *    will use it as final resort if other types are not supported.
+          *
+          * Or we just don't use EPT.
+          */
+-        if ( !(_vmx_ept_vpid_cap & VMX_EPT_MEMORY_TYPE_WB) ||
+-             !(_vmx_ept_vpid_cap & VMX_EPT_WALK_LENGTH_4_SUPPORTED) ||
+-             !(_vmx_ept_vpid_cap & VMX_EPT_INVEPT_ALL_CONTEXT) )
+-            _vmx_secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_EPT;
++        if ( !(caps.ept & VMX_EPT_MEMORY_TYPE_WB) ||
++             !(caps.ept & VMX_EPT_WALK_LENGTH_4_SUPPORTED) ||
++             !(caps.ept & VMX_EPT_INVEPT_ALL_CONTEXT) )
++            caps.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_EPT;
+ 
+         /*
+          * the CPU must support INVVPID all context invalidation, because we
+          * will use it as final resort if other types are not supported.
+          *
+          * Or we just don't use VPID.
+          */
+-        if ( !(_vmx_ept_vpid_cap & VMX_VPID_INVVPID_ALL_CONTEXT) )
+-            _vmx_secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_VPID;
++        if ( !(caps.vpid & VMX_VPID_INVVPID_ALL_CONTEXT) )
++            caps.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_VPID;
+ 
+         /* EPT A/D bits is required for PML */
+-        if ( !(_vmx_ept_vpid_cap & VMX_EPT_AD_BIT) )
+-            _vmx_secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_PML;
++        if ( !(caps.ept & VMX_EPT_AD_BIT) )
++            caps.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_PML;
+     }
+ 
+-    if ( _vmx_secondary_exec_control & SECONDARY_EXEC_ENABLE_EPT )
++    if ( caps.secondary_exec_control & SECONDARY_EXEC_ENABLE_EPT )
+     {
+         /*
+          * To use EPT we expect to be able to clear certain intercepts.
+          * We check VMX_BASIC_MSR[55] to correctly handle default controls.
+          */
+         uint32_t must_be_one, must_be_zero, msr = MSR_IA32_VMX_PROCBASED_CTLS;
++
+         if ( vmx_basic_msr_high & (VMX_BASIC_DEFAULT1_ZERO >> 32) )
+             msr = MSR_IA32_VMX_TRUE_PROCBASED_CTLS;
+-        rdmsr(msr, must_be_one, must_be_zero);
++
++        val = rdmsr(msr);
++
++        must_be_one = val;
++        must_be_zero = val >> 32;
++
+         if ( must_be_one & (CPU_BASED_INVLPG_EXITING |
+                             CPU_BASED_CR3_LOAD_EXITING |
+                             CPU_BASED_CR3_STORE_EXITING) )
+-            _vmx_secondary_exec_control &=
++            caps.secondary_exec_control &=
+                 ~(SECONDARY_EXEC_ENABLE_EPT |
+                   SECONDARY_EXEC_UNRESTRICTED_GUEST);
+     }
+ 
+     /* PML cannot be supported if EPT is not used */
+-    if ( !(_vmx_secondary_exec_control & SECONDARY_EXEC_ENABLE_EPT) )
+-        _vmx_secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_PML;
++    if ( !(caps.secondary_exec_control & SECONDARY_EXEC_ENABLE_EPT) )
++        caps.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_PML;
+ 
+     /* Turn off opt_ept_pml if PML feature is not present. */
+-    if ( !(_vmx_secondary_exec_control & SECONDARY_EXEC_ENABLE_PML) )
++    if ( !(caps.secondary_exec_control & SECONDARY_EXEC_ENABLE_PML) )
+         opt_ept_pml = false;
+ 
+-    if ( (_vmx_secondary_exec_control & SECONDARY_EXEC_PAUSE_LOOP_EXITING) &&
++    if ( (caps.secondary_exec_control & SECONDARY_EXEC_PAUSE_LOOP_EXITING) &&
+           ple_gap == 0 )
+     {
+-        if ( !vmx_pin_based_exec_control )
++        if ( !vmx_caps.pin_based_exec_control )
+             printk(XENLOG_INFO "Disable Pause-Loop Exiting.\n");
+-        _vmx_secondary_exec_control &= ~ SECONDARY_EXEC_PAUSE_LOOP_EXITING;
++        caps.secondary_exec_control &= ~ SECONDARY_EXEC_PAUSE_LOOP_EXITING;
+     }
+ 
+     min = VM_EXIT_ACK_INTR_ON_EXIT;
+     opt = (VM_EXIT_SAVE_GUEST_PAT | VM_EXIT_LOAD_HOST_PAT |
+            VM_EXIT_LOAD_HOST_EFER | VM_EXIT_CLEAR_BNDCFGS);
+     min |= VM_EXIT_IA32E_MODE;
+-    _vmx_vmexit_control = adjust_vmx_controls(
++    caps.vmexit_control = adjust_vmx_controls(
+         "VMExit Control", min, opt, MSR_IA32_VMX_EXIT_CTLS, &mismatch);
+ 
+     /*
+      * "Process posted interrupt" can be set only when "virtual-interrupt
+      * delivery" and "acknowledge interrupt on exit" is set. For the latter
+      * is a minimal requirement, only check the former, which is optional.
+      */
+-    if ( !(_vmx_secondary_exec_control & SECONDARY_EXEC_VIRTUAL_INTR_DELIVERY) )
+-        _vmx_pin_based_exec_control &= ~PIN_BASED_POSTED_INTERRUPT;
++    if ( !(caps.secondary_exec_control & SECONDARY_EXEC_VIRTUAL_INTR_DELIVERY) )
++        caps.pin_based_exec_control &= ~PIN_BASED_POSTED_INTERRUPT;
+ 
+     if ( iommu_intpost &&
+-         !(_vmx_pin_based_exec_control & PIN_BASED_POSTED_INTERRUPT) )
++         !(caps.pin_based_exec_control & PIN_BASED_POSTED_INTERRUPT) )
+     {
+         printk("Intel VT-d Posted Interrupt is disabled for CPU-side Posted "
+                "Interrupt is not enabled\n");
+         iommu_intpost = 0;
+     }
+ 
+     /* The IA32_VMX_VMFUNC MSR exists only when VMFUNC is available */
+-    if ( _vmx_secondary_exec_control & SECONDARY_EXEC_ENABLE_VM_FUNCTIONS )
++    if ( caps.secondary_exec_control & SECONDARY_EXEC_ENABLE_VM_FUNCTIONS )
+     {
+-        rdmsrl(MSR_IA32_VMX_VMFUNC, _vmx_vmfunc);
++        rdmsrl(MSR_IA32_VMX_VMFUNC, caps.vmfunc);
+ 
+         /*
+          * VMFUNC leaf 0 (EPTP switching) must be supported.
+          *
+          * Or we just don't use VMFUNC.
+          */
+-        if ( !(_vmx_vmfunc & VMX_VMFUNC_EPTP_SWITCHING) )
+-            _vmx_secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_VM_FUNCTIONS;
++        if ( !(caps.vmfunc & VMX_VMFUNC_EPTP_SWITCHING) )
++            caps.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_VM_FUNCTIONS;
+     }
+ 
+     /* Virtualization exceptions are only enabled if VMFUNC is enabled */
+-    if ( !(_vmx_secondary_exec_control & SECONDARY_EXEC_ENABLE_VM_FUNCTIONS) )
+-        _vmx_secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_VIRT_EXCEPTIONS;
++    if ( !(caps.secondary_exec_control & SECONDARY_EXEC_ENABLE_VM_FUNCTIONS) )
++        caps.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_VIRT_EXCEPTIONS;
+ 
+     min = 0;
+     opt = (VM_ENTRY_LOAD_GUEST_PAT | VM_ENTRY_LOAD_GUEST_EFER |
+            VM_ENTRY_LOAD_BNDCFGS);
+-    _vmx_vmentry_control = adjust_vmx_controls(
++    caps.vmentry_control = adjust_vmx_controls(
+         "VMEntry Control", min, opt, MSR_IA32_VMX_ENTRY_CTLS, &mismatch);
+ 
+     if ( mismatch )
+         return -EINVAL;
+ 
+-    if ( !vmx_pin_based_exec_control )
++    if ( !vmx_caps.pin_based_exec_control )
+     {
+         /* First time through. */
+-        vmcs_revision_id           = vmx_basic_msr_low & VMX_BASIC_REVISION_MASK;
+-        vmx_pin_based_exec_control = _vmx_pin_based_exec_control;
+-        vmx_cpu_based_exec_control = _vmx_cpu_based_exec_control;
+-        vmx_secondary_exec_control = _vmx_secondary_exec_control;
+-        vmx_tertiary_exec_control  = _vmx_tertiary_exec_control;
+-        vmx_ept_vpid_cap           = _vmx_ept_vpid_cap;
+-        vmx_vmexit_control         = _vmx_vmexit_control;
+-        vmx_vmentry_control        = _vmx_vmentry_control;
+-        vmx_basic_msr              = ((u64)vmx_basic_msr_high << 32) |
+-                                     vmx_basic_msr_low;
+-        vmx_vmfunc                 = _vmx_vmfunc;
++        vmx_caps = caps;
++        vmx_caps.basic_msr = ((uint64_t)vmx_basic_msr_high << 32) |
++                             vmx_basic_msr_low;
+ 
+         vmx_display_features();
+ 
+         /* IA-32 SDM Vol 3B: VMCS size is never greater than 4kB. */
+         if ( (vmx_basic_msr_high & (VMX_BASIC_VMCS_SIZE_MASK >> 32)) >
+              PAGE_SIZE )
+         {
+             printk("VMX: CPU%d VMCS size is too big (%Lu bytes)\n",
+                    smp_processor_id(),
+                    vmx_basic_msr_high & (VMX_BASIC_VMCS_SIZE_MASK >> 32));
+             return -EINVAL;
+         }
+     }
+     else
+     {
+         /* Globals are already initialised: re-check them. */
+         mismatch |= cap_check(
+             "VMCS revision ID",
+             vmcs_revision_id, vmx_basic_msr_low & VMX_BASIC_REVISION_MASK);
+         mismatch |= cap_check(
+             "Pin-Based Exec Control",
+-            vmx_pin_based_exec_control, _vmx_pin_based_exec_control);
++            vmx_caps.pin_based_exec_control, caps.pin_based_exec_control);
+         mismatch |= cap_check(
+             "CPU-Based Exec Control",
+-            vmx_cpu_based_exec_control, _vmx_cpu_based_exec_control);
++            vmx_caps.cpu_based_exec_control, caps.cpu_based_exec_control);
+         mismatch |= cap_check(
+             "Secondary Exec Control",
+-            vmx_secondary_exec_control, _vmx_secondary_exec_control);
++            vmx_caps.secondary_exec_control, caps.secondary_exec_control);
+         mismatch |= cap_check(
+             "Tertiary Exec Control",
+-            vmx_tertiary_exec_control, _vmx_tertiary_exec_control);
++            vmx_caps.tertiary_exec_control, caps.tertiary_exec_control);
+         mismatch |= cap_check(
+             "VMExit Control",
+-            vmx_vmexit_control, _vmx_vmexit_control);
++            vmx_caps.vmexit_control, caps.vmexit_control);
+         mismatch |= cap_check(
+             "VMEntry Control",
+-            vmx_vmentry_control, _vmx_vmentry_control);
+-        mismatch |= cap_check(
+-            "EPT and VPID Capability",
+-            vmx_ept_vpid_cap, _vmx_ept_vpid_cap);
++            vmx_caps.vmentry_control, caps.vmentry_control);
++        mismatch |= cap_check("EPT Capability", vmx_caps.ept, caps.ept);
++        mismatch |= cap_check("VPID Capability", vmx_caps.vpid, caps.vpid);
+         mismatch |= cap_check(
+             "VMFUNC Capability",
+-            vmx_vmfunc, _vmx_vmfunc);
++            vmx_caps.vmfunc, caps.vmfunc);
+         if ( cpu_has_vmx_ins_outs_instr_info !=
+              !!(vmx_basic_msr_high & (VMX_BASIC_INS_OUT_INFO >> 32)) )
+         {
+             printk("VMX INS/OUTS Instruction Info: saw %d expected %d\n",
+                    !!(vmx_basic_msr_high & (VMX_BASIC_INS_OUT_INFO >> 32)),
+                    cpu_has_vmx_ins_outs_instr_info);
+             mismatch = 1;
+         }
+         if ( (vmx_basic_msr_high & (VMX_BASIC_VMCS_SIZE_MASK >> 32)) !=
+-             ((vmx_basic_msr & VMX_BASIC_VMCS_SIZE_MASK) >> 32) )
++             ((vmx_caps.basic_msr & VMX_BASIC_VMCS_SIZE_MASK) >> 32) )
+         {
+             printk("VMX: CPU%d unexpected VMCS size %Lu\n",
+                    smp_processor_id(),
+                    vmx_basic_msr_high & (VMX_BASIC_VMCS_SIZE_MASK >> 32));
+             mismatch = 1;
+         }
+         if ( mismatch )
+         {
+             printk("VMX: Capabilities fatally differ between CPU%d and CPU0\n",
+                    smp_processor_id());
+             return -EINVAL;
+         }
+     }
+ 
+     /* IA-32 SDM Vol 3B: 64-bit CPUs always have VMX_BASIC_MSR[48]==0. */
+     if ( vmx_basic_msr_high & (VMX_BASIC_32BIT_ADDRESSES >> 32) )
+     {
+         printk("VMX: CPU%d limits VMX structure pointers to 32 bits\n",
+                smp_processor_id());
+         return -EINVAL;
+     }
+ 
+     /* Require Write-Back (WB) memory type for VMCS accesses. */
+     opt = (vmx_basic_msr_high & (VMX_BASIC_MEMORY_TYPE_MASK >> 32)) /
+           ((VMX_BASIC_MEMORY_TYPE_MASK & -VMX_BASIC_MEMORY_TYPE_MASK) >> 32);
+     if ( opt != X86_MT_WB )
+     {
+         printk("VMX: CPU%d has unexpected VMCS access type %u\n",
+                smp_processor_id(), opt);
+         return -EINVAL;
+     }
+ 
+     return 0;
+ }
+@@ -601,18 +599,18 @@ static int vmx_init_vmcs_config(bool bsp)
+ static paddr_t vmx_alloc_vmcs(void)
+ {
+     struct page_info *pg;
+     struct vmcs_struct *vmcs;
+ 
+     if ( (pg = alloc_domheap_page(NULL, 0)) == NULL )
+     {
+         gdprintk(XENLOG_WARNING, "Failed to allocate VMCS.\n");
+         return 0;
+     }
+ 
+     vmcs = __map_domain_page(pg);
+     clear_page(vmcs);
+-    vmcs->vmcs_revision_id = vmcs_revision_id;
++    vmcs->revision_id = vmcs_revision_id;
+     unmap_domain_page(vmcs);
+ 
+     return page_to_maddr(pg);
+ }
+@@ -719,92 +717,96 @@ void cf_check vmx_cpu_dead(unsigned int cpu)
+ 
+ static int _vmx_cpu_up(bool bsp)
+ {
+-    u32 eax, edx;
++    uint32_t eax;
+     int rc, bios_locked, cpu = smp_processor_id();
+     u64 cr0, vmx_cr0_fixed0, vmx_cr0_fixed1;
+ 
+     BUG_ON(!(read_cr4() & X86_CR4_VMXE));
+ 
+     /* 
+      * Ensure the current processor operating mode meets 
+      * the requred CRO fixed bits in VMX operation. 
+      */
+     cr0 = read_cr0();
+     rdmsrl(MSR_IA32_VMX_CR0_FIXED0, vmx_cr0_fixed0);
+     rdmsrl(MSR_IA32_VMX_CR0_FIXED1, vmx_cr0_fixed1);
+     if ( (~cr0 & vmx_cr0_fixed0) || (cr0 & ~vmx_cr0_fixed1) )
+     {
+         printk("CPU%d: some settings of host CR0 are " 
+                "not allowed in VMX operation.\n", cpu);
+         return -EINVAL;
+     }
+ 
+-    rdmsr(MSR_IA32_FEATURE_CONTROL, eax, edx);
++    eax = rdmsr(MSR_IA32_FEATURE_CONTROL);
+ 
+     bios_locked = !!(eax & IA32_FEATURE_CONTROL_LOCK);
+     if ( bios_locked )
+     {
+         if ( !(eax & (tboot_in_measured_env()
+                       ? IA32_FEATURE_CONTROL_ENABLE_VMXON_INSIDE_SMX
+                       : IA32_FEATURE_CONTROL_ENABLE_VMXON_OUTSIDE_SMX)) )
+         {
+             printk("CPU%d: VMX disabled by BIOS.\n", cpu);
+             return -EINVAL;
+         }
+     }
+     else
+     {
+         eax  = IA32_FEATURE_CONTROL_LOCK;
+         eax |= IA32_FEATURE_CONTROL_ENABLE_VMXON_OUTSIDE_SMX;
+         if ( test_bit(X86_FEATURE_SMX, &boot_cpu_data.x86_capability) )
+             eax |= IA32_FEATURE_CONTROL_ENABLE_VMXON_INSIDE_SMX;
+-        wrmsr(MSR_IA32_FEATURE_CONTROL, eax, 0);
++        wrmsrns(MSR_IA32_FEATURE_CONTROL, eax);
+     }
+ 
+     if ( (rc = vmx_init_vmcs_config(bsp)) != 0 )
+         return rc;
+ 
+     INIT_LIST_HEAD(&this_cpu(active_vmcs_list));
+ 
+     if ( bsp && (rc = vmx_cpu_up_prepare(cpu)) != 0 )
+         return rc;
+ 
+-    switch ( __vmxon(this_cpu(vmxon_region)) )
+-    {
+-    case -2: /* #UD or #GP */
+-        if ( bios_locked &&
+-             test_bit(X86_FEATURE_SMX, &boot_cpu_data.x86_capability) &&
+-             (!(eax & IA32_FEATURE_CONTROL_ENABLE_VMXON_OUTSIDE_SMX) ||
+-              !(eax & IA32_FEATURE_CONTROL_ENABLE_VMXON_INSIDE_SMX)) )
+-        {
+-            printk("CPU%d: VMXON failed: perhaps because of TXT settings "
+-                   "in your BIOS configuration?\n", cpu);
+-            printk(" --> Disable TXT in your BIOS unless using a secure "
+-                   "bootloader.\n");
+-            return -EINVAL;
+-        }
+-        /* fall through */
+-    case -1: /* CF==1 or ZF==1 */
+-        printk("CPU%d: unexpected VMXON failure\n", cpu);
+-        return -EINVAL;
+-    case 0: /* success */
+-        this_cpu(vmxon) = 1;
+-        break;
+-    default:
+-        BUG();
+-    }
++    asm_inline goto (
++        "1: vmxon %[addr]\n\t"
++        "   jbe %l[vmxon_fail]\n\t"
++        _ASM_EXTABLE(1b, %l[vmxon_fault])
++        :
++        : [addr] "m" (this_cpu(vmxon_region))
++        : "memory"
++        : vmxon_fail, vmxon_fault );
++
++    this_cpu(vmxon) = 1;
+ 
+     hvm_asid_init(cpu_has_vmx_vpid ? (1u << VMCS_VPID_WIDTH) : 0);
+ 
+     if ( cpu_has_vmx_ept )
+         ept_sync_all();
+ 
+     if ( cpu_has_vmx_vpid )
+         vpid_sync_all();
+ 
+     vmx_pi_per_cpu_init(cpu);
+ 
+     return 0;
++
++ vmxon_fault:
++    if ( bios_locked &&
++         test_bit(X86_FEATURE_SMX, &boot_cpu_data.x86_capability) &&
++         (!(eax & IA32_FEATURE_CONTROL_ENABLE_VMXON_OUTSIDE_SMX) ||
++          !(eax & IA32_FEATURE_CONTROL_ENABLE_VMXON_INSIDE_SMX)) )
++    {
++        printk(XENLOG_ERR
++               "CPU%d: VMXON failed: perhaps because of TXT settings in your BIOS configuration?\n",
++               cpu);
++        printk(XENLOG_ERR
++               " --> Disable TXT in your BIOS unless using a secure bootloader.\n");
++        return -EINVAL;
++    }
++
++ vmxon_fail:
++    printk(XENLOG_ERR "CPU%d: unexpected VMXON failure\n", cpu);
++    return -EINVAL;
+ }
+ 
+ int cf_check vmx_cpu_up(void)
+@@ -815,20 +817,20 @@ int cf_check vmx_cpu_up(void)
+ void cf_check vmx_cpu_down(void)
+ {
+     struct list_head *active_vmcs_list = &this_cpu(active_vmcs_list);
+     unsigned long flags;
+ 
+     if ( !this_cpu(vmxon) )
+         return;
+ 
+     local_irq_save(flags);
+ 
+     while ( !list_empty(active_vmcs_list) )
+         __vmx_clear_vmcs(list_entry(active_vmcs_list->next,
+                                     struct vcpu, arch.hvm.vmx.active_list));
+ 
+     BUG_ON(!(read_cr4() & X86_CR4_VMXE));
+     this_cpu(vmxon) = 0;
+-    __vmxoff();
++    asm volatile ( "vmxoff" ::: "memory" );
+ 
+     local_irq_restore(flags);
+ }
+@@ -910,20 +912,20 @@ void vmx_vmcs_exit(struct vcpu *v)
+ static void vmx_set_host_env(struct vcpu *v)
+ {
+     unsigned int cpu = smp_processor_id();
+ 
+     __vmwrite(HOST_GDTR_BASE,
+               (unsigned long)(this_cpu(gdt) - FIRST_RESERVED_GDT_ENTRY));
+-    __vmwrite(HOST_IDTR_BASE, (unsigned long)idt_tables[cpu]);
++    __vmwrite(HOST_IDTR_BASE, (unsigned long)per_cpu(idt, cpu));
+ 
+     __vmwrite(HOST_TR_BASE, (unsigned long)&per_cpu(tss_page, cpu).tss);
+ 
+     __vmwrite(HOST_SYSENTER_ESP, get_stack_bottom());
+ 
+     /*
+      * Skip end of cpu_user_regs when entering the hypervisor because the
+      * CPU does not save context onto the stack. SS,RSP,CS,RIP,RFLAGS,etc
+      * all get saved into the VMCS instead.
+      */
+     __vmwrite(HOST_RSP,
+               (unsigned long)&get_cpu_info()->guest_cpu_user_regs.error_code);
+ }
+@@ -1105,298 +1107,294 @@ void nocall vmx_asm_vmexit_handler(void);
+ static int construct_vmcs(struct vcpu *v)
+ {
+     struct domain *d = v->domain;
+-    u32 vmexit_ctl = vmx_vmexit_control;
+-    u32 vmentry_ctl = vmx_vmentry_control;
++    uint32_t vmexit_ctl = vmx_caps.vmexit_control;
++    u32 vmentry_ctl = vmx_caps.vmentry_control;
+     int rc = 0;
+ 
+     vmx_vmcs_enter(v);
+ 
+     /* VMCS controls. */
+-    __vmwrite(PIN_BASED_VM_EXEC_CONTROL, vmx_pin_based_exec_control);
++    __vmwrite(PIN_BASED_VM_EXEC_CONTROL, vmx_caps.pin_based_exec_control);
+ 
+-    v->arch.hvm.vmx.exec_control = vmx_cpu_based_exec_control;
++    v->arch.hvm.vmx.exec_control = vmx_caps.cpu_based_exec_control;
+     if ( d->arch.vtsc && !cpu_has_vmx_tsc_scaling )
+         v->arch.hvm.vmx.exec_control |= CPU_BASED_RDTSC_EXITING;
+ 
+-    v->arch.hvm.vmx.secondary_exec_control = vmx_secondary_exec_control;
+-    v->arch.hvm.vmx.tertiary_exec_control  = vmx_tertiary_exec_control;
++    v->arch.hvm.vmx.secondary_exec_control = vmx_caps.secondary_exec_control;
++    v->arch.hvm.vmx.tertiary_exec_control  = vmx_caps.tertiary_exec_control;
+ 
+     /*
+      * Disable features which we don't want active by default:
+      *  - Descriptor table exiting only if wanted by introspection
+      *  - x2APIC - default is xAPIC mode
+      *  - VPID settings chosen at VMEntry time
+      *  - VMCS Shadowing only when in nested VMX mode
+      *  - PML only when logdirty is active
+      *  - VMFUNC/#VE only if wanted by altp2m
+      */
+     v->arch.hvm.vmx.secondary_exec_control &=
+         ~(SECONDARY_EXEC_DESCRIPTOR_TABLE_EXITING |
+           SECONDARY_EXEC_VIRTUALIZE_X2APIC_MODE |
+           SECONDARY_EXEC_ENABLE_VPID |
+           SECONDARY_EXEC_ENABLE_VMCS_SHADOWING |
+           SECONDARY_EXEC_ENABLE_PML |
+           SECONDARY_EXEC_ENABLE_VM_FUNCTIONS |
+           SECONDARY_EXEC_ENABLE_VIRT_EXCEPTIONS);
+ 
+     if ( paging_mode_hap(d) )
+     {
+         v->arch.hvm.vmx.exec_control &= ~(CPU_BASED_INVLPG_EXITING |
+                                           CPU_BASED_CR3_LOAD_EXITING |
+                                           CPU_BASED_CR3_STORE_EXITING);
+     }
+     else
+     {
+         v->arch.hvm.vmx.secondary_exec_control &=
+             ~(SECONDARY_EXEC_ENABLE_EPT |
+               SECONDARY_EXEC_UNRESTRICTED_GUEST |
+               SECONDARY_EXEC_ENABLE_INVPCID);
+         v->arch.hvm.vmx.tertiary_exec_control &=
+             ~(TERTIARY_EXEC_EPT_PAGING_WRITE);
+         vmexit_ctl &= ~(VM_EXIT_SAVE_GUEST_PAT |
+                         VM_EXIT_LOAD_HOST_PAT);
+         vmentry_ctl &= ~VM_ENTRY_LOAD_GUEST_PAT;
+     }
+ 
+     /* Do not enable Monitor Trap Flag unless start single step debug */
+     v->arch.hvm.vmx.exec_control &= ~CPU_BASED_MONITOR_TRAP_FLAG;
+ 
+     vmx_update_cpu_exec_control(v);
+ 
+     __vmwrite(VM_EXIT_CONTROLS, vmexit_ctl);
+     __vmwrite(VM_ENTRY_CONTROLS, vmentry_ctl);
+ 
+     if ( cpu_has_vmx_ple )
+     {
+         __vmwrite(PLE_GAP, ple_gap);
+         __vmwrite(PLE_WINDOW, ple_window);
+     }
+ 
+     if ( cpu_has_vmx_secondary_exec_control )
+         __vmwrite(SECONDARY_VM_EXEC_CONTROL,
+                   v->arch.hvm.vmx.secondary_exec_control);
+ 
+     if ( cpu_has_vmx_tertiary_exec_control )
+         __vmwrite(TERTIARY_VM_EXEC_CONTROL,
+                   v->arch.hvm.vmx.tertiary_exec_control);
+ 
+     /* MSR access bitmap. */
+     if ( cpu_has_vmx_msr_bitmap )
+     {
+         struct vmx_msr_bitmap *msr_bitmap = alloc_xenheap_page();
+ 
+         if ( msr_bitmap == NULL )
+         {
+             rc = -ENOMEM;
+             goto out;
+         }
+ 
+         memset(msr_bitmap, ~0, PAGE_SIZE);
+         v->arch.hvm.vmx.msr_bitmap = msr_bitmap;
+         __vmwrite(MSR_BITMAP, virt_to_maddr(msr_bitmap));
+ 
+         vmx_clear_msr_intercept(v, MSR_FS_BASE, VMX_MSR_RW);
+         vmx_clear_msr_intercept(v, MSR_GS_BASE, VMX_MSR_RW);
+         vmx_clear_msr_intercept(v, MSR_SHADOW_GS_BASE, VMX_MSR_RW);
+         vmx_clear_msr_intercept(v, MSR_IA32_SYSENTER_CS, VMX_MSR_RW);
+         vmx_clear_msr_intercept(v, MSR_IA32_SYSENTER_ESP, VMX_MSR_RW);
+         vmx_clear_msr_intercept(v, MSR_IA32_SYSENTER_EIP, VMX_MSR_RW);
+         if ( paging_mode_hap(d) && (!is_iommu_enabled(d) || iommu_snoop) )
+             vmx_clear_msr_intercept(v, MSR_IA32_CR_PAT, VMX_MSR_RW);
+         if ( (vmexit_ctl & VM_EXIT_CLEAR_BNDCFGS) &&
+              (vmentry_ctl & VM_ENTRY_LOAD_BNDCFGS) )
+             vmx_clear_msr_intercept(v, MSR_IA32_BNDCFGS, VMX_MSR_RW);
+     }
+ 
+     /* I/O access bitmap. */
+     __vmwrite(IO_BITMAP_A, __pa(d->arch.hvm.io_bitmap));
+     __vmwrite(IO_BITMAP_B, __pa(d->arch.hvm.io_bitmap) + PAGE_SIZE);
+ 
+     if ( cpu_has_vmx_virtual_intr_delivery )
+     {
+         unsigned int i;
+ 
+         /* EOI-exit bitmap */
+-        bitmap_zero(v->arch.hvm.vmx.eoi_exit_bitmap, X86_NR_VECTORS);
++        bitmap_zero(v->arch.hvm.vmx.eoi_exit_bitmap, X86_IDT_VECTORS);
+         for ( i = 0; i < ARRAY_SIZE(v->arch.hvm.vmx.eoi_exit_bitmap); ++i )
+             __vmwrite(EOI_EXIT_BITMAP(i), 0);
+ 
+         /* Initialise Guest Interrupt Status (RVI and SVI) to 0 */
+         __vmwrite(GUEST_INTR_STATUS, 0);
+     }
+ 
+     if ( cpu_has_vmx_posted_intr_processing )
+     {
+         if ( iommu_intpost )
+             pi_desc_init(v);
+ 
+         __vmwrite(PI_DESC_ADDR, virt_to_maddr(&v->arch.hvm.vmx.pi_desc));
+         __vmwrite(POSTED_INTR_NOTIFICATION_VECTOR, posted_intr_vector);
+     }
+ 
+     /* Host data selectors. */
+     __vmwrite(HOST_SS_SELECTOR, __HYPERVISOR_DS);
+     __vmwrite(HOST_DS_SELECTOR, __HYPERVISOR_DS);
+     __vmwrite(HOST_ES_SELECTOR, __HYPERVISOR_DS);
+     __vmwrite(HOST_FS_SELECTOR, 0);
+     __vmwrite(HOST_GS_SELECTOR, 0);
+     __vmwrite(HOST_FS_BASE, 0);
+     __vmwrite(HOST_GS_BASE, 0);
+     __vmwrite(HOST_TR_SELECTOR, TSS_SELECTOR);
+ 
+     /* Host control registers. */
+-    v->arch.hvm.vmx.host_cr0 = read_cr0() & ~X86_CR0_TS;
+-    if ( !v->arch.fully_eager_fpu )
+-        v->arch.hvm.vmx.host_cr0 |= X86_CR0_TS;
+-    __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
++    __vmwrite(HOST_CR0, read_cr0());
+     __vmwrite(HOST_CR4, mmu_cr4_features);
+     if ( cpu_has_vmx_efer )
+         __vmwrite(HOST_EFER, read_efer());
+ 
+     /* Host CS:RIP. */
+     __vmwrite(HOST_CS_SELECTOR, __HYPERVISOR_CS);
+     __vmwrite(HOST_RIP, (unsigned long)vmx_asm_vmexit_handler);
+ 
+     /* Host SYSENTER CS:RIP. */
+     __vmwrite(HOST_SYSENTER_CS, IS_ENABLED(CONFIG_PV) ? __HYPERVISOR_CS : 0);
+     __vmwrite(HOST_SYSENTER_EIP,
+               IS_ENABLED(CONFIG_PV) ? (unsigned long)sysenter_entry : 0);
+ 
+     /* MSR intercepts. */
+     __vmwrite(VM_EXIT_MSR_LOAD_COUNT, 0);
+     __vmwrite(VM_EXIT_MSR_STORE_COUNT, 0);
+     __vmwrite(VM_ENTRY_MSR_LOAD_COUNT, 0);
+ 
+     __vmwrite(VM_ENTRY_INTR_INFO, 0);
+ 
+     __vmwrite(CR0_GUEST_HOST_MASK, ~0UL);
+     __vmwrite(CR4_GUEST_HOST_MASK, ~0UL);
+     v->arch.hvm.vmx.cr4_host_mask = ~0UL;
+ 
+     __vmwrite(PAGE_FAULT_ERROR_CODE_MASK, 0);
+     __vmwrite(PAGE_FAULT_ERROR_CODE_MATCH, 0);
+ 
+     __vmwrite(CR3_TARGET_COUNT, 0);
+ 
+     __vmwrite(GUEST_ACTIVITY_STATE, 0);
+ 
+     /* Guest segment bases. */
+     __vmwrite(GUEST_ES_BASE, 0);
+     __vmwrite(GUEST_SS_BASE, 0);
+     __vmwrite(GUEST_DS_BASE, 0);
+     __vmwrite(GUEST_FS_BASE, 0);
+     __vmwrite(GUEST_GS_BASE, 0);
+     __vmwrite(GUEST_CS_BASE, 0);
+ 
+     /* Guest segment limits. */
+     __vmwrite(GUEST_ES_LIMIT, ~0u);
+     __vmwrite(GUEST_SS_LIMIT, ~0u);
+     __vmwrite(GUEST_DS_LIMIT, ~0u);
+     __vmwrite(GUEST_FS_LIMIT, ~0u);
+     __vmwrite(GUEST_GS_LIMIT, ~0u);
+     __vmwrite(GUEST_CS_LIMIT, ~0u);
+ 
+     /* Guest segment AR bytes. */
+     __vmwrite(GUEST_ES_AR_BYTES, 0xc093); /* read/write, accessed */
+     __vmwrite(GUEST_SS_AR_BYTES, 0xc093);
+     __vmwrite(GUEST_DS_AR_BYTES, 0xc093);
+     __vmwrite(GUEST_FS_AR_BYTES, 0xc093);
+     __vmwrite(GUEST_GS_AR_BYTES, 0xc093);
+     __vmwrite(GUEST_CS_AR_BYTES, 0xc09b); /* exec/read, accessed */
+ 
+     /* Guest IDT. */
+     __vmwrite(GUEST_IDTR_BASE, 0);
+     __vmwrite(GUEST_IDTR_LIMIT, 0);
+ 
+     /* Guest GDT. */
+     __vmwrite(GUEST_GDTR_BASE, 0);
+     __vmwrite(GUEST_GDTR_LIMIT, 0);
+ 
+     /* Guest LDT. */
+     __vmwrite(GUEST_LDTR_AR_BYTES, 0x0082); /* LDT */
+     __vmwrite(GUEST_LDTR_SELECTOR, 0);
+     __vmwrite(GUEST_LDTR_BASE, 0);
+     __vmwrite(GUEST_LDTR_LIMIT, 0);
+ 
+     /* Guest TSS. */
+     __vmwrite(GUEST_TR_AR_BYTES, 0x008b); /* 32-bit TSS (busy) */
+     __vmwrite(GUEST_TR_BASE, 0);
+     __vmwrite(GUEST_TR_LIMIT, 0xff);
+ 
+     __vmwrite(GUEST_INTERRUPTIBILITY_INFO, 0);
+     __vmwrite(GUEST_DR7, 0);
+     __vmwrite(VMCS_LINK_POINTER, ~0UL);
+ 
+     v->arch.hvm.vmx.exception_bitmap = HVM_TRAP_MASK
+-              | (paging_mode_hap(d) ? 0 : (1U << X86_EXC_PF))
+-              | (v->arch.fully_eager_fpu ? 0 : (1U << X86_EXC_NM));
++              | (paging_mode_hap(d) ? 0 : (1U << X86_EXC_PF));
+ 
+     if ( cpu_has_vmx_notify_vm_exiting )
+         __vmwrite(NOTIFY_WINDOW, vm_notify_window);
+ 
+     vmx_update_exception_bitmap(v);
+ 
+     v->arch.hvm.guest_cr[0] = X86_CR0_PE | X86_CR0_ET;
+     hvm_update_guest_cr(v, 0);
+ 
+     v->arch.hvm.guest_cr[4] = 0;
+     hvm_update_guest_cr(v, 4);
+ 
+     if ( cpu_has_vmx_tpr_shadow )
+     {
+         __vmwrite(VIRTUAL_APIC_PAGE_ADDR,
+                   page_to_maddr(vcpu_vlapic(v)->regs_page));
+         __vmwrite(TPR_THRESHOLD, 0);
+     }
+ 
+     if ( paging_mode_hap(d) )
+     {
+         struct p2m_domain *p2m = p2m_get_hostp2m(d);
+         struct ept_data *ept = &p2m->ept;
+ 
+         ept->mfn = pagetable_get_pfn(p2m_get_pagetable(p2m));
+         __vmwrite(EPT_POINTER, ept->eptp);
+ 
+         __vmwrite(HOST_PAT, XEN_MSR_PAT);
+         __vmwrite(GUEST_PAT, MSR_IA32_CR_PAT_RESET);
+     }
+     if ( cpu_has_vmx_mpx )
+         __vmwrite(GUEST_BNDCFGS, 0);
+     if ( cpu_has_vmx_xsaves )
+         __vmwrite(XSS_EXIT_BITMAP, 0);
+ 
+     if ( cpu_has_vmx_tsc_scaling )
+         __vmwrite(TSC_MULTIPLIER, d->arch.hvm.tsc_scaling_ratio);
+ 
+     if ( cpu_has_vmx_virt_spec_ctrl )
+     {
+         __vmwrite(SPEC_CTRL_MASK, 0);
+         __vmwrite(SPEC_CTRL_SHADOW, 0);
+     }
+ 
+     /* will update HOST & GUEST_CR3 as reqd */
+     paging_update_paging_modes(v);
+ 
+     vmx_vlapic_msr_changed(v);
+ 
+     if ( opt_l1d_flush && paging_mode_hap(d) )
+         rc = vmx_add_msr(v, MSR_FLUSH_CMD, FLUSH_CMD_L1D,
+                          VMX_MSR_GUEST_LOADONLY);
+ 
+     if ( !rc && (d->arch.scf & SCF_entry_ibpb) )
+         rc = vmx_add_msr(v, MSR_PRED_CMD, PRED_CMD_IBPB,
+                          VMX_MSR_HOST);
+ 
+  out:
+     vmx_vmcs_exit(v);
+ 
+     return rc;
+ }
+ 
+ /*
+  * Search an MSR list looking for an MSR entry, or the slot in which it should
+  * live (to keep the data sorted) if an entry is not found.
+  *
+  * The return pointer is guaranteed to be bounded by start and end.  However,
+  * it may point at end, and may be invalid for the caller to dereference.
+  */
+@@ -1421,40 +1419,41 @@ static struct vmx_msr_entry *locate_msr_entry(
+ struct vmx_msr_entry *vmx_find_msr(const struct vcpu *v, uint32_t msr,
+                                    enum vmx_msr_list_type type)
+ {
+     const struct vmx_vcpu *vmx = &v->arch.hvm.vmx;
+     struct vmx_msr_entry *start = NULL, *ent, *end;
+     unsigned int substart = 0, subend = vmx->msr_save_count;
+     unsigned int total = vmx->msr_load_count;
+ 
+     ASSERT(v == current || !vcpu_runnable(v));
+ 
+     switch ( type )
+     {
+     case VMX_MSR_HOST:
+         start    = vmx->host_msr_area;
+         subend   = vmx->host_msr_count;
+         total    = subend;
+         break;
+ 
+     case VMX_MSR_GUEST:
+         start    = vmx->msr_area;
+         break;
+ 
+     case VMX_MSR_GUEST_LOADONLY:
+         start    = vmx->msr_area;
+         substart = subend;
+         subend   = total;
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
++        break;
+     }
+ 
+     if ( !start )
+         return NULL;
+ 
+     end = start + total;
+     ent = locate_msr_entry(start + substart, start + subend, msr);
+ 
+     return ((ent < end) && (ent->index == msr)) ? ent : NULL;
+ }
+@@ -1574,63 +1573,64 @@ int vmx_add_msr(struct vcpu *v, uint32_t msr, uint64_t val,
+ int vmx_del_msr(struct vcpu *v, uint32_t msr, enum vmx_msr_list_type type)
+ {
+     struct vmx_vcpu *vmx = &v->arch.hvm.vmx;
+     struct vmx_msr_entry *start = NULL, *ent, *end;
+     unsigned int substart = 0, subend = vmx->msr_save_count;
+     unsigned int total = vmx->msr_load_count;
+ 
+     ASSERT(v == current || !vcpu_runnable(v));
+ 
+     switch ( type )
+     {
+     case VMX_MSR_HOST:
+         start    = vmx->host_msr_area;
+         subend   = vmx->host_msr_count;
+         total    = subend;
+         break;
+ 
+     case VMX_MSR_GUEST:
+         start    = vmx->msr_area;
+         break;
+ 
+     case VMX_MSR_GUEST_LOADONLY:
+         start    = vmx->msr_area;
+         substart = subend;
+         subend   = total;
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
++        return -EINVAL;
+     }
+ 
+     if ( !start )
+         return -ESRCH;
+ 
+     end = start + total;
+     ent = locate_msr_entry(start + substart, start + subend, msr);
+ 
+     if ( (ent == end) || (ent->index != msr) )
+         return -ESRCH;
+ 
+     memmove(ent, ent + 1, sizeof(*ent) * (end - ent - 1));
+ 
+     vmx_vmcs_enter(v);
+ 
+     switch ( type )
+     {
+     case VMX_MSR_HOST:
+         __vmwrite(VM_EXIT_MSR_LOAD_COUNT, --vmx->host_msr_count);
+         break;
+ 
+     case VMX_MSR_GUEST:
+         __vmwrite(VM_EXIT_MSR_STORE_COUNT, --vmx->msr_save_count);
+ 
+         /* Fallthrough */
+     case VMX_MSR_GUEST_LOADONLY:
+         __vmwrite(VM_ENTRY_MSR_LOAD_COUNT, --vmx->msr_load_count);
+         break;
+     }
+ 
+     vmx_vmcs_exit(v);
+ 
+     return 0;
+ }
+@@ -1866,62 +1866,62 @@ static void vmx_update_debug_state(struct vcpu *v)
+ void cf_check vmx_do_resume(void)
+ {
+     struct vcpu *v = current;
+     bool debug_state;
+     unsigned long host_cr4;
+ 
+     if ( v->arch.hvm.vmx.active_cpu == smp_processor_id() )
+         vmx_vmcs_reload(v);
+     else
+     {
+         /*
+          * For pass-through domain, guest PCI-E device driver may leverage the
+          * "Non-Snoop" I/O, and explicitly WBINVD or CLFLUSH to a RAM space.
+          * Since migration may occur before WBINVD or CLFLUSH, we need to
+          * maintain data consistency either by:
+          *  1: flushing cache (wbinvd) when the guest is scheduled out if
+          *     there is no wbinvd exit, or
+          *  2: execute wbinvd on all dirty pCPUs when guest wbinvd exits.
+          * If VT-d engine can force snooping, we don't need to do these.
+          */
+         if ( has_arch_pdevs(v->domain) && !iommu_snoop
+                 && !cpu_has_wbinvd_exiting )
+         {
+             int cpu = v->arch.hvm.vmx.active_cpu;
+             if ( cpu != -1 )
+-                flush_mask(cpumask_of(cpu), FLUSH_CACHE);
++                flush_mask(cpumask_of(cpu), FLUSH_CACHE_EVICT);
+         }
+ 
+         vmx_clear_vmcs(v);
+         vmx_load_vmcs(v);
+         hvm_migrate_timers(v);
+         hvm_migrate_pirqs(v);
+         vmx_set_host_env(v);
+         /*
+          * Both n1 VMCS and n2 VMCS need to update the host environment after 
+          * VCPU migration. The environment of current VMCS is updated in place,
+          * but the action of another VMCS is deferred till it is switched in.
+          */
+         v->arch.hvm.vmx.hostenv_migrated = 1;
+ 
+         hvm_asid_flush_vcpu(v);
+     }
+ 
+     debug_state = v->domain->debugger_attached
+                   || v->domain->arch.monitor.software_breakpoint_enabled
+                   || v->domain->arch.monitor.singlestep_enabled;
+ 
+     if ( unlikely(v->arch.hvm.debug_state_latch != debug_state) )
+     {
+         v->arch.hvm.debug_state_latch = debug_state;
+         vmx_update_debug_state(v);
+     }
+ 
+     hvm_do_resume(v);
+ 
+     /* Sync host CR4 in case its value has changed. */
+     __vmread(HOST_CR4, &host_cr4);
+     if ( host_cr4 != read_cr4() )
+         __vmwrite(HOST_CR4, read_cr4());
+ 
+     reset_stack_and_jump(vmx_asm_do_vmentry);
+ }
+@@ -1966,156 +1966,156 @@ static void vmx_dump_sel2(const char *name, uint32_t lim)
+ void vmcs_dump_vcpu(struct vcpu *v)
+ {
+     struct cpu_user_regs *regs = &v->arch.user_regs;
+     uint32_t vmentry_ctl, vmexit_ctl;
+     unsigned long cr4;
+     uint64_t efer;
+     unsigned int i, n;
+ 
+     if ( v == current )
+         regs = guest_cpu_user_regs();
+ 
+     vmx_vmcs_enter(v);
+ 
+     vmentry_ctl = vmr32(VM_ENTRY_CONTROLS),
+     vmexit_ctl = vmr32(VM_EXIT_CONTROLS);
+     cr4 = vmr(GUEST_CR4);
+ 
+     /*
+      * The guests EFER setting comes from the GUEST_EFER VMCS field whenever
+      * available, or the guest load-only MSR list on Gen1 hardware, the entry
+      * for which may be elided for performance reasons if identical to Xen's
+      * setting.
+      */
+     if ( cpu_has_vmx_efer )
+         efer = vmr(GUEST_EFER);
+     else if ( vmx_read_guest_loadonly_msr(v, MSR_EFER, &efer) )
+         efer = read_efer();
+ 
+     printk("*** Guest State ***\n");
+     printk("CR0: actual=0x%016lx, shadow=0x%016lx, gh_mask=%016lx\n",
+            vmr(GUEST_CR0), vmr(CR0_READ_SHADOW), vmr(CR0_GUEST_HOST_MASK));
+     printk("CR4: actual=0x%016lx, shadow=0x%016lx, gh_mask=%016lx\n",
+            cr4, vmr(CR4_READ_SHADOW), vmr(CR4_GUEST_HOST_MASK));
+     printk("CR3 = 0x%016lx\n", vmr(GUEST_CR3));
+     if ( (v->arch.hvm.vmx.secondary_exec_control &
+           SECONDARY_EXEC_ENABLE_EPT) &&
+          (cr4 & X86_CR4_PAE) && !(vmentry_ctl & VM_ENTRY_IA32E_MODE) )
+     {
+         printk("PDPTE0 = 0x%016lx  PDPTE1 = 0x%016lx\n",
+                vmr(GUEST_PDPTE(0)), vmr(GUEST_PDPTE(1)));
+         printk("PDPTE2 = 0x%016lx  PDPTE3 = 0x%016lx\n",
+                vmr(GUEST_PDPTE(2)), vmr(GUEST_PDPTE(3)));
+     }
+     printk("RSP = 0x%016lx (0x%016lx)  RIP = 0x%016lx (0x%016lx)\n",
+            vmr(GUEST_RSP), regs->rsp,
+            vmr(GUEST_RIP), regs->rip);
+     printk("RFLAGS=0x%08lx (0x%08lx)  DR7 = 0x%016lx\n",
+            vmr(GUEST_RFLAGS), regs->rflags,
+            vmr(GUEST_DR7));
+     printk("Sysenter RSP=%016lx CS:RIP=%04x:%016lx\n",
+            vmr(GUEST_SYSENTER_ESP),
+            vmr32(GUEST_SYSENTER_CS), vmr(GUEST_SYSENTER_EIP));
+     printk("       sel  attr  limit   base\n");
+     vmx_dump_sel("  CS", GUEST_CS_SELECTOR);
+     vmx_dump_sel("  DS", GUEST_DS_SELECTOR);
+     vmx_dump_sel("  SS", GUEST_SS_SELECTOR);
+     vmx_dump_sel("  ES", GUEST_ES_SELECTOR);
+     vmx_dump_sel("  FS", GUEST_FS_SELECTOR);
+     vmx_dump_sel("  GS", GUEST_GS_SELECTOR);
+     vmx_dump_sel2("GDTR", GUEST_GDTR_LIMIT);
+     vmx_dump_sel("LDTR", GUEST_LDTR_SELECTOR);
+     vmx_dump_sel2("IDTR", GUEST_IDTR_LIMIT);
+     vmx_dump_sel("  TR", GUEST_TR_SELECTOR);
+     printk("EFER(%s) = 0x%016lx  PAT = 0x%016lx\n",
+            cpu_has_vmx_efer ? "VMCS" : "MSR LL", efer, vmr(GUEST_PAT));
+     printk("PreemptionTimer = 0x%08x  SM Base = 0x%08x\n",
+            vmr32(GUEST_PREEMPTION_TIMER), vmr32(GUEST_SMBASE));
+     printk("DebugCtl = 0x%016lx  DebugExceptions = 0x%016lx\n",
+            vmr(GUEST_IA32_DEBUGCTL), vmr(GUEST_PENDING_DBG_EXCEPTIONS));
+     if ( vmentry_ctl & (VM_ENTRY_LOAD_PERF_GLOBAL_CTRL | VM_ENTRY_LOAD_BNDCFGS) )
+         printk("PerfGlobCtl = 0x%016lx  BndCfgS = 0x%016lx\n",
+                vmr(GUEST_PERF_GLOBAL_CTRL), vmr(GUEST_BNDCFGS));
+     printk("Interruptibility = %08x  ActivityState = %08x\n",
+            vmr32(GUEST_INTERRUPTIBILITY_INFO), vmr32(GUEST_ACTIVITY_STATE));
+     if ( v->arch.hvm.vmx.secondary_exec_control &
+          SECONDARY_EXEC_VIRTUAL_INTR_DELIVERY )
+         printk("InterruptStatus = %04x\n", vmr16(GUEST_INTR_STATUS));
+     if ( cpu_has_vmx_virt_spec_ctrl )
+         printk("SPEC_CTRL mask = 0x%016lx  shadow = 0x%016lx\n",
+                vmr(SPEC_CTRL_MASK), vmr(SPEC_CTRL_SHADOW));
+ 
+     printk("*** Host State ***\n");
+     printk("RIP = 0x%016lx (%ps)  RSP = 0x%016lx\n",
+            vmr(HOST_RIP), (void *)vmr(HOST_RIP), vmr(HOST_RSP));
+     printk("CS=%04x SS=%04x DS=%04x ES=%04x FS=%04x GS=%04x TR=%04x\n",
+            vmr16(HOST_CS_SELECTOR), vmr16(HOST_SS_SELECTOR),
+            vmr16(HOST_DS_SELECTOR), vmr16(HOST_ES_SELECTOR),
+            vmr16(HOST_FS_SELECTOR), vmr16(HOST_GS_SELECTOR),
+            vmr16(HOST_TR_SELECTOR));
+     printk("FSBase=%016lx GSBase=%016lx TRBase=%016lx\n",
+            vmr(HOST_FS_BASE), vmr(HOST_GS_BASE), vmr(HOST_TR_BASE));
+     printk("GDTBase=%016lx IDTBase=%016lx\n",
+            vmr(HOST_GDTR_BASE), vmr(HOST_IDTR_BASE));
+     printk("CR0=%016lx CR3=%016lx CR4=%016lx\n",
+            vmr(HOST_CR0), vmr(HOST_CR3), vmr(HOST_CR4));
+     printk("Sysenter RSP=%016lx CS:RIP=%04x:%016lx\n",
+            vmr(HOST_SYSENTER_ESP),
+            vmr32(HOST_SYSENTER_CS), vmr(HOST_SYSENTER_EIP));
+     if ( vmexit_ctl & (VM_EXIT_LOAD_HOST_PAT | VM_EXIT_LOAD_HOST_EFER) )
+         printk("EFER = 0x%016lx  PAT = 0x%016lx\n", vmr(HOST_EFER), vmr(HOST_PAT));
+     if ( vmexit_ctl & VM_EXIT_LOAD_PERF_GLOBAL_CTRL )
+         printk("PerfGlobCtl = 0x%016lx\n",
+                vmr(HOST_PERF_GLOBAL_CTRL));
+ 
+     printk("*** Control State ***\n");
+     printk("PinBased=%08x CPUBased=%08x\n",
+            vmr32(PIN_BASED_VM_EXEC_CONTROL),
+            vmr32(CPU_BASED_VM_EXEC_CONTROL));
+     printk("SecondaryExec=%08x TertiaryExec=%016lx\n",
+            vmr32(SECONDARY_VM_EXEC_CONTROL),
+            vmr(TERTIARY_VM_EXEC_CONTROL));
+     printk("EntryControls=%08x ExitControls=%08x\n", vmentry_ctl, vmexit_ctl);
+     printk("ExceptionBitmap=%08x PFECmask=%08x PFECmatch=%08x\n",
+            vmr32(EXCEPTION_BITMAP),
+            vmr32(PAGE_FAULT_ERROR_CODE_MASK),
+            vmr32(PAGE_FAULT_ERROR_CODE_MATCH));
+     printk("VMEntry: intr_info=%08x errcode=%08x ilen=%08x\n",
+            vmr32(VM_ENTRY_INTR_INFO),
+            vmr32(VM_ENTRY_EXCEPTION_ERROR_CODE),
+            vmr32(VM_ENTRY_INSTRUCTION_LEN));
+     printk("VMExit: intr_info=%08x errcode=%08x ilen=%08x\n",
+            vmr32(VM_EXIT_INTR_INFO),
+            vmr32(VM_EXIT_INTR_ERROR_CODE),
+            vmr32(VM_EXIT_INSTRUCTION_LEN));
+     printk("        reason=%08x qualification=%016lx\n",
+            vmr32(VM_EXIT_REASON), vmr(EXIT_QUALIFICATION));
+     printk("IDTVectoring: info=%08x errcode=%08x\n",
+            vmr32(IDT_VECTORING_INFO), vmr32(IDT_VECTORING_ERROR_CODE));
+     printk("TSC Offset = 0x%016lx  TSC Multiplier = 0x%016lx\n",
+            vmr(TSC_OFFSET), vmr(TSC_MULTIPLIER));
+     if ( (v->arch.hvm.vmx.exec_control & CPU_BASED_TPR_SHADOW) ||
+-         (vmx_pin_based_exec_control & PIN_BASED_POSTED_INTERRUPT) )
++         (vmx_caps.pin_based_exec_control & PIN_BASED_POSTED_INTERRUPT) )
+         printk("TPR Threshold = 0x%02x  PostedIntrVec = 0x%02x\n",
+                vmr32(TPR_THRESHOLD), vmr16(POSTED_INTR_NOTIFICATION_VECTOR));
+     if ( (v->arch.hvm.vmx.secondary_exec_control &
+           SECONDARY_EXEC_ENABLE_EPT) )
+         printk("EPT pointer = 0x%016lx  EPTP index = 0x%04x\n",
+                vmr(EPT_POINTER), vmr16(EPTP_INDEX));
+     n = vmr32(CR3_TARGET_COUNT);
+     for ( i = 0; i + 1 < n; i += 2 )
+         printk("CR3 target%u=%016lx target%u=%016lx\n",
+                i, vmr(CR3_TARGET_VALUE(i)),
+                i + 1, vmr(CR3_TARGET_VALUE(i + 1)));
+     if ( i < n )
+         printk("CR3 target%u=%016lx\n", i, vmr(CR3_TARGET_VALUE(i)));
+     if ( v->arch.hvm.vmx.secondary_exec_control &
+          SECONDARY_EXEC_PAUSE_LOOP_EXITING )
+         printk("PLE Gap=%08x Window=%08x\n",
+                vmr32(PLE_GAP), vmr32(PLE_WINDOW));
+     if ( v->arch.hvm.vmx.secondary_exec_control &
+          (SECONDARY_EXEC_ENABLE_VPID | SECONDARY_EXEC_ENABLE_VM_FUNCTIONS) )
+         printk("Virtual processor ID = 0x%04x VMfunc controls = %016lx\n",
+                vmr16(VIRTUAL_PROCESSOR_ID), vmr(VM_FUNCTION_CONTROL));
+ 
+     vmx_vmcs_exit(v);
+ }
+@@ -2123,30 +2123,32 @@ void vmcs_dump_vcpu(struct vcpu *v)
+ static void cf_check vmcs_dump(unsigned char ch)
+ {
+     struct domain *d;
+     struct vcpu *v;
+-    
++
+     printk("*********** VMCS Areas **************\n");
+ 
+     rcu_read_lock(&domlist_read_lock);
+ 
+     for_each_domain ( d )
+     {
+         if ( !is_hvm_domain(d) )
+             continue;
+         printk("\n>>> Domain %d <<<\n", d->domain_id);
+         for_each_vcpu ( d, v )
+         {
+             if ( !v->is_initialised )
+             {
+                 printk("\tVCPU %u: not initialized\n", v->vcpu_id);
+                 continue;
+             }
+             printk("\tVCPU %d\n", v->vcpu_id);
+             vmcs_dump_vcpu(v);
++
++            process_pending_softirqs();
+         }
+     }
+ 
+     rcu_read_unlock(&domlist_read_lock);
+ 
+     printk("**************************************\n");
+ }
+@@ -2154,34 +2156,26 @@ static void cf_check vmcs_dump(unsigned char ch)
+ int __init vmx_vmcs_init(void)
+ {
+     int ret;
+ 
+     if ( opt_ept_ad < 0 )
+         /* Work around Erratum AVR41 on Avoton processors. */
+         opt_ept_ad = !(boot_cpu_data.x86 == 6 &&
+                        boot_cpu_data.x86_model == 0x4d);
+ 
+     ret = _vmx_cpu_up(true);
+ 
+     if ( !ret )
+         register_keyhandler('v', vmcs_dump, "dump VT-x VMCSs", 1);
+     else
+     {
+         setup_clear_cpu_cap(X86_FEATURE_VMX);
+ 
+         /*
+          * _vmx_vcpu_up() may have made it past feature identification.
+          * Make sure all dependent features are off as well.
+          */
+-        vmx_basic_msr              = 0;
+-        vmx_pin_based_exec_control = 0;
+-        vmx_cpu_based_exec_control = 0;
+-        vmx_secondary_exec_control = 0;
+-        vmx_tertiary_exec_control  = 0;
+-        vmx_vmexit_control         = 0;
+-        vmx_vmentry_control        = 0;
+-        vmx_ept_vpid_cap           = 0;
+-        vmx_vmfunc                 = 0;
++        memset(&vmx_caps, 0, sizeof(vmx_caps));
+     }
+ 
+     return ret;
+ }
+diff --git a/xen/arch/x86/hvm/vmx/vmx.c b/xen/arch/x86/hvm/vmx/vmx.c
+index b4e61e0258..269ca56433 100644
+--- a/xen/arch/x86/hvm/vmx/vmx.c
++++ b/xen/arch/x86/hvm/vmx/vmx.c
+@@ -1,54 +1,59 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * vmx.c: handling VMX architecture-related VM exits
+  * Copyright (c) 2004, Intel Corporation.
+  */
+ 
++#include <xen/domain_page.h>
+ #include <xen/guest_access.h>
++#include <xen/hypercall.h>
+ #include <xen/init.h>
++#include <xen/irq.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+-#include <xen/trace.h>
++#include <xen/perfc.h>
+ #include <xen/sched.h>
+-#include <xen/irq.h>
+ #include <xen/softirq.h>
+-#include <xen/domain_page.h>
+-#include <xen/hypercall.h>
+-#include <xen/perfc.h>
+-#include <asm/current.h>
+-#include <asm/io.h>
+-#include <asm/iocap.h>
+-#include <asm/regs.h>
++#include <xen/trace.h>
++
++#include <asm/altp2m.h>
++#include <asm/apic.h>
+ #include <asm/cpufeature.h>
+-#include <asm/processor.h>
++#include <asm/current.h>
+ #include <asm/debugreg.h>
+-#include <asm/msr.h>
+-#include <asm/p2m.h>
+-#include <asm/mem_sharing.h>
++#include <asm/event.h>
++#include <asm/fsgsbase.h>
++#include <asm/gdbsx.h>
++#include <asm/guest-msr.h>
+ #include <asm/hvm/emulate.h>
+ #include <asm/hvm/hvm.h>
++#include <asm/hvm/monitor.h>
++#include <asm/hvm/nestedhvm.h>
+ #include <asm/hvm/support.h>
+-#include <asm/hvm/vmx/vmx.h>
+-#include <asm/hvm/vmx/vmcs.h>
+-#include <public/sched.h>
+-#include <public/hvm/ioreq.h>
+-#include <asm/hvm/vpic.h>
+ #include <asm/hvm/vlapic.h>
+-#include <asm/x86_emulate.h>
++#include <asm/hvm/vmx/vmcs.h>
++#include <asm/hvm/vmx/vmx.h>
+ #include <asm/hvm/vpt.h>
+-#include <public/hvm/save.h>
+-#include <asm/hvm/monitor.h>
+-#include <asm/xenoprof.h>
+-#include <asm/gdbsx.h>
+-#include <asm/apic.h>
+-#include <asm/hvm/nestedhvm.h>
+-#include <asm/altp2m.h>
+-#include <asm/event.h>
++#include <asm/io.h>
++#include <asm/iocap.h>
+ #include <asm/mce.h>
++#include <asm/mem_sharing.h>
+ #include <asm/monitor.h>
++#include <asm/msr.h>
++#include <asm/p2m.h>
++#include <asm/processor.h>
+ #include <asm/prot-key.h>
++#include <asm/regs.h>
++#include <asm/shadow.h>
+ #include <asm/spec_ctrl.h>
++#include <asm/stubs.h>
++#include <asm/vm_event.h>
++#include <asm/x86_emulate.h>
++
+ #include <public/arch-x86/cpuid.h>
++#include <public/hvm/ioreq.h>
++#include <public/hvm/save.h>
++#include <public/sched.h>
+ 
+ static bool __initdata opt_force_ept;
+ boolean_param("force-ept", opt_force_ept);
+@@ -63,7 +68,6 @@ static void cf_check vmx_update_guest_cr(
+     struct vcpu *v, unsigned int cr, unsigned int flags);
+ static void cf_check vmx_update_guest_efer(struct vcpu *v);
+ static void cf_check vmx_wbinvd_intercept(void);
+-static void cf_check vmx_fpu_dirty_intercept(void);
+ static int cf_check vmx_msr_read_intercept(
+     unsigned int msr, uint64_t *msr_content);
+ static int cf_check vmx_msr_write_intercept(
+@@ -389,38 +393,49 @@ void vmx_pi_hooks_deassign(struct domain *d)
+ /*
+  * This function is used to update the IRTE for posted-interrupt
+  * when guest changes MSI/MSI-X information.
+  */
+ static int cf_check vmx_pi_update_irte(const struct vcpu *v,
+                                        const struct pirq *pirq, uint8_t gvec)
+ {
+     const struct pi_desc *pi_desc = v ? &v->arch.hvm.vmx.pi_desc : NULL;
+     struct irq_desc *desc;
+     struct msi_desc *msi_desc;
+     struct msi_msg msg;
+     int rc;
+ 
+     desc = pirq_spin_lock_irq_desc(pirq, NULL);
+     if ( !desc )
+         return -EINVAL;
+ 
+     msi_desc = desc->msi_desc;
+     if ( !msi_desc )
+     {
+         rc = -ENODEV;
+         goto unlock_out;
+     }
+     msi_desc->pi_desc = pi_desc;
+     msi_desc->gvec = gvec;
+     msg = msi_desc->msg;
+ 
+     spin_unlock_irq(&desc->lock);
+ 
+     ASSERT_PDEV_LIST_IS_READ_LOCKED(msi_desc->dev->domain);
+ 
+-    return iommu_update_ire_from_msi(msi_desc, &msg);
++    rc = iommu_update_ire_from_msi(msi_desc, &msg);
++    if ( rc > 0 )
++    {
++        /*
++         * Callers of vmx_pi_update_irte() won't propagate the updated MSI
++         * fields to the hardware, must assert there are no changes.
++         */
++        ASSERT_UNREACHABLE();
++        rc = -EILSEQ;
++    }
++
++    return rc;
+ 
+  unlock_out:
+     spin_unlock_irq(&desc->lock);
+ 
+     return rc;
+ }
+@@ -487,76 +502,72 @@ static const struct lbr_info *__ro_after_init model_specific_lbr;
+ static const struct lbr_info *__init get_model_specific_lbr(void)
+ {
+     switch ( boot_cpu_data.x86 )
+     {
+     case 6:
+         switch ( boot_cpu_data.x86_model )
+         {
+         /* Core2 Duo */
+         case 0x0f:
+         /* Enhanced Core */
+         case 0x17:
+         /* Xeon 7400 */
+         case 0x1d:
+             return c2_lbr;
+         /* Nehalem */
+         case 0x1a: case 0x1e: case 0x1f: case 0x2e:
+         /* Westmere */
+         case 0x25: case 0x2c: case 0x2f:
+         /* Sandy Bridge */
+         case 0x2a: case 0x2d:
+         /* Ivy Bridge */
+         case 0x3a: case 0x3e:
+         /* Haswell */
+         case 0x3c: case 0x3f: case 0x45: case 0x46:
+         /* Broadwell */
+         case 0x3d: case 0x47: case 0x4f: case 0x56:
+             return nh_lbr;
+         /* Skylake */
+         case 0x4e: case 0x5e:
+         /* Xeon Scalable */
+         case 0x55:
+         /* Cannon Lake */
+         case 0x66:
+         /* Goldmont Plus */
+         case 0x7a:
+         /* Ice Lake */
+         case 0x6a: case 0x6c: case 0x7d: case 0x7e:
+         /* Tiger Lake */
+         case 0x8c: case 0x8d:
+         /* Tremont */
+         case 0x86:
+         /* Kaby Lake */
+         case 0x8e: case 0x9e:
+         /* Comet Lake */
+         case 0xa5: case 0xa6:
+             return sk_lbr;
+         /* Atom */
+         case 0x1c: case 0x26: case 0x27: case 0x35: case 0x36:
+             return at_lbr;
+         /* Silvermont */
+         case 0x37: case 0x4a: case 0x4d: case 0x5a: case 0x5d:
+-        /* Xeon Phi Knights Landing */
+-        case 0x57:
+-        /* Xeon Phi Knights Mill */
+-        case 0x85:
+         /* Airmont */
+         case 0x4c:
+             return sm_lbr;
+         /* Goldmont */
+         case 0x5c: case 0x5f:
+             return gm_lbr;
+         }
+         break;
+ 
+     case 15:
+         switch ( boot_cpu_data.x86_model )
+         {
+         /* Pentium4/Xeon with em64t */
+         case 3: case 4: case 6:
+             return p4_lbr;
+         }
+         break;
+     }
+ 
+     return NULL;
+ }
+@@ -564,22 +575,24 @@ static const struct lbr_info *__init get_model_specific_lbr(void)
+ static int cf_check vmx_domain_initialise(struct domain *d)
+ {
+     static const struct arch_csw csw = {
+         .from = vmx_ctxt_switch_from,
+         .to   = vmx_ctxt_switch_to,
+         .tail = vmx_do_resume,
+     };
+     int rc;
+ 
+     d->arch.ctxt_switch = &csw;
+ 
+     /*
+      * Work around CVE-2018-12207?  The hardware domain is already permitted
+      * to reboot the system, so doesn't need mitigating against DoS's.
+      */
+     d->arch.hvm.vmx.exec_sp = is_hardware_domain(d) || opt_ept_exec_sp;
+ 
++    spin_lock_init(&d->arch.hvm.vmx.uc_lock);
++
+     if ( (rc = vmx_alloc_vlapic_mapping(d)) != 0 )
+         return rc;
+ 
+     return 0;
+ }
+@@ -608,16 +621,18 @@ static void cf_check domain_creation_finished(struct domain *d)
+ 
+ static void vmx_init_ipt(struct vcpu *v)
+ {
++#ifdef CONFIG_VMTRACE
+     unsigned int size = v->domain->vmtrace_size;
+ 
+     if ( !size )
+         return;
+ 
+     /* Checked by domain creation logic. */
+     ASSERT(v->vmtrace.pg);
+     ASSERT(size >= PAGE_SIZE && (size & (size - 1)) == 0);
+ 
+     v->arch.msrs->rtit.output_limit = size - 1;
++#endif
+ }
+ 
+ static int cf_check vmx_vcpu_initialise(struct vcpu *v)
+@@ -670,20 +685,19 @@ static int cf_check vmx_vcpu_initialise(struct vcpu *v)
+ static void cf_check vmx_vcpu_destroy(struct vcpu *v)
+ {
+     /*
+      * There are cases that domain still remains in log-dirty mode when it is
+      * about to be destroyed (ex, user types 'xl destroy <dom>'), in which case
+      * we should disable PML manually here. Note that vmx_vcpu_destroy is called
+      * prior to vmx_domain_destroy so we need to disable PML for each vcpu
+      * separately here.
+      */
+     vmx_vcpu_disable_pml(v);
+     vmx_destroy_vmcs(v);
+-    passive_domain_destroy(v);
+ }
+ 
+ /*
+  * To avoid MSR save/restore at every VM exit/entry time, we restore
+  * the x86_64 specific MSRs at domain switch time. Since these MSRs
+  * are not modified once set for para domains, we don't save them,
+  * but simply reset them to values set in percpu_traps_init().
+  */
+@@ -702,20 +716,22 @@ static void vmx_restore_host_msrs(void)
+ static void vmx_save_guest_msrs(struct vcpu *v)
+ {
+     const struct cpu_policy *cp = v->domain->arch.cpu_policy;
+     struct vcpu_msrs *msrs = v->arch.msrs;
+ 
+     /*
+      * We cannot cache SHADOW_GS_BASE while the VCPU runs, as it can
+      * be updated at any time via SWAPGS, which we cannot trap.
+      */
+     v->arch.hvm.vmx.shadow_gs = read_gs_shadow();
+ 
++#ifdef CONFIG_VMTRACE
+     if ( v->arch.hvm.vmx.ipt_active )
+     {
+         rdmsrl(MSR_RTIT_OUTPUT_MASK, msrs->rtit.output_mask);
+         rdmsrl(MSR_RTIT_STATUS, msrs->rtit.status);
+     }
++#endif
+ 
+     if ( cp->feat.pks )
+         msrs->pkrs = rdpkrs_and_cache();
+ }
+@@ -723,23 +739,25 @@ static void vmx_save_guest_msrs(struct vcpu *v)
+ static void vmx_restore_guest_msrs(struct vcpu *v)
+ {
+     const struct cpu_policy *cp = v->domain->arch.cpu_policy;
+     const struct vcpu_msrs *msrs = v->arch.msrs;
+ 
+     write_gs_shadow(v->arch.hvm.vmx.shadow_gs);
+     wrmsrl(MSR_STAR,           v->arch.hvm.vmx.star);
+     wrmsrl(MSR_LSTAR,          v->arch.hvm.vmx.lstar);
+     wrmsrl(MSR_SYSCALL_MASK,   v->arch.hvm.vmx.sfmask);
+ 
+     if ( cpu_has_msr_tsc_aux )
+         wrmsr_tsc_aux(msrs->tsc_aux);
+ 
++#ifdef CONFIG_VMTRACE
+     if ( v->arch.hvm.vmx.ipt_active )
+     {
+         wrmsrl(MSR_RTIT_OUTPUT_BASE, page_to_maddr(v->vmtrace.pg));
+         wrmsrl(MSR_RTIT_OUTPUT_MASK, msrs->rtit.output_mask);
+         wrmsrl(MSR_RTIT_STATUS, msrs->rtit.status);
+     }
++#endif
+ 
+     if ( cp->feat.pks )
+         wrpkrs(msrs->pkrs);
+ }
+@@ -782,107 +800,106 @@ void vmx_update_exception_bitmap(struct vcpu *v)
+ static void cf_check vmx_cpuid_policy_changed(struct vcpu *v)
+ {
+     const struct cpu_policy *cp = v->domain->arch.cpu_policy;
+     int rc = 0;
+ 
+-    if ( opt_hvm_fep ||
+-         (v->domain->arch.cpuid->x86_vendor != boot_cpu_data.x86_vendor) )
++    if ( opt_hvm_fep )
+         v->arch.hvm.vmx.exception_bitmap |= (1U << X86_EXC_UD);
+     else
+         v->arch.hvm.vmx.exception_bitmap &= ~(1U << X86_EXC_UD);
+ 
+     vmx_vmcs_enter(v);
+     vmx_update_exception_bitmap(v);
+ 
+     if ( cp->extd.rdtscp )
+     {
+         v->arch.hvm.vmx.secondary_exec_control |= SECONDARY_EXEC_ENABLE_RDTSCP;
+         vmx_update_secondary_exec_control(v);
+     }
+     else if ( v->arch.hvm.vmx.secondary_exec_control &
+               SECONDARY_EXEC_ENABLE_RDTSCP )
+     {
+         v->arch.hvm.vmx.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_RDTSCP;
+         vmx_update_secondary_exec_control(v);
+     }
+ 
+     if ( cp->feat.invpcid )
+     {
+         v->arch.hvm.vmx.secondary_exec_control |= SECONDARY_EXEC_ENABLE_INVPCID;
+         vmx_update_secondary_exec_control(v);
+     }
+     else if ( v->arch.hvm.vmx.secondary_exec_control &
+               SECONDARY_EXEC_ENABLE_INVPCID )
+     {
+         v->arch.hvm.vmx.secondary_exec_control &= ~SECONDARY_EXEC_ENABLE_INVPCID;
+         vmx_update_secondary_exec_control(v);
+     }
+ 
+     /*
+      * We can safely pass MSR_SPEC_CTRL through to the guest, even if STIBP
+      * isn't enumerated in hardware, as SPEC_CTRL_STIBP is ignored.
+      *
+      * If VMX_VIRT_SPEC_CTRL is available, it is activated by default and the
+      * guest MSR_SPEC_CTRL value lives in the VMCS.  Otherwise, it lives in
+      * the MSR load/save list.
+      */
+     if ( cp->feat.ibrsb )
+     {
+         vmx_clear_msr_intercept(v, MSR_SPEC_CTRL, VMX_MSR_RW);
+ 
+         if ( !cpu_has_vmx_virt_spec_ctrl )
+         {
+             rc = vmx_add_guest_msr(v, MSR_SPEC_CTRL, 0);
+             if ( rc )
+                 goto out;
+         }
+     }
+     else
+     {
+         vmx_set_msr_intercept(v, MSR_SPEC_CTRL, VMX_MSR_RW);
+ 
+         if ( !cpu_has_vmx_virt_spec_ctrl )
+             vmx_del_msr(v, MSR_SPEC_CTRL, VMX_MSR_GUEST);
+     }
+ 
+     if ( cpu_has_vmx_virt_spec_ctrl )
+     {
+         /*
+          * If we're on BHI_DIS_S capable hardware, the short loop sequence is
+          * not sufficient to mitigate Native-BHI.  If the VM can't see it
+          * (i.e. it's levelled with older hardware), force it behind the
+          * guests back for safey.
+          *
+          * Because there's not a real Host/Guest split of the MSR_SPEC_CTRL
+          * value, this only works as expected when Xen is using BHI_DIS_S too.
+          */
+         bool force_bhi_dis_s = opt_bhi_dis_s && !cp->feat.bhi_ctrl;
+ 
+         __vmwrite(SPEC_CTRL_MASK, force_bhi_dis_s ? SPEC_CTRL_BHI_DIS_S : 0);
+     }
+ 
+     /* MSR_PRED_CMD is safe to pass through if the guest knows about it. */
+     if ( cp->feat.ibrsb || cp->extd.ibpb )
+         vmx_clear_msr_intercept(v, MSR_PRED_CMD,  VMX_MSR_RW);
+     else
+         vmx_set_msr_intercept(v, MSR_PRED_CMD,  VMX_MSR_RW);
+ 
+     /* MSR_FLUSH_CMD is safe to pass through if the guest knows about it. */
+     if ( cp->feat.l1d_flush )
+         vmx_clear_msr_intercept(v, MSR_FLUSH_CMD, VMX_MSR_RW);
+     else
+         vmx_set_msr_intercept(v, MSR_FLUSH_CMD, VMX_MSR_RW);
+ 
+     if ( cp->feat.pks )
+         vmx_clear_msr_intercept(v, MSR_PKRS, VMX_MSR_RW);
+     else
+         vmx_set_msr_intercept(v, MSR_PKRS, VMX_MSR_RW);
+ 
+  out:
+     vmx_vmcs_exit(v);
+ 
+     if ( rc )
+     {
+         printk(XENLOG_G_ERR "%pv MSR list error: %d", v, rc);
+         domain_crash(v->domain);
+     }
+ }
+@@ -890,35 +907,36 @@ static void cf_check vmx_cpuid_policy_changed(struct vcpu *v)
+ int cf_check vmx_guest_x86_mode(struct vcpu *v)
+ {
+     unsigned long cs_ar_bytes;
+ 
+     if ( unlikely(!(v->arch.hvm.guest_cr[0] & X86_CR0_PE)) )
+-        return 0;
++        return X86_MODE_REAL;
+     if ( unlikely(guest_cpu_user_regs()->eflags & X86_EFLAGS_VM) )
+-        return 1;
++        return X86_MODE_VM86;
+     __vmread(GUEST_CS_AR_BYTES, &cs_ar_bytes);
+     if ( hvm_long_mode_active(v) &&
+          likely(cs_ar_bytes & X86_SEG_AR_CS_LM_ACTIVE) )
+-        return 8;
+-    return (likely(cs_ar_bytes & X86_SEG_AR_DEF_OP_SIZE) ? 4 : 2);
++        return X86_MODE_64BIT;
++    return (likely(cs_ar_bytes & X86_SEG_AR_DEF_OP_SIZE)
++            ? X86_MODE_32BIT : X86_MODE_16BIT);
+ }
+ 
+ static void vmx_save_dr(struct vcpu *v)
+ {
+     if ( !v->arch.hvm.flag_dr_dirty )
+         return;
+ 
+     /* Clear the DR dirty flag and re-enable intercepts for DR accesses. */
+     v->arch.hvm.flag_dr_dirty = 0;
+     v->arch.hvm.vmx.exec_control |= CPU_BASED_MOV_DR_EXITING;
+     vmx_update_cpu_exec_control(v);
+ 
+     v->arch.dr[0] = read_debugreg(0);
+     v->arch.dr[1] = read_debugreg(1);
+     v->arch.dr[2] = read_debugreg(2);
+     v->arch.dr[3] = read_debugreg(3);
+     v->arch.dr6   = read_debugreg(6);
+     /* DR7 must be saved as it is used by vmx_restore_dr(). */
+-    __vmread(GUEST_DR7, &v->arch.dr7);
++    v->arch.dr7   = vmread(GUEST_DR7);
+ }
+ 
+ static void __restore_debug_registers(struct vcpu *v)
+@@ -1110,69 +1128,32 @@ static int cf_check vmx_load_vmcs_ctxt(struct vcpu *v, struct hvm_hw_cpu *ctxt)
+     return 0;
+ }
+ 
+-static void vmx_fpu_enter(struct vcpu *v)
+-{
+-    vcpu_restore_fpu_lazy(v);
+-    v->arch.hvm.vmx.exception_bitmap &= ~(1u << X86_EXC_NM);
+-    vmx_update_exception_bitmap(v);
+-    v->arch.hvm.vmx.host_cr0 &= ~X86_CR0_TS;
+-    __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
+-}
+-
+-static void cf_check vmx_fpu_leave(struct vcpu *v)
+-{
+-    ASSERT(!v->fpu_dirtied);
+-    ASSERT(read_cr0() & X86_CR0_TS);
+-
+-    if ( !(v->arch.hvm.vmx.host_cr0 & X86_CR0_TS) )
+-    {
+-        v->arch.hvm.vmx.host_cr0 |= X86_CR0_TS;
+-        __vmwrite(HOST_CR0, v->arch.hvm.vmx.host_cr0);
+-    }
+-
+-    /*
+-     * If the guest does not have TS enabled then we must cause and handle an
+-     * exception on first use of the FPU. If the guest *does* have TS enabled
+-     * then this is not necessary: no FPU activity can occur until the guest
+-     * clears CR0.TS, and we will initialise the FPU when that happens.
+-     */
+-    if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-    {
+-        v->arch.hvm.hw_cr[0] |= X86_CR0_TS;
+-        __vmwrite(GUEST_CR0, v->arch.hvm.hw_cr[0]);
+-        v->arch.hvm.vmx.exception_bitmap |= (1u << X86_EXC_NM);
+-        vmx_update_exception_bitmap(v);
+-    }
+-}
+-
+ static void cf_check vmx_ctxt_switch_from(struct vcpu *v)
+ {
+     /*
+      * Return early if trying to do a context switch without VMX enabled,
+      * this can happen when the hypervisor shuts down with HVM guests
+      * still running.
+      */
+     if ( unlikely(!this_cpu(vmxon)) )
+         return;
+ 
+     if ( !v->is_running )
+     {
+         /*
+          * When this vCPU isn't marked as running anymore, a remote pCPU's
+          * attempt to pause us (from vmx_vmcs_enter()) won't have a reason
+          * to spin in vcpu_sleep_sync(), and hence that pCPU might have taken
+          * away the VMCS from us. As we're running with interrupts disabled,
+          * we also can't call vmx_vmcs_enter().
+          */
+         vmx_vmcs_reload(v);
+     }
+ 
+-    if ( !v->arch.fully_eager_fpu )
+-        vmx_fpu_leave(v);
+     vmx_save_guest_msrs(v);
+     vmx_restore_host_msrs();
+     vmx_save_dr(v);
+ 
+     if ( v->domain->arch.hvm.pi_ops.flags & PI_CSW_FROM )
+         vmx_pi_switch_from(v);
+ }
+@@ -1411,88 +1392,148 @@ static void cf_check vmx_set_segment_register(
+ 
+ static int cf_check vmx_set_guest_pat(struct vcpu *v, u64 gpat)
+ {
+-    if ( !paging_mode_hap(v->domain) ||
+-         unlikely(v->arch.hvm.cache_mode == NO_FILL_CACHE_MODE) )
++    if ( paging_mode_shadow(v->domain) ||
++         unlikely(v->arch.hvm.vmx.cache_mode == CACHE_MODE_NO_FILL) )
+         return 0;
+ 
+     vmx_vmcs_enter(v);
+     __vmwrite(GUEST_PAT, gpat);
+     vmx_vmcs_exit(v);
+     return 1;
+ }
+ 
+ static int cf_check vmx_get_guest_pat(struct vcpu *v, u64 *gpat)
+ {
+-    if ( !paging_mode_hap(v->domain) ||
+-         unlikely(v->arch.hvm.cache_mode == NO_FILL_CACHE_MODE) )
++    if ( paging_mode_shadow(v->domain) ||
++         unlikely(v->arch.hvm.vmx.cache_mode == CACHE_MODE_NO_FILL) )
+         return 0;
+ 
+     vmx_vmcs_enter(v);
+     __vmread(GUEST_PAT, gpat);
+     vmx_vmcs_exit(v);
+     return 1;
+ }
+ 
++/* Exit UC mode only if all VCPUs agree on MTRR/PAT and are not in no_fill. */
++static bool domain_exit_uc_mode(const struct vcpu *v)
++{
++    const struct domain *d = v->domain;
++    const struct vcpu *vs;
++
++    for_each_vcpu(d, vs)
++    {
++        if ( (vs == v) || !vs->is_initialised )
++            continue;
++        if ( (vs->arch.hvm.vmx.cache_mode == CACHE_MODE_NO_FILL) ||
++             mtrr_pat_not_equal(vs, v) )
++            return false;
++    }
++
++    return true;
++}
++
++static void set_uc_mode(struct domain *d, bool is_in_uc_mode)
++{
++    d->arch.hvm.vmx.in_uc_mode = is_in_uc_mode;
++    shadow_blow_tables_per_domain(d);
++}
++
++static void shadow_handle_cd(struct vcpu *v, unsigned long value)
++{
++    struct domain *d = v->domain;
++
++    if ( value & X86_CR0_CD )
++    {
++        /* Entering no fill cache mode. */
++        spin_lock(&d->arch.hvm.vmx.uc_lock);
++        v->arch.hvm.vmx.cache_mode = CACHE_MODE_NO_FILL;
++
++        if ( !d->arch.hvm.vmx.in_uc_mode )
++        {
++            domain_pause_nosync(d);
++
++            /* Flush physical caches. */
++            flush_all(FLUSH_CACHE_EVICT);
++            set_uc_mode(d, true);
++
++            domain_unpause(d);
++        }
++        spin_unlock(&d->arch.hvm.vmx.uc_lock);
++    }
++    else if ( !(value & X86_CR0_CD) &&
++              (v->arch.hvm.vmx.cache_mode == CACHE_MODE_NO_FILL) )
++    {
++        /* Exit from no fill cache mode. */
++        spin_lock(&d->arch.hvm.vmx.uc_lock);
++        v->arch.hvm.vmx.cache_mode = CACHE_MODE_NORMAL;
++
++        if ( domain_exit_uc_mode(v) )
++            set_uc_mode(d, false);
++
++        spin_unlock(&d->arch.hvm.vmx.uc_lock);
++    }
++}
++
+ static void cf_check vmx_handle_cd(struct vcpu *v, unsigned long value)
+ {
+-    if ( !paging_mode_hap(v->domain) )
++    if ( paging_mode_shadow(v->domain) )
+     {
+         /*
+          * For shadow, 'load IA32_PAT' VM-entry control is 0, so it cannot
+          * set guest memory type as UC via IA32_PAT. Xen drop all shadows
+          * so that any new ones would be created on demand.
+          */
+-        hvm_shadow_handle_cd(v, value);
++        shadow_handle_cd(v, value);
+     }
+     else
+     {
+         u64 *pat = &v->arch.hvm.pat_cr;
+ 
+         if ( value & X86_CR0_CD )
+         {
+             /*
+              * For EPT, set guest IA32_PAT fields as UC so that guest
+              * memory type are all UC.
+              */
+             u64 uc_pat =
+                 ((uint64_t)X86_MT_UC)       |       /* PAT0 */
+                 ((uint64_t)X86_MT_UC << 8)  |       /* PAT1 */
+                 ((uint64_t)X86_MT_UC << 16) |       /* PAT2 */
+                 ((uint64_t)X86_MT_UC << 24) |       /* PAT3 */
+                 ((uint64_t)X86_MT_UC << 32) |       /* PAT4 */
+                 ((uint64_t)X86_MT_UC << 40) |       /* PAT5 */
+                 ((uint64_t)X86_MT_UC << 48) |       /* PAT6 */
+                 ((uint64_t)X86_MT_UC << 56);        /* PAT7 */
+ 
+             vmx_get_guest_pat(v, pat);
+             vmx_set_guest_pat(v, uc_pat);
+             vmx_set_msr_intercept(v, MSR_IA32_CR_PAT, VMX_MSR_RW);
+ 
+             wbinvd();               /* flush possibly polluted cache */
+             hvm_asid_flush_vcpu(v); /* invalidate memory type cached in TLB */
+-            v->arch.hvm.cache_mode = NO_FILL_CACHE_MODE;
++            v->arch.hvm.vmx.cache_mode = CACHE_MODE_NO_FILL;
+         }
+         else
+         {
+-            v->arch.hvm.cache_mode = NORMAL_CACHE_MODE;
++            v->arch.hvm.vmx.cache_mode = CACHE_MODE_NORMAL;
+             vmx_set_guest_pat(v, *pat);
+             if ( !is_iommu_enabled(v->domain) || iommu_snoop )
+                 vmx_clear_msr_intercept(v, MSR_IA32_CR_PAT, VMX_MSR_RW);
+             hvm_asid_flush_vcpu(v); /* no need to flush cache */
+         }
+     }
+ }
+ 
+-static void cf_check vmx_set_tsc_offset(struct vcpu *v, u64 offset, u64 at_tsc)
++static void cf_check vmx_set_tsc_offset(struct vcpu *v, uint64_t offset)
+ {
+     vmx_vmcs_enter(v);
+ 
+     if ( !v->domain->arch.vtsc && cpu_has_vmx_tsc_scaling )
+         __vmwrite(TSC_MULTIPLIER, hvm_tsc_scaling_ratio(v->domain));
+ 
+     if ( nestedhvm_vcpu_in_guestmode(v) )
+         offset += nvmx_get_tsc_offset(v);
+ 
+     __vmwrite(TSC_OFFSET, offset);
+     vmx_vmcs_exit(v);
+ }
+@@ -1507,20 +1548,22 @@ static void cf_check vmx_set_rdtsc_exiting(struct vcpu *v, bool enable)
+     vmx_vmcs_exit(v);
+ }
+ 
++#ifdef CONFIG_VM_EVENT
+ static void cf_check vmx_set_descriptor_access_exiting(
+     struct vcpu *v, bool enable)
+ {
+     if ( enable )
+         v->arch.hvm.vmx.secondary_exec_control |=
+             SECONDARY_EXEC_DESCRIPTOR_TABLE_EXITING;
+     else
+         v->arch.hvm.vmx.secondary_exec_control &=
+             ~SECONDARY_EXEC_DESCRIPTOR_TABLE_EXITING;
+ 
+     vmx_vmcs_enter(v);
+     vmx_update_secondary_exec_control(v);
+     vmx_vmcs_exit(v);
+ }
++#endif /* CONFIG_VM_EVENT */
+ 
+ static void cf_check vmx_init_hypercall_page(void *p)
+ {
+@@ -1649,202 +1692,191 @@ static void cf_check vmx_update_host_cr3(struct vcpu *v)
+ static void cf_check vmx_update_guest_cr(
+     struct vcpu *v, unsigned int cr, unsigned int flags)
+ {
+     vmx_vmcs_enter(v);
+ 
+     switch ( cr )
+     {
+     case 0:
+     {
+         bool realmode;
+         unsigned long hw_cr0_mask = X86_CR0_NE;
+ 
+         if ( !vmx_unrestricted_guest(v) )
+             hw_cr0_mask |= X86_CR0_PG | X86_CR0_PE;
+ 
+         if ( paging_mode_shadow(v->domain) )
+             hw_cr0_mask |= X86_CR0_WP;
+ 
+         if ( paging_mode_hap(v->domain) )
+         {
+             /* Manage GUEST_CR3 when CR0.PE=0. */
+             uint32_t old_ctls = v->arch.hvm.vmx.exec_control;
+             uint32_t cr3_ctls = (CPU_BASED_CR3_LOAD_EXITING |
+                                  CPU_BASED_CR3_STORE_EXITING);
+ 
+             v->arch.hvm.vmx.exec_control &= ~cr3_ctls;
+             if ( !hvm_paging_enabled(v) && !vmx_unrestricted_guest(v) )
+                 v->arch.hvm.vmx.exec_control |= cr3_ctls;
+ 
+             /* Trap CR3 updates if CR3 memory events are enabled. */
+             if ( v->domain->arch.monitor.write_ctrlreg_enabled &
+                  monitor_ctrlreg_bitmask(VM_EVENT_X86_CR3) )
+                 v->arch.hvm.vmx.exec_control |= CPU_BASED_CR3_LOAD_EXITING;
+ 
+             if ( old_ctls != v->arch.hvm.vmx.exec_control )
+                 vmx_update_cpu_exec_control(v);
+         }
+ 
+         if ( !nestedhvm_vcpu_in_guestmode(v) )
+             __vmwrite(CR0_READ_SHADOW, v->arch.hvm.guest_cr[0]);
+         else
+             nvmx_set_cr_read_shadow(v, 0);
+ 
+-        if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-        {
+-            if ( v != current )
+-            {
+-                if ( !v->arch.fully_eager_fpu )
+-                    hw_cr0_mask |= X86_CR0_TS;
+-            }
+-            else if ( v->arch.hvm.hw_cr[0] & X86_CR0_TS )
+-                vmx_fpu_enter(v);
+-        }
+-
+         realmode = !(v->arch.hvm.guest_cr[0] & X86_CR0_PE);
+ 
+         if ( !vmx_unrestricted_guest(v) &&
+              (realmode != v->arch.hvm.vmx.vmx_realmode) )
+         {
+             enum x86_segment s;
+             struct segment_register reg[x86_seg_tr + 1];
+ 
+             BUILD_BUG_ON(x86_seg_tr != x86_seg_gs + 1);
+ 
+             /* Entering or leaving real mode: adjust the segment registers.
+              * Need to read them all either way, as realmode reads can update
+              * the saved values we'll use when returning to prot mode. */
+             for ( s = 0; s < ARRAY_SIZE(reg); s++ )
+                 hvm_get_segment_register(v, s, &reg[s]);
+             v->arch.hvm.vmx.vmx_realmode = realmode;
+ 
+             if ( realmode )
+             {
+                 for ( s = 0; s < ARRAY_SIZE(reg); s++ )
+                     hvm_set_segment_register(v, s, &reg[s]);
+             }
+             else
+             {
+                 for ( s = 0; s < ARRAY_SIZE(reg); s++ )
+                     if ( !(v->arch.hvm.vmx.vm86_segment_mask & (1<<s)) )
+                         hvm_set_segment_register(
+                             v, s, &v->arch.hvm.vmx.vm86_saved_seg[s]);
+             }
+ 
+             vmx_update_exception_bitmap(v);
+         }
+ 
+         v->arch.hvm.hw_cr[0] =
+             v->arch.hvm.guest_cr[0] | hw_cr0_mask;
+         __vmwrite(GUEST_CR0, v->arch.hvm.hw_cr[0]);
+     }
+         /* Fallthrough: Changing CR0 can change some bits in real CR4. */
+     case 4:
+         v->arch.hvm.hw_cr[4] = HVM_CR4_HOST_MASK;
+         if ( paging_mode_hap(v->domain) )
+             v->arch.hvm.hw_cr[4] &= ~X86_CR4_PAE;
+ 
+         if ( !nestedhvm_vcpu_in_guestmode(v) )
+             __vmwrite(CR4_READ_SHADOW, v->arch.hvm.guest_cr[4]);
+         else
+             nvmx_set_cr_read_shadow(v, 4);
+ 
+         v->arch.hvm.hw_cr[4] |= v->arch.hvm.guest_cr[4];
+         if ( v->arch.hvm.vmx.vmx_realmode )
+             v->arch.hvm.hw_cr[4] |= X86_CR4_VME;
+ 
+         if ( !hvm_paging_enabled(v) )
+         {
+             /*
+              * When the guest thinks paging is disabled, Xen may need to hide
+              * the effects of running with CR0.PG actually enabled.  There are
+              * two subtly complicated cases.
+              */
+ 
+             if ( paging_mode_hap(v->domain) )
+             {
+                 /*
+                  * On hardware lacking the Unrestricted Guest feature (or with
+                  * it disabled in the VMCS), we may not enter the guest with
+                  * CR0.PG actually disabled.  When EPT is enabled, we run with
+                  * guest paging settings, but with CR3 pointing at
+                  * HVM_PARAM_IDENT_PT which is a 32bit pagetable using 4M
+                  * superpages.  Override the guests paging settings to match.
+                  */
+                 v->arch.hvm.hw_cr[4] |= X86_CR4_PSE;
+                 v->arch.hvm.hw_cr[4] &= ~X86_CR4_PAE;
+             }
+ 
+             /*
+              * Without CR0.PG, all memory accesses are user mode, so
+              * _PAGE_USER must be set in the pagetables for guest userspace to
+              * function.  This in turn trips up guest supervisor mode if
+              * SMEP/SMAP are left active in context.  They wouldn't have any
+              * effect if paging was actually disabled, so hide them behind the
+              * back of the guest.
+              */
+             v->arch.hvm.hw_cr[4] &= ~(X86_CR4_SMEP | X86_CR4_SMAP);
+         }
+ 
+         __vmwrite(GUEST_CR4, v->arch.hvm.hw_cr[4]);
+ 
+         /*
+          * Shadow path has not been optimized because it requires
+          * unconditionally trapping more CR4 bits, at which point the
+          * performance benefit of doing this is quite dubious.
+          */
+         if ( paging_mode_hap(v->domain) )
+         {
+             /*
+              * Update CR4 host mask to only trap when the guest tries to set
+              * bits that are controlled by the hypervisor.
+              */
+             v->arch.hvm.vmx.cr4_host_mask =
+                 (HVM_CR4_HOST_MASK | X86_CR4_PKE |
+                  ~hvm_cr4_guest_valid_bits(v->domain));
+ 
+             v->arch.hvm.vmx.cr4_host_mask |= v->arch.hvm.vmx.vmx_realmode ?
+                                              X86_CR4_VME : 0;
+             v->arch.hvm.vmx.cr4_host_mask |= !hvm_paging_enabled(v) ?
+                                              (X86_CR4_PSE | X86_CR4_SMEP |
+                                               X86_CR4_SMAP)
+                                              : 0;
+             if ( v->domain->arch.monitor.write_ctrlreg_enabled &
+                  monitor_ctrlreg_bitmask(VM_EVENT_X86_CR4) )
+                 v->arch.hvm.vmx.cr4_host_mask |=
+                 ~v->domain->arch.monitor.write_ctrlreg_mask[VM_EVENT_X86_CR4];
+ 
+             if ( nestedhvm_vcpu_in_guestmode(v) )
+                 /* Add the nested host mask to get the more restrictive one. */
+                 v->arch.hvm.vmx.cr4_host_mask |= get_vvmcs(v,
+                                                            CR4_GUEST_HOST_MASK);
+ 
+             __vmwrite(CR4_GUEST_HOST_MASK, v->arch.hvm.vmx.cr4_host_mask);
+         }
+ 
+         break;
+ 
+     case 2:
+         /* CR2 is updated in exit stub. */
+         break;
+ 
+     case 3:
+         if ( paging_mode_hap(v->domain) )
+         {
+             if ( !hvm_paging_enabled(v) && !vmx_unrestricted_guest(v) )
+                 v->arch.hvm.hw_cr[3] =
+                     v->domain->arch.hvm.params[HVM_PARAM_IDENT_PT];
+             vmx_load_pdptrs(v);
+         }
+ 
+         __vmwrite(GUEST_CR3, v->arch.hvm.hw_cr[3]);
+ 
+         if ( !(flags & HVM_UPDATE_GUEST_CR3_NOFLUSH) )
+             hvm_asid_flush_vcpu(v);
+         break;
+ 
+     default:
+         BUG();
+     }
+ 
+     vmx_vmcs_exit(v);
+ }
+@@ -1993,128 +2025,124 @@ static void __vmx_inject_exception(int trap, int type, int error_code)
+ void vmx_inject_extint(int trap, uint8_t source)
+ {
+     struct vcpu *v = current;
+     u32    pin_based_cntrl;
+ 
+     if ( nestedhvm_vcpu_in_guestmode(v) ) {
+         pin_based_cntrl = get_vvmcs(v, PIN_BASED_VM_EXEC_CONTROL);
+         if ( pin_based_cntrl & PIN_BASED_EXT_INTR_MASK ) {
+             nvmx_enqueue_n2_exceptions (v, 
+                INTR_INFO_VALID_MASK |
+-               MASK_INSR(X86_EVENTTYPE_EXT_INTR, INTR_INFO_INTR_TYPE_MASK) |
++               MASK_INSR(X86_ET_EXT_INTR, INTR_INFO_INTR_TYPE_MASK) |
+                MASK_INSR(trap, INTR_INFO_VECTOR_MASK),
+                X86_EVENT_NO_EC, source);
+             return;
+         }
+     }
+-    __vmx_inject_exception(trap, X86_EVENTTYPE_EXT_INTR,
+-                           X86_EVENT_NO_EC);
++    __vmx_inject_exception(trap, X86_ET_EXT_INTR, X86_EVENT_NO_EC);
+ }
+ 
+ void vmx_inject_nmi(void)
+ {
+     struct vcpu *v = current;
+     u32    pin_based_cntrl;
+ 
+     if ( nestedhvm_vcpu_in_guestmode(v) ) {
+         pin_based_cntrl = get_vvmcs(v, PIN_BASED_VM_EXEC_CONTROL);
+         if ( pin_based_cntrl & PIN_BASED_NMI_EXITING ) {
+             nvmx_enqueue_n2_exceptions (v, 
+                INTR_INFO_VALID_MASK |
+-               MASK_INSR(X86_EVENTTYPE_NMI, INTR_INFO_INTR_TYPE_MASK) |
++               MASK_INSR(X86_ET_NMI, INTR_INFO_INTR_TYPE_MASK) |
+                MASK_INSR(X86_EXC_NMI, INTR_INFO_VECTOR_MASK),
+                X86_EVENT_NO_EC, hvm_intsrc_nmi);
+             return;
+         }
+     }
+-    __vmx_inject_exception(2, X86_EVENTTYPE_NMI,
+-                           X86_EVENT_NO_EC);
++    __vmx_inject_exception(2, X86_ET_NMI, X86_EVENT_NO_EC);
+ }
+ 
+ /*
+  * Generate a virtual event in the guest.
+  * NOTES:
+- *  - INT 3 (CC) and INTO (CE) are X86_EVENTTYPE_SW_EXCEPTION;
+- *  - INT nn (CD nn) is X86_EVENTTYPE_SW_INTERRUPT;
+- *  - #DB is X86_EVENTTYPE_HW_EXCEPTION, except when generated by
+- *    opcode 0xf1 (which is X86_EVENTTYPE_PRI_SW_EXCEPTION)
++ *  - INT3 (CC) and INTO (CE) are X86_ET_SW_EXC;
++ *  - INT $n (CD nn) is X86_ET_SW_INT;
++ *  - #DB is X86_ET_HW_EXC, except when generated by
++ *    ICEBP/INT1 (which is X86_ET_PRIV_SW_EXC)
+  */
+ static void cf_check vmx_inject_event(const struct x86_event *event)
+ {
+     unsigned long intr_info;
+     struct vcpu *curr = current;
+     struct x86_event _event = *event;
+ 
+-    switch ( _event.vector | -(_event.type == X86_EVENTTYPE_SW_INTERRUPT) )
++    switch ( _event.vector | -(_event.type == X86_ET_SW_INT) )
+     {
+     case X86_EXC_DB:
+         if ( guest_cpu_user_regs()->eflags & X86_EFLAGS_TF )
+         {
+             __restore_debug_registers(curr);
+             write_debugreg(6, read_debugreg(6) | DR_STEP);
+         }
+         if ( !nestedhvm_vcpu_in_guestmode(curr) ||
+              !nvmx_intercepts_exception(curr, X86_EXC_DB, _event.error_code) )
+         {
+             unsigned long val;
+ 
+             __vmread(GUEST_DR7, &val);
+             __vmwrite(GUEST_DR7, val & ~DR_GENERAL_DETECT);
+             __vmread(GUEST_IA32_DEBUGCTL, &val);
+             __vmwrite(GUEST_IA32_DEBUGCTL, val & ~IA32_DEBUGCTLMSR_LBR);
+         }
+         if ( cpu_has_monitor_trap_flag )
+             break;
+         /* fall through */
+     case X86_EXC_BP:
+         if ( curr->domain->debugger_attached )
+         {
+             /* Debug/Int3: Trap to debugger. */
+             domain_pause_for_debugger();
+             return;
+         }
+         break;
+ 
+     case X86_EXC_PF:
+-        ASSERT(_event.type == X86_EVENTTYPE_HW_EXCEPTION);
++        ASSERT(_event.type == X86_ET_HW_EXC);
+         curr->arch.hvm.guest_cr[2] = _event.cr2;
+         break;
+     }
+ 
+     if ( nestedhvm_vcpu_in_guestmode(curr) )
+         intr_info = vcpu_2_nvmx(curr).intr.intr_info;
+     else
+         __vmread(VM_ENTRY_INTR_INFO, &intr_info);
+ 
+     if ( unlikely(intr_info & INTR_INFO_VALID_MASK) &&
+-         (MASK_EXTR(intr_info, INTR_INFO_INTR_TYPE_MASK) ==
+-          X86_EVENTTYPE_HW_EXCEPTION) )
++         (MASK_EXTR(intr_info, INTR_INFO_INTR_TYPE_MASK) == X86_ET_HW_EXC) )
+     {
+         _event.vector = hvm_combine_hw_exceptions(
+             (uint8_t)intr_info, _event.vector);
+         if ( _event.vector == X86_EXC_DF )
+             _event.error_code = 0;
+     }
+ 
+-    if ( _event.type >= X86_EVENTTYPE_SW_INTERRUPT )
++    if ( _event.type >= X86_ET_SW_INT )
+         __vmwrite(VM_ENTRY_INSTRUCTION_LEN, _event.insn_len);
+ 
+     if ( nestedhvm_vcpu_in_guestmode(curr) &&
+          nvmx_intercepts_exception(curr, _event.vector, _event.error_code) )
+     {
+         nvmx_enqueue_n2_exceptions (curr, 
+             INTR_INFO_VALID_MASK |
+             MASK_INSR(_event.type, INTR_INFO_INTR_TYPE_MASK) |
+             MASK_INSR(_event.vector, INTR_INFO_VECTOR_MASK),
+             _event.error_code, hvm_intsrc_none);
+         return;
+     }
+     else
+         __vmx_inject_exception(_event.vector, _event.type, _event.error_code);
+ 
+-    if ( (_event.vector == X86_EXC_PF) &&
+-         (_event.type == X86_EVENTTYPE_HW_EXCEPTION) )
++    if ( (_event.vector == X86_EXC_PF) && (_event.type == X86_ET_HW_EXC) )
+         TRACE(TRC_HVM_PF_INJECT64, _event.error_code,
+               curr->arch.hvm.guest_cr[2], curr->arch.hvm.guest_cr[2] >> 32);
+     else
+         TRACE(TRC_HVM_INJ_EXC, _event.vector, _event.error_code);
+ }
+@@ -2189,32 +2217,32 @@ static u8 set_svi(int isr)
+ static void cf_check vmx_process_isr(int isr, struct vcpu *v)
+ {
+     unsigned int i;
+     const struct vlapic *vlapic = vcpu_vlapic(v);
+ 
+     vmx_vmcs_enter(v);
+ 
+     set_svi(isr);
+ 
+     /*
+      * Theoretically, only level triggered interrupts can have their
+      * corresponding bits set in the eoi exit bitmap. That is, the bits
+      * set in the eoi exit bitmap should also be set in TMR. But a periodic
+      * timer interrupt does not follow the rule: it is edge triggered, but
+      * requires its corresponding bit be set in the eoi exit bitmap. So we
+      * should not construct the eoi exit bitmap based on TMR.
+      * Here we will construct the eoi exit bitmap via (IRR | ISR). This
+      * means that EOIs to the interrupts that are set in the IRR or ISR will
+      * cause VM exits after restoring, regardless of the trigger modes. It
+      * is acceptable because the subsequent interrupts will set up the eoi
+      * bitmap correctly.
+      */
+-    for ( i = 0x10; i < X86_NR_VECTORS; ++i )
++    for ( i = 0x10; i < X86_IDT_VECTORS; ++i )
+         if ( vlapic_test_vector(i, &vlapic->regs->data[APIC_IRR]) ||
+              vlapic_test_vector(i, &vlapic->regs->data[APIC_ISR]) )
+             set_bit(i, v->arch.hvm.vmx.eoi_exit_bitmap);
+ 
+     for ( i = 0; i < ARRAY_SIZE(v->arch.hvm.vmx.eoi_exit_bitmap); ++i )
+         __vmwrite(EOI_EXIT_BITMAP(i), v->arch.hvm.vmx.eoi_exit_bitmap[i]);
+ 
+     vmx_vmcs_exit(v);
+ }
+@@ -2323,18 +2351,72 @@ static void cf_check vmx_deliver_posted_intr(struct vcpu *v, u8 vector)
+ 
+ static void cf_check vmx_sync_pir_to_irr(struct vcpu *v)
+ {
+-    struct vlapic *vlapic = vcpu_vlapic(v);
+-    unsigned int group, i;
+-    DECLARE_BITMAP(pending_intr, X86_NR_VECTORS);
++    struct pi_desc *desc = &v->arch.hvm.vmx.pi_desc;
++    union {
++        unsigned long _ul[X86_IDT_VECTORS / BITS_PER_LONG];
++        uint32_t      _32[X86_IDT_VECTORS / (sizeof(uint32_t) * 8)];
++    } vec;
++    uint32_t *irr;
++    bool on;
+ 
+-    if ( !pi_test_and_clear_on(&v->arch.hvm.vmx.pi_desc) )
++    /*
++     * The PIR is a contended cacheline which bounces between the CPU(s) and
++     * IOMMU(s).  An IOMMU updates the entire PIR atomically, but we can't
++     * express the same on the CPU side, so care has to be taken.
++     *
++     * First, do a plain read of ON.  If the PIR hasn't been modified, this
++     * will keep the cacheline Shared and not pull it Exclusive on the current
++     * CPU.
++     */
++    if ( !pi_test_on(desc) )
+         return;
+ 
+-    for ( group = 0; group < ARRAY_SIZE(pending_intr); group++ )
+-        pending_intr[group] = pi_get_pir(&v->arch.hvm.vmx.pi_desc, group);
++    /*
++     * Second, if the plain read said that ON was set, we must clear it with
++     * an atomic action.  This will bring the cacheline to Exclusive on the
++     * current CPU.
++     *
++     * This should always succeed because no-one else should be playing with
++     * the PIR behind our back, but assert so just in case.
++     */
++    on = pi_test_and_clear_on(desc);
++    ASSERT(on);
++
++    /*
++     * The cacheline will have become Exclusive on the current CPU, and
++     * because ON was set, some other entity (an IOMMU, or Xen on another CPU)
++     * has indicated that the PIR needs re-scanning.
++     *
++     * Note: Entities which can't update the entire cacheline atomically
++     *       (i.e. Xen on another CPU) are required to update PIR first, then
++     *       set ON.  Therefore, there is a corner case where we may have
++     *       found and processed the PIR updates "last time around" and only
++     *       found ON this time around.  This is fine; the logic still
++     *       operates correctly.
++     *
++     * Atomically read and clear the entire pending bitmap as fast as we can,
++     * to reduce the window where another entity may steal the cacheline back
++     * from us.  This is a performance concern, not a correctness concern; if
++     * another entity does steal the cacheline, we'll just wait for it to
++     * return.
++     */
++    for ( unsigned int i = 0; i < ARRAY_SIZE(vec._ul); ++i )
++        vec._ul[i] = xchg(&desc->pir[i], 0);
+ 
+-    for_each_set_bit(i, pending_intr, X86_NR_VECTORS)
+-        vlapic_set_vector(i, &vlapic->regs->data[APIC_IRR]);
++    /*
++     * Finally, merge the pending vectors into IRR.  The IRR register is
++     * scattered in memory, so we have to do this 32 bits at a time.
++     */
++    irr = (uint32_t *)&vcpu_vlapic(v)->regs->data[APIC_IRR];
++    for ( unsigned int i = 0; i < ARRAY_SIZE(vec._32); ++i )
++    {
++        if ( !vec._32[i] )
++            continue;
++
++        asm ( "lock or %[val], %[irr]"
++              : [irr] "+m" (irr[i * 4])
++              : [val] "r" (vec._32[i]) );
++    }
+ }
+ 
+ static bool cf_check vmx_test_pir(const struct vcpu *v, uint8_t vec)
+@@ -2350,13 +2432,17 @@ static void cf_check vmx_handle_eoi(uint8_t vector, int isr)
+         printk_once(XENLOG_WARNING "EOI for %02x but SVI=%02x\n", vector, old_svi);
+ }
+ 
++#ifdef CONFIG_VM_EVENT
+ static void cf_check vmx_enable_msr_interception(struct domain *d, uint32_t msr)
+ {
+     struct vcpu *v;
+ 
+     for_each_vcpu ( d, v )
+         vmx_set_msr_intercept(v, msr, VMX_MSR_W);
+ }
++#endif /* CONFIG_VM_EVENT */
++
++#ifdef CONFIG_ALTP2M
+ 
+ static void cf_check vmx_vcpu_update_eptp(struct vcpu *v)
+ {
+@@ -2477,40 +2563,43 @@ static bool cf_check vmx_vcpu_emulate_ve(struct vcpu *v)
+     return rc;
+ }
+ 
++#endif /* CONFIG_ALTP2M */
++
+ static bool cf_check vmx_get_pending_event(
+     struct vcpu *v, struct x86_event *info)
+ {
+     unsigned long intr_info, error_code;
+ 
+     vmx_vmcs_enter(v);
+     __vmread(VM_ENTRY_INTR_INFO, &intr_info);
+     __vmread(VM_ENTRY_EXCEPTION_ERROR_CODE, &error_code);
+     vmx_vmcs_exit(v);
+ 
+     if ( !(intr_info & INTR_INFO_VALID_MASK) )
+         return false;
+ 
+     info->vector = MASK_EXTR(intr_info, INTR_INFO_VECTOR_MASK);
+     info->type = MASK_EXTR(intr_info, INTR_INFO_INTR_TYPE_MASK);
+     info->error_code = error_code;
+ 
+     return true;
+ }
+ 
++#ifdef CONFIG_VMTRACE
+ /*
+  * We only let vmtrace agents see and modify a subset of bits in MSR_RTIT_CTL.
+  * These all pertain to data-emitted into the trace buffer(s).  Must not
+  * include controls pertaining to the structure/position of the trace
+  * buffer(s).
+  */
+ #define RTIT_CTL_MASK                                                   \
+     (RTIT_CTL_TRACE_EN | RTIT_CTL_OS | RTIT_CTL_USR | RTIT_CTL_TSC_EN | \
+      RTIT_CTL_DIS_RETC | RTIT_CTL_BRANCH_EN)
+ 
+ /*
+  * Status bits restricted to the first-gen subset (i.e. no further CPUID
+  * requirements.)
+  */
+ #define RTIT_STATUS_MASK                                                \
+     (RTIT_STATUS_FILTER_EN | RTIT_STATUS_CONTEXT_EN | RTIT_STATUS_TRIGGER_EN | \
+      RTIT_STATUS_ERROR | RTIT_STATUS_STOPPED)
+@@ -2633,68 +2722,69 @@ static int cf_check vmtrace_output_position(struct vcpu *v, uint64_t *pos)
+ static int cf_check vmtrace_reset(struct vcpu *v)
+ {
+     if ( !v->arch.hvm.vmx.ipt_active )
+         return -EINVAL;
+ 
+     v->arch.msrs->rtit.output_offset = 0;
+     v->arch.msrs->rtit.status = 0;
+     return 0;
+ }
++#endif
+ 
+ static uint64_t cf_check vmx_get_reg(struct vcpu *v, unsigned int reg)
+ {
+     const struct vcpu *curr = current;
+     struct domain *d = v->domain;
+     const struct vcpu_msrs *msrs = v->arch.msrs;
+     uint64_t val = 0;
+     int rc;
+ 
+     /* Logic which doesn't require remote VMCS acquisition. */
+     switch ( reg )
+     {
+     case MSR_SPEC_CTRL:
+         if ( cpu_has_vmx_virt_spec_ctrl )
+             /* Guest value in VMCS - fetched below. */
+             break;
+ 
+         rc = vmx_read_guest_msr(v, reg, &val);
+         if ( rc )
+         {
+             printk(XENLOG_G_ERR "%s(%pv, 0x%08x) MSR list error: %d\n",
+                    __func__, v, reg, rc);
+             domain_crash(d);
+         }
+         return val;
+ 
+     case MSR_PKRS:
+         return (v == curr) ? rdpkrs() : msrs->pkrs;
+ 
+     case MSR_SHADOW_GS_BASE:
+         if ( v != curr )
+             return v->arch.hvm.vmx.shadow_gs;
+-        rdmsrl(MSR_SHADOW_GS_BASE, val);
+-        return val;
++        else
++            return rdmsr(MSR_SHADOW_GS_BASE);
+     }
+ 
+     /* Logic which maybe requires remote VMCS acquisition. */
+     vmx_vmcs_enter(v);
+     switch ( reg )
+     {
+     case MSR_SPEC_CTRL:
+         ASSERT(cpu_has_vmx_virt_spec_ctrl);
+         __vmread(SPEC_CTRL_SHADOW, &val);
+         break;
+ 
+     case MSR_IA32_BNDCFGS:
+         __vmread(GUEST_BNDCFGS, &val);
+         break;
+ 
+     default:
+         printk(XENLOG_G_ERR "%s(%pv, 0x%08x) Bad register\n",
+                __func__, v, reg);
+         domain_crash(d);
+         break;
+     }
+     vmx_vmcs_exit(v);
+ 
+     return val;
+ }
+@@ -2702,51 +2792,52 @@ static uint64_t cf_check vmx_get_reg(struct vcpu *v, unsigned int reg)
+ static void cf_check vmx_set_reg(struct vcpu *v, unsigned int reg, uint64_t val)
+ {
+     const struct vcpu *curr = current;
+     struct vcpu_msrs *msrs = v->arch.msrs;
+     struct domain *d = v->domain;
+     int rc;
+ 
+     /* Logic which doesn't require remote VMCS acquisition. */
+     switch ( reg )
+     {
+     case MSR_SPEC_CTRL:
+         if ( cpu_has_vmx_virt_spec_ctrl )
+             /* Guest value in VMCS - set below. */
+             break;
+ 
+         rc = vmx_write_guest_msr(v, reg, val);
+         if ( rc )
+         {
+             printk(XENLOG_G_ERR "%s(%pv, 0x%08x) MSR list error: %d\n",
+                    __func__, v, reg, rc);
+             domain_crash(d);
+         }
+         return;
+ 
+     case MSR_PKRS:
+         msrs->pkrs = val;
+         if ( v == curr )
+             wrpkrs(val);
+         return;
+     }
+ 
+     /* Logic which maybe requires remote VMCS acquisition. */
+     vmx_vmcs_enter(v);
+     switch ( reg )
+     {
+     case MSR_SPEC_CTRL:
+         ASSERT(cpu_has_vmx_virt_spec_ctrl);
+         __vmwrite(SPEC_CTRL_SHADOW, val);
+         break;
+ 
+     case MSR_IA32_BNDCFGS:
+         __vmwrite(GUEST_BNDCFGS, val);
+         break;
+ 
+     default:
+         printk(XENLOG_G_ERR "%s(%pv, 0x%08x, 0x%016"PRIx64") Bad register\n",
+                __func__, v, reg, val);
+         domain_crash(d);
++        break;
+     }
+     vmx_vmcs_exit(v);
+ }
+@@ -2754,72 +2845,77 @@ static void cf_check vmx_set_reg(struct vcpu *v, unsigned int reg, uint64_t val)
+ static struct hvm_function_table __initdata_cf_clobber vmx_function_table = {
+     .name                 = "VMX",
+     .cpu_up_prepare       = vmx_cpu_up_prepare,
+     .cpu_dead             = vmx_cpu_dead,
+     .domain_initialise    = vmx_domain_initialise,
+     .domain_relinquish_resources = vmx_domain_relinquish_resources,
+     .domain_creation_finished = domain_creation_finished,
+     .vcpu_initialise      = vmx_vcpu_initialise,
+     .vcpu_destroy         = vmx_vcpu_destroy,
+     .save_cpu_ctxt        = vmx_save_vmcs_ctxt,
+     .load_cpu_ctxt        = vmx_load_vmcs_ctxt,
+     .get_interrupt_shadow = vmx_get_interrupt_shadow,
+     .set_interrupt_shadow = vmx_set_interrupt_shadow,
+     .get_nonreg_state     = vmx_get_nonreg_state,
+     .set_nonreg_state     = vmx_set_nonreg_state,
+     .guest_x86_mode       = vmx_guest_x86_mode,
+     .get_cpl              = _vmx_get_cpl,
+     .get_segment_register = vmx_get_segment_register,
+     .set_segment_register = vmx_set_segment_register,
+     .update_host_cr3      = vmx_update_host_cr3,
+     .update_guest_cr      = vmx_update_guest_cr,
+     .update_guest_efer    = vmx_update_guest_efer,
+     .cpuid_policy_changed = vmx_cpuid_policy_changed,
+-    .fpu_leave            = vmx_fpu_leave,
+     .set_guest_pat        = vmx_set_guest_pat,
+     .get_guest_pat        = vmx_get_guest_pat,
+     .set_tsc_offset       = vmx_set_tsc_offset,
+     .inject_event         = vmx_inject_event,
+     .init_hypercall_page  = vmx_init_hypercall_page,
+     .event_pending        = vmx_event_pending,
+     .get_pending_event    = vmx_get_pending_event,
+     .invlpg               = vmx_invlpg,
+     .cpu_up               = vmx_cpu_up,
+     .cpu_down             = vmx_cpu_down,
+     .wbinvd_intercept     = vmx_wbinvd_intercept,
+-    .fpu_dirty_intercept  = vmx_fpu_dirty_intercept,
+     .msr_read_intercept   = vmx_msr_read_intercept,
+     .msr_write_intercept  = vmx_msr_write_intercept,
+     .handle_cd            = vmx_handle_cd,
+     .set_info_guest       = vmx_set_info_guest,
+     .set_rdtsc_exiting    = vmx_set_rdtsc_exiting,
+     .nhvm_vcpu_initialise = nvmx_vcpu_initialise,
+     .nhvm_vcpu_destroy    = nvmx_vcpu_destroy,
+     .nhvm_vcpu_reset      = nvmx_vcpu_reset,
+     .nhvm_vcpu_p2m_base   = nvmx_vcpu_eptp_base,
+     .nhvm_vmcx_hap_enabled = nvmx_ept_enabled,
+     .nhvm_vmcx_guest_intercepts_event = nvmx_intercepts_exception,
+     .nhvm_vcpu_vmexit_event = nvmx_vmexit_event,
+     .nhvm_intr_blocked    = nvmx_intr_blocked,
+     .nhvm_domain_relinquish_resources = nvmx_domain_relinquish_resources,
+     .update_vlapic_mode = vmx_vlapic_msr_changed,
+     .nhvm_hap_walk_L1_p2m = nvmx_hap_walk_L1_p2m,
++#ifdef CONFIG_VM_EVENT
+     .enable_msr_interception = vmx_enable_msr_interception,
++#endif
++#ifdef CONFIG_ALTP2M
+     .altp2m_vcpu_update_p2m = vmx_vcpu_update_eptp,
+     .altp2m_vcpu_update_vmfunc_ve = vmx_vcpu_update_vmfunc_ve,
+     .altp2m_vcpu_emulate_ve = vmx_vcpu_emulate_ve,
+     .altp2m_vcpu_emulate_vmfunc = vmx_vcpu_emulate_vmfunc,
++#endif
++
++#ifdef CONFIG_VMTRACE
+     .vmtrace_control = vmtrace_control,
+     .vmtrace_output_position = vmtrace_output_position,
+     .vmtrace_set_option = vmtrace_set_option,
+     .vmtrace_get_option = vmtrace_get_option,
+     .vmtrace_reset = vmtrace_reset,
++#endif
+ 
+     .get_reg = vmx_get_reg,
+     .set_reg = vmx_set_reg,
+ 
+     .tsc_scaling = {
+         .max_ratio = VMX_TSC_MULTIPLIER_MAX,
+     },
+ };
+ 
+ /* Handle VT-d posted-interrupt when VCPU is blocked. */
+@@ -2907,175 +3003,201 @@ static void __init ler_to_fixup_check(void);
+ /*
+  * Calculate whether the CPU is vulnerable to Instruction Fetch page
+  * size-change MCEs.
+  */
+ static bool __init has_if_pschange_mc(void)
+ {
+     /*
+      * If we are virtualised, there is nothing we can do.  Our EPT tables are
+      * shadowed by our hypervisor, and not walked by hardware.
+      */
+     if ( cpu_has_hypervisor )
+         return false;
+ 
+     /* Hardware reports itself as fixed. */
+     if ( cpu_has_if_pschange_mc_no )
+         return false;
+ 
+     /*
+      * IF_PSCHANGE_MC is only known to affect Intel Family 6 processors at
+      * this time.
+      */
+     if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
+          boot_cpu_data.x86 != 6 )
+         return false;
+ 
+     switch ( boot_cpu_data.x86_model )
+     {
+         /*
+          * Core processors since at least Nehalem are vulnerable.
+          */
+     case 0x1f: /* Auburndale / Havendale */
+     case 0x1e: /* Nehalem */
+     case 0x1a: /* Nehalem EP */
+     case 0x2e: /* Nehalem EX */
+     case 0x25: /* Westmere */
+     case 0x2c: /* Westmere EP */
+     case 0x2f: /* Westmere EX */
+     case 0x2a: /* SandyBridge */
+     case 0x2d: /* SandyBridge EP/EX */
+     case 0x3a: /* IvyBridge */
+     case 0x3e: /* IvyBridge EP/EX */
+     case 0x3c: /* Haswell */
+     case 0x3f: /* Haswell EX/EP */
+     case 0x45: /* Haswell D */
+     case 0x46: /* Haswell H */
+     case 0x3d: /* Broadwell */
+     case 0x47: /* Broadwell H */
+     case 0x4f: /* Broadwell EP/EX */
+     case 0x56: /* Broadwell D */
+     case 0x4e: /* Skylake M */
+     case 0x5e: /* Skylake D */
+     case 0x55: /* Skylake-X / Cascade Lake */
+     case 0x7d: /* Ice Lake */
+     case 0x7e: /* Ice Lake */
+     case 0x8e: /* Kaby / Coffee / Whiskey Lake M */
+     case 0x9e: /* Kaby / Coffee / Whiskey Lake D */
+     case 0xa5: /* Comet Lake H/S */
+     case 0xa6: /* Comet Lake U */
+         return true;
+ 
+         /*
+          * Atom processors are not vulnerable.
+          */
+     case 0x1c: /* Pineview */
+     case 0x26: /* Lincroft */
+     case 0x27: /* Penwell */
+     case 0x35: /* Cloverview */
+     case 0x36: /* Cedarview */
+     case 0x37: /* Baytrail / Valleyview (Silvermont) */
+     case 0x4d: /* Avaton / Rangely (Silvermont) */
+     case 0x4c: /* Cherrytrail / Brasswell */
+     case 0x4a: /* Merrifield */
+     case 0x5a: /* Moorefield */
+     case 0x5c: /* Goldmont */
+     case 0x5d: /* SoFIA 3G Granite/ES2.1 */
+     case 0x65: /* SoFIA LTE AOSP */
+     case 0x5f: /* Denverton */
+     case 0x6e: /* Cougar Mountain */
+     case 0x75: /* Lightning Mountain */
+     case 0x7a: /* Gemini Lake */
+     case 0x86: /* Jacobsville */
+-
+-        /*
+-         * Knights processors are not vulnerable.
+-         */
+-    case 0x57: /* Knights Landing */
+-    case 0x85: /* Knights Mill */
+         return false;
+ 
+     default:
+         printk("Unrecognised CPU model %#x - assuming vulnerable to IF_PSCHANGE_MC\n",
+                boot_cpu_data.x86_model);
+         return true;
+     }
+ }
+ 
+ const struct hvm_function_table * __init start_vmx(void)
+ {
+-    set_in_cr4(X86_CR4_VMXE);
++    write_cr4(read_cr4() | X86_CR4_VMXE);
+ 
+     if ( vmx_vmcs_init() )
+     {
++        write_cr4(read_cr4() & ~X86_CR4_VMXE);
+         printk("VMX: failed to initialise.\n");
+         return NULL;
+     }
+ 
++    /* Arrange for APs to have CR4.VMXE set early on. */
++    set_in_cr4(X86_CR4_VMXE);
++
+     vmx_function_table.caps.singlestep = cpu_has_monitor_trap_flag;
+ 
++#ifdef CONFIG_VM_EVENT
+     if ( cpu_has_vmx_dt_exiting )
+         vmx_function_table.set_descriptor_access_exiting =
+             vmx_set_descriptor_access_exiting;
++#endif
+ 
+     /*
+      * Do not enable EPT when (!cpu_has_vmx_pat), to prevent security hole
+      * (refer to https://xenbits.xen.org/xsa/advisory-60.html).
+      */
+     if ( cpu_has_vmx_ept && (cpu_has_vmx_pat || opt_force_ept) )
+     {
+         bool cpu_has_bug_pschange_mc = has_if_pschange_mc();
+ 
+         if ( opt_ept_exec_sp == -1 )
+         {
+             /* Default to non-executable superpages on vulnerable hardware. */
+             opt_ept_exec_sp = !cpu_has_bug_pschange_mc;
+ 
+             if ( cpu_has_bug_pschange_mc )
+                 printk("VMX: Disabling executable EPT superpages due to CVE-2018-12207\n");
+         }
+ 
+         vmx_function_table.caps.hap = true;
+         vmx_function_table.caps.altp2m = true;
+ 
+         vmx_function_table.caps.hap_superpage_2mb = cpu_has_vmx_ept_2mb;
+         vmx_function_table.caps.hap_superpage_1gb = cpu_has_vmx_ept_1gb;
+ 
+         setup_ept_dump();
+     }
+ 
+     if ( cpu_has_vmx_virtual_intr_delivery )
+     {
+         vmx_function_table.update_eoi_exit_bitmap = vmx_update_eoi_exit_bitmap;
+         vmx_function_table.process_isr = vmx_process_isr;
+         vmx_function_table.handle_eoi = vmx_handle_eoi;
+         vmx_function_table.caps.virtual_intr_delivery = true;
+     }
+ 
+     if ( cpu_has_vmx_posted_intr_processing )
+     {
+         alloc_direct_apic_vector(&posted_intr_vector, pi_notification_interrupt);
+         if ( iommu_intpost )
+         {
+             alloc_direct_apic_vector(&pi_wakeup_vector, pi_wakeup_interrupt);
+ 
+             vmx_function_table.pi_update_irte = vmx_pi_update_irte;
+         }
+ 
+         vmx_function_table.deliver_posted_intr = vmx_deliver_posted_intr;
+         vmx_function_table.sync_pir_to_irr     = vmx_sync_pir_to_irr;
+         vmx_function_table.test_pir            = vmx_test_pir;
+     }
+ 
+     if ( cpu_has_vmx_tsc_scaling )
+         vmx_function_table.tsc_scaling.ratio_frac_bits = 48;
+ 
+     model_specific_lbr = get_model_specific_lbr();
+     lbr_tsx_fixup_check();
+     ler_to_fixup_check();
+ 
+     return &vmx_function_table;
+ }
+ 
++void __init vmx_fill_funcs(void)
++{
++    /*
++     * Now that vmx_function_table was copied, populate all function pointers
++     * which may have been left at NULL, for __initdata_cf_clobber to have as
++     * much of an effect as possible.
++     */
++    if ( !cpu_has_xen_ibt )
++        return;
++
++#ifdef CONFIG_VM_EVENT
++    vmx_function_table.set_descriptor_access_exiting =
++        vmx_set_descriptor_access_exiting;
++#endif
++
++    vmx_function_table.update_eoi_exit_bitmap = vmx_update_eoi_exit_bitmap;
++    vmx_function_table.process_isr            = vmx_process_isr;
++    vmx_function_table.handle_eoi             = vmx_handle_eoi;
++
++    vmx_function_table.pi_update_irte = vmx_pi_update_irte;
++
++    vmx_function_table.deliver_posted_intr = vmx_deliver_posted_intr;
++    vmx_function_table.sync_pir_to_irr     = vmx_sync_pir_to_irr;
++    vmx_function_table.test_pir            = vmx_test_pir;
++}
++
+ /*
+  * Not all cases receive valid value in the VM-exit instruction length field.
+  * Callers must know what they're doing!
+  */
+@@ -3107,20 +3229,6 @@ void update_guest_eip(void)
+         hvm_inject_hw_exception(X86_EXC_DB, X86_EVENT_NO_EC);
+ }
+ 
+-static void cf_check vmx_fpu_dirty_intercept(void)
+-{
+-    struct vcpu *curr = current;
+-
+-    vmx_fpu_enter(curr);
+-
+-    /* Disable TS in guest CR0 unless the guest wants the exception too. */
+-    if ( !(curr->arch.hvm.guest_cr[0] & X86_CR0_TS) )
+-    {
+-        curr->arch.hvm.hw_cr[0] &= ~X86_CR0_TS;
+-        __vmwrite(GUEST_CR0, curr->arch.hvm.hw_cr[0]);
+-    }
+-}
+-
+ static void vmx_dr_access(unsigned long exit_qualification,
+                           struct cpu_user_regs *regs)
+ {
+@@ -3164,53 +3272,54 @@ static int vmx_vmfunc_intercept(struct cpu_user_regs *regs)
+ static int vmx_cr_access(cr_access_qual_t qual)
+ {
+     struct vcpu *curr = current;
+ 
+     switch ( qual.access_type )
+     {
+     case VMX_CR_ACCESS_TYPE_MOV_TO_CR:
+         return hvm_mov_to_cr(qual.cr, qual.gpr);
+ 
+     case VMX_CR_ACCESS_TYPE_MOV_FROM_CR:
+         return hvm_mov_from_cr(qual.cr, qual.gpr);
+ 
+     case VMX_CR_ACCESS_TYPE_CLTS:
+     {
+         unsigned long old = curr->arch.hvm.guest_cr[0];
+         unsigned long value = old & ~X86_CR0_TS;
+ 
+         /*
+          * Special case unlikely to be interesting to a
+          * VM_EVENT_FLAG_DENY-capable application, so the hvm_monitor_crX()
+          * return value is ignored for now.
+          */
+-        hvm_monitor_crX(CR0, value, old);
++        if ( vm_event_is_enabled(curr) )
++            hvm_monitor_crX(CR0, value, old);
+         curr->arch.hvm.guest_cr[0] = value;
+         vmx_update_guest_cr(curr, 0, 0);
+         TRACE(TRC_HVM_CLTS);
+         break;
+     }
+ 
+     case VMX_CR_ACCESS_TYPE_LMSW:
+     {
+         unsigned long value = curr->arch.hvm.guest_cr[0];
+         int rc;
+ 
+         /* LMSW can (1) set PE; (2) set or clear MP, EM, and TS. */
+         value = (value & ~(X86_CR0_MP|X86_CR0_EM|X86_CR0_TS)) |
+                 (qual.lmsw_data &
+                  (X86_CR0_PE|X86_CR0_MP|X86_CR0_EM|X86_CR0_TS));
+         TRACE(TRC_HVM_LMSW64, value, value >> 32);
+ 
+         if ( (rc = hvm_set_cr0(value, true)) == X86EMUL_EXCEPTION )
+             hvm_inject_hw_exception(X86_EXC_GP, 0);
+ 
+         return rc;
+     }
+ 
+     default:
+         ASSERT_UNREACHABLE();
+         return X86EMUL_UNHANDLEABLE;
+     }
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -3336,100 +3445,96 @@ static int is_last_branch_msr(u32 ecx)
+ static int cf_check vmx_msr_read_intercept(
+     unsigned int msr, uint64_t *msr_content)
+ {
+     struct vcpu *curr = current;
+     uint64_t tmp;
+ 
+     HVM_DBG_LOG(DBG_LEVEL_MSR, "ecx=%#x", msr);
+ 
+     switch ( msr )
+     {
+     case MSR_IA32_SYSENTER_CS:
+         __vmread(GUEST_SYSENTER_CS, msr_content);
+         break;
+     case MSR_IA32_SYSENTER_ESP:
+         __vmread(GUEST_SYSENTER_ESP, msr_content);
+         break;
+     case MSR_IA32_SYSENTER_EIP:
+         __vmread(GUEST_SYSENTER_EIP, msr_content);
+         break;
+ 
+     case MSR_FS_BASE:
+         __vmread(GUEST_FS_BASE, msr_content);
+         break;
+ 
+     case MSR_GS_BASE:
+         __vmread(GUEST_GS_BASE, msr_content);
+         break;
+ 
+     case MSR_SHADOW_GS_BASE:
+         *msr_content = read_gs_shadow();
+         break;
+ 
+     case MSR_STAR:
+         *msr_content = curr->arch.hvm.vmx.star;
+         break;
+ 
+     case MSR_LSTAR:
+         *msr_content = curr->arch.hvm.vmx.lstar;
+         break;
+ 
+     case MSR_CSTAR:
+         *msr_content = curr->arch.hvm.vmx.cstar;
+         break;
+ 
+     case MSR_SYSCALL_MASK:
+         *msr_content = curr->arch.hvm.vmx.sfmask;
+         break;
+ 
+     case MSR_IA32_DEBUGCTLMSR:
+         __vmread(GUEST_IA32_DEBUGCTL, msr_content);
+         break;
+ 
+     case MSR_IA32_VMX_BASIC...MSR_IA32_VMX_VMFUNC:
+         if ( !nvmx_msr_read_intercept(msr, msr_content) )
+             goto gp_fault;
+         break;
+     case MSR_IA32_MISC_ENABLE:
+         rdmsrl(MSR_IA32_MISC_ENABLE, *msr_content);
+         /* Debug Trace Store is not supported. */
+         *msr_content |= MSR_IA32_MISC_ENABLE_BTS_UNAVAIL |
+                        MSR_IA32_MISC_ENABLE_PEBS_UNAVAIL;
+         /* Perhaps vpmu will change some bits. */
+-        /* FALLTHROUGH */
++        fallthrough;
+     case MSR_P6_PERFCTR(0)...MSR_P6_PERFCTR(7):
+     case MSR_P6_EVNTSEL(0)...MSR_P6_EVNTSEL(3):
+     case MSR_CORE_PERF_FIXED_CTR0...MSR_CORE_PERF_FIXED_CTR2:
+     case MSR_CORE_PERF_FIXED_CTR_CTRL...MSR_CORE_PERF_GLOBAL_OVF_CTRL:
+     case MSR_IA32_PEBS_ENABLE:
+     case MSR_IA32_DS_AREA:
+         if ( vpmu_do_rdmsr(msr, msr_content) )
+             goto gp_fault;
+         break;
+ 
+     default:
+-        if ( passive_domain_do_rdmsr(msr, msr_content) )
+-            goto done;
+-
+         if ( vmx_read_guest_msr(curr, msr, msr_content) == 0 )
+             break;
+ 
+         if ( is_last_branch_msr(msr) )
+         {
+             *msr_content = 0;
+             break;
+         }
+ 
+-        if ( curr->domain->arch.msr_relaxed && !rdmsr_safe(msr, tmp) )
++        if ( curr->domain->arch.msr_relaxed && !rdmsr_safe(msr, &tmp) )
+         {
+             *msr_content = 0;
+             break;
+         }
+ 
+         gdprintk(XENLOG_WARNING, "RDMSR 0x%08x unimplemented\n", msr);
+         goto gp_fault;
+     }
+ 
+-done:
+     HVM_DBG_LOG(DBG_LEVEL_MSR, "returns: ecx=%#x, msr_value=%#"PRIx64,
+                 msr, *msr_content);
+     return X86EMUL_OKAY;
+@@ -3559,183 +3664,180 @@ void cf_check vmx_vlapic_msr_changed(struct vcpu *v)
+ static int cf_check vmx_msr_write_intercept(
+     unsigned int msr, uint64_t msr_content)
+ {
+     struct vcpu *v = current;
+     const struct cpu_policy *cp = v->domain->arch.cpu_policy;
+ 
+     HVM_DBG_LOG(DBG_LEVEL_MSR, "ecx=%#x, msr_value=%#"PRIx64, msr, msr_content);
+ 
+     switch ( msr )
+     {
+         uint64_t rsvd, tmp;
+ 
+     case MSR_IA32_SYSENTER_CS:
+         __vmwrite(GUEST_SYSENTER_CS, msr_content);
+         break;
+     case MSR_IA32_SYSENTER_ESP:
+         if ( !is_canonical_address(msr_content) )
+             goto gp_fault;
+         __vmwrite(GUEST_SYSENTER_ESP, msr_content);
+         break;
+     case MSR_IA32_SYSENTER_EIP:
+         if ( !is_canonical_address(msr_content) )
+             goto gp_fault;
+         __vmwrite(GUEST_SYSENTER_EIP, msr_content);
+         break;
+ 
+     case MSR_FS_BASE:
+     case MSR_GS_BASE:
+     case MSR_SHADOW_GS_BASE:
+         if ( !is_canonical_address(msr_content) )
+             goto gp_fault;
+ 
+         if ( msr == MSR_FS_BASE )
+             __vmwrite(GUEST_FS_BASE, msr_content);
+         else if ( msr == MSR_GS_BASE )
+             __vmwrite(GUEST_GS_BASE, msr_content);
+         else
+             write_gs_shadow(msr_content);
+ 
+         break;
+ 
+     case MSR_STAR:
+         v->arch.hvm.vmx.star = msr_content;
+         wrmsrl(MSR_STAR, msr_content);
+         break;
+ 
+     case MSR_LSTAR:
+         if ( !is_canonical_address(msr_content) )
+             goto gp_fault;
+         v->arch.hvm.vmx.lstar = msr_content;
+         wrmsrl(MSR_LSTAR, msr_content);
+         break;
+ 
+     case MSR_CSTAR:
+         if ( !is_canonical_address(msr_content) )
+             goto gp_fault;
+         v->arch.hvm.vmx.cstar = msr_content;
+         break;
+ 
+     case MSR_SYSCALL_MASK:
+         v->arch.hvm.vmx.sfmask = msr_content;
+         wrmsrl(MSR_SYSCALL_MASK, msr_content);
+         break;
+ 
+     case MSR_IA32_DEBUGCTLMSR:
+         rsvd = ~(IA32_DEBUGCTLMSR_LBR | IA32_DEBUGCTLMSR_BTF);
+ 
+         /* TODO: Wire vPMU settings properly through the CPUID policy */
+         if ( vpmu_is_set(vcpu_vpmu(v), VPMU_CPU_HAS_BTS) )
+         {
+             rsvd &= ~(IA32_DEBUGCTLMSR_TR | IA32_DEBUGCTLMSR_BTS |
+                       IA32_DEBUGCTLMSR_BTINT);
+ 
+             if ( cpu_has(&current_cpu_data, X86_FEATURE_DSCPL) )
+                 rsvd &= ~(IA32_DEBUGCTLMSR_BTS_OFF_OS |
+                           IA32_DEBUGCTLMSR_BTS_OFF_USR);
+         }
+ 
+         if ( cp->feat.rtm )
+             rsvd &= ~IA32_DEBUGCTLMSR_RTM;
+ 
+         if ( msr_content & rsvd )
+             goto gp_fault;
+ 
+         /*
+          * The Arch LBR spec (new in Ice Lake) states that CPUs with no
+          * model-specific LBRs implement MSR_DBG_CTL.LBR by discarding writes
+          * and always returning 0.
+          *
+          * Use this property in all cases where we don't know any
+          * model-specific LBR information, as it matches real hardware
+          * behaviour on post-Ice Lake systems.
+          */
+         if ( !model_specific_lbr )
+             msr_content &= ~IA32_DEBUGCTLMSR_LBR;
+ 
+         /*
+          * When a guest first enables LBR, arrange to save and restore the LBR
+          * MSRs and allow the guest direct access.
+          *
+          * Hitting -ENOSPC with the guest load/save list is definitely a
+          * hypervisor bug, whereas -ENOMEM for allocating the load/save list
+          * is simply unlucky (and shouldn't occur with sensible management by
+          * the toolstack).
+          *
+          * Either way, there is nothing we can do right now to recover, and
+          * the guest won't execute correctly either.  Simply crash the domain
+          * to make the failure obvious.
+          */
+         if ( !(v->arch.hvm.vmx.lbr_flags & LBR_MSRS_INSERTED) &&
+              (msr_content & IA32_DEBUGCTLMSR_LBR) )
+         {
+             const struct lbr_info *lbr = model_specific_lbr;
+ 
+             for ( ; lbr->count; lbr++ )
+             {
+                 unsigned int i;
+ 
+                 for ( i = 0; i < lbr->count; i++ )
+                 {
+                     int rc = vmx_add_guest_msr(v, lbr->base + i, 0);
+ 
+                     if ( unlikely(rc) )
+                     {
+                         gprintk(XENLOG_ERR,
+                                 "Guest load/save list error %d\n", rc);
+                         domain_crash(v->domain);
+                         return X86EMUL_OKAY;
+                     }
+ 
+                     vmx_clear_msr_intercept(v, lbr->base + i, VMX_MSR_RW);
+                 }
+             }
+ 
+             v->arch.hvm.vmx.lbr_flags |= LBR_MSRS_INSERTED;
+             if ( lbr_tsx_fixup_needed )
+                 v->arch.hvm.vmx.lbr_flags |= LBR_FIXUP_TSX;
+             if ( ler_to_fixup_needed )
+                 v->arch.hvm.vmx.lbr_flags |= LBR_FIXUP_LER_TO;
+         }
+ 
+         __vmwrite(GUEST_IA32_DEBUGCTL, msr_content);
+         break;
+ 
+     case MSR_IA32_MISC_ENABLE:
+         /*
+          * Silently drop writes that don't change the reported value: At least
+          * some Windows guests will expect to be able to write to MISC_ENABLE
+          * with the same value that's been read from it.
+          */
+         if ( vmx_msr_read_intercept(msr, &tmp) != X86EMUL_OKAY ||
+              tmp != msr_content )
+             goto gp_fault;
+         break;
+ 
+     case MSR_P6_PERFCTR(0)...MSR_P6_PERFCTR(7):
+     case MSR_P6_EVNTSEL(0)...MSR_P6_EVNTSEL(7):
+     case MSR_CORE_PERF_FIXED_CTR0...MSR_CORE_PERF_FIXED_CTR2:
+     case MSR_CORE_PERF_FIXED_CTR_CTRL...MSR_CORE_PERF_GLOBAL_OVF_CTRL:
+     case MSR_IA32_PEBS_ENABLE:
+     case MSR_IA32_DS_AREA:
+          if ( vpmu_do_wrmsr(msr, msr_content) )
+             goto gp_fault;
+         break;
+ 
+     default:
+-        if ( passive_domain_do_wrmsr(msr, msr_content) )
+-            return X86EMUL_OKAY;
+-
+         if ( vmx_write_guest_msr(v, msr, msr_content) == 0 ||
+              is_last_branch_msr(msr) )
+             break;
+ 
+-        if ( v->domain->arch.msr_relaxed && !rdmsr_safe(msr, msr_content) )
++        if ( v->domain->arch.msr_relaxed && !rdmsr_safe(msr, &msr_content) )
+             break;
+ 
+         gdprintk(XENLOG_WARNING,
+                  "WRMSR 0x%08x val 0x%016"PRIx64" unimplemented\n",
+                  msr, msr_content);
+         goto gp_fault;
+     }
+ 
+     return X86EMUL_OKAY;
+@@ -3761,10 +3863,10 @@ static void vmx_do_extint(struct cpu_user_regs *regs)
+ static void cf_check vmx_wbinvd_intercept(void)
+ {
+     if ( !cache_flush_permitted(current->domain) || iommu_snoop )
+         return;
+ 
+     if ( cpu_has_wbinvd_exiting )
+-        flush_all(FLUSH_CACHE);
++        flush_all(FLUSH_CACHE_EVICT);
+     else
+         wbinvd();
+ }
+@@ -3943,33 +4045,33 @@ static int vmx_handle_eoi_write(void)
+ /*
+  * Propagate VM_EXIT_INTR_INFO to VM_ENTRY_INTR_INFO.  Used to mirror an
+  * intercepted exception back to the guest as if Xen hadn't intercepted it.
+  *
+  * It is the callers responsibility to ensure that this function is only used
+  * in the context of an appropriate vmexit.
+  */
+ static void vmx_propagate_intr(unsigned long intr)
+ {
+     struct x86_event event = {
+         .vector = MASK_EXTR(intr, INTR_INFO_VECTOR_MASK),
+         .type = MASK_EXTR(intr, INTR_INFO_INTR_TYPE_MASK),
+     };
+     unsigned long tmp;
+ 
+     if ( intr & INTR_INFO_DELIVER_CODE_MASK )
+     {
+         __vmread(VM_EXIT_INTR_ERROR_CODE, &tmp);
+         event.error_code = tmp;
+     }
+     else
+         event.error_code = X86_EVENT_NO_EC;
+ 
+-    if ( event.type >= X86_EVENTTYPE_SW_INTERRUPT )
++    if ( event.type >= X86_ET_SW_INT )
+     {
+         __vmread(VM_EXIT_INSTRUCTION_LEN, &tmp);
+         event.insn_len = tmp;
+     }
+     else
+         event.insn_len = 0;
+ 
+     hvm_inject_event(&event);
+ }
+@@ -3977,38 +4079,38 @@ static void vmx_propagate_intr(unsigned long intr)
+ static void vmx_idtv_reinject(unsigned long idtv_info)
+ {
+ 
+     /* Event delivery caused this intercept? Queue for redelivery. */
+     if ( unlikely(idtv_info & INTR_INFO_VALID_MASK) )
+     {
+         if ( hvm_event_needs_reinjection(MASK_EXTR(idtv_info,
+                                                    INTR_INFO_INTR_TYPE_MASK),
+                                          idtv_info & INTR_INFO_VECTOR_MASK) )
+         {
+             /* See SDM 3B 25.7.1.1 and .2 for info about masking resvd bits. */
+             __vmwrite(VM_ENTRY_INTR_INFO,
+                       idtv_info & ~INTR_INFO_RESVD_BITS_MASK);
+             if ( idtv_info & INTR_INFO_DELIVER_CODE_MASK )
+             {
+                 unsigned long ec;
+ 
+                 __vmread(IDT_VECTORING_ERROR_CODE, &ec);
+                 __vmwrite(VM_ENTRY_EXCEPTION_ERROR_CODE, ec);
+             }
+         }
+ 
+         /*
+          * Clear NMI-blocking interruptibility info if an NMI delivery faulted.
+          * Re-delivery will re-set it (see SDM 3B 25.7.1.2).
+          */
+         if ( cpu_has_vmx_vnmi &&
+              ((idtv_info & INTR_INFO_INTR_TYPE_MASK) ==
+-              MASK_INSR(X86_EVENTTYPE_NMI, INTR_INFO_INTR_TYPE_MASK)) )
++              MASK_INSR(X86_ET_NMI, INTR_INFO_INTR_TYPE_MASK)) )
+         {
+             unsigned long intr_info;
+ 
+             __vmread(GUEST_INTERRUPTIBILITY_INFO, &intr_info);
+             __vmwrite(GUEST_INTERRUPTIBILITY_INFO,
+                       intr_info & ~VMX_INTR_SHADOW_NMI);
+         }
+     }
+ }
+@@ -4074,688 +4176,696 @@ static void undo_nmis_unblocked_by_iret(void)
+ void asmlinkage vmx_vmexit_handler(struct cpu_user_regs *regs)
+ {
+     unsigned long exit_qualification, exit_reason, idtv_info, intr_info = 0;
+     unsigned long cs_ar_bytes = 0;
+     unsigned int vector = 0;
+     struct vcpu *v = current;
+     struct domain *currd = v->domain;
+ 
+     __vmread(GUEST_RIP,    &regs->rip);
+     __vmread(GUEST_RSP,    &regs->rsp);
+     __vmread(GUEST_RFLAGS, &regs->rflags);
+ 
+     if ( hvm_long_mode_active(v) )
+         __vmread(GUEST_CS_AR_BYTES, &cs_ar_bytes);
+ 
+     hvm_sanitize_regs_fields(regs, !(cs_ar_bytes & X86_SEG_AR_CS_LM_ACTIVE));
+ 
+     if ( paging_mode_hap(v->domain) )
+     {
+         /*
+          * Xen allows the guest to modify some CR4 bits directly, update cached
+          * values to match.
+          */
+         __vmread(GUEST_CR4, &v->arch.hvm.hw_cr[4]);
+         v->arch.hvm.guest_cr[4] &= v->arch.hvm.vmx.cr4_host_mask;
+         v->arch.hvm.guest_cr[4] |= (v->arch.hvm.hw_cr[4] &
+                                     ~v->arch.hvm.vmx.cr4_host_mask);
+ 
+         __vmread(GUEST_CR3, &v->arch.hvm.hw_cr[3]);
+         if ( vmx_unrestricted_guest(v) || hvm_paging_enabled(v) )
+             v->arch.hvm.guest_cr[3] = v->arch.hvm.hw_cr[3];
+     }
+ 
+     __vmread(VM_EXIT_REASON, &exit_reason);
+ 
+     if ( hvm_long_mode_active(v) )
+         TRACE_TIME(TRC_HVM_VMX_EXIT64, exit_reason, regs->rip, regs->rip >> 32);
+     else
+         TRACE_TIME(TRC_HVM_VMX_EXIT, exit_reason, regs->eip);
+ 
+     perfc_incra(vmexits, (uint16_t)exit_reason);
+ 
+     /* Handle the interrupt we missed before allowing any more in. */
+     switch ( (uint16_t)exit_reason )
+     {
+     case EXIT_REASON_EXTERNAL_INTERRUPT:
+         vmx_do_extint(regs);
+         break;
+     case EXIT_REASON_EXCEPTION_NMI:
+         __vmread(VM_EXIT_INTR_INFO, &intr_info);
+         BUG_ON(!(intr_info & INTR_INFO_VALID_MASK));
+         vector = intr_info & INTR_INFO_VECTOR_MASK;
+         if ( vector == X86_EXC_MC )
+             do_machine_check(regs);
+         if ( (vector == X86_EXC_NMI) &&
+              ((intr_info & INTR_INFO_INTR_TYPE_MASK) ==
+-              MASK_INSR(X86_EVENTTYPE_NMI, INTR_INFO_INTR_TYPE_MASK)) )
++              MASK_INSR(X86_ET_NMI, INTR_INFO_INTR_TYPE_MASK)) )
+         {
+             do_nmi(regs);
+             enable_nmis();
+         }
+         break;
+     case EXIT_REASON_MCE_DURING_VMENTRY:
+         do_machine_check(regs);
+         break;
+ 
+     case EXIT_REASON_INIT:
+         printk(XENLOG_ERR "Error: INIT received - ignoring\n");
+         break;
+     }
+ 
+     /* Now enable interrupts so it's safe to take locks. */
+     local_irq_enable();
+ 
+     /*
+      * If the guest has the ability to switch EPTP without an exit,
+      * figure out whether it has done so and update the altp2m data.
+      */
+     if ( altp2m_active(v->domain) &&
+         (v->arch.hvm.vmx.secondary_exec_control &
+         SECONDARY_EXEC_ENABLE_VM_FUNCTIONS) )
+     {
+         unsigned long idx;
+ 
+         if ( v->arch.hvm.vmx.secondary_exec_control &
+             SECONDARY_EXEC_ENABLE_VIRT_EXCEPTIONS )
+             __vmread(EPTP_INDEX, &idx);
+         else
+         {
+             unsigned long eptp;
+ 
+             __vmread(EPT_POINTER, &eptp);
+ 
+             if ( (idx = p2m_find_altp2m_by_eptp(v->domain, eptp)) ==
+                  INVALID_ALTP2M )
+             {
+                 gdprintk(XENLOG_ERR, "EPTP not found in alternate p2m list\n");
+                 domain_crash(v->domain);
+ 
+                 return;
+             }
+         }
+ 
+         p2m_set_altp2m(v, idx);
+     }
+ 
+-    if ( unlikely(currd->arch.monitor.vmexit_enabled) )
++    if ( vm_event_is_enabled(v) &&
++         unlikely(currd->arch.monitor.vmexit_enabled) )
+     {
+         int rc;
+ 
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+         rc = hvm_monitor_vmexit(exit_reason, exit_qualification);
+         if ( rc < 0 )
+             goto exit_and_crash;
+         if ( rc )
+             return;
+     }
+ 
+     if ( unlikely(exit_reason & VMX_EXIT_REASONS_BUS_LOCK) )
+     {
+         perfc_incr(buslock);
+         exit_reason &= ~VMX_EXIT_REASONS_BUS_LOCK;
+     }
+ 
+     /* XXX: This looks ugly, but we need a mechanism to ensure
+      * any pending vmresume has really happened
+      */
+     vcpu_nestedhvm(v).nv_vmswitch_in_progress = 0;
+     if ( nestedhvm_vcpu_in_guestmode(v) )
+     {
+         paging_update_nestedmode(v);
+         if ( nvmx_n2_vmexit_handler(regs, exit_reason) )
+             goto out;
+     }
+ 
+     if ( unlikely(exit_reason & VMX_EXIT_REASONS_FAILED_VMENTRY) )
+         return vmx_failed_vmentry(exit_reason, regs);
+ 
+     if ( v->arch.hvm.vmx.vmx_realmode )
+     {
+         /* Put RFLAGS back the way the guest wants it */
+         regs->eflags &= ~(X86_EFLAGS_VM | X86_EFLAGS_IOPL);
+         regs->eflags |= (v->arch.hvm.vmx.vm86_saved_eflags & X86_EFLAGS_IOPL);
+ 
+         /* Unless this exit was for an interrupt, we've hit something
+          * vm86 can't handle.  Try again, using the emulator. */
+         switch ( exit_reason )
+         {
+         case EXIT_REASON_EXCEPTION_NMI:
+             if ( vector != X86_EXC_PF && vector != X86_EXC_NMI &&
+                  vector != X86_EXC_MC )
+             {
+         default:
+                 perfc_incr(realmode_exits);
+                 v->arch.hvm.vmx.vmx_emulate = 1;
+                 TRACE(TRC_HVM_REALMODE_EMULATE);
+                 return;
+             }
+         case EXIT_REASON_EXTERNAL_INTERRUPT:
+         case EXIT_REASON_INIT:
+         case EXIT_REASON_SIPI:
+         case EXIT_REASON_PENDING_VIRT_INTR:
+         case EXIT_REASON_PENDING_VIRT_NMI:
+         case EXIT_REASON_MCE_DURING_VMENTRY:
+         case EXIT_REASON_GETSEC:
+         case EXIT_REASON_ACCESS_GDTR_OR_IDTR:
+         case EXIT_REASON_ACCESS_LDTR_OR_TR:
+         case EXIT_REASON_VMX_PREEMPTION_TIMER_EXPIRED:
+         case EXIT_REASON_INVEPT:
+         case EXIT_REASON_INVVPID:
+             break;
+         }
+     }
+ 
+     hvm_maybe_deassert_evtchn_irq();
+ 
+     __vmread(IDT_VECTORING_INFO, &idtv_info);
+     if ( exit_reason != EXIT_REASON_TASK_SWITCH )
+         vmx_idtv_reinject(idtv_info);
+ 
+     switch ( exit_reason )
+     {
+         unsigned long ecode;
+ 
+     case EXIT_REASON_EXCEPTION_NMI:
+     {
+         /*
+          * We don't set the software-interrupt exiting (INT n).
+          * (1) We can get an exception (e.g. #PG) in the guest, or
+          * (2) NMI
+          */
+ 
+         /*
+          * Re-set the NMI shadow if vmexit caused by a guest IRET fault (see 3B
+          * 25.7.1.2, "Resuming Guest Software after Handling an Exception").
+          * (NB. If we emulate this IRET for any reason, we should re-clear!)
+          */
+         if ( unlikely(intr_info & INTR_INFO_NMI_UNBLOCKED_BY_IRET) &&
+              !(idtv_info & INTR_INFO_VALID_MASK) &&
+              (vector != X86_EXC_DF) )
+             undo_nmis_unblocked_by_iret();
+ 
+         perfc_incra(cause_vector, vector);
+ 
+         switch ( vector )
+         {
+         case X86_EXC_DB:
+             /*
+              * Updates DR6 where debugger can peek (See 3B 23.2.1,
+              * Table 23-1, "Exit Qualification for Debug Exceptions").
+              */
+             __vmread(EXIT_QUALIFICATION, &exit_qualification);
+             TRACE(TRC_HVM_TRAP_DEBUG, exit_qualification);
+             __restore_debug_registers(v);
+             write_debugreg(6, exit_qualification | DR_STATUS_RESERVED_ONE);
+ 
+             /*
+              * Work around SingleStep + STI/MovSS VMEntry failures.
+              *
+              * We intercept #DB unconditionally to work around CVE-2015-8104 /
+              * XSA-156 (guest-kernel induced host DoS).
+              *
+              * STI/MovSS shadows block/defer interrupts/exceptions (exact
+              * details are complicated and poorly documented).  Debug
+              * exceptions delayed for any reason are stored in the
+              * PENDING_DBG_EXCEPTIONS field.
+              *
+              * The falling edge of PENDING_DBG causes #DB to be delivered,
+              * resulting in a VMExit, as #DB is intercepted.  The VMCS still
+              * reports blocked-by-STI/MovSS.
+              *
+              * The VMEntry checks when EFLAGS.TF is set don't like a VMCS in
+              * this state.  Despite a #DB queued in VMENTRY_INTR_INFO, the
+              * state is rejected as DR6.BS isn't pending.  Fix this up.
+              */
+             if ( unlikely(regs->eflags & X86_EFLAGS_TF) )
+             {
+                 unsigned long int_info;
+ 
+                 __vmread(GUEST_INTERRUPTIBILITY_INFO, &int_info);
+ 
+                 if ( int_info & (VMX_INTR_SHADOW_STI | VMX_INTR_SHADOW_MOV_SS) )
+                 {
+                     unsigned long pending_dbg;
+ 
+                     __vmread(GUEST_PENDING_DBG_EXCEPTIONS, &pending_dbg);
+                     __vmwrite(GUEST_PENDING_DBG_EXCEPTIONS,
+                               pending_dbg | DR_STEP);
+                 }
+             }
+ 
+             if ( !v->domain->debugger_attached )
+             {
+                 unsigned long insn_len = 0;
+-                int rc;
++                int rc = 0;
+                 unsigned long trap_type = MASK_EXTR(intr_info,
+                                                     INTR_INFO_INTR_TYPE_MASK);
+ 
+-                if ( trap_type >= X86_EVENTTYPE_SW_INTERRUPT )
++                if ( trap_type >= X86_ET_SW_INT )
+                     __vmread(VM_EXIT_INSTRUCTION_LEN, &insn_len);
+ 
+-                rc = hvm_monitor_debug(regs->rip,
+-                                       HVM_MONITOR_DEBUG_EXCEPTION,
+-                                       trap_type, insn_len, 0);
+-
+-                if ( rc < 0 )
+-                    goto exit_and_crash;
++                if ( vm_event_is_enabled(v) )
++                {
++                    rc = hvm_monitor_debug(regs->rip,
++                                           HVM_MONITOR_DEBUG_EXCEPTION,
++                                           trap_type, insn_len, 0);
++                    if ( rc < 0 )
++                        goto exit_and_crash;
++                }
+                 if ( !rc )
+                     vmx_propagate_intr(intr_info);
+             }
+             else
+                 domain_pause_for_debugger();
+             break;
+         case X86_EXC_BP:
+             TRACE(TRC_HVM_TRAP, vector);
+             if ( !v->domain->debugger_attached )
+             {
+                 unsigned long insn_len;
+-                int rc;
++                int rc = 0;
+ 
+                 __vmread(VM_EXIT_INSTRUCTION_LEN, &insn_len);
+-                rc = hvm_monitor_debug(regs->rip,
+-                                       HVM_MONITOR_SOFTWARE_BREAKPOINT,
+-                                       X86_EVENTTYPE_SW_EXCEPTION,
+-                                       insn_len, 0);
++                if ( vm_event_is_enabled(v) )
++                {
++                    rc = hvm_monitor_debug(regs->rip,
++                                           HVM_MONITOR_SOFTWARE_BREAKPOINT,
++                                           X86_ET_SW_EXC,
++                                           insn_len, 0);
+ 
+-                if ( rc < 0 )
+-                    goto exit_and_crash;
++                    if ( rc < 0 )
++                        goto exit_and_crash;
++                }
+                 if ( !rc )
+                     vmx_propagate_intr(intr_info);
+             }
+             else
+             {
+                 update_guest_eip(); /* Safe: INT3 */
+                 v->arch.gdbsx_vcpu_event = X86_EXC_BP;
+                 domain_pause_for_debugger();
+             }
+             break;
+-        case X86_EXC_NM:
+-            TRACE(TRC_HVM_TRAP, vector);
+-            vmx_fpu_dirty_intercept();
+-            break;
++
+         case X86_EXC_PF:
+             __vmread(EXIT_QUALIFICATION, &exit_qualification);
+             __vmread(VM_EXIT_INTR_ERROR_CODE, &ecode);
+             regs->error_code = ecode;
+ 
+             HVM_DBG_LOG(DBG_LEVEL_VMMU,
+                         "eax=%lx, ebx=%lx, ecx=%lx, edx=%lx, esi=%lx, edi=%lx",
+                         regs->rax, regs->rbx, regs->rcx,
+                         regs->rdx, regs->rsi, regs->rdi);
+ 
+             if ( paging_fault(exit_qualification, regs) )
+             {
+                 if ( trace_will_trace_event(TRC_SHADOW) )
+                     break;
+                 if ( hvm_long_mode_active(v) )
+                     TRACE(TRC_HVM_PF_XEN64, regs->error_code,
+                           exit_qualification, exit_qualification >> 32);
+                 else
+                     TRACE(TRC_HVM_PF_XEN, regs->error_code, exit_qualification);
+                 break;
+             }
+ 
+             hvm_inject_page_fault(regs->error_code, exit_qualification);
+             break;
+         case X86_EXC_AC:
+             TRACE(TRC_HVM_TRAP, vector);
+             vmx_propagate_intr(intr_info);
+             break;
+         case X86_EXC_NMI:
+             if ( MASK_EXTR(intr_info, INTR_INFO_INTR_TYPE_MASK) !=
+-                 X86_EVENTTYPE_NMI )
++                 X86_ET_NMI )
+                 goto exit_and_crash;
+             TRACE(TRC_HVM_NMI);
+             /* Already handled above. */
+             break;
+         case X86_EXC_MC:
+             TRACE(TRC_HVM_MCE);
+             /* Already handled above. */
+             break;
+         case X86_EXC_UD:
+             TRACE(TRC_HVM_TRAP, vector);
+             hvm_ud_intercept(regs);
+             break;
+         default:
+             TRACE(TRC_HVM_TRAP, vector);
+             goto exit_and_crash;
+         }
+         break;
+     }
+ 
+     case EXIT_REASON_TRIPLE_FAULT:
+         hvm_triple_fault();
+         break;
+     case EXIT_REASON_PENDING_VIRT_INTR:
+         /* Disable the interrupt window. */
+         v->arch.hvm.vmx.exec_control &= ~CPU_BASED_VIRTUAL_INTR_PENDING;
+         vmx_update_cpu_exec_control(v);
+         break;
+     case EXIT_REASON_PENDING_VIRT_NMI:
+         /* Disable the NMI window. */
+         v->arch.hvm.vmx.exec_control &= ~CPU_BASED_VIRTUAL_NMI_PENDING;
+         vmx_update_cpu_exec_control(v);
+         break;
+     case EXIT_REASON_TASK_SWITCH: {
+         static const uint8_t reasons[] = {
+             TSW_call_or_int, TSW_iret, TSW_jmp, TSW_call_or_int
+         };
+         unsigned int inst_len, source;
+ 
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+         source = (exit_qualification >> 30) & 3;
+         /* Vectored event should fill in interrupt information. */
+         WARN_ON((source == 3) && !(idtv_info & INTR_INFO_VALID_MASK));
+         /*
+          * In the following cases there is an instruction to skip over:
+          *  - TSW is due to a CALL, IRET or JMP instruction.
+          *  - TSW is a vectored event due to a SW exception or SW interrupt.
+          */
+         inst_len = ((source != 3) ||        /* CALL, IRET, or JMP? */
+                     (MASK_EXTR(idtv_info, INTR_INFO_INTR_TYPE_MASK)
+                      > 3)) /* IntrType > 3? */
+             ? get_instruction_length() /* Safe: SDM 3B 23.2.4 */ : 0;
+         if ( (source == 3) && (idtv_info & INTR_INFO_DELIVER_CODE_MASK) )
+             __vmread(IDT_VECTORING_ERROR_CODE, &ecode);
+         else
+              ecode = -1;
+ 
+         hvm_task_switch(exit_qualification, reasons[source], ecode, inst_len,
+                         0 /* EFLAGS.RF already updated. */);
+         break;
+     }
+     case EXIT_REASON_CPUID:
+     {
+         int rc = hvm_vmexit_cpuid(regs, get_instruction_length());
+ 
+         /*
+          * rc < 0 error in monitor/vm_event, crash
+          * !rc    continue normally
+          * rc > 0 paused waiting for response, work here is done
+          */
+         if ( rc < 0 )
+             goto exit_and_crash;
+         if ( !rc )
+             update_guest_eip(); /* Safe: CPUID */
+         break;
+     }
+     case EXIT_REASON_HLT:
+         update_guest_eip(); /* Safe: HLT */
+         hvm_hlt(regs->eflags);
+         break;
+     case EXIT_REASON_INVLPG:
+         update_guest_eip(); /* Safe: INVLPG */
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+         vmx_invlpg_intercept(exit_qualification);
+         break;
+     case EXIT_REASON_RDTSCP:
+         if ( !currd->arch.cpuid->extd.rdtscp )
+         {
+             hvm_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
+             break;
+         }
+ 
+         regs->rcx = v->arch.msrs->tsc_aux;
+         /* fall through */
+     case EXIT_REASON_RDTSC:
+         update_guest_eip(); /* Safe: RDTSC, RDTSCP */
+         hvm_rdtsc_intercept(regs);
+         break;
+ 
+     case EXIT_REASON_VMCALL:
+         TRACE(TRC_HVM_VMMCALL, regs->eax);
+ 
+         if ( hvm_hypercall(regs) == HVM_HCALL_completed )
+             update_guest_eip(); /* Safe: VMCALL */
+         break;
+ 
+     case EXIT_REASON_CR_ACCESS:
+     {
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+         if ( vmx_cr_access(exit_qualification) == X86EMUL_OKAY )
+             update_guest_eip(); /* Safe: MOV Cn, LMSW, CLTS */
+         break;
+     }
+     case EXIT_REASON_DR_ACCESS:
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+         vmx_dr_access(exit_qualification, regs);
+         break;
+     case EXIT_REASON_MSR_READ:
+     {
+         uint64_t msr_content = 0;
+ 
+         switch ( hvm_msr_read_intercept(regs->ecx, &msr_content) )
+         {
+         case X86EMUL_OKAY:
+             msr_split(regs, msr_content);
+             update_guest_eip(); /* Safe: RDMSR */
+             break;
+ 
+         case X86EMUL_EXCEPTION:
+             hvm_inject_hw_exception(X86_EXC_GP, 0);
+             break;
+         }
+         break;
+     }
+ 
+     case EXIT_REASON_MSR_WRITE:
+         switch ( hvm_msr_write_intercept(regs->ecx, msr_fold(regs), true) )
+         {
+         case X86EMUL_OKAY:
+             update_guest_eip(); /* Safe: WRMSR */
+             break;
+ 
+         case X86EMUL_EXCEPTION:
+             hvm_inject_hw_exception(X86_EXC_GP, 0);
+             break;
+         }
+         break;
+ 
+     case EXIT_REASON_VMXOFF:
+     case EXIT_REASON_VMXON:
+     case EXIT_REASON_VMCLEAR:
+     case EXIT_REASON_VMPTRLD:
+     case EXIT_REASON_VMPTRST:
+     case EXIT_REASON_VMREAD:
+     case EXIT_REASON_VMWRITE:
+     case EXIT_REASON_VMLAUNCH:
+     case EXIT_REASON_VMRESUME:
+     case EXIT_REASON_INVEPT:
+     case EXIT_REASON_INVVPID:
+         if ( nvmx_handle_vmx_insn(regs, exit_reason) == X86EMUL_OKAY )
+             update_guest_eip();
+         break;
+ 
+     case EXIT_REASON_VMFUNC:
+         if ( vmx_vmfunc_intercept(regs) != X86EMUL_OKAY )
+             hvm_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
+         else
+             update_guest_eip();
+         break;
+ 
+     case EXIT_REASON_MWAIT_INSTRUCTION:
+     case EXIT_REASON_MONITOR_INSTRUCTION:
+     case EXIT_REASON_GETSEC:
+         /*
+          * We should never exit on GETSEC because CR4.SMXE is always 0 when
+          * running in guest context, and the CPU checks that before getting
+          * as far as vmexit.
+          */
+         WARN_ON(exit_reason == EXIT_REASON_GETSEC);
+         hvm_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
+         break;
+ 
+     case EXIT_REASON_APIC_ACCESS:
+         if ( !vmx_handle_eoi_write() && !handle_mmio() )
+             hvm_inject_hw_exception(X86_EXC_GP, 0);
+         break;
+ 
+     case EXIT_REASON_EOI_INDUCED:
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+ 
+         ASSERT(cpu_has_vmx_virtual_intr_delivery);
+ 
+         vlapic_handle_EOI(vcpu_vlapic(v), exit_qualification);
+         break;
+ 
+     case EXIT_REASON_IO_INSTRUCTION:
+     {
+         union {
+             unsigned long raw;
+             struct {
+                 uint16_t size:3;
+                 bool     in:1;
+                 bool     str:1;
+                 bool     rep:1;
+                 bool     imm:1;
+                 uint16_t :9;
+                 uint16_t port;
+             };
+         } io_qual;
+         unsigned int bytes;
+-        int rc;
+ 
+         __vmread(EXIT_QUALIFICATION, &io_qual.raw);
+         bytes = io_qual.size + 1;
+ 
+-        rc = hvm_monitor_io(io_qual.port, bytes, io_qual.in, io_qual.str);
+-        if ( rc < 0 )
+-            goto exit_and_crash;
+-        if ( rc )
+-            break;
++        if ( vm_event_is_enabled(v) )
++        {
++            int rc;
++
++            rc = hvm_monitor_io(io_qual.port, bytes, io_qual.in, io_qual.str);
++            if ( rc < 0 )
++                goto exit_and_crash;
++            if ( rc )
++                break;
++        }
+ 
+         if ( io_qual.str )
+         {
+             if ( !hvm_emulate_one_insn(x86_insn_is_portio, "port I/O") )
+                 hvm_inject_hw_exception(X86_EXC_GP, 0);
+         }
+         else
+         {
+             if ( handle_pio(io_qual.port, bytes,
+                             io_qual.in ? IOREQ_READ : IOREQ_WRITE) )
+                 update_guest_eip(); /* Safe: IN, OUT */
+         }
+         break;
+     }
+ 
+     case EXIT_REASON_INVD:
+     case EXIT_REASON_WBINVD:
+     {
+         update_guest_eip(); /* Safe: INVD, WBINVD */
+         vmx_wbinvd_intercept();
+         break;
+     }
+ 
+     case EXIT_REASON_EPT_VIOLATION:
+     {
+         paddr_t gpa;
+ 
+         __vmread(GUEST_PHYSICAL_ADDRESS, &gpa);
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+ 
+         if ( unlikely(exit_qualification & INTR_INFO_NMI_UNBLOCKED_BY_IRET) &&
+              !(idtv_info & INTR_INFO_VALID_MASK) )
+             undo_nmis_unblocked_by_iret();
+ 
+         ept_handle_violation(exit_qualification, gpa);
+         break;
+     }
+ 
+     case EXIT_REASON_EPT_MISCONFIG:
+     {
+         paddr_t gpa;
+ 
+         __vmread(GUEST_PHYSICAL_ADDRESS, &gpa);
+         if ( !ept_handle_misconfig(gpa) )
+             goto exit_and_crash;
+         break;
+     }
+ 
+     case EXIT_REASON_MONITOR_TRAP_FLAG:
+         v->arch.hvm.vmx.exec_control &= ~CPU_BASED_MONITOR_TRAP_FLAG;
+         vmx_update_cpu_exec_control(v);
+         if ( v->arch.hvm.single_step )
+         {
+-            hvm_monitor_debug(regs->rip,
+-                              HVM_MONITOR_SINGLESTEP_BREAKPOINT,
+-                              0, 0, 0);
++            if ( vm_event_is_enabled(v) )
++                hvm_monitor_debug(regs->rip,
++                                  HVM_MONITOR_SINGLESTEP_BREAKPOINT,
++                                  0, 0, 0);
+ 
+             if ( v->domain->debugger_attached )
+                 domain_pause_for_debugger();
+         }
+ 
+         break;
+ 
+     case EXIT_REASON_PAUSE_INSTRUCTION:
+         perfc_incr(pauseloop_exits);
+-        do_sched_op(SCHEDOP_yield, guest_handle_from_ptr(NULL, void));
++        vcpu_yield();
+         break;
+ 
+     case EXIT_REASON_XSETBV:
+         if ( hvm_handle_xsetbv(regs->ecx, msr_fold(regs)) == X86EMUL_OKAY )
+             update_guest_eip(); /* Safe: XSETBV */
+         break;
+ 
+     case EXIT_REASON_APIC_WRITE:
+         vmx_handle_apic_write();
+         break;
+ 
+     case EXIT_REASON_PML_FULL:
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+ 
+         if ( unlikely(exit_qualification & INTR_INFO_NMI_UNBLOCKED_BY_IRET) &&
+              !(idtv_info & INTR_INFO_VALID_MASK) )
+             undo_nmis_unblocked_by_iret();
+ 
+         ept_vcpu_flush_pml_buffer(v);
+         break;
+ 
+     case EXIT_REASON_XSAVES:
+         vmx_handle_xsaves();
+         break;
+ 
+     case EXIT_REASON_XRSTORS:
+         vmx_handle_xrstors();
+         break;
+ 
+     case EXIT_REASON_ACCESS_GDTR_OR_IDTR:
+     case EXIT_REASON_ACCESS_LDTR_OR_TR:
+         vmx_handle_descriptor_access(exit_reason);
+         break;
+ 
+     case EXIT_REASON_NOTIFY:
+         __vmread(EXIT_QUALIFICATION, &exit_qualification);
+ 
+         if ( unlikely(exit_qualification & NOTIFY_VM_CONTEXT_INVALID) )
+         {
+             perfc_incr(vmnotify_crash);
+             gprintk(XENLOG_ERR, "invalid VM context after notify vmexit\n");
+             domain_crash(v->domain);
+             break;
+         }
+ 
+         if ( unlikely(exit_qualification & INTR_INFO_NMI_UNBLOCKED_BY_IRET) )
+             undo_nmis_unblocked_by_iret();
+ 
+         break;
+ 
+     case EXIT_REASON_EXTERNAL_INTERRUPT:  /* Handled earlier */
+     case EXIT_REASON_INIT:                /* Handled earlier */
+     case EXIT_REASON_TPR_BELOW_THRESHOLD: /* Handled later in vmx_intr_assist() */
+     case EXIT_REASON_BUS_LOCK:            /* Nothing to do (rate-limit only) */
+         break;
+ 
+     case EXIT_REASON_VMX_PREEMPTION_TIMER_EXPIRED:
+     case EXIT_REASON_INVPCID:
+     /* fall through */
+     default:
+     exit_and_crash:
+         gprintk(XENLOG_ERR, "Unexpected vmexit: reason %lu\n", exit_reason);
+ 
+         if ( vmx_get_cpl() )
+             hvm_inject_hw_exception(X86_EXC_UD,
+                                     X86_EVENT_NO_EC);
+         else
+             domain_crash(v->domain);
+         break;
+     }
+@@ -4819,113 +4929,115 @@ static void lbr_fixup(void)
+ /* Returns false if the vmentry has to be restarted */
+ bool asmlinkage vmx_vmenter_helper(const struct cpu_user_regs *regs)
+ {
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+     u32 new_asid, old_asid;
+     struct hvm_vcpu_asid *p_asid;
+     bool need_flush;
+ 
+     ASSERT(hvmemul_cache_disabled(curr));
+ 
+     /* Shadow EPTP can't be updated here because irqs are disabled */
+      if ( nestedhvm_vcpu_in_guestmode(curr) && vcpu_nestedhvm(curr).stale_np2m )
+          return false;
+ 
+     if ( curr->domain->arch.hvm.pi_ops.vcpu_block )
+         vmx_pi_do_resume(curr);
+ 
+     if ( !cpu_has_vmx_vpid )
+         goto out;
+     if ( nestedhvm_vcpu_in_guestmode(curr) )
+         p_asid = &vcpu_nestedhvm(curr).nv_n2asid;
+     else
+         p_asid = &curr->arch.hvm.n1asid;
+ 
+     old_asid = p_asid->asid;
+     need_flush = hvm_asid_handle_vmenter(p_asid);
+     new_asid = p_asid->asid;
+ 
+     if ( unlikely(new_asid != old_asid) )
+     {
+         __vmwrite(VIRTUAL_PROCESSOR_ID, new_asid);
+         if ( !old_asid && new_asid )
+         {
+             /* VPID was disabled: now enabled. */
+             curr->arch.hvm.vmx.secondary_exec_control |=
+                 SECONDARY_EXEC_ENABLE_VPID;
+             vmx_update_secondary_exec_control(curr);
+         }
+         else if ( old_asid && !new_asid )
+         {
+             /* VPID was enabled: now disabled. */
+             curr->arch.hvm.vmx.secondary_exec_control &=
+                 ~SECONDARY_EXEC_ENABLE_VPID;
+             vmx_update_secondary_exec_control(curr);
+         }
+     }
+ 
+     if ( unlikely(need_flush) )
+         vpid_sync_all();
+ 
+     if ( paging_mode_hap(curr->domain) )
+     {
+         struct ept_data *ept = &p2m_get_hostp2m(currd)->ept;
+         unsigned int cpu = smp_processor_id();
+         unsigned int inv = 0; /* None => Single => All */
+         struct ept_data *single = NULL; /* Single eptp, iff inv == 1 */
+ 
+         if ( cpumask_test_cpu(cpu, ept->invalidate) )
+         {
+             cpumask_clear_cpu(cpu, ept->invalidate);
+ 
+             /* Automatically invalidate all contexts if nested. */
+             inv += 1 + nestedhvm_enabled(currd);
+             single = ept;
+         }
+ 
++#ifdef CONFIG_ALTP2M
+         if ( altp2m_active(currd) )
+         {
+             unsigned int i;
+ 
+-            for ( i = 0; i < MAX_ALTP2M; ++i )
++            for ( i = 0; i < currd->nr_altp2m; ++i )
+             {
+                 if ( currd->arch.altp2m_eptp[i] == mfn_x(INVALID_MFN) )
+                     continue;
+ 
+                 ept = &currd->arch.altp2m_p2m[i]->ept;
+                 if ( cpumask_test_cpu(cpu, ept->invalidate) )
+                 {
+                     cpumask_clear_cpu(cpu, ept->invalidate);
+                     inv++;
+                     single = ept;
+                 }
+             }
+         }
++#endif
+ 
+         if ( inv )
+             __invept(inv == 1 ? INVEPT_SINGLE_CONTEXT : INVEPT_ALL_CONTEXT,
+                      inv == 1 ? single->eptp          : 0);
+     }
+ 
+  out:
+     if ( unlikely(curr->arch.hvm.vmx.lbr_flags & LBR_FIXUP_MASK) )
+         lbr_fixup();
+ 
+     TRACE_TIME(TRC_HVM_VMENTRY);
+ 
+     __vmwrite(GUEST_RIP,    regs->rip);
+     __vmwrite(GUEST_RSP,    regs->rsp);
+     __vmwrite(GUEST_RFLAGS, regs->rflags | X86_EFLAGS_MBS);
+ 
+     return true;
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */

@@ -1,0 +1,1 @@
+cat /root/adv20/logs/kit/progress 2>/dev/null; for f in 1-stock 2-fixed 3-official-again; do echo "--- $f"; cat /root/adv20/logs/kit/$f.txt 2>/dev/null | cut -c1-170; done; tail -n 3 /root/adv20/logs/kit/0-setup.txt 2>/dev/null

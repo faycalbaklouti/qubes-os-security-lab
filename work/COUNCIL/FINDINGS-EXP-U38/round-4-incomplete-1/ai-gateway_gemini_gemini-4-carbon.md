@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and the referenced artifacts, perform the required critique/review, and deliver a final response containing only the requested sections. I'll stop when all required checks are completed and the final message with only the requested sections is delivered.

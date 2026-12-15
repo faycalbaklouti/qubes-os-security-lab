@@ -1,0 +1,10 @@
+# i-4 QubesOS/qubes-app-linux-split-gpg: READY (issue first, patch linked; PR only on request)
+
+- Upstream: `7cf73390709f547cfa5065d74b3c7849183d10ae` (2.0.89). Patch: `patch/0001-Disallow-trusted-key.patch` (commit `9eb3a2d`, same tree as the tested `507bee8`; only the commit message changed to drop the wrong `--update-trustdb` claim).
+- End-to-end (live, real hardware, Qubes OS 4.3.2, GnuPG 2.4.9, real qrexec policy, three throwaway qubes): shipped 2.0.87 and a build of main both give `TRUST_ULTIMATE` in client B after client A's `--trusted-key`; the patched build refuses the option (also when client A uses an unpatched client binary, so the backend check is what stops it) and B stays `TRUST_UNDEFINED`.
+- Regression (patched): sign/verify, encrypt/decrypt, `git commit -S` + `git verify-commit` through the wrapper, sops 3.13.3 encrypt + decrypt through the wrapper: all work; sops no longer leaves its recipient ultimately trusted (it does on stock).
+- New facts: `gpg --update-trustdb` and `--check-trustdb` do not clear the planted trust on GnuPG 2.4.9 (confirms the judge on 2.4.5/2.4.7); GnuPG stores ownertrust 6 but `--export-ownertrust` omits it; `<fpr>:2:` via `--import-ownertrust` clears it. sops 3.13.3 cannot call `qubes-gpg-client` directly on any version (`--yes` unrecognized), so the behaviour change only affects other direct callers.
+- Tracker correction (published self-check prints nothing after poisoning; published clean-up does nothing): `proof/i-4/tracker-correction.md`, with a corrected check and clean-up, both run live.
+- Judge changes applied: issue title `[low priority]`, steps to reproduce = the steps that ran, release line names the installed package, `--update-trustdb` sentence fixed in issue, PR text and commit message, patch linked instead of a PR.
+- Still open if a PR is requested: split tests into commit 1 (pass on main) and fix + failing tests into commit 2; run pylint/black on `src/test_trust_options.py`.
+- Placeholders: `<PROOF_URL>`, `<PATCH_URL>` (issue), `<ISSUE>` (PR).

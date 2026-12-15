@@ -1,0 +1,68 @@
+# F1/F2 duplicate mapping and parity spot-checks, 2026-12-15T04:15:08Z
+
+## EXP-U59 raw failures summary (F1 = qubes-firewall fails at start, F2 = restart x3), from /srv/qubes-lab/runs/completion-20261212/EXP-U59/raw/perf2bm-failures/failures-summary.json
+debian-13-minimal d13min-F1-qfw-fail-start blocked_total 1293 v4 662 v6 631
+debian-13-minimal d13min-F2-qfw-restart blocked_total 5 v4 2 v6 3
+debian-13-minimal d13min-F3-boot-race blocked_total 0 v4 0 v6 0
+debian-13-minimal d13min-F4-force-shut-restart blocked_total 0 v4 0 v6 0
+debian-13-minimal d13min-F5-kill-restart blocked_total 0 v4 0 v6 0
+fedora-44-minimal f44min-F1-qfw-fail-start blocked_total 1289 v4 658 v6 631
+fedora-44-minimal f44min-F2-qfw-restart blocked_total 14 v4 7 v6 7
+fedora-44-minimal f44min-F3-boot-race blocked_total 0 v4 0 v6 0
+fedora-44-minimal f44min-F4-force-shut-restart blocked_total 0 v4 0 v6 0
+fedora-44-minimal f44min-F5-kill-restart blocked_total 0 v4 0 v6 0
+
+## Held queue item that F1 maps to (EXP-U27-ver, qubes-issues#2248), status
+-rw-rw-r-- 1 ubuntu ubuntu  456 Dec 14 17:57 held/EXP-U27-ver-forwarding-waits-for-firewall-pr.md
+-rw-rw-r-- 1 ubuntu ubuntu 4031 Dec 14 17:56 items/EXP-U27-ver-forwarding-waits-for-firewall-pr.json
+# EXP-U27-ver-forwarding-waits-for-firewall-pr: held
+
+- Reason (2026-12-14T17:57Z, orchestrator): written before the 14 Dec rules: needs a check of kind, authorship (Fable code and prose), council and a second-family review before it can go out; the orchestrator routes it.
+- Checked (2026-12-14T17:57Z, orchestrator): its verifier rated it [bug:low], not security, so it stays in the tracker under the stop on new non-security submissions (user, 14 Dec).
+
+## Does the held patch also keep IPv6 forwarding off? (it exits network-proxy-setup.sh before both writes)
+diff --git a/vm-systemd/network-proxy-setup.sh b/vm-systemd/network-proxy-setup.sh
+index 1b6a8951..972eef56 100755
+--- a/vm-systemd/network-proxy-setup.sh
++++ b/vm-systemd/network-proxy-setup.sh
+@@ -8,6 +8,17 @@
+ network=$(qubesdb-read /qubes-netvm-network 2>/dev/null)
+ if [ -n "${network}" ]; then
+ 
++    # qubes-firewall is ordered before this service. If its start failed,
++    # forwarding would let connected qubes bypass their firewall rules, so
++    # leave it off; the unit retries until the firewall is up.
++    case "$(systemctl is-active qubes-firewall.service)" in
++        failed|activating)
++            echo "qubes-firewall has failed," \
++                "not enabling IP forwarding" >&2
++            exit 1
++            ;;
++    esac
++
+     if [ -e /proc/sys/kernel ] && ! [ -e /proc/sys/kernel/modules_disabled ]; then
+         readonly modprobe_fail_cmd='true'
+     else
+diff --git a/vm-systemd/qubes-network.service b/vm-systemd/qubes-network.service
+19:    echo "1" > /proc/sys/net/ipv4/ip_forward
+20:    # enable also IPv6 forwarding, if IPv6 is enabled
+23:        echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+
+## Held patch trailers (user, 14 Dec: no Co-authored-by: sisyphus-dev-ai trailer)
+2:From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+21:Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+
+## qubes-issues#11352 (F2): state and author
+https://github.com/QubesOS/qubes-issues/issues/11352 open by emanruse 2026-12-09T11:16:54Z ['P: default', 'needs diagnosis', 'C: networking', 'affects-4.3']
+items/CT-20261214-QubesOS-qubes-issues-11352.json
+items/EXP-11352-ORDER-comment-7695607994-edit.json
+items/EXP-U27-11352-link.json
+items/L1b-i5-firewall-stop-11352.json
+claimed/CT-20261214-QubesOS-qubes-issues-11352
+claimed/EXP-U27-11352-link
+claimed/L1b-i5-firewall-stop-11352
+done/CT-20261214-QubesOS-qubes-issues-11352.md
+done/EXP-U27-11352-link.md
+held/EXP-11352-ORDER-comment-7695607994-edit.md
+held/L1b-i5-firewall-stop-11352.md
+05-LOW-qubes-firewall-stop-and-restart-ip-leak.md

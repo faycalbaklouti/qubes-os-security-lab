@@ -1,0 +1,41 @@
+From b153d8303e9c92452c669d58f74625d76711acee Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:24:57 +0000
+Subject: [PATCH] udev: don't probe cards in removable SD/MMC slots in dom0
+
+A card in a built-in reader (sdhci-pci, rtsx_pci) is a block device in
+dom0, so udev runs blkid on it and acts on what it finds: mdadm
+assembles RAID members into a running md array that is then offered to
+qubes, LVM and the btrfs builtin scan it, and a card carrying the UUID
+of dom0's root, /boot or LUKS volume takes over its /dev/disk/by-uuid
+link while it is inserted. The same rules run in the initramfs, where a
+card with a qubes_dom0 volume group is activated as dom0's root volume
+(QubesOS/qubes-issues#11407).
+
+Skip the persistent storage rules for cards in removable slots, as for
+qube volumes. The kernel marks the card device removable from the
+slot's capabilities, not from the card, so soldered eMMC ("fixed") is
+not matched. The card is still offered to qubes with qvm-block.
+
+Part of QubesOS/qubes-issues#2055
+---
+ system-config/00-qubes-ignore-devices.rules | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/system-config/00-qubes-ignore-devices.rules b/system-config/00-qubes-ignore-devices.rules
+index 9918818..e4b3118 100644
+--- a/system-config/00-qubes-ignore-devices.rules
++++ b/system-config/00-qubes-ignore-devices.rules
+@@ -4,6 +4,9 @@ ACTION=="remove", GOTO="qubes-ignore-devices-end"
+ SUBSYSTEM!="block", GOTO="qubes-ignore-devices-end"
+ KERNEL=="loop*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1", GOTO="qubes-devices-check-export"
+ KERNEL=="xvd*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
++# Cards in a removable SD/MMC slot: don't look at their content in dom0 (no
++# RAID assembly, LVM scan or /dev/disk/by-uuid links); qvm-block still offers them
++SUBSYSTEMS=="mmc", ATTRS{removable}=="removable", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
+ # ENV{DM_NAME} not available yet
+ # Template VM disks
+ ATTR{dm/name}=="snapshot-*", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1"
+-- 
+2.43.0
+

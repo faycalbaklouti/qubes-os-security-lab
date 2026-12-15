@@ -1,0 +1,14 @@
+tools/xenstored: clear conn->in in domain_conn_reset()
+
+domain_conn_reset() frees conn->in but leaves the pointer set. If the
+domain had sent part of a request when it is introduced again,
+handle_input() later sees a non-NULL conn->in and copies the next bytes
+from the ring into the freed buffer. ignore_connection() already clears
+the pointer after freeing it.
+
+XS_INTRODUCE of an already introduced domain is privileged, so on its
+own this needs the toolstack to re-introduce a live domain. Together
+with the reference leak in do_release() fixed by the previous patch it
+was reachable from a guest soft reset with a stubdomain attached.
+
+Fixes: cc0612464896 ("xenstore: add small default data buffer to internal struct")

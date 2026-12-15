@@ -1,0 +1,122 @@
+diff --git a/src/xenvbd/adapter.c b/src/xenvbd/adapter.c
+index 0f9500c..3d243e7 100644
+--- a/src/xenvbd/adapter.c
++++ b/src/xenvbd/adapter.c
+@@ -1603,11 +1603,12 @@ AdapterSetDeviceQueueDepth(
+                 TargetId);
+ }
+ 
+-PFN_NUMBER
++BOOLEAN
+ AdapterGetNextSGEntry(
+     IN  PXENVBD_ADAPTER Adapter,
+     IN  PXENVBD_SRBEXT  SrbExt,
+     IN  ULONG           Existing,
++    OUT PPFN_NUMBER     Pfn,
+     OUT PULONG          Offset,
+     OUT PULONG          Length
+     )
+@@ -1619,7 +1620,9 @@ AdapterGetNextSGEntry(
+     UNREFERENCED_PARAMETER(Adapter);
+ 
+     ASSERT3P(SGList, !=, NULL);
+-    ASSERT3U(SrbExt->SGIndex, <, SGList->NumberOfElements);
++
++    if (SrbExt->SGIndex >= SGList->NumberOfElements)
++        return FALSE;
+ 
+     SGElement = &SGList->List[SrbExt->SGIndex];
+ 
+@@ -1636,7 +1639,8 @@ AdapterGetNextSGEntry(
+         SrbExt->SGOffset = 0;
+     }
+ 
+-    return (PFN_NUMBER)(PhysAddr.QuadPart >> PAGE_SHIFT);
++    *Pfn = (PFN_NUMBER)(PhysAddr.QuadPart >> PAGE_SHIFT);
++    return TRUE;
+ }
+ 
+ static FORCEINLINE VOID
+diff --git a/src/xenvbd/adapter.h b/src/xenvbd/adapter.h
+index 7b8b952..0c01b6a 100644
+--- a/src/xenvbd/adapter.h
++++ b/src/xenvbd/adapter.h
+@@ -95,11 +95,12 @@ AdapterSetDeviceQueueDepth(
+     IN  ULONG           TargetId
+     );
+ 
+-extern PFN_NUMBER
++extern BOOLEAN
+ AdapterGetNextSGEntry(
+     IN  PXENVBD_ADAPTER Adapter,
+     IN  PXENVBD_SRBEXT  SrbExt,
+     IN  ULONG           Existing,
++    OUT PPFN_NUMBER     Pfn,
+     OUT PULONG          Offset,
+     OUT PULONG          Length
+     );
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index d7daaab..dc7ed28 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -639,11 +639,14 @@ BlkifRingPrepareSegment(
+ 
+     const ULONG             SectorSize = FrontendGetDiskInfo(Ring->Frontend)->SectorSize;
+ 
+-    Pfn = AdapterGetNextSGEntry(Adapter,
+-                                SrbExt,
+-                                0,
+-                                &Offset,
+-                                &Length);
++    if (!AdapterGetNextSGEntry(Adapter,
++                               SrbExt,
++                               0,
++                               &Pfn,
++                               &Offset,
++                               &Length))
++        goto fail1;
++
+     if ((Offset & (SectorSize - 1)) == 0 &&
+         (Length & (SectorSize - 1)) == 0) {
+         InterlockedIncrement(&Ring->Stats[XENVBD_STAT_SEGMENTS_GRANTED]);
+@@ -685,11 +688,14 @@ BlkifRingPrepareSegment(
+         Bounce->SourcePfn[0] = Pfn;
+ 
+         if (Length < *SectorsNow * BLKIF_SECTOR_SIZE) {
+-            Pfn = AdapterGetNextSGEntry(Adapter,
+-                                        SrbExt,
+-                                        Length,
+-                                        &Offset,
+-                                        &Length);
++            if (!AdapterGetNextSGEntry(Adapter,
++                                       SrbExt,
++                                       Length,
++                                       &Pfn,
++                                       &Offset,
++                                       &Length))
++                goto fail2;
++
+             Mdl->Size += sizeof(PFN_NUMBER);
+             Mdl->ByteCount += Length;
+             Bounce->SourcePfn[1] = Pfn;
+diff --git a/src/xenvbd/target.c b/src/xenvbd/target.c
+index ce688f5..d591f3d 100644
+--- a/src/xenvbd/target.c
++++ b/src/xenvbd/target.c
+@@ -235,9 +235,16 @@ TargetReadWrite(
+                                Cdb_TransferBlock(Srb)))
+         goto fail3;
+ 
++    // the data buffer must hold every block the CDB transfers
++    if (((ULONG64)Cdb_TransferBlock(Srb) << DiskInfo->SectorShift) >
++        (Srb->DataTransferLength >> BLKIF_SECTOR_SHIFT))
++        goto fail4;
++
+     Srb->SrbStatus = SRB_STATUS_PENDING;
+     return RingQueueRequest(Ring, SrbExt);
+ 
++fail4:
++    Error("fail4\n");
+ fail3:
+     Error("fail3\n");
+ fail2:

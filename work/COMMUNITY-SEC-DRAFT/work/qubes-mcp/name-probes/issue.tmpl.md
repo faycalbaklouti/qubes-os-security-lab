@@ -1,0 +1,51 @@
+Title: The hub and AI qubes can test whether a guessed qube name exists [sec:low]
+
+A compromised agent can test whether a qube name it guesses exists, from the hub or from any qube in AI space, even for qubes the rulebook hides from it. It only needs to control the target of its own qrexec calls. Two Qubes services that run in dom0 answer a call for a missing name with exit 0. For an existing qube that the rulebook refuses, the call exits 126. The [README](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L97-L98) says a qube outside AI space "answers exactly like one that does not exist". It says the hub's services answer about the names of a hidden project ["as about names that do not exist"](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L38-L40). This works on a default 1.2.0 install, because the rules that allow these calls ship in the rulebook. I tested it on Qubes OS 4.3.2: from the hub, both services told a missing name from each existing qube tried, in and outside AI space. From a lead and from a managed qube tagged `anon-vm`, as Whonix qubes are, the notification service did the same.
+
+I didn't record the screen. Going by the rules, a miss raises no dialog and no notice, and a hit should raise the Qubes "Denied" notice. The journal in dom0 logs every call. Hidden projects get random names, which resist guessing, but names like `vault` or `work` don't. The README [accepts four name tests](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L99-L105). Each needs an operator action or covers only certain names, and these two services aren't among them.
+
+I tested commit `9bf3b7d` with qubes-core-qrexec 4.3.15. `personal` was a qube outside AI space. In the hub, the test script ran these two commands, shown with role names, each with empty input:
+
+```
+/usr/lib/qubes/qrexec-client-vm no-such-qube qubes.GetDate
+/usr/lib/qubes/qrexec-client-vm personal qubes.GetDate
+```
+
+I expected the same exit code for both. The first returned 0 and the second 126. For `qubes.Notifications` the script completed only the version handshake and sent no notification. The table gives the exit code of every call:
+
+| Caller and service | Missing name | Existing qube |
+|---|---|---|
+| hub, `qubes.GetDate` | 0 | 126 for `personal`, a stock template, a guarded template and a hidden lead |
+| hub, a lead or a qube tagged `anon-vm`, `qubes.Notifications` | 0 | 126 for `personal`, the hub, a guarded template and a hidden lead |
+| a lead, `qubes.GetDate` | 0 | 126 for the hub, a guarded template and a hidden lead; 0 for `personal` |
+
+qrexec turns a missing target into `@default`. For AI space and for the hub, the rulebook allows `qubes.Notifications` only to that target ([AI space](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L387-L388), [hub](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L622)). It allows the hub `qubes.GetDate` [only to `@default` and dom0](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L621-L623). Any other existing target meets a deny in the rulebook. For the hub the last of them is the [catch-all deny](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L648-L649). From a lead or a worker without the `anon-vm` tag, the date service falls through to the [default rule in Qubes](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes-rpc-policy/90-default.policy#L35) for most targets. So a call to `personal` returns 0 like a missing name. The rulebook refuses that call only where one of its target denies matches first. Those cover the hub, a lead, and guarded, hidden, held or stopped qubes. The notification rule is also the [default rule of Qubes 4.3](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes-rpc-policy/90-default.policy#L68).
+
+I see two ways to settle this. The first is to answer alike for every target, since both services run in dom0 and never touch the named qube. The rulebook's [`qubes.Filecopy`](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L610-L612) rule already treats a missing name like an existing qube outside AI space, so that its ask reveals no qube names. The second is to list these probes with the accepted name tests. You could also settle the two services separately. I tried the first in a prototype build that also carried unrelated changes. With both services allowed for any target and run in dom0, every call in its run returned 0, except the expected refusal of the date service for the qube tagged `anon-vm`. The prototype isn't a finished fix, and each service has its own cost. For the date service, the prototype denies it to qubes tagged `anon-vm` with a rule for `@tag:anon-vm`, which makes the rulebook govern qubes outside AI space. Three target denies of section A0 had to move below the new allows, although the rulebook says they ["sit above every allow in this file"](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L51-L53). For the notification service, the prototype reverses the [1.1.0 rule](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CHANGELOG.md#L96-L98) that a notification addressed to another qube is refused. With those rules, four of the 13 tests in `tests/test_policy.py` fail. Two expect a notification addressed to another qube to be refused. The other two object to the deny for `@tag:anon-vm`: it governs qubes outside AI space, and it decides nothing for the qubes of the test. Which behaviour do you want for each service?
+
+Setup and all runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/alex-schose__qubes-mcp__v1.2.0-review/name-probes.md
+
+<details>
+<summary>1.2.0 as released: exit codes of both services for a missing name and for existing qubes</summary>
+
+Qube names are role names; the hidden lead had a random name. `whonix` in the log is the managed qube tagged `anon-vm`. For `qubes.Notifications` the script ran `/usr/lib/qubes/qrexec-client-vm <name> qubes.Notifications`, read the four version bytes the service sends, wrote them back and closed its input. The `CONTROL` line is the expected refusal of `qubes.GetDate` for a qube tagged `anon-vm`. `out=''` is empty because the test machine had no clock qube set; the dom0 service then [returns without output](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes-rpc/qubes.GetDate#L38-L40).
+
+```text
+{{lines:traces/name-probes.before-1.2.0.txt:1-33}}
+```
+
+</details>
+
+<details>
+<summary>Prototype rules: 0 for every qube tried, while the date call of the anon-vm qube stays refused</summary>
+
+This run tried the hub as a target in place of the stock template. Reinstalling 1.2.0 afterwards brought back the first result; the proof page has that run.
+
+```text
+{{lines:traces/name-probes.after-second-prototype.txt:3-23}}
+```
+
+</details>
+
+Models used: finding by Gemini 4 Neon and Claude Fable 5.2, verification by Gemini 4 Neon, prototype by Gemini 4 Neon, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2 and Claude Opus 5.5.
+Written with AI assistance.

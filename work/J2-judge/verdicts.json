@@ -1,0 +1,143 @@
+{
+ "lane": "J2-judge",
+ "judged_lane": "L1c-qubes-apps",
+ "date": "2026-12-12",
+ "posted": false,
+ "context": "81 open PRs by faycalbaklouti in org:QubesOS (search on 2026-12-12); maintainer asked on 2026-12-11 for no minor PRs; user rule of 2026-12-12: nothing goes out without an end-to-end test with published proof.",
+ "upstream_heads_checked": {
+  "QubesOS/qubes-app-u2f": "c3e581b080 (2026-11-26); PR #43 head 35ed5600, PR #42 head f132fe64",
+  "QubesOS/qubes-app-linux-pdf-converter": "7ea66b6b668d1005ca8bac66e4110803795a97ef (v2.2.2, 2026-12-10)",
+  "QubesOS/qubes-app-linux-split-ssh": "b7082e9c22cffe763833c6125bdcd1c89332e749 (v1.1.0, 2026-10-22)"
+ },
+ "judge_evidence": {
+  "u2f_harness_rerun": "/srv/qubes-lab/runs/completion-20261212/J2-judge/logs/u2f-rerun.log",
+  "pdf_container_reruns": [
+   "/srv/qubes-lab/runs/completion-20261212/J2-judge/logs/pdf-exdev-rerun.log",
+   "/srv/qubes-lab/runs/completion-20261212/J2-judge/logs/pdf-pages-rerun.log"
+  ],
+  "pdf_live_bare_metal": "/srv/qubes-lab/runs/completion-20261212/J2-judge/logs/live-pdf-perf2bm.log (script: logs/bm-pdf.sh; perf2bm, Qubes OS 4.3.2, qubes-pdf-converter 2.2.1-1.fc44, throwaway qube created and removed)",
+  "pdf_live_nested_lab": "no result: the first conversion did not finish in 11 minutes; run stopped, throwaway qube j2-pdf removed, lab state restored",
+  "split_ssh_container_rerun": "/srv/qubes-lab/runs/completion-20261212/J2-judge/logs/split-ssh-rerun.log"
+ },
+ "kits": [
+  {
+   "kit": "u2f-ctap2-multi-credential",
+   "lane_recommendation": "SUBMIT issue + PR, no tag",
+   "verdict": "DO_NOT_SEND",
+   "low_priority_tag": null,
+   "reason": "Duplicate. The same bug (same commit 0df9e9b, same function, same symptom) was reported on 2026-11-25 by maceodoumene in a comment on the maintainer's PR QubesOS/qubes-app-u2f#43, with a fix. piotrbartman, author of 0df9e9b, answered 'You're right' on 2026-11-26 and asked that the bare <kh> form be skipped after NO_CREDENTIALS; the reporter posted an updated change with four tests and offered a follow-up PR.",
+   "duplicate_links": [
+    "https://github.com/QubesOS/qubes-app-u2f/pull/43#issuecomment-7173010230",
+    "https://github.com/QubesOS/qubes-app-u2f/pull/43#issuecomment-7188333379",
+    "https://github.com/QubesOS/qubes-app-u2f/pull/43#issuecomment-7200946433"
+   ],
+   "core_claim_check": "Confirmed at harness tier by rerunning the lane's python-fido2 test: 2.0.7 (941f0d5) passes, 0df9e9b fails, main c3e581b fails, main + fix passes, PR #43 + rebased fix passes.",
+   "lane_errors": [
+    "VERDICT.md and SUMMARY.md say no report exists and call the finding new. Both are wrong; the #43 thread was not read.",
+    "The variant rebased on #43 asks the key twice for each credential (my rerun: key saw [A],[A],[B],[B]). That is the extra call and extra dom0 prompt piotrbartman objected to in the thread.",
+    "Related issue qubes-issues#11302 describes the same user-visible symptom on the U2F path with a different cause; the kit texts do not mention it."
+   ],
+   "who_is_affected": "Opt-in qubes-ctap users with two or more keys on one account, on the CTAP2 path. Today mostly Chromium and python-fido2 clients, because Firefox falls back to U2F (qubes-issues#10981). Maintainers already know.",
+   "other_constraints": "Our account's earlier review on #43 was withdrawn on 2026-12-04 as off-scope, and the standing scope rule forbids posting on #43 without an explicit user instruction.",
+   "tracker_note": "Record as independently confirmed at harness tier, already reported upstream by another contributor (links above), not sent. Correct the 'new finding' wording.",
+   "revisit_if": "PR #43 is merged without this fix and no follow-up from the original reporter exists a few weeks later. Then: one issue that credits the #43 thread, a fix that skips the bare form, and the end-to-end run below first.",
+   "e2e_plan_if_revisited": {
+    "environment": "perf2bm (bare-metal Qubes OS 4.3.2), throwaway qubes e2e-<lane>-usb and e2e-<lane>-client; never the real sys-usb.",
+    "install": "Build qubes-ctap RPMs from main and from main + fix; install both sides (client qube and USB-side qube) plus qubes-ctap-dom0 policy for the throwaway pair only; remove afterwards.",
+    "scenario": "Software CTAP2 authenticator over uhid in the USB-side qube reporting maxCredentialCountInList 8 (as hippalectryon-0 did for qubes-issues#11208). Register two authenticators A and B on webauthn.io from Chromium (and Firefox on top of #43), plug only B, sign in. Before: fails. After: signs in.",
+    "regression": "Single key sign-in, registration, policy-denied first credential (existing retry path), PIN flow, U2F path, number of qrexec calls and prompts with an ask policy.",
+    "blockers_and_fixes": "No physical key: virtual authenticator over uhid. One open point a virtual key cannot settle: real keys that wait for a touch before answering NO_CREDENTIALS would ask for one touch per credential they do not hold; say so."
+   }
+  },
+  {
+   "kit": "pdf-converter-archive-exdev",
+   "lane_recommendation": "SUBMIT issue + 1-line PR, [low priority]",
+   "verdict": "SEND_CHANGED",
+   "form": "one qubes-issues ticket (official template) + one PR on QubesOS/qubes-app-linux-pdf-converter (one-line fix + unit test)",
+   "low_priority_tag": true,
+   "core_claim_check": "Confirmed. Container rerun on main 7ea66b6 reproduces it. Live on bare-metal Qubes OS 4.3.2 with the shipped qubes-pdf-converter 2.2.1-1.fc44: `qvm-convert-pdf /tmp/doc.pdf` prints `[Errno 18] Invalid cross-device link`, `Total Sanitized Files: 0/1`, exit 1, and leaves doc.pdf next to doc.trusted.pdf. The same PDF in the home directory converts 1/1. With the one-line change edited into the installed client.py the /tmp case gives 1/1 and the original is archived.",
+   "who_is_affected": "Default package in the Fedora and Debian templates. Any PDF outside the home filesystem: /tmp (tmpfs in the default templates, verified), mounted removable media (not tested). No security impact, no data loss; workaround is copying the file home first or --in-place.",
+   "duplicates": "None found in qubes-issues or the repo's PRs (searched: cross-device link, QubesUntrustedPDFs, qvm-convert-pdf USB).",
+   "required_changes": [
+    "Hold until the end-to-end run below is done with the patched package installed as an RPM; my live post-fix run edited the installed file, which is not the shipped form.",
+    "Use the reproducer that was run live and needs no hardware: `cp doc.pdf /tmp/ && qvm-convert-pdf /tmp/doc.pdf`. Keep 'USB drive' in the title and summary only if the end-to-end run covers a mounted drive; otherwise say 'outside the home directory, for example /tmp'.",
+    "Drop '(or use \"Convert to trusted PDF\" in the file manager)' from the steps unless that path is run and a screenshot is attached. Only the CLI was tested.",
+    "Release line: 'Qubes OS 4.3.2 (qubes-pdf-converter 2.2.1; same code on main 7ea66b6)'.",
+    "Replace 'Not tested on a live Qubes system' in issue and PR with the live before/after result and permalinks to the raw logs in the public repo.",
+    "Fill the #PR and #ISSUE placeholders; put [low priority] at the start of the issue title and the PR title, not in the commit subject.",
+    "Keep the PR body under 2,200 bytes after adding the proof links."
+   ],
+   "e2e_plan": {
+    "environment": "perf2bm (bare-metal Qubes OS 4.3.2, fedora-44-xfce, default-dvm). My four conversions took under a minute there. The nested lab is not usable for this: a single disposable conversion did not finish in 11 minutes. No exclusive lock needed; qubes named e2e-<lane>-*; logs in /root/e2e/<lane>/.",
+    "install": "Build two RPMs from the repo's own spec in a Fedora 44 container on AWS: upstream main 7ea66b6 and main + patch. Copy them through dom0 (`qvm-run -p <qube> 'cat > x.rpm'`) and install with `sudo dnf install ./x.rpm` in the throwaway client qube. The fix is client-side, so the calling qube is the right place; the disposable keeps the stock template. Record `rpm -q` before each run.",
+    "before": "Stock main RPM: `cp doc.pdf /tmp/ && qvm-convert-pdf /tmp/doc.pdf` gives the EXDEV error, 0/1, exit 1, original still in /tmp. Repeat with a vfat image loop-mounted (or a block device attached with qvm-block) if the texts keep saying USB drive.",
+    "after": "Patched RPM, same commands: 1/1, exit 0, doc.trusted.pdf next to the source, doc.pdf in ~/QubesUntrustedPDFs.",
+    "regression": "PDF in the home directory; --in-place; --archive to a custom directory; a second file with the same name already in the archive; two files and a directory in one call; the project's unit suite as uid 1000.",
+    "screenshots": "Not needed for CLI output (paste it verbatim). Needed only if the file-manager action stays in the texts: before/after screenshots of the action on a /tmp file, taken from the dom0 display and checked by eye.",
+    "blockers_and_fixes": "Main 2.2.2 may need packages the 2.2.1 template lacks (check `rpm -qpR`): fetch them for fc44 on AWS and install them with the RPM. perf2bm has no running sys-net; none is needed. No GUI session available: drop the file-manager wording."
+   }
+  },
+  {
+   "kit": "pdf-converter-pages-metadata",
+   "lane_recommendation": "SUBMIT issue + 1-line PR, [low priority] (or ISSUE_ONLY)",
+   "verdict": "SEND_CHANGED",
+   "form": "ISSUE_ONLY: one qubes-issues ticket (official template) that names the one-line fix. No PR unless a maintainer asks.",
+   "low_priority_tag": true,
+   "core_claim_check": "Confirmed. Container rerun on main 7ea66b6 reproduces it. Live on bare-metal Qubes OS 4.3.2 with qubes-pdf-converter 2.2.1-1.fc44, a one-page PDF titled 'Summary (Pages: 1-4)': `error: invalid literal for int() with base 10: '           Summary (Pages'`, then the qrexec-client-vm error, 0/1, exit 1.",
+   "who_is_affected": "Default package, but only PDFs with the literal text 'Pages:' in a metadata field. Rare; no report in six years. No security impact: the failure is in the disposable and the user gets an error.",
+   "why_no_pr": "Real but rare. A second same-day PR for it is the kind of minor PR the maintainer asked not to get, and the one-problem rule forbids folding it into the archive PR. An issue can sit at low priority without entering the review queue; the fix is one word, so the maintainer can apply it or ask for the PR.",
+   "duplicates": "None (searched 'invalid literal for int', pdf converter metadata; #6681 and #7759 are a different cause).",
+   "required_changes": [
+    "Drop the PR; remove 'Fix: QubesOS/qubes-app-linux-pdf-converter#PR'. In Additional information, name the cause line and the fix (`line.startswith(\"Pages:\")`) and say a one-line PR with a test is ready.",
+    "Only the Title field was tested. Say 'title' in the summary, or test subject, keywords and author in the end-to-end run before listing them.",
+    "Actual behavior: paste the live output, which also shows the int() error line on the client.",
+    "Release line: 'Qubes OS 4.3.2 (qubes-pdf-converter 2.2.1; same code on main 7ea66b6)'. Replace 'Not tested on a live Qubes system' with the live result and log permalinks.",
+    "Add one honest scope sentence: it needs the literal text 'Pages:' in the metadata, so it is uncommon.",
+    "Add [low priority] to the issue title.",
+    "Because the issue names a fix, run the end-to-end plan for the fix before posting. Otherwise describe only the cause and leave the fix out."
+   ],
+   "e2e_plan": {
+    "environment": "perf2bm (bare-metal Qubes OS 4.3.2). Qubes named e2e-<lane>-*; logs in /root/e2e/<lane>/.",
+    "install": "The fix runs in the disposable, so it must be in the disposable's template. Clone fedora-44-xfce to e2e-<lane>-tpl, install the RPM built from main (baseline) and later from main + patch, shut it down, create e2e-<lane>-dvm on it with template_for_dispvms=True, and set default_dispvm of the throwaway client qube to it. Do not touch fedora-44-xfce, default-dvm or global prefs; remove the clone afterwards.",
+    "before": "Stock main RPM in the clone: `exiftool -Title='Summary (Pages: 1-4)' doc.pdf` (or the prepared PDF), `qvm-convert-pdf doc.pdf` fails with the int() error, 0/1.",
+    "after": "Patched RPM in the clone: 1/1 and doc.trusted.pdf has one page.",
+    "regression": "Plain PDF; a 3-page PDF converts all 3 pages (checks the page count still comes from the real line); password-protected PDF with --password; a document that goes through LibreOffice if it is installed in the template; the project's unit suite.",
+    "screenshots": "None; CLI output is the user-visible result.",
+    "blockers_and_fixes": "Template clone needs free pool space: check `lvs` first and remove the clone after. Missing dependencies of the 2.2.2 RPM: prefetch for fc44 on AWS. exiftool is not in the template: use the prepared PDF (logs/live-pdf.sh carries it as base64) or copy the perl-Image-ExifTool RPM in."
+   }
+  },
+  {
+   "kit": "split-ssh-agent-filter",
+   "lane_recommendation": "ISSUE_ONLY as a design question, [low priority]",
+   "verdict": "SEND_CHANGED",
+   "form": "No new issue. After the end-to-end run, one short comment on QubesOS/qubes-issues#1962 that offers the tested filter and links the proof. No PR unless a maintainer asks. If the end-to-end run is not done: nothing goes out.",
+   "low_priority_tag": null,
+   "tag_note": "A comment has no title. Say in the text that it is hardening and not urgent.",
+   "reason_no_new_issue": "The gap is already on record in qubes-issues#1962. marmarek raised a filtering proxy there in 2017. ben-grande wrote on 2026-01-19 that the missing filter is 'the biggest problem' and named `ssh-add -D` and locking. hippalectryon-0 listed 'a filtering proxy between client and agent' as still open on 2026-10-30 and noted that qubes.SshAgent is a plain socat pass-through. A new issue asking whether a filter is wanted repeats that thread. The lane listed #1962 but did not read its comments.",
+   "duplicate_links": [
+    "https://github.com/QubesOS/qubes-issues/issues/1962#issuecomment-3766740453",
+    "https://github.com/QubesOS/qubes-issues/issues/1962#issuecomment-6528779097"
+   ],
+   "core_claim_check": "Confirmed at container tier by rerunning the lane's test on main b7082e9: after `ssh-add -D` and `ssh-add -x` from client A, client B sees no identities and cannot sign.",
+   "who_is_affected": "Opt-in package (default policy is deny), only setups where the user's policy lets several client qubes reach the same agent name. Availability between those clients; no key disclosure. Upstream README promises only that a client cannot read or copy the key.",
+   "required_changes": [
+    "Do not file issue.md. Replace it with a comment of at most 8 lines on #1962: what the filter forwards (list, sign, session-bind), the end-to-end result with a proof link, what was not tested, and that a PR can follow if wanted. Do not present the gap as a new finding; refer to the comments above in the thread. End with 'Written with AI assistance.'",
+    "Publish the patch at a permalink in the public repo before the comment and link it.",
+    "'It can also add its own keys' (issue) and 'make the agent load a PKCS#11 library from the vault's /usr/lib*' (commit message 1) were not demonstrated: the test only runs -D and -x. Demonstrate each in the end-to-end run or remove it.",
+    "No real `ssh` login ran through the filter (only ssh-add and ssh-keygen -Y sign), so the session-bind path is untested. The end-to-end run must include a real login.",
+    "The three patch files still carry Co-authored-by trailers from the tracker; check author and trailers before any PR.",
+    "If a maintainer opens a separate tracking issue for the filter first, comment there instead of on #1962."
+   ],
+   "e2e_plan": {
+    "environment": "perf2bm (bare-metal Qubes OS 4.3.2). Throwaway qubes e2e-<lane>-vault (no netvm), e2e-<lane>-a, e2e-<lane>-b, and sshd running in e2e-<lane>-b or a fourth qube as the login target. One dom0 policy file /etc/qubes/policy.d/30-e2e-<lane>-split-ssh.policy that names only these qubes; remove it afterwards.",
+    "install": "Build qubes-split-ssh RPMs from main b7082e9 and from main + the three patches with the repo's spec in a Fedora 44 container on AWS. Install them in a clone of fedora-44-xfce (e2e-<lane>-tpl) used by the throwaway qubes, set up as the README describes (split-ssh-agent@work in the vault, split-ssh-forwarder in the clients). Repeat on a Debian 13 template clone if one is available, since the package ships there too.",
+    "before": "Stock RPM: B logs in with `ssh user@target` using the vault key. A runs `ssh-add -D` (and `ssh-add -x`); B's login then fails. Also run `ssh-add` of a new key from A and `ssh-add -s <library>` from A and record what the vault agent does.",
+    "after": "Patched RPM: A's requests are refused; B still lists the key and logs in with real ssh.",
+    "regression": "Real ssh login, scp and `git ls-remote` over ssh from a client; ed25519 and RSA keys; a key loaded with a `.ssh-add-option` such as -t; a destination-constrained key (`ssh-add -h`) used through real ssh, which needs session-bind; 20 parallel connections; `split-ssh list|add|reload` in the vault still work; the repo's tests/splitssh suite; minimal template without python3 (the filter is Python: check the package dependency pulls it in).",
+    "screenshots": "None; terminal output only.",
+    "blockers_and_fixes": "perf2bm has no running sys-net: the ssh target can be reached over qubes.ConnectTCP or run in the client qube itself (ssh to localhost), so no network is needed. Package dependencies for offline install: prefetch on AWS. Template clone space: check `lvs`, remove clones after."
+   }
+  }
+ ],
+ "pdf_converter_packaging_decision": "Smallest set that still reports both bugs: one issue + one one-line PR for the archive bug, and one issue without a PR for the 'Pages:' bug. A combined issue is out (maintainers asked for separate issues for separate problems, qubes-issues#11331) and a combined PR breaks the one-problem rule. In this repo outside bug-fix PRs normally reference a qubes-issues ticket (#28, #31, #35, #40), so the archive PR keeps its issue."
+}

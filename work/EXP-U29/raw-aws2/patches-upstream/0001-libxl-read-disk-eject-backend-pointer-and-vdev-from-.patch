@@ -1,0 +1,52 @@
+From cf664a2c57931b133fc4cbbb200ab8c74e627f27 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 02:54:02 +0000
+Subject: [RFC PATCH 1/2] libxl: read disk eject backend pointer and vdev from
+ /libxl again
+
+libxl_evenable_disk_eject() is meant to read the backend pointer and
+configured vdev from the toolstack-owned /libxl/<domid>/device/vbd/<devid>
+directory, which the guest cannot modify (XSA-175 "Do not trust frontend
+for disk eject event" and XSA-178 "Do not trust backend for disk eject
+vdev").
+
+Commit 43a858403e9d ("libxl: use libxl__device_kind to get device XS
+entry") accidentally called libxl__domain_device_frontend_path() instead
+of libxl__domain_device_libxl_path() when computing libxl_path. As a
+result:
+
+- evg->be_ptr_path points at the guest-writable frontend directory's
+  backend node, letting a guest spoof disk->backend_domid and
+  disk->backend in LIBXL_EVENT_TYPE_DISK_EJECT events.
+- configured_vdev is read from the guest-writable frontend directory's
+  "dev" node, which normally does not exist, leaving evg->vdev == NULL
+  (or guest-controlled if the guest creates it). When xl handles the
+  eject event via libxl_cdrom_insert(), strcmp(disk->vdev, disks[i].vdev)
+  dereferences NULL and crashes xl with SIGSEGV.
+
+Restore libxl__domain_device_libxl_path() so both nodes are read from
+/libxl again.
+
+Fixes: 43a858403e9d ("libxl: use libxl__device_kind to get device XS entry")
+---
+ tools/libs/light/libxl_disk.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/libs/light/libxl_disk.c b/tools/libs/light/libxl_disk.c
+index 456b545..d824904 100644
+--- a/tools/libs/light/libxl_disk.c
++++ b/tools/libs/light/libxl_disk.c
+@@ -104,8 +104,8 @@ int libxl_evenable_disk_eject(libxl_ctx *ctx, uint32_t guest_domid,
+                     LIBXL__DEVICE_KIND_VBD));
+     if (!path) { rc = ERROR_NOMEM; goto out; }
+ 
+-    const char *libxl_path = libxl__domain_device_frontend_path(gc, domid, devid,
+-                                                                LIBXL__DEVICE_KIND_VBD);
++    const char *libxl_path = libxl__domain_device_libxl_path(gc, domid, devid,
++                                                             LIBXL__DEVICE_KIND_VBD);
+     evg->be_ptr_path = libxl__sprintf(NOGC, "%s/backend", libxl_path);
+ 
+     const char *configured_vdev;
+-- 
+2.43.0
+

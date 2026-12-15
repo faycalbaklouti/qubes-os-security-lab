@@ -1,0 +1,170 @@
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index b9d681e..b40d1ca 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3676,6 +3676,9 @@ static void release_mapped_mfns(Ghandles * g, struct windowdata *vm_window)
+         xcb_shm_detach(g->cb_connection, vm_window->shmseg),
+         "xcb_shm_detach");
+     vm_window->shmseg = QUBES_NO_SHM_SEGMENT;
++    assert(g->mapped_grant_pages >= vm_window->mapped_grant_pages);
++    g->mapped_grant_pages -= vm_window->mapped_grant_pages;
++    vm_window->mapped_grant_pages = 0;
+ }
+ 
+ static void
+@@ -3708,11 +3711,21 @@ qubes_xcb_send_xen_fd(Ghandles *g,
+     default:
+         fputs("internal wrong command type (this is a bug)\n", stderr);
+         abort();
+-    case SHM_ARGS_TYPE_GRANT_REFS:
+-        if ((dup_fd = openat(g->xen_dir_fd, "gntdev", O_RDWR|O_CLOEXEC|O_NOCTTY)) == -1)
+-            err(1, "open(\"/dev/xen/gntdev\")");
++    case SHM_ARGS_TYPE_GRANT_REFS: {
+         struct shm_args_grant_refs *s =
+             (struct shm_args_grant_refs *)((uint8_t *)shm_args + sizeof(struct shm_args_hdr));
++        if (s->count == 0 || s->count > g->max_grant_pages ||
++                g->mapped_grant_pages > g->max_grant_pages - s->count) {
++            warnx("refusing MSG_WINDOW_DUMP of %" PRIu32 " grant pages for window 0x%lx "
++                  "(currently mapped %" PRIu32 ", limit %" PRIu32 ")",
++                  s->count, vm_window->remote_winid,
++                  g->mapped_grant_pages, g->max_grant_pages);
++            vm_window->shmseg = QUBES_NO_SHM_SEGMENT;
++            inter_appviewer_lock(g, 0);
++            goto ack;
++        }
++        if ((dup_fd = openat(g->xen_dir_fd, "gntdev", O_RDWR|O_CLOEXEC|O_NOCTTY)) == -1)
++            err(1, "open(\"/dev/xen/gntdev\")");
+         struct ioctl_gntdev_map_grant_ref *gref = malloc(
+                 s->count * sizeof(struct ioctl_gntdev_grant_ref) +
+                 offsetof(struct ioctl_gntdev_map_grant_ref, refs));
+@@ -3725,14 +3738,25 @@ qubes_xcb_send_xen_fd(Ghandles *g,
+             gref->refs[i].domid = g->domid;
+             gref->refs[i].ref = s->refs[i];
+         }
+-        if (ioctl(dup_fd, IOCTL_GNTDEV_MAP_GRANT_REF, gref) != 0)
+-            err(1, "ioctl(IOCTL_GNTDEV_MAP_GRANT_REF)");
++        if (ioctl(dup_fd, IOCTL_GNTDEV_MAP_GRANT_REF, gref) != 0) {
++            warn("ioctl(IOCTL_GNTDEV_MAP_GRANT_REF) failed for window 0x%lx (%" PRIu32 " pages)",
++                 vm_window->remote_winid, s->count);
++            free(gref);
++            close(dup_fd);
++            vm_window->shmseg = QUBES_NO_SHM_SEGMENT;
++            inter_appviewer_lock(g, 0);
++            goto ack;
++        }
+         if (gref->index != 0)
+             fprintf(stderr,
+                     "ioctl(IOCTL_GNTDEV_MAP_GRANT_REF) set index to nonzero value %" PRIu64 "\n",
+                     (uint64_t)gref->index);
+         s->off = gref->index;
+         free(gref);
++        vm_window->mapped_grant_pages = s->count;
++        g->mapped_grant_pages += s->count;
++        break;
++    }
+     }
+     memcpy(g->shm_args, shm_args, shm_args_len);
+     memset(((uint8_t *) g->shm_args) + shm_args_len, 0,
+@@ -3744,6 +3768,10 @@ qubes_xcb_send_xen_fd(Ghandles *g,
+             "xcb_shm_attach_fd_checked");
+     xcb_aux_sync(g->cb_connection);
+     error = xcb_request_check(g->cb_connection, cookie);
++    if (error) {
++        g->mapped_grant_pages -= vm_window->mapped_grant_pages;
++        vm_window->mapped_grant_pages = 0;
++    }
+     inter_appviewer_lock(g, 0);
+ ack:
+     if (g->protocol_version >= QUBES_GUID_MIN_MSG_WINDOW_DUMP_ACK) {
+@@ -3907,6 +3935,33 @@ static void handle_window_dump_body_grant_refs(Ghandles *g,
+     *img_data_size = shm_args_grant->count * 4096;
+ 
+     read_data(g->vchan, (char *) &shm_args_grant->refs[0], refs_len);
++    if (shm_args_grant->count > 1) {
++        size_t cap = 4;
++        while (cap < (size_t)shm_args_grant->count * 2)
++            cap <<= 1;
++        uint64_t *seen = calloc(cap, sizeof(*seen));
++        if (!seen) {
++            perror("calloc failed");
++            exit(1);
++        }
++        for (uint32_t i = 0; i < shm_args_grant->count; i++) {
++            uint32_t ref = shm_args_grant->refs[i];
++            uint64_t key = (uint64_t)ref + 1;
++            size_t slot = ((size_t)ref * 2654435761U) & (cap - 1);
++            while (seen[slot] != 0) {
++                if (seen[slot] == key) {
++                    free(seen);
++                    fprintf(stderr,
++                            "handle_msg_window_dump_grant_refs: duplicate grant ref %" PRIu32 "\n",
++                            ref);
++                    exit(1);
++                }
++                slot = (slot + 1) & (cap - 1);
++            }
++            seen[slot] = key;
++        }
++        free(seen);
++    }
+ }
+ 
+ static void handle_window_dump_body(Ghandles *g, uint32_t wd_type, size_t
+@@ -4637,6 +4692,7 @@ static void load_default_config_values(Ghandles * g)
+     g->paste_seq_mask = ControlMask | ShiftMask;
+     g->paste_seq_key = XK_v;
+     g->clipboard_buffer_size = DEFAULT_CLIPBOARD_BUFFER_SIZE;
++    g->max_grant_pages = DEFAULT_MAX_GRANT_PAGES_PER_VM;
+     g->allow_fullscreen = 0;
+     g->override_redirect_protection = 1;
+     g->startup_timeout = 45;
+@@ -4731,6 +4787,18 @@ static void parse_vm_config(Ghandles * g, config_setting_t * group)
+         }
+     }
+ 
++    if ((setting =
++         config_setting_get_member(group, "max_grant_pages"))) {
++        int value = config_setting_get_int(setting);
++        if (value <= 0) {
++            fprintf(stderr,
++                    "unsupported value %d for max_grant_pages (must be > 0).\n",
++                    value);
++        } else {
++            g->max_grant_pages = (uint32_t)value;
++        }
++    }
++
+     if ((setting =
+          config_setting_get_member(group, "allow_utf8_titles"))) {
+         g->allow_utf8_titles = config_setting_get_bool(setting);
+diff --git a/gui-daemon/xside.h b/gui-daemon/xside.h
+index 36d2fda..50ccb7b 100644
+--- a/gui-daemon/xside.h
++++ b/gui-daemon/xside.h
+@@ -74,6 +74,9 @@
+ 
+ #define VCHAN_DEFAULT_POLL_DURATION 1000
+ 
++/* default per-VM limit on simultaneously mapped grant pages (512 MiB) */
++#define DEFAULT_MAX_GRANT_PAGES_PER_VM 131072U
++
+ #ifdef __GNUC__
+ #  define UNUSED(x) UNUSED_ ## x __attribute__((__unused__))
+ #else
+@@ -121,6 +124,7 @@ struct windowdata {
+     struct windowdata *transient_for;    /* transient_for hint for WM, see http://tronche.com/gui/x/icccm/sec-4.html#WM_TRANSIENT_FOR */
+     int override_redirect;    /* see http://tronche.com/gui/x/xlib/window/attributes/override-redirect.html */
+     xcb_shm_seg_t shmseg; /* X Shared Memory segment, or ((xcb_shm_seg_t)-1) if there is none */
++    uint32_t mapped_grant_pages; /* grant pages mapped for shmseg */
+     int image_height;    /* size of window content, not always the same as window in dom0! */
+     int image_width;
+     int have_queued_configure;    /* have configure request been sent to VM - waiting for confirmation */
+@@ -241,6 +245,8 @@ struct _global_handles {
+     int paste_seq_mask;    /* modifiers mask for secure-paste key sequence */
+     KeySym paste_seq_key;    /* key for secure-paste key sequence */
+     unsigned int clipboard_buffer_size;    /* maximum clipboard size limit */
++    uint32_t mapped_grant_pages;    /* currently mapped grant pages across all windows */
++    uint32_t max_grant_pages;       /* maximum simultaneously mapped grant pages for this VM */
+     int qrexec_clipboard;    /* 0: use GUI protocol to fetch/put clipboard, 1: use qrexec */
+     int use_kdialog;    /* use kdialog for prompts (default on KDE) or zenity (default on non-KDE) */
+     int prefix_titles;     /* prefix windows titles with VM name (for WM without support for _QUBES_VMNAME property) */

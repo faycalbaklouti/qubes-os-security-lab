@@ -1,0 +1,126 @@
+host=<lab-host> boot_id=4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 2026-12-14T05:48:20Z
+language: ruby
+dist: bionic
+rvm:
+ - 2.5
+install: git clone https://github.com/${TRAVIS_REPO_SLUG%%/*}/qubesos.github.io ~/qubesos.github.io
+script: ~/qubesos.github.io/_utils/travis.sh
+addons:
+  apt:
+    packages:
+    - hunspell
+    - pandoc
+    - jq
+notifications:
+  email:
+    recipients:
+      - adw@qubes-os.org
+    on_success: never
+    on_failure: always
+base HEAD 43dfee9c Remove Fedora 43 from supported templates (EOL)
+base strict build exit 0 ; warnings: 0
+build succeeded.
+
+The HTML pages are in ../strict-base/html.
+all HEAD a24ed779 firewall: say which rules the Settings tab keeps open
+all strict build exit 0 ; warnings: 0
+build succeeded.
+
+The HTML pages are in ../strict-all/html.
+== rendered pages changed by the patches (text diff of the HTML, tags stripped)
+---- user/security-in-qubes/firewall.html
+@@ -18,3 +18,3 @@
+ Note
+-ICMP and DNS are not accessible with this method, but can be changed via the qvm-firewall program.
++When you limit a qube’s connections in this tab, it keeps two rules that the tab doesn’t show: the qube can still send DNS queries for any name to the Qubes DNS servers, and ICMP packets (for example ping) to any address. To remove these rules, use the qvm-firewall program.
+ If you previously used the qvm-firewall program with a qube, the settings will warn you that:
+@@ -78,3 +78,4 @@
+ In dom0, add the following to /etc/qubes/policy.d/30-user-networking.policy: (it could be another-other-name.policy – just remember to keep it consistent)
+-qubes.ConnectTCP * untrusted @default allow target=mytcp-service
++qubes.ConnectTCP +444 untrusted @default allow target=mytcp-service
++The +444 argument limits the rule to port 444. With * instead, untrusted could connect to every TCP port of mytcp-service, including services that only listen on localhost there.
+ In untrusted, use the Qubes tool qvm-connect-tcp:
+@@ -88,3 +89,3 @@
+ Consider now the case where someone prefers to specify the destination qube and use another port in untrusted, for example 10044. Instead of previous case, add
+-qubes.ConnectTCP * untrusted mytcp-service allow
++qubes.ConnectTCP +444 untrusted mytcp-service allow
+ in /etc/qubes/policy.d/30-user-networking.policy and in untrusted, use the tool as follow:
+---- user/how-to-guides/backup-emergency-restore-v4.html
+@@ -54,3 +54,4 @@
+ [user@restore ~]$ echo "$backup_id!qubes.xml.000!$backup_pass" |\
+-    scrypt dec -P qubes.xml.000.enc | gzip -d | tar -xv
++    scrypt dec -P qubes.xml.000.enc qubes.xml.000 && \
++    gzip -d < qubes.xml.000 | tar -xv
+ qubes.xml
+@@ -82,2 +83,7 @@
+ Verify and decrypt the backed up data, decompress it, and extract it.
++[user@restore ~]$ (find vm123/ -name 'private.img.*.enc' | sort -V | while read f_enc; do \
++    f_dec=${f_enc%.enc}; \
++    echo "$backup_id!$f_dec!$backup_pass" | scrypt dec -P $f_enc > /dev/null || exit 1; \
++    done) && echo "All parts verified"
++All parts verified
+ [user@restore ~]$ find vm123/ -name 'private.img.*.enc' | sort -V | while read f_enc; do \
+@@ -87,3 +93,3 @@
+ vm123/private.img
+-If this pipeline fails, it is likely that the backup is corrupted or has been tampered with.
++The first command only checks the integrity of every part of the data. scrypt checks a part only after it has written all of it, so run the second command, which extracts the data, only if the first one printed All parts verified. Otherwise, the backup is corrupted or has been tampered with.
+ Also see the note in step 6 about substituting a different compression program for gzip.
+---- user/how-to-guides/how-to-back-up-restore-and-migrate.html
+@@ -51,2 +51,4 @@
+ In order to migrate your Qubes system from one physical machine to another, simply follow the backup procedure on the old machine, install Qubes on the new machine, and follow the restoration procedure on the new machine. All of your settings and data will be preserved!
++Important
++If the new machine runs a newer Qubes OS release than the old one, templates and standalones restored from the backup keep using the repositories of the older release, so they stop receiving updates when that release reaches its end of life. Upgrade them after restoring, as described in the upgrade guide for the new release (for Qubes OS 4.3, see How to upgrade to Qubes 4.3).
+ Choosing a backup passphrase
+---- user/advanced-topics/rpc-policy.html
+@@ -5,11 +5,11 @@
+ This document explains the basics of RPC policies in Qubes. For more information, see Qrexec: command execution in VMs.
+-Here’s an example of an RPC policy file in dom0:
+-[user@dom0 user ~]$ cat /etc/qubes-rpc/policy/qubes.FileCopy
+-(...)
+-@tag:work   @default    ask
+-@tag:work   @tag:work   allow
+-@tag:work   @anyvm      deny
+-@anyvm      @tag:work   deny
+-@anyvm      @anyvm      ask
+-It has three columns (from left to right): source, destination, and permission. Each row is a rule. For example, the second row says that we’re allowed (third column) to copy a file (since this is the policy file for qubes.FileCopy) from (first column) any VM tagged with “work” to (second column) any VM tagged with “work”. In other words, all the VMs tagged with “work” are allowed to copy files to each other without any prompts. (If the third column were “ask” instead of “allow”, there would be prompts. I.e., we would be asked to approve the action, instead of it always 
++Here’s an example of RPC policy rules in dom0 (see How to edit a policy):
++# added by the user, e.g. in /etc/qubes/policy.d/30-user.policy
++qubes.Filecopy  *  @tag:work  @default   ask
++qubes.Filecopy  *  @tag:work  @tag:work  allow
++qubes.Filecopy  *  @tag:work  @anyvm     deny
++qubes.Filecopy  *  @anyvm     @tag:work  deny
++# already in the default policy, /etc/qubes/policy.d/90-default.policy
++qubes.Filecopy  *  @anyvm     @anyvm     ask
++It has five columns (from left to right): service, argument, source, destination, and action. Each row is a rule. For example, the second row says that we’re allowed (fifth column) to copy a file (qubes.Filecopy is the service that qvm-copy uses) from (third column) any VM tagged with “work” to (fourth column) any VM tagged with “work”. In other words, all the VMs tagged with “work” are allowed to copy files to each other without any prompts. (If the fifth column were “ask” instead of “allow”, there would be prompts. I.e., we would be asked to approve the action, instead
+ Now, the whole policy file is parsed from top to bottom. As soon as a rule is found that matches the action being evaluated, parsing stops. We can see what this means by looking at the third row. It says that we’re denied from attempting to copy a file from any VM tagged with “work” to any VM whatsoever. (That’s what the @anyvm keyword means – literally any VM in the system, except for dom0). But, wait a minute, didn’t we just say (in the second row) that all the VMs tagged with work are allowed to copy files to each other? That’s exactly right. The second and third rows contrad
+@@ -17,3 +17,3 @@
+ The fourth row says that we’re denied from copying files from any VM in the system to any VM tagged with “work”. Again, since parsing goes from top to bottom, this doesn’t mean that no files can ever be copied from any VM to a VM tagged with “work”. Rather, it means that only VMs that match an earlier rule can do so (in this case, only VMs tagged with “work”).
+-The fifth and final row says that we’re asked (i.e., prompted) to copy files from any VM in the system to any VM in the system. (This rule was already in the policy file by default. We added the first four.) Note that it wouldn’t make sense to add any rules after this one, since every possible pair of VMs will match the @anyvm  @anyvm pattern. Therefore, parsing will always stop at this rule, and no rules below it will ever be evaluated.
++The fifth and final row says that we’re asked (i.e., prompted) to copy files from any VM in the system to any VM in the system. (This rule is part of the default policy. We added the first four.) Note that it wouldn’t make sense to add any rules after this one, since every possible pair of VMs will match the @anyvm  @anyvm pattern. Therefore, parsing will always stop at this rule, and no rules below it will ever be evaluated.
+ All together, the four rules we added say that all VMs tagged with “work” are allowed to copy files to each other; however, they’re denied from copying files to other VMs (without the “work” tag), and other VMs (without the “work” tag) are denied from copying files to them. The fifth rule means that the user gets prompted for any situation not already covered.
+---- project-security/verifying-signatures.html
+@@ -145,8 +145,8 @@
+ $ gpg2 -v --verify Qubes-RX-x86_64.iso.asc Qubes-RX-x86_64.iso
+-gpg: armor header: Version: GnuPG v1
+-gpg: Signature made <TIME> using RSA key ID 03FA5082
+-gpg: using PGP trust model
+-gpg: Good signature from "Qubes OS Release X Signing Key"
+-gpg: binary signature, digest algorithm SHA256
+-This is just an example, so the output you receive will not look exactly the same. What matters is the line that says Good signature from "Qubes OS Release X Signing Key". This confirms that the signature on the ISO is good.
++gpg: Signature made <TIME>
++gpg:                using RSA key XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
++gpg: using pgp trust model
++gpg: Good signature from "Qubes OS Release X Signing Key" [full]
++gpg: binary signature, digest algorithm SHA512, key algorithm rsa4096
++This is just an example, so the output you receive will not look exactly the same. What matters is the line that says Good signature from "Qubes OS Release X Signing Key" [full] (or [ultimate]). This confirms that the signature on the ISO is good. If the line ends with [unknown] instead, or gpg also prints WARNING: This key is not certified with a trusted signature!, the signature was made by a key you have not authenticated, even though its name matches, and it proves nothing about the ISO.
+ If you don’t see a good signature here, go back and follow the instructions in this section carefully, and consult the Troubleshooting FAQ below.
+== link target and admonition markup in the patched migration note
+<div class="admonition important">
+== highlighted line in the patched ISO sample
+<spa
+<spa
+<spa
+<spa
+<spa
+[[SPHINX2-END 2026-12-14T05:48:48Z]]
+[[exit 0]]

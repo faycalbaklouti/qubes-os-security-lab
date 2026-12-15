@@ -1,0 +1,89 @@
+{
+ "__typename": "Issue",
+ "number": 11364,
+ "title": "qubes.OpenInVM runs batch files in Windows qubes with Qubes Windows Tools [sec:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3, Qubes Windows Tools (`qubes-core-agent-windows` `main` `02d51a1`; `release4.3` `v4.2.2` has identical `vm-file-editor.c`).\n\n### Brief summary\n\nA compromised qube can run commands in another qube, the Windows qube, by sending it a batch file to open. The default policy asks the user first, and the `qubes.OpenInVM` prompt doesn't show the file name. Only Windows qubes with the optional Qubes Windows Tools are affected. Reproduced on Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 in Windows 11: `payload.bat` sent with `qvm-open-in-vm` ran its commands (QubesOS/qubes-core-agent-windows#21).\n\nIn a Windows qube with Qubes Windows Tools installed, `qubes.OpenInVM` (`vm-file-editor.exe`) saves the incoming file under the caller-supplied filename and invokes `ShellExecuteExW(\"open\")`. When the calling qube sends an executable or script filename such as `payload.exe` or `payload.bat`, Windows executes the received file. On Linux qubes, `vm-file-editor` creates the file without execute permissions and passes it to `xdg-open`. (Correction: on Xfce templates `xdg-open` uses `exo-open`, which runs `*.desktop` files, so Linux qubes are affected through those; see QubesOS/qubes-core-agent-linux#715.)\n\nSeparately, `GetTempFilePath()` concatenates the temporary directory and filename without a `\\` separator, writing the file outside the newly created temporary directory.\n\nThe default policy allows `qubes.OpenInVM` to `@dispvm` (affecting callers whose `default_dispvm` is a Windows disposable template) and prompts (`ask`) for other targets without showing the filename.\n\n### Steps to reproduce\n\nFrom a qube allowed to call `qubes.OpenInVM` on a Windows qube `win`:\n\n```\nqvm-open-in-vm win payload.bat\n```\n\n### Expected behavior\n\nExecutable and script types are refused rather than executed, and accepted files are placed inside their temporary directory.\n\n### Actual behavior\n\n`payload.bat` (or `payload.exe`, under Wine) executes in `win`, and accepted files are written as `%TEMP%\\<guid><filename>` next to an empty `%TEMP%\\<guid>` directory.\n\nVerified by building `vm-file-editor.exe` from `main` with mingw-w64 and running it under Wine 10.0. The live run in a Windows 11 qube with Qubes Windows Tools 4.3.0-1, with `payload.bat`, is in QubesOS/qubes-core-agent-windows#21.\n\n### Additional information\n\nPR: QubesOS/qubes-core-agent-windows#21\n\nUnder Wine (single account `root`; Wine's `AssocIsDangerous()` stub always returns FALSE), `vm-file-editor.exe` from `main` receiving `payload.exe`:\n\n```text\n--- file name sent by the calling qube: 'payload.exe' (114926 bytes; PE32+ executable for MS Windows 5.02 (co)\n    vm-file-editor.exe exit code: 0\n    marker: RAN C:\\users\\root\\AppData\\Local\\Temp\\9ae568f8-1ade-4cae-aefe-b9dbb52767f7payload.exe as user 'root'\n```\n\nThe path also shows the missing `\\` after the temporary directory name.\n\nFull trace (verbatim; only lab host names removed):\n\n<details><summary>Before: vm-file-editor.exe from main under Wine 10.0</summary>\n\nThe post-fix part of this run tested an earlier extension-blocklist version of the PR, which was replaced by the explicit-editor approach, so it is not shown.\n\n```text\n===== qubes.OpenInVM -> vm-file-editor.exe (pre) =====\n--- file name sent by the calling qube: 'payload.exe' (114926 bytes; PE32+ executable for MS Windows 5.02 (co)\n    vm-file-editor.exe exit code: 0\n    marker: RAN C:\\users\\root\\AppData\\Local\\Temp\\9ae568f8-1ade-4cae-aefe-b9dbb52767f7payload.exe as user 'root'\n--- file name sent by the calling qube: 'PAYLOAD.EXE' (114926 bytes; PE32+ executable for MS Windows 5.02 (co)\n    vm-file-editor.exe exit code: 0\n    marker: RAN C:\\users\\root\\AppData\\Local\\Temp\\12af979c-c682-417c-b27b-c9ee802e957cPAYLOAD.EXE as user 'root'\n--- file name sent by the calling qube: 'payload.exe.' (114926 bytes; PE32+ executable for MS Windows 5.02 (co)\n    vm-file-editor.exe exit code: 0\n    marker: RAN C:\\users\\root\\AppData\\Local\\Temp\\9722f05b-d2b1-4edb-a6fe-cbd1e5fc0eecpayload.exe as user 'root'\n--- file name sent by the calling qube: 'payload.bat' (50 bytes; DOS batch file, ASCII text, with CRLF li)\n    vm-file-editor.exe exit code: 0\n    marker: (nothing ran)\n    payload.bat ran, it wrote: BAT RAN\n--- file name sent by the calling qube: 'notes.txt' (16 bytes; ASCII text)\n    vm-file-editor.exe exit code: 0\n    marker: RAN C:\\qwt-test\\editor.exe as user 'root' arg1='C:\\users\\root\\AppData\\Local\\Temp\\05a6c6fc-3019-4a80-a829-02ce3558956bnotes.txt'\n--- file name sent by the calling qube: 'README' (16 bytes; ASCII text)\n    still running after 15 s: C:\\qwt-test\\vm-file-editor.exe                      \n    stderr: it looks like wine32 is missing, you should install it.\n    stderr: multiarch needs to be enabled first.  as root, please\n    stderr: execute \"dpkg --add-architecture i386 && apt-get update &&\n    stderr: apt-get install wine32:i386\"\n    stderr: 00c4:err:ntoskrnl:ZwLoadDriver failed to create driver L\"\\\\Registry\\\\Machine\\\\System\\\\CurrentControlSet\\\\Services\\\\winebth\": c00000e5\n    stderr: 003c:fixme:service:scmdatabase_autostart_services Auto-start service L\"winebth\" failed to start: 1359\n    stderr: 0024:fixme:exec:SHELL_execute flags ignored: 0x00004100\n    wine trace: 0024:trace:exec:SHELL_execute mask=0x00004140 hwnd=0000000000000000 verb=L\"open\" file=L\"C:\\\\users\\\\root\\\\AppData\\\\Local\\\\Temp\\\\b9ee68ae-660f-48da-9c29-b27eb6f5d06eREADME\" parm=(null) dir=(null) show=0x00000005 class=not \n    wine trace: 0024:trace:exec:SHELL_execute execute:L\"C:\\\\users\\\\root\\\\AppData\\\\Local\\\\Temp\\\\b9ee68ae-660f-48da-9c29-b27eb6f5d06eREADME\",L\"\",L\"\"\n    vm-file-editor.exe exit code: (stopped by the test after 15 s)\n    marker: (nothing ran)\n```\n\n(Excerpt: lines before `===== qubes.OpenInVM -> vm-file-editor.exe (pre)` and lines from `===== qrexec_trigger pipe -> qrexec-agent pipe client code (pre)` on are omitted here; they are in the full file.)\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:49:47Z",
+ "updatedAt": "2026-12-14T21:05:44Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11364",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "Atrate"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T12:12:26Z",
+    "updatedAt": "2026-12-10T12:12:26Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11364#issuecomment-7585539791",
+    "body": "> Executable and script types are refused rather than executed\n\nWhy? For me it makes sense that if I tell Qubes to open an executable in a VM, it will be executed..."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T12:18:37Z",
+    "updatedAt": "2026-12-10T13:09:14Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11364#issuecomment-7585697938",
+    "body": "`qubes.OpenInVM` is meant for viewing or editing files in another qube, not running programs, and the qrexec confirmation prompt does not show the filename or file type. If a user approves a prompt expecting a document in a persistent Windows qube, a compromised calling qube can send `payload.exe` or `payload.bat` instead and get immediate code execution.\n\nOn Linux qubes, `vm-file-editor.c` writes the received file with mode `0600` (no execute bit) before calling `xdg-open`, so binaries and scripts are not executed. Intentional cross-qube command execution is separated under `qubes.VMShell`, which is denied by default.\n\nFair point about deliberately running an untrusted `.exe` in a disposable Windows qube. If maintainers prefer keeping that workflow (rather than using `qvm-copy` and launching it manually), I can adjust QubesOS/qubes-core-agent-windows#21.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "hippalectryon-0"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-11T07:33:29Z",
+    "updatedAt": "2026-12-11T07:33:58Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11364#issuecomment-7613478718",
+    "body": "> qubes.OpenInVM is meant for viewing or editing files in another qube, not running programs, and the qrexec confirmation prompt does not show the filename or file type. If a user approves a prompt expecting a document in a persistent Windows qube, a compromised calling qube can send payload.exe or payload.bat instead and get immediate code execution.\n\nI'd have to agree with @Atrate on this one, I'm not sure I understand why you make this distinction? If I open a pdf using `OpenInVM`, it can also execute arbitrary code and send data over the network. How is the case you're describing any different?\n\n> qrexec confirmation prompt does not show the filename or file type.\n\nThis imo could maybe be improved\n\n(*I am not a maintainer*)"
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-11T07:35:17Z",
+    "updatedAt": "2026-12-11T07:35:17Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11364#issuecomment-7613516406",
+    "body": "A PDF needs an exploit in the PDF viewer to run code, while `ShellExecuteEx(\"open\")` runs `.exe` and `.bat` files directly by design. Opening an untrusted file still carries risk, which is why disposables are recommended. Even so, `OpenInVM` isn't meant to give direct command execution (on Linux `vm-file-editor` clears the execute bit, and shell execution lives under `qubes.VMShell`).\n\nFollowing @omeg's feedback on QubesOS/qubes-core-agent-windows#21, the PR drops `ShellExecuteEx` and the extension blocklist altogether in favor of launching a configured editor (defaulting to Notepad) via `CreateProcessW`.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/21",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/715",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

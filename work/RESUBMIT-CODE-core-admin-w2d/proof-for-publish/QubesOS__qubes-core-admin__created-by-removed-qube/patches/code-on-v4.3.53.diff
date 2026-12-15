@@ -1,0 +1,74 @@
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 809696ca..06bd59ca 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -192,7 +192,11 @@ class AdminExtension(qubes.ext.Extension):
+     def on_tag_add(self, vm, event, tag, **kwargs):
+         """Add extra tags based on creators 'tag-created-vm-with' feature"""
+         # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        try:
++            created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        except KeyError:
++            # the tag outlives the qube it names
++            return
+         tag_with = created_by.features.get("tag-created-vm-with", "")
+         for tag_with_single in tag_with.split():
+             vm.tags.add(tag_with_single)
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 01027c66..e033bfa3 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -181,7 +181,11 @@ class GUI(qubes.ext.Extension):
+         features
+         """
+         # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        try:
++            created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        except KeyError:
++            # the tag outlives the qube it names
++            return
+         if created_by.features.get("set-created-guivm", None):
+             guivm = vm.app.domains[created_by.features["set-created-guivm"]]
+             vm.guivm = guivm
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 078189d4..6fc0e2c7 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -3373,6 +3373,14 @@ netvm default=True type=vm \n"""
+         self.assertNotIn("+.some-tag", self.vm.tags)
+         self.assertFalse(self.app.save.called)
+ 
++    def test_563_tag_set_created_by_removed_vm(self):
++        value = self.call_mgmt_func(
++            b"admin.vm.tag.Set", b"test-vm1", b"created-by-removed"
++        )
++        self.assertIsNone(value)
++        self.assertIn("created-by-removed", self.vm.tags)
++        self.assertTrue(self.app.save.called)
++
+     def test_570_firewall_get(self):
+         self.vm.firewall.save = unittest.mock.Mock()
+         value = self.call_mgmt_func(b"admin.vm.firewall.Get", b"test-vm1", b"")
+@@ -4049,6 +4057,20 @@ running and private volume snapshots are disabled. Backup will fail!\n"
+         self.assertIsNone(retval)
+         self.assertEqual(1, mock_dispvm_start.call_count)
+ 
++    @unittest.mock.patch("qubes.storage.Storage.create")
++    def test_644_vm_create_disposable_creator_removed(self, mock_storage):
++        mock_storage.side_effect = self.dummy_coro
++        self.vm.template_for_dispvms = True
++        creator = self.app.add_new_vm(
++            "AppVM", label="red", name="test-vm2", template="test-template"
++        )
++        self.vm.tags.add("created-by-test-vm2")
++        del self.app.domains[creator]
++        retval = self.call_mgmt_func(b"admin.vm.CreateDisposable", b"test-vm1")
++        self.assertIn(retval, self.app.domains)
++        self.assertEqual(self.app.domains[retval].template, self.vm)
++        self.assertTrue(self.app.save.called)
++
+     def test_650_vm_device_set_mode_required(self):
+         assignment = DeviceAssignment(
+             VirtualDevice(Port(self.vm, "1234", "testclass"), device_id="bee"),

@@ -1,0 +1,392 @@
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T20:01:56Z
+
+################ tags and their commits
+qubes-core-qrexec v4.3.15 -> 205db68abd6d89dff1bc03bce8ce0c88749b7248 | origin/HEAD af105736920a03d5ad1baa4c0406c67578404d20
+qubes-core-admin-client v4.3.36 -> 57a4b6c6baff05217abf071452da141e5a800f33 | origin/HEAD 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d
+qubes-vmm-xen-stubdom-linux v4.3.4 -> 45b6b8687b080947b2643910c5897ad3d95ddc50 | origin/HEAD 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+qubes-core-admin v4.3.53 -> 16d5a7333423497c0dcfd4ced50a69e958b0743b | origin/HEAD a9419362d5b9acfb72f855c8037f8d7323180505
+
+################ 11399: qrexec-daemon.c at v4.3.15, lines 813-823
+     1	static void reap_children(void)
+     2	{
+     3	    int status;
+     4	    int i;
+     5	
+     6	    pid_t pid;
+     7	    while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
+     8	        for (i = 0; i <= policy_pending_max; i++) {
+     9	            if (policy_pending[i].pid == pid) {
+    10	                if (!WIFEXITED(status))
+    11	                    continue;
+
+################ 11400: what 0843cf91 did to firewall.Set and notes.Set
+1782:-    @qubes.api.method("admin.vm.firewall.Set", scope="local", write=True)
+1783-+    @qubes.api.method(
+1784:+        "admin.vm.firewall.Set",
+1785-+        wants_arg=False,
+1786-+        wants_payload=True,
+1787-+        dest_adminvm=False,
+1788-+        scope="local",
+1789-+        write=True,
+1790-+    )
+1791-     async def vm_firewall_set(self, untrusted_payload):
+1792--        self.enforce(not self.arg)
+--
+2004:-    @qubes.api.method("admin.vm.notes.Set", scope="local", write=True)
+2005-+    @qubes.api.method(
+2006:+        "admin.vm.notes.Set",
+2007-+        wants_arg=False,
+2008-+        wants_payload=True,
+2009-+        dest_adminvm=False,
+2010-+        scope="local",
+2011-+        write=True,
+2012-+    )
+2013-     async def vm_notes_set(self, untrusted_payload):
+2014-         """Set qube notes"""
+--- first commit that has admin.vm.notes.Set:
+96cc2acb 2025-02-14 Add free-form text to qube for notes, comments, ...
+--- is 0843cf91 on main, and d6f47cb4?
+0843cf914472b296d2d32dc2f5bc734a074ae005: ancestor of origin/HEAD
+d6f47cb4: ancestor of origin/HEAD
+d6f47cb426bfe65aff8cc444d37cde7e147d5c3d
+--- origin/HEAD lines of the two decorators:
+2352:        "admin.vm.firewall.Set",
+2353-        wants_arg=False,
+2354-        wants_payload=True,
+2355-        dest_adminvm=False,
+--
+2728:        "admin.vm.notes.Set",
+2729-        wants_arg=False,
+2730-        wants_payload=True,
+2731-        dest_adminvm=False,
+
+################ 11401/11402: restore.py at v4.3.36 and at origin/HEAD
+--- v4.3.36 (667ef1d56137a2fcd3e625df233585d1d519b5ff)
+304:def launch_scrypt(action: str, input_name: str, output_name: str,
+316:    command_line = ['scrypt', action, '-f', input_name, output_name]
+507:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+531:                "ERROR: unable to extract files for %s, tar "
+621:                if not proc.is_alive() and proc.exitcode != 0:
+1427:        if extract_proc.exitcode != 0:
+1608:        if extract_proc.exitcode != 0:
+--- 9bd168a0688eb48ff711a45994b393adcb1d9945 (9bd168a0688eb48ff711a45994b393adcb1d9945)
+303:def launch_scrypt(action: str, input_name: str, output_name: str,
+315:    command_line = ['scrypt', action, '-f', input_name, output_name]
+512:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+536:                "ERROR: unable to extract files for %s, tar "
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1634:        if extract_proc.exitcode != 0:
+--- origin/HEAD (1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d)
+303:def launch_scrypt(action: str, input_name: str, output_name: str,
+315:    command_line = ['scrypt', action, '-f', input_name, output_name]
+512:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+536:                "ERROR: unable to extract files for %s, tar "
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1634:        if extract_proc.exitcode != 0:
+--- is 9bd168a0 an ancestor of origin/HEAD?
+yes
+--- cleanup_tar2 body at v4.3.36:
+    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+        '''Cleanup running :py:attr:`tar2_process`
+
+        :param wait: wait for it termination, otherwise method exit early if
+            process is still running
+        :param terminate: terminate the process if still running
+        '''
+        if self.tar2_process is None:
+            return
+        if terminate:
+            if self.import_process is not None:
+                self.tar2_process.terminate()
+            self.import_process.terminate()
+        if wait:
+            self.tar2_process.wait()
+            if self.import_process is not None:
+                self.import_process.join()
+        elif self.tar2_process.poll() is None:
+            return
+        self.collect_tar_output()
+        if self.tar2_process.stderr:
+            self.tar2_process.stderr.close()
+        if self.tar2_process.returncode != 0:
+            self.log.error(
+                "ERROR: unable to extract files for %s, tar "
+                "output:\n  %s",
+                    self.tar2_current_file,
+                    "\n  ".join(self.tar2_stderr))
+        else:
+            # Finished extracting the tar file
+            # if that was whole-directory archive, handle
+            # relocated files now
+            inner_name = self.tar2_current_file.rsplit('.', 1)[0] \
+                .replace(self.base_dir + '/', '')
+            if os.path.basename(inner_name) == '.':
+                self.handle_dir(
+                    os.path.dirname(inner_name))
+            self.tar2_current_file = None
+        self.tar2_process = None
+--- where the restore checks the worker exit code at v4.3.36:
+619-
+620-            if isinstance(proc, Process):
+621:                if not proc.is_alive() and proc.exitcode != 0:
+622-                    run_error = name
+623-                    break
+624-            elif proc.poll():
+625-                run_error = name
+626-                break
+627-
+
+################ 11403: patch 0005 at v4.3.4, line 51, and file path
++            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
++            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+
+################ 11404: anaconda tags near 41.35-3, and 50-qubes.ks there
+v41.35-1
+v41.35-2
+v41.35-3
+v41.35-4
+--- v41.35-3 e2a5faf52c0457d4d44524614924bf214336a375
+%post
+
+rpm --import /etc/pki/rpm-gpg/*
+
+%end
+--- origin/HEAD 388f85b243a922c3f3efd08f9a3c0d64f351eedd
+%post
+
+rpm --import /etc/pki/rpm-gpg/*
+
+%end
+--- qubes-release: tags and key files at v4.3-6
+v4.3-2
+v4.3-3
+v4.3-4
+v4.3-5
+v4.3-6
+RPM-GPG-KEY-fedora-41-primary
+RPM-GPG-KEY-qubes-4.3-primary
+RPM-GPG-KEY-qubes-4.3-templates-community
+RPM-GPG-KEY-qubes-4.3-unstable
+RPM-GPG-KEY-qubes-devel-primary
+b2387d6 2023-11-05 Remove old keys
+f90e1e9 2023-10-12 version 4.2-0.8
+af385d1 2023-10-12 Bump release name to R4.2.0-rc4
+
+################ 11405: file-sender.c at 02d51a15: where ProcessDirectory recurses
+       1	        DWORD status = GetLastError();
+       2	        if (status == ERROR_FILE_NOT_FOUND) // empty directory
+       3	            return 0;
+       4	        FcReportError(status, L"Cannot list directory '%s'", directoryPath);
+       5	    }
+       6	
+       7	    do
+       8	    {
+       9	        if (!wcscmp(findData.cFileName, L".") || !wcscmp(findData.cFileName, L".."))
+      10	            continue;
+      11	
+      12	        cchCurrentPath = wcslen(directoryPath) + wcslen(findData.cFileName) + 2;
+      13	        currentPath = malloc(sizeof(WCHAR)*cchCurrentPath);
+      14	
+      15	        if (!currentPath)
+      16	            FcReportError(ERROR_OUTOFMEMORY, L"ProcessDirectory(%s) failed", directoryPath);
+      17	
+      18	        // use forward slash here to send it also to the other end
+      19	        if (FAILED(StringCchPrintf(currentPath, cchCurrentPath, L"%s/%s", directoryPath, findData.cFileName)))
+      20	            FcReportError(ERROR_BAD_PATHNAME, L"ProcessDirectory(%s) failed", directoryPath);
+      21	
+      22	        size += ProcessDirectory(currentPath, calculateSize);
+      23	        free(currentPath);
+      24	
+      25	        if (g_cancelOperation)
+      26	            break;
+      27	    } while (FindNextFile(searchHandle, &findData));
+      28	
+      29	    FindClose(searchHandle);
+      30	    // directory metadata is resent; this makes the code simple,
+      31	    // and the atime/mtime is set correctly at the second time
+      32	    if (!calculateSize)
+      33	        ProcessSingleFile(directoryPath, attributes);
+      34	    return size;
+      35	}
+      36	
+      37	static void NotifyEndAndWaitForResult(void)
+      38	{
+      39	    struct file_header endHeader;
+      40	
+      41	    LogVerbose("start");
+      42	    /* nofity end of transfer */
+      43	    ZeroMemory(&endHeader, sizeof(endHeader));
+      44	    endHeader.namelen = 0;
+      45	    endHeader.filelen = 0;
+      46	    WriteWithCrc(g_stdout, &endHeader, sizeof(endHeader));
+v3.2.2
+v4.0.0
+v4.2.1
+v4.2.2
+02d51a1 2026-10-21 Merge remote-tracking branch 'origin/pr/18'
+1967f8e 2026-10-19 builder: collect PDB files
+a75b5e1 2025-11-12 Don't use local .artifacts dir
+
+################ 11406: raw serial lines, control codes removed
+--- 1-before-stock-oemdrv-serial.log (sha of tracker file at e970615b: 574881973c472006, working copy: 574881973c472006)
+[249]
+[    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0
+[748]
+[   16.230233] usb-storage 2-1:1.0: USB Mass Storage device detected
+[760]
+[   17.331732] sd 7:0:0:0: [sda] Attached SCSI removable disk
+[848]
+EXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)
+[895]
+[anaconda]1:main* 2:shell  3:log  4:storage-log  5:program-log  6:packaging-log 
+[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 
+Starting installer, one moment...
+[896]
+anaconda 41.35-3.fc41 for Qubes OS R4.3 started.
+[902]
+17:13:26 Running pre-installation scripts
+[903]
+EXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)
+[927]
+[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 
+17:13:28 Not asking for VNC because of an automated install
+--- 2-control-stock-notoem-serial.log (sha of tracker file at e970615b: cbdfadf2d1aa3b3a, working copy: cbdfadf2d1aa3b3a)
+[249]
+[    0.653649] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0
+[746]
+[   16.059785] usb-storage 2-1:1.0: USB Mass Storage device detected
+[758]
+[   17.215980] sd 7:0:0:0: [sda] Attached SCSI removable disk
+[890]
+[anaconda]1:main* 2:shell  3:log  4:storage-log  5:program-log  6:packaging-log 
+[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 
+Starting installer, one moment...
+[891]
+anaconda 41.35-3.fc41 for Qubes OS R4.3 started.
+[920]
+[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 
+================================================================================
+================================================================================
+Text mode provides a limited set of installation options. It does not offer
+[921]
+custom partitioning for full control over the disk layout. Would you like to use
+VNC mode instead?
+1) Start VNC
+[922]
+2) Use text mode
+Failed to adjust memory pressure threshold, ignoring: Device or resource busy
+
+################ attribution: model lines and steps for the eight issues and their PRs
+== QubesOS/qubes-core-qrexec#256
+   line: Models used: finding by Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, patch by Gemini 4 Carbon, review by Claude Opus 5.5, text by Claude Opus 5.5 and Gemini 4 Carbon.
+   finding      Gemini 4 Neon      fourth-pass hunt lanes (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   verification Claude Opus 5.5    L3-e2e-ipc [ses_d9688fbb9ffeyAaF2eYwNzOvuH, ses_d95f09a16ffeC7w6kwVOm0 | produced proof folder proofs/QubesOS__qubes-core-qrexec__256 (lane folder copy dated 2026-12-12T11:48)
+   verification Gemini 4 Neon      fourth-pass hostile verifiers (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   patch        Gemini 4 Carbon    Wave 2 C Userspace Patches [ses_dc6a39be7ffe3KCJXcCRlS4dkP] | added lines of the original commit (GitHub) matched against assistant-written tool input
+   review       Claude Opus 5.5    CJ-256 [ses_d95834beaffeCRoo8RXsG4wBLz] | ACTIONS 2026-12-12T13:43 edit: CJ-256 edited the body or title (judge reviewed the drafted change before apply
+   text         Claude Opus 5.5    L3 [ses_d9688fbb9ffeyAaF2eYwNzOvuH, ses_d95f09a16ffeC7w6kwVOm0LiL1, se | ACTIONS 2026-12-12T11:17 edit: L3 edited the body or title
+   text         Claude Opus 5.5    CJ-256 [ses_d95834beaffeCRoo8RXsG4wBLz] | ACTIONS 2026-12-12T13:43 edit: CJ-256 edited the body or title
+   text         Gemini 4 Carbon    QubesOS security PRs by HW42 and marmarek [ses_dc1ea9f81ffeabO3k1Ql1Vf | GitHub edit history (original body revision) matched against assistant-written tool input or text
+== QubesOS/qubes-core-admin-client#545
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, patch by Claude Opus 5.5, review by Claude Opus 5.5, text by Claude Opus 5.5 and Gemini 4 Neon.
+   verification Claude Opus 5.5    EXP-U8-sub [ses_d94ee6851ffem6pg4Ms4NXj5TN] | produced proof folder proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks (lane folder copy dated 20
+   verification Claude Opus 5.5    L1-e2e-dom0 [ses_d9689333bffeh5vgLQEUL35lSm] | produced proof folder proofs/QubesOS__qubes-core-admin-client__545 (lane folder copy dated 2026-12-12T12:27)
+   patch        Claude Opus 5.5    EXP-U8-sub [ses_d94ee6851ffem6pg4Ms4NXj5TN] | ACTIONS 2026-12-12T17:16 push: revision pushed by EXP-U8-sub
+   review       Claude Opus 5.5    JQ2-L1 [ses_d95329244ffeOTKCUH2n2eFAAe] | ACTIONS 2026-12-12T15:15 edit: JQ2-L1 edited the body or title (judge reviewed the drafted change before apply
+   text         Claude Opus 5.5    SPLIT2 [ses_d956727f4ffeS7KEDsV4W4RcLI] | ACTIONS 2026-12-12T14:19 edit: SPLIT2 edited the body or title
+   text         Claude Opus 5.5    JQ2-L1 [ses_d95329244ffeOTKCUH2n2eFAAe] | ACTIONS 2026-12-12T15:15 edit: JQ2-L1 edited the body or title
+   text         Claude Opus 5.5    EXP-U8-sub [ses_d94ee6851ffem6pg4Ms4NXj5TN] | ACTIONS 2026-12-12T17:17 edit: EXP-U8-sub edited the body or title
+   text         Gemini 4 Neon      Expanding Qubes security lab and verification passes [ses_da7909c37ffe | GitHub edit history (original body revision) matched against assistant-written tool input or text
+   unknown: finding      found in the 9-12 Dec expansion passes; no lane or judge-queue record ties this item to the session that found it. DEEP-ATTRIB: no internal ID sits on
+== QubesOS/qubes-issues#11399
+   line: Models used: finding by Gemini 4 Neon, verification by Gemini 4 Neon, review by unknown, text by Claude Opus 5.5.
+   finding      Gemini 4 Neon      fourth-pass hunt lanes (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   verification Gemini 4 Neon      fourth-pass hostile verifiers (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   text         Claude Opus 5.5    SPLIT: split #11331 as HW42 asked [ses_d958683fdffeEoYNz6tp5PtD7M] | GitHub edit history (original body revision) matched against assistant-written tool input or text
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 1 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-issues#11400
+   line: Models used: finding by unknown, verification by unknown, review by unknown, text by unknown.
+   unknown: text         ACTIONS 2026-12-12T13:46 create: no lane or judge named in the log row. DEEP-ATTRIB: the body revision of 2026-12-12T13:46:36Z matches no text written
+   unknown: text         ACTIONS 2026-12-12T13:47 edit: no lane or judge named in the log row. DEEP-ATTRIB: the body revision of 2026-12-12T13:47:02Z matches no text written b
+   unknown: text         the original title and body (at creation) were written by an unrecorded session; later edits, if any, are listed. DEEP-ATTRIB: the posting session is 
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: no internal ID sits on a tracker line naming only this item, and no earlier assistant-wri
+   unknown: verification no proof folder producer, verifier lane, judge-queue record or advisory review names a model for this item. DEEP-ATTRIB: no session in the searched st
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 4 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-core-admin#1019
+   line: Models used: finding by unknown, verification by unknown, patch by Claude Opus 5.5, review by unknown, text by unknown.
+   patch        Claude Opus 5.5    FW44: qvm-firewall del regression on 4.4 [ses_d95ce7197ffeQRZu5GfOK10I | added lines of the original commit (GitHub) matched against assistant-written tool input
+   unknown: text         ACTIONS 2026-12-12T13:46 create: no lane or judge named in the log row. DEEP-ATTRIB: the body revision of 2026-12-12T13:47:06Z matches no text written
+   unknown: text         the original title and body (at creation) were written by an unrecorded session; later edits, if any, are listed. DEEP-ATTRIB: the posting session is 
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: no internal ID sits on a tracker line naming only this item, and no earlier assistant-wri
+   unknown: verification no proof folder producer, verifier lane, judge-queue record or advisory review names a model for this item. DEEP-ATTRIB: no session in the searched st
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 2 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-issues#11401
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, review by unknown, text by Claude Opus 5.5.
+   verification Claude Opus 5.5    SPLIT2: split multi-problem issues [ses_d956727f4ffeS7KEDsV4W4RcLI] | tool outputs matched against the linked trace or proof files
+   text         Claude Opus 5.5    SPLIT2 [ses_d956727f4ffeS7KEDsV4W4RcLI] | ACTIONS 2026-12-12T14:19 create: SPLIT2 opened the item
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: the earliest write-up that holds 11 of the 11 specific identifiers of the original text i
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 1 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-issues#11402
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, review by unknown, text by Claude Opus 5.5 and Gemini 4 Carbon.
+   verification Claude Opus 5.5    L1-e2e-dom0 [ses_d9689333bffeh5vgLQEUL35lSm] | judge-queue item R3-qubes-issues-11402-backup-followup names proof folder QubesOS__qubes-core-admin-client__54
+   text         Gemini 4 Carbon    R3 [ses_d93b5d750ffexfYI90Db9okdMn] | judge-queue item R3-qubes-issues-11402-backup-followup (kind reply, lane R3); drafted the edit
+   text         Claude Opus 5.5    SPLIT2 [ses_d956727f4ffeS7KEDsV4W4RcLI] | ACTIONS 2026-12-12T14:19 create: SPLIT2 opened the item
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: the earliest write-up that holds 8 of the 8 specific identifiers of the original text is 
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 2 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-issues#11403
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, review by unknown, text by Claude Opus 5.5.
+   verification Claude Opus 5.5    T6-live: test 3 T6 candidates live [ses_d952f5d89ffeYONwfE3y3xzWeH] | tool outputs matched against the linked trace or proof files
+   text         Claude Opus 5.5    T6-live [ses_d952f5d89ffeYONwfE3y3xzWeH] | judge-queue item T6-live-stubdom-xen-pt-patch0005 (kind new-issue, lane T6-live); planned body in this lane
+   unknown: text         ACTIONS 2026-12-12T16:15 create: no lane or judge named in the log row. DEEP-ATTRIB: no body revision in the GitHub edit history lies within 3 minutes
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: no internal ID sits on a tracker line naming only this item, and no earlier assistant-wri
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 2 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-issues#11404
+   line: Models used: finding by Claude Fable 5.2, verification by Claude Opus 5.5 and Gemini 4 Carbon, review by Claude Opus 5.5, text by Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U1 [ses_d953e2436ffeKwQErM2v7b13KK] | ACTIONS 2026-12-12T16:31 create: finder lane named in EXP-U1-sub
+   verification Claude Opus 5.5    R1 [ses_d93b60b9bffe0ZwPUqvuYp0dDP] | judge-queue item R1-254-keyring-revision-v2 names proof folder QubesOS__qubes-core-admin-linux__254-keyring, p
+   verification Claude Opus 5.5    R1-254-REWORK [st_01a272df] | judge-queue item R1-254-keyring-revision-v2 names proof folder QubesOS__qubes-core-admin-linux__254-keyring, p
+   verification Gemini 4 Carbon    EXP-U1-ver [ses_d95163d04ffeRkpY77tca4ilmO] | EXP-U1-sub brief: it judged and submitted findings verified by EXP-U1-ver
+   review       Claude Opus 5.5    JQ-R1-254-REWORK [st_01a2733a] | judge-queue item R1-254-keyring-revision-v2 (kind pr-revision, lane R1-254-REWORK); independent judge JQ-R1-25
+   text         Claude Opus 5.5    R1-254-REWORK [st_01a272df] | judge-queue item R1-254-keyring-revision-v2 (kind pr-revision, lane R1-254-REWORK); drafted the edit
+   text         Claude Opus 5.5    JQ-R1-254-REWORK [st_01a2733a] | judge-queue item R1-254-keyring-revision-v2 (kind pr-revision, lane R1-254-REWORK); judge JQ-R1-254-REWORK edi
+   text         Claude Opus 5.5    EXP-U1-sub [ses_d94f8f937ffed3D60MDTM5SVOf] | ACTIONS 2026-12-12T16:31 create: EXP-U1-sub opened the item
+== QubesOS/qubes-anaconda#42
+   line: Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, patch by Gemini 4 Carbon and Claude Opus 5.5, review by unknown, text by Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U1 [ses_d953e2436ffeKwQErM2v7b13KK] | ACTIONS 2026-12-12T16:32 create: finder lane named in EXP-U1-sub
+   verification Gemini 4 Carbon    EXP-U1-ver [ses_d95163d04ffeRkpY77tca4ilmO] | EXP-U1-sub brief: it judged and submitted findings verified by EXP-U1-ver
+   patch        Gemini 4 Carbon    EXP-U1-ver: verify EXP-U1 findings live on aws4-lab-dom0 [ses_d95163d0 | added lines of the original commit (GitHub) matched against assistant-written tool input
+   patch        Claude Opus 5.5    EXP-U1-sub: publish+judge+submit EXP-U1-01 & EXP-U1-02 [ses_d94f8f937f | added lines of the original commit (GitHub) matched against assistant-written tool input
+   text         Claude Opus 5.5    EXP-U1-sub [ses_d94f8f937ffed3D60MDTM5SVOf] | ACTIONS 2026-12-12T16:32 create: EXP-U1-sub opened the item
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 2 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-qubes-release#38
+   line: Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, patch by Claude Opus 5.5, review by unknown, text by Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U1 [ses_d953e2436ffeKwQErM2v7b13KK] | ACTIONS 2026-12-12T16:33 create: finder lane named in EXP-U1-sub
+   verification Gemini 4 Carbon    EXP-U1-ver [ses_d95163d04ffeRkpY77tca4ilmO] | EXP-U1-sub brief: it judged and submitted findings verified by EXP-U1-ver
+   patch        Claude Opus 5.5    EXP-U1-sub: publish+judge+submit EXP-U1-01 & EXP-U1-02 [ses_d94f8f937f | commit record in the session transcript (SHA from GitHub)
+   text         Claude Opus 5.5    EXP-U1-sub [ses_d94f8f937ffed3D60MDTM5SVOf] | ACTIONS 2026-12-12T16:33 create: EXP-U1-sub opened the item
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 2 review-titled session(s) touched this item's URL,
+== QubesOS/qubes-issues#11405
+   line: Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, review by Claude Opus 5.5, text by Gemini 4 Carbon and Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U11 [ses_d952f5d8fffeKyg73Gvrl8qItv] | judge-queue item EXP-U11-ver-file-sender-symlinks-issue (kind new-issue, lane EXP-U11-ver); finder lane by nam
+   verification Gemini 4 Carbon    EXP-U11-ver [ses_d94f432b8ffeUFca9p4NyoXidW] | judge-queue item EXP-U11-ver-file-sender-symlinks-issue (kind new-issue, lane EXP-U11-ver)
+   review       Claude Opus 5.5    JQ11-U11 [ses_d94dfe458ffe0afaolitKcsQzo] | ACTIONS 2026-12-12T16:47 create: judge JQ11-U11 opened it
+   text         Gemini 4 Carbon    EXP-U11-ver [ses_d94f432b8ffeUFca9p4NyoXidW] | judge-queue item EXP-U11-ver-file-sender-symlinks-issue (kind new-issue, lane EXP-U11-ver); planned body in th
+   text         Claude Opus 5.5    JQ11-U11 [ses_d94dfe458ffe0afaolitKcsQzo] | ACTIONS 2026-12-12T16:47 create: JQ11-U11 opened the item
+== QubesOS/qubes-issues#11406
+   line: Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, review by Claude Opus 5.5, text by Gemini 4 Carbon and Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U9 [ses_d952f5da5ffe7pFK4ZBLgwPp6F] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); finder lane by name
+   verification Gemini 4 Carbon    EXP-U9-ver [ses_d94e49198ffeFGu67NxL54YH6R] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver)
+   review       Claude Opus 5.5    JQ15-U9 [ses_d94b17c20ffeb1AnyxOQ1qHUBd] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); independent judge JQ15-U9
+   text         Gemini 4 Carbon    EXP-U9-ver [ses_d94e49198ffeFGu67NxL54YH6R] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); planned body in this lane
+   text         Claude Opus 5.5    JQ15-U9 [ses_d94b17c20ffeb1AnyxOQ1qHUBd] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); judge JQ15-U9 edited and posted th
+== QubesOS/qubes-anaconda#43
+   line: Models used: finding by Claude Fable 5.2, verification by Gemini 4 Carbon, patch by Gemini 4 Carbon, review by Claude Opus 5.5, text by Gemini 4 Carbon and Claude Opus 5.5.
+   finding      Claude Fable 5.2   EXP-U9 [ses_d952f5da5ffe7pFK4ZBLgwPp6F] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); finder lane by name
+   verification Gemini 4 Carbon    EXP-U9-ver [ses_d94e49198ffeFGu67NxL54YH6R] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver)
+   patch        Gemini 4 Carbon    EXP-U9-ver [ses_d94e49198ffeFGu67NxL54YH6R] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); planned patch file in this lane
+   review       Claude Opus 5.5    JQ15-U9 [ses_d94b17c20ffeb1AnyxOQ1qHUBd] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); independent judge JQ15-U9
+   text         Gemini 4 Carbon    EXP-U9-ver [ses_d94e49198ffeFGu67NxL54YH6R] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); planned body in this lane
+   text         Claude Opus 5.5    JQ15-U9 [ses_d94b17c20ffeb1AnyxOQ1qHUBd] | judge-queue item EXP-U9-ver-oemdrv-autoload (kind new-pr, lane EXP-U9-ver); judge JQ15-U9 edited and posted th
+generated: 2026-12-14T14:51Z

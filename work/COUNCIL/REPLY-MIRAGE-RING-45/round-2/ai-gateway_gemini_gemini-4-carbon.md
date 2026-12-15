@@ -1,0 +1,1 @@
+I read this as a council critique request - I will read `/srv/lanes/council/REPLY-MIRAGE-RING-45/round-2/PROMPT.md` and all referenced materials and skills to perform the review. I'll stop when I have delivered the exact review sections requested in `PROMPT.md` with no replacement text or code.

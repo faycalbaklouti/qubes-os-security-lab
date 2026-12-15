@@ -1,0 +1,208 @@
+==== TEMPORARY SECTION: REMOVE BEFORE SENDING ====
+
+Two mails. Check both recipient lists before you send anything.
+
+1. The patch series (public). Send it first, with git send-email
+   --suppress-cc=all and these recipients as --to and --cc. Without
+   --suppress-cc, git send-email reads the Assisted-by: lines of the
+   cover letter as addresses.
+@RECIPIENTS_SERIES@
+   (scripts/get_maintainer.pl on the two patches, net-queue dev-queue
+   41ffdc2844dc. The last two people wrote the commits that the Fixes
+   tags name. Their addresses are from 2017 and 2018 and may bounce.)
+   The cover letter ends its build paragraph with "Results:" and the
+   placeholder <PROOF_URL> on the next line. Publish the proof page
+   first and replace the placeholder with the commit permalink of its
+   README. Don't send either mail without that link.
+
+2. This report with the test scripts (private). Send it after the
+   series:
+@RECIPIENTS_REPORT@
+     Cc: security@kernel.org
+   (security-bugs.rst asks for the security team in Cc when a report has
+   two or fewer maintainers among its recipients. No list address on
+   this mail, and never security@kernel.org on mail 1.)
+   Replace <MESSAGE-ID> below with the Message-ID or the lore.kernel.org
+   link of the cover letter, and <PROOF_URL> with the same link as in
+   the cover letter. The three scripts follow the signature as plain
+   text.
+
+Before sending: make sure the mail client sends plain text and neither
+wraps lines nor turns tabs into spaces (Documentation/process/
+email-clients.rst). Send a test copy to a throwaway mailbox first, not
+to the address you send from. intel-wired-lan is moderated for
+non-subscribers, so the series may show up there late.
+
+coding-assistants.rst, step 9: the reporter reviews this and sends it.
+The assistant sends nothing itself.
+
+==== END OF TEMPORARY SECTION ====
+
+Subject: igb: test scripts for "igb: fix MAC filters requested by a VF"
+
+An untrusted guest with an igb VF can take the receive address entry of
+the PF, and the PF keeps the filters of a VF across a VF reset. The
+fixes are on the lists as "[RFC PATCH iwl-net 0/2] igb: fix MAC filters
+requested by a VF" (<MESSAGE-ID>). The test scripts are below.
+security-bugs.rst asks to keep the reproducer of a bug found with AI
+tools off the lists, so the scripts go only to you and the kernel
+security team. The same file asks for security@kernel.org in Cc when a
+report goes to two maintainers. Please keep the discussion of the fixes
+on the lists: this mail only carries the scripts.
+
+The tests showed the security impact on a host that passed a VF
+through to an untrusted guest. In the terms of threat-model.rst, this
+looks like a regular bug with a security impact for a few users. If
+the host sets the MAC of a VF and leaves trust off, the PF rejects new
+filter requests from that VF.
+
+Affected version
+
+  net-queue dev-queue 41ffdc2844dc (7.4.0-rc6). The series also applies
+  to net main 548a0565220f and to mainline 741be8d29b7e. The two causes
+  came in with these commits, in the order of the series:
+
+    4827cc37796a ("igb/igbvf: Add VF MAC filter request capabilities"),
+      v4.12
+    872f923c5b38 ("igb: Allow filters to be added for the local MAC
+      address"), v4.18
+
+Problem
+
+  Both causes are in drivers/net/ethernet/intel/igb/igb_main.c.
+
+  1. igb_vf_reset() keeps the filters of the VF. They stay in the
+     registers when the VF goes down, when its driver is unbound and
+     after an FLR. The next guest that gets the VF receives the frames
+     for them.
+  2. A VF asks the PF for a MAC filter (E1000_VF_SET_MAC_ADDR with
+     E1000_VF_MAC_FILTER_ADD). If another pool has an entry for that
+     address and no free entry comes before it in the table,
+     igb_add_mac_filter_flags() reuses that entry and writes the pool of
+     the VF into it. With the address of the PF, receive address
+     register 0 then points to the VF. The PF gets no frames for its own
+     address, and the VF gets them. A VF can move the entry of a PF
+     macvlan address or of another VF's extra filter the same way. The
+     PF can also move the entry of a VF filter when it adds that address
+     to its unicast list.
+
+What the test shows
+
+  VF0 in a KVM guest at the base (results/guest-base.txt on the proof
+  page):
+
+@EXCERPT_BASE@
+
+  With both patches (results/guest-series.txt):
+
+@EXCERPT_SERIES@
+
+  The proof page has the results of every run:
+  @PROOF_URL@
+
+Conditions
+
+  - An igb port with SR-IOV. The tests used the 82576 that QEMU 8.2.2
+    emulates.
+  - A VF whose MAC the host has not set, or a trusted VF. The kernel
+    leaves the MAC of a VF unset when it creates the VFs, and trust
+    off. The PF rejects filter requests from an untrusted VF with a
+    host-set MAC.
+  - No kernel change and no error injection: igbvf sends the request
+    for each address in its unicast list, so a macvlan on the VF is
+    enough.
+
+Workaround until the fixes are in
+
+  Before the VFs are given to guests, create them again if they
+  already exist: write 0, then the number of VFs, to sriov_numvfs.
+  That removes the filters that the VFs added, and in the test it also
+  gave the PF its entry back. New VFs start with no MAC set and with
+  trust off.
+
+  Then set a MAC for each VF on the host and leave trust off:
+
+    ip link set <pf> vf <n> mac <address>
+
+Test scripts
+
+  igb_vf_filter_test.py drives the PF and two VFs in one kernel. It
+  needs root, Python 3, iproute2, ethtool, ping and dmesg. It also
+  needs an igb port with SR-IOV whose VFs igbvf drives in the same
+  kernel, and a second NIC on the same wire. Both scripts take the
+  first network device that virtio_net drives as that second NIC, so
+  other hardware needs that line changed. The kernel was x86_64
+  defconfig with IGB, IGBVF, PCI_IOV, MACVLAN, VLAN_8021Q, PACKET,
+  VIRTIO_NET, NET_NS, DEVTMPFS and BLK_DEV_INITRD built in. It ran from
+  a small initramfs whose shell init mounted /proc, /sys, /dev, /tmp
+  and /run first:
+
+    qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 2048 -smp 2 \
+      -nodefaults -display none -serial stdio -no-reboot \
+      -kernel bzImage -initrd initramfs.cpio.gz \
+      -append "console=ttyS0 panic=-1 loglevel=4" \
+      -device pcie-root-port,id=rp1,chassis=1,slot=1 \
+      -netdev socket,id=wire,udp=127.0.0.1:47411,localaddr=127.0.0.1:47412 \
+      -device igb,netdev=wire,bus=rp1,mac=52:54:00:12:34:56 \
+      -netdev socket,id=peer,udp=127.0.0.1:47412,localaddr=127.0.0.1:47411 \
+      -device virtio-net-pci,netdev=peer,mac=52:54:00:ee:00:01
+
+  igb_vf_guest_test.py repeats the main cases with VF0 passed through
+  to a KVM guest with vfio-pci. It imports igb_vf_filter_test.py, so
+  keep both in one directory. guest_init.py runs in each guest. A shell
+  init starts it after mounting the proc, sysfs and devtmpfs file
+  systems. The host kernel also has KVM, KVM_INTEL, INTEL_IOMMU,
+  IRQ_REMAP, VFIO_PCI and VFIO_IOMMU_TYPE1 (the CPU was an Intel Xeon).
+  Its initramfs has qemu-system-x86_64 and, under /guest, the guest
+  kernel and initramfs. Every guest ran 41ffdc2844dc. The host machine
+  got an emulated IOMMU and the same five -device and -netdev options
+  as above:
+
+    APPEND="console=ttyS0 panic=-1 loglevel=4 intel_iommu=on"
+    APPEND="$APPEND vfio_iommu_type1.allow_unsafe_interrupts=1"
+    qemu-system-x86_64 -machine q35,accel=kvm,kernel-irqchip=split \
+      -cpu host -m 6144 -smp 2 -nodefaults -display none -serial stdio \
+      -no-reboot -kernel bzImage -initrd initramfs.cpio.gz \
+      -append "$APPEND" -device intel-iommu,intremap=on \
+      (then the same five -device and -netdev options as above)
+
+  Both scripts print one CHECK line per expectation and exit with the
+  number of failed checks. Each check belongs to one group. "keep"
+  must pass on every kernel. In the first script it covers plain VF
+  filters, a VF down and up, the PF down and up, VF MAC changes and a
+  host-set MAC. It also covers IP traffic between the peer, the PF, a
+  PF macvlan and both VFs. In the second it covers a guest that brings
+  the VF up, receives and sends. "reset" holds the checks of patch 1,
+  and "owner" those of patch 2. "clear" checks the request that clears
+  the filters of a VF. The PF has rejected that request from igbvf since
+  584af82154f5 ("igb: Fix removal of unicast MAC filters of VFs"), and
+  the series doesn't change it, so those checks fail on every kernel
+  here. Passed checks per group:
+
+    PF and VFs in one kernel  keep    reset   clear   owner
+    41ffdc2844dc              @K0@@R0@@C0@@O0@
+    with patch 1              @K1@@R1@@C1@@O1@
+    with patches 1 and 2      @K2@@R2@@C2@@O2@
+    series reverted           @K3@@R3@@C3@@O3@
+
+    VF0 in a KVM guest        keep    reset   owner
+    41ffdc2844dc              @GK0@@GR0@@GO0@
+    with patch 1              @GK1@@GR1@@GO1@
+    with patches 1 and 2      @GK2@@GR2@@GO2@
+    series reverted           @GK3@@GR3@@GO3@
+
+Not tested
+
+  Real 82576 or I350 hardware, and i210.
+
+AI tools wrote this report, the scripts and the patches, and ran the
+tests.
+
+Assisted-by: Gemini 4 Neon (finding, review)
+Assisted-by: Gemini 4 Carbon (review)
+Assisted-by: Claude Fable 5.2 (finding, patches, tests, text, review)
+Assisted-by: Claude Opus 5.5 (verification, test runs, text, review)
+Assisted-by: GPT 6.3 Astra (verification, review)
+Written with AI assistance.
+
+faycalbaklouti

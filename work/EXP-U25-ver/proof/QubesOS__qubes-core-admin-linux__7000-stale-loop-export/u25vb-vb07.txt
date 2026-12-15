@@ -1,0 +1,250 @@
+## TAG=VB-07-LAST-CHECKS start 2026-12-13T18:56:11Z host=dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c
+Qubes release 4.3.2 (R4.3)
+6.18.51-1.qubes.fc41.x86_64
+lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.51-1.fc41.noarch qubes-core-dom0-linux-4.3.26-1.fc41.x86_64 qubes-utils-4.3.19-1.fc41.x86_64 util-linux-2.40.4-1.fc41.x86_64 dracut-103-4.fc41.x86_64 audit-4.1.1-1.fc41.x86_64
+qubes: e2e-u25v-reader=Halted e2e-u25v-victim=Halted
+pools: varlibqubes linux-kernel
+
+################ part 1: a system that already has its second LVM pool and no devices file ################
+devices directory at the start: backup
+   create of e2e-u25v-g rc=0
+   start rc=0
+GUEST_WROTE_PV
+   Physical volume "/dev/mapper/ver-sec3-luks" successfully created.
+   Not creating system devices file due to existing VGs.
+   Not creating system devices file due to existing VGs.
+   Volume group "ver_secpool" successfully created
+   Thin pool volume with chunk size 64.00 KiB can address at most <15.88 TiB of data.
+   Logical volume "poolhd0" created.
+   devices file after the setup: absent
+   start of a qube in the second pool rc=0
+-- the other qube writes a VG named ver_secpool onto its volatile volume
+GUEST_WROTE_COLLIDING_VG
+   start, attempt 1: rc=0
+     Multiple VGs found with the same name: skipping ver_secpool
+   start, attempt 2: rc=1
+-- repair: put the real PV into a devices file
+   $ sudo lvmdevices --adddev /dev/mapper/ver-sec3-luks
+   rc=0; devices file: present
+   IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-acf9767ef9d046cb8e431f74658fe100-ver-sec3-luks PVID=QJoY0Ns96Fg6B5uYLeRYxX635m60Vgln
+   lvmdevices --check rc=0
+   pvs --nohints:
+     PV                        VG          VG UUID                               
+     /dev/mapper/ver-sec3-luks ver_secpool tJGgeq-SWdL-6uDQ-0oeh-fwyd-6ese-K3WldT
+   start after the repair, attempt 1: rc=0
+   start after the repair, attempt 2: rc=0
+   creating a qube in the second pool after the repair: rc=0
+-- cleanup of part 1
+  Volume group "ver_secpool" successfully removed
+  Labels on physical volume "/dev/mapper/ver-sec3-luks" successfully wiped.
+
+################ part 2: the blkid calls dracut makes, with a qube running ################
+dom0 root: /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517 on /dev/sda4 (LUKS UUID 01e76a43-5be7-4527-b3fe-6f36fd0d9517)
+loop devices of the running qube e2e-u25v-g:
+   /dev/loop1 /var/lib/qubes/appvms/e2e-u25v-g/private-dirty.img
+   /dev/loop2 /var/lib/qubes/appvms/e2e-u25v-g/volatile-dirty.img
+   /dev/loop0 /var/lib/qubes/appvms/e2e-u25v-g/root-dirty.img
+auditd: inactive
+   auditctl: Old style watch rules are slower
+   auditctl: Old style watch rules are slower
+   auditctl: Old style watch rules are slower
+   audit watches set: 3
+   blkid -u filesystem -o export -- /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517 : rc=0; opens of the qube's loop devices by blkid: 0; loop entries in /run/blkid/blkid.tab: 0
+   blkid -u filesystem -o export -- /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517 : rc=0; opens of the qube's loop devices by blkid: 0; loop entries in /run/blkid/blkid.tab: 0
+   blkid /dev/disk/by-uuid/01e76a43-5be7-4527-b3fe-6f36fd0d9517 -s UUID -o value : rc=0; opens of the qube's loop devices by blkid: 0; loop entries in /run/blkid/blkid.tab: 0
+   blkid : rc=0; opens of the qube's loop devices by blkid: 0; loop entries in /run/blkid/blkid.tab: 3
+   second measure: device names in libblkid's debug output for the first call, cache removed again:
+   (end of list)
+
+################ part 3: detach, then the loop number is reused before udev handles the event ################
+
+================ official 4.3.26-1 ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:07:46Z
+package: qubes-core-dom0-linux-4.3.26-1.fc41.x86_64   rules sha256: b6379866cb80c2ad   rpm -V: clean
+   /root/ver-img/photos-1.img attached as /dev/loop0:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+   udev queue paused: detached, then /dev/loop0 bound to a file in a qube's directory (rc=0)
+   /dev/loop0 now backs: /var/lib/qubes/appvms/e2e-u25v-victim/ver-race.img
+   qvm-block:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+   after that file is detached too:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+
+================ 3-line rule (1.2.u25ver) ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:07:54Z
+package: qubes-core-dom0-linux-4.3.26-1.2.u25ver.fc41.x86_64   rules sha256: c8bde33a3360f4b8   rpm -V: clean
+   /root/ver-img/photos-1.img attached as /dev/loop0:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+   udev queue paused: detached, then /dev/loop0 bound to a file in a qube's directory (rc=0)
+   /dev/loop0 now backs: /var/lib/qubes/appvms/e2e-u25v-victim/ver-race.img
+   qvm-block:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+   after that file is detached too:
+   (no matching entry)
+
+================ draft #246 (1.3.pr246) ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:08:02Z
+package: qubes-core-dom0-linux-4.3.26-1.3.pr246.fc41.x86_64   rules sha256: 6fde4ff24eecbcda   rpm -V: clean
+   /root/ver-img/photos-1.img attached as /dev/loop0:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+   udev queue paused: detached, then /dev/loop0 bound to a file in a qube's directory (rc=0)
+   /dev/loop0 now backs: /var/lib/qubes/appvms/e2e-u25v-victim/ver-race.img
+   qvm-block:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+   after that file is detached too:
+   (no matching entry)
+
+################ part 4: device-listing tests of draft qubes-core-admin#805, in dom0 ################
+91173d50216285c6dd0c47c20ca0ea74beb0059347f477ca8687b62a0bb29f33  /root/ver/devices_block_pr805.py
+7f6ffcab23e780879c3092c85b7dcb2cb2736d71661c56c73b492fdd0b751d97  /usr/lib/python3.13/site-packages/qubes/tests/integ/devices_block.py
+lines that differ between the installed test file and the #805 one: 33
+
+================ official 4.3.26-1 ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:08:10Z
+package: qubes-core-dom0-linux-4.3.26-1.fc41.x86_64   rules sha256: b6379866cb80c2ad   rpm -V: clean
+   test_000_list_loop: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_000_list_loop() missing 1 required positional argument: 'self'
+        | Traceback (most recent call last):
+        |   File "<frozen runpy>", line 198, in _run_module_as_main
+        |   File "<frozen runpy>", line 88, in _run_code
+        |   File "/usr/lib64/python3.13/unittest/__main__.py", line 18, in <module>
+        |     main(module=None)
+        |     ~~~~^^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 103, in __init__
+        |     self.parseArgs(argv)
+        |     ~~~~~~~~~~~~~~^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 142, in parseArgs
+        |     self.createTests()
+        |     ~~~~~~~~~~~~~~~~^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 153, in createTests
+        |     self.test = self.testLoader.loadTestsFromNames(self.testNames,
+        |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+        |                                                    self.module)
+        |                                                    ^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/loader.py", line 207, in loadTestsFromNames
+        |     suites = [self.loadTestsFromName(name, module) for name in names]
+        |               ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/loader.py", line 192, in loadTestsFromName
+        |     test = obj()
+        | TypeError: TC_00_List.test_000_list_loop() missing 1 required positional argument: 'self'
+   test_001_list_loop_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_001_list_loop_mounted() missing 1 required positional argument: 'self'
+   test_003_list_loop_detached: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_003_list_loop_detached() missing 1 required positional argument: 'self'
+   test_010_list_dm: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_010_list_dm() missing 1 required positional argument: 'self'
+   test_011_list_dm_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_011_list_dm_mounted() missing 1 required positional argument: 'self'
+   test_012_list_dm_delayed: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_012_list_dm_delayed() missing 1 required positional argument: 'self'
+   test_013_list_dm_removed: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_013_list_dm_removed() missing 1 required positional argument: 'self'
+   test_020_list_loop_partition: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_020_list_loop_partition() missing 1 required positional argument: 'self'
+   test_021_list_loop_partition_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_021_list_loop_partition_mounted() missing 1 required positional argument: 'self'
+   qubesd: active
+
+================ 3-line rule (1.2.u25ver) ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:08:21Z
+package: qubes-core-dom0-linux-4.3.26-1.2.u25ver.fc41.x86_64   rules sha256: c8bde33a3360f4b8   rpm -V: clean
+   test_000_list_loop: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_000_list_loop() missing 1 required positional argument: 'self'
+        | Traceback (most recent call last):
+        |   File "<frozen runpy>", line 198, in _run_module_as_main
+        |   File "<frozen runpy>", line 88, in _run_code
+        |   File "/usr/lib64/python3.13/unittest/__main__.py", line 18, in <module>
+        |     main(module=None)
+        |     ~~~~^^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 103, in __init__
+        |     self.parseArgs(argv)
+        |     ~~~~~~~~~~~~~~^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 142, in parseArgs
+        |     self.createTests()
+        |     ~~~~~~~~~~~~~~~~^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 153, in createTests
+        |     self.test = self.testLoader.loadTestsFromNames(self.testNames,
+        |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+        |                                                    self.module)
+        |                                                    ^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/loader.py", line 207, in loadTestsFromNames
+        |     suites = [self.loadTestsFromName(name, module) for name in names]
+        |               ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/loader.py", line 192, in loadTestsFromName
+        |     test = obj()
+        | TypeError: TC_00_List.test_000_list_loop() missing 1 required positional argument: 'self'
+   test_001_list_loop_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_001_list_loop_mounted() missing 1 required positional argument: 'self'
+   test_003_list_loop_detached: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_003_list_loop_detached() missing 1 required positional argument: 'self'
+   test_010_list_dm: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_010_list_dm() missing 1 required positional argument: 'self'
+   test_011_list_dm_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_011_list_dm_mounted() missing 1 required positional argument: 'self'
+   test_012_list_dm_delayed: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_012_list_dm_delayed() missing 1 required positional argument: 'self'
+   test_013_list_dm_removed: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_013_list_dm_removed() missing 1 required positional argument: 'self'
+   test_020_list_loop_partition: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_020_list_loop_partition() missing 1 required positional argument: 'self'
+   test_021_list_loop_partition_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_021_list_loop_partition_mounted() missing 1 required positional argument: 'self'
+   qubesd: active
+
+================ draft #246 (1.3.pr246) ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T19:08:32Z
+package: qubes-core-dom0-linux-4.3.26-1.3.pr246.fc41.x86_64   rules sha256: 6fde4ff24eecbcda   rpm -V: clean
+   test_000_list_loop: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_000_list_loop() missing 1 required positional argument: 'self'
+        | Traceback (most recent call last):
+        |   File "<frozen runpy>", line 198, in _run_module_as_main
+        |   File "<frozen runpy>", line 88, in _run_code
+        |   File "/usr/lib64/python3.13/unittest/__main__.py", line 18, in <module>
+        |     main(module=None)
+        |     ~~~~^^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 103, in __init__
+        |     self.parseArgs(argv)
+        |     ~~~~~~~~~~~~~~^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 142, in parseArgs
+        |     self.createTests()
+        |     ~~~~~~~~~~~~~~~~^^
+        |   File "/usr/lib64/python3.13/unittest/main.py", line 153, in createTests
+        |     self.test = self.testLoader.loadTestsFromNames(self.testNames,
+        |                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+        |                                                    self.module)
+        |                                                    ^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/loader.py", line 207, in loadTestsFromNames
+        |     suites = [self.loadTestsFromName(name, module) for name in names]
+        |               ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+        |   File "/usr/lib64/python3.13/unittest/loader.py", line 192, in loadTestsFromName
+        |     test = obj()
+        | TypeError: TC_00_List.test_000_list_loop() missing 1 required positional argument: 'self'
+   test_001_list_loop_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_001_list_loop_mounted() missing 1 required positional argument: 'self'
+   test_003_list_loop_detached: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_003_list_loop_detached() missing 1 required positional argument: 'self'
+   test_010_list_dm: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_010_list_dm() missing 1 required positional argument: 'self'
+   test_011_list_dm_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_011_list_dm_mounted() missing 1 required positional argument: 'self'
+   test_012_list_dm_delayed: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_012_list_dm_delayed() missing 1 required positional argument: 'self'
+   test_013_list_dm_removed: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_013_list_dm_removed() missing 1 required positional argument: 'self'
+   test_020_list_loop_partition: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_020_list_loop_partition() missing 1 required positional argument: 'self'
+   test_021_list_loop_partition_mounted: ? / no summary (rc=1)
+        TypeError: TC_00_List.test_021_list_loop_partition_mounted() missing 1 required positional argument: 'self'
+   qubesd: active
+
+## cleanup
+test copy removed: 0 left
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+  Success: 1   Fail:    0
+rpm -V qubes-core-dom0-linux clean
+.M.......    /var/run/qubes
+/root/ver/qubes-core-dom0-linux-4.3.26-1.fc41.x86_64.rpm: digests signatures OK
+devices directory: backup
+no test loop left bound
+qvm-block list at the end:
+VB-07 DONE 2026-12-13T19:08:44Z

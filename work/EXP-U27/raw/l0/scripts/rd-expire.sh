@@ -1,0 +1,1 @@
+P=/usr/lib/python3.13/site-packages/qubes; sed -n '225,250p;585,665p' $P/firewall.py; md5sum $P/firewall.py; rpm -qf $P/firewall.py

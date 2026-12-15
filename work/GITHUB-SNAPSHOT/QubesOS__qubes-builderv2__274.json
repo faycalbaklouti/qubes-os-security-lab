@@ -1,0 +1,76 @@
+{
+ "__typename": "PullRequest",
+ "number": 274,
+ "title": "executors: unpack copy-out into a temporary directory [sec:mid]",
+ "body": "A compromised disposable used for one component can write into other components during copy-out. `QubesExecutor.copy_out()` hands the shared destination directory (for example `artifacts/sources/`) straight to `qfile-unpacker`, which accepts every top-level entry the disposable sends, not only the requested one.\n\nOn a live Qubes OS 4.3.2 lab, the fetch disposable of one component planted a `.git/hooks/reference-transaction` hook in another component. That component's next normal `qb package fetch` verified its signed tag and then ran the hook in its own fetch disposable, which changed `qvm-convert-img` in the fetched source.\n\nThis PR copies into a new temporary directory next to the destination, checks that it holds only the requested name, and then replaces the destination with it. `ContainerExecutor.copy_out()` gets the same staging, and it now rejects absolute symlinks and symlinks that point outside the copied tree, which `qfile-unpacker` already rejects for the qubes executor.\n\nBehaviour changes for normal builds:\n- The old destination is removed only after a successful copy (the qubes executor used to delete it first).\n- The container executor now replaces an existing destination instead of merging into it, as the qubes executor already does, and refuses absolute or escaping symlinks.\n\n| Live Qubes OS 4.3.2 run | `main` (12fc331) | This PR |\n|---|---|---|\n| Fetch disposable of `evil-comp` also sends an `app-linux-img-converter/` entry with a git hook | accepted; on the next verified fetch the hook changes `qvm-convert-img` | `ExecutorError: Failed to copy-out: expected only 'evil-comp', got ['app-linux-img-converter', 'evil-comp']`; source stays clean |\n| Normal copy-outs: a file over an older copy, a missing `-debuginfo` file skipped, a directory with an internal symlink over an older one, a sibling directory | all pass | same results |\n\nThe compromise is emulated: code in that disposable replaces its `qubesbuilder.FileCopyOut` service, which an attacker with root there can do. Tested on a nested Qubes OS 4.3.2 lab (qubes-core-dom0 4.3.53, Fedora 44 builder qube and disposable template, KSM on at L0, nothing timing-related), with rootless podman 4.9.3 for the container executor, and with `pytest`, `black -l80` and `mypy` (no new messages). Not tested: `WindowsQubesExecutor`, which inherits `QubesExecutor.copy_out()`, against a Windows disposable.\n\nFull proof and raw logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/36f19444afacb1ed78b4ba587028726b7fda1f4f/proofs/QubesOS__qubes-builderv2__copy-out-isolation/README.md\n\n<details>\n<summary>Live Qubes OS 4.3.2: compromised fetch disposable, main vs this PR</summary>\n\n```text\n========== RUN 1: STOCK ==========\n=== dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a; qubes-core-dom0-4.3.53-1.fc41.noarch; Sat Dec 12 07:50:21 PM UTC 2026\nbuilder: qubes-utils-4.3.19-1.fc44.x86_64 git-core-2.56.1-1.fc44.x86_64\n=== [stock] qubes-builderv2 main 12fc331 (stock); executors/qubes.py sha256=c5f283a83def60ec\n[stock] step 1: real 'qb package fetch' of app-linux-img-converter (signed tag verified in a disposable)\n    rc=0; Using executor qubes:disp6594; HEAD=a2a9324; status=''; non-sample hooks: ''\n[stock] step 2: the fetch disposable of another component, evil-comp, is compromised (emulated: code there replaces its copy-out service); copy-out exactly as the fetch plugin does it, (/builder/evil-comp -> artifacts/sources)\n    copy-out: completed without error\n    artifacts/sources now: app-linux-img-converter evil-comp \n    non-sample hooks in app-linux-img-converter: 'reference-transaction '\n[stock] step 3: real 'qb package fetch' of app-linux-img-converter again (update path; tag verified again)\n    rc=0; source already fetched. Updating.; HEAD=a2a9324\n    git status: ' M qvm-convert-img '\n    tail of qvm-convert-img: echo POISONED-BY-evil-comp-FETCH-DISPOSABLE >&2\n[stock] RESULT: app-linux-img-converter source POISONED after a successful verified fetch\nleftover disposables created by builder: 0\n\n========== RUN 2: FIXED ==========\n=== dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a; qubes-core-dom0-4.3.53-1.fc41.noarch; Sat Dec 12 07:54:34 PM UTC 2026\nbuilder: qubes-utils-4.3.19-1.fc44.x86_64 git-core-2.56.1-1.fc44.x86_64\n=== [fixed] qubes-builderv2 main 12fc331 + 01-builderv2-copy-out.patch; executors/qubes.py sha256=d1b4fb6930951570\n[fixed] step 1: real 'qb package fetch' of app-linux-img-converter (signed tag verified in a disposable)\n    rc=0; Using executor qubes:disp2429; HEAD=a2a9324; status=''; non-sample hooks: ''\n[fixed] step 2: the fetch disposable of another component, evil-comp, is compromised (emulated: code there replaces its copy-out service); copy-out exactly as the fetch plugin does it, (/builder/evil-comp -> artifacts/sources)\n    copy-out: ExecutorError: Failed to copy-out: expected only 'evil-comp', got ['app-linux-img-converter', 'evil-comp']\n    artifacts/sources now: app-linux-img-converter \n    non-sample hooks in app-linux-img-converter: ''\n[fixed] step 3: real 'qb package fetch' of app-linux-img-converter again (update path; tag verified again)\n    rc=0; source already fetched. Updating.; HEAD=a2a9324\n    git status: ''\n    tail of qvm-convert-img: \t/usr/lib/qubes/qimg-convert-client \"$@\"\n[fixed] RESULT: app-linux-img-converter source clean\nleftover disposables created by builder: 0\n```\n\n</details>\n\n<details>\n<summary>Live Qubes OS 4.3.2: normal copy-outs through LinuxQubesExecutor.run(), main vs this PR</summary>\n\n```text\n=== dom0 dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a; qubes-core-dom0-4.3.53-1.fc41.noarch; Sat Dec 12 08:16:12 PM UTC 2026\n=== [stock] builder: qubes-utils-4.3.19-1.fc44.x86_64\npython3-3.14.10-2.fc44.x86_64 qubes.py sha256=c5f283a83def60ec\n[stock] single file replaced: NEW\n[stock] missing -debuginfo file ignored: True\n[stock] dir copied: sub/f=new sub/link -> f reads new\n[stock] old dir replaced (stale.txt gone): True\n[stock] sibling untouched: keep\n[stock] leftover staging dirs: []\n=== [fixed] builder: qubes-utils-4.3.19-1.fc44.x86_64\npython3-3.14.10-2.fc44.x86_64 qubes.py sha256=d1b4fb6930951570\n[fixed] single file replaced: NEW\n[fixed] missing -debuginfo file ignored: True\n[fixed] dir copied: sub/f=new sub/link -> f reads new\n[fixed] old dir replaced (stale.txt gone): True\n[fixed] sibling untouched: keep\n[fixed] leftover staging dirs: []\nleftover disposables created by builder: 0\n```\n\n</details>\n\n<details>\n<summary>Container executor (rootless podman 4.9.3), pytest, black, mypy</summary>\n\n```text\npodman: podman version 4.9.3\n\n=== [before-stock] ===\n  [escaping symlink] err=None sym_copied=True leaked_params={'secret_key': 'HOST_SECRET_VALUE'}\n  [regression] internal_symlink_ok=True stale_file_removed=False single_file_ok=True\n\n=== [after-fixed] ===\n  [escaping symlink] err=\"Failed to copy-out: refusing absolute symlink '.qubesbuilder' -> '/tmp/tmpoeqr1is2/host_secret.yml'\" sym_copied=False leaked_params=None\n  [regression] internal_symlink_ok=True stale_file_removed=True single_file_ok=True\n```\n\n```text\n$ python3 -m pytest -q tests/test_executors.py tests/test_functions.py tests/test_objects.py tests/test_scripts.py tests/test_log.py tests/test_plugins.py tests/test_self_upgrade.py\n# qubesos-ci:latest, Python 3.15.2. The 11 failures on both trees are tests that need docker or qvm-* tools, which the container lacks.\n\n## main 12fc331 + the new tests only\nFAILED tests/test_executors.py::test_simple[container] - qubesbuilder.executo...\nFAILED tests/test_executors.py::test_environment[container] - qubesbuilder.ex...\nFAILED tests/test_executors.py::test_run_error[container] - AssertionError: a...\nFAILED tests/test_executors.py::test_copy_in_error[container] - AssertionErro...\nFAILED tests/test_executors.py::test_copy_out_error[container] - AssertionErr...\nFAILED tests/test_executors.py::test_copy_out_error_ignored[container] - qube...\nFAILED tests/test_executors.py::test_container_unknown_image - AssertionError...\nFAILED tests/test_executors.py::test_container_clean_on_error - assert None\nFAILED tests/test_executors.py::test_container_on_error_noclean - assert None\nFAILED tests/test_executors.py::test_qubes_clean_on_error - FileNotFoundError...\nFAILED tests/test_executors.py::test_qubes_on_error_noclean - FileNotFoundErr...\nFAILED tests/test_executors.py::test_qubes_copy_out_rejects_extra_entries - F...\nFAILED tests/test_executors.py::test_container_copy_out_rejects_escaping_symlinks\n13 failed, 182 passed, 6 skipped, 13 warnings in 22.23s\n\n## this PR\n(same 11 environment failures as above)\n11 failed, 184 passed, 6 skipped, 13 warnings in 22.37s\n\n$ black -l80 --check qubesbuilder/executors tests/test_executors.py   # black 26.5.1\nAll done!\n7 files would be left unchanged.\n\n$ mypy qubesbuilder   # mypy 1.18.2, Fedora container\nFound 15 errors in 11 files (checked 64 source files)   # identical output on main and on this PR, none in executors/\n```\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T20:55:39Z",
+ "updatedAt": "2026-12-12T21:34:50Z",
+ "url": "https://github.com/QubesOS/qubes-builderv2/pull/274",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T21:34:33Z",
+    "updatedAt": "2026-12-12T21:34:50Z",
+    "url": "https://github.com/QubesOS/qubes-builderv2/pull/274#issuecomment-7660355514",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:x: Patch coverage is `87.93103%` with `7 lines` in your changes missing coverage. Please review.\n:white_check_mark: Project coverage is 77.46%. Comparing base ([`12fc331`](https://app.codecov.io/gh/QubesOS/qubes-builderv2/commit/12fc331b832e7384ceeba902a2af6978464857cc?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`dc43204`](https://app.codecov.io/gh/QubesOS/qubes-builderv2/commit/dc43204f47f6e94535057a897007963252c76d66?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n| [Files with missing lines](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?dropdown=coverage&src=pr&el=tree&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | Patch % | Lines |\n|---|---|---|\n| [qubesbuilder/executors/container.py](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?src=pr&el=tree&filepath=qubesbuilder%2Fexecutors%2Fcontainer.py&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#diff-cXViZXNidWlsZGVyL2V4ZWN1dG9ycy9jb250YWluZXIucHk=) | 87.23% | [6 Missing :warning: ](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?src=pr&el=tree&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) |\n| [qubesbuilder/executors/qubes.py](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?src=pr&el=tree&filepath=qubesbuilder%2Fexecutors%2Fqubes.py&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#diff-cXViZXNidWlsZGVyL2V4ZWN1dG9ycy9xdWJlcy5weQ==) | 90.90% | [1 Missing :warning: ](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?src=pr&el=tree&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) |\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #274      +/-   ##\n==========================================\n+ Coverage   70.79%   77.46%   +6.67%     \n==========================================\n  Files          62       62              \n  Lines        7639     7683      +44     \n==========================================\n+ Hits         5408     5952     +544     \n+ Misses       2231     1731     -500     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-builderv2/pull/274?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/copy-out-staging",
+ "headRefOid": "dc43204f47f6e94535057a897007963252c76d66",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "dc43204f47f6e94535057a897007963252c76d66",
+     "messageHeadline": "executors: unpack copy-out into a temporary directory",
+     "message": "executors: unpack copy-out into a temporary directory\n\nDuring copy-out, the disposable or container sends whatever it wants\nfor the requested path. qfile-unpacker writes every top-level entry it\nreceives into the destination directory, so a compromised disposable\nused for one component can add or change files of another component\nin a shared directory such as artifacts/sources (for example a .git\nhook that then runs in that component's next fetch, after its tag was\nverified). podman/docker cp also merges into an existing destination\nand keeps absolute or escaping symlinks.\n\nCopy into a new temporary directory next to the destination, check\nthat it holds only the requested name, then replace the destination\nwith it. In the container executor, also reject absolute symlinks and\nsymlinks that point outside the copied tree, as qfile-unpacker already\ndoes for the qubes executor.",
+     "authoredDate": "2026-12-12T20:54:42Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubesbuilder/executors/container.py",
+    "additions": 69,
+    "deletions": 14
+   },
+   {
+    "path": "qubesbuilder/executors/qubes.py",
+    "additions": 29,
+    "deletions": 18
+   },
+   {
+    "path": "tests/test_executors.py",
+    "additions": 54,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

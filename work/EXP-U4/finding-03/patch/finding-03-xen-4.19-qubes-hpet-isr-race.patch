@@ -1,0 +1,20 @@
+diff --git a/xen/arch/x86/hvm/hpet.c b/xen/arch/x86/hvm/hpet.c
+index e317ec1..6e7e674 100644
+--- a/xen/arch/x86/hvm/hpet.c
++++ b/xen/arch/x86/hvm/hpet.c
+@@ -215,9 +215,13 @@ static void cf_check hpet_timer_fired(struct vcpu *v, void *data)
+     unsigned int tn = (unsigned long)data;
+     HPETState *h = vcpu_vhpet(v);
+ 
++    /*
++     * vpt drops pt_vcpu_lock before invoking pt->cb, so another vCPU writing
++     * HPET_Tn_CMP can observe isr[tn] still clear and re-arm the level timer
++     * before the first callback acquires h->lock.
++     */
+     write_lock(&h->lock);
+-    if ( __test_and_set_bit(tn, &h->hpet.isr) )
+-        ASSERT_UNREACHABLE();
++    __set_bit(tn, &h->hpet.isr);
+     write_unlock(&h->lock);
+ }
+ 

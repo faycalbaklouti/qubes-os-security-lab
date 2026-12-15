@@ -1,0 +1,22 @@
+BLOCKING:
+- The plan sends without knowing what our own 2 and 10 Dec reports said. | NOTES.md says their subjects and Message-IDs "are not on the lab host", so nobody read their bodies. The hold condition covers only "a later mail of ours". The issue was opened at 13:53 UTC on 2 Dec and the first private report went out at 14:08 UTC, so that report may already link QubesOS/qubes-issues#11325. If it does, sentence 1 repeats what the team was told twice and has not answered for 12 days, and our rule is that nothing is posted twice. Xen's policy turns on one fact ("If the vulnerability is not already public, security@xenproject will negotiate with discoverer regarding embargo"), so the plan has to establish whether the team already has it. | Extend the pre-send step: the judge reads the bodies of both Sent mails. If either already says the bug is public or links the issue, cut the mail to the one new fact (the fix is on xen-devel, with the link) plus "I'm not asking for an embargo", or hold it if that is stated too. If Sent cannot be read, hold; do not send the fallback.
+
+NON-BLOCKING:
+- Fallback subject `Re: ioreq P2M bug: public since 2 December`. | A "Re:" on a subject that never existed, without In-Reply-To, poses as a reply. Drop the fallback, or use `ioreq P2M bug reported on 2 and 10 December: already public` with no "Re:".
+- The body never names the reports. | The team has two reports, possibly in two threads, and the reply hangs off only the 10 Dec one. Put the dates in sentence 2, which keeps sentence 1's short subject (S2) and the point first (T1): "I'm not asking for an embargo on my reports of 2 and 10 December."
+- "but I didn't Cc you on that post" (T7, scope). | msg00877 went to eight maintainers by name, and its note already says "reported to security@... and published downstream in" #11325. Anyone reading the security alias who was on that Cc list will find "you" wrong. Write: "On 11 December I also posted a fix to xen-devel as an RFC patch, without this address in Cc."
+- Trade-off C in PLAN.md overstates the gap. | "the team wasn't Cc'd on the list post" should read "security@ wasn't in Cc; the post itself says the bug was reported there and is public downstream". Option A still wins, on the policy sentence alone.
+- "when I opened it on the Qubes OS issue tracker" (W9). | "it" is the bug, and what was opened is an issue. Write: "when I opened an issue for it on the Qubes OS tracker."
+- "the proposed fix" (W1). | The definite article assumes the team knows of a fix, and nothing checked shows the private reports carried one. Write "a fix as an RFC patch".
+- The disclosure line is 131 characters. | Text decision 4 says 72 columns. Wrap it after "Claude Opus 5.5,".
+- "fact check and text by Claude Opus 5.5" may be wrong. | NOTES.md dates the archive and staging fetches at about 19:35 UTC and the move to Opus at 19:44Z, so the fact check may be Fable's. Take each step's model from the lane transcript, and list the critics of the round that actually cleared the text.
+- Decisions that stand; no change. | I re-checked the mail's facts at about 21:55 UTC: #11325 was created 2026-12-02T13:53:37Z, is open and has 0 comments; msg00877 is dated 11 Dec 20:45:57 with no security@ in Cc, and the December thread index shows no reply under it.
+  - To security@ only, not xen-devel: the policy puts the embargo question with security@ and the discoverer.
+  - No classification: Xen's AGENTS.md 5.1 lists "the privileges of a device-model or stub domain over its target domain" as an ordinary public bug, while SUPPORT.md exempts only issues "affecting only the guest it is servicing or itself" and #11325 reports one qube reading another's memory. That call is the team's.
+  - No staging state: it rests on code reading only.
+  - No request or question: the mail is a notice, and "I'm not asking for an embargo" is the discoverer's position the policy asks for.
+  - Two bare links, plain text.
+
+CHOICE: A, as a threaded reply only, and only after the judge has read the two Sent reports and the live inbox. Xen's policy and its AGENTS.md section 5 route the embargo decision through security@ and make "already public" the deciding fact, so one short private note lets the team close the item. B puts a follow-up with no new content on our own unanswered RFC while Jan Beulich is asking "whether / how we can take such contributions" (msg00976). C is right if the reports already said the bug is public and that no embargo is wanted.
+
+VERDICT: blocks submission

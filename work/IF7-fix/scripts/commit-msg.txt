@@ -1,0 +1,19 @@
+storage/zfs: don't leave empty VM datasets behind
+
+Volumes live in a per-VM parent dataset (<container>/<vm_name>) that
+'zfs create/clone/rename -p' adds on the fly, but remove() destroyed
+only the volume itself. Every disposable left an empty
+<container>/dispNNNN dataset behind, and export_end() did the same with
+<container>/.exported/<vid>. Both places had a FIXME for it.
+
+Destroy the parent after removing a volume or an export, with a
+non-recursive 'zfs destroy' that never touches the pool container, so a
+parent that still holds volumes or snapshots is kept.
+
+Also record the parents that 'zfs clone -p' creates in the property
+cache, as create and rename already do. Without it, the cache keeps
+calling .exported/<vid> missing after export_end() removed it and a
+later export recreated it. remove() then skips an export that was never
+ended (an interrupted backup) and leaves its clone behind.
+
+Fixes QubesOS/qubes-issues#9855

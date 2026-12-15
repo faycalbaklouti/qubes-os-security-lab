@@ -1,0 +1,31 @@
+igb: remove the MAC filters of a VF when the VF is reset
+
+A VF can ask the PF for extra unicast MAC filters. When the VF is reset,
+the PF resets the VLAN and multicast filters of the VF but keeps its
+extra unicast filters. They stay in the receive address registers while
+the VF is down, after its driver is unbound and after a function level
+reset. They also keep their slots in the list that all VFs share. When
+another driver binds the VF, possibly in another guest, it receives
+frames for addresses it never asked for.
+
+Remove the filters in igb_vf_reset(), as ixgbe_vf_reset_event() does.
+igbvf adds its filters again each time it comes up, as it does for its
+multicast addresses.
+
+The PF rejects filter requests from an untrusted VF whose MAC the host
+has set. Such a VF can still hold filters that it added while it was
+trusted, or before the host set its MAC. It now loses them at its next
+reset and can't add them again.
+
+An AI code review found this. AI tools wrote this patch, the test
+scripts and this message, and ran the tests. The tests confirmed the
+bug on an unmodified kernel, without error injection, on the 82576 that
+QEMU 8.2.2 emulates (-device igb). A filter that a VF had added stayed
+in the receive address registers after the VF went down, after unbind
+and after an FLR. With the VF passed through to a KVM guest, the next
+guest given the same VF got the frames meant for the previous guest's
+filters. With this patch the filters were gone in each case, and a VF
+that went down and up had its filters again. No kernel selftest was
+run, because none covers igb SR-IOV. Not tested on real hardware.
+
+Fixes: 4827cc37796a ("igb/igbvf: Add VF MAC filter request capabilities")

@@ -1,0 +1,1 @@
+I read this as a submission-council review request - read `PROMPT.md` and the required skills/files, inspect the repository and proposed submission, and deliver the exact review sections requested without replacement text or code. I'll stop when the complete review matching `PROMPT.md`'s required structure is delivered.

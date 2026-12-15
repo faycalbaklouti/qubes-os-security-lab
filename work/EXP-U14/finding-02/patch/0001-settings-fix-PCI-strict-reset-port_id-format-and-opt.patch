@@ -1,0 +1,62 @@
+From 6db1a38dc91762102b15ffbf787d5c9578d13895 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:39:47 +0000
+Subject: [PATCH] settings: fix PCI strict-reset port_id format and option
+ removal
+
+Keep port_id intact in define_strict_reset_devices() instead of replacing
+'_' with ':' so PCIDeviceListWindow and __apply_devices_tab__() match
+existing no-strict-reset assignments. Remove the no-strict-reset option
+key instead of serializing 'False' when re-enabling strict reset, and
+sync current_strict_reset_list on Apply.
+---
+ qubesmanager/settings.py | 16 +++++++++-------
+ 1 file changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
+index bcc4be9..1c42db7 100644
+--- a/qubesmanager/settings.py
++++ b/qubesmanager/settings.py
+@@ -389,6 +389,7 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+ 
+         self.__init_basic_tab__()
+         self.__init_advanced_tab__()
++        self.current_strict_reset_list = self.new_strict_reset_list.copy()
+ 
+     def save_and_apply(self):
+         if not self.save_changes():
+@@ -1653,9 +1654,10 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                     current_assignment = old_assignments[0]
+                     self.vm.devices["pci"].unassign(current_assignment)
+ 
+-                    current_assignment.options["no-strict-reset"] = (
+-                        dev.port_id in self.new_strict_reset_list
+-                    )
++                    if dev.port_id in self.new_strict_reset_list:
++                        current_assignment.options["no-strict-reset"] = True
++                    else:
++                        current_assignment.options.pop("no-strict-reset", None)
+ 
+                     self.vm.devices["pci"].assign(current_assignment)
+ 
+@@ -1692,13 +1694,13 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+             self.pvh_dont_support_devs.setVisible(False)
+ 
+     def define_strict_reset_devices(self):
++        self.current_strict_reset_list = []
+         for assignment in self.vm.devices["pci"].get_assigned_devices(
+             required_only=True
+         ):
+-            if assignment.options.get("no-strict-reset", False):
+-                self.current_strict_reset_list.append(
+-                    assignment.port_id.replace("_", ":")
+-                )
++            val = assignment.options.get("no-strict-reset", False)
++            if val is True or str(val).lower() in ("true", "1"):
++                self.current_strict_reset_list.append(assignment.port_id)
+         self.new_strict_reset_list = self.current_strict_reset_list.copy()
+ 
+     def strict_reset_button_pressed(self):
+-- 
+2.43.0
+

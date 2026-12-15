@@ -1,0 +1,120 @@
+{
+ "lane": "H3-xen-boundary",
+ "date": "2026-12-12",
+ "xen_staging": "fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4",
+ "stable_tips_checked": {
+  "4.17": "bc331423ef",
+  "4.18": "f1e71090c5",
+  "4.19": "43da705865",
+  "4.20": "363053a414",
+  "4.21": "ae2d744193",
+  "4.22": "0de4c39a86"
+ },
+ "nothing_sent": true,
+ "prose_note": "Texts were written by this lane's model, not by the Opus 5.5 prose subagent (no subagent tool in this session). Run that pass before anything is mailed.",
+ "lab_check": "dom0-exec-locked.sh returned no output twice; lab package state not verified in this lane and not used for any verdict.",
+ "items": [
+  {
+   "id": "xen-qemu/11327-02",
+   "title": "vcpu time area written for a remote vCPU without a lock",
+   "verdict": "SEND_RFC",
+   "agents_5_1": "security issue (unprivileged multi-vCPU guest, stale write in Xen; cross-boundary effect not ruled out)",
+   "cc_security": true,
+   "present": "4.18..4.22, staging",
+   "introduced_by": "c2e285ea0e6c",
+   "evidence_tier": "source reading + build (debug and release); race not hit; nothing run",
+   "kit": "kits/02-vcpu-time-remote-update",
+   "publish": "publish/11327-02-vcpu-time-area-race.md",
+   "caveats": "fix delays first write of an area registered for another vCPU; advisory 00c wording must be reduced"
+  },
+  {
+   "id": "xen-qemu/11327-03",
+   "title": "compat XENMEM_increase_reservation BUG_ON",
+   "verdict": "FIXED_UPSTREAM",
+   "fixed_by": "XSA-550 / CVE-2026-142567, staging 5bbc5247c3fb, 4.19 272fc1e923",
+   "credit": "AMD automated scan / Anthropic OSS-Scanner; not ours to claim",
+   "publish": "publish/11327-03-compat-increase-reservation.md"
+  },
+  {
+   "id": "xen-qemu/11327-05",
+   "title": "PV software interrupt emulation addr_size/cpu_policy",
+   "verdict": "FIXED_UPSTREAM",
+   "fixed_by": "XSA-551 / CVE-2026-142568, staging 2bd1a40c2a34, 4.19 43da705865",
+   "credit": "AMD automated scan / Anthropic OSS-Scanner; not ours to claim",
+   "publish": "publish/11327-05-pv-sw-interrupt.md"
+  },
+  {
+   "id": "xen-qemu/11327-09",
+   "title": "gnttab get_paged_frame(): -EPERM reaches ASSERT_UNREACHABLE; RO/ioreq write guard",
+   "verdict": "PUBLIC_BUG",
+   "agents_5_1": "step 1: guest-reachable ASSERT() that only fires in a debug build; RO-guard half: effect stays inside the guest (step 3)",
+   "cc_security": false,
+   "kit_status": "SEND_RFC (EPERM line only)",
+   "present": "4.17..4.22, staging (since 753cb68e653f, Xen 4.16)",
+   "evidence_tier": "source reading + build; not run",
+   "kit": "kits/03-gnttab-eperm",
+   "publish": "publish/11327-09-gnttab-eperm.md"
+  },
+  {
+   "id": "xen-qemu/11327-08 (L1 superpage part)",
+   "title": "L1 p2m table freed without p2m_entry_modify() accounting",
+   "verdict": "HOLD",
+   "agents_5_1": "needs device-model privilege (p2m_ioreq_server); effect stays in the domain; foreign-ref leak refuted by p2m_is_special() guards",
+   "evidence_tier": "source reading only",
+   "missing": "run on real code showing ioreq.entry_count drift; patch for staging",
+   "publish": "publish/11327-08-l1-superpage-accounting.md"
+  },
+  {
+   "id": "xen-qemu/h10-02",
+   "title": "PV guest_physmap_add_page() M2P write without a page reference",
+   "verdict": "HOLD",
+   "agents_5_1": "step 1 yes (PV guest, 2 vCPUs); step 3 not established",
+   "evidence_tier": "source reading only (earlier pthreads program is a model)",
+   "missing": "a consumer of the stale M2P value that harms Xen or another domain; a booted-Xen run hitting the window",
+   "publish": "publish/h10-02-physmap-m2p-race.md"
+  },
+  {
+   "id": "post-saturation/p1-xen-419/0001",
+   "title": "vPIC poll flag cleared without the lock -> BUG_ON(irq < 0)",
+   "verdict": "SEND_RFC",
+   "agents_5_1": "security issue (HVM guest, >= 2 vCPUs, release-build BUG_ON = host DoS)",
+   "cc_security": true,
+   "present": "4.17..4.22, staging",
+   "evidence_tier": "harness around the real vpic.c text (replayed interleaving, pre BUG_ON / post pass) + release disassembly + builds; race not hit on a booted Xen",
+   "kit": "kits/01-vpic-poll-lock",
+   "publish": "publish/p1-0001-vpic-poll-race.md"
+  },
+  {
+   "id": "post-saturation/p1-xen-419/0013",
+   "title": "MSI-X table walk vs msi_free_irq() list_del + xfree",
+   "verdict": "SEND_RFC",
+   "agents_5_1": "security issue (HVM guest with supported PCI passthrough, >= 2 vCPUs)",
+   "cc_security": true,
+   "present": "4.17..4.22, staging",
+   "evidence_tier": "source reading + build (debug and release); race not hit; patch not run",
+   "kit": "kits/04-msix-desc-rcu",
+   "publish": "publish/p1-0013-msix-desc-free-race.md",
+   "caveats": "lowest confidence of the three: lifetime change in MSI teardown without a boot test on passthrough hardware; a judge may prefer HOLD until that exists"
+  }
+ ],
+ "mailed_rfcs_2026_12_11": [
+  {
+   "thread": "ioreq p2m",
+   "message_id": "<179702194587.2145632.16535361742872397876@proton.me>",
+   "superseded": false,
+   "note": "diff still applies to fd1959f8f6f5; fefe9682f9c3 fixes the separate 11327-07 defect"
+  },
+  {
+   "thread": "hvm-mmio straddle",
+   "message_id": "<179702196653.2145731.1021571642061709653@proton.me>",
+   "superseded": true,
+   "by": "XSA-549 / CVE-2026-142566, 0822fd6794ae"
+  },
+  {
+   "thread": "pt_irq bounds",
+   "message_id": "<179702198104.2145776.11015581065963018861@proton.me>",
+   "superseded": false,
+   "note": "diff still applies to fd1959f8f6f5"
+  }
+ ]
+}

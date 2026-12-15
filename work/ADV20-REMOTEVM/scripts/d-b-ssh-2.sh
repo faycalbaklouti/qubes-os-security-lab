@@ -1,0 +1,2 @@
+bash /root/adv20/run/setup-b-ssh-2.sh 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4VR9ZsNubozOqo+hZye34qcSNPNdEM155ev2aI4UV1' 2>&1
+for q in air-vault air-drop; do qvm-run -q -u root -p --no-gui $q "mkdir -p /usr/local/etc/qubes-rpc && cat > /usr/local/etc/qubes-rpc/test.Where && chmod 755 /usr/local/etc/qubes-rpc/test.Where && ls -la /usr/local/etc/qubes-rpc/test.Where" < /root/adv20/files/test.Where; done

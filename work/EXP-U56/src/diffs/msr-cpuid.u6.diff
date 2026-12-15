@@ -1,0 +1,2111 @@
+diff --git a/xen/arch/x86/cpu-policy.c b/xen/arch/x86/cpu-policy.c
+index c594f05ea9..eddcd9778f 100644
+--- a/xen/arch/x86/cpu-policy.c
++++ b/xen/arch/x86/cpu-policy.c
+@@ -1,18 +1,18 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+-#include <xen/cache.h>
+ #include <xen/kernel.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ 
+ #include <xen/lib/x86/cpu-policy.h>
+ 
+ #include <asm/amd.h>
+ #include <asm/cpu-policy.h>
+ #include <asm/hvm/nestedhvm.h>
+-#include <asm/hvm/svm/svm.h>
++#include <asm/hvm/svm.h>
+ #include <asm/intel-family.h>
+ #include <asm/msr-index.h>
+ #include <asm/paging.h>
+ #include <asm/setup.h>
+ #include <asm/spec_ctrl.h>
+ #include <asm/xstate.h>
+@@ -155,13 +155,13 @@ static void zero_leaves(struct cpuid_leaf *l,
+ {
+     memset(&l[first], 0, sizeof(*l) * (last - first + 1));
+ }
+ 
+ static void sanitise_featureset(uint32_t *fs)
+ {
+-    /* for_each_set_bit() uses unsigned longs.  Extend with zeroes. */
++    /* bitmap_for_each() uses unsigned longs.  Extend with zeroes. */
+     uint32_t disabled_features[
+         ROUNDUP(FSCAPINTS, sizeof(unsigned long)/sizeof(uint32_t))] = {};
+     unsigned int i;
+ 
+     for ( i = 0; i < FSCAPINTS; ++i )
+     {
+@@ -172,14 +172,14 @@ static void sanitise_featureset(uint32_t *fs)
+          * Identify which features with deep dependencies have been
+          * disabled.
+          */
+         disabled_features[i] = ~fs[i] & deep_features[i];
+     }
+ 
+-    for_each_set_bit(i, (void *)disabled_features,
+-                     sizeof(disabled_features) * 8)
++    bitmap_for_each ( i, (void *)disabled_features,
++                      sizeof(disabled_features) * 8 )
+     {
+         const uint32_t *dfs = x86_cpu_policy_lookup_deep_deps(i);
+         unsigned int j;
+ 
+         ASSERT(dfs); /* deep_features[] should guarentee this. */
+ 
+@@ -191,13 +191,13 @@ static void sanitise_featureset(uint32_t *fs)
+     }
+ }
+ 
+ static void recalculate_xstate(struct cpu_policy *p)
+ {
+     uint64_t xstates = XSTATE_FP_SSE;
+-    unsigned int i, ecx_mask = 0, Da1 = p->xstate.Da1;
++    unsigned int ecx_mask = 0, Da1 = p->xstate.Da1;
+ 
+     /*
+      * The Da1 leaf is the only piece of information preserved in the common
+      * case.  Everything else is derived from other feature state.
+      */
+     memset(&p->xstate, 0, sizeof(p->xstate));
+@@ -214,12 +214,15 @@ static void recalculate_xstate(struct cpu_policy *p)
+     if ( p->feat.avx512f )
+         xstates |= X86_XCR0_OPMASK | X86_XCR0_ZMM | X86_XCR0_HI_ZMM;
+ 
+     if ( p->feat.pku )
+         xstates |= X86_XCR0_PKRU;
+ 
++    if ( p->feat.amx_tile )
++        xstates |= X86_XCR0_TILE_CFG | X86_XCR0_TILE_DATA;
++
+     /* Subleaf 0 */
+     p->xstate.max_size =
+         xstate_uncompressed_size(xstates & ~XSTATE_XSAVES_ONLY);
+     p->xstate.xcr0_low  =  xstates & ~XSTATE_XSAVES_ONLY;
+     p->xstate.xcr0_high = (xstates & ~XSTATE_XSAVES_ONLY) >> 32;
+ 
+@@ -235,13 +238,13 @@ static void recalculate_xstate(struct cpu_policy *p)
+         p->xstate.xss_high  = (xstates & XSTATE_XSAVES_ONLY) >> 32;
+     }
+ 
+     /* Subleafs 2+ */
+     xstates &= ~XSTATE_FP_SSE;
+     BUILD_BUG_ON(ARRAY_SIZE(p->xstate.comp) < 63);
+-    for_each_set_bit ( i, &xstates, 63 )
++    for_each_set_bit ( i, xstates )
+     {
+         /*
+          * Pass through size (eax) and offset (ebx) directly.  Visbility of
+          * attributes in ecx limited by visible features in Da1.
+          */
+         p->xstate.raw[i].a = raw_cpu_policy.xstate.raw[i].a;
+@@ -336,30 +339,41 @@ void calculate_raw_cpu_policy(void)
+ {
+     struct cpu_policy *p = &raw_cpu_policy;
+ 
+     x86_cpu_policy_fill_native(p);
+ 
+     /* Nothing good will come from Xen and libx86 disagreeing on vendor. */
+-    ASSERT(p->x86_vendor == boot_cpu_data.x86_vendor);
++    ASSERT(p->x86_vendor == boot_cpu_data.vendor);
+ 
+     /*
+-     * Clear the truly dynamic fields.  These vary with the in-context XCR0
+-     * and MSR_XSS, and aren't interesting fields in the raw policy.
++     * Clear the truly dynamic fields.
++     *
++     * - The OS* bits are forwards from CR4.
++     * - The xstate fields are calculated from XCR0 and MSR_XSS.
+      */
++    p->basic.raw[1].c &= ~cpufeat_mask(X86_FEATURE_OSXSAVE);
++    p->feat.raw[0].c  &= ~cpufeat_mask(X86_FEATURE_OSPKE);
+     p->xstate.raw[0].b = 0;
+     p->xstate.raw[1].b = 0;
+ 
+     /* 0x000000ce  MSR_INTEL_PLATFORM_INFO */
+     /* Was already added by probe_cpuid_faulting() */
+ }
+ 
+-static void __init calculate_host_policy(void)
++void __init calculate_host_cpu_policy(void)
+ {
+     struct cpu_policy *p = &host_cpu_policy;
+     unsigned int max_extd_leaf;
+ 
++    /*
++     * Bail if the raw policy wasn't set up yet. At least recalculate_xstate()
++     * can't be used yet in that case.
++     */
++    if ( !raw_cpu_policy.basic.max_leaf )
++        return;
++
+     *p = raw_cpu_policy;
+ 
+     p->basic.max_leaf =
+         min_t(uint32_t, p->basic.max_leaf,   ARRAY_SIZE(p->basic.raw) - 1);
+     p->feat.max_subleaf =
+         min_t(uint32_t, p->feat.max_subleaf, ARRAY_SIZE(p->feat.raw) - 1);
+@@ -377,13 +391,12 @@ static void __init calculate_host_policy(void)
+ 
+     p->extd.max_leaf = 0x80000000U | min_t(uint32_t, max_extd_leaf & 0xffff,
+                                            ARRAY_SIZE(p->extd.raw) - 1);
+ 
+     x86_cpu_featureset_to_policy(boot_cpu_data.x86_capability, p);
+     recalculate_xstate(p);
+-    recalculate_misc(p);
+ 
+     /* When vPMU is disabled, drop it from the host policy. */
+     if ( vpmu_mode == XENPMU_MODE_OFF )
+         p->basic.raw[0xa] = EMPTY_LEAF;
+ 
+     /* 0x000000ce  MSR_INTEL_PLATFORM_INFO */
+@@ -411,13 +424,13 @@ static void __init guest_common_default_leaves(struct cpu_policy *p)
+     p->feat.max_subleaf     = host_cpu_policy.feat.max_subleaf;
+     p->extd.max_leaf        = host_cpu_policy.extd.max_leaf;
+ }
+ 
+ static void __init guest_common_max_feature_adjustments(uint32_t *fs)
+ {
+-    switch ( boot_cpu_data.x86_vendor )
++    switch ( boot_cpu_data.vendor )
+     {
+     case X86_VENDOR_INTEL:
+         /*
+          * MSR_ARCH_CAPS is just feature data, and we can offer it to guests
+          * unconditionally, although limit it to Intel systems as it is highly
+          * uarch-specific.
+@@ -454,14 +467,13 @@ static void __init guest_common_max_feature_adjustments(uint32_t *fs)
+          * The Gather Data Sampling microcode mitigation (August 2023) has an
+          * adverse performance impact on the CLWB instruction on SKX/CLX/CPX.
+          *
+          * We hid CLWB in the host policy to stop Xen using it, but VMs which
+          * have previously seen the CLWB feature can safely run on this CPU.
+          */
+-        if ( boot_cpu_data.x86 == 6 &&
+-             boot_cpu_data.x86_model == INTEL_FAM6_SKYLAKE_X &&
++        if ( boot_cpu_data.vfm == INTEL_SKYLAKE_X &&
+              raw_cpu_policy.feat.clwb )
+             __set_bit(X86_FEATURE_CLWB, fs);
+ 
+         /*
+          * To mitigate Native-BHI, one option is to use a TSX Abort on capable
+          * systems.  This is safe even if RTM has been disabled for other
+@@ -496,17 +508,23 @@ static void __init guest_common_max_feature_adjustments(uint32_t *fs)
+      *
+      * HTT identifies p->basic.lppp as valid
+      * CMP_LEGACY identifies p->extd.nc as valid
+      */
+     __set_bit(X86_FEATURE_HTT, fs);
+     __set_bit(X86_FEATURE_CMP_LEGACY, fs);
++
++    /*
++     * ERMS is a performance hint.  A VM which previously saw ERMS will
++     * function correctly when migrated here, even if ERMS isn't available.
++     */
++    __set_bit(X86_FEATURE_ERMS, fs);
+ }
+ 
+ static void __init guest_common_default_feature_adjustments(uint32_t *fs)
+ {
+-    switch ( boot_cpu_data.x86_vendor )
++    switch ( boot_cpu_data.vendor )
+     {
+     case X86_VENDOR_INTEL:
+         /*
+          * IvyBridge client parts suffer from leakage of RDRAND data due to SRBDS
+          * (XSA-320 / CVE-2020-0543), and won't be receiving microcode to
+          * compensate.
+@@ -514,14 +532,13 @@ static void __init guest_common_default_feature_adjustments(uint32_t *fs)
+          * Mitigate by hiding RDRAND from guests by default, unless explicitly
+          * overridden on the Xen command line (cpuid=rdrand).  Irrespective of the
+          * default setting, guests can use RDRAND if explicitly enabled
+          * (cpuid="host,rdrand=1") in the VM's config file, and VMs which were
+          * previously using RDRAND can migrate in.
+          */
+-        if ( boot_cpu_data.x86 == 6 &&
+-             boot_cpu_data.x86_model == INTEL_FAM6_IVYBRIDGE &&
++        if ( boot_cpu_data.vfm == INTEL_IVYBRIDGE &&
+              cpu_has_rdrand && !is_forced_cpu_cap(X86_FEATURE_RDRAND) )
+             __clear_bit(X86_FEATURE_RDRAND, fs);
+ 
+         /*
+          * These bits indicate that the VERW instruction may have gained
+          * scrubbing side effects.  The max policy has them set for migration
+@@ -542,14 +559,13 @@ static void __init guest_common_default_feature_adjustments(uint32_t *fs)
+          * adverse performance impact on the CLWB instruction on SKX/CLX/CPX.
+          *
+          * We hid CLWB in the host policy to stop Xen using it, but re-added
+          * it to the max policy to let VMs migrate in.  Re-hide it in the
+          * default policy to disuade VMs from using it in the common case.
+          */
+-        if ( boot_cpu_data.x86 == 6 &&
+-             boot_cpu_data.x86_model == INTEL_FAM6_SKYLAKE_X &&
++        if ( boot_cpu_data.vfm == INTEL_SKYLAKE_X &&
+              raw_cpu_policy.feat.clwb )
+             __clear_bit(X86_FEATURE_CLWB, fs);
+ 
+         /*
+          * On certain hardware, speculative or errata workarounds can result
+          * in TSX being placed in "force-abort" mode, where it doesn't
+@@ -585,12 +601,19 @@ static void __init guest_common_default_feature_adjustments(uint32_t *fs)
+      */
+     if ( !cpu_has_htt )
+         __clear_bit(X86_FEATURE_HTT, fs);
+ 
+     if ( !cpu_has_cmp_legacy )
+         __clear_bit(X86_FEATURE_CMP_LEGACY, fs);
++
++    /*
++     * ERMS is a performance hint, so is set unconditionally in the max
++     * policy.  However, guests should default to the host setting.
++     */
++    if ( !host_cpu_policy.feat.erms )
++        __clear_bit(X86_FEATURE_ERMS, fs);
+ }
+ 
+ static void __init guest_common_feature_adjustments(uint32_t *fs)
+ {
+     /* Unconditionally claim to be able to set the hypervisor bit. */
+     __set_bit(X86_FEATURE_HYPERVISOR, fs);
+@@ -618,12 +641,13 @@ static void __init calculate_pv_max_policy(void)
+ {
+     struct cpu_policy *p = &pv_max_cpu_policy;
+     uint32_t fs[FSCAPINTS];
+     unsigned int i;
+ 
+     *p = host_cpu_policy;
++    recalculate_misc(p);
+ 
+     guest_common_max_leaves(p);
+ 
+     x86_cpu_policy_to_featureset(p, fs);
+ 
+     for ( i = 0; i < ARRAY_SIZE(fs); ++i )
+@@ -720,12 +744,13 @@ static void __init calculate_hvm_max_policy(void)
+     struct cpu_policy *p = &hvm_max_cpu_policy;
+     uint32_t fs[FSCAPINTS];
+     unsigned int i;
+     const uint32_t *mask;
+ 
+     *p = host_cpu_policy;
++    recalculate_misc(p);
+ 
+     guest_common_max_leaves(p);
+ 
+     x86_cpu_policy_to_featureset(p, fs);
+ 
+     mask = hvm_hap_supported() ?
+@@ -749,13 +774,13 @@ static void __init calculate_hvm_max_policy(void)
+ 
+     /*
+      * On AMD, PV guests are entirely unable to use SYSENTER as Xen runs in
+      * long mode (and init_amd() has cleared it out of host capabilities), but
+      * HVM guests are able if running in protected mode.
+      */
+-    if ( (boot_cpu_data.x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) &&
++    if ( (boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) &&
+          raw_cpu_policy.basic.sep )
+         __set_bit(X86_FEATURE_SEP, fs);
+ 
+     /*
+      * VIRT_SSBD is exposed in the default policy as a result of
+      * amd_virt_spec_ctrl being set, it also needs exposing in the max policy.
+@@ -883,14 +908,12 @@ static void __init calculate_hvm_def_policy(void)
+     x86_cpu_featureset_to_policy(fs, p);
+     recalculate_xstate(p);
+ }
+ 
+ void __init init_guest_cpu_policies(void)
+ {
+-    calculate_host_policy();
+-
+     if ( IS_ENABLED(CONFIG_PV) )
+     {
+         calculate_pv_max_policy();
+         calculate_pv_def_policy();
+     }
+ 
+@@ -977,13 +1000,13 @@ void recalculate_cpuid_policy(struct domain *d)
+      * 32bit PV domains can't use any Long Mode features, and cannot use
+      * SYSCALL on non-AMD hardware.
+      */
+     if ( is_pv_32bit_domain(d) )
+     {
+         __clear_bit(X86_FEATURE_LM, max_fs);
+-        if ( !(boot_cpu_data.x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
++        if ( !(boot_cpu_data.vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+             __clear_bit(X86_FEATURE_SYSCALL, max_fs);
+     }
+ 
+     /* Clamp the toolstacks choices to reality. */
+     for ( i = 0; i < ARRAY_SIZE(fs); i++ )
+         fs[i] &= max_fs[i];
+diff --git a/xen/arch/x86/cpuid.c b/xen/arch/x86/cpuid.c
+index a822e80c7e..6e9b15c9c3 100644
+--- a/xen/arch/x86/cpuid.c
++++ b/xen/arch/x86/cpuid.c
+@@ -1,13 +1,16 @@
+ #include <xen/sched.h>
+ #include <xen/types.h>
++#include <xen/version.h>
+ 
++#include <public/arch-x86/cpuid.h>
+ #include <public/hvm/params.h>
+ 
+ #include <asm/cpu-policy.h>
+ #include <asm/cpuid.h>
++#include <asm/guest-msr.h>
+ #include <asm/hvm/viridian.h>
+ #include <asm/xstate.h>
+ 
+ #define EMPTY_LEAF ((struct cpuid_leaf){})
+ 
+ bool recheck_cpu_features(unsigned int cpu)
+@@ -29,12 +32,146 @@ bool recheck_cpu_features(unsigned int cpu)
+         okay = false;
+     }
+ 
+     return okay;
+ }
+ 
++static void cpuid_hypervisor_leaves(const struct vcpu *v, uint32_t leaf,
++                                    uint32_t subleaf, struct cpuid_leaf *res)
++{
++    const struct domain *d = v->domain;
++    const struct cpu_policy *p = d->arch.cpu_policy;
++    uint32_t base = is_viridian_domain(d) ? 0x40000100 : 0x40000000;
++    uint32_t idx  = leaf - base;
++    unsigned int limit = is_viridian_domain(d) ? p->hv2_limit : p->hv_limit;
++
++    if ( limit == 0 )
++        /* Default number of leaves */
++        limit = XEN_CPUID_MAX_NUM_LEAVES;
++    else
++        /* Clamp toolstack value between 2 and MAX_NUM_LEAVES. */
++        limit = min(max(limit, 2u), XEN_CPUID_MAX_NUM_LEAVES + 0u);
++
++    if ( idx > limit )
++        return;
++
++    switch ( idx )
++    {
++    case 0:
++        res->a = base + limit; /* Largest leaf */
++        res->b = XEN_CPUID_SIGNATURE_EBX;
++        res->c = XEN_CPUID_SIGNATURE_ECX;
++        res->d = XEN_CPUID_SIGNATURE_EDX;
++        break;
++
++    case 1:
++        res->a = (xen_major_version() << 16) | xen_minor_version();
++        break;
++
++    case 2:
++        res->a = 1;            /* Number of hypercall-transfer pages */
++                               /* MSR base address */
++        res->b = is_viridian_domain(d) ? 0x40000200 : 0x40000000;
++        if ( is_pv_domain(d) ) /* Features */
++            res->c |= XEN_CPUID_FEAT1_MMU_PT_UPDATE_PRESERVE_AD;
++        break;
++
++    case 3: /* Time leaf. */
++        switch ( subleaf )
++        {
++        case 0: /* features */
++            res->a = ((d->arch.vtsc << 0) |
++                      (!!host_tsc_is_safe() << 1) |
++                      (!!boot_cpu_has(X86_FEATURE_RDTSCP) << 2));
++            res->b = d->arch.tsc_mode;
++            res->c = d->arch.tsc_khz;
++            res->d = d->arch.incarnation;
++            break;
++
++        case 1: /* scale and offset */
++        {
++            uint64_t offset;
++
++            if ( !d->arch.vtsc )
++                offset = d->arch.vtsc_offset;
++            else
++                /* offset already applied to value returned by virtual rdtscp */
++                offset = 0;
++            res->a = offset;
++            res->b = offset >> 32;
++            res->c = d->arch.vtsc_to_ns.mul_frac;
++            res->d = d->arch.vtsc_to_ns.shift;
++            break;
++        }
++
++        case 2: /* physical cpu_khz */
++            res->a = cpu_khz;
++            break;
++        }
++        break;
++
++    case 4: /* HVM hypervisor leaf. */
++        if ( !is_hvm_domain(d) || subleaf != 0 )
++            break;
++
++        if ( cpu_has_vmx_apic_reg_virt )
++            res->a |= XEN_HVM_CPUID_APIC_ACCESS_VIRT;
++
++        /*
++         * We want to claim that x2APIC is virtualized if APIC MSR accesses
++         * are not intercepted. When all three of these are true both rdmsr
++         * and wrmsr in the guest will run without VMEXITs (see
++         * vmx_vlapic_msr_changed()).
++         */
++        if ( cpu_has_vmx_virtualize_x2apic_mode &&
++             cpu_has_vmx_apic_reg_virt &&
++             cpu_has_vmx_virtual_intr_delivery )
++            res->a |= XEN_HVM_CPUID_X2APIC_VIRT;
++
++        /*
++         * 1) Xen 4.10 and older was broken WRT grant maps requesting a DMA
++         * mapping, and forgot to honour the guest's request.
++         * 2) 4.11 (and presumably backports) fixed the bug, so the map
++         * hypercall actually did what the guest asked.
++         * 3) To work around the bug, guests must bounce buffer all DMA that
++         * would otherwise use a grant map, because it doesn't know whether the
++         * DMA is originating from an emulated or a real device.
++         * 4) This flag tells guests it is safe not to bounce-buffer all DMA to
++         * work around the bug.
++         */
++        res->a |= XEN_HVM_CPUID_IOMMU_MAPPINGS;
++
++        /* Indicate presence of vcpu id and set it in ebx */
++        res->a |= XEN_HVM_CPUID_VCPU_ID_PRESENT;
++        res->b = v->vcpu_id;
++
++        /* Indicate presence of domain id and set it in ecx */
++        res->a |= XEN_HVM_CPUID_DOMID_PRESENT;
++        res->c = d->domain_id;
++
++        /*
++         * Per-vCPU event channel upcalls are implemented and work
++         * correctly with PIRQs routed over event channels.
++         */
++        res->a |= XEN_HVM_CPUID_UPCALL_VECTOR;
++
++        break;
++
++    case 5: /* PV-specific parameters */
++        if ( is_hvm_domain(d) || subleaf != 0 )
++            break;
++
++        res->b = flsl(get_upper_mfn_bound()) + PAGE_SHIFT;
++        break;
++
++    default:
++        ASSERT_UNREACHABLE();
++        break;
++    }
++}
++
+ void guest_cpuid(const struct vcpu *v, uint32_t leaf,
+                  uint32_t subleaf, struct cpuid_leaf *res)
+ {
+     const struct domain *d = v->domain;
+     const struct cpu_policy *p = d->arch.cpu_policy;
+ 
+@@ -94,15 +231,14 @@ void guest_cpuid(const struct vcpu *v, uint32_t leaf,
+         break;
+ 
+     case 0x40000000U ... 0x400000ffU:
+         if ( is_viridian_domain(d) )
+             return cpuid_viridian_leaves(v, leaf, subleaf, res);
+ 
++        fallthrough;
+         /*
+-         * Fallthrough.
+-         *
+          * Intel reserve up until 0x4fffffff for hypervisor use.  AMD reserve
+          * only until 0x400000ff, but we already use double that.
+          */
+     case 0x40000100U ... 0x400001ffU:
+         return cpuid_hypervisor_leaves(v, leaf, subleaf, res);
+ 
+@@ -158,12 +294,14 @@ void guest_cpuid(const struct vcpu *v, uint32_t leaf,
+         if ( is_hvm_domain(d) )
+         {
+             /* OSXSAVE clear in policy.  Fast-forward CR4 back in. */
+             if ( v->arch.hvm.guest_cr[4] & X86_CR4_OSXSAVE )
+                 res->c |= cpufeat_mask(X86_FEATURE_OSXSAVE);
+         }
++        else if ( !IS_ENABLED(CONFIG_PV) )
++            ASSERT_UNREACHABLE();
+         else /* PV domain */
+         {
+             regs = guest_cpu_user_regs();
+ 
+             /*
+              * !!! OSXSAVE handling for PV guests is non-architectural !!!
+@@ -296,13 +434,13 @@ void guest_cpuid(const struct vcpu *v, uint32_t leaf,
+             break;
+         }
+         break;
+ 
+     case 0xa:
+         /* TODO: Rework vPMU control in terms of toolstack choices. */
+-        if ( boot_cpu_data.x86_vendor != X86_VENDOR_INTEL ||
++        if ( boot_cpu_data.vendor != X86_VENDOR_INTEL ||
+              !vpmu_available(v) )
+             *res = EMPTY_LEAF;
+         else
+         {
+             /* Report at most v3 since that's all we currently emulate. */
+             if ( (res->a & 0xff) > 3 )
+@@ -370,12 +508,14 @@ void guest_cpuid(const struct vcpu *v, uint32_t leaf,
+              * knoble it, so a 32bit guest doesn't get the impression that it
+              * could try to use PSE36 paging.
+              */
+             if ( !hap_enabled(d) && !hvm_pae_enabled(v) )
+                 res->d &= ~cpufeat_mask(X86_FEATURE_PSE36);
+         }
++        else if ( !IS_ENABLED(CONFIG_PV) )
++            ASSERT_UNREACHABLE();
+         else /* PV domain */
+         {
+             /*
+              * MTRR used to unconditionally leak into PV guests.  They cannot
+              * MTRR infrastructure at all, and shouldn't be able to see the
+              * feature.
+diff --git a/xen/arch/x86/include/asm/guest-msr.h b/xen/arch/x86/include/asm/guest-msr.h
+new file mode 100644
+index 0000000000..702f47fe1e
+--- /dev/null
++++ b/xen/arch/x86/include/asm/guest-msr.h
+@@ -0,0 +1,157 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef X86_GUEST_MSR_H
++#define X86_GUEST_MSR_H
++
++#include <xen/types.h>
++
++/* Container object for per-vCPU MSRs */
++struct vcpu_msrs
++{
++    /*
++     * 0x00000048 - MSR_SPEC_CTRL
++     * 0xc001011f - MSR_VIRT_SPEC_CTRL (if X86_FEATURE_AMD_SSBD)
++     *
++     * For PV guests, this holds the guest kernel value.  It is accessed on
++     * every entry/exit path.
++     *
++     * For VT-x guests, one of two situations exist:
++     *
++     * - If hardware supports virtualized MSR_SPEC_CTRL, it is active by
++     *   default and the guest value lives in the VMCS.
++     * - Otherwise, the guest value is held in the MSR load/save list.
++     *
++     * For SVM, the guest value lives in the VMCB, and hardware saves/restores
++     * the host value automatically.  However, guests run with the OR of the
++     * host and guest value, which allows Xen to set protections behind the
++     * guest's back.
++     *
++     * We must clear/restore Xen's value before/after VMRUN to avoid unduly
++     * influencing the guest.  In order to support "behind the guest's back"
++     * protections, we load this value (commonly 0) before VMRUN.
++     *
++     * Once of such "behind the guest's back" usages is setting SPEC_CTRL.SSBD
++     * if the guest sets VIRT_SPEC_CTRL.SSBD.
++     */
++    struct {
++        uint32_t raw;
++    } spec_ctrl;
++
++    /*
++     * 0x00000140 - MSR_INTEL_MISC_FEATURES_ENABLES
++     *
++     * This MSR is non-architectural, but for simplicy we allow it to be read
++     * unconditionally.  The CPUID Faulting bit is the only writeable bit, and
++     * only if enumerated by MSR_PLATFORM_INFO.
++     */
++    union {
++        uint32_t raw;
++        struct {
++            bool cpuid_faulting:1;
++        };
++    } misc_features_enables;
++
++#ifdef CONFIG_VMTRACE
++    /*
++     * 0x00000560 ... 57x - MSR_RTIT_*
++     *
++     * "Real Time Instruction Trace", now called Processor Trace.
++     *
++     * These MSRs are not exposed to guests.  They are controlled by Xen
++     * behind the scenes, when vmtrace is enabled for the domain.
++     *
++     * MSR_RTIT_OUTPUT_BASE not stored here.  It is fixed per vcpu, and
++     * derived from v->vmtrace.buf.
++     */
++    struct {
++        /*
++         * Placed in the MSR load/save lists.  Only modified by hypercall in
++         * the common case.
++         */
++        uint64_t ctl;
++
++        /*
++         * Updated by hardware in non-root mode.  Synchronised here on vcpu
++         * context switch.
++         */
++        uint64_t status;
++        union {
++            uint64_t output_mask;
++            struct {
++                uint32_t output_limit;
++                uint32_t output_offset;
++            };
++        };
++    } rtit;
++#endif
++
++    /*
++     * 0x000006e1 - MSR_PKRS - Protection Key Supervisor.
++     *
++     * Exposed R/W to guests.  Xen doesn't use PKS yet, so only context
++     * switched per vcpu.  When in current context, live value is in hardware,
++     * and this value is stale.
++     */
++    uint32_t pkrs;
++
++    /* 0x00000da0 - MSR_IA32_XSS */
++    struct {
++        uint64_t raw;
++    } xss;
++
++    /*
++     * 0xc0000103 - MSR_TSC_AUX
++     *
++     * Value is guest chosen, and always loaded in vcpu context.  Guests have
++     * no direct MSR access, and the value is accessible to userspace with the
++     * RDTSCP and RDPID instructions.
++     */
++    uint32_t tsc_aux;
++
++    /*
++     * 0xc001011f - MSR_VIRT_SPEC_CTRL (if !X86_FEATURE_AMD_SSBD)
++     *
++     * AMD only, used on Zen1 and older hardware (pre-AMD_SSBD).  Holds the
++     * the guests value.
++     *
++     * In the default case, Xen doesn't protect itself from SSB, and guests
++     * are expected to use VIRT_SPEC_CTRL.SSBD=1 sparingly.  Xen therefore
++     * runs in the guest kernel's choice of SSBD.
++     *
++     * However, if the global enable `spec-ctrl=ssbd` is selected, hardware is
++     * always configured with SSBD=1 and the guest's setting is never loaded
++     * into hardware.
++     */
++    struct {
++        uint32_t raw;
++    } virt_spec_ctrl;
++
++    /*
++     * 0xc00110{27,19-1b} MSR_AMD64_DR{0-3}_ADDRESS_MASK
++     *
++     * Loaded into hardware for guests which have active %dr7 settings.
++     * Furthermore, HVM guests are offered direct access, meaning that the
++     * values here may be stale in current context.
++     */
++    uint32_t dr_mask[4];
++};
++
++struct vcpu;
++struct cpu_policy;
++
++int init_vcpu_msr_policy(struct vcpu *v);
++
++/*
++ * Below functions can return X86EMUL_UNHANDLEABLE which means that MSR is
++ * not (yet) handled by it and must be processed by legacy handlers. Such
++ * behaviour is needed for transition period until all rd/wrmsr are handled
++ * by the new MSR infrastructure.
++ *
++ * These functions are also used by the migration logic, so need to cope with
++ * being used outside of v's context.
++ */
++int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val);
++int guest_wrmsr(struct vcpu *v, uint32_t msr, uint64_t val);
++
++uint64_t msr_spec_ctrl_valid_bits(const struct cpu_policy *cp);
++
++#endif /* X86_GUEST_MSR_H */
+diff --git a/xen/arch/x86/lib/cpu-policy/Makefile b/xen/arch/x86/lib/cpu-policy/Makefile
+new file mode 100644
+index 0000000000..b12cf7836d
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/Makefile
+@@ -0,0 +1 @@
++include $(srcdir)/Makefile.common
+diff --git a/xen/arch/x86/lib/cpu-policy/Makefile.common b/xen/arch/x86/lib/cpu-policy/Makefile.common
+new file mode 100644
+index 0000000000..aff662aae8
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/Makefile.common
+@@ -0,0 +1,4 @@
++lib-y += copy-from-buffer.o
++lib-y += copy-to-buffer.o
++lib-y += cpuid.o
++lib-y += policy.o
+diff --git a/xen/arch/x86/lib/cpu-policy/copy-from-buffer.c b/xen/arch/x86/lib/cpu-policy/copy-from-buffer.c
+new file mode 100644
+index 0000000000..24f7bc79d2
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/copy-from-buffer.c
+@@ -0,0 +1,238 @@
++#ifdef __XEN__
++
++#include <xen/errno.h>
++#include <xen/guest_access.h>
++#include <xen/nospec.h>
++#include <xen/types.h>
++
++#include <asm/msr-index.h>
++
++#define copy_from_buffer_offset copy_from_guest_offset
++
++#else /* !__XEN__ */
++
++#include <errno.h>
++#include <inttypes.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <string.h>
++
++#include <xen/asm/msr-index.h>
++
++#include <xen-tools/common-macros.h>
++
++#define array_access_nospec(a, i) (a)[(i)]
++
++/* memcpy(), but with copy_from_guest_offset()'s API. */
++#define copy_from_buffer_offset(dst, src, index, nr)    \
++({                                                      \
++    const typeof(*(src)) *src_ = (src);                 \
++    typeof(*(dst)) *dst_ = (dst);                       \
++    typeof(index) index_ = (index);                     \
++    typeof(nr) nr_ = (nr), i_;                          \
++                                                        \
++    for ( i_ = 0; i_ < nr_; i_++ )                      \
++        dst_[i_] = src_[index_ + i_];                   \
++    0;                                                  \
++})
++
++#endif /* __XEN__ */
++
++#include <xen/lib/x86/cpu-policy.h>
++
++int x86_cpuid_copy_from_buffer(struct cpu_policy *p,
++                               const cpuid_leaf_buffer_t leaves,
++                               uint32_t nr_entries, uint32_t *err_leaf,
++                               uint32_t *err_subleaf)
++{
++    unsigned int i;
++    xen_cpuid_leaf_t data;
++
++    if ( err_leaf )
++        *err_leaf = -1;
++    if ( err_subleaf )
++        *err_subleaf = -1;
++
++    /*
++     * A well formed caller is expected to pass an array with leaves in order,
++     * and without any repetitions.  However, due to per-vendor differences,
++     * and in the case of upgrade or levelled scenarios, we typically expect
++     * fewer than MAX leaves to be passed.
++     *
++     * Detecting repeated entries is prohibitively complicated, so we don't
++     * bother.  That said, one way or another if more than MAX leaves are
++     * passed, something is wrong.
++     */
++    if ( nr_entries > CPUID_MAX_SERIALISED_LEAVES )
++        return -E2BIG;
++
++    for ( i = 0; i < nr_entries; ++i )
++    {
++        struct cpuid_leaf l;
++
++        if ( copy_from_buffer_offset(&data, leaves, i, 1) )
++            return -EFAULT;
++
++        l = (struct cpuid_leaf){ data.a, data.b, data.c, data.d };
++
++        switch ( data.leaf )
++        {
++        case 0 ... ARRAY_SIZE(p->basic.raw) - 1:
++            switch ( data.leaf )
++            {
++            case 0x4:
++                if ( data.subleaf >= ARRAY_SIZE(p->cache.raw) )
++                    goto out_of_range;
++
++                array_access_nospec(p->cache.raw, data.subleaf) = l;
++                break;
++
++            case 0x7:
++                if ( data.subleaf >= ARRAY_SIZE(p->feat.raw) )
++                    goto out_of_range;
++
++                array_access_nospec(p->feat.raw, data.subleaf) = l;
++                break;
++
++            case 0xb:
++                if ( data.subleaf >= ARRAY_SIZE(p->topo.raw) )
++                    goto out_of_range;
++
++                array_access_nospec(p->topo.raw, data.subleaf) = l;
++                break;
++
++            case 0xd:
++                if ( data.subleaf >= ARRAY_SIZE(p->xstate.raw) )
++                    goto out_of_range;
++
++                array_access_nospec(p->xstate.raw, data.subleaf) = l;
++                break;
++
++            default:
++                if ( data.subleaf != XEN_CPUID_NO_SUBLEAF )
++                    goto out_of_range;
++
++                array_access_nospec(p->basic.raw, data.leaf) = l;
++                break;
++            }
++            break;
++
++        case 0x40000000:
++            if ( data.subleaf != XEN_CPUID_NO_SUBLEAF )
++                goto out_of_range;
++
++            p->hv_limit = l.a;
++            break;
++
++        case 0x40000100:
++            if ( data.subleaf != XEN_CPUID_NO_SUBLEAF )
++                goto out_of_range;
++
++            p->hv2_limit = l.a;
++            break;
++
++        case 0x80000000U ... 0x80000000U + ARRAY_SIZE(p->extd.raw) - 1:
++            if ( data.subleaf != XEN_CPUID_NO_SUBLEAF )
++                goto out_of_range;
++
++            array_access_nospec(p->extd.raw, data.leaf & 0xffff) = l;
++            break;
++
++        default:
++            goto out_of_range;
++        }
++    }
++
++    x86_cpu_policy_recalc_synth(p);
++
++    return 0;
++
++ out_of_range:
++    if ( err_leaf )
++        *err_leaf = data.leaf;
++    if ( err_subleaf )
++        *err_subleaf = data.subleaf;
++
++    return -ERANGE;
++}
++
++int x86_msr_copy_from_buffer(struct cpu_policy *p,
++                             const msr_entry_buffer_t msrs, uint32_t nr_entries,
++                             uint32_t *err_msr)
++{
++    unsigned int i;
++    xen_msr_entry_t data;
++    int rc;
++
++    if ( err_msr )
++        *err_msr = -1;
++
++    /*
++     * A well formed caller is expected to pass an array with entries in
++     * order, and without any repetitions.  However, due to per-vendor
++     * differences, and in the case of upgrade or levelled scenarios, we
++     * typically expect fewer than MAX entries to be passed.
++     *
++     * Detecting repeated entries is prohibitively complicated, so we don't
++     * bother.  That said, one way or another if more than MAX entries are
++     * passed, something is wrong.
++     */
++    if ( nr_entries > MSR_MAX_SERIALISED_ENTRIES )
++        return -E2BIG;
++
++    for ( i = 0; i < nr_entries; i++ )
++    {
++        if ( copy_from_buffer_offset(&data, msrs, i, 1) )
++            return -EFAULT;
++
++        if ( data.flags ) /* .flags MBZ */
++        {
++            rc = -EINVAL;
++            goto err;
++        }
++
++        switch ( data.idx )
++        {
++            /*
++             * Assign data.val to p->field, checking for truncation if the
++             * backing storage for field is smaller than uint64_t
++             */
++#define ASSIGN(field)                             \
++({                                                \
++    if ( (typeof(p->field))data.val != data.val ) \
++    {                                             \
++        rc = -EOVERFLOW;                          \
++        goto err;                                 \
++    }                                             \
++    p->field = data.val;                          \
++})
++
++        case MSR_INTEL_PLATFORM_INFO: ASSIGN(platform_info.raw); break;
++        case MSR_ARCH_CAPABILITIES:   ASSIGN(arch_caps.raw);     break;
++
++#undef ASSIGN
++
++        default:
++            rc = -ERANGE;
++            goto err;
++        }
++    }
++
++    return 0;
++
++ err:
++    if ( err_msr )
++        *err_msr = data.idx;
++
++    return rc;
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/arch/x86/lib/cpu-policy/copy-to-buffer.c b/xen/arch/x86/lib/cpu-policy/copy-to-buffer.c
+new file mode 100644
+index 0000000000..190dac746c
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/copy-to-buffer.c
+@@ -0,0 +1,204 @@
++#ifdef __XEN__
++
++#include <xen/errno.h>
++#include <xen/guest_access.h>
++#include <xen/types.h>
++
++#include <asm/msr-index.h>
++
++#define copy_to_buffer_offset copy_to_guest_offset
++
++#else /* !__XEN__ */
++
++#include <errno.h>
++#include <inttypes.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <string.h>
++
++#include <xen/asm/msr-index.h>
++
++#include <xen-tools/common-macros.h>
++
++/* memcpy(), but with copy_to_guest_offset()'s API. */
++#define copy_to_buffer_offset(dst, index, src, nr)      \
++({                                                      \
++    const typeof(*(src)) *src_ = (src);                 \
++    typeof(*(dst)) *dst_ = (dst);                       \
++    typeof(index) index_ = (index);                     \
++    typeof(nr) nr_ = (nr), i_;                          \
++                                                        \
++    for ( i_ = 0; i_ < nr_; i_++ )                      \
++        dst_[index_ + i_] = src_[i_];                   \
++    0;                                                  \
++})
++
++#endif /* __XEN__ */
++
++#include <xen/lib/x86/cpu-policy.h>
++
++/*
++ * Copy a single cpuid_leaf into a provided xen_cpuid_leaf_t buffer,
++ * performing boundary checking against the buffer size.
++ */
++static int copy_leaf_to_buffer(uint32_t leaf, uint32_t subleaf,
++                               const struct cpuid_leaf *data,
++                               cpuid_leaf_buffer_t leaves,
++                               uint32_t *curr_entry, const uint32_t nr_entries)
++{
++    const xen_cpuid_leaf_t val = {
++        leaf, subleaf, data->a, data->b, data->c, data->d,
++    };
++
++    if ( *curr_entry == nr_entries )
++        return -ENOBUFS;
++
++    if ( copy_to_buffer_offset(leaves, *curr_entry, &val, 1) )
++        return -EFAULT;
++
++    ++*curr_entry;
++
++    return 0;
++}
++
++int x86_cpuid_copy_to_buffer(const struct cpu_policy *p,
++                             cpuid_leaf_buffer_t leaves, uint32_t *nr_entries_p)
++{
++    const uint32_t nr_entries = *nr_entries_p;
++    uint32_t curr_entry = 0, leaf, subleaf;
++
++#define COPY_LEAF(l, s, data)                                       \
++    ({                                                              \
++        int ret;                                                    \
++                                                                    \
++        if ( (ret = copy_leaf_to_buffer(                            \
++                  l, s, data, leaves, &curr_entry, nr_entries)) )   \
++            return ret;                                             \
++    })
++
++    /* Basic leaves. */
++    for ( leaf = 0; leaf <= MIN(p->basic.max_leaf,
++                                ARRAY_SIZE(p->basic.raw) - 1); ++leaf )
++    {
++        switch ( leaf )
++        {
++        case 0x4:
++            for ( subleaf = 0; subleaf < ARRAY_SIZE(p->cache.raw); ++subleaf )
++            {
++                COPY_LEAF(leaf, subleaf, &p->cache.raw[subleaf]);
++
++                if ( p->cache.subleaf[subleaf].type == 0 )
++                    break;
++            }
++            break;
++
++        case 0x7:
++            for ( subleaf = 0;
++                  subleaf <= MIN(p->feat.max_subleaf,
++                                 ARRAY_SIZE(p->feat.raw) - 1); ++subleaf )
++                COPY_LEAF(leaf, subleaf, &p->feat.raw[subleaf]);
++            break;
++
++        case 0xb:
++            for ( subleaf = 0; subleaf < ARRAY_SIZE(p->topo.raw); ++subleaf )
++            {
++                COPY_LEAF(leaf, subleaf, &p->topo.raw[subleaf]);
++
++                if ( p->topo.subleaf[subleaf].type == 0 )
++                    break;
++            }
++            break;
++
++        case 0xd:
++        {
++            uint64_t xstates = cpu_policy_xstates(p);
++
++            COPY_LEAF(leaf, 0, &p->xstate.raw[0]);
++            COPY_LEAF(leaf, 1, &p->xstate.raw[1]);
++
++            for ( xstates >>= 2, subleaf = 2;
++                  xstates && subleaf < ARRAY_SIZE(p->xstate.raw);
++                  xstates >>= 1, ++subleaf )
++                COPY_LEAF(leaf, subleaf, &p->xstate.raw[subleaf]);
++            break;
++        }
++
++        default:
++            COPY_LEAF(leaf, XEN_CPUID_NO_SUBLEAF, &p->basic.raw[leaf]);
++            break;
++        }
++    }
++
++    /* TODO: Port Xen and Viridian leaves to the new CPUID infrastructure. */
++    COPY_LEAF(0x40000000, XEN_CPUID_NO_SUBLEAF,
++              &(struct cpuid_leaf){ p->hv_limit });
++    COPY_LEAF(0x40000100, XEN_CPUID_NO_SUBLEAF,
++              &(struct cpuid_leaf){ p->hv2_limit });
++
++    /* Extended leaves. */
++    for ( leaf = 0; leaf <= MIN(p->extd.max_leaf & 0xffffUL,
++                                ARRAY_SIZE(p->extd.raw) - 1); ++leaf )
++        COPY_LEAF(0x80000000U | leaf, XEN_CPUID_NO_SUBLEAF, &p->extd.raw[leaf]);
++
++#undef COPY_LEAF
++
++    *nr_entries_p = curr_entry;
++
++    return 0;
++}
++
++/*
++ * Copy a single MSR into the provided msr_entry_buffer_t buffer, performing a
++ * boundary check against the buffer size.
++ */
++static int copy_msr_to_buffer(uint32_t idx, uint64_t val,
++                              msr_entry_buffer_t msrs,
++                              uint32_t *curr_entry, const uint32_t nr_entries)
++{
++    const xen_msr_entry_t ent = { .idx = idx, .val = val };
++
++    if ( *curr_entry == nr_entries )
++        return -ENOBUFS;
++
++    if ( copy_to_buffer_offset(msrs, *curr_entry, &ent, 1) )
++        return -EFAULT;
++
++    ++*curr_entry;
++
++    return 0;
++}
++
++int x86_msr_copy_to_buffer(const struct cpu_policy *p,
++                           msr_entry_buffer_t msrs, uint32_t *nr_entries_p)
++{
++    const uint32_t nr_entries = *nr_entries_p;
++    uint32_t curr_entry = 0;
++
++#define COPY_MSR(idx, val)                                      \
++    ({                                                          \
++        int ret;                                                \
++                                                                \
++        if ( (ret = copy_msr_to_buffer(                         \
++                  idx, val, msrs, &curr_entry, nr_entries)) )   \
++            return ret;                                         \
++    })
++
++    COPY_MSR(MSR_INTEL_PLATFORM_INFO, p->platform_info.raw);
++    COPY_MSR(MSR_ARCH_CAPABILITIES,   p->arch_caps.raw);
++
++#undef COPY_MSR
++
++    *nr_entries_p = curr_entry;
++
++    return 0;
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/arch/x86/lib/cpu-policy/cpuid.c b/xen/arch/x86/lib/cpu-policy/cpuid.c
+new file mode 100644
+index 0000000000..3162e795bc
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/cpuid.c
+@@ -0,0 +1,333 @@
++#include "private.h"
++
++#include <xen/lib/x86/cpu-policy.h>
++
++static void zero_leaves(struct cpuid_leaf *l,
++                        unsigned int first, unsigned int last)
++{
++    if ( first <= last )
++        memset(&l[first], 0, sizeof(*l) * (last - first + 1));
++}
++
++unsigned int x86_cpuid_lookup_vendor(uint32_t ebx, uint32_t ecx, uint32_t edx)
++{
++    switch ( ebx )
++    {
++    case X86_VENDOR_INTEL_EBX:
++        if ( ecx == X86_VENDOR_INTEL_ECX &&
++             edx == X86_VENDOR_INTEL_EDX )
++            return X86_VENDOR_INTEL;
++        break;
++
++    case X86_VENDOR_AMD_EBX:
++        if ( ecx == X86_VENDOR_AMD_ECX &&
++             edx == X86_VENDOR_AMD_EDX )
++            return X86_VENDOR_AMD;
++        break;
++
++    case X86_VENDOR_CENTAUR_EBX:
++        if ( ecx == X86_VENDOR_CENTAUR_ECX &&
++             edx == X86_VENDOR_CENTAUR_EDX )
++            return X86_VENDOR_CENTAUR;
++        break;
++
++    case X86_VENDOR_SHANGHAI_EBX:
++        if ( ecx == X86_VENDOR_SHANGHAI_ECX &&
++             edx == X86_VENDOR_SHANGHAI_EDX )
++            return X86_VENDOR_SHANGHAI;
++        break;
++
++    case X86_VENDOR_HYGON_EBX:
++        if ( ecx == X86_VENDOR_HYGON_ECX &&
++             edx == X86_VENDOR_HYGON_EDX )
++            return X86_VENDOR_HYGON;
++        break;
++    }
++
++    return X86_VENDOR_UNKNOWN;
++}
++
++const char *x86_cpuid_vendor_to_str(unsigned int vendor)
++{
++    switch ( vendor )
++    {
++    case X86_VENDOR_INTEL:    return "Intel";
++    case X86_VENDOR_AMD:      return "AMD";
++    case X86_VENDOR_CENTAUR:  return "Centaur";
++    case X86_VENDOR_SHANGHAI: return "Shanghai";
++    case X86_VENDOR_HYGON:    return "Hygon";
++    default:                  return "Unknown";
++    }
++}
++
++void x86_cpu_policy_to_featureset(
++    const struct cpu_policy *p, uint32_t fs[FEATURESET_NR_ENTRIES])
++{
++    fs[FEATURESET_1d]        = p->basic._1d;
++    fs[FEATURESET_1c]        = p->basic._1c;
++    fs[FEATURESET_e1d]       = p->extd.e1d;
++    fs[FEATURESET_e1c]       = p->extd.e1c;
++    fs[FEATURESET_Da1]       = p->xstate.Da1;
++    fs[FEATURESET_7b0]       = p->feat._7b0;
++    fs[FEATURESET_7c0]       = p->feat._7c0;
++    fs[FEATURESET_e7d]       = p->extd.e7d;
++    fs[FEATURESET_e8b]       = p->extd.e8b;
++    fs[FEATURESET_7d0]       = p->feat._7d0;
++    fs[FEATURESET_7a1]       = p->feat._7a1;
++    fs[FEATURESET_e21a]      = p->extd.e21a;
++    fs[FEATURESET_7b1]       = p->feat._7b1;
++    fs[FEATURESET_7d2]       = p->feat._7d2;
++    fs[FEATURESET_7c1]       = p->feat._7c1;
++    fs[FEATURESET_7d1]       = p->feat._7d1;
++    fs[FEATURESET_m10Al]     = p->arch_caps.lo;
++    fs[FEATURESET_m10Ah]     = p->arch_caps.hi;
++    fs[FEATURESET_e21c]      = p->extd.e21c;
++}
++
++void x86_cpu_featureset_to_policy(
++    const uint32_t fs[FEATURESET_NR_ENTRIES], struct cpu_policy *p)
++{
++    p->basic._1d             = fs[FEATURESET_1d];
++    p->basic._1c             = fs[FEATURESET_1c];
++    p->extd.e1d              = fs[FEATURESET_e1d];
++    p->extd.e1c              = fs[FEATURESET_e1c];
++    p->xstate.Da1            = fs[FEATURESET_Da1];
++    p->feat._7b0             = fs[FEATURESET_7b0];
++    p->feat._7c0             = fs[FEATURESET_7c0];
++    p->extd.e7d              = fs[FEATURESET_e7d];
++    p->extd.e8b              = fs[FEATURESET_e8b];
++    p->feat._7d0             = fs[FEATURESET_7d0];
++    p->feat._7a1             = fs[FEATURESET_7a1];
++    p->extd.e21a             = fs[FEATURESET_e21a];
++    p->feat._7b1             = fs[FEATURESET_7b1];
++    p->feat._7d2             = fs[FEATURESET_7d2];
++    p->feat._7c1             = fs[FEATURESET_7c1];
++    p->feat._7d1             = fs[FEATURESET_7d1];
++    p->arch_caps.lo          = fs[FEATURESET_m10Al];
++    p->arch_caps.hi          = fs[FEATURESET_m10Ah];
++    p->extd.e21c             = fs[FEATURESET_e21c];
++}
++
++void x86_cpu_policy_recalc_synth(struct cpu_policy *p)
++{
++    p->x86_vendor = x86_cpuid_lookup_vendor(
++        p->basic.vendor_ebx, p->basic.vendor_ecx, p->basic.vendor_edx);
++}
++
++void x86_cpu_policy_fill_native(struct cpu_policy *p)
++{
++    unsigned int i;
++
++    cpuid_leaf(0, &p->basic.raw[0]);
++    for ( i = 1; i <= MIN(p->basic.max_leaf,
++                          ARRAY_SIZE(p->basic.raw) - 1); ++i )
++    {
++        switch ( i )
++        {
++        case 0x4: case 0x7: case 0xb: case 0xd:
++            /* Multi-invocation leaves.  Deferred. */
++            continue;
++        }
++
++        cpuid_leaf(i, &p->basic.raw[i]);
++    }
++
++    if ( p->basic.max_leaf >= 4 )
++    {
++        for ( i = 0; i < ARRAY_SIZE(p->cache.raw); ++i )
++        {
++            union {
++                struct cpuid_leaf l;
++                struct cpuid_cache_leaf c;
++            } u;
++
++            cpuid_count_leaf(4, i, &u.l);
++
++            if ( u.c.type == 0 )
++                break;
++
++            p->cache.subleaf[i] = u.c;
++        }
++
++        /*
++         * The choice of CPUID_GUEST_NR_CACHE is arbitrary.  It is expected
++         * that it will eventually need increasing for future hardware.
++         */
++#ifdef __XEN__
++        if ( i == ARRAY_SIZE(p->cache.raw) )
++            printk(XENLOG_WARNING
++                   "CPUID: Insufficient Leaf 4 space for this hardware\n");
++#endif
++    }
++
++    if ( p->basic.max_leaf >= 7 )
++    {
++        cpuid_count_leaf(7, 0, &p->feat.raw[0]);
++
++        for ( i = 1; i <= MIN(p->feat.max_subleaf,
++                              ARRAY_SIZE(p->feat.raw) - 1); ++i )
++            cpuid_count_leaf(7, i, &p->feat.raw[i]);
++    }
++
++    if ( p->basic.max_leaf >= 0xb )
++    {
++        union {
++            struct cpuid_leaf l;
++            struct cpuid_topo_leaf t;
++        } u;
++
++        for ( i = 0; i < ARRAY_SIZE(p->topo.raw); ++i )
++        {
++            cpuid_count_leaf(0xb, i, &u.l);
++
++            if ( u.t.type == 0 )
++                break;
++
++            p->topo.subleaf[i] = u.t;
++        }
++
++        /*
++         * The choice of CPUID_GUEST_NR_TOPO is per the manual.  It may need
++         * to grow for future hardware.
++         */
++#ifdef __XEN__
++        if ( i == ARRAY_SIZE(p->topo.raw) &&
++             (cpuid_count_leaf(0xb, i, &u.l), u.t.type != 0) )
++            printk(XENLOG_WARNING
++                   "CPUID: Insufficient Leaf 0xb space for this hardware\n");
++#endif
++    }
++
++    if ( p->basic.max_leaf >= 0xd )
++    {
++        uint64_t xstates;
++
++        cpuid_count_leaf(0xd, 0, &p->xstate.raw[0]);
++        cpuid_count_leaf(0xd, 1, &p->xstate.raw[1]);
++
++        xstates = cpu_policy_xstates(p);
++
++        /* This logic will probably need adjusting when XCR0[63] gets used. */
++        BUILD_BUG_ON(ARRAY_SIZE(p->xstate.raw) > 63);
++
++        for ( i = 2; i < min_t(unsigned int, 63,
++                               ARRAY_SIZE(p->xstate.raw)); ++i )
++        {
++            if ( xstates & (1ULL << i) )
++                cpuid_count_leaf(0xd, i, &p->xstate.raw[i]);
++        }
++    }
++
++    /* Extended leaves. */
++    cpuid_leaf(0x80000000U, &p->extd.raw[0]);
++    for ( i = 1; i <= MIN(p->extd.max_leaf & 0xffffU,
++                          ARRAY_SIZE(p->extd.raw) - 1); ++i )
++        cpuid_leaf(0x80000000U + i, &p->extd.raw[i]);
++
++    /* Don't report leaves from possible lower level hypervisor, for now. */
++    p->hv_limit = 0;
++    p->hv2_limit = 0;
++
++#ifdef __XEN__
++    /* TODO MSR_PLATFORM_INFO */
++
++    if ( p->feat.arch_caps )
++        rdmsrl(MSR_ARCH_CAPABILITIES, p->arch_caps.raw);
++#endif
++
++    x86_cpu_policy_recalc_synth(p);
++}
++
++void x86_cpu_policy_clear_out_of_range_leaves(struct cpu_policy *p)
++{
++    unsigned int i;
++
++    zero_leaves(p->basic.raw, p->basic.max_leaf + 1,
++                ARRAY_SIZE(p->basic.raw) - 1);
++
++    if ( p->basic.max_leaf < 4 )
++        memset(p->cache.raw, 0, sizeof(p->cache.raw));
++    else
++    {
++        for ( i = 0; (i < ARRAY_SIZE(p->cache.raw) &&
++                      p->cache.subleaf[i].type); ++i )
++            ;
++
++        zero_leaves(p->cache.raw, i, ARRAY_SIZE(p->cache.raw) - 1);
++    }
++
++    if ( p->basic.max_leaf < 7 )
++        memset(p->feat.raw, 0, sizeof(p->feat.raw));
++    else
++        zero_leaves(p->feat.raw, p->feat.max_subleaf + 1,
++                    ARRAY_SIZE(p->feat.raw) - 1);
++
++    if ( p->basic.max_leaf < 0xb )
++        memset(p->topo.raw, 0, sizeof(p->topo.raw));
++    else
++    {
++        for ( i = 0; (i < ARRAY_SIZE(p->topo.raw) &&
++                      p->topo.subleaf[i].type); ++i )
++            ;
++
++        zero_leaves(p->topo.raw, i, ARRAY_SIZE(p->topo.raw) - 1);
++    }
++
++    if ( p->basic.max_leaf < 0xd || !cpu_policy_xstates(p) )
++        memset(p->xstate.raw, 0, sizeof(p->xstate.raw));
++    else
++    {
++        /* This logic will probably need adjusting when XCR0[63] gets used. */
++        BUILD_BUG_ON(ARRAY_SIZE(p->xstate.raw) > 63);
++
++        /* First two leaves always valid.  Rest depend on xstates. */
++        i = max(2, 64 - __builtin_clzll(cpu_policy_xstates(p)));
++
++        zero_leaves(p->xstate.raw, i,
++                    ARRAY_SIZE(p->xstate.raw) - 1);
++    }
++
++    zero_leaves(p->extd.raw, (p->extd.max_leaf & 0xffff) + 1,
++                ARRAY_SIZE(p->extd.raw) - 1);
++}
++
++const uint32_t *x86_cpu_policy_lookup_deep_deps(uint32_t feature)
++{
++    static const uint32_t deep_features[] = INIT_DEEP_FEATURES;
++    static const struct {
++        uint32_t feature;
++        uint32_t fs[FEATURESET_NR_ENTRIES];
++    } deep_deps[] = INIT_DEEP_DEPS;
++    unsigned int start = 0, end = ARRAY_SIZE(deep_deps);
++
++    BUILD_BUG_ON(ARRAY_SIZE(deep_deps) != NR_DEEP_DEPS);
++
++    /* Fast early exit. */
++    if ( !test_bit(feature, deep_features) )
++        return NULL;
++
++    /* deep_deps[] is sorted.  Perform a binary search. */
++    while ( start < end )
++    {
++        unsigned int mid = start + ((end - start) / 2);
++
++        if ( deep_deps[mid].feature > feature )
++            end = mid;
++        else if ( deep_deps[mid].feature < feature )
++            start = mid + 1;
++        else
++            return deep_deps[mid].fs;
++    }
++
++    return NULL;
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/arch/x86/lib/cpu-policy/policy.c b/xen/arch/x86/lib/cpu-policy/policy.c
+new file mode 100644
+index 0000000000..f991b1f3a9
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/policy.c
+@@ -0,0 +1,57 @@
++#include "private.h"
++
++#include <xen/lib/x86/cpu-policy.h>
++
++int x86_cpu_policies_are_compatible(const struct cpu_policy *host,
++                                    const struct cpu_policy *guest,
++                                    struct cpu_policy_errors *err)
++{
++    struct cpu_policy_errors e = INIT_CPU_POLICY_ERRORS;
++    int ret = -EINVAL;
++
++#define NA XEN_CPUID_NO_SUBLEAF
++#define FAIL_CPUID(l, s) \
++    do { e.leaf = (l); e.subleaf = (s); goto out; } while ( 0 )
++#define FAIL_MSR(m) \
++    do { e.msr = (m); goto out; } while ( 0 )
++
++    if ( (guest->basic.vendor_ebx != host->basic.vendor_ebx) ||
++         (guest->basic.vendor_ecx != host->basic.vendor_ecx) ||
++         (guest->basic.vendor_edx != host->basic.vendor_edx) ||
++         (guest->basic.max_leaf   >  host->basic.max_leaf) )
++        FAIL_CPUID(0, NA);
++
++    if ( guest->feat.max_subleaf > host->feat.max_subleaf )
++        FAIL_CPUID(7, 0);
++
++    if ( guest->extd.max_leaf > host->extd.max_leaf )
++        FAIL_CPUID(0x80000000U, NA);
++
++    /* TODO: Audit more CPUID data. */
++
++    if ( ~host->platform_info.raw & guest->platform_info.raw )
++        FAIL_MSR(MSR_INTEL_PLATFORM_INFO);
++
++#undef FAIL_MSR
++#undef FAIL_CPUID
++#undef NA
++
++    /* Success. */
++    ret = 0;
++
++ out:
++    if ( err )
++        *err = e;
++
++    return ret;
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/arch/x86/lib/cpu-policy/private.h b/xen/arch/x86/lib/cpu-policy/private.h
+new file mode 100644
+index 0000000000..57f254c3e9
+--- /dev/null
++++ b/xen/arch/x86/lib/cpu-policy/private.h
+@@ -0,0 +1,47 @@
++#ifndef XEN_LIB_X86_PRIVATE_H
++#define XEN_LIB_X86_PRIVATE_H
++
++#ifdef __XEN__
++
++#include <xen/bitops.h>
++#include <xen/guest_access.h>
++#include <xen/kernel.h>
++#include <xen/lib.h>
++#include <xen/nospec.h>
++#include <xen/types.h>
++
++#include <asm/msr.h>
++
++#else
++
++#include <errno.h>
++#include <inttypes.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <string.h>
++
++#include <xen/asm/msr-index.h>
++#include <xen/asm/x86-vendors.h>
++
++#include <xen-tools/common-macros.h>
++
++static inline bool test_bit(unsigned int bit, const void *vaddr)
++{
++    const char *addr = vaddr;
++
++    return addr[bit / 8] & (1u << (bit % 8));
++}
++
++#endif /* __XEN__ */
++
++#endif /* XEN_LIB_X86_PRIVATE_H */
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/arch/x86/msr.c b/xen/arch/x86/msr.c
+index 3f612ad27c..d10891dcfc 100644
+--- a/xen/arch/x86/msr.c
++++ b/xen/arch/x86/msr.c
+@@ -12,15 +12,17 @@
+ #include <xen/nospec.h>
+ #include <xen/sched.h>
+ 
+ #include <asm/amd.h>
+ #include <asm/cpu-policy.h>
+ #include <asm/debugreg.h>
++#include <asm/guest-msr.h>
+ #include <asm/hvm/nestedhvm.h>
+ #include <asm/hvm/viridian.h>
+ #include <asm/msr.h>
++#include <asm/p2m.h>
+ #include <asm/pv/domain.h>
+ #include <asm/setup.h>
+ #include <asm/xstate.h>
+ 
+ #include <public/hvm/params.h>
+ 
+@@ -37,12 +39,84 @@ int init_vcpu_msr_policy(struct vcpu *v)
+ 
+     v->arch.msrs = msrs;
+ 
+     return 0;
+ }
+ 
++static int guest_rdmsr_xen(const struct vcpu *v, uint32_t idx, uint64_t *val)
++{
++    const struct domain *d = v->domain;
++    /* Optionally shift out of the way of Viridian architectural MSRs. */
++    uint32_t base = is_viridian_domain(d) ? 0x40000200 : 0x40000000;
++
++    switch ( idx - base )
++    {
++    case 0: /* Write hypercall page MSR.  Read as zero. */
++        *val = 0;
++        return X86EMUL_OKAY;
++    }
++
++    return X86EMUL_EXCEPTION;
++}
++
++static int guest_wrmsr_xen(struct vcpu *v, uint32_t idx, uint64_t val)
++{
++    struct domain *d = v->domain;
++    /* Optionally shift out of the way of Viridian architectural MSRs. */
++    uint32_t base = is_viridian_domain(d) ? 0x40000200 : 0x40000000;
++
++    switch ( idx - base )
++    {
++    case 0: /* Write hypercall page */
++    {
++        void *hypercall_page;
++        unsigned long gmfn = val >> PAGE_SHIFT;
++        unsigned int page_index = val & (PAGE_SIZE - 1);
++        struct page_info *page;
++        p2m_type_t t;
++
++        if ( page_index > 0 )
++        {
++            gdprintk(XENLOG_WARNING,
++                     "wrmsr hypercall page index %#x unsupported\n",
++                     page_index);
++            return X86EMUL_EXCEPTION;
++        }
++
++        page = get_page_from_gfn(d, gmfn, &t, P2M_ALLOC);
++
++        if ( !page || !get_page_type(page, PGT_writable_page) )
++        {
++            if ( page )
++                put_page(page);
++
++            if ( p2m_is_paging(t) )
++            {
++                p2m_mem_paging_populate(d, _gfn(gmfn));
++                return X86EMUL_RETRY;
++            }
++
++            gdprintk(XENLOG_WARNING,
++                     "Bad GMFN %lx (MFN %#"PRI_mfn") to MSR %08x\n",
++                     gmfn, mfn_x(page ? page_to_mfn(page) : INVALID_MFN), base);
++            return X86EMUL_EXCEPTION;
++        }
++
++        hypercall_page = __map_domain_page(page);
++        init_hypercall_page(d, hypercall_page);
++        unmap_domain_page(hypercall_page);
++
++        put_page_and_type(page);
++        return X86EMUL_OKAY;
++    }
++
++    default:
++        return X86EMUL_EXCEPTION;
++    }
++}
++
+ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+ {
+     const struct vcpu *curr = current;
+     const struct domain *d = v->domain;
+     const struct cpu_policy *cp = d->arch.cpu_policy;
+     const struct vcpu_msrs *msrs = v->arch.msrs;
+@@ -62,13 +136,13 @@ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+     case MSR_TSX_FORCE_ABORT:
+     case MSR_TSX_CTRL:
+     case MSR_MCU_OPT_CTRL:
+     case MSR_RTIT_OUTPUT_BASE ... MSR_RTIT_ADDR_B(7):
+     case MSR_U_CET:
+     case MSR_S_CET:
+-    case MSR_PL0_SSP ... MSR_INTERRUPT_SSP_TABLE:
++    case MSR_PL0_SSP ... MSR_ISST:
+     case MSR_AMD64_LWP_CFG:
+     case MSR_AMD64_LWP_CBADDR:
+     case MSR_PPIN_CTL:
+     case MSR_PPIN:
+     case MSR_AMD_PPIN_CTL:
+     case MSR_AMD_PPIN:
+@@ -92,15 +166,15 @@ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+             *val |= IA32_FEATURE_CONTROL_LMCE_ON;
+         if ( cp->basic.vmx )
+             *val |= IA32_FEATURE_CONTROL_ENABLE_VMXON_OUTSIDE_SMX;
+         break;
+ 
+     case MSR_IA32_PLATFORM_ID:
+-        if ( !(cp->x86_vendor & X86_VENDOR_INTEL) ||
+-             !(boot_cpu_data.x86_vendor & X86_VENDOR_INTEL) )
++        if ( boot_cpu_data.vendor != X86_VENDOR_INTEL )
+             goto gp_fault;
++
+         rdmsrl(MSR_IA32_PLATFORM_ID, *val);
+         break;
+ 
+     case MSR_AMD_PATCHLEVEL:
+         BUILD_BUG_ON(MSR_IA32_UCODE_REV != MSR_AMD_PATCHLEVEL);
+         /*
+@@ -112,16 +186,14 @@ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+          * actually executing a CPUID instruction.
+          *
+          * As a guest can't influence the value of this MSR, the value will be
+          * from Xen's last microcode load, which can be forwarded straight to
+          * the guest.
+          */
+-        if ( !(cp->x86_vendor & (X86_VENDOR_INTEL | X86_VENDOR_AMD)) ||
+-             !(boot_cpu_data.x86_vendor &
+-               (X86_VENDOR_INTEL | X86_VENDOR_AMD)) ||
+-             rdmsr_safe(MSR_AMD_PATCHLEVEL, *val) )
++        if ( !(boot_cpu_data.vendor & (X86_VENDOR_INTEL | X86_VENDOR_AMD)) ||
++             rdmsr_safe(MSR_AMD_PATCHLEVEL, val) )
+             goto gp_fault;
+         break;
+ 
+     case MSR_SPEC_CTRL:
+         if ( !cp->feat.ibrsb && !cp->extd.ibrs )
+             goto gp_fault;
+@@ -163,13 +235,13 @@ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+     case MSR_IA32_PERF_STATUS:
+     case MSR_IA32_PERF_CTL:
+         if ( !(cp->x86_vendor & (X86_VENDOR_INTEL | X86_VENDOR_CENTAUR)) )
+             goto gp_fault;
+ 
+         *val = 0;
+-        if ( likely(!is_cpufreq_controller(d)) || rdmsr_safe(msr, *val) == 0 )
++        if ( likely(!is_cpufreq_controller(d)) || rdmsr_safe(msr, val) == 0 )
+             break;
+         goto gp_fault;
+ 
+     case MSR_IA32_THERM_STATUS:
+         if ( cp->x86_vendor != X86_VENDOR_INTEL )
+             goto gp_fault;
+@@ -229,13 +301,13 @@ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+     case MSR_K8_TSEG_BASE:
+     case MSR_K8_TSEG_MASK:
+         if ( !(cp->x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) )
+             goto gp_fault;
+         if ( !is_hardware_domain(d) )
+             return X86EMUL_UNHANDLEABLE;
+-        if ( rdmsr_safe(msr, *val) )
++        if ( rdmsr_safe(msr, val) )
+             goto gp_fault;
+         if ( msr == MSR_K8_SYSCFG )
+             *val &= (SYSCFG_TOM2_FORCE_WB | SYSCFG_MTRR_TOM2_EN |
+                      SYSCFG_MTRR_VAR_DRAM_EN | SYSCFG_MTRR_FIX_DRAM_EN);
+         break;
+ 
+@@ -245,13 +317,13 @@ int guest_rdmsr(struct vcpu *v, uint32_t msr, uint64_t *val)
+         *val = 0;
+         break;
+ 
+     case MSR_FAM10H_MMIO_CONF_BASE:
+         if ( !is_hardware_domain(d) ||
+              !(cp->x86_vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) ||
+-             rdmsr_safe(msr, *val) )
++             rdmsr_safe(msr, val) )
+             goto gp_fault;
+ 
+         break;
+ 
+     case MSR_VIRT_SPEC_CTRL:
+         if ( !cp->extd.virt_ssbd )
+@@ -366,13 +438,13 @@ int guest_wrmsr(struct vcpu *v, uint32_t msr, uint64_t val)
+     case MSR_TSX_FORCE_ABORT:
+     case MSR_TSX_CTRL:
+     case MSR_MCU_OPT_CTRL:
+     case MSR_RTIT_OUTPUT_BASE ... MSR_RTIT_ADDR_B(7):
+     case MSR_U_CET:
+     case MSR_S_CET:
+-    case MSR_PL0_SSP ... MSR_INTERRUPT_SSP_TABLE:
++    case MSR_PL0_SSP ... MSR_ISST:
+     case MSR_AMD64_LWP_CFG:
+     case MSR_AMD64_LWP_CBADDR:
+     case MSR_PPIN_CTL:
+     case MSR_PPIN:
+     case MSR_AMD_PPIN_CTL:
+     case MSR_AMD_PPIN:
+diff --git a/xen/include/public/arch-x86/cpufeatureset.h b/xen/include/public/arch-x86/cpufeatureset.h
+index d61dccc464..ce4a7982a5 100644
+--- a/xen/include/public/arch-x86/cpufeatureset.h
++++ b/xen/include/public/arch-x86/cpufeatureset.h
+@@ -20,12 +20,13 @@
+  * 2) The special case where the includer provides XEN_CPUFEATURE() in scope.
+  *
+  * In this case, no inclusion guards apply and the caller is responsible for
+  * their XEN_CPUFEATURE() being appropriate in the included context.
+  */
+ 
++/* SAF-8-safe inclusion procedure left to caller */
+ #ifndef XEN_CPUFEATURE
+ 
+ /*
+  * Includer has not provided a custom XEN_CPUFEATURE().  Arrange for normal
+  * header guards, an enum and constants in the XEN_X86_FEATURE_xxx namespace.
+  */
+@@ -117,12 +118,13 @@ XEN_CPUFEATURE(MONITOR,       1*32+ 3) /*   Monitor/Mwait support */
+ XEN_CPUFEATURE(DSCPL,         1*32+ 4) /*   CPL Qualified Debug Store */
+ XEN_CPUFEATURE(VMX,           1*32+ 5) /*h  Virtual Machine Extensions */
+ XEN_CPUFEATURE(SMX,           1*32+ 6) /*   Safer Mode Extensions */
+ XEN_CPUFEATURE(EIST,          1*32+ 7) /*   Enhanced SpeedStep */
+ XEN_CPUFEATURE(TM2,           1*32+ 8) /*   Thermal Monitor 2 */
+ XEN_CPUFEATURE(SSSE3,         1*32+ 9) /*A  Supplemental Streaming SIMD Extensions-3 */
++XEN_CPUFEATURE(SDBG,          1*32+11) /*   IA32_DEBUG_INTERFACE MSR for silicon debugging support */
+ XEN_CPUFEATURE(FMA,           1*32+12) /*A  Fused Multiply Add */
+ XEN_CPUFEATURE(CX16,          1*32+13) /*A  CMPXCHG16B */
+ XEN_CPUFEATURE(XTPR,          1*32+14) /*   Send Task Priority Messages */
+ XEN_CPUFEATURE(PDCM,          1*32+15) /*   Perf/Debug Capability MSR */
+ XEN_CPUFEATURE(PCID,          1*32+17) /*H  Process Context ID */
+ XEN_CPUFEATURE(DCA,           1*32+18) /*   Direct Cache Access */
+@@ -177,12 +179,13 @@ XEN_CPUFEATURE(ADDR_MSK_EXT,  3*32+30) /*A  Address Mask Extentions */
+ 
+ /* Intel-defined CPU features, CPUID level 0x0000000D:1.eax, word 4 */
+ XEN_CPUFEATURE(XSAVEOPT,      4*32+ 0) /*A  XSAVEOPT instruction */
+ XEN_CPUFEATURE(XSAVEC,        4*32+ 1) /*A  XSAVEC/XRSTORC instructions */
+ XEN_CPUFEATURE(XGETBV1,       4*32+ 2) /*A  XGETBV with %ecx=1 */
+ XEN_CPUFEATURE(XSAVES,        4*32+ 3) /*S  XSAVES/XRSTORS instructions */
++XEN_CPUFEATURE(XFD,           4*32+ 4) /*   MSR_XFD{,_ERR} (eXtended Feature Disable) */
+ 
+ /* Intel-defined CPU features, CPUID level 0x00000007:0.ebx, word 5 */
+ XEN_CPUFEATURE(FSGSBASE,      5*32+ 0) /*A  {RD,WR}{FS,GS}BASE instructions */
+ XEN_CPUFEATURE(TSC_ADJUST,    5*32+ 1) /*S  TSC_ADJUST MSR available */
+ XEN_CPUFEATURE(SGX,           5*32+ 2) /*   Software Guard extensions */
+ XEN_CPUFEATURE(BMI1,          5*32+ 3) /*A  1st bit manipulation extensions */
+@@ -204,39 +207,43 @@ XEN_CPUFEATURE(RDSEED,        5*32+18) /*A  RDSEED instruction */
+ XEN_CPUFEATURE(ADX,           5*32+19) /*A  ADCX, ADOX instructions */
+ XEN_CPUFEATURE(SMAP,          5*32+20) /*S  Supervisor Mode Access Prevention */
+ XEN_CPUFEATURE(AVX512_IFMA,   5*32+21) /*A  AVX-512 Integer Fused Multiply Add */
+ XEN_CPUFEATURE(CLFLUSHOPT,    5*32+23) /*A  CLFLUSHOPT instruction */
+ XEN_CPUFEATURE(CLWB,          5*32+24) /*!A CLWB instruction */
+ XEN_CPUFEATURE(PROC_TRACE,    5*32+25) /*   Processor Trace */
+-XEN_CPUFEATURE(AVX512PF,      5*32+26) /*A  AVX-512 Prefetch Instructions */
+-XEN_CPUFEATURE(AVX512ER,      5*32+27) /*A  AVX-512 Exponent & Reciprocal Instrs */
++XEN_CPUFEATURE(AVX512PF,      5*32+26) /*   Xeon Phi AVX-512 Prefetch Instructions */
++XEN_CPUFEATURE(AVX512ER,      5*32+27) /*   Xeon Phi AVX-512 Exponent & Reciprocal Instrs */
+ XEN_CPUFEATURE(AVX512CD,      5*32+28) /*A  AVX-512 Conflict Detection Instrs */
+ XEN_CPUFEATURE(SHA,           5*32+29) /*A  SHA1 & SHA256 instructions */
+ XEN_CPUFEATURE(AVX512BW,      5*32+30) /*A  AVX-512 Byte and Word Instructions */
+ XEN_CPUFEATURE(AVX512VL,      5*32+31) /*A  AVX-512 Vector Length Extensions */
+ 
+ /* Intel-defined CPU features, CPUID level 0x00000007:0.ecx, word 6 */
+ XEN_CPUFEATURE(PREFETCHWT1,   6*32+ 0) /*A  PREFETCHWT1 instruction */
+ XEN_CPUFEATURE(AVX512_VBMI,   6*32+ 1) /*A  AVX-512 Vector Byte Manipulation Instrs */
+ XEN_CPUFEATURE(UMIP,          6*32+ 2) /*S  User Mode Instruction Prevention */
+ XEN_CPUFEATURE(PKU,           6*32+ 3) /*H  Protection Keys for Userspace */
+ XEN_CPUFEATURE(OSPKE,         6*32+ 4) /*!  OS Protection Keys Enable */
++XEN_CPUFEATURE(WAITPKG,       6*32+ 5) /*   UMONITOR/UMWAIT/TPAUSE */
+ XEN_CPUFEATURE(AVX512_VBMI2,  6*32+ 6) /*A  Additional AVX-512 Vector Byte Manipulation Instrs */
+ XEN_CPUFEATURE(CET_SS,        6*32+ 7) /*   CET - Shadow Stacks */
+ XEN_CPUFEATURE(GFNI,          6*32+ 8) /*A  Galois Field Instrs */
+ XEN_CPUFEATURE(VAES,          6*32+ 9) /*A  Vector AES Instrs */
+ XEN_CPUFEATURE(VPCLMULQDQ,    6*32+10) /*A  Vector Carry-less Multiplication Instrs */
+ XEN_CPUFEATURE(AVX512_VNNI,   6*32+11) /*A  Vector Neural Network Instrs */
+ XEN_CPUFEATURE(AVX512_BITALG, 6*32+12) /*A  Support for VPOPCNT[B,W] and VPSHUFBITQMB */
++XEN_CPUFEATURE(TME,           6*32+13) /*   Total Memory Encryption */
+ XEN_CPUFEATURE(AVX512_VPOPCNTDQ, 6*32+14) /*A  POPCNT for vectors of DW/QW */
++XEN_CPUFEATURE(LA57,          6*32+16) /*   5-level paging (57-bit linear address) */
+ XEN_CPUFEATURE(RDPID,         6*32+22) /*A  RDPID instruction */
+ XEN_CPUFEATURE(BLD,           6*32+24) /*   BusLock Detect (#DB trap) support */
+ XEN_CPUFEATURE(CLDEMOTE,      6*32+25) /*A  CLDEMOTE instruction */
+ XEN_CPUFEATURE(MOVDIRI,       6*32+27) /*a  MOVDIRI instruction */
+ XEN_CPUFEATURE(MOVDIR64B,     6*32+28) /*a  MOVDIR64B instruction */
+ XEN_CPUFEATURE(ENQCMD,        6*32+29) /*   ENQCMD{,S} instructions */
++XEN_CPUFEATURE(SGX_LC,        6*32+30) /*   SGX Launch Configuration */
+ XEN_CPUFEATURE(PKS,           6*32+31) /*H  Protection Key for Supervisor */
+ 
+ /* AMD-defined CPU features, CPUID level 0x80000007.edx, word 7 */
+ XEN_CPUFEATURE(HW_PSTATE,     7*32+ 7) /*   Hardware Pstates */
+ XEN_CPUFEATURE(ITSC,          7*32+ 8) /*a  Invariant TSC */
+ XEN_CPUFEATURE(CPB,           7*32+ 9) /*   Core Performance Boost (Turbo) */
+@@ -255,33 +262,38 @@ XEN_CPUFEATURE(IBRS_FAST,     8*32+18) /*S  IBRS preferred over software options
+ XEN_CPUFEATURE(IBRS_SAME_MODE, 8*32+19) /*S  IBRS provides same-mode protection */
+ XEN_CPUFEATURE(NO_LMSL,       8*32+20) /*S| EFER.LMSLE no longer supported. */
+ XEN_CPUFEATURE(AMD_PPIN,      8*32+23) /*   Protected Processor Inventory Number */
+ XEN_CPUFEATURE(AMD_SSBD,      8*32+24) /*S  MSR_SPEC_CTRL.SSBD available */
+ XEN_CPUFEATURE(VIRT_SSBD,     8*32+25) /*!  MSR_VIRT_SPEC_CTRL.SSBD */
+ XEN_CPUFEATURE(SSB_NO,        8*32+26) /*A  Hardware not vulnerable to SSB */
++XEN_CPUFEATURE(CPPC,          8*32+27) /*   Collaborative Processor Performance Control */
+ XEN_CPUFEATURE(PSFD,          8*32+28) /*S  MSR_SPEC_CTRL.PSFD */
+ XEN_CPUFEATURE(BTC_NO,        8*32+29) /*A  Hardware not vulnerable to Branch Type Confusion */
+ XEN_CPUFEATURE(IBPB_RET,      8*32+30) /*A  IBPB clears RSB/RAS too. */
+ 
+ /* Intel-defined CPU features, CPUID level 0x00000007:0.edx, word 9 */
+-XEN_CPUFEATURE(AVX512_4VNNIW, 9*32+ 2) /*A  AVX512 Neural Network Instructions */
+-XEN_CPUFEATURE(AVX512_4FMAPS, 9*32+ 3) /*A  AVX512 Multiply Accumulation Single Precision */
++XEN_CPUFEATURE(SGX_KEYS,      9*32+ 1) /*   SGX Attestation Service */
++XEN_CPUFEATURE(AVX512_4VNNIW, 9*32+ 2) /*   Xeon Phi AVX512 Neural Network Instructions */
++XEN_CPUFEATURE(AVX512_4FMAPS, 9*32+ 3) /*   Xeon Phi AVX512 Multiply Accumulation Single Precision */
+ XEN_CPUFEATURE(FSRM,          9*32+ 4) /*A  Fast Short REP MOVS */
+ XEN_CPUFEATURE(UINTR,         9*32+ 5) /*   User-mode Interrupts */
+ XEN_CPUFEATURE(AVX512_VP2INTERSECT, 9*32+8) /*a  VP2INTERSECT{D,Q} insns */
+ XEN_CPUFEATURE(SRBDS_CTRL,    9*32+ 9) /*   MSR_MCU_OPT_CTRL and RNGDS_MITG_DIS. */
+ XEN_CPUFEATURE(MD_CLEAR,      9*32+10) /*!A| VERW clears microarchitectural buffers */
+ XEN_CPUFEATURE(RTM_ALWAYS_ABORT, 9*32+11) /*! RTM disabled (but XBEGIN wont fault) */
+ XEN_CPUFEATURE(TSX_FORCE_ABORT, 9*32+13) /* MSR_TSX_FORCE_ABORT.RTM_ABORT */
+ XEN_CPUFEATURE(SERIALIZE,     9*32+14) /*A  SERIALIZE insn */
+ XEN_CPUFEATURE(HYBRID,        9*32+15) /*   Heterogeneous platform */
+ XEN_CPUFEATURE(TSXLDTRK,      9*32+16) /*a  TSX load tracking suspend/resume insns */
++XEN_CPUFEATURE(PCONFIG,       9*32+18) /*   PCONFIG instruction */
+ XEN_CPUFEATURE(ARCH_LBR,      9*32+19) /*   Architectural Last Branch Record */
+ XEN_CPUFEATURE(CET_IBT,       9*32+20) /*   CET - Indirect Branch Tracking */
++XEN_CPUFEATURE(AMX_BF16,      9*32+22) /*   AMX BFloat16 instruction */
+ XEN_CPUFEATURE(AVX512_FP16,   9*32+23) /*A  AVX512 FP16 instructions */
+ XEN_CPUFEATURE(AMX_TILE,      9*32+24) /*   AMX Tile architecture */
++XEN_CPUFEATURE(AMX_INT8,      9*32+25) /*   AMX 8-bit integer instructions */
+ XEN_CPUFEATURE(IBRSB,         9*32+26) /*A  IBRS and IBPB support (used by Intel) */
+ XEN_CPUFEATURE(STIBP,         9*32+27) /*A  STIBP */
+ XEN_CPUFEATURE(L1D_FLUSH,     9*32+28) /*S  MSR_FLUSH_CMD and L1D flush. */
+ XEN_CPUFEATURE(ARCH_CAPS,     9*32+29) /*!A IA32_ARCH_CAPABILITIES MSR */
+ XEN_CPUFEATURE(CORE_CAPS,     9*32+30) /*   IA32_CORE_CAPABILITIES MSR */
+ XEN_CPUFEATURE(SSBD,          9*32+31) /*A  MSR_SPEC_CTRL.SSBD available */
+@@ -289,18 +301,27 @@ XEN_CPUFEATURE(SSBD,          9*32+31) /*A  MSR_SPEC_CTRL.SSBD available */
+ /* Intel-defined CPU features, CPUID level 0x00000007:1.eax, word 10 */
+ XEN_CPUFEATURE(SHA512,       10*32+ 0) /*A  SHA512 Instructions */
+ XEN_CPUFEATURE(SM3,          10*32+ 1) /*A  SM3 Instructions */
+ XEN_CPUFEATURE(SM4,          10*32+ 2) /*A  SM4 Instructions */
+ XEN_CPUFEATURE(AVX_VNNI,     10*32+ 4) /*A  AVX-VNNI Instructions */
+ XEN_CPUFEATURE(AVX512_BF16,  10*32+ 5) /*A  AVX512 BFloat16 Instructions */
++XEN_CPUFEATURE(LASS,         10*32+ 6) /*s  Linear Address Space Separation */
++XEN_CPUFEATURE(CMPCCXADD,    10*32+ 7) /*a  CMPccXADD Instructions */
++XEN_CPUFEATURE(ARCH_PERF_MON, 10*32+8) /*   Architectural Perfmon */
+ XEN_CPUFEATURE(FZRM,         10*32+10) /*A  Fast Zero-length REP MOVSB */
+ XEN_CPUFEATURE(FSRS,         10*32+11) /*A  Fast Short REP STOSB */
+ XEN_CPUFEATURE(FSRCS,        10*32+12) /*A  Fast Short REP CMPSB/SCASB */
+-XEN_CPUFEATURE(FRED,         10*32+17) /*   Fast Return and Event Delivery */
++XEN_CPUFEATURE(FRED,         10*32+17) /*   Flexible Return and Event Delivery */
++XEN_CPUFEATURE(LKGS,         10*32+18) /*   Load Kernel GS instruction */
+ XEN_CPUFEATURE(WRMSRNS,      10*32+19) /*S  WRMSR Non-Serialising */
++XEN_CPUFEATURE(NMI_SRC,      10*32+20) /*   NMI-Source Reporting */
++XEN_CPUFEATURE(AMX_FP16,     10*32+21) /*   AMX FP16 instruction */
+ XEN_CPUFEATURE(AVX_IFMA,     10*32+23) /*A  AVX-IFMA Instructions */
++XEN_CPUFEATURE(LAM,          10*32+26) /*   Linear Address Masking */
++XEN_CPUFEATURE(MSRLIST,      10*32+27) /*   {RD,WR}MSRLIST instructions */
++XEN_CPUFEATURE(NO_INVD,      10*32+30) /*   INVD instruction unusable */
+ 
+ /* AMD-defined CPU features, CPUID level 0x80000021.eax, word 11 */
+ XEN_CPUFEATURE(NO_NEST_BP,         11*32+ 0) /*A  No Nested Data Breakpoints */
+ XEN_CPUFEATURE(FS_GS_NS,           11*32+ 1) /*S| FS/GS base MSRs non-serialising */
+ XEN_CPUFEATURE(LFENCE_DISPATCH,    11*32+ 2) /*A  LFENCE always serializing */
+ XEN_CPUFEATURE(VERW_CLEAR,         11*32+ 5) /*!A| VERW clears microarchitectural buffers */
+@@ -309,12 +330,13 @@ XEN_CPUFEATURE(AUTO_IBRS,          11*32+ 8) /*S  Automatic IBRS */
+ XEN_CPUFEATURE(AMD_FSRS,           11*32+10) /*A  Fast Short REP STOSB */
+ XEN_CPUFEATURE(AMD_FSRC,           11*32+11) /*A  Fast Short REP CMPSB */
+ XEN_CPUFEATURE(CPUID_USER_DIS,     11*32+17) /*   CPUID disable for CPL > 0 software */
+ XEN_CPUFEATURE(EPSF,               11*32+18) /*A  Enhanced Predictive Store Forwarding */
+ XEN_CPUFEATURE(FSRSC,              11*32+19) /*A  Fast Short REP SCASB */
+ XEN_CPUFEATURE(AMD_PREFETCHI,      11*32+20) /*A  PREFETCHIT{0,1} Instructions */
++XEN_CPUFEATURE(AVX512_BMM,         11*32+23) /*a  AVX512 Bitmap Manipulation Instructions */
+ XEN_CPUFEATURE(SBPB,               11*32+27) /*A  Selective Branch Predictor Barrier */
+ XEN_CPUFEATURE(IBPB_BRTYPE,        11*32+28) /*A  IBPB flushes Branch Type predictions too */
+ XEN_CPUFEATURE(SRSO_NO,            11*32+29) /*A  Hardware not vulnerable to Speculative Return Stack Overflow */
+ XEN_CPUFEATURE(SRSO_US_NO,         11*32+30) /*A! Hardware not vulnerable to SRSO across the User/Supervisor boundary */
+ XEN_CPUFEATURE(SRSO_MSR_FIX,       11*32+31) /*   MSR_BP_CFG.BP_SPEC_REDUCE available */
+ 
+@@ -325,21 +347,25 @@ XEN_CPUFEATURE(INTEL_PPIN,         12*32+ 0) /*   Protected Processor Inventory
+ XEN_CPUFEATURE(INTEL_PSFD,         13*32+ 0) /*A  MSR_SPEC_CTRL.PSFD */
+ XEN_CPUFEATURE(IPRED_CTRL,         13*32+ 1) /*S  MSR_SPEC_CTRL.IPRED_DIS_* */
+ XEN_CPUFEATURE(RRSBA_CTRL,         13*32+ 2) /*S  MSR_SPEC_CTRL.RRSBA_DIS_* */
+ XEN_CPUFEATURE(DDP_CTRL,           13*32+ 3) /*   MSR_SPEC_CTRL.DDP_DIS_U */
+ XEN_CPUFEATURE(BHI_CTRL,           13*32+ 4) /*S  MSR_SPEC_CTRL.BHI_DIS_S */
+ XEN_CPUFEATURE(MCDT_NO,            13*32+ 5) /*A  MCDT_NO */
++XEN_CPUFEATURE(UC_LOCK_DIS,        13*32+ 6) /*   UC-lock disable */
+ 
+ /* Intel-defined CPU features, CPUID level 0x00000007:1.ecx, word 14 */
+ 
+ /* Intel-defined CPU features, CPUID level 0x00000007:1.edx, word 15 */
+ XEN_CPUFEATURE(AVX_VNNI_INT8,      15*32+ 4) /*A  AVX-VNNI-INT8 Instructions */
+ XEN_CPUFEATURE(AVX_NE_CONVERT,     15*32+ 5) /*A  AVX-NE-CONVERT Instructions */
++XEN_CPUFEATURE(AMX_COMPLEX,        15*32+ 8) /*   AMX Complex Instructions */
+ XEN_CPUFEATURE(AVX_VNNI_INT16,     15*32+10) /*A  AVX-VNNI-INT16 Instructions */
+ XEN_CPUFEATURE(PREFETCHI,          15*32+14) /*A  PREFETCHIT{0,1} Instructions */
++XEN_CPUFEATURE(UIRET_UIF,          15*32+17) /*   UIRET updates UIF */
+ XEN_CPUFEATURE(CET_SSS,            15*32+18) /*   CET Supervisor Shadow Stacks safe to use */
++XEN_CPUFEATURE(SLSM,               15*32+24) /*   Static Lockstep Mode */
+ 
+ /* Intel-defined CPU features, MSR_ARCH_CAPS 0x10a.eax, word 16 */
+ XEN_CPUFEATURE(RDCL_NO,            16*32+ 0) /*A  No Rogue Data Cache Load (Meltdown) */
+ XEN_CPUFEATURE(EIBRS,              16*32+ 1) /*A  Enhanced IBRS */
+ XEN_CPUFEATURE(RSBA,               16*32+ 2) /*!  RSB Alternative (Retpoline not safe) */
+ XEN_CPUFEATURE(SKIP_L1DFL,         16*32+ 3) /*   Don't need to flush L1D on VMEntry */
+@@ -352,23 +378,26 @@ XEN_CPUFEATURE(MCU_CTRL,           16*32+ 9) /*   MSR_MCU_CTRL */
+ XEN_CPUFEATURE(MISC_PKG_CTRL,      16*32+10) /*   MSR_MISC_PKG_CTRL */
+ XEN_CPUFEATURE(ENERGY_FILTERING,   16*32+11) /*   MSR_MISC_PKG_CTRL.ENERGY_FILTERING */
+ XEN_CPUFEATURE(DOITM,              16*32+12) /*   Data Operand Invariant Timing Mode */
+ XEN_CPUFEATURE(SBDR_SSDP_NO,       16*32+13) /*A  No Shared Buffer Data Read or Sideband Stale Data Propagation */
+ XEN_CPUFEATURE(FBSDP_NO,           16*32+14) /*A  No Fill Buffer Stale Data Propagation */
+ XEN_CPUFEATURE(PSDP_NO,            16*32+15) /*A  No Primary Stale Data Propagation */
++XEN_CPUFEATURE(MCU_EXT,            16*32+16) /*   MCU_STATUS/ENUM MSRs */
+ XEN_CPUFEATURE(FB_CLEAR,           16*32+17) /*!A| Fill Buffers cleared by VERW */
+ XEN_CPUFEATURE(FB_CLEAR_CTRL,      16*32+18) /*   MSR_OPT_CPU_CTRL.FB_CLEAR_DIS */
+ XEN_CPUFEATURE(RRSBA,              16*32+19) /*!  Restricted RSB Alternative */
+ XEN_CPUFEATURE(BHI_NO,             16*32+20) /*A  No Branch History Injection  */
+ XEN_CPUFEATURE(XAPIC_STATUS,       16*32+21) /*   MSR_XAPIC_DISABLE_STATUS */
+ XEN_CPUFEATURE(OVRCLK_STATUS,      16*32+23) /*   MSR_OVERCLOCKING_STATUS */
+ XEN_CPUFEATURE(PBRSB_NO,           16*32+24) /*A  No Post-Barrier RSB predictions */
+ XEN_CPUFEATURE(GDS_CTRL,           16*32+25) /*   MCU_OPT_CTRL.GDS_MIT_{DIS,LOCK} */
+ XEN_CPUFEATURE(GDS_NO,             16*32+26) /*A  No Gather Data Sampling */
+ XEN_CPUFEATURE(RFDS_NO,            16*32+27) /*A  No Register File Data Sampling */
+ XEN_CPUFEATURE(RFDS_CLEAR,         16*32+28) /*!A| Register File(s) cleared by VERW */
++XEN_CPUFEATURE(IGN_UMONITOR,       16*32+29) /*   MCU_OPT_CTRL.IGN_UMONITOR */
++XEN_CPUFEATURE(MON_UMON_MITG,      16*32+30) /*   MCU_OPT_CTRL.MON_UMON_MITG */
+ 
+ /* Intel-defined CPU features, MSR_ARCH_CAPS 0x10a.edx, word 17 (express in terms of word 16) */
+ XEN_CPUFEATURE(PB_OPT_CTRL,        16*32+32) /*   MSR_PB_OPT_CTRL.IBPB_ALT */
+ XEN_CPUFEATURE(ITS_NO,             16*32+62) /*!A No Indirect Target Selection */
+ 
+ /* AMD-defined CPU features, CPUID level 0x80000021.ecx, word 18 */

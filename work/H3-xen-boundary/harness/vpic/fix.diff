@@ -1,0 +1,41 @@
+diff --git a/xen/arch/x86/hvm/vpic.c b/xen/arch/x86/hvm/vpic.c
+index 7c3b5c7..afb5ee8 100644
+--- a/xen/arch/x86/hvm/vpic.c
++++ b/xen/arch/x86/hvm/vpic.c
+@@ -338,16 +338,31 @@ static void vpic_ioport_write(
+ 
+ static uint32_t vpic_ioport_read(struct hvm_hw_vpic *vpic, uint32_t addr)
+ {
++    uint32_t val;
++
++    vpic_lock(vpic);
++
+     if ( vpic->poll )
+     {
++        /*
++         * "poll" shares its storage unit with other bitfields which are
++         * updated under the lock.  Clearing it without holding the lock can
++         * undo a concurrent update of e.g. special_mask_mode, leaving
++         * int_output inconsistent with what vpic_intack() then calculates.
++         */
+         vpic->poll = 0;
++        vpic_unlock(vpic);
+         return vpic_intack(vpic);
+     }
+ 
+     if ( (addr & 1) == 0 )
+-        return (vpic->readsel_isr ? vpic->isr : vpic->irr);
++        val = vpic->readsel_isr ? vpic->isr : vpic->irr;
++    else
++        val = vpic->imr;
++
++    vpic_unlock(vpic);
+ 
+-    return vpic->imr;
++    return val;
+ }
+ 
+ static int cf_check vpic_intercept_pic_io(
+-- 
+2.43.0
+

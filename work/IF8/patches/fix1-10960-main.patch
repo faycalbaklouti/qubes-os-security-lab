@@ -1,0 +1,212 @@
+From 7e98c7c5ebd38a3e2b34a310fe34f06b65d4ceeb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:31:29 +0000
+Subject: [PATCH] qvm-start-daemon: check flock on pacat pidfile instead of
+ file existence
+
+pacat-simple-vchan holds an advisory LOCK_EX flock on
+/var/run/qubes/pacat.<xid> for its lifetime, but does not unlink the
+pidfile when terminated by a signal (for example, during
+systemctl restart lightdm.service). When qvm-start-daemon starts again,
+start_audio() only checks os.path.exists() on the stale pidfile, skips
+restarting pacat-simple-vchan, and leaves running qubes without audio
+until they are restarted.
+
+Probe the advisory lock on the pidfile before skipping start_audio() or
+sending SIGTERM in cleanup_pacat_process().
+
+Fixes QubesOS/qubes-issues#10960
+---
+ qubesadmin/tests/tools/qvm_start_daemon.py | 90 ++++++++++++++++++++++
+ qubesadmin/tools/qvm_start_daemon.py       | 49 +++++++++---
+ 2 files changed, 129 insertions(+), 10 deletions(-)
+
+diff --git a/qubesadmin/tests/tools/qvm_start_daemon.py b/qubesadmin/tests/tools/qvm_start_daemon.py
+index 4f5cba1..065f1fa 100644
+--- a/qubesadmin/tests/tools/qvm_start_daemon.py
++++ b/qubesadmin/tests/tools/qvm_start_daemon.py
+@@ -27,6 +27,7 @@ import tempfile
+ import unittest.mock
+ import re
+ import asyncio
++import fcntl
+ 
+ import qubesadmin.tests
+ import qubesadmin.tools.qvm_start_daemon
+@@ -1269,3 +1270,92 @@ global: {
+             ],
+         )
+         self.assertEqual(mock_start_gui_for_stubdomain.mock_calls, [])
++
++    def test_090_start_audio_stale_pidfile(self):
++        self.app.expected_calls[("dom0", "admin.vm.List", None, None)] = (
++            b"0\x00test-vm class=AppVM state=Running\n"
++        )
++        vm = self.app.domains["test-vm"]
++        self.app.expected_calls[
++            ("test-vm", "admin.vm.property.Get", "is_preload", None)
++        ] = b"2\x00QubesNoSuchPropertyError\x00\x00No such property\x00"
++        self.app.expected_calls[
++            ("test-vm", "admin.vm.property.Get", "audiovm", None)
++        ] = f"0\x00default=True type=vm {self.app.local_name}".encode()
++        self.app.expected_calls[
++            ("test-vm", "admin.vm.feature.CheckWithTemplate", "audio", None)
++        ] = b"0\x001"
++        self.app.expected_calls[
++            (
++                "test-vm",
++                "admin.vm.feature.CheckWithTemplate",
++                "audio-model",
++                None,
++            )
++        ] = b"2\x00QubesFeatureNotFoundError\x00\x00Feature not set\x00"
++        self.app.expected_calls[
++            ("test-vm", "admin.vm.property.Get", "xid", None)
++        ] = b"0\x00default=True type=int 42"
++
++        with tempfile.TemporaryDirectory() as tmpdir:
++            pidfile = os.path.join(tmpdir, "pacat.42")
++            with open(pidfile, "w", encoding="ascii") as fh:
++                fh.write("99999\n")
++
++            with (
++                unittest.mock.patch.object(
++                    self.launcher, "pacat_pidfile", return_value=pidfile
++                ),
++                unittest.mock.patch.object(
++                    self.launcher,
++                    "start_audio_for_vm",
++                    new_callable=unittest.mock.AsyncMock,
++                ) as mock_start,
++            ):
++                # Unlocked stale pidfile (e.g. after lightdm restart) restarts audio
++                asyncio.run(self.launcher.start_audio(vm))
++                mock_start.assert_awaited_once_with(vm)
++
++                # Locked pidfile (live pacat-simple-vchan) skips
++                mock_start.reset_mock()
++                with open(pidfile, "r+", encoding="ascii") as lock_fh:
++                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
++                    try:
++                        asyncio.run(self.launcher.start_audio(vm))
++                    finally:
++                        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
++                mock_start.assert_not_awaited()
++
++                # Missing pidfile starts audio
++                os.unlink(pidfile)
++                asyncio.run(self.launcher.start_audio(vm))
++                mock_start.assert_awaited_once_with(vm)
++
++    def test_091_cleanup_pacat_process_lock(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            pidfile = os.path.join(tmpdir, "pacat.43")
++            with open(pidfile, "w", encoding="ascii") as fh:
++                fh.write("12345\n")
++
++            with (
++                unittest.mock.patch.object(
++                    self.launcher, "pacat_pidfile", return_value=pidfile
++                ),
++                unittest.mock.patch("os.kill") as mock_kill,
++            ):
++                # Unlocked stale pidfile: unlink without signaling recycled PID
++                self.launcher.cleanup_pacat_process(43)
++                mock_kill.assert_not_called()
++                self.assertFalse(os.path.exists(pidfile))
++
++                # Locked live pidfile: send SIGTERM and unlink
++                with open(pidfile, "w+", encoding="ascii") as lock_fh:
++                    lock_fh.write("12345\n")
++                    lock_fh.flush()
++                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
++                    try:
++                        self.launcher.cleanup_pacat_process(43)
++                    finally:
++                        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
++                mock_kill.assert_called_once_with(12345, signal.SIGTERM)
++                self.assertFalse(os.path.exists(pidfile))
+diff --git a/qubesadmin/tools/qvm_start_daemon.py b/qubesadmin/tools/qvm_start_daemon.py
+index d2cf828..830e9f8 100644
+--- a/qubesadmin/tools/qvm_start_daemon.py
++++ b/qubesadmin/tools/qvm_start_daemon.py
+@@ -708,6 +708,26 @@ class DAEMONLauncher:
+         """Helper function to construct an AUDIO pidfile path"""
+         return "/var/run/qubes/pacat.{}".format(xid)
+ 
++    def is_pacat_running(self, xid):
++        """Check whether pacat-simple-vchan holds the lock on its pidfile."""
++        pidfile = self.pacat_pidfile(xid)
++        try:
++            fd = os.open(pidfile, os.O_RDONLY | os.O_CLOEXEC)
++        except FileNotFoundError:
++            return False
++        except OSError as e:
++            log.warning("Failed to open pacat pidfile %s: %s", pidfile, e)
++            return True
++        try:
++            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
++        except BlockingIOError:
++            return True
++        else:
++            fcntl.flock(fd, fcntl.LOCK_UN)
++            return False
++        finally:
++            os.close(fd)
++
+     @staticmethod
+     def pacat_domid(vm):
+         """Determine target domid for an AUDIO daemon"""
+@@ -871,7 +891,7 @@ class DAEMONLauncher:
+             return
+ 
+         xid = self.pacat_domid(vm)
+-        if not os.path.exists(self.pacat_pidfile(xid)):
++        if not self.is_pacat_running(xid):
+             await self.start_audio_for_vm(vm)
+         else:
+             vm.log.info("AUDIO process exists. Skipping.")
+@@ -1063,22 +1083,31 @@ class DAEMONLauncher:
+         Removes the auto-generated configuration file, if any.
+         """
+         config_file = self.pacat_pidfile(xid)
+-        if not os.path.exists(config_file):
+-            return
+         try:
+             with open(config_file, encoding="ascii") as fd:
+-                pid = int(fd.readline())
+-                os.kill(pid, signal.SIGTERM)
+-                log.info(
+-                    "Sent SIGTERM signal to pacat-simple-vchan process %d", pid
+-                )
+-        except OSError:
++                try:
++                    fcntl.flock(fd.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
++                except BlockingIOError:
++                    pid = int(fd.readline())
++                    os.kill(pid, signal.SIGTERM)
++                    log.info(
++                        "Sent SIGTERM signal to pacat-simple-vchan process %d",
++                        pid,
++                    )
++                else:
++                    fcntl.flock(fd.fileno(), fcntl.LOCK_UN)
++        except FileNotFoundError:
++            return
++        except (OSError, ValueError):
+             log.error(
+                 "Failed to send SIGTERM signal for the"
+                 " pacat-simple-vchan with xid of %s",
+                 xid,
+             )
+-        os.unlink(config_file)
++        try:
++            os.unlink(config_file)
++        except FileNotFoundError:
++            pass
+ 
+     def register_events(self, events):
+         """Register domain startup events in app.events dispatcher"""
+-- 
+2.43.0
+

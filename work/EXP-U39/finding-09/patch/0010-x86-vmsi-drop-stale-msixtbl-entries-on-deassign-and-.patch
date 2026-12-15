@@ -1,0 +1,86 @@
+From c679a970d8b0f8ef449ee773803c620ba3c26913 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:37:01 +0000
+Subject: [PATCH 10/10] x86/vmsi: drop stale msixtbl entries on deassign and
+ verify pdev owner (C10)
+
+---
+ xen/arch/x86/hvm/vmsi.c       | 22 ++++++++++++++++++++--
+ xen/drivers/passthrough/pci.c |  2 ++
+ xen/include/xen/pci.h         |  6 ++++++
+ 3 files changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+index 60fab26..8f5a898 100644
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -190,9 +190,10 @@ static struct msixtbl_entry *msixtbl_find_entry(
+     struct msixtbl_entry *entry;
+     struct domain *d = v->domain;
+ 
+-    list_for_each_entry( entry, &d->arch.hvm.msixtbl_list, list )
++    list_for_each_entry_rcu( entry, &d->arch.hvm.msixtbl_list, list )
+         if ( PFN_DOWN(addr) >= PFN_DOWN(entry->gtable) &&
+-             PFN_DOWN(addr) <= PFN_DOWN(entry->gtable + entry->table_len - 1) )
++             PFN_DOWN(addr) <= PFN_DOWN(entry->gtable + entry->table_len - 1) &&
++             entry->pdev && ACCESS_ONCE(entry->pdev->domain) == d )
+             return entry;
+ 
+     return NULL;
+@@ -800,6 +801,23 @@ void msixtbl_pt_cleanup(struct domain *d)
+     write_unlock(&d->event_lock);
+ }
+ 
++void msixtbl_pt_cleanup_pdev(struct domain *d, const struct pci_dev *pdev)
++{
++    struct msixtbl_entry *entry, *temp;
++
++    if ( !msixtbl_initialised(d) )
++        return;
++
++    write_lock(&d->event_lock);
++
++    list_for_each_entry_safe( entry, temp,
++                              &d->arch.hvm.msixtbl_list, list )
++        if ( entry->pdev == pdev )
++            del_msixtbl_entry(entry);
++
++    write_unlock(&d->event_lock);
++}
++
+ void msix_write_completion(struct vcpu *v)
+ {
+     unsigned long ctrl_address = v->arch.hvm.hvm_io.msix_unmask_address;
+diff --git a/xen/drivers/passthrough/pci.c b/xen/drivers/passthrough/pci.c
+index 6914064..33d0ac5 100644
+--- a/xen/drivers/passthrough/pci.c
++++ b/xen/drivers/passthrough/pci.c
+@@ -940,6 +940,8 @@ static int deassign_device(struct domain *d, uint16_t seg, uint8_t bus,
+             goto out;
+     }
+ 
++    msixtbl_pt_cleanup_pdev(d, pdev);
++
+     write_lock(&d->pci_lock);
+     vpci_deassign_device(pdev);
+     write_unlock(&d->pci_lock);
+diff --git a/xen/include/xen/pci.h b/xen/include/xen/pci.h
+index 06f98c7..5871858 100644
+--- a/xen/include/xen/pci.h
++++ b/xen/include/xen/pci.h
+@@ -276,6 +276,12 @@ struct pirq;
+ int msixtbl_pt_register(struct domain *d, struct pirq *pirq, uint64_t gtable);
+ void msixtbl_pt_unregister(struct domain *d, struct pirq *pirq);
+ void msixtbl_pt_cleanup(struct domain *d);
++#ifdef CONFIG_HVM
++void msixtbl_pt_cleanup_pdev(struct domain *d, const struct pci_dev *pdev);
++#else
++static inline void msixtbl_pt_cleanup_pdev(struct domain *d,
++                                           const struct pci_dev *pdev) {}
++#endif
+ 
+ #ifdef CONFIG_HVM
+ int arch_pci_clean_pirqs(struct domain *d);
+-- 
+2.43.0
+

@@ -1,0 +1,13 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- The round-8 wording "dom0 had a hand-written test policy with rules from both Qubes Air policies" is accurate now, and it matches the proof index ("one hand-written file with rules from both policies") and `traces/test-policy.runs-1-and-3.txt`. Nothing else in the text depends on the old wording. | No change.
+- Paragraph 3 says "The test agent ran inside `relay`, with Exec enabled for `/usr/bin/id` and FileCopy for one test directory." The proof index lists two agents, one per RemoteVM, on ports 8443 and 8444, and the run-1 fold shows the second one (`endpoint=127.0.0.1:8444`). A maintainer who reads the fold will see an agent that the text says isn't there. | Replace it with: "Two test agents, one per RemoteVM, ran inside `relay`, each with Exec enabled for `/usr/bin/id` and FileCopy for one test directory."
+- In paragraph 4, "There the policy defaults Exec to `ask`" has an unclear referent (W7). "There" points back to "through the RemoteVM" in the sentence before it. | Replace it with: "For calls to a RemoteVM, the policy defaults Exec to `ask` [because it runs a command on the remote](...)."
+- In the last paragraph, "Deleting the allow rules on lines 160-162 closes the bypass, and the deny on line 165 stays." has a heavy subject (S2) and joins two propositions in one sentence. | Replace it with: "The fix is to delete the allow rules on lines 160-162. The deny on line 165 stays."
+- The run-2 test policy changes more than the proposed fix. It also turns the `@adminvm` GrpcProxy allow into a deny and drops the SSHProxy allow. The visible text only claims "without the direct allow rules", which holds. The parser run on the rendered policy covers the exact deletion of lines 160-162, so the claim is supported. The judge should still keep the proof page sentence that names the parser run as the evidence for the exact deletion. | No change to the issue text.
+- The issue has 634 visible words. The qubes-salt-config repository has no issue history, so there is no length norm for it (ISSUES.md s. 2: length doesn't buy fixes). Earlier rounds kept the cause paragraph and the three folds for the owner of a repository who has to verify a security claim on their own. That is the side the owner would choose. | No change. Length is information only.
+
+CHOICE: n/a. This round makes a one-sentence accuracy correction and offers no options. The earlier choices stay as they are: a public issue in the repository that has the bug, issue first with a PR offered as a question, and plain paragraphs without headings.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,1 @@
+tail -n 40 /var/log/xen/console/guest-e2e-u27-f44.log | cut -c1-200; echo; tail -n 5 /var/log/qubes/qrexec.e2e-u27-f44.log 2>&1; journalctl -u qubesd --since '-15 min' --no-pager 2>/dev/null | tail -n 15 | cut -c1-220

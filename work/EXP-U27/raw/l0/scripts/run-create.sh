@@ -1,0 +1,1 @@
+L=/root/completion-20261212/EXP-U27; grep -E '^(qubes-core-agent|nftables|NetworkManager)' $L/tpl-update.log | tail -5; timeout 900 bash $L/tools/create.sh; tail -n 30 $L/create.log | grep -v '^+ qvm-prefs' | cut -c1-200

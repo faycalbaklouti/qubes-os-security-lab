@@ -1,0 +1,53 @@
+{
+  "lane": "EXP-U26",
+  "date": "2026-12-13",
+  "scope": "Xen 4.19.6-7 (Qubes R4.3) PV-only hypercall paths reachable from a device-model stubdomain, xenoprof, vMCE, compat/multicall/dispatch",
+  "tree": "xen RELEASE-4.19.6 54ee7c511a + QubesOS/qubes-vmm-xen release4.3 9a0e6ec (80 patches); compared with stable-4.19 43da705865 and staging fd1959f8f6",
+  "security_findings": [],
+  "findings": [
+    {
+      "id": "EXP-U26-01",
+      "title": "Qubes R4.3 Xen is built with xenoprof, which every PV domain and (on Intel hosts where oprofile initialises) HVM/PVH guests can still reach; build with CONFIG_XENOPROF=n",
+      "component": "QubesOS/qubes-vmm-xen config (xen/common/xenoprof.c, xen/arch/x86/oprofile/, xen/arch/x86/hvm/vmx/vmx.c passive-domain hook)",
+      "version": "xen-hypervisor-4.19.6-7.fc41 (qubes-vmm-xen release4.3 9a0e6ec, config line 82 CONFIG_XENOPROF=y)",
+      "attacker": "any PV domain, including a compromised device-model stubdomain; any HVM or PVH qube on an Intel host where Xen's oprofile initialises",
+      "victim": "the hypervisor's own state only (xenheap buffer, global PMU ownership flag, per-vCPU passive MSR save area)",
+      "config": "default Qubes R4.3 build; vPMU off by default",
+      "boundary": "none crossed: no confidentiality, integrity or availability effect on another qube demonstrated",
+      "severity": "low (hardening, non-security)",
+      "kind": "bug",
+      "evidence_tier": "live: shipped binary in a nested Qubes OS 4.3.2 lab (KSM on at L0) and on bare-metal perf3bm (KSM off); patched build (CONFIG_XENOPROF=n) live in the nested lab",
+      "reproduced": true,
+      "poc_path": "finding-01/poc/",
+      "patch_path": "finding-01/patch/0001-config-disable-xenoprof.patch",
+      "upstream_repo": "QubesOS/qubes-vmm-xen",
+      "upstream": "tracker-only (code analysis, no user report)",
+      "duplicate_check": "advisory 02-outside-threat-model-worth-fixing/45 patch 0003 and review verify-carbon-p1 already recommend CONFIG_XENOPROF=n for the unthrottled printk in xenoprof_reset_buf; this item adds two further reasons (PV buffer/PMU-ownership surface; HVM/PVH-reachable passive MSR hook) and a live test of the config change. Upstream removed xenoprof in staging 69e8aaf9cc; Qubes main (4.22) has no xenoprof. No qubes-issues report found for xenoprof.",
+      "notes": "See finding-01/report.md. Planned public text: none (tracker-only per the qubes-devel steer)."
+    }
+  ],
+  "checked_not_findings": [
+    {
+      "id": "EXP-U26-N1",
+      "title": "pv_map_ldt_shadow_page copies guest PTE software bits (incl. _PAGE_AVAIL0) into Xen's LDT window; destroy_perdomain_mapping frees PRESENT|AVAIL0 pages there",
+      "verdict": "benign in 4.19.6-7: the window is always emptied by pv_destroy_ldt in domain_relinquish_resources before any teardown that interprets _PAGE_AVAIL0; upstream hardening staging 1cc1f4d7a0 (not in stable-4.19 or Qubes 4.19.6-7)",
+      "evidence_tier": "source review",
+      "where": "notes/02-pv-mmu-physdev.md, section 'The LDT window and _PAGE_AVAIL0'"
+    },
+    {
+      "id": "EXP-U26-N2",
+      "title": "get_pg_owner hands DOMID_XEN/DOMID_IO to unprivileged callers",
+      "verdict": "safe: every PV MMU caller applies XSM_TARGET (dom_xen refused); dom_io needs iomem permission for MMIO and is refused for RAM",
+      "evidence_tier": "source review",
+      "where": "notes/02-pv-mmu-physdev.md"
+    },
+    {
+      "id": "EXP-U26-N3",
+      "title": "Source misreading corrected by the live probe: a stubdomain cannot use its HVM/PVH target as mmu_update page-table owner",
+      "verdict": "-EOPNOTSUPP from paging_mode_refcounts() for HAP owners (mm.c:4090-4092); live rc=-95",
+      "evidence_tier": "live (nested lab)",
+      "where": "lab/13-pvprobe-final/run.log"
+    }
+  ],
+  "known_not_repeated": ["XSA-516", "XSA-548", "XSA-550", "XSA-551", "advisory 45 patch 0003", "TCB C-01", "TCB C-02", "XK-e2e2 vCPU time-area use-after-free"]
+}

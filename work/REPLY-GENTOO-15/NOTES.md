@@ -1,0 +1,2 @@
+skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication (qubes-code-quality not needed: no code is written; no repo guide exists for qubes-builder-gentoo) 2026-12-14T16:57:49Z
+skills loaded: qubes-description-quality, qubes-submission-council, clear-human-communication (resumed session; qubes-code-quality not needed: no code is written, and it has no guide for qubes-builder-gentoo) 2026-12-14T19:08:35Z

@@ -1,0 +1,23 @@
+FROM registry.fedoraproject.org/fedora:41
+RUN dnf install -y --setopt=install_weak_deps=False \
+    python3-gobject python3-pytest python3-pytest-asyncio python3-coverage python3-pip \
+    python3-pytest-qt xorg-x11-server-Xvfb xorg-x11-xauth python3-PyQt6-devel python3-pyqt6 \
+    git make qt6-linguist qt6-qtbase-devel python3-devel python3-setuptools rpm-build \
+    python3-pyxdg python3-inotify python3-pillow python3-numpy python3-lxml python3-jinja2 \
+    python3-pyyaml python3-docutils python3-black findutils which diffutils patch \
+    desktop-file-utils gettext gtk3 gtksourceview4 python3-gbulb python3-systemd \
+    libappindicator-gtk3 libnotify dbus-daemon adwaita-icon-theme python3-pytest-mock \
+    python3-pylint && dnf clean all
+RUN pip3 install --quiet qasync
+RUN git clone -q https://github.com/QubesOS/qubes-core-admin-client /root/cac-main && \
+    git -C /root/cac-main log -1 --format='core-admin-client main %H %cd' > /root/deps.txt && \
+    git clone -q -b release4.3 https://github.com/QubesOS/qubes-core-admin-client /root/cac-r43 && \
+    git -C /root/cac-r43 log -1 --format='core-admin-client release4.3 %H %cd' >> /root/deps.txt
+RUN git clone -q https://github.com/QubesOS/qubes-linux-utils /root/linux-utils && \
+    cd /root/linux-utils && git log -1 --format='linux-utils %H %cd' >> /root/deps.txt && \
+    cd imgconverter && python3 setup.py -q install
+RUN git clone -q https://github.com/QubesOS/qubes-core-qrexec /root/qrexec && \
+    git -C /root/qrexec log -1 --format='core-qrexec %H %cd' >> /root/deps.txt
+RUN pip3 install --quiet ansible-runner && \
+    for d in /root/cac-main /root/cac-r43; do (cd $d && (python3 setup.py -q egg_info 2>/dev/null || python3 -m pip install --quiet --no-deps --no-build-isolation -e . 2>/dev/null); ls -d $d/*.egg-info 2>/dev/null || echo "no egg-info in $d"); done
+RUN V=$(cat /root/cac-main/version) && mkdir -p /root/cac-main/qubesadmin-$V.dist-info && printf 'Metadata-Version: 2.1\nName: qubesadmin\nVersion: %s\n' $V > /root/cac-main/qubesadmin-$V.dist-info/METADATA && PYTHONPATH=/root/cac-main python3 -c "import importlib.metadata as m; print('qubesadmin metadata', m.version('qubesadmin'))"

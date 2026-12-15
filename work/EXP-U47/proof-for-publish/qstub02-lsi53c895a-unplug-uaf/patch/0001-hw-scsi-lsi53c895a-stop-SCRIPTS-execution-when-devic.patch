@@ -1,0 +1,159 @@
+From 1a040d58aac6b9a58c03933c4f67e939434e7a9a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:04:33 +0000
+Subject: [PATCH] hw/scsi/lsi53c895a: stop SCRIPTS execution when device
+ unrealizes
+
+Commit 4862d2c95104 ("lsi53c895a: keep a reference to the device while
+SCRIPTS execute") keeps LSIState alive across lsi_execute_script(), but a
+synchronous PCI unplug triggered from SCRIPTS I/O (such as ACPI PCI hotplug
+or xen-platform disk unplug) still unrealizes the device before
+lsi_execute_script() returns.
+
+During unrealize, lsi_scsi_exit() destroys pci_io_as and frees
+scripts_timer without clearing LSI_ISTAT1_SRUN or NULLing scripts_timer,
+and do_pci_unregister_device() frees pci_dev->config and destroys
+bus_master_as. When control returns to lsi_memcpy() or
+lsi_execute_script(), SCRIPTS execution continues on the unrealized
+device, reaching freed pci_dev->config via lsi_set_irq() or freed
+scripts_timer via lsi_scripts_timer_start().
+
+Stop SCRIPTS and clear scripts_timer in lsi_scsi_exit(), guard timer
+helpers against a NULL scripts_timer, and stop active SCRIPTS loops and
+IRQ updates once qdev_is_realized() becomes false.
+
+Fixes: 4862d2c95104 ("lsi53c895a: keep a reference to the device while SCRIPTS execute")
+Cc: qemu-stable@nongnu.org
+---
+ hw/scsi/lsi53c895a.c | 40 +++++++++++++++++++++++++++++++++-------
+ 1 file changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/hw/scsi/lsi53c895a.c b/hw/scsi/lsi53c895a.c
+index 2a7c6e9c8d..be3c673c65 100644
+--- a/hw/scsi/lsi53c895a.c
++++ b/hw/scsi/lsi53c895a.c
+@@ -341,7 +341,9 @@ static void lsi_soft_reset(LSIState *s)
+     s->sbr = 0;
+     assert(QTAILQ_EMPTY(&s->queue));
+     assert(!s->current);
+-    timer_del(s->scripts_timer);
++    if (s->scripts_timer) {
++        timer_del(s->scripts_timer);
++    }
+ }
+ 
+ static int lsi_dma_40bit(LSIState *s)
+@@ -409,6 +411,10 @@ static void lsi_set_irq(LSIState *s, int level)
+ {
+     PCIDevice *d = PCI_DEVICE(s);
+ 
++    if (!qdev_is_realized(DEVICE(s))) {
++        return;
++    }
++
+     if (s->ext_irq) {
+         qemu_set_irq(s->ext_irq, level);
+     } else {
+@@ -1056,9 +1062,12 @@ static void lsi_memcpy(LSIState *s, uint32_t dest, uint32_t src, int count)
+     QEMU_UNINITIALIZED uint8_t buf[LSI_BUF_SIZE];
+ 
+     trace_lsi_memcpy(dest, src, count);
+-    while (count) {
++    while (count && qdev_is_realized(DEVICE(s))) {
+         n = (count > LSI_BUF_SIZE) ? LSI_BUF_SIZE : count;
+         lsi_mem_read(s, src, buf, n);
++        if (!qdev_is_realized(DEVICE(s))) {
++            break;
++        }
+         lsi_mem_write(s, dest, buf, n);
+         src += n;
+         dest += n;
+@@ -1086,6 +1095,9 @@ static void lsi_wait_reselect(LSIState *s)
+ 
+ static void lsi_scripts_timer_start(LSIState *s)
+ {
++    if (!s->scripts_timer) {
++        return;
++    }
+     trace_lsi_scripts_timer_start();
+     timer_mod(s->scripts_timer, qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + 500);
+ }
+@@ -1099,8 +1111,14 @@ static void lsi_execute_script(LSIState *s)
+     int insn_processed = 0;
+     static int reentrancy_level;
+ 
++    if (!qdev_is_realized(DEVICE(s))) {
++        return;
++    }
++
+     if (s->waiting == LSI_WAIT_SCRIPTS) {
+-        timer_del(s->scripts_timer);
++        if (s->scripts_timer) {
++            timer_del(s->scripts_timer);
++        }
+         s->waiting = LSI_NOWAIT;
+     }
+ 
+@@ -1109,6 +1127,9 @@ static void lsi_execute_script(LSIState *s)
+ 
+     s->istat1 |= LSI_ISTAT1_SRUN;
+ again:
++    if (!qdev_is_realized(DEVICE(s))) {
++        goto out;
++    }
+     /*
+      * Some windows drivers make the device spin waiting for a memory location
+      * to change. If we have executed more than LSI_MAX_INSN instructions then
+@@ -1123,9 +1144,7 @@ again:
+     if (++insn_processed > LSI_MAX_INSN || reentrancy_level > 8) {
+         s->waiting = LSI_WAIT_SCRIPTS;
+         lsi_scripts_timer_start(s);
+-        reentrancy_level--;
+-        object_unref(s);
+-        return;
++        goto out;
+     }
+     insn = read_dword(s, s->dsp);
+     if (!insn) {
+@@ -1550,6 +1569,9 @@ again:
+             reg = (insn >> 16) & 0xff;
+             if (insn & (1 << 24)) {
+                 pci_dma_read(pci_dev, addr, data, n);
++                if (!qdev_is_realized(DEVICE(s))) {
++                    break;
++                }
+                 trace_lsi_execute_script_mm_load(reg, n, addr, *(int *)data);
+                 for (i = 0; i < n; i++) {
+                     lsi_reg_writeb(s, reg + i, data[i]);
+@@ -1563,7 +1585,8 @@ again:
+             }
+         }
+     }
+-    if (s->istat1 & LSI_ISTAT1_SRUN && s->waiting == LSI_NOWAIT) {
++    if (qdev_is_realized(DEVICE(s)) && (s->istat1 & LSI_ISTAT1_SRUN) &&
++        s->waiting == LSI_NOWAIT) {
+         if (s->dcntl & LSI_DCNTL_SSM) {
+             lsi_script_dma_interrupt(s, LSI_DSTAT_SSI);
+         } else {
+@@ -1572,6 +1595,7 @@ again:
+     }
+     trace_lsi_execute_script_stop();
+ 
++out:
+     reentrancy_level--;
+     object_unref(s);
+ }
+@@ -2317,8 +2341,10 @@ static void lsi_scsi_exit(PCIDevice *dev)
+ {
+     LSIState *s = LSI53C895A(dev);
+ 
++    lsi_stop_script(s);
+     address_space_destroy(&s->pci_io_as);
+     timer_free(s->scripts_timer);
++    s->scripts_timer = NULL;
+ }
+ 
+ static void lsi_class_init(ObjectClass *klass, const void *data)
+-- 
+2.43.0
+

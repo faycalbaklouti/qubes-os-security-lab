@@ -1,0 +1,456 @@
+.gitlab-ci.yml
+.qubesbuilder
+25_unified_xen_linux
+README.md
+generate-boot-img.sh
+version
+vmm-xen-unified.spec.in
+===== README.md
+# vmm-xen-unified
+
+### Debug
+
+Generate `build.img` that will contain `bootx64.efi` extracted from built RPM: 
+
+```bash
+sudo ./generate-boot-img.sh /path/to/built/rpm /path/to/output/dir
+```
+
+Generate QEMU dependencies in `/path/to/output/dir`:
+```bash
+cd /path/to/output/dir
+qemu-img create -f qcow2 -F raw -b /usr/share/edk2/ovmf/OVMF_CODE.fd pflash-code-overlay0
+qemu-img create -f qcow2 -F raw -b /usr/share/edk2/ovmf/OVMF_VARS.fd pflash-vars-overlay0
+```
+
+Then run QEMU as:
+
+```bash
+sudo qemu-system-x86_64 \
+  -m 1024 \
+  -serial stdio \
+  -drive id=pflash-code-overlay0,if=pflash,file=pflash-code-overlay0,unit=0,readonly=on \
+  -drive id=pflash-vars-overlay0,if=pflash,file=pflash-vars-overlay0,unit=1 \
+  /path/to/output/dir/build.img
+```
+
+### `vault-pesign` - PEsign certificate generation helper in a vault qube
+
+Setup manually NSS DB or use the following helper script:
+```bash
+#!/bin/bash
+set -ex
+
+KEYS_DIR=/home/user/keys
+CERT_DB_DIR=/etc/pki/pesign
+
+# Remove existing files and create necessary directories
+rm -rf "${KEYS_DIR}" "${CERT_DB_DIR}"
+mkdir -p "${KEYS_DIR}" "${CERT_DB_DIR}"
+
+# Generate CA certificate and key
+openssl req \
+    -nodes \
+    -new \
+    -x509 \
+    -newkey rsa:4096 \
+    -sha256 \
+    -keyout "${KEYS_DIR}/key.pem" \
+    -out "${KEYS_DIR}/cert.pem" \
+    -days 3650 \
+    -subj "/CN=Qubes OS Unified Kernel Image Signing Key/"
+
+# Export the key and certificate to PKCS#12 format
+openssl pkcs12 \
+    -export \
+    -inkey "${KEYS_DIR}/key.pem" \
+    -in "${KEYS_DIR}/cert.pem" \
+    -name "Qubes OS Unified Kernel Image Signing Key" \
+    -out "${KEYS_DIR}/secure_boot.p12" \
+    -passout pass: \
+    -passin pass:""
+
+# Initialize the certificate database
+certutil -d "${CERT_DB_DIR}" -N --empty-password
+
+# Import the PKCS#12 file into the certificate database
+pk12util \
+    -d sql:${CERT_DB_DIR} \
+    -i "${KEYS_DIR}/secure_boot.p12" \
+    -W ""
+
+# Verify the imported certificates
+certutil -d "${CERT_DB_DIR}" -L
+
+# Set ownerships
+chown -R pesign:pesign "${CERT_DB_DIR}"
+chmod -R 664 "${CERT_DB_DIR}"
+chmod 775 "${CERT_DB_DIR}"
+```
+
+Add `user` to the group `pesign` permanently:
+```bash
+echo usermod -aG pesign user | sudo tee -a /rw/config/rc.local
+````
+
+### `builder-dvm` - Socket Access
+
+See README.md in qubes-builderv2
+===== vmm-xen-unified.spec.in
+# The Qubes OS Project, https://www.qubes-os.org
+#
+# This library is free software; you can redistribute it and/or
+# modify it under the terms of the GNU Lesser General Public
+# License as published by the Free Software Foundation; either
+# version 2.1 of the License, or (at your option) any later version.
+#
+# This library is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+# Lesser General Public License for more details.
+#
+# You should have received a copy of the GNU Lesser General Public
+# License along with this library; if not, see <https://www.gnu.org/licenses/>.
+
+%define XEN_VERSION %(echo @VERSION@ | cut -d '+' -f1 | tr 'r' '-')%{?fedora:.fc}%{?fedora}
+%define LINUX_VERSION %(echo @VERSION@ | cut -d '+' -f2 | tr 'r' '-').qubes%{?fedora:.fc}%{?fedora}
+
+%global debug_package %{nil}
+
+Name:       qubes-vmm-xen-unified
+Version:    @VERSION@
+Release:    1%{?dist}
+Summary:    Unified Xen Linux Kernel Signed Image
+
+Group:      Qubes
+Vendor:     Invisible Things Lab
+License:    GPLv3
+URL:        https://www.qubes-os.org
+
+Source0:    %{name}-%{version}.tar.gz
+Source1:    25_unified_xen_linux
+
+BuildRequires: xen-hypervisor = 2001:%{XEN_VERSION}
+BuildRequires: (kernel = 1000:%{LINUX_VERSION} or kernel-latest = 1000:%{LINUX_VERSION})
+BuildRequires: qubes-core-dom0-linux >= 4.2.15-1
+
+%description
+%{summary}.
+
+%prep
+%setup -q
+
+%build
+
+# Generate an initramfs that will be used with uki-generate
+dracut --no-hostonly --kver %{LINUX_VERSION}.%{_arch} %{_builddir}/initramfs-%{LINUX_VERSION}.%{_arch}.img
+
+# Create an empty config file
+cat > %{_builddir}/config << EOF
+[global]
+EOF
+
+# Generate Unified Kernel Image
+/usr/lib/qubes/uki-generate \
+    /boot/efi/EFI/qubes/xen.efi \
+    %{_builddir}/config \
+    /boot/vmlinuz-%{LINUX_VERSION}.%{_arch} \
+    %{_builddir}/initramfs-%{LINUX_VERSION}.%{_arch}.img \
+    %{_builddir}/xen-%{version}-%{release}.efi
+
+# Sign the UKI with pesign
+socat -t 30 - UNIX:/var/run/qubes-pesign \
+    < %{_builddir}/xen-%{version}-%{release}.efi \
+    > %{_builddir}/xen-signed-%{version}-%{release}.efi
+
+test -s %{_builddir}/xen-signed-%{version}-%{release}.efi || exit 1
+
+%install
+install -D -m 0700 -- %{_builddir}/xen-signed-%{version}-%{release}.efi "$RPM_BUILD_ROOT"/boot/uki-xen-signed-%{version}-%{release}.efi
+install -D -m 0755 -- %{SOURCE1} "$RPM_BUILD_ROOT"/etc/grub.d/25_unified_xen_linux
+
+%check
+# Show checksum
+sha256sum "$RPM_BUILD_ROOT"/boot/uki-xen-signed-%{version}-%{release}.efi
+
+%files
+%attr(700,root,root) /boot/uki-xen-signed-%{version}-%{release}.efi
+%attr(755,root,root) /etc/grub.d/25_unified_xen_linux
+
+%posttrans
+if [ -x /usr/sbin/grub2-mkconfig ] && [ -e /boot/grub2/grub.cfg ]; then
+    grub2-mkconfig -o /boot/grub2/grub.cfg
+fi
+
+%changelog
+@CHANGELOG@
+===== 25_unified_xen_linux
+#!/usr/bin/sh
+set -e
+
+# grub-mkconfig helper script.
+# Copyright (C) 2006,2007,2008,2009,2010  Free Software Foundation, Inc.
+#
+# GRUB is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# GRUB is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with GRUB.  If not, see <http://www.gnu.org/licenses/>.
+
+prefix="/usr"
+exec_prefix="/usr"
+datarootdir="/usr/share"
+
+. "$pkgdatadir/grub-mkconfig_lib"
+
+export TEXTDOMAIN=grub
+export TEXTDOMAINDIR="${datarootdir}/locale"
+
+CLASS="--class gnu-linux --class gnu --class os --class xen"
+
+if [ "x${GRUB_DISTRIBUTOR}" = "x" ]; then
+	OS="$(sed 's, release .*$,,g' /etc/system-release)"
+else
+	OS="${GRUB_DISTRIBUTOR}"
+	CLASS="--class $(echo ${GRUB_DISTRIBUTOR} | tr 'A-Z' 'a-z' | cut -d' ' -f1 | LC_ALL=C sed 's,[^[:alnum:]_],_,g') ${CLASS}"
+fi
+
+# loop-AES arranges things so that /dev/loop/X can be our root device, but
+# the initrds that Linux uses don't like that.
+case ${GRUB_DEVICE} in
+/dev/loop/* | /dev/loop[0-9])
+	GRUB_DEVICE=$(losetup ${GRUB_DEVICE} | sed -e "s/^[^(]*(\([^)]\+\)).*/\1/")
+	;;
+esac
+
+# Default to disabling partition uuid support to maintian compatibility with
+# older kernels.
+GRUB_DISABLE_LINUX_PARTUUID=${GRUB_DISABLE_LINUX_PARTUUID-true}
+
+# btrfs may reside on multiple devices. We cannot pass them as value of root= parameter
+# and mounting btrfs requires user space scanning, so force UUID in this case.
+if ([ "x${GRUB_DEVICE_UUID}" = "x" ] && [ "x${GRUB_DEVICE_PARTUUID}" = "x" ]) ||
+	([ "x${GRUB_DISABLE_LINUX_UUID}" = "xtrue" ] &&
+		[ "x${GRUB_DISABLE_LINUX_PARTUUID}" = "xtrue" ]) ||
+	(! test -e "/dev/disk/by-uuid/${GRUB_DEVICE_UUID}" &&
+		! test -e "/dev/disk/by-partuuid/${GRUB_DEVICE_PARTUUID}") ||
+	(test -e "${GRUB_DEVICE}" && uses_abstraction "${GRUB_DEVICE}" lvm); then
+	LINUX_ROOT_DEVICE=${GRUB_DEVICE}
+elif [ "x${GRUB_DEVICE_UUID}" = "x" ] ||
+	[ "x${GRUB_DISABLE_LINUX_UUID}" = "xtrue" ]; then
+	LINUX_ROOT_DEVICE=PARTUUID=${GRUB_DEVICE_PARTUUID}
+else
+	LINUX_ROOT_DEVICE=UUID=${GRUB_DEVICE_UUID}
+fi
+
+# Allow overriding GRUB_CMDLINE_LINUX and GRUB_CMDLINE_LINUX_DEFAULT.
+if [ "${GRUB_CMDLINE_LINUX_XEN_REPLACE}" ]; then
+	GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX_XEN_REPLACE}"
+fi
+if [ "${GRUB_CMDLINE_LINUX_XEN_REPLACE_DEFAULT}" ]; then
+	GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_XEN_REPLACE_DEFAULT}"
+fi
+
+case x"$GRUB_FS" in
+xbtrfs)
+	if [ "x${SUSE_BTRFS_SNAPSHOT_BOOTING}" = "xtrue" ]; then
+		GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX} \${extra_cmdline}"
+	else
+		rootsubvol="$(make_system_path_relative_to_its_root /)"
+		rootsubvol="${rootsubvol#/}"
+		if [ "x${rootsubvol}" != x ]; then
+			GRUB_CMDLINE_LINUX="rootflags=subvol=${rootsubvol} ${GRUB_CMDLINE_LINUX}"
+		fi
+	fi
+	;;
+xzfs)
+	rpool=$(${grub_probe} --device ${GRUB_DEVICE} --target=fs_label 2>/dev/null || true)
+	bootfs="$(make_system_path_relative_to_its_root / | sed -e "s,@$,,")"
+	LINUX_ROOT_DEVICE="ZFS=${rpool}${bootfs%/}"
+	;;
+esac
+
+title_correction_code=
+
+linux_entry() {
+	os="$1"
+	version="$2"
+	xen_version="$3"
+	type="$4"
+	args="$5"
+	xen_args="$6"
+	if [ -z "$boot_device_id" ]; then
+		boot_device_id="$(grub_get_device_id "${GRUB_DEVICE}")"
+	fi
+
+	if [ x$type != xsimple ]; then
+		title="$(gettext_printf "%s, with Unified Xen %s and Linux %s" "${os}" "${xen_version}" "${version}")"
+		echo "menuentry '$(echo "$title" | grub_quote)' ${CLASS} \$menuentry_id_option 'uki-xen-${xen_version}-gnulinux-$version-$type-$boot_device_id' {" | sed "s/^/$submenu_indentation/"
+	else
+		title="$(gettext_printf "%s, with Unified Xen Linux" "${os}")"
+		echo "menuentry '$(echo "$title" | grub_quote)' ${CLASS} \$menuentry_id_option 'uki-xen-gnulinux-simple-$boot_device_id' {" | sed "s/^/$submenu_indentation/"
+	fi
+
+	if [ -z "${prepare_boot_cache}" ]; then
+		prepare_boot_cache="$(prepare_grub_to_access_device ${GRUB_DEVICE_BOOT} | grub_add_tab)"
+	fi
+	printf '%s\n' "${prepare_boot_cache}" | sed "s/^/$submenu_indentation/"
+
+	xmessage="$(gettext_printf "Loading Unified Xen %s with Linux %s..." ${xen_version} ${version})"
+	sed "s/^/$submenu_indentation/" <<EOF
+	echo	'$(echo "$xmessage" | grub_quote)'
+        if [ "\$grub_platform" = "pc" -o "\$grub_platform" = "" ]; then
+            xen_rm_opts=
+        else
+            xen_rm_opts="no-real-mode edd=off"
+        fi
+	insmod chainload
+	chainloader ${rel_xen_dirname}/${xen_basename} placeholder ${xen_args} \${xen_rm_opts} -- placeholder root=${linux_root_device_thisversion} ro ${args}
+EOF
+	sed "s/^/$submenu_indentation/" <<EOF
+}
+EOF
+}
+
+file_is_not_xen_garbage() {
+	case "$1" in
+	*/xen-syms-*)
+		return 1
+		;;
+	*/xenpolicy-*)
+		return 1
+		;;
+	*/*.config)
+		return 1
+		;;
+	*)
+		return 0
+		;;
+	esac
+}
+
+xen_list=
+for i in /boot/uki-xen-signed*; do
+	if grub_file_is_not_garbage "$i" && file_is_not_xen_garbage "$i"; then xen_list="$xen_list $i"; fi
+done
+
+# WIP: To activate for final integration
+#if [ "$grub_platform" != "efi" ]; then
+#    exit 0
+#fi
+
+if [ "x${xen_list}" = "x" ]; then
+	exit 0
+fi
+
+prepare_boot_cache=
+boot_device_id=
+title_correction_code=
+machine=$(uname -m)
+
+case "$machine" in
+i?86) GENKERNEL_ARCH="x86" ;;
+mips | mips64) GENKERNEL_ARCH="mips" ;;
+mipsel | mips64el) GENKERNEL_ARCH="mipsel" ;;
+arm*) GENKERNEL_ARCH="arm" ;;
+*) GENKERNEL_ARCH="$machine" ;;
+esac
+
+# Extra indentation to add to menu entries in a submenu. We're not in a submenu
+# yet, so it's empty. In a submenu it will be equal to '\t' (one tab).
+submenu_indentation=""
+
+is_top_level=true
+
+while [ "x${xen_list}" != "x" ]; do
+	current_xen=$(version_find_latest $xen_list)
+	xen_basename=$(basename ${current_xen})
+	xen_dirname=$(dirname ${current_xen})
+	rel_xen_dirname=$(make_system_path_relative_to_its_root $xen_dirname)
+	xen_version=$(echo $xen_basename | cut -d '+' -f1 | sed -e "s,^uki-xen-signed-,,g;s,r,-,")
+	version=$(echo $xen_basename | cut -d '+' -f2 | sed -e "s,.efi$,,g;s,r,-,")
+
+	if [ -z "$boot_device_id" ]; then
+		boot_device_id="$(grub_get_device_id "${GRUB_DEVICE}")"
+	fi
+
+	linux_root_device_thisversion="${LINUX_ROOT_DEVICE}"
+
+	if [ "x$is_top_level" = xtrue ] && [ "x${GRUB_DISABLE_SUBMENU}" != xtrue ]; then
+		linux_entry "${OS}" "${version}" "${xen_version}" simple \
+			"${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT}" "${GRUB_CMDLINE_XEN} ${GRUB_CMDLINE_XEN_DEFAULT}"
+
+		submenu_indentation="$grub_tab"
+
+		echo "submenu '$(gettext_printf "Advanced options for %s (with Unified Xen Linux)" "${OS}" | grub_quote)' \$menuentry_id_option 'uki-advanced-$boot_device_id' {"
+		is_top_level=false
+	fi
+
+	linux_entry "${OS}" "${version}" "${xen_version}" advanced \
+		"${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT}" "${GRUB_CMDLINE_XEN} ${GRUB_CMDLINE_XEN_DEFAULT}"
+
+	xen_list=$(echo $xen_list | tr ' ' '\n' | grep -Fvx "$current_xen" | tr '\n' ' ')
+done
+
+# If at least one kernel was found, then we need to
+# add a closing '}' for the submenu command.
+if [ x"$is_top_level" != xtrue ]; then
+	echo '}'
+fi
+
+echo "$title_correction_code"
+===== .gitlab-ci.yml
+include:
+- file: /r4.3/gitlab-base.yml
+  project: QubesOS/qubes-continuous-integration
+  ref: $CI_BRANCH_REF
+- file: /r4.3/gitlab-host-build.yml
+  project: QubesOS/qubes-continuous-integration
+  ref: $CI_BRANCH_REF
+- file: /r4.3/gitlab-host-install.yml
+  project: QubesOS/qubes-continuous-integration
+  ref: $CI_BRANCH_REF
+- file: /r4.3/gitlab-host-openqa.yml
+  project: QubesOS/qubes-continuous-integration
+  ref: $CI_BRANCH_REF
+
+default:
+  tags:
+    - pesign
+===== .qubesbuilder
+host:
+  rpm:
+    build:
+    - vmm-xen-unified.spec
+===== log
+72758f9 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki Update to Xen 4.19.4-9 and Linux 6.18.31-1
+1f0659c 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki Make it work with both 'kernel' and 'kernel-latest'
+08b2f3f 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki ci: disable repro job, enable repo for openqa
+8002369 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki ci: allow choosing CI branch
+35a87d1 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki Move qubes-builderv2 setup instructions to qubes-builderv2 docs
+d2d4ef6 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki Bump version to Xen 4.19.1-2 and Linux 6.12.5-2
+52a1577 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki Package the signed file
+dcdbc1c 2026-06-10 15:13:44 +0200 Marek Marczykowski-Górecki Fail the build if signing fails
+f5ab1ed 2026-06-10 15:13:39 +0200 Marek Marczykowski-Górecki Increase signing timeout
+b77e308 2025-01-10 15:32:13 +0100 Marek Marczykowski-Górecki Reformat %build section
+7387d5d 2025-01-10 15:29:18 +0100 Marek Marczykowski-Górecki Reduce build dependencies
+e17fa16 2025-01-10 15:27:12 +0100 Marek Marczykowski-Górecki Fix handling linux/xen version
+7094dbd 2024-08-06 17:28:28 +0200 Frédéric Pierret (fepitre) Update README and add files
+325d5d1 2024-08-06 17:17:22 +0200 Frédéric Pierret (fepitre) Update version 4.17.4r5+6.9.7r1
+9c84f42 2024-08-06 15:50:41 +0200 Frédéric Pierret (fepitre) Update CI
+e4806a6 2024-08-06 15:27:22 +0200 Frédéric Pierret (fepitre) Update README and add .gitlab-ci.yml
+27a4537 2024-08-03 00:06:14 +0200 Frédéric Pierret (fepitre) Update README
+1365b72 2023-12-09 15:50:06 +0100 Frédéric Pierret (fepitre) Support for generating GRUB entries
+6fad695 2023-12-01 17:12:21 +0100 Frédéric Pierret (fepitre) Use simple config file
+f6c4501 2023-12-01 16:27:44 +0100 Frédéric Pierret (fepitre) Use qubes PESign qrexec service for signing
+f62f1f9 2023-11-30 14:01:47 +0100 Frédéric Pierret (fepitre) Add README.md
+a70fe6a 2023-11-26 11:19:16 +0100 Frédéric Pierret (fepitre) Show sha256sum in %check for debug
+bbf13eb 2023-11-24 19:47:10 +0100 Frédéric Pierret (fepitre) Add script to generate a boot image to be used in qemu
+2e06c73 2023-11-16 17:39:31 +0100 Frédéric Pierret (fepitre) Initial packaging

@@ -1,0 +1,1 @@
+/root/completion-20261212/EXP-U32/bin/u32-arm.sh 11-c03-plain-fs 2>&1 | grep -v 'Old style'

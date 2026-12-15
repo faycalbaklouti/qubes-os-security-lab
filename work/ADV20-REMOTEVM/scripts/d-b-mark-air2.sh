@@ -1,0 +1,1 @@
+logger -t adv20 "ADV20 CASE arm2-fixed-AIR BEGIN"

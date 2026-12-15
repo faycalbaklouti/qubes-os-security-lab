@@ -1,0 +1,33 @@
+From 666a680bb79092c778ac12c87dceb78dc197e4f2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:57:41 +0000
+Subject: [PATCH] global config: list every device when two share a device id
+
+The device drop-down of the assignment dialogs is keyed by device id.
+Two identical devices on different ports (or same-numbered block devices
+of two qubes) have the same device id, so only the last one was listed.
+A rule for the other one could not be edited either: the dialog had no
+device selected and OK failed with an AttributeError.
+
+Keep the device id as the key of the last such device and add the port
+to the key of the earlier ones.
+---
+ qubes_config/global_config/device_widgets.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/qubes_config/global_config/device_widgets.py b/qubes_config/global_config/device_widgets.py
+index d91dc18..4c48b89 100644
+--- a/qubes_config/global_config/device_widgets.py
++++ b/qubes_config/global_config/device_widgets.py
+@@ -215,6 +215,11 @@ class DevPolicyDialogHandler:
+                 dev_list[class_name] = (class_name, None)
+                 for dev in devices:
+                     dw = dev_row_class.new_from_device_info(dev)
++                    if dw.device_id in dev_list:
++                        # identical devices on different ports share a device
++                        # id; list the earlier one under an id with its port
++                        earlier = dev_list.pop(dw.device_id)
++                        dev_list[f"{earlier[1].port_id}:{dw.device_id}"] = earlier
+                     dev_list[dw.device_id] = (dw.long_name, dw)
+ 
+         combo.connect("changed", self.validate)

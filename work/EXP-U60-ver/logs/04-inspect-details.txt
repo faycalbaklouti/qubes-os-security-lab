@@ -1,0 +1,1170 @@
+TIMESTAMP_UTC: 2026-12-15T13:00:32.055441+00:00
+
+=== A. XSA-537: XEN_DMOP_relocate_memory & xenmem_add_to_physmap_one & p2m-ept ===
+relocate_memory refs:
+tools/include/xendevicemodel.h:340:int xendevicemodel_relocate_memory(
+tools/libs/devicemodel/core.c:594:int xendevicemodel_relocate_memory(
+tools/libs/devicemodel/core.c:599:    struct xen_dm_op_relocate_memory *data;
+tools/libs/devicemodel/core.c:603:    op.op = XEN_DMOP_relocate_memory;
+tools/libs/devicemodel/core.c:604:    data = &op.u.relocate_memory;
+tools/libs/devicemodel/libxendevicemodel.map:33:		xendevicemodel_relocate_memory;
+xen/arch/x86/hvm/dm.c:349:        [XEN_DMOP_relocate_memory]                  = sizeof(struct xen_dm_op_relocate_memory),
+xen/arch/x86/hvm/dm.c:558:    case XEN_DMOP_relocate_memory:
+xen/arch/x86/hvm/dm.c:560:        struct xen_dm_op_relocate_memory *data = &op.u.relocate_memory;
+xen/arch/x86/hvm/dm.c:648:CHECK_dm_op_relocate_memory;
+xen/include/public/hvm/dm_op.h:377: * XEN_DMOP_relocate_memory : Relocate GFNs for the specified guest.
+xen/include/public/hvm/dm_op.h:381:#define XEN_DMOP_relocate_memory 17
+xen/include/public/hvm/dm_op.h:383:struct xen_dm_op_relocate_memory {
+xen/include/public/hvm/dm_op.h:393:typedef struct xen_dm_op_relocate_memory xen_dm_op_relocate_memory_t;
+xen/include/public/hvm/dm_op.h:468:        xen_dm_op_relocate_memory_t relocate_memory;
+xen/include/xlat.lst:113:?	dm_op_relocate_memory		hvm/dm_op.h
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m.c:2060-2175 ---
+ 2060:     if ( p2m_is_shared(p2mt) )
+ 2061:     {
+ 2062:         rc = -ENOMEM;
+ 2063:         goto put_all;
+ 2064:     }
+ 2065: 
+ 2066:     /* XENMAPSPACE_gmfn: Check if the MFN is associated with another GFN. */
+ 2067:     old_gfn = get_gpfn_from_mfn(mfn_x(mfn));
+ 2068:     ASSERT(!SHARED_M2P(old_gfn));
+ 2069:     if ( space == XENMAPSPACE_gmfn && old_gfn != gmfn )
+ 2070:     {
+ 2071:         rc = -EXDEV;
+ 2072:         goto put_all;
+ 2073:     }
+ 2074: 
+ 2075:     /* Remove previously mapped page if it was present. */
+ 2076:     if ( p2mt == p2m_mmio_direct )
+ 2077:         rc = -EPERM;
+ 2078:     else if ( mfn_valid(prev_mfn) )
+ 2079:     {
+ 2080:         if ( is_special_page(mfn_to_page(prev_mfn)) )
+ 2081:             /* Special pages are simply unhooked from this phys slot. */
+ 2082:             rc = p2m_remove_page(d, gfn, prev_mfn, PAGE_ORDER_4K);
+ 2083:         else if ( !mfn_eq(mfn, prev_mfn) )
+ 2084:         {
+ 2085:             prev_page = mfn_to_page(prev_mfn);
+ 2086:             if ( !get_page(prev_page, d) )
+ 2087:             {
+ 2088:                 prev_page = NULL;
+ 2089:                 rc = -ENXIO;
+ 2090:                 goto put_all;
+ 2091:             }
+ 2092:             /* Normal domain memory is freed, to avoid leaking memory. */
+ 2093:             rc = guest_remove_page(d, gfn_x(gfn));
+ 2094:         }
+ 2095:     }
+ 2096: 
+ 2097:     /* Unmap from old location, if any. */
+ 2098:     if ( !rc && old_gfn != INVALID_M2P_ENTRY && !gfn_eq(_gfn(old_gfn), gfn) )
+ 2099:         rc = p2m_remove_page(d, _gfn(old_gfn), mfn, PAGE_ORDER_4K);
+ 2100: 
+ 2101:     /* Map at new location. */
+ 2102:     if ( !rc )
+ 2103:         rc = p2m_add_page(d, gfn, mfn, PAGE_ORDER_4K, p2m_ram_rw);
+ 2104: 
+ 2105:  put_all:
+ 2106:     put_gfn(d, gfn_x(gfn));
+ 2107: 
+ 2108:  put_both:
+ 2109:     switch ( space )
+ 2110:     {
+ 2111:     case XENMAPSPACE_gmfn:
+ 2112:         /*
+ 2113:          * We took a ref of the gfn at the top.  We also may need to transfer
+ 2114:          * ownership of the page reference to our caller.
+ 2115:          */
+ 2116:         put_gfn(d, gmfn);
+ 2117:         if ( !rc && extra.ppage )
+ 2118:         {
+ 2119:             *extra.ppage = page;
+ 2120:             page = NULL;
+ 2121:         }
+ 2122:         break;
+ 2123: 
+ 2124:     case XENMAPSPACE_grant_table:
+ 2125:         /*
+ 2126:          * We (gnttab_map_frame_begin()) acquired a lock and took a ref of the
+ 2127:          * page underlying the MFN at the top.
+ 2128:          */
+ 2129:         gnttab_map_frame_end(d, mfn);
+ 2130:         break;
+ 2131:     }
+ 2132: 
+ 2133:     if ( page )
+ 2134:         put_page(page);
+ 2135: 
+ 2136:     if ( prev_page )
+ 2137:         put_page(prev_page);
+ 2138: 
+ 2139:     return rc;
+ 2140: }
+ 2141: 
+ 2142: /*
+ 2143:  * Remove foreign mappings from the p2m, as that drops the page reference taken
+ 2144:  * when mapped.
+ 2145:  */
+ 2146: int relinquish_p2m_mapping(struct domain *d)
+ 2147: {
+ 2148:     struct p2m_domain *p2m = p2m_get_hostp2m(d);
+ 2149:     unsigned long gfn, count = 0;
+ 2150:     int rc = 0;
+ 2151: 
+ 2152:     if ( !paging_mode_translate(d) )
+ 2153:         return 0;
+ 2154: 
+ 2155:     BUG_ON(!d->is_dying);
+ 2156: 
+ 2157:     p2m_lock(p2m);
+ 2158: 
+ 2159:     gfn = p2m->teardown_gfn;
+ 2160: 
+ 2161:     /* Iterate over the whole p2m on debug builds to ensure correctness. */
+ 2162:     while ( gfn <= p2m->max_mapped_pfn &&
+ 2163:             (IS_ENABLED(CONFIG_DEBUG) || p2m->nr_foreign) )
+ 2164:     {
+ 2165:         unsigned int order;
+ 2166:         p2m_type_t t;
+ 2167:         p2m_access_t a;
+ 2168: 
+ 2169:         _get_gfn_type_access(p2m, _gfn(gfn), &t, &a, 0, &order, 0);
+ 2170:         ASSERT(IS_ALIGNED(gfn, 1UL << order));
+ 2171: 
+ 2172:         if ( t == p2m_map_foreign )
+ 2173:         {
+ 2174:             ASSERT(p2m->nr_foreign);
+ 2175:             ASSERT(order == 0);
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-ept.c:900-965 ---
+  900: 
+  901:         /* then move to the level we want to make real changes */
+  902:         for ( ; i > target; i-- )
+  903:             if ( ept_next_level(p2m, 0, &table, &gfn_remainder, i) !=
+  904:                  GUEST_TABLE_NORMAL_PAGE )
+  905:                 break;
+  906:         /* We just installed the pages we need. */
+  907:         ASSERT(i == target);
+  908: 
+  909:         ept_entry = table + (gfn_remainder >> (i * EPT_TABLE_ORDER));
+  910:     }
+  911: 
+  912:     if ( mfn_valid(mfn) || p2m_allows_invalid_mfn(p2mt) )
+  913:     {
+  914:         new_entry.sp = !!i;
+  915:         new_entry.sa_p2mt = p2mt;
+  916:         new_entry.access = p2ma;
+  917:         new_entry.snp = is_iommu_enabled(d) && iommu_snoop;
+  918: 
+  919:         /* the caller should take care of the previous page */
+  920:         new_entry.mfn = mfn_x(mfn);
+  921: 
+  922:         /* Safe to read-then-write because we hold the p2m lock */
+  923:         if ( ept_entry->mfn == new_entry.mfn &&
+  924:              p2m_get_iommu_flags(ept_entry->sa_p2mt, ept_entry->access,
+  925:                                  _mfn(ept_entry->mfn)) == iommu_flags )
+  926:             need_modify_vtd_table = 0;
+  927: 
+  928:         ept_p2m_type_to_flags(p2m, &new_entry);
+  929: 
+  930:         if ( is_epte_present(&new_entry) )
+  931:         {
+  932:             bool ipat;
+  933:             int emt = epte_get_entry_emt(p2m->domain, _gfn(gfn), mfn,
+  934:                                          i * EPT_TABLE_ORDER, &ipat,
+  935:                                          p2mt);
+  936: 
+  937:             BUG_ON(mfn_eq(mfn, INVALID_MFN));
+  938: 
+  939:             if ( emt >= 0 )
+  940:                 new_entry.emt = emt;
+  941:             else /* ept_handle_misconfig() will need to take care of this. */
+  942:                 new_entry.emt = MTRR_NUM_TYPES;
+  943:             new_entry.ipat = ipat;
+  944:         }
+  945:     }
+  946: 
+  947:     if ( sve != -1 )
+  948:         new_entry.suppress_ve = !!sve;
+  949:     else
+  950:         new_entry.suppress_ve = is_epte_valid(&old_entry) ?
+  951:                                     old_entry.suppress_ve : 1;
+  952: 
+  953:     rc = atomic_write_ept_entry(p2m, ept_entry, new_entry, target);
+  954:     if ( unlikely(rc) )
+  955:         old_entry.epte = 0;
+  956:     else
+  957:     {
+  958:         entry_written = 1;
+  959: 
+  960:         if ( p2mt != p2m_invalid &&
+  961:              (gfn + (1UL << order) - 1 > p2m->max_mapped_pfn) )
+  962:             /* Track the highest gfn for which we have ever had a valid mapping */
+  963:             p2m->max_mapped_pfn = gfn + (1UL << order) - 1;
+  964:     }
+  965: 
+
+=== B. XSA-538: p2m-basic.c & rest of p2m_pt_set_entry & shadow mode check ===
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-basic.c:1-75 ---
+    1: /* SPDX-License-Identifier: GPL-2.0-or-later */
+    2: /******************************************************************************
+    3:  * arch/x86/mm/p2m-basic.c
+    4:  *
+    5:  * Basic P2M management largely applicable to all domain types.
+    6:  *
+    7:  * Parts of this code are Copyright (c) 2009 by Citrix Systems, Inc. (Patrick Colp)
+    8:  * Parts of this code are Copyright (c) 2007 by Advanced Micro Devices.
+    9:  * Parts of this code are Copyright (c) 2006-2007 by XenSource Inc.
+   10:  * Parts of this code are Copyright (c) 2006 by Michael A Fetterman
+   11:  * Parts based on earlier work by Michael A Fetterman, Ian Pratt et al.
+   12:  */
+   13: 
+   14: #include <xen/event.h>
+   15: #include <xen/types.h>
+   16: #include <asm/altp2m.h>
+   17: #include <asm/hvm/nestedhvm.h>
+   18: #include <asm/p2m.h>
+   19: #include "mm-locks.h"
+   20: #include "p2m.h"
+   21: 
+   22: /* Init the datastructures for later use by the p2m code */
+   23: static int p2m_initialise(struct domain *d, struct p2m_domain *p2m)
+   24: {
+   25:     int ret = 0;
+   26: 
+   27: #ifdef CONFIG_HVM
+   28:     mm_rwlock_init(&p2m->lock);
+   29:     INIT_PAGE_LIST_HEAD(&p2m->pages);
+   30:     spin_lock_init(&p2m->ioreq.lock);
+   31: #endif
+   32: 
+   33:     p2m->domain = d;
+   34:     p2m->default_access = p2m_access_rwx;
+   35:     p2m->p2m_class = p2m_host;
+   36: 
+   37:     if ( !is_hvm_domain(d) )
+   38:         return 0;
+   39: 
+   40:     p2m_pod_init(p2m);
+   41:     p2m_nestedp2m_init(p2m);
+   42: 
+   43:     if ( hap_enabled(d) && cpu_has_vmx )
+   44:         ret = ept_p2m_init(p2m);
+   45:     else
+   46:         p2m_pt_init(p2m);
+   47: 
+   48:     return ret;
+   49: }
+   50: 
+   51: struct p2m_domain *p2m_init_one(struct domain *d)
+   52: {
+   53:     struct p2m_domain *p2m = xzalloc(struct p2m_domain);
+   54: 
+   55:     if ( !p2m )
+   56:         return NULL;
+   57: 
+   58:     if ( !zalloc_cpumask_var(&p2m->dirty_cpumask) )
+   59:         goto free_p2m;
+   60: 
+   61:     if ( p2m_initialise(d, p2m) )
+   62:         goto free_cpumask;
+   63:     return p2m;
+   64: 
+   65:  free_cpumask:
+   66:     free_cpumask_var(p2m->dirty_cpumask);
+   67:  free_p2m:
+   68:     xfree(p2m);
+   69:     return NULL;
+   70: }
+   71: 
+   72: void p2m_free_one(struct p2m_domain *p2m)
+   73: {
+   74:     p2m_free_logdirty(p2m);
+   75:     if ( hap_enabled(p2m->domain) && cpu_has_vmx )
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-pt.c:681-825 ---
+  681: 
+  682:         p2m_entry = p2m_find_entry(table, &gfn_remainder, gfn,
+  683:                                    0, L1_PAGETABLE_ENTRIES);
+  684:         ASSERT(p2m_entry);
+  685:         old_mfn = l1e_get_pfn(*p2m_entry);
+  686:         flags = l1e_get_flags(*p2m_entry);
+  687:         iommu_old_flags =
+  688:             p2m_get_iommu_flags(p2m_flags_to_type(flags),
+  689:                                 p2m_flags_to_access(flags), _mfn(old_mfn));
+  690: 
+  691:         if ( mfn_valid(mfn) || p2m_allows_invalid_mfn(p2mt) )
+  692:             entry_content = p2m_l1e_from_pfn(mfn_x(mfn),
+  693:                                          p2m_type_to_flags(p2m, p2mt, mfn, 0));
+  694:         else
+  695:             entry_content = l1e_empty();
+  696: 
+  697:         /* level 1 entry */
+  698:         rc = write_p2m_entry(p2m, gfn, p2m_entry, entry_content, 1);
+  699:         /* NB: write_p2m_entry() handles tlb flushes properly */
+  700:         if ( rc )
+  701:             goto out;
+  702:     }
+  703:     else if ( page_order == PAGE_ORDER_2M )
+  704:     {
+  705:         p2m_entry = p2m_find_entry(table, &gfn_remainder, gfn,
+  706:                                    L2_PAGETABLE_SHIFT - PAGE_SHIFT,
+  707:                                    L2_PAGETABLE_ENTRIES);
+  708:         ASSERT(p2m_entry);
+  709:         flags = l1e_get_flags(*p2m_entry);
+  710:         if ( flags & _PAGE_PRESENT )
+  711:         {
+  712:             if ( flags & _PAGE_PSE )
+  713:             {
+  714:                 old_mfn = l1e_get_pfn(*p2m_entry);
+  715:                 iommu_old_flags =
+  716:                     p2m_get_iommu_flags(p2m_flags_to_type(flags),
+  717:                                         p2m_flags_to_access(flags),
+  718:                                         _mfn(old_mfn));
+  719:             }
+  720:             else
+  721:             {
+  722:                 iommu_old_flags = ~0;
+  723:                 intermediate_entry = *p2m_entry;
+  724:             }
+  725:         }
+  726: 
+  727:         check_entry(mfn, p2mt, p2m_flags_to_type(flags), page_order);
+  728:         l2e_content = mfn_valid(mfn) || p2m_allows_invalid_mfn(p2mt)
+  729:             ? p2m_l2e_from_pfn(mfn_x(mfn),
+  730:                                p2m_type_to_flags(p2m, p2mt, mfn, 1))
+  731:             : l2e_empty();
+  732:         entry_content.l1 = l2e_content.l2;
+  733: 
+  734:         rc = write_p2m_entry(p2m, gfn, p2m_entry, entry_content, 2);
+  735:         /* NB: write_p2m_entry() handles tlb flushes properly */
+  736:         if ( rc )
+  737:             goto out;
+  738:     }
+  739: 
+  740:     /* Track the highest gfn for which we have ever had a valid mapping */
+  741:     if ( p2mt != p2m_invalid
+  742:          && (gfn + (1UL << page_order) - 1 > p2m->max_mapped_pfn) )
+  743:         p2m->max_mapped_pfn = gfn + (1UL << page_order) - 1;
+  744: 
+  745:     if ( need_iommu_pt_sync(p2m->domain) &&
+  746:          (iommu_old_flags != iommu_pte_flags || old_mfn != mfn_x(mfn)) )
+  747:         rc = iommu_pte_flags
+  748:              ? iommu_legacy_map(d, _dfn(gfn), mfn, 1UL << page_order,
+  749:                                 iommu_pte_flags)
+  750:              : iommu_legacy_unmap(d, _dfn(gfn), 1UL << page_order);
+  751: 
+  752:     /*
+  753:      * Free old intermediate tables if necessary.  This has to be the
+  754:      * last thing we do, after removal from the IOMMU tables, so as to
+  755:      * avoid a potential use-after-free.
+  756:      */
+  757:     if ( l1e_get_flags(intermediate_entry) & _PAGE_PRESENT )
+  758:         p2m_free_entry(p2m, &intermediate_entry, page_order);
+  759: 
+  760:  out:
+  761:     unmap_domain_page(table);
+  762:     return rc;
+  763: }
+  764: 
+  765: static mfn_t cf_check
+  766: p2m_pt_get_entry(struct p2m_domain *p2m, gfn_t gfn_,
+  767:                  p2m_type_t *t, p2m_access_t *a, p2m_query_t q,
+  768:                  unsigned int *page_order, bool *sve)
+  769: {
+  770:     mfn_t mfn;
+  771:     unsigned long gfn = gfn_x(gfn_);
+  772:     paddr_t addr = ((paddr_t)gfn) << PAGE_SHIFT;
+  773:     l2_pgentry_t *l2e;
+  774:     l1_pgentry_t *l1e;
+  775:     unsigned int flags;
+  776:     p2m_type_t l1t;
+  777:     bool recalc;
+  778: 
+  779:     ASSERT(paging_mode_translate(p2m->domain));
+  780: 
+  781:     if ( sve )
+  782:         *sve = 1;
+  783: 
+  784:     /* XXX This is for compatibility with the old model, where anything not 
+  785:      * XXX marked as RAM was considered to be emulated MMIO space.
+  786:      * XXX Once we start explicitly registering MMIO regions in the p2m 
+  787:      * XXX we will return p2m_invalid for unmapped gfns */
+  788:     *t = p2m_mmio_dm;
+  789:     /* Not implemented except with EPT */
+  790:     *a = p2m_access_rwx; 
+  791: 
+  792:     if ( gfn > p2m->max_mapped_pfn )
+  793:     {
+  794:         /* This pfn is higher than the highest the p2m map currently holds */
+  795:         if ( page_order )
+  796:         {
+  797:             for ( *page_order = 3 * PAGETABLE_ORDER; *page_order;
+  798:                   *page_order -= PAGETABLE_ORDER )
+  799:                 if ( (gfn & ~((1UL << *page_order) - 1)) >
+  800:                      p2m->max_mapped_pfn )
+  801:                     break;
+  802:         }
+  803:         return INVALID_MFN;
+  804:     }
+  805: 
+  806:     mfn = pagetable_get_mfn(p2m_get_pagetable(p2m));
+  807: 
+  808:     {
+  809:         l4_pgentry_t *l4e = map_domain_page(mfn);
+  810:         l4e += l4_table_offset(addr);
+  811:         if ( page_order )
+  812:             *page_order = 3 * PAGETABLE_ORDER;
+  813:         if ( (l4e_get_flags(*l4e) & _PAGE_PRESENT) == 0 )
+  814:         {
+  815:             unmap_domain_page(l4e);
+  816:             return INVALID_MFN;
+  817:         }
+  818:         mfn = l4e_get_mfn(*l4e);
+  819:         recalc = needs_recalc(l4, *l4e);
+  820:         unmap_domain_page(l4e);
+  821:     }
+  822:     {
+  823:         l3_pgentry_t *l3e = map_domain_page(mfn);
+  824:         l3e += l3_table_offset(addr);
+  825:         if ( page_order )
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-pt.c:826-910 ---
+  826:             *page_order = 2 * PAGETABLE_ORDER;
+  827: 
+  828: pod_retry_l3:
+  829:         flags = l3e_get_flags(*l3e);
+  830:         if ( !(flags & _PAGE_PRESENT) )
+  831:         {
+  832:             if ( p2m_is_pod(p2m_flags_to_type(flags)) )
+  833:             {
+  834:                 if ( q & P2M_ALLOC )
+  835:                 {
+  836:                     if ( p2m_pod_demand_populate(p2m, gfn_, PAGE_ORDER_1G) )
+  837:                         goto pod_retry_l3;
+  838:                     gdprintk(XENLOG_ERR, "%s: Allocate 1GB failed!\n", __func__);
+  839:                 }
+  840:                 else
+  841:                     *t = p2m_populate_on_demand;
+  842:             }
+  843:             unmap_domain_page(l3e);
+  844:             return INVALID_MFN;
+  845:         }
+  846:         if ( flags & _PAGE_PSE )
+  847:         {
+  848:             mfn = mfn_add(l3e_get_mfn(*l3e),
+  849:                           l2_table_offset(addr) * L1_PAGETABLE_ENTRIES +
+  850:                           l1_table_offset(addr));
+  851:             *t = p2m_recalc_type(recalc || _needs_recalc(flags),
+  852:                                  p2m_flags_to_type(flags), p2m, gfn);
+  853:             unmap_domain_page(l3e);
+  854: 
+  855:             ASSERT(mfn_valid(mfn) || !p2m_is_ram(*t));
+  856:             return (p2m_is_valid(*t)) ? mfn : INVALID_MFN;
+  857:         }
+  858: 
+  859:         mfn = l3e_get_mfn(*l3e);
+  860:         if ( _needs_recalc(flags) )
+  861:             recalc = 1;
+  862:         unmap_domain_page(l3e);
+  863:     }
+  864: 
+  865:     l2e = map_domain_page(mfn);
+  866:     l2e += l2_table_offset(addr);
+  867:     if ( page_order )
+  868:         *page_order = PAGETABLE_ORDER;
+  869: 
+  870: pod_retry_l2:
+  871:     flags = l2e_get_flags(*l2e);
+  872:     if ( !(flags & _PAGE_PRESENT) )
+  873:     {
+  874:         /* PoD: Try to populate a 2-meg chunk */
+  875:         if ( p2m_is_pod(p2m_flags_to_type(flags)) )
+  876:         {
+  877:             if ( q & P2M_ALLOC ) {
+  878:                 if ( p2m_pod_demand_populate(p2m, gfn_, PAGE_ORDER_2M) )
+  879:                     goto pod_retry_l2;
+  880:             } else
+  881:                 *t = p2m_populate_on_demand;
+  882:         }
+  883:     
+  884:         unmap_domain_page(l2e);
+  885:         return INVALID_MFN;
+  886:     }
+  887:     if ( flags & _PAGE_PSE )
+  888:     {
+  889:         mfn = mfn_add(l2e_get_mfn(*l2e), l1_table_offset(addr));
+  890:         *t = p2m_recalc_type(recalc || _needs_recalc(flags),
+  891:                              p2m_flags_to_type(flags), p2m, gfn);
+  892:         unmap_domain_page(l2e);
+  893:         
+  894:         ASSERT(mfn_valid(mfn) || !p2m_is_ram(*t));
+  895:         return (p2m_is_valid(*t)) ? mfn : INVALID_MFN;
+  896:     }
+  897: 
+  898:     mfn = l2e_get_mfn(*l2e);
+  899:     if ( needs_recalc(l2, *l2e) )
+  900:         recalc = 1;
+  901:     unmap_domain_page(l2e);
+  902: 
+  903:     l1e = map_domain_page(mfn);
+  904:     l1e += l1_table_offset(addr);
+  905:     if ( page_order )
+  906:         *page_order = 0;
+  907: 
+  908: pod_retry_l1:
+  909:     flags = l1e_get_flags(*l1e);
+  910:     l1t = p2m_flags_to_type(flags);
+
+=== C. XSA-534: mapcache_domain_init & per-domain slot layout ===
+mapcache/PERDOMAIN refs:
+xen/arch/x86/domain.c:879:        if ( (rc = mapcache_domain_init(d)) != 0 )
+xen/arch/x86/domain_page.c:226:int mapcache_domain_init(struct domain *d)
+xen/arch/x86/include/asm/config.h:205:#define PERDOMAIN_VIRT_SLOT(s)  (PERDOMAIN_VIRT_START + (s) * \
+xen/arch/x86/include/asm/config.h:295:#define GDT_LDT_VIRT_START       PERDOMAIN_VIRT_SLOT(0)
+xen/arch/x86/include/asm/config.h:307:#define MAPCACHE_VIRT_START      PERDOMAIN_VIRT_SLOT(1)
+xen/arch/x86/include/asm/config.h:312:#define ARG_XLAT_VIRT_START      PERDOMAIN_VIRT_SLOT(2)
+xen/arch/x86/include/asm/domain.h:76:int mapcache_domain_init(struct domain *d);
+xen/arch/x86/mm.c:6374:           va < PERDOMAIN_VIRT_SLOT(PERDOMAIN_SLOTS));
+xen/arch/x86/mm.c:6492:           va < PERDOMAIN_VIRT_SLOT(PERDOMAIN_SLOTS));
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/domain_page.c:260-355 ---
+  260: 
+  261:     if ( !is_pv_vcpu(v) || !dcache->inuse )
+  262:         return 0;
+  263: 
+  264:     if ( ents > dcache->entries )
+  265:     {
+  266:         /* Populate page tables. */
+  267:         int rc = create_perdomain_mapping(d, MAPCACHE_VIRT_START, ents,
+  268:                                           NIL(l1_pgentry_t *), NULL);
+  269: 
+  270:         /* Populate bit maps. */
+  271:         if ( !rc )
+  272:             rc = create_perdomain_mapping(d, (unsigned long)dcache->inuse,
+  273:                                           nr, NULL, NIL(struct page_info *));
+  274:         if ( !rc )
+  275:             rc = create_perdomain_mapping(d, (unsigned long)dcache->garbage,
+  276:                                           nr, NULL, NIL(struct page_info *));
+  277: 
+  278:         if ( rc )
+  279:             return rc;
+  280: 
+  281:         dcache->entries = ents;
+  282:     }
+  283: 
+  284:     /* Mark all maphash entries as not in use. */
+  285:     BUILD_BUG_ON(MAPHASHENT_NOTINUSE < MAPCACHE_ENTRIES);
+  286:     for ( i = 0; i < MAPHASH_ENTRIES; i++ )
+  287:     {
+  288:         struct vcpu_maphash_entry *hashent = &v->arch.pv.mapcache.hash[i];
+  289: 
+  290:         hashent->mfn = ~0UL; /* never valid to map */
+  291:         hashent->idx = MAPHASHENT_NOTINUSE;
+  292:     }
+  293: 
+  294:     return 0;
+  295: }
+  296: 
+  297: void *map_domain_page_global(mfn_t mfn)
+  298: {
+  299:     ASSERT(!in_irq() &&
+  300:            ((system_state >= SYS_STATE_boot &&
+  301:              system_state < SYS_STATE_active) ||
+  302:             local_irq_is_enabled()));
+  303: 
+  304: #ifdef NDEBUG
+  305:     if ( mfn_x(mfn) <= PFN_DOWN(__pa(HYPERVISOR_VIRT_END - 1)) )
+  306:         return mfn_to_virt(mfn_x(mfn));
+  307: #endif
+  308: 
+  309:     return vmap(&mfn, 1);
+  310: }
+  311: 
+  312: void unmap_domain_page_global(const void *ptr)
+  313: {
+  314:     unsigned long va = (unsigned long)ptr;
+  315: 
+  316:     if ( va >= DIRECTMAP_VIRT_START )
+  317:         return;
+  318: 
+  319:     ASSERT(va >= VMAP_VIRT_START && va < VMAP_VIRT_END);
+  320: 
+  321:     vunmap(ptr);
+  322: }
+  323: 
+  324: /* Translate a map-domain-page'd address to the underlying MFN */
+  325: mfn_t domain_page_map_to_mfn(const void *ptr)
+  326: {
+  327:     unsigned long va = (unsigned long)ptr;
+  328: 
+  329:     if ( va >= DIRECTMAP_VIRT_START )
+  330:         return _mfn(virt_to_mfn(ptr));
+  331: 
+  332:     if ( va >= VMAP_VIRT_START && va < VMAP_VIRT_END )
+  333:         return vmap_to_mfn(va);
+  334: 
+  335:     ASSERT(va >= MAPCACHE_VIRT_START && va < MAPCACHE_VIRT_END);
+  336: 
+  337:     return l1e_get_mfn(__linear_l1_table[l1_linear_offset(va)]);
+  338: }
+
+=== D. XSA-540: grant_table_init max_grant_version enforcement ===
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/grant_table.c:1985-2045 ---
+ 1985: 
+ 1986: int grant_table_init(struct domain *d, int max_grant_frames,
+ 1987:                      int max_maptrack_frames, unsigned int options)
+ 1988: {
+ 1989:     struct grant_table *gt;
+ 1990:     unsigned int max_grant_version = options & XEN_DOMCTL_GRANT_version_mask;
+ 1991:     int ret = -ENOMEM;
+ 1992: 
+ 1993:     if ( !max_grant_version )
+ 1994:     {
+ 1995:         dprintk(XENLOG_INFO, "%pd: invalid grant table version 0 requested\n",
+ 1996:                 d);
+ 1997:         return -EINVAL;
+ 1998:     }
+ 1999:     if ( max_grant_version > opt_gnttab_max_version )
+ 2000:     {
+ 2001:         dprintk(XENLOG_INFO,
+ 2002:                 "%pd: requested grant version (%u) greater than supported (%u)\n",
+ 2003:                 d, max_grant_version, opt_gnttab_max_version);
+ 2004:         return -EINVAL;
+ 2005:     }
+ 2006: 
+ 2007:     /* Apply defaults if no value was specified */
+ 2008:     if ( max_grant_frames < 0 )
+ 2009:         max_grant_frames = opt_max_grant_frames;
+ 2010:     if ( max_maptrack_frames < 0 )
+ 2011:         max_maptrack_frames = opt_max_maptrack_frames;
+ 2012: 
+ 2013:     if ( max_grant_frames < INITIAL_NR_GRANT_FRAMES )
+ 2014:     {
+ 2015:         dprintk(XENLOG_INFO, "Bad grant table size: %u frames\n", max_grant_frames);
+ 2016:         return -EINVAL;
+ 2017:     }
+ 2018: 
+ 2019:     if ( (gt = xzalloc(struct grant_table)) == NULL )
+ 2020:         return -ENOMEM;
+ 2021: 
+ 2022:     /* Simple stuff. */
+ 2023:     percpu_rwlock_resource_init(&gt->lock, grant_rwlock);
+ 2024:     spin_lock_init(&gt->maptrack_lock);
+ 2025: 
+ 2026:     gt->gt_version = 1;
+ 2027:     gt->max_grant_frames = max_grant_frames;
+ 2028:     gt->max_maptrack_frames = max_maptrack_frames;
+ 2029:     gt->max_version = max_grant_version;
+ 2030: 
+ 2031:     /* Install the structure early to simplify the error path. */
+ 2032:     gt->domain = d;
+ 2033:     d->grant_table = gt;
+ 2034: 
+ 2035:     /* Active grant table. */
+ 2036:     gt->active = xzalloc_array(struct active_grant_entry *,
+ 2037:                                max_nr_active_grant_frames(gt));
+ 2038:     if ( gt->active == NULL )
+ 2039:         goto out;
+ 2040: 
+ 2041:     /* Tracking of mapped foreign frames table */
+ 2042:     if ( gt->max_maptrack_frames )
+ 2043:     {
+ 2044:         gt->maptrack = vzalloc(gt->max_maptrack_frames * sizeof(*gt->maptrack));
+ 2045:         if ( gt->maptrack == NULL )
+--- /srv/lanes/EXP-U60-ver/work/trees/q-main/xen/common/grant_table.c:1985-2045 ---
+ 1985: }
+ 1986: 
+ 1987: int grant_table_init(struct domain *d, int max_grant_frames,
+ 1988:                      int max_maptrack_frames, unsigned int options)
+ 1989: {
+ 1990:     struct grant_table *gt;
+ 1991:     unsigned int max_grant_version = options & XEN_DOMCTL_GRANT_version_mask;
+ 1992:     int ret = -ENOMEM;
+ 1993: 
+ 1994:     if ( !max_grant_version )
+ 1995:     {
+ 1996:         dprintk(XENLOG_INFO, "%pd: invalid grant table version 0 requested\n",
+ 1997:                 d);
+ 1998:         return -EINVAL;
+ 1999:     }
+ 2000:     if ( max_grant_version > opt_gnttab_max_version )
+ 2001:     {
+ 2002:         dprintk(XENLOG_INFO,
+ 2003:                 "%pd: requested grant version (%u) greater than supported (%u)\n",
+ 2004:                 d, max_grant_version, opt_gnttab_max_version);
+ 2005:         return -EINVAL;
+ 2006:     }
+ 2007: 
+ 2008:     /* Apply defaults if no value was specified */
+ 2009:     if ( max_grant_frames < 0 )
+ 2010:         max_grant_frames = opt_max_grant_frames;
+ 2011:     if ( max_maptrack_frames < 0 )
+ 2012:         max_maptrack_frames = opt_max_maptrack_frames;
+ 2013: 
+ 2014:     if ( max_grant_frames < INITIAL_NR_GRANT_FRAMES )
+ 2015:     {
+ 2016:         dprintk(XENLOG_INFO, "Bad grant table size: %u frames\n", max_grant_frames);
+ 2017:         return -EINVAL;
+ 2018:     }
+ 2019: 
+ 2020:     if ( (gt = xvzalloc(struct grant_table)) == NULL )
+ 2021:         return -ENOMEM;
+ 2022: 
+ 2023:     /* Simple stuff. */
+ 2024:     percpu_rwlock_resource_init(&gt->lock, grant_rwlock);
+ 2025:     spin_lock_init(&gt->maptrack_lock);
+ 2026: 
+ 2027:     gt->gt_version = 1;
+ 2028:     gt->max_grant_frames = max_grant_frames;
+ 2029:     gt->max_maptrack_frames = max_maptrack_frames;
+ 2030:     gt->max_version = max_grant_version;
+ 2031: 
+ 2032:     /* Install the structure early to simplify the error path. */
+ 2033:     gt->domain = d;
+ 2034:     d->grant_table = gt;
+ 2035: 
+ 2036:     /* Active grant table. */
+ 2037:     gt->active = xvzalloc_array(struct active_grant_entry *,
+ 2038:                                 max_nr_active_grant_frames(gt));
+ 2039:     if ( gt->active == NULL )
+ 2040:         goto out;
+ 2041: 
+ 2042:     /* Tracking of mapped foreign frames table */
+ 2043:     if ( gt->max_maptrack_frames )
+ 2044:     {
+ 2045:         gt->maptrack = xvzalloc_array(struct grant_mapping *,
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/tools/libs/light/libxl_create.c:525-550 ---
+  525:         if (libxl__timer_mode_is_default(&b_info->timer_mode))
+  526:             b_info->timer_mode = LIBXL_TIMER_MODE_NO_DELAY_FOR_MISSED_TICKS;
+  527: 
+  528:         libxl_defbool_setdefault(&b_info->apic,                     true);
+  529:         libxl_defbool_setdefault(&b_info->nested_hvm,               false);
+  530:     }
+  531: 
+  532:     if (b_info->max_grant_version == LIBXL_MAX_GRANT_DEFAULT) {
+  533:         if (info.cap_gnttab_v2)
+  534:             b_info->max_grant_version = 2;
+  535:         else if (info.cap_gnttab_v1)
+  536:             b_info->max_grant_version = 1;
+  537:         else
+  538:             /* No grant table support reported */
+  539:             b_info->max_grant_version = 0;
+  540:     } else if (b_info->max_grant_version & ~XEN_DOMCTL_GRANT_version_mask) {
+  541:         LOG(ERROR, "max grant version %d out of range",
+  542:             b_info->max_grant_version);
+  543:         return -ERROR_INVAL;
+  544:     }
+  545: 
+  546:     /* Assume that providing a bootloader user implies enabling restrict. */
+  547:     libxl_defbool_setdefault(&b_info->bootloader_restrict,
+  548:                              !!b_info->bootloader_user);
+  549:     /* ENV takes precedence over provided domain_build_info. */
+  550:     if (getenv("LIBXL_BOOTLOADER_RESTRICT") ||
+
+=== E. XSA-533 & XSA-539: 9pfsd & libxl_genid in Xen trees ===
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/tools/9pfsd/io.c:1360-1405 ---
+ 1360:     uint32_t fid;
+ 1361:     uint64_t off;
+ 1362:     unsigned int len;
+ 1363:     uint32_t written;
+ 1364:     void *buf;
+ 1365:     struct p9_fid *fidp;
+ 1366:     int ret;
+ 1367: 
+ 1368:     ret = fill_data(ring, "ULD", &fid, &off, &len, ring->buffer);
+ 1369:     if ( ret != 3 )
+ 1370:     {
+ 1371:         p9_error(ring, hdr->tag, EINVAL);
+ 1372:         return;
+ 1373:     }
+ 1374: 
+ 1375:     fidp = get_fid_ref(device, fid);
+ 1376:     if ( !fidp || !fidp->opened || fidp->isdir )
+ 1377:     {
+ 1378:         p9_error(ring, hdr->tag, EBADF);
+ 1379:         goto out;
+ 1380:     }
+ 1381: 
+ 1382:     buf = ring->buffer;
+ 1383: 
+ 1384:     while ( len != 0 )
+ 1385:     {
+ 1386:         ret = pwrite(fidp->fd, buf, len, off);
+ 1387:         if ( ret < 0 )
+ 1388:             break;
+ 1389:         len -= ret;
+ 1390:         buf += ret;
+ 1391:         off += ret;
+ 1392:     }
+ 1393: 
+ 1394:     written = buf - ring->buffer;
+ 1395:     if ( written == 0 )
+ 1396:     {
+ 1397:         p9_error(ring, hdr->tag, errno);
+ 1398:         goto out;
+ 1399:     }
+ 1400:     fill_buffer(ring, hdr->cmd + 1, hdr->tag, "U", &written);
+ 1401: 
+ 1402:  out:
+ 1403:     free_fid(device, fidp);
+ 1404: }
+ 1405: 
+--- /srv/lanes/EXP-U60-ver/work/trees/q-main/tools/9pfsd/io.c:1360-1405 ---
+ 1360: static void p9_write(struct ring *ring, struct p9_header *hdr)
+ 1361: {
+ 1362:     device *device = ring->device;
+ 1363:     uint32_t fid;
+ 1364:     uint64_t off;
+ 1365:     unsigned int len;
+ 1366:     uint32_t written;
+ 1367:     void *buf;
+ 1368:     struct p9_fid *fidp;
+ 1369:     int ret;
+ 1370: 
+ 1371:     ret = fill_data(ring, "ULD", &fid, &off, &len, ring->buffer);
+ 1372:     if ( ret != 3 )
+ 1373:     {
+ 1374:         p9_error(ring, hdr->tag, EINVAL);
+ 1375:         return;
+ 1376:     }
+ 1377: 
+ 1378:     fidp = get_fid_ref(device, fid);
+ 1379:     if ( !fidp || !fidp->opened || fidp->isdir )
+ 1380:     {
+ 1381:         p9_error(ring, hdr->tag, EBADF);
+ 1382:         goto out;
+ 1383:     }
+ 1384: 
+ 1385:     buf = ring->buffer;
+ 1386: 
+ 1387:     while ( len != 0 )
+ 1388:     {
+ 1389:         ret = pwrite(fidp->fd, buf, len, off);
+ 1390:         if ( ret < 0 )
+ 1391:             break;
+ 1392:         len -= ret;
+ 1393:         buf += ret;
+ 1394:         off += ret;
+ 1395:     }
+ 1396: 
+ 1397:     written = buf - ring->buffer;
+ 1398:     if ( written == 0 )
+ 1399:     {
+ 1400:         p9_error(ring, hdr->tag, errno);
+ 1401:         goto out;
+ 1402:     }
+ 1403:     fill_buffer(ring, hdr->cmd + 1, hdr->tag, "U", &written);
+ 1404: 
+ 1405:  out:
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/tools/libs/light/libxl_genid.c:75-115 ---
+   75:     dom_path = libxl__xs_get_dompath(gc, domid);
+   76:     if (!dom_path) {
+   77:         rc = ERROR_FAIL;
+   78:         goto out;
+   79:     }
+   80:     rc = libxl__xs_printf(gc, XBT_NULL,
+   81: 			  GCSPRINTF("%s/platform/generation-id", dom_path),
+   82: 			  "%"PRIu64 ":%" PRIu64, genid[0], genid[1]);
+   83:     if (rc < 0)
+   84:         goto out;
+   85: 
+   86:     /*
+   87:      * Update the ID in guest memory (if available).
+   88:      */
+   89:     xc_hvm_param_get(ctx->xch, domid, HVM_PARAM_VM_GENERATION_ID_ADDR, &paddr);
+   90:     if (paddr) {
+   91:         void *vaddr;
+   92: 
+   93:         vaddr = xc_map_foreign_range(ctx->xch, domid, XC_PAGE_SIZE,
+   94:                                      PROT_READ | PROT_WRITE,
+   95:                                      paddr >> XC_PAGE_SHIFT);
+   96:         if (vaddr == NULL) {
+   97:             rc = ERROR_FAIL;
+   98:             goto out;
+   99:         }
+  100:         memcpy(vaddr + (paddr & ~XC_PAGE_MASK), genid, 2 * sizeof(*genid));
+  101:         munmap(vaddr, XC_PAGE_SIZE);
+  102: 
+  103:         /*
+  104:          * The spec requires an ACPI Notify event is injected into the
+  105:          * guest when the generation ID is changed.
+  106:          *
+  107:          * This is only called for domains that are suspended or newly
+  108:          * created and they won't be in a state to receive such an
+  109:          * event.
+  110:          */
+  111:     }
+  112: 
+  113:     rc = 0;
+  114: 
+  115:   out:
+
+=== F. qubes-linux-kernel REVERTS & UPSTREAM LINUX v7.3.9/v6.18.68/v6.12.122 ===
+--- qubes-linux-kernel origin/main ---
+commit 869282ab7274c7b4f04c313398fea806e10ec51a
+Merge: 18a5b15 0353219
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:54:12 2026 +0100
+
+    Merge remote-tracking branch 'origin/pr/1436'
+    
+    * origin/pr/1436:
+      Update to kernel-7.3.9
+
+commit 18a5b15c8565381b2dd991be0f9edc3e698b16e6
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:20:03 2026 +0100
+
+    Revert "Apply XSA-544 patches"
+    
+    Already included upstream
+    This reverts commit 1cf304990cfb6376799c75e96d77b138edc92c8b.
+
+ kernel.spec.in       |  2 --
+ xsa544-linux-1.patch | 53 -----------------------------------------------
+ xsa544-linux-2.patch | 58 ----------------------------------------------------
+ 3 files changed, 113 deletions(-)
+
+commit 0e2a15b40b2233599e732bc3ef420e48d307956b
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:19:54 2026 +0100
+
+    Revert "Apply XSA-546 patch"
+    
+    Already included upstream
+    This reverts commit ecc055857fcac0ff49013820089eb5368e4bf86d.
+
+ kernel.spec.in     |   1 -
+ xsa546-linux.patch | 103 -----------------------------------------------------
+ 2 files changed, 104 deletions(-)
+
+commit 035321942bea61e064421867f41578f4729e1efd
+Author: fepitre-bot <fepitre-bot@qubes-os.org>
+Date:   Mon Dec 14 17:51:34 2026 +0000
+
+    Update to kernel-7.3.9
+
+ config-base | 5 ++---
+ rel         | 2 +-
+ version     | 2 +-
+ 3 files changed, 4 insertions(+), 5 deletions(-)
+
+commit e5a69ec5ac2d816a274c482051e33acccd8f9a0f
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Thu Dec 10 13:09:35 2026 +0100
+
+    version 7.3.7-2
+
+ rel | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit ecc055857fcac0ff49013820089eb5368e4bf86d
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Thu Dec 10 13:08:54 2026 +0100
+
+    Apply XSA-546 patch
+
+ kernel.spec.in     |   1 +
+ xsa546-linux.patch | 103 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 104 insertions(+)
+  series.conf xen/xsa lines (11):
+    0003-mce-hide-EBUSY-initialization-error-on-Xen.patch
+    0005-pvops-respect-removable-xenstore-flag-for-block-devi.patch
+    0006-pvops-xen-blkfront-handle-FDEJECT-as-detach-request-.patch
+    0008-xen-Add-RING_COPY_RESPONSE.patch
+    0009-xen-netfront-copy-response-out-of-shared-buffer-befo.patch
+    0010-xen-netfront-do-not-use-data-already-exposed-to-back.patch
+    0011-xen-netfront-add-range-check-for-Tx-response-id.patch
+    0012-xen-blkfront-make-local-copy-of-response-before-usin.patch
+    0013-xen-blkfront-prepare-request-locally-only-then-put-i.patch
+    0014-xen-pcifront-pciback-Update-pciif.h-with-err-and-res.patch
+    0015-xen-pciback-add-attribute-to-allow-MSI-enable-flag-w.patch
+--- qubes-linux-kernel origin/stable-6.18 ---
+commit bca48be27d32876ff03a27b5348d6cf18e4427f5
+Merge: 3c5360d 5545bd8
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:22:44 2026 +0100
+
+    Merge remote-tracking branch 'origin/pr/1437' into stable-6.18
+    
+    * origin/pr/1437:
+      Update to kernel-6.18.68
+
+commit 3c5360d6823d2f2e217d73702bd0f8bbe062763e
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:22:18 2026 +0100
+
+    Revert "Apply XSA-544 patches"
+    
+    Already included upstream
+    This reverts commit 0cc679f49446067245ccaee440d11b249634c783.
+
+ kernel.spec.in       |  2 --
+ xsa544-linux-1.patch | 53 -----------------------------------------------
+ xsa544-linux-2.patch | 58 ----------------------------------------------------
+ 3 files changed, 113 deletions(-)
+
+commit ada3d61f0a6ba1e528a9cd0f1a767db98a796586
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:22:12 2026 +0100
+
+    Revert "Apply XSA-546 patch"
+    
+    Already included upstream
+    This reverts commit 57f9b7d15575cd60dd2b7e76b6350259a4eecf24.
+
+ kernel.spec.in     |   1 -
+ xsa546-linux.patch | 103 -----------------------------------------------------
+ 2 files changed, 104 deletions(-)
+
+commit 5545bd897f3a6c9a7e13a36d026bb0e4cc1dc286
+Author: fepitre-bot <fepitre-bot@qubes-os.org>
+Date:   Mon Dec 14 17:55:49 2026 +0000
+
+    Update to kernel-6.18.68
+
+ rel     | 2 +-
+ version | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+commit 733174787f5f9df892d8bffb3000fb5ddbcb2d50
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Thu Dec 10 13:27:13 2026 +0100
+
+    version 6.18.66-2
+
+ rel | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 57f9b7d15575cd60dd2b7e76b6350259a4eecf24
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Thu Dec 10 13:08:54 2026 +0100
+
+    Apply XSA-546 patch
+    
+    (cherry picked from commit ecc055857fcac0ff49013820089eb5368e4bf86d)
+
+ kernel.spec.in     |   1 +
+ xsa546-linux.patch | 103 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 104 insertions(+)
+  series.conf xen/xsa lines (11):
+    0003-mce-hide-EBUSY-initialization-error-on-Xen.patch
+    0005-pvops-respect-removable-xenstore-flag-for-block-devi.patch
+    0006-pvops-xen-blkfront-handle-FDEJECT-as-detach-request-.patch
+    0008-xen-Add-RING_COPY_RESPONSE.patch
+    0009-xen-netfront-copy-response-out-of-shared-buffer-befo.patch
+    0010-xen-netfront-do-not-use-data-already-exposed-to-back.patch
+    0011-xen-netfront-add-range-check-for-Tx-response-id.patch
+    0012-xen-blkfront-make-local-copy-of-response-before-usin.patch
+    0013-xen-blkfront-prepare-request-locally-only-then-put-i.patch
+    0014-xen-pcifront-pciback-Update-pciif.h-with-err-and-res.patch
+    0015-xen-pciback-add-attribute-to-allow-MSI-enable-flag-w.patch
+--- qubes-linux-kernel origin/stable-6.12 ---
+commit 5c1ab406a2bfb727f4d5d0ee60bc8b6526f3af66
+Merge: 7a05b74 b3bb98c
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:33:22 2026 +0100
+
+    Merge remote-tracking branch 'origin/pr/1434' into stable-6.12
+    
+    * origin/pr/1434:
+      Update to kernel-6.12.122
+
+commit 7a05b74d534754b199f04e84f336ed1944c7fc78
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:33:06 2026 +0100
+
+    Revert "Apply XSA-544 patches"
+    
+    Already included upstream
+    This reverts commit b9ba93000d9f9dc35bef74ab8b13914b7f3f5f05.
+
+ kernel.spec.in       |  2 --
+ xsa544-linux-1.patch | 53 -----------------------------------------------
+ xsa544-linux-2.patch | 58 ----------------------------------------------------
+ 3 files changed, 113 deletions(-)
+
+commit 5d1d6b97e58611636ac49e3e22fe80b0e5aa2b8b
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 04:32:51 2026 +0100
+
+    Revert "Apply XSA-546 patch"
+    
+    Already included upstream
+    This reverts commit d5af5f4db64c6fd0a77b9dd659da594425a5453a.
+
+ kernel.spec.in     |   1 -
+ xsa546-linux.patch | 103 -----------------------------------------------------
+ 2 files changed, 104 deletions(-)
+
+commit b3bb98cfb18eef389a11ab06a7c4159885749fd6
+Author: fepitre-bot <fepitre-bot@qubes-os.org>
+Date:   Mon Dec 14 17:43:37 2026 +0000
+
+    Update to kernel-6.12.122
+
+ rel     | 2 +-
+ version | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+commit 546581e3273a2094385bce5952fbcc3a13eb10ca
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Thu Dec 10 14:04:15 2026 +0100
+
+    version 6.12.120-2
+
+ rel | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit d5af5f4db64c6fd0a77b9dd659da594425a5453a
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Thu Dec 10 13:08:54 2026 +0100
+
+    Apply XSA-546 patch
+    
+    (cherry picked from commit ecc055857fcac0ff49013820089eb5368e4bf86d)
+
+ kernel.spec.in     |   1 +
+ xsa546-linux.patch | 103 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 104 insertions(+)
+  series.conf xen/xsa lines (11):
+    0003-mce-hide-EBUSY-initialization-error-on-Xen.patch
+    0005-pvops-respect-removable-xenstore-flag-for-block-devi.patch
+    0006-pvops-xen-blkfront-handle-FDEJECT-as-detach-request-.patch
+    0008-xen-Add-RING_COPY_RESPONSE.patch
+    0009-xen-netfront-copy-response-out-of-shared-buffer-befo.patch
+    0010-xen-netfront-do-not-use-data-already-exposed-to-back.patch
+    0011-xen-netfront-add-range-check-for-Tx-response-id.patch
+    0012-xen-blkfront-make-local-copy-of-response-before-usin.patch
+    0013-xen-blkfront-prepare-request-locally-only-then-put-i.patch
+    0014-xen-pcifront-pciback-Update-pciif.h-with-err-and-res.patch
+    0015-xen-pciback-add-attribute-to-allow-MSI-enable-flag-w.patch
+
+--- Linux upstream tag checks (fetch tags into worktree-less ref check) ---
+tag v7.3.9: rc=128 fatal: ambiguous argument 'v7.3.9^{commit}': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+v7.3.9^{commit}
+tag v6.18.68: rc=128 fatal: ambiguous argument 'v6.18.68^{commit}': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+v6.18.68^{commit}
+tag v6.12.122: rc=128 fatal: ambiguous argument 'v6.12.122^{commit}': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+v6.12.122^{commit}
+
+=== G. EXP-U16-01 RECHECK (XSA-524, 525, 535, 543) ===
+--- XSA-524 files in xsa.json ---
+  [{"name": "xsa524.patch", "project": "xen", "upstream": "Xen", "versions": [["4.17.x", "xen-unstable"]]}, {"name": "xsa524-fix.patch", "project": "xen", "upstream": "Xen", "versions": [["4.17.x", "xen-unstable"]]}]
+  xsa524.patch             on R4.3: fwd=FAIL rev=OK
+  xsa524.patch             on R4.4: fwd=OK rev=FAIL
+  xsa524-fix.patch         on R4.3: fwd=FAIL rev=OK
+  xsa524-fix.patch         on R4.4: fwd=FAIL rev=FAIL
+--- XSA-525 files in xsa.json ---
+  [{"name": "xsa525/xsa525-1.patch", "project": "xen", "upstream": "Xen", "versions": [["4.21.x", "xen-unstable"]]}, {"name": "xsa525/xsa525-2.patch", "project": "xen", "upstream": "Xen", "versions": [["4.21.x", "xen-unstable"]]}, {"name": "xsa525/xsa525-3.patch", "project": "xen", "upstream": "Xen", "versions": [["4.21.x", "xen-unstable"]]}, {"name": "xsa525/xsa525-4.18-1.patch", "project": "xen", "upstream": "Xen", "versions": [["4.17.x", "4.18.x"]]}, {"name": "xsa525/xsa525-4.18-2.patch", "project": "xen", "upstream": "Xen", "versions": [["4.17.x", "4.18.x"]]}, {"name": "xsa525/xsa525-4.18-3.patch", "project": "xen", "upstream": "Xen", "versions": [["4.17.x", "4.18.x"]]}, {"name": "xsa525/xsa525-4.19-1.patch", "project": "xen", "upstream": "Xen", "versions": [["4.19.x"]]}, {"name": "xsa525/xsa525-4.19-2.patch", "project": "xen", "upstream": "Xen", "versions": [["4.19.x"]]}, {"name": "xsa525/xsa525-4.19-3.patch", "project": "xen", "upstream": "Xen", "versions": [["4.19.x"]]}, {"name": "xsa525/xsa525-4.20-1.patch", "project": "xen", "upstream": "Xen", "versions": [["4.20.x"]]}, {"name": "xsa525/xsa525-4.20-2.patch", "project": "xen", "upstream": "Xen", "versions": [["4.20.x"]]}, {"name": "xsa525/xsa525-4.20-3.patch", "project": "xen", "upstream": "Xen", "versions": [["4.20.x"]]}]
+Traceback (most recent call last):
+  File "/srv/lanes/EXP-U60-ver/work/inspect_details.py", line 116, in <module>
+    pp = fetch_extra(f["name"])
+         ^^^^^^^^^^^^^^^^^^^^^^
+  File "/srv/lanes/EXP-U60-ver/work/inspect_details.py", line 77, in fetch_extra
+    open(dst, "wb").write(r.read())
+    ^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/srv/lanes/EXP-U60-ver/work/xsa/extra/xsa525/xsa525-1.patch'

@@ -1,0 +1,157 @@
+# Workaround check for QubesOS/qubes-issues#11407 (lane EXP-U32-11407-FABLE, Claude Opus 5.5), 2026-12-14
+# Script: wa11407-check.sh (below). It builds initramfs images into a temp dir with dracut --confdir and never writes /boot or /etc.
+
+## Run 1: the host's config (lab file 99-lab-generic.conf, hostonly=no)
+host=dom0 boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da date=2026-12-14T19:23:33Z kernel=6.18.64-1.qubes.fc41.x86_64
+dracut-103-4.fc41.x86_64
+lvm2-2.03.25-4.fc41.x86_64
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+--- /etc/dracut.conf.d
+## /etc/dracut.conf.d/99-lab-generic.conf
+hostonly="no"
+hostonly_cmdline="no"
+omit_dracutmodules+=" qubes-pciback "
+=== stock: dracut rc=0 after 38 s
+(no etc/lvm/devices/system.devices in the image)
+=== wa: dracut rc=0 after 40 s
+-rw-------   1 root     root          300 Aug 21  2025 etc/lvm/devices/system.devices
+=== devices file in the workaround image vs the host's
+59750abe8da25bca4f621f24e9f55335941781d3ad9c87d597f254efb9b1a770  -
+59750abe8da25bca4f621f24e9f55335941781d3ad9c87d597f254efb9b1a770  -
+temp dir removed
+0
+
+## Run 2: dracut's default config (lab file left out)
+host=dom0 boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da date=2026-12-14T19:26:03Z kernel=6.18.64-1.qubes.fc41.x86_64
+dracut-103-4.fc41.x86_64
+lvm2-2.03.25-4.fc41.x86_64
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+--- /etc/dracut.conf.d
+## /etc/dracut.conf.d/99-lab-generic.conf
+hostonly="no"
+hostonly_cmdline="no"
+omit_dracutmodules+=" qubes-pciback "
+=== default-stock: dracut rc=0 after 30 s
+-rw-r--r--   1 root     root       114539 Jul 12  2024 etc/lvm/lvm.conf
+(no mmc_block.ko in the image)
+kernel modules in the image: 404
+=== default-wa: dracut rc=0 after 31 s
+-rw-------   1 root     root          300 Aug 21  2025 etc/lvm/devices/system.devices
+-rw-r--r--   1 root     root       114539 Jul 12  2024 etc/lvm/lvm.conf
+(no mmc_block.ko in the image)
+kernel modules in the image: 404
+=== devices file in the default-wa image vs the host's
+59750abe8da25bca4f621f24e9f55335941781d3ad9c87d597f254efb9b1a770  -
+59750abe8da25bca4f621f24e9f55335941781d3ad9c87d597f254efb9b1a770  -
+temp dir removed
+0
+
+## wa11407-check.sh
+#!/bin/bash
+# Checks the #11407 workaround on a real dom0 without touching /boot or /etc: builds one initramfs
+# with the host's dracut config and one with the workaround's extra config file, both into a temp dir.
+set -u
+echo "host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) date=$(date -u +%FT%TZ) kernel=$(uname -r)"
+rpm -q dracut lvm2 qubes-core-dom0-linux
+echo "--- /etc/dracut.conf.d"
+for f in /etc/dracut.conf.d/*; do echo "## $f"; cat "$f"; done
+D=$(mktemp -d /tmp/wa11407.XXXX)
+mkdir "$D/stock.d" "$D/wa.d" "$D/default-stock.d" "$D/default-wa.d"
+cp -a /etc/dracut.conf.d/. "$D/stock.d/"
+cp -a /etc/dracut.conf.d/. "$D/wa.d/"
+echo 'install_optional_items+=" /etc/lvm/devices/system.devices "' > "$D/wa.d/lvm-devices.conf"
+cp "$D/wa.d/lvm-devices.conf" "$D/default-wa.d/"
+for arm in ${ARMS:-stock wa}; do
+    start=$(date +%s)
+    dracut --confdir "$D/$arm.d" -f "$D/$arm.img" "$(uname -r)" > "$D/$arm.log" 2>&1
+    rc=$?
+    echo "=== $arm: dracut rc=$rc after $(( $(date +%s) - start )) s"
+    lsinitrd "$D/$arm.img" | grep -E 'etc/lvm/(lvm\.conf|devices/system\.devices)$' || echo "(no etc/lvm/devices/system.devices in the image)"
+    lsinitrd "$D/$arm.img" | grep -m1 -E 'mmc_block\.ko' || echo "(no mmc_block.ko in the image)"
+    lsinitrd "$D/$arm.img" | grep -c '\.ko' | sed 's/^/kernel modules in the image: /'
+done
+WA=${WA_IMG:-wa}
+echo "=== devices file in the $WA image vs the host's"
+lsinitrd -f etc/lvm/devices/system.devices "$D/$WA.img" | sha256sum
+sha256sum < /etc/lvm/devices/system.devices
+rm -rf "$D"
+echo "temp dir removed"
+
+## Run 3 (2026-12-14T20:00Z, Claude Fable 5.2): the three commands exactly as published in body.md, as the dom0 user
+# Host: the standing nested lab dom0 on aws4 (ssh alias aws4-lab-dom0, a Qubes OS 4.3.2 KVM guest on the KVM host of run 1), under flock /root/e2e/LOCK.
+# SWAP.log there: START 2026-12-14T20:00:35Z, END 2026-12-14T20:02:40Z (rc=0, /boot restored byte for byte, config file removed, rpm -V clean).
+# Checked again from outside after the run: same sha256 sums and mtimes of the three images as before, /etc/dracut.conf.d empty, lock free.
+# Published copy: proof folder logs/workaround-commands.txt, scripts/workaround-check.sh, scripts/workaround-commands.txt.
+
+host=dom0 boot_id=67a87fa9-1d40-4abe-a6a0-7488be1aa60a date=2026-12-14T20:00:35Z kernel=6.18.66-2.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+dracut-103-4.fc41.x86_64
+lvm2-2.03.25-4.fc41.x86_64
+files in /etc/dracut.conf.d: 0
+/usr/lib/dracut/dracut.conf.d/01-dist.conf:hostonly="yes"
+### before
+3dc8a705410b088c5db025db5c75ebc4ac15333060e13ee40105ab1569e66fc8  /boot/initramfs-6.18.51-1.qubes.fc41.x86_64.img
+b0b0ef5c4e07dc28316b574d1e899c3b55967b020d3bd871384c5e1e8c12871f  /boot/initramfs-6.18.64-1.qubes.fc41.x86_64.img
+92e263f5758aea265bbeab29552918b9907b3be11c545ee171f67251d360f1b7  /boot/initramfs-6.18.66-2.qubes.fc41.x86_64.img
+/boot/initramfs-6.18.51-1.qubes.fc41.x86_64.img: 406 kernel modules, 0 LVM devices file
+/boot/initramfs-6.18.64-1.qubes.fc41.x86_64.img: 406 kernel modules, 0 LVM devices file
+/boot/initramfs-6.18.66-2.qubes.fc41.x86_64.img: 406 kernel modules, 0 LVM devices file
+$ sudo lsinitrd | grep system.devices
+(exit code 1)
+### the commands as published, run as user
+$ echo 'install_optional_items+=" /etc/lvm/devices/system.devices "' | sudo tee /etc/dracut.conf.d/lvm-devices.conf
+install_optional_items+=" /etc/lvm/devices/system.devices "
+(exit code 0)
+(took 0 s)
+$ sudo dracut -f --regenerate-all
+(exit code 0)
+(took 83 s)
+$ sudo lsinitrd | grep system.devices
+-rw-------   1 root     root          363 Aug 21  2025 etc/lvm/devices/system.devices
+(exit code 0)
+(took 3 s)
+### after
+139e0dd6bf19e9095a76ce212e62889f90ea34036f523a0e3d89c33ad10557e1  /boot/initramfs-6.18.51-1.qubes.fc41.x86_64.img
+a657942855cd53f8fb36ea84f9aae2b0669b02a1670cdeea0e74a5f3e43ce2a9  /boot/initramfs-6.18.64-1.qubes.fc41.x86_64.img
+54c57b53b7b15c17039bd8cd9d2ef0be965c48cc3a457e3d472a88dda6a98552  /boot/initramfs-6.18.66-2.qubes.fc41.x86_64.img
+/boot/initramfs-6.18.51-1.qubes.fc41.x86_64.img: 406 kernel modules, 1 LVM devices file
+/boot/initramfs-6.18.64-1.qubes.fc41.x86_64.img: 406 kernel modules, 1 LVM devices file
+/boot/initramfs-6.18.66-2.qubes.fc41.x86_64.img: 406 kernel modules, 1 LVM devices file
+sha256 of the devices file in the image of the running kernel, then of /etc/lvm/devices/system.devices:
+85ec8451aa7afb948b544e72cda5909b4f3bc6dfb4cb942581ea691bff3a6847  -
+85ec8451aa7afb948b544e72cda5909b4f3bc6dfb4cb942581ea691bff3a6847  -
+files in /boot with a new sha256:
+./initramfs-6.18.51-1.qubes.fc41.x86_64.img
+./initramfs-6.18.64-1.qubes.fc41.x86_64.img
+./initramfs-6.18.66-2.qubes.fc41.x86_64.img
+### restore
+every file in /boot has the sha256 it had before; files in /etc/dracut.conf.d: 0
+
+## wa-wrap.sh (internal gate and SWAP.log entries)
+#!/bin/bash
+# Internal, for the shared lab dom0s: version gate and SWAP.log entries around workaround-check.sh.
+# Started under flock /root/e2e/LOCK by wa-launch.sh.
+set -u
+cd "$(dirname "$0")" || exit 1
+lane=EXP-U32-11407-FABLE
+bid=$(cat /proc/sys/kernel/random/boot_id)
+log() { echo "$(date -u +%FT%TZ) $lane $*" >> /root/e2e/SWAP.log; }
+have=$(rpm -q qubes-core-dom0-linux)
+verify=$(rpm -V qubes-core-dom0-linux dracut 2>&1)
+avail=$(df --output=avail -k /var/tmp | tail -n 1)
+conf=$(ls -A /etc/dracut.conf.d | tr '\n' ' ')
+if [ "$have" != qubes-core-dom0-linux-4.3.26-1.fc41.x86_64 ] || [ -n "$conf" ] || [ -n "$verify" ] \
+    || [ "$(lsinitrd | grep -c system.devices)" != 0 ] || [ "$avail" -lt 1000000 ]; then
+    echo "WA11407-SKIP boot_id=$bid have=$have conf=[$conf] rpmV=[$verify] avail=$avail"
+    exit 3
+fi
+log "START: the #11407 workaround commands as published (config file lvm-devices.conf, dracut -f --regenerate-all, lsinitrd); the /boot images are copied first and restored after, no package change (boot_id $bid)"
+bash workaround-check.sh wa-commands.txt user > run.log 2>&1
+rc=$?
+after=$(rpm -V qubes-core-dom0-linux dracut 2>&1)
+left=$(test -e /etc/dracut.conf.d/lvm-devices.conf && echo yes || echo no)
+ok=$(grep -c '^every file in /boot has the sha256 it had before' run.log)
+log "END: rc=$rc; /boot restored byte for byte: $ok of 1; lvm-devices.conf left: $left; rpm -V: [$after]"
+cat run.log
+echo "WA11407-DONE rc=$rc boot_id=$bid restored=$ok conf_left=$left rpmV=[$after]"

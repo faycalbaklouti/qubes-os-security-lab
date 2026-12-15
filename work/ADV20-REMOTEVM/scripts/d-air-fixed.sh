@@ -1,0 +1,1 @@
+bash /root/adv20/run/poc-air.sh > /root/adv20/logs/arm2-fixed/two-systems-cases.txt 2>&1; grep -v -E '^(boot_id|[0-9a-f]{64})' /root/adv20/logs/arm2-fixed/two-systems-cases.txt

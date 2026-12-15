@@ -1,0 +1,627 @@
+{
+ "__typename": "PullRequest",
+ "number": 703,
+ "title": "Add qubes.ConnectUDP and qvm-connect-udp [feat:mid]",
+ "body": "Adds `qvm-connect-udp` and the `qubes.ConnectUDP` service, forwarding UDP datagrams between qubes the way `qvm-connect-tcp` and `qubes.ConnectTCP` do for TCP. Implements QubesOS/qubes-issues#11335.\n\n```\n# dom0, /etc/qubes/policy.d/30-connect-udp.policy\nqubes.ConnectUDP +53 work resolver allow\n# in work\nqvm-connect-udp 1053:resolver:53\n```\n\n### Design summary\n\n- `qvm-connect-udp [--bind ADDRESS] [--max-senders N] [LOCALPORT]:QUBE:PORT` multiplexes senders over one qrexec call to `qubes.ConnectUDP+PORT` (sending to `127.0.0.1:PORT`, port authorized solely by dom0 policy; no default allow rule is installed, explicit deny is in QubesOS/qubes-core-admin#997).\n- Each datagram carries a 32-bit sender id (never reused within a call) and 16-bit length; each sender gets its own target source port (up to 256 active senders by default, max 4096, 60 s idle timeout).\n- Both ends pace against loopback socket fill via unprivileged `sock_diag`, batch small datagrams with `recvmmsg`/`sendmmsg`, and opt into qrexec 1 MiB buffers only when `gntalloc` limit >= 16,384.\n- Written in Rust (`tokio`, `socket2`, `libc`, offline distro crates, `rustc >= 1.63`), with man page `doc/vm-tools/qvm-connect-udp.rst`.\n\n### Verification\n\n- 25 Rust unit tests, 4 doc tests, and 26 socket/process contract tests (`qubesagent/test_connect_udp.py`) pass with warnings as errors across Debian 12/13/forky, Ubuntu 24.04, Fedora 44/45, and Arch; packages build reproducibly.\n- Passed 10 live nested Qubes OS 4.3.2 checks under dom0 policy (`qubes.ConnectUDP`, 0 and 65,507 B datagrams, sender limits, `--bind`, denied port, buffer choice).\n- On real hardware (via `qubes.VMShell`), 0 receiver drops across 395 runs (22 current version); slow-receiver CPU dropped 5-10x.\n\n### Tested end to end\n\nBare-metal Qubes OS 4.3.2 (Xen 4.19.6, qrexec 4.3.15, stock `qubes-core-dom0` 4.3.53 policy). This commit was cherry-picked onto the 4.3.48 release, built into `qubes-core-agent` RPMs and installed in one Fedora 44 template used by both qubes. The Rust crate, service and packaging files are identical to this head; only `qubes-rpc/Makefile` (adapted to the 4.3 build) and `README.md` differ, see [backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eceb2105240e03d545037b34fd298424d7b021b6/proofs/QubesOS__qubes-core-agent-linux__703/backport-equivalence.txt). The client qube had no NetVM.\n\n| Check | Result |\n|---|---|\n| Stock template | no `qvm-connect-udp`, no `qubes.ConnectUDP` |\n| No policy rule | refused, forwarder exits |\n| `qubes.ConnectUDP +53 client server allow`, DNS to a test resolver | 200/200 answers with matching ids |\n| Port not in that rule (`+5353`) | refused |\n| WireGuard tunnel through `qvm-connect-udp` (`+51820`) | handshake, 5/5 pings |\n| `qvm-connect-tcp` (`qubes.ConnectTCP +2222`) | still works |\n\n```\n### 3b: same rule, 200 queries in a row (integrity)\nanswered with matching id: 200/200\n### 4: WireGuard tunnel through qvm-connect-udp (+51820)\n5 packets transmitted, 5 received, 0% packet loss, time 2005ms\n  latest handshake: 4 seconds ago\n  transfer: 732 B received, 820 B sent\n```\n\nWith the stock 4.3 policy a late `qubes.ConnectUDP * @anyvm @anyvm allow` rule still lets calls through; QubesOS/qubes-core-admin#997 adds the default deny, and its run with these packages is in that PR. Not tested: Debian packages, QUIC, and a real upstream DNS server (the resolver was a local test server). GitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-agent-linux/-/pipelines/3178419802). Full logs: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eceb2105240e03d545037b34fd298424d7b021b6/proofs/QubesOS__qubes-core-agent-linux__703/README.md). Qube names in the trace are shortened to `test-*`.\n\n<details><summary>Full run with this PR: refusal, DNS, other port, WireGuard, qvm-connect-tcp</summary>\n\n```\n### run wg-stockdom0: template test-t703  [2026-12-12T19:43:13Z]\nqubes-core-dom0-4.3.53-1.fc41.noarch\nqubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64\nxen_version            : 4.19.6\n17:# WARNING: The qubes.ConnectTCP service is dangerous and allows any\n21:# Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server\n22:qubes.ConnectTCP        *           @anyvm          @anyvm      deny\nqubes-core-agent-4.3.48-1.pr703.fc44.x86_64\nqubes-core-agent-networking-4.3.48-1.pr703.fc44.noarch\nqubes-core-qrexec-vm-4.3.15-1.fc44.x86_64\nlrwxrwxrwx. 1 root root     34 Dec 12 10:05 /etc/qubes-rpc/qubes.ConnectUDP -> /usr/lib/qubes/connect-udp-service\n-rwxr-xr-x. 1 root root 704184 Dec 12 10:05 /usr/bin/qvm-connect-udp\n64d61d8d92776e892ec8fdae8355faf612ad50c10df129091181b56e07cf0271  /usr/bin/qvm-connect-udp\n2100f93799b0caef331619c4a1ba0407220cd5140eac1acf3118e79e88cc5d7c  /usr/lib/qubes/connect-udp-service\n(client has no NetVM)\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*   \nok\n### 1: no policy rule for qubes.ConnectUDP (default)  [2026-12-12T19:43:15Z]\n1828 qvm-connect-udp 1053:test-us:53\nDNS www.qubes-os.org -> no answer (timeout)\nDNS example.org -> no answer (timeout)\n[forwarder log]\nForwarding UDP 127.0.0.1:1053 to test-us:53\nRequest refused\nqvm-connect-udp: qubes.ConnectUDP+53 was refused\nforwarder processes still running: 0\n### 2: late wildcard rule in /etc/qubes/policy.d/95-test-wildcard.policy: qubes.ConnectUDP * @anyvm @anyvm allow  [2026-12-12T19:43:28Z]\n1905 qvm-connect-udp 1053:test-us:53\nDNS www.qubes-os.org -> id ok answers 1 A 192.0.2.80\nDNS example.org -> id ok answers 1 A 192.0.2.80\n[forwarder log]\nForwarding UDP 127.0.0.1:1053 to test-us:53\nforwarder processes still running: 1\n### 3: explicit rule in /etc/qubes/policy.d/30-test-udp.policy: qubes.ConnectUDP +53 test-uc test-us allow  [2026-12-12T19:43:31Z]\n1981 qvm-connect-udp 1053:test-us:53\nDNS www.qubes-os.org -> id ok answers 1 A 192.0.2.80\nDNS example.org -> id ok answers 1 A 192.0.2.80\n[forwarder log]\nForwarding UDP 127.0.0.1:1053 to test-us:53\nforwarder processes still running: 1\n### 3b: same rule, 200 queries in a row (integrity)  [2026-12-12T19:43:33Z]\nanswered with matching id: 200/200\n### 3c: other port not allowed by the explicit rule (+5353)  [2026-12-12T19:43:36Z]\nDNS example.org -> no answer (timeout)\nRequest refused\nqvm-connect-udp: qubes.ConnectUDP+5353 was refused\n### 4: WireGuard tunnel through qvm-connect-udp (+51820)  [2026-12-12T19:43:44Z]\n5 packets transmitted, 5 received, 0% packet loss, time 2005ms\n  latest handshake: 4 seconds ago\n  transfer: 732 B received, 820 B sent\n### 5: regression: qvm-connect-tcp still works (qubes.ConnectTCP +2222)  [2026-12-12T19:43:51Z]\ntcp-ok\n### end wg-stockdom0  [2026-12-12T19:43:54Z]\n```\n\nFull log: [run-wireguard.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eceb2105240e03d545037b34fd298424d7b021b6/proofs/QubesOS__qubes-core-agent-linux__703/logs/run-wireguard.txt)\n\n</details>\n\n<details><summary>Detailed design, unsafe audit, and real-hardware drop numbers</summary>\n\n- Loopback pacing: while the receiving socket is full, the sender sleeps based on the receiver's reading pace (other senders on the same call also wait); a receiver silent for 250 ms gets datagrams without waiting.\n- `unsafe` blocks (almost all for `recvmmsg`/`sendmmsg`) are documented in [this comment](https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7499803320).\n- At 2-vCPU saturation (~513k small datagrams/s), the current version lost 0.9% at the sending listener across 3 of 8 runs (0% in 8 for the previous pacer in that batch; over 99 runs, previous pacer lost 0.8%, earlier current versions 2.2%; 8 runs are too few to rank). Full numbers in [this comment](https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7539294005).\n- Arch builds fetch crates locked in `archlinux/Cargo.lock`.\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-03T14:59:54Z",
+ "updatedAt": "2026-12-12T20:17:58Z",
+ "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-03T15:22:24Z",
+    "updatedAt": "2026-12-10T04:49:33Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7383030705",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/703?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 71.71%. Comparing base ([`573c5c0`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/573c5c057134b6966c2d507e671d7f55dfbd5e1b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`47c7d18`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/47c7d183c0a7e4a4761a7808791900fd40f06474?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@           Coverage Diff           @@\n##             main     #703   +/-   ##\n=======================================\n  Coverage   71.71%   71.71%           \n=======================================\n  Files           3        3           \n  Lines         502      502           \n=======================================\n  Hits          360      360           \n  Misses        142      142           \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/703?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   },
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-05T14:42:15Z",
+    "updatedAt": "2026-12-05T14:42:15Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7439791971",
+    "body": "> * binds 127.0.0.1:LOCALPORT\r\n\r\nThis is rather severe limitation, compared to qvm-connect-tcp. Would be nice to support also binding to 0.0.0.0, at which point 256 slots feels a bit tight - better use at least two bytes for the ID, so the limit can be increased (even if the default would stay low). About the limits - low default limit is fine, but if it wouldn't complicate stuff too much, it would be nice to have it configurable. And then, I wonder if separate qrexec connection per source address wouldn't be better? But this I'm not sure, may complicate the listening part quite a bit (and easily hit limit of parallel qrexec connections, especially without reliable end of \"connection\" info, only a timeout).\r\n\r\nOn a slightly related note - I wonder how complicated it would be to retain the source address, so the target application can see original address, instead of 127.0.0.1. It isn't strictly necessary, but would make various logs a lot more useful. This may require some routing hacks in the target qube? I tried socket with `IP_FREEBIND` bit it seems to be not enough. Anyway, even if possible, I think it should be an opt-in feature, since it may be dangerous in some situations."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-06T05:13:14Z",
+    "updatedAt": "2026-12-10T04:28:11Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7452106679",
+    "body": "Thanks! Reworked in the new push:\n\n- `--bind ADDRESS` (for example `--bind 0.0.0.0` or `--bind ::`); the default stays 127.0.0.1.\n- Association ids are now 32-bit and not reused within a call, so the close handshake is gone, and `--max-senders N` sets the limit (default 256, up to 4096; the service enforces the same cap on its side). When all places are taken, a new sender gets the place of the one that has been quiet the longest, if it has been quiet for at least a second.\n- I kept one qrexec call per listener: a call per sender would mean a policy check, and possibly an `ask` prompt or a new disposable, per sender, and no reliable end of a \"connection\" except a timeout.\n- Keeping the source address is not in this PR. As far as I can tell the target would have to send from foreign addresses (root and `IP_TRANSPARENT`) and route the replies back to the service, so I'd rather leave it to a separate opt-in change.\n\nI also replaced the hand-written event loop and most of the system-call code with tokio, tokio-util and socket2. What remains hand-written is the sock_diag query (unprivileged, to check how full the receiving socket is) and one module, `batch.rs`, for batched receives and sends (recvmmsg, sendmmsg, UDP segmentation), which the throughput needs.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-07T23:19:33Z",
+    "updatedAt": "2026-12-10T04:28:09Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7499278588",
+    "body": "Marking this ready for review. The current measurements, on real hardware and in containers, are in [the benchmark comment](https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7539294005).\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-07T23:44:30Z",
+    "updatedAt": "2026-12-10T04:28:04Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7499803320",
+    "body": "## `unsafe` in this PR\n\nThere are 12 `unsafe` blocks, 11 in `qubes-rpc/connect-udp/src/batch.rs` and one in `src/bin/connect-udp-service.rs`, each with a `// SAFETY:` comment. `lib.rs` (including the sock_diag queries, which go through a socket2 netlink socket) and `qvm-connect-udp.rs` have none.\n\nThey are there because `batch.rs` receives up to 64 datagrams per system call (`recvmmsg`) and sends a run of datagrams per call (`sendmmsg`). Datagrams of one size go with a `UDP_SEGMENT` control message. Neither std, nor tokio, nor the socket2 versions the CI distributions ship (0.4 to 0.6) offer these calls:\n\n* 5 zero plain C structs (`mmsghdr`, `cmsghdr`, `sockaddr_storage`) before they are filled in; all zeros is a valid value of each.\n* 4 read or write a `sockaddr_in` or `sockaddr_in6` in a `sockaddr_storage`, which has room and alignment for either; a read first checks `ss_family`.\n* 2 are the `recvmmsg` and `sendmmsg` calls. Every header points into buffers that outlive the call and gives their sizes. `recvmmsg` writes only into the `Inbox`'s own buffers, which `&mut self` keeps from other use, and `sendmmsg` only reads. The control message's padding is a field, so no uninitialised byte reaches the kernel. Both functions take `&impl Udp`, a sealed trait implemented only for std's and tokio's `UdpSocket`, so the descriptor is an open socket for the whole call. Two `compile_fail` doc tests check that a plain descriptor number is refused.\n* 1 is `getrlimit` and `setrlimit` in the service, on a local `rlimit`.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-08T00:16:41Z",
+    "updatedAt": "2026-12-10T04:28:06Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7500477871",
+    "body": "How the `unsafe` code was checked, in containers, on the current code (`batch.rs` and the service's block have not changed since the previous version):\n\n* Valgrind memcheck, with Fedora 44's toolchain and crates, found no error. It checked the 25 unit tests and the 73 processes of the two programs that the 26 contract tests started. Under Valgrind `test_04` fails, for timing only. It expects two datagrams to be dropped within 0.2 s, before their receiver exists, and Valgrind slows the service down beyond that.\n* AddressSanitizer, with nightly rustc and the crates in `archlinux/Cargo.lock`: no report in the unit and doc tests, nor while both programs ran the 26 contract tests.\n* Two `compile_fail` doc tests check that a plain descriptor number does not compile; they failed on an earlier version of this PR, which still accepted one.\n* Every CI distribution builds it with warnings as errors, including Debian 12 with rustc 1.63 and tokio 1.24.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-09T03:28:32Z",
+    "updatedAt": "2026-12-10T05:36:19Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7539294005",
+    "body": "The pacing now sleeps while a receiver is full, instead of yielding and polling. With a slow receiver, the service uses 5 to 10 times less CPU on real hardware than with the previous pacer.\n\n| Receiver | Service CPU, previous pacer | Service CPU, current pacer |\n|---|---|---|\n| Reads one 1,400-byte datagram every 2 ms (500 datagrams) | 49 to 55 ms | 4.8 to 5.1 ms |\n| Reads one every 10 ms (150 datagrams) | 21 to 24 ms | 3.9 to 4.3 ms |\n| Reads 2,000 datagrams/s, but stays behind | 285 ms/s | 10 ms/s |\n| Reads 8,000 datagrams/s, but stays behind | 595 to 650 ms/s | 60 to 85 ms/s |\n| Reads 20,000 datagrams/s, but stays behind | 925 to 935 ms/s | 100 to 125 ms/s |\n\nThe first two rows ran on real hardware, 3 runs each. The service ran alone in one Fedora 44 qube, fed from a local socket instead of qrexec, with the default receive buffer. The last three rows ran the same way in a container on a shared server, 2 runs each, with 1,400-byte datagrams and a 64 KiB receive buffer requested. Every datagram arrived, in order.\n\nAn idle listener with a call open used to wake up every second. Now its only timer is for when a sender's place expires. In a container it woke up 0 times in 2.5 s, in each of 3 runs; the previous version woke up 4 times in that test.\n\n**Loss on real hardware**\n\nOne desktop (Intel Core Ultra 7 270K Plus, Qubes OS 4.3). Senders and receiver ran in two Fedora 44 disposables, with 1 MiB qrexec buffers and 1.5 s runs at a fixed rate. A wrapper sent the listener's qrexec call to a new disposable through `qubes.VMShell`, which started the service binary on the same stream. So the `qubes.ConnectUDP` entry and its policy were not part of these runs. All but one batch alternated between the previous pacer and newer versions.\n\n* No receiver dropped a datagram in any of 395 runs.\n* With 2 vCPUs per qube, nothing was lost at 1,400 to 65,507 bytes and about 1 Gbit/s, at 1,400 bytes and 2 Gbit/s, with 64 senders, or for replies. The current version ran each of these cases 2 times, the previous pacer 11 times and earlier versions of the current one 8 times.\n* With 2 vCPUs per qube and 4 senders of 256-byte datagrams at 1,050 Mbit/s, about 513,000 per second, the sending qube's listener dropped datagrams. The current version lost some in 3 of 8 runs, 0.9% of all sent; in the same batch the previous pacer lost none in 8 runs. Over all batches, the previous pacer lost some in 13 of 99 runs (0.8%), and earlier versions of the current one in 23 of 99 (2.2%). Eight runs are too few to rank the current version against them.\n* With 4 vCPUs per qube (12 runs per pacer), or at 800 Mbit/s (9 runs per pacer), neither the previous pacer nor earlier versions of the current one dropped any. The current version has not run these cases.\n\nNot measured: a real protocol (QUIC, WireGuard), and qrexec's default 64 KiB buffers. CPU time is read from `/proc`: in nanoseconds on real hardware, in 10 ms ticks in the container.\n\n<details><summary>Per-case numbers</summary>\n\n| Case, 2 vCPUs unless said | Runs: previous pacer / earlier versions / current version | Lost, previous pacer | Lost, earlier versions | Lost, current version |\n|---|---|---|---|---|\n| 4 senders, 1,400 B, 1,050 Mbit/s | 11 / 8 / 2 | 0 | 0 | 0 |\n| 4 senders, 1,400 B, 2,000 Mbit/s | 11 / 8 / 2 | 0 | 0 | 0 |\n| 4 senders, 8,192 B, 1,050 Mbit/s | 11 / 8 / 2 | 0 | 0 | 0 |\n| 4 senders, 65,507 B, 1,050 Mbit/s | 11 / 8 / 2 | 0 | 0 | 0 |\n| 64 senders, 1,400 B, 1,050 Mbit/s | 11 / 8 / 2 | 0 | 0 | 0 |\n| Replies, 1,400 B and 65,507 B | 11 / 8 / 2 each | 0 | 0 | 0 |\n| 4 senders, 256 B, 800 Mbit/s, 2 or 4 vCPUs | 9 / 9 / 0 | 0 | 0 | - |\n| 4 senders, 256 B, 1,050 Mbit/s, 4 vCPUs | 12 / 12 / 0 | 0 | 0 | - |\n| 4 senders, 256 B, 1,050 Mbit/s | 99 / 99 / 8 | 588,128 of 75,537,875 | 1,684,188 of 75,920,140 | 52,085 of 5,952,721 |\n\nComparison builds, measured against an earlier version of this PR: 4 senders at 1,050 Mbit/s, 2 vCPUs per qube, 2 runs each.\n\n* That version without pacing (one line added, `pacer.diag = None`) lost 3.1% at 1,400 bytes and 13% at 256 bytes, all at the receiving socket.\n* Plain Python, below: lost 0.07% at 1,400 bytes and 37% at 256 bytes.\n\n</details>\n\n<details><summary>The plain-Python build (for the comparison only)</summary>\n\n`qvm-connect-udp`:\n\n```python\n#!/usr/bin/python3\n\"\"\"Lab-only comparison build: qvm-connect-udp in plain Python. Same command\nline, same qrexec call and the same frames (32-bit id, 16-bit length,\npayload) as the Rust listener, and the same socket buffers, but one system\ncall per datagram, no batching, no pacing, and no sender eviction or expiry.\n\nUsage: qvm-connect-udp [--bind ADDRESS] [--max-senders N] LOCALPORT:QUBE:PORT\"\"\"\nimport socket\nimport struct\nimport subprocess\nimport sys\nimport threading\n\nGNTALLOC_LIMIT = \"/sys/module/xen_gntalloc/parameters/limit\"\n\n\ndef options(args):\n    bind, max_senders = \"127.0.0.1\", 256\n    while args and args[0].startswith(\"--\"):\n        opt = args.pop(0)\n        name, _, value = opt.partition(\"=\")\n        value = value or args.pop(0)\n        if name == \"--bind\":\n            bind = value\n        elif name == \"--max-senders\":\n            max_senders = int(value)\n        else:\n            sys.exit(f\"qvm-connect-udp: unknown option {opt}\")\n    local, qube, port = args[0].split(\":\")\n    return bind, int(local), qube, port, max_senders\n\n\ndef replies(call, udp, addresses):\n    frames = call.makefile(\"rb\", buffering=1 << 17)\n    while True:\n        head = frames.read(6)\n        if len(head) < 6:\n            return\n        sid, length = struct.unpack(\">IH\", head)\n        data = frames.read(length)\n        address = addresses.get(sid)\n        if address is not None:\n            try:\n                udp.sendto(data, address)\n            except OSError:\n                pass\n\n\ndef start_call(qube, port, udp, addresses):\n    call, theirs = socket.socketpair()\n    call.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 << 20)\n    try:\n        with open(GNTALLOC_LIMIT, encoding=\"ascii\") as limit:\n            large = int(limit.read()) >= 16384\n    except (OSError, ValueError):\n        large = False\n    subprocess.Popen([\"qrexec-client-vm\", *([\"--buffer-size=1048576\"] if large else []), \"--use-stdin-socket\",\n                      \"--\", qube, f\"qubes.ConnectUDP+{port}\"], stdin=theirs)\n    theirs.close()\n    threading.Thread(target=replies, args=(call, udp, addresses), daemon=True).start()\n    return call\n\n\ndef main():\n    bind, local, qube, port, max_senders = options(sys.argv[1:])\n    udp = socket.socket(socket.AF_INET6 if \":\" in bind else socket.AF_INET, socket.SOCK_DGRAM)\n    udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)\n    udp.bind((bind, local))\n    print(f\"Forwarding UDP {bind}:{local} to {qube}:{port}\", file=sys.stderr, flush=True)\n    ids, addresses, call = {}, {}, None\n    while True:\n        data, sender = udp.recvfrom(65535)\n        sid = ids.get(sender)\n        if sid is None:\n            if len(ids) >= max_senders:\n                continue\n            sid = ids[sender] = len(ids) + 1\n            addresses[sid] = sender\n        if call is None:\n            call = start_call(qube, port, udp, addresses)\n        call.sendall(struct.pack(\">IH\", sid, len(data)) + data)\n\n\nmain()\n```\n\n`connect-udp-service` (for the real-hardware runs, with `sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)` added between `sock.bind(...)` and `sock.connect(target)`):\n\n```python\n#!/usr/bin/python3\n\"\"\"Lab-only comparison build: qubes.ConnectUDP in plain Python. Same frames\nas the Rust service (id 0 closes an association), one UDP socket per\nassociation connected to 127.0.0.1:PORT, one system call per datagram, no\nbatching, no pacing.\n\nUsage: connect-udp-service PORT (stdin and stdout: the qrexec call)\"\"\"\nimport os\nimport select\nimport socket\nimport struct\nimport sys\nimport threading\n\n\ndef main():\n    target = (\"127.0.0.1\", int(sys.argv[1]))\n    sockets, by_fd, lock = {}, {}, threading.Lock()\n    poller = select.epoll()\n\n    def write_frame(sid, data):\n        frame = memoryview(struct.pack(\">IH\", sid, len(data)) + data)\n        with lock:\n            while frame:\n                frame = frame[os.write(1, frame):]\n\n    def replies():\n        while True:\n            for fd, _ in poller.poll():\n                entry = by_fd.get(fd)\n                if entry is None:\n                    continue\n                sid, sock = entry\n                try:\n                    data = sock.recv(65535)\n                except OSError:\n                    continue\n                write_frame(sid, data)\n\n    threading.Thread(target=replies, daemon=True).start()\n    frames = os.fdopen(0, \"rb\", buffering=1 << 17)\n    while True:\n        head = frames.read(6)\n        if len(head) < 6:\n            return\n        sid, length = struct.unpack(\">IH\", head)\n        data = frames.read(length)\n        if sid == 0:\n            sock = sockets.pop(struct.unpack(\">I\", data[:4])[0], None)\n            if sock is not None:\n                by_fd.pop(sock.fileno(), None)\n                poller.unregister(sock.fileno())\n                sock.close()\n            continue\n        sock = sockets.get(sid)\n        if sock is None:\n            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\n            sock.bind((\"127.0.0.1\", 0))\n            sock.connect(target)\n            sockets[sid] = sock\n            by_fd[sock.fileno()] = (sid, sock)\n            poller.register(sock.fileno(), select.EPOLLIN)\n        try:\n            sock.send(data)\n        except OSError:\n            pass\n\n\nmain()\n```\n\n</details>\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-09T05:17:35Z",
+    "updatedAt": "2026-12-10T04:28:28Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7541211235",
+    "body": "@valpackett, I've reworked the pacing your comments asked about. It no longer yields or polls every millisecond: it sleeps until the receiver should have made room, and asks the kernel less often. The listener no longer wakes up every second while idle. With a slow receiver, the service uses 5 to 10 times less CPU on real hardware. One correction: I had written that this PR lost nothing with 256-byte datagrams at about 510,000 per second. With more runs it did lose some, with 2 vCPUs per qube, at the sending qube's listener. I've updated my answers in the threads, the description and the benchmark comment.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/security-hardening",
+ "headRefOid": "47c7d183c0a7e4a4761a7808791900fd40f06474",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": [
+   {
+    "author": {
+     "login": "valpackett"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-08T08:46:02Z",
+    "body": "I'm not entiiiirely sold on the entire premise of having a >2k line custom program live right here for something so generic, but this does seem like a rare-enough use case that off-the-shelf tools don't tend to support this, sadly.. (we could fix them though maybe?)\n\nThe code seems reasonable overall. I can nitpick all day but that's mostly code style and such.",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6234999879",
+    "comments": {
+     "nodes": [
+      {
+       "path": "archlinux/PKGBUILD.in",
+       "line": 36,
+       "originalLine": 36,
+       "body": "How much does fetching in `prepare` even change, when it's part of the same overall build process as `build`? Does arch not have something to turn the crate tarballs into PKGBUILD level `sources`?",
+       "createdAt": "2026-12-08T05:48:52Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4836512792"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/batch.rs",
+       "line": null,
+       "originalLine": 189,
+       "body": "What's with the overuse of `matches!` to the point of replacing basic `==`? And what is even the point of the error-hiding closure-and-instant-call construct here? Can just `unwrap_or_default` at the call sites or something. This looks *strange*.",
+       "createdAt": "2026-12-08T06:09:44Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4836668881"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/Cargo.toml",
+       "line": null,
+       "originalLine": 20,
+       "body": "You didn't disable `default-features` here, so it's building a lot of tokio features you don't use, including multi-threaded runtime, etc.",
+       "createdAt": "2026-12-08T06:15:01Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4836709795"
+      },
+      {
+       "path": "rpm_spec/core-agent.spec.in",
+       "line": null,
+       "originalLine": 944,
+       "body": "Why not `%config(noreplace) ` here?",
+       "createdAt": "2026-12-08T06:17:25Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4836727827"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": null,
+       "originalLine": 188,
+       "body": "Why the double yield?",
+       "createdAt": "2026-12-08T06:24:20Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4836779789"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": 375,
+       "originalLine": 207,
+       "body": "Why not actual struct definitions? Building structs as byte vectors is rather cursed.. We *could* get away with it, we have no portability needs here etc., but should we?",
+       "createdAt": "2026-12-08T07:07:40Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4837154882"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": 361,
+       "originalLine": 197,
+       "body": "The entire program is async, why is this synchronous?",
+       "createdAt": "2026-12-08T07:08:48Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4837164058"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": null,
+       "originalLine": 190,
+       "body": "1ms is not a lot. Do we always expect this loop to terminate very quickly?",
+       "createdAt": "2026-12-08T07:10:56Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4837182315"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": 251,
+       "originalLine": 93,
+       "body": "UDP/dgram *in general* cannot have flow control.\n\nDoes the qrexec layer *really* create awfully pathological packet dropping in *real* protocols over UDP if you don't do this kind of pacing? I haven't seen dgram-over-stream proxies do this before..",
+       "createdAt": "2026-12-08T08:18:18Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4837814475"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs",
+       "line": null,
+       "originalLine": 305,
+       "body": "Kind of a long wait",
+       "createdAt": "2026-12-08T08:21:41Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4837849119"
+      },
+      {
+       "path": "qubes-rpc/connect-udp/src/batch.rs",
+       "line": 247,
+       "originalLine": 244,
+       "body": "Four `Vec` allocations in this function\u2026 that's four too many if you care about gigabit performance and so on",
+       "createdAt": "2026-12-08T08:23:18Z",
+       "author": {
+        "login": "valpackett"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4837865099"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:37Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253656359",
+    "comments": {
+     "nodes": [
+      {
+       "path": "archlinux/PKGBUILD.in",
+       "line": 36,
+       "originalLine": 36,
+       "body": "Not much in Qubes' builder: CI runs `prepare()` and `build()` in one go. I followed Arch's Rust guidelines, which fetch in `prepare()` so that later steps can run offline. I don't know of an Arch tool that turns the crates into `source=()` entries. The crates and their checksums are pinned in `archlinux/Cargo.lock`: `prepare()` fetches with `--locked` and `build()` uses `--frozen`. I can list them as sources, or move the fetch into `build()`, if you prefer.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:37Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851211620"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:39Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253656560",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/batch.rs",
+       "line": null,
+       "originalLine": 189,
+       "body": "Fair, that was needlessly clever. `probe()` now returns `io::Result<bool>`, its callers use `.unwrap_or_default()`, the comparison is a plain loop with `!=`, and the other two `matches!` with a guard are gone. The `matches!` left are plain pattern alternatives.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:39Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851211845"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:40Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253656765",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/Cargo.toml",
+       "line": null,
+       "originalLine": 20,
+       "body": "tokio's default feature set is empty (`default = []` in Debian 12's 1.24 and in Fedora 44's 1.54), so this already built only the listed features. There is no `rt-multi-thread`, and both programs use the current-thread runtime. I've added `default-features = false` anyway, so that the manifest says so.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:40Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851212040"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:42Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253656959",
+    "comments": {
+     "nodes": [
+      {
+       "path": "rpm_spec/core-agent.spec.in",
+       "line": null,
+       "originalLine": 944,
+       "body": "No good reason: the entries next to it are `%config(noreplace)`. Done; `rpm -qcp` now lists `/etc/qubes-rpc/qubes.ConnectUDP` next to `qubes.ConnectTCP`.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:42Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851212232"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:44Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253657202",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": null,
+       "originalLine": 188,
+       "body": "That's gone: the pacer no longer yields or polls. While a receiver's buffer is full, it sleeps for as long as the receiver should take to make room, at the pace it has been reading. In one qube on real hardware, I fed the service from a local socket and let a receiver read one datagram every 10 ms: 150 datagrams, 3 runs per pacer. The service now wakes up 82 to 93 times instead of 318 to 325, and uses 3.9 to 4.3 ms of CPU instead of 21 to 24 ms.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:44Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851212482"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:46Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253657470",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": 375,
+       "originalLine": 207,
+       "body": "It keeps the code safe without another dependency. `libc` doesn't define `inet_diag_req_v2` or `inet_diag_msg`, and `netlink-packet-sock-diag` isn't packaged in Debian or Fedora. So they'd be our own `#[repr(C)]` structs, read and written with `unsafe` or with zerocopy or bytemuck. Writing the fields in order with `to_ne_bytes()` keeps padding and layout out of it, but I agree it reads worse. I can switch to named structs with explicit `to_bytes()`/`from_bytes()` if you prefer.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:46Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851212750"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:47Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253657696",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": 361,
+       "originalLine": 197,
+       "body": "Because nothing waits: an exact lookup (`SOCK_DIAG_BY_FAMILY` without `NLM_F_DUMP`) is answered within the `send()` call, so the `read()` after it returns at once. The 100 ms timeout only bounds a missing answer. Making it async would add an `AsyncFd` and a state machine without removing a wait. It is also much rarer now: an answer is reused for 200 \u00b5s per receiving socket, instead of asking before every run.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:47Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851212963"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:49Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253657868",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": null,
+       "originalLine": 190,
+       "body": "That loop is gone. The pacer now sleeps for as long as the receiver should take to make room, at most 20 ms. A pause never lasts longer than the receiver would take to read half its buffer, or about 3 ms while its pace is unknown. So a receiver that reads again soon gets more. It still stops waiting for a receiver that reads nothing for 250 ms.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:49Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851213118"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:50Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253658030",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/lib.rs",
+       "line": 251,
+       "originalLine": 93,
+       "body": "I haven't measured a real protocol, only fixed-rate test traffic on real hardware, so I can't say how much it matters for QUIC or WireGuard. With four senders at about 1,050 Mbit/s, an earlier build without pacing lost 3.1% of 1,400-byte and 13% of 256-byte datagrams at the receiving socket, in 2 runs each. With the pacing on, no receiver dropped a datagram in 395 runs; at 256 bytes with 2 vCPUs per qube, the sending qube's listener dropped some instead. Across the versions measured, that was 0.8% to 2.2% of all sent; the benchmark comment has the runs behind each number. A plain Python forwarder with no pacing, sending one datagram per system call, lost 0.07% at 1,400 bytes in 2 runs. I haven't measured a build that isolates what makes that difference.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:50Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851213261"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:52Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253658226",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs",
+       "line": null,
+       "originalLine": 305,
+       "body": "It was there so that a call that fails at once isn't retried in a tight loop, but it also delayed the call after one that ended normally. Now calls start at most once a second: after a call that lasted longer, the next datagram starts a new one at once. `test_15a` and `test_15b` check both sides.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:52Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851213424"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-09T03:28:53Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#pullrequestreview-6253658418",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes-rpc/connect-udp/src/batch.rs",
+       "line": 247,
+       "originalLine": 244,
+       "body": "They're per call, and a call sends one run: a sender's consecutive datagrams. With a few busy senders a call carries many datagrams, while with many senders sending now and then it's often a single one. I haven't measured their cost on its own. On real hardware at about 1,050 Mbit/s of 1,400-byte datagrams, the whole service used 17 to 22% of one CPU with 4 senders and 30 to 33% with 64. That was in 8 runs each, with earlier versions of the current pacer. Keeping the vectors in the caller and reusing them is a small change; I can make it if you'd like.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-09T03:28:53Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703#discussion_r4851213625"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "47c7d183c0a7e4a4761a7808791900fd40f06474",
+     "messageHeadline": "Add qubes.ConnectUDP and qvm-connect-udp",
+     "message": "Add qubes.ConnectUDP and qvm-connect-udp\n\nForward UDP datagrams between two qubes, as qubes.ConnectTCP does for\nTCP. \"qvm-connect-udp [--bind ADDRESS] [--max-senders N]\n[LOCALPORT]:QUBE:PORT\" listens on ADDRESS:LOCALPORT, 127.0.0.1 by\ndefault. It carries all senders over one qrexec call to\nqubes.ConnectUDP+PORT, which sends to 127.0.0.1:PORT in the target. The\nport comes only from the service argument, which dom0 policy authorizes.\nNo allow rule is installed.\n\nOn the qrexec stream each datagram is a frame: a 32-bit association id,\na 16-bit length and the payload. Each sender is an association with its\nown source port in the target. Ids are not used again within a call, so\na late reply never reaches another sender; id 0 tells the service that\nthe listener dropped an association. Up to N senders (256 by default, at\nmost 4096) have a place at a time. A sender quiet for a minute loses its\nplace. When all places are taken, a new sender takes the place of one\nthat has been quiet for at least a second.\n\nUDP on loopback drops a datagram when the receiving socket's buffer is\nfull, and qrexec delivers datagrams in bursts. So before sending to a\nlocal receiver, both ends ask the kernel how full that socket's buffer\nis and how much of it the receiver has still to read. They use\nsock_diag, which needs no privilege, and an answer serves for 200 us.\nWhile the buffer is full, they sleep, and the datagrams of the call's\nother senders wait too. A pause lasts as long as the receiver would take\nto make room at the pace it has been reading, at most 20 ms. It never\nlasts longer than the receiver would take to read half its buffer, so\nthat a receiver that reads again gets more before it runs out. A\nreceiver whose pace is not known yet may wait about 3 ms. A receiver\nthat reads nothing for 250 ms gets datagrams without waiting until it\nreads again. Datagrams that other programs send to the same socket are\nnot held back.\n\nThe listener's socket into qrexec gets a 4 MiB send buffer, capped at\nnet.core.wmem_max. So while qrexec stalls for a moment, the listener\ngoes on reading datagrams instead of leaving them to overflow its UDP\nsocket.\n\nA gigabit of small datagrams is too many for one system call each. The\nlistener receives up to 64 datagrams per call (recvmmsg), and each end\nsends a sender's datagrams with one call (sendmmsg). A run of one size\nto a local receiver goes as one UDP segmentation message, which the\nreceiving socket splits into the separate datagrams again.\n\nA call uses qrexec's 1 MiB rings, for throughput, only where the qube's\ngntalloc limit has been raised far above the kernel's default of 1024\npages. The Qubes GUI agent raises it to 2^30. Otherwise a call uses\nqrexec's default rings: a call with 1 MiB rings takes 513 of those\npages, so at the default limit a second one would fail to start.\n\nBoth programs are in Rust (qubes-rpc/connect-udp), on tokio, tokio-util,\nbytes, futures-util, socket2 and libc, built offline from the\ndistribution's crates; Arch Linux fetches the crates locked in\narchlinux/Cargo.lock. They need rustc 1.63 or later. The build keeps its\ndirectory out of the binaries, so that builds reproduce.\n\nFixes QubesOS/qubes-issues#11335\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-06T04:49:30Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": ".gitignore",
+    "additions": 2,
+    "deletions": 0
+   },
+   {
+    "path": ".gitlab-ci.yml",
+    "additions": 6,
+    "deletions": 0
+   },
+   {
+    "path": "README.md",
+    "additions": 3,
+    "deletions": 1
+   },
+   {
+    "path": "archlinux/Cargo.lock",
+    "additions": 200,
+    "deletions": 0
+   },
+   {
+    "path": "archlinux/PKGBUILD.in",
+    "additions": 10,
+    "deletions": 1
+   },
+   {
+    "path": "debian/control",
+    "additions": 8,
+    "deletions": 0
+   },
+   {
+    "path": "debian/qubes-core-agent.install",
+    "additions": 3,
+    "deletions": 0
+   },
+   {
+    "path": "doc/vm-tools/qvm-connect-udp.rst",
+    "additions": 98,
+    "deletions": 0
+   },
+   {
+    "path": "qubes-rpc/Makefile",
+    "additions": 28,
+    "deletions": 4
+   },
+   {
+    "path": "qubes-rpc/connect-udp/Cargo.toml",
+    "additions": 26,
+    "deletions": 0
+   },
+   {
+    "path": "qubes-rpc/connect-udp/src/batch.rs",
+    "additions": 396,
+    "deletions": 0
+   },
+   {
+    "path": "qubes-rpc/connect-udp/src/bin/connect-udp-service.rs",
+    "additions": 208,
+    "deletions": 0
+   },
+   {
+    "path": "qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs",
+    "additions": 444,
+    "deletions": 0
+   },
+   {
+    "path": "qubes-rpc/connect-udp/src/lib.rs",
+    "additions": 875,
+    "deletions": 0
+   },
+   {
+    "path": "qubesagent/test_connect_udp.py",
+    "additions": 595,
+    "deletions": 0
+   },
+   {
+    "path": "rpm_spec/core-agent.spec.in",
+    "additions": 21,
+    "deletions": 0
+   },
+   {
+    "path": "run-tests",
+    "additions": 1,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

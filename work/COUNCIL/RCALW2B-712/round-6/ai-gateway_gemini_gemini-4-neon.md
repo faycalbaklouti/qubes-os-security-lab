@@ -1,0 +1,19 @@
+1. On `qubes-vm-core` upgrade, when `/etc/pacman.d/gnupg/private-keys-v1.d` is a `ramfs`, bind-mount `/etc/pacman.d/gnupg` to find any master `.key` file left on the root volume, sign the installed keyrings with a ramfs-only master key via `pacman-key --init` and `--populate`, and then delete the published key from the keyring and remove its `.key` file from disk. Yes: tree `a65edfa3e1f2797cc69a39ff010731d0e4d99625` (commit `d2ff8498ad7b4d9099a693cff0e2caf6f9d463ab` on `573c5c05`) does only that in one 27-line inline block (`archlinux/PKGBUILD.install:404-430`, 21 shell lines and 6 comment lines), with no extra files, helpers, dependencies, or packaging changes.
+
+2. `post_upgrade()` in `archlinux/PKGBUILD.install` (lines 396-433) owns this upgrade state because `qubes-vm-core` owns the `/etc/fstab.qubes` `ramfs` entry for `/etc/pacman.d/gnupg/private-keys-v1.d` (`archlinux/PKGBUILD.in:117-119`), `update_qubesconfig()` also runs from `post_install()` during template builds, and `archlinux/PKGBUILD-keyring.install` belongs to the optional `qubes-vm-keyring` package (which ships 0-byte keyring files here). Every step appears once in the diff (0 on base, 1 on head):
+- `ramfs` check: `archlinux/PKGBUILD.install:409`
+- non-recursive bind mount and cleanup: `archlinux/PKGBUILD.install:410-411`, `archlinux/PKGBUILD.install:427-429`
+- root-volume `.key` iteration and unmatched-glob skip: `archlinux/PKGBUILD.install:412-413`
+- keygrip-to-fingerprint lookup and empty check: `archlinux/PKGBUILD.install:414-416`
+- ramfs master key init, keyring populate, key deletion, file removal, and status/error output: `archlinux/PKGBUILD.install:419-425`
+
+3. None in this repository does ramfs detection, pacman keyring keygrip lookup, or Arch install-scriptlet testing. Searched: `archlinux/PKGBUILD.install` (full file, including existing inline migrations at lines 76-110 and commit `09e3dd35`), `archlinux/PKGBUILD.in`, `archlinux/PKGBUILD-keyring.install`, `archlinux/PKGBUILD-networking.install`, `init/functions` (`umount_retry()` at `init/functions:137-149` has no callers in the repo, sleeps up to 25 s, and depends on `fuser` from `psmisc`, which is not in `archlinux/PKGBUILD.in` `depends`), `run-tests`, `git ls-files '*test*'` (`qubesagent/test_*.py` covers Python modules only; packaging scriptlets have no unit-test fixture in this repository), and repo-wide `git grep` for `pacman-key`, `gnupg`, `ramfs`, `private-keys`, `mount --bind`, `mktemp`, `df`, `mountpoint`, `findmnt`, `/proc/mounts`, `pacman`, `gpg`, `mount`, `umount`, `umount_retry`, `fuser`, `psmisc`, and `archlinux`.
+
+4. None. Each branch in `archlinux/PKGBUILD.install:404-430` is necessary: the `ramfs` guard (line 409) prevents writing a new master key to disk or swap-backed `tmpfs` (matching `archlinux/PKGBUILD.in:117-119`); `if mount --bind` (line 411) prevents unmounting an unmounted temp directory; the unmatched-glob and empty-fingerprint checks (lines 413, 416) make clean templates, repeat upgrades, and orphaned `.key` files safe no-ops; gating `--delete` and `rm -f` behind `--init && --populate` (lines 419-421) keeps updates working if signing fails; and the `else` stderr message (line 424) avoids silent failure while not aborting the upgrade (matching `09e3dd35` at `archlinux/PKGBUILD.install:94`). No test files are added by the diff, so there are no guard-only tests to delete.
+
+5. Nothing changes beyond the bug. On clean templates, already-repaired templates, and non-`ramfs` environments (`overlay`, `tmpfs`), the block is a silent no-op. On affected templates, `post_upgrade()` runs the migration once, prints one status line on stdout (or one error line on stderr without interrupting `pacman`), preserves hand-added keys and non-root `pacman-key -l` (`tru::1`), and leaves all defaults, package dependencies, packaging files, and existing tests untouched.
+
+BLOCKING: none
+NON-BLOCKING: none
+CHOICE: n/a
+VERDICT: ship

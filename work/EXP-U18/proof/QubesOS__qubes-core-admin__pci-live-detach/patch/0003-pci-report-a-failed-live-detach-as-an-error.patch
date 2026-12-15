@@ -1,0 +1,95 @@
+From b7d4973bdf1bbc7f59ec645fba0771dfab74445b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:20:33 +0000
+Subject: [PATCH 3/3] pci: report a failed live detach as an error
+
+When qubes.DetachPciDevice or the libvirt detach failed, the handler
+called vm.log.exception() with an extra argument and no placeholder for
+it, so logging itself failed ("not all arguments converted during
+string formatting"), and the CalledProcessError it re-raised reached
+the client only as "Got empty response from qubesd".
+
+Log the failure without the stray argument and raise a QubesException
+that says why the detach failed.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes/ext/pci.py           |  9 ++++-----
+ qubes/tests/devices_pci.py | 33 +++++++++++++++++++++++++++++++++
+ 2 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index f133ca17..68c0a7f1 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -549,12 +549,11 @@ class PCIDeviceExtension(qubes.ext.Extension):
+         except (subprocess.CalledProcessError, libvirt.libvirtError) as e:
+             vm.log.exception(
+                 "Failed to detach PCI device {!r} on the fly,"
+-                " changes will be seen after VM restart.".format(
+-                    device.port_id
+-                ),
+-                e,
++                " changes will be seen after VM restart.".format(device.port_id)
+             )
+-            raise
++            raise qubes.exc.QubesException(
++                "Failed to detach PCI device {!s}: {!s}".format(port, e)
++            ) from e
+ 
+     @qubes.ext.handler("domain-pre-start")
+     def on_domain_pre_start(self, vm, _event, **_kwargs):
+diff --git a/qubes/tests/devices_pci.py b/qubes/tests/devices_pci.py
+index 044d1eee..eea67d79 100644
+--- a/qubes/tests/devices_pci.py
++++ b/qubes/tests/devices_pci.py
+@@ -20,6 +20,7 @@
+ 
+ import functools
+ import os.path
++import subprocess
+ from unittest import mock
+ 
+ import libvirt
+@@ -593,6 +594,38 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         self.assertEqual(address.get("function"), "0x4")
+         self.assertEqual(hostdev.find("driver").get("name"), "xen")
+ 
++    def test_024_pre_detach_pci_service_fails(self):
++        """A failed unbind in the qube aborts the detach with an error."""
++        vm = self.appvm
++        vm.run_service_for_stdio = mock.AsyncMock(
++            side_effect=subprocess.CalledProcessError(
++                1, "qubes.DetachPciDevice"
++            )
++        )
++        vm._libvirt_domain = mock.Mock()
++        vm._libvirt_domain.ID.return_value = 5
++        self.app.vmm.offline_mode = False
++        xs_data = {
++            "backend/pci/5/0/num_devs": b"1",
++            "backend/pci/5/0/dev-0": b"0000:00:18.4",
++            "backend/pci/5/0/vdev-0": b"0000:00:00.00",
++        }
++        self.app.vmm.xs = mock.Mock()
++        self.app.vmm.xs.read.side_effect = lambda _tx, path: xs_data.get(path)
++
++        port = qubes.device_protocol.Port(
++            backend_domain=self.dom0,
++            port_id="0000_00_18.4",
++            devclass="pci",
++        )
++        with self.assertRaises(qubes.exc.QubesException):
++            self.loop.run_until_complete(
++                self.ext.on_device_pre_detached_pci(
++                    vm, "device-pre-detach:pci", port
++                )
++            )
++        vm._libvirt_domain.detachDevice.assert_not_called()
++
+     def test_023_pre_detach_pci_no_pciback_record(self):
+         """Without a xen-pciback record (HVM qube) detaching fails."""
+         vm = self.appvm
+-- 
+2.43.0
+

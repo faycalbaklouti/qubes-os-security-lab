@@ -1,0 +1,41 @@
+diff --git a/qubes-rpc/qubes.GetDate b/qubes-rpc/qubes.GetDate
+index c353a3a4..de63e6e2 100755
+--- a/qubes-rpc/qubes.GetDate
++++ b/qubes-rpc/qubes.GetDate
+@@ -116,7 +116,7 @@ def main(argv=None):
+     if clockvm is None:
+         return 0
+ 
+-    if clockvm.klass == "AdminVM" or not clockvm.is_running():
++    if clockvm.name == "dom0" or not clockvm.is_running():
+         # print dom0 time if clockvm is dom0 or is not running
+         _exec_dom0_date(arg)
+         return 0
+diff --git a/qubes/tests/rpc_import.py b/qubes/tests/rpc_import.py
+index acf09e50..f648c178 100644
+--- a/qubes/tests/rpc_import.py
++++ b/qubes/tests/rpc_import.py
+@@ -543,7 +543,9 @@ class TestRpcGetDate(qubes.tests.QubesTestCase):
+ 
+         clockvm = mock.Mock()
+         clockvm.name = "dom0"
+-        clockvm.klass = "AdminVM"
++        type(clockvm).klass = mock.PropertyMock(
++            side_effect=AssertionError("dom0 admin.vm.List multi-line")
++        )
+         clockvm.is_running.return_value = True
+         clockvm.run_service.side_effect = fake_run_service
+         fake_app = mock.Mock(clockvm=clockvm)
+diff --git a/qvm-tools/qvm-sync-clock b/qvm-tools/qvm-sync-clock
+index 97cfd1ae..fed7ba7f 100755
+--- a/qvm-tools/qvm-sync-clock
++++ b/qvm-tools/qvm-sync-clock
+@@ -58,7 +58,7 @@ def _read_clockvm_date(clockvm, timeout):
+     kwargs = {}
+     # dom0->dom0 calls don't go through qrexec-client and don't accept
+     # connect_timeout
+-    if clockvm.klass != "AdminVM":
++    if clockvm.name != "dom0":
+         kwargs["connect_timeout"] = max(1, math.ceil(timeout))
+     proc = clockvm.run_service(
+         "qubes.GetDate+nanoseconds",

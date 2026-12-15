@@ -1,0 +1,43 @@
+[
+  {
+    "id": "EXP-U7-01",
+    "title": "Any qube can stall qubesd with one qubes.FeaturesRequest call (no limit on the number of entries; supported-rpc.* entries are stored for every qube)",
+    "component": "qubes-core-admin (qubes/api/misc.py qubes_features_request, qubes/ext/supported_features.py supported_rpc); policy 90-default.policy:25",
+    "version": "qubes-core-dom0-4.3.53-1.fc41 (shipped, tested); same code on release4.3 271eeb6a (4.3.54) and main d6f47cb4",
+    "attacker": "any compromised running qube, including a disposable; unprivileged user in the qube is enough",
+    "victim": "dom0 qubesd, and through it every other qube's qrexec calls and all qube management while the request is handled",
+    "config": "default (qubes.FeaturesRequest * @anyvm dom0 allow)",
+    "boundary": "qube -> dom0 qubesd (availability only; nothing read or modified across qubes)",
+    "severity": "LOW (denial of service; outside the Qubes security-bulletin bar; suggested suffix [bug:low])",
+    "evidence_tier": "live bare metal (perf3bm, Qubes OS 4.3.2): before and after with the fix swapped into the installed package; unit tests failing-before/passing-after on main and release4.3",
+    "reproduced": true,
+    "measurements": {
+      "entries_20000": {"request_s": 7.36, "max_unrelated_qubesd_call_s": 7.36, "qubes_xml_bytes_after": 1188313},
+      "entries_60000": {"request_s": 24.60, "other_qube_qrexec_call_ms_normal": 22, "other_qube_qrexec_call_ms_max": 24150, "qubes_xml_bytes_after": 3495877},
+      "after_fix": {"request_rc": 1, "request_s": 0.34, "other_qube_qrexec_call_ms_max": 61}
+    },
+    "poc_path": "finding-01/poc/ (f1_vm_flood.py, f1_dom0_run.sh, f1_cross.sh, f1_victim.sh, swap_run.sh; traces in poc/traces/)",
+    "patch_path": "finding-01/patch/qubes-core-admin-main-d6f47cb4-features-request-limit.patch (also release4.3-271eeb6a and v4.3.53)",
+    "upstream_repo": "QubesOS/qubes-core-admin",
+    "duplicate_check": "Not in tracker advisories 01-65, docs or proofs (advisory 06 covers the qubesdb-daemon entry cap, a different process). GitHub search of QubesOS/qubes-issues and qubes-core-admin on 12 Dec 2026 for FeaturesRequest, supported-rpc, features-request limit: only the non-ASCII fixes (#11227, #11306, core-admin#933, #996). main d6f47cb4 has no limit.",
+    "untested": "Qubes 4.2; a real template post-install request with the fix (about 90 entries, cap is 1024); RPM rebuild (three .py files were swapped and restored)"
+  },
+  {
+    "id": "EXP-U7-02",
+    "title": "Waiting preloaded disposables keep the disposable template's old features and old default_dispvm (leftover of qubes-issues#11372)",
+    "component": "qubes-core-admin (qubes/vm/dispvm.py is_preload_outdated, qubes/vm/mix/dvmtemplate.py)",
+    "version": "qubes-core-dom0-4.3.53-1.fc41 (shipped, tested); same on release4.3 271eeb6a and main d6f47cb4 (main special-cases only ephemeral-storage)",
+    "attacker": "none can trigger it; it follows a dom0 settings change. A qube running in the stale disposable keeps the old settings for that one use",
+    "victim": "the user who changed a feature or default_dispvm of a disposable template while preloading is on",
+    "config": "preloading on (installer default on machines with about 15 GB RAM or more) and a later change of a template feature or of default_dispvm",
+    "boundary": "none crossed by an attacker; a dom0 setting takes effect one disposable late (per template: 1 or 2 waiting disposables)",
+    "severity": "LOW (reliability; same family and same limits as #11372; suggested handling: follow-up inside qubes-core-admin#1015, no separate issue)",
+    "evidence_tier": "live bare metal (perf3bm, Qubes OS 4.3.2): before and after with the fix swapped into the installed package, plus regression run; unit test failing-before/passing-after on main and release4.3",
+    "reproduced": true,
+    "poc_path": "finding-02/poc/ (f2_preload.sh, f2_regress.sh, swap_run.sh; traces in poc/traces/)",
+    "patch_path": "finding-02/patch/qubes-core-admin-main-d6f47cb4-preload-features-default-dispvm.patch (also release4.3-271eeb6a and v4.3.53)",
+    "upstream_repo": "QubesOS/qubes-core-admin",
+    "duplicate_check": "Variant, not duplicate: #11372 and qubes-core-admin#1015 (ours, open) cover firewall rules and tags; #10525 (closed) covered properties. Features were noted in the tracker's second-pass review as 'unverified, source only' (k2-fable.md item 3, k2-gemini.md) and never tested or patched; default_dispvm is not mentioned anywhere.",
+    "untested": "Whonix/Debian/minimal templates and GUI-domain setups (risk: a feature set only on the disposable would make every preload look outdated); main live; an actual @dispvm call through the stale default_dispvm"
+  }
+]

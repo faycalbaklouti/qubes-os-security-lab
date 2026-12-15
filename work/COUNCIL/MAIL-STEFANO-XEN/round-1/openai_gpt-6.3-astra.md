@@ -1,0 +1,11 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- “and the bugs they describe stand as reports” (W1, S6, T7) conflates bugs with reports and could imply that Xen has agreed to treat earlier patches as reports. [Stefano](https://lists.xen.org/archives/html/xen-devel/2026-12/msg01088.html) welcomed future reports without patches but didn't address the status of earlier submissions. | End the sentence at “resent.” If avoiding duplicate reports needs to be explicit, add “I won't send separate reports for those bugs.”
+- “and the Xen lists won't get any more patches from this address” (S6, S8, W10) repeats the decision in the preceding clause and shifts the subject away from the sender. | Use “I'll send the Xen lists bug reports with a short description and a reproducer instead of patches.” Keep the first person: it expresses the account owner's decision, consistent with the automation disclosure in the [reply to Jan](https://lists.xen.org/archives/html/xen-devel/2026-12/msg01030.html).
+- The shortened `References` chain omits the cover letter and Jan's reply. The immediate parent is correct, but keeping the full ancestry costs little. | Prefer the complete chain if the header brief permits it. Otherwise retain the specified headers, including both of Jan's addresses, the unchanged subject and Stefano's Message-ID.
+- The two-line disclosure differs from the parenthesized reply form in D5.1. | Retain the brief's explicit mail format. Confirm that every credited reviewer returned a valid critique before sending. The supplied artifact passed `style-check --kind mail --repo xen-project/xen --all-linguistics` with zero failures and zero warnings.
+
+CHOICE: A. Quote only the accepted option and answer below it, following [Jan's](https://lists.xen.org/archives/html/xen-devel/2026-12/msg00976.html) and [Stefano's](https://lists.xen.org/archives/html/xen-devel/2026-12/msg01088.html) inline replies. Keep “That's clear.” and the single closing “Thanks.” (W7, T1, T5). The quote supplies the context that C loses without reopening the sign-off discussion as B would. Omit the legal recap, audit background, technical evidence, links, folds and further questions. This is an acknowledgment, not a new submission. Make no commitment about which bugs will be reported or where.
+
+VERDICT: ready after the non-blocking changes

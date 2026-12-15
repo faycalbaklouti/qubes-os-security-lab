@@ -1,0 +1,1 @@
+The plan keeps the event filter, the test, and the commit message except for one trailer. You need: 0/5 checks complete. Now: Identify the code, test, and message decisions. Next: Check each decision against source and maintainer evidence.

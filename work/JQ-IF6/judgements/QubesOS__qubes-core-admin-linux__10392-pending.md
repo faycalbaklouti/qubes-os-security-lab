@@ -1,0 +1,2 @@
+# QubesOS/qubes-core-admin-linux (issue #10392, not yet opened): clarity judgement
+First thing a maintainer needs: fresh Debian/Whonix templates download as root with a warning because vmupdate creates `partial` wrong. Decisive evidence: the stock warning line vs the patched `0700 _apt:root` lines, visible above the folds. Naming libapt's `SetupAPTPartialDirectory()` explains each line of the helper. Unit fold replaced by CI-equivalent result lines with the fail-before run; long dpkg traces stay folded.

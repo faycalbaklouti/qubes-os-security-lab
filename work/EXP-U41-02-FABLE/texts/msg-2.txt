@@ -1,0 +1,49 @@
+igb: do not move a MAC filter to another pool
+
+A VF can take the receive address entry of another pool by asking for
+a MAC filter with the same address. With the MAC address of the PF,
+which is always in entry 0, the PF stops receiving frames for its own
+address, and the VF gets them. A VF can move the entry of a PF macvlan
+address or of another VF's filter the same way. When the PF adds the
+address of a VF filter to its unicast list, the entry can move from the
+VF to the PF.
+
+igb_add_mac_filter_flags() takes the first entry that is free or that
+holds the same address, and writes the new queue into it. It has
+reused an entry with the same address since commit 872f923c5b38 ("igb:
+Allow filters to be added for the local MAC address"). This lets a
+steering filter change the queue of an existing entry. The same
+function also adds the filters of the PF and the VFs, and for those the
+queue is the pool.
+
+Reuse an entry of another queue only when the entry or the new filter
+is a steering filter. Each pool then gets its own entry for an address
+that another pool uses, as before that commit. When no entry is free,
+the request fails with -ENOSPC, as for any new address. Steering
+filters exist only on i210, which has no VFs. Without VFs, all other
+filters use the queue of the PF, so the new condition never applies
+there.
+
+The PF still lets a trusted VF, or one whose MAC the host hasn't set,
+request a filter for any valid unicast address, as such a VF may choose
+its own MAC. I don't know which pools a real 82576 or I350 delivers
+such a frame to. The emulated 82576 delivers it to every pool that has
+an entry for the address.
+
+An AI code review found this. AI tools wrote this patch, the test
+scripts and this message, and ran the tests. The tests confirmed the
+bug on an unmodified kernel, without error injection, on the 82576 that
+QEMU 8.2.2 emulates (-device igb). A VF asked for a filter with the
+address of the PF, once from the kernel that drives the PF and once
+from a KVM guest that got the VF through vfio-pci. Receive address
+register 0 then pointed to the pool of the VF, and the PF got none of
+three frames sent to its address. With this patch the same test found
+register 0 unchanged, and the PF got all three. For a PF macvlan
+address, a filter of the other VF and a VF filter whose address the PF
+added, the test checked that the first owner kept its entry and its
+frames. It also covered the PF removing such an address again, a reset
+of the requesting VF and a request made while all registers were in
+use. No kernel selftest was run, because none covers igb SR-IOV. Not
+tested on real hardware, and not on i210, which QEMU doesn't emulate.
+
+Fixes: 872f923c5b38 ("igb: Allow filters to be added for the local MAC address")

@@ -1,0 +1,98 @@
+{
+  "lane": "EXP-U27",
+  "generated": "2026-12-13T20:48:41Z",
+  "environment": "private nested Qubes OS 4.3.2 lab u27 on aws3 (KVM, KSM on at L0; no timing claim beyond the order of events); dom0 qubes-core-dom0 4.3.53-1.fc41, xen-runtime 4.19.6-7; template fedora-44 clone with qubes-core-agent(-networking) 4.3.48-1.fc44, nftables 1.1.6-2.fc44; Whonix 18 templates",
+  "models": "all steps on anthropic/claude-opus-5-5 (reasoning max) in this session; no step was declined, so no fallback model ran",
+  "findings": [
+    {
+      "id": "EXP-U27-01",
+      "rank": 1,
+      "title": "A temporary firewall exception (expire=) stays enforced after suspend/resume for the time it had left at suspend, while qvm-firewall and Qube Settings show it as ended",
+      "proposed_kind_priority": "sec:low",
+      "kind_reason": "attacker = code in the qube that was given temporary access; it keeps network access the user and every dom0 tool see as revoked; bounded by the time the rule had left at suspend",
+      "component": "QubesOS/qubes-core-admin qubes/firewall.py (Firewall.save timer via loop.call_later), qubes/api/internal.py (internal.SuspendPost)",
+      "default_setup": true,
+      "trigger": "Qube Settings 'Allow full access for N min' or qvm-firewall add ... expire=+N, then suspend before the rule ends",
+      "window": "until the rule's end time plus the time spent asleep (capped by the time the rule had left at suspend): stock runs kept the rule 304.2 s, 364.0 s and (cut by the workaround) 194.5 s past its end",
+      "confirmations": [
+        "finding-01/poc/run1-stock",
+        "finding-01/poc/run3c-stock",
+        "finding-01/poc/run5-stock"
+      ],
+      "fixed_runs": "revised fix eda02065 (check before the qubes are resumed): finding-01/poc/run7-patched3 (rule left QubesDB before any qube ran again; 24 forbidden UDP rounds, 2.4 s, while the resumed firewall qube applied it) and finding-01/poc/regression-plain-expire-patched3; first version c4edcb23 (check after the resume, superseded): run4-patched (on time, end still ahead at wake-up) and run6-patched (312 rounds, 29.5 s late, end passed during sleep)",
+      "reverted_run": "finding-01/poc/run5-stock (stock again after the patched run)",
+      "existing_issue": null,
+      "related": [
+        "QubesOS/qubes-issues#11319 (ours: expiring rule survives a qubesd restart; open PR QubesOS/qubes-core-admin#999 touches the same timer)",
+        "tracker 05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md"
+      ],
+      "related_observation": "dom0 clock stepped back by the clockvm: same root cause, rule kept past its real end (observed 104.2 s, by the code ~1 h); one run, no security claim (raw/runs/t4-clockback-3600/, covered-clean.md section 4b); the fix below does not cover clock steps",
+      "fix": {
+        "repo": "QubesOS/qubes-core-admin",
+        "base": "main d6f47cb4",
+        "commit": "c4edcb23",
+        "patch": "finding-01/patch/0001-api-internal-expire-temporary-firewall-rules-after-r.patch",
+        "variant_on_pr999": "finding-01/patch/variant-on-pr999/ (commit baab1f24 on #999 head cbb0d313)",
+        "package": "qubes-core-dom0-4.3.53-2.u27.fc41.noarch.rpm sha256 32f15883a781588dbdb24f52e982ce7d2fd21c661791dfbc15f8ada0daba91f5"
+      },
+      "workaround": "qvm-firewall --reload <qube> after resume",
+      "judge_queue": "JUDGE-QUEUE/items/EXP-U27-expire-after-suspend-pr.json (held: verification lane + adversarial review + maintainer-view review + published proof)",
+      "report": "finding-01/report.md"
+    },
+    {
+      "id": "EXP-U27-02",
+      "rank": 2,
+      "title": "If qubes-firewall fails to start, qubes-network still enables forwarding and connected qubes reach the network without their firewall rules",
+      "proposed_kind_priority": "bug:low",
+      "kind_reason": "forbidden packets leave, but no client can cause the start failure; real start failures exist (QubesOS/qubes-issues#9238)",
+      "component": "QubesOS/qubes-core-agent-linux vm-systemd/qubes-network.service (no dependency on qubes-firewall.service)",
+      "default_setup": true,
+      "trigger": "qubes-firewall exits before READY at the net qube's boot (nft failure, missing dependency)",
+      "window": "for as long as qubes-firewall keeps failing (three stock runs: about 41-43 s each, ended by the test); a one-off failure followed by a successful automatic restart: 9 packets in 0.5 s",
+      "confirmations": [
+        "finding-02/poc/t3-nftfail-boot",
+        "finding-02/poc/t3-boot-stock-2",
+        "finding-02/poc/t3-boot-stock-3"
+      ],
+      "transient_stock": "finding-02/poc/t3-boot-stock-once",
+      "fixed_runs": "finding-02/poc/t3-boot-patched-1 and t3-boot-patched-once: 0 forbidden packets, qubes-network inactive, ip_forward 0; regressions pass: t3-boot-patched-ok, t3-fwrestart-patched (0 in 5 restarts, stock 17), t2fix-kill-e2e-u27-vpn, t5-fwdisabled-e2e-u27-fwb",
+      "reverted_run": "finding-02/poc/t3-boot-reverted-1: 416 forbidden UDP packets again with the stock unit restored",
+      "existing_issue": null,
+      "related": [
+        "QubesOS/qubes-issues#11352 (open, user report: stopping qubes-firewall deletes the tables; the same change closes that window; claimed for EXP-U27 in ISSUE-FIX-CLAIMS.txt)",
+        "QubesOS/qubes-issues#7801 (closed; maintainer comment on ordering/Requires)",
+        "QubesOS/qubes-issues#9238 (closed; real start failure in the Arch template)",
+        "QubesOS/qubes-issues#10643 (open; crash after start, different case)",
+        "tracker 05-LOW-qubes-firewall-stop-and-restart-ip-leak.md"
+      ],
+      "fix": {
+        "repo": "QubesOS/qubes-core-agent-linux",
+        "base": "main 573c5c05",
+        "commit": "3380dd27",
+        "patch": "finding-02/patch/0001-network-enable-forwarding-only-after-qubes-firewall-.patch",
+        "tested_as": "exact patched unit file (sha256 0d2a4c54...) installed over the packaged one in the template; package not rebuilt"
+      },
+      "workaround": "drop-in /etc/systemd/system/qubes-network.service.d/50-require-qubes-firewall.conf with Requires=qubes-firewall.service in the net qube's template",
+      "judge_queue": "JUDGE-QUEUE/items/EXP-U27-network-requires-firewall-pr.json (held: pacing in core-agent-linux, verification lane, maintainer-view review)",
+      "report": "finding-02/report.md"
+    }
+  ],
+  "existing_issues_reobserved": [
+    {
+      "issue": "QubesOS/qubes-issues#6829",
+      "what": "HVM on the emulated NIC keeps its old net qube after a netvm change, including netvm none (forbidden kinds stayed blocked by the stale rules)",
+      "evidence": "raw/runs/t1-switch-e2e-u27-c3/",
+      "owner": "lane IF10"
+    },
+    {
+      "issue": "QubesOS/qubes-issues#11321 / tracker 07-MEDIUM",
+      "what": "established ICMP flows survive a rule tightening",
+      "evidence": "every run after a tightening or a temporary rule's end"
+    },
+    {
+      "issue": "QubesOS/qubes-issues#10845",
+      "what": "Whonix workstation panics when its gateway is killed or shut down (netfront warning + kernel.warn_limit=1); fails closed",
+      "evidence": "raw/runs/ws-console-panics.txt; runs raw/runs/t2-kill-sys-whonix/, t2w-kill-sys-whonix/, t2-shutdown-sys-whonix/, t2w-shutdown-sys-whonix/"
+    }
+  ]
+}

@@ -1,0 +1,984 @@
+commit 4af2dd187fb4f1ffa5eef98c00273cc5b86d2075
+Author: Marta Marczykowska-Górecka <marmarta@invisiblethingslab.com>
+Date:   Wed Sep 2 12:42:16 2026 +0200
+
+    Implement ansible wrapper and u2f install button
+    
+    Create a wrapper to run ansible playbooks, and use this to run an
+    ansible playbook to install qubes-ctap in selected qubes when it's
+    needed for u2f proxy to work.
+    
+    fixes QubesOS/qubes-issues#8324
+
+diff --git a/icons/scalable/qubes-icon-download.svg b/icons/scalable/qubes-icon-download.svg
+new file mode 100644
+index 0000000..e24c88b
+--- /dev/null
++++ b/icons/scalable/qubes-icon-download.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-down-to-line-icon lucide-arrow-down-to-line"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>
+\ No newline at end of file
+diff --git a/qubes_config/global_config.glade b/qubes_config/global_config.glade
+index dbec54d..0414826 100644
+--- a/qubes_config/global_config.glade
++++ b/qubes_config/global_config.glade
+@@ -2047,7 +2047,7 @@
+                           <object class="GtkLabel">
+                             <property name="visible">True</property>
+                             <property name="can-focus">False</property>
+-                            <property name="label" translatable="yes">U2F devices</property>
++                            <property name="label" translatable="yes">Hardware Security Keys</property>
+                             <property name="xalign">0</property>
+                             <style>
+                               <class name="group_title"/>
+@@ -2064,9 +2064,9 @@
+                           <object class="GtkLabel" id="u2fproxy_info">
+                             <property name="visible">True</property>
+                             <property name="can-focus">False</property>
+-                            <property name="label" translatable="yes">Qubes U2F Proxy allows you to use Universal 2nd Factor (U2F) two-factor authentication (2FA) devices without exposing the whole device and all of its contents to every qube. &lt;a href="https://www.qubes-os.org/doc/u2f-proxy/"&gt;Learn more.&lt;/a&gt;
++                            <property name="label" translatable="yes">Qubes CTAP proxy allows you to use hardware security keys (compatible with U2F/FIDO2) without exposing the whole device and all of its contents to every qube. &lt;a href="https://www.qubes-os.org/doc/ctap-proxy/"&gt;Learn more.&lt;/a&gt;
+ 
+-&lt;b&gt;Note:&lt;/b&gt; In order to use the U2F proxy in a qube, its template must have the &lt;tt&gt;qubes-u2f&lt;/tt&gt; package installed. By default, a qube can use only keys that it has registered itself.</property>
++&lt;b&gt;Note:&lt;/b&gt; In order to use the proxy in a qube, its template must have the &lt;tt&gt;qubes-ctap&lt;/tt&gt; package installed. By default, a qube can use only keys that it has registered itself.</property>
+                             <property name="use-markup">True</property>
+                             <property name="wrap">True</property>
+                             <property name="xalign">0</property>
+@@ -2217,7 +2217,7 @@
+                               <object class="GtkLabel" id="usb_u2f_fatal_problem_label">
+                                 <property name="can-focus">False</property>
+                                 <property name="halign">center</property>
+-                                <property name="label" translatable="yes">The Qubes U2F Proxy service is not installed in the USB qube. If you wish to use this service, install the &lt;tt&gt;qubes-u2f&lt;/tt&gt; package in the template on which the USB qube is based.</property>
++                                <property name="label" translatable="yes">The Qubes CTAP Proxy service is not installed in the USB qube. If you wish to use this service, install the &lt;tt&gt;qubes-ctap&lt;/tt&gt; package in the template on which the USB qube is based.</property>
+                                 <property name="use-markup">True</property>
+                                 <property name="wrap">True</property>
+                               </object>
+@@ -2227,6 +2227,60 @@
+                                 <property name="position">0</property>
+                               </packing>
+                             </child>
++                            <child>
++                              <object class="GtkButton" id="usb_install_u2f_button">
++                                <property name="visible">True</property>
++                                <property name="can-focus">True</property>
++                                <property name="receives-default">True</property>
++                                <property name="halign">center</property>
++                                <property name="relief">none</property>
++                                <child>
++                                  <object class="GtkBox">
++                                    <property name="visible">True</property>
++                                    <property name="can-focus">False</property>
++                                    <property name="spacing">10</property>
++                                    <child>
++                                      <object class="GtkImage">
++                                        <property name="visible">True</property>
++                                        <property name="can-focus">False</property>
++                                        <property name="icon-name">qubes-icon-download</property>
++                                      </object>
++                                      <packing>
++                                        <property name="expand">False</property>
++                                        <property name="fill">True</property>
++                                        <property name="position">0</property>
++                                      </packing>
++                                    </child>
++                                    <child>
++                                      <object class="GtkLabel">
++                                        <property name="visible">True</property>
++                                        <property name="can-focus">False</property>
++                                        <property name="xpad">5</property>
++                                        <property name="label" translatable="yes">Install Proxy in USB qube</property>
++                                        <style>
++                                          <class name="add_label"/>
++                                        </style>
++                                      </object>
++                                      <packing>
++                                        <property name="expand">False</property>
++                                        <property name="fill">True</property>
++                                        <property name="position">1</property>
++                                      </packing>
++                                    </child>
++                                  </object>
++                                </child>
++                                <style>
++                                  <class name="flat_button"/>
++                                  <class name="flat"/>
++                                  <class name="button_cancel"/>
++                                </style>
++                              </object>
++                              <packing>
++                                <property name="expand">False</property>
++                                <property name="fill">True</property>
++                                <property name="position">1</property>
++                              </packing>
++                            </child>
+                             <style>
+                               <class name="problem_box"/>
+                             </style>
+@@ -2237,6 +2291,130 @@
+                             <property name="position">11</property>
+                           </packing>
+                         </child>
++                        <child>
++                          <object class="GtkBox" id="usb_u2f_install_other_box">
++                            <property name="visible">True</property>
++                            <property name="can-focus">False</property>
++                            <property name="halign">center</property>
++                            <property name="orientation">vertical</property>
++                            <child>
++                              <object class="GtkLabel" id="usb_u2f_install_other_label">
++                                <property name="visible">True</property>
++                                <property name="can-focus">False</property>
++                                <property name="halign">center</property>
++                                <property name="label" translatable="yes">If you can't find a qube you want to use Qubes CTAP Proxy service in below, it does not have &lt;tt&gt;qubes-ctap&lt;/tt&gt; package installed. You can install this package in any qube or its template here.</property>
++                                <property name="use-markup">True</property>
++                                <property name="wrap">True</property>
++                              </object>
++                              <packing>
++                                <property name="expand">False</property>
++                                <property name="fill">True</property>
++                                <property name="position">0</property>
++                              </packing>
++                            </child>
++                            <child>
++                              <object class="GtkBox">
++                                <property name="visible">True</property>
++                                <property name="can-focus">False</property>
++                                <child>
++                                  <object class="GtkComboBox" id="usb_u2f_install_other_combo">
++                                    <property name="name">u2f_usb_combo</property>
++                                    <property name="visible">True</property>
++                                    <property name="can-focus">False</property>
++                                    <property name="halign">start</property>
++                                    <property name="valign">center</property>
++                                    <property name="margin-start">5</property>
++                                    <property name="margin-end">50</property>
++                                    <property name="margin-bottom">5</property>
++                                    <property name="hexpand">False</property>
++                                    <property name="has-entry">True</property>
++                                    <child internal-child="entry">
++                                      <object class="GtkEntry">
++                                        <property name="can-focus">True</property>
++                                        <property name="width-chars">24</property>
++                                      </object>
++                                    </child>
++                                    <style>
++                                      <class name="flat_combo"/>
++                                    </style>
++                                  </object>
++                                  <packing>
++                                    <property name="expand">False</property>
++                                    <property name="fill">True</property>
++                                    <property name="position">0</property>
++                                  </packing>
++                                </child>
++                                <child>
++                                  <object class="GtkButton" id="usb_u2f_install_other_button">
++                                    <property name="visible">True</property>
++                                    <property name="can-focus">True</property>
++                                    <property name="receives-default">True</property>
++                                    <property name="halign">center</property>
++                                    <property name="relief">none</property>
++                                    <child>
++                                      <object class="GtkBox">
++                                        <property name="visible">True</property>
++                                        <property name="can-focus">False</property>
++                                        <property name="spacing">10</property>
++                                        <child>
++                                          <object class="GtkImage">
++                                            <property name="visible">True</property>
++                                            <property name="can-focus">False</property>
++                                            <property name="icon-name">qubes-icon-download</property>
++                                          </object>
++                                          <packing>
++                                            <property name="expand">False</property>
++                                            <property name="fill">True</property>
++                                            <property name="position">0</property>
++                                          </packing>
++                                        </child>
++                                        <child>
++                                          <object class="GtkLabel">
++                                            <property name="visible">True</property>
++                                            <property name="can-focus">False</property>
++                                            <property name="xpad">5</property>
++                                            <property name="label" translatable="yes">Install Proxy in qube</property>
++                                            <style>
++                                              <class name="add_label"/>
++                                            </style>
++                                          </object>
++                                          <packing>
++                                            <property name="expand">False</property>
++                                            <property name="fill">True</property>
++                                            <property name="position">1</property>
++                                          </packing>
++                                        </child>
++                                      </object>
++                                    </child>
++                                    <style>
++                                      <class name="flat_button"/>
++                                      <class name="flat"/>
++                                      <class name="button_cancel"/>
++                                    </style>
++                                  </object>
++                                  <packing>
++                                    <property name="expand">False</property>
++                                    <property name="fill">True</property>
++                                    <property name="position">1</property>
++                                  </packing>
++                                </child>
++                              </object>
++                              <packing>
++                                <property name="expand">False</property>
++                                <property name="fill">True</property>
++                                <property name="position">1</property>
++                              </packing>
++                            </child>
++                            <style>
++                              <class name="info_box"/>
++                            </style>
++                          </object>
++                          <packing>
++                            <property name="expand">False</property>
++                            <property name="fill">True</property>
++                            <property name="position">12</property>
++                          </packing>
++                        </child>
+                         <child>
+                           <object class="GtkBox" id="usb_u2f_problem_box">
+                             <property name="can-focus">False</property>
+@@ -2275,7 +2453,7 @@
+                           <packing>
+                             <property name="expand">False</property>
+                             <property name="fill">True</property>
+-                            <property name="position">12</property>
++                            <property name="position">13</property>
+                           </packing>
+                         </child>
+                         <child>
+@@ -2291,7 +2469,7 @@
+                                 <property name="visible">True</property>
+                                 <property name="can-focus">False</property>
+                                 <property name="halign">start</property>
+-                                <property name="label" translatable="yes">&lt;b&gt;Enable the Qubes U2F Proxy&lt;/b&gt; service</property>
++                                <property name="label" translatable="yes">&lt;b&gt;Enable the Qubes CTAP Proxy&lt;/b&gt; service</property>
+                                 <property name="use-markup">True</property>
+                               </object>
+                             </child>
+@@ -2299,7 +2477,7 @@
+                           <packing>
+                             <property name="expand">False</property>
+                             <property name="fill">True</property>
+-                            <property name="position">14</property>
++                            <property name="position">15</property>
+                           </packing>
+                         </child>
+                         <child>
+@@ -2319,7 +2497,7 @@
+                                     <property name="visible">True</property>
+                                     <property name="can-focus">False</property>
+                                     <property name="halign">start</property>
+-                                    <property name="label" translatable="yes">&lt;b&gt;List of qubes that can use the U2F Proxy:&lt;/b&gt;</property>
++                                    <property name="label" translatable="yes">&lt;b&gt;List of qubes that can use the Qubes CTAP Proxy:&lt;/b&gt;</property>
+                                     <property name="use-markup">True</property>
+                                   </object>
+                                   <packing>
+@@ -2434,7 +2612,7 @@
+                                     <property name="visible">True</property>
+                                     <property name="can-focus">False</property>
+                                     <property name="margin-start">10</property>
+-                                    <property name="label" translatable="yes">If you don't see the desired qube here, install the &lt;tt&gt;qubes-u2f&lt;/tt&gt; package in the template on which it is based (or, if it's a standalone, in the qube itself).</property>
++                                    <property name="label" translatable="yes">If you don't see the desired qube here, install the &lt;tt&gt;qubes-ctap&lt;/tt&gt; package in the template on which it is based (or, if it's a standalone, in the qube itself).</property>
+                                     <property name="use-markup">True</property>
+                                     <property name="wrap">True</property>
+                                     <property name="xalign">0</property>
+@@ -2481,7 +2659,7 @@
+                                     <property name="visible">True</property>
+                                     <property name="can-focus">False</property>
+                                     <property name="halign">start</property>
+-                                    <property name="label" translatable="yes">Enable &lt;b&gt;registering new keys&lt;/b&gt; with the U2F Proxy service</property>
++                                    <property name="label" translatable="yes">Enable &lt;b&gt;registering new keys&lt;/b&gt; with the Qubes CTAP Proxy service</property>
+                                     <property name="use-markup">True</property>
+                                     <property name="wrap">True</property>
+                                   </object>
+@@ -2715,7 +2893,7 @@
+                                         <property name="visible">True</property>
+                                         <property name="can-focus">False</property>
+                                         <property name="margin-start">10</property>
+-                                        <property name="label" translatable="yes">If you don't see the desired qube here, install the &lt;tt&gt;qubes-u2f&lt;/tt&gt; package in the template on which it is based (or, if it's a standalone, in the qube itself).</property>
++                                        <property name="label" translatable="yes">If you don't see the desired qube here, install the &lt;tt&gt;qubes-ctap&lt;/tt&gt; package in the template on which it is based (or, if it's a standalone, in the qube itself).</property>
+                                         <property name="use-markup">True</property>
+                                         <property name="wrap">True</property>
+                                         <property name="xalign">0</property>
+@@ -2772,7 +2950,7 @@
+                                       <object class="GtkLabel">
+                                         <property name="visible">True</property>
+                                         <property name="can-focus">False</property>
+-                                        <property name="label" translatable="yes">Allow some qubes to access &lt;b&gt;ALL&lt;/b&gt; keys stored on your U2F device</property>
++                                        <property name="label" translatable="yes">Allow some qubes to access &lt;b&gt;ALL&lt;/b&gt; keys stored on your hardware security device</property>
+                                         <property name="use-markup">True</property>
+                                         <property name="wrap">True</property>
+                                       </object>
+@@ -2950,7 +3128,8 @@
+                                     <property name="visible">True</property>
+                                     <property name="can-focus">False</property>
+                                     <property name="margin-start">10</property>
+-                                    <property name="label" translatable="yes">If you don't see the desired qube here, install the &lt;tt&gt;qubes-u2f&lt;/tt&gt; package in the template on which it is based (or, if it's a standalone, in the qube itself).</property>
++                                    <property name="label" translatable="yes">If you don't see the desired qube here, install the &lt;tt&gt;qubes-ctap&lt;/tt&gt; package in the template on which it is based (or, if it's a standalone, in the qube itself).</property>
++                                    <property name="use-markup">True</property>
+                                     <property name="wrap">True</property>
+                                     <property name="xalign">0</property>
+                                     <style>
+@@ -2974,7 +3153,7 @@
+                           <packing>
+                             <property name="expand">False</property>
+                             <property name="fill">True</property>
+-                            <property name="position">15</property>
++                            <property name="position">16</property>
+                           </packing>
+                         </child>
+                         <style>
+diff --git a/qubes_config/global_config/ansible_handler.py b/qubes_config/global_config/ansible_handler.py
+new file mode 100644
+index 0000000..2118705
+--- /dev/null
++++ b/qubes_config/global_config/ansible_handler.py
+@@ -0,0 +1,270 @@
++# -*- encoding: utf8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# Copyright (C) 2026 Marta Marczykowska-Górecka
++#                               <marmarta@invisiblethingslab.com>
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU Lesser General Public License as published by
++# the Free Software Foundation; either version 2.1 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++"""
++Use AnsibleHandler to execute ansible playbooks, and show progress.
++"""
++
++import re
++import threading
++from typing import Callable
++
++import ansible_runner
++import gi
++
++from ..widgets.gtk_utils import (
++    ask_question,
++    load_icon,
++)
++
++gi.require_version("Gtk", "3.0")
++from gi.repository import Gtk, GLib
++
++import gettext
++
++t = gettext.translation("desktop-linux-manager", fallback=True)
++_ = t.gettext
++
++# regular expression to remove colors from console output
++ANSI_ESCAPE = re.compile(r"\x1B[@-_][0-?]*[ -/]*[@-~]")
++
++# TODO:
++# - list of qubes to install ctap in seems too long
++
++
++class AnsibleProgressDialog(Gtk.Dialog):
++    """
++    Main progress dialog for executing an ansible playbook.
++    """
++
++    def __init__(self, parent: Gtk.Window):
++        """
++        :param parent: parent Gtk object; needed to make this modal.
++        """
++        super().__init__(
++            title="Operation in progress", modal=True, destroy_with_parent=True
++        )
++        self.set_transient_for(parent)
++        self.set_default_size(600, 120)
++        self.set_deletable(False)
++        self.set_resizable(True)
++
++        content = self.get_content_area()
++        content.get_style_context().add_class("modal_dialog")
++
++        # current status line
++        self.status_label = Gtk.Label(label="Starting...")
++        self.status_label.set_halign(Gtk.Align.START)
++        content.pack_start(self.status_label, False, False, 20)
++
++        # progress bar
++        self.progress = Gtk.ProgressBar()
++        self.progress.set_pulse_step(0.1)
++        self.progress.get_style_context().add_class("loading")
++        self.progress.set_margin_start(25)
++        self.progress.set_margin_end(25)
++        content.pack_start(self.progress, False, False, 5)
++
++        # collapsible log
++        self.log_buffer = Gtk.TextBuffer()
++        log_view = Gtk.TextView(buffer=self.log_buffer)
++        log_view.set_editable(False)
++        log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
++        log_view.set_monospace(True)
++
++        scroll = Gtk.ScrolledWindow()
++        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
++        scroll.set_margin_top(10)
++        scroll.set_vexpand(True)
++        scroll.set_size_request(-1, 250)
++        scroll.add(log_view)
++
++        expander = Gtk.Expander(label="Details")
++        expander.add(scroll)
++        expander.connect("notify::expanded", self._on_expander_toggled)
++        content.pack_end(expander, False, False, 10)
++
++        self.show_all()
++        self._pulse_source = GLib.timeout_add(150, self._pulse_progress)
++
++    def _on_expander_toggled(self, expander: Gtk.Expander, _):
++        # resize the dialog when the expander is toggled
++        if expander.get_expanded():
++            self.set_default_size(600, 400)
++            self.resize(600, 400)
++        else:
++            self.set_default_size(600, 120)
++            self.resize(600, 120)
++
++    def _pulse_progress(self):
++        self.progress.pulse()
++        return GLib.SOURCE_CONTINUE
++
++    def set_status(self, text: str):
++        self.status_label.set_text(text)
++
++    def append_log(self, text: str):
++        self.log_buffer.insert(self.log_buffer.get_end_iter(), text + "\n")
++        self.log_buffer.place_cursor(self.log_buffer.get_end_iter())
++
++    def finish(self, success: bool):
++        """
++        Run after playbook is done.
++        :param success: was execution successful?
++        :return:
++        """
++        GLib.source_remove(self._pulse_source)
++
++        # remove progress bar and status label
++        self.progress.destroy()
++        self.status_label.destroy()
++
++        # big result icon + label
++        result_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
++        result_box.set_halign(Gtk.Align.CENTER)
++
++        icon_name = "check_yes" if success else "check_no"
++        image = Gtk.Image()
++        image.set_from_pixbuf(load_icon(icon_name, 32, 32))
++        result_box.pack_start(image, False, False, 20)
++
++        label_text = "Success" if success else "Error"
++        self.set_title(label_text)
++        label = Gtk.Label()
++        label.set_markup(f"<big><b>{label_text}</b></big>")
++        result_box.pack_start(label, False, False, 20)
++
++        self.get_content_area().pack_start(result_box, False, False, 0)
++
++        # close button in action area
++        self.add_button("Close", Gtk.ResponseType.CLOSE)
++        self.connect("response", lambda d, r: d.destroy())
++        self.set_deletable(True)
++
++        self.get_content_area().show_all()
++        self.get_action_area().show_all()
++
++
++class AnsibleHandler:
++    """
++    This class handles all operations related to Ansible execution.
++    """
++
++    def __init__(
++        self,
++        playbook_file: str,
++        operation_name: str,
++        parent_window: Gtk.Window,
++        finalize_callback: Callable | None = None,
++    ):
++        """
++
++        :param playbook_file: path to the playbook file
++        :param operation_name: name of the operation to be performed; used in window
++        titles
++        :param parent_window: Gtk.Window that should be the parent of modal dialogues displayed by this class
++        :param finalize_callback: function to call when the playbook is done and the
++        window is closed TODO: DOES THIS WORK
++        """
++        self.playbook_file = playbook_file
++        self.operation_name = operation_name
++        self.parent_window = parent_window
++        self.params = {}
++        self.progress_dialog = None
++        self.runner = None
++        self.finalize_callback = finalize_callback
++
++    def _handle_playbook_events(self, data):
++        """Update log, update status bar"""
++        stdout_data = data.get("stdout", "")
++        if stdout_data:
++            stdout_data = ANSI_ESCAPE.sub("", stdout_data)  # strip color codes
++            GLib.idle_add(self.progress_dialog.append_log, stdout_data)
++
++        event_type = data.get("event", "")
++        event_data = data.get("event_data", {})
++
++        match event_type:
++            case "playbook_on_play_start":
++                GLib.idle_add(
++                    self.progress_dialog.set_status,
++                    f"Play: {event_data.get('play', '')}",
++                )
++            case "playbook_on_task_start":
++                GLib.idle_add(
++                    self.progress_dialog.set_status,
++                    f"Task: {event_data.get('task', '')}",
++                )
++            case "runner_on_failed":
++                GLib.idle_add(
++                    self.progress_dialog.set_status,
++                    f"Failed: {event_data.get('task', '')}",
++                )
++            case "runner_on_unreachable":
++                GLib.idle_add(
++                    self.progress_dialog.set_status,
++                    f"Unreachable: {event_data.get('host', '')}",
++                )
++            case "runner_on_ok":
++                GLib.idle_add(
++                    self.progress_dialog.set_status,
++                    f"Task complete:" f" {event_data.get('host', '')}",
++                )
++            case "runner_on_skipped":
++                GLib.idle_add(
++                    self.progress_dialog.set_status,
++                    f"Task skipped:" f" {event_data.get('host', '')}",
++                )
++
++    def _on_playbook_finished(self):
++        self.progress_dialog.finish(self.runner.rc == 0)
++        if self.finalize_callback:
++            GLib.idle_add(self.finalize_callback)
++
++    def _run_playbook(self):
++        self.runner = ansible_runner.run(
++            playbook=self.playbook_file,
++            extravars=self.params,
++            event_handler=self._handle_playbook_events,
++            quiet=True,
++        )
++
++        GLib.idle_add(self._on_playbook_finished)
++
++    def run_playbook_for(self, params: dict, description: str):
++        """
++        Run the playbook for listed qubes.
++        :param params: parameters to be passed through to the playbook
++        :param description: description of the action, used in asking the user "Are you sure???"
++        :return:
++        """
++        self.params = params
++
++        # step 1: ask for confirmation
++        response = ask_question(
++            self.parent_window, self.operation_name, description, enable_cancel=False
++        )
++        if response != Gtk.ResponseType.YES:
++            return
++
++        # the signal is go:
++        self.progress_dialog = AnsibleProgressDialog(self.parent_window)
++
++        thread = threading.Thread(target=self._run_playbook, daemon=True)
++        thread.start()
+diff --git a/qubes_config/global_config/usb_devices.py b/qubes_config/global_config/usb_devices.py
+index 393d4c8..c99cdfd 100644
+--- a/qubes_config/global_config/usb_devices.py
++++ b/qubes_config/global_config/usb_devices.py
+@@ -21,6 +21,11 @@
+ USB Devices-related functionality.
+ """
+ 
++ANSIBLE_PATH = (
++    "/usr/share/ansible/collections/"
++    "ansible_collections/qubesos/setup/playbooks/qubes_u2f.yml"
++)
++
+ from functools import partial
+ from typing import List, Union, Optional, Dict, Tuple, Set
+ 
+@@ -35,6 +40,7 @@ from .policy_rules import RuleTargetedAdminVM, Rule
+ from .policy_manager import PolicyManager
+ from .policy_handler import ErrorHandler
+ from .vm_flowbox import VMFlowboxHandler
++from .ansible_handler import AnsibleHandler
+ from .conflict_handler import ConflictFileHandler
+ 
+ import gi
+@@ -245,8 +251,8 @@ qubes.InputTablet * {vm.name} @adminvm deny"""
+ class U2FPolicyHandler:
+     """Handler for u2f policy and services."""
+ 
+-    SERVICE_FEATURE = "service.qubes-u2f-proxy"
+-    SUPPORTED_SERVICE_FEATURE = "supported-service.qubes-u2f-proxy"
++    SERVICE_FEATURE = "service.qubes-ctap-proxy"
++    SUPPORTED_SERVICE_FEATURE = "supported-service.qubes-ctap-proxy"
+     AUTH_POLICY = "u2f.Authenticate"
+     REGISTER_POLICY = "u2f.Register"
+     POLICY_REGISTER_POLICY = "policy.RegisterArgument"
+@@ -298,6 +304,16 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         )
+ 
+         self.usb_qube_combo: Gtk.ComboBox = gtk_builder.get_object("u2f_usb_combo")
++        self.other_qube_combo: Gtk.ComboBox = gtk_builder.get_object(
++            "usb_u2f_install_other_combo"
++        )
++
++        self.install_u2f_button: Gtk.Button = gtk_builder.get_object(
++            "usb_install_u2f_button"
++        )
++        self._install_other_button: Gtk.Button = gtk_builder.get_object(
++            "usb_u2f_install_other_button"
++        )
+ 
+         self.initially_enabled_vms: List[qubesadmin.vm.QubesVM] = []
+         self.available_vms: List[qubesadmin.vm.QubesVM] = []
+@@ -307,6 +323,7 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         self.current_token: Optional[str] = None
+         self.rules: List[Rule] = []
+         self.usb_qube_model: Optional[VMListModeler] = None
++        self.usb_qubes_with_u2f = set()
+ 
+         self.error_handler = ErrorHandler(gtk_builder, "usb_u2f")
+ 
+@@ -369,6 +386,52 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         if self.usb_qube_model:
+             self.usb_qube_model.connect_change_callback(self.load_rules_for_usb_qube)
+ 
++        self.install_u2f_handler = AnsibleHandler(
++            ANSIBLE_PATH,
++            "Install qubes-ctap",
++            self.install_u2f_button.get_toplevel(),
++            self._initialize_data,
++        )
++        self.install_u2f_button.connect("clicked", self._install_u2f_clicked)
++        self._install_other_button.connect("clicked", self._install_u2f_other_clicked)
++
++    def _install_u2f_clicked(self, *_args):
++        """This button should be insensitive if there is no usb_qube selected"""
++        usb_qube = self.usb_qube_model.get_selected()
++        if usb_qube:
++            self.install_u2f_handler.run_playbook_for(
++                {
++                    "qubes_u2f_install_hosts": [str(usb_qube)],
++                    "qubes_u2f_reboot": "true",
++                },
++                _(
++                    "Are you sure you want to install qubes-ctap "
++                    "in the following qube or its template: {qube}? \n CAUTION: "
++                    "this will cause the qube to be restarted."
++                ).format(qube=usb_qube),
++            )
++
++    def _install_u2f_other_clicked(self, *_args):
++        """This button should be insensitive if there is no usb_qube selected"""
++        selected_qube = self.other_qube_model.get_selected()
++        if selected_qube:
++            self.install_u2f_handler.run_playbook_for(
++                {
++                    "qubes_u2f_install_hosts": [str(selected_qube)],
++                    "qubes_u2f_reboot": "true",
++                },
++                _(
++                    "Are you sure you want to install qubes-ctap in "
++                    "the following qube or its template: {qube}? \n CAUTION: this "
++                    "will cause the qube to be restarted."
++                ).format(qube=selected_qube),
++            )
++
++    def _install_u2f_other_changed(self, *_args):
++        self._install_other_button.set_sensitive(
++            self.other_qube_model.get_selected() is not None
++        )
++
+     @staticmethod
+     def _enable_clicked(
+         related_box: Union[Gtk.Box, VMFlowboxHandler], widget: Gtk.CheckButton
+@@ -389,7 +452,13 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         return False
+ 
+     def _initialize_data(self):
++        self.qapp.domains.clear_cache()
++        self.qapp.clear_cache()
++
++        self.enable_u2f()
++
+         self.problem_fatal_box.set_visible(False)
++        self.available_vms.clear()
+ 
+         # guess at the current sys-usb
+         self.rules, self.current_token = self.policy_manager.get_rules_from_filename(
+@@ -399,32 +468,43 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         if not self.usb_qubes:
+             self.disable_u2f(
+                 "No USB qubes found. To use U2F Proxy, you have to"
+-                "connect your USB controller to a qube."
++                "connect your USB controller to a qube.",
++                hide_install_button=True,
++                disable_usb_select=True,
+             )
+             return
+ 
+-        usb_qube_candidates = set()
+         for qube in self.usb_qubes:
+             if qube.features.check_with_template(self.SUPPORTED_SERVICE_FEATURE):
+-                usb_qube_candidates.add(qube)
+-
+-        self.usb_qubes = usb_qube_candidates
+-
+-        self.usb_qube_model = VMListModeler(
+-            combobox=self.usb_qube_combo,
+-            qapp=self.qapp,
+-            filter_function=lambda vm: vm in self.usb_qubes,
+-            style_changes=True,
+-        )
++                self.usb_qubes_with_u2f.add(qube)
++        for qube in self.qapp.domains:
++            if qube.features.check_with_template(self.SUPPORTED_SERVICE_FEATURE):
++                self.available_vms.append(qube)
+ 
+-        if not usb_qube_candidates:
+-            self.disable_u2f(
+-                "The Qubes U2F Proxy service is not installed in the USB qube. "
+-                "If you wish to use this service, install the "
+-                "<tt>qubes-u2f</tt> package in the template on which "
+-                "the USB qube is based."
++        if self.usb_qube_model:
++            self.usb_qube_model.refresh_data(
++                filter_function=lambda vm: vm in self.usb_qubes
+             )
+-            return
++        else:
++            self.usb_qube_model = VMListModeler(
++                combobox=self.usb_qube_combo,
++                qapp=self.qapp,
++                filter_function=lambda vm: vm in self.usb_qubes,
++                style_changes=True,
++            )
++        if self.other_qube_model:
++            self.other_qube_model.refresh_data(
++                filter_function=lambda vm: vm not in self.available_vms
++            )
++        else:
++            self.other_qube_model = VMListModeler(
++                combobox=self.other_qube_combo,
++                qapp=self.qapp,
++                filter_function=lambda vm: vm not in self.available_vms,
++                style_changes=False,
++            )
++
++        self.other_qube_model.connect_change_callback(self._install_u2f_other_changed)
+ 
+         policy_candidates = set()
+         for rule in self.rules:
+@@ -433,19 +513,22 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+             except KeyError:
+                 continue
+ 
+-        sys_usb = None
+-
+         if not policy_candidates:
+             sys_usb = next(iter(self.usb_qubes))
+         else:
+             # just grab one
+             sys_usb = policy_candidates.pop()
+ 
+-        while sys_usb not in usb_qube_candidates and policy_candidates:
++        while sys_usb not in self.usb_qubes and policy_candidates:
+             sys_usb = policy_candidates.pop()
+ 
++        if sys_usb not in self.usb_qubes_with_u2f:
++            try:
++                sys_usb = next(iter(self.usb_qubes_with_u2f))
++            except StopIteration:
++                sys_usb = None
+         if not sys_usb:
+-            sys_usb = usb_qube_candidates.pop()
++            sys_usb = next(iter(self.usb_qubes))
+ 
+         self.usb_qube_model.select_value(sys_usb)
+         self.usb_qube_model.update_initial()
+@@ -457,34 +540,30 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+         if not self.usb_qube_model:
+             return
+         usb_qube = self.usb_qube_model.get_selected()
++        self.install_u2f_button.set_sensitive(usb_qube is not None)
++
++        if usb_qube and usb_qube not in self.usb_qubes_with_u2f:
++            self.disable_u2f(
++                "The Qubes U2F Proxy service is not installed in selected USB qube {}. "
++                "If you wish to use this service, install the <tt>qubes-ctap</tt> "
++                "package in the template on which the USB qube is based.".format(
++                    usb_qube
++                )
++            )
++
+         self.allow_all_register = False
+         self.initially_enabled_vms.clear()
+-        self.available_vms.clear()
+         self.initial_register_vms.clear()
+         self.initial_blanket_vms.clear()
+ 
+         self.error_handler.clear_all_errors()
+ 
+         for vm in self.qapp.domains:
+-            if vm.features.check_with_template_if_allowed(
+-                self.SUPPORTED_SERVICE_FEATURE
+-            ):
+-                if vm == usb_qube:
+-                    continue
+-                self.available_vms.append(vm)
+             if get_feature(vm, self.SERVICE_FEATURE):
+                 if vm == usb_qube:
+                     continue
+                 self.initially_enabled_vms.append(vm)
+ 
+-        if not self.available_vms:
+-            self.disable_u2f(
+-                "No qubes with the U2F Proxy service found. If you wish to "
+-                "use this service, install the <tt>qubes-u2f</tt> package in "
+-                "the template on which the USB qube is based."
+-            )
+-            return
+-
+         self.enable_check.set_active(bool(self.initially_enabled_vms))
+         for rule in self.rules:
+             if rule.target not in [str(usb_qube), "@anyvm"]:
+@@ -530,14 +609,27 @@ policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+ 
+         self.blanket_check.set_active(bool(self.initial_blanket_vms))
+ 
+-    def disable_u2f(self, reason: str):
++    def enable_u2f(self):
++        self.problem_fatal_box.set_visible(False)
++        self.enable_check.set_sensitive(True)
++        self.install_u2f_button.set_visible(False)
++        self.usb_qube_combo.set_active(True)
++
++    def disable_u2f(
++        self, reason: str, hide_install_button=False, disable_usb_select=False
++    ):
+         self.problem_fatal_box.set_visible(True)
+         self.problem_fatal_box.show_all()
+         self.problem_fatal_label.set_markup(reason)
+         self.enable_check.set_active(False)
+         self.enable_check.set_sensitive(False)
++        if hide_install_button:
++            self.install_u2f_button.set_visible(False)
++        else:
++            self.install_u2f_button.set_visible(True)
++        if disable_usb_select:
++            self.usb_qube_combo.set_active(False)
+         self.box.set_visible(False)
+-        self.usb_qube_combo.set_active(False)
+ 
+     def save(self):
+         """Save user changes in policy."""
+diff --git a/qubes_config/widgets/gtk_utils.py b/qubes_config/widgets/gtk_utils.py
+index 41f7975..9053267 100644
+--- a/qubes_config/widgets/gtk_utils.py
++++ b/qubes_config/widgets/gtk_utils.py
+@@ -46,6 +46,11 @@ RESPONSES_YES_NO_CANCEL = {
+     _("_Cancel"): Gtk.ResponseType.CANCEL,
+ }
+ 
++RESPONSES_YES_NO = {
++    _("_Yes"): Gtk.ResponseType.YES,
++    _("_No"): Gtk.ResponseType.NO,
++}
++
+ APPVIEWER_LOCK = "/var/run/qubes/appviewer.lock"
+ DATA = "/var/run/qubes/qubes-clipboard.bin"
+ FROM = "/var/run/qubes/qubes-clipboard.bin.source"
+@@ -107,15 +112,16 @@ def show_error(parent, title, text):
+     )
+ 
+ 
+-def ask_question(parent, title: str, text: str):
++def ask_question(parent, title: str, text: str, enable_cancel: bool = True):
+     """
+     Helper function to show question dialogs.
+     """
++    buttons = RESPONSES_YES_NO_CANCEL if enable_cancel else RESPONSES_YES_NO
+     return show_dialog_with_icon(
+         parent=parent,
+         title=title,
+         text=text,
+-        buttons=RESPONSES_YES_NO_CANCEL,
++        buttons=buttons,
+         icon_name="qubes-ask",
+     )
+ 
+diff --git a/qubes_config/widgets/utils.py b/qubes_config/widgets/utils.py
+index a5e1fc7..2caf262 100644
+--- a/qubes_config/widgets/utils.py
++++ b/qubes_config/widgets/utils.py
+@@ -37,7 +37,8 @@ _ = t.gettext
+ def get_feature(vm, feature_name, default_value=None):
+     """Get feature, with a working default_value."""
+     try:
+-        return vm.features.get(feature_name, default_value)
++        return vm.features.check_with_template_if_allowed(feature_name,
++                                                          default=default_value)
+     except qubesadmin.exc.QubesDaemonAccessError:
+         return default_value
+ 
+diff --git a/rpm_spec/qubes-desktop-linux-manager.spec.in b/rpm_spec/qubes-desktop-linux-manager.spec.in
+index 486edce..750e785 100644
+--- a/rpm_spec/qubes-desktop-linux-manager.spec.in
++++ b/rpm_spec/qubes-desktop-linux-manager.spec.in
+@@ -59,6 +59,8 @@ Requires:  libappindicator-gtk3
+ Requires:  python%{python3_pkgversion}-systemd
+ Requires:  gtk3
+ Requires:  python%{python3_pkgversion}-qubesadmin >= 4.4.3
++Requires:  python%{python3_pkgversion}-ansible-runner
++Requires:  qubes-ansible
+ # FIXME: we need some way for applying updates from GUI VM
+ #Requires:  qubes-mgmt-salt-dom0-update >= 4.0.5
+ Requires:  qubes-artwork >= 4.1.5
+@@ -168,6 +170,7 @@ gtk-update-icon-cache %{_datadir}/icons/Adwaita &>/dev/null || :
+ %{python3_sitelib}/qubes_config/__pycache__/*
+ %{python3_sitelib}/qubes_config/global_config/__init__.py
+ %{python3_sitelib}/qubes_config/global_config/__pycache__/*
++%{python3_sitelib}/qubes_config/global_config/ansible_handler.py
+ %{python3_sitelib}/qubes_config/global_config/basics_handler.py
+ %{python3_sitelib}/qubes_config/global_config/conflict_handler.py
+ %{python3_sitelib}/qubes_config/global_config/device_attachments.py
+@@ -306,6 +309,7 @@ gtk-update-icon-cache %{_datadir}/icons/Adwaita &>/dev/null || :
+ /usr/share/icons/hicolor/scalable/apps/qubes-expander-shown-black.svg
+ /usr/share/icons/hicolor/scalable/apps/qubes-expander-shown-white.svg
+ /usr/share/icons/hicolor/scalable/apps/qubes-icon-add.svg
++/usr/share/icons/hicolor/scalable/apps/qubes-icon-download.svg
+ /usr/share/icons/hicolor/scalable/apps/qubes-icon-edit.svg
+ /usr/share/icons/hicolor/scalable/apps/qubes-icon-remove.svg
+ /usr/share/icons/hicolor/scalable/apps/qubes-global-config.svg

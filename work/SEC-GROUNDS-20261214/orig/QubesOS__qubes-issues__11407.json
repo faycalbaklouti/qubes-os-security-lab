@@ -1,0 +1,22 @@
+{
+ "key": "QubesOS/qubes-issues#11407",
+ "type": "issue",
+ "repo": "QubesOS/qubes-issues",
+ "num": 11407,
+ "title": "dom0 initramfs boots a qubes_dom0 volume group from any internal disk, ignoring the LVM devices file [sec:mid]",
+ "state": "open",
+ "author": "faycalbaklouti",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2 (`dracut-103-4.fc41`, `lvm2-2.03.25-4.fc41`, `qubes-core-dom0-linux-4.3.26-1.fc41`)\n\n### Brief summary\n\nThe dom0 initramfs activates a volume group named `qubes_dom0` from any internal disk, not only from the LUKS container dom0 was installed on. If a second SATA or NVMe disk carries an unencrypted `qubes_dom0` VG with a `root` LV, the initramfs activates it while waiting for the passphrase. After the user unlocks the real disk, dom0 boots from the attacker's root filesystem, with the user's LUKS container unlocked and available to it.\n\nA running dom0 is protected from this: LVM's devices file `/etc/lvm/devices/system.devices` lists only the dom0 LUKS container (`IDTYPE=crypt_uuid`), so LVM in dom0 ignores PVs on other disks. But `dracut` doesn't copy that file into the initramfs (upstream `90lvm` only copies `lvm.conf` and `lvmlocal.conf`), so LVM in the initramfs scans every disk.\n\nWho can set this up: anything that can write to a second internal disk. For example, a qube that the disk (or a partition of it) was attached to with `qvm-block`, another OS on a dual-boot disk, or someone with brief physical access on an Anti Evil Maid setup (AEM measures the boot files, not other disks). The attack takes effect on the next boot. USB disks don't work for this: a default hostonly initramfs has no USB storage driver.\n\n### Steps to reproduce\n\n1. On a two-disk machine (or VM) with an encrypted R4.3.2 install on the first disk, write an unencrypted LVM layout to the second disk from outside dom0, for example in a qube the disk is attached to (`DISK=/dev/xvdi` there):\n   ```\n   pvcreate $DISK\n   vgcreate qubes_dom0 $DISK\n   lvcreate -L 128M -n root qubes_dom0\n   lvcreate -L 32M -n swap qubes_dom0\n   mkfs.ext4 /dev/qubes_dom0/root    # then put any /sbin/init on it\n   ```\n2. Reboot and enter the normal LUKS passphrase.\n\n### Expected behavior\n\nThe initramfs uses only the devices in `/etc/lvm/devices/system.devices`, so it boots the encrypted dom0 root and ignores `sdb`.\n\n### Actual behavior\n\nIt boots `sdb`'s root. Serial console of a dom0 initramfs from a 4.3.2 install, booted with Xen 4.19.6 in KVM (`sda` encrypted dom0, `sdb` as above, a test `/sbin/init` on each root; excerpt):\n\n```\nPlease enter passphrase for disk QEMU_HARDDISK (luks-40b2c296-9944-486c-b67c-261fef8c126e): (press TAB for no echo)\n[   17.612245] EXT4-fs (dm-0): mounted filesystem 8634598d-ed5a-4967-9be8-8c2e3e2e9d00 ro with ordered data mode. Quota mode: none.\n=== L01-INIT-RESULT: UNENCRYPTED_SECONDARY_DISK_MOUNTED ===\nL01-MAPPER: luks-40b2c296-9944-486c-b67c-261fef8c126e\nL01-MAPPER: qubes_dom0-swap\nL01-MAPPER: qubes_dom0-root\n```\n\nWith `system.devices` included in the same initramfs, LVM rejects `sdb` (`Volume group \"qubes_dom0\" not found`) and boots the encrypted root.\n\n### Additional information\n\nWorkaround: add the file to the initramfs and rebuild it.\n```\necho 'install_optional_items+=\" /etc/lvm/devices/system.devices \"' | sudo tee /etc/dracut.conf.d/lvm-devices.conf\nsudo dracut -f --regenerate-all\nlsinitrd | grep system.devices\n```\nIf dom0 is later moved to a different disk, the devices file needs updating (`lvmdevices`) before the next boot; the running dom0 already depends on it the same way.\n\nFix: QubesOS/qubes-core-admin-linux#255. Records: [first run](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4315c8b5c2839151b919807be0c71b46277b678a/proofs/QubesOS__qubes-core-admin-linux__dracut-lvm-system-devices/README.md), [re-run with a dom0-built initramfs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f98c00df6c463663fb54d5d91c50dabd32854768/proofs/QubesOS__qubes-core-admin-linux__dracut-lvm-system-devices-dom0-built/README.md).\n\nWritten with AI assistance.\n",
+ "updated_at": "2026-12-13T15:13:18Z",
+ "labels": [
+  "P: default",
+  "needs diagnosis",
+  "C: storage",
+  "affects-4.3"
+ ],
+ "comments": [],
+ "reviews": [],
+ "rcomments": [],
+ "pr": null,
+ "errs": []
+}

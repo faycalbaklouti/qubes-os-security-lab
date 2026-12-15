@@ -1,0 +1,336 @@
+commit 940d5804407f1a7139dbfb9012b74ff63007f2f6
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Sat Nov 28 23:15:31 2026 +0900
+
+    tests: run the test suite with pytest
+    
+    Add qubes/tests/conftest.py so that pytest runs the existing tests the way qubes.tests.run and nose2 do:
+    - create the per-template test classes, which pytest does not collect otherwise
+    - collect the extra tests of other packages
+    - add the start time and the nose2 class name to the JUnit XML, as the openQA scripts need them
+    - format log records when they are created, so that pytest's log capture does not keep VM objects alive
+    - on the first Ctrl-C, stop after the current test
+    - refuse to run system tests while qubesd runs, unless QUBES_TEST_ALLOW_RUNNING_ALONG_QUBESD is set
+    
+    The settings are environment variables, not command line options: with --pyargs from another directory, pytest loads this conftest too late for options.
+    
+    run-tests now runs the unit tests with pytest. qubes.tests.run stays for now.
+
+diff --git a/ci/requirements.txt b/ci/requirements.txt
+index 63008f09..06dac4ef 100644
+--- a/ci/requirements.txt
++++ b/ci/requirements.txt
+@@ -5,6 +5,7 @@ docutils
+ jinja2
+ lxml
+ pylint
++pytest
+ sphinx
+ PyYAML
+ pyinotify
+diff --git a/doc/qubes-tests.rst b/doc/qubes-tests.rst
+index 9aed9125..4dcf1982 100644
+--- a/doc/qubes-tests.rst
++++ b/doc/qubes-tests.rst
+@@ -83,7 +83,27 @@ running VMs manually. To do that, set ``QUBES_TEST_WAIT_ON_FAIL=1`` environment
+ variable. This will wait on keypress before cleaning up after a failed tests.
+ It's recommended to use this feature together with
+ :py:attr:`unittest.TestResult.failfast` feature (``-f`` option to unittest
+-runner).
++runner). With pytest, use ``-x -s`` (``-s`` is needed for the keypress).
++
++Running tests
++^^^^^^^^^^^^^
++
++Tests are run with pytest. In the source tree, ``./run-tests`` runs the unit
++tests with coverage. It takes pytest options, for example
++``./run-tests -x -k storage``.
++
++In dom0, the tests are installed with the package. Give pytest the names of
++the test modules to run, with ``--pyargs`` so that it takes module names
++instead of file paths. Stop qubesd first: system tests refuse to run while it
++runs, unless ``QUBES_TEST_ALLOW_RUNNING_ALONG_QUBESD=1`` is set::
++
++   sudo systemctl stop qubesd
++   sudo -E python3 -m pytest -v --pyargs qubes.tests.integ.basic
++   sudo systemctl start qubesd
++
++To stop a run, press Ctrl-C. pytest finishes the current test and its
++cleanup, then stops. Press Ctrl-C again to interrupt the current test at
++once.
+ 
+ Special Qubes-specific considerations
+ -------------------------------------
+diff --git a/qubes/tests/conftest.py b/qubes/tests/conftest.py
+new file mode 100644
+index 00000000..528547d5
+--- /dev/null
++++ b/qubes/tests/conftest.py
+@@ -0,0 +1,210 @@
++#
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2.1 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, see <https://www.gnu.org/licenses/>.
++#
++
++"""pytest setup for the Qubes test suite."""
++
++import datetime
++import logging
++import os
++import pathlib
++import signal
++import threading
++import types
++from collections.abc import Generator, Iterator
++
++import pytest
++
++import qubes.api.admin
++import qubes.tests
++
++# Make the integration test modules create their per-template classes on
++# import. Only in dom0: listing the templates needs qubes.xml.
++if qubes.tests.in_dom0:
++    os.environ.setdefault("QUBES_TEST_LOAD_ALL", "1")
++
++_orig_record_factory = logging.getLogRecordFactory()
++
++
++def _eager_record_factory(*args: object, **kwargs: object) -> logging.LogRecord:
++    """Build a log record with its message and any exception already formatted
++    to text, and no arguments.
++
++    pytest keeps log records past the test, and the arguments would keep its
++    qubes alive.
++    """
++    # pytest keeps records (and the VMs in their args) past cleanup_gc()
++    record = _orig_record_factory(*args, **kwargs)
++    record.msg = record.getMessage()
++    record.args = None
++    if record.exc_info:
++        record.exc_text = logging.Formatter().formatException(record.exc_info)
++        record.exc_info = None
++    return record
++
++
++logging.setLogRecordFactory(_eager_record_factory)
++
++
++def pytest_collection_modifyitems(
++    config: pytest.Config, items: list[pytest.Item]
++) -> None:
++    """Refuse to run system tests while qubesd runs, unless
++    QUBES_TEST_ALLOW_RUNNING_ALONG_QUBESD is set.
++    """
++    if os.environ.get("QUBES_TEST_ALLOW_RUNNING_ALONG_QUBESD"):
++        return
++    if config.getoption("collectonly"):
++        return
++    if not os.path.exists(qubes.api.admin.QubesAdminAPI.SOCKNAME):
++        return
++    for item in items:
++        cls = getattr(item, "cls", None)
++        if cls is not None and issubclass(cls, qubes.tests.SystemTestCase):
++            raise pytest.UsageError(
++                "refusing to run system tests until qubesd is disabled"
++                " (or set QUBES_TEST_ALLOW_RUNNING_ALONG_QUBESD=1, which is"
++                " DANGEROUS and WILL RESULT IN INCONSISTENT SYSTEM STATE)"
++            )
++
++
++class _ExtraModule(pytest.Module):
++    """qubes/tests/extra.py, plus the tests registered by other packages"""
++
++    def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
++        """Yield the tests of extra.py, then the extra test classes registered
++        by other packages.
++        """
++        yield from super().collect()
++        import qubes.tests.extra  # pylint: disable=import-outside-toplevel
++
++        for name, cls in qubes.tests.extra.list_extra_tests():
++            # pytest looks the class up by name in the module
++            setattr(self.obj, name, cls)
++            items = self.ihook.pytest_pycollect_makeitem(
++                collector=self, name=name, obj=cls
++            )
++            # a node, a list of nodes or None
++            if isinstance(items, list):
++                yield from items
++            elif items is not None:
++                yield items
++
++
++@pytest.hookimpl(tryfirst=True)
++def pytest_pycollect_makemodule(
++    module_path: pathlib.Path, parent: pytest.Collector
++) -> pytest.Module | None:
++    """Collect qubes/tests/extra.py together with the extra tests of other
++    packages.
++    """
++    if module_path == pathlib.Path(__file__).with_name("extra.py"):
++        return _ExtraModule.from_parent(parent, path=module_path)
++    return None
++
++
++def _utcnow() -> str:
++    """Return the current UTC time in ISO format, without a time zone."""
++    return (
++        datetime.datetime.now(datetime.timezone.utc)
++        .replace(tzinfo=None)
++        .isoformat()
++    )
++
++
++# TODO: remove, with the code that reads these in openQA's convert_junit.py,
++# once openQA uses pytest's own classname and no per-test timestamp
++# (QubesOS/qubes-issues#9898)
++@pytest.hookimpl(tryfirst=True)
++def pytest_runtest_protocol(
++    item: pytest.Item, nextitem: pytest.Item | None
++) -> None:
++    """Record the start time and the dotted classname of the test, which nose2
++    wrote in the JUnit XML.
++
++    openQA's split_logs.py uses the start time to cut the logs per test, and
++    convert_junit.py names each result after the classname. pytest builds its
++    classname from the file path, so without this the extra tests would all be
++    named after extra.py.
++
++    pytest writes them as properties of the testcase in the JUnit XML, and
++    convert_junit.py turns them into attributes.
++    """
++    # pylint: disable=unused-argument
++    attributes = {"timestamp": _utcnow()}
++    cls = getattr(item, "cls", None)
++    if cls is not None:
++        attributes["classname"] = "{}.{}".format(cls.__module__, cls.__name__)
++    item.user_properties.extend(attributes.items())
++
++
++@pytest.hookimpl(trylast=True)
++def pytest_configure(config: pytest.Config) -> None:
++    """Register the Ctrl-C handling for the run."""
++    # loaded late with --pyargs: pytest_addoption/sessionstart are not called
++    if (
++        threading.current_thread() is threading.main_thread()
++        and signal.getsignal(signal.SIGINT) is signal.default_int_handler
++    ):
++        config.pluginmanager.register(
++            _StopOnInterrupt(config), "qubes-stop-on-interrupt"
++        )
++
++
++class _StopOnInterrupt:
++    """Stop the run cleanly on Ctrl-C.
++
++    The first Ctrl-C lets the current test and its cleanup finish, then stops
++    the run. The second one interrupts the test.
++    """
++
++    def __init__(self, config: pytest.Config) -> None:
++        self.config = config
++        self.interrupted = False
++        signal.signal(signal.SIGINT, self.handler)
++
++    def handler(self, signum: int, frame: types.FrameType | None) -> None:
++        # pylint: disable=unused-argument
++        """Ask the run to stop after the current test, and let a second signal
++        interrupt it.
++        """
++        signal.signal(signal.SIGINT, signal.default_int_handler)
++        self.interrupted = True
++        reporter = self.config.pluginmanager.get_plugin("terminalreporter")
++        if reporter is not None:
++            reporter.write_line(
++                "Ctrl-C: stopping after the current test;"
++                " press Ctrl-C again to interrupt it",
++                yellow=True,
++            )
++
++    @pytest.hookimpl(hookwrapper=True)
++    def pytest_runtest_protocol(
++        self, item: pytest.Item, nextitem: pytest.Item | None
++    ) -> Generator[None, object, None]:
++        """Stop the session after the test if a signal was received."""
++        # pylint: disable=unused-argument
++        yield
++        if self.interrupted:
++            item.session.shouldstop = "interrupted (Ctrl-C)"
++
++    def pytest_unconfigure(self, config: pytest.Config) -> None:
++        # pylint: disable=unused-argument
++        """Put back the default handlers of the signals at the end of the
++        run.
++        """
++        if signal.getsignal(signal.SIGINT) == self.handler:
++            signal.signal(signal.SIGINT, signal.default_int_handler)
+diff --git a/rpm_spec/core-dom0.spec.in b/rpm_spec/core-dom0.spec.in
+index a8cc295e..dd2438ca 100644
+--- a/rpm_spec/core-dom0.spec.in
++++ b/rpm_spec/core-dom0.spec.in
+@@ -440,6 +440,7 @@ done
+ %dir %{python3_sitelib}/qubes/tests/__pycache__
+ %{python3_sitelib}/qubes/tests/__pycache__/*
+ %{python3_sitelib}/qubes/tests/__init__.py
++%{python3_sitelib}/qubes/tests/conftest.py
+ %{python3_sitelib}/qubes/tests/run.py
+ %{python3_sitelib}/qubes/tests/extra.py
+ 
+diff --git a/run-tests b/run-tests
+index e24cea2c..3270ef00 100755
+--- a/run-tests
++++ b/run-tests
+@@ -10,7 +10,8 @@ retcode=
+ install_rpm_deps(){
+     local applications
+     applications=(lvm2 python3-docutils python3-pyyaml python3-jinja2
+-        python3-lxml btrfs-progs vim-common python3-coverage python3-inotify cryptsetup)
++        python3-lxml btrfs-progs vim-common python3-coverage python3-inotify cryptsetup
++        python3-pytest)
+ 
+     if test -f /etc/qubes-release; then
+         sudo qubes-dom0-update "${applications[@]}" || :
+@@ -25,7 +26,7 @@ install_apt_deps(){
+     local applications
+     applications=(lvm2 python3-docutils python3-yaml python3-jinja2
+         python3-lxml btrfs-progs python3-coverage python3-inotify
+-        python3-libvirt cryptsetup)
++        python3-libvirt cryptsetup python3-pytest)
+     sudo apt --no-install-recommends -- install "${applications[@]}" ||
+     : # we don’t actually care if this succeeds
+ }
+@@ -67,7 +68,7 @@ setup_egg(){
+ }
+ 
+ run_tests(){
+-    "${PYTHON}" -m coverage run --rcfile=ci/coveragerc -m qubes.tests.run "$@"
++    "${PYTHON}" -m coverage run --rcfile=ci/coveragerc -m pytest "$@"
+ }
+ 
+ setup_env(){
+diff --git a/setup.cfg b/setup.cfg
+index f319102e..780d1bb6 100644
+--- a/setup.cfg
++++ b/setup.cfg
+@@ -5,3 +5,8 @@ ignore=E128,E302,E126,E127,E122
+ [yapf]
+ split_before_named_assigns=off
+ column_limit=80
++
++[tool:pytest]
++testpaths = qubes/tests
++python_files = *.py
++junit_family = xunit1

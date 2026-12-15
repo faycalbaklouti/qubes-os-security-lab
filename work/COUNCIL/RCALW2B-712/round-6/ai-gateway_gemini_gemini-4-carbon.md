@@ -1,0 +1,24 @@
+1. In `qubes-vm-core`'s `post_upgrade()` scriptlet, when `/etc/pacman.d/gnupg/private-keys-v1.d` is a `ramfs` mount, expose the underlying root-volume directory with a temporary bind mount and, for any secret `.key` file found there, sign the installed keyrings with a `ramfs`-only master key before deleting the matching public key from the keyring and unlinking the root-volume key file. Yes, the single 27-line hunk in `archlinux/PKGBUILD.install` does only that.
+
+2. `post_upgrade()` in `archlinux/PKGBUILD.install` (lines 396-433) owns package-upgrade state repairs for `qubes-vm-core`, which also defines the `ramfs` mount on `/etc/pacman.d/gnupg/private-keys-v1.d` in `archlinux/PKGBUILD.in:119`. Every operation in the diff appears in one place only:
+- Checking that `/etc/pacman.d/gnupg/private-keys-v1.d` is mounted as `ramfs`: `archlinux/PKGBUILD.install:409`.
+- Exposing the underlying root-volume directory via a temporary bind mount, iterating `*.key` files, and unmounting/removing the temporary directory: `archlinux/PKGBUILD.install:410-413` and `archlinux/PKGBUILD.install:427-429`.
+- Resolving each key file's keygrip to a public-key fingerprint in `/etc/pacman.d/gnupg`: `archlinux/PKGBUILD.install:414-416`.
+- Initializing/populating the keyring with a `ramfs`-only master key, deleting the published key, removing its root-volume key file, and reporting status: `archlinux/PKGBUILD.install:419-425`.
+
+3. None in `qubes-core-agent-linux` already implements part of this. Searched across the base tree (`573c5c05`, 469 files) for `pacman-key`, `pacman`, `\bgpg\b`, `gnupg`, `private-keys-v1.d`, `keygrip`, `--with-colons`, `ramfs`, `mount.*--bind`, `mount.*-o.*bind`, `mktemp`, `df `, `findmnt`, `mountpoint`, `fstype`, `stat -f`, `/proc/mounts`, `init/functions`, `archlinux/**`, `package-managers/**`, `debian/*postinst*`, and `**/*test*`:
+- `archlinux/PKGBUILD.in:119` writes the literal `/etc/pacman.d/gnupg/private-keys-v1.d` `ramfs` entry into `/etc/fstab.qubes` with no shared constant or helper.
+- `archlinux/PKGBUILD-keyring.install:2-3` runs `pacman-key --populate qubesos-vm` only for the obsolete `qubes-vm-keyring` subpackage when a keyring is already initialized.
+- `init/functions:138` defines `umount_retry` (a 5-second `fuser` retry loop for busy `/rw` mounts, not a temporary private mount helper) and has no filesystem-type or GnuPG helpers.
+- `run-tests` and `qubesagent/test_*.py` cover Python modules and RPC utilities via `unittest.TestCase` and provide no fixture for distribution package scriptlets.
+- The `df --output=fstype` `ramfs` check and `pacman-key --init` / `pacman-key --populate` sequence match `populate_keyring()` in the sibling repository `QubesOS/qubes-meta-packages` (https://github.com/QubesOS/qubes-meta-packages/blob/main/archlinux/PKGBUILD-repo.install#L51-L66), which is not callable as a helper here.
+
+4. None to delete. Each branch in `archlinux/PKGBUILD.install:404-430` guards a distinct failure or state: `line 409` prevents generating a persistent secret key or deleting a live key when `ramfs` is not mounted (such as in a chroot); `line 411` skips unmounting if the bind mount fails; `line 413` prevents running `gpg` on literal unmatched `*.key` globs during subsequent upgrades; `line 416` skips orphan key files whose public key was already removed; and `lines 419-425` prevent deleting the old key when `--init` or `--populate` fails (avoiding broken package verification, https://github.com/QubesOS/qubes-issues/issues/11196#issuecomment-7545645624) while reporting errors to stderr without aborting `post_upgrade` (matching commit `09e3dd35` at `archlinux/PKGBUILD.install:93-94`). The diff adds no unit tests in the repository, so no tests exist to delete and none exercises a guard instead of a behaviour.
+
+5. No operators, defaults, configuration files, packaging manifests, or existing tests change, and clean, already-repaired, or non-`ramfs` systems perform no keyring writes. On an affected running system with a `.key` file on the root volume below the `ramfs`, the one-time repair during `post_upgrade()` runs `pacman-key --init` (creating a transient master key in `ramfs` if none exists in that boot and storing its untrusted revocation certificate under `/etc/pacman.d/gnupg/openpgp-revocs.d/`) and `pacman-key --populate` (appending keys, importing ownertrust, signing trusted keys, and disabling revoked keys from `/usr/share/pacman/keyrings/`), preservation of user-signed keys holds, and one status line is printed to stdout (or one error line to stderr with exit status 0 if `pacman-key` fails).
+
+BLOCKING: none
+NON-BLOCKING:
+- Final tree record | Verified commit d2ff8498ad7b4d9099a693cff0e2caf6f9d463ab (tree a65edfa3e1f2797cc69a39ff010731d0e4d99625, 1 file, 27 insertions in archlinux/PKGBUILD.install); no deletions or shrinkage requested.
+CHOICE: n/a
+VERDICT: ship

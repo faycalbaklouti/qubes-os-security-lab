@@ -1,0 +1,43 @@
+From 188c5c4582b0f6a5c4696bbe59df7925f91da825 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 01:31:34 +0000
+Subject: [RFC PATCH] x86/vioapic: avoid level redelivery on RTE top-word write
+ during EOI
+
+vioapic_update_EOI() clears remote_irr and drops irq_lock across
+hvm_dpci_eoi() on IOMMU-enabled guests. A concurrent top-word write to
+an unmasked asserted level-triggered RTE can enter the redelivery
+branch and trigger ASSERT(!top_word) in debug builds.
+
+Restrict redelivery in vioapic_write_redirent() to low-word writes.
+---
+ xen/arch/x86/hvm/vioapic.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vioapic.c b/xen/arch/x86/hvm/vioapic.c
+index 995fae7..13fb13d 100644
+--- a/xen/arch/x86/hvm/vioapic.c
++++ b/xen/arch/x86/hvm/vioapic.c
+@@ -260,12 +260,16 @@ static void vioapic_write_redirent(
+     }
+     else if ( ent.fields.trig_mode == VIOAPIC_EDGE_TRIG )
+         pent->fields.remote_irr = 0;
+-    else if ( !ent.fields.mask &&
++    else if ( !top_word &&
++              !ent.fields.mask &&
+               !ent.fields.remote_irr &&
+               hvm_irq->gsi_assert_count[gsi] )
+     {
+-        /* A top word write should never trigger an interrupt injection. */
+-        ASSERT(!top_word);
++        /*
++         * A top word write must not trigger interrupt injection; during
++         * vioapic_update_EOI()'s hvm_dpci_eoi() unlock window, EOI
++         * handles redelivery once irq_lock is re-acquired.
++         */
+         pent->fields.remote_irr = 1;
+         vioapic_deliver(vioapic, idx);
+     }
+-- 
+2.43.0
+

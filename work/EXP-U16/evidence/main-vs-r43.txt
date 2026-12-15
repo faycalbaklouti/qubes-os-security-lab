@@ -1,0 +1,285 @@
+######## SAME 0200-EFI-early-Add-noexit-to-inhibit-calling-ExitBootServ.patch == 0200-EFI-early-Add-noexit-to-inhibit-calling-ExitBootServ.patch
+######## SAME 0201-efi-Ensure-incorrectly-typed-runtime-services-get-ma.patch == 0201-efi-Ensure-incorrectly-typed-runtime-services-get-ma.patch
+######## SAME 0202-Add-xen.cfg-options-for-mapbs-and-noexitboot.patch == 0202-Add-xen.cfg-options-for-mapbs-and-noexitboot.patch
+######## DIFFERS 0203-xen.efi.build.patch vs 0203-xen.efi.build.patch
+1,2c1,2
+< -EFI_LDFLAGS := $(patsubst -m%,-mi386pep,$(LDFLAGS)) --subsystem=10 --enable-long-section-names
+< +#EFI_LDFLAGS := $(patsubst -m%,-mi386pep,$(LDFLAGS)) --subsystem=10 --enable-long-section-names
+---
+> -EFI_LDFLAGS := $(patsubst -m%,-mi386pep,$(LDFLAGS)) --subsystem=10
+> +#EFI_LDFLAGS := $(patsubst -m%,-mi386pep,$(LDFLAGS)) --subsystem=10
+4c4
+< +EFI_LDFLAGS = --as-needed --build-id=sha1 -mi386pep --subsystem=10 --enable-long-section-names
+---
+> +EFI_LDFLAGS = --as-needed --build-id=sha1 -mi386pep --subsystem=10
+######## SAME 0306-drivers-char-add-timeout-for-XHCI-console-cable.patch == 0306-drivers-char-add-timeout-for-XHCI-console-cable.patch
+######## SAME 0307-drivers-char-Add-several-newer-PCI-IDs-for-Intel-LPS.patch == 0307-drivers-char-Add-several-newer-PCI-IDs-for-Intel-LPS.patch
+######## SAME 0500-xsa515.patch == 0500-xsa515.patch
+######## MAIN-ONLY 0501-gnttab-complete-checking-in-gnttab_copy_buf_valid.patch
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index b15805f3f94d..3dc5ff88da85 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -3083,10 +3083,10 @@ static bool gnttab_copy_buf_valid(
+     const struct gnttab_copy_ptr *p, const struct gnttab_copy_buf *b,
+     bool has_gref)
+ {
+-    if ( !b->virt )
++    if ( !b->virt || b->have_grant != has_gref )
+         return 0;
+     if ( has_gref )
+-        return b->have_grant && p->u.ref == b->ptr.u.ref;
++        return p->u.ref == b->ptr.u.ref;
+     return p->u.gmfn == b->ptr.u.gmfn;
+ }
+ 
+-- 
+2.54.0
+
+######## MAIN-ONLY 0502-gnttab-move-only-local-domain-may-copy-by-frame-chec.patch
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index 3dc5ff88da85..5e79c012b695 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -2936,13 +2936,8 @@ struct gnttab_copy_buf {
+     bool have_type;
+ };
+ 
+-static int gnttab_copy_lock_domain(domid_t domid, bool is_gref,
+-                                   struct gnttab_copy_buf *buf)
++static int gnttab_copy_lock_domain(domid_t domid, struct gnttab_copy_buf *buf)
+ {
+-    /* Only DOMID_SELF may reference via frame. */
+-    if ( domid != DOMID_SELF && !is_gref )
+-        return GNTST_permission_denied;
+-
+     buf->domain = rcu_lock_domain_by_any_id(domid);
+ 
+     if ( !buf->domain )
+@@ -2974,12 +2969,10 @@ static int gnttab_copy_lock_domains(const struct gnttab_copy *op,
+ {
+     int rc;
+ 
+-    rc = gnttab_copy_lock_domain(op->source.domid,
+-                                 op->flags & GNTCOPY_source_gref, src);
++    rc = gnttab_copy_lock_domain(op->source.domid, src);
+     if ( rc < 0 )
+         goto error;
+-    rc = gnttab_copy_lock_domain(op->dest.domid,
+-                                 op->flags & GNTCOPY_dest_gref, dest);
++    rc = gnttab_copy_lock_domain(op->dest.domid, dest);
+     if ( rc < 0 )
+         goto error;
+ 
+@@ -3042,6 +3035,9 @@ static int gnttab_copy_claim_buf(const struct gnttab_copy *op,
+         buf->ptr.u.ref = ptr->u.ref;
+         buf->have_grant = 1;
+     }
++    /* Only DOMID_SELF may reference via frame. */
++    else if ( ptr->domid != DOMID_SELF )
++        return GNTST_permission_denied;
+     else
+     {
+         rc = get_paged_frame(ptr->u.gmfn, &buf->mfn, &buf->page,
+-- 
+2.54.0
+
+######## SAME 0600-libxl-create-writable-error-xenstore-dir.patch == 0600-libxl-create-writable-error-xenstore-dir.patch
+######## SAME 0601-libxl-do-not-wait-for-backend-on-PCI-remove-when-bac.patch == 0601-libxl-do-not-wait-for-backend-on-PCI-remove-when-bac.patch
+######## SAME 0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch == 0602-libvchan-use-xengntshr_unshare-instead-of-munmap-dir.patch
+######## SAME 0603-libxl-automatically-enable-gfx_passthru-if-IGD-is-as.patch == 0604-libxl-automatically-enable-gfx_passthru-if-IGD-is-as.patch
+######## SAME 0604-autoconf-fix-handling-absolute-PYTHON-path.patch == 0605-autoconf-fix-handling-absolute-PYTHON-path.patch
+######## SAME 0605-libxl-do-not-require-filling-backend_domid-to-remove.patch == 0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+######## SAME 0606-libxl-add-pcidevs-to-stubdomain-earlier.patch == 0607-libxl-add-pcidevs-to-stubdomain-earlier.patch
+######## SAME 0607-vchan-socket-proxy-add-reconnect-marker-support.patch == 0609-vchan-socket-proxy-add-reconnect-marker-support.patch
+######## SAME 0608-tools-libxl-enable-in-band-reconnect-marker-for-stub.patch == 0610-tools-libxl-enable-in-band-reconnect-marker-for-stub.patch
+######## SAME 0609-libxl-Add-a-utility-function-for-domain-resume.patch == 0611-libxl-Add-a-utility-function-for-domain-resume.patch
+######## DIFFERS 0610-libxl-Properly-suspend-stubdomains.patch vs 0612-libxl-Properly-suspend-stubdomains.patch
+116a117
+> -        uint32_t dm_domid = libxl_get_stubdom_id(CTX, domid);
+######## SAME 0611-libxl-Fix-race-condition-in-domain-suspension.patch == 0613-libxl-Fix-race-condition-in-domain-suspension.patch
+######## DIFFERS 0612-libxl-Add-additional-domain-suspend-resume-logs.patch vs 0614-libxl-Add-additional-domain-suspend-resume-logs.patch
+16a17
+> +        LOGD(DEBUG, domid, "Resuming legacy device model: stubdomain ID %" PRIu32, dm_domid);
+######## SAME 0613-libxl-workaround-for-Windows-PV-drivers-removing-con.patch == 0615-libxl-workaround-for-Windows-PV-drivers-removing-con.patch
+######## SAME 0614-libxl-check-control-feature-before-issuing-pvcontrol.patch == 0616-libxl-check-control-feature-before-issuing-pvcontrol.patch
+######## SAME 0615-tools-kdd-mute-spurious-gcc-warning.patch == 0617-tools-kdd-mute-spurious-gcc-warning.patch
+######## SAME 0616-libxl-do-not-start-qemu-in-dom0-just-for-extra-conso.patch == 0618-libxl-do-not-start-qemu-in-dom0-just-for-extra-conso.patch
+######## SAME 0617-libxl-Allow-stubdomain-to-control-interupts-of-PCI-d.patch == 0619-libxl-Allow-stubdomain-to-control-interupts-of-PCI-d.patch
+######## DIFFERS 0618-Validate-EFI-memory-descriptors.patch vs 0620-Validate-EFI-memory-descriptors.patch
+23a24
+> +
+44d44
+< +
+######## DIFFERS 0619-x86-mm-make-code-robust-to-future-PAT-changes.patch vs 0621-x86-mm-make-code-robust-to-future-PAT-changes.patch
+5a6
+> +
+71d71
+< +
+######## SAME 0620-Drop-ELF-notes-from-non-EFI-binary-too.patch == 0622-Drop-ELF-notes-from-non-EFI-binary-too.patch
+######## DIFFERS 0621-xenpm-Factor-out-a-non-fatal-cpuid_parse-variant.patch vs 0623-xenpm-Factor-out-a-non-fatal-cpuid_parse-variant.patch
+5c5
+< -            exit(EXIT_FAILURE);
+---
+> -            exit(EINVAL);
+18c18
+< +        exit(EXIT_FAILURE);
+---
+> +        exit(EINVAL);
+######## SAME 0622-x86-idle-Get-PC-8.10-counters-for-Tiger-and-Alder-La.patch == 0624-x86-idle-Get-PC-8.10-counters-for-Tiger-and-Alder-La.patch
+######## SAME 0623-x86-ACPI-Ignore-entries-marked-as-unusable-when-pars.patch == 0625-x86-ACPI-Ignore-entries-marked-as-unusable-when-pars.patch
+######## SAME 0624-x86-msr-Allow-hardware-domain-to-read-package-C-stat.patch == 0626-x86-msr-Allow-hardware-domain-to-read-package-C-stat.patch
+######## DIFFERS 0625-x86-mwait-idle-Use-ACPI-for-CPUs-without-hardcoded-C.patch vs 0627-x86-mwait-idle-Use-ACPI-for-CPUs-without-hardcoded-C.patch
+66c66,68
+< +static struct idle_cpu __initdata idle_cpu_acpi = {
+---
+> -static char __initdata preferred_states[64];
+> +static char preferred_states[64];
+> +static struct idle_cpu __read_mostly idle_cpu_acpi = {
+123,128c125
+< -	const struct x86_cpu_id *id;
+< -	if (boot_cpu_data.vendor != X86_VENDOR_INTEL)
+< -		return -ENODEV;
+< +	if (from_acpi) {
+< +		int rc;
+< -	id = x86_match_cpu(intel_idle_ids);
+---
+> -	const struct x86_cpu_id *id = x86_match_cpu(intel_idle_ids);
+131c128
+< -			 boot_cpu_data.family, boot_cpu_data.model);
+---
+> -			 boot_cpu_data.x86, boot_cpu_data.x86_model);
+133a131,135
+> +	if (from_acpi) {
+> +		int rc;
+> -	if (!boot_cpu_has(X86_FEATURE_MONITOR)) {
+> -		pr_debug(PREFIX "Please enable MWAIT in BIOS SETUP\n");
+> -		return -ENODEV;
+140,142c142
+< -	if (!boot_cpu_has(X86_FEATURE_MONITOR)) {
+< -		pr_debug(PREFIX "Please enable MWAIT in BIOS SETUP\n");
+< -		return -ENODEV;
+---
+> +
+147c147
+< +		icpu = idle_cpu_acpi;
+---
+> +		icpu = &idle_cpu_acpi;
+161,165c161,162
+< +		idle_cpu = id->driver_data;
+< +		icpu = *idle_cpu;
+< -	idle_cpu = id->driver_data;
+< -	icpu = *idle_cpu;
+< -
+---
+> +		icpu = id->driver_data;
+> -	icpu = id->driver_data;
+179,181c176
+< +int mwait_idle_init(struct notifier_block *nfb, bool from_acpi);
+< -static inline int mwait_idle_init(struct notifier_block *nfb)
+< +static inline int mwait_idle_init(struct notifier_block *nfb, bool from_acpi)
+---
+> +int mwait_idle_init(struct notifier_block *nfb, bool);
+######## SAME 0626-libxl_pci-Pass-power_mgmt-via-QMP.patch == 0628-libxl_pci-Pass-power_mgmt-via-QMP.patch
+######## SAME 0627-python-avoid-conflicting-_FORTIFY_SOURCE-values.patch == 0629-python-avoid-conflicting-_FORTIFY_SOURCE-values.patch
+######## DIFFERS 0628-libxl-extend-IGD-check.patch vs 0630-libxl-extend-IGD-check.patch
+1a2,3
+> -        if (class == 0x030000)
+> +        if (class == 0x030000 || class == 0x038000)
+######## SAME 0629-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch == 0632-libxl-do-not-consider-IGD-VF-a-VGA-passthru.patch
+######## SAME 1000-Do-not-access-network-during-the-build.patch == 1000-Do-not-access-network-during-the-build.patch
+######## SAME 1001-hotplug-store-block-params-for-cleanup.patch == 1001-hotplug-store-block-params-for-cleanup.patch
+######## SAME 1002-libxl-do-not-start-dom0-qemu-when-not-needed.patch == 1002-libxl-do-not-start-dom0-qemu-when-not-needed.patch
+######## SAME 1003-libxl-do-not-start-qemu-in-dom0-if-possible.patch == 1003-libxl-do-not-start-qemu-in-dom0-if-possible.patch
+######## SAME 1004-systemd-enable-xenconsoled-logging-by-default.patch == 1004-systemd-enable-xenconsoled-logging-by-default.patch
+######## SAME 1005-hotplug-trigger-udev-event-on-block-attach-detach.patch == 1005-hotplug-trigger-udev-event-on-block-attach-detach.patch
+######## SAME 1006-libxl-use-EHCI-for-providing-tablet-USB-device.patch == 1006-libxl-use-EHCI-for-providing-tablet-USB-device.patch
+######## SAME 1007-libxl-allow-kernel-cmdline-without-kernel-if-stubdom.patch == 1007-libxl-allow-kernel-cmdline-without-kernel-if-stubdom.patch
+######## SAME 1008-libxl-Force-emulating-readonly-disks-as-SCSI.patch == 1008-libxl-Force-emulating-readonly-disks-as-SCSI.patch
+######## SAME 1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch == 1009-tools-xenconsole-replace-ESC-char-on-xenconsole-outp.patch
+######## SAME 1010-libxl-disable-vkb-by-default.patch == 1010-libxl-disable-vkb-by-default.patch
+######## DIFFERS 1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch vs 1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+1,4c1,24
+< +#define XENLOG_ERR                      "<0>"
+< +
+< +#include <xen/config.h>
+< +    if ( domid != DOMID_ANY && domid != 0 )
+---
+> -        static domid_t rover = 0;
+> +        static domid_t rover = 1;
+> -        dom = op->domain;
+> -        if ( (dom > 0) && (dom < DOMID_FIRST_RESERVED) )
+> -        {
+> -            ret = -EEXIST;
+> -            if ( !is_free_domid(dom) )
+> -                break;
+> -        }
+> -        else
+> -        {
+> -            for ( dom = rover + 1; dom != rover; dom++ )
+> -            {
+> -                if ( dom == DOMID_FIRST_RESERVED )
+> -                    dom = 1;
+> -                if ( is_free_domid(dom) )
+> -                    break;
+> -            }
+> -
+> -            ret = -ENOMEM;
+> -            if ( dom == rover )
+> -                break;
+> -
+> -            rover = dom;
+6c26,27
+< +        return DOMID_INVALID;
+---
+> +        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
+> +            return -EINVAL;
+8,9c29
+< -            bound = domid_last + 1;
+< -            domid = find_next_zero_bit(domid_bitmap, bound, 1);
+---
+> +        if ( rover >= DOMID_FIRST_RESERVED ) {
+12c32,36
+< +            domid = bound;
+---
+> +            return -ENOMEM;
+> +        dom = rover++;
+> +        if ( ! is_free_domid(dom) )
+> +            return -EEXIST;
+> +
+######## SAME 1012-libxl-add-qubes-gui-graphics.patch == 1012-libxl-add-qubes-gui-graphics.patch
+######## SAME 1013-Additional-support-in-ACPI-builder-to-support-SLIC-a.patch == 1013-Additional-support-in-ACPI-builder-to-support-SLIC-a.patch
+######## SAME 1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch == 1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch
+######## SAME 1015-gnttab-disable-grant-tables-v2-by-default.patch == 1015-gnttab-disable-grant-tables-v2-by-default.patch
+######## DIFFERS 1016-cpufreq-enable-HWP-by-default.patch vs 1016-cpufreq-enable-HWP-by-default.patch
+3,4c3,5
+< -enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { [0] = CPUFREQ_xen };
+< +enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { CPUFREQ_hwp,
+---
+> -enum cpufreq_xen_opt __initdata cpufreq_xen_opts[2] = { CPUFREQ_xen,
+> -                                                        CPUFREQ_none };
+> +enum cpufreq_xen_opt __initdata cpufreq_xen_opts[2] = { CPUFREQ_hwp,
+######## SAME 1017-Fix-IGD-passthrough-with-linux-stubdomain.patch == 1017-Fix-IGD-passthrough-with-linux-stubdomain.patch
+######## SAME 1018-x86-Use-Linux-s-PAT.patch == 1018-x86-Use-Linux-s-PAT.patch
+######## DIFFERS 1020-Do-not-build-stuff-irrelevant-for-VM.patch vs 1020-xen-tools-qubes-vm.patch
+13a14
+> -SUBDIRS-$(CONFIG_QEMU_TRAD) += qemu-xen-traditional-dir
+######## DIFFERS 1100-Define-build-dates-time-based-on-SOURCE_DATE_EPOCH.patch vs 1100-Define-build-dates-time-based-on-SOURCE_DATE_EPOCH.patch
+0a1,2
+> +
+> +DATE_EPOCH_OPTS := $(if $(SOURCE_DATE_EPOCH),-u -d "@$(SOURCE_DATE_EPOCH)")
+6a9,17
+> -SMBIOS_REL_DATE ?= $(shell date +%m/%d/%Y)
+> +SMBIOS_REL_DATE ?= $(shell date $(DATE_EPOCH_OPTS) +%m/%d/%Y)
+> -VGABIOS_REL_DATE ?= `date '+%d %b %Y'`
+> +VGABIOS_REL_DATE ?= $(shell date $(DATE_EPOCH_OPTS) +%d %b %Y)
+> +
+> -export XEN_BUILD_DATE	:= $(shell LC_ALL=C date)
+> +export XEN_BUILD_DATE	:= $(shell LC_ALL=C date $(DATE_EPOCH_OPTS))
+> -export XEN_BUILD_TIME	:= $(shell LC_ALL=C date +%T)
+> +export XEN_BUILD_TIME	:= $(shell LC_ALL=C date $(DATE_EPOCH_OPTS) +%T)
+######## SAME 1101-docs-xen-headers-use-alphabetical-sorting-for-incont.patch == 1102-docs-xen-headers-use-alphabetical-sorting-for-incont.patch
+######## SAME 1102-Strip-build-path-directories-in-tools-xen-and-xen-ar.patch == 1103-Strip-build-path-directories-in-tools-xen-and-xen-ar.patch
+######## SAME 1200-hypercall-XENMEM_get_mfn_from_pfn.patch == 1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+######## SAME 1201-patch-gvt-hvmloader.patch.patch == 1201-patch-gvt-hvmloader.patch.patch
+######## SAME 1202-libxl-Add-partially-Intel-GVT-g-support-xengt-device.patch == 1202-libxl-Add-partially-Intel-GVT-g-support-xengt-device.patch

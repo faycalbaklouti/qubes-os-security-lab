@@ -1,0 +1,70 @@
+From e7e036a3f31ca81fa8e7c81c782317ad4e362d40 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:11:19 +0000
+Subject: [RFC PATCH] libxl: reject QMP replies to commands not yet sent
+
+libxl__ev_qmp only expects a reply once the command it belongs to has
+been written to the socket.  It checks the id of a reply, but not
+whether the command with that id has actually gone out:
+
+- A reply to qmp_capabilities that arrives together with the greeting,
+  before the POLLOUT handler has sent the command, moves the state to
+  waiting_reply while ev->tx_buf is still set.  The next POLLOUT then
+  trips assert(!ev->tx_buf) in qmp_ev_callback_writable(), aborting the
+  process (xl or the libxl user).
+
+- In waiting_reply, a second reply carrying the id of the previous
+  command is taken as the reply to the caller's command, although that
+  command (ev->msg) has not been sent yet, and the callback is invoked
+  with that data.
+
+QEMU never does either of these, but the QMP peer is the device model,
+and in the stub domain case it runs in another domain.  Treat such a
+reply as a protocol error, like a reply with a wrong id.
+
+Fixes: a40e753fa1fe ("libxl_qmp: Implementation of libxl__ev_qmp_*")
+---
+RFC only because the author writes under a pseudonym and cannot
+certify the DCO, so there is no Signed-off-by and the patch cannot be
+committed as is. If the change is useful, please take it over under
+your own name. It was prepared with the help of an AI coding assistant.
+
+Tested in user space against the real libxl on staging (fd1959f8f6f5,
+libxenlight.a built with ASan/UBSan, xc/xs and the slow lock stubbed,
+a fake QMP peer on a Unix socket):
+- greeting and capabilities reply sent together: before, the process
+  aborts on assert(!ev->tx_buf); after, ERROR_PROTOCOL_ERROR_QMP;
+- duplicate reply before the caller's command is sent: before, the
+  callback gets rc=0 with that data; after, ERROR_PROTOCOL_ERROR_QMP;
+- a normal greeting/capabilities/command exchange still succeeds.
+Not tried against a real QEMU or stub domain.
+
+ tools/libs/light/libxl_qmp.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+index 94b6fdb559..97b7e7efaa 100644
+--- a/tools/libs/light/libxl_qmp.c
++++ b/tools/libs/light/libxl_qmp.c
+@@ -1806,6 +1806,18 @@ static int qmp_ev_handle_message(libxl__egc *egc,
+             return ERROR_PROTOCOL_ERROR_QMP;
+         }
+ 
++        /*
++         * QEMU can't have replied to a command which hasn't been fully
++         * sent yet.
++         */
++        if (ev->tx_buf ||
++            (ev->state == qmp_state_waiting_reply && ev->msg)) {
++            LOGD(ERROR, ev->domid,
++                 "Reply from QEMU to a command not yet sent: %s",
++                 JSON(resp));
++            return ERROR_PROTOCOL_ERROR_QMP;
++        }
++
+         switch (ev->state) {
+         case qmp_state_capability_negotiation:
+             if (type != LIBXL__QMP_MESSAGE_TYPE_RETURN) {
+-- 
+2.43.0
+

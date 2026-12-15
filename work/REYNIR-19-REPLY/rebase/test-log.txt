@@ -1,0 +1,177 @@
+REYNIR-20-rebase test log (14 Dec 2026)
+
+== Repository checks
+The repository has no CI and no test suite (files on master 2ea4df8: agent.ml config.ml unikernel.ml Makefile.builder
+Makefile.user README.md LICENSE ssh-agent.socket ssh-agent@.service), so the checks are the build and the end-to-end run.
+
+== Build (Ubuntu build host, podman 4.9.3, image localhost/rsa-build d741bab9e01a, raw/build/Containerfile:
+   mirage/qubes-mirage-firewall Dockerfile 80bdb884 recipe, opam-repository 29a16ac60d78831fc8b39f533aaf4d180babc44a, OCaml 5.5.2)
+$ git -C upstream archive 2ea4df8832ca93370d51ca3850411a7ce1d581e3 | tar x -C master
+$ git -C fork archive 0e084a3629319d7466fcd5038436c24de9be83cd | tar x -C rebased
+$ podman run --rm -v $PWD/master:/tmp/orb-build:Z localhost/rsa-build
+  (CMD: mirage configure -t xen --extra-repos=opam-overlays:...#632df22c && make depend && make build && sha256sum dist/qubes-ssh-agent.xen)
+--- master, last lines:
+then type "make install" or "sudo make install" to install
+Your unikernel binary is now ready in ./dist/qubes-ssh-agent.xen
+Execute the binary using solo5-hvt, solo5-spt, xl, ...
++ sha256sum dist/qubes-ssh-agent.xen
+2345246b5997666be71b6a985782ccd4e1cc6854c406c3c0fac4ff2a8114a481  dist/qubes-ssh-agent.xen
+BUILD_EXIT=0
+$ podman run --rm -v $PWD/rebased:/tmp/orb-build:Z localhost/rsa-build
+--- rebased, last lines:
+then type "make install" or "sudo make install" to install
+Your unikernel binary is now ready in ./dist/qubes-ssh-agent.xen
+Execute the binary using solo5-hvt, solo5-spt, xl, ...
++ sha256sum dist/qubes-ssh-agent.xen
+bf2d7741342134e86184d73a311f2bbd2f5c079d53b7be6cfcd1d19bd3b9595e  dist/qubes-ssh-agent.xen
+BUILD_EXIT=0
+Locked (both, identical lockfiles): mirage 4.11.2, mirage-qubes 2.1.0, mirage-xen 9.0.1, ssh-agent 0.5.0, solo5 0.12.1,
+ocaml-solo5 1.3.5, angstrom 0.16.1, lwt 6.1.4, mirage-crypto-pk 2.4.1. No compiler warnings for unikernel.ml or agent.ml
+(grep of both logs). Full logs: proof-for-publish/reynir__qubes-mirage-ssh-agent__20-rebase/raw/build/.
+
+== End to end (bare-metal Qubes OS 4.3.2, KSM off; driver raw/run_r19.sh run as root in dom0)
+$ bash run_r19.sh
+boot_id: 2b9452b8-8c8e-474c-81a2-e988c10e27da host: dom0 ksm_run: 0
+date_utc: 2026-12-14T10:26:33Z
+dom0_uname: 6.18.64-1.qubes.fc41.x86_64
+xen_version            : 4.19.6
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-hypervisor-4.19.6-7.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+2345246b5997666be71b6a985782ccd4e1cc6854c406c3c0fac4ff2a8114a481  /var/lib/qubes/vm-kernels/e2e-r19-ssh-base/vmlinuz
+bf2d7741342134e86184d73a311f2bbd2f5c079d53b7be6cfcd1d19bd3b9595e  /var/lib/qubes/vm-kernels/e2e-r19-ssh-new/vmlinuz
+openssh-clients-10.2p1-16.fc44.x86_64
+qubes-core-qrexec-4.3.15-1.fc44.x86_64
+python3-3.14.10-2.fc44.x86_64
+active
+================ PASS: base (e2e-r19-ssh-base) 2026-12-14T10:26:45Z ================
+                "kernel": "/var/lib/qubes/vm-kernels/e2e-r19-ssh-base/vmlinuz",
+2345246b5997666be71b6a985782ccd4e1cc6854c406c3c0fac4ff2a8114a481  /var/lib/qubes/vm-kernels/e2e-r19-ssh-base/vmlinuz
+--- A. Client qube through the repository's ssh-agent.socket (qrexec-client-vm ... qubes.SshAgent)
+1_initial_ssh_add_l: rc=1 out='error fetching identities: communication with agent failed'
+2a_ssh_add_ed25519: rc=1 out='Could not add identity "/tmp/tmpre9j0m3u/id_ed25519": communication with agent failed'
+2b_ssh_add_rsa2048: rc=1 out='Could not add identity "/tmp/tmpre9j0m3u/id_rsa": communication with agent failed'
+3_after_add_ssh_add_l: rc=1 out='error fetching identities: communication with agent failed'
+4_ssh_keygen_sign_agent_only: rc=255 out="Couldn't find key in agent"
+5_ssh_keygen_verify_sig: SKIPPED(sign failed)
+6_list_with_argument_qubes.SshAgent+foo: rc=0 reply=b''
+7_ssh_add_d_rsa: rc=1 out='Could not remove identity "/tmp/tmpre9j0m3u/id_rsa.pub": communication with agent failed'
+8_final_ssh_add_l: rc=1 out='error fetching identities: communication with agent failed'
+alive_after_A: YES
+--- B. Old command form from dom0 (qrexec-client 'user:QUBESRPC qubes.SshAgent dom0'): list identities
+replies: IDENTITIES_ANSWER keys=0 comment_lengths=[]
+legacy_list_rc=0
+--- E. Command shorter than the prefix (qrexec-client 'user:id')
+short_cmd_rc=255 alive_after_short_cmd=YES
+--- F. Keys still loaded after E (client ssh-add -l)
+error fetching identities: communication with agent failed
+--- G. Unikernel console (new lines)
+[2026-12-14 10:26:46] Logfile Opened
+[2026-12-14 10:26:46] Solo5: Xen console: port 0x2, ring @0x00000000FEFFF000
+[2026-12-14 10:26:46]             |      ___|
+[2026-12-14 10:26:46]   __|  _ \  |  _ \ __ \
+[2026-12-14 10:26:46] \__ \ (   | | (   |  ) |
+[2026-12-14 10:26:46] ____/\___/ _|\___/____/
+[2026-12-14 10:26:46] Solo5: Bindings version v0.12.1
+[2026-12-14 10:26:46] Solo5: Memory map: 32 MB addressable:
+[2026-12-14 10:26:46] Solo5:   reserved @ (0x0 - 0xfffff)
+[2026-12-14 10:26:46] Solo5:       text @ (0x100000 - 0x33afff)
+[2026-12-14 10:26:46] Solo5:     rodata @ (0x33b000 - 0x3bbfff)
+[2026-12-14 10:26:46] Solo5:       data @ (0x3bc000 - 0x5aefff)
+[2026-12-14 10:26:46] Solo5:       heap >= 0x5af000 < stack < 0x2000000
+[2026-12-14 10:26:46] 2026-12-14T10:26:46-00:00: [INFO] [qubes.db] connecting to server...
+[2026-12-14 10:26:46] 2026-12-14T10:26:46-00:00: [INFO] [qubes.db] connected
+[2026-12-14 10:26:46] 2026-12-14T10:26:46-00:00: [INFO] [unikernel] Starting...
+[2026-12-14 10:26:46] 2026-12-14T10:26:46-00:00: [INFO] [qubes.gui] waiting for client...
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [qubes.rexec] client connected, using protocol version 4
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [unikernel] Ready to listen
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SetMonitorLayout+ dom0"
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [qubes.db] got update: "/qubes-keyboard" = "xkb_keymap {\n\txkb_keycodes  { include \"evdev+aliases(qwerty)\"\t};\n\txkb_types     { include \"complete\"\t};\n\txkb_compat    { include \"complete\"\t};\n\txkb_symbols   { include \"pc+us+inet(evdev)\"\t};\n\txkb_geometry  { include \"pc(pc105)\"\t};\n};"
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [qubes.gui] client connected (screen size: 1024x768 depth: 24 mem: 3073x)
+[2026-12-14 10:26:47] 2026-12-14T10:26:47-00:00: [INFO] [unikernel] GUI agent connected
+2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+foo e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent dom0"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"id"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [WARNING] [qubes.rexec] uncaught exception: Invalid_argument("String.sub / Bytes.sub")
+2026-12-14T10:26:50-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:50] 2026-12-14T10:26:50-00:00: [INFO] [unikernel] Wrong prefix
+================ PASS: new (e2e-r19-ssh-new) 2026-12-14T10:26:51Z ================
+                "kernel": "/var/lib/qubes/vm-kernels/e2e-r19-ssh-new/vmlinuz",
+bf2d7741342134e86184d73a311f2bbd2f5c079d53b7be6cfcd1d19bd3b9595e  /var/lib/qubes/vm-kernels/e2e-r19-ssh-new/vmlinuz
+--- A. Client qube through the repository's ssh-agent.socket (qrexec-client-vm ... qubes.SshAgent)
+1_initial_ssh_add_l: rc=1 out='The agent has no identities.'
+2a_ssh_add_ed25519: rc=0 out='Identity added: /tmp/tmpep20cfs5/id_ed25519 (e2e-ed25519)'
+2b_ssh_add_rsa2048: rc=0 out='Identity added: /tmp/tmpep20cfs5/id_rsa (e2e-rsa)'
+3_after_add_ssh_add_l: rc=0 out='2048 SHA256:Tkqksf1KgCIFtFNf/eZxEhfjXTUWhEtrvaPBiPlOVXc e2e-rsa (RSA)\n256 SHA256:aRh4hxtQQazanTgNzf1dAPorgRq1ArRycYjvTyMNReQ e2e-ed25519 (ED25519)'
+4_ssh_keygen_sign_agent_only: rc=0 out='Signing file /tmp/tmpep20cfs5/msg.txt\nWrite signature to /tmp/tmpep20cfs5/msg.txt.sig'
+5_ssh_keygen_verify_sig: rc=0 out='Good "file" signature for tester with ED25519 key SHA256:aRh4hxtQQazanTgNzf1dAPorgRq1ArRycYjvTyMNReQ'
+6_list_with_argument_qubes.SshAgent+foo: rc=0 IDENTITIES_ANSWER keys=2
+7_ssh_add_d_rsa: rc=0 out='Identity removed: /tmp/tmpep20cfs5/id_rsa.pub RSA (e2e-rsa)'
+8_final_ssh_add_l: rc=0 out='256 SHA256:aRh4hxtQQazanTgNzf1dAPorgRq1ArRycYjvTyMNReQ e2e-ed25519 (ED25519)'
+alive_after_A: YES
+--- B. Old command form from dom0 (qrexec-client 'user:QUBESRPC qubes.SshAgent dom0'): list identities
+replies: IDENTITIES_ANSWER keys=1 comment_lengths=[11]
+legacy_list_rc=0
+--- E. Command shorter than the prefix (qrexec-client 'user:id')
+short_cmd_rc=0 alive_after_short_cmd=YES
+--- F. Keys still loaded after E (client ssh-add -l)
+256 SHA256:aRh4hxtQQazanTgNzf1dAPorgRq1ArRycYjvTyMNReQ e2e-ed25519 (ED25519)
+--- G. Unikernel console (new lines)
+[2026-12-14 10:26:54] Logfile Opened
+[2026-12-14 10:26:54] Solo5: Xen console: port 0x2, ring @0x00000000FEFFF000
+[2026-12-14 10:26:54]             |      ___|
+[2026-12-14 10:26:54]   __|  _ \  |  _ \ __ \
+[2026-12-14 10:26:54] \__ \ (   | | (   |  ) |
+[2026-12-14 10:26:54] ____/\___/ _|\___/____/
+[2026-12-14 10:26:54] Solo5: Bindings version v0.12.1
+[2026-12-14 10:26:54] Solo5: Memory map: 32 MB addressable:
+[2026-12-14 10:26:54] Solo5:   reserved @ (0x0 - 0xfffff)
+[2026-12-14 10:26:54] Solo5:       text @ (0x100000 - 0x33afff)
+[2026-12-14 10:26:54] Solo5:     rodata @ (0x33b000 - 0x3bbfff)
+[2026-12-14 10:26:54] Solo5:       data @ (0x3bc000 - 0x5aefff)
+[2026-12-14 10:26:54] Solo5:       heap >= 0x5af000 < stack < 0x2000000
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [qubes.db] connecting to server...
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [qubes.db] connected
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [unikernel] Starting...
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [qubes.gui] waiting for client...
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [qubes.rexec] client connected, using protocol version 4
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [unikernel] Ready to listen
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SetMonitorLayout+ dom0"
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [qubes.db] got update: "/qubes-keyboard" = "xkb_keymap {\n\txkb_keycodes  { include \"evdev+aliases(qwerty)\"\t};\n\txkb_types     { include \"complete\"\t};\n\txkb_compat    { include \"complete\"\t};\n\txkb_symbols   { include \"pc+us+inet(evdev)\"\t};\n\txkb_geometry  { include \"pc(pc105)\"\t};\n};"
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [qubes.gui] client connected (screen size: 1024x768 depth: 24 mem: 3073x)
+[2026-12-14 10:26:54] 2026-12-14T10:26:54-00:00: [INFO] [unikernel] GUI agent connected
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [ssh-agent] Signing using key e2e-ed25519
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+foo e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:57] 2026-12-14T10:26:57-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+[2026-12-14 10:26:58] 2026-12-14T10:26:58-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent dom0"
+[2026-12-14 10:26:58] 2026-12-14T10:26:58-00:00: [INFO] [unikernel] Connection "user":"id"
+[2026-12-14 10:26:58] 2026-12-14T10:26:58-00:00: [INFO] [unikernel] Wrong prefix
+[2026-12-14 10:26:58] 2026-12-14T10:26:58-00:00: [INFO] [unikernel] Connection "user":"QUBESRPC qubes.SshAgent+ e2e-r19-sshcli"
+leftover_e2e_r19_qubes: 0
+leftover_check: ls: cannot access '/etc/qubes/policy.d/29-e2e-r19.policy': No such file or directory
+leftover_check: ls: cannot access '/var/lib/qubes/vm-kernels/e2e-r19-*': No such file or directory
+R19-RUN-DONE
+E2E_EXIT=0

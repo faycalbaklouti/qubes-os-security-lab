@@ -1,0 +1,45 @@
+qubes-app-u2f 663a81a88ee90fefc20101c001b98db609d5d06f 2026-12-03T05:13:27+00:00
+
+%build
+
+%install
+# do not install policy on R4.2 anymore - global config takes care of it
+%if 0%{?fedora} < 37
+make install-policy DESTDIR=$RPM_BUILD_ROOT
+%endif
+
+%files
+%if 0%{?fedora} < 37
+/etc/qubes-rpc/policy/ctap.ClientPin
+/etc/qubes-rpc/policy/ctap.GetInfo
+/etc/qubes-rpc/policy/u2f.Register
+/etc/qubes-rpc/policy/u2f.Authenticate
+%endif
+qubes-desktop-linux-manager 61f1abeab4885d0386cb6d29819b0d6fc1d2b3ef 2026-11-20T22:57:52+01:00
+class U2FPolicyHandler:
+    """Handler for u2f policy and services."""
+
+    SERVICE_FEATURE = "service.qubes-u2f-proxy"
+    SUPPORTED_SERVICE_FEATURE = "supported-service.qubes-u2f-proxy"
+    AUTH_POLICY = "u2f.Authenticate"
+    REGISTER_POLICY = "u2f.Register"
+    POLICY_REGISTER_POLICY = "policy.RegisterArgument"
+
+    def __init__(
+        self,
+        qapp: qubesadmin.Qubes,
+        policy_manager: PolicyManager,
+        gtk_builder: Gtk.Builder,
+        usb_qubes: Set[qubesadmin.vm.QubesVM],
+    ):
+        self.qapp = qapp
+        self.policy_manager = policy_manager
+        self.policy_filename = "50-config-u2f"
+        self.usb_qubes = usb_qubes
+
+        self.default_policy = ""
+        self.deny_all_policy = """
+u2f.Authenticate * @anyvm @anyvm deny
+u2f.Register * @anyvm @anyvm deny
+policy.RegisterArgument +u2f.Register @anyvm @anyvm deny
+"""

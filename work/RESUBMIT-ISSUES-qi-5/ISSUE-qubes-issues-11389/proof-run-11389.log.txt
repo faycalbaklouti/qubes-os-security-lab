@@ -1,0 +1,97 @@
+== 2026-12-14T20:50:54Z sys-gui-vnc pillar with a locked or empty password field (qubes-issues#11389)
+Qubes release 4.3.2 (R4.3) kernel 6.18.66-2.qubes.fc41.x86_64 xen 4.19.6
+qubes-mgmt-salt-dom0-virtual-machines-4.3.19-1.fc41.noarch
+salt-3007.15-2.fc41.noarch
+rpm -V qubes-mgmt-salt-dom0-virtual-machines: rc=0
+pillar tops before: qvm.disposable-preload.top qvm.disposable-sys-firewall.top qvm.disposable-sys-usb.top qvm.top 
+
+######## steps as written in the issue
+
+$ qubesctl top.enable qvm.sys-gui-vnc pillar=true
+local:
+    ----------
+    qvm.sys-gui-vnc.top:
+        ----------
+        status:
+            enabled
+
+$ u=$(getent group qubes | cut -d: -f4 | cut -d, -f1)
+
+$ printf 'root:*:20000:0:99999:7:::\n%s:!!:20000:0:99999:7:::\n' "$u" > /run/shadow-test
+
+$ chmod 600 /run/shadow-test
+
+$ unshare -m bash -c 'mount --bind /run/shadow-test /etc/shadow && qubesctl --show-output pillar.get qvm:sys-gui-vnc-vm:password-hash'
+[CRITICAL] Rendering SLS 'qvm.sys-gui-vnc' failed, render error:
+did not find expected tag URI
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/salt/renderers/yaml.py", line 62, in render
+    data = yamlloader.load(yaml_data, Loader=get_yaml_loader(argline))
+  File "/usr/lib/python3.13/site-packages/salt/utils/yamlloader.py", line 158, in load
+    return yaml.load(stream, Loader=Loader)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.13/site-packages/yaml/__init__.py", line 81, in load
+    return loader.get_single_data()
+           ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib64/python3.13/site-packages/yaml/constructor.py", line 49, in get_single_data
+    node = self.get_single_node()
+  File "yaml/_yaml.pyx", line 673, in yaml._yaml.CParser.get_single_node
+  File "yaml/_yaml.pyx", line 687, in yaml._yaml.CParser._compose_document
+  File "yaml/_yaml.pyx", line 731, in yaml._yaml.CParser._compose_node
+  File "yaml/_yaml.pyx", line 845, in yaml._yaml.CParser._compose_mapping_node
+  File "yaml/_yaml.pyx", line 731, in yaml._yaml.CParser._compose_node
+  File "yaml/_yaml.pyx", line 845, in yaml._yaml.CParser._compose_mapping_node
+  File "yaml/_yaml.pyx", line 731, in yaml._yaml.CParser._compose_node
+  File "yaml/_yaml.pyx", line 845, in yaml._yaml.CParser._compose_mapping_node
+  File "yaml/_yaml.pyx", line 694, in yaml._yaml.CParser._compose_node
+  File "yaml/_yaml.pyx", line 860, in yaml._yaml.CParser._parse_next_event
+yaml.scanner.ScannerError: while parsing a tag
+  in "<unicode string>", line 19, column 24
+did not find expected tag URI
+  in "<unicode string>", line 19, column 26
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/salt/pillar/__init__.py", line 964, in render_pstate
+    state = compile_template(
+        fn_,
+    ...<7 lines>...
+        **defaults,
+    )
+  File "/usr/lib/python3.13/site-packages/salt/template.py", line 100, in compile_template
+    ret = render(input_data, saltenv, sls, **render_kwargs)
+  File "/usr/lib/python3.13/site-packages/salt/loader/lazy.py", line 190, in __call__
+    ret = self.loader.run(run_func, *args, **kwargs)
+  File "/usr/lib/python3.13/site-packages/salt/loader/lazy.py", line 1503, in run
+    return self._last_context.run(self._run_as, _func_or_method, *args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/salt/loader/lazy.py", line 1518, in _run_as
+    ret = _func_or_method(*args, **kwargs)
+  File "/usr/lib/python3.13/site-packages/salt/renderers/yaml.py", line 66, in render
+    raise SaltRenderError(err_type, line_num, exc.problem_mark.buffer)
+salt.exceptions.SaltRenderError: did not find expected tag URI
+[CRITICAL] Pillar render error: Rendering SLS 'qvm.sys-gui-vnc' failed. Please see master log for details.
+local:
+
+######## the same with an empty password field
+
+$ printf 'root:*:20000:0:99999:7:::\n%s::20000:0:99999:7:::\n' "$u" > /run/shadow-test
+
+$ unshare -m bash -c 'mount --bind /run/shadow-test /etc/shadow && qubesctl --show-output pillar.get qvm:sys-gui-vnc-vm:password-hash'
+local:
+    $1$eByLDWM4$RgCTKI9aKAsNSbKopFSZ11
+
+######## cleanup
+
+$ rm -f /run/shadow-test
+
+$ qubesctl top.disable qvm.sys-gui-vnc pillar=true
+local:
+    ----------
+    disabled:
+        - qvm.sys-gui-vnc.top
+
+pillar tops after: qvm.disposable-preload.top qvm.disposable-sys-firewall.top qvm.disposable-sys-usb.top qvm.top 
+rpm -V qubes-mgmt-salt-dom0-virtual-machines: rc=0
+== 2026-12-14T20:51:03Z DONE

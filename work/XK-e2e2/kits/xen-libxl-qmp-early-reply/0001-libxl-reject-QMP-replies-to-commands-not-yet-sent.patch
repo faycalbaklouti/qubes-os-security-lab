@@ -1,0 +1,86 @@
+From 54322a56064fde96133292209edbf38da186cde1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:11:19 +0000
+Subject: [RFC PATCH] libxl: reject QMP replies to commands not yet sent
+
+libxl__ev_qmp only expects a reply once the command it belongs to has
+been written to the socket.  It checks the id of a reply, but not
+whether the command with that id has actually gone out:
+
+- A reply to qmp_capabilities that arrives together with the greeting,
+  before the POLLOUT handler has sent the command, moves the state to
+  waiting_reply while ev->tx_buf is still set.  The next POLLOUT then
+  trips assert(!ev->tx_buf) in qmp_ev_callback_writable(), aborting the
+  process (xl or the libxl user).
+
+- In waiting_reply, a second reply carrying the id of the previous
+  command is taken as the reply to the caller's command, although that
+  command (ev->msg) has not been sent yet, and the callback is invoked
+  with that data.
+
+QEMU never does either of these, but the QMP peer is the device model,
+and in the stub domain case it runs in another domain.  Treat such a
+reply as a protocol error, like a reply with a wrong id.
+
+Fixes: a40e753fa1fe ("libxl_qmp: Implementation of libxl__ev_qmp_*")
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO. If the change looks right, please take it over under
+your own name. The patch and this analysis were prepared with an AI
+coding assistant.
+
+Tested on staging fd1959f8f6f5 with xl and libxenlight.so built from
+it, in a KVM guest running Xen and a Linux dom0. For the bad cases a
+small Python QMP server takes the place of QEMU on the domain's QMP
+socket, and "xl qemu-monitor-command <domid> 'info status'" talks to
+it.
+
+Reply to qmp_capabilities sent together with the greeting:
+
+  stock:   xl: libxl_qmp.c:1514: qmp_ev_callback_writable: Assertion `!ev->tx_buf' failed.
+           (xl killed by SIGABRT, exit 134)
+  patched: libxl: error: libxl_qmp.c:1815:qmp_ev_handle_message: Domain 13:Reply from QEMU to a command not yet sent: {...}
+           (exit 1)
+
+Second reply carrying the id of qmp_capabilities, sent before the
+caller's command:
+
+  stock:   xl prints FORGED_STALE_ID_REPLY as the result and exits 0
+  patched: same protocol error as above, exit 1
+
+With the patched library against a real QEMU 9.1.0 device model,
+"xl qemu-monitor-command" (info status, info version) and "xl save" /
+"xl restore" of an HVM guest work as before.
+
+Not tested: a device model running in a stub domain; the fake server
+ran in dom0.
+
+Logs and test code:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9c59367ef779dc3a476fadacfc69e426e95e919d/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+
+ tools/libs/light/libxl_qmp.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+index 94b6fdb559..97b7e7efaa 100644
+--- a/tools/libs/light/libxl_qmp.c
++++ b/tools/libs/light/libxl_qmp.c
+@@ -1806,6 +1806,18 @@ static int qmp_ev_handle_message(libxl__egc *egc,
+             return ERROR_PROTOCOL_ERROR_QMP;
+         }
+ 
++        /*
++         * QEMU can't have replied to a command which hasn't been fully
++         * sent yet.
++         */
++        if (ev->tx_buf ||
++            (ev->state == qmp_state_waiting_reply && ev->msg)) {
++            LOGD(ERROR, ev->domid,
++                 "Reply from QEMU to a command not yet sent: %s",
++                 JSON(resp));
++            return ERROR_PROTOCOL_ERROR_QMP;
++        }
++
+         switch (ev->state) {
+         case qmp_state_capability_negotiation:
+             if (type != LIBXL__QMP_MESSAGE_TYPE_RETURN) {

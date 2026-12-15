@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Issue, paragraph 4, "The refresh runs in [the interface qube](…), which is dom0 by default." This confirms the round-8 term, and it is correct. The Qubes glossary (qubes-doc `user/reference/glossary.rst`) defines "interface qube" and lists "GUI domain" as the outdated term. It also says that dom0 is the only interface qube in the initial install. The cited lines 59-74 run the service in `vm.guivm`. The glossary says there can be more than one interface qube, so naming whose interface qube it is makes the sentence exact (W9). | "The refresh runs in [the interface qube](…) of that qube, which is dom0 by default."
+- Issue, paragraph 4, "In dom0 it runs as the dom0 user ([`qubes.UpdateAppMenusFor`](…)), so it can recolour only PNGs that the dom0 user can write." This confirms the round-8 wording, and it is correct. Lines 8-15 of `qubes.UpdateAppMenusFor` hand a root call to the first member of the `qubes` group, and a non-root call already runs as that user. The ambiguity the round-8 critic raised (W7) is gone. | none
+- Proof page, "The [README.md](README.md) lists the other reports and explains what the build included." This confirms the round-8 sentence, and it is correct. The index has the table of three reports. It also has the paragraph "The first prototype has five changes…", which says two changes are described on pages, one was an incomplete name-probe rule, and two belong to unreported findings. | none
+- Proof index, "KSM was off (`ksm_run=0`), and no claim on these pages depends on memory or timing." This is accurate. Each claim rests on file hashes, pixel values and exit codes, and none of those depends on KSM. | none
+- Disclosure line, "text by Claude Fable 5.2 and Claude Opus 5.5". Since 15 Dec the standing rule says Fable 5.2 access is constrained and that Fable 5.1 or Opus 5.5 write in its place. RESPONSES-round-8.md says Fable 5.2 wrote the round-8 replacements. That should come from the lane's transcript model mix, not from the answer file. | The posting judge confirms the writer models from the lane record and adds "Claude Fable 5.1" to the text step if it took part.
+- The S6 warning on the `Models used:` line is the one disclosure sentence the rules require (PRS.md 1.7, AGENTS rule 4). | none
+- POSTING.md item 7 is already the right guard for "which is still open", so the time-bound clause needs no new wording. | none
+
+CHOICE: Validate both menu features in `svc_set_feature`, and keep the question to the maintainer. CLAUDE.md:14 says trust-model changes need "the operator's sign-off", so the text asks rather than decides. Checking the value keeps a feature the project chose to allow, which makes it the smaller change and the one closer to the project's intent. Dropping both keys from the allowlist changes what the hub and leads may do.
+
+VERDICT: ready after the non-blocking changes

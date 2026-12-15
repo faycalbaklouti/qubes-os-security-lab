@@ -1,0 +1,1 @@
+I read this as a council critique request for `RESUBMIT-ISSUES-qi-6-11398` round 1 - I'll read `PROMPT.md` and the required Qubes quality/communication skills in parallel, inspect all referenced artifacts and repository code, and deliver the review. I'll stop when the exact sections requested by `PROMPT.md` are delivered without replacement prose or code.

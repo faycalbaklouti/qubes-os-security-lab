@@ -1,0 +1,980 @@
+diff --git a/src/frontend.rs b/src/frontend.rs
+index 36bb028..f0bf7d9 100644
+--- a/src/frontend.rs
++++ b/src/frontend.rs
+@@ -97,6 +97,24 @@ impl XenFrontend {
+     }
+ }
+ 
++#[cfg(test)]
++impl XenFrontend {
++    pub fn test_guest(&self, fe_domid: u16) -> Option<Arc<XenGuest>> {
++        self.guests.try_lock().ok()?.find_guest(fe_domid)
++    }
++
++    pub fn test_guests_locked(&self) -> bool {
++        matches!(
++            self.guests.try_lock(),
++            Err(std::sync::TryLockError::WouldBlock)
++        )
++    }
++
++    pub fn test_guests_poisoned(&self) -> bool {
++        self.guests.is_poisoned()
++    }
++}
++
+ impl Drop for XenFrontend {
+     fn drop(&mut self) {
+         while let Some(handle) = self.threads.lock().unwrap().pop() {
+diff --git a/src/main.rs b/src/main.rs
+index 33c12a3..fd4972c 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -9,6 +9,8 @@ mod frontend;
+ mod guest;
+ mod interrupt;
+ mod mmio;
++#[cfg(test)]
++mod n3v_tests;
+ mod vhost_user_frontend;
+ mod xdm;
+ mod xec;
+diff --git a/src/n3v_tests.rs b/src/n3v_tests.rs
+new file mode 100644
+index 0000000..aad7d35
+--- /dev/null
++++ b/src/n3v_tests.rs
+@@ -0,0 +1,932 @@
++// Verification harness (test-only, not part of the upstream crate).
++//
++// Runs the real XenFrontend / XenGuest / XenDevice / XenMmio code against
++// fakexen.so (LD_PRELOAD stand-in for /dev/xen/*), an in-process xenstored
++// and an in-process vhost-user backend. The tests play the toolstack and the
++// guest: they provision devices in xenstore, write ioreqs into the shared
++// ioreq page and raise the guest's event channel, exactly the inputs a guest
++// controls.
++
++use std::collections::HashMap;
++use std::ffi::CString;
++use std::fs::OpenOptions;
++use std::io::{Read, Write};
++use std::os::fd::AsRawFd;
++use std::os::unix::net::{UnixListener, UnixStream};
++use std::path::PathBuf;
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
++use std::sync::{Arc, Mutex, OnceLock};
++use std::thread::{self, JoinHandle};
++use std::time::{Duration, Instant};
++
++use virtio_bindings::virtio_mmio::{
++    VIRTIO_MMIO_DRIVER_FEATURES, VIRTIO_MMIO_DRIVER_FEATURES_SEL, VIRTIO_MMIO_MAGIC_VALUE,
++    VIRTIO_MMIO_QUEUE_AVAIL_HIGH, VIRTIO_MMIO_QUEUE_AVAIL_LOW, VIRTIO_MMIO_QUEUE_DESC_HIGH,
++    VIRTIO_MMIO_QUEUE_DESC_LOW, VIRTIO_MMIO_QUEUE_NUM, VIRTIO_MMIO_QUEUE_READY,
++    VIRTIO_MMIO_QUEUE_SEL, VIRTIO_MMIO_QUEUE_USED_HIGH, VIRTIO_MMIO_QUEUE_USED_LOW,
++};
++use xen_bindings::bindings::{
++    IOREQ_READ, IOREQ_TYPE_COPY, IOREQ_WRITE, STATE_IOREQ_NONE, STATE_IOREQ_READY,
++    STATE_IORESP_READY, ioreq,
++};
++
++use crate::frontend::XenFrontend;
++
++const G: u64 = 1 << 63; // XEN_GRANT_ADDR_OFF
++const BASE: u64 = 0x2_0700_0000;
++const BASE2: u64 = BASE + 0x1000;
++const GPU: u32 = 16;
++const INPUT: u32 = 18;
++const MAGIC: u64 = 0x7472_6976;
++const VCPUS: usize = 2;
++const T: Duration = Duration::from_secs(3);
++
++// ---------------------------------------------------------------- world
++
++struct Watch {
++    path: String,
++    token: String,
++    conn: Arc<Mutex<UnixStream>>,
++}
++
++struct World {
++    dir: PathBuf,
++    store: Mutex<HashMap<String, String>>,
++    watches: Mutex<Vec<Watch>>,
++    panics: Mutex<Vec<(String, String, String)>>,
++    vu_requests: Mutex<Vec<(String, u32)>>,
++}
++
++static WORLD: OnceLock<World> = OnceLock::new();
++
++fn world() -> &'static World {
++    WORLD.get_or_init(|| {
++        let dir = PathBuf::from(
++            std::env::var("FAKEXEN_DIR").expect("run through run-tests.sh (fakexen.so)"),
++        );
++        std::fs::create_dir_all(dir.join("owo")).unwrap();
++
++        let prev = std::panic::take_hook();
++        std::panic::set_hook(Box::new(move |info| {
++            if let Some(w) = WORLD.get() {
++                let thread = thread::current().name().unwrap_or("?").to_string();
++                let loc = info
++                    .location()
++                    .map(|l| format!("{}:{}", l.file(), l.line()))
++                    .unwrap_or_default();
++                let msg = info.payload_as_str().unwrap_or("").to_string();
++                w.panics.lock().unwrap().push((thread, loc, msg));
++            }
++            prev(info);
++        }));
++
++        let xs = UnixListener::bind(dir.join("xenstored.sock")).unwrap();
++        thread::spawn(move || {
++            for s in xs.incoming() {
++                let s = s.unwrap();
++                thread::spawn(move || xs_conn(s));
++            }
++        });
++        for name in ["gpu", "input"] {
++            let l = UnixListener::bind(dir.join("owo").join(format!("{name}.sock"))).unwrap();
++            thread::spawn(move || {
++                for s in l.incoming() {
++                    let s = s.unwrap();
++                    thread::spawn(move || vu_conn(name, s));
++                }
++            });
++        }
++
++        World {
++            dir,
++            store: Mutex::new(HashMap::new()),
++            watches: Mutex::new(Vec::new()),
++            panics: Mutex::new(Vec::new()),
++            vu_requests: Mutex::new(Vec::new()),
++        }
++    })
++}
++
++impl World {
++    fn xs_write(&self, path: &str, val: &str) {
++        self.store
++            .lock()
++            .unwrap()
++            .insert(path.to_string(), val.to_string());
++        let hit: Vec<_> = self
++            .watches
++            .lock()
++            .unwrap()
++            .iter()
++            .filter(|w| path == w.path || path.starts_with(&format!("{}/", w.path)))
++            .map(|w| (w.token.clone(), w.conn.clone()))
++            .collect();
++        for (token, conn) in hit {
++            xs_send(&conn, 15, format!("{path}\0{token}\0").as_bytes());
++        }
++    }
++
++    fn xs_read(&self, path: &str) -> Option<String> {
++        self.store.lock().unwrap().get(path).cloned()
++    }
++
++    fn panics_of(&self, thread: &str) -> Vec<(String, String)> {
++        self.panics
++            .lock()
++            .unwrap()
++            .iter()
++            .filter(|p| p.0 == thread)
++            .map(|p| (p.1.clone(), p.2.clone()))
++            .collect()
++    }
++
++    fn shim_log(&self) -> String {
++        std::fs::read_to_string(self.dir.join("ioctl.log")).unwrap_or_default()
++    }
++}
++
++// Minimal xenstored: XS_READ (2), XS_WATCH (4), XS_WRITE (11), XS_WATCH_EVENT (15).
++fn xs_send(conn: &Arc<Mutex<UnixStream>>, ty: u32, payload: &[u8]) {
++    let mut m = Vec::with_capacity(16 + payload.len());
++    m.extend(ty.to_le_bytes());
++    m.extend(0u32.to_le_bytes());
++    m.extend(0u32.to_le_bytes());
++    m.extend((payload.len() as u32).to_le_bytes());
++    m.extend(payload);
++    let _ = conn.lock().unwrap().write_all(&m);
++}
++
++fn xs_conn(mut rd: UnixStream) {
++    let conn = Arc::new(Mutex::new(rd.try_clone().unwrap()));
++    loop {
++        let mut h = [0u8; 16];
++        if rd.read_exact(&mut h).is_err() {
++            break;
++        }
++        let ty = u32::from_le_bytes(h[0..4].try_into().unwrap());
++        let len = u32::from_le_bytes(h[12..16].try_into().unwrap()) as usize;
++        let mut p = vec![0u8; len];
++        if rd.read_exact(&mut p).is_err() {
++            break;
++        }
++        let mut parts = p
++            .split(|b| *b == 0)
++            .map(|x| String::from_utf8_lossy(x).into_owned());
++        let w = world();
++        match ty {
++            2 => match w.xs_read(&parts.next().unwrap()) {
++                Some(v) => xs_send(&conn, 2, v.as_bytes()),
++                None => xs_send(&conn, 16, b"ENOENT\0"),
++            },
++            11 => {
++                let path = parts.next().unwrap();
++                let val = parts.next().unwrap_or_default();
++                xs_send(&conn, 11, b"OK\0");
++                w.xs_write(&path, &val);
++            }
++            4 => {
++                let path = parts.next().unwrap();
++                let token = parts.next().unwrap_or_default();
++                w.watches.lock().unwrap().push(Watch {
++                    path: path.clone(),
++                    token: token.clone(),
++                    conn: conn.clone(),
++                });
++                xs_send(&conn, 4, b"OK\0");
++                // xenstored fires a watch once when it is registered
++                xs_send(&conn, 15, format!("{path}\0{token}\0").as_bytes());
++            }
++            _ => xs_send(&conn, 16, b"ENOSYS\0"),
++        }
++    }
++    world()
++        .watches
++        .lock()
++        .unwrap()
++        .retain(|x| !Arc::ptr_eq(&x.conn, &conn));
++}
++
++// Minimal vhost-user backend: answers the requests that expect a reply.
++fn vu_conn(name: &'static str, mut s: UnixStream) {
++    loop {
++        let mut h = [0u8; 12];
++        if s.read_exact(&mut h).is_err() {
++            return;
++        }
++        let req = u32::from_le_bytes(h[0..4].try_into().unwrap());
++        let flags = u32::from_le_bytes(h[4..8].try_into().unwrap());
++        let size = u32::from_le_bytes(h[8..12].try_into().unwrap()) as usize;
++        let mut p = vec![0u8; size];
++        if s.read_exact(&mut p).is_err() {
++            return;
++        }
++        world()
++            .vu_requests
++            .lock()
++            .unwrap()
++            .push((name.to_string(), req));
++        let reply = match req {
++            // GET_FEATURES: VIRTIO_F_VERSION_1 | VHOST_USER_F_PROTOCOL_FEATURES
++            1 => Some(((1u64 << 32) | (1u64 << 30)).to_le_bytes().to_vec()),
++            // GET_PROTOCOL_FEATURES: MQ
++            15 => Some(1u64.to_le_bytes().to_vec()),
++            // GET_QUEUE_NUM
++            17 => Some(4u64.to_le_bytes().to_vec()),
++            // GET_VRING_BASE, GET_CONFIG
++            11 | 24 => Some(p.clone()),
++            _ if flags & 0x8 != 0 => Some(0u64.to_le_bytes().to_vec()),
++            _ => None,
++        };
++        if let Some(r) = reply {
++            let mut m = Vec::new();
++            m.extend(req.to_le_bytes());
++            m.extend(0x5u32.to_le_bytes());
++            m.extend((r.len() as u32).to_le_bytes());
++            m.extend(r);
++            if s.write_all(&m).is_err() {
++                return;
++            }
++        }
++    }
++}
++
++// ---------------------------------------------------------------- shim
++
++type ShimFn = unsafe extern "C" fn(u32, u32) -> i32;
++
++fn shim_fn(name: &str) -> ShimFn {
++    let c = CString::new(name).unwrap();
++    // SAFETY: plain symbol lookup.
++    let p = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c.as_ptr()) };
++    assert!(!p.is_null(), "fakexen.so is not preloaded");
++    // SAFETY: both helpers have this signature.
++    unsafe { std::mem::transmute::<*mut libc::c_void, ShimFn>(p) }
++}
++
++fn is_bound(dom: u16, port: u32) -> bool {
++    // SAFETY: see shim_fn.
++    unsafe { shim_fn("fakexen_is_bound")(dom as u32, port) == 1 }
++}
++
++// ---------------------------------------------------------------- guest
++
++struct Guest {
++    dom: u16,
++    page: *mut ioreq,
++}
++
++// SAFETY: the page is shared memory that the test only touches through
++// volatile-style accesses, like a guest vCPU and Xen would.
++unsafe impl Send for Guest {}
++unsafe impl Sync for Guest {}
++
++impl Guest {
++    fn new(dom: u16) -> Arc<Self> {
++        let path = world().dir.join(format!("ioreq.{dom}"));
++        let f = OpenOptions::new()
++            .read(true)
++            .write(true)
++            .create(true)
++            .truncate(false)
++            .open(path)
++            .unwrap();
++        f.set_len(4096).unwrap();
++        // SAFETY: fresh shared mapping of a 4096-byte file.
++        let p = unsafe {
++            libc::mmap(
++                std::ptr::null_mut(),
++                4096,
++                libc::PROT_READ | libc::PROT_WRITE,
++                libc::MAP_SHARED,
++                f.as_raw_fd(),
++                0,
++            )
++        };
++        assert_ne!(p, libc::MAP_FAILED);
++        let page = p as *mut ioreq;
++        for v in 0..VCPUS {
++            // SAFETY: within the page.
++            unsafe { (*page.add(v)).vp_eport = 1 + v as u32 };
++        }
++        Arc::new(Self { dom, page })
++    }
++
++    fn local_port(&self, remote: u32) -> u32 {
++        100_000 + self.dom as u32 * 100 + remote
++    }
++
++    // One MMIO access from `vcpu`. None means the frontend never answered,
++    // i.e. on real Xen this vCPU would stay blocked in the access.
++    fn access(&self, vcpu: usize, addr: u64, dir: u32, data: u64, timeout: Duration) -> Option<u64> {
++        // SAFETY: slot `vcpu` is within the page; the frontend only touches a
++        // slot between READY and IORESP_READY.
++        unsafe {
++            let r = self.page.add(vcpu);
++            (*r).addr = addr;
++            (*r).data = data;
++            (*r).count = 1;
++            (*r).size = 4;
++            (*r).type_ = IOREQ_TYPE_COPY as u8;
++            (*r).set_data_is_ptr(0);
++            (*r).set_df(0);
++            (*r).set_dir(dir as u8);
++            fence(Ordering::SeqCst);
++            (*r).set_state(STATE_IOREQ_READY as u8);
++            fence(Ordering::SeqCst);
++            let rc = shim_fn("fakexen_inject")(self.dom as u32, self.local_port(1 + vcpu as u32));
++            assert_eq!(rc, 0, "ioreq event channel of dom {} is not bound", self.dom);
++
++            let t0 = Instant::now();
++            loop {
++                let cur = std::ptr::read_volatile(r);
++                if cur.state() == STATE_IORESP_READY as u8 {
++                    (*r).set_state(STATE_IOREQ_NONE as u8);
++                    return Some(cur.data);
++                }
++                if t0.elapsed() > timeout {
++                    return None;
++                }
++                thread::sleep(Duration::from_micros(20));
++            }
++        }
++    }
++
++    fn read(&self, vcpu: usize, base: u64, reg: u32) -> Option<u64> {
++        self.access(vcpu, base + reg as u64, IOREQ_READ, 0, T)
++    }
++
++    fn write(&self, vcpu: usize, base: u64, reg: u32, val: u32) -> Option<u64> {
++        self.access(vcpu, base + reg as u64, IOREQ_WRITE, val as u64, T)
++    }
++
++    // Program one virtqueue (everything except QUEUE_READY).
++    fn set_queue(&self, base: u64, q: u32, num: u32, desc: u64, avail: u64, used: u64) {
++        for (reg, val) in [
++            (VIRTIO_MMIO_QUEUE_SEL, q),
++            (VIRTIO_MMIO_QUEUE_NUM, num),
++            (VIRTIO_MMIO_QUEUE_DESC_LOW, desc as u32),
++            (VIRTIO_MMIO_QUEUE_DESC_HIGH, (desc >> 32) as u32),
++            (VIRTIO_MMIO_QUEUE_AVAIL_LOW, avail as u32),
++            (VIRTIO_MMIO_QUEUE_AVAIL_HIGH, (avail >> 32) as u32),
++            (VIRTIO_MMIO_QUEUE_USED_LOW, used as u32),
++            (VIRTIO_MMIO_QUEUE_USED_HIGH, (used >> 32) as u32),
++        ] {
++            assert!(self.write(0, base, reg, val).is_some(), "reg {reg:#x}");
++        }
++    }
++
++    fn ready(&self, base: u64, val: u32) -> Option<u64> {
++        self.write(0, base, VIRTIO_MMIO_QUEUE_READY, val)
++    }
++}
++
++// Sane, non-overlapping, granted ring addresses for queue `q` (size 1024).
++fn rings(q: u64) -> (u64, u64, u64) {
++    let d = G | ((0x100 + q * 0x40) << 12);
++    (d, d + (0x10 << 12), d + (0x20 << 12))
++}
++
++// ---------------------------------------------------------------- toolstack
++
++fn be(dom: u16, dev: u32) -> String {
++    format!("backend/virtio-mmio/{dom}/{dev}")
++}
++
++fn fe(dom: u16, dev: u32) -> String {
++    format!("/local/domain/{dom}/device/virtio-mmio/{dev}")
++}
++
++// Same nodes as the provisioning script in the README.
++fn provision(dom: u16, dev: u32, base: u64, fe_state: u32) {
++    let w = world();
++    let (be, fe) = (be(dom, dev), fe(dom, dev));
++    w.xs_write(&format!("{fe}/backend"), &format!("/local/domain/0/{be}"));
++    w.xs_write(&format!("{fe}/backend-id"), "0");
++    w.xs_write(&format!("{fe}/event-channel"), &format!("{}", 50 + dev));
++    w.xs_write(&format!("{fe}/state"), &fe_state.to_string());
++    w.xs_write(&format!("{be}/frontend"), &fe);
++    w.xs_write(&format!("{be}/frontend-id"), &dom.to_string());
++    w.xs_write(&format!("{be}/type"), &format!("virtio,device{dev}"));
++    w.xs_write(&format!("{be}/base"), &format!("{base:#x}"));
++    w.xs_write(&format!("{be}/size"), "4K");
++    w.xs_write(&format!("{be}/state"), "1");
++}
++
++// main() runs add_device/remove_device in threads with these names.
++fn spawn_add(f: &Arc<XenFrontend>, dom: u16, dev: u32) -> JoinHandle<crate::Result<()>> {
++    let f = f.clone();
++    thread::Builder::new()
++        .name(format!("frontend {dom} - {dev}"))
++        .spawn(move || f.add_device(dom, dev))
++        .unwrap()
++}
++
++fn spawn_remove(f: &Arc<XenFrontend>, dom: u16, dev: u32) -> JoinHandle<()> {
++    let f = f.clone();
++    thread::Builder::new()
++        .name(format!("frontend {dom} - {dev}"))
++        .spawn(move || f.remove_device(dom, dev))
++        .unwrap()
++}
++
++// A guest with one connected gpu device whose driver behaves.
++fn connected_guest(f: &Arc<XenFrontend>, dom: u16) -> Arc<Guest> {
++    let g = Guest::new(dom);
++    provision(dom, GPU, BASE, 3);
++    spawn_add(f, dom, GPU)
++        .join()
++        .expect("add_device panicked")
++        .expect("add_device failed");
++    assert_eq!(world().xs_read(&format!("{}/state", be(dom, GPU))).unwrap(), "4");
++    assert_eq!(g.read(0, BASE, VIRTIO_MMIO_MAGIC_VALUE), Some(MAGIC));
++    g
++}
++
++fn assert_io_thread_dead(g: &Guest, at: &str) {
++    let thread = format!("guest {}", g.dom);
++    let p = world().panics_of(&thread);
++    eprintln!("N3V: thread '{thread}' panics: {p:?}");
++    assert!(p.iter().any(|(loc, _)| loc == at), "expected panic at {at}, got {p:?}");
++    // A second vCPU of the same guest is never answered again.
++    assert_eq!(g.read(1, BASE, VIRTIO_MMIO_MAGIC_VALUE), None);
++}
++
++// Threads of one guest: its I/O thread and the add/remove threads. Syscall
++// 202 is futex (blocked on a lock), 232 epoll_wait (idle), 45 recvfrom
++// (xenstore reader threads, which inherit the name of their creator).
++fn dump_threads(dom: u16) -> String {
++    let mut out = String::new();
++    for e in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
++        let comm = std::fs::read_to_string(e.path().join("comm")).unwrap_or_default();
++        let sys = std::fs::read_to_string(e.path().join("syscall")).unwrap_or_default();
++        let comm = comm.trim();
++        if comm == format!("guest {dom}") || comm.starts_with(&format!("frontend {dom} ")) {
++            let nr = sys.split_whitespace().next().unwrap_or("?");
++            if nr != "45" {
++                out.push_str(&format!("  thread '{comm}' is in syscall {nr}\n"));
++            }
++        }
++    }
++    out
++}
++
++// Stack traces of the threads blocked in the frontend's own code.
++fn gdb_backtraces(dom: u16) -> String {
++    // SAFETY: lets the gdb child attach under Yama ptrace_scope=1.
++    unsafe { libc::prctl(libc::PR_SET_PTRACER, libc::PR_SET_PTRACER_ANY) };
++    let path = world().dir.join(format!("gdb.{dom}.txt"));
++    let Ok(file) = std::fs::File::create(&path) else {
++        return String::new();
++    };
++    // Output goes to a file: gdb stops this thread too, so a pipe would fill up.
++    let status = std::process::Command::new("gdb")
++        .args(["-p", &std::process::id().to_string(), "-batch", "-nx"])
++        .args(["-ex", "thread apply all bt 14"])
++        .env_remove("LD_PRELOAD")
++        .stdin(std::process::Stdio::null())
++        .stdout(file)
++        .stderr(std::process::Stdio::null())
++        .status();
++    if status.is_err() {
++        return "  (gdb not available)\n".to_string();
++    }
++    let text = std::fs::read_to_string(&path).unwrap_or_default();
++    let mut res = String::new();
++    for block in text.split("\nThread ") {
++        let head = block.lines().next().unwrap_or("");
++        let ours = head.contains(&format!("\"guest {dom}\""))
++            || head.contains(&format!("\"frontend {dom} "));
++        if !ours || !block.contains("futex") {
++            continue;
++        }
++        res.push_str(&format!("  Thread {head}\n"));
++        for l in block
++            .lines()
++            .filter(|l| l.contains("qubes_vhost_frontend::") && (l.contains(" at src/") || l.contains("::lock<")))
++        {
++            res.push_str(&format!("    {}\n", l.trim()));
++        }
++    }
++    res
++}
++
++// ---------------------------------------------------------------- tests
++
++// Control: a well-behaved guest sets up both queues and the device activates.
++#[test]
++fn t0_control_normal_guest_activates() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 10);
++
++    // Feature negotiation the way Linux does it: high word first.
++    assert!(g.write(0, BASE, VIRTIO_MMIO_DRIVER_FEATURES_SEL, 1).is_some());
++    assert!(g.write(0, BASE, VIRTIO_MMIO_DRIVER_FEATURES, 1).is_some());
++    assert!(g.write(0, BASE, VIRTIO_MMIO_DRIVER_FEATURES_SEL, 0).is_some());
++    assert!(g.write(0, BASE, VIRTIO_MMIO_DRIVER_FEATURES, 0).is_some());
++
++    for q in 0..2u32 {
++        let (d, a, u) = rings(q as u64);
++        g.set_queue(BASE, q, 1024, d, a, u);
++        assert!(g.ready(BASE, 1).is_some());
++    }
++    assert_eq!(g.read(0, BASE, VIRTIO_MMIO_MAGIC_VALUE), Some(MAGIC));
++    assert_eq!(g.read(1, BASE, VIRTIO_MMIO_QUEUE_READY), Some(1));
++    assert!(world().panics_of("guest 10").is_empty());
++
++    let reqs: Vec<u32> = world()
++        .vu_requests
++        .lock()
++        .unwrap()
++        .iter()
++        .filter(|(n, _)| n == "gpu")
++        .map(|(_, r)| *r)
++        .collect();
++    // SET_MEM_TABLE (5) and SET_VRING_ENABLE (18) reached the backend.
++    assert!(reqs.contains(&5) && reqs.contains(&18), "backend saw {reqs:?}");
++
++    world().xs_write(&format!("{}/state", fe(10, GPU)), "6");
++    spawn_remove(&f, 10, GPU).join().expect("remove_device panicked");
++    assert_eq!(world().xs_read(&format!("{}/state", be(10, GPU))).unwrap(), "6");
++}
++
++// Claim 1: the device's interrupt event channel is unbound before setup returns.
++#[test]
++fn t1_device_event_channel_is_unbound_after_setup() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 11);
++    let irq_port = g.local_port(50 + GPU);
++
++    let log = world().shim_log();
++    let handle = log
++        .lines()
++        .find(|l| l.contains(&format!("-> local={irq_port}")))
++        .and_then(|l| l.split_whitespace().find(|w| w.starts_with("evtchn#")))
++        .expect("no bind of the interrupt port in the shim log")
++        .to_string();
++    let lines: Vec<&str> = log
++        .lines()
++        .filter(|l| l.split_whitespace().any(|w| w == handle))
++        .collect();
++    eprintln!("N3V: device event channel handle of dom 11:\n  {}", lines.join("\n  "));
++    assert!(lines.last().unwrap().ends_with("close"));
++
++    let pos = |needle: String| log.find(&needle).unwrap_or_else(|| panic!("no '{needle}' in log"));
++    let bind = pos(format!("BIND_INTERDOMAIN dom=11 remote={} -> local={irq_port}", 50 + GPU));
++    let evfd = pos(format!("EVENTFD local={irq_port}"));
++    let unbind = pos(format!("UNBIND local={irq_port} -> 0"));
++    assert!(bind < evfd && evfd < unbind);
++
++    // Device is Connected, yet its interrupt port is gone; ioreq ports stay.
++    assert_eq!(world().xs_read(&format!("{}/state", be(11, GPU))).unwrap(), "4");
++    assert!(!is_bound(11, irq_port));
++    assert!(is_bound(11, g.local_port(1)) && is_bound(11, g.local_port(2)));
++}
++
++// Claim 2a: QUEUE_READY=1 written twice for the same queue.
++#[test]
++fn t2a_queue_ready_twice_panics() {
++    let f = XenFrontend::new().unwrap();
++    let by = connected_guest(&f, 29);
++    let g = connected_guest(&f, 20);
++
++    let (d, a, u) = rings(0);
++    g.set_queue(BASE, 0, 1024, d, a, u);
++    assert!(g.ready(BASE, 1).is_some());
++    assert_eq!(g.ready(BASE, 1), None);
++
++    assert_io_thread_dead(&g, "src/mmio.rs:439");
++    assert_eq!(by.read(0, BASE, VIRTIO_MMIO_MAGIC_VALUE), Some(MAGIC));
++}
++
++// Claim 2a': QUEUE_READY 1 -> 0 -> 1, then the second queue.
++#[test]
++fn t2a_queue_ready_toggle_panics() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 21);
++
++    let (d, a, u) = rings(0);
++    g.set_queue(BASE, 0, 1024, d, a, u);
++    assert!(g.ready(BASE, 1).is_some());
++    assert!(g.ready(BASE, 0).is_some());
++    assert!(g.ready(BASE, 1).is_some());
++    let (d, a, u) = rings(1);
++    g.set_queue(BASE, 1, 1024, d, a, u);
++    assert_eq!(g.ready(BASE, 1), None);
++
++    assert_io_thread_dead(&g, "src/mmio.rs:439");
++}
++
++// Claim 2b: ring addresses without the grant bit (below XEN_GRANT_ADDR_OFF).
++#[test]
++fn t2b_ring_below_grant_offset() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 22);
++
++    for q in 0..2u32 {
++        let (d, a, u) = rings(q as u64);
++        g.set_queue(BASE, q, 1024, d & !G, a & !G, u & !G);
++        let r = g.ready(BASE, 1);
++        if q == 0 {
++            assert!(r.is_some());
++        } else if cfg!(debug_assertions) {
++            assert_eq!(r, None);
++            assert_io_thread_dead(&g, "src/mmio.rs:382");
++        } else {
++            // Release profile: the subtraction wraps, nothing panics.
++            assert!(r.is_some());
++            assert!(world().panics_of("guest 22").is_empty());
++            eprintln!("N3V: release build: no panic for rings below XEN_GRANT_ADDR_OFF");
++        }
++    }
++}
++
++// Claim 2c: two rings at the same (granted) address.
++#[test]
++fn t2c_overlapping_rings_panic() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 23);
++
++    let (d, _, u) = rings(0);
++    g.set_queue(BASE, 0, 1024, d, d, u);
++    assert!(g.ready(BASE, 1).is_some());
++    let (d, a, u) = rings(1);
++    g.set_queue(BASE, 1, 1024, d, a, u);
++    assert_eq!(g.ready(BASE, 1), None);
++
++    assert_io_thread_dead(&g, "src/mmio.rs:439");
++
++    // The panic happened inside `dev.gdev.lock().unwrap().activate(self.mem(), ..)`,
++    // so gdev is poisoned too and the device can no longer be removed.
++    world().xs_write(&format!("{}/state", fe(23, GPU)), "6");
++    assert!(spawn_remove(&f, 23, GPU).join().is_err());
++    let p = world().panics_of("frontend 23 - 16");
++    eprintln!("N3V: thread 'frontend 23 - 16' panics: {p:?}");
++    assert!(p.iter().any(|(loc, _)| loc == "src/device.rs:202"));
++    assert!(f.test_guest(23).is_some(), "guest 23 is still registered");
++}
++
++// Claim 2c': a ring address whose grant reference the guest never granted.
++#[test]
++fn t2c_ungranted_ring_panics() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 24);
++
++    let (d, a, _) = rings(0);
++    g.set_queue(BASE, 0, 1024, d, a, G | (0x5000 << 12));
++    assert_eq!(g.ready(BASE, 1), None);
++
++    assert_io_thread_dead(&g, "src/mmio.rs:313");
++}
++
++// Claim 2d: QUEUE_NUM is a u32; Queue::new() only sees the low 16 bits.
++#[test]
++fn t2d_queue_num_upper_bits() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 25);
++
++    // 0x0001_0400: accepted as a 1024-entry queue, mapped as 66560 entries.
++    g.set_queue(BASE, 0, 0x0001_0400, G | (0x100 << 12), G | (0x300 << 12), G | (0x400 << 12));
++    assert!(g.ready(BASE, 1).is_some());
++    let log = world().shim_log();
++    assert!(log.contains("MAP_GRANT_REF dom=25 ref=256 count=260"), "desc table mapping");
++    assert!(world().panics_of("guest 25").is_empty());
++
++    // 0x0100_0400: also "1024", but the descriptor table needs 65540 grant
++    // pages, more than gntdev's per-request limit.
++    let (d, a, u) = rings(4);
++    g.set_queue(BASE, 1, 0x0100_0400, d, a, u);
++    assert_eq!(g.ready(BASE, 1), None);
++    assert!(world().shim_log().contains("MAP_GRANT_REF count=65540 -> EINVAL"));
++
++    assert_io_thread_dead(&g, "src/mmio.rs:313");
++}
++
++// Claim 3a: a guest that never finishes xenbus setup, but keeps writing to
++// its own frontend directory, holds XenFrontend.guests and so blocks device
++// add and remove for other guests.
++#[test]
++fn t3a_guest_stalls_add_and_remove_for_other_guests() {
++    let f = XenFrontend::new().unwrap();
++    let by = connected_guest(&f, 43);
++
++    let _staller = Guest::new(41);
++    provision(41, GPU, BASE, 1);
++    let stop = Arc::new(AtomicBool::new(false));
++    let keepalive = {
++        let stop = stop.clone();
++        thread::spawn(move || {
++            while !stop.load(Ordering::SeqCst) {
++                world().xs_write(&format!("{}/state", fe(41, GPU)), "1");
++                thread::sleep(Duration::from_secs(3));
++            }
++        })
++    };
++
++    let t0 = Instant::now();
++    let a41 = spawn_add(&f, 41, GPU);
++    thread::sleep(Duration::from_secs(1));
++
++    let _g42 = Guest::new(42);
++    provision(42, GPU, BASE, 3);
++    let a42 = spawn_add(&f, 42, GPU);
++    world().xs_write(&format!("{}/state", fe(43, GPU)), "6");
++    let r43 = spawn_remove(&f, 43, GPU);
++
++    // 25 s is 2.5x WAIT_STATE_TIMEOUT_MS.
++    while t0.elapsed() < Duration::from_secs(25) {
++        thread::sleep(Duration::from_millis(200));
++    }
++    eprintln!(
++        "N3V: after {:?}: add(41) finished={}, add(42) finished={}, remove(43) finished={}",
++        t0.elapsed(),
++        a41.is_finished(),
++        a42.is_finished(),
++        r43.is_finished()
++    );
++    assert!(!a41.is_finished() && !a42.is_finished() && !r43.is_finished());
++    assert_eq!(world().xs_read(&format!("{}/state", be(42, GPU))).unwrap(), "1");
++    // Already connected devices keep working.
++    assert_eq!(by.read(0, BASE, VIRTIO_MMIO_MAGIC_VALUE), Some(MAGIC));
++
++    stop.store(true, Ordering::SeqCst);
++    keepalive.join().unwrap();
++    let r41 = a41.join().expect("add(41) panicked");
++    eprintln!("N3V: staller stopped writing; add(41) returned {r41:?} after {:?}", t0.elapsed());
++    assert!(matches!(r41, Err(crate::Error::XBStateTimeout)));
++    a42.join().expect("add(42) panicked").expect("add(42) failed");
++    r43.join().expect("remove(43) panicked");
++    eprintln!("N3V: add(42) and remove(43) completed after {:?}", t0.elapsed());
++}
++
++// Claim 3b (forced interleaving): io_event() takes xec then xfm, XenMmio::new()
++// takes xfm then xec. The test holds xfm until both threads wait for it, then
++// lets go.
++#[test]
++fn t3b_lock_order_inversion_deadlocks_forced() {
++    let f = XenFrontend::new().unwrap();
++    let by = connected_guest(&f, 52);
++    let g = connected_guest(&f, 51);
++    let guest = f.test_guest(51).unwrap();
++
++    let hold = guest.xfm.lock().unwrap();
++
++    // Second device for the same guest: its add thread blocks on xfm first.
++    provision(51, INPUT, BASE2, 3);
++    let add = spawn_add(&f, 51, INPUT);
++    thread::sleep(Duration::from_secs(2));
++    assert!(!add.is_finished());
++
++    // The guest touches its first device: the I/O thread takes xec, then
++    // blocks on xfm.
++    let g2 = g.clone();
++    let mmio = thread::spawn(move || g2.access(0, BASE, IOREQ_READ, 0, Duration::from_secs(8)));
++    thread::sleep(Duration::from_secs(1));
++    assert!(guest.xec.try_lock().is_err(), "I/O thread should hold xec");
++
++    drop(hold);
++
++    assert_eq!(mmio.join().unwrap(), None, "MMIO access was answered");
++    assert!(!add.is_finished());
++    assert!(guest.xec.try_lock().is_err() && guest.xfm.try_lock().is_err());
++    assert!(f.test_guests_locked(), "XenFrontend.guests should still be held");
++    eprint!(
++        "N3V: deadlock, 8 s after releasing xfm:\n{}{}",
++        dump_threads(51),
++        gdb_backtraces(51)
++    );
++
++    // Other guests: connected devices still work, add/remove is stuck.
++    assert_eq!(by.read(0, BASE, VIRTIO_MMIO_MAGIC_VALUE), Some(MAGIC));
++    world().xs_write(&format!("{}/state", fe(52, GPU)), "6");
++    let r52 = spawn_remove(&f, 52, GPU);
++    thread::sleep(Duration::from_secs(3));
++    assert!(!r52.is_finished());
++}
++
++// Claim 3b (free running): no lock is held by the test. Two vCPUs hammer the
++// first device while a second device is added and removed. Informational:
++// reports whether the deadlock showed up by itself.
++#[test]
++fn t3b_lock_order_inversion_free_running() {
++    let f = XenFrontend::new().unwrap();
++    let g = connected_guest(&f, 55);
++    let guest = f.test_guest(55).unwrap();
++    let stop = Arc::new(AtomicBool::new(false));
++    let stuck = Arc::new(AtomicU64::new(0));
++    let count = Arc::new(AtomicU64::new(0));
++
++    let hammers: Vec<_> = (0..VCPUS)
++        .map(|v| {
++            let (g, stop, stuck, count) = (g.clone(), stop.clone(), stuck.clone(), count.clone());
++            thread::spawn(move || {
++                while !stop.load(Ordering::SeqCst) {
++                    if g.read(v, BASE, VIRTIO_MMIO_MAGIC_VALUE).is_none() {
++                        stuck.fetch_add(1, Ordering::SeqCst);
++                        return;
++                    }
++                    count.fetch_add(1, Ordering::SeqCst);
++                }
++            })
++        })
++        .collect();
++
++    let attempts: u32 = std::env::var("N3V_ABBA_ATTEMPTS")
++        .ok()
++        .and_then(|v| v.parse().ok())
++        .unwrap_or(40);
++    let mut hit = None;
++    for i in 1..=attempts {
++        provision(55, INPUT, BASE2, 3);
++        let add = spawn_add(&f, 55, INPUT);
++        let t0 = Instant::now();
++        while !add.is_finished() && t0.elapsed() < Duration::from_secs(8) {
++            thread::sleep(Duration::from_millis(20));
++        }
++        if !add.is_finished() {
++            thread::sleep(Duration::from_secs(4));
++            assert_eq!(stuck.load(Ordering::SeqCst), VCPUS as u64, "MMIO still answered");
++            assert!(guest.xec.try_lock().is_err() && guest.xfm.try_lock().is_err());
++            assert!(f.test_guests_locked());
++            hit = Some(i);
++            break;
++        }
++        add.join().expect("add panicked").expect("add failed");
++        world().xs_write(&format!("{}/state", fe(55, INPUT)), "6");
++        spawn_remove(&f, 55, INPUT).join().expect("remove panicked");
++    }
++    stop.store(true, Ordering::SeqCst);
++    match hit {
++        Some(i) => eprint!(
++            "N3V: free-running deadlock on attempt {i} of {attempts} after {} MMIO reads:\n{}{}",
++            count.load(Ordering::SeqCst),
++            dump_threads(55),
++            gdb_backtraces(55)
++        ),
++        None => {
++            for h in hammers {
++                h.join().unwrap();
++            }
++            eprintln!(
++                "N3V: free-running: no deadlock in {attempts} attempts ({} MMIO reads)",
++                count.load(Ordering::SeqCst)
++            );
++        }
++    }
++}
++
++// Claim 3c: a guest with two devices panics its I/O thread through the first
++// one while the second is still being added. The add thread then panics on a
++// poisoned per-guest mutex while it holds XenFrontend.guests.
++#[test]
++fn t3c_poison_reaches_global_guests_mutex() {
++    let f = XenFrontend::new().unwrap();
++    let by = connected_guest(&f, 32);
++    let g = connected_guest(&f, 31);
++    let guest = f.test_guest(31).unwrap();
++
++    // Second device; the guest leaves its frontend in Initialising for now.
++    provision(31, INPUT, BASE2, 1);
++    let add2 = spawn_add(&f, 31, INPUT);
++    thread::sleep(Duration::from_secs(1));
++
++    // Panic the I/O thread through the first device (overlapping rings).
++    let (d, _, u) = rings(0);
++    g.set_queue(BASE, 0, 1024, d, d, u);
++    assert!(g.ready(BASE, 1).is_some());
++    let (d, a, u) = rings(1);
++    g.set_queue(BASE, 1, 1024, d, a, u);
++    assert_eq!(g.ready(BASE, 1), None);
++    assert_io_thread_dead(&g, "src/mmio.rs:439");
++    eprintln!(
++        "N3V: guest 31 poisoned: xec={} xfm={}; XenFrontend.guests locked by the pending add: {}",
++        guest.xec.is_poisoned(),
++        guest.xfm.is_poisoned(),
++        f.test_guests_locked()
++    );
++    assert!(guest.xec.is_poisoned() && guest.xfm.is_poisoned());
++
++    // Now the guest finishes xenbus setup of the second device.
++    world().xs_write(&format!("{}/state", fe(31, INPUT)), "3");
++    assert!(add2.join().is_err(), "add of second device should panic");
++    let p = world().panics_of("frontend 31 - 18");
++    eprintln!("N3V: thread 'frontend 31 - 18' panics: {p:?}");
++    assert!(p.iter().any(|(loc, _)| loc == "src/mmio.rs:113"));
++    assert!(f.test_guests_poisoned());
++
++    // Every later add or remove, for any guest, panics on the poisoned mutex.
++    let _g33 = Guest::new(33);
++    provision(33, GPU, BASE, 3);
++    assert!(spawn_add(&f, 33, GPU).join().is_err());
++    let p = world().panics_of("frontend 33 - 16");
++    eprintln!("N3V: thread 'frontend 33 - 16' panics: {p:?}");
++    assert!(p.iter().any(|(loc, m)| loc == "src/frontend.rs:68" && m.contains("PoisonError")));
++
++    world().xs_write(&format!("{}/state", fe(32, GPU)), "6");
++    assert!(spawn_remove(&f, 32, GPU).join().is_err());
++    let p = world().panics_of("frontend 32 - 16");
++    eprintln!("N3V: thread 'frontend 32 - 16' panics: {p:?}");
++    assert!(p.iter().any(|(loc, _)| loc == "src/frontend.rs:77"));
++
++    // The bystander's connected device still answers.
++    assert_eq!(by.read(0, BASE, VIRTIO_MMIO_MAGIC_VALUE), Some(MAGIC));
++}

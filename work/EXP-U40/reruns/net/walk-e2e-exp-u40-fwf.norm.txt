@@ -1,0 +1,558 @@
+### ruleset
+table ip qubes {
+	set downstream {
+		type ipv4_addr
+		elements = { 10.13x.y.z }
+	}
+
+	set allowed {
+		type ifname . ipv4_addr
+		elements = { "vifN" . 10.13x.y.z }
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifgroup 2 goto antispoof
+		ip saddr @downstream counter drop
+	}
+
+	chain antispoof {
+		iifname . ip saddr @allowed accept
+		counter drop
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifgroup 2 accept
+		oif "lo" accept
+		masquerade
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+		jump custom-input
+		ct state invalid counter drop
+		iifgroup 2 udp dport 68 counter drop
+		ct state established,related accept
+		iifgroup 2 meta l4proto icmp accept
+		iif "lo" accept
+		iifgroup 2 counter reject with icmp host-prohibited
+		counter
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter drop
+		ct state established,related accept
+		oifgroup 2 counter drop
+	}
+
+	chain custom-input {
+	}
+
+	chain custom-forward {
+	}
+
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.13x.y.z udp dport 53 dnat to 10.13x.y.z
+		ip daddr 10.13x.y.z tcp dport 53 dnat to 10.13x.y.z
+		ip daddr 10.13x.y.z udp dport 53 dnat to 10.13x.y.z
+		ip daddr 10.13x.y.z tcp dport 53 dnat to 10.13x.y.z
+	}
+}
+table ip6 qubes {
+	set downstream {
+		type ipv6_addr
+	}
+
+	set allowed {
+		type ifname . ipv6_addr
+	}
+
+	chain antispoof {
+		iifname . ip6 saddr @allowed accept
+		counter drop
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifgroup 2 goto antispoof
+		ip6 saddr @downstream counter drop
+	}
+
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifgroup 2 accept
+		oif "lo" accept
+		masquerade
+	}
+
+	chain _icmpv6 {
+		meta l4proto != ipv6-icmp counter reject with icmpv6 admin-prohibited
+		icmpv6 type { nd-router-advert, nd-redirect } counter drop
+		accept
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+		jump custom-input
+		ct state invalid counter drop
+		ct state established,related accept
+		iifgroup 2 goto _icmpv6
+		iif "lo" accept
+		ip6 saddr fe80::/64 ip6 daddr fe80::/64 udp dport 546 accept
+		meta l4proto ipv6-icmp accept
+		counter
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter drop
+		ct state established,related accept
+		oifgroup 2 counter drop
+	}
+
+	chain custom-input {
+	}
+
+	chain custom-forward {
+	}
+}
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+		elements = { 10.13x.y.z, 10.13x.y.z }
+	}
+
+	chain qubes-forward {
+		ip saddr 10.13x.y.z jump qbs-10-137-0-10
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr 10.13x.y.z drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr 10.13x.y.z drop
+	}
+
+	chain qbs-10-137-0-10 {
+		ip daddr 203.0.113.10 udp dport 9999 accept
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+table ip6 qubes-firewall {
+	set dns-addr {
+		type ipv6_addr
+	}
+
+	chain qubes-forward {
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+	}
+}
+table inet qubes-nat-accel {
+	flowtable qubes-accel {
+		hook ingress priority filter
+		devices = { "eth0", "lo", "vifN" }
+	}
+
+	chain qubes-accel {
+		type filter hook forward priority filter + 5; policy accept;
+		meta l4proto { tcp, udp } iifgroup 2 oifgroup 1 flow add @qubes-accel
+		counter
+	}
+}
+
+### sysctl
+net.ipv4.conf.all.accept_local = 0
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.all.arp_accept = 0
+net.ipv4.conf.all.arp_announce = 0
+net.ipv4.conf.all.arp_evict_nocarrier = 1
+net.ipv4.conf.all.arp_filter = 0
+net.ipv4.conf.all.arp_ignore = 0
+net.ipv4.conf.all.arp_notify = 0
+net.ipv4.conf.all.bc_forwarding = 0
+net.ipv4.conf.all.bootp_relay = 0
+net.ipv4.conf.all.disable_policy = 0
+net.ipv4.conf.all.disable_xfrm = 0
+net.ipv4.conf.all.drop_gratuitous_arp = 0
+net.ipv4.conf.all.drop_unicast_in_l2_multicast = 0
+net.ipv4.conf.all.force_igmp_version = 0
+net.ipv4.conf.all.forwarding = 1
+net.ipv4.conf.all.igmpv2_unsolicited_report_interval = 10000
+net.ipv4.conf.all.igmpv3_unsolicited_report_interval = 1000
+net.ipv4.conf.all.ignore_routes_with_linkdown = 0
+net.ipv4.conf.all.log_martians = 0
+net.ipv4.conf.all.mc_forwarding = 0
+net.ipv4.conf.all.medium_id = 0
+net.ipv4.conf.all.promote_secondaries = 0
+net.ipv4.conf.all.proxy_arp = 0
+net.ipv4.conf.all.proxy_arp_pvlan = 0
+net.ipv4.conf.all.route_localnet = 0
+net.ipv4.conf.all.rp_filter = 0
+net.ipv4.conf.all.secure_redirects = 1
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.all.shared_media = 1
+net.ipv4.conf.all.src_valid_mark = 0
+net.ipv4.conf.all.tag = 0
+net.ipv4.conf.default.accept_local = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.default.arp_accept = 0
+net.ipv4.conf.default.arp_announce = 0
+net.ipv4.conf.default.arp_evict_nocarrier = 1
+net.ipv4.conf.default.arp_filter = 0
+net.ipv4.conf.default.arp_ignore = 0
+net.ipv4.conf.default.arp_notify = 0
+net.ipv4.conf.default.bc_forwarding = 0
+net.ipv4.conf.default.bootp_relay = 0
+net.ipv4.conf.default.disable_policy = 0
+net.ipv4.conf.default.disable_xfrm = 0
+net.ipv4.conf.default.drop_gratuitous_arp = 0
+net.ipv4.conf.default.drop_unicast_in_l2_multicast = 0
+net.ipv4.conf.default.force_igmp_version = 0
+net.ipv4.conf.default.forwarding = 1
+net.ipv4.conf.default.igmpv2_unsolicited_report_interval = 10000
+net.ipv4.conf.default.igmpv3_unsolicited_report_interval = 1000
+net.ipv4.conf.default.ignore_routes_with_linkdown = 0
+net.ipv4.conf.default.log_martians = 0
+net.ipv4.conf.default.mc_forwarding = 0
+net.ipv4.conf.default.medium_id = 0
+net.ipv4.conf.default.promote_secondaries = 1
+net.ipv4.conf.default.proxy_arp = 0
+net.ipv4.conf.default.proxy_arp_pvlan = 0
+net.ipv4.conf.default.route_localnet = 0
+net.ipv4.conf.default.rp_filter = 2
+net.ipv4.conf.default.secure_redirects = 1
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.default.shared_media = 1
+net.ipv4.conf.default.src_valid_mark = 0
+net.ipv4.conf.default.tag = 0
+net.ipv4.conf.eth0.accept_local = 0
+net.ipv4.conf.eth0.accept_redirects = 0
+net.ipv4.conf.eth0.accept_source_route = 0
+net.ipv4.conf.eth0.arp_accept = 0
+net.ipv4.conf.eth0.arp_announce = 0
+net.ipv4.conf.eth0.arp_evict_nocarrier = 1
+net.ipv4.conf.eth0.arp_filter = 0
+net.ipv4.conf.eth0.arp_ignore = 0
+net.ipv4.conf.eth0.arp_notify = 0
+net.ipv4.conf.eth0.bc_forwarding = 0
+net.ipv4.conf.eth0.bootp_relay = 0
+net.ipv4.conf.eth0.disable_policy = 0
+net.ipv4.conf.eth0.disable_xfrm = 0
+net.ipv4.conf.eth0.drop_gratuitous_arp = 0
+net.ipv4.conf.eth0.drop_unicast_in_l2_multicast = 0
+net.ipv4.conf.eth0.force_igmp_version = 0
+net.ipv4.conf.eth0.forwarding = 1
+net.ipv4.conf.eth0.igmpv2_unsolicited_report_interval = 10000
+net.ipv4.conf.eth0.igmpv3_unsolicited_report_interval = 1000
+net.ipv4.conf.eth0.ignore_routes_with_linkdown = 0
+net.ipv4.conf.eth0.log_martians = 0
+net.ipv4.conf.eth0.mc_forwarding = 0
+net.ipv4.conf.eth0.medium_id = 0
+net.ipv4.conf.eth0.promote_secondaries = 1
+net.ipv4.conf.eth0.proxy_arp = 0
+net.ipv4.conf.eth0.proxy_arp_pvlan = 0
+net.ipv4.conf.eth0.route_localnet = 0
+net.ipv4.conf.eth0.rp_filter = 2
+net.ipv4.conf.eth0.secure_redirects = 1
+net.ipv4.conf.eth0.send_redirects = 0
+net.ipv4.conf.eth0.shared_media = 1
+net.ipv4.conf.eth0.src_valid_mark = 0
+net.ipv4.conf.eth0.tag = 0
+net.ipv4.ip_forward = 1
+net.ipv4.ip_forward_update_priority = 1
+net.ipv4.ip_forward_use_pmtu = 0
+net.ipv4.neigh.default.anycast_delay = 100
+net.ipv4.neigh.default.app_solicit = 0
+net.ipv4.neigh.default.base_reachable_time_ms = 30000
+net.ipv4.neigh.default.delay_first_probe_time = 5
+net.ipv4.neigh.default.gc_interval = 30
+net.ipv4.neigh.default.gc_stale_time = 60
+net.ipv4.neigh.default.gc_thresh1 = 128
+net.ipv4.neigh.default.gc_thresh2 = 512
+net.ipv4.neigh.default.gc_thresh3 = 1024
+net.ipv4.neigh.default.interval_probe_time_ms = 5000
+net.ipv4.neigh.default.locktime = 100
+net.ipv4.neigh.default.mcast_resolicit = 0
+net.ipv4.neigh.default.mcast_solicit = 3
+net.ipv4.neigh.default.proxy_delay = 80
+net.ipv4.neigh.default.proxy_qlen = 64
+net.ipv4.neigh.default.retrans_time_ms = 1000
+net.ipv4.neigh.default.ucast_solicit = 3
+net.ipv4.neigh.default.unres_qlen = 101
+net.ipv4.neigh.default.unres_qlen_bytes = 212992
+net.ipv4.tcp_syncookies = 1
+net.ipv6.conf.all.accept_dad = 0
+net.ipv6.conf.all.accept_ra = 1
+net.ipv6.conf.all.accept_ra_defrtr = 1
+net.ipv6.conf.all.accept_ra_from_local = 0
+net.ipv6.conf.all.accept_ra_min_hop_limit = 1
+net.ipv6.conf.all.accept_ra_min_lft = 0
+net.ipv6.conf.all.accept_ra_mtu = 1
+net.ipv6.conf.all.accept_ra_pinfo = 1
+net.ipv6.conf.all.accept_ra_rt_info_max_plen = 0
+net.ipv6.conf.all.accept_ra_rt_info_min_plen = 0
+net.ipv6.conf.all.accept_ra_rtr_pref = 1
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.all.accept_source_route = 0
+net.ipv6.conf.all.accept_untracked_na = 0
+net.ipv6.conf.all.addr_gen_mode = 0
+net.ipv6.conf.all.autoconf = 1
+net.ipv6.conf.all.dad_transmits = 1
+net.ipv6.conf.all.disable_ipv6 = 0
+net.ipv6.conf.all.disable_policy = 0
+net.ipv6.conf.all.drop_unicast_in_l2_multicast = 0
+net.ipv6.conf.all.drop_unsolicited_na = 0
+net.ipv6.conf.all.enhanced_dad = 1
+net.ipv6.conf.all.force_forwarding = 0
+net.ipv6.conf.all.force_mld_version = 0
+net.ipv6.conf.all.force_tllao = 0
+net.ipv6.conf.all.forwarding = 0
+net.ipv6.conf.all.hop_limit = 64
+net.ipv6.conf.all.ignore_routes_with_linkdown = 0
+net.ipv6.conf.all.ioam6_enabled = 0
+net.ipv6.conf.all.ioam6_id = 65535
+net.ipv6.conf.all.ioam6_id_wide = 4294967295
+net.ipv6.conf.all.keep_addr_on_down = 0
+net.ipv6.conf.all.max_addresses = 16
+net.ipv6.conf.all.max_desync_factor = 600
+net.ipv6.conf.all.mc_forwarding = 0
+net.ipv6.conf.all.mldv1_unsolicited_report_interval = 10000
+net.ipv6.conf.all.mldv2_unsolicited_report_interval = 1000
+net.ipv6.conf.all.mtu = 1280
+net.ipv6.conf.all.ndisc_evict_nocarrier = 1
+net.ipv6.conf.all.ndisc_notify = 0
+net.ipv6.conf.all.ndisc_tclass = 0
+net.ipv6.conf.all.optimistic_dad = 0
+net.ipv6.conf.all.proxy_ndp = 0
+net.ipv6.conf.all.ra_defrtr_metric = 1024
+net.ipv6.conf.all.ra_honor_pio_life = 0
+net.ipv6.conf.all.ra_honor_pio_pflag = 0
+net.ipv6.conf.all.regen_max_retry = 3
+net.ipv6.conf.all.regen_min_advance = 2
+net.ipv6.conf.all.router_probe_interval = 60
+net.ipv6.conf.all.router_solicitation_delay = 1
+net.ipv6.conf.all.router_solicitation_interval = 4
+net.ipv6.conf.all.router_solicitation_max_interval = 3600
+net.ipv6.conf.all.router_solicitations = -1
+net.ipv6.conf.all.rpl_seg_enabled = 0
+net.ipv6.conf.all.seg6_enabled = 0
+net.ipv6.conf.all.seg6_require_hmac = 0
+net.ipv6.conf.all.suppress_frag_ndisc = 1
+net.ipv6.conf.all.temp_prefered_lft = 86400
+net.ipv6.conf.all.temp_valid_lft = 604800
+net.ipv6.conf.all.use_oif_addrs_only = 0
+net.ipv6.conf.all.use_optimistic = 0
+net.ipv6.conf.all.use_tempaddr = 0
+net.ipv6.conf.default.accept_dad = 1
+net.ipv6.conf.default.accept_ra = 1
+net.ipv6.conf.default.accept_ra_defrtr = 1
+net.ipv6.conf.default.accept_ra_from_local = 0
+net.ipv6.conf.default.accept_ra_min_hop_limit = 1
+net.ipv6.conf.default.accept_ra_min_lft = 0
+net.ipv6.conf.default.accept_ra_mtu = 1
+net.ipv6.conf.default.accept_ra_pinfo = 1
+net.ipv6.conf.default.accept_ra_rt_info_max_plen = 0
+net.ipv6.conf.default.accept_ra_rt_info_min_plen = 0
+net.ipv6.conf.default.accept_ra_rtr_pref = 1
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv6.conf.default.accept_source_route = 0
+net.ipv6.conf.default.accept_untracked_na = 0
+net.ipv6.conf.default.addr_gen_mode = 0
+net.ipv6.conf.default.autoconf = 1
+net.ipv6.conf.default.dad_transmits = 1
+net.ipv6.conf.default.disable_ipv6 = 0
+net.ipv6.conf.default.disable_policy = 0
+net.ipv6.conf.default.drop_unicast_in_l2_multicast = 0
+net.ipv6.conf.default.drop_unsolicited_na = 0
+net.ipv6.conf.default.enhanced_dad = 1
+net.ipv6.conf.default.force_forwarding = 0
+net.ipv6.conf.default.force_mld_version = 0
+net.ipv6.conf.default.force_tllao = 0
+net.ipv6.conf.default.forwarding = 0
+net.ipv6.conf.default.hop_limit = 64
+net.ipv6.conf.default.ignore_routes_with_linkdown = 0
+net.ipv6.conf.default.ioam6_enabled = 0
+net.ipv6.conf.default.ioam6_id = 65535
+net.ipv6.conf.default.ioam6_id_wide = 4294967295
+net.ipv6.conf.default.keep_addr_on_down = 0
+net.ipv6.conf.default.max_addresses = 16
+net.ipv6.conf.default.max_desync_factor = 600
+net.ipv6.conf.default.mc_forwarding = 0
+net.ipv6.conf.default.mldv1_unsolicited_report_interval = 10000
+net.ipv6.conf.default.mldv2_unsolicited_report_interval = 1000
+net.ipv6.conf.default.mtu = 1280
+net.ipv6.conf.default.ndisc_evict_nocarrier = 1
+net.ipv6.conf.default.ndisc_notify = 0
+net.ipv6.conf.default.ndisc_tclass = 0
+net.ipv6.conf.default.optimistic_dad = 0
+net.ipv6.conf.default.proxy_ndp = 0
+net.ipv6.conf.default.ra_defrtr_metric = 1024
+net.ipv6.conf.default.ra_honor_pio_life = 0
+net.ipv6.conf.default.ra_honor_pio_pflag = 0
+net.ipv6.conf.default.regen_max_retry = 3
+net.ipv6.conf.default.regen_min_advance = 2
+net.ipv6.conf.default.router_probe_interval = 60
+net.ipv6.conf.default.router_solicitation_delay = 1
+net.ipv6.conf.default.router_solicitation_interval = 4
+net.ipv6.conf.default.router_solicitation_max_interval = 3600
+net.ipv6.conf.default.router_solicitations = -1
+net.ipv6.conf.default.rpl_seg_enabled = 0
+net.ipv6.conf.default.seg6_enabled = 0
+net.ipv6.conf.default.seg6_require_hmac = 0
+net.ipv6.conf.default.suppress_frag_ndisc = 1
+net.ipv6.conf.default.temp_prefered_lft = 86400
+net.ipv6.conf.default.temp_valid_lft = 604800
+net.ipv6.conf.default.use_oif_addrs_only = 0
+net.ipv6.conf.default.use_optimistic = 0
+net.ipv6.conf.default.use_tempaddr = 0
+net.ipv6.conf.eth0.accept_dad = 1
+net.ipv6.conf.eth0.accept_ra = 1
+net.ipv6.conf.eth0.accept_ra_defrtr = 1
+net.ipv6.conf.eth0.accept_ra_from_local = 0
+net.ipv6.conf.eth0.accept_ra_min_hop_limit = 1
+net.ipv6.conf.eth0.accept_ra_min_lft = 0
+net.ipv6.conf.eth0.accept_ra_mtu = 1
+net.ipv6.conf.eth0.accept_ra_pinfo = 1
+net.ipv6.conf.eth0.accept_ra_rt_info_max_plen = 0
+net.ipv6.conf.eth0.accept_ra_rt_info_min_plen = 0
+net.ipv6.conf.eth0.accept_ra_rtr_pref = 1
+net.ipv6.conf.eth0.accept_redirects = 0
+net.ipv6.conf.eth0.accept_source_route = 0
+net.ipv6.conf.eth0.accept_untracked_na = 0
+net.ipv6.conf.eth0.addr_gen_mode = 0
+net.ipv6.conf.eth0.autoconf = 1
+net.ipv6.conf.eth0.dad_transmits = 1
+net.ipv6.conf.eth0.disable_ipv6 = 0
+net.ipv6.conf.eth0.disable_policy = 0
+net.ipv6.conf.eth0.drop_unicast_in_l2_multicast = 0
+net.ipv6.conf.eth0.drop_unsolicited_na = 0
+net.ipv6.conf.eth0.enhanced_dad = 1
+net.ipv6.conf.eth0.force_forwarding = 0
+net.ipv6.conf.eth0.force_mld_version = 0
+net.ipv6.conf.eth0.force_tllao = 0
+net.ipv6.conf.eth0.forwarding = 0
+net.ipv6.conf.eth0.hop_limit = 64
+net.ipv6.conf.eth0.ignore_routes_with_linkdown = 0
+net.ipv6.conf.eth0.ioam6_enabled = 0
+net.ipv6.conf.eth0.ioam6_id = 65535
+net.ipv6.conf.eth0.ioam6_id_wide = 4294967295
+net.ipv6.conf.eth0.keep_addr_on_down = 0
+net.ipv6.conf.eth0.max_addresses = 16
+net.ipv6.conf.eth0.max_desync_factor = 600
+net.ipv6.conf.eth0.mc_forwarding = 0
+net.ipv6.conf.eth0.mldv1_unsolicited_report_interval = 10000
+net.ipv6.conf.eth0.mldv2_unsolicited_report_interval = 1000
+net.ipv6.conf.eth0.mtu = 1500
+net.ipv6.conf.eth0.ndisc_evict_nocarrier = 1
+net.ipv6.conf.eth0.ndisc_notify = 0
+net.ipv6.conf.eth0.ndisc_tclass = 0
+net.ipv6.conf.eth0.optimistic_dad = 0
+net.ipv6.conf.eth0.proxy_ndp = 0
+net.ipv6.conf.eth0.ra_defrtr_metric = 1024
+net.ipv6.conf.eth0.ra_honor_pio_life = 0
+net.ipv6.conf.eth0.ra_honor_pio_pflag = 0
+net.ipv6.conf.eth0.regen_max_retry = 3
+net.ipv6.conf.eth0.regen_min_advance = 2
+net.ipv6.conf.eth0.router_probe_interval = 60
+net.ipv6.conf.eth0.router_solicitation_delay = 1
+net.ipv6.conf.eth0.router_solicitation_interval = 4
+net.ipv6.conf.eth0.router_solicitation_max_interval = 3600
+net.ipv6.conf.eth0.router_solicitations = -1
+net.ipv6.conf.eth0.rpl_seg_enabled = 0
+net.ipv6.conf.eth0.seg6_enabled = 0
+net.ipv6.conf.eth0.seg6_require_hmac = 0
+net.ipv6.conf.eth0.suppress_frag_ndisc = 1
+net.ipv6.conf.eth0.temp_prefered_lft = 86400
+net.ipv6.conf.eth0.temp_valid_lft = 604800
+net.ipv6.conf.eth0.use_oif_addrs_only = 0
+net.ipv6.conf.eth0.use_optimistic = 0
+net.ipv6.conf.eth0.use_tempaddr = 0
+net.ipv6.max_dst_opts_length = 2147483647
+net.ipv6.max_dst_opts_number = 8
+net.ipv6.max_hbh_length = 2147483647
+net.ipv6.max_hbh_opts_number = 8
+net.ipv6.neigh.default.anycast_delay = 100
+net.ipv6.neigh.default.app_solicit = 0
+net.ipv6.neigh.default.base_reachable_time_ms = 30000
+net.ipv6.neigh.default.delay_first_probe_time = 5
+net.ipv6.neigh.default.gc_interval = 30
+net.ipv6.neigh.default.gc_stale_time = 60
+net.ipv6.neigh.default.gc_thresh1 = 128
+net.ipv6.neigh.default.gc_thresh2 = 512
+net.ipv6.neigh.default.gc_thresh3 = 1024
+net.ipv6.neigh.default.interval_probe_time_ms = 5000
+net.ipv6.neigh.default.locktime = 0
+net.ipv6.neigh.default.mcast_resolicit = 0
+net.ipv6.neigh.default.mcast_solicit = 3
+net.ipv6.neigh.default.proxy_delay = 80
+net.ipv6.neigh.default.proxy_qlen = 64
+net.ipv6.neigh.default.retrans_time_ms = 1000
+net.ipv6.neigh.default.ucast_solicit = 3
+net.ipv6.neigh.default.unres_qlen = 101
+net.ipv6.neigh.default.unres_qlen_bytes = 212992
+net.netfilter.nf_conntrack_buckets = 3584
+net.netfilter.nf_conntrack_max = 3584
+net.netfilter.nf_conntrack_tcp_loose = 1
+
+### units
+active active active active inactive inactive active
+● qubes-sync-time.service loaded failed failed Update time from ClockVM
+
+### routes
+default via 10.13x.y.z dev eth0 onlink 
+10.13x.y.z dev eth0 scope link 
+10.13x.y.z dev vifN scope link metric 30641 
+fe80::/64 dev eth0 proto kernel metric 256 pref medium
+fe80::/64 dev vifN proto kernel metric 256 pref medium
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
+eth0             UP             00:16:3e:5e:6c:00 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+vifN        UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> 
+
+### resolv
+nameserver 10.13x.y.z
+nameserver 10.13x.y.z
+qubes-firewall qubes-network qubes-update-check software-rendering
+
+### drop_unsolicited_na
+net.ipv4.conf.all.drop_gratuitous_arp = 0
+net.ipv4.conf.default.drop_gratuitous_arp = 0
+net.ipv4.conf.eth0.drop_gratuitous_arp = 0
+net.ipv4.conf.lo.drop_gratuitous_arp = 0
+net.ipv4.conf.vif2111/0.drop_gratuitous_arp = 0
+net.ipv6.conf.all.drop_unsolicited_na = 0
+net.ipv6.conf.default.drop_unsolicited_na = 0
+net.ipv6.conf.eth0.drop_unsolicited_na = 0
+net.ipv6.conf.lo.drop_unsolicited_na = 0
+net.ipv6.conf.vif2111/0.drop_unsolicited_na = 0

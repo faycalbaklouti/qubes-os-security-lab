@@ -1,0 +1,95 @@
+From 9748b2fd647a0b65e5280b2ce6cd4ae8446312e3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:44:10 +0000
+Subject: [PATCH] qubessalt: create a fresh unique DispVM per salt_call()
+
+ManageVM.salt_call() previously looked up self.app.domains[name] for
+('disp-mgmt-' + vm.name)[:31] and reused whatever domain existed with
+that name without checking its class, template, or network isolation.
+A pre-existing untrusted domain with that name (for example an AppVM
+planted during a paranoid-mode backup restore) or a concurrent qubesctl
+run targeting two VMs sharing a 21-character prefix would receive
+qubes.VMRootShell (user=root) into the target VM and its rendered Salt
+pillars.
+
+Always create a new DispVM with a random suffix within the 31-character
+limit (retrying on name collision) instead of reusing an existing
+domain, and remove the DispVM in the cleanup path if it was never
+started.
+---
+ qubessalt/__init__.py | 45 ++++++++++++++++++++++++++++---------------
+ 1 file changed, 29 insertions(+), 16 deletions(-)
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..a178c2a 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -23,6 +23,7 @@
+ import logging
+ import multiprocessing
+ import os
++import secrets
+ import shlex
+ import signal
+ import tempfile
+@@ -142,21 +143,28 @@ class ManageVM(object):
+         self.log.info('calling \'%s\'...', command)
+         appvmtpl = self.mgmt_template
+ 
+-        name = 'disp-mgmt-{}'.format(self.vm.name)
+-        # name is limited to 31 chars
+-        if len(name) > 31:
+-            name = name[:31]
+-        try:
+-            dispvm = self.app.domains[name]
+-        except KeyError:
+-            dispvm = self.app.add_new_vm('DispVM',
+-                template=appvmtpl,
+-                label=appvmtpl.label,
+-                name=name)
+-            dispvm.features['internal'] = True
+-            dispvm.features['gui'] = False
+-            dispvm.netvm = None
+-            dispvm.auto_cleanup = True
++        # name is limited to 31 chars; always allocate a fresh DispVM so a
++        # pre-existing domain or a concurrent run sharing a prefix is never
++        # reused
++        prefix = 'disp-mgmt-{}'.format(self.vm.name)[:22].rstrip('-')
++        for _ in range(10):
++            name = '{}-{}'.format(prefix, secrets.token_hex(4))
++            try:
++                dispvm = self.app.add_new_vm('DispVM',
++                    template=appvmtpl,
++                    label=appvmtpl.label,
++                    name=name)
++                break
++            except qubesadmin.exc.QubesValueError:
++                continue
++        else:
++            raise qubesadmin.exc.QubesException(
++                'Failed to allocate unique management DispVM name for {}'
++                .format(self.vm.name))
++        dispvm.features['internal'] = True
++        dispvm.features['gui'] = False
++        dispvm.netvm = None
++        dispvm.auto_cleanup = True
+         return_data = "NO RESULT"
+         try:
+             qrexec_policy(dispvm.name, self.vm.name, True)
+@@ -242,7 +250,12 @@ fi
+                 qrexec_policy(dispvm.name, self.vm.name, False)
+                 try:
+                     dispvm.kill()
+-                except (qubesadmin.exc.QubesVMNotStartedError,
++                except qubesadmin.exc.QubesVMNotStartedError:
++                    try:
++                        del self.app.domains[dispvm.name]
++                    except KeyError:
++                        pass
++                except (qubesadmin.exc.QubesVMNotFoundError,
+                         qubesadmin.exc.QubesDaemonNoResponseError):
+                     pass
+             finally:
+-- 
+2.43.0
+

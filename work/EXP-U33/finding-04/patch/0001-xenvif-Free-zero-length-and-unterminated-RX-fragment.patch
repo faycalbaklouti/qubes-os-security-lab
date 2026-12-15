@@ -1,0 +1,291 @@
+From d41f7d2fc2692b2b752bc934b4153ecfbea936d8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 12:26:50 +0000
+Subject: [RFC PATCH 1/2] xenvif: Free zero-length and unterminated RX
+ fragments and check extra type
+
+A zero-length RX response (rsp->status == 0) passes the status < 0 check and queues a 0-byte packet (or a trailing 0-byte MDL on a multi-fragment packet). When ParsePacket or pullup finishes with Payload.Length == 0, the cleanup paths test Payload.Length != 0 instead of Payload.Mdl != NULL and leak the MDL and packet buffer permanently until PacketCache is exhausted.
+
+If rsp_prod stops in the middle of a NETRXF_more_data or NETRXF_extra_info sequence, ReceiverRingPoll also exits its loop with a non-NULL local Packet pointer (hitting ASSERTs on debug builds and leaking the chained packet on release builds), and Info |= (1 << extra->type) shifts a signed 32-bit int by an unchecked uint8_t from the shared ring.
+
+Treat rsp->status <= 0 as an error, check Payload.Mdl != NULL when chaining or freeing residual fragments, return any unterminated Packet at the end of a poll batch, and set Info bits only inside validated extra_type cases using single ReadNoFence loads (ReadUCharNoFence for the uint8_t hash.type field).
+---
+ src/xenvif/receiver.c | 144 +++++++++++++++++++++++++++++-------------
+ 1 file changed, 99 insertions(+), 45 deletions(-)
+
+diff --git a/src/xenvif/receiver.c b/src/xenvif/receiver.c
+index 1c7972c..546ca09 100644
+--- a/src/xenvif/receiver.c
++++ b/src/xenvif/receiver.c
+@@ -729,9 +729,20 @@ __ReceiverRingPullupPacket(
+     (VOID) ReceiverRingPullup(Ring, BaseVa + Packet->Mdl.ByteCount, &Payload, Length);
+     Packet->Mdl.ByteCount += Length;
+ 
+-    if (Payload.Length != 0) {
+-        ASSERT(Payload.Mdl != NULL);
+-        Packet->Mdl.Next = Payload.Mdl;
++    if (Payload.Mdl != NULL) {
++        if (Payload.Length != 0) {
++            Packet->Mdl.Next = Payload.Mdl;
++        } else {
++            PMDL    Mdl = Payload.Mdl;
++
++            while (Mdl != NULL) {
++                PMDL    Next = Mdl->Next;
++
++                Mdl->Next = NULL;
++                __ReceiverRingPutMdl(Ring, Mdl, FALSE);
++                Mdl = Next;
++            }
++        }
+     }
+ }
+ 
+@@ -1081,11 +1092,9 @@ ReceiverRingProcessLargePacket(
+ fail1:
+     Error("fail1 (%08x)\n", status);
+ 
+-    if (Payload.Length != 0) {
++    if (Payload.Mdl != NULL) {
+         PMDL    Mdl = Payload.Mdl;
+ 
+-        ASSERT(Mdl != NULL);
+-
+         while (Mdl != NULL) {
+             PMDL    Next;
+ 
+@@ -1170,9 +1179,20 @@ ReceiverRingProcessStandardPacket(
+ 
+         (VOID) ReceiverRingPullup(Ring, BaseVa, &Payload, Mdl->ByteCount);
+ 
+-        if (Payload.Length != 0) {
+-            ASSERT(Payload.Mdl != NULL);
+-            Mdl->Next = Payload.Mdl;
++        if (Payload.Mdl != NULL) {
++            if (Payload.Length != 0) {
++                Mdl->Next = Payload.Mdl;
++            } else {
++                PMDL    Trail = Payload.Mdl;
++
++                while (Trail != NULL) {
++                    PMDL    Next = Trail->Next;
++
++                    Trail->Next = NULL;
++                    __ReceiverRingPutMdl(Ring, Trail, FALSE);
++                    Trail = Next;
++                }
++            }
+         }
+ 
+         Packet->Mdl.Next = Mdl;
+@@ -1183,11 +1203,9 @@ ReceiverRingProcessStandardPacket(
+ 
+ fail2:
+ fail1:
+-    if (Payload.Length != 0) {
++    if (Payload.Mdl != NULL) {
+         PMDL    Mdl = Payload.Mdl;
+ 
+-        ASSERT(Mdl != NULL);
+-
+         while (Mdl != NULL) {
+             PMDL    Next;
+ 
+@@ -1287,9 +1305,21 @@ ReceiverRingProcessPacket(
+ 
+     Packet->Mdl.ByteCount += Info->Length;
+ 
+-    if (Payload.Length != 0) {
+-        ASSERT(Payload.Mdl != NULL);
+-        Packet->Mdl.Next = Payload.Mdl;
++    if (Payload.Mdl != NULL) {
++        if (Payload.Length != 0) {
++            Packet->Mdl.Next = Payload.Mdl;
++        } else {
++            PMDL    Mdl = Payload.Mdl;
++
++            while (Mdl != NULL) {
++                PMDL    Next = Mdl->Next;
++
++                Mdl->Next = NULL;
++                __ReceiverRingPutMdl(Ring, Mdl, FALSE);
++                Mdl = Next;
++            }
++            Payload.Mdl = NULL;
++        }
+     }
+ 
+     ASSERT(Info->EthernetHeader.Length != 0);
+@@ -1315,11 +1345,9 @@ fail2:
+     __ReceiverRingPutPacket(Ring, Packet, FALSE);
+ 
+ fail1:
+-    if (Payload.Length != 0) {
++    if (Payload.Mdl != NULL) {
+         PMDL    Mdl = Payload.Mdl;
+ 
+-        ASSERT(Mdl != NULL);
+-
+         while (Mdl != NULL) {
+             PMDL    Next;
+ 
+@@ -2084,6 +2112,9 @@ ReceiverRingPoll(
+             break;
+         }
+ 
++        if (rsp_prod - rsp_cons > Ring->Front.req_prod_pvt - rsp_cons)
++            break;
++
+         while (rsp_cons != rsp_prod) {
+             netif_rx_response_t         *rsp;
+             uint16_t                    id;
+@@ -2123,21 +2154,26 @@ ReceiverRingPoll(
+ 
+             if (Extra) {
+                 struct netif_extra_info *extra;
++                uint8_t                 extra_type;
++                uint8_t                 extra_flags;
+ 
+                 __ReceiverRingPutMdl(Ring, Mdl, TRUE);
+ 
+                 extra = (struct netif_extra_info *)rsp;
+-                Info |= (1 << extra->type);
++                extra_type = ReadUCharNoFence(&extra->type);
++                extra_flags = ReadUCharNoFence(&extra->flags);
+ 
+-                switch (extra->type) {
++                switch (extra_type) {
+                 case XEN_NETIF_EXTRA_TYPE_GSO:
+-                    MaximumSegmentSize = extra->u.gso.size;
++                    Info |= (1u << XEN_NETIF_EXTRA_TYPE_GSO);
++                    MaximumSegmentSize = ReadUShortNoFence(&extra->u.gso.size);
+                     break;
+ 
+                 case XEN_NETIF_EXTRA_TYPE_HASH:
++                    Info |= (1u << XEN_NETIF_EXTRA_TYPE_HASH);
+                     Hash.Algorithm = XENVIF_PACKET_HASH_ALGORITHM_TOEPLITZ;
+ 
+-                    switch (extra->u.hash.type) {
++                    switch (ReadUCharNoFence(&extra->u.hash.type)) {
+                     case _XEN_NETIF_CTRL_HASH_TYPE_IPV4:
+                         Hash.Type = XENVIF_PACKET_HASH_TYPE_IPV4;
+                         break;
+@@ -2155,7 +2191,6 @@ ReceiverRingPoll(
+                         break;
+ 
+                     default:
+-                        ASSERT(FALSE);
+                         Hash.Type = XENVIF_PACKET_HASH_TYPE_NONE;
+                         break;
+                     }
+@@ -2164,13 +2199,16 @@ ReceiverRingPoll(
+                     break;
+ 
+                 default:
+-                    ASSERT(FALSE);
++                    Error = TRUE;
+                     break;
+                 }
+ 
+-                Extra = (extra->flags & XEN_NETIF_EXTRA_FLAG_MORE) ? TRUE : FALSE;
++                Extra = (extra_flags & XEN_NETIF_EXTRA_FLAG_MORE) ? TRUE : FALSE;
+             } else {
+-                PUCHAR  BaseVa;
++                PUCHAR      BaseVa;
++                uint16_t    offset;
++                uint16_t    rsp_flags;
++                int16_t     status;
+ 
+                 ASSERT3U(rsp->id, ==, id);
+ 
+@@ -2178,15 +2216,24 @@ ReceiverRingPoll(
+                 BaseVa = Mdl->MappedSystemVa;
+                 ASSERT(BaseVa != NULL);
+ 
+-                Mdl->ByteOffset = rsp->offset;
++                offset = ReadUShortNoFence(&rsp->offset);
++                rsp_flags = ReadUShortNoFence(&rsp->flags);
++                status = ReadNoFence16(&rsp->status);
+ 
+-                BaseVa += rsp->offset;
+-                Mdl->MappedSystemVa = BaseVa;
++                if (status <= 0 ||
++                    offset >= PAGE_SIZE ||
++                    (ULONG)offset + (ULONG)status > PAGE_SIZE) {
++                    Error = TRUE;
++                    offset = 0;
++                    status = 0;
++                }
+ 
+-                Mdl->ByteCount = rsp->status;
++                Mdl->ByteOffset = offset;
+ 
+-                if (rsp->status < 0)
+-                    Error = TRUE;
++                BaseVa += offset;
++                Mdl->MappedSystemVa = BaseVa;
++
++                Mdl->ByteCount = status;
+ 
+                 if (Packet == NULL) {   // SOP
+                     Packet = CONTAINING_RECORD(Mdl, XENVIF_RECEIVER_PACKET, Mdl);
+@@ -2194,7 +2241,7 @@ ReceiverRingPoll(
+                     ASSERT3P(TailMdl, ==, NULL);
+                     TailMdl = Mdl;
+ 
+-                    flags = rsp->flags;
++                    flags = rsp_flags;
+                     Packet->Length = Mdl->ByteCount;
+                 } else {
+                     ASSERT3P(Mdl->Next, ==, NULL);
+@@ -2203,12 +2250,12 @@ ReceiverRingPoll(
+                     TailMdl->Next = Mdl;
+                     TailMdl = Mdl;
+ 
+-                    flags |= rsp->flags;
++                    flags |= rsp_flags;
+                     Packet->Length += Mdl->ByteCount;
+                 }
+ 
+-                EOP = (~rsp->flags & NETRXF_more_data) ? TRUE : FALSE;
+-                Extra = (rsp->flags & NETRXF_extra_info) ? TRUE : FALSE;
++                EOP = (~rsp_flags & NETRXF_more_data) ? TRUE : FALSE;
++                Extra = (rsp_flags & NETRXF_extra_info) ? TRUE : FALSE;
+             }
+ 
+             if (EOP && !Extra) {
+@@ -2251,15 +2298,22 @@ ReceiverRingPoll(
+                 TailMdl = NULL;
+             }
+         }
+-        ASSERT(!Error);
+-        ASSERT(!Extra);
+-        ASSERT3U(Info, ==, 0);
+-        ASSERT3P(Packet, ==, NULL);
+-        ASSERT3U(flags, ==, 0);
+-        ASSERT3U(MaximumSegmentSize, ==, 0);
+-        ASSERT(IsZeroMemory(&Hash, sizeof (Hash)));
+-        ASSERT3P(TailMdl, ==, NULL);
+-        ASSERT(EOP);
++        if (Packet != NULL) {
++            FrontendIncrementStatistic(Frontend,
++                                       XENVIF_RECEIVER_BACKEND_ERRORS,
++                                       1);
++            __ReceiverRingReturnPacket(Ring, Packet, TRUE);
++
++            Error = FALSE;
++            Extra = FALSE;
++            Info = 0;
++            MaximumSegmentSize = 0;
++            RtlZeroMemory(&Hash, sizeof (Hash));
++            Packet = NULL;
++            flags = 0;
++            TailMdl = NULL;
++            EOP = TRUE;
++        }
+ 
+         KeMemoryBarrier();
+ 
+-- 
+2.43.0
+

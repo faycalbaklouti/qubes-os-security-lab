@@ -1,0 +1,174 @@
+{
+ "__typename": "Issue",
+ "number": 11350,
+ "title": "Arch Linux template: pacman master secret key is in the published template image [sec:high]",
+ "body": "### Qubes OS release\n\nCommunity Arch Linux template: `qubes-template-archlinux-4.3.0-202608190001` (R4.3 `templates-community-testing`) and `qubes-template-archlinux-4.2.0-202309141139` (R4.2 `templates-community`). Other published builds were not checked. `qubes-builder-archlinux` `main` (`02f6d3b`).\n\n### Brief summary\n\nThe template's root image contains the pacman master secret key. Every installation of the same template build shares that key, anyone can extract it from the public template RPM, and pacman trusts packages signed with it, leaving only HTTPS to protect package integrity. Since `f077e5e`, `template_archlinux/arch-chroot-lite` calls `setup_volatile_secret_key_dir` without the chroot path (`shellcheck` SC2120), mounting the ramfs on the build host so `pacman-key --init` writes the key into the image.\n\nSecurity grounds: an attacker who controls one of the template's update mirrors can [compromise the template and every qube based on it](https://github.com/QubesOS/qubes-builder-archlinux/blob/02f6d3b47785f9bb79a0ccab7f2cb507cc016f39/template_archlinux/arch-chroot-lite#L22-L24), because pacman accepts packages signed with the key copied from the public template RPM. A system is affected only if it has a community Arch Linux template built since [`f077e5e`](https://github.com/QubesOS/qubes-builder-archlinux/commit/f077e5ea333915223cfb546d13b72785774976bd) (January 2021), or a clone or standalone made from one. Shown: from a test repository with `SigLevel = Required`, pacman in the published R4.3 template on Qubes OS 4.3.2 installed a package signed with the copied key.\n\n### Steps to reproduce\n\nAs root in an Arch Linux template (the bind mount inspects the disk beneath the ramfs):\n\n    mkdir /mnt/r && mount --bind / /mnt/r\n    find /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls\n    umount /mnt/r && rmdir /mnt/r\n\n### Expected behavior\n\nNo output; as `README` in that directory states, the master secret key must exist only in RAM.\n\n### Actual behavior\n\nOne 3789-byte `.key` file (R4.3 build: `3FF9 24EE A035 1AFC 5418 560C 1EFE B636 D533 71BA`, `pacman-key --finger pacman@localhost`). Tested in a container on the unpacked R4.3 template files (`SigLevel = Required`): pacman installed a test package signed with this key and refused one signed with an unrelated key. Existing installed templates keep their key until re-keyed (tested commands in first comment).\n\nRe-checked on 12 Dec in the real template: `qubes-template-archlinux-4.3.0-202608190001` installed with `qvm-template` on Qubes OS 4.3.2. The issue's check finds the key on disk, and pacman installs a package from a test repository (`SigLevel = Required`) signed with the key copied out of the public RPM. After the first comment's re-key commands (without the final `pacman -Syu`, the template had no network) and a template restart, the key file is gone and the same repository is refused. An official Arch package signature still verifies.\n\n```text\n# template as published\n$ find /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls\n   130826      4 -rw-------   1 root     root         3789 Aug 19 00:07 /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d/88F86644797BFA44B3B740C4E0B2C31590A66331.key\n$ pacman --config /etc/pacman-tr2a.conf -S --noconfirm tr2a-leaked-key-test\ninstalling tr2a-leaked-key-test...\nrc=0\n# after the re-key commands and a restart\n$ find /mnt/r/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls\n$ pacman --config /etc/pacman-tr2a.conf -S --noconfirm tr2a-leaked-key-test\nerror: database 'tr2a' is not valid (invalid or corrupted database (PGP signature))\nrc=1\n```\n\nFull run, versions and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c328f77f5bc8573f246f78cc259cf38d57744343/proofs/QubesOS__qubes-issues__11350/README.md\n\n### Additional information\n\nPR: QubesOS/qubes-builder-archlinux#83\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-09T10:13:13Z",
+ "updatedAt": "2026-12-14T14:45:22Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11350",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "P: major"
+   },
+   {
+    "name": "security"
+   },
+   {
+    "name": "C: Arch Linux"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   },
+   {
+    "name": "community template"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-09T10:13:14Z",
+    "updatedAt": "2026-12-09T10:13:14Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7547642774",
+    "body": "To check and re-key an already installed `archlinux` TemplateVM (plus any clone or StandaloneVM derived from it), run as `root` inside the template:\n\n```sh\ngpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true\nif mountpoint -q /etc/pacman.d/gnupg/private-keys-v1.d; then\n    umount /etc/pacman.d/gnupg/private-keys-v1.d\nfi\nchattr -R -i /etc/pacman.d/gnupg/private-keys-v1.d 2>/dev/null || true\nshred -u /etc/pacman.d/gnupg/private-keys-v1.d/*.key 2>/dev/null || true\nrm -rf /etc/pacman.d/gnupg\n\ninstall -d -m 0755 /etc/pacman.d/gnupg\ninstall -d -m 0000 /etc/pacman.d/gnupg/private-keys-v1.d\nchattr +i /etc/pacman.d/gnupg/private-keys-v1.d\nlsattr -d /etc/pacman.d/gnupg/private-keys-v1.d    # confirm 'i' flag on disk\nmount /etc/pacman.d/gnupg/private-keys-v1.d        # mount ramfs from /etc/fstab\n\npacman-key --init\npacman-key --add /usr/share/pacman/keyrings/qubesos-vm.gpg\npacman-key --populate archlinux qubesos-vm\ngpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true\npacman -Syu\n```\n\nThen shut down the TemplateVM (`poweroff`) and restart AppVMs based on it so the ephemeral master key in `ramfs` vanishes from RAM. (If a later boot upgrades `archlinux-keyring` and prints `There is no secret key available to sign with`, run `pacman-key --init && pacman-key --populate archlinux qubesos-vm` with `ramfs` mounted before shutting down.) Tested on the unpacked and plain-KVM-booted R4.3 (`202608190001`) and R4.2 (`202309141139`) template images across reboots and `pacman -Syu`.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "besendorf"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T09:02:31Z",
+    "updatedAt": "2026-12-10T09:02:31Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7580788697",
+    "body": "That should maybe have been reported privatly. Similar issues have received a QSB like https://www.qubes-os.org/news/2026/11/06/qsb-122/\nI dont know how the Qubes team handles security reports for communkty template but its not explicitly excluded from the policy.\n\nThis also seems relevant to #11196. Any automated keyring initialization introduced there should ensure that trust in previously compromised keys is not retained.\n\nWhat still missing is how to handle existing installations and remove trust in that key."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T09:05:28Z",
+    "updatedAt": "2026-12-10T09:05:28Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7580859863",
+    "body": "Good catch on #11196 \u2014 running `pacman-key --init` on an existing `/etc/pacman.d/gnupg` adds a new `pacman@localhost` key without removing the old compromised key's `ultimate` ownertrust or the `.key` file hidden beneath the `ramfs` mount.\n\nFor cleaning existing installations automatically (via `qubes-vm-keyring`'s `post_upgrade` in `qubes-core-agent-linux/archlinux/PKGBUILD-keyring.install`, or in the #11196 updater hook):\n\n- **Detection:** Because `ramfs` hides the on-disk `.key` file at runtime, check the underlying rootfs via a temporary `mount --bind / <tmp>` for any non-`README` file in `<tmp>/etc/pacman.d/gnupg/private-keys-v1.d` (or missing `chattr +i` on that directory).\n- **Cleanup:** When detected, stop `gpg-agent`, unmount `private-keys-v1.d`, delete `/etc/pacman.d/gnupg` (removing both the on-disk `.key` and any `ultimate` trust / local signatures made by it), recreate `private-keys-v1.d` (`0000`, `chattr +i`), remount `ramfs`, and run `pacman-key --init && pacman-key --populate archlinux qubesos-vm`.\n- **Trade-off to decide:** Rebuilding `/etc/pacman.d/gnupg` guarantees no residual `lsign` trust from the leaked key survives, but would drop any custom third-party repo keys a user manually added. Alternatively, deleting only the compromised `pacman@localhost` key(s) + on-disk `.key` files and re-populating `archlinux qubesos-vm` preserves custom keys, at the cost of keeping any third-party key locally signed by the old master key.\n\nOnce you and the team decide which behavior you prefer (and whether it belongs in `qubes-vm-keyring` or the updater hook), I'm happy to prepare and test a PR for it.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "Antiz96"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T10:46:12Z",
+    "updatedAt": "2026-12-10T11:36:51Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7583397382",
+    "body": "**EDIT:** Disregard this comment, I just did not understand the actual underlying issue at first due to my lack of knowledge of QubesOS and its build system, as well as the AI prose & wording choice (which made it harder for me to catch what the report is actually about at first).\n\n---\n\nHi,\n\nArch Linux maintainer here \ud83d\udc4b \n\n*Quick disclaimer: I'm not familiar with QubesOS myself, so excuse me if there are some redundant or irrelevant bits in this comment.*\n\nAllow me to share some input about what I *think* this issue is about (I must admit that the AI prose and wording choice makes it a bit difficult to fully understand what the report is precisely about \ud83d\ude05). Also, sorry in advance for the *huge* block of text, I'm just trying to share as much info as I can \ud83e\udd17 \n\nWhen initializing its keyring, pacman generates a private/public key pair which is reffered to as the \"lsign key\". This is a key pair that can be used by pacman to sign and verify third party packages from unofficial package repositories (see https://wiki.archlinux.org/title/Pacman/Package_signing#Adding_unofficial_keys).\n\nThe thing is, the lsign key pair generated during the build of the image is therefore shared (and ultimately trusted) by every images coming from the same build. This means that it can theoritically be abused by a malicious actor to distribute / inject malicious packages signed from this key (with said key being trusted by every QubesOS Arch Linux image coming from the same build).  \nAs such, what we do at Arch Linux is to strip / delete this key from the built image before sharing it. This is covered in our Arch Linux docker image documentation for instance: https://gitlab.archlinux.org/archlinux/archlinux-docker/#principles (see the `/!\\/!\\/!\\` block).\n\nThis should address the security issue reported here (assuming that is indeed what it is about, although I'm not personally aware of any other \"private key\" related important point to keep in mind when building Arch Images) and should be transparent for most users (again, this key pair is only used for unofficial / third party repo packages, stripping it out of the built images will not prevent users to use pacman itself and install official Arch packages with it).\nIf some users actually need this key pair, they are expected to (re-)generate it (ensuring a new *actually private* key) by running `pacman --key init`.\n\nThe way we do this at Arch is this way:\n\n- https://gitlab.archlinux.org/archlinux/archlinux-docker/-/blob/master/scripts/make-rootfs.sh#L95 <-- This script generates the rootFS for the image and archives it. As you can see, we exclude some paths from the archive (`--exclude-from=exclude`).\n- https://gitlab.archlinux.org/archlinux/archlinux-docker/-/blob/master/exclude?ref_type=heads#L9-12 <-- \"exclude\" is a file containing the exclusion list. You can see at lines 9 to 12 the lines related to the pacman keyring, therefore excluded from the archived rootFS (notably the `./etc/pacman.d/gnupg/private-keys-v1.d/*` one).\n\nTo sum up, the build process for this QubesOS Arch Images should delete / exclude those paths from the built image basically. And eventually add a quick note about it in the documentation, like the `/!\\/!\\/!\\` block I linked earlier from our Docker Image repo.\n\nAnother alternative, is to delete the entire `/etc/pacman.d/gnupg/*` directory content and re-generate it at first boot by automatically running `pacman --key init && pacman-key --populate archlinux` (if that's a possibility of course, I don't know if QubesOS supports running \"arbitrary\" commands automatically at first boot). This is what we do for our WSL image for instance:\n\n- https://gitlab.archlinux.org/archlinux/archlinux-wsl/-/blob/main/scripts/build-image.sh?ref_type=heads#L65 <-- Deleting the entire `/etc/pacman.d/gnupg/*` directory content.\n- https://gitlab.archlinux.org/archlinux/archlinux-wsl/-/blob/main/rootfs/usr/lib/wsl/first-setup.sh?ref_type=heads#L18-19 <-- Re-initialize and re-populate the entire keyring automatically at first boot thanks to the WSL \"first-setup\" script feature (ignore the comment at line 17 which solely refers to the lsign key, this is outdated. In that case we are actually rebuilding / repopulating the entire keyring, I'll update it accordingly).\n\nNote that the above approach is a bit of a \"hammer\" one and is **not** ultimately needed to address the security issue this ticket is supposedly about. But it may be necessary if achieving a bit-for-bit reproducible image is ever desired.\n\n> This also seems relevant to https://github.com/QubesOS/qubes-issues/issues/11196\n\nAssuming I correctly understood what this ticket is about, this is a different thing. The archlinux-keyring (which is different from the pacman keyring) contains all OpenPGP keys from our trusted package maintainers. In some situation (e.g. if a packager key has been updated, added or removed), you might face the above issue indicating that pacman tries to install / update a package signed by a key that isn't yet present in the current version of the archlinux-keyring package currently installed locally. The \"trick\" is to update the keyring package first, before updating the rest of the system like so: `# pacman -Sy --needed archlinux-keyring && pacman -Su` (as documented here: https://wiki.archlinux.org/title/Pacman/Package_signing#Upgrade_system_regularly).  \nTo be fair, the necessity to do this extra step at time (usually when there was a fair delay since the last system update) is due to the *complex* way our package keyring is built currently. This should hopefully be addressed / fixed once and for all when we'll be able to switch to our new \"central signing enclave and package signing key\" setup (work in progress, see https://signstar-fda89a.archlinux.page/ & https://gitlab.archlinux.org/archlinux/signstar for more details)."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T10:47:55Z",
+    "updatedAt": "2026-12-10T10:47:55Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7583440724",
+    "body": "Thanks @Antiz96 for jumping in, and sorry for the unclear wording in the report \u2014 yes, you understood it right: pacman's `lsign` private key (`private-keys-v1.d/*.key`) ended up inside the published Qubes Arch template image.\n\nQubes's build script (`qubes-builder-archlinux`) already uses the same idea as Arch's Docker image: it mounts a `ramfs` over `/etc/pacman.d/gnupg/private-keys-v1.d` during the build so the `lsign` private key stays in RAM and never lands in the image (and mounts a `ramfs` there at runtime too, so AppVMs sharing the template rootfs cannot read a persistent `lsign` key). A regression in `f077e5e` dropped the chroot path argument to that helper, so the `ramfs` mounted on the build host instead of inside the template chroot and the key was written to disk \u2014 that is what QubesOS/qubes-builder-archlinux#83 fixes.\n\nThe link to #11196 is just the flip side of stripping the `lsign` key: when `archlinux-keyring` upgrades later and its post-upgrade hook runs `pacman-key --populate archlinux` to locally sign new Arch keys, `pacman-key` fails unless a temporary `lsign` key is generated in `ramfs` first via `pacman-key --init`. On already-affected templates, running `--init` alone would not remove the leaked key hidden under the `ramfs` mount or its trust in `trustdb.gpg`.\n\nLooking forward to Signstar simplifying keyring handling too!\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "h01ger"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T11:02:11Z",
+    "updatedAt": "2026-12-10T11:02:11Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7583804006",
+    "body": "this (at least the last reply before mine) has not been written 'with AI assistance' but by an AI. at least thats the only explaination why the reply appeared one minute after Antiz' long post...."
+   },
+   {
+    "author": {
+     "login": "Antiz96"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T11:31:11Z",
+    "updatedAt": "2026-12-10T11:43:34Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7584528188",
+    "body": "Re-reading https://github.com/QubesOS/qubes-issues/issues/11196 (and https://github.com/QubesOS/qubes-issues/issues/11196#issuecomment-7497346723 precisely), it seems like QubesOS is indeed already aware of what I exposed in my initial comment and was already treating this point correctly during build.  \nSo, sorry for the redundancy of my initial comment (as I disclaimed, I'm not familiar with QubesOS myself \ud83d\ude05 \ud83d\udc7c).\nI also stand corrected that https://github.com/QubesOS/qubes-issues/issues/11196 may be *partly* related after all.\n\nSo I can confirm that https://github.com/QubesOS/qubes-builder-archlinux/commit/f077e5ea333915223cfb546d13b72785774976bd introduces a regression [here](https://github.com/QubesOS/qubes-builder-archlinux/blob/f077e5ea333915223cfb546d13b72785774976bd/scripts/arch-chroot-lite#L82) (which miss passing the chroot path as an argument: `$1` [here](https://github.com/QubesOS/qubes-builder-archlinux/blob/f077e5ea333915223cfb546d13b72785774976bd/scripts/arch-chroot-lite#L22)), which is what this report is actually pointing out (it wasn't clear to me at first).\n\nSo I technically agree with @faycalbaklouti's AI agent after all. It was just a bit difficult to understand for me due to the AI prose / wording choice and my personal lack of knowledge about QubesOS, sorry for the noise \ud83e\udee3 "
+   },
+   {
+    "author": {
+     "login": "besendorf"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T12:09:05Z",
+    "updatedAt": "2026-12-10T12:09:05Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7585451652",
+    "body": "For everyone wondering: this seems to be part of this AI security audit. Given that other issues have received a QSB I think the maintainers asked @faycalbaklouti to post this is an issue here\nhttps://github.com/faycalbaklouti/qubes-os-security-lab"
+   },
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-10T12:13:59Z",
+    "updatedAt": "2026-12-10T12:13:59Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7585578905",
+    "body": "FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing."
+   },
+   {
+    "author": {
+     "login": "kpcyrd"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T13:25:10Z",
+    "updatedAt": "2026-12-10T13:25:10Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7587508245",
+    "body": "There's https://voa.archlinux.page/ to switch to a signature verification scheme that is very similar to what Debian's apt is doing (with no magic secret keys), but I don't know what the status is."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-11T21:54:28Z",
+    "updatedAt": "2026-12-11T22:32:54Z",
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7636121988",
+    "body": "Opened QubesOS/qubes-core-agent-linux#712 to remediate existing Arch Linux templates automatically on `qubes-vm-core` upgrade, and updated QubesOS/qubes-builder-archlinux#83 to enforce `mode=000`, scrub ephemeral `.rev`/backup/socket artifacts, and fail closed in `09_cleanup.sh` if any secret key remains on disk.\n\nOn switching the package trust model instead of using an ephemeral `ramfs` key: I tested `pacman 7.1.0` / `libalpm 16.0.1` and all GnuPG trust models on current Arch (`archlinux-keyring 20261204-1`). Arch ships `voa-verifiers-arch` and `voa`, but `libalpm` has no VOA integration yet. Without a local `lsign` anchor, marking the 5 Arch master keys `ultimate` (or `trusted-key`) in `pgp`/`classic` breaks Arch's 3-of-5 quorum and immediately marks 10 insufficiently signed real Arch keys `[full]`; `direct` rejects all 142 Arch packager keys, Qubes's `:4:` keyring, and custom `lsign` repos; `tofu`/`always` reject packages under `SigLevel = Required`; and `pacman-key --populate` still requires a secret key. Keeping the ephemeral `ramfs` key and wiping it immediately after signing preserves the 3-of-5 quorum and custom user configs while leaving zero secret material on disk or in RAM across mutually untrusting AppVMs (#6242).\n\nI checked all 8 Arch template RPMs published across R4.2, R4.3, and devel; all 8 ship a leaked master key on disk. `fix-pacman-keyring` handles StandaloneVMs (without `dmroot`), legacy `tmpfs` mounts, custom `GPGDir`/`gpg.conf`/`pacman.conf`/`use-keyboxd`, non-packaged devel keys, and custom multi-tier repo keys, wipes the ephemeral key via a scoped `PostTransaction` hook after same-transaction keyring updates finish, and applies cleanly to `release4.3` and `release4.2`.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-builder-archlinux/pull/83",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/712",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-issues/issues/11391",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

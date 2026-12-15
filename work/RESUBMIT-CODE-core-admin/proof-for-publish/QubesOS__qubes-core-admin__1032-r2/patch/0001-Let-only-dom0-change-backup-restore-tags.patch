@@ -1,0 +1,65 @@
+From 823b5d692fe7ed6875e6e2f9641c1cd23d0793d3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:11:05 +0000
+Subject: [PATCH] Let only dom0 change backup-restore-* tags
+
+The disposable of a paranoid restore parses the untrusted backup and
+may set tags on the qubes it restores, including backup-restore-mgmt.
+The tag stays after the restore and gives the restored qube the
+rights of 85-admin-backup-restore.policy: it can list all qubes and
+create new ones.
+
+Add backup-restore- to the protected tag prefixes. qvm-backup-restore
+in dom0 still sets and removes these tags, and qubesd still adds
+backup-restore-in-progress itself. From any other qube, qubesd now
+refuses the call even where local policy allows it. The client
+doesn't skip these tags yet, so a paranoid restore of a backup that
+carries one fails at that tag.
+
+QubesOS/qubes-issues#11358
+---
+ qubes/ext/admin.py       |  8 +++++++-
+ qubes/tests/ext_admin.py | 11 +++++++++++
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca2..2c3b2436 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -50,7 +50,13 @@ class JustEvaluateAllowResolution(parser.AllowResolution):
+         pass
+ 
+ 
+-PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
++PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++    "backup-restore-",
++)
+ 
+ 
+ class AdminExtension(qubes.ext.Extension):
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..7f7cbe08 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -84,3 +84,14 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+         self.ext.on_tag_set_or_remove(
+             "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
+         )
++
++    def test_002_backup_restore_tags_permission(self):
++        dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
++        tag = "backup-restore-mgmt"
++        for mode in ["Set", "Remove"]:
++            event = f"admin-permission:admin.vm.tag.{mode}"
++            with self.subTest(mode=mode):
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    self.ext.on_tag_set_or_remove("test-vm1", event, tag)
++                # Dom0 can still change it
++                self.ext.on_tag_set_or_remove(dom0, event, tag)
+-- 
+2.43.0
+

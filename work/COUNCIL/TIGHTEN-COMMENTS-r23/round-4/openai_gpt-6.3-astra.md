@@ -1,0 +1,16 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Opening and commit replacement (W10, S1, T1) | Keep the direct answer without adding a commit history or hash. The repository expects squashed revisions ([#237](https://github.com/QubesOS/qubes-core-admin-linux/pull/237)).
+- Keyring path and lock (W1, W8, T7) | Keep both. They resolve the two choices [marmarek left open](https://github.com/QubesOS/qubes-core-admin-linux/pull/254#issuecomment-7656897383). Leave the rest of his proposed sequence in the PR description.
+- Helper and test rationale (S3, T2) | Keep “so that part can be tested the way `qubes-check-reboot-required` is.” The passive has the right subject here. The rationale explains why a separate helper exists, which matters given the repository’s preference for [reusing existing helpers](https://github.com/QubesOS/qubes-core-admin-linux/pull/208) and [testing changed behaviour](https://github.com/QubesOS/qubes-core-admin-linux/pull/196).
+- dnf options (W1, S7, T3) | “The options for repositories, the release and variables that the UpdateVM's dnf also gets” makes the relative clause easy to attach to “variables” alone. Prefer the [PR description’s](https://github.com/QubesOS/qubes-core-admin-linux/pull/254) verb-led wording, “the options that select repositories or set the release or variables”. Keep the UpdateVM comparison. Leave the individual switches and `--dump-repo-config` in the description.
+- Upgrade example (W4, T7) | Keep the requested release rather than “the next release”. The [PR evidence](https://github.com/QubesOS/qubes-core-admin-linux/pull/254) distinguishes the real 4.3 invocation from the stand-in 4.4 key. The reply makes no claim of a completed 4.4 upgrade.
+- Evidence and formatting (T5–T7, D5.2) | Keep plain paragraphs. Leave the test matrix, folded traces, proof link and security explanation in the [existing description](https://github.com/QubesOS/qubes-core-admin-linux/pull/254). No additional pointer is needed. This follows the focused revision replies in `PRS.md` §5 and [qrexec#154](https://github.com/QubesOS/qubes-core-qrexec/pull/154).
+- Backport (S5, T4) | Keep the manual-merge qualification and direct question together. The [PR description](https://github.com/QubesOS/qubes-core-admin-linux/pull/254) supports the qualification. Asking preserves the original offer without assuming the maintainer wants another PR.
+- Disclosure (S6, S11, D5.1) | Keep the single parenthesised line. The S6 warning concerns the required attribution, not competing propositions. Record that explanation in the review note. The revised authorship matches `RULES.md` and `RESPONSES-round-3.md`; the repository accepts [one-line disclosures describing the work](https://github.com/QubesOS/qubes-core-admin-linux/pull/230).
+- Edit scope | Apply in place only if the judge confirms that [the original reply](https://github.com/QubesOS/qubes-core-admin-linux/pull/254#issuecomment-7690041101) remains unanswered and unquoted and the reviewed head has not changed, as `RULES.md` and `PLAN.md` require.
+
+CHOICE: B. It answers the maintainer’s unresolved design choices, explains the helper and the upgrade case, and leaves the backport decision with him. A repeats his proposal; C hides the additions he needs to review.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,7 @@
+# Items needing re-judging (SEC-GROUNDS-20261214, 2026-12-14T04:39:02Z)
+
+None of the 36 items lacks evidence for a security claim altogether. These need a priority/kind re-check. Per the user's rule of 14 Dec against duplicate submissions, act on these existing items (retitle, edit or close them) and don't file anything new for them.
+
+- BawdyAnarchist/quBSD#13 [sec:high]: Stale tag, not missing grounds. Our own comment of 12 Dec on the issue says the maintainer's commits fixed the host-root eval items that made it [sec:high] and that what's left is low priority (item 3 is quBSD#14 [sec:low], item 2 has an open chflags question, item 6 is hardening). The priority judge should retitle it (likely [sec:low]) or close it in favour of #14.
+- QubesOS/qubes-issues#11368 [sec:high]: Claim size. The grounds are clear and the evidence supports a security claim (a qube gets microphone audio after the user detached it), but the later bare-metal runs in gui-daemon#198 show the detach taking effect after 7.6 to 8.0 s in all 6 stock runs even with the stall continuing to 14 s, and audio played after the detach reached the qube in 1 of those 6 runs. The title and lead ('keeps capturing') read as open-ended. Re-check the priority and whether the wording should say 'for about 8 seconds'.
+- QubesOS/qubes-gui-daemon#198 [sec:high]: Same claim-size question as qubes-issues#11368 (its own Tested table is the source of the ~8 s figure).

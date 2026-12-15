@@ -1,0 +1,2 @@
+Raw scrubbed evidence for fwupd__fwupd__update-heads-e2e is staged here (2x4+1 update-heads matrix logs, three-arm _check_updatevm and qvm-run logs, scripts, and public stand-in certificates/XML).
+Per the 14 Dec standing rule (Gemini writes internal docs only, never user-facing proof READMEs), the final turn of EXP-U48 ran on ai-gateway/gemini/gemini-4-neon refusal fallback and intentionally left the user-facing README.md to be drafted by Claude Fable 5.2 (or Opus 5.5) before publishing.

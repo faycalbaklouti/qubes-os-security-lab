@@ -1,0 +1,38 @@
+# Existing fix, not new work: the qvm_template_gui.py part of tracker patches/verified/frontiers/qubes-manager-main.patch
+# (tracker commit 5e432ded4fec47c68f9cd0c879f63c33eb0c6005, advisory 02-outside-threat-model-worth-fixing/36). Never sent upstream (docs/not-sent-accounting-2026-12-12.md row 36).
+# The second hunk needs utils.escape_for_rich_text() from the qubesmanager/utils.py part of the same patch.
+# Applying this hunk closes the Template Manager image path; the rest of the advisory-36 patch covers backup/restore dialogs and the firewall editor.
+diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
+index d3333f5..8a5f4c7 100644
+--- a/qubesmanager/qvm_template_gui.py
++++ b/qubesmanager/qvm_template_gui.py
+@@ -28,6 +28,7 @@ import abc
+ import asyncio
+ import collections
+ import functools
++import html
+ import subprocess
+ import threading
+ from datetime import datetime
+@@ -211,7 +212,9 @@ class Template(TreeItem):
+             text += tr("<b>Install time:</b> ") + self.install_time.strftime(
+                 "%Y-%m-%d %H:%M") + "<br>"
+         text += "<br>"
+-        text += self._description
++        # repository metadata of not yet installed templates comes from the
++        # UpdateVM and is not validated
++        text += html.escape(self._description)
+         return text
+ 
+     @property
+@@ -620,8 +623,9 @@ class TemplateInstallProgressDialog(
+                 self.textEdit.setPlainText(status_text)
+             result = await proc.wait() == 0
+             if not result:
++                # the output may quote stderr of the UpdateVM
+                 self.textEdit.setHtml(
+-                    status_text.replace("\n", "<br />") +
++                    utils.escape_for_rich_text(status_text) +
+                     "<br /><font color='red'>ERROR PERFORMING OPERATION</font>")
+             self.add_ok_button(error=not result)
+             self.progressBar.setMaximum(100)

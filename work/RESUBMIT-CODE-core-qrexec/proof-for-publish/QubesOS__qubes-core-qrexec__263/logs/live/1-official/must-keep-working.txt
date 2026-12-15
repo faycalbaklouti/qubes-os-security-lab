@@ -1,0 +1,127 @@
+date 2026-12-14T15:01:57Z
+Qubes release 4.3.2 (R4.3), Xen 4.19.6, dom0 kernel 6.18.66-2.qubes.fc41.x86_64, KSM run=0
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-libs-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+3092ac03aa0cd5836643083b59e4f77b024e3b839d09af6d0cb4ea8eda4bd8b7  /etc/qubes/policy.d/29-rvtest.policy
+policy daemon lines below: only those naming a rvtest-* qube, without the qubes' own periodic qubes.Notifications and qubes.GetDate+nanoseconds calls
+
+== Calls between local qubes
+### R1-local-allow
+  [rvtest-work]$ qrexec-client-vm rvtest-vault test.Where+local
+    ran-in=rvtest-vault source-seen=rvtest-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+local: rvtest-work -> rvtest-vault: allowed to rvtest-vault
+  relay qube executed:
+    (no transport call)
+
+### R2-local-deny
+  [rvtest-work]$ qrexec-client-vm rvtest-vault test.Where+localdeny
+    Request refused
+    exit code 126
+  dom0 policy daemon:
+    qrexec: test.Where+localdeny: rvtest-work -> rvtest-vault: denied: denied by policy /etc/qubes/policy.d/29-rvtest.policy:24
+  relay qube executed:
+    (no transport call)
+
+### R3-local-redirect
+  [rvtest-work]$ qrexec-client-vm rvtest-vault test.Where+localredir
+    ran-in=rvtest-drop source-seen=rvtest-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+localredir: rvtest-work -> rvtest-vault: allowed to rvtest-drop
+  relay qube executed:
+    (no transport call)
+
+### R4-dom0-target
+  [rvtest-work]$ qrexec-client-vm dom0 rvtest.WhoAmI+local
+    ran-in=dom0 source-seen=rvtest-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: rvtest.WhoAmI+local: rvtest-work -> dom0: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+### R5-default-target-to-dom0
+  [rvtest-work]$ qrexec-client-vm @default qubes.GetDate
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.GetDate+: rvtest-work -> @default: allowed to dom0
+  relay qube executed:
+    (no transport call)
+
+### R6-filecopy-local
+  [rvtest-work]$ qvm-copy-to-vm rvtest-drop /home/user/note.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    sent 0/1 KB
+    sent 1/1 KB
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.Filecopy+: rvtest-work -> rvtest-drop: allowed to rvtest-drop
+  relay qube executed:
+    (no transport call)
+
+  where the file landed:
+    [rvtest-vault]$ find /home/user/QubesIncoming -type f
+    [rvtest-drop]$ find /home/user/QubesIncoming -type f
+      /home/user/QubesIncoming/rvtest-work/note.txt
+
+== Disposables
+### R7-default-dispvm
+  [rvtest-work]$ qrexec-client-vm @dispvm test.Where+dvm
+    ran-in=disp9418 source-seen=rvtest-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+dvm: rvtest-work -> @dispvm: allowed to @dispvm:rvtest-dvm
+  relay qube executed:
+    (no transport call)
+
+### R8-named-dispvm
+  [rvtest-work]$ qrexec-client-vm @dispvm:rvtest-dvm test.Where+dvmnamed
+    ran-in=disp2413 source-seen=rvtest-work
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+dvmnamed: rvtest-work -> @dispvm:rvtest-dvm: allowed to @dispvm:rvtest-dvm
+  relay qube executed:
+    (no transport call)
+
+== RemoteVM calls that already worked
+### R9-remotevm-direct
+  [rvtest-work]$ qrexec-client-vm rvtest-vault-remote test.Where+direct
+    ran-in=rvtest-vault source-seen=rvtest-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+direct: rvtest-work -> rvtest-vault-remote: allowed to rvtest-vault-remote
+    qrexec: test.Where+direct: rvtest-work-remote -> rvtest-vault: allowed to rvtest-vault
+  relay qube executed:
+    executed: user:QUBESRPC test.Relay+rvtest-vault-remote+test.Where+direct rvtest-work
+
+### R10-remote-to-local
+  [rvtest-relay]$ qrexec-client-vm --source-qube=rvtest-work-remote rvtest-vault test.Where+b1
+    ran-in=rvtest-vault source-seen=rvtest-work-remote
+    exit code 0
+  dom0 policy daemon:
+    qrexec: test.Where+b1: rvtest-work-remote -> rvtest-vault: allowed to rvtest-vault
+  relay qube executed:
+    (no transport call)
+
+### R11-filecopy-to-remotevm
+  [rvtest-work]$ qvm-copy-to-vm rvtest-drop-remote /home/user/note.txt
+    In order to avoid typing target qube name twice, use qvm-copy/qvm-move instead of qvm-copy-to-vm/qvm-move-to-vm.
+    sent 0/1 KB
+    sent 1/1 KB
+    exit code 0
+  dom0 policy daemon:
+    qrexec: qubes.Filecopy+: rvtest-work -> rvtest-drop-remote: allowed to rvtest-drop-remote
+    qrexec: qubes.Filecopy+: rvtest-work-remote -> rvtest-drop: allowed to rvtest-drop
+  relay qube executed:
+    executed: user:QUBESRPC test.Relay+rvtest-drop-remote+qubes.Filecopy+ rvtest-work
+
+  where the file landed:
+    [rvtest-vault]$ find /home/user/QubesIncoming -type f
+    [rvtest-drop]$ find /home/user/QubesIncoming -type f
+      /home/user/QubesIncoming/rvtest-work-remote/note.txt
+

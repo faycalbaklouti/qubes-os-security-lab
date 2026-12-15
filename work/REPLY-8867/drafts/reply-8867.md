@@ -1,0 +1,5 @@
+Yes: QubesOS/qubes-core-admin#PR_NUMBER adds two integration tests that back up dom0 and restore its home, one with a root-owned file and one with an immutable file. Both check that the original is left alone and the restored copy belongs to the user. Without the chown both pass. With it, the root-owned test fails because the backup changes the file's owner, and the immutable one because the backup never starts. The root-owned test also fails if restore stops fixing ownership, so it covers restoration too.
+
+The chown came in for #492 (2012), when `qvm-backup` ran as the dom0 user and its tar couldn't read root-owned files. qubesd now runs that tar as root and restore chowns `home-restore-*` itself, so the PR drops the chown instead of saving and restoring the immutable flags. That follows emanruse's point, since on 4.3.53 even a failed backup, or just opening the summary page, already changes the owner of root-owned files. It also answers rustybird's question: nothing needs to rewrite ownership, not even `tar --owner`, because restore sets it.
+
+Written with AI assistance.

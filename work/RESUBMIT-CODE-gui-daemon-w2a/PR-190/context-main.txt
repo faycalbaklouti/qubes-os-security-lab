@@ -1,0 +1,340 @@
+### main 4d8c2519: gui-common/double-buffer.c
+/*
+ * The Qubes OS Project, http://www.qubes-os.org
+ *
+ * Copyright (C) 2010  Rafal Wojtczuk  <rafal@invisiblethingslab.com>
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ */
+
+#include <malloc.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+
+#include <double-buffer.h>
+
+static char *buffer;
+static int buffer_size;
+static int data_offset;
+static int data_count;
+#define BUFFER_SIZE_MIN 8192
+#define BUFFER_SIZE_MAX 10000000
+void double_buffer_init(void)
+{
+    buffer = malloc(BUFFER_SIZE_MIN);
+    if (!buffer) {
+        fprintf(stderr, "malloc");
+        exit(1);
+    }
+    buffer_size = BUFFER_SIZE_MIN;
+}
+// We assume that the only common case when we need to enlarge the buffer
+// is when we send a single large blob (after Ctrl-Shift-V).
+// Thus, we optimize for double_buffer_substract(), as it can be called
+// many times; malloc(newsize) in double_buffer_append() should be rare
+// in normal circumstances.
+
+void double_buffer_append(char *buf, int size)
+{
+    int __attribute__((unused)) ignore;
+
+    if ((unsigned)size > BUFFER_SIZE_MAX) {
+        fprintf(stderr, "double_buffer_append: req_size=%d\n", size);
+        ignore = system
+            ("/usr/bin/xmessage -button OK:2 'Suspiciously large buffer, terminating...'");
+        exit(1);
+    }
+    if (size + data_offset + data_count > buffer_size) {
+        int newsize = data_count + size + BUFFER_SIZE_MIN;
+        char *newbuf;
+        if (newsize > BUFFER_SIZE_MAX) {
+            fprintf(stderr,
+                "double_buffer_append: offset=%d, data_count=%d, req_size=%d\n",
+                data_offset, data_count, size);
+            ignore = system
+                ("/usr/bin/xmessage -button OK:2 'Out of buffer space (AppVM refuses to read data?), terminating...'");
+            exit(1);
+        }
+        newbuf = malloc(newsize);
+        if (!newbuf) {
+            fprintf(stderr, "malloc");
+            exit(1);
+        }
+        memcpy(newbuf, buffer + data_offset, data_count);
+        free(buffer);
+        buffer = newbuf;
+        buffer_size = newsize;
+        data_offset = 0;
+    }
+    memcpy(buffer + data_offset + data_count, buf, size);
+    data_count += size;
+}
+
+int double_buffer_datacount(void)
+{
+    return data_count;
+}
+
+char *double_buffer_data(void)
+{
+    return buffer + data_offset;
+}
+
+void double_buffer_substract(int count)
+{
+    if (count > data_count) {
+        fprintf(stderr,
+            "double_buffer_substract, count=%d, data_count=%d\n",
+            count, data_count);
+        exit(1);
+    }
+    data_count -= count;
+    data_offset += count;
+    if (data_count == 0) {
+        if (buffer_size > BUFFER_SIZE_MIN) {
+            free(buffer);
+            buffer = malloc(BUFFER_SIZE_MIN);
+            if (!buffer) {
+                fprintf(stderr, "malloc");
+                exit(1);
+            }
+
+        }
+        data_offset = 0;
+        buffer_size = BUFFER_SIZE_MIN;
+    }
+}
+
+### main: gui-common/txrx-vchan.c lines 56-92 (write_data)
+static int write_data_exact(libvchan_t *vchan, char *buf, int size)
+{
+    int written = 0;
+    int ret;
+
+    while (written < size) {
+        ret = libvchan_write(vchan, buf + written, size - written);
+        if (ret <= 0)
+            handle_vchan_error(vchan, "write data");
+        written += ret;
+    }
+//      fprintf(stderr, "sent %d bytes\n", size);
+    return size;
+}
+
+int write_data(libvchan_t *vchan, char *buf, int size)
+{
+    int count;
+    if (!double_buffered)
+        return write_data_exact(vchan, buf, size); // this may block
+    double_buffer_append(buf, size);
+    count = libvchan_buffer_space(vchan);
+    if (count > double_buffer_datacount())
+        count = double_buffer_datacount();
+        // below, we write only as much data as possible without
+        // blocking; remainder of data stays in the double buffer
+    write_data_exact(vchan, double_buffer_data(), count);
+    double_buffer_substract(count);
+    return size;
+}
+
+int real_write_message(libvchan_t *vchan, char *hdr, int size, char *data, int datasize)
+{
+    write_data(vchan, hdr, size);
+    write_data(vchan, data, datasize);
+    return 0;
+}
+
+### main: gui-daemon/xside.c image paste path (lines 1131-1160, 1877-1895)
+static void get_qubes_clipboard_image(Ghandles *g, char **data, int *len,
+        unsigned int width, unsigned int height, uint32_t ev_time)
+{
+    FILE *file;
+    size_t expected = (size_t)width * height * 4;
+    struct clipboard_metadata metadata = {0};
+
+    *data = NULL;
+    *len = 0;
+    strcpy(metadata.vmname, g->vmname);
+    metadata.paste_action = true;
+    metadata.data_type = CLIPBOARD_DATA_IMAGE;
+    metadata.image_width = width;
+    metadata.image_height = height;
+    metadata.xevent_timestamp = ev_time;
+    metadata.buffer_size = g->clipboard_image_buffer_size;
+    metadata.protocol_version_vmside = g->protocol_version;
+    metadata.protocol_version_xside = PROTOCOL_VERSION(
+        PROTOCOL_VERSION_MAJOR, PROTOCOL_VERSION_MINOR);
+    metadata.successful = false;
+
+    if (expected == 0 || expected > MAX_CLIPBOARD_IMAGE_BUFFER_SIZE) {
+        clear_clipboard(&metadata);
+        return;
+    }
+    file = fopen(QUBES_CLIPBOARD_IMAGE_FILENAME, "r");
+    if (!file) {
+        clear_clipboard(&metadata);
+        return;
+    }
+                struct msg_clipboard_image img = {
+                    .width = image_width,
+                    .height = image_height,
+                };
+                get_qubes_clipboard_image(g, &data, &len, image_width, image_height, ev->time);
+                if (len > 0) {
+                    hdr.type = MSG_CLIPBOARD_DATA_IMAGE;
+                    hdr.window = remote_winid;
+                    hdr.untrusted_len = len + sizeof(img);
+                    if (g->log_level > 0)
+                        fprintf(stderr, "secure paste: image %ux%u\n",
+                            image_width, image_height);
+                    real_write_message(g->vchan, (char *) &hdr, sizeof(hdr),
+                            (char *) &img, sizeof(img));
+                    write_data(g->vchan, data, len);
+                    free(data);
+                }
+            }
+        } else if (g->qrexec_clipboard) {
+
+### qubes-gui-common include/qubes-gui-protocol.h clipboard limits (main f8237f6)
+#define MAX_CLIPBOARD_SIZE 65000              // protocol 1.7 or older
+
+/*  protocol 1.8 notes:
+ *  vmside could send up to 256KB of clipboard data. If vmside clipboard is over
+ *  this limit, vmside will send one byte over it to trigger rejection on xside.
+ *  xside actual maximum (from 256 to 256000 bytes) is configurable per GUIVM
+ *  and/or per VM. One byte over VM limit is a sign for a visual notification.
+ *  Anything over 256001 is a sign of malformed packet & misbehaving VM. */
+#define MAX_CLIPBOARD_BUFFER_SIZE 256000
+#define MIN_CLIPBOARD_BUFFER_SIZE 256         // nice for KeePassXC qubes which will send usernames & passwords.
+#define DEFAULT_CLIPBOARD_BUFFER_SIZE 64000   // 1000 bytes less than protocol v 1.7 value. so it behaves nicely with older vmside agent
+
+/* protocol 1.9: clipboard images are raw RGBA, limited separately from text.
+ * Buffer sizes are width * height * 4, one byte per RGBA channel. The
+ * maximum is a 4096x4096 image, the default 32 MiB covers a 4k screenshot.
+ * A qube that needs more gets it from the gui-max-clipboard-image-size
+ * feature. */
+#define MAX_CLIPBOARD_IMAGE_WIDTH 4096
+#define MAX_CLIPBOARD_IMAGE_HEIGHT 4096
+#define MAX_CLIPBOARD_IMAGE_BUFFER_SIZE (MAX_CLIPBOARD_IMAGE_WIDTH * MAX_CLIPBOARD_IMAGE_HEIGHT * 4)
+#define MIN_CLIPBOARD_IMAGE_BUFFER_SIZE 0
+#define DEFAULT_CLIPBOARD_IMAGE_BUFFER_SIZE 33554432   // 32 MiB
+
+
+### Marek's 2012 commit for this limit
+commit 8126daef46fd2c8b95ab817e7cc6fdd8e3336175
+Author: Marek Marczykowski <marmarek@invisiblethingslab.com>
+Date:   Sun Jul 29 18:41:28 2012 +0200
+
+    dom0: Increase limit of send buffer
+    
+    Especially useful for pasting logs from qubes-manager.
+
+diff --git a/gui-common/double_buffer.c b/gui-common/double_buffer.c
+index 3b4f927..2e1e30a 100644
+--- a/gui-common/double_buffer.c
++++ b/gui-common/double_buffer.c
+@@ -29,7 +29,7 @@ static int buffer_size;
+ static int data_offset;
+ static int data_count;
+ #define BUFFER_SIZE_MIN 8192
+-#define BUFFER_SIZE_MAX 1000000
++#define BUFFER_SIZE_MAX 10000000
+ void double_buffer_init()
+ {
+ 	buffer = malloc(BUFFER_SIZE_MIN);
+
+### current PR head diff (f1487285)
+diff --git a/gui-common/double-buffer.c b/gui-common/double-buffer.c
+index c635096b..17867da3 100644
+--- a/gui-common/double-buffer.c
++++ b/gui-common/double-buffer.c
+@@ -24,6 +24,7 @@
+ #include <stdlib.h>
+ #include <stdio.h>
+ 
++#include <qubes-gui-protocol.h>
+ #include <double-buffer.h>
+ 
+ static char *buffer;
+@@ -31,7 +32,7 @@ static int buffer_size;
+ static int data_offset;
+ static int data_count;
+ #define BUFFER_SIZE_MIN 8192
+-#define BUFFER_SIZE_MAX 10000000
++#define BUFFER_SIZE_MAX (MAX_CLIPBOARD_IMAGE_BUFFER_SIZE + 65536)
+ void double_buffer_init(void)
+ {
+     buffer = malloc(BUFFER_SIZE_MIN);
+@@ -57,27 +58,40 @@ void double_buffer_append(char *buf, int size)
+             ("/usr/bin/xmessage -button OK:2 'Suspiciously large buffer, terminating...'");
+         exit(1);
+     }
++    if (size == 0)
++        return;
+     if (size + data_offset + data_count > buffer_size) {
+         int newsize = data_count + size + BUFFER_SIZE_MIN;
+-        char *newbuf;
+-        if (newsize > BUFFER_SIZE_MAX) {
+-            fprintf(stderr,
+-                "double_buffer_append: offset=%d, data_count=%d, req_size=%d\n",
+-                data_offset, data_count, size);
+-            ignore = system
+-                ("/usr/bin/xmessage -button OK:2 'Out of buffer space (AppVM refuses to read data?), terminating...'");
+-            exit(1);
+-        }
+-        newbuf = malloc(newsize);
+-        if (!newbuf) {
+-            fprintf(stderr, "malloc");
+-            exit(1);
++
++        if (newsize <= buffer_size) {
++            memmove(buffer, buffer + data_offset, data_count);
++            data_offset = 0;
++        } else {
++            char *newbuf;
++
++            if (newsize > BUFFER_SIZE_MAX) {
++                fprintf(stderr,
++                    "double_buffer_append: offset=%d, data_count=%d, req_size=%d\n",
++                    data_offset, data_count, size);
++                ignore = system
++                    ("/usr/bin/xmessage -button OK:2 'Out of buffer space (AppVM refuses to read data?), terminating...'");
++                exit(1);
++            }
++            if (newsize < buffer_size * 2)
++                newsize = buffer_size * 2 <= BUFFER_SIZE_MAX ?
++                    buffer_size * 2 : BUFFER_SIZE_MAX;
++            newbuf = malloc(newsize);
++            if (!newbuf) {
++                fprintf(stderr, "malloc");
++                exit(1);
++            }
++            if (data_count > 0)
++                memcpy(newbuf, buffer + data_offset, data_count);
++            free(buffer);
++            buffer = newbuf;
++            buffer_size = newsize;
++            data_offset = 0;
+         }
+-        memcpy(newbuf, buffer + data_offset, data_count);
+-        free(buffer);
+-        buffer = newbuf;
+-        buffer_size = newsize;
+-        data_offset = 0;
+     }
+     memcpy(buffer + data_offset + data_count, buf, size);
+     data_count += size;

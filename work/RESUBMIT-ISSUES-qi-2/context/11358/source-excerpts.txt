@@ -1,0 +1,35 @@
+qubes-core-admin v4.3.53 qubes-rpc-policy/85-admin-backup-restore.policy, lines 4-12:
+## Allow selected DisposableVM perform "paranoid backup restore"
+admin.vm.Create.AppVM                      *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+admin.vm.Create.StandaloneVM               *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+admin.vm.Create.TemplateVM                 *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+admin.vm.List                              *   @tag:backup-restore-mgmt dom0                 allow target=dom0
+## Allow checking some basic info about all the VMs, to propose conflicts resolution
+admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+
+qubes-core-admin-client v4.3.36 qubesadmin/backup/restore.py, lines 2150-2164:
+            for tag in vm.tags:
+                if tag.startswith("created-by-"):
+                    continue
+                if tag.startswith("guivm-"):
+                    continue
+                if tag.startswith("audiovm-"):
+                    continue
+                if tag.startswith("relayvm-"):
+                    continue
+                try:
+                    new_vm.tags.add(tag)
+                except Exception as err:  # pylint: disable=broad-except
+                    if tag not in new_vm.tags:
+                        self.log.error('Error adding tag %s to %s: %s',
+                            tag, vm.name, err)
+
+qubes-core-admin-client v4.3.36 qubesadmin/backup/dispvm.py, lines 162-167 (called at the start of each paranoid restore):
+    def clear_old_tags(self) -> None:
+        """Remove tags from old restore operation"""
+        for domain in self.app.domains:
+            domain.tags.discard(self.restored_tag)
+            domain.tags.discard(self.dispvm_tag)
+            domain.tags.discard(self.storage_tag)

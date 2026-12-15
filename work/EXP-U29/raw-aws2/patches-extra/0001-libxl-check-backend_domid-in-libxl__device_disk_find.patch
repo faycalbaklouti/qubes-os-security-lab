@@ -1,0 +1,34 @@
+From 73a93b1d02a8cfb8b1980a0bb7660e4bb2cb4d4d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 02:55:22 +0000
+Subject: [RFC PATCH] libxl: check backend_domid in
+ libxl__device_disk_find_local_path
+
+libxl__device_disk_find_local_path() only checks disk->backend_domname != NULL
+to exclude driver-domain disks. If a caller sets disk->backend_domid to a
+driver domain with backend_domname == NULL (for example, a disk structure
+read from XenStore), libxl treats the disk as local and reads
+physical-device-path from the driver domain's writable backend directory.
+
+Also reject disk->backend_domid != LIBXL_TOOLSTACK_DOMID.
+---
+ tools/libs/light/libxl_disk.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/tools/libs/light/libxl_disk.c b/tools/libs/light/libxl_disk.c
+index 456b545..8c4803b 100644
+--- a/tools/libs/light/libxl_disk.c
++++ b/tools/libs/light/libxl_disk.c
+@@ -1665,7 +1665,8 @@ char *libxl__device_disk_find_local_path(libxl__gc *gc,
+     char *path = NULL;
+ 
+     /* No local paths for driver domains */
+-    if (disk->backend_domname != NULL) {
++    if (disk->backend_domname != NULL ||
++        disk->backend_domid != LIBXL_TOOLSTACK_DOMID) {
+         LOG(DEBUG, "Non-local backend, can't access locally.\n");
+         goto out;
+     }
+-- 
+2.43.0
+

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stand-in for systemd-run in a container without systemd. It keeps the command, named by the time its
+# --on-active timer would fire, so the test runs it after the RPM transaction, in the order the timers fire.
+due=$(date +%s)
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --on-active=*)
+            v=${1#--on-active=}
+            case "$v" in
+                *min) due=$((due + ${v%min} * 60)) ;;
+                *s) due=$((due + ${v%s})) ;;
+                *) due=$((due + v)) ;;
+            esac
+            shift ;;
+        --*) shift ;;
+        *) break ;;
+    esac
+done
+mkdir -p /run/deferred
+f=$(mktemp "/run/deferred/$due-XXXX")
+printf '%q ' "$@" > "$f"
+echo "systemd-run stand-in: deferred $(basename "$f")"

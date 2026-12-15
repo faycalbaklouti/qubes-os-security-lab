@@ -1,0 +1,35 @@
+{
+ "__typename": "Issue",
+ "number": 83,
+ "title": "Msg_chan, RExec, DB, Flow.read_line, and GUI.decode_CLIPBOARD_DATA framing and bounds bugs [bug:low]",
+ "body": "Seven framing and parsing defects in `mirage-qubes` (`9196ab92`):\n\n1. Negative `int32` lengths crash `Msg_chan` (`String.sub 0 (-1)`).\n2. Unbounded positive qrexec frame lengths allow up to 2 GiB allocations (v2 caps at `65536 + 1024` to cover `DEFAULT:` rewrites).\n3. Uncaught exceptions in `RExec.start_connection`/`exec` (`Lwt.async`) on malformed peer `MSG_HELLO`.\n4. `Client_flow` reads 0-byte `DATA_EXIT_CODE` out of bounds.\n5. `Flow.read_line` loops forever on `'\n'` (and v2 preserves chunk-split 60 KB lines).\n6. `DB.recv` crashes on 64-byte non-NUL paths.\n7. `GUI.decode_CLIPBOARD_DATA` reads an 8-byte header (`+ 8`) that `dom0`'s `gui-daemon` does not send (raw clipboard bytes), dropping pastes.\n\nTested in OCaml 4.14 shim harness (not built with full Mirage opam toolchain):\n- [46-mirage-qubes-frame-bounds-and-clipboard-v2.diff](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f3f90a5/patches/verified/ecosystem-xenstored-20261211/46-mirage-qubes-frame-bounds-and-clipboard-v2.diff)\n\nFull output of the tests mentioned above (verbatim; only lab host names removed):\n\n<details><summary>OCaml shim harness: main, v1 and v2</summary>\n\nOCaml 4.14 shim harness around the real modules; not built with the Mirage toolchain or booted. mq_test_v2 is the linked patch. Its T7 failure is expected: T7 encodes the old 8-byte clipboard header that item 7 removes, and T8 checks the real dom0 wire format instead.\n\n```text\n### mirage-qubes mq_test_pre: sub-a4 tests\n[FAIL] T1_negative_qrexec_len: crashed with Invalid_argument: String.sub / Bytes.sub\n[FAIL] T2_oversized_qrexec_len: accepted 2GiB frame size 2147483647 (> 65536)\n[FAIL] T3_malformed_peer_hello_no_unikernel_crash: async_crashes=1 client_notified=false (Invalid_argument(\"index out of bounds\"))\n[FAIL] T4_short_exit_code: crashed with Invalid_argument(\"index out of bounds\")\n[FAIL] T5_flow_read_line_advances_newline: got [\"first\"; \"\"] instead of [\"first\"; \"second\"]\n[FAIL] T6_qubesdb_64byte_path_no_Not_found: not_found_crash=true val=None\n[FAIL] T7_gui_clipboard_data_bounds: crashed with: Invalid_argument(\"String.sub / Bytes.sub\")\n\nRESULT: 7/7 TESTS FAILED\n### mirage-qubes mq_test_pre: v8 tests\n[FAIL] T8_real_dom0_clipboard_wire_format: Failure(\"Lwt thread blocked forever\")\n[PASS] T9_read_line_60k_line_newline_in_next_chunk\n[PASS] T10_qrexec_control_frame_65540_accepted\n[FAIL] T11_qrexec_2GiB_rejected: 2147483647\n\nRESULT: 2 failed\n### mirage-qubes mq_test_v1: sub-a4 tests\n[PASS] T1_negative_qrexec_len\n[PASS] T2_oversized_qrexec_len\n[PASS] T3_malformed_peer_hello_no_unikernel_crash\n[PASS] T4_short_exit_code\n[PASS] T5_flow_read_line_advances_newline\n[PASS] T6_qubesdb_64byte_path_no_Not_found\n[PASS] T7_gui_clipboard_data_bounds\n\nRESULT: ALL 7/7 TESTS PASSED\n### mirage-qubes mq_test_v1: v8 tests\n[FAIL] T8_real_dom0_clipboard_wire_format: real paste dropped as UNIT ()\n[FAIL] T9_read_line_60k_line_newline_in_next_chunk: rejected: Failure(\"qrexec: line exceeds max_data_chunk\")\n[FAIL] T10_qrexec_control_frame_65540_accepted: Failure(\"Invalid qrexec message length 65540\")\n[PASS] T11_qrexec_2GiB_rejected\n\nRESULT: 3 failed\n### mirage-qubes mq_test_v2: sub-a4 tests\n[PASS] T1_negative_qrexec_len\n[PASS] T2_oversized_qrexec_len\n[PASS] T3_malformed_peer_hello_no_unikernel_crash\n[PASS] T4_short_exit_code\n[PASS] T5_flow_read_line_advances_newline\n[PASS] T6_qubesdb_64byte_path_no_Not_found\n[FAIL] T7_gui_clipboard_data_bounds: unexpected GUI clipboard state\n\nRESULT: 1/7 TESTS FAILED\n### mirage-qubes mq_test_v2: v8 tests\n[PASS] T8_real_dom0_clipboard_wire_format\n[PASS] T9_read_line_60k_line_newline_in_next_chunk\n[PASS] T10_qrexec_control_frame_65540_accepted\n[PASS] T11_qrexec_2GiB_rejected\n\nRESULT: 0 failed\n```\n\n(Excerpt: lines from `### ssh-agent sa_pre` on are omitted here; they are in the full file.)\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/mirage-ocaml-harness__mirage-qubes-83__qubes-mirage-ssh-agent-19/v8-test-output.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:33:03Z",
+ "updatedAt": "2026-12-12T13:52:19Z",
+ "url": "https://github.com/mirage/mirage-qubes/issues/83",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/mirage/mirage-qubes/pull/84",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/mirage/mirage-qubes/issues/85",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

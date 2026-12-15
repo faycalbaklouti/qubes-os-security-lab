@@ -1,0 +1,98 @@
+From 81774bc788505c8347a6a9b626f45010e80535fe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:52:36 +0000
+Subject: [PATCH] Always create a new management DispVM
+
+salt_call() named the management DispVM disp-mgmt-<target>, cut to 31
+characters, and used an existing qube with that name as it was. It
+didn't check the qube's class, template or netvm, it added the qrexec
+rules that allow qubes.Filecopy, qubes.VMShell and qubes.VMRootShell
+from that qube to the target as root, and it sent the target's
+rendered pillar to it. Such a qube can come from a backup restored
+with qvm-backup-restore --paranoid-mode, which is meant for backups
+that are not trusted. The next qubesctl run for the target then runs
+the restored qube's code as root in the target.
+
+The cut also gives the same name to two targets whose names start
+with the same 21 characters. When qubesctl handles both at once, the
+second worker can use the first worker's DispVM, which then gets the
+rules and the pillar of both targets, or fail because the name is
+taken, depending on timing.
+
+Create a new DispVM on every call, named disp-mgmt- plus the first 12
+characters of the target name and 8 random hex digits. If that name
+is taken anyway, qubesd refuses to create the qube and the call fails
+without using it. Configure the DispVM inside the try block and
+remove it during cleanup if it was never started, so that a failure
+before the start doesn't leave it behind.
+
+The cleanup now also ignores QubesVMNotFoundError from kill(). When
+the DispVM fails to start, qubesd has already removed it (core-admin
+4a97c1bf), so kill() failed with "No such domain" and that error
+replaced the real one, for example "Not enough memory to start
+domain".
+
+Fixes QubesOS/qubes-issues#11412
+QubesOS/qubes-issues#10243
+---
+ qubessalt/__init__.py | 28 ++++++++++++++++------------
+ 1 file changed, 16 insertions(+), 12 deletions(-)
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..99e3277 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -23,6 +23,7 @@
+ import logging
+ import multiprocessing
+ import os
++import secrets
+ import shlex
+ import signal
+ import tempfile
+@@ -143,22 +144,19 @@ def salt_call(self, command='state.highstate', return_output=False):
+         appvmtpl = self.mgmt_template
+ 
+         name = 'disp-mgmt-{}'.format(self.vm.name)
+-        # name is limited to 31 chars
+-        if len(name) > 31:
+-            name = name[:31]
++        # always create a new DispVM, with a random suffix to make the name
++        # unique; name is limited to 31 chars
++        name = '{}-{}'.format(name[:22].rstrip('-'), secrets.token_hex(4))
++        dispvm = self.app.add_new_vm('DispVM',
++            template=appvmtpl,
++            label=appvmtpl.label,
++            name=name)
++        return_data = "NO RESULT"
+         try:
+-            dispvm = self.app.domains[name]
+-        except KeyError:
+-            dispvm = self.app.add_new_vm('DispVM',
+-                template=appvmtpl,
+-                label=appvmtpl.label,
+-                name=name)
+             dispvm.features['internal'] = True
+             dispvm.features['gui'] = False
+             dispvm.netvm = None
+             dispvm.auto_cleanup = True
+-        return_data = "NO RESULT"
+-        try:
+             qrexec_policy(dispvm.name, self.vm.name, True)
+             initially_running = self.vm.is_running()
+             if not dispvm.is_running():
+@@ -242,7 +240,13 @@ def salt_call(self, command='state.highstate', return_output=False):
+                 qrexec_policy(dispvm.name, self.vm.name, False)
+                 try:
+                     dispvm.kill()
+-                except (qubesadmin.exc.QubesVMNotStartedError,
++                except qubesadmin.exc.QubesVMNotStartedError:
++                    # never started, so auto_cleanup won't remove it
++                    try:
++                        del self.app.domains[dispvm.name]
++                    except qubesadmin.exc.QubesVMNotFoundError:
++                        pass
++                except (qubesadmin.exc.QubesVMNotFoundError,
+                         qubesadmin.exc.QubesDaemonNoResponseError):
+                     pass
+             finally:

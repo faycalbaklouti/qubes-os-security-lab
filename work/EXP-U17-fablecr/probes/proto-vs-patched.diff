@@ -1,0 +1,44 @@
+--- patched/qrexec/policy/parser.py	2026-12-13 02:02:50.000000000 +0000
++++ proto/qrexec/policy/parser.py	2026-12-13 03:32:07.072326404 +0000
+@@ -2148,6 +2148,8 @@
+         ] = None,
+     ) -> None:
+         self.overrides = overrides
++        #: >0 while loading an override or anything included from one
++        self._override_depth = 0
+         super().__init__(policy_path=policy_path)
+ 
+     def load_policy_dirs(self, paths: Iterable[pathlib.PurePath]) -> None:
+@@ -2173,7 +2175,7 @@
+         filepath,
+         lineno,
+     ) -> None:
+-        if filepath not in self.overrides:
++        if not self._override_depth:
+             return
+         assert self.policy_path is not None
+         base_path = pathlib.Path(self.policy_path).resolve()
+@@ -2217,6 +2219,23 @@
+             included_path, filepath=filepath, lineno=lineno
+         )
+ 
++    def _load(self, loader, *args):
++        filepath = args[-1]
++        nested = bool(self._override_depth) or filepath in self.overrides
++        self._override_depth += nested
++        try:
++            return loader(*args)
++        finally:
++            self._override_depth -= nested
++
++    def load_policy_file(self, file, filepath):
++        return self._load(super().load_policy_file, file, filepath)
++
++    def load_policy_file_service(self, service, argument, file, filepath):
++        return self._load(
++            super().load_policy_file_service, service, argument, file, filepath
++        )
++
+     def handle_rule(self, rule, *, filepath, lineno):
+         pass
+ 

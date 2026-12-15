@@ -1,0 +1,72 @@
+[
+  {
+    "id": "EXP-U1-01",
+    "verdict": "CONFIRMED_E2E",
+    "recommended_tag": "[sec:mid]",
+    "qsb_candidate": false,
+    "title": "Fresh Qubes 4.3 installs import Devel Host Packages and Community Templates signing keys into dom0 rpmdb via 50-qubes.ks wildcard",
+    "affected_repos": [
+      "QubesOS/qubes-anaconda (50-qubes.ks)",
+      "QubesOS/qubes-qubes-release (qubes-release.spec.in)"
+    ],
+    "verified_on": {
+      "host": "aws4-lab-dom0 (Qubes OS 4.3.2, KSM=0)",
+      "boot_id": "67a87fa9-1d40-4abe-a6a0-7488be1aa60a",
+      "packages": [
+        "qubes-release-4.3-6.fc41.noarch",
+        "anaconda-core-41.35-3.fc41.x86_64",
+        "qubes-core-dom0-linux-4.3.26-1.fc41.x86_64",
+        "qubes-core-admin-client-4.3.36-1.fc41.noarch",
+        "qubes-rpm-oxide-0.2.9-1.fc41.x86_64",
+        "rpm-4.20.1-1.fc41.x86_64",
+        "dnf5-5.2.17.0-1.fc41.x86_64"
+      ]
+    },
+    "adversarial_findings": [
+      "Direct regression of closed QubesOS/qubes-issues#8632 (labeled P: major, cryptography, security; fixed by marmarek in QubesOS/qubes-qubes-release#22). PR #22 restricted qubes-release.spec.in import_keys to Fedora 41, Qubes 4.3 primary, and Qubes 4.3 unstable, but missed qubes-anaconda 50-qubes.ks ('rpm --import /etc/pki/rpm-gpg/*'). When commit eb9fde6e97 ('Add devel release key', July 2026, for #10973) added RPM-GPG-KEY-qubes-devel-primary to qubes-release, 50-qubes.ks began importing gpg-pubkey-1cbe626c-6942a63f ('Qubes OS Devel Host Packages Signing Key') and gpg-pubkey-b8d0b898-663c8aa7 ('Qubes OS Release 4.3 Community Templates Signing Key') into every fresh stable R4.3.2 dom0 rpmdb.",
+      "Our Dec 12 comment on QubesOS/qubes-issues#11391 listed all 5 keys as if intentional; in fact, qubes-repo-devel (from qubes-dom0-meta-packages) is an explicit opt-in package ('not official releases, no any guarantee, no security support. Use at your own risk') that is NOT installed on R4.3.2 dom0, and qvm-template never uses dom0's rpmdb or /etc/pki/rpm-gpg/ (it imports /etc/qubes/repo-templates/keys/* into a temporary --dbpath).",
+      "Caught two bugs in EXP-U1's untested patch (PROPOSED-untested.diff): (1) qubes-release.spec.in runs a single multi-argument 'rpm -e $remove_keys', which exits 1 ('error: package gpg-pubkey-fdb19c98-56fd6333 is not installed') and removes ZERO keys whenever any older key in the list is absent (also breaking R4.2->R4.3 key cleanup upstream), and unconditional removal of 1cbe626c would break R4.3 systems where qubes-repo-devel was intentionally installed; (2) hardcoding 'RPM-GPG-KEY-qubes-[0-9]*-primary' in 50-qubes.ks breaks Rdevel weekly ISO installs where VERSION_ID=devel."
+    ],
+    "live_e2e_result": {
+      "pre_fix": "Real UpdateVM (sys-firewall) serving devel-signed qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm (1cbe626c) during real qubes-dom0-update --clean --downloadonly -y succeeded (exit 0), populated /var/lib/qubes/updates/rpm and repodata, and passed dom0 dnf5 upgrade --setopt=tsflags=test GPG + transaction verification.",
+      "post_fix": "Installed built patched qubes-release-4.3-6.1.fc41.noarch.rpm (ships only host keys for %{dist_version}, per-key removal loop skipping 1cbe626c only if qubes-repo-devel is installed) and verified ${VERSION_ID}-based 50-qubes.ks. dom0 rpmdb retained only e99d6ad1, 7f3fada4, 9baef944; qubes-dom0-update against the devel-signed RPM exited 1 ('Error canonicalizing .../qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm').",
+      "regression": "Official R4.3-signed qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm succeeded (exit 0); qvm-template repolist --all and isolated temp-db import of /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community (b8d0b898) succeeded."
+    },
+    "verified_patches": [
+      "patches/qubes-anaconda-50-qubes-ks.patch",
+      "patches/qubes-release.patch"
+    ],
+    "raw_log": "logs/live-e2e.log"
+  },
+  {
+    "id": "EXP-U1-02",
+    "verdict": "CONFIRMED_E2E",
+    "recommended_tag": "[bug:low]",
+    "qsb_candidate": false,
+    "title": "Unsolicited concurrent qubes.ReceiveUpdates calls from UpdateVM bypass qfile-dom0-unpacker's per-transfer disk cap and race on /var/lib/qubes/updates/rpm",
+    "affected_repos": [
+      "QubesOS/qubes-core-admin-linux (dom0-updates/qubes-receive-updates)"
+    ],
+    "verified_on": {
+      "host": "aws4-lab-dom0 (Qubes OS 4.3.2, KSM=0)",
+      "boot_id": "67a87fa9-1d40-4abe-a6a0-7488be1aa60a",
+      "packages": [
+        "qubes-core-dom0-linux-4.3.26-1.fc41.x86_64"
+      ]
+    },
+    "adversarial_findings": [
+      "Confirmed unsolicited reachability on live R4.3.2 dom0: /etc/qubes/policy.d/90-default-linux.policy line 2 has 'qubes.ReceiveUpdates * @anyvm dom0 allow', and /etc/qubes-rpc/qubes.ReceiveUpdates checks only 'source == updatevm.name' without checking whether qubes-dom0-update is running or taking a lock. Non-UpdateVMs (e.g. sys-net) exit 1 ('Domain sys-net not allowed to send dom0 updates'), while the default UpdateVM (sys-firewall) can invoke qubes.ReceiveUpdates concurrently at any time without user interaction.",
+      "Adversarial impact check (why low / [bug:low], non-QSB): qrexec runs qubes.ReceiveUpdates as default dom0 user 'user' (uid 1000), not root. On default ext4 LVM-thin dom0 '/', ext4 reserves 5% (1.0 GiB on 20 GiB root) for uid 0, so concurrent calls exhaust 100% of non-root f_bavail (Avail=0, breaking non-root dom0 services/GUI/var-tmp writes) while uid 0 keeps its 5% reserve; on Btrfs/XFS dom0 schemes without uid-0 reserve, total free space reaches 0. Space is reclaimed when connections close, and sequential calls cannot accumulate because each call wipes updates_rpm_dir first. Concurrent calls also race on updates_rpm_dir causing unhandled FileExistsError / FileNotFoundError tracebacks in dom0updates_fatal.",
+      "Caught a lockfile permission regression in EXP-U1's patch: opening '/run/qubes/qubes-receive-updates.lock' with open(..., 'w') BEFORE 'os.umask(0o002)' creates a 0644 root:qubes file if ever run once as root, causing PermissionError for all subsequent normal user-uid qrexec calls and breaking dom0 updates until reboot. Fixed by setting os.umask(0o002) first and using os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o664)."
+    ],
+    "live_e2e_result": {
+      "pre_fix": "On a 64 MiB /var/tmp mount (real qfile-dom0-unpacker statvfs 90% cap = 57.6 MiB), a single unsolicited 60 MiB call from sys-firewall failed with exit status 122 (64M free), whereas 4 concurrent unsolicited 16 MiB calls from sys-firewall all ran qfile-dom0-unpacker simultaneously, filled /var/tmp to 64M/64M (Avail 0, 100%), caused dom0 writes to fail with 'No space left on device' (exit 1), and threw unhandled FileNotFoundError in dom0updates_fatal.",
+      "post_fix": "Installed built patched qubes-core-dom0-linux-4.3.26-1.1.fc41.x86_64.rpm. Verified root invocation creates -rw-rw-r-- (0664) root:qubes lockfile; 4 concurrent unsolicited 16 MiB calls from sys-firewall resulted in 1 active unpacker (16M used, 48M free) and 3 immediate rejections ('Another update transfer is in progress'), with dom0 writes succeeding (exit 0).",
+      "regression": "Normal qubes-dom0-update --clean --downloadonly -y transfer of official R4.3-signed qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm succeeded (exit 0)."
+    },
+    "verified_patches": [
+      "patches/qubes-core-admin-linux-receive-updates-lock.patch"
+    ],
+    "raw_log": "logs/live-e2e.log"
+  }
+]

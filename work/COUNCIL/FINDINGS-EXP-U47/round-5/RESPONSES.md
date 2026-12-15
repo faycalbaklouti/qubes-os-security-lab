@@ -1,0 +1,5 @@
+# FINDINGS-EXP-U47, round 5 responses (arbiter round, no review returned)
+
+Round 5 was the arbiter round after round four. It returned no critique: `RESULT: incomplete (0 valid critiques)`. The critics' own session logs (`/root/.omo/agent/sessions/--srv-lanes-council-FINDINGS-EXP-U47-round-5-work-*`) show why: from 14:27 to 14:30 UTC every API call of openai/gpt-6.3-astra, ai-gateway/gemini/gemini-4-neon and ai-gateway/gemini/gemini-4-carbon ended in "502 gateway upstream error: TypeError: ECONNRESET: The socket connection was closed unexpectedly", while this host ran 45 critic processes at a load average near 50. No model produced a message, so there is no point to answer and nothing in the pages changed.
+
+At 14:35 UTC a one-line request to openai/gpt-6.3-astra and to ai-gateway/gemini/gemini-4-neon, launched the way `council.py` launches critics, came back with "OK" from both. Round 6 re-runs the arbiter round on the same `prose.patch` (byte-identical to the round-5 input), with the same context files and the same question, plus one clause saying round 5 got no review.

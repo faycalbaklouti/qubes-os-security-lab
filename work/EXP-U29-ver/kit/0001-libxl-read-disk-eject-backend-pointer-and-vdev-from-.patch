@@ -1,0 +1,77 @@
+From c42a331b5d79c7e8c081a9cf17a68328df75f290 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 15:43:18 +0000
+Subject: [RFC PATCH 1/2] libxl: read disk eject backend pointer and vdev from
+ /libxl again
+
+libxl_evenable_disk_eject() is meant to read the backend pointer and
+configured vdev from the toolstack-owned /libxl/<domid>/device/vbd/<devid>
+directory, which the guest cannot modify (XSA-175 "Do not trust frontend
+for disk eject event" and XSA-178 "Do not trust backend for disk eject
+vdev").
+
+Commit 43a858403e9d ("libxl: use libxl__device_kind to get device XS
+entry") accidentally called libxl__domain_device_frontend_path() instead
+of libxl__domain_device_libxl_path() when computing libxl_path. As a
+result:
+
+- evg->be_ptr_path points at the guest-writable frontend directory's
+  backend node, letting a guest spoof disk->backend_domid and
+  disk->backend in LIBXL_EVENT_TYPE_DISK_EJECT events.
+- configured_vdev is read from the guest-writable frontend directory's
+  "dev" node, which normally does not exist, leaving evg->vdev == NULL
+  (or guest-controlled if the guest creates it before the watch is
+  enabled). When xl handles an eject event via libxl_cdrom_insert(),
+  strcmp(disk->vdev, disks[i].vdev) dereferences NULL and crashes the
+  dom0 xl monitor process with SIGSEGV.
+
+Restore libxl__domain_device_libxl_path() so both nodes are read from
+/libxl again.
+
+Fixes: 43a858403e9d ("libxl: use libxl__device_kind to get device XS entry")
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I cannot
+certify the DCO. If the change looks right, please take it over under
+your own name. This patch and analysis were prepared with AI assistance.
+
+Tested live on upstream xen.git staging fd1959f8f6f5 (Xen 4.23-unstable,
+nested KVM) with real xl create on an HVM guest with a CD-ROM (hdc:cdrom,
+qdisk) across three arms (baseline, patched, git revert):
+
+  baseline (fd1959f8f6f5):
+    guest overwrites device/vbd/5632/backend and writes "eject"
+    xl[1970]: segfault at 0 in libc.so.6 (dom0 xl monitor crashes)
+    eject event: backend_domid=99 backend=qdisk vdev=(null)
+
+  patched (+ 2 patches):
+    dom0 xl monitor stays alive, CD-ROM params cleanly emptied
+    eject event: backend_domid=0 backend=qdisk vdev=hdc
+    regressions pass: xl cd-insert, xl cd-eject, benign guest eject,
+    xl destroy monitor exit, empty CD-ROM xl create + cd-insert,
+    phy loopback CD-ROM xl create + cd-eject
+
+  reverted (git revert, bit-for-bit identical libxenlight.so.4.23.0):
+    xl[3400]: segfault at 0 in libc.so.6 (crash returns)
+
+Full logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6ff890d5daf6707671012aa1ee640dfee9d6c84e/proofs/xenproject__xen__libxl-disk-eject-libxl-path/README.md
+ tools/libs/light/libxl_disk.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/libs/light/libxl_disk.c b/tools/libs/light/libxl_disk.c
+index 456b545..d824904 100644
+--- a/tools/libs/light/libxl_disk.c
++++ b/tools/libs/light/libxl_disk.c
+@@ -104,8 +104,8 @@ int libxl_evenable_disk_eject(libxl_ctx *ctx, uint32_t guest_domid,
+                     LIBXL__DEVICE_KIND_VBD));
+     if (!path) { rc = ERROR_NOMEM; goto out; }
+ 
+-    const char *libxl_path = libxl__domain_device_frontend_path(gc, domid, devid,
+-                                                                LIBXL__DEVICE_KIND_VBD);
++    const char *libxl_path = libxl__domain_device_libxl_path(gc, domid, devid,
++                                                             LIBXL__DEVICE_KIND_VBD);
+     evg->be_ptr_path = libxl__sprintf(NOGC, "%s/backend", libxl_path);
+ 
+     const char *configured_vdev;
+-- 
+2.43.0
+

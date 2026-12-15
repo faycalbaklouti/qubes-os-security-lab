@@ -1,0 +1,64 @@
+1:  af8e68b ! 1:  0e084a3 Accept the Qubes 4.1+ service name and bound message length
+    @@ Metadata
+     Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+     
+      ## Commit message ##
+    -    Accept the Qubes 4.1+ service name and bound message length
+    +    Accept the Qubes 4.1+ service name
+     
+    -    Since Qubes 4.1 the command is "QUBESRPC qubes.SshAgent+ <source>", which
+    -    didn't match the "qubes.SshAgent " prefix, so every request was refused.
+    -    Match the prefix without the separator, using String.starts_with, which
+    -    also avoids String.sub raising on a command shorter than the prefix.
+    +    Since Qubes 4.1, qrexec passes a call without an argument as if it had
+    +    an empty one, so the command is "QUBESRPC qubes.SshAgent+ <source>"
+    +    (QubesOS/qubes-core-qrexec@8462c4cb). That didn't match the
+    +    "qubes.SshAgent " prefix, so every call from a qube was refused. Match
+    +    the prefix without the separator, using String.starts_with, which also
+    +    avoids String.sub raising on a command shorter than the prefix.
+     
+    -    Reject messages longer than OpenSSH's AGENT_MAX_LEN (256 KiB) when their
+    -    length header arrives, instead of buffering until memory runs out.
+    -
+    -    Fixes #19
+    +    Refs #19
+     
+      ## unikernel.ml ##
+     @@ unikernel.ml: open Lwt.Infix
+    @@ unikernel.ml: open Lwt.Infix
+      
+     -let prefix = "QUBESRPC qubes.SshAgent "
+     +let prefix = "QUBESRPC qubes.SshAgent"
+    -+
+    -+(* Reject a message longer than OpenSSH's AGENT_MAX_LEN (256 KiB) before
+    -+   buffering it. This check would fit better in ocaml-ssh-agent's parser. *)
+    -+let ssh_agentc_message =
+    -+  Angstrom.(peek_string 4 >>= fun hdr ->
+    -+    let len = String.get_int32_be hdr 0 in
+    -+    if len < 1l || len > 262144l then fail "message length out of range"
+    -+    else Ssh_agent.Parse.ssh_agentc_message)
+      
+      let with_faraday (f : Faraday.t -> unit) : string =
+        let buf = Faraday.create 1024 in
+    @@ unikernel.ml: let bigstring_of_unconsumed { Angstrom.Buffered.buf; len; off } =
+        then begin Log.info (fun f -> f "Wrong prefix");
+          Lwt.return 0 (* Ignore, I guess *) end
+        else
+    -@@ unikernel.ml: let handler ~user command flow : int Lwt.t =
+    -         let resp = with_faraday (fun t ->
+    -             Ssh_agent.Serialize.write_ssh_agent_response t resp) in
+    -         Qubes.RExec.Flow.write flow (Cstruct.of_string resp) >>= fun () ->
+    --        let state = Angstrom.Buffered.parse Ssh_agent.Parse.ssh_agentc_message in
+    -+        let state = Angstrom.Buffered.parse ssh_agentc_message in
+    -         let state = Angstrom.Buffered.feed state
+    -             (`Bigstring (bigstring_of_unconsumed u)) in
+    -         loop state
+    -@@ unikernel.ml: let handler ~user command flow : int Lwt.t =
+    -         Log.debug (fun f -> f "Error parsing request: %s" e);
+    -         Lwt.return 1
+    -     in
+    --    let state = Angstrom.Buffered.parse Ssh_agent.Parse.ssh_agentc_message in
+    -+    let state = Angstrom.Buffered.parse ssh_agentc_message in
+    -     loop state
+    - 
+    - module Main (Random : Mirage_random.S) (DB : Qubes.S.DB) = struct

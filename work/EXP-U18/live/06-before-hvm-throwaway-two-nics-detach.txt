@@ -1,0 +1,79 @@
+NOTE: qube e2e-u18-pv ran in virt_mode=hvm here: the lab image openQA test stub (/usr/local/lib/python3.13/site-packages/qubesteststub, domain-pre-start) switches any qube with PCI devices to HVM. This is a second HVM reproduction on a throwaway qube.
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-12T23:30:54Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 23:30:54 free 00_05.0 and 00_06.0: sys-net halted (the lab's openQA stub re-assigns all NICs at every sys-net start)
+shutdown sys-net rc=0
+unassign 00_05.0 rc=0
+unassign 00_06.0 rc=0
+assign 00_05.0 to e2e-u18-pv rc=0
+assign 00_06.0 to e2e-u18-pv rc=0
+start e2e-u18-pv rc=0
+domid e2e-u18-pv=11 virt_mode=hvm
+
+### 23:31:55 xl pci-list e2e-u18-pv (what qubesd parses)
+
+### 23:31:55 pciback's own record: backend/pci/11/0 dev-N / vdev-N
+
+xenstore-ls: xs_directory (/local/domain/0/backend/pci/11/0): No such file or directory
+### 23:31:55 guest view before the detach (lspci -k, interfaces)
+0000:00:00.0 0x8086:0x1237 driver=
+0000:00:01.0 0x8086:0x7000 driver=
+0000:00:01.1 0x8086:0x7010 driver=ata_piix
+0000:00:01.3 0x8086:0x7113 driver=
+0000:00:02.0 0x5853:0x0001 driver=xen-platform-pci
+0000:00:04.0 0x1234:0x1111 driver=
+0000:00:05.0 0x8086:0x24cd driver=ehci-pci
+0000:00:06.0 0x8086:0x10d3 driver=e1000e
+0000:00:07.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 23:31:56 detach dom0:00_06.0 (the second NIC): unassign + qvm-device pci detach
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach e2e-u18-pv dom0:00_06.0
+unassign rc=0
+detach rc=0
+
+### 23:32:01 qubesd journal since the detach
+ERROR: vm.e2e-u18-pv: Device 00_06.0 already detached
+
+### 23:32:01 guest: what qubes.DetachPciDevice received and did
+2026-12-12T23:31:43+00:00 fedora kernel: e1000e: Intel(R) PRO/1000 Network Driver
+2026-12-12T23:31:43+00:00 fedora kernel: e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+2026-12-12T23:31:43+00:00 fedora kernel: e1000e 0000:00:06.0: Interrupt Throttling Rate (ints/sec) set to dynamic conservative mode
+2026-12-12T23:31:44+00:00 fedora kernel: e1000e 0000:00:06.0 0000:00:06.0 (uninitialized): registered PHC clock
+2026-12-12T23:31:44+00:00 fedora kernel: e1000e 0000:00:06.0 eth0: (PCI Express:2.5GT/s:Width x1) 52:54:00:12:34:58
+2026-12-12T23:31:44+00:00 fedora kernel: e1000e 0000:00:06.0 eth0: Intel(R) PRO/1000 Network Connection
+2026-12-12T23:31:44+00:00 fedora kernel: e1000e 0000:00:06.0 eth0: MAC: 3, PHY: 8, PBA No: 000000-000
+2026-12-12T23:31:44+00:00 fedora kernel: e1000e 0000:00:07.0: Interrupt Throttling Rate (ints/sec) set to dynamic conservative mode
+2026-12-12T23:31:51+00:00 fedora kernel: e1000e 0000:00:07.0 0000:00:07.0 (uninitialized): registered PHC clock
+2026-12-12T23:31:51+00:00 fedora kernel: e1000e 0000:00:07.0 eth1: (PCI Express:2.5GT/s:Width x1) 52:54:00:12:34:59
+2026-12-12T23:31:51+00:00 fedora kernel: e1000e 0000:00:07.0 eth1: Intel(R) PRO/1000 Network Connection
+2026-12-12T23:31:51+00:00 fedora kernel: e1000e 0000:00:07.0 eth1: MAC: 3, PHY: 8, PBA No: 000000-000
+
+### 23:32:01 guest view after the detach
+0000:00:00.0 0x8086:0x1237 driver=
+0000:00:01.0 0x8086:0x7000 driver=
+0000:00:01.1 0x8086:0x7010 driver=ata_piix
+0000:00:01.3 0x8086:0x7113 driver=
+0000:00:02.0 0x5853:0x0001 driver=xen-platform-pci
+0000:00:04.0 0x1234:0x1111 driver=
+0000:00:05.0 0x8086:0x24cd driver=ehci-pci
+0000:00:06.0 0x8086:0x10d3 driver=e1000e
+0000:00:07.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 23:32:02 dom0 after: xl pci-list, libvirt hostdevs, qubesd attached list
+hostdevs in live libvirt XML: 2
+dom0:00_05.0  Network: Intel Corporation 82574L Gigabit Network Connection  e2e-u18-pv (attached)
+dom0:00_06.0  Network: Intel Corporation 82574L Gigabit Network Connection  e2e-u18-pv (attached)

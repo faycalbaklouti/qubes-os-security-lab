@@ -1,0 +1,35 @@
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 53da15f..1bd1f06 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -252,13 +252,23 @@ class USBDevice(DeviceInfo):
+         )
+         if not untrusted_interfaces:
+             return result
+-        self._interfaces = result = [
+-            DeviceInterface(
+-                self._sanitize(ifc, safe_chars=string.hexdigits), devclass="usb"
+-            )
+-            for ifc in untrusted_interfaces.split(b":")
+-            if ifc
+-        ]
++        parsed = []
++        for ifc in untrusted_interfaces.split(b":"):
++            if not ifc:
++                continue
++            decoded = self._sanitize(ifc, safe_chars=string.hexdigits).lower()
++            if len(decoded) > 6 or not all(
++                c in "0123456789abcdef" for c in decoded
++            ):
++                self.backend_domain.log.warning(
++                    f"Device {self.port_id} has invalid interface in QubesDB"
++                )
++                parsed.append(DeviceInterface.unknown())
++            else:
++                parsed.append(DeviceInterface(decoded, devclass="usb"))
++        if not parsed:
++            return result
++        self._interfaces = result = parsed
+         return result
+ 
+     def _load_desc_from_qubesdb(self) -> Dict[str, str]:

@@ -1,0 +1,87 @@
+commit 9d4e53d72a82f9a7f2f65bea5c2ec9037e78d6c2
+Author: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+Date:   Tue Dec 15 03:50:56 2026 +0100
+
+    Revert "Query attachments from cache"
+    
+    This reverts commit fbe494a2c53d416c52ea2f21e180fe81ac7fe526.
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 53da15f..956fb55 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -646,17 +646,26 @@ class USBDeviceExtension(qubes.ext.Extension):
+         ):
+             yield USBDevice(Port(vm, port_id, "usb"))
+ 
++    @staticmethod
++    def get_all_devices(app):
++        for vm in app.domains:
++            if not vm.is_running() or not hasattr(vm, "devices"):
++                continue
++
++            for dev in vm.devices["usb"]:
++                # there may be more than one USB-passthrough implementation
++                if isinstance(dev, USBDevice):
++                    yield dev
++
+     @qubes.ext.handler("device-list-attached:usb")
+     def on_device_list_attached(self, vm, event, **kwargs):
+         # pylint: disable=unused-argument
+         if not vm.is_running():
+             return
+ 
+-        for ports in self.devices_cache.values():
+-            for port_id, attachment in ports.items():
+-                if attachment == vm:
+-                    dev = USBDevice(Port(vm, port_id, "usb"))
+-                    yield (dev, {})
++        for dev in self.get_all_devices(vm.app):
++            if dev.attachment == vm:
++                yield (dev, {})
+ 
+     @qubes.ext.handler("device-pre-attach:usb")
+     async def on_device_attach_usb(self, vm, event, device, options):
+== core3ext.py on origin/main, lines 640-680
+9d4e53d72a82f9a7f2f65bea5c2ec9037e78d6c2 Tue Dec 15 03:50:56 2026 +0100
+   640	        # pylint: disable=unused-argument
+   641	        if not vm.is_running():
+   642	            return
+   643	
+   644	        if vm.untrusted_qdb.list(
+   645	            "/qubes-usb-devices/" + port_id.replace(".", "_")
+   646	        ):
+   647	            yield USBDevice(Port(vm, port_id, "usb"))
+   648	
+   649	    @staticmethod
+   650	    def get_all_devices(app):
+   651	        for vm in app.domains:
+   652	            if not vm.is_running() or not hasattr(vm, "devices"):
+   653	                continue
+   654	
+   655	            for dev in vm.devices["usb"]:
+   656	                # there may be more than one USB-passthrough implementation
+   657	                if isinstance(dev, USBDevice):
+   658	                    yield dev
+   659	
+   660	    @qubes.ext.handler("device-list-attached:usb")
+   661	    def on_device_list_attached(self, vm, event, **kwargs):
+   662	        # pylint: disable=unused-argument
+   663	        if not vm.is_running():
+   664	            return
+   665	
+   666	        for dev in self.get_all_devices(vm.app):
+   667	            if dev.attachment == vm:
+   668	                yield (dev, {})
+   669	
+   670	    @qubes.ext.handler("device-pre-attach:usb")
+   671	    async def on_device_attach_usb(self, vm, event, device, options):
+   672	        # pylint: disable=unused-argument
+   673	
+   674	        if options:
+   675	            raise qubes.exc.QubesException(
+   676	                "USB device attach does not support user options"
+   677	            )
+   678	
+   679	        if not vm.is_running() or vm.qid == 0:
+   680	            # print(f"Qube is not running, skipping attachment of {device}",

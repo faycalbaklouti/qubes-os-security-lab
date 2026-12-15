@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 17:20:00 +0000
+Subject: [RFC PATCH] x86/PoD: restrict MAX_ORDER bypass to control domain and coalesce chunks
+
+populate_physmap() currently raises the extent_order limit to MAX_ORDER
+(18 on x86_64, 1 GiB) whenever MEMF_populate_on_demand is set, regardless
+of whether the caller is a control domain.  A non-control domain with
+XSM_TARGET permission over a non-PCI HVM guest (such as a device-model
+stubdomain) can therefore bypass max_order(curr_d) (9, 2 MiB) and submit
+1 GiB PoD requests.
+
+In addition, guest_physmap_mark_populate_on_demand() computes chunk_order
+once from ffsl(gfn | left) - 1 before entering its loop.  An unaligned
+order=18 GFN sets chunk_order=0 and executes 262,144 single-page
+mark_populate_on_demand() calls without preemption.  Even if unaligned
+ranges are coalesced, a pre-shattered 1 GiB range followed by an aligned
+order=18 request scans all 262,144 4 KiB entries continuously under
+gfn_lock(p2m).
+
+Restrict the MAX_ORDER PoD exemption in populate_physmap() to
+is_control_domain(curr_d), reject order > PAGE_ORDER_1G in
+guest_physmap_mark_populate_on_demand(), and recompute chunk_order per
+iteration from the current GFN alignment and remaining page count so
+unaligned 1 GiB ranges coalesce to at most 19 chunks.
+---
+Sent as an anonymous RFC without a Signed-off-by line (this account
+contributes anonymously; a maintainer is welcome to adopt and sign off
+on the change under their own name).  Prepared with AI assistance.
+
+Tested on Xen staging fd1959f8f6f5 (both CONFIG_DEBUG=n and
+CONFIG_DEBUG=y, gcc 13.3.0) booted inside nested KVM QEMU (4 vCPUs,
+2.70 GHz x86_64; host KSM=1, dom0 KSM=0).  Not tested on bare-metal Xen
+hardware or non-x86 architectures.
+
+Key before/after results:
+
+  CONFIG_DEBUG=n (dom0, order=18, odd gfn=0x100001):
+    stock:   rc=1 elapsed_us=51003 (51.003 ms)
+    patched: rc=1 elapsed_us=76    (0.076 ms, 671x faster)
+
+  CONFIG_DEBUG=y (non-control XSM_TARGET PV64 stubdom):
+    stock:   order18_odd_gfn           -> rc=1 tsc_delta=820883052 (~297 ms)
+             order18_shattered_aligned -> rc=1 tsc_delta=304216450 (~110 ms)
+             order9_aligned_valid      -> rc=1 tsc_delta=16006
+    patched: order18_odd_gfn           -> rc=0 tsc_delta=5848 (~2 us)
+             order18_shattered_aligned -> rc=0 tsc_delta=3542 (~1 us)
+             order9_aligned_valid      -> rc=1 tsc_delta=14626
+
+  Normal PoD HVM regression (memory=128, maxmem=512, XTF hvm64 selftest):
+    patched (debug=n & debug=y): Test result: SUCCESS
+
+Full verbatim logs and test sources:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2176727090c46dd9c1f535269ca7eb34623b7cd2/proofs/xenproject__xen__pod-order-and-chunk/README.md
+
+diff --git a/xen/arch/x86/mm/p2m-pod.c b/xen/arch/x86/mm/p2m-pod.c
+index ee5a7aa..0334be0 100644
+--- a/xen/arch/x86/mm/p2m-pod.c
++++ b/xen/arch/x86/mm/p2m-pod.c
+@@ -1385,17 +1385,21 @@ int
+ guest_physmap_mark_populate_on_demand(struct domain *d, unsigned long gfn,
+                                       unsigned int order)
+ {
+-    unsigned long left = 1UL << order;
+-    unsigned int chunk_order = ffsl(gfn | left) - 1;
++    unsigned long left;
+     int rc;
+ 
+-    if ( !paging_mode_translate(d) )
++    if ( !paging_mode_translate(d) || order > PAGE_ORDER_1G )
+         return -EINVAL;
+ 
+     if ( has_arch_pdevs(d) || has_arch_io_resources(d) )
+         return -ENOTEMPTY;
+ 
++    left = 1UL << order;
+     do {
++        unsigned int align_order = gfn ? ffsl(gfn) - 1 : PAGE_ORDER_1G;
++        unsigned int rem_order = flsl(left) - 1;
++        unsigned int chunk_order = min(align_order, rem_order);
++
+         rc = mark_populate_on_demand(d, gfn, chunk_order);
+ 
+         left -= 1UL << chunk_order;
+diff --git a/xen/common/memory.c b/xen/common/memory.c
+index 8f4561c..e5a978d 100644
+--- a/xen/common/memory.c
++++ b/xen/common/memory.c
+@@ -238,7 +238,8 @@ static void populate_physmap(struct memop_args *a)
+                                      a->nr_extents-1) )
+         return;
+ 
+-    if ( a->extent_order > (a->memflags & MEMF_populate_on_demand ? MAX_ORDER :
++    if ( a->extent_order > ((a->memflags & MEMF_populate_on_demand) &&
++                            is_control_domain(curr_d) ? MAX_ORDER :
+                             max_order(curr_d)) )
+         return;
+ 
+-- 
+2.43.0

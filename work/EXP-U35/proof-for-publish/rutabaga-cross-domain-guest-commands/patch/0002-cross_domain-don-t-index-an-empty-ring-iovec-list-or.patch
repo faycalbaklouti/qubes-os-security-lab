@@ -1,0 +1,40 @@
+From 6c0a80a77c41e2825d8625e962c0a5a15ad81263 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:07:40 +0000
+Subject: [PATCH 2/3] cross_domain: don't index an empty ring iovec list or a
+ short event slice
+
+---
+ src/cross_domain/common.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/cross_domain/common.rs b/src/cross_domain/common.rs
+index b3ae5b1..72fbf4d 100644
+--- a/src/cross_domain/common.rs
++++ b/src/cross_domain/common.rs
+@@ -152,10 +152,11 @@ impl CrossDomainState {
+             .backing_iovecs
+             .as_mut()
+             .ok_or(RutabagaError::InvalidIovec)?;
++        let iovec = iovecs.first().ok_or(RutabagaError::InvalidIovec)?;
+         let slice =
+             // SAFETY:
+             // Safe because we've verified the iovecs are attached and owned only by this context.
+-            unsafe { std::slice::from_raw_parts_mut(iovecs[0].base as *mut u8, iovecs[0].len) };
++            unsafe { std::slice::from_raw_parts_mut(iovec.base as *mut u8, iovec.len) };
+ 
+         match ring_write {
+             RingWrite::Write(cmd, opaque_data_opt) => {
+@@ -201,6 +202,9 @@ impl CrossDomainState {
+                     slice.split_at_mut(size_of::<CrossDomainReadWrite>());
+ 
+                 if readable {
++                    if opaque_data_slice.len() < size_of::<u64>() {
++                        return Err(RutabagaError::InvalidIovec);
++                    }
+                     let value = event.wait()?;
+                     bytes_read = 8;
+                     opaque_data_slice[0..8].copy_from_slice(&value.to_le_bytes());
+-- 
+2.43.0
+

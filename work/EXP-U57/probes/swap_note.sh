@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "$(date -u +%FT%TZ) EXP-U57 NOTE: the boot_id quoted in the EXP-U57 START lines of 03:39, 03:52, 04:03, 04:11 and 04:18 UTC is the lane host's (e8ad5338-df7d-4ce8-b79d-67546ebeb636), not this host's. This host's boot_ids were 874d3696-9835-4111-a2a2-15ed3cb0a91c (eager-fpu=0), d3c6fe00-50cf-403b-9d6d-c32d3dd54cfd (hdc=no), 26c1e968-e3bf-45f7-9703-1489a1144768 (lock-harden), 4e216aac-a548-4b51-9dc3-d2a27c063fc5 (eager-fpu=0) and $(cat /proc/sys/kernel/random/boot_id) (stock, now). Also: on the stock boot the LOCK was taken at 04:18:45, not at 04:16 as an earlier check reported." >> /root/e2e/SWAP.log
+tail -1 /root/e2e/SWAP.log

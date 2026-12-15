@@ -1,0 +1,31 @@
+diff --git a/usr/libexec/whonix-firewall/enable-firewall b/usr/libexec/whonix-firewall/enable-firewall
+index ccd5a78..66e7549 100755
+--- a/usr/libexec/whonix-firewall/enable-firewall
++++ b/usr/libexec/whonix-firewall/enable-firewall
+@@ -51,6 +51,26 @@ failed_status_file_create() {
+ }
+ 
+ firewall_lockdown() {
++  ## Try all of it in one transaction first. A firewall that is already
++  ## loaded (failed restart) then stays in place until the drop policies
++  ## take over, instead of being gone while the commands below run.
++  if ${nftables_cmd} --file - <<'EOF'
++add table inet nat
++add table inet filter
++delete table inet nat
++delete table inet filter
++add table inet nat
++add table inet filter
++add chain inet filter input { type filter hook input priority 0; policy drop; }
++add chain inet filter forward { type filter hook forward priority 0; policy drop; }
++add chain inet filter output { type filter hook output priority 0; policy drop; }
++EOF
++  then
++    return 0
++  fi
++
++  ## nft refused the transaction as a whole. Apply as much as possible.
++
+   ## Flush old rules.
+ 
+   ${nftables_cmd} add table inet nat

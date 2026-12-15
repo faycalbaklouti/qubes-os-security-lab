@@ -1,0 +1,17 @@
+#!/bin/sh
+# start-up-and-shutdown: stretch the time before qubes-firewall reports ready, and log
+# what the forwarding path looks like meanwhile (ip_forward, tables, vif counters).
+L=/run/slow-start.log
+i=0
+while [ $i -lt 30 ]; do
+  {
+    printf '%s ip_forward=%s ' "$(date +%s.%3N)" "$(cat /proc/sys/net/ipv4/ip_forward)"
+    printf 'tables=[%s] ' "$(nft list tables 2>/dev/null | tr '\n' ' ')"
+    for v in /sys/class/net/vif*; do
+      [ -e "$v" ] && printf '%s:rx=%s,tx=%s ' "${v##*/}" "$(cat $v/statistics/rx_packets)" "$(cat $v/statistics/tx_packets)"
+    done
+    printf 'network=%s\n' "$(systemctl is-active qubes-network)"
+  } >> $L
+  sleep 0.5
+  i=$((i + 1))
+done

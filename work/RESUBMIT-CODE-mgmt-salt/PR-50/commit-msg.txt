@@ -1,0 +1,28 @@
+Always create a new management DispVM
+
+A qube restored from an untrusted backup could get a root shell in a
+target qube the next time qubesctl ran for that target. qubesctl used
+any qube named disp-mgmt-<target> as the management DispVM for that
+target. It gave that qube temporary qrexec rules to run commands as
+root in the target, and a copy of the target's rendered pillar. A qube
+with that name can come from a backup restored with
+qvm-backup-restore --paranoid-mode.
+
+If the name is taken, qubesd refuses to create the DispVM. qubesctl
+then fails for that target before it adds the rules or copies the
+pillar, and the existing qube stays as it is.
+
+The next run for a target now fails if an earlier run left its DispVM
+behind. The user removes a running one with qvm-kill and a halted one
+with qvm-remove. auto_cleanup doesn't remove a DispVM that never
+started, so remove it in the cleanup when kill() reports it as not
+started.
+
+qubesd in Qubes OS 4.3 can't cancel a start. When a signal interrupts
+qubesctl early in the DispVM's start, kill() reports the DispVM as not
+started. Its removal then fails once the start completes. Ignore that
+failure and leave the DispVM running. If the error propagated, it
+would replace the SystemExit, and qubesctl would hang until killed
+with SIGKILL.
+
+Fixes QubesOS/qubes-issues#11412

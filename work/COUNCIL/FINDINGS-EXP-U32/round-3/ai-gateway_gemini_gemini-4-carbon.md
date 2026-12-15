@@ -1,0 +1,1 @@
+I read this as a submission-council review request - I will read `/srv/lanes/council/FINDINGS-EXP-U32/round-3/PROMPT.md`, inspect all referenced artifacts and applicable skills/guides, and deliver the review. I'll stop when my final message outputs the exact review sections requested by `PROMPT.md`.

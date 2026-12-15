@@ -1,0 +1,54 @@
+[c codecov[bot] 2026-12-04T15:29:53Z]
+## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/484?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report
+:white_check_mark: All modified and coverable lines are covered by tests.
+:white_check_mark: Project coverage is 71.31%. Comparing base ([`55a87fe`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/55a87fe7ae5d91a0c8fa263dd2f06791cd19e06b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`4d4202a`](https://app.codecov.io/gh/QubesOS/qubes-manager/commit/4d4202a404c1db917e308669c5e1c5d368eff2c7?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).
+
+<details><summary>Additional details and impacted files</summary>
+
+
+
+```diff
+@@            Coverage Diff             @@
+##             main     #484      +/-   ##
+==========================================
++ Coverage   70.66%   71.31%   +0.64%     
+==========================================
+  Files          17       17              
+  Lines        4173     4215      +42     
+==========================================
++ Hits         2949     3006      +57     
++ Misses       1224     1209      -15     
+```
+</details>
+
+[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-manager/pull/484?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   
+:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).
+<details><summary> :rocket: New features to boost your workflow: </summary>
+
+- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.
+</details>
+
+[c marmarta 2026-12-10T12:23:18Z]
+why those changes?
+
+[c faycalbaklouti 2026-12-10T12:26:24Z]
+Three concrete bugs hit `qubesmanager/clipboard.py` (used by Log Viewer's "Copy to Qubes clipboard" button) after the recent clipboard changes in `qubes-gui-daemon` and `qui-clipboard`:
+
+- **Stale image pasted instead of dom0 text:** Today `qubesmanager/clipboard.py` writes only `qubes-clipboard.bin` and `.source` (`"dom0"`), leaving `.metadata` and `.image` untouched. If an image from another qube was copied earlier, `qubes-guid` reads `data_type: 1` from `.metadata` and checks policy using `.source` (`"dom0"`), so pasting sends the old image under `dom0`'s policy instead of the log text.
+- **Logs over 256 KB break target qubes:** `LogDialog` displays up to 1 MiB (`LOG_DISPLAY_SIZE`) and passes all of it to `copy_text_to_qubes_clipboard()`. With the size check added in QubesOS/qubes-gui-agent-linux#278 (and matched for `qui-clipboard` in QubesOS/qubes-desktop-linux-manager#361), pasting more than `256,000` bytes causes `qubes-gui` in the target qube to exit.
+- **Permissions and timestamp:** `umask(0o007)` avoids creating `0644` files when run under `sudo`, and updating `.metadata`/`.xevent` keeps `xevent_timestamp` in sync with `qubes-guid`.
+
+The `ctypes` `libX11` helper is only there because PyQt6 has no `Gtk.get_current_event_time()` equivalent. If you would prefer dropping that helper (using `CLOCK_MONOTONIC` ms directly) or sharing the dom0 clipboard writer with `qui-clipboard` instead, I am happy to adjust the PR.
+
+Written with AI assistance.
+
+[c marmarta 2026-12-10T12:31:23Z]
+Ok, that makes more sense, and yeah, I think we forgot this when adding support for images. Still, please do write as a person, the AI-written stuff is hard to read... (I'm not sure if it counts as "written with AI assistance when it looks like a direct chatbot output", it's just AI-written...)
+But also, please do not use ctypes there, definitely not a good idea. Not sure which makes for the cleanest and least over-engineered solution, but ctypes is not it. 
+
+[c faycalbaklouti 2026-12-10T12:44:16Z]
+Sorry for the noise and for the robotic reply earlier. I'm doing my best to write clearer prose and explain things plainly. I'm running a security audit on Qubes OS and checking that fixes don't break existing functionality. As one person already burned out juggling other work, I just don't have the bandwidth to write and submit all of these manually. The main goal is just getting the findings and tested fixes out there. There's no urgency on any of this, so please don't feel any pressure to merge or change anything and take whatever time you need.
+
+On the code: I dropped `ctypes` completely and switched to `time.monotonic()` milliseconds, which uses the same monotonic clock as Xorg's `GetTimeInMillis()`. Also rebased on `main` and left `get_qubes_clipboard_formatted_size()` untouched so the diff is smaller.
+
+Written with AI assistance.

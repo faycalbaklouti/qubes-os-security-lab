@@ -1,0 +1,33 @@
+From 9d50f597713d960531d87d00b45e4cfff2dae275 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:43:45 +0000
+Subject: [PATCH] process_io: drop buffered stdin data once stdin is closed
+
+When the local stdin end goes away (POLLHUP or POLLERR, a failed flush,
+or the local process exiting) while data for it is still buffered, that
+data can never be delivered. process_io() kept it, and the exit check for
+a closed vchan waits for an empty stdin buffer. If the remote side then
+disappears without sending an exit code, for example because its qube
+was killed, the client never exits and wakes up every 10 seconds instead.
+
+Free the buffer when stdin is closed.
+---
+ libqrexec/process_io.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/libqrexec/process_io.c b/libqrexec/process_io.c
+index 1ad99ea..7e972ee 100644
+--- a/libqrexec/process_io.c
++++ b/libqrexec/process_io.c
+@@ -170,6 +170,8 @@ int qrexec_process_io(const struct process_io_request *req,
+ 
+     /* Convenience macros that eliminate a ton of error-prone boilerplate */
+ #define close_stdin() do {                                      \
++    /* Data buffered for stdin can never be delivered now */    \
++    buffer_free(stdin_buf);                                     \
+     if (exit_on_stdin_eof) {                                    \
+         /* If stdout is still open, send EOF */                 \
+         if (stdout_fd != -1) {                                  \
+-- 
+2.43.0
+

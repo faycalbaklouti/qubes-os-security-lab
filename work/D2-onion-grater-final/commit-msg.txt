@@ -1,0 +1,32 @@
+Only pass on HS_DESC events about the client's own onions
+
+Tor sends every HS_DESC event to every control connection that
+subscribed to HS_DESC. With the opt-in Bisq, Cwtch, Haveno or
+OnionShare profile, a workstation that subscribes sees the onion
+addresses that other workstations on the same gateway host (UPLOAD,
+UPLOADED, and CREATED with the OnionShare profile) or look up
+(RECEIVED, and FAILED with the Bisq profile).
+
+For remote clients, an HS_DESC or HS_DESC_CONTENT event is now passed
+on only if the same source address added that onion service with
+ADD_ONION, or if it is a lookup event (REQUESTED, RECEIVED, FAILED,
+HS_DESC_CONTENT) for an address the same source address asked for with
+HSFETCH. HSFETCH doesn't unlock CREATED, UPLOAD or UPLOADED: only the
+Tor that hosts a service emits them, so they would tell the client
+that another workstation hosts that address.
+
+A lookup is recorded before HSFETCH is sent, because Tor can emit the
+first event right after its reply. It is removed again if Tor doesn't
+reply 250, so a refused HSFETCH can't be used to watch an address.
+Only the last 1000 lookups per client are kept.
+
+This covers what the apps wait for: Bisq 2, Haveno and OnionShare wait
+for UPLOAD/UPLOADED of their own service, and Bisq 2 waits for RECEIVED
+or FAILED after its own HSFETCH. Local clients and --complain behave
+as before.
+
+Remaining limit: a client that looked up an address with HSFETCH also
+sees later lookup events for that address caused by other
+workstations, while it is among its last 1000 lookups. Tor reports a
+rejected descriptor upload in the same FAILED format as a failed
+lookup, so such a client would see that as well.

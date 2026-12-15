@@ -1,0 +1,100 @@
+From 2d45db8bbb7aefdfccfab6d32e1bbe859fa27a37 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:24:49 +0000
+Subject: [PATCH] qvm-template: accept only regular files from template
+ packages
+
+extract_rpm() unpacks the package with tar, which recreates symlinks
+from the payload. truncate on root.img.part.00 and the file reads in
+qvm-template-postprocess then follow them, so a package with
+root.img.part.00 -> ~/somefile cuts that dom0 file to 512 bytes, and
+one with root.img -> ~/somefile copies the file into the new
+template's root volume.
+
+Template packages built by qubes-builder contain only regular files
+and directories, so refuse anything else after extraction.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tests/tools/qvm_template.py | 32 ++++++++++++++++++++++++++
+ qubesadmin/tools/qvm_template.py       | 14 +++++++++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/qubesadmin/tests/tools/qvm_template.py b/qubesadmin/tests/tools/qvm_template.py
+index 449740a..7bacec7 100644
+--- a/qubesadmin/tests/tools/qvm_template.py
++++ b/qubesadmin/tests/tools/qvm_template.py
+@@ -272,6 +272,38 @@ class TC_00_qvm_template(qubesadmin.tests.QubesTestCase):
+         ])
+         self.assertAllCalled()
+ 
++    @mock.patch('subprocess.Popen')
++    def test_012_extract_rpm_symlink(self, mock_popen):
++        with tempfile.TemporaryDirectory() as outside, \
++                tempfile.NamedTemporaryFile() as fd, \
++                tempfile.TemporaryDirectory() as dirpath:
++            victim = os.path.join(outside, 'victim')
++            with open(victim, 'wb') as f_victim:
++                f_victim.write(b'x' * 2048)
++
++            def side_effect(cmd, **_):
++                if cmd[0] == 'tar':
++                    # what tar extracts from a package with a symlink
++                    tpl_dir = dirpath + '/var/lib/qubes/vm-templates/test-vm'
++                    os.makedirs(tpl_dir)
++                    os.symlink(victim, tpl_dir + '/root.img.part.00')
++                outcome = mock.MagicMock()
++                outcome.__enter__.return_value = outcome
++                outcome.returncode = 0
++                return outcome
++            mock_popen.side_effect = side_effect
++
++            with mock.patch('sys.stderr', new=io.StringIO()) as stderr:
++                ret = qubesadmin.tools.qvm_template.extract_rpm(
++                    'test-vm', fd.name, dirpath)
++            self.assertEqual(ret, False)
++            self.assertIn('root.img.part.00', stderr.getvalue())
++            # truncate was not called on the symlink target
++            self.assertEqual([c.args[0][0] for c in mock_popen.mock_calls
++                              if c.args], ['rpm2archive', 'tar'])
++            self.assertEqual(os.path.getsize(victim), 2048)
++        self.assertAllCalled()
++
+     @mock.patch('os.path.exists')
+     @mock.patch('subprocess.Popen')
+     @mock.patch('os.symlink')
+diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
+index a31c91a..0e02d60 100644
+--- a/qubesadmin/tools/qvm_template.py
++++ b/qubesadmin/tools/qvm_template.py
+@@ -35,6 +35,7 @@ import operator
+ import os
+ import re
+ import shutil
++import stat
+ import subprocess
+ import sys
+ import tempfile
+@@ -854,6 +855,19 @@ def extract_rpm(name: str, path: str, target: str) -> bool:
+     if rpm2archive.returncode != 0 or tar.returncode != 0:
+         return False
+ 
++    # Files are used in dom0 as they are, so a template package may contain
++    # only regular files and directories. A symlink would make the steps
++    # below and qvm-template-postprocess act on a file outside the package.
++    for dirpath, dirnames, filenames in os.walk(target):
++        for entry in dirnames + filenames:
++            entry_path = os.path.join(dirpath, entry)
++            mode = os.lstat(entry_path).st_mode
++            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
++                print(f"Package '{path}' contains '"
++                      f"{os.path.relpath(entry_path, target)}', which is "
++                      "not a regular file or directory.", file=sys.stderr)
++                return False
++
+     part_00_path = f'{target}/{PATH_PREFIX}/{name}/root.img.part.00'
+     if os.path.exists(part_00_path):
+         # retain minimal data needed to interrogate root.img size
+-- 
+2.43.0
+

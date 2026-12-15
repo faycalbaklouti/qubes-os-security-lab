@@ -1,0 +1,54 @@
+{
+ "__typename": "Issue",
+ "number": 11348,
+ "title": "qubes-core-admin (R4.3): unnamed disposables spawned via @dispvm are left halted and never deleted when startup fails [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2 (`qubes-core-dom0-4.3.53-1.fc41.noarch`, `release4.3` branch).\n\n### Brief summary\n\nOn Qubes OS 4.3, whenever an unnamed disposable fails to start (for example due to low memory), it is left behind as a halted `dispXXXX` qube in `qvm-ls` and `qubes.xml` instead of being deleted. (Corrected 12 Dec: this used to say \"on disk\". The leftover has no LVM volumes, only an empty `/var/lib/qubes/appvms/dispXXXX` directory.)\n\nOn `release4.3`, `a91f44d4` reverted `148927e0` (`DispVM.start()` calling `cleanup(force=True)`) to stop named disposables (`auto_cleanup=False`, #11042) from being deleted on failed startup. Meanwhile, `4b31035f` (*\"Save domain to store before long startup\"*) was backported to `release4.3`, while the replacement fix (`4a97c1bf` in QubesOS/qubes-core-admin#867) landed only on `main`.\n\nWhen a `@dispvm` call fails during `DispVM.start()`, `admin.vm.CreateDisposable` has already saved the new `dispXXXX` (`auto_cleanup=True`) in `Halted` state. `DispVM.start()` then calls `await self.cleanup()` (`force=False`); `self.kill()` raises `QubesVMNotStartedError`, so `if not self.auto_cleanup or (force and not running and self.auto_cleanup):` evaluates to `False` and skips deletion. Because `@anyvm @dispvm allow` is default for services like `qubes.OpenInVM` and `qubes.OpenURL`, repeated failed startups accumulate halted `dispXXXX` qubes.\n\n### Steps to reproduce\n\nIn `dom0` on Qubes OS 4.3.2:\n```sh\nqvm-create --class=AppVM --template=fedora-41-xfce --label=red   --property=template_for_dispvms=True --property=memory=999999   --property=maxmem=999999 --property=netvm= dvm-oom\nqvm-run -p --dispvm=dvm-oom true\nqvm-ls --class DispVM\n```\n*(Also triggered via `qrexec-client-vm @dispvm:dvm-oom qubes.VMShell </dev/null`.)*\n\n### Expected behavior\n\nAn unnamed disposable (`auto_cleanup=True`) whose startup fails is deleted from `app.domains` and `qubes.xml`, while named disposables (`auto_cleanup=False`) remain preserved.\n\n### Actual behavior\n\nEach failed startup leaves a stopped (`Halted`) `dispXXXX` qube in `qvm-ls` and `qubes.xml` until reboot (`cleanup-dispvms`) or manual `qvm-remove`.\n\nRe-run on 12 Dec with the steps above on stock `qubes-core-dom0-4.3.53-1.fc41` (nested Qubes OS 4.3.2 lab, `fedora-44-xfce` instead of `fedora-41-xfce`). Two failed starts left two halted disposables with `auto_cleanup=True`; a third run shows what one of them keeps:\n\n```text\nqubesadmin.exc.QubesVMNotStartedError: Domain is powered off: 'disp6512'\nqubesadmin.exc.QubesVMNotStartedError: Domain is powered off: 'disp6765'\n$ qvm-ls --class DispVM  (only qubes based on e2e-tr2a-dvm-oom)\ndisp6512|DispVM|Halted|e2e-tr2a-dvm-oom\ndisp6765|DispVM|Halted|e2e-tr2a-dvm-oom\n# third run, leftover disp6271\n$ qvm-prefs disp6271 auto_cleanup\nTrue\n$ grep -c \"<property name=\\\"name\\\">disp6271</property>\" /var/lib/qubes/qubes.xml\n1\n$ lvs --noheadings -o lv_name,lv_size qubes_dom0 | grep disp6271\n(no LVs)\n$ ls -la /var/lib/qubes/appvms/disp6271\ntotal 8\ndrwxr-sr-x  2 root qubes 4096 Dec 12 13:11 .\ndrwxrws--- 29 root qubes 4096 Dec 12 13:11 ..\n```\n\nThe `qrexec-client-vm` path was not re-run. Full logs and scripts: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dd2d48735d1ce20e02ae6be9efd1ed37b5059770/proofs/QubesOS__qubes-issues__11348/README.md\n\n### Additional information\n\n- Related: #10928, #11042\n- PR (`release4.3`): https://github.com/QubesOS/qubes-core-admin/pull/1005\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-09T05:47:40Z",
+ "updatedAt": "2026-12-13T00:19:16Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11348",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: core"
+   },
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   },
+   {
+    "name": "r4.3-host-cur-test"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-admin/pull/1005",
+     "state": "MERGED"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/updates-status/issues/7106",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

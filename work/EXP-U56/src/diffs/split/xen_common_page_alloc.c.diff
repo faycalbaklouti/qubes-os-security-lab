@@ -1,0 +1,846 @@
+diff --git a/xen/common/page_alloc.c b/xen/common/page_alloc.c
+index bbb8578459..40b0f73563 100644
+--- a/xen/common/page_alloc.c
++++ b/xen/common/page_alloc.c
+@@ -123,22 +123,27 @@
+ #include <xen/domain_page.h>
+ #include <xen/event.h>
+ #include <xen/init.h>
+ #include <xen/irq.h>
+ #include <xen/keyhandler.h>
+ #include <xen/lib.h>
++#include <xen/llc-coloring.h>
+ #include <xen/mm.h>
+ #include <xen/nodemask.h>
+ #include <xen/numa.h>
+ #include <xen/param.h>
+ #include <xen/perfc.h>
+ #include <xen/pfn.h>
+ #include <xen/types.h>
+ #include <xen/sched.h>
++#include <xen/scrub.h>
++#include <xen/sections.h>
+ #include <xen/softirq.h>
+ #include <xen/spinlock.h>
++#include <xen/vm_event.h>
++#include <xen/xvmalloc.h>
+ 
+ #include <asm/flushtlb.h>
+ #include <asm/page.h>
+ 
+ #include <public/sysctl.h>
+ #include <public/sched.h>
+@@ -154,18 +159,29 @@
+ #endif
+ 
+ #ifndef PGC_static
+ #define PGC_static 0
+ #endif
+ 
+-#define PGC_no_buddy_merge PGC_static
++#ifndef PGC_colored
++#define PGC_colored 0
++#endif
++
++#define PGC_no_buddy_merge (PGC_static | PGC_colored)
++/*
++ * Flags that are preserved in assign_pages() (and only there)
++ */
++#define PGC_preserved (PGC_extra | PGC_static | PGC_colored | PGC_need_scrub)
+ 
+ #ifndef PGT_TYPE_INFO_INITIALIZER
+ #define PGT_TYPE_INFO_INITIALIZER 0
+ #endif
+ 
++/* Flag saved when Xen is using the static heap feature */
++bool __ro_after_init using_static_heap;
++
+ unsigned long __read_mostly max_page;
+ unsigned long __read_mostly total_pages;
+ paddr_t __ro_after_init mem_hotplug;
+ 
+ /*
+  * Comma-separated list of hexadecimal page numbers containing bad bytes.
+@@ -256,13 +272,13 @@ static PAGE_LIST_HEAD(page_broken_list);
+  */
+ 
+ /*
+  * When !CONFIG_NUMA first_valid_mfn is non-static, for use by respective
+  * stubs.
+  */
+-STATIC_IF(CONFIG_NUMA) mfn_t first_valid_mfn = INVALID_MFN_INITIALIZER;
++STATIC_IF(CONFIG_NUMA) mfn_t first_valid_mfn = INVALID_MFN;
+ 
+ struct bootmem_region {
+     unsigned long s, e; /* MFNs @s through @e-1 inclusive are free */
+ };
+ /* Statically allocate a page for bootmem_region_list. */
+ static struct bootmem_region __initdata
+@@ -465,16 +481,38 @@ typedef struct page_list_head heap_by_zone_and_order_t[NR_ZONES][MAX_ORDER+1];
+ static heap_by_zone_and_order_t *_heap[MAX_NUMNODES];
+ #define heap(node, zone, order) ((*_heap[node])[zone][order])
+ 
+ static unsigned long node_need_scrub[MAX_NUMNODES];
+ 
+ static unsigned long *avail[MAX_NUMNODES];
+-static long total_avail_pages;
++static unsigned long total_avail_pages;
+ 
+ static DEFINE_SPINLOCK(heap_lock);
+-static long outstanding_claims; /* total outstanding claims by all domains */
++/* Total outstanding claims by all domains */
++static unsigned long outstanding_claims;
++
++static unsigned long avail_heap_pages(
++    unsigned int zone_lo, unsigned int zone_hi, unsigned int node)
++{
++    unsigned int i, zone;
++    unsigned long free_pages = 0;
++
++    if ( zone_hi >= NR_ZONES )
++        zone_hi = NR_ZONES - 1;
++
++    for_each_online_node(i)
++    {
++        if ( !avail[i] )
++            continue;
++        for ( zone = zone_lo; zone <= zone_hi; zone++ )
++            if ( (node == -1) || (node == i) )
++                free_pages += avail[i][zone];
++    }
++
++    return free_pages;
++}
+ 
+ unsigned long domain_adjust_tot_pages(struct domain *d, long pages)
+ {
+     ASSERT(rspin_is_locked(&d->page_alloc_lock));
+     d->tot_pages += pages;
+ 
+@@ -539,19 +577,21 @@ int domain_set_outstanding_pages(struct domain *d, unsigned long pages)
+ out:
+     spin_unlock(&heap_lock);
+     nrspin_unlock(&d->page_alloc_lock);
+     return ret;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ void get_outstanding_claims(uint64_t *free_pages, uint64_t *outstanding_pages)
+ {
+     spin_lock(&heap_lock);
+     *outstanding_pages = outstanding_claims;
+-    *free_pages =  avail_domheap_pages();
++    *free_pages = avail_heap_pages(MEMZONE_XEN + 1, NR_ZONES - 1, -1);
+     spin_unlock(&heap_lock);
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static bool __read_mostly first_node_initialised;
+ #ifndef CONFIG_SEPARATE_XENHEAP
+ static unsigned int __read_mostly xenheap_bits;
+ #else
+ #define xenheap_bits 0
+@@ -738,19 +778,38 @@ static void page_list_add_scrub(struct page_info *pg, unsigned int node,
+         page_list_add_tail(pg, &heap(node, zone, order));
+     }
+     else
+         page_list_add(pg, &heap(node, zone, order));
+ }
+ 
+-/* SCRUB_PATTERN needs to be a repeating series of bytes. */
+-#ifndef NDEBUG
+-#define SCRUB_PATTERN        0xc2c2c2c2c2c2c2c2ULL
+-#else
+-#define SCRUB_PATTERN        0ULL
++/*
++ * While in debug builds we want callers to avoid relying on allocations
++ * returning zeroed pages, for a production build, clear_page_*() is the
++ * fastest way to scrub.
++ */
++#ifndef CONFIG_DEBUG
++# undef  scrub_page_hot
++# define scrub_page_hot clear_page_hot
++# undef  scrub_page_cold
++# define scrub_page_cold clear_page_cold
+ #endif
+-#define SCRUB_BYTE_PATTERN   (SCRUB_PATTERN & 0xff)
++
++void scrub_one_page(const struct page_info *pg, bool cold)
++{
++    void *ptr;
++
++    if ( unlikely(pg->count_info & PGC_broken) )
++        return;
++
++    ptr = __map_domain_page(pg);
++    if ( cold )
++        scrub_page_cold(ptr);
++    else
++        scrub_page_hot(ptr);
++    unmap_domain_page(ptr);
++}
+ 
+ static void poison_one_page(struct page_info *pg)
+ {
+ #ifdef CONFIG_SCRUB_DEBUG
+     uint64_t *ptr;
+ 
+@@ -928,12 +987,14 @@ static struct page_info *alloc_heap_pages(
+     /* Make sure there are enough bits in memflags for nodeID. */
+     BUILD_BUG_ON((_MEMF_bits - _MEMF_node) < (8 * sizeof(nodeid_t)));
+ 
+     ASSERT(zone_lo <= zone_hi);
+     ASSERT(zone_hi < NR_ZONES);
+ 
++    ASSERT(!(memflags & MEMF_keep_scrub) || (memflags & MEMF_no_scrub));
++
+     if ( unlikely(order > MAX_ORDER) )
+         return NULL;
+ 
+     spin_lock(&heap_lock);
+ 
+     /*
+@@ -984,14 +1045,14 @@ static struct page_info *alloc_heap_pages(
+                 first_dirty = 0; /* We've moved past original first_dirty */
+         }
+     }
+ 
+     ASSERT(avail[node][zone] >= request);
+     avail[node][zone] -= request;
++    ASSERT(total_avail_pages >= request);
+     total_avail_pages -= request;
+-    ASSERT(total_avail_pages >= 0);
+ 
+     if ( d && d->outstanding_pages && !(memflags & MEMF_no_refcount) )
+     {
+         /*
+          * Adjust claims in the same locked region where total_avail_pages is
+          * adjusted, not doing so would lead to a window where the amount of
+@@ -1047,23 +1108,34 @@ static struct page_info *alloc_heap_pages(
+ 
+     spin_unlock(&heap_lock);
+ 
+     if ( first_dirty != INVALID_DIRTY_IDX ||
+          (scrub_debug && !(memflags & MEMF_no_scrub)) )
+     {
+-        for ( i = 0; i < (1U << order); i++ )
++        bool cold = d && d != current->domain;
++
++        if ( !(memflags & MEMF_no_scrub) )
+         {
+-            if ( test_and_clear_bit(_PGC_need_scrub, &pg[i].count_info) )
++            for ( i = 0; i < (1U << order); i++ )
+             {
+-                if ( !(memflags & MEMF_no_scrub) )
+-                    scrub_one_page(&pg[i]);
+-
+-                dirty_cnt++;
++                if ( test_and_clear_bit(_PGC_need_scrub, &pg[i].count_info) )
++                {
++                    scrub_one_page(&pg[i], cold);
++                    dirty_cnt++;
++                }
++                else
++                    check_one_page(&pg[i]);
+             }
+-            else if ( !(memflags & MEMF_no_scrub) )
+-                check_one_page(&pg[i]);
++        }
++        else
++        {
++            for ( i = 0; i < (1U << order); i++ )
++                if ( (memflags & MEMF_keep_scrub)
++                     ? test_bit(_PGC_need_scrub, &pg[i].count_info)
++                     : test_and_clear_bit(_PGC_need_scrub, &pg[i].count_info) )
++                    dirty_cnt++;
+         }
+ 
+         if ( dirty_cnt )
+         {
+             spin_lock(&heap_lock);
+             node_need_scrub[node] -= dirty_cnt;
+@@ -1120,19 +1192,26 @@ static int reserve_offlined_page(struct page_info *head)
+                 first_dirty--;
+             continue;
+         }
+ 
+         next_order = cur_order = 0;
+ 
++        /* Attempt to grow the order (size) of the buddy as much as possible. */
+         while ( cur_order < head_order )
+         {
+             next_order = cur_order + 1;
+ 
+-            if ( (cur_head + (1 << next_order)) >= (head + ( 1 << head_order)) )
++            /* Do not grow to next_order if it would go beyond the buddy. */
++            if ( (cur_head + (1 << next_order)) > (head + (1 << head_order)) )
+                 goto merge;
+ 
++            /* Do not grow to next_order if cur_head is not aligned to it. */
++            if ( mfn_x(page_to_mfn(cur_head)) & (1UL << cur_order) )
++                goto merge;
++
++            /* Check for offlined pages in upper half of next_order range. */
+             for ( i = (1 << cur_order), pg = cur_head + (1 << cur_order );
+                   i < (1 << next_order);
+                   i++, pg++ )
+                 if ( page_state_is(pg, offlined) )
+                     break;
+             if ( i == ( 1 << next_order) )
+@@ -1166,14 +1245,14 @@ static int reserve_offlined_page(struct page_info *head)
+     for ( cur_head = head; cur_head < head + ( 1UL << head_order); cur_head++ )
+     {
+         if ( !page_state_is(cur_head, offlined) )
+             continue;
+ 
+         avail[node][zone]--;
++        ASSERT(total_avail_pages > 0);
+         total_avail_pages--;
+-        ASSERT(total_avail_pages >= 0);
+ 
+         page_list_add_tail(cur_head,
+                            test_bit(_PGC_broken, &cur_head->count_info) ?
+                            &page_broken_list : &page_offlined_list);
+ 
+         count++;
+@@ -1317,13 +1396,13 @@ bool scrub_free_pages(void)
+                 dirty_cnt = 0;
+ 
+                 for ( i = pg->u.free.first_dirty; i < (1U << order); i++)
+                 {
+                     if ( test_bit(_PGC_need_scrub, &pg[i].count_info) )
+                     {
+-                        scrub_one_page(&pg[i]);
++                        scrub_one_page(&pg[i], true);
+                         /*
+                          * We can modify count_info without holding heap
+                          * lock since we effectively locked this buddy by
+                          * setting its scrub_state.
+                          */
+                         pg[i].count_info &= ~PGC_need_scrub;
+@@ -1452,12 +1531,14 @@ static bool mark_page_free(struct page_info *pg, mfn_t mfn)
+     page_set_owner(pg, NULL); /* set_gpfn_from_mfn snoops pg owner */
+     set_gpfn_from_mfn(mfn_x(mfn), INVALID_M2P_ENTRY);
+ 
+     return pg_offlined;
+ }
+ 
++static void free_color_heap_page(struct page_info *pg, bool need_scrub);
++
+ /* Free 2^@order set of pages. */
+ static void free_heap_pages(
+     struct page_info *pg, unsigned int order, bool need_scrub)
+ {
+     unsigned long mask;
+     mfn_t mfn = page_to_mfn(pg);
+@@ -1476,12 +1557,21 @@ static void free_heap_pages(
+ 
+         if ( need_scrub )
+         {
+             pg[i].count_info |= PGC_need_scrub;
+             poison_one_page(&pg[i]);
+         }
++
++        if ( pg->count_info & PGC_colored )
++        {
++            ASSERT(order == 0);
++
++            free_color_heap_page(pg, need_scrub);
++            spin_unlock(&heap_lock);
++            return;
++        }
+     }
+ 
+     avail[node][zone] += 1 << order;
+     total_avail_pages += 1 << order;
+     if ( need_scrub )
+     {
+@@ -1562,13 +1652,13 @@ static void free_heap_pages(
+  * return original count_info
+  */
+ static unsigned long mark_page_offline(struct page_info *pg, int broken)
+ {
+     unsigned long nx, x, y = pg->count_info;
+ 
+-    ASSERT(page_is_ram_type(mfn_x(page_to_mfn(pg)), RAM_TYPE_CONVENTIONAL));
++    ASSERT(page_is_offlinable(page_to_mfn(pg)));
+     ASSERT(spin_is_locked(&heap_lock));
+ 
+     do {
+         nx = x = y;
+ 
+         if ( ((x & PGC_state) != PGC_state_offlined) &&
+@@ -1638,13 +1728,13 @@ int offline_page(mfn_t mfn, int broken, uint32_t *status)
+     }
+ 
+     /*
+      * N.B. xen's txt in x86_64 is marked reserved and handled already.
+      * Also kexec range is reserved.
+      */
+-    if ( !page_is_ram_type(mfn_x(mfn), RAM_TYPE_CONVENTIONAL) )
++    if ( !page_is_offlinable(mfn) )
+     {
+         *status = PG_OFFLINE_FAILED | PG_OFFLINE_NOT_CONV_RAM;
+         return -EINVAL;
+     }
+ 
+     /*
+@@ -1715,18 +1805,19 @@ int offline_page(mfn_t mfn, int broken, uint32_t *status)
+     if ( broken )
+         *status |= PG_OFFLINE_BROKEN;
+ 
+     return 0;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ /*
+  * Online the memory.
+  *   The caller should make sure end_pfn <= max_page,
+  *   if not, expand_pages() should be called prior to online_page().
+  */
+-unsigned int online_page(mfn_t mfn, uint32_t *status)
++int online_page(mfn_t mfn, uint32_t *status)
+ {
+     unsigned long x, nx, y;
+     struct page_info *pg;
+     int ret;
+ 
+     if ( !mfn_valid(mfn) )
+@@ -1777,13 +1868,13 @@ unsigned int online_page(mfn_t mfn, uint32_t *status)
+ }
+ 
+ int query_page_offline(mfn_t mfn, uint32_t *status)
+ {
+     struct page_info *pg;
+ 
+-    if ( !mfn_valid(mfn) || !page_is_ram_type(mfn_x(mfn), RAM_TYPE_CONVENTIONAL) )
++    if ( !mfn_valid(mfn) || !page_is_offlinable(mfn) )
+     {
+         dprintk(XENLOG_WARNING, "call expand_pages() first\n");
+         return -EINVAL;
+     }
+ 
+     *status = 0;
+@@ -1799,12 +1890,13 @@ int query_page_offline(mfn_t mfn, uint32_t *status)
+         *status |= PG_OFFLINE_STATUS_OFFLINED;
+ 
+     spin_unlock(&heap_lock);
+ 
+     return 0;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ /*
+  * This function should only be called with valid pages from the same NUMA
+  * node and zone.
+  */
+ static void _init_heap_pages(const struct page_info *pg,
+@@ -1919,31 +2011,164 @@ static void init_heap_pages(
+ 
+         pg += contig_pages;
+         i += contig_pages;
+     }
+ }
+ 
+-static unsigned long avail_heap_pages(
+-    unsigned int zone_lo, unsigned int zone_hi, unsigned int node)
++/*************************
++ * COLORED SIDE-ALLOCATOR
++ *
++ * Pages are grouped by LLC color in lists which are globally referred to as the
++ * color heap. Lists are populated in end_boot_allocator().
++ * After initialization there will be N lists where N is the number of
++ * available colors on the platform.
++ */
++static struct page_list_head *__ro_after_init _color_heap;
++#define color_heap(color) (&_color_heap[color])
++
++static unsigned long *__ro_after_init free_colored_pages;
++
++#ifdef CONFIG_LLC_COLORING
++#define domain_num_llc_colors(d) ((d)->num_llc_colors)
++#define domain_llc_color(d, i)   ((d)->llc_colors[i])
++
++/* Memory required for buddy allocator to work with colored one */
++static unsigned long __initdata buddy_alloc_size =
++    MB(CONFIG_BUDDY_ALLOCATOR_SIZE);
++size_param("buddy-alloc-size", buddy_alloc_size);
++#else
++static inline unsigned int domain_num_llc_colors(const struct domain *d)
+ {
+-    unsigned int i, zone;
+-    unsigned long free_pages = 0;
++    return 0;
++}
++#define domain_llc_color(d, i)   0
++#endif
+ 
+-    if ( zone_hi >= NR_ZONES )
+-        zone_hi = NR_ZONES - 1;
++static void free_color_heap_page(struct page_info *pg, bool need_scrub)
++{
++    unsigned int color;
+ 
+-    for_each_online_node(i)
++    color = page_to_llc_color(pg);
++    free_colored_pages[color]++;
++    /*
++     * Head insertion allows re-using cache-hot pages in configurations without
++     * sharing of colors.
++     */
++    page_list_add(pg, color_heap(color));
++}
++
++static struct page_info *alloc_color_heap_page(unsigned int memflags,
++                                               const struct domain *d)
++{
++    struct page_info *pg = NULL;
++    unsigned int i, color = 0;
++    unsigned long max = 0;
++    bool need_tlbflush = false;
++    uint32_t tlbflush_timestamp = 0;
++    bool need_scrub;
++
++    if ( memflags & ~(MEMF_no_refcount | MEMF_no_owner | MEMF_no_tlbflush |
++                      MEMF_no_icache_flush | MEMF_no_scrub) )
++        return NULL;
++
++    spin_lock(&heap_lock);
++
++    for ( i = 0; i < domain_num_llc_colors(d); i++ )
+     {
+-        if ( !avail[i] )
+-            continue;
+-        for ( zone = zone_lo; zone <= zone_hi; zone++ )
+-            if ( (node == -1) || (node == i) )
+-                free_pages += avail[i][zone];
++        unsigned long free = free_colored_pages[domain_llc_color(d, i)];
++
++        if ( free > max )
++        {
++            color = domain_llc_color(d, i);
++            pg = page_list_first(color_heap(color));
++            max = free;
++        }
+     }
+ 
+-    return free_pages;
++    if ( !pg )
++    {
++        spin_unlock(&heap_lock);
++        return NULL;
++    }
++
++    need_scrub = pg->count_info & PGC_need_scrub;
++    pg->count_info = PGC_state_inuse | (pg->count_info & PGC_colored);
++    free_colored_pages[color]--;
++    page_list_del(pg, color_heap(color));
++
++    if ( !(memflags & MEMF_no_tlbflush) )
++        accumulate_tlbflush(&need_tlbflush, pg, &tlbflush_timestamp);
++
++    init_free_page_fields(pg);
++
++    spin_unlock(&heap_lock);
++
++    if ( !(memflags & MEMF_no_scrub) )
++    {
++        if ( need_scrub )
++            scrub_one_page(pg, d != current->domain);
++        else
++            check_one_page(pg);
++    }
++
++    if ( need_tlbflush )
++        filtered_flush_tlb_mask(tlbflush_timestamp);
++
++    flush_page_to_ram(mfn_x(page_to_mfn(pg)),
++                      !(memflags & MEMF_no_icache_flush));
++
++    return pg;
++}
++
++static void __init init_color_heap_pages(struct page_info *pg,
++                                         unsigned long nr_pages)
++{
++    unsigned long i;
++    bool need_scrub = opt_bootscrub == BOOTSCRUB_IDLE;
++
++#ifdef CONFIG_LLC_COLORING
++    if ( buddy_alloc_size >= PAGE_SIZE )
++    {
++        unsigned long buddy_pages = min(PFN_DOWN(buddy_alloc_size), nr_pages);
++
++        init_heap_pages(pg, buddy_pages);
++        nr_pages -= buddy_pages;
++        buddy_alloc_size -= buddy_pages << PAGE_SHIFT;
++        pg += buddy_pages;
++    }
++#endif
++
++    if ( !_color_heap )
++    {
++        unsigned int max_nr_colors = get_max_nr_llc_colors();
++
++        _color_heap = xvmalloc_array(struct page_list_head, max_nr_colors);
++        free_colored_pages = xvzalloc_array(unsigned long, max_nr_colors);
++        if ( !_color_heap || !free_colored_pages )
++            panic("Can't allocate colored heap. Buddy reserved size is too low");
++
++        for ( i = 0; i < max_nr_colors; i++ )
++            INIT_PAGE_LIST_HEAD(color_heap(i));
++    }
++
++    for ( i = 0; i < nr_pages; i++ )
++    {
++        pg[i].count_info = PGC_colored;
++        free_color_heap_page(&pg[i], need_scrub);
++    }
++}
++
++static void dump_color_heap(void)
++{
++    unsigned int color;
++
++    printk("Dumping color heap info\n");
++    for ( color = 0; color < get_max_nr_llc_colors(); color++ )
++        if ( free_colored_pages[color] > 0 )
++            printk("Color heap[%u]: %lu pages\n",
++                   color, free_colored_pages[color]);
+ }
+ 
+ void __init end_boot_allocator(void)
+ {
+     unsigned int i;
+ 
+@@ -1959,13 +2184,19 @@ void __init end_boot_allocator(void)
+             break;
+         }
+     }
+     for ( i = nr_bootmem_regions; i-- > 0; )
+     {
+         struct bootmem_region *r = &bootmem_region_list[i];
+-        if ( r->s < r->e )
++
++        if ( r->s >= r->e )
++            continue;
++
++        if ( llc_coloring_enabled )
++            init_color_heap_pages(mfn_to_page(_mfn(r->s)), r->e - r->s);
++        else
+             init_heap_pages(mfn_to_page(_mfn(r->s)), r->e - r->s);
+     }
+     nr_bootmem_regions = 0;
+ 
+     if ( !dma_bitsize && arch_want_default_dmazone() )
+         dma_bitsize = arch_get_dma_bitsize();
+@@ -2022,13 +2253,13 @@ static void __init cf_check smp_scrub_heap_pages(void *data)
+         pg = mfn_to_page(_mfn(mfn));
+ 
+         /* Check the mfn is valid and page is free. */
+         if ( !mfn_valid(_mfn(mfn)) || !page_state_is(pg, free) )
+             continue;
+ 
+-        scrub_one_page(pg);
++        scrub_one_page(pg, true);
+     }
+ }
+ 
+ static int __init find_non_smt(unsigned int node, cpumask_t *dest)
+ {
+     cpumask_t node_cpus;
+@@ -2361,13 +2592,13 @@ int assign_pages(
+ #ifndef NDEBUG
+     {
+         unsigned int extra_pages = 0;
+ 
+         for ( i = 0; i < nr; i++ )
+         {
+-            ASSERT(!(pg[i].count_info & ~(PGC_extra | PGC_static)));
++            ASSERT(!(pg[i].count_info & ~PGC_preserved));
+             if ( pg[i].count_info & PGC_extra )
+                 extra_pages++;
+         }
+ 
+         ASSERT(!extra_pages ||
+                ((memflags & MEMF_no_refcount) &&
+@@ -2421,13 +2652,13 @@ int assign_pages(
+     for ( i = 0; i < nr; i++ )
+     {
+         ASSERT(page_get_owner(&pg[i]) == NULL);
+         page_set_owner(&pg[i], d);
+         smp_wmb(); /* Domain pointer must be visible before updating refcnt. */
+         pg[i].count_info =
+-            (pg[i].count_info & (PGC_extra | PGC_static)) | PGC_allocated | 1;
++            (pg[i].count_info & PGC_preserved) | PGC_allocated | 1;
+ 
+         page_list_add_tail(&pg[i], page_to_list(d, &pg[i]));
+     }
+ 
+  out:
+     nrspin_unlock(&d->page_alloc_lock);
+@@ -2455,13 +2686,20 @@ struct page_info *alloc_domheap_pages(
+     zone_hi = min(bits_to_zone(bits), zone_hi);
+     ASSERT(zone_hi != 0);
+ 
+     if ( memflags & MEMF_no_owner )
+         memflags |= MEMF_no_refcount;
+ 
+-    if ( !dma_bitsize )
++    /* Only domains are supported for coloring */
++    if ( d && llc_coloring_enabled )
++    {
++        /* Colored allocation must be done on 0 order */
++        if ( order || (pg = alloc_color_heap_page(memflags, d)) == NULL )
++            return NULL;
++    }
++    else if ( !dma_bitsize )
+         memflags &= ~MEMF_no_dma;
+     else if ( (dma_zone = bits_to_zone(dma_bitsize)) < zone_hi )
+         pg = alloc_heap_pages(dma_zone + 1, zone_hi, order, memflags, d);
+ 
+     if ( (pg == NULL) &&
+          ((memflags & MEMF_no_dma) ||
+@@ -2474,17 +2712,26 @@ struct page_info *alloc_domheap_pages(
+         if ( memflags & MEMF_no_refcount )
+         {
+             unsigned long i;
+ 
+             for ( i = 0; i < (1UL << order); i++ )
+             {
+-                ASSERT(!pg[i].count_info);
+-                pg[i].count_info = PGC_extra;
++                ASSERT(!(pg[i].count_info &
++                         ~((memflags & MEMF_keep_scrub) ? PGC_need_scrub
++                                                        : 0UL)));
++                pg[i].count_info |= PGC_extra;
+             }
+         }
+-        if ( assign_page(pg, order, d, memflags) )
++        /*
++         * Don't add pages with the PGC_need_scrub bit set to the domain, the
++         * caller must clean the bit and then manually call assign_pages().
++         * Otherwise pages still subject to scrubbing would be reachable using
++         * get_page().
++         */
++        if ( !(memflags & MEMF_keep_scrub) &&
++             assign_page(pg, order, d, memflags) )
+         {
+             free_heap_pages(pg, order, memflags & MEMF_no_scrub);
+             return NULL;
+         }
+     }
+ 
+@@ -2544,16 +2791,18 @@ void free_domheap_pages(struct page_info *pg, unsigned int order)
+ 
+             rspin_unlock(&d->page_alloc_lock);
+ 
+             /*
+              * Normally we expect a domain to clear pages before freeing them,
+              * if it cares about the secrecy of their contents. However, after
+-             * a domain has died we assume responsibility for erasure. We do
+-             * scrub regardless if option scrub_domheap is set.
++             * a domain has died or if it has mem-paging enabled we assume
++             * responsibility for erasure. We do scrub regardless if option
++             * scrub_domheap is set.
+              */
+-            scrub = d->is_dying || scrub_debug || opt_scrub_domheap;
++            scrub = d->is_dying || mem_paging_enabled(d) ||
++                    scrub_debug || opt_scrub_domheap;
+         }
+         else
+         {
+             /*
+              * All we need to check is that on dom_cow only order-0 chunks
+              * make it here. Due to the if() above, the only two possible
+@@ -2584,19 +2833,12 @@ unsigned long avail_domheap_pages_region(
+     zone_hi = max_width ? bits_to_zone(max_width) : (NR_ZONES - 1);
+     zone_hi = max_t(int, MEMZONE_XEN + 1, min_t(int, NR_ZONES - 1, zone_hi));
+ 
+     return avail_heap_pages(zone_lo, zone_hi, node);
+ }
+ 
+-unsigned long avail_domheap_pages(void)
+-{
+-    return avail_heap_pages(MEMZONE_XEN + 1,
+-                            NR_ZONES - 1,
+-                            -1);
+-}
+-
+ unsigned long avail_node_heap_pages(unsigned int nodeid)
+ {
+     return avail_heap_pages(MEMZONE_XEN, NR_ZONES -1, nodeid);
+ }
+ 
+ 
+@@ -2622,37 +2864,23 @@ static void cf_check pagealloc_info(unsigned char key)
+             total += n;
+             printk("    heap[%02u]: %lukB free\n", zone, n << (PAGE_SHIFT-10));
+         }
+     }
+ 
+     printk("    Dom heap: %lukB free\n", total << (PAGE_SHIFT-10));
++
++    dump_llc_coloring_info();
+ }
+ 
+ static __init int cf_check pagealloc_keyhandler_init(void)
+ {
+     register_keyhandler('m', pagealloc_info, "memory info", 1);
+     return 0;
+ }
+ __initcall(pagealloc_keyhandler_init);
+ 
+-
+-void scrub_one_page(struct page_info *pg)
+-{
+-    if ( unlikely(pg->count_info & PGC_broken) )
+-        return;
+-
+-#ifndef NDEBUG
+-    /* Avoid callers relying on allocations returning zeroed pages. */
+-    unmap_domain_page(memset(__map_domain_page(pg),
+-                             SCRUB_BYTE_PATTERN, PAGE_SIZE));
+-#else
+-    /* For a production build, clear_page() is the fastest way to scrub. */
+-    clear_domain_page(_mfn(page_to_mfn(pg)));
+-#endif
+-}
+-
+ static void cf_check dump_heap(unsigned char key)
+ {
+     s_time_t      now = NOW();
+     int           i, j;
+ 
+     printk("'%c' pressed -> dumping heap info (now = %"PRI_stime")\n", key,
+@@ -2670,12 +2898,15 @@ static void cf_check dump_heap(unsigned char key)
+     for ( i = 0; i < MAX_NUMNODES; i++ )
+     {
+         if ( !node_need_scrub[i] )
+             continue;
+         printk("Node %d has %lu unscrubbed pages\n", i, node_need_scrub[i]);
+     }
++
++    if ( llc_coloring_enabled )
++        dump_color_heap();
+ }
+ 
+ static __init int cf_check register_heap_trigger(void)
+ {
+     register_keyhandler('H', dump_heap, "dump heap info", 1);
+     return 0;
+@@ -2729,13 +2960,13 @@ void unprepare_staticmem_pages(struct page_info *pg, unsigned long nr_mfns,
+     {
+         mark_page_free(&pg[i], mfn_add(mfn, i));
+ 
+         if ( need_scrub )
+         {
+             /* TODO: asynchronous scrubbing for pages of static memory. */
+-            scrub_one_page(pg);
++            scrub_one_page(pg, true);
+         }
+ 
+         pg[i].count_info |= PGC_static;
+     }
+ 
+     spin_unlock(&heap_lock);

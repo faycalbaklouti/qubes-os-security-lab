@@ -1,0 +1,37 @@
+diff --git a/qubesadmin/storage.py b/qubesadmin/storage.py
+index 11f2d4f..11dabb7 100644
+--- a/qubesadmin/storage.py
++++ b/qubesadmin/storage.py
+@@ -448,7 +448,7 @@ class Pool:
+     def ephemeral_volatile(self) -> bool:
+         """Whether volatile volumes in this pool should be encrypted with an
+            ephemeral key in dom0"""
+-        return bool(self.config['ephemeral_volatile'])
++        return self.config['ephemeral_volatile'] == 'True'
+ 
+     @ephemeral_volatile.setter
+     def ephemeral_volatile(self, value: object) -> None:
+diff --git a/qubesadmin/tests/storage.py b/qubesadmin/tests/storage.py
+index 96e73cd..eb7f5c3 100644
+--- a/qubesadmin/tests/storage.py
++++ b/qubesadmin/tests/storage.py
+@@ -263,6 +263,19 @@ class TestPool(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(pool.usage, 102400)
+         self.assertAllCalled()
+ 
++    def test_013_ephemeral_volatile(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00file\nlvm\n'
++        self.app.expected_calls[('dom0', 'admin.pool.Info', 'file', None)] = \
++            b'0\x00driver=file\n' \
++            b'ephemeral_volatile=False\n'
++        self.app.expected_calls[('dom0', 'admin.pool.Info', 'lvm', None)] = \
++            b'0\x00driver=lvm_thin\n' \
++            b'ephemeral_volatile=True\n'
++        self.assertIs(self.app.pools['file'].ephemeral_volatile, False)
++        self.assertIs(self.app.pools['lvm'].ephemeral_volatile, True)
++        self.assertAllCalled()
++
+     def test_020_volumes(self):
+         self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
+             b'0\x00file\nlvm\n'

@@ -1,0 +1,15 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- The first option leaves out the merge order. If the stage3 and Portage checks move to `sqv` in this PR, Gentoo template builds fail at the first `sqv` call until the qubes-builderv2 change is merged and the executor image is rebuilt (FINDINGS 10-12). Qubes PRs state cross-repository order with `Requires:` (PRS.md 2.3, core-admin#810). | Change "and send the qubes-builderv2 change as a separate PR?" to "and send the qubes-builderv2 change as a separate PR that this one requires?"
+- The second option doesn't say what happens to `sqv` afterwards. As written it reads as "no Sequoia", which drops her suggestion instead of putting it off. Keeping the security fix small and moving the cross-repo switch to a follow-up is the one-problem-per-PR shape (qubes-code-quality C1.6). | "Or would you rather keep `gpg` here, move only the stage3 check to the detached signature, and do the `sqv` switch with the key update in a follow-up?"
+- S2/S11/T2: "But with the release key copy in `keys/`, which expired on 2022-01-01, `gpg` still accepts the signature" puts a fronted phrase and a relative clause before the subject. | "The release key copy in `keys/` expired on 2022-01-01, but `gpg` still accepts the signature: it prints a note and exits 0."
+- T7: the gpg sentence states that gpg accepts the expired key but never says why that matters. A reader could take it as a new security claim against stock code. | Add the reason in a clause: "...exits 0, so nothing notices when the key file goes stale."
+- W1: "a current copy of the same keys here" uses a vague "here". | "a current copy of the same keys in `keys/`"
+- T7/W8: "next to each stage3 tarball" generalizes from one directory listing (FINDINGS 14). | "next to the stage3 tarballs" or "next to each weekly stage3 tarball", only if more than one autobuild directory was checked.
+- Length: 196 visible words against a 13-word median for approved replies (PRS.md section 5). The two requirements earn their place, so the cut has to come from within the sentences, not by dropping facts. | After the rewrites above, check that each sentence carries one reason (D1.5). Leave the SHA1 binding detail out, as planned.
+- Disclosure: the model list has to match the final council record, round 3 included. "checks" doesn't name the verification runs as a step. | "Written with AI assistance (verification runs and reply by Claude Fable 5.2, reviewed by <round 1-3 critics>)."
+
+CHOICE: Plan option A, a direct answer followed by a question to the maintainer. The switch adds a package to another repository's executor lists and replaces a trust-anchor key file, so the maintainers have to decide it (rule 7e, D5.3, S5). Of the two paths the reply offers, I expect the maintainers to prefer the second, followed by a separate `sqv` PR. That keeps the security fix at one problem, avoids a merge-order break across repositories, and leaves the key refresh as a change maintainers can check on its own. The reply should offer that path in those words, as in the second non-blocking item.
+
+VERDICT: ready after the non-blocking changes

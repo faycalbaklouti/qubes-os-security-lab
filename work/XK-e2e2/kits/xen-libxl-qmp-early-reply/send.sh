@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run by the judge only, with the hydroxide swap and the mail lock (JUDGE-QUEUE/README.md).
+set -e
+cd "$(dirname "$0")"
+python3 /home/user/perf2/mail/hsend.py \
+    --to xen-devel@lists.xenproject.org \
+    --cc 'Anthony PERARD <anthony.perard@vates.tech>' \
+    --cc 'Juergen Gross <jgross@suse.com>' \
+    0001-libxl-reject-QMP-replies-to-commands-not-yet-sent.patch "$@"

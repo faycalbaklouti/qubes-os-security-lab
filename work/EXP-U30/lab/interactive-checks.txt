@@ -1,0 +1,85 @@
+# Interactive checks run by lane EXP-U30 on 13 Dec 2026 (outputs copied verbatim from the session; lab u30 dom0 boot_id d4945ae8-e0a9-4030-8d30-4fa6e14f970c unless noted)
+
+## lab dom0: rpm, yum and verify level (16:3xZ)
+$ which yum dnf; ls -la /usr/bin/yum /usr/bin/dnf; rpm -E "%_pkgverify_level"; rpm -q rpm
+/usr/bin/yum
+/usr/bin/dnf
+lrwxrwxrwx 1 root root 4 Sep  2  2025 /usr/bin/dnf -> dnf5
+lrwxrwxrwx 1 root root 4 Sep  2  2025 /usr/bin/yum -> dnf5
+digest
+rpm-4.20.1-1.fc41.x86_64
+
+## lab dom0: xenstore permissions of the qube name key (sys-net = domid 1, its stubdomain sys-net-dm = domid 2), 16:47Z
+domid 1 name=sys-net
+domid 2 name=sys-net-dm
+name = "sys-net" . . . . . . . . . . . . . . . . . . . . . .  (n0,r1)
+name = "sys-net-dm"  . . . . . . . . . . . . . . . . . . . .  (n0,r2)
+target = "1" . . . . . . . . . . . . . . . . . . . . . . . .  (n0,r2)
+
+## lab dom0: stock qubesd code (qubes-core-dom0 4.3.53), /usr/lib/python3.13/site-packages/qubes
+$ grep -n "domain-load" vm/mix/net.py
+292:    @qubes.events.handler("domain-load")
+$ sed -n 766,784p vm/mix/net.py
+    @qubes.events.handler("domain-pre-spawn")      # line 767
+    def on_pre_spawn(self, event, **kwargs):        # line 768
+        ...
+        if self.netvm:
+            self.netvm.reload_connected_ips()
+            self.netvm.set_mapped_ip_info_for_vm(self)
+            self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member   (line 775)
+    @property                                        # line 779
+    def firewall(self):                              # line 780
+        if self._firewall is None:
+            self._firewall = qubes.firewall.Firewall(self)   # line 782
+        return self._firewall
+$ sed -n 528,545p firewall.py
+    def load(self):                                  # line 528
+        """Load firewall settings from a file"""
+        firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
+        if os.path.exists(firewall_conf):
+            ...
+$ sed -n 1820,1833p api/admin.py
+    @qubes.api.method(
+        "admin.vm.firewall.Reload",                  # line 1822
+        ...
+    async def vm_firewall_reload(self):              # line 1827
+        self.enforce(not self.arg)
+        self.fire_event_for_permission()
+        self.dest.fire_event("firewall-changed")     # line 1832
+$ rpm -V qubes-core-dom0 | grep -v __pycache__
+.M.......    /var/run/qubes
+(non-cache rpm -V lines: 1; pycache lines: 10; header check in finding-02/poc/pyc-check.log)
+
+## lab dom0: installed qubessalt (qubes-mgmt-salt-admin-tools 4.2.4)
+84:        shutil.copytree('/srv', output_dir)
+85:        # make sure only pillars for given host are sent
+
+## lab dom0: installed pciback dracut script (qubes-core-dom0-linux 4.3.26)
+40:if getargbool 0 rd.qubes.hide_all_usb; then
+49:    warn 'USB in dom0 is not restricted. Consider rd.qubes.hide_all_usb or usbcore.authorized_default=0.'
+64:    die 'Bogus PCI device list - fix your kernel command line!'
+
+## aws: audit checkouts (local commits vs origin/main)
+qubes-core-admin: branch fix/security-hardening, local commits incl. 328706d0 "firewall, net: resync and schedule expiring firewall rules on load and clone" (not used for shipped-behaviour claims)
+qubes-core-agent-linux: branch fix/security-hardening, local commit 317afe2f "network: do not forward new connections arriving from the uplink" (the qubes-issues#11320 candidate; not shipped)
+qubes-gui-daemon: HEAD local-commits=0 origin/main=4d8c251
+  gui-daemon/xside.c:431:    // Set '_QUBES_VMNAME' property so that Window Manager can read it and nicely display it
+  gui-daemon/xside.c:3475:        snprintf(buf, sizeof(buf), "[%s] %s", g->vmname, untrusted_msg.data);
+qubes-mgmt-salt: main local-commits=0 origin/main=f3619c8
+qubes-mgmt-salt-dom0-virtual-machines: main local-commits=0 origin/main=e0836d5 (qvm/hide-usb-from-dom0.sls: file.append 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX rd.qubes.hide_all_usb"')
+qubes-mgmt-salt-dom0-qvm: main local-commits=0 origin/main=763d186 (_states/ext_state_qvm.py:324 def firewall)
+qubes-vmm-xen-stubdom-linux: main local-commits=0 origin/main=33cfacf
+  be8896b 2022-04-02T20:37:45+02:00 qemu: fix TOLUD for PCI passthrough
+  4eba554 2024-01-21T02:42:57+01:00 Remove TOLUD qemu patch
+qubes-vmm-xen: main local=0
+  38be433 2023-12-27T03:37:32+01:00 Fix guest memory corruption caused by hvmloader
+qubes-core-admin: 5a752a8d 2025-07-14T20:06:57+02:00 New feature to add custom qemu arguments (qemu-extra-args; present in the lab's installed xen.xml, see lab/t0-baseline.log)
+
+## GitHub API (read-only), QubesOS/qubes-issues#4321
+closed completed AppVM with GPU pass-through crashes when more than 3.5 GB (3584MB) of RAM is assigned to it | labels: ['C: core', 'C: Xen', 'P: default', 'r4.1-dom0-stable', 'diagnosed', 'pr submitted', 'affects-4.1', 'affects-4.2'] | updated 2025-01-19T15:41:23Z | closed 2024-01-09T06:46:21Z
+cross-reference: https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/44 qemu: fix TOLUD for PCI passthrough (closed)
+
+## Links the guides hand off to (fetched 13 Dec 2026)
+https://github.com/Qubes-Community/Contents/blob/master/docs/customization/windows-gaming-hvm.md -> HTTP 404 (linked from guide 9515)
+https://neowutran.ovh/qubes/articles/gaming_windows_hvm.html -> self-signed certificate chain (curl error 60 from the workstation and from aws); fetched with -k: 200, 20429 bytes, stubdom=1 vm_name=0 max-ram=0 xenstore-read=0 (work/neowutran-gaming_windows_hvm.html)
+https://forum.qubes-os.org/t/21156 "Quick howto: GPU passthrough with lots of RAM" (6405 views, R4.1): tells readers to set max-ram-below-4g to 2G in the neowutran patch; contains no xenstore-read snippet

@@ -1,0 +1,255 @@
+commit 639dab77fb273c6e889cbef09beca2af23e4404c
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-13T15:57:28+00:00
+
+vm/net: refuse netvm change while an HVM's emulated NIC is in use
+
+An HVM whose guest has no Xen PV network driver (for example Windows
+without the Qubes Windows Tools network driver) reaches the network
+through its emulated network card, which is backed by a network
+interface of the device-model stubdomain. Changing netvm while such a
+qube runs only detaches and re-attaches the guest's own PV interface.
+The stubdomain's interface stays on the old netvm, so the qube keeps
+using the old netvm, even after netvm is set to none.
+
+Refuse such a change while the stubdomain still has its network
+interface. The stubdomain removes that interface when the guest's PV
+drivers unplug the emulated card, so qubes that use PV network drivers
+can still change netvm while running.
+
+The new check and the existing one for a stopped new netvm live in
+check_netvm_change(), which changes nothing. A change of default_netvm
+runs it for every qube that uses the default before detaching the first
+one, so a refused change leaves all of them connected.
+
+Related to QubesOS/qubes-issues#6829
+
+diff --git a/qubes/app.py b/qubes/app.py
+index d42c28fa..095370f3 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -2030,6 +2030,11 @@ class Qubes(qubes.PropertyHolder):
+     ):
+         # pylint: disable=unused-argument,invalid-name
+         # on reset, newvalue is not given: the default is None
++        # check every qube before detaching the first one, so a refused
++        # change leaves all of them connected
++        for vm in self.domains:
++            if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
++                vm.check_netvm_change(newvalue)
+         for vm in self.domains:
+             if hasattr(vm, "netvm") and vm.property_is_default("netvm"):
+                 # Use pre-set event instead of pre-reset, so it can get both
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 29e2eb5d..3fd17d1b 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -1504,6 +1504,75 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.app.default_netvm = None
+ 
++    def test_210_default_netvm_change_emulated_nic(self):
++        netvm1 = self.app.add_new_vm(
++            "AppVM",
++            name="netvm1",
++            template=self.template,
++            label="red",
++            provides_network=True,
++            netvm=None,
++        )
++        netvm2 = self.app.add_new_vm(
++            "AppVM",
++            name="netvm2",
++            template=self.template,
++            label="red",
++            provides_network=True,
++            netvm=None,
++        )
++        self.app.default_netvm = netvm1
++        # sorts before test-hvm, so it is handled first
++        appvm = self.app.add_new_vm(
++            "AppVM", name="test-appvm", template=self.template, label="red"
++        )
++        hvm = self.app.add_new_vm(
++            "AppVM",
++            name="test-hvm",
++            template=self.template,
++            label="red",
++            virt_mode="hvm",
++        )
++        with (
++            mock.patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            mock.patch.object(qubes.app.VMMConnection, "offline_mode", False),
++            mock.patch.object(qubes.app.VMMConnection, "xs") as mock_xs,
++            mock.patch.object(
++                qubes.vm.qubesvm.QubesVM,
++                "stubdom_xid",
++                property(lambda vm: 5 if vm is hvm else -1),
++            ),
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.attach_network"
++            ) as mock_attach,
++            mock.patch(
++                "qubes.vm.mix.net.NetVMMixin.detach_network"
++            ) as mock_detach,
++            mock.patch("qubes.vm.qubesvm.QubesVM.update_qdb_netvm_entries"),
++        ):
++
++            with self.subTest("emulated network card in use"):
++                mock_xs.ls.return_value = ["0"]
++                with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                    self.app.default_netvm = netvm2
++                with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                    del self.app.default_netvm
++                mock_detach.assert_not_called()
++                mock_attach.assert_not_called()
++                self.assertIs(self.app.default_netvm, netvm1)
++                self.assertIs(appvm.netvm, netvm1)
++                self.assertIs(hvm.netvm, netvm1)
++
++            with self.subTest("emulated network card unplugged by PV drivers"):
++                mock_xs.ls.return_value = []
++                self.app.default_netvm = netvm2
++                mock_detach.assert_called()
++                mock_attach.assert_called()
++                self.assertIs(appvm.netvm, netvm2)
++                self.assertIs(hvm.netvm, netvm2)
++
++        self.app.default_netvm = None
++
+     def test_300_preload_default_dispvm(self):
+         """Fire event for new setting from no previous one."""
+         self.appvm.features["preload-dispvm-max"] = "1"
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..0fa2ec55 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -157,6 +157,64 @@ class TC_00_NetVMMixin(
+                 mock_detach.reset_mock()
+                 mock_attach.reset_mock()
+ 
++    def test_147_netvm_change_emulated_nic(self):
++        vm = self.get_vm(virt_mode="hvm")
++        self.setup_netvms(vm)
++        self.app.vmm.offline_mode = False
++        self.app.vmm.libvirt_mock.lookupByUUID.return_value.ID.return_value = 4
++        # device-model-domid of the running HVM
++        self.app.vmm.xs.read.return_value = "5"
++        with (
++            patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            patch("qubes.vm.mix.net.NetVMMixin.attach_network") as mock_attach,
++            patch("qubes.vm.mix.net.NetVMMixin.detach_network") as mock_detach,
++            patch("qubes.vm.qubesvm.QubesVM.update_qdb_netvm_entries"),
++        ):
++
++            with self.subTest("emulated network card in use"):
++                self.app.vmm.xs.ls.return_value = ["0"]
++                with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                    vm.netvm = self.netvm2
++                with self.assertRaises(qubes.exc.QubesVMNotHaltedError):
++                    vm.netvm = None
++                self.app.vmm.xs.read.assert_called_with(
++                    "", "/local/domain/4/image/device-model-domid"
++                )
++                self.app.vmm.xs.ls.assert_called_with(
++                    "", "/local/domain/5/device/vif"
++                )
++                self.assertIs(vm.netvm, self.netvm1)
++                mock_detach.assert_not_called()
++                mock_attach.assert_not_called()
++
++            with self.subTest("setting the same netvm again"):
++                vm.netvm = self.netvm1
++                mock_detach.assert_called_once()
++                mock_attach.assert_called_once()
++                mock_detach.reset_mock()
++                mock_attach.reset_mock()
++
++            with self.subTest("emulated network card unplugged by PV drivers"):
++                self.app.vmm.xs.ls.return_value = []
++                vm.netvm = self.netvm2
++                mock_detach.assert_called_once()
++                mock_attach.assert_called_once()
++                mock_detach.reset_mock()
++                mock_attach.reset_mock()
++
++            with self.subTest("stubdomain without network interface"):
++                self.app.vmm.xs.ls.return_value = None
++                vm.netvm = self.netvm1
++                mock_detach.assert_called_once()
++                mock_attach.assert_called_once()
++
++        with self.subTest("halted qube"):
++            self.app.vmm.xs.ls.reset_mock()
++            self.app.vmm.xs.ls.return_value = ["0"]
++            vm.netvm = self.netvm2
++            self.assertIs(vm.netvm, self.netvm2)
++            self.app.vmm.xs.ls.assert_not_called()
++
+     def test_146_netvm_defer(self):
+         # pylint: disable=too-many-statements
+         vm = self.get_vm()
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..a1d7fa73 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -593,22 +593,47 @@ class NetVMMixin(qubes.events.Emitter):
+             oldvalue=oldvalue,
+         )
+ 
++    def check_netvm_change(self, newvalue):
++        """Check that netvm of this qube can be changed to *newvalue* now.
++
++        This changes nothing, so a change of the default netvm can check
++        all affected qubes before it detaches the first one.
++
++        :raises qubes.exc.QubesVMError: when the change is not possible
++        """
++        if self.app.vmm.offline_mode or not self.is_running():
++            return
++        if newvalue is not None and not newvalue.is_running():
++            raise qubes.exc.QubesVMNotStartedError(
++                newvalue,
++                "Cannot dynamically attach to stopped qube {!s}".format(
++                    newvalue
++                ),
++            )
++        # The emulated network card of an HVM is connected through its
++        # stubdomain's network interface, and that interface stays on the
++        # old netvm. The stubdomain removes it once the guest's PV drivers
++        # unplug the emulated card.
++        stubdom_xid = self.stubdom_xid
++        if (
++            newvalue is not self.netvm
++            and stubdom_xid > 0
++            and self.app.vmm.xs.ls(
++                "", "/local/domain/{}/device/vif".format(stubdom_xid)
++            )
++        ):
++            raise qubes.exc.QubesVMNotHaltedError(
++                self,
++                "Cannot change netvm of running qube {!s} until it is shut "
++                "down: its emulated network card would stay connected to "
++                "the old netvm".format(self),
++            )
++
+     @qubes.events.handler("property-pre-set:netvm")
+     def on_property_pre_set_netvm(self, event, name, newvalue, oldvalue=None):
+         """Run sanity checks before setting a new NetVM"""
+         # pylint: disable=unused-argument
+-        if newvalue is not None:
+-            if (
+-                not self.app.vmm.offline_mode
+-                and self.is_running()
+-                and not newvalue.is_running()
+-            ):
+-                raise qubes.exc.QubesVMNotStartedError(
+-                    newvalue,
+-                    "Cannot dynamically attach to stopped qube {!s}".format(
+-                        newvalue
+-                    ),
+-                )
++        self.check_netvm_change(newvalue)
+ 
+         deferred_from = self.features.get("deferred-netvm-original", None)
+         if self.is_paused():

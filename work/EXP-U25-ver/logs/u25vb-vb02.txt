@@ -1,0 +1,218 @@
+## TAG=VB-02 start 2026-12-13T16:22:46Z boot_id=319377df-d6de-47ea-b738-27d296e2a80c
+Qubes release 4.3.2 (R4.3)
+6.18.51-1.qubes.fc41.x86_64
+qubes-core-dom0-4.3.51-1.fc41.noarch
+qubes-utils-4.3.19-1.fc41.x86_64
+systemd-udev-256.17-1.fc41.x86_64
+util-linux-2.40.4-1.fc41.x86_64
+eb50504d53bc16307acd5d6785e66d0128602ddbbc9b459e17d84d2da285df07  /root/ver/qubes-core-dom0-linux-4.3.26-1.fc41.x86_64.rpm
+4c0c63b7c4e3e3e64993a08b902b68ebf7afd46af3e6d746c20856caf95ee950  /root/ver/qubes-core-dom0-linux-4.3.26-1.1.u25ver.fc41.x86_64.rpm
+## official package: signature and install
+/root/ver/qubes-core-dom0-linux-4.3.26-1.fc41.x86_64.rpm: digests signatures OK
+qubes-core-dom0-linux-4.3.26-1.fc41   ########################################
+Cleaning up / removing...
+qubes-core-dom0-linux-4.3.23-1.fc41   ########################################
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+rpm -V clean
+## the victim writes a marker into its own private volume, then stops
+victim start rc=0
+2026-12-13 16:22:56.296 qrexec-client[10626]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.e2e-u25v-victim: No such file or directory
+## qvm-block while a Btrfs qube runs (no user loop yet)
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+qvm-shutdown: error: Failed to shut down: e2e-u25v-victim
+## qvm-block after it stopped
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+reader start rc=0
+
+================ ARM 1 baseline: official qubes-core-dom0-linux-4.3.26-1 ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T16:23:59Z
+package: qubes-core-dom0-linux-4.3.26-1.fc41.x86_64   rules sha256: b6379866cb80c2ad   rpm -V: clean
+## 1. attach four image files the documented way (losetup -f --show FILE)
+loops: /dev/loop0 /dev/loop1 /dev/loop2 /dev/loop3
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop1  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop2  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop3  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+## 2. detach them (losetup -d)
+udev properties of /dev/loop0 after detach: DM_UDEV_DISABLE_DISK_RULES_FLAG=1
+qvm-block list after detach:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop1  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop2  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop3  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+## 3. start a qube; its volumes take the lowest free loop numbers
+victim start rc=0
+/dev/loop0 /var/lib/qubes/appvms/e2e-u25v-victim/root-dirty.img
+/dev/loop1 /var/lib/qubes/appvms/e2e-u25v-victim/private-dirty.img
+/dev/loop2 /var/lib/qubes/appvms/e2e-u25v-victim/volatile-dirty.img
+/dev/loop3 /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+/dev/loop7 /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+qvm-block list now:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop1  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop2  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop3  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+## 4. the victim's private volume is loop1; try to attach dom0:loop1 to another qube (read-only)
+attach rc=0
+RESULT [ARM 1 baseline: official qubes-core-dom0-linux-4.3.26-1]: stale entries after losetup -d = 4 of 4; attach of dom0:loop1 rc=0; the other qube read: 2026-12-13 16:24:12.025 qrexec-client[10979]: qrexec-daemon-common.c:268:connect_unix_socket: connect /var/run/qubes/qrexec.e2e-u25v-reader: No such file or directory
+qvm-shutdown: error: Failed to shut down: e2e-u25v-victim
+
+================ install the patched package (same tag + 3-line patch) ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T16:25:22Z
+package: qubes-core-dom0-linux-4.3.26-1.fc41.x86_64   rules sha256: b6379866cb80c2ad   rpm -V: clean
+qubes-core-dom0-linux-4.3.26-1.1.u25ve########################################
+Cleaning up / removing...
+qubes-core-dom0-linux-4.3.26-1.fc41   ########################################
+qubes-core-dom0-linux-4.3.26-1.1.u25ver.fc41.x86_64
+rpm -V clean
+20a21,23
+> # A detached loop device has no backing file; let udev-block-add-change
+> # remove it from the exported devices
+> ENV{DEVTYPE}=="disk", TEST!="loop/backing_file", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1", GOTO="qubes-ignore-devices-end"
+  Success: 1
+  Fail:    0
+## entries left behind by arm 1 before any new event:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop1  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop2  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop3  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+## the same after one change event per loop device with the patched rule:
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop1  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop2  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop3  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+
+================ ARM 2 patched: qubes-core-dom0-linux-4.3.26-1.1.u25ver ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T16:25:28Z
+package: qubes-core-dom0-linux-4.3.26-1.1.u25ver.fc41.x86_64   rules sha256: 494956e3d9956d2c   rpm -V: clean
+## 1. attach four image files the documented way (losetup -f --show FILE)
+loops: /dev/loop0 /dev/loop1 /dev/loop2 /dev/loop3
+dom0:loop0  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop1  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+dom0:loop2  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop3  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+## 2. detach them (losetup -d)
+udev properties of /dev/loop0 after detach: DM_UDEV_DISABLE_DISK_RULES_FLAG=1 QUBES_EXPORT_BLOCK_DEVICE=1
+qvm-block list after detach:
+(no matching entry)
+## 3. start a qube; its volumes take the lowest free loop numbers
+victim start rc=0
+/dev/loop0 /var/lib/qubes/appvms/e2e-u25v-victim/root-dirty.img
+/dev/loop1 /var/lib/qubes/appvms/e2e-u25v-victim/private-dirty.img
+/dev/loop2 /var/lib/qubes/appvms/e2e-u25v-victim/volatile-dirty.img
+/dev/loop3 /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+/dev/loop7 /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+qvm-block list now:
+(no matching entry)
+## 4. the victim's private volume is loop1; try to attach dom0:loop1 to another qube (read-only)
+qvm-block: error: backend vm dom0 doesn't expose block device 'loop1'
+attach rc=1
+RESULT [ARM 2 patched: qubes-core-dom0-linux-4.3.26-1.1.u25ver]: stale entries after losetup -d = 0 of 4; attach of dom0:loop1 rc=1; the other qube read: nothing
+qvm-shutdown: error: Failed to shut down: e2e-u25v-victim
+
+================ MUST KEEP WORKING, with the patched package ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T16:26:37Z
+package: qubes-core-dom0-linux-4.3.26-1.1.u25ver.fc41.x86_64   rules sha256: 494956e3d9956d2c   rpm -V: clean
+-- M1 a user image is listed, attaches, is readable, detaches, and disappears after losetup -d
+dom0:loop8  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+M1 attach rc=0
+VER-USER-IMAGE-OK
+while attached:
+dom0:loop8  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  e2e-u25v-reader (attached: read-only=yes, frontend-dev=xvdi)
+M1 detach rc=0
+dom0:loop8  Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+after losetup -d:
+(no matching entry)
+-- M2 an image mounted in dom0 is not offered (qubes-core-admin#805 test_001)
+(no matching entry)
+after umount:
+(no matching entry)
+-- M3 a loop used by device-mapper is hidden, the dm device is listed, both go away (test_010, test_013)
+dom0:dm-2  Block_Storage: hosted by dom0 ver-test-dm  
+after dmsetup remove:
+dom0:loop8  Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+after losetup -d:
+(no matching entry)
+-- M4 the loop that 'qvm-start --cdrom dom0:FILE' sets up: bound, listed, attached, losetup -d while in use (autoclear), released on detach
+listed after 1 polls:
+dom0:loop8  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+Error: Got empty response from qubesd. See journalctl in dom0 for details.
+M4 attach rc=1
+losetup -l while still attached: /dev/loop8 0 
+(no matching entry)
+Error: dom0:loop8:0000:0000::?****** not found.
+M4 detach rc=1
+after detach: bound=1
+(no matching entry)
+-- M5 volumes of a running Btrfs qube stay hidden from udev probing and from qvm-block
+Error: domain e2e-u25v-victim is already running
+  /dev/loop1 private-dirty.img: DM_UDEV_DISABLE_DISK_RULES_FLAG=1 UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1
+  /dev/loop2 volatile-dirty.img: DM_UDEV_DISABLE_DISK_RULES_FLAG=1 UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1
+  /dev/loop0 root-dirty.img: DM_UDEV_DISABLE_DISK_RULES_FLAG=1 UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1
+(no matching entry)
+-- M6 a second file-reflink pool outside /var/lib/qubes
+pool2 qube start rc=0
+/dev/loop1 /srv/ver-pool2/appvms/e2e-u25v-p2q/private-dirty.img
+/dev/loop2 /srv/ver-pool2/appvms/e2e-u25v-p2q/volatile-dirty.img
+(no matching entry)
+qvm-shutdown: error: Failed to shut down: e2e-u25v-p2q
+after shutdown:
+(no matching entry)
+qvm-remove: error: Domain is not powered off: 'e2e-u25v-p2q'
+
+-- M7 helper or rule errors in the journal during this run
+(end of journal check)
+-- M8 qvm-block has no leftover entry of this run:
+(no matching entry)
+
+================ put the official package back ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T16:28:05Z
+package: qubes-core-dom0-linux-4.3.26-1.1.u25ver.fc41.x86_64   rules sha256: 494956e3d9956d2c   rpm -V: clean
+qubes-core-dom0-linux-4.3.26-1.fc41   ########################################
+Cleaning up / removing...
+qubes-core-dom0-linux-4.3.26-1.1.u25ve########################################
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+rpm -V clean
+/root/ver/qubes-core-dom0-linux-4.3.26-1.fc41.x86_64.rpm: digests signatures OK
+
+================ ARM 3 reverted: official qubes-core-dom0-linux-4.3.26-1 again ================
+where: dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c 2026-12-13T16:28:09Z
+package: qubes-core-dom0-linux-4.3.26-1.fc41.x86_64   rules sha256: b6379866cb80c2ad   rpm -V: clean
+## 1. attach four image files the documented way (losetup -f --show FILE)
+loops: /dev/loop8 /dev/loop9 /dev/loop10 /dev/loop11
+dom0:loop10  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop11  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+dom0:loop8   Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop9   Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+## 2. detach them (losetup -d)
+udev properties of /dev/loop8 after detach: DM_UDEV_DISABLE_DISK_RULES_FLAG=1
+qvm-block list after detach:
+dom0:loop10  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop11  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+dom0:loop8   Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop9   Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+## 3. start a qube; its volumes take the lowest free loop numbers
+victim start rc=0
+/dev/loop10 /var/lib/qubes/appvms/e2e-u25v-victim/volatile-dirty.img
+/dev/loop11 /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+/dev/loop3  /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+/dev/loop7  /var/lib/qubes/vm-kernels/6.18.51-1.fc41/modules.img
+/dev/loop8  /var/lib/qubes/appvms/e2e-u25v-victim/root-dirty.img
+/dev/loop9  /var/lib/qubes/appvms/e2e-u25v-victim/private-dirty.img
+qvm-block list now:
+dom0:loop10  Block_Storage: hosted by dom0 /root/ver-img/photos-3.img  
+dom0:loop11  Block_Storage: hosted by dom0 /root/ver-img/photos-4.img  
+dom0:loop8   Block_Storage: hosted by dom0 /root/ver-img/photos-1.img  
+dom0:loop9   Block_Storage: hosted by dom0 /root/ver-img/photos-2.img  
+## 4. the victim's private volume is loop9; try to attach dom0:loop9 to another qube (read-only)
+attach rc=0
+RESULT [ARM 3 reverted: official qubes-core-dom0-linux-4.3.26-1 again]: stale entries after losetup -d = 4 of 4; attach of dom0:loop9 rc=0; the other qube read: xvdi    2G 1 cat: /mnt/v/ver-marker.txt: No such file or directory
+qvm-shutdown: error: Failed to shut down: e2e-u25v-victim
+
+## cleanup: drop the stale entries arm 3 left, keep the qubes for the next script
+removed loop10
+removed loop11
+removed loop8
+removed loop9
+(no matching entry)
+VB-02 DONE 2026-12-13T16:29:22Z

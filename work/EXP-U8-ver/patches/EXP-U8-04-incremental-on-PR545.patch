@@ -1,0 +1,48 @@
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index f08204d..f2e4eba 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -559,22 +559,32 @@ class ExtractWorker3(Process):
+             if self.import_process is not None:
+                 self.import_process.terminate()
+             self.tar2_process.terminate()
++        import_failed = False
+         if wait:
+             self.tar2_process.wait()
+             if self.import_process is not None:
+                 self.import_process.join()
++                import_failed = self.import_process.exitcode != 0
++                self.import_process = None
+         elif self.tar2_process.poll() is None:
+             return
++        elif self.import_process is not None:
++            self.import_process.join()
++            import_failed = self.import_process.exitcode != 0
++            self.import_process = None
+         self.collect_tar_output()
+         if self.tar2_process.stderr:
+             self.tar2_process.stderr.close()
+-        if self.tar2_process.returncode != 0:
++        if self.tar2_process.returncode != 0 or import_failed:
+             self.log.error(
+-                "ERROR: unable to extract files for %s, tar "
++                "ERROR: unable to extract files for %s (tar=%s, import_failed=%s), tar "
+                 "output:\n  %s",
+                     self.tar2_current_file,
++                    self.tar2_process.returncode,
++                    import_failed,
+                     "\n  ".join(self.tar2_stderr))
+-            self.failed_files.append(self.tar2_current_file)
++            if not terminate:
++                self.failed_files.append(self.tar2_current_file)
+         else:
+             # Finished extracting the tar file
+             # if that was whole-directory archive, handle
+@@ -2025,6 +2035,7 @@ class BackupRestore:
+         except Exception as err:  # pylint: disable=broad-except
+             self.log.error('Failed to restore volume %s (size %s) of VM %s: %s',
+                 volume.name, file_size, vm.name, err)
++            raise
+ 
+     def check_disk_space(self) -> None:
+         """

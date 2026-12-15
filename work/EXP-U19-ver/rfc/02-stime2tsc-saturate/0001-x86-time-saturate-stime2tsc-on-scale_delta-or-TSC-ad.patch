@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sun, 13 Dec 2026 02:00:00 +0000
+Subject: [RFC PATCH] x86/time: saturate stime2tsc() on scale_delta() or TSC addition overflow
+
+An unprivileged PV, PVH, or HVM guest can overflow stime2tsc() on
+TSC-deadline APIC hosts by setting a far-future timer, programming
+MSR_IA32_TSC_DEADLINE in the past and stalling that host pCPU in a
+continuous APIC timer interrupt loop.
+
+When reprogram_timer() converts a timer deadline via stime2tsc(),
+scale_delta(stime_delta, &sys_to_tsc) shifts delta left by
+sys_to_tsc.shift (+2 on 2-4 GHz CPUs, +3 on 4-8 GHz CPUs).  Any
+delta >= (1ULL << (64 - sys_to_tsc.shift)) overflows the 64-bit left
+shift and wraps stime2tsc() into the past while the timer remains far
+in the future in Xen's timer heap.
+
+Unlike the opt-in Viridian STIMER path addressed earlier, default
+unprivileged guests reach stime2tsc() directly through
+VCPUOP_set_singleshot_timer (xen/common/domain.c) and
+MSR_IA32_TSC_DEADLINE (xen/arch/x86/hvm/vlapic.c).
+
+Compare stime against t->stamp.local_stime before subtracting in
+unsigned arithmetic (avoiding signed subtraction overflow), and
+saturate stime2tsc() to ~0ULL whenever shifting delta or adding
+t->stamp.local_tsc would overflow uint64_t.
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO.  If the change looks right, please take it over under
+your own name.  The patch and this analysis were prepared with AI
+assistance.
+
+Follow-up to "[RFC PATCH] x86/viridian: prevent overflow and zero
+interval in start_stimer()"
+(<179710976338.3732406.5946460840315570186@proton.me>), which capped
+only the opt-in Viridian STIMER caller and noted that saturating
+stime2tsc() itself was worth a follow-up.  Default PV, PVH, and HVM
+guests without Viridian reach the same stime2tsc() shift overflow
+through VCPUOP_set_singleshot_timer and MSR_IA32_TSC_DEADLINE.
+
+Note on security@xenproject.org Cc: this finding is already public (no
+embargo), and allows an unprivileged default guest to livelock a host
+pCPU on TSC-deadline hosts (shift is +2 on the 2.70 GHz test CPU).
+
+Tested on Xen staging fd1959f8f6f5 (CONFIG_DEBUG=n and CONFIG_DEBUG=y,
+gcc 13.3.0) inside nested KVM QEMU (4 vCPUs, 2.70 GHz x86_64; host
+KSM=1, dom0 KSM=0), an ASan/UBSan C harness across 2.10-6.00 GHz
+scale factors, and -Werror build plus xen-syms disassembly on
+stable-4.19 (43da705865, Qubes R4.3 config; git apply --check clean on
+Qubes's 4.19.6 tree).
+
+Untested scope: no host pCPU livelock was re-triggered against
+unpatched Xen via VCPUOP_set_singleshot_timer or MSR_IA32_TSC_DEADLINE
+in this verification pass (defensive scope; the stime2tsc()
+delta <<= 2 host pCPU soft-lockup on stock fd1959f is already
+documented in the earlier Viridian STIMER proof).  Not tested on
+bare-metal Xen hardware.
+
+Key before/after results:
+
+  ASan/UBSan stime2tsc math harness (2.10-6.00 GHz):
+    freq=2.70GHz shift=+2 boundary=0x4000000000000000
+      stock_tsc=0x3edd410c56 (delta=+86) patched_tsc=0xffffffffffffffff
+    freq=4.50GHz shift=+3 boundary=0x2000000000000000
+      stock_tsc=0x3edd410c90 (delta=+144) patched_tsc=0xffffffffffffffff
+
+  Stock staging (CONFIG_DEBUG=n, default guests pinned CPU 0,
+  non-hanging reachability check):
+    HVM64: STOCK_REACH_VCPUOP: set(0x4000000080000000)=0 stop=0
+           STOCK_REACH_CPUID_TDT: ecx_bit24=1
+           STOCK_REACH_MSR_TDT: wrmsr(~0ULL) accepted and disarmed cleanly
+    PV64:  STOCK_REACH_VCPUOP: set(0x4000000080000000)=0 stop=0
+
+  Patched staging (CONFIG_DEBUG=n and CONFIG_DEBUG=y, pinned solo on
+  CPU 1 with VCPUOP_stop_periodic_timer):
+    HVM64: VCPUOP_set_singleshot_timer: stop_per=0 rc1(0x4000..)=0
+           elapsed1=136055930 rc2(7ff..fe)=0 rc3(STIME_MAX)=0 stop=0
+           MSR_IA32_TSC_DEADLINE: far_future_irqs=0 short_irqs=1
+    PV64:  VCPUOP_set_singleshot_timer: stop_per=0 rc1(0x4000..)=0
+           elapsed1=135013642 rc2(7ff..fe)=0 rc3(STIME_MAX)=0 stop=0
+    Standard XTF hvm64 and pv64 selftest: Test result: SUCCESS
+
+Full verbatim logs, xen-syms disassembly, and test sources:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c56d05b5e2e63acd7cb8a3a3c12647ec1f98759/proofs/xenproject__xen__stime2tsc-overflow/README.md
+
+ xen/arch/x86/time.c | 22 +++++++++++++++-------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 7a99f1d..ba597d0 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1179,8 +1179,8 @@ uint64_t __init calibrate_apic_timer(void)
+ uint64_t stime2tsc(s_time_t stime)
+ {
+     const struct cpu_time *t = &this_cpu(cpu_time);
+-    s_time_t stime_delta = stime - t->stamp.local_stime;
+-    uint64_t delta = 0;
++    struct time_scale sys_to_tsc;
++    uint64_t delta;
+ 
+     /*
+      * While for reprogram_timer() the capping at 0 isn't relevant (the returned
+@@ -1188,12 +1188,20 @@ uint64_t stime2tsc(s_time_t stime)
+      * cstate_restore_tsc() this is relevant: We need to avoid moving the TSC
+      * backwards (relative to when it may last have been read).
+      */
+-    if ( stime_delta > 0 )
+-    {
+-        struct time_scale sys_to_tsc = scale_reciprocal(t->tsc_scale);
++    if ( stime <= t->stamp.local_stime )
++        return t->stamp.local_tsc;
+ 
+-        delta = scale_delta(stime_delta, &sys_to_tsc);
+-    }
++    delta = (uint64_t)stime - (uint64_t)t->stamp.local_stime;
++    sys_to_tsc = scale_reciprocal(t->tsc_scale);
++
++    if ( sys_to_tsc.shift > 0 &&
++         (sys_to_tsc.shift >= 64 ||
++          delta >= (1ULL << (64 - sys_to_tsc.shift))) )
++        return ~0ULL;
++
++    delta = scale_delta(delta, &sys_to_tsc);
++    if ( t->stamp.local_tsc > ~0ULL - delta )
++        return ~0ULL;
+ 
+     return t->stamp.local_tsc + delta;
+ }
+-- 
+2.43.0
+

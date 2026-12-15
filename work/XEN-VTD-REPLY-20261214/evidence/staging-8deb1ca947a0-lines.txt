@@ -1,0 +1,287 @@
+# xen.git staging lines cited in CHECK.md
+# clone: git clone --single-branch --branch staging https://xenbits.xen.org/git-http/xen.git (aws2, 2026-12-14)
+# HEAD: 8deb1ca947a01c1c2117a6a5736efb4e29046ac7 2026-12-14 09:25:51 +0100 x86emul: ARPL register form doesn't access (write) memory
+
+=== xen/drivers/passthrough/vtd/iommu.c:2418-2438
+  2418	void clear_fault_bits(struct vtd_iommu *iommu)
+  2419	{
+  2420	    unsigned long flags;
+  2421	
+  2422	    spin_lock_irqsave(&iommu->register_lock, flags);
+  2423	
+  2424	    if ( dmar_readl(iommu->reg, DMAR_FSTS_REG) & DMA_FSTS_PPF )
+  2425	    {
+  2426	        unsigned int reg = cap_fault_reg_offset(iommu->cap);
+  2427	        unsigned int end = reg + cap_num_fault_regs(iommu->cap);
+  2428	
+  2429	        do {
+  2430	           dmar_writel(iommu->reg, reg + 12, DMA_FRCD_F);
+  2431	           reg += PRIMARY_FAULT_REG_LEN;
+  2432	        } while ( reg < end );
+  2433	    }
+  2434	
+  2435	    dmar_writel(iommu->reg, DMAR_FSTS_REG, DMA_FSTS_FAULTS);
+  2436	
+  2437	    spin_unlock_irqrestore(&iommu->register_lock, flags);
+  2438	}
+
+=== xen/drivers/passthrough/vtd/iommu.c:1022-1023
+  1022	#define PRIMARY_FAULT_REG_LEN (16)
+  1023	static void __do_iommu_page_fault(struct vtd_iommu *iommu)
+
+=== xen/drivers/passthrough/vtd/iommu.c:1037-1039
+  1037	    fault_index = dma_fsts_fault_record_index(fault_status);
+  1038	    reg = cap_fault_reg_offset(iommu->cap);
+  1039	    while (1)
+
+=== xen/drivers/passthrough/vtd/iommu.c:1048-1070
+  1048	        spin_lock_irqsave(&iommu->register_lock, flags);
+  1049	        data = dmar_readl(iommu->reg, reg +
+  1050	                          fault_index * PRIMARY_FAULT_REG_LEN + 12);
+  1051	        if ( !(data & DMA_FRCD_F) )
+  1052	        {
+  1053	            spin_unlock_irqrestore(&iommu->register_lock, flags);
+  1054	            break;
+  1055	        }
+  1056	
+  1057	        fault_reason = dma_frcd_fault_reason(data);
+  1058	        type = dma_frcd_type(data);
+  1059	
+  1060	        data = dmar_readl(iommu->reg, reg +
+  1061	                          fault_index * PRIMARY_FAULT_REG_LEN + 8);
+  1062	        source_id = dma_frcd_source_id(data);
+  1063	
+  1064	        guest_addr = dmar_readq(iommu->reg, reg +
+  1065	                                fault_index * PRIMARY_FAULT_REG_LEN);
+  1066	        guest_addr = dma_frcd_page_addr(guest_addr);
+  1067	        /* clear the fault */
+  1068	        dmar_writel(iommu->reg, reg +
+  1069	                    fault_index * PRIMARY_FAULT_REG_LEN + 12, DMA_FRCD_F);
+  1070	        spin_unlock_irqrestore(&iommu->register_lock, flags);
+
+=== xen/drivers/passthrough/vtd/iommu.h:68-68
+    68	#define cap_num_fault_regs(c)  ((((c) >> 40) & 0xff) + 1)
+
+=== xen/drivers/passthrough/vtd/iommu.h:74-74
+    74	#define cap_fault_reg_offset(c)    ((((c) >> 24) & 0x3ff) * 16)
+
+=== xen/drivers/passthrough/vtd/iommu.h:165-177
+   165	#define DMA_FSTS_PFO (1u << 0)
+   166	#define DMA_FSTS_PPF (1u << 1)
+   167	#define DMA_FSTS_AFO (1u << 2)
+   168	#define DMA_FSTS_APF (1u << 3)
+   169	#define DMA_FSTS_IQE (1u << 4)
+   170	#define DMA_FSTS_ICE (1u << 5)
+   171	#define DMA_FSTS_ITE (1u << 6)
+   172	#define DMA_FSTS_FAULTS (DMA_FSTS_PFO | DMA_FSTS_AFO | DMA_FSTS_APF | \
+   173	                         DMA_FSTS_IQE | DMA_FSTS_ICE | DMA_FSTS_ITE)
+   174	#define dma_fsts_fault_record_index(s) (((s) >> 8) & 0xff)
+   175	
+   176	/* FRCD_REG, 32 bits access */
+   177	#define DMA_FRCD_F (1u << 31)
+
+=== xen/drivers/passthrough/vtd/intremap.c:784-789
+   784	    for_each_drhd_unit ( drhd )
+   785	    {
+   786	        iommu = drhd->iommu;
+   787	
+   788	        /* Clear previous faults */
+   789	        clear_fault_bits(iommu);
+
+=== xen/drivers/passthrough/vtd/iommu.c:2467-2484
+  2467	static int __must_check init_vtd_hw(bool resume)
+  2468	{
+  2469	    struct acpi_drhd_unit *drhd;
+  2470	    struct vtd_iommu *iommu;
+  2471	    int ret;
+  2472	    unsigned long flags;
+  2473	    u32 sts;
+  2474	
+  2475	    /*
+  2476	     * Basic VT-d HW init: set VT-d interrupt, clear VT-d faults, etc.
+  2477	     */
+  2478	    for_each_drhd_unit ( drhd )
+  2479	    {
+  2480	        adjust_irq_affinity(drhd);
+  2481	
+  2482	        iommu = drhd->iommu;
+  2483	
+  2484	        clear_fault_bits(iommu);
+
+=== xen/drivers/passthrough/vtd/dmar.h:107-111
+   107	#define for_each_rmrr_device(rmrr, bdf, idx)            \
+   108	    list_for_each_entry(rmrr, &acpi_rmrr_units, list)   \
+   109	        /* assume there never is a bdf == 0 */          \
+   110	        for (idx = 0; (bdf = rmrr->scope.devices[idx]) && \
+   111	                 idx < rmrr->scope.devices_cnt; idx++)
+
+=== xen/drivers/passthrough/vtd/dmar.c:320-331
+   320	    if ( (cnt = scope_device_count(start, end)) < 0 )
+   321	        return cnt;
+   322	
+   323	    if ( cnt > 0 )
+   324	    {
+   325	        scope->devices = xzalloc_array(u16, cnt);
+   326	        if ( !scope->devices )
+   327	            return -ENOMEM;
+   328	
+   329	        gfx_only = drhd && !drhd->include_all;
+   330	    }
+   331	    scope->devices_cnt = cnt;
+
+=== xen/drivers/passthrough/vtd/dmar.c:435-435
+   435	        scope->devices[didx++] = PCI_BDF(bus, path->dev, path->fn);
+
+=== xen/drivers/passthrough/vtd/dmar.c:1008-1018
+  1008	    rmrr->scope.devices = xmalloc_array(u16, dev_count);
+  1009	    if ( !rmrr->scope.devices )
+  1010	    {
+  1011	        xfree(rmrr);
+  1012	        return -ENOMEM;
+  1013	    }
+  1014	
+  1015	    seg = 0;
+  1016	    for ( idx = 0; idx < dev_count; idx++ )
+  1017	    {
+  1018	        rmrr->scope.devices[idx] = sbdf[idx];
+
+=== xen/drivers/passthrough/vtd/dmar.c:1035-1035
+  1035	    rmrr->scope.devices_cnt = dev_count;
+
+=== users of for_each_rmrr_device
+xen/drivers/passthrough/vtd/dmar.c:1163:    for_each_rmrr_device ( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/dmar.h:107:#define for_each_rmrr_device(rmrr, bdf, idx)            \
+xen/drivers/passthrough/vtd/iommu.c:1708:    for_each_rmrr_device( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2331:    for_each_rmrr_device ( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2387:    for_each_rmrr_device ( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2592:    for_each_rmrr_device ( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2831:        for_each_rmrr_device( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2875:    for_each_rmrr_device( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2897:    for_each_rmrr_device( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:2920:    for_each_rmrr_device( rmrr, bdf, i )
+xen/drivers/passthrough/vtd/iommu.c:3190:    for_each_rmrr_device ( rmrr, bdf, i )
+
+=== docs/process/sending-patches.pandoc:209-222
+   209	The author must be a natural person (not a team or just a company) and the
+   210	`Signed-off-by:` tag must include the real name of the author (no pseudonym).
+   211	
+   212	AI agents MUST NOT add `Signed-off-by:` tags. Only humans can legally
+   213	certify the Developer Certificate of Origin (DCO). The human submitter
+   214	is responsible for:
+   215	
+   216	* Reviewing all AI-generated code
+   217	* Ensuring compliance with licensing requirements
+   218	* Adding their own `Signed-off-by:` tag to certify the DCO
+   219	* Taking full responsibility for the contribution
+   220	
+   221	By signing the patch with her/his name the author explicitly confirms to have
+   222	made the contribution conforming to the `Developer's Certificate of Origin`:
+
+=== CONTRIBUTING:65-71
+    65	Developer's Certificate of Origin
+    66	---------------------------------
+    67	
+    68	All patches to the Xen Project code base must include the line
+    69	"Signed-off-by: your_name <your_email>" at the end of the change
+    70	description. This is required and indicates that you certify the patch
+    71	under the "Developer's Certificate of Origin" which states:
+
+=== AGENTS.md:24-40
+    24	## 1. Three rules that come before everything else
+    25	
+    26	1. **A possible security issue goes to `security@xenproject.org` first,
+    27	   and nowhere else.** Not to xen-devel, not to an issue tracker, not into
+    28	   a commit message, not onto a public branch or CI pipeline. Section 5
+    29	   says how to recognise one and what to do. If in doubt, treat it as one.
+    30	2. **The human is the author and the sender.** You prepare; they review,
+    31	   sign off and send. A `Signed-off-by:` tag always names a natural
+    32	   person, because only a person can certify the Developer's Certificate
+    33	   of Origin. Never add one that names you, a tool or a model: such a tag
+    34	   is not accepted. When the human you work for asks you to add their own
+    35	   `Signed-off-by:`, do it; that request is their certification. Do not
+    36	   add a person's tag without being asked, and do not send mail, push, or
+    37	   post on someone's behalf unless they told you to in this session.
+    38	3. **Say what you did and did not verify.** "Builds on x86_64 and arm64,
+    39	   not booted" is useful. "Tested" without saying how is not. Do not
+    40	   invent test results, review tags, or reasons.
+
+=== MAINTAINERS:214-217
+   214	
+   215	ACPI
+   216	M:	Jan Beulich <jan@xenproject.org>
+   217	S:	Supported
+
+=== MAINTAINERS:631-640
+   631	X86 ARCHITECTURE
+   632	M:	Jan Beulich <jan@xenproject.org>
+   633	M:	Andrew Cooper <andrew.cooper3@citrix.com>
+   634	M:	Roger Pau Monné <roger.pau@amd.com>
+   635	R:	Teddy Astie <teddy.astie@vates.tech>
+   636	S:	Supported
+   637	L:	xen-devel@lists.xenproject.org
+   638	F:	xen/arch/x86/
+   639	F:	xen/drivers/passthrough/vtd/
+   640	F:	xen/include/public/arch-x86/
+
+=== Assisted-by mentions left in sending-patches.pandoc and AGENTS.md
+docs/process/sending-patches.pandoc:0
+AGENTS.md:0
+
+=== commits cited
+80589800ae 2021-06-24 Jan Beulich: VT-d: clear_fault_bits() should clear all fault bits
+7d621b2b12 2008-07-22 Keir Fraser: x86: Fix the dom0 booting hang when VT-d is enabled.
+f800030ddb 2008-07-04 Keir Fraser: Restructure VT-d device scope and PCI bridge handling
+ccfe4e0845 2007-09-14 kfraser@localhost.localdomain: Intel vt-d specific changes in arch/x86/hvm/vmx/vtd.
+5a6de28c70 2026-12-09 Stefano Stabellini: docs: drop the Assisted-by: tag
+16f1eff127 2026-12-04 Roger Pau Monne: docs: introduce a top-level reference for AI agents
+fefe9682f9 2026-12-10 Jan Beulich: ioreq: avoid insufficiently set up servers
+0171b33bbc 2026-12-07 Jan Beulich: x86/HVM/MTRR: use domain_vcpu()
+
+=== 80589800ae62 hunk in clear_fault_bits()
+@@ -2094,13 +2094,23 @@ static int __hwdom_init setup_hwdom_device(u8 devfn, struct pci_dev *pdev)
+ 
+ void clear_fault_bits(struct vtd_iommu *iommu)
+ {
+-    u64 val;
+     unsigned long flags;
+ 
+     spin_lock_irqsave(&iommu->register_lock, flags);
+-    val = dmar_readq(iommu->reg, cap_fault_reg_offset(iommu->cap) + 8);
+-    dmar_writeq(iommu->reg, cap_fault_reg_offset(iommu->cap) + 8, val);
++
++    if ( dmar_readl(iommu->reg, DMAR_FSTS_REG) & DMA_FSTS_PPF )
++    {
++        unsigned int reg = cap_fault_reg_offset(iommu->cap);
++        unsigned int end = reg + cap_num_fault_regs(iommu->cap);
++
++        do {
++           dmar_writel(iommu->reg, reg + 12, DMA_FRCD_F);
++           reg += PRIMARY_FAULT_REG_LEN;
++        } while ( reg < end );
++    }
++
+     dmar_writel(iommu->reg, DMAR_FSTS_REG, DMA_FSTS_FAULTS);
++
+     spin_unlock_irqrestore(&iommu->register_lock, flags);
+ }
+ 
+
+=== history of the for_each_rmrr_device loop line
+--- ccfe4e0845 2007-09-14 kfraser@localhost.localdomain Intel vt-d specific changes in arch/x86/hvm/vmx/vtd.
+--- f800030ddb 2008-07-04 Keir Fraser Restructure VT-d device scope and PCI bridge handling
+--- a/xen/drivers/passthrough/vtd/dmar.h
++        for (idx = 0; (bdf = rmrr->scope.devices[i]) && \
+--- 7d621b2b12 2008-07-22 Keir Fraser x86: Fix the dom0 booting hang when VT-d is enabled.
+--- a/xen/drivers/passthrough/vtd/dmar.h
+-        for (idx = 0; (bdf = rmrr->scope.devices[i]) && \
++        for (idx = 0; (bdf = rmrr->scope.devices[idx]) && \
+
+=== commits touching vtd/, docs/process/, AGENTS.md since our base fd1959f8f6f5
+(end)
+
+=== git apply --check of the VT-d patches on HEAD
+0001-VT-d-clear_fault_bits-should-walk-all-fault-recordin.patch: OK
+0002-VT-d-check-the-index-before-reading-the-RMRR-device-.patch: OK
+sha256:
+de66823cb0287f601e6f231ce693623e2c85b9159f69aebbc1726704b867fbcc  0001-VT-d-clear_fault_bits-should-walk-all-fault-recordin.patch
+361bea37e8483cbbcdb32d394ffa46f99b364826b9c749f6c3feb27bce5cad73  0002-VT-d-check-the-index-before-reading-the-RMRR-device-.patch

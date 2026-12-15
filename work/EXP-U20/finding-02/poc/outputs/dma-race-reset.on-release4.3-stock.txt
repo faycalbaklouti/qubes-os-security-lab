@@ -1,0 +1,160 @@
+# host=qubes-lab-aws2 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:47:05Z
+# binary=bin/release4.3-stock/qemu-system-i386 sha256=d3e91f9caaa1021085646166d00a1b736d1ce7f21ce6bbf8d1c184286adde09f version=QEMU emulator version 9.0.2
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/qubes-lab/runs/completion-20261212/EXP-U20/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-race-reset.qtest sha256=b689c842ae8aa9eba9d75b03ab27fb9b1b6266963a5c013670f448ac79a30c3d
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1 -device ide-hd,drive=d1,bus=ide.1,unit=0 -L <pc-bios of the tree>
+# EXP-U20 finding-02, second reproducer (no unaligned PRD entry involved): the secondary IDE
+# channel holds the whole bounce buffer with a slow read (its null-co disk has 5 s latency), so the
+# primary channel's DMA has to wait for a map client. QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0
+#   -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1
+#   -device ide-hd,drive=d1,bus=ide.1,unit=0
+> outl 0xcf8 0x80000920
+==1948256==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000001] OPENED
+[R +5.034309] outl 0xcf8 0x80000920
+[S +5.034369] OK
+  < OK
+> outl 0xcfc 0x0000c000
+[R +5.035204] outl 0xcfc 0x0000c000
+[S +5.035248] OK
+  < OK
+> outl 0xcf8 0x80000904
+[R +5.035312] outl 0xcf8 0x80000904
+[S +5.035329] OK
+  < OK
+> outw 0xcfc 0x0005
+[R +5.035379] outw 0xcfc 0x0005
+[S +5.035919] OK
+  < OK
+# Secondary channel: READ DMA of 8 sectors into 4096 bytes at 0xe0001000 (no RAM: bounce buffer, 4096 bytes).
+> writel 0x18000 0xe0001000
+[R +5.035989] writel 0x18000 0xe0001000
+[S +5.036138] OK
+  < OK
+> writel 0x18004 0x80001000
+[R +5.036178] writel 0x18004 0x80001000
+[S +5.036194] OK
+  < OK
+> outl 0xc00c 0x00018000
+[R +5.036243] outl 0xc00c 0x00018000
+[S +5.036263] OK
+  < OK
+> outb 0x176 0xe0
+[R +5.036310] outb 0x176 0xe0
+[S +5.036328] OK
+  < OK
+> outb 0x172 0x08
+[R +5.036372] outb 0x172 0x08
+[S +5.036388] OK
+  < OK
+> outb 0x173 0x00
+[R +5.036430] outb 0x173 0x00
+[S +5.036446] OK
+  < OK
+> outb 0x174 0x00
+[R +5.036490] outb 0x174 0x00
+[S +5.036505] OK
+  < OK
+> outb 0x175 0x00
+[R +5.036554] outb 0x175 0x00
+[S +5.036569] OK
+  < OK
+> outb 0x177 0xc8
+[R +5.036635] outb 0x177 0xc8
+[S +5.036661] OK
+  < OK
+> outb 0xc008 0x09
+[R +5.036705] outb 0xc008 0x09
+[S +5.036771] OK
+  < OK
+# Primary channel: READ DMA of 1 sector into 512 bytes at 0xe0000000 -> no bounce buffer left, waits.
+> writel 0x10000 0xe0000000
+[R +5.036826] writel 0x10000 0xe0000000
+[S +5.036843] OK
+  < OK
+> writel 0x10004 0x80000200
+[R +5.036889] writel 0x10004 0x80000200
+[S +5.036903] OK
+  < OK
+> outl 0xc004 0x00010000
+[R +5.036949] outl 0xc004 0x00010000
+[S +5.036964] OK
+  < OK
+> outb 0x1f6 0xe0
+[R +5.037008] outb 0x1f6 0xe0
+[S +5.037023] OK
+  < OK
+> outb 0x1f2 0x01
+[R +5.037057] outb 0x1f2 0x01
+[S +5.037072] OK
+  < OK
+> outb 0x1f3 0x00
+[R +5.037117] outb 0x1f3 0x00
+[S +5.037135] OK
+  < OK
+> outb 0x1f4 0x00
+[R +5.037178] outb 0x1f4 0x00
+[S +5.037193] OK
+  < OK
+> outb 0x1f5 0x00
+[R +5.037244] outb 0x1f5 0x00
+[S +5.037259] OK
+  < OK
+> outb 0x1f7 0xc8
+[R +5.037304] outb 0x1f7 0xc8
+[S +5.037321] OK
+  < OK
+> outb 0xc000 0x09
+[R +5.037360] outb 0xc000 0x09
+[S +5.037379] OK
+  < OK
+# Both channels busy (bus-master status 0x01):
+> inb 0xc002
+[R +5.037430] inb 0xc002
+[S +5.037445] OK 0x0001
+  < OK 0x0001
+> inb 0xc00a
+[R +5.037495] inb 0xc00a
+[S +5.037510] OK 0x0001
+  < OK 0x0001
+# Guest reset while the secondary read is in flight and the primary waits for the bounce buffer.
+> outb 0xcf9 0x06
+[R +5.037557] outb 0xcf9 0x06
+[S +5.037574] OK
+  < OK
+> clock_step 1000000
+!! no reply within 20 s to command 28 (clock_step 1000000): QEMU stopped answering
+!! QEMU main thread stack (gdb):
+   [Thread debugging using libthread_db enabled]
+   [Switching to thread 1 (Thread 0x7aececabc000 (LWP 1948256))]
+   #0  0x00007aeced91b910 in ppoll () from /lib/x86_64-linux-gnu/libc.so.6
+   #0  0x00007aeced91b910 in ppoll () at /lib/x86_64-linux-gnu/libc.so.6
+   #1  0x00005887850f4df1 in __interceptor_ppoll ()
+   #2  0x00005887870faa95 in qemu_poll_ns (fds=<optimized out>, nfds=<optimized out>, timeout=-1) at ../util/qemu-timer.c:339
+   #3  0x000058878708390d in fdmon_poll_wait (ctx=ctx@entry=0x513000061b00, ready_list=ready_list@entry=0x7ffd2e201180, timeout=timeout@entry=-1) at ../util/fdmon-poll.c:79
+   #4  0x000058878707cb8b in aio_poll (ctx=0x513000061b00, blocking=<optimized out>) at ../util/aio-posix.c:670
+   #5  0x0000588786c391cb in bdrv_aio_cancel (acb=0x50e00002e9c0) at ../block/io.c:2928
+   #6  0x00005887856fe578 in ide_bus_reset (bus=0x52b000001b00) at ../hw/ide/core.c:2533
+   #7  0x00005887857440ed in piix_ide_reset (dev=<optimized out>) at ../hw/ide/piix.c:114
+   #8  0x0000588786a4143b in resettable_phase_hold (obj=0x52b0000010d0, opaque=<optimized out>, type=<optimized out>) at ../hw/core/resettable.c:184
+   #9  0x0000588786a24aca in bus_reset_child_foreach (obj=<optimized out>, cb=<optimized out>, opaque=<optimized out>, type=<optimized out>) at ../hw/core/bus.c:97
+   #10 0x0000588786a40cf1 in resettable_phase_hold (obj=0x51d000019080, opaque=<optimized out>, type=<optimized out>) at ../hw/core/resettable.c:173
+   #11 0x0000588786a38db9 in device_reset_child_foreach (obj=<optimized out>, cb=<optimized out>, opaque=<optimized out>, type=<optimized out>) at ../hw/core/qdev.c:276
+   #12 0x0000588786a40cf1 in resettable_phase_hold (obj=0x51c000002880, opaque=<optimized out>, type=<optimized out>) at ../hw/core/resettable.c:173
+   #13 0x0000588786a24aca in bus_reset_child_foreach (obj=<optimized out>, cb=<optimized out>, opaque=<optimized out>, type=<optimized out>) at ../hw/core/bus.c:97
+   #14 0x0000588786a40cf1 in resettable_phase_hold (obj=0x50c00002be40, opaque=<optimized out>, type=<optimized out>) at ../hw/core/resettable.c:173
+   #15 0x0000588786a3e5ee in resettable_container_child_foreach (obj=<optimized out>, cb=<optimized out>, opaque=<optimized out>, type=<optimized out>) at ../hw/core/resetcontainer.c:54
+   #16 0x0000588786a40cf1 in resettable_phase_hold (obj=0x5060000200c0, opaque=<optimized out>, type=<optimized out>) at ../hw/core/resettable.c:173
+   #17 0x0000588786a3edd4 in resettable_assert_reset (obj=<optimized out>, type=RESET_TYPE_COLD) at ../hw/core/resettable.c:60
+   #18 0x0000588786a3ea0f in resettable_reset (obj=<optimized out>, type=<optimized out>) at ../hw/core/resettable.c:45
+   #19 0x00005887863a7844 in pc_machine_reset (machine=<optimized out>, reason=SHUTDOWN_CAUSE_HOST_ERROR) at ../hw/i386/pc.c:1754
+   #20 0x0000588785ffd0e1 in qemu_system_reset (reason=reason@entry=SHUTDOWN_CAUSE_GUEST_RESET) at ../system/runstate.c:492
+   #21 0x0000588785ffe9d2 in main_loop_should_exit (status=<optimized out>) at ../system/runstate.c:749
+   #22 qemu_main_loop () at ../system/runstate.c:782
+   #23 0x0000588786a208ae in qemu_default_main () at ../system/main.c:37
+   #24 0x00007aeced82a1ca in ??? () at /lib/x86_64-linux-gnu/libc.so.6
+   #25 0x00007aeced82a28b in __libc_start_main () at /lib/x86_64-linux-gnu/libc.so.6
+   #26 0x00005887850b30b5 in _start ()
+# sent 28 commands; exit 124 (hang)
+# exit status 124

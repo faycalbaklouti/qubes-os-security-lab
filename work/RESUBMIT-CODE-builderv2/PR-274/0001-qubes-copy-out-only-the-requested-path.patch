@@ -1,0 +1,123 @@
+From 96b935628feacd8eafaea53c746802760a5e46ba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 11:51:27 +0000
+Subject: [PATCH] qubes: copy out only the requested path
+
+A compromised fetch disposable can add files to the source of another
+component. qfile-unpacker writes every top-level entry it receives
+into the directory it is given, not only the requested one. The fetch
+stage copies each component's source into the sources directory that
+all components share. A git hook planted this way runs when the
+builder fetches that component again.
+
+Unpack into an empty directory inside the destination, and move the
+requested entry into place only if nothing else arrived. Otherwise the
+copy-out fails without moving anything into place. Report filesystem
+errors in this step as copy-out errors, so that the executor can clean
+up the disposable.
+---
+ qubesbuilder/executors/qubes.py | 33 ++++++++++++++++++++----------
+ tests/test_executors.py         | 36 +++++++++++++++++++++++++++++++++
+ 2 files changed, 58 insertions(+), 11 deletions(-)
+
+diff --git a/qubesbuilder/executors/qubes.py b/qubesbuilder/executors/qubes.py
+index 9dfdece..cc7c4fd 100644
+--- a/qubesbuilder/executors/qubes.py
++++ b/qubesbuilder/executors/qubes.py
+@@ -23,6 +23,7 @@ import shutil
+ import subprocess
+ from pathlib import Path, PurePath
+ from shlex import quote
++from tempfile import TemporaryDirectory
+ from time import sleep
+ from typing import List, Optional, Tuple, Union
+ 
+@@ -133,17 +134,27 @@ class QubesExecutor(Executor):
+         else:
+             unpacker_path = old_unpacker_path
+         encoded_src_path = encode_for_vmexec(str(src))
+-        qrexec_call(
+-            executor=self,
+-            what="copy-out",
+-            vm=self.dispvm,
+-            service=f"{self.copy_out_service}+{encoded_src_path}",
+-            args=[
+-                unpacker_path,
+-                str(os.getuid()),
+-                str(dst),
+-            ],
+-        )
++        # the disposable may send more than the requested entry
++        try:
++            with TemporaryDirectory(dir=dst, prefix=".copy-out-") as tmp:
++                qrexec_call(
++                    executor=self,
++                    what="copy-out",
++                    vm=self.dispvm,
++                    service=f"{self.copy_out_service}+{encoded_src_path}",
++                    args=[
++                        unpacker_path,
++                        str(os.getuid()),
++                        tmp,
++                    ],
++                )
++                if os.listdir(tmp) != [src.name]:
++                    msg = f"Failed to copy-out: expected only '{src.name}'"
++                    raise ExecutorError(msg, name=self.dispvm)
++                os.rename(Path(tmp) / src.name, dst_path)
++        except OSError as e:
++            msg = f"Failed to copy-out into {dst}: {e.strerror}"
++            raise ExecutorError(msg, name=self.dispvm) from e
+ 
+         if dig_holes and not dst_path.is_dir():
+             try:
+diff --git a/tests/test_executors.py b/tests/test_executors.py
+index b2eb2fa..fb5aa9c 100644
+--- a/tests/test_executors.py
++++ b/tests/test_executors.py
+@@ -411,6 +411,42 @@ def test_qubes_on_error_noclean():
+     executor.cleanup()
+ 
+ 
++def test_qubes_copy_out_extra_entry():
++    executor = LinuxQubesExecutor(
++        os.environ.get("QUBES_EXECUTOR_DISPVM", "builder-dvm")
++    )
++    tmp = executor.get_builder_dir() / "tmp"
++    # make the qube's copy-out service send "other" as well
++    service = "/usr/local/etc/qubes-rpc/qubesbuilder.FileCopyOut"
++    agent = f"/usr/lib/qubes/qfile-agent {tmp}/hello {tmp}/other"
++    cmd = [
++        f"mkdir -p {tmp}/other",
++        f"touch {tmp}/hello {tmp}/other/added",
++        f"printf '#!/bin/sh\\n{agent}\\n' | sudo tee {service} >/dev/null",
++    ]
++    with tempfile.TemporaryDirectory() as temp_dir:
++        other = Path(temp_dir) / "other"
++        other.mkdir()
++        (other / "file").touch()
++
++        with pytest.raises(ExecutorError, match="expected only 'hello'"):
++            executor.run(cmd, [], [(tmp / "hello", Path(temp_dir))])
++
++        assert os.listdir(temp_dir) == ["other"]
++        assert os.listdir(other) == ["file"]
++
++
++def test_qubes_copy_out_unwritable_destination():
++    executor = LinuxQubesExecutor(
++        os.environ.get("QUBES_EXECUTOR_DISPVM", "builder-dvm")
++    )
++    hello = executor.get_builder_dir() / "hello"
++    with tempfile.TemporaryDirectory() as temp_dir:
++        os.chmod(temp_dir, 0o555)
++        with pytest.raises(ExecutorError, match="Failed to copy-out"):
++            executor.run([f"touch {hello}"], [], [(hello, Path(temp_dir))])
++
++
+ def test_qubes_command_helpers():
+     assert encode_for_vmexec("A b") == "A-20b"
+     assert encode_for_vmexec("a-b") == "a--b"
+-- 
+2.43.0
+

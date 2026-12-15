@@ -1,0 +1,61 @@
+From 37fb51baee896a4cfeba4fbe4007b508ee9053ad Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:44:14 +0000
+Subject: [PATCH] Fix NameError crashes in list/install and restrict
+ task_install to 3isec-* packages
+
+- qubes-task: fix NameError (result.stderr -> available_result.stderr),
+  validate package matches ^3isec-[A-Za-z0-9._-]+$, drop --allowerasing, and
+  pass '--' before the package name.
+- qubes-task-gui: fix NameError (undefined 'packages' in Worker.install).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-task     | 9 ++++++---
+ qubes-task-gui | 2 +-
+ 2 files changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/qubes-task b/qubes-task
+index 38a0040..58559b2 100755
+--- a/qubes-task
++++ b/qubes-task
+@@ -18,7 +18,7 @@ def list_tasks(args=None):
+             else:
+                 print("No available tasks")
+         else:
+-          print(f"Error listing tasks: {result.stderr}", file=sys.stderr)
++          print(f"Error listing tasks: {available_result.stderr}", file=sys.stderr)
+     except Exception as e:
+         print(f"Failed to list tasks: {e}", file=sys.stderr)
+         sys.exit(1)
+@@ -35,9 +35,12 @@ def task_info(package):
+         print(f"Failed to get information: {e}",file=sys.stderr)
+         sys.exit(1)
+ 
+-def task_install(package):   
++def task_install(package):
++    if not package or not re.fullmatch(r'3isec-[A-Za-z0-9._-]+', package):
++        print(f"Invalid 3isec package name: {package}", file=sys.stderr)
++        sys.exit(1)
+     try:
+-        cmd = ['sudo', 'qubes-dom0-update', '--quiet', '--assumeyes', '--allowerasing', package]
++        cmd = ['sudo', 'qubes-dom0-update', '--quiet', '--assumeyes', '--', package]
+         print(f"Installing package: {package}")
+         result = subprocess.run(cmd, capture_output=True, text=True)
+         if result.returncode == 0:
+diff --git a/qubes-task-gui b/qubes-task-gui
+index fd9af81..14d796c 100755
+--- a/qubes-task-gui
++++ b/qubes-task-gui
+@@ -35,7 +35,7 @@ class Worker(QObject):
+             available_cmd = ['sudo', 'qubes-dom0-update', '-y', package ]
+             available_result = subprocess.run(available_cmd, capture_output=True, text=True)
+             if available_result.returncode == 0:
+-                self.packagesInstalled.emit(packages)
++                self.packagesInstalled.emit([package])
+             else:
+                 self.errorOccurred.emit("Failed to install packages")
+         except Exception as e:
+-- 
+2.43.0
+

@@ -1,0 +1,1 @@
+Attempt 1 of round 5 was stopped on purpose at about 21:35 UTC, after Claude Fable 5.2 answered (1 blocking point) and while GPT 6.3 Astra and Gemini 4 Neon were still waiting for critic slots. Fable's blocking point needs a text change (the #293 sentence pair was GPT 6.3 Astra's round-1 line), so the round runs again on the revised text; round-5 is the counted round.

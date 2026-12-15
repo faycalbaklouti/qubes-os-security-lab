@@ -1,0 +1,1 @@
+P=/usr/lib/python3.13/site-packages/qubes/vm/mix/net.py; sed -n '1,60p;180,399p;700,787p' $P

@@ -1,0 +1,1 @@
+I read this as a code review task following PROMPT.md - I'll read PROMPT.md and any referenced context, inspect the repository and diff, and produce the requested review sections. I'll stop when the review is complete in the exact format requested.

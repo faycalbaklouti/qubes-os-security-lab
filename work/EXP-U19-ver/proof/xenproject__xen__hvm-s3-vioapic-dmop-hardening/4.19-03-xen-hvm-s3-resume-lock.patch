@@ -1,0 +1,49 @@
+From 6477de90cf7227e841e9c5a2203fc6320cd723a1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 01:31:34 +0000
+Subject: [RFC PATCH] x86/hvm: serialize hvm_s3_resume() with domain_lock(d)
+
+hvm_s3_suspend() sets is_s3_suspended under domain_lock(d) before
+resetting vCPUs and emulated devices (including vioapic_reset(), which
+zeroes vioapic->domain without irq_lock). hvm_s3_resume() did not hold
+domain_lock(d), allowing a concurrent resume to unpause the domain
+mid-reset.
+
+Serialize hvm_s3_resume() with domain_lock(d) and unpause after
+releasing it.
+---
+ xen/arch/x86/hvm/hvm.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
+index fb4b906..1d5196b 100644
+--- a/xen/arch/x86/hvm/hvm.c
++++ b/xen/arch/x86/hvm/hvm.c
+@@ -4071,14 +4071,21 @@ static void hvm_s3_suspend(struct domain *d)
+ 
+ static void hvm_s3_resume(struct domain *d)
+ {
+-    if ( test_and_clear_bool(d->arch.hvm.is_s3_suspended) )
++    bool resume;
++
++    domain_lock(d);
++    resume = test_and_clear_bool(d->arch.hvm.is_s3_suspended);
++    if ( resume )
+     {
+         struct vcpu *v;
+ 
+-        for_each_vcpu( d, v )
++        for_each_vcpu ( d, v )
+             hvm_set_guest_tsc(v, 0);
+-        domain_unpause(d);
+     }
++    domain_unlock(d);
++
++    if ( resume )
++        domain_unpause(d);
+ }
+ 
+ static int hvmop_flush_tlb_all(void)
+-- 
+2.43.0
+

@@ -1,0 +1,249 @@
+From dd40cbd0f2dce05560a087a197de0a0025fdfc22 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:23:26 +0000
+Subject: [PATCH 1/2] tests: cover qmemman's do_balance()
+
+Run SystemState.do_balance() against a fake Xen: free memory is
+distributed, a domain below its preferred memory gets more at once,
+other domains are cut down to their preferred memory when memory is
+short, and the memory of a removed domain is given to the others.
+
+The Xen bindings are available in dom0 only, so import systemstate with
+them mocked.
+---
+ qubes/tests/qmemman.py | 90 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 90 insertions(+)
+
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index b520227c..353f8196 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -16,6 +16,8 @@
+ #
+ # You should have received a copy of the GNU General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
++import os
++import tempfile
+ import unittest.mock
+ 
+ import qubes.qmemman.domainstate
+@@ -23,6 +25,13 @@ import qubes.qmemman.algo
+ 
+ import qubes.tests
+ 
++# the Xen bindings are available in dom0 only
++with unittest.mock.patch.dict(
++    "sys.modules",
++    {"xen": unittest.mock.Mock(), "xen.lowlevel": unittest.mock.Mock()},
++):
++    import qubes.qmemman.systemstate
++
+ MB = 1024 * 1024
+ 
+ 
+@@ -315,3 +324,84 @@ class TC_00_Qmemman_algo(qubes.tests.QubesTestCase):
+                 ("5", 697932185),
+             ],
+         )
++
++
++class TC_10_Qmemman_systemstate(qubes.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        self.state = qubes.qmemman.systemstate.SystemState()
++        self.state.all_phys_mem = 4096 * MB
++        self.state.xs = unittest.mock.Mock()
++        # no memory/static-max, a domain may get all_phys_mem
++        self.state.xs.read.return_value = None
++        self.total_kb = 3050 * 1024
++        self.mem_kb = {}
++        self.target_kb = {1: 1000 * 1024, 2: 1000 * 1024}
++        self.state.xc = unittest.mock.Mock()
++        self.state.xc.physinfo.side_effect = lambda: {
++            "free_memory": self.total_kb - sum(self.mem_kb.values())
++        }
++        self.state.xc.domain_getinfo.side_effect = self.domain_getinfo
++        self.state.xc.domain_set_target_mem.side_effect = (
++            self.target_kb.__setitem__
++        )
++        for domid in self.target_kb:
++            self.state.dom_dict[str(domid)] = construct_dominfo(
++                str(domid), mem_used=400 * MB, last_target=1000 * MB
++            )
++        tmpdir = tempfile.TemporaryDirectory()
++        self.addCleanup(tmpdir.cleanup)
++        for patcher in (
++            unittest.mock.patch(
++                "qubes.config.qmemman_avail_mem_file",
++                os.path.join(tmpdir.name, "qmemman-avail-mem"),
++            ),
++            # do_balance() sleeps while it waits for memory
++            unittest.mock.patch.object(qubes.qmemman.systemstate, "time"),
++        ):
++            self.time = patcher.start()
++            self.addCleanup(patcher.stop)
++        self.time.monotonic.return_value = 1000.0
++
++    def domain_getinfo(self):
++        # a domain reaches its target before qmemman looks at it again
++        self.mem_kb = dict(self.target_kb)
++        return [
++            {"domid": domid, "paused": False, "mem_kb": mem_kb}
++            for domid, mem_kb in self.mem_kb.items()
++        ]
++
++    def balance(self):
++        """Return the domains that do_balance() set a target for"""
++        self.state.xc.domain_set_target_mem.reset_mock()
++        self.state.do_balance()
++        return [
++            call.args[0]
++            for call in self.state.xc.domain_set_target_mem.call_args_list
++        ]
++
++    def test_000_free_memory_is_distributed(self):
++        self.assertEqual(self.balance(), [1, 2])
++        self.assertEqual(self.target_kb[1], self.target_kb[2])
++        self.assertGreater(self.target_kb[1], 1400 * 1024)
++
++    def test_001_domain_below_pref(self):
++        self.balance()
++        self.state.dom_dict["1"].mem_used = 1400 * MB
++        self.assertEqual(self.balance(), [2, 1])
++        self.assertGreater(self.target_kb[1], 1.3 * 1400 * 1024)
++
++    def test_002_low_on_memory(self):
++        self.balance()
++        self.state.dom_dict["1"].mem_used = 2000 * MB
++        # first take what domain 2 has above its preferred memory
++        self.assertEqual(self.balance(), [2])
++        self.assertEqual(self.target_kb[2], int(1.3 * 400 * 1024))
++        # then domain 1 gets it
++        self.assertIn(1, self.balance())
++
++    def test_003_domain_removed(self):
++        self.balance()
++        del self.target_kb[2]
++        self.state.del_domain("2")
++        self.assertEqual(self.balance(), [1])
+
+From 17dd1b4f8ec873e079680e503d21f915439a0b6f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:33:34 +0000
+Subject: [PATCH 2/2] Limit how often qmemman moves surplus memory
+
+With memory to spare, qmemman divides the surplus among the domains in
+proportion to their preferred memory. Every meminfo update changes that
+proportion, so qmemman sets new targets for all domains several times a
+second and they keep ballooning up and down.
+
+Apply a balance that only moves surplus at most once in 5 seconds; the
+first update after that balances again. A balance is still applied at
+once when memory is short, when Xen free memory is low and after a
+domain is removed. The available memory is reported on every update.
+
+QubesOS/qubes-issues#11121
+---
+ qubes/qmemman/systemstate.py | 26 +++++++++++++++++++++++++-
+ qubes/tests/qmemman.py       | 11 +++++++++++
+ 2 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 769f55e8..391d506e 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -41,6 +41,8 @@ CHECK_PERIOD_S = 3
+ CHECK_MB_S = 100
+ MIN_TOTAL_MEMORY_TRANSFER = 150 * 1024 * 1024
+ MIN_MEM_CHANGE_WHEN_UNDER_PREF = 15 * 1024 * 1024
++#: minimum time between two balances that only move surplus memory
++SURPLUS_BALANCE_INTERVAL_S = 5
+ #: number of loop iterations for CHECK_PERIOD_S seconds
+ CHECK_PERIOD = max(1, int((CHECK_PERIOD_S + 0.0) / BALLOON_DELAY))
+ #: number of free memory bytes expected to get during CHECK_PERIOD_S
+@@ -59,6 +61,8 @@ class SystemState:
+         self.xc: xen.lowlevel.xc.xc = None
+         self.xs: xen.lowlevel.xs.xs = None
+         self.all_phys_mem: int = 0
++        #: time.monotonic() of the last applied balance
++        self.last_balance: float = 0.0
+ 
+     def init(self) -> None:
+         self.xc = xen.lowlevel.xc.xc()
+@@ -92,6 +96,8 @@ class SystemState:
+             )
+             return
+         self.dom_dict.pop(domid)
++        # give its memory to the other domains without waiting
++        self.last_balance = 0.0
+ 
+     def save_mem(self, domid) -> bool:
+         self.log.debug("save_mem(domid={!r})".format(domid))
+@@ -471,6 +477,7 @@ class SystemState:
+         )
+ 
+         total_mem_transfer = 0
++        surplus_only = True
+ 
+         # If xenfree to low, return immediately.
+         if XEN_FREE_MEM_LEFT - xenfree > MIN_MEM_CHANGE_WHEN_UNDER_PREF:
+@@ -491,6 +498,19 @@ class SystemState:
+                     "dom {} is below pref, allowing balance".format(domid)
+                 )
+                 return True
++            # all the surplus of a domain is taken, memory is short
++            if mem_change < 0 and memset <= pref:
++                surplus_only = False
++
++        # Each meminfo update changes the share of every domain, do not move
++        # the surplus back and forth all the time.
++        if (
++            surplus_only
++            and time.monotonic() - self.last_balance
++            < SURPLUS_BALANCE_INTERVAL_S
++        ):
++            self.log.debug("surplus was balanced recently, returning")
++            return False
+ 
+         ret = (
+             total_mem_transfer + abs(xenfree - XEN_FREE_MEM_LEFT)
+@@ -574,7 +594,9 @@ class SystemState:
+             xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+         )
+         if not self.is_balance_req_significant(memset_reqs, xenfree):
++            self.write_avail_mem(xenfree)
+             return
++        self.last_balance = time.monotonic()
+ 
+         self.print_stats(xenfree, memset_reqs)
+ 
+@@ -621,7 +643,9 @@ class SystemState:
+                 continue
+             self.mem_set(domid, mem)
+ 
+-        xenfree = self.get_free_xen_mem()
++        self.write_avail_mem(self.get_free_xen_mem())
++
++    def write_avail_mem(self, xenfree) -> None:
+         mem_dict = qubes.qmemman.algo.mem_info(
+             xenfree - XEN_FREE_MEM_LEFT, self.dom_dict
+         )
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index 353f8196..14e11090 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -405,3 +405,14 @@ class TC_10_Qmemman_systemstate(qubes.tests.QubesTestCase):
+         del self.target_kb[2]
+         self.state.del_domain("2")
+         self.assertEqual(self.balance(), [1])
++
++    def test_010_surplus_balance_interval(self):
++        self.balance()
++        self.total_kb += 1000 * 1024
++        self.time.monotonic.return_value += 4
++        self.assertEqual(self.balance(), [])
++        # the new free memory is reported even though it was not distributed
++        with open(qubes.config.qmemman_avail_mem_file, encoding="ascii") as f:
++            self.assertGreater(int(f.read()), 2900 * MB)
++        self.time.monotonic.return_value += 1
++        self.assertEqual(self.balance(), [1, 2])

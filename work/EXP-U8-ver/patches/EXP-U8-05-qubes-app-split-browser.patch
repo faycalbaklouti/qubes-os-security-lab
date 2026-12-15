@@ -1,0 +1,91 @@
+diff --git a/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js b/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+index ace2d82..2a533b4 100644
+--- a/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
++++ b/vm/qubes-split-browser-disp/usr/share/split-browser-disp/firefox/sb.js
+@@ -212,7 +212,7 @@
+       const browser = WindowMediator.getMostRecentBrowserWindow().gBrowser;
+       const params  = {
+         skipAnimation: urls.length > 1,
+-        triggeringPrincipal: ScriptSecurity.getSystemPrincipal(),
++        triggeringPrincipal: ScriptSecurity.createNullPrincipal({}),
+         fromExternal: true
+       };
+ 
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser b/vm/qubes-split-browser/usr/bin/split-browser
+index 92d803c..ac1c13d 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser
++++ b/vm/qubes-split-browser/usr/bin/split-browser
+@@ -62,10 +62,18 @@ sanitize_ascii() {  # replace any byte with _ but printable ASCII, tab, newline
+     LC_ALL=C stdbuf -oL tr -c '\040-\176\t\n' _
+ }
+ 
+-sanitize_utf-8() {  # replace null byte with _; then validate as UTF-8
+-    LC_ALL=C stdbuf -oL tr '\0' _ |
++sanitize_utf-8() {  # validate UTF-8 and replace control/BiDi-override chars with _
+     LC_ALL=C PYTHONIOENCODING=utf-8:strict \
+-    python3 -Suc 'import sys; sys.stdout.writelines(sys.stdin)'
++    python3 -Suc '
++import sys
++sys.stdin.reconfigure(newline="\n")
++BAD = frozenset({0x7F, 0x061C, 0x200E, 0x200F, *range(0x00, 0x09), *range(0x0B, 0x20),
++                 *range(0x80, 0xA0), *range(0x202A, 0x202F), *range(0x2066, 0x206A)})
++TABLE = {c: "_" for c in BAD}
++for line in sys.stdin:
++    sys.stdout.write(line.translate(TABLE))
++    sys.stdout.flush()
++'
+ }
+ 
+ 
+@@ -113,7 +121,16 @@ disp() (
+         req=( "${req[@]::2}" "${req[@]:${first_page_field[$SB_CHARSET]}:2}" )
+ 
+         case "${req[0]}" in
+-            bookmark|login)
++            bookmark)
++                if [[ ${req[1]-} == add ]]; then
++                    # shellcheck disable=SC2145
++                    split-browser-"${req[@]}" || true
++                else
++                    # shellcheck disable=SC2145
++                    split-browser-"${req[@]}" &
++                fi
++            ;;
++            login)
+                 # shellcheck disable=SC2145
+                 split-browser-"${req[@]}" &
+             ;;
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-bookmark b/vm/qubes-split-browser/usr/bin/split-browser-bookmark
+index 555c151..ca0d5ec 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-bookmark
++++ b/vm/qubes-split-browser/usr/bin/split-browser-bookmark
+@@ -57,12 +57,16 @@ case "$1" in
+         } |
+         SB_SCREEN=bookmarks sb_dmenu -i -l 20 |
+         split-browser-bookmark-pretty2url |
+-        while IFS= read -r url; do ${url:+split-browser-cmd newtab "$url"}; done
++        while IFS= read -r url; do
++            [[ -z $url || ! $url =~ ^https?://[^[:space:]]+$ ]] ||
++            split-browser-cmd newtab "$url"
++        done
+     ;;
+     add)
+         [[ $# == 3 ]]
+         url=$2
+         title=$3
++        [[ $url =~ ^https?://[^[:space:]]+$ ]]
+ 
+         date=$(date --rfc-3339=seconds)
+ 
+diff --git a/vm/qubes-split-browser/usr/bin/split-browser-login b/vm/qubes-split-browser/usr/bin/split-browser-login
+index bd70ab0..dd419f7 100755
+--- a/vm/qubes-split-browser/usr/bin/split-browser-login
++++ b/vm/qubes-split-browser/usr/bin/split-browser-login
+@@ -36,6 +36,7 @@ mkcd "$SB_LOGIN_DIR"
+ 
+ [[ $1 == get && $# == [23] ]]
+ url=$2
++[[ $url =~ ^https?://[^[:space:]]+$ ]]
+ #title=$3
+ 
+ urls_textfile=urls.txt

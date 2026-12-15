@@ -1,0 +1,14 @@
+#!/bin/sh
+export PATH=/bin
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+V=$(sed -n "s/.*v4l2v=\([^ ]*\).*/\1/p" /proc/cmdline)
+T=$(sed -n "s/.*v4l2t=\([^ ]*\).*/\1/p" /proc/cmdline)
+echo "=== GUEST variant=$V test=$T kernel=$(uname -r)"
+insmod /ko/mc.ko; insmod /ko/videodev.ko
+insmod /ko/$V.ko devices=1 && dmesg | grep -i "v4l2-loopback driver"
+echo "=== POC $T"; /poc /dev/video0 $T; echo "  exit=$?"
+echo "=== KERNEL LOG (filtered)"
+dmesg | grep -E -A8 "BUG|usercopy|Oops" | head -40
+echo "kernel-reports=$(dmesg | grep -c -E "usercopy: Kernel memory|kernel BUG|Oops")"
+echo "=== GUEST DONE"
+poweroff -f

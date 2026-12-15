@@ -1,0 +1,153 @@
+diff --git a/lib/netif.ml b/lib/netif.ml
+index f6b5a9b..12a29cd 100644
+--- a/lib/netif.ml
++++ b/lib/netif.ml
+@@ -178,10 +178,16 @@ let backend_get_n_grefs t rx_ring rx_grants n =
+     let n' = Lwt_dllist.length rx_grants in
+     if n' >= n then Lwt.return (take rx_grants n)
+     else begin
+-      Ring.Rpc.Back.ack_requests rx_ring (fun slot ->
+-        let req = RX.Request.read slot in
+-        ignore(Lwt_dllist.add_r req rx_grants)
+-      );
++      let max_grants = Ring.Rpc.Back.nr_ents rx_ring in
++      if n' < max_grants then (
++        try
++          Ring.Rpc.Back.ack_requests rx_ring (fun slot ->
++            if Lwt_dllist.length rx_grants < max_grants then
++              let req = RX.Request.read slot in
++              ignore(Lwt_dllist.add_r req rx_grants))
++        with ex ->
++          Log.err (fun f -> f "[Backend-TX] Failed to read RX ring: %s"
++            (Printexc.to_string ex)));
+       if Lwt_dllist.length rx_grants <> n'
+       then loop after
+       else Xen_os.Activations.after t.evtchn after >>= loop
+@@ -239,9 +245,15 @@ module Unified_TX_Ops = struct
+     replied >>= fun reply ->
+     let open TX.Response in
+     match reply.status with
+-    | DROPPED -> failwith "Netif: backend dropped our frame"
+-    | NULL -> failwith "Netif: NULL response"
+-    | ERROR -> failwith "Netif: ERROR response"
++    | DROPPED ->
++        Log.warn (fun f -> f "[Frontend-TX] Backend dropped frame (id=%d)" reply.id);
++        Lwt.return_unit
++    | NULL ->
++        Log.warn (fun f -> f "[Frontend-TX] Unexpected NULL response (id=%d)" reply.id);
++        Lwt.return_unit
++    | ERROR ->
++        Log.warn (fun f -> f "[Frontend-TX] Backend reported ERROR response (id=%d)" reply.id);
++        Lwt.return_unit
+     | OKAY -> Lwt.return_unit
+ 
+   (* Split [data] over as many ring slots as it needs, and describe each one to
+@@ -578,10 +590,12 @@ module Unified_RX_Ops = struct
+     | Back { rx_grants ; rx_ring ; _ } ->
+       (* backend_get_n_grefs drains the same way before it waits, so this only
+          moves the work to the wake-up. The list is bounded by the ring. *)
+-      Ring.Rpc.Back.ack_requests rx_ring (fun slot ->
+-        let req = RX.Request.read slot in
+-        ignore(Lwt_dllist.add_r req rx_grants)
+-      );
++      let max_grants = Ring.Rpc.Back.nr_ents rx_ring in
++      if Lwt_dllist.length rx_grants < max_grants then
++        Ring.Rpc.Back.ack_requests rx_ring (fun slot ->
++          if Lwt_dllist.length rx_grants < max_grants then
++            let req = RX.Request.read slot in
++            ignore(Lwt_dllist.add_r req rx_grants));
+       Lwt.return_unit
+ end
+ 
+@@ -825,7 +839,9 @@ module Make(C: S.CONFIGURATION) = struct
+       >>= fun released ->
+       Lwt.on_failure released (function
+           | Lwt_ring.Shutdown -> ignore (write nf ~size fillf)
+-          | ex -> raise ex
++          | ex ->
++              Log.warn (fun f -> f "[Frontend-TX] Async TX completion failed: %s"
++                (Printexc.to_string ex))
+         );
+       Lwt.return (Ok ())
+ 
+@@ -833,12 +849,18 @@ module Make(C: S.CONFIGURATION) = struct
+     let open Assemble in
+     let data = Cstruct.create packet.total_size in
+     let next = ref 0 in
++    let first_err = ref None in
+     packet.fragments |> Lwt_list.iter_s (fun frag ->
+-      with_page_fn frag (fun buf ->
+-        Cstruct.blit buf frag.offset data !next frag.size;
+-        next := !next + frag.size)
+-    ) >|= fun () ->
+-    data
++      Lwt.catch
++        (fun () ->
++          with_page_fn frag (fun buf ->
++            Cstruct.blit buf frag.offset data !next frag.size;
++            next := !next + frag.size))
++        (fun ex ->
++          if !first_err = None then first_err := Some ex;
++          Lwt.return_unit)
++    ) >>= fun () ->
++    match !first_err with Some ex -> Lwt.fail ex | None -> Lwt.return data
+ 
+   let direction nf = match nf.t.ending with Front _ -> "Frontend" | Back _ -> "Backend"
+ 
+@@ -859,9 +881,10 @@ module Make(C: S.CONFIGURATION) = struct
+         Unified_RX_Ops.discard_fragments nf frags
+       | Ok packet ->
+         Lwt.catch (fun () ->
+-          assemble_packet packet (Unified_RX_Ops.with_page nf) >>= fun data ->
+-          Unified_RX_Ops.release_extra_slots nf packet.Assemble.extra_ids
+-          >>= fun () ->
++          Lwt.finalize
++            (fun () -> assemble_packet packet (Unified_RX_Ops.with_page nf))
++            (fun () -> Unified_RX_Ops.release_extra_slots nf packet.Assemble.extra_ids)
++          >>= fun data ->
+           Stats.rx nf.t.stats (Int64.of_int packet.Assemble.total_size);
+           (* Lwt.async here would let the next frame start before this one has
+              finished, and would put the callback outside the catch below. The
+@@ -875,13 +898,25 @@ module Make(C: S.CONFIGURATION) = struct
+   let listen nf ~header_size:_ callback =
+     let rec loop after =
+       rx_poll nf callback >>= fun () ->
+-      Unified_RX_Ops.post_receive nf >>= fun () ->
++      Lwt.catch
++        (fun () -> Unified_RX_Ops.post_receive nf)
++        (function
++          | Netback_shutdown -> Lwt.fail Netback_shutdown
++          | ex ->
++              Log.err (fun f -> f "[%s-RX] post_receive failed: %s"
++                (direction nf) (Printexc.to_string ex));
++              Lwt.return_unit)
++      >>= fun () ->
+       Unified_RX_Ops.notify_if_needed nf;
+       (match nf.t.ending with
+        | Front { tx_ring = _fring, client ; _ } ->
+-           Lwt_ring.Front.poll client (fun slot ->
+-             let resp = TX.Response.read slot in
+-             (resp.TX.Response.id, resp))
++           (try
++              Lwt_ring.Front.poll client (fun slot ->
++                let resp = TX.Response.read slot in
++                (resp.TX.Response.id, resp))
++            with ex ->
++              Log.err (fun f -> f "[Frontend-TX] Failed to poll TX responses: %s"
++                (Printexc.to_string ex)))
+        | _ -> ());
+       Xen_os.Activations.after nf.t.evtchn after >>= loop
+     in
+diff --git a/lib/tX.ml b/lib/tX.ml
+index 0ffe8ed..580bdf0 100644
+--- a/lib/tX.ml
++++ b/lib/tX.ml
+@@ -111,7 +111,7 @@ module Response = struct
+     let id = get_resp_id slot in
+     let st = get_resp_status slot in
+     match int_to_status st with
+-    | None -> failwith (Printf.sprintf "Invalid TX.Response.status %d" st)
++    | None -> { id; status = ERROR }
+     | Some status -> { id; status }
+ end
+ 

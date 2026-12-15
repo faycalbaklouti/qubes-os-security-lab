@@ -1,0 +1,241 @@
+Evidence for qubes-issues#11401, cut from the read-only checks run on the lab host (files in verify/).
+
+======== v1-code.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:08:22Z)
+################ 11401 / 11402 qubes-core-admin-client
+qubes-core-admin-client origin HEAD: 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d fetched: 2026-12-14 17:28
+9bd168a0688eb48ff711a45994b393adcb1d9945
+v4.3.34 v4.3.35 v4.3.36 
+  300      os.close(pty_slave)
+  301      return p, open(pty_master, 'wb+', buffering=0)
+  302  
+  303  def launch_scrypt(action: str, input_name: str, output_name: str,
+  304                    passphrase: str) -> Popen:
+  305      '''
+  306      Launch 'scrypt' process, pass passphrase to it and return
+  307      subprocess.Popen object.
+  308  
+  309      :param action: 'enc' or 'dec'
+  310      :param input_name: input path or '-' for stdin
+  311      :param output_name: output path or '-' for stdout
+  312      :param passphrase: <redacted>
+  313      :return: subprocess.Popen object
+  314      '''
+  315      command_line = ['scrypt', action, '-f', input_name, output_name]
+  316      (p, pty) = launch_proc_with_pty(command_line,
+  317          stdin=subprocess.PIPE if input_name == '-' else None,
+  318          stdout=subprocess.PIPE if output_name == '-' else None,
+  319          stderr=subprocess.PIPE,
+  320          echo=False)
+  321      if action == 'enc':
+  322          prompts = (b'Please enter passphrase: ', b'Please confirm passphrase: ')
+  490      def handle_dir(self, dirname: str) -> None:
+  491          ''' Relocate files in given director when it's already extracted
+  492  
+  493          :param dirname: directory path to handle (relative to backup root),
+  494              without trailing slash
+  495          '''
+  496          assert self.handlers is not None
+  497          for fname, data_func in self.handlers.items():
+  498              if not fname.startswith(dirname + '/'):
+  499                  continue
+  500              if not os.path.exists(fname):
+  501                  # for example firewall.xml
+  502                  continue
+  503              with open(fname, 'rb') as input_file:
+  504                  data_func_kwargs = {}
+  505                  if 'file_size' in inspect.getfullargspec(data_func).kwonlyargs:
+  506                      data_func_kwargs['file_size'] = \
+  507                          os.stat(input_file.fileno()).st_size
+  508                  data_func(input_file, **data_func_kwargs)
+  509              os.unlink(fname)
+  510          shutil.rmtree(dirname)
+  511  
+  512      def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+  513          '''Cleanup running :py:attr:`tar2_process`
+  514  
+  515          :param wait: wait for it termination, otherwise method exit early if
+  516              process is still running
+  517          :param terminate: terminate the process if still running
+  518          '''
+  519          if self.tar2_process is None:
+  520              return
+--- v4.3.36 same spots:
+304:def launch_scrypt(action: str, input_name: str, output_name: str,
+507:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+531:                "ERROR: unable to extract files for %s, tar "
+--- diff restore.py v4.3.36..9bd168a0 (stat):
+ qubesadmin/backup/restore.py | 94 ++++++++++++++++++++++++++++++--------------
+ 1 file changed, 65 insertions(+), 29 deletions(-)
+--- commit that added -f:
+89ee4931fb0275fe750e165e184bba0ed9a5898f
+Marek Marczykowski-Górecki 2019-01-09
+backup: do not fail restore if scrypt anticipate more time needed
+
+For various reasons, decryption may be slower than initial encryption
+(different hardware, different system load etc). Do not fail the restore
+operation if scrypt anticipate it will take considerably more time or
+memory, than while creating the backup (where the scrypt parameters were
+originally set).
+
+Thanks to @jharveyb for the report and suggested solution.
+Fixes QubesOS/qubes-issues#4683
+
+--- how the restore reacts to the worker exit code:
+536:                "ERROR: unable to extract files for %s, tar "
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1449:                "unable to extract the qubes backup. "
+1633:            extract_proc.exitcode)
+1634:        if extract_proc.exitcode != 0:
+1636:                "unable to extract the qubes backup. "
+2064:                'Error extracting data, restored qubes may be incomplete: '
+
+
+======== v4-pins.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T20:01:56Z)
+################ tags and their commits
+qubes-core-qrexec v4.3.15 -> 205db68abd6d89dff1bc03bce8ce0c88749b7248 | origin/HEAD af105736920a03d5ad1baa4c0406c67578404d20
+qubes-core-admin-client v4.3.36 -> 57a4b6c6baff05217abf071452da141e5a800f33 | origin/HEAD 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d
+qubes-vmm-xen-stubdom-linux v4.3.4 -> 45b6b8687b080947b2643910c5897ad3d95ddc50 | origin/HEAD 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+qubes-core-admin v4.3.53 -> 16d5a7333423497c0dcfd4ced50a69e958b0743b | origin/HEAD a9419362d5b9acfb72f855c8037f8d7323180505
+
+################ 11401/11402: restore.py at v4.3.36 and at origin/HEAD
+--- v4.3.36 (667ef1d56137a2fcd3e625df233585d1d519b5ff)
+304:def launch_scrypt(action: str, input_name: str, output_name: str,
+316:    command_line = ['scrypt', action, '-f', input_name, output_name]
+507:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+531:                "ERROR: unable to extract files for %s, tar "
+621:                if not proc.is_alive() and proc.exitcode != 0:
+1427:        if extract_proc.exitcode != 0:
+1608:        if extract_proc.exitcode != 0:
+--- 9bd168a0688eb48ff711a45994b393adcb1d9945 (9bd168a0688eb48ff711a45994b393adcb1d9945)
+303:def launch_scrypt(action: str, input_name: str, output_name: str,
+315:    command_line = ['scrypt', action, '-f', input_name, output_name]
+512:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+536:                "ERROR: unable to extract files for %s, tar "
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1634:        if extract_proc.exitcode != 0:
+--- origin/HEAD (1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d)
+303:def launch_scrypt(action: str, input_name: str, output_name: str,
+315:    command_line = ['scrypt', action, '-f', input_name, output_name]
+512:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+536:                "ERROR: unable to extract files for %s, tar "
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1634:        if extract_proc.exitcode != 0:
+--- is 9bd168a0 an ancestor of origin/HEAD?
+yes
+--- cleanup_tar2 body at v4.3.36:
+    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+        '''Cleanup running :py:attr:`tar2_process`
+
+        :param wait: wait for it termination, otherwise method exit early if
+            process is still running
+        :param terminate: terminate the process if still running
+        '''
+        if self.tar2_process is None:
+            return
+        if terminate:
+            if self.import_process is not None:
+                self.tar2_process.terminate()
+            self.import_process.terminate()
+        if wait:
+            self.tar2_process.wait()
+            if self.import_process is not None:
+                self.import_process.join()
+        elif self.tar2_process.poll() is None:
+            return
+        self.collect_tar_output()
+        if self.tar2_process.stderr:
+            self.tar2_process.stderr.close()
+        if self.tar2_process.returncode != 0:
+            self.log.error(
+                "ERROR: unable to extract files for %s, tar "
+                "output:\n  %s",
+                    self.tar2_current_file,
+                    "\n  ".join(self.tar2_stderr))
+        else:
+            # Finished extracting the tar file
+            # if that was whole-directory archive, handle
+            # relocated files now
+            inner_name = self.tar2_current_file.rsplit('.', 1)[0] \
+                .replace(self.base_dir + '/', '')
+            if os.path.basename(inner_name) == '.':
+                self.handle_dir(
+                    os.path.dirname(inner_name))
+            self.tar2_current_file = None
+        self.tar2_process = None
+--- where the restore checks the worker exit code at v4.3.36:
+619-
+620-            if isinstance(proc, Process):
+621:                if not proc.is_alive() and proc.exitcode != 0:
+622-                    run_error = name
+623-                    break
+624-            elif proc.poll():
+625-                run_error = name
+626-                break
+627-
+
+################ attribution: model lines and steps for the eight issues and their PRs
+== QubesOS/qubes-core-admin-client#545
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, patch by Claude Opus 5.5, review by Claude Opus 5.5, text by Claude Opus 5.5 and Gemini 4 Neon.
+   verification Claude Opus 5.5    EXP-U8-sub [ses_d94ee6851ffem6pg4Ms4NXj5TN] | produced proof folder proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks (lane folder copy dated 20
+   verification Claude Opus 5.5    L1-e2e-dom0 [ses_d9689333bffeh5vgLQEUL35lSm] | produced proof folder proofs/QubesOS__qubes-core-admin-client__545 (lane folder copy dated 2026-12-12T12:27)
+   patch        Claude Opus 5.5    EXP-U8-sub [ses_d94ee6851ffem6pg4Ms4NXj5TN] | ACTIONS 2026-12-12T17:16 push: revision pushed by EXP-U8-sub
+   review       Claude Opus 5.5    JQ2-L1 [ses_d95329244ffeOTKCUH2n2eFAAe] | ACTIONS 2026-12-12T15:15 edit: JQ2-L1 edited the body or title (judge reviewed the drafted change before apply
+   text         Claude Opus 5.5    SPLIT2 [ses_d956727f4ffeS7KEDsV4W4RcLI] | ACTIONS 2026-12-12T14:19 edit: SPLIT2 edited the body or title
+   text         Claude Opus 5.5    JQ2-L1 [ses_d95329244ffeOTKCUH2n2eFAAe] | ACTIONS 2026-12-12T15:15 edit: JQ2-L1 edited the body or title
+   text         Claude Opus 5.5    EXP-U8-sub [ses_d94ee6851ffem6pg4Ms4NXj5TN] | ACTIONS 2026-12-12T17:17 edit: EXP-U8-sub edited the body or title
+   text         Gemini 4 Neon      Expanding Qubes security lab and verification passes [ses_da7909c37ffe | GitHub edit history (original body revision) matched against assistant-written tool input or text
+   unknown: finding      found in the 9-12 Dec expansion passes; no lane or judge-queue record ties this item to the session that found it. DEEP-ATTRIB: no internal ID sits on
+== QubesOS/qubes-issues#11401
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, review by unknown, text by Claude Opus 5.5.
+   verification Claude Opus 5.5    SPLIT2: split multi-problem issues [ses_d956727f4ffeS7KEDsV4W4RcLI] | tool outputs matched against the linked trace or proof files
+   text         Claude Opus 5.5    SPLIT2 [ses_d956727f4ffeS7KEDsV4W4RcLI] | ACTIONS 2026-12-12T14:19 create: SPLIT2 opened the item
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: the earliest write-up that holds 11 of the 11 specific identifiers of the original text i
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 1 review-titled session(s) touched this item's URL,
+generated: 2026-12-14T14:51Z
+
+======== v3-traces.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:13:42Z)
+################ 11401 run-c545.log lines about scrypt-work
+43-        File "/root/QubesIncoming/backup#restore/tmpvfku089w/qubes-restored.xml", line 1843
+44-      lxml.etree.XMLSyntaxError: Comment too big found, line 1843, column 10003067
+45:[12:19:23] [before] verify-only scrypt-work.bk: exit=124 (killed by timeout 60s) after 60.0s; scrypt processes still running at the end: 0
+46-      app: Checking backup content...
+47-[12:19:23] [before] regression: full restore of the honest backup (--rename-conflicting)
+48-qubesadmin.backup: -> Done.
+49-qubesadmin.backup: -> Please install updates for all the restored templates.
+50-[12:19:43] [before] restore exit=0
+51-usage: qvm-start [--verbose] [--quiet] [--help] [--version] [--all]
+--
+107-      qubesadmin.exc.QubesException: Failed to extract: qubes.xml.000
+108-      qvm-backup-restore: error: unable to extract the qubes backup. Check extracting process errors.
+109:[12:20:14] [after] verify-only scrypt-work.bk: exit=1 after 0.4s; scrypt processes still running at the end: 0
+110-      app: Checking backup content...
+111-      qvm-backup-restore: error: Corrupted backup header (hmac verification failed). Is the password correct?
+112-[12:20:14] [after] regression: full restore of the honest backup (--rename-conflicting)
+113-qubesadmin.backup: -> Done.
+114-qubesadmin.backup: -> Please install updates for all the restored templates.
+115-[12:20:34] [after] restore exit=0
+
+################ 11401 published craft545.py sha256
+dae98c5892a1819858477d91d61d41691658e92a017fbf50a6c9b27f672b884b  -
+
+
+======== trace-check.txt (each line of the code blocks of body.md looked up in the published raw logs; lines marked ? are commands, cut marks or labels, not log lines)
+== 11401: 0 source lines
+   [### Steps to reproduce] 7 lines, 7 not in the sources
+      ? python3 - <<'PY'
+      ? import hashlib, os, struct
+      ? h = b'scrypt\x00' + bytes([14]) + struct.pack('>II', 8, 1 << 24) + os.urandom(32)
+      ? h += hashlib.sha256(h).digest()[:16]
+      ? h += os.urandom(32)
+      ? open('backup-header.hmac', 'wb').write(h + os.urandom(207 - len(h)))
+      ? PY
+   [### Steps to reproduce] 2 lines, 2 not in the sources
+      ? echo test | timeout 30 scrypt dec -f --passphrase dev:stdin-once backup-header.hmac /dev/null; echo rc=$?
+      ? echo test | timeout 30 scrypt dec --passphrase dev:stdin-once backup-header.hmac /dev/null; echo rc=$?
+   [### Actual behavior] 3 lines, 3 not in the sources
+      ? rc=124
+      ? scrypt: Decrypting file would take too much CPU time
+      ? rc=1

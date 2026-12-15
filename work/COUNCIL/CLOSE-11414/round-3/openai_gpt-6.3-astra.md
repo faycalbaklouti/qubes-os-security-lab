@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W7, W10, T3: “The rule this PR enforces was my assumption, not a documented one” leaves “one” referring grammatically to either the rule or the assumption. [Marek questioned the rule itself](https://github.com/QubesOS/qubes-issues/issues/11414#issuecomment-7696352602). | Prefer “I based this PR on an assumption rather than a documented rule, so I'm closing it and QubesOS/qubes-issues#11414.”
+- W4, T1, T7: The concession comes first and distinguishes the author's assumption from a project requirement. [Marek's answer](https://github.com/QubesOS/qubes-issues/issues/11414#issuecomment-7696352602) was tentative and invited HW42's opinion. [Ben disputed the analysis](https://github.com/QubesOS/qubes-core-admin/pull/1033#issuecomment-7701030009) without making a definitive design ruling. | Keep the first-person concession. Avoid attributing a settled conclusion to either maintainer.
+- S1, S6, T2: The reason and the decision belong together. The qualified issue reference follows [Marek's direction to the related issue](https://github.com/QubesOS/qubes-core-admin/pull/1033#issuecomment-7703714228) and the repository's [cross-repository reference convention](https://github.com/QubesOS/qubes-core-admin/pull/825). | Keep both closures in the same sentence and the separate reply on the issue. No additional links or folded evidence.
+- T4, T5: The brief thanks follows the decision without requesting another review. The [self-close on #985](https://github.com/QubesOS/qubes-core-admin/pull/985#issuecomment-7104603626) supports a short acknowledgment rather than an explanation. | Keep the thanks as the second sentence.
+- T6, T7: Omitting the technical argument, the earlier promise about #1026, HW42's pending opinion and Ben's suggestions keeps this withdrawal confined to the decision at hand. [Ben explicitly called his suggestions ideas](https://github.com/QubesOS/qubes-core-admin/pull/1033#issuecomment-7701030009). | Keep those omissions. Record the withdrawn commitment about #1026 separately as planned.
+- S6, S7, S11: The disclosure is denser than [Marek's preferred single sentence](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338). The task requires both attribution records, and the original PR credits match `CONSTRAINTS.md`. | Retain the single final parenthetical, with the reply first and the original PR second. Confirm the reviewer names against completed reviews before posting.
+- The mechanical check returned zero failures and warnings, but skipped linguistic detectors because spaCy was unavailable. | The manual D0 review found no other objections.
+
+CHOICE: Keep the author's concession and self-close rather than declaring the behavior intended. Use the clearer first-person wording above. The supplied thread snapshots support that decision, subject to the planned check for new maintainer responses before posting.
+
+VERDICT: ready after the non-blocking changes

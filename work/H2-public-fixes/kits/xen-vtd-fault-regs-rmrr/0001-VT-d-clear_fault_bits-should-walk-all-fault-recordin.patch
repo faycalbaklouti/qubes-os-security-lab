@@ -1,0 +1,43 @@
+From d1c9c014cc736c0cc9f259c1ffb74aa18db2caaa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:46:35 +0000
+Subject: [RFC PATCH 1/2] VT-d: clear_fault_bits() should walk all fault
+ recording registers
+
+The end of the loop is computed as the offset of the first fault
+recording register plus the number of registers, without scaling the
+count by the register size.  With N registers the loop therefore stops
+after ceil(N / 16) of them, i.e. after the first one on all hardware
+with up to 16 of them, and F bits left set in the other registers are
+not cleared when the IOMMU is (re)enabled.
+
+Scale the count by PRIMARY_FAULT_REG_LEN, as __do_iommu_page_fault()
+does when indexing the same registers.
+
+Fixes: 80589800ae62 ("VT-d: clear_fault_bits() should clear all fault bits")
+---
+RFC only because the author writes under a pseudonym and cannot
+certify the DCO, so there is no Signed-off-by and the patch cannot be
+committed as is. If the change is useful, please take it over under
+your own name. It was prepared with the help of an AI coding assistant.
+
+ xen/drivers/passthrough/vtd/iommu.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index b41a1d41c8..c463e24b96 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -2424,7 +2424,8 @@ void clear_fault_bits(struct vtd_iommu *iommu)
+     if ( dmar_readl(iommu->reg, DMAR_FSTS_REG) & DMA_FSTS_PPF )
+     {
+         unsigned int reg = cap_fault_reg_offset(iommu->cap);
+-        unsigned int end = reg + cap_num_fault_regs(iommu->cap);
++        unsigned int end = reg + cap_num_fault_regs(iommu->cap) *
++                                 PRIMARY_FAULT_REG_LEN;
+ 
+         do {
+            dmar_writel(iommu->reg, reg + 12, DMA_FRCD_F);
+-- 
+2.43.0
+

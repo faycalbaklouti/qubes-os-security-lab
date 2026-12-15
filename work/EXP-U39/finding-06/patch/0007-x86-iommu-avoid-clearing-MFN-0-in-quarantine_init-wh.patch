@@ -1,0 +1,55 @@
+From 3f7af673d45a8c61a53fda114ce5f1e7de2d5c71 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:37:01 +0000
+Subject: [PATCH 07/10] x86/iommu: avoid clearing MFN 0 in quarantine_init when
+ scratch_page is off (C7)
+
+---
+ xen/drivers/passthrough/amd/iommu_map.c | 3 ++-
+ xen/drivers/passthrough/vtd/iommu.c     | 3 ++-
+ xen/drivers/passthrough/x86/iommu.c     | 1 +
+ 3 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/amd/iommu_map.c b/xen/drivers/passthrough/amd/iommu_map.c
+index 1f0e416..b176edc 100644
+--- a/xen/drivers/passthrough/amd/iommu_map.c
++++ b/xen/drivers/passthrough/amd/iommu_map.c
+@@ -853,7 +853,8 @@ int cf_check amd_iommu_quarantine_init(struct pci_dev *pdev, bool scratch_page)
+ 
+     if ( pdev->arch.amd.root_table )
+     {
+-        clear_domain_page(pdev->arch.leaf_mfn);
++        if ( scratch_page && !mfn_eq(pdev->arch.leaf_mfn, INVALID_MFN) )
++            clear_domain_page(pdev->arch.leaf_mfn);
+         return 0;
+     }
+ 
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index 1013475..5bacb1c 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -3198,7 +3198,8 @@ static int cf_check intel_iommu_quarantine_init(struct pci_dev *pdev,
+ 
+     if ( pdev->arch.vtd.pgd_maddr )
+     {
+-        clear_domain_page(pdev->arch.leaf_mfn);
++        if ( scratch_page && !mfn_eq(pdev->arch.leaf_mfn, INVALID_MFN) )
++            clear_domain_page(pdev->arch.leaf_mfn);
+         return 0;
+     }
+ 
+diff --git a/xen/drivers/passthrough/x86/iommu.c b/xen/drivers/passthrough/x86/iommu.c
+index 67f025c..b380e3f 100644
+--- a/xen/drivers/passthrough/x86/iommu.c
++++ b/xen/drivers/passthrough/x86/iommu.c
+@@ -533,6 +533,7 @@ void __hwdom_init arch_iommu_hwdom_init(struct domain *d)
+ void arch_pci_init_pdev(struct pci_dev *pdev)
+ {
+     pdev->arch.pseudo_domid = DOMID_INVALID;
++    pdev->arch.leaf_mfn = INVALID_MFN;
+ }
+ 
+ unsigned long *__init iommu_init_domid(domid_t reserve)
+-- 
+2.43.0
+

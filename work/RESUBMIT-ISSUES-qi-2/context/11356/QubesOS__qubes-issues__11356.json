@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11356,
+ "title": "qubes-guid exits when _NET_CURRENT_DESKTOP points past the end of _NET_WORKAREA [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2 (`qubes-gui-daemon-4.3.18` and `4.3.20`); same code on `qubes-gui-daemon` main.\n\n### Brief summary\n\nEach running `qubes-guid` exits, closing its qube windows, when dom0's `_NET_CURRENT_DESKTOP` points past the end of `_NET_WORKAREA`.\n\n`update_work_area()` in `gui-daemon/xside.c` asks for `_NET_WORKAREA` starting at offset `_NET_CURRENT_DESKTOP * 4`. If that offset is beyond the property, the X server answers `BadValue`. `x11_error_handler()` treats that as fatal. The function already has a \"window manager bug?\" path that keeps the old work area, but this case never reaches it.\n\n### Steps to reproduce\n\nOn a test display (not your main session), with one qube window open:\n\n```\nxprop -root -f _NET_WORKAREA 32c -set _NET_WORKAREA 0,0,1024,768\nxprop -root -f _NET_CURRENT_DESKTOP 32c -set _NET_CURRENT_DESKTOP 2\n```\n\n### Expected behavior\n\n`qubes-guid` logs `Invalid _NET_WORKAREA property (window manager bug?)` and keeps running.\n\n### Actual behavior\n\n`qubes-guid` logs `ErrorHandler: BadValue` and exits with status 1.\n\nI reproduced this with `qubes-guid` built from main under Xvfb (Qubes OS 4.3.2 ships the same `update_work_area()` code in `qubes-gui-daemon-4.3.20`), using the two commands above. In all cases the root properties were set directly by an X client. xfwm4 4.18 did not leave them inconsistent when changing the number of desktops (5 of 5 tries), so I do not know which window managers hit this in practice.\n\nOn 12 Dec the two commands above also ran on the real dom0 screen of Qubes OS 4.3.2 (xfwm4 4.18), with one `xterm` from a test qube open. The shipped `qubes-guid` 4.3.20 exited with status 1 and the window disappeared. The `qubes-guid` from the #196 package logged the \"window manager bug?\" message and kept the window. The other qubes' `qubes-guid` were paused while the properties were wrong, so only the test qube's saw them.\n\n```text\n-- guid stderr (stock-4.3.20):\nIcon size: 128x128\nErrorHandler: BadValue (integer parameter out of range for operation)\n                 Major opcode: 20 (X_GetProperty)\n                 Minor opcode: 0\n                 Value:        0x8\n                 Failed serial number:  1018\n                 Current serial number: 1018\nqubes-guid exit status: 1\n-- guid stderr (pr196-bd2b839):\nIcon size: 128x128\nInvalid _NET_WORKAREA property (window manager bug?):\n   act_fmt 32 (expected 32)\n   nitems 4 (expected 12)\n   act_type 6 (expected 6)\nUsing old values:\n      x: 0\n      y: 0\n  width: 1024\n height: 768\n```\n\nWhole dom0 screen with 4.3.20, before the commands and after them. The second capture was taken after the properties were restored, so the panel looks normal; the remaining KeePassXC window belongs to another test qube.\n\n| Before | After (test window gone) |\n|---|---|\n| ![dom0 screen before the xprop commands, qubes-guid 4.3.20: the test qube's xterm is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/1629f915500b7561a6b5d68c2b72567a628cf0f8/proofs/QubesOS__qubes-issues__11356/screenshots/stock-4.3.20-1-before.png) | ![dom0 screen after the xprop commands, qubes-guid 4.3.20: the test qube's xterm is gone](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/1629f915500b7561a6b5d68c2b72567a628cf0f8/proofs/QubesOS__qubes-issues__11356/screenshots/stock-4.3.20-2-after.png) |\n\n### Additional information\n\nPR: QubesOS/qubes-gui-daemon#196\n\nFull log of the 12 Dec run (commands, versions, both binaries' stderr, all four screen captures): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1629f915500b7561a6b5d68c2b72567a628cf0f8/proofs/QubesOS__qubes-issues__11356/README.md\n\nAn earlier run on a separate Xvnc display in dom0 (stock 4.3.18 and 4.3.20, an older version of the fix) had the same result: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:09:40Z",
+ "updatedAt": "2026-12-13T00:19:18Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11356",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: gui-virtualization"
+   },
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-gui-daemon/pull/196",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

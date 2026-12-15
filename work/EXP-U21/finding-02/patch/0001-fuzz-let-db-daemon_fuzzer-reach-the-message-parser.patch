@@ -1,0 +1,49 @@
+From cf426a7e822b3defc7d4b418a71b0e87d4e1d091 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:50:11 +0000
+Subject: [PATCH] fuzz: let db-daemon_fuzzer reach the message parser
+
+The fuzzer zero-fills struct db_daemon_data, so vchan_pending_hdr.type
+starts as 0 instead of QDB_INVALID_CMD. handle_vchan_data() then takes
+that all-zero header as an already received message, rejects its type
+and returns before reading any input, so every input exercises the same
+few edges.
+
+Initialize the pending header like the daemon does, give it a vchan
+write queue so replies to valid messages don't dereference NULL, and
+stop when handle_vchan_data() asks for more data, as the daemon's main
+loop does, instead of spinning on a truncated message.
+---
+ fuzz/db-daemon_fuzzer.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/fuzz/db-daemon_fuzzer.c b/fuzz/db-daemon_fuzzer.c
+index aa5aea8..9a84ad6 100644
+--- a/fuzz/db-daemon_fuzzer.c
++++ b/fuzz/db-daemon_fuzzer.c
+@@ -27,6 +27,7 @@
+ #include <sys/select.h>
+ #include "qubesdb.h"
+ #include "qubesdb_internal.h"
++#include "buffer.h"
+ 
+ #ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+ #error "This file is meant only for fuzzing build"
+@@ -134,10 +135,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size) {
+ 	d.remote_name = "test";
+ 	d.db = qubesdb_init(write_client_buffered);
+ 	d.vchan = (libvchan_t *) 1; // any not-null pointer is needed
++	d.vchan_buffer = buffer_create();
++	d.vchan_pending_hdr.type = QDB_INVALID_CMD;
+ 
+-	while (fuzz_size && handle_vchan_data(&d) ) ;
++	while (fuzz_size && handle_vchan_data(&d) == 1) ;
+ 
+ 	qubesdb_destroy(d.db);
++	buffer_free(d.vchan_buffer);
+ 
+ 	return 0;
+ };
+-- 
+2.43.0
+

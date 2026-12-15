@@ -1,0 +1,95 @@
+## TAG=VB-06-STAGE5-CODE-ON-BTRFS start 2026-12-13T18:21:27Z host=dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c
+Qubes release 4.3.2 (R4.3)
+6.18.51-1.qubes.fc41.x86_64
+lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.51-1.fc41.noarch
+   NAME          DRIVER
+   varlibqubes   file-reflink
+   linux-kernel  linux-kernel
+88e45f655d7a515838495ee6c7ea086aa6309e0cd13725fec51d217e8239f9c5  /root/ver/stage5-stock.sh
+81a16843ad044429b73c6cbe3dc64fe952e3b35e72e0aa6939d93b9e6b8e9592  /root/ver/stage5-patched.sh
+## stage5-stock.sh
+   # verbatim from qubes-dist-upgrade-4.2.5-1.fc41 (official), stage 5
+           if [ -n "$(vgs)" ]; then
+               vgimportdevices --all
+           else
+               lvmdevices --refresh --update
+           fi
+   
+## stage5-patched.sh
+   # verbatim from qubes-dist-upgrade-4.2.5-1.1.u25ver (patched)
+   r42_lvm_filter='devices/global_filter=["a|^/dev/disk/by-id/dm-uuid-CRYPT-LUKS[12]-|","a|^/dev/nvme[0-9]+n[0-9]+(p[0-9]+)?$|","a|^/dev/sd[a-z]+[0-9]*$|","a|^/dev/md[0-9]+(p[0-9]+)?$|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-qubes|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-vm|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-.*@crypt$|","a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|","a|^/dev/loop[0-9]+p[0-9]+$|","r|.*|"]'
+   import_lvm_devices() {
+       local opts=()
+       # keep a global_filter set in lvm.conf; otherwise apply the R4.2 default
+       if ! lvmconfig --typeconfig current devices/global_filter >/dev/null 2>&1; then
+           opts=(--config "$r42_lvm_filter")
+       fi
+       if [ -n "$(vgs --devicesfile "" "${opts[@]}")" ]; then
+           vgimportdevices --all "${opts[@]}"
+       else
+           lvmdevices --refresh --update
+       fi
+   }
+   import_lvm_devices
+use_devicesfile=1 global_filter=["a|.*|"]
+global_filter set in lvm.conf: no
+
+=== B1: no qube running, no VG anywhere (a clean Btrfs system) ===
+   devices file: absent
+   dom0 pvs: 
+-- run stage5-stock.sh
+   |   HOSTNAME=dom0: add
+   |   Updated devices file to version 1.1.1
+   exit status: 0
+   devices file entries: 0
+   dom0 pvs: 
+-- run stage5-patched.sh
+   |   HOSTNAME=dom0: add
+   |   Updated devices file to version 1.1.1
+   exit status: 0
+   devices file entries: 0
+   dom0 pvs: 
+
+=== B2: a running qube has written an LVM PV onto its own volatile volume (stands for a compromised sys-net at stage 5) ===
+qube start rc=0
+GUEST_WROTE_PV
+   /dev/loop1 /var/lib/qubes/appvms/e2e-u25v-s5/private-dirty.img
+   /dev/loop2 /var/lib/qubes/appvms/e2e-u25v-s5/volatile-dirty.img
+   /dev/loop0 /var/lib/qubes/appvms/e2e-u25v-s5/root-dirty.img
+   devices file: absent
+   dom0 pvs: /dev/loop2 ver_guestvg
+--- ARM 1: official code
+-- run stage5-stock.sh
+   |   Added 1 devices to devices file.
+   exit status: 0
+   devices file entries: 1
+     IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/e2e-u25v-s5/volatile-dirty.img DEVNAME=/dev/loop2 PVID=wQdMHD53hSiCxZsva3SwXjwJ8xhEzPwh
+   dom0 pvs: /dev/loop2 ver_guestvg
+--- the qube restarts and writes its PV again: is its volume still trusted?
+qube start rc=0
+GUEST_WROTE_PV
+   /dev/loop2 /var/lib/qubes/appvms/e2e-u25v-s5/volatile-dirty.img
+   devices file entries: 1
+     IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/e2e-u25v-s5/volatile-dirty.img DEVNAME=/dev/loop2 PVID=wQdMHD53hSiCxZsva3SwXjwJ8xhEzPwh
+   dom0 pvs: /dev/loop2 ver_guestvg
+--- ARM 2: patched code (same running qube, PV still on its volume)
+-- run stage5-patched.sh
+   |   HOSTNAME=dom0: add
+   |   Updated devices file to version 1.1.1
+   exit status: 0
+   devices file entries: 0
+   dom0 pvs: 
+--- ARM 3: official code again
+-- run stage5-stock.sh
+   |   Added 1 devices to devices file.
+   exit status: 0
+   devices file entries: 1
+     IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/e2e-u25v-s5/volatile-dirty.img DEVNAME=/dev/loop2 PVID=wQdMHD53hSiCxZsva3SwXjwJ8xhEzPwh
+   dom0 pvs: /dev/loop2 ver_guestvg
+
+## cleanup (back to the fresh-install state: no devices file)
+   total 4
+   drwx------ 1 root root  12 Dec 13 18:22 .
+   drwxr-xr-x 1 root root 106 Dec 13 15:29 ..
+   drwx------ 1 root root 910 Dec 13 18:22 backup
+VB-06 DONE 2026-12-13T18:22:56Z

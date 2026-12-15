@@ -1,0 +1,22 @@
+Tested on staging fd1959f8f6f5 (x86_64, gcc 13.3), Xen booted in a
+KVM guest with a Linux dom0. An XTF HVM guest sets up the two UC ranges
+hvmloader uses for the MMIO hole, reads all variable range MTRRs with
+rdmsr, and reads them again after "xl save" and "xl restore".
+
+Stock (debug build), range 1 before and after:
+
+  (d1)   var[1] base=0x00000000f8000000 mask=0x0000007ffc000800
+  (d2)   var[1] base=0x00000000f0000000 mask=0x0000007ff8000800
+  (d2) Fail: 7 variable MTRR range(s) corrupted across save/restore
+
+xen-hvmctx on the running guest already shows ranges 1-7 as copies of
+range 0 before the save, since it reads the same record.
+
+With this patch (debug and release builds) all 8 ranges read back
+unchanged, xen-hvmctx matches the guest, and the test reports
+"Success: all 8 variable MTRR ranges preserved across save/restore".
+The XTF selftest guest still passes.
+
+Not tested: migration between two hosts (it sends the same record).
+
+Logs and test code: <PROOF_URL>

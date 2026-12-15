@@ -1,0 +1,118 @@
+From 7191597c988765a78632c7a0fa04d4791e81c274 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:34:44 +0000
+Subject: [PATCH] qui-devices: fix disposable template lifecycle, internal
+ feature, and Device equality
+
+Handle domain-add and domain-delete (instead of domain-pre-delete, which
+runs before a refused deletion aborts and before domains cache invalidation),
+fix inverted boolean in update_internal_feature() for preloaded disposables,
+compare Device instances by _full_id instead of description text, and keep
+@dispvm: prefix in qubes-device-agent api_name.
+
+Fixes QubesOS/qubes-issues#10754
+---
+ qui/devices/backend.py          |  4 +++-
+ qui/devices/device_widget.py    | 41 ++++++++++++++++++++++-----------
+ qui/tools/qubes_device_agent.py |  2 +-
+ 3 files changed, 32 insertions(+), 15 deletions(-)
+
+diff --git a/qui/devices/backend.py b/qui/devices/backend.py
+index 57f744b..e09bfc7 100644
+--- a/qui/devices/backend.py
++++ b/qui/devices/backend.py
+@@ -247,7 +247,9 @@ class Device:
+         return self._dev_name
+ 
+     def __eq__(self, other):
+-        return str(self) == str(other)
++        if isinstance(other, Device):
++            return self._full_id == other._full_id
++        return False
+ 
+     def __hash__(self):
+         return self.__hash
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index 9e00bbf..bd7fd4e 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -152,7 +152,8 @@ class DevicesTray(Gtk.Application):
+         self.dispatcher.add_handler("connection-established", self.refresh_all)
+         self.dispatcher.add_handler("device-assign:pci", self.pci_action)
+         self.dispatcher.add_handler("device-unassign:pci", self.pci_action)
+-        self.dispatcher.add_handler("domain-pre-delete", self.remove_domain_item)
++        self.dispatcher.add_handler("domain-add", self.domain_added)
++        self.dispatcher.add_handler("domain-delete", self.remove_domain_item)
+ 
+         self.dispatcher.add_handler("domain-shutdown", self.vm_shutdown)
+         self.dispatcher.add_handler("domain-start-failed", self.vm_shutdown)
+@@ -462,19 +463,33 @@ class DevicesTray(Gtk.Application):
+         elif wrapped_vm in self.dormant_usbvms:
+             self.dormant_usbvms.discard(wrapped_vm)
+ 
++    def domain_added(self, _submitter, _event, vm, **_kwargs):
++        try:
++            domain = self.qapp.domains[str(vm)]
++            wrapped_vm = backend.VM(domain)
++            if not domain.features.get("internal", False):
++                if wrapped_vm.is_attachable:
++                    self.vms.add(wrapped_vm)
++                if wrapped_vm.is_dispvm_template:
++                    self.dispvm_templates.add(wrapped_vm)
++            if wrapped_vm.is_usbvm:
++                if domain.is_running():
++                    self.active_usbvms.add(wrapped_vm)
++                else:
++                    self.dormant_usbvms.add(wrapped_vm)
++        except (KeyError, qubesadmin.exc.QubesException):
++            return
++
+     def remove_domain_item(self, _submitter, _event, vm, **_kwargs):
+-        # In a perfect world, core should trigger `device-unassign:pci` event
+-        # for PCI devices attached to an HVM before actually removing it and
+-        # this code should not be necessary. But we are not certain :/
+-        for wrapped_vm in self.dormant_usbvms:
+-            if wrapped_vm.name == vm:
+-                self.dormant_usbvms.discard(wrapped_vm)
+-                break
++        vm_name = str(vm)
++        self.vms.discard(vm_name)
++        self.dispvm_templates.discard(vm_name)
++        self.active_usbvms.discard(vm_name)
++        self.dormant_usbvms.discard(vm_name)
+ 
+-        for wrapped_vm in self.dispvm_templates:
+-            if wrapped_vm.name == vm:
+-                self.dispvm_templates.discard(wrapped_vm)
+-                break
++        for dev in self.devices.values():
++            dev.attachments.discard(vm_name)
++            dev.assignments.discard(vm_name)
+ 
+     def update_single_feature(self, _vm, _event, feature, value=None, oldvalue=None):
+         if not value:
+@@ -557,7 +572,7 @@ class DevicesTray(Gtk.Application):
+         if bool(value) == bool(oldvalue):
+             return
+         wrapped_vm = backend.VM(vm)
+-        if not value:
++        if value:
+             self.vms.discard(wrapped_vm)
+             self.dispvm_templates.discard(wrapped_vm)
+             return
+diff --git a/qui/tools/qubes_device_agent.py b/qui/tools/qubes_device_agent.py
+index 82f9642..06e6099 100644
+--- a/qui/tools/qubes_device_agent.py
++++ b/qui/tools/qubes_device_agent.py
+@@ -79,7 +79,7 @@ class VMAndPortListModeler(VMListModeler):
+             display_name = prefix + vm_name + options.get(name, "")
+             display_name = display_name.strip()
+             self._entries[display_name] = {
+-                "api_name": vm_name,
++                "api_name": name,
+                 "icon": icon,
+                 "vm": vm,
+             }
+-- 
+2.43.0
+

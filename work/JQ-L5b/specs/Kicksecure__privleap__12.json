@@ -1,0 +1,30 @@
+{
+  "target": {
+    "repo": "Kicksecure/privleap",
+    "number": 12
+  },
+  "tracker_sha": "a7940bf6b4c5fe9b9ea256fd90e29695378ef20e",
+  "intro": "Full traces of the runs above (verbatim; lab host names removed):",
+  "replace": {
+    "Resets `current_stream_stdin` between `[action:...]` sections and rejects duplicate `StreamStdin` keys (verified with targeted unit test; full `autopkgtest` had unrelated pre-existing timeouts on both baseline and patched).\n\nFixes #11": "`parse_config_file()` doesn't reset `current_stream_stdin` when a new `[action:...]` section starts, so `StreamStdin=true` on one action carries over to the following actions in the same file that don't set it. Those actions then pass the caller's stdin to their command. Duplicate `StreamStdin` keys in one action are also accepted, and the last one wins.\n\nThis resets `current_stream_stdin` at each section and rejects a second `StreamStdin` key with the same \"Multiple ... keys\" error the parser already returns for `AuthorizedUsers`, `AuthorizedGroups`, `TargetUser` and `TargetGroup`. Like those errors, it fails the config load, so `privleapd` doesn't start until the file is fixed.\n\nFixes #11\n\nKey lines from the live runs (full traces below):\n\n```text\n# [action:l5-first] has StreamStdin=true; [action:l5-second] runs /usr/bin/cat without it\n# base f78dcfdd\nleaprun l5-second rc=0 output=[L5-STDIN-BLEED-MARKER]\n# head 643255e8\nleaprun l5-second rc=0 output=[]\n\n# [action:l5-dup] has StreamStdin=false, then StreamStdin=true\n# base f78dcfdd: privleapd active\nleaprun l5-dup rc=0 output=[L5-DUP-STDIN-MARKER]\n# head 643255e8\nparse_config_file: ERROR: Error parsing config: '/etc/privleap/conf.d/l5-dup.conf:5:error:Multiple 'StreamStdin' keys in action 'l5-dup''\nmain: CRITICAL: Failed initial config load!\n```\n\nTested on Qubes OS 4.3.2 in a nested KVM lab (KSM on at the outer host; functional checks only). `privleap` `3:7.2-1` `.deb` packages built from base `f78dcfdd` and this PR's head `643255e8` were installed in `whonix-workstation-18` and `whonix-gateway-18` clones (Whonix 18, Debian 13.5). On the head build, with the test files removed, `privleapd` started again, and the shipped `anondate-verified-only-has-consensus` and `anondate-verified-only-current-time-in-valid-range` actions returned 0 through `leaprun` on the gateway. A direct `parse_config_file()` check on both trees gives the same results (log in the proof). The package's autopkgtest suite wasn't used as a gate: it had unrelated timeouts on both base and head in an earlier run.\n\nFull end-to-end record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a7940bf6b4c5fe9b9ea256fd90e29695378ef20e/proofs/Kicksecure__privleap__12/README.md"
+  },
+  "append_at_end": false,
+  "scrub": {
+    "e2e-l5-ws": "test-ws",
+    "e2e-l5-gw": "test-gw"
+  },
+  "blocks": [
+    {
+      "summary": "Before: base f78dcfdd DEB, privleapd + leaprun",
+      "path": "proofs/Kicksecure__privleap__12/logs/before-base.log"
+    },
+    {
+      "summary": "After: head 643255e8 DEB, privleapd + leaprun",
+      "path": "proofs/Kicksecure__privleap__12/logs/after-head.log"
+    },
+    {
+      "summary": "Regression on head: privleapd restart and the shipped anondate actions",
+      "path": "proofs/Kicksecure__privleap__12/logs/regression-actions.log"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+I read this as a council review task - I will read the prompt and inspect all referenced files and repository context before writing the structured review. I'll stop when I deliver the final review containing only the sections requested by `PROMPT.md`.

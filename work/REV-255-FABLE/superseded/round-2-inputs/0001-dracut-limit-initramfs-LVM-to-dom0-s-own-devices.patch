@@ -1,0 +1,73 @@
+From 3b2949c15cacdefc7f44bcdceb680ec339cefdd9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:36:35 +0000
+Subject: [PATCH] dracut: limit initramfs LVM to dom0's own devices
+
+dom0's /etc/lvm/devices/system.devices limits LVM to the dom0 LUKS
+container, but dracut doesn't copy it into the initramfs. LVM there
+scans every disk, so an unencrypted qubes_dom0 VG on a second disk
+gets activated while the initramfs waits for the passphrase, and dom0
+then boots its root with the real LUKS container unlocked.
+
+Copy the file into hostonly images. A no-hostonly image, like the one
+in the signed UKI, has no host files, so a cmdline hook writes the
+file there from the LUKS devices that the kernel command line names.
+A root volume that needs another PV doesn't boot from such an image.
+
+Fixes QubesOS/qubes-issues#11407
+---
+ dracut/modules.d/90qubes-udev/module-setup.sh |  6 +++++
+ .../90qubes-udev/qubes-lvm-devices.sh         | 26 +++++++++++++++++++
+ 2 files changed, 32 insertions(+)
+ create mode 100755 dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh
+
+diff --git a/dracut/modules.d/90qubes-udev/module-setup.sh b/dracut/modules.d/90qubes-udev/module-setup.sh
+index c355995..b057ce5 100644
+--- a/dracut/modules.d/90qubes-udev/module-setup.sh
++++ b/dracut/modules.d/90qubes-udev/module-setup.sh
+@@ -4,4 +4,10 @@ install () {
+     inst /usr/lib/udev/rules.d/00-qubes-ignore-devices.rules
+     inst /usr/lib/udev/rules.d/12-qubes-ignore-lvm-devices.rules
+     inst /usr/lib/udev/rules.d/99z-qubes-mark-ready.rules
++    # keep LVM in the initramfs from using a PV on any other disk
++    if [[ $hostonly ]]; then
++        inst_multiple -H -o /etc/lvm/devices/system.devices
++    else
++        inst_hook cmdline 30 "$moddir/qubes-lvm-devices.sh"
++    fi
+ }
+diff --git a/dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh b/dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh
+new file mode 100755
+index 0000000..7b3a94d
+--- /dev/null
++++ b/dracut/modules.d/90qubes-udev/qubes-lvm-devices.sh
+@@ -0,0 +1,26 @@
++#!/bin/bash --
++
++# A no-hostonly initramfs has no copy of dom0's LVM devices file, so LVM
++# would activate a volume group from any disk. Let it use only the LUKS
++# devices that the kernel command line names.
++
++type getargs >/dev/null 2>&1 || . /lib/dracut-lib.sh
++
++luks_devices=<redacted> rd.luks.name luks.name)
++for luks_uuid in $(getargs rd.luks.uuid luks.uuid); do
++    luks_uuid=<redacted>
++    luks_devices+=" $luks_uuid=<redacted>"
++done
++
++if [ -n "$luks_devices" ]; then
++    mkdir -p /etc/lvm/devices
++    for luks_device in $luks_devices; do
++        # <UUID>=<name>: once opened, the device has the device-mapper UUID
++        # CRYPT-LUKS1-<UUID without dashes>-<name>, or CRYPT-LUKS2-...
++        luks_uuid=<redacted>
++        luks_name=<redacted>
++        echo "IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS1-${luks_uuid//-/}-$luks_name"
++        echo "IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-${luks_uuid//-/}-$luks_name"
++    done > /etc/lvm/devices/system.devices
++    info "LVM uses only the LUKS devices named on the kernel command line"
++fi
+-- 
+2.43.0
+

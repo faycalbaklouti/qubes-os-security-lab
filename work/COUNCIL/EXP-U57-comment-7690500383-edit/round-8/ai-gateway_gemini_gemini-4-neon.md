@@ -1,0 +1,7 @@
+BLOCKING: none
+NON-BLOCKING:
+- Fold 1 (T7, run-order precision): "in that order on each boot" slightly compresses the logged schedule on s0 and b2, where the sleeping-receiver series finished all four HWP settings (and turbo-off on b2) before the 150 ms busy-receiver series ran those same four settings, rather than interleaving both receivers in one sweep per boot. | Qualify the order clause so it specifies that the four settings ran in that order within each receiver's series on each boot.
+- Paragraph 2 (D2.6 / T7, visible text standing alone): "in all six runs with turbo on" is the only mention of turbo outside Fold 1, which can make a reader who leaves the fold closed wonder whether turning turbo off closed the channel (the fold logs show 62 to 64 of 64 bits decoded across all three turbo-off runs on b2). | Either keep the qualifier as-is to stay concise or briefly note in prose that the three turbo-off runs on that boot also decoded the signal.
+- Publish-time checks (D6 #9 and #12): the link target still uses the publisher placeholder, and the closing disclosure line should be checked once against the completed round-8 council record (and against the measurement record's model attribution for the decoder). | Substitute the published measurement record's immutable commit permalink at publication and confirm the final disclosure names every model involved through the final round.
+CHOICE: n/a
+VERDICT: ready

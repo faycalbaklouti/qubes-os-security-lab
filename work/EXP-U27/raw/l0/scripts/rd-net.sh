@@ -1,0 +1,1 @@
+P=$(python3 -c 'import qubes.vm.mix.net as m; print(m.__file__)'); echo $P; md5sum $P; wc -l $P; sed -n '400,700p' $P

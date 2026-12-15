@@ -1,0 +1,97 @@
+diff --git a/policy/30-mcp-control.policy b/policy/30-mcp-control.policy
+index 698d5ef..d2bb241 100644
+--- a/policy/30-mcp-control.policy
++++ b/policy/30-mcp-control.policy
+@@ -62,7 +62,6 @@ qubes.GetDate              *  @tag:qmcp-blocked     @anyvm              deny  no
+ qubes.GetDate              *  @tag:qmcp-quarantine  @anyvm              deny  notify=no
+ qubes.WindowIconUpdater    *  @tag:qmcp-blocked     @adminvm            deny  notify=no
+ qubes.WindowIconUpdater    *  @tag:qmcp-quarantine  @adminvm            deny  notify=no
+-*                          *  @anyvm           @tag:qmcp-blocked        deny
+ *                          *  @tag:qmcp-blocked  @adminvm               deny
+ *                          *  @tag:qmcp-blocked  @anyvm                 deny
+ # A qube that came back from a backup, or was copied by hand, wears
+@@ -70,10 +69,8 @@ qubes.WindowIconUpdater    *  @tag:qmcp-quarantine  @adminvm            deny  no
+ # matches its UUID. Whatever badges it came back with, nothing reaches it and it
+ # reaches nothing, dom0's services included, as for a stopped qube. Only dom0
+ # writes this badge, and only the operator takes it off.
+-*                          *  @anyvm           @tag:qmcp-quarantine     deny
+ *                          *  @tag:qmcp-quarantine  @adminvm            deny
+ *                          *  @tag:qmcp-quarantine  @anyvm              deny
+-*                          *  mcp-control      @tag:qmcp-hubblind       deny
+ # An anonymous project's qubes open nothing in another qube, not even through a
+ # dialog: a URL or a file opened in a clearnet qube leaves outside its router.
+ # In anonymous mode the hub and every qube it creates wear qmcp-anon too.
+@@ -88,6 +85,22 @@ qubes.OpenInVM             *  @tag:qmcp-anon   @anyvm                   deny
+ *                          *  @tag:ai-managed  @dispvm                  deny
+ *                          *  @anyvm           @dispvm:@tag:ai-managed  deny
+ 
++# Clock sync from AI space always runs in dom0 (target=dom0) and never wakes
++# or touches the named target. Placed above the target-specific denies below
++# (blocked, held, hubblind, hub, leads, guarded) so qubes.GetDate cannot act
++# as a silent zero-dialog existence oracle for those names. Whonix qubes keep
++# 90-default.policy's deny.
++qubes.GetDate              *  @tag:anon-vm     @anyvm                   deny
++qubes.GetDate              *  @tag:ai-managed  @anyvm                   allow  target=dom0
++qubes.GetDate              *  mcp-control      @anyvm                   allow  target=dom0
++qubes.Notifications        *  @tag:ai-managed  @anyvm                   allow  target=dom0
++qubes.Notifications        *  mcp-control      @anyvm                   allow  target=dom0
++
++# Target-side denies for stopped, held, and hidden qubes.
++*                          *  @anyvm           @tag:qmcp-blocked        deny
++*                          *  @anyvm           @tag:qmcp-quarantine     deny
++*                          *  mcp-control      @tag:qmcp-hubblind       deny
++
+ # A2. No command execution from AI space into another qube, whatever form the
+ # target takes, including a named disposable template outside AI space.
+ qubes.VMShell              *  @tag:ai-managed  @anyvm                   deny
+@@ -384,8 +397,6 @@ qmcp.CopyToAIManaged       *  @tag:ai-managed  @anyvm                   deny
+ # every notification and shows its body as plain text; it does not limit how
+ # many a qube sends (qvm-kill the qube it names). A notification addressed to
+ # any other qube is refused. A stopped or held qube's is refused in A0.
+-qubes.Notifications        *  @tag:ai-managed  @default                 allow  target=dom0
+-qubes.Notifications        *  @tag:ai-managed  @anyvm                   deny
+ qubes.FeaturesRequest      *  @tag:ai-managed  @adminvm                 allow
+ qubes.NotifyTools          *  @tag:ai-managed  @adminvm                 allow
+ qubes.NotifyUpdates        *  @tag:ai-managed  @adminvm                 allow
+@@ -558,6 +569,16 @@ qubes.ConnectTCP           *  @tag:ai-managed  @anyvm                   deny
+ qubes.StartApp             *  @tag:ai-managed  @anyvm                   deny
+ qubes.GetImageRGBA         *  @tag:ai-managed  @anyvm                   deny
+ 
++# D6. Whonix's 80-whonix.policy allows @tag:sdwdate-gui-client and @tag:anon-vm
++# to reach @tag:sdwdate-gui-server and @tag:anon-gateway (sys-whonix, outside
++# AI space) with no dialog. Deny them from AI space (notify=no because
++# sdwdate-gui's proxy retries every second).
++sdwdate-gui.Connect        *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate-gui.ConnectCheck   *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate.Connect            *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate.ConnectCheck       *  @tag:ai-managed  @anyvm                   deny  notify=no
++whonix.NewStatus           *  @tag:ai-managed  @anyvm                   deny  notify=no
++
+ # =========================================================================
+ # E. THE HUB
+ # =========================================================================
+@@ -618,8 +639,6 @@ qubes.Filecopy             *  @tag:ai-managed  @anyvm                   ask
+ # Background services the hub qube needs, and the dialogs the operator uses
+ # from a terminal in it. An agent cannot reach these through any qmcp tool.
+ # The hub's desktop notifications go to dom0 as AI space's do (D2).
+-qubes.GetDate                  *  mcp-control  @default     allow  target=dom0
+-qubes.Notifications            *  mcp-control  @default     allow  target=dom0
+ qubes.GetDate                  *  mcp-control  @adminvm     allow
+ qubes.GetImageRGBA             *  mcp-control  @adminvm     allow
+ qubes.WaitForSession           *  mcp-control  @adminvm     allow
+
+=== COMPLETE F4 POLICY MATRIX ===
+--- qubes.GetDate ---
+  ai-work       : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=DENY
+  lead-p01      : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=DENY
+  ai-whonix     : no-such-qube=DENY, @default=DENY, personal=DENY, sys-net=DENY, mcp-control=DENY, lead-p02=DENY, ai-gw=DENY, w-p07-hidden=DENY, w-p01-blocked=DENY, w-p01-held=DENY, dom0=DENY
+  mcp-control   : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=ALLOW->dom0
+  w-p01-blocked : no-such-qube=DENY, @default=DENY, personal=DENY, sys-net=DENY, mcp-control=DENY, lead-p02=DENY, ai-gw=DENY, w-p07-hidden=DENY, w-p01-blocked=DENY, w-p01-held=DENY, dom0=DENY
+  w-p01-held    : no-such-qube=DENY, @default=DENY, personal=DENY, sys-net=DENY, mcp-control=DENY, lead-p02=DENY, ai-gw=DENY, w-p07-hidden=DENY, w-p01-blocked=DENY, w-p01-held=DENY, dom0=DENY
+--- qubes.Notifications ---
+  ai-work       : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=DENY
+  lead-p01      : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=DENY
+  ai-whonix     : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=DENY
+  mcp-control   : no-such-qube=ALLOW->dom0, @default=ALLOW->dom0, personal=ALLOW->dom0, sys-net=ALLOW->dom0, mcp-control=ALLOW->dom0, lead-p02=ALLOW->dom0, ai-gw=ALLOW->dom0, w-p07-hidden=ALLOW->dom0, w-p01-blocked=ALLOW->dom0, w-p01-held=ALLOW->dom0, dom0=DENY
+  w-p01-blocked : no-such-qube=DENY, @default=DENY, personal=DENY, sys-net=DENY, mcp-control=DENY, lead-p02=DENY, ai-gw=DENY, w-p07-hidden=DENY, w-p01-blocked=DENY, w-p01-held=DENY, dom0=DENY
+  w-p01-held    : no-such-qube=DENY, @default=DENY, personal=DENY, sys-net=DENY, mcp-control=DENY, lead-p02=DENY, ai-gw=DENY, w-p07-hidden=DENY, w-p01-blocked=DENY, w-p01-held=DENY, dom0=DENY

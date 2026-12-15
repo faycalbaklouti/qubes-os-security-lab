@@ -1,0 +1,1 @@
+awk 'NR>=100 && NR<=160 || NR>=300 && NR<=460 || NR>=528 && NR<=616 {printf "%d: %s\n", NR, $0}' /srv/qubes-lab/runs/completion-20261212/ADV20-REMOTEVM/src/policy-agent-4315.py

@@ -1,0 +1,4 @@
+BLOCKING: none
+NON-BLOCKING: none
+CHOICE: Keep the issue-first report that presents both options (answering alike for every target vs adding the two services to the accepted name tests) and the option to settle each service separately, leaving the design call to the maintainer via a direct question. That matches `PLAN.md` (1A, 2A, 3A) and this repository's norms: `OPEN_QUESTIONS.md` (lines 8-10) invites design review in a GitHub issue, `CHANGELOG.md` (lines 12-13) ships one commit per version, and option 1 breaks four tests in `tests/test_policy.py` (`test_stock_matrix`, `test_permissive_matrix`, `test_sources_are_ours`, `test_every_rule_is_load_bearing`), moves section A0's target denies below allows (`policy/30-mcp-control.policy#L51-L53`), and reverses the 1.1.0 rule for addressed notifications (`CHANGELOG.md#L96-L98`).
+VERDICT: ready

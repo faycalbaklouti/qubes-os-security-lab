@@ -1,0 +1,1 @@
+I read this as verifying the exact model transcripts of `RESUBMIT-CODE-core-admin-w2d` and reading the unwrapped `deliver-spec.json` `notes` string so nothing is elided or assumed. I'll stop once this check finishes and write the final review.

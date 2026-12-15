@@ -1,0 +1,52 @@
+From 2751cf59603238f0e789e0635d01c64b373043c1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:51:44 +0000
+Subject: [PATCH] policy-exec: resolve special and redirected targets in
+ AssumeYesForAskResolution
+
+Normalize @default (to default_target), @dispvm, @adminvm, uuid: targets,
+and explicit ask target= redirects before validating against
+targets_for_ask.
+---
+ qrexec/tools/qrexec_policy_exec.py | 25 ++++++++++++++++++++++---
+ 1 file changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
+index 3b372a7..e4b74de 100644
+--- a/qrexec/tools/qrexec_policy_exec.py
++++ b/qrexec/tools/qrexec_policy_exec.py
+@@ -53,9 +53,28 @@ class JustEvaluateAskResolution(parser.AskResolution):
+ 
+ class AssumeYesForAskResolution(parser.AskResolution):
+     async def execute(self) -> str:
+-        return await self.handle_user_response(
+-            True, self.request.target
+-        ).execute()
++        target: Optional[str]
++        if self.rule.action.target is not None:
++            target = (
++                self.targets_for_ask[0] if self.targets_for_ask else None
++            )
++        elif self.request.target == "@default":
++            target = self.default_target
++        elif isinstance(self.request.target, parser.DispVM):
++            target = self.request.target.get_dispvm_template(
++                self.request.source, system_info=self.request.system_info
++            )
++        elif parser.is_dom0(self.request.target):
++            target = "dom0"
++        else:
++            info = self.request.system_info["domains"]
++            try:
++                target = utils.uuid_to_name(info, self.request.target)
++            except KeyError:
++                target = self.request.target
++        if target is None:
++            raise exc.AccessDenied("no target available for ask resolution")
++        return await self.handle_user_response(True, target).execute()
+ 
+ 
+ class AgentAskResolution(parser.AskResolution):
+-- 
+2.43.0
+

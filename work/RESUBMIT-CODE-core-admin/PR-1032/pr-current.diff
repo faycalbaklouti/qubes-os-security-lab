@@ -1,0 +1,73 @@
+commit 7b820853b6ca84bfd2667c3b28c3c27196770a41
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: 2026-12-14T05:45:29+00:00
+
+ext/admin: let only dom0 change backup-restore-* tags
+
+The backup-restore-* tags select the rights in
+85-admin-backup-restore.policy: backup-restore-mgmt allows creating
+qubes, listing all qubes and configuring qubes tagged
+backup-restore-in-progress, and backup-restore-storage exposes
+qubes.RestoreById. qvm-backup-restore --paranoid-mode sets and removes
+them from dom0; restored qubes get backup-restore-in-progress through
+tag-created-vm-with, which does not go through admin.vm.tag.Set.
+
+A non-dom0 qube allowed to call admin.vm.tag.Set on itself or on a
+restored qube could add backup-restore-mgmt and get those rights, for
+example a GUI domain set up without global admin rights (the
+qvm.sys-gui formulas give it admin-local-rwx on itself), or a
+compromised paranoid-restore DisposableVM tagging a restored qube.
+Protect the prefix like created-by-, guivm-, audiovm- and relayvm-.
+
+Fixes QubesOS/qubes-issues#11358
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca2..2c3b2436 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -50,7 +50,13 @@ class JustEvaluateAllowResolution(parser.AllowResolution):
+         pass
+ 
+ 
+-PROTECTED_TAG_PREFIXES = ("created-by-", "guivm-", "audiovm-", "relayvm-")
++PROTECTED_TAG_PREFIXES = (
++    "created-by-",
++    "guivm-",
++    "audiovm-",
++    "relayvm-",
++    "backup-restore-",
++)
+ 
+ 
+ class AdminExtension(qubes.ext.Extension):
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..2ced8c04 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -84,3 +84,24 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+         self.ext.on_tag_set_or_remove(
+             "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
+         )
++
++    def test_002_backup_restore_tags_permission(self):
++        dom0 = mock.MagicMock(spec=qubes.vm.adminvm.AdminVM)
++        for tag in (
++            "backup-restore-mgmt",
++            "backup-restore-in-progress",
++            "backup-restore-storage",
++        ):
++            for event in (
++                "admin-permission:admin.vm.tag.Set",
++                "admin-permission:admin.vm.tag.Remove",
++            ):
++                with self.subTest(tag=tag, event=event):
++                    with self.assertRaises(qubes.exc.PermissionDenied):
++                        self.ext.on_tag_set_or_remove("test-vm1", event, tag)
++                    # Dom0 manages them during a restore
++                    self.ext.on_tag_set_or_remove(dom0, event, tag)
++        # Non-protected tag remains allowed
++        self.ext.on_tag_set_or_remove(
++            "test-vm1", "admin-permission:admin.vm.tag.Set", "backup"
++        )

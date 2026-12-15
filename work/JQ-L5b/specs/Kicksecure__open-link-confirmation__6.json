@@ -1,0 +1,30 @@
+{
+  "target": {
+    "repo": "Kicksecure/open-link-confirmation",
+    "number": 6
+  },
+  "tracker_sha": "e5bb7af4732d7931e29bf5426f3be481bb4b2ce3",
+  "intro": "Full traces of the runs above (verbatim; lab host names removed):",
+  "replace": {
+    "Rejects arguments starting with `-` upfront before passing to browsers (tested against real Debian `chromium`, `firefox-esr`, and `brave-browser`, since `--` alone does not protect Debian `chromium` or `firefox-esr`) and keeps `--` for Qubes tools.\n\nFixes #5": "`open-link-confirmation` hands the link or file argument straight to the browser, so an argument like `-CreateProfile name` is taken as a browser option: with the base package, Tor Browser created that profile. Adding `--` isn't enough, because Debian's `chromium` wrapper drops it and `firefox-esr` still parses options after it (Debian container tests with real `chromium`, `firefox-esr` and `brave-browser` are in #5). This PR refuses any argument that starts with `-` before the confirmation dialog or the browser runs, showing a `Link Confirm Open ERROR` dialog and exiting with 1. In a TemplateVM it also passes `--` to `qvm-open-in-dvm`, which accepts it (`Usage: qvm-open-in-dvm [--view-only] [--] filename`).\n\n`xdg-open`, Python's `webbrowser` and `qubes.OpenURL` already refuse a leading `-` (see #5), so this matters when something runs `x-www-browser` directly with an untrusted argument. The base run turned the dialog off with `link_confirmation_for_links=0`; the script does the same for the first link opened in a disposable. Trade-off: a relative file name starting with `-` is now refused; an absolute path still works.\n\nFixes #5\n\nKey lines from the live runs (full traces below):\n\n```text\n# base 064fb33c, dialog off: link_confirmation_for_links=0 x-www-browser -CreateProfile l5inject_base\nskip-confirm-rc=0\n# Tor Browser's profiles.ini afterwards\n1-[Profile1]\n2:Name=l5inject_base\n3-IsRelative=1\n4:Path=tasnlvrf.l5inject_base\n# head 8342bc55, same command with l5inject_head\nskip-confirm-rc=1\nNO_INJECTED_PROFILE\n```\n\nWith this PR the same kind of argument gets this dialog instead (head build, full-screen capture of dom0's display):\n\n![Link Confirm Open ERROR dialog refusing -CreateProfile l5inject_head](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e5bb7af4732d7931e29bf5426f3be481bb4b2ce3/proofs/Kicksecure__open-link-confirmation__6/screens/olc6-head-1-option-dialog.png)\n\nTested on Qubes OS 4.3.2 in a nested KVM lab (KSM on at the outer host; functional and GUI checks only). `open-link-confirmation` `3:9.5-1` `.deb` packages built from base `064fb33c` and this PR's head `8342bc55` were installed in a `whonix-workstation-18` clone (Debian 13.5, `helper-scripts` `3:55.8-1`) with Tor Browser as the browser. On the head build, opening `https://check.torproject.org/` through `x-www-browser` still showed the usual `Confirm Open` dialog and started Tor Browser with that URL. `bash -n` and `shellcheck -S error` pass on the changed script.\n\nNot tested: the base build's GUI path with the dialog on. That clone still had `msgcollector` `3:17.3-1`, which has no `generic_gui_message.py`, so that step only logged `No such file or directory` (exit 127); the head runs had `msgcollector` `3:18.2-1`. The TemplateVM step used a stand-in script for `qvm-open-in-dvm`; it got the normal URL (exit 0), but the log doesn't record its arguments.\n\nFull end-to-end record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e5bb7af4732d7931e29bf5426f3be481bb4b2ce3/proofs/Kicksecure__open-link-confirmation__6/README.md"
+  },
+  "append_at_end": false,
+  "scrub": {
+    "e2e-l5-olc": "test-ws",
+    "/root/completion-20261212/L5-e2e-whonix/": "/root/e2e/"
+  },
+  "blocks": [
+    {
+      "summary": "Before: base 064fb33c DEB, -CreateProfile reaches Tor Browser (dialog off)",
+      "path": "proofs/Kicksecure__open-link-confirmation__6/logs/before-base.log"
+    },
+    {
+      "summary": "After: head 8342bc55 DEB, -CreateProfile refused",
+      "path": "proofs/Kicksecure__open-link-confirmation__6/logs/after-head.log"
+    },
+    {
+      "summary": "Regression on head: TemplateVM path and a normal URL in Tor Browser",
+      "path": "proofs/Kicksecure__open-link-confirmation__6/logs/regression-template-and-torbrowser.log"
+    }
+  ]
+}

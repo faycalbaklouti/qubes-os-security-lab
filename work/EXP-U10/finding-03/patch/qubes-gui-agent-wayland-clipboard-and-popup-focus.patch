@@ -1,0 +1,62 @@
+diff --git a/cbits/qubes_data_source.c b/cbits/qubes_data_source.c
+index a0101f4..4b11d69 100644
+--- a/cbits/qubes_data_source.c
++++ b/cbits/qubes_data_source.c
+@@ -94,6 +94,10 @@ static int qubes_data_writer_write_data(int const fd, uint32_t const mask,
+ 	wlr_log(WLR_DEBUG, "Sending clipboard data to client");
+ retry:
+ 	assert(handler->bytes_remaining <= data->size && "Wrote too many bytes!");
++	if (handler->bytes_remaining == 0) {
++		qubes_clipboard_writer_destroy(handler);
++		return 0;
++	}
+ 	ssize_t res = write(fd, data->data + (data->size - handler->bytes_remaining),
+ 	                    handler->bytes_remaining);
+ 	if (res == -1) {
+@@ -110,6 +114,8 @@ retry:
+ 		default:
+ 			wlr_log(WLR_ERROR, "Error writing to pipe");
+ 		}
++	} else if (res == 0) {
++		wlr_log(WLR_ERROR, "Zero-byte write to clipboard pipe");
+ 	} else {
+ 		assert(res > 0 && (size_t)res <= (size_t)handler->bytes_remaining &&
+ 		       "Bad return from write()!");
+@@ -138,7 +144,16 @@ static void qubes_data_source_send(struct wlr_data_source *raw_source,
+ 	        mime_type);
+ 	struct qubes_data_source *source =
+ 	   qubes_data_source_from_wlr_data_source(raw_source);
+-	struct qubes_clipboard_writer *writer = calloc(sizeof(*writer), 1);
++	if (source->data->size == 0) {
++		close(fd);
++		return;
++	}
++	int fl = fcntl(fd, F_GETFL);
++	if (fl == -1 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) == -1) {
++		close(fd);
++		return;
++	}
++	struct qubes_clipboard_writer *writer = calloc(1, sizeof(*writer));
+ 	if (!writer)
+ 		goto fail;
+ 	writer->source =
+diff --git a/cbits/qubes_input.c b/cbits/qubes_input.c
+index 57b8507..ccc7414 100644
+--- a/cbits/qubes_input.c
++++ b/cbits/qubes_input.c
+@@ -310,7 +310,6 @@ static void handle_focus(struct qubes_output *output, uint32_t timestamp,
+ 					wlr_xdg_toplevel_set_activated(previous->toplevel, false);
+ 				} else if (previous->role == WLR_XDG_SURFACE_ROLE_POPUP) {
+ 					wlr_xdg_popup_destroy(previous->popup);
+-					assert(seat->keyboard_state.focused_surface == NULL);
+ 				}
+ 			} else {
+ 				struct wlr_xwayland_surface *previous =
+@@ -321,6 +320,7 @@ static void handle_focus(struct qubes_output *output, uint32_t timestamp,
+ 			}
+ 		}
+ 		wlr_seat_keyboard_notify_clear_focus(seat);
++		assert(seat->keyboard_state.focused_surface == NULL);
+ 		break;
+ 	default:
+ 		wlr_log(WLR_ERROR, "Window %" PRIu32 ": Bad Focus event type %" PRIu32,

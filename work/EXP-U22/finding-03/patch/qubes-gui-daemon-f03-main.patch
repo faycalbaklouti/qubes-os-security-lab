@@ -1,0 +1,49 @@
+From f0e0007cd58919a61ef351188ae9ee2472476ea5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:39:39 +0000
+Subject: [PATCH] xside: validate MSG_CREATE dimensions before allocating
+ windowdata
+
+handle_create() allocated struct windowdata (88 bytes) before reading untrusted_crt and checking VERIFY(width >= 0 && height >= 0). When VERIFY() returns early after an ignored verification failure, vm_window was leaked.
+
+Read and validate untrusted_crt before allocating vm_window.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ gui-daemon/xside.c | 13 ++++---------
+ 1 file changed, 4 insertions(+), 9 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index a46bc72..5fa93ff 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3233,6 +3233,10 @@ static void handle_create(Ghandles * g, XID window)
+     struct windowdata *vm_window;
+     struct msg_create untrusted_crt;
+ 
++    read_struct(g->vchan, untrusted_crt);
++    /* sanitize start */
++    VERIFY((int) untrusted_crt.width >= 0
++           && (int) untrusted_crt.height >= 0);
+     vm_window =
+         (struct windowdata *) calloc(1, sizeof(struct windowdata));
+     if (!vm_window) {
+@@ -3240,15 +3244,6 @@ static void handle_create(Ghandles * g, XID window)
+         exit(1);
+     }
+     vm_window->shmseg = QUBES_NO_SHM_SEGMENT;
+-    /*
+-       vm_window->is_mapped = 0;
+-       vm_window->local_winid = 0;
+-       vm_window->dest = vm_window->src = vm_window->pix = 0;
+-     */
+-    read_struct(g->vchan, untrusted_crt);
+-    /* sanitize start */
+-    VERIFY((int) untrusted_crt.width >= 0
+-           && (int) untrusted_crt.height >= 0);
+     vm_window->width =
+         min((int) untrusted_crt.width, MAX_WINDOW_WIDTH);
+     vm_window->height =
+-- 
+2.43.0
+

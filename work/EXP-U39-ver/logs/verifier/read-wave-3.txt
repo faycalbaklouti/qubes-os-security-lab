@@ -1,0 +1,65 @@
+$ cd /srv/lanes/EXP-U39-ver/u39 && sed -n 100,150p finding-01/poc/c3-stock-dbg.log | grep -nE '^|' | grep -E 'R:  00(2[4-9]|3[0-2])|MULTI|unmap|gap' ; echo ----PATCHED; sed -n 100,150p finding-01/poc/c3-patched-dbg.log | grep -E 'R:  00(2[4-9]|3[0-2])'; echo ----between; sed -n 68,99p finding-01/poc/c3-stock-dbg.log | cut -c1-200
+[exit 0]
+39:(XEN) R:  0024:  1   0  0010 93    0   0 00000003   0  0  0  0 1
+40:(XEN) R:  0026:  1   0  0028 83    0   0 00000000   0  0  0  0 1
+41:(XEN) R:  0027:  1   0  0028 8b    0   0 00000000   0  0  0  0 1
+----PATCHED
+(XEN) R:  0024:  1   0  0010 9b    0   0 00000002   0  0  0  0 1
+(XEN) R:  0025:  1   0  0028 8b    0   0 00000000   0  0  0  0 1
+(XEN) R:  0026:  1   0  0028 93    0   0 00000000   0  0  0  0 1
+(XEN) R:  0027:  1   0  0030 5b    0   0 00000000   0  0  0  0 1
+----between
+(XEN) R:  002e:  1   0  00fa b2    0   0 00000002   0  0  0  0 1
+--- BEFORE_C3 MSI LIST (xl debug-key M) ---
+(XEN) MSI information:
+(XEN)  MSI-X   25 vec=c8  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   26 vec=92  fixed  edge   assert phys    cpu dest=00000001 mask=1/  /0
+(XEN)  MSI-X   27 vec=43  fixed  edge   assert phys    cpu dest=00000002 mask=1/  /0
+(XEN)  MSI-X   28 vec=99  fixed  edge   assert phys    cpu dest=00000001 mask=1/  /0
+(XEN)  MSI-X   29 vec=82  fixed  edge   assert phys    cpu dest=00000001 mask=1/  /0
+(XEN)  MSI-X   30 vec=31  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   31 vec=39  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   32 vec=81  fixed  edge   assert phys    cpu dest=00000001 mask=1/  /0
+(XEN)  MSI-X   33 vec=4a  fixed  edge   assert phys    cpu dest=00000002 mask=1/  /0
+(XEN)  MSI-X   34 vec=42  fixed  edge   assert phys    cpu dest=00000003 mask=1/  /0
+(XEN)  MSI-X   35 vec=59  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI-X   36 vec=5b  fixed  edge   assert phys    cpu dest=00000002 mask=1/  /0
+(XEN)  MSI-X   37 vec=63  fixed  edge   assert phys    cpu dest=00000000 mask=1/  /0
+(XEN)  MSI     38 vec=33  fixed  edge   assert phys    cpu dest=00000000 mask=0/  /?
+(XEN)  MSI     39 vec=3b  fixed  edge   assert phys    cpu dest=00000000 mask=0/  /?
+(XEN)  MSI     40 vec=53  fixed  edge   assert phys    cpu dest=00000000 mask=0/  /?
+(XEN)  MSI     47 vec=b2  fixed  edge   assert phys    cpu dest=00000002 mask=0/  /?
+--- Triggering stubdom d2: unmap gap + MULTI_MSI(nr=2) on 00:05.0 ---
+--- probe console ---
+--- Xen Test Framework ---
+Environment: PV 64bit (Long mode 4 levels)
+EXP-U39 device-model MSI/MSI-X/IOMMU verification probe
+mode=3 target=d1
+C3_GAP_ALLOC rc0=0 pirq0=55 rc1=0 pirq1=54
+C3_GAP_FREED u0=0 u1=0
+C3_MULTI_MSI rc=0 pirq=54 entry_nr=2
+--- AFTER_C3 IRTE TABLE (xl debug-key V) ---
+(XEN) iommu 0: nr_pt_levels = 3.
+(XEN)   Interrupt remapping table (nr_entry=0x10000. Only dump P=1 entries here):
+
+$ timeout 60 ssh -o BatchMode=yes aws4 'cd /srv/qubes-lab/runs/exp-u39-ver/src/tools-tree && grep -rn "MAP_PIRQ_TYPE_MULTI_MSI" --include=*.c --include=*.h . 2>/dev/null | grep -v "xen/include/public" | head; echo ---qemu; d=$(ls -d tools/qemu-xen-dir* tools/qemu-xen 2>/dev/null | head -1); echo dir=$d; grep -rn "MULTI_MSI\|xc_physdev_map_pirq_msi\|xen_pt_msi_setup\|PCI_MSI_FLAGS_QMASK" $d/hw/xen/xen_pt_msi.c $d/hw/xen/xen_pt_config_init.c 2>/dev/null | head -20'
+[exit 0]
+./tools/qemu-xen/include/hw/xen/interface/physdev.h:156:#define MAP_PIRQ_TYPE_MULTI_MSI         0x4
+./tools/firmware/xen-dir/xen-root/xen/include/compat/physdev.c:142:#define MAP_PIRQ_TYPE_MULTI_MSI         0x4
+./extras/mini-os/include/xen/physdev.h:156:#define MAP_PIRQ_TYPE_MULTI_MSI         0x4
+./dist/install/usr/include/xen/physdev.h:142:#define MAP_PIRQ_TYPE_MULTI_MSI         0x4
+./xen/arch/x86/physdev.c:120:    case MAP_PIRQ_TYPE_MULTI_MSI:
+./xen/arch/x86/physdev.c:306:        case MAP_PIRQ_TYPE_MULTI_MSI:
+./xen/arch/x86/physdev.c:330:        if ( map.type == MAP_PIRQ_TYPE_MULTI_MSI )
+./xen/arch/x86/hvm/vmsi.c:958:                                              : MAP_PIRQ_TYPE_MULTI_MSI,
+./xen/arch/x86/irq.c:2227:    if ( type == MAP_PIRQ_TYPE_MSI || type == MAP_PIRQ_TYPE_MULTI_MSI )
+./xen/arch/x86/irq.c:2919:        else if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
+---qemu
+dir=tools/qemu-xen
+tools/qemu-xen/hw/xen/xen_pt_msi.c:138:        rc = xc_physdev_map_pirq_msi(xen_xc, xen_domid, XEN_PT_AUTO_ASSIGN,
+tools/qemu-xen/hw/xen/xen_pt_msi.c:249:int xen_pt_msi_setup(XenPCIPassthroughState *s)
+tools/qemu-xen/hw/xen/xen_pt_config_init.c:1123:            if (xen_pt_msi_setup(s)) {
+
+/srv/lanes/EXP-U39-ver/out.jsonl: {"anthropic/claude-fable-5-2":58,"anthropic/claude-opus-5-5":23}
+/srv/lanes/EXP-U39-ver/attempt-1/out.jsonl: {"anthropic/claude-fable-5-2":83,"anthropic/claude-opus-5-5":265,"openai/gpt-6.3-astra":20,"ai-gateway-anthropic/claude-opus-5-5":100}
+/srv/lanes/EXP-U39/out.jsonl: {"ai-gateway/gemini/gemini-4-neon":498,"ai-gateway/gemini/gemini-4-carbon":112,"ai-gateway-anthropic/claude-opus-5-5":66,"anthropic/claude-fable-5-2":15}

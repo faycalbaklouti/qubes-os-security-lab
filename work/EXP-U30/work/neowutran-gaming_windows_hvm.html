@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="shortcut icon" href="/shinra.webp" type="image/webp" />
+    <title>gaming_linux_hvm</title>
+  </head>
+  <body>
+  <header>
+  <nav>
+    <a href="/" title="Home">Home</a>
+    <a href="/updates/" title="Download ShinraMeter">Download ShinraMeter</a>
+    <a href="/tera-chat-exploit.html" title="Tera chat exploit">Tera chat exploit</a>
+    <a href="/qubes/articles/nvidia.pdf" title="Nvidia debugging">Nvidia debugging</a>
+    <a href="/qubeos.html" title="Qubes OS">Qubes OS articles</a>
+    <a href="https://mtube.neowutran.ovh/w/56Yfyx8hGv9fcbxRGKoCS5" title="QubesOS minisummit 2024 - GPU talk">My talk at QubesOS 2024 summit</a>
+  </nav>
+</header>
+
+<div>
+
+
+<a href='gaming_linux_hvm.pdf'>PDF version</a>
+<div class="titlepage">
+<p><span class="smallcaps">QubesOS articles</span><br />
+</p>
+<hr />
+<p><br />
+<span> <strong>GPU</strong></span><br />
+</p>
+<hr />
+<p><br />
+<em>Author:</em><br />
+Neowutran<br />
+</p>
+<div class="multicols">
+<p><span>2</span> <img src="shinra.png" style="width:80mm"
+alt="image" /><br />
+<img src="neowutranlogo.png" style="width:80mm" alt="image" /><br />
+</p>
+</div>
+</div>
+<h1 id="hardware">Hardware</h1>
+<p>To have an ‘HVM’ for gaming, you must have</p>
+<ul>
+<li><p>A dedicated GPU. By dedicated, it means: it is a secondary GPU,
+not the GPU used to display dom0. In 2023, ‘Nvidia’ and ‘Amd’ GPU work.
+Not tested with Intel GPUs. (<a
+href="https://forum.qubes-os.org/t/create-a-gaming-hvm/19000/8">External
+GPU using thunderbolt work</a>)</p></li>
+<li><p>A lot of patience. GPU passthrough is not trivial, and you will
+need to spend time debugging.</p></li>
+<li><p>A screen available for the gaming ‘HVM’. (It can be a physical
+monitor or just to have multiple cables connected to the screen and
+switching between input source) <strong>[Optional]</strong></p></li>
+<li><p>Dedicated gaming mouse and keyboard <strong>[Optional]</strong>
+.</p></li>
+</ul>
+<h1 id="iommu-group">IOMMU Group</h1>
+<h2 id="goal">Goal</h2>
+<h4 id="what">What</h4>
+<p>The goal of this step if to retrieve the default IOMMU Group (<a
+href="https://www.kernel.org/doc/html/latest/driver-api/vfio.html#groups-devices-and-iommus">VFIO
+- "Virtual Function I/O" - The Linux Kernel documentation</a>) of your
+hardware.</p>
+<h4 id="Why">Why</h4>
+<p>It can help understanding potential issue with your setup (what
+devices live in the same IOMMU group as your GPU) / finding potential
+workaround. If you feel lucky, skip this step.<br />
+</p>
+<h4 id="how">How</h4>
+<p>You can’t see your IOMMU Group when you are using Xen (the
+information is hidden from dom0).</p>
+<ul>
+<li><p>Boot a live linux distribution</p></li>
+<li><p>In the grub, enable iommu: Add the parameters <code
+class="text">iommu=1 iommu_amd=on</code> to the linux
+commandline</p></li>
+<li><p>Once you logged in your live linux distribution, you need to
+retrieve the folder structure of <code
+class="text">/sys/kernel/iommu_group</code>. You can use the following
+script to do that:</p></li>
+</ul>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">#!/bin/bash</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">shopt</span> <span class="at">-s</span> nullglob</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> g <span class="kw">in</span> /sys/kernel/iommu_groups/<span class="pp">*</span><span class="kw">;</span> <span class="cf">do</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a> <span class="bu">echo</span> <span class="st">&quot;IOMMU Group </span><span class="va">${g</span><span class="op">##</span><span class="pp">*</span>/<span class="va">}</span><span class="st">:&quot;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a> <span class="cf">for</span> d <span class="kw">in</span> <span class="va">$g</span>/devices/<span class="pp">*</span><span class="kw">;</span> <span class="cf">do</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>  <span class="bu">echo</span> <span class="at">-e</span> <span class="st">&quot;\t</span><span class="va">$(</span><span class="ex">lspci</span> <span class="at">-nns</span> <span class="va">${d</span><span class="op">##</span><span class="pp">*</span>/<span class="va">})</span><span class="st">&quot;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="cf">done</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="cf">done</span></span></code></pre></div>
+<h1 id="grub-modification">GRUB modification</h1>
+<p>You must hide your secondary GPU from dom0. To do that, you have to
+modify the GRUB. In a dom0 Terminal, type:</p>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">qvm-pci</span></span></code></pre></div>
+<p>Then find the devices id for your secondary GPU. In my case, it is
+<code class="text">dom0:0a_00.0</code>. Edit /etc/default/grub, and add
+the PCI hiding.</p>
+<div class="sourceCode" id="cb3"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">GRUB_CMDLINE_LINUX</span><span class="op">=</span><span class="st">&quot;... rd.qubes.hide_pci=0a:00.0 &quot;</span></span></code></pre></div>
+<p>then regenerate the grub</p>
+<div class="sourceCode" id="cb4"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">grub2-mkconfig</span> <span class="at">-o</span> /boot/grub2/grub.cfg</span></code></pre></div>
+<p>If you are using UEFI and Qubes OS 4.2 or earlier, the file to
+override with <code
+class="sourceCode bash"><span class="ex">grub2-mkconfig</span></code> is
+<code class="text">/boot/efi/EFI/qubes/grub.cfg</code>.</p>
+<p>Note: if after this step when you reboot the computer you get stuck
+in the QubesOS startup that means you are trying to use the GPU you just
+hid. Check your BIOS options. Also check the cables, BIOS have some GPU
+priority based on the type of cable. For example, DisplayPort can be
+favoured over HDMI.</p>
+<p>Once you have rebooted, in dom0, type <code
+class="sourceCode bash"><span class="fu">sudo</span> lspci <span class="at">-vvn</span></code>,
+you should see “Kernel driver in use: pciback” for the GPU you just
+hid.</p>
+<h1 id="preparing-the-guest">Preparing the guest</h1>
+<p>As of 2025, I recommend using a Linux guest instead of a window
+guest.</p>
+<h2 id="windows">Windows</h2>
+<p>Install a window VM, you can use this <a
+href="https://github.com/elliotkillick/qvm-create-windows-qube">qvm-create-windows-qube</a></p>
+<h2 id="linux">Linux</h2>
+<p>Create a new standalone Qube based on the template of your
+choice.</p>
+<p>You must run the kernel provided by the guest distribution, because
+we will use some non-default kernel module for the GPU driver. Just
+follow the doc: <a
+href="https://www.qubes-os.org/doc/managing-vm-kernel/#distribution-kernel">managing-vm-kernel</a>.</p>
+<p>Install the GPU drivers you need.</p>
+<h1 id="pass-the-gpu">Pass the GPU</h1>
+<p>In qubes settings for the HVM, go to the ‘devices’ tab, pass the ID
+corresponding to your GPU.</p>
+<div class="sourceCode" id="cb5"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">qvm-pci</span> attach gpu_gaming_archlinux dom0:0a_00.0 <span class="at">--persistent</span></span></code></pre></div>
+<p>You may or may not need to add the option “permissive” or
+“no-strict-reset”. You may or may not need to passthrough additional
+devices depending on the result of the IOMMU script.</p>
+<p><a
+href="https://www.qubes-os.org/doc/device-handling-security/#pci-security">Some
+word about the security implication of thoses parameters.</a></p>
+<div class="sourceCode" id="cb6"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">qvm-pci</span> attach gpu_gaming_archlinux dom0:0a_00.0 <span class="at">-o</span> permissive=True <span class="at">-o</span> no-strict-reset=True <span class="at">--persistent</span></span></code></pre></div>
+<h1 id="starting-the-guest">Starting the guest</h1>
+<p><strong>This is where you will have a lot of issues to debug. Prepare
+for intense suffering</strong></p>
+<p>For Linux guests, run ‘sudo dmesg’ to have all the kernel log
+indicating you if there is a issue with your GPU driver. For some
+hardware, the MSI calls won’t work. You can work around that using for
+example <code>pci=nomsi</code> or <code>NVreg_EnableMSI=0</code> or
+something else. Check your drivers options. Check if alternative drivers
+exist (amdgpu, nvidia, nouveau, nvidia-open, using drivers from the
+official website, …). Check multiple kernel version.</p>
+<p>For nvidia GPU, I recommand using “nvidia-open” drivers instead of
+“nvidia”</p>
+<p>Some links that could help you to debug the issues you will have</p>
+<ul>
+<li><p><a href="https://forum.qubes-os.org/t/ryzen-7000-serie/"
+class="uri">https://forum.qubes-os.org/t/ryzen-7000-serie/</a></p></li>
+<li><p><a href="https://dri.freedesktop.org/docs/drm/gpu/amdgpu.html"
+class="uri">https://dri.freedesktop.org/docs/drm/gpu/amdgpu.html</a></p></li>
+</ul>
+<p>For windows guests you will probably have the same issues but it will
+be harder to debug. I recommend using the drivers from Windows Update
+instead of the official drivers from the website of the constructor.</p>
+<p>Some things that may be useful for debugging:</p>
+<ul>
+<li><p>Virsh (start, define, …)</p></li>
+<li><p>/etc/libvirt/libxl/</p></li>
+<li><p>xl</p></li>
+<li><p>/etc/qubes/templates/libvirt/xen/by-name/</p></li>
+<li><p>/usr/lib/xen/boot/</p></li>
+<li><p>virsh -c xen:/// domxml-to-native xen-xm
+/etc/libvirt/libxl/…</p></li>
+</ul>
+<p>Issues with the drivers could be related to
+‘qubes-vmm-xen-stubdom-linux’, ‘qubes-vmm-xen’, and the Linux kernel you
+will be using.</p>
+<h1
+id="case-no-dedicated-screen-mouse-or-keyboard-virtualgl-and-vulkan">[Case:
+No dedicated screen, mouse or keyboard] VirtualGL and vulkan</h1>
+<p>In some cases, it will just work out of the box (application will
+automatically detect the GPU and will be able to use it without
+modification.</p>
+<p>In some cases, an additionnal layer is required: using VirtualGL,
+mentionned here: <a
+href="https://forum.qubes-os.org/t/seamless-gpu-passthrough-on-qubes-os-with-virtualgl/20265">Seamless
+GPU passthrough on Qubes OS with VirtualGL</a></p>
+<p>In that case you may need to specify a new variable</p>
+<p><code
+class="sourceCode bash"><span class="va">LD_LIBRARY_PATH</span><span class="op">=</span>/usr/lib</code></p>
+<p>For nvidia GPU owner, with a hardware that support "Nvidia Prime
+Offload", Prime offload can be activated with environment variable:</p>
+<div class="sourceCode" id="cb7"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="va">__NV_PRIME_RENDER_OFFLOAD</span><span class="op">=</span>1 <span class="va">__VK_LAYER_NV_optimus</span><span class="op">=</span>NVIDIA_only <span class="va">__GLX_VENDOR_LIBRARY_NAME</span><span class="op">=</span>nvidia</span></code></pre></div>
+<p><a
+href="https://forum.qubes-os.org/t/gpu-passthrough-guarantees-with-new-hardware/34336/6">QubesOS
+forum - Atrate configuration</a></p>
+<p>You may have issue with how the mouse is handled by the game. AFAIK,
+no one tried to solve this issue.</p>
+<h1
+id="case-dedicated-screen-mouse-and-keyboard-linux-guest-integration-with-qubesos">[Case:
+Dedicated Screen, mouse and keyboard] Linux guest — Integration with
+QubesOS</h1>
+<h2 id="xorg">Xorg</h2>
+<p>Now Xorg. From XKCD:</p>
+<p><a href="https://xkcd.com/963/"><img src="x11.png"
+alt="image" /></a></p>
+<p>Things you need to install:</p>
+<ul>
+<li><p>The Xorg input driver to support your mouse and keyboard</p></li>
+<li><p>Your favorite Windows Manager</p></li>
+</ul>
+<p>In my case, it is:</p>
+<p><strong>archlinux version:</strong></p>
+<div class="sourceCode" id="cb8"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pacman</span> <span class="at">-S</span> xorg i3</span></code></pre></div>
+<p><strong>debian version:</strong></p>
+<div class="sourceCode" id="cb9"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">apt</span> install xserver-xorg-input-kbd xserver-xorg-input-libinput xserver-xorg-input-mouse i3</span></code></pre></div>
+<p>Then create a XORG configuration file for your GPU and screen. My
+file named ‘xorg.conf’:</p>
+<pre class="text"><code>Section &quot;ServerLayout&quot;
+Identifier &quot;Passthrough Layout&quot;
+Screen 0 &quot;Passthrough Screen&quot; Absolute 0 0
+EndSection
+
+Section &quot;Device&quot;
+Identifier  &quot;Passthrough GPU&quot;
+# name of the driver to use. Can be &quot;amdgpu&quot;, &quot;nvidia&quot;, or something else
+Driver      &quot;driver&quot;
+Option &quot;Coolbits&quot; &quot;4&quot;
+# The BusID value will change after each qube reboot. 
+BusID       &quot;PCI:0::0&quot;
+EndSection
+
+Section &quot;Monitor&quot;
+Identifier &quot;Passthrough monitor&quot;
+EndSection
+
+Section &quot;Screen&quot;
+Identifier &quot;Passthrough Screen&quot;
+Device     &quot;Passthrough GPU&quot;
+Monitor    &quot;Passthrough Monitor&quot;
+EndSection</code></pre>
+<p>We can’t know what is the correct BusID before the qube is started.
+And it change after each reboot. So let’s write a script — named
+“xorgX1.sh” — that update this configuration file with the correct
+value, then start a binary on the Xorg X screen n°1.</p>
+<div class="sourceCode" id="cb11"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="co">#!/bin/bash</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="va">binary</span><span class="op">=</span><span class="va">${1</span><span class="op">:?</span>binary required<span class="va">}</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Find the correct BusID of the AMD GPU, then set it in the Xorg configuration file</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="ex">lspci</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="st">&quot;VGA&quot;</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-E</span> <span class="st">&quot;NVIDIA&quot;</span> <span class="kw">&amp;&amp;</span> <span class="fu">sed</span> <span class="at">-i</span> <span class="st">&#39;s/^Driver .*/Driver &quot;nvidia&quot;/g&#39;</span> /opt/xorg.conf</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="ex">lspci</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="st">&quot;VGA&quot;</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-E</span> <span class="st">&quot;AMD/ATI&quot;</span> <span class="kw">&amp;&amp;</span> <span class="fu">sed</span> <span class="at">-i</span> <span class="st">&#39;s/^Driver .*/Driver &quot;amdgpu&quot;/g&#39;</span> /opt/xorg.conf</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="va">pci</span><span class="op">=</span><span class="va">$(</span><span class="ex">lspci</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="st">&quot;VGA&quot;</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-E</span> <span class="st">&quot;NVIDIA|AMD/ATI&quot;</span> <span class="kw">|</span> <span class="fu">cut</span> <span class="at">-d</span> <span class="st">&quot; &quot;</span> <span class="at">-f</span> 1 <span class="kw">|</span> <span class="fu">cut</span> <span class="at">-d</span> <span class="st">&quot;:&quot;</span> <span class="at">-f</span> 2 <span class="kw">|</span> <span class="fu">cut</span> <span class="at">-d</span> <span class="st">&quot;.&quot;</span> <span class="at">-f</span> 1 <span class="kw">|</span> <span class="fu">cut</span> <span class="at">-d</span> <span class="st">&quot;0&quot;</span> <span class="at">-f</span> 2<span class="va">)</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="fu">sed</span> <span class="at">-i</span> <span class="st">&#39;s/&quot;PCI:[^&quot;]*&quot;/&quot;PCI:0:&#39;</span><span class="va">$pci</span><span class="st">&#39;:0&quot;/g&#39;</span> /opt/xorg.conf</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Start the Xorg server for the X screen number 1.</span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a><span class="co"># The X screen n__0 is already used for QubesOS integration</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> startx <span class="st">&quot;</span><span class="va">$binary</span><span class="st">&quot;</span> <span class="at">--</span> :1 <span class="at">-config</span> /opt/xorg.conf</span></code></pre></div>
+<h2 id="audio">Audio</h2>
+<ul>
+<li><p>Create a script to launch your favorite Windows Manager and force
+it to use a specific pulse server. Example “i3.sh”:</p></li>
+</ul>
+<div class="sourceCode" id="cb12"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="co">#!/bin/bash</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="fu">sleep</span> 5 <span class="kw">&amp;&amp;</span> <span class="fu">sudo</span> setxkbmap <span class="at">-display</span> :1 fr <span class="kw">&amp;</span> </span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="ex">/bin/sudo</span> <span class="at">-u</span> user PULSE_SERVER=unix:/run/user/1000/pulse/native bash <span class="at">-c</span> <span class="st">&#39;sudo xhost + local:;/usr/bin/i3&#39;</span></span></code></pre></div>
+<p>And launch it:</p>
+<div class="sourceCode" id="cb13"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> ./xorgX1.sh ./i3.sh</span></code></pre></div>
+<h1 id="automating-most-of-that">Automating most of that</h1>
+<p>I tried to write a script to automate all the previous steps. It is
+available here: <a
+href="https://git.sr.ht/~yukikoo/gpu_template">gpu_template</a></p>
+<p>Please be carefull and read the code, not much tests have been
+done</p>
+<h2 id="issues-and-fixes">Issues and fixes</h2>
+<p>In one case in a setup with Intel IGPU + Nvidia DGPU, dom0 xorg
+crashed. Solved the case by adding a Xorg configuration to explicitly
+use Intel:</p>
+<p><a
+href="https://forum.qubes-os.org/t/gpu-passthrough-lightdm-service-wont-start/22220/20">GPU
+Passthrough - lightdm.service won’t start</a></p>
+<h2 id="references">References</h2>
+<ul>
+<li><p><a
+href="https://wiki.archlinux.org/index.php/PulseAudio">Archlinux:
+PulseAudio</a></p></li>
+<li><p><a
+href="https://wiki.archlinux.org/index.php/PulseAudio/Troubleshooting">Archlinux:
+PulseAudio/Troubleshooting</a></p></li>
+</ul>
+<div class="center">
+<hr />
+</div>
+<h2 id="contributors">Contributors</h2>
+<ul>
+<li><p>@deeplow</p></li>
+<li><p>@xvrhthxn</p></li>
+<li><p>neowutran</p></li>
+</ul>
+<img src="me.png" alt="image" /><br />
+</div>
+</body>
+</html>

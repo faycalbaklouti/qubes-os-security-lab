@@ -1,0 +1,34 @@
+From 696df560a7300ecc67446715da8faf8e235d60e2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 19:17:19 +0100
+Subject: [PATCH] dracut: include the LVM devices file in hostonly initramfs
+
+dom0's /etc/lvm/devices/system.devices limits LVM to the dom0 LUKS
+container, but upstream dracut's 90lvm doesn't copy it into the
+initramfs. LVM there scans every disk, so an unencrypted qubes_dom0
+VG on a second internal disk gets activated while the initramfs waits
+for the passphrase, and dom0 then boots its root with the real LUKS
+container unlocked.
+
+Copy the file in hostonly builds when it exists and is readable, so
+the initramfs uses the same device list as the running dom0.
+
+Fixes QubesOS/qubes-issues#11407
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ dracut/modules.d/90qubes-udev/module-setup.sh | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/dracut/modules.d/90qubes-udev/module-setup.sh b/dracut/modules.d/90qubes-udev/module-setup.sh
+index c3559959..481aca4d 100644
+--- a/dracut/modules.d/90qubes-udev/module-setup.sh
++++ b/dracut/modules.d/90qubes-udev/module-setup.sh
+@@ -4,4 +4,7 @@ install () {
+     inst /usr/lib/udev/rules.d/00-qubes-ignore-devices.rules
+     inst /usr/lib/udev/rules.d/12-qubes-ignore-lvm-devices.rules
+     inst /usr/lib/udev/rules.d/99z-qubes-mark-ready.rules
++    if [[ $hostonly ]] && [[ -r "$dracutsysrootdir/etc/lvm/devices/system.devices" ]]; then
++        inst_simple -H /etc/lvm/devices/system.devices
++    fi
+ }

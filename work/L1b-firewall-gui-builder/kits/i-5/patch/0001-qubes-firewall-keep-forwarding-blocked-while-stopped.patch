@@ -1,0 +1,94 @@
+From 7a66877a2b4e0df6583fb694f39c3da5bb6085f6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:23:35 +0000
+Subject: [PATCH] qubes-firewall: keep forwarding blocked while stopped
+
+cleanup() deleted the qubes-firewall tables when the service stopped.
+The forward chain left in table qubes has policy accept, so while the
+service was stopped, and during a restart until init() ran again,
+connected qubes could reach the network regardless of their firewall
+rules.
+
+Flush only the qubes-forward chains instead. The forward chains with
+policy drop stay in place, so new connections from connected qubes
+are dropped until the service runs again, as the documentation says.
+
+Because the tables now survive a stop, init() deletes and recreates
+them in a single nft transaction.
+
+Fixes QubesOS/qubes-issues#11352
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesagent/firewall.py      | 12 ++++++++++--
+ qubesagent/test_firewall.py |  8 ++++++--
+ 2 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index b7b8c01..bce09af 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -648,7 +648,12 @@ class NftablesWorker(FirewallWorker):
+             self.apply_rules_family(source, rules, 4)
+ 
+     def init(self):
++        # Replace the tables kept by a previous run (see cleanup()) in the
++        # same transaction that creates them, so forwarding is never left
++        # unfiltered.
+         nft_init = (
++            'table {family} qubes-firewall {{}}\n'
++            'delete table {family} qubes-firewall\n'
+             'table {family} qubes-firewall {{\n'
+             '  set dns-addr {{\n'
+             '    type ipv{family_num}_addr\n'
+@@ -680,9 +685,12 @@ class NftablesWorker(FirewallWorker):
+         self.run_nft(nft_init)
+ 
+     def cleanup(self):
++        # Keep the tables, so that their forward chains with policy drop stay
++        # in place while the service is stopped; only remove the rules that
++        # accept traffic from connected qubes.
+         nft_cleanup = (
+-            'delete table ip qubes-firewall\n'
+-            'delete table ip6 qubes-firewall\n'
++            'flush chain ip qubes-firewall qubes-forward\n'
++            'flush chain ip6 qubes-firewall qubes-forward\n'
+         )
+         self.run_nft(nft_cleanup)
+ 
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index 2afafa5..eac3f89 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -318,6 +318,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         self.obj.init()
+         self.assertEqual(self.obj.loaded_rules,
+         [
++            'table ip qubes-firewall {}\n'
++            'delete table ip qubes-firewall\n'
+             'table ip qubes-firewall {\n'
+             '  set dns-addr {\n'
+             '    type ipv4_addr\n'
+@@ -340,6 +342,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+             '    policy accept;\n'
+             '  }\n'
+             '}\n'
++            'table ip6 qubes-firewall {}\n'
++            'delete table ip6 qubes-firewall\n'
+             'table ip6 qubes-firewall {\n'
+             '  set dns-addr {\n'
+             '    type ipv6_addr\n'
+@@ -374,8 +378,8 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         self.obj.loaded_rules = []
+         self.obj.cleanup()
+         self.assertEqual(self.obj.loaded_rules,
+-            ['delete table ip qubes-firewall\n'
+-             'delete table ip6 qubes-firewall\n',
++            ['flush chain ip qubes-firewall qubes-forward\n'
++             'flush chain ip6 qubes-firewall qubes-forward\n',
+             ])
+ 
+     def test_008_update_connected_ips(self):
+-- 
+2.43.0
+

@@ -1,0 +1,2 @@
+Raw scrubbed evidence for linuxboot__heads__qubes-432-e2e is staged here (32 screenshots, serial logs, dom0 logs, scripts, and tamper-table.md written by anthropic/claude-opus-5-5).
+Per the 14 Dec standing rule (Gemini writes internal docs only, never user-facing proof READMEs), the final turn of EXP-U48 ran on ai-gateway/gemini/gemini-4-neon refusal fallback and intentionally left the user-facing README.md to be drafted by Claude Fable 5.2 (or Opus 5.5) before publishing.

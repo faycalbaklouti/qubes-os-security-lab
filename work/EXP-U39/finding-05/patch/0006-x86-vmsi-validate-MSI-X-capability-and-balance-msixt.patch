@@ -1,0 +1,67 @@
+From 5c07f04a4b3c7390e3b8d5c7366a2eecba949f27 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:37:01 +0000
+Subject: [PATCH 06/10] x86/vmsi: validate MSI-X capability and balance msixtbl
+ refcnt on unbind (C6)
+
+---
+ xen/arch/x86/hvm/vmsi.c            | 3 ++-
+ xen/arch/x86/include/asm/hvm/irq.h | 1 +
+ xen/drivers/passthrough/x86/hvm.c  | 8 +++++++-
+ 3 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+index e2ca162..60fab26 100644
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -687,7 +687,8 @@ int msixtbl_pt_register(struct domain *d, struct pirq *pirq, uint64_t gtable)
+     }
+ 
+     msi_desc = irqd->msi_desc;
+-    if ( !msi_desc )
++    if ( !msi_desc || msi_desc->msi_attrib.type != PCI_CAP_ID_MSIX ||
++         !msi_desc->dev || !msi_desc->dev->msix )
+         goto out;
+ 
+     pdev = msi_desc->dev;
+diff --git a/xen/arch/x86/include/asm/hvm/irq.h b/xen/arch/x86/include/asm/hvm/irq.h
+index 87e8999..476a892 100644
+--- a/xen/arch/x86/include/asm/hvm/irq.h
++++ b/xen/arch/x86/include/asm/hvm/irq.h
+@@ -124,6 +124,7 @@ struct hvm_gmsi_info {
+     uint32_t gflags;
+     int dest_vcpu_id; /* -1 :multi-dest, non-negative: dest_vcpu_id */
+     bool posted; /* directly deliver to guest via VT-d PI? */
++    bool msix_registered; /* registered in d->arch.hvm.msixtbl_list? */
+ };
+ 
+ struct hvm_girq_dpci_mapping {
+diff --git a/xen/drivers/passthrough/x86/hvm.c b/xen/drivers/passthrough/x86/hvm.c
+index d1909bd..da6b5fa 100644
+--- a/xen/drivers/passthrough/x86/hvm.c
++++ b/xen/drivers/passthrough/x86/hvm.c
+@@ -337,6 +337,8 @@ int pt_irq_create_bind(
+                      */
+                     pt_pirq_softirq_reset(pirq_dpci);
+                 }
++                else
++                    pirq_dpci->gmsi.msix_registered = true;
+             }
+             if ( unlikely(rc) )
+             {
+@@ -707,7 +709,11 @@ int pt_irq_destroy_bind(
+          list_empty(&pirq_dpci->digl_list) )
+     {
+         pirq_guest_unbind(d, pirq);
+-        msixtbl_pt_unregister(d, pirq);
++        if ( pirq_dpci->gmsi.msix_registered )
++        {
++            msixtbl_pt_unregister(d, pirq);
++            pirq_dpci->gmsi.msix_registered = false;
++        }
+         pirq_dpci->flags = 0;
+         /*
+          * See comment in pt_irq_create_bind's PT_IRQ_TYPE_MSI before the
+-- 
+2.43.0
+

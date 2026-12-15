@@ -1,0 +1,40 @@
+# Replies to our 3 inline comments on QubesOS/qubes-core-admin#921 (ours: 4868906621, 4868906652, 4868906658):
+--- 2026-12-11T19:46:30Z ben-grande reply-to 4868906658 https://github.com/QubesOS/qubes-core-admin/pull/921#discussion_r4893009719
+> On `main` a failing `xl shutdown` (like "guest didn't acknowledge control request" in the freeze test on the issue) ended in a kill.
+
+Hmm.... it is true that the subprocess can fail without timing out on the qubesd side, but timing out on the VMM side. Unfortunately, there is no distinctive error code:
+
+```
+user@dom0:~$ sudo virsh shutdown work
+error: Failed to shutdown domain 'work'
+error: internal error: Failed to shutdown domain '48' with libxenlight
+
+user@dom0:~$ echo $?
+1
+user@dom0:~$ sudo xl shutdown work
+Shutting down domain 48
+libxl: error: libxl_domain.c:887:pvcontrol_cb: guest didn't acknowledge control request: -9
+shutdown failed (rc=-9)
+user@dom0:~$ echo $?
+1
+user@dom0:~$ sudo virsh shutdown absent
+error: failed to get domain 'absent'
+
+user@dom0:~$ echo $?
+1
+user@dom0:~$ sudo xl shutdown absent
+absent is an invalid domain identifier (rc=-6)
+user@dom0:~$ echo $?
+1
+```
+I give the absent command option because currently, the concurrent shutdown request is not handled.
+
+I don't think it is future-proof to use the xen error message, while the libvirt error message is not descriptive enough to give the failure reason.
+
+Either way, I will revert the change of `QubesVMShutdownFailedError` in favor or the timeout exception.
+--- 2026-12-11T19:53:46Z ben-grande reply-to 4868906652 https://github.com/QubesOS/qubes-core-admin/pull/921#discussion_r4893091583
+I don't follow everything after the first comma: _, after domain `domain-shutdown`..._
+
+In any case, as shutdown failure reason and return code is unreliable, clearing the cache as said above, for any shutdown exception, would be better, and indeed, querying `is_halted` should do it.
+--- 2026-12-11T19:53:55Z ben-grande reply-to 4868906621 https://github.com/QubesOS/qubes-core-admin/pull/921#discussion_r4893093344
+I seem to remember Marek saying the same thing about the first part, dropping the cache in all cases, but I thought I could "invalidate less" of the cache.

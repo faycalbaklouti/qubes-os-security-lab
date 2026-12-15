@@ -1,0 +1,1 @@
+tail -n 25 /root/adv20/update-check2.log | cut -c1-200

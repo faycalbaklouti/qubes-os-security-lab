@@ -1,0 +1,31 @@
+diff --git a/tools/libs/light/libxl_dm.c b/tools/libs/light/libxl_dm.c
+index 104c48a07d..700466071d 100644
+--- a/tools/libs/light/libxl_dm.c
++++ b/tools/libs/light/libxl_dm.c
+@@ -2341,7 +2341,8 @@ static void spawn_stub_launch_dm(libxl__egc *egc,
+ 
+     for (i = 0; i < num_console; i++) {
+         libxl__device device;
+-        if (need_qemu)
++        /* lab workaround: keep the stubdom log console on xenconsoled */
++        if (need_qemu && i != STUBDOM_CONSOLE_LOGGING)
+             console[i].consback = LIBXL__CONSOLE_BACKEND_IOEMU;
+         ret = libxl__device_console_add(gc, dm_domid, &console[i],
+                         i == STUBDOM_CONSOLE_LOGGING ? stubdom_state : NULL,
+diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+index 94b6fdb559..bc61d91120 100644
+--- a/tools/libs/light/libxl_qmp.c
++++ b/tools/libs/light/libxl_qmp.c
+@@ -1127,7 +1127,11 @@ static void dm_state_save_to_fdset(libxl__egc *egc, libxl__ev_qmp *ev, int fdset
+      * snapshot. */
+     if (libxl__qmp_ev_qemu_compare_version(ev, 2, 11, 0) >= 0)
+         libxl__qmp_param_add_bool(gc, &args, "live", dsps->live);
+-    QMP_PARAMETERS_SPRINTF(&args, "filename", "/dev/fdset/%d", fdset);
++    /* lab workaround: QEMU 9.0 in the stubdom rejects O_TRUNC on an fdset */
++    if (libxl_get_stubdom_id(CTX, dsps->domid))
++        QMP_PARAMETERS_SPRINTF(&args, "filename", "%s", "/dev/hvc1");
++    else
++        QMP_PARAMETERS_SPRINTF(&args, "filename", "/dev/fdset/%d", fdset);
+     rc = libxl__ev_qmp_send(egc, ev, "xen-save-devices-state", args);
+     if (rc)
+         goto error;

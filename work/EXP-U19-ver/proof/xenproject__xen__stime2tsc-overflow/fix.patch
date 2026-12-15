@@ -1,0 +1,65 @@
+From 8d081eaa3cffc37b27e97021b7ed69f24323b68b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 01:31:34 +0000
+Subject: [RFC PATCH] x86/time: saturate stime2tsc() on scale_delta() or TSC
+ addition overflow
+
+When reprogram_timer() programs MSR_IA32_TSC_DEADLINE via stime2tsc()
+for a far-future guest timer (via VCPUOP_set_singleshot_timer,
+MSR_IA32_TSC_DEADLINE, or Viridian STIMER), scale_delta() shifts delta
+left by sys_to_tsc.shift (+2 on 2-4 GHz CPUs, +3 on 4-8 GHz CPUs).
+A delta >= 1ULL << (64 - shift) overflows the 64-bit left shift and
+wraps stime2tsc() into the past, causing an infinite host APIC timer
+hard-IRQ loop on the pCPU.
+
+Compare stime against t->stamp.local_stime before subtracting in
+unsigned arithmetic, and saturate stime2tsc() to ~0ULL whenever shifting
+delta or adding local_tsc would overflow uint64_t.
+---
+ xen/arch/x86/time.c | 22 +++++++++++++++-------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 7a99f1d..ba597d0 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1179,8 +1179,8 @@ uint64_t __init calibrate_apic_timer(void)
+ uint64_t stime2tsc(s_time_t stime)
+ {
+     const struct cpu_time *t = &this_cpu(cpu_time);
+-    s_time_t stime_delta = stime - t->stamp.local_stime;
+-    uint64_t delta = 0;
++    struct time_scale sys_to_tsc;
++    uint64_t delta;
+ 
+     /*
+      * While for reprogram_timer() the capping at 0 isn't relevant (the returned
+@@ -1188,12 +1188,20 @@ uint64_t stime2tsc(s_time_t stime)
+      * cstate_restore_tsc() this is relevant: We need to avoid moving the TSC
+      * backwards (relative to when it may last have been read).
+      */
+-    if ( stime_delta > 0 )
+-    {
+-        struct time_scale sys_to_tsc = scale_reciprocal(t->tsc_scale);
++    if ( stime <= t->stamp.local_stime )
++        return t->stamp.local_tsc;
+ 
+-        delta = scale_delta(stime_delta, &sys_to_tsc);
+-    }
++    delta = (uint64_t)stime - (uint64_t)t->stamp.local_stime;
++    sys_to_tsc = scale_reciprocal(t->tsc_scale);
++
++    if ( sys_to_tsc.shift > 0 &&
++         (sys_to_tsc.shift >= 64 ||
++          delta >= (1ULL << (64 - sys_to_tsc.shift))) )
++        return ~0ULL;
++
++    delta = scale_delta(delta, &sys_to_tsc);
++    if ( t->stamp.local_tsc > ~0ULL - delta )
++        return ~0ULL;
+ 
+     return t->stamp.local_tsc + delta;
+ }
+-- 
+2.43.0
+

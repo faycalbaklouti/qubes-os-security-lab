@@ -1,0 +1,33 @@
+From 73e2d37db73933144208e090dcfb6ba069b21a28 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 12:26:50 +0000
+Subject: [RFC PATCH 0/2] xenvif: Fix residual RX fragment leaks and DISPATCH_LEVEL wait bounds
+
+These two patches cover residual RX fragment handling and DISPATCH_LEVEL wait bounds in xenvif beyond Tu Dinh's 26-patch v2 reliability series on win-pv-devel:
+
+1. Patch 1 treats zero-length RX responses (rsp->status == 0) as errors, checks Payload.Mdl != NULL rather than Payload.Length != 0 when chaining or freeing residual fragments so 0-byte MDLs are not leaked from PacketCache, returns any unterminated Packet if rsp_prod ends mid-chain, and validates extra->type via a switch with single ReadNoFence loads (ReadUCharNoFence for the uint8_t hash.type field) rather than shifting by an unchecked uint8_t.
+2. Patch 2 checks MaxTimeout on every ControllerGetResponse loop iteration (not only when EvtchnWait returns STATUS_TIMEOUT), sets *State to XenbusStateUnknown when FrontendWaitForBackendXenbusStateChange hits its 120-second timeout and takes the frontend offline on unexpected states, and counts zero-progress poll iterations toward the DPC unmask threshold in ReceiverRingPollDpc and TransmitterRingPollDpc.
+
+Note: Patch 1 includes the rsp_prod and rsp->offset/status bounds checks so it applies cleanly to master (c042e3b5beb1); on top of the v2 26-patch series, only the status <= 0 check, Payload.Mdl checks, end-of-batch Packet cleanup, and extra_type switch are new.
+
+I cannot add a Signed-off-by line: I contribute anonymously, and Xen Project DCO sign-off requires the author's real name. If any of these fixes are useful, please feel free to take them over or rewrite them under your own name.
+
+Prepared with AI assistance.
+
+faycalbaklouti (2):
+  xenvif: Free zero-length and unterminated RX fragments and check extra
+    type
+  xenvif: Bound DISPATCH_LEVEL waits in controller, frontend, and poll
+    DPCs
+
+ src/xenvif/controller.c  |  23 +++---
+ src/xenvif/frontend.c    |  12 ++--
+ src/xenvif/receiver.c    | 150 +++++++++++++++++++++++++++------------
+ src/xenvif/transmitter.c |   6 +-
+ 4 files changed, 128 insertions(+), 63 deletions(-)
+
+
+base-commit: c042e3b5beb149ab176bfffe785321388632540f
+-- 
+2.43.0
+

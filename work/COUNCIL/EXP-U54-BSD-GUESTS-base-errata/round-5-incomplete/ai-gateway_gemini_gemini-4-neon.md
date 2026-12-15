@@ -1,0 +1,1 @@
+I read this as a council review task - I will read the prompt and referenced materials, inspect everything carefully, and produce a review containing only the requested sections. I'll stop when the review is delivered in the exact format requested.

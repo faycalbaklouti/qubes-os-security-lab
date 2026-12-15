@@ -1,0 +1,56 @@
+From 553dbb362dc94ef022c9aefdc61b8afabb26e695 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:14:27 +0100
+Subject: [PATCH] backup/restore: fail when the data import process fails
+
+On an uncompressed backup the inner "tar" step is just "cat", so it
+exits 0 even when its consumer fails. cleanup_tar2() joined the import
+process without checking its exit code, and _handle_volume_data()
+logged a failed volume import and returned normally. A backup with a
+data chunk missing (for example dom0-home/user.001.enc or
+vmN/private.img.001.enc) was then restored half-way and the restore
+still printed "Done." and exited 0.
+
+Treat a non-zero import process exit code like a tar failure, and
+re-raise volume import errors after logging them, so the archive is
+recorded in failed_files and the restore exits non-zero.
+---
+ qubesadmin/backup/restore.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index f08204d..1fa0f43 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -559,16 +559,19 @@ class ExtractWorker3(Process):
+             if self.import_process is not None:
+                 self.import_process.terminate()
+             self.tar2_process.terminate()
++        import_failed = False
+         if wait:
+             self.tar2_process.wait()
+             if self.import_process is not None:
+                 self.import_process.join()
++                import_failed = self.import_process.exitcode != 0
++                self.import_process = None
+         elif self.tar2_process.poll() is None:
+             return
+         self.collect_tar_output()
+         if self.tar2_process.stderr:
+             self.tar2_process.stderr.close()
+-        if self.tar2_process.returncode != 0:
++        if self.tar2_process.returncode != 0 or import_failed:
+             self.log.error(
+                 "ERROR: unable to extract files for %s, tar "
+                 "output:\n  %s",
+@@ -2025,6 +2028,7 @@ class BackupRestore:
+         except Exception as err:  # pylint: disable=broad-except
+             self.log.error('Failed to restore volume %s (size %s) of VM %s: %s',
+                 volume.name, file_size, vm.name, err)
++            raise
+ 
+     def check_disk_space(self) -> None:
+         """
+-- 
+2.56.1
+

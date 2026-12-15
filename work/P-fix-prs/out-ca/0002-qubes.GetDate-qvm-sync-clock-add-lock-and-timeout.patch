@@ -1,0 +1,234 @@
+From d70e16bf6c64a1f7998ccf8fe920928e2cabef39 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:13:34 +0100
+Subject: [PATCH 2/2] qubes.GetDate, qvm-sync-clock: add lock and timeout
+
+When the clockvm accepts a qubes.GetDate call and never answers, dom0's
+qubes.GetDate and qvm-sync-clock wait forever, each keeping a
+qrexec-client and its vchan in dom0. Any qube can call qubes.GetDate,
+so these can pile up.
+
+qubes.GetDate now passes requests to the clockvm one at a time and
+gives up on a request after 10 seconds. Waiting for the other requests
+has its own 60 second limit, because every running qube asks at the
+same time after resume from suspend. qvm-sync-clock also gives up after
+10 seconds.
+
+Related to QubesOS/qubes-issues#11373
+---
+ qubes-rpc/qubes.GetDate    | 36 +++++++++++++++++-
+ qubes/tests/rpc_getdate.py | 75 ++++++++++++++++++++++++++++++++++++--
+ qvm-tools/qvm-sync-clock   | 15 +++++++-
+ 3 files changed, 119 insertions(+), 7 deletions(-)
+
+diff --git a/qubes-rpc/qubes.GetDate b/qubes-rpc/qubes.GetDate
+index 55f974b..115d6e8 100755
+--- a/qubes-rpc/qubes.GetDate
++++ b/qubes-rpc/qubes.GetDate
+@@ -19,10 +19,35 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import fcntl
+ import qubesadmin
+ import os
+ import subprocess
+ import sys
++import time
++
++# Requests are passed to the clockvm one at a time: each one keeps a
++# qrexec-client in dom0 until the clockvm answers.
++LOCK_PATH = "/run/qubes/qubes.GetDate.lock"
++# how long to wait for requests of other qubes; every running qube asks at
++# the same time after resume from suspend
++LOCK_TIMEOUT = 60
++# how long the clockvm may take to answer one request
++CLOCKVM_TIMEOUT = 10
++
++def lock_clockvm_calls():
++    lock = os.fdopen(os.open(LOCK_PATH, os.O_RDONLY | os.O_CREAT, 0o640), "rb")
++    deadline = time.monotonic() + LOCK_TIMEOUT
++    while True:
++        try:
++            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            return lock
++        except BlockingIOError:
++            if time.monotonic() > deadline:
++                lock.close()
++                print("timed out waiting for other requests", file=sys.stderr)
++                sys.exit(1)
++            time.sleep(0.1)
+ 
+ def main(argv):
+     args = len(sys.argv)
+@@ -46,8 +71,15 @@ def main(argv):
+         os.execve("/usr/bin/date", ("date", "-u", date_arg), env)
+     else:
+         # passthrough request to the clockvm
+-        p = clockvm.run_service("qubes.GetDate" + arg, stdout=None, stdin=subprocess.DEVNULL)
+-        p.wait()
++        with lock_clockvm_calls():
++            p = clockvm.run_service("qubes.GetDate" + arg, stdout=None, stdin=subprocess.DEVNULL)
++            try:
++                p.wait(timeout=CLOCKVM_TIMEOUT)
++            except subprocess.TimeoutExpired:
++                p.kill()
++                p.wait()
++                print("timed out waiting for the clockvm", file=sys.stderr)
++                sys.exit(1)
+ 
+ if __name__ == '__main__':
+     main(sys.argv)
+diff --git a/qubes/tests/rpc_getdate.py b/qubes/tests/rpc_getdate.py
+index 85fe81e..e1b14d1 100644
+--- a/qubes/tests/rpc_getdate.py
++++ b/qubes/tests/rpc_getdate.py
+@@ -15,10 +15,16 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import fcntl
+ import importlib.machinery
+ import importlib.util
+ import os
++import shutil
++import subprocess
+ import sys
++import tempfile
++import threading
++import time
+ from unittest import mock
+ 
+ import qubes.tests
+@@ -36,13 +42,16 @@ def load_script(relpath):
+ 
+ class TC_00_GetDate(qubes.tests.QubesTestCase):
+     """
+-    Tests for qubes-rpc/qubes.GetDate.
++    Tests for qubes-rpc/qubes.GetDate and qvm-tools/qvm-sync-clock.
+ 
+-    The clockvm is a mock with only the attributes the script may use.
++    The clockvm is a mock with only the attributes the scripts may use, and
++    the clockvm's answer is a real process.
+     """
+ 
+     def setUp(self):
+         super().setUp()
++        self.tmpdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmpdir)
+         self.clockvm = mock.Mock(spec=["name", "is_running", "run_service"])
+         self.clockvm.name = "sys-net"
+         self.clockvm.is_running.return_value = True
+@@ -52,9 +61,21 @@ class TC_00_GetDate(qubes.tests.QubesTestCase):
+         patcher.start()
+         self.addCleanup(patcher.stop)
+ 
++    def answer(self, cmd, **kwargs):
++        proc = subprocess.Popen(cmd, **kwargs)
++        self.addCleanup(proc.wait)
++        self.addCleanup(proc.kill)
++        return proc
++
++    def getdate(self):
++        script = load_script("qubes-rpc/qubes.GetDate")
++        script.LOCK_PATH = os.path.join(self.tmpdir, "lock")
++        script.CLOCKVM_TIMEOUT = 0.3
++        return script
++
+     def test_000_getdate_dom0_clockvm(self):
+         self.clockvm.name = "dom0"
+-        script = load_script("qubes-rpc/qubes.GetDate")
++        script = self.getdate()
+         with (
+             mock.patch.object(sys, "argv", ["qubes.GetDate", "nanoseconds"]),
+             mock.patch("os.execve") as execve,
+@@ -63,3 +84,51 @@ class TC_00_GetDate(qubes.tests.QubesTestCase):
+         execve.assert_called_once()
+         self.assertEqual(execve.call_args[0][1], ("date", "-u", "-Ins"))
+         self.clockvm.run_service.assert_not_called()
++
++    def test_001_getdate_clockvm_timeout(self):
++        proc = self.answer(["sleep", "5"])
++        self.clockvm.run_service.return_value = proc
++        script = self.getdate()
++        start = time.monotonic()
++        with (
++            mock.patch.object(sys, "argv", ["qubes.GetDate"]),
++            self.assertRaises(SystemExit),
++        ):
++            script.main(sys.argv)
++        self.assertLess(time.monotonic() - start, 2)
++        self.assertIsNotNone(proc.poll())
++
++    def test_002_getdate_one_request_at_a_time(self):
++        # waiting for another request does not count as clockvm time
++        script = self.getdate()
++        called = []
++
++        def run_service(*_args, **_kwargs):
++            called.append(time.monotonic())
++            return self.answer(["true"])
++
++        self.clockvm.run_service.side_effect = run_service
++        with open(script.LOCK_PATH, "wb") as other:
++            fcntl.flock(other, fcntl.LOCK_EX)
++            released = time.monotonic() + 0.6
++            threading.Timer(0.6, other.close).start()
++            with mock.patch.object(sys, "argv", ["qubes.GetDate"]):
++                script.main(sys.argv)
++        self.assertEqual(len(called), 1)
++        self.assertGreaterEqual(called[0], released)
++
++    def test_010_sync_clock_clockvm_timeout(self):
++        proc = self.answer(["sleep", "5"], stdout=subprocess.PIPE)
++        self.clockvm.run_service.return_value = proc
++        script = load_script("qvm-tools/qvm-sync-clock")
++        script.CLOCKVM_TIMEOUT = 0.3
++        start = time.monotonic()
++        with (
++            mock.patch("os.geteuid", return_value=0),
++            mock.patch("subprocess.check_call") as check_call,
++            mock.patch("sys.stderr"),
++            self.assertRaises(SystemExit),
++        ):
++            script.main()
++        self.assertLess(time.monotonic() - start, 2)
++        check_call.assert_not_called()
+diff --git a/qvm-tools/qvm-sync-clock b/qvm-tools/qvm-sync-clock
+index 930cef8..3b2a3cc 100755
+--- a/qvm-tools/qvm-sync-clock
++++ b/qvm-tools/qvm-sync-clock
+@@ -23,8 +23,12 @@ import sys
+ import os
+ import re
+ import subprocess
++import threading
+ from qubesadmin import Qubes
+ 
++# how long the clockvm may take to answer
++CLOCKVM_TIMEOUT = 10
++
+ def main():
+     os.environ['LC_ALL'] = 'C'
+     if os.geteuid() != 0:
+@@ -41,8 +45,15 @@ def main():
+             clockvm.name))
+         sys.exit(0)
+ 
+-    with clockvm.run_service('qubes.GetDate+nanoseconds') as p:
+-        untrusted_date_out = p.stdout.read(36)
++    p = clockvm.run_service('qubes.GetDate+nanoseconds')
++    # don't wait forever for the clockvm
++    timer = threading.Timer(CLOCKVM_TIMEOUT, p.kill)
++    timer.start()
++    try:
++        with p:
++            untrusted_date_out = p.stdout.read(36)
++    finally:
++        timer.cancel()
+     try:
+         untrusted_date_out.decode('ascii', 'strict')
+     except UnicodeDecodeError:
+-- 
+2.56.1
+

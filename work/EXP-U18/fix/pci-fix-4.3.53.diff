@@ -1,0 +1,89 @@
+--- pci.py.4.3.53-rpm	2026-12-12 23:46:27.744299554 +0000
++++ pci.py.4.3.53-fixed	2026-12-13 00:21:28.886018326 +0000
+@@ -132,6 +132,28 @@
+     return devices
+ 
+ 
++def _vm_bdf(vm, sbdf):
++    """Return the address of a PCI device inside *vm*, as bus:slot.func
++
++    Read it from the xen-pciback record of the device in xenstore. Return
++    None when there is no such record, for example for an HVM qube, which
++    gets PCI devices through its stubdomain.
++    """
++    xs = vm.app.vmm.xs
++    devpath = "backend/pci/{}/0".format(vm.xid)
++    for dev in range(int(xs.read("", devpath + "/num_devs") or 0)):
++        if xs.read("", "{}/dev-{}".format(devpath, dev)) != sbdf.encode():
++            continue
++        # written by xen-pciback as segment:bus:slot.func
++        vdev = xs.read("", "{}/vdev-{}".format(devpath, dev))
++        if not vdev:
++            return None
++        _, bus, slot_func = vdev.decode().split(":")
++        slot, func = slot_func.split(".")
++        return "{}:{}.{:x}".format(bus, slot, int(func, 16))
++    return None
++
++
+ def _device_desc(hostdev_xml):
+     return "{devclass}: {vendor} {product}".format(
+         devclass=pcidev_class(hostdev_xml),
+@@ -474,29 +496,26 @@
+         # qubes.DetachPciDevice, which unbinds driver, not to oops the kernel
+ 
+         device = _cache_get(port.backend_domain, port.port_id)
+-        with subprocess.Popen(
+-            ["xl", "pci-list", str(vm.xid)], stdout=subprocess.PIPE
+-        ) as p:
+-            result = p.communicate()[0].decode()
+-        m = re.search(
+-            r"^(\d+.\d+)\s+{}$".format(device.data["sbdf"]),
+-            result,
+-            flags=re.MULTILINE,
+-        )
+-        if not m:
+-            vm.log.error("Device %s already detached", device.port_id)
+-            return
+-        vmdev = m.group(1)
++        vmdev = _vm_bdf(vm, device.data["sbdf"])
++        if vmdev is None:
++            # libvirt has the device, but xen-pciback has no record of it for
++            # this qube: an HVM qube gets PCI devices through its stubdomain,
++            # and libxl cannot remove them while the qube is running
++            raise qubes.exc.QubesException(
++                "Cannot detach PCI device {!s} from running qube {!s},"
++                " restart the qube instead".format(port, vm)
++            )
+         try:
+             await vm.run_service_for_stdio(
+                 "qubes.DetachPciDevice",
+                 user="root",
+-                input="00:{}".format(vmdev).encode(),
++                input=vmdev.encode(),
+             )
+             vm.libvirt_domain.detachDevice(
+                 vm.app.env.get_template("libvirt/devices/pci.xml").render(
+                     device=device,
+                     vm=vm,
++                    options={},
+                     power_mgmt=vm.app.domains[0].features.get(
+                         "suspend-s0ix", False
+                     ),
+@@ -505,12 +524,11 @@
+         except (subprocess.CalledProcessError, libvirt.libvirtError) as e:
+             vm.log.exception(
+                 "Failed to detach PCI device {!r} on the fly,"
+-                " changes will be seen after VM restart.".format(
+-                    device.port_id
+-                ),
+-                e,
++                " changes will be seen after VM restart.".format(device.port_id)
+             )
+-            raise
++            raise qubes.exc.QubesException(
++                "Failed to detach PCI device {!s}: {!s}".format(port, e)
++            ) from e
+ 
+     @qubes.ext.handler("domain-pre-start")
+     def on_domain_pre_start(self, vm, _event, **_kwargs):

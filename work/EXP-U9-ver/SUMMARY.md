@@ -1,0 +1,15 @@
+# EXP-U9-ver Summary: Cross-Provider Adversarial & End-to-End Verification
+
+## Verdicts
+
+| Item | Verdict | Priority Tag | Component & Base | Evidence Tier | Proof Permalink | Queue Manifest |
+|---|---|---|---|---|---|---|
+| `EXP-U9-02` (`OEMDRV` autoload on default R4.3.2 ISO boot) | **CONFIRMED** (not intentional; **both** `/ks.cfg` and unsigned `rhdd3` driver-update RPMs execute silently as `uid=0` on default boot; `EXP-U9` patch hunk offset fixed for `rpmbuild -bp --fuzz=0`) | `[sec:mid]` | `QubesOS/qubes-anaconda` (`main` `388f85b`, `Patch0048`) | Official `Qubes-R4.3.2-x86_64.iso` booted under Xen `4.19.5` in KVM (5 runs + full-screen GUI Welcome PNG) + Fedora 41 `rpmbuild -bp --fuzz=0` + 23 dracut unit tests | [`e970615`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e970615be0032ceb6324c143c15bdce27b775d09/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md) | `JUDGE-QUEUE/items/EXP-U9-ver-oemdrv-autoload.json` |
+| `L-01` (unencrypted `qubes_dom0` VG on secondary disk in dom0 initramfs) | **CONFIRMED** (pivots into unencrypted secondary disk `qubes_dom0/root` **right after** the user unlocks the real primary LUKS disk, leaving `luks-<UUID>` unlocked in `/dev/mapper`; fixed in 3 lines by embedding `/etc/lvm/devices/system.devices` in hostonly initramfs) | `[sec:mid]` | `QubesOS/qubes-core-admin-linux` (`main` `f2120f6`, `90qubes-udev/module-setup.sh`) | Qubes R4.3.2 Xen `4.19.6` + dom0 `6.18.66-2` + stock encrypted initramfs booted in KVM (control, before, after) + Fedora 41 `dracut-103-4.fc41` packaging/regression tests | [`4315c8b`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4315c8b5c2839151b919807be0c71b46277b678a/proofs/QubesOS__qubes-core-admin-linux__dracut-lvm-system-devices/README.md) | `JUDGE-QUEUE/items/EXP-U9-ver-l01-initramfs-lvm-devices.json` |
+| `L-03` (`rd.qubes.dom0_usb` without `usbcore.authorized_default=0`) | **CONFIRMED `[bug:low]`** (non-default misconfiguration; Qubes docs require both options, but `02-qubes-pciback.sh` logs `Restricting USB in dom0 via usbguard.` while `usbguard.service` skips on `ConditionKernelCommandLine=usbcore.authorized_default=0`, leaving `usb1/authorized_default = 1`) | `[bug:low]` (not queued as PR to avoid minor-PR noise per `qubes-vmm-xen#230`) | `QubesOS/qubes-core-admin-linux` (`qubes-pciback.sh` + `30_qubes.conf`) | Live Xen `4.19.6` + R4.3.2 dom0 initramfs KVM boot (`collected/l01/serial-4-l03-dom0-usb-without-auth-default.log`) + `qubes-doc` `usb-qubes.rst:91` verification | Recorded in lane dir (`collected/l01/`) | *(none — minor warning for doc-violating cmdline)* |
+
+## Cleanup Completed
+
+- Removed `/root/e2e/EXP-U9/` on `perf3bm`.
+- Stopped all `exp-u9-ver` QEMU processes and removed `/srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/` scratch ISO/disk images on `aws4` (`379 GiB` free, zero `exp-u9` VMs running).
+- Verified `rpm -V qubes-core-dom0-linux` clean on `dom0-raw` and cleaned local `/tmp/opencode/completion-20261212/EXP-U9-ver/` PNG scratch.

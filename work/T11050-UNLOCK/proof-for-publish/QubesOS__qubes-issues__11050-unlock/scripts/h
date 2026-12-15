@@ -1,0 +1,44 @@
+#!/bin/bash
+# dom0 helper for the QubesOS/qubes-issues#11050 unlock test. Read-only except "xsslock-off", "trace-on"
+# and "trace-off", which stop xss-lock in the running session or install/remove the xflock4 trace wrapper.
+# Session daemons are never restarted from here: started from a root shell they would bind to the wrong
+# logind session.
+U=/root/t11050-u
+L=/root/t11050/logs
+ts() { date -u +%T.%N | cut -c1-12; }
+case "$1" in
+  state)
+    a=$(loginctl show-seat seat0 -p ActiveSession --value)
+    c=$(loginctl show-session "$a" -p Class --value 2>/dev/null)
+    us=$(loginctl list-sessions --no-legend | awk '$3=="user" && $4=="seat0"{print $1; exit}')
+    lh=$(loginctl show-session "$us" -p LockedHint --value 2>/dev/null)
+    sv=$($U xfce4-screensaver-command -q 2>&1 | head -1)
+    xl=$(pgrep -u user -x xss-lock >/dev/null && echo running || echo stopped)
+    echo "$(ts) active=$a class=$c vt=$(fgconsole 2>/dev/null) user_session=$us LockedHint=$lh saver='$sv' xss-lock=$xl" ;;
+  mouse) $U xdotool getmouselocation 2>&1 ;;
+  mark) shift; m="##### $(ts) MARK $*"; echo "$m" >> $L/marks.log; echo "$m" >> /tmp/t11050-xflock4.log; echo "$m" >> /tmp/t11050-saver-debug.log; echo "$m" ;;
+  xsslock-off)
+    pkill -u user -x xss-lock; sleep 1; echo "xss-lock: $(pgrep -a -u user -x xss-lock || echo stopped)"
+    systemd-inhibit --list --no-pager | grep -E 'sleep' ;;
+  trace-on)
+    if [ ! -e /usr/bin/xflock4.t11050-orig ]; then
+      cp -a /usr/bin/xflock4 /usr/bin/xflock4.t11050-orig
+      install -m 755 /root/t11050/xflock4-wrapper /usr/bin/xflock4
+    fi
+    touch /tmp/t11050-xflock4.log; chmod 666 /tmp/t11050-xflock4.log
+    head -3 /usr/bin/xflock4 ;;
+  trace-off)
+    [ -e /usr/bin/xflock4.t11050-orig ] && mv -f /usr/bin/xflock4.t11050-orig /usr/bin/xflock4
+    rpm -V xfce4-session && echo "rpm -V xfce4-session: clean" ;;
+  monitors)
+    mkdir -p $L
+    pgrep -f 't11050-dbus-system' >/dev/null || setsid -f bash -c "exec -a t11050-dbus-system dbus-monitor --system \
+      \"type='signal',sender='org.freedesktop.login1'\" \
+      \"type='method_call',interface='org.freedesktop.login1.Manager'\" \
+      \"type='method_call',interface='org.freedesktop.login1.Session'\" \
+      \"type='method_call',interface='org.freedesktop.DisplayManager.Seat'\" >> $L/dbus-system.log 2>&1" </dev/null
+    pgrep -f 't11050-dbus-session' >/dev/null || (cd /home/user && setsid -f $U bash -c "exec -a t11050-dbus-session dbus-monitor --session \
+      \"interface='org.xfce.ScreenSaver'\" \"interface='org.freedesktop.ScreenSaver'\"" </dev/null >> /tmp/t11050-dbus-session.log 2>&1)
+    sleep 1; pgrep -af 't11050-dbus' ;;
+  *) echo "unknown $1"; exit 2 ;;
+esac

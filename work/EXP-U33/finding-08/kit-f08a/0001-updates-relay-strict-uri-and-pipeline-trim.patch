@@ -1,0 +1,52 @@
+diff --git a/guest/qubes-updates-relay.cs b/guest/qubes-updates-relay.cs
+index 7bd5a39..12c91f5 100644
+--- a/guest/qubes-updates-relay.cs
++++ b/guest/qubes-updates-relay.cs
+@@ -198,12 +198,20 @@ static class Relay
+         if (string.IsNullOrEmpty(requestLine)) return "";
+         string[] parts = requestLine.Split(' ');
+         if (parts.Length < 2) return "";
++        string method = parts[0];
+         string u = parts[1];
+-        if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) u = u.Substring(7);
+-        else if (u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) u = u.Substring(8);
+-        int slash = u.IndexOf('/');
+-        if (slash >= 0) u = u.Substring(0, slash);
+-        return u;
++        if (string.Equals(method, "CONNECT", StringComparison.OrdinalIgnoreCase))
++        {
++            if (u.IndexOfAny(new char[] { '@', '/', '?', '#', '\\' }) >= 0) return "";
++            return u;
++        }
++        Uri parsed;
++        if (!Uri.TryCreate(u, UriKind.Absolute, out parsed)) return "";
++        if (!string.Equals(parsed.Scheme, "http", StringComparison.OrdinalIgnoreCase)
++            && !string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase))
++            return "";
++        if (!string.IsNullOrEmpty(parsed.UserInfo)) return "";
++        return parsed.Host + (parsed.IsDefaultPort ? "" : ":" + parsed.Port);
+     }
+ 
+     static int DrainMs()
+@@ -1677,6 +1685,21 @@ static class Relay
+         // A reply to HEAD carries Content-Length but no body; the completeness check must know that
+         // or it will judge a perfectly good response truncated and refuse it.
+         bool isHead = reqLine.StartsWith("HEAD ", StringComparison.OrdinalIgnoreCase);
++        int reqEnd = -1;
++        for (int i = 0; i + 3 < hlen; i++)
++        {
++            if (head[i] == (byte)'\r' && head[i + 1] == (byte)'\n' &&
++                head[i + 2] == (byte)'\r' && head[i + 3] == (byte)'\n')
++            {
++                reqEnd = i + 4;
++                break;
++            }
++        }
++        if (reqEnd > 0 && reqEnd < hlen &&
++            (reqLine.StartsWith("GET ", StringComparison.OrdinalIgnoreCase) || isHead))
++        {
++            hlen = reqEnd;
++        }
+         HttpResponse best = null;
+         int attempts = 0;
+         try

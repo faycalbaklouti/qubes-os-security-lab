@@ -1,0 +1,64 @@
+{
+ "__typename": "PullRequest",
+ "number": 43,
+ "title": "dracut: do not autoload kickstart or drivers from OEMDRV [sec:mid]",
+ "body": "Stop the installer from running `/ks.cfg` and unsigned driver-update RPMs from any attached `OEMDRV` volume when the boot entry didn't ask for it.\n\nWithout `inst.ks=` or `inst.dd`, upstream Anaconda's dracut hooks watch for a filesystem labelled `OEMDRV`. If one shows up, the installer runs its `/ks.cfg` as root (`%pre` in the installer, `%post` in the new dom0) and unpacks unsigned driver-update RPMs from it into the installer. Any qube can set that label on a block device attached to it, so a USB drive or second disk left connected during a (re)install can take it over. Nothing on screen shows that the volume was used.\n\nQubes doesn't need this: unattended installs use the GRUB \"OEM installation\" entry, which passes `inst.ks=hd:LABEL=QUBES_OEM` when a `QUBES_OEM` volume is present. Patch `0048` drops the two automatic `LABEL=OEMDRV` rules from `dracut/kickstart-genrules.sh` and `dracut/driver-updates-genrules.sh`. Explicit `inst.ks=hd:...` (the same code path the `QUBES_OEM` entry uses) and `inst.dd=` work as before. If you'd rather keep automatic driver-update disks, the `driver-updates-genrules.sh` hunk can be dropped on its own, but that half also installs unsigned code.\n\nTested by booting the official `Qubes-R4.3.2-x86_64.iso` kernel and Xen in KVM, with a 32 MiB FAT stick holding a `/ks.cfg` and an unsigned driver-update RPM. The \"patched\" runs use the ISO's `initrd.img` with the two hook scripts taken from an `anaconda-dracut` RPM built from this branch.\n\n| Run (same stick, default boot arguments unless noted) | Driver-update RPM | `/ks.cfg` `%pre` | Installer |\n|---|---|---|---|\n| Stock initrd, stick labelled `OEMDRV` | runs as root | runs as root | automated install |\n| Stock initrd, stick labelled `NOTOEM` (control) | ignored | ignored | interactive |\n| Patched initrd, stick labelled `OEMDRV` | ignored | ignored | interactive |\n| Patched initrd, `inst.ks=hd:LABEL=OEMDRV:/ks.cfg inst.dd=hd:LABEL=OEMDRV` | runs | runs | automated install |\n\nWith the exact default GRUB arguments (`quiet`), the patched initrd also reaches the graphical welcome screen ([screenshot](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e970615be0032ceb6324c143c15bdce27b775d09/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/installer-welcome-gui.png)). In a Fedora 41 container, `rpmbuild -bp` applies all 48 patches with `--fuzz=0`, and the 23 upstream dracut kickstart unit tests pass. Not tested: a full disk install with the patched initrd, a rebuilt ISO, a `QUBES_OEM` install, or bare metal.\n\nThe branch merges cleanly with #42. R4.3 is affected too; on `release4.3`, which ends at `Patch0045`, the `anaconda.spec.in` hunk needs its context adjusted.\n\nFull logs and the test RPM: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e970615be0032ceb6324c143c15bdce27b775d09/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md\n\nFixes QubesOS/qubes-issues#11406\n\n<details><summary>Serial console: stock vs patched initrd with the same OEMDRV stick (excerpts, terminal escapes removed)</summary>\n\nStock `initrd.img` from the ISO:\n\n```\n[    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0\n[   16.230233] usb-storage 2-1:1.0: USB Mass Storage device detected\n[   17.331732] sd 7:0:0:0: [sda] Attached SCSI removable disk\nEXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.\n17:13:26 Running pre-installation scripts\nEXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)\n[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 17:13:28 Not asking for VNC because of an automated install\nStartup finished in 210ms.\n```\n\nPatched initrd:\n\n```\n[    0.636093] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0\n[   16.335866] usb-storage 2-1:1.0: USB Mass Storage device detected\n[   17.451565] sd 7:0:0:0: [sda] Attached SCSI removable disk\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.\ncustom partitioning for full control over the disk layout. Would you like to useVNC mode instead?1) Start VNC\nStartup finished in 214ms.\n```\n\nStock initrd, same stick labelled `NOTOEM`:\n\n```\n[    0.653649] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.\ncustom partitioning for full control over the disk layout. Would you like to useVNC mode instead?1) Start VNC\nStartup finished in 203ms.\n```\n\n</details>\n\n<details><summary>Regression: explicit inst.ks= and inst.dd= with the patched initrd, and build checks (excerpts)</summary>\n\n```\n[    0.631581] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0 inst.ks=hd:LABEL=OEMDRV:/ks.cfg inst.dd=hd:LABEL=OEMDRV\nEXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)\nanaconda 41.35-3.fc41 for Qubes OS R4.3 started.\n17:17:27 Running pre-installation scripts\nEXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)\n[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 17:17:29 Not asking for VNC because of an automated install\nStartup finished in 234ms.\n```\n\nFedora 41 container, `rpmbuild -bp` (last patches) and the upstream dracut tests:\n\n```\n+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0047-pyanaconda-storage-platform-Raise-boot-to-2-GiB.patch\n+ /usr/bin/patch -p1 -s --fuzz=0 --no-backup-if-mismatch -f\n+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch\n+ /usr/bin/patch -p1 -s --fuzz=0 --no-backup-if-mismatch -f\n+ RPM_EC=0\n++ jobs -p\n+ exit 0\n\ntest_updates (test_parse_kickstart.ParseKickstartTestCase.test_updates) ... ok\ntest_url (test_parse_kickstart.ParseKickstartTestCase.test_url) ... ok\n\n----------------------------------------------------------------------\nRan 23 tests in 2.940s\n\nOK\n```\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T18:16:53Z",
+ "updatedAt": "2026-12-12T18:16:53Z",
+ "url": "https://github.com/QubesOS/qubes-anaconda/pull/43",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/no-auto-oemdrv",
+ "headRefOid": "f5dbb1bfacf5b547d4efb128df2cd86b8d4a982b",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "f5dbb1bfacf5b547d4efb128df2cd86b8d4a982b",
+     "messageHeadline": "dracut: do not autoload kickstart or drivers from OEMDRV",
+     "message": "dracut: do not autoload kickstart or drivers from OEMDRV\n\nWithout inst.ks or interactive inst.dd, Anaconda mounts any attached\nblock device labeled OEMDRV, runs /ks.cfg (%pre and %post) as root,\nand unpacks unsigned driver-update RPMs from it, with no notice in\nGRUB or the installer UI. Any qube can set that label on a block\ndevice attached to it.\n\nQubes already has a visible GRUB entry for unattended installs\n(inst.ks=hd:LABEL=QUBES_OEM). Drop the automatic OEMDRV kickstart and\ndriver-update rules; explicit inst.ks= and inst.dd= keep working.\n\nFixes QubesOS/qubes-issues#11406\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-12T18:16:44Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch",
+    "additions": 70,
+    "deletions": 0
+   },
+   {
+    "path": "anaconda.spec.in",
+    "additions": 1,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11406"
+   }
+  ]
+ }
+}

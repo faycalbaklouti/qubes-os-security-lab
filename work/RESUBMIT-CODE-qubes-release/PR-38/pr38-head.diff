@@ -1,0 +1,40 @@
+diff --git a/qubes-release.spec.in b/qubes-release.spec.in
+index 154789a..fc9926e 100644
+--- a/qubes-release.spec.in
++++ b/qubes-release.spec.in
+@@ -76,7 +76,10 @@ EOF
+ 
+ install -d -m 755 $RPM_BUILD_ROOT/etc/pki/rpm-gpg
+ 
+-install -m 644 RPM-GPG-KEY* $RPM_BUILD_ROOT/etc/pki/rpm-gpg/
++install -m 644 RPM-GPG-KEY-fedora-%{fedora_base_version}-primary $RPM_BUILD_ROOT/etc/pki/rpm-gpg/
++for key in RPM-GPG-KEY-qubes-%{dist_version}-primary RPM-GPG-KEY-qubes-%{dist_version}-unstable; do
++    [ -e "$key" ] && install -m 644 "$key" $RPM_BUILD_ROOT/etc/pki/rpm-gpg/
++done
+ 
+ install -d -m 755 $RPM_BUILD_ROOT/etc/yum.repos.d
+ sed -e "s/%%DIST%%/fc%{fedora_base_version}/" qubes-dom0.repo.in > $RPM_BUILD_ROOT/etc/yum.repos.d/qubes-dom0.repo
+@@ -114,13 +117,18 @@ remove_keys="gpg-pubkey-fdb19c98-56fd6333 \
+              gpg-pubkey-7bb6de87-593f289b \
+              gpg-pubkey-8e34d89f-633c3eb9 \
+              gpg-pubkey-5323552a-6112bcdc \
+-             gpg-pubkey-beb24936-659c9647"
++             gpg-pubkey-beb24936-659c9647 \
++             gpg-pubkey-b8d0b898-663c8aa7 \
++             gpg-pubkey-9f30ddd4-6a884ae5"
++%if "%{dist_version}" != "devel"
++rpm -q qubes-repo-devel >/dev/null 2>&1 || remove_keys="$remove_keys gpg-pubkey-1cbe626c-6942a63f"
++%endif
+ # Import all keys b/c rpm won't do it automatically (as opposite to yum)
+-import_keys="/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-41-primary \
+-             /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary \
+-             /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-unstable"
++import_keys="/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-%{fedora_base_version}-primary \
++             /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-%{dist_version}-primary \
++             /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-%{dist_version}-unstable"
+ 
+-systemd-run --on-active=5min sh -c "rpm -e $remove_keys; rpm --import $import_keys"
++systemd-run --on-active=5min sh -c 'for k in $1; do rpm -q "$k" >/dev/null 2>&1 && rpm -e "$k"; done; for k in $2; do [ -e "$k" ] && rpm --import "$k"; done' sh "$remove_keys" "$import_keys"
+ 
+ 
+ %clean

@@ -1,0 +1,1 @@
+I read this as checking how `publish_and_push.py` or `gate_push.py` validates proof READMEs on publication so we know whether the 7 `style-check` failures on `proof-README-corrected.md` block resolving `PROOF_URL`. I'll stop when the publisher validation behavior is verified.

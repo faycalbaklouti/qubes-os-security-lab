@@ -1,0 +1,78 @@
+From 7c8721ce3bf278307bc002f934ddf09271582e67 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 1/2] xen-blkfront: do not set up the rings of a closed
+ device again
+
+When the backend switches to Closing or Closed, blkfront_closing()
+marks the disk dead and moves the frontend to Closed, but the rings
+stay allocated until the device is removed. If the backend then
+switches to Connected again, blkback_changed() sees a frontend state
+that is neither Initialised nor Connected and calls talk_to_blkback()
+a second time, which hits BUG_ON(info->nr_rings) in negotiate_mq().
+
+The backend writes its own state node, so a block backend running in
+another guest can crash the frontend kernel with two xenstore writes.
+
+Refuse to negotiate while the device still has rings. blkfront_resume()
+and the error paths of an earlier attempt free them before
+talk_to_blkback() runs, so nothing else changes.
+
+Fixes: c31ecf6c126d ("xen/blkfront: Fix crash if backend doesn't follow the right states.")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance.
+
+Tested on Qubes OS 4.3.2 (Xen 4.19.6, bare metal) with two PVH guests:
+a storage guest running xen-blkback on a 64 MiB loop device and a
+frontend guest that gets it as xvdi. The misbehaving backend was
+simulated by writing the backend's own state node from the storage
+guest:
+
+  xenstore-write backend/vbd/$FRONT/51840/state 5; sleep 1
+  xenstore-write backend/vbd/$FRONT/51840/state 4
+
+Frontend on c7e6e95444f8 (unpatched):
+
+  kernel BUG at drivers/block/xen-blkfront.c:1903!
+  Oops: invalid opcode: 0000 [#1] SMP NOPTI
+  RIP: 0010:negotiate_mq+0x352/0x570 [xen_blkfront]
+  Call Trace:
+   talk_to_blkback+0xa6/0x990 [xen_blkfront]
+   blkback_changed+0x55/0x137 [xen_blkfront]
+   xenwatch_thread+0x92/0x1c0
+  Kernel panic - not syncing: Fatal exception
+
+With this patch: no BUG or warning, the frontend state stays Closed and
+the guest keeps running. After the backend wrote Closed again, the disk
+detached and a new attach worked. A normal-use run (mkfs, 32 MiB
+write/read with checksums, detach/re-attach, online grow and shrink,
+guest restart with the disk attached) gave the same results with and
+without the patch. Resume after save/restore was not exercised.
+Commands and full logs: <PROOF_URL>
+
+
+ drivers/block/xen-blkfront.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/block/xen-blkfront.c b/drivers/block/xen-blkfront.c
+index 17d08c66d108..09adf65532a7 100644
+--- a/drivers/block/xen-blkfront.c
++++ b/drivers/block/xen-blkfront.c
+@@ -1782,6 +1782,14 @@ static int talk_to_blkback(struct xenbus_device *dev,
+ 	if (!info)
+ 		return -ENODEV;
+ 
++	/*
++	 * A device that was closed keeps its rings until it is removed, and
++	 * the backend can switch to Connected again at any time. Such a
++	 * device is not set up a second time.
++	 */
++	if (info->nr_rings)
++		return -EBUSY;
++
+ 	/* Check if backend is trusted. */
+ 	info->bounce = !xen_blkif_trusted ||
+ 		       !xenbus_read_unsigned(dev->nodename, "trusted", 1);

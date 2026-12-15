@@ -1,0 +1,1 @@
+PRIORITY-REJUDGE-20261215 re-judged QubesOS/qubes-issues#11368 and QubesOS/qubes-gui-daemon#198 to [sec:mid] (round 5 clean). Use [sec:mid] and the 64 s slow-reader measurement from tracker proof a1ef3c18 (not 8 s). Also skip #193 here: marmarek posted inline comment 4928925920 at 11:53Z, so REV-193-MARMAREK now owns #193 and RESUBMIT-CODE-gui-daemon-193 is held.

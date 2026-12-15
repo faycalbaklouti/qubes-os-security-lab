@@ -1,0 +1,1 @@
+I read this as a council review task - read PROMPT.md and all referenced files, check the draft against the evidence and rules, and produce only the requested review sections. I'll stop when the review verdict and findings are delivered in the exact format PROMPT.md requires.

@@ -1,0 +1,1475 @@
+TIMESTAMP_UTC: 2026-12-15T12:59:42.428715+00:00
+
+================ Q1: XSA-537 DECISIVE CODE ================
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/memory.c:865-940 ---
+  865:     if ( gfn_eq(_gfn(xatp->gpfn), INVALID_GFN) )
+  866:         return -EINVAL;
+  867: 
+  868:     if ( xatp->space == XENMAPSPACE_gmfn_foreign )
+  869:         extra.foreign_domid = DOMID_INVALID;
+  870: 
+  871:     if ( xatp->space != XENMAPSPACE_gmfn_range )
+  872:         return xenmem_add_to_physmap_one(d, xatp->space, extra,
+  873:                                          xatp->idx, _gfn(xatp->gpfn));
+  874: 
+  875:     if ( xatp->size < start )
+  876:         return -EILSEQ;
+  877: 
+  878:     if ( xatp->gpfn + xatp->size < xatp->gpfn ||
+  879:          xatp->idx + xatp->size < xatp->idx )
+  880:     {
+  881:         /*
+  882:          * Make sure INVALID_GFN is the highest representable value, i.e.
+  883:          * guaranteeing that it won't fall in the middle of the
+  884:          * [xatp->gpfn, xatp->gpfn + xatp->size) range checked above.
+  885:          */
+  886:         BUILD_BUG_ON(INVALID_GFN_RAW + 1);
+  887:         return -EOVERFLOW;
+  888:     }
+  889: 
+  890:     xatp->idx += start;
+  891:     xatp->gpfn += start;
+  892:     xatp->size -= start;
+  893: 
+  894: #ifdef CONFIG_HAS_PASSTHROUGH
+  895:     if ( is_iommu_enabled(d) )
+  896:     {
+  897:        this_cpu(iommu_dont_flush_iotlb) = 1;
+  898:        extra.ppage = &pages[0];
+  899:     }
+  900: #endif
+  901: 
+  902:     while ( xatp->size > done )
+  903:     {
+  904:         rc = xenmem_add_to_physmap_one(d, XENMAPSPACE_gmfn, extra,
+  905:                                        xatp->idx, _gfn(xatp->gpfn));
+  906:         if ( rc < 0 )
+  907:             break;
+  908: 
+  909:         xatp->idx++;
+  910:         xatp->gpfn++;
+  911: 
+  912:         if ( extra.ppage )
+  913:             ++extra.ppage;
+  914: 
+  915:         /* Check for continuation if it's not the last iteration. */
+  916:         if ( xatp->size > ++done &&
+  917:              ((done >= ARRAY_SIZE(pages) && extra.ppage) ||
+  918:               hypercall_preempt_check()) )
+  919:         {
+  920:             rc = start + done;
+  921:             break;
+  922:         }
+  923:     }
+  924: 
+  925: #ifdef CONFIG_HAS_PASSTHROUGH
+  926:     if ( is_iommu_enabled(d) )
+  927:     {
+  928:         int ret;
+  929:         unsigned int i;
+  930: 
+  931:         this_cpu(iommu_dont_flush_iotlb) = 0;
+  932: 
+  933:         ret = iommu_iotlb_flush(d, _dfn(xatp->idx - done), done,
+  934:                                 IOMMU_FLUSHF_modified);
+  935:         if ( unlikely(ret) && rc >= 0 )
+  936:             rc = ret;
+  937: 
+  938:         /*
+  939:          * Now that the IOMMU TLB flush was done for the original GFN, drop
+  940:          * the page references. The 2nd flush below is fine to make later, as
+--- /srv/lanes/EXP-U60-ver/work/trees/q-main/xen/common/memory.c:995-1075 ---
+  995:             BUILD_ERROR("bad INVALID_GFN");
+  996: 
+  997:         return -EOVERFLOW;
+  998:     }
+  999: 
+ 1000:     /*
+ 1001:      * Overlapping ranges need processing backwards when destination is above
+ 1002:      * source.
+ 1003:      */
+ 1004:     if ( xatp->gpfn > xatp->idx &&
+ 1005:          unlikely(xatp->gpfn < xatp->idx + xatp->size) )
+ 1006:     {
+ 1007:         adjust = -1;
+ 1008: 
+ 1009:         /* Both fields store "next item to process". */
+ 1010:         xatp->idx += xatp->size - start - 1;
+ 1011:         xatp->gpfn += xatp->size - start - 1;
+ 1012:     }
+ 1013:     else
+ 1014:     {
+ 1015:         xatp->idx += start;
+ 1016:         xatp->gpfn += start;
+ 1017:     }
+ 1018: 
+ 1019:     xatp->size -= start;
+ 1020: 
+ 1021: #ifdef CONFIG_HAS_PASSTHROUGH
+ 1022:     if ( is_iommu_enabled(d) )
+ 1023:     {
+ 1024:        this_cpu(iommu_dont_flush_iotlb) = 1;
+ 1025:        extra.ppage = &pages[0];
+ 1026:     }
+ 1027: #endif
+ 1028: 
+ 1029:     while ( xatp->size > done )
+ 1030:     {
+ 1031:         rc = xenmem_add_to_physmap_one(d, XENMAPSPACE_gmfn, extra,
+ 1032:                                        xatp->idx, _gfn(xatp->gpfn));
+ 1033:         if ( rc < 0 )
+ 1034:             break;
+ 1035: 
+ 1036:         xatp->idx += adjust;
+ 1037:         xatp->gpfn += adjust;
+ 1038: 
+ 1039:         if ( extra.ppage )
+ 1040:             ++extra.ppage;
+ 1041: 
+ 1042:         /* Check for continuation if it's not the last iteration. */
+ 1043:         if ( xatp->size > ++done &&
+ 1044:              ((done >= ARRAY_SIZE(pages) && extra.ppage) ||
+ 1045:               hypercall_preempt_check()) )
+ 1046:         {
+ 1047:             rc = start + done;
+ 1048:             break;
+ 1049:         }
+ 1050:     }
+ 1051: 
+ 1052: #ifdef CONFIG_HAS_PASSTHROUGH
+ 1053:     if ( is_iommu_enabled(d) )
+ 1054:     {
+ 1055:         int ret;
+ 1056:         unsigned int i;
+ 1057: 
+ 1058:         this_cpu(iommu_dont_flush_iotlb) = 0;
+ 1059: 
+ 1060:         if ( likely(adjust > 0) )
+ 1061:             adjust = done;
+ 1062: 
+ 1063:         ret = iommu_iotlb_flush(d, _dfn(xatp->idx - adjust), done,
+ 1064:                                 IOMMU_FLUSHF_modified);
+ 1065:         if ( unlikely(ret) && rc >= 0 )
+ 1066:             rc = ret;
+ 1067: 
+ 1068:         /*
+ 1069:          * Now that the IOMMU TLB flush was done for the original GFN, drop
+ 1070:          * the page references. The 2nd flush below is fine to make later, as
+ 1071:          * whoever removes the page again from its new GFN will have to do
+ 1072:          * another flush anyway.
+ 1073:          */
+ 1074:         for ( i = 0; i < done; ++i )
+ 1075:             put_page(pages[i]);
+--- R4.3 iommu_dont_flush_iotlb refs ---
+xen/arch/x86/mm/p2m-ept.c:974:        if ( iommu_use_hap_pt(d) && !this_cpu(iommu_dont_flush_iotlb) )
+xen/common/memory.c:416:    dont_flush_p = &this_cpu(iommu_dont_flush_iotlb);
+xen/common/memory.c:897:       this_cpu(iommu_dont_flush_iotlb) = 1;
+xen/common/memory.c:931:        this_cpu(iommu_dont_flush_iotlb) = 0;
+xen/drivers/passthrough/iommu.c:66:DEFINE_PER_CPU(bool, iommu_dont_flush_iotlb);
+xen/drivers/passthrough/iommu.c:395:    if ( !this_cpu(iommu_dont_flush_iotlb) && !rc )
+xen/drivers/passthrough/iommu.c:463:    if ( !this_cpu(iommu_dont_flush_iotlb) && !rc )
+xen/include/xen/iommu.h:421: * The purpose of the iommu_dont_flush_iotlb optional cpu flag is to
+xen/include/xen/iommu.h:430:DECLARE_PER_CPU(bool, iommu_dont_flush_iotlb);
+--- R4.4 iommu_dont_flush_iotlb refs ---
+xen/arch/x86/mm/p2m-ept.c:977:        if ( iommu_use_hap_pt(d) && !this_cpu(iommu_dont_flush_iotlb) )
+xen/common/memory.c:530:    dont_flush_p = &this_cpu(iommu_dont_flush_iotlb);
+xen/common/memory.c:1024:       this_cpu(iommu_dont_flush_iotlb) = 1;
+xen/common/memory.c:1058:        this_cpu(iommu_dont_flush_iotlb) = 0;
+xen/drivers/passthrough/iommu.c:66:DEFINE_PER_CPU(bool, iommu_dont_flush_iotlb);
+xen/drivers/passthrough/iommu.c:393:    if ( !this_cpu(iommu_dont_flush_iotlb) && !rc )
+xen/drivers/passthrough/iommu.c:461:    if ( !this_cpu(iommu_dont_flush_iotlb) && !rc )
+xen/include/xen/iommu.h:494: * The purpose of the iommu_dont_flush_iotlb optional cpu flag is to
+xen/include/xen/iommu.h:503:DECLARE_PER_CPU(bool, iommu_dont_flush_iotlb);
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-ept.c:955-1020 ---
+  955:         old_entry.epte = 0;
+  956:     else
+  957:     {
+  958:         entry_written = 1;
+  959: 
+  960:         if ( p2mt != p2m_invalid &&
+  961:              (gfn + (1UL << order) - 1 > p2m->max_mapped_pfn) )
+  962:             /* Track the highest gfn for which we have ever had a valid mapping */
+  963:             p2m->max_mapped_pfn = gfn + (1UL << order) - 1;
+  964:     }
+  965: 
+  966: out:
+  967:     if ( needs_sync )
+  968:         ept_sync_domain(p2m);
+  969: 
+  970:     /* For host p2m, may need to change VT-d page table.*/
+  971:     if ( rc == 0 && p2m_is_hostp2m(p2m) &&
+  972:          need_modify_vtd_table )
+  973:     {
+  974:         if ( iommu_use_hap_pt(d) && !this_cpu(iommu_dont_flush_iotlb) )
+  975:             rc = iommu_iotlb_flush(d, _dfn(gfn), 1ul << order,
+  976:                                    (iommu_flags ? IOMMU_FLUSHF_added : 0) |
+  977:                                    (vtd_pte_present ? IOMMU_FLUSHF_modified
+  978:                                                     : 0));
+  979:         else if ( need_iommu_pt_sync(d) )
+  980:             rc = iommu_flags ?
+  981:                 iommu_legacy_map(d, _dfn(gfn), mfn, 1ul << order, iommu_flags) :
+  982:                 iommu_legacy_unmap(d, _dfn(gfn), 1ul << order);
+  983:     }
+  984: 
+  985:     unmap_domain_page(table);
+  986: 
+  987:     /* Release the old intermediate tables, if any.  This has to be the
+  988:        last thing we do, after the ept_sync_domain() and removal
+  989:        from the iommu tables, so as to avoid a potential
+  990:        use-after-free. */
+  991:     if ( is_epte_present(&old_entry) )
+  992:         ept_free_entry(p2m, &old_entry, target);
+  993: 
+  994:     if ( entry_written && p2m_is_hostp2m(p2m) )
+  995:     {
+  996:         ret = p2m_altp2m_propagate_change(d, _gfn(gfn), mfn, order, p2mt, p2ma);
+  997:         if ( !rc )
+  998:             rc = ret;
+  999:     }
+ 1000: 
+ 1001:     return rc;
+ 1002: }
+ 1003: 
+ 1004: /* Read ept p2m entries */
+ 1005: static mfn_t cf_check ept_get_entry(
+ 1006:     struct p2m_domain *p2m, gfn_t gfn_, p2m_type_t *t, p2m_access_t *a,
+ 1007:     p2m_query_t q, unsigned int *page_order, bool *sve)
+ 1008: {
+ 1009:     ept_entry_t *table =
+ 1010:         map_domain_page(pagetable_get_mfn(p2m_get_pagetable(p2m)));
+ 1011:     unsigned long gfn = gfn_x(gfn_);
+ 1012:     unsigned long gfn_remainder = gfn;
+ 1013:     ept_entry_t *ept_entry;
+ 1014:     u32 index;
+ 1015:     int i;
+ 1016:     bool recalc = false;
+ 1017:     mfn_t mfn = INVALID_MFN;
+ 1018:     struct ept_data *ept = &p2m->ept;
+ 1019: 
+ 1020:     *t = p2m_mmio_dm;
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/drivers/passthrough/iommu.c:470-560 ---
+  470:                       unsigned int *flags)
+  471: {
+  472:     const struct domain_iommu *hd = dom_iommu(d);
+  473: 
+  474:     if ( !is_iommu_enabled(d) || !hd->platform_ops->lookup_page )
+  475:         return -EOPNOTSUPP;
+  476: 
+  477:     return iommu_call(hd->platform_ops, lookup_page, d, dfn, mfn, flags);
+  478: }
+  479: 
+  480: int iommu_iotlb_flush(struct domain *d, dfn_t dfn, unsigned long page_count,
+  481:                       unsigned int flush_flags)
+  482: {
+  483:     const struct domain_iommu *hd = dom_iommu(d);
+  484:     int rc;
+  485: 
+  486:     if ( !is_iommu_enabled(d) || !hd->platform_ops->iotlb_flush ||
+  487:          !page_count || !flush_flags )
+  488:         return 0;
+  489: 
+  490:     if ( dfn_eq(dfn, INVALID_DFN) )
+  491:         return -EINVAL;
+  492: 
+  493:     rc = iommu_call(hd->platform_ops, iotlb_flush, d, dfn, page_count,
+  494:                     flush_flags);
+  495:     if ( unlikely(rc) )
+  496:     {
+  497:         if ( !d->is_shutting_down && printk_ratelimit() )
+  498:             printk(XENLOG_ERR
+  499:                    "d%d: IOMMU IOTLB flush failed: %d, dfn %"PRI_dfn", page count %lu flags %x\n",
+  500:                    d->domain_id, rc, dfn_x(dfn), page_count, flush_flags);
+  501: 
+  502:         if ( !is_hardware_domain(d) )
+  503:             domain_crash(d);
+  504:     }
+  505: 
+  506:     return rc;
+  507: }
+  508: 
+  509: int iommu_iotlb_flush_all(struct domain *d, unsigned int flush_flags)
+  510: {
+  511:     const struct domain_iommu *hd = dom_iommu(d);
+  512:     int rc;
+  513: 
+  514:     if ( !is_iommu_enabled(d) || !hd->platform_ops->iotlb_flush ||
+  515:          !flush_flags )
+  516:         return 0;
+  517: 
+  518:     rc = iommu_call(hd->platform_ops, iotlb_flush, d, INVALID_DFN, 0,
+  519:                     flush_flags | IOMMU_FLUSHF_all);
+  520:     if ( unlikely(rc) )
+  521:     {
+  522:         if ( !d->is_shutting_down && printk_ratelimit() )
+  523:             printk(XENLOG_ERR
+  524:                    "d%d: IOMMU IOTLB flush all failed: %d\n",
+  525:                    d->domain_id, rc);
+  526: 
+  527:         if ( !is_hardware_domain(d) )
+  528:             domain_crash(d);
+  529:     }
+  530: 
+  531:     return rc;
+  532: }
+  533: 
+  534: int iommu_quarantine_dev_init(device_t *dev)
+  535: {
+  536:     const struct domain_iommu *hd = dom_iommu(dom_io);
+  537: 
+  538:     if ( !iommu_quarantine || !hd->platform_ops->quarantine_init )
+  539:         return 0;
+  540: 
+  541:     return iommu_call(hd->platform_ops, quarantine_init,
+  542:                       dev, iommu_quarantine == IOMMU_quarantine_scratch_page);
+  543: }
+  544: 
+  545: static int __init iommu_quarantine_init(void)
+  546: {
+  547:     dom_io->options |= XEN_DOMCTL_CDF_iommu;
+  548: 
+  549:     return iommu_domain_init(dom_io, 0);
+  550: }
+  551: 
+  552: int __init iommu_setup(void)
+  553: {
+  554:     int rc = -ENODEV;
+  555:     bool force_intremap = force_iommu && iommu_intremap;
+  556: 
+  557:     if ( iommu_hwdom_strict )
+  558:         iommu_hwdom_passthrough = false;
+  559: 
+  560:     if ( iommu_enable )
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/hvm/dm.c:230-290 ---
+  230:         [HVMMEM_unused] = p2m_invalid,
+  231:         [HVMMEM_ioreq_server] = p2m_ioreq_server,
+  232:     };
+  233: 
+  234:     if ( (data->first_pfn > last_pfn) ||
+  235:          (last_pfn > domain_get_maximum_gpfn(d)) )
+  236:         return -EINVAL;
+  237: 
+  238:     if ( data->mem_type >= ARRAY_SIZE(memtype) ||
+  239:          unlikely(data->mem_type == HVMMEM_unused) )
+  240:         return -EINVAL;
+  241: 
+  242:     mem_type = array_index_nospec(data->mem_type, ARRAY_SIZE(memtype));
+  243: 
+  244:     if ( mem_type == HVMMEM_ioreq_server )
+  245:     {
+  246:         unsigned int flags;
+  247: 
+  248:         if ( !hap_enabled(d) )
+  249:             return -EOPNOTSUPP;
+  250: 
+  251:         /* Do not change to HVMMEM_ioreq_server if no ioreq server mapped. */
+  252:         if ( !p2m_get_ioreq_server(d, &flags) )
+  253:             return -EINVAL;
+  254:     }
+  255: 
+  256:     while ( iter < data->nr )
+  257:     {
+  258:         unsigned long pfn = data->first_pfn + iter;
+  259:         p2m_type_t t;
+  260: 
+  261:         get_gfn_unshare(d, pfn, &t);
+  262:         if ( p2m_is_paging(t) )
+  263:         {
+  264:             put_gfn(d, pfn);
+  265:             p2m_mem_paging_populate(d, _gfn(pfn));
+  266:             return -EAGAIN;
+  267:         }
+  268: 
+  269:         if ( p2m_is_shared(t) )
+  270:             rc = -EAGAIN;
+  271:         else if ( !allow_p2m_type_change(t, memtype[mem_type]) )
+  272:             rc = -EINVAL;
+  273:         else
+  274:             rc = p2m_change_type_one(d, pfn, t, memtype[mem_type]);
+  275: 
+  276:         put_gfn(d, pfn);
+  277: 
+  278:         if ( rc )
+  279:             break;
+  280: 
+  281:         iter++;
+  282: 
+  283:         /*
+  284:          * Check for continuation every 256th iteration and if the
+  285:          * iteration is not the last.
+  286:          */
+  287:         if ( (iter < data->nr) && ((iter & 0xff) == 0) &&
+  288:              hypercall_preempt_check() )
+  289:         {
+  290:             data->first_pfn += iter;
+
+================ Q2: XSA-538 DECISIVE CODE ================
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-pt.c:560-680 ---
+  560:         ASSERT(mfn_valid(mfn));
+  561: }
+  562: 
+  563: /* Returns: 0 for success, -errno for failure */
+  564: static int cf_check
+  565: p2m_pt_set_entry(struct p2m_domain *p2m, gfn_t gfn_, mfn_t mfn,
+  566:                  unsigned int page_order, p2m_type_t p2mt, p2m_access_t p2ma,
+  567:                  int sve)
+  568: {
+  569:     struct domain *d = p2m->domain;
+  570:     /* XXX -- this might be able to be faster iff current->domain == d */
+  571:     void *table;
+  572:     unsigned long gfn = gfn_x(gfn_);
+  573:     unsigned long gfn_remainder = gfn;
+  574:     l1_pgentry_t *p2m_entry, entry_content;
+  575:     /* Intermediate table to free if we're replacing it with a superpage. */
+  576:     l1_pgentry_t intermediate_entry = l1e_empty();
+  577:     l2_pgentry_t l2e_content;
+  578:     l3_pgentry_t l3e_content;
+  579:     int rc;
+  580:     unsigned int iommu_pte_flags = p2m_get_iommu_flags(p2mt, p2ma, mfn);
+  581:     /*
+  582:      * old_mfn and iommu_old_flags control possible flush/update needs on the
+  583:      * IOMMU: We need to flush when MFN or flags (i.e. permissions) change.
+  584:      * iommu_old_flags being initialized to zero covers the case of the entry
+  585:      * getting replaced being a non-present (leaf or intermediate) one. For
+  586:      * present leaf entries the real value will get calculated below, while
+  587:      * for present intermediate entries ~0 (guaranteed != iommu_pte_flags)
+  588:      * will be used (to cover all cases of what the leaf entries underneath
+  589:      * the intermediate one might be).
+  590:      */
+  591:     unsigned int flags, iommu_old_flags = 0;
+  592:     unsigned long old_mfn = mfn_x(INVALID_MFN);
+  593: 
+  594:     if ( !sve )
+  595:         return -EOPNOTSUPP;
+  596: 
+  597:     if ( tb_init_done )
+  598:     {
+  599:         struct {
+  600:             uint64_t gfn, mfn;
+  601:             uint32_t p2mt;
+  602:             uint16_t d, order;
+  603:         } t;
+  604: 
+  605:         t.gfn = gfn;
+  606:         t.mfn = mfn_x(mfn);
+  607:         t.p2mt = p2mt;
+  608:         t.d = d->domain_id;
+  609:         t.order = page_order;
+  610: 
+  611:         trace(TRC_MEM_SET_P2M_ENTRY, sizeof(t), &t);
+  612:     }
+  613: 
+  614:     /* Carry out any eventually pending earlier changes first. */
+  615:     rc = do_recalc(p2m, gfn);
+  616:     if ( rc < 0 )
+  617:         return rc;
+  618: 
+  619:     table = map_domain_page(pagetable_get_mfn(p2m_get_pagetable(p2m)));
+  620:     rc = p2m_next_level(p2m, &table, &gfn_remainder, gfn,
+  621:                         L4_PAGETABLE_SHIFT - PAGE_SHIFT,
+  622:                         L4_PAGETABLE_ENTRIES, 3, 1);
+  623:     if ( rc )
+  624:         goto out;
+  625: 
+  626:     /*
+  627:      * Try to allocate 1GB page table if this feature is supported.
+  628:      */
+  629:     if ( page_order == PAGE_ORDER_1G )
+  630:     {
+  631:         p2m_entry = p2m_find_entry(table, &gfn_remainder, gfn,
+  632:                                    L3_PAGETABLE_SHIFT - PAGE_SHIFT,
+  633:                                    L3_PAGETABLE_ENTRIES);
+  634:         ASSERT(p2m_entry);
+  635:         flags = l1e_get_flags(*p2m_entry);
+  636:         if ( flags & _PAGE_PRESENT )
+  637:         {
+  638:             if ( flags & _PAGE_PSE )
+  639:             {
+  640:                 old_mfn = l1e_get_pfn(*p2m_entry);
+  641:                 iommu_old_flags =
+  642:                     p2m_get_iommu_flags(p2m_flags_to_type(flags),
+  643:                                         p2m_flags_to_access(flags),
+  644:                                         _mfn(old_mfn));
+  645:             }
+  646:             else
+  647:             {
+  648:                 iommu_old_flags = ~0;
+  649:                 intermediate_entry = *p2m_entry;
+  650:             }
+  651:         }
+  652: 
+  653:         check_entry(mfn, p2mt, p2m_flags_to_type(flags), page_order);
+  654:         l3e_content = mfn_valid(mfn) || p2m_allows_invalid_mfn(p2mt)
+  655:             ? p2m_l3e_from_pfn(mfn_x(mfn),
+  656:                                p2m_type_to_flags(p2m, p2mt, mfn, 2))
+  657:             : l3e_empty();
+  658:         entry_content.l1 = l3e_content.l3;
+  659: 
+  660:         rc = write_p2m_entry(p2m, gfn, p2m_entry, entry_content, 3);
+  661:         /* NB: write_p2m_entry() handles tlb flushes properly */
+  662:         if ( rc )
+  663:             goto out;
+  664:     }
+  665:     else 
+  666:     {
+  667:         rc = p2m_next_level(p2m, &table, &gfn_remainder, gfn,
+  668:                             L3_PAGETABLE_SHIFT - PAGE_SHIFT,
+  669:                             L3_PAGETABLE_ENTRIES, 2, 1);
+  670:         if ( rc )
+  671:             goto out;
+  672:     }
+  673: 
+  674:     if ( page_order == PAGE_ORDER_4K )
+  675:     {
+  676:         rc = p2m_next_level(p2m, &table, &gfn_remainder, gfn,
+  677:                             L2_PAGETABLE_SHIFT - PAGE_SHIFT,
+  678:                             L2_PAGETABLE_ENTRIES, 1, 1);
+  679:         if ( rc )
+  680:             goto out;
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m-pt.c:120-210 ---
+  120:         unsigned int oflags;
+  121:         mfn_t omfn;
+  122:         int rc;
+  123: 
+  124:         paging_lock(d);
+  125: 
+  126:         if ( p2m->write_p2m_entry_pre && gfn != gfn_x(INVALID_GFN) )
+  127:             p2m->write_p2m_entry_pre(d, gfn, *p, new, level);
+  128: 
+  129:         oflags = l1e_get_flags(*p);
+  130:         omfn = l1e_get_mfn(*p);
+  131: 
+  132:         rc = p2m_entry_modify(p2m, p2m_flags_to_type(l1e_get_flags(new)),
+  133:                               p2m_flags_to_type(oflags), l1e_get_mfn(new),
+  134:                               omfn, level);
+  135:         if ( rc )
+  136:         {
+  137:             paging_unlock(d);
+  138:             return rc;
+  139:         }
+  140: 
+  141:         safe_write_pte(p, new);
+  142: 
+  143:         if ( p2m->write_p2m_entry_post )
+  144:             p2m->write_p2m_entry_post(p2m, oflags);
+  145: 
+  146:         paging_unlock(d);
+  147: 
+  148:         if ( nestedhvm_enabled(d) && !p2m_is_nestedp2m(p2m) &&
+  149:              (oflags & _PAGE_PRESENT) &&
+  150:              !p2m_get_hostp2m(d)->defer_nested_flush &&
+  151:              /*
+  152:               * We are replacing a valid entry so we need to flush nested p2ms,
+  153:               * unless the only change is an increase in access rights.
+  154:               */
+  155:              (!mfn_eq(omfn, l1e_get_mfn(new)) ||
+  156:               !perms_strictly_increased(oflags, l1e_get_flags(new))) )
+  157:             p2m_flush_nestedp2m(d);
+  158:     }
+  159:     else
+  160:         safe_write_pte(p, new);
+  161: 
+  162:     return 0;
+  163: }
+  164: 
+  165: // Find the next level's P2M entry, checking for out-of-range gfn's...
+  166: // Returns NULL on error.
+  167: //
+  168: static l1_pgentry_t *
+  169: p2m_find_entry(void *table, unsigned long *gfn_remainder,
+  170:                    unsigned long gfn, uint32_t shift, uint32_t max)
+  171: {
+  172:     u32 index;
+  173: 
+  174:     index = *gfn_remainder >> shift;
+  175:     if ( index >= max )
+  176:     {
+  177:         P2M_DEBUG("gfn=%#lx out of range "
+  178:                   "(gfn_remainder=%#lx shift=%d index=%#x max=%#x)\n",
+  179:                   gfn, *gfn_remainder, shift, index, max);
+  180:         return NULL;
+  181:     }
+  182:     *gfn_remainder &= (1 << shift) - 1;
+  183:     return (l1_pgentry_t *)table + index;
+  184: }
+  185: 
+  186: /* Free intermediate tables from a p2m sub-tree */
+  187: static void
+  188: p2m_free_entry(struct p2m_domain *p2m, l1_pgentry_t *p2m_entry, int page_order)
+  189: {
+  190:     /* End if the entry is a leaf entry. */
+  191:     if ( page_order == PAGE_ORDER_4K 
+  192:          || !(l1e_get_flags(*p2m_entry) & _PAGE_PRESENT)
+  193:          || (l1e_get_flags(*p2m_entry) & _PAGE_PSE) )
+  194:         return;
+  195: 
+  196:     if ( page_order > PAGE_ORDER_2M )
+  197:     {
+  198:         l1_pgentry_t *l3_table = map_domain_page(l1e_get_mfn(*p2m_entry));
+  199: 
+  200:         for ( int i = 0; i < L3_PAGETABLE_ENTRIES; i++ )
+  201:             p2m_free_entry(p2m, l3_table + i, page_order - 9);
+  202:         unmap_domain_page(l3_table);
+  203:     }
+  204: 
+  205:     p2m_free_ptp(p2m, l1e_get_page(*p2m_entry));
+  206: }
+  207: 
+  208: // Walk one level of the P2M table, allocating a new table if required.
+  209: // Returns 0 on error.
+  210: //
+--- R4.3 p2m_pt_init refs ---
+xen/arch/x86/include/asm/p2m.h:786:extern void p2m_pt_init(struct p2m_domain *p2m);
+xen/arch/x86/include/asm/p2m.h:788:static inline void p2m_pt_init(struct p2m_domain *p2m) {}
+xen/arch/x86/mm/p2m-basic.c:46:        p2m_pt_init(p2m);
+xen/arch/x86/mm/p2m-pt.c:1165:void p2m_pt_init(struct p2m_domain *p2m)
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/mm/p2m.c:145-210 ---
+  145:             if ( d->arch.altp2m_eptp[i] != mfn_x(INVALID_MFN) )
+  146:             {
+  147:                 struct p2m_domain *altp2m = d->arch.altp2m_p2m[i];
+  148: 
+  149:                 p2m_lock(altp2m);
+  150:                 _memory_type_changed(altp2m);
+  151:                 p2m_unlock(altp2m);
+  152:             }
+  153:         }
+  154:     }
+  155: 
+  156:     p2m_unlock(hostp2m);
+  157: }
+  158: 
+  159: int p2m_set_ioreq_server(struct domain *d,
+  160:                          unsigned int flags,
+  161:                          struct ioreq_server *s)
+  162: {
+  163:     struct p2m_domain *p2m = p2m_get_hostp2m(d);
+  164:     int rc;
+  165: 
+  166:     /*
+  167:      * Use lock to prevent concurrent setting attempts
+  168:      * from multiple ioreq servers.
+  169:      */
+  170:     spin_lock(&p2m->ioreq.lock);
+  171: 
+  172:     /* Unmap ioreq server from p2m type by passing flags with 0. */
+  173:     if ( flags == 0 )
+  174:     {
+  175:         rc = -EINVAL;
+  176:         if ( p2m->ioreq.server != s )
+  177:             goto out;
+  178: 
+  179:         p2m->ioreq.server = NULL;
+  180:         p2m->ioreq.flags = 0;
+  181:     }
+  182:     else
+  183:     {
+  184:         rc = -EBUSY;
+  185:         if ( p2m->ioreq.server != NULL )
+  186:             goto out;
+  187: 
+  188:         /*
+  189:          * It is possible that an ioreq server has just been unmapped,
+  190:          * released the spin lock, with some p2m_ioreq_server entries
+  191:          * in p2m table remained. We shall refuse another ioreq server
+  192:          * mapping request in such case.
+  193:          */
+  194:         if ( read_atomic(&p2m->ioreq.entry_count) )
+  195:             goto out;
+  196: 
+  197:         p2m->ioreq.server = s;
+  198:         p2m->ioreq.flags = flags;
+  199:     }
+  200: 
+  201:     rc = 0;
+  202: 
+  203:  out:
+  204:     spin_unlock(&p2m->ioreq.lock);
+  205: 
+  206:     return rc;
+  207: }
+  208: 
+  209: struct ioreq_server *p2m_get_ioreq_server(struct domain *d,
+  210:                                           unsigned int *flags)
+
+================ Q3: XSA-534 DECISIVE CODE ================
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/domain_page.c:40-120 ---
+   40:     if ( unlikely(this_cpu(curr_vcpu) != curr) )
+   41:     {
+   42:         ASSERT(curr == idle_vcpu[smp_processor_id()]);
+   43:         sync_local_execstate();
+   44:         /* We must now be running on the idle page table. */
+   45:         ASSERT(cr3_pa(read_cr3()) == __pa(idle_pg_table));
+   46:     }
+   47: 
+   48:     /*
+   49:      * At this point we can guarantee Xen is not in lazy context switch: either
+   50:      * the code above will have synced the state, or an incoming
+   51:      * FLUSH_VCPU_STATE IPI has done so behind our back.  Use ACCESS_ONCE to
+   52:      * ensure the compiler never returns the locally cached pgtable_vcpu value.
+   53:      */
+   54:     return ACCESS_ONCE(this_cpu(pgtable_vcpu));
+   55: }
+   56: 
+   57: #define mapcache_l2_entry(e) ((e) >> PAGETABLE_ORDER)
+   58: #define MAPCACHE_L2_ENTRIES (mapcache_l2_entry(MAPCACHE_ENTRIES - 1) + 1)
+   59: #define MAPCACHE_L1ENT(idx) \
+   60:     __linear_l1_table[l1_linear_offset(MAPCACHE_VIRT_START + pfn_to_paddr(idx))]
+   61: 
+   62: void *map_domain_page(mfn_t mfn)
+   63: {
+   64:     unsigned long flags;
+   65:     unsigned int idx, i;
+   66:     struct vcpu *v;
+   67:     struct mapcache_domain *dcache;
+   68:     struct mapcache_vcpu *vcache;
+   69:     struct vcpu_maphash_entry *hashent;
+   70: 
+   71: #ifdef NDEBUG
+   72:     if ( mfn_x(mfn) <= PFN_DOWN(__pa(HYPERVISOR_VIRT_END - 1)) )
+   73:         return mfn_to_virt(mfn_x(mfn));
+   74: #endif
+   75: 
+   76:     v = mapcache_current_vcpu();
+   77:     if ( !v || !is_pv_vcpu(v) )
+   78:         return mfn_to_virt(mfn_x(mfn));
+   79: 
+   80:     dcache = &v->domain->arch.pv.mapcache;
+   81:     vcache = &v->arch.pv.mapcache;
+   82:     if ( !dcache->inuse )
+   83:         return mfn_to_virt(mfn_x(mfn));
+   84: 
+   85:     perfc_incr(map_domain_page_count);
+   86: 
+   87:     local_irq_save(flags);
+   88: 
+   89:     hashent = &vcache->hash[MAPHASH_HASHFN(mfn_x(mfn))];
+   90:     if ( hashent->mfn == mfn_x(mfn) )
+   91:     {
+   92:         idx = hashent->idx;
+   93:         ASSERT(idx < dcache->entries);
+   94:         hashent->refcnt++;
+   95:         ASSERT(hashent->refcnt);
+   96:         ASSERT(mfn_eq(l1e_get_mfn(MAPCACHE_L1ENT(idx)), mfn));
+   97:         goto out;
+   98:     }
+   99: 
+  100:     spin_lock(&dcache->lock);
+  101: 
+  102:     /* Has some other CPU caused a wrap? We must flush if so. */
+  103:     if ( unlikely(dcache->epoch != vcache->shadow_epoch) )
+  104:     {
+  105:         vcache->shadow_epoch = dcache->epoch;
+  106:         if ( NEED_FLUSH(this_cpu(tlbflush_time), dcache->tlbflush_timestamp) )
+  107:         {
+  108:             perfc_incr(domain_page_tlb_flush);
+  109:             flush_tlb_local();
+  110:         }
+  111:     }
+  112: 
+  113:     idx = find_next_zero_bit(dcache->inuse, dcache->entries, dcache->cursor);
+  114:     if ( unlikely(idx >= dcache->entries) )
+  115:     {
+  116:         unsigned long accum = 0, prev = 0;
+  117: 
+  118:         /* /First/, clean the garbage map and update the inuse list. */
+  119:         for ( i = 0; i < BITS_TO_LONGS(dcache->entries); i++ )
+  120:         {
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/arch/x86/include/asm/config.h:170-270 ---
+  170:  *  0x0000028000000000 - 0x00007fffffffffff [125.5TB,           PML4:5-255]
+  171:  *    Unused / Reserved for future use.
+  172:  */
+  173: 
+  174: 
+  175: #define ROOT_PAGETABLE_FIRST_XEN_SLOT 256
+  176: #define ROOT_PAGETABLE_LAST_XEN_SLOT  271
+  177: #define ROOT_PAGETABLE_XEN_SLOTS \
+  178:     (L4_PAGETABLE_ENTRIES - ROOT_PAGETABLE_FIRST_XEN_SLOT - 1)
+  179: #define ROOT_PAGETABLE_PV_XEN_SLOTS \
+  180:     (ROOT_PAGETABLE_LAST_XEN_SLOT - ROOT_PAGETABLE_FIRST_XEN_SLOT + 1)
+  181: 
+  182: /* Hypervisor reserves PML4 slots 256 to 271 inclusive. */
+  183: #define HYPERVISOR_VIRT_START   (PML4_ADDR(256))
+  184: #define HYPERVISOR_VIRT_END     (HYPERVISOR_VIRT_START + PML4_ENTRY_BYTES*16)
+  185: /* Slot 256: read-only guest-accessible machine-to-phys translation table. */
+  186: #define RO_MPT_VIRT_START       (PML4_ADDR(256))
+  187: #define MPT_VIRT_SIZE           (PML4_ENTRY_BYTES / 2)
+  188: #define RO_MPT_VIRT_END         (RO_MPT_VIRT_START + MPT_VIRT_SIZE)
+  189: /* Slot 257: ioremap for PCI mmconfig space for 2048 segments (512GB)
+  190:  *     - full 16-bit segment support needs 44 bits
+  191:  *     - since PML4 slot has 39 bits, we limit segments to 2048 (11-bits)
+  192:  */
+  193: #define PCI_MCFG_VIRT_START     (PML4_ADDR(257))
+  194: #define PCI_MCFG_VIRT_END       (PCI_MCFG_VIRT_START + PML4_ENTRY_BYTES)
+  195: /* Slot 258: linear page table (guest table). */
+  196: #define LINEAR_PT_VIRT_START    (PML4_ADDR(258))
+  197: #define LINEAR_PT_VIRT_END      (LINEAR_PT_VIRT_START + PML4_ENTRY_BYTES)
+  198: /* Slot 259: linear page table (shadow table). */
+  199: #define SH_LINEAR_PT_VIRT_START (PML4_ADDR(259))
+  200: #define SH_LINEAR_PT_VIRT_END   (SH_LINEAR_PT_VIRT_START + PML4_ENTRY_BYTES)
+  201: /* Slot 260: per-domain mappings (including map cache). */
+  202: #define PERDOMAIN_VIRT_START    (PML4_ADDR(260))
+  203: #define PERDOMAIN_SLOT_MBYTES   (PML4_ENTRY_BYTES >> (20 + PAGETABLE_ORDER))
+  204: #define PERDOMAIN_SLOTS         3
+  205: #define PERDOMAIN_VIRT_SLOT(s)  (PERDOMAIN_VIRT_START + (s) * \
+  206:                                  (PERDOMAIN_SLOT_MBYTES << 20))
+  207: /* Slot 4: mirror of per-domain mappings (for compat xlat area accesses). */
+  208: #define PERDOMAIN_ALT_VIRT_START PML4_ADDR(4)
+  209: /* Slot 261: machine-to-phys conversion table (256GB). */
+  210: #define RDWR_MPT_VIRT_START     (PML4_ADDR(261))
+  211: #define RDWR_MPT_VIRT_END       (RDWR_MPT_VIRT_START + MPT_VIRT_SIZE)
+  212: /* Slot 261: vmap()/ioremap()/fixmap area (64GB). */
+  213: #define VMAP_VIRT_START         RDWR_MPT_VIRT_END
+  214: #define VMAP_VIRT_END           (VMAP_VIRT_START + GB(64))
+  215: /* Slot 261: compatibility machine-to-phys conversion table (1GB). */
+  216: #define RDWR_COMPAT_MPT_VIRT_START VMAP_VIRT_END
+  217: #define RDWR_COMPAT_MPT_VIRT_END (RDWR_COMPAT_MPT_VIRT_START + GB(1))
+  218: /* Slot 261: xen text, static data, bss, per-cpu stubs and executable fixmap (1GB). */
+  219: #define XEN_VIRT_START          RDWR_COMPAT_MPT_VIRT_END
+  220: #define XEN_VIRT_END            (XEN_VIRT_START + GB(1))
+  221: 
+  222: #ifndef CONFIG_BIGMEM
+  223: /* Slot 261: page-frame information array (128GB). */
+  224: #define FRAMETABLE_SIZE         GB(128)
+  225: #else
+  226: /* Slot 262-264: page-frame information array (1.5TB). */
+  227: #define FRAMETABLE_SIZE         GB(1536)
+  228: #endif
+  229: #define FRAMETABLE_VIRT_END     DIRECTMAP_VIRT_START
+  230: #define FRAMETABLE_NR           (FRAMETABLE_SIZE / sizeof(*frame_table))
+  231: #define FRAMETABLE_VIRT_START   (FRAMETABLE_VIRT_END - FRAMETABLE_SIZE)
+  232: 
+  233: #ifndef CONFIG_BIGMEM
+  234: /* Slot 262-271/510: A direct 1:1 mapping of all of physical memory. */
+  235: #define DIRECTMAP_VIRT_START    (PML4_ADDR(262))
+  236: #define DIRECTMAP_SIZE          (PML4_ENTRY_BYTES * (511 - 262))
+  237: #else
+  238: /* Slot 265-271/510: A direct 1:1 mapping of all of physical memory. */
+  239: #define DIRECTMAP_VIRT_START    (PML4_ADDR(265))
+  240: #define DIRECTMAP_SIZE          (PML4_ENTRY_BYTES * (511 - 265))
+  241: #endif
+  242: #define DIRECTMAP_VIRT_END      (DIRECTMAP_VIRT_START + DIRECTMAP_SIZE)
+  243: 
+  244: #ifndef __ASSEMBLY__
+  245: 
+  246: #ifdef CONFIG_PV32
+  247: 
+  248: /* This is not a fixed value, just a lower limit. */
+  249: #define __HYPERVISOR_COMPAT_VIRT_START 0xF5800000
+  250: #define HYPERVISOR_COMPAT_VIRT_START(d) ((d)->arch.hv_compat_vstart)
+  251: 
+  252: #else /* !CONFIG_PV32 */
+  253: 
+  254: #define HYPERVISOR_COMPAT_VIRT_START(d) ((void)(d), 0)
+  255: 
+  256: #endif /* CONFIG_PV32 */
+  257: 
+  258: #define MACH2PHYS_COMPAT_VIRT_START    HYPERVISOR_COMPAT_VIRT_START
+  259: #define MACH2PHYS_COMPAT_VIRT_END      0xFFE00000U
+  260: #define MACH2PHYS_COMPAT_NR_ENTRIES(d) \
+  261:     ((MACH2PHYS_COMPAT_VIRT_END-MACH2PHYS_COMPAT_VIRT_START(d))>>2)
+  262: 
+  263: #define COMPAT_L2_PAGETABLE_FIRST_XEN_SLOT(d) \
+  264:     l2_table_offset(HYPERVISOR_COMPAT_VIRT_START(d))
+  265: #define COMPAT_L2_PAGETABLE_LAST_XEN_SLOT  l2_table_offset(~0U)
+  266: #define COMPAT_L2_PAGETABLE_XEN_SLOTS(d) \
+  267:     (COMPAT_L2_PAGETABLE_LAST_XEN_SLOT - COMPAT_L2_PAGETABLE_FIRST_XEN_SLOT(d) + 1)
+  268: 
+  269: #define COMPAT_LEGACY_MAX_VCPUS XEN_LEGACY_MAX_VCPUS
+  270: #define COMPAT_HAVE_PV_GUEST_ENTRY XEN_HAVE_PV_GUEST_ENTRY
+--- R4.3 CONFIG_BIGMEM refs ---
+automation/eclair_analysis/xen_x86_config:26:# CONFIG_BIGMEM is not set
+xen/arch/x86/configs/pvshim_defconfig:14:# CONFIG_BIGMEM is not set
+xen/arch/x86/domain.c:461:#if !defined(CONFIG_BIGMEM) && defined(CONFIG_PDX_COMPRESSION)
+xen/arch/x86/domain.c:490:     * Without CONFIG_BIGMEM, we pack the PDX of the domain structure into
+xen/arch/x86/domain.c:495:     * On systems with CONFIG_BIGMEM there's no packing, and so there's no
+xen/arch/x86/domain.c:498:#if defined(CONFIG_BIGMEM) || !defined(CONFIG_PDX_COMPRESSION)
+xen/arch/x86/domain.c:499:    const unsigned int bits = IS_ENABLED(CONFIG_BIGMEM) ? 0 :
+xen/arch/x86/domain.c:2577:        if ( !IS_ENABLED(CONFIG_BIGMEM) && paging_mode_shadow(d) )
+xen/arch/x86/include/asm/config.h:139:#ifndef CONFIG_BIGMEM
+xen/arch/x86/include/asm/config.h:222:#ifndef CONFIG_BIGMEM
+xen/arch/x86/include/asm/config.h:233:#ifndef CONFIG_BIGMEM
+xen/arch/x86/include/asm/mm.h:109:#ifndef CONFIG_BIGMEM
+xen/arch/x86/mm.c:6691:#ifndef CONFIG_BIGMEM
+xen/arch/x86/mm/shadow/types.h:290:#ifdef CONFIG_BIGMEM
+--- R4.3 CONFIG_SCRUB_DEBUG refs ---
+automation/eclair_analysis/xen_arm_config:137:CONFIG_SCRUB_DEBUG=y
+automation/eclair_analysis/xen_x86_config:138:CONFIG_SCRUB_DEBUG=y
+xen/arch/arm/configs/tiny64_defconfig:37:# CONFIG_SCRUB_DEBUG is not set
+xen/common/page_alloc.c:236:#ifdef CONFIG_SCRUB_DEBUG
+xen/common/page_alloc.c:754:#ifdef CONFIG_SCRUB_DEBUG
+xen/common/page_alloc.c:768:#ifdef CONFIG_SCRUB_DEBUG
+xen/common/page_alloc.c:2178:#ifdef CONFIG_SCRUB_DEBUG
+
+================ Q4: XSA-540 DECISIVE CODE ================
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/grant_table.c:1345-1385 ---
+ 1345: 
+ 1346:     while ( refcnt-- )
+ 1347:         put_page(pg);
+ 1348: 
+ 1349:     grant_read_lock(rgt);
+ 1350: 
+ 1351:     if ( unlikely(evaluate_nospec((rgt->gt_version == 1) !=
+ 1352:                                   (status == &shah->flags))) )
+ 1353:     {
+ 1354:         /*
+ 1355:          * After a v1 -> v2 change behind our backs "ref" may now be out of
+ 1356:          * bounds.  Recalculate it, but only for reserved entries.  Others
+ 1357:          * will have been cleared anyway by the version change.
+ 1358:          */
+ 1359:         if ( ref < GNTTAB_NR_RESERVED_ENTRIES )
+ 1360:             status = evaluate_nospec(rgt->gt_version == 1)
+ 1361:                      ? &shah->flags
+ 1362:                      : &status_entry(rgt, ref);
+ 1363:         else
+ 1364:             status = NULL;
+ 1365:     }
+ 1366: 
+ 1367:     act = active_entry_acquire(rgt, op->ref);
+ 1368:     act->pin -= pin_incr;
+ 1369: 
+ 1370:  unlock_out_clear:
+ 1371:     reduce_status_for_pin(rd, act, status, op->flags & GNTMAP_readonly);
+ 1372: 
+ 1373:  act_release_out:
+ 1374:     active_entry_release(act);
+ 1375: 
+ 1376:  unlock_out:
+ 1377:     grant_read_unlock(rgt);
+ 1378:     op->status = rc;
+ 1379:     put_maptrack_handle(lgt, handle);
+ 1380:     rcu_unlock_domain(rd);
+ 1381: }
+ 1382: 
+ 1383: static long
+ 1384: gnttab_map_grant_ref(
+ 1385:     XEN_GUEST_HANDLE_PARAM(gnttab_map_grant_ref_t) uop, unsigned int count)
+--- /srv/lanes/EXP-U60-ver/work/trees/q-main/xen/common/grant_table.c:1345-1385 ---
+ 1345:     while ( typecnt-- )
+ 1346:         put_page_type(pg);
+ 1347: 
+ 1348:     while ( refcnt-- )
+ 1349:         put_page(pg);
+ 1350: 
+ 1351:     grant_read_lock(rgt);
+ 1352: 
+ 1353:     if ( unlikely(evaluate_nospec((rgt->gt_version == 1) !=
+ 1354:                                   (status == &shah->flags))) )
+ 1355:     {
+ 1356:         /*
+ 1357:          * After a v1 -> v2 change behind our backs "ref" may now be out of
+ 1358:          * bounds.  Recalculate it, but only for reserved entries.  Others
+ 1359:          * will have been cleared anyway by the version change.
+ 1360:          */
+ 1361:         if ( ref < GNTTAB_NR_RESERVED_ENTRIES )
+ 1362:             status = evaluate_nospec(rgt->gt_version == 1)
+ 1363:                      ? &shah->flags
+ 1364:                      : &status_entry(rgt, ref);
+ 1365:         else
+ 1366:             status = NULL;
+ 1367:     }
+ 1368: 
+ 1369:     act = active_entry_acquire(rgt, op->ref);
+ 1370:     act->pin -= pin_incr;
+ 1371: 
+ 1372:  unlock_out_clear:
+ 1373:     reduce_status_for_pin(rd, act, status, op->flags & GNTMAP_readonly);
+ 1374: 
+ 1375:  act_release_out:
+ 1376:     active_entry_release(act);
+ 1377: 
+ 1378:  unlock_out:
+ 1379:     grant_read_unlock(rgt);
+ 1380:     op->status = rc;
+ 1381:     put_maptrack_handle(lgt, handle);
+ 1382:     rcu_unlock_domain(rd);
+ 1383: }
+ 1384: 
+ 1385: static long
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/grant_table.c:90-220 ---
+   90:         union grant_entry_v2 **shared_v2;
+   91:     };
+   92:     /* State grant table (see include/public/grant_table.h). */
+   93:     grant_status_t       **status;
+   94:     /* Active grant table. */
+   95:     struct active_grant_entry **active;
+   96:     /* Handle-indexed tracking table of mappings. */
+   97:     struct grant_mapping **maptrack;
+   98:     /*
+   99:      * MFN-indexed tracking tree of mappings, if needed.  Note that this is
+  100:      * protected by @lock, not @maptrack_lock.
+  101:      */
+  102:     struct radix_tree_root maptrack_tree;
+  103: 
+  104:     /* Domain to which this struct grant_table belongs. */
+  105:     struct domain *domain;
+  106: };
+  107: 
+  108: unsigned int __read_mostly opt_max_grant_frames = 64;
+  109: static unsigned int __read_mostly opt_max_maptrack_frames = 1024;
+  110: 
+  111: #ifdef CONFIG_HYPFS
+  112: #define GRANT_CUSTOM_VAL_SZ  12
+  113: static char __read_mostly opt_max_grant_frames_val[GRANT_CUSTOM_VAL_SZ];
+  114: static char __read_mostly opt_max_maptrack_frames_val[GRANT_CUSTOM_VAL_SZ];
+  115: 
+  116: static void update_gnttab_par(unsigned int val, struct param_hypfs *par,
+  117:                               char *parval)
+  118: {
+  119:     snprintf(parval, GRANT_CUSTOM_VAL_SZ, "%u", val);
+  120:     custom_runtime_set_var_sz(par, parval, GRANT_CUSTOM_VAL_SZ);
+  121: }
+  122: 
+  123: static void __init cf_check gnttab_max_frames_init(struct param_hypfs *par)
+  124: {
+  125:     update_gnttab_par(opt_max_grant_frames, par, opt_max_grant_frames_val);
+  126: }
+  127: 
+  128: static void __init cf_check max_maptrack_frames_init(struct param_hypfs *par)
+  129: {
+  130:     update_gnttab_par(opt_max_maptrack_frames, par,
+  131:                       opt_max_maptrack_frames_val);
+  132: }
+  133: #else
+  134: #define update_gnttab_par(v, unused1, unused2)     update_gnttab_par(v)
+  135: #define parse_gnttab_limit(a, v, unused1, unused2) parse_gnttab_limit(a, v)
+  136: 
+  137: static void update_gnttab_par(unsigned int val, struct param_hypfs *par,
+  138:                               char *parval)
+  139: {
+  140: }
+  141: #endif
+  142: 
+  143: static int parse_gnttab_limit(const char *arg, unsigned int *valp,
+  144:                               struct param_hypfs *par, char *parval)
+  145: {
+  146:     const char *e;
+  147:     unsigned long val;
+  148: 
+  149:     val = simple_strtoul(arg, &e, 0);
+  150:     if ( *e )
+  151:         return -EINVAL;
+  152: 
+  153:     if ( val > INT_MAX )
+  154:         return -ERANGE;
+  155: 
+  156:     *valp = val;
+  157:     update_gnttab_par(val, par, parval);
+  158: 
+  159:     return 0;
+  160: }
+  161: 
+  162: static int cf_check parse_gnttab_max_frames(const char *arg);
+  163: custom_runtime_param("gnttab_max_frames", parse_gnttab_max_frames,
+  164:                      gnttab_max_frames_init);
+  165: 
+  166: static int cf_check parse_gnttab_max_frames(const char *arg)
+  167: {
+  168:     return parse_gnttab_limit(arg, &opt_max_grant_frames,
+  169:                               param_2_parfs(parse_gnttab_max_frames),
+  170:                               opt_max_grant_frames_val);
+  171: }
+  172: 
+  173: static int cf_check parse_gnttab_max_maptrack_frames(const char *arg);
+  174: custom_runtime_param("gnttab_max_maptrack_frames",
+  175:                      parse_gnttab_max_maptrack_frames,
+  176:                      max_maptrack_frames_init);
+  177: 
+  178: static int cf_check parse_gnttab_max_maptrack_frames(const char *arg)
+  179: {
+  180:     return parse_gnttab_limit(arg, &opt_max_maptrack_frames,
+  181:                               param_2_parfs(parse_gnttab_max_maptrack_frames),
+  182:                               opt_max_maptrack_frames_val);
+  183: }
+  184: 
+  185: #ifndef GNTTAB_MAX_VERSION
+  186: #define GNTTAB_MAX_VERSION 1
+  187: #endif
+  188: 
+  189: unsigned int __read_mostly opt_gnttab_max_version = GNTTAB_MAX_VERSION;
+  190: static bool __read_mostly opt_transitive_grants = true;
+  191: #ifdef CONFIG_PV
+  192: static bool __ro_after_init opt_grant_transfer = true;
+  193: #else
+  194: #define opt_grant_transfer false
+  195: #endif
+  196: 
+  197: static int __init cf_check parse_gnttab(const char *s)
+  198: {
+  199:     const char *ss, *e;
+  200:     int val, rc = 0;
+  201: 
+  202:     do {
+  203:         ss = strchr(s, ',');
+  204:         if ( !ss )
+  205:             ss = strchr(s, '\0');
+  206: 
+  207:         if ( !strncmp(s, "max-ver:", 8) ||
+  208:              !strncmp(s, "max_ver:", 8) ) /* Alias for original XSA-226 patch */
+  209:         {
+  210:             long ver = simple_strtol(s + 8, &e, 10);
+  211: 
+  212:             if ( e == ss && ver >= 1 && ver <= 2 )
+  213:                 opt_gnttab_max_version = ver;
+  214:             else
+  215:                 rc = -EINVAL;
+  216:         }
+  217:         else if ( (val = parse_boolean("transitive", s, ss)) >= 0 )
+  218:             opt_transitive_grants = val;
+  219: #ifndef opt_grant_transfer
+  220:         else if ( (val = parse_boolean("transfer", s, ss)) >= 0 )
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/grant_table.c:1875-1945 ---
+ 1875:                 return rc;
+ 1876:             }
+ 1877:         }
+ 1878: 
+ 1879:         BUG_ON(page_get_owner(pg) != d);
+ 1880:         put_page_alloc_ref(pg);
+ 1881: 
+ 1882:         if ( pg->count_info & ~PGC_xen_heap )
+ 1883:         {
+ 1884:             if ( paging_mode_translate(d) )
+ 1885:             {
+ 1886:                 gprintk(XENLOG_ERR,
+ 1887:                         "Wrong page state %#lx of status frame %u (GFN %#lx)\n",
+ 1888:                         pg->count_info, i, gfn_x(gfn));
+ 1889:                 domain_crash(d);
+ 1890:             }
+ 1891:             else
+ 1892:             {
+ 1893:                 if ( get_page(pg, d) )
+ 1894:                     set_bit(_PGC_allocated, &pg->count_info);
+ 1895:                 while ( i-- )
+ 1896:                     share_xen_page_with_guest(virt_to_page(gt->status[i]),
+ 1897:                                               d, SHARE_rw);
+ 1898:             }
+ 1899:             return -EBUSY;
+ 1900:         }
+ 1901: 
+ 1902:         page_set_owner(pg, NULL);
+ 1903:     }
+ 1904: 
+ 1905:     for ( i = 0; i < nr_status_frames(gt); i++ )
+ 1906:     {
+ 1907:         free_xenheap_page(gt->status[i]);
+ 1908:         gt->status[i] = NULL;
+ 1909:     }
+ 1910:     gt->nr_status_frames = 0;
+ 1911: 
+ 1912:     return 0;
+ 1913: }
+ 1914: 
+ 1915: /*
+ 1916:  * Grow the grant table. The caller must hold the grant table's
+ 1917:  * write lock before calling this function.
+ 1918:  */
+ 1919: static int
+ 1920: gnttab_grow_table(struct domain *d, unsigned int req_nr_frames)
+ 1921: {
+ 1922:     struct grant_table *gt = d->grant_table;
+ 1923:     unsigned int i, j;
+ 1924: 
+ 1925:     if ( req_nr_frames < INITIAL_NR_GRANT_FRAMES )
+ 1926:         req_nr_frames = INITIAL_NR_GRANT_FRAMES;
+ 1927:     ASSERT(req_nr_frames <= gt->max_grant_frames);
+ 1928: 
+ 1929:     if ( req_nr_frames > INITIAL_NR_GRANT_FRAMES )
+ 1930:         gdprintk(XENLOG_INFO,
+ 1931:                  "Expanding d%d grant table from %u to %u frames\n",
+ 1932:                  d->domain_id, nr_grant_frames(gt), req_nr_frames);
+ 1933: 
+ 1934:     /* Active */
+ 1935:     for ( i = nr_active_grant_frames(gt);
+ 1936:           i < num_act_frames_from_sha_frames(req_nr_frames); i++ )
+ 1937:     {
+ 1938:         if ( (gt->active[i] = alloc_xenheap_page()) == NULL )
+ 1939:             goto active_alloc_failed;
+ 1940:         clear_page(gt->active[i]);
+ 1941:         for ( j = 0; j < ACGNT_PER_PAGE; j++ )
+ 1942:             spin_lock_init(&gt->active[i][j].lock);
+ 1943:     }
+ 1944: 
+ 1945:     /* Shared */
+--- R4.3 max_grant_version refs ---
+docs/man/xl.cfg.5.pod.in:583:=item B<max_grant_version=NUMBER>
+docs/man/xl.conf.5.pod.in:104:=item B<max_grant_version=NUMBER>
+docs/man/xl.conf.5.pod.in:106:Sets the default value for the C<max_grant_version> domain config value.
+docs/misc/arm/device-tree/booting.txt:242:- max_grant_version
+tools/golang/xenlight/helpers.gen.go:1049:x.MaxGrantVersion = int(xc.max_grant_version)
+tools/golang/xenlight/helpers.gen.go:1397:xc.max_grant_version = C.int(x.MaxGrantVersion)
+tools/include/libxl.h:566: * max_grant_version field for setting the max grant table version per
+tools/libs/light/libxl_create.c:532:    if (b_info->max_grant_version == LIBXL_MAX_GRANT_DEFAULT) {
+tools/libs/light/libxl_create.c:534:            b_info->max_grant_version = 2;
+tools/libs/light/libxl_create.c:536:            b_info->max_grant_version = 1;
+tools/libs/light/libxl_create.c:539:            b_info->max_grant_version = 0;
+tools/libs/light/libxl_create.c:540:    } else if (b_info->max_grant_version & ~XEN_DOMCTL_GRANT_version_mask) {
+tools/libs/light/libxl_create.c:542:            b_info->max_grant_version);
+tools/libs/light/libxl_create.c:710:            .grant_opts = XEN_DOMCTL_GRANT_version(b_info->max_grant_version),
+tools/libs/light/libxl_dm.c:2336:    dm_config->b_info.max_grant_version = guest_config->b_info.max_grant_version;
+tools/libs/light/libxl_types.idl:602:    ("max_grant_version",   integer, {'init_val': 'LIBXL_MAX_GRANT_DEFAULT'}),
+tools/ocaml/libs/xc/xenctrl.ml:87:    max_grant_version: int;
+tools/ocaml/libs/xc/xenctrl.mli:79:  max_grant_version: int;
+tools/python/xen/lowlevel/xc/xc.c:121:    uint32_t dom = 0, target = 0, max_grant_version = 2;
+tools/python/xen/lowlevel/xc/xc.c:137:                                "target", "max_vcpus", "max_grant_version",
+tools/python/xen/lowlevel/xc/xc.c:143:                                      &config.max_vcpus, &max_grant_version) )
+tools/python/xen/lowlevel/xc/xc.c:170:    config.grant_opts = XEN_DOMCTL_GRANT_version(max_grant_version);
+tools/xl/xl.c:58:int max_grant_version = LIBXL_MAX_GRANT_DEFAULT;
+tools/xl/xl.c:224:    e = xlu_cfg_get_bounded_long (config, "max_grant_version", 0,
+tools/xl/xl.c:227:        max_grant_version = l;
+tools/xl/xl.h:286:extern int max_grant_version;
+tools/xl/xl_parse.c:1515:    e = xlu_cfg_get_bounded_long (config, "max_grant_version", 0,
+tools/xl/xl_parse.c:1518:        b_info->max_grant_version = max_grant_version;
+tools/xl/xl_parse.c:1520:        b_info->max_grant_version = l;
+xen/arch/arm/dom0less-build.c:953:        if ( dt_property_read_u32(node, "max_grant_version", &val) )
+xen/common/grant_table.c:1990:    unsigned int max_grant_version = options & XEN_DOMCTL_GRANT_version_mask;
+xen/common/grant_table.c:1993:    if ( !max_grant_version )
+xen/common/grant_table.c:1999:    if ( max_grant_version > opt_gnttab_max_version )
+xen/common/grant_table.c:2003:                d, max_grant_version, opt_gnttab_max_version);
+xen/common/grant_table.c:2029:    gt->max_version = max_grant_version;
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/grant_table.c:2050-2140 ---
+ 2050: 
+ 2051:     /* Shared grant table. */
+ 2052:     gt->shared_raw = xzalloc_array(void *, gt->max_grant_frames);
+ 2053:     if ( gt->shared_raw == NULL )
+ 2054:         goto out;
+ 2055: 
+ 2056:     /* Status pages for grant table - for version 2 */
+ 2057:     gt->status = xzalloc_array(grant_status_t *,
+ 2058:                                grant_to_status_frames(gt->max_grant_frames));
+ 2059:     if ( gt->status == NULL )
+ 2060:         goto out;
+ 2061: 
+ 2062:     grant_write_lock(gt);
+ 2063: 
+ 2064:     /* gnttab_grow_table() allocates a min number of frames, so 0 is okay. */
+ 2065:     ret = gnttab_grow_table(d, 0);
+ 2066: 
+ 2067:     grant_write_unlock(gt);
+ 2068: 
+ 2069:  out:
+ 2070:     if ( ret )
+ 2071:         grant_table_destroy(d);
+ 2072: 
+ 2073:     return ret;
+ 2074: }
+ 2075: 
+ 2076: static long
+ 2077: gnttab_setup_table(
+ 2078:     XEN_GUEST_HANDLE_PARAM(gnttab_setup_table_t) uop, unsigned int count,
+ 2079:     unsigned int limit_max)
+ 2080: {
+ 2081:     struct vcpu *curr = current;
+ 2082:     struct gnttab_setup_table op;
+ 2083:     struct domain *d = NULL;
+ 2084:     struct grant_table *gt;
+ 2085:     unsigned int i;
+ 2086: 
+ 2087:     if ( count != 1 )
+ 2088:         return -EINVAL;
+ 2089: 
+ 2090:     if ( unlikely(copy_from_guest(&op, uop, 1)) )
+ 2091:         return -EFAULT;
+ 2092: 
+ 2093:     if ( !guest_handle_okay(op.frame_list, op.nr_frames) )
+ 2094:         return -EFAULT;
+ 2095: 
+ 2096:     d = rcu_lock_domain_by_any_id(op.dom);
+ 2097:     if ( d == NULL )
+ 2098:     {
+ 2099:         op.status = GNTST_bad_domain;
+ 2100:         goto out;
+ 2101:     }
+ 2102: 
+ 2103:     if ( xsm_grant_setup(XSM_TARGET, curr->domain, d) )
+ 2104:     {
+ 2105:         op.status = GNTST_permission_denied;
+ 2106:         goto out;
+ 2107:     }
+ 2108: 
+ 2109:     gt = d->grant_table;
+ 2110:     grant_write_lock(gt);
+ 2111: 
+ 2112:     if ( unlikely(op.nr_frames > gt->max_grant_frames) )
+ 2113:     {
+ 2114:         gdprintk(XENLOG_INFO, "d%d is limited to %u grant-table frames\n",
+ 2115:                 d->domain_id, gt->max_grant_frames);
+ 2116:         op.status = GNTST_general_error;
+ 2117:         goto unlock;
+ 2118:     }
+ 2119:     if ( unlikely(limit_max < op.nr_frames) )
+ 2120:     {
+ 2121:         gdprintk(XENLOG_WARNING, "nr_frames for d%d is too large (%u,%u)\n",
+ 2122:                  d->domain_id, op.nr_frames, limit_max);
+ 2123:         op.status = GNTST_general_error;
+ 2124:         goto unlock;
+ 2125:     }
+ 2126: 
+ 2127:     if ( (op.nr_frames > nr_grant_frames(gt) ||
+ 2128:           ((gt->gt_version > 1) &&
+ 2129:            (grant_to_status_frames(op.nr_frames) > nr_status_frames(gt)))) &&
+ 2130:          gnttab_grow_table(d, op.nr_frames) )
+ 2131:     {
+ 2132:         gdprintk(XENLOG_INFO,
+ 2133:                  "Expand grant table of d%d to %u failed. Current: %u Max: %u\n",
+ 2134:                  d->domain_id, op.nr_frames, nr_grant_frames(gt),
+ 2135:                  gt->max_grant_frames);
+ 2136:         op.status = GNTST_general_error;
+ 2137:         goto unlock;
+ 2138:     }
+ 2139: 
+ 2140:     op.status = GNTST_okay;
+--- /srv/lanes/EXP-U60-ver/work/trees/q-release4.3/xen/common/domain.c:640-710 ---
+  640:     RCU_READ_LOCK_INIT(&d->rcu_lock);
+  641:     rspin_lock_init_prof(d, domain_lock);
+  642:     rspin_lock_init_prof(d, page_alloc_lock);
+  643:     spin_lock_init(&d->hypercall_deadlock_mutex);
+  644:     rwlock_init(&d->caps_lock);
+  645:     INIT_PAGE_LIST_HEAD(&d->page_list);
+  646:     INIT_PAGE_LIST_HEAD(&d->extra_page_list);
+  647:     INIT_PAGE_LIST_HEAD(&d->xenpage_list);
+  648: #ifdef CONFIG_STATIC_MEMORY
+  649:     INIT_PAGE_LIST_HEAD(&d->resv_page_list);
+  650: #endif
+  651: 
+  652: 
+  653:     spin_lock_init(&d->node_affinity_lock);
+  654:     d->node_affinity = NODE_MASK_ALL;
+  655:     d->auto_node_affinity = 1;
+  656: 
+  657:     spin_lock_init(&d->shutdown_lock);
+  658:     d->shutdown_code = SHUTDOWN_CODE_INVALID;
+  659: 
+  660:     spin_lock_init(&d->pbuf_lock);
+  661: 
+  662:     rwlock_init(&d->vnuma_rwlock);
+  663: 
+  664: #ifdef CONFIG_HAS_PCI
+  665:     INIT_LIST_HEAD(&d->pdev_list);
+  666:     rwlock_init(&d->pci_lock);
+  667: #endif
+  668: 
+  669:     /* All error paths can depend on the above setup. */
+  670: 
+  671:     /*
+  672:      * Allocate d->vcpu[] and set ->max_vcpus up early.  Various per-domain
+  673:      * resources want to be sized based on max_vcpus.
+  674:      */
+  675:     if ( !is_system_domain(d) )
+  676:     {
+  677:         err = -ENOMEM;
+  678:         d->vcpu = xzalloc_array(struct vcpu *, config->max_vcpus);
+  679:         if ( !d->vcpu )
+  680:             goto fail;
+  681: 
+  682:         d->max_vcpus = config->max_vcpus;
+  683:     }
+  684: 
+  685:     if ( (err = xsm_alloc_security_domain(d)) != 0 )
+  686:         goto fail;
+  687: 
+  688:     err = -ENOMEM;
+  689:     if ( !zalloc_cpumask_var(&d->dirty_cpumask) )
+  690:         goto fail;
+  691: 
+  692:     rangeset_domain_initialise(d);
+  693: 
+  694:     /* DOMID_{XEN,IO,etc} (other than IDLE) are sufficiently constructed. */
+  695:     if ( is_system_domain(d) && !is_idle_domain(d) )
+  696:         return d;
+  697: 
+  698: #ifdef CONFIG_HAS_PIRQ
+  699:     if ( !is_idle_domain(d) )
+  700:     {
+  701:         if ( !is_hardware_domain(d) )
+  702:             d->nr_pirqs = nr_static_irqs + extra_domU_irqs;
+  703:         else
+  704:             d->nr_pirqs = extra_hwdom_irqs ? nr_static_irqs + extra_hwdom_irqs
+  705:                                            : arch_hwdom_irqs(d);
+  706:         d->nr_pirqs = min(d->nr_pirqs, nr_irqs);
+  707: 
+  708:         radix_tree_init(&d->pirq_tree);
+  709:     }
+  710: #endif
+
+================ Q4b: XSA-540 HUNK-BY-HUNK VERIFICATION ================
+--- Hunk check R4.3 vs xsa540-4.21.patch ---
+  b/xen/arch/arm/mm.c hunk#1 (@@ -236,8 +236,9 @@ int xenmem_add_to_physmap_one(): fwd=OK rev=FAIL
+  b/xen/arch/arm/mm.c hunk#2 (@@ -247,7 +248,7 @@ int xenmem_add_to_physmap_one(): fwd=OK rev=FAIL
+  b/xen/arch/x86/mm/p2m.c hunk#1 (@@ -2153,11 +2153,8 @@ int xenmem_add_to_physmap_one(): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#1 (@@ -1359,8 +1359,7 @@ map_grant_ref(): fwd=FAIL rev=FAIL
+  b/xen/common/grant_table.c hunk#2 (@@ -1890,40 +1889,10 @@ gnttab_unpopulate_status_frames(struct domain *d, struct grant_table *gt)): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#3 (@@ -3353,6 +3322,8 @@ gnttab_set_version(XEN_GUEST_HANDLE_PARAM(gnttab_set_version_t) uop)): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#4 (@@ -3435,6 +3406,15 @@ gnttab_get_status_frames(XEN_GUEST_HANDLE_PARAM(gnttab_get_status_frames_t) uop,): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#5 (@@ -4372,18 +4352,7 @@ int gnttab_map_frame_begin(): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#6 (@@ -4391,10 +4360,8 @@ int gnttab_map_frame_begin(): fwd=OK rev=FAIL
+  b/xen/include/xen/grant_table.h hunk#1 (@@ -62,11 +62,11 @@ int mem_sharing_gref_to_gfn(struct grant_table *gt, grant_ref_t ref,): fwd=OK rev=FAIL
+  b/xen/include/xen/grant_table.h hunk#2 (@@ -111,7 +111,7 @@ static inline int gnttab_map_frame_begin(struct domain *d, unsigned long idx,): fwd=OK rev=FAIL
+--- Hunk check R4.4 vs xsa540.patch ---
+  b/xen/arch/arm/mm.c hunk#1 (@@ -278,8 +278,9 @@ int xenmem_add_to_physmap_one(): fwd=OK rev=FAIL
+  b/xen/arch/arm/mm.c hunk#2 (@@ -289,7 +290,7 @@ int xenmem_add_to_physmap_one(): fwd=OK rev=FAIL
+  b/xen/arch/x86/mm/p2m.c hunk#1 (@@ -2164,11 +2164,8 @@ int xenmem_add_to_physmap_one(): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#1 (@@ -1359,8 +1359,7 @@ map_grant_ref(): fwd=FAIL rev=FAIL
+  b/xen/common/grant_table.c hunk#2 (@@ -1889,40 +1888,10 @@ gnttab_unpopulate_status_frames(struct domain *d, struct grant_table *gt)): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#3 (@@ -3352,6 +3321,8 @@ gnttab_set_version(XEN_GUEST_HANDLE_PARAM(gnttab_set_version_t) uop)): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#4 (@@ -3434,6 +3405,15 @@ gnttab_get_status_frames(XEN_GUEST_HANDLE_PARAM(gnttab_get_status_frames_t) uop,): fwd=OK rev=FAIL
+  b/xen/common/grant_table.c hunk#5 (@@ -4369,28 +4349,14 @@ int gnttab_map_frame_begin(): fwd=OK rev=FAIL
+  b/xen/include/xen/grant_table.h hunk#1 (@@ -62,11 +62,11 @@ int mem_sharing_gref_to_gfn(struct grant_table *gt, grant_ref_t ref,): fwd=OK rev=FAIL
+  b/xen/include/xen/grant_table.h hunk#2 (@@ -111,7 +111,7 @@ static inline int gnttab_map_frame_begin(struct domain *d, unsigned long idx,): fwd=OK rev=FAIL
+
+================ Q5: CHECK 1c07278d9083 (special pages) vs #11325 ================
+commit 1c07278d9083e766afafa6dea22e892478ba313a
+Author: Roger Pau Monne <roger.pau@amd.com>
+Date:   Fri Dec 4 16:28:06 2026 +0100
+
+    xen/mm: refuse to deal with special pages in guest_remove_page()
+    
+    guest_remove_page() logic is designed to deal with guest owned RAM pages,
+    that are freed after unmapping from the p2m.  Special pages are not regular
+    guest RAM, and hence should not be subject to guest_remove_page().
+    
+    Otherwise the shared info page can be unmapped from the p2m using
+    XENMEM_decrease_reservation, which drops the allocation reference and
+    leaves the refcount of the page as 0, with just the PGC_xen_heap flag set.
+    With a reference count of zero no further reference can be taken on the
+    page: for example the control domain can no longer foreign map it.  Grant
+    table frames are affected in the same way, and PV guests can likewise drop
+    the allocation reference of such pages by passing their MFN.
+    
+    Return -EPERM for special pages, as is already done for p2m_mmio_direct
+    entries.  Special pages must be removed from the p2m with
+    XENMEM_remove_from_physmap.
+    
+    Failing to take a reference to the shared_info page in
+    arch_domain_soft_reset() should now be impossible; add an
+    ASSERT_UNREACHABLE() to the error path.
+    
+    Signed-off-by: Roger Pau Monné <roger.pau@amd.com>
+    Reviewed-by: Jan Beulich <jbeulich@suse.com>
+    Acked-by: Oleksii Kurochko <oleksii.kurochko@gmail.com>
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b6c3193e13..110925bc74 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
+  - XEN_DOMCTL_DEV_DT's, FLASK_[GS]ETBOOL's, FLASK_CONTEXT_TO_SID's, and
+    FLASK_DEVICETREE_LABEL's input string sizes need to include the nul
+    terminator.
++ - XENMEM_decrease_reservation no longer removes special pages; use
++   XENMEM_remove_from_physmap.
+  - On Arm:
+    - DesignWare PCIe host bridges use iATU window 0 for config space by
+      default.  Use "pci-dw-legacy-cfg-atu" with hardware domain kernels
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index 8665116d25..1b60046627 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -1055,7 +1055,10 @@ int arch_domain_soft_reset(struct domain *d)
+     if ( owner )
+         put_page(page);
+     if ( owner != d )
++    {
++        ASSERT_UNREACHABLE();
+         return -EILSEQ;
++    }
+ 
+     mfn = page_to_mfn(page);
+     

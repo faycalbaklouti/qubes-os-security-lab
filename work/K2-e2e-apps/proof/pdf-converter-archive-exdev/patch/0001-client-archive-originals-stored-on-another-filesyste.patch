@@ -1,0 +1,72 @@
+From d430a3c4d9d5c50b27455dc872a0f1a82b8331bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:07:31 +0000
+Subject: [PATCH] client: archive originals stored on another filesystem
+
+Job._archive() used Path.rename(), which fails with EXDEV when the
+original PDF is not on the same filesystem as ~/QubesUntrustedPDFs,
+for example in /tmp (a tmpfs in the default templates) or on another
+mounted drive. The trusted PDF was already written by then, but the
+job was reported as failed and the untrusted original was left next
+to it.
+
+Use shutil.move(), which falls back to copy and delete, as the client
+already does for the trusted output file.
+
+Fixes QubesOS/qubes-issues#ISSUE
+---
+ qubespdfconverter/client.py            |  2 +-
+ qubespdfconverter/tests/test_client.py | 17 +++++++++++++++++
+ 2 files changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 5074371..c8b5c82 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -802,7 +802,7 @@ class Job:
+     def _archive(self, archive):
+         """Move original file into an archival directory"""
+         Path.mkdir(archive, exist_ok=True)
+-        self.path.rename(Path(archive, self.path.name))
++        shutil.move(self.path, Path(archive, self.path.name))
+ 
+ 
+     async def _receive_video_output(self):
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index c889fbf..30ee153 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -1,6 +1,7 @@
+ #!/usr/bin/python3
+ 
+ import asyncio
++import errno
+ import os
+ import signal
+ import subprocess
+@@ -355,6 +356,22 @@ class TC_ClientCancel(unittest.IsolatedAsyncioTestCase):
+         self.assertEqual(result, FFMPEG_MISSING_EXIT_CODE)
+ 
+ 
++class TC_Archive(unittest.TestCase):
++    def test_000_archive_from_other_filesystem(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            source = Path(tmpdir, "test.pdf")
++            source.write_bytes(b"untrusted")
++            archive = Path(tmpdir, "QubesUntrustedPDFs")
++            exdev = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
++            with mock.patch("os.rename", side_effect=exdev):
++                Job(source, 0)._archive(archive)
++
++            self.assertFalse(source.exists())
++            self.assertEqual(
++                Path(archive, "test.pdf").read_bytes(), b"untrusted"
++            )
++
++
+ class TC_ExpandDir(unittest.TestCase):
+     def setUp(self):
+         self.tmpdir = tempfile.TemporaryDirectory()
+-- 
+2.43.0
+

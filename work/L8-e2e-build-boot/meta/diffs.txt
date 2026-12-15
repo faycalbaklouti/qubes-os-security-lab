@@ -1,0 +1,903 @@
+**************************************************
+DIFF FOR: QubesOS/qubes-core-admin-linux#251 HEAD: f2ca1b27a3ac0fc81cef2266375e9ea35d37e54f
+diff --git a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+index 713908c6..d8deb52c 100755
+--- a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++++ b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+@@ -52,7 +52,10 @@ fi
+ HIDE_PCI=$(set -o pipefail; { lspci -mm -n | awk "/^[^ ]* \"$re/ {print \$1}";}) ||
+     die 'Cannot obtain list of PCI devices to unbind.'
+ 
+-manual_pcidevs=$(getarg rd.qubes.hide_pci)
++# getargs prints one line per occurrence, and the option name for one
++# without a value
++manual_pcidevs=$(getargs rd.qubes.hide_pci | grep -vxF rd.qubes.hide_pci)
++manual_pcidevs=${manual_pcidevs//$'\n'/,}
+ case $manual_pcidevs in
+ (*[!0-9a-f_.:,-]*) warn 'Bogus rd.qubes.hide_pci option - fix your kernel command line!';;
+ esac
+
+**************************************************
+DIFF FOR: QubesOS/qubes-builder-archlinux#83 HEAD: 620536335c04cfd69aab21931c25321031aadbee
+diff --git a/prepare-chroot-base b/prepare-chroot-base
+index e9a6123..c58f3f0 100755
+--- a/prepare-chroot-base
++++ b/prepare-chroot-base
+@@ -28,6 +28,11 @@ exit_prepare() {
+     local exit_code=$?
+     echo "  --> Unbinding INSTALL_DIR..."
+     umount "${BOOTSTRAP_DIR}/mnt" || true
++    # arch-chroot-lite marked the bootstrap's key directory immutable. The
++    # bootstrap is only a build tool; let it be removed again.
++    if [ -d "${BOOTSTRAP_DIR}/etc/pacman.d/gnupg/private-keys-v1.d" ]; then
++        chattr -R -i -- "${BOOTSTRAP_DIR}/etc/pacman.d/gnupg/private-keys-v1.d" || true
++    fi
+     exit $exit_code
+ }
+ 
+diff --git a/template_archlinux/00_prepare.sh b/template_archlinux/00_prepare.sh
+index 09d135b..77c55dc 100755
+--- a/template_archlinux/00_prepare.sh
++++ b/template_archlinux/00_prepare.sh
+@@ -39,6 +39,9 @@ gpg --keyring "${CACHE_DIR}/gpghome/pubring.gpg" --verify "${CACHE_DIR}/${BOOTST
+ 
+ if [ "${CACHE_DIR}/${BOOTSTRAP_TARBALL}" -nt "${CACHE_DIR}/bootstrap/.extracted" ]; then
+     echo "  --> Extracting bootstrap tarball (nuking previous directory)..."
++    if [ -d "${CACHE_DIR}/bootstrap/etc/pacman.d/gnupg/private-keys-v1.d" ]; then
++        chattr -R -i -- "${CACHE_DIR}/bootstrap/etc/pacman.d/gnupg/private-keys-v1.d" || true
++    fi
+     rm -rf "${CACHE_DIR}/bootstrap/"
+     mkdir -p "${CACHE_DIR}/bootstrap"
+     # By default will extract to a "root.x86_64" directory; strip that off
+diff --git a/template_archlinux/04_install_qubes.sh b/template_archlinux/04_install_qubes.sh
+index ffe55f1..3b6bc76 100755
+--- a/template_archlinux/04_install_qubes.sh
++++ b/template_archlinux/04_install_qubes.sh
+@@ -92,9 +92,15 @@ if [ -n "$USE_QUBES_REPO_VERSION" ]; then
+     fi
+     cat "${repos_basename}-current.conf" \
+         >> "$INSTALL_DIR/etc/pacman.conf"
+-    "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" pacman-key --add /proc/self/fd/0 < "${key_path}"
+     key_fpr=$(gpg --with-colons --show-key "${key_path}"| grep ^fpr: | cut -d : -f 10)
+-    "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" pacman-key --lsign "$key_fpr"
++    # The pacman master secret key exists only in the ramfs that
++    # arch-chroot-lite mounts for one invocation, so the key has to be
++    # created, used to sign the Qubes repository key and discarded within a
++    # single invocation.
++    # shellcheck disable=SC2016
++    "${TEMPLATE_CONTENT_DIR}/arch-chroot-lite" "$INSTALL_DIR" /bin/sh -c \
++        'pacman-key --init && pacman-key --add /proc/self/fd/0 && pacman-key --lsign-key "$1"' \
++        sh "$key_fpr" < "${key_path}"
+     echo "  --> Updating pacman sources..."
+     run_pacman -Syu --noconfirm --noprogressbar
+ fi
+@@ -130,7 +136,7 @@ if ! grep -q /dmroot "${INSTALL_DIR}/etc/fstab"; then
+ tmpfs                   /dev/shm                                    tmpfs   defaults,size=1G            0 0
+ # This MUST be a ramfs, not a tmpfs!  The data here is incredibly sensitive
+ # (allows root access) and must not be leaked to disk.
+-tmpfs                   /etc/pacman.d/gnupg/private-keys-v1.d       ramfs   defaults,noexec,nosuid,nodev,mode=600    0 0
++tmpfs                   /etc/pacman.d/gnupg/private-keys-v1.d       ramfs   defaults,noexec,nosuid,nodev,mode=000    0 0
+ 
+ EOF
+ fi
+diff --git a/template_archlinux/09_cleanup.sh b/template_archlinux/09_cleanup.sh
+index 7b8e4da..eb640b8 100755
+--- a/template_archlinux/09_cleanup.sh
++++ b/template_archlinux/09_cleanup.sh
+@@ -32,3 +32,65 @@ cat > "${INSTALL_DIR}/etc/resolv.conf" << EOF
+ # This 
+... [truncated 4794 bytes]
+**************************************************
+DIFF FOR: QubesOS/qubes-core-admin-linux#253 HEAD: 6b501059a2687d66108091469b658ff1cdeec568
+diff --git a/rpm_spec/core-dom0-linux.spec.in b/rpm_spec/core-dom0-linux.spec.in
+index 0e2594e..ccc19ec 100644
+--- a/rpm_spec/core-dom0-linux.spec.in
++++ b/rpm_spec/core-dom0-linux.spec.in
+@@ -153,6 +153,7 @@ install -D system-config/cpufreq-xen.modules $RPM_BUILD_ROOT/etc/sysconfig/modul
+ install -m 0440 -D system-config/qubes.sudoers $RPM_BUILD_ROOT/etc/sudoers.d/qubes
+ install -m 0644 -D -- system-config/polkit-1-qubes-allow-all.rules "$RPM_BUILD_ROOT/etc/polkit-1/rules.d/00-qubes-allow-all.rules"
+ install -D system-config/qubes-dom0.modules $RPM_BUILD_ROOT/etc/sysconfig/modules/qubes-dom0.modules
++install -m 0644 -D system-config/00-qubes-xen-gntalloc.conf "$RPM_BUILD_ROOT/usr/lib/modprobe.d/00-qubes-xen-gntalloc.conf"
+ install -m 0644 -D -- system-config/qubes-sync-clock.cron "$RPM_BUILD_ROOT/etc/cron.d/qubes-sync-clock.cron"
+ install -D system-config/lvm-cleanup.cron-daily $RPM_BUILD_ROOT/etc/cron.daily/lvm-cleanup
+ install -d $RPM_BUILD_ROOT%_udevrulesdir
+@@ -160,6 +161,7 @@ install -m 644 system-config/00-qubes-ignore-devices.rules $RPM_BUILD_ROOT%_udev
+ install -m 644 system-config/12-qubes-ignore-lvm-devices.rules $RPM_BUILD_ROOT%_udevrulesdir
+ install -m 644 system-config/11-qubes-ignore-zvol-devices.rules $RPM_BUILD_ROOT%_udevrulesdir
+ install -m 644 system-config/99z-qubes-mark-ready.rules $RPM_BUILD_ROOT%_udevrulesdir
++install -m 644 system-config/50-qubes-xen-gntalloc.rules $RPM_BUILD_ROOT%_udevrulesdir
+ install -m 644 -D system-config/disable-lesspipe.sh $RPM_BUILD_ROOT/etc/profile.d/zz-disable-lesspipe.sh
+ install -m 755 -D system-config/kernel-grub2.install $RPM_BUILD_ROOT/usr/lib/kernel/install.d/80-grub2.install
+ install -m 755 -D system-config/kernel-xen-efi.install $RPM_BUILD_ROOT/usr/lib/kernel/install.d/90-xen-efi.install
+@@ -227,6 +229,14 @@ systemctl --quiet preset usbguard.service
+ systemctl --quiet preset qubes-starfighter-display-quirk.service
+ systemctl --quiet preset qubes-check-reboot-required.service
+ 
++# Raise xen_gntalloc limit immediately when still at the 1024-page default
++# (only on a Xen dom0, so builds on other hosts leave their sysfs alone)
++if grep -qs control_d /proc/xen/capabilities && \
++   [ -w /sys/module/xen_gntalloc/parameters/limit ] && \
++   [ "$(cat /sys/module/xen_gntalloc/parameters/limit 2>/dev/null)" = "1024" ]; then
++    echo 65536 > /sys/module/xen_gntalloc/parameters/limit || :
++fi
++
+ # migrate dom0-updates check disable flag
+ if [ $1 -ge 2 ]; then
+     if [ -e /var/lib/qubes/updates/disable-updates ]; then
+@@ -332,6 +342,8 @@ chmod -x /etc/grub.d/10_linux
+ %_udevrulesdir/12-qubes-ignore-lvm-devices.rules
+ %_udevrulesdir/11-qubes-ignore-zvol-devices.rules
+ %_udevrulesdir/99z-qubes-mark-ready.rules
++%_udevrulesdir/50-qubes-xen-gntalloc.rules
++/usr/lib/modprobe.d/00-qubes-xen-gntalloc.conf
+ %attr(0755,root,root) %_prefix/lib/udev/zvol_is_qubes_volume
+ /usr/lib/qubes/qubes-starfighter-display-quirk
+ %_unitdir/qubes-starfighter-display-quirk.service
+diff --git a/system-config/00-qubes-xen-gntalloc.conf b/system-config/00-qubes-xen-gntalloc.conf
+new file mode 100644
+index 0000000..9e679ea
+--- /dev/null
++++ b/system-config/00-qubes-xen-gntalloc.conf
+@@ -0,0 +1,4 @@
++# Raise dom0 xen_gntalloc limit from the 1024-page (4 MiB) kernel default to
++# 65536 pages (256 MiB). Each dom0->VM qrexec-client data vchan allocates 33
++# pages and each running qube's qubesdb-daemon allocates 3 pages.
++options xen_gntalloc limit=65536
+diff --git a/system-config/50-qubes-xen-gntalloc.rules b/system-con
+... [truncated 5659 bytes]
+**************************************************
+DIFF FOR: QubesOS/qubes-vmm-xen#226 HEAD: efc337f0f399a4e03fb4512f8fa8554d9cdbcef3
+diff --git a/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch b/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+index 0766036a..de22e663 100644
+--- a/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
++++ b/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+@@ -7,14 +7,14 @@ Subject: [PATCH] Always allocate domid sequentially, and do not reuse them
+ While domid wrapping around is unlikely on Qubes, make sure it wont
+ happen, to avoid various corner cases.
+ ---
+- xen/common/domctl.c | 36 +++++++++++++-----------------------
+- 1 file changed, 13 insertions(+), 23 deletions(-)
++ xen/common/domctl.c | 38 ++++++++++++++++----------------------
++ 1 file changed, 16 insertions(+), 22 deletions(-)
+ 
+ diff --git a/xen/common/domctl.c b/xen/common/domctl.c
+ index ea16b759109e..3ed121725089 100644
+ --- a/xen/common/domctl.c
+ +++ b/xen/common/domctl.c
+-@@ -414,32 +414,22 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
++@@ -414,32 +414,26 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+      case XEN_DOMCTL_createdomain:
+      {
+          domid_t        dom;
+@@ -29,7 +29,14 @@ index ea16b759109e..3ed121725089 100644
+ -                break;
+ -        }
+ -        else
+--        {
+++        /* Refuse explicit domid via op->domain */
+++        ret = -EINVAL;
+++        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
+++            break;
+++
+++        ret = -ENOMEM;
+++        if ( rover >= DOMID_FIRST_RESERVED )
++         {
+ -            for ( dom = rover + 1; dom != rover; dom++ )
+ -            {
+ -                if ( dom == DOMID_FIRST_RESERVED )
+@@ -43,19 +50,15 @@ index ea16b759109e..3ed121725089 100644
+ -                break;
+ -
+ -            rover = dom;
+-+        /* Refuse explicit domid via op->domain */
+-+        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
+-+            return -EINVAL;
+-+
+-+        if ( rover >= DOMID_FIRST_RESERVED ) {
+ +            printk(XENLOG_ERR
+ +                   "domctl: out of available domid values, reboot the system\n");
+-+            return -ENOMEM;
+++            break;
+          }
+  
+ +        dom = rover++;
+-+        if ( ! is_free_domid(dom) )
+-+            return -EEXIST;
+++        ret = -EEXIST;
+++        if ( !is_free_domid(dom) )
+++            break;
+ +
+          d = domain_create(dom, &op->u.createdomain, false);
+          if ( IS_ERR(d) )
+
+**************************************************
+DIFF FOR: BawdyAnarchist/quBSD#14 HEAD: 86d7cc8bd59dddbb33c7958554bbb4e20e4f5ba1
+diff --git a/c_code/xephyr-xclip.c b/c_code/xephyr-xclip.c
+index 076d9a39..b9da3c19 100644
+--- a/c_code/xephyr-xclip.c
++++ b/c_code/xephyr-xclip.c
+@@ -768,9 +768,9 @@ static void process_x_events(Nest *n, XEvent *event)
+ 
+             } else if (c->evtype == XI_RawKeyRelease) {   // Reset after release
+                 if (re->detail == g_keys.ctrl_l || re->detail == g_keys.ctrl_r)
+-                    g_clip.ctrl_dn = 1;
++                    g_clip.ctrl_dn = 0;
+                 else if (re->detail == g_keys.shift_l || re->detail == g_keys.shift_r)
+-                    g_clip.shift_dn = 1;
++                    g_clip.shift_dn = 0;
+             } else if (c->evtype == XI_RawButtonPress) {  // Middle-click paste
+                 if ((int)re->detail == Button2 && g_clip.t_copy > 0)
+                     g_clip.t_paste = TIMESPEC_MS(ts);
+diff --git a/usr/local/lib/qubsd/ops.sh b/usr/local/lib/qubsd/ops.sh
+index 2636b47a..2773002e 100755
+--- a/usr/local/lib/qubsd/ops.sh
++++ b/usr/local/lib/qubsd/ops.sh
+@@ -46,9 +46,9 @@ op_mount_vm_persist() {
+ 
+     # Only filesystems that host is able to mount. Anything else is left alone, for the VM
+     case $(hush fstyp $_dev) in
+-        ufs)  hush mount -o rw $_dev $_mnt && return 0 ;;
++        ufs)  hush mount -o rw,nosuid,noexec $_dev $_mnt && return 0 ;;
+         ext*) kldstat -qn ext2fs || kldload -n ext2fs
+-              hush mount -t ext2fs -o rw $_dev $_mnt && return 0 ;;
++              hush mount -t ext2fs -o rw,nosuid,noexec $_dev $_mnt && return 0 ;;
+     esac
+ 
+     # Not mounted. That's normal for a filesystem that `bhyvectl --destroy` left dirty (the VM
+diff --git a/usr/local/lib/qubsd/query.sh b/usr/local/lib/qubsd/query.sh
+index c292ee03..e118deca 100755
+--- a/usr/local/lib/qubsd/query.sh
++++ b/usr/local/lib/qubsd/query.sh
+@@ -280,6 +280,9 @@ query_cell_shell() {
+ 
+     # Fallback to the 0env default, or if not found, use hardcoded
+     [ -z "$_val" ] && _val=$(hush awk -F':' '{print $10}' ${P_MNT%/*}/0env/$OV_PW_L)
++    case $_val in
++        ''|/|*[!a-zA-Z0-9_./-]*|[!/]*|*/../*|*/..) _val="" ;;
++    esac
+     [ -z "$_val" ] && _val="/bin/csh"
+     echo "$_val" && return 0
+ }
+diff --git a/usr/local/libexec/qubsd/exec.created b/usr/local/libexec/qubsd/exec.created
+index c971d401..d35dce4b 100755
+--- a/usr/local/libexec/qubsd/exec.created
++++ b/usr/local/libexec/qubsd/exec.created
+@@ -11,8 +11,7 @@ trap_push "$QLEXEC/exec.release $CELL"   # Cleanup mounts and runtime
+ compose_resolvconf_cmds() {
+     local _r_mnt=$(ctx_get R_MNT)
+     _resolv="/var/run/resolvconf/resolv.conf"
+-    append _CMDS "chroot $_r_mnt /bin/sh -c 'ln -sf $_resolv /etc/resolv.conf'"
+-    append _CMDS "echo 'resolv_conf=$_resolv' > $_r_mnt/etc/resolvconf.conf"
++    append _CMDS "chroot '$_r_mnt' /bin/sh -c 'ln -sf $_resolv /etc/resolv.conf && rm -f /etc/resolvconf.conf && printf \"%s\\n\" \"resolv_conf=$_resolv\" > /etc/resolvconf.conf'"
+ }
+ 
+ main() {
+diff --git a/usr/local/libexec/qubsd/exec.poststart b/usr/local/libexec/qubsd/exec.poststart
+index 092efd22..51f3b469 100755
+--- a/usr/local/libexec/qubsd/exec.poststart
++++ b/usr/local/libexec/qubsd/exec.poststart
+@@ -29,20 +29,26 @@ compose_flags_commands() {
+         ;;
+     esac
+ 
+-    # Both native jail directory and /compat/<distro> should receive flags protections
++    # Both native jail directory and /compat/<distro> should receive flags protections.
++    # Validate /compat entries and use -h so symlinks inside the jail cannot escape to host files.
+     for _di
+... [truncated 10716 bytes]
+**************************************************
+DIFF FOR: Gizooyx/qubes-os-helper#2 HEAD: ddc2c72b49029fa0d15bf046dc3d1365103b48a4
+diff --git a/qubes_helper/core.py b/qubes_helper/core.py
+index 98d2c47..92da027 100644
+--- a/qubes_helper/core.py
++++ b/qubes_helper/core.py
+@@ -66,6 +66,7 @@ def extract_pkg_name(line):
+ # states to run and where; without one, the legacy clone/repo/create
+ # convention is assumed. See the qubes-helper.json section in README.md.
+ 
++FORMULA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+ FORMULA_STATE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+ FORMULA_TARGET_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+ 
+@@ -151,7 +152,7 @@ def detect_formulas(list_cmd_prefix, list_cmd):
+         return [], "Timed out or failed to run - is the qube running/reachable?"
+     if r.returncode != 0:
+         return [], (r.stderr.strip() or f"exit code {r.returncode}")
+-    names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
++    names = sorted({l.strip() for l in r.stdout.splitlines() if FORMULA_NAME_RE.match(l.strip())})
+     return names, None
+ 
+ 
+@@ -168,18 +169,21 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
+     needing two separate extractions. qube is not assumed trustworthy here
+     - it's exactly the untrusted side of this operation, so its tar
+     stream is inspected before anything touches local_dest_dir."""
++    if not remote_name or remote_name in (".", "..") or "/" in remote_name or "\x00" in remote_name:
++        return "echo '[!] Refusing to extract: invalid target name' >&2\nexit 1\n"
+     remote_cmd = f"tar czf - -C {_shquote(remote_dir)} {_shquote(remote_name)}"
+     sudo = "sudo " if use_sudo else ""
+     return f"""set -euo pipefail
+ TMP=$(mktemp /tmp/qh-tar-XXXXXX)
+ trap 'rm -f "$TMP"' EXIT
+ qvm-run --pass-io {_shquote(qube)} {_shquote(remote_cmd)} > "$TMP"
+-if tar tvzf "$TMP" | cut -c1 | grep -q '^l'; then
+-    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink - possible path-traversal attempt (CVE-2025-45582)" >&2
++LISTING=$(tar tvzf "$TMP")
++if [ -z "$LISTING" ] || grep -qv '^[-d]' <<<"$LISTING"; then
++    echo '[!] Refusing to extract: archive from '{_shquote(qube)}' contains a symlink, link, or special file (CVE-2025-45582)' >&2
+     exit 1
+ fi
+ mkdir -p {_shquote(local_dest_dir)}
+-{sudo}tar xzf "$TMP" -C {_shquote(local_dest_dir)}
++{sudo}tar xzf "$TMP" --no-same-owner --no-same-permissions --no-wildcards --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}
+ """
+ 
+ 
+
+**************************************************
+DIFF FOR: QubesOS/qubes-builder-gentoo#15 HEAD: bc829d15c2337dc838289715a96f9b8d879fad13
+diff --git a/Makefile.gentoo b/Makefile.gentoo
+index 4c4c14d..716bc84 100644
+--- a/Makefile.gentoo
++++ b/Makefile.gentoo
+@@ -23,7 +23,7 @@ DIST_BUILD_DIR = /home/user
+ ### Local variables
+ RUN_AS_USER = user
+ 
+-GENTOO_DISTFILES ?= http://distfiles.gentoo.org
++GENTOO_DISTFILES ?= https://distfiles.gentoo.org
+ 
+ DEBUG ?= 0
+ ifneq ($(DEBUG),0)
+diff --git a/prepare-chroot-base b/prepare-chroot-base
+index c724d33..e34c30d 100755
+--- a/prepare-chroot-base
++++ b/prepare-chroot-base
+@@ -23,7 +23,7 @@ GPG_OPTS="--no-default-keyring --keyring $GPG_KEYRING"
+ 
+ if ! [ -f "${INSTALLDIR}/etc/.prepared_base" ]; then
+     STAGE_FLAVOR="latest-stage3-amd64-systemd"
+-    GENTOO_DISTFILES="${GENTOO_DISTFILES:-http://distfiles.gentoo.org}"
++    GENTOO_DISTFILES="${GENTOO_DISTFILES:-https://distfiles.gentoo.org}"
+ 
+     STAGE_DIR="${CACHE_DIR}/stage"
+     PORTAGE_DIR="${CACHE_DIR}/portage"
+@@ -48,11 +48,15 @@ if ! [ -f "${INSTALLDIR}/etc/.prepared_base" ]; then
+ 
+         echo "  --> Verifying Gentoo $DISTRO stage3..."
+         pushd "$STAGE_DIR" || exit 1
+-        if ! gpg $GPG_OPTS --verify "$STAGE_FILE.DIGESTS"; then
++        rm -f "$STAGE_FILE.DIGESTS.verified"
++        if ! gpg $GPG_OPTS --output "$STAGE_FILE.DIGESTS.verified" --decrypt "$STAGE_FILE.DIGESTS"; then
++            rm -f "$STAGE_FILE.DIGESTS.verified"
+             echo "    --> Wrong signature for $STAGE_FILE"
+             exit 1
+         fi
+-        if ! awk '/SHA512 HASH/{getline;print}' "$STAGE_FILE.DIGESTS" | sed '/CONTENTS/d' | sha512sum -c; then
++        STAGE_SHA512_LINE="$(awk -v f="$STAGE_FILE" '/# SHA512 HASH/{in_sha=1; next} /^#/{in_sha=0} in_sha && $2 == f {print; exit}' "$STAGE_FILE.DIGESTS.verified")"
++        rm -f "$STAGE_FILE.DIGESTS.verified"
++        if [ -z "$STAGE_SHA512_LINE" ] || ! printf '%s\n' "$STAGE_SHA512_LINE" | sha512sum --strict -c -; then
+             echo "    --> Wrong checksum for $STAGE_FILE"
+             exit 1
+         fi
+@@ -70,7 +74,7 @@ if ! [ -f "${INSTALLDIR}/etc/.prepared_base" ]; then
+         # Download latest Portage
+         echo "  --> Downloading latest Portage..."
+         # we download the latest archive with a date
+-        PORTAGE_LATEST="$(curl -s -L http://distfiles.gentoo.org/snapshots/ | grep -o 'portage.*.tar.bz2">' | sed 's/">//g; $d' | tail -1)"
++        PORTAGE_LATEST="$(curl -s -L "${GENTOO_DISTFILES}/snapshots/" | grep -o 'portage.*.tar.bz2">' | sed 's/">//g; $d' | tail -1)"
+         if [ -z "$PORTAGE_LATEST" ]; then
+             echo "    --> Cannot determinate latest Portage date"
+             exit 1
+@@ -124,6 +128,10 @@ EOF
+     if [ -n "${GENTOO_MIRROR}" ]; then
+         GENTOO_MIRROR_KEY="$(echo "${GENTOO_MIRROR}"+ | cut -d '+' -f2)"
+         GENTOO_MIRROR="$(echo "${GENTOO_MIRROR}"+ | cut -d '+' -f1)"
++        if [ -z "${GENTOO_MIRROR_KEY}" ]; then
++            echo "Refusing GENTOO_MIRROR without +<GPG_KEY_FINGERPRINT> verification key."
++            exit 1
++        fi
+         if [ -n "${GENTOO_MIRROR_KEY}" ]; then
+             if [ -e "${TEMPLATE_CONTENT_DIR}/../keys/${GENTOO_MIRROR_KEY}.asc" ]; then
+                 gpg $GPG_OPTS --import "${TEMPLATE_CONTENT_DIR}/../keys/${GENTOO_MIRROR_KEY}.asc"
+
+**************************************************
+DIFF FOR: QubesOS/qubes-builder-rpm#161 HEAD: 5c45ce33b283b5ef3911347a61134eb0aaed1bbd
+diff --git a/template_rpm/3rd_party_software/google-linux_signing_key.pub b/template_rpm/3rd_party_software/google-linux_signing_key.pub
+index 0366239..839f8a2 100644
+--- a/template_rpm/3rd_party_software/google-linux_signing_key.pub
++++ b/template_rpm/3rd_party_software/google-linux_signing_key.pub
+@@ -1,35 +1,4 @@
+ -----BEGIN PGP PUBLIC KEY BLOCK-----
+-Version: GnuPG v1.4.2.2 (GNU/Linux)
+-
+-mQGiBEXwb0YRBADQva2NLpYXxgjNkbuP0LnPoEXruGmvi3XMIxjEUFuGNCP4Rj/a
+-kv2E5VixBP1vcQFDRJ+p1puh8NU0XERlhpyZrVMzzS/RdWdyXf7E5S8oqNXsoD1z
+-fvmI+i9b2EhHAA19Kgw7ifV8vMa4tkwslEmcTiwiw8lyUl28Wh4Et8SxzwCggDcA
+-feGqtn3PP5YAdD0km4S4XeMEAJjlrqPoPv2Gf//tfznY2UyS9PUqFCPLHgFLe80u
+-QhI2U5jt6jUKN4fHauvR6z3seSAsh1YyzyZCKxJFEKXCCqnrFSoh4WSJsbFNc4PN
+-b0V0SqiTCkWADZyLT5wll8sWuQ5ylTf3z1ENoHf+G3um3/wk/+xmEHvj9HCTBEXP
+-78X0A/0Tqlhc2RBnEf+AqxWvM8sk8LzJI/XGjwBvKfXe+l3rnSR2kEAvGzj5Sg0X
+-4XmfTg4Jl8BNjWyvm2Wmjfet41LPmYJKsux3g0b8yzQxeOA4pQKKAU3Z4+rgzGmf
+-HdwCG5MNT2A5XxD/eDd+L4fRx0HbFkIQoAi1J3YWQSiTk15fw7RMR29vZ2xlLCBJ
+-bmMuIExpbnV4IFBhY2thZ2UgU2lnbmluZyBLZXkgPGxpbnV4LXBhY2thZ2VzLWtl
+-eW1hc3RlckBnb29nbGUuY29tPohjBBMRAgAjAhsDBgsJCAcDAgQVAggDBBYCAwEC
+-HgECF4AFAkYVdn8CGQEACgkQoECDD3+sWZHKSgCfdq3HtNYJLv+XZleb6HN4zOcF
+-AJEAniSFbuv8V5FSHxeRimHx25671az+uQINBEXwb0sQCACuA8HT2nr+FM5y/kzI
+-A51ZcC46KFtIDgjQJ31Q3OrkYP8LbxOpKMRIzvOZrsjOlFmDVqitiVc7qj3lYp6U
+-rgNVaFv6Qu4bo2/ctjNHDDBdv6nufmusJUWq/9TwieepM/cwnXd+HMxu1XBKRVk9
+-XyAZ9SvfcW4EtxVgysI+XlptKFa5JCqFM3qJllVohMmr7lMwO8+sxTWTXqxsptJo
+-pZeKz+UBEEqPyw7CUIVYGC9ENEtIMFvAvPqnhj1GS96REMpry+5s9WKuLEaclWpd
+-K3krttbDlY1NaeQUCRvBYZ8iAG9YSLHUHMTuI2oea07Rh4dtIAqPwAX8xn36JAYG
+-2vgLAAMFB/wKqaycjWAZwIe98Yt0qHsdkpmIbarD9fGiA6kfkK/UxjL/k7tmS4Vm
+-CljrrDZkPSQ/19mpdRcGXtb0NI9+nyM5trweTvtPw+HPkDiJlTaiCcx+izg79Fj9
+-KcofuNb3lPdXZb9tzf5oDnmm/B+4vkeTuEZJ//IFty8cmvCpzvY+DAz1Vo9rA+Zn
+-cpWY1n6z6oSS9AsyT/IFlWWBZZ17SpMHu+h4Bxy62+AbPHKGSujEGQhWq8ZRoJAT
+-G0KSObnmZ7FwFWu1e9XFoUCt0bSjiJWTIyaObMrWu/LvJ3e9I87HseSJStfw6fki
+-5og9qFEkMrIrBCp3QGuQWBq/rTdMuwNFiEkEGBECAAkFAkXwb0sCGwwACgkQoECD
+-D3+sWZF/WACfeNAu1/1hwZtUo1bR+MWiCjpvHtwAnA1R3IHqFLQ2X3xJ40XPuAyY
+-/FJG
+-=Quqp
+------END PGP PUBLIC KEY BLOCK-----
+------BEGIN PGP PUBLIC KEY BLOCK-----
+ 
+ mQINBFcMjNMBEAC6Wr5QuLIFgz1V1EFPlg8ty2TsjQEl4VWftUAqWlMevJFWvYEx
+ BOsOZ6kNFfBfjAxgJNWTkxZrHzDl74R7KW/nUx6X57bpFjUyRaB8F3/NpWKSeIGS
+@@ -262,6 +231,75 @@ pU5M3j2F1RFKRr95+HZT/NXNeGbFvsdKmvP4ELtDAuYVMgYR8GqjI5yP/ccVMsi/
+ mhT+cUxO/F7+7nixw1Go637Jqr/NF5kjjrBD8EiGy8QrGm6uBR3NGad0BnMWKa2Y
+ oYKF1m3Fs/evBkcymR+hSwFzkXm6WSOb8hzJIayFa6kAc7uSKyR5iG00p/neibbq
+ M1aUAQDBwV7g9wPmcdRIjJS2MtK1JXHZCR1gVKb+EObct6RJOVw8s58ES5O9wGZm
+-bVtIZ+JHTbuH+tg0EoRNcCbz
+-=JIbr
++bVtIZ+JHTbuH+tg0EoRNcCbzuQINBGd9W+0BEADBFjNINSiiMRO6vCSu0G5SqJu/
++vjWJ/dhN7Lh791sas64UU/bWDQ0mqDms0D/oWjQNgapHRXAexuIynbStlSxXO0Qa
++XEdq50BCVoKXj9Nwx63WWBXaR/cwAaBbKLYGUSsMEzqMXZul7VfuOyxGPcgHnz67
++dYDyUOIdUisFiBUkTwoUNXE4Qc9kA9i2jwBrY1s6+vtMX9J5uMUw78mtBG3U6TDr
++7cgwlKe6nuNbt+EXpRsaKNPq5qC/9HEyRgq9i98Voo5b1gjC4adnYFZ70SKb6PrT
++kkpf6b0wi4BNJxYzUBWzYdw9UKPwB4RM9zM20PSWxMuzBfn4sPN2FC0SjdZGeu92
++dZ4NcCwNJuPhFq4fz6TD6da2mEE9H0qlJIhgaNuTHyI3YXgLk4FH/+GhylO74uMh
++cMa/A1nCq8Yr+4OscWxbyN6fv8Jsg2y1wQYdnIqsEH1vx99k5Xy/nF6rWqQfdy9c
++UeCD00bzJyFSQQPieiP45asekajwAXph7nRby9rACbvdZUIy+RsRJoFTS+5flChr
++MvofJoOEqJ58NzCNXNSq77yISZZE6aogqgp2hgQY2UFpLoslSUqvFSx6ti8ZViXf
++Z7e9zKTi4I+/cpQ+RuzkBFYBgW7ysKnUWLyopPFE2GLu7E6JTRVTTL0KAiCca6KT
++v8ZNe6itGuC7WmfKFQARAQABiQRyBBgBCgAmFiEE60wb/U8EL23dzOyRdyH2O9OL
++R5YFAmd9W+0CGwIFCQWjmoACQAkQdyH2O9OLR5bBdCAEGQEKAB0WIQQOIlkXQUZw
++9EQsJQ39UzwHwmRkjwUCZ31b7QAKCRD9UzwHwmRkj6YZD/4h1o52LhFwu7
+... [truncated 4888 bytes]
+**************************************************
+DIFF FOR: QubesOS/qubes-builderv2#272 HEAD: 5577325734ef9b618207d218a3224f7bf8f7345b
+diff --git a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+index 72bb7c476..1441f5284 100755
+--- a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
++++ b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+@@ -35,6 +35,22 @@ fi
+ 
+ dir="$(dirname "$buildinfo")"
+ 
++# File names come from the build executor, only accept plain files next to
++# the buildinfo file
++sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" |\
++while read -r _ _ name; do
++    case "$name" in
++        ""|.*|*/*)
++            echo "ERROR: invalid file name in buildinfo: '$name'" >&2
++            exit 1
++            ;;
++    esac
++    if [ -L "$dir/$name" ] || [ ! -f "$dir/$name" ]; then
++        echo "ERROR: '$name' is not a regular file in $dir" >&2
++        exit 1
++    fi
++done || exit 1
++
+ # Print everything until old Signed-Checksums-Sha256: header, skipping signature
+ # header if any
+ (
+
+**************************************************
+DIFF FOR: QubesOS/qubes-builderv2#273 HEAD: 988b6b6a5ebef0d3127759fd134e6ab34536e525
+diff --git a/qubesbuilder/plugins/installer/Makefile b/qubesbuilder/plugins/installer/Makefile
+index 07f640ff..a4fd0f49 100644
+--- a/qubesbuilder/plugins/installer/Makefile
++++ b/qubesbuilder/plugins/installer/Makefile
+@@ -148,8 +148,10 @@ iso-templates-cache: iso-prepare iso-parse-kickstart
+ 	#sed -i 's|gpgkey *= *file://\(.*\)|gpgkey=file://$(DNF_ROOT)\1|g' $(DNF_ROOT)/etc/yum.repos.d/qubes-templates.repo
+ 
+ 	$(DNF) $(DNF_OPTS) clean all
+-	rpmkeys --root=$(DNF_ROOT) --import $$(sed -n '/gpgkey *= *file:/{s,.*file://,,;p}' $(DNF_ROOT)/etc/yum.repos.d/*.repo)
++	rpmkeys --root=$(DNF_ROOT) --import $$(awk '/^\[/{r=$$0} r!="[fedora]" && r!="[fedora-updates]" && sub(/^[ \t]*gpgkey *= *file:\/\//,"")' $(DNF_ROOT)/etc/yum.repos.d/*.repo)
+ 	umask 022; $(DNF) $(DNF_OPTS_TEMPLATES) --downloaddir=$(INSTALLER_DIR)/yum/installer/rpm --downloaddir=$(BUILDER_DIR)/repository/templates download $(TEMPLATE_PACKAGES)
++	# dnf download does not check signatures, even with gpgcheck=1
++	rpmkeys --root=$(DNF_ROOT) --define '_pkgverify_level all' --define '_pkgverify_flags 0x0' --checksig -- $(BUILDER_DIR)/repository/templates/*.rpm
+ 
+ #
+ # CAGE -> MOCK
+
+**************************************************
+DIFF FOR: QubesOS/qubes-core-agent-linux#712 HEAD: ba4c3a6ed88c3fb2728e885ad72536b93f34971c
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 2954543c..d568ca09 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -116,7 +116,7 @@ package_qubes-vm-core() {
+     echo "
+ # This MUST be a ramfs, not a tmpfs!  The data here is incredibly sensitive
+ # (allows root access) and must not be leaked to disk.
+-tmpfs                   /etc/pacman.d/gnupg/private-keys-v1.d       ramfs   defaults,noexec,nosuid,nodev,mode=600    0 0" >> "$pkgdir/etc/fstab.qubes"
++tmpfs                   /etc/pacman.d/gnupg/private-keys-v1.d       ramfs   defaults,noexec,nosuid,nodev,mode=000    0 0" >> "$pkgdir/etc/fstab.qubes"
+ 
+     # Install systemd script allowing to automount /lib/modules
+     install -m 644 "archlinux/PKGBUILD.qubes-ensure-lib-modules.service" "${pkgdir}/usr/lib/systemd/system/qubes-ensure-lib-modules.service"
+@@ -131,6 +131,7 @@ tmpfs                   /etc/pacman.d/gnupg/private-keys-v1.d       ramfs   defa
+ 
+     # Install pacman hook to notify dom0 about successful upgrade
+     install -m 644 "archlinux/PKGBUILD.qubes-post-upgrade.hook" "${pkgdir}/usr/share/libalpm/hooks/qubes-post-upgrade.hook"
++    install -m 644 "archlinux/PKGBUILD.qubes-pacman-keyring-wipe.hook" "${pkgdir}/usr/share/libalpm/hooks/99-qubes-pacman-keyring-wipe.hook"
+ 
+     # Install pacman.d drop-ins (at least 1 drop-in must be installed or pacman will fail)
+     mkdir -p -m 0755 "${pkgdir}/etc/pacman.d"
+@@ -140,6 +141,9 @@ tmpfs                   /etc/pacman.d/gnupg/private-keys-v1.d       ramfs   defa
+     install -m 0755 "package-managers/upgrades-installed-check" "${pkgdir}/usr/lib/qubes/"
+     install -m 0755 "package-managers/upgrades-status-notify" "${pkgdir}/usr/lib/qubes/"
+ 
++    # Install pacman keyring remediation script
++    install -m 0755 "archlinux/PKGBUILD.qubes-fix-pacman-keyring" "${pkgdir}/usr/lib/qubes/fix-pacman-keyring"
++
+     # Patch for /etc/sudoers default secure_path
+     install -d -m 0750 "${pkgdir}/etc/sudoers.d"
+     install -m 0440 "archlinux/PKGBUILD.qubes-secure-path.sudo" "${pkgdir}/etc/sudoers.d/qubes_secure_path"
+diff --git a/archlinux/PKGBUILD.install b/archlinux/PKGBUILD.install
+index 4e5ef045..baed27be 100644
+--- a/archlinux/PKGBUILD.install
++++ b/archlinux/PKGBUILD.install
+@@ -112,6 +112,12 @@ update_qubesconfig() {
+     #/usr/lib/qubes/update-proxy-configs
+     # Archlinux pacman configuration is handled in update_finalize
+ 
++    # Remove any leaked pacman master secret key on disk and rotate keyring
++    if [ -x /usr/lib/qubes/fix-pacman-keyring ]; then
++        /usr/lib/qubes/fix-pacman-keyring || \
++            echo "WARNING: /usr/lib/qubes/fix-pacman-keyring failed; run it manually as root to finish remediation." >&2
++    fi
++
+     if ! [ -r /etc/dconf/profile/user ]; then
+         mkdir -p /etc/dconf/profile
+         echo "user-db:user" >> /etc/dconf/profile/user
+diff --git a/archlinux/PKGBUILD.qubes-fix-pacman-keyring b/archlinux/PKGBUILD.qubes-fix-pacman-keyring
+new file mode 100755
+index 00000000..dea8f9aa
+--- /dev/null
++++ b/archlinux/PKGBUILD.qubes-fix-pacman-keyring
+@@ -0,0 +1,719 @@
++#!/bin/bash
++# Remediate Arch Linux TemplateVM/StandaloneVM pacman master secret keys leaked
++# on disk beneath /etc/pacman.d/gnupg/private-keys-v1.d
++# (QubesOS/qubes-issues#11350, QubesOS/qubes-issues#6242).
++
++set -euo pipefail
++
++export LC_ALL=C
++
++DEFAULT_GNUPG_DIR="/etc/pacman.d/gnupg"
++KEYRING_IMPORT_DIR="/usr/share/pacman/keyrings"
++FSTAB_FILE="/etc/fstab"
++WIPE_STAMP="/run/qubes-pacman-keyring-w
+... [truncated 29198 bytes]
+**************************************************
+DIFF FOR: QubesOS/qubes-gentoo#41 HEAD: 6a364048b87bbfa6507e81a3e6fbaf01d225f85c
+diff --git a/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0 b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0
+index 9d1af6e..208ced7 100644
+--- a/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0
++++ b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0
+@@ -40,11 +40,11 @@ DEPEND="app-emulation/qubes-libvchan-xen
+             sys-apps/ethtool
+             sys-apps/net-tools
+             net-firewall/iptables
++            net-firewall/nftables
+             net-proxy/tinyproxy
+ 
+             network-manager? (
+                 net-misc/networkmanager
+-                net-firewall/nftables
+             )
+         )
+         nautilus? (
+@@ -73,6 +73,9 @@ src_compile() {
+     sed -i 's:/sbin/route:/bin/route:g' network/*
+     sed -i 's:/sbin/ethtool:/usr/sbin/ethtool:g' network/*
+     sed -i 's:/sbin/ip:/bin/ip:g' network/*
++    # Support both split-usr (/sbin/nft on Gentoo 17.1) and merged-usr (/usr/sbin/nft)
++    sed -i 's|^ExecStart=/usr/sbin/nft |ExecStart=/usr/bin/env PATH=/usr/sbin:/sbin:/usr/bin:/bin nft |' vm-systemd/qubes-antispoof.service
++    sed -i 's|\[ ! -x "/sbin/\$IPTABLES" \]|! command -v "\$IPTABLES" >/dev/null 2>\&1|' network/qubes-iptables
+ 
+     myopt="${myopt} DESTDIR="${D}" SYSTEMD=1 BACKEND_VMM=xen"
+     for dir in qubes-rpc misc; do
+@@ -95,8 +98,14 @@ src_install() {
+     fi
+ 
+     if use networking; then
+-        if use network-manager; then
+-            emake ${myopt} install-netvm
++        emake ${myopt} install-netvm
++        if ! use network-manager; then
++            rm -rf "${D}/etc/NetworkManager" \
++                "${D}/usr/lib/NetworkManager" \
++                "${D}/etc/xdg/autostart/00-qubes-show-hide-nm-applet.desktop" \
++                "${D}/usr/lib/qubes/qubes-fix-nm-conf.sh" \
++                "${D}/usr/lib/qubes/network-manager-prepare-conf-dir" \
++                "${D}/usr/lib/qubes/show-hide-nm-applet.sh"
+         fi
+         emake ${myopt} -C network install
+         emake ${myopt} install-networking
+@@ -107,9 +116,9 @@ src_install() {
+     doins "${FILESDIR}"/qubes-ensure-lib-modules.service
+ 
+     # Remove things unwanted in Gentoo
+-    ${myopt} rm -r "$DESTDIR/etc/yum"*
+-    ${myopt} rm -r "$DESTDIR/etc/dnf"*
+-    ${myopt} rm -r "$DESTDIR/etc/init.d"
++    rm -rf "${D}/etc/yum"*
++    rm -rf "${D}/etc/dnf"*
++    rm -rf "${D}/etc/init.d"
+ }
+ 
+ pkg_preinst() {
+@@ -169,12 +178,13 @@ pkg_postinst() {
+     configure_systemd 1
+ 
+     if use networking; then
+-        if use network-manager; then
+-            systemctl enable qubes-network.service
+-            systemctl enable qubes-firewall.service
+-            systemctl enable qubes-iptables.service
+-            systemctl enable qubes-updates-proxy.service
++        systemctl enable qubes-network.service
++        systemctl enable qubes-firewall.service
++        systemctl enable qubes-antispoof.service
++        systemctl enable qubes-iptables.service
++        systemctl enable qubes-updates-proxy.service
+ 
++        if use network-manager; then
+             # Create NetworkManager configuration if we do not have it
+             if ! [ -e /etc/NetworkManager/NetworkManager.conf ]; then
+                 echo '[main]' > /etc/NetworkManager/NetworkManager.conf
+@@ -214,12 +224,11 @@ pkg_prerm() {
+     cp -f /lib/systemd/system-preset/75-qubes-vm.preset /run/qubes-uninstall/
+ 
+     if use networking; then
+-        if use network-manager; then
+-            systemctl disable qubes
+... [truncated 2745 bytes]
+**************************************************
+DIFF FOR: QubesOS/rust-vmm#1 HEAD: 14af3454e61b36c5cc2005a609ba8d685ebde7d6
+diff --git a/vm-memory/src/guest_memory.rs b/vm-memory/src/guest_memory.rs
+index d75122b2..2721d062 100644
+--- a/vm-memory/src/guest_memory.rs
++++ b/vm-memory/src/guest_memory.rs
+@@ -111,6 +111,7 @@ impl From<volatile_memory::Error> for Error {
+             volatile_memory::Error::Overflow { .. } => Error::InvalidBackendAddress,
+             volatile_memory::Error::TooBig { .. } => Error::InvalidBackendAddress,
+             volatile_memory::Error::Misaligned { .. } => Error::InvalidBackendAddress,
++            volatile_memory::Error::UnsupportedLazyMapping => Error::InvalidBackendAddress,
+             volatile_memory::Error::IOError(e) => Error::IOError(e),
+             volatile_memory::Error::PartialBuffer {
+                 expected,
+diff --git a/vm-memory/src/mmap/mod.rs b/vm-memory/src/mmap/mod.rs
+index dfe06864..250b333f 100644
+--- a/vm-memory/src/mmap/mod.rs
++++ b/vm-memory/src/mmap/mod.rs
+@@ -163,15 +163,16 @@ impl<B: Bitmap> GuestMemoryRegion for GuestRegionMmap<B> {
+     }
+ 
+     fn get_host_address(&self, addr: MemoryRegionAddress) -> guest_memory::Result<*mut u8> {
++        let addr = self
++            .check_address(addr)
++            .ok_or(guest_memory::Error::InvalidBackendAddress)?;
++        let base = self.mapping.as_ptr();
++        if base.is_null() {
++            return Err(guest_memory::Error::HostAddressNotAvailable);
++        }
+         // Not sure why wrapping_offset is not unsafe.  Anyway this
+         // is safe because we've just range-checked addr using check_address.
+-        self.check_address(addr)
+-            .ok_or(guest_memory::Error::InvalidBackendAddress)
+-            .map(|addr| {
+-                self.mapping
+-                    .as_ptr()
+-                    .wrapping_offset(addr.raw_value() as isize)
+-            })
++        Ok(base.wrapping_offset(addr.raw_value() as isize))
+     }
+ 
+     fn file_offset(&self) -> Option<&FileOffset> {
+diff --git a/vm-memory/src/mmap/xen.rs b/vm-memory/src/mmap/xen.rs
+index 5cb6678e..c58cc848 100644
+--- a/vm-memory/src/mmap/xen.rs
++++ b/vm-memory/src/mmap/xen.rs
+@@ -389,7 +389,7 @@ impl<B: Bitmap> VolatileMemory for MmapRegion<B> {
+             // ever hand out volatile accessors.
+             unsafe {
+                 VolatileSlice::with_bitmap(
+-                    self.as_ptr().add(offset),
++                    self.as_ptr().wrapping_add(offset),
+                     count,
+                     self.bitmap.slice_at(offset),
+                     mmap_info,
+@@ -523,6 +523,9 @@ fn validate_file(file_offset: &Option<FileOffset>) -> Result<(i32, u64)> {
+ // Xen Foreign memory mapping interface.
+ trait MmapXenTrait: std::fmt::Debug {
+     fn mmap_slice(&self, addr: *const u8, prot: i32, len: usize) -> Result<MmapXenSlice>;
++    fn lazy_grant_range(&self, _addr: *const u8, _len: usize) -> Option<(u32, u64, u64)> {
++        None
++    }
+     fn addr(&self) -> *mut u8;
+     fn export_dma_buf(&self, _page_addrs: Vec<u64>) -> Result<DmaBuf> {
+         Err(Error::DmaBufNotSupported)
+@@ -993,6 +996,15 @@ impl MmapXenTrait for MmapXenGrant {
+         MmapXenSlice::new_with(self.clone(), addr as usize, prot, len)
+     }
+ 
++    fn lazy_grant_range(&self, addr: *const u8, len: usize) -> Option<(u32, u64, u64)> {
++        if self.unix_mmap.is_some() {
++            return None;
++        }
++        let start = (self.guest_base.0 & !XEN_GRANT_ADDR_OFF).checked_add(addr as usize as u64)?;
++        let end = start.checked_add(len as u64)?;
++        Some((self.domid, start, end))
++   
+... [truncated 21566 bytes]
+**************************************************
+DIFF FOR: Rudd-O/ansible-qubes#23 HEAD: 885091cfa311911c50495996700857290f4f0194
+diff --git a/bin/bombshell-client b/bin/bombshell-client
+index 1666209..d8fa888 100755
+--- a/bin/bombshell-client
++++ b/bin/bombshell-client
+@@ -20,6 +20,7 @@ from shlex import quote
+ 
+ 
+ MAX_MUX_READ = 128 * 1024
++MAX_CONF_ERRMSG = 64 * 1024
+ PACKLEN = 8
+ PACKFORMAT = "!HbIx"
+ 
+@@ -481,6 +482,9 @@ def main_remote():
+             acc += chunk
+             while len(acc) >= PACKLEN:
+                 n, active, ln = struct.unpack(PACKFORMAT, acc[:PACKLEN])
++                if active and ln > MAX_MUX_READ:
++                    logging.error("frame length %d exceeds MAX_MUX_READ (%d)", ln, MAX_MUX_READ)
++                    return 125
+                 need = PACKLEN + (0 if not active else ln)
+                 if len(acc) < need:
+                     break  # partial body: wait
+@@ -603,6 +607,11 @@ def main_master():
+                     code = struct.unpack("!H", bytes(conf[:2]))[0]
+                     if len(conf) >= 6:
+                         ln = struct.unpack("!I", bytes(conf[2:6]))[0]
++                        if ln > MAX_CONF_ERRMSG:
++                            logging.error("remote confirmation message too large: %d", ln)
++                            p.kill()
++                            p.wait()
++                            return 125
+                         if len(conf) >= 6 + ln:
+                             errmsg = bytes(conf[6 : 6 + ln])
+                             if code != 0:
+@@ -651,6 +660,13 @@ def main_master():
+                 acc += got
+             while len(acc) >= PACKLEN:
+                 n, active, ln = struct.unpack(PACKFORMAT, acc[:PACKLEN])
++                if active and ln > MAX_MUX_READ:
++                    logging.error("remote frame length %d exceeds MAX_MUX_READ (%d)", ln, MAX_MUX_READ)
++                    p.stdin.close()
++                    p.stdout.close()
++                    p.kill()
++                    p.wait()
++                    return 125
+                 need = PACKLEN + (0 if not active else ln)
+                 if len(acc) < need:
+                     break  # partial body: wait
+diff --git a/connection_plugins/qubes.py b/connection_plugins/qubes.py
+index 5dbbde6..7b21ef6 100644
+--- a/connection_plugins/qubes.py
++++ b/connection_plugins/qubes.py
+@@ -84,17 +84,26 @@ def encode_exception(exc, stream):
+         stream.write('{}'.format('{}'.format(getattr(exc, attr))).encode('ascii'))
+ 
+ 
++MAX_EXC_FIELD_LEN = 65536
++
++
+ def decode_exception(stream):
+     debug("decoding exception")
+-    name_len = stream.readline(16)
+-    name_len = int(name_len)
++    name_len = int(stream.readline(16))
++    if name_len < 0 or name_len > 1024:
++        raise errors.AnsibleError("exception name size from remote end is invalid: %r" % (name_len,))
+     name = stream.read(name_len)
++    if isinstance(name, bytes):
++        name = name.decode("utf-8", "replace")
+     keys = ["errno", "filename", "message", "strerror"]
+     vals = dict((a, None) for a in keys)
+     for k in keys:
+-        v_len = stream.readline(16)
+-        v_len = int(v_len)
++        v_len = int(stream.readline(16))
++        if v_len < 0 or v_len > MAX_EXC_FIELD_LEN:
++            raise errors.AnsibleError("exception field size from remote end is invalid: %r" % (v_len,))
+         v = stream.read(v_len)
++        if isinstance(v, bytes):
++            v = v.decode("utf-8", "replace")
+         if v == 'None':
+             vals[k] = None
+         else:
+@@ -408,7 +417,7 @@ def exec_command(self, cmd, in_data=None, sudoable=False):
+                   
+... [truncated 2297 bytes]
+**************************************************
+DIFF FOR: arkenoi/qubes-dispvm-fetch#2 HEAD: 76afb7860b98b67553ed4c795ea07cd170785c23
+diff --git a/qubes-dispvm-fetch b/qubes-dispvm-fetch
+index d144ff1..3dd7ec0 100755
+--- a/qubes-dispvm-fetch
++++ b/qubes-dispvm-fetch
+@@ -129,7 +129,7 @@ class LimitedReader:
+ 
+ 
+ # --------------------------------------------------------------- extraction
+-def receive(stream, staging, max_bytes, max_files, keep_git=False):
++def receive(stream, staging, max_bytes, max_files, keep_git=False, single_file=None):
+     """Parse the tar stream from the disposable into `staging`. Returns (files, bytes, skipped).
+     `max_files` limits every entry (files, directories, skipped links), not just files."""
+     files = total = entries = 0
+@@ -144,6 +144,8 @@ def receive(stream, staging, max_bytes, max_files, keep_git=False):
+             entries += 1
+             if entries > max_files:
+                 raise Reject(f"more than {max_files} entries")
++            if single_file is not None and (parts != [single_file] or not m.isreg()):
++                raise Reject(f"unexpected archive entry in --file mode: {safe(rel)}")
+             if not keep_git and any(p.lower() == ".git" for p in parts):
+                 # enforced here, not trusted to the disposable: an untrusted .git/config
+                 # can make later git commands in dom0 run arbitrary code
+@@ -395,7 +397,9 @@ def main():
+         # tar overhead: 512-byte header per member plus padding; allow generous slack
+         limit = a.max_bytes + 1024 * (a.max_files + 16) + 10 * 1024 * 1024
+         reader = LimitedReader(proc.stdout, limit)
+-        files, total, skipped = receive(reader, staging, a.max_bytes, a.max_files, a.keep_git)
++        files, total, skipped = receive(
++            reader, staging, a.max_bytes, a.max_files, a.keep_git,
++            single_file=(name if mode == "file" else None))
+         # after the end marker tar only pads (<= 10 KiB); anything more is refused
+         trailing = 0
+         while True:
+
+**************************************************
+DIFF FOR: freedomofpress/securedrop-workstation#2071 HEAD: 9f77268572f429ade6700db11b90accdf7d8682e
+diff --git a/files/securedrop-submission-key.py b/files/securedrop-submission-key.py
+index 6237325b..78a4c6f5 100644
+--- a/files/securedrop-submission-key.py
++++ b/files/securedrop-submission-key.py
+@@ -218,9 +218,11 @@ def copy_pub_key_to_usb(vm: qubesadmin.vm.QubesVM, overwrite: bool) -> None:
+             stdout, _ = vm.run_service_for_stdio("qubes.SelectDirectory")
+         except subprocess.CalledProcessError:
+             raise SubmissionKeyException("no folder selected")
+-        untrusted_directory = stdout.decode("ascii", errors="ignore")
+-        directory = shlex.quote(untrusted_directory.removesuffix("\n"))
+-        if directory.startswith(("/media/", "/run/media/")):
++        untrusted_directory = stdout.decode("utf-8", errors="ignore").removesuffix("\n")
++        # check the path before quoting it, quoting adds a leading "'" when the
++        # path contains spaces (e.g. "/media/user/USB DISK")
++        directory = shlex.quote(untrusted_directory)
++        if untrusted_directory.startswith(("/media/", "/run/media/")):
+             break
+         print(f"Selected folder is not on a USB drive: {directory}")
+         if input("Pick another folder? [Y/n] ").lower() == "n":
+@@ -248,7 +250,7 @@ def copy_pub_key_to_usb(vm: qubesadmin.vm.QubesVM, overwrite: bool) -> None:
+             stdout=subprocess.DEVNULL,
+             stderr=subprocess.DEVNULL,
+         )
+-        print("Failed to unmount drive")
++        print("USB drive unmounted")
+ 
+     except subprocess.CalledProcessError:
+         print(f"{BOLD}{RED}WARNING:{RESET} failed to unmount drive", file=sys.stderr)
+

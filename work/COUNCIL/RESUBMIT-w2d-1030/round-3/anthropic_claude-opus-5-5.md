@@ -1,0 +1,18 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `test_103` calls `os.chown(path, user_info.pw_uid, user_info.pw_gid)`, which does nothing for the test. Without the fix, `chown` fails on an immutable file whoever owns it: 30-A-5-integ.log shows "chown: changing ownership of '/home/user/test-inst-immutable': Operation not permitted" on a file that already belongs to the user. The restored owner comes from the client's own `sudo chown -R` in `_handle_dom0()` (ref-client `qubesadmin/backup/restore.py`), whoever owned the original. A maintainer would ask why the line is there, and the shape rule is to remove what isn't needed. | Delete the `os.chown(...)` line from `test_103`.
+- `test_103` repeats `test_102`'s check of the restored owner (`self.assertEqual(os.stat(restored).st_uid, user_info.pw_uid)`). `test_102` proves restore ownership, and 30-B-7-mutant.log shows it fails when restore's chown is off. `test_103`'s docstring says its subject is that the backup doesn't break. | Optional: drop the uid assertion in `test_103` and keep the flag check and the content check.
+- Commit body, sentence 3: in "qubesd runs "sudo chown -R <user>" on dom0 home first", the word "first" has no anchor. The reader has to guess "first before what" (T2, W8-style vagueness). | Rewrite: `qubesd runs "sudo chown -R <user>" on dom0 home before it reads it, also when the client only asks for the backup summary (admin.backup.Info).`
+- Two style-check WARNs: `old-tests` and `prefix`. Both are justified: `test_613` asserted the bug's own mechanism, and `backup:` has 130 subjects in this repository's log, among them marmarek's ec10371a. The commit message doesn't need to mention them. | Put one sentence on the `test_613` change in the PR body (for example "test_613 asserted that the chown runs; it now asserts that it doesn't."), not in the commit message.
+
+CHOICE: The reworked tree (R2, changed) is the choice, over keeping the PR's tree (K), a single test (R1) or tolerating the chown (R3):
+
+- **The round-2 blocker is gone.** `create_local_file()` (`qubes/tests/__init__.py:1700-1703`) calls `open()` before `addCleanup(os.unlink, ...)`. With `mode="x"`, an existing file in dom0 home makes the test stop before anything is truncated or registered for removal.
+- **The suite's own helper replaces a duplicate.** That matches the norms file's "a second place that computes what an existing function already does" ([#999](https://github.com/QubesOS/qubes-core-admin/pull/999)).
+- **The fix is the deletion the thread asked for.** Maintainers would take deleting the chown over tolerating its failure (R3). rustybird asked "Is it even necessary to clobber the ownership of the actual files at all?" (qubes-issues#8867), and the reporter wrote "Backup is not supposed to modify the data in any way". The client has given restored files to the user since 52dbedaa (2012).
+- **Two tests show two separate failures.** Each is red on the stock package (30-A: `test_102` FAIL, `test_103` ERROR) and green with the fix (30-B), and the mutant run shows `test_102` catches a restore that skips its chown. That is marmarek's "write such test first, to see the failure" ([#859](https://github.com/QubesOS/qubes-core-admin/pull/859)), and `test_102` is the test ben-grande asked for on the issue.
+- **One commit is right here.** The new tests fail on `main`, so the [#1006](https://github.com/QubesOS/qubes-core-admin/pull/1006) split (tests that pass on `main` first) doesn't apply. "Same commit" is the norm in section 3.
+- **The leftover `home-restore-*` directory after a failed restore** is a test-machine-only cost on a run that has already failed. Maintainers would accept it rather than add cleanup code for a path nobody has seen fail.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,59 @@
+{
+ "__typename": "PullRequest",
+ "number": 14,
+ "title": "Find the focused window on Xfce [bug:mid]",
+ "body": "`qubes-keepass-dom0.sh` does nothing on Xfce, the default Qubes desktop (#10). xfwm4 reports `_NET_ACTIVE_WINDOW` with two values, so `get_id` takes the last word and returns `0x0`:\n\n```\n$ xprop -root _NET_ACTIVE_WINDOW\n_NET_ACTIVE_WINDOW(WINDOW): window id # 0x58001a8, 0x0     # xfwm4 (Qubes OS 4.3)\n_NET_ACTIVE_WINDOW(WINDOW): window id # 0x80000c          # i3\n```\n\nThe script then reads no `_QUBES_VMNAME` and exits without calling `qvm-run`. This change takes the first window id after `# ` and drops anything after a comma, so both formats work.\n\nFixes #10\n\nTested end to end on Qubes OS 4.3.2 (real hardware, Xfce with xfwm4 4.18.0): a vault qube with KeePassXC 2.8.0 (Secret Service on, test database unlocked), rofi 2.0.0 and `qubes-keepass.py`/`.ini` from this repo, an app qube with the README's `custom.QubesKeepass` service, and the README's dom0 policy rule. With a window of the app qube focused I ran the dom0 script as the README's FAQ suggests, then pressed Return in the rofi prompt.\n\n| | Before | After |\n|---|---|---|\n| `get_id` result | `0x0` | `0x58001a8` (the focused window) |\n| rofi prompt from the vault | doesn't appear | appears, lists the entry |\n| password in the app qube's clipboard after Return | no (unchanged) | yes, cleared again after the configured 10 s |\n\nNot run: i3. It isn't installed in this dom0, so the i3 format was only checked with real i3 4.24 under Xvfb (the script prints the right id there before and after). Setup differences from the README: on the Fedora 44 template `gnome-keyring-daemon` runs as a systemd user unit, so I stopped and masked that unit in the vault instead of editing its autostart file, and I turned off KeePassXC's idle auto-lock for the test.\n\nAfter the change, the rofi prompt from the vault on the real dom0 screen:\n\n![after: rofi prompt from the vault](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/5b3e3b4d4a0ed5e29e2f5946c0091e6de47eb7a8/proofs/codewhitesec__qubes-keepass__xfce-window-id/out/patched-1-after-trigger.png)\n\nFull logs, test scripts, whole-screen captures and a screen recording: [proof README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5b3e3b4d4a0ed5e29e2f5946c0091e6de47eb7a8/proofs/codewhitesec__qubes-keepass__xfce-window-id/README.md)\n\n<details><summary>Before: upstream script (bash -x), then the app qube clipboard</summary>\n\n````text\n### stock qubes-keepass-dom0.sh\napp qube clipboard before: clipboard-before-test\nfocused: _NET_ACTIVE_WINDOW(WINDOW): window id # 0x58001a8, 0x0\nfocused window: _QUBES_VMNAME(STRING) = \"e2e-k1a-kpapp\" _QUBES_LABEL(CARDINAL) = 4 \n--- bash -x qubes-keepass-dom0.sh (stock)\nno rofi window appeared within 15 s\napp qube clipboard: clipboard-before-test\nqubes-keepass-dom0.sh exit status: 0\n--- trace\n+ VAULT=e2e-k1a-kpvault\n+ VERSION='qubes-keepass v1.2.2'\n+ main\n+ set -e\n+ set -x\n+ qvm-check --running -q e2e-k1a-kpvault\n+ '[' 0 -ne 0 ']'\n++ get_id\n+++ xprop -root _NET_ACTIVE_WINDOW\n++ local 'ID=_NET_ACTIVE_WINDOW(WINDOW): window id # 0x58001a8, 0x0'\n++ echo 0x0\n+ local ID=0x0\n++ get_xprop 0x0 '_QUBES_VMNAME(STRING)' str\n++ local ID=0x0\n++ local 'PROP=_QUBES_VMNAME(STRING)'\n++ local TYPE=str\n+++ xprop -id 0x0\n+++ grep '_QUBES_VMNAME(STRING)'\nxprop: error: Invalid window id format: 0x0.\n++ local VALUE=\n++ '[' str == str ']'\n++ VALUE=\n++ echo\n+ local VM=\n++ get_xprop 0x0 '_QUBES_LABEL(CARDINAL)' int\n++ local ID=0x0\n++ local 'PROP=_QUBES_LABEL(CARDINAL)'\n++ local TYPE=int\n+++ xprop -id 0x0\n+++ grep '_QUBES_LABEL(CARDINAL)'\nxprop: error: Invalid window id format: 0x0.\n++ local VALUE=\n++ '[' int == str ']'\n++ '[' int == int ']'\n++ echo\n+ local LABEL=\n+ '[' -n '' ']'\napp qube clipboard 12 s later (ini timeout = 10): clipboard-before-test\n````\n\n</details>\n<details><summary>After: this branch (bash -x), rofi, Return, clipboard, cleared after the timeout</summary>\n\nExit status 124 is the test harness timing out after 120 s: `qvm-run` keeps waiting for `qubes-keepass.py` in the vault after the copy. Upstream behaves the same once it gets that far; from a keyboard shortcut this runs in the background.\n\n````text\n### patched qubes-keepass-dom0.sh\napp qube clipboard before: clipboard-before-test\nfocused: _NET_ACTIVE_WINDOW(WINDOW): window id # 0x58001a8, 0x0\nfocused window: _QUBES_VMNAME(STRING) = \"e2e-k1a-kpapp\" _QUBES_LABEL(CARDINAL) = 4 \n--- bash -x qubes-keepass-dom0.sh (patched)\nrofi window from the vault appeared: 79692235 WM_CLASS(STRING) = \"e2e-k1a-kpvault:rofi\", \"e2e-k1a-kpvault:Rofi\" _QUBES_VMNAME(STRING) = \"e2e-k1a-kpvault\" \napp qube clipboard after Return: e2e-secret-pw-4711\nqubes-keepass-dom0.sh exit status: 124\n--- trace\n+ VAULT=e2e-k1a-kpvault\n+ VERSION='qubes-keepass v1.2.2'\n+ main\n+ set -e\n+ set -x\n+ qvm-check --running -q e2e-k1a-kpvault\n+ '[' 0 -ne 0 ']'\n++ get_id\n+++ xprop -root _NET_ACTIVE_WINDOW\n++ local 'ID=_NET_ACTIVE_WINDOW(WINDOW): window id # 0x58001a8, 0x0'\n++ ID='0x58001a8, 0x0'\n++ echo 0x58001a8\n+ local ID=0x58001a8\n++ get_xprop 0x58001a8 '_QUBES_VMNAME(STRING)' str\n++ local ID=0x58001a8\n++ local 'PROP=_QUBES_VMNAME(STRING)'\n++ local TYPE=str\n+++ xprop -id 0x58001a8\n+++ grep '_QUBES_VMNAME(STRING)'\n++ local 'VALUE=_QUBES_VMNAME(STRING) = \"e2e-k1a-kpapp\"'\n++ '[' str == str ']'\n++ VALUE='e2e-k1a-kpapp\"'\n++ echo e2e-k1a-kpapp\n+ local VM=e2e-k1a-kpapp\n++ get_xprop 0x58001a8 '_QUBES_LABEL(CARDINAL)' int\n++ local ID=0x58001a8\n++ local 'PROP=_QUBES_LABEL(CARDINAL)'\n++ local TYPE=int\n+++ xprop -id 0x58001a8\n+++ grep '_QUBES_LABEL(CARDINAL)'\n++ local 'VALUE=_QUBES_LABEL(CARDINAL) = 4'\n++ '[' int == str ']'\n++ '[' int == int ']'\n++ echo 4\n+ local LABEL=4\n+ '[' -n e2e-k1a-kpapp ']'\n+ '[' -n 4 ']'\n+ qvm-run --no-shell e2e-k1a-kpvault /home/user/.local/bin/qubes-keepass.py e2e-k1a-kpapp --trust-level 4\nRunning '/home/user/.local/bin/qubes-keepass.py' on e2e-k1a-kpvault\napp qube clipboard 12 s later (ini timeout = 10): \nvideo frames: 306\nrc=0\n````\n\n</details>\n<details><summary>xfwm4 and i3 under Xvfb in a Fedora 41 container (qvm-run stubbed)</summary>\n\n````text\n==> pre-fix-xfwm4.log <==\nwm=xfwm4 xfwm4-4.18.0-5.fc41.x86_64 i3-4.24-3.fc41.x86_64 \nroot: _NET_ACTIVE_WINDOW(WINDOW): window id # 0x60000c, 0x0\nfocused window: 0x60000c _QUBES_VMNAME = \"work\" _QUBES_LABEL = 3 \nscript rc=0\ntrace: + local ID=0x0\ncalls: qvm-check|--running|-q|vault| \nRESULT wm=xfwm4: FAIL (focused qube not detected, nothing happens)\n\n==> post-fix-xfwm4.log <==\nwm=xfwm4 xfwm4-4.18.0-5.fc41.x86_64 i3-4.24-3.fc41.x86_64 \nroot: _NET_ACTIVE_WINDOW(WINDOW): window id # 0x60000c, 0x0\nfocused window: 0x60000c _QUBES_VMNAME = \"work\" _QUBES_LABEL = 3 \nscript rc=0\ntrace: + local ID=0x60000c\ntrace: + qvm-run --no-shell vault /home/user/.local/bin/qubes-keepass.py work --trust-level 3\nRESULT wm=xfwm4: PASS (qubes-keepass started for qube 'work', trust level 3)\n\n==> pre-fix-i3.log <==\nwm=i3 xfwm4-4.18.0-5.fc41.x86_64 i3-4.24-3.fc41.x86_64 \nroot: _NET_ACTIVE_WINDOW(WINDOW): window id # 0x80000c\nfocused window: 0x80000c _QUBES_VMNAME = \"work\" _QUBES_LABEL = 3 \nscript rc=0\ntrace: + local ID=0x80000c\ntrace: + qvm-run --no-shell vault /home/user/.local/bin/qubes-keepass.py work --trust-level 3\nRESULT wm=i3: PASS (qubes-keepass started for qube 'work', trust level 3)\n\n==> post-fix-i3.log <==\nwm=i3 xfwm4-4.18.0-5.fc41.x86_64 i3-4.24-3.fc41.x86_64 \nroot: _NET_ACTIVE_WINDOW(WINDOW): window id # 0x80000c\nfocused window: 0x80000c _QUBES_VMNAME = \"work\" _QUBES_LABEL = 3 \nscript rc=0\ntrace: + local ID=0x80000c\ntrace: + qvm-run --no-shell vault /home/user/.local/bin/qubes-keepass.py work --trust-level 3\nRESULT wm=i3: PASS (qubes-keepass started for qube 'work', trust level 3)\n\n==> shellcheck.log <==\nno new shellcheck warnings (6 pre-existing)\n````\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T13:38:02Z",
+ "updatedAt": "2026-12-12T13:38:02Z",
+ "url": "https://github.com/codewhitesec/qubes-keepass/pull/14",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "xfce-focused-window",
+ "headRefOid": "d87d050357629761b77222aaae93372883ad894d",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "d87d050357629761b77222aaae93372883ad894d",
+     "messageHeadline": "Find the focused window on Xfce",
+     "message": "Find the focused window on Xfce\n\nxfwm4 reports _NET_ACTIVE_WINDOW with two values\n(\"window id # 0x1400003, 0x0\"), so get_id returned \"0x0\" and the\nscript did nothing on the default Qubes desktop. Take the first\nwindow id instead of the last word; i3 output is handled as before.\n\nFixes #10",
+     "authoredDate": "2026-12-12T08:05:06Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes-keepass-dom0.sh",
+    "additions": 3,
+    "deletions": 1
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/codewhitesec/qubes-keepass/issues/10"
+   }
+  ]
+ }
+}

@@ -1,0 +1,102 @@
+From 298fe069cfd31e9a5b2752c3c921b48e70060a8c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:43:25 +0000
+Subject: [PATCH 1/2] system/dma-helpers: keep whole blocks when only part of
+ the list maps
+
+If dma_blk_cb() maps only part of the scatter/gather list, for example
+because the bounce buffer is busy, the mapped size need not be a
+multiple of dbs->align.  Commit 58f423fbd5 drops the unaligned tail in
+that case, but commit 99868af3d0 turned the length around: since then
+QEMU_ALIGN_DOWN(size, align) bytes are dropped and only the unaligned
+remainder is kept.
+
+The dropped mappings are also never unmapped, and the scatter/gather
+cursor has already moved past them.  When they hold the bounce buffer,
+it stays in use for good: the next pass maps nothing, the request waits
+for a map client that never runs, and the guest's DMA never completes.
+On PIIX IDE a guest gets there with a PRD table that starts with a short
+RAM entry and goes on at an address without RAM.  Stopping the bus
+master then fails the assertion in ide_cancel_dma_sync(), and a system
+reset hangs in bdrv_aio_cancel() (fixed separately).
+
+Give the tail back: unmap what is dropped, shorten the mapping that is
+kept in part, and move the cursor back so that the next pass maps those
+bytes again.  When less than one block could be mapped, send it as it
+is, as the code does today, so that every pass makes progress.
+
+Fixes: 99868af3d0a7 ("dma-helpers: explicitly pass alignment into DMA helpers")
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ system/dma-helpers.c | 48 +++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 45 insertions(+), 3 deletions(-)
+
+diff --git a/system/dma-helpers.c b/system/dma-helpers.c
+index 0d592f6468..fe0ec59c5b 100644
+--- a/system/dma-helpers.c
++++ b/system/dma-helpers.c
+@@ -97,6 +97,44 @@ static void dma_blk_unmap(DMAAIOCB *dbs)
+     qemu_iovec_reset(&dbs->iov);
+ }
+ 
++/*
++ * Give back the last @len bytes that dma_blk_cb() mapped into dbs->iov:
++ * unmap the mappings that are dropped completely, shorten the one that is
++ * kept in part (dma_blk_unmap() releases it later), and move the
++ * scatter/gather cursor back so that the next pass maps these bytes again.
++ */
++static void dma_blk_unmap_tail(DMAAIOCB *dbs, size_t len)
++{
++    size_t rewind = len;
++
++    while (len) {
++        struct iovec *iov = &dbs->iov.iov[dbs->iov.niov - 1];
++
++        if (iov->iov_len > len) {
++            iov->iov_len -= len;
++            dbs->iov.size -= len;
++            break;
++        }
++        dma_memory_unmap(dbs->sg->as, iov->iov_base, iov->iov_len,
++                         dbs->dir, 0);
++        len -= iov->iov_len;
++        dbs->iov.size -= iov->iov_len;
++        dbs->iov.niov--;
++    }
++
++    while (rewind) {
++        dma_addr_t n;
++
++        if (dbs->sg_cur_byte == 0) {
++            dbs->sg_cur_index--;
++            dbs->sg_cur_byte = dbs->sg->sg[dbs->sg_cur_index].len;
++        }
++        n = MIN(rewind, dbs->sg_cur_byte);
++        dbs->sg_cur_byte -= n;
++        rewind -= n;
++    }
++}
++
+ static void dma_complete(DMAAIOCB *dbs, int ret)
+ {
+     trace_dma_complete(dbs, ret, dbs->common.cb);
+@@ -173,9 +211,13 @@ static void dma_blk_cb(void *opaque, int ret)
+         return;
+     }
+ 
+-    if (!QEMU_IS_ALIGNED(dbs->iov.size, dbs->align)) {
+-        qemu_iovec_discard_back(&dbs->iov,
+-                                QEMU_ALIGN_DOWN(dbs->iov.size, dbs->align));
++    /*
++     * Send whole blocks only, unless less than one block could be mapped.
++     * The rest is mapped again on the next pass.
++     */
++    if (dbs->iov.size > dbs->align &&
++        !QEMU_IS_ALIGNED(dbs->iov.size, dbs->align)) {
++        dma_blk_unmap_tail(dbs, dbs->iov.size % dbs->align);
+     }
+ 
+     dbs->acb = dbs->io_func(dbs->offset, &dbs->iov,
+-- 
+2.43.0
+

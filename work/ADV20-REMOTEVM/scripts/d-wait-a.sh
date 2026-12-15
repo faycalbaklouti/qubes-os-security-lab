@@ -1,0 +1,1 @@
+tail -n 3 /root/adv20/setup-a.log | cut -c1-160; qvm-ls --running --raw-data --fields NAME,STATE | tr '\n' ' '; echo; pgrep -af 'qvm-run|qvm-start' | cut -c1-120 | head -5

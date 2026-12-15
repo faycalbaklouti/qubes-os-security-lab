@@ -1,0 +1,54 @@
+{
+  "lane": "GX-blk",
+  "date": "2026-12-12",
+  "host": "perf2bm, bare-metal Qubes OS 4.3.2, Xen 4.19.6-7, boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da, KSM off",
+  "kernels": {
+    "stock": "7.4.0-rc6-gxnkstock = torvalds/linux c7e6e95444f8 (master on 12 Dec, includes XSA-544 d03e35d8317a + 9a4a429a9682)",
+    "patched": "7.4.0-rc6-gxnkpatched = d6c58c1e3486 (stock + 7 GX patches)",
+    "note": "non-KASAN rebuilds by GX-misc; the KASAN builds 7.4.0-rc6-gx{stock,patched} do not boot as Xen guests"
+  },
+  "patches": [
+    {
+      "series": "xen-blkfront", "patch": "1/2",
+      "subject": "xen-blkfront: do not set up the rings of a closed device again",
+      "verdict": "READY",
+      "tier": "live bare metal; backend simulated with xenstore-write in the backend qube",
+      "before": "kernel BUG at drivers/block/xen-blkfront.c:1903! (negotiate_mq), Kernel panic, domain crashed",
+      "after": "no BUG/WARN, frontend alive, state stays Closed (6)",
+      "regression": "PASS on stock and patched",
+      "text_changes": ["Fixes: c31ecf6c126d", "renumbered 1/2", "no-S-o-b + AI note and testing note with verbatim trace below ---"],
+      "caveats": ["first qvm-block detach after the 5->4 writes times out because the test leaves the backend's own state node at 4; with the backend writing 6 again detach/re-attach work", "resume path not exercised"],
+      "proof": "proof/xen-blkfront-1/README.md",
+      "kit": "kits/xen-blkfront/0001-xen-blkfront-do-not-set-up-the-rings-of-a-closed-dev.patch"
+    },
+    {
+      "series": "xen-blkfront", "patch": "2/2",
+      "subject": "xen-blkfront: do not connect a device again after an error",
+      "verdict": "READY",
+      "tier": "live bare metal; backend simulated with a test module (rsp_prod += 1000 + notify) and xenstore-write in the backend qube",
+      "before": "illegal number of responses 1000 / disabled for further use, then kernel BUG at drivers/block/xen-blkfront.c:1083! (xlvbd_alloc_gendisk), Kernel panic",
+      "after": "same two disable lines only, frontend alive, detach and new attach work",
+      "regression": "PASS on stock and patched (incl. capacity change via Connected while connected)",
+      "text_changes": ["renumbered 2/2", "no-S-o-b + AI note and testing note with verbatim trace below ---"],
+      "caveats": ["untrusted backend (bounce buffers), so the indirect_pages BUG_ON named in the commit message was not reached; the gd BUG_ON was"],
+      "proof": "proof/xen-blkfront-2/README.md",
+      "kit": "kits/xen-blkfront/0002-xen-blkfront-do-not-connect-a-device-again-after-an-.patch"
+    },
+    {
+      "series": "xen-blkback", "patch": "1/1",
+      "subject": "xen-blkback: mark a ring active only after it was set up",
+      "verdict": "READY",
+      "tier": "live bare metal; blkback in a throwaway storage qube; frontend nodes written by hand",
+      "before": "WARNING: drivers/block/xen-blkback/xenbus.c:338 at xen_blkif_disconnect (missing event-channel, and unmappable ring-ref)",
+      "after": "xenbus_dev_fatal error only, no WARNING; detach releases the backend device; normal attach OK; kmemleak 0",
+      "regression": "PASS on stock and patched",
+      "text_changes": ["standalone [RFC PATCH]", "Arianna Avanzini removed from Cc", "no-S-o-b + AI note and testing note with verbatim trace below ---"],
+      "plan_deviation": "module_blacklist=xen_blkfront replaced by drivers_autoprobe=0 in the frontend qube (a qube needs blkfront for its own root disk)",
+      "caveats": ["single ring only; later-ring failure of a multi-queue frontend not exercised"],
+      "proof": "proof/xen-blkback-1/README.md",
+      "kit": "kits/xen-blkback/0001-xen-blkback-mark-a-ring-active-only-after-it-was-set.patch"
+    }
+  ],
+  "xsa544": "no overlap; both XSA-544 Linux patches are already in c7e6e95444f8 (current master), our 3 patches git-am cleanly there; test kernels include them (proof/XSA544-CHECK.md)",
+  "cleanup": "e2e-gx-blkb and e2e-gx-blkf removed; GX kernels in /var/lib/qubes/vm-kernels belong to GX-build/GX-misc and were left"
+}

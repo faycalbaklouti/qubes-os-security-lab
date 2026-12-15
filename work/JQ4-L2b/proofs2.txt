@@ -1,0 +1,466 @@
+[README.md] # qubes-desktop-linux-manager#365: dom0 copy button after a qube image copy, live on bare-metal Qubes OS 4.3.2
+[README.md] 
+[README.md] PR: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/365, head `ce1a405d0f54`, tested as a backport onto `v4.3.26` (`5e1cbdc4`), because a dom0 package built from `main` doesn't install on 4.3.
+[README.md] 
+[README.md] After a qube copies an image to the global clipboard, pressing Global Config's **Copy system information to global clipboard** button (This Device page, `copy_to_global_clipboard()` in `gtk_utils.py`) in dom0 replaces the text but leaves the old image and its metadata. With the official 4.3.26-1 RPM, the next paste into another qube delivered the old 400x300 image from `e2e-l2-ca` instead of the system information text. With the PR, the image is truncated, the metadata says `dom0`, and the paste delivered the text.
+[README.md] 
+[README.md] | step | official `4.3.26-1` RPM | `v4.3.26` + PR RPM |
+[README.md] |---|---|---|
+[README.md] | 1. image copied in `e2e-l2-ca` (Ctrl+Shift+C) | `.image` 480000 B, metadata `vmname: e2e-l2-ca` | same |
+[README.md] | 2. Global Config copy in dom0 | `.bin` 323 B, `.image` still 480000 B, metadata still `e2e-l2-ca` with the old timestamp | `.bin` 323 B, `.image` 0 B, metadata `vmname: dom0`, new timestamp |
+[README.md] | 3. paste into `e2e-l2-cb` (Ctrl+Shift+V) | `IMAGE 400x300`, notification "copied 480000 bytes" (`365-stock-paste-result.png`) | the text, notification "copied 323 bytes" (`365-bpdlm365-paste-result.png`) |
+[README.md] 
+[README.md] This needs image clipboard support, which is in `qubes-gui-daemon` and `qubes-gui-agent` `main` (protocol 1.9) and not in the 4.3.20 packages. Released 4.3 systems with the stock GUI daemon only pass text, so there the stale `.image` is not used. The text copy itself works with both builds.
+[README.md] 
+[README.md] ## How the test was run
+[README.md] 
+[README.md] - dom0 `qubes-gui-daemon` `4.4.0-1.gdmain` (built from `main` `4d8c2519`) and qubes `e2e-l2-ca`, `e2e-l2-cb` (fedora-44-xfce clone) with `qubes-gui-agent` `4.4.2` from `main` `2ff799ab`. The stock 4.3.20 GUI daemon set was reinstalled at the end (`rpm -V` clean).
+[README.md] - `l2e_clip.py` (GTK3) owns `e2e-l2-ca`'s clipboard with a generated 400x300 image, and in `e2e-l2-cb` shows what its clipboard holds. Keys went in with `xdotool key` to the focused qube window. The dom0 button was pressed with Tab/space until `qubes-clipboard.bin.source` changed.
+[README.md] - `qubes-desktop-linux-manager` RPMs from the repository's spec (Fedora 41 container). Restored to the official RPM at the end (header SHA-256 match, `rpm -V` clean).
+[README.md] 
+[README.md] ## Environment
+[README.md] 
+[README.md] Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`. KSM is off in this dom0.
+[README.md] 
+[README.md] ## Files
+[README.md] 
+[README.md] `t365.log`, full-screen screenshots `365-<build>-{tool,after-dom0-copy,paste-result}.png` for both builds, `tclip.sh` (`t365.sh` calls it), `l2e_clip.py`, `trace-*.txt`, `traces.md`.
+[README.md] 
+[README.md] ## Not covered
+[README.md] 
+[README.md] The size limit (a >256,000-byte copy) was not re-run here; the PR body shows its error dialog from an earlier live run.
+[trace-1-before.txt] # e2e-l2-ca: python3 l2e_clip.py src 400 300; xdotool key ctrl+shift+c
+[trace-1-before.txt] # dom0: press the copy button (Tab/space until qubes-clipboard.bin.source changes)
+[trace-1-before.txt] # e2e-l2-cb: python3 l2e_clip.py dst; xdotool key ctrl+shift+v
+[trace-1-before.txt] 
+[trace-1-before.txt] ######## stock
+[trace-1-before.txt] OK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+[trace-1-before.txt]    1) image copied from e2e-l2-ca (Ctrl+Shift+C):
+[trace-1-before.txt]      .source=e2e-l2-ca .bin=0B .image=480000B metadata: { "vmname":"e2e-l2-ca", "xevent_timestamp":181027201, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":480000, "buffer_size":33554432, "data_type":1, "imag
+[trace-1-before.txt]    tool window: Qubes OS Global Config
+[trace-1-before.txt] /root/e2e/L2/shots/365/365-stock-tool.png (1024, 768) colours 6659 black% 1.0
+[trace-1-before.txt]    the copy button was pressed (focus step 1)
+[trace-1-before.txt] /root/e2e/L2/shots/365/365-stock-after-dom0-copy.png (1024, 768) colours 7220 black% 0.8
+[trace-1-before.txt]    after the dom0 copy:
+[trace-1-before.txt]      .source=dom0 .bin=323B .image=480000B metadata: { "vmname":"e2e-l2-ca", "xevent_timestamp":181027201, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":480000, "buffer_size":33554432, "data_type":1, "imag
+[trace-1-before.txt]      text in .bin: Brand: GIGABYTE|Model: MX33-BS1-V1||CPU: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz|Chipset: Intel Corporation Device [8086:
+[trace-1-before.txt]    3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:
+[trace-1-before.txt]      DST clipboard now: TEXT None targets=
+[trace-1-before.txt]      DST clipboard now: IMAGE 400x300 targets=image/png
+[trace-1-before.txt] /root/e2e/L2/shots/365/365-stock-paste-result.png (1024, 768) colours 65307 black% 0.0
+[trace-2-after.txt] ######## bpdlm365
+[trace-2-after.txt] OK   qubes-desktop-linux-manager-4.3.26-1.bpdlm365.fc41.noarch
+[trace-2-after.txt]    1) image copied from e2e-l2-ca (Ctrl+Shift+C):
+[trace-2-after.txt]      .source=e2e-l2-ca .bin=0B .image=480000B metadata: { "vmname":"e2e-l2-ca", "xevent_timestamp":181078496, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":480000, "buffer_size":33554432, "data_type":1, "imag
+[trace-2-after.txt]    tool window: Qubes OS Global Config
+[trace-2-after.txt] /root/e2e/L2/shots/365/365-bpdlm365-tool.png (1024, 768) colours 6659 black% 1.0
+[trace-2-after.txt]    the copy button was pressed (focus step 1)
+[trace-2-after.txt] /root/e2e/L2/shots/365/365-bpdlm365-after-dom0-copy.png (1024, 768) colours 7220 black% 0.8
+[trace-2-after.txt]    after the dom0 copy:
+[trace-2-after.txt]      .source=dom0 .bin=323B .image=0B metadata: { "vmname":"dom0", "xevent_timestamp":181098144, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":323, "buffer_size":256000, "data_type":0, "image_width":0
+[trace-2-after.txt]      text in .bin: Brand: GIGABYTE|Model: MX33-BS1-V1||CPU: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz|Chipset: Intel Corporation Device [8086:
+[trace-2-after.txt]    3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:
+[trace-2-after.txt]      DST clipboard now: IMAGE 400x300 targets=image/png
+[trace-2-after.txt]      DST clipboard now: TEXT 'Brand: GIGABYTE\nModel: MX33-BS1-V1\n\nCPU: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz\n' targets=STRING,UTF8_STRING
+[trace-2-after.txt] /root/e2e/L2/shots/365/365-bpdlm365-paste-result.png (1024, 768) colours 46914 black% 0.0
+[trace-2-after.txt] 
+[trace-2-after.txt] ######## restore
+[trace-2-after.txt] OK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+[trace-2-after.txt]    rpm -V clean
+[trace-2-after.txt] -- restore stock packages
+[trace-2-after.txt]    OK   qubes-audio-daemon-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-audio-dom0-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-gui-daemon-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-gui-daemon-selinux-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-gui-dom0-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    rpm -V qubes-gui-daemon: clean
+[trace-2-after.txt]    rpm -V qubes-audio-daemon: clean
+[trace-2-after.txt]    rpm -V qubes-gui-dom0: clean
+[trace-2-after.txt] shut down after the test: e2e-l2-ca e2e-l2-cb
+[README.md] # qubes-desktop-linux-manager#366: device names in the qui-devices menu, live on bare-metal Qubes OS 4.3.2
+[README.md] 
+[README.md] PR: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366, head `cc17bfb885d1`, tested as a backport onto `v4.3.26` (`ef2a822e`), because a dom0 package built from `main` doesn't install on 4.3.
+[README.md] 
+[README.md] A qube that provides USB devices sets their names. The devices tray menu (`qui-devices`) renders those names as Pango markup, so a name can change how the dom0 menu looks: with the official 4.3.26 RPM, a USB device from the test qube shows the words "FAKE DOM0" in large red bold letters, in the menu row and in the submenu header. With the PR the same name is shown as literal text.
+[README.md] 
+[README.md] | USB device `e2e-l2-usb:1-9`, name `<span foreground="red" size="xx-large"><b>FAKE DOM0</b></span> &amp; "USB" SER123` | official `4.3.26-1` RPM | `4.3.26` + PR RPM |
+[README.md] |---|---|---|
+[README.md] | menu row | large red bold "FAKE DOM0" (`366-stock-menu.png`) | the tags as text (`366-bpdlm366-submenu.png`, row cut by the open submenu) |
+[README.md] | submenu header | large red bold "FAKE DOM0" (`366-stock-submenu.png`) | `<span foreground="red" size="xx-large"><b>FAKE DOM0</b></span> &amp; "USB" SER123` as text |
+[README.md] | other rows (block devices, microphone), submenu with qubes to attach to | normal | normal |
+[README.md] 
+[README.md] ## How the test was run
+[README.md] 
+[README.md] - `e2e-l2-usb` is a throwaway qube. Root in it wrote the device entry into its own QubesDB (`/qubes-usb-devices/1-9/desc`, `usb-ver`, `interfaces`), which is where the USB proxy in a USB qube publishes its devices. dom0's `qvm-device usb list` shows the name unchanged (first lines of `t366.log`). The device was not attached anywhere.
+[README.md] - For each build the user's `qubes-widget@qui-devices.service` was restarted, the tray icon clicked with `xdotool`, the USB row hovered to open its submenu, and the full dom0 screen captured.
+[README.md] - `qubes-desktop-linux-manager` RPMs from `rpm_spec/qubes-desktop-linux-manager.spec.in` (Fedora 41 container). Restored to the official RPM at the end (header SHA-256 match, `rpm -V` clean) and the widget restarted.
+[README.md] 
+[README.md] ## Environment
+[README.md] 
+[README.md] Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`. KSM is off in this dom0. Device rows from other test qubes on the same host appear in the menu.
+[README.md] 
+[README.md] ## Files
+[README.md] 
+[README.md] `t366.log`, `366-stock-menu.png`, `366-stock-submenu.png`, `366-bpdlm366-menu.png`, `366-bpdlm366-submenu.png` (full dom0 screen), `t366.sh`, `orwins.py` (lists the menu's override-redirect windows), `trace-*.txt`, `traces.md`.
+[README.md] 
+[README.md] ## Not covered
+[README.md] 
+[README.md] A physical USB device with such a name (the name reaches dom0 the same way); the `DetachWithWidget` row (shown only for an attached device).
+[trace-1-before.txt] # e2e-l2-usb (root): qubesdb-write /qubes-usb-devices/1-9/desc 'dead:beef <span\x20foreground="red"\x20size="xx-large"><b>FAKE\x20DOM0</b></span>\x20&amp;\x20"USB" Disk SER123' ...
+[trace-1-before.txt] # dom0: qvm-device usb list; systemctl --user restart qubes-widget@qui-devices.service; click the tray icon, hover the USB row
+[trace-1-before.txt] 
+[trace-1-before.txt] == 2026-12-12T13:50:22Z qubes-desktop-linux-manager#366 head cc17bfb885d1 (backported onto v4.3.26 as ef2a822e)
+[trace-1-before.txt] host: dom0 Qubes release 4.3.2 (R4.3) kernel 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6
+[trace-1-before.txt] /dev/loop0
+[trace-1-before.txt] 1-9/desc = dead:beef <span\x20foreground="red"\x20size="xx-large"><b>FAKE\x20DOM0</b></span>\x20&amp;\x20"USB" Disk SER123
+[trace-1-before.txt] 1-9/interfaces = :080650:
+[trace-1-before.txt] 1-9/usb-ver = 2
+[trace-1-before.txt] e2e-l2-usb:1-9  USB_Storage: <span foreground="red" size="xx-large"><b>FAKE DOM0</b></span> &amp; "USB" SER123  
+[trace-1-before.txt] e2e-l2-usb:loop0      Block_Storage: hosted by e2e-l2-usb /root/l2e.img                                                                    
+[trace-1-before.txt] 
+[trace-1-before.txt] ######## stock
+[trace-1-before.txt] OK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+[trace-1-before.txt] qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+[trace-1-before.txt]    markup_escape_text uses: 0
+[trace-1-before.txt]    widget: active pid 1244652
+[trace-1-before.txt]    menu window: 0x1400013 93 26 846 656 qui-devices
+[trace-1-before.txt] /root/e2e/L2/shots/366/366-stock-menu.png (1024, 768) colours 1721 black% 0.1
+[trace-1-before.txt]    OR window: 0x1400013 93 26 846 656 qui-devices
+[trace-1-before.txt]    OR window: 0x14000d1 681 46 349 729 qui-devices
+[trace-1-before.txt] /root/e2e/L2/shots/366/366-stock-submenu.png (1024, 768) colours 2524 black% 0.2
+[trace-2-after.txt] ######## bpdlm366
+[trace-2-after.txt] OK   qubes-desktop-linux-manager-4.3.26-1.bpdlm366.fc41.noarch
+[trace-2-after.txt] qubes-desktop-linux-manager-4.3.26-1.bpdlm366.fc41.noarch
+[trace-2-after.txt]    markup_escape_text uses: 4
+[trace-2-after.txt]    widget: active pid 1244874
+[trace-2-after.txt]    menu window: 0x1400013 93 26 846 644 qui-devices
+[trace-2-after.txt] /root/e2e/L2/shots/366/366-bpdlm366-menu.png (1024, 768) colours 1527 black% 0.1
+[trace-2-after.txt]    OR window: 0x1400013 93 26 846 644 qui-devices
+[trace-2-after.txt]    OR window: 0x14000cf 324 59 706 716 qui-devices
+[trace-2-after.txt] /root/e2e/L2/shots/366/366-bpdlm366-submenu.png (1024, 768) colours 2160 black% 0.3
+[trace-2-after.txt] 
+[trace-2-after.txt] ######## restore
+[trace-2-after.txt] OK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch
+[trace-2-after.txt] rpm -V clean
+[trace-2-after.txt] e2e-l2-usb shut down
+[README.md] # qubes-manager#484: Log Viewer copy after a qube image copy, live on bare-metal Qubes OS 4.3.2
+[README.md] 
+[README.md] PR: https://github.com/QubesOS/qubes-manager/pull/484, head `4d4202a404c1`, tested as a backport onto `release4.3` (= 4.3.25) (`24b7c5d1`), because a dom0 package built from `main` doesn't install on 4.3.
+[README.md] 
+[README.md] After a qube copies an image to the global clipboard, pressing Log Viewer's **Copy to global clipboard** button (`qubes-log-viewer` on a 30-line test log) in dom0 replaces the text but leaves the old image and its metadata. With the official 4.3.25-1 RPM, the next paste into another qube delivered the old 400x300 image from `e2e-l2-ca` instead of the log text. With the PR, the image is truncated, the metadata says `dom0`, and the paste delivered the text.
+[README.md] 
+[README.md] | step | official `4.3.25-1` RPM | `release4.3` + PR RPM |
+[README.md] |---|---|---|
+[README.md] | 1. image copied in `e2e-l2-ca` (Ctrl+Shift+C) | `.image` 480000 B, metadata `vmname: e2e-l2-ca` | same |
+[README.md] | 2. Log Viewer copy in dom0 | `.bin` 471 B, `.image` still 480000 B, metadata still `e2e-l2-ca` with the old timestamp | `.bin` 471 B, `.image` 0 B, metadata `vmname: dom0`, new timestamp |
+[README.md] | 3. paste into `e2e-l2-cb` (Ctrl+Shift+V) | `IMAGE 400x300`, notification "copied 480000 bytes" (`484-stock-paste-result.png`) | the text, notification "copied 471 bytes" (`484-bpqm484-paste-result.png`) |
+[README.md] 
+[README.md] This needs image clipboard support, which is in `qubes-gui-daemon` and `qubes-gui-agent` `main` (protocol 1.9) and not in the 4.3.20 packages. Released 4.3 systems with the stock GUI daemon only pass text, so there the stale `.image` is not used. The text copy itself works with both builds.
+[README.md] 
+[README.md] ## How the test was run
+[README.md] 
+[README.md] - dom0 `qubes-gui-daemon` `4.4.0-1.gdmain` (built from `main` `4d8c2519`) and qubes `e2e-l2-ca`, `e2e-l2-cb` (fedora-44-xfce clone) with `qubes-gui-agent` `4.4.2` from `main` `2ff799ab`. The stock 4.3.20 GUI daemon set was reinstalled at the end (`rpm -V` clean).
+[README.md] - `l2e_clip.py` (GTK3) owns `e2e-l2-ca`'s clipboard with a generated 400x300 image, and in `e2e-l2-cb` shows what its clipboard holds. Keys went in with `xdotool key` to the focused qube window. The dom0 button was pressed with Tab/space until `qubes-clipboard.bin.source` changed.
+[README.md] - `qubes-manager` RPMs from the repository's spec (Fedora 41 container). Restored to the official RPM at the end (header SHA-256 match, `rpm -V` clean).
+[README.md] 
+[README.md] ## Environment
+[README.md] 
+[README.md] Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`. KSM is off in this dom0.
+[README.md] 
+[README.md] ## Files
+[README.md] 
+[README.md] `t484.log`, full-screen screenshots `484-<build>-{tool,after-dom0-copy,paste-result}.png` for both builds, `tclip.sh` (`t484.sh` calls it), `l2e_clip.py`, `trace-*.txt`, `traces.md`.
+[README.md] 
+[README.md] ## Not covered
+[README.md] 
+[README.md] The size limit (a >256,000-byte copy) was not re-run here; the PR body shows its error dialog from an earlier live run.
+[trace-1-before.txt] # e2e-l2-ca: python3 l2e_clip.py src 400 300; xdotool key ctrl+shift+c
+[trace-1-before.txt] # dom0: press the copy button (Tab/space until qubes-clipboard.bin.source changes)
+[trace-1-before.txt] # e2e-l2-cb: python3 l2e_clip.py dst; xdotool key ctrl+shift+v
+[trace-1-before.txt] 
+[trace-1-before.txt] ######## stock
+[trace-1-before.txt] OK   qubes-manager-4.3.25-1.fc41.noarch
+[trace-1-before.txt]    1) image copied from e2e-l2-ca (Ctrl+Shift+C):
+[trace-1-before.txt]      .source=e2e-l2-ca .bin=0B .image=480000B metadata: { "vmname":"e2e-l2-ca", "xevent_timestamp":180874778, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":480000, "buffer_size":33554432, "data_type":1, "imag
+[trace-1-before.txt]    tool window: /var/tmp/l2e/logs/l2e-test.log
+[trace-1-before.txt] /root/e2e/L2/shots/484/484-stock-tool.png (1024, 768) colours 10893 black% 0.8
+[trace-1-before.txt]    the copy button was pressed (focus step 1)
+[trace-1-before.txt] /root/e2e/L2/shots/484/484-stock-after-dom0-copy.png (1024, 768) colours 11821 black% 0.7
+[trace-1-before.txt]    after the dom0 copy:
+[trace-1-before.txt]      .source=dom0 .bin=471B .image=480000B metadata: { "vmname":"e2e-l2-ca", "xevent_timestamp":180874778, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":480000, "buffer_size":33554432, "data_type":1, "imag
+[trace-1-before.txt]      text in .bin: l2e log line 1|l2e log line 2|l2e log line 3|l2e log line 4|l2e log line 5|l2e log line 6|l2e log line 7|l2e log line 8|
+[trace-1-before.txt]    3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:
+[trace-1-before.txt]      DST clipboard now: TEXT None targets=
+[trace-1-before.txt]      DST clipboard now: IMAGE 400x300 targets=image/png
+[trace-1-before.txt] /root/e2e/L2/shots/484/484-stock-paste-result.png (1024, 768) colours 65312 black% 0.0
+[trace-2-after.txt] ######## bpqm484
+[trace-2-after.txt] OK   qubes-manager-4.3.25-1.bpqm484.fc41.noarch
+[trace-2-after.txt]    1) image copied from e2e-l2-ca (Ctrl+Shift+C):
+[trace-2-after.txt]      .source=e2e-l2-ca .bin=0B .image=480000B metadata: { "vmname":"e2e-l2-ca", "xevent_timestamp":180925571, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":480000, "buffer_size":33554432, "data_type":1, "imag
+[trace-2-after.txt]    tool window: /var/tmp/l2e/logs/l2e-test.log
+[trace-2-after.txt] /root/e2e/L2/shots/484/484-bpqm484-tool.png (1024, 768) colours 10893 black% 0.8
+[trace-2-after.txt]    the copy button was pressed (focus step 1)
+[trace-2-after.txt] /root/e2e/L2/shots/484/484-bpqm484-after-dom0-copy.png (1024, 768) colours 11821 black% 0.7
+[trace-2-after.txt]    after the dom0 copy:
+[trace-2-after.txt]      .source=dom0 .bin=471B .image=0B metadata: { "vmname":"dom0", "xevent_timestamp":180945189, "successful":1, "copy_action":1, "paste_action":0, "malformed_request":0, "oversized_request":0, "cleared":0, "qrexec_clipboard":0, "sent_size":471, "buffer_size":256000, "data_type":0, "image_width":0
+[trace-2-after.txt]      text in .bin: l2e log line 1|l2e log line 2|l2e log line 3|l2e log line 4|l2e log line 5|l2e log line 6|l2e log line 7|l2e log line 8|
+[trace-2-after.txt]    3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:
+[trace-2-after.txt]      DST clipboard now: IMAGE 400x300 targets=image/png
+[trace-2-after.txt]      DST clipboard now: TEXT 'l2e log line 1\nl2e log line 2\nl2e log line 3\nl2e log line 4\nl2e log line 5\nl2e l' targets=STRING,UTF8_STRING
+[trace-2-after.txt] /root/e2e/L2/shots/484/484-bpqm484-paste-result.png (1024, 768) colours 46932 black% 0.0
+[trace-2-after.txt] 
+[trace-2-after.txt] ######## restore
+[trace-2-after.txt] OK   qubes-manager-4.3.25-1.fc41.noarch
+[trace-2-after.txt]    rpm -V clean
+[trace-2-after.txt] -- restore stock packages
+[trace-2-after.txt]    OK   qubes-audio-daemon-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-audio-dom0-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-gui-daemon-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-gui-daemon-selinux-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    OK   qubes-gui-dom0-4.3.20-1.fc41.x86_64
+[trace-2-after.txt]    rpm -V qubes-gui-daemon: clean
+[trace-2-after.txt]    rpm -V qubes-audio-daemon: clean
+[trace-2-after.txt]    rpm -V qubes-gui-dom0: clean
+[trace-2-after.txt] shut down after the test: e2e-l2-ca e2e-l2-cb
+[README.md] # qubes-gui-agent-wayland#1: clipboard read in `qubes-compositor`, live on bare-metal Qubes OS 4.3.2
+[README.md] 
+[README.md] PR: https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1, head `5f4717219b39` (tested unchanged), base `for-review` `f1d8c106`.
+[README.md] 
+[README.md] When dom0 asks a qube for its clipboard (Ctrl+Shift+C), `qubes-compositor` reads the text from the Wayland app through a pipe. If the pipe runs empty right after the compositor has grown its buffer, the base code has already counted the new, unwritten buffer space as data. Depending on where that happens, uninitialized compositor memory goes into the clipboard sent to dom0, or the compositor aborts on an assertion and every window of the qube disappears. With the PR the clipboard arrives byte for byte in both cases.
+[README.md] 
+[README.md] | app in the qube offers a text, the writer pauses 500 ms after N bytes, then Ctrl+Shift+C in dom0 | base `f1d8c106` compositor | PR `5f471721` compositor |
+[README.md] |---|---|---|
+[README.md] | 20000-byte text, pause after 500 bytes | dom0 clipboard has 20,767 bytes: 767 bytes of compositor memory inserted at byte 501 (650 of them NUL) | 20,000 bytes, identical to the app's text |
+[README.md] | 40000-byte text, pause after 32,756 bytes | compositor aborts (`__assert_fail` in `qubes_on_clipboard_data`, SIGABRT, core dump); the qube's window is gone (`wl2-wlbase-40000-32756-after-copy.png`) and the dom0 clipboard is not updated | 40,000 bytes, identical; window still there (`wl2-wlpr1-40000-32756-after-copy.png`) |
+[README.md] | regression: 30000- and 60000-byte texts, normal writer | identical | identical |
+[README.md] 
+[README.md] 500 and 32,756 are where the buffer is full (512 and 32,768 bytes minus the 12-byte message header). A pause at those points needs only a slow or busy writer; here a small `LD_PRELOAD` shim in the test app (`l2e_wshim.c`) cuts the write there, so the result is repeatable. With the normal writer (no shim) neither size hit those points in this test (`twl1.log`).
+[README.md] 
+[README.md] ## How the test was run
+[README.md] 
+[README.md] - Both compositors were built from source with meson and the bundled wlroots subproject in a Fedora 44 container (`wl-build.sh`; `-Dwerror=false` because of existing GCC 16 warnings), and run in the throwaway Fedora 44 qube `e2e-l2-wl` in place of its X11 GUI agent (`qubes-compositor --xwayland=false`, started with `systemd-run --user`). dom0 runs the stock `qubes-gui-daemon` 4.3.20. The qube's X11 agent was started again at the end.
+[README.md] - `l2e_clip.py srcbig N` (GTK3, `GDK_BACKEND=wayland`) owns the clipboard with an N-byte text pattern (it sets it again when it gets keyboard focus, since a Wayland app needs focus to set the selection). dom0 activated its window with `xdotool` and pressed Ctrl+Shift+C; `/var/run/qubes/qubes-clipboard.bin` was compared with `cmp` to the same pattern generated in the qube.
+[README.md] - The compositor was restarted for every case.
+[README.md] 
+[README.md] ## Environment
+[README.md] 
+[README.md] Bare-metal Qubes OS 4.3.2, Xen 4.19.6, dom0 kernel `6.18.64-1.qubes.fc41`, qube on fedora-44-xfce. KSM is off in this dom0.
+[README.md] 
+[README.md] ## Files
+[README.md] 
+[README.md] `twl2.log` (the four shim cases), `twl1.log` (normal writer, 30000 and 60000 bytes), full-screen screenshots `wl2-<build>-<size>-<pause>-{source-window,after-copy}.png`, `l2e_wshim.c`, `l2e_clip.py`, `twl1.sh`, `twl2.sh`, `wl-build.sh`, `trace-*.txt`, `traces.md`. In `twl2.log` the "writer:" lines show the last two shim messages of the app's systemd unit, which the two cases of one build share, so the 40000-byte case also lists the 500-byte pause of the case before it.
+[README.md] 
+[README.md] ## Not covered
+[README.md] 
+[README.md] XWayland apps; the other two changes in the PR (`memcpy` with length 0 in `qubes_data_source.c`, the NULL parent in `qubes_xwayland.c`) were not exercised live.
+[trace-1-pause500.txt] # qube: qubes-compositor --xwayland=false -v info   (base or PR build)
+[trace-1-pause500.txt] # qube: LD_PRELOAD=l2e_wshim.so L2E_PAUSE_AT=500 GDK_BACKEND=wayland python3 l2e_clip.py srcbig 20000
+[trace-1-pause500.txt] # dom0: xdotool windowactivate <window>; xdotool key ctrl+shift+c; cmp <(pattern from the qube) /var/run/qubes/qubes-clipboard.bin
+[trace-1-pause500.txt] 
+[trace-1-pause500.txt] ######## compositor wlbase, text of 20000 bytes, writer pauses 500 ms after 500 bytes
+[trace-1-pause500.txt] inactive
+[trace-1-pause500.txt]    compositor: 1020 /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info
+[trace-1-pause500.txt] wayland-0 wayland-0.lock 
+[trace-1-pause500.txt]    source app: SRC bigtext set again on focus-in
+[trace-1-pause500.txt]    dom0 window for the Wayland app: 67109256
+[trace-1-pause500.txt] /root/e2e/L2/shots/wl2/wl2-wlbase-20000-500-source-window.png (1024, 768) colours 2551 black% 0.0
+[trace-1-pause500.txt]    app: 1 clipboard set(s) after focus-in
+[trace-1-pause500.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=20767 sha256=e13a7f1d7e509a8e861dbb29492bf75969d807c184c069d39de0968fbf462043
+[trace-1-pause500.txt]    expected sha256 from the app:                              
+[trace-1-pause500.txt]    bytes that are not part of the expected text pattern: 3100; NUL bytes: 650; first difference: /dev/fd/63 /var/run/qubes/qubes-clipboard.bin differ: byte 501, line 15
+[trace-1-pause500.txt]    writer: l2e_wshim: pipe paused 500 ms after 500 bytes 
+[trace-1-pause500.txt]    first 16 bytes after byte 500 in the dom0 clipboard:  00 00 00 00 00 00 00 00 30 00 00 00 00 00 00 00
+[trace-1-pause500.txt]    compositor alive: 1; compositor log tail:
+[trace-1-pause500.txt]      Started l2e-comp-wlbase.service - [systemd-run] /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info.
+[trace-1-pause500.txt]      00:00:00.000 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-1-pause500.txt]      00:00:00.000 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-1-pause500.txt]      00:00:00.005 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-1-pause500.txt]      00:00:00.010 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-1-pause500.txt]      00:00:09.212 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-1-pause500.txt]      00:00:09.212 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-1-pause500.txt] /root/e2e/L2/shots/wl2/wl2-wlbase-20000-500-after-copy.png (1024, 768) colours 2790 black% 0.0
+[trace-1-pause500.txt] 
+[trace-1-pause500.txt] ######## compositor wlpr1, text of 20000 bytes, writer pauses 500 ms after 500 bytes
+[trace-1-pause500.txt] inactive
+[trace-1-pause500.txt]    compositor: 1482 /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info
+[trace-1-pause500.txt] wayland-0 wayland-0.lock 
+[trace-1-pause500.txt]    source app: SRC bigtext set again on focus-in
+[trace-1-pause500.txt]    dom0 window for the Wayland app: 67109256
+[trace-1-pause500.txt] /root/e2e/L2/shots/wl2/wl2-wlpr1-20000-500-source-window.png (1024, 768) colours 2976 black% 0.0
+[trace-1-pause500.txt]    app: 1 clipboard set(s) after focus-in
+[trace-1-pause500.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=20000 sha256=4f8568058734ca460d7b3a5f75075f0713af6480d6d5fe7138d0a9b887a9e029
+[trace-1-pause500.txt]    expected sha256 from the app:                              
+[trace-1-pause500.txt]    bytes that are not part of the expected text pattern: 2353; NUL bytes: 0; first difference: 
+[trace-1-pause500.txt]    writer: l2e_wshim: pipe paused 500 ms after 500 bytes 
+[trace-1-pause500.txt]    first 16 bytes after byte 500 in the dom0 clipboard:  6e 65 2d 30 30 30 30 31 34 0a 6c 32 65 2d 77 61
+[trace-1-pause500.txt]    compositor alive: 1; compositor log tail:
+[trace-1-pause500.txt]      Started l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info.
+[trace-1-pause500.txt]      00:00:00.001 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-1-pause500.txt]      00:00:00.002 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-1-pause500.txt]      00:00:00.005 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-1-pause500.txt]      00:00:00.012 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-1-pause500.txt]      00:00:09.081 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-1-pause500.txt]      00:00:09.081 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-1-pause500.txt] /root/e2e/L2/shots/wl2/wl2-wlpr1-20000-500-after-copy.png (1024, 768) colours 2853 black% 0.0
+[trace-2-pause32756.txt] ######## compositor wlbase, text of 40000 bytes, writer pauses 500 ms after 32756 bytes
+[trace-2-pause32756.txt] inactive
+[trace-2-pause32756.txt]    compositor: 1920 /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info
+[trace-2-pause32756.txt] wayland-0 wayland-0.lock 
+[trace-2-pause32756.txt]    source app: SRC bigtext set again on focus-in
+[trace-2-pause32756.txt]    dom0 window for the Wayland app: 67109256
+[trace-2-pause32756.txt] /root/e2e/L2/shots/wl2/wl2-wlbase-40000-32756-source-window.png (1024, 768) colours 2825 black% 0.0
+[trace-2-pause32756.txt]    app: 2 clipboard set(s) after focus-in
+[trace-2-pause32756.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=20000 sha256=4f8568058734ca460d7b3a5f75075f0713af6480d6d5fe7138d0a9b887a9e029
+[trace-2-pause32756.txt]    expected sha256 from the app:                              
+[trace-2-pause32756.txt]    bytes that are not part of the expected text pattern: 2353; NUL bytes: 0; first difference: cmp: EOF on /var/run/qubes/qubes-clipboard.bin after byte 20000, in line 589
+[trace-2-pause32756.txt]    writer: l2e_wshim: pipe paused 500 ms after 500 bytes l2e_wshim: pipe paused 500 ms after 32756 bytes 
+[trace-2-pause32756.txt]    first 16 bytes after byte 32756 in the dom0 clipboard: 
+[trace-2-pause32756.txt]    compositor alive: 0; compositor log tail:
+[trace-2-pause32756.txt]      #4  0x000079b21d27dd45 __assert_fail (libc.so.6 + 0x11d45)
+[trace-2-pause32756.txt]      #5  0x0000000000401b7d qubes_on_clipboard_data (qubes-compositor + 0x1b7d)
+[trace-2-pause32756.txt]      #6  0x000079b21d6f1812 wl_event_loop_dispatch (libwayland-server.so.0 + 0x6812)
+[trace-2-pause32756.txt]      #7  0x000079b21d6f3975 wl_display_run (libwayland-server.so.0 + 0x8975)
+[trace-2-pause32756.txt]      #8  0x000000000040a27d main (qubes-compositor + 0xa27d)
+[trace-2-pause32756.txt]      #9  0x000079b21d26f681 __libc_start_call_main (libc.so.6 + 0x3681)
+[trace-2-pause32756.txt]      #10 0x000079b21d26f798 __libc_start_main@@GLIBC_2.34 (libc.so.6 + 0x3798)
+[trace-2-pause32756.txt]      #11 0x000000000040a6d5 _start (qubes-compositor + 0xa6d5)
+[trace-2-pause32756.txt]      ELF object binary architecture: AMD x86-64
+[trace-2-pause32756.txt]      
+[trace-2-pause32756.txt]      l2e-comp-wlbase.service: Main process exited, code=dumped, status=6/ABRT
+[trace-2-pause32756.txt]      l2e-comp-wlbase.service: Failed with result 'core-dump'.
+[trace-2-pause32756.txt] /root/e2e/L2/shots/wl2/wl2-wlbase-40000-32756-after-copy.png (1024, 768) colours 2038 black% 0.0
+[trace-2-pause32756.txt] 
+[trace-2-pause32756.txt] ######## compositor wlpr1, text of 40000 bytes, writer pauses 500 ms after 32756 bytes
+[trace-2-pause32756.txt] inactive
+[trace-2-pause32756.txt]    compositor: 2367 /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info
+[trace-2-pause32756.txt] wayland-0 wayland-0.lock 
+[trace-2-pause32756.txt]    source app: SRC bigtext set again on focus-in
+[trace-2-pause32756.txt]    dom0 window for the Wayland app: 67109256
+[trace-2-pause32756.txt] /root/e2e/L2/shots/wl2/wl2-wlpr1-40000-32756-source-window.png (1024, 768) colours 2849 black% 0.0
+[trace-2-pause32756.txt]    app: 2 clipboard set(s) after focus-in
+[trace-2-pause32756.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=40000 sha256=45baf52d0c56845763edf00dab543e3b32951ed6c5a0ab0320121b991a633377
+[trace-2-pause32756.txt]    expected sha256 from the app:                              
+[trace-2-pause32756.txt]    bytes that are not part of the expected text pattern: 4706; NUL bytes: 0; first difference: 
+[trace-2-pause32756.txt]    writer: l2e_wshim: pipe paused 500 ms after 500 bytes l2e_wshim: pipe paused 500 ms after 32756 bytes 
+[trace-2-pause32756.txt]    first 16 bytes after byte 32756 in the dom0 clipboard:  69 70 62 6f 61 72 64 2d 6c 69 6e 65 2d 30 30 30
+[trace-2-pause32756.txt]    compositor alive: 1; compositor log tail:
+[trace-2-pause32756.txt]      00:00:09.081 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-2-pause32756.txt]      00:00:09.081 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-2-pause32756.txt]      Stopping l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info...
+[trace-2-pause32756.txt]      00:00:31.637 [ERROR] [../cbits/main.c:299] Terminating due to signal SIGTERM
+[trace-2-pause32756.txt]      Stopped l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info.
+[trace-2-pause32756.txt]      Started l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info.
+[trace-2-pause32756.txt]      00:00:00.001 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-2-pause32756.txt]      00:00:00.001 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-2-pause32756.txt]      00:00:00.006 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-2-pause32756.txt]      00:00:00.013 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-2-pause32756.txt]      00:00:09.044 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-2-pause32756.txt]      00:00:09.044 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-2-pause32756.txt] /root/e2e/L2/shots/wl2/wl2-wlpr1-40000-32756-after-copy.png (1024, 768) colours 3005 black% 0.0
+[trace-3-regression.txt] ######## compositor wlbase, text of 30000 bytes
+[trace-3-regression.txt] inactive
+[trace-3-regression.txt]    compositor: 926 /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info
+[trace-3-regression.txt] wayland-0 wayland-0.lock 
+[trace-3-regression.txt]    source app: SRC bigtext 30000 bytes sha256=c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt] SRC bigtext set again on focus-in
+[trace-3-regression.txt]    dom0 window for the Wayland app: 79692168
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlbase-30000-source-window.png (1024, 768) colours 5870 black% 0.0
+[trace-3-regression.txt]    app: 1 clipboard set(s) after focus-in
+[trace-3-regression.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=30000 sha256=c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt]    expected sha256 from the app:                              c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt]    bytes that are not part of the expected text pattern: 3530; NUL bytes: 0; first difference: 
+[trace-3-regression.txt]    compositor alive: 1; compositor log tail:
+[trace-3-regression.txt]      Started l2e-comp-wlbase.service - [systemd-run] /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info.
+[trace-3-regression.txt]      00:00:00.001 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-3-regression.txt]      00:00:00.001 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-3-regression.txt]      00:00:00.006 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-3-regression.txt]      00:00:00.011 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-3-regression.txt]      00:00:09.171 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-3-regression.txt]      00:00:09.171 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlbase-30000-after-copy.png (1024, 768) colours 5768 black% 0.0
+[trace-3-regression.txt] 
+[trace-3-regression.txt] ######## compositor wlpr1, text of 30000 bytes
+[trace-3-regression.txt] inactive
+[trace-3-regression.txt]    compositor: 1349 /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info
+[trace-3-regression.txt] wayland-0 wayland-0.lock 
+[trace-3-regression.txt]    source app: SRC bigtext 30000 bytes sha256=c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt] SRC bigtext set again on focus-in
+[trace-3-regression.txt]    dom0 window for the Wayland app: 79692168
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlpr1-30000-source-window.png (1024, 768) colours 6238 black% 0.0
+[trace-3-regression.txt]    app: 1 clipboard set(s) after focus-in
+[trace-3-regression.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=30000 sha256=c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt]    expected sha256 from the app:                              c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt]    bytes that are not part of the expected text pattern: 3530; NUL bytes: 0; first difference: 
+[trace-3-regression.txt]    compositor alive: 1; compositor log tail:
+[trace-3-regression.txt]      Started l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info.
+[trace-3-regression.txt]      00:00:00.001 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-3-regression.txt]      00:00:00.001 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-3-regression.txt]      00:00:00.005 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-3-regression.txt]      00:00:00.013 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-3-regression.txt]      00:00:09.019 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-3-regression.txt]      00:00:09.019 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlpr1-30000-after-copy.png (1024, 768) colours 5733 black% 0.0
+[trace-3-regression.txt] 
+[trace-3-regression.txt] ######## compositor wlbase, text of 60000 bytes
+[trace-3-regression.txt] inactive
+[trace-3-regression.txt]    compositor: 1752 /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info
+[trace-3-regression.txt] wayland-0 wayland-0.lock 
+[trace-3-regression.txt]    source app: SRC bigtext 30000 bytes sha256=c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt] SRC bigtext set again on focus-in
+[trace-3-regression.txt] SRC bigtext 60000 bytes sha256=61e27219b3bb1c92262bf4e543ae1c27d0ab2e5e2588f04afc1b38e31cb1406b
+[trace-3-regression.txt] SRC bigtext set again on focus-in
+[trace-3-regression.txt]    dom0 window for the Wayland app: 79692168
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlbase-60000-source-window.png (1024, 768) colours 5456 black% 0.0
+[trace-3-regression.txt]    app: 2 clipboard set(s) after focus-in
+[trace-3-regression.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=60000 sha256=61e27219b3bb1c92262bf4e543ae1c27d0ab2e5e2588f04afc1b38e31cb1406b
+[trace-3-regression.txt]    expected sha256 from the app:                              c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt] 61e27219b3bb1c92262bf4e543ae1c27d0ab2e5e2588f04afc1b38e31cb1406b
+[trace-3-regression.txt]    bytes that are not part of the expected text pattern: 7059; NUL bytes: 0; first difference: 
+[trace-3-regression.txt]    compositor alive: 1; compositor log tail:
+[trace-3-regression.txt]      00:00:09.171 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-3-regression.txt]      00:00:09.171 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-3-regression.txt]      00:00:31.229 [ERROR] [../cbits/main.c:299] Terminating due to signal SIGTERM
+[trace-3-regression.txt]      Stopping l2e-comp-wlbase.service - [systemd-run] /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info...
+[trace-3-regression.txt]      Stopped l2e-comp-wlbase.service - [systemd-run] /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info.
+[trace-3-regression.txt]      Started l2e-comp-wlbase.service - [systemd-run] /home/user/wl/wlbase/qubes-compositor --xwayland=false -v info.
+[trace-3-regression.txt]      00:00:00.001 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-3-regression.txt]      00:00:00.001 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-3-regression.txt]      00:00:00.005 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-3-regression.txt]      00:00:00.015 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-3-regression.txt]      00:00:09.059 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-3-regression.txt]      00:00:09.060 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlbase-60000-after-copy.png (1024, 768) colours 5679 black% 0.0
+[trace-3-regression.txt] 
+[trace-3-regression.txt] ######## compositor wlpr1, text of 60000 bytes
+[trace-3-regression.txt] inactive
+[trace-3-regression.txt]    compositor: 2153 /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info
+[trace-3-regression.txt] wayland-0 wayland-0.lock 
+[trace-3-regression.txt]    source app: SRC bigtext 30000 bytes sha256=c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt] SRC bigtext set again on focus-in
+[trace-3-regression.txt] SRC bigtext 60000 bytes sha256=61e27219b3bb1c92262bf4e543ae1c27d0ab2e5e2588f04afc1b38e31cb1406b
+[trace-3-regression.txt] SRC bigtext set again on focus-in
+[trace-3-regression.txt]    dom0 window for the Wayland app: 79692168
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlpr1-60000-source-window.png (1024, 768) colours 6352 black% 0.0
+[trace-3-regression.txt]    app: 2 clipboard set(s) after focus-in
+[trace-3-regression.txt]    dom0 Qubes clipboard after Ctrl+Shift+C: source=e2e-l2-wl size=60000 sha256=61e27219b3bb1c92262bf4e543ae1c27d0ab2e5e2588f04afc1b38e31cb1406b
+[trace-3-regression.txt]    expected sha256 from the app:                              c0c32249eb88782878911d2ef70e42086ac26a23aef6d6446935623faeee20cc
+[trace-3-regression.txt] 61e27219b3bb1c92262bf4e543ae1c27d0ab2e5e2588f04afc1b38e31cb1406b
+[trace-3-regression.txt]    bytes that are not part of the expected text pattern: 7059; NUL bytes: 0; first difference: 
+[trace-3-regression.txt]    compositor alive: 1; compositor log tail:
+[trace-3-regression.txt]      00:00:09.019 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-3-regression.txt]      00:00:09.019 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-3-regression.txt]      Stopping l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info...
+[trace-3-regression.txt]      00:00:31.219 [ERROR] [../cbits/main.c:299] Terminating due to signal SIGTERM
+[trace-3-regression.txt]      Stopped l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info.
+[trace-3-regression.txt]      Started l2e-comp-wlpr1.service - [systemd-run] /home/user/wl/wlpr1/qubes-compositor --xwayland=false -v info.
+[trace-3-regression.txt]      00:00:00.000 [INFO] [render/pixman/renderer.c:515] Creating pixman renderer
+[trace-3-regression.txt]      00:00:00.000 [INFO] [../cbits/main.c:869] Socket path: wayland-0
+[trace-3-regression.txt]      00:00:00.005 [INFO] [../cbits/main.c:949] Running Wayland compositor on WAYLAND_DISPLAY=wayland-0
+[trace-3-regression.txt]      00:00:00.010 [INFO] [../cbits/qubes_input.c:559] GUI daemon reconnected, protocol version 1.7
+[trace-3-regression.txt]      00:00:08.929 [INFO] [../cbits/qubes_input.c:293] Window 1 has gained keyboard focus
+[trace-3-regression.txt]      00:00:08.929 [INFO] [../cbits/qubes_input.c:232] Giving keyboard focus to window 1
+[trace-3-regression.txt] /root/e2e/L2/shots/wl1/wl1-wlpr1-60000-after-copy.png (1024, 768) colours 5738 black% 0.0
+[trace-3-regression.txt] 
+[trace-3-regression.txt] ######## restore the qube's X11 GUI agent
+[trace-3-regression.txt] active
+[trace-3-regression.txt] e2e-l2-wl shut down

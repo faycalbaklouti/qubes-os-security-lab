@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11363,
+ "title": "qubes.OpenURL starts local programs in Windows qubes with Qubes Windows Tools [sec:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3, Qubes Windows Tools (`qubes-core-agent-windows` `main` `02d51a1`; `release4.3` `v4.2.2` has identical `open-url.c`).\n\n### Brief summary\n\nA compromised qube allowed to open URLs in another qube, the Windows qube, can run programs there instead. The default policy asks the user first, and the `qubes.OpenURL` prompt doesn't show the URL. Only Windows qubes with the optional Qubes Windows Tools are affected. Reproduced on Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 in Windows 11: a Fedora qube started Calculator and `cmd.exe` with requests ending in a NUL byte (QubesOS/qubes-core-agent-windows#20).\n\nIn a Windows qube with Qubes Windows Tools installed, `qubes.OpenURL` passes the caller's request directly to `ShellExecuteA(NULL, \"open\", ...)` without checking the URL scheme or NUL-terminating the 4096-byte buffer. A qube permitted to call `qubes.OpenURL` on that Windows qube can send `C:\\Windows\\System32\\calc.exe` or `file:///C:/Windows/System32/calc.exe` to start a local program present in the Windows qube (without arguments). On Linux qubes, `qubes.OpenURL` accepts only `http://`, `https://` and `ftp://`.\n\nThe default policy allows `qubes.OpenURL` to `@dispvm` (which affects callers whose `default_dispvm` is a Windows disposable template) and prompts (`ask`) for other targets without displaying the requested URL string.\n\n### Steps to reproduce\n\nFrom a qube allowed to call `qubes.OpenURL` on a Windows qube `win`:\n\n```\nprintf 'C:\\\\Windows\\\\System32\\\\calc.exe\\0' | qrexec-client-vm win qubes.OpenURL\n```\n\n### Expected behavior\n\nNon-web schemes and local paths are refused, as on Linux.\n\n### Actual behavior\n\n`open-url.exe` passes the string to `ShellExecuteA(NULL, \"open\", ...)`, starting `calc.exe` in `win`.\n\nVerified by building `open-url.exe` from `main` with mingw-w64 and running the binary under Wine 10.0. The live run in a Windows 11 qube with Qubes Windows Tools 4.3.0-1 is in QubesOS/qubes-core-agent-windows#20.\n\n### Additional information\n\nPR: QubesOS/qubes-core-agent-windows#20\n\nUnder Wine (single account `root`), request bytes `file:///C:/Windows/System32/calc.exe\\0` sent to `open-url.exe`:\n\nBefore:\n\n```text\n    marker: RAN C:\\windows\\system32\\calc.exe as user 'root'\n```\n\nWith the fix (an earlier version of the PR):\n\n```text\n    stderr: [20261210.114146.661-36-E] wWinMain: empty or oversized URL request\n    open-url.exe exit code: 87\n    marker: (nothing ran)\n```\n\nFull traces (verbatim; only lab host names removed):\n\n<details><summary>Before: open-url.exe from main under Wine 10.0</summary>\n\n```text\n===== qubes.OpenURL -> open-url.exe (pre) =====\n(benign: what a Linux qube sends, url + newline; attack: bytes a compromised calling qube can send)\n--- benign request bytes:  h t t p s : / / w w w . q u b e s - o s . o r g / \\n\n    open-url.exe exit code: 0\n    marker: RAN C:\\qwt-test\\browser.exe as user 'root' arg1='https://www.qubes-os.org/\n    marker: '\n--- attack request bytes:  f i l e : / / / C : / W i n d o w s / S y s t e m 3 2 / c a l c . e x e \\0\n    open-url.exe exit code: 0\n    marker: RAN C:\\windows\\system32\\calc.exe as user 'root'\n--- attack request bytes:  C : \\ W i n d o w s \\ S y s t e m 3 2 \\ c a l c . e x e \\0\n    open-url.exe exit code: 0\n    marker: RAN C:\\windows\\system32\\calc.exe as user 'root'\n--- attack request bytes:  h t t p s : / / w w w . q u b e s - o s . o r g / \" C : \\ W i n d o w s \\ S y s t e m 3 2 \\ c a l c . e x e \\0\n    open-url.exe exit code: 0\n    marker: RAN C:\\qwt-test\\browser.exe as user 'root' arg1='https://www.qubes-os.org/' arg2='C:\\Windows\\System32\\calc.exe'\n```\n\n(Excerpt: lines before `===== qubes.OpenURL -> open-url.exe (pre)` and lines from `===== qubes.OpenInVM -> vm-file-editor.exe (pre)` on are omitted here; they are in the full file.)\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt\n\n</details>\n\n<details><summary>After: open-url.exe from the fix branch</summary>\n\nThis post-fix run tested an earlier version of the fix; the linked PR has changed since.\n\n```text\n===== qubes.OpenURL -> open-url.exe (post) =====\n(benign: what a Linux qube sends, url + newline; attack: bytes a compromised calling qube can send)\n--- benign request bytes:  h t t p s : / / w w w . q u b e s - o s . o r g / \\n\n    open-url.exe exit code: 0\n    marker: RAN C:\\qwt-test\\browser.exe as user 'root' arg1='https://www.qubes-os.org/'\n--- attack request bytes:  f i l e : / / / C : / W i n d o w s / S y s t e m 3 2 / c a l c . e x e \\0\n    stderr: [20261210.114146.661-36-E] wWinMain: empty or oversized URL request\n    open-url.exe exit code: 87\n    marker: (nothing ran)\n--- attack request bytes:  C : \\ W i n d o w s \\ S y s t e m 3 2 \\ c a l c . e x e \\0\n    stderr: [20261210.114149.473-36-E] wWinMain: empty or oversized URL request\n    open-url.exe exit code: 87\n    marker: (nothing ran)\n--- attack request bytes:  h t t p s : / / w w w . q u b e s - o s . o r g / \" C : \\ W i n d o w s \\ S y s t e m 3 2 \\ c a l c . e x e \\0\n    stderr: [20261210.114153.860-36-E] wWinMain: empty or oversized URL request\n    open-url.exe exit code: 87\n    marker: (nothing ran)\n```\n\n(Excerpt: lines before `===== qubes.OpenURL -> open-url.exe (post)` and lines from `===== qubes.OpenInVM -> vm-file-editor.exe (post)` on are omitted here; they are in the full file.)\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:49:41Z",
+ "updatedAt": "2026-12-14T21:05:41Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11363",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: windows-tools"
+   },
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

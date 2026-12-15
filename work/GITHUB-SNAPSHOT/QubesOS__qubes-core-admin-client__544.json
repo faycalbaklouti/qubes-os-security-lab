@@ -1,0 +1,81 @@
+{
+ "__typename": "PullRequest",
+ "number": 544,
+ "title": "qvm-start-daemon: skip stubdom GUI on audio-only spawn [bug:low]",
+ "body": "Audio-only `sys-audio` daemons (`--audio` without `--gui`) still enter `on_domain_spawn()` and probe `admin.vm.feature.CheckWithTemplate+gui`, causing policy denial spam or prompting users to over-grant `+gui`.\n\nReturn early in `on_domain_spawn()` when `guivm` is not in `self.enabled_services` (fix suggested by `@adromanov` in #10534).\n\nTested with `pytest` under Xvfb (`test_043` fails on `main` and passes with this fix; `28` passed, `2` skipped) and `pylint 10.00/10`. Merges cleanly with #533.\n\nRelated to QubesOS/qubes-issues#10534\n\nTested on bare-metal Qubes OS 4.3.2 with an AudioVM set up like `qvm.sys-audio` (Fedora 44, `audiovm` service only, the formula's policy) and an HVM qube using it. With the stock `python3-qubesadmin` 4.3.36, each start of the HVM logged `admin.vm.feature.CheckWithTemplate+gui: e2e-l2-saud -> e2e-l2-hvm: denied` in dom0 and showed a \"Denied\" notification. With this commit (cherry-picked onto `release4.3`, Fedora 44 RPM installed in the AudioVM) there was no such call or notification, and the AudioVM still started `pacat-simple-vchan` for the HVM and connected it to its sink. Full log, screenshots and screen recording: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/README.md\n\n<details><summary>Screenshots (full dom0 screen; other test qubes' windows share it)</summary>\n\nStock 4.3.36 in the AudioVM: dom0 shows the denial a few seconds after the HVM starts\n![544-stock-denied-notification.png](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/544-stock-denied-notification.png)\n\nWith this commit: the HVM starts, no denial\n![544-pr-no-notification.png](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/544-pr-no-notification.png)\n\n</details>\n\n\nFull traces of the live run (verbatim console output; lab host names removed):\n\n<details><summary>Setup: AudioVM policy and qubes</summary>\n\n```text\n== 2026-12-12T11:13:53Z qubes-core-admin-client#544 head 9b36a8a3d863 (backported onto release4.3 = v4.3.36 as 28a45aca)\nhost: dom0 Qubes release 4.3.2 (R4.3) kernel 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6\n-- AudioVM policy (copied from qvm/sys-audio.sls, name replaced) -> /etc/qubes/policy.d/29-e2e-l2.policy\n   admin.Events          *   e2e-l2-saud     e2e-l2-saud               allow   target=dom0\n   admin.Events          *   e2e-l2-saud     @adminvm                allow   target=dom0\n   admin.Events          *   e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.CurrentState *   e2e-l2-saud     e2e-l2-saud               allow   target=dom0\n   admin.vm.CurrentState *   e2e-l2-saud     @adminvm                allow   target=dom0\n   admin.vm.CurrentState *   e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.List         *   e2e-l2-saud     e2e-l2-saud               allow   target=dom0\n   admin.vm.List         *   e2e-l2-saud     @adminvm                allow   target=dom0\n   admin.vm.List         *   e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.property.Get               +audiovm e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.property.Get               +xid     e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.property.Get               +stubdom_xid     e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.property.Get               +virt_mode     e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.property.Get               +is_preload     e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.feature.CheckWithTemplate  +audio   e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\n   admin.vm.feature.CheckWithTemplate  +audio-model   e2e-l2-saud     @tag:audiovm-e2e-l2-saud  allow   target=dom0\npvh\naudiovm  on\ne2e-l2-hvm: virt_mode=hvm audiovm=e2e-l2-saud guivm=dom0 tags=audiovm-e2e-l2-saud created-by-dom0 guivm-dom0 \n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/trace-0-setup.txt\n\n</details>\n\n<details><summary>Before: stock python3-qubesadmin 4.3.36 in the AudioVM</summary>\n\n```text\n# in the AudioVM, as user:\nqvm-start-daemon --watch --all -v > /tmp/daemon-$tag.log 2>&1 &\n# in dom0:\nqvm-start e2e-l2-hvm; sleep 25; qvm-shutdown --wait e2e-l2-hvm\njournalctl --since \"$T\" | grep e2e-l2-saud | grep -E 'denied|CheckWithTemplate'\n\n######## stock python3-qubesadmin in e2e-l2-saud\npython3-qubesadmin-4.3.36-1.fc44.noarch\naudiovm\nevolution-data-server\nmeminfo-writer\nqubes-update-check\nsoftware-rendering\ntracker\n978 /usr/bin/python3 /usr/bin/qvm-start-daemon --watch --all -v\n   11:14:17 qvm-start e2e-l2-hvm (HVM with stubdomain)\n   in e2e-l2-saud: pacat for e2e-l2-hvm: 1027 /usr/bin/pacat-simple-vchan -l 1151 e2e-l2-hvm\n   in e2e-l2-saud: qubes-guid processes: 0\n   dom0 qrexec policy log for calls from e2e-l2-saud since 2026-12-12 11:14:17:\n           1 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.feature.CheckWithTemplate+audio: e2e-l2-saud -> e2e-l2-hvm: allowed to dom0\n           1 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.feature.CheckWithTemplate+audio-model: e2e-l2-saud -> e2e-l2-hvm: allowed to dom0\n           1 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.feature.CheckWithTemplate+gui: e2e-l2-saud -> e2e-l2-hvm: denied: no matching rule found\n           3 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.property.GetAll: e2e-l2-saud -> e2e-l2-hvm: denied: denied by policy /etc/qubes/policy.d/91-admin-default-deny.policy:8\n   denied CheckWithTemplate+gui count: 1\n   notifications shown by dom0 for denied calls: 0\n   daemon log in e2e-l2-saud:\n     1797074073.801333 Connection established.\n     1797074073.801491 Stream already corked\n     1797074073.819982 Stream successfully created.\n     1797074073.819995 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024\n     1797074073.820003 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.\n     1797074073.820007 Connected to device qubes-sink (35, not suspended).\n     1797074098.849694 vchan_is_eof\n     1797074098.850701 vchan_is_eof\n     1797074098.850816 pulseaudio connection terminated\n     1797074098.856229 no /audio-input-config/e2e-l2-hvm entry in QubesDB\n     2026-12-12 11:14:59,871 - qvm-start-daemon - INFO - Sent SIGTERM signal to pacat-simple-vchan process 1027\n     2026-12-12 11:14:59,871 [MainProcess qvm_start_daemon.cleanup_pacat_process:1067] qvm-start-daemon: Sent SIGTERM signal to pacat-simple-vchan process 1027\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/trace-1-before.txt\n\n</details>\n\n<details><summary>After: with this commit, audio regression check included</summary>\n\n```text\n######## PR build installed in e2e-l2-saud (non-persistent AppVM root)\nqubes-core-admin-client-4.3.36-1.fc44 ########################################\npython3-qubesadmin-4.3.36-1.fc44      ########################################\npython3-qubesadmin-4.3.36-1.cacvm544.fc44.noarch\nqubes-core-admin-client-4.3.36-1.cacvm544.fc44.noarch\npython3-qubesadmin-4.3.36-1.cacvm544.fc44.noarch\naudiovm\nevolution-data-server\nmeminfo-writer\nqubes-update-check\nsoftware-rendering\ntracker\n1153 /usr/bin/python3 /usr/bin/qvm-start-daemon --watch --all -v\n   11:15:15 qvm-start e2e-l2-hvm (HVM with stubdomain)\n   in e2e-l2-saud: pacat for e2e-l2-hvm: 1178 /usr/bin/pacat-simple-vchan -l 1157 e2e-l2-hvm\n   in e2e-l2-saud: qubes-guid processes: 0\n   dom0 qrexec policy log for calls from e2e-l2-saud since 2026-12-12 11:15:15:\n           1 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.feature.CheckWithTemplate+audio: e2e-l2-saud -> e2e-l2-hvm: allowed to dom0\n           1 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.feature.CheckWithTemplate+audio-model: e2e-l2-saud -> e2e-l2-hvm: allowed to dom0\n           3 dom0 qrexec-policy-daemon[219878]: qrexec: admin.vm.property.GetAll: e2e-l2-saud -> e2e-l2-hvm: denied: denied by policy /etc/qubes/policy.d/91-admin-default-deny.policy:8\n   denied CheckWithTemplate+gui count: 0\n   notifications shown by dom0 for denied calls: 0\n   daemon log in e2e-l2-saud:\n     1797074127.055717 Connection established.\n     1797074127.056464 Stream already corked\n     1797074127.066823 Stream successfully created.\n     1797074127.066834 Buffer metrics: maxlength=4194304, tlength=3072, prebuf=2052, minreq=1024\n     1797074127.066842 Using sample spec 's16le 2ch 44100Hz', channel map 'front-left,front-right'.\n     1797074127.066845 Connected to device qubes-sink (35, not suspended).\n     1797074152.088401 vchan_is_eof\n     1797074152.088963 vchan_is_eof\n     1797074152.089064 pulseaudio connection terminated\n     1797074152.091208 no /audio-input-config/e2e-l2-hvm entry in QubesDB\n     2026-12-12 11:15:52,928 - qvm-start-daemon - INFO - Sent SIGTERM signal to pacat-simple-vchan process 1178\n     2026-12-12 11:15:52,928 [MainProcess qvm_start_daemon.cleanup_pacat_process:1067] qvm-start-daemon: Sent SIGTERM signal to pacat-simple-vchan process 1178\npolicy file removed: ls: cannot access '/etc/qubes/policy.d/29-e2e-l2.policy': No such file or directory\ne2e-l2-saud shut down (its root changes are discarded)\nlock released 11:16:05\n  timeout:  300    cycle:  300\n  Standby: 600    Suspend: 0    Off: 900\n  DPMS is Enabled\nDONE\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/trace-2-after.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:34:49Z",
+ "updatedAt": "2026-12-15T03:33:33Z",
+ "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/544",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-15T03:05:04Z",
+    "updatedAt": "2026-12-15T03:05:04Z",
+    "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/544#issuecomment-7721875131",
+    "body": "PipelineRetry"
+   },
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-15T03:33:33Z",
+    "updatedAt": "2026-12-15T03:33:33Z",
+    "url": "https://github.com/QubesOS/qubes-core-admin-client/pull/544#issuecomment-7722420212",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-admin-client/pull/544?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 77.80%. Comparing base ([`9bd168a`](https://app.codecov.io/gh/QubesOS/qubes-core-admin-client/commit/9bd168a0688eb48ff711a45994b393adcb1d9945?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`9b36a8a`](https://app.codecov.io/gh/QubesOS/qubes-core-admin-client/commit/9b36a8a3d863c0791b70cabcb91929a39e2519b4?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n:warning: Report is 5 commits behind head on main.\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #544      +/-   ##\n==========================================\n+ Coverage   77.72%   77.80%   +0.07%     \n==========================================\n  Files          53       53              \n  Lines        9762     9762              \n==========================================\n+ Hits         7588     7595       +7     \n+ Misses       2174     2167       -7     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-admin-client/pull/544?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/qvm-start-daemon-audio-only-spawn",
+ "headRefOid": "9b36a8a3d863c0791b70cabcb91929a39e2519b4",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "9b36a8a3d863c0791b70cabcb91929a39e2519b4",
+     "messageHeadline": "qvm-start-daemon: skip stubdom GUI on audio-only spawn",
+     "message": "qvm-start-daemon: skip stubdom GUI on audio-only spawn\n\non_domain_spawn() returns early only when the guivm service is enabled\nand the qube's guivm is another qube. In a qube that runs only the\naudiovm service (sys-audio), that check is false, so every domain-spawn\nevent falls through to admin.vm.feature.CheckWithTemplate \"gui\", and\nfor an HVM may try to start a stubdomain qubes-guid in the audio qube.\n\nThe sys-audio policy from qvm.sys-audio allows CheckWithTemplate only\nfor +audio and +audio-model, so each qube start logs a denied\nCheckWithTemplate+gui call in dom0, which 4.3 also shows as a\nnotification.\n\nReturn early when the guivm service is not enabled, as\non_domain_start() and on_domain_stopped() already do. Qubes running\nboth services (dom0, a combined GUI and audio qube) behave as before.\n\nRelated to QubesOS/qubes-issues#10534",
+     "authoredDate": "2026-12-11T20:34:45Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubesadmin/tests/tools/qvm_start_daemon.py",
+    "additions": 59,
+    "deletions": 0
+   },
+   {
+    "path": "qubesadmin/tools/qvm_start_daemon.py",
+    "additions": 2,
+    "deletions": 2
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

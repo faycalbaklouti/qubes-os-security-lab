@@ -1,0 +1,543 @@
+commit 7b50ef36ef9c592a71b623ede6a0881d26c0772e
+Author:     Ben Grande <ben@invisiblethingslab.com>
+AuthorDate: Tue Sep 22 18:33:52 2026 +0200
+Commit:     Ben Grande <ben@invisiblethingslab.com>
+CommitDate: Sun Dec 13 19:55:09 2026 +0100
+
+    Reserve domain memory on reboot
+    
+    Domain that is attempting to reboot will be preserved, including its
+    resources such as memory. Therefore, qubesd has enough time to decide
+    what to do with a domain that asked for reboot, either just discard the
+    domain or save memory to a dummy qmemman DomainState instance and then
+    proceed to discard.
+    
+    Memory is reclaimed on the next start or after expiration period. The
+    memory reclaim uses an expiration period in case of a domain that has
+    it's memory save, but can't start once and then doesn't try to be
+    started again.
+    
+    Libvirt events callbacks were not calling libvirt connection driver.
+    Because set "on_reboot=preserve", we need to call ".destroy()" in the
+    callback. If libvirt connection fails, as it might indicate a failure to
+    shutdown, it won't complete the callback, and will raise on the waiter.
+    When libvirt reconnects, it will reset the cached properties, as per:
+    
+    https://github.com/QubesOS/qubes-core-admin/pull/921
+---
+ qubes/qmemman/client.py      |   6 ++++++
+ qubes/qmemman/domainstate.py |   2 ++
+ qubes/qmemman/systemstate.py |  61 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ qubes/tests/vm/qubesvm.py    |  32 ++++++++++++++++----------------
+ qubes/tools/qmemmand.py      |  10 ++++++++++
+ qubes/vm/qubesvm.py          | 118 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++--------------------
+ templates/libvirt/xen.xml    |   2 +-
+ 7 files changed, 193 insertions(+), 38 deletions(-)
+
+diff --git a/qubes/qmemman/client.py b/qubes/qmemman/client.py
+index c8430eee..8327907b 100644
+--- a/qubes/qmemman/client.py
++++ b/qubes/qmemman/client.py
+@@ -44,6 +44,12 @@ class QMemmanClient:
+         )
+         return self._send("{}\n".format(dom_memset_str))
+ 
++    def save_mem(self, domid: int) -> bool:
++        return self._send("save {}\n".format(domid))
++
++    def claim_mem(self, domid: int, amount: int | float) -> bool:
++        return self._send("claim {} {}\n".format(domid, int(amount)))
++
+     def close(self) -> None:
+         assert isinstance(self.sock, socket.socket)
+         self.sock.close()
+diff --git a/qubes/qmemman/domainstate.py b/qubes/qmemman/domainstate.py
+index e138c895..b7ee0132 100644
+--- a/qubes/qmemman/domainstate.py
++++ b/qubes/qmemman/domainstate.py
+@@ -43,6 +43,8 @@ class DomainState:  # pylint: disable=too-few-public-methods
+         self.slow_memset_react: bool = False
+         # Domain can't redistribute memory
+         self.paused: bool = False
++        # Reserve domain memory for reuse on the next power cycle.
++        self.reserved: float = 0.0
+ 
+     def __repr__(self) -> str:
+         return self.__dict__.__repr__()
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 8aa3f0cf..d1db9b4b 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -47,6 +47,7 @@ CHECK_PERIOD = max(1, int((CHECK_PERIOD_S + 0.0) / BALLOON_DELAY))
+ #: seconds
+ CHECK_DELTA = CHECK_PERIOD_S * CHECK_MB_S * 1024 * 1024
+ LAST_SECOND = max(1, int(1 / BALLOON_DELAY))
++UNCLAIMED_EXPIRATION_S = 15
+ 
+ 
+ class SystemState:
+@@ -84,8 +85,60 @@ class SystemState:
+ 
+     def del_domain(self, domid) -> None:
+         self.log.debug("del_domain(domid={!r})".format(domid))
++        dom = self.dom_dict[domid]
++        if dom.reserved:
++            self.log.info(
++                "skipping domain {!r} deletion as it will reboot".format(domid)
++            )
++            return
+         self.dom_dict.pop(domid)
+ 
++    def save_mem(self, domid) -> bool:
++        self.log.debug("save_mem(domid={!r})".format(domid))
++        info = self.xc.domain_getinfo(int(domid), 1)
++        if not info or info[0]["domid"] != domid:
++            self.log.warning("domain was removed before saving memory")
++            return False
++        mem_size = info[0]["maxmem_kb"] * 1024
++        self.log.info("domain {!r} holds {!r})".format(domid, mem_size))
++        dom = self.dom_dict[domid]
++        dom.reserved = time.monotonic()
++        dom.paused = True
++        dom.no_progress = True
++        dom.mem_current = 0
++        dom.mem_actual = mem_size
++        dom.mem_max = mem_size
++        dom.mem_used = mem_size
++        dom.last_target = mem_size
++        return True
++
++    def claim_mem(self, old_domid, mem_size) -> bool:
++        self.log.debug(
++            "claim_mem(old_domid={!r}, mem_size={!r})".format(
++                old_domid, mem_size
++            )
++        )
++        # Not in dictionary means the domain never existed or doesn't exist
++        # anymore, due to it being previously reserved, and stayed
++        # unclaimed for too long, until it was released.
++        if old_domid in self.dom_dict:
++            self.dom_dict[old_domid].reserved = 0.0
++            self.del_domain(old_domid)
++        # Borrowing memory can happen in case domain stopped with very few
++        # memory, due to already existent memory pressure.
++        return self.do_balloon(mem_size=mem_size)
++
++    def release_unclaimed_mem(self) -> None:
++        self.log.debug("release_unclaimed_mem()")
++        now = time.monotonic()
++        for dom in list(self.dom_dict.values()):
++            if not dom.reserved:
++                continue
++            if now - dom.reserved >= UNCLAIMED_EXPIRATION_S:
++                self.log.debug("releasing reserved domain %d", dom.domid)
++                dom.reserved = 0.0
++                self.del_domain(dom.domid)
++
+     def get_free_xen_mem(self) -> int:
+         xen_free = int(
+             self.xc.physinfo()["free_memory"] * 1024 * MEM_OVERHEAD_FACTOR
+@@ -127,6 +180,8 @@ class SystemState:
+             if domid_list and domid not in domid_list:
+                 continue
+             dom = self.dom_dict[domid]
++            if dom.reserved:
++                continue
+             dom.paused = paused
+             if dom.paused:
+                 dom.no_progress = True
+@@ -227,6 +282,7 @@ class SystemState:
+         niter = 0
+         prev_mem_actual: dict[str, Optional[int]] = {}
+ 
++        self.release_unclaimed_mem()
+         for dom in self.dom_dict.values():
+             if not dom.paused:
+                 dom.no_progress = False
+@@ -281,6 +337,7 @@ class SystemState:
+         if not dom_memset:
+             return False
+ 
++        self.release_unclaimed_mem()
+         domid_list = list(dom_memset.keys())
+         dom_dict = {
+             domid: state
+@@ -439,11 +496,12 @@ class SystemState:
+             if dom.mem_used is not None:
+                 self.log.info(
+                     "stat: dom {!r} act={} pref={} last_target={}"
+-                    "{}{}{}".format(
++                    "{}{}{}{}".format(
+                         domid,
+                         dom.mem_actual,
+                         qubes.qmemman.algo.pref_mem(dom),
+                         dom.last_target,
++                        " reserved" if dom.reserved else "",
+                         " paused" if dom.paused else "",
+                         " no_progress" if dom.no_progress else "",
+                         (" slow_memset_react" if dom.slow_memset_react else ""),
+@@ -494,6 +552,7 @@ class SystemState:
+             self.log.debug("do-not-membalance file present, returning")
+             return
+ 
++        self.release_unclaimed_mem()
+         self.refresh_mem_actual()
+         self.clear_outdated_error_markers()
+         xenfree = self.get_free_xen_mem()
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index a3f584fe..58d7dd7f 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -1113,7 +1113,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <timer name="tsc" mode="native"/>
+         </clock>
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="disk">
+@@ -1191,7 +1191,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <!-- server_ip is the address of stubdomain. It hosts it's own DNS server. -->
+@@ -1249,7 +1249,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <!-- server_ip is the address of stubdomain. It hosts it's own DNS server. -->
+@@ -1317,7 +1317,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <!-- server_ip is the address of stubdomain. It hosts it's own DNS server. -->
+@@ -1381,7 +1381,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <!-- server_ip is the address of stubdomain. It hosts it's own DNS server. -->
+@@ -1450,7 +1450,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <!-- server_ip is the address of stubdomain. It hosts it's own DNS server. -->
+@@ -1520,7 +1520,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <timer name="tsc" mode="native"/>
+         </clock>
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="disk">
+@@ -1594,7 +1594,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <timer name="tsc" mode="native"/>
+         </clock>
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="disk">
+@@ -1668,7 +1668,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <timer name="tsc" mode="native"/>
+         </clock>
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="disk">
+@@ -1750,7 +1750,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <hostdev type="pci" managed="yes">
+@@ -1865,7 +1865,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <hostdev type="pci" managed="yes">
+@@ -2039,7 +2039,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="cdrom">
+@@ -2132,7 +2132,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="disk">
+@@ -2248,7 +2248,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <interface type="ethernet">
+@@ -2336,7 +2336,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <interface type="ethernet">
+@@ -2408,7 +2408,7 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         </features>
+         <clock offset="variable" adjustment="0" basis="utc" />
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+         <devices>
+             <disk type="block" device="disk">
+diff --git a/qubes/tools/qmemmand.py b/qubes/tools/qmemmand.py
+index bdb8a80f..6bf97b7d 100644
+--- a/qubes/tools/qmemmand.py
++++ b/qubes/tools/qmemmand.py
+@@ -230,6 +230,16 @@ class QMemmanReqHandler(socketserver.BaseRequestHandler):
+                     }
+                     if system_state.do_balloon_dom(dom_memset):
+                         resp = "OK"
++                elif data_args[0].isalpha():
++                    resp = "FAIL"
++                    if data_args[0] == "save":
++                        if system_state.save_mem(domid=data_args[1]):
++                            resp = "OK"
++                    elif data_args[0] == "claim":
++                        if system_state.claim_mem(
++                            old_domid=data_args[1], mem_size=int(data_args[2])
++                        ):
++                            resp = "OK"
+                 resp = str(resp + "\n").encode("ascii")
+ 
+                 self.log.debug("resp={!r}".format(resp))
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index de7505a0..221c38a9 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -347,6 +347,14 @@ def _default_kernelopts(self):
+         ) + extra_opts
+ 
+ 
++QmemmanComands = Literal[
++    "request_mem",
++    "set_mem",
++    "save_mem",
++    "claim_mem",
++    "close",
++]
++
+ LibvirtEvents = Literal[
+     "DEFINED",
+     "UNDEFINED",
+@@ -1274,6 +1282,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         self._is_running = None
+         self._power_state = None
+         self._start_time = None
++        self._old_xid_for_qmemman = -1
+ 
+         # We assume a fully halted VM here. The 'domain-init' handler will
+         # check if the VM is already running.
+@@ -1732,6 +1741,52 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         self.log.info("Started qube")
+         return self
+ 
++    async def send_qmemman(self, rpc: QmemmanComands, *args) -> None:
++        """
++        Send commands to qmemman socket.
++        """
++        if not qmemman_present:
++            return
++
++        qmemman_client = None
++        result = None
++        try:
++            qmemman_client = qubes.qmemman.client.QMemmanClient()
++            result = await asyncio.to_thread(
++                getattr(qmemman_client, rpc), *args
++            )
++        except IOError as e:
++            raise IOError("Failed to connect to qmemman: {!s}".format(e))
++        finally:
++            if qmemman_client:
++                qmemman_client.close()
++        if not result:
++            raise qubes.exc.QubesMemoryError(
++                self,
++                msg="Couldn't send {!s} qmemman request for domain {!r}".format(
++                    rpc, self.name
++                ),
++            )
++
++    async def save_mem(self) -> None:
++        """
++        Inform qmemman it should reserve the domain memory to be used later.
++        """
++        if not qmemman_present:
++            return
++
++        old_xid = self.xid
++        if old_xid == -1:
++            return
++        if self._old_xid_for_qmemman == old_xid:
++            return
++        self._old_xid_for_qmemman = old_xid
++        try:
++            await self.send_qmemman("save_mem", old_xid)
++        except qubes.exc.QubesMemoryError as e:
++            self._old_xid_for_qmemman = -1
++            self.log.error(e)
++
+     @asynccontextmanager
+     async def change_libvirt_state(
+         self,
+@@ -1869,10 +1924,6 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         This is not a Qubes event handler. Instead we do some sanity checks
+         and synchronization with start() and then emits Qubes events.
+         """
+-
+-        self._id = -1
+-        self._stubdom_xid = -1
+-        self._stubdom_uuid = ""
+         self._is_running = False
+         self._power_state = "Halted"
+         self._start_time = None
+@@ -1898,10 +1949,24 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+             if detail == libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT:
+                 self._check_reboot_counter()
++                self.log.info(
++                    "Reboot requested, allowed to start: %s",
++                    self._start_requested,
++                )
+ 
+-            while self.get_power_state() == "Halting":
+-                await asyncio.sleep(0.25)
+             try:
++                if self._start_requested:
++                    await self.save_mem()
++                    self.libvirt_domain.destroy()
++                elif detail == libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT:
++                    self.libvirt_domain.destroy()
++
++                self._id = -1
++                self._stubdom_xid = -1
++                self._stubdom_uuid = ""
++
++                while self.get_power_state() == "Halting":
++                    await asyncio.sleep(0.25)
+                 await self.fire_event_async("domain-stopped")
+                 await self.fire_event_async("domain-shutdown")
+                 if self._start_requested:
+@@ -2435,7 +2500,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             return bool(feature)
+         return False
+ 
+-    def request_mem(self, mem_required=None):
++    def get_boot_mem(self, mem_required=None):
+         if not qmemman_present:
+             return None
+ 
+@@ -2455,21 +2520,34 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             initial_memory = self.memory
+             mem_required = int(initial_memory + stubdom_mem) * 1024 * 1024
+ 
++        mem_required_with_overhead = (
++            mem_required
++            + MEM_OVERHEAD_BASE
++            + self.vcpus * MEM_OVERHEAD_PER_VCPU
++        )
++        maxmem = self.maxmem if self.maxmem else self.memory
++        if self.virt_mode != "pv":
++            # extra overhead to account (possibly future hotplug) memory
++            # 2 pages per 1MB of RAM, see
++            # libxl__get_required_paging_memory()
++            mem_required_with_overhead += maxmem * 8192
++
++        return mem_required_with_overhead
++
++    def request_mem(self, mem_required=None):
++        if not qmemman_present:
++            return None
++
++        mem_boot = self.get_boot_mem(mem_required=mem_required)
+         qmemman_client = qubes.qmemman.client.QMemmanClient()
+         try:
+-            mem_required_with_overhead = (
+-                mem_required
+-                + MEM_OVERHEAD_BASE
+-                + self.vcpus * MEM_OVERHEAD_PER_VCPU
+-            )
+-            maxmem = self.maxmem if self.maxmem else self.memory
+-            if self.virt_mode != "pv":
+-                # extra overhead to account (possibly future hotplug) memory
+-                # 2 pages per 1MB of RAM, see
+-                # libxl__get_required_paging_memory()
+-                mem_required_with_overhead += maxmem * 8192
+-            got_memory = qmemman_client.request_mem(mem_required_with_overhead)
+-
++            if self._old_xid_for_qmemman > 0:
++                got_memory = qmemman_client.claim_mem(
++                    self._old_xid_for_qmemman, mem_boot
++                )
++                self._old_xid_for_qmemman = -1
++            else:
++                got_memory = qmemman_client.request_mem(mem_boot)
+         except IOError as e:
+             raise IOError("Failed to connect to qmemman: {!s}".format(e))
+ 
+diff --git a/templates/libvirt/xen.xml b/templates/libvirt/xen.xml
+index d529d30a..9a898c33 100644
+--- a/templates/libvirt/xen.xml
++++ b/templates/libvirt/xen.xml
+@@ -111,7 +111,7 @@
+ 
+     {% block on %}
+         <on_poweroff>destroy</on_poweroff>
+-        <on_reboot>destroy</on_reboot>
++        <on_reboot>preserve</on_reboot>
+         <on_crash>destroy</on_crash>
+     {% endblock %}
+ 

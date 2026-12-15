@@ -1,0 +1,49 @@
+diff --git a/xen/arch/x86/hvm/hpet.c b/xen/arch/x86/hvm/hpet.c
+index bdd6fa3..d1e8c42 100644
+--- a/xen/arch/x86/hvm/hpet.c
++++ b/xen/arch/x86/hvm/hpet.c
+@@ -217,9 +217,15 @@ static void cf_check hpet_timer_fired(struct vcpu *v, void *data)
+     unsigned int tn = (unsigned long)data;
+     HPETState *h = vcpu_vhpet(v);
+ 
++    /*
++     * vpt drops pt_vcpu_lock before invoking pt->cb, so another vCPU writing
++     * HPET_Tn_CMP can observe isr[tn] still clear and re-arm the level timer
++     * before the first callback acquires h->lock.  Drop the duplicate IO-APIC
++     * assertion so gsi_assert_count stays balanced with HPET_STATUS.
++     */
+     write_lock(&h->lock);
+     if ( __test_and_set_bit(tn, &h->hpet.isr) )
+-        ASSERT_UNREACHABLE();
++        hvm_ioapic_deassert(v->domain, timer_int_route(h, tn));
+     write_unlock(&h->lock);
+ }
+ 
+diff --git a/xen/arch/x86/hvm/vpt.c b/xen/arch/x86/hvm/vpt.c
+index 8e317db..b14b3c0 100644
+--- a/xen/arch/x86/hvm/vpt.c
++++ b/xen/arch/x86/hvm/vpt.c
+@@ -406,6 +406,7 @@ int pt_update_irq(struct vcpu *v)
+                  */
+                 time_cb *cb = NULL;
+                 void *cb_priv = NULL;
++                bool fired = false;
+ 
+                 pt_vcpu_lock(v);
+                 /* Make sure the timer is still on the list. */
+@@ -418,12 +419,15 @@ int pt_update_irq(struct vcpu *v)
+                         pt_irq_fired(v, pt);
+                         cb = pt->cb;
+                         cb_priv = pt->priv;
++                        fired = true;
+                         break;
+                     }
+                 pt_vcpu_unlock(v);
+ 
+                 if ( cb != NULL )
+                     cb(v, cb_priv);
++                else if ( !fired )
++                    hvm_ioapic_deassert(v->domain, irq);
+             }
+         }
+         break;

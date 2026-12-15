@@ -1,0 +1,126 @@
+ISSUE https://github.com/QubesOS/qubes-issues/issues/11371 (snapshot taken 2026-12-14T19:17:46Z)
+Current title: DispVM created from template with non-default guivm/audiovm keeps system-default protected tags [bug:mid]
+State: OPEN; labels: C: core, P: default, needs diagnosis, pr submitted, affects-4.3; updated 2026-12-12T14:42:40Z
+
+===== CURRENT BODY (to be replaced) =====
+### Qubes OS release
+
+Qubes OS 4.3 (`qubes-core-admin` `main` `e27c86b6`)
+
+### Brief summary
+
+When a disposable is created from a template whose `guivm` or `audiovm` differs from the system default, the new disposable keeps the system default's `guivm-*` / `audiovm-*` protected tags instead of matching the template's settings. With `sys-gui` as default `guivm`, a disposable meant to stay on `dom0` GUI still gets `guivm-sys-gui` (which receives `admin-local-rwx`).
+
+### Steps to reproduce
+
+1. Set default `guivm` to `sys-gui` (or default `audiovm` to `sys-audio`).
+2. Set a disposable template's `guivm` to `dom0` (or `None`).
+3. Create a disposable from that template and inspect its tags with `qvm-tags <dispvm> ls`.
+
+### Expected behavior
+
+`clone-properties` updates the disposable's `guivm-*` and `audiovm-*` tags to match the cloned `guivm` and `audiovm` properties.
+
+### Actual behavior
+
+Because tags are set on `domain-init` before `clone-properties` copies the template's settings, the stale `guivm-sys-gui` / `audiovm-sys-audio` tag stays attached.
+
+### Additional information
+
+PR: https://github.com/QubesOS/qubes-core-admin/pull/1014
+
+Observed live in dom0 on Qubes OS 4.3.2 (nested KVM lab, stock `qubes-core-dom0-4.3.53`) with a template whose `audiovm` is empty; its preloaded disposable still gets `audiovm-dom0`:
+
+```text
+preload-test-dvm audiovm=''
+PRE_FIX disp8953 audiovm=''
+PRE_FIX disp8953 tags:
+audiovm-dom0
+created-by-dom0
+guivm-dom0
+```
+
+Unit tests (Fedora 45 container): the 4 new subtests (`guivm` and `audiovm` set to `'dom0'` and to `None`) fail on `main` (`e27c86b6`) and pass with the fix.
+
+Full output (verbatim; only lab host names removed):
+
+<details><summary>Unit tests: main with the new tests, then with the fix</summary>
+
+The patch 02 part of this log belongs to #11372 and is left out here.
+
+```text
+origin/main = e27c86b604addabc59b89ebac42cfe50f3fe2908
+### PRE-FIX: origin/main + only the tests of patch 01
+FAIL: qubes.tests.app/TC_90_Qubes/test_120_dispvm_guivm_tags (guivm='dom0')
+AssertionError: Items in the first set but not the second:
+FAIL: qubes.tests.app/TC_90_Qubes/test_120_dispvm_guivm_tags (guivm=None)
+AssertionError: Items in the first set but not the second:
+FAIL: qubes.tests.app/TC_90_Qubes/test_121_dispvm_audiovm_tags (audiovm='dom0')
+AssertionError: Items in the first set but not the second:
+FAIL: qubes.tests.app/TC_90_Qubes/test_121_dispvm_audiovm_tags (audiovm=None)
+AssertionError: Items in the first set but not the second:
+Ran 2 tests in 0.458s
+FAILED (failures=4)
+### POST-FIX: patch 01
+Ran 2 tests in 0.611s
+OK
+### black 26.12 (pip) -l 80 --check on touched files
+3 files would be left unchanged.
+4 files would be left unchanged.
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11371-11372/prepost.log
+
+</details>
+
+<details><summary>Live dom0 on Qubes OS 4.3.2: a preloaded disposable of a template with audiovm unset gets the default audiovm-dom0 tag</summary>
+
+Pre-fix part of the trace mentioned above, on stock qubes-core-dom0 4.3.53.
+
+```text
+
+=== Trace 41: Live Qubes OS 4.3.2 dom0 preload-dispvm P6-2 (stale firewall, expire, & audiovm-dom0 tag) pre-fix vs post-fix ===
+Date: 2026-12-05T23:52:31Z
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+xen-hypervisor-4.19.6-6.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+dom0 preload-dispvm-max=1
+dom0 preload-dispvm-threshold=1500
+default-dvm preload-dispvm-max=(inherits dom0 global preload-dispvm-max=1 when default_dispvm=default-dvm)
+=== Stock SHA256SUMS (pre-test) ===
+f66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  /usr/lib/python3.13/site-packages/qubes/firewall.py
+e9a1b8970eb0a5bc7db42653f41a345d5e52d6f896cf18143e9b86b207524a82  /usr/lib/python3.13/site-packages/qubes/ext/audio.py
+fa23a879509022a45dc42c176240feba84ff47f0d04d98136e69a10a665c5315  /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+e4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  /usr/lib/python3.13/site-packages/qubes/vm/mix/dvmtemplate.py
+
+=== [1. PRE-FIX (stock qubes-core-dom0-4.3.53): Create preload-test-dvm with audiovm='' and preload-dispvm-max=1] ===
+preload-test-dvm audiovm=''
+preload-test-dvm tags: created-by-dom0 guivm-dom0 
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+Waiting for preloaded disposable from preload-test-dvm...
+PRE_FIX_PRELOADED_DISP=disp8953
+PRE_FIX disp8953 audiovm=''
+PRE_FIX disp8953 tags:
+audiovm-dom0
+created-by-dom0
+guivm-dom0
+PRE_FIX_TAG_BUG_CONFIRMED: audiovm-dom0 wrongly stamped onto disp8953 despite audiovm=''
+```
+
+(Excerpt: lines from `=== [2. PRE-FIX (stock): Tighten` on are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/41-live-preload-dispvm-p602-firewall-expire-and-tags-pre-and-post.txt
+
+</details>
+
+Written with AI assistance.
+
+
+===== COMMENTS =====
+===== LINKED ITEMS =====
+{"source":{"url":"https://github.com/QubesOS/qubes-core-admin/pull/1014","state":"OPEN"}}
+{"source":{"url":"https://github.com/QubesOS/qubes-issues/issues/11372","state":"OPEN"}}

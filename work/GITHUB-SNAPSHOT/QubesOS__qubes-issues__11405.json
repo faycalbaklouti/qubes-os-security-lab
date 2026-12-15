@@ -1,0 +1,35 @@
+{
+ "__typename": "Issue",
+ "number": 11405,
+ "title": "Qubes Windows Tools: file-sender.exe follows directory symlinks inside a copied folder [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2, Qubes Windows Tools 4.3.0-1 (`qubes-windows-tools-4.3.0-1.fc41`, `qubes-core-agent-windows` at `02d51a15`), Windows 11 26H2 qube\n\n### Brief summary\n\nWhen you copy a folder from a Windows qube to another qube, `file-sender.exe` walks into directory symlinks and junctions inside that folder as if they were normal folders. A link to a sibling folder pulls files you didn't select into the copy. A link to a parent folder (`..`) makes the sender recurse without finishing.\n\n### Steps to reproduce\n\n1. From a Linux qube, copy a folder tree to the Windows qube that contains `other/not-selected.txt`, `fwd/photo.txt` and a relative directory symlink `fwd/more -> ../other` (or `fwd/up -> ..`). `file-receiver.exe` recreates the symlink under `Documents\\QubesIncoming\\<sender>`.\n2. In the Windows qube, copy only the `fwd` folder to a Linux qube. The test ran the command that the \"Send To\" shortcut runs:\n   `qrexec-client-vm.exe <dest>|qubes.Filecopy|user|\"C:\\Program Files\\Qubes Tools\\qubes-rpc-services\\file-sender.exe\" %USERPROFILE%\\Documents\\QubesIncoming\\<sender>\\fwd`\n3. Look at `~/QubesIncoming/<windows-qube>/fwd` in the destination qube.\n\n### Expected behavior\n\nCopying `fwd` doesn't follow links out of `fwd` and doesn't loop on a link to a parent folder. On Linux, `qfile-agent` sends a symlink as a symlink entry instead of following it.\n\n### Actual behavior\n\nWith the shipped `file-sender.exe`, the sibling link copies `other/not-selected.txt` as `fwd/more/not-selected.txt`, and the parent link never finishes:\n\n```\n--- scenario link-to-sibling, sender build: installed\n      ./fwd\n      ./fwd/more\n      ./fwd/more/not-selected.txt\n      ./fwd/photo.txt\n--- scenario link-to-parent, sender build: installed\n    sender still running after 15 s (pid 9112); stopped by the test\n```\n\n### Additional information\n\nI don't see a security impact. `file-receiver.exe` already confines incoming symlink targets to `Documents\\QubesIncoming\\<sender>`, so in this test the extra files come from that sender's own incoming folder. The test only used links created by `file-receiver.exe`. User-created links and junctions in other folders go through the same `ProcessDirectory()` code but weren't tested.\n\n`ProcessSingleFile()` in `src/qubes-rpc-services/file-sender/file-sender.c` has a `FIXME: symlink` comment (line 190) and an `#if 0` `S_ISLNK` block (lines 223-235) left over from the Linux `qfile-agent` port, so link handling looks like an open design question. One option is to skip name-surrogate reparse points (`FILE_ATTRIBUTE_REPARSE_POINT` with `IsReparseTagNameSurrogate()`) in `ProcessDirectory()`. A test build that did this fixed both cases above, but it silently leaves links out of the copy with no warning. Sending relative links as symlink entries, as on Linux, or reporting an error would avoid that. I'm filing this as an issue rather than a PR so you can pick the behavior.\n\n<details><summary>Live Windows 11 trace: shipped file-sender.exe (\"installed\"), unmodified source built with mingw-w64 (\"stock\"), and the skip-reparse test build (\"patched\")</summary>\n\n```\n=== T5 2026-12-12T15:59:15Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch; KSM in dom0: 0\n2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  x/file-sender-patched.exe\nbfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  x/file-sender-stock.exe\n2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  C:\\Users\\Public\\u11\\file-sender-patched.exe\nbfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  C:\\Users\\Public\\u11\\file-sender-stock.exe\n1748c2681c5362515ed528df5883b505608db15853cdc36ba320abe8cd0d8a42  C:\\Program Files\\Qubes Tools\\qubes-rpc-services\\file-sender.exe\n--- scenario link-to-sibling, sender build: installed\n    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other\n    win-test then copies only 'fwd' to linux-test; linux-test received:\n      ./fwd\n      ./fwd/more\n      ./fwd/more/not-selected.txt\n      ./fwd/photo.txt\n    sender has exited\n--- scenario link-to-sibling, sender build: stock\n    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other\n    win-test then copies only 'fwd' to linux-test; linux-test received:\n      ./fwd\n      ./fwd/more\n      ./fwd/more/not-selected.txt\n      ./fwd/photo.txt\n    sender has exited\n--- scenario link-to-sibling, sender build: patched\n    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other\n    win-test then copies only 'fwd' to linux-test; linux-test received:\n      ./fwd\n      ./fwd/photo.txt\n    sender has exited\n--- scenario link-to-parent, sender build: installed\n    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..\n    win-test then copies only 'fwd' to linux-test; linux-test received:\n    sender still running after 15 s (pid 9112); stopped by the test\n--- scenario link-to-parent, sender build: stock\n    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..\n    win-test then copies only 'fwd' to linux-test; linux-test received:\n    sender still running after 15 s (pid 7204); stopped by the test\n--- scenario link-to-parent, sender build: patched\n    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..\n    win-test then copies only 'fwd' to linux-test; linux-test received:\n      ./fwd\n      ./fwd/photo.txt\n```\n\n</details>\n\nFull logs, the link-free folder regression run and the test diff: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b19c7e836d279f8e3d7272b512114522f549c206/proofs/QubesOS__qubes-core-agent-windows__file-sender-symlinks/README.md\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T16:46:49Z",
+ "updatedAt": "2026-12-13T15:12:31Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11405",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: windows-tools"
+   },
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": []
+ }
+}

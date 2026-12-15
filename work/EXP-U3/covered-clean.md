@@ -1,0 +1,40 @@
+# EXP-U3 covered-clean: surfaces audited that held up
+
+Versions checked on the R4.3.2 bare-metal dom0 `perf3bm` (boot_id `ef0697c8-6fe4-404b-a5cb-a2e10a927de9`, read-only queries): `fwupd-2.0.16-1.fc41`, `fwupd-qubes-dom0-2.0.16-3.fc41`, `libjcat-0.2.5-1.fc41`, `libxmlb-0.3.24-1.fc41`, `gcab/libgcab1-1.6-7.fc41`, `libarchive-3.7.4-4.fc41`, `openssl-3.2.6-2.fc41`, `edk2-ovmf-xen-20241117-5.fc41`, `seabios-bin-1.16.2-1.fc41`, `ipxe-roms-qemu-20240119-2.gitde8a0821.fc41`, `xen-4.19.6-7.fc41`, `xen-hvm-stubdom-linux(-full)-4.3.4-1.fc41`, `dracut-103-4.fc41`, `grub2-efi-x64-2.06-8.fc41`, `qubes-core-dom0-linux(-kernel-install)-4.3.26-1.fc41`, kernel `6.18.66-2.qubes.fc41`. Repo freshness: `fwupd-qubes-dom0` current = 2.0.16-3, current-testing = 2.0.16-4 (only adds the `--whonix` Heads fix already in the tracker); `kernel-install` 4.3.26 is the newest in current and security-testing.
+
+Note: `perf3bm` has a lab-only `/etc/dracut.conf.d/99-lab-generic.conf` (`hostonly=no`, `omit_dracutmodules+=" qubes-pciback "`); initramfs conclusions below use the shipped config files and the nested-lab initramfs `initramfs-6.18.64-1.qubes.fc41.x86_64.img` (which contains `qubes-pciback`).
+
+## 1. fwupd-qubes-dom0 data path (UpdateVM -> dom0), R4.3.2
+
+| Step | What runs in dom0 on untrusted bytes | Why it holds |
+|---|---|---|
+| `refresh`: `handle_metadata_update()` (`fwupd_receive_updates.py`) | `qvm-run ... cat` writes metadata and `.p7b` into a fresh `tempfile.TemporaryDirectory` under `.../updates/untrusted`, opened `"bx"` (O_EXCL, no symlink follow on create) | Only OpenSSL's CMS/PEM parser touches the untrusted `.p7b` before verification (inherent to any signature check). `openssl cms -verify -content <file> -CAfile /etc/pki/fwupd-metadata/LVFS-CA.pem -no-CApath -no-CAstore -purpose codesign`, stderr must equal exactly `CMS Verification successful\n`, and `filecmp` of `-out` against the file. Live check on dom0: genuine LVFS metadata accepted, forged rejected (`finding-02/poc/dom0-perf3bm-output.txt`). |
+| `_reconstruct_jcat()` | `jcat-tool import` of the already verified `.p7b` and a locally computed `.sha256` | Runs only after verification; inputs are verified bytes. |
+| `fwupdmgr refresh <file> <jcat> <remote>` | fwupd daemon: libjcat JSON/GnuTLS verify, then zstd + libxmlb | Daemon requires signature + checksum (`fu_engine_update_metadata_bytes`, `JCAT_VERIFY_FLAG_REQUIRE_SIGNATURE|REQUIRE_CHECKSUM`) and rejects older signing timestamps than the current metadata (`fu_engine_validate_result_timestamp`, anti-rollback). libxmlb parses only verified metadata. |
+| `update` / `downgrade`: `handle_fw_update()` | `.cab` copied to a fresh temp dir, `sha256` compared with the checksum from fwupd's verified metadata (`_check_shasum`) before `shutil.move` | Nothing parses the cab before the hash match. `fwupdmgr install` (fwupd's own cab parser) and `gcab -x` (Heads path) only see bytes whose SHA-256 comes from LVFS-signed metadata. File name = `basename(url)` from signed metadata. |
+| Archive/path hygiene | `gcab -x --directory=<mkdtemp>` in `_copy_heads_firmware`; only `firmware.rom` copied out | cab content is hash-bound to signed metadata, so member names are LVFS-controlled. Heads `version` path join comes from signed metadata (validation suggestion already in tracker DOM0-BOM-04). |
+| UpdateVM name, commands | `qvm-run --no-shell -- <vm> cat -- <path>` / argv lists | No shell, `--` separators, paths built from trusted config/metadata. |
+
+Already in the tracker and not repeated here: unbounded copy size and parser-differential concerns of patch 0011 (`DOM0-BOM-06`), Heads `--whonix` leak, Heads path without anti-rollback, cached archive not re-hashed (`DOM0-BOM-04`, advisory 32).
+
+Minor items seen, not filed (no boundary crossed, already fixed upstream or cosmetic): `refresh_metadata()` has an inverted check `if not output != "Successfully refreshed metadata manually"` (never triggers; fixed in fwupd `main`); `refresh_metadata_all()` prints per-remote failures but `qubes-fwupdmgr refresh` still exits 0 (still the case in fwupd `main`); `_get_dom0_updates()` would hit an unbound `new_data` on a non-EIO `OSError` (unreachable in practice).
+
+libjcat / gcab fuzzing: the earlier ASan builds on `aws2` (`build-libjcat-unpatched`, `build-gcab-unpatched`) were not used for a finding because in R4.3.2 neither library sees unverified UpdateVM bytes (see table). They are relevant again only if Qubes adopts the upstream 2.1.x flow (finding 02).
+
+## 2. HVM firmware: edk2-ovmf-xen, SeaBIOS, iPXE, hvmloader
+
+- Qubes libvirt template (`/usr/share/qubes/templates/libvirt/xen.xml`): HVMs use `hvmloader` (SeaBIOS) unless the `uefi` feature is set, then `/usr/share/edk2/xen/OVMF.fd`. Boot order is `cdrom`, `hd` only; no network boot device is configured.
+- Stubdomain rootfs (`qemu-stubdom-linux-rootfs`, `-full-rootfs`) contains only `linuxboot_dma.bin`, `vgabios-cirrus.bin`, `vgabios-stdvga.bin`: no NIC option ROMs, so the emulated NIC has no PXE/UNDI ROM.
+- `OvmfXen.dsc` builds the NetworkPkg stack (Fedora `ovmf.common` sets HTTP boot), but OvmfXen has no NIC driver for the stubdom NIC (only `XenBusDxe`, `XenPvBlkDxe`) and there is no option ROM, so the network stack has nothing to bind to. In any case firmware runs inside the HVM's own domain.
+- `qubes-vmm-xen` `xen.spec.in` (release4.3, `9a0e6ec`): hvmloader uses Fedora `seabios-bin` and `edk2-ovmf-xen` (`--with-system-seabios`, `--with-system-ovmf`); the Qubes tools build passes `--disable-ipxe --disable-rombios`. `ipxe-roms-qemu` is installed in dom0 (Recommends) but nothing requires or loads it.
+- Qubes hvmloader patch `1201-patch-gvt-hvmloader.patch.patch` runs inside the guest (guest-owned memory and config space), so it is not a cross-boundary surface. UEFI variables in OvmfXen are not persistent and Secure Boot is not built in; that is a known feature limit, not a boundary issue.
+
+## 3. dom0 initramfs, USB hiding, kernel-install, GRUB
+
+- Ordering: `qubes-pciback.sh` is a dracut `cmdline` hook (`02`); `dracut-cmdline.service` is `Before=dracut-pre-udev.service`, which is `Before=systemd-udevd.service dracut-pre-trigger.service` (dracut 103 `modules.d/98dracut-systemd`). So PCI USB/network controllers are moved to `pciback` before udev coldplug loads drivers.
+- dom0 kernel `6.18.66-2.qubes`: `CONFIG_USB_XHCI_HCD/EHCI/OHCI/UHCI=m`, `CONFIG_USB_STORAGE=m`, `CONFIG_USB_UAS=m`, `CONFIG_USB4=m`, `CONFIG_FIREWIRE_OHCI=m`. No host controller is built in, so no USB device enumerates before the hook. `/usr/lib/modules-load.d` in the initramfs only loads `xen-*`, `uinput`, `scsi_dh`, fwupd's `i2c`/`msr` modules.
+- With USB in dom0 (`usbcore.authorized_default=0` or `rd.qubes.dom0_usb`), initramfs usbguard (`qubes-usbguard.conf`: `ImplicitPolicyTarget=block`, `PresentDevicePolicy=apply-policy`, `AuthorizedDefault=none`) allows only hubs and HID boot interfaces, so USB mass storage cannot be auto-assembled before LUKS unlock. `30_qubes.conf` conditions match dracut `getargbool` false values (`0`, `no`, `off`).
+- LVM activation is limited to `rd.lvm.lv=qubes_dom0/root`/`swap`. Qubes udev rules (`00-qubes-ignore-devices.rules`, `12-qubes-ignore-lvm-devices.rules`, `99z-qubes-mark-ready.rules`) stop disk/persistent-storage processing of VM volumes.
+- Known and tracked upstream, not new: PCI SD card readers stay in dom0 (qubes-issues #2055, #7886); FireWire/Thunderbolt NHI controllers are not covered by `hide_all_usb` (#2454, #4353, #6620, #1673; PCIe hotplug disabled in dom0). Repeated `rd.qubes.hide_pci=` is tracker DOM0-06.
+- `80-grub2.install`, `99-remove-bls.install`: quoting is safe for the values involved (`KVER` from kernel-install, `MACHINE_ID` hex), regeneration paths unchanged. `90-xen-efi.install`: see finding 01.
+- `grub2-2.06-8` (`QubesOS/qubes-grub2` `a5cc7a2`) carries the Fedora 2025 GRUB security backports (e.g. `0290-fs-ufs-Fix-a-heap-OOB-write`, `0291-fs-hfs-Fix-stack-OOB-write`, `0293-fs-tar-Integer-overflow`); GRUB Multiboot ELF loader is already tracker advisory 65.

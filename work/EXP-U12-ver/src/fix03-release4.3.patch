@@ -1,0 +1,40 @@
+From 871fec9d0a3e1466905bccd344a58e4114b39734 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:09:23 +0000
+Subject: [PATCH] qopen-in-vm: limit only the file name, not the whole path
+
+Commit 08d3efbe385b applied the 248-byte limit to the whole path given to
+qvm-open-in-vm. For a path longer than that, the temporary file for the
+edited content is created next to a truncated name in a parent
+directory, or not at all (then the edit lands in /tmp), and rename()
+fails if that directory is on another filesystem.
+
+Keep the directory part and limit only the last component, which is
+what NAME_MAX applies to.
+
+Fixes: 08d3efbe385b ("qopen-in-vm: limit filename length to mkstemp()")
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qopen-in-vm.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qopen-in-vm.c b/qubes-rpc/qopen-in-vm.c
+index 06eb0539..731c7ce0 100644
+--- a/qubes-rpc/qopen-in-vm.c
++++ b/qubes-rpc/qopen-in-vm.c
+@@ -91,7 +91,11 @@ void recv_file(const char *fname)
+ {
+     int tmpfd = -1;
+     char *tempfile;
+-    if (asprintf(&tempfile, "%.248s.XXXXXX", fname) != -1) {
++    const char *base = strrchr(fname, '/');
++    int dirlen = base ? (int)(base + 1 - fname) : 0;
++
++    /* limit only the last path component, the directory must stay intact */
++    if (asprintf(&tempfile, "%.*s%.248s.XXXXXX", dirlen, fname, fname + dirlen) != -1) {
+         tmpfd = mkstemp(tempfile);
+     }
+     if (tmpfd < 0)
+-- 
+2.43.0
+

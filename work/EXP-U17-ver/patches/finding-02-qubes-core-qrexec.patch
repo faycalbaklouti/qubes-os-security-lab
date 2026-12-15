@@ -1,0 +1,140 @@
+From aa6f9c8d3604299cba6ee5764ed6421a8ee0e298 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:44:10 +0000
+Subject: [PATCH] policy: restrict ValidateParser includes to policy dirs
+
+PolicyAdmin restricts direct targets to policy_path and
+policy_path/include, matching the Policy API boundary documented in
+ToposortMixIn.save_included_path(). However, ValidateParser resolved
+!include, !include-service, and !include-dir directives without checking
+that the target stayed within those directories, allowing a Policy Admin
+RPC client to open files outside policy_path and observe tokens via
+PolicySyntaxError messages.
+
+Reject out-of-bounds !include, !include-service, and !include-dir
+targets (as well as !include-dir pointing to policy_path itself) inside
+ValidateParser while leaving FilePolicy unchanged for local dom0 files.
+---
+ qrexec/policy/parser.py      | 40 +++++++++++++++++++++++++++++++
+ qrexec/tests/policy/admin.py | 46 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 86 insertions(+)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..32829d8 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -2165,10 +2165,39 @@ class ValidateParser(FilePolicy):
+             if path.parent == dirpath and content is not None:
+                 self.load_policy_file(io.StringIO(content), path)
+ 
++    def _validate_included_path(
++        self,
++        path: pathlib.Path,
++        included_path: pathlib.PurePosixPath,
++        *,
++        filepath,
++        lineno,
++        is_dir: bool = False,
++    ) -> None:
++        assert self.policy_path is not None
++        base_path = pathlib.Path(self.policy_path).resolve()
++        include_path = (base_path / "include").resolve()
++        if is_dir:
++            allowed = path == include_path
++        else:
++            allowed = path.parent in (base_path, include_path)
++        if not allowed:
++            raise exc.PolicySyntaxError(
++                filepath,
++                lineno,
++                "invalid path {}, only paths inside the directories "
++                "{policypath} and {policypath}/include are considered".format(
++                    included_path, policypath=self.policy_path
++                ),
++            )
++
+     def resolve_filepath(
+         self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+     ) -> Tuple[TextIO, pathlib.PurePath]:
+         path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
+         if path in self.overrides:
+             if self.overrides[path] is None:
+                 raise exc.PolicySyntaxError(
+@@ -2181,6 +2210,17 @@ class ValidateParser(FilePolicy):
+             included_path, filepath=filepath, lineno=lineno
+         )
+ 
++    def resolve_dirpath(
++        self, included_path: pathlib.PurePosixPath, *, filepath, lineno
++    ) -> pathlib.Path:
++        path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno, is_dir=True
++        )
++        return super().resolve_dirpath(
++            included_path, filepath=filepath, lineno=lineno
++        )
++
+     def handle_rule(self, rule, *, filepath, lineno):
+         pass
+ 
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index aeacac6..a558694 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -278,3 +278,49 @@ def test_api_get_files(policy_dir, api):
+         PolicyAdminProtocolException, match="contains invalid characters"
+     ):
+         api.handle_request("policy.GetFiles", "service+param", b"")
++
++
++def test_api_replace_rejects_out_of_bounds_includes(policy_dir, api):
++    outside_file = policy_dir.parent / "dom0_secret.txt"
++    outside_file.write_text("TOKEN_1 TOKEN_2 SECRET_TOKEN_3\n")
++    outside_dir = policy_dir.parent / "outside.d"
++    outside_dir.mkdir()
++    (outside_dir / "10-ext.policy").write_text("rpc.Name * * * deny\n")
++
++    with pytest.raises(PolicyAdminSyntaxException) as exc_info:
++        api.handle_request(
++            "policy.Replace",
++            "30-test",
++            f"new\n!include-service rpc.Name * {outside_file}\n".encode(),
++        )
++    assert "SECRET_TOKEN_3" not in str(exc_info.value)
++    assert "only paths inside the directories" in str(exc_info.value)
++
++    (policy_dir / "50-svc.policy").write_text(
++        "!include-service rpc.Name * include/svc-inc\n"
++    )
++    (policy_dir / "include/svc-inc").write_text("@anyvm @anyvm deny\n")
++    with pytest.raises(PolicyAdminSyntaxException) as exc_info2:
++        api.handle_request(
++            "policy.include.Replace",
++            "svc-inc",
++            b"any\n!include ../dom0_secret.txt\n",
++        )
++    assert "SECRET_TOKEN_3" not in str(exc_info2.value)
++    assert "only paths inside the directories" in str(exc_info2.value)
++
++    with pytest.raises(
++        PolicyAdminSyntaxException, match="only paths inside the directories"
++    ):
++        api.handle_request(
++            "policy.Replace", "30-dir", b"new\n!include-dir ../outside.d\n"
++        )
++    assert not (policy_dir / "30-dir.policy").exists()
++
++    with pytest.raises(
++        PolicyAdminSyntaxException, match="only paths inside the directories"
++    ):
++        api.handle_request(
++            "policy.Replace", "30-selfdir", b"new\n!include-dir .\n"
++        )
++    assert not (policy_dir / "30-selfdir.policy").exists()
+-- 
+2.43.0
+

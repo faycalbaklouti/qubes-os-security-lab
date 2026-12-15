@@ -1,0 +1,222 @@
+From 662d1031f3164bf23d9c181333220efa0dab5d86 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:46:49 +0000
+Subject: [PATCH] events: handle NUL-delimited event fields larger than 64 KiB
+
+EventsDispatcher._listen_for_events() reads NUL-delimited fields with
+asyncio.StreamReader.readuntil(b'\0') using the default 64 KiB stream
+limit. When qubesd emits an event argument larger than 64 KiB (such as
+"features-request" carrying ~23 QubesDB entries of 3 KiB each via
+qubes.FeaturesRequest, allowed by default policy from @anyvm),
+readuntil() raises asyncio.LimitOverrunError.
+
+Because listen_for_events() only catches OSError and
+QubesDaemonCommunicationError, LimitOverrunError terminates the event
+listener task permanently: qvm-start-daemon exits for the rest of the
+session, and desktop tray widgets (qui-domains, qui-devices,
+qui-clipboard, qui-updates) block inside modal error dialogs.
+
+Read NUL-delimited tokens in chunks when LimitOverrunError occurs, up to
+a 16 MiB safety bound above which QubesDaemonCommunicationError is
+raised so listen_for_events() closes and reconnects cleanly.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/events/__init__.py |  41 +++++++++++--
+ qubesadmin/tests/events.py    | 106 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 142 insertions(+), 5 deletions(-)
+
+diff --git a/qubesadmin/events/__init__.py b/qubesadmin/events/__init__.py
+index b976162..79f670c 100644
+--- a/qubesadmin/events/__init__.py
++++ b/qubesadmin/events/__init__.py
+@@ -50,6 +50,9 @@ POWER_EVENTS = [
+ ]
+ 
+ 
++MAX_EVENT_TOKEN_LEN = 16 * 1024 * 1024
++
++
+ class EventsDispatcher:
+     ''' Events dispatcher, responsible for receiving events and calling
+     appropriate handlers'''
+@@ -179,6 +182,34 @@ class EventsDispatcher:
+             # avoid busy-loop if qubesd is dead
+             await asyncio.sleep(qubesadmin.config.QUBESD_RECONNECT_DELAY)
+ 
++    @staticmethod
++    async def _read_token(reader: asyncio.StreamReader) -> bytes:
++        """Read a NUL-terminated token, handling tokens larger than
++        StreamReader default 64 KiB limit up to MAX_EVENT_TOKEN_LEN."""
++        chunks = bytearray()
++        while True:
++            try:
++                part = await reader.readuntil(b'\0')
++            except asyncio.LimitOverrunError as err:
++                if err.consumed <= 0 or (
++                        len(chunks) + err.consumed > MAX_EVENT_TOKEN_LEN):
++                    raise qubesadmin.exc.QubesDaemonCommunicationError(
++                        'Event token exceeds maximum size') from err
++                chunks.extend(await reader.readexactly(err.consumed))
++            except asyncio.IncompleteReadError as err:
++                if chunks:
++                    raise asyncio.IncompleteReadError(
++                        bytes(chunks) + err.partial, err.expected) from err
++                raise
++            else:
++                if not chunks:
++                    return part
++                if len(chunks) + len(part) > MAX_EVENT_TOKEN_LEN:
++                    raise qubesadmin.exc.QubesDaemonCommunicationError(
++                        'Event token exceeds maximum size')
++                chunks.extend(part)
++                return bytes(chunks)
++
+     async def _listen_for_events(self, vm: QubesVM | None=None) -> bool:
+         '''
+         Listen for events and call appropriate handlers.
+@@ -197,22 +228,22 @@ class EventsDispatcher:
+             some_event_received = False
+             while not reader.at_eof():
+                 try:
+-                    event_header = await reader.readuntil(b'\0')
++                    event_header = await self._read_token(reader)
+                     if event_header != b'1\0':
+                         raise qubesadmin.exc.QubesDaemonCommunicationError(
+                             'Non-event received on events connection: '
+                             + repr(event_header))
+-                    subject = (await reader.readuntil(b'\0'))[:-1].decode(
++                    subject = (await self._read_token(reader))[:-1].decode(
+                         'utf-8')
+-                    event = (await reader.readuntil(b'\0'))[:-1].decode(
++                    event = (await self._read_token(reader))[:-1].decode(
+                         'utf-8')
+                     kwargs = {}
+                     while True:
+-                        key = (await reader.readuntil(b'\0'))[:-1].decode(
++                        key = (await self._read_token(reader))[:-1].decode(
+                             'utf-8')
+                         if not key:
+                             break
+-                        value = (await reader.readuntil(b'\0'))[:-1].\
++                        value = (await self._read_token(reader))[:-1].\
+                             decode('utf-8')
+                         kwargs[key] = value
+                 except BrokenPipeError:
+diff --git a/qubesadmin/tests/events.py b/qubesadmin/tests/events.py
+index 0fa3801..66e4c52 100644
+--- a/qubesadmin/tests/events.py
++++ b/qubesadmin/tests/events.py
+@@ -343,3 +343,109 @@ class TC_10_FeatureTagEvents(qubesadmin.tests.QubesTestCase):
+                 side_effect=lambda: flow.append('invalidate')):
+             self.dispatcher.handle(None, 'connection-established')
+         self.assertEqual(flow, ['invalidate', 'callback'])
++
++
++class TC_20_LargeEventTokens(qubesadmin.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        self.dispatcher = qubesadmin.events.EventsDispatcher(self.app)
++
++    async def mock_get_events_reader(self, stream, cleanup, _exc, _vm):
++        return stream, cleanup
++
++    async def _feed_stream(self, stream, chunks):
++        for chunk in chunks:
++            stream.feed_data(chunk)
++            await asyncio.sleep(0.005)
++        stream.feed_eof()
++
++    def test_000_token_over_64k_single_and_multi_chunk(self):
++        loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(loop)
++        try:
++            stream = asyncio.StreamReader()
++            cleanup_func = unittest.mock.Mock()
++            self.dispatcher._get_events_reader = (
++                lambda vm=None: self.mock_get_events_reader(
++                    stream, cleanup_func, None, vm))
++            events_seen = []
++            self.dispatcher.add_handler(
++                '*', lambda subj, ev, **kw: events_seen.append((subj, ev, kw)))
++
++            large_dict_repr = repr({
++                f'supported-rpc.item-{i:02d}': 'A' * 3000 for i in range(24)
++            }).encode('ascii')
++            self.assertGreater(len(large_dict_repr), 65536)
++
++            ev1 = (b'1\0some-vm\0features-request\0untrusted_features\0'
++                   + large_dict_repr + b'\0\0')
++            ev2 = b'1\0some-vm\0domain-start\0start_guid\0True\0\0'
++
++            chunks = [ev1, ev1[:40000], ev1[40000:80000], ev1[80000:], ev2]
++            asyncio.ensure_future(self._feed_stream(stream, chunks))
++            loop.run_until_complete(
++                self.dispatcher.listen_for_events(reconnect=False))
++
++            self.assertEqual(len(events_seen), 3)
++            self.assertEqual(events_seen[0][1], 'features-request')
++            self.assertEqual(
++                events_seen[0][2]['untrusted_features'].encode('ascii'),
++                large_dict_repr)
++            self.assertEqual(events_seen[1][1], 'features-request')
++            self.assertEqual(events_seen[2][1], 'domain-start')
++            self.assertEqual(events_seen[2][2], {'start_guid': 'True'})
++            cleanup_func.assert_called_once_with()
++        finally:
++            loop.close()
++
++    def test_001_oversized_token_reconnects_cleanly(self):
++        loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(loop)
++        try:
++            stream1 = asyncio.StreamReader()
++            stream2 = asyncio.StreamReader()
++            cleanup1 = unittest.mock.Mock()
++            cleanup2 = unittest.mock.Mock()
++            calls = []
++
++            async def get_reader(vm=None):
++                calls.append(vm)
++                if len(calls) == 1:
++                    stream1.feed_data(
++                        b'1\0some-vm\0bad\0k\0' + b'X' * 150000)
++                    return stream1, cleanup1
++                stream2.feed_data(b'1\0some-vm\0domain-start\0\0')
++                stream2.feed_eof()
++                self.dispatcher.stop()
++                return stream2, cleanup2
++
++            self.dispatcher._get_events_reader = get_reader
++            with unittest.mock.patch.object(
++                    qubesadmin.events, 'MAX_EVENT_TOKEN_LEN', 100000), \
++                 unittest.mock.patch.object(
++                    qubesadmin.config, 'QUBESD_RECONNECT_DELAY', 0.01):
++                loop.run_until_complete(
++                    self.dispatcher.listen_for_events(reconnect=True))
++
++            cleanup1.assert_called_once_with()
++            cleanup2.assert_called_once_with()
++        finally:
++            loop.close()
++
++    def test_002_truncated_large_token_raises_incomplete_read(self):
++        loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(loop)
++        try:
++            stream = asyncio.StreamReader()
++            cleanup_func = unittest.mock.Mock()
++            self.dispatcher._get_events_reader = (
++                lambda vm=None: self.mock_get_events_reader(
++                    stream, cleanup_func, None, vm))
++            stream.feed_data(b'1\0some-vm\0ev\0k\0' + b'Z' * 70000)
++            stream.feed_eof()
++            with self.assertRaises(asyncio.IncompleteReadError) as ctx:
++                loop.run_until_complete(
++                    self.dispatcher.listen_for_events(reconnect=False))
++            self.assertEqual(len(ctx.exception.partial), 70000)
++        finally:
++            loop.close()
+-- 
+2.43.0
+

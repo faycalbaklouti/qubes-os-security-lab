@@ -1,0 +1,52 @@
+### run pr704: fw e2e-l4-f704 template e2e-l4-t704  [2026-12-12T15:06:15Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+xen_version            : 4.19.6
+6.18.64-1.qubes.fc41.x86_64
+server (e2e-l4-up as seen by fw) ip: 10.137.0.23; client ip 10.137.0.28
+### fw package and file under test  [2026-12-12T15:06:20Z]
+qubes-core-agent-4.3.48-1.l4pr704.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.l4pr704.fc44.noarch
+conntrack-tools-1.4.9-2.fc44.x86_64
+nftables-1.1.6-2.fc44.x86_64
+6.18.66-2.qubes.fc41.x86_64
+475c82bdc270f6b2da838cc823e8bb61cb93a7ffcef69134f5b87a3b81cc4084  /usr/lib/python3.14/site-packages/qubesagent/firewall.py
+active
+LISTEN 0      8            0.0.0.0:18080      0.0.0.0:*   
+4
+### rules before (default: accept all)  [2026-12-12T15:06:24Z]
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  -     -         -        -               -          -       -
+connected sport 43476
+### phase 1: before tightening (8 s)  [2026-12-12T15:06:33Z]
+server bytes: 1800  fw out tcp/18080 pkts: 2  fw out icmp pkts: 22
+tcp      6 src=10.137.0.28 dst=10.137.0.23 sport=43476 dport=18080 src=10.137.0.23 dst=10.137.0.36 sport=18080 dport=43476 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+icmp     1 29 src=10.137.0.28 dst=10.137.0.23 type=8 code=0 id=16741 src=10.137.0.23 dst=10.137.0.36 type=0 code=0 id=16741 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+### tighten: drop tcp 2000-20000 and drop icmp, at the top of the list  [2026-12-12T15:06:36Z]
+tighten time (epoch): 1797087996.403
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     tcp       2000-20000  -               -          -       -
+1   drop    -     icmp      -           -               -          -       -
+2   accept  -     -         -           -               -          -       -
+### phase 2: 15 s window starting 4 s after tightening  [2026-12-12T15:07:00Z]
+server bytes received in window: 0
+tcp/18080 packets leaving fw in window: 0
+icmp echo-requests leaving fw in window: 0
+[conntrack in fw for the old flows]
+(end)
+### new connection after tightening (expect refused/timeout on both stock and patched)  [2026-12-12T15:07:00Z]
+OSError: [Errno 113] No route to host
+### regression: reset rules -> a new connection works again  [2026-12-12T15:07:01Z]
+NEW CONNECTION OPENED
+2 packets transmitted, 2 received, 0% packet loss, time 1004ms
+### after the rules were tightened (from 1797087996.403 + 5 s until the client stops)  [2026-12-12T15:07:25Z]
+server: receives after tighten+5s: 11 bytes: 6402
+client: ping replies after tighten+5s: 0
+### client side results  [2026-12-12T15:07:27Z]
+connected sport 43476
+sends 89 error None
+25 packets transmitted, 24 received, +1 errors, 4% packet loss, time 12110ms
+rtt min/avg/max/mdev = 4.503/11.864/65.585/11.844 ms
+active
+(journal errors end)
+### end pr704  [2026-12-12T15:07:28Z]

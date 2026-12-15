@@ -1,0 +1,155 @@
+commit 9078bc63fd0b6ab28129785106d8cccc09a69ca8
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Fri Nov 6 02:04:26 2026 +0900
+
+    vm: don't fail loading when a running qube's QubesDB is gone
+    
+    On load, a running qube gets a QubesDB watch. If its QubesDB daemon
+    has exited, connecting raised qubesdb.Error and the whole load failed,
+    so qubesd could not start. Log it and go on without the watch, as for
+    a qube whose QubesDB is not up.
+    
+    Also clear the old watch handle before reconnecting, so a failed
+    reconnect does not leave a closed one behind, and only treat a
+    DisconnectedError from reading the watch as the watch going away, not
+    one raised by an event handler.
+
+diff --git a/qubes/tests/vm/init.py b/qubes/tests/vm/init.py
+index ba9ed634..2bf98686 100644
+--- a/qubes/tests/vm/init.py
++++ b/qubes/tests/vm/init.py
+@@ -21,6 +21,8 @@ import sys
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import unittest.mock
++
+ import lxml.etree
+ 
+ import qubes
+@@ -190,6 +192,38 @@ class TC_10_LocalVM(qubes.tests.QubesTestCase):
+         vm.fire_event("domain-load")
+         self.assertEqual(vm.tags, {"testtag"})
+ 
++    def test_004_qdb_watch_handler_error(self):
++        """A DisconnectedError raised by an event handler keeps the watch."""
++        import qubesdb  # pylint: disable=import-error
++
++        vm = TestVM(None, None, qid=1, name="testvm")
++        watch = unittest.mock.Mock()
++        watch.read_watch.return_value = "/test"
++        vm._qdb_connection_watch = watch
++        vm._qdb_watch_paths = {"/test"}
++        vm.fire_event = unittest.mock.Mock(
++            side_effect=qubesdb.DisconnectedError()
++        )
++        loop = unittest.mock.Mock()
++        with self.assertRaises(qubesdb.DisconnectedError):
++            vm._qdb_watch_reader(loop)
++        self.assertIs(vm._qdb_connection_watch, watch)
++        loop.remove_reader.assert_not_called()
++
++    def test_005_qdb_watch_disconnected(self):
++        """A lost QubesDB watch connection closes and drops the watch."""
++        import qubesdb  # pylint: disable=import-error
++
++        vm = TestVM(None, None, qid=1, name="testvm")
++        watch = unittest.mock.Mock()
++        watch.read_watch.side_effect = qubesdb.DisconnectedError()
++        vm._qdb_connection_watch = watch
++        loop = unittest.mock.Mock()
++        vm._qdb_watch_reader(loop)
++        self.assertIsNone(vm._qdb_connection_watch)
++        watch.close.assert_called_once_with()
++        loop.remove_reader.assert_called_once_with(watch.watch_fd())
++
+ 
+ class TC_20_Tags(qubes.tests.QubesTestCase):
+     def setUp(self):
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index deded5b6..f4cb1615 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -454,6 +454,28 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         self.assertNotIn("service.qubes-update-check", vm.features)
+         self.assertNotIn("check-updates", vm.features)
+ 
++    def test_007_load_running_qdb_lost(self):
++        """Loading a running qube whose QubesDB is gone logs it and goes on."""
++        import qubesdb  # pylint: disable=import-error
++
++        vm = self.get_vm()
++        old_watch = unittest.mock.Mock()
++        vm._qdb_connection_watch = old_watch
++        self.app.vmm.offline_mode = False
++        with unittest.mock.patch.object(
++            vm, "is_running", lambda: True
++        ), unittest.mock.patch(
++            "qubesdb.QubesDB", side_effect=qubesdb.Error(111, "refused")
++        ), unittest.mock.patch(
++            "asyncio.get_event_loop"
++        ), unittest.mock.patch.object(
++            vm, "log"
++        ):
++            vm.on_domain_init_loaded("domain-load")
++            vm.log.warning.assert_called_once()
++        old_watch.close.assert_called_once_with()
++        self.assertIsNone(vm._qdb_connection_watch)
++
+     def test_100_qid(self):
+         vm = self.get_vm()
+         self.assertIsInstance(vm.qid, int)
+diff --git a/qubes/vm/__init__.py b/qubes/vm/__init__.py
+index c8fbbc06..d583c190 100644
+--- a/qubes/vm/__init__.py
++++ b/qubes/vm/__init__.py
+@@ -657,17 +657,16 @@ class LocalVM(BaseVM):
+ 
+         try:
+             path = self._qdb_connection_watch.read_watch()
+-            for watched_path in self._qdb_watch_paths:
+-                if watched_path == path or (
+-                    watched_path.endswith("/") and path.startswith(watched_path)
+-                ):
+-                    self.fire_event(
+-                        "domain-qdb-change:" + watched_path, path=path
+-                    )
+         except qubesdb.DisconnectedError:
+             loop.remove_reader(self._qdb_connection_watch.watch_fd())
+             self._qdb_connection_watch.close()
+             self._qdb_connection_watch = None
++            return
++        for watched_path in self._qdb_watch_paths:
++            if watched_path == path or (
++                watched_path.endswith("/") and path.startswith(watched_path)
++            ):
++                self.fire_event("domain-qdb-change:" + watched_path, path=path)
+ 
+     def start_qdb_watch(self, loop=None):
+         """Start watching QubesDB
+@@ -681,6 +680,7 @@ class LocalVM(BaseVM):
+                 self._qdb_connection_watch.watch_fd()
+             )
+             self._qdb_connection_watch.close()
++            self._qdb_connection_watch = None
+ 
+         import qubesdb  # pylint: disable=import-error
+ 
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 6aaf5723..4535e3e9 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1306,7 +1306,12 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             self.storage = qubes.storage.Storage(self)
+ 
+         if not self.app.vmm.offline_mode and self.is_running():
+-            self.start_qdb_watch()
++            import qubesdb  # pylint: disable=import-error
++
++            try:
++                self.start_qdb_watch()
++            except qubesdb.Error as e:
++                self.log.warning("Cannot watch QubesDB: %s", e)
+             self._domain_stopped_event_received = False
+             self._domain_stopped_event_handled = False
+ 

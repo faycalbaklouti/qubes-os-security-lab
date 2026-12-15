@@ -1,0 +1,45 @@
+From f090789ae257b3076a56de2c5483ca561134ef2a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:57:41 +0000
+Subject: [PATCH] global config: don't merge device rules of different modes or
+ backends
+
+Device Assignments groups the assignments of one device into one row,
+keyed by device id, port id and options only. An auto-attach and an
+ask-to-attach assignment of the same device ended up in one row that
+shows the mode of the first one, and saving an edit of that row wrote
+that mode to every qube in it. The same happened to devices with the
+same port and device id in two backend qubes.
+
+Add the backend qube and the mode to the key.
+---
+ qubes_config/global_config/device_attachments.py | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index cac27dd..a78bd27 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -952,17 +952,19 @@ class AttachmentHandler(DevicePolicyHandler):
+ 
+     @staticmethod
+     def assignment_id(device_assignment: DeviceAssignment):
+-        """Unique identifier of a device_assignment, consists of a device id,
+-        port id and options."""
++        """Identifier of the rule a device_assignment belongs to; assignments
++        that differ only in the frontend qube are shown as one rule."""
+         return (
++            str(device_assignment.backend_domain),
+             device_assignment.device_id,
+             device_assignment.port_id,
++            device_assignment.mode,
+             str(device_assignment.options),
+         )
+ 
+     def load_current_state(self):
+         """Load system state"""
+-        assignments: dict[tuple[str, str, str], list[DeviceAssignment]] = {}
++        assignments: dict[tuple, list[DeviceAssignment]] = {}
+         for assignment, _ in self.device_policy_manager.get_assignments(self.classes):
+             if not self.assignment_filter(assignment):
+                 continue

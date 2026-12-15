@@ -1,0 +1,23 @@
+# Finding 02: Stalling NetVM Causes `libxl`/`libvirt` Desync That Permanently Wedges `qvm-prefs <app> netvm` Until AppVM Restart
+
+## Summary
+When a NetVM refuses to release a VIF backend during `qvm-prefs <app> netvm ''` (or switching `netvm`), `libxl_device_nic_remove()` escalates from `LIBXL__FORCE_AUTO` to `LIBXL__FORCE_ON` after 10 s, times out again at 20 s, deletes all XenStore VIF entries via `libxl__device_destroy()`, and still returns `ERROR_TIMEDOUT (-9)`. `libvirt`'s `libxlDomainDetachNetDevice()` treats any non-zero return as a failed detach and keeps the deleted NIC in `vm->def->nets`. Every subsequent `qvm-prefs <app> netvm ...` call then fails immediately in `libxl_mac_to_device_nic()` (which fails without calling `virReportError()`, producing `libvirtError: An error occurred, but the cause is unknown`), permanently wedging network reconfiguration for that running AppVM until the AppVM is restarted.
+
+- Component / Version: Xen `libxl` (`tools/libs/light/libxl_device.c:1214-1229, 1443-1450`) + `libvirt` (`src/libxl/libxl_driver.c:3937-3961`, `3373-3388`); tested live on Qubes OS 4.3.2 (`xen-libs-4.19.6-7.fc41`, `libvirt-daemon-driver-libxl-10.5.0-3.fc41`, `qubes-core-dom0-4.3.53-1.fc41`).
+- Attacker / Boundary: Compromised or hung NetVM (`sys-net` / `sys-firewall`; or storage backend `sys-usb` for `libxlDomainDetachDeviceDiskLive`) -> dom0 `virtxend` / `qubesd` control plane for an attached AppVM.
+- Severity & Threat-Model Classification: Medium reliability/availability bug (non-security DoS under the Qubes threat model). On the data plane, `libxl__device_destroy()` does delete `/local/domain/<fe>/device/vif`, `/libxl/<fe>/device/vif`, and `/local/domain/<net>/backend/vif/<fe>`, so the XenStore VIF link is torn down and `virtxend` never crashes. Impact is control-plane desync that prevents disconnecting or reassigning the running AppVM's `netvm` until the AppVM shuts down.
+- Evidence Tier: Live nested Qubes OS 4.3.2 dom0 (`poc/f2-standalone.log`, `poc/t5a-net-stall-state.log`).
+
+## Root Cause
+1. `LIBXL_DEFINE_DEVICE_REMOVE(nic)` (`libxl_internal.h:3889-3891`) calls `libxl__initiate_device_generic_remove()` with `aodev->force.flag = LIBXL__FORCE_AUTO`.
+2. When `backend/vif/<fe>/0/state` fails to reach `XenbusStateClosed` (6) within `LIBXL_DESTROY_TIMEOUT` (10 s), `device_backend_callback()` (`libxl_device.c:1214-1220`) sets `aodev->force.flag = LIBXL__FORCE_ON` and retries (deleting `fe_path` and waiting another 10 s).
+3. On the second timeout (`rc = ERROR_TIMEDOUT`), `device_hotplug_done()` (`libxl_device.c:1444-1449`) checks `(aodev->force.flag == LIBXL__FORCE_ON || !aodev->rc)` and calls `libxl__device_destroy()`, wiping all XenStore VIF trees, while leaving `aodev->rc = ERROR_TIMEDOUT`.
+4. `libvirt`'s `libxlDomainDetachNetDevice()` (`src/libxl/libxl_driver.c:3937-3961`) only calls `virDomainNetRemove(vm->def, detachidx)` when `ret == 0`. On all later calls, `libxl_mac_to_device_nic()` (`line 3937`) returns failure because `/libxl/<fe>/device/vif` is gone, jumps to `cleanup:` without calling `virReportError()`, and leaves `qubesd` permanently unable to change `netvm`.
+5. `libxlDomainDetachDeviceDiskLive()` (`src/libxl/libxl_driver.c:3373-3388`) has the same control-plane pattern for `libxl_device_disk_remove()`.
+
+## Live Reproduction (`poc/f2-standalone.log` and `poc/t5a-net-stall-state.log`)
+- In `poc/t5a-net-stall-state.log`: after 20.56 s detach under stall, `xl network-list e2e-u29-app` is empty and all three XenStore VIF paths return `No such file or directory`, while `virsh -c xen:/// domiflist e2e-u29-app` still reports `00:16:3e:5e:6c:00` and `qvm-ls` still shows `e2e-u29-app|Running|e2e-u29-net`. Subsequent `qvm-prefs e2e-u29-app netvm ''` and `qvm-prefs e2e-u29-app netvm sys-firewall` both fail immediately (`rc=1`) with `qubesd` logging `libvirt.libvirtError: An error occurred, but the cause is unknown`.
+- In `poc/f2-standalone.log`: reproduced cleanly from a fresh `e2e-u29-app` (`domid 16`) by having `e2e-u29-net` stop `xendriverdomain.service` and hold `backend/vif/16/0/state = 4`, then restarting `xendriverdomain.service` and retrying `qvm-prefs`: the retry triggers the 20 s `FORCE_ON` cleanup (`virtxend`: `internal error: libxenlight failed to detach network device`) and permanently wedges `qvm-prefs e2e-u29-app netvm sys-firewall` (`rc=1`, `libvirt.libvirtError: An error occurred, but the cause is unknown`). `qvm-shutdown --wait --force e2e-u29-app` exits cleanly (`rc=0`), clearing the wedge; `virtxend` PID 2295 remains healthy.
+
+## Disposition
+`tracker-only (code analysis + live lab test, no user report)` per the `qubes-devel` steer (`marmarek msg06016`).

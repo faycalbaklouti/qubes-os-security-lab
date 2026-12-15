@@ -1,0 +1,97 @@
+# qtwebengine-chromium 55749ed0 chromium/third_party/pdfium/core/fpdfdoc/cpdf_nametree.cpp (excerpt): CVE-2026-9958 pre-fix code
+    21  #include "third_party/base/memory/ptr_util.h"
+    22  
+    23  namespace {
+    24  
+    25  constexpr int kNameTreeMaxRecursion = 32;
+    26  
+    27  std::pair<WideString, WideString> GetNodeLimitsAndSanitize(
+    28      CPDF_Array* pLimits) {
+    29    DCHECK(pLimits);
+    30    WideString csLeft = pLimits->GetUnicodeTextAt(0);
+    31    WideString csRight = pLimits->GetUnicodeTextAt(1);
+    32    // If the lower limit is greater than the upper limit, swap them.
+    33    if (csLeft.Compare(csRight) > 0) {
+    34      pLimits->SetNewAt<CPDF_String>(0, csRight.AsStringView());
+    35      pLimits->SetNewAt<CPDF_String>(1, csLeft.AsStringView());
+    36      csLeft = pLimits->GetUnicodeTextAt(0);
+    37      csRight = pLimits->GetUnicodeTextAt(1);
+    38    }
+    39    while (pLimits->size() > 2)
+    40      pLimits->RemoveAt(pLimits->size() - 1);
+    41    return {csLeft, csRight};
+...
+    94      return false;
+    95  
+    96    RetainPtr<CPDF_Array> pLimits = pNode->GetMutableArrayFor("Limits");
+    97    WideString csLeft;
+    98    WideString csRight;
+    99    if (pLimits)
+   100      std::tie(csLeft, csRight) = GetNodeLimitsAndSanitize(pLimits.Get());
+   101  
+   102    RetainPtr<const CPDF_Array> pNames = pNode->GetArrayFor("Names");
+   103    if (pNames) {
+   104      if (pNames != pFind)
+   105        return false;
+   106      if (pNames->IsEmpty() || !pLimits)
+...
+   116        WideString wsName = pNames->GetUnicodeTextAt(i * 2);
+   117        if (wsName.Compare(csNewLeft) < 0)
+   118          csNewLeft = wsName;
+   119        if (wsName.Compare(csNewRight) > 0)
+   120          csNewRight = wsName;
+   121      }
+   122      pLimits->SetNewAt<CPDF_String>(0, csNewLeft.AsStringView());
+   123      pLimits->SetNewAt<CPDF_String>(1, csNewRight.AsStringView());
+   124      return true;
+   125    }
+   126  
+   127    RetainPtr<CPDF_Array> pKids = pNode->GetMutableArrayFor("Kids");
+   128    if (!pKids)
+   129      return false;
+...
+   157        DCHECK(pKidLimits);
+   158        if (pKidLimits->GetUnicodeTextAt(0).Compare(csNewLeft) < 0)
+   159          csNewLeft = pKidLimits->GetUnicodeTextAt(0);
+   160        if (pKidLimits->GetUnicodeTextAt(1).Compare(csNewRight) > 0)
+   161          csNewRight = pKidLimits->GetUnicodeTextAt(1);
+   162      }
+   163      pLimits->SetNewAt<CPDF_String>(0, csNewLeft.AsStringView());
+   164      pLimits->SetNewAt<CPDF_String>(1, csNewRight.AsStringView());
+   165      return true;
+   166    }
+   167    return false;
+   168  }
+   169  
+   170  bool IsTraversedObject(const CPDF_Object* obj,
+...
+   214    if (pLimits && IsArrayWithTraversedObject(pLimits.Get(), seen_obj_nums))
+   215      pLimits.Reset();
+   216  
+   217    if (pLimits) {
+   218      WideString csLeft;
+   219      WideString csRight;
+   220      std::tie(csLeft, csRight) = GetNodeLimitsAndSanitize(pLimits.Get());
+   221      // Skip this node if the name to look for is smaller than its lower limit.
+   222      if (csName.Compare(csLeft) < 0)
+   223        return nullptr;
+   224  
+   225      // Skip this node if the name to look for is greater than its higher limit,
+   226      // and the node itself is a leaf node.
+...
+   529        GetNodeAncestorsLimits(m_pRoot, pFind.Get());
+   530    for (auto* pLimits : all_limits) {
+   531      if (!pLimits)
+   532        continue;
+   533  
+   534      if (name.Compare(pLimits->GetUnicodeTextAt(0)) < 0)
+   535        pLimits->SetNewAt<CPDF_String>(0, name.AsStringView());
+   536  
+   537      if (name.Compare(pLimits->GetUnicodeTextAt(1)) > 0)
+   538        pLimits->SetNewAt<CPDF_String>(1, name.AsStringView());
+   539    }
+   540    return true;
+   541  }
+   542  
+   543  bool CPDF_NameTree::DeleteValueAndName(size_t nIndex) {
+   544    absl::optional<IndexSearchResult> result =

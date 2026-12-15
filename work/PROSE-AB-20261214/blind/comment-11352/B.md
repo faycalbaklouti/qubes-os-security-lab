@@ -1,0 +1,3 @@
+No forbidden packet got through in 10 shutdowns and 2 normal starts of the firewall qube on Qubes OS 4.3.2, and nothing was forwarded before `qvm-start` returned. Packets do leak when `qubes-firewall` itself fails at start: in 6 runs with an injected failure, forwarding came up anyway and every forbidden packet passed. No connected qube can cause that failure, and failing closed there is the open request QubesOS/qubes-issues#2248. Counts per run: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fbb956ee0e376111928daf8846df87b2138a1038/proofs/QubesOS__qubes-core-agent-linux__forwarding-waits-for-firewall/startup-shutdown-counts.md
+
+Written with AI assistance.

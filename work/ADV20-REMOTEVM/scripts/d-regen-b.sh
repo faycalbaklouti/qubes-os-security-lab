@@ -1,0 +1,1 @@
+bash /root/adv20/run/gui-evidence-b.sh G3-two-systems-filecopy-baseline no

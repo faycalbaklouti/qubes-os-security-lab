@@ -1,0 +1,128 @@
+From b70dffebe74ba7bb7ca68579df50280ddee6eafe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:13:34 +0100
+Subject: [PATCH 1/2] qubes.GetDate: detect dom0 as clockvm by name
+
+Reading clockvm.klass makes qubesadmin send admin.vm.List to dom0.
+Addressed to dom0, that call lists every qube, so qubesadmin fails with
+an AssertionError and qubes.GetDate crashes whenever clockvm is dom0.
+Compare the name instead, as qubesadmin's run_service() does.
+---
+ qubes-rpc/qubes.GetDate    |  2 +-
+ qubes/tests/__init__.py    |  1 +
+ qubes/tests/rpc_getdate.py | 65 ++++++++++++++++++++++++++++++++++++++
+ rpm_spec/core-dom0.spec.in |  1 +
+ 4 files changed, 68 insertions(+), 1 deletion(-)
+ create mode 100644 qubes/tests/rpc_getdate.py
+
+diff --git a/qubes-rpc/qubes.GetDate b/qubes-rpc/qubes.GetDate
+index 95d8f03..55f974b 100755
+--- a/qubes-rpc/qubes.GetDate
++++ b/qubes-rpc/qubes.GetDate
+@@ -39,7 +39,7 @@ def main(argv):
+     if clockvm is None:
+         return
+ 
+-    if clockvm.klass == 'AdminVM' or not clockvm.is_running():
++    if clockvm.name == 'dom0' or not clockvm.is_running():
+         env = {**os.environ, "LC_ALL": "C"}
+         # print dom0 time if clockvm is dom0 or is not running
+         date_arg = "-Ins" if arg else "-Iseconds"
+diff --git a/qubes/tests/__init__.py b/qubes/tests/__init__.py
+index d0132b8..feed34a 100644
+--- a/qubes/tests/__init__.py
++++ b/qubes/tests/__init__.py
+@@ -1915,6 +1915,7 @@ def load_tests(loader, tests, pattern):  # pylint: disable=unused-argument
+         "qubes.tests.api_misc",
+         "qubes.tests.api_internal",
+         "qubes.tests.rpc_import",
++        "qubes.tests.rpc_getdate",
+     ):
+         tests.addTests(loader.loadTestsFromName(modname))
+ 
+diff --git a/qubes/tests/rpc_getdate.py b/qubes/tests/rpc_getdate.py
+new file mode 100644
+index 0000000..85fe81e
+--- /dev/null
++++ b/qubes/tests/rpc_getdate.py
+@@ -0,0 +1,65 @@
++#
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2.1 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, see <https://www.gnu.org/licenses/>.
++#
++
++import importlib.machinery
++import importlib.util
++import os
++import sys
++from unittest import mock
++
++import qubes.tests
++
++
++def load_script(relpath):
++    path = os.path.join(os.path.dirname(__file__), "../..", relpath)
++    loader = importlib.machinery.SourceFileLoader("script", path)
++    module = importlib.util.module_from_spec(
++        importlib.util.spec_from_loader("script", loader)
++    )
++    loader.exec_module(module)
++    return module
++
++
++class TC_00_GetDate(qubes.tests.QubesTestCase):
++    """
++    Tests for qubes-rpc/qubes.GetDate.
++
++    The clockvm is a mock with only the attributes the script may use.
++    """
++
++    def setUp(self):
++        super().setUp()
++        self.clockvm = mock.Mock(spec=["name", "is_running", "run_service"])
++        self.clockvm.name = "sys-net"
++        self.clockvm.is_running.return_value = True
++        qubesadmin = mock.Mock()
++        qubesadmin.Qubes.return_value.clockvm = self.clockvm
++        patcher = mock.patch.dict(sys.modules, {"qubesadmin": qubesadmin})
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def test_000_getdate_dom0_clockvm(self):
++        self.clockvm.name = "dom0"
++        script = load_script("qubes-rpc/qubes.GetDate")
++        with (
++            mock.patch.object(sys, "argv", ["qubes.GetDate", "nanoseconds"]),
++            mock.patch("os.execve") as execve,
++        ):
++            script.main(sys.argv)
++        execve.assert_called_once()
++        self.assertEqual(execve.call_args[0][1], ("date", "-u", "-Ins"))
++        self.clockvm.run_service.assert_not_called()
+diff --git a/rpm_spec/core-dom0.spec.in b/rpm_spec/core-dom0.spec.in
+index dd2438c..8042c83 100644
+--- a/rpm_spec/core-dom0.spec.in
++++ b/rpm_spec/core-dom0.spec.in
+@@ -468,6 +468,7 @@ done
+ %{python3_sitelib}/qubes/tests/never_awaited.py
+ %{python3_sitelib}/qubes/tests/qmemman.py
+ %{python3_sitelib}/qubes/tests/rpc_import.py
++%{python3_sitelib}/qubes/tests/rpc_getdate.py
+ %{python3_sitelib}/qubes/tests/selftest.py
+ %{python3_sitelib}/qubes/tests/storage.py
+ %{python3_sitelib}/qubes/tests/storage_file.py
+-- 
+2.56.1
+

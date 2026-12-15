@@ -1,0 +1,1 @@
+I read this as a council review task - I will read the prompt and all referenced artifacts, inspect them carefully, and produce a review-only response matching the requested sections. I'll stop when I have delivered the final review containing only the sections requested by PROMPT.md.

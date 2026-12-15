@@ -1,0 +1,83 @@
+From 1f8acda0ba791378e1e57debb84d3c22b0ab6d66 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:33:34 +0000
+Subject: [PATCH] Refuse to start a qube with an IP in use on its netvm
+
+A netvm keeps the firewall rules of each connected qube in QubesDB
+under /qubes-firewall/<ip>/. Starting a qube with the IP address of a
+running qube on the same netvm, for example a clone of a qube with a
+manually set IP, replaces the rules of the running one.
+
+Refuse such a start. Halted qubes may still share an address.
+
+Fixes QubesOS/qubes-issues#11365
+---
+ qubes/tests/vm/mix/net.py | 26 ++++++++++++++++++++++++++
+ qubes/vm/mix/net.py       | 17 +++++++++++++++++
+ 2 files changed, 43 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..1d6b379e 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -405,6 +405,32 @@ class TC_00_NetVMMixin(
+                 mock_vmm.is_xen = True
+                 self.loop.run_until_complete(vm.netvm.shutdown())
+ 
++    @patch("qubes.vm.qubesvm.QubesVM.untrusted_qdb")
++    def test_190_start_with_ip_in_use(self, mock_qdb):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        other = qubes.vm.qubesvm.QubesVM(
++            self.app, None, qid=5, name=qubes.tests.VMPREFIX + "other"
++        )
++        self.addCleanup(other.close)
++        self.app.domains._dict[other.qid] = other
++        with patch.object(other, "is_halted", return_value=False):
++            for prop, value in (("ip", vm.ip), ("ip6", "abcd:efff::1")):
++                with self.subTest(prop):
++                    vm.fire_event("domain-pre-spawn", pre_event=True)
++                    mock_qdb.write.assert_called()
++                    mock_qdb.reset_mock()
++                    setattr(vm, prop, value)
++                    setattr(other, prop, value)
++                    with self.assertRaises(qubes.exc.QubesVMError):
++                        vm.fire_event("domain-pre-spawn", pre_event=True)
++                    mock_qdb.write.assert_not_called()
++                    delattr(other, prop)
++        other.ip = vm.ip
++        # a halted qube may have the same address
++        vm.fire_event("domain-pre-spawn", pre_event=True)
++        mock_qdb.write.assert_called()
++
+     def test_200_vmid_to_ipv4(self):
+         testcases = (
+             (1, "0.1"),
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..12c045cf 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -767,6 +767,23 @@ class NetVMMixin(qubes.events.Emitter):
+         is created"""
+         # pylint: disable=unused-argument
+         if self.netvm:
++            # The netvm keeps firewall rules per IP address: the rules of
++            # this qube would replace those of a running qube that has the
++            # same address.
++            for vm in self.netvm.connected_vms:
++                if vm is self:
++                    continue
++                for addr in (self.ip, self.ip6):
++                    if (
++                        addr is not None
++                        and addr in (vm.ip, vm.ip6)
++                        and not vm.is_halted()
++                    ):
++                        raise qubes.exc.QubesVMError(
++                            self,
++                            "IP address {!s} is already used by another "
++                            "running qube on {!s}".format(addr, self.netvm),
++                        )
+             self.netvm.reload_connected_ips()
+             self.netvm.set_mapped_ip_info_for_vm(self)
+             self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member

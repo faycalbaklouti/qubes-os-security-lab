@@ -1,0 +1,55 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [PATCH] hw/usb/hcd-ehci: reject invalid qTD PID before usb_ep_get()
+
+ehci_execute() passes the PID decoded by ehci_get_pid() directly to
+usb_ep_get(dev, p->pid, endp). When a guest submits a qTD with PID=2
+(USB_TOKEN_SETUP) to a non-zero endpoint or with reserved PID=3
+(ehci_get_pid() returns 0), usb_ep_get() hits:
+
+  assert(pid == USB_TOKEN_IN || pid == USB_TOKEN_OUT)
+
+and aborts QEMU.
+
+Validate the decoded PID before updating packet/queue state or calling
+usb_ep_get(), matching the UHCI fix (commit dfae27159d / CVE-2024-8354)
+and ehci_execute()'s existing guest-error path (returning -1 so
+ehci_advance_state() resets the host controller).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ hw/usb/hcd-ehci.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/hw/usb/hcd-ehci.c b/hw/usb/hcd-ehci.c
+--- a/hw/usb/hcd-ehci.c
++++ b/hw/usb/hcd-ehci.c
+@@ -1349,6 +1349,7 @@ static int ehci_execute(EHCIPacket *p, const char *action)
+ {
+     USBEndpoint *ep;
+     int endp;
++    int pid;
+     bool spd;
+ 
+     assert(p->async == EHCI_ASYNC_NONE ||
+@@ -1365,12 +1366,19 @@ static int ehci_execute(EHCIPacket *p, const char *action)
+         return -1;
+     }
+ 
++    pid = ehci_get_pid(&p->qtd);
++    endp = get_field(p->queue->qh.epchar, QH_EPCHAR_EP);
++    if (pid == 0 || (pid == USB_TOKEN_SETUP && endp != 0)) {
++        ehci_trace_guest_bug(p->queue->ehci,
++                             "guest queued token with invalid pid");
++        return -1;
++    }
++
+     if (!ehci_verify_pid(p->queue, &p->qtd)) {
+         ehci_queue_stopped(p->queue); /* Mark the ep in the prev dir stopped */
+     }
+-    p->pid = ehci_get_pid(&p->qtd);
++    p->pid = pid;
+     p->queue->last_pid = p->pid;
+-    endp = get_field(p->queue->qh.epchar, QH_EPCHAR_EP);
+     ep = usb_ep_get(p->queue->dev, p->pid, endp);
+ 
+     if (p->async == EHCI_ASYNC_NONE) {

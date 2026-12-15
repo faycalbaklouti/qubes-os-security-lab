@@ -1,0 +1,64 @@
+From a0dc5296500956149b175fafa2277e3c0160b369 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:57:41 +0000
+Subject: [PATCH 02/11] global config: let the read-only option of a device
+ rule be turned off
+
+Saving a rule copied the old options and removed only no-strict-reset
+and permissive before setting the ticked ones again, so read-only stayed
+set after it was unticked.
+
+Removing it needs the dialog to read the option correctly first: only
+the value "True" counted as set, while qvm-device --ro stores "yes".
+Such a rule was shown with read-only unticked, and dropping the option
+on save would have made the device writable. Accept the values qubesd
+accepts (true, yes, 1, on) for all three options.
+---
+ .../global_config/device_attachments.py       | 20 ++++++++++---------
+ 1 file changed, 11 insertions(+), 9 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index a78bd27..da670b8 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -666,6 +666,12 @@ class AssignmentWrapper:
+ 
+         self.port: Optional[Port] = None
+ 
++    @staticmethod
++    def _option_set(assignment: DeviceAssignment, option: str) -> bool:
++        """Is a boolean option on? This tool stores "True", qvm-device stores
++        values such as "yes"."""
++        return assignment.options.get(option, "").lower() in ("true", "yes", "1", "on")
++
+     @classmethod
+     def new_from_existing(cls, assignments: List[DeviceAssignment]):
+         """Create new AssignmentWrapper from a list of DeviceAssignments;
+@@ -699,11 +705,9 @@ class AssignmentWrapper:
+         for assignment in aw.assignments:
+             assert assignment.options == aw.assignments[0].options
+ 
+-        aw.no_strict_reset = (
+-            aw.assignments[0].options.get("no-strict-reset", "") == "True"
+-        )
+-        aw.permissive = aw.assignments[0].options.get("permissive", "") == "True"
+-        aw.read_only = aw.assignments[0].options.get("read-only", "") == "True"
++        aw.no_strict_reset = cls._option_set(aw.assignments[0], "no-strict-reset")
++        aw.permissive = cls._option_set(aw.assignments[0], "permissive")
++        aw.read_only = cls._option_set(aw.assignments[0], "read-only")
+ 
+         for opt in aw.assignments[0].options:
+             if opt not in ("permissive", "no-strict-reset", "read-only"):
+@@ -769,10 +773,8 @@ class AssignmentWrapper:
+         if self.assignments:
+             options = self.assignments[0].options.copy()
+             # options we handle
+-            if "no-strict-reset" in options:
+-                del options["no-strict-reset"]
+-            if "permissive" in options:
+-                del options["permissive"]
++            for option in ("no-strict-reset", "permissive", "read-only"):
++                options.pop(option, None)
+         else:
+             options = {}
+ 

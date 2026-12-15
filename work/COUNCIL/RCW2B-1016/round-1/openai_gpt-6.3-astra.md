@@ -1,0 +1,1 @@
+I've read the review brief for the Qubes plan. You need: 0/6 done; the verdict must cite maintainer evidence and use four sections. Now: Read the plan, patch, context, and review standards. Next: Identify every code, test, and text decision.

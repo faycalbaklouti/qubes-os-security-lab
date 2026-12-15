@@ -1,0 +1,15 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Title, priority and release | Keep the symptom-based title, `[sec:mid]` and the two package versions. The demonstrated impact warrants `sec`; the configuration and user-action requirements support `mid`. The remaining versions belong in the proof. [Issue-writing norms, sections 3–5](inputs/prose/ISSUES.md), [#10568](https://github.com/QubesOS/qubes-issues/issues/10568).
+- Security grounds and scope | Keep the malicious qube first and physical access in Additional information. Keep “could” and the distinction between the separate write and boot tests. This follows the project's distinction between demonstrated impact and inferred consequences. [Security-writing norms, sections 2–5](inputs/prose/SECURITY-WRITING.md), [QSB-118](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-118-2026.txt).
+- Reproduction, Expected and Actual | Keep the six headings, the recorded virtual environment, the observable expectation and the five decisive console lines. The additional detail earns its place because the setup affects whether the result occurs. [#11250](https://github.com/QubesOS/qubes-issues/issues/11250), [#10819](https://github.com/QubesOS/qubes-issues/issues/10819).
+- Anti Evil Maid and signed UKI | Keep the source-based qualification and the explicit limits of the live tests. The correction supersedes the old claim without implying that either configuration was tested. [Security-writing norms, section 4](inputs/prose/SECURITY-WRITING.md).
+- Workaround and fix status | Keep the current wording. The published commands now have a matching successful transcript. The proof distinguishes checking the regenerated images from booting them. The issue correctly limits the workaround and describes the PR as a proposal. [Workaround record](inputs/workaround-commands.txt), [marmarek on #255](https://github.com/QubesOS/qubes-core-admin-linux/pull/255).
+- Evidence placement and omissions | Keep the single folded trace, the three proof references and the original console prefixes. Leave the independent runs, screenshots, restoration checks and implementation alternatives in the proof. The judge should substitute the published proof permalink as planned. [Issue-writing norms, sections 4 and 8](inputs/prose/ISSUES.md).
+- Attribution | Keep the revised verification and writing credits. They match the recorded division of work, including the two workaround checks. [Round 7 record](inputs/round-7-RESPONSES.md).
+- Linguistic review | No rewrite under W1–W10, S1–S11 or T1–T7. The checker exited 0 with one warning. S3 “been inserted” appropriately emphasizes the card's state; W7 “It stops the boot” refers directly to the preceding service. S6 “Models used: …” is a required attribution line, so retain it intact.
+
+CHOICE: A with the revised T2 title. Edit the existing issue in place if it remains unquoted. This corrects the old Anti Evil Maid claim and keeps both observations under one cause without adding a second report or a correction diary. [#11331](https://github.com/QubesOS/qubes-issues/issues/11331).
+
+VERDICT: ready

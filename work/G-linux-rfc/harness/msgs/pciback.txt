@@ -1,0 +1,19 @@
+xen-pciback: initialise the AER wait queue statically
+
+xen_pcibk_aer_wait_queue is the one global wait queue on which
+common_process() sleeps, for up to 300 seconds, until pcifront has
+answered a PCIe AER request. pcistub_init_device() calls
+init_waitqueue_head() on it for every PCI device that pciback takes
+over.
+
+If a device is bound to pciback while an AER request for another
+device is waiting, the list head is reset with the waiter still linked
+to it. The frontend's answer then wakes nobody, the request sleeps
+until the timeout with pcistub_sem held, and finish_wait() unlinks an
+entry whose neighbour no longer points back at it. With
+CONFIG_LIST_HARDENED or CONFIG_DEBUG_LIST that is reported as list
+corruption in the AER recovery path.
+
+Define the queue with DECLARE_WAIT_QUEUE_HEAD() and drop the call.
+
+Fixes: 30edc14bf39a ("xen/pciback: xen pci backend driver.")

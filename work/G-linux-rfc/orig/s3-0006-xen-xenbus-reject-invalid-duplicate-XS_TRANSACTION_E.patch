@@ -1,0 +1,138 @@
+From ff8efe8ddf844b18a22a47ff6e54361488ea8532 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:04 +0000
+Subject: [PATCH 6/7] xen/xenbus: reject invalid/duplicate XS_TRANSACTION_END
+ and release reply refs on error
+
+xenbus_write_transaction() forwards XS_TRANSACTION_END with tx_id == 0
+or pipelined duplicate XS_TRANSACTION_END writes for the same active
+tx_id to xenstored. When xenstored replies, xenbus_dev_queue_reply()
+looks up trans, hits WARN_ON(!trans), and jumps to out: without freeing
+req->body or dropping req->kref and u->kref, leaking the request and
+permanently pinning xenbus_file_priv (along with its watches and queued
+buffers) even after the file descriptor is closed.
+
+Reject XS_TRANSACTION_END with tx_id == 0, mark transactions as ending
+once XS_TRANSACTION_END is in flight so duplicate/subsequent messages
+using that tx_id return ENOENT immediately, and always release req->body,
+req->kref, and u->kref in xenbus_dev_queue_reply().
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/xenbus/xenbus_dev_frontend.c | 64 +++++++++++++-----------
+ 1 file changed, 35 insertions(+), 29 deletions(-)
+
+diff --git a/drivers/xen/xenbus/xenbus_dev_frontend.c b/drivers/xen/xenbus/xenbus_dev_frontend.c
+index f5c21ba64..291bcfbb2 100644
+--- a/drivers/xen/xenbus/xenbus_dev_frontend.c
++++ b/drivers/xen/xenbus/xenbus_dev_frontend.c
+@@ -73,6 +73,7 @@ struct xenbus_transaction_holder {
+ 	struct list_head list;
+ 	struct xenbus_transaction handle;
+ 	unsigned int generation_id;
++	bool ending;
+ };
+ 
+ /*
+@@ -373,22 +374,24 @@ void xenbus_dev_queue_reply(struct xb_req_data *req)
+ 
+ 	if (req->type == XS_TRANSACTION_START) {
+ 		trans = xenbus_get_transaction(u, 0);
+-		if (WARN_ON(!trans))
+-			goto out;
+-		if (req->msg.type == XS_ERROR) {
+-			list_del(&trans->list);
+-			kfree(trans);
+-		} else {
+-			rc = kstrtou32(req->body, 10, &trans->handle.id);
+-			if (WARN_ON(rc))
+-				goto out;
++		if (!WARN_ON(!trans)) {
++			if (req->msg.type == XS_ERROR) {
++				list_del(&trans->list);
++				kfree(trans);
++			} else {
++				rc = kstrtou32(req->body, 10, &trans->handle.id);
++				if (WARN_ON(rc || !trans->handle.id)) {
++					list_del(&trans->list);
++					kfree(trans);
++				}
++			}
+ 		}
+ 	} else if (req->type == XS_TRANSACTION_END) {
+ 		trans = xenbus_get_transaction(u, req->msg.tx_id);
+-		if (WARN_ON(!trans))
+-			goto out;
+-		list_del(&trans->list);
+-		kfree(trans);
++		if (!WARN_ON(!trans)) {
++			list_del(&trans->list);
++			kfree(trans);
++		}
+ 	}
+ 
+ 	mutex_unlock(&u->msgbuffer_mutex);
+@@ -409,11 +412,6 @@ void xenbus_dev_queue_reply(struct xb_req_data *req)
+ 	kref_put(&req->kref, xs_free_req);
+ 
+ 	kref_put(&u->kref, xenbus_file_free);
+-
+-	return;
+-
+- out:
+-	mutex_unlock(&u->msgbuffer_mutex);
+ }
+ 
+ static int xenbus_command_reply(struct xenbus_file_priv *u,
+@@ -461,16 +459,19 @@ static int xenbus_write_transaction(unsigned msg_type,
+ 		}
+ 		trans->generation_id = xb_dev_generation_id;
+ 		list_add(&trans->list, &u->transactions);
+-	} else if (msg->hdr.tx_id != 0 &&
+-		   !xenbus_get_transaction(u, msg->hdr.tx_id))
+-		return xenbus_command_reply(u, XS_ERROR, "ENOENT");
+-	else if (msg_type == XS_TRANSACTION_END &&
+-		 !(msg->hdr.len == 2 &&
+-		   (!strcmp(msg->body, "T") || !strcmp(msg->body, "F"))))
+-		return xenbus_command_reply(u, XS_ERROR, "EINVAL");
+-	else if (msg_type == XS_TRANSACTION_END) {
++	} else if (msg->hdr.tx_id != 0) {
+ 		trans = xenbus_get_transaction(u, msg->hdr.tx_id);
+-		if (trans && trans->generation_id != xb_dev_generation_id) {
++		if (!trans || trans->ending)
++			return xenbus_command_reply(u, XS_ERROR, "ENOENT");
++	} else if (msg_type == XS_TRANSACTION_END) {
++		return xenbus_command_reply(u, XS_ERROR, "ENOENT");
++	}
++
++	if (msg_type == XS_TRANSACTION_END) {
++		if (!(msg->hdr.len == 2 &&
++		      (!strcmp(msg->body, "T") || !strcmp(msg->body, "F"))))
++			return xenbus_command_reply(u, XS_ERROR, "EINVAL");
++		if (trans->generation_id != xb_dev_generation_id) {
+ 			list_del(&trans->list);
+ 			kfree(trans);
+ 			if (!strcmp(msg->body, "T"))
+@@ -481,12 +482,17 @@ static int xenbus_write_transaction(unsigned msg_type,
+ 							    XS_TRANSACTION_END,
+ 							    "OK");
+ 		}
++		trans->ending = true;
+ 	}
+ 
+ 	rc = xenbus_dev_request_and_reply(&msg->hdr, u);
+ 	if (rc && trans) {
+-		list_del(&trans->list);
+-		kfree(trans);
++		if (msg_type == XS_TRANSACTION_START) {
++			list_del(&trans->list);
++			kfree(trans);
++		} else if (msg_type == XS_TRANSACTION_END) {
++			trans->ending = false;
++		}
+ 	}
+ 
+ out:
+-- 
+2.43.0
+

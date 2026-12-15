@@ -1,0 +1,589 @@
+[
+ {
+  "repo": "QubesOS/qubes-core-agent-linux",
+  "number": 703,
+  "title": "Add qubes.ConnectUDP and qvm-connect-udp [feat:mid]",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T05:48:52Z",
+    "path": "archlinux/PKGBUILD.in",
+    "body": "How much does fetching in `prepare` even change, when it's part of the same overall build process as `build`? Does arch not have something to turn the crate tarballs into PKGBUILD level `sources`?"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T06:09:44Z",
+    "path": "qubes-rpc/connect-udp/src/batch.rs",
+    "body": "What's with the overuse of `matches!` to the point of replacing basic `==`? And what is even the point of the error-hiding closure-and-instant-call construct here? Can just `unwrap_or_default` at the call sites or something. This looks *strange*."
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T06:15:01Z",
+    "path": "qubes-rpc/connect-udp/Cargo.toml",
+    "body": "You didn't disable `default-features` here, so it's building a lot of tokio features you don't use, including multi-threaded runtime, etc."
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T06:17:25Z",
+    "path": "rpm_spec/core-agent.spec.in",
+    "body": "Why not `%config(noreplace) ` here?"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T06:24:20Z",
+    "path": "qubes-rpc/connect-udp/src/lib.rs",
+    "body": "Why the double yield?"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T07:07:40Z",
+    "path": "qubes-rpc/connect-udp/src/lib.rs",
+    "body": "Why not actual struct definitions? Building structs as byte vectors is rather cursed.. We *could* get away with it, we have no portability needs here etc., but should we?"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T07:08:48Z",
+    "path": "qubes-rpc/connect-udp/src/lib.rs",
+    "body": "The entire program is async, why is this synchronous?"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T07:10:56Z",
+    "path": "qubes-rpc/connect-udp/src/lib.rs",
+    "body": "1ms is not a lot. Do we always expect this loop to terminate very quickly?"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T08:18:18Z",
+    "path": "qubes-rpc/connect-udp/src/lib.rs",
+    "body": "UDP/dgram *in general* cannot have flow control.\n\nDoes the qrexec layer *really* create awfully pathological packet dropping in *real* protocols over UDP if you don't do this kind of pacing? I haven't seen dgram-over-stream proxies do this before.."
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T08:21:41Z",
+    "path": "qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs",
+    "body": "Kind of a long wait"
+   },
+   {
+    "kind": "inline",
+    "who": "valpackett",
+    "at": "2026-12-08T08:23:18Z",
+    "path": "qubes-rpc/connect-udp/src/batch.rs",
+    "body": "Four `Vec` allocations in this function\u2026 that's four too many if you care about gigabit performance and so on"
+   },
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-05T14:42:15Z",
+    "path": null,
+    "body": "> * binds 127.0.0.1:LOCALPORT\r\n\r\nThis is rather severe limitation, compared to qvm-connect-tcp. Would be nice to support also binding to 0.0.0.0, at which point 256 slots feels a bit tight - better use at least two bytes for the ID, so the limit can be increased (even if the default would stay low). About the limits - low default limit is fine, but if it wouldn't complicate stuff too much, it would be nice to have it configurable. And then, I wonder if separate qrexec connection per source address wouldn't be better? But this I'm not sure, may complicate the listening part quite a bit (and easily hit limit of parallel qrexec connections, especially without reliable end of \"connection\" info, only a timeout).\r\n\r\nOn a slightly related note - I wonder how complicated it would be to retain the source address, so the target application can see original address, instead of 127.0.0.1. It isn't strictly necessary, but would make various logs a lot more useful. This may require some routing hacks in the target qube? I tried socket with `IP_FREEBIND` bit it seems to be not enough. Anyway, even if possible, I think it should be an opt-in feature, since it may be dangerous in some situations."
+   },
+   {
+    "kind": "review",
+    "who": "valpackett",
+    "at": "2026-12-08T08:46:02Z",
+    "path": null,
+    "body": "I'm not entiiiirely sold on the entire premise of having a >2k line custom program live right here for something so generic, but this does seem like a rare-enough use case that off-the-shelf tools don't tend to support this, sadly.. (we could fix them though maybe?)\n\nThe code seems reasonable overall. I can nitpick all day but that's mostly code style and such."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin",
+  "number": 1006,
+  "title": "qmemman: do not re-balance surplus on every meminfo update [perf:mid]",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "ben-grande",
+    "at": "2026-12-10T18:46:12Z",
+    "path": "qubes/qmemman/systemstate.py",
+    "body": "When does this happen?"
+   },
+   {
+    "kind": "comment",
+    "who": "ben-grande",
+    "at": "2026-12-10T18:46:16Z",
+    "path": null,
+    "body": "I didn't check the code. Please split the commit into separate ones.\r\n\r\n- one for the tests before your change\r\n- one for the changes you made, including relevant tests.\r\n\r\nCould you please write the PR description and commit messages instead of making AI do it? It is pretty hard to read those things as it is."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin",
+  "number": 999,
+  "title": "firewall: resync and schedule expiring rules on load/clone [sec:mid]",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "marmarek",
+    "at": "2026-12-11T19:11:46Z",
+    "path": "qubes/firewall.py",
+    "body": "This now iterates 3 times over the rules, and duplicates some of the code in `self.save()`. And the fragment below duplicates it even more. I think this could be improved by `_expire_rules()` doing just that - removing expired rules from `self.rules` and return some useful information (for example if any rule was expired, or maybe time of the next expiring rule) - to be used by the caller to call save, firing an event or similar when needed."
+   },
+   {
+    "kind": "inline",
+    "who": "marmarek",
+    "at": "2026-12-11T19:37:26Z",
+    "path": "qubes/vm/mix/net.py",
+    "body": "This looks like excessive micro-optimization. It's okay to simply always load firewall on domain load"
+   },
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-11T18:49:54Z",
+    "path": null,
+    "body": "PipelineRetry"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-manager",
+  "number": 484,
+  "title": "clipboard: enforce size limit and update metadata on dom0 copy [bug:mid]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-10T12:23:18Z",
+    "path": null,
+    "body": "why those changes?"
+   },
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-10T12:31:23Z",
+    "path": null,
+    "body": "Ok, that makes more sense, and yeah, I think we forgot this when adding support for images. Still, please do write as a person, the AI-written stuff is hard to read... (I'm not sure if it counts as \"written with AI assistance when it looks like a direct chatbot output\", it's just AI-written...)\r\nBut also, please do not use ctypes there, definitely not a good idea. Not sure which makes for the cleanest and least over-engineered solution, but ctypes is not it. "
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin-linux",
+  "number": 254,
+  "title": "dom0-update: verify packages with the enabled repos' keys only [sec:mid]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-12T17:53:53Z",
+    "path": null,
+    "body": "For this and other qubes-dom0-update issues I would prefer another solution:\r\n1. Make qubes-dom0-update export keys from all _enabled_ repositories (including also `--enablerepo`/`--disablerepo` options) to a file, lets say `/var/lib/qubes/updates/keyring.asc` (or .gpg?). \r\n2. Make qubes-receive-updates use this keyring to verify package signatures. Refuse if keyring is missing. And maybe also take a lock on that file?\r\n3. Make qubes-dom0-update remove exported keyring (blocking further `qubes.ReceiveUpdates` calls) after receiving requested packages."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-agent-windows",
+  "number": 21,
+  "title": "vm-file-editor: fix temp path separator and use an explicit editor [bug:mid]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "omeg",
+    "at": "2026-12-10T18:30:08Z",
+    "path": null,
+    "body": "While the temp path fix is good, an explicit extension blocklist seems like a wrong approach. Such lists are hard to maintain and are prone to breaking (Microsoft can introduce another executable extension in the future etc).\nI'd rather avoid using `ShellExecute` altogether and use an explicit editor for opening sent files. It can be just Notepad by default, with a configurable editor path (registry, maybe also qdb?)."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-agent-windows",
+  "number": 20,
+  "title": "open-url: open only http(s)/ftp URLs, bound line length [bug:mid]",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "omeg",
+    "at": "2026-12-10T17:40:44Z",
+    "path": "src/qubes-rpc-services/open-url/open-url.c",
+    "body": "```suggestion\n        DWORD err = win_perror(\"ShellExecute failed\");\n```"
+   },
+   {
+    "kind": "review",
+    "who": "omeg",
+    "at": "2026-12-10T17:53:43Z",
+    "path": null,
+    "body": "Looks good overall."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-desktop-linux-manager",
+  "number": 366,
+  "title": "qui-devices: escape device names before Pango markup [bug:low]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-11T22:45:17Z",
+    "path": null,
+    "body": "Before making further pull requests, please test them on an actual Qubes OS machine. For GUI pull requests, put a screenshot of the changes or the PR working in the PR. Otherwise, the PRs will be closed without reading, because your untested PR is a lot of time of testing for the team. The requirement to test the PRs yourself before posting applies to other repos as well. "
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-desktop-linux-manager",
+  "number": 363,
+  "title": "qui-updater: ignore progress values that are not finite [bug:low]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-09T13:26:06Z",
+    "path": null,
+    "body": "While an useful hardening (if correct), this does not appear to be something that hit any real user (and there is not really security impact here). Thus, I'm placing it under \"low priority\" review order, due to the volume of PRs. And generally, fixes for mostly theoretical issues falls into this category."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin",
+  "number": 1019,
+  "title": "api/admin: allow an empty payload for firewall.Set and notes.Set [bug:mid]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "ben-grande",
+    "at": "2026-12-12T17:04:38Z",
+    "path": null,
+    "body": "PipelineRetryFailed"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-gui-agent-windows",
+  "number": 15,
+  "title": "gui-agent: sync screen size from capture before grants [bug:mid]",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "omeg",
+    "at": "2026-12-10T16:36:50Z",
+    "path": "gui-agent/capture.h",
+    "body": "We can replace these with `NUM_PAGES` from `qubes-gui-protocol.h`"
+   },
+   {
+    "kind": "inline",
+    "who": "omeg",
+    "at": "2026-12-10T16:43:25Z",
+    "path": "gui-agent/send.c",
+    "body": "While we're at it, this should use the capture context dimensions  in case display mode changes after capture initialization."
+   },
+   {
+    "kind": "review",
+    "who": "omeg",
+    "at": "2026-12-10T16:50:50Z",
+    "path": null,
+    "body": "Good catch. While fixing this let's also make `SetVideoMode()` write correct dimensions to the registry config (capture path should own active dimensions, resize thread handle mode changing and registry)."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-gui-agent-windows",
+  "number": 16,
+  "title": "vchan-handlers: ignore keycodes outside the keymap tables [bug:low]",
+  "comments": [
+   {
+    "kind": "review",
+    "who": "omeg",
+    "at": "2026-12-10T16:11:00Z",
+    "path": null,
+    "body": "Input source is gui daemon, so the impact is limited. As defense in depth it's a good catch.\nThe check should be in `HandleKeypress()` though to eliminate any other processing in case of invalid key code."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-anaconda-addon",
+  "number": 30,
+  "title": "Save the USB keyboard choice in initial setup [sec:mid]",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "ryrona2",
+    "at": "2026-12-12T21:19:46Z",
+    "path": "org_qubes_os_initial_setup/gui/spokes/qubes_os.py",
+    "body": "Unnecessary extra level of parentheses. Remove?"
+   },
+   {
+    "kind": "inline",
+    "who": "ryrona2",
+    "at": "2026-12-13T09:30:06Z",
+    "path": "org_qubes_os_initial_setup/gui/spokes/qubes_os.py",
+    "body": "Okay."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin-linux",
+  "number": 255,
+  "title": "dracut: include the LVM devices file in hostonly initramfs [sec:mid]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-13T20:45:39Z",
+    "path": null,
+    "body": "This might work as a temporary solution, but for the signed UKI build the no-hostonly mode should also be fully functional. I guess that means providing list of devices for LVM via cmdline."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-vmm-xen-windows-pvdrivers",
+  "number": 9,
+  "title": "Apply xenbus grant-revoke loop and xencrsh hardening patches",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-11T23:00:26Z",
+    "path": null,
+    "body": "https://github.com/QubesOS/qubes-issues/issues/11361#issuecomment-7637931555"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-vmm-xen",
+  "number": 230,
+  "title": "xenconsoled: bound per-file console log growth (64 MiB)",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-11T22:46:04Z",
+    "path": null,
+    "body": "This is not wanted, may cause loosing important logs. And also, please do not open minor pull request, as you are basically doing denial of service on our review."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-vmm-xen",
+  "number": 229,
+  "title": "xenstored: fix watch-event CPU stall and XSA-514 LU pad",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-11T23:06:18Z",
+    "path": null,
+    "body": "We don't support xenstore live update, and relevant XSA (and other) patches are pulled via point releases (on devel version, which doesn't have full security support)."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-vmm-xen",
+  "number": 227,
+  "title": "Add fix for a freed legacy ioreq page left in the p2m",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-10T11:29:00Z",
+    "path": null,
+    "body": "For stuff like this, we will apply the official patch when available."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-fwupd",
+  "number": 12,
+  "title": "Download the Heads update over Tor with --whonix",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-10T13:22:59Z",
+    "path": null,
+    "body": "> The same line is in fwupd's upstream `contrib/qubes`, so the change can go there too.\r\n\r\nYes."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin",
+  "number": 1009,
+  "title": "pci: do not enable no-strict-reset/permissive for False",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-11T11:39:54Z",
+    "path": null,
+    "body": "PipelineRetry"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-linux-kernel",
+  "number": 1427,
+  "title": "Apply XSA-546 and XSA-547 patches",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-10T11:58:50Z",
+    "path": null,
+    "body": "Since XSA-547 is a DoS only, it will go through normal stable update later. The other one I'll apply myself."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-linux-kernel",
+  "number": 1426,
+  "title": "Apply XSA-544 patches",
+  "comments": [
+   {
+    "kind": "review",
+    "who": "marmarek",
+    "at": "2026-12-10T11:56:31Z",
+    "path": null,
+    "body": "checked to match the official patches"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin",
+  "number": 1008,
+  "title": "Adjust for pylint 4.2",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "ben-grande",
+    "at": "2026-12-10T13:28:43Z",
+    "path": null,
+    "body": "> Since pylint 4.2.0 came out on 2026-12-09, `checks:pylint` fails on unchanged `main` code, so new pipelines are red (for example #1007, #1009, and #1010). `ci/requirements.txt` does not pin pylint, and the job log shows \"rated at 10.00/10 -- below fail-under threshold (10)\".\r\n\r\nRed pipeline: https://gitlab.com/QubesOS/qubes-core-admin/-/jobs/18843546220."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-desktop-linux-manager",
+  "number": 364,
+  "title": "perf(qui-domains): read disk usage on the first tooltip query",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-11T18:05:42Z",
+    "path": null,
+    "body": "I'm not certain this is a worth-it performance improvement. It adds some complexity, and even when I tested it on a system with a lot of qubes, the start lag is like... <1s? As on system start there is a lot of stuff happening and initializing, I don't think this is realistically noticeable."
+   },
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-11T18:09:18Z",
+    "path": null,
+    "body": "not worth it, thanks"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-desktop-linux-manager",
+  "number": 362,
+  "title": "qui-disk-space: check new qubes and survive refresh errors",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-11T18:31:26Z",
+    "path": null,
+    "body": "This broke showing notifications about running out of diskspace. (the bug is real tho, that's a good catch)"
+   },
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-11T23:00:41Z",
+    "path": null,
+    "body": "Oh please, I can talk with a chatbot myself, I'm deeply uninterested with arguing with the machine. As I put in other of the barrage of PRs you have produced, please test those on an actual Qubes OS system with a human looking at it and post screenshots, otherwise I'm closing because the effort of testing and arguing with a chatbot is far bigger than the gain from those PRs."
+   },
+   {
+    "kind": "comment",
+    "who": "marmarta",
+    "at": "2026-12-11T23:05:43Z",
+    "path": null,
+    "body": "Also this literally has a one-line fix. Closing and replacing by a proper solution."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-linux-utils",
+  "number": 155,
+  "title": "perf(meminfo-writer): do not rewrite swapinfo on every sample",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-11T13:39:43Z",
+    "path": null,
+    "body": "This makes `used_swap_diff = used_swap - prev_used_swap` off by one (on the first iteration), but given the threshold is 30MB by default, it isn't really an issue."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-admin",
+  "number": 1005,
+  "title": "dispvm: delete halted auto_cleanup qubes on failed start [bug:low]",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "ben-grande",
+    "at": "2026-12-09T12:42:49Z",
+    "path": null,
+    "body": "I'd prefer that my commit was included as is, and then a separate commit made on top of it with your changes. This way it becomes easier to see what you have modified."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-qrexec",
+  "number": 258,
+  "title": "libqrexec: fewer vchan reads and writes per data message",
+  "comments": [
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-07T10:38:11Z",
+    "path": null,
+    "body": "openQArun TEST=system_tests_qrexec_perf"
+   },
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-07T11:37:03Z",
+    "path": null,
+    "body": "PipelineRetry"
+   },
+   {
+    "kind": "comment",
+    "who": "marmarek",
+    "at": "2026-12-07T12:05:20Z",
+    "path": null,
+    "body": "openQArun TEST=system_tests_qrexec_perf"
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-core-qubesdb",
+  "number": 86,
+  "title": "Zero-initialize struct qdb_hdr across client and daemon",
+  "comments": [
+   {
+    "kind": "inline",
+    "who": "marmarek",
+    "at": "2026-12-05T21:47:33Z",
+    "path": "client/qdb-client.c",
+    "body": "Instead of separate memset call, I'd prefer initializer at the declaration (applies to all instances of this pattern)."
+   }
+  ]
+ },
+ {
+  "repo": "QubesOS/qubes-linux-kernel",
+  "number": 1422,
+  "title": "Fix reinstalling dom0 kernel and kernel-qubes-vm",
+  "comments": []
+ }
+]

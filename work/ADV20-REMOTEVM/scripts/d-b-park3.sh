@@ -1,0 +1,1 @@
+qvm-run -q -u root -p --no-gui air-relay 'systemctl reset-failed adv20-park 2>/dev/null; systemd-run --unit=adv20-park --collect /usr/local/bin/adv20-park; sleep 3; systemctl is-active adv20-park; pgrep -a socat' < /dev/null 2>&1

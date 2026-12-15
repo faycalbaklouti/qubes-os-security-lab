@@ -1,0 +1,48 @@
+Subject: Re: [PATCH] usbip: vhci: reject out-of-range ISO IN response frames
+
+Hi Yongjin,
+
+Thanks for testing our RFC. You're right about the regression in our
+2/4. With the request you described (NULL transfer_buffer, two 32-byte
+SG entries, one 64-byte frame at offset 0) it completes with -EPROTO
+and actual_length 0, while 09a36f3815fa completes it with status 0 and
+both SG entries filled. Please treat your patch, not our 2/4, as the
+fix for the VHCI side.
+
+We tested your patch on the same base in a QEMU/KASAN guest, against a
+fake USB/IP server that emulates a UVC camera, a UAC1 microphone and
+your SG request, three runs per case. Both out-of-range UVC replies now
+complete with -EPROTO. On mainline, and with the patch reverted,
+uvc_video_decode_start() gets a pointer 4097 bytes into the 1024-byte
+buffer in every run. Normal UVC streaming with short packets, your SG
+case and its out-of-range variant, normal UAC1 capture, and a fresh
+attach after a rejected reply all behave as expected.
+
+One case is still open, and it matches the second point in the Sashiko
+review:
+
+> +				urb->status = -EPROTO;
+> +				urb->actual_length = 0;
+> +				usbip_event_add(ud, VDEV_EVENT_ERROR_TCP);
+> +				goto error;
+
+usbip_recv_iso() has already copied the server's descriptors into
+urb->iso_frame_desc[] at this point, so the URB is given back with the
+rejected offset and actual_length. snd-usb-audio doesn't skip -EPROTO
+completions, and retire_capture_urb() copies actual_length bytes from
+transfer_buffer + offset. With a UAC1 capture stream and a reply whose
+frame 0 has offset 100 in a 100-byte buffer and actual_length 4:
+
+  usb 1-1: recv iso: frame 0 outside transfer buffer
+  BUG: KASAN: slab-out-of-bounds in retire_capture_urb+0x54e/0xa60 [snd_usb_audio]
+  Read of size 4 at addr ffff888009283564 by task vhci_rx/102
+
+Mainline has the same read without the message. Checking the
+descriptors before usbip_recv_iso() writes them into the URB, or
+keeping the submitted offset and length on the VHCI side and taking
+only status and actual_length from the reply, would close it.
+
+Logs, the fake server and the test module are here:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c1c13a36af684902feb11cc278d31f62ff0a1c72/proofs/linux__usbip__vhci-iso-in-replies/README.md
+
+This reply and the tests were prepared with an AI assistant.

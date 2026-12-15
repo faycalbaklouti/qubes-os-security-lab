@@ -1,0 +1,34 @@
+qmemman: rate-limit surplus-only memory rebalances
+
+do_balance() runs on every meminfo update while holding GLOBAL_LOCK and
+recomputes targets for every qube proportionally to pref_mem(). When a
+host has plenty of free RAM, small usage changes in one qube re-target
+all running qubes several times per second (4.3 balances/s in the
+QubesOS/qubes-issues#11121 log).
+
+Change three things:
+
+- In is_balance_req_significant(), measure the net memory moved to or
+  from Xen instead of abs(xenfree - XEN_FREE_MEM_LEFT). Because
+  balance() intentionally leaves 0.1% of RAM free (plus any memory above
+  all domains' maxmem), the old distance never reached zero and shrank
+  the 150 MiB threshold on larger hosts.
+- Limit surplus-only rebalances to at most once every 5 seconds
+  (MIN_SURPLUS_BALANCE_INTERVAL_S), scheduling a deferred timer in
+  qmemmand for postponed updates. Urgent balances still run immediately:
+  any qube below pref_mem(), low Xen free memory, insufficient total
+  memory, a new qube's first meminfo report, a qube below maxmem
+  growing by more than 300 MiB since the last balance, or a qube whose
+  maximum memory was raised (qvm-prefs maxmem on a running qube) when
+  its new target exceeds the old maximum.
+- Keep qmemman-avail-mem updated when a balance is skipped, postponed,
+  or aborted, and wait for XSWatcher to add a newly created domain (also
+  one started with memory claimed after a reboot) before running a
+  deferred balance (QubesOS/qubes-issues#1389).
+
+Memory reserved for a rebooting qube that is not started again was
+released by whichever balance came after it expired. With far fewer
+balances that can take minutes on an idle system, so also run the
+deferred balance when the reservation expires.
+
+Related to QubesOS/qubes-issues#11121

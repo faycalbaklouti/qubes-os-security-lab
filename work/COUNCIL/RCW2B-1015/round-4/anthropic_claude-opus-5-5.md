@@ -1,0 +1,21 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Third paragraph of the commit message, word choice (W9): the message says "preloaded disposable" in paragraphs 1 and 2, then switches to "Waiting disposables" for the same thing. "as they are when a property changes" can also be read as "because", and style-check flags "aren't refreshed" as a passive with no actor (S3). | Replace the paragraph with: "Unlike a property change, a firewall change doesn't replace preloaded disposables right away. That replacement also discards preloaded disposables that are still starting or already requested."
+- The issue reference in the commit message: the bare `QubesOS/qubes-issues#11372` is a common form here (15 of the last 400 commits), but this commit fixes only the firewall half of #11372. The tags half stays open. Ben's own commits in this code mark partial fixes with `For:` (f03fe7bc, 48e1693c), and `Part of` has 4 uses. | Write `Part of QubesOS/qubes-issues#11372` (or `For: https://github.com/QubesOS/qubes-issues/issues/11372`), so nobody reads the commit as closing the issue.
+- Integration arms: they show what they must. With the stock code, `test_022` fails on its `assertNotIn` and the message names the preloaded disposable that was handed out, in arms 1 and 3. With the commit it passes, in arm 2. `test_021` passes next to it in arms 1 and 2, so the test setup isn't broken. But they ran on the v4.3.53 cherry-pick (the traceback is at line 1449, while the test sits near line 1831 on `main`), with one template (fedora-44-xfce). | In the PR's testing section, say that the integration tests ran on the release4.3-based package with fedora-44-xfce, and that the unit test ran on `main` and on `release4.3`.
+- Live case "qubesd restart while a preloaded disposable waits" hasn't run. It can't hide a security regression. A disposable's copied rules aren't saved (our open #1000), so after a restart the stock code already holds default rules for it, and the commit only discards it once. But a `qubes-core-dom0` update restarts qubesd, so every user with custom rules on a disposable template hits this case. | Run it before pushing, or list it as untested in the PR text. Either way, add one sentence: until #1000, after a qubesd restart a preloaded disposable of a disposable template with custom rules is replaced once.
+- The comparison has no early return, unlike the three checks above it. Keep it that way. Ben's comment in the same function, "it is nice to know the property for debugging", prefers reporting all reasons, and an early return trips pylint R0911. | No change.
+- `refresh_outdated_preload()` still logs "of outdated volume(s) or property(ies)", and the `is_preload_outdated()` docstring still says "properties". Neither mentions the firewall. c7ad6884 added `ephemeral-storage` without touching these strings either, so a maintainer won't expect it in this diff. | No change.
+- The integration test's docstring says "differs with". It copies the wording of `test_020` and `test_021`. | No change.
+- Nothing in the diff is unnecessary:
+  - `firewall.save()` in the integration test follows the path the Admin API takes.
+  - `load_defaults()` in the unit test restores state for the next assertions.
+  - The closing `wait_preload()` copies `test_021` and checks that the list refills.
+  - The fourth copy of the setup lines follows the file's one-test-per-reason pattern (019 to 021).
+
+  | No change.
+
+CHOICE: Option C, the comparison without a `firewall-changed` handler. The stock first run (cases L2 and L4) shows that the existing refresh path discards a disposable that is still starting or already requested. It logs "Start failed" and "Task exception was never retrieved", and the waiting request took 333 s. A firewall handler would add another way into that path, and firewall rules are often edited one at a time. The comparison alone closes the hand-out, as live-02 case 3 shows ("Discarding preloaded disposable as it has firewall: rules", then 100% packet loss). It also follows marmarek's "lets try to not test several changes at the same time." (https://github.com/QubesOS/qubes-core-libvirt/pull/53). Whether to also replace disposables right away belongs in the PR text as a question for Ben.
+
+VERDICT: ready after the non-blocking changes

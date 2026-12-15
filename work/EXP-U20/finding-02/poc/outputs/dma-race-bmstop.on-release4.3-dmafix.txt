@@ -1,0 +1,162 @@
+# host=qubes-lab-aws2 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:47:48Z
+# binary=bin/release4.3-dmafix/qemu-system-i386 sha256=112dd83964aad0c9a54878d88c0bb264e2b863455c52badd61a9b6501b9773e3 version=QEMU emulator version 9.0.2
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/qubes-lab/runs/completion-20261212/EXP-U20/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-race-bmstop.qtest sha256=73bc7630ea077d011b2cfaab89461180bc8b53ea46253e06ded834d0c7d4b99f
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1 -device ide-hd,drive=d1,bus=ide.1,unit=0 -L <pc-bios of the tree>
+# EXP-U20 finding-02, second reproducer (no unaligned PRD entry involved): the secondary IDE
+# channel holds the whole bounce buffer with a slow read (its null-co disk has 5 s latency), so the
+# primary channel's DMA has to wait for a map client. QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0
+#   -drive file=null-co://,file.read-zeroes=on,file.latency-ns=5000000000,if=none,format=raw,id=d1
+#   -device ide-hd,drive=d1,bus=ide.1,unit=0
+> outl 0xcf8 0x80000920
+==1955836==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000000] OPENED
+[R +5.034258] outl 0xcf8 0x80000920
+[S +5.034313] OK
+  < OK
+> outl 0xcfc 0x0000c000
+[R +5.035180] outl 0xcfc 0x0000c000
+[S +5.035210] OK
+  < OK
+> outl 0xcf8 0x80000904
+[R +5.035267] outl 0xcf8 0x80000904
+[S +5.035282] OK
+  < OK
+> outw 0xcfc 0x0005
+[R +5.035330] outw 0xcfc 0x0005
+[S +5.035786] OK
+  < OK
+# Secondary channel: READ DMA of 8 sectors into 4096 bytes at 0xe0001000 (no RAM: bounce buffer, 4096 bytes).
+> writel 0x18000 0xe0001000
+[R +5.035856] writel 0x18000 0xe0001000
+[S +5.036050] OK
+  < OK
+> writel 0x18004 0x80001000
+[R +5.036103] writel 0x18004 0x80001000
+[S +5.036120] OK
+  < OK
+> outl 0xc00c 0x00018000
+[R +5.036171] outl 0xc00c 0x00018000
+[S +5.036191] OK
+  < OK
+> outb 0x176 0xe0
+[R +5.036239] outb 0x176 0xe0
+[S +5.036257] OK
+  < OK
+> outb 0x172 0x08
+[R +5.036302] outb 0x172 0x08
+[S +5.036317] OK
+  < OK
+> outb 0x173 0x00
+[R +5.036361] outb 0x173 0x00
+[S +5.036377] OK
+  < OK
+> outb 0x174 0x00
+[R +5.036420] outb 0x174 0x00
+[S +5.036435] OK
+  < OK
+> outb 0x175 0x00
+[R +5.036482] outb 0x175 0x00
+[S +5.036497] OK
+  < OK
+> outb 0x177 0xc8
+[R +5.036542] outb 0x177 0xc8
+[S +5.036568] OK
+  < OK
+> outb 0xc008 0x09
+[R +5.036611] outb 0xc008 0x09
+[S +5.036686] OK
+  < OK
+# Primary channel: READ DMA of 1 sector into 512 bytes at 0xe0000000 -> no bounce buffer left, waits.
+> writel 0x10000 0xe0000000
+[R +5.036737] writel 0x10000 0xe0000000
+[S +5.036753] OK
+  < OK
+> writel 0x10004 0x80000200
+[R +5.036799] writel 0x10004 0x80000200
+[S +5.036814] OK
+  < OK
+> outl 0xc004 0x00010000
+[R +5.036860] outl 0xc004 0x00010000
+[S +5.036875] OK
+  < OK
+> outb 0x1f6 0xe0
+[R +5.036919] outb 0x1f6 0xe0
+[S +5.036935] OK
+  < OK
+> outb 0x1f2 0x01
+[R +5.036991] outb 0x1f2 0x01
+[S +5.037015] OK
+  < OK
+> outb 0x1f3 0x00
+[R +5.037061] outb 0x1f3 0x00
+[S +5.037078] OK
+  < OK
+> outb 0x1f4 0x00
+[R +5.037123] outb 0x1f4 0x00
+[S +5.037137] OK
+  < OK
+> outb 0x1f5 0x00
+[R +5.037181] outb 0x1f5 0x00
+[S +5.037196] OK
+  < OK
+> outb 0x1f7 0xc8
+[R +5.037240] outb 0x1f7 0xc8
+[S +5.037259] OK
+  < OK
+> outb 0xc000 0x09
+[R +5.037302] outb 0xc000 0x09
+[S +5.037323] OK
+  < OK
+# Both channels busy (bus-master status 0x01):
+> inb 0xc002
+[R +5.037373] inb 0xc002
+[S +5.037389] OK 0x0001
+  < OK 0x0001
+> inb 0xc00a
+[R +5.037437] inb 0xc00a
+[S +5.037452] OK 0x0001
+  < OK 0x0001
+# Guest stops the primary bus master while it waits for the bounce buffer.
+> outb 0xc000 0x08
+[R +5.037501] outb 0xc000 0x08
+qemu-system-i386: ../hw/ide/core.c:758: void ide_cancel_dma_sync(IDEState *): Assertion `s->bus->dma->aiocb == NULL' failed.
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==1955836==ERROR: AddressSanitizer: ABRT on unknown address 0x0000001dd7fc (pc 0x710d48e9e8fc bp 0x7ffe1b94b140 sp 0x7ffe1b94b100 T0)
+    #0 0x710d48e9e8fc in pthread_kill (/lib/x86_64-linux-gnu/libc.so.6+0x9e8fc) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #1 0x710d48e4527d in raise (/lib/x86_64-linux-gnu/libc.so.6+0x4527d) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #2 0x710d48e288fe in abort (/lib/x86_64-linux-gnu/libc.so.6+0x288fe) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #3 0x710d48e2881a  (/lib/x86_64-linux-gnu/libc.so.6+0x2881a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #4 0x710d48e3b516 in __assert_fail (/lib/x86_64-linux-gnu/libc.so.6+0x3b516) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #5 0x5fed784d506d in ide_cancel_dma_sync /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../hw/ide/core.c:758:9
+    #6 0x5fed78517693 in bmdma_cmd_writeb /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../hw/ide/pci.c:390:13
+    #7 0x5fed785204cc in bmdma_write /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../hw/ide/piix.c:76:9
+    #8 0x5fed79683678 in memory_region_write_accessor /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/memory.c:497:5
+    #9 0x5fed79682e36 in access_with_adjusted_size /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/memory.c:573:18
+    #10 0x5fed796821ee in memory_region_dispatch_write /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/memory.c
+    #11 0x5fed796d7e75 in flatview_write_continue_step /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/physmem.c:2713:18
+    #12 0x5fed796c6e57 in flatview_write_continue /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/physmem.c:2743:19
+    #13 0x5fed796c6e57 in flatview_write /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/physmem.c:2774:12
+    #14 0x5fed796c6b93 in address_space_write /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/physmem.c:2894:18
+    #15 0x5fed796750d2 in cpu_outb /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/ioport.c:65:5
+    #16 0x5fed78dce866 in qtest_process_command /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/qtest.c:504:13
+    #17 0x5fed78dcd9fa in qtest_process_inbuf /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/qtest.c:811:9
+    #18 0x5fed79c4cc2c in fd_chr_read /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../chardev/char-fd.c:72:9
+    #19 0x710d4955250d  (/lib/x86_64-linux-gnu/libglib-2.0.so.0+0x5d50d) (BuildId: 32e71bdc4300e9f407c74441d1b02d962c8af007)
+    #20 0x710d4955277f in g_main_context_dispatch (/lib/x86_64-linux-gnu/libglib-2.0.so.0+0x5d77f) (BuildId: 32e71bdc4300e9f407c74441d1b02d962c8af007)
+    #21 0x5fed79ec0c96 in glib_pollfds_poll /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../util/main-loop.c:287:9
+    #22 0x5fed79ec0c96 in os_host_main_loop_wait /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../util/main-loop.c:310:5
+    #23 0x5fed79ec0c96 in main_loop_wait /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../util/main-loop.c:589:11
+    #24 0x5fed78dda94e in qemu_main_loop /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/runstate.c:783:9
+    #25 0x5fed797fc9ad in qemu_default_main /srv/qubes-lab/runs/completion-20261212/EXP-U20/build-release4.3/build/../system/main.c:37:14
+    #26 0x710d48e2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #27 0x710d48e2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #28 0x5fed77e8e0b4 in _start (/srv/qubes-lab/runs/completion-20261212/EXP-U20/bin/release4.3-dmafix/qemu-system-i386+0x206b0b4) (BuildId: 1049a3bb13486a4895cd04cc31445edb2cf1e2e6)
+
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: ABRT (/lib/x86_64-linux-gnu/libc.so.6+0x9e8fc) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed) in pthread_kill
+==1955836==ABORTING
+# sent 27 commands; QEMU exit status 1
+# exit status 1

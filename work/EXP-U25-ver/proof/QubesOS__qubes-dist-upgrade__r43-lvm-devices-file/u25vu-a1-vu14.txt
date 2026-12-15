@@ -1,0 +1,30 @@
+## TAG=VU-14-CHECK-AND-REMOVE start 2026-12-13T19:33:17Z host=dom0 boot_id=473933e9-e534-4ca7-a3d1-61f2ed641900
+lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.fc41.noarch
+-- a system that is not affected (devices file as left by the removal earlier):
+   $ sudo grep -E "@crypt|IDTYPE=loop_file" /etc/lvm/devices/system.devices
+   exit status 1
+-- back to the state the official upgrade leaves (official stage 5 code, sys-net running with its PV)
+   | Added 2 devices to devices file.
+   exit status 0
+   $ sudo grep -E "@crypt|IDTYPE=loop_file" /etc/lvm/devices/system.devices
+   IDTYPE=crypt_uuid IDNAME=CRYPT-PLAIN-qubes_dom0-vm--sys--net--volatile@crypt DEVNAME=/dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt PVID=wQdMHD53hSiCxZsva3SwXjwJ8xhEzPwh
+   exit status 0
+-- sys-firewall and sys-net are shut down, so the device does not exist
+   sys-net shutdown rc=0
+   sys-net's volatile device present: 0
+   $ sudo lvmdevices
+   | Device none IDTYPE=crypt_uuid IDNAME=CRYPT-PLAIN-qubes_dom0-vm--sys--net--volatile@crypt PVID=wQdMHD53hSiCxZsva3SwXjwJ8xhEzPwh
+   | Device /dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
+   $ sudo lvmdevices --deldev /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt
+   rc=0
+   devices file now:
+     IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-f4f5f175be0e4528bb3b45ad769066da-luks-f4f5f175-be0e-4528-bb3b-45ad769066da PVID=nOM9UharIOFpMyt4c4za3Hz028rmBkPI
+   lvmdevices --check rc=0
+-- sys-net and sys-firewall start again; sys-net writes its PV again
+   sys-net start rc=0
+   sys-firewall start rc=0
+   pvs --nohints:
+     PV                                                    VG        
+     /dev/mapper/luks-f4f5f175-be0e-4528-bb3b-45ad769066da qubes_dom0
+   on sys-net's volume (devices file bypassed): /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt   ver_guestvg
+VU-14 DONE 2026-12-13T19:34:59Z

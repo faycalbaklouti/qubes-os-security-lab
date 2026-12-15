@@ -1,0 +1,72 @@
+# Lib/zipfile/__init__.py, ZipFile._extract_member(), fetched 2026-12-14T14:51:18.472Z from
+# https://raw.githubusercontent.com/python/cpython/<branch>/Lib/zipfile/__init__.py
+# branch 3.12: HTTP 200; the word "symlink" appears 0 times in the module; S_ISLNK/S_IFLNK used: false
+# branch 3.13: HTTP 200; the word "symlink" appears 0 times in the module; S_ISLNK/S_IFLNK used: false
+# branch 3.14: HTTP 200; the word "symlink" appears 0 times in the module; S_ISLNK/S_IFLNK used: false
+# branch main: HTTP 200; the word "symlink" appears 0 times in the module; S_ISLNK/S_IFLNK used: false
+# _extract_member() on 3.12 equals main: false; 3.13 equals main: true; 3.14 equals main: true
+
+# branch main:
+def _extract_member(self, member, targetpath, pwd):
+        """Extract the ZipInfo object 'member' to a physical
+           file on the path targetpath.
+        """
+        if not isinstance(member, ZipInfo):
+            member = self.getinfo(member)
+
+        # build the destination pathname, replacing
+        # forward slashes to platform specific separators.
+        arcname = member.filename
+        if os.path.sep != '/':
+            arcname = arcname.replace('/', os.path.sep)
+        if os.path.altsep and os.path.altsep != '/':
+            arcname = arcname.replace(os.path.altsep, os.path.sep)
+        # interpret absolute pathname as relative, remove drive letter or
+        # UNC path, redundant separators, "." and ".." components.
+        drive, root, arcname = os.path.splitroot(arcname)
+        if self._ignore_invalid_names and (drive or root):
+            return None
+        if self._ignore_invalid_names and os.path.pardir in arcname.split(os.path.sep):
+            return None
+        invalid_path_parts = ('', os.path.curdir, os.path.pardir)
+        arcname = os.path.sep.join(x for x in arcname.split(os.path.sep)
+                                   if x not in invalid_path_parts)
+        if os.path.sep == '\\':
+            # filter illegal characters on Windows
+            arcname2 = self._sanitize_windows_name(arcname, os.path.sep)
+            if self._ignore_invalid_names and arcname2 != arcname:
+                return None
+            arcname = arcname2
+
+        if not arcname and not member.is_dir():
+            if self._ignore_invalid_names:
+                return None
+            raise ValueError("Empty filename.")
+
+        targetpath = os.path.join(targetpath, arcname)
+        targetpath = os.path.normpath(targetpath)
+
+        # Create all upper directories if necessary.
+        upperdirs = os.path.dirname(targetpath)
+        if upperdirs and not os.path.exists(upperdirs):
+            os.makedirs(upperdirs, exist_ok=True)
+
+        if member.is_dir():
+            if not os.path.isdir(targetpath):
+                try:
+                    os.mkdir(targetpath)
+                except FileExistsError:
+                    if not os.path.isdir(targetpath):
+                        raise
+            return targetpath
+
+        with self.open(member, pwd=pwd) as source, \
+             open(targetpath, "wb") as target:
+            shutil.copyfileobj(source, target)
+
+        return targetpath
+
+
+# Note: on every branch the class attribute ZipFile._ignore_invalid_names is False (3.12 line 1337, 3.13 line 1373, main line 1931),
+# so extract() returns the sanitised path for every member and never creates a symbolic link; the only difference between 3.12 and the
+# newer branches inside _extract_member() is makedirs(..., exist_ok=True) and the FileExistsError handling around mkdir().

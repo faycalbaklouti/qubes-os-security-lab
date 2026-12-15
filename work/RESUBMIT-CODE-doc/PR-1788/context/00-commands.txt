@@ -1,0 +1,52 @@
+page as written: qubes-doc main 43dfee9c459220c6460312505deecd9e7cc1e681 (tree 1e5be77f64ace3737fb938df8cf8c14c66dc07dc)
+with this change: commit 8fd757e103c1065026e206fa4858e3090180e784 (tree 3f3e1257c7e07ff2a71bfd1fc1ed93860aee9a83), parent 43dfee9c459220c6460312505deecd9e7cc1e681
+change reverted: git revert of that commit, 8455631b0ed3ab42112d8d8a33b2d47596d73dac (tree 1e5be77f64ace3737fb938df8cf8c14c66dc07dc): the same tree as main
+backup directory of the test qube in these backups: vm20/ (the page's example says vm123/)
+
+The commands under test are taken from the page's own code blocks at each commit (scripts/page-commands.py):
+the prompt and the example output are dropped, vm123/ becomes vm20/, and an echo of the exit status follows each command.
+--- page, step 6 (sha256 66ee5fd118d981e3):
+    echo "$backup_id!qubes.xml.000!$backup_pass" |\
+    scrypt dec -P qubes.xml.000.enc | gzip -d | tar -xv
+    echo "[step 6 exit status $?]"
+--- page, step 8 (sha256 5a5e5e880d54e17c):
+    find vm20/ -name 'private.img.*.enc' | sort -V | while read f_enc; do \
+    f_dec=${f_enc%.enc}; \
+    echo "$backup_id!$f_dec!$backup_pass" | scrypt dec -P $f_enc || break; \
+    done | gzip -d | tar -xv
+    echo "[step 8 exit status $?]"
+--- changed, step 6 (sha256 44cbc7eeadc87eb9):
+    tmp=$(mktemp)
+    echo "[step 6 command 1 exit status $?]"
+    echo "$backup_id!qubes.xml.000!$backup_pass" |\
+    scrypt dec -P qubes.xml.000.enc "$tmp" && gzip -d < "$tmp" | tar -xv
+    echo "[step 6 exit status $?]"
+    rm "$tmp"
+    echo "[step 6 command 3 exit status $?]"
+--- changed, step 8 (sha256 246bc623825d7fc3):
+    tmp=$(mktemp)
+    echo "[step 8 command 1 exit status $?]"
+    find vm20/ -name 'private.img.*.enc' | sort -V | while read f_enc; do \
+    f_dec=${f_enc%.enc}; \
+    echo "$backup_id!$f_dec!$backup_pass" | scrypt dec -P $f_enc "$tmp" && cat "$tmp" || break; \
+    done | gzip -d | tar -xv
+    echo "[step 8 exit status $?]"
+    rm "$tmp"
+    echo "[step 8 command 3 exit status $?]"
+--- reverted, step 6 (sha256 66ee5fd118d981e3):
+    echo "$backup_id!qubes.xml.000!$backup_pass" |\
+    scrypt dec -P qubes.xml.000.enc | gzip -d | tar -xv
+    echo "[step 6 exit status $?]"
+--- reverted, step 8 (sha256 5a5e5e880d54e17c):
+    find vm20/ -name 'private.img.*.enc' | sort -V | while read f_enc; do \
+    f_dec=${f_enc%.enc}; \
+    echo "$backup_id!$f_dec!$backup_pass" | scrypt dec -P $f_enc || break; \
+    done | gzip -d | tar -xv
+    echo "[step 8 exit status $?]"
+--- for the backup made with --no-compress, 'gzip -d' is taken out, e.g. changed step 6 and step 8:
+    scrypt dec -P qubes.xml.000.enc "$tmp" && tar -xv < "$tmp"
+    done | tar -xv
+--- for the backup made with --compress-filter bzip2, 'gzip -d' becomes 'bzip2 -d', as the page's note says, e.g. changed step 6 and step 8:
+    scrypt dec -P qubes.xml.000.enc "$tmp" && bzip2 -d < "$tmp" | tar -xv
+    done | bzip2 -d | tar -xv
+page and reverted commands identical: yes

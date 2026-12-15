@@ -1,0 +1,18 @@
+READY (written by the orchestrator at 14:20Z 12 Dec to clear the gate; GX-build had not written it)
+stock:   7.4.0-rc6-gxstock c7e6e95444f8ce006354c276220cbcf1948d086a  built 10:55Z (logs/build-stock.log, build.done, exit=0)
+patched: 7.4.0-rc6-gxpatched d6c58c1e348661eaee7801c45b444697946e2ab8  built 12:31Z (logs/build-patched.log)
+Usability: NOT smoke-checked by GX-build. The first lane to boot a kernel does a quick smoke boot (qube starts, qrexec answers,
+dmesg has no oops/warning) before its real test, and appends the result here. GX-net3 already installed both on perf2bm.
+SMOKE (GX-blk, 14:22Z, perf2bm boot_id 2b9452b8): FAIL for 7.4.0-rc6-gxstock. qvm-start fails with "Cannot connect to qrexec agent";
+the guest dies before printing anything. Xen log: PVH "d1556v0 Triple fault" at RIP ffffffff870a9663 = xen_pvh_init+0x53 with
+rax=dffffc0000e4ddcf (KASAN shadow address); PV "Domain 1558 crashed", #PF at RIP ffffffff870a15eb = xen_start_kernel+0x4b.
+So the KASAN builds do not boot as Xen guests. GX-misc is already rebuilding both variants without KASAN
+(GX-misc/build_nk.sh -> GX-misc/knk/<variant>, LOCALVERSION -gxnk<variant>); GX-blk waits for those instead of building its own.
+
+SMOKE (GX-misc, 14:25Z, perf2bm boot_id 2b9452b8): 7.4.0-rc6-gxstock does NOT boot as a Xen guest.
+  PV (e2e-gx-pv, d1553): Xen "Unhandled: vec 14, #PF[0002]" in xen_start_kernel+0x4b, cr2=fffffbfff0a80fc2 (a KASAN shadow
+  address) -> domain_crash; console log empty. PVH guests on the same host (d1547..d1555, other lanes) triple-fault in
+  xen_pvh_init (rax=dffffc..., KASAN shadow). Cause: CONFIG_KASAN=y (KASAN_INLINE) instruments early Xen boot code.
+  GX-misc is building KASAN-free variants (same sources, gx.config minus KASAN) in
+  /srv/qubes-lab/runs/completion-20261212/GX-misc/knk/{stock,patched}/ (LOCALVERSION -gxnkstock / -gxnkpatched,
+  started 14:23Z, ~1.5-2 h). Other lanes may reuse them; they will be installed on perf2bm as 7.4.0-rc6-gxnk{stock,patched}.

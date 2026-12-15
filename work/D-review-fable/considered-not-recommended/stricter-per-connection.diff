@@ -1,0 +1,84 @@
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 4ae95c0..c697755 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -295,6 +295,9 @@ class FilteredControlPortProxySession:
+         self.client_streams = set()
+         self.subscribed_event_listeners = []
+         self.client_buf = b""
++        # Onion services this client asked for with HSFETCH and has not
++        # been told the result for yet.
++        self.fetched_onions = set()
+         # Qubes clients are isolated by source qube IP. Keep the original
+         # per-connection behavior for local clients so reconnecting does not
+         # make their own detached onion services impossible to remove.
+@@ -354,6 +357,13 @@ class FilteredControlPortProxySession:
+             new_line = args_rewriter(line)
+             self.debug_log_rewrite("command", line, new_line)
+             line = new_line
++        # Note a lookup before sending it: Tor emits the first HS_DESC
++        # event right after its reply.
++        hsfetch = self.owner_key is not None and re.match(
++            r"\s*HSFETCH\s+(\S+)", line, re.IGNORECASE
++        )
++        if hsfetch:
++            self.fetched_onions.add(hsfetch.group(1).lower())
+         try:
+             response = self.controller.msg(line.strip()).raw_content()
+         except (stem.SocketClosed, stem.SocketError):
+@@ -377,6 +387,9 @@ class FilteredControlPortProxySession:
+             onion_id = line.strip().split(None, 1)[1].lower().removesuffix(".onion")
+             with OWNED_ONIONS_LOCK:
+                 CLIENT_OWNED_ONIONS.get(self.owner_key, set()).discard(onion_id)
++        elif hsfetch and not response.startswith("250"):
++            # Tor refused the lookup, so no result will follow.
++            self.fetched_onions.discard(hsfetch.group(1).lower())
+         if response_rewriter:
+             new_response = response_rewriter(response)
+             self.debug_log_rewrite("response", response, new_response)
+@@ -462,7 +475,45 @@ class FilteredControlPortProxySession:
+                 pass
+         return my_circuits
+ 
++    def is_my_hs_desc_event(self, event) -> bool:
++        with OWNED_ONIONS_LOCK:
++            if event.address in CLIENT_OWNED_ONIONS.get(self.owner_key, set()):
++                return True
++        # An HSFETCH only entitles the client to the result of that lookup.
++        # CREATED, UPLOAD and UPLOADED would tell it that another qube on
++        # this gateway hosts the onion service.
++        if (
++            not isinstance(event, stem.response.events.HSDescEvent)
++            or event.address not in self.fetched_onions
++        ):
++            return False
++        if event.action in [stem.HSDescAction.RECEIVED, stem.HSDescAction.FAILED]:
++            self.fetched_onions.discard(event.address)
++            return True
++        return event.action == stem.HSDescAction.REQUESTED
++
+     def event_cb(self, event, event_rewriter=None):
++        # Tor sends HS_DESC events about every onion service it publishes
++        # or looks up to every subscriber, so only pass on events about
++        # onion services this qube added and the results of this client's
++        # own HSFETCH lookups.
++        if (
++            not GLOBAL_ARGS.disable_filtering
++            and self.owner_key is not None
++            and isinstance(
++                event,
++                (
++                    stem.response.events.HSDescEvent,
++                    stem.response.events.HSDescContentEvent,
++                ),
++            )
++            and not self.is_my_hs_desc_event(event)
++        ):
++            if GLOBAL_ARGS.debug:
++                self.debug_log(
++                    "dropped restricted HS_DESC event: " + event.raw_content()
++                )
++            return
+         if self.tor_browser_mode and not GLOBAL_ARGS.disable_filtering:
+             if isinstance(event, stem.response.events.StreamEvent):
+                 if event.id not in self.client_streams:

@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-999-ROOTCAUSE/round-1/PROMPT.md`, load all required skills and referenced files, and perform the requested review. I'll stop when my final message delivers strictly the requested review sections with no replacement prose or code.

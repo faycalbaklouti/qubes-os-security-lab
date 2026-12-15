@@ -1,0 +1,10 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Paragraph 3 T2/T3 cohesion ("Two test agents, one per RemoteVM"): the previous sentence names only `remote-dev1`, so "one per RemoteVM" refers to a second RemoteVM (`remote-dev2`) that appears only inside the first fold and on the proof pages | Optionally mention in words in Paragraph 3 that the setup included a second RemoteVM shown in the fold, or leave as is because the first fold introduces `remote-dev2` immediately.
+- Paragraph 7 S2 ("Deleting the allow rules on lines 160-162") and Paragraph 6 W7 ("which source qube it would see"): both remain minor low-level D0 prompts (a heavy gerund subject and a pronoun that could point to either dom0 or the second lookup), neither impairing clarity | Leave as is or, if editing for another reason, shift the line-number detail after the verb and name dom0 explicitly rather than using a pronoun.
+- Judge posting gate (`POSTING.md` items 1 and 7): the body carries the `TRACKER_SHA` placeholder until the proof folder is published | Before posting, publish the proof folder, substitute the published commit hash for the placeholder, verify that the link opens while logged out, re-check the upstream repository head and issue list, and re-run `style-check` on the final body.
+
+CHOICE: 1A, 2A, 3A, 4A. Public reporting in `slchris/qubes-salt-config` matches the absence of a private reporting channel and the maintainer's cross-repo companion pattern (https://github.com/slchris/qubes-salt-config/pull/3 paired with https://github.com/slchris/qubes-air/pull/90). Plain paragraphs without headings match the maintainer's own prose in https://github.com/slchris/qubes-salt-config/pull/3, https://github.com/slchris/qubes-salt-config/pull/8, and https://github.com/slchris/qubes-salt-config/pull/9, as well as `PRS.md` and `qubes-description-quality` D2.1. Filing the issue first with a direct PR-offer question (D0 S5/T4) fits the current state because no Fable-written, three-run-tested patch exists yet and lets the maintainer choose between deleting the three lines directly or taking a PR with regression coverage.
+
+VERDICT: ready

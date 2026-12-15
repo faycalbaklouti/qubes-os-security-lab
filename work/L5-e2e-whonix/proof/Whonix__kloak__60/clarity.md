@@ -1,0 +1,6 @@
+# Clarity judgement: Whonix/kloak#60
+
+- **What a busy Whonix maintainer needs first:** What breaks (`XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` socket name from a compositor process are written unvalidated into `/run/kloak_wl_compositor_data`, read as a systemd `EnvironmentFile` by root `kloak.service`), how it is fixed (two allow-list regexes preserving named sockets like `wayland-labwc`), and `Fixes #59` before package hashes.
+- **Visible proof above the folds:** Added a 7-line verbatim excerpt showing `KLOAK_WL_INJECTED=from-wayland-socket$` and `KLOAK_XDG_INJECTED=from-user-xdg$` on base `bf7ab356`, `NOT_WRITTEN` + `Unsafe XDG_RUNTIME_DIR value!` on head `2c0d2db6`, and `WAYLAND_DISPLAY=wayland-0` + `GRAB_CHECK: EBUSY` in the real `labwc` regression.
+- **Folded blocks:** Kept Before, After, Regression (trimmed duplicate 28-line session header, keeping the full-file permalink), and Unit/syntax checks (labelled `2 valid values accepted, 4 hostile values rejected` so the `4/4` count is clear).
+- **Honest caveats:** Noted explicitly that head Case 1 logged `No Wayland compositors found on active VT!` (with `wl_newline_inject` covered in the unit check) and that the log captures AppArmor status once at startup rather than showing the Case 2 `aa-complain` toggle.

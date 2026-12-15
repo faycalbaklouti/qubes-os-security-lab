@@ -1,0 +1,56 @@
+{
+ "__typename": "Issue",
+ "number": 45,
+ "title": "Ring.Rpc.Back and Front: unbounded loop on peer prod > cons + nr_ents and signed Int32 wraparound [bug:mid]",
+ "body": "In `Ring.Rpc.Back` (`unsafe_read` / `ack_requests`) and `Ring.Rpc.Front` (`ack_responses`), pending ring slots are iterated from `cons` up to the peer-controlled `req_prod` / `rsp_prod` without bounding `(prod - cons) <= nr_ents`, and OCaml `Int32` comparisons break once the unsigned 32-bit Xen ring index wraps past `2^31` / `2^32`.\n\n### What breaks\n\n1. If a peer domain writes a `req_prod` (or `rsp_prod`) far ahead of `req_cons` (for example `req_prod = req_cons + 50_000_000` on a 256-slot `mirage-net-xen` ring), `ack_requests` / `ack_responses` loops over all 50 million indices instead of rejecting `pending > nr_ents`. In `qubes-mirage-firewall` this crashes the unikernel: it runs out of memory and aborts, and every client qube behind it loses network (corrected 12 Dec from \"freezing\" after the live run below).\n2. Xen shared rings define `req_prod`, `req_cons`, `rsp_prod`, and `rsp_cons` as unsigned 32-bit counters that wrap modulo `2^32` (after ~4.3 billion packets, or at `0x8000_0000` under signed `Int32` `<` comparisons). Using modular `Int32.sub prod cons` unsigned range checks (`0 <= pending <= nr_ents`) fixes both the wraparound boundary and the peer-supplied overflow loop.\n\n### Verification & reference patch (CC0-1.0 / public domain)\n\nTested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) with `qubes-mirage-firewall` `1c582c8`, built with its Dockerfile against this library's `main` (`8278e6e`) and against #46 (`7b0bbbc`). A hostile client qube sent 3 valid TX requests, then set `req_prod = 1` while the firewall's `req_cons` was 3. A second, innocent client was pinged before and after. Separately, a hostile netvm set `rsp_prod = 0xfffffff0` on the firewall's RX ring, with the same result. Full record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/879db18236544e602e9d2f84774adcf4c06699a4/proofs/mirage__shared-memory-ring__46/README.md\n\n```text\nmain, client writes req_prod=1:\n  Fatal error: allocation failure during minor GC\n  Solo5: solo5_abort() called\n  e2e-l6-sfw is an invalid domain identifier (rc=-6)\n  [after_attack] ping_198.51.100.7: rc=1 2 packets transmitted, 0 received, 100% packet loss\n#46, same attack:\n  [ERROR] [net-xen channel] [Backend-RX] Failed to read the ring: Failure(\"Ring.Rpc.Back.ack_requests: Netif.Backend.TX: impossible req_prod 1 (req_cons 3, 256 slots)\")\n  [after_attack] ping_198.51.100.7: rc=0 2 packets transmitted, 2 received, 0% packet loss\n```\n\nThe 32-bit wraparound cases were not run live (that would take billions of requests); only the unit tests cover them.\n\nUnit tests: `dune runtest` (`3/3` in `lwt_test`, `14/14` in `lib_test`) plus four regression tests covering `0x7fff_ffff -> 0x8000_0000` signed wrap, `0xffff_ffff -> 0x0000_0000` 32-bit wrap, and hostile `prod - cons > nr_ents` rejection on both `Ring.Rpc.Back` and `Ring.Rpc.Front`:\n\n- Reference diff: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/patches/verified/full-tcb-20261210/08-mirage-shared-memory-ring-v2-prod-bounds.diff\n- Context: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/docs/mirage-firewall-openbsd-flip-audit.md\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T19:55:48Z",
+ "updatedAt": "2026-12-15T13:17:01Z",
+ "url": "https://github.com/mirage/shared-memory-ring/issues/45",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "palainp"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-15T11:30:53Z",
+    "updatedAt": "2026-12-15T11:30:53Z",
+    "url": "https://github.com/mirage/shared-memory-ring/issues/45#issuecomment-7733382373",
+    "body": "Hello,\n> The 32-bit wraparound cases were not run live (that would take billions of requests); only the unit tests cover them.\n>\nWhile I understand there is a pending integer wrap issue, if that issue will never occurs in practice, I think we're safe.\n\nAm I alone thinking that?"
+   },
+   {
+    "author": {
+     "login": "palainp"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-15T13:17:01Z",
+    "updatedAt": "2026-12-15T13:17:01Z",
+    "url": "https://github.com/mirage/shared-memory-ring/issues/45#issuecomment-7736234122",
+    "body": "Thinking twice, the counters in the shared page are `uint32`, and, as you said, Xen uses `uint32` variables (and we use Ocaml `int` variables which are 63b). So I understand there is an issue when we compare internal values against something presented in the page by the other end, and that can be trigger sooner than 2^32 packet as the other end controls the value."
+   }
+  ]
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/mirage/shared-memory-ring/pull/46",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/mirage/mirage-net-xen/issues/128",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

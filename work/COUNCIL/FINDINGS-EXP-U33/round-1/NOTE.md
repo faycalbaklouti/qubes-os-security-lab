@@ -1,0 +1,3 @@
+# Round 1 stopped after one critique
+
+Round 1 started at 20:08 UTC with critics openai/gpt-6.3-astra, ai-gateway/gemini/gemini-4-neon and anthropic/claude-fable-5-2. GPT 6.3 Astra answered at 20:11 (`openai_gpt-6.3-astra.md`, five blocking points). The other two critics never got a slot: all 16 critic slots on the host stayed busy with other lanes' councils. The author answered every GPT point in `RESPONSES.md` and revised the pages. At 20:20 UTC the author stopped round 1, because its queued critics would only have reviewed the superseded text, and the round's process ran under a watch with a 40-minute kill deadline. Round 2 runs all critics on the revised pages, with this round's `RESPONSES.md` as context. Round 1 therefore has no `SUMMARY.md`.

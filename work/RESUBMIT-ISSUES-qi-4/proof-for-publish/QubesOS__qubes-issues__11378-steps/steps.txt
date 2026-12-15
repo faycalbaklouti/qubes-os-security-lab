@@ -1,0 +1,20 @@
+# 1. Create two qubes and start the first
+qvm-create --class AppVM --label red backend
+qvm-create --class AppVM --label red frontend
+#!setup qvm-prefs backend qrexec_timeout 1800; qvm-prefs frontend qrexec_timeout 1800
+qvm-start backend
+# 2. Allow backend to register arguments for a test service
+echo 'policy.RegisterArgument +test.Service backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+# 3. Register an argument from backend and look at the file it creates
+ls /etc/qubes/policy.d/60-registered-arguments.policy
+qvm-run -p backend 'echo -n KEY1 | qrexec-client-vm frontend policy.RegisterArgument+test.Service; echo exit=$?'
+stat -c '%A %U:%G %n' /etc/qubes/policy.d/60-registered-arguments.policy
+cat /etc/qubes/policy.d/60-registered-arguments.policy
+# 4. Allow backend to register arguments for any service name
+echo 'policy.RegisterArgument * backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+# 5. Check that an ordinary call from backend works, then register an argument for a name with a plus sign
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+qvm-run -p backend 'echo -n KEY2 | qrexec-client-vm frontend policy.RegisterArgument+test.Service+x; echo exit=$?'
+cat /etc/qubes/policy.d/60-registered-arguments.policy
+# 6. Make the ordinary call again
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'

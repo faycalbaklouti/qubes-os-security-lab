@@ -1,0 +1,97 @@
+From 2d83b5650ebaf1a5e3d736a5992b27a3b9873cda Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:27:06 +0000
+Subject: [PATCH] qopen-in-vm: truncate only the basename for mkstemp()
+
+Commit 08d3efbe385b formatted "%.248s.XXXXXX" over the full path fname
+instead of its basename. When fname exceeds 248 bytes (for example full
+paths passed by GUI file managers), truncation cuts across '/' into an
+ancestor directory, leaking temporary files and aborting on rename()
+instead of falling back to /tmp when the target directory is read-only.
+Preserve the directory prefix and truncate only the basename to <= 248
+bytes on a UTF-8 boundary.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qopen-in-vm.c | 33 +++++++++++++++++++++++++++++----
+ 1 file changed, 29 insertions(+), 4 deletions(-)
+
+diff --git a/qubes-rpc/qopen-in-vm.c b/qubes-rpc/qopen-in-vm.c
+index 06eb053..2060ddc 100644
+--- a/qubes-rpc/qopen-in-vm.c
++++ b/qubes-rpc/qopen-in-vm.c
+@@ -60,7 +60,7 @@ int copy_and_return_nonemptiness(int tmpfd)
+ 
+ void recv_file_nowrite(void)
+ {
+-    char *tempfile;
++    char *tempfile = NULL;
+     int tmpfd = -1;
+ 
+     if (asprintf(&tempfile, "/tmp/file_edited_in_dvm.XXXXXX") != -1)
+@@ -69,12 +69,34 @@ void recv_file_nowrite(void)
+         gui_fatal("unable to create any temporary file, aborting");
+     if (!copy_and_return_nonemptiness(tmpfd)) {
+         unlink(tempfile);
++        free(tempfile);
+         return;
+     }
+     gui_nonfatal(
+         "The file has been edited in a disposable qube and the modified content has been received, "
+         "but this file is in read-only directory and thus cannot be modified safely. The edited file has been "
+         "saved to %s", tempfile);
++    free(tempfile);
++}
++
++static char *make_tempname(const char *fname)
++{
++    const char *slash = strrchr(fname, '/');
++    const char *base = slash ? slash + 1 : fname;
++    size_t dir_len = slash ? (size_t)(slash - fname + 1) : 0;
++    size_t base_len = strlen(base);
++    char *tempfile = NULL;
++
++    /* Keep basename + ".XXXXXX" within NAME_MAX (255) without splitting UTF-8 */
++    if (base_len > 248) {
++        base_len = 248;
++        while (base_len > 0 && ((unsigned char)base[base_len] & 0xC0) == 0x80)
++            base_len--;
++    }
++    if (asprintf(&tempfile, "%.*s%.*s.XXXXXX",
++                 (int)dir_len, fname, (int)base_len, base) == -1)
++        return NULL;
++    return tempfile;
+ }
+ 
+ void actually_recv_file(const char *fname, const char *tempfile, int tmpfd)
+@@ -83,21 +105,24 @@ void actually_recv_file(const char *fname, const char *tempfile, int tmpfd)
+         unlink(tempfile);
+         return;
+     }
+-    if (rename(tempfile, fname))
++    if (rename(tempfile, fname)) {
++        unlink(tempfile);
+         gui_fatal("rename");
++    }
+ }
+ 
+ void recv_file(const char *fname)
+ {
+     int tmpfd = -1;
+-    char *tempfile;
+-    if (asprintf(&tempfile, "%.248s.XXXXXX", fname) != -1) {
++    char *tempfile = make_tempname(fname);
++    if (tempfile != NULL) {
+         tmpfd = mkstemp(tempfile);
+     }
+     if (tmpfd < 0)
+         recv_file_nowrite();
+     else
+         actually_recv_file(fname, tempfile, tmpfd);
++    free(tempfile);
+ }
+ 
+ int main(int argc, char ** argv)
+-- 
+2.43.0
+

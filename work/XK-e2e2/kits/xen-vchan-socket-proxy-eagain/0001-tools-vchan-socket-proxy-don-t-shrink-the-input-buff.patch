@@ -1,0 +1,69 @@
+From 1d1cc3f380475d4923ff859d0dbfc77092f3b7a2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:11:43 +0000
+Subject: [RFC PATCH] tools/vchan-socket-proxy: don't shrink the input buffer
+ on EAGAIN
+
+The socket is non-blocking, and data_loop() tolerates read() failing
+with EAGAIN, but then adds the -1 it returned to insiz.  insiz goes
+negative (or loses the last byte read), and the next vchan_wr() passes
+it to libxenvchan_write() as a huge size_t and to memmove().
+
+Only account for data that was actually read.  Likewise only print it
+in verbose mode when there is some.
+
+Fixes: 14fe3ace50c3 ("tools: add simple vchan-socket-proxy")
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO. If the change looks right, please take it over under
+your own name. The patch and this analysis were prepared with an AI
+coding assistant.
+
+Tested on staging fd1959f8f6f5 with vchan-socket-proxy built from it,
+in a KVM guest running Xen and a Linux dom0, over a real vchan to a PV
+Linux guest. The dom0 proxy runs in server mode with stdin/stdout as
+its socket; a test driver feeds it one byte at a time over a
+non-blocking socket while a second reader on the same socket takes
+bytes away, so read() returns EAGAIN after poll() said data was ready.
+
+  stock:   *** buffer overflow detected ***: terminated
+           (proxy killed by SIGABRT while the guest client is connected)
+  patched: the proxy keeps forwarding (the guest receives the bytes
+           the second reader didn't take) and exits 0 at EOF
+
+Regression: 1 MiB of random data in each direction between a dom0
+server socket and a guest client through the patched proxy arrives
+intact (SHA-256 equal on both sides).
+
+The "buffer overflow detected" abort comes from _FORTIFY_SOURCE in the
+Ubuntu toolchain catching the negative length; without it the bad
+size goes into libxenvchan_write() and memmove().
+
+Logs and test code:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9c59367ef779dc3a476fadacfc69e426e95e919d/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+
+ tools/vchan/vchan-socket-proxy.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/vchan/vchan-socket-proxy.c b/tools/vchan/vchan-socket-proxy.c
+index 9c4c336b03..399a5303d1 100644
+--- a/tools/vchan/vchan-socket-proxy.c
++++ b/tools/vchan/vchan-socket-proxy.c
+@@ -339,7 +339,7 @@ int data_loop(struct vchan_proxy_state *state)
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+             if (ret < 0 && errno != EAGAIN)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-unix: %.*s\n", ret, inbuf + insiz);
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+@@ -355,7 +355,7 @@ int data_loop(struct vchan_proxy_state *state)
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+-            if (ret)
++            if (ret > 0)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }

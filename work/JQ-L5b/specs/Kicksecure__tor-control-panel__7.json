@@ -1,0 +1,36 @@
+{
+  "target": {
+    "repo": "Kicksecure/tor-control-panel",
+    "number": 7
+  },
+  "tracker_sha": "5114cceb12bfd690c00efb311ea8ca695a8df825",
+  "intro": "Full traces of the runs above (verbatim; lab host names removed):",
+  "replace": {
+    "Fixes #6: exits non-zero when `tcp-validate-torrc` or `unicode-show` fails, fixes `unicode-show` arguments, and validates `ClientTransportPlugin` arguments.\n\nTested against 10 legitimate obfs4/snowflake/meek_lite/proxy configs plus hostile inputs (not tested live in Whonix-Gateway).\n\nFixes #6": "`tcp-write-torrc`, which runs as root through `leaprun`, checks the new Tor configuration with `unicode-show` and `tcp-validate-torrc` but doesn't exit when a check fails, so an invalid or unexpected configuration still replaces `/usr/local/etc/torrc.d/40_tor_control_panel.conf` and the call returns 0. `unicode-show` also gets a `--` it doesn't accept, so it fails on every call, even for plain ASCII. And `tcpl_parse_torrc()` accepts any `ClientTransportPlugin` line, including one without a command or with an arbitrary `exec` path.\n\nThis drops the `--`, exits 1 when either check fails (before the file is moved into place), and makes `tcpl_parse_torrc()` accept only the exact `ClientTransportPlugin` lines that `tcpl_write_torrc()` writes. It's low priority: `user` is in group `debian-tor` and can already send `SETCONF` to Tor (see #6).\n\nFixes #6\n\nKey lines from the live runs (full traces below):\n\n```text\n# base 1c65cc0f: every case returns 0, and unicode-show complains even about clean input\nCASE=valid_clean leaprun_rc=0\n  stderr: '/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Tor configuration contains potentially malicious Unicode!'\nCASE=bad_plugin_path leaprun_rc=0\n# 40_tor_control_panel.conf afterwards (cat -A); it also passes tcp-validate-torrc and tor --verify-config\nClientTransportPlugin snowflake exec /home/user/l5-evil-plugin --flag$\n# head 7d03d493: in every refused case the file keeps its previous content (\"# sentinel-before\")\nCASE=valid_clean leaprun_rc=0\n  stderr: ''\nCASE=invalid_opt leaprun_rc=1\n  stderr: \"/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Could not parse torrc: 'Unrecognized config command 'L5NotATorOption'!'\"\nCASE=bad_plugin_path leaprun_rc=1\n  stderr: \"/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Could not parse torrc: 'Unexpected ClientTransportPlugin line for 'snowflake'!'\"\nCASE=short_plugin leaprun_rc=1\n  stderr: \"/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Could not parse torrc: 'Insufficient arguments for ClientTransportPlugin!'\"\nCASE=bidi_unicode leaprun_rc=1\n  stderr: '/usr/libexec/tor-control-panel/tcp-write-torrc: ERROR: Tor configuration contains potentially malicious Unicode!'\n```\n\nOn base, `invalid_opt` (`L5NotATorOption 1`), `short_plugin` (`ClientTransportPlugin obfs4`) and `bidi_unicode` (a U+202E character in a comment) were written as well; the first two leave a configuration that `tor --verify-config` rejects.\n\nNormal use on the head build: Tor running through obfs4 bridges with a configuration in `40_tor_control_panel.conf` (full-screen capture of dom0's display):\n\n![Tor Control Panel showing Tor running with obfs4 bridges on the PR head build](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/5114cceb12bfd690c00efb311ea8ca695a8df825/proofs/Kicksecure__tor-control-panel__7/screens/tcp7-head-2-panel-bridges.png)\n\nTested on Qubes OS 4.3.2 in a nested KVM lab (KSM on at the outer host; functional and GUI checks only). `tor-control-panel` `1:8.9-1` `.deb` packages built from base `1c65cc0f` and this PR's head `7d03d493` were installed in a `whonix-gateway-18` clone (Debian 13.5, `tor` `0.4.9.11`, `obfs4proxy` `0.0.14`, `helper-scripts` `3:55.8-1`, `privleap` `3:7.2-1`), and each case sent a configuration to `leaprun tcp-write-torrc` as `user`. On the head build, an obfs4 bridge configuration in `40_tor_control_panel.conf` passed `tcp-validate-torrc` and `tor --verify-config`, Tor bootstrapped to 100% through the bridges, and the panel showed `Bridges type: obfs4`. In that run the test client's `leaprun tcp-write-torrc` call timed out after 20 seconds, although the file ended up with the configuration it sent; the cases above, run later with a reworked client, returned normally on both builds. A direct `tcpl_parse_torrc()` check accepts the obfs4 and snowflake plugin lines on both builds and rejects the short and injected ones only on head (log below).\n\nNot tested: live `snowflake`, `meek_lite` and `webtunnel` bridge connections. The sandbox runs with 10 legitimate configurations (obfs4, snowflake, meek_lite, proxies) and hostile inputs are in #6.\n\nFull end-to-end record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5114cceb12bfd690c00efb311ea8ca695a8df825/proofs/Kicksecure__tor-control-panel__7/README.md"
+  },
+  "append_at_end": false,
+  "strip_ansi": true,
+  "scrub": {
+    "e2e-l5-gw2": "test-gw2",
+    "e2e-l5-gw": "test-gw",
+    "/root/completion-20261212/L5-e2e-whonix/": "/root/e2e/"
+  },
+  "blocks": [
+    {
+      "summary": "Before: base 1c65cc0f DEB, five leaprun tcp-write-torrc cases",
+      "path": "proofs/Kicksecure__tor-control-panel__7/logs/before-base.log"
+    },
+    {
+      "summary": "After: head 7d03d493 DEB, the same five cases",
+      "path": "proofs/Kicksecure__tor-control-panel__7/logs/after-head.log"
+    },
+    {
+      "summary": "Regression on head: obfs4 bridge configuration, Tor bootstrap and the panel",
+      "path": "proofs/Kicksecure__tor-control-panel__7/logs/regression-gui-and-obfs4.log"
+    },
+    {
+      "summary": "Parser check: tcpl_parse_torrc() on base and head",
+      "path": "proofs/Kicksecure__tor-control-panel__7/logs/unit-ci.log"
+    }
+  ]
+}

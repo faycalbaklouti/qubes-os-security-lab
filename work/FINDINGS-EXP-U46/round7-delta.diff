@@ -1,0 +1,51 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+index c5ce37e..dcdfb4c 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++++ b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+@@ -7,8 +7,9 @@ control the repo archive that the CI pipeline of the pull request produces. In t
+ GitLab builds a pull request with the CI configuration that the pull request itself brings. No run tested that
+ step. The boundary is the directory that the openQA server publishes for one build. Symlinks in the archive
+ point outside it, at other files of the server. The precondition is an `openQArun` comment on the pull request
+-without a `PR_LABEL` value. A comment with one starts a GitLab pipeline on `main` instead. A deployment can
+-limit whose comment the API acts on, and by default the code accepts it from any GitHub user.
++without the `PR_LABEL` parameter. With that parameter the API unpacks no archive. It refuses a malformed label,
++and it asks GitLab for a pipeline on `main` only if a GitLab trigger is configured. A deployment can limit whose
++comment the API acts on, and by default the code accepts it from any GitHub user.
+ Both effects were shown on a private openQA instance: the API moved its own program files and a queued test
+ command into a published build, and it published symlinks to files under `/etc`.
+ 
+diff --git a/docs/audits/exp-u46-2026-12-14.md b/docs/audits/exp-u46-2026-12-14.md
+index 16f3b10..bf76374 100644
+--- a/docs/audits/exp-u46-2026-12-14.md
++++ b/docs/audits/exp-u46-2026-12-14.md
+@@ -175,8 +175,9 @@ is named. Each item says what the code does.
+ - By default the API accepts an `openQArun` comment from any GitHub user. A deployment has to set
+   `USER_ALLOWLIST` to change that. The advisory treats this as the precondition of finding 1.
+ - Without a label, the handler of the comment checks the version, test, machine and flavor values against
+-  patterns. With a label it checks only the label and then passes up to 14 allow-listed variables on to a
+-  GitLab pipeline on `main`. Whoever may request a run chooses these values.
++  patterns. With a label it checks only the label. If a GitLab trigger is configured, it then passes up to 14
++  allow-listed variables on to a GitLab pipeline on `main`, and otherwise it answers HTTP 404. Whoever may
++  request a run chooses these values.
+ - The first check of the whole comment matches anything. That is already recorded with patch `03` in the
+   [patch set of 12 December][patches]. The row there says that only allow-listed members can trigger the
+   handler. This holds only where `USER_ALLOWLIST` has a value, which is not the default.
+diff --git a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+index 2c3d68a..bfdc8ef 100644
+--- a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
++++ b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+@@ -14,10 +14,10 @@ list-deps stage collects those names. `qb list-deps update builder.yml` then mer
+ `init-cache` later hands the list to the package tool of each distribution: mock for RPM, apt-get or pbuilder
+ for Debian, and mkarchroot for Arch. The `apt-get install --download-only` call has no `--` before the names.
+ 
+-The function `is_safe_dep()` keeps shell characters and `..` path components out of that list. It accepts file
+-paths, which RPM spec files can list as build dependencies. Its pattern for a name allows a hyphen, a colon and
+-a slash in any position. So the first five of these pass on the unchanged code at
+-`12fc331b832e7384ceeba902a2af6978464857cc`:
++The function `is_safe_dep()` accepts a name alone, or a name, a comparison operator and a version. It refuses a
++name with a `..` path component or with a character outside its pattern, but it accepts file paths, which RPM
++spec files can list as build dependencies. The pattern allows a hyphen, a colon and a slash in any position. So
++the first five of these pass on the unchanged code at `12fc331b832e7384ceeba902a2af6978464857cc`:
+ 
+ ```text
+ qubes-builderv2 12fc331b832e7384ceeba902a2af6978464857cc, Python 3.12.3

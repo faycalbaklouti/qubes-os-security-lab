@@ -1,0 +1,381 @@
+From 8fec450b749a12dd1fc43fa163762f9665d03fde Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:21:52 +0000
+Subject: [PATCH] Escape untrusted qube text in Qt rich-text widgets
+
+Template descriptions and failed install output from the UpdateVM, as
+well as backup and restore error messages quoting stderr from a backup
+qube, were passed unescaped into Qt rich-text widgets (QLabel,
+QMessageBox, QTextEdit). An <img src="data:..."> tag in those strings
+makes dom0 decode attacker-controlled SVG or PDF bytes through QtSvg
+and QtPdf (PDFium).
+
+Escape untrusted text before embedding it in HTML or AutoText dialogs
+so markup and data: images render literally as plain characters.
+---
+ qubesmanager/backup.py            |   7 +-
+ qubesmanager/qvm_template_gui.py  |   9 ++-
+ qubesmanager/restore.py           |  13 ++--
+ qubesmanager/tests/test_backup.py | 117 +++++++++++++++++++++++++++++-
+ qubesmanager/tests/test_utils.py  |  53 +++++++++++++-
+ qubesmanager/utils.py             |  12 ++-
+ 6 files changed, 194 insertions(+), 17 deletions(-)
+
+diff --git a/qubesmanager/backup.py b/qubesmanager/backup.py
+index 6cd385a..9036ce4 100644
+--- a/qubesmanager/backup.py
++++ b/qubesmanager/backup.py
+@@ -454,8 +454,8 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+             self.progress_status.setText(self.tr("Backup error"))
+             QtWidgets.QMessageBox.warning(
+                 self, self.tr("Backup error"),
+-                self.tr("ERROR: {}").format(
+-                    self.thread.msg))
++                utils.plain_text_as_rich_text(
++                    self.tr("ERROR: {}").format(self.thread.msg)))
+             self.button(self.WizardButton.CancelButton).setEnabled(False)
+             self.button(self.WizardButton.FinishButton).setEnabled(True)
+             self.cleanup_temporary_files()
+@@ -491,7 +491,8 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+             except exc.QubesException as ex:
+                 QtWidgets.QMessageBox.warning(
+                     self, self.tr("Error cancelling backup!"),
+-                    self.tr("ERROR: {}").format(str(ex)))
++                    utils.plain_text_as_rich_text(
++                        self.tr("ERROR: {}").format(str(ex))))
+ 
+             self.thread.wait()
+             QtWidgets.QMessageBox.warning(
+diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
+index d3333f5..df4f85c 100644
+--- a/qubesmanager/qvm_template_gui.py
++++ b/qubesmanager/qvm_template_gui.py
+@@ -28,6 +28,7 @@ import abc
+ import asyncio
+ import collections
+ import functools
++import html
+ import subprocess
+ import threading
+ from datetime import datetime
+@@ -211,7 +212,7 @@ class Template(TreeItem):
+             text += tr("<b>Install time:</b> ") + self.install_time.strftime(
+                 "%Y-%m-%d %H:%M") + "<br>"
+         text += "<br>"
+-        text += self._description
++        text += html.escape(self._description)
+         return text
+ 
+     @property
+@@ -621,7 +622,7 @@ class TemplateInstallProgressDialog(
+             result = await proc.wait() == 0
+             if not result:
+                 self.textEdit.setHtml(
+-                    status_text.replace("\n", "<br />") +
++                    utils.escape_for_rich_text(status_text) +
+                     "<br /><font color='red'>ERROR PERFORMING OPERATION</font>")
+             self.add_ok_button(error=not result)
+             self.progressBar.setMaximum(100)
+@@ -802,7 +803,9 @@ class QvmTemplateWindow(
+                 PyQt6.QtWidgets.QMessageBox.warning(
+                     self,
+                     self.tr('Failed to fetch template list!'),
+-                    self.tr('Failed to fetch template list: \n') + stderr
++                    utils.plain_text_as_rich_text(
++                        self.tr('Failed to fetch template list: \n') + stderr
++                    ),
+                 )
+             self.label_loading.setVisible(False)
+             self.info_frame.setVisible(True)
+diff --git a/qubesmanager/restore.py b/qubesmanager/restore.py
+index f168ee1..0f16413 100644
+--- a/qubesmanager/restore.py
++++ b/qubesmanager/restore.py
+@@ -69,9 +69,9 @@ class RestoreThread(QtCore.QThread):
+ 
+         except exc.BackupCancelledError as ex:
+             self.canceled = True
+-            err_msg.append(str(ex))
++            err_msg.append(utils.escape_for_rich_text(ex))
+         except Exception as ex:  # pylint: disable=broad-except
+-            err_msg.append(str(ex))
++            err_msg.append(utils.escape_for_rich_text(ex))
+             err_msg.append(
+                 self.tr("Partially restored files left in "
+                         "~/QubesIncoming/backup#restore-*, "
+@@ -203,7 +203,8 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+                 self.select_vms_widget.available_list.addItem(vmname)
+         except (exc.QubesException, OSError) as ex:
+             QtWidgets.QMessageBox.warning(
+-                self, self.tr("Restore error!"), str(ex))
++                self, self.tr("Restore error!"),
++                utils.plain_text_as_rich_text(ex))
+             self.backup_restore = None
+             self.vms_to_restore = None
+             self.restart()
+@@ -287,11 +288,11 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+         try:
+             log_record = self.feedback_queue.get_nowait()
+             while log_record:
++                message = utils.escape_for_rich_text(log_record.getMessage())
+                 if log_record.levelno in (logging.ERROR, logging.CRITICAL):
+-                    output = '<font color="red">{0}</font>'.format(
+-                        log_record.getMessage())
++                    output = '<font color="red">{0}</font>'.format(message)
+                 else:
+-                    output = log_record.getMessage()
++                    output = '<span>{0}</span>'.format(message)
+                 self.append_output(output)
+                 log_record = self.feedback_queue.get_nowait()
+         except Empty:
+diff --git a/qubesmanager/tests/test_backup.py b/qubesmanager/tests/test_backup.py
+index 6b9218c..966ab7b 100644
+--- a/qubesmanager/tests/test_backup.py
++++ b/qubesmanager/tests/test_backup.py
+@@ -17,16 +17,21 @@
+ # with this program; if not, write to the Free Software Foundation, Inc.,
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
++import asyncio
++import base64
++import logging
++import queue
++import sys
+ import unittest
+ import unittest.mock
+ from unittest import mock
+ 
+ import pytest
+-from PyQt6 import QtWidgets
++from PyQt6 import QtGui, QtWidgets
+ from qubesadmin import exc
+ from qubesadmin.tests.mock_app import MockAsyncDispatcher, MockQube, \
+     VolumeInfo
+-from qubesmanager import backup
++from qubesmanager import backup, qvm_template_gui, restore
+ 
+ 
+ @pytest.fixture
+@@ -488,3 +493,111 @@ def test_103_backup_thread_error():
+     thread.run()
+ 
+     assert thread.msg is not None
++
++
++def _benign_svg_img_tag() -> str:
++    svg = (
++        b'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60">'
++        b'<rect width="80" height="60" fill="#3a7"/></svg>'
++    )
++    return (
++        '<img src="data:image/svg+xml;base64,'
++        + base64.b64encode(svg).decode()
++        + '">'
++    )
++
++
++def test_104_template_description_escapes_rich_text(qapp):
++    img = _benign_svg_img_tag()
++    entry = {
++        "status": "available",
++        "name": "debian-13-xfce",
++        "buildtime": "2026-11-01 10:00:00",
++        "installtime": "",
++        "epoch": "0",
++        "version": "4.3.0",
++        "release": "202611010000",
++        "reponame": "qubes-templates-itl",
++        "size": "1048576000",
++        "license": "GPLv3+",
++        "description": f"Template info & details {img}",
++    }
++    tpl = qvm_template_gui.Template(entry)
++    doc = QtGui.QTextDocument()
++    doc.setHtml(tpl.description)
++    assert not any(fmt.isImageFormat() for fmt in doc.allFormats())
++    assert img in doc.toPlainText()
++    assert "Template info & details" in doc.toPlainText()
++    assert "Template name: debian-13-xfce" in doc.toPlainText()
++
++
++def test_105_template_install_error_escapes_rich_text(qapp):
++    img = _benign_svg_img_tag()
++    cmd = [
++        sys.executable,
++        "-c",
++        f"import sys; sys.stdout.write({img!r} + '\\n'); sys.exit(1)",
++    ]
++    dlg = qvm_template_gui.TemplateInstallProgressDialog(cmd, "Installing...")
++
++    async def _run():
++        dlg.install()
++        tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
++        await asyncio.gather(*tasks)
++
++    asyncio.run(_run())
++    doc = dlg.textEdit.document()
++    assert not any(fmt.isImageFormat() for fmt in doc.allFormats())
++    assert img in dlg.textEdit.toPlainText()
++    assert "ERROR PERFORMING OPERATION" in dlg.textEdit.toPlainText()
++
++
++def test_106_backup_and_restore_escape_rich_text_errors(
++    backup_dlg, test_qubes_app, qapp
++):
++    img = _benign_svg_img_tag()
++    backup_dlg.thread = unittest.mock.Mock(msg=f"remote error {img}")
++    with mock.patch("PyQt6.QtWidgets.QMessageBox.warning") as mock_warn:
++        backup_dlg.backup_finished()
++    assert mock_warn.call_count == 1
++    warn_html = mock_warn.call_args[0][2]
++    warn_doc = QtGui.QTextDocument()
++    warn_doc.setHtml(warn_html)
++    assert not any(fmt.isImageFormat() for fmt in warn_doc.allFormats())
++    assert f"ERROR: remote error {img}" == warn_doc.toPlainText()
++
++    fake_br = unittest.mock.Mock()
++    fake_br.restore_do.side_effect = exc.QubesException(f"stream failed {img}")
++    rthread = restore.RestoreThread(fake_br, {})
++    rthread.run()
++    rthread_doc = QtGui.QTextDocument()
++    rthread_doc.setHtml(rthread.msg)
++    assert not any(fmt.isImageFormat() for fmt in rthread_doc.allFormats())
++    assert f"stream failed {img}" in rthread_doc.toPlainText()
++
++    with mock.patch.object(sys, "argv", ["qubes-backup-restore"]), mock.patch(
++        "qubesmanager.backup_utils.enable_dir_line_edit"
++    ):
++        restore_dlg = restore.RestoreVMsWindow(qapp, test_qubes_app)
++    with mock.patch(
++        "qubesadmin.backup.restore.BackupRestore",
++        side_effect=exc.QubesException(f"header error {img}"),
++    ), mock.patch("PyQt6.QtWidgets.QMessageBox.warning") as mock_rwarn:
++        restore_dlg.__fill_vms_list__()
++    assert mock_rwarn.call_count == 1
++    rwarn_doc = QtGui.QTextDocument()
++    rwarn_doc.setHtml(mock_rwarn.call_args[0][2])
++    assert not any(fmt.isImageFormat() for fmt in rwarn_doc.allFormats())
++    assert f"header error {img}" == rwarn_doc.toPlainText()
++
++    restore_dlg.feedback_queue = queue.Queue()
++    for level in (logging.INFO, logging.ERROR):
++        rec = logging.LogRecord(
++            "qubesadmin.backup", level, __file__, 1, f"log {img}", (), None
++        )
++        restore_dlg.feedback_queue.put(rec)
++    restore_dlg.update_log()
++    log_doc = restore_dlg.commit_text_edit.document()
++    assert not any(fmt.isImageFormat() for fmt in log_doc.allFormats())
++    assert f"log {img}" in restore_dlg.commit_text_edit.toPlainText()
++
+diff --git a/qubesmanager/tests/test_utils.py b/qubesmanager/tests/test_utils.py
+index 6454188..d21c310 100644
+--- a/qubesmanager/tests/test_utils.py
++++ b/qubesmanager/tests/test_utils.py
+@@ -18,9 +18,13 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
+-from PyQt6 import QtGui  # pylint: disable=import-error
+-from qubesmanager import utils
++import base64
++import sys
+ import unittest
++from unittest import mock
++
++from PyQt6 import QtGui, QtWidgets  # pylint: disable=import-error
++from qubesmanager import utils
+ 
+ 
+ class TestCaseQImage(unittest.TestCase):
+@@ -69,5 +73,50 @@ class TestCaseQImage(unittest.TestCase):
+         )
+ 
+ 
++class TestCaseRichTextEscaping(unittest.TestCase):
++    def setUp(self):
++        self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
++            sys.argv[:1]
++        )
++        svg = (
++            b'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30">'
++            b'<rect width="40" height="30" fill="#3a7"/></svg>'
++        )
++        self.img_tag = (
++            '<img src="data:image/svg+xml;base64,'
++            + base64.b64encode(svg).decode()
++            + '">'
++        )
++
++    def test_00_plain_text_as_rich_text_blocks_images(self):
++        raw = f"Disk & error\n{self.img_tag}"
++        rendered = utils.plain_text_as_rich_text(raw)
++        doc = QtGui.QTextDocument()
++        doc.setHtml(rendered)
++        self.assertFalse(any(f.isImageFormat() for f in doc.allFormats()))
++        self.assertEqual(doc.toPlainText(), raw)
++
++    def test_01_handle_exception_escapes_value(self):
++        captured = []
++
++        def fake_exec(msg_box):
++            captured.append(msg_box.text())
++            return 0
++
++        try:
++            raise RuntimeError(self.img_tag)
++        except RuntimeError:
++            exc_info = sys.exc_info()
++
++        with mock.patch.object(QtWidgets.QMessageBox, "exec", fake_exec):
++            utils.handle_exception(*exc_info)
++
++        self.assertEqual(len(captured), 1)
++        doc = QtGui.QTextDocument()
++        doc.setHtml(captured[0])
++        self.assertFalse(any(f.isImageFormat() for f in doc.allFormats()))
++        self.assertIn(self.img_tag, doc.toPlainText())
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/qubesmanager/utils.py b/qubesmanager/utils.py
+index c0dc3b0..0731caf 100644
+--- a/qubesmanager/utils.py
++++ b/qubesmanager/utils.py
+@@ -22,6 +22,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
++import html
+ import itertools
+ import os
+ import re
+@@ -467,6 +468,14 @@ def debug(*args, **kwargs):
+     print(*args, **kwargs)
+ 
+ 
++def escape_for_rich_text(text) -> str:
++    return html.escape(str(text)).replace("\n", "<br/>")
++
++
++def plain_text_as_rich_text(text) -> str:
++    return "<p>" + escape_for_rich_text(text) + "</p>"
++
++
+ def get_path_from_vm(vm, service_name):
+     """
+     Displays a file/directory selection window for the given VM.
+@@ -547,7 +556,8 @@ def handle_exception(exc_type, exc_value, exc_traceback):
+         "ManagerUtils", "Whoops. A critical error has occurred. "
+                         "This is most likely a bug in Qubes Manager.<br><br>"
+                         "<b><i>{0}</i></b><br/>at line <b>{1}</b><br/>of file "
+-                        "{2}.<br/><br/>").format(error, line, filename))
++                        "{2}.<br/><br/>").format(
++                            html.escape(error), line, html.escape(filename)))
+ 
+     msg_box.exec()
+ 
+-- 
+2.43.0
+

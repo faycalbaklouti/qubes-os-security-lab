@@ -1,0 +1,84 @@
+From a074e6660d31634ddd71b54483cafc6ae927713b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:47:34 +0000
+Subject: [RFC PATCH] hypfs: don't share the path buffer between concurrent
+ calls
+
+do_hypfs_op() copies the caller's path into a function-local static
+buffer.  XEN_HYPFS_OP_read only takes hypfs_lock for reading, so two
+vCPUs reading hypfs nodes at the same time copy their paths into the
+same buffer.  One of them can then look up, and return, a node it did
+not ask for, or walk a string whose terminating NUL has just been
+overwritten, as the NUL check in hypfs_get_path_user() is done before
+the other copy lands.
+
+Allocate the buffer per call instead, as hypfs_write_leaf() and
+hypfs_write_custom() already do for their data.
+
+Only the control domain can issue the hypercall (XSM_PRIV), so this is
+an ordinary bug, not a security issue.
+
+Fixes: 5b5ccafb0c42 ("xen: add basic hypervisor filesystem support")
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO. If the change looks right, please take it over under
+your own name. The patch and this analysis were prepared with an AI
+coding assistant.
+
+Tested on staging fd1959f8f6f5 (x86_64, gcc 13.3), Xen booted in a
+KVM guest with a 4-vCPU Linux dom0. Two dom0 threads each issue
+200,000 XEN_HYPFS_OP_read calls, one for
+/buildinfo/compileinfo/compile_by and one for
+/buildinfo/compileinfo/compile_date, and compare every result with the
+value read before the race.
+
+Stock (release build):
+
+  thread0 (/buildinfo/compileinfo/compile_by): mismatches=3434 bad_rc=2054 sample_wrong='Sat Dec 12 09:16:20 UTC 2026 (size=29)' sample_rc=-2
+  thread1 (/buildinfo/compileinfo/compile_date): mismatches=4064 bad_rc=2663 sample_wrong='ubuntu (size=7)' sample_rc=-2
+  TOTAL_ERRORS=12215
+
+So each thread sometimes gets the other thread's node, or -ENOENT.
+With this patch, release and debug builds: TOTAL_ERRORS=0. xenhypfs
+ls, tree, cat and a write to /params/guest_loglvl still work, and an
+XTF selftest guest passes. The patched file also builds for arm64
+(debug and release).
+
+Logs and test code:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9c59367ef779dc3a476fadacfc69e426e95e919d/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+
+ xen/common/hypfs.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/xen/common/hypfs.c b/xen/common/hypfs.c
+index 02fb234568..1f155c05f5 100644
+--- a/xen/common/hypfs.c
++++ b/xen/common/hypfs.c
+@@ -682,7 +682,7 @@ long do_hypfs_op(
+ {
+     int ret;
+     struct hypfs_entry *entry;
+-    static char path[XEN_HYPFS_MAX_PATHLEN];
++    char *path;
+ 
+     if ( xsm_hypfs_op(XSM_PRIV) )
+         return -EPERM;
+@@ -696,6 +696,10 @@ long do_hypfs_op(
+         return XEN_HYPFS_VERSION;
+     }
+ 
++    path = xmalloc_array(char, XEN_HYPFS_MAX_PATHLEN);
++    if ( !path )
++        return -ENOMEM;
++
+     if ( cmd == XEN_HYPFS_OP_write_contents )
+         hypfs_write_lock();
+     else
+@@ -736,5 +740,7 @@ long do_hypfs_op(
+ 
+     hypfs_unlock();
+ 
++    xfree(path);
++
+     return ret;
+ }

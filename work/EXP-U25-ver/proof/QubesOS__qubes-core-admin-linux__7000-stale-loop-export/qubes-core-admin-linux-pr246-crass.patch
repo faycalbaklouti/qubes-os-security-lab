@@ -1,0 +1,40 @@
+From 821b1e4718cc471fac57ff48cac530aa5f33054e Mon Sep 17 00:00:00 2001
+From: Glenn Washburn <development@efficientek.com>
+Date: Wed, 18 Nov 2026 00:07:16 -0600
+Subject: [PATCH] Ensure that loop devices with no backing file have
+ QUBES_EXPORT_BLOCK_DEVICE set
+
+This allows the empty loop device to get run with udev-block-add-change,
+which will cause the device to be removed from qubesdb and thus be
+unexported. The empty loop device is not picked up by the existing rule
+because ATTR{loop/backing_file}!="..." will never match when the attr does
+not exist. To work around this create a hidden variable to store the value
+of ATTR{loop/backing_file} under substitution, which yields the empty
+when the attr does not exist. Then check if the variable is empty to
+determine that the loop device is empty and have the QUBES_EXPORT_BLOCK_DEVICE
+set.
+
+Signed-off-by: Glenn Washburn <development@efficientek.com>
+---
+ system-config/00-qubes-ignore-devices.rules | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/system-config/00-qubes-ignore-devices.rules b/system-config/00-qubes-ignore-devices.rules
+index 99188182..ab8ee6f3 100644
+--- a/system-config/00-qubes-ignore-devices.rules
++++ b/system-config/00-qubes-ignore-devices.rules
+@@ -20,6 +20,14 @@ GOTO="qubes-ignore-devices-end"
+ LABEL="qubes-devices-check-export"
+ ATTR{loop/backing_file}!="*/appvms/*/*.img*|*/vm-templates/*/*.img*", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1"
+ 
++# An ATTR{loop/backing_file}!="..." will never match when the attr does not
++# exist. However, empty loop devices need to have ENV{QUBES_EXPORT_BLOCK_DEVICE}="1",
++# so that they will be unexported.
++ENV{.LOOP_SETUP}="$attr{loop/backing_file}"
++# Only match on loop devices, just in case non-loop devices come through
++# here in the future.
++KERNEL=="loop*", ENV{.LOOP_SETUP}=="", ENV{QUBES_EXPORT_BLOCK_DEVICE}="1"
++
+ LABEL="qubes-ignore-devices-end"
+ 
+ # vim: set ft=udevrules ff=unix fenc=UTF-8 eol:

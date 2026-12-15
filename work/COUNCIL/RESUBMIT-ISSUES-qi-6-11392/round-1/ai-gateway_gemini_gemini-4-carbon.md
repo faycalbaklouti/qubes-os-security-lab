@@ -1,0 +1,1 @@
+I read this as checking `install-base-tampered.log` and PR #102's scrubbed fold against `style_check.py` so we know every exact `INTERNAL` or `style_check.py` trigger in the fold that `PLAN.md` D5 proposes to reuse. I'll stop once that check completes.

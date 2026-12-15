@@ -1,0 +1,54 @@
+{
+ "__typename": "Issue",
+ "number": 11386,
+ "title": "qubes-builder-gentoo: raw awk on .DIGESTS after gpg --verify accepts unsigned appended hashes [bug:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-builder-gentoo` `main` `c668a714`)\n\n### Brief summary\n\n`prepare-chroot-base` fetches Gentoo stage3 over plain `http://`, runs `gpg --verify \"$STAGE_FILE.DIGESTS\"`, and then parses the raw `.DIGESTS` file with `awk` instead of `gpg --decrypt`. An on-path attacker can take any Gentoo-clearsigned file without `# SHA512 HASH`, append an unsigned `# SHA512 HASH` line for a modified stage3 tarball, pass both checks, and extract as root.\n\n### Steps to reproduce\n\n1. Fetch a genuine Gentoo clearsigned file such as `latest-stage3-amd64-systemd.txt`.\n2. Append an unsigned `# SHA512 HASH` block for an attacker tarball.\n3. Run `prepare-chroot-base`'s `gpg --verify` + `awk` verification steps.\n\n### Expected behavior\n\nStage3 is fetched over HTTPS and hash parsing reads only the verified output of `gpg --output ... --decrypt`.\n\n### Actual behavior\n\n`gpg --verify` exits 0 on the signed part and `awk` trusts the unsigned appended hash line.\n\n### Additional information\n\nReproduced against a real Gentoo-signed file fetched on 2026-12-11; patch also accepts today's real stage3 `.DIGESTS`. Container harness, not a Qubes OS run.\n\nPR: https://github.com/QubesOS/qubes-builder-gentoo/pull/15\n\nOld logic, with the genuine signed file plus an unsigned SHA512 block appended:\n\n```text\ngpg --verify rc=0\nstage3-amd64-systemd-20261206T170153Z.tar.xz: OK\nsha512sum rc=0\n```\n\nPatched logic on the same file, then on the real current file:\n\n```text\nRESULT: rejected (no signed SHA512 line)\nRESULT: accepted real stage3\n```\n\nThe in-tree harness gives the same result ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11386-11388/a2-rerun.log)).\n\nFull output (verbatim; only lab host names removed):\n\n<details><summary>Real Gentoo-signed file with an appended unsigned hash: old logic vs fix</summary>\n\nContainer harness around the real `qubes-builder-gentoo` verification code with real Gentoo-signed files fetched on 2026-12-11; not a Qubes OS run.\n\n```text\n# ORIGINAL logic, forged DIGESTS = genuine signed latest-stage3-amd64-systemd.txt + unsigned appended SHA512 block, gpg gpg (GnuPG) 2.4.4\ngpg: Good signature from \"Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>\" [expired]\ngpg: Signature notation: manu=2,2.5+1.12,2,2\ngpg --verify rc=0\nstage3-amd64-systemd-20261206T170153Z.tar.xz: OK\nsha512sum rc=0\n# PATCHED logic\ndecrypt rc=0\nRESULT: rejected (no signed SHA512 line)\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11386-11388/a2-builder-gentoo-forged-digests.log\n\n</details>\n\n<details><summary>Fix against today's real stage3 .DIGESTS</summary>\n\n```text\n# patched qubes-builder-gentoo verification block run against real Gentoo files fetched 2026-12-11T09:31:34Z\ngpg: Signature made Sun Dec  6 20:01:09 2026 UTC\ngpg:                using RSA key 534E4209AB49EEE1C19D96162C44695DB9F6043D\ngpg: Good signature from \"Gentoo Linux Release Engineering (Automated Weekly Release Key) <releng@gentoo.org>\" [expired]\ngpg: Signature notation: manu=2,2.5+1.12,2,2\ngpg: Note: This key has expired!\nPrimary key fingerprint: 13EB BDBE DE7A 1277 5DFD  B1BA BB57 2E0E 2D18 2910\n     Subkey fingerprint: 534E 4209 AB49 EEE1 C19D  9616 2C44 695D B9F6 043D\nline: a0cf569891de01a07a9f169109c517203d9c913c8846d072a9a6564f5d20f0520ee220d4b81f439a2713fa417b6fcbbcb91ead349eaa1178fcb5429fd23bfb48  stage3-amd64-systemd-20261206T170153Z.tar.xz\nstage3-amd64-systemd-20261206T170153Z.tar.xz: OK\nRESULT: accepted real stage3\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11386-11388/a2-builder-gentoo-real-digests.log\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:31:40Z",
+ "updatedAt": "2026-12-12T14:49:18Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11386",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: Gentoo"
+   },
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   },
+   {
+    "name": "community template"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-builder-gentoo/pull/15",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-issues/issues/11391",
+     "state": "CLOSED"
+    }
+   }
+  ]
+ }
+}

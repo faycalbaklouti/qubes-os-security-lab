@@ -1,0 +1,100 @@
+From 7106643da26d0f10cf47abdeb20373920ceb5de4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 01:31:34 +0000
+Subject: [RFC PATCH] x86/dm: validate XEN_DMOP_inject_event fields and exclude
+ ext_int from exception switch
+
+inject_event() accepted arbitrary type, vector, and error_code values
+from a device model, hitting ASSERT() failures in hvm_inject_event(),
+vmx_inject_event(), and svm_inject_event() on debug builds. In addition,
+vmx_inject_event() and svm_inject_event() only excluded X86_ET_SW_INT
+from their exception vector switch, so X86_ET_INTR with vector 14
+still entered case X86_EXC_PF and triggered ASSERT(_event.type == X86_ET_HW_EXC).
+
+Validate type, vector, and error_code in inject_event(), and exclude
+X86_ET_INTR alongside X86_ET_SW_INT in vmx_inject_event() and
+svm_inject_event().
+---
+ xen/arch/x86/hvm/dm.c      | 32 ++++++++++++++++++++++++++++++++
+ xen/arch/x86/hvm/svm/svm.c |  3 ++-
+ xen/arch/x86/hvm/vmx/vmx.c |  3 ++-
+ 3 files changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/dm.c b/xen/arch/x86/hvm/dm.c
+index fc9f8ae..11f2e26 100644
+--- a/xen/arch/x86/hvm/dm.c
++++ b/xen/arch/x86/hvm/dm.c
+@@ -303,10 +303,42 @@ static int inject_event(struct domain *d,
+                         const struct xen_dm_op_inject_event *data)
+ {
+     struct vcpu *v = domain_vcpu(d, data->vcpuid);
++    bool has_ec;
+ 
+     if ( !v )
+         return -EINVAL;
+ 
++    switch ( data->type )
++    {
++    case XEN_DMOP_EVENT_ext_int:
++    case XEN_DMOP_EVENT_sw_int:
++        break;
++    case XEN_DMOP_EVENT_nmi:
++        if ( data->vector != X86_EXC_NMI )
++            return -EINVAL;
++        break;
++    case XEN_DMOP_EVENT_hw_exc:
++        if ( data->vector >= 32 || data->vector == X86_EXC_NMI )
++            return -EINVAL;
++        break;
++    case XEN_DMOP_EVENT_pri_sw_exc:
++        if ( data->vector != X86_EXC_DB )
++            return -EINVAL;
++        break;
++    case XEN_DMOP_EVENT_sw_exc:
++        if ( data->vector != X86_EXC_BP && data->vector != X86_EXC_OF )
++            return -EINVAL;
++        break;
++    default:
++        return -EINVAL;
++    }
++
++    has_ec = (data->type == XEN_DMOP_EVENT_hw_exc &&
++              (X86_EXC_HAVE_EC & (1u << data->vector)));
++    if ( has_ec ? (data->error_code != (uint16_t)data->error_code)
++                : (data->error_code != X86_EVENT_NO_EC) )
++        return -EINVAL;
++
+     if ( cmpxchg(&v->arch.hvm.inject_event.vector,
+                  HVM_EVENT_VECTOR_UNSET, HVM_EVENT_VECTOR_UPDATING) !=
+          HVM_EVENT_VECTOR_UNSET )
+diff --git a/xen/arch/x86/hvm/svm/svm.c b/xen/arch/x86/hvm/svm/svm.c
+index b15de1b..b4b551c 100644
+--- a/xen/arch/x86/hvm/svm/svm.c
++++ b/xen/arch/x86/hvm/svm/svm.c
+@@ -1295,7 +1295,8 @@ static void cf_check svm_inject_event(const struct x86_event *event)
+          (!cpu_has_svm_nrips && (event->type >= X86_ET_SW_INT)) )
+         svm_emul_swint_injection(&_event);
+ 
+-    switch ( _event.vector | -(_event.type == X86_ET_SW_INT) )
++    switch ( _event.vector | -(_event.type == X86_ET_SW_INT ||
++                               _event.type == X86_ET_INTR) )
+     {
+     case X86_EXC_DB:
+         if ( regs->eflags & X86_EFLAGS_TF )
+diff --git a/xen/arch/x86/hvm/vmx/vmx.c b/xen/arch/x86/hvm/vmx/vmx.c
+index 6d2bddc..7afe635 100644
+--- a/xen/arch/x86/hvm/vmx/vmx.c
++++ b/xen/arch/x86/hvm/vmx/vmx.c
+@@ -2074,7 +2074,8 @@ static void cf_check vmx_inject_event(const struct x86_event *event)
+     struct vcpu *curr = current;
+     struct x86_event _event = *event;
+ 
+-    switch ( _event.vector | -(_event.type == X86_ET_SW_INT) )
++    switch ( _event.vector | -(_event.type == X86_ET_SW_INT ||
++                               _event.type == X86_ET_INTR) )
+     {
+     case X86_EXC_DB:
+         if ( guest_cpu_user_regs()->eflags & X86_EFLAGS_TF )
+-- 
+2.43.0
+

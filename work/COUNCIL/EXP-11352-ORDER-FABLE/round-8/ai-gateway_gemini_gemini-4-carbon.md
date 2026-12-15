@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `/srv/lanes/council/EXP-11352-ORDER-FABLE/round-8/PROMPT.md` and inspect all referenced artifacts and required skills. I'll stop when I deliver the review containing only the sections requested by `PROMPT.md`.

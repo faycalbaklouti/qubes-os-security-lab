@@ -1,0 +1,1 @@
+I read this as an independent patch review - I’ll check the diff and commit message against the supplied evidence and repository norms. I’ll stop right away when I can give the requested four-section verdict.

@@ -1,0 +1,3645 @@
+diff --git a/xen/arch/x86/traps-setup.c b/xen/arch/x86/traps-setup.c
+new file mode 100644
+index 0000000000..a79a3b2013
+--- /dev/null
++++ b/xen/arch/x86/traps-setup.c
+@@ -0,0 +1,526 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Configuration of event handling for all CPUs.
++ */
++#include <xen/domain_page.h>
++#include <xen/init.h>
++#include <xen/param.h>
++
++#include <asm/endbr.h>
++#include <asm/idt.h>
++#include <asm/msr.h>
++#include <asm/pv/domain.h>
++#include <asm/pv/shim.h>
++#include <asm/shstk.h>
++#include <asm/stubs.h>
++#include <asm/traps.h>
++
++DEFINE_PER_CPU_READ_MOSTLY(idt_entry_t *, idt);
++
++/* LastExceptionFromIP on this hardware.  Zero if LER is not in use. */
++unsigned int __ro_after_init ler_msr;
++static bool __initdata opt_ler;
++boolean_param("ler", opt_ler);
++
++int8_t __ro_after_init opt_fred = -1;
++boolean_param("fred", opt_fred);
++
++void nocall entry_PF(void);
++void nocall lstar_enter(void);
++void nocall cstar_enter(void);
++
++/*
++ * Sets up system tables and descriptors for IDT devliery.
++ *
++ * - Sets up TSS with stack pointers, including ISTs
++ * - Inserts TSS selector into regular and compat GDTs
++ * - Loads GDT, IDT, TR then null LDT
++ * - Sets up IST references in the IDT
++ */
++static void load_system_tables(void)
++{
++    unsigned int i, cpu = smp_processor_id();
++    unsigned long stack_bottom = get_stack_bottom(),
++        stack_top = stack_bottom & ~(STACK_SIZE - 1);
++    struct tss_page *tss_page = &this_cpu(tss_page);
++    idt_entry_t *idt = this_cpu(idt);
++
++    /* The TSS may be live.  Disuade any clever optimisations. */
++    volatile struct tss64 *tss = &tss_page->tss;
++    seg_desc_t *gdt =
++        this_cpu(gdt) - FIRST_RESERVED_GDT_ENTRY;
++
++    const struct desc_ptr gdtr = {
++        .base = (unsigned long)gdt,
++        .limit = LAST_RESERVED_GDT_BYTE,
++    };
++    const struct desc_ptr idtr = {
++        .base = (unsigned long)idt,
++        .limit = sizeof(bsp_idt) - 1,
++    };
++
++    ASSERT(opt_fred == 0);
++
++    /*
++     * Set up the TSS.  Warning - may be live, and the NMI/#MC must remain
++     * valid on every instruction boundary.  (Note: these are all
++     * semantically ACCESS_ONCE() due to tss's volatile qualifier.)
++     *
++     * rsp0 refers to the primary stack.  #MC, NMI, #DB and #DF handlers
++     * each get their own stacks.  No IO Bitmap.
++     */
++    tss->rsp0 = stack_bottom;
++    tss->ist[IST_MCE - 1] = stack_top + (1 + IST_MCE) * PAGE_SIZE;
++    tss->ist[IST_NMI - 1] = stack_top + (1 + IST_NMI) * PAGE_SIZE;
++    tss->ist[IST_DB  - 1] = stack_top + (1 + IST_DB)  * PAGE_SIZE;
++    tss->ist[IST_DF  - 1] = stack_top + (1 + IST_DF)  * PAGE_SIZE;
++    tss->bitmap = IOBMP_INVALID_OFFSET;
++
++    /* All other stack pointers poisioned. */
++    for ( i = IST_MAX; i < ARRAY_SIZE(tss->ist); ++i )
++        tss->ist[i] = 0x8600111111111111UL;
++    tss->rsp1 = 0x8600111111111111UL;
++    tss->rsp2 = 0x8600111111111111UL;
++
++    /*
++     * Set up the shadow stack IST.  Used entries must point at the
++     * supervisor stack token.  Unused entries are poisoned.
++     *
++     * This IST Table may be live, and the NMI/#MC entries must
++     * remain valid on every instruction boundary, hence the
++     * volatile qualifier.
++     */
++    if ( cpu_has_xen_shstk )
++    {
++        volatile uint64_t *ist_ssp = tss_page->ist_ssp;
++        unsigned long
++            ssp = stack_top + (PRIMARY_SHSTK_SLOT + 1) * PAGE_SIZE - 8,
++            mce_ssp = stack_top + (IST_MCE * IST_SHSTK_SIZE) - 8,
++            nmi_ssp = stack_top + (IST_NMI * IST_SHSTK_SIZE) - 8,
++            db_ssp  = stack_top + (IST_DB  * IST_SHSTK_SIZE) - 8,
++            df_ssp  = stack_top + (IST_DF  * IST_SHSTK_SIZE) - 8;
++
++        ist_ssp[0] = 0x8600111111111111UL;
++        ist_ssp[IST_MCE] = mce_ssp;
++        ist_ssp[IST_NMI] = nmi_ssp;
++        ist_ssp[IST_DB]  = db_ssp;
++        ist_ssp[IST_DF]  = df_ssp;
++        for ( i = IST_DF + 1; i < ARRAY_SIZE(tss_page->ist_ssp); ++i )
++            ist_ssp[i] = 0x8600111111111111UL;
++
++        if ( IS_ENABLED(CONFIG_XEN_SHSTK) && rdssp() != SSP_NO_SHSTK )
++        {
++            /*
++             * Rewrite supervisor tokens when shadow stacks are
++             * active.  This resets any busy bits left across S3.
++             */
++            wrss(mce_ssp, _p(mce_ssp));
++            wrss(nmi_ssp, _p(nmi_ssp));
++            wrss(db_ssp,  _p(db_ssp));
++            wrss(df_ssp,  _p(df_ssp));
++        }
++
++        wrmsrns(MSR_ISST, (unsigned long)ist_ssp);
++        wrmsrns(MSR_PL0_SSP, (unsigned long)ssp);
++    }
++
++    _set_tssldt_desc(gdt + TSS_ENTRY, (unsigned long)tss,
++                     sizeof(*tss) - 1, SYS_DESC_tss_avail);
++    if ( IS_ENABLED(CONFIG_PV32) )
++        _set_tssldt_desc(
++            this_cpu(compat_gdt) - FIRST_RESERVED_GDT_ENTRY + TSS_ENTRY,
++            (unsigned long)tss, sizeof(*tss) - 1, SYS_DESC_tss_busy);
++
++    per_cpu(full_gdt_loaded, cpu) = false;
++    lgdt(&gdtr);
++    lidt(&idtr);
++    ltr(TSS_SELECTOR);
++    lldt(0);
++
++    enable_each_ist(idt);
++
++    /*
++     * tss->rsp0 must be 16-byte aligned.
++     */
++    BUG_ON(stack_bottom & 15);
++}
++
++static unsigned int write_stub_trampoline(
++    unsigned char *stub, unsigned long stub_va,
++    unsigned long stack_bottom, unsigned long target_va)
++{
++    unsigned char *p = stub;
++
++    if ( cpu_has_xen_ibt )
++    {
++        place_endbr64(p);
++        p += 4;
++    }
++
++    /* Store guest %rax into %ss slot */
++    /* movabsq %rax, stack_bottom - 8 */
++    *p++ = 0x48;
++    *p++ = 0xa3;
++    *(uint64_t *)p = stack_bottom - 8;
++    p += 8;
++
++    /* Store guest %rsp in %rax */
++    /* movq %rsp, %rax */
++    *p++ = 0x48;
++    *p++ = 0x89;
++    *p++ = 0xe0;
++
++    /* Switch to Xen stack */
++    /* movabsq $stack_bottom - 8, %rsp */
++    *p++ = 0x48;
++    *p++ = 0xbc;
++    *(uint64_t *)p = stack_bottom - 8;
++    p += 8;
++
++    /* jmp target_va */
++    *p++ = 0xe9;
++    *(int32_t *)p = target_va - (stub_va + (p - stub) + 4);
++    p += 4;
++
++    /* Round up to a multiple of 16 bytes. */
++    return ROUNDUP(p - stub, 16);
++}
++
++static void legacy_syscall_init(void)
++{
++    unsigned long stack_bottom = get_stack_bottom();
++    unsigned long stub_va = this_cpu(stubs.addr);
++    unsigned char *stub_page;
++    unsigned int offset;
++
++    ASSERT(opt_fred == 0);
++
++    /* No PV guests?  No need to set up SYSCALL/SYSENTER infrastructure. */
++    if ( !IS_ENABLED(CONFIG_PV) )
++        return;
++
++    stub_page = map_domain_page(_mfn(this_cpu(stubs.mfn)));
++
++    /*
++     * Trampoline for SYSCALL entry from 64-bit mode.  The VT-x HVM vcpu
++     * context switch logic relies on the SYSCALL trampoline being at the
++     * start of the stubs.
++     */
++    wrmsrns(MSR_LSTAR, stub_va);
++    offset = write_stub_trampoline(stub_page + (stub_va & ~PAGE_MASK),
++                                   stub_va, stack_bottom,
++                                   (unsigned long)lstar_enter);
++    stub_va += offset;
++
++    if ( cpu_has_sep )
++    {
++        /* SYSENTER entry. */
++        wrmsrns(MSR_IA32_SYSENTER_ESP, stack_bottom);
++        wrmsrns(MSR_IA32_SYSENTER_EIP, (unsigned long)sysenter_entry);
++        wrmsrns(MSR_IA32_SYSENTER_CS,  __HYPERVISOR_CS);
++    }
++
++    /* Trampoline for SYSCALL entry from compatibility mode. */
++    wrmsrns(MSR_CSTAR, stub_va);
++    offset += write_stub_trampoline(stub_page + (stub_va & ~PAGE_MASK),
++                                    stub_va, stack_bottom,
++                                    (unsigned long)cstar_enter);
++
++    /* Don't consume more than half of the stub space here. */
++    ASSERT(offset <= STUB_BUF_SIZE / 2);
++
++    unmap_domain_page(stub_page);
++
++    /* Common SYSCALL parameters. */
++    wrmsrns(MSR_STAR, XEN_MSR_STAR);
++    wrmsrns(MSR_SYSCALL_MASK, XEN_SYSCALL_MASK);
++}
++
++static void __init init_ler(void)
++{
++    unsigned int msr = 0;
++
++    if ( !opt_ler )
++        return;
++
++    /*
++     * Intel Pentium 4 is the only known CPU to not use the architectural MSR
++     * indicies.
++     */
++    switch ( boot_cpu_data.vendor )
++    {
++    case X86_VENDOR_INTEL:
++        if ( boot_cpu_data.family == 0xf )
++        {
++            msr = MSR_P4_LER_FROM_LIP;
++            break;
++        }
++        fallthrough;
++    case X86_VENDOR_AMD:
++    case X86_VENDOR_HYGON:
++        msr = MSR_IA32_LASTINTFROMIP;
++        break;
++    }
++
++    if ( msr == 0 )
++    {
++        printk(XENLOG_WARNING "LER disabled: failed to identify MSRs\n");
++        return;
++    }
++
++    ler_msr = msr;
++    setup_force_cpu_cap(X86_FEATURE_XEN_LBR);
++}
++
++/*
++ * Set up all MSRs relevant for FRED event delivery.
++ *
++ * Xen does not use any of the optional config in MSR_FRED_CONFIG, so all that
++ * is needed is the entrypoint.
++ *
++ * Because FRED always provides a good stack, NMI and #DB do not need any
++ * special treatment.  Only #DF needs another stack level, and #MC for the
++ * off-chance that Xen's main stack suffers an uncorrectable error.
++ *
++ * This makes Stack Level 1 unused, but we use #DB's stacks, and with the
++ * regular and shadow stack pointers reversed as poison to guarantee that any
++ * use escalates to #DF.
++ *
++ * FRED reuses MSR_STAR to provide the segment selector values to load on
++ * entry from Ring3.  Entry from Ring0 leave %cs and %ss unmodified.
++ */
++static void init_fred(void)
++{
++    unsigned long stack_top = get_stack_bottom() & ~(STACK_SIZE - 1);
++
++    ASSERT(opt_fred == 1);
++
++    wrmsrns(MSR_STAR, XEN_MSR_STAR);
++    wrmsrns(MSR_FRED_CONFIG, (unsigned long)entry_FRED_R3);
++
++    /*
++     * MSR_FRED_RSP_* all come with an 64-byte alignment check, avoiding the
++     * need for an explicit BUG_ON().
++     */
++    wrmsrns(MSR_FRED_RSP_SL0, (unsigned long)(&get_cpu_info()->_fred + 1));
++    wrmsrns(MSR_FRED_RSP_SL1, stack_top + (IST_DB * IST_SHSTK_SIZE)); /* Poison */
++    wrmsrns(MSR_FRED_RSP_SL2, stack_top + (1 + IST_MCE)  * PAGE_SIZE);
++    wrmsrns(MSR_FRED_RSP_SL3, stack_top + (1 + IST_DF)   * PAGE_SIZE);
++    wrmsrns(MSR_FRED_STK_LVLS, ((2UL << (X86_EXC_MC * 2)) |
++                                (3UL << (X86_EXC_DF * 2))));
++
++    if ( cpu_has_xen_shstk )
++    {
++        wrmsrns(MSR_FRED_SSP_SL0, stack_top + (PRIMARY_SHSTK_SLOT + 1) * PAGE_SIZE);
++        wrmsrns(MSR_FRED_SSP_SL1, stack_top + (1 + IST_DB) * PAGE_SIZE); /* Poison */
++        wrmsrns(MSR_FRED_SSP_SL2, stack_top + (IST_MCE * IST_SHSTK_SIZE));
++        wrmsrns(MSR_FRED_SSP_SL3, stack_top + (IST_DF  * IST_SHSTK_SIZE));
++    }
++}
++
++/*
++ * Set up a minimal TSS and selector for use in FRED mode.
++ *
++ * With FRED moving the stack pointers into MSRs, we would like to avoid
++ * having a TSS at all, but:
++ *  - VT-x VMExit unconditionally sets TR.limit to 0x67, meaning that
++ *    HOST_TR_BASE needs to point to a good TSS.
++ *  - show_stack_overflow() cross-checks tss->rsp0.
++ *
++ * Fill in rsp0 and the bitmap offset, and load a zero-length TR.  If VT-x
++ * does get used, it will clobber TR to refer to this_cpu(tss_page).tss.
++ */
++static void init_fred_tss(void)
++{
++    seg_desc_t *gdt = this_cpu(gdt) - FIRST_RESERVED_GDT_ENTRY;
++    struct tss64 *tss = &this_cpu(tss_page).tss;
++
++    tss->rsp0 = get_stack_bottom();
++    tss->bitmap = IOBMP_INVALID_OFFSET;
++
++    _set_tssldt_desc(gdt + TSS_ENTRY, 0, 0, SYS_DESC_tss_avail);
++    ltr(TSS_SELECTOR);
++}
++
++/*
++ * Configure basic exception handling.  This is prior to parsing the command
++ * line or configuring a console, and needs to be as simple as possible.
++ *
++ * boot_gdt is already loaded, and bsp_idt[] is constructed without IST
++ * settings, so we don't need a TSS configured yet.
++ */
++void __init bsp_early_traps_init(void)
++{
++    const struct desc_ptr idtr = {
++        .base = (unsigned long)bsp_idt,
++        .limit = sizeof(bsp_idt) - 1,
++    };
++
++    lidt(&idtr);
++
++    /* Invalidate TR/LDTR as they're not set up yet. */
++    _set_tssldt_desc(boot_gdt + TSS_ENTRY - FIRST_RESERVED_GDT_ENTRY,
++                     0, 0, SYS_DESC_tss_avail);
++
++    ltr(TSS_SELECTOR);
++    lldt(0);
++
++    /* Set up the BSPs per-cpu references. */
++    this_cpu(idt) = bsp_idt;
++    this_cpu(gdt) = boot_gdt;
++    if ( IS_ENABLED(CONFIG_PV32) )
++        this_cpu(compat_gdt) = boot_compat_gdt;
++}
++
++/*
++ * Configure complete exception, interrupt and syscall handling.
++ */
++void __init traps_init(void)
++{
++    /* Replace early pagefault with real pagefault handler. */
++    _update_gate_addr_lower(&bsp_idt[X86_EXC_PF], entry_PF);
++
++    /*
++     * Xen doesn't use GS like most software does, and doesn't need the LKGS
++     * instruction in order to manage PV guests.  No need to check for it.
++     */
++    if ( !cpu_has_fred )
++    {
++        if ( opt_fred == 1 )
++            printk(XENLOG_WARNING "FRED not available, ignoring\n");
++        opt_fred = 0;
++    }
++
++    if ( opt_fred == -1 )
++        opt_fred = (boot_cpu_data.x86_vendor == X86_VENDOR_AMD) && !pv_shim;
++
++    if ( opt_fred )
++    {
++        const struct desc_ptr idtr = {};
++
++#ifdef CONFIG_PV32
++        if ( opt_pv32 )
++        {
++            opt_pv32 = 0;
++            printk(XENLOG_INFO "Disabling PV32 due to FRED\n");
++        }
++#endif
++
++        init_fred();
++        set_in_cr4(X86_CR4_FRED);
++
++        /*
++         * Invalidate the IDT as it's not used.  Set up a minimal TSS.  The
++         * LDT was configured by bsp_early_traps_init().
++         */
++        lidt(&idtr);
++        init_fred_tss();
++
++        setup_force_cpu_cap(X86_FEATURE_XEN_FRED);
++        printk("Using FRED event delivery\n");
++    }
++    else
++    {
++        load_system_tables();
++
++        printk("Using IDT event delivery\n");
++    }
++
++    init_ler();
++
++    percpu_traps_init();
++}
++
++/*
++ * Re-initialise all state referencing the early-boot stack.
++ *
++ * This is called twice during boot, first to ensure legacy_syscall_init() has
++ * run (deferred from earlier), and second when the virtual address of the BSP
++ * stack changes.
++ */
++void __init bsp_traps_reinit(void)
++{
++    if ( opt_fred )
++        init_fred();
++    else
++        load_system_tables();
++
++    percpu_traps_init();
++}
++
++/*
++ * Set up per-CPU linkage registers for exception, interrupt and syscall
++ * handling.
++ */
++void percpu_traps_init(void)
++{
++    /*
++     * Skip legacy_syscall_init() at early boot.  It requires the stubs being
++     * allocated, limiting the placement of the traps_init() call, and gets
++     * re-done anyway by bsp_traps_reinit().
++     */
++    if ( !opt_fred && system_state > SYS_STATE_early_boot )
++        legacy_syscall_init();
++
++    if ( cpu_has_xen_lbr )
++        wrmsrl(MSR_IA32_DEBUGCTLMSR, IA32_DEBUGCTLMSR_LBR);
++}
++
++/*
++ * Configure exception handling on APs and S3.  Called before entering C
++ * properly, and before shadow stacks are activated.
++ *
++ * boot_gdt is currently loaded, and we must switch to our local GDT.  The
++ * local IDT has unknown IST-ness.
++ */
++void asmlinkage percpu_early_traps_init(void)
++{
++    if ( opt_fred )
++    {
++        seg_desc_t *gdt = this_cpu(gdt) - FIRST_RESERVED_GDT_ENTRY;
++        const struct desc_ptr gdtr = {
++            .base = (unsigned long)gdt,
++            .limit = LAST_RESERVED_GDT_BYTE,
++        }, idtr = {};
++
++        lgdt(&gdtr);
++
++        init_fred();
++        write_cr4(read_cr4() | X86_CR4_FRED);
++
++        /*
++         * Invalidate the IDT (not used) and LDT (not set up yet).  Set up a
++         * minimal TSS.
++         */
++        lidt(&idtr);
++        init_fred_tss();
++        lldt(0);
++    }
++    else
++        load_system_tables();
++}
++
++static void __init __maybe_unused build_assertions(void)
++{
++    /*
++     * This is best-effort (it doesn't cover some padding corner cases), but
++     * is preferable to hitting the check at boot time.
++     *
++     * tss->rsp0, pointing at the end of cpu_info.guest_cpu_user_regs, must be
++     * 16-byte aligned.
++     *
++     * MSR_FRED_RSP_SL0, pointing to the end of cpu_info._fred must be 64-byte
++     * aligned.
++     */
++    BUILD_BUG_ON((sizeof(struct cpu_info) -
++                  endof_field(struct cpu_info, guest_cpu_user_regs)) & 15);
++    BUILD_BUG_ON((sizeof(struct cpu_info) -
++                  endof_field(struct cpu_info, _fred)) & 63);
++
++    /*
++     * The x86 architecture is happy with TR.limit being less than 0x67, but
++     * VT-x is not.  VMExit unconditionally sets the limit to 0x67, meaning
++     * that HOST_TR_BASE needs to refer to a good TSS of at least this size.
++     */
++    BUILD_BUG_ON(sizeof(struct tss64) <= 0x67);
++}
+diff --git a/xen/arch/x86/traps.c b/xen/arch/x86/traps.c
+index 0c8c935ee9..1774966305 100644
+--- a/xen/arch/x86/traps.c
++++ b/xen/arch/x86/traps.c
+@@ -1,84 +1,63 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+ /******************************************************************************
+  * arch/x86/traps.c
+  *
+  * Modifications to Linux original are copyright (c) 2002-2004, K A Fraser
+  */
+ 
+ /*
+  *  Copyright (C) 1991, 1992  Linus Torvalds
+  *
+  *  Pentium III FXSR, SSE support
+  * Gareth Hughes <gareth@valinux.com>, May 2000
+  */
+ 
++#include <xen/bitops.h>
+ #include <xen/bug.h>
+-#include <xen/init.h>
+-#include <xen/sched.h>
+-#include <xen/lib.h>
+-#include <xen/err.h>
+-#include <xen/errno.h>
++#include <xen/console.h>
++#include <xen/delay.h>
++#include <xen/domain_page.h>
++#include <xen/guest_access.h>
+ #include <xen/hypercall.h>
++#include <xen/init.h>
+ #include <xen/mm.h>
++#include <xen/paging.h>
+ #include <xen/param.h>
+-#include <xen/console.h>
+-#include <xen/shutdown.h>
+-#include <xen/guest_access.h>
+-#include <asm/regs.h>
+-#include <xen/delay.h>
+-#include <xen/event.h>
+-#include <xen/spinlock.h>
+-#include <xen/irq.h>
+ #include <xen/perfc.h>
++#include <xen/sched.h>
+ #include <xen/softirq.h>
+-#include <xen/domain_page.h>
+-#include <xen/symbols.h>
+-#include <xen/iocap.h>
+-#include <xen/version.h>
+-#include <xen/kexec.h>
+ #include <xen/trace.h>
+-#include <xen/paging.h>
+-#include <xen/virtual_region.h>
++#include <xen/version.h>
+ #include <xen/watchdog.h>
+-#include <xen/livepatch.h>
+-#include <asm/system.h>
+-#include <asm/io.h>
+-#include <asm/atomic.h>
+-#include <xen/bitops.h>
+-#include <asm/desc.h>
++
++#include <asm/apic.h>
+ #include <asm/debugreg.h>
+-#include <asm/gdbsx.h>
+-#include <asm/smp.h>
++#include <asm/desc.h>
+ #include <asm/flushtlb.h>
+-#include <asm/uaccess.h>
++#include <asm/fsgsbase.h>
++#include <asm/gdbsx.h>
+ #include <asm/i387.h>
+-#include <asm/xstate.h>
++#include <asm/io.h>
++#include <asm/irq-vectors.h>
+ #include <asm/msr.h>
+ #include <asm/nmi.h>
+-#include <asm/xenoprof.h>
+-#include <asm/shared.h>
+-#include <asm/x86_emulate.h>
+-#include <asm/traps.h>
+-#include <asm/hvm/vpt.h>
+-#include <asm/mce.h>
+-#include <asm/apic.h>
+-#include <asm/mc146818rtc.h>
+-#include <asm/hpet.h>
+-#include <asm/vpmu.h>
+-#include <public/arch-x86/cpuid.h>
+-#include <public/hvm/params.h>
+-#include <asm/cpuid.h>
+-#include <xsm/xsm.h>
+-#include <asm/mach-default/irq_vectors.h>
+-#include <asm/pv/traps.h>
+-#include <asm/pv/trace.h>
+ #include <asm/pv/mm.h>
++#include <asm/pv/trace.h>
++#include <asm/pv/traps.h>
++#include <asm/regs.h>
++#include <asm/shared.h>
+ #include <asm/shstk.h>
++#include <asm/smp.h>
++#include <asm/system.h>
++#include <asm/traps.h>
++#include <asm/uaccess.h>
++
++#include <public/callback.h>
+ 
+ /*
+  * opt_nmi: one of 'ignore', 'dom0', or 'fatal'.
+  *  fatal:  Xen prints diagnostic message and then hangs.
+  *  dom0:   The NMI is virtualised to DOM0.
+  *  ignore: The NMI error is cleared and ignored.
+  */
+ #ifdef NDEBUG
+@@ -98,14 +77,7 @@ DEFINE_PER_CPU_READ_MOSTLY(seg_desc_t *, compat_gdt);
+ DEFINE_PER_CPU_READ_MOSTLY(l1_pgentry_t, compat_gdt_l1e);
+ #endif
+ 
+-/* Master table, used by CPU0. */
+-idt_entry_t __section(".bss.page_aligned") __aligned(PAGE_SIZE)
+-    idt_table[IDT_ENTRIES];
+-
+-/* Pointer to the IDT of every CPU. */
+-idt_entry_t *idt_tables[NR_CPUS] __read_mostly;
+-
+ /*
+  * The TSS is smaller than a page, but we give it a full page to avoid
+  * adjacent per-cpu data leaking via Meltdown when XPTI is in use.
+  */
+@@ -114,81 +86,365 @@ DEFINE_PER_CPU_PAGE_ALIGNED(struct tss_page, tss_page);
+ static int debug_stack_lines = 20;
+ integer_param("debug_stack_lines", debug_stack_lines);
+ 
+-static bool __initdata opt_ler;
+-boolean_param("ler", opt_ler);
+-
+-/* LastExceptionFromIP on this hardware.  Zero if LER is not in use. */
+-unsigned int __ro_after_init ler_msr;
+-
+ const unsigned int nmi_cpu;
+ 
+ #define stack_words_per_line 4
+ #define ESP_BEFORE_EXCEPTION(regs) ((unsigned long *)(regs)->rsp)
+ 
+-void show_code(const struct cpu_user_regs *regs)
++/* Only valid to use when FRED is active. */
++static inline struct fred_info *cpu_regs_fred_info(struct cpu_user_regs *regs)
++{
++    ASSERT(read_cr4() & X86_CR4_FRED);
++    return &container_of(regs, struct cpu_info, guest_cpu_user_regs)->_fred;
++}
++
++struct extra_state
++{
++    unsigned long cr0, cr2, cr3, cr4;
++    unsigned long fsb, gsb, gss;
++    uint16_t ds, es, fs, gs;
++};
++
++static void print_xen_info(void)
++{
++    char taint_str[TAINT_STRING_MAX_LEN];
++
++    printk("----[ Xen-%d.%d%s  x86_64  %s  %s ]----\n",
++           xen_major_version(), xen_minor_version(), xen_extra_version(),
++           xen_build_info(), print_tainted(taint_str));
++}
++
++enum context {
++    CTXT_hypervisor,
++    CTXT_pv_guest,
++    CTXT_hvm_guest,
++};
++
++static void read_registers(struct extra_state *state)
++{
++    state->cr0 = read_cr0();
++    state->cr2 = read_cr2();
++    state->cr3 = read_cr3();
++    state->cr4 = read_cr4();
++
++    /*
++     * Help the optimiser out by opencoding read_*_base() and rearranging the
++     * expression.  -fno-strict-aliasing causes the store into state to
++     * invalidate the read_cr4() address calculation (really cpu_info->cr4
++     * under the hood), forcing the cr4 check to be re-evaluated every time.
++     */
++    if ( !(state->cr4 & X86_CR4_FRED) && (state->cr4 & X86_CR4_FSGSBASE) )
++    {
++        state->fsb = __rdfsbase();
++        state->gsb = __rdgsbase();
++        state->gss = __rdgs_shadow();
++    }
++    else
++    {
++        state->fsb = rdmsr(MSR_FS_BASE);
++        state->gsb = rdmsr(MSR_GS_BASE);
++        state->gss = rdmsr(MSR_SHADOW_GS_BASE);
++    }
++
++    asm ( "mov %%ds, %0" : "=m" (state->ds) );
++    asm ( "mov %%es, %0" : "=m" (state->es) );
++    asm ( "mov %%fs, %0" : "=m" (state->fs) );
++    asm ( "mov %%gs, %0" : "=m" (state->gs) );
++}
++
++static void get_hvm_registers(struct vcpu *v, struct cpu_user_regs *regs,
++                              struct extra_state *state)
++{
++    struct segment_register sreg;
++
++    state->cr0 = v->arch.hvm.guest_cr[0];
++    state->cr2 = v->arch.hvm.guest_cr[2];
++    state->cr3 = v->arch.hvm.guest_cr[3];
++    state->cr4 = v->arch.hvm.guest_cr[4];
++
++    hvm_get_segment_register(v, x86_seg_cs, &sreg);
++    regs->cs = sreg.sel;
++
++    hvm_get_segment_register(v, x86_seg_ds, &sreg);
++    state->ds = sreg.sel;
++
++    hvm_get_segment_register(v, x86_seg_es, &sreg);
++    state->es = sreg.sel;
++
++    hvm_get_segment_register(v, x86_seg_fs, &sreg);
++    state->fs = sreg.sel;
++    state->fsb = sreg.base;
++
++    hvm_get_segment_register(v, x86_seg_gs, &sreg);
++    state->gs = sreg.sel;
++    state->gsb = sreg.base;
++
++    hvm_get_segment_register(v, x86_seg_ss, &sreg);
++    regs->ss = sreg.sel;
++
++    state->gss = hvm_get_reg(v, MSR_SHADOW_GS_BASE);
++}
++
++static void _show_registers(
++    const struct cpu_user_regs *regs, const struct extra_state *state,
++    enum context context, const struct vcpu *v)
++{
++    static const char *const context_names[] = {
++        [CTXT_hypervisor] = "hypervisor",
++        [CTXT_pv_guest]   = "pv guest",
++        [CTXT_hvm_guest]  = "hvm guest",
++    };
++
++    printk("RIP:    %04x:[<%016lx>]", regs->cs, regs->rip);
++    if ( context == CTXT_hypervisor )
++        printk(" %pS", _p(regs->rip));
++    printk("\nRFLAGS: %016lx   ", regs->rflags);
++    if ( (context == CTXT_pv_guest) && v && v->vcpu_info_area.map )
++        printk("EM: %d   ", !!vcpu_info(v, evtchn_upcall_mask));
++    printk("CONTEXT: %s", context_names[context]);
++    if ( v && !is_idle_vcpu(v) )
++        printk(" (%pv)", v);
++
++    printk("\nrax: %016lx   rbx: %016lx   rcx: %016lx\n",
++           regs->rax, regs->rbx, regs->rcx);
++    printk("rdx: %016lx   rsi: %016lx   rdi: %016lx\n",
++           regs->rdx, regs->rsi, regs->rdi);
++    printk("rbp: %016lx   rsp: %016lx   r8:  %016lx\n",
++           regs->rbp, regs->rsp, regs->r8);
++    printk("r9:  %016lx   r10: %016lx   r11: %016lx\n",
++           regs->r9,  regs->r10, regs->r11);
++    printk("r12: %016lx   r13: %016lx   r14: %016lx\n",
++           regs->r12, regs->r13, regs->r14);
++    printk("r15: %016lx   cr0: %016lx   cr4: %016lx\n",
++           regs->r15, state->cr0, state->cr4);
++    printk("cr3: %016lx   cr2: %016lx\n", state->cr3, state->cr2);
++    printk("fsb: %016lx   gsb: %016lx   gss: %016lx\n",
++           state->fsb, state->gsb, state->gss);
++    printk("ds: %04x   es: %04x   fs: %04x   gs: %04x   ss: %04x   cs: %04x\n",
++           state->ds, state->es, state->fs,
++           state->gs, regs->ss, regs->cs);
++}
++
++void show_registers(const struct cpu_user_regs *regs)
++{
++    struct cpu_user_regs fault_regs = *regs;
++    struct extra_state fault_state;
++    enum context context;
++    struct vcpu *v = system_state >= SYS_STATE_smp_boot ? current : NULL;
++
++    if ( guest_mode(regs) && is_hvm_vcpu(v) )
++    {
++        get_hvm_registers(v, &fault_regs, &fault_state);
++        context = CTXT_hvm_guest;
++    }
++    else
++    {
++        read_registers(&fault_state);
++
++        if ( guest_mode(regs) )
++        {
++            context = CTXT_pv_guest;
++            fault_state.cr2 = arch_get_cr2(v);
++        }
++        else
++        {
++            context = CTXT_hypervisor;
++        }
++    }
++
++    print_xen_info();
++    printk("CPU:    %d\n", smp_processor_id());
++    _show_registers(&fault_regs, &fault_state, context, v);
++
++    if ( ler_msr && !guest_mode(regs) )
++    {
++        uint64_t from, to;
++
++        rdmsrl(ler_msr, from);
++        rdmsrl(ler_msr + 1, to);
++
++        /* Upper bits may store metadata.  Re-canonicalise for printing. */
++        printk("ler: from %016"PRIx64" [%ps]\n",
++               from, _p(canonicalise_addr(from)));
++        printk("       to %016"PRIx64" [%ps]\n",
++               to, _p(canonicalise_addr(to)));
++    }
++}
++
++void vcpu_show_registers(struct vcpu *v)
++{
++    const struct cpu_user_regs *regs = &v->arch.user_regs;
++    struct cpu_user_regs aux_regs;
++    struct extra_state state;
++    enum context context;
++
++    if ( is_hvm_vcpu(v) )
++    {
++        aux_regs = *regs;
++        get_hvm_registers(v, &aux_regs, &state);
++        regs = &aux_regs;
++        context = CTXT_hvm_guest;
++    }
++    else
++    {
++        bool kernel = guest_kernel_mode(v, regs);
++        unsigned long gsb, gss;
++
++        state.cr0 = v->arch.pv.ctrlreg[0];
++        state.cr2 = arch_get_cr2(v);
++        state.cr3 = pagetable_get_paddr(kernel
++                                        ? v->arch.guest_table
++                                        : v->arch.guest_table_user);
++        state.cr4 = v->arch.pv.ctrlreg[4];
++
++        gsb = v->arch.pv.gs_base_user;
++        gss = v->arch.pv.gs_base_kernel;
++        if ( kernel )
++            SWAP(gsb, gss);
++
++        state.fsb = v->arch.pv.fs_base;
++        state.gsb = gsb;
++        state.gss = gss;
++
++        state.ds = v->arch.pv.ds;
++        state.es = v->arch.pv.es;
++        state.fs = v->arch.pv.fs;
++        state.gs = v->arch.pv.gs;
++
++        context = CTXT_pv_guest;
++    }
++
++    _show_registers(regs, &state, context, v);
++}
++
++void show_page_walk(unsigned long addr)
++{
++    unsigned long pfn, mfn = read_cr3() >> PAGE_SHIFT;
++    l4_pgentry_t l4e, *l4t;
++    l3_pgentry_t l3e, *l3t;
++    l2_pgentry_t l2e, *l2t;
++    l1_pgentry_t l1e, *l1t;
++
++    printk("Pagetable walk from %016lx:\n", addr);
++    if ( !is_canonical_address(addr) )
++        return;
++
++    l4t = map_domain_page(_mfn(mfn));
++    l4e = l4t[l4_table_offset(addr)];
++    unmap_domain_page(l4t);
++    mfn = l4e_get_pfn(l4e);
++    pfn = mfn_valid(_mfn(mfn)) && machine_to_phys_mapping_valid ?
++          get_gpfn_from_mfn(mfn) : INVALID_M2P_ENTRY;
++    printk(" L4[0x%03lx] = %"PRIpte" %016lx\n",
++           l4_table_offset(addr), l4e_get_intpte(l4e), pfn);
++    if ( !(l4e_get_flags(l4e) & _PAGE_PRESENT) ||
++         !mfn_valid(_mfn(mfn)) )
++        return;
++
++    l3t = map_domain_page(_mfn(mfn));
++    l3e = l3t[l3_table_offset(addr)];
++    unmap_domain_page(l3t);
++    mfn = l3e_get_pfn(l3e);
++    pfn = mfn_valid(_mfn(mfn)) && machine_to_phys_mapping_valid ?
++          get_gpfn_from_mfn(mfn) : INVALID_M2P_ENTRY;
++    printk(" L3[0x%03lx] = %"PRIpte" %016lx%s\n",
++           l3_table_offset(addr), l3e_get_intpte(l3e), pfn,
++           (l3e_get_flags(l3e) & _PAGE_PSE) ? " (PSE)" : "");
++    if ( !(l3e_get_flags(l3e) & _PAGE_PRESENT) ||
++         (l3e_get_flags(l3e) & _PAGE_PSE) ||
++         !mfn_valid(_mfn(mfn)) )
++        return;
++
++    l2t = map_domain_page(_mfn(mfn));
++    l2e = l2t[l2_table_offset(addr)];
++    unmap_domain_page(l2t);
++    mfn = l2e_get_pfn(l2e);
++    pfn = mfn_valid(_mfn(mfn)) && machine_to_phys_mapping_valid ?
++          get_gpfn_from_mfn(mfn) : INVALID_M2P_ENTRY;
++    printk(" L2[0x%03lx] = %"PRIpte" %016lx%s\n",
++           l2_table_offset(addr), l2e_get_intpte(l2e), pfn,
++           (l2e_get_flags(l2e) & _PAGE_PSE) ? " (PSE)" : "");
++    if ( !(l2e_get_flags(l2e) & _PAGE_PRESENT) ||
++         (l2e_get_flags(l2e) & _PAGE_PSE) ||
++         !mfn_valid(_mfn(mfn)) )
++        return;
++
++    l1t = map_domain_page(_mfn(mfn));
++    l1e = l1t[l1_table_offset(addr)];
++    unmap_domain_page(l1t);
++    mfn = l1e_get_pfn(l1e);
++    pfn = mfn_valid(_mfn(mfn)) && machine_to_phys_mapping_valid ?
++          get_gpfn_from_mfn(mfn) : INVALID_M2P_ENTRY;
++    printk(" L1[0x%03lx] = %"PRIpte" %016lx\n",
++           l1_table_offset(addr), l1e_get_intpte(l1e), pfn);
++}
++
++static void show_code(const struct cpu_user_regs *regs)
+ {
+     unsigned char insns_before[8] = {}, insns_after[16] = {};
+     unsigned int i, tmp, missing_before, missing_after;
+ 
+     if ( guest_mode(regs) )
+         return;
+ 
+     stac();
+ 
+     /*
+      * Copy forward from regs->rip.  In the case of a fault, %ecx contains the
+      * number of bytes remaining to copy.
+      */
+-    asm volatile ("1: rep movsb; 2:"
+-                  _ASM_EXTABLE(1b, 2b)
+-                  : "=&c" (missing_after),
+-                    "=&D" (tmp), "=&S" (tmp)
+-                  : "0" (ARRAY_SIZE(insns_after)),
+-                    "1" (insns_after),
+-                    "2" (regs->rip));
++    asm_inline volatile (
++        "1: rep movsb; 2:"
++        _ASM_EXTABLE(1b, 2b)
++        : "=&c" (missing_after),
++          "=&D" (tmp), "=&S" (tmp)
++        : "0" (ARRAY_SIZE(insns_after)),
++          "1" (insns_after),
++          "2" (regs->rip) );
+ 
+     /*
+      * Copy backwards from regs->rip - 1.  In the case of a fault, %ecx
+      * contains the number of bytes remaining to copy.
+      */
+-    asm volatile ("std;"
+-                  "1: rep movsb;"
+-                  "2: cld;"
+-                  _ASM_EXTABLE(1b, 2b)
+-                  : "=&c" (missing_before),
+-                    "=&D" (tmp), "=&S" (tmp)
+-                  : "0" (ARRAY_SIZE(insns_before)),
+-                    "1" (insns_before + ARRAY_SIZE(insns_before) - 1),
+-                    "2" (regs->rip - 1));
++    asm_inline volatile (
++        "std;"
++        "1: rep movsb;"
++        "2: cld;"
++        _ASM_EXTABLE(1b, 2b)
++        : "=&c" (missing_before),
++          "=&D" (tmp), "=&S" (tmp)
++        : "0" (ARRAY_SIZE(insns_before)),
++          "1" (insns_before + ARRAY_SIZE(insns_before) - 1),
++          "2" (regs->rip - 1) );
+     clac();
+ 
+     printk("Xen code around <%p> (%ps)%s:\n",
+            _p(regs->rip), _p(regs->rip),
+            (missing_before || missing_after) ? " [fault on access]" : "");
+ 
+     /* Print bytes from insns_before[]. */
+     for ( i = 0; i < ARRAY_SIZE(insns_before); ++i )
+     {
+         if ( i < missing_before )
+             printk(" --");
+         else
+             printk(" %02x", insns_before[i]);
+     }
+ 
+     /* Print the byte under %rip. */
+     if ( missing_after != ARRAY_SIZE(insns_after) )
+         printk(" <%02x>", insns_after[0]);
+     else
+         printk(" <-->");
+ 
+     /* Print bytes from insns_after[]. */
+     for ( i = 1; i < ARRAY_SIZE(insns_after); ++i )
+     {
+         if ( i < (ARRAY_SIZE(insns_after) - missing_after) )
+             printk(" %02x", insns_after[i]);
+         else
+             printk(" --");
+     }
+ 
+     printk("\n");
+ }
+@@ -399,49 +655,50 @@ static void show_hvm_stack(struct vcpu *v, const struct cpu_user_regs *regs)
+ /*
+  * Notes for get_{stack,shstk}*_bottom() helpers
+  *
+  * Stack pages 1 - 4:
+  *   These are all 1-page IST stacks.  Each of these stacks have an exception
+  *   frame and saved register state at the top.  The interesting bound for a
+  *   trace is the word adjacent to this, while the bound for a dump is the
+  *   very top, including the exception frame.
+  *
+  * Stack pages 0 and 5:
+  *   Shadow stacks.  These are mapped read-only, and used by CET-SS capable
+  *   processors.  They will never contain regular stack data.
+  *
+  * Stack pages 6 and 7:
+  *   These form the primary stack, and have a cpu_info at the top.  For a
+  *   trace, the interesting bound is adjacent to the cpu_info, while for a
+  *   dump, the entire cpu_info is interesting.
+  *
+  * For the cases where the stack should not be inspected, pretend that the
+  * passed stack pointer is already out of reasonable bounds.
+  */
+ unsigned long get_stack_trace_bottom(unsigned long sp)
+ {
+     switch ( get_stack_page(sp) )
+     {
+     case 1 ... 4:
+         return ROUNDUP(sp, PAGE_SIZE) -
+-            offsetof(struct cpu_user_regs, es) - sizeof(unsigned long);
++            sizeof(struct cpu_user_regs) - sizeof(unsigned long);
+ 
+     case 6 ... 7:
+         return ROUNDUP(sp, STACK_SIZE) -
+             sizeof(struct cpu_info) - sizeof(unsigned long);
+ 
+     default:
+         return sp - sizeof(unsigned long);
+     }
+ }
+ 
+ static unsigned long get_shstk_bottom(unsigned long sp)
+ {
++    /* SAF-11-safe */
+     switch ( get_stack_page(sp) )
+     {
+ #ifdef CONFIG_XEN_SHSTK
+     case 0:  return ROUNDUP(sp, IST_SHSTK_SIZE) - sizeof(unsigned long);
+     case 5:  return ROUNDUP(sp, PAGE_SIZE)      - sizeof(unsigned long);
+ #endif
+     default: return sp - sizeof(unsigned long);
+     }
+ }
+@@ -531,48 +788,50 @@ static void _show_trace(unsigned long sp, unsigned long bp)
+ static void show_trace(const struct cpu_user_regs *regs)
+ {
+     unsigned long *sp = ESP_BEFORE_EXCEPTION(regs), tos = 0;
+     bool fault = false;
+ 
+     printk("Xen call trace:\n");
+ 
+     /* Guarded read of the stack top. */
+-    asm ( "1: mov %[data], %[tos]; 2:\n"
+-          ".pushsection .fixup,\"ax\"\n"
+-          "3: movb $1, %[fault]; jmp 2b\n"
+-          ".popsection\n"
+-          _ASM_EXTABLE(1b, 3b)
+-          : [tos] "+r" (tos), [fault] "+qm" (fault) : [data] "m" (*sp) );
++    asm_inline (
++        "1: mov %[data], %[tos]; 2:\n"
++        ".pushsection .fixup,\"ax\"\n"
++        "3: movb $1, %[fault]; jmp 2b\n"
++        ".popsection\n"
++        _ASM_EXTABLE(1b, 3b)
++        : [tos] "+r" (tos), [fault] "+qm" (fault)
++        : [data] "m" (*sp) );
+ 
+     /*
+      * If RIP looks sensible, or the top of the stack doesn't, print RIP at
+      * the top of the stack trace.
+      */
+     if ( is_active_kernel_text(regs->rip) ||
+          !is_active_kernel_text(tos) )
+         printk("   [<%p>] R %pS\n", _p(regs->rip), _p(regs->rip));
+ 
+     if ( fault )
+     {
+         printk("   [Fault on access]\n");
+         return;
+     }
+ 
+     /*
+      * If RIP looks bad or the top of the stack looks good, log the top of
+      * stack as well.  Perhaps we followed a wild function pointer, or we're
+      * in a function without frame pointer, or in a function prologue before
+      * the frame pointer gets set up?  Let's assume the top of the stack is a
+      * return address; print it and skip past so _show_trace() doesn't print
+      * it again.
+      */
+     if ( !is_active_kernel_text(regs->rip) ||
+          is_active_kernel_text(tos) )
+     {
+         printk("   [<%p>] S %pS\n", _p(tos), _p(tos));
+         sp++;
+     }
+ 
+     _show_trace((unsigned long)sp, regs->rbp);
+ 
+     printk("\n");
+ }
+@@ -604,41 +863,41 @@ static void show_stack(const struct cpu_user_regs *regs)
+     show_trace(regs);
+ }
+ 
+-void show_stack_overflow(unsigned int cpu, const struct cpu_user_regs *regs)
++static void show_stack_overflow(unsigned int cpu, const struct cpu_user_regs *regs)
+ {
+     unsigned long esp = regs->rsp;
+     unsigned long curr_stack_base = esp & ~(STACK_SIZE - 1);
+     unsigned long esp_top, esp_bottom;
+ 
+     if ( _p(curr_stack_base) != stack_base[cpu] )
+         printk("Current stack base %p differs from expected %p\n",
+                _p(curr_stack_base), stack_base[cpu]);
+ 
+     esp_bottom = (esp | (STACK_SIZE - 1)) + 1;
+     esp_top    = esp_bottom - PRIMARY_STACK_SIZE;
+ 
+     printk("Valid stack range: %p-%p, sp=%p, tss.rsp0=%p\n",
+            (void *)esp_top, (void *)esp_bottom, (void *)esp,
+            (void *)per_cpu(tss_page, cpu).tss.rsp0);
+ 
+     /*
+      * Trigger overflow trace if %esp is anywhere within the guard page, or
+      * with fewer than 512 bytes remaining on the primary stack.
+      */
+     if ( (esp > (esp_top + 512)) ||
+          (esp < (esp_top - PAGE_SIZE)) )
+     {
+         printk("No stack overflow detected. Skipping stack trace.\n");
+         return;
+     }
+ 
+     if ( esp < esp_top )
+         esp = esp_top;
+ 
+     printk("Xen stack overflow (dumping trace %p-%p):\n",
+            (void *)esp, (void *)esp_bottom);
+ 
+     _show_trace(esp, regs->rbp);
+ 
+     printk("\n");
+ }
+@@ -658,66 +917,62 @@ void cf_check show_execution_state(const struct cpu_user_regs *regs)
+ void vcpu_show_execution_state(struct vcpu *v)
+ {
+     unsigned long flags = 0;
+ 
+     if ( test_bit(_VPF_down, &v->pause_flags) )
+     {
+         printk("*** %pv is offline ***\n", v);
+         return;
+     }
+ 
+     printk("*** Dumping Dom%d vcpu#%d state: ***\n",
+            v->domain->domain_id, v->vcpu_id);
+ 
+     if ( v == current )
+     {
+         show_execution_state(guest_cpu_user_regs());
+         return;
+     }
+ 
+     vcpu_pause(v); /* acceptably dangerous */
+ 
+-#ifdef CONFIG_HVM
+     /*
+      * For VMX special care is needed: Reading some of the register state will
+      * require VMCS accesses. Engaging foreign VMCSes involves acquiring of a
+      * lock, which check_lock() would object to when done from an IRQs-disabled
+      * region. Despite this being a layering violation, engage the VMCS right
+      * here. This then also avoids doing so several times in close succession.
+      */
+-    if ( cpu_has_vmx && is_hvm_vcpu(v) )
++    if ( using_vmx() && is_hvm_vcpu(v) )
+     {
+         ASSERT(!in_irq());
+         vmx_vmcs_enter(v);
+     }
+-#endif
+ 
+     /* Prevent interleaving of output. */
+     flags = console_lock_recursive_irqsave();
+ 
+     vcpu_show_registers(v);
+ 
+     if ( is_hvm_vcpu(v) )
+     {
+         /*
+          * Stop interleaving prevention: The necessary P2M lookups involve
+          * locking, which has to occur with IRQs enabled.
+          */
+         console_unlock_recursive_irqrestore(flags);
+ 
+         show_hvm_stack(v, &v->arch.user_regs);
+     }
+     else
+     {
+         if ( guest_kernel_mode(v, &v->arch.user_regs) )
+             show_guest_stack(v, &v->arch.user_regs);
+ 
+         console_unlock_recursive_irqrestore(flags);
+     }
+ 
+-#ifdef CONFIG_HVM
+-    if ( cpu_has_vmx && is_hvm_vcpu(v) )
++    if ( using_vmx() && is_hvm_vcpu(v) )
+         vmx_vmcs_exit(v);
+-#endif
+ 
+     vcpu_unpause(v);
+ }
+@@ -746,88 +1001,185 @@ static int cf_check nmi_show_execution_state(
+     return 1;
+ }
+ 
++void show_execution_state_nmi(const cpumask_t *mask, bool show_all)
++{
++    unsigned int msecs, pending;
++
++    /*
++     * Overwrite the global variable, caller is expected to panic after having
++     * dumped the execution state.
++     */
++    if ( show_all )
++        opt_show_all = true;
++
++    watchdog_disable();
++    console_start_sync();
++
++    cpumask_copy(&show_state_mask, mask);
++    set_nmi_callback(nmi_show_execution_state);
++    send_IPI_mask(mask, APIC_DM_NMI);
++
++    /* Wait at most 10ms for some other CPU to respond. */
++    msecs = 10;
++    pending = cpumask_weight(&show_state_mask);
++    while ( pending && msecs-- )
++    {
++        unsigned int left;
++
++        mdelay(1);
++        left = cpumask_weight(&show_state_mask);
++        if ( left < pending )
++        {
++            pending = left;
++            msecs = 10;
++        }
++    }
++    if ( pending )
++        printk("Non-responding CPUs: {%*pbl}\n", CPUMASK_PR(&show_state_mask));
++}
++
++static const char *x86_et_name(unsigned int type)
++{
++    static const char *const names[] = {
++        [X86_ET_EXT_INTR]    = "EXT_INTR",
++        [X86_ET_NMI]         = "NMI",
++        [X86_ET_HW_EXC]      = "HW_EXC",
++        [X86_ET_SW_INT]      = "SW_INT",
++        [X86_ET_PRIV_SW_EXC] = "PRIV_SW_EXC",
++        [X86_ET_SW_EXC]      = "SW_EXC",
++        [X86_ET_OTHER]       = "OTHER",
++    };
++
++    return (type < ARRAY_SIZE(names) && names[type]) ? names[type] : "???";
++}
++
++static const char *x86_et_other_name(unsigned int what)
++{
++    static const char *const names[] = {
++        [0] = "MTF",
++        [1] = "SYSCALL",
++        [2] = "SYSENTER",
++    };
++
++    return (what < ARRAY_SIZE(names) && names[what]) ? names[what] : "???";
++}
++
+ const char *vector_name(unsigned int vec)
+ {
+     static const char names[][4] = {
+ #define P(x) [X86_EXC_ ## x] = "#" #x
+ #define N(x) [X86_EXC_ ## x] = #x
+         P(DE),  P(DB),  N(NMI), P(BP),  P(OF),  P(BR),  P(UD),  P(NM),
+         P(DF),  N(CSO), P(TS),  P(NP),  P(SS),  P(GP),  P(PF),  N(SPV),
+         P(MF),  P(AC),  P(MC),  P(XM),  P(VE),  P(CP),
+                                         P(HV),  P(VC),  P(SX),
+ #undef N
+ #undef P
+     };
+ 
+     return (vec < ARRAY_SIZE(names) && names[vec][0]) ? names[vec] : "???";
+ }
+ 
++void asmlinkage do_double_fault(struct cpu_user_regs *regs)
++{
++    unsigned int cpu;
++    struct extra_state state;
++
++    console_force_unlock();
++
++    asm ( "lsll %[sel], %[limit]" : [limit] "=r" (cpu)
++                                  : [sel] "r" (PER_CPU_SELECTOR) );
++
++    /* Find information saved during fault and dump it to the console. */
++    printk("*** DOUBLE FAULT ***\n");
++    print_xen_info();
++
++    read_registers(&state);
++
++    printk("CPU:    %d\n", cpu);
++    _show_registers(regs, &state, CTXT_hypervisor, NULL);
++    show_code(regs);
++    show_stack_overflow(cpu, regs);
++
++    panic("DOUBLE FAULT -- system shutdown\n");
++}
++
+ /*
+  * This is called for faults at very unexpected times (e.g., when interrupts
+  * are disabled). In such situations we can't do much that is safe. We try to
+  * print out some tracing and then we just spin.
+  */
+ void fatal_trap(const struct cpu_user_regs *regs, bool show_remote)
+ {
+     static DEFINE_PER_CPU(char, depth);
+     unsigned int trapnr = regs->entry_vector;
+ 
+     /* Set AC to reduce chance of further SMAP faults */
+     stac();
+ 
+     /*
+      * In some cases, we can end up in a vicious cycle of fatal_trap()s
+      * within fatal_trap()s. We give the problem a couple of iterations to
+      * bottom out, and then we just panic.
+      */
+     if ( ++this_cpu(depth) < 3 )
+     {
+         watchdog_disable();
+         console_start_sync();
+ 
+         show_execution_state(regs);
+ 
+         if ( trapnr == X86_EXC_PF )
+             show_page_walk(read_cr2());
+ 
+         if ( show_remote )
+         {
+-            unsigned int msecs, pending;
++            cpumask_t *scratch = this_cpu(scratch_cpumask);
+ 
+-            cpumask_andnot(&show_state_mask, &cpu_online_map,
++            cpumask_andnot(scratch, &cpu_online_map,
+                            cpumask_of(smp_processor_id()));
+-            set_nmi_callback(nmi_show_execution_state);
+-            /* Ensure new callback is set before sending out the NMI. */
+-            smp_wmb();
+-            smp_send_nmi_allbutself();
++            show_execution_state_nmi(scratch, false);
++        }
++    }
+ 
+-            /* Wait at most 10ms for some other CPU to respond. */
+-            msecs = 10;
+-            pending = cpumask_weight(&show_state_mask);
+-            while ( pending && msecs-- )
+-            {
+-                unsigned int left;
++    if ( read_cr4() & X86_CR4_FRED )
++    {
++        bool render_ec = false;
++        const char *vec_name = NULL;
+ 
+-                mdelay(1);
+-                left = cpumask_weight(&show_state_mask);
+-                if ( left < pending )
+-                {
+-                    pending = left;
+-                    msecs = 10;
+-                }
+-            }
+-            if ( pending )
+-                printk("Non-responding CPUs: {%*pbl}\n",
+-                       CPUMASK_PR(&show_state_mask));
++        switch ( regs->fred_ss.type )
++        {
++        case X86_ET_HW_EXC:
++        case X86_ET_PRIV_SW_EXC:
++        case X86_ET_SW_EXC:
++            render_ec = true;
++            vec_name = vector_name(regs->fred_ss.vector);
++            break;
++
++        case X86_ET_OTHER:
++            vec_name = x86_et_other_name(regs->fred_ss.vector);
++            break;
+         }
++
++        if ( render_ec )
++            panic("FATAL TRAP: type %u, %s, vec %u, %s[%04x]%s\n",
++                  regs->fred_ss.type, x86_et_name(regs->fred_ss.type),
++                  regs->fred_ss.vector, vec_name ?: "",
++                  regs->error_code,
++                  (regs->eflags & X86_EFLAGS_IF) ? "" : " IN INTERRUPT CONTEXT");
++        else
++            panic("FATAL TRAP: type %u, %s, vec %u, %s%s\n",
++                  regs->fred_ss.type, x86_et_name(regs->fred_ss.type),
++                  regs->fred_ss.vector, vec_name ?: "",
++                  (regs->eflags & X86_EFLAGS_IF) ? "" : " IN INTERRUPT CONTEXT");
+     }
+ 
+     panic("FATAL TRAP: vec %u, %s[%04x]%s\n",
+           trapnr, vector_name(trapnr), regs->error_code,
+           (regs->eflags & X86_EFLAGS_IF) ? "" : " IN INTERRUPT CONTEXT");
+ }
+ 
+-void asmlinkage do_unhandled_trap(struct cpu_user_regs *regs)
++void asmlinkage noreturn do_unhandled_trap(struct cpu_user_regs *regs)
+ {
+     fatal_trap(regs, false);
+ }
+@@ -984,252 +1336,46 @@ void asmlinkage do_trap(struct cpu_user_regs *regs)
+     fatal_trap(regs, false);
+ }
+ 
+-int guest_rdmsr_xen(const struct vcpu *v, uint32_t idx, uint64_t *val)
+-{
+-    const struct domain *d = v->domain;
+-    /* Optionally shift out of the way of Viridian architectural MSRs. */
+-    uint32_t base = is_viridian_domain(d) ? 0x40000200 : 0x40000000;
+-
+-    switch ( idx - base )
+-    {
+-    case 0: /* Write hypercall page MSR.  Read as zero. */
+-        *val = 0;
+-        return X86EMUL_OKAY;
+-    }
+-
+-    return X86EMUL_EXCEPTION;
+-}
+-
+-int guest_wrmsr_xen(struct vcpu *v, uint32_t idx, uint64_t val)
+-{
+-    struct domain *d = v->domain;
+-    /* Optionally shift out of the way of Viridian architectural MSRs. */
+-    uint32_t base = is_viridian_domain(d) ? 0x40000200 : 0x40000000;
+-
+-    switch ( idx - base )
+-    {
+-    case 0: /* Write hypercall page */
+-    {
+-        void *hypercall_page;
+-        unsigned long gmfn = val >> PAGE_SHIFT;
+-        unsigned int page_index = val & (PAGE_SIZE - 1);
+-        struct page_info *page;
+-        p2m_type_t t;
+-
+-        if ( page_index > 0 )
+-        {
+-            gdprintk(XENLOG_WARNING,
+-                     "wrmsr hypercall page index %#x unsupported\n",
+-                     page_index);
+-            return X86EMUL_EXCEPTION;
+-        }
+-
+-        page = get_page_from_gfn(d, gmfn, &t, P2M_ALLOC);
+-
+-        if ( !page || !get_page_type(page, PGT_writable_page) )
+-        {
+-            if ( page )
+-                put_page(page);
+-
+-            if ( p2m_is_paging(t) )
+-            {
+-                p2m_mem_paging_populate(d, _gfn(gmfn));
+-                return X86EMUL_RETRY;
+-            }
+-
+-            gdprintk(XENLOG_WARNING,
+-                     "Bad GMFN %lx (MFN %#"PRI_mfn") to MSR %08x\n",
+-                     gmfn, mfn_x(page ? page_to_mfn(page) : INVALID_MFN), base);
+-            return X86EMUL_EXCEPTION;
+-        }
+-
+-        hypercall_page = __map_domain_page(page);
+-        init_hypercall_page(d, hypercall_page);
+-        unmap_domain_page(hypercall_page);
+-
+-        put_page_and_type(page);
+-        return X86EMUL_OKAY;
+-    }
+-
+-    default:
+-        return X86EMUL_EXCEPTION;
+-    }
+-}
+-
+-void cpuid_hypervisor_leaves(const struct vcpu *v, uint32_t leaf,
+-                             uint32_t subleaf, struct cpuid_leaf *res)
+-{
+-    const struct domain *d = v->domain;
+-    const struct cpu_policy *p = d->arch.cpu_policy;
+-    uint32_t base = is_viridian_domain(d) ? 0x40000100 : 0x40000000;
+-    uint32_t idx  = leaf - base;
+-    unsigned int limit = is_viridian_domain(d) ? p->hv2_limit : p->hv_limit;
+-
+-    if ( limit == 0 )
+-        /* Default number of leaves */
+-        limit = XEN_CPUID_MAX_NUM_LEAVES;
+-    else
+-        /* Clamp toolstack value between 2 and MAX_NUM_LEAVES. */
+-        limit = min(max(limit, 2u), XEN_CPUID_MAX_NUM_LEAVES + 0u);
+-
+-    if ( idx > limit )
+-        return;
+-
+-    switch ( idx )
+-    {
+-    case 0:
+-        res->a = base + limit; /* Largest leaf */
+-        res->b = XEN_CPUID_SIGNATURE_EBX;
+-        res->c = XEN_CPUID_SIGNATURE_ECX;
+-        res->d = XEN_CPUID_SIGNATURE_EDX;
+-        break;
+-
+-    case 1:
+-        res->a = (xen_major_version() << 16) | xen_minor_version();
+-        break;
+-
+-    case 2:
+-        res->a = 1;            /* Number of hypercall-transfer pages */
+-                               /* MSR base address */
+-        res->b = is_viridian_domain(d) ? 0x40000200 : 0x40000000;
+-        if ( is_pv_domain(d) ) /* Features */
+-            res->c |= XEN_CPUID_FEAT1_MMU_PT_UPDATE_PRESERVE_AD;
+-        break;
+-
+-    case 3: /* Time leaf. */
+-        switch ( subleaf )
+-        {
+-        case 0: /* features */
+-            res->a = ((d->arch.vtsc << 0) |
+-                      (!!host_tsc_is_safe() << 1) |
+-                      (!!boot_cpu_has(X86_FEATURE_RDTSCP) << 2));
+-            res->b = d->arch.tsc_mode;
+-            res->c = d->arch.tsc_khz;
+-            res->d = d->arch.incarnation;
+-            break;
+-
+-        case 1: /* scale and offset */
+-        {
+-            uint64_t offset;
+-
+-            if ( !d->arch.vtsc )
+-                offset = d->arch.vtsc_offset;
+-            else
+-                /* offset already applied to value returned by virtual rdtscp */
+-                offset = 0;
+-            res->a = offset;
+-            res->b = offset >> 32;
+-            res->c = d->arch.vtsc_to_ns.mul_frac;
+-            res->d = (s8)d->arch.vtsc_to_ns.shift;
+-            break;
+-        }
+-
+-        case 2: /* physical cpu_khz */
+-            res->a = cpu_khz;
+-            break;
+-        }
+-        break;
+-
+-    case 4: /* HVM hypervisor leaf. */
+-        if ( !is_hvm_domain(d) || subleaf != 0 )
+-            break;
+-
+-        if ( cpu_has_vmx_apic_reg_virt )
+-            res->a |= XEN_HVM_CPUID_APIC_ACCESS_VIRT;
+-
+-        /*
+-         * We want to claim that x2APIC is virtualized if APIC MSR accesses
+-         * are not intercepted. When all three of these are true both rdmsr
+-         * and wrmsr in the guest will run without VMEXITs (see
+-         * vmx_vlapic_msr_changed()).
+-         */
+-        if ( cpu_has_vmx_virtualize_x2apic_mode &&
+-             cpu_has_vmx_apic_reg_virt &&
+-             cpu_has_vmx_virtual_intr_delivery )
+-            res->a |= XEN_HVM_CPUID_X2APIC_VIRT;
+-
+-        /*
+-         * 1) Xen 4.10 and older was broken WRT grant maps requesting a DMA
+-         * mapping, and forgot to honour the guest's request.
+-         * 2) 4.11 (and presumably backports) fixed the bug, so the map
+-         * hypercall actually did what the guest asked.
+-         * 3) To work around the bug, guests must bounce buffer all DMA that
+-         * would otherwise use a grant map, because it doesn't know whether the
+-         * DMA is originating from an emulated or a real device.
+-         * 4) This flag tells guests it is safe not to bounce-buffer all DMA to
+-         * work around the bug.
+-         */
+-        res->a |= XEN_HVM_CPUID_IOMMU_MAPPINGS;
+-
+-        /* Indicate presence of vcpu id and set it in ebx */
+-        res->a |= XEN_HVM_CPUID_VCPU_ID_PRESENT;
+-        res->b = v->vcpu_id;
+-
+-        /* Indicate presence of domain id and set it in ecx */
+-        res->a |= XEN_HVM_CPUID_DOMID_PRESENT;
+-        res->c = d->domain_id;
+-
+-        /*
+-         * Per-vCPU event channel upcalls are implemented and work
+-         * correctly with PIRQs routed over event channels.
+-         */
+-        res->a |= XEN_HVM_CPUID_UPCALL_VECTOR;
+-
+-        break;
+-
+-    case 5: /* PV-specific parameters */
+-        if ( is_hvm_domain(d) || subleaf != 0 )
+-            break;
+-
+-        res->b = flsl(get_upper_mfn_bound()) + PAGE_SHIFT;
+-        break;
+-
+-    default:
+-        ASSERT_UNREACHABLE();
+-    }
+-}
+-
+ void asmlinkage do_invalid_op(struct cpu_user_regs *regs)
+ {
+-    u8 bug_insn[2];
++    uint8_t bug_insn;
+     const void *eip = (const void *)regs->rip;
+     int id;
+ 
+     if ( likely(guest_mode(regs)) )
+     {
+         if ( pv_emulate_invalid_op(regs) )
+             pv_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
+         return;
+     }
+ 
+     if ( !is_active_kernel_text(regs->rip) ||
+-         copy_from_unsafe(bug_insn, eip, sizeof(bug_insn)) ||
+-         memcmp(bug_insn, "\xf\xb", sizeof(bug_insn)) )
++         copy_from_unsafe(&bug_insn, eip, sizeof(bug_insn)) ||
++         bug_insn != 0xd6 /* UDB */ )
+         goto die;
+ 
+     id = do_bug_frame(regs, regs->rip);
+     if ( id < 0 )
+         goto die;
+ 
+     eip += sizeof(bug_insn);
+ 
+     switch ( id )
+     {
+     case BUGFRAME_run_fn:
+     case BUGFRAME_warn:
+         fixup_exception_return(regs, (unsigned long)eip, 0);
+         fallthrough;
+     case BUGFRAME_bug:
+     case BUGFRAME_assert:
+         return;
+     }
+ 
+  die:
+     if ( likely(extable_fixup(regs, true)) )
+         return;
+ 
+-    show_execution_state(regs);
+-    panic("FATAL TRAP: vector = %d (invalid opcode)\n", X86_EXC_UD);
++    fatal_trap(regs, false);
+ }
+ 
+ void asmlinkage do_int3(struct cpu_user_regs *regs)
+@@ -1260,76 +1406,75 @@ void asmlinkage do_int3(struct cpu_user_regs *regs)
+ /* SAF-1-safe */
+ void do_general_protection(struct cpu_user_regs *regs)
+ {
+ #ifdef CONFIG_PV
+     struct vcpu *v = current;
+ #endif
+ 
+     if ( regs->error_code & X86_XEC_EXT )
+         goto hardware_gp;
+ 
+     if ( !guest_mode(regs) )
+         goto gp_in_kernel;
+ 
+ #ifdef CONFIG_PV
+     /*
+      * Cunning trick to allow arbitrary "INT n" handling.
+      *
+      * We set DPL == 0 on all vectors in the IDT. This prevents any INT <n>
+      * instruction from trapping to the appropriate vector, when that might not
+      * be expected by Xen or the guest OS. For example, that entry might be for
+      * a fault handler (unlike traps, faults don't increment EIP), or might
+      * expect an error code on the stack (which a software trap never
+      * provides), or might be a hardware interrupt handler that doesn't like
+      * being called spuriously.
+      *
+      * Instead, a GPF occurs with the faulting IDT vector in the error code.
+      * Bit 1 is set to indicate that an IDT entry caused the fault. Bit 0 is
+      * clear (which got already checked above) to indicate that it's a software
+      * fault, not a hardware one.
+      *
+      * NOTE: Vectors 3 and 4 are dealt with from their own handler. This is
+      * okay because they can only be triggered by an explicit DPL-checked
+      * instruction. The DPL specified by the guest OS for these vectors is NOT
+      * CHECKED!!
+      */
+     if ( regs->error_code & X86_XEC_IDT )
+     {
+         /* This fault must be due to <INT n> instruction. */
+         uint8_t vector = regs->error_code >> 3;
+         const struct trap_info *ti = &v->arch.pv.trap_ctxt[vector];
+ 
+         if ( permit_softint(TI_GET_DPL(ti), v, regs) )
+         {
+             pv_emulate_sw_interrupt(regs);
+             return;
+         }
+     }
+     else if ( is_pv_32bit_vcpu(v) && regs->error_code )
+     {
+         pv_emulate_gate_op(regs);
+         return;
+     }
+ 
+     /* Emulate some simple privileged and I/O instructions. */
+     if ( (regs->error_code == 0) &&
+          pv_emulate_privileged_op(regs) )
+     {
+         trace_trap_one_addr(TRC_PV_EMULATE_PRIVOP, regs->rip);
+         return;
+     }
+ 
+     /* Pass on GPF as is. */
+     pv_inject_hw_exception(X86_EXC_GP, regs->error_code);
+     return;
+ #endif
+ 
+  gp_in_kernel:
+     if ( likely(extable_fixup(regs, true)) )
+         return;
+ 
+  hardware_gp:
+-    show_execution_state(regs);
+-    panic("GENERAL PROTECTION FAULT\n[error_code=%04x]\n", regs->error_code);
++    fatal_trap(regs, false);
+ }
+ 
+ #ifdef CONFIG_PV
+@@ -1418,72 +1563,72 @@ enum pf_type {
+ static enum pf_type __page_fault_type(unsigned long addr,
+                                       const struct cpu_user_regs *regs)
+ {
+     unsigned long mfn, cr3 = read_cr3();
+     l4_pgentry_t l4e, *l4t;
+     l3_pgentry_t l3e, *l3t;
+     l2_pgentry_t l2e, *l2t;
+     l1_pgentry_t l1e, *l1t;
+     unsigned int required_flags, disallowed_flags, page_user;
+     unsigned int error_code = regs->error_code;
+ 
+     /*
+      * We do not take spurious page faults in IRQ handlers as we do not
+      * modify page tables in IRQ context. We therefore bail here because
+      * map_domain_page() is not IRQ-safe.
+      */
+     if ( in_irq() )
+         return real_fault;
+ 
+     required_flags  = _PAGE_PRESENT;
+     if ( error_code & PFEC_write_access )
+         required_flags |= _PAGE_RW;
+     if ( error_code & PFEC_user_mode )
+         required_flags |= _PAGE_USER;
+ 
+     disallowed_flags = 0;
+     if ( error_code & PFEC_insn_fetch )
+         disallowed_flags |= _PAGE_NX_BIT;
+ 
+     page_user = _PAGE_USER;
+ 
+     mfn = cr3 >> PAGE_SHIFT;
+ 
+     l4t = map_domain_page(_mfn(mfn));
+-    l4e = l4e_read_atomic(&l4t[l4_table_offset(addr)]);
++    l4e = l4e_read(&l4t[l4_table_offset(addr)]);
+     mfn = l4e_get_pfn(l4e);
+     unmap_domain_page(l4t);
+     if ( ((l4e_get_flags(l4e) & required_flags) != required_flags) ||
+          (l4e_get_flags(l4e) & disallowed_flags) )
+         return real_fault;
+     page_user &= l4e_get_flags(l4e);
+ 
+     l3t  = map_domain_page(_mfn(mfn));
+-    l3e = l3e_read_atomic(&l3t[l3_table_offset(addr)]);
++    l3e = l3e_read(&l3t[l3_table_offset(addr)]);
+     mfn = l3e_get_pfn(l3e);
+     unmap_domain_page(l3t);
+     if ( ((l3e_get_flags(l3e) & required_flags) != required_flags) ||
+          (l3e_get_flags(l3e) & disallowed_flags) )
+         return real_fault;
+     page_user &= l3e_get_flags(l3e);
+     if ( l3e_get_flags(l3e) & _PAGE_PSE )
+         goto leaf;
+ 
+     l2t = map_domain_page(_mfn(mfn));
+-    l2e = l2e_read_atomic(&l2t[l2_table_offset(addr)]);
++    l2e = l2e_read(&l2t[l2_table_offset(addr)]);
+     mfn = l2e_get_pfn(l2e);
+     unmap_domain_page(l2t);
+     if ( ((l2e_get_flags(l2e) & required_flags) != required_flags) ||
+          (l2e_get_flags(l2e) & disallowed_flags) )
+         return real_fault;
+     page_user &= l2e_get_flags(l2e);
+     if ( l2e_get_flags(l2e) & _PAGE_PSE )
+         goto leaf;
+ 
+     l1t = map_domain_page(_mfn(mfn));
+-    l1e = l1e_read_atomic(&l1t[l1_table_offset(addr)]);
++    l1e = l1e_read(&l1t[l1_table_offset(addr)]);
+     mfn = l1e_get_pfn(l1e);
+     unmap_domain_page(l1t);
+     if ( ((l1e_get_flags(l1e) & required_flags) != required_flags) ||
+          (l1e_get_flags(l1e) & disallowed_flags) )
+         return real_fault;
+     page_user &= l1e_get_flags(l1e);
+@@ -1595,85 +1740,87 @@ static int fixup_page_fault(unsigned long addr, struct cpu_user_regs *regs)
+     return 0;
+ }
+ 
+-void asmlinkage do_page_fault(struct cpu_user_regs *regs)
++static void handle_PF(struct cpu_user_regs *regs, unsigned long addr /* cr2 */)
+ {
+-    unsigned long addr;
+     unsigned int error_code;
+ 
+-    addr = read_cr2();
+-
+-    /*
+-     * Don't re-enable interrupts if we were running an IRQ-off region when
+-     * we hit the page fault, or we'll break that code.
+-     */
+-    ASSERT(!local_irq_is_enabled());
+-    if ( regs->flags & X86_EFLAGS_IF )
+-        local_irq_enable();
+-
+     /* fixup_page_fault() might change regs->error_code, so cache it here. */
+     error_code = regs->error_code;
+ 
+     perfc_incr(page_faults);
+ 
+     /* Any shadow stack access fault is a bug in Xen. */
+     if ( error_code & PFEC_shstk )
+         goto fatal;
+ 
+     if ( unlikely(fixup_page_fault(addr, regs) != 0) )
+         return;
+ 
+     /*
+      * Xen doesn't have reserved bits set in its pagetables, nor do we permit
+      * PV guests to write any.  Such entries would generally be vulnerable to
+      * the L1TF sidechannel.
+      *
+      * The shadow pagetable logic may use reserved bits as part of
+      * SHOPT_FAST_FAULT_PATH.  Pagefaults arising from these will be resolved
+      * via the fixup_page_fault() path.
+      *
+      * Anything remaining is an error, constituting corruption of the
+      * pagetables and probably an L1TF vulnerable gadget.
+      */
+     if ( error_code & PFEC_reserved_bit )
+         goto fatal;
+ 
+     if ( unlikely(!guest_mode(regs)) )
+     {
+         enum pf_type pf_type = spurious_page_fault(addr, regs);
+ 
+         if ( (pf_type == smep_fault) || (pf_type == smap_fault) )
+         {
+             console_start_sync();
+             printk("Xen SM%cP violation\n",
+                    (pf_type == smep_fault) ? 'E' : 'A');
+             fatal_trap(regs, 0);
+         }
+ 
+         if ( pf_type != real_fault )
+             return;
+ 
+         if ( likely(extable_fixup(regs, false)) )
+         {
+             perfc_incr(copy_user_faults);
+             return;
+         }
+ 
+     fatal:
+         show_execution_state(regs);
+         show_page_walk(addr);
+         panic("FATAL PAGE FAULT\n"
+               "[error_code=%04x]\n"
+               "Faulting linear address: %p\n",
+               error_code, _p(addr));
+     }
+ 
+     pv_inject_page_fault(regs->error_code, addr);
+ }
+ 
++/*
++ * When using IDT delivery, it is our responsibility to read %cr2.
++ */
++void asmlinkage handle_PF_IDT(struct cpu_user_regs *regs)
++{
++    unsigned long addr = read_cr2();
++
++    if ( regs->flags & X86_EFLAGS_IF )
++        local_irq_enable();
++
++    handle_PF(regs, addr);
++}
++
+ /*
+  * Early #PF handler to print CR2, error code, and stack.
+  *
+  * We also deal with spurious faults here, even though they should never happen
+  * during early boot (an issue was seen once, but was most likely a hardware
+  * problem).
+  */
+@@ -1752,18 +1899,19 @@ static void pci_serr_error(const struct cpu_user_regs *regs)
+ static void io_check_error(const struct cpu_user_regs *regs)
+ {
+     switch ( opt_nmi[0] )
+     {
+     case 'd': /* 'dom0' */
+         nmi_hwdom_report(_XEN_NMIREASON_io_error);
++        break;
+     case 'i': /* 'ignore' */
+         break;
+     default:  /* 'fatal' */
+         console_force_unlock();
+         printk("\n\nNMI - I/O ERROR\n");
+         fatal_trap(regs, 0);
+     }
+ 
+     outb((inb(0x61) & 0x0f) | 0x08, 0x61); /* clear-and-disable IOCK */
+     mdelay(1);
+     outb((inb(0x61) & 0x07) | 0x00, 0x61); /* enable IOCK */
+ }
+@@ -1771,16 +1919,17 @@ static void io_check_error(const struct cpu_user_regs *regs)
+ static void unknown_nmi_error(const struct cpu_user_regs *regs,
+                               unsigned char reason)
+ {
+     switch ( opt_nmi[0] )
+     {
+     case 'd': /* 'dom0' */
+         nmi_hwdom_report(_XEN_NMIREASON_unknown);
++        break;
+     case 'i': /* 'ignore' */
+         break;
+     default:  /* 'fatal' */
+         console_force_unlock();
+         printk("Uhhuh. NMI received for unknown reason %02x.\n", reason);
+         printk("Do you have a strange power saving mode enabled?\n");
+         fatal_trap(regs, 0);
+     }
+ }
+@@ -1854,13 +2003,10 @@ void unset_nmi_callback(void)
+ bool nmi_check_continuation(void)
+ {
+     bool ret = false;
+ 
+     if ( pci_serr_nmicont() )
+         ret = true;
+ 
+-    if ( nmi_oprofile_send_virq() )
+-        ret = true;
+-
+     return ret;
+ }
+ 
+@@ -1880,166 +2026,178 @@ void trigger_nmi_continuation(void)
+ void asmlinkage do_device_not_available(struct cpu_user_regs *regs)
+ {
+ #ifdef CONFIG_PV
+     struct vcpu *curr = current;
+ #endif
+ 
+     if ( !guest_mode(regs) )
+     {
+         /*
+          * We shouldn't be able to reach here, but for release builds have
+          * the recovery logic in place nevertheless.
+          */
+         if ( extable_fixup(regs, true) )
+         {
+             ASSERT_UNREACHABLE();
+             return;
+         }
+ 
+         fatal_trap(regs, false);
+     }
+ 
+ #ifdef CONFIG_PV
+-    vcpu_restore_fpu_lazy(curr);
+-
+-    if ( curr->arch.pv.ctrlreg[0] & X86_CR0_TS )
++    if ( !(curr->arch.pv.ctrlreg[0] & X86_CR0_TS) )
+     {
+-        pv_inject_hw_exception(X86_EXC_NM, X86_EVENT_NO_EC);
+-        curr->arch.pv.ctrlreg[0] &= ~X86_CR0_TS;
++        ASSERT_UNREACHABLE();
++        domain_crash(curr->domain, "#NM but vCR0.TS clear\n");
++        return;
+     }
+-    else
+-        TRACE_TIME(TRC_PV_MATH_STATE_RESTORE);
++
++    /*
++     * For better or worse, Xen's ABI with PV guests always clears TS on an #NM
++     * exception. Classic-xen Linux depends on this.
++     */
++    clts();
++    curr->arch.pv.ctrlreg[0] &= ~X86_CR0_TS;
++
++    pv_inject_hw_exception(X86_EXC_NM, X86_EVENT_NO_EC);
+ #else
+     ASSERT_UNREACHABLE();
+ #endif
+ }
+ 
+ void nocall sysenter_eflags_saved(void);
+ 
+-void asmlinkage do_debug(struct cpu_user_regs *regs)
++/* Handle #DB.  @dbg is PENDING_DBG, a.k.a. %dr6 with positive polarity. */
++static void handle_DB(struct cpu_user_regs *regs, unsigned long dbg)
+ {
+-    unsigned long dr6;
+     struct vcpu *v = current;
+ 
+-    /* Stash dr6 as early as possible. */
+-    dr6 = read_debugreg(6);
+-
+     /*
+      * At the time of writing (March 2018), on the subject of %dr6:
+      *
+      * The Intel manual says:
+      *   Certain debug exceptions may clear bits 0-3. The remaining contents
+      *   of the DR6 register are never cleared by the processor. To avoid
+      *   confusion in identifying debug exceptions, debug handlers should
+      *   clear the register (except bit 16, which they should set) before
+      *   returning to the interrupted task.
+      *
+      * The AMD manual says:
+      *   Bits 15:13 of the DR6 register are not cleared by the processor and
+      *   must be cleared by software after the contents have been read.
+      *
+      * Some bits are reserved set, some are reserved clear, and some bits
+      * which were previously reserved set are reused and cleared by hardware.
+      * For future compatibility, reset to the default value, which will allow
+      * us to spot any bit being changed by hardware to its non-default value.
+      */
+     write_debugreg(6, X86_DR6_DEFAULT);
+ 
+     /* #DB automatically disabled LBR.  Reinstate it if debugging Xen. */
+     if ( cpu_has_xen_lbr )
+         wrmsrl(MSR_IA32_DEBUGCTLMSR, IA32_DEBUGCTLMSR_LBR);
+ 
+     if ( !guest_mode(regs) )
+     {
+         /*
+          * !!! WARNING !!!
+          *
+          * %dr6 is mostly guest controlled at this point.  Any decsions base
+          * on its value must be crosschecked with non-guest controlled state.
+          */
+ 
+         if ( regs->eflags & X86_EFLAGS_TF )
+         {
+ #ifdef CONFIG_PV
+             /* In SYSENTER entry path we can't zap TF until EFLAGS is saved. */
+             if ( (regs->rip >= (unsigned long)sysenter_entry) &&
+                  (regs->rip <= (unsigned long)sysenter_eflags_saved) )
+             {
+                 if ( regs->rip == (unsigned long)sysenter_eflags_saved )
+                     regs->eflags &= ~X86_EFLAGS_TF;
+                 return;
+             }
+ #endif
+             WARN();
+             regs->eflags &= ~X86_EFLAGS_TF;
+         }
+ 
+         /*
+          * Check for fault conditions.  General Detect, and instruction
+          * breakpoints are faults rather than traps, at which point attempting
+          * to ignore and continue will result in a livelock.
+          *
+          * However, on entering the #DB handler, hardware clears %dr7.gd for
+          * us (as confirmed by the earlier %dr6 accesses succeeding), meaning
+          * that a real General Detect exception is restartable.
+          *
+          * PV guests are not permitted to point %dr{0..3} at Xen linear
+          * addresses, and Instruction Breakpoints (being faults) don't get
+          * delayed by a MovSS shadow, so we should never encounter one in
+          * hypervisor context.
+          *
+          * If however we do, safety measures need to be enacted.  Use a big
+          * hammer and clear all debug settings.
+          */
+-        if ( dr6 & (DR_TRAP3 | DR_TRAP2 | DR_TRAP1 | DR_TRAP0) )
++        if ( dbg & (DR_TRAP3 | DR_TRAP2 | DR_TRAP1 | DR_TRAP0) )
+         {
+             unsigned int bp, dr7 = read_debugreg(7);
+ 
+             for ( bp = 0; bp < 4; ++bp )
+             {
+-                if ( (dr6 & (1u << bp)) && /* Breakpoint triggered? */
++                if ( (dbg & (1u << bp)) && /* Breakpoint triggered? */
+                      (dr7 & (3u << (bp * DR_ENABLE_SIZE))) && /* Enabled? */
+                      ((dr7 & (3u << ((bp * DR_CONTROL_SIZE) + /* Insn? */
+                                      DR_CONTROL_SHIFT))) == DR_RW_EXECUTE) )
+                 {
+                     ASSERT_UNREACHABLE();
+ 
+                     printk(XENLOG_ERR
+                            "Hit instruction breakpoint in Xen context\n");
+                     write_debugreg(7, 0);
+                     break;
+                 }
+             }
+         }
+ 
+         /*
+          * Whatever caused this #DB should be restartable by this point.  Note
+          * it and continue.  Guests can trigger this in certain corner cases,
+          * so ensure the message is ratelimited.
+          */
+         gprintk(XENLOG_WARNING,
+-                "Hit #DB in Xen context: %04x:%p [%ps], stk %04x:%p, dr6 %lx\n",
++                "Hit #DB in Xen context: %04x:%p [%ps], stk %04x:%p, dbg %lx\n",
+                 regs->cs, _p(regs->rip), _p(regs->rip),
+-                regs->ss, _p(regs->rsp), dr6);
++                regs->ss, _p(regs->rsp), dbg);
+ 
+         return;
+     }
+ 
+     /*
+      * Update the guest's dr6 so the debugger can peek at it.
+      *
+      * TODO: This should be passed out-of-band, so guest state is not modified
+      * by debugging actions completed behind it's back.
+      */
+     v->arch.dr6 = x86_merge_dr6(v->domain->arch.cpu_policy,
+-                                v->arch.dr6, dr6 ^ X86_DR6_DEFAULT);
++                                v->arch.dr6, dbg);
+ 
+     if ( guest_kernel_mode(v, regs) && v->domain->debugger_attached )
+     {
+         domain_pause_for_debugger();
+         return;
+     }
+ 
+-    pv_inject_DB(dr6 ^ X86_DR6_DEFAULT);
++    pv_inject_DB(dbg);
++}
++
++/*
++ * When using IDT delivery, it is our responsibility to read %dr6.  Convert it
++ * to positive polarity.
++ */
++void asmlinkage handle_DB_IDT(struct cpu_user_regs *regs)
++{
++    handle_DB(regs, read_debugreg(6) ^ X86_DR6_DEFAULT);
+ }
+ 
+ void asmlinkage do_entry_CP(struct cpu_user_regs *regs)
+@@ -2076,236 +2234,456 @@ void asmlinkage do_entry_CP(struct cpu_user_regs *regs)
+     panic("CONTROL-FLOW PROTECTION FAULT: #CP[%04x] %s\n", ec, err);
+ }
+ 
+-static void __init noinline __set_intr_gate(unsigned int n,
+-                                            uint32_t dpl, void *addr)
++void asm_domain_crash_synchronous(unsigned long addr)
+ {
+-    _set_gate(&idt_table[n], SYS_DESC_irq_gate, dpl, addr);
+-}
++    /*
++     * We need to clear the AC bit here because the exception fixup logic
++     * may leave user accesses enabled.
++     *
++     * For some code paths, where this function is called, clac()
++     * is not needed, but adding clac() here instead of each place
++     * asm_domain_crash_synchronous() is called can reduce the code
++     * redundancy, and it is harmless as well.
++     */
++    clac();
+ 
+-static void __init set_swint_gate(unsigned int n, void *addr)
+-{
+-    __set_intr_gate(n, 3, addr);
++    if ( addr == 0 )
++        addr = this_cpu(last_extable_addr);
++
++    printk("domain_crash_sync called from entry.S: fault at %p %pS\n",
++           _p(addr), _p(addr));
++
++    __domain_crash(current->domain);
++
++    for ( ; ; )
++        do_softirq();
+ }
+ 
+-static void __init set_intr_gate(unsigned int n, void *addr)
++#ifdef CONFIG_DEBUG
++void asmlinkage check_ist_exit(const struct cpu_user_regs *regs, bool ist_exit)
+ {
+-    __set_intr_gate(n, 0, addr);
++    const unsigned int ist_mask =
++        (1U << X86_EXC_NMI) | (1U << X86_EXC_DB) |
++        (1U << X86_EXC_DF)  | (1U << X86_EXC_MC);
++    uint8_t ev = regs->entry_vector;
++    bool is_ist = (ev < X86_EXC_NUM) && ((1U << ev) & ist_mask);
++
++    ASSERT(is_ist == ist_exit);
+ }
++#endif
+ 
+-void percpu_traps_init(void)
++void asmlinkage entry_from_pv(struct cpu_user_regs *regs)
+ {
+-    subarch_percpu_traps_init();
++    struct fred_info *fi = cpu_regs_fred_info(regs);
++    struct vcpu *curr = current;
++    uint8_t type = regs->fred_ss.type;
++    uint8_t vec = regs->fred_ss.vector;
+ 
+-    if ( cpu_has_xen_lbr )
+-        wrmsrl(MSR_IA32_DEBUGCTLMSR, IA32_DEBUGCTLMSR_LBR);
+-}
++    /* Copy fred_ss.vector into entry_vector as IDT delivery would have done. */
++    regs->entry_vector = vec;
+ 
+-/* Exception entries */
+-void nocall entry_DE(void);
+-void nocall entry_DB(void);
+-void nocall entry_NMI(void);
+-void nocall entry_BP(void);
+-void nocall entry_OF(void);
+-void nocall entry_BR(void);
+-void nocall entry_UD(void);
+-void nocall entry_NM(void);
+-void nocall entry_DF(void);
+-void nocall entry_TS(void);
+-void nocall entry_NP(void);
+-void nocall entry_SS(void);
+-void nocall entry_GP(void);
+-void nocall early_page_fault(void);
+-void nocall entry_PF(void);
+-void nocall entry_MF(void);
+-void nocall entry_AC(void);
+-void nocall entry_MC(void);
+-void nocall entry_XM(void);
+-void nocall entry_CP(void);
+-
+-void __init init_idt_traps(void)
+-{
+-    set_intr_gate (X86_EXC_DE,  entry_DE);
+-    set_intr_gate (X86_EXC_DB,  entry_DB);
+-    set_intr_gate (X86_EXC_NMI, entry_NMI);
+-    set_swint_gate(X86_EXC_BP,  entry_BP);
+-    set_swint_gate(X86_EXC_OF,  entry_OF);
+-    set_intr_gate (X86_EXC_BR,  entry_BR);
+-    set_intr_gate (X86_EXC_UD,  entry_UD);
+-    set_intr_gate (X86_EXC_NM,  entry_NM);
+-    set_intr_gate (X86_EXC_DF,  entry_DF);
+-    set_intr_gate (X86_EXC_TS,  entry_TS);
+-    set_intr_gate (X86_EXC_NP,  entry_NP);
+-    set_intr_gate (X86_EXC_SS,  entry_SS);
+-    set_intr_gate (X86_EXC_GP,  entry_GP);
+-    set_intr_gate (X86_EXC_PF,  early_page_fault);
+-    set_intr_gate (X86_EXC_MF,  entry_MF);
+-    set_intr_gate (X86_EXC_AC,  entry_AC);
+-    set_intr_gate (X86_EXC_MC,  entry_MC);
+-    set_intr_gate (X86_EXC_XM,  entry_XM);
+-    set_intr_gate (X86_EXC_CP,  entry_CP);
+-
+-    /* Specify dedicated interrupt stacks for NMI, #DF, and #MC. */
+-    enable_each_ist(idt_table);
+-
+-    /* CPU0 uses the master IDT. */
+-    idt_tables[0] = idt_table;
+-
+-    this_cpu(gdt) = boot_gdt;
+-    if ( IS_ENABLED(CONFIG_PV32) )
+-        this_cpu(compat_gdt) = boot_compat_gdt;
+-}
++    if ( !IS_ENABLED(CONFIG_PV) )
++        goto fatal;
+ 
+-static void __init init_ler(void)
+-{
+-    unsigned int msr = 0;
++    /*
++     * First, handle the asynchronous or fatal events.  These are either
++     * unrelated to the interrupted context, or may not have valid context
++     * recorded, and all have special rules on how/whether to re-enable IRQs.
++     */
++    if ( regs->fred_ss.nested )
++        goto fatal;
+ 
+-    if ( !opt_ler )
+-        return;
++    switch ( type )
++    {
++    case X86_ET_EXT_INTR:
++        return do_IRQ(regs);
++
++    case X86_ET_NMI:
++        return do_nmi(regs);
++
++    case X86_ET_HW_EXC:
++        switch ( vec )
++        {
++        case X86_EXC_DF: return do_double_fault(regs);
++        case X86_EXC_MC: return do_machine_check(regs);
++        }
++        break;
++    }
+ 
+     /*
+-     * Intel Pentium 4 is the only known CPU to not use the architectural MSR
+-     * indicies.
++     * With the asynchronous events handled, what remains are the synchronous
++     * ones.  PV guest context always had interrupts enabled.
+      */
+-    switch ( boot_cpu_data.x86_vendor )
++    local_irq_enable();
++
++    switch ( type )
+     {
+-    case X86_VENDOR_INTEL:
+-        if ( boot_cpu_data.x86 == 0xf )
++    case X86_ET_SW_INT:
++        /*
++         * For better or worse, Xen writes IDT vectors 3 and 4 with DPL3 (so
++         * INT3/INTO work), making INT $3/4 indistinguishable, and the guest
++         * choice of DPL for these vectors is ignored.
++         *
++         * Have them fall through into X86_ET_HW_EXC, as #BP in particular
++         * needs handling by do_int3() in case an external debugger is
++         * attached.
++         *
++         * As the event type is provided, INT $N instructions don't need #GP
++         * tricks to spot, and INT $0x80 doesn't need a fastpath.  As the
++         * guest is necessary PV64, INT $0x82 has no special meaning either.
++         *
++         * When converting to a fault, hardware finally gives us enough
++         * information to account for prefixes, so provide the more correct
++         * behaviour rather than assuming the instruction was two bytes long.
++         */
++        if ( vec != X86_EXC_BP && vec != X86_EXC_OF )
+         {
+-            msr = MSR_P4_LER_FROM_LIP;
++            const struct trap_info *ti = &curr->arch.pv.trap_ctxt[vec];
++
++            if ( permit_softint(TI_GET_DPL(ti), curr, regs) )
++                pv_inject_sw_interrupt(vec);
++            else
++            {
++                regs->rip -= regs->fred_ss.insnlen;
++                pv_inject_hw_exception(X86_EXC_GP, (vec << 3) | X86_XEC_IDT);
++            }
+             break;
+         }
+         fallthrough;
+-    case X86_VENDOR_AMD:
+-    case X86_VENDOR_HYGON:
+-        msr = MSR_IA32_LASTINTFROMIP;
++    case X86_ET_HW_EXC:
++    case X86_ET_PRIV_SW_EXC:
++    case X86_ET_SW_EXC:
++        switch ( vec )
++        {
++        case X86_EXC_PF:  handle_PF(regs, fi->edata); break;
++        case X86_EXC_GP:  do_general_protection(regs); break;
++        case X86_EXC_UD:  do_invalid_op(regs); break;
++        case X86_EXC_NM:  do_device_not_available(regs); break;
++        case X86_EXC_BP:  do_int3(regs); break;
++        case X86_EXC_DB:  handle_DB(regs, fi->edata); break;
++        case X86_EXC_CP:  do_entry_CP(regs); break;
++
++        case X86_EXC_DE:
++        case X86_EXC_OF:
++        case X86_EXC_BR:
++        case X86_EXC_NP:
++        case X86_EXC_SS:
++        case X86_EXC_MF:
++        case X86_EXC_AC:
++        case X86_EXC_XM:
++            do_trap(regs);
++            break;
++
++        default:
++            goto fatal;
++        }
+         break;
+-    }
+ 
+-    if ( msr == 0 )
+-    {
+-        printk(XENLOG_WARNING "LER disabled: failed to identify MSRs\n");
+-        return;
++    case X86_ET_OTHER:
++        switch ( regs->fred_ss.vector )
++        {
++        case 1: /* SYSCALL */
++        {
++            /*
++             * FRED delivery preserves the interrupted %cs/%ss, but previously
++             * SYSCALL lost the interrupted selectors, and SYSRET forced the
++             * use of the ones in MSR_STAR.
++             *
++             * The guest isn't aware of FRED, so recreate the legacy
++             * behaviour.
++             *
++             * The non-FRED SYSCALL path sets TRAP_syscall in entry_vector to
++             * signal that SYSRET can be used, but this isn't relevant in FRED
++             * mode.
++             *
++             * When setting the selectors, clear all upper metadata again for
++             * backwards compatibility.  In particular fred_ss.swint becomes
++             * pend_DB on ERETx, and nothing else in the pv_hypercall() would
++             * clean up.
++             *
++             * When converting to a fault, hardware finally gives us enough
++             * information to account for prefixes, so provide the more
++             * correct behaviour rather than assuming the instruction was two
++             * bytes long.
++             */
++            bool l = regs->fred_ss.l;
++            unsigned int len = regs->fred_ss.insnlen;
++
++            regs->ssx = l ? FLAT_KERNEL_SS   : FLAT_USER_SS32;
++            regs->csx = l ? FLAT_KERNEL_CS64 : FLAT_USER_CS32;
++            regs->rcx = regs->rip;
++            regs->r11 = regs->rflags;
++
++            if ( guest_kernel_mode(curr, regs) )
++                pv_hypercall(regs);
++            else if ( (l ? curr->arch.pv.syscall_callback_eip
++                         : curr->arch.pv.syscall32_callback_eip) == 0 )
++            {
++                regs->rip -= len;
++                pv_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
++            }
++            else
++            {
++                /*
++                 * The PV ABI, given no virtual SYSCALL_MASK, hardcodes that
++                 * DF is cleared.  Other flags are handled in the same way as
++                 * interrupts and exceptions in create_bounce_frame().
++                 */
++                regs->eflags &= ~X86_EFLAGS_DF;
++                pv_inject_callback(l ? CALLBACKTYPE_syscall
++                                     : CALLBACKTYPE_syscall32);
++            }
++            break;
++        }
++
++        case 2: /* SYSENTER */
++        {
++            /*
++             * FRED delivery preserves the interrupted state, but previously
++             * SYSENTER discarded almost everything.
++             *
++             * The guest isn't aware of FRED, so recreate the legacy
++             * behaviour.
++             *
++             * When setting the selectors, clear all upper metadata.  In
++             * particular fred_ss.swint becomes pend_DB on ERETx.
++             *
++             * When converting to a fault, hardware finally gives us enough
++             * information to account for prefixes, so provide the more
++             * correct behaviour rather than assuming the instruction was two
++             * bytes long.
++             */
++            regs->ssx = FLAT_USER_SS;
++            regs->rsp = 0;
++            regs->eflags &= ~(X86_EFLAGS_VM | X86_EFLAGS_IF);
++            regs->csx = 3;
++            regs->rip = 0;
++
++            if ( !curr->arch.pv.sysenter_callback_eip )
++                pv_inject_hw_exception(X86_EXC_GP, 0);
++            else
++                pv_inject_callback(CALLBACKTYPE_sysenter);
++            break;
++        }
++
++        default:
++            goto fatal;
++        }
++        break;
++
++    default:
++        goto fatal;
+     }
+ 
+-    ler_msr = msr;
+-    setup_force_cpu_cap(X86_FEATURE_XEN_LBR);
++    return;
++
++ fatal:
++    fatal_trap(regs, false);
+ }
+ 
+-extern void (*const autogen_entrypoints[X86_NR_VECTORS])(void);
+-void __init trap_init(void)
++void nocall eretu_error_dom_crash(void);
++
++/*
++ * Classify an event at the ERETU instruction, and handle if possible.
++ * Returns @true if handled, @false if the event should continue down the
++ * normal handlers.
++ */
++static bool handle_eretu_event(struct cpu_user_regs *regs)
+ {
+-    unsigned int vector;
++    unsigned long recover;
+ 
+-    /* Replace early pagefault with real pagefault handler. */
+-    set_intr_gate(X86_EXC_PF, entry_PF);
++    /*
++     * WARNING: The GPRs in gregs overlaps with regs.  Only gregs->error_code
++     *          and later are legitimate to access.
++     */
++    struct cpu_user_regs *gregs =
++        _p(regs->rsp - offsetof(struct cpu_user_regs, error_code));
+ 
+-    pv_trap_init();
++    /*
++     * The asynchronous or fatal events (INTR, NMI, #MC, #DF) have been dealt
++     * with, meaning we only have synchronous ones to consider.  Anything
++     * which isn't a hardware exception (e.g. #BP) wants handling normally.
++     */
++    if ( regs->fred_ss.type != X86_ET_HW_EXC )
++        return false;
+ 
+-    for ( vector = 0; vector < X86_NR_VECTORS; ++vector )
++    /*
++     * Guests are permitted to write non-present GDT/LDT entries.  Therefore
++     * #NP[sel] (%cs) and #SS[sel] (%ss) must be handled as guest errors.  The
++     * only other source of #SS is for a bad %ss-relative memory access in
++     * Xen, and if the stack is that bad, we'll have escalated to #DF.
++     *
++     * #PF can happen from ERETU accessing the GDT/LDT.  Xen may translate
++     * these into #GP for the guest, so must be handled as guest errors.  In
++     * theory we can get #PF for a bad instruction fetch or bad stack access,
++     * but either of these will be fatal and not end up here.
++     */
++    switch ( regs->fred_ss.vector )
+     {
+-        if ( autogen_entrypoints[vector] )
+-        {
+-            /* Found autogen entry: check we won't clobber an existing trap. */
+-            ASSERT(idt_table[vector].b == 0);
+-            set_intr_gate(vector, autogen_entrypoints[vector]);
+-        }
+-        else
++    case X86_EXC_GP:
++        /*
++         * #GP[0] can occur because of a NULL %cs or %ss (which are a guest
++         * error), but some #GP[0]'s are errors in Xen (ERETU at SL != 0), or
++         * errors of Xen's handling of guest state (bad metadata).
++         *
++         * These magic numbers came from the FRED Spec; they check that ERETU
++         * is trying to return to Ring 3, and that reserved or inapplicable
++         * bits are 0.
++         */
++        if ( regs->error_code == 0 && (gregs->cs & ~3) && (gregs->ss & ~3) &&
++             (regs->fred_cs.sl != 0 ||
++              (gregs->csx    & 0xffffffffffff0003UL) != 3 ||
++              (gregs->rflags & 0xffffffffffc2b02aUL) != 2 ||
++              (gregs->ssx    &         0xfff80003UL) != 3) )
+         {
+-            /* No entry point: confirm we have an existing trap in place. */
+-            ASSERT(idt_table[vector].b != 0);
++            recover = (unsigned long)eretu_error_dom_crash;
++
++            if ( regs->fred_cs.sl )
++                gprintk(XENLOG_ERR, "ERETU at SL %u\n", regs->fred_cs.sl);
++            else
++                gprintk(XENLOG_ERR, "Bad return state: csx %#lx, rflags %#lx, ssx %#x\n",
++                        gregs->csx, gregs->rflags, (unsigned int)gregs->ssx);
++            break;
+         }
++        fallthrough;
++    case X86_EXC_NP:
++    case X86_EXC_SS:
++    case X86_EXC_PF:
++        recover = (unsigned long)entry_FRED_R3;
++        break;
++
++        /*
++         * Handle everything else normally.  e.g. #DB would be debugging
++         * activities in Xen.  In theory we can get #UD if CR4.FRED gets
++         * cleared, but in practice if that were the case we wouldn't be here
++         * handling the result.
++         */
++    default:
++        return false;
+     }
+ 
+-    init_ler();
++    this_cpu(last_extable_addr) = regs->rip;
++
++    /*
++     * If an NMI was taken in guest context and the ERETU faulted, NMIs will
++     * still be blocked.  Therefore we copy the interrupted frame's NMI status
++     * into our own, and must ERETS as part of recovery.
++     */
++    regs->fred_ss.nmi = gregs->fred_ss.nmi;
+ 
+-    /* Cache {,compat_}gdt_l1e now that physically relocation is done. */
+-    this_cpu(gdt_l1e) =
+-        l1e_from_pfn(virt_to_mfn(boot_gdt), __PAGE_HYPERVISOR_RW);
+-    if ( IS_ENABLED(CONFIG_PV32) )
+-        this_cpu(compat_gdt_l1e) =
+-            l1e_from_pfn(virt_to_mfn(boot_compat_gdt), __PAGE_HYPERVISOR_RW);
++    /*
++     * Next, copy the exception information from the current frame back onto
++     * the interrupted frame, preserving the interrupted frame's %cs and %ss.
++     */
++    *cpu_regs_fred_info(regs) = *cpu_regs_fred_info(gregs);
++    gregs->ssx = (regs->ssx & ~0xffff) | gregs->ss;
++    gregs->csx = (regs->csx & ~0xffff) | gregs->cs;
++    gregs->error_code   = regs->error_code;
++    gregs->entry_vector = regs->entry_vector;
+ 
+-    percpu_traps_init();
++    fixup_exception_return(regs, recover, 0);
+ 
+-    cpu_init();
++    return true;
+ }
+ 
+-void activate_debugregs(const struct vcpu *curr)
++void nocall eretu(void);
++
++void asmlinkage entry_from_xen(struct cpu_user_regs *regs)
+ {
+-    ASSERT(curr == current);
++    struct fred_info *fi = cpu_regs_fred_info(regs);
++    uint8_t type = regs->fred_ss.type;
+ 
+-    write_debugreg(0, curr->arch.dr[0]);
+-    write_debugreg(1, curr->arch.dr[1]);
+-    write_debugreg(2, curr->arch.dr[2]);
+-    write_debugreg(3, curr->arch.dr[3]);
+-    write_debugreg(6, curr->arch.dr6);
++    /* Copy fred_ss.vector into entry_vector as IDT delivery would have done. */
++    regs->entry_vector = regs->fred_ss.vector;
+ 
+     /*
+-     * Avoid writing the subsequently getting replaced value when getting
+-     * called from set_debugreg() below. Eventual future callers will need
+-     * to take this into account.
++     * First, handle the asynchronous or fatal events.  These are either
++     * unrelated to the interrupted context, or may not have valid context
++     * recorded, and all have special rules on how/whether to re-enable IRQs.
+      */
+-    if ( curr->arch.dr7 & DR7_ACTIVE_MASK )
+-        write_debugreg(7, curr->arch.dr7);
++    if ( regs->fred_ss.nested )
++        goto fatal;
+ 
+-    /*
+-     * Both the PV and HVM paths leave stale DR_MASK values in hardware on
+-     * context-switch-out.  If we're activating %dr7 for the guest, we must
+-     * sync the DR_MASKs too, whether or not the guest can see them.
+-     */
+-    if ( boot_cpu_has(X86_FEATURE_DBEXT) )
++    switch ( type )
+     {
+-        wrmsrl(MSR_AMD64_DR0_ADDRESS_MASK, curr->arch.msrs->dr_mask[0]);
+-        wrmsrl(MSR_AMD64_DR1_ADDRESS_MASK, curr->arch.msrs->dr_mask[1]);
+-        wrmsrl(MSR_AMD64_DR2_ADDRESS_MASK, curr->arch.msrs->dr_mask[2]);
+-        wrmsrl(MSR_AMD64_DR3_ADDRESS_MASK, curr->arch.msrs->dr_mask[3]);
++    case X86_ET_EXT_INTR:
++        return do_IRQ(regs);
++
++    case X86_ET_NMI:
++        return do_nmi(regs);
++
++    case X86_ET_HW_EXC:
++        switch ( regs->fred_ss.vector )
++        {
++        case X86_EXC_DF: return do_double_fault(regs);
++        case X86_EXC_MC: return do_machine_check(regs);
++        }
++        break;
+     }
+-}
+ 
+-void asm_domain_crash_synchronous(unsigned long addr)
+-{
+     /*
+-     * We need to clear the AC bit here because the exception fixup logic
+-     * may leave user accesses enabled.
+-     *
+-     * For some code paths, where this function is called, clac()
+-     * is not needed, but adding clac() here instead of each place
+-     * asm_domain_crash_synchronous() is called can reduce the code
+-     * redundancy, and it is harmless as well.
++     * With the asynchronous events handled, what remains are the synchronous
++     * ones.  If we interrupted an IRQs-on region, we should re-enable IRQs
++     * now; for #PF and #DB, %cr2 and PENDING_DBG are on the stack in edata.
+      */
+-    clac();
++    if ( regs->eflags & X86_EFLAGS_IF )
++        local_irq_enable();
+ 
+-    if ( addr == 0 )
+-        addr = this_cpu(last_extable_addr);
++    /*
++     * An event taken at the ERETU instruction may be because of bad guest
++     * state.  If so, it will need special handling.
++     */
++    if ( unlikely(regs->rip == (unsigned long)eretu) &&
++         handle_eretu_event(regs) )
++        return;
+ 
+-    printk("domain_crash_sync called from entry.S: fault at %p %pS\n",
+-           _p(addr), _p(addr));
++    switch ( type )
++    {
++    case X86_ET_HW_EXC:
++    case X86_ET_PRIV_SW_EXC:
++    case X86_ET_SW_EXC:
++        switch ( regs->fred_ss.vector )
++        {
++        case X86_EXC_PF:  handle_PF(regs, fi->edata); break;
++        case X86_EXC_GP:  do_general_protection(regs); break;
++        case X86_EXC_UD:  do_invalid_op(regs); break;
++        case X86_EXC_NM:  do_device_not_available(regs); break;
++        case X86_EXC_BP:  do_int3(regs); break;
++        case X86_EXC_DB:  handle_DB(regs, fi->edata); break;
++        case X86_EXC_CP:  do_entry_CP(regs); break;
++
++        case X86_EXC_DE:
++        case X86_EXC_OF:
++        case X86_EXC_BR:
++        case X86_EXC_NP:
++        case X86_EXC_SS:
++        case X86_EXC_MF:
++        case X86_EXC_AC:
++        case X86_EXC_XM:
++            do_trap(regs);
++            break;
+ 
+-    __domain_crash(current->domain);
++        default:
++            goto fatal;
++        }
++        break;
+ 
+-    for ( ; ; )
+-        do_softirq();
+-}
++    default:
++        goto fatal;
++    }
+ 
+-#ifdef CONFIG_DEBUG
+-void asmlinkage check_ist_exit(const struct cpu_user_regs *regs, bool ist_exit)
+-{
+-    const unsigned int ist_mask =
+-        (1U << X86_EXC_NMI) | (1U << X86_EXC_DB) |
+-        (1U << X86_EXC_DF)  | (1U << X86_EXC_MC);
+-    uint8_t ev = regs->entry_vector;
+-    bool is_ist = (ev < X86_EXC_NUM) && ((1U << ev) & ist_mask);
++    return;
+ 
+-    ASSERT(is_ist == ist_exit);
++ fatal:
++    fatal_trap(regs, false);
+ }
+-#endif
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/arch/x86/x86_64/entry-fred.S b/xen/arch/x86/x86_64/entry-fred.S
+new file mode 100644
+index 0000000000..1ad9694a04
+--- /dev/null
++++ b/xen/arch/x86/x86_64/entry-fred.S
+@@ -0,0 +1,73 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++        .file "x86_64/entry-fred.S"
++
++#include <asm/asm_defns.h>
++#include <asm/page.h>
++#include <asm/processor.h>
++
++        .section .text.entry, "ax", @progbits
++
++        /* The Ring3 entry point is required to be 4k aligned. */
++
++FUNC(entry_FRED_R3, 4096)
++        PUSH_AND_CLEAR_GPRS
++
++        mov     %rsp, %rdi
++        call    entry_from_pv
++
++#ifdef CONFIG_PV
++        GET_STACK_END(14)
++        movq    STACK_CPUINFO_FIELD(current_vcpu)(%r14), %rbx
++
++        /* NMIs need special handling on return to guest. */
++        movzbl  UREGS_ss + 6(%rsp), %eax
++        and     $0xf, %eax
++        cmp     $X86_ET_NMI, %al
++        je      nmi_exit_to_guest
++
++        jmp     test_all_events
++#else
++        BUG     /* Not Reached */
++#endif
++END(entry_FRED_R3)
++
++FUNC(eretu_exit_to_guest)
++        /*
++         * PV guests aren't aware of FRED.  If Xen in IDT mode would have used
++         * a SYSRET instruction, preserve the legacy behaviour for %rcx/%r11
++         */
++        testb   $TRAP_syscall >> 8, UREGS_entry_vector + 1(%rsp)
++
++        POP_GPRS /* Preserves flags */
++
++        cmovnz  EFRAME_rip(%rsp), %rcx
++        cmovnz  EFRAME_eflags(%rsp), %r11
++
++        /*
++         * Exceptions here are handled by redirecting either to
++         * entry_FRED_R3() (for an error to be passed to the guest), or to
++         * eretu_error_dom_crash() (for a Xen error handling guest state).
++         */
++LABEL(eretu, 0)
++        eretu
++END(eretu_exit_to_guest)
++
++FUNC(eretu_error_dom_crash)
++        PUSH_AND_CLEAR_GPRS
++        sti
++        call    asm_domain_crash_synchronous  /* Does not return */
++END(eretu_error_dom_crash)
++
++        /* The Ring0 entrypoint is at Ring3 + 0x100. */
++        .org entry_FRED_R3 + 0x100, 0xcc
++
++FUNC_LOCAL(entry_FRED_R0, 0)
++        PUSH_AND_CLEAR_GPRS
++
++        mov     %rsp, %rdi
++        call    entry_from_xen
++
++        POP_GPRS
++        erets
++END(entry_FRED_R0)
+diff --git a/xen/arch/x86/x86_64/entry.S b/xen/arch/x86/x86_64/entry.S
+index eb62e7c329..de5d854f55 100644
+--- a/xen/arch/x86/x86_64/entry.S
++++ b/xen/arch/x86/x86_64/entry.S
+@@ -1,49 +1,48 @@
+ /*
+  * Hypercall and fault low-level handling routines.
+  *
+  * Copyright (c) 2005, K A Fraser
+  */
+ 
+         .file "x86_64/entry.S"
+ 
+ #include <asm/asm_defns.h>
++#include <asm/irq-vectors.h>
+ #include <asm/page.h>
+ #include <asm/processor.h>
+ #include <public/xen.h>
+-#include <irq_vectors.h>
+ 
+ /* %rsp: struct cpu_user_regs */
+ .macro ASSERT_CONTEXT_IS_XEN
+ #ifndef NDEBUG
+         testb $3, UREGS_cs(%rsp)
+         UNLIKELY_START(nz, ASSERT_XEN_\@)
+         ASSERT_FAILED("INTERRUPTED XEN CONTEXT")
+         __UNLIKELY_END(ASSERT_XEN_\@)
+ #endif
+ .endm
+ 
+ #ifdef CONFIG_PV
+ /* %rbx: struct vcpu */
+ FUNC_LOCAL(switch_to_kernel)
+         leaq  VCPU_trap_bounce(%rbx),%rdx
+ 
+         /* TB_eip = 32-bit syscall ? syscall32_addr : syscall_addr */
+         mov   VCPU_syscall32_addr(%rbx), %rcx
+         mov   VCPU_syscall_addr(%rbx), %rax
+         cmpw  $FLAT_USER_CS32,UREGS_cs(%rsp)
+         cmove %rcx, %rax
+ 
+         /* TB_flags = VGCF_syscall_disables_events ? TBF_INTERRUPT : 0 */
+         btl   $_VGCF_syscall_disables_events,VCPU_guest_context_flags(%rbx)
+         setc  %cl
+         leal  (,%rcx,TBF_INTERRUPT),%ecx
+ 
+         /*
+-         * The PV ABI hardcodes the (guest-inaccessible and virtual)
+-         * SYSCALL_MASK MSR such that DF (and nothing else) would be cleared.
+-         * Note that the equivalent of IF (VGCF_syscall_disables_events) is
+-         * dealt with separately above.
++         * The PV ABI, given no virtual SYSCALL_MASK, hardcodes that DF is
++         * cleared.  Other flags are handled in the same way as interrupts and
++         * exceptions in create_bounce_frame().
+          */
+         mov   $~X86_EFLAGS_DF, %esi
+ 
+         test  %rax, %rax
+@@ -61,26 +60,26 @@ UNLIKELY_END(syscall_no_callback)
+         movq  %rax,TRAPBOUNCE_eip(%rdx)
+         movb  %cl,TRAPBOUNCE_flags(%rdx)
+         call  create_bounce_frame
+         /* Conditionally clear DF */
+         and   %esi, UREGS_eflags(%rsp)
+ /* %rbx: struct vcpu */
+-test_all_events:
++LABEL(test_all_events, 0)
+         ASSERT_NOT_IN_ATOMIC
+         cli                             # tests must not race interrupts
+ /*test_softirqs:*/
+         movl  VCPU_processor(%rbx), %eax
+         shll  $IRQSTAT_shift, %eax
+         leaq  irq_stat+IRQSTAT_softirq_pending(%rip), %rcx
+         cmpl  $0, (%rcx, %rax, 1)
+         jne   process_softirqs
+ 
+         /* Inject exception if pending. */
+         lea   VCPU_trap_bounce(%rbx), %rdx
+         testb $TBF_EXCEPTION, TRAPBOUNCE_flags(%rdx)
+         jnz   .Lprocess_trapbounce
+ 
+         cmpb  $0, VCPU_mce_pending(%rbx)
+         jne   process_mce
+ .Ltest_guest_nmi:
+         cmpb  $0, VCPU_nmi_pending(%rbx)
+         jne   process_nmi
+@@ -145,88 +144,119 @@ process_trap:
+         leaq VCPU_trap_bounce(%rbx), %rdx
+         call create_bounce_frame
+         jmp  test_all_events
+ END(switch_to_kernel)
+ 
++/*
++ * When returning to guest from an NMI, we must execute an IRET/ERETU to
++ * re-enable NMIs, and must not process softirqs which can e.g. schedule
++ * rather than returning to guest context.
++ *
++ * If a softirq is pending, send ourselves an EVENT_CHECK IPI to compensate.
++ * This will cause softirq processing to occur upon leaving NMI context.
++ *
++ * %rbx: struct vcpu, %r14 stack_end
++ */
++FUNC(nmi_exit_to_guest)
++        mov     STACK_CPUINFO_FIELD(processor_id)(%r14), %eax
++        shl     $IRQSTAT_shift, %eax
++        lea     irq_stat + IRQSTAT_softirq_pending(%rip), %rcx
++        cmpl    $0, (%rcx, %rax, 1)
++        je      1f
++        mov     $EVENT_CHECK_VECTOR, %edi
++        call    send_IPI_self
++1:
++        /* For restore_all_guest. */
++        mov     STACK_CPUINFO_FIELD(current_vcpu)(%r14), %rbx
++#ifdef CONFIG_PV32
++        mov     VCPU_domain(%rbx), %rax
++        cmpb    $0, DOMAIN_is_32bit_pv(%rax)
++        jne     compat_restore_all_guest
++#endif
++        jmp     restore_all_guest
++END(nmi_exit_to_guest)
++
+         .section .text.entry, "ax", @progbits
+ 
+ /* %rbx: struct vcpu, interrupts disabled */
+ FUNC_LOCAL(restore_all_guest)
+         ASSERT_INTERRUPTS_DISABLED
+ 
++        ALTERNATIVE "", "jmp eretu_exit_to_guest", X86_FEATURE_XEN_FRED
++
+         /* Stash guest SPEC_CTRL value while we can read struct vcpu. */
+         mov VCPU_arch_msrs(%rbx), %rdx
+         mov VCPUMSR_spec_ctrl_raw(%rdx), %r15d
+ 
+         /* Copy guest mappings and switch to per-CPU root page table. */
+         mov   VCPU_cr3(%rbx), %r9
+         GET_STACK_END(dx)
+         mov   STACK_CPUINFO_FIELD(pv_cr3)(%rdx), %rdi
+         test  %rdi, %rdi
+         jz    .Lrag_keep_cr3
+         mov   %rdi, %rax
+         cmpb  $0, STACK_CPUINFO_FIELD(root_pgt_changed)(%rdx)
+         je    .Lrag_copy_done
+         movb  $0, STACK_CPUINFO_FIELD(root_pgt_changed)(%rdx)
+         movabs $PADDR_MASK & PAGE_MASK, %rsi
+         movabs $DIRECTMAP_VIRT_START, %rcx
+         and   %rsi, %rdi
+         and   %r9, %rsi
+         add   %rcx, %rdi
+         add   %rcx, %rsi
+         mov   $ROOT_PAGETABLE_FIRST_XEN_SLOT, %ecx
+         mov   root_table_offset(SH_LINEAR_PT_VIRT_START)*8(%rsi), %r8
+         mov   %r8, root_table_offset(SH_LINEAR_PT_VIRT_START)*8(%rdi)
+         rep movsq
+         mov   $ROOT_PAGETABLE_ENTRIES - \
+                ROOT_PAGETABLE_LAST_XEN_SLOT - 1, %ecx
+         sub   $(ROOT_PAGETABLE_FIRST_XEN_SLOT - \
+                 ROOT_PAGETABLE_LAST_XEN_SLOT - 1) * 8, %rsi
+         sub   $(ROOT_PAGETABLE_FIRST_XEN_SLOT - \
+                 ROOT_PAGETABLE_LAST_XEN_SLOT - 1) * 8, %rdi
+         rep movsq
+ .Lrag_copy_done:
+         mov   %r9, STACK_CPUINFO_FIELD(xen_cr3)(%rdx)
+         movb  $1, STACK_CPUINFO_FIELD(use_pv_cr3)(%rdx)
+         mov   %rax, %cr3
+ .Lrag_keep_cr3:
+ 
+         /* Restore stashed SPEC_CTRL value. */
+         mov   %r15d, %eax
+ 
+         /* WARNING! `ret`, `call *`, `jmp *` not safe beyond this point. */
+         SPEC_CTRL_EXIT_TO_PV    /* Req: a=spec_ctrl %rsp=regs/cpuinfo, Clob: cd */
+ 
+         RESTORE_ALL
+         BUILD_BUG_ON(TRAP_syscall & 0xff)
+         testb $TRAP_syscall >> 8, EFRAME_entry_vector + 1(%rsp)
+         jz    iret_exit_to_guest
+ 
+         mov   EFRAME_eflags(%rsp), %r11
+         andq  $~(X86_EFLAGS_IOPL | X86_EFLAGS_VM), %r11
+         orq   $X86_EFLAGS_IF,%r11
+ 
+         /* Don't use SYSRET path if the return address is not canonical. */
+         mov   EFRAME_rip(%rsp), %rcx
+         sarq  $47,%rcx
+         incl  %ecx
+         cmpl  $1,%ecx
+         ja    .Lrestore_rcx_iret_exit_to_guest
+ 
+ #ifdef CONFIG_XEN_SHSTK
+         /* Clear the supervisor shadow stack token busy bit. */
+ .macro rag_clrssbsy
+         rdsspq %rcx
+         clrssbsy (%rcx)
+ .endm
+         ALTERNATIVE "", rag_clrssbsy, X86_FEATURE_XEN_SHSTK
+ #endif
+ 
+         mov   EFRAME_rip(%rsp), %rcx
+ 
+         SPEC_CTRL_COND_VERW     /* Req: %rsp=eframe                    Clob: efl */
+ 
+         cmpw  $FLAT_USER_CS32, EFRAME_cs(%rsp)
+         mov   EFRAME_rsp(%rsp), %rsp
+         je    1f
+         sysretq
+ 1:      sysretl
+@@ -235,14 +265,15 @@ LABEL_LOCAL(.Lrestore_rcx_iret_exit_to_guest)
+         mov   EFRAME_rip(%rsp), %rcx
+ /* No special register assumptions. */
+ iret_exit_to_guest:
+         andl  $~(X86_EFLAGS_IOPL | X86_EFLAGS_VM), EFRAME_eflags(%rsp)
+         orb   $X86_EFLAGS_IF >> 8, EFRAME_eflags + 1(%rsp)
+ 
+         SPEC_CTRL_COND_VERW     /* Req: %rsp=eframe                    Clob: efl */
+ 
+         addq  $8,%rsp
+-.Lft0:  iretq
+-        _ASM_PRE_EXTABLE(.Lft0, handle_exception)
++
++LABEL(iret_to_guest, 0)
++        iretq
+ END(restore_all_guest)
+ 
+ /*
+@@ -624,22 +655,22 @@ domain_crash_page_fault_0x8:
+         ALTERNATIVE "", clac, X86_FEATURE_XEN_SMAP
+         movq  %rsi,%rdi
+         call  show_page_walk
+-ENTRY(dom_crash_sync_extable)
++LABEL(dom_crash_sync_extable, 0)
+         ALTERNATIVE "", clac, X86_FEATURE_XEN_SMAP
+         # Get out of the guest-save area of the stack.
+         GET_STACK_END(ax)
+         leaq  STACK_CPUINFO_FIELD(guest_cpu_user_regs)(%rax),%rsp
+         # create_bounce_frame() temporarily clobbers CS.RPL. Fix up.
+ #ifdef CONFIG_PV32
+         movq  STACK_CPUINFO_FIELD(current_vcpu)(%rax), %rax
+         movq  VCPU_domain(%rax),%rax
+         cmpb  $0, DOMAIN_is_32bit_pv(%rax)
+         sete  %al
+         leal  (%rax,%rax,2),%eax
+         orb   %al,UREGS_cs(%rsp)
+ #else
+         orb   $3, UREGS_cs(%rsp)
+ #endif
+         xorl  %edi,%edi
+         jmp   asm_domain_crash_synchronous /* Does not return */
+         .popsection
+@@ -653,18 +684,20 @@ END(create_bounce_frame)
+ /* No special register assumptions. */
+ #ifdef CONFIG_PV
+ FUNC(continue_pv_domain)
+         ENDBR64
+ 
+         /*
+          * For speculative type confusion reasons, we're CALLed rather than
+          * JMPed to.  Drop the return address.
+          */
+         add   $8, %rsp
+ #ifdef CONFIG_XEN_SHSTK
+         ALTERNATIVE "", "mov $2, %eax; incsspd %eax", X86_FEATURE_XEN_SHSTK
+ #endif
+ 
++#ifdef CONFIG_VM_EVENT
+         call  check_wakeup_from_wait
++#endif
+ ret_from_intr:
+         GET_CURRENT(bx)
+         testb $3, UREGS_cs(%rsp)
+@@ -799,154 +832,168 @@ FUNC(handle_exception, 0)
+ handle_exception_saved:
+         mov   STACK_CPUINFO_FIELD(current_vcpu)(%r14), %rbx
+         testb $X86_EFLAGS_IF>>8,UREGS_eflags+1(%rsp)
+         jz    exception_with_ints_disabled
+ 
+ #if defined(CONFIG_PV32)
+         ALTERNATIVE_2 "jmp .Lcr4_pv32_done", \
+             __stringify(mov VCPU_domain(%rbx), %rax), X86_FEATURE_XEN_SMEP, \
+             __stringify(mov VCPU_domain(%rbx), %rax), X86_FEATURE_XEN_SMAP
+ 
+         testb $3,UREGS_cs(%rsp)
+         jz    .Lcr4_pv32_done
+         cmpb  $0,DOMAIN_is_32bit_pv(%rax)
+         je    .Lcr4_pv32_done
+         call  cr4_pv32_restore /* Clob: ac */
+         /*
+          * An NMI or #MC may occur between clearing CR4.SMEP / CR4.SMAP in
+          * compat_restore_all_guest and it actually returning to guest
+          * context, in which case the guest would run with the two features
+          * enabled. The only bad that can happen from this is a kernel mode
+          * #PF which the guest doesn't expect. Rather than trying to make the
+          * NMI/#MC exit path honor the intended CR4 setting, simply check
+          * whether the wrong CR4 was in use when the #PF occurred, and exit
+          * back to the guest (which will in turn clear the two CR4 bits) to
+          * re-execute the instruction. If we get back here, the CR4 bits
+          * should then be found clear (unless another NMI/#MC occurred at
+          * exactly the right time), and we'll continue processing the
+          * exception as normal.
+          */
+         test  %rax,%rax
+         jnz   .Lcr4_pv32_done
+         /*
+          * The below effectively is
+          * if ( regs->entry_vector == X86_EXC_PF &&
+          *      (regs->error_code & PFEC_page_present) &&
+          *      !(regs->error_code & ~(PFEC_write_access|PFEC_insn_fetch)) )
+          *     goto compat_test_all_events;
+          */
+         mov   $PFEC_page_present,%al
+         cmpb  $X86_EXC_PF, UREGS_entry_vector(%rsp)
+         jne   .Lcr4_pv32_done
+         xor   UREGS_error_code(%rsp),%eax
+         test  $~(PFEC_write_access|PFEC_insn_fetch),%eax
+         jz    compat_test_all_events
+ .Lcr4_pv32_done:
+ #elif !defined(CONFIG_PV)
+         ASSERT_CONTEXT_IS_XEN
+ #endif /* CONFIG_PV */
+ .Ldispatch_exceptions:
+         mov   %rsp, %rdi
+         movzbl UREGS_entry_vector(%rsp), %eax
+ #ifdef CONFIG_PERF_COUNTERS
+         lea   per_cpu__perfcounters(%rip), %rcx
+         add   STACK_CPUINFO_FIELD(per_cpu_offset)(%r14), %rcx
+         incl  ASM_PERFC_exceptions * 4(%rcx, %rax, 4)
+ #endif
+ 
+         /*
+          * Dispatch to appropriate C handlers.
+          *
+          * The logic is implemented as an if/else chain.  DISPATCH() calls
+          * need be in frequency order for best performance.
+          */
+ #define DISPATCH(vec, handler)         \
+         cmp   $vec, %al;               \
+         jne   .L_ ## vec ## _done;     \
+         call  handler;                 \
+         jmp   .L_exn_dispatch_done;    \
+ .L_ ## vec ## _done:
+ 
+         /*
+          * IRQs kept off to derisk being hit by a nested interrupt before
+          * reading %cr2. Otherwise a page fault in the nested interrupt handler
+          * would corrupt %cr2.
+          */
+-        DISPATCH(X86_EXC_PF, do_page_fault)
++        DISPATCH(X86_EXC_PF, handle_PF_IDT)
+ 
+         /* Only re-enable IRQs if they were active before taking the fault */
+         testb $X86_EFLAGS_IF >> 8, UREGS_eflags + 1(%rsp)
+         jz    1f
+         sti
+ 1:
+ 
+         DISPATCH(X86_EXC_GP, do_general_protection)
+         DISPATCH(X86_EXC_UD, do_invalid_op)
+         DISPATCH(X86_EXC_NM, do_device_not_available)
+         DISPATCH(X86_EXC_BP, do_int3)
+ 
+         /* Logically "if ( (1 << vec) & MASK ) { do_trap(); }" */
+         mov   $(1 << X86_EXC_DE) | (1 << X86_EXC_OF) | (1 << X86_EXC_BR) |\
+                (1 << X86_EXC_NP) | (1 << X86_EXC_SS) | (1 << X86_EXC_MF) |\
+                (1 << X86_EXC_AC) | (1 << X86_EXC_XM), %edx
+         bt    %eax, %edx
+         jnc   .L_do_trap_done
+         call  do_trap
+         jmp   .L_exn_dispatch_done
+ .L_do_trap_done:
+ 
+         DISPATCH(X86_EXC_CP, do_entry_CP)
+ #undef DISPATCH
+ 
+         tailcall do_unhandled_trap
+ 
+ .L_exn_dispatch_done:
+         mov   %r15, STACK_CPUINFO_FIELD(xen_cr3)(%r14)
+         mov   %r13b, STACK_CPUINFO_FIELD(use_pv_cr3)(%r14)
+ #ifdef CONFIG_PV
+         testb $3,UREGS_cs(%rsp)
+         jz    restore_all_xen
+ #ifdef CONFIG_PV32
+         movq  VCPU_domain(%rbx),%rax
+         cmpb  $0, DOMAIN_is_32bit_pv(%rax)
+         jne   compat_test_all_events
+ #endif
+         jmp   test_all_events
+ #else
+         ASSERT_CONTEXT_IS_XEN
+         jmp   restore_all_xen
+ #endif
+ 
+ /* No special register assumptions. */
+ exception_with_ints_disabled:
+         testb $3,UREGS_cs(%rsp)         # interrupts disabled outside Xen?
+         jnz   FATAL_exception_with_ints_disabled
+-        movq  %rsp,%rdi
+-        call  search_pre_exception_table
+-        testq %rax,%rax                 # no fixup code for faulting EIP?
+-        jz    .Ldispatch_exceptions
++
++#ifndef CONFIG_PV
++        /* No PV?  No IRETs-to-guest to worry about. */
++        jmp .Ldispatch_exceptions
++#else
++        /* Check to see if the exception was on the IRET to guest context. */
++        lea   iret_to_guest(%rip), %rax
++        cmp   %rax, UREGS_rip(%rsp)
++        jne   .Ldispatch_exceptions
++
++        /*
++         * Recovery is at handle_exception.  It may be necessary to make space
++         * on the interrupted stack for ec/ev, after which the current ec/ev
++         * is copied to make it appear as if this exception occurred in guest
++         * context.
++         */
++        lea   handle_exception(%rip), %rax
+         movq  %rax,UREGS_rip(%rsp)      # fixup regular stack
+ 
+ #ifdef CONFIG_XEN_SHSTK
+         mov    $1, %edi
+         rdsspq %rdi
+         cmp    $1, %edi
+         je     .L_exn_shstk_done
+         wrssq  %rax, 1*8(%rdi)          # fixup shadow stack
+ .L_exn_shstk_done:
+ #endif
+         subq  $8,UREGS_rsp(%rsp)        # add ec/ev to previous stack frame
+         testb $15,UREGS_rsp(%rsp)       # return %rsp is now aligned?
+         jz    1f                        # then there is a pad quadword already
+         movq  %rsp,%rsi
+         subq  $8,%rsp
+         movq  %rsp,%rdi
+-        movq  $UREGS_kernel_sizeof/8,%rcx
+-        rep;  movsq                     # make room for ec/ev
++        mov   $UREGS_kernel_sizeof/8, %ecx
++        rep movsq                       # make room for ec/ev
+ 1:      movq  UREGS_error_code(%rsp),%rax # ec/ev
+         movq  %rax,UREGS_kernel_sizeof(%rsp)
+         mov   %r15, STACK_CPUINFO_FIELD(xen_cr3)(%r14)
+         mov   %r13b, STACK_CPUINFO_FIELD(use_pv_cr3)(%r14)
+         jmp   restore_all_xen           # return to fixup code
++#endif /* !CONFIG_PV */
+ 
+ /* No special register assumptions. */
+ FATAL_exception_with_ints_disabled:
+@@ -1089,128 +1136,110 @@ END(entry_NMI)
+ FUNC(handle_ist_exception)
+         ALTERNATIVE "", clac, X86_FEATURE_XEN_SMAP
+         SAVE_ALL
+ 
+         GET_STACK_END(14)
+ 
+         SPEC_CTRL_ENTRY_FROM_INTR_IST /* Req: %rsp=regs, %r14=end, %rdx=0, Clob: abcd */
+         /* WARNING! `ret`, `call *`, `jmp *` not safe before this point. */
+ 
+         mov   STACK_CPUINFO_FIELD(xen_cr3)(%r14), %rcx
+         mov   STACK_CPUINFO_FIELD(use_pv_cr3)(%r14), %bl
+         mov   %rcx, %r15
+         test  %rcx, %rcx
+         jz    .List_cr3_okay
+         movb  $0, STACK_CPUINFO_FIELD(use_pv_cr3)(%r14)
+         mov   %rcx, %cr3
+         /* %r12 is still zero at this point. */
+         mov   %r12, STACK_CPUINFO_FIELD(xen_cr3)(%r14)
+ .List_cr3_okay:
+ 
+ #ifdef CONFIG_PV
+         CR4_PV32_RESTORE /* Clob: ac */
+         testb $3,UREGS_cs(%rsp)
+         jz    1f
+         /*
+          * Interrupted guest context. Clear the restore value for xen_cr3
+          * and copy the context to stack bottom.
+          */
+         xor   %r15d, %r15d
+         xor   %ebx, %ebx
+         GET_CPUINFO_FIELD(guest_cpu_user_regs,di)
+         movq  %rsp,%rsi
+         movl  $UREGS_kernel_sizeof/8,%ecx
+         movq  %rdi,%rsp
+         rep   movsq
+ 
+ #ifdef CONFIG_XEN_SHSTK
+         /* Switch Shadow Stacks */
+ .macro ist_switch_shstk
+         rdsspq %rdi
+         clrssbsy (%rdi)
+         /*
+          * Switching supervisor shadow stacks is specially hard, as supervisor
+          * and restore tokens are incompatible.
+          *
+          * For now, we only need to switch on to an unused primary shadow
+          * stack, so use SETSSBSY for the purpose, exactly like the
+          * SYSCALL/SYSENTER entry.
+          *
+          * Ideally, we'd want to CLRSSBSY after switching stacks, but that
+          * will leave SSP zeroed so it not an option.  Instead, we transiently
+          * have a zero SSP on this instruction boundary, and depend on IST for
+          * NMI/#MC protection.
+          */
+         setssbsy
+ .endm
+         ALTERNATIVE "", ist_switch_shstk, X86_FEATURE_XEN_SHSTK
+ #endif
+ 1:
+ #else
+         ASSERT_CONTEXT_IS_XEN
+ #endif
+         movq  %rsp,%rdi
+         movzbl UREGS_entry_vector(%rsp),%eax
+ 
+ #ifdef CONFIG_PERF_COUNTERS
+         lea   per_cpu__perfcounters(%rip), %rcx
+         add   STACK_CPUINFO_FIELD(per_cpu_offset)(%r14), %rcx
+         incl  ASM_PERFC_exceptions * 4(%rcx, %rax, 4)
+ #endif
+ 
+         /*
+          * Dispatch to appropriate C handlers.
+          *
+          * The logic is implemented as an if/else chain.  DISPATCH() calls
+          * need be in frequency order for best performance.
+          */
+ #define DISPATCH(vec, handler)         \
+         cmp   $vec, %al;               \
+         jne   .L_ ## vec ## _done;     \
+         call  handler;                 \
+         jmp   .L_ist_dispatch_done;    \
+ .L_ ## vec ## _done:
+ 
+         DISPATCH(X86_EXC_NMI, do_nmi)
+-        DISPATCH(X86_EXC_DB,  do_debug)
++        DISPATCH(X86_EXC_DB,  handle_DB_IDT)
+         DISPATCH(X86_EXC_MC,  do_machine_check)
+ #undef DISPATCH
+ 
+         tailcall do_unhandled_trap
+ 
+ .L_ist_dispatch_done:
+         mov   %r15, STACK_CPUINFO_FIELD(xen_cr3)(%r14)
+         mov   %bl, STACK_CPUINFO_FIELD(use_pv_cr3)(%r14)
+ 
+         /* This is an IST exit */
+         mov   $1, %r12d
+ 
+         cmpb  $X86_EXC_NMI, UREGS_entry_vector(%rsp)
+         jne   ret_from_intr
+ 
+         /* We want to get straight to the IRET on the NMI exit path. */
+ #ifdef CONFIG_PV
+         testb $3,UREGS_cs(%rsp)
+         jz    restore_all_xen
+-        /* Send an IPI to ourselves to cover for the lack of event checking. */
+-        mov   STACK_CPUINFO_FIELD(processor_id)(%r14), %eax
+-        shll  $IRQSTAT_shift,%eax
+-        leaq  irq_stat+IRQSTAT_softirq_pending(%rip),%rcx
+-        cmpl  $0,(%rcx,%rax,1)
+-        je    1f
+-        movl  $EVENT_CHECK_VECTOR,%edi
+-        call  send_IPI_self
+-1:
+-        /* For restore_all_guest. */
+-        mov   STACK_CPUINFO_FIELD(current_vcpu)(%r14), %rbx
+-#ifdef CONFIG_PV32
+-        movq  VCPU_domain(%rbx),%rax
+-        cmpb  $0,DOMAIN_is_32bit_pv(%rax)
+-        je    restore_all_guest
+-        jmp   compat_restore_all_guest
+-#else
+-        jmp   restore_all_guest
+-#endif
++        jmp   nmi_exit_to_guest
+ #else
+         ASSERT_CONTEXT_IS_XEN
+         jmp   restore_all_xen
+ #endif
+@@ -1228,63 +1257,79 @@ FUNC(trap_nop, 0)
+         ENDBR64
+         iretq
+ END(trap_nop)
+ 
+-/* Table of automatically generated entry points.  One per vector. */
+-        .pushsection .init.rodata, "a", @progbits
+-DATA(autogen_entrypoints, 8)
+-        /* pop into the .init.rodata section and record an entry point. */
+-        .macro entrypoint ent
+-        .pushsection .init.rodata, "a", @progbits
+-        .quad \ent
+-        .popsection
+-        .endm
++/*
++ * Automatically generated entrypoints, and IDT
++ */
+ 
++        .pushsection .data.page_aligned, "aw", @progbits
++DATA(bsp_idt, PAGE_SIZE)
+         .popsection
+-FUNC_LOCAL(autogen_stubs, 0) /* Automatically generated stubs. */
+ 
+-        vec = 0
+-        .rept X86_NR_VECTORS
++/*
++ * Write an IDT Entry.  The linker provides us new _ADDR1/2 symbols calculated
++ * from \sym.
++ */
++.macro write_idte sym, dpl
++        .pushsection .data.page_aligned, "aw", @progbits
++        .word IDT_\sym\()_ADDR1
++        .word __HYPERVISOR_CS
++        .word 0x8e00 | (\dpl << 13) /* Present, DPL, Interrupt Gate */
++        .word IDT_\sym\()_ADDR2
++        .long __XEN_VIRT_START >> 32
++        .long 0
++        .popsection
++.endm
+ 
+-        /* Common interrupts, heading towards do_IRQ(). */
+-#if defined(CONFIG_PV32)
+-        .if vec >= FIRST_IRQ_VECTOR && vec != HYPERCALL_VECTOR && vec != LEGACY_SYSCALL_VECTOR
+-#elif defined(CONFIG_PV)
+-        .if vec >= FIRST_IRQ_VECTOR && vec != LEGACY_SYSCALL_VECTOR
+-#else
+-        .if vec >= FIRST_IRQ_VECTOR
+-#endif
++/*
++ * Write an automatically generated stub.  Vectors in the exception range keep
++ * the stack properly aligned by judging whether the CPU pushed an error code
++ * or not.
++ *
++ * Alignment is forced to 16 because that's the size of the interrupt stub
++ * with CET active.
++ */
++.macro gen_entry_stub vec, sym
+ 
+-        ALIGN
+-1:
++FUNC(\sym, 16)
+         ENDBR64
+-        pushq $0
+-        movb  $vec, EFRAME_entry_vector(%rsp)
+-        jmp   common_interrupt
+ 
+-        entrypoint 1b
++        .if \vec < 0x20 /* Exception. */
+ 
+-        /* Reserved exceptions, heading towards do_unhandled_trap(). */
+-        .elseif vec == X86_EXC_CSO || vec == X86_EXC_SPV || \
+-                vec == X86_EXC_VE  || (vec > X86_EXC_CP && vec < X86_EXC_NUM)
++            test  $8, %spl       /* 64bit exception frames are 16 byte aligned, but the word */
++            jz    1f             /* size is 8 bytes.  Check whether the processor gave us an */
++            pushq $0             /* error code, and insert an empty one if not.              */
++1:          movb  $\vec, EFRAME_entry_vector(%rsp)
++            jmp   handle_exception
+ 
+-1:
+-        ENDBR64
+-        test  $8,%spl        /* 64bit exception frames are 16 byte aligned, but the word */
+-        jz    2f             /* size is 8 bytes.  Check whether the processor gave us an */
+-        pushq $0             /* error code, and insert an empty one if not.              */
+-2:      movb  $vec, EFRAME_entry_vector(%rsp)
+-        jmp   handle_exception
++        .else /* Interrupt. */
+ 
+-        entrypoint 1b
++            pushq $0
++            movb  $\vec, EFRAME_entry_vector(%rsp)
++            jmp   common_interrupt
+ 
+-        /* Hand crafted entry points above. */
+-        .else
+-        entrypoint 0
+         .endif
++END(\sym)
++.endm
+ 
+-        vec = vec + 1
+-        .endr
+-END(autogen_stubs)
++/*
++ * Generator.  Write an entrypoint if necessary, and record an IDT entry.
++ */
++.macro gen vec, sym, dpl, auto
++
++        .if \auto
++            gen_entry_stub \vec, \sym
++        .endif
+ 
+-        .section .init.rodata, "a", @progbits
+-END(autogen_entrypoints)
++        write_idte \sym, \dpl
++.endm
++#define GEN(v, s, d, a) gen vec=v, sym=s, dpl=d auto=a
++#include <asm/gen-idt.h>
++#undef GEN
++
++        .pushsection .data.page_aligned, "aw", @progbits
++END(bsp_idt)
++        .if . - bsp_idt != PAGE_SIZE
++            .error "Bad bsp_idt size, should be PAGE_SIZE"
++        .endif
++        .popsection

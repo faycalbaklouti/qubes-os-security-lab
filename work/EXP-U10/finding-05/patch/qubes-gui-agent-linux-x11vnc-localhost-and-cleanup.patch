@@ -1,0 +1,48 @@
+diff --git a/appvm-scripts/usrbin/qubes-run-x11vnc b/appvm-scripts/usrbin/qubes-run-x11vnc
+index 07bc40c..2eb39c4 100644
+--- a/appvm-scripts/usrbin/qubes-run-x11vnc
++++ b/appvm-scripts/usrbin/qubes-run-x11vnc
+@@ -104,8 +104,9 @@ guivm_vnc_pre () {
+     MIN_MAX_HSYNC="$(array_min_max "${HSYNC[@]}")"
+     MIN_MAX_VSYNC="$(array_min_max "${VSYNC[@]}")"
+ 
+-    # Backup xorg.conf if user has created custom one
+-    if [ -e /etc/X11/xorg.conf ]; then
++    # Backup xorg.conf if user has created custom one (do not overwrite an
++    # existing backup if lightdm restarted after an unclean stop)
++    if [ -e /etc/X11/xorg.conf ] && [ ! -e /etc/X11/xorg.conf.backup_guivm_vnc ]; then
+         cp /etc/X11/xorg.conf /etc/X11/xorg.conf.backup_guivm_vnc
+     fi
+ 
+@@ -122,20 +123,29 @@ guivm_vnc_pre () {
+     echo 1073741824 > /sys/module/xen_gntalloc/parameters/limit
+ }
+ 
++X11VNC_PIDFILE=/run/qubes-x11vnc.pid
++
+ guivm_vnc() {
+     X11VNC=/usr/bin/x11vnc
+ 
+-    # WIP: Ensure to have the good set of x11vnc options.
+-    OPTIONS_VNC="-display :0 -auth /var/run/lightdm/root/:0 -forever"
++    # Bind strictly to localhost:5900 (matching the GUI domain documentation
++    # and qubes.ConnectTCP forwarding) so attaching a NetVM never exposes an
++    # unauthenticated VNC server on external interfaces.
++    OPTIONS_VNC="-display :0 -auth /var/run/lightdm/root/:0 -localhost -forever"
+ 
+     if [ -e /sys/fs/selinux ] && command -v runcon >/dev/null; then
+         X11VNC="runcon -t xserver_t $X11VNC"
+     fi
+ 
+     $X11VNC $OPTIONS_VNC &
++    echo "$!" > "$X11VNC_PIDFILE"
+ }
+ 
+ guivm_vnc_post() {
++    if [ -r "$X11VNC_PIDFILE" ]; then
++        kill "$(cat "$X11VNC_PIDFILE")" 2>/dev/null || true
++        rm -f "$X11VNC_PIDFILE"
++    fi
+     # Remove temporary xorg.conf
+     rm -f /etc/X11/xorg.conf
+     # Restore original xorg.conf

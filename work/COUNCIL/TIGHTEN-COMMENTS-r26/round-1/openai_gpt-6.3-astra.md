@@ -1,0 +1,13 @@
+BLOCKING:
+- W1, W9, T7: “the checks on dom0 messages” broadens the exclusion. | The PR says “dom0-only messages.” The shared length check still covers messages from dom0. Issue #85 distinguishes messages only dom0 sends from those a service qube sends. ([github.com](https://github.com/mirage/mirage-qubes/pull/84)) | Restore “checks on dom0-only messages.”
+
+NON-BLOCKING:
+- W8, W10, S1, T1: The first-person opening gives the scope change first. The four commits and the distinction between three parsing fixes and one shared check are supported by the PR. ([github.com](https://github.com/mirage/mirage-qubes/pull/84)) | Keep the opening and `Msg_chan.recv`. The individual fixes and the three callers can stay in the description.
+- S7, T2, T3, D5.2: “#85 asks which of them you want.” The issue asks about implementation choices as well as whether to add checks. ([github.com](https://github.com/mirage/mirage-qubes/issues/85)) | Combine the reference with the exclusion list: “I left out the size caps, `start_connection` error handling and checks on dom0-only messages discussed in #85.”
+- T6, D5.1, D5.2: “The description has the results of the retest on bare-metal Qubes OS 4.3.2.” The description already contains the comparison, firewall regression results, limitations, folded traces and proof link. ([github.com](https://github.com/mirage/mirage-qubes/pull/84)) | Drop this sentence. Leave the evidence together under `Tested`, without repeating the results, link or folds in the comment. `prose/PRS.md` sections 5 and 8 support revision replies focused on what changed.
+- D5.1, D6.12: The final disclosure follows the required comment form. `PLAN.md` establishes the revision, testing and writing credits; `RULES.md` makes the reviewer credits provisional. | Keep the disclosure last and confirm the three reviewers against the completed round before editing.
+- D6.13: The supplied norms describe QubesOS repositories, not mirage/mirage-qubes. [palainp’s feedback](https://forum.qubes-os.org/t/ongoing-public-mass-llm-security-analysis-of-qubes-os/44428/101) concerns maintenance burden and review timing, not the wording of revision comments. | Treat the concise reply as an editorial judgment supported by the wider norms, rather than a documented Mirage requirement.
+
+CHOICE: B. The scope change matters to readers of the earlier version. A repeats evidence already available in the PR; C removes the explanation of why the scope changed and violates the in-place editing rule. Keep the distinction between the fixes and the design questions without asking maintainers to decide them twice.
+
+VERDICT: blocks submission

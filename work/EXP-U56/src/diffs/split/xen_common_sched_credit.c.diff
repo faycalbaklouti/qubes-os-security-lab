@@ -1,0 +1,99 @@
+diff --git a/xen/common/sched/credit.c b/xen/common/sched/credit.c
+index 020f44595e..63ef0d1318 100644
+--- a/xen/common/sched/credit.c
++++ b/xen/common/sched/credit.c
+@@ -1,20 +1,20 @@
+ /****************************************************************************
+  * (C) 2005-2006 - Emmanuel Ackaouy - XenSource Inc.
+  ****************************************************************************
+  *
+- *        File: common/csched_credit.c
+  *      Author: Emmanuel Ackaouy
+  *
+  * Description: Credit-based SMP CPU scheduler
+  */
+ 
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/domain.h>
+ #include <xen/delay.h>
+ #include <xen/event.h>
+ #include <xen/time.h>
+ #include <xen/softirq.h>
+ #include <asm/atomic.h>
+@@ -1252,12 +1252,13 @@ __csched_set_tslice(struct csched_private *prv, unsigned int timeslice_ms)
+         prv->ticks_per_tslice = 1;
+     prv->tick_period_us = timeslice_ms * 1000 / prv->ticks_per_tslice;
+     prv->credits_per_tslice = CSCHED_CREDITS_PER_MSEC * timeslice_ms;
+     prv->credit = prv->credits_per_tslice * prv->ncpus;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static int cf_check
+ csched_sys_cntl(const struct scheduler *ops,
+                         struct xen_sysctl_scheduler_op *sc)
+ {
+     int rc = -EINVAL;
+     struct xen_sysctl_credit_schedule *params = &sc->u.sched_credit;
+@@ -1283,23 +1284,24 @@ csched_sys_cntl(const struct scheduler *ops,
+         else if ( prv->ratelimit && !params->ratelimit_us )
+             printk(XENLOG_INFO "Disabling context switch rate limiting\n");
+         prv->ratelimit = MICROSECS(params->ratelimit_us);
+         prv->unit_migr_delay = MICROSECS(params->vcpu_migr_delay_us);
+         spin_unlock_irqrestore(&prv->lock, flags);
+ 
+-        /* FALLTHRU */
++        fallthrough;
+     case XEN_SYSCTL_SCHEDOP_getinfo:
+         params->tslice_ms = prv->tslice / MILLISECS(1);
+         params->ratelimit_us = prv->ratelimit / MICROSECS(1);
+         params->vcpu_migr_delay_us = prv->unit_migr_delay / MICROSECS(1);
+         rc = 0;
+         break;
+     }
+     out:
+     return rc;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static void *cf_check
+ csched_alloc_domdata(const struct scheduler *ops, struct domain *dom)
+ {
+     struct csched_dom *sdom;
+ 
+@@ -1583,12 +1585,16 @@ static void cf_check csched_tick(void *_cpu)
+ {
+     unsigned int cpu = (unsigned long)_cpu;
+     const struct sched_resource *sr = get_sched_res(cpu);
+     struct csched_pcpu *spc = CSCHED_PCPU(cpu);
+     struct csched_private *prv = CSCHED_PRIV(sr->scheduler);
+ 
++    /* Handle race of timer disabling vs. firing when switching scheduler. */
++    if ( !spc )
++        return;
++
+     spc->tick++;
+ 
+     /*
+      * Accounting for running UNIT
+      */
+     if ( !is_idle_unit(current->sched_unit) )
+@@ -2284,13 +2290,15 @@ static const struct scheduler sched_credit_def = {
+     .sleep          = csched_unit_sleep,
+     .wake           = csched_unit_wake,
+     .yield          = csched_unit_yield,
+ 
+     .adjust         = csched_dom_cntl,
+     .adjust_affinity= csched_aff_cntl,
++#ifdef CONFIG_SYSCTL
+     .adjust_global  = csched_sys_cntl,
++#endif
+ 
+     .pick_resource  = csched_res_pick,
+     .do_schedule    = csched_schedule,
+ 
+     .dump_cpu_state = csched_dump_pcpu,
+     .dump_settings  = csched_dump,

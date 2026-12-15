@@ -1,0 +1,1766 @@
+diff --git a/xen/arch/x86/x86_emulate/0f01.c b/xen/arch/x86/x86_emulate/0f01.c
+index 1ba99609d6..87d338f0c7 100644
+--- a/xen/arch/x86/x86_emulate/0f01.c
++++ b/xen/arch/x86/x86_emulate/0f01.c
+@@ -37,13 +37,13 @@ int x86emul_0f01(struct x86_emulate_state *s,
+         case vex_none: /* wrmsrns */
+             vcpu_must_have(wrmsrns);
+             generate_exception_if(!mode_ring0(), X86_EXC_GP, 0);
+             fail_if(!ops->write_msr);
+             rc = ops->write_msr(regs->ecx,
+                                 ((uint64_t)regs->r(dx) << 32) | regs->eax,
+-                                ctxt);
++                                ctxt, true);
+             goto done;
+         }
+         generate_exception(X86_EXC_UD);
+ 
+     case 0xca: /* clac */
+     case 0xcb: /* stac */
+@@ -119,13 +119,13 @@ int x86emul_0f01(struct x86_emulate_state *s,
+ 
+     case 0xe8:
+         switch ( s->vex.pfx )
+         {
+         case vex_none: /* serialize */
+             host_and_vcpu_must_have(serialize);
+-            asm volatile ( ".byte 0x0f, 0x01, 0xe8" );
++            asm volatile ( ".byte 0x0f, 0x01, 0xe8" ); /* Binutils >= 2.34, Clang >= 11 */
+             break;
+         case vex_f2: /* xsusldtrk */
+             vcpu_must_have(tsxldtrk);
+             /*
+              * We're never in a transactional region when coming here
+              * - nothing else to do.
+@@ -184,30 +184,31 @@ int x86emul_0f01(struct x86_emulate_state *s,
+         }
+         break;
+ 
+     case 0xf8: /* swapgs */
+         generate_exception_if(!mode_64bit(), X86_EXC_UD);
+         generate_exception_if(!mode_ring0(), X86_EXC_GP, 0);
+-        fail_if(!ops->read_segment || !ops->read_msr ||
+-                !ops->write_segment || !ops->write_msr);
+-        if ( (rc = ops->read_segment(x86_seg_gs, &sreg,
+-                                     ctxt)) != X86EMUL_OKAY ||
+-             (rc = ops->read_msr(MSR_SHADOW_GS_BASE, &msr_val,
++        fail_if(!ops->read_msr || !ops->write_msr);
++        if ( (rc = ops->read_msr(MSR_GS_BASE, &sreg.base,
+                                  ctxt)) != X86EMUL_OKAY ||
+-             (rc = ops->write_msr(MSR_SHADOW_GS_BASE, sreg.base,
+-                                  ctxt)) != X86EMUL_OKAY )
++             (rc = ops->read_msr(MSR_SHADOW_GS_BASE, &msr_val,
++                                 ctxt)) != X86EMUL_OKAY )
+             goto done;
+-        sreg.base = msr_val;
+-        if ( (rc = ops->write_segment(x86_seg_gs, &sreg,
+-                                      ctxt)) != X86EMUL_OKAY )
++        if ( (rc = ops->write_msr(MSR_SHADOW_GS_BASE, sreg.base,
++                                  ctxt, false)) != X86EMUL_OKAY ||
++             (rc = ops->write_msr(MSR_GS_BASE, msr_val,
++                                  ctxt, false)) != X86EMUL_OKAY )
+         {
+-            /* Best effort unwind (i.e. no real error checking). */
+-            if ( ops->write_msr(MSR_SHADOW_GS_BASE, msr_val,
+-                                ctxt) == X86EMUL_EXCEPTION )
+-                x86_emul_reset_event(ctxt);
+-            goto done;
++            /*
++             * In real hardware, access to the registers cannot fail.  It is
++             * an error in Xen if the writes fail given that both MSRs have
++             * equivalent checks.
++             */
++            ASSERT_UNREACHABLE();
++            x86_emul_reset_event(ctxt);
++            generate_exception(X86_EXC_DF, 0);
+         }
+         break;
+ 
+     case 0xf9: /* rdtscp */
+         fail_if(ops->read_msr == NULL);
+         if ( (rc = ops->read_msr(MSR_TSC_AUX,
+diff --git a/xen/arch/x86/x86_emulate/0fc7.c b/xen/arch/x86/x86_emulate/0fc7.c
+index 2b6b444bab..58c8f79501 100644
+--- a/xen/arch/x86/x86_emulate/0fc7.c
++++ b/xen/arch/x86/x86_emulate/0fc7.c
+@@ -29,40 +29,36 @@ int x86emul_0fc7(struct x86_emulate_state *s,
+         switch ( s->modrm_reg & 7 )
+         {
+         default:
+             return X86EMUL_UNRECOGNIZED;
+ 
+         case 6: /* rdrand */
+-#ifdef HAVE_AS_RDRAND
+             generate_exception_if(s->vex.pfx >= vex_f3, X86_EXC_UD);
+             host_and_vcpu_must_have(rdrand);
+             *dst = s->ea;
+             switch ( s->op_bytes )
+             {
+             case 2:
+                 asm ( "rdrand %w0" ASM_FLAG_OUT(, "; setc %1")
+                       : "=r" (dst->val), ASM_FLAG_OUT("=@ccc", "=qm") (carry) );
+                 break;
+             default:
+-# ifdef __x86_64__
++#ifdef __x86_64__
+                 asm ( "rdrand %k0" ASM_FLAG_OUT(, "; setc %1")
+                       : "=r" (dst->val), ASM_FLAG_OUT("=@ccc", "=qm") (carry) );
+                 break;
+             case 8:
+-# endif
++#endif
+                 asm ( "rdrand %0" ASM_FLAG_OUT(, "; setc %1")
+                       : "=r" (dst->val), ASM_FLAG_OUT("=@ccc", "=qm") (carry) );
+                 break;
+             }
+             regs->eflags &= ~EFLAGS_MASK;
+             if ( carry )
+                 regs->eflags |= X86_EFLAGS_CF;
+             break;
+-#else
+-            return X86EMUL_UNIMPLEMENTED;
+-#endif
+ 
+         case 7: /* rdseed / rdpid */
+             if ( s->vex.pfx == vex_f3 ) /* rdpid */
+             {
+                 uint64_t msr_val;
+ 
+@@ -74,40 +70,37 @@ int x86emul_0fc7(struct x86_emulate_state *s,
+                     goto done;
+                 *dst = s->ea;
+                 dst->val = msr_val;
+                 dst->bytes = 4;
+                 break;
+             }
+-#ifdef HAVE_AS_RDSEED
++
+             generate_exception_if(s->vex.pfx >= vex_f3, X86_EXC_UD);
+             host_and_vcpu_must_have(rdseed);
+             *dst = s->ea;
+             switch ( s->op_bytes )
+             {
+             case 2:
+                 asm ( "rdseed %w0" ASM_FLAG_OUT(, "; setc %1")
+                       : "=r" (dst->val), ASM_FLAG_OUT("=@ccc", "=qm") (carry) );
+                 break;
+             default:
+-# ifdef __x86_64__
++#ifdef __x86_64__
+                 asm ( "rdseed %k0" ASM_FLAG_OUT(, "; setc %1")
+                       : "=r" (dst->val), ASM_FLAG_OUT("=@ccc", "=qm") (carry) );
+                 break;
+             case 8:
+-# endif
++#endif
+                 asm ( "rdseed %0" ASM_FLAG_OUT(, "; setc %1")
+                       : "=r" (dst->val), ASM_FLAG_OUT("=@ccc", "=qm") (carry) );
+                 break;
+             }
+             regs->eflags &= ~EFLAGS_MASK;
+             if ( carry )
+                 regs->eflags |= X86_EFLAGS_CF;
+             break;
+-#else
+-            return X86EMUL_UNIMPLEMENTED;
+-#endif
+         }
+     }
+     else
+     {
+         union {
+             uint32_t u32[2];
+diff --git a/xen/arch/x86/x86_emulate/blk.c b/xen/arch/x86/x86_emulate/blk.c
+index fe0122ddc6..9fddf649ee 100644
+--- a/xen/arch/x86/x86_emulate/blk.c
++++ b/xen/arch/x86/x86_emulate/blk.c
+@@ -8,13 +8,13 @@
+ #include "private.h"
+ 
+ #if !defined(X86EMUL_NO_FPU) || !defined(X86EMUL_NO_MMX) || \
+     !defined(X86EMUL_NO_SIMD)
+ # ifdef __XEN__
+ #  include <asm/xstate.h>
+-#  define FXSAVE_AREA current->arch.fpu_ctxt
++#  define FXSAVE_AREA ((void *)&current->arch.xsave_area->fpu_sse)
+ # else
+ #  define FXSAVE_AREA get_fpu_save_area()
+ # endif
+ #endif
+ 
+ int x86_emul_blk(
+@@ -260,22 +260,13 @@ int x86_emul_blk(
+         ASSERT(bytes == sizeof(*fxsr));
+         ASSERT(s->op_bytes <= bytes);
+ 
+         if ( s->op_bytes < sizeof(*fxsr) )
+         {
+             if ( s->rex_prefix & REX_W )
+-            {
+-                /*
+-                 * The only way to force fxsaveq on a wide range of gas
+-                 * versions. On older versions the rex64 prefix works only if
+-                 * we force an addressing mode that doesn't require extended
+-                 * registers.
+-                 */
+-                asm volatile ( ".byte 0x48; fxsave (%1)"
+-                               : "=m" (*fxsr) : "R" (fxsr) );
+-            }
++                asm volatile ( "fxsaveq %0" : "=m" (*fxsr) );
+             else
+                 asm volatile ( "fxsave %0" : "=m" (*fxsr) );
+         }
+ 
+         /*
+          * Don't chance the reserved or available ranges to contain any
+@@ -286,17 +277,13 @@ int x86_emul_blk(
+                               (unsigned int)offsetof(struct x86_fxsr, rsvd)));
+         memset(fxsr->rsvd, 0, sizeof(*fxsr) - offsetof(struct x86_fxsr, rsvd));
+ 
+         generate_exception_if(fxsr->mxcsr & ~mxcsr_mask, X86_EXC_GP, 0);
+ 
+         if ( s->rex_prefix & REX_W )
+-        {
+-            /* See above for why operand/constraints are this way. */
+-            asm volatile ( ".byte 0x48; fxrstor (%1)"
+-                           :: "m" (*fxsr), "R" (fxsr) );
+-        }
++            asm volatile ( "fxrstorq %0" :: "m" (*fxsr) );
+         else
+             asm volatile ( "fxrstor %0" :: "m" (*fxsr) );
+         break;
+     }
+ 
+     case blk_fxsave:
+@@ -311,17 +298,13 @@ int x86_emul_blk(
+             /* Don't chance consuming uninitialized data. */
+             memset(fxsr, 0, s->op_bytes);
+         else
+             fxsr = ptr;
+ 
+         if ( s->rex_prefix & REX_W )
+-        {
+-            /* See above for why operand/constraints are this way. */
+-            asm volatile ( ".byte 0x48; fxsave (%1)"
+-                           : "=m" (*fxsr) : "R" (fxsr) );
+-        }
++            asm volatile ( "fxsaveq %0" : "=m" (*fxsr) );
+         else
+             asm volatile ( "fxsave %0" : "=m" (*fxsr) );
+ 
+         if ( fxsr != ptr ) /* i.e. s->op_bytes < sizeof(*fxsr) */
+             memcpy(ptr, fxsr, s->op_bytes);
+         break;
+diff --git a/xen/arch/x86/x86_emulate/decode.c b/xen/arch/x86/x86_emulate/decode.c
+index a870cf0b29..2c13356c4d 100644
+--- a/xen/arch/x86/x86_emulate/decode.c
++++ b/xen/arch/x86/x86_emulate/decode.c
+@@ -384,12 +384,13 @@ static const struct ext0f38_table {
+     [0x77] = { .simd_size = simd_packed_fp, .d8s = d8s_vl },
+     [0x78] = { .simd_size = simd_other, .two_op = 1 },
+     [0x79] = { .simd_size = simd_other, .two_op = 1, .d8s = 1 },
+     [0x7a ... 0x7c] = { .simd_size = simd_none, .two_op = 1 },
+     [0x7d ... 0x7e] = { .simd_size = simd_packed_int, .d8s = d8s_vl },
+     [0x7f] = { .simd_size = simd_packed_fp, .d8s = d8s_vl },
++    [0x80 ... 0x81] = { .simd_size = simd_packed_int, .d8s = d8s_vl },
+     [0x82] = { .simd_size = simd_other },
+     [0x83] = { .simd_size = simd_packed_int, .d8s = d8s_vl },
+     [0x88] = { .simd_size = simd_packed_fp, .two_op = 1, .d8s = d8s_dq },
+     [0x89] = { .simd_size = simd_packed_int, .two_op = 1, .d8s = d8s_dq },
+     [0x8a] = { .simd_size = simd_packed_fp, .to_mem = 1, .two_op = 1, .d8s = d8s_dq },
+     [0x8b] = { .simd_size = simd_packed_int, .to_mem = 1, .two_op = 1, .d8s = d8s_dq },
+@@ -424,27 +425,26 @@ static const struct ext0f38_table {
+     [0xbb] = { .simd_size = simd_scalar_vexw, .d8s = d8s_dq },
+     [0xbc] = { .simd_size = simd_packed_fp, .d8s = d8s_vl },
+     [0xbd] = { .simd_size = simd_scalar_vexw, .d8s = d8s_dq },
+     [0xbe] = { .simd_size = simd_packed_fp, .d8s = d8s_vl },
+     [0xbf] = { .simd_size = simd_scalar_vexw, .d8s = d8s_dq },
+     [0xc4] = { .simd_size = simd_packed_int, .two_op = 1, .d8s = d8s_vl },
+-    [0xc6 ... 0xc7] = { .simd_size = simd_other, .vsib = 1, .d8s = d8s_dq },
+     [0xc8] = { .simd_size = simd_packed_fp, .two_op = 1, .d8s = d8s_vl },
+     [0xc9] = { .simd_size = simd_other },
+     [0xca] = { .simd_size = simd_packed_fp, .two_op = 1, .d8s = d8s_vl },
+-    [0xcb] = { .simd_size = simd_scalar_vexw, .d8s = d8s_dq },
+-    [0xcc] = { .simd_size = simd_packed_fp, .two_op = 1, .d8s = d8s_vl },
+-    [0xcd] = { .simd_size = simd_scalar_vexw, .d8s = d8s_dq },
++    [0xcb] = { .simd_size = simd_other, .d8s = d8s_vl },
++    [0xcc ... 0xcd] = { .simd_size = simd_other, .two_op = 1, .d8s = d8s_vl },
+     [0xcf] = { .simd_size = simd_packed_int, .d8s = d8s_vl },
+     [0xd2] = { .simd_size = simd_other },
+     [0xd3] = { .simd_size = simd_other },
+     [0xd6] = { .simd_size = simd_other, .d8s = d8s_vl },
+     [0xd7] = { .simd_size = simd_scalar_vexw, .d8s = d8s_dq },
+     [0xda] = { .simd_size = simd_other },
+     [0xdb] = { .simd_size = simd_packed_int, .two_op = 1 },
+     [0xdc ... 0xdf] = { .simd_size = simd_packed_int, .d8s = d8s_vl },
++    [0xe0 ... 0xef] = { .to_mem = 1 },
+     [0xf0] = { .two_op = 1 },
+     [0xf1] = { .to_mem = 1, .two_op = 1 },
+     [0xf2 ... 0xf3] = {},
+     [0xf5 ... 0xf7] = {},
+     [0xf8] = { .simd_size = simd_other },
+     [0xf9] = { .to_mem = 1, .two_op = 1 /* Mov */ },
+@@ -649,13 +649,13 @@ decode_onebyte(struct x86_emulate_state *s,
+     case 0x62: /* bound */
+     case 0xc4: /* les */
+     case 0xc5: /* lds */
+     case 0xce: /* into */
+     case 0xd4: /* aam */
+     case 0xd5: /* aad */
+-    case 0xd6: /* salc */
++    case 0xd6: /* salc / udb */
+         s->not_64bit = true;
+         break;
+ 
+     case 0x82: /* Grp1 (x86/32 only) */
+         s->not_64bit = true;
+         /* fall through */
+@@ -742,14 +742,18 @@ decode_twobyte(struct x86_emulate_state *s,
+     case 0x00: /* Grp6 */
+         switch ( s->modrm_reg & 6 )
+         {
+         case 0:
+             s->desc |= DstMem | SrcImplicit | Mov;
+             break;
++        case 6:
++            if ( !(s->modrm_reg & 1) && mode_64bit() )
++            {
+         case 2: case 4:
+-            s->desc |= SrcMem16;
++                s->desc |= SrcMem16;
++            }
+             break;
+         }
+         break;
+ 
+     case 0x78:
+         s->desc = ImplicitOps;
+@@ -915,20 +919,12 @@ decode_0f38(struct x86_emulate_state *s,
+ 
+     case X86EMUL_OPC_EVEX_66(0, 0x7a): /* vpbroadcastb */
+     case X86EMUL_OPC_EVEX_66(0, 0x7b): /* vpbroadcastw */
+     case X86EMUL_OPC_EVEX_66(0, 0x7c): /* vpbroadcast{d,q} */
+         break;
+ 
+-    case X86EMUL_OPC_VEX_F2(0, 0xcc): /* vsha512msg1 */
+-    case X86EMUL_OPC_VEX_F2(0, 0xcd): /* vsha512msg2 */
+-        s->desc |= TwoOp;
+-        /* fallthrough */
+-    case X86EMUL_OPC_VEX_F2(0, 0xcb): /* vsha512rnds2 */
+-        s->simd_size = simd_other;
+-        break;
+-
+     case 0xf0: /* movbe / crc32 */
+         s->desc |= s->vex.pfx == vex_f2 ? ByteOp : Mov;
+         if ( s->vex.pfx >= vex_f3 )
+             ctxt->opcode |= MASK_INSR(s->vex.pfx, X86EMUL_OPC_PFX_MASK);
+         break;
+ 
+@@ -936,12 +932,14 @@ decode_0f38(struct x86_emulate_state *s,
+         if ( s->vex.pfx == vex_f2 )
+             s->desc = DstReg | SrcMem;
+         if ( s->vex.pfx >= vex_f3 )
+             ctxt->opcode |= MASK_INSR(s->vex.pfx, X86EMUL_OPC_PFX_MASK);
+         break;
+ 
++    case X86EMUL_OPC_VEX_66(0, 0xe0) ...
++         X86EMUL_OPC_VEX_66(0, 0xef): /* cmp<cc>xadd */
+     case X86EMUL_OPC_VEX(0, 0xf2):    /* andn */
+     case X86EMUL_OPC_VEX(0, 0xf3):    /* Grp 17 */
+     case X86EMUL_OPC_VEX(0, 0xf5):    /* bzhi */
+     case X86EMUL_OPC_VEX_F3(0, 0xf5): /* pext */
+     case X86EMUL_OPC_VEX_F2(0, 0xf5): /* pdep */
+     case X86EMUL_OPC_VEX_F2(0, 0xf6): /* mulx */
+@@ -1119,13 +1117,15 @@ int x86emul_decode(struct x86_emulate_state *s,
+ 
+         if ( !s->ext && ((b & ~1) == 0xc4 || (b == 0x8f && (s->modrm & 0x18)) ||
+                          b == 0x62) )
+             switch ( def_ad_bytes )
+             {
+             default:
+-                BUG(); /* Shouldn't be possible. */
++                ASSERT_UNREACHABLE(); /* Shouldn't be possible. */
++                return X86EMUL_UNHANDLEABLE;
++
+             case 2:
+                 if ( ctxt->regs->eflags & X86_EFLAGS_VM )
+                     break;
+                 /* fall through */
+             case 4:
+                 if ( s->modrm_mod != 3 || in_realmode(ctxt, ops) )
+@@ -1358,13 +1358,14 @@ int x86emul_decode(struct x86_emulate_state *s,
+                 if ( s->evex.pfx == vex_66 )
+                 {
+                     if ( !s->evex.w && !s->evex.brs )
+                         --disp8scale;
+                     break;
+                 }
+-                /* vcvt{,t}s{s,d}2usi need special casing: fall through */
++                /* vcvt{,t}s{s,d}2usi need special casing. */
++                fallthrough;
+             case 0x2c: /* vcvtts{s,d}2si need special casing */
+             case 0x2d: /* vcvts{s,d}2si need special casing */
+                 if ( evex_encoded() )
+                     disp8scale = 2 + (s->evex.pfx & VEX_PREFIX_DOUBLE_MASK);
+                 break;
+ 
+@@ -1416,26 +1417,12 @@ int x86emul_decode(struct x86_emulate_state *s,
+                 else
+                 {
+                     disp8scale = decode_disp8scale(ext0f38_table[b ^ 0x30].d8s,
+                                                    s);
+                     s->simd_size = simd_other;
+                 }
+-
+-                switch ( b )
+-                {
+-                /* vp4dpwssd{,s} need special casing */
+-                case 0x52: case 0x53:
+-                /* v4f{,n}madd{p,s}s need special casing */
+-                case 0x9a: case 0x9b: case 0xaa: case 0xab:
+-                    if ( s->evex.pfx == vex_f2 )
+-                    {
+-                        disp8scale = 4;
+-                        s->simd_size = simd_128;
+-                    }
+-                    break;
+-                }
+             }
+             break;
+ 
+         case ext_0f3a:
+             /*
+              * Cannot update d here yet, as the immediate operand still
+@@ -1546,13 +1533,14 @@ int x86emul_decode(struct x86_emulate_state *s,
+                 if ( s->evex.pfx <= vex_66 )
+                 {
+                     if ( !s->evex.brs )
+                         disp8scale -= 1 + (s->evex.pfx == vex_66);
+                     break;
+                 }
+-                /* vcvt{,t}sh2usi needs special casing: fall through */
++                /* vcvt{,t}sh2usi needs special casing. */
++                fallthrough;
+             case 0x2c: case 0x2d: /* vcvt{,t}sh2si need special casing */
+                 disp8scale = 1;
+                 break;
+ 
+             case 0x5a: /* vcvtph2pd needs special casing */
+                 if ( !s->evex.pfx && !s->evex.brs )
+diff --git a/xen/arch/x86/x86_emulate/fpu.c b/xen/arch/x86/x86_emulate/fpu.c
+index 03612d00a2..9cc37a1d8e 100644
+--- a/xen/arch/x86/x86_emulate/fpu.c
++++ b/xen/arch/x86/x86_emulate/fpu.c
+@@ -221,12 +221,13 @@ int x86emul_fpu(struct x86_emulate_state *s,
+             /*
+              * Control instructions can't raise FPU exceptions, so we need
+              * to consider suppressing writes only for non-control ones.
+              */
+             if ( dst->type == OP_MEM && !s->fpu_ctrl && !fpu_check_write() )
+                 dst->type = OP_NONE;
++            break;
+         }
+         break;
+ 
+     case 0xda: /* FPU 0xda */
+         host_and_vcpu_must_have(fpu);
+         get_fpu(X86EMUL_FPU_fpu);
+@@ -299,12 +300,13 @@ int x86emul_fpu(struct x86_emulate_state *s,
+                                       10, ctxt)) != X86EMUL_OKAY )
+                     goto done;
+                 break;
+             default:
+                 generate_exception(X86_EXC_UD);
+             }
++            break;
+         }
+         break;
+ 
+     case 0xdc: /* FPU 0xdc */
+         host_and_vcpu_must_have(fpu);
+         get_fpu(X86EMUL_FPU_fpu);
+@@ -389,12 +391,13 @@ int x86emul_fpu(struct x86_emulate_state *s,
+             /*
+              * Control instructions can't raise FPU exceptions, so we need
+              * to consider suppressing writes only for non-control ones.
+              */
+             if ( dst->type == OP_MEM && !s->fpu_ctrl && !fpu_check_write() )
+                 dst->type = OP_NONE;
++            break;
+         }
+         break;
+ 
+     case 0xde: /* FPU 0xde */
+         host_and_vcpu_must_have(fpu);
+         get_fpu(X86EMUL_FPU_fpu);
+@@ -460,12 +463,14 @@ int x86emul_fpu(struct x86_emulate_state *s,
+                 goto fpu_memsrc64;
+             case 6: /* fbstp packed bcd */
+                 goto fpu_memdst80;
+             case 7: /* fistp m64i */
+                 goto fpu_memdst64;
+             }
++            ASSERT_UNREACHABLE();
++            return X86EMUL_UNHANDLEABLE;
+         }
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
+         return X86EMUL_UNHANDLEABLE;
+diff --git a/xen/arch/x86/x86_emulate/private.h b/xen/arch/x86/x86_emulate/private.h
+index 2582f017bb..6c96f72327 100644
+--- a/xen/arch/x86/x86_emulate/private.h
++++ b/xen/arch/x86/x86_emulate/private.h
+@@ -3,21 +3,30 @@
+  * private.h - interface between x86_emulate.c and its helpers
+  *
+  * Copyright (c) 2005-2007 Keir Fraser
+  * Copyright (c) 2005-2007 XenSource Inc.
+  */
+ 
++#ifndef X86_EMULATE_PRIVATE_H
++#define X86_EMULATE_PRIVATE_H
++
+ #ifdef __XEN__
+ 
+ # include <xen/bug.h>
+ # include <xen/kernel.h>
++
++# include <asm/cpu-user-regs.h>
+ # include <asm/endbr.h>
+ # include <asm/msr-index.h>
++# include <asm/stubs.h>
+ # include <asm/x86-vendors.h>
+ # include <asm/x86_emulate.h>
+ 
++# undef BUG /* Make sure it's not used anywhere here. */
++void BUG(void);
++
+ # ifndef CONFIG_HVM
+ #  define X86EMUL_NO_FPU
+ #  define X86EMUL_NO_MMX
+ #  define X86EMUL_NO_SIMD
+ # endif
+ 
+@@ -104,17 +113,25 @@ struct operand {
+     struct {
+         enum x86_segment seg;
+         unsigned long    off;
+     } mem;
+ };
+ 
++#if defined(__x86_64__)
+ #define REX_PREFIX 0x40
+ #define REX_B 0x01
+ #define REX_X 0x02
+ #define REX_R 0x04
+ #define REX_W 0x08
++#elif defined(__i386__)
++#define REX_PREFIX 0
++#define REX_B 0
++#define REX_X 0
++#define REX_R 0
++#define REX_W 0
++#endif
+ 
+ enum simd_opsize {
+     simd_none,
+ 
+     /*
+      * Ordinary packed integers:
+@@ -255,12 +272,13 @@ struct x86_emulate_state {
+         rmw_adc,
+         rmw_add,
+         rmw_and,
+         rmw_btc,
+         rmw_btr,
+         rmw_bts,
++        rmw_cmpccxadd,
+         rmw_dec,
+         rmw_inc,
+         rmw_neg,
+         rmw_not,
+         rmw_or,
+         rmw_rcl,
+@@ -545,12 +563,13 @@ amd_like(const struct x86_emulate_ctxt *ctxt)
+ #define vcpu_has_xop()         (ctxt->cpuid->extd.xop)
+ #define vcpu_has_fma4()        (ctxt->cpuid->extd.fma4)
+ #define vcpu_has_tbm()         (ctxt->cpuid->extd.tbm)
+ #define vcpu_has_clzero()      (ctxt->cpuid->extd.clzero)
+ #define vcpu_has_wbnoinvd()    (ctxt->cpuid->extd.wbnoinvd)
+ #define vcpu_has_nscb()        (ctxt->cpuid->extd.nscb)
++#define vcpu_has_avx512_bmm()  (ctxt->cpuid->extd.avx512_bmm)
+ 
+ #define vcpu_has_bmi1()        (ctxt->cpuid->feat.bmi1)
+ #define vcpu_has_hle()         (ctxt->cpuid->feat.hle)
+ #define vcpu_has_avx2()        (ctxt->cpuid->feat.avx2)
+ #define vcpu_has_bmi2()        (ctxt->cpuid->feat.bmi2)
+ #define vcpu_has_invpcid()     (ctxt->cpuid->feat.invpcid)
+@@ -561,14 +580,12 @@ amd_like(const struct x86_emulate_ctxt *ctxt)
+ #define vcpu_has_rdseed()      (ctxt->cpuid->feat.rdseed)
+ #define vcpu_has_adx()         (ctxt->cpuid->feat.adx)
+ #define vcpu_has_smap()        (ctxt->cpuid->feat.smap)
+ #define vcpu_has_avx512_ifma() (ctxt->cpuid->feat.avx512_ifma)
+ #define vcpu_has_clflushopt()  (ctxt->cpuid->feat.clflushopt)
+ #define vcpu_has_clwb()        (ctxt->cpuid->feat.clwb)
+-#define vcpu_has_avx512pf()    (ctxt->cpuid->feat.avx512pf)
+-#define vcpu_has_avx512er()    (ctxt->cpuid->feat.avx512er)
+ #define vcpu_has_avx512cd()    (ctxt->cpuid->feat.avx512cd)
+ #define vcpu_has_sha()         (ctxt->cpuid->feat.sha)
+ #define vcpu_has_avx512bw()    (ctxt->cpuid->feat.avx512bw)
+ #define vcpu_has_avx512vl()    (ctxt->cpuid->feat.avx512vl)
+ #define vcpu_has_avx512_vbmi() (ctxt->cpuid->feat.avx512_vbmi)
+ #define vcpu_has_avx512_vbmi2() (ctxt->cpuid->feat.avx512_vbmi2)
+@@ -579,23 +596,23 @@ amd_like(const struct x86_emulate_ctxt *ctxt)
+ #define vcpu_has_avx512_bitalg() (ctxt->cpuid->feat.avx512_bitalg)
+ #define vcpu_has_avx512_vpopcntdq() (ctxt->cpuid->feat.avx512_vpopcntdq)
+ #define vcpu_has_rdpid()       (ctxt->cpuid->feat.rdpid)
+ #define vcpu_has_movdiri()     (ctxt->cpuid->feat.movdiri)
+ #define vcpu_has_movdir64b()   (ctxt->cpuid->feat.movdir64b)
+ #define vcpu_has_enqcmd()      (ctxt->cpuid->feat.enqcmd)
+-#define vcpu_has_avx512_4vnniw() (ctxt->cpuid->feat.avx512_4vnniw)
+-#define vcpu_has_avx512_4fmaps() (ctxt->cpuid->feat.avx512_4fmaps)
+ #define vcpu_has_avx512_vp2intersect() (ctxt->cpuid->feat.avx512_vp2intersect)
+ #define vcpu_has_serialize()   (ctxt->cpuid->feat.serialize)
+ #define vcpu_has_tsxldtrk()    (ctxt->cpuid->feat.tsxldtrk)
+ #define vcpu_has_avx512_fp16() (ctxt->cpuid->feat.avx512_fp16)
+ #define vcpu_has_sha512()      (ctxt->cpuid->feat.sha512)
+ #define vcpu_has_sm3()         (ctxt->cpuid->feat.sm3)
+ #define vcpu_has_sm4()         (ctxt->cpuid->feat.sm4)
+ #define vcpu_has_avx_vnni()    (ctxt->cpuid->feat.avx_vnni)
+ #define vcpu_has_avx512_bf16() (ctxt->cpuid->feat.avx512_bf16)
++#define vcpu_has_cmpccxadd()   (ctxt->cpuid->feat.cmpccxadd)
++#define vcpu_has_lkgs()        (ctxt->cpuid->feat.lkgs)
+ #define vcpu_has_wrmsrns()     (ctxt->cpuid->feat.wrmsrns)
+ #define vcpu_has_avx_ifma()    (ctxt->cpuid->feat.avx_ifma)
+ #define vcpu_has_avx_vnni_int8() (ctxt->cpuid->feat.avx_vnni_int8)
+ #define vcpu_has_avx_ne_convert() (ctxt->cpuid->feat.avx_ne_convert)
+ #define vcpu_has_avx_vnni_int16() (ctxt->cpuid->feat.avx_vnni_int16)
+ 
+@@ -629,17 +646,15 @@ amd_like(const struct x86_emulate_ctxt *ctxt)
+  * any modified flags.
+  */
+ 
+ #if defined(__x86_64__)
+ #define _LO32 "k"          /* force 32-bit operand */
+ #define _STK  "%%rsp"      /* stack pointer */
+-#define _BYTES_PER_LONG "8"
+ #elif defined(__i386__)
+ #define _LO32 ""           /* force 32-bit operand */
+ #define _STK  "%%esp"      /* stack pointer */
+-#define _BYTES_PER_LONG "4"
+ #endif
+ 
+ /* Before executing instruction: restore necessary bits in EFLAGS. */
+ #define _PRE_EFLAGS(_sav, _msk, _tmp)                           \
+ /* EFLAGS = (_sav & _msk) | (EFLAGS & ~_msk); _sav &= ~_msk; */ \
+ "movl %"_LO32 _sav",%"_LO32 _tmp"; "                            \
+@@ -647,13 +662,13 @@ amd_like(const struct x86_emulate_ctxt *ctxt)
+ "push %"_tmp"; "                                                \
+ "movl %"_msk",%"_LO32 _tmp"; "                                  \
+ "andl %"_LO32 _tmp",("_STK"); "                                 \
+ "pushf; "                                                       \
+ "notl %"_LO32 _tmp"; "                                          \
+ "andl %"_LO32 _tmp",("_STK"); "                                 \
+-"andl %"_LO32 _tmp",2*"_BYTES_PER_LONG"("_STK"); "              \
++"andl %"_LO32 _tmp", 2 * " STR(__SIZEOF_LONG__) "("_STK"); "    \
+ "pop  %"_tmp"; "                                                \
+ "orl  %"_LO32 _tmp",("_STK"); "                                 \
+ "popf; "                                                        \
+ "pop  %"_tmp"; "                                                \
+ "movl %"_LO32 _tmp",%"_LO32 _sav"; "
+ 
+@@ -668,25 +683,25 @@ amd_like(const struct x86_emulate_ctxt *ctxt)
+ #ifdef __XEN__
+ 
+ # include <xen/domain_page.h>
+ # include <asm/uaccess.h>
+ 
+ # define get_stub(stb) ({                                    \
+-    void *ptr;                                               \
++    void *_ptr;                                              \
+     BUILD_BUG_ON(STUB_BUF_SIZE / 2 < MAX_INST_LEN + 1);      \
+     ASSERT(!(stb).ptr);                                      \
+     (stb).addr = this_cpu(stubs.addr) + STUB_BUF_SIZE / 2;   \
+     (stb).ptr = map_domain_page(_mfn(this_cpu(stubs.mfn))) + \
+         ((stb).addr & ~PAGE_MASK);                           \
+-    ptr = memset((stb).ptr, 0xcc, STUB_BUF_SIZE / 2);        \
++    _ptr = memset((stb).ptr, 0xcc, STUB_BUF_SIZE / 2);       \
+     if ( cpu_has_xen_ibt )                                   \
+     {                                                        \
+-        place_endbr64(ptr);                                  \
+-        ptr += 4;                                            \
++        place_endbr64(_ptr);                                 \
++        _ptr += 4;                                           \
+     }                                                        \
+-    ptr;                                                     \
++    _ptr;                                                    \
+ })
+ 
+ # define put_stub(stb) ({             \
+     if ( (stb).ptr )                  \
+     {                                 \
+         unmap_domain_page((stb).ptr); \
+@@ -836,6 +851,8 @@ static inline int read_ulong(enum x86_segment seg,
+                              struct x86_emulate_ctxt *ctxt,
+                              const struct x86_emulate_ops *ops)
+ {
+     *val = 0;
+     return ops->read(seg, offset, val, bytes, ctxt);
+ }
++
++#endif /* X86_EMULATE_PRIVATE_H */
+diff --git a/xen/arch/x86/x86_emulate/x86_emulate.c b/xen/arch/x86/x86_emulate/x86_emulate.c
+index 09507c3645..364e6c092d 100644
+--- a/xen/arch/x86/x86_emulate/x86_emulate.c
++++ b/xen/arch/x86/x86_emulate/x86_emulate.c
+@@ -330,18 +330,20 @@ do {                                                                    \
+     } else                                                              \
+         generate_exception_if(ctxt->lma && (cs)->l                      \
+                               ? !is_canonical_address(ip)               \
+                               : (ip) > (cs)->limit, X86_EXC_GP, 0);     \
+ })
+ 
+-#define commit_far_branch(cs, newip) ({                                 \
+-    validate_far_branch(cs, newip);                                     \
+-    _regs.r(ip) = (newip);                                              \
+-    singlestep = _regs.eflags & X86_EFLAGS_TF;                          \
+-    ops->write_segment(x86_seg_cs, cs, ctxt);                           \
+-})
++#define commit_far_branch(cs, newip) (                                  \
++        ({                                                              \
++            validate_far_branch(cs, newip);                             \
++            _regs.r(ip) = (newip);                                      \
++            singlestep = _regs.eflags & X86_EFLAGS_TF;                  \
++        }),                                                             \
++        ops->write_segment(x86_seg_cs, cs, ctxt)                        \
++    )
+ 
+ int x86emul_get_fpu(
+     enum x86_emulate_fpu_type type,
+     struct x86_emulate_ctxt *ctxt,
+     const struct x86_emulate_ops *ops)
+ {
+@@ -524,14 +526,14 @@ static inline void put_loop_count(
+          * zero extend relevant registers first when using 32-bit       \
+          * addressing in 64-bit mode.                                   \
+          */                                                             \
+         if ( !amd_like(ctxt) && mode_64bit() && ad_bytes == 4 )         \
+         {                                                               \
+             _regs.r(cx) = 0;                                            \
+-            if ( extend_si ) _regs.r(si) = _regs.esi;                   \
+-            if ( extend_di ) _regs.r(di) = _regs.edi;                   \
++            if ( extend_si ) _regs.r(si) = (uint32_t)_regs.r(si);       \
++            if ( extend_di ) _regs.r(di) = (uint32_t)_regs.r(di);       \
+         }                                                               \
+         goto complete_insn;                                             \
+     }                                                                   \
+     if ( max_reps > 1 && (_regs.eflags & X86_EFLAGS_TF) &&              \
+          !is_branch_step(ctxt, ops) )                                   \
+         max_reps = 1;                                                   \
+@@ -628,15 +630,15 @@ static bool div_dbl(unsigned long u[2], unsigned long v)
+  * IN:  Dividend=u[1]:u[0], Divisor=v
+  * OUT: Return 1: #DE
+  *      Return 0: Quotient=u[0], Remainder=u[1]
+  * NB. We don't use idiv directly as it's moderately hard to work out
+  *     ahead of time whether it will #DE, which we cannot allow to happen.
+  */
+-static bool idiv_dbl(unsigned long u[2], long v)
++static bool idiv_dbl(unsigned long u[2], unsigned long v)
+ {
+-    bool negu = (long)u[1] < 0, negv = v < 0;
++    bool negu = (long)u[1] < 0, negv = (long)v < 0;
+ 
+     /* u = abs(u) */
+     if ( negu )
+     {
+         u[1] = ~u[1];
+         if ( (u[0] = -u[0]) == 0 )
+@@ -860,13 +862,14 @@ protmode_load_seg(
+                 break;
+             /* fall through */
+         case x86_seg_cs:
+         case x86_seg_tr:
+             goto raise_exn;
+         }
+-        if ( !_amd_like(cp) || vcpu_has_nscb() || !ops->read_segment ||
++        if ( seg == x86_seg_none || !_amd_like(cp) || vcpu_has_nscb() ||
++             !ops->read_segment ||
+              ops->read_segment(seg, sreg, ctxt) != X86EMUL_OKAY )
+             memset(sreg, 0, sizeof(*sreg));
+         else
+             sreg->attr = 0;
+         sreg->sel = sel;
+ 
+@@ -1253,12 +1256,13 @@ int
+ x86_emulate(
+     struct x86_emulate_ctxt *ctxt,
+     const struct x86_emulate_ops *ops)
+ {
+     /* Shadow copy of register state. Committed on successful emulation. */
+     struct cpu_user_regs _regs = *ctxt->regs;
++    const struct cpu_policy *__maybe_unused cp = ctxt->cpu_policy;
+     struct x86_emulate_state state;
+     int rc;
+     uint8_t b, d, *opc = NULL;
+     unsigned int first_byte = 0, elem_bytes, insn_bytes = 0;
+     uint64_t op_mask = ~0ULL;
+     bool singlestep = (_regs.eflags & X86_EFLAGS_TF) &&
+@@ -1479,12 +1483,13 @@ x86_emulate(
+ 
+         /* Bit index always truncated to within range. */
+         src.val &= (op_bytes << 3) - 1;
+ 
+         d = (d & ~DstMask) | DstMem;
+         /* Becomes a normal DstMem operation from here on. */
++        fallthrough;
+     case DstMem:
+         generate_exception_if(ea.type == OP_MEM && evex.z, X86_EXC_UD);
+         if ( state->simd_size != simd_none )
+         {
+             generate_exception_if(lock_prefix, X86_EXC_UD);
+             break;
+@@ -1961,12 +1966,13 @@ x86_emulate(
+                 _regs.r(ax) = 0;
+             }
+             dst.type = OP_NONE;
+             break;
+         }
+         generate_exception_if((modrm_reg & 7) != 0, X86_EXC_UD);
++        fallthrough;
+     case 0x88 ... 0x8b: /* mov */
+     case 0xa0 ... 0xa1: /* mov mem.offs,{%al,%ax,%eax,%rax} */
+     case 0xa2 ... 0xa3: /* mov {%al,%ax,%eax,%rax},mem.offs */
+         dst.val = src.val;
+         break;
+ 
+@@ -2022,13 +2028,13 @@ x86_emulate(
+         goto xchg;
+ 
+     case 0x98: /* cbw/cwde/cdqe */
+         switch ( op_bytes )
+         {
+         case 2: _regs.ax = (int8_t)_regs.ax; break; /* cbw */
+-        case 4: _regs.r(ax) = (uint32_t)(int16_t)_regs.ax; break; /* cwde */
++        case 4: _regs.r(ax) = (uint32_t)(int16_t)_regs.r(ax); break; /* cwde */
+         case 8: _regs.r(ax) = (int32_t)_regs.r(ax); break; /* cdqe */
+         }
+         break;
+ 
+     case 0x99: /* cwd/cdq/cqo */
+         switch ( op_bytes )
+@@ -2391,25 +2397,25 @@ x86_emulate(
+     case 0xf1: /* int1 (icebp) */
+         ASSERT(!ctxt->event_pending);
+         switch ( ctxt->opcode )
+         {
+         case 0xcc: /* int3 */
+             ctxt->event.vector = X86_EXC_BP;
+-            ctxt->event.type = X86_EVENTTYPE_SW_EXCEPTION;
++            ctxt->event.type = X86_ET_SW_EXC;
+             break;
+         case 0xcd: /* int imm8 */
+             ctxt->event.vector = imm1;
+-            ctxt->event.type = X86_EVENTTYPE_SW_INTERRUPT;
++            ctxt->event.type = X86_ET_SW_INT;
+             break;
+         case 0xce: /* into */
+             ctxt->event.vector = X86_EXC_OF;
+-            ctxt->event.type = X86_EVENTTYPE_SW_EXCEPTION;
++            ctxt->event.type = X86_ET_SW_EXC;
+             break;
+         case 0xf1: /* icebp */
+             ctxt->event.vector = X86_EXC_DB;
+-            ctxt->event.type = X86_EVENTTYPE_PRI_SW_EXCEPTION;
++            ctxt->event.type = X86_ET_PRIV_SW_EXC;
+             break;
+         }
+         ctxt->event.error_code = X86_EVENT_NO_EC;
+         ctxt->event.insn_len = _regs.r(ip) - ctxt->regs->r(ip);
+         ctxt->event_pending = true;
+         rc = X86EMUL_EXCEPTION;
+@@ -2873,13 +2879,13 @@ x86_emulate(
+         case 4: /* verr / verw */
+             _regs.eflags &= ~X86_EFLAGS_ZF;
+             switch ( rc = protmode_load_seg(x86_seg_none, src.val, false,
+                                             &sreg, ctxt, ops) )
+             {
+             case X86EMUL_OKAY:
+-                if ( sreg.s &&
++                if ( sreg.s /* Excludes NUL selectors too. */ &&
+                      ((modrm_reg & 1) ? ((sreg.type & 0xa) == 0x2)
+                                       : ((sreg.type & 0xa) != 0x8)) )
+                     _regs.eflags |= X86_EFLAGS_ZF;
+                 break;
+             case X86EMUL_EXCEPTION:
+                 if ( ctxt->event_pending )
+@@ -2890,14 +2896,43 @@ x86_emulate(
+                 }
+                 /* Instead of the exception, ZF remains cleared. */
+                 rc = X86EMUL_OKAY;
+                 break;
+             }
+             break;
+-        default:
+-            generate_exception_if(true, X86_EXC_UD);
++
++        case 6: /* lkgs */
++            generate_exception_if((modrm_reg & 1) || vex.pfx != vex_f2,
++                                  X86_EXC_UD);
++            generate_exception_if(!mode_64bit() || !mode_ring0(), X86_EXC_UD);
++            vcpu_must_have(lkgs);
++            fail_if(!ops->read_msr || !ops->write_segment || !ops->write_msr);
++            if ( (rc = ops->read_msr(MSR_SHADOW_GS_BASE, &msr_val,
++                                     ctxt)) != X86EMUL_OKAY ||
++                 (rc = ops->read_msr(MSR_GS_BASE, &sreg.base,
++                                     ctxt)) != X86EMUL_OKAY )
++                goto done;
++            dst.orig_val = sreg.base; /* Preserve current GS Base. */
++            if ( (rc = protmode_load_seg(x86_seg_gs, src.val, false, &sreg,
++                                         ctxt, ops)) != X86EMUL_OKAY )
++                goto done;
++            /* Write new base into SHADOW_GS, zero extended from GDT/LDT. */
++            if ( (rc = ops->write_msr(MSR_SHADOW_GS_BASE, sreg.base,
++                                      ctxt, false)) != X86EMUL_OKAY ||
++                 (sreg.base = dst.orig_val, /* Reinstate original GS Base. */
++                  (rc = ops->write_segment(x86_seg_gs, &sreg,
++                                           ctxt)) != X86EMUL_OKAY) )
++            {
++                /*
++                 * In real hardware, access to the registers cannot fail.  It
++                 * is an error in Xen if the writes fail.
++                 */
++                ASSERT_UNREACHABLE();
++                x86_emul_reset_event(ctxt);
++                generate_exception(X86_EXC_DF, 0);
++            }
+             break;
+         }
+         break;
+ 
+     case X86EMUL_OPC(0x0f, 0x01): /* Grp7 */
+         rc = x86emul_0f01(state, &_regs, &dst, ctxt, ops);
+@@ -3095,13 +3130,13 @@ x86_emulate(
+ #ifdef __x86_64__
+         /*
+          * Doing this for just Intel (rather than e.g. !amd_like()) as this is
+          * in fact risking to make guest OSes vulnerable to the equivalent of
+          * XSA-7 (CVE-2012-0217).
+          */
+-        generate_exception_if(ctxt->cpuid->x86_vendor == X86_VENDOR_INTEL &&
++        generate_exception_if(cp->x86_vendor == X86_VENDOR_INTEL &&
+                               op_bytes == 8 && !is_canonical_address(_regs.rcx),
+                               X86_EXC_GP, 0);
+ #endif
+ 
+         if ( (rc = ops->read_msr(MSR_STAR, &msr_val, ctxt)) != X86EMUL_OKAY )
+             goto done;
+@@ -3805,13 +3840,13 @@ x86_emulate(
+ 
+     case X86EMUL_OPC(0x0f, 0x30): /* wrmsr */
+         generate_exception_if(!mode_ring0(), X86_EXC_GP, 0);
+         fail_if(ops->write_msr == NULL);
+         if ( (rc = ops->write_msr(_regs.ecx,
+                                   ((uint64_t)_regs.r(dx) << 32) | _regs.eax,
+-                                  ctxt)) != 0 )
++                                  ctxt, true)) != 0 )
+             goto done;
+         break;
+ 
+     case X86EMUL_OPC(0x0f, 0x31): rdtsc: /* rdtsc */
+         if ( !mode_ring0() )
+         {
+@@ -4739,33 +4774,31 @@ x86_emulate(
+                 /*
+                  * Can't use the actual instructions here, as we must not
+                  * touch YMM8...YMM15.
+                  */
+                 if ( vex.l )
+                 {
+-                    /* vpxor %xmmN, %xmmN, %xmmN */
+-                    asm volatile ( ".byte 0xc5,0xf9,0xef,0xc0" );
+-                    asm volatile ( ".byte 0xc5,0xf1,0xef,0xc9" );
+-                    asm volatile ( ".byte 0xc5,0xe9,0xef,0xd2" );
+-                    asm volatile ( ".byte 0xc5,0xe1,0xef,0xdb" );
+-                    asm volatile ( ".byte 0xc5,0xd9,0xef,0xe4" );
+-                    asm volatile ( ".byte 0xc5,0xd1,0xef,0xed" );
+-                    asm volatile ( ".byte 0xc5,0xc9,0xef,0xf6" );
+-                    asm volatile ( ".byte 0xc5,0xc1,0xef,0xff" );
++                    asm volatile ( "vpxor %xmm0, %xmm0, %xmm0" );
++                    asm volatile ( "vpxor %xmm1, %xmm1, %xmm1" );
++                    asm volatile ( "vpxor %xmm2, %xmm2, %xmm2" );
++                    asm volatile ( "vpxor %xmm3, %xmm3, %xmm3" );
++                    asm volatile ( "vpxor %xmm4, %xmm4, %xmm4" );
++                    asm volatile ( "vpxor %xmm5, %xmm5, %xmm5" );
++                    asm volatile ( "vpxor %xmm6, %xmm6, %xmm6" );
++                    asm volatile ( "vpxor %xmm7, %xmm7, %xmm7" );
+                 }
+                 else
+                 {
+-                    /* vpor %xmmN, %xmmN, %xmmN */
+-                    asm volatile ( ".byte 0xc5,0xf9,0xeb,0xc0" );
+-                    asm volatile ( ".byte 0xc5,0xf1,0xeb,0xc9" );
+-                    asm volatile ( ".byte 0xc5,0xe9,0xeb,0xd2" );
+-                    asm volatile ( ".byte 0xc5,0xe1,0xeb,0xdb" );
+-                    asm volatile ( ".byte 0xc5,0xd9,0xeb,0xe4" );
+-                    asm volatile ( ".byte 0xc5,0xd1,0xeb,0xed" );
+-                    asm volatile ( ".byte 0xc5,0xc9,0xeb,0xf6" );
+-                    asm volatile ( ".byte 0xc5,0xc1,0xeb,0xff" );
++                    asm volatile ( "vpor %xmm0, %xmm0, %xmm0" );
++                    asm volatile ( "vpor %xmm1, %xmm1, %xmm1" );
++                    asm volatile ( "vpor %xmm2, %xmm2, %xmm2" );
++                    asm volatile ( "vpor %xmm3, %xmm3, %xmm3" );
++                    asm volatile ( "vpor %xmm4, %xmm4, %xmm4" );
++                    asm volatile ( "vpor %xmm5, %xmm5, %xmm5" );
++                    asm volatile ( "vpor %xmm6, %xmm6, %xmm6" );
++                    asm volatile ( "vpor %xmm7, %xmm7, %xmm7" );
+                 }
+ 
+                 ASSERT(!state->simd_size);
+                 break;
+             }
+ #endif
+@@ -5099,13 +5132,13 @@ x86_emulate(
+         break;
+ 
+     case X86EMUL_OPC(0x0f, 0xa4): /* shld imm8,r,r/m */
+     case X86EMUL_OPC(0x0f, 0xa5): /* shld %%cl,r,r/m */
+     case X86EMUL_OPC(0x0f, 0xac): /* shrd imm8,r,r/m */
+     case X86EMUL_OPC(0x0f, 0xad): /* shrd %%cl,r,r/m */ {
+-        uint8_t shift, width = dst.bytes << 3;
++        uint8_t shift;
+ 
+         generate_exception_if(lock_prefix, X86_EXC_UD);
+ 
+         if ( b & 1 )
+             shift = _regs.cl;
+         else
+@@ -5116,34 +5149,19 @@ x86_emulate(
+         }
+ 
+         if ( ops->rmw && dst.type == OP_MEM )
+         {
+             ea.orig_val = shift;
+             state->rmw = b & 8 ? rmw_shrd : rmw_shld;
+-            break;
+         }
+-
+-        if ( (shift &= width - 1) == 0 )
+-            break;
+-        dst.orig_val = dst.val;
+-        dst.val = (b & 8) ?
+-                  /* shrd */
+-                  ((dst.orig_val >> shift) |
+-                   truncate_word(src.val << (width - shift), dst.bytes)) :
+-                  /* shld */
+-                  (truncate_word(dst.orig_val << shift, dst.bytes) |
+-                   (src.val >> (width - shift)));
+-        _regs.eflags &= ~(X86_EFLAGS_OF | X86_EFLAGS_SF | X86_EFLAGS_ZF |
+-                          X86_EFLAGS_PF | X86_EFLAGS_CF);
+-        if ( (dst.orig_val >> ((b & 8) ? (shift - 1) : (width - shift))) & 1 )
+-            _regs.eflags |= X86_EFLAGS_CF;
+-        if ( ((dst.val ^ dst.orig_val) >> (width - 1)) & 1 )
+-            _regs.eflags |= X86_EFLAGS_OF;
+-        _regs.eflags |= ((dst.val >> (width - 1)) & 1) ? X86_EFLAGS_SF : 0;
+-        _regs.eflags |= (dst.val == 0) ? X86_EFLAGS_ZF : 0;
+-        _regs.eflags |= even_parity(dst.val) ? X86_EFLAGS_PF : 0;
++        else if ( b & 8 )
++            _emulate_2op_SrcV_nobyte("shrd", src.val, &dst.val, dst.bytes,
++                                     _regs.eflags, "c" (shift));
++        else
++            _emulate_2op_SrcV_nobyte("shld", src.val, &dst.val, dst.bytes,
++                                     _regs.eflags, "c" (shift));
+         break;
+     }
+ 
+     case X86EMUL_OPC(0x0f, 0xab): bts: /* bts */
+         if ( ops->rmw && dst.type == OP_MEM )
+             state->rmw = rmw_bts;
+@@ -5262,24 +5280,24 @@ x86_emulate(
+         else
+             emulate_2op_SrcV_nobyte("btc", src, dst, _regs.eflags);
+         break;
+ 
+     case X86EMUL_OPC(0x0f, 0xbc): /* bsf or tzcnt */
+         if ( vex.pfx == vex_f3 )
+-            emulate_2op_SrcV_srcmem("rep; bsf", src, dst, _regs.eflags);
++            emulate_2op_SrcV_srcmem("tzcnt", src, dst, _regs.eflags);
+         else
+         {
+             emulate_2op_SrcV_srcmem("bsf", src, dst, _regs.eflags);
+             if ( _regs.eflags & X86_EFLAGS_ZF )
+                 dst.type = OP_NONE;
+         }
+         break;
+ 
+     case X86EMUL_OPC(0x0f, 0xbd): /* bsr or lzcnt */
+         if ( vex.pfx == vex_f3 )
+-            emulate_2op_SrcV_srcmem("rep; bsr", src, dst, _regs.eflags);
++            emulate_2op_SrcV_srcmem("lzcnt", src, dst, _regs.eflags);
+         else
+         {
+             emulate_2op_SrcV_srcmem("bsr", src, dst, _regs.eflags);
+             if ( _regs.eflags & X86_EFLAGS_ZF )
+                 dst.type = OP_NONE;
+         }
+@@ -5785,13 +5803,13 @@ x86_emulate(
+     case X86EMUL_OPC_EVEX_F3(0x0f38, 0x34): /* vpmovqw [xyz]mm,xmm/mem{k} */
+     case X86EMUL_OPC_EVEX_F3(0x0f38, 0x35): /* vpmovqd [xyz]mm,{x,y}mm/mem{k} */
+             generate_exception_if(evex.w || (ea.type != OP_REG && evex.z), X86_EXC_UD);
+             d = DstMem | SrcReg | TwoOp;
+         }
+         generate_exception_if(evex.brs, X86_EXC_UD);
+-        op_bytes = 32 >> (pmov_convert_delta[b & 7] + 1 - evex.lr);
++        op_bytes = 64 >> (pmov_convert_delta[b & 7] + 2 - evex.lr);
+         elem_bytes = (b & 7) < 3 ? 1 : (b & 7) != 5 ? 2 : 4;
+         goto avx512f_no_sae;
+ 
+     case X86EMUL_OPC_VEX_66(0x0f38, 0x13): /* vcvtph2ps xmm/mem,{x,y}mm */
+         generate_exception_if(vex.w, X86_EXC_UD);
+         host_and_vcpu_must_have(f16c);
+@@ -6027,13 +6045,12 @@ x86_emulate(
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xaf): /* vfnmsub213s{s,d} xmm/mem,xmm,xmm{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xb9): /* vfmadd231s{s,d} xmm/mem,xmm,xmm{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xbb): /* vfmsub231s{s,d} xmm/mem,xmm,xmm{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xbd): /* vfnmadd231s{s,d} xmm/mem,xmm,xmm{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xbf): /* vfnmsub231s{s,d} xmm/mem,xmm,xmm{k} */
+         host_and_vcpu_must_have(avx512f);
+-    simd_zmm_scalar_sae:
+         generate_exception_if(ea.type != OP_REG && evex.brs, X86_EXC_UD);
+         if ( !evex.brs )
+             avx512_vlen_check(true);
+         goto simd_zmm;
+ 
+     case X86EMUL_OPC_66(0x0f38, 0x37): /* pcmpgtq xmm/m128,xmm */
+@@ -6122,21 +6139,12 @@ x86_emulate(
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0x4f): /* vrsqrt14s{s,d} xmm/mem,xmm,xmm{k} */
+         host_and_vcpu_must_have(avx512f);
+         generate_exception_if(evex.brs, X86_EXC_UD);
+         avx512_vlen_check(true);
+         goto simd_zmm;
+ 
+-    case X86EMUL_OPC_EVEX_F2(0x0f38, 0x52): /* vp4dpwssd m128,zmm+3,zmm{k} */
+-    case X86EMUL_OPC_EVEX_F2(0x0f38, 0x53): /* vp4dpwssds m128,zmm+3,zmm{k} */
+-        host_and_vcpu_must_have(avx512_4vnniw);
+-        generate_exception_if((ea.type != OP_MEM || evex.w || evex.brs ||
+-                               evex.lr != 2),
+-                              X86_EXC_UD);
+-        op_mask = op_mask & 0xffff ? 0xf : 0;
+-        goto simd_zmm;
+-
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0x8f): /* vpshufbitqmb [xyz]mm/mem,[xyz]mm,k{k} */
+         generate_exception_if(evex.w || !evex.r || !evex.R || evex.z, X86_EXC_UD);
+         /* fall through */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0x54): /* vpopcnt{b,w} [xyz]mm/mem,[xyz]mm{k} */
+         host_and_vcpu_must_have(avx512_bitalg);
+         /* fall through */
+@@ -6378,17 +6386,17 @@ x86_emulate(
+         memset((void *)&mask + n * op_bytes, 0, 32 - n * op_bytes);
+ 
+         for ( i = 0; i < n && rc == X86EMUL_OKAY; ++i )
+         {
+             if ( (vex.w ? mask.qw[i] : mask.dw[i]) < 0 )
+             {
+-                signed long idx = b & 1 ? index.qw[i] : index.dw[i];
++                unsigned long idx = b & 1 ? index.qw[i] : index.dw[i];
+ 
+                 rc = ops->read(ea.mem.seg,
+                                truncate_ea(ea.mem.off +
+-                                           idx * (1 << state->sib_scale)),
++                                           (idx << state->sib_scale)),
+                                (void *)mmvalp + i * op_bytes, op_bytes, ctxt);
+                 if ( rc != X86EMUL_OKAY )
+                 {
+                     /*
+                      * If we've made any progress and the access did not fault,
+                      * force a retry instead. This is for example necessary to
+@@ -6498,20 +6506,20 @@ x86_emulate(
+         op_bytes = 4 << evex.w;
+         memset((void *)mmvalp + n * op_bytes, 0, 64 - n * op_bytes);
+         op_mask &= (1 << n) - 1;
+ 
+         for ( i = 0; op_mask; ++i )
+         {
+-            long idx = b & 1 ? index.qw[i] : index.dw[i];
++            unsigned long idx = b & 1 ? index.qw[i] : index.dw[i];
+ 
+             if ( !(op_mask & (1 << i)) )
+                 continue;
+ 
+             rc = ops->read(ea.mem.seg,
+                            truncate_ea(ea.mem.off +
+-                                       idx * (1 << state->sib_scale)),
++                                       (idx << state->sib_scale)),
+                            (void *)mmvalp + i * op_bytes, op_bytes, ctxt);
+             if ( rc != X86EMUL_OKAY )
+             {
+                 /*
+                  * If we've made some progress and the access did not fault,
+                  * force a retry instead. This is for example necessary to
+@@ -6600,30 +6608,12 @@ x86_emulate(
+     case X86EMUL_OPC_VEX_66(0x0f38, 0xbd): /* vfnmadd231s{s,d} xmm/mem,xmm,xmm */
+     case X86EMUL_OPC_VEX_66(0x0f38, 0xbe): /* vfnmsub231p{s,d} {x,y}mm/mem,{x,y}mm,{x,y}mm */
+     case X86EMUL_OPC_VEX_66(0x0f38, 0xbf): /* vfnmsub231s{s,d} xmm/mem,xmm,xmm */
+         host_and_vcpu_must_have(fma);
+         goto simd_0f_ymm;
+ 
+-    case X86EMUL_OPC_EVEX_F2(0x0f38, 0x9a): /* v4fmaddps m128,zmm+3,zmm{k} */
+-    case X86EMUL_OPC_EVEX_F2(0x0f38, 0xaa): /* v4fnmaddps m128,zmm+3,zmm{k} */
+-        host_and_vcpu_must_have(avx512_4fmaps);
+-        generate_exception_if((ea.type != OP_MEM || evex.w || evex.brs ||
+-                               evex.lr != 2),
+-                              X86_EXC_UD);
+-        op_mask = op_mask & 0xffff ? 0xf : 0;
+-        goto simd_zmm;
+-
+-    case X86EMUL_OPC_EVEX_F2(0x0f38, 0x9b): /* v4fmaddss m128,xmm+3,xmm{k} */
+-    case X86EMUL_OPC_EVEX_F2(0x0f38, 0xab): /* v4fnmaddss m128,xmm+3,xmm{k} */
+-        host_and_vcpu_must_have(avx512_4fmaps);
+-        generate_exception_if((ea.type != OP_MEM || evex.w || evex.brs ||
+-                               evex.lr == 3),
+-                              X86_EXC_UD);
+-        op_mask = op_mask & 1 ? 0xf : 0;
+-        goto simd_zmm;
+-
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xa0): /* vpscatterd{d,q} [xyz]mm,mem{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xa1): /* vpscatterq{d,q} [xyz]mm,mem{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xa2): /* vscatterdp{s,d} [xyz]mm,mem{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xa3): /* vscatterqp{s,d} [xyz]mm,mem{k} */
+     {
+         typeof(evex) *pevex;
+@@ -6670,15 +6660,15 @@ x86_emulate(
+         n = 1 << (2 + evex.lr - ((b & 1) | evex.w));
+         op_bytes = 4 << evex.w;
+         op_mask &= (1 << n) - 1;
+ 
+         for ( i = 0; op_mask; ++i )
+         {
+-            long idx = (b & 1 ? index.qw[i]
+-                              : index.dw[i]) * (1 << state->sib_scale);
+-            unsigned long offs = truncate_ea(ea.mem.off + idx);
++            unsigned long idx = b & 1 ? index.qw[i] : index.dw[i];
++            unsigned long offs = truncate_ea(ea.mem.off +
++                                             (idx << state->sib_scale));
+             unsigned int j, slot;
+ 
+             if ( !(op_mask & (1 << i)) )
+                 continue;
+ 
+             /*
+@@ -6690,17 +6680,16 @@ x86_emulate(
+              * however, drop the writes altogether, to maintain correct
+              * faulting behavior.  Instead write the data from the last of
+              * the fully overlapping slots multiple times.
+              */
+             for ( j = (slot = i) + 1; j < n; ++j )
+             {
+-                long idx2 = (b & 1 ? index.qw[j]
+-                                   : index.dw[j]) * (1 << state->sib_scale);
+-
++                idx = b & 1 ? index.qw[j] : index.dw[j];
+                 if ( (op_mask & (1 << j)) &&
+-                     truncate_ea(ea.mem.off + idx2) == offs )
++                     truncate_ea(ea.mem.off +
++                                 (idx << state->sib_scale)) == offs )
+                     slot = j;
+             }
+ 
+             rc = ops->write(ea.mem.seg, offs,
+                             (void *)mmvalp + slot * op_bytes, op_bytes, ctxt);
+             if ( rc != X86EMUL_OKAY )
+@@ -6758,126 +6747,22 @@ x86_emulate(
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xb4): /* vpmadd52luq [xyz]mm/mem,[xyz]mm,[xyz]mm{k} */
+     case X86EMUL_OPC_EVEX_66(0x0f38, 0xb5): /* vpmadd52huq [xyz]mm/mem,[xyz]mm,[xyz]mm{k} */
+         host_and_vcpu_must_have(avx512_ifma);
+         generate_exception_if(!evex.w, X86_EXC_UD);
+         goto avx512f_no_sae;
+ 
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xc6):
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xc7):
+-    {
+-#ifndef __XEN__
+-        typeof(evex) *pevex;
+-        union {
+-            int32_t dw[16];
+-            int64_t qw[8];
+-        } index;
+-#endif
+-
+-        ASSERT(ea.type == OP_MEM);
+-        generate_exception_if((!cpu_has_avx512f || !evex.opmsk || evex.brs ||
+-                               evex.z || evex.reg != 0xf || evex.lr != 2),
+-                              X86_EXC_UD);
+-
+-        switch ( modrm_reg & 7 )
+-        {
+-        case 1: /* vgatherpf0{d,q}p{s,d} mem{k} */
+-        case 2: /* vgatherpf1{d,q}p{s,d} mem{k} */
+-        case 5: /* vscatterpf0{d,q}p{s,d} mem{k} */
+-        case 6: /* vscatterpf1{d,q}p{s,d} mem{k} */
+-            vcpu_must_have(avx512pf);
+-            break;
+-        default:
+-            generate_exception(X86_EXC_UD);
+-        }
+-
+-        get_fpu(X86EMUL_FPU_zmm);
+-
+-#ifndef __XEN__
+-        /*
+-         * For the test harness perform zero byte memory accesses, such that
+-         * in particular correct Disp8 scaling can be verified.
+-         */
+-        fail_if((modrm_reg & 4) && !ops->write);
+-
+-        /* Read index register. */
+-        opc = init_evex(stub);
+-        pevex = copy_EVEX(opc, evex);
+-        pevex->opcx = vex_0f;
+-        /* vmovdqu{32,64} */
+-        opc[0] = 0x7f;
+-        pevex->pfx = vex_f3;
+-        pevex->w = b & 1;
+-        /* Use (%rax) as destination and sib_index as source. */
+-        pevex->b = 1;
+-        opc[1] = (state->sib_index & 7) << 3;
+-        pevex->r = !mode_64bit() || !(state->sib_index & 0x08);
+-        pevex->R = !mode_64bit() || !(state->sib_index & 0x10);
+-        pevex->RX = 1;
+-        place_ret(&opc[2]);
+-
+-        invoke_stub("", "", "=m" (index) : "a" (&index));
+-        put_stub(stub);
+-
+-        /* Clear untouched parts of the mask value. */
+-        n = 1 << (4 - ((b & 1) | evex.w));
+-        op_mask &= (1 << n) - 1;
+-
+-        for ( i = 0; rc == X86EMUL_OKAY && op_mask; ++i )
+-        {
+-            long idx = b & 1 ? index.qw[i] : index.dw[i];
+-
+-            if ( !(op_mask & (1 << i)) )
+-                continue;
+-
+-            rc = (modrm_reg & 4
+-                  ? ops->write
+-                  : ops->read)(ea.mem.seg,
+-                               truncate_ea(ea.mem.off +
+-                                           idx * (1 << state->sib_scale)),
+-                               NULL, 0, ctxt);
+-            if ( rc == X86EMUL_EXCEPTION )
+-            {
+-                /* Squash memory access related exceptions. */
+-                x86_emul_reset_event(ctxt);
+-                rc = X86EMUL_OKAY;
+-            }
+-
+-            op_mask &= ~(1 << i);
+-        }
+-
+-        if ( rc != X86EMUL_OKAY )
+-            goto done;
+-#endif
+-
+-        state->simd_size = simd_none;
+-        break;
+-    }
+-
+     case X86EMUL_OPC(0x0f38, 0xc8):     /* sha1nexte xmm/m128,xmm */
+     case X86EMUL_OPC(0x0f38, 0xc9):     /* sha1msg1 xmm/m128,xmm */
+     case X86EMUL_OPC(0x0f38, 0xca):     /* sha1msg2 xmm/m128,xmm */
+     case X86EMUL_OPC(0x0f38, 0xcb):     /* sha256rnds2 XMM0,xmm/m128,xmm */
+     case X86EMUL_OPC(0x0f38, 0xcc):     /* sha256msg1 xmm/m128,xmm */
+     case X86EMUL_OPC(0x0f38, 0xcd):     /* sha256msg2 xmm/m128,xmm */
+         host_and_vcpu_must_have(sha);
+         op_bytes = 16;
+         goto simd_0f38_common;
+ 
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xc8): /* vexp2p{s,d} zmm/mem,zmm{k} */
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xca): /* vrcp28p{s,d} zmm/mem,zmm{k} */
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xcc): /* vrsqrt28p{s,d} zmm/mem,zmm{k} */
+-        host_and_vcpu_must_have(avx512er);
+-        generate_exception_if((ea.type != OP_REG || !evex.brs) && evex.lr != 2,
+-                              X86_EXC_UD);
+-        goto simd_zmm;
+-
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xcb): /* vrcp28s{s,d} xmm/mem,xmm,xmm{k} */
+-    case X86EMUL_OPC_EVEX_66(0x0f38, 0xcd): /* vrsqrt28s{s,d} xmm/mem,xmm,xmm{k} */
+-        host_and_vcpu_must_have(avx512er);
+-        goto simd_zmm_scalar_sae;
+-
+     case X86EMUL_OPC_VEX_F2(0x0f38, 0xcb): /* vsha512rnds2 xmm,ymm,ymm */
+     case X86EMUL_OPC_VEX_F2(0x0f38, 0xcc): /* vsha512msg1 xmm,ymm */
+     case X86EMUL_OPC_VEX_F2(0x0f38, 0xcd): /* vsha512msg2 ymm,ymm */
+         host_and_vcpu_must_have(sha512);
+         generate_exception_if(ea.type != OP_REG || vex.w || !vex.l, X86_EXC_UD);
+         op_bytes = 32;
+@@ -6939,12 +6824,21 @@ x86_emulate(
+         host_and_vcpu_must_have(vaes);
+         generate_exception_if(evex.brs || evex.opmsk, X86_EXC_UD);
+         goto avx512f_no_sae;
+ 
+ #endif /* !X86EMUL_NO_SIMD */
+ 
++    case X86EMUL_OPC_VEX_66(0x0f38, 0xe0) ...
++         X86EMUL_OPC_VEX_66(0x0f38, 0xef): /* cmp<cc>xadd r,r,m */
++        generate_exception_if(!mode_64bit() || dst.type != OP_MEM || vex.l,
++                              X86_EXC_UD);
++        host_and_vcpu_must_have(cmpccxadd);
++        fail_if(!ops->rmw);
++        state->rmw = rmw_cmpccxadd;
++        break;
++
+     case X86EMUL_OPC(0x0f38, 0xf0): /* movbe m,r */
+     case X86EMUL_OPC(0x0f38, 0xf1): /* movbe r,m */
+         generate_exception_if(ea.type != OP_MEM, X86_EXC_UD);
+         vcpu_must_have(movbe);
+         switch ( op_bytes )
+         {
+@@ -6960,15 +6854,16 @@ x86_emulate(
+         case 8:
+ #endif
+             asm ( "bswap %0" : "=r" (dst.val) : "0" (src.val) );
+             break;
+         default:
+             ASSERT_UNREACHABLE();
++            goto unhandleable;
+         }
+         break;
+-#ifdef HAVE_AS_SSE4_2
++
+     case X86EMUL_OPC_F2(0x0f38, 0xf0): /* crc32 r/m8, r{32,64} */
+     case X86EMUL_OPC_F2(0x0f38, 0xf1): /* crc32 r/m{16,32,64}, r{32,64} */
+         host_and_vcpu_must_have(sse4_2);
+         dst.bytes = rex_prefix & REX_W ? 8 : 4;
+         switch ( op_bytes )
+         {
+@@ -6981,22 +6876,22 @@ x86_emulate(
+                                   : "rm" (*(uint16_t *)&src.val) );
+             break;
+         case 4:
+             asm ( "crc32l %1,%k0" : "+r" (dst.val)
+                                   : "rm" (*(uint32_t *)&src.val) );
+             break;
+-# ifdef __x86_64__
++#ifdef __x86_64__
+         case 8:
+             asm ( "crc32q %1,%0" : "+r" (dst.val) : "rm" (src.val) );
+             break;
+-# endif
++#endif
+         default:
+             ASSERT_UNREACHABLE();
++            goto unhandleable;
+         }
+         break;
+-#endif
+ 
+     case X86EMUL_OPC_VEX(0x0f38, 0xf2):    /* andn r/m,r,r */
+     case X86EMUL_OPC_VEX(0x0f38, 0xf5):    /* bzhi r,r/m,r */
+     case X86EMUL_OPC_VEX_F3(0x0f38, 0xf5): /* pext r/m,r,r */
+     case X86EMUL_OPC_VEX_F2(0x0f38, 0xf5): /* pdep r/m,r,r */
+     case X86EMUL_OPC_VEX(0x0f38, 0xf7):    /* bextr r,r/m,r */
+@@ -7988,12 +7883,25 @@ x86_emulate(
+                               X86_EXC_UD);
+         if ( ea.type != OP_REG || !evex.brs )
+             avx512_vlen_check(b & 1);
+         goto simd_zmm;
+     }
+ 
++    case X86EMUL_OPC_EVEX(6, 0x80): /* vbmac{,x}or16x16x16 [xyz]mm/mem,[xyz]mm,[xyz]mm */
++        vcpu_must_have(avx512_bmm);
++        generate_exception_if(!evex.lr || evex.brs || evex.opmsk, X86_EXC_UD);
++        avx512_vlen_check(false);
++        goto simd_zmm;
++
++    case X86EMUL_OPC_EVEX(6, 0x81): /* vbitrev [xyz]mm/mem,[xyz]mm */
++        vcpu_must_have(avx512_bmm);
++        generate_exception_if(evex.w || evex.brs || evex.reg != 0xf || !evex.RX,
++                              X86_EXC_UD);
++        avx512_vlen_check(false);
++        goto simd_zmm;
++
+     case X86EMUL_OPC_XOP(08, 0x85): /* vpmacssww xmm,xmm/m128,xmm,xmm */
+     case X86EMUL_OPC_XOP(08, 0x86): /* vpmacsswd xmm,xmm/m128,xmm,xmm */
+     case X86EMUL_OPC_XOP(08, 0x87): /* vpmacssdql xmm,xmm/m128,xmm,xmm */
+     case X86EMUL_OPC_XOP(08, 0x8e): /* vpmacssdd xmm,xmm/m128,xmm,xmm */
+     case X86EMUL_OPC_XOP(08, 0x8f): /* vpmacssdqh xmm,xmm/m128,xmm,xmm */
+     case X86EMUL_OPC_XOP(08, 0x95): /* vpmacsww xmm,xmm/m128,xmm,xmm */
+@@ -8218,20 +8126,26 @@ x86_emulate(
+     }
+ 
+     if ( state->rmw != rmw_NONE )
+     {
+         ea.val = src.val;
+         op_bytes = dst.bytes;
++        state->stub_exn = &stub_exn;
+         rc = ops->rmw(dst.mem.seg, dst.mem.off, dst.bytes, &_regs.eflags,
+                       state, ctxt);
++#ifdef __XEN__
++        if ( rc == X86EMUL_stub_failure )
++            goto emulation_stub_failure;
++#endif
+         if ( rc != X86EMUL_OKAY )
+             goto done;
+ 
+         /* Some operations require a register to be written. */
+         switch ( state->rmw )
+         {
++        case rmw_cmpccxadd:
+         case rmw_xchg:
+         case rmw_xadd:
+             switch ( dst.bytes )
+             {
+             case 1: *(uint8_t  *)src.reg = (uint8_t)ea.val; break;
+             case 2: *(uint16_t *)src.reg = (uint16_t)ea.val; break;
+@@ -8245,19 +8159,19 @@ x86_emulate(
+         }
+ 
+         dst.type = OP_NONE;
+     }
+     else if ( state->simd_size != simd_none )
+     {
+-        generate_exception_if(!op_bytes, X86_EXC_UD);
+         generate_exception_if((vex.opcx && (d & TwoOp) &&
+                                (vex.reg != 0xf || (evex_encoded() && !evex.RX))),
+                               X86_EXC_UD);
+ 
+-        if ( !opc )
+-            BUG();
++        EXPECT(op_bytes);
++        EXPECT(opc);
++
+         if ( evex_encoded() )
+         {
+             place_ret(&opc[insn_bytes - EVEX_PFX_BYTES]);
+             copy_EVEX(opc, evex);
+         }
+         else
+@@ -8421,12 +8335,13 @@ x86_emulate(
+                             dst.bytes, ctxt);
+             if ( sfence )
+                 asm volatile ( "sfence" ::: "memory" );
+         }
+         if ( rc != 0 )
+             goto done;
++        break;
+     default:
+         break;
+     }
+ 
+  complete_insn: /* Commit shadow register state. */
+     put_fpu(fpu_type, false, state, ctxt, ops);
+@@ -8500,12 +8415,13 @@ x86_emulate(
+ int x86_emul_rmw(
+     void *ptr,
+     unsigned int bytes,
+     uint32_t *eflags,
+     struct x86_emulate_state *s,
+     struct x86_emulate_ctxt *ctxt)
++#define stub_exn (*s->stub_exn) /* for invoke_stub() */
+ {
+     unsigned long *dst = ptr;
+ 
+     ASSERT(bytes == s->op_bytes);
+ 
+ /*
+@@ -8565,12 +8481,43 @@ int x86_emul_rmw(
+     BINOP(xor, );
+ 
+ #undef UNOP
+ #undef BINOP
+ #undef SHIFT
+ 
++#ifdef __x86_64__
++    case rmw_cmpccxadd:
++    {
++        struct x86_emulate_stub stub = {};
++        uint8_t *buf = get_stub(stub);
++        typeof(s->vex) *pvex = container_of(buf + 1, typeof(s->vex),
++                                            raw[0]);
++        unsigned long dummy;
++
++        buf[0] = 0xc4;
++        *pvex = s->vex;
++        pvex->b = 1;
++        pvex->r = 1;
++        pvex->reg = 0xf; /* rAX */
++        buf[3] = ctxt->opcode;
++        buf[4] = 0x11; /* reg=rDX r/m=(%RCX) */
++        place_ret(&buf[5]);
++
++        *eflags &= ~EFLAGS_MASK;
++        invoke_stub("",
++                    _POST_EFLAGS("[eflags]", "[mask]", "[tmp]"),
++                    "+m" (*dst), "+d" (s->ea.val),
++                    [tmp] "=&r" (dummy), [eflags] "+g" (*eflags)
++                    : "a" (*decode_vex_gpr(s->vex.reg, ctxt->regs, ctxt)),
++                      "c" (dst), [mask] "i" (EFLAGS_MASK));
++
++        put_stub(stub);
++        break;
++    }
++#endif
++
+     case rmw_not:
+         switch ( s->op_bytes )
+         {
+         case 1:
+             asm ( COND_LOCK(notb) " %0"
+                   : "+m" (*dst) : "c" ((long)s->lock_prefix) );
+@@ -8660,34 +8607,38 @@ int x86_emul_rmw(
+     }
+ 
+ #undef COND_LOCK
+ #undef JCXZ
+ 
+     return X86EMUL_OKAY;
++
++#if defined(__XEN__) && defined(__x86_64__)
++ emulation_stub_failure:
++    return X86EMUL_stub_failure;
++#endif
+ }
++#undef stub_exn
+ 
+ static void __init __maybe_unused build_assertions(void)
+ {
+     /* Check the values against SReg3 encoding in opcode/ModRM bytes. */
+     BUILD_BUG_ON(x86_seg_es != 0);
+     BUILD_BUG_ON(x86_seg_cs != 1);
+     BUILD_BUG_ON(x86_seg_ss != 2);
+     BUILD_BUG_ON(x86_seg_ds != 3);
+     BUILD_BUG_ON(x86_seg_fs != 4);
+     BUILD_BUG_ON(x86_seg_gs != 5);
+ 
+-    /*
+-     * Check X86_EVENTTYPE_* against VMCB EVENTINJ and VMCS INTR_INFO type
+-     * fields.
+-     */
+-    BUILD_BUG_ON(X86_EVENTTYPE_EXT_INTR != 0);
+-    BUILD_BUG_ON(X86_EVENTTYPE_NMI != 2);
+-    BUILD_BUG_ON(X86_EVENTTYPE_HW_EXCEPTION != 3);
+-    BUILD_BUG_ON(X86_EVENTTYPE_SW_INTERRUPT != 4);
+-    BUILD_BUG_ON(X86_EVENTTYPE_PRI_SW_EXCEPTION != 5);
+-    BUILD_BUG_ON(X86_EVENTTYPE_SW_EXCEPTION != 6);
++    /* Check X86_ET_* against VMCB EVENTINJ and VMCS INTR_INFO type fields. */
++    BUILD_BUG_ON(X86_ET_EXT_INTR    != 0);
++    BUILD_BUG_ON(X86_ET_NMI         != 2);
++    BUILD_BUG_ON(X86_ET_HW_EXC      != 3);
++    BUILD_BUG_ON(X86_ET_SW_INT      != 4);
++    BUILD_BUG_ON(X86_ET_PRIV_SW_EXC != 5);
++    BUILD_BUG_ON(X86_ET_SW_EXC      != 6);
++    BUILD_BUG_ON(X86_ET_OTHER       != 7);
+ }
+ 
+ #ifndef NDEBUG
+ /*
+  * In debug builds, wrap x86_emulate() with some assertions about its expected
+  * behaviour.
+diff --git a/xen/arch/x86/x86_emulate/x86_emulate.h b/xen/arch/x86/x86_emulate/x86_emulate.h
+index e8a0e57228..0fd20747dc 100644
+--- a/xen/arch/x86/x86_emulate/x86_emulate.h
++++ b/xen/arch/x86/x86_emulate/x86_emulate.h
+@@ -40,13 +40,14 @@ enum x86_segment {
+     x86_seg_gs,
+     /* System: Valid to use for implicit table references. */
+     x86_seg_tr,
+     x86_seg_ldtr,
+     x86_seg_gdtr,
+     x86_seg_idtr,
+-    /* No Segment: For accesses which are already linear. */
++    /* No Segment: For (system/normal) accesses which are already linear. */
++    x86_seg_sys,
+     x86_seg_none
+ };
+ 
+ static inline bool is_x86_user_segment(enum x86_segment seg)
+ {
+     unsigned int idx = seg;
+@@ -55,30 +56,17 @@ static inline bool is_x86_user_segment(enum x86_segment seg)
+ }
+ static inline bool is_x86_system_segment(enum x86_segment seg)
+ {
+     return seg >= x86_seg_tr && seg < x86_seg_none;
+ }
+ 
+-/*
+- * x86 event types. This enumeration is valid for:
+- *  Intel VMX: {VM_ENTRY,VM_EXIT,IDT_VECTORING}_INTR_INFO[10:8]
+- *  AMD SVM: eventinj[10:8] and exitintinfo[10:8] (types 0-4 only)
+- */
+-enum x86_event_type {
+-    X86_EVENTTYPE_EXT_INTR,         /* External interrupt */
+-    X86_EVENTTYPE_NMI = 2,          /* NMI */
+-    X86_EVENTTYPE_HW_EXCEPTION,     /* Hardware exception */
+-    X86_EVENTTYPE_SW_INTERRUPT,     /* Software interrupt (CD nn) */
+-    X86_EVENTTYPE_PRI_SW_EXCEPTION, /* ICEBP (F1) */
+-    X86_EVENTTYPE_SW_EXCEPTION,     /* INT3 (CC), INTO (CE) */
+-};
+ #define X86_EVENT_NO_EC (-1)        /* No error code. */
+ 
+ struct x86_event {
+     int16_t       vector;
+-    uint8_t       type;         /* X86_EVENTTYPE_* */
++    uint8_t       type;         /* X86_ET_* */
+     uint8_t       insn_len;     /* Instruction length */
+     int32_t       error_code;   /* X86_EVENT_NO_EC if n/a */
+     union {
+         unsigned long cr2;         /* #PF */
+         unsigned long pending_dbg; /* #DB (new DR6 bits, positive polarity) */
+     };
+@@ -479,19 +467,21 @@ struct x86_emulate_ops
+     int (*read_msr)(
+         unsigned int reg,
+         uint64_t *val,
+         struct x86_emulate_ctxt *ctxt);
+ 
+     /*
+-     * write_dr: Write to model-specific register.
+-     *  @reg:   [IN ] Register to write.
++     * write_msr: Write to model-specific register.
++     *  @reg:      [IN ] Register to write.
++     *  @explicit: [IN ] Whether this is an explicit WRMSR or alike.
+      */
+     int (*write_msr)(
+         unsigned int reg,
+         uint64_t val,
+-        struct x86_emulate_ctxt *ctxt);
++        struct x86_emulate_ctxt *ctxt,
++        bool explicit);
+ 
+     /*
+      * cache_op: Write-back and/or invalidate cache contents.
+      *
+      * @seg:@offset applicable only to some of enum x86emul_cache_op.
+      */
+@@ -817,25 +807,25 @@ x86_emul_blk(
+ static inline void x86_emul_hw_exception(
+     unsigned int vector, int error_code, struct x86_emulate_ctxt *ctxt)
+ {
+     ASSERT(!ctxt->event_pending);
+ 
+     ctxt->event.vector = vector;
+-    ctxt->event.type = X86_EVENTTYPE_HW_EXCEPTION;
++    ctxt->event.type = X86_ET_HW_EXC;
+     ctxt->event.error_code = error_code;
+ 
+     ctxt->event_pending = true;
+ }
+ 
+ static inline void x86_emul_pagefault(
+     int error_code, unsigned long cr2, struct x86_emulate_ctxt *ctxt)
+ {
+     ASSERT(!ctxt->event_pending);
+ 
+     ctxt->event.vector = X86_EXC_PF;
+-    ctxt->event.type = X86_EVENTTYPE_HW_EXCEPTION;
++    ctxt->event.type = X86_ET_HW_EXC;
+     ctxt->event.error_code = error_code;
+     ctxt->event.cr2 = cr2;
+ 
+     ctxt->event_pending = true;
+ }
+ 

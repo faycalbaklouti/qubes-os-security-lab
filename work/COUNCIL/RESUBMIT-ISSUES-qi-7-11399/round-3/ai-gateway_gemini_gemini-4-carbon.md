@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and all referenced files/skills, perform the requested review, and output strictly the requested sections. I'll stop when the review verdict and required sections are delivered.

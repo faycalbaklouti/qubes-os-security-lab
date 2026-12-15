@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11382,
+ "title": "qubes-antievilmaid: ext4 label prefix check allows path traversal (aem/../../../...) during seal and unseal [bug:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-antievilmaid` `main` `c085d776`)\n\n### Brief summary\n\n`anti-evil-maid` checks `[[ \"$LABEL\" != \"aem\"* ]]` on the external AEM filesystem label and uses `$LABEL` inside path variables. Because ext4 labels can contain `/` (e.g., 16-byte `aem/../../../lib`) and `lsblk -r` prints `/` unescaped, a physically modified AEM stick causes `dom0`'s boot-time seal service to mount the stick over `/usr/lib` (when `dom0` has the default `aem` directory).\n\n### Steps to reproduce\n\n1. Format an AEM USB partition with ext4 label `aem/../../../lib` and keep sealed blobs reachable via symlink.\n2. Run `anti-evil-maid-seal` / `anti-evil-maid-unseal` path resolution.\n\n### Expected behavior\n\nBoth seal and unseal reject labels containing `/` or `..`, refuse symlinks in AEM paths, and mount AEM media with `nosuid,nodev,noexec`.\n\n### Actual behavior\n\nThe prefix check accepts `aem/../../../lib` and resolves outside the intended mount/state directory (container simulation confirmed mounting over `/usr/lib`; no live TPM boot or `dom0` code execution demonstrated).\n\n### Additional information\n\nAlso fixes the slot glob bug.\n\nPR: https://github.com/QubesOS/qubes-antievilmaid/pull/49\n\nContainer simulation with the real anti-evil-maid scripts, `lsblk` from util-linux 2.40.4 and a loop device; no TPM boot, no dom0 ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11382/aem-label-mount-prefix.log)):\n\n```text\nlsblk from util-linux 2.40.4\nlsblk label: [aem/../../../lib]\nupstream prefix check: PASS (label accepted)\nseal:65 wrote /var/lib/secret.fre\nseal:71 TPM_DIR/LABEL -> /var/lib/lib\nseal:105 mounted on: /usr/lib\nnew process sees: planted by evil maid\naem_label_mount_harness.sh: Syncing to /mnt/anti-evil-maid/aem/../../../lib\n```\n\nFull output (verbatim; only lab host names removed):\n\n<details><summary>Label checks on main and with the fix</summary>\n\n```text\n=== /w/src/qubes-antievilmaid ===\n  label [aem]                accept\n  label [aem.rm=1]           accept\n  label [aem-usb2]           accept\n  label [aemABCDEFGHIJKLM]   accept\n  label [aem..]              accept\n  label [aem/../../../lib]   accept\n  label [aem/../x]           accept\n  label [aem x]              accept\n  new suffix C got slot 0 (0 and 1 taken)\n  no symlink check\n  bash -n ok\n=== /w/work/aem-v1 ===\n  label [aem]                accept\n  label [aem.rm=1]           accept\n  label [aem-usb2]           accept\n  label [aemABCDEFGHIJKLM]   accept\n  label [aem..]              accept\n  label [aem/../../../lib]   reject\n  label [aem/../x]           reject\n  label [aem x]              reject\n  new suffix C got slot 2 (0 and 1 taken)\n  v1 symlink check (pipefail) detected the link in 20/20 runs\n  bash -n ok\n=== /w/work/aem-v2 ===\n  label [aem]                accept\n  label [aem.rm=1]           accept\n  label [aem-usb2]           accept\n  label [aemABCDEFGHIJKLM]   accept\n  label [aem..]              accept\n  label [aem/../../../lib]   reject\n  label [aem/../x]           reject\n  label [aem x]              reject\n  new suffix C got slot 2 (0 and 1 taken)\n  v2 symlink check detected the link in 20/20 runs\n  bash -n ok\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11382/aem-patch-checks.log\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:31:31Z",
+ "updatedAt": "2026-12-12T14:47:25Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11382",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: other"
+   },
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-antievilmaid/pull/49",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

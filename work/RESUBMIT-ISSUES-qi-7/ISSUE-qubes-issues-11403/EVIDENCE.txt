@@ -1,0 +1,251 @@
+Evidence for qubes-issues#11403, cut from the read-only checks run on the lab host (files in verify/).
+
+======== v1-code.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:08:22Z)
+################ 11403 qubes-vmm-xen-stubdom-linux
+qubes-vmm-xen-stubdom-linux origin HEAD: 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8 fetched: 2026-12-14 17:12
+33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+v4.3.0 v4.3.1 v4.3.2 v4.3.3 v4.3.4 v4.3.5 
+    1  From d9bcff1339f75648f8f9d24a0912dc7faaeeb5b5 Mon Sep 17 00:00:00 2001
+    2  From: =?UTF-8?q?Marek=20Marczykowski-G=C3=B3recki?=
+    3   <marmarek@invisiblethingslab.com>
+    4  Date: Mon, 14 Nov 2022 13:40:02 +0100
+    5  Subject: [PATCH 05/21] hw/xen/xen_pt: Save back data only for declared
+    6   registers
+    7  MIME-Version: 1.0
+    8  Content-Type: text/plain; charset=UTF-8
+    9  Content-Transfer-Encoding: 8bit
+   10  
+   11  Call pci_default_write_config() in xen_pt_pci_write_config() only for
+   12  registers that have matching XenPTRegInfo structure, and do that only after
+   13  resolving any custom handlers. This is important for two reasons:
+   14  1. XenPTRegInfo has ro_mask which needs to be enforced - Xen-specific
+   15     hooks do that on their own (especially xen_pt_*_reg_write()).
+   16  2. Not setting value early allows the hooks to see the old value too.
+   17  
+   18  If it would be only about the first point, setting PCIDevice.wmask would
+   19  probably be sufficient, but given the second point, restructure those
+   20  writes.
+   21  
+   22  Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+   23  ---
+   24   hw/xen/xen_pt.c | 22 +++++++++++++++++++++-
+   25   1 file changed, 21 insertions(+), 1 deletion(-)
+   26  
+   27  diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c
+   28  index 36e6f93c3..1c08990bf 100644
+   29  --- a/hw/xen/xen_pt.c
+   30  +++ b/hw/xen/xen_pt.c
+   31  @@ -255,6 +255,7 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   32       uint32_t find_addr = addr;
+   33       XenPTRegInfo *reg = NULL;
+   34       bool wp_flag = false;
+   35  +    uint32_t emul_mask = 0, write_val;
+   36   
+   37       if (xen_pt_pci_config_access_check(d, addr, len)) {
+   38           return;
+   39  @@ -310,7 +311,6 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   40       }
+   41   
+   42       memory_region_transaction_begin();
+   43  -    pci_default_write_config(d, addr, val, len);
+   44   
+   45       /* adjust the read and write value to appropriate CFC-CFF window */
+   46       read_val <<= (addr & 3) << 3;
+   47  @@ -370,6 +370,8 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   48                   return;
+   49               }
+   50   
+   51  +            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+   52  +
+   53               /* calculate next address to find */
+   54               emul_len -= reg->size;
+   55               if (emul_len > 0) {
+   56  @@ -396,6 +398,24 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+   57       /* need to shift back before passing them to xen_host_pci_set_block. */
+   58       val >>= (addr & 3) << 3;
+   59   
+   60  +    /* store emulated registers after calling their handlers */
+   61  +    write_val = val;
+   62  +    for (index = 0; index < len; index += emul_len) {
+   63  +        emul_len = 0;
+   64  +        while (emul_mask & 0xff) {
+   65  +            emul_len++;
+   66  +            emul_mask >>= 8;
+   67  +        }
+   68  +        if (emul_len) {
+   69  +            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+   70  +            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
+   71  +        } else {
+   72  +            emul_mask >>= 8;
+   73  +            emul_len = 1;
+   74  +        }
+   75  +        write_val >>= emul_len * 8;
+   76  +    }
+   77  +
+   78       memory_region_transaction_commit();
+   79   
+   80   out:
+--- same line at v4.3.4:
+51:+            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+--- the earlier shift fix:
+f4981953b4ceb64d60a08d85efaa70bd9ff5dcb3
+Yukikoo 2024-03-12
+Fix integer overflow in qemu patch "hw-xen-xen_pt-Save-back-data-only-for-declared-regis"
+Fixes https://github.com/QubesOS/qubes-issues/issues/8631
+Fixes https://github.com/QubesOS/qubes-issues/issues/8783
+Fixes https://github.com/QubesOS/qubes-issues/issues/9003
+
+
+
+======== v4-pins.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T20:01:56Z)
+################ tags and their commits
+qubes-core-qrexec v4.3.15 -> 205db68abd6d89dff1bc03bce8ce0c88749b7248 | origin/HEAD af105736920a03d5ad1baa4c0406c67578404d20
+qubes-core-admin-client v4.3.36 -> 57a4b6c6baff05217abf071452da141e5a800f33 | origin/HEAD 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d
+qubes-vmm-xen-stubdom-linux v4.3.4 -> 45b6b8687b080947b2643910c5897ad3d95ddc50 | origin/HEAD 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+qubes-core-admin v4.3.53 -> 16d5a7333423497c0dcfd4ced50a69e958b0743b | origin/HEAD a9419362d5b9acfb72f855c8037f8d7323180505
+
+################ 11403: patch 0005 at v4.3.4, line 51, and file path
++            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
++            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+
+################ attribution: model lines and steps for the eight issues and their PRs
+== QubesOS/qubes-issues#11403
+   line: Models used: finding by unknown, verification by Claude Opus 5.5, review by unknown, text by Claude Opus 5.5.
+   verification Claude Opus 5.5    T6-live: test 3 T6 candidates live [ses_d952f5d89ffeYONwfE3y3xzWeH] | tool outputs matched against the linked trace or proof files
+   text         Claude Opus 5.5    T6-live [ses_d952f5d89ffeYONwfE3y3xzWeH] | judge-queue item T6-live-stubdom-xen-pt-patch0005 (kind new-issue, lane T6-live); planned body in this lane
+   unknown: text         ACTIONS 2026-12-12T16:15 create: no lane or judge named in the log row. DEEP-ATTRIB: no body revision in the GitHub edit history lies within 3 minutes
+   unknown: finding      no lane or judge-queue record names the finder. DEEP-ATTRIB: no internal ID sits on a tracker line naming only this item, and no earlier assistant-wri
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 2 review-titled session(s) touched this item's URL,
+generated: 2026-12-14T14:51Z
+
+======== v3-traces.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:13:42Z)
+################ 11403 pt-shipped.log (guest part)
+=== variant=shipped host=bare-metal host 2 boot_id=ef0697c8-6fe4-404b-a5cb-a2e10a927de9 2026-12-12T15:36:25Z
+xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64
+xen-4.19.6-7.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+package kernel-latest is not installed
+6.18.66-2.qubes.fc41.x86_64
+rootfs in use: 9e7934a24e2fa04f968d9bf11ab956aa7c35f1cb87d6b73d8d883ae5ef448778  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+stubdom: e2e-t6l-pt-dm domid 171
+guest device: 0000:00:06.0 | kernel 6.18.66-2.qubes.fc41.x86_64
+driver before: /sys/bus/pci/drivers/xhci_hcd
+unbound 0000:00:06.0 from xhci_hcd
+BAR0 lo=0xf2010004 hi=0x00000000 -> address 0xf2010000, flags 0x4; COMMAND=0x0102 (memory decode on)
+free target address for BAR0: 0xf2030000
+
+config space (first 64 bytes) before:
+00: 86 80 ed 43 02 01 90 02 11 30 03 0c 00 40 00 00
+10: 04 00 01 f2 00 00 00 00 00 00 00 00 00 00 00 00
+20: 00 00 00 00 00 00 00 00 00 00 00 00 58 14 00 10
+30: 00 00 00 00 70 00 00 00 00 00 00 00 10 01 00 00
+[0 baseline] config: BAR0=0xf2010004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+
+step 1: one 4-byte write to BAR0, memory decode stays on
+  $ setpci -s 0000:00:06.0 BASE_ADDRESS_0.L=0xf2030004
+[1 after 4-byte BAR0 write] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+config space (first 64 bytes) after step 1:
+00: 86 80 ed 43 02 01 90 02 11 30 03 0c 00 40 00 00
+10: 04 00 03 f2 00 00 00 00 00 00 00 00 00 00 00 00
+20: 00 00 00 00 00 00 00 00 00 00 00 00 58 14 00 10
+30: 00 00 00 00 70 00 00 00 00 00 00 00 10 01 00 00
+
+step 2: toggle memory decode off and on (2-byte COMMAND writes)
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x100
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x102
+[2 after COMMAND toggle] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0xffffffff | new 0xf2030000+0 = 0x01200080
+
+step 3: move BAR0 back with one 4-byte write, decode on
+  $ setpci -s 0000:00:06.0 BASE_ADDRESS_0.L=0xf2010004
+[3 after 4-byte write back] config: BAR0=0xf2010004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0xffffffff | new 0xf2030000+0 = 0x01200080
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x100
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x102
+[4 after COMMAND toggle] config: BAR0=0xf2010004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+
+rebound 0000:00:06.0 to xhci_hcd
+regression: lsusb in guest:
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 003 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+[   25.679976] usb usb2: Product: xHCI Host Controller
+[   25.679985] usb usb2: Manufacturer: Linux 6.18.66-2.qubes.fc41.x86_64 xhci-hcd
+[   25.680394] usb usb3: Product: xHCI Host Controller
+[   25.680403] usb usb3: Manufacturer: Linux 6.18.66-2.qubes.fc41.x86_64 xhci-hcd
+--- stubdom console (xen_pt lines, last 30):
+[2026-12-12 15:34:35] blkfront: xvdd: barrier or flush: disabled; persistent grants: enabled; indirect descriptors: enabled; bounce buffer: enabled
+[2026-12-12 15:34:36] [00:06.0] xen_pt_realize: Assigning real physical device 00:14.0 to devfn 0x30
+[2026-12-12 15:34:36] [00:06.0] xen_pt_register_regions: IO region 0 registered (size=0x00010000 base_addr=0xa3400000 type: 0x4)
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0006 mismatch! Emulated=0x0010, host=0x0290, syncing to 0x0290.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0010 mismatch! Emulated=0x0000, host=0xa3400004, syncing to 0xa3400004.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0072 mismatch! Emulated=0x0000, host=0x01c2, syncing to 0x0002.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_pm_ctrl_reg_init_off: PCI power management control passthrough is off
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0082 mismatch! Emulated=0x0000, host=0x0086, syncing to 0x0080.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_pci_intx: intx=1
+[2026-12-12 15:34:36] [00:06.0] xen_pt_realize: Real physical device 00:14.0 registered successfully
+[2026-12-12 15:34:36] from-unix: {"return": [{"bus": 0, "devices": [{"irq_pin": 0, "bus": 0, "qdev_id": "", "slot": 0, "class_info": {"class": 1536, "desc": "Host bridge"}, "id": {"device": 4663, "sub
+[2026-12-12 15:34:41] [00:06.0] xen_pt_msgctrl_reg_write: setup MSI (register: 87).
+[2026-12-12 15:34:41] [00:06.0] xen_pt_msi_setup: MSI mapped with pirq 151.
+[2026-12-12 15:35:03] [00:06.0] xen_pt_msi_set_enable: disabling MSI.
+[2026-12-12 15:36:27] blkfront: xvdd: barrier or flush: disabled; persistent grants: enabled; indirect descriptors: enabled; bounce buffer: enabled
+[2026-12-12 15:36:27] [00:06.0] xen_pt_realize: Assigning real physical device 00:14.0 to devfn 0x30
+[2026-12-12 15:36:27] [00:06.0] xen_pt_register_regions: IO region 0 registered (size=0x00010000 base_addr=0xa3400000 type: 0x4)
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0006 mismatch! Emulated=0x0010, host=0x0290, syncing to 0x0290.
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0010 mismatch! Emulated=0x0000, host=0xa3400004, syncing to 0xa3400004.
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0072 mismatch! Emulated=0x0000, host=0x01c2, syncing to 0x0002.
+[2026-12-12 15:36:27] [00:06.0] xen_pt_pm_ctrl_reg_init_off: PCI power management control passthrough is off
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0082 mismatch! Emulated=0x0000, host=0x0086, syncing to 0x0080.
+
+################ 11403 fix diff
+diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c
+index 29744d4..fc84f71 100644
+--- a/hw/xen/xen_pt.c
++++ b/hw/xen/xen_pt.c
+@@ -371,7 +371,7 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+                 return;
+             }
+ 
+-            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
++            emul_mask |= (uint32_t)(((1ULL << (reg->size * 8)) - 1ULL) << ((find_addr & 3) * 8));
+ 
+             /* calculate next address to find */
+             emul_len -= reg->size;
+@@ -400,21 +400,25 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+     val >>= (addr & 3) << 3;
+ 
+     /* store emulated registers after calling their handlers */
+-    write_val = val;
++    emul_mask >>= (addr & 3) << 3;
+     for (index = 0; index < len; index += emul_len) {
+         emul_len = 0;
+-        while (emul_mask & 0xff) {
++        while (index + emul_len < len && (emul_mask & 0xff)) {
+             emul_len++;
+             emul_mask >>= 8;
+         }
+         if (emul_len) {
+-            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+-            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
++            uint32_t saved_w1c = 0;
++            write_val = 0;
++            memcpy(&write_val, d->config + addr + index, emul_len);
++            memcpy(&saved_w1c, d->w1cmask + addr + index, emul_len);
++            memset(d->w1cmask + addr + index, 0, emul_len);
++            pci_default_write_config(d, addr + index, write_val, emul_len);
++            memcpy(d->w1cmask + addr + index, &saved_w1c, emul_len);
+         } else {
+             emul_mask >>= 8;
+             emul_len = 1;
+         }
+-        write_val >>= emul_len * 8;
+     }
+ 
+     memory_region_transaction_commit();
+
+
+======== trace-check.txt (each line of the code blocks of body.md looked up in the published raw logs; lines marked ? are commands, cut marks or labels, not log lines)
+== 11403: 74 source lines
+   [### Actual behavior] 2 lines, 0 not in the sources
+   [### Additional information] 1 lines, 1 not in the sources
+      ? emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+   [<details><summary>Guest trace with the shipped stubdomain</s] 44 lines, 0 not in the sources

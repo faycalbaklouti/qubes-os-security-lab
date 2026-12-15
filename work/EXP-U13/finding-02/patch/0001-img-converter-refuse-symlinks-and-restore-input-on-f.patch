@@ -1,0 +1,299 @@
+diff --git a/qimg-convert-client b/qimg-convert-client
+index 6504b7d..21904d6 100755
+--- a/qimg-convert-client
++++ b/qimg-convert-client
+@@ -23,6 +23,8 @@ from __future__ import print_function
+ 
+ import argparse
+ import os
++import stat
++import tempfile
+ import qubesimgconverter
+ 
+ parser = argparse.ArgumentParser(
+@@ -35,15 +37,71 @@ parser.add_argument('--progress', action='store_true',
+ parser.add_argument('src', metavar='SRC', help='Source path')
+ parser.add_argument('dst', metavar='DST', help='Destination path')
+ 
++
++def _split_gm_spec(spec):
++    if ':' in spec and not os.path.lexists(spec):
++        fmt, path = spec.split(':', 1)
++        if fmt and '/' not in fmt:
++            return fmt, path
++    return None, spec
++
++
++def save_atomic(img, dst_spec):
++    dst_fmt, dst_path = _split_gm_spec(dst_spec)
++    if os.path.islink(dst_path) or os.path.isdir(dst_path):
++        raise ValueError(
++            'Refusing to overwrite symlink or directory: {0}'.format(dst_path))
++
++    existing_mode = None
++    if os.path.exists(dst_path):
++        st = os.lstat(dst_path)
++        if not stat.S_ISREG(st.st_mode):
++            raise ValueError(
++                'Refusing to overwrite non-regular file: {0}'.format(dst_path))
++        existing_mode = stat.S_IMODE(st.st_mode)
++
++    abs_dst = os.path.abspath(dst_path)
++    parent = os.path.dirname(abs_dst)
++    _, ext = os.path.splitext(os.path.basename(abs_dst))
++    fd, tmp_path = tempfile.mkstemp(prefix='.qimg-', suffix=ext, dir=parent)
++    os.close(fd)
++    try:
++        tmp_spec = '{0}:{1}'.format(dst_fmt, tmp_path) if dst_fmt else tmp_path
++        img.save(tmp_spec)
++        if existing_mode is not None:
++            os.chmod(tmp_path, existing_mode)
++        else:
++            umask = os.umask(0)
++            os.umask(umask)
++            os.chmod(tmp_path, 0o666 & ~umask)
++        if os.path.islink(dst_path) or os.path.isdir(dst_path):
++            raise ValueError(
++                'Refusing to overwrite symlink or directory: {0}'.format(
++                    dst_path))
++        os.replace(tmp_path, dst_path)
++    except BaseException:
++        if os.path.lexists(tmp_path):
++            os.unlink(tmp_path)
++        raise
++
++
+ def main():
+     args = parser.parse_args()
+ 
++    _, src_path = _split_gm_spec(args.src)
++    if os.path.islink(src_path):
++        parser.error('Refusing symlink source: {0}'.format(src_path))
++    _, dst_path = _split_gm_spec(args.dst)
++    if os.path.islink(dst_path) or os.path.isdir(dst_path):
++        parser.error(
++            'Refusing to overwrite symlink or directory: {0}'.format(dst_path))
++
+     if args.progress:
+         orig_stdout = open(int(os.environ['SAVED_FD_1']), 'w')
+         print('10', file=orig_stdout)
+     img = qubesimgconverter.Image.get_through_dvm(args.src)
+     if args.progress: print('50', file=orig_stdout)
+-    img.save(args.dst)
++    save_atomic(img, args.dst)
+     if args.progress: print('100', file=orig_stdout)
+ 
+ if __name__ == '__main__':
+diff --git a/qvm-convert-img b/qvm-convert-img
+index c0aa8a3..73d22f3 100755
+--- a/qvm-convert-img
++++ b/qvm-convert-img
+@@ -3,14 +3,19 @@
+ set -e
+ 
+ if [ $# -ne 2 ] ; then
+-        echo usage: $0 '<img to convert> <location converted file>'
++        echo "usage: $0 <img to convert> <location converted file>" >&2
+         exit 1
+ fi
+ 
+-if [ ! -f "$1" ] ; then
+-        echo "image file does not exists: $1"
++if [ -L "$1" ] || [ ! -f "$1" ] ; then
++        echo "image file does not exist or is a symlink: $1" >&2
++        exit 1
++fi
++
++if [ -L "$2" ] || [ -d "$2" ] ; then
++        echo "refusing symlink or directory destination: $2" >&2
+         exit 1
+ fi
+ 
+ exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+-	/usr/lib/qubes/qimg-convert-client "$@"
++	/usr/lib/qubes/qimg-convert-client -- "$@"
+diff --git a/qvm-convert-img-gnome b/qvm-convert-img-gnome
+index 5c622c8..1fe6620 100755
+--- a/qvm-convert-img-gnome
++++ b/qvm-convert-img-gnome
+@@ -1,12 +1,44 @@
+ #!/bin/sh
+ 
+-set -e
++set -eu
+ 
+-[[ $# -eq 1 ]]
++if [ $# -ne 1 ] || [ -L "$1" ] || [ ! -f "$1" ] ; then
++        exit 1
++fi
+ 
+-mv -f "${1}" "${1}-untrusted"
++src_file="$1"
++untrusted="${src_file}-untrusted"
++if [ -L "$untrusted" ] || [ -e "$untrusted" ] ; then
++        echo "Refusing existing backup path: $untrusted" >&2
++        exit 1
++fi
+ 
+-exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+-	/usr/libexec/qubes/qimg-convert-client --progress "${1}-untrusted" "${1}" \
+-| zenity --progress --text "Converting image using Disposable VM..." \
+-	--auto-close --auto-kill
++mv -nT -- "$src_file" "$untrusted"
++
++fifo_dir=$(mktemp -d)
++restore_input=1
++cleanup() {
++        rm -rf -- "$fifo_dir"
++        if [ "$restore_input" -eq 1 ] && [ ! -L "$src_file" ] && [ ! -e "$src_file" ] && \
++                        [ ! -L "$untrusted" ] && [ -f "$untrusted" ] ; then
++                mv -nT -- "$untrusted" "$src_file" || true
++        fi
++}
++trap cleanup EXIT
++
++fifo="$fifo_dir/progress"
++mkfifo -m 0600 "$fifo"
++
++/usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
++	/usr/libexec/qubes/qimg-convert-client --progress -- "$untrusted" "$src_file" >"$fifo" &
++conv_pid=$!
++
++if ! zenity --progress --text "Converting image using Disposable VM..." \
++	--auto-close --auto-kill <"$fifo" ; then
++        kill "$conv_pid" 2>/dev/null || true
++        wait "$conv_pid" 2>/dev/null || true
++        exit 1
++fi
++
++wait "$conv_pid"
++restore_input=0
+diff --git a/qvm-convert-img.gnome b/qvm-convert-img.gnome
+index f21a549..9278504 100755
+--- a/qvm-convert-img.gnome
++++ b/qvm-convert-img.gnome
+@@ -1,14 +1,44 @@
+ #!/bin/sh
+ 
+-set -e
++set -eu
+ 
+-if  [ $# -ne 1 ] ; then
+-exit 1
++if [ $# -ne 1 ] || [ -L "$1" ] || [ ! -f "$1" ] ; then
++        exit 1
+ fi
+ 
+-mv -f "${1}" "${1}-untrusted"
++src_file="$1"
++untrusted="${src_file}-untrusted"
++if [ -L "$untrusted" ] || [ -e "$untrusted" ] ; then
++        echo "Refusing existing backup path: $untrusted" >&2
++        exit 1
++fi
++
++mv -nT -- "$src_file" "$untrusted"
++
++fifo_dir=$(mktemp -d)
++restore_input=1
++cleanup() {
++        rm -rf -- "$fifo_dir"
++        if [ "$restore_input" -eq 1 ] && [ ! -L "$src_file" ] && [ ! -e "$src_file" ] && \
++                        [ ! -L "$untrusted" ] && [ -f "$untrusted" ] ; then
++                mv -nT -- "$untrusted" "$src_file" || true
++        fi
++}
++trap cleanup EXIT
++
++fifo="$fifo_dir/progress"
++mkfifo -m 0600 "$fifo"
++
++/usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
++	/usr/lib/qubes/qimg-convert-client -- "$untrusted" "$src_file" >"$fifo" &
++conv_pid=$!
++
++if ! zenity --progress --text "Converting image using Disposable VM..." \
++	--auto-close --auto-kill <"$fifo" ; then
++        kill "$conv_pid" 2>/dev/null || true
++        wait "$conv_pid" 2>/dev/null || true
++        exit 1
++fi
+ 
+-exec /usr/lib/qubes/qrexec-client-vm '@dispvm' qubes.GetImageRGBA \
+-	/usr/lib/qubes/qimg-convert-client "${1}-untrusted" "${1}" \
+-| zenity --progress --text "Converting image using Disposable VM..." \
+-	--auto-close --auto-kill
++wait "$conv_pid"
++restore_input=0
+diff --git a/qvm-get-image b/qvm-get-image
+index dd2f8ed..42ae441 100755
+--- a/qvm-get-image
++++ b/qvm-get-image
+@@ -19,6 +19,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ 
+ import argparse
++import os
+ import qubesadmin
+ import qubesimgconverter
+ 
+@@ -34,6 +35,10 @@ parser.add_argument('dst', metavar='DST', help='Destination path in this VM')
+ def main():
+     args = parser.parse_args()
+ 
++    dst_path = args.dst.split(':', 1)[1] if (':' in args.dst and not os.path.lexists(args.dst)) else args.dst
++    if os.path.islink(dst_path) or os.path.isdir(dst_path):
++        parser.error('Refusing to overwrite symlink or directory: {0}'.format(dst_path))
++
+     app = qubesadmin.Qubes()
+     try:
+         vm = app.domains[args.vmname]
+diff --git a/qvm-get-tinted-image b/qvm-get-tinted-image
+index 2083305..ffdc857 100755
+--- a/qvm-get-tinted-image
++++ b/qvm-get-tinted-image
+@@ -19,6 +19,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ 
+ import argparse
++import os
+ import qubesadmin
+ import qubesimgconverter
+ 
+@@ -35,6 +36,10 @@ parser.add_argument('dst', metavar='DST', help='Destination path in this VM')
+ def main():
+     args = parser.parse_args()
+ 
++    dst_path = args.dst.split(':', 1)[1] if (':' in args.dst and not os.path.lexists(args.dst)) else args.dst
++    if os.path.islink(dst_path) or os.path.isdir(dst_path):
++        parser.error('Refusing to overwrite symlink or directory: {0}'.format(dst_path))
++
+     app = qubesadmin.Qubes()
+     try:
+         vm = app.domains[args.vmname]
+diff --git a/qvm_convert_img_nautilus.py b/qvm_convert_img_nautilus.py
+index 1fc5c81..f2b3b03 100755
+--- a/qvm_convert_img_nautilus.py
++++ b/qvm_convert_img_nautilus.py
+@@ -28,6 +28,10 @@ class ConvertImgItemExtension(GObject.GObject, Nautilus.MenuProvider):
+             if file_obj.is_directory():
+                 return
+ 
++            path = file_obj.get_location().get_path()
++            if not path or os.path.islink(path):
++                return
++
+             # Do not attach context menu  to anything other that a file
+             # local files only; not remote
+             if file_obj.get_uri_scheme() != 'file':
+@@ -56,6 +60,9 @@ class ConvertImgItemExtension(GObject.GObject, Nautilus.MenuProvider):
+                 return
+ 
+             gio_file = file_obj.get_location()
+-            cmd = ['/usr/lib/qubes/qvm-convert-img.gnome', gio_file.get_path()]
++            path = gio_file.get_path()
++            if not path or os.path.islink(path):
++                continue
++            cmd = ['/usr/lib/qubes/qvm-convert-img.gnome', path]
+             pid = GLib.spawn_async(cmd)[0]
+             GLib.spawn_close_pid(pid)

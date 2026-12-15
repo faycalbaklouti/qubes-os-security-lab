@@ -1,0 +1,30 @@
+# Lane IF6 Triage — Updates, Templates, Dist-Upgrade, and Installer Issues (2026-12-12)
+
+- QubesOS/qubes-issues#10117 | doable (selected, Fix 1) | Confirmed on R4.3 by @deeplow and @jmynes: `ProgressPage` only connects `GtkTreeView::row-activated` (skipped by GTK on rapid clicks / slight drag between press and release) instead of `GtkTreeSelection::changed`, and indexes `self.vms_to_update` by `TreePath` index instead of reading `model[tree_iter][0]` (wrong qube when `summary_list` is sorted).
+- QubesOS/qubes-issues#10392 | doable (selected, Fix 2) | Confirmed on R4.3 by @andrewdavidwong and @Euwiiwueir, reproduced verbatim on live R4.3.2 `debian-13-xfce`: `qubes-builder-debian` removes `/var/cache/apt/archives`, and `vmupdate` `APT.upgrade_internal()` recreates `archives/partial` as `0755 root:root` instead of `0700 _apt:root`, forcing `pkgAcquire::Run` to drop `_apt` sandboxing (`13: Permission denied`) and download packages unsandboxed as `root`.
+- QubesOS/qubes-issues#11349 | being worked on | Cross-referenced by open PR `QubesOS/qubes-core-admin#1020` (`jayeshv18`).
+- QubesOS/qubes-issues#11276 | skip | Upstream Fedora Anaconda `en_GB` translation placeholder bug (`%s` instead of `{}`), not in `QubesOS/qubes-anaconda`.
+- QubesOS/qubes-issues#11251 | being worked on | `@ben-grande` solved locally as `good first issue` and `@pi8tol` claimed it.
+- QubesOS/qubes-issues#11196 | being worked on | Covered by open PR `QubesOS/qubes-core-admin-linux#252` (`besendorf`).
+- QubesOS/qubes-issues#11111 | skip | Default `qubesctl` dom0 targeting kept for R4.x backwards compatibility per `@ben-grande`; `@unman` took documentation update.
+- QubesOS/qubes-issues#11103 | skip | Covered by our open PRs `QubesOS/qubes-core-admin-linux#250` and `QubesOS/qubes-desktop-linux-manager#363` (live R4.3.2 test with interrupted `dpkg` confirmed `qubes-vm-update` emits `done error` and exits 24 cleanly once non-0..100 stderr tokens are not parsed as progress).
+- QubesOS/qubes-issues#11043 | skip | Covered by our open PR `QubesOS/qubes-core-admin-linux#250` / DNF5 progress reporting on R4.3.2.
+- QubesOS/qubes-issues#10946 | skip | Reporter provided no logs (`needs diagnosis`, waiting on `journalctl` per `@Atrate`).
+- QubesOS/qubes-issues#10929 | skip | Reporter upgraded `qubes-core-agent` mid-run (`4.3.40 -> 4.3.45`); could not reproduce hang on R4.3.2 (`qubes-core-dom0-linux-4.3.26`).
+- QubesOS/qubes-issues#10919 | skip | Feature request (`skip-update` did not exist in R4.2 `vmupdate`; R4.3 `vmupdate` already honours `skip-update`).
+- QubesOS/qubes-issues#10873 | skip | Transient RPM sqlite issue on Debian UpdateVM that `@ben-grande` noted did not reproduce on second run.
+- QubesOS/qubes-issues#10851 | skip | Reporter ran out of dom0 disk space during install; freeing space / `dnf clean packages` resolved transfer; insufficient logs per `@marmarek`.
+- QubesOS/qubes-issues#10755 | skip | Root cause is `AssignedCollection` in `qubes-core-admin` (`C: core` / `C: networking`, outside IF6 repos) allowing wildcard `*` and concrete `device_id` assignments simultaneously.
+- QubesOS/qubes-issues#10722 | being worked on | Cross-referenced by open PR `QubesOS/qubes-core-agent-linux#638` (`crass`).
+- QubesOS/qubes-issues#10721 | skip | No reproducer (`Steps to reproduce: ???`, transient single occurrence cleared after reboot).
+- QubesOS/qubes-issues#10716 | being worked on | Cross-referenced by open PR `QubesOS/qubes-core-agent-linux#638` (`crass`).
+- QubesOS/qubes-issues#10652 | skip | Slow/hung upstream Fedora `kernel-core` RPM posttrans `dracut` scriptlet inside template, not a Qubes updater defect.
+- QubesOS/qubes-issues#10484 | skip | Enhancement request for pre-upgrade `vm-pool` free-space heuristic in `qubes-dist-upgrade`.
+- QubesOS/qubes-issues#10473 | obsolete | Already fixed on `QubesOS/qubes-desktop-linux-manager` `main` (`571655ec`, `c2981c38`).
+- QubesOS/qubes-issues#10377 | skip | Intentional CLI `dnf list` parity per `@ben-grande` (all repo packages appear under `Available Templates`).
+- QubesOS/qubes-issues#9969 | being worked on | Design discussion open (AC vs battery suspend inhibition in `vmupdate` vs GUI) and `@alimirjamali` claimed it.
+- QubesOS/qubes-issues#9849 | skip | Requires async refactor of `SummaryPage.populate_restart_list()` across `qubesadmin` property calls; deferred behind two smaller surgical fixes (`#10117`, `#10392`).
+- QubesOS/qubes-issues#9449 | obsolete | R4.2-only `eol-4.2-candidate` `KeyError` in older `apply_updates_to_appvm()`.
+- QubesOS/qubes-issues#8858 | obsolete | Fixed on `QubesOS/qubes-desktop-linux-manager` `main` by `#322`.
+- QubesOS/qubes-issues#8796 | being worked on | Covered by open PR `QubesOS/qubes-desktop-linux-manager#345` (`hippalectryon-0`).
+- QubesOS/qubes-issues#7250 | skip | Changing `qvm-template reinstall` semantics when the exact installed EVR is no longer in the repo requires a maintainer design call (`dnf reinstall` parity vs automatic upgrade fallback).

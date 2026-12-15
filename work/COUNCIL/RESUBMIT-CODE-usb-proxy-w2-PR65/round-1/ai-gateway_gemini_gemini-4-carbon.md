@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md`, load required skills and inspect all referenced files and repository context before writing the review. I'll stop when the requested critique sections are complete and verified against the source tree.

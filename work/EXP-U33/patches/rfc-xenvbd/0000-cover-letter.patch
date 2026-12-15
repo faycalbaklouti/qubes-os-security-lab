@@ -1,0 +1,30 @@
+From 3f5ba12d73e7d751ddf525c4a526878b3213709a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 10:49:44 +0000
+Subject: [RFC PATCH 0/3] xenvbd: Harden multi-queue count, sector-size updates, SG bounds, and ring waits
+
+These three patches harden xenvbd against malformed or runtime-changed backend XenStore values and shared-ring response counts on master (df4cd2c55715):
+
+1. Patch 1 clamps a zero multi-queue-max-queues read in FrontendSetNumQueues to 1 so __RingGetBlkifRing cannot divide by zero on the first I/O request.
+2. Patch 2 caps sector-size at PAGE_SIZE, ignores runtime sector-size changes on backend XenStore watch events while connected, checks that TransferSectors * BLKIF_SECTOR_SIZE fits in Srb->DataTransferLength, and adds a release bounds check in AdapterGetNextSGEntry.
+3. Patch 3 bounds BlkifRingPoll against req_prod_pvt - rsp_cons with single ReadNoFence loads of rsp->id and rsp->status, and adds Event clearing plus a 120-second overall timeout to __WaitState.
+
+I cannot add a Signed-off-by line: I contribute anonymously, and Xen Project DCO sign-off requires the author's real name. If any of these fixes are useful, please feel free to take them over or rewrite them under your own name.
+
+Prepared with AI assistance.
+
+faycalbaklouti (3):
+  xenvbd: Clamp zero multi-queue-max-queues to one queue
+  xenvbd: Bound sector-size, reject live changes, and check SG bounds
+  xenvbd: Bound BlkifRingPoll rsp_prod and time out __WaitState
+
+ src/xenvbd/adapter.c  |  6 +++++-
+ src/xenvbd/frontend.c | 32 +++++++++++++++++++++++++++++++-
+ src/xenvbd/ring.c     | 29 +++++++++++++++++++++++++----
+ 3 files changed, 61 insertions(+), 6 deletions(-)
+
+
+base-commit: df4cd2c55715cbca1e8f5739e346830e5f09d297
+-- 
+2.43.0
+

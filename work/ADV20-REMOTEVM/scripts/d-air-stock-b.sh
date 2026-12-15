@@ -1,0 +1,1 @@
+bash /root/adv20/run/gui-evidence-b.sh arm1-stock arm1-stock-AIR no

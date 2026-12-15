@@ -1,0 +1,16 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W4/T7, “calls addressed to a RemoteVM resolve the same either way.” | Narrow this to “The RemoteVM calls I checked resolved the same either way.” The proof records selected policy decisions. Apply the same qualification to “every call through a RemoteVM resolves as before” on the proof page. See `SECURITY-WRITING.md` §4 and [qubes-doc#1765](https://github.com/QubesOS/qubes-doc/pull/1765).
+- W9, “A direct call needs no grant” | Write “A direct call needs no desktop grant.” The distinction matters because the caller still needs authorization. See `DOCS.md` §§6–7.
+- S2/S6, “Deleting the allow rules on lines 160-162 closes the bypass, and the deny on line 165 stays.” | Prefer “I propose removing the allow rules on lines 160-162 and keeping the deny on line 165.” This distinguishes the proposed change from the reported results.
+- W7/S3, “It can also reach” and “The default configuration isn't affected” | Keep both. The preceding sentence supplies the pronoun’s antecedent, and the default configuration is the topic of the second sentence. Neither checker prompt identifies a substantive ambiguity.
+- Title, opening and priority | Keep the caller as the subject and the configuration limits near the opening. The title describes the problem rather than prescribing a fix. The priority is a reporting decision, not a documented repository convention. See `ISSUES.md` §§3, 5 and 7 and `SECURITY-WRITING.md` §§2–4.
+- Scope and omissions | Keep the two repositories’ reports separate. Retain the distinction between the live test setup and offline policy checks, the two agents’ location, and the desktop listener limitation. Leave untested services and broader impact claims out. See `ISSUES.md` §8 and [qubes-issues#11331](https://github.com/QubesOS/qubes-issues/issues/11331).
+- Evidence placement and links | Keep the visible result, the linked design rationale and the three separate folds. Leave environment details and secondary comparisons on the proof page. The desktop guide reference now includes the example it describes. Full folds are a submission requirement rather than a demonstrated preference of this repository. See `PRS.md` §2.3 and D2.6.
+- S6, “Models used: …” | Retain the required attribution and closing disclosure. Record the single warning as an exception for the mandatory attribution line. The checker reports no failures. See D2.1 and [desktop-linux-manager#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+- Posting prerequisites | Treat `TRACKER_SHA` as the documented staging token under `POSTING.md` §1. The final public link, logged-out access, duplicate check, upstream freshness and final style check remain unverified here.
+
+CHOICE: A separate issue in the repository that owns the policy, with a direct question about a follow-up PR. The paired [qubes-salt-config#3](https://github.com/slchris/qubes-salt-config/pull/3) and [qubes-air#90](https://github.com/slchris/qubes-air/pull/90) cited in `PLAN.md` support separate, related work items. They do not establish an issue-first requirement. Plain paragraphs avoid imposing another project's issue template.
+
+VERDICT: ready after the non-blocking changes

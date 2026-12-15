@@ -1,0 +1,36 @@
+From 32b4331d3cd335009c380bfabf2c35f0bd880c4b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 06:47:42 +0000
+Subject: [PATCH] dracut: honour repeated rd.qubes.hide_pci options
+
+The getarg helper returns only the last occurrence of an option. With
+"rd.qubes.hide_pci=03:00.0 rd.qubes.hide_pci=04:00.0" on the kernel
+command line, 03:00.0 stays bound to its dom0 driver without any
+warning.
+
+Collect the values of all occurrences with getargs.
+
+Fixes QubesOS/qubes-issues#11359
+---
+ dracut/modules.d/90qubes-pciback/qubes-pciback.sh | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+index 713908c..d8deb52 100755
+--- a/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++++ b/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
+@@ -52,7 +52,10 @@ fi
+ HIDE_PCI=$(set -o pipefail; { lspci -mm -n | awk "/^[^ ]* \"$re/ {print \$1}";}) ||
+     die 'Cannot obtain list of PCI devices to unbind.'
+ 
+-manual_pcidevs=$(getarg rd.qubes.hide_pci)
++# getargs prints one line per occurrence, and the option name for one
++# without a value
++manual_pcidevs=$(getargs rd.qubes.hide_pci | grep -vxF rd.qubes.hide_pci)
++manual_pcidevs=${manual_pcidevs//$'\n'/,}
+ case $manual_pcidevs in
+ (*[!0-9a-f_.:,-]*) warn 'Bogus rd.qubes.hide_pci option - fix your kernel command line!';;
+ esac
+-- 
+2.43.0
+

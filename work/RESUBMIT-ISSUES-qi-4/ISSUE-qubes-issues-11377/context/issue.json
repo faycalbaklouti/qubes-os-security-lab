@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11377,
+ "title": "qrexec-daemon and qrexec-agent fail on control-vchan payloads over 4 KiB [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-core-qrexec` `main` `af105736`)\n\n### Brief summary\n\n`qrexec-daemon` and `qrexec-agent` send and receive control-vchan messages in a single `libvchan_send()`/`libvchan_recv()` call. Because the Xen control vchan ring is 4096 bytes, a control payload above 4 KiB fails instead of being chunked.\n\n### Steps to reproduce\n\n1. Send a qrexec control message whose payload exceeds the 4096-byte Xen control vchan ring (e.g., long service command line).\n2. Observe `qrexec-daemon` / `qrexec-agent` control-vchan I/O.\n\n### Expected behavior\n\nControl-vchan sends and receives loop across the ring in chunks up to the protocol maximum.\n\n### Actual behavior\n\nThe single-shot `libvchan_send()` / `libvchan_recv()` call fails when the payload exceeds 4096 bytes.\n\n### Additional information\n\nVerified on Fedora 41 and Fedora 44 containers with ASan/UBSan (`406/406` `./run-tests` and 3x100k fuzz runs). Not a Qubes OS run.\n\nPR: https://github.com/QubesOS/qubes-core-qrexec/pull/261\n\nASan/UBSan harness with a 4096-byte ring (Fedora 41):\n\n```text\nASAN PRE-FIX: trigger_ok=False exec_ok=False cli_vm=-1 cli_dom0=125 daemon_rc=1\nASAN POST-FIX: trigger_ok=True exec_ok=True cli_vm=126 cli_dom0=0 daemon_rc=None\n```\n\nThe new in-repo socket tests time out on `main` (`PRE_SOCK_AGENT_RC=124 PRE_SOCK_DAEMON_RC=124`) and pass in the full run with the fix:\n\n```text\nqrexec/tests/socket/agent.py::TestAgentExecQubesRpc::test_max_size_exec_cmdline PASSED [ 60%]\nqrexec/tests/socket/daemon.py::TestDaemon::test_large_ctrl_vchan_messages PASSED [ 71%]\n================== 406 passed, 4 warnings in 76.23s (0:01:16) ==================\n```\n\nFull log (build, harness, socket tests, `./run-tests`, fuzzers; 2,500 lines, mostly compiler output): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11377-11378/01-02-qrexec-fc41.log\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:31:20Z",
+ "updatedAt": "2026-12-13T00:19:21Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11377",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: core"
+   },
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-qrexec/pull/261",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

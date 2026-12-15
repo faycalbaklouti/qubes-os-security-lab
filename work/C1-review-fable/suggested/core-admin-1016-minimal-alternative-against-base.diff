@@ -1,0 +1,81 @@
+diff --git a/qubes-rpc/qubes.GetDate b/qubes-rpc/qubes.GetDate
+index 95d8f03f..6342db51 100755
+--- a/qubes-rpc/qubes.GetDate
++++ b/qubes-rpc/qubes.GetDate
+@@ -19,11 +19,22 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import fcntl
+ import qubesadmin
+ import os
++import signal
+ import subprocess
+ import sys
+ 
++# Requests are passed to the clockvm one at a time and with a timeout: each one
++# keeps a qrexec-client (33 grant pages) in dom0 until the clockvm answers.
++LOCK_PATH = "/run/qubes/qubes.GetDate.lock"
++# how long the clockvm may take to answer one request
++CLOCKVM_TIMEOUT = 10
++# how long to wait for requests of other qubes; every running qube asks at the
++# same time after resume from suspend
++LOCK_TIMEOUT = 60
++
+ def main(argv):
+     args = len(sys.argv)
+     if not (1 <= args <= 2):
+@@ -46,8 +57,17 @@ def main(argv):
+         os.execve("/usr/bin/date", ("date", "-u", date_arg), env)
+     else:
+         # passthrough request to the clockvm
+-        p = clockvm.run_service("qubes.GetDate" + arg, stdout=None, stdin=subprocess.DEVNULL)
+-        p.wait()
++        signal.alarm(LOCK_TIMEOUT)
++        with open(LOCK_PATH, "w") as lock:
++            fcntl.flock(lock, fcntl.LOCK_EX)
++            signal.alarm(0)
++            p = clockvm.run_service("qubes.GetDate" + arg, stdout=None, stdin=subprocess.DEVNULL)
++            try:
++                p.wait(timeout=CLOCKVM_TIMEOUT)
++            except subprocess.TimeoutExpired:
++                p.kill()
++                p.wait()
++                sys.exit(1)
+ 
+ if __name__ == '__main__':
+     main(sys.argv)
+diff --git a/qvm-tools/qvm-sync-clock b/qvm-tools/qvm-sync-clock
+index 930cef85..166ec019 100755
+--- a/qvm-tools/qvm-sync-clock
++++ b/qvm-tools/qvm-sync-clock
+@@ -23,8 +23,11 @@ import sys
+ import os
+ import re
+ import subprocess
++import threading
+ from qubesadmin import Qubes
+ 
++CLOCKVM_TIMEOUT = 10
++
+ def main():
+     os.environ['LC_ALL'] = 'C'
+     if os.geteuid() != 0:
+@@ -41,8 +44,15 @@ def main():
+             clockvm.name))
+         sys.exit(0)
+ 
+-    with clockvm.run_service('qubes.GetDate+nanoseconds') as p:
+-        untrusted_date_out = p.stdout.read(36)
++    p = clockvm.run_service('qubes.GetDate+nanoseconds')
++    # do not wait forever for the clockvm
++    timer = threading.Timer(CLOCKVM_TIMEOUT, p.kill)
++    timer.start()
++    try:
++        with p:
++            untrusted_date_out = p.stdout.read(36)
++    finally:
++        timer.cancel()
+     try:
+         untrusted_date_out.decode('ascii', 'strict')
+     except UnicodeDecodeError:

@@ -1,0 +1,1512 @@
+# arm no-purge: save() skips expired rules in the file but keeps them in self.rules, as on main
+# $ podman exec -w /w/arm -e QUBES_TEST_SKIP_DEP=1 -e PYTHONPATH=test-packages:/opt/qubes-core-qrexec rev999-fc41 timeout 600 ./run-tests -q -p no:cacheprovider -rfE qubes/tests/firewall.py qubes/tests/vm/mix/net.py
+losetup: /tmp/tmp.SbxDbalSF0: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+..............x.....x................................FEFFEFEFsFFFFFFFFFF [ 94%]
+FFFF                                                                     [100%]
+==================================== ERRORS ====================================
+________ ERROR at teardown of TC_10_Firewall.test_006_auto_expire_rules ________
+
+self = <qubes.tests.firewall.TC_10_Firewall testMethod=test_006_auto_expire_rules>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=37169.246076939 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=37169.246076939 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.firewall.TC_10_Firewall testMethod=test_006_auto_expire_rules>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+_____ ERROR at teardown of TC_10_Firewall.test_008_load_auto_expire_rules ______
+
+self = <qubes.tests.firewall.TC_10_Firewall testMethod=test_008_load_auto_expire_rules>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539218 Firewall._expire_rules()>, <TimerHandle when=37169.246079186996 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.7539218 Firewall._expire_rules()>, <TimerHandle when=37169.246079186996 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.firewall.TC_10_Firewall testMethod=test_008_load_auto_expire_rules>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+_____ ERROR at teardown of TC_10_Firewall.test_009_clone_auto_expire_rules _____
+
+self = <qubes.tests.firewall.TC_10_Firewall testMethod=test_009_clone_auto_expire_rules>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.75392264 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539222 Firewall._expire_rules()>, <TimerHandle when=37169.246098514 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.75392264 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539222 Firewall._expire_rules()>, <TimerHandle when=37169.246098514 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.firewall.TC_10_Firewall testMethod=test_009_clone_auto_expire_rules>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+=================================== FAILURES ===================================
+__________________ TC_10_Firewall.test_006_auto_expire_rules ___________________
+
+    def test_006_auto_expire_rules(self):
+        self.vm.app.vmm.offline_mode = False
+        fw = qubes.firewall.Firewall(self.vm, True)
+        rules = [
+            qubes.firewall.Rule(None, action="drop", proto="icmp"),
+            qubes.firewall.Rule(None, action="drop", proto="tcp", dstports=80),
+            qubes.firewall.Rule(
+                None,
+                action="accept",
+                proto="udp",
+                dstports=67,
+                expire=int(datetime.datetime.now().timestamp()) + 5,
+            ),
+            qubes.firewall.Rule(None, action="accept", specialtarget="dns"),
+        ]
+        fw.rules = list(rules)
+        fw.save()
+        self.assertEqual(fw.rules, rules)
+        self.loop.run_until_complete(asyncio.sleep(3))
+        # still old rules should be there
+        self.assertEqual(fw.rules, rules)
+    
+        rules.pop(2)
+        self.loop.run_until_complete(asyncio.sleep(3))
+        # expect new rules
+>       self.assertEqual(fw.rules, rules)
+E       AssertionError: Lists differ: [<qub[124 chars]x7d140083f610>, <qubes.firewall.Rule object at 0x7d140083fa70>] != [<qub[124 chars]x7d140083fa70>]
+E       
+E       First differing element 2:
+E       <qubes.firewall.Rule object at 0x7d140083f610>
+E       <qubes.firewall.Rule object at 0x7d140083fa70>
+E       
+E       First list contains 1 additional elements.
+E       First extra element 3:
+E       <qubes.firewall.Rule object at 0x7d140083fa70>
+E       
+E         [<qubes.firewall.Rule object at 0x7d140083f570>,
+E          <qubes.firewall.Rule object at 0x7d140083f9d0>,
+E       -  <qubes.firewall.Rule object at 0x7d140083f610>,
+E          <qubes.firewall.Rule object at 0x7d140083fa70>]
+
+qubes/tests/firewall.py:603: AssertionError
+________________ TC_10_Firewall.test_007_load_v2_empty_dsthost _________________
+
+self = <qubes.tests.firewall.TC_10_Firewall testMethod=test_007_load_v2_empty_dsthost>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=37169.246084148 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=37169.246084148 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.firewall.TC_10_Firewall testMethod=test_007_load_v2_empty_dsthost>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+________________ TC_10_Firewall.test_008_load_auto_expire_rules ________________
+
+    def test_008_load_auto_expire_rules(self):
+        # saved by a qubesd that stopped before the first rule expired
+        xml_txt = """<firewall version="2">
+            <rules>
+                <rule>
+                    <properties>
+                        <property name="action">accept</property>
+                        <property name="expire">1373300257</property>
+                    </properties>
+                </rule>
+                <rule>
+                    <properties>
+                        <property name="action">drop</property>
+                    </properties>
+                </rule>
+            </rules>
+        </firewall>
+        """
+        with open(os.path.join("/tmp", self.vm.firewall_conf), "w") as f:
+            f.write(xml_txt)
+        self.vm.app.vmm.offline_mode = False
+        rules = [qubes.firewall.Rule(None, action="drop")]
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw = qubes.firewall.Firewall(self.vm, True)
+            self.loop.run_until_complete(asyncio.sleep(0))
+>       fire_event.assert_called_once_with("firewall-changed")
+
+qubes/tests/firewall.py:649: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'fire_event' to be called once. Called 3 times.
+E           Calls: [call('firewall-changed'), call('firewall-changed'), call('firewall-changed')].
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+_______________ TC_10_Firewall.test_009_clone_auto_expire_rules ________________
+
+    def test_009_clone_auto_expire_rules(self):
+        other = qubes.firewall.Firewall(TestVM(), False)
+        other.rules = [
+            qubes.firewall.Rule(None, action="accept", expire=1373300257),
+            qubes.firewall.Rule(None, action="drop"),
+        ]
+        self.vm.app.vmm.offline_mode = False
+        fw = qubes.firewall.Firewall(self.vm, False)
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw.clone(other)
+            self.loop.run_until_complete(asyncio.sleep(0))
+>       fire_event.assert_called_once_with("firewall-changed")
+
+qubes/tests/firewall.py:664: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'fire_event' to be called once. Called 3 times.
+E           Calls: [call('firewall-changed'), call('firewall-changed'), call('firewall-changed')].
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+________________ TC_10_Firewall.test_010_auto_expire_removed_vm ________________
+
+self = <qubes.tests.firewall.TC_10_Firewall testMethod=test_010_auto_expire_removed_vm>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539192 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539171 Firewall._expire_rules()>, <TimerHandle when=37169.2460808 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.7539192 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539171 Firewall._expire_rules()>, <TimerHandle when=37169.2460808 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.firewall.TC_10_Firewall testMethod=test_010_auto_expire_removed_vm>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+___________________ TC_00_NetVMMixin.test_141_netvm_invalid ____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_141_netvm_invalid>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539217 Firewall._expire_rules()>, <TimerHandle when=-423926196.75392044 Firewall._expire_rules()>, <TimerHandle when=37169.246077931006 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.7539217 Firewall._expire_rules()>, <TimerHandle when=-423926196.75392044 Firewall._expire_rules()>, <TimerHandle when=37169.246077931006 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_141_netvm_invalid>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+____________________ TC_00_NetVMMixin.test_142_netvm_netvm _____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_142_netvm_netvm>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539159 Firewall._expire_rules()>, <TimerHandle when=-423926196.753906 Firewall._expire_rules()>, <TimerHandle when=37169.246081477 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.7539159 Firewall._expire_rules()>, <TimerHandle when=-423926196.753906 Firewall._expire_rules()>, <TimerHandle when=37169.246081477 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_142_netvm_netvm>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+___________________ TC_00_NetVMMixin.test_143_netvm_loopback ___________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_143_netvm_loopback>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.75390655 Firewall._expire_rules()>, <TimerHandle when=-423926196.75390273 Firewall._expire_rules()>, <TimerHandle when=37169.246097170006 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.75390655 Firewall._expire_rules()>, <TimerHandle when=-423926196.75390273 Firewall._expire_rules()>, <TimerHandle when=37169.246097170006 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_143_netvm_loopback>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+__________________ TC_00_NetVMMixin.test_144_netvm_loopback2 ___________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_144_netvm_loopback2>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539212 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539193 Firewall._expire_rules()>, <TimerHandle when=37169.246079690005 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.7539212 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539193 Firewall._expire_rules()>, <TimerHandle when=37169.246079690005 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_144_netvm_loopback2>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+____________________ TC_00_NetVMMixin.test_145_netvm_change ____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_145_netvm_change>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539226 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539222 Firewall._expire_rules()>, <TimerHandle when=37169.246078409 Firewall._expire_rules()>]
+E        +  where [<TimerHandle when=-423926196.7539226 Firewall._expire_rules()>, <TimerHandle when=-423926196.7539222 Firewall._expire_rules()>, <TimerHandle when=37169.246078409 Firewall._expire_rules()>] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_145_netvm_change>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+____________________ TC_00_NetVMMixin.test_146_netvm_defer _____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_146_netvm_defer>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539235 Firewall._expire_rules()>, <TimerHandle when=37169.246076491 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539235 Firewall._expire_rules()>, <TimerHandle when=37169.246076491 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_146_netvm_defer>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+_________________________ TC_00_NetVMMixin.test_150_ip _________________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_150_ip>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539229 Firewall._expire_rules()>, <TimerHandle when=37169.246076545 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539229 Firewall._expire_rules()>, <TimerHandle when=37169.246076545 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_150_ip>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+_____________________ TC_00_NetVMMixin.test_151_ip_invalid _____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_151_ip_invalid>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.75392264 Firewall._expire_rules()>, <TimerHandle when=37169.246079641 Firewall._expire_r... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.75392264 Firewall._expire_rules()>, <TimerHandle when=37169.246079641 Firewall._expire_r... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_151_ip_invalid>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+________________________ TC_00_NetVMMixin.test_160_ip6 _________________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_160_ip6>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539218 Firewall._expire_rules()>, <TimerHandle when=37169.246081136 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539218 Firewall._expire_rules()>, <TimerHandle when=37169.246081136 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_160_ip6>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+____________________ TC_00_NetVMMixin.test_161_ip6_invalid _____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_161_ip6_invalid>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539224 Firewall._expire_rules()>, <TimerHandle when=37169.246078598 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539224 Firewall._expire_rules()>, <TimerHandle when=37169.246078598 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_161_ip6_invalid>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+_______________ TC_00_NetVMMixin.test_170_provides_network_netvm _______________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_170_provides_network_netvm>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539212 Firewall._expire_rules()>, <TimerHandle when=37169.246079094 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539212 Firewall._expire_rules()>, <TimerHandle when=37169.246079094 Firewall._expire_ru... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_170_provides_network_netvm>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+______________________ TC_00_NetVMMixin.test_180_shutdown ______________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_180_shutdown>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.753921 Firewall._expire_rules()>, <TimerHandle when=37169.246078792996 Firewall._expire_... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.753921 Firewall._expire_rules()>, <TimerHandle when=37169.246078792996 Firewall._expire_... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_180_shutdown>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+____________ TC_00_NetVMMixin.test_190_domain_load_firewall_broken _____________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_190_domain_load_firewall_broken>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539192 Firewall._expire_rules()>, <TimerHandle when=37169.246081410005 Firewall._expire... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539192 Firewall._expire_rules()>, <TimerHandle when=37169.246081410005 Firewall._expire... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_190_domain_load_firewall_broken>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+____________________ TC_00_NetVMMixin.test_200_vmid_to_ipv4 ____________________
+
+self = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_200_vmid_to_ipv4>
+
+    def cleanup_loop(self):
+        """Check if the loop is empty"""
+        # XXX BEWARE this is touching undocumented, implementation-specific
+        # attributes of the loop. This is most certainly unsupported and likely
+        # will break when messing with: Python version, kernel family, loop
+        # implementation, a combination thereof, or other things.
+        # KEYWORDS for searching:
+        #   win32, SelectorEventLoop, ProactorEventLoop, uvloop, gevent
+    
+        global libvirt_event_impl
+    
+        # really destroy all objects that could have used loop and/or libvirt
+        gc.collect()
+    
+        # Check for unfinished libvirt business.
+        if libvirt_event_impl is not None:
+            try:
+                self.loop.run_until_complete(
+                    asyncio.wait_for(libvirt_event_impl.drain(), timeout=30)
+                )
+            except asyncio.TimeoutError:
+                raise AssertionError(
+                    "libvirt event impl drain timeout, loop tasks: %s, pending:"
+                    " %s"
+                    % (
+                        asyncio.all_tasks(loop=self.loop),
+                        libvirt_event_impl._pending,
+                    )
+                )
+    
+        # this is stupid, but apparently it requires two passes
+        # to cleanup SIGCHLD handlers
+        self.loop.stop()
+        self.loop.run_forever()
+        self.loop.stop()
+        self.loop.run_forever()
+    
+        # and finally, cancel remaining tasks
+        to_cancel = asyncio.all_tasks(self.loop)
+        if to_cancel:
+            for task in to_cancel:
+                self.log.warning("Leftover task: %r", task)
+                task.cancel()
+    
+        self.loop.run_until_complete(
+            asyncio.gather(*to_cancel, return_exceptions=True)
+        )
+    
+        for task in to_cancel:
+            if task.cancelled():
+                continue
+            if task.exception() is not None:
+                self.log.warning(
+                    "Unhandled exception during test %r shutdown: %r",
+                    task,
+                    task.exception(),
+                )
+    
+        # Check there are no Tasks left.
+        assert not self.loop._ready
+>       assert not self.loop._scheduled
+E       assert not [<TimerHandle when=-423926196.7539202 Firewall._expire_rules()>, <TimerHandle when=37169.246080779994 Firewall._expire... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...]
+E        +  where [<TimerHandle when=-423926196.7539202 Firewall._expire_rules()>, <TimerHandle when=37169.246080779994 Firewall._expire... when=37181.84170846>, <TimerHandle cancelled when=37181.874206941>, <TimerHandle cancelled when=37181.855381399>, ...] = <_UnixSelectorEventLoop running=False closed=False debug=False>._scheduled
+E        +    where <_UnixSelectorEventLoop running=False closed=False debug=False> = <qubes.tests.vm.mix.net.TC_00_NetVMMixin testMethod=test_200_vmid_to_ipv4>.loop
+
+qubes/tests/__init__.py:639: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/firewall.py:34
+  /w/arm/qubes/tests/firewall.py:34: PytestCollectionWarning: cannot collect test class 'TestOption' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestOption(qubes.firewall.RuleChoice):
+
+qubes/tests/firewall.py:40
+  /w/arm/qubes/tests/firewall.py:40: PytestCollectionWarning: cannot collect test class 'TestVMM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVMM(object):
+
+qubes/tests/firewall.py:45
+  /w/arm/qubes/tests/firewall.py:45: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestApp(object):
+
+qubes/tests/firewall.py:50
+  /w/arm/qubes/tests/firewall.py:50: PytestCollectionWarning: cannot collect test class 'TestVM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVM(object):
+
+qubes/tests/firewall.py::TC_00_RuleChoice::test_000_accept_allowed
+  /w/arm/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_006_auto_expire_rules - ...
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_007_load_v2_empty_dsthost
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_008_load_auto_expire_rules
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_009_clone_auto_expire_rules
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_010_auto_expire_removed_vm
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_141_netvm_invalid - ...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_142_netvm_netvm - as...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_143_netvm_loopback
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_144_netvm_loopback2
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_145_netvm_change - a...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_146_netvm_defer - as...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_150_ip - assert not ...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_151_ip_invalid - ass...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_160_ip6 - assert not...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_161_ip6_invalid - as...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_170_provides_network_netvm
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_180_shutdown - asser...
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_domain_load_firewall_broken
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_200_vmid_to_ipv4 - a...
+ERROR qubes/tests/firewall.py::TC_10_Firewall::test_006_auto_expire_rules - a...
+ERROR qubes/tests/firewall.py::TC_10_Firewall::test_008_load_auto_expire_rules
+ERROR qubes/tests/firewall.py::TC_10_Firewall::test_009_clone_auto_expire_rules
+19 failed, 51 passed, 1 skipped, 2 xfailed, 5 warnings, 3 errors in 13.20s

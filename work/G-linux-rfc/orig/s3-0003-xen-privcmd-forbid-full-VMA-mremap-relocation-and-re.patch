@@ -1,0 +1,109 @@
+From 6d0a8a4d5c3125ab6f29bf278e328dd0d7805aa8 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:45:04 +0000
+Subject: [PATCH 3/7] xen/privcmd: forbid full-VMA mremap relocation and
+ require privcmd_vm_ops in IOCTL_PRIVCMD_MMAP
+
+Commit 24daca4fc07f ("xen/privcmd: fix double free via VMA splitting",
+XSA-487 / CVE-2026-31787) added .may_split to privcmd_vm_ops, but a
+same-size whole-VMA mremap(MREMAP_MAYMOVE | MREMAP_FIXED) neither splits
+nor expands the VMA: check_prep_vma() returns 0 when new_len == old_len,
+copy_vma() duplicates vma->vm_private_data (pages) into new_vma, and
+unmap_source_vma() invokes privcmd_close(vma), freeing pages while
+new_vma retains the dangling vm_private_data pointer and double-frees it
+on close in auto-translated (PVH/HVM) domains.
+
+Add .open = privcmd_vma_open to clear vm_private_data immediately when a
+privcmd VMA is duplicated (covering vma_link() failure in copy_vma() and
+short move_page_tables() rollback in copy_vma_and_data(), both of which
+close new_vma via privcmd_close() without calling .mremap, as well as
+any VMA duplication path), and add .mremap = privcmd_mremap returning
+-EINVAL to roll back moved PTEs. Also verify vma->vm_ops ==
+&privcmd_vm_ops in privcmd_ioctl_mmap() so passing a non-privcmd VMA on
+PV domains returns -EINVAL instead of tripping BUG_ON() in
+xen_remap_pfn().
+
+Note: Qubes OS dom0 and device-model stubdomains are PV
+(libxl_dm.c:2314), where privcmd_close() is a no-op, so the mremap fix
+is upstream HVM/PVH driver-domain hardening.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/xen/privcmd.c | 31 ++++++++++++++++++++++++++++---
+ 1 file changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index a092800b6..99dd52077 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -92,6 +92,8 @@ static int privcmd_vma_range_is_mapped(
+                unsigned long addr,
+                unsigned long nr_pages);
+ 
++static const struct vm_operations_struct privcmd_vm_ops;
++
+ static long privcmd_ioctl_hypercall(struct file *file, void __user *udata)
+ {
+ 	struct privcmd_data *data = file->private_data;
+@@ -313,7 +315,8 @@ static long privcmd_ioctl_mmap(struct file *file, void __user *udata)
+ 		vma = vma_lookup(mm, msg->va);
+ 		rc = -EINVAL;
+ 
+-		if (!vma || (msg->va != vma->vm_start) || vma->vm_private_data)
++		if (!vma || vma->vm_ops != &privcmd_vm_ops ||
++		    (msg->va != vma->vm_start) || vma->vm_private_data)
+ 			goto out_up;
+ 		vma->vm_private_data = PRIV_VMA_LOCKED;
+ 	}
+@@ -465,8 +468,6 @@ static int alloc_empty_pages(struct vm_area_struct *vma, int numpgs)
+ 	return 0;
+ }
+ 
+-static const struct vm_operations_struct privcmd_vm_ops;
+-
+ static long privcmd_ioctl_mmap_batch(
+ 	struct file *file, void __user *udata, int version)
+ {
+@@ -1626,6 +1627,28 @@ static int privcmd_may_split(struct vm_area_struct *area, unsigned long addr)
+ 	return -EINVAL;
+ }
+ 
++static void privcmd_vma_open(struct vm_area_struct *vma)
++{
++	/*
++	 * Never let a duplicated VMA (e.g. copy_vma() during mremap, where a
++	 * subsequent vma_link() failure or short move_page_tables() closes the
++	 * copy via privcmd_close() without calling .mremap, or any VMA dup
++	 * path) own the original VMA's pages array.
++	 */
++	vma->vm_private_data = NULL;
++}
++
++static int privcmd_mremap(struct vm_area_struct *new_vma)
++{
++	/*
++	 * Forbid VMA relocation: privcmd mappings track per-VMA unpopulated
++	 * pages in vm_private_data without shared reference counting, so clear
++	 * new_vma->vm_private_data and return -EINVAL to roll back moved PTEs.
++	 */
++	new_vma->vm_private_data = NULL;
++	return -EINVAL;
++}
++
+ static vm_fault_t privcmd_fault(struct vm_fault *vmf)
+ {
+ 	printk(KERN_DEBUG "privcmd_fault: vma=%p %lx-%lx, pgoff=%lx, uv=%p\n",
+@@ -1636,8 +1659,10 @@ static vm_fault_t privcmd_fault(struct vm_fault *vmf)
+ }
+ 
+ static const struct vm_operations_struct privcmd_vm_ops = {
++	.open = privcmd_vma_open,
+ 	.close = privcmd_close,
+ 	.may_split = privcmd_may_split,
++	.mremap = privcmd_mremap,
+ 	.fault = privcmd_fault
+ };
+ 
+-- 
+2.43.0
+

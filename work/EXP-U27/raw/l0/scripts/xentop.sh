@@ -1,0 +1,1 @@
+xentop -b -i 2 -d 5 | tail -n 14; xl info | grep -E 'nr_cpus|cpu_mhz'; tail -n 4 /root/completion-20261212/EXP-U27/whonix-update.log | cut -c1-150; ps -eo pid,pcpu,etime,args --sort=-pcpu | head -8

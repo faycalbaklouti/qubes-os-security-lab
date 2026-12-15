@@ -1,0 +1,45 @@
+diff --git a/dom0-updates/qubes-receive-updates b/dom0-updates/qubes-receive-updates
+index 9fe9a64..326134f 100755
+--- a/dom0-updates/qubes-receive-updates
++++ b/dom0-updates/qubes-receive-updates
+@@ -20,6 +20,7 @@
+ #
+ import os
+ import os.path
++import fcntl
+ import stat
+ import re
+ import sys
+@@ -33,6 +34,7 @@ updates_dir = "/var/lib/qubes/updates"
+ updates_rpm_dir = updates_dir + "/rpm"
+ updates_repodata_dir = updates_dir + "/repodata"
+ updates_error_file = updates_dir + "/errors"
++lock_file = "/run/qubes/qubes-receive-updates.lock"
+ 
+ comps_file = None
+ if os.path.exists('/usr/share/qubes/Qubes-comps.xml'):
+@@ -65,6 +67,15 @@ def handle_dom0updates(updatevm):
+         print('Domain ' + str(source) + ' not allowed to send dom0 updates',
+             file=sys.stderr)
+         exit(1)
++    qubes_gid = grp.getgrnam('qubes').gr_gid
++    old_umask = os.umask(0o002)
++    # kept open (and locked) until the process exits
++    lock_fd = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o664)
++    try:
++        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++    except OSError:
++        print('Another update transfer is in progress', file=sys.stderr)
++        exit(1)
+     # Clean old packages
+     if os.path.exists(updates_rpm_dir):
+         shutil.rmtree(updates_rpm_dir)
+@@ -72,8 +83,6 @@ def handle_dom0updates(updatevm):
+         shutil.rmtree(updates_repodata_dir)
+     if os.path.exists(updates_error_file):
+         os.remove(updates_error_file)
+-    qubes_gid = grp.getgrnam('qubes').gr_gid
+-    old_umask = os.umask(0o002)
+     os.mkdir(updates_rpm_dir)
+     os.chown(updates_rpm_dir, -1, qubes_gid)
+     os.chmod(updates_rpm_dir, 0o0775)

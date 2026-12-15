@@ -1,0 +1,130 @@
+From 91e858954131096f71913efba9dde64a9fe60b63 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:40:28 +0000
+Subject: [PATCH] storage/zfs: enforce container isolation properties and
+ forensics default
+
+Ensure pre-existing ZFS container datasets always receive mountpoint=none, volmode=dev, snapdev=hidden, and org.qubes-os:part-of-qvm-pool=true (and set snapdev=hidden on newly created containers), default volume snap_on_start_forensics from the pool setting, and keep volmode and the Qubes pool flag on root pools when child datasets remain after destroy().
+---
+ qubes/storage/zfs.py | 79 ++++++++++++++++++++++++++++----------------
+ 1 file changed, 51 insertions(+), 28 deletions(-)
+
+diff --git a/qubes/storage/zfs.py b/qubes/storage/zfs.py
+index d1786f2b..bac25424 100644
+--- a/qubes/storage/zfs.py
++++ b/qubes/storage/zfs.py
+@@ -605,7 +605,9 @@ class ZFSPool(qubes.storage.Pool):
+             snap_on_start=cfg.get("snap_on_start", False),
+             source=cfg.get("source", None),
+             ephemeral=cfg.get("ephemeral"),
+-            snap_on_start_forensics=cfg.get("snap_on_start_forensics", False),
++            snap_on_start_forensics=cfg.get(
++                "snap_on_start_forensics", self.snap_on_start_forensics
++            ),
+         )
+         self._volume_objects_cache[vid] = volume
+         return volume
+@@ -616,20 +618,26 @@ class ZFSPool(qubes.storage.Pool):
+                 "list",
+                 "-H",
+                 "-o",
+-                f"name,{QUBES_POOL_FLAG}",
++                f"name,{QUBES_POOL_FLAG},volmode,mountpoint,snapdev",
+                 self.container,
+                 log=self.log,
+             )
+-            val = ret.splitlines()[0].split("\t")[1]
+-            if val != "true":
+-                # Probably a root pool!  It already exists, but doesn't
+-                # have the flag.  So we flag it here.  Mere existence
+-                # is not enough to determine if the pool has already been
+-                # flagged as a ZFS pool (needed because of udev rules).
++            _, flag, volmode, mountpoint, snapdev = (
++                ret.splitlines()[0].split("\t")
++            )
++            props_to_set = []
++            if flag != "true":
++                props_to_set.append(f"{QUBES_POOL_FLAG}=true")
++            if volmode != "dev":
++                props_to_set.append("volmode=dev")
++            if mountpoint not in ("none", "-"):
++                props_to_set.append("mountpoint=none")
++            if snapdev != "hidden":
++                props_to_set.append("snapdev=hidden")
++            if props_to_set:
+                 await zfs_async(
+                     "set",
+-                    f"{QUBES_POOL_FLAG}=true",
+-                    "volmode=dev",
++                    *props_to_set,
+                     self.container,
+                     log=self.log,
+                 )
+@@ -643,6 +651,9 @@ class ZFSPool(qubes.storage.Pool):
+                 # No volumes shall have their partitions exposed in dom0.
+                 "-o",
+                 "volmode=dev",
++                # Do not expose snapshot block devices in dom0.
++                "-o",
++                "snapdev=hidden",
+                 # Ensure Qubes OS knows this is a Qubes pool, as well
+                 # as all descendant datasets, for udev purposes.
+                 "-o",
+@@ -711,24 +722,36 @@ class ZFSPool(qubes.storage.Pool):
+                         dset,
+                         log=self.log,
+                     )
+-            self.log.info(
+-                "Reverting formerly Qubes-managed properties of %s defaults",
+-                self.container,
+-            )
+-            # Restore volmode to default.
+-            await zfs_async(
+-                "inherit",
+-                "volmode",
+-                self.container,
+-                log=self.log,
+-            )
+-            # Remove Qubes pool flag.
+-            await zfs_async(
+-                "inherit",
+-                QUBES_POOL_FLAG,
+-                self.container,
+-                log=self.log,
+-            )
++            remaining = (
++                await zfs_async(
++                    "list",
++                    "-H",
++                    "-r",
++                    "-o",
++                    "name",
++                    self.container,
++                    log=self.log,
++                )
++            ).splitlines()
++            if len(remaining) <= 1:
++                self.log.info(
++                    "Reverting formerly Qubes-managed properties of %s defaults",
++                    self.container,
++                )
++                # Restore volmode to default.
++                await zfs_async(
++                    "inherit",
++                    "volmode",
++                    self.container,
++                    log=self.log,
++                )
++                # Remove Qubes pool flag.
++                await zfs_async(
++                    "inherit",
++                    QUBES_POOL_FLAG,
++                    self.container,
++                    log=self.log,
++                )
+ 
+     def get_volume(self, vid: Vid) -> "ZFSVolume":
+         """Return a volume with given vid"""
+-- 
+2.43.0
+

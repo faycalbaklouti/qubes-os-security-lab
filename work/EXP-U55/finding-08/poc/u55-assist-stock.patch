@@ -1,0 +1,78 @@
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -26,6 +26,8 @@
+ 
+ #include <xen/types.h>
+ #include <xen/mm.h>
++#include <xen/delay.h>
++#include <xen/param.h>
+ #include <xen/xmalloc.h>
+ #include <xen/lib.h>
+ #include <xen/errno.h>
+@@ -44,6 +46,11 @@
+ #include <asm/event.h>
+ #include <asm/io_apic.h>
+ 
++static unsigned int __read_mostly u55_reader_us;
++integer_param("u55_reader_us", u55_reader_us);
++static unsigned int __read_mostly u55_post_lookup_us;
++integer_param("u55_post_lookup_us", u55_post_lookup_us);
++
+ static void vmsi_inj_irq(
+     struct vlapic *target,
+     uint8_t vector,
+@@ -214,9 +221,13 @@ static struct msi_desc *msixtbl_addr_to_desc(
+     nr_entry = (addr - entry->gtable) / PCI_MSIX_ENTRY_SIZE;
+ 
+     list_for_each_entry( desc, &entry->pdev->msi_list, list )
++    {
++        if ( u55_reader_us )
++            udelay(u55_reader_us);
+         if ( desc->msi_attrib.type == PCI_CAP_ID_MSIX &&
+              desc->msi_attrib.entry_nr == nr_entry )
+             return desc;
++    }
+ 
+     return NULL;
+ }
+@@ -425,6 +436,8 @@ static int cf_check msixtbl_read(
+ 
+         if ( !msi_desc )
+             goto out;
++        if ( u55_post_lookup_us )
++            udelay(u55_post_lookup_us);
+         if ( len == 4 )
+             *pval = MASK_INSR(msi_desc->msi_attrib.guest_masked,
+                               PCI_MSIX_VECTOR_BITMASK);
+@@ -506,6 +519,8 @@ static int msixtbl_write(struct vcpu *v, unsigned long address,
+     }
+ 
+     msi_desc = msixtbl_addr_to_desc(entry, address);
++    if ( msi_desc && u55_post_lookup_us )
++        udelay(u55_post_lookup_us);
+     if ( !msi_desc || msi_desc->irq < 0 )
+         goto out;
+     
+diff --git a/xen/arch/x86/msi.c b/xen/arch/x86/msi.c
+--- a/xen/arch/x86/msi.c
++++ b/xen/arch/x86/msi.c
+@@ -38,6 +38,9 @@
+ static s8 __read_mostly use_msi = -1;
+ boolean_param("msi", use_msi);
+ 
++static unsigned int __read_mostly u55_delay_us;
++integer_param("u55_delay_us", u55_delay_us);
++
+ static void __pci_disable_msix(struct msi_desc *entry);
+ 
+ /* bitmap indicate which fixed map is free */
+@@ -562,6 +565,8 @@ int msi_free_irq(struct msi_desc *entry)
+                         virt_to_fix((unsigned long)entry->mask_base));
+ 
+     list_del(&entry->list);
++    if ( u55_delay_us )
++        udelay(u55_delay_us);
+     xfree(entry);
+     return 0;
+ }

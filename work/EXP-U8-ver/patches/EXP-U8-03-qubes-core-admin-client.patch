@@ -1,0 +1,118 @@
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index e90231b..312d824 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -36,6 +36,7 @@ import os
+ import pwd
+ import re
+ import shutil
++import stat
+ import subprocess
+ import sys
+ import tempfile
+@@ -1079,7 +1080,9 @@ class BackupRestore:
+                 .format(self.tmpdir, 500 * 1024 * 1024 // block_size)
+ 
+             tar1_command = ['tar',
+-                            '-ixv',
++                            '-ixvk',
++                            '--no-same-owner',
++                            '--no-same-permissions',
+                             '--checkpoint=10000',
+                             '--checkpoint-action=exec=' + checkpoint_command,
+                             '--occurrence=1',
+@@ -1116,6 +1119,64 @@ class BackupRestore:
+             error_pipe = typing.cast(IO, command.stderr)
+         return command, filelist_pipe, error_pipe
+ 
++    def _ensure_regular_in_tmpdir(self, relpath: str,
++                                  max_size: int | None=None) -> str:
++        """Ensure *relpath* inside :py:attr:`tmpdir` has no symlink components
++        and refers to a regular file (not a symlink, FIFO, or device node)."""
++        base = os.path.realpath(self.tmpdir)
++        norm = os.path.normpath(os.path.join(base, relpath))
++        if norm != base and not norm.startswith(base + os.sep):
++            raise QubesException(f'Path escapes temporary directory: {relpath}')
++        cur = base
++        st = None
++        for part in os.path.relpath(norm, base).split(os.sep):
++            cur = os.path.join(cur, part)
++            try:
++                st = os.lstat(cur)
++            except OSError as err:
++                raise QubesException(
++                    f'Invalid file in backup archive {relpath}: {err}') from err
++            if stat.S_ISLNK(st.st_mode):
++                raise QubesException(
++                    f'Refusing symlink in outer backup archive: {relpath}')
++        if st is None or not stat.S_ISREG(st.st_mode):
++            raise QubesException(
++                f'Refusing non-regular file in outer backup archive: {relpath}')
++        if max_size is not None and st.st_size > max_size:
++            raise QubesException(
++                f'File {relpath} in outer backup archive is too large')
++        return norm
++
++    def _prepare_decrypt_output(self, relpath: str) -> str:
++        """Atomically create an empty regular output file inside :py:attr:`tmpdir`
++        without following symlinks. Combined with tar -k (--keep-old-files),
++        outer tar cannot replace it while scrypt writes decrypted data."""
++        base = os.path.realpath(self.tmpdir)
++        norm = os.path.normpath(os.path.join(base, relpath))
++        if norm == base or not norm.startswith(base + os.sep):
++            raise QubesException(f'Path escapes temporary directory: {relpath}')
++        parent_rel = os.path.relpath(os.path.dirname(norm), base)
++        if parent_rel != '.':
++            cur = base
++            for part in parent_rel.split(os.sep):
++                cur = os.path.join(cur, part)
++                try:
++                    st = os.lstat(cur)
++                except OSError as err:
++                    raise QubesException(
++                        f'Invalid directory in backup archive {relpath}: {err}') from err
++                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
++                    raise QubesException(
++                        f'Refusing non-directory parent in outer backup archive: {relpath}')
++        try:
++            fd = os.open(
++                norm, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
++        except OSError as err:
++            raise QubesException(
++                f'Refusing pre-existing or unsafe output path in backup archive {relpath}: {err}') from err
++        os.close(fd)
++        return norm
++
+     def _verify_hmac(self, filename: str, hmacfile: str,
+                      algorithm: str | None=None) -> bool:
+         '''Verify hmac of a file using given algorithm.
+@@ -1157,10 +1218,9 @@ class BackupRestore:
+         passphrase = <redacted>'utf-8')
+         self.log.debug("Verifying file %s", filename)
+ 
+-        if os.stat(os.path.join(self.tmpdir, hmacfile)).st_size > \
+-                HMAC_MAX_SIZE:
+-            raise QubesException('HMAC file {} too large'.format(
+-                hmacfile))
++        self._ensure_regular_in_tmpdir(hmacfile, max_size=HMAC_MAX_SIZE)
++        max_plain = HEADER_QUBES_XML_MAX_SIZE if filename == HEADER_FILENAME else None
++        self._ensure_regular_in_tmpdir(filename, max_size=max_plain)
+ 
+         if hmacfile != filename + ".hmac":
+             raise QubesException(
+@@ -1223,12 +1283,10 @@ class BackupRestore:
+         :return: *filename* without extension
+         '''
+         assert filename.endswith('.enc') or filename.endswith('.hmac')
+-        fullname = os.path.join(self.tmpdir, filename)
++        fullname = self._ensure_regular_in_tmpdir(filename)
+         (origname, _) = os.path.splitext(filename)
+-        if output:
+-            fulloutput = os.path.join(self.tmpdir, output)
+-        else:
+-            fulloutput = os.path.join(self.tmpdir, origname)
++        out_rel = output if output else origname
++        fulloutput = self._prepare_decrypt_output(out_rel)
+         if origname == HEADER_FILENAME:
+             passphrase = '{filename}!{passphrase}'.format(
+                 filename=origname,

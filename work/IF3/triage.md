@@ -1,0 +1,22 @@
+# IF3 triage: GUI components (qubes-gui-daemon, qubes-gui-agent-linux, qubes-desktop-linux-manager, qubes-manager, qubes-desktop-linux-menu)
+
+Searched open, unassigned `QubesOS/qubes-issues` issues labelled `C: Qubes GUI tools`, `C: app menu` and `C: gui-virtualization` on 2026-12-12, then read the timelines and comments of the candidates. Claimed in `ISSUE-FIX-CLAIMS.txt` at 2026-12-12T23:46:35Z: #10996 and #10433. No issue opened by `faycalbaklouti` was considered, and our open PRs in these repos (`qubes-manager#484`, `qubes-desktop-linux-manager#363/#365/#366`, `qubes-gui-daemon#190-#200`) do not touch the same code.
+
+| Issue | Decision | Reason |
+|---|---|---|
+| QubesOS/qubes-issues#10996 qubes-manager crashes after dismissing "Error starting Qube" when restarting several qubes | doable, fixed | User report with traceback (dimlev); QubesOS/qubes-issues#11142 was closed as its duplicate. Reproduced live on stock qubes-manager 4.3.25-1 (`proof/QubesOS__qubes-manager__issue-10996/logs/run-10996-before.log`). Jayant-kernel offered a fix on 2026-09-22 and asked for a go-ahead; no maintainer answered and no PR followed. |
+| QubesOS/qubes-issues#10433 Clone Qube prompt shows an edit field but the name cannot be edited | doable, fixed | crass found the trigger on 2026-02-19 (a dot in the source qube's name). Reproduced live (`proof/QubesOS__qubes-manager__issue-10433/logs/run-10433-before.log`). |
+| QubesOS/qubes-issues#10953 Global Config crashes on an invalid policy file | skip | ben-grande (2026-07-02): Global Config cannot display invalid rules, and he would close the issue as not planned. |
+| QubesOS/qubes-issues#10354 policy editor removes the trailing newline | could not reproduce as described | The GTK editor keeps the trailing newline through load, edit and save text (`logs/dom0/triage-10354.log`, GtkSourceView 4.8.4, qubes-desktop-linux-manager 4.3.26), and the `policy.Get`/`policy.Replace` client and server in qubes-core-qrexec 4.3.15 pass the bytes unchanged (read in the installed `admin_client.py` and `admin.py`). A file only ends without a newline when the user types on the empty last line, or creates a new file, without pressing Enter at the end. No code change. A short diagnosis reply was not queued: without a fix it adds little for the maintainers. |
+| QubesOS/qubes-issues#11249 Renaming a qube closes the Settings dialog | being worked on | Open PR QubesOS/qubes-manager#483 (hippalectryon-0). |
+| QubesOS/qubes-issues#6944 Renaming to a too-long name closes VM Settings | being worked on | Same code path as QubesOS/qubes-manager#483; see also QubesOS/qubes-issues#11117. |
+| QubesOS/qubes-issues#11155 Firewall comment with disallowed characters | obsolete | Fixed by the merged QubesOS/qubes-core-admin#900 and QubesOS/qubes-manager#466. |
+| QubesOS/qubes-issues#10922 Create New Qube: initial RAM above the default max RAM | skip | Open design discussion (ben-grande, marmarek, marmarta) about which memory field the dialog should offer. |
+| QubesOS/qubes-issues#10515 Adding "Start qube" to favorites adds "Qube Settings" | being worked on | Open PR QubesOS/qubes-desktop-linux-menu#84. |
+| QubesOS/qubes-issues#10917 Creating a RemoteVM causes an exception in the domains widget | not attempted | Maintainer-filed traceback; what the widget should show for a remote qube is not stated; lane limit of two fixes reached. |
+| QubesOS/qubes-issues#9791 qubes-global-config crashes when a qube is removed during startup | not attempted | Startup race without a deterministic trigger; lane limit reached. |
+| QubesOS/qubes-issues#10658 Changing a template's network is greyed out in the context menu | skip | Users disagree whether this is intended and marmarek suggested a narrower rule; design decision. |
+| QubesOS/qubes-issues#10582 "List USB Devices (start sys-usb)" shown while sys-usb runs | skip | The reporter saw it go away after restarting sys-usb and has not seen it since. |
+| QubesOS/qubes-issues#10477 sys-usb name hardcoded in the Qubes Devices menu | skip | Needs a setup with several USB controllers; alimirjamali pointed at an earlier fix in qubes-desktop-linux-manager (09bb5ab). |
+| QubesOS/qubes-issues#9626 Global Config scrolls to the top on "+ADD" | not attempted | Lane limit of two fixes reached. |
+| `C: gui-virtualization` issues (qubes-gui-daemon, qubes-gui-agent-linux) | not attempted | The brief asks to prefer the other GUI repos while qubes-gui-daemon#190-#200 wait for review. |

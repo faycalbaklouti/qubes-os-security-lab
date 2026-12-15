@@ -1,0 +1,1 @@
+I’ve read the review brief. You need: 0/6 checks done, with the verdict confined to the four requested sections. Now: Read the submission, context, norms and skills. Next: Identify decisions about wording, evidence and omissions.

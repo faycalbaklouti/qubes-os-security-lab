@@ -1,0 +1,17 @@
+hypfs: don't share the path buffer between concurrent calls
+
+do_hypfs_op() copies the caller's path into a function-local static
+buffer.  XEN_HYPFS_OP_read only takes hypfs_lock for reading, so two
+vCPUs reading hypfs nodes at the same time copy their paths into the
+same buffer.  One of them can then look up, and return, a node it did
+not ask for, or walk a string whose terminating NUL has just been
+overwritten, as the NUL check in hypfs_get_path_user() is done before
+the other copy lands.
+
+Allocate the buffer per call instead, as hypfs_write_leaf() and
+hypfs_write_custom() already do for their data.
+
+Only the control domain can issue the hypercall (XSM_PRIV), so this is
+an ordinary bug, not a security issue.
+
+Fixes: 5b5ccafb0c42 ("xen: add basic hypervisor filesystem support")

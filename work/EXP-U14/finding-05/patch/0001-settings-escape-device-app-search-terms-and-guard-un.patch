@@ -1,0 +1,75 @@
+From c1f640208d823505d0560c90717ccbea31a861f2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:43:07 +0000
+Subject: [PATCH] settings: escape device/app search terms and guard unset
+ prohibit-start removal
+
+Escape search words in filter_devices() and filter_apps() so bracketed
+device or application names (e.g. '[AMD/ATI]') do not raise
+re.PatternError. Also avoid deleting an unset prohibit-start feature
+when the checkbox is ticked with an empty rationale.
+---
+ qubesmanager/settings.py | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+
+diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
+index bcc4be9..d0f3fd8 100644
+--- a/qubesmanager/settings.py
++++ b/qubesmanager/settings.py
+@@ -1352,10 +1352,13 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+             bool(rationale) and self.prohibit_start_rationale.text() != rationale
+         ):
+             rationale = self.prohibit_start_rationale.text()
+-            if bool(rationale) and self.prohibit_start_checkbox.isChecked():
+-                self.vm.features["prohibit-start"] = rationale
+-            else:
+-                del self.vm.features["prohibit-start"]
++            try:
++                if bool(rationale) and self.prohibit_start_checkbox.isChecked():
++                    self.vm.features["prohibit-start"] = rationale
++                elif "prohibit-start" in self.vm.features:
++                    del self.vm.features["prohibit-start"]
++            except qubesadmin.exc.QubesException as ex:
++                msg.append(str(ex))
+ 
+         if self.allow_fullscreen_initial != self.allow_fullscreen.currentIndex():
+             try:
+@@ -1731,7 +1734,7 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                         break
+             for word in keywords:
+                 if not re.search(
+-                    word,
++                    re.escape(word),
+                     device.text(),
+                     re.IGNORECASE
+                 ):
+@@ -1756,7 +1759,7 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                         break
+             for word in keywords:
+                 if not re.search(
+-                    word,
++                    re.escape(word),
+                     device.text(),
+                     re.IGNORECASE
+                 ):
+@@ -1798,7 +1801,7 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+             hide = False
+             for word in keywords:
+                 if not re.search(
+-                    word,
++                    re.escape(word),
+                     self.app_list.available_list.item(i).text(),
+                     re.IGNORECASE
+                 ):
+@@ -1809,7 +1812,7 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+             hide = False
+             for word in keywords:
+                 if not re.search(
+-                    word,
++                    re.escape(word),
+                     self.app_list.selected_list.item(i).text(),
+                     re.IGNORECASE
+                 ):
+-- 
+2.43.0
+

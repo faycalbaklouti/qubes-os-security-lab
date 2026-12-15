@@ -1,0 +1,86 @@
+[
+  {
+    "id": "EXP-U8-03",
+    "component": "QubesOS/qubes-core-admin-client",
+    "upstream_commit": "9bd168a0688eb48ff711a45994b393adcb1d9945",
+    "shipped_version_tested": "qubes-core-admin-client-4.3.36-1.fc41.noarch (aws4-lab-dom0, boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a)",
+    "verdict": "CONFIRMED_E2E",
+    "kind_priority": "[sec:mid]",
+    "before_summary": "Live qvm-backup-restore --verify-only on stock 4.3.36 and main 9bd168a0 overwrote sentinel outside tmpdir (sentinel='MODIFIED_BY_VERIFY_ONLY\\n') via outer-tar symlink; pre-auth FIFO in backup-header hung >5.01s (TIMEOUT) without passphrase.",
+    "after_summary": "Zero-TOCTOU patch (tar -ixvk --no-same-owner --no-same-permissions + _ensure_regular_in_tmpdir + atomic O_CREAT|O_EXCL|O_NOFOLLOW _prepare_decrypt_output): symlink rejected (sentinel='ORIGINAL_UNTOUCHED\\n'), FIFO rejected in 0.15s, honest live qvm-backup --verify-only & full restore rc=0, upstream unittest 46/46 OK.",
+    "patch_file": "patches/EXP-U8-03-qubes-core-admin-client.patch",
+    "recommendation": "Submit QubesOS/qubes-issues bug report + ready-to-merge PR on QubesOS/qubes-core-admin-client (separate from #545, or rebased cleanly on #545)."
+  },
+  {
+    "id": "EXP-U8-04",
+    "component": "QubesOS/qubes-core-admin-client",
+    "upstream_commit": "9bd168a0688eb48ff711a45994b393adcb1d9945 (plus open PR #545)",
+    "shipped_version_tested": "qubes-core-admin-client-4.3.36-1.fc41.noarch + main 9bd168a0 + PR #545 (aws4-lab-dom0)",
+    "verdict": "CONFIRMED_E2E",
+    "kind_priority": "[bug:low]",
+    "before_summary": "Live qvm-backup-restore on both main 9bd168a0 AND open PR #545 silently exited 0 on truncated 2-chunk uncompressed dom0-home (import_process exitcode ignored by cleanup_tar2); harness also confirmed _handle_volume_data swallows volume.import_data exceptions on PR #545.",
+    "after_summary": "48-line incremental patch on top of PR #545: truncated 2-chunk uncompressed dom0-home exits 1 live on aws4-lab-dom0, failed volume.import_data raises QubesException, honest full 2-chunk dom0-home restores intact (rc=0, restored_ok=True), honest qvm-backup --verify-only rc=0, upstream unittest 46/46 OK.",
+    "patch_file": "patches/EXP-U8-04-incremental-on-PR545.patch (standalone: patches/EXP-U8-04-qubes-core-admin-client.patch)",
+    "recommendation": "Fold the 48-line incremental delta into existing open PR QubesOS/qubes-core-admin-client#545 instead of opening a separate overlapping PR."
+  },
+  {
+    "id": "EXP-U8-01",
+    "component": "mirage/mirage-net-xen + mirage/shared-memory-ring",
+    "upstream_commit": "mirage-net-xen 2.1.9 (03d7ac1065c3), shared-memory-ring 3.2.1 (8278e6ea61c4 + open PR #46)",
+    "shipped_version_tested": "Pinned in qubes-mirage-firewall main (1c582c8, opam-repo a1f0fcbd) and qubes-mirage-dnshole main (2ea93b7, opam-repo 1d869382): mirage-net-xen 2.1.9, shared-memory-ring 3.2.1",
+    "verdict": "CONFIRMED_HARNESS",
+    "kind_priority": "[sec:mid]",
+    "before_summary": "Even with shared-memory-ring PR #46 applied, 6/6 Dune Lwt ring harness checks fail: (req_prod - rsp_prod_pvt) > nr_ents allows 512/256 unresponded rx_grants, DROPPED TX response triggers async_exception_hook (exit 2), unknown TX status kills Netif.listen, corrupt rx_ring escapes post_receive, bad-gref multi-frag TX leaks rsp slot (req_prod=2 rsp_prod=1 -> persistent desync 4 vs 3).",
+    "after_summary": "6/6 Dune Lwt ring harness checks pass + upstream dune runtest shared-memory-ring io-page rc=0.",
+    "patch_file": "patches/EXP-U8-01-mirage-net-xen.patch, patches/EXP-U8-01-shared-memory-ring.patch",
+    "recommendation": "Per rule 7e (palainp): open upstream issues FIRST (NO new PRs until maintainers react) on mirage/mirage-net-xen, and note the (req_prod - rsp_prod_pvt) invariant gap on mirage/shared-memory-ring#46."
+  },
+  {
+    "id": "EXP-U8-02",
+    "component": "mirage/mirage-tcpip (ndpv6.ml) + robur-coop/qubes-miragevpn",
+    "upstream_commit": "mirage-tcpip 9.0.1 (6147c0c80cfb), qubes-miragevpn main (102878042f24, pins opam-repo 70ed6dc3: mirage-net-xen 2.1.5, tcpip 9.0.1, arp 4.0.0)",
+    "shipped_version_tested": "Compiled mirage-tcpip 9.0.1 ndpv6.ml + arp 4.0.0 in Dune harness (no prebuilt qubes-miragevpn kernel on perf2bm/perf3bm)",
+    "verdict": "CONFIRMED_HARNESS (ndpv6.ml); REFUTED (qubes-miragevpn client-VIF arp 4.0.0 OOM sub-claim)",
+    "kind_priority": "[sec:mid]",
+    "before_summary": "6/6 malformed IPv6 HOPOPT/DESTOPT/NDP/ICMPv6 packets raise uncaught Invalid_argument in Ndpv6.handle (reachable via qubes-miragevpn config.ml create_ipv6 + direct_stackv4v6 + pinned mirage-net-xen 2.1.5 unguarded Lwt.async). HOWEVER, arp 4.0.0 client-VIF OOM claim is REFUTED: arp_handler.ml drops unsolicited ARP replies (entries 1 after 2500 unsolicited replies) and vif.ml Client_arp.query never inserts Pending entries.",
+    "after_summary": "7/7 ndpv6.ml Dune harness checks pass (all 6 malformed packets cleanly dropped, valid ICMPv6 ping still replies).",
+    "patch_file": "patches/EXP-U8-02-mirage-tcpip-ndpv6.patch",
+    "recommendation": "Per rule 7e (palainp): open upstream issues FIRST (NO PRs until maintainers react) on mirage/mirage-tcpip for ndpv6.ml bounds checks and on robur-coop/qubes-miragevpn for stale Dockerfile opam pin (mirage-net-xen 2.1.5 / tcpip 9.0.1); DROP the refuted client-VIF arp 4.0.0 OOM claim."
+  },
+  {
+    "id": "EXP-U8-07",
+    "component": "Kicksecure/sdwdate",
+    "upstream_commit": "8bc75a5fcfb5cd74986b5029e59433d64b862c76 (3:29.6-1); shipped whonix-gateway-18 runs 3:28.5-1",
+    "shipped_version_tested": "Live sys-whonix (whonix-gateway-18, sdwdate 3:28.5-1) on aws4-lab-dom0 + upstream main 8bc75a5 harness",
+    "verdict": "CONFIRMED_HARNESS",
+    "kind_priority": "[bug:low]",
+    "before_summary": "Upstream 3:29.6-1 adds CONSENSUS_FAST_GRACE_SECONDS = 8*60*60 while time_replay_protection_file_write persists unclamped time.time() (+35,400s ahead of UTC -> honest servers rejected 'slow' across reboots via /usr/lib/qubes-bind-dirs.d/40_sdwdate.conf and /usr/bin/minimum-unixtime-show). Shipped whonix-gateway-18 (3:28.5-1) lacks the +8h grace so overshoot is bounded to valid-until (~2-3h). Requires 2-of-3 selected .onion pool servers to collude in a first-boot round.",
+    "after_summary": "Clamping persisted floor to Tor consensus/valid-after (and keeping monotonic >= existing_floor): persisted_floor=1765548000 <= valid_after, honest servers accepted, normal monotonic floor advancement intact (2/2 pass).",
+    "patch_file": "patches/EXP-U8-07-sdwdate.patch",
+    "recommendation": "Submit upstream issue (and optional minimal PR) on Kicksecure/sdwdate (not QubesOS/qubes-issues), clearly distinguishing shipped 3:28.5-1 (~2-3h) vs upstream 3:29.6-1 (+8h grace)."
+  },
+  {
+    "id": "EXP-U8-05",
+    "component": "rustybird/qubes-app-split-browser",
+    "upstream_commit": "3bf9c085c87d00513ada798bb54d894cf2250393 (0.17.5)",
+    "shipped_version_tested": "Upstream main 3bf9c085c87d scripts + shellcheck -x (live Firefox/Tor Browser E2E of sb.js createNullPrincipal not run)",
+    "verdict": "CONFIRMED_HARNESS",
+    "kind_priority": "[sec:mid]",
+    "before_summary": "sb.js:215 calls gBrowser.addTab with ScriptSecurity.getSystemPrincipal(); split-browser-bookmark persists chrome://, javascript:, file:// without filtering; sanitize_utf-8 passes \\r, \\x1b, C1 controls, and Unicode BiDi overrides into rofi/bookmarks.tsv (3/4 fail).",
+    "after_summary": "Clean patch (createNullPrincipal({}), ^https?://[^[:space:]]+$ filter in bookmark/login, synchronous bookmark add, sanitize_utf-8 with sys.stdin.reconfigure(newline='\\n') + control/BiDi/U+061C stripping, stray debian/copyright diff removed): 4/4 pass, CRLF check 'a_b_\\nc\\n', shellcheck -x rc=0.",
+    "patch_file": "patches/EXP-U8-05-qubes-app-split-browser.patch",
+    "recommendation": "Verify sb.js createNullPrincipal({}) once in a live Firefox/Tor Browser disposable (untested scope), then submit issue + clean PR to rustybird/qubes-app-split-browser."
+  },
+  {
+    "id": "EXP-U8-06",
+    "component": "QubesOS/qubes-dist-upgrade",
+    "upstream_commit": "2e5077735aaba6dd9bdceba331f6406ff14805f5 (4.2.5)",
+    "shipped_version_tested": "Upstream main 2e50777 harness + bash -n + stdin-isolation check",
+    "verdict": "DOWNGRADED",
+    "kind_priority": "[bug:low]",
+    "before_summary": "Stage 4 executes /home/$user/QubesIncoming/dom0/qubes-dist-upgrade-r4.3-vm.sh as root (only crosses a security boundary in opt-in VMs with user/root split since default Qubes VMs have passwordless sudo); Stage 5 minimal-sys.py indexes ass.device.interfaces[0] without empty check (IndexError on offline PCI device).",
+    "after_summary": "Improved patch using root-owned mktemp /run/qubes-dist-upgrade.XXXXXX + trap + cat > tmp + bash tmp </dev/null (fixes stdin-consumption bug in EXP-U8's bash -s patch where dnf/apt-get could eat the script) + empty interfaces guard: 2/2 pass, bash -n rc=0, stdin isolation verified (CONSUMED_LEN=0 REACHED_END=yes).",
+    "patch_file": "patches/EXP-U8-06-qubes-dist-upgrade.patch",
+    "recommendation": "Tracker-only (or at most a single minor [bug:low] issue); do NOT open a low-value PR on QubesOS/qubes-dist-upgrade per maintainer pacing/noise guidance (rule 7d)."
+  }
+]

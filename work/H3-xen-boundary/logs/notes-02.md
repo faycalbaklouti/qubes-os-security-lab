@@ -1,0 +1,11 @@
+# 11327-02 notes (staging fd1959f8f6f5)
+- do_vcpu_op VCPUOP_register_vcpu_time_memory_area: xen/arch/x86/domain.c:1711-1727, v = any vCPU of caller domain, no pause, no domain_lock; force_update_vcpu_system_time(v) at :1725. compat twin xen/arch/x86/x86_64/domain.c:116.
+- __update_vcpu_system_time -> update_secondary_system_time: xen/arch/x86/time.c:1852,1872-1883: reads v->arch.time_guest_area.map (:1876) unlocked, write_time_guest_area(map,u) (:1881).
+- unmap: VCPUOP_register_vcpu_time_phys_area addr=~0 -> map_guest_area (xen/common/domain.c:1858..) : v==current: no pause; domain_lock; SWAP; unlock; unmap_domain_page_global + put_page_and_type.
+- No HVM whitelist for vcpu_op in current tree (hypercall-defs.c:264 "do" for hvm).
+- map_domain_page_global: xen/arch/x86/domain_page.c:300-303: release build returns directmap VA for MFNs under the directmap limit; unmap is a no-op (:312). Debug build uses vmap -> stale write faults.
+- Present: 4.18.0 .. 4.22.1, staging. Introduced by 60e544a8c5 / c2e285ea0e (4.18). 4.17 lacks time_guest_area.
+- All other callers of update_vcpu_system_time(v) guard with "if ( v == current )" (hvm.c:427,436; vpt.c:63). Only domain.c:1725, x86_64/domain.c:116, common/domain.c:1953 do not.
+- Race: vCPU X: VCPUOP_register_vcpu_time_memory_area(vcpuid=Y) [no pause of Y, no lock] vs vCPU Y/Z: VCPUOP_register_vcpu_time_phys_area(vcpuid=Y, ~0) -> SWAP under domain_lock, then unmap + put_page_and_type. X is never paused by this. Window on X = load of map (time.c:1876) .. last store in write_time_guest_area (:1857-1870).
+- Release build: map is directmap VA, so stale write lands in the page after refs dropped; harmful only if page also freed (decrease_reservation) and reused inside the window. Debug build: vmap VA -> unmapped -> #PF in Xen (DEBUG not security supported).
+- Interleaving shown by reading only; window not hit.

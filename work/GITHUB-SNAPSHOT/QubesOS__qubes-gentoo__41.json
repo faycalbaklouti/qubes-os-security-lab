@@ -1,0 +1,84 @@
+{
+ "__typename": "PullRequest",
+ "number": 41,
+ "title": "qubes.eclass: verify requested tag directly and fix netvm [sec:low]",
+ "body": "Security grounds: an attacker who controls a Git mirror can make a Gentoo template build use an older signed version of a Qubes package than the ebuild requests. The attacker puts an unsigned newer tag on an older signed commit. Only Gentoo templates are affected, and neither R4.3 template repository lists one ([community](https://yum.qubes-os.org/r4.3/templates-community/rpm/), [community-testing](https://yum.qubes-os.org/r4.3/templates-community-testing/rpm/)). The attacker can only pick among versions the Qubes developers signed. Shown: in a gentoo-minimal chroot, the stock eclass accepted an unsigned tag `v4.99.0` on the signed `v4.2.26` commit. With the fix, it refused the tag.\n\nThis fixes two problems in the Gentoo overlay. `qubes.eclass` accepts an older signed release when a Git mirror serves it under a newer tag name. A `gentoo-minimal` template (`USE=\"networking -network-manager\"`) used as a NetVM passes no client traffic.\n\nThe eclass checked whether *any* signed tag points at the commit (`git tag --points-at`), not the tag the ebuild asked for. The ebuild tied the NetVM scripts, the firewall services and `nftables` to `USE=\"network-manager\"`, which `gentoo-minimal` doesn't set.\n\nThe branch has three commits:\n\n1. `eclass/qubes.eclass`: verify `refs/tags/<tag>` itself. Check that the `tag <name>` header inside the signed tag object matches `<tag>`, and that `HEAD` is the commit the tag points at. `EGIT_COMMIT=HEAD` (live `*9999` ebuilds) still works. The keyring goes in a temporary `GNUPGHOME` under `${T}`, removed after `gpgconf --kill all`.\n2. `qubes-core-agent-linux` ebuild: under `networking?`, add `net-firewall/conntrack-tools` and `sys-apps/iproute2` and move `net-firewall/nftables` there. Run `install-netvm` and enable or disable the `qubes-{network,firewall,antispoof,iptables,updates-proxy}` services based on `networking` instead of `network-manager`. Set `ExecStart=/sbin/nft` in `qubes-antispoof.service`, a path that works on split-usr (`17.1`) and merged-usr (`23.0`) profiles.\n3. `qubes-core-agent-linux` ebuild: the `${myopt} rm -r \"$DESTDIR/etc/...\"` lines in `src_install` never removed anything. They ran `DESTDIR=...` as a command, with `$DESTDIR` unset. They are now `rm -rf \"${ED}\"/etc/yum* \"${ED}\"/etc/dnf* \"${ED}\"/etc/init.d || die`.\n\nMerge note: `qubes-core-agent-linux-4.2.{37,38}.ebuild` are symlinks to `.qubes-core-agent-linux.ebuild.0`, so `app-emulation/qubes-core-agent-linux/Manifest` has to be regenerated and signed on merge. A `-r1` (or version) bump would let existing installs pick up the new `RDEPEND` without `--changed-deps`. Versions before 4.2.35 also needed `dev-python/python-daemon`. Upstream dropped it in `367b4f3e`, so 4.2.37 and 4.2.38 don't need it.\n\n### Results\n\n| Test | Stock `release4.2` (`b166e17`) | This PR (`e122cb9`) |\n|---|---|---|\n| Genuine Qubes-signed `v4.2.38` | `rc=0` | `rc=0` |\n| Unsigned `v4.99.0` on the signed `v4.2.26` commit | `rc=0` (older release accepted) | `rc=1` `Tag header mismatch for v4.99.0` |\n| `refs/tags/v4.2.38` pointed at the signed `v4.2.26` tag object | not run (same `--points-at` path as the row above) | `rc=1` `Tag header mismatch for v4.2.38 (got 'v4.2.26')` |\n| `EGIT_COMMIT=HEAD`, signed commit / unsigned commit | not run | `rc=0` / `rc=1` |\n| Gentoo NetVM: `qubes-network`, `-iptables`, `-antispoof`, `-firewall` | `active inactive inactive inactive` | `active active active active` |\n| Gentoo NetVM: client's `vif` | `DOWN` | `UP` |\n| Client pings allowed `203.0.113.9` | 0/3 replies | 3/3 replies |\n| Client traffic to blocked `198.51.100.7` | nothing passes at all | rejected (`icmp admin-prohibited`, `curl` exit 7), 0 packets leave the NetVM |\n\nThe eclass checks used real Qubes-signed `qubes-core-agent-linux` tags (`v4.2.18`, `v4.2.26`, `v4.2.38`) in a `gentoo-minimal` chroot. The NetVM test ran on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, dom0 kernel `6.18.66-2.qubes.fc41`, KSM off) with the official `qubes-template-gentoo-minimal-4.2.0-202311241320` template as the client's NetVM. The client's firewall was `accept 203.0.113.9/32`, then `drop`.\n\nBefore is that template as shipped (`qubes-core-agent-linux-4.2.26`). After is a clone upgraded with `emerge --usepkgonly` to `qubes-utils-4.2.18` and `qubes-core-agent-linux-4.2.38`, built from this branch. Portage pulled in `nftables` and `conntrack-tools` from the new `RDEPEND`. Stock 4.2.38 was not built for comparison. The `network-manager` gating that causes the failure is the same in the 4.2.26 and 4.2.38 ebuilds.\n\nNot tested: a merged-usr `23.0` template was not booted. The 2023 template's portage tree needed `PYTHON_COMPAT` widened to `python3_{10..11}` for the build. That change is local to the test and not part of this PR.\n\nProof and raw logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e2d9d55a8dfbec26bb12632a44cfbf3d60ab50ba/proofs/QubesOS__qubes-gentoo__41/README.md\n\n<details>\n<summary>Eclass checks and dependency resolution (chroot)</summary>\n\n```text\n--- Case A: Genuine Qubes-signed release tag v4.2.38 ---\n[stock-b166e17] tag=v4.2.38 -> rc=0 | gpg: inserting ownertrust of 6\n[revised-pr41] tag=v4.2.38 -> rc=0 | \n--- Case B: Rollback via unsigned tag v4.99.0 pointing at older signed v4.2.26 commit ---\n[stock-b166e17] tag=v4.99.0 -> rc=0 | \n[revised-pr41] tag=v4.99.0 -> rc=1 | DIE: Tag header mismatch for v4.99.0 (got '')!\n--- Case C: Rollback via refs/tags/v4.2.38 overwritten to point at older genuine signed tag object v4.2.26 ---\n[...]\n[revised-pr41] tag=v4.2.38 -> rc=1 | DIE: Tag header mismatch for v4.2.38 (got 'v4.2.26')!\n--- Case D: Live *9999 ebuild mode (EGIT_COMMIT=HEAD on signed commit v4.2.38 vs unsigned commit) ---\n[revised-pr41-HEAD-signed] tag=HEAD -> rc=0 | \n[revised-pr41-HEAD-unsigned] tag=HEAD -> rc=1 | DIE: Signature verification failed for HEAD!\n\n--- emerge --pretend --tree =app-emulation/qubes-core-agent-linux-4.2.38 ---\n[...]\n[ebuild  N     ] net-libs/libnfnetlink-1.0.2::gentoo  USE=\"-verify-sig\" 292 KiB\n[ebuild  N     ] net-libs/libnftnl-1.2.6:0/11::gentoo  USE=\"(split-usr) -examples -static-libs -test -verify-sig\" 329 KiB\n[ebuild  N     ] net-libs/libnetfilter_queue-1.0.5::gentoo  USE=\"-doc -static-libs -verify-sig\" 307 KiB\n[ebuild  N     ] net-libs/libnetfilter_cthelper-1.0.1-r1::gentoo  USE=\"-verify-sig\" 285 KiB\n[ebuild  N     ] net-libs/libnetfilter_cttimeout-1.0.1::gentoo  USE=\"-verify-sig\" 286 KiB\n[ebuild  N     ] net-libs/libnetfilter_conntrack-1.0.9-r1::gentoo  USE=\"-verify-sig\" 365 KiB\n[ebuild  N     ] net-firewall/nftables-1.0.8-r2:0/1::gentoo  USE=\"gmp readline -debug -doc -json -libedit -python -static-libs -test -verify-sig -xtables\" PYTHON_TARGETS=\"python3_11 -python3_10\" 863 KiB\n[ebuild  N     ] net-firewall/conntrack-tools-1.4.7-r1::gentoo  USE=\"cthelper cttimeout systemd -doc -verify-sig\" 528 KiB\n[ebuild     U  ] app-emulation/qubes-core-agent-linux-4.2.38::qubes [4.2.26::qubes] USE=\"networking -nautilus -network-manager -pandoc-bin -passwordless-root\" PYTHON_TARGETS=\"python3_11 -python3_10\" 0 KiB\n\nTotal: 9 packages (1 upgrade, 8 new), Size of downloads: 3252 KiB\n[...]\nExecStart=/sbin/nft -f /etc/qubes/qubes-antispoof.nft\n[...]\nqlist confirms 0 /etc/yum*, /etc/dnf*, /etc/init.d files owned by qubes-core-agent-linux-4.2.38\n```\n\nRaw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e2d9d55a8dfbec26bb12632a44cfbf3d60ab50ba/proofs/QubesOS__qubes-gentoo__41/e2e-chroot-eclass-and-build.log\n</details>\n\n<details>\n<summary>Before: shipped gentoo-minimal as NetVM (qubes-core-agent-linux-4.2.26)</summary>\n\n```text\nHost: bare-metal Qubes OS 4.3.2 dom0 (Xen 4.19.6, kernel 6.18.66-2.qubes.fc41.x86_64, KSM off)\nBase release4.2 SHA: b166e1731e5b38e12c57035559d253662f65448b\nPR #41 head SHA:     e122cb9e8a275d43650d4383d6d5c4b396b425f0\n\nClient firewall rules (qvm-firewall test-client list):\nNO  ACTION  HOST            PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  203.0.113.9/32  -         -        -               -          -       -\n1   drop    -               -         -        -               -          -       -\n[...]\n[Gentoo NetVM] service states (qubes-network qubes-iptables qubes-antispoof qubes-firewall):\nactive inactive inactive inactive\n[Gentoo NetVM] interfaces & nft qubes-firewall table:\nlo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \neth0             UP             00:16:3e:5e:6c:00 <BROADCAST,MULTICAST,UP,LOWER_UP> \nvif261.0         DOWN           fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST> \n/bin/bash: line 1: nft: command not found\n[Client] testing BLOCKED destination 198.51.100.7 (3 ICMP pings + TCP:80 connect):\n3 packets transmitted, 0 received, 100% packet loss, time 2048ms\n\ncurl_blocked_rc=28\n[Client] testing ALLOWED destination 203.0.113.9 (3 ICMP pings):\n3 packets transmitted, 0 received, 100% packet loss, time 2046ms\n\n[Upstream capture] Packets that left the Gentoo NetVM onto upstream vif:\ntotal_captured_packets=0\n```\n\nRaw log (qube names shortened above): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e2d9d55a8dfbec26bb12632a44cfbf3d60ab50ba/proofs/QubesOS__qubes-gentoo__41/e2e-live-gentoo-netvm.log\n</details>\n\n<details>\n<summary>After: clone upgraded to qubes-core-agent-linux-4.2.38 from this branch</summary>\n\n```text\nStock installed qubes-core-agent-linux & USE flags:\nabi_x86_64 amd64 elibc_glibc kernel_linux networking python_targets_python3_11\n/var/db/pkg/app-emulation/qubes-core-agent-linux-4.2.26\nnft: not installed on stock\nconntrack: not installed on stock\nls: cannot access '/etc/xen/scripts/vif-route-qubes': No such file or directory\nls: cannot access '/lib/systemd/system/qubes-firewall.service': No such file or directory\n[...]\n>>> Completed (7 of 10) net-firewall/nftables-1.0.8-r2::gentoo\n>>> Completed (8 of 10) net-firewall/conntrack-tools-1.4.7-r1::gentoo\n>>> Completed (9 of 10) app-emulation/qubes-utils-4.2.18::qubes\n>>> Completed (10 of 10) app-emulation/qubes-core-agent-linux-4.2.38::qubes\nPost-upgrade tools, services, and /etc cleanup:\n/sbin/nft\nnftables v1.0.8 (Old Doc Yak #2)\n/usr/sbin/conntrack\nconntrack v1.4.7 (conntrack-tools)\nExecStart=/sbin/nft -f /etc/qubes/qubes-antispoof.nft\n-rwxr-xr-x 1 root root 8520 Dec 12 16:26 /etc/xen/scripts/vif-route-qubes\n-rw-r--r-- 1 root root  253 Dec 12 16:26 /lib/systemd/system/qubes-firewall.service\nenabled enabled enabled enabled enabled\nNo leftover /etc/yum* or /etc/dnf* directories\n\nClient firewall rules (qvm-firewall test-client list):\nNO  ACTION  HOST            PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  203.0.113.9/32  -         -        -               -          -       -\n1   drop    -               -         -        -               -          -       -\n[...]\n[Gentoo NetVM] service states (qubes-network qubes-iptables qubes-antispoof qubes-firewall):\nactive active active active\n[Gentoo NetVM] interfaces & nft qubes-firewall table:\nlo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \neth0             UP             00:16:3e:5e:6c:00 <BROADCAST,MULTICAST,UP,LOWER_UP> \nvif264.0         UP             fe:ff:ff:ff:ff:ff <BROADCAST,MULTICAST,UP,LOWER_UP> \ntable ip qubes-firewall {\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n\t\tct state established,related accept\n\t\tiifname != \"vif*\" accept\n\t\tip saddr 10.137.0.7 jump qbs-10-137-0-7\n\t}\n[...]\n\tchain qbs-10-137-0-7 {\n\t\tip daddr 203.0.113.9 accept\n\t\treject with icmp admin-prohibited\n\t\treject with icmp admin-prohibited\n[... the test script cut the table listing here ...]\n[Client] testing BLOCKED destination 198.51.100.7 (3 ICMP pings + TCP:80 connect):\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2027ms\n\ncurl_blocked_rc=7\n[Client] testing ALLOWED destination 203.0.113.9 (3 ICMP pings):\n3 packets transmitted, 3 received, 0% packet loss, time 2043ms\nrtt min/avg/max/mdev = 0.468/0.698/0.832/0.163 ms\n[Upstream capture] Packets that left the Gentoo NetVM onto upstream vif:\n16:36:56 vif263.0 in 10.137.0.5 > 203.0.113.9 ICMP type 8\n16:36:57 vif263.0 in 10.137.0.5 > 203.0.113.9 ICMP type 8\n16:36:58 vif263.0 in 10.137.0.5 > 203.0.113.9 ICMP type 8\ntotal_captured_packets=3\n```\n\nRaw log (qube names shortened above): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e2d9d55a8dfbec26bb12632a44cfbf3d60ab50ba/proofs/QubesOS__qubes-gentoo__41/e2e-live-gentoo-netvm.log\n</details>\n\nFixes QubesOS/qubes-issues#11387\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:39:40Z",
+ "updatedAt": "2026-12-14T21:05:37Z",
+ "url": "https://github.com/QubesOS/qubes-gentoo/pull/41",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/qubes-eclass-tag-verify-and-netvm",
+ "headRefOid": "e122cb9e8a275d43650d4383d6d5c4b396b425f0",
+ "baseRefName": "release4.2",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "3d77a019e7080ed89c47ea931583adef65b59317",
+     "messageHeadline": "eclass/qubes.eclass: verify the requested tag itself",
+     "message": "eclass/qubes.eclass: verify the requested tag itself\n\nThe old check used `git tag --points-at=\"$1\"` and accepted any signed\ntag found on that commit. A mirror could serve an older signed commit\nwith an unsigned tag on it, or point refs/tags/<tag> at an older signed\ntag object. Either way, an older release would pass verification.\n\nNow the check verifies refs/tags/<tag> directly. It also checks that\nthe \"tag <name>\" header inside the signed tag object matches <tag>,\nand that HEAD equals refs/tags/<tag>^{commit}. Live ebuilds (*9999)\nthat use EGIT_COMMIT=HEAD keep working as before.\n\nThe keyring now goes in a temporary GNUPGHOME under ${T}. It's\ncleaned up with `gpgconf --kill all` once verification finishes.",
+     "authoredDate": "2026-12-12T15:57:35Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "e5176ef800f2ce8e7bc5c809d5f29b9a4ca71fc5",
+     "messageHeadline": "app-emulation/qubes-core-agent-linux: make networking work without NM",
+     "message": "app-emulation/qubes-core-agent-linux: make networking work without NM\n\ngentoo-minimal builds with USE=\"networking -network-manager\". With\nthose flags the template can't work as a NetVM or ProxyVM. The NetVM\nsetup and the qubes-network, qubes-firewall, qubes-antispoof,\nqubes-iptables and qubes-updates-proxy services were all tied to\nnetwork-manager, and the firewall tools weren't pulled in.\n\nThis commit:\n\nAdds net-firewall/conntrack-tools and sys-apps/iproute2 to\nnetworking? and moves net-firewall/nftables there as well.\n\nRuns install-netvm under networking instead of network-manager.\n\nEnables or disables the five services above based on networking\ninstead of network-manager.\n\nChanges ExecStart=/usr/sbin/nft to /sbin/nft in\nqubes-antispoof.service. That path works on both split-usr (17.1)\nand merged-usr (23.0) profiles.\n\nFixes QubesOS/qubes-issues#11387",
+     "authoredDate": "2026-12-12T15:57:35Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "e122cb9e8a275d43650d4383d6d5c4b396b425f0",
+     "messageHeadline": "app-emulation/qubes-core-agent-linux: fix cleanup of unused /etc files",
+     "message": "app-emulation/qubes-core-agent-linux: fix cleanup of unused /etc files\n\nThe `${myopt} rm -r \"$DESTDIR/etc/...\"` lines in src_install never\nremoved anything. Bash doesn't treat an expanded variable as an\nassignment, so it tried to run \"DESTDIR=...\" as a command. $DESTDIR\nwas also unset in that function. The failure was ignored because\nthere was no `|| die`.\n\nReplace them with:\n\n    rm -rf \"${ED}\"/etc/yum* \"${ED}\"/etc/dnf* \"${ED}\"/etc/init.d || die",
+     "authoredDate": "2026-12-12T15:57:36Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0",
+    "additions": 17,
+    "deletions": 18
+   },
+   {
+    "path": "eclass/qubes.eclass",
+    "additions": 64,
+    "deletions": 14
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

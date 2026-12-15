@@ -1,0 +1,32 @@
+from u36lib import *
+import datetime
+header("D4 leftover removal; clone of a running qube with a deferred template change")
+since = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+for n in ("disp5722", "disp8872"):
+    if n in app.domains:
+        show("leftover before removal", n)
+        run("qvm-remove -f %s 2>&1 | tail -3" % n)
+app.domains.clear_cache()
+run("qvm-ls --raw-data --fields NAME,STATE,CLASS,TEMPLATE 2>&1 | grep -E 'DispVM'")
+run("qvm-prefs test-dvm template fedora-44-xfce")
+vm = "work-test"
+show("F0 halted source", vm)
+run("qvm-start %s" % vm, 600)
+run("qvm-prefs %s template debian-13-xfce" % vm)
+show("F1 running source, template set to debian (deferred)", vm)
+run("qvm-clone %s work-clone 2>&1 | tail -3" % vm, 600)
+app.domains.clear_cache()
+show("F2 clone, halted", "work-clone")
+run("grep -n -A40 '<property name=\"name\">work-clone<' /var/lib/qubes/qubes.xml | grep -E 'active_template|name=\"template\"'")
+run("qvm-volume info work-clone:root 2>&1 | grep -E 'source'")
+run("qvm-start work-clone", 600)
+show("F3 clone running", "work-clone")
+invm("work-clone", "grep ^ID= /etc/os-release; qubesdb-read /qubes-base-template")
+run("qvm-shutdown --wait work-clone", 300)
+time.sleep(3)
+show("F4 clone halted after first shutdown", "work-clone")
+run("qvm-remove -f work-clone 2>&1 | tail -2")
+run("qvm-prefs %s template fedora-44-xfce" % vm)
+show("F5 source, template set back (still running)", vm)
+run("qvm-shutdown --wait %s" % vm, 300)
+journal(since, "Traceback|rror|xception|File ")

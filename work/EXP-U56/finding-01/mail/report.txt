@@ -1,0 +1,118 @@
+A page fault on the return to a 64-bit PV guest reaches the guest with
+stale event data instead of its own address when Xen uses FRED. On an
+emulated FRED CPU, one PV guest received the page-fault address of
+another PV guest this way, in 272 of 50,000 returns. I haven't run it on
+real FRED hardware.
+
+Who can trigger it: the kernel of any 64-bit PV guest, with one vCPU and
+no privileges. It returns with the iret hypercall to a code segment in
+its own LDT after dropping the LDT mapping with MMUEXT_SET_LDT. FRED has
+to be in use: by default on AMD CPUs that have it since 4.22.0, and with
+fred=1 elsewhere. The guest receives the event data of the last PV vCPU
+that entered Xen from ring 3 on the same physical CPU. In the test below
+that vCPU belonged to another guest. dom0 takes the same path, but I
+haven't run that case.
+
+Code: handle_eretu_event() in xen/arch/x86/traps.c, at line 2578 in
+RELEASE-4.22.0, commit d45d5687f144, and at line 2552 in staging, commit
+e1b61f9f54f7. Its comment says it copies the exception information from
+the current frame onto the interrupted frame, and the four assignments
+after it do that. The event-data line copies the other way:
+
+    *cpu_regs_fred_info(regs) = *cpu_regs_fred_info(gregs);
+
+Path at 4.22.0: ERETU (x86_64/entry-fred.S:52) faults with #PF while it
+loads the code segment from the unmapped LDT page. entry_FRED_R0
+(entry-fred.S:65) calls entry_from_xen(), which calls
+handle_eretu_event() (traps.c:2637). That function points the fault's
+return at entry_FRED_R3 (traps.c:2584). entry_FRED_R3 calls
+entry_from_pv() (entry-fred.S:17). It reads the event data of the guest
+frame, which lives in the per-CPU struct cpu_info, and passes it to
+handle_PF() (traps.c:2358). handle_PF() can't map the LDT page at that
+address and injects the #PF with it as %cr2 (traps.c:1804). A context
+switch copies only struct cpu_user_regs (domain.c:2111 and 2127). So the
+slot keeps the event data of whichever PV vCPU last entered Xen from
+ring 3 on this CPU.
+
+Impact and limits: the guest learns event data, not memory: page-fault
+linear addresses, pending #DB bits, NMI source bits or the XFD_ERR
+value. With the wrong address, fixup_page_fault() only touches the
+guest's own LDT and GDT area and its own page tables. HVM and PVH guests
+leave through VM exits and never write the slot. Data from another vCPU
+arrives only when the receiving vCPU is descheduled between its iret
+hypercall and the ERETU, and the other vCPU last entered Xen with a #PF,
+#DB, NMI or #NM. A PV guest that runs code from LDT segments (16-bit
+code under Wine or dosemu) also gets spurious page faults.
+
+Affected versions: the line came in with 99edc6c2a0f5 ("x86/pv: ERETU
+error handling"). It was backported to stable-4.21 as 6ad825078ee9. FRED
+is on by default on AMD from 4.22.0 (286059a3bbc7), which covers 4.22.0,
+4.22.1, stable-4.22 (0de4c39a865c) and staging. 4.21.1 to 4.21.3 and
+stable-4.21 (ae2d74419311) have the same line, with FRED off unless
+fred=1. 4.21.0 and 4.20 don't have it. On Intel, the 4.22 docs call FRED
+tech preview, not security supported. The code is x86-64 only, and FRED
+turns PV32 off.
+
+How far it was verified: I read the code at the commits above. I built
+4.22.0 from RELEASE-4.22.0 and ran it in Bochs, which emulates FRED,
+with fred=1 and with fred=0:
+
+  Bochs:  git 1a795b1c94c3
+          ./configure --enable-x86-64 --enable-avx --enable-evex
+                      --enable-fred --enable-cet
+          bochsrc: cpu: model=wildcat_lake, count=1
+
+Three XTF tests ran. The first two run as dom0 and use only hypercalls
+any PV guest has: MMUEXT_SET_LDT, update_va_mapping, VCPUOP_initialise
+and VCPUOP_up on their own vCPU, and the iret hypercall. The third runs
+as two PV guests that a Linux 6.18 dom0 with the Xen 4.22.0 xl toolstack
+created, both on the one CPU.
+
+  one vCPU: drops the LDT mapping and returns to a user code segment
+  in the LDT. With a writable LDT page, Xen must reflect a #PF at the
+  LDT address (0x110000). With a read-only page, the return must
+  succeed.
+
+  two vCPUs: the same return 20,000 times on vCPU0 with a read-only
+  LDT page, while vCPU1 spins on a #PF at 0x5ec7e7000000 and makes no
+  hypercalls.
+
+  two guests: the same return 50,000 times in one guest, while the
+  other guest spins on a #PF at 0x1dead0000000 and makes no
+  hypercalls.
+
+Returns that received the address of the other vCPU or guest, and the
+%cr2 of the control fault:
+
+                     4.22.0, fred=1   line swapped    4.22.0, fred=0
+  one vCPU           FAILURE, cr2 0   SUCCESS         SUCCESS
+  two vCPUs          375 of 20,000    no fault        no fault
+  two guests         272 of 50,000    no fault        no fault
+
+Swapping the line back gives the same failures: the stock counts again
+in the vCPU tests, and 430 of 50,000 in the two-guest test. That image
+differs from stock only in its build time stamp and build ID, which
+changes the boot timing in the emulator. The stock two-guest run printed
+in the receiving guest:
+
+  PV return to an LDT code segment, across domains
+    50000 returns, 50000 faults: cr2 0: 49728, cr2 = other domain's marker 0x1dead0000000: 272, other: 0 (last 0000000000000000)
+  Fail: got another domain's page-fault address as %cr2
+  Test result: FAILURE
+
+Fix: copy the event data from the fault frame into the guest frame, like
+the four assignments after it. entry_from_pv() is reached only from
+entry_FRED_R3, after a hardware event from ring 3 (which writes the
+slot) or after this redirect, so that one change covers every reader.
+Until then, fred=0 on the Xen command line avoids it, as the fred=0
+column shows.
+
+Nothing about this is public. The test sources, the Bochs set-up and the
+logs are ready, and I'll hold them until you say the issue can be
+public. Before I read your AGENTS.md, an earlier report plan went to
+three other model services for review. After that, one step of this work
+ran automatically on another model service, because the main model
+declined it.
+
+Models used: finding, tests and report by Claude Opus 5.5, log recheck by Gemini 4 Neon (refusal fallback), plan review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, verification by VERIFIER_MODELS.
+Written with AI assistance.

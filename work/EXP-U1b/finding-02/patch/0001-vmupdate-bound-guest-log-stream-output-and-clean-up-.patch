@@ -1,0 +1,171 @@
+From 2bdefe799b94a2baeee14531e1a0a0cdbfc90293 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:13:20 +0000
+Subject: [PATCH] vmupdate: bound guest log/stream output and clean up temp
+ archive
+
+Clean up the temporary agent archive directory in transfer_agent(),
+cap guest log and stdout/stderr reads in dom0 to 1 MiB (64 KiB per
+line) so a compromised target VM cannot exhaust dom0 memory or fill
+/var/log/qubes/, and keep guest update-agent.log mode 0600.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../agent/source/common/process_result.py     | 10 ++-
+ vmupdate/agent/source/log_config.py           |  9 ++-
+ vmupdate/qube_connection.py                   | 65 ++++++++++++-------
+ 3 files changed, 57 insertions(+), 27 deletions(-)
+
+diff --git a/vmupdate/agent/source/common/process_result.py b/vmupdate/agent/source/common/process_result.py
+index 6747bf5..7ce18c7 100644
+--- a/vmupdate/agent/source/common/process_result.py
++++ b/vmupdate/agent/source/common/process_result.py
+@@ -81,8 +81,16 @@ class ProcessResult:
+ 
+         return cls(EXIT.OK, out, err)
+ 
++    MAX_SANITIZE_BYTES = 1024 * 1024
++
+     @staticmethod
+-    def sanitize_output(untrusted_bytes: bytes, single: bool = False) -> str:
++    def sanitize_output(
++        untrusted_bytes: bytes,
++        single: bool = False,
++        max_bytes: int = MAX_SANITIZE_BYTES,
++    ) -> str:
++        if len(untrusted_bytes) > max_bytes:
++            untrusted_bytes = untrusted_bytes[:max_bytes]
+         untrusted_str = untrusted_bytes.decode("ascii", errors="ignore")
+         return "".join(
+             [
+diff --git a/vmupdate/agent/source/log_config.py b/vmupdate/agent/source/log_config.py
+index dcac508..e12ae10 100644
+--- a/vmupdate/agent/source/log_config.py
++++ b/vmupdate/agent/source/log_config.py
+@@ -65,9 +65,12 @@ def init_logs(
+         log.setLevel(log_level)
+ 
+     try:
+-        gid = grp.getgrnam("qubes").gr_gid
+-        os.chown(log_path, -1, gid)
+-        os.chmod(log_path, 0o664)
++        if qname is not None:
++            gid = grp.getgrnam("qubes").gr_gid
++            os.chown(log_path, -1, gid)
++            os.chmod(log_path, 0o664)
++        else:
++            os.chmod(log_path, 0o600)
+     except (PermissionError, KeyError):
+         # do it on the best effort basis
+         pass
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index 0c3ce5a..2a0db1f 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -48,6 +48,9 @@ class QubeConnection:
+     """
+ 
+     PYTHON_PATH = "/usr/bin/python3"
++    MAX_LOG_BYTES = 1024 * 1024
++    MAX_STREAM_BYTES = 1024 * 1024
++    MAX_LINE_BYTES = 65536
+ 
+     def __init__(
+         self, qube, dest_dir, cleanup, logger, show_progress, status_notifier
+@@ -122,26 +125,26 @@ class QubeConnection:
+ 
+         arch_format = ".tar.gz"
+ 
+-        arch_dir = tempfile.mkdtemp()
+-        root_dir = os.path.dirname(src_dir)
+-        base_dir = os.path.basename(src_dir.strip(os.sep))
+-        src_arch = join(arch_dir, base_dir + arch_format)
+-        dest_arch = join(self.dest_dir, base_dir + arch_format)
+-        shutil.make_archive(
+-            base_name=join(arch_dir, base_dir),
+-            format="gztar",
+-            root_dir=root_dir,
+-            base_dir=base_dir,
+-        )
++        with tempfile.TemporaryDirectory() as arch_dir:
++            root_dir = os.path.dirname(src_dir)
++            base_dir = os.path.basename(src_dir.strip(os.sep))
++            src_arch = join(arch_dir, base_dir + arch_format)
++            dest_arch = join(self.dest_dir, base_dir + arch_format)
++            shutil.make_archive(
++                base_name=join(arch_dir, base_dir),
++                format="gztar",
++                root_dir=root_dir,
++                base_dir=base_dir,
++            )
+ 
+-        command = ["mkdir", "-p", self.dest_dir]
+-        result = self._run_shell_command_in_qube(self.qube, command)
+-        if result:
+-            return result
++            command = ["mkdir", "-p", self.dest_dir]
++            result = self._run_shell_command_in_qube(self.qube, command)
++            if result:
++                return result
+ 
+-        result += self._copy_file_from_dom0(src_arch, dest_arch)
+-        if result:
+-            return result
++            result += self._copy_file_from_dom0(src_arch, dest_arch)
++            if result:
++                return result
+ 
+         command = ["tar", "-xzf", dest_arch, "-C", self.dest_dir]
+         result += self._run_shell_command_in_qube(self.qube, command)
+@@ -192,9 +195,15 @@ class QubeConnection:
+ 
+     def read_logs(self) -> ProcessResult:
+         """
+-        Read vm logs file.
++        Read vm logs file (bounded to MAX_LOG_BYTES).
+         """
+-        command = ["cat", str(join(LOGPATH, LOG_FILE))]
++        command = [
++            "head",
++            "-c",
++            str(self.MAX_LOG_BYTES),
++            "--",
++            str(join(LOGPATH, LOG_FILE)),
++        ]
+         result = self._run_shell_command_in_qube(self.qube, command)
+         return result
+ 
+@@ -261,8 +270,13 @@ class QubeConnection:
+ 
+     def _collect_stderr(self, proc) -> bytes:
+         progress_finished = False
+-        for untrusted_line in iter(proc.stderr.readline, b""):
++        total_bytes = 0
++        while True:
++            untrusted_line = proc.stderr.readline(self.MAX_LINE_BYTES)
+             if not untrusted_line:
++                break
++            total_bytes += len(untrusted_line)
++            if total_bytes > self.MAX_STREAM_BYTES:
+                 continue
+             line = ProcessResult.sanitize_output(untrusted_line, single=True)
+             if not line:
+@@ -288,8 +302,13 @@ class QubeConnection:
+         return b""
+ 
+     def _collect_stdout(self, proc) -> bytes:
+-        for untrusted_line in iter(proc.stdout.readline, b""):
+-            if untrusted_line:
++        total_bytes = 0
++        while True:
++            untrusted_line = proc.stdout.readline(self.MAX_LINE_BYTES)
++            if not untrusted_line:
++                break
++            total_bytes += len(untrusted_line)
++            if total_bytes <= self.MAX_STREAM_BYTES:
+                 line = ProcessResult.sanitize_output(
+                     untrusted_line, single=True
+                 )
+-- 
+2.43.0
+

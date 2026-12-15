@@ -1,0 +1,75 @@
+From 12daad198ced965541a9229444ee5075a440fec3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:40:56 +0000
+Subject: [PATCH] policy: restrict ValidateParser includes to policy
+ directories
+
+Reject !include, !include-service, and !include-dir paths in
+ValidateParser that resolve outside policy_path or policy_path/include,
+matching the Policy API path bounds documented in ToposortMixIn.
+---
+ qrexec/policy/parser.py | 37 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..0f0c8a5 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -2165,10 +2165,36 @@ class ValidateParser(FilePolicy):
+             if path.parent == dirpath and content is not None:
+                 self.load_policy_file(io.StringIO(content), path)
+ 
++    def _validate_included_path(
++        self,
++        path: pathlib.Path,
++        included_path: pathlib.PurePosixPath,
++        *,
++        filepath,
++        lineno,
++        is_dir: bool = False,
++    ) -> None:
++        assert self.policy_path is not None
++        base_path = pathlib.Path(self.policy_path).resolve()
++        allowed_dirs = (base_path, (base_path / "include").resolve())
++        check_target = path if is_dir else path.parent
++        if check_target not in allowed_dirs:
++            raise exc.PolicySyntaxError(
++                filepath,
++                lineno,
++                "invalid path {}, only paths inside the directories "
++                "{policypath} and {policypath}/include are considered".format(
++                    included_path, policypath=self.policy_path
++                ),
++            )
++
+     def resolve_filepath(
+         self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+     ) -> Tuple[TextIO, pathlib.PurePath]:
+         path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
+         if path in self.overrides:
+             if self.overrides[path] is None:
+                 raise exc.PolicySyntaxError(
+@@ -2181,6 +2207,17 @@ class ValidateParser(FilePolicy):
+             included_path, filepath=filepath, lineno=lineno
+         )
+ 
++    def resolve_dirpath(
++        self, included_path: pathlib.PurePosixPath, *, filepath, lineno
++    ) -> pathlib.Path:
++        path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno, is_dir=True
++        )
++        return super().resolve_dirpath(
++            included_path, filepath=filepath, lineno=lineno
++        )
++
+     def handle_rule(self, rule, *, filepath, lineno):
+         pass
+ 
+-- 
+2.43.0
+

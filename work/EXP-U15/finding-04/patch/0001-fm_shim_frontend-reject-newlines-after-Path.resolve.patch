@@ -1,0 +1,43 @@
+From ac2fb189fe3e95b44df550dee15281e41d82924b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:06:40 +0000
+Subject: [PATCH] fm_shim_frontend: reject newlines in resolved symlink target
+ paths
+
+get_path_list_from_uris() checked for embedded newlines before calling
+Path.resolve(strict=True). A symlink with an ordinary ASCII name
+pointing to a directory whose real path contains a newline bypassed the
+check and rendered across multiple lines in the confirmation dialog,
+violating the test_output_has_no_dangerous_chars invariant.
+
+Re-check for newlines after symlink resolution.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ .../fm_shim_frontend.py#security-misc-shared           | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/usr/lib/python3/dist-packages/fm_shim_frontend/fm_shim_frontend.py#security-misc-shared b/usr/lib/python3/dist-packages/fm_shim_frontend/fm_shim_frontend.py#security-misc-shared
+index 1856878..05b808e 100755
+--- a/usr/lib/python3/dist-packages/fm_shim_frontend/fm_shim_frontend.py#security-misc-shared
++++ b/usr/lib/python3/dist-packages/fm_shim_frontend/fm_shim_frontend.py#security-misc-shared
+@@ -645,6 +645,16 @@ def get_path_list_from_uris(
+             )
+             continue
+ 
++        ## Re-check for newlines after symlink resolution so a symlink cannot
++        ## bypass the newline invariant and split across dialog lines.
++        if "\n" in str(path_item):
++            print(
++                "WARNING: Resolved path string contains newlines, skipping. "
++                + f"Path: {stdisplay(str(path_item), sgr=-1)}",
++                file=sys.stderr,
++            )
++            continue
++
+         ## Only respect directories that we can access the contents of.
+         if not path_item.is_dir():
+             print(
+-- 
+2.43.0
+

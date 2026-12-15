@@ -1,0 +1,66 @@
+{
+ "__typename": "PullRequest",
+ "number": 1018,
+ "title": "qubesvm: restore get_power_state() docstring rows [bug:low]",
+ "body": "The `release4.3` cherry-pick of #1008 (a1bc31ab) dropped the header and the first five rows of the return-value table in the `get_power_state()` docstring. On `main` that commit only changed a `return` to `return None` in another function. Sphinx now reports a malformed table there.\n\nThis puts the nine lines back exactly as they were in 16d5a733 (the file is byte-identical to that version again). Docs only, no code change.\n\nTested with the Sphinx HTML build (`sphinx-build -b html -q doc doc/_build/html`, Sphinx 7.3.7, graphviz 12.1.0, Fedora 41). On `release4.3` (a1bc31ab) it reports, for this docstring:\n\n```text\nqubes/vm/qubesvm.py:docstring of qubes.vm.qubesvm.QubesVM.get_power_state:8: ERROR: Unexpected indentation.\nqubes/vm/qubesvm.py:docstring of qubes.vm.qubesvm.QubesVM.get_power_state:11: ERROR: Malformed table.\nNo bottom table border found.\n```\n\nWith this PR it prints nothing for `get_power_state`. The rendered page goes from only the last 4 of the 9 states, as run-on text (no table, lifecycle graph or \"See also\" box), to the full 9-row table and the graph. Both builds print the same two existing `toctree contains reference to nonexisting document` warnings (`qubes-api`, `autoxml`). Read the Docs on `release4.3` also fails on that missing `qubes-api` page; that is a separate problem and not touched here.\n\nFull-screen captures of a Qubes OS 4.3.2 dom0 display with each build's `qubes-vm/qubesvm.html` open in Firefox in a qube (the pop-ups come from other tests on the same machine).\n\nBefore (release4.3):\n\n![get_power_state docs page built from release4.3: three states as run-on text, no table](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/547647da45f4afc25d8ac27c8f9133bc495d7f14/proofs/QubesOS__qubes-core-admin__1018/screenshots/release4.3-a1bc31ab-fullscreen.png)\n\nWith this PR:\n\n![get_power_state docs page built from this PR: 9-row table and lifecycle graph](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/547647da45f4afc25d8ac27c8f9133bc495d7f14/proofs/QubesOS__qubes-core-admin__1018/screenshots/pr1018-ac008e38-fullscreen.png)\n\n<details><summary>sphinx-build output, release4.3 a1bc31ab</summary>\n\n```text\n# Fedora 41 container: python3-sphinx 7.3.7, graphviz 12.1.0, qubes-core-dom0 build deps;\n# PYTHONPATH = the tree + qrexec Python package from qubes-core-qrexec release4.3\n$ git archive a1bc31ab89204764f3124dc09e092e6e95d0c1dc | tar x -C <dir>; cd <dir>\n$ sphinx-build -b html -q doc doc/_build/html\ndoc/index.rst:13: WARNING: toctree contains reference to nonexisting document 'qubes-api'\ndoc/index.rst:31: WARNING: toctree contains reference to nonexisting document 'autoxml'\nqubes/vm/qubesvm.py:docstring of qubes.vm.qubesvm.QubesVM.get_power_state:8: ERROR: Unexpected indentation.\nqubes/vm/qubesvm.py:docstring of qubes.vm.qubesvm.QubesVM.get_power_state:9: WARNING: Block quote ends without a blank line; unexpected unindent.\nqubes/vm/qubesvm.py:docstring of qubes.vm.qubesvm.QubesVM.get_power_state:11: WARNING: Definition list ends without a blank line; unexpected unindent.\nqubes/vm/qubesvm.py:docstring of qubes.vm.qubesvm.QubesVM.get_power_state:11: ERROR: Malformed table.\nNo bottom table border found.\n\n=============== ========================================================\n\nFIXME: graph below may be incomplete and wrong. Click on method name to\nsee its documentation.\n\n.. graphviz::\n\n    digraph {\n        node [fontname=\"sans-serif\"];\n        edge [fontname=\"mono\"];\n\n\n        Halted;\n        NA;\n        Dying;\n        Crashed;\n        Transient;\n        Halting;\n        Running;\n        Paused [color=gray75 fontcolor=gray75];\n        Suspended;\n\n        NA -> Halted;\n        Halted -> NA [constraint=false];\n\n        Halted -> Transient\n            [xlabel=\"start()\" URL=\"#qubes.vm.qubesvm.QubesVM.start\"];\n        Transient -> Running;\n\n        Running -> Halting\n            [xlabel=\"shutdown()\"\n                URL=\"#qubes.vm.qubesvm.QubesVM.shutdown\"\n                constraint=false];\n        Halting -> Dying -> Halted [constraint=false];\n\n        /* cosmetic, invisible edges to put rank constraint */\n        Dying -> Halting [style=\"invis\"];\n        Halting -> Transient [style=\"invis\"];\n\n        Running -> Halted\n            [label=\"kill()\"\n                URL=\"#qubes.vm.qubesvm.QubesVM.kill\"\n                constraint=false];\n\n        Running -> Crashed [constraint=false];\n        Crashed -> Halted [constraint=false];\n\n        Running -> Paused\n            [label=\"pause()\" URL=\"#qubes.vm.qubesvm.QubesVM.pause\"\n                color=gray75 fontcolor=gray75];\n        Running -> Suspended\n            [label=\"suspend()\" URL=\"#qubes.vm.qubesvm.QubesVM.suspend\"\n                color=gray50 fontcolor=gray50];\n        Paused -> Running\n            [label=\"unpause()\" URL=\"#qubes.vm.qubesvm.QubesVM.unpause\"\n                color=gray75 fontcolor=gray75];\n        Suspended -> Running\n            [label=\"resume()\" URL=\"#qubes.vm.qubesvm.QubesVM.resume\"\n                color=gray50 fontcolor=gray50];\n\n        Running -> Suspended\n            [label=\"suspend()\" URL=\"#qubes.vm.qubesvm.QubesVM.suspend\"];\n        Suspended -> Running\n            [label=\"resume()\" URL=\"#qubes.vm.qubesvm.QubesVM.resume\"];\n\n\n        { rank=source; Halted NA };\n        { rank=same; Transient Halting };\n        { rank=same; Crashed Dying };\n        { rank=sink; Paused Suspended };\n    }\n\n.. seealso::\n\n    http://wiki.libvirt.org/page/VM_lifecycle\n        Description of VM life cycle from the point of view of libvirt.\n\n    https://libvirt.org/html/libvirt-libvirt-domain.html#virDomainState\n        Libvirt's enum describing precise state of a domain.\n```\n\n</details>\n\n<details><summary>sphinx-build output, this PR</summary>\n\n```text\n# Fedora 41 container: python3-sphinx 7.3.7, graphviz 12.1.0, qubes-core-dom0 build deps;\n# PYTHONPATH = the tree + qrexec Python package from qubes-core-qrexec release4.3\n$ git archive ac008e381e6dec59fb3755924b2dbf393bcafd9c | tar x -C <dir>; cd <dir>\n$ sphinx-build -b html -q doc doc/_build/html\ndoc/index.rst:13: WARNING: toctree contains reference to nonexisting document 'qubes-api'\ndoc/index.rst:31: WARNING: toctree contains reference to nonexisting document 'autoxml'\n```\n\n</details>\n\nBuild logs and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/547647da45f4afc25d8ac27c8f9133bc495d7f14/proofs/QubesOS__qubes-core-admin__1018/README.md\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T08:03:11Z",
+ "updatedAt": "2026-12-12T15:13:16Z",
+ "url": "https://github.com/QubesOS/qubes-core-admin/pull/1018",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-12T08:13:48Z",
+    "updatedAt": "2026-12-12T08:13:48Z",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1018#issuecomment-7647992286",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1018?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 70.25%. Comparing base ([`a1bc31a`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/a1bc31ab89204764f3124dc09e092e6e95d0c1dc?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`ac008e3`](https://app.codecov.io/gh/QubesOS/qubes-core-admin/commit/ac008e381e6dec59fb3755924b2dbf393bcafd9c?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@             Coverage Diff             @@\n##           release4.3    #1018   +/-   ##\n===========================================\n  Coverage       70.25%   70.25%           \n===========================================\n  Files              61       61           \n  Lines           14012    14012           \n===========================================\n  Hits             9844     9844           \n  Misses           4168     4168           \n```\n\n| [Flag](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1018/flags?src=pr&el=flags&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | Coverage \u0394 | |\n|---|---|---|\n| [unittests](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1018/flags?src=pr&el=flag&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | `70.25% <\u00f8> (\u00f8)` | |\n\nFlags with carried forward coverage won't be shown. [Click here](https://docs.codecov.io/docs/carryforward-flags?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#carryforward-flags-in-the-pull-request-comment) to find out more.\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-admin/pull/1018?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/r43-power-state-docstring",
+ "headRefOid": "ac008e381e6dec59fb3755924b2dbf393bcafd9c",
+ "baseRefName": "release4.3",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "ac008e381e6dec59fb3755924b2dbf393bcafd9c",
+     "messageHeadline": "qubesvm: restore get_power_state() docstring rows",
+     "message": "qubesvm: restore get_power_state() docstring rows\n\nThe release4.3 cherry-pick of \"Adjust for pylint 4.2\" (a1bc31ab) dropped\nthe header and the first rows of the return-value table in the\nget_power_state() docstring. On main that commit only changed a return\nto \"return None\". Sphinx now reports a malformed table here.\n\nPut the nine lines back as they were in 16d5a733. Docs only.",
+     "authoredDate": "2026-12-12T08:02:53Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes/vm/qubesvm.py",
+    "additions": 9,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

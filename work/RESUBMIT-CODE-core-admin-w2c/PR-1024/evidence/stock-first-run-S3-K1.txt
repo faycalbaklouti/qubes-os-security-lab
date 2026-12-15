@@ -1,0 +1,58 @@
+===== backup scenarios, package under test: stock1 (full)
+host=dom0 boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d date=2026-12-14T15:20:07Z xen=4.19.6 dom0_kernel=6.18.64-1.qubes.fc41.x86_64 dom0_KSM_run=0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+f2c38795b81b2d55574b30300e31e0e759fb1003aea824659271130c00fb63b2  /usr/lib/python3.13/site-packages/qubes/backup.py
+6957aa193644b96183b33de33da716128a695e32e4033e2420b45a3d9f1e2ddd  /usr/share/qubes/templates/libvirt/xen.xml
+4cc408310bd6145346e3845433022ea3c3f65b59159899964e26c6efce852af4  /usr/share/qubes/templates/libvirt/devices/block.xml
+
+[...]
+===== S3. target runs out of space while chunks are waiting: 2.2 GB qube, 500 MB target file system mounted sync
+[e2e-w2c-dest]# umount /home/user/smallbk 2>/dev/null; rm -f /home/user/small.img; mkdir -p /home/user/smallbk; truncate -s 500M /home/user/small.img && mkfs.ext4 -q -F /home/user/small.img && mount -o loop,sync /home/user/small.img /home/user/smallbk && chown user:user /home/user/smallbk && df -h /home/user/smallbk | tail -1
+/dev/loop0      459M  139K  430M   1% /home/user/smallbk
+[exit 0]
+$ qvm-backup --yes --no-compress --passphrase-file /root/e2e/w2c/pass -d e2e-w2c-dest /home/user/smallbk e2e-w2c-big
+
+[sending SIGINT to qvm-backup, as Ctrl-C does]
+Backup error: Writing backup to VM e2e-w2c-dest failed: dd: error writing '/home/user/smallbk/qubes-backup-2026-12-14T152233': No space left on device3434+0 records in3433+0 records out449970176 bytes (450 MB, 429 MiB) copied, 203.062 s, 2.2 MB/s
+      e2e-w2c-big |           VM |      2.3 GiB |
+[exit 1 after 243.4 s; hung=1]
+[sampler, every 3 s; first line, lines where the state changes, last line]
+[15:22:35 chunks waiting in dom0 /tmp: 0; target service connected: yes]
+[15:22:39 chunks waiting in dom0 /tmp: 1; target service connected: yes]
+[15:22:54 chunks waiting in dom0 /tmp: 2; target service connected: yes]
+[15:22:57 chunks waiting in dom0 /tmp: 3; target service connected: yes]
+[15:23:00 chunks waiting in dom0 /tmp: 4; target service connected: yes]
+[15:23:03 chunks waiting in dom0 /tmp: 5; target service connected: yes]
+[15:23:10 chunks waiting in dom0 /tmp: 6; target service connected: yes]
+[15:23:13 chunks waiting in dom0 /tmp: 7; target service connected: yes]
+[15:23:19 chunks waiting in dom0 /tmp: 8; target service connected: yes]
+[15:23:22 chunks waiting in dom0 /tmp: 9; target service connected: yes]
+[15:23:25 chunks waiting in dom0 /tmp: 10; target service connected: yes]
+[15:23:31 chunks waiting in dom0 /tmp: 11; target service connected: yes]
+[15:23:34 chunks waiting in dom0 /tmp: 12; target service connected: yes]
+[15:25:16 chunks waiting in dom0 /tmp: 11; target service connected: yes]
+[15:25:19 chunks waiting in dom0 /tmp: 12; target service connected: yes]
+[15:25:59 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[15:26:33 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 1.9M]
+$ journalctl -u qubesd --since '2026-12-14 15:22:32' | grep -i backup
+[e2e-w2c-dest]# df -h /home/user/smallbk | tail -1; ls -l /home/user/smallbk | tail -3; umount /home/user/smallbk; rm -f /home/user/small.img
+/dev/loop0      459M  430M   68K 100% /home/user/smallbk
+total 439437
+drwx------ 2 root root     12288 Dec 14 15:22 lost+found
+-rw-rw-r-- 1 user user 449970176 Dec 14 15:25 qubes-backup-2026-12-14T152233
+[exit 0]
+===== K1. target qube out of space before any chunk waits: 25 MB qube, 2 MB tmpfs
+[e2e-w2c-dest]# mkdir -p /tmp/tinybk && mount -t tmpfs -o size=2M tmpfs /tmp/tinybk && chown user:user /tmp/tinybk
+[exit 0]
+$ qvm-backup --yes --no-compress --passphrase-file /root/e2e/w2c/pass -d e2e-w2c-dest /tmp/tinybk e2e-w2c-ok
+
+Backup error: Writing backup to VM e2e-w2c-dest failed: dd: error writing '/tmp/tinybk/qubes-backup-2026-12-14T152638': No space left on device17+0 records in16+0 records out2097152 bytes (2.1 MB, 2.0 MiB) copied, 10.0387 s, 209 kB/s
+       e2e-w2c-ok |           VM |    123.3 MiB |
+[exit 1 after 11.0 s; hung=0]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 1.9M]
+[e2e-w2c-dest]# umount /tmp/tinybk
+[exit 0]
+===== K2. dom0 target that can't be written: /dev/full

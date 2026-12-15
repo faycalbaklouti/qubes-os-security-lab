@@ -1,0 +1,17 @@
+tools/xenstored: clear conn->in in domain_conn_reset()
+
+domain_conn_reset() frees conn->in but leaves the pointer set. The next
+bytes the guest puts on its ring make handle_input() write into the
+freed buffer. ignore_connection() already clears the pointer after the
+same talloc_free().
+
+A guest can reach this on its own. If it leaves a partial request in
+its ring and then asks for a soft reset, libxl sends XS_RELEASE and later
+XS_INTRODUCE for the same domid. When the guest has a device model
+stubdomain, the XS_SET_TARGET reference keeps the guest's connection
+alive across XS_RELEASE, so XS_INTRODUCE finds the old
+connection and domain_conn_reset() runs on it.
+
+Set conn->in to NULL after freeing it.
+
+Fixes: cc0612464896 ("xenstore: add small default data buffer to internal struct")

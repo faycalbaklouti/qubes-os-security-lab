@@ -1,0 +1,23 @@
+x86/vpic: clear the poll flag with the vPIC lock held
+
+vpic_ioport_read() tests and clears vpic->poll without taking the vPIC
+lock. "poll" is a bitfield which shares its byte with readsel_isr,
+auto_eoi, rotate_on_auto_eoi, special_fully_nested_mode,
+special_mask_mode and is_master, so clearing it is a read-modify-write
+of the whole byte. All other updates of that byte are done with the
+lock held.
+
+A second vCPU of the same guest writing OCW3 between the load and the
+store has its update undone. If that update set Special Mask Mode
+while a lower priority IRQ was pending behind a masked in-service one,
+vpic_update_int_output() has already raised int_output on the basis of
+special_mask_mode being set, and the stale store then clears
+special_mask_mode again. The vpic_intack() call which follows the poll
+read finds int_output set with no deliverable interrupt and hits
+BUG_ON(irq < 0), which is present in release builds.
+
+Take the lock around the test-and-clear and around the plain register
+reads. vpic_intack() acquires the lock itself, so drop it before the
+call.
+
+Fixes: 00a70f44a68c ("[HVM] Update VPIC device model for new interrupt delivery code.")

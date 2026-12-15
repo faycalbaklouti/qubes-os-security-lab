@@ -1,0 +1,35 @@
+From 1cd8cc9a278d02d25146c3e8dd4f1af609d0cecd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 2/2] xen-blkback: clear xenblkd after stopping it on a
+ start error
+
+If kthread_run() fails for one ring in xen_update_blkif_status(), the
+threads already started for the earlier rings are stopped with
+kthread_stop(), but ring->xenblkd keeps pointing to them.
+xen_blkif_schedule() clears the pointer only when it gets to run; a
+thread that is stopped before that leaves a stale pointer, and the next
+xen_blkif_disconnect() calls kthread_stop() on a task_struct that may
+already be freed.
+
+Clear ring->xenblkd after stopping the thread.
+
+Fixes: 2fb1ef4f1226 ("xen/blkback: pseudo support for multi hardware queues/rings")
+---
+Testing: code reading and a W=1 -Werror build only.
+
+ drivers/block/xen-blkback/xenbus.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/block/xen-blkback/xenbus.c b/drivers/block/xen-blkback/xenbus.c
+index ca543666c8c3..06e54c6795ee 100644
+--- a/drivers/block/xen-blkback/xenbus.c
++++ b/drivers/block/xen-blkback/xenbus.c
+@@ -124,6 +124,7 @@ static void xen_update_blkif_status(struct xen_blkif *blkif)
+ 	while (--i >= 0) {
+ 		ring = &blkif->rings[i];
+ 		kthread_stop(ring->xenblkd);
++		ring->xenblkd = NULL;
+ 	}
+ 	return;
+ }

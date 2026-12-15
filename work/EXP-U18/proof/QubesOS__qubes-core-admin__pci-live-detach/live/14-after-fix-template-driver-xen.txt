@@ -1,0 +1,102 @@
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-13T00:10:06Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 00:10:06 template now (rpm-shipped sha 90daa976b8d1190e, installed sha 8fa4d8af4bd25e62)
+<hostdev type="pci" managed="yes"
+{% if options.get('no-strict-reset', False) %}
+ nostrictreset="yes"
+{% endif %}
+>
+    <driver name="xen"/>
+    <source
+{% if options.get('permissive', False) %}
+     writeFiltering="no"
+{% endif %}
+{% if power_mgmt %}
+     powerManagementFiltering="no"
+{% endif %}
+    >
+        <address
+            domain="0x{{ device.segment }}"
+            bus="0x{{ device.bus }}"
+            slot="0x{{ device.device }}"
+            function="0x{{ device.function }}" />
+    </source>
+</hostdev>
+
+{# vim : set ft=jinja ts=4 sts=4 sw=4 et : #}
+pci.py installed sha: 7b73b566738ee32f (fixed v2 = 7b73b566...)
+qubesd active
+
+### 00:10:11 restart e2e-u18-pv so its domain XML comes from the new template
+start rc=0
+    <hostdev mode='subsystem' type='pci' managed='yes' nostrictreset='yes'>
+      <driver name='xen'/>
+    <hostdev mode='subsystem' type='pci' managed='yes' nostrictreset='yes'>
+      <driver name='xen'/>
+0000:00:00.0 0x8086:0x10d3 driver=e1000e
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+0000:00:05.0 dom0 driver: pciback
+0000:00:06.0 dom0 driver: pciback
+
+### 00:10:36 PV: live detach dom0:00_06.0 (guest 00:01.0)
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach e2e-u18-pv dom0:00_06.0
+detach rc=0
+virtxend messages since the detach:
+(end)
+0000:00:00.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+0000:00:05.0 dom0 driver: pciback
+0000:00:06.0 dom0 driver: pciback
+0000:00:06.0 
+
+### 00:10:42 PV: live detach the last NIC dom0:00_05.0
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach e2e-u18-pv dom0:00_05.0
+detach rc=0
+virtxend messages since the detach:
+(end)
+0000:00:05.0 dom0 driver: pciback
+0000:00:06.0 dom0 driver: pciback
+hostdevs in live libvirt XML: 0
+
+### 00:10:47 regression: live attach dom0:00_06.0 back to the running PV qube (manual attach is allowed on 4.3.53)
+Error: PCI devices cannot be attached manually, did you mean `qvm-pci assign --required ...`
+attach rc=1
+hostdevs in live libvirt XML: 0
+
+### 00:11:29 regression: and live detach it again
+Error: "'pci device 00_06.0 not attached to e2e-u18-pv'"
+detach rc=1
+0000:00:05.0 dom0 driver: pciback
+0000:00:06.0 dom0 driver: pciback
+
+### 00:12:11 regression: re-assign both, restart the PV qube WITHOUT restarting virtxend
+assign 00_05.0 rc=0
+assign 00_06.0 rc=0
+restart rc=0
+0000:00:00.0 0x8086:0x10d3 driver=e1000e
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 00:12:32 regression (HVM): restart sys-net with its two NICs under the new template
+restart sys-net rc=0
+dom0:00_03.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
+dom0:00_04.0  Network: Intel Corporation 82574L Gigabit Network Connection  sys-net (attached)
+0000:00:06.0 0x8086:0x10d3 driver=e1000e
+0000:00:07.0 0x8086:0x10d3 driver=e1000e
+eth0             UP             52:54:00:12:34:56 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+eth1             UP             52:54:00:12:34:57 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+### END rc=0

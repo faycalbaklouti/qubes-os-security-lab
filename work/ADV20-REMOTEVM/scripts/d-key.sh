@@ -1,0 +1,1 @@
+ls /etc/pki/rpm-gpg/ | head -20; grep -h -E '^(baseurl|metalink|gpgkey|\[)' /etc/yum.repos.d/qubes-dom0.repo | head -20

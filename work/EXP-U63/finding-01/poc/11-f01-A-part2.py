@@ -1,0 +1,32 @@
+import sys, time
+sys.path.insert(0, '/root/u63')
+from u63lib import *
+VM, OLD, NEW = 'anon-whonix', 'whonix-workstation-18', 'fedora-44-xfce'
+MATRIX = [('qubes.GetDate','@default'),('qubes.OpenURL','personal'),('qubes.OpenInVM','personal'),('qubes.StartApp','personal'),('qubes.OpenURL','@dispvm'),('qubes.OpenInVM','@dispvm'),('sdwdate-gui.Connect','sys-whonix'),('sdwdate-gui.ConnectCheck','sys-whonix'),('whonix.NewStatus','sys-whonix')]
+header('EXP-U63 finding 01, case A: running Whonix Workstation qube, template changed to Fedora (part 2)')
+log('A3 the pending OpenURL prompt is answered with Escape (deny) through the dom0 user session')
+run("sudo -u user env DISPLAY=:0 xdotool search --onlyvisible --name 'Operation execution' windowactivate --sync key Escape")
+time.sleep(5)
+run('cat /root/u63/ask.out')
+pjournal(int(open('/root/u63/t_ask').read()) - 2)
+qstate(VM, 'A3 running, after the prompt')
+log('A3 the guest still runs the Whonix Workstation system')
+guest(VM, "cat /etc/whonix_version 2>/dev/null || true; dpkg-query -W -f='${Package} ${Version}\n' anon-ws-base-files anon-gw-base-files 2>/dev/null || rpm -q fedora-release-common 2>/dev/null || true")
+run(f'qvm-volume info {VM}:root source')
+log('A4 shut the qube down: the deferred template is applied')
+shutdown(VM)
+qstate(VM, 'A4 halted after shutdown')
+run(f'qvm-volume info {VM}:root source')
+start(VM)
+qstate(VM, 'A5 running again, now on the new template')
+guest_os(VM)
+guest(VM, "cat /etc/whonix_version 2>/dev/null || true; dpkg-query -W -f='${Package} ${Version}\n' anon-ws-base-files anon-gw-base-files 2>/dev/null || rpm -q fedora-release-common 2>/dev/null || true")
+t5 = time.time()
+print(guest_call(VM, '@default', 'qubes.GetDate'))
+for svc, dst in MATRIX:
+    pol(svc, VM, dst)
+pjournal(t5)
+shutdown(VM)
+log('A6 restore the original template while halted')
+run(f'qvm-prefs {VM} template {OLD}')
+qstate(VM, 'A6 restored')

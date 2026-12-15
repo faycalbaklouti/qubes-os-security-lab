@@ -1,0 +1,18 @@
+x86/HVM/MTRR: save all variable range MTRRs, not just the first
+
+hvm_save_mtrr_msr() loops over the variable range MTRRs, but stores
+m->var_ranges->base and ->mask, i.e. range 0, into every slot of the
+save record.  Ranges 1 and up are lost on save/restore and migration:
+after hvm_load_mtrr_msr() all of them hold a copy of range 0.
+
+This hits ordinary guests.  hvmloader covers the default MMIO hole
+(0xf0000000-0xfc000000) with two UC ranges, so after a migration the
+second one (0xf8000000-0xfc000000) has turned into a duplicate of the
+first, and the guest reads back MTRR values it never wrote.  The same
+wrong record is returned by XEN_DOMCTL_gethvmcontext{,_partial}, e.g. to
+xen-hvmctx.
+
+Index the array with the loop variable, as the code did before the
+function was split out.
+
+Fixes: 343eb57023c7 ("x86/hvm: introduce hvm_save_mtrr_msr_one()")

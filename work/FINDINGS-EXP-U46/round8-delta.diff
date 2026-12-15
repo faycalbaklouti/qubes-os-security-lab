@@ -1,0 +1,33 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+index dcdfb4c..4bab40f 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++++ b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+@@ -37,7 +37,8 @@ The runs, scripts and logs are in the [proof folder][proof].
+ 
+ The trigger API is the file `api/gitlab_api.py` of openqa-tests-qubesos, checked at commit
+ `75ca7bdbab520b1d09b50c30da3a412c19de3ac1`. The API downloads the archive of a build and unpacks it with `unzip`
+-into a new directory under `/var/lib/openqa/factory/repo/`. Then the API moves everything in the `repo` folder
++into a new directory under `/var/lib/openqa/factory/repo/`. It does so in two places: when a CI job requests a
++run, and when an `openQArun` comment on a pull request does. Then the API moves everything in the `repo` folder
+ of the archive one level up. `unzip` restores the symlinks that an archive stores. A commit of June 2024
+ (`500709b`) brought `unzip` in, because the Python module that the API used before restores no symlinks. No
+ later commit changed the two calls.
+diff --git a/docs/audits/exp-u46-2026-12-14.md b/docs/audits/exp-u46-2026-12-14.md
+index bf76374..48d5368 100644
+--- a/docs/audits/exp-u46-2026-12-14.md
++++ b/docs/audits/exp-u46-2026-12-14.md
+@@ -174,10 +174,10 @@ is named. Each item says what the code does.
+ 
+ - By default the API accepts an `openQArun` comment from any GitHub user. A deployment has to set
+   `USER_ALLOWLIST` to change that. The advisory treats this as the precondition of finding 1.
+-- Without a label, the handler of the comment checks the version, test, machine and flavor values against
+-  patterns. With a label it checks only the label. If a GitLab trigger is configured, it then passes up to 14
+-  allow-listed variables on to a GitLab pipeline on `main`, and otherwise it answers HTTP 404. Whoever may
+-  request a run chooses these values.
++- Without the `PR_LABEL` parameter, the handler of the comment checks the version, test, machine and flavor
++  values against patterns. With it, the handler checks only the label, and a malformed label gets HTTP 400.
++  For a valid label it asks GitLab for a pipeline on `main` with up to 14 allow-listed variables, or answers
++  HTTP 404 when no GitLab trigger is configured. Whoever may request a run chooses these values.
+ - The first check of the whole comment matches anything. That is already recorded with patch `03` in the
+   [patch set of 12 December][patches]. The row there says that only allow-listed members can trigger the
+   handler. This holds only where `USER_ALLOWLIST` has a value, which is not the default.

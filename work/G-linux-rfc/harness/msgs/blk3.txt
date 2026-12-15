@@ -1,0 +1,16 @@
+xen-blkfront: mark ring references of a new ring as invalid
+
+negotiate_mq() allocates the per-ring structures zeroed, so ring_ref[]
+of a ring is 0 until setup_blkring() runs for it. If setup_blkring()
+fails for one ring of a multi-queue device, blkif_free() tears down all
+rings, including those that were never set up, and
+xenbus_teardown_ring() ends foreign access for every reference that is
+not INVALID_GRANT_REF. For those rings that is grant reference 0, the
+reserved console reference, which does not belong to the driver. It is
+revoked and put on the grant free list, or queued as a deferred entry
+while the console backend has it mapped.
+
+Initialise the references to INVALID_GRANT_REF when the rings are
+allocated.
+
+Fixes: 3df0e5059908 ("xen/blkfront: pseudo support for multi hardware queues/rings")

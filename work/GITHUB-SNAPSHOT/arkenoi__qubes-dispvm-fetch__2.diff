@@ -1,0 +1,33 @@
+diff --git a/qubes-dispvm-fetch b/qubes-dispvm-fetch
+index d144ff1..3dd7ec0 100755
+--- a/qubes-dispvm-fetch
++++ b/qubes-dispvm-fetch
+@@ -129,7 +129,7 @@ class LimitedReader:
+ 
+ 
+ # --------------------------------------------------------------- extraction
+-def receive(stream, staging, max_bytes, max_files, keep_git=False):
++def receive(stream, staging, max_bytes, max_files, keep_git=False, single_file=None):
+     """Parse the tar stream from the disposable into `staging`. Returns (files, bytes, skipped).
+     `max_files` limits every entry (files, directories, skipped links), not just files."""
+     files = total = entries = 0
+@@ -144,6 +144,8 @@ def receive(stream, staging, max_bytes, max_files, keep_git=False):
+             entries += 1
+             if entries > max_files:
+                 raise Reject(f"more than {max_files} entries")
++            if single_file is not None and (parts != [single_file] or not m.isreg()):
++                raise Reject(f"unexpected archive entry in --file mode: {safe(rel)}")
+             if not keep_git and any(p.lower() == ".git" for p in parts):
+                 # enforced here, not trusted to the disposable: an untrusted .git/config
+                 # can make later git commands in dom0 run arbitrary code
+@@ -395,7 +397,9 @@ def main():
+         # tar overhead: 512-byte header per member plus padding; allow generous slack
+         limit = a.max_bytes + 1024 * (a.max_files + 16) + 10 * 1024 * 1024
+         reader = LimitedReader(proc.stdout, limit)
+-        files, total, skipped = receive(reader, staging, a.max_bytes, a.max_files, a.keep_git)
++        files, total, skipped = receive(
++            reader, staging, a.max_bytes, a.max_files, a.keep_git,
++            single_file=(name if mode == "file" else None))
+         # after the end marker tar only pads (<= 10 KiB); anything more is refused
+         trailing = 0
+         while True:

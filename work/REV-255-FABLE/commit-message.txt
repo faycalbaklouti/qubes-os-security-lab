@@ -1,0 +1,20 @@
+dracut: use an LVM devices file in the initramfs
+
+dom0 can boot from an unencrypted qubes_dom0 VG on another disk
+instead of its own. Such a VG can be created by a qube with write
+access to that disk, or by another OS. LVM activates the VG while the
+initramfs waits for the passphrase. The system on the other disk then
+runs as dom0, with dom0's LUKS container unlocked. The devices file,
+/etc/lvm/devices/system.devices, limits LVM to dom0's own PVs, but
+dracut doesn't copy it into the initramfs.
+
+Copy the devices file, when there is one, into hostonly images. The
+signed UKI uses a no-hostonly image, which can't include one host's
+devices file. For no-hostonly images, add a cmdline hook that creates
+the file at boot from the LUKS devices named on the kernel command
+line. LVM in a no-hostonly image then uses only those devices, so dom0
+will no longer boot if its root LV needs any other PV. If the command
+line names no LUKS devices, the hook writes no file and LVM scans as
+before.
+
+Fixes QubesOS/qubes-issues#11407

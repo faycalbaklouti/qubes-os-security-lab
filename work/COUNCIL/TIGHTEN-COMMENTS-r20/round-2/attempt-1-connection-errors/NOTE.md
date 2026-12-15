@@ -1,0 +1,1 @@
+The first run of round 2 (about 18:47 UTC) ended with "Connection error." for all four critics (RESULT incomplete). The empty Gemini 4 Carbon file in this folder is left from it. The rerun asked GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2, and all three answered; the round SUMMARY.md is the rerun.

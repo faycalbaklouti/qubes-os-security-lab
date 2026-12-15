@@ -1,0 +1,117 @@
+From 4d96b117533e3464d6dd544c934f00fc34b527d0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:29:46 +0000
+Subject: [PATCH] global_config: separate device attachment modes/backends and
+ clear read-only
+
+Include devclass, backend_domain, mode, and sorted options in
+AttachmentHandler.assignment_id() so ask-to-attach and auto-attach rules
+(or port rules across different backends) are not merged into one row.
+Also clear read-only when unchecked, block double-click editing of invalid
+rows, preserve duplicate device_ids across ports in the device combo, and
+unassign deleted rows before saving new ones.
+---
+ .../global_config/device_attachments.py       | 24 ++++++++++++-------
+ qubes_config/global_config/device_widgets.py  | 16 +++++++++----
+ 2 files changed, 27 insertions(+), 13 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index cac27dd..09b548c 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -769,10 +769,8 @@ class AssignmentWrapper:
+         if self.assignments:
+             options = self.assignments[0].options.copy()
+             # options we handle
+-            if "no-strict-reset" in options:
+-                del options["no-strict-reset"]
+-            if "permissive" in options:
+-                del options["permissive"]
++            for opt in ("no-strict-reset", "permissive", "read-only"):
++                options.pop(opt, None)
+         else:
+             options = {}
+ 
+@@ -872,8 +870,13 @@ class AttachmentDescriptionRow(DevPolicyRow):
+         for child in self.vm_box.get_children():
+             self.vm_box.remove(child)
+ 
+-        self.valid = True
+-        self.set_tooltip_text("")
++        self.valid = (
++            self.assignment_wrapper.device_identity_required
++            or self.assignment_wrapper.port_required
++        )
++        self.set_tooltip_text(
++            "" if self.valid else _("This rule cannot be edited with GUI tools.")
++        )
+         for vm in self.assignment_wrapper.frontends:
+             self.vm_box.add(TokenName(vm.name, self.qapp))
+             if vm.klass == "AdminVM":
+@@ -952,12 +955,15 @@ class AttachmentHandler(DevicePolicyHandler):
+ 
+     @staticmethod
+     def assignment_id(device_assignment: DeviceAssignment):
+-        """Unique identifier of a device_assignment, consists of a device id,
+-        port id and options."""
++        """Unique identifier of a device_assignment, consists of device class,
++        backend domain, device id, port id, mode and options."""
+         return (
++            device_assignment.devclass,
++            str(device_assignment.backend_domain),
+             device_assignment.device_id,
+             device_assignment.port_id,
+-            str(device_assignment.options),
++            device_assignment.mode,
++            tuple(sorted(device_assignment.options.items())),
+         )
+ 
+     def load_current_state(self):
+diff --git a/qubes_config/global_config/device_widgets.py b/qubes_config/global_config/device_widgets.py
+index d91dc18..6e50794 100644
+--- a/qubes_config/global_config/device_widgets.py
++++ b/qubes_config/global_config/device_widgets.py
+@@ -215,6 +215,12 @@ class DevPolicyDialogHandler:
+                 dev_list[class_name] = (class_name, None)
+                 for dev in devices:
+                     dw = dev_row_class.new_from_device_info(dev)
++                    if dw.device_id in dev_list:
++                        prev_desc, prev_dw = dev_list.pop(dw.device_id)
++                        dev_list[f"{prev_dw.port_id}:{prev_dw.device_id}"] = (
++                            prev_desc,
++                            prev_dw,
++                        )
+                     dev_list[dw.device_id] = (dw.long_name, dw)
+ 
+         combo.connect("changed", self.validate)
+@@ -277,6 +283,8 @@ class DevicePolicyHandler:
+     def edit_rule(self, *_args):
+         """Edit currently selected rule"""
+         current_row = self.rule_list.get_selected_row()
++        if not current_row or not current_row.valid:
++            return
+         self.edit_dialog.run_for_existing(current_row)
+ 
+     def remove_rule(self, *_args):
+@@ -295,14 +303,14 @@ class DevicePolicyHandler:
+ 
+     def save(self) -> None:
+         """Save all changes"""
++        # removed first so a recreated rule on the same device/qube is not unassigned
++        for row in self.removed_rows:
++            row.remove_self()
++
+         # new and existing
+         for row in self.rule_list.get_children():
+             row.save()
+ 
+-        # removed
+-        for row in self.removed_rows:
+-            row.remove_self()
+-
+         self.removed_rows.clear()
+         self.device_policy_manager.load_data()
+ 
+-- 
+2.43.0
+

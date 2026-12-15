@@ -1,0 +1,95 @@
+{
+ "__typename": "PullRequest",
+ "number": 89,
+ "title": "daemon: zero freed structs/buffers and clean up init_vchan [bug:low]",
+ "body": "Small memory-hygiene fixes in `qubesdb-daemon`, with no user-visible change: freed memory is now fully zeroed, and a few error paths no longer leak or misbehave. In detail, `db-core.c` zeroes only `value_len` bytes before freeing values, leaving `struct qubesdb_entry` (`path[64]`), watches, and drained `BUFFER_SIZE_MIN` bytes unzeroed; `qubesdb_write()` also checks `malloc()` after `memcpy()`, `qubesdb_destroy()` leaks watches, `buffer_append(b, NULL, 0)` triggers UBSan, and `init_vchan()` leaks `vchan_buffer` / leaves `remote_connected = 1` on reconnect failure. Hygiene/correctness fix (no `dom0` memory corruption demonstrated).\n\nTested on Fedora 41, Fedora 44, and GCC 13 with `-Wall -Wextra -Werror -fsanitize=address,undefined` (`9/9` pre-fail -> post-pass). This overlaps with #80/#81 and #88; I can rebase. The Windows build was not tested: the red `continuous-integration/pullrequest` is the `r4.3:build:vm-win10` job, whose runner couldn't start its build VM (`QubesMemoryError / Not enough memory to start domain`, [job 18899279475](https://gitlab.com/QubesOS/qubes-core-qubesdb/-/jobs/18899279475)). All Linux build, install and reproducibility jobs passed.\n\nRelated to QubesOS/qubes-issues#11373\n\nRegression-tested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, Fedora 44 qubes): this head and `main` (ec6e8299) built as RPMs, each running inside a throwaway qube and as that qube's dom0 `qubesdb-daemon`. Start, reads, dom0 writes, 40,000 writes from the qube, `qubesdb-rm`, watches, a restart of the qube's qubesdb and shutdown behaved the same with both (dom0 daemon RSS after the flood 123,760 KiB vs 124,000 KiB on `main`). The change has no user-visible effect, so this run only shows it causes no regression; the fixed error paths are covered by the ASan/UBSan harness. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/face0ce4e0fd16352bf29a9b949bbc4958190011/proofs/QubesOS__qubes-core-qubesdb__89/README.md\n\n\nFull traces of the end-to-end runs (verbatim; lab host names removed):\n\n<details><summary>Before: base build (main ec6e8299), qube e2e-l3-q0</summary>\n\n```text\n== regression before the flood: qube start already worked; reads, dom0->qube write, watches\ne2e-l3-q0: /name=e2e-l3-q0 /l3-dom0=hello-from-dom0 dom0 daemon RSS 2124 KiB\n== flood: root in each qube writes 40000 entries of 3000 bytes (about 117 MiB) with qubesdb-write\ne2e-l3-q0: qubesdb-write batches failed in the qube: 0 of 200; local entries: 40000\ne2e-l3-q0: dom0 daemon RSS 2124 -> 124000 KiB, entries under /l3/ in dom0's copy: 40000, 281 s\n  dom0 daemon log: \n== after the flood: dom0 writes still land, qube still works, restart of the qube's qubesdb, shutdown/start\ne2e-l3-q0: dom0 write exit=0, qube sees /l3-dom0=after-flood, /name=e2e-l3-q0\n  after rm: 0 local entries\n  watch fired in qube: /l3-w \n  dom0 copy after qube rm: 0 entries, RSS 32716 KiB\n  after restarting qubes-db in the qube: /name=e2e-l3-q0 /l3-dom0=after-flood\n  dom0 -> qube after restart: after-restart\n  shutdown exit=0 (4 s)\n== done 2026-12-12T11:21:08Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/face0ce4e0fd16352bf29a9b949bbc4958190011/proofs/QubesOS__qubes-core-qubesdb__89/traces/04-before-base-build-main-ec6e8299-qube-e2e.txt\n\n</details>\n\n<details><summary>After: this PR, qube e2e-l3-q89</summary>\n\n```text\n== regression before the flood: qube start already worked; reads, dom0->qube write, watches\ne2e-l3-q89: /name=e2e-l3-q89 /l3-dom0=hello-from-dom0 dom0 daemon RSS 1884 KiB\n== flood: root in each qube writes 40000 entries of 3000 bytes (about 117 MiB) with qubesdb-write\ne2e-l3-q89: qubesdb-write batches failed in the qube: 0 of 200; local entries: 40000\ne2e-l3-q89: dom0 daemon RSS 1884 -> 123760 KiB, entries under /l3/ in dom0's copy: 40000, 233 s\n  dom0 daemon log: \n== after the flood: dom0 writes still land, qube still works, restart of the qube's qubesdb, shutdown/start\ne2e-l3-q89: dom0 write exit=0, qube sees /l3-dom0=after-flood, /name=e2e-l3-q89\n  after rm: 0 local entries\n  watch fired in qube: /l3-w \n  dom0 copy after qube rm: 0 entries, RSS 32476 KiB\n  after restarting qubes-db in the qube: /name=e2e-l3-q89 /l3-dom0=after-flood\n  dom0 -> qube after restart: after-restart\n  shutdown exit=0 (3 s)\n== done 2026-12-12T11:21:08Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/face0ce4e0fd16352bf29a9b949bbc4958190011/proofs/QubesOS__qubes-core-qubesdb__89/traces/05-after-this-pr-qube-e2e-l3-q89.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:36:30Z",
+ "updatedAt": "2026-12-12T13:50:11Z",
+ "url": "https://github.com/QubesOS/qubes-core-qubesdb/pull/89",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/zero-freed-entries-and-init-vchan",
+ "headRefOid": "26bc7ef913453ddc8dfcb338031f9e4edf47df81",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "26bc7ef913453ddc8dfcb338031f9e4edf47df81",
+     "messageHeadline": "daemon: zero freed structs/buffers and clean up init_vchan",
+     "message": "daemon: zero freed structs/buffers and clean up init_vchan\n\nqubesdb-daemon only zeroed entry->value up to value_len on overwrite or\nremoval, leaving struct qubesdb_entry (including the 64-byte key path),\nstruct qubesdb_watch, struct client, and struct qubesdb unzeroed before\nfree(), leaking active watches in qubesdb_destroy(), and leaving drained\nbytes in BUFFER_SIZE_MIN buffers and stack write/sync buffers unzeroed.\n\n- Zero freed struct qubesdb_entry, qubesdb_watch, qubesdb, client, and\n  buffer structs before free(), free remaining watches in\n  qubesdb_destroy(), and check calloc() before memcpy() in\n  qubesdb_write().\n- Allocate buffers with calloc(), guard zero-length/negative appends,\n  and scrub drained bytes immediately in buffer_substract() as well as\n  stack payload buffers in handle_write(), handle_vchan_multiread_resp(),\n  and discard_data().\n- In init_vchan(), clear remote_connected, skip allocating an unused\n  vchan_buffer for dom0 (remote_domid == 0), free vchan_buffer when\n  libvchan_*_init() fails, and clean up server sockets on startup error.\n- Add tests/test_memory_hygiene.c covering heap/buffer scrubbing and\n  init_vchan() failure cleanup.\n\nRelated to QubesOS/qubes-issues#11373",
+     "authoredDate": "2026-12-11T20:36:27Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "Makefile",
+    "additions": 7,
+    "deletions": 0
+   },
+   {
+    "path": "daemon/buffer.c",
+    "additions": 24,
+    "deletions": 12
+   },
+   {
+    "path": "daemon/db-cmds.c",
+    "additions": 31,
+    "deletions": 15
+   },
+   {
+    "path": "daemon/db-core.c",
+    "additions": 52,
+    "deletions": 23
+   },
+   {
+    "path": "daemon/db-daemon.c",
+    "additions": 48,
+    "deletions": 14
+   },
+   {
+    "path": "rpm_spec/qubes-db.spec.in",
+    "additions": 3,
+    "deletions": 0
+   },
+   {
+    "path": "tests/.gitignore",
+    "additions": 1,
+    "deletions": 0
+   },
+   {
+    "path": "tests/Makefile",
+    "additions": 20,
+    "deletions": 0
+   },
+   {
+    "path": "tests/test_memory_hygiene.c",
+    "additions": 395,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

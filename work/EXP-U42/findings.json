@@ -1,0 +1,98 @@
+{
+  "lane": "EXP-U42",
+  "date": "2026-12-14",
+  "written_by": "ai-gateway/gemini/gemini-4-neon (refusal fallback for anthropic/claude-opus-5-5); internal lane data, not publishable text",
+  "environment": {
+    "kvm_host": "aws lab host (Ubuntu 24.04), host boot_id 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725, KSM on at L0 (ksm_run=1)",
+    "firmware": "OVMF 2024.02 (Ubuntu build) OVMF_CODE_4M.fd / OVMF_CODE_4M.secboot.fd with snakeoil PK/KEK/db",
+    "vm": "QEMU q35 KVM, -smp 4 -m 6144, emulated NVMe, S3 disabled unless stated",
+    "install": "Qubes-R4.3.2-x86_64.iso sha256 13bc750b4635939acf68e37994c57e200e2a0035e6ad43fc917d239fdc726776, UEFI kickstart install on NVMe, LUKS2 + LVM",
+    "harness_host": "aws2 (boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636) for the PESign and pecheck harness runs"
+  },
+  "findings": [
+    {
+      "id": "EXP-U42-01",
+      "title": "Fresh R4.3.2 UEFI installs boot through an anaconda GRUB stub without --root-dev-only; a USB or SATA disk carrying the /boot UUID supplies grub.cfg",
+      "components": ["QubesOS/qubes-anaconda (upstream anaconda-core 41.35-3 efi.py EFIGRUB.write_config, not patched by Qubes)", "QubesOS/qubes-grub2 release4.3 2.06-8 (%posttrans stub; 0279 missing)"],
+      "status": "confirmed-live",
+      "evidence_tier": "nested KVM VM under OVMF, real R4.3.2 install",
+      "kind_priority_proposed": "bug:low",
+      "security_impact_shown": false,
+      "route": "tracker-note",
+      "duplicate": "none found",
+      "report": "finding-01/report.md",
+      "proof_staging": "proof-for-publish/QubesOS__qubes-anaconda__efi-stub-root-dev-only/raw"
+    },
+    {
+      "id": "EXP-U42-02",
+      "title": "25_unified_xen_linux (qubes-vmm-xen-unified 72758f9) uses one '--', so Xen takes dom0's options and dom0 gets none; also 'insmod chainload' and chainloading from ext4 /boot",
+      "components": ["QubesOS/qubes-vmm-xen-unified 72758f9"],
+      "status": "confirmed-live",
+      "evidence_tier": "nested KVM VM under OVMF, real R4.3.2 UKI",
+      "kind_priority_proposed": "bug:low",
+      "security_impact_shown": false,
+      "route": "tracker-note",
+      "duplicate": "none found (qubes-issues#8206 is the tracking issue for signed boot images)",
+      "report": "finding-02/report.md",
+      "proof_staging": "proof-for-publish/QubesOS__qubes-vmm-xen-unified__grub-chainload-cmdline/raw"
+    },
+    {
+      "id": "EXP-U42-03",
+      "title": "generate-boot-img.sh (qubes-vmm-xen-unified 72758f9) extracts ./boot/xen-signed-*.efi, the package ships /boot/uki-xen-signed-*.efi: empty bootx64.efi; fixed 100 MiB ESP; hard dependency on tree",
+      "components": ["QubesOS/qubes-vmm-xen-unified 72758f9"],
+      "status": "confirmed-live",
+      "evidence_tier": "KVM host run with a package laid out like the real one; fixed image booted under OVMF",
+      "kind_priority_proposed": "bug:low",
+      "security_impact_shown": false,
+      "route": "tracker-note",
+      "duplicate": "none found",
+      "report": "finding-03/report.md",
+      "proof_staging": "proof-for-publish/QubesOS__qubes-vmm-xen-unified__generate-boot-img/raw"
+    },
+    {
+      "id": "EXP-U42-04",
+      "title": "xen-hypervisor %post (qubes-vmm-xen release4.3 4.19.6-7) cannot parse efibootmgr 18 output, so with xen.efi started from a directory other than \\EFI\\qubes the update lands in \\EFI\\qubes and the firmware keeps starting the old Xen",
+      "components": ["QubesOS/qubes-vmm-xen xen.spec.in %post hypervisor (release4.3 9a0e6ec, main 9b0525d)"],
+      "status": "confirmed-live",
+      "evidence_tier": "nested KVM VM under OVMF, real R4.3.2 install",
+      "kind_priority_proposed": "bug:low",
+      "security_impact_shown": false,
+      "route": "tracker-note",
+      "duplicate": "none found (sibling of EXP-U3 finding 01 in qubes-core-admin-linux, which is held in the judge queue)",
+      "report": "finding-04/report.md",
+      "proof_staging": "proof-for-publish/QubesOS__qubes-vmm-xen__xen-efi-custom-dir/raw"
+    },
+    {
+      "id": "EXP-U42-05",
+      "title": "qubes-builderv2 rpc/qubesbuilder.PESign: head --bytes=100MB truncates at 100,000,000 bytes, so the 100 MiB abort never fires and pesign gets a truncated payload",
+      "components": ["QubesOS/qubes-builderv2 12fc331"],
+      "status": "confirmed-harness",
+      "evidence_tier": "shipped script with a stub pesign, 3 arms",
+      "kind_priority_proposed": "bug:low",
+      "security_impact_shown": false,
+      "route": "tracker-note",
+      "duplicate": "none found",
+      "report": "finding-05/report.md",
+      "proof_staging": "proof-for-publish/QubesOS__qubes-builderv2__pesign-size-guard/raw"
+    },
+    {
+      "id": "EXP-U42-06",
+      "title": "qubes-pecheck fce643c --strict accepts overlapping sections without CNT_* bits, a section at VA 0, SizeOfImage 0, and VirtualSize-0 sections whose raw data overlaps the next section",
+      "components": ["QubesOS/qubes-pecheck fce643c"],
+      "status": "confirmed-harness",
+      "evidence_tier": "ASan/UBSan build, mutated real binaries, no regression on shipped binaries and R4.3.2 UKIs",
+      "kind_priority_proposed": "bug:low",
+      "security_impact_shown": false,
+      "route": "tracker-note (with the earlier ledger e4 pecheck hardening)",
+      "duplicate": "not covered by ledger e4 (different checks)",
+      "report": "finding-06/report.md",
+      "proof_staging": "proof-for-publish/QubesOS__qubes-pecheck__section-layout-checks/raw"
+    }
+  ],
+  "reruns_already_covered": [
+    {"earlier": "EXP-U3 finding 01 (90-xen-efi.install + efibootmgr 18)", "result": "confirmed on a real R4.3.2 dom0, before/after/reverted", "covered_by": "JUDGE-QUEUE/held/EXP-U3-ver-xen-efi-install-pr.md (meets its unblock condition 2)", "report": "reruns/exp-u3-01-xen-efi-install/report.md", "proof_staging": "proof-for-publish/QubesOS__qubes-core-admin-linux__xen-efi-install-efibootmgr18-r432/raw"},
+    {"earlier": "EXP-U9 L-01 (initramfs ignores the LVM devices file)", "result": "confirmed on UEFI NVMe, 3 arms", "covered_by": "QubesOS/qubes-issues#11407, QubesOS/qubes-core-admin-linux#255", "logs": "logs/waves/wave4a.log, logs/serial/07-09*"},
+    {"earlier": "EXP-U9 OEMDRV autoload", "result": "confirmed on the UEFI ISO default entry", "covered_by": "QubesOS/qubes-issues#11406, QubesOS/qubes-anaconda#43", "logs": "logs/waves/wave4b.log, logs/serial/10-*"}
+  ],
+  "facts": "see bootchain.md, covered-clean.md and SUMMARY.md (fallback boot path reads /EFI/BOOT/grub.cfg; ESP readers in dom0; Secure Boot runs with test keys; OVMF S3 and the PV dom0 E820 conflict)"
+}

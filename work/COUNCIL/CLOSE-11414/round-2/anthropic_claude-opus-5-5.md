@@ -1,0 +1,11 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- "my assumption, not a documented rule" (T7, D5.1) | The concession is complete without "not a documented rule". Adding it puts our reason next to the concession. It can also read as a hint that the documentation is missing something, which neither marmarek nor ben-grande said in this thread, and the task says not to defend the analysis. ben-grande's own self-close was "I was wrong." ([qubes-issues#10882](https://github.com/QubesOS/qubes-issues/issues/10882#issuecomment-4465657943)). Replies maintainers approve have a median of 13 words (PRS.md s.5). Replacement: "No, the Expected behavior I wrote was my own assumption, so I'm closing this issue and QubesOS/qubes-core-admin#1033."
+- Disclosure line, "review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5" (D5.1, check 9) | This names the reviewers of the text before round 2 has finished. AGENTS.md says a review that errored, refused, timed out or came back empty counts as not done. Before posting, the judge should check this list against the round-2 session records and drop any critic whose review of this text was not completed, or add a refusal fallback that took over.
+- D6 check incomplete | `style_check.py --kind comment` exited 0, but it reported "detectors skipped (No module named 'spacy')", so the D0 detectors did not run. The judge should rerun it with spaCy installed on the final text and record any WARN.
+- Disclosure line shape (S11, PRS.md rule 7) | The parenthesis holds two sentences and is longer than the comment itself. Marek asked for "just a sentence" ([desktop-linux-manager#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338)). CONSTRAINTS.md fixes the combined line, so nothing changes here. The point stays with the orchestrator, together with the round-1 suggestion to put a `Models used:` line in the two bodies.
+
+CHOICE: n/a. The artifact offers no options. The decided opening (D1 option B: "No" answers marmarek's "Is it really?", then the concession and the decision) is what maintainers would prefer. It answers exactly what was asked (D3.9) and puts the answer first (D5.1). It also states nothing as settled while marmarek's question to HW42 is still open.
+
+VERDICT: ready after the non-blocking changes

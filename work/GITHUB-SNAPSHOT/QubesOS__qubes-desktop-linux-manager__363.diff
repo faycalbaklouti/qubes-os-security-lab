@@ -1,0 +1,65 @@
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 62e5570b..0351ac7b 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -23,6 +23,7 @@
+ import errno
+ import gc
+ import io
++import math
+ import re
+ import signal
+ import subprocess
+@@ -271,7 +272,10 @@ def handle_err_line(self, untrusted_line, rows):
+         try:
+             name, status, info = line.split()
+             if status == "updating":
+-                progress = int(float(info))
++                percent = float(info)
++                if not math.isfinite(percent):
++                    return
++                progress = int(min(max(percent, 0.0), 100.0))
+                 GLib.idle_add(rows[name].set_update_progress, progress)
+                 total_progress = sum(
+                     row.get_update_progress() for row in rows.values()
+diff --git a/qui/updater/tests/test_progress_page.py b/qui/updater/tests/test_progress_page.py
+index 37f555ef..18bebb4b 100644
+--- a/qui/updater/tests/test_progress_page.py
++++ b/qui/updater/tests/test_progress_page.py
+@@ -448,3 +448,36 @@ async def fail_one(*_args):
+     assert sut.update_details.restart_button.get_visible()
+     sut.update_details.restart_button.clicked()
+     restart_update.assert_called_once_with(failed_row)
++
++
++# run idle callbacks right away
++@patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
++def test_handle_err_line_progress_values(
++    real_builder,
++    mock_next_button,
++    mock_cancel_button,
++    mock_label,
++    updateable_vms_list,
++):
++    sut = ProgressPage(
++        real_builder,
++        Mock(),
++        mock_label,
++        mock_next_button,
++        mock_cancel_button,
++        Mock(),
++    )
++    rows = {row.name: row for row in updateable_vms_list}
++    row = updateable_vms_list[0]
++    for info, expected in (
++        ("42.7", 42),
++        ("nan", 42),
++        ("inf", 42),
++        ("-Infinity", 42),
++        ("1e999", 42),
++        ("garbage", 42),
++        ("250", 100),
++        ("-3", 0),
++    ):
++        sut.handle_err_line(f"{row.name} updating {info}\n".encode(), rows)
++        assert row.get_update_progress() == expected

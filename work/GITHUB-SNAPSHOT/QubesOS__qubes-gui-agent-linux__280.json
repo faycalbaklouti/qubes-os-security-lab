@@ -1,0 +1,85 @@
+{
+ "__typename": "PullRequest",
+ "number": 280,
+ "title": "dummyqbs: grant-share only window backing pixmaps [perf:mid]",
+ "body": "The qube's X driver (`dummyqbs`) now shares Xen grant pages only for window backing pixmaps. Temporary pixmaps, such as the frame GTK3 paints into on every repaint, become ordinary memory and no longer allocate, grant, map, unmap and revoke pages.\n\nThe GUI daemon only maps window contents: `dump_window_grant_refs()` sends the grants of the window pixmap, which for a redirected window is a composite backing pixmap. Every other pixmap is now allocated with `fbCreatePixmap()`, as zero-sized pixmaps already are, so nothing changes for the GUI daemon. #233 moved the framebuffer off grant tables in the same way.\n\nA new unit test of the pixmap hooks (`make -C xf86-video-dummy/test check`) fails on `main` for the 5 non-window cases and passes all 9 with the change. Its driver object is built with `-Wno-error=unused-but-set-variable`, because gcc 16 flags an unused variable in the unchanged `DUMMYAdjustFrame()`.\n\nBare metal, Qubes 4.3.2, fedora-44-xfce, 3 stock/patched pairs per load in the qube's GUI session ([results](https://github.com/faycalbaklouti/qubes-os-performance-review/blob/cb8ca036877d8ca0e3dcfe45274d5e1cdb5d9b37/bare-metal/gui/RESULTS.md)):\n\n| Load | Qube Xorg, mean % of a CPU, stock / patched | Temporary grants (10 ms poll) | Same work |\n|---|---|---|---|\n| Terminal | 2.39 / 1.57 (-34%) | 20.6 MB/s / none seen | 0.7% terminal CPU both |\n| GTK images | 9.16 / 5.06 (-45%) | 77.4 MB/s / none seen | 30.1 / 30.1 frames/s |\n| Firefox | 2.47 / 2.46 | none seen either way | 21.4 / 21.5 frames/s |\n\nThe dom0 screen saver had blanked the screen in these runs. With the screen on, a GTK rerun gave -42% for the qube's Xorg, and dom0's Xorg was 1% higher with the patched driver in all three pairs. I did not look for the cause. Normal, ARGB, shaped, override-redirect and tray-icon windows look identical in dom0 with both drivers.\n\nR4.3 is affected and the commit cherry-picks cleanly to `release4.3`. It merges cleanly with #277 in either order, non-backing pixmaps stay off #277's re-share list, and the test passes on the merged tree. Not tested: Qubes 4.4, `glamor` in the qube, real dom0 GPUs or displays, other templates, openQA GUI tests.\n\nAlso tested with Fedora 44 RPMs built from this branch and from `2ff799a`, installed in a throwaway qube on bare-metal Qubes OS 4.3.2 (dom0 `qubes-gui-daemon` 4.3.20). During a 30 fps GTK repaint the qube's Xorg used 30-37 CPU ticks per 20 s with `2ff799a` and 17-18 with this change (three rounds each). A normal window, a GTK window, an RGBA window, a tray icon and an override-redirect menu all showed normally in dom0 with both builds. Log and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/52d6bc41b82f9b853f2862b845b02196a83f3737/proofs/QubesOS__qubes-gui-agent-linux__280/README.md\n\n<details><summary>Screenshots (full dom0 screen; other test qubes' windows share it)</summary>\n\nBase 2ff799a: the five window types on dom0\n![280-gamain-windows.png](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/52d6bc41b82f9b853f2862b845b02196a83f3737/proofs/QubesOS__qubes-gui-agent-linux__280/280-gamain-windows.png)\n\nThis branch: the same windows\n![280-ga280-windows.png](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/52d6bc41b82f9b853f2862b845b02196a83f3737/proofs/QubesOS__qubes-gui-agent-linux__280/280-ga280-windows.png)\n\n</details>\n\n\nFull traces of the live run (verbatim console output; lab host names removed):\n\n<details><summary>Base 2ff799a RPMs in the qube</summary>\n\n```text\n# in the qube: python3 l2e_gtkload.py anim|argb|tray, xterm; per round: Xorg utime+stime from /proc/<pid>/stat before and after 20 s\n# in dom0: xdotool ctrl+click on the xterm for its override-redirect menu, then a full-screen screenshot\n\n== 2026-12-12T11:20:52Z qubes-gui-agent-linux#280 head 595931b12e8f\nhost: dom0 Qubes release 4.3.2 (R4.3) kernel 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6\nqubes-gui-daemon-4.3.20-1.fc41.x86_64\n\n######## gui-agent gamain\nqubes-gui-agent-4.4.2-1.gamain.fc44.x86_64\n42a83a8930503f986edc49b1405b15f6dbdf87fcf116a2b36169c53cd63ddf35  /usr/lib64/xorg/modules/drivers/dummyqbs_drv.so\n   round 1: qube Xorg CPU over 20 s of 30 fps GTK repaint: 32 ticks (1.6% of one CPU)\n   round 2: qube Xorg CPU over 20 s of 30 fps GTK repaint: 37 ticks (1.8% of one CPU)\n   round 3: qube Xorg CPU over 20 s of 30 fps GTK repaint: 30 ticks (1.5% of one CPU)\n   windows of e2e-l2-ga on dom0: L2E-ANIM L2E-ARGB L2E-TRAY L2E-XTERM \n   override-redirect windows (menu): 0x58001c2 0 31 218 430 e2e-l2-ga;\n/root/e2e/L2/shots/280/280-gamain-windows.png (1024, 768) colours 3225 black% 1.8\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/52d6bc41b82f9b853f2862b845b02196a83f3737/proofs/QubesOS__qubes-gui-agent-linux__280/trace-1-before.txt\n\n</details>\n\n<details><summary>This branch (595931b1) RPMs in the qube</summary>\n\n```text\n######## gui-agent ga280\nqubes-gui-agent-4.4.2-1.gamain.fc44   ########################################\nactive\nqubes-gui-agent-4.4.2-1.ga280.fc44.x86_64\n4eb411d5d3965aa9b3e9cdf193e8b3821b37d91feb271394369231dd31f821a1  /usr/lib64/xorg/modules/drivers/dummyqbs_drv.so\n   round 1: qube Xorg CPU over 20 s of 30 fps GTK repaint: 18 ticks (.9% of one CPU)\n   round 2: qube Xorg CPU over 20 s of 30 fps GTK repaint: 17 ticks (.8% of one CPU)\n   round 3: qube Xorg CPU over 20 s of 30 fps GTK repaint: 17 ticks (.8% of one CPU)\n   windows of e2e-l2-ga on dom0: L2E-ANIM L2E-ARGB L2E-TRAY L2E-XTERM \n   override-redirect windows (menu): 0x48001c7 475 338 218 430 e2e-l2-ga;\n/root/e2e/L2/shots/280/280-ga280-windows.png (1024, 768) colours 2412 black% 1.6\nlock released 11:24:45\n  timeout:  300    cycle:  300\n  Standby: 600    Suspend: 0    Off: 900\n  DPMS is Enabled\nDONE\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/52d6bc41b82f9b853f2862b845b02196a83f3737/proofs/QubesOS__qubes-gui-agent-linux__280/trace-2-after.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T17:50:05Z",
+ "updatedAt": "2026-12-12T13:56:38Z",
+ "url": "https://github.com/QubesOS/qubes-gui-agent-linux/pull/280",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "dummyqbs-backing-pixmaps-only",
+ "headRefOid": "595931b12e8f82f4a19df717b8c04ebfaa9ab07b",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "595931b12e8f82f4a19df717b8c04ebfaa9ab07b",
+     "messageHeadline": "dummyqbs: grant-share only window backing pixmaps",
+     "message": "dummyqbs: grant-share only window backing pixmaps\n\nqubes_create_pixmap() backs every pixmap with a non-zero size by grant\npages shared with the GUI domain, so creating and destroying any pixmap\nallocates, grants, maps, unmaps and revokes pages.  But only window\ncontents are ever sent to the GUI daemon: dump_window_grant_refs() sends\nthe grants of the window pixmap, which for the redirected top-level\nwindows is a composite backing pixmap (CREATE_PIXMAP_USAGE_BACKING_PIXMAP).\nGlyphs, scratch pixmaps and client pixmaps never leave the X server.\nThis is costly with GTK3, which paints every frame into a new pixmap the\nsize of the repainted area.\n\nAllocate all other pixmaps with fbCreatePixmap(), as zero-sized pixmaps\nalready are (AllocatePixmap() zero-fills them too).  Window pixmaps are\nallocated as before, so nothing changes for the GUI daemon, and the GUI\ndomain can map fewer of the qube's pages.  A pixmap without grants that\nreached dump_window_grant_refs() would be refused, as the screen pixmap\nis today.\n\nOn a bare-metal Qubes OS 4.3.2 machine, in the qube's real GUI session,\nthe qube's Xorg used 34% less CPU for a redrawing terminal (2.39% ->\n1.57% of one core) and 42-45% less for a GTK image load (9.89% -> 5.75%\nand 9.16% -> 5.06%, same frame count), and no grant mapping of a\ntemporary pixmap was seen any more (details in the pull request).\n\nAdd a unit test of the pixmap hooks, built against stubs of the X\nserver and libxengnttab: make -C xf86-video-dummy/test check.  Its\ndriver object is built with -Wno-error=unused-but-set-variable, because\ngcc 16 flags an unused variable in the unchanged DUMMYAdjustFrame().\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-08T05:44:41Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "xf86-video-dummy/.gitignore",
+    "additions": 2,
+    "deletions": 0
+   },
+   {
+    "path": "xf86-video-dummy/src/dummy_driver.c",
+    "additions": 11,
+    "deletions": 0
+   },
+   {
+    "path": "xf86-video-dummy/test/Makefile",
+    "additions": 40,
+    "deletions": 0
+   },
+   {
+    "path": "xf86-video-dummy/test/driver.c",
+    "additions": 22,
+    "deletions": 0
+   },
+   {
+    "path": "xf86-video-dummy/test/driver.h",
+    "additions": 9,
+    "deletions": 0
+   },
+   {
+    "path": "xf86-video-dummy/test/stubs.c",
+    "additions": 87,
+    "deletions": 0
+   },
+   {
+    "path": "xf86-video-dummy/test/test-pixmap-grants.c",
+    "additions": 359,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

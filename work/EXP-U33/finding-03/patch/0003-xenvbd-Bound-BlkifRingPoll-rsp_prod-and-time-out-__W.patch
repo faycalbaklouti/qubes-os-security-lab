@@ -1,0 +1,105 @@
+From 3f5ba12d73e7d751ddf525c4a526878b3213709a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 10:49:44 +0000
+Subject: [RFC PATCH 3/3] xenvbd: Bound BlkifRingPoll rsp_prod and time out
+ __WaitState
+
+BlkifRingPoll consumes responses until rsp_cons == rsp_prod without checking rsp_prod against req_prod_pvt, so a corrupt or hostile rsp_prod keeps BlkifRingDpc spinning at DISPATCH_LEVEL across millions of iterations. In frontend.c, __WaitState also runs at DISPATCH_LEVEL with Frontend->StateLock held, never clears its watch event, and has no overall timeout.
+
+Skip polling when rsp_prod - rsp_cons exceeds req_prod_pvt - rsp_cons, read rsp->id and rsp->status once via ReadNoFence helpers, clear Event in __WaitState, and fail with STATUS_IO_TIMEOUT after 120 seconds.
+---
+ src/xenvbd/frontend.c | 17 ++++++++++++++++-
+ src/xenvbd/ring.c     | 11 +++++++++--
+ 2 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/src/xenvbd/frontend.c b/src/xenvbd/frontend.c
+index daa5ac4..5219beb 100644
+--- a/src/xenvbd/frontend.c
++++ b/src/xenvbd/frontend.c
+@@ -407,6 +407,7 @@ __WaitState(
+     LARGE_INTEGER           Timeout;
+ 
+     LARGE_INTEGER   StartTime;
++    LARGE_INTEGER   BeginTime;
+     LARGE_INTEGER   CurrentTime;
+     ULONG           Count = 0;
+ 
+@@ -424,9 +425,9 @@ __WaitState(
+         goto fail1;
+ 
+     KeQuerySystemTime(&StartTime);
++    BeginTime = StartTime;
+ 
+     while (OldState == *State) {
+-        // check event and spin or read
+ #pragma prefast(suppress:28121)
+         if (KeWaitForSingleObject(&Event, Executive, KernelMode, 
+                                     FALSE, &Timeout) == STATUS_TIMEOUT) {
+@@ -441,12 +442,26 @@ __WaitState(
+                 ++Count;
+             }
+ 
++            if ((CurrentTime.QuadPart - BeginTime.QuadPart) > 1200000000LL) {
++                Status = STATUS_IO_TIMEOUT;
++                goto fail2;
++            }
++
+             continue;
+         }
+ 
++        KeClearEvent(&Event);
++
+         Status = __ReadState(Frontend, NULL, Frontend->BackendPath, State);
+         if (!NT_SUCCESS(Status))
+             goto fail2;
++
++        KeQuerySystemTime(&CurrentTime);
++        if ((CurrentTime.QuadPart - BeginTime.QuadPart) > 1200000000LL &&
++            OldState == *State) {
++            Status = STATUS_IO_TIMEOUT;
++            goto fail2;
++        }
+     }
+ 
+     XENBUS_STORE(WatchRemove,
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index 690725b..ca1ebad 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -1350,24 +1350,31 @@ BlkifRingPoll(
+         if (rsp_cons == rsp_prod || Retry)
+             break;
+ 
++        if (rsp_prod - rsp_cons > BlkifRing->Front.req_prod_pvt - rsp_cons)
++            break;
++
+         KeMemoryBarrier();
+ 
+         while (rsp_cons != rsp_prod && !Retry) {
+             blkif_response_t    *rsp;
++            ULONG64             id;
++            SHORT               status;
+             PXENVBD_REQUEST     Request;
+ 
+             rsp = RING_GET_RESPONSE(&BlkifRing->Front, rsp_cons);
++            id = (ULONG64)ReadNoFence64((LONG64 volatile *)&rsp->id);
++            status = ReadNoFence16(&rsp->status);
+             rsp_cons++;
+ 
+             BlkifRing->Stopped = FALSE;
+ 
+             Request = __BlkifRingGetSubmittedRequest(BlkifRing,
+-                                                     rsp->id);
++                                                     id);
+             if (Request != NULL) {
+                 BlkifRing->ResponsesProcessed++;
+                 __BlkifRingCompleteResponse(BlkifRing,
+                                             Request,
+-                                            rsp->status);
++                                            status);
+             }
+ 
+             if (rsp_cons - BlkifRing->Front.rsp_cons > XENVBD_BATCH(BlkifRing))
+-- 
+2.43.0
+

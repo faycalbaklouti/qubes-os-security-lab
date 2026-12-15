@@ -1,0 +1,81 @@
+From 9fdea14fe5be01e398191416569674b2e649710b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 10:36:34 +0000
+Subject: [PATCH 04/10] x86/irq: validate MULTI_MSI count and pirq range when
+ pirq >= 0 (C4)
+
+---
+ xen/arch/x86/irq.c | 29 ++++++++++++++++++++++-------
+ xen/arch/x86/msi.c |  2 ++
+ 2 files changed, 24 insertions(+), 7 deletions(-)
+
+diff --git a/xen/arch/x86/irq.c b/xen/arch/x86/irq.c
+index 03b7347..d759b8e 100644
+--- a/xen/arch/x86/irq.c
++++ b/xen/arch/x86/irq.c
+@@ -2906,6 +2906,17 @@ static int allocate_pirq(struct domain *d, int index, int pirq, int irq,
+ 
+     ASSERT(rw_is_write_locked(&d->event_lock));
+     current_pirq = domain_irq_to_pirq(d, irq);
++
++    if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
++    {
++        if ( *nr <= 0 || *nr > MAX_MSI_IRQS )
++            return -EDOM;
++        if ( *nr != 1 && !iommu_intremap )
++            return -EOPNOTSUPP;
++        while ( *nr & (*nr - 1) )
++            *nr += *nr & -*nr;
++    }
++
+     if ( pirq < 0 )
+     {
+         if ( current_pirq )
+@@ -2918,13 +2929,6 @@ static int allocate_pirq(struct domain *d, int index, int pirq, int irq,
+         }
+         else if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
+         {
+-            if ( *nr <= 0 || *nr > MAX_MSI_IRQS )
+-                return -EDOM;
+-            if ( *nr != 1 && !iommu_intremap )
+-                return -EOPNOTSUPP;
+-
+-            while ( *nr & (*nr - 1) )
+-                *nr += *nr & -*nr;
+             pirq = get_free_pirqs(d, *nr);
+             if ( pirq < 0 )
+             {
+@@ -2948,6 +2952,17 @@ static int allocate_pirq(struct domain *d, int index, int pirq, int irq,
+                 d->domain_id, irq, current_pirq);
+         return -EEXIST;
+     }
++    else if ( type == MAP_PIRQ_TYPE_MULTI_MSI )
++    {
++        unsigned int i;
++
++        if ( pirq < nr_irqs_gsi || pirq >= d->nr_pirqs ||
++             *nr > d->nr_pirqs - pirq )
++            return -EINVAL;
++        for ( i = 0; i < *nr; ++i )
++            if ( !is_free_pirq(d, pirq_info(d, pirq + i)) )
++                return -EBUSY;
++    }
+ 
+     return pirq;
+ }
+diff --git a/xen/arch/x86/msi.c b/xen/arch/x86/msi.c
+index 9e7ad90..d7cb5e5 100644
+--- a/xen/arch/x86/msi.c
++++ b/xen/arch/x86/msi.c
+@@ -611,6 +611,8 @@ static int msi_capability_init(struct pci_dev *dev,
+     if ( !pos )
+         return -ENODEV;
+     control = pci_conf_read16(dev->sbdf, msi_control_reg(pos));
++    if ( !nvec )
++        return -EINVAL;
+     if ( nvec > dev->msi_maxvec )
+         return dev->msi_maxvec;
+     control &= ~PCI_MSI_FLAGS_QSIZE;
+-- 
+2.43.0
+

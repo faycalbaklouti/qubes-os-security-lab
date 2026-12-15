@@ -1,0 +1,2532 @@
+diff --git a/xen/common/bitmap.c b/xen/common/bitmap.c
+index 9d9ff09f3d..4f96fda389 100644
+--- a/xen/common/bitmap.c
++++ b/xen/common/bitmap.c
+@@ -2,20 +2,19 @@
+  * lib/bitmap.c
+  * Helper functions for bitmap.h.
+  *
+  * This source code is licensed under the GNU General Public License,
+  * Version 2.  See the file COPYING for more details.
+  */
+-#include <xen/types.h>
+-#include <xen/errno.h>
+ #include <xen/bitmap.h>
+ #include <xen/bitops.h>
++#include <xen/byteorder.h>
+ #include <xen/cpumask.h>
++#include <xen/errno.h>
+ #include <xen/guest_access.h>
+ #include <xen/lib.h>
+-#include <asm/byteorder.h>
+ 
+ /*
+  * bitmaps provide an array of bits, implemented using an an
+  * array of unsigned longs.  The number of valid bits in a
+  * given bitmap does _not_ need to be an exact multiple of
+  * BITS_PER_LONG.
+@@ -37,27 +36,12 @@
+  * The byte ordering of bitmaps is more natural on little
+  * endian architectures.  See the big-endian headers
+  * include/asm-ppc64/bitops.h and include/asm-s390/bitops.h
+  * for the best explanations of this ordering.
+  */
+ 
+-/*
+- * If a bitmap has a number of bits which is not a multiple of 8 then
+- * the last few bits of the last byte of the bitmap can be
+- * unexpectedly set which can confuse consumers (e.g. in the tools)
+- * who also round up their loops to 8 bits. Ensure we clear those left
+- * over bits so as to prevent surprises.
+- */
+-static void clamp_last_byte(uint8_t *bp, unsigned int nbits)
+-{
+-	unsigned int remainder = nbits % 8;
+-
+-	if (remainder)
+-		bp[nbits/8] &= (1U << remainder) - 1;
+-}
+-
+ int __bitmap_empty(const unsigned long *bitmap, unsigned int bits)
+ {
+ 	int k, lim = bits/BITS_PER_LONG;
+ 	for (k = 0; k < lim; ++k)
+ 		if (bitmap[k])
+ 			return 0;
+@@ -188,16 +172,16 @@ EXPORT_SYMBOL(__bitmap_subset);
+ 
+ unsigned int __bitmap_weight(const unsigned long *bitmap, unsigned int bits)
+ {
+ 	unsigned int k, w = 0, lim = bits / BITS_PER_LONG;
+ 
+ 	for (k = 0; k < lim; k++)
+-		w += hweight_long(bitmap[k]);
++		w += hweightl(bitmap[k]);
+ 
+ 	if (bits % BITS_PER_LONG)
+-		w += hweight_long(bitmap[k] & BITMAP_LAST_WORD_MASK(bits));
++		w += hweightl(bitmap[k] & BITMAP_LAST_WORD_MASK(bits));
+ 
+ 	return w;
+ }
+ EXPORT_SYMBOL(__bitmap_weight);
+ 
+ void __bitmap_set(unsigned long *map, unsigned int start, int len)
+@@ -335,13 +319,12 @@ static void bitmap_long_to_byte(uint8_t *bp, const unsigned long *lp,
+ 		for (j = 0; (j < sizeof(l)) && (nbits > 0); j++) {
+ 			bp[b+j] = l;
+ 			l >>= 8;
+ 			nbits -= 8;
+ 		}
+ 	}
+-	clamp_last_byte(bp, nbits);
+ }
+ 
+ static void bitmap_byte_to_long(unsigned long *lp, const uint8_t *bp,
+ 				unsigned int nbits)
+ {
+ 	unsigned long l;
+@@ -356,18 +339,17 @@ static void bitmap_byte_to_long(unsigned long *lp, const uint8_t *bp,
+ 		lp[i] = l;
+ 	}
+ }
+ 
+ #elif defined(__LITTLE_ENDIAN)
+ 
+-static void bitmap_long_to_byte(uint8_t *bp, const unsigned long *lp,
+-				unsigned int nbits)
+-{
+-	memcpy(bp, lp, DIV_ROUND_UP(nbits, BITS_PER_BYTE));
+-	clamp_last_byte(bp, nbits);
+-}
++#define LITTLE_ENDIAN 1 /* For IS_ENABLED(). */
++
++/* Unused function, but a declaration is needed. */
++void bitmap_long_to_byte(uint8_t *bp, const unsigned long *lp,
++			 unsigned int nbits);
+ 
+ static void bitmap_byte_to_long(unsigned long *lp, const uint8_t *bp,
+ 				unsigned int nbits)
+ {
+ 	/* We may need to pad the final longword with zeroes. */
+ 	if (nbits & (BITS_PER_LONG-1))
+@@ -381,28 +363,55 @@ int bitmap_to_xenctl_bitmap(struct xenctl_bitmap *xenctl_bitmap,
+                             const unsigned long *bitmap, unsigned int nbits)
+ {
+     unsigned int guest_bytes, copy_bytes, i;
+     uint8_t zero = 0;
+     int err = 0;
+     unsigned int xen_bytes = DIV_ROUND_UP(nbits, BITS_PER_BYTE);
+-    uint8_t *bytemap = xmalloc_array(uint8_t, xen_bytes);
++    const uint8_t *bytemap;
++    uint8_t last, *buf = NULL;
+ 
+-    if ( !bytemap )
+-        return -ENOMEM;
++    if ( !nbits )
++        return 0;
++
++    if ( !IS_ENABLED(LITTLE_ENDIAN) )
++    {
++        buf = xmalloc_array(uint8_t, xen_bytes);
++        if ( !buf )
++            return -ENOMEM;
++
++        bitmap_long_to_byte(buf, bitmap, nbits);
++
++        bytemap = buf;
++    }
++    else
++        bytemap = (const uint8_t *)bitmap;
+ 
+     guest_bytes = DIV_ROUND_UP(xenctl_bitmap->nr_bits, BITS_PER_BYTE);
+     copy_bytes  = min(guest_bytes, xen_bytes);
+ 
+-    bitmap_long_to_byte(bytemap, bitmap, nbits);
++    if ( copy_bytes > 1 &&
++         copy_to_guest(xenctl_bitmap->bitmap, bytemap, copy_bytes - 1) )
++        err = -EFAULT;
++
++    /*
++     * If a bitmap has a number of bits which is not a multiple of 8 then the
++     * last few bits of the last byte of the bitmap can be unexpectedly set,
++     * which can confuse consumers (e.g. in the tools), who also may round up
++     * their loops to 8 bits. Ensure we clear those left over bits so as to
++     * prevent surprises.
++     */
++    last = bytemap[(nbits - 1) / 8];
++    if ( nbits % 8 )
++        last &= (1U << (nbits % 8)) - 1;
++
++    xfree(buf);
+ 
+     if ( copy_bytes &&
+-         copy_to_guest(xenctl_bitmap->bitmap, bytemap, copy_bytes) )
++         copy_to_guest_offset(xenctl_bitmap->bitmap, copy_bytes - 1, &last, 1) )
+         err = -EFAULT;
+ 
+-    xfree(bytemap);
+-
+     for ( i = copy_bytes; !err && i < guest_bytes; i++ )
+         if ( copy_to_guest_offset(xenctl_bitmap->bitmap, i, &zero, 1) )
+             err = -EFAULT;
+ 
+     return err;
+ }
+diff --git a/xen/common/page_alloc.c b/xen/common/page_alloc.c
+index bbb8578459..40b0f73563 100644
+--- a/xen/common/page_alloc.c
++++ b/xen/common/page_alloc.c
+@@ -123,22 +123,27 @@
+ #include <xen/domain_page.h>
+ #include <xen/event.h>
+ #include <xen/init.h>
+ #include <xen/irq.h>
+ #include <xen/keyhandler.h>
+ #include <xen/lib.h>
++#include <xen/llc-coloring.h>
+ #include <xen/mm.h>
+ #include <xen/nodemask.h>
+ #include <xen/numa.h>
+ #include <xen/param.h>
+ #include <xen/perfc.h>
+ #include <xen/pfn.h>
+ #include <xen/types.h>
+ #include <xen/sched.h>
++#include <xen/scrub.h>
++#include <xen/sections.h>
+ #include <xen/softirq.h>
+ #include <xen/spinlock.h>
++#include <xen/vm_event.h>
++#include <xen/xvmalloc.h>
+ 
+ #include <asm/flushtlb.h>
+ #include <asm/page.h>
+ 
+ #include <public/sysctl.h>
+ #include <public/sched.h>
+@@ -154,18 +159,29 @@
+ #endif
+ 
+ #ifndef PGC_static
+ #define PGC_static 0
+ #endif
+ 
+-#define PGC_no_buddy_merge PGC_static
++#ifndef PGC_colored
++#define PGC_colored 0
++#endif
++
++#define PGC_no_buddy_merge (PGC_static | PGC_colored)
++/*
++ * Flags that are preserved in assign_pages() (and only there)
++ */
++#define PGC_preserved (PGC_extra | PGC_static | PGC_colored | PGC_need_scrub)
+ 
+ #ifndef PGT_TYPE_INFO_INITIALIZER
+ #define PGT_TYPE_INFO_INITIALIZER 0
+ #endif
+ 
++/* Flag saved when Xen is using the static heap feature */
++bool __ro_after_init using_static_heap;
++
+ unsigned long __read_mostly max_page;
+ unsigned long __read_mostly total_pages;
+ paddr_t __ro_after_init mem_hotplug;
+ 
+ /*
+  * Comma-separated list of hexadecimal page numbers containing bad bytes.
+@@ -256,13 +272,13 @@ static PAGE_LIST_HEAD(page_broken_list);
+  */
+ 
+ /*
+  * When !CONFIG_NUMA first_valid_mfn is non-static, for use by respective
+  * stubs.
+  */
+-STATIC_IF(CONFIG_NUMA) mfn_t first_valid_mfn = INVALID_MFN_INITIALIZER;
++STATIC_IF(CONFIG_NUMA) mfn_t first_valid_mfn = INVALID_MFN;
+ 
+ struct bootmem_region {
+     unsigned long s, e; /* MFNs @s through @e-1 inclusive are free */
+ };
+ /* Statically allocate a page for bootmem_region_list. */
+ static struct bootmem_region __initdata
+@@ -465,16 +481,38 @@ typedef struct page_list_head heap_by_zone_and_order_t[NR_ZONES][MAX_ORDER+1];
+ static heap_by_zone_and_order_t *_heap[MAX_NUMNODES];
+ #define heap(node, zone, order) ((*_heap[node])[zone][order])
+ 
+ static unsigned long node_need_scrub[MAX_NUMNODES];
+ 
+ static unsigned long *avail[MAX_NUMNODES];
+-static long total_avail_pages;
++static unsigned long total_avail_pages;
+ 
+ static DEFINE_SPINLOCK(heap_lock);
+-static long outstanding_claims; /* total outstanding claims by all domains */
++/* Total outstanding claims by all domains */
++static unsigned long outstanding_claims;
++
++static unsigned long avail_heap_pages(
++    unsigned int zone_lo, unsigned int zone_hi, unsigned int node)
++{
++    unsigned int i, zone;
++    unsigned long free_pages = 0;
++
++    if ( zone_hi >= NR_ZONES )
++        zone_hi = NR_ZONES - 1;
++
++    for_each_online_node(i)
++    {
++        if ( !avail[i] )
++            continue;
++        for ( zone = zone_lo; zone <= zone_hi; zone++ )
++            if ( (node == -1) || (node == i) )
++                free_pages += avail[i][zone];
++    }
++
++    return free_pages;
++}
+ 
+ unsigned long domain_adjust_tot_pages(struct domain *d, long pages)
+ {
+     ASSERT(rspin_is_locked(&d->page_alloc_lock));
+     d->tot_pages += pages;
+ 
+@@ -539,19 +577,21 @@ int domain_set_outstanding_pages(struct domain *d, unsigned long pages)
+ out:
+     spin_unlock(&heap_lock);
+     nrspin_unlock(&d->page_alloc_lock);
+     return ret;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ void get_outstanding_claims(uint64_t *free_pages, uint64_t *outstanding_pages)
+ {
+     spin_lock(&heap_lock);
+     *outstanding_pages = outstanding_claims;
+-    *free_pages =  avail_domheap_pages();
++    *free_pages = avail_heap_pages(MEMZONE_XEN + 1, NR_ZONES - 1, -1);
+     spin_unlock(&heap_lock);
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static bool __read_mostly first_node_initialised;
+ #ifndef CONFIG_SEPARATE_XENHEAP
+ static unsigned int __read_mostly xenheap_bits;
+ #else
+ #define xenheap_bits 0
+@@ -738,19 +778,38 @@ static void page_list_add_scrub(struct page_info *pg, unsigned int node,
+         page_list_add_tail(pg, &heap(node, zone, order));
+     }
+     else
+         page_list_add(pg, &heap(node, zone, order));
+ }
+ 
+-/* SCRUB_PATTERN needs to be a repeating series of bytes. */
+-#ifndef NDEBUG
+-#define SCRUB_PATTERN        0xc2c2c2c2c2c2c2c2ULL
+-#else
+-#define SCRUB_PATTERN        0ULL
++/*
++ * While in debug builds we want callers to avoid relying on allocations
++ * returning zeroed pages, for a production build, clear_page_*() is the
++ * fastest way to scrub.
++ */
++#ifndef CONFIG_DEBUG
++# undef  scrub_page_hot
++# define scrub_page_hot clear_page_hot
++# undef  scrub_page_cold
++# define scrub_page_cold clear_page_cold
+ #endif
+-#define SCRUB_BYTE_PATTERN   (SCRUB_PATTERN & 0xff)
++
++void scrub_one_page(const struct page_info *pg, bool cold)
++{
++    void *ptr;
++
++    if ( unlikely(pg->count_info & PGC_broken) )
++        return;
++
++    ptr = __map_domain_page(pg);
++    if ( cold )
++        scrub_page_cold(ptr);
++    else
++        scrub_page_hot(ptr);
++    unmap_domain_page(ptr);
++}
+ 
+ static void poison_one_page(struct page_info *pg)
+ {
+ #ifdef CONFIG_SCRUB_DEBUG
+     uint64_t *ptr;
+ 
+@@ -928,12 +987,14 @@ static struct page_info *alloc_heap_pages(
+     /* Make sure there are enough bits in memflags for nodeID. */
+     BUILD_BUG_ON((_MEMF_bits - _MEMF_node) < (8 * sizeof(nodeid_t)));
+ 
+     ASSERT(zone_lo <= zone_hi);
+     ASSERT(zone_hi < NR_ZONES);
+ 
++    ASSERT(!(memflags & MEMF_keep_scrub) || (memflags & MEMF_no_scrub));
++
+     if ( unlikely(order > MAX_ORDER) )
+         return NULL;
+ 
+     spin_lock(&heap_lock);
+ 
+     /*
+@@ -984,14 +1045,14 @@ static struct page_info *alloc_heap_pages(
+                 first_dirty = 0; /* We've moved past original first_dirty */
+         }
+     }
+ 
+     ASSERT(avail[node][zone] >= request);
+     avail[node][zone] -= request;
++    ASSERT(total_avail_pages >= request);
+     total_avail_pages -= request;
+-    ASSERT(total_avail_pages >= 0);
+ 
+     if ( d && d->outstanding_pages && !(memflags & MEMF_no_refcount) )
+     {
+         /*
+          * Adjust claims in the same locked region where total_avail_pages is
+          * adjusted, not doing so would lead to a window where the amount of
+@@ -1047,23 +1108,34 @@ static struct page_info *alloc_heap_pages(
+ 
+     spin_unlock(&heap_lock);
+ 
+     if ( first_dirty != INVALID_DIRTY_IDX ||
+          (scrub_debug && !(memflags & MEMF_no_scrub)) )
+     {
+-        for ( i = 0; i < (1U << order); i++ )
++        bool cold = d && d != current->domain;
++
++        if ( !(memflags & MEMF_no_scrub) )
+         {
+-            if ( test_and_clear_bit(_PGC_need_scrub, &pg[i].count_info) )
++            for ( i = 0; i < (1U << order); i++ )
+             {
+-                if ( !(memflags & MEMF_no_scrub) )
+-                    scrub_one_page(&pg[i]);
+-
+-                dirty_cnt++;
++                if ( test_and_clear_bit(_PGC_need_scrub, &pg[i].count_info) )
++                {
++                    scrub_one_page(&pg[i], cold);
++                    dirty_cnt++;
++                }
++                else
++                    check_one_page(&pg[i]);
+             }
+-            else if ( !(memflags & MEMF_no_scrub) )
+-                check_one_page(&pg[i]);
++        }
++        else
++        {
++            for ( i = 0; i < (1U << order); i++ )
++                if ( (memflags & MEMF_keep_scrub)
++                     ? test_bit(_PGC_need_scrub, &pg[i].count_info)
++                     : test_and_clear_bit(_PGC_need_scrub, &pg[i].count_info) )
++                    dirty_cnt++;
+         }
+ 
+         if ( dirty_cnt )
+         {
+             spin_lock(&heap_lock);
+             node_need_scrub[node] -= dirty_cnt;
+@@ -1120,19 +1192,26 @@ static int reserve_offlined_page(struct page_info *head)
+                 first_dirty--;
+             continue;
+         }
+ 
+         next_order = cur_order = 0;
+ 
++        /* Attempt to grow the order (size) of the buddy as much as possible. */
+         while ( cur_order < head_order )
+         {
+             next_order = cur_order + 1;
+ 
+-            if ( (cur_head + (1 << next_order)) >= (head + ( 1 << head_order)) )
++            /* Do not grow to next_order if it would go beyond the buddy. */
++            if ( (cur_head + (1 << next_order)) > (head + (1 << head_order)) )
+                 goto merge;
+ 
++            /* Do not grow to next_order if cur_head is not aligned to it. */
++            if ( mfn_x(page_to_mfn(cur_head)) & (1UL << cur_order) )
++                goto merge;
++
++            /* Check for offlined pages in upper half of next_order range. */
+             for ( i = (1 << cur_order), pg = cur_head + (1 << cur_order );
+                   i < (1 << next_order);
+                   i++, pg++ )
+                 if ( page_state_is(pg, offlined) )
+                     break;
+             if ( i == ( 1 << next_order) )
+@@ -1166,14 +1245,14 @@ static int reserve_offlined_page(struct page_info *head)
+     for ( cur_head = head; cur_head < head + ( 1UL << head_order); cur_head++ )
+     {
+         if ( !page_state_is(cur_head, offlined) )
+             continue;
+ 
+         avail[node][zone]--;
++        ASSERT(total_avail_pages > 0);
+         total_avail_pages--;
+-        ASSERT(total_avail_pages >= 0);
+ 
+         page_list_add_tail(cur_head,
+                            test_bit(_PGC_broken, &cur_head->count_info) ?
+                            &page_broken_list : &page_offlined_list);
+ 
+         count++;
+@@ -1317,13 +1396,13 @@ bool scrub_free_pages(void)
+                 dirty_cnt = 0;
+ 
+                 for ( i = pg->u.free.first_dirty; i < (1U << order); i++)
+                 {
+                     if ( test_bit(_PGC_need_scrub, &pg[i].count_info) )
+                     {
+-                        scrub_one_page(&pg[i]);
++                        scrub_one_page(&pg[i], true);
+                         /*
+                          * We can modify count_info without holding heap
+                          * lock since we effectively locked this buddy by
+                          * setting its scrub_state.
+                          */
+                         pg[i].count_info &= ~PGC_need_scrub;
+@@ -1452,12 +1531,14 @@ static bool mark_page_free(struct page_info *pg, mfn_t mfn)
+     page_set_owner(pg, NULL); /* set_gpfn_from_mfn snoops pg owner */
+     set_gpfn_from_mfn(mfn_x(mfn), INVALID_M2P_ENTRY);
+ 
+     return pg_offlined;
+ }
+ 
++static void free_color_heap_page(struct page_info *pg, bool need_scrub);
++
+ /* Free 2^@order set of pages. */
+ static void free_heap_pages(
+     struct page_info *pg, unsigned int order, bool need_scrub)
+ {
+     unsigned long mask;
+     mfn_t mfn = page_to_mfn(pg);
+@@ -1476,12 +1557,21 @@ static void free_heap_pages(
+ 
+         if ( need_scrub )
+         {
+             pg[i].count_info |= PGC_need_scrub;
+             poison_one_page(&pg[i]);
+         }
++
++        if ( pg->count_info & PGC_colored )
++        {
++            ASSERT(order == 0);
++
++            free_color_heap_page(pg, need_scrub);
++            spin_unlock(&heap_lock);
++            return;
++        }
+     }
+ 
+     avail[node][zone] += 1 << order;
+     total_avail_pages += 1 << order;
+     if ( need_scrub )
+     {
+@@ -1562,13 +1652,13 @@ static void free_heap_pages(
+  * return original count_info
+  */
+ static unsigned long mark_page_offline(struct page_info *pg, int broken)
+ {
+     unsigned long nx, x, y = pg->count_info;
+ 
+-    ASSERT(page_is_ram_type(mfn_x(page_to_mfn(pg)), RAM_TYPE_CONVENTIONAL));
++    ASSERT(page_is_offlinable(page_to_mfn(pg)));
+     ASSERT(spin_is_locked(&heap_lock));
+ 
+     do {
+         nx = x = y;
+ 
+         if ( ((x & PGC_state) != PGC_state_offlined) &&
+@@ -1638,13 +1728,13 @@ int offline_page(mfn_t mfn, int broken, uint32_t *status)
+     }
+ 
+     /*
+      * N.B. xen's txt in x86_64 is marked reserved and handled already.
+      * Also kexec range is reserved.
+      */
+-    if ( !page_is_ram_type(mfn_x(mfn), RAM_TYPE_CONVENTIONAL) )
++    if ( !page_is_offlinable(mfn) )
+     {
+         *status = PG_OFFLINE_FAILED | PG_OFFLINE_NOT_CONV_RAM;
+         return -EINVAL;
+     }
+ 
+     /*
+@@ -1715,18 +1805,19 @@ int offline_page(mfn_t mfn, int broken, uint32_t *status)
+     if ( broken )
+         *status |= PG_OFFLINE_BROKEN;
+ 
+     return 0;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ /*
+  * Online the memory.
+  *   The caller should make sure end_pfn <= max_page,
+  *   if not, expand_pages() should be called prior to online_page().
+  */
+-unsigned int online_page(mfn_t mfn, uint32_t *status)
++int online_page(mfn_t mfn, uint32_t *status)
+ {
+     unsigned long x, nx, y;
+     struct page_info *pg;
+     int ret;
+ 
+     if ( !mfn_valid(mfn) )
+@@ -1777,13 +1868,13 @@ unsigned int online_page(mfn_t mfn, uint32_t *status)
+ }
+ 
+ int query_page_offline(mfn_t mfn, uint32_t *status)
+ {
+     struct page_info *pg;
+ 
+-    if ( !mfn_valid(mfn) || !page_is_ram_type(mfn_x(mfn), RAM_TYPE_CONVENTIONAL) )
++    if ( !mfn_valid(mfn) || !page_is_offlinable(mfn) )
+     {
+         dprintk(XENLOG_WARNING, "call expand_pages() first\n");
+         return -EINVAL;
+     }
+ 
+     *status = 0;
+@@ -1799,12 +1890,13 @@ int query_page_offline(mfn_t mfn, uint32_t *status)
+         *status |= PG_OFFLINE_STATUS_OFFLINED;
+ 
+     spin_unlock(&heap_lock);
+ 
+     return 0;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ /*
+  * This function should only be called with valid pages from the same NUMA
+  * node and zone.
+  */
+ static void _init_heap_pages(const struct page_info *pg,
+@@ -1919,31 +2011,164 @@ static void init_heap_pages(
+ 
+         pg += contig_pages;
+         i += contig_pages;
+     }
+ }
+ 
+-static unsigned long avail_heap_pages(
+-    unsigned int zone_lo, unsigned int zone_hi, unsigned int node)
++/*************************
++ * COLORED SIDE-ALLOCATOR
++ *
++ * Pages are grouped by LLC color in lists which are globally referred to as the
++ * color heap. Lists are populated in end_boot_allocator().
++ * After initialization there will be N lists where N is the number of
++ * available colors on the platform.
++ */
++static struct page_list_head *__ro_after_init _color_heap;
++#define color_heap(color) (&_color_heap[color])
++
++static unsigned long *__ro_after_init free_colored_pages;
++
++#ifdef CONFIG_LLC_COLORING
++#define domain_num_llc_colors(d) ((d)->num_llc_colors)
++#define domain_llc_color(d, i)   ((d)->llc_colors[i])
++
++/* Memory required for buddy allocator to work with colored one */
++static unsigned long __initdata buddy_alloc_size =
++    MB(CONFIG_BUDDY_ALLOCATOR_SIZE);
++size_param("buddy-alloc-size", buddy_alloc_size);
++#else
++static inline unsigned int domain_num_llc_colors(const struct domain *d)
+ {
+-    unsigned int i, zone;
+-    unsigned long free_pages = 0;
++    return 0;
++}
++#define domain_llc_color(d, i)   0
++#endif
+ 
+-    if ( zone_hi >= NR_ZONES )
+-        zone_hi = NR_ZONES - 1;
++static void free_color_heap_page(struct page_info *pg, bool need_scrub)
++{
++    unsigned int color;
+ 
+-    for_each_online_node(i)
++    color = page_to_llc_color(pg);
++    free_colored_pages[color]++;
++    /*
++     * Head insertion allows re-using cache-hot pages in configurations without
++     * sharing of colors.
++     */
++    page_list_add(pg, color_heap(color));
++}
++
++static struct page_info *alloc_color_heap_page(unsigned int memflags,
++                                               const struct domain *d)
++{
++    struct page_info *pg = NULL;
++    unsigned int i, color = 0;
++    unsigned long max = 0;
++    bool need_tlbflush = false;
++    uint32_t tlbflush_timestamp = 0;
++    bool need_scrub;
++
++    if ( memflags & ~(MEMF_no_refcount | MEMF_no_owner | MEMF_no_tlbflush |
++                      MEMF_no_icache_flush | MEMF_no_scrub) )
++        return NULL;
++
++    spin_lock(&heap_lock);
++
++    for ( i = 0; i < domain_num_llc_colors(d); i++ )
+     {
+-        if ( !avail[i] )
+-            continue;
+-        for ( zone = zone_lo; zone <= zone_hi; zone++ )
+-            if ( (node == -1) || (node == i) )
+-                free_pages += avail[i][zone];
++        unsigned long free = free_colored_pages[domain_llc_color(d, i)];
++
++        if ( free > max )
++        {
++            color = domain_llc_color(d, i);
++            pg = page_list_first(color_heap(color));
++            max = free;
++        }
+     }
+ 
+-    return free_pages;
++    if ( !pg )
++    {
++        spin_unlock(&heap_lock);
++        return NULL;
++    }
++
++    need_scrub = pg->count_info & PGC_need_scrub;
++    pg->count_info = PGC_state_inuse | (pg->count_info & PGC_colored);
++    free_colored_pages[color]--;
++    page_list_del(pg, color_heap(color));
++
++    if ( !(memflags & MEMF_no_tlbflush) )
++        accumulate_tlbflush(&need_tlbflush, pg, &tlbflush_timestamp);
++
++    init_free_page_fields(pg);
++
++    spin_unlock(&heap_lock);
++
++    if ( !(memflags & MEMF_no_scrub) )
++    {
++        if ( need_scrub )
++            scrub_one_page(pg, d != current->domain);
++        else
++            check_one_page(pg);
++    }
++
++    if ( need_tlbflush )
++        filtered_flush_tlb_mask(tlbflush_timestamp);
++
++    flush_page_to_ram(mfn_x(page_to_mfn(pg)),
++                      !(memflags & MEMF_no_icache_flush));
++
++    return pg;
++}
++
++static void __init init_color_heap_pages(struct page_info *pg,
++                                         unsigned long nr_pages)
++{
++    unsigned long i;
++    bool need_scrub = opt_bootscrub == BOOTSCRUB_IDLE;
++
++#ifdef CONFIG_LLC_COLORING
++    if ( buddy_alloc_size >= PAGE_SIZE )
++    {
++        unsigned long buddy_pages = min(PFN_DOWN(buddy_alloc_size), nr_pages);
++
++        init_heap_pages(pg, buddy_pages);
++        nr_pages -= buddy_pages;
++        buddy_alloc_size -= buddy_pages << PAGE_SHIFT;
++        pg += buddy_pages;
++    }
++#endif
++
++    if ( !_color_heap )
++    {
++        unsigned int max_nr_colors = get_max_nr_llc_colors();
++
++        _color_heap = xvmalloc_array(struct page_list_head, max_nr_colors);
++        free_colored_pages = xvzalloc_array(unsigned long, max_nr_colors);
++        if ( !_color_heap || !free_colored_pages )
++            panic("Can't allocate colored heap. Buddy reserved size is too low");
++
++        for ( i = 0; i < max_nr_colors; i++ )
++            INIT_PAGE_LIST_HEAD(color_heap(i));
++    }
++
++    for ( i = 0; i < nr_pages; i++ )
++    {
++        pg[i].count_info = PGC_colored;
++        free_color_heap_page(&pg[i], need_scrub);
++    }
++}
++
++static void dump_color_heap(void)
++{
++    unsigned int color;
++
++    printk("Dumping color heap info\n");
++    for ( color = 0; color < get_max_nr_llc_colors(); color++ )
++        if ( free_colored_pages[color] > 0 )
++            printk("Color heap[%u]: %lu pages\n",
++                   color, free_colored_pages[color]);
+ }
+ 
+ void __init end_boot_allocator(void)
+ {
+     unsigned int i;
+ 
+@@ -1959,13 +2184,19 @@ void __init end_boot_allocator(void)
+             break;
+         }
+     }
+     for ( i = nr_bootmem_regions; i-- > 0; )
+     {
+         struct bootmem_region *r = &bootmem_region_list[i];
+-        if ( r->s < r->e )
++
++        if ( r->s >= r->e )
++            continue;
++
++        if ( llc_coloring_enabled )
++            init_color_heap_pages(mfn_to_page(_mfn(r->s)), r->e - r->s);
++        else
+             init_heap_pages(mfn_to_page(_mfn(r->s)), r->e - r->s);
+     }
+     nr_bootmem_regions = 0;
+ 
+     if ( !dma_bitsize && arch_want_default_dmazone() )
+         dma_bitsize = arch_get_dma_bitsize();
+@@ -2022,13 +2253,13 @@ static void __init cf_check smp_scrub_heap_pages(void *data)
+         pg = mfn_to_page(_mfn(mfn));
+ 
+         /* Check the mfn is valid and page is free. */
+         if ( !mfn_valid(_mfn(mfn)) || !page_state_is(pg, free) )
+             continue;
+ 
+-        scrub_one_page(pg);
++        scrub_one_page(pg, true);
+     }
+ }
+ 
+ static int __init find_non_smt(unsigned int node, cpumask_t *dest)
+ {
+     cpumask_t node_cpus;
+@@ -2361,13 +2592,13 @@ int assign_pages(
+ #ifndef NDEBUG
+     {
+         unsigned int extra_pages = 0;
+ 
+         for ( i = 0; i < nr; i++ )
+         {
+-            ASSERT(!(pg[i].count_info & ~(PGC_extra | PGC_static)));
++            ASSERT(!(pg[i].count_info & ~PGC_preserved));
+             if ( pg[i].count_info & PGC_extra )
+                 extra_pages++;
+         }
+ 
+         ASSERT(!extra_pages ||
+                ((memflags & MEMF_no_refcount) &&
+@@ -2421,13 +2652,13 @@ int assign_pages(
+     for ( i = 0; i < nr; i++ )
+     {
+         ASSERT(page_get_owner(&pg[i]) == NULL);
+         page_set_owner(&pg[i], d);
+         smp_wmb(); /* Domain pointer must be visible before updating refcnt. */
+         pg[i].count_info =
+-            (pg[i].count_info & (PGC_extra | PGC_static)) | PGC_allocated | 1;
++            (pg[i].count_info & PGC_preserved) | PGC_allocated | 1;
+ 
+         page_list_add_tail(&pg[i], page_to_list(d, &pg[i]));
+     }
+ 
+  out:
+     nrspin_unlock(&d->page_alloc_lock);
+@@ -2455,13 +2686,20 @@ struct page_info *alloc_domheap_pages(
+     zone_hi = min(bits_to_zone(bits), zone_hi);
+     ASSERT(zone_hi != 0);
+ 
+     if ( memflags & MEMF_no_owner )
+         memflags |= MEMF_no_refcount;
+ 
+-    if ( !dma_bitsize )
++    /* Only domains are supported for coloring */
++    if ( d && llc_coloring_enabled )
++    {
++        /* Colored allocation must be done on 0 order */
++        if ( order || (pg = alloc_color_heap_page(memflags, d)) == NULL )
++            return NULL;
++    }
++    else if ( !dma_bitsize )
+         memflags &= ~MEMF_no_dma;
+     else if ( (dma_zone = bits_to_zone(dma_bitsize)) < zone_hi )
+         pg = alloc_heap_pages(dma_zone + 1, zone_hi, order, memflags, d);
+ 
+     if ( (pg == NULL) &&
+          ((memflags & MEMF_no_dma) ||
+@@ -2474,17 +2712,26 @@ struct page_info *alloc_domheap_pages(
+         if ( memflags & MEMF_no_refcount )
+         {
+             unsigned long i;
+ 
+             for ( i = 0; i < (1UL << order); i++ )
+             {
+-                ASSERT(!pg[i].count_info);
+-                pg[i].count_info = PGC_extra;
++                ASSERT(!(pg[i].count_info &
++                         ~((memflags & MEMF_keep_scrub) ? PGC_need_scrub
++                                                        : 0UL)));
++                pg[i].count_info |= PGC_extra;
+             }
+         }
+-        if ( assign_page(pg, order, d, memflags) )
++        /*
++         * Don't add pages with the PGC_need_scrub bit set to the domain, the
++         * caller must clean the bit and then manually call assign_pages().
++         * Otherwise pages still subject to scrubbing would be reachable using
++         * get_page().
++         */
++        if ( !(memflags & MEMF_keep_scrub) &&
++             assign_page(pg, order, d, memflags) )
+         {
+             free_heap_pages(pg, order, memflags & MEMF_no_scrub);
+             return NULL;
+         }
+     }
+ 
+@@ -2544,16 +2791,18 @@ void free_domheap_pages(struct page_info *pg, unsigned int order)
+ 
+             rspin_unlock(&d->page_alloc_lock);
+ 
+             /*
+              * Normally we expect a domain to clear pages before freeing them,
+              * if it cares about the secrecy of their contents. However, after
+-             * a domain has died we assume responsibility for erasure. We do
+-             * scrub regardless if option scrub_domheap is set.
++             * a domain has died or if it has mem-paging enabled we assume
++             * responsibility for erasure. We do scrub regardless if option
++             * scrub_domheap is set.
+              */
+-            scrub = d->is_dying || scrub_debug || opt_scrub_domheap;
++            scrub = d->is_dying || mem_paging_enabled(d) ||
++                    scrub_debug || opt_scrub_domheap;
+         }
+         else
+         {
+             /*
+              * All we need to check is that on dom_cow only order-0 chunks
+              * make it here. Due to the if() above, the only two possible
+@@ -2584,19 +2833,12 @@ unsigned long avail_domheap_pages_region(
+     zone_hi = max_width ? bits_to_zone(max_width) : (NR_ZONES - 1);
+     zone_hi = max_t(int, MEMZONE_XEN + 1, min_t(int, NR_ZONES - 1, zone_hi));
+ 
+     return avail_heap_pages(zone_lo, zone_hi, node);
+ }
+ 
+-unsigned long avail_domheap_pages(void)
+-{
+-    return avail_heap_pages(MEMZONE_XEN + 1,
+-                            NR_ZONES - 1,
+-                            -1);
+-}
+-
+ unsigned long avail_node_heap_pages(unsigned int nodeid)
+ {
+     return avail_heap_pages(MEMZONE_XEN, NR_ZONES -1, nodeid);
+ }
+ 
+ 
+@@ -2622,37 +2864,23 @@ static void cf_check pagealloc_info(unsigned char key)
+             total += n;
+             printk("    heap[%02u]: %lukB free\n", zone, n << (PAGE_SHIFT-10));
+         }
+     }
+ 
+     printk("    Dom heap: %lukB free\n", total << (PAGE_SHIFT-10));
++
++    dump_llc_coloring_info();
+ }
+ 
+ static __init int cf_check pagealloc_keyhandler_init(void)
+ {
+     register_keyhandler('m', pagealloc_info, "memory info", 1);
+     return 0;
+ }
+ __initcall(pagealloc_keyhandler_init);
+ 
+-
+-void scrub_one_page(struct page_info *pg)
+-{
+-    if ( unlikely(pg->count_info & PGC_broken) )
+-        return;
+-
+-#ifndef NDEBUG
+-    /* Avoid callers relying on allocations returning zeroed pages. */
+-    unmap_domain_page(memset(__map_domain_page(pg),
+-                             SCRUB_BYTE_PATTERN, PAGE_SIZE));
+-#else
+-    /* For a production build, clear_page() is the fastest way to scrub. */
+-    clear_domain_page(_mfn(page_to_mfn(pg)));
+-#endif
+-}
+-
+ static void cf_check dump_heap(unsigned char key)
+ {
+     s_time_t      now = NOW();
+     int           i, j;
+ 
+     printk("'%c' pressed -> dumping heap info (now = %"PRI_stime")\n", key,
+@@ -2670,12 +2898,15 @@ static void cf_check dump_heap(unsigned char key)
+     for ( i = 0; i < MAX_NUMNODES; i++ )
+     {
+         if ( !node_need_scrub[i] )
+             continue;
+         printk("Node %d has %lu unscrubbed pages\n", i, node_need_scrub[i]);
+     }
++
++    if ( llc_coloring_enabled )
++        dump_color_heap();
+ }
+ 
+ static __init int cf_check register_heap_trigger(void)
+ {
+     register_keyhandler('H', dump_heap, "dump heap info", 1);
+     return 0;
+@@ -2729,13 +2960,13 @@ void unprepare_staticmem_pages(struct page_info *pg, unsigned long nr_mfns,
+     {
+         mark_page_free(&pg[i], mfn_add(mfn, i));
+ 
+         if ( need_scrub )
+         {
+             /* TODO: asynchronous scrubbing for pages of static memory. */
+-            scrub_one_page(pg);
++            scrub_one_page(pg, true);
+         }
+ 
+         pg[i].count_info |= PGC_static;
+     }
+ 
+     spin_unlock(&heap_lock);
+diff --git a/xen/common/rangeset.c b/xen/common/rangeset.c
+index e758710390..0e3b9acd35 100644
+--- a/xen/common/rangeset.c
++++ b/xen/common/rangeset.c
+@@ -35,13 +35,13 @@ struct rangeset {
+ 
+     /* RANGESETF flags. */
+     unsigned int     flags;
+ };
+ 
+ /*****************************
+- * Private range functions hide the underlying linked-list implemnetation.
++ * Private range functions hide the underlying linked-list implementation.
+  */
+ 
+ /* Find highest range lower than or containing s. NULL if no such range. */
+ static struct range *find_range(
+     struct rangeset *r, unsigned long s)
+ {
+@@ -394,12 +394,24 @@ static int cf_check merge(unsigned long s, unsigned long e, void *data)
+ 
+ int rangeset_merge(struct rangeset *r1, struct rangeset *r2)
+ {
+     return rangeset_report_ranges(r2, 0, ~0UL, merge, r1);
+ }
+ 
++static int cf_check subtract(unsigned long s, unsigned long e, void *data)
++{
++    struct rangeset *r = data;
++
++    return rangeset_remove_range(r, s, e);
++}
++
++int rangeset_subtract(struct rangeset *r1, struct rangeset *r2)
++{
++    return rangeset_report_ranges(r2, 0, ~0UL, subtract, r1);
++}
++
+ int rangeset_add_singleton(
+     struct rangeset *r, unsigned long s)
+ {
+     return rangeset_add_range(r, s, s);
+ }
+ 
+diff --git a/xen/common/sched/Kconfig b/xen/common/sched/Kconfig
+index 18ca1ce7ab..1fb622e6cf 100644
+--- a/xen/common/sched/Kconfig
++++ b/xen/common/sched/Kconfig
+@@ -64,10 +64,10 @@ config SCHED_DEFAULT
+ 	default "credit2"
+ 
+ endmenu
+ 
+ config BOOT_TIME_CPUPOOLS
+ 	bool "Create cpupools at boot time"
+-	depends on HAS_DEVICE_TREE
++	depends on HAS_DEVICE_TREE_DISCOVERY
+ 	help
+ 	  Creates cpupools during boot time and assigns cpus to them. Cpupools
+ 	  options can be specified in the device tree.
+diff --git a/xen/common/sched/arinc653.c b/xen/common/sched/arinc653.c
+index 246ca9b742..32c596a23c 100644
+--- a/xen/common/sched/arinc653.c
++++ b/xen/common/sched/arinc653.c
+@@ -1,8 +1,7 @@
+ /******************************************************************************
+- * sched_arinc653.c
+  *
+  * An ARINC653-compatible scheduling algorithm for use in Xen.
+  *
+  * Permission is hereby granted, free of charge, to any person obtaining a copy
+  * of this software and associated documentation files (the "Software"), to
+  * deal in the Software without restriction, including without limitation the
+@@ -217,12 +216,13 @@ static void update_schedule_units(const struct scheduler *ops)
+         SCHED_PRIV(ops)->schedule[i].unit =
+             find_unit(ops,
+                       SCHED_PRIV(ops)->schedule[i].dom_handle,
+                       SCHED_PRIV(ops)->schedule[i].unit_id);
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ /**
+  * This function is called by the adjust_global scheduler hook to put
+  * in place a new ARINC653 schedule.
+  *
+  * @param ops       Pointer to this instance of the scheduler structure
+  *
+@@ -331,12 +331,13 @@ arinc653_sched_get(
+     }
+ 
+     spin_unlock_irqrestore(&sched_priv->lock, flags);
+ 
+     return 0;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ /**************************************************************************
+  * Scheduler callback functions                                           *
+  **************************************************************************/
+ 
+ /**
+@@ -406,27 +407,30 @@ a653sched_alloc_udata(const struct scheduler *ops, struct sched_unit *unit,
+     if ( svc == NULL )
+         return NULL;
+ 
+     spin_lock_irqsave(&sched_priv->lock, flags);
+ 
+     /*
+-     * Add every one of dom0's units to the schedule, as long as there are
+-     * slots available.
++     * Add every one of the control domain's units to the schedule, as long as
++     * there are slots available.
+      */
+-    if ( unit->domain->domain_id == 0 )
++    if ( is_control_domain(unit->domain) && !is_idle_domain(unit->domain) )
+     {
+         entry = sched_priv->num_schedule_entries;
+ 
+         if ( entry < ARINC653_MAX_DOMAINS_PER_SCHEDULE )
+         {
+-            sched_priv->schedule[entry].dom_handle[0] = '\0';
++            memcpy(sched_priv->schedule[entry].dom_handle,
++                   unit->domain->handle,
++                   sizeof(sched_priv->schedule->dom_handle));
+             sched_priv->schedule[entry].unit_id = unit->unit_id;
+             sched_priv->schedule[entry].runtime = DEFAULT_TIMESLICE;
+             sched_priv->schedule[entry].unit = unit;
+ 
+-            sched_priv->major_frame += DEFAULT_TIMESLICE;
++            if ( entry )
++                sched_priv->major_frame += DEFAULT_TIMESLICE;
+             ++sched_priv->num_schedule_entries;
+         }
+     }
+ 
+     /*
+      * Initialize our ARINC 653 scheduler-specific information for the UNIT.
+@@ -545,18 +549,15 @@ a653sched_do_schedule(
+         sched_priv->next_switch_time = now - remainder +
+             sched_priv->schedule[0].runtime;
+     }
+ 
+     /* Switch minor frame or find correct minor frame after a miss */
+     while ( (now >= sched_priv->next_switch_time) &&
+-        (sched_priv->sched_index < sched_priv->num_schedule_entries) )
+-    {
+-        sched_priv->sched_index++;
++            (++sched_priv->sched_index < sched_priv->num_schedule_entries) )
+         sched_priv->next_switch_time +=
+             sched_priv->schedule[sched_priv->sched_index].runtime;
+-    }
+ 
+     /*
+      * If we exhausted the domains in the schedule and still have time left
+      * in the major frame then switch next at the next major frame.
+      */
+     if ( sched_priv->sched_index >= sched_priv->num_schedule_entries )
+@@ -583,28 +584,27 @@ a653sched_do_schedule(
+     /*
+      * Check to make sure we did not miss a major frame.
+      * This is a good test for robust partitioning.
+      */
+     BUG_ON(now >= sched_priv->next_major_frame);
+ 
++    /* Return the amount of time the next domain has to run. */
++    prev->next_time = sched_priv->next_switch_time - now;
++
+     spin_unlock_irqrestore(&sched_priv->lock, flags);
+ 
+     /* Tasklet work (which runs in idle UNIT context) overrides all else. */
+     if ( tasklet_work_scheduled )
+         new_task = IDLETASK(cpu);
+ 
+     /* Running this task would result in a migration */
+     if ( !is_idle_unit(new_task)
+          && (sched_unit_master(new_task) != cpu) )
+         new_task = IDLETASK(cpu);
+ 
+-    /*
+-     * Return the amount of time the next domain has to run and the address
+-     * of the selected task's UNIT structure.
+-     */
+-    prev->next_time = sched_priv->next_switch_time - now;
++    /* Also return the address of the selected task's UNIT structure. */
+     prev->next_task = new_task;
+     new_task->migrated = false;
+ 
+     BUG_ON(prev->next_time <= 0);
+ }
+ 
+@@ -657,12 +657,13 @@ a653_switch_sched(struct scheduler *new_ops, unsigned int cpu,
+ 
+     sched_idle_unit(cpu)->priv = vdata;
+ 
+     return &sr->_lock;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ /**
+  * Xen scheduler callback function to perform a global (not domain-specific)
+  * adjustment. It is used by the ARINC 653 scheduler to put in place a new
+  * ARINC 653 schedule or to retrieve the schedule currently in place.
+  *
+  * @param ops       Pointer to this instance of the scheduler structure
+@@ -696,12 +697,13 @@ a653sched_adjust_global(const struct scheduler *ops,
+             rc = -EFAULT;
+         break;
+     }
+ 
+     return rc;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ /**
+  * This structure defines our scheduler for Xen.
+  * The entries tell Xen where to find our scheduler-specific
+  * callback functions.
+  * The symbol must be visible to the rest of Xen at link time.
+@@ -730,13 +732,15 @@ static const struct scheduler sched_arinc653_def = {
+ 
+     .pick_resource  = a653sched_pick_resource,
+ 
+     .switch_sched   = a653_switch_sched,
+ 
+     .adjust         = NULL,
++#ifdef CONFIG_SYSCTL
+     .adjust_global  = a653sched_adjust_global,
++#endif
+ 
+     .dump_settings  = NULL,
+     .dump_cpu_state = NULL,
+ };
+ 
+ REGISTER_SCHEDULER(sched_arinc653_def);
+diff --git a/xen/common/sched/boot-cpupool.c b/xen/common/sched/boot-cpupool.c
+index feeac3b704..3ffe1f26bd 100644
+--- a/xen/common/sched/boot-cpupool.c
++++ b/xen/common/sched/boot-cpupool.c
+@@ -1,15 +1,14 @@
+-/* SPDX-License-Identifier: GPL-2.0 */
++/* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+- * xen/common/boot_cpupools.c
+- *
+  * Code to create cpupools at boot time.
+  *
+  * Copyright (C) 2022 Arm Ltd.
+  */
+ 
++#include <xen/bootfdt.h>
+ #include <xen/acpi.h>
+ #include <xen/sched.h>
+ 
+ /*
+  * pool_cpu_map:   Index is logical cpu number, content is cpupool id, (-1) for
+  *                 unassigned.
+diff --git a/xen/common/sched/compat.c b/xen/common/sched/compat.c
+index a02204ec9a..d598c858f0 100644
+--- a/xen/common/sched/compat.c
++++ b/xen/common/sched/compat.c
+@@ -1,11 +1,6 @@
+-/****************************************************************************
+- * schedule.c
+- *
+- */
+-
+ #ifndef __COMMON_SCHED_COMPAT_C__
+ #define __COMMON_SCHED_COMPAT_C__
+ 
+ 
+ #include <compat/sched.h>
+ 
+diff --git a/xen/common/sched/core.c b/xen/common/sched/core.c
+index 3a737d11ec..55b71301cf 100644
+--- a/xen/common/sched/core.c
++++ b/xen/common/sched/core.c
+@@ -1,13 +1,12 @@
+ /****************************************************************************
+  * (C) 2002-2003 - Rolf Neugebauer - Intel Research Cambridge
+  * (C) 2002-2003 University of Cambridge
+  * (C) 2004      - Mark Williamson - Intel Research Cambridge
+  ****************************************************************************
+  *
+- *        File: common/schedule.c
+  *      Author: Rolf Neugebauer & Keir Fraser
+  *              Updated for generic API by Mark Williamson
+  *
+  * Description: Generic CPU scheduling code
+  *              implements support functionality for the Xen scheduler API.
+  *
+@@ -15,12 +14,13 @@
+ 
+ #ifndef COMPAT
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/domain.h>
+ #include <xen/delay.h>
+ #include <xen/event.h>
+ #include <xen/time.h>
+ #include <xen/timer.h>
+ #include <xen/perfc.h>
+@@ -322,21 +322,41 @@ void vcpu_runstate_get(const struct vcpu *v,
+         delta = NOW() - runstate->state_entry_time;
+         if ( delta > 0 )
+             runstate->time[runstate->state] += delta;
+     }
+ }
+ 
+-uint64_t get_cpu_idle_time(unsigned int cpu)
++uint64_t vcpu_runstate_get_running(const struct vcpu *v)
+ {
+-    struct vcpu_runstate_info state = { 0 };
+-    const struct vcpu *v = idle_vcpu[cpu];
++    struct seqcount seq = SEQCNT_ZERO();
++    const struct seqcount *s = v == current ? &seq : &v->runstate_seq;
++    unsigned int count;
++    uint64_t running;
++    s_time_t delta;
++
++    do {
++        count = read_seqcount_begin(s);
++
++        running = v->runstate.time[RUNSTATE_running];
++        delta = v->runstate.state == RUNSTATE_running
++                ? NOW() - v->runstate.state_entry_time
++                : 0;
++    } while ( read_seqcount_retry(s, count) );
+ 
++    if ( delta > 0 )
++        running += delta;
++
++    return running;
++}
++
++uint64_t get_cpu_idle_time(unsigned int cpu)
++{
+     if ( cpu_online(cpu) && get_sched_res(cpu) )
+-        vcpu_runstate_get(v, &state);
++        return vcpu_runstate_get_running(idle_vcpu[cpu]);
+ 
+-    return state.time[RUNSTATE_running];
++    return 0;
+ }
+ 
+ /*
+  * If locks are different, take the one with the lower address first.
+  * This avoids dead- or live-locks when this code is running on both
+  * cpus at the same time.
+@@ -631,13 +651,12 @@ int sched_init_vcpu(struct vcpu *v)
+     return 0;
+ }
+ 
+ static void vcpu_move_irqs(struct vcpu *v)
+ {
+     arch_move_irqs(v);
+-    evtchn_move_pirqs(v);
+ }
+ 
+ static void sched_move_irqs(const struct sched_unit *unit)
+ {
+     struct vcpu *v;
+ 
+@@ -946,12 +965,15 @@ void vcpu_sleep_sync(struct vcpu *v)
+ {
+     vcpu_sleep_nosync(v);
+ 
+     while ( !vcpu_runnable(v) && v->is_running )
+         cpu_relax();
+ 
++    /* Sync state /after/ observing the running flag clear. */
++    smp_rmb();
++
+     sync_vcpu_execstate(v);
+ }
+ 
+ void vcpu_wake(struct vcpu *v)
+ {
+     unsigned long flags;
+@@ -1392,17 +1414,12 @@ int vcpu_set_hard_affinity(struct vcpu *v, const cpumask_t *affinity)
+     if ( !cpumask_intersects(online, affinity) )
+         return -EINVAL;
+ 
+     return vcpu_set_affinity(v, affinity, v->sched_unit->cpu_hard_affinity);
+ }
+ 
+-static int vcpu_set_soft_affinity(struct vcpu *v, const cpumask_t *affinity)
+-{
+-    return vcpu_set_affinity(v, affinity, v->sched_unit->cpu_soft_affinity);
+-}
+-
+ /* Block the currently-executing domain until a pertinent event occurs. */
+ void vcpu_block(void)
+ {
+     struct vcpu *v = current;
+ 
+     set_bit(_VPF_blocked, &v->pause_flags);
+@@ -1420,13 +1437,13 @@ void vcpu_block(void)
+     {
+         TRACE_TIME(TRC_SCHED_BLOCK, v->domain->domain_id, v->vcpu_id);
+         raise_softirq(SCHEDULE_SOFTIRQ);
+     }
+ }
+ 
+-static void vcpu_block_enable_events(void)
++void vcpu_block_enable_events(void)
+ {
+     local_event_delivery_enable();
+     vcpu_block();
+ }
+ 
+ static long do_poll(const struct sched_poll *sched_poll)
+@@ -1523,18 +1540,25 @@ long vcpu_yield(void)
+     raise_softirq(SCHEDULE_SOFTIRQ);
+     return 0;
+ }
+ 
+ static void cf_check domain_watchdog_timeout(void *data)
+ {
+-    struct domain *d = data;
++    /*
++     * The data parameter encodes the watchdog id in the low bits of
++     * the domain pointer.
++     */
++    struct domain *d = _p((unsigned long)data & PAGE_MASK);
++    unsigned int id = (unsigned long)data & ~PAGE_MASK;
++
++    BUILD_BUG_ON(alignof(*d) < PAGE_SIZE);
+ 
+     if ( d->is_shutting_down || d->is_dying )
+         return;
+ 
+-    printk("Watchdog timer fired for domain %u\n", d->domain_id);
++    printk("Watchdog timer %u fired for %pd\n", id, d);
+     domain_shutdown(d, SHUTDOWN_watchdog);
+ }
+ 
+ static long domain_watchdog(struct domain *d, uint32_t id, uint32_t timeout)
+ {
+     if ( id > NR_DOMAIN_WATCHDOG_TIMERS )
+@@ -1582,13 +1606,23 @@ void watchdog_domain_init(struct domain *d)
+ 
+     spin_lock_init(&d->watchdog_lock);
+ 
+     d->watchdog_inuse_map = 0;
+ 
+     for ( i = 0; i < NR_DOMAIN_WATCHDOG_TIMERS; i++ )
+-        init_timer(&d->watchdog_timer[i], domain_watchdog_timeout, d, 0);
++    {
++        void *data = d;
++
++        BUILD_BUG_ON(NR_DOMAIN_WATCHDOG_TIMERS > alignof(*d));
++
++        /*
++         * For the timer callback parameter, encode the watchdog id in
++         * the low bits of the domain pointer.
++         */
++        init_timer(&d->watchdog_timer[i], domain_watchdog_timeout, data + i, 0);
++    }
+ }
+ 
+ void watchdog_domain_destroy(struct domain *d)
+ {
+     unsigned int i;
+ 
+@@ -1671,13 +1705,13 @@ int vcpuaffinity_params_invalid(const struct xen_domctl_vcpuaffinity *vcpuaff)
+ 
+ int vcpu_affinity_domctl(struct domain *d, uint32_t cmd,
+                          struct xen_domctl_vcpuaffinity *vcpuaff)
+ {
+     struct vcpu *v;
+     const struct sched_unit *unit;
+-    int ret = 0;
++    int ret = 0, hret = 0;
+ 
+     if ( vcpuaff->vcpu >= d->max_vcpus )
+         return -EINVAL;
+ 
+     if ( (v = d->vcpu[vcpuaff->vcpu]) == NULL )
+         return -ESRCH;
+@@ -1709,40 +1743,39 @@ int vcpu_affinity_domctl(struct domain *d, uint32_t cmd,
+         }
+ 
+         /* Undo a stuck SCHED_pin_override? */
+         if ( vcpuaff->flags & XEN_VCPUAFFINITY_FORCE )
+             vcpu_temporary_affinity(v, NR_CPUS, VCPU_AFFINITY_OVERRIDE);
+ 
+-        ret = 0;
+-
+         /*
+          * We both set a new affinity and report back to the caller what
+          * the scheduler will be effectively using.
+          */
+         if ( vcpuaff->flags & XEN_VCPUAFFINITY_HARD )
+         {
+-            ret = xenctl_bitmap_to_bitmap(cpumask_bits(new_affinity),
+-                                          &vcpuaff->cpumap_hard, nr_cpu_ids);
+-            if ( !ret )
+-                ret = vcpu_set_hard_affinity(v, new_affinity);
+-            if ( ret )
++            hret = xenctl_bitmap_to_bitmap(cpumask_bits(new_affinity),
++                                           &vcpuaff->cpumap_hard, nr_cpu_ids);
++            if ( !hret )
++                hret = vcpu_set_hard_affinity(v, new_affinity);
++            if ( hret )
+                 goto setvcpuaffinity_out;
+ 
+             /*
+              * For hard affinity, what we return is the intersection of
+              * cpupool's online mask and the new hard affinity.
+              */
+             cpumask_and(new_affinity, online, unit->cpu_hard_affinity);
+-            ret = cpumask_to_xenctl_bitmap(&vcpuaff->cpumap_hard, new_affinity);
++            hret = cpumask_to_xenctl_bitmap(&vcpuaff->cpumap_hard, new_affinity);
+         }
+         if ( vcpuaff->flags & XEN_VCPUAFFINITY_SOFT )
+         {
+             ret = xenctl_bitmap_to_bitmap(cpumask_bits(new_affinity),
+                                           &vcpuaff->cpumap_soft, nr_cpu_ids);
+-            if ( !ret)
+-                ret = vcpu_set_soft_affinity(v, new_affinity);
++            if ( !ret )
++                ret = vcpu_set_affinity(v, new_affinity,
++                                        v->sched_unit->cpu_soft_affinity);
+             if ( ret )
+             {
+                 /*
+                  * Since we're returning error, the caller expects nothing
+                  * happened, so we rollback the changes to hard affinity
+                  * (if any).
+@@ -1766,20 +1799,20 @@ int vcpu_affinity_domctl(struct domain *d, uint32_t cmd,
+         free_cpumask_var(new_affinity);
+         free_cpumask_var(old_affinity);
+     }
+     else
+     {
+         if ( vcpuaff->flags & XEN_VCPUAFFINITY_HARD )
+-            ret = cpumask_to_xenctl_bitmap(&vcpuaff->cpumap_hard,
+-                                           unit->cpu_hard_affinity);
++            hret = cpumask_to_xenctl_bitmap(&vcpuaff->cpumap_hard,
++                                            unit->cpu_hard_affinity);
+         if ( vcpuaff->flags & XEN_VCPUAFFINITY_SOFT )
+             ret = cpumask_to_xenctl_bitmap(&vcpuaff->cpumap_soft,
+                                            unit->cpu_soft_affinity);
+     }
+ 
+-    return ret;
++    return hret ?: ret;
+ }
+ 
+ bool alloc_affinity_masks(struct affinity_masks *affinity)
+ {
+     if ( !alloc_cpumask_var(&affinity->hard) )
+         return false;
+@@ -2041,17 +2074,19 @@ long do_set_timer_op(s_time_t timeout)
+         set_timer(&v->singleshot_timer, timeout);
+     }
+ 
+     return 0;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ /* scheduler_id - fetch ID of current scheduler */
+ int scheduler_id(void)
+ {
+     return operations.sched_id;
+ }
++#endif
+ 
+ /* Adjust scheduling parameter for a given domain. */
+ long sched_adjust(struct domain *d, struct xen_domctl_scheduler_op *op)
+ {
+     long ret;
+ 
+@@ -2078,12 +2113,13 @@ long sched_adjust(struct domain *d, struct xen_domctl_scheduler_op *op)
+ 
+     rcu_read_unlock(&sched_res_rculock);
+ 
+     return ret;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ long sched_adjust_global(struct xen_sysctl_scheduler_op *op)
+ {
+     struct cpupool *pool;
+     int rc;
+ 
+     if ( (op->cmd != XEN_SYSCTL_SCHEDOP_putinfo) &&
+@@ -2102,12 +2138,13 @@ long sched_adjust_global(struct xen_sysctl_scheduler_op *op)
+     rcu_read_unlock(&sched_res_rculock);
+ 
+     cpupool_put(pool);
+ 
+     return rc;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static void vcpu_periodic_timer_work_locked(struct vcpu *v)
+ {
+     s_time_t now;
+     s_time_t periodic_next_event;
+ 
+@@ -2273,17 +2310,19 @@ static struct sched_unit *do_schedule(struct sched_unit *prev, s_time_t now,
+ 
+     return next;
+ }
+ 
+ static void vcpu_context_saved(struct vcpu *vprev, struct vcpu *vnext)
+ {
+-    /* Clear running flag /after/ writing context to memory. */
+-    smp_wmb();
+-
+     if ( vprev != vnext )
++    {
++        /* Clear running flag /after/ writing context to memory. */
++        smp_wmb();
++
+         vprev->is_running = false;
++    }
+ }
+ 
+ static void unit_context_saved(struct sched_resource *sr)
+ {
+     struct sched_unit *unit = sr->prev;
+ 
+diff --git a/xen/common/sched/cpupool.c b/xen/common/sched/cpupool.c
+index ad8f608462..081e1053eb 100644
+--- a/xen/common/sched/cpupool.c
++++ b/xen/common/sched/cpupool.c
+@@ -1,8 +1,7 @@
+ /******************************************************************************
+- * cpupool.c
+  * 
+  * Generic cpupool-handling functions.
+  *
+  * Cpupools are a feature to have configurable scheduling domains. Each
+  * cpupool runs an own scheduler on a dedicated set of physical cpus.
+  * A domain is bound to one cpupool at any time, but it can be moved to
+@@ -19,12 +18,13 @@
+ #include <xen/keyhandler.h>
+ #include <xen/lib.h>
+ #include <xen/list.h>
+ #include <xen/param.h>
+ #include <xen/percpu.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/warning.h>
+ 
+ #include "private.h"
+ 
+ struct cpupool *cpupool0;                /* Initial cpupool with Dom0 */
+ cpumask_t cpupool_free_cpus;             /* cpus not in any cpupool */
+@@ -99,12 +99,13 @@ static int __init cf_check sched_select_granularity(const char *str)
+     return sched_gran_get(str, &opt_sched_granularity);
+ }
+ custom_param("sched-gran", sched_select_granularity);
+ #elif defined(CONFIG_HYPFS)
+ static int sched_gran_get(const char *str, enum sched_gran *mode)
+ {
++    *mode = SCHED_GRAN_cpu;
+     return -EINVAL;
+ }
+ #endif
+ 
+ static unsigned int cpupool_check_granularity(enum sched_gran mode)
+ {
+@@ -236,16 +237,18 @@ static struct cpupool *__cpupool_get_by_id(unsigned int poolid, bool exact)
+ 
+ struct cpupool *cpupool_get_by_id(unsigned int poolid)
+ {
+     return __cpupool_get_by_id(poolid, true);
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static struct cpupool *cpupool_get_next_by_id(unsigned int poolid)
+ {
+     return __cpupool_get_by_id(poolid, false);
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ void cpupool_put(struct cpupool *pool)
+ {
+     if ( !atomic_dec_and_test(&pool->refcnt) )
+         return;
+     scheduler_free(pool->sched);
+@@ -347,12 +350,13 @@ static struct cpupool *cpupool_create(unsigned int poolid,
+     spin_unlock(&cpupool_lock);
+ 
+     free_cpupool_struct(c);
+ 
+     return ERR_PTR(ret);
+ }
++#ifdef CONFIG_SYSCTL
+ /*
+  * destroys the given cpupool
+  * returns 0 on success, 1 else
+  * possible failures:
+  * - pool still in use
+  * - cpus still assigned to pool
+@@ -374,12 +378,13 @@ static int cpupool_destroy(struct cpupool *c)
+ 
+     cpupool_put(c);
+ 
+     debugtrace_printk("cpupool_destroy(pool=%u)\n", c->cpupool_id);
+     return 0;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ /*
+  * Move domain to another cpupool
+  */
+ static int cpupool_move_domain_locked(struct domain *d, struct cpupool *c)
+ {
+@@ -563,12 +568,13 @@ static int cpupool_unassign_cpu_start(struct cpupool *c, unsigned int cpu)
+  out:
+     spin_unlock(&cpupool_lock);
+ 
+     return ret;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static long cf_check cpupool_unassign_cpu_helper(void *info)
+ {
+     struct cpupool *c = info;
+     long ret;
+ 
+     debugtrace_printk("cpupool_unassign_cpu(pool=%u,cpu=%d)\n",
+@@ -628,12 +634,13 @@ static int cpupool_unassign_cpu(struct cpupool *c, unsigned int cpu)
+         work_cpu = cpumask_first(cpupool0->cpu_valid);
+         if ( work_cpu == master_cpu )
+             work_cpu = cpumask_last(cpupool0->cpu_valid);
+     }
+     return continue_hypercall_on_cpu(work_cpu, cpupool_unassign_cpu_helper, c);
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ /*
+  * add a new domain to a cpupool
+  * possible failures:
+  * - pool does not exist
+  * - no cpu assigned to pool
+@@ -805,12 +812,13 @@ static void cpupool_cpu_remove_forced(unsigned int cpu)
+ 
+     rcu_read_lock(&sched_res_rculock);
+     sched_rm_cpu(cpu);
+     rcu_read_unlock(&sched_res_rculock);
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ /*
+  * do cpupool related sysctl operations
+  */
+ int cpupool_do_sysctl(struct xen_sysctl_cpupool_op *op)
+ {
+     int ret = 0;
+@@ -970,12 +978,13 @@ int cpupool_do_sysctl(struct xen_sysctl_cpupool_op *op)
+         ret = -ENOSYS;
+         break;
+     }
+ 
+     return ret;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ unsigned int cpupool_get_id(const struct domain *d)
+ {
+     return d->cpupool ? d->cpupool->cpupool_id : CPUPOOLID_NONE;
+ }
+ 
+diff --git a/xen/common/sched/credit.c b/xen/common/sched/credit.c
+index 020f44595e..63ef0d1318 100644
+--- a/xen/common/sched/credit.c
++++ b/xen/common/sched/credit.c
+@@ -1,20 +1,20 @@
+ /****************************************************************************
+  * (C) 2005-2006 - Emmanuel Ackaouy - XenSource Inc.
+  ****************************************************************************
+  *
+- *        File: common/csched_credit.c
+  *      Author: Emmanuel Ackaouy
+  *
+  * Description: Credit-based SMP CPU scheduler
+  */
+ 
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/domain.h>
+ #include <xen/delay.h>
+ #include <xen/event.h>
+ #include <xen/time.h>
+ #include <xen/softirq.h>
+ #include <asm/atomic.h>
+@@ -1252,12 +1252,13 @@ __csched_set_tslice(struct csched_private *prv, unsigned int timeslice_ms)
+         prv->ticks_per_tslice = 1;
+     prv->tick_period_us = timeslice_ms * 1000 / prv->ticks_per_tslice;
+     prv->credits_per_tslice = CSCHED_CREDITS_PER_MSEC * timeslice_ms;
+     prv->credit = prv->credits_per_tslice * prv->ncpus;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static int cf_check
+ csched_sys_cntl(const struct scheduler *ops,
+                         struct xen_sysctl_scheduler_op *sc)
+ {
+     int rc = -EINVAL;
+     struct xen_sysctl_credit_schedule *params = &sc->u.sched_credit;
+@@ -1283,23 +1284,24 @@ csched_sys_cntl(const struct scheduler *ops,
+         else if ( prv->ratelimit && !params->ratelimit_us )
+             printk(XENLOG_INFO "Disabling context switch rate limiting\n");
+         prv->ratelimit = MICROSECS(params->ratelimit_us);
+         prv->unit_migr_delay = MICROSECS(params->vcpu_migr_delay_us);
+         spin_unlock_irqrestore(&prv->lock, flags);
+ 
+-        /* FALLTHRU */
++        fallthrough;
+     case XEN_SYSCTL_SCHEDOP_getinfo:
+         params->tslice_ms = prv->tslice / MILLISECS(1);
+         params->ratelimit_us = prv->ratelimit / MICROSECS(1);
+         params->vcpu_migr_delay_us = prv->unit_migr_delay / MICROSECS(1);
+         rc = 0;
+         break;
+     }
+     out:
+     return rc;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static void *cf_check
+ csched_alloc_domdata(const struct scheduler *ops, struct domain *dom)
+ {
+     struct csched_dom *sdom;
+ 
+@@ -1583,12 +1585,16 @@ static void cf_check csched_tick(void *_cpu)
+ {
+     unsigned int cpu = (unsigned long)_cpu;
+     const struct sched_resource *sr = get_sched_res(cpu);
+     struct csched_pcpu *spc = CSCHED_PCPU(cpu);
+     struct csched_private *prv = CSCHED_PRIV(sr->scheduler);
+ 
++    /* Handle race of timer disabling vs. firing when switching scheduler. */
++    if ( !spc )
++        return;
++
+     spc->tick++;
+ 
+     /*
+      * Accounting for running UNIT
+      */
+     if ( !is_idle_unit(current->sched_unit) )
+@@ -2284,13 +2290,15 @@ static const struct scheduler sched_credit_def = {
+     .sleep          = csched_unit_sleep,
+     .wake           = csched_unit_wake,
+     .yield          = csched_unit_yield,
+ 
+     .adjust         = csched_dom_cntl,
+     .adjust_affinity= csched_aff_cntl,
++#ifdef CONFIG_SYSCTL
+     .adjust_global  = csched_sys_cntl,
++#endif
+ 
+     .pick_resource  = csched_res_pick,
+     .do_schedule    = csched_schedule,
+ 
+     .dump_cpu_state = csched_dump_pcpu,
+     .dump_settings  = csched_dump,
+diff --git a/xen/common/sched/credit2.c b/xen/common/sched/credit2.c
+index de67ec046b..77475ee363 100644
+--- a/xen/common/sched/credit2.c
++++ b/xen/common/sched/credit2.c
+@@ -1,42 +1,49 @@
+ 
+ /****************************************************************************
+  * (C) 2009 - George Dunlap - Citrix Systems R&D UK, Ltd
+  ****************************************************************************
+  *
+- *        File: common/sched_credit2.c
+  *      Author: George Dunlap
+  *
+  * Description: Credit-based SMP CPU scheduler
+  * Based on an earlier verson by Emmanuel Ackaouy.
+  */
+ 
++#include <xen/errno.h>
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+-#include <xen/sched.h>
+-#include <xen/domain.h>
+-#include <xen/delay.h>
+-#include <xen/event.h>
+-#include <xen/time.h>
+ #include <xen/perfc.h>
++#include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/softirq.h>
+-#include <asm/div64.h>
+-#include <xen/errno.h>
++#include <xen/time.h>
+ #include <xen/trace.h>
+-#include <xen/cpu.h>
+-#include <xen/keyhandler.h>
+-#include <asm/cpufeature.h>
+-#include <asm/processor.h>
++
++#include <asm/div64.h>
+ 
+ #include "private.h"
+ 
+ /* Meant only for helping developers during debugging. */
+ /* #define d2printk printk */
+ #define d2printk(x...)
+ 
++/*
++ * TODO: Abstract this properly, and figure out what Credit2 wants to do with
++ *       the fact that x86_num_siblings doesn't even have the same meaning
++ *       between x86 vendors.
++ */
++static unsigned int cpu_nr_siblings(unsigned int cpu)
++{
++#ifdef CONFIG_X86
++    return cpu_data[cpu].x86_num_siblings;
++#else
++    return 1;
++#endif
++}
+ 
+ /*
+  * Credit2 tracing events ("only" 512 available!). Check
+  * include/public/trace.h for more details.
+  */
+ #define TRC_CSCHED2_TICK             TRC_SCHED_CLASS_EVT(CSCHED2, 1)
+@@ -1473,14 +1480,14 @@ static void runq_insert(struct csched2_unit *svc)
+ static inline void runq_remove(struct csched2_unit *svc)
+ {
+     ASSERT(unit_on_runq(svc));
+     list_del_init(&svc->runq_elem);
+ }
+ 
+-void burn_credits(struct csched2_runqueue_data *rqd, struct csched2_unit *svc,
+-                  s_time_t now);
++static void burn_credits(struct csched2_runqueue_data *rqd,
++                         struct csched2_unit *svc, s_time_t now);
+ 
+ static inline void
+ tickle_cpu(unsigned int cpu, struct csched2_runqueue_data *rqd)
+ {
+     __cpumask_set_cpu(cpu, &rqd->tickled);
+     smt_idle_mask_clear(cpu, &rqd->smt_idle);
+@@ -1852,14 +1859,14 @@ static void reset_credit(int cpu, s_time_t now, struct csched2_unit *snext)
+     ASSERT(snext->credit > 0);
+     SCHED_STAT_CRANK(credit_reset);
+ 
+     /* No need to resort runqueue, as everyone's order should be the same. */
+ }
+ 
+-void burn_credits(struct csched2_runqueue_data *rqd,
+-                  struct csched2_unit *svc, s_time_t now)
++static void burn_credits(struct csched2_runqueue_data *rqd,
++                         struct csched2_unit *svc, s_time_t now)
+ {
+     s_time_t delta;
+ 
+     ASSERT(svc == csched2_unit(curr_on_cpu(sched_unit_master(svc->unit))));
+ 
+     if ( unlikely(is_idle_unit(svc->unit)) )
+@@ -3120,12 +3127,13 @@ csched2_aff_cntl(const struct scheduler *ops, struct sched_unit *unit,
+     if ( cpumask_weight(hard) == 1 )
+         __set_bit(__CSFLAG_pinned, &svc->flags);
+     else
+         __clear_bit(__CSFLAG_pinned, &svc->flags);
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static int cf_check csched2_sys_cntl(
+     const struct scheduler *ops, struct xen_sysctl_scheduler_op *sc)
+ {
+     struct xen_sysctl_credit2_schedule *params = &sc->u.sched_credit2;
+     struct csched2_private *prv = csched2_priv(ops);
+     unsigned long flags;
+@@ -3151,12 +3159,13 @@ static int cf_check csched2_sys_cntl(
+         params->ratelimit_us = prv->ratelimit_us;
+         break;
+     }
+ 
+     return 0;
+ }
++#endif /* CONFIG_SYSCTL */
+ 
+ static void *cf_check
+ csched2_alloc_domdata(const struct scheduler *ops, struct domain *dom)
+ {
+     struct csched2_private *prv = csched2_priv(ops);
+     struct csched2_dom *sdom;
+@@ -4235,13 +4244,15 @@ static const struct scheduler sched_credit2_def = {
+     .sleep          = csched2_unit_sleep,
+     .wake           = csched2_unit_wake,
+     .yield          = csched2_unit_yield,
+ 
+     .adjust         = csched2_dom_cntl,
+     .adjust_affinity= csched2_aff_cntl,
++#ifdef CONFIG_SYSCTL
+     .adjust_global  = csched2_sys_cntl,
++#endif
+ 
+     .pick_resource  = csched2_res_pick,
+     .migrate        = csched2_unit_migrate,
+     .do_schedule    = csched2_schedule,
+     .context_saved  = csched2_context_saved,
+ 
+diff --git a/xen/common/sched/null.c b/xen/common/sched/null.c
+index c8e327e3cd..952bb47444 100644
+--- a/xen/common/sched/null.c
++++ b/xen/common/sched/null.c
+@@ -1,9 +1,7 @@
+ /*
+- * xen/common/sched_null.c
+- *
+  *  Copyright (c) 2017, Dario Faggioli, Citrix Ltd
+  *
+  * This program is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU General Public
+  * License v2 as published by the Free Software Foundation.
+  *
+diff --git a/xen/common/sched/private.h b/xen/common/sched/private.h
+index c0e7c96d24..d6884550cd 100644
+--- a/xen/common/sched/private.h
++++ b/xen/common/sched/private.h
+@@ -353,14 +353,16 @@ struct scheduler {
+                                     struct domain *d,
+                                     struct xen_domctl_scheduler_op *op);
+     void         (*adjust_affinity)(const struct scheduler *ops,
+                                     struct sched_unit *unit,
+                                     const struct cpumask *hard,
+                                     const struct cpumask *soft);
++#ifdef CONFIG_SYSCTL
+     int          (*adjust_global)  (const struct scheduler *ops,
+                                     struct xen_sysctl_scheduler_op *sc);
++#endif
+     void         (*dump_settings)  (const struct scheduler *ops);
+     void         (*dump_cpu_state) (const struct scheduler *ops, int cpu);
+     void         (*move_timers)    (const struct scheduler *ops,
+                                     struct sched_resource *sr);
+ };
+ 
+@@ -507,17 +509,19 @@ static inline void sched_adjust_affinity(const struct scheduler *s,
+ static inline int sched_adjust_dom(const struct scheduler *s, struct domain *d,
+                                    struct xen_domctl_scheduler_op *op)
+ {
+     return s->adjust ? s->adjust(s, d, op) : 0;
+ }
+ 
++#ifdef CONFIG_SYSCTL
+ static inline int sched_adjust_cpupool(const struct scheduler *s,
+                                        struct xen_sysctl_scheduler_op *op)
+ {
+     return s->adjust_global ? s->adjust_global(s, op) : 0;
+ }
++#endif
+ 
+ static inline void sched_move_timers(const struct scheduler *s,
+                                      struct sched_resource *sr)
+ {
+     if ( s->move_timers )
+         s->move_timers(s, sr);
+diff --git a/xen/common/sched/rt.c b/xen/common/sched/rt.c
+index f368e0fdd5..0fe045e591 100644
+--- a/xen/common/sched/rt.c
++++ b/xen/common/sched/rt.c
+@@ -23,13 +23,12 @@
+ #include <xen/softirq.h>
+ #include <asm/atomic.h>
+ #include <xen/errno.h>
+ #include <xen/trace.h>
+ #include <xen/cpu.h>
+ #include <xen/keyhandler.h>
+-#include <xen/trace.h>
+ #include <xen/err.h>
+ #include <xen/guest_access.h>
+ 
+ #include "private.h"
+ 
+ /*
+@@ -107,12 +106,18 @@
+  * Min budget: 10 us, considering the scheduling overhead (when budget is
+  * consumed too fast, scheduling is invoked too frequently, causing
+  * high overhead).
+  */
+ #define RTDS_MIN_BUDGET     (MICROSECS(10))
+ 
++/*
++ * Maximum extratime demotion level. Saturating at this value avoids
++ * unsigned wraparound back to 0 (highest scheduling priority).
++ */
++#define RTDS_MAX_PRIORITY_LEVEL (~0U)
++
+ /*
+  * UPDATE_LIMIT_SHIFT: a constant used in rt_update_deadline(). When finding
+  * the next deadline, performing addition could be faster if the difference
+  * between cur_deadline and now is small. If the difference is bigger than
+  * 1024 * period, use multiplication.
+  */
+@@ -497,13 +502,13 @@ deadline_queue_remove(struct list_head *queue, struct list_head *elem)
+ 
+     list_del_init(elem);
+     return !first;
+ }
+ 
+ static inline bool
+-deadline_queue_insert(struct rt_unit * (*qelem)(struct list_head *),
++deadline_queue_insert(struct rt_unit * (*qelem)(struct list_head *elem),
+                       struct rt_unit *svc, struct list_head *elem,
+                       struct list_head *queue)
+ {
+     struct list_head *iter;
+     bool first = true;
+ 
+@@ -740,12 +745,20 @@ rt_switch_sched(struct scheduler *new_ops, unsigned int cpu,
+      */
+     if ( prv->repl_timer.status == TIMER_STATUS_invalid ||
+          prv->repl_timer.status == TIMER_STATUS_killed )
+     {
+         init_timer(&prv->repl_timer, repl_timer_handler, (void *)new_ops, cpu);
+         dprintk(XENLOG_DEBUG, "RTDS: timer initialized on cpu %u\n", cpu);
++
++        /*
++         * cpupool_unassign_cpu_start() refuses to remove the last pCPU from
++         * a populated cpupool, so by the time this path runs (timer was
++         * killed because all RTDS pCPUs were removed) the pool must have
++         * been empty of domains, which implies replq is empty too.
++         */
++        ASSERT(list_empty(rt_replq(new_ops)));
+     }
+ 
+     sched_idle_unit(cpu)->priv = vdata;
+ 
+     return &prv->lock;
+ }
+@@ -973,13 +986,15 @@ burn_budget(const struct scheduler *ops, struct rt_unit *svc, s_time_t now)
+     svc->last_start = now;
+ 
+     if ( svc->cur_budget <= 0 )
+     {
+         if ( has_extratime(svc) )
+         {
+-            svc->priority_level++;
++            if ( svc->priority_level < RTDS_MAX_PRIORITY_LEVEL )
++                svc->priority_level++;
++
+             svc->cur_budget = svc->budget;
+         }
+         else
+         {
+             svc->cur_budget = 0;
+             __set_bit(__RTDS_depleted, &svc->flags);
+@@ -1359,12 +1374,29 @@ rt_context_saved(const struct scheduler *ops, struct sched_unit *unit)
+         replq_remove(ops, svc);
+ 
+ out:
+     unit_schedule_unlock_irq(lock, unit);
+ }
+ 
++static int
++rt_validate_params(const struct xen_domctl_sched_rtds *rtds,
++                   s_time_t *period, s_time_t *budget)
++{
++    s_time_t p = MICROSECS(rtds->period);
++    s_time_t b = MICROSECS(rtds->budget);
++
++    if ( p < RTDS_MIN_PERIOD || p > RTDS_MAX_PERIOD ||
++         b < RTDS_MIN_BUDGET || b > p )
++        return -EINVAL;
++
++    *period = p;
++    *budget = b;
++
++    return 0;
++}
++
+ /*
+  * set/get each unit info of each domain
+  */
+ static int cf_check
+ rt_dom_cntl(
+     const struct scheduler *ops,
+@@ -1385,23 +1417,22 @@ rt_dom_cntl(
+     case XEN_DOMCTL_SCHEDOP_getinfo:
+         /* Return the default parameters. */
+         op->u.rtds.period = RTDS_DEFAULT_PERIOD / MICROSECS(1);
+         op->u.rtds.budget = RTDS_DEFAULT_BUDGET / MICROSECS(1);
+         break;
+     case XEN_DOMCTL_SCHEDOP_putinfo:
+-        if ( op->u.rtds.period == 0 || op->u.rtds.budget == 0 )
+-        {
+-            rc = -EINVAL;
++        rc = rt_validate_params(&op->u.rtds, &period, &budget);
++        if ( rc )
+             break;
+-        }
++
+         spin_lock_irqsave(&prv->lock, flags);
+         for_each_sched_unit ( d, unit )
+         {
+             svc = rt_unit(unit);
+-            svc->period = MICROSECS(op->u.rtds.period); /* transfer to nanosec */
+-            svc->budget = MICROSECS(op->u.rtds.budget);
++            svc->period = period;
++            svc->budget = budget;
+         }
+         spin_unlock_irqrestore(&prv->lock, flags);
+         break;
+     case XEN_DOMCTL_SCHEDOP_getvcpuinfo:
+     case XEN_DOMCTL_SCHEDOP_putvcpuinfo:
+         while ( index < op->u.v.nr_vcpus )
+@@ -1437,27 +1468,56 @@ rt_dom_cntl(
+                     rc = -EFAULT;
+                     break;
+                 }
+             }
+             else
+             {
+-                period = MICROSECS(local_sched.u.rtds.period);
+-                budget = MICROSECS(local_sched.u.rtds.budget);
+-                if ( period > RTDS_MAX_PERIOD || budget < RTDS_MIN_BUDGET ||
+-                     budget > period || period < RTDS_MIN_PERIOD )
+-                {
+-                    rc = -EINVAL;
++                rc = rt_validate_params(&local_sched.u.rtds, &period, &budget);
++                if ( rc )
+                     break;
+-                }
+ 
+                 spin_lock_irqsave(&prv->lock, flags);
+                 svc = rt_unit(d->vcpu[local_sched.vcpuid]->sched_unit);
+                 svc->period = period;
+                 svc->budget = budget;
+                 if ( local_sched.u.rtds.flags & XEN_DOMCTL_SCHEDRT_extra )
++                {
++                    /*
++                     * Turning extratime on while the vCPU is depleted
++                     * (cur_budget <= 0) leaves cur_budget unchanged. The
++                     * next runq_insert() on this vCPU - from
++                     * rt_unit_wake() after a domain unpause,
++                     * rt_context_saved() following a delayed runq add, or
++                     * repl_timer_handler() - then places it on the run
++                     * queue because has_extratime() is now true, even
++                     * though cur_budget is 0. The very next rt_schedule()
++                     * iterates the run queue from runq_pick() and trips
++                     * the ASSERT(iter_svc->cur_budget > 0).
++                     *
++                     * Apply the same priority-demotion-and-refill that
++                     * burn_budget() would have performed if the flag had
++                     * been set when the budget ran out, clear the
++                     * depleted state, and - if the vCPU is currently on
++                     * the depleted queue - move it to the run queue so
++                     * the new extratime allocation is picked up
++                     * immediately instead of waiting for the next
++                     * replenishment.
++                     */
++                    if ( !has_extratime(svc) && svc->cur_budget <= 0 )
++                    {
++                        svc->priority_level++;
++                        svc->cur_budget = svc->budget;
++                        __clear_bit(__RTDS_depleted, &svc->flags);
++                        if ( unit_on_q(svc) )
++                        {
++                            q_remove(svc);
++                            runq_insert(ops, svc);
++                        }
++                    }
+                     __set_bit(__RTDS_extratime, &svc->flags);
++                }
+                 else
+                     __clear_bit(__RTDS_extratime, &svc->flags);
+                 spin_unlock_irqrestore(&prv->lock, flags);
+             }
+             /* Process a most 64 vCPUs without checking for preemptions. */
+             if ( (++index > 63) && hypercall_preempt_check() )
+diff --git a/xen/common/vmap.c b/xen/common/vmap.c
+index 966a7e763f..d6991421f3 100644
+--- a/xen/common/vmap.c
++++ b/xen/common/vmap.c
+@@ -1,15 +1,15 @@
+-#ifdef VMAP_VIRT_START
+ #include <xen/bitmap.h>
+-#include <xen/cache.h>
++#include <xen/sections.h>
+ #include <xen/init.h>
+ #include <xen/mm.h>
+ #include <xen/pfn.h>
+ #include <xen/spinlock.h>
+ #include <xen/types.h>
+ #include <xen/vmap.h>
++#include <xen/xvmalloc.h>
+ #include <asm/page.h>
+ 
+ static DEFINE_SPINLOCK(vm_lock);
+ static void *__read_mostly vm_base[VMAP_REGION_NR];
+ #define vm_bitmap(x) ((unsigned long *)vm_base[x])
+ /* highest allocated bit in the bitmap */
+@@ -219,13 +219,13 @@ static void vm_free(const void *va)
+         if ( ++bit == vm_top[type] )
+             break;
+     spin_unlock(&vm_lock);
+ }
+ 
+ void *__vmap(const mfn_t *mfn, unsigned int granularity,
+-             unsigned int nr, unsigned int align, unsigned int flags,
++             unsigned int nr, unsigned int align, pte_attr_t flags,
+              enum vmap_region type)
+ {
+     void *va = vm_alloc(nr * granularity, align, type);
+     unsigned long cur = (unsigned long)va;
+ 
+     for ( ; va && nr--; ++mfn, cur += PAGE_SIZE * granularity )
+@@ -332,31 +332,97 @@ void *vzalloc(size_t size)
+     for ( i = 0; i < size; i += PAGE_SIZE )
+         clear_page(p + i);
+ 
+     return p;
+ }
+ 
+-void vfree(void *va)
++static void _vfree(const void *va, unsigned int pages)
+ {
+-    unsigned int i, pages;
++    unsigned int i;
+     struct page_info *pg;
+     PAGE_LIST_HEAD(pg_list);
+ 
+-    if ( !va )
+-        return;
+-
+-    pages = vmap_size(va);
+     ASSERT(pages);
+ 
+     for ( i = 0; i < pages; i++ )
+     {
+-        struct page_info *page = vmap_to_page(va + i * PAGE_SIZE);
+-
+-        ASSERT(page);
+-        page_list_add(page, &pg_list);
++        pg = vmap_to_page(va + i * PAGE_SIZE);
++        ASSERT(pg);
++        page_list_add(pg, &pg_list);
+     }
+     vunmap(va);
+ 
+     while ( (pg = page_list_remove_head(&pg_list)) != NULL )
+         free_domheap_page(pg);
+ }
+-#endif
++
++void vfree(void *va)
++{
++    if ( !va )
++        return;
++
++    _vfree(va, vmap_size(va));
++}
++
++void xvfree(void *va)
++{
++    unsigned int pages = vm_size(va, VMAP_DEFAULT);
++
++    if ( pages )
++        _vfree(va, pages);
++    else
++        xfree(va);
++}
++
++void *_xvmalloc(size_t size, unsigned int align)
++{
++    ASSERT(align <= PAGE_SIZE);
++    return size <= PAGE_SIZE ? _xmalloc(size, align) : vmalloc(size);
++}
++
++void *_xvzalloc(size_t size, unsigned int align)
++{
++    ASSERT(align <= PAGE_SIZE);
++    return size <= PAGE_SIZE ? _xzalloc(size, align) : vzalloc(size);
++}
++
++void *_xvrealloc(void *va, size_t size, unsigned int align)
++{
++    size_t pages = vm_size(va, VMAP_DEFAULT);
++    void *ptr;
++
++    ASSERT(align <= PAGE_SIZE);
++
++    if ( !pages )
++    {
++        if ( size <= PAGE_SIZE )
++            return _xrealloc(va, size, align);
++
++        ptr = vmalloc(size);
++        if ( ptr && va && va != ZERO_BLOCK_PTR )
++        {
++            /*
++             * xmalloc-based allocations up to PAGE_SIZE don't cross page
++             * boundaries. Therefore, without needing to know the exact
++             * prior allocation size, simply copy the entire tail of the
++             * page containing the earlier allocation.
++             */
++            memcpy(ptr, va, PAGE_SIZE - PAGE_OFFSET(va));
++            xfree(va);
++        }
++    }
++    else if ( pages == PFN_UP(size) )
++        ptr = va;
++    else
++    {
++        ptr = _xvmalloc(size, align);
++        if ( ptr )
++        {
++            memcpy(ptr, va, min(size, pages << PAGE_SHIFT));
++            vfree(va);
++        }
++        else if ( pages > PFN_UP(size) )
++            ptr = va;
++    }
++
++    return ptr;
++}
+diff --git a/xen/common/wait.c b/xen/common/wait.c
+index cb6f5ff3c2..2a12055f78 100644
+--- a/xen/common/wait.c
++++ b/xen/common/wait.c
+@@ -84,13 +84,13 @@ void init_waitqueue_head(struct waitqueue_head *wq)
+     spin_lock_init(&wq->lock);
+     INIT_LIST_HEAD(&wq->list);
+ }
+ 
+ void destroy_waitqueue_head(struct waitqueue_head *wq)
+ {
+-    wake_up_all(wq);
++    wake_up_nr(wq, UINT_MAX);
+ }
+ 
+ void wake_up_nr(struct waitqueue_head *wq, unsigned int nr)
+ {
+     struct waitqueue_vcpu *wqv;
+ 
+@@ -104,29 +104,24 @@ void wake_up_nr(struct waitqueue_head *wq, unsigned int nr)
+         put_domain(wqv->vcpu->domain);
+     }
+ 
+     spin_unlock(&wq->lock);
+ }
+ 
+-void wake_up_one(struct waitqueue_head *wq)
+-{
+-    wake_up_nr(wq, 1);
+-}
+-
+-void wake_up_all(struct waitqueue_head *wq)
+-{
+-    wake_up_nr(wq, UINT_MAX);
+-}
+-
+ #ifdef CONFIG_X86
+ 
+ static void __prepare_to_wait(struct waitqueue_vcpu *wqv)
+ {
+     struct cpu_info *cpu_info = get_cpu_info();
+     struct vcpu *curr = current;
+     unsigned long dummy;
++    /*
++     * Latch esp to a local variable to prevent clang from duplicating the
++     * inline assembly block when UBSAN is enabled.
++     */
++    void *esp = NULL;
+ 
+     ASSERT(wqv->esp == NULL);
+ 
+     /* Save current VCPU affinity; force wakeup on *this* CPU only. */
+     if ( vcpu_temporary_affinity(curr, smp_processor_id(), VCPU_AFFINITY_WAIT) )
+     {
+@@ -163,25 +158,26 @@ static void __prepare_to_wait(struct waitqueue_vcpu *wqv)
+         ".L_wq_resume: rep movsb;"
+         "mov %%rsp,%%rsi;"
+ 
+         ".L_skip:"
+         "pop %%r15; pop %%r14; pop %%r13;"
+         "pop %%r12; pop %%rbp; pop %%rbx"
+-        : "=&S" (wqv->esp), "=&c" (dummy), "=&D" (dummy)
++        : "=&S" (esp), "=&c" (dummy), "=&D" (dummy)
+         : "0" (0), "1" (cpu_info), "2" (wqv->stack),
+           [sz] "i" (PAGE_SIZE)
+         : "memory", "rax", "rdx", "r8", "r9", "r10", "r11" );
+ 
+-    if ( unlikely(wqv->esp == NULL) )
++    if ( unlikely(esp == NULL) )
+     {
+         gdprintk(XENLOG_ERR, "Stack too large in %s\n", __func__);
+         domain_crash(curr->domain);
+ 
+         for ( ; ; )
+             do_softirq();
+     }
++    wqv->esp = esp;
+ }
+ 
+ static void __finish_wait(struct waitqueue_vcpu *wqv)
+ {
+     wqv->esp = NULL;
+     vcpu_temporary_affinity(current, NR_CPUS, VCPU_AFFINITY_WAIT);

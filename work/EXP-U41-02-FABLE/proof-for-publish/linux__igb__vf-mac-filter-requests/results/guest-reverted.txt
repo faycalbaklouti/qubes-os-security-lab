@@ -1,0 +1,103 @@
+# arm=reverted kernel_sha256=21ea5c9dc5d8affd QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+# host machine: q35, KVM, 2 vCPUs, 6 GiB, emulated VT-d; -device igb (emulated 82576) with 2 VFs; peer: virtio-net on the same wire; the guests run under KVM inside this machine with VF0 on vfio-pci
+=== kernel: 7.4.0-rc6-gd816714a730c
+ENV   kernel=7.4.0-rc6-gd816714a730c pf=0000:01:00.0 (eth1, 52:54:00:12:34:56) peer=eth0 (52:54:00:ee:00:01)
+ENV   vf0=0000:01:10.0 driver=vfio-pci
+=== guest 1 gets vf0 and asks for the PF address and one more address
+CHECK keep  guest-drives-the-vf                          PASS  GUEST ready mac=aa:f2:30:d7:37:c0
+RAR   guest 1 has its filters          [0]=52:54:00:12:34:56->vf0 [1]=02:00:00:00:03:01->vf0
+CHECK owner pf-entry-stays-with-pf                       FAIL  entry 0: 52:54:00:12:34:56 -> vf0
+COUNT dst=52:54:00:12:34:56  pf=0/3
+CHECK owner pf-still-receives-its-address                FAIL  pf=0/3 guest=3/3
+COUNT dst=02:00:00:00:03:01  pf=0/3
+CHECK keep  guest-filter-works                           PASS  pf=0/3 guest=3/3
+CHECK keep  guest-can-send                               PASS  frames from the guest in 3.5 s: 3
+=== guest 1 is killed, vfio resets vf0
+RAR   guest 1 killed                   [0]=52:54:00:12:34:56->vf0 [1]=02:00:00:00:03:01->vf0
+CHECK reset guest-filters-gone-after-kill                FAIL  entries of vf0: 2
+COUNT dst=52:54:00:12:34:56  pf=0/3
+CHECK reset pf-receives-its-address-after-kill           FAIL  pf=0/3
+=== guest 2 gets vf0 and asks for nothing
+CHECK keep  next-guest-drives-the-vf                     PASS  GUEST ready mac=62:cd:18:5d:cb:1e
+RAR   guest 2 is up                    [0]=52:54:00:12:34:56->vf0 [1]=02:00:00:00:03:01->vf0
+COUNT dst=02:00:00:00:03:01  pf=0/3
+CHECK reset next-guest-gets-no-frames-for-old-filter     FAIL  pf=0/3 guest=3/3
+COUNT dst=52:54:00:12:34:56  pf=0/3
+CHECK reset next-guest-gets-no-frames-for-pf-address     FAIL  pf=0/3 guest=3/3
+COUNT dst=62:cd:18:5d:cb:1e  pf=0/3
+CHECK keep  next-guest-receives-its-own-address          PASS  pf=0/3 guest=3/3
+CHECK keep  next-guest-can-send                          PASS  frames from the guest in 3.5 s: 4
+GROUP keep  pass=6 fail=0
+GROUP reset pass=0 fail=4
+GROUP owner pass=0 fail=2
+RESULT pass=6 fail=6
+TEST_COMPLETE
+=== exit code: 6
+=== kernel messages (igb, igbvf, vfio, DMAR, kvm)
+[    0.000000] Command line: console=ttyS0 panic=-1 loglevel=4 intel_iommu=on vfio_iommu_type1.allow_unsafe_interrupts=1
+[    0.000000] kvm-clock: Using msrs 4b564d01 and 4b564d00
+[    0.000000] kvm-clock: using sched offset of 275723806 cycles
+[    0.000001] clocksource: kvm-clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+[    0.003549] ACPI: DMAR 0x000000007FFE23E0 000078 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.003554] ACPI: Reserving DMAR table memory at [mem 0x7ffe23e0-0x7ffe2457]
+[    0.009199] kvm-guest: APIC: eoi() replaced with kvm_guest_apic_eoi_write()
+[    0.009230] kvm-guest: KVM setup pv remote TLB flush
+[    0.009252] kvm-guest: setup PV sched yield
+[    0.030907] Kernel command line: console=ttyS0 panic=-1 loglevel=4 intel_iommu=on vfio_iommu_type1.allow_unsafe_interrupts=1
+[    0.030935] DMAR: IOMMU enabled
+[    0.062520] DMAR: Host address width 39
+[    0.062520] DMAR: DRHD base: 0x000000fed90000 flags: 0x0
+[    0.062588] DMAR: dmar0: reg_base_addr fed90000 ver 1:0 cap d2008c22260206 ecap f00f5a
+[    0.062606] DMAR-IR: IOAPIC id 0 under DRHD base  0xfed90000 IOMMU 0
+[    0.062607] DMAR-IR: Queued invalidation will be enabled to support x2apic and Intr-remapping.
+[    0.065134] DMAR-IR: Enabled IRQ remapping in x2apic mode
+[    0.065243] kvm-guest: APIC: send_IPI_mask() replaced with kvm_send_ipi_mask()
+[    0.065248] kvm-guest: APIC: send_IPI_mask_allbutself() replaced with kvm_send_ipi_mask_allbutself()
+[    0.065249] kvm-guest: setup PV IPIs
+[    0.392460] clocksource: Switched to clocksource kvm-clock
+[    0.404277] DMAR: No RMRR found
+[    0.404278] DMAR: No ATSR found
+[    0.404278] DMAR: No SATC found
+[    0.404279] DMAR: dmar0: Using Queued invalidation
+[    0.408868] DMAR: Intel(R) Virtualization Technology for Directed I/O
+[    0.459863] igb: Intel(R) Gigabit Ethernet Network Driver
+[    0.459864] igb: Copyright (c) 2007-2014 Intel Corporation.
+[    0.882317] igb 0000:01:00.0: added PHC on eth1
+[    0.882321] igb 0000:01:00.0: Intel(R) Gigabit Ethernet Network Connection
+[    0.882321] igb 0000:01:00.0: eth1: (PCIe:2.5Gb/s:Width x1) 52:54:00:12:34:56
+[    0.882433] igb 0000:01:00.0: eth1: PBA No: 1040FF-0FF
+[    0.882433] igb 0000:01:00.0: Using MSI-X interrupts. 2 rx queue(s), 2 tx queue(s)
+[    0.882461] igbvf: Intel(R) Gigabit Virtual Function Network Driver
+[    0.882462] igbvf: Copyright (c) 2009 - 2012 Intel Corporation.
+[    2.532711] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[    5.086653] igb 0000:01:00.0: 2 VFs allocated
+[    6.485623] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[    8.574628] vfio-pci 0000:01:10.0: enabling device (0000 -> 0002)
+[    8.575698] vfio-pci 0000:01:10.0: resetting
+[    8.681805] vfio-pci 0000:01:10.0: reset done
+[    8.706592] vfio-pci 0000:01:10.0: resetting
+[    8.810802] vfio-pci 0000:01:10.0: reset done
+[   41.860268] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   42.029327] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   42.041337] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   42.069297] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.114083] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.124319] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.133544] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.144265] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.152302] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.225262] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.238270] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.249261] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.260243] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   45.271307] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   58.111273] vfio-pci 0000:01:10.0: resetting
+[   58.225855] vfio-pci 0000:01:10.0: reset done
+[   58.250242] vfio-pci 0000:01:10.0: resetting
+[   58.360889] vfio-pci 0000:01:10.0: reset done
+[   91.867833] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   92.040726] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   92.053622] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+[   92.079702] igb 0000:01:00.0: VF 0 attempted to set invalid MAC filter
+=== end
+# qemu_rc=0

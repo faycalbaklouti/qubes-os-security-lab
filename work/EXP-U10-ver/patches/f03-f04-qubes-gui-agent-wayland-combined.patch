@@ -1,0 +1,192 @@
+diff --git a/cbits/qubes_data_source.c b/cbits/qubes_data_source.c
+index a0101f4..4b11d69 100644
+--- a/cbits/qubes_data_source.c
++++ b/cbits/qubes_data_source.c
+@@ -94,6 +94,10 @@ static int qubes_data_writer_write_data(int const fd, uint32_t const mask,
+ 	wlr_log(WLR_DEBUG, "Sending clipboard data to client");
+ retry:
+ 	assert(handler->bytes_remaining <= data->size && "Wrote too many bytes!");
++	if (handler->bytes_remaining == 0) {
++		qubes_clipboard_writer_destroy(handler);
++		return 0;
++	}
+ 	ssize_t res = write(fd, data->data + (data->size - handler->bytes_remaining),
+ 	                    handler->bytes_remaining);
+ 	if (res == -1) {
+@@ -110,6 +114,8 @@ retry:
+ 		default:
+ 			wlr_log(WLR_ERROR, "Error writing to pipe");
+ 		}
++	} else if (res == 0) {
++		wlr_log(WLR_ERROR, "Zero-byte write to clipboard pipe");
+ 	} else {
+ 		assert(res > 0 && (size_t)res <= (size_t)handler->bytes_remaining &&
+ 		       "Bad return from write()!");
+@@ -138,7 +144,16 @@ static void qubes_data_source_send(struct wlr_data_source *raw_source,
+ 	        mime_type);
+ 	struct qubes_data_source *source =
+ 	   qubes_data_source_from_wlr_data_source(raw_source);
+-	struct qubes_clipboard_writer *writer = calloc(sizeof(*writer), 1);
++	if (source->data->size == 0) {
++		close(fd);
++		return;
++	}
++	int fl = fcntl(fd, F_GETFL);
++	if (fl == -1 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) == -1) {
++		close(fd);
++		return;
++	}
++	struct qubes_clipboard_writer *writer = calloc(1, sizeof(*writer));
+ 	if (!writer)
+ 		goto fail;
+ 	writer->source =
+diff --git a/cbits/qubes_input.c b/cbits/qubes_input.c
+index 57b8507..b3e367d 100644
+--- a/cbits/qubes_input.c
++++ b/cbits/qubes_input.c
+@@ -310,7 +310,6 @@ static void handle_focus(struct qubes_output *output, uint32_t timestamp,
+ 					wlr_xdg_toplevel_set_activated(previous->toplevel, false);
+ 				} else if (previous->role == WLR_XDG_SURFACE_ROLE_POPUP) {
+ 					wlr_xdg_popup_destroy(previous->popup);
+-					assert(seat->keyboard_state.focused_surface == NULL);
+ 				}
+ 			} else {
+ 				struct wlr_xwayland_surface *previous =
+@@ -321,6 +320,7 @@ static void handle_focus(struct qubes_output *output, uint32_t timestamp,
+ 			}
+ 		}
+ 		wlr_seat_keyboard_notify_clear_focus(seat);
++		assert(seat->keyboard_state.focused_surface == NULL);
+ 		break;
+ 	default:
+ 		wlr_log(WLR_ERROR, "Window %" PRIu32 ": Bad Focus event type %" PRIu32,
+@@ -558,6 +558,16 @@ static void qubes_reconnect(struct qubes_backend *const backend,
+ 		   major_version, minor_version);
+ 		wlr_log(WLR_INFO, "GUI daemon reconnected, protocol version %u.%u\n",
+ 		        major_version, minor_version);
++		struct tinywl_server *server =
++		   wl_container_of(backend->views, server, views);
++		assert(server->magic == QUBES_SERVER_MAGIC);
++		while (server->queue_head) {
++			struct qubes_link *stale = server->queue_head;
++			server->queue_head = stale->next;
++			qubes_buffer_destroy(&stale->buffer->inner);
++			free(stale);
++		}
++		server->queue_tail = NULL;
+ 		struct qubes_output *output;
+ 		wl_list_for_each (output, backend->views, link) {
+ 			output->flags &= ~QUBES_OUTPUT_CREATED;
+@@ -626,6 +636,43 @@ void qubes_parse_event(void *raw_backend, void *raw_view, uint32_t timestamp,
+ 		return;
+ 	}
+ 
++#ifndef MSG_WINDOW_DUMP_ACK
++#define MSG_WINDOW_DUMP_ACK 149
++#endif
++	if (hdr.type == MSG_WINDOW_DUMP_ACK) {
++		assert(hdr.untrusted_len == 0);
++		uint32_t const protocol_version = backend->protocol_version;
++		unsigned int const protocol_version_major = protocol_version >> 16;
++		unsigned int const protocol_version_minor = protocol_version & 0xFFFF;
++		if (protocol_version < 0x10007) {
++			wlr_log(WLR_ERROR,
++			        "Daemon sent MSG_WINDOW_DUMP_ACK but protocol version is %u.%u"
++			        "(less than 1.7)",
++			        protocol_version_major, protocol_version_minor);
++			return;
++		}
++		struct tinywl_server *server =
++		   wl_container_of(backend->views, server, views);
++		assert(server->magic == QUBES_SERVER_MAGIC);
++		struct qubes_link *link = server->queue_head;
++		if (link == NULL) {
++			assert(server->queue_tail == NULL);
++			wlr_log(WLR_ERROR,
++			        "Daemon sent too many MSG_WINDOW_DUMP_ACK messages");
++			return;
++		}
++		assert(server->queue_tail != NULL);
++		if ((server->queue_head = link->next) == NULL) {
++			assert(link == server->queue_tail);
++			server->queue_tail = NULL;
++		} else {
++			assert(link != server->queue_tail);
++		}
++		qubes_buffer_destroy(&link->buffer->inner);
++		free(link);
++		return;
++	}
++
+ 	if (!output) {
+ 		if (hdr.type != MSG_KEYMAP_NOTIFY) {
+ 			wlr_log(WLR_ERROR, "No window for message of type %" PRIu32, hdr.type);
+@@ -723,36 +770,8 @@ void qubes_parse_event(void *raw_backend, void *raw_view, uint32_t timestamp,
+ 	case MSG_DESTROY:
+ 		assert(0 && "handled by Rust code");
+ 		break;
+-#define MSG_WINDOW_DUMP_ACK 149
+-	case MSG_WINDOW_DUMP_ACK: {
+-		uint32_t const protocol_version = backend->protocol_version;
+-		unsigned int const protocol_version_major = protocol_version >> 16;
+-		unsigned int const protocol_version_minor = protocol_version & 0xFFFF;
+-		if (protocol_version < 0x10007) {
+-			wlr_log(WLR_ERROR,
+-			        "Daemon sent MSG_WINDOW_DUMP_ACK but protocol version is %u.%u"
+-			        "(less than 1.7)",
+-			        protocol_version_major, protocol_version_minor);
+-			break;
+-		}
+-		struct qubes_link *link = server->queue_head;
+-		if (link == NULL) {
+-			assert(server->queue_tail == NULL);
+-			wlr_log(WLR_ERROR,
+-			        "Daemon sent too many MSG_WINDOW_DUMP_ACK messages");
+-			break;
+-		}
+-		assert(server->queue_tail != NULL);
+-		if ((server->queue_head = link->next) == NULL) {
+-			assert(link == server->queue_tail);
+-			server->queue_tail = NULL;
+-		} else {
+-			assert(link != server->queue_tail);
+-		}
+-		qubes_buffer_destroy(&link->buffer->inner);
+-		free(link);
+-		break;
+-	}
++	case MSG_WINDOW_DUMP_ACK:
++		abort(); /* handled above */
+ 	case MSG_RESIZE:
+ 	case MSG_CREATE:
+ 	case MSG_UNMAP:
+diff --git a/qubes-gui-agent-wayland.service.in b/qubes-gui-agent-wayland.service.in
+index 2399058..005482d 100644
+--- a/qubes-gui-agent-wayland.service.in
++++ b/qubes-gui-agent-wayland.service.in
+@@ -9,4 +9,4 @@ ExecStartPre=/bin/sh -c 'echo 100000 > /sys/module/grant_table/parameters/free_p
+ ExecStart=@PREFIX@/bin/qubes-gui-runuser '' /bin/sh sh -c 'exec "$@"' sh @PREFIX@/bin/qubes-compositor -s @PREFIX@/bin/qubes-wayland-session
+ 
+ [Install]
+-WantedBy=default.targetgui-agent
++WantedBy=default.target
+diff --git a/src/qubes.rs b/src/qubes.rs
+index eebf401..2488375 100644
+--- a/src/qubes.rs
++++ b/src/qubes.rs
+@@ -111,6 +111,15 @@ impl QubesData {
+                                     _ => protocol_error(agent),
+                                 },
+                             }
++                        } else if hdr.ty() == qubes_gui::MSG_WINDOW_DUMP_ACK {
++                            let view_ptr = self.map.get(&nz).copied().unwrap_or(ptr::null_mut());
++                            callback(
++                                global_userdata,
++                                view_ptr,
++                                delta,
++                                hdr.inner(),
++                                body.as_ptr(),
++                            );
+                         } else if let Some(&userdata) = self.map.get(&nz) {
+                             if !userdata.is_null() {
+                                 callback(

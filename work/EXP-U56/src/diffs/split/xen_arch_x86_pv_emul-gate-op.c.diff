@@ -1,0 +1,71 @@
+diff --git a/xen/arch/x86/pv/emul-gate-op.c b/xen/arch/x86/pv/emul-gate-op.c
+index dcac0a0401..05262a983a 100644
+--- a/xen/arch/x86/pv/emul-gate-op.c
++++ b/xen/arch/x86/pv/emul-gate-op.c
+@@ -6,12 +6,14 @@
+  *
+  * Modifications to Linux original are copyright (c) 2002-2004, K A Fraser
+  */
+ 
+ #include <xen/err.h>
+ 
++#include <asm/pv/traps.h>
++
+ #include "emulate.h"
+ 
+ static int read_gate_descriptor(unsigned int gate_sel,
+                                 const struct vcpu *v,
+                                 unsigned int *sel,
+                                 unsigned long *off,
+@@ -29,13 +31,13 @@ static int read_gate_descriptor(unsigned int gate_sel,
+           (gate_sel & 4 ? v->arch.pv.ldt_ents
+                         : v->arch.pv.gdt_ents)) ||
+          get_unsafe(desc, pdesc) )
+         return 0;
+ 
+     *sel = (desc.a >> 16) & 0x0000fffc;
+-    *off = (desc.a & 0x0000ffff) | (desc.b & 0xffff0000);
++    *off = (desc.a & 0x0000ffff) | (desc.b & 0xffff0000U);
+     *ar = desc.b & 0x0000ffff;
+ 
+     /*
+      * check_descriptor() clears the DPL field and stores the
+      * guest requested DPL in the selector's RPL field.
+      */
+@@ -281,18 +283,19 @@ void pv_emulate_gate_op(struct cpu_user_regs *regs)
+         return;
+     }
+ 
+     if ( !jump )
+     {
+         unsigned int ss, esp, *stkp;
+-        int rc;
++        uint32_t value;
+ #define push(item) do \
+         { \
++            value = (item); \
+             --stkp; \
+             esp -= 4; \
+-            rc = __put_guest(item, stkp); \
++            rc = __copy_to_guest_pv(stkp, &value, sizeof(value)); \
+             if ( rc ) \
+             { \
+                 pv_inject_page_fault(PFEC_write_access, \
+                                      (unsigned long)(stkp + 1) - rc); \
+                 return; \
+             } \
+@@ -354,13 +357,13 @@ void pv_emulate_gate_op(struct cpu_user_regs *regs)
+                 }
+                 do
+                 {
+                     unsigned int parm;
+ 
+                     --ustkp;
+-                    rc = __get_guest(parm, ustkp);
++                    rc = __copy_from_guest_pv(&parm, ustkp, sizeof(parm));
+                     if ( rc )
+                     {
+                         pv_inject_page_fault(0, (unsigned long)(ustkp + 1) - rc);
+                         return;
+                     }
+                     push(parm);

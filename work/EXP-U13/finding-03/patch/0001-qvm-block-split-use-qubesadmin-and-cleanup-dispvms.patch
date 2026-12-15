@@ -1,0 +1,218 @@
+diff --git a/dom0/bin/qvm-block-split b/dom0/bin/qvm-block-split
+index 0d9c0c3..9471a26 100755
+--- a/dom0/bin/qvm-block-split
++++ b/dom0/bin/qvm-block-split
+@@ -73,10 +73,86 @@ launch_disp() {
+     return 1
+ }
+ 
+-qvm_block_list_device_attached_vm() {
+-    qvm-block list "${1%%:*}" |
+-    sed -e "/^$1 .*)$/!d" -e 's/ *([^()]\+)$//' -e 's/.* //' |
+-    grep .
++CLEANUP_HEADER_DISP=
++CLEANUP_DEV_DISP=
++CLEANUP_BLOCK_ATTACHED=0
++
++cleanup_on_exit() {
++    local rc=$?
++    set +e
++    if [[ -n $CLEANUP_HEADER_DISP ]]; then
++        message "stopping $CLEANUP_HEADER_DISP"
++        qvm-kill "$CLEANUP_HEADER_DISP" 2>/dev/null || true
++        CLEANUP_HEADER_DISP=
++    fi
++    if [[ -n $CLEANUP_DEV_DISP ]]; then
++        if [[ $CLEANUP_BLOCK_ATTACHED -eq 1 ]]; then
++            message "detaching $BLOCK_DEV from $CLEANUP_DEV_DISP"
++            qvm-block detach "$CLEANUP_DEV_DISP" "$BLOCK_DEV" 2>/dev/null || true
++            CLEANUP_BLOCK_ATTACHED=0
++        fi
++        message "stopping $CLEANUP_DEV_DISP"
++        qvm-kill "$CLEANUP_DEV_DISP" 2>/dev/null || true
++        CLEANUP_DEV_DISP=
++    fi
++    return "$rc"
++}
++trap cleanup_on_exit EXIT
++
++qvm_block_device_exists() {
++    python3 - "$1" <<'PYEOF'
++import sys
++import qubesadmin
++import qubesadmin.exc
++
++spec = sys.argv[1]
++if ":" not in spec:
++    sys.exit(1)
++backend_name, port_id = spec.split(":", 1)
++app = qubesadmin.Qubes()
++try:
++    vm = app.domains[backend_name]
++    coll = vm.devices["block"]
++    exposed_fn = getattr(coll, "get_exposed_devices", None) or getattr(coll, "available")
++    for dev in exposed_fn():
++        dev_port = getattr(dev, "port_id", getattr(dev, "ident", None))
++        if dev_port == port_id:
++            sys.exit(0)
++except qubesadmin.exc.QubesException:
++    pass
++sys.exit(1)
++PYEOF
++}
++
++qvm_block_list_device_attached_vms() {
++    python3 - "$1" <<'PYEOF'
++import sys
++import qubesadmin
++import qubesadmin.exc
++
++spec = sys.argv[1]
++if ":" not in spec:
++    sys.exit(1)
++backend_name, port_id = spec.split(":", 1)
++app = qubesadmin.Qubes()
++found = False
++for vm in app.domains:
++    try:
++        if not vm.is_running():
++            continue
++        coll = vm.devices["block"]
++        attached_fn = getattr(coll, "get_attached_devices", None) or getattr(coll, "attached")
++        for asn in attached_fn():
++            b_dom = getattr(asn, "backend_domain", None)
++            b_name = b_dom.name if b_dom is not None else getattr(asn, "backend_name", "")
++            a_port = getattr(asn, "port_id", getattr(asn, "ident", None))
++            if b_name == backend_name and a_port == port_id:
++                print(vm.name)
++                found = True
++    except qubesadmin.exc.QubesException:
++        continue
++sys.exit(0 if found else 1)
++PYEOF
+ }
+ 
+ 
+@@ -86,12 +162,13 @@ dev_disp() {
+     local DEV_DISP
+     local HEADER_DISP
+ 
+-    if ! qvm-block list "${BLOCK_DEV%%:*}" | grep -q "^$BLOCK_DEV "; then
++    if ! qvm_block_device_exists "$BLOCK_DEV"; then
+         message "error: could not find block device $BLOCK_DEV"
+         exit 1
+     fi
+ 
+     DEV_DISP=$(launch_disp device)
++    CLEANUP_DEV_DISP=$DEV_DISP
+     HEADER_DISP=$DEV_DISP  # for non header_disp() case
+ 
+     message "in $DEV_DISP: disabling block device content parsing"
+@@ -101,20 +178,25 @@ dev_disp() {
+     message "attaching $BLOCK_DEV to $DEV_DISP"
+     qvm-block attach --option frontend-dev=xvds "${READONLY[@]}" \
+                      "$DEV_DISP" "$BLOCK_DEV"
++    CLEANUP_BLOCK_ATTACHED=1
+ 
+     message "in $DEV_DISP: checking device content is unparsed"
+     out --service "$DEV_DISP" split-dm-crypt.CheckDeviceUnparsed+encrypted
+ 
+     "$@"
++    CLEANUP_BLOCK_ATTACHED=0
++    CLEANUP_DEV_DISP=
+ }
+ 
+ header_disp() {
+     HEADER_DISP=$(launch_disp header)
++    CLEANUP_HEADER_DISP=$HEADER_DISP
+ 
+     "$@"
+ 
+     message "stopping $HEADER_DISP"
+     qvm-kill "$HEADER_DISP"
++    CLEANUP_HEADER_DISP=
+ }
+ 
+ format_header() {
+@@ -181,9 +263,31 @@ open() {
+ }
+ 
+ find_dm_dev() {
+-    qvm-block list "$1" |
+-    grep -m 1 -E "^$1:dm-[0-9]+ (.* )?split-dm-crypt( |$)" |
+-    cut -f 1 -d " "
++    python3 - "$1" <<'PYEOF'
++import re
++import sys
++import qubesadmin
++import qubesadmin.exc
++
++vm_name = sys.argv[1]
++app = qubesadmin.Qubes()
++try:
++    vm = app.domains[vm_name]
++    coll = vm.devices["block"]
++    exposed_fn = getattr(coll, "get_exposed_devices", None) or getattr(coll, "available")
++    for dev in exposed_fn():
++        port_id = getattr(dev, "port_id", getattr(dev, "ident", ""))
++        if not re.fullmatch(r"dm-[0-9]+", port_id):
++            continue
++        name = getattr(dev, "name", "")
++        desc = getattr(dev, "description", "")
++        if name == "split-dm-crypt" or desc == "split-dm-crypt" or desc.endswith(" split-dm-crypt"):
++            print(f"{vm_name}:{port_id}")
++            sys.exit(0)
++except qubesadmin.exc.QubesException:
++    pass
++sys.exit(1)
++PYEOF
+ }
+ 
+ attach_decrypted() {
+@@ -209,26 +313,37 @@ attach_decrypted() {
+ 
+ double_detach() {
+     local dev_disp
++    local attached_vms
+     local dm_dev
+     local dest_vm
++    local dest_vms
+ 
+-    if ! dev_disp=$(qvm_block_list_device_attached_vm "$BLOCK_DEV"); then
++    if ! attached_vms=$(qvm_block_list_device_attached_vms "$BLOCK_DEV"); then
+         message "error: could not find device DisposableVM for $BLOCK_DEV"
+         exit 1
+     fi
+ 
+-    if ! dm_dev=$(find_dm_dev "$dev_disp"); then
+-        message "error: could not find dm device in $dev_disp"
++    dev_disp=$(grep -E '^dm-device-disp[0-9]+$' <<<"$attached_vms" || true)
++    if [[ -z $dev_disp || $dev_disp == *$'\n'* ]] ||
++       [[ $(qvm-prefs "$dev_disp" klass 2>/dev/null || true) != DispVM ]]; then
++        message "error: $BLOCK_DEV is not uniquely attached to a split-dm-crypt device DisposableVM"
+         exit 1
+     fi
+ 
+-    if dest_vm=$(qvm_block_list_device_attached_vm "$dm_dev"); then
+-        message "detaching $dm_dev from $dest_vm"
+-        qvm-block detach "$dest_vm" "$dm_dev"
+-    fi
++    if dm_dev=$(find_dm_dev "$dev_disp"); then
++        if dest_vms=$(qvm_block_list_device_attached_vms "$dm_dev"); then
++            while IFS= read -r dest_vm; do
++                [[ -n $dest_vm ]] || continue
++                message "detaching $dm_dev from $dest_vm"
++                qvm-block detach "$dest_vm" "$dm_dev"
++            done <<<"$dest_vms"
++        fi
+ 
+-    message "in $dev_disp: unmapping"
+-    out --service "$dev_disp" split-dm-crypt.Unmap
++        message "in $dev_disp: unmapping"
++        out --service "$dev_disp" split-dm-crypt.Unmap
++    else
++        message "warning: no mapped dm device found in $dev_disp; detaching backing device and stopping $dev_disp"
++    fi
+ 
+     message "detaching $BLOCK_DEV from $dev_disp"
+     qvm-block detach "$dev_disp" "$BLOCK_DEV"

@@ -1,0 +1,36 @@
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 30e0c679..fb11ccb0 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -1428,6 +1428,8 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+             untrusted_feature, untrusted_options = self.arg.split("+", 1)
+             if untrusted_options == "deferred":
+                 active = False
++            else:
++                raise qubes.exc.ProtocolError("Option must match: deferred")
+         else:
+             untrusted_feature = self.arg
+         return untrusted_feature, active
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 7f190d18..fdb719f7 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -2019,6 +2019,18 @@ netvm default=True type=vm \n"""
+             )
+         self.assertFalse(self.app.save.called)
+ 
++    def test_313_feature_checkwithtemplate_invalid_option(self):
++        self.vm.features["test-feature"] = "some-value"
++        for method in (
++            b"admin.vm.feature.CheckWithTemplate",
++            b"admin.vm.feature.CheckWithTemplateAndAdminVM",
++        ):
++            with self.assertRaises(qubes.exc.ProtocolError):
++                self.call_mgmt_func(
++                    method, b"test-vm1", b"test-feature+invalid"
++                )
++        self.assertFalse(self.app.save.called)
++
+     def test_315_feature_checkwithnetvm(self):
+         self.vm.features["test-feature"] = "some-value"
+         value = self.call_mgmt_func(

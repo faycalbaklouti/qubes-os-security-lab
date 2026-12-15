@@ -1,0 +1,1 @@
+I read this as a council review task - read the round-4 prompt and referenced materials, inspect the draft against all rules and facts, and deliver a review-only critique in the exact format requested. I'll stop when the review with only the required sections is delivered.

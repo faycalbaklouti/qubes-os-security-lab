@@ -1,0 +1,1 @@
+Tested on Qubes OS 4.3.2 by running `qubes-vm-update --targets <test qube> --force-update --no-refresh` twice as the dom0 user: 4.3.26 and main each left two `/tmp/tmpXXXXXXXX/agent.tar.gz` directories (91 KB and 44 KB archives), with this commit none are left and both updates still end `OK` with agent exit code 0. Raw logs: <PROOF_URL>

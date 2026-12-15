@@ -1,0 +1,266 @@
+From 8a5daa40f998a1cde18fbb7e215b599e20d24960 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:42:30 +0000
+Subject: [PATCH] sys_usb: allow-list ClientPIN subcommands and bound stdin
+ reads
+
+qctap-client-pin previously forwarded every authenticatorClientPIN
+subcommand, letting any qube permitted to call ctap.ClientPin silently
+set or change the hardware token's PIN without user presence. In
+addition, all four sys-usb RPC handlers called unbounded
+sys.stdin.buffer.read() and crashed with IndexError on 0-byte input.
+
+Restrict qctap-client-pin to non-administrative ClientPIN subcommands
+(0x01, 0x02, 0x05, 0x06, 0x07, 0x09), rejecting setPIN (0x03),
+changePIN (0x04), bools, and unknown subcommands with INVALID_COMMAND
+before contacting any HID device. Bound all four sys-usb handlers to
+const.MAX_MSG_SIZE (7609 bytes) and return InvalidRequest on empty
+input.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesctap/protocol.py                      |  4 +
+ qubesctap/sys_usb/__init__.py              | 14 ++++
+ qubesctap/sys_usb/qctap_client_pin.py      | 27 ++++++-
+ qubesctap/sys_usb/qctap_get_assertion.py   |  2 +-
+ qubesctap/sys_usb/qctap_get_info.py        |  3 +-
+ qubesctap/sys_usb/qctap_make_credential.py |  2 +-
+ qubesctap/tests/test_qctap_client_pin.py   | 85 ++++++++++++++++++++++
+ 7 files changed, 130 insertions(+), 7 deletions(-)
+ create mode 100644 qubesctap/tests/test_qctap_client_pin.py
+
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index cf6012c..7080364 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -165,6 +165,10 @@ class RequestWrapper(CommunicatWrapper, ABC):
+                         "remove following files: %s",
+                         ", ".join(CTAP2_DISABLE_PATHS))
+ 
++        if not untrusted_data:
++            log.warning("empty request")
++            return CborRequestWrapper(InvalidRequest(APDU.WRONG_DATA))
++
+         req_type, _ = untrusted_data[0], untrusted_data[1:]
+         if req_type == 0 and 1 not in disable_protocols:
+             req_cls: Type[RequestWrapper] = ApduRequestWrapper
+diff --git a/qubesctap/sys_usb/__init__.py b/qubesctap/sys_usb/__init__.py
+index 9ba7795..f9ab37b 100644
+--- a/qubesctap/sys_usb/__init__.py
++++ b/qubesctap/sys_usb/__init__.py
+@@ -24,6 +24,9 @@
+ import logging
+ import logging.handlers
+ import pathlib
++import sys
++
++from qubesctap import const
+ 
+ # touch any of those to increase logging verbosity
+ DEBUG_ENABLE_PATHS = [
+@@ -32,6 +35,17 @@ DEBUG_ENABLE_PATHS = [
+ ]
+ 
+ 
++def read_qrexec_request(stream=None) -> bytes:
++    if stream is None:
++        stream = sys.stdin.buffer
++    data = stream.read(const.MAX_MSG_SIZE + 1)
++    if len(data) > const.MAX_MSG_SIZE:
++        logging.getLogger('ctap.request').warning(
++            'refusing oversized request (>%d bytes)', const.MAX_MSG_SIZE)
++        return b''
++    return data
++
++
+ def setup_logging(debug=None):
+     """Setup logging
+ 
+diff --git a/qubesctap/sys_usb/qctap_client_pin.py b/qubesctap/sys_usb/qctap_client_pin.py
+index 10b788c..1deea75 100644
+--- a/qubesctap/sys_usb/qctap_client_pin.py
++++ b/qubesctap/sys_usb/qctap_client_pin.py
+@@ -23,18 +23,39 @@
+ # pylint: disable=duplicate-code
+ 
+ import asyncio
+-import sys
++import logging
+ 
+-from qubesctap.protocol import RequestWrapper
++from fido2.ctap import CtapError
++
++from qubesctap.protocol import CborRequestWrapper, InvalidRequest, RequestWrapper
+ from qubesctap import sys_usb, ctap2
+ from qubesctap.sys_usb.mux import mux as default_mux
++from qubesctap.util import int_to_bytes
++
++ALLOWED_CLIENT_PIN_SUBCMDS = frozenset({
++    0x01,
++    0x02,
++    0x05,
++    0x06,
++    0x07,
++    0x09,
++})
++
+ 
+ async def main_async(mux=default_mux):
+     """Main async routine of ``ctap.ClientPin`` qrexec call"""
+ 
+     sys_usb.setup_logging()
+     request = RequestWrapper.from_bytes(
+-        sys.stdin.buffer.read(), expected_type=ctap2.ClientPIN)
++        sys_usb.read_qrexec_request(), expected_type=ctap2.ClientPIN)
++    if isinstance(request.data, ctap2.ClientPIN) and (
++        isinstance(request.data.sub_cmd, bool)
++        or request.data.sub_cmd not in ALLOWED_CLIENT_PIN_SUBCMDS
++    ):
++        logging.getLogger('ctap').warning(
++            'refusing disallowed ClientPIN sub_cmd %r', request.data.sub_cmd)
++        request = CborRequestWrapper(
++            InvalidRequest(int_to_bytes(int(CtapError.ERR.INVALID_COMMAND))))
+     await mux(request)
+ 
+ def main(mux=default_mux):
+diff --git a/qubesctap/sys_usb/qctap_get_assertion.py b/qubesctap/sys_usb/qctap_get_assertion.py
+index 809a98a..075a8e0 100644
+--- a/qubesctap/sys_usb/qctap_get_assertion.py
++++ b/qubesctap/sys_usb/qctap_get_assertion.py
+@@ -43,7 +43,7 @@ async def main_async(args=None, mux=default_mux):
+ 
+     # A missing qrexec argument is replaced with "" so the request is refused
+     request = RequestWrapper.from_bytes(
+-        sys.stdin.buffer.read(),
++        sys_usb.read_qrexec_request(),
+         expected_type=(ctap1.Authenticate, ctap2.GetAssertion),
+         credential_id_hash=args.credential_id_hash or "")
+ 
+diff --git a/qubesctap/sys_usb/qctap_get_info.py b/qubesctap/sys_usb/qctap_get_info.py
+index 2d05e36..d46dbd5 100644
+--- a/qubesctap/sys_usb/qctap_get_info.py
++++ b/qubesctap/sys_usb/qctap_get_info.py
+@@ -23,7 +23,6 @@
+ # pylint: disable=duplicate-code
+ 
+ import asyncio
+-import sys
+ 
+ from qubesctap.protocol import RequestWrapper
+ from qubesctap import sys_usb, ctap2
+@@ -34,7 +33,7 @@ async def main_async(mux=default_mux):
+ 
+     sys_usb.setup_logging()
+     request = RequestWrapper.from_bytes(
+-        sys.stdin.buffer.read(), expected_type=ctap2.GetInfo)
++        sys_usb.read_qrexec_request(), expected_type=ctap2.GetInfo)
+     await mux(request)
+ 
+ def main(mux=default_mux):
+diff --git a/qubesctap/sys_usb/qctap_make_credential.py b/qubesctap/sys_usb/qctap_make_credential.py
+index c628fbb..b16afc1 100644
+--- a/qubesctap/sys_usb/qctap_make_credential.py
++++ b/qubesctap/sys_usb/qctap_make_credential.py
+@@ -36,7 +36,7 @@ async def main_async(mux=default_mux):
+     sys_usb.setup_logging()
+ 
+     request = RequestWrapper.from_bytes(
+-        sys.stdin.buffer.read(),
++        sys_usb.read_qrexec_request(),
+         expected_type=(ctap1.Register, ctap2.MakeCredential))
+ 
+     response = await mux(request)
+diff --git a/qubesctap/tests/test_qctap_client_pin.py b/qubesctap/tests/test_qctap_client_pin.py
+new file mode 100644
+index 0000000..9848c28
+--- /dev/null
++++ b/qubesctap/tests/test_qctap_client_pin.py
+@@ -0,0 +1,85 @@
++import io
++from dataclasses import replace
++
++import pytest
++from fido2.ctap import CtapError
++
++from qubesctap import const
++from qubesctap.ctap2 import ClientPIN
++from qubesctap.protocol import CborRequestWrapper, InvalidRequest, RequestWrapper
++from qubesctap.sys_usb import qctap_client_pin, qctap_get_info, read_qrexec_request
++from qubesctap.sys_usb.mux import mux as real_mux
++from qubesctap.tests.conftest import get_request, get_request_bytes, mocked_stdio
++
++
++def run_client_pin(request_bytes: bytes):
++    muxed = None
++
++    async def mux(req):
++        nonlocal muxed
++        muxed = req
++
++    with mocked_stdio(request_bytes):
++        qctap_client_pin.main(mux=mux)
++    return muxed
++
++
++@pytest.mark.parametrize("sub_cmd", (0x01, 0x02, 0x05, 0x06, 0x07, 0x09))
++def test_allowed_client_pin_subcommands_forwarded(sub_cmd):
++    data = replace(get_request("ClientPIN").data, sub_cmd=sub_cmd)
++    req_bytes = bytes(CborRequestWrapper(data))
++    muxed = run_client_pin(req_bytes)
++    assert isinstance(muxed.data, ClientPIN)
++    assert muxed.data.sub_cmd == sub_cmd
++
++
++@pytest.mark.parametrize("sub_cmd", (0x03, 0x04, 0x00, 0x08, 0x0A, 0xFF, True, False))
++def test_disallowed_client_pin_subcommands_refused(sub_cmd):
++    data = replace(get_request("ClientPIN").data, sub_cmd=sub_cmd)
++    req_bytes = bytes(CborRequestWrapper(data))
++    muxed = run_client_pin(req_bytes)
++    assert isinstance(muxed.data, InvalidRequest)
++    assert muxed.data.return_code == bytes([int(CtapError.ERR.INVALID_COMMAND)])
++
++
++def test_set_pin_refused_without_touching_device():
++    response = None
++
++    async def mux(req):
++        nonlocal response
++        response = await real_mux(req, stream=io.BytesIO(), devices=[])
++
++    data = replace(get_request("ClientPIN").data, sub_cmd=0x03)
++    with mocked_stdio(bytes(CborRequestWrapper(data))):
++        qctap_client_pin.main(mux=mux)
++    assert bytes(response) == b"\x01"
++
++
++def test_empty_stdin_returns_invalid_request_without_crashing():
++    req = RequestWrapper.from_bytes(b"")
++    assert isinstance(req.data, InvalidRequest)
++    muxed = run_client_pin(b"")
++    assert isinstance(muxed.data, InvalidRequest)
++
++
++def test_oversized_stdin_refused_at_max_msg_size():
++    buf = io.BytesIO(b"\x04" + b"\x41" * const.MAX_MSG_SIZE)
++    assert read_qrexec_request(buf) == b""
++
++    exact = b"\x04" + b"\x41" * (const.MAX_MSG_SIZE - 1)
++    assert read_qrexec_request(io.BytesIO(exact)) == exact
++
++    muxed = None
++
++    async def mux(req):
++        nonlocal muxed
++        muxed = req
++
++    with mocked_stdio(b"\x04" + b"\x41" * const.MAX_MSG_SIZE):
++        qctap_get_info.main(mux=mux)
++    assert isinstance(muxed.data, InvalidRequest)
++
++
++def test_rejects_non_client_pin_command():
++    muxed = run_client_pin(get_request_bytes("GetInfo"))
++    assert isinstance(muxed.data, InvalidRequest)
+-- 
+2.43.0
+

@@ -1,0 +1,117 @@
+PR https://github.com/QubesOS/qubes-core-admin/pull/1014
+Title: ext: sync guivm/audiovm tags when cloning properties [bug:mid]
+State: OPEN draft=false head=2e89e6fd39d43f5c2b0946dc061078a65109c60f updated=2026-12-12T13:51:13Z
+Closes: ["https://github.com/QubesOS/qubes-issues/issues/11371"]
+
+===== BODY =====
+A new disposable receives its `guivm-*` / `audiovm-*` protected tags on `domain-init` before `clone-properties` copies the template's settings. If the template uses a non-default `guivm` or `audiovm`, the disposable keeps the system default's tag (for example, `guivm-sys-gui` on a disposable meant to stay on `dom0`).
+
+Handle `clone-properties` in `qubes/ext/audio.py` and `qubes/ext/gui.py` to synchronize the protected tags.
+
+Tested in Fedora 45 (`4` new subtests fail on `main`, pass with fix; `pylint 4.2` `10.00/10`, `black -l80`, `mypy`, `0` merge conflicts with active PRs).
+
+Fixes QubesOS/qubes-issues#11371
+
+Tested end to end on a bare-metal Qubes OS 4.3.2 machine (Xen 4.19.6) with the whole `main` qubes-core-dom0 built as an RPM: `d6f47cb4` (merge base) before, this PR's head `2e89e6fd` after. For a disposable template with `guivm` and `audiovm` set to another qube, both an unnamed disposable (`admin.vm.CreateDisposable`) and a named one (`qvm-create --class DispVM`) had `guivm-dom0` and `audiovm-dom0` next to the correct tags before; with this PR they carry only the correct `guivm-*`/`audiovm-*` tags. Disposables of a template on default guivm/audiovm keep `guivm-dom0 audiovm-dom0`, and `qvm-run --dispvm` works in both runs. Raw log and traces: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/993fe4e6dd64e6ed3c707462d633b4b54454e0e1/proofs/QubesOS__qubes-core-admin__1014/README.md
+
+
+```text
+[10:54:09] [before] case 1: template e2e-l1-dvm with guivm=e2e-l1-a audiovm=e2e-l1-a
+  disposable disp7473: guivm=e2e-l1-a audiovm=e2e-l1-a tags=['audiovm-dom0', 'audiovm-e2e-l1-a', 'guivm-dom0', 'guivm-e2e-l1-a']
+[10:54:33] [after] case 1: template e2e-l1-dvm with guivm=e2e-l1-a audiovm=e2e-l1-a
+  disposable disp1476: guivm=e2e-l1-a audiovm=e2e-l1-a tags=['audiovm-e2e-l1-a', 'guivm-e2e-l1-a']
+```
+
+Full traces of the end-to-end runs (verbatim; lab host names removed):
+
+How the RPMs were built, the versions and file hashes, and the restore of the stock packages afterwards: [build](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/993fe4e6dd64e6ed3c707462d633b4b54454e0e1/proofs/QubesOS__qubes-core-admin__1014/traces/01-build-how-the-tested-packages-were-made.txt), [setup](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/993fe4e6dd64e6ed3c707462d633b4b54454e0e1/proofs/QubesOS__qubes-core-admin__1014/traces/02-setup-versions-and-stock-file-hashes.txt), [restore](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/993fe4e6dd64e6ed3c707462d633b4b54454e0e1/proofs/QubesOS__qubes-core-admin__1014/traces/05-restore-of-the-stock-packages-and-final-check.txt).
+
+
+<details><summary>Before run: qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch.rpm</summary>
+
+```text
+[10:54:00] ##### ARM before: pkgs/rpms/l1d6f47cb4/qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch.rpm
+[10:54:00] installing qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch.rpm
+qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc4########################################
+Cleaning up / removing...
+qubes-core-dom0-4.3.53-1.fc41         ########################################
+[10:54:08] now: qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch; qubesd=active qmemman=active
+c89eefce7fb2c8b17b323a43a5418d63e96c41fbc88352b3d7237c200b4d1774 /usr/lib/python3.13/site-packages/qubes/api/admin.py
+59d070d6e06b887c1585e3f9aa8fb514d1696b24e3ede422f2a6db38ebe517ef /usr/lib/python3.13/site-packages/qubes/ext/admin.py
+1462ef58e7056a8152a2870041f5fc0c40d2268cd88397efb52e29962baef94a /usr/lib/python3.13/site-packages/qubes/ext/audio.py
+16becaf73f4c7e42ded30e32bf082c49aa8b8f4805e9adfb6fa2cc09f12598bf /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+0ecaffe71a3720ae87619bd20146a100c8497b22740783da0b78a57ed3ce6411 /usr/lib/python3.13/site-packages/qubes/qmemman/systemstate.py
+404d7f77a6586c0f3a621c0ee460a3c4b3a4957423e29bcc5038e8f4aead1e22 /usr/lib/python3.13/site-packages/qubes/tarwriter.py
+cbb37854df3913a1b0f29581e94e92464e193fafbb8160d98133ed1cd3cbaacc /usr/lib/python3.13/site-packages/qubes/tests/tarwriter.py
+ee7d4d9554b9e9a4b49b00ae9d04e982b3c930c70ac21382339c5ba0cc3e12d7 /usr/lib/python3.13/site-packages/qubes/tests/vm/dispvm.py
+bb69e732a4b4f12f7e5867aae5eb2a732d50cfb4016c2745ddbd40852cb610f0 /usr/lib/python3.13/site-packages/qubes/tests/vm/qubesvm.py
+fc870b8567198c5b23341660b9ec6a08bf92367577490c7460ea328a22401b49 /usr/lib/python3.13/site-packages/qubes/tools/qmemmand.py
+322ab39445196b40e2ddf02b19d11f266353099f059921996cdbc9f65e8e5c58 /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+992401a17c7bb3de8e88e958744e77b24ef91d69df1d1608bc507574dfc09944 /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py
+[10:54:08] [before] default_guivm=dom0 default_audiovm=dom0
+[10:54:09] [before] case 1: template e2e-l1-dvm with guivm=e2e-l1-a audiovm=e2e-l1-a
+  disposable disp7473: guivm=e2e-l1-a audiovm=e2e-l1-a tags=['audiovm-dom0', 'audiovm-e2e-l1-a', 'guivm-dom0', 'guivm-e2e-l1-a']
+[10:54:09] [before] case 1b: named disposable from the same template (qvm-create --class DispVM)
+[10:54:09]   e2e-l1-ndisp: guivm=e2e-l1-a audiovm=e2e-l1-a tags=audiovm-dom0 audiovm-e2e-l1-a guivm-dom0 guivm-e2e-l1-a 
+[10:54:10] [before] case 2 (regression): template with default guivm=dom0 audiovm=dom0
+  disposable disp8678: guivm=dom0 audiovm=dom0 tags=['audiovm-dom0', 'guivm-dom0']
+[10:54:10] [before] remove the unnamed disposables (never started)
+  removed disp7473
+  removed disp8678
+[10:54:11] [before] case 3: disposable actually started: qvm-run --dispvm=e2e-l1-dvm (default guivm) echo
+started-in-disp1490
+[10:54:20] ##### ARM before done
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/993fe4e6dd64e6ed3c707462d633b4b54454e0e1/proofs/QubesOS__qubes-core-admin__1014/traces/03-before-run-qubes-core-dom0-4-4-1-1-l1d6f47cb4-fc41.txt
+
+</details>
+
+<details><summary>After run: qubes-core-dom0-4.4.1-1.l1pr1014.fc41.noarch.rpm</summary>
+
+```text
+[10:54:20] ##### ARM after: pkgs/rpms/l1pr1014/qubes-core-dom0-4.4.1-1.l1pr1014.fc41.noarch.rpm
+[10:54:20] installing qubes-core-dom0-4.4.1-1.l1pr1014.fc41.noarch.rpm
+qubes-core-dom0-4.4.1-1.l1pr1014.fc41 ########################################
+Cleaning up / removing...
+qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc4########################################
+[10:54:32] now: qubes-core-dom0-4.4.1-1.l1pr1014.fc41.noarch; qubesd=active qmemman=active
+c89eefce7fb2c8b17b323a43a5418d63e96c41fbc88352b3d7237c200b4d1774 /usr/lib/python3.13/site-packages/qubes/api/admin.py
+59d070d6e06b887c1585e3f9aa8fb514d1696b24e3ede422f2a6db38ebe517ef /usr/lib/python3.13/site-packages/qubes/ext/admin.py
+bb8b0dedca611a27e10eb8e9dd60f1abe2a0b375ba6d75d612532673cb86e653 /usr/lib/python3.13/site-packages/qubes/ext/audio.py
+cf9d3063b383732e22680d9c67d7de5dc7c6dbb1302d0295f5271091bb42b843 /usr/lib/python3.13/site-packages/qubes/ext/gui.py
+0ecaffe71a3720ae87619bd20146a100c8497b22740783da0b78a57ed3ce6411 /usr/lib/python3.13/site-packages/qubes/qmemman/systemstate.py
+404d7f77a6586c0f3a621c0ee460a3c4b3a4957423e29bcc5038e8f4aead1e22 /usr/lib/python3.13/site-packages/qubes/tarwriter.py
+cbb37854df3913a1b0f29581e94e92464e193fafbb8160d98133ed1cd3cbaacc /usr/lib/python3.13/site-packages/qubes/tests/tarwriter.py
+ee7d4d9554b9e9a4b49b00ae9d04e982b3c930c70ac21382339c5ba0cc3e12d7 /usr/lib/python3.13/site-packages/qubes/tests/vm/dispvm.py
+bb69e732a4b4f12f7e5867aae5eb2a732d50cfb4016c2745ddbd40852cb610f0 /usr/lib/python3.13/site-packages/qubes/tests/vm/qubesvm.py
+fc870b8567198c5b23341660b9ec6a08bf92367577490c7460ea328a22401b49 /usr/lib/python3.13/site-packages/qubes/tools/qmemmand.py
+322ab39445196b40e2ddf02b19d11f266353099f059921996cdbc9f65e8e5c58 /usr/lib/python3.13/site-packages/qubes/vm/dispvm.py
+992401a17c7bb3de8e88e958744e77b24ef91d69df1d1608bc507574dfc09944 /usr/lib/python3.13/site-packages/qubes/vm/qubesvm.py
+[10:54:32] [after] default_guivm=dom0 default_audiovm=dom0
+[10:54:33] [after] case 1: template e2e-l1-dvm with guivm=e2e-l1-a audiovm=e2e-l1-a
+  disposable disp1476: guivm=e2e-l1-a audiovm=e2e-l1-a tags=['audiovm-e2e-l1-a', 'guivm-e2e-l1-a']
+[10:54:33] [after] case 1b: named disposable from the same template (qvm-create --class DispVM)
+[10:54:34]   e2e-l1-ndisp: guivm=e2e-l1-a audiovm=e2e-l1-a tags=audiovm-e2e-l1-a guivm-e2e-l1-a 
+[10:54:34] [after] case 2 (regression): template with default guivm=dom0 audiovm=dom0
+  disposable disp2965: guivm=dom0 audiovm=dom0 tags=['audiovm-dom0', 'guivm-dom0']
+[10:54:35] [after] remove the unnamed disposables (never started)
+  removed disp1476
+  removed disp2965
+[10:54:36] [after] case 3: disposable actually started: qvm-run --dispvm=e2e-l1-dvm (default guivm) echo
+started-in-disp5293
+[10:54:45] ##### ARM after done
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/993fe4e6dd64e6ed3c707462d633b4b54454e0e1/proofs/QubesOS__qubes-core-admin__1014/traces/04-after-run-qubes-core-dom0-4-4-1-1-l1pr1014-fc41-no.txt
+
+</details>
+
+
+Written with AI assistance.
+
+
+===== REVIEWS =====
+
+===== COMMENTS =====
+--- comment by codecov at 2026-12-11T21:17:21Z: (coverage bot report, left out)

@@ -1,0 +1,577 @@
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:13:42Z
+
+################ 11399 run.log
+== 2026-12-12T11:03:00Z dom0 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6
+test.L3Ask * @tag:e2e-l3 @tag:e2e-l3 ask
+e2e-l3-s256s: guivm=e2e-l3-gui daemon pid 798790 exe a6f5ca9908311597
+e2e-l3-s256p: guivm=e2e-l3-gui daemon pid 792498 exe 099522ecbb4052fc
+reference: stock daemon a6f5ca9908311597, PR build 099522ecbb4052fc
+
+== A: a policy handler (forked by qrexec-daemon) is killed by SIGKILL while the call waits for 'ask'
+e2e-l3-s256s: daemon 798790 children: 799019 799049 
+killed handler 799019 at 11:03:28
+killed handler 799049 at 11:03:28
+caller exit=124 after 60 s (124 = still waiting at 60 s)
+  daemon log: 
+  later normal call: arglen=0 from=e2e-l3-s256s 2 exit=0 
+e2e-l3-s256p: daemon 792498 children: 801033 801039 
+killed handler 801033 at 11:04:29
+killed handler 801039 at 11:04:29
+caller exit=126 after 4 s (124 = still waiting at 60 s)
+  out: Request refused
+  daemon log: 2026-12-12 11:04:29.739 qrexec-daemon[792498]: qrexec-daemon.c:836:reap_children: Handler for connection SOCKET12 killed by signal 9, but the response (allow) was already sent 2026-12-12 11:04:29.744 qrexec-daemon[792498]: qrexec-daemon.c:848:reap_children: Handler for connection SOCKET13 killed by signal 9 
+  later normal call: arglen=0 from=e2e-l3-s256p 2 exit=0 
+
+== B: all 256 policy_pending slots in use, then a local client sends MSG_SERVICE_CONNECT with an unknown ident
+started 256 calls
+e2e-l3-s256s: pending handlers (children of the daemon): 22
+sent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed: True
+  daemon log: 2026-12-12 11:05:43.030 qrexec-daemon[798790]: qrexec-daemon.c:611:handle_cmdline_body_from_client: Connection with ident SOCKET196 not requested or already handled
+  daemon alive
+started 256 calls
+e2e-l3-s256p: pending handlers (children of the daemon): 1
+sent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed: True
+  daemon log: 2026-12-12 11:06:56.054 qrexec-daemon[792498]: qrexec-daemon.c:619:handle_cmdline_body_from_client: Connection with ident L3UNMATCHED not requested or already handled
+  daemon alive
+== done 2026-12-12T11:07:14Z
+
+################ 11399 t256.sh
+#!/bin/bash
+# PR QubesOS/qubes-core-qrexec#256: policy_pending bounds and signal-killed policy handlers.
+# e2e-l3-s256s runs under the stock qrexec-daemon, e2e-l3-s256p under the PR daemon (swap-start.sh).
+# Both have guivm=e2e-l3-gui, whose fake policy.Ask service never answers, so "ask" calls stay pending.
+set -u
+L=/root/e2e/L3/log256; mkdir -p $L
+exec > >(tee -a $L/run.log) 2>&1
+echo "== $(date -u +%FT%TZ) dom0 $(uname -r) xen $(xl info | awk '/xen_version/{print $3}')"
+grep L3Ask /etc/qubes/policy.d/30-e2e-l3.policy
+for v in e2e-l3-b e2e-l3-gui e2e-l3-s256s; do qvm-start -q $v 2>/dev/null; done
+qvm-run -q -u root --pass-io e2e-l3-gui 'mkdir -p /usr/local/etc/qubes-rpc; printf "#!/bin/sh\nexec sleep 900\n" > /usr/local/etc/qubes-rpc/policy.Ask; chmod +x /usr/local/etc/qubes-rpc/policy.Ask; echo 10000000 > /sys/module/xen_gntalloc/parameters/limit; sync'
+dpid() { pgrep -f "qrexec-daemon .* $1 " | head -1; }
+for v in e2e-l3-s256s e2e-l3-s256p; do echo "$v: guivm=$(qvm-prefs $v guivm) daemon pid $(dpid $v) exe $(sha256sum /proc/$(dpid $v)/exe | cut -c1-16)"; done
+echo "reference: stock daemon $(sha256sum /usr/sbin/qrexec-daemon | cut -c1-16), PR build $(rpm2cpio /root/e2e/L3/rpms/qrexec-256-f41/rpms/qubes-core-qrexec-dom0-4*.rpm | cpio -i --quiet --to-stdout ./usr/sbin/qrexec-daemon | sha256sum | cut -c1-16)"
+
+echo; echo "== A: a policy handler (forked by qrexec-daemon) is killed by SIGKILL while the call waits for 'ask'"
+for v in e2e-l3-s256s e2e-l3-s256p; do
+  qvm-run -q --pass-io $v 's=$(date +%s); timeout 60 qrexec-client-vm e2e-l3-b test.L3Ask </dev/null >/tmp/a.out 2>&1; rc=$?; echo "caller exit=$rc after $(( $(date +%s)-s )) s (124 = still waiting at 60 s)"; sed "s/^/  out: /" /tmp/a.out' &
+  sleep 5
+  d=$(dpid $v); kids=$(pgrep -P $d | tr '\n' ' ')
+  echo "$v: daemon $d children: $kids"
+  for k in $kids; do kill -9 $k && echo "killed handler $k at $(date +%T)"; done
+  wait $!
+  echo "  daemon log: $(tail -n 3 /var/log/qubes/qrexec.$v.log | tr '\n' ' ' | cut -c1-400)"
+  echo "  later normal call: $(qvm-run -q --pass-io $v 'echo x | timeout 20 qrexec-client-vm e2e-l3-b test.L3Count; echo exit=$?' | tr '\n' ' ')"
+done
+
+echo; echo "== B: all 256 policy_pending slots in use, then a local client sends MSG_SERVICE_CONNECT with an unknown ident"
+cat > $L/connect.py <<'EOF'
+import socket, struct, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/var/run/qubes/qrexec." + sys.argv[1])
+h = s.recv(8); t, n = struct.unpack("<II", h); ver = s.recv(n)
+s.sendall(struct.pack("<II", 0x300, 4) + ver)
+body = struct.pack("<II", 0, 0) + b"L3UNMATCHED\0"
+s.sendall(struct.pack("<II", 0x202, len(body)) + body)
+print("sent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed:", s.recv(64) == b"")
+EOF
+for v in e2e-l3-s256s e2e-l3-s256p; do
+  qvm-run -q --pass-io $v 'for i in $(seq 256); do timeout 120 qrexec-client-vm e2e-l3-b test.L3Ask </dev/null >/dev/null 2>&1 & done; sleep 1; echo started 256 calls'
+  for i in $(seq 30); do n=$(pgrep -c -P $(dpid $v)); [ "$n" -ge 256 ] && break; sleep 2; done
+  echo "$v: pending handlers (children of the daemon): $n"
+  python3 $L/connect.py $v
+  sleep 1
+  echo "  daemon log: $(grep -a 'not requested or already handled' /var/log/qubes/qrexec.$v.log | tail -n 1 | cat -v | cut -c1-300)"
+  echo "  daemon $(dpid $v >/dev/null && echo alive || echo GONE)"
+  pkill -9 -P $(dpid $v) 2>/dev/null
+done
+qvm-run -q -u root --pass-io e2e-l3-gui 'pkill -f "sleep 900"'
+qvm-shutdown -q --wait e2e-l3-s256s e2e-l3-s256p e2e-l3-gui e2e-l3-b
+echo "== done $(date -u +%FT%TZ)"
+
+################ 11400 restore-check.txt
+2026-12-12T13:33:41Z FW44 END restored qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+[13:33:40] rpm -V qubes-core-dom0: clean (only the pre-existing /var/run/qubes mode note)
+$ qvm-firewall --raw e2e-fw44-a list
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-a-1 list
+action=accept
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-a-2 list
+[exit 0]
+34:e2e-fw44-a-1: Failed to set firewall
+60:e2e-fw44-a-1: Failed to set notes
+
+################ 11400 restore-main-fix.txt (lines without traceback frames)
+[13:17:10] ##### ARM after: core-admin main d6f47cb4
+[13:17:10] installing qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch.rpm
+Cleaning up / removing...
+qubes-core-dom0-4.3.53-1.fc41         ########################################
+[13:18:00] now: qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch; qubesd=active
+[13:18:00] uname -r: 6.18.64-1.qubes.fc41.x86_64; xen: 4.19.6; Qubes release 4.3.2 (R4.3); KSM run=0
+qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc41.noarch python3-qubesadmin-4.3.36-1.fc41.noarch qubes-core-admin-client-4.3.36-1.fc41.noarch 
+0e39e605ea4c0f94f959be9dc963e62a2fe52b256beb770e648f50569b4df51b /usr/lib/python3.13/site-packages/qubes/api/__init__.py
+c89eefce7fb2c8b17b323a43a5418d63e96c41fbc88352b3d7237c200b4d1774 /usr/lib/python3.13/site-packages/qubes/api/admin.py
+ wants_payload=True,
+ wants_payload=True,
+--- 7. restore the 4.3 backup of e2e-fw44-a (empty rule list) under a new name
+$ qvm-firewall --raw e2e-fw44-a list
+[exit 0]
+$ echo y | qvm-backup-restore -p /root/e2e/fw44/bk.pass --rename-conflicting /root/e2e/fw44/bk/qubes-2026-12-12T130132
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring e2e-fw44-a...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+       name |  type |       template | netvm | label |
+ e2e-fw44-a | AppVM | debian-13-xfce |     - |   red | <-- Will be renamed to 'e2e-fw44-a-1'
+
+e2e-fw44-a-1: Failed to set firewall
+Traceback (most recent call last):
+qubesadmin.exc.ProtocolError: expected payload
+e2e-fw44-a-1: Failed to set notes
+Traceback (most recent call last):
+qubesadmin.exc.ProtocolError: expected payload
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+[exit 0]
+restored as: <none>
+2026-12-12T13:23:56+00:00 dom0 qubesd[68181]: WARNING app[68181]: failed call b'admin.vm.firewall.Set'+b'' (b'dom0' → b'e2e-fw44-a-1') with payload of 0 bytes due to ProtocolError('expected payload')
+2026-12-12T13:23:57+00:00 dom0 qubesd[68181]: WARNING app[68181]: failed call b'admin.vm.notes.Set'+b'' (b'dom0' → b'e2e-fw44-a-1') with payload of 0 bytes due to ProtocolError('expected payload')
+[13:24:03] ##### ARM fix: main d6f47cb4 + fix
+[13:24:03] installing qubes-core-dom0-4.4.1-1.fw44fix.fc41.noarch.rpm
+Cleaning up / removing...
+qubes-core-dom0-4.4.1-1.l1d6f47cb4.fc4########################################
+[13:25:11] now: qubes-core-dom0-4.4.1-1.fw44fix.fc41.noarch; qubesd=active
+[13:25:12] uname -r: 6.18.64-1.qubes.fc41.x86_64; xen: 4.19.6; Qubes release 4.3.2 (R4.3); KSM run=0
+qubes-core-dom0-4.4.1-1.fw44fix.fc41.noarch python3-qubesadmin-4.3.36-1.fc41.noarch qubes-core-admin-client-4.3.36-1.fc41.noarch 
+0e39e605ea4c0f94f959be9dc963e62a2fe52b256beb770e648f50569b4df51b /usr/lib/python3.13/site-packages/qubes/api/__init__.py
+6de92912346e9485fd24a4a3dcaf21a1b35723a0d00dc3e16c4a06046677bc95 /usr/lib/python3.13/site-packages/qubes/api/admin.py
+ wants_payload=None,
+ wants_payload=None,
+--- 7. restore the 4.3 backup of e2e-fw44-a (empty rule list) under a new name
+$ qvm-firewall --raw e2e-fw44-a list
+[exit 0]
+$ echo y | qvm-backup-restore -p /root/e2e/fw44/bk.pass --rename-conflicting /root/e2e/fw44/bk/qubes-2026-12-12T130132
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring e2e-fw44-a...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+       name |  type |       template | netvm | label |
+ e2e-fw44-a | AppVM | debian-13-xfce |     - |   red | <-- Will be renamed to 'e2e-fw44-a-2'
+
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+[exit 0]
+restored as: <none>
+[13:32:14] ##### done
+
+################ 11400 arm-main.txt step 6 (clone), lines without traceback frames
+--- 6. qvm-clone of e2e-fw44-a, whose rule list is empty (set on 4.3)
+$ qvm-firewall --raw e2e-fw44-a list
+[exit 0]
+$ qvm-clone e2e-fw44-a e2e-fw44-c
+Traceback (most recent call last):
+qubesadmin.exc.ProtocolError: expected payload
+[exit 1]
+$ qvm-check e2e-fw44-c
+qvm-check: e2e-fw44-c: exists
+[exit 0]
+$ qvm-firewall --raw e2e-fw44-c list
+action=accept
+[exit 0]
+$ qvm-remove -f e2e-fw44-c
+[exit 0]
+--- 7. restore the 4.3 backup of e2e-fw44-a (empty rule list) under a new name
+ls: cannot access '/root/e2e/fw44/bk/qubes-backup-*': No such file or directory
+$ qvm-backup-restore -y -p /root/e2e/fw44/bk.pass --rename-conflicting
+usage: qvm-backup-restore [--verbose] [--quiet] [--help] [--version]
+                          [--verify-only] [--skip-broken] [--ignore-missing]
+                          [--skip-conflicting] [--rename-conflicting]
+                          [-x EXCLUDE] [--skip-dom0-home]
+                          [--ignore-username-mismatch] [--ignore-size-limit]
+                          [--compression-filter COMPRESSION] [-d APPVM]
+                          [-p PASS_FILE] [--auto-close]
+                          [--location-is-service] [--paranoid-mode]
+                          backup_location [vms ...]
+qvm-backup-restore: error: the following arguments are required: backup_location
+[exit 2]
+restored as: <none>
+--- qubesd journal
+
+################ 11401 run-c545.log lines about scrypt-work
+43-        File "/root/QubesIncoming/backup#restore/tmpvfku089w/qubes-restored.xml", line 1843
+44-      lxml.etree.XMLSyntaxError: Comment too big found, line 1843, column 10003067
+45:[12:19:23] [before] verify-only scrypt-work.bk: exit=124 (killed by timeout 60s) after 60.0s; scrypt processes still running at the end: 0
+46-      app: Checking backup content...
+47-[12:19:23] [before] regression: full restore of the honest backup (--rename-conflicting)
+48-qubesadmin.backup: -> Done.
+49-qubesadmin.backup: -> Please install updates for all the restored templates.
+50-[12:19:43] [before] restore exit=0
+51-usage: qvm-start [--verbose] [--quiet] [--help] [--version] [--all]
+--
+107-      qubesadmin.exc.QubesException: Failed to extract: qubes.xml.000
+108-      qvm-backup-restore: error: unable to extract the qubes backup. Check extracting process errors.
+109:[12:20:14] [after] verify-only scrypt-work.bk: exit=1 after 0.4s; scrypt processes still running at the end: 0
+110-      app: Checking backup content...
+111-      qvm-backup-restore: error: Corrupted backup header (hmac verification failed). Is the password correct?
+112-[12:20:14] [after] regression: full restore of the honest backup (--rename-conflicting)
+113-qubesadmin.backup: -> Done.
+114-qubesadmin.backup: -> Please install updates for all the restored templates.
+115-[12:20:34] [after] restore exit=0
+
+################ 11401 published craft545.py sha256
+dae98c5892a1819858477d91d61d41691658e92a017fbf50a6c9b27f672b884b  -
+
+################ 11404 baremetal-install-keys.log
+# Bare-metal Qubes OS 4.3.2 dom0 installed from the R4.3.2 ISO with Anaconda (read-only checks, 2026-12-12T16:23:38Z)
+$ cat /etc/qubes-release
+Qubes release 4.3.2 (R4.3)
+$ rpm -q qubes-release anaconda-core qubes-repo-devel
+qubes-release-4.3-6.fc41.noarch
+anaconda-core-41.35-3.fc41.x86_64
+package qubes-repo-devel is not installed
+$ rpm -qi qubes-release | grep Install
+Install Date: Thu 10 Dec 2026 09:29:37 AM UTC
+$ rpm -qa gpg-pubkey --qf "%{VERSION}  %{INSTALLTIME:date}  %{SUMMARY}\n"
+e99d6ad1  Thu 10 Dec 2026 09:40:49 AM UTC  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+7f3fada4  Thu 10 Dec 2026 09:40:50 AM UTC  Qubes OS Release 4.3 Signing Key public key
+b8d0b898  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Community Templates Signing Key public key
+9baef944  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Release 4.3 Unstable Signing Key public key
+1cbe626c  Thu 10 Dec 2026 10:06:20 AM UTC  Qubes OS Devel Host Packages Signing Key public key
+$ ls /etc/pki/rpm-gpg
+RPM-GPG-KEY-fedora-41-primary
+RPM-GPG-KEY-qubes-4.3-primary
+RPM-GPG-KEY-qubes-4.3-templates-community
+RPM-GPG-KEY-qubes-4.3-unstable
+RPM-GPG-KEY-qubes-devel-primary
+$ grep -h gpgkey /etc/yum.repos.d/*.repo | sort | uniq -c
+      6 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-41-primary
+      3 gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+      1 gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-unstable
+$ cat /usr/share/anaconda/post-scripts/50-qubes.ks  (installer copy is not in dom0; the anaconda package ships it)
+/usr/share/anaconda/post-scripts
+/usr/share/anaconda/post-scripts/30-qubes-templates.ks
+/usr/share/anaconda/post-scripts/40-set-hostname.ks
+/usr/share/anaconda/post-scripts/50-qubes.ks
+/usr/share/anaconda/post-scripts/60-systemd-preset.ks
+%post
+
+rpm --import /etc/pki/rpm-gpg/*
+
+%end
+$ grep "Importing GPG key" /var/log/anaconda/packaging.log
+INFO:anaconda.modules.payloads.payload.dnf.installation:Importing GPG key to RPM database: /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-41-primary
+INFO:anaconda.modules.payloads.payload.dnf.installation:Importing GPG key to RPM database: /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-4.3-primary
+$ ls -l --time-style=+%T /var/log/anaconda/ks-script-*.log   (installer %post scripts)
+
+################ 11404 live-e2e-qubes-release.log (first 60 lines)
+[*] waiting for /root/e2e/LOCK
+=== environment
+hostname: dom0  boot_id: 67a87fa9-1d40-4abe-a6a0-7488be1aa60a  date: 2026-12-12T16:25:21Z
+Qubes release 4.3.2 (R4.3)
+updatevm: sys-firewall
+qubes-release-4.3-6.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+qubes-rpm-oxide-0.2.9-1.fc41.x86_64
+rpm-4.20.1-1.fc41.x86_64
+dnf5-5.2.17.0-1.fc41.x86_64
+dom0 rpmdb keys before (fresh-install set):
+  1cbe626c  Qubes OS Devel Host Packages Signing Key public key
+  7f3fada4  Qubes OS Release 4.3 Signing Key public key
+  9baef944  Qubes OS Release 4.3 Unstable Signing Key public key
+  b8d0b898  Qubes OS Release 4.3 Community Templates Signing Key public key
+  e99d6ad1  Fedora (41) <fedora-41-primary@fedoraproject.org> public key
+=== UpdateVM (sys-firewall): fetch one devel build and its R4.3 counterpart from yum.qubes-os.org
+total 636
+-rw-r--r--. 1 user user  69569 Dec 12 16:25 qubes-release-4.3-6.fc41.noarch.rpm
+-rw-r--r--. 1 user user  11145 Dec 12 16:25 qubes-release-notes-4.3-6.fc41.noarch.rpm
+-rw-r--r--. 1 user user 286654 Dec 12 16:25 qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
+-rw-r--r--. 1 user user 280666 Dec 12 16:25 qubes-rpm-oxide-0.2.9-1.fc41.x86_64.rpm
+/root/e2e/exp-u1-sub/stock/qubes-release-4.3-6.fc41.noarch.rpm: digests signatures OK
+/root/e2e/exp-u1-sub/stock/qubes-release-notes-4.3-6.fc41.noarch.rpm: digests signatures OK
+
+=== BEFORE: stock qubes-release-4.3-6, UpdateVM sends the devel build
+ Upgrading:          1 package
+ Replacing:          1 package
+
+Total size of inbound packages is 276 KiB. Need to download 0 B.
+After this operation, 5 KiB extra will be used (install 913 KiB, remove 908 KiB).
+The operation will only download packages for the transaction.
+[1/1] qubes-rpm-oxide-0:0.2.9-1.1.fc41. 100% |   0.0   B/s |   0.0   B |  00m00s
+>>> Already downloaded                                                          
+--------------------------------------------------------------------------------
+[1/1] Total                             100% |   0.0   B/s |   0.0   B |  00m00s
+Complete!
+qubes-rpm-oxide.x86_64 0.2.9-1.1.fc41 qubes-dom0-cached
+qubes-dom0-update exit: 0
+  received: qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm
+/var/lib/qubes/updates/rpm/qubes-rpm-oxide-0.2.9-1.1.fc41.x86_64.rpm: digests signatures OK
+  signed by key: EdDSA/SHA256, Mon 22 Dec 2025 01:24:29 PM UTC, Key ID c7abbe591cbe626c
+
+=== AFTER: install patched qubes-release-4.3-6.1 (built from release4.3 + patch)
+Verifying...                          ########################################
+Preparing...                          ########################################
+Updating / installing...
+qubes-release-notes-4.3-6.1.fc41      ########################################
+qubes-release-4.3-6.1.fc41            ########################################
+Cleaning up / removing...
+qubes-release-notes-4.3-6.fc41        ########################################
+qubes-release-4.3-6.fc41              ########################################
+Running timer as unit: run-rff09ab59565944d6901a57c39094080c.timer
+Will run service as unit: run-rff09ab59565944d6901a57c39094080c.service
+posttrans unit: run-rff09ab59565944d6901a57c39094080c
+  ExecStart: { path=/bin/sh ; argv[]=/bin/sh -c for k in $1; do rpm -q "$k" >/dev/null 2>&1 && rpm -e "$k"; done; for k in $2; do [ -e "$k" ] && rpm --import "$k"; done sh gpg-pubkey-fdb19c98-56fd6333              gpg-pubkey-12c944d0-5d5156ab              gpg-pubkey-03fa5082-546c9ad2              gpg-pubkey-0c8231bf-546e0afc              gpg-pubkey-a3c773ad-546e036b              gpg-pubkey-9e2795e
+unit exit: 0
+/etc/pki/rpm-gpg:
+  RPM-GPG-KEY-fedora-41-primary
+  RPM-GPG-KEY-qubes-4.3-primary
+
+################ 11405 t5-filesender-before-after.log
+=== T5 2026-12-12T15:59:15Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch; KSM in dom0: 0
+2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  x/file-sender-patched.exe
+bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  x/file-sender-stock.exe
+2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  C:\Users\Public\u11\file-sender-patched.exe
+bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  C:\Users\Public\u11\file-sender-stock.exe
+1748c2681c5362515ed528df5883b505608db15853cdc36ba320abe8cd0d8a42  C:\Program Files\Qubes Tools\qubes-rpc-services\file-sender.exe
+--- scenario link-to-sibling, sender build: installed
+    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/more
+      ./fwd/more/not-selected.txt
+      ./fwd/photo.txt
+    sender has exited
+--- scenario link-to-sibling, sender build: stock
+    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/more
+      ./fwd/more/not-selected.txt
+      ./fwd/photo.txt
+    sender has exited
+--- scenario link-to-sibling, sender build: patched
+    linux-test first sent: d:other f:other/not-selected.txt:x d:fwd f:fwd/photo.txt:holiday l:fwd/more:../other
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+    sender has exited
+--- scenario link-to-parent, sender build: installed
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+    sender still running after 15 s (pid 9112); stopped by the test
+--- scenario link-to-parent, sender build: stock
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+    sender still running after 15 s (pid 7204); stopped by the test
+--- scenario link-to-parent, sender build: patched
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday l:fwd/up:..
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+2026-12-12 16:02:15.815 qrexec-client[1543933]: process_io.c:251:qrexec_process_io: vchan connection closed early (fds: 1 -1 -1, status: -1 -1)
+--- scenario no-links-regression, sender build: installed
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday d:fwd/sub f:fwd/sub/notes.txt:n d:fwd/sub/empty
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+
+################ 11406 1-before serial log: selected lines with their line numbers
+5:(XEN) Bootloader: qemu
+249:[    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0
+748:[   16.230233] usb-storage 2-1:1.0: USB Mass Storage device detected
+749:[   16.237599] scsi host7: usb-storage 2-1:1.0
+750:[   16.237669] usbcore: registered new interface driver usb-storage
+760:[   17.331732] sd 7:0:0:0: [sda] Attached SCSI removable disk
+823:[   28.241664] systemd[1]: Starting systemd-network-generator.service - Generate network units from Kernel command line...
+848:EXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)
+895:[anaconda]1:main* 2:shell  3:log  4:storage-log  5:program-log  6:packaging-log [m(B[?25h[1;1H[?25l[7m[24;1H[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 [m(B[?25h[1;1HStarting installer, one moment...
+896:anaconda 41.35-3.fc41 for Qubes OS R4.3 started.
+902:17:13:26 Running pre-installation scripts
+903:EXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)
+904:[?7727h[m(B[?25h[1;1H[1;24r[9;1H[?25l[HStarting installer, one moment...[K
+905:anaconda 41.35-3.fc41 for Qubes OS R4.3 started.[K
+911:17:13:26 Running pre-installation scripts[K
+927:[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 [m(B[?25h[9;1H17:13:28 Not asking for VNC because of an automated install
+
+################ 11406 2-control serial log: selected lines
+249:[    0.653649] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0
+746:[   16.059785] usb-storage 2-1:1.0: USB Mass Storage device detected
+747:[   16.068821] scsi host7: usb-storage 2-1:1.0
+748:[   16.073671] usbcore: registered new interface driver usb-storage
+758:[   17.215980] sd 7:0:0:0: [sda] Attached SCSI removable disk
+822:[   25.357665] systemd[1]: Starting systemd-network-generator.service - Generate network units from Kernel command line...
+890:[anaconda]1:main* 2:shell  3:log  4:storage-log  5:program-log  6:packaging-log [m(B[?25h[1;1H[?25l[7m[24;1H[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 [m(B[?25h[1;1HStarting installer, one moment...
+891:anaconda 41.35-3.fc41 for Qubes OS R4.3 started.
+897:[?7727h[m(B[?25h[1;1H[1;24r[8;1H[?25l[HStarting installer, one moment...[K
+898:anaconda 41.35-3.fc41 for Qubes OS R4.3 started.[K
+920:[anaconda]1:main* 2:shell  3:log  4:storage-log >Switch tab: Alt+Tab | Help: F1 [m(B[?25h[8;1H================================================================================[9;1H========================================================================
+921:custom partitioning for full control over the disk layout. Would you like to use[12;1HVNC mode instead?[14;1H1) Start VNC
+922:2) Use text mode[17;1HFailed to adjust memory pressure threshold, ignoring: Device or resource busy
+
+################ 11406 oemdrv-e2e.log: how the runs were booted
+333:+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0016-Use-installer-kernel-parameters-as-default-for-insta.patch
+349:+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0024-utils-avoid-adding-duplicated-kernel-entries.patch
+351:+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0025-Use-kernel-install-instead-of-grubby-to-regenerate.patch
+369:+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0034-Do-not-add-resume-to-the-kernel-cmdline.patch
+379:+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0039-Install-kernel-latest-package-via-requirements-inste.patch
+389:+ /usr/lib/rpm/rpmuncompress /root/rpmbuild/SOURCES/0044-Deduplicate-kernel-versions-not-kernel-paths.patch
+443:+ cd /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build
+444:+ '[' /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT '!=' / ']'
+445:+ rm -rf /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT
+446:++ dirname /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT
+447:+ mkdir -p /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build
+448:+ mkdir /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT
+469:+ mkdir -p /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT/usr/lib/systemd/system/anaconda.service.d
+483:+ /usr/bin/add-determinism --brp -j32 /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT
+488:Processing files: oemdrv-dd-marker-1.0-1.x86_64
+489:Provides: installer-enhancement = 19.0 oemdrv-dd-marker = 1.0-1 oemdrv-dd-marker(x86-64) = 1.0-1
+491:Checking for unpackaged file(s): /usr/lib/rpm/check-files /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build/BUILDROOT
+492:Wrote: /root/rpmbuild/RPMS/x86_64/oemdrv-dd-marker-1.0-1.x86_64.rpm
+495:+ cd /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build
+496:+ test -d /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build
+497:+ /usr/bin/chmod -Rf a+rX,u+w,g-w,o-w /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build
+498:+ rm -rf /root/rpmbuild/BUILD/oemdrv-dd-marker-1.0-build
+505:+ cd /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/built-hooks && printf '%s\n' var/lib/dracut/hooks/pre-trigger/50-kickstart-genrules.sh var/lib/dracut/hooks/pre-trigger/55-driver-updates-genrules.sh | cpio -o -H newc -R 0:0 --quiet | xz --check=crc32 -9 > /srv/qubes-lab/runs/completion-20
+507:a6d2a47059e8fdeff2a655935041749c9ea22b5dc30dea9a355f8cd8cf3c3d6d  /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/pxe/oemdrv-fix-overlay.cpio.xz
+509:+ cp /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/rpmbuild/oemdrv-dd-marker-1.0-1.x86_64.rpm /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/rpms/x86_64/
+510:+ rm -f /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-oemdrv.img && dd if=/dev/zero of=/srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-oemdrv.img bs=1M count=32 status=none
+511:+ mkfs.vfat -n OEMDRV /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-oemdrv.img >/dev/null
+512:+ mcopy -s -i /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-oemdrv.img /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/ks.cfg /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/rhdd3 /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/rpms ::
+513:+ cp /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/rpmbuild/oemdrv-dd-marker-1.0-1.x86_64.rpm /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/rpms/x86_64/
+514:+ rm -f /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-notoem.img && dd if=/dev/zero of=/srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-notoem.img bs=1M count=32 status=none
+515:+ mkfs.vfat -n NOTOEM /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-notoem.img >/dev/null
+516:+ mcopy -s -i /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/stick-notoem.img /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/ks.cfg /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/rhdd3 /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/usb-tree/rpms ::
+518:=== BOOTING INSTALLER RUN: 1-before-stock-oemdrv ===
+519:[1-before-stock-oemdrv] Anaconda stage 2 started at +44.0s
+520:[1-before-stock-oemdrv] Captured full-screen framebuffer screenshot /srv/qubes-lab/runs/completion-20261212/EXP-U9-ver/runs/1-before-stock-oemdrv/installer-screen.png
+521:=== RESULT 1-before-stock-oemdrv: ks_markers=1 dd_markers=1 ===
+522:   [    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0
+524:   EXP-U9-OEMDRV-DD: unsigned driver-update RPM from OEMDRV executed as uid=0 (root)
+526:   EXP-U9-OEMDRV-KS: /ks.cfg from attached volume executed as uid=0 (root)
+530:=== BOOTING INSTALLER RUN: 2-control-stock-notoem ===
+
+################ 11403 pt-shipped.log (guest part)
+=== variant=shipped host=bare-metal host 2 boot_id=ef0697c8-6fe4-404b-a5cb-a2e10a927de9 2026-12-12T15:36:25Z
+xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64
+xen-4.19.6-7.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+package kernel-latest is not installed
+6.18.66-2.qubes.fc41.x86_64
+rootfs in use: 9e7934a24e2fa04f968d9bf11ab956aa7c35f1cb87d6b73d8d883ae5ef448778  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
+stubdom: e2e-t6l-pt-dm domid 171
+guest device: 0000:00:06.0 | kernel 6.18.66-2.qubes.fc41.x86_64
+driver before: /sys/bus/pci/drivers/xhci_hcd
+unbound 0000:00:06.0 from xhci_hcd
+BAR0 lo=0xf2010004 hi=0x00000000 -> address 0xf2010000, flags 0x4; COMMAND=0x0102 (memory decode on)
+free target address for BAR0: 0xf2030000
+
+config space (first 64 bytes) before:
+00: 86 80 ed 43 02 01 90 02 11 30 03 0c 00 40 00 00
+10: 04 00 01 f2 00 00 00 00 00 00 00 00 00 00 00 00
+20: 00 00 00 00 00 00 00 00 00 00 00 00 58 14 00 10
+30: 00 00 00 00 70 00 00 00 00 00 00 00 10 01 00 00
+[0 baseline] config: BAR0=0xf2010004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+
+step 1: one 4-byte write to BAR0, memory decode stays on
+  $ setpci -s 0000:00:06.0 BASE_ADDRESS_0.L=0xf2030004
+[1 after 4-byte BAR0 write] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+config space (first 64 bytes) after step 1:
+00: 86 80 ed 43 02 01 90 02 11 30 03 0c 00 40 00 00
+10: 04 00 03 f2 00 00 00 00 00 00 00 00 00 00 00 00
+20: 00 00 00 00 00 00 00 00 00 00 00 00 58 14 00 10
+30: 00 00 00 00 70 00 00 00 00 00 00 00 10 01 00 00
+
+step 2: toggle memory decode off and on (2-byte COMMAND writes)
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x100
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x102
+[2 after COMMAND toggle] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0xffffffff | new 0xf2030000+0 = 0x01200080
+
+step 3: move BAR0 back with one 4-byte write, decode on
+  $ setpci -s 0000:00:06.0 BASE_ADDRESS_0.L=0xf2010004
+[3 after 4-byte write back] config: BAR0=0xf2010004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0xffffffff | new 0xf2030000+0 = 0x01200080
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x100
+  $ setpci -s 0000:00:06.0 COMMAND.W=0x102
+[4 after COMMAND toggle] config: BAR0=0xf2010004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+
+rebound 0000:00:06.0 to xhci_hcd
+regression: lsusb in guest:
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 003 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+[   25.679976] usb usb2: Product: xHCI Host Controller
+[   25.679985] usb usb2: Manufacturer: Linux 6.18.66-2.qubes.fc41.x86_64 xhci-hcd
+[   25.680394] usb usb3: Product: xHCI Host Controller
+[   25.680403] usb usb3: Manufacturer: Linux 6.18.66-2.qubes.fc41.x86_64 xhci-hcd
+--- stubdom console (xen_pt lines, last 30):
+[2026-12-12 15:34:35] blkfront: xvdd: barrier or flush: disabled; persistent grants: enabled; indirect descriptors: enabled; bounce buffer: enabled
+[2026-12-12 15:34:36] [00:06.0] xen_pt_realize: Assigning real physical device 00:14.0 to devfn 0x30
+[2026-12-12 15:34:36] [00:06.0] xen_pt_register_regions: IO region 0 registered (size=0x00010000 base_addr=0xa3400000 type: 0x4)
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0006 mismatch! Emulated=0x0010, host=0x0290, syncing to 0x0290.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0010 mismatch! Emulated=0x0000, host=0xa3400004, syncing to 0xa3400004.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0072 mismatch! Emulated=0x0000, host=0x01c2, syncing to 0x0002.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_pm_ctrl_reg_init_off: PCI power management control passthrough is off
+[2026-12-12 15:34:36] [00:06.0] xen_pt_config_reg_init: Offset 0x0082 mismatch! Emulated=0x0000, host=0x0086, syncing to 0x0080.
+[2026-12-12 15:34:36] [00:06.0] xen_pt_pci_intx: intx=1
+[2026-12-12 15:34:36] [00:06.0] xen_pt_realize: Real physical device 00:14.0 registered successfully
+[2026-12-12 15:34:36] from-unix: {"return": [{"bus": 0, "devices": [{"irq_pin": 0, "bus": 0, "qdev_id": "", "slot": 0, "class_info": {"class": 1536, "desc": "Host bridge"}, "id": {"device": 4663, "sub
+[2026-12-12 15:34:41] [00:06.0] xen_pt_msgctrl_reg_write: setup MSI (register: 87).
+[2026-12-12 15:34:41] [00:06.0] xen_pt_msi_setup: MSI mapped with pirq 151.
+[2026-12-12 15:35:03] [00:06.0] xen_pt_msi_set_enable: disabling MSI.
+[2026-12-12 15:36:27] blkfront: xvdd: barrier or flush: disabled; persistent grants: enabled; indirect descriptors: enabled; bounce buffer: enabled
+[2026-12-12 15:36:27] [00:06.0] xen_pt_realize: Assigning real physical device 00:14.0 to devfn 0x30
+[2026-12-12 15:36:27] [00:06.0] xen_pt_register_regions: IO region 0 registered (size=0x00010000 base_addr=0xa3400000 type: 0x4)
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0006 mismatch! Emulated=0x0010, host=0x0290, syncing to 0x0290.
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0010 mismatch! Emulated=0x0000, host=0xa3400004, syncing to 0xa3400004.
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0072 mismatch! Emulated=0x0000, host=0x01c2, syncing to 0x0002.
+[2026-12-12 15:36:27] [00:06.0] xen_pt_pm_ctrl_reg_init_off: PCI power management control passthrough is off
+[2026-12-12 15:36:27] [00:06.0] xen_pt_config_reg_init: Offset 0x0082 mismatch! Emulated=0x0000, host=0x0086, syncing to 0x0080.
+
+################ 11403 fix diff
+diff --git a/hw/xen/xen_pt.c b/hw/xen/xen_pt.c
+index 29744d4..fc84f71 100644
+--- a/hw/xen/xen_pt.c
++++ b/hw/xen/xen_pt.c
+@@ -371,7 +371,7 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+                 return;
+             }
+ 
+-            emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
++            emul_mask |= (uint32_t)(((1ULL << (reg->size * 8)) - 1ULL) << ((find_addr & 3) * 8));
+ 
+             /* calculate next address to find */
+             emul_len -= reg->size;
+@@ -400,21 +400,25 @@ static void xen_pt_pci_write_config(PCIDevice *d, uint32_t addr,
+     val >>= (addr & 3) << 3;
+ 
+     /* store emulated registers after calling their handlers */
+-    write_val = val;
++    emul_mask >>= (addr & 3) << 3;
+     for (index = 0; index < len; index += emul_len) {
+         emul_len = 0;
+-        while (emul_mask & 0xff) {
++        while (index + emul_len < len && (emul_mask & 0xff)) {
+             emul_len++;
+             emul_mask >>= 8;
+         }
+         if (emul_len) {
+-            uint32_t mask = ((1L << (emul_len * 8)) - 1);
+-            pci_default_write_config(d, addr + index, write_val & mask, emul_len);
++            uint32_t saved_w1c = 0;
++            write_val = 0;
++            memcpy(&write_val, d->config + addr + index, emul_len);
++            memcpy(&saved_w1c, d->w1cmask + addr + index, emul_len);
++            memset(d->w1cmask + addr + index, 0, emul_len);
++            pci_default_write_config(d, addr + index, write_val, emul_len);
++            memcpy(d->w1cmask + addr + index, &saved_w1c, emul_len);
+         } else {
+             emul_mask >>= 8;
+             emul_len = 1;
+         }
+-        write_val >>= emul_len * 8;
+     }
+ 
+     memory_region_transaction_commit();

@@ -1,0 +1,13 @@
+BLOCKING:
+- W7, T2: “It allows the hub `qubes.GetDate`” | Moving the notification comparison forward introduced an ambiguous antecedent. The preceding sentence now discusses the notification allow and the Qubes default rule. Neither is the [hub’s date rule](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L621-L623). | Replace “It allows the hub” with “The rulebook allows the hub”.
+
+NON-BLOCKING:
+- The round 8 `@anyvm` objection is resolved. The sentence describes the new rules without claiming that they replace the [existing dom0 exception](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L621-L623). | Keep the distinction between rule coverage and observed results.
+- W4, T7: The caller qualification and the conditional wording about desktop notices distinguish the setup from the unobserved effects. | Keep both, consistent with `SECURITY-WRITING.md` sections 2–4.
+- W9, S1–S5, T1–T4: The title, opening, release information, comparison table and direct question put the decision before the implementation details. | Keep this order. `ISSUES.md` section 1 supports the observable result and sourced expectation; the [README](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L97-L105) supplies the project’s terminology.
+- T7: The prototype limitations and four failing tests belong in the visible text because they affect the choice. The two folds and linked setup record carry the supporting evidence without presenting the prototype as a finished fix. | Keep them. The [notification tests](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/tests/test_policy.py#L471-L475) and [clock-sync expectation](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/tests/test_policy.py#L538) explain why.
+- S6: The sole mechanical warning concerns the required model disclosure. | Keep the disclosure intact. Replace `TRACKER_SHA` and check the published link as prescribed in `POSTING.md`.
+
+CHOICE: Ask for a separate decision on each service before proposing a patch. The [documented exceptions](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L99-L105) and the [deliberate notification restriction](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CHANGELOG.md#L96-L98) support different trade-offs. The supplied evidence does not establish that the maintainer would accept the prototype for both.
+
+VERDICT: blocks submission

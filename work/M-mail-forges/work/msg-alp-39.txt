@@ -1,0 +1,22 @@
+qubes-vm-core: nftables firewall service, DNAT reload, updates proxy
+
+qubes-iptables.openrc is the old iptables SysV script and never loads
+the nftables rules that current qubes-core-agent ships, and
+qubes-setup-dnat-to-ns calls systemctl to reload qubes-firewall, which
+fails on OpenRC. In the updates proxy, the forwarder's check for a
+local qubes-updates-proxy is commented out, so it takes 127.0.0.1:8082
+in the proxy qube itself, and qubes-updates-proxy.openrc is still a
+bash SysV script.
+
+Turn qubes-iptables into an OpenRC service that loads
+/etc/qubes/qubes-ipv4.nft and qubes-ipv6.nft, make qubes-firewall
+depend on qubes-sysinit and qubes-iptables, reload it with rc-service
+from qubes-setup-dnat-to-ns, point the scripts at /usr/sbin/nft, and
+rewrite the two proxy services for OpenRC with the check restored.
+
+The README says NetVM and FirewallVM roles aren't supported yet, so
+this mostly matters for people who try them anyway.
+
+Tested: abuild fetch, verify and prepare; nft -c on the loaded rules;
+the DNAT script in a network namespace. Not tested in a running Alpine
+sys-firewall.

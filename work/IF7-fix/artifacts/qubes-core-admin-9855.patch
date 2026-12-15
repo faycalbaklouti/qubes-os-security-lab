@@ -1,0 +1,278 @@
+From 6297f84978534a9072d7a5d750088f3c4a774cbf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:08:55 +0000
+Subject: [PATCH] storage/zfs: don't leave empty VM datasets behind
+
+Volumes live in a per-VM parent dataset (<container>/<vm_name>) that
+'zfs create/clone/rename -p' adds on the fly, but remove() destroyed
+only the volume itself. Every disposable left an empty
+<container>/dispNNNN dataset behind, and export_end() did the same with
+<container>/.exported/<vid>. Both places had a FIXME for it.
+
+Destroy the parent after removing a volume or an export, with a
+non-recursive 'zfs destroy' that never touches the pool container, so a
+parent that still holds volumes or snapshots is kept.
+
+Also record the parents that 'zfs clone -p' creates in the property
+cache, as create and rename already do. Without it, the cache keeps
+calling .exported/<vid> missing after export_end() removed it and a
+later export recreated it. remove() then skips an export that was never
+ended (an interrupted backup) and leaves its clone behind.
+
+Fixes QubesOS/qubes-issues#9855
+---
+ qubes/storage/zfs.py       | 75 ++++++++++++++++++++++++++---
+ qubes/tests/storage_zfs.py | 96 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 165 insertions(+), 6 deletions(-)
+
+diff --git a/qubes/storage/zfs.py b/qubes/storage/zfs.py
+index d1786f2b..83d456dc 100644
+--- a/qubes/storage/zfs.py
++++ b/qubes/storage/zfs.py
+@@ -250,6 +250,12 @@ class DatasetDoesNotExist(qubes.exc.StoragePoolException):
+     """
+ 
+ 
++class DatasetHasChildren(qubes.exc.StoragePoolException):
++    """
++    Dataset has children (child datasets or snapshots).
++    """
++
++
+ @contextlib.contextmanager
+ def _enoent_is_spe():
+     try:
+@@ -369,6 +375,12 @@ def _process_zfs_output(
+             "has dependent clones"
+         ):
+             raise DatasetHasDependentClones(err)
++        if (
++            "filesystem has children" in err
++            or "dataset has children" in err
++            or "has snapshots" in err
++        ):
++            raise DatasetHasChildren(err)
+         if err.rstrip().endswith("dataset does not exist"):
+             raise DatasetDoesNotExist(err)
+         raise qubes.exc.StoragePoolException(err)
+@@ -890,6 +902,15 @@ class ZFSPropertyCache:
+             elif propname in self.cache[dataset]:
+                 del self.cache[dataset][propname]
+ 
++    def has_existing_child(self, obj: Volume) -> bool:
++        """Return True if any cached descendant of ``obj`` exists."""
++        # Grab lock before performing operation!
++        prefix = obj + "/"
++        return any(
++            dataset.startswith(prefix) and props.get("exists") is True
++            for dataset, props in self.cache.items()
++        )
++
+ 
+ class ZFSAccessor:
+     """
+@@ -1139,6 +1160,43 @@ class ZFSAccessor:
+             except qubes.exc.StoragePoolException:
+                 return False
+ 
++    async def remove_empty_dataset_async(
++        self,
++        dataset: Volume,
++        log: logging.Logger,
++    ) -> None:
++        """
++        Remove a dataset non-recursively if it is strictly inside ``self.root``
++        and has no children or snapshots.
++        """
++        if dataset == self.root or not dataset_in_root(dataset, self.root):
++            return
++        if not await self.volume_exists_async(dataset, log=log):
++            return
++        async with self._cache.locked():
++            if self._cache.get(dataset, "exists") is False:
++                return
++            if self._cache.has_existing_child(dataset):
++                return
++            try:
++                await zfs_async("destroy", dataset, log=log)
++            except DatasetDoesNotExist:
++                self._cache.invalidate_recursively(dataset)
++                self._cache.set(dataset, "exists", False)
++            except (
++                DatasetHasChildren,
++                DatasetHasDependentClones,
++                DatasetBusy,
++            ):
++                log.debug(
++                    "Keeping dataset %s (not empty or busy)",
++                    dataset,
++                )
++            else:
++                self._cache.invalidate_recursively(dataset)
++                self._cache.set(dataset, "exists", False)
++                log.debug("Removed empty dataset %s", dataset)
++
+     async def remove_volume_async(
+         self,
+         volume_or_snapshot: Union[Volume, VolumeSnapshot],
+@@ -1323,6 +1381,7 @@ class ZFSAccessor:
+             cmd += [source, dest]
+             await zfs_async(*cmd, log=log)
+             self._cache.invalidate_recursively(dest)
++            self._ack_exists_nl(dest)
+             devpath = os.path.join(ZVOL_DIR, dest)
+             await wait_for_device_async(devpath)
+ 
+@@ -2314,9 +2373,13 @@ class ZFSVolume(qubes.storage.Volume):
+ 
+     @qubes.storage.Volume.locked  # type: ignore
+     async def remove(self) -> "ZFSVolume":
+-        # FIXME: if the last volume of the VM is removed, then
+-        # the parent dataset should be removed too.
+         ret = await self._remove_volume_and_derived()
++        if "/" in self.volume:
++            parent = Volume.make(self.volume.rsplit("/", 1)[0])
++            await self.pool.accessor.remove_empty_dataset_async(
++                parent,
++                log=self.log,
++            )
+         self.pool.notify_volume_deleted(self)
+         return ret
+ 
+@@ -2565,11 +2628,11 @@ class ZFSVolume(qubes.storage.Volume):
+             path,
+         )
+         suffix = os.path.basename(path)
+-        # FIXME: if the last export of the volume is removed, then
+-        # the parent dataset ".exported" should be removed too.
+-        # This is not too urgent, as empty datasets are 40kb ea.
+-        # but their removal could help have a neater `zfs list`.
+         await self._remove_volume_export_if_exists(suffix)
++        await self.pool.accessor.remove_empty_dataset_async(
++            self.exported_volume_name(),
++            log=self.log,
++        )
+ 
+     def block_device(self) -> qubes.storage.BlockDevice:
+         """Return :py:class:`qubes.storage.BlockDevice` for serialization in
+diff --git a/qubes/tests/storage_zfs.py b/qubes/tests/storage_zfs.py
+index a9e9fb72..35e34979 100644
+--- a/qubes/tests/storage_zfs.py
++++ b/qubes/tests/storage_zfs.py
+@@ -399,6 +399,7 @@ class TC_10_ZFSPool(ZFSBase):
+         )
+         self.rc(volume.remove())
+         self.assert_dataset_does_not_exist(volume.volume)
++        self.assert_dataset_does_not_exist(volume.volume.rsplit("/", 1)[0])
+ 
+     def write(self, path: str, text: str):
+         with open(self.writable(path), "w+", encoding="utf-8") as v:
+@@ -471,6 +472,7 @@ class TC_10_ZFSPool(ZFSBase):
+         assert data.startswith("test data")
+         # Unexport the volume.
+         self.rc(volume.export_end(exported))
++        self.assert_dataset_does_not_exist(volume.exported_volume_name())
+ 
+     def test_013_resize_saveonstop(self) -> None:
+         """Test that a volume can be enlarged and shrunk."""
+@@ -937,3 +939,97 @@ class TC_10_ZFSPool(ZFSBase):
+         self.rc(v1.stop())
+         v1.is_running = lambda: False
+         self.rc(v2.import_volume(v1))
++
++    def test_030_remove_cleans_parent_dataset(self) -> None:
++        """Removing the last volume of a VM removes its empty parent dataset,
++        but not while another volume of the VM still exists."""
++        vm = ts.TestVM(self)
++        vol_private = self.pool.init_volume(
++            vm,
++            ONEMEG_SAVE_ON_STOP(self.pool.name, name="private"),
++        )
++        vol_volatile = self.pool.init_volume(
++            vm,
++            _VOLCFG(
++                self.pool.name,
++                name="volatile",
++                snap_on_start=False,
++                save_on_stop=False,
++            ),
++        )
++        assert isinstance(self.vols_created_during_test, list)
++        self.vols_created_during_test.extend([vol_volatile, vol_private])
++        parent = vol_private.volume.rsplit("/", 1)[0]
++
++        self.rc(vol_private.create())
++        self.rc(vol_volatile.start())
++        self.assert_dataset_exists(parent)
++        self.assert_dataset_exists(vol_private.volume)
++        self.assert_dataset_exists(vol_volatile.volume)
++
++        # Stopping and removing volatile keeps parent while private exists.
++        self.rc(vol_volatile.stop())
++        self.rc(vol_volatile.remove())
++        self.assert_dataset_exists(parent)
++        self.assert_dataset_exists(vol_private.volume)
++
++        # Removing the last volume removes the parent dataset too.
++        self.rc(vol_private.remove())
++        self.assert_dataset_does_not_exist(vol_private.volume)
++        self.assert_dataset_does_not_exist(parent)
++        self.assert_dataset_exists(self.pool.container)
++
++    def test_031_remove_after_stop_cleans_dispvm_parent(self) -> None:
++        """DispVM-like volumes deleted during stop() still clean up their
++        parent dataset on remove()."""
++        # The source belongs to another VM, like a template's root volume.
++        source = self.get_vol(ONEMEG_SAVE_ON_STOP, name="031")
++        self.rc(source.create())
++        vm = ts.TestVM(self)
++        vm.name = self.make_vm_name("disp")
++        vol_root = self.pool.init_volume(
++            vm,
++            ONEMEG_SNAP_ON_START(self.pool.name, name="root", source=source),
++        )
++        vol_volatile = self.pool.init_volume(
++            vm,
++            _VOLCFG(
++                self.pool.name,
++                name="volatile",
++                snap_on_start=False,
++                save_on_stop=False,
++            ),
++        )
++        assert isinstance(self.vols_created_during_test, list)
++        self.vols_created_during_test.extend([vol_volatile, vol_root])
++        parent = vol_root.volume.rsplit("/", 1)[0]
++
++        self.rc(vol_root.start())
++        self.rc(vol_volatile.start())
++        self.assert_dataset_exists(parent)
++
++        # stop() destroys both zvols, leaving an empty parent dataset.
++        self.rc(vol_root.stop())
++        self.rc(vol_volatile.stop())
++        self.assert_dataset_does_not_exist(vol_root.volume)
++        self.assert_dataset_does_not_exist(vol_volatile.volume)
++        self.assert_dataset_exists(parent)
++
++        # remove() cleans up the empty parent dataset.
++        self.rc(vol_root.remove())
++        self.rc(vol_volatile.remove())
++        self.assert_dataset_does_not_exist(parent)
++        self.assert_dataset_exists(source.volume)
++        self.assert_dataset_exists(self.pool.container)
++
++    def test_032_remove_cleans_unfinished_export(self) -> None:
++        """remove() cleans up an export that was never ended (an interrupted
++        backup), also after export_end() removed the export's parent."""
++        volume = self.get_vol(ONEMEG_SAVE_ON_STOP, name="032")
++        self.rc(volume.create())
++        exported = self.rc(volume.export())
++        self.rc(volume.export_end(exported))
++        # Leave the second export open, as an interrupted backup does.
++        self.rc(volume.export())
++        self.rc(volume.remove())
++        self.assert_dataset_does_not_exist(volume.exported_volume_name())
+-- 
+2.43.0
+

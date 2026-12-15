@@ -1,0 +1,128 @@
+### EXP-U32 observation fix-1153-c07-luks-dom0-uuid
+host=dom0 boot_id=73bc3ba6-78a4-47b8-be73-14204ff9360a kernel=6.18.64-1.qubes.fc41.x86_64 now=2026-12-14T11:54:11Z armed=2026-12-14T11:53:17.627647716Z
+environment: nested Qubes OS 4.3.2 lab on the lab host, KSM on at L0
+
+### kernel log since arming (audit records left out)
+[  434.334242] dom0 kernel: mmc0: new high speed SD card at address 4567
+[  434.340084] dom0 kernel: mmcblk0: mmc0:4567 QEMU! 256 MiB
+
+### lsblk (dom0 VM volumes left out)
+NAME                                                                        MAJ:MIN   SIZE RM TYPE  FSTYPE      LABEL UUID                                   MOUNTPOINTS
+loop0                                                                         7:0   726.1M  0 loop                                                           
+loop1                                                                         7:1   726.1M  0 loop                                                           
+loop4                                                                         7:4   726.1M  0 loop                                                           
+sda                                                                           8:0     120G  0 disk                                                           
+├─sda1                                                                        8:1       1M  0 part                                                           
+├─sda2                                                                        8:2       1G  0 part  ext4              6bdbdbac-cebf-46be-8c37-c4f356d1e0d8   /boot
+└─sda3                                                                        8:3     119G  0 part  crypto_LUKS       40b2c296-9944-486c-b67c-261fef8c126e   
+  └─luks-40b2c296-9944-486c-b67c-261fef8c126e                               252:0     119G  0 crypt LVM2_member       s6wpbX-BH5x-KBB0-uo2Z-0kza-VPuA-IKTcIL 
+    ├─qubes_dom0-root--pool_tmeta                                           252:1      40M  0 lvm                                                            
+    │ └─qubes_dom0-root--pool-tpool                                         252:3      20G  0 lvm                                                            
+    │   ├─qubes_dom0-root                                                   252:4      20G  0 lvm   ext4              31984903-52ee-4e3b-a130-3e42b1c13b1e   /
+    │   └─qubes_dom0-root--pool                                             252:6      20G  0 lvm                                                            
+    ├─qubes_dom0-root--pool_tdata                                           252:2      20G  0 lvm                                                            
+    │ └─qubes_dom0-root--pool-tpool                                         252:3      20G  0 lvm                                                            
+    │   ├─qubes_dom0-root                                                   252:4      20G  0 lvm   ext4              31984903-52ee-4e3b-a130-3e42b1c13b1e   /
+    │   └─qubes_dom0-root--pool                                             252:6      20G  0 lvm                                                            
+    ├─qubes_dom0-swap                                                       252:5     3.9G  0 lvm   swap              25449812-7053-4ff3-8a6b-d60b5d98be81   [SWAP]
+mmcblk0                                                                     179:0     256M  0 disk                                                           
+zram0                                                                       251:0     3.8G  0 disk                                                           [SWAP]
+
+### mmc card devices (sysfs type and removable)
+mmc0:4567 type=SD removable=removable
+
+### udev properties of card devices (ID_FS_* come from udev's blkid builtin)
+--- /dev/mmcblk0
+DEVNAME=/dev/mmcblk0
+DEVTYPE=disk
+ID_DRIVE_FLASH_SD=1
+ID_DRIVE_MEDIA_FLASH_SD=1
+TAGS=:systemd:
+UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1
+
+### /dev/disk symlinks for the card and for dom0's own root, /boot, swap and LUKS UUIDs
+/dev/disk/by-uuid/:
+lrwxrwxrwx 1 root root 10 Dec 14 11:47 25449812-7053-4ff3-8a6b-d60b5d98be81 -> ../../dm-5
+lrwxrwxrwx 1 root root 10 Dec 14 11:47 31984903-52ee-4e3b-a130-3e42b1c13b1e -> ../../dm-4
+lrwxrwxrwx 1 root root 10 Dec 14 11:47 40b2c296-9944-486c-b67c-261fef8c126e -> ../../sda3
+lrwxrwxrwx 1 root root 10 Dec 14 11:47 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8 -> ../../sda2
+
+### mounts and swap
+/ /dev/mapper/qubes_dom0-root ext4
+/boot /dev/sda2 ext4
+NAME       TYPE      SIZE USED PRIO
+/dev/dm-5  partition 3.9G   0B   -2
+/dev/zram0 partition 3.8G   0B  100
+Where=/boot What=/dev/sda2 ActiveState=active
+
+### LVM as dom0 sees it (dom0 VM volumes left out)
+  PV                                                    VG         PV UUID                                DevSize
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 s6wpbX-BH5x-KBB0-uo2Z-0kza-VPuA-IKTcIL 118.98g
+  VG         VG UUID                                #PV #LV Attr  
+  qubes_dom0 j7Fqo7-Gaty-TgMG-avaW-Sekb-2v6r-Ajfvc9   1  72 wz--n-
+  LV                                               VG         Attr       LSize  Devices                                                     
+  [lvol0_pmspare]                                  qubes_dom0 ewi------- 88.00m /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(0)    
+  [lvol0_pmspare]                                  qubes_dom0 ewi------- 88.00m /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(6146) 
+  root                                             qubes_dom0 Vwi-aotz-- 20.00g                                                             
+  root-pool                                        qubes_dom0 twi-aotz-- 20.00g root-pool_tdata(0)                                          
+  [root-pool_tdata]                                qubes_dom0 Twi-ao---- 20.00g /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(10)   
+  [root-pool_tmeta]                                qubes_dom0 ewi-ao---- 40.00m /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(5130) 
+  swap                                             qubes_dom0 -wi-ao---- <3.93g /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(5140) 
+  [vm-pool_tdata]                                  qubes_dom0 Twi-ao---- 85.30g /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(6158) 
+  [vm-pool_tmeta]                                  qubes_dom0 ewi-ao---- 88.00m /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e(27995)
+
+### diagnostic only: what LVM sees without the devices file (the initramfs has none)
+  PV                                                    VG         VG UUID                               
+  /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e qubes_dom0 j7Fqo7-Gaty-TgMG-avaW-Sekb-2v6r-Ajfvc9
+
+### device-mapper tables not belonging to dom0's own LUKS/LVM
+(none)
+
+### md
+Personalities : 
+unused devices: <none>
+
+### udisks view of the card
+/org/freedesktop/UDisks2/block_devices/mmcblk0:
+    CryptoBackingDevice:        '/'
+    Device:                     /dev/mmcblk0
+    HintAuto:                   false
+    HintIgnore:                 false
+    HintSystem:                 true
+    IdLabel:                    
+    IdType:                     
+    IdUUID:                     
+    PreferredDevice:            /dev/mmcblk0
+    Symlinks:                   
+
+### desktop: volumes the user's gvfs session offers (gio mount -li)
+Drive(0): QEMU QEMU HARDDISK
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+   unix-device: '/dev/sda'
+
+### Qubes view: dom0 block devices offered to qubes (qvm-block list)
+dom0:mmcblk0  Block_Storage: hosted by dom0 unknown block device  
+
+### journal (non-kernel) since arming
+2026-12-14T11:53:17+00:00 dom0 systemd[1]: Started u32-udevmon.service - /usr/sbin/udevadm monitor --udev --kernel --property --subsystem-match=block.
+2026-12-14T11:54:11+00:00 dom0 systemd[1]: Stopping u32-udevmon.service - /usr/sbin/udevadm monitor --udev --kernel --property --subsystem-match=block...
+2026-12-14T11:54:11+00:00 dom0 systemd[1]: u32-udevmon.service: Deactivated successfully.
+2026-12-14T11:54:11+00:00 dom0 systemd[1]: Stopped u32-udevmon.service - /usr/sbin/udevadm monitor --udev --kernel --property --subsystem-match=block.
+
+### audit (journald audit transport) from arming until this observer started its own queries
+audit events seen: 131
+## opened a card device node (count, comm, exe, nodes)
+    2 (udev-worker) /usr/bin/udevadm /dev/mmcblk0
+    1 (udev-worker) /usr/bin/udevadm 
+    1 lsblk /usr/bin/lsblk /dev/mmcblk0
+## watched programs executed (count, argv)
+    1 /usr/bin/bash /usr/lib/qubes/udev-block-add-change
+
+### udev monitor (events per device)
+      1 KERNEL[434.346381] /devices/pci0000:00/0000:00:05.0/mmc_host/mmc0/mmc0:4567/block/mmcblk0 (block)
+      1 KERNEL the kernel
+      1 UDEV add /devices/pci0000:00/0000:00:05.0/mmc_host/mmc0/mmc0:4567/block/mmcblk0
+      1 UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG=1  
+      1 UDEV the event
+
+### udev monitor, properties of interest

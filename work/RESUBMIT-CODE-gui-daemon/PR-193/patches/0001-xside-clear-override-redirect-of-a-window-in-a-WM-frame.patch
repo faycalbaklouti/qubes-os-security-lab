@@ -1,0 +1,93 @@
+From 82d3aaf500b62d33b7d0dc6350e4c14f54e797bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:54:50 +0000
+Subject: [PATCH] xside: clear override-redirect of a window in a WM frame
+
+A malicious qube can cover the title bar and the colored border of its
+own window. qubes-guid accepts override-redirect in MSG_MAP when it
+considers the window unmapped, but the window manager can still hold
+that window in a frame. xfwm4 keeps the frame of a minimized window,
+and MSG_UNMAP right after MSG_MAP doesn't stop it from framing the
+window. qubes-guid then moves the window inside the frame when the
+qube asks, over the title bar.
+
+Ask the X server for the window's parent after setting the flag, and
+clear the flag if the window is in a frame. xfwm4 grabs the server
+while it frames a window and skips override-redirect windows, so it
+can't frame the window once qubes-guid has set the flag. i3 frames
+without a grab, so check again on ReparentNotify. Unmap a mapped
+window before clearing the flag and map it again after, to let the
+window manager notice the change.
+
+Fixes QubesOS/qubes-issues#11351
+---
+ gui-daemon/xside.c | 39 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index a46bc72..55fd8c3 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2017,6 +2017,39 @@ static void process_xevent_close(Ghandles * g, XID window)
+     write_struct(g->vchan, hdr);
+ }
+ 
++/* Do not leave override-redirect set on a window that the window manager
++ * holds in a frame: the VM could move such a window over the frame's title
++ * bar. Ask the X server for the parent, ReparentNotify may still be queued. */
++static void clear_override_redirect_if_framed(Ghandles *g,
++                                              struct windowdata *vm_window)
++{
++    Window root, parent, *children;
++    unsigned int nchildren;
++    XSetWindowAttributes attr = { .override_redirect = False };
++
++    if (!vm_window->override_redirect)
++        return;
++    if (XQueryTree(g->display, vm_window->local_winid, &root, &parent,
++                   &children, &nchildren)) {
++        if (children)
++            XFree(children);
++        if (parent == g->root_win)
++            return;
++    }
++    if (g->log_level > 0)
++        fprintf(stderr, "window 0x%x (remote 0x%x) is in a window manager "
++                "frame - clearing override-redirect\n",
++                (int) vm_window->local_winid, (int) vm_window->remote_winid);
++    vm_window->override_redirect = 0;
++    /* unmap a mapped window first, to let the window manager notice */
++    if (vm_window->is_mapped)
++        XUnmapWindow(g->display, vm_window->local_winid);
++    XChangeWindowAttributes(g->display, vm_window->local_winid,
++                            CWOverrideRedirect, &attr);
++    if (vm_window->is_mapped)
++        XMapWindow(g->display, vm_window->local_winid);
++}
++
+ /* handle local Xserver event XReparentEvent
+  * store information whether the window is reparented into some frame window */
+ static void process_xevent_reparent(Ghandles *g, XReparentEvent *ev) {
+@@ -2037,6 +2070,9 @@ static void process_xevent_reparent(Ghandles *g, XReparentEvent *ev) {
+             ev->send_event,
+             (int) vm_window->local_winid, (int) vm_window->remote_winid,
+             (int)ev->parent, (int)vm_window->local_frame_winid);
++    /* a window manager that does not grab the server while framing can
++     * frame the window after the check in handle_map() */
++    clear_override_redirect_if_framed(g, vm_window);
+ }
+ 
+ /* send configure request for specified VM window */
+@@ -3854,6 +3890,9 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+     attr.override_redirect = vm_window->override_redirect;
+     XChangeWindowAttributes(g->display, vm_window->local_winid,
+                             CWOverrideRedirect, &attr);
++    /* check only now: until the X server has the flag, the window manager
++     * can still frame the window for an earlier map request */
++    clear_override_redirect_if_framed(g, vm_window);
+     if (vm_window->override_redirect
+         && force_on_screen(g, vm_window, override_redirect_padding,
+                            "handle_map"))
+-- 
+2.43.0
+

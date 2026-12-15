@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `/srv/lanes/council/EXP-11352-F2-FABLE-pr/round-1/PROMPT.md` and the required Qubes review skills, inspect all referenced artifacts and repository code, and deliver the review. I'll stop when my final message contains strictly the requested review sections.

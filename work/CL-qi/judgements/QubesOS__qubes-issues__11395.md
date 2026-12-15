@@ -1,0 +1,4 @@
+# qubes-issues#11395 (Qube Settings OK after Apply)
+- 24 KB with 4 folds (two overlapping run logs, the full run log, the screen README) plus two screenshots, an MP4 link with a stale "56 s" and a GIF; README link at old commit f118f900.
+- Judgement: the bug is a click sequence, so one video earns its place; the 75-s screenshot repeats the video; the reopened "0 min" still is a visible symptom worth keeping; the decisive evidence is two qvm-firewall listings, which were folded.
+- Applied: one inline WebM (VP9, overlay redrawn from K3 frames with raw/overlay.py, 157 KB, frames checked by eye) uploaded with gh_attach and published in the proof folder (tracker fd09597, MP4/GIF removed there), s5 PNG kept, s3 dropped, listings visible, links to fd09597, one fold kept. Rendered body checked: one <video> player.

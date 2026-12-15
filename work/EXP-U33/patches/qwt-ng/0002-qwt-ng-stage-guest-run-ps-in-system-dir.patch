@@ -1,0 +1,27 @@
+diff --git a/packaging/dom0/qwt-ng b/packaging/dom0/qwt-ng
+index 90340ff..4f49cf9 100755
+--- a/packaging/dom0/qwt-ng
++++ b/packaging/dom0/qwt-ng
+@@ -124,12 +124,17 @@ guest_run_ps() {   # guest_run_ps <qube> <script.ps1> [--key-file <local file>]
+     rm -rf "$tmp"
+     [ -n "$kname" ] && psargs="$psargs -KeyFile \$k"
+     wrap="\$ErrorActionPreference='Stop'; \$dirs=@(Get-ChildItem -Path 'C:\\Users\\*\\Documents\\QubesIncoming\\*' -Directory -EA SilentlyContinue)
+-\$s=\$null; \$k=\$null
+-foreach (\$d in \$dirs) { \$c=Join-Path \$d.FullName '$name'; if ((Test-Path -LiteralPath \$c) -and (Get-FileHash -LiteralPath \$c -Algorithm SHA256).Hash -eq '$sha') { \$s=\$c } }
+-if ('$kname') { foreach (\$d in \$dirs) { \$c=Join-Path \$d.FullName '$kname'; if (Test-Path -LiteralPath \$c) { \$k=\$c } } }
+-if (-not \$s) { if (\$k) { Remove-Item -LiteralPath \$k -Force }; 'RESULT REFUSE the pushed script was not found'; exit 2 }
++\$stage=Join-Path \$env:SystemRoot ('Temp\\qwtng-stage-' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Force -Path \$stage | Out-Null
++\$acl=New-Object System.Security.AccessControl.DirectorySecurity; \$acl.SetAccessRuleProtection(\$true,\$false)
++\$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('NT AUTHORITY\\SYSTEM','FullControl','ContainerInherit,ObjectInherit','None','Allow')))
++\$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule('BUILTIN\\Administrators','FullControl','ContainerInherit,ObjectInherit','None','Allow')))
++Set-Acl -LiteralPath \$stage -AclObject \$acl
++\$s=\$null; \$k=\$null; \$shaObj=[Security.Cryptography.SHA256]::Create()
++foreach (\$d in \$dirs) { \$c=Join-Path \$d.FullName '$name'; if (Test-Path -LiteralPath \$c -PathType Leaf) { \$b=[IO.File]::ReadAllBytes(\$c); \$h=([BitConverter]::ToString(\$shaObj.ComputeHash(\$b)) -replace '-','').ToLowerInvariant(); Remove-Item -LiteralPath \$c -Force -EA SilentlyContinue; if (\$h -eq '$sha') { \$s=Join-Path \$stage '$name'; [IO.File]::WriteAllBytes(\$s,\$b); break } } }
++if ('$kname') { foreach (\$d in \$dirs) { \$c=Join-Path \$d.FullName '$kname'; if (Test-Path -LiteralPath \$c -PathType Leaf) { \$b=[IO.File]::ReadAllBytes(\$c); Remove-Item -LiteralPath \$c -Force -EA SilentlyContinue; \$k=Join-Path \$stage '$kname'; [IO.File]::WriteAllBytes(\$k,\$b); break } } }
++if (-not \$s) { Remove-Item -LiteralPath \$stage -Recurse -Force -EA SilentlyContinue; 'RESULT REFUSE the pushed script was not found'; exit 2 }
+ try { & \$s$psargs; \$rc=\$LASTEXITCODE } catch { 'RESULT FAILED ' + \$_.FullyQualifiedErrorId; \$rc=1 }
+-Remove-Item -LiteralPath \$s -Force -EA SilentlyContinue; if (\$k) { Remove-Item -LiteralPath \$k -Force -EA SilentlyContinue }"
++Remove-Item -LiteralPath \$stage -Recurse -Force -EA SilentlyContinue"
+     enc=$(printf '%s' "$wrap" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
+     guest_vmshell "$vm" "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc" \
+         | tr -d '\r' | grep -aE '^(RESULT|IID|LIC|STATUS|LOG|staged|setup\.exe|task) ' | clean

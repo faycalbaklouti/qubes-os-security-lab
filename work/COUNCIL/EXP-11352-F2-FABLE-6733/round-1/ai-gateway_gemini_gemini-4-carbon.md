@@ -1,0 +1,1 @@
+I read this as checking the critic list in round-1 and a prior clean council comment artifact (EXP-11352-ORDER-reply) to verify how comment model disclosure handles review models. I'll stop once that precedent is checked.

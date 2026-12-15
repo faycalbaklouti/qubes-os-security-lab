@@ -1,0 +1,79 @@
+PR head: cf724bf8ea182be208de3eee8b24445757da0271 (base on main: d6f47cb426bfe65aff8cc444d37cde7e147d5c3d)
+Backport tested: 9e46df8bf5cf4c3d3f89093b417f6ed48ea73803 = PR commit cherry-picked onto v4.3.53 (47acef6a682b89d51be99dbdfc6504ac4c5be3e9)
+
+Per-file comparison of the changed lines (+/-) of the PR head diff vs the backport diff, runtime files:
+  DIFFERENT  qubes/tests/vm/dispvm.py
+  DIFFERENT  qubes/tests/vm/mix/dvmtemplate.py
+  identical  qubes/vm/dispvm.py
+  identical  qubes/vm/mix/dvmtemplate.py
+
+git range-diff (PR commit vs backport commit):
+1:  cf724bf8 ! 1:  9e46df8b dispvm: refresh preloads on template firewall or tag change
+    @@ Commit message
+     
+         Fixes QubesOS/qubes-issues#11372
+     
+    - ## qubes/tests/vm/dispvm.py ##
+    -@@ qubes/tests/vm/dispvm.py: class TC_00_DispVM(qubes.tests.QubesTestCase):
+    -                 sorted(dispvm.is_preload_outdated()["properties"]),
+    -                 sorted(["netvm", "dns", "visible_netmask"]),
+    -             )
+    -+            del self.appvm.netvm
+    -+
+    -+            self.assertFalse(dispvm.is_preload_outdated())
+    -+            self.appvm.firewall.rules = []
+    -+            self.assertEqual(
+    -+                dispvm.is_preload_outdated(), {"firewall": ["rules"]}
+    -+            )
+    -+            dispvm.firewall.clone(self.appvm.firewall)
+    -+            self.assertFalse(dispvm.is_preload_outdated())
+    -+
+    -+            self.appvm.tags.add("allow-net")
+    -+            self.assertEqual(
+    -+                dispvm.is_preload_outdated(), {"tags": ["allow-net"]}
+    -+            )
+    -+            dispvm.tags.add("allow-net")
+    -+            self.assertFalse(dispvm.is_preload_outdated())
+    -+            self.appvm.tags.remove("allow-net")
+    -+            self.assertEqual(
+    -+                dispvm.is_preload_outdated(), {"tags": ["allow-net"]}
+    -+            )
+    -+            dispvm.tags.remove("allow-net")
+    -+            dispvm.tags.add("audiovm-dom0")
+    -+            dispvm.tags.add("created-by-dom0")
+    -+            dispvm.tags.add("disp-created-by-dom0")
+    -+            self.assertFalse(dispvm.is_preload_outdated())
+    - 
+    -     def test_030_set_disposable_template(self):
+    -         self.appvm.template_for_dispvms = True
+    -
+    - ## qubes/tests/vm/mix/dvmtemplate.py ##
+    -@@ qubes/tests/vm/mix/dvmtemplate.py: class TC_00_DVMTemplateMixin(
+    -         self.assertEqual(mock_remove.call_args.args[0], ["preload"])
+    -         preload.cleanup.assert_awaited_once()
+    -         other.cleanup.assert_not_called()
+    -+
+    -+    def test_061_refresh_outdated_preload_firewall_tags(self):
+    -+        other = self.app.add_new_vm(
+    -+            qubes.vm.appvm.AppVM,
+    -+            name="test-vm-other",
+    -+            template=self.template,
+    -+            label="red",
+    -+        )
+    -+        for qube, expected in ((self.appvm, 1), (other, 0)):
+    -+            with (
+    -+                self.subTest(qube=qube.name),
+    -+                mock.patch.object(qube, "refresh_outdated_preload") as refresh,
+    -+            ):
+    -+                qube.fire_event("firewall-changed")
+    -+                qube.tags.add("allow-net")
+    -+                qube.tags.remove("allow-net")
+    -+                qube.tags.add("created-by-dom0")
+    -+                qube.tags.add("guivm-dom0")
+    -+                self.assertEqual(
+    -+                    refresh.mock_calls, [mock.call(delay=30)] * 3 * expected
+    -+                )
+    +    (cherry picked from commit cf724bf8ea182be208de3eee8b24445757da0271)
+     
+      ## qubes/vm/dispvm.py ##
+     @@ qubes/vm/dispvm.py: PRELOAD_OUTDATED_IGNORED_PROPERTIES = [

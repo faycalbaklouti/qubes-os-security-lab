@@ -1,0 +1,6 @@
+# EXP-U49-02 PoC & Verification Logs
+
+- `09-plant-hostile-payloads.sh` + `09-plant-hostile-payloads.log` (`patch-zfs-label.py`): plants exported ZFS pools (`u49guestpool`, same-name `zp` diff-GUID, same-name `zp` same-GUID, and colliding `extpool`) from inside running AppVM `u49-att` onto `/dev/xvdb` and `/dev/xvdc`; records `zpool import` probing `/dev/zd*` into `/run/blkid/blkid.tab` and blocking `zpool import extpool` (`more than one matching pool`).
+- `10-lifecycle-and-snapdev.sh` + `10-lifecycle-and-snapdev.log` (Step 1): demonstrates `zpool import -aN -o cachefile=none` + `zfs mount -a` (`zfs-import-scan.service` + `zfs-mount.service`) importing `u49guestpool` from halted `u49-att`'s `/dev/zd0` into the dom0 kernel and mounting `/u49guestpool` and `/tmp/u49-guest-mounted` (`MARKER_FROM_GUEST_ZPOOL`) `rw,suid,dev,exec` in dom0.
+- `12b-post-reboot-1.log` + `12c-import-and-prep-reboot.log`: post-reboot persistence of halted qube `/dev/zd*` devices under `zpool import` vs clean exclusion under `ZPOOL_IMPORT_PATH=/dev/disk/by-id:/dev/disk/by-partuuid`.
+- `13-verify-patches-and-regression.sh` + `13-verify-patches-and-regression.log`: verifies Patch 2 across login shell, `sudo zpool import`, and `zfs-import-scan.service` (including positive re-import of exported host pool `zp`).

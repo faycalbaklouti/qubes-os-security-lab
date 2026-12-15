@@ -1,0 +1,27 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Paragraph 1, last sentence: "Today QubesOS/qubes-issues#9963 stops this one step earlier, until that bug is fixed or worked around." Two problems here. "this" has no clear antecedent (W7). "one step earlier" doesn't say which step, so the condition that limits the impact stays unclear (T7). Also, "Today ... until" mixes two time frames. | "For now, QubesOS/qubes-issues#9963 makes creating a disposable from such a template fail, until that bug is fixed or worked around."
+- Paragraph 1, fourth sentence: "The policy for the restore disposable allows no device call, and the manual lists ... skips." This is two propositions joined by "and" (S6). | End the sentence after "device call". Start a new one: "The manual also lists "PCI devices assignments" among the parts that paranoid mode skips."
+- Paragraph 2, "I tried it on Qubes OS 4.3.2": "it" points back across a paragraph to the whole attack (W7). | "I ran this on Qubes OS 4.3.2 ..."
+- Paragraph 3: "After its workaround, which replaces the creator tag in dom0, the new disposable had ...". "its" is ambiguous (the issue, or the KeyError). The non-restrictive clause sits in the middle of the sentence (S11), and that sentence already carries two results (S6). | "With the workaround from that issue (replacing the creator tag in dom0), the new disposable got a VF assigned as `required`. `lspci` inside it listed the VF."
+- Paragraph 4: "A dom0-only check stopped it in my test, the way #904 protects tags." "it" is vague (W7), and "the way #904 protects tags" compresses the precedent too much (W1). | "In my test, a check that lets only dom0 set `sriov-pool` stopped the restore from setting it, like the check on `created-by-*` tags that #904 extended."
+- Length. The checker counts 328 visible words, against a median of 18 for maintainer comments (PRS.md section 4) and Ben's "very verbose descriptions" remark ([#905](https://github.com/QubesOS/qubes-core-admin/pull/905)). The #9963 condition comes up twice, in paragraphs 1 and 3. | State the condition once, in paragraph 1. Paragraph 3 then only needs "Creating the disposable hit that `KeyError`; with the workaround ...". Keep the two-line policy excerpt, since that is the one example (D1.3).
+- Sentence 1, "to get a PCI device assigned": it doesn't say assigned to what. That makes a reader stop and look. | "... to get a PCI device assigned to the disposables of a template it brings in."
+- Disclosure: the comment says "GPT 6.3 Astra", but the routing table for the `gpt-astra` lane names "GPT 6.2 Astra", and that lane falls back to Fable. A wrong model name in a public disclosure is a factual error. | Before posting, check the exact model and any fallback against the council transcripts. Then use the same names in both the comment and the README's `Models used:` line.
+- README "Limits" doesn't say that the lab started the GUI daemon for the restore disposable by hand. `lib.sh` `gui_for_restore_disposable` runs `qvm-start-daemon disp-backup-restore`, because dom0 sat at the login screen. The evidence-tier rule says to state when the lab assisted. | Add one Limits line: "dom0 showed only the login screen, so the scripts started the GUI daemon for the restore disposable, which a logged-in desktop does by itself."
+- README "Shown: four live runs". There are five run logs, counting `run-dom0-sets-feature.log`. | "four live runs and one check of the dom0-only diff", or leave it and let the table speak.
+- Optional: say in a short clause that QubesOS/qubes-core-admin#1025 fixes #9963. Otherwise a reader merging both PRs may think the barrier is lasting. | Paragraph 1: "... until that bug is fixed (QubesOS/qubes-core-admin#1025) or worked around."
+
+All of these claims in the comment match the logs:
+- Both policy lines are verbatim in run-stock.log, run-pr.log, run-pr-fix9963.log and run-pr-check.log.
+- The KeyError and the workaround appear in the stock, pr and pr-check runs.
+- In run-pr, the VF is assigned as `required`, `lspci` shows 8086:10ca, and Xen lists the VF under d17 (disp4049).
+- In run-stock, there are 0 devices.
+- In run-pr-check, qubesd refuses the call ("permission denied ... sriov-pool") and the feature is empty.
+
+The README tables match all five unit logs, plus install-pr.log and install-stock.log (sha256 and `rpm -V`). Of the "management qube" cost and #904, the README covers the cost and CONTEXT.md covers #904.
+
+CHOICE: A, one top-level comment. Every design point in this thread so far has been a top-level comment: marmarek's [7618930814](https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7618930814) and [7620491034](https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7620491034), and ben-grande's [7638180267](https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7638180267). The rework Zrubi announced moves the code an inline comment would attach to, so that comment would collapse as outdated. On the trade-off between a dom0-only check and a policy-equivalent permission, the comment is right to put a question and not prescribe a fix. A design rule asserted without a source got "works as intended" on [qubes-issues#11414](https://github.com/QubesOS/qubes-issues/issues/11414#issuecomment-7696352602). I can't link a maintainer's preference between the two checks, so the choice stays with them.
+
+VERDICT: ready after the non-blocking changes

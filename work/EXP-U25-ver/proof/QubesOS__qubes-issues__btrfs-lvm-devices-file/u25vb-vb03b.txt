@@ -1,0 +1,103 @@
+## TAG=VB-03B-CLEANUP-CHECKS date=2026-12-13T17:20:39Z host=dom0 boot_id=319377df-d6de-47ea-b738-27d296e2a80c
+=== 0. Check losetup -l -n behavior on an unbound loop ===
+bound: /dev/loop0     0     0 0 0 /tmp/ver-lo-test.img 0  512 (lines=1)
+detached stdout: [/dev/loop0     0     0 1 0 /tmp/ver-lo-test.img 0  512] rc=0 lines=1
+current qvm-block:
+dom0:loop0  Block_Storage: hosted by dom0 deleted  
+current losetup -l:
+=== 1. EXP-U25-03 ARM 1 clean verification (start, extend 2560M, create, recovery) ===
+WROTE_GUESTVG
+  Physical volume "/dev/mapper/ver-sec2-luks" successfully created.
+  Not creating system devices file due to existing VGs.
+ls: cannot access '/etc/lvm/devices/system.devices': No such file or directory
+  Not creating system devices file due to existing VGs.
+  Volume group "ver_secpool" successfully created
+  Thin pool volume with chunk size 64.00 KiB can address at most <15.88 TiB of data.
+  Logical volume "poolhd0" created.
+baseline lvmq start OK
+lvmq state after stop: e2e-u25v-lvmq|Halted
+-- guest writes colliding ver_secpool VG --
+WROTE_SECPOOL
+-- /run/lvm/hints before start --
+# Created by lvcreate pid 26061 Sun Dec 13 17:21:40 2026
+hints_version: 2.1
+global_filter:a|.*|
+filter:a|.*|
+scan_lvs:0
+devices_file:.
+scan:/dev/mapper/ver-sec2-luks pvid:DuYfkUZf8BLtsmgr2GA8fjAjQFsRp79P devn:252:2 vg:ver_secpool
+scan:/dev/loop2 pvid:wQdMHD53hSiCxZsva3SwXjwJ8xhEzPwh devn:7:2 vg:ver_guestvg
+devs_hash: 4271374197 13
+-- try 1: qvm-start while /run/lvm/hints may be warm --
+ARM1_TRY1 start rc=0
+-- /run/lvm/hints after try 1 --
+# Created empty by lvs pid 26741 Sun Dec 13 17:22:34 2026
+# info: duplicate_vgnames
+-- try 2: qvm-start again --
+Error:   WARNING: VG name ver_secpool is used by VGs 681gVJ-nuVY-ZgrF-rzvr-arJ6-WgYC-rMHVCI and 9fhDlm-rhcK-21mm-S2PX-tn1H-b6sg-TBa7e9.
+  Fix duplicate VG names with vgrename uuid, a device filter, or system IDs.
+  Multiple VGs found with the same name: skipping ver_secpool
+  Use VG uuid in place of the VG name.
+ARM1_TRY2 start rc=1
+-- try qvm-volume extend 2560MiB (2684354560B, multiple of 512) --
+Error:   WARNING: VG name ver_secpool is used by VGs 681gVJ-nuVY-ZgrF-rzvr-arJ6-WgYC-rMHVCI and 9fhDlm-rhcK-21mm-S2PX-tn1H-b6sg-TBa7e9.
+  Fix duplicate VG names with vgrename uuid, a device filter, or system IDs.
+  Multiple VGs found with the same name: skipping ver_secpool
+  Use VG uuid in place of the VG name.
+ARM1 extend rc=1
+-- try qvm-create --
+app: Error creating VM:   WARNING: VG name ver_secpool is used by VGs 681gVJ-nuVY-ZgrF-rzvr-arJ6-WgYC-rMHVCI and 9fhDlm-rhcK-21mm-S2PX-tn1H-b6sg-TBa7e9.
+  Fix duplicate VG names with vgrename uuid, a device filter, or system IDs.
+  Multiple VGs found with the same name: skipping ver_secpool
+  Use VG uuid in place of the VG name.
+ARM1 create rc=1
+-- try qvm-start after hints invalidated by create --
+Error:   WARNING: VG name ver_secpool is used by VGs 681gVJ-nuVY-ZgrF-rzvr-arJ6-WgYC-rMHVCI and 9fhDlm-rhcK-21mm-S2PX-tn1H-b6sg-TBa7e9.
+  Fix duplicate VG names with vgrename uuid, a device filter, or system IDs.
+  Multiple VGs found with the same name: skipping ver_secpool
+  Use VG uuid in place of the VG name.
+ARM1_POST_CREATE start rc=1
+-- stop colliding guest -> recovery check --
+ARM1 recovery start rc=0
+RECOVERY_QREXEC_OK
+=== 2. EXP-U25-04 FIXED CHECK (strip [/root], test blkid cache + forged dom0 Btrfs UUID + dracut) ===
+dom0 root dev: /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517
+dom0 root UUID: 3a8c8924-978a-4a62-ba96-ec10d5b4dd93
+-- have guest create a Btrfs filesystem with dom0's EXACT root UUID on /dev/xvdc --
+FORGED_BTRFS_UUID_OK
+-- running qube loops --
+/dev/loop1 /var/lib/qubes/appvms/e2e-u25v-bvol/private-dirty.img
+/dev/loop2 /var/lib/qubes/appvms/e2e-u25v-bvol/volatile-dirty.img
+/dev/loop0 /var/lib/qubes/appvms/e2e-u25v-bvol/root-dirty.img
+-- run blkid (default scan, as dracut/libblkid calls without -p) --
+/dev/loop1: UUID="e19c9a22-b6ae-433d-9a95-d4ac2f9bb2f7" BLOCK_SIZE="4096" TYPE="ext4"
+/dev/mapper/luks-42170fb9-7a98-44f4-92be-f025370d8e15: UUID="db6136d7-7b13-47e3-83b6-7a5fcf770057" TYPE="swap"
+/dev/loop4: UUID="76ab34a7-a5e7-416d-9c1f-0a90c01682f1" TYPE="crypto_LUKS"
+/dev/loop2: UUID="3a8c8924-978a-4a62-ba96-ec10d5b4dd93" UUID_SUB="a265cf9f-c66f-4f64-8f30-612161dc03b1" BLOCK_SIZE="4096" TYPE="btrfs"
+/dev/mapper/ver-sec2-luks: <redacted>"DuYfkU-Zf8B-Ltsm-gr2G-A8fj-AjQF-sRp79P" TYPE="LVM2_member"
+/dev/loop0: PTUUID="f4796a2a-e377-45bd-b539-d6d49e569055" PTTYPE="gpt"
+/dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517: LABEL="qubes_dom0" UUID="3a8c8924-978a-4a62-ba96-ec10d5b4dd93" UUID_SUB="27a0958a-a913-44f7-8ce2-4615f706bdee" BLOCK_SIZE="4096" TYPE="btrfs"
+/dev/loop3: UUID="ed07c50a-93b0-4020-9a2b-f5effbcb763e" SEC_TYPE="ext2" BLOCK_SIZE="4096" TYPE="ext3"
+-- /run/blkid/blkid.tab contents for loop & luks --
+<device DEVNO="0x0701" TIME="1797182775.69436" UUID="e19c9a22-b6ae-433d-9a95-d4ac2f9bb2f7" BLOCK_SIZE="4096" TYPE="ext4">/dev/loop1</device>
+<device DEVNO="0xfc01" TIME="1797182775.72701" PRI="45" UUID="db6136d7-7b13-47e3-83b6-7a5fcf770057" TYPE="swap">/dev/mapper/luks-42170fb9-7a98-44f4-92be-f025370d8e15</device>
+<device DEVNO="0x0704" TIME="1797182775.94202" UUID="76ab34a7-a5e7-416d-9c1f-0a90c01682f1" TYPE="crypto_LUKS">/dev/loop4</device>
+<device DEVNO="0x0702" TIME="1797182775.99761" UUID="3a8c8924-978a-4a62-ba96-ec10d5b4dd93" UUID_SUB="a265cf9f-c66f-4f64-8f30-612161dc03b1" BLOCK_SIZE="4096" TYPE="btrfs">/dev/loop2</device>
+<device DEVNO="0xfc02" TIME="1797182775.101542" PRI="40" UUID="DuYfkU-Zf8B-Ltsm-gr2G-A8fj-AjQF-sRp79P" TYPE="LVM2_member">/dev/mapper/ver-sec2-luks</device>
+<device DEVNO="0xfc00" TIME="1797182775.110467" PRI="45" LABEL="qubes_dom0" UUID="3a8c8924-978a-4a62-ba96-ec10d5b4dd93" UUID_SUB="27a0958a-a913-44f7-8ce2-4615f706bdee" BLOCK_SIZE="4096" TYPE="btrfs">/dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517</device>
+<device DEVNO="0x0703" TIME="1797182775.128927" UUID="ed07c50a-93b0-4020-9a2b-f5effbcb763e" SEC_TYPE="ext2" BLOCK_SIZE="4096" TYPE="ext3">/dev/loop3</device>
+-- check UUID resolution with colliding guest UUID present --
+blkid -U: /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517
+findfs: /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517
+by-uuid symlink: lrwxrwxrwx 1 root root 10 Dec 13 15:38 /dev/disk/by-uuid/3a8c8924-978a-4a62-ba96-ec10d5b4dd93 -> ../../dm-0
+-- check udev properties on the colliding guest loop --
+udev /dev/loop2: 
+-- check btrfs filesystem show in dom0 --
+Label: 'qubes_dom0'  uuid: 3a8c8924-978a-4a62-ba96-ec10d5b4dd93
+	Total devices 1 FS bytes used 11.29GiB
+	devid    1 size 111.25GiB used 18.02GiB path /dev/mapper/luks-01e76a43-5be7-4527-b3fe-6f36fd0d9517
+=== Cleanup VB-03B ===
+  Logical volume "poolhd0" successfully removed.
+  Volume group "ver_secpool" successfully removed
+  Labels on physical volume "/dev/mapper/ver-sec2-luks" successfully wiped.
+VB-03B DONE 2026-12-13T17:26:22Z

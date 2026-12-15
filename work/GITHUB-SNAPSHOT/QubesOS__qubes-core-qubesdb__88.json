@@ -1,0 +1,70 @@
+{
+ "__typename": "PullRequest",
+ "number": 88,
+ "title": "daemon: add per-VM dom0 quotas and non-blocking Xen vchan [bug:low]",
+ "body": "Root in a qube can make that qube's `qubesdb-daemon` in dom0 grow without limit: the per-VM daemons have no cap on stored entries, value bytes, or queued replies. `init_vchan()` also still uses blocking vchan initialization.\n\nEnforce per-VM `dom0` quotas (`16384` entries, `16 MiB` values, `1 MiB` queued replies) and make `init_vchan()` non-blocking. This overlaps with open PR #80 in `db-cmds.c`/`db-daemon.c`; I can rebase once #80 lands.\n\nTested on Fedora 41 and Fedora 44 (GCC & Clang, `-Wall -Wextra -Werror`, ASan/UBSan `6/6` + `3/3` pre-fail -> post-pass). Applies cleanly to `release4.3`.\n\nRelated to QubesOS/qubes-issues#7269\n\nTested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, Fedora 44 qubes, KSM off): this head and `main` (ec6e8299) built as RPMs, each running both inside a throwaway qube and as that qube's dom0 `qubesdb-daemon`. After root in the qube wrote 40,000 entries of 3,000 bytes, the dom0 daemon held all 40,000 and grew from 2 MB to 124 MB with `main`; with this change it stopped at 5,592 entries (16 MiB), grew to 19 MB and logged `VM quota exceeded`. dom0 writes, watches, `qubesdb-rm`, a restart of the qube's qubesdb and shutdown worked the same with both. Inside the qube, `qubesdb-write` still reports success and the qube's own copy keeps all 40,000 entries; only dom0's copy is capped. Not exercised live: the queued-reply quota (needs a custom vchan client in the qube). The non-blocking `init_vchan()` change was covered only by the normal qube start and the qubes-db restart. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8e1d88f9d2a54334c102e1953c4a43aae2e9777f/proofs/QubesOS__qubes-core-qubesdb__88/README.md\n\n```text\nmain: dom0 daemon RSS 2124 -> 124000 KiB, entries under /l3/ in dom0's copy: 40000\nPR:   dom0 daemon RSS 2000 -> 19040 KiB, entries under /l3/ in dom0's copy: 5592\n      dom0 daemon log: VM quota exceeded, refusing writes that need more room\n```\n\nCI: the red `continuous-integration/pullrequest` is the `r4.3:build:vm-win10` job, whose runner couldn't start its build VM (`QubesMemoryError / Not enough memory to start domain`, [job 18899277883](https://gitlab.com/QubesOS/qubes-core-qubesdb/-/jobs/18899277883)). All Linux build, install and reproducibility jobs passed.\n\n\n\nFull traces of the end-to-end runs (verbatim; lab host names removed):\n\n<details><summary>Before: base build (main ec6e8299), qube e2e-l3-q0</summary>\n\n```text\n== regression before the flood: qube start already worked; reads, dom0->qube write, watches\ne2e-l3-q0: /name=e2e-l3-q0 /l3-dom0=hello-from-dom0 dom0 daemon RSS 2124 KiB\n== flood: root in each qube writes 40000 entries of 3000 bytes (about 117 MiB) with qubesdb-write\ne2e-l3-q0: qubesdb-write batches failed in the qube: 0 of 200; local entries: 40000\ne2e-l3-q0: dom0 daemon RSS 2124 -> 124000 KiB, entries under /l3/ in dom0's copy: 40000, 281 s\n  dom0 daemon log: \n== after the flood: dom0 writes still land, qube still works, restart of the qube's qubesdb, shutdown/start\ne2e-l3-q0: dom0 write exit=0, qube sees /l3-dom0=after-flood, /name=e2e-l3-q0\n  after rm: 0 local entries\n  watch fired in qube: /l3-w \n  dom0 copy after qube rm: 0 entries, RSS 32716 KiB\n  after restarting qubes-db in the qube: /name=e2e-l3-q0 /l3-dom0=after-flood\n  dom0 -> qube after restart: after-restart\n  shutdown exit=0 (4 s)\n== done 2026-12-12T11:21:08Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8e1d88f9d2a54334c102e1953c4a43aae2e9777f/proofs/QubesOS__qubes-core-qubesdb__88/traces/04-before-base-build-main-ec6e8299-qube-e2e.txt\n\n</details>\n\n<details><summary>After: this PR, qube e2e-l3-q88</summary>\n\n```text\n== regression before the flood: qube start already worked; reads, dom0->qube write, watches\ne2e-l3-q88: /name=e2e-l3-q88 /l3-dom0=hello-from-dom0 dom0 daemon RSS 2000 KiB\n== flood: root in each qube writes 40000 entries of 3000 bytes (about 117 MiB) with qubesdb-write\ne2e-l3-q88: qubesdb-write batches failed in the qube: 0 of 200; local entries: 40000\ne2e-l3-q88: dom0 daemon RSS 2000 -> 19040 KiB, entries under /l3/ in dom0's copy: 5592, 285 s\n  dom0 daemon log: VM quota exceeded, refusing writes that need more room \n== after the flood: dom0 writes still land, qube still works, restart of the qube's qubesdb, shutdown/start\ne2e-l3-q88: dom0 write exit=0, qube sees /l3-dom0=after-flood, /name=e2e-l3-q88\n  after rm: 0 local entries\n  watch fired in qube: /l3-w \n  dom0 copy after qube rm: 0 entries, RSS 5172 KiB\n  after restarting qubes-db in the qube: /name=e2e-l3-q88 /l3-dom0=after-flood\n  dom0 -> qube after restart: after-restart\n  shutdown exit=0 (4 s)\n== done 2026-12-12T11:21:08Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8e1d88f9d2a54334c102e1953c4a43aae2e9777f/proofs/QubesOS__qubes-core-qubesdb__88/traces/05-after-this-pr-qube-e2e-l3-q88.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:36:23Z",
+ "updatedAt": "2026-12-12T13:50:18Z",
+ "url": "https://github.com/QubesOS/qubes-core-qubesdb/pull/88",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/dom0-quotas-and-nonblocking-vchan",
+ "headRefOid": "d6b5e2834ba2fbb324be3b4cbcf5ec297fe21974",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "d6b5e2834ba2fbb324be3b4cbcf5ec297fe21974",
+     "messageHeadline": "daemon: add per-VM dom0 quotas and non-blocking Xen vchan",
+     "message": "daemon: add per-VM dom0 quotas and non-blocking Xen vchan\n\nCap VM-written entries and value bytes in the dom0-side daemon at 16384\nentries and 16 MiB (leaving dom0 local writes uncounted and\nunthrottled), and pause reading new vchan requests once 1 MiB of unread\nreplies is queued in vchan_buffer.\n\nEnable non-blocking mode on Xen vchans in init_vchan() and require\nlibvchan_recv() to return the exact expected byte count so shared-ring\nindex races cannot block qubesdb-daemon or leave stack buffers partially\npopulated. Also reject non-NUL-terminated 64-byte header paths instead\nof truncating them, and disconnect local clients sending\ndata_len >= QDB_MAX_DATA immediately.\n\nRelated to QubesOS/qubes-issues#7269",
+     "authoredDate": "2026-12-11T20:36:19Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "daemon/db-cmds.c",
+    "additions": 28,
+    "deletions": 8
+   },
+   {
+    "path": "daemon/db-core.c",
+    "additions": 35,
+    "deletions": 2
+   },
+   {
+    "path": "daemon/db-daemon.c",
+    "additions": 3,
+    "deletions": 0
+   },
+   {
+    "path": "daemon/qubesdb_internal.h",
+    "additions": 14,
+    "deletions": 1
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

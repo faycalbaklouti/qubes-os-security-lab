@@ -1,0 +1,58 @@
+From 2995fde9ea3d2b918ddd0d3aadaeef41ebd546ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 17:00:00 +0000
+Subject: [RFC PATCH] xen/privcmd: validate the VMA in
+ privcmd_ioctl_mmap_resource()
+
+privcmd_ioctl_mmap_resource() looks up the target VMA with find_vma()
+and only checks that vma->vm_ops is &privcmd_vm_ops. Unlike
+privcmd_ioctl_mmap_batch(), it doesn't check that the VMA is still
+unpopulated, that kdata.addr is vma->vm_start, or that kdata.num
+covers the whole VMA. On non-PV guests this breaks in two ways.
+
+If kdata.num is smaller than vma_pages(vma), alloc_empty_pages()
+allocates a pages array for kdata.num frames only. When the VMA is
+unmapped, privcmd_close() walks vma_pages(vma) entries of that array
+and reads past its end.
+
+If XENMEM_acquire_resource fails, the pages array stays attached to
+vma->vm_private_data, and a second IOCTL_PRIVCMD_MMAP_RESOURCE on the
+same VMA hits BUG_ON(vma->vm_private_data != NULL) in
+alloc_empty_pages().
+
+Return -EINVAL unless the VMA is still unpopulated, starts at
+kdata.addr and has exactly the number of pages kdata.num needs. Also
+bound kdata.num to INT_MAX, since alloc_empty_pages() and
+privcmd_close() count pages in an int. A pages array left behind by a
+failed hypercall is still released by privcmd_close() at munmap()
+time, as before, and with the size check it now matches the VMA.
+
+This is the same class of bug as XSA-487 (24daca4fc07f "xen/privcmd:
+fix double free via VMA splitting"): root in a PVH or HVM guest
+corrupting kernel memory through privcmd.
+
+Fixes: 3ad0876554ca ("xen/privcmd: add IOCTL_PRIVCMD_MMAP_RESOURCE")
+---
+ drivers/xen/privcmd.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index 221b31611..b79430d2e 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -783,7 +783,9 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	mmap_write_lock(mm);
+ 
+ 	vma = find_vma(mm, kdata.addr);
+-	if (!vma || vma->vm_ops != &privcmd_vm_ops) {
++	if (!vma || vma->vm_ops != &privcmd_vm_ops || vma->vm_private_data ||
++	    kdata.addr != vma->vm_start || kdata.num > INT_MAX ||
++	    DIV_ROUND_UP_ULL(kdata.num, XEN_PFN_PER_PAGE) != vma_pages(vma)) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

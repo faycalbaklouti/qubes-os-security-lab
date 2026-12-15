@@ -1,0 +1,1 @@
+I read this as a council critique request - I will read `PROMPT.md` and all required skills, files, and repository context to review the submission. I'll stop when I deliver the exact sections requested in `PROMPT.md` without replacement text or code.

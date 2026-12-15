@@ -1,0 +1,52 @@
+{
+  "lane": "GX-misc",
+  "generated": "2026-12-12T16:10Z",
+  "host": "perf2bm (bare-metal Qubes OS 4.3.2, Xen 4.19.6, KSM off), dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da",
+  "kernels": {
+    "unpatched": "7.4.0-rc6-gxnkstock = torvalds/linux c7e6e95444f8ce006354c276220cbcf1948d086a",
+    "patched": "7.4.0-rc6-gxnkpatched = d6c58c1e348661eaee7801c45b444697946e2ab8 (base + six GX patches)",
+    "note": "shared KASAN GX kernels do not boot as Xen PV/PVH guests; same sources/config with KASAN off were built on aws3 (proof/kernels/)"
+  },
+  "patches": [
+    {
+      "id": "xen-1",
+      "kit": "kits/xen-x86/0001-x86-xen-free-the-unused-discontig-frames-array-with-.patch",
+      "subject": "[RFC PATCH] x86/xen: free the unused discontig frames array with its own order",
+      "commit": "bdf9a1cc52b04602b7b48fad66e89f0f161610c7",
+      "fixes": "e93ec87286bd (verified on GitHub)",
+      "recipients": "kits/xen-x86/recipients.txt (x86 + Xen x86 maintainers)",
+      "verdict": "READY",
+      "priority_note": "latent: no in-tree caller can trigger it (x86 callers never exceed MAX_PAGE_ORDER=10; needs two different orders above 9). Text says so. Suggested [bug:low]-level priority; orchestrator's priority judge decides whether a latent one-liner is worth mailing.",
+      "evidence_tier": "live (bare-metal Xen PV domU, real kernel code, race driven by a test module calling the unexported function via kallsyms)",
+      "before": "47 race boots: 29 times the losing caller freed its order-1 array as order 2; 24x 'BUG: Bad page state' from alloc_discontig_frames(), 3x kernel BUG in __free_one_page + guest panic ~1 s later, 2x silent",
+      "after": "30 race boots: 16 times the losing caller freed with order 1; 0 errors",
+      "regression": "PV boot, qrexec, single-thread order 9 and order 10 paths identical on both kernels",
+      "not_covered": "successful XENMEM_exchange (Xen refused it in this domU for orders 9-11 on both kernels); PV dom0",
+      "proof": "proof/xen-1/README.md"
+    },
+    {
+      "id": "xen-2",
+      "kit": "kits/xen-gntalloc/0001-xen-gntalloc-fix-page-leak-and-gref_size-underflow-i.patch",
+      "subject": "[RFC PATCH] xen/gntalloc: fix page leak and gref_size underflow in add_grefs()",
+      "commit": "d6c58c1e348661eaee7801c45b444697946e2ab8",
+      "fixes": "dd3140588d95 (verified on GitHub)",
+      "recipients": "kits/xen-gntalloc/recipients.txt (Xen maintainers only, no x86)",
+      "verdict": "READY",
+      "priority_note": "functional bug, no security impact claimed; needs grant-table exhaustion or alloc_page() failure. Description corrected: each failure undercounts by one, the count wraps only once failures outnumber grefs in use (not on the first failure when other grefs exist).",
+      "evidence_tier": "live (bare-metal Xen PVH domU with a 16-frame grant table, unmodified driver)",
+      "before": "6 gntalloc grefs in use; each failed 10000-ref request (ENOSPC) leaked 1 page (page_owner 6->13) and undercounted by 1; after the 7th, every gntalloc allocation in the qube failed with ENOSPC",
+      "after": "40 failed requests: page count 6->6, single-ref and 16-ref allocations kept working",
+      "regression": "PVH boot, qrexec before/after, 16x20 and 512x4 alloc/mmap/write/read/unmap-notify/dealloc cycles identical",
+      "not_covered": "alloc_page() failure path; remote mapping of granted pages",
+      "proof": "proof/xen-2/README.md"
+    },
+    {
+      "id": "xen-3",
+      "subject": "xen-pciback: initialise the AER wait queue statically",
+      "verdict": "HOLD",
+      "reason": "out of scope for this lane (stays on hold with p2/0008 per reviewer)"
+    }
+  ],
+  "host_incident": "install_nk.sh first extracted the kernel tarball with tar -C / in perf2bm dom0, which replaced the /lib -> usr/lib symlink with an empty user-owned directory (restored by lane L2 at 15:11Z) and set /boot to user:user 0775 (restored to root:root 0555 by GX-misc, rpm -V filesystem clean). Script fixed to unpack into a staging dir and check /lib and /boot.",
+  "host_state_left": "throwaway qubes e2e-gx-pv and e2e-gx-gnt removed; /etc/qubes/templates (created for the test) removed; vm-kernels 7.4.0-rc6-gxnk{stock,patched} left installed on purpose for other GX lanes (KASAN-free); remove with rm -rf /var/lib/qubes/vm-kernels/7.4.0-rc6-gxnk* when all GX lanes are done"
+}

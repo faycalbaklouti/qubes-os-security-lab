@@ -1,0 +1,1 @@
+marmarta asked 'why those changes?' and asked for human-readable prose and no ctypes; nothing of the body was quoted. Old body did not say the stale-image paste needs the main image clipboard; cropped dialog still. Applied: short plain lead incl. 'stock 4.3 only copies text', 3-step table + 2 full-screen stills, size limit marked not re-run, 2 folds; ctypes-free description kept.

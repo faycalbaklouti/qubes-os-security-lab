@@ -1,0 +1,76 @@
+{
+ "__typename": "PullRequest",
+ "number": 707,
+ "title": "Start the printer applet only if the cups service is enabled [perf:low]",
+ "body": "Stops the `system-config-printer` tray applet from starting automatically in Debian GUI qubes when the `cups` service is disabled.\n\nDebian's `qubes-core-agent` recommends `system-config-printer` (`debian/control:76`), whose autostart entry launches `applet.py` in every GUI session even though `cups` is off by default. `init/control-printer-icon.sh` was intended to hide it, but under systemd it only runs in `cups.service`'s `ExecStartPost`, so it never runs when `cups` is disabled.\n\n### Change\n\n- Add a `qubes-session-autostart` drop-in for `print-applet.desktop` with `AutostartCondition=if-exists /run/qubes-service/cups` (matching `evolution-alarm-notify`).\n- When `cups` is enabled (or if the user copies the entry into `~/.config/autostart` for a remote CUPS server), the applet starts as before.\n\n### Verification\n\n- Unit tests: Added `qubesagent/test_autostart_dropins.py`, which installs the drop-ins via the Makefile and checks `entry_should_be_started()`. Fails on `main` (starts applet without `cups`) and passes with this PR; shellcheck and existing `./run-tests` are unchanged.\n- Memory saved (Debian 13 container under Xvfb, 5 runs; about 39 MiB VmRSS in a live Debian 13 qube, see below): 1 process (`python3 /usr/share/system-config-printer/applet.py`), median 35.9 MiB RSS (17.1 MiB anonymous).\n- 4.3 & conflicts: R4.3 has the same code; cherry-picks cleanly onto `release4.3` with tests passing. Open PRs share only the RPM spec with this one, and `git merge-tree` adds no conflict with any of them.\n\nTested on bare-metal Qubes OS 4.3.2 with Debian 13 qubes: two fresh clones of the official debian-13-xfce template, one with `qubes-core-agent` 4.3.48 built from `release4.3` and one with this commit cherry-picked onto it (both built with `dpkg-buildpackage`). With the `cups` service off, `system-config-printer/applet.py` was running (39 MiB RSS) on `release4.3` and not running with this change. After `qvm-service <qube> cups on` it started again (39 MiB). Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c924e65f28ffe6fb25bda410624b6d7775b19dd/proofs/QubesOS__qubes-core-agent-linux__707/README.md\n\n\nFull traces of the live run (verbatim console output; lab host names removed):\n\n<details><summary>Setup: DEB per template clone</summary>\n\n```text\n# per build: qvm-clone debian-13-xfce <tpl>; dpkg -i qubes-core-agent_4.3.48-1_amd64.deb in it; AppVM on it\n# per check: qvm-start <appvm>; sleep 25; pgrep -af system-config-printer/applet.py; grep VmRSS /proc/<pid>/status\n\n== 2026-12-12T11:29:19Z qubes-core-agent-linux#707 head 584cd3007b7d (cherry-picked onto release4.3 as ca9f081c), base release4.3 e1cf5585\nhost: dom0 Qubes release 4.3.2 (R4.3) kernel 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6\nProcessing triggers for man-db (2.13.1-1) ...\nqubes-core-agent 4.3.48-1\nsystem-config-printer 1.5.18-4\n20e3ec91dad6540510eec4b85c8e60de21c9cd39e4a92b0fe40460843807c08c  qubes-core-agent_4.3.48-1_amd64.deb\nls: cannot access '/etc/qubes/autostart/print-applet.desktop.d/': No such file or directory\nProcessing triggers for man-db (2.13.1-1) ...\nqubes-core-agent 4.3.48-1\nsystem-config-printer 1.5.18-4\n6de8258d78af64ce5ecbcc45b5ebbae39bbcb5bc49a383095ff19282e2ec8e0e  qubes-core-agent_4.3.48-1_amd64.deb\n30_qubes.conf\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c924e65f28ffe6fb25bda410624b6d7775b19dd/proofs/QubesOS__qubes-core-agent-linux__707/trace-0-setup.txt\n\n</details>\n\n<details><summary>Before: release4.3, cups off</summary>\n\n```text\n######## base (release4.3 DEB), cups service off\n   [base-cupsoff] cups service: unset; /run/qubes-service/cups: ls: cannot access '/run/qubes-service/cups': No such file or directory\n   [base-cupsoff] drop-in: cat: /etc/qubes/autostart/print-applet.desktop.d/30_qubes.conf: No such file or directory \n   [base-cupsoff] applet processes: 912 /usr/bin/python3 /usr/share/system-config-printer/applet.py\n   [base-cupsoff] applet RSS: VmRSS:\t   39324 kB\n/root/e2e/L2/shots/707/707c-base-cupsoff.png (1024, 768) colours 3762 black% 0.6\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c924e65f28ffe6fb25bda410624b6d7775b19dd/proofs/QubesOS__qubes-core-agent-linux__707/trace-1-before.txt\n\n</details>\n\n<details><summary>After: release4.3 + this commit, cups off</summary>\n\n```text\n######## PR (release4.3 + PR DEB), cups service off\n   [pr-cupsoff] cups service: unset; /run/qubes-service/cups: ls: cannot access '/run/qubes-service/cups': No such file or directory\n   [pr-cupsoff] drop-in: [Desktop Entry] AutostartCondition=if-exists /run/qubes-service/cups \n   [pr-cupsoff] applet processes: \n   [pr-cupsoff] applet RSS: \n/root/e2e/L2/shots/707/707c-pr-cupsoff.png (1024, 768) colours 2106 black% 0.0\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c924e65f28ffe6fb25bda410624b6d7775b19dd/proofs/QubesOS__qubes-core-agent-linux__707/trace-2-after.txt\n\n</details>\n\n<details><summary>Regression: this commit, cups on</summary>\n\n```text\n######## regression: PR, cups service on\n   [pr-cupson] cups service: on; /run/qubes-service/cups: /run/qubes-service/cups\n   [pr-cupson] drop-in: [Desktop Entry] AutostartCondition=if-exists /run/qubes-service/cups \n   [pr-cupson] applet processes: 907 /usr/bin/python3 /usr/share/system-config-printer/applet.py\n   [pr-cupson] applet RSS: VmRSS:\t   39564 kB\n/root/e2e/L2/shots/707/707c-pr-cupson.png (1024, 768) colours 1868 black% 0.0\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c924e65f28ffe6fb25bda410624b6d7775b19dd/proofs/QubesOS__qubes-core-agent-linux__707/trace-3-regression.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-09T12:27:07Z",
+ "updatedAt": "2026-12-12T14:00:07Z",
+ "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/707",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-09T12:56:07Z",
+    "updatedAt": "2026-12-09T12:56:07Z",
+    "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/707#issuecomment-7551706557",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/707?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 71.31%. Comparing base ([`573c5c0`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/573c5c057134b6966c2d507e671d7f55dfbd5e1b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`584cd30`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/584cd3007b7d059bd4f973b4b7eed0bd27e5a354?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #707      +/-   ##\n==========================================\n- Coverage   71.71%   71.31%   -0.40%     \n==========================================\n  Files           3        3              \n  Lines         502      502              \n==========================================\n- Hits          360      358       -2     \n- Misses        142      144       +2     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/707?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "printer-applet-only-with-cups",
+ "headRefOid": "584cd3007b7d059bd4f973b4b7eed0bd27e5a354",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "584cd3007b7d059bd4f973b4b7eed0bd27e5a354",
+     "messageHeadline": "Start the printer applet only if the cups service is enabled",
+     "message": "Start the printer applet only if the cups service is enabled\n\nsystem-config-printer ships an XDG autostart entry for its tray applet\n(print-applet.desktop). Debian templates have it installed, because\nqubes-core-agent recommends system-config-printer, so the applet, a\nPython process, starts in every qube with a GUI session. That includes\nqubes where the cups service is off, as it is by default, and where\ncups.service does not start, so there is no local CUPS to watch.\n\ninit/control-printer-icon.sh was meant to hide the applet in that case,\nbut under systemd it runs only as ExecStartPost of cups.service, so\nnever when the service is off.\n\nGate the autostart entry on the same /run/qubes-service flag as\ncups.service, like the evolution-alarm-notify entry. With the cups\nservice enabled, the applet starts as before.\n\nAdd a test that evaluates the installed drop-in with the check of\nqubes-session-autostart, with and without the cups service, and list it\nin the RPM %files like the other test modules.\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-08T03:18:04Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "autostart-dropins/print-applet.desktop",
+    "additions": 2,
+    "deletions": 0
+   },
+   {
+    "path": "qubesagent/test_autostart_dropins.py",
+    "additions": 64,
+    "deletions": 0
+   },
+   {
+    "path": "rpm_spec/core-agent.spec.in",
+    "additions": 1,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

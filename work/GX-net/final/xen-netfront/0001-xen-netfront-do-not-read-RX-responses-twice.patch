@@ -1,0 +1,101 @@
+From 788e5be97d05bea420811f261708fa1bf8dd33d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH net] xen-netfront: do not read RX responses twice
+
+xennet_get_responses() copies each RX response from the shared ring
+and checks that offset + status fits in the granted page. For every
+slot after the first, xennet_fill_frags() then copies the response
+from the ring again and builds the fragment from that second copy,
+which was never checked.
+
+Record the checked offset and size in the slot's fragment in
+xennet_get_responses() and use them in xennet_fill_frags().
+
+A backend that changes the response between the two reads makes the
+frontend build an skb fragment that runs past the end of the granted
+RX page.
+
+Fixes: 8446066bf8c1 ("xen/netfront: read response from backend only once")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance.
+
+security@xenproject.org is in Cc because a backend domain can trigger
+this in the frontend domain. The report is public; there is no embargo.
+
+Tested on Qubes OS 4.3.2 (Xen 4.19.6, bare metal) with two PVH guests
+on the same kernel: a backend guest running xen-netback and a frontend
+guest that uses it as its network VM. A test module in the backend
+guest played the compromised backend: right after xen-netback published
+a multi-slot RX packet, it rewrote the continuation slot in the shared
+ring to offset 4000, status 3000. A read-only kprobe on
+gro_receive_skb() in the frontend checked every received fragment for
+offset + size > PAGE_SIZE. Load: five rounds of 240 pings of 6000
+bytes plus a 100 MiB HTTP download.
+
+  kernel          slots rewritten  fragments checked  past the page
+  c7e6e95444f8    11790            21319              27
+  + this patch     9084            19994               0
+
+Frontend on c7e6e95444f8:
+
+  nf_rx_probe: OOB hit #1 frag[1/2] off=4000 size=3000 (off+size=7000 > PAGE_SIZE=4096) skb_len=7082 data_len=6840
+
+A normal-use run (pings up to 8000 bytes, a 100 MiB download checked
+with sha256, both guests restarted, vif unbind/bind) gave the same
+results with and without the patch, with no BUG or WARNING lines. The
+patched test kernel also carried a xen-netback fix and five Xen driver
+fixes in other files. XDP was not enabled. What the kernel does with
+the bytes past the page afterwards (a leak back to the backend, or a
+write past the page) was not tested. Commands, test modules and
+full logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4fe0a3bc3df3856fb6c3dc7231a92c7d4e8aef1a/proofs/linux__xen-net__e2e-2026-12-12/xen-netfront-1/README.md
+
+The patch is against c7e6e95444f8 and applies as is to current net,
+net-next and Linus' master.
+
+ drivers/net/xen-netfront.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/xen-netfront.c b/drivers/net/xen-netfront.c
+index b82b3bdb2fb3..9a5984d0493b 100644
+--- a/drivers/net/xen-netfront.c
++++ b/drivers/net/xen-netfront.c
+@@ -1100,6 +1100,9 @@ static int xennet_get_responses(struct netfront_queue *queue,
+ 		}
+ 		rcu_read_unlock();
+ 
++		/* xennet_fill_frags() uses these, not a new copy of the slot */
++		skb_frag_off_set(&skb_shinfo(skb)->frags[0], rx->offset);
++		skb_frag_size_set(&skb_shinfo(skb)->frags[0], rx->status);
+ 		__skb_queue_tail(list, skb);
+ 
+ next:
+@@ -1169,10 +1172,9 @@ static int xennet_fill_frags(struct netfront_queue *queue,
+ 	struct sk_buff *nskb;
+ 
+ 	while ((nskb = __skb_dequeue(list))) {
+-		struct xen_netif_rx_response rx;
+ 		skb_frag_t *nfrag = &skb_shinfo(nskb)->frags[0];
+ 
+-		RING_COPY_RESPONSE(&queue->rx, ++cons, &rx);
++		cons++;
+ 
+ 		if (skb_shinfo(skb)->nr_frags == MAX_SKB_FRAGS) {
+ 			unsigned int pull_to = NETFRONT_SKB_CB(skb)->pull_to;
+@@ -1188,8 +1190,8 @@ static int xennet_fill_frags(struct netfront_queue *queue,
+ 		}
+ 
+ 		skb_add_rx_frag(skb, skb_shinfo(skb)->nr_frags,
+-				skb_frag_page(nfrag),
+-				rx.offset, rx.status, PAGE_SIZE);
++				skb_frag_page(nfrag), skb_frag_off(nfrag),
++				skb_frag_size(nfrag), PAGE_SIZE);
+ 
+ 		skb_shinfo(nskb)->nr_frags = 0;
+ 		kfree_skb(nskb);
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a

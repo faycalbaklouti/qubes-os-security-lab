@@ -1,0 +1,14 @@
+[
+  {
+    "sha": "99e3277454bc93a678c2be4c421a2a424b19adae",
+    "filename": "qubessalt/__init__.py",
+    "status": "modified",
+    "additions": 16,
+    "deletions": 12,
+    "changes": 28,
+    "blob_url": "https://github.com/QubesOS/qubes-mgmt-salt/blob/81774bc788505c8347a6a9b626f45010e80535fe/qubessalt%2F__init__.py",
+    "raw_url": "https://github.com/QubesOS/qubes-mgmt-salt/raw/81774bc788505c8347a6a9b626f45010e80535fe/qubessalt%2F__init__.py",
+    "contents_url": "https://api.github.com/repos/QubesOS/qubes-mgmt-salt/contents/qubessalt%2F__init__.py?ref=81774bc788505c8347a6a9b626f45010e80535fe",
+    "patch": "@@ -23,6 +23,7 @@\n import logging\n import multiprocessing\n import os\n+import secrets\n import shlex\n import signal\n import tempfile\n@@ -143,22 +144,19 @@ def salt_call(self, command='state.highstate', return_output=False):\n         appvmtpl = self.mgmt_template\n \n         name = 'disp-mgmt-{}'.format(self.vm.name)\n-        # name is limited to 31 chars\n-        if len(name) > 31:\n-            name = name[:31]\n+        # always create a new DispVM, with a random suffix to make the name\n+        # unique; name is limited to 31 chars\n+        name = '{}-{}'.format(name[:22].rstrip('-'), secrets.token_hex(4))\n+        dispvm = self.app.add_new_vm('DispVM',\n+            template=appvmtpl,\n+            label=appvmtpl.label,\n+            name=name)\n+        return_data = \"NO RESULT\"\n         try:\n-            dispvm = self.app.domains[name]\n-        except KeyError:\n-            dispvm = self.app.add_new_vm('DispVM',\n-                template=appvmtpl,\n-                label=appvmtpl.label,\n-                name=name)\n             dispvm.features['internal'] = True\n             dispvm.features['gui'] = False\n             dispvm.netvm = None\n             dispvm.auto_cleanup = True\n-        return_data = \"NO RESULT\"\n-        try:\n             qrexec_policy(dispvm.name, self.vm.name, True)\n             initially_running = self.vm.is_running()\n             if not dispvm.is_running():\n@@ -242,7 +240,13 @@ def salt_call(self, command='state.highstate', return_output=False):\n                 qrexec_policy(dispvm.name, self.vm.name, False)\n                 try:\n                     dispvm.kill()\n-                except (qubesadmin.exc.QubesVMNotStartedError,\n+                except qubesadmin.exc.QubesVMNotStartedError:\n+                    # never started, so auto_cleanup won't remove it\n+                    try:\n+                        del self.app.domains[dispvm.name]\n+                    except qubesadmin.exc.QubesVMNotFoundError:\n+                        pass\n+                except (qubesadmin.exc.QubesVMNotFoundError,\n                         qubesadmin.exc.QubesDaemonNoResponseError):\n                     pass\n             finally:"
+  }
+]

@@ -1,0 +1,62 @@
+From dc36f215b0a9727a378f0c80306ea2b7504281a7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:30:30 +0000
+Subject: [PATCH 1/3] settings: show and clear the no-strict-reset option of
+ PCI devices
+
+The list of devices with no-strict-reset was kept with ":" in the
+port id (00:1f.3) and compared with port ids that use "_" (00_1f.3).
+The "Configure strict reset" dialog therefore showed no device as
+selected, and unselecting a device changed nothing, so the option
+could not be turned off again in Qube Settings.
+
+Keep the port id as it is, remove the option instead of storing
+"False" (qubesd before 4.3.54 treats any value as set), read the
+stored value the way qubesd does, and remember the applied state so
+a second Apply compares against it.
+---
+ qubesmanager/settings.py | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/qubesmanager/settings.py b/qubesmanager/settings.py
+index bcc4be9..8702b6e 100644
+--- a/qubesmanager/settings.py
++++ b/qubesmanager/settings.py
+@@ -1653,9 +1653,10 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                     current_assignment = old_assignments[0]
+                     self.vm.devices["pci"].unassign(current_assignment)
+ 
+-                    current_assignment.options["no-strict-reset"] = (
+-                        dev.port_id in self.new_strict_reset_list
+-                    )
++                    if dev.port_id in self.new_strict_reset_list:
++                        current_assignment.options["no-strict-reset"] = True
++                    else:
++                        current_assignment.options.pop("no-strict-reset", None)
+ 
+                     self.vm.devices["pci"].assign(current_assignment)
+ 
+@@ -1663,6 +1664,8 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+                 if ass.device not in new_devs:
+                     self.vm.devices["pci"].unassign(ass)
+ 
++            self.current_strict_reset_list = self.new_strict_reset_list.copy()
++
+         except qubesadmin.exc.QubesException as ex:
+             if utils.is_debug():
+                 traceback.print_exc()
+@@ -1695,10 +1698,10 @@ class VMSettingsWindow(ui_settingsdlg.Ui_SettingsDialog, QtWidgets.QDialog):
+         for assignment in self.vm.devices["pci"].get_assigned_devices(
+             required_only=True
+         ):
+-            if assignment.options.get("no-strict-reset", False):
+-                self.current_strict_reset_list.append(
+-                    assignment.port_id.replace("_", ":")
+-                )
++            # the values qubesd takes as "on"
++            value = str(assignment.options.get("no-strict-reset", "")).lower()
++            if value in ("1", "yes", "true", "on"):
++                self.current_strict_reset_list.append(assignment.port_id)
+         self.new_strict_reset_list = self.current_strict_reset_list.copy()
+ 
+     def strict_reset_button_pressed(self):

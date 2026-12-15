@@ -1,0 +1,9 @@
+A paranoid mode restore stops with an error and restores nothing when a qube in the backup has a template that is neither in the backup nor on the system. `--ignore-missing` and `--skip-broken` don't help, because the restore fails before it looks at them. It prints "Failed to access 'default_template' property", or names `default_dispvm` for a named disposable. This happens, for example, when you restore a backup of app qubes on a new installation whose templates have other names.
+
+To replace a missing template, the restore reads the global default, and `85-admin-backup-restore.policy` refuses that read to the restore disposable, which ends the restore. The two new rules allow reading `default_template` and `default_dispvm` on dom0. The restore disposable can already list every qube, so the reads only tell it which ones are the defaults.
+
+A named disposable in the backup is skipped even with this change, since the policy doesn't allow creating disposables. The rest of the backup is restored.
+
+I tested it on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with the two rules, and stock again. With the rules, restores with either option finish, and `--ignore-missing` puts the qube on the default template, while stock fails with the reported error. A qube tagged like the restore disposable still can't read other global properties, such as `default_netvm` and `clockvm`. The new integration test passes with the rules and fails on stock before and after. It adds one paranoid restore per template, about five minutes on my test system. Test record with the full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/README.md
+
+Qubes OS 4.3 is affected too. The policy change applies cleanly to `release4.3`. The test is a separate commit, because the test helper there can't pass options on to the restore.

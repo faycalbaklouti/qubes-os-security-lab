@@ -1,0 +1,21 @@
+BLOCKING:
+- The body implies that sys-net has no `table ip qubes-firewall` | The sentence "Where the `qubes-firewall` service runs, as in sys-firewall, it adds `table ip qubes-firewall`" was added because of the round-3-stopped answer N2, which assumed "A default sys-net has only `table ip qubes`". That premise is wrong. `vm-systemd/qubes-sysinit.sh` line 9 puts `qubes-firewall` in `DEFAULT_ENABLED_NETVM`, and line 10 puts it in `DEFAULT_ENABLED_PROXYVM`. core-admin `qubes/ext/r3compatibility.py` lines 50-59 give sys-net the type `NetVM`. So the service, and with it this table, runs by default in every net qube. sys-net needs it anyway, because it enforces the firewall rules of qubes connected to it directly. The sentence is literally true, but "as in sys-firewall" reads as "not in sys-net", and HW42 would catch that in a networking issue. The summary stays correct, because both tables accept these packets. | Replace it with: "The `qubes-firewall` service, which runs by default in every net qube, adds `table ip qubes-firewall`." Also correct the rationale in this round's RESPONSES.md.
+
+NON-BLOCKING:
+- Summary sentence 2 is not parallel (S7). "They accept connections that arrive from the upstream net qube and go into a VPN tunnel, for example, and between wired Ethernet and Wi-Fi when both are connected" joins a relative clause to a prepositional phrase, and "for example" sits in the middle. | "For example, they accept connections from the upstream net qube into a VPN tunnel, and between wired Ethernet and Wi-Fi when both are connected."
+- In step 2 the imperative doesn't match what the command does (S5/T7). "Count the packets that sys-firewall sends out…" describes a step that only adds a counter. The counting happens in steps 3 and 4. | "Add a counter for packets that sys-firewall sends out on `wg_test0` with their source rewritten to 10.200.0.1:"
+- The code link range is wider than the chain. At v4.3.48 (`e1cf558`, checked locally), L650 is `def init(self):`. The forward chain is L658-L664, the same range HW42 linked at `573c5c0`. | Use `#L658-L664`, so the link matches HW42's comment and our 3 Dec comment.
+- The raw-log link points to `run.txt`, which is the same text as the fold. | Link the proof folder's README instead (it records the date, the dom0 version and that KSM was off), or keep both. Either way the judge still replaces TRACKER_SHA.
+- Model line: this run's third critique was written by Claude Opus 5.5 as the refusal fallback for the Fable 5.2 slot, not by Fable 5.2. Fable 5.2 can stay in the review list only because of round 2. | Record this critique as Opus 5.5 in the council record. The line itself needs no change, since both models are already named.
+- Title (follow-up for the orchestrator, not this lane): round-3-stopped N8 settled the `component:` prefix as out of scope. It did not weigh the AGENTS.md rule that submitted text written earlier by Gemini "gets a Fable or Opus rewrite before it goes out". The model line itself says the title is Gemini 4 Neon's. The title also says "from uplink into non-vif interfaces", which is narrower than the body's "any two of its interfaces". style-check WARNs on the prefix (0 failures, 1 warning). | Leave the title for this edit. Raise the Gemini-rewrite rule with the orchestrator as a new reason to retitle, for example "Net qubes forward new connections between interfaces that don't lead to a qube [bug:mid]".
+
+Facts I checked and found correct, so they need no change:
+- The fold and the Actual block match `run.txt` line for line.
+- `qubes-ipv4.nft` and `qubes-ipv6.nft` at v4.3.48 have the same forward rules (policy accept, `oifgroup 2` drop).
+- `53c9b45` ("Fixes QubesOS/qubes-issues#3644") adds `meta iifname != "vif*" accept`.
+- `6cc5307` ("Fixes: QubesOS/qubes-issues#8222") removes `iifgroup != 2 counter drop` from both `qubes` tables, and its message says "unbreaks container networking, wireless hotspots".
+- No sentence that anyone quoted in a comment was changed: HW42 quotes only himself. Our 3 Dec comment says the description states the `policy drop` and the exemption, and the new body still does.
+
+CHOICE: n/a. The artifact implements option A from PLAN.md and offers no options.
+
+VERDICT: blocks submission

@@ -1,0 +1,23 @@
+pulse: wait for record vchan space in the main loop
+
+A qube can receive audio that was recorded after the user detached
+the microphone. It only has to stop reading its record vchan, or read
+it slowly. While the qube doesn't read, pacat-simple-vchan waits
+inside libvchan_write() and misses the QubesDB change from
+"qvm-device mic detach", so the recording stream stays connected.
+
+Open the record vchan in non-blocking mode and write only what fits.
+The rest waits in the recording stream's queue, and
+vchan_rec_callback() sends as much of it as fits when the qube reads.
+With -b, pacat-simple-vchan still discards nothing while that queue
+has room. The queue holds up to maxlength (4 MiB in the PipeWire
+setup tested, about 24 s), and audio recorded while it is full is
+lost. So after a long stall the qube first gets that old audio.
+
+Open the playback vchan in non-blocking mode too, so that a playback
+read can't stall the main loop either. pacat-simple-vchan reads it
+only when data is ready, so nothing changes there for a qube that
+keeps to the protocol.
+
+Fixes QubesOS/qubes-issues#11368
+

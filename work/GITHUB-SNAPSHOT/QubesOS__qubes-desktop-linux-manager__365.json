@@ -1,0 +1,81 @@
+{
+ "__typename": "PullRequest",
+ "number": 365,
+ "title": "gtk_utils: enforce size limit and write clipboard metadata on dom0 copy [bug:mid]",
+ "body": "Global Config's and the updater's \"copy to global clipboard\" buttons (`copy_to_global_clipboard()` in `qubes_config/widgets/gtk_utils.py`) replace the clipboard text but leave `.metadata` and `.image` from an earlier copy. With the image clipboard from `main` (`qubes-gui-daemon` and `qubes-gui-agent`, protocol 1.9), the next paste then delivers an image copied earlier in a qube instead of dom0's text. Released 4.3 GUI packages only copy text, so stock 4.3 doesn't hit the stale image. Update logs over 256,000 UTF-8 bytes are also larger than the clipboard protocol limit.\n\n`copy_to_global_clipboard()` now rejects empty text and UTF-8 payloads over 256,000 bytes, truncates `.image`, writes `.xevent` and `.metadata` (timestamp in `time.monotonic()` milliseconds, so a delayed copy reply from a qube can't overwrite the dom0 copy), and writes `.source` last so `qui-clipboard`'s inode watch fires after the other files are ready. It sets `umask(0o007)` (`0660`) around `appviewer.lock`. `QubeUpdateDetails.copy_content()` shows an error dialog when a log is over the limit. This matches QubesOS/qubes-desktop-linux-manager#361 (`qui-clipboard`) and QubesOS/qubes-manager#484 (Log Viewer).\n\n| step | official `4.3.26-1` | `v4.3.26` + this change |\n|---|---|---|\n| 1. copy a 400x300 image in qube A | `.image` 480,000 B, metadata from qube A | same |\n| 2. press **Copy system information to global clipboard** in Global Config | `.bin` 323 B, `.image` still 480,000 B, metadata still qube A's | `.bin` 323 B, `.image` 0 B, metadata `vmname: dom0` |\n| 3. paste into qube B (Ctrl+Shift+V) | the 400x300 image | the 323-byte text |\n\n4.3.26: the paste after the Global Config copy delivers the old image (full dom0 screen):\n\n![4.3.26: old image pasted](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/a838240695758b7c4944503b2e68643aaa7f9731/proofs/QubesOS__qubes-desktop-linux-manager__365/365-stock-paste-result.png)\n\nWith this change: the system information text is pasted:\n\n![with this change: text pasted](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/a838240695758b7c4944503b2e68643aaa7f9731/proofs/QubesOS__qubes-desktop-linux-manager__365/365-bpdlm365-paste-result.png)\n\nTested on bare-metal Qubes OS 4.3.2 with the official `4.3.26-1` RPM and with `v4.3.26` plus this change (a dom0 package built from `main` doesn't install on 4.3). For the image clipboard, dom0 ran `qubes-gui-daemon` built from `main` and both qubes ran `qubes-gui-agent` from `main`. The text copy itself works with both builds.\n\nThe size limit wasn't re-run in this test. Unit tests cover it (448 passing, 100% diff coverage, `pylint` 4.2.0 10.00/10, `mypy` and `black -l 88 --check` clean), and an earlier dom0 check rejected empty and >256,000-byte input. The change was also run against an ASan/UBSan build of `qubes-guid` 4.3.20 under `Xvfb`. The `release4.3` cherry-pick passes 379 tests, and `git merge-tree` shows no conflict with #361, #362, #363 or #364.\n\nFull log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a838240695758b7c4944503b2e68643aaa7f9731/proofs/QubesOS__qubes-desktop-linux-manager__365/README.md\n\n<details><summary>Before: official 4.3.26 RPM</summary>\n\n```text\n# e2e-l2-ca: python3 l2e_clip.py src 400 300; xdotool key ctrl+shift+c\n# dom0: press the copy button (Tab/space until qubes-clipboard.bin.source changes)\n# e2e-l2-cb: python3 l2e_clip.py dst; xdotool key ctrl+shift+v\n\n######## stock\nOK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch\n   1) image copied from e2e-l2-ca (Ctrl+Shift+C):\n     .source=e2e-l2-ca .bin=0B .image=480000B metadata: { \"vmname\":\"e2e-l2-ca\", \"xevent_timestamp\":181027201, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":480000, \"buffer_size\":33554432, \"data_type\":1, \"imag\n   tool window: Qubes OS Global Config\n/root/e2e/L2/shots/365/365-stock-tool.png (1024, 768) colours 6659 black% 1.0\n   the copy button was pressed (focus step 1)\n/root/e2e/L2/shots/365/365-stock-after-dom0-copy.png (1024, 768) colours 7220 black% 0.8\n   after the dom0 copy:\n     .source=dom0 .bin=323B .image=480000B metadata: { \"vmname\":\"e2e-l2-ca\", \"xevent_timestamp\":181027201, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":480000, \"buffer_size\":33554432, \"data_type\":1, \"imag\n     text in .bin: Brand: GIGABYTE|Model: MX33-BS1-V1||CPU: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz|Chipset: Intel Corporation Device [8086:\n   3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:\n     DST clipboard now: TEXT None targets=\n     DST clipboard now: IMAGE 400x300 targets=image/png\n/root/e2e/L2/shots/365/365-stock-paste-result.png (1024, 768) colours 65307 black% 0.0\n```\n\n</details>\n\n<details><summary>After: 4.3.26 + this change</summary>\n\n```text\n######## bpdlm365\nOK   qubes-desktop-linux-manager-4.3.26-1.bpdlm365.fc41.noarch\n   1) image copied from e2e-l2-ca (Ctrl+Shift+C):\n     .source=e2e-l2-ca .bin=0B .image=480000B metadata: { \"vmname\":\"e2e-l2-ca\", \"xevent_timestamp\":181078496, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":480000, \"buffer_size\":33554432, \"data_type\":1, \"imag\n   tool window: Qubes OS Global Config\n/root/e2e/L2/shots/365/365-bpdlm365-tool.png (1024, 768) colours 6659 black% 1.0\n   the copy button was pressed (focus step 1)\n/root/e2e/L2/shots/365/365-bpdlm365-after-dom0-copy.png (1024, 768) colours 7220 black% 0.8\n   after the dom0 copy:\n     .source=dom0 .bin=323B .image=0B metadata: { \"vmname\":\"dom0\", \"xevent_timestamp\":181098144, \"successful\":1, \"copy_action\":1, \"paste_action\":0, \"malformed_request\":0, \"oversized_request\":0, \"cleared\":0, \"qrexec_clipboard\":0, \"sent_size\":323, \"buffer_size\":256000, \"data_type\":0, \"image_width\":0\n     text in .bin: Brand: GIGABYTE|Model: MX33-BS1-V1||CPU: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz|Chipset: Intel Corporation Device [8086:\n   3) pasted into e2e-l2-cb (Ctrl+Shift+V); what e2e-l2-cb received:\n     DST clipboard now: IMAGE 400x300 targets=image/png\n     DST clipboard now: TEXT 'Brand: GIGABYTE\\nModel: MX33-BS1-V1\\n\\nCPU: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz\\n' targets=STRING,UTF8_STRING\n/root/e2e/L2/shots/365/365-bpdlm365-paste-result.png (1024, 768) colours 46914 black% 0.0\n\n######## restore\nOK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch\n   rpm -V clean\n-- restore stock packages\n   OK   qubes-audio-daemon-4.3.20-1.fc41.x86_64\n   OK   qubes-audio-dom0-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-daemon-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-daemon-selinux-4.3.20-1.fc41.x86_64\n   OK   qubes-gui-dom0-4.3.20-1.fc41.x86_64\n   rpm -V qubes-gui-daemon: clean\n   rpm -V qubes-audio-daemon: clean\n   rpm -V qubes-gui-dom0: clean\nshut down after the test: e2e-l2-ca e2e-l2-cb\n```\n\n</details>\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T18:02:18Z",
+ "updatedAt": "2026-12-12T15:21:54Z",
+ "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/365",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T18:15:26Z",
+    "updatedAt": "2026-12-10T18:15:26Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/365#issuecomment-7595888305",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/365?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 87.83%. Comparing base ([`d5aefb9`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/d5aefb9de99c211056bf1df86667d37d1555ab11?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`ce1a405`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/ce1a405d0f540e26cdafb3f8858e6a20c418fc82?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #365      +/-   ##\n==========================================\n+ Coverage   87.65%   87.83%   +0.18%     \n==========================================\n  Files          81       81              \n  Lines       17299    17432     +133     \n==========================================\n+ Hits        15163    15312     +149     \n+ Misses       2136     2120      -16     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/365?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/gtk-utils-clipboard-metadata",
+ "headRefOid": "ce1a405d0f540e26cdafb3f8858e6a20c418fc82",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "ce1a405d0f540e26cdafb3f8858e6a20c418fc82",
+     "messageHeadline": "gtk_utils: enforce size limit and write clipboard metadata on dom0 copy",
+     "message": "gtk_utils: enforce size limit and write clipboard metadata on dom0 copy\n\ncopy_to_global_clipboard() (used by the \"copy to global clipboard\"\nbuttons in Qubes Update and in Global Config) wrote qubes-clipboard.bin,\n.source and .xevent without a size check, left .metadata and .image\nuntouched, did not set umask(0o007), and closed .source before\nfinishing the remaining files.\n\nBecause qubes-guid reads the operation timestamp and data_type from\n.metadata, leaving .metadata and .image from an earlier qube copy caused\npasting to send a stale image under dom0's policy instead of the copied\ntext (or allowed a delayed qube copy reply to overwrite the dom0 copy),\nand update logs over 256,000 UTF-8 bytes exceeded protocol 1.8's cap.\n\nReject empty text and UTF-8 payloads over 256,000 bytes, set\numask(0o007) (0660) while holding appviewer.lock, truncate .image, write\n.xevent and .metadata using uint32 monotonic milliseconds, write .source\nlast in place, and show an error dialog in QubeUpdateDetails when a log\nexceeds the limit.",
+     "authoredDate": "2026-12-10T18:02:14Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes_config/tests/test_gtk_utils.py",
+    "additions": 145,
+    "deletions": 0
+   },
+   {
+    "path": "qubes_config/widgets/gtk_utils.py",
+    "additions": 59,
+    "deletions": 9
+   },
+   {
+    "path": "qui/updater/progress_page.py",
+    "additions": 15,
+    "deletions": 1
+   },
+   {
+    "path": "qui/updater/tests/test_progress_page.py",
+    "additions": 30,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

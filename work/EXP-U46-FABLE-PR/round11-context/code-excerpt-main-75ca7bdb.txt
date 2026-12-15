@@ -1,0 +1,142 @@
+ 267  def get_job_from_pr(pr_details, job_name="publish:repo"):
+ 268      """Search for publish job for a given PR
+ 269  
+ 270      Returns:
+ 271      - URL to the job, if found and completed
+ 272      - None if not found
+ 273      - False if found but still running
+ 274      """
+ 275      found_running = False
+ 276  
+ 277      r = requests.get(pr_details['_links']['statuses']['href'])
+ 278      r.raise_for_status()
+ 279      for status in r.json():
+ 280          if status['context'] != "continuous-integration/pullrequest":
+ 281              continue
+ 282          repo, _, pipeline = status['target_url'] \
+ 283                       .replace('https://gitlab.com/', '') \
+ 284                       .partition('/-/pipelines/')
+ 285          r = requests.get(f"{GITLAB_API}/projects/{repo.replace('/', '%2F')}/pipelines/{pipeline}/jobs")
+ 286          r.raise_for_status()
+ 287          for job in r.json():
+ 288              if job_name not in job['name']:
+ 289                  continue
+ 290              if job['status'] in ['scheduled', 'running', 'preparing', 'pending', 'created']:
+ 291                  found_running = True
+ 292              if job['status'] != 'success':
+ 293                  continue
+ 294              return job['web_url']
+ 295      if found_running:
+ 296          return False
+ 297      return None
+ 298  
+ 299  @app.route('/api/run_test', methods=['POST'])
+ 300  def run_test():
+ 405      return respond(200, 'done')
+ 406  
+ 407  @app.route('/api/github-event', methods=['POST'])
+ 408  def github_event():
+ 409      resp = verify_webhook_obj()
+ 410      if isinstance(resp, Response):
+ 411          return resp
+ 412      webhook_obj = resp
+ 413  
+ 414      # issue/pr comment
+ 415      if 'comment' in webhook_obj and webhook_obj['action'] == 'created':
+ 416          if config['user_allowlist']:
+ 417              user = webhook_obj['comment']['user']['login']
+ 418              if user.lower() not in config['user_allowlist'].lower().split():
+ 419                  return respond(200, 'comment of this user ignored')
+ 420          if webhook_obj['comment']['body'].lower().startswith('openqarun'):
+ 421              return run_test_pr(webhook_obj['comment'])
+ 422      if request.headers.get('X-GitHub-Event') == 'status':
+ 423          if webhook_obj['context'] != 'continuous-integration/pullrequest':
+ 424              return respond(200, "nothing to do for this status")
+ 425          commit_id = webhook_obj['sha']
+ 426          state_file = os.path.join(STATE_DIR, f"api-command-{commit_id}")
+ 427          if not os.path.exists(state_file):
+ 428              return respond(200, "no queued command")
+ 429          with open(state_file) as f:
+ 430              stored_command = json.load(f)
+ 431          # just to be sure
+ 432          if stored_command['repo'] != webhook_obj['repository']['full_name']:
+ 433              return respond(403, "repository mismatch")
+ 434          os.unlink(state_file)
+ 435          return run_test_pr(stored_command['comment'])
+ 436  
+ 437      return respond(200, 'nothing to do')
+ 438  
+ 439  
+ 440  def schedule_pr_build(params, pr_details=None):
+ 489  def run_test_pr(comment_details):
+ 490      comment_body = comment_details['body'].strip()
+ 491      # basic validation, to avoid command injection
+ 492      if not re.match(r"[a-zA-Z0-9_,= -]*", comment_body):
+ 493          return respond(400, "invalid parameters format")
+ 494  
+ 495      comment_params = dict([
+ 496          param.split("=", 1)
+ 497          for param in comment_body.split(" ")
+ 498          if "=" in param and param[0].isupper()
+ 499      ])
+ 500  
+ 501      # get PR info
+ 502      issue_url = comment_details['issue_url']
+ 503      r = requests.get(issue_url)
+ 504      r.raise_for_status()
+ 505      pr_url = r.json()['pull_request']['url']
+ 506      r = requests.get(pr_url)
+ 507      r.raise_for_status()
+ 508      pr_details = r.json()
+ 509      commit_id = pr_details['head']['sha']
+ 510  
+ 511      if 'PR_LABEL' in comment_params:
+ 512          if not re.match(r"\A[a-z0-9-]+\Z", comment_params['PR_LABEL']):
+ 513              return respond(400, "invalid LABEL value")
+ 514          return schedule_pr_build(comment_params, pr_details)
+ 515  
+ 516      version = comment_params.get("VERSION", "devel")
+ 517      if version != 'devel' and not re.match(r"\A[0-9]\.[0-9]\Z", version):
+ 518          return respond(400, "invalid VERSION value")
+ 519      tests_list = comment_params.get("TEST", "")
+ 520      if tests_list and not re.match(r"\A([a-z0-9_]+,)*[a-z0-9_]+\Z", tests_list):
+ 521          return respond(400, "invalid TEST value")
+ 522      machine_list = comment_params.get("MACHINE", "")
+ 523      if machine_list and not re.match(r"\A([a-z0-9]+,)*[a-z0-9]+\Z", machine_list):
+ 524          return respond(400, "invalid MACHINE value")
+ 525      flavor = comment_params.get("FLAVOR", "")
+ 526      if flavor and not re.match(r"\A[a-z0-9-]+\Z", flavor):
+ 527          return respond(400, "invalid FLAVOR value")
+ 528  
+ 529      # get associated gitlab job
+ 530      job_versions = [f"r{version}"]
+ 531      if version == "devel":
+ 532          job_versions = ["devel", "r4.3"]
+ 533      for job_version in job_versions:
+ 534          repo_job = get_job_from_pr(pr_details, job_name=f"{job_version}:publish:repo")
+ 535          if repo_job:
+ 536              break
+ 537      if repo_job is False:
+ 538          state_file = os.path.join(STATE_DIR, f"api-command-{commit_id}")
+ 539          with open(state_file, "w") as f:
+ 540              json.dump({
+ 541                  'repo': pr_details['base']['repo']['full_name'],
+ 542                  'comment': comment_details
+ 543              },
+ 544              f)
+ 545          if github_app:
+ 546              deployment = github_app.get_or_create_deployment(
+ 547                  pr_details['base']['repo']['full_name'],
+ 548                  commit_id
+ 549              )
+ 550  
+ 551              github_app.set_deployment_state(
+ 552                  deployment,
+ 553                  'queued',
+ 554                  None,
+ 555                  'waiting for build to complete'
+ 556              )
+ 557          return respond(200, "queued")
+ 558      if not repo_job:
+ 559          return respond(404, "build not found")
+ 560  

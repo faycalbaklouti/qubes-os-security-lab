@@ -1,0 +1,219 @@
+Results of the runs that the texts quote (two-patch series; trees as listed in the build files).
+
+== PF and both VFs in one kernel, passed checks per group
+base      base               keep 25/25  reset 0/6  clear 0/5  owner 0/11  total pass=25 fail=22
+patch1    patch 1            keep 25/25  reset 6/6  clear 0/5  owner 0/11  total pass=31 fail=16
+series    patches 1 and 2    keep 25/25  reset 6/6  clear 0/5  owner 11/11  total pass=42 fail=5
+reverted  series reverted    keep 25/25  reset 0/6  clear 0/5  owner 0/11  total pass=25 fail=22
+
+== VF0 passed through to a KVM guest (vfio-pci), passed checks per group
+base      base               keep 6/6  reset 0/4  owner 0/2  total pass=6 fail=6
+patch1    patch 1            keep 6/6  reset 4/4  owner 0/2  total pass=10 fail=2
+series    patches 1 and 2    keep 6/6  reset 4/4  owner 2/2  total pass=12 fail=0
+reverted  series reverted    keep 6/6  reset 0/4  owner 0/2  total pass=6 fail=6
+
+== guest run at the base: check lines (results/guest-base.txt)
+CHECK keep  guest-drives-the-vf                          PASS  GUEST ready mac=02:1d:c1:7e:2e:f5
+RAR   guest 1 has its filters          [0]=52:54:00:12:34:56->vf0 [1]=02:00:00:00:03:01->vf0
+CHECK owner pf-entry-stays-with-pf                       FAIL  entry 0: 52:54:00:12:34:56 -> vf0
+COUNT dst=52:54:00:12:34:56  pf=0/3
+CHECK owner pf-still-receives-its-address                FAIL  pf=0/3 guest=3/3
+COUNT dst=02:00:00:00:03:01  pf=0/3
+CHECK keep  guest-filter-works                           PASS  pf=0/3 guest=3/3
+CHECK keep  guest-can-send                               PASS  frames from the guest in 3.5 s: 3
+RAR   guest 1 killed                   [0]=52:54:00:12:34:56->vf0 [1]=02:00:00:00:03:01->vf0
+CHECK reset guest-filters-gone-after-kill                FAIL  entries of vf0: 2
+COUNT dst=52:54:00:12:34:56  pf=0/3
+CHECK reset pf-receives-its-address-after-kill           FAIL  pf=0/3
+CHECK keep  next-guest-drives-the-vf                     PASS  GUEST ready mac=f2:93:a9:c9:3f:08
+RAR   guest 2 is up                    [0]=52:54:00:12:34:56->vf0 [1]=02:00:00:00:03:01->vf0
+COUNT dst=02:00:00:00:03:01  pf=0/3
+CHECK reset next-guest-gets-no-frames-for-old-filter     FAIL  pf=0/3 guest=3/3
+COUNT dst=52:54:00:12:34:56  pf=0/3
+CHECK reset next-guest-gets-no-frames-for-pf-address     FAIL  pf=0/3 guest=3/3
+COUNT dst=f2:93:a9:c9:3f:08  pf=0/3
+CHECK keep  next-guest-receives-its-own-address          PASS  pf=0/3 guest=3/3
+CHECK keep  next-guest-can-send                          PASS  frames from the guest in 3.5 s: 4
+GROUP keep  pass=6 fail=0
+GROUP reset pass=0 fail=4
+GROUP owner pass=0 fail=2
+RESULT pass=6 fail=6
+
+== guest run with both patches: check lines (results/guest-series.txt)
+CHECK keep  guest-drives-the-vf                          PASS  GUEST ready mac=ee:42:26:3b:75:69
+RAR   guest 1 has its filters          [0]=52:54:00:12:34:56->pf [1]=52:54:00:12:34:56->vf0 [2]=02:00:00:00:03:01->vf0
+CHECK owner pf-entry-stays-with-pf                       PASS  entry 0: 52:54:00:12:34:56 -> pf
+COUNT dst=52:54:00:12:34:56  pf=3/3
+CHECK owner pf-still-receives-its-address                PASS  pf=3/3 guest=3/3
+COUNT dst=02:00:00:00:03:01  pf=0/3
+CHECK keep  guest-filter-works                           PASS  pf=0/3 guest=3/3
+CHECK keep  guest-can-send                               PASS  frames from the guest in 3.5 s: 4
+RAR   guest 1 killed                   [0]=52:54:00:12:34:56->pf
+CHECK reset guest-filters-gone-after-kill                PASS  entries of vf0: 0
+COUNT dst=52:54:00:12:34:56  pf=3/3
+CHECK reset pf-receives-its-address-after-kill           PASS  pf=3/3
+CHECK keep  next-guest-drives-the-vf                     PASS  GUEST ready mac=82:55:b8:0f:d2:d8
+RAR   guest 2 is up                    [0]=52:54:00:12:34:56->pf
+COUNT dst=02:00:00:00:03:01  pf=3/3
+CHECK reset next-guest-gets-no-frames-for-old-filter     PASS  pf=3/3 guest=0/3
+COUNT dst=52:54:00:12:34:56  pf=3/3
+CHECK reset next-guest-gets-no-frames-for-pf-address     PASS  pf=3/3 guest=0/3
+COUNT dst=82:55:b8:0f:d2:d8  pf=0/3
+CHECK keep  next-guest-receives-its-own-address          PASS  pf=0/3 guest=3/3
+CHECK keep  next-guest-can-send                          PASS  frames from the guest in 3.5 s: 4
+GROUP keep  pass=6 fail=0
+GROUP reset pass=4 fail=0
+GROUP owner pass=2 fail=0
+RESULT pass=12 fail=0
+
+== reverse-order and removal checks in one kernel (results/base.txt and results/series.txt)
+-- base.txt
+CHECK owner pf-entry-stays-with-pf                       FAIL  entry 0: 52:54:00:12:34:56 -> vf0
+CHECK owner pf-still-receives-its-address                FAIL  pf=0/3 vf0=3/3
+CHECK owner pf-keeps-its-macvlan-address                 FAIL  pf=0/3 vf0=3/3
+CHECK owner pf-keeps-its-macvlan-address-after-vf0-clear FAIL  pf=0/3 vf0=3/3
+CHECK owner vf1-keeps-its-filter                         FAIL  vf1=0/3 vf0=3/3
+CHECK owner vf1-keeps-its-filter-after-vf0-clear         FAIL  vf1=0/3 vf0=3/3
+CHECK owner vf0-keeps-its-filter-when-pf-adds            FAIL  vf0=0/3 pf=3/3
+CHECK owner vf0-keeps-its-filter-when-pf-removes         FAIL  vf0=0/3 pf=3/3
+CHECK owner vf1-keeps-its-filter-after-vf0-reset         FAIL  vf1=0/3
+CHECK owner pf-keeps-its-address-when-table-is-full      FAIL  pf=0/3 vf0=3/3
+CHECK owner request-refused-with-no-space                FAIL  new 'no space' messages: 0
+-- series.txt
+CHECK owner pf-entry-stays-with-pf                       PASS  entry 0: 52:54:00:12:34:56 -> pf
+CHECK owner pf-still-receives-its-address                PASS  pf=3/3 vf0=3/3
+CHECK owner pf-keeps-its-macvlan-address                 PASS  pf=3/3 vf0=3/3
+CHECK owner pf-keeps-its-macvlan-address-after-vf0-clear PASS  pf=3/3 vf0=3/3
+CHECK owner vf1-keeps-its-filter                         PASS  vf1=3/3 vf0=3/3
+CHECK owner vf1-keeps-its-filter-after-vf0-clear         PASS  vf1=3/3 vf0=3/3
+CHECK owner vf0-keeps-its-filter-when-pf-adds            PASS  vf0=3/3 pf=3/3
+CHECK owner vf0-keeps-its-filter-when-pf-removes         PASS  vf0=3/3 pf=0/3
+CHECK owner vf1-keeps-its-filter-after-vf0-reset         PASS  vf1=3/3
+CHECK owner pf-keeps-its-address-when-table-is-full      PASS  pf=3/3 vf0=0/3
+CHECK owner request-refused-with-no-space                PASS  new 'no space' messages: 5
+
+== builds/w1-igb-dir.txt
+W=1 build of drivers/net/ethernet/intel/igb/ alone, at the base (net-queue
+dev-queue 41ffdc2844dc) and after each patch, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, x86_64, on
+2026-12-14T22:56:04Z. The igb objects were deleted before each build, so every file was
+compiled again. output_lines counts the lines that the compiler printed.
+
+allmodconfig: CONFIG_WERROR=y CONFIG_PCI_IOV=y CONFIG_IGB=m CONFIG_IGBVF=m
+allmodconfig base             tree=f79217652c3d787b5f3163cbf9c3e8147b3f3ad2 rc=0 output_lines=0 objects=12 igb_main.o=built
+allmodconfig patch 1          tree=0e4187d932ff6a7b6da6fa6cfe57d85ac064a479 rc=0 output_lines=0 objects=12 igb_main.o=built
+allmodconfig patches 1 and 2  tree=b4085f3dfdf89999fdbc2fb1269a233d0e1f235a rc=0 output_lines=0 objects=12 igb_main.o=built
+allyesconfig: CONFIG_WERROR=y CONFIG_PCI_IOV=y CONFIG_IGB=y CONFIG_IGBVF=y
+allyesconfig base             tree=f79217652c3d787b5f3163cbf9c3e8147b3f3ad2 rc=0 output_lines=0 objects=11 igb_main.o=built
+allyesconfig patch 1          tree=0e4187d932ff6a7b6da6fa6cfe57d85ac064a479 rc=0 output_lines=0 objects=11 igb_main.o=built
+allyesconfig patches 1 and 2  tree=b4085f3dfdf89999fdbc2fb1269a233d0e1f235a rc=0 output_lines=0 objects=11 igb_main.o=built
+
+== builds/w1-full.txt
+Full W=1 builds of the tree with make -k, at the base (net-queue dev-queue
+41ffdc2844dc) and after each patch, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, x86_64. allmodconfig and
+allyesconfig set CONFIG_WERROR=y, so the build stops on warnings in other
+code at the base and with the patches. "warning" and "error" count the lines
+of build output that contain "warning:" or "error:", "igb" counts those
+that mention intel/igb, and "new" counts the warning and error lines that
+the base build of the same configuration doesn't have. The igb objects of
+each tree were compiled again by the igb directory builds in w1-igb-dir.txt.
+
+config        kernel           tree          rc  warning  error  igb  new
+allmodconfig  base             f79217652c3d  2   4        178    0    -
+allmodconfig  patch 1          0e4187d932ff  2   4        178    0    0
+allmodconfig  patches 1 and 2  b4085f3dfdf8  2   4        178    0    0
+allyesconfig  base             f79217652c3d  2   4        180    0    -
+allyesconfig  patch 1          0e4187d932ff  2   4        180    0    0
+allyesconfig  patches 1 and 2  b4085f3dfdf8  2   4        180    0    0
+
+== builds/w1-igb.txt
+W=1 compile of drivers/net/ethernet/intel/igb/igb_main.o with both patches (tree b4085f3dfdf89999fdbc2fb1269a233d0e1f235a, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, x86_64 defconfig plus IGB, IGBVF, MACVLAN)
+
+CONFIG_PCI_IOV on: rc=0, 0 lines of compiler output, igb_main.o built
+CONFIG_PCI_IOV off: rc=0, 0 lines of compiler output, igb_main.o built
+
+== builds/apply-check.txt
+git am of the two patches as mailed on other trees
+548a0565220f (xsk: Annotate the lockless accesses of cached_need_wakeup): applied, tree a34d4fdceded25620fffe63e3efabbd9cea243f5
+741be8d29b7e (Merge tag 'for_linus' of git://git.kernel.org/pub/scm/linux/): applied, tree fc8c69304dd77e922c774fa44d3fd64e03faad92
+
+== builds/recipients.txt
+scripts/get_maintainer.pl on the two patches
+
+Tony Nguyen <anthony.l.nguyen@intel.com> (maintainer:INTEL ETHERNET DRIVERS)
+Przemek Kitszel <przemyslaw.kitszel@intel.com> (maintainer:INTEL ETHERNET DRIVERS)
+Andrew Lunn <andrew+netdev@lunn.ch> (maintainer:NETWORKING DRIVERS)
+"David S. Miller" <davem@davemloft.net> (maintainer:NETWORKING DRIVERS)
+Eric Dumazet <edumazet@kernel.org> (maintainer:NETWORKING DRIVERS)
+Jakub Kicinski <kuba@kernel.org> (maintainer:NETWORKING DRIVERS)
+Paolo Abeni <pabeni@redhat.com> (maintainer:NETWORKING DRIVERS)
+Yury Kylulin <yury.kylulin@intel.com> (blamed_fixes:1/1=100%)
+Vinicius Costa Gomes <vinicius.gomes@intel.com> (blamed_fixes:1/1=100%)
+intel-wired-lan@lists.osuosl.org (moderated list:INTEL ETHERNET DRIVERS)
+netdev@vger.kernel.org (open list:NETWORKING DRIVERS)
+
+Maintainers only (security-bugs.rst):
+Tony Nguyen <anthony.l.nguyen@intel.com> (maintainer:INTEL ETHERNET DRIVERS)
+Przemek Kitszel <przemyslaw.kitszel@intel.com> (maintainer:INTEL ETHERNET DRIVERS)
+
+== builds/checkpatch.txt (summary lines)
+ERROR: Missing Signed-off-by: line(s)
+total: 1 errors, 0 warnings, 0 checks, 49 lines checked
+ERROR: Missing Signed-off-by: line(s)
+total: 1 errors, 0 warnings, 0 checks, 32 lines checked
+exit=1
+
+== style-check on the final texts (FAIL and WARN lines, results)
+######## commit-msg 1
+result: 0 failures, 0 warnings
+######## commit-msg 2
+result: 0 failures, 0 warnings
+######## mail cover
+result: 0 failures, 0 warnings
+######## mail fold-1
+result: 0 failures, 0 warnings
+######## mail fold-2
+result: 0 failures, 0 warnings
+######## mail report
+WARN W11 identifier_density: [high] line 98: "It ran from a small initramfs whose shell init mounted /proc, /sys,..." -> name the behaviour in words; keep one identifier
+result: 0 failures, 1 warnings
+######## issue README
+WARN S6 long_sentence: [high] line 104: "Models used: finding by Gemini 4 Neon and Claude Fable 5.2, verific..." -> split after the main clause; one proposition per sentence
+result: 0 failures, 1 warnings
+######## issue tracker-notes
+WARN S6 long_sentence: [high] line 43: "Models used: finding by Gemini 4 Neon and Claude Fable 5.2, verific..." -> split after the main clause; one proposition per sentence
+result: 0 failures, 1 warnings
+######## commit-msg clear (tracker)
+result: 0 failures, 0 warnings
+######## shape
+WARN size: 37 changed non-test code lines (above 30 needs a written reason, C3.1)
+WARN same-stmt: drivers/net/ethernet/intel/igb/igb_main.c:7907 `const u8 *addr, const u8 queue,` written 3 or more times (C3.7)
+result: 0 failures, 2 warnings
+
+== own MAC of another function (results/base.txt and results/series.txt, section "not changed")
+-- base.txt
+=== not changed: an address another function uses as its own MAC (vf0=eth2 8a:f8:a1:2d:65:5d, vf1=eth3 76:1f:08:79:51:c8)
+COUNT dst=76:1f:08:79:51:c8  vf1=3/3 vf0=3/3
+INFO  vf0 filter for the MAC of vf1                      vf1=3/3 vf0=3/3
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=3/3
+INFO  vf0 own MAC set to the PF address                  pf=3/3 vf0=3/3
+-- series.txt
+=== not changed: an address another function uses as its own MAC (vf0=eth2 86:05:bb:57:ac:a8, vf1=eth3 ba:be:54:b5:20:1a)
+COUNT dst=ba:be:54:b5:20:1a  vf1=3/3 vf0=3/3
+INFO  vf0 filter for the MAC of vf1                      vf1=3/3 vf0=3/3
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=3/3
+INFO  vf0 own MAC set to the PF address                  pf=3/3 vf0=3/3
+
+== register 0 after the VFs are created again (results/base.txt lines 12-23; each section starts with
+fresh_vfs(), which writes 0 and then 2 to sriov_numvfs, then prints the === line)
+=== owner: vf0 asks for the address of the PF (vf0=eth2 86:98:1c:d3:04:7c, vf1=eth3 72:a8:2b:16:33:b5)
+RAR   vf0 has a filter for the PF address [0]=52:54:00:12:34:56->vf0
+CHECK owner pf-entry-stays-with-pf                       FAIL  entry 0: 52:54:00:12:34:56 -> vf0
+COUNT dst=52:54:00:12:34:56  pf=0/3 vf0=3/3
+CHECK owner pf-still-receives-its-address                FAIL  pf=0/3 vf0=3/3
+INFO  frames for the PF address while vf0 has that filter pf=0/3 vf0=3/3
+RAR   vf0 removed that filter          [0]=52:54:00:12:34:56->vf0
+COUNT dst=52:54:00:12:34:56  pf=0/3 vf0=3/3
+CHECK clear vf0-entry-for-pf-address-gone                FAIL  pf=0/3 vf0=3/3
+=== owner: vf0 asks for a PF macvlan address and for a filter of vf1 (vf0=eth2 52:ed:f4:33:fb:7b, vf1=eth3 fe:af:29:4b:7f:4e)
+COUNT dst=02:00:00:00:01:02  pf=3/3 vf0=0/3
+CHECK keep  pf-macvlan-address-received                  PASS  pf=3/3 vf0=0/3

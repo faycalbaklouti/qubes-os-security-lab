@@ -1,0 +1,73 @@
+diff --git a/proofs/QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md b/proofs/QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md
+index 267fb56..b3dbbbb 100644
+--- a/proofs/QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md
++++ b/proofs/QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md
+@@ -1,5 +1,9 @@
+ # End-to-end proof: `ext/backup_restore`: restrict restored `default_dispvm`
+ 
++> **Status, 14 December 2026:** We closed [QubesOS/qubes-issues#11414](https://github.com/QubesOS/qubes-issues/issues/11414) and [QubesOS/qubes-core-admin#1033](https://github.com/QubesOS/qubes-core-admin/pull/1033). We withdraw this report and no longer count it as a bug or a security issue. marmarek [answered on the issue](https://github.com/QubesOS/qubes-issues/issues/11414#issuecomment-7696352602): "I'd say currently it works as intended." He also asked HW42 for an opinion, and HW42 had not answered when we closed both items. ben-grande [answered on the PR](https://github.com/QubesOS/qubes-core-admin/pull/1033#issuecomment-7701030009) that a disposable template's private volume shouldn't hold secrets, because it can be the base of multiple disposables. He added that if such a volume does hold secrets, they can be exposed without a restore in paranoid mode too. We accept both answers.
++>
++> We had assumed that a restore in paranoid mode must not let a restored qube use a non-default disposable template that is already on the system. The `qvm-backup-restore` manual page has no such rule. We also withdraw two passages below: the "Security grounds and priority" section and the item about [QubesOS/qubes-core-admin#1026](https://github.com/QubesOS/qubes-core-admin/pull/1026) under "Scope notes". The test results below stay as a record of what we ran and observed.
++
+ Posted commit: `90386348bde9aaaff53fabd5f11452039dc172c1` on `QubesOS/qubes-core-admin` `main` `e4f81ba169bc5cd467c26ab9cf7f2970497a07af` (tree `b8df7b0cf0f7319a8b105bbbc6aa5d6249ff4a86`). It is the tested commit `2aed63d5` plus one line in `rpm_spec/core-dom0.spec.in` that adds the new test module to the RPM file list, and `Fixes QubesOS/qubes-issues#11414` in the message. It cherry-picks cleanly onto `release4.3` `d092db8bd99f77b08eefa6e63e39b3313c26db34`.
+ 
+ ## Security grounds and priority
+@@ -10,7 +14,7 @@ Preconditions: the user restores such a backup with `--paranoid-mode`, has a dis
+ 
+ ## Environment and versions
+ 
+-- Live host: bare-metal Qubes OS 4.3.2 (R4.3), KSM off in dom0 (`DOM0_KSM=0`), `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`
++- Live host: bare-metal Qubes OS 4.3.2 (R4.3), `boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`, KSM memory deduplication off in dom0, logged as `DOM0_KSM=0`
+ - Kernel / Xen: `Linux 6.18.64-1.qubes.fc41.x86_64`, Xen `4.19.6` (`xen-hypervisor-4.19.6-7.fc41.x86_64`)
+ - Shipped dom0 packages: `qubes-core-dom0-4.3.53-1.fc41.noarch`, `qubes-core-admin-client-4.3.36-1.fc41.noarch`, `qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64`
+ - Global `default_dispvm=default-dvm`; throwaway management disposable template cloned from `fedora-44-xfce` with `qubes-core-admin-client-4.3.36-1.fc44.noarch` and `scrypt-1.3.3-1.fc44.x86_64`
+@@ -18,20 +22,20 @@ Preconditions: the user restores such a backup with `--paranoid-mode`, has a dis
+   - Stock `qubes/ext/backup_restore.py`: `c02ffb933ac28f05dba90e5527e633efd039c34a42afc656368c8d0b1a346f25`
+   - Patched `qubes/ext/backup_restore.py` (the file in the posted commit): `6af925ac9a77b478f0be0f7fc1902c6802a1ce676e36d8d7751fd880c5235afd`
+ 
+-## Three-arm bare-metal result
++## Bare-metal result
+ 
+-The disposable template `e2e-u23v-priv-dvm` (not in the backup, not the global default) holds `U23V-HOST-DVM-SECRET-9f3a7c2e` in `/home/user/host-dvm-secret.txt`. The backup holds only `e2e-u23v-src-bk` (`netvm=None`, `default_dispvm=e2e-u23v-priv-dvm`), whose `/rw/config/rc.local` runs `qrexec-client-vm @dispvm qubes.VMShell` at boot to read that file.
++An existing disposable template holds `U23V-HOST-DVM-SECRET-9f3a7c2e` in `/home/user/host-dvm-secret.txt`. It is not in the backup and is not the global default. The backup holds only one qube, which has no net qube and whose `default_dispvm` is that disposable template. The qube's `/rw/config/rc.local` runs `qrexec-client-vm @dispvm qubes.VMShell` at boot to read that file. The logs show the test qubes under their own names, and this page names them by role.
+ 
+ | Arm | `qubes/ext/backup_restore.py` | Paranoid restore | Restored `default_dispvm` | Restored qube at boot | Log |
+ |---|---|---|---|---|---|
+-| 1. stock | `c02ffb93` | exit 0 | `e2e-u23v-priv-dvm` | `disp8670` read `U23V-HOST-DVM-SECRET-9f3a7c2e` | `bm-arm1-stock.log` |
++| 1. stock | `c02ffb93` | exit 0 | the existing disposable template | `disp8670` read `U23V-HOST-DVM-SECRET-9f3a7c2e` | `bm-arm1-stock.log` |
+ | 2. patched | `6af925ac` | exit 0, `Failed to access 'default_dispvm' property` | `default-dvm` (the default) | `disp1695`: `No such file or directory` | `bm-arms23-patched-reverted.log` |
+-| 3. reverted | `c02ffb93` | exit 0 | `e2e-u23v-priv-dvm` | `disp7716` read `U23V-HOST-DVM-SECRET-9f3a7c2e` | `bm-arms23-patched-reverted.log` |
++| 3. reverted | `c02ffb93` | exit 0 | the existing disposable template | `disp7716` read `U23V-HOST-DVM-SECRET-9f3a7c2e` | `bm-arms23-patched-reverted.log` |
+ 
+ ## Kept working with the change (Arm 2)
+ 
+-1. Paranoid restore of a backup holding a disposable template (`e2e-u23v-bkdvm`) and a qube (`e2e-u23v-bk2`) whose `default_dispvm` is that template: exit 0, no property errors, `default_dispvm` kept.
+-2. Restore of the first backup from dom0 without `--paranoid-mode`: exit 0, `default_dispvm=e2e-u23v-priv-dvm` kept.
++1. Paranoid restore of a backup holding a disposable template and a qube whose `default_dispvm` is that template: exit 0, no property errors, `default_dispvm` kept.
++2. Restore of the first backup from dom0 without `--paranoid-mode`: exit 0, `default_dispvm` kept (the existing disposable template).
+ 3. Clearing and setting `default_dispvm` with `qvm-prefs` in dom0.
+ 
+ ## Side effect
+@@ -59,6 +63,8 @@ A backup restored with `--paranoid-mode` no longer keeps a `default_dispvm` that
+ 
+ - `bm-arm1-stock.log`: live bare-metal Arm 1 (stock)
+ - `bm-arms23-patched-reverted.log`: live bare-metal Arm 2 (patched, with the 3 checks above) and Arm 3 (reverted)
+-- `unit-3arm.log`: three-arm unit test output on `main` `e4f81ba1`
++- `unit-3arm.log`: unit test output without the change, with it and after the revert, on `main` `e4f81ba1`
+ - `rpm-build-without-spec-line.txt`, `rpm-build-with-spec-line.txt`: the RPM builds above
+ - `0001-ext-backup_restore-restrict-restored-default_dispvm.patch`: the posted commit
++
++Models used: finding by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon and Claude Fable 5.2, patch by Gemini 4 Neon and Claude Fable 5.2, review by Claude Opus 5.5, text by Gemini 4 Neon, Claude Opus 5.5 and Claude Fable 5.2, status note and record edits by Claude Fable 5.2, review of both by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5.
+diff --git a/proofs/README.md b/proofs/README.md
+index e7835bb..07b6030 100644
+--- a/proofs/README.md
++++ b/proofs/README.md
+@@ -292,7 +292,7 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
+ | QubesOS/qubes-issues#8867 (qubes-core-admin: backup chown of dom0 home) | nested 4.3.2 lab, stock 4.3.53 / 4.3.53 + fix / stock again: qvm-backup, Qubes Backup wizard summary, qvm-backup-restore, new integration tests, restore mutant | fails / passes / fails again | [README.md](QubesOS__qubes-core-admin__dom0-home-chown/README.md) |
+ | QubesOS/qubes-core-admin: temporary firewall rules after a suspend (fix not sent yet) | Stock, patched RPM and stock again; S3 in a nested Qubes OS 4.3.2 lab, tcpdump in the qube upstream of the firewall qube | Stock keeps an expired temporary rule in the firewall qube for the time asleep (191 s after the wake-up); the patched package removes it 1.0 s after the wake-up; after the revert it stays again | [README.md](QubesOS__qubes-core-admin__expire-on-resume/README.md) |
+ | QubesOS/qubes-issues#11369 | Bare-metal (KSM OFF) + nested Xen 4.19.6 measurements for all 4 items | Lazy FPU 100% -> 0% (~0% cost); HWP EPP=128 100% (hdc=no alone doesn't close, EPP=0 closes); lock-harden ~0.5-1.2% cost; leaf 0x1F ignored + 100% LLC lower bound | [README.md](QubesOS__qubes-issues__11369-xen-mitigations/README.md) |
+-| QubesOS/qubes-core-admin (ext/backup_restore default_dispvm) | Bare-metal Qubes 4.3.2 3-arm paranoid restore + 3 regressions + 3-arm unit tests | Stock leaked host dvm secret; patched denied & kept host default; reverted leaked again; regressions pass | [README.md](QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md) |
++| QubesOS/qubes-core-admin#1033 (we closed it unmerged on 14 Dec 2026 and no longer count the reported behavior as a bug or a security issue) | Restore in paranoid mode on bare-metal Qubes OS 4.3.2 with the stock package, with the changed file swapped into it and with the stock file restored, plus three normal-use checks and unit tests | Stock, both times: the restored qube started a disposable of an existing disposable template and read a file from it. With the change: the restore could not set `default_dispvm` to that template, so the qube used the default disposable template. The three normal-use checks passed with the change. One of the three new unit tests failed without the change and after the revert, and all three passed with it. | [README.md](QubesOS__qubes-core-admin__backup-restore-default-dispvm/README.md) |
+ | QubesOS/qubes-core-admin (ext/admin backup-restore-* tags) | Bare-metal Qubes 4.3.2 3-arm ro GUI domain escalation + 5 regressions + 3-arm unit tests | Stock allowed self-tag & global VM create/list/write; patched denied all 4 vectors; reverted reproduced; regressions pass | [README.md](QubesOS__qubes-core-admin__protect-backup-restore-tags/README.md) |
+ | QubesOS/qubes-doc: six security-related pages followed as written (five documentation changes to send, one kept here; QubesOS/qubes-issues#8701 and QubesOS/qubes-issues#8892 among them) | Bare-metal Qubes OS 4.3.2 for the two qrexec policy pages; real 4.3.2 backups restored with the page's commands on a system without Qubes tools; a nested 4.3.2 lab (KSM on at the host) for the Firewall tab and for a restored R4.2 template; GnuPG with the published 4.3.2 ISO. Page as written, patched, page again | The "single TCP port" ConnectTCP examples allow every port; the emergency restore steps extract data before scrypt has verified it (exit 0 when the modified part is the last one); a restored R4.2 template keeps the r4.2 repositories and the updater says nothing; the ISO check accepts a key that only has the right name; two wording fixes. All patches build with Sphinx in strict mode | [README.md](QubesOS__qubes-doc__security-pages-4.3.2/README.md) |
+ | QubesOS/qubes-manager: Qube Settings search and "Prohibit start" (tracker only, no user report) | Official qubes-manager 4.3.25-1, a test build with two commits, and the official package again in a nested Qubes OS 4.3.2 lab; the settings window driven in dom0's XFCE session | Official: typing `[` or `(` in the device search raises an error dialog, and "Prohibit start" with an emptied rationale makes the save fail; the test build fixes both; official again as before | [README.md](QubesOS__qubes-manager__settings-search-prohibit-start/README.md) |

@@ -1,0 +1,17 @@
+xen-blkfront: do not set up the rings of a closed device again
+
+When the backend switches to Closing or Closed, blkfront_closing()
+marks the disk dead and moves the frontend to Closed, but the rings
+stay allocated until the device is removed. If the backend then
+switches to Connected again, blkback_changed() sees a frontend state
+that is neither Initialised nor Connected and calls talk_to_blkback()
+a second time, which hits BUG_ON(info->nr_rings) in negotiate_mq().
+
+The backend writes its own state node, so a block backend running in
+another guest can crash the frontend kernel with two xenstore writes.
+
+Refuse to negotiate while the device still has rings. blkfront_resume()
+and the error paths of an earlier attempt free them before
+talk_to_blkback() runs, so nothing else changes.
+
+Fixes: 3db70a853202 ("xen/blkfront: realloc ring info in blkif_resume")

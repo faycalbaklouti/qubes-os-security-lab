@@ -1,0 +1,67 @@
+From 947e54ec546a2e79c7da652d1cf7d183119a6c30 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:52:20 +0000
+Subject: [PATCH] policy: deny Whonix sdwdate and NewStatus calls from AI space
+
+Qubes 4.3.2 ships 80-whonix.policy, which allows @tag:sdwdate-gui-client
+and @tag:anon-vm to call sdwdate-gui.{Connect,ConnectCheck},
+sdwdate.{Connect,ConnectCheck}, and whonix.NewStatus on out-of-scope
+Whonix gateways with no dialog. Because AI AppVMs built on Whonix
+workstation templates keep those tags and sys-whonix stays outside AI
+space, any AI Whonix qube (including offline and hidden-project workers)
+could open qrexec calls into sys-whonix.
+
+Deny those five services from @tag:ai-managed with notify=no.
+---
+ policy/30-mcp-control.policy | 10 ++++++++++
+ tests/test_policy.py         |  6 ++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/policy/30-mcp-control.policy b/policy/30-mcp-control.policy
+index 698d5ef..50f16bf 100644
+--- a/policy/30-mcp-control.policy
++++ b/policy/30-mcp-control.policy
+@@ -558,6 +558,16 @@ qubes.ConnectTCP           *  @tag:ai-managed  @anyvm                   deny
+ qubes.StartApp             *  @tag:ai-managed  @anyvm                   deny
+ qubes.GetImageRGBA         *  @tag:ai-managed  @anyvm                   deny
+ 
++# D6. Whonix's 80-whonix.policy allows @tag:sdwdate-gui-client and @tag:anon-vm
++# to reach @tag:sdwdate-gui-server and @tag:anon-gateway (sys-whonix, outside
++# AI space) with no dialog. Deny them from AI space (notify=no because
++# sdwdate-gui's proxy retries every second).
++sdwdate-gui.Connect        *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate-gui.ConnectCheck   *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate.Connect            *  @tag:ai-managed  @anyvm                   deny  notify=no
++sdwdate.ConnectCheck       *  @tag:ai-managed  @anyvm                   deny  notify=no
++whonix.NewStatus           *  @tag:ai-managed  @anyvm                   deny  notify=no
++
+ # =========================================================================
+ # E. THE HUB
+ # =========================================================================
+diff --git a/tests/test_policy.py b/tests/test_policy.py
+index 264167d..3590c18 100644
+--- a/tests/test_policy.py
++++ b/tests/test_policy.py
+@@ -114,6 +114,8 @@ FLEET = {
+     "sys-net": _dom(),
+     "sys-firewall": _dom(),
+     "sys-usb": _dom(),
++    "ai-whonix": _dom(tags=[AI, "anon-vm", "sdwdate-gui-client"]),
++    "sys-whonix": _dom(tags=["anon-gateway", "sdwdate-gui-server"]),
+ }
+ # Every slot: a lead (p01-p15), two members and a dump sink.
+ for _s in SLOTS:
+@@ -521,6 +523,10 @@ def _cases() -> list[Case]:
+                 add("ai space starts or reads into another qube", svc, src, tgt, "deny", "deny")
+     for svc in ("qubes.OpenInVM", "qubes.OpenURL"):
+         add("RESIDUAL ai open in a named non-ai qube", svc, "ai-work", "personal", "ask", "allow")
++    for svc in ("sdwdate-gui.Connect", "sdwdate-gui.ConnectCheck",
++                "sdwdate.Connect", "sdwdate.ConnectCheck", "whonix.NewStatus"):
++        add("ai whonix does not reach sys-whonix", svc, "ai-whonix", "sys-whonix",
++            "deny notify=no", "deny notify=no")
+ 
+     # --- AI never reaches the hub
+     for svc in CHILD_TO_HUB:
+-- 
+2.43.0
+

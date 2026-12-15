@@ -1,0 +1,69 @@
+From 17d6d0c5a85bbaa85b59810116c9d4ca24c253c1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 14:35:50 +0000
+Subject: [PATCH 08/11] x86/hvm/pt: keep HVM_IRQ_DPCI_MAPPED until dpci softirq drains and free girq entries (C8)
+
+diff --git a/xen/drivers/passthrough/x86/hvm.c b/xen/drivers/passthrough/x86/hvm.c
+index da6b5fa..2cac8ca 100644
+--- a/xen/drivers/passthrough/x86/hvm.c
++++ b/xen/drivers/passthrough/x86/hvm.c
+@@ -158,6 +158,22 @@ struct hvm_irq_dpci *domain_get_irq_dpci(const struct domain *d)
+ 
+ void free_hvm_irq_dpci(struct hvm_irq_dpci *dpci)
+ {
++    unsigned int i;
++
++    if ( !dpci )
++        return;
++
++    for ( i = 0; i < NR_HVM_DOMU_IRQS; i++ )
++    {
++        struct hvm_girq_dpci_mapping *girq, *tmp;
++
++        list_for_each_entry_safe ( girq, tmp, &dpci->girq[i], list )
++        {
++            list_del(&girq->list);
++            xfree(girq);
++        }
++    }
++
+     xfree(dpci);
+ }
+ 
+@@ -1043,21 +1059,24 @@ static int cf_check pci_clean_dpci_irq(
+ {
+     struct dev_intx_gsi_link *digl, *tmp;
+ 
+-    if ( !pirq_dpci->flags )
+-        /* Already processed. */
+-        return 0;
+-
+-    pirq_guest_unbind(d, dpci_pirq(pirq_dpci));
+-
+-    list_for_each_entry_safe ( digl, tmp, &pirq_dpci->digl_list, list )
++    if ( pirq_dpci->flags & ~HVM_IRQ_DPCI_MAPPED )
+     {
+-        list_del(&digl->list);
+-        xfree(digl);
++        pirq_guest_unbind(d, dpci_pirq(pirq_dpci));
++
++        list_for_each_entry_safe ( digl, tmp, &pirq_dpci->digl_list, list )
++        {
++            list_del(&digl->list);
++            xfree(digl);
++        }
++        /* Keep MAPPED set so pt_pirq_iterate() re-visits while softirq drains. */
++        pirq_dpci->flags = HVM_IRQ_DPCI_MAPPED;
+     }
+-    /* Note the pirq is now unbound. */
+-    pirq_dpci->flags = 0;
+ 
+-    return pt_pirq_softirq_active(pirq_dpci) ? -ERESTART : 0;
++    if ( pt_pirq_softirq_active(pirq_dpci) )
++        return -ERESTART;
++
++    pirq_dpci->flags = 0;
++    return 0;
+ }
+ 
+ int arch_pci_clean_pirqs(struct domain *d)

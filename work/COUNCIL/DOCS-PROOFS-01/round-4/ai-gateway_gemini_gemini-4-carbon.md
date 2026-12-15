@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-PROOFS-01/round-4/PROMPT.md`, load any required skills and artifacts, inspect all referenced files thoroughly, and deliver a review-only critique matching the exact requested sections. I'll stop when I have verified every claim and constraint and produced the final message containing only the requested sections.

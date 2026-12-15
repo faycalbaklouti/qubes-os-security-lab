@@ -1,0 +1,135 @@
+# host=qubes-lab-aws2 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:51:12Z
+# binary=bin/master-dmafix/qemu-system-i386 sha256=9b73c2923736457389852da37cfc9e64b34427c0fda8f500fe8069cd0c60fd1e version=QEMU emulator version 11.1.94 (v11.2.0-rc4-2-ge012daaf59)
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/qubes-lab/runs/completion-20261212/EXP-U20/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-reset-hang.qtest sha256=d1dd4886a655ee0770e9d5201fc1a13121114eb3f6c45a95141135a2d1ef8256
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -L <pc-bios of the tree>
+# EXP-U20 finding-02 reproducer: piix3-ide bus-master DMA whose PRD table starts with a
+# short RAM entry and continues at a guest address with no RAM behind it (QEMU has to use
+# a bounce buffer there). QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0
+#   -device ide-hd,drive=d0,bus=ide.0,unit=0
+# piix3-ide is PCI 00:01.1. BAR4 (bus master registers) -> I/O 0xc000; enable I/O + bus master.
+> outl 0xcf8 0x80000920
+==1968107==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000000] OPENED
+[R +0.027897] outl 0xcf8 0x80000920
+[S +0.027931] OK
+  < OK
+> outl 0xcfc 0x0000c000
+[R +0.029335] outl 0xcfc 0x0000c000
+[S +0.029353] OK
+  < OK
+> outl 0xcf8 0x80000904
+[R +0.029400] outl 0xcf8 0x80000904
+[S +0.029408] OK
+  < OK
+> outw 0xcfc 0x0005
+[R +0.029457] outw 0xcfc 0x0005
+[S +0.029910] OK
+  < OK
+# PRD table at 0x10000: entry 0 = 174 bytes of RAM at 0x20000,
+# entry 1 = 8018 bytes at 0xe0000000 (no RAM there) with end-of-table; 174 + 8018 = 16 sectors.
+> writel 0x10000 0x00020000
+[R +0.029961] writel 0x10000 0x00020000
+[S +0.030105] OK
+  < OK
+> writel 0x10004 0x000000ae
+[R +0.030150] writel 0x10004 0x000000ae
+[S +0.030158] OK
+  < OK
+> writel 0x10008 0xe0000000
+[R +0.030197] writel 0x10008 0xe0000000
+[S +0.030206] OK
+  < OK
+> writel 0x1000c 0x80001f52
+[R +0.030247] writel 0x1000c 0x80001f52
+[S +0.030254] OK
+  < OK
+> outl 0xc004 0x00010000
+[R +0.030316] outl 0xc004 0x00010000
+[S +0.030324] OK
+  < OK
+# ATA READ DMA (0xc8), 16 sectors from LBA 0, drive 0; then start the bus master (read into memory).
+> outb 0x1f6 0xe0
+[R +0.030365] outb 0x1f6 0xe0
+[S +0.030377] OK
+  < OK
+> outb 0x1f2 0x10
+[R +0.030417] outb 0x1f2 0x10
+[S +0.030431] OK
+  < OK
+> outb 0x1f3 0x00
+[R +0.030476] outb 0x1f3 0x00
+[S +0.030484] OK
+  < OK
+> outb 0x1f4 0x00
+[R +0.030525] outb 0x1f4 0x00
+[S +0.030532] OK
+  < OK
+> outb 0x1f5 0x00
+[R +0.030575] outb 0x1f5 0x00
+[S +0.030582] OK
+  < OK
+> outb 0x1f7 0xc8
+[R +0.030623] outb 0x1f7 0xc8
+[S +0.030642] OK
+  < OK
+> outb 0xc000 0x09
+[R +0.030684] outb 0xc000 0x09
+[S +0.030735] OK
+  < OK
+# Let the block I/O complete, then read the bus-master status (bit 0 = active, bit 2 = interrupt)
+# and the ATA status (0x58 = DRQ while the transfer is still pending, 0x50 = done).
+> clock_step 1000000
+[R +0.031058] clock_step 1000000
+[S +0.031074] OK 1000000
+  < OK 1000000
+> inb 0xc002
+[R +0.031115] inb 0xc002
+[S +0.031124] OK 0x0004
+  < OK 0x0004
+> clock_step 1000000
+[R +0.031164] clock_step 1000000
+[S +0.031170] OK 2000000
+  < OK 2000000
+> inb 0xc002
+[R +0.031211] inb 0xc002
+[S +0.031221] OK 0x0004
+  < OK 0x0004
+> inb 0x1f7
+[R +0.031261] inb 0x1f7
+[S +0.031283] OK 0x0050
+  < OK 0x0050
+> clock_step 100000000
+[R +0.031326] clock_step 100000000
+[S +0.031336] OK 102000000
+  < OK 102000000
+> inb 0xc002
+[R +0.031375] inb 0xc002
+[S +0.031381] OK 0x0004
+  < OK 0x0004
+> inb 0x1f7
+[R +0.031432] inb 0x1f7
+[S +0.031439] OK 0x0050
+  < OK 0x0050
+# Guest-initiated reset through the PIIX3 reset control register (0xcf9 = 0x06).
+> outb 0xcf9 0x06
+[R +0.031484] outb 0xcf9 0x06
+[S +0.031493] OK
+  < OK
+> clock_step 1000000
+[R +0.032236] clock_step 1000000
+[S +0.032245] OK 103000000
+  < OK 103000000
+# QEMU must still answer after the reset:
+> inb 0xc002
+[R +0.032298] inb 0xc002
+[S +0.032305] OK 0x00ff
+  < OK 0x00ff
+> inb 0x1f7
+[R +0.032360] inb 0x1f7
+[S +0.032368] OK 0x0050
+  < OK 0x0050
+[I +0.032463] CLOSED
+# sent 28 commands; QEMU exit status 0
+# exit status 0

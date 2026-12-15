@@ -1,0 +1,43 @@
+== L4 firewall.rst note 'ICMP and DNS are not accessible with this method' (#8892) 2026-12-13T17:17:24Z dom0_boot_id=621fb83e-456a-4082-86eb-0795952b0163
+qubes-manager-4.3.25-1.fc41.noarch
+-- writing the rules the Settings > Firewall rules tab writes for 'Limit outgoing Internet connections to: www.qubes-os.org' (qubes-manager's own write_firewall_conf):
+using QubesFirewallRulesModel.write_firewall_conf from /usr/lib/python3.13/site-packages/qubesmanager/firewall.py
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  www.qubes-os.org  -         -        -               -          -       -
+1   accept  -                 -         -        dns             -          -       -
+2   accept  -                 icmp      -        -               -          -       -
+3   drop    -                 -         -        -               -          -       -
+e2e-u28-fw ready, boot_id=db4d2ab8-3413-4926-bd09-95141878628e, 733 MiB
+qube ip 10.137.0.32
+
+######## rules as the Settings tab writes them
+/usr/bin/tcpdump
+-- GUI-limited: in the qube
+https://www.qubes-os.org -> 200
+https://example.com -> 000
+getent hosts u28-leak-check-4598.example.org -> exit 2
+ping 192.0.2.77 -> exit 1
+-- GUI-limited: seen on sys-net eth0 (packets that got past the firewall qube):
+grep: /tmp/u28cap.txt: No such file or directory
+   17:18:33.658939 IP 10.0.2.15.60542 > 10.0.2.3.domain: 13039+ [1au] AAAA? u28-leak-check-4598.example.org. (60)
+   17:18:33.660031 IP 10.0.2.15.42959 > 10.0.2.3.domain: 36776+ [1au] AAAA? u28-leak-check-4598.example.org. (60)
+   17:18:33.691632 IP 10.0.2.15.60965 > 10.0.2.3.domain: 14443+ [1au] A? u28-leak-check-4598.example.org. (60)
+   17:18:33.692498 IP 10.0.2.15.40466 > 10.0.2.3.domain: 43737+ [1au] A? u28-leak-check-4598.example.org. (60)
+   17:18:33.798690 IP 10.0.2.15 > 192.0.2.77: ICMP echo request, id 26090, seq 1, length 64
+   17:18:34.805337 IP 10.0.2.15 > 192.0.2.77: ICMP echo request, id 26090, seq 2, length 64
+   [ matching packets]
+
+######## page: the hidden rules 'can be changed via the qvm-firewall program'
+NO  ACTION  HOST              PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   accept  www.qubes-os.org  -         -        -               -          -       -
+1   drop    -                 -         -        -               -          -       -
+/usr/bin/tcpdump
+-- DNS+ICMP rules removed: in the qube
+https://www.qubes-os.org -> 200
+https://example.com -> 000
+getent hosts u28-leak-check-28712.example.org -> exit 2
+ping 192.0.2.77 -> exit 1
+-- DNS+ICMP rules removed: seen on sys-net eth0 (packets that got past the firewall qube):
+grep: /tmp/u28cap.txt: No such file or directory
+   [ matching packets]
+[[SCRIPT-END L4b-guifw]]

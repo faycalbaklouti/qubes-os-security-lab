@@ -1,0 +1,15 @@
+BLOCKING:
+- The disclosure credits GPT 6.3 Astra only with reviewing the text. | [RESPONSES-round-2.md](../inputs/RESPONSES-round-2.md) says “Accepted with GPT's wording” and quotes the entire sentence now in the draft. [RULES.md](../inputs/RULES.md) requires credit for every model that wrote text. | Add GPT 6.3 Astra to the text authors as well as the reviewers.
+
+NON-BLOCKING:
+- Opening and commit replacement (W10, S1, T1) | Keep the direct answer and the notice that the earlier commit was replaced. No hash or revision history is needed. This follows the [approved revision replies](../inputs/prose/PRS.md#8-examples-to-imitate) and the repository's [preference for squashed revisions](https://github.com/QubesOS/qubes-core-admin-linux/pull/237).
+- Keyring path and lock (W1, S3, T7) | Keep both. [Marek's comment](https://github.com/QubesOS/qubes-core-admin-linux/pull/254#issuecomment-7656897383) leaves the file extension and locking open. The transfer limit answers why the lock matters. Leave the verification and cleanup sequence in the PR.
+- Helper and test rationale (S3, T3) | “so that part can be tested the way `qubes-check-reboot-required` is” is the third consecutive sentence pattern using “so” when read with its neighbors. Consider “I put key selection in `qubes-export-repo-keys` to test it the same way as `qubes-check-reboot-required`.” The passive itself is permissible under S3. Keep the rationale because the [repository expects updater tests](https://github.com/QubesOS/qubes-core-admin-linux/pull/196).
+- Dnf options and release selection (W7, W9, S7, T2, T7) | Keep “The helper” rather than “It” after naming another program. Keep the option categories and the upgrade example instead of the flag inventory. The [PR description](https://github.com/QubesOS/qubes-core-admin-linux/pull/254) supplies the exact options and distinguishes the stand-in key test from a real upgrade.
+- Backport decision (S5, T4) | Keep the manual merge limitation immediately before the direct question. The [original reply](https://github.com/QubesOS/qubes-core-admin-linux/pull/254#issuecomment-7690041101) already offered a backport. Asking leaves the decision with the maintainer without promising another PR.
+- Evidence and presentation (T5, T6, D5.2) | Keep the plain paragraphs. Omit the lab pointer, repeated proof links and folds. The [existing PR](https://github.com/QubesOS/qubes-core-admin-linux/pull/254) already carries the evidence. The helper and upgrade case justify going beyond a bare acknowledgement.
+- Disclosure length (S6, D5.1) | Retain one disclosure sentence after correcting attribution. Record that the warning concerns the required model list, not a chain of technical claims. [Marek requested one sentence explaining AI use](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+
+CHOICE: B. It answers the design choices Marek left open and identifies the helper and upgrade compatibility concern. A repeats his proposal; C makes him search the diff for those decisions.
+
+VERDICT: blocks submission

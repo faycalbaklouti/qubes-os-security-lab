@@ -1,0 +1,111 @@
+From d6c58c1e348661eaee7801c45b444697946e2ab8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH] xen/gntalloc: fix page leak and gref_size underflow in
+ add_grefs()
+
+add_grefs() puts each new gref on the queue lists before it allocates
+the page and grants access to it. If alloc_page() or
+gnttab_grant_foreign_access() fails for gref i, the undo path subtracts
+op->count - i from gref_size and then calls __del_gref(), which
+decrements gref_size once more for each of the i + 1 queued grefs. That
+is one more than gntalloc_ioctl_alloc() added, so every such failure
+leaves gref_size one lower than the number of grefs that exist. Once
+the failures outnumber the grefs in use, gref_size wraps around and
+from then on every IOCTL_GNTALLOC_ALLOC_GREF in the domain fails with
+-ENOSPC. If the grant failed, gref->gref_id is still 0, so __del_gref()
+does not free the page and it leaks.
+
+Queue a gref only after its page is granted, and free the page and the
+gref directly when one of the two steps fails.
+
+Fixes: dd3140588d95 ("xen-gntalloc: Userspace grant allocation driver")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance. No security impact is claimed: it needs a full grant table
+(or a failed alloc_page()) in a domain and only affects gntalloc users
+in that domain.
+
+Tested on Qubes OS 4.3.2 (Xen 4.19.6, bare metal) in a PVH domU running
+c7e6e95444f8 with and without this patch, booted with page_owner=on and
+a 16-frame grant table (8192 refs, <controller type='xenbus'
+maxGrantFrames='16'/> in its libvirt config). Six gntalloc grefs were
+already in use before the test (page_owner shows their pages allocated
+by qrexec-agent). The module's limit parameter was set to 20000. Each
+round a small program asks /dev/xen/gntalloc for 10000 refs in one
+IOCTL_GNTALLOC_ALLOC_GREF, which fails part way when the grant table is
+full ("max_grant_frames reached", -ENOSPC), then opens the device again
+and asks for one ref. "pages" counts pages allocated by add_grefs() that
+are still allocated (page_owner, slab and grant-list pages not counted):
+
+  kernel     rounds  big request  single request afterwards   pages
+  unpatched       7  ENOSPC       served, REFUSED in round 7  6 -> 13
+  patched        40  ENOSPC       served in all 40 rounds     6 -> 6
+
+Unpatched, verbatim:
+
+  round 6: big alloc count=10000: rc=-1 errno=28 (No space left on device) | single alloc on a new fd: SERVED | add_grefs pages now: 12
+  round 7: big alloc count=10000: rc=-1 errno=28 (No space left on device) | single alloc on a new fd: REFUSED | add_grefs pages now: 13
+  add_grefs pages allocated after (all test fds closed): 13 (delta 7)
+  alloc count=16: FAILED errno=28 (No space left on device)
+
+Patched:
+
+  round 40: big alloc count=10000: rc=-1 errno=28 (No space left on device) | single alloc on a new fd: SERVED | add_grefs pages now: 6
+  add_grefs pages allocated after (all test fds closed): 6 (delta 0)
+  alloc count=16: OK (first gref 713, mmap/write/read ok)
+
+So the count went down by one per failed request until it wrapped after
+the seventh (six grefs in use), and one page leaked per failed request.
+kmemleak reported nothing on either kernel; it does not track pages
+from alloc_page(). Normal use was the same on both kernels: boot,
+qrexec calls before and after the test, and allocate/mmap/write/read/
+unmap-notify/dealloc cycles of 16 refs (x20) and 512 refs (x4) with the
+default limit. The alloc_page() failure path was not exercised live.
+Commands, test program and full logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9819d1d20ec353b69f10bbe24ce3631bcb0b5dbf/proofs/linux__xen-gntalloc-x86__e2e-2026-12-12/xen-2/README.md
+
+ drivers/xen/gntalloc.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
+index c0dffabbf1b3..c7c3bf8de0d2 100644
+--- a/drivers/xen/gntalloc.c
++++ b/drivers/xen/gntalloc.c
+@@ -133,12 +133,11 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 			rc = -ENOMEM;
+ 			goto undo;
+ 		}
+-		list_add_tail(&gref->next_gref, &queue_gref);
+-		list_add_tail(&gref->next_file, &queue_file);
+ 		gref->users = 1;
+ 		gref->file_index = op->index + i * PAGE_SIZE;
+ 		gref->page = alloc_page(GFP_KERNEL|__GFP_ZERO);
+ 		if (!gref->page) {
++			kfree(gref);
+ 			rc = -ENOMEM;
+ 			goto undo;
+ 		}
+@@ -147,9 +146,14 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 		rc = gnttab_grant_foreign_access(op->domid,
+ 						 xen_page_to_gfn(gref->page),
+ 						 readonly);
+-		if (rc < 0)
++		if (rc < 0) {
++			__free_page(gref->page);
++			kfree(gref);
+ 			goto undo;
++		}
+ 		gref_ids[i] = gref->gref_id = rc;
++		list_add_tail(&gref->next_gref, &queue_gref);
++		list_add_tail(&gref->next_file, &queue_file);
+ 	}
+ 
+ 	/* Add to gref lists. */
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

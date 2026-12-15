@@ -1,0 +1,88 @@
+diff --git a/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch b/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch
+new file mode 100644
+index 0000000..9014151
+--- /dev/null
++++ b/0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch
+@@ -0,0 +1,70 @@
++From 7bee1bb231fe4f74dcf50d7abb29c2c1fe8a04ec Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
++Date: Sat, 12 Dec 2026 17:03:55 +0000
++Subject: [PATCH] dracut: do not autoload kickstart or drivers from OEMDRV
++
++Without inst.ks or interactive inst.dd, Anaconda automatically mounts any
++attached block device labeled OEMDRV, runs /ks.cfg (%pre and %post) as
++root, and extracts unsigned driver-update RPMs from it into the installer
++overlay and target system. Nothing in GRUB or the installer UI indicates
++that an OEMDRV volume was loaded, and stage 2 hides OEMDRV disks from the
++Installation Destination spoke.
++
++Qubes OS already provides an explicit, visible GRUB menu entry for
++unattended installs via the QUBES_OEM volume label (which passes
++inst.ks=hd:LABEL=QUBES_OEM) and avoids mounting pre-existing partitions
++outside rescue mode (patch 0019). Remove automatic OEMDRV kickstart and
++driver-update rules while keeping explicit inst.ks= and inst.dd= intact.
++---
++ dracut/driver-updates-genrules.sh | 8 ++------
++ dracut/kickstart-genrules.sh      | 7 -------
++ 2 files changed, 2 insertions(+), 13 deletions(-)
++
++diff --git a/dracut/driver-updates-genrules.sh b/dracut/driver-updates-genrules.sh
++index f32d2e4..6a82c91 100644
++--- a/dracut/driver-updates-genrules.sh
+++++ b/dracut/driver-updates-genrules.sh
++@@ -5,13 +5,9 @@ command -v wait_for_dd >/dev/null || . /lib/anaconda-lib.sh
++ # Don't leave initqueue until we've finished with the requested dd stuff
++ [ -f /tmp/dd_todo ] && wait_for_dd
++ 
++-DD_OEMDRV=""
++ if [ -f /tmp/dd_interactive ]; then
++     initqueue --onetime --settled --name zz_dd_interactive \
++         systemctl start "driver-updates@$(find_tty).service"
++-else
++-    # Only process OEMDRV in non-interactive mode
++-    DD_OEMDRV="LABEL=OEMDRV"
++ fi
++ 
++ DD_DISKS=""
++@@ -21,8 +17,8 @@ else
++     debug_msg "/tmp/dd_disk file was not created"
++ fi
++ 
++-# Run driver-updates for LABEL=OEMDRV and any other requested disk/image
++-for dd in $DD_OEMDRV $DD_DISKS; do
+++# Run driver-updates for any requested disk/image
+++for dd in $DD_DISKS; do
++     # ..is this actually a disk image that already exists inside initramfs?
++     if [ -f "$dd" ]; then
++         # if so, no need to wait for udev - add it to initqueue now
++diff --git a/dracut/kickstart-genrules.sh b/dracut/kickstart-genrules.sh
++index a39d7ae..cfe4ed8 100755
++--- a/dracut/kickstart-genrules.sh
+++++ b/dracut/kickstart-genrules.sh
++@@ -32,11 +32,4 @@ case "${kickstart%%:*}" in
++         fi
++         wait_for_kickstart
++     ;;
++-    "")
++-        if [ -z "$kickstart" ] && [ -z "$(getarg inst.ks=)" ]; then
++-            when_diskdev_appears "$(disk_to_dev_path LABEL=OEMDRV)" \
++-                fetch-kickstart-disk "\$env{DEVNAME}" "/ks.cfg"
++-            wait_for_disks
++-        fi
++-    ;;
++ esac
++-- 
++2.43.0
++
+diff --git a/anaconda.spec.in b/anaconda.spec.in
+index ddd0878..f79893e 100644
+--- a/anaconda.spec.in
++++ b/anaconda.spec.in
+@@ -72,6 +72,7 @@ Patch0044: 0044-Deduplicate-kernel-versions-not-kernel-paths.patch
+ Patch0045: 0045-Fix-dead-GRUB-terminal-fallback-and-a-template-size-.patch
+ Patch0046: 0046-inform-user-installer-is-completely-offline.patch
+ Patch0047: 0047-pyanaconda-storage-platform-Raise-boot-to-2-GiB.patch
++Patch0048: 0048-dracut-do-not-autoload-kickstart-or-drivers-from-OEM.patch
+ 
+ # Versions of required components (done so we make sure the buildrequires
+ # match the requires versions of things).

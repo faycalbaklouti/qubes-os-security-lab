@@ -1,0 +1,1 @@
+I read this as running the `style-check` wrapper (which uses `$HOME/venv-style` with spaCy and the private denylist) on `body.md` and `title.txt` to inspect the full mechanical D0/D6 report. I'll stop when the full `style-check` report is returned.

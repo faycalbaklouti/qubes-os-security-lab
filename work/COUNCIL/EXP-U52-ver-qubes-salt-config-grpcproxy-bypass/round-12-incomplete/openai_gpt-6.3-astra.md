@@ -1,0 +1,13 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W4/S2, “A compromised qube that may call RemoteVMs” | Use “A compromised qube with permission to call RemoteVMs”. This distinguishes permission from possibility. Keep the attacker first, the `[sec:mid]` title, the non-default configuration and the limits on impact. [SECURITY-WRITING.md, sections 2–4](../inputs/prose/SECURITY-WRITING.md).
+- T7, “In a real deployment every RemoteVM carries the `remote-zone` tag” | Narrow this to “The deployment described here assigns the `remote-zone` tag to each RemoteVM.” The test record establishes the difference between the two test targets, not a universal property of real deployments. Apply the same qualification to the proof page. [DOCS.md, section 7](../inputs/prose/DOCS.md).
+- S6/T6, “I propose removing the allow rules on lines 160-162” and “Should I open a PR that removes lines 160-162” | State the proposed change once. Keep the direct question and shorten the preceding proposal to “The deny on line 165 should stay.” [PRS.md, sections 2.4 and 7](../inputs/prose/PRS.md).
+- T7, “On the rendered policy, the policy parser of qrexec 4.3.15 allows the direct call.” | Use “I also checked the rendered policy offline with the qrexec 4.3.15 parser.” Keep the decisions that follow. This makes the distinction from the live test explicit at the point where the evidence changes. [Proof index, Three kinds of evidence](../inputs/proof-index.md).
+- Evidence placement | Keep one visible example, the expected result with its source, the test conditions, the negative controls, and the three separate trace folds. Keep the second target and the untested services out of the visible explanation. The extra detail belongs in the proof record rather than a second example. [ISSUES.md, sections 4 and 7](../inputs/prose/ISSUES.md).
+- Disclosure and proof link | Keep the required model line despite the S6 warning. The two informational notices need no change. Replace `TRACKER_SHA`, check the public link and rerun the checker as prescribed in [POSTING.md, item 1](../inputs/POSTING.md). The placeholder is a publication step, not an unresolved editorial decision.
+
+CHOICE: A separate issue in qubes-salt-config, in plain paragraphs, with one question about a narrowly scoped PR. Keep the SSH report separate and leave the additional dom0 decision out of this request. The paired [qubes-salt-config PR #3](https://github.com/slchris/qubes-salt-config/pull/3) and [qubes-air PR #90](https://github.com/slchris/qubes-air/pull/90) cited in the plan support separate ownership. They do not establish a maintainer requirement to file an issue before a PR. Here, the absence of a separately verified patch justifies that order.
+
+VERDICT: ready after the non-blocking changes

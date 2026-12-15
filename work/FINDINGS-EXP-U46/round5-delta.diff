@@ -1,0 +1,138 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+index 1c1f2e4..3a4fd78 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++++ b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+@@ -1,8 +1,8 @@
+ # openQA trigger API: symlinks in the repo archive of a pull request reach files of the openQA server
+ 
+ Security grounds: the author of a pull request can make the openQA trigger API move files of the openQA server
+-into a public directory, or publish symlinks to them, if they control the repo archive. It happens when someone
+-requests a test run for that pull request. The attacker needs no rights in the repository. They can probably
++into a public directory, or publish symlinks to them, if they control the repo archive. The API does this when
++someone requests a test run for that pull request. The attacker needs no rights in the repository. They can probably
+ control the repo archive that the CI pipeline of the pull request produces. In the three repositories checked,
+ GitLab builds a pull request with the CI configuration that the pull request itself brings. No run tested that
+ step. The boundary is the directory that the openQA server publishes for one build. Symlinks in the archive
+diff --git a/docs/audits/exp-u46-2026-12-14.md b/docs/audits/exp-u46-2026-12-14.md
+index f743c07..a382ba2 100644
+--- a/docs/audits/exp-u46-2026-12-14.md
++++ b/docs/audits/exp-u46-2026-12-14.md
+@@ -116,16 +116,17 @@ is named. Each item says what the code does.
+ - Copy-out itself has one known gap, which #274 fixes: a compromised disposable of one component can write into
+   the directories of other components.
+ - `init-cache` cages write the chroot caches, from the package list in `builder.yml` and not from component
+-  content. Among the stage plugins only the `init-cache` ones copy files out into `cache/chroot/`. The source
+-  and build stages copy from it. Finding 2 is the one path from component content into the package list.
++  content. Among the stage plugins only the `init-cache` ones copy files out into `cache/chroot/`. The build
++  stages for RPM, Debian and Arch copy from it, and so does the prep stage for RPM. Finding 2 is the one path
++  from component content into the package list.
+ - The RPM, Debian and Arch plugins keep an existing chroot cache while the package list and the
+-  `install-packages` flag are unchanged and nobody forces a new one. The Windows plugin creates no chroot. Build
+-  stages copy the cache into their cage and use it without a check.
++  `install-packages` flag are unchanged and nobody forces a new one. The Windows plugin creates no chroot. The
++  stages that read the cache copy it into their cage and use it without a check.
+ - A file downloaded by URL reaches `distfiles/` only after the host checked its checksum or signature. A git
+   archive is verified inside the fetch cage. The fetch stage does not download a file again that is already
+   there, unless a fetch is forced.
+ - Build cages of other components use the local repository of the builder without signature checks
+-  (`gpgcheck=0`, `[trusted=yes]`). Only the build and sign stages of the same builder write packages into it.
++  (`gpgcheck=0`, `[trusted=yes]`). Packages reach it only from the build and sign stages of the same builder.
+ - The template cache of the installer is not checked on read either. [Advisory 63][adv63] covers that.
+ 
+ ### Builder: job graph and stages
+@@ -152,7 +153,7 @@ is named. Each item says what the code does.
+   build of that component runs its code in a cage anyway, so this was not counted as a finding.
+ - The Windows SSH executor reuses one machine and clears only its build directory between builds. A comment in
+   the code says so. The executor also ignores the exit status of `scp`, so the builder would not notice a failed
+-  copy. No failed copy was tried. That is a reliability bug, and nothing was sent for it.
++  copy. No failed copy was tried, so this reliability bug is seen only in the code. Nothing was sent for it.
+ 
+ ### qubes-builderv2-github
+ 
+@@ -164,8 +165,10 @@ is named. Each item says what the code does.
+ - The `publish:repo` job archives only the `repo` folder and signs it with a key that the job generates.
+ - CI builds take their chroot caches from jobs on the `main` branch of qubes-builderv2, not from pull request
+   jobs.
+-- The templates and scripts name no project secret. The one credential is the per-job token of GitLab, which a
+-  job sends to the openQA trigger API. The API accepts the token only for jobs on its branch allow-list.
++- The GitLab templates and the scripts they call name no project secret. Their one credential is the per-job
++  token of GitLab, which a job sends to the openQA trigger API. The API accepts the token only for jobs on its
++  branch allow-list. One script left from Travis CI, `scripts/gitlab-deploy`, reads a GitHub token, but no
++  template calls it.
+ 
+ ### openQA trigger API, apart from finding 1
+ 
+diff --git a/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md b/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md
+index f5894fc..c8be93c 100644
+--- a/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md
++++ b/proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks-audit-runs/README.md
+@@ -23,8 +23,8 @@ There are two kinds of harness, and neither uses an openQA instance.
+ `harness/harness.py` copies the unpack lines out of the API and runs them alone, with the real Info-ZIP
+ `unzip`. Its output is `harness/stock-run.log`:
+ 
+-- A symlink entry that points at a file ends up in the published directory, and the file can be read through
+-  it (`CASE A`). The file is a test file with a made-up key.
++- A symlink to a file ends up in the published directory, and the file can be read through it (`CASE A`).
++  The file is a test file with a made-up key.
+ - An archive whose `repo` entry is a symlink to a directory empties that directory into the published
+   directory (`CASE B`).
+ 
+@@ -36,8 +36,7 @@ client are stand-ins.
+   first fix both get HTTP 400, and the benign archive is still published. With the fix reverted, the results of
+   the unchanged code come back.
+ - `harness/run_test-run.log` has two passes through the CI entry point: unchanged code and the first fix. The
+-  results for the benign archive and for the symlinked `repo` are the same as above. This log has no reverted
+-  pass.
++  benign archive and the symlinked `repo` give the same results as above. This log has no reverted pass.
+ 
+ ### 2. A real openQA instance behind Apache
+ 
+@@ -61,9 +60,9 @@ run says nothing about keys on a real server.
+ The first fix keeps `unzip` and refuses an archive if `find` sees any symlink afterwards. Lines 58 to 88 of the
+ log, the section `COMPARISON`, show two problems:
+ 
+-- The fix refuses a real archive. The `publish:repo` archive of qubes-core-qrexec (GitLab job 18935130851)
+-  holds the two symlinks that `repo-add` creates for an Arch repository. The API answered 400 and scheduled no
+-  job (line 77).
++- The fix refuses a real archive: the `publish:repo` archive of qubes-core-qrexec from GitLab job 18935130851.
++  It holds the two symlinks that `repo-add` creates for an Arch repository. The API answered 400 and scheduled
++  no job (line 77).
+ - The check can be skipped. If the archive has a symlink and then an entry that `unzip` cannot write, `unzip`
+   exits with status 2 before the check runs. The symlink stays in the published directory (line 86).
+ 
+@@ -78,7 +77,7 @@ of `main` came back (lines 120 to 167). The CI entry point gave the same picture
+ 216).
+ 
+ An independent review found this fix correct. It was not sent either. The patch in pull request #70 was
+-written again from scratch: it adds 47 lines instead of 97, and it accepts only the kind of symlink that real
++written from scratch: it adds 47 lines instead of 97, and it accepts only the kind of symlink that real
+ archives contain.
+ 
+ ## Setup
+diff --git a/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md b/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
+index 8550557..2cf85a1 100644
+--- a/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
++++ b/proofs/QubesOS__openqa-tests-qubesos__user-allowlist-check/README.md
+@@ -53,6 +53,6 @@ removes that file at the end.
+ - `allowlist-standin.sh`: the script.
+ - `allowlist-standin.log`: its output. No name was replaced.
+ 
+-Models used: the need for this check was raised in review by Claude Opus 5.5, Gemini 4 Carbon and Gemini 4 Neon, script by Claude Fable 5.2, changed and run by Claude Fable 5.1, text by Claude Fable 5.1, corrections by Claude Opus 5.5, review of the text by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5.
++Models used: the need for this check was raised in review by Claude Opus 5.5, Gemini 4 Carbon and Gemini 4 Neon, script by Claude Fable 5.2, changed and run by Claude Fable 5.1, text by Claude Fable 5.1, corrections by Claude Opus 5.5, review of the text by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
+ 
+ Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+index fe4ac68..59aed78 100644
+--- a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
++++ b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+@@ -14,8 +14,8 @@ list-deps stage collects those names. `qb list-deps update builder.yml` then mer
+ `init-cache` later hands the list to the package tool of each distribution: mock for RPM, apt-get or pbuilder
+ for Debian, and mkarchroot for Arch. The `apt-get install --download-only` call has no `--` before the names.
+ 
+-The function `is_safe_dep()` is there to keep shell characters and paths out of that list. The pattern that it
+-uses for a name allows a hyphen, a colon and a slash in any position. So these pass on the unchanged code at
++The function `is_safe_dep()` is there to keep shell characters and paths out of that list. Its pattern for a
++name allows a hyphen, a colon and a slash in any position. So these pass on the unchanged code at
+ `12fc331b832e7384ceeba902a2af6978464857cc`:
+ 
+ ```text

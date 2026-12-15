@@ -1,0 +1,13 @@
+# Lane L1a: submission kits for yubikey (i-1), Split GPG trustdb (i-4), remote support sshd (i-7)
+
+Nothing was posted. Kits are in `/srv/qubes-lab/runs/completion-20261212/L1a-yubikey-remote-splitgpg/kits/<id>/`. Upstream clones are in `src/`, and the test images are `l1a-f41` and `l1a-trixie` (podman).
+
+| Item | Still present (upstream SHA) | Duplicate | Attacker | Tier | Recommendation | Kit |
+|---|---|---|---|---|---|---|
+| i-1 qubes-app-yubikey: yk-auth grants login when the key file is empty or invalid | yes, `da8f9e3` (1.3.1, the R4.3 package) | no | Opt-in setup plus a user-left empty or mistyped key. Then anyone at the keyboard (YubiKey path), or a compromised sys-usb printing `00000000` (NitroKey3 path). The key file can't be set by an attacker. | harness: real yk-auth + PAM 1.6.1 + pamtester + OpenSSL 3.2.6 on Fedora 41, stubbed qvm-run and tokens; 5 cases granted before, 15/15 correct after | SUBMIT (issue + 4-line PR), `[low priority]` yes | `kits/i-1/` |
+| i-4 qubes-app-linux-split-gpg: `--trusted-key` persists ultimate trust in the backend trustdb for all clients | yes, `7cf7339` (2.0.89) | no (QSB-084 used a different mechanism; `--trusted-key` was allowed on purpose for sops in `d1b3dff`) | A compromised qube that policy lets call `qubes.Gpg` (opt-in). It gets other clients of the same backend shown `TRUST_ULTIMATE` for a key in the keyring. | harness: real gpg-server/gpg-client + GnuPG 2.4.5 (F41) and 2.4.7 (Debian 13); 4/5 fail before, 5/5 pass after | SUBMIT (issue + 1-commit PR; sops kept working through the wrapper), `[low priority]` no (judge may differ) | `kits/i-4/` |
+| i-7 qubes-remote-support: the sed that should disable sshd password login is a no-op on Fedora | yes, `a3ca3f5` | no | A compromised sys-whonix guessing the dom0 password during an opt-in session (the remote provider already has full access) | container: real function + `sshd -T` on F41 (yes before, no after) | DO_NOT_SEND: the package isn't built for R4.2/R4.3 (qubes-issues#8140, magic-wormhole). Comment draft for #8140 kept for later. | `kits/i-7/` |
+
+Proposed tracker correction (not applied): advisory 41-MEDIUM says the yubikey bypass needs "NO password, even when login-pass is enabled". With `login-pass` set, the attacker still needs that password. Advisory 42-MEDIUM should say the remote-support package isn't installable on R4.2/R4.3.
+
+The texts were written on Opus 5.5 under the clear-human-communication and qubes-maintainer-review rules. The issue and PR bodies have placeholders `#<ISSUE>`/`#<PR>`. Commits are unsigned, with author `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`.

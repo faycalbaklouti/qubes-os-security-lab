@@ -1,0 +1,1 @@
+I read this as a submission-council review request - read `PROMPT.md` and the applicable Qubes review/communication skills first, then inspect all referenced artifacts and deliver only the requested review sections. I'll stop when the review is complete and verified against the prompt's exact format requirements.

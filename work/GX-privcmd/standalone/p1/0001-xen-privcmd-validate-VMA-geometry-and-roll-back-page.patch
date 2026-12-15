@@ -1,0 +1,73 @@
+From 8d05fe7e5bf19cba49b7a206ce782d1d3bea72bc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 14:45:00 +0000
+Subject: [RFC PATCH] xen/privcmd: validate VMA geometry and roll back pages in
+ privcmd_ioctl_mmap_resource()
+
+privcmd_ioctl_mmap_resource() looks up the target VMA with find_vma()
+and checks only vma->vm_ops == &privcmd_vm_ops. Unlike
+privcmd_ioctl_mmap_batch(), it does not check that vma->vm_private_data
+is still NULL, that kdata.addr equals vma->vm_start, or that the
+requested frame count covers vma_pages(vma). If XENMEM_acquire_resource
+fails after alloc_empty_pages() ran on a non-PV guest, it also leaves
+the allocated pages array attached to vma->vm_private_data.
+
+As a result, calling IOCTL_PRIVCMD_MMAP_RESOURCE with kdata.num smaller
+than vma_pages(vma) and then unmapping the VMA makes privcmd_close()
+walk vma_pages(vma) entries past the end of the smaller pages array. A
+second IOCTL_PRIVCMD_MMAP_RESOURCE call on a VMA after a failed
+XENMEM_acquire_resource hits BUG_ON(vma->vm_private_data != NULL) in
+alloc_empty_pages().
+
+Require an unpopulated privcmd VMA whose start address and page count
+match the request, bound kdata.num to INT_MAX, free the unpopulated
+pages and clear vma->vm_private_data when XENMEM_acquire_resource fails,
+and pass the VMA byte length to xen_remap_vma_range().
+
+Fixes: 3ad0876554ca ("xen/privcmd: add IOCTL_PRIVCMD_MMAP_RESOURCE")
+---
+ drivers/xen/privcmd.c | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index 221b31611343..d48da0bc0b4a 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -783,7 +783,9 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	mmap_write_lock(mm);
+ 
+ 	vma = find_vma(mm, kdata.addr);
+-	if (!vma || vma->vm_ops != &privcmd_vm_ops) {
++	if (!vma || vma->vm_ops != &privcmd_vm_ops || vma->vm_private_data ||
++	    kdata.addr != vma->vm_start || kdata.num > INT_MAX ||
++	    DIV_ROUND_UP_ULL(kdata.num, XEN_PFN_PER_PAGE) != vma_pages(vma)) {
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
+@@ -822,11 +824,19 @@ static long privcmd_ioctl_mmap_resource(struct file *file,
+ 	rc = HYPERVISOR_memory_op(XENMEM_acquire_resource, &xdata);
+ 	xen_preemptible_hcall_end();
+ 
+-	if (rc)
++	if (rc) {
++		if (!xen_pv_domain()) {
++			xen_free_unpopulated_pages(vma_pages(vma),
++						   vma->vm_private_data);
++			kvfree(vma->vm_private_data);
++		}
++		vma->vm_private_data = NULL;
+ 		goto out;
++	}
+ 
+ 	if (!xen_pv_domain()) {
+-		rc = xen_remap_vma_range(vma, kdata.addr, kdata.num << PAGE_SHIFT);
++		rc = xen_remap_vma_range(vma, kdata.addr,
++					 vma_pages(vma) << PAGE_SHIFT);
+ 	} else {
+ 		unsigned int domid =
+ 			(xdata.flags & XENMEM_rsrc_acq_caller_owned) ?
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

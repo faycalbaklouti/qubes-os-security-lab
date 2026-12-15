@@ -1,0 +1,7 @@
+# SEC-KIND-SWEEP-20261214-QubesOS-qubes-antievilmaid-49: held
+
+- Reason (2026-12-14T16:01Z, orchestrator): Waits for the cross-family check SEC-KIND-XFAM (Opus). The orchestrator releases each retitle that check confirms; never apply one before that.
+- 2026-12-14T17:57Z SEC-KIND-XFAM verdict (Claude Opus 5.5, cross-family check of the sweep; R/SEC-KIND-XFAM/VERDICTS.md): needs evidence (stays [bug:mid]). The run shows an attacker who relabels the user's AEM stick: the seal service then mounts it over `/usr/lib`, and symlinks make `anti-evil-maid-seal` delete and write files in dom0. That attacker is outside what AEM protects: its README treats copied or stolen AEM media as "game over" unless the user revokes it, and the Qubes AEM page accepts the risk of a malicious USB drive in dom0 as the price of AEM. The run also used a Fedora 41 VM with an emulated TPM, not a dom0 boot (no Xen, no DRTM). Missing for sec: a run where the attacker has the laptop but not the stick, for example a partition on the internal disk that carries the enrolled AEM label or UUID (`anti-evil-maid-seal` looks the device up by label or UUID), on a real dom0 boot with AEM enrolled. Withdrawn after the arbiter round (see SUMMARY.md). Do not apply this sweep item; nothing public changed (judge JQ-SECKIND-CLOSE).
+
+
+Resolved 2026-12-15 (orchestrator): SEC-KIND-XFAM finished; SEC-KIND-XFAM verdict: needs evidence, stays bug until it exists. Nothing left to do for this item.

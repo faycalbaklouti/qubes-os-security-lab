@@ -1,0 +1,30 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [RFC PATCH] x86/vioapic: avoid level redelivery on RTE top-word write during EOI
+
+vioapic_update_EOI() clears remote_irr and drops irq_lock while calling
+hvm_dpci_eoi() on IOMMU-enabled guests. A concurrent vCPU writing the
+upper 32-bit word of an unmasked, asserted level-triggered RTE can enter
+the redelivery branch and hit ASSERT(!top_word) in debug builds.
+
+Restrict redelivery in vioapic_write_redirent() to low-word writes so
+vioapic_update_EOI() handles redelivery once it re-acquires irq_lock.
+---
+diff --git a/xen/arch/x86/hvm/vioapic.c b/xen/arch/x86/hvm/vioapic.c
+index 995fae7..bffadaa 100644
+--- a/xen/arch/x86/hvm/vioapic.c
++++ b/xen/arch/x86/hvm/vioapic.c
+@@ -260,12 +260,11 @@ static void vioapic_write_redirent(
+     }
+     else if ( ent.fields.trig_mode == VIOAPIC_EDGE_TRIG )
+         pent->fields.remote_irr = 0;
+-    else if ( !ent.fields.mask &&
++    else if ( !top_word &&
++              !ent.fields.mask &&
+               !ent.fields.remote_irr &&
+               hvm_irq->gsi_assert_count[gsi] )
+     {
+-        /* A top word write should never trigger an interrupt injection. */
+-        ASSERT(!top_word);
+         pent->fields.remote_irr = 1;
+         vioapic_deliver(vioapic, idx);
+     }

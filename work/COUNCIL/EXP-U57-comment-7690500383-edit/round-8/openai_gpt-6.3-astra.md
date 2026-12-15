@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- In-place correction and opening (T1–T3, T5–T6) | Keep the correction in the existing comment. The context records no replies or previous edits. Leading with the result that overturns the earlier conclusion matters more than preserving the order of the issue’s four items. See `PRS.md` §§5, 7 and [core-admin#905](https://github.com/QubesOS/qubes-core-admin/pull/905).
+- Frequency table and run selection (W8, S7, T7) | Keep the three rows, both receiver columns and the exceptional 42/64 result. The folded output supports every count. The revised wording correctly distinguishes the six turbo-on runs from the three turbo-off runs and limits the 150 ms receiver to s0 and b2. Pooling boots makes the comparison easier to read; the fold preserves the distinctions needed to check it. See `ISSUES.md` §§4, 6 and [#10847](https://github.com/QubesOS/qubes-issues/issues/10847).
+- Frequency fold (W1, W9, S3, S6) | The revised run order agrees with the supplied timestamps for each receiver series. Keep the distinction between the boot option and the missing HDC debug message. For slightly clearer agency, “which the log level on b2 left out” could become “The log level on b2 excluded that message.” See `DOCS.md` §7 and [qubes-doc#1714](https://github.com/QubesOS/qubes-doc/pull/1714).
+- Hardware scope, FPU findings and topology (W4, W10, T7) | Keep the distinction between cooperating qubes and passive observation, the limits on what was observed, the release-specific source reference and the untested AMD and hybrid hardware. Omit the earlier shared-L3 extrapolation and nested topology inference. Hardware scope matters more than a shorter but broader claim. See `SECURITY-WRITING.md` §§2–4 and [qubes-secpack#87](https://github.com/QubesOS/qubes-secpack/pull/87).
+- Lock-hardening comparison (W8, S6, T7) | Keep “The larger gap.” The differences are 1.0 and 30.8 ns against a 29.8 ns difference between stock boots. The four-thread figures independently round to 2.7% and 2.9%. Reporting both baselines and separating the presets avoids attributing ordinary variation to the setting. See `ISSUES.md` §8 and [#11320](https://github.com/QubesOS/qubes-issues/issues/11320).
+- Evidence and disclosure (T4–T7, D5.1, D6) | Keep the three topic-specific folds, the upstream commit link and the single disclosure at the end. Replace `PROOF_URL` with the committed measurement record and check the final reviewer list at publication, as planned. See `PRS.md` §7 and [desktop-linux-manager#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+- Linguistic checks | The comment checker returned zero failures and zero warnings. Its W7 informational finding on “It saw activity, not register contents” needs no change: the preceding sentence identifies the observing qube. No other objection under W1–W10, S1–S11 or T1–T7.
+
+CHOICE: n/a
+
+VERDICT: ready

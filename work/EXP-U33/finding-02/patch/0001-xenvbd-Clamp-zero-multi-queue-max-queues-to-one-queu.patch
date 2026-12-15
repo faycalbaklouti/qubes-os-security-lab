@@ -1,0 +1,30 @@
+From e750dc2d070c962e956d5a86a6f7e9bb8068843f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 10:49:44 +0000
+Subject: [RFC PATCH 1/3] xenvbd: Clamp zero multi-queue-max-queues to one
+ queue
+
+If the backend writes 0 (or a non-numeric string) to multi-queue-max-queues in XenStore, FrontendSetNumQueues sets Frontend->NumQueues to 0. FrontendConnect then succeeds with zero rings, and the first I/O request divides by zero in __RingGetBlkifRing (Value % FrontendGetNumQueues).
+
+Clamp a zero BackendMaxQueues read to 1 so at least one queue is always configured.
+---
+ src/xenvbd/frontend.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/xenvbd/frontend.c b/src/xenvbd/frontend.c
+index 038de09..ace5014 100644
+--- a/src/xenvbd/frontend.c
++++ b/src/xenvbd/frontend.c
+@@ -1194,6 +1194,9 @@ FrontendSetNumQueues(
+         XENBUS_STORE(Free,
+                      &Frontend->StoreInterface,
+                      Buffer);
++
++        if (BackendMaxQueues == 0)
++            BackendMaxQueues = 1;
+     } else {
+         BackendMaxQueues = 1;
+     }
+-- 
+2.43.0
+

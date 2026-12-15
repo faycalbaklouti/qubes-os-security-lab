@@ -1,0 +1,50 @@
+From e364f8fc85bdf45d16fe75fe1eda03367063b28c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:28:24 +0000
+Subject: [PATCH] ConnectToFolder: refuse paths that go through a symlink
+
+dom0 checks that the requested folder is inside the granted folder by
+comparing path strings. The server qube then starts qfsd on that path,
+and the kernel follows any symlink in it. If the share already contains
+a symlink to somewhere else (for example shared/docs -> ~/Documents), a
+client granted "shared" can request "shared/docs/x" and get the
+symlink target exported with no prompt. A client with write access can
+also rename such a symlink over a parent directory between the check
+and the attach.
+
+Enter the folder with cd -P, refuse it when the physical path differs
+from the requested one, and run qfsd on "." so a later rename cannot
+change what is served.
+---
+ etc/qubes-rpc/ruddo.ConnectToFolder | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/etc/qubes-rpc/ruddo.ConnectToFolder b/etc/qubes-rpc/ruddo.ConnectToFolder
+index 9b92370..4d4c7b2 100755
+--- a/etc/qubes-rpc/ruddo.ConnectToFolder
++++ b/etc/qubes-rpc/ruddo.ConnectToFolder
+@@ -33,12 +33,20 @@ if [ ! -d "$requested_folder" ] ; then
+     echo "error: the folder to be shared $requested_folder does not exist or is not a directory" >&2
+     exit 2
+ fi
++# dom0 only checked the path as text.  Refuse paths that go through a
++# symlink, and serve the directory we are in (not the path) so a later
++# rename cannot redirect qfsd.
++cd -P -- "$requested_folder" || exit 2
++if [ "$(pwd -P)" != "$requested_folder" ] ; then
++    echo "error: the folder to be shared $requested_folder is reached through a symlink" >&2
++    exit 126
++fi
+ # Good news!  The folder exists, and is within the scope of the
+ # permissions that have been granted to the caller.  We proceed
+ # and signal to the caller that we are about to start qfsd.
+ echo ok
+ 
+-exec /usr/bin/qfsd 0 1 "$requested_folder" || {
++exec /usr/bin/qfsd 0 1 . || {
+     ret=$?
+     echo "error: qfsd is not installed" >&2
+     exit $ret
+-- 
+2.43.0
+

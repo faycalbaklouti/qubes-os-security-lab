@@ -1,0 +1,148 @@
+#!/usr/sbin/nft -f
+table ip qubes {
+   set downstream {
+      type ipv4_addr
+   }
+
+   set allowed {
+      type ifname . ipv4_addr
+   }
+
+   chain prerouting {
+      type filter hook prerouting priority raw; policy accept;
+      iifgroup 2 goto antispoof
+      ip saddr @downstream counter drop
+   }
+
+   chain antispoof {
+      iifname . ip saddr @allowed accept
+      counter drop
+   }
+}
+
+table ip6 qubes {
+   set downstream {
+      type ipv6_addr
+   }
+
+   set allowed {
+      type ifname . ipv6_addr
+   }
+
+   chain antispoof {
+      iifname . ip6 saddr @allowed accept
+      counter drop
+   }
+
+   chain prerouting {
+      type filter hook prerouting priority raw; policy accept;
+      iifgroup 2 goto antispoof
+      ip6 saddr @downstream counter drop
+   }
+}
+#!/usr/sbin/nft -f
+table ip6 qubes {
+   chain postrouting {
+      type nat hook postrouting priority srcnat; policy accept;
+      oifgroup 2 accept
+      oif lo accept
+      masquerade
+   }
+
+   chain _icmpv6 {
+      meta l4proto != ipv6-icmp counter reject with icmpv6 type admin-prohibited
+      icmpv6 type { nd-router-advert, nd-redirect } counter drop
+      accept
+   }
+
+   chain input {
+      type filter hook input priority filter; policy drop;
+      jump custom-input
+      ct state invalid counter drop
+      ct state related,established accept
+      iifgroup 2 goto _icmpv6
+      iif lo accept
+      meta l4proto udp ip6 saddr fe80::/64 ip6 daddr fe80::/64 udp dport 546 accept
+      meta l4proto ipv6-icmp accept
+      counter
+   }
+
+   chain forward {
+      type filter hook forward priority filter; policy accept;
+      jump custom-forward
+      ct state invalid counter drop
+      ct state related,established accept
+      oifgroup 2 counter drop
+   }
+
+   # These chains are reserved for end-users.  Qubes OS itself will
+   # never modify them.
+   chain custom-input {}
+   chain custom-forward {}
+}
+
+table ip qubes-firewall {
+  set dns-addr {
+    type ipv4_addr
+  }
+  chain qubes-forward {
+  }
+  chain forward {
+    type filter hook forward priority 0;
+    policy drop;
+    ct state established,related accept
+    meta iifname != "vif*" accept
+    jump qubes-forward
+  }
+  chain prerouting {
+    type filter hook prerouting priority -300;
+    policy accept;
+  }
+  chain postrouting {
+    type filter hook postrouting priority -300;
+    policy accept;
+  }
+}
+table ip6 qubes-firewall {
+  set dns-addr {
+    type ipv6_addr
+  }
+  chain qubes-forward {
+  }
+  chain forward {
+    type filter hook forward priority 0;
+    policy drop;
+    ct state established,related accept
+    meta iifname != "vif*" accept
+    jump qubes-forward
+  }
+  chain prerouting {
+    type filter hook prerouting priority -300;
+    policy accept;
+  }
+  chain postrouting {
+    type filter hook postrouting priority -300;
+    policy accept;
+  }
+}
+
+table ip6 qubes-firewall {
+  chain qbs-fd09-24ef-4179--a89-a {
+  }
+  chain qubes-forward {
+    ip6 saddr fd09:24ef:4179::a89:a jump qbs-fd09-24ef-4179--a89-a
+  }
+}
+
+flush set ip6 qubes-firewall dns-addr
+add element ip6 qubes-firewall dns-addr { 2001::1, 2001::2 }
+flush chain ip6 qubes-firewall qbs-fd09-24ef-4179--a89-a
+table ip6 qubes-firewall {
+  chain qbs-fd09-24ef-4179--a89-a {
+    ip6 nexthdr udp reject with icmpv6 type admin-prohibited
+    ip6 nexthdr tcp tcp dport 80 reject with icmpv6 type admin-prohibited
+    ip6 nexthdr icmpv6 icmpv6 type 128 reject with icmpv6 type admin-prohibited
+    accept
+  }
+}
+

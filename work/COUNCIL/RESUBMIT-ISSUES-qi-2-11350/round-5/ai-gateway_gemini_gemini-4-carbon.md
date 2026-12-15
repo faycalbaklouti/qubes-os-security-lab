@@ -1,0 +1,1 @@
+I read this as checking the round-4 blocking critiques and the round-1..4 summaries to verify the exact points raised in round 4 and the model-disclosure record. I'll stop when all council records are read and verified.

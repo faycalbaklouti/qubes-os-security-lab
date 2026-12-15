@@ -1,0 +1,31 @@
+From f3beaad1a7559e737bc326f935c0052d1acb190b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:57:41 +0000
+Subject: [PATCH] global config: don't report update proxy exceptions as
+ unsaved without Whonix
+
+is_changed() dropped the last two rules of the policy file as the
+default ones. Without Whonix there is only one default rule, so the
+last exception was dropped as well and the page always claimed unsaved
+changes. Leave out the default rules the way the exception list does.
+---
+ qubes_config/global_config/updates_handler.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubes_config/global_config/updates_handler.py b/qubes_config/global_config/updates_handler.py
+index 4f0e8c3..a59dc38 100644
+--- a/qubes_config/global_config/updates_handler.py
++++ b/qubes_config/global_config/updates_handler.py
+@@ -599,7 +599,11 @@ class UpdateProxy:
+             return True
+         if self.whonix_updatevm_model.is_changed():
+             return True
+-        if [rule.raw_rule for rule in self.current_exception_rules] != self.rules[:-2]:
++        initial_exceptions = [
++            rule for rule in self.rules if not self._rule_filter(rule)
++        ]
++        current_exceptions = [rule.raw_rule for rule in self.current_exception_rules]
++        if current_exceptions != initial_exceptions:
+             return True
+         return False
+ 

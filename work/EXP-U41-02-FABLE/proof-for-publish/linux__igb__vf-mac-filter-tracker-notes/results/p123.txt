@@ -1,0 +1,487 @@
+# arm=p123 kernel_sha256=63a55e284eeccf1c QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+# guest: q35, KVM, 2 vCPUs, 2 GiB; -device igb (emulated 82576) with 2 VFs on igbvf in the same guest; peer: virtio-net on the same wire
+=== kernel: 7.4.0-rc6-ga8f01e87d1b5
+ENV   kernel=7.4.0-rc6-ga8f01e87d1b5 pf=0000:01:00.0 (eth1, 52:54:00:12:34:56) peer=eth0 (52:54:00:ee:00:01)
+=== baseline (vf0=eth2 0a:e9:9a:01:3b:a9, vf1=eth3 a6:26:fd:e1:8f:c4)
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=0/3
+CHECK keep  pf-receives-its-address                      PASS  pf=3/3 vf0=0/3
+COUNT dst=a6:26:fd:e1:8f:c4  vf1=3/3 vf0=0/3
+CHECK keep  vf1-receives-its-address                     PASS  vf1=3/3 vf0=0/3
+COUNT dst=02:00:00:00:01:01  pf=3/3 vf0=0/3 vf1=0/3
+INFO  unmatched address                                  pf=3/3 vf0=0/3 vf1=0/3
+=== owner: vf0 asks for the address of the PF (vf0=eth2 de:68:ce:ae:2d:b9, vf1=eth3 da:dc:2e:f1:6c:91)
+RAR   vf0 has a filter for the PF address [0]=52:54:00:12:34:56->pf [1]=52:54:00:12:34:56->vf0
+CHECK owner pf-entry-stays-with-pf                       PASS  entry 0: 52:54:00:12:34:56 -> pf
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=3/3
+CHECK owner pf-still-receives-its-address                PASS  pf=3/3 vf0=3/3
+INFO  frames for the PF address while vf0 has that filter pf=3/3 vf0=3/3
+RAR   vf0 removed that filter          [0]=52:54:00:12:34:56->pf
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=0/3
+CHECK clear vf0-entry-for-pf-address-gone                PASS  pf=3/3 vf0=0/3
+=== owner: vf0 asks for a PF macvlan address and for a filter of vf1 (vf0=eth2 f6:84:d1:7d:45:fc, vf1=eth3 96:c5:3e:b0:d1:20)
+COUNT dst=02:00:00:00:01:02  pf=3/3 vf0=0/3
+CHECK keep  pf-macvlan-address-received                  PASS  pf=3/3 vf0=0/3
+RAR   vf0 has a filter for the PF macvlan address [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:02->pf [2]=02:00:00:00:01:02->vf0
+COUNT dst=02:00:00:00:01:02  pf=3/3 vf0=3/3
+CHECK owner pf-keeps-its-macvlan-address                 PASS  pf=3/3 vf0=3/3
+RAR   vf0 removed its filter for the PF macvlan address [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:02->pf
+COUNT dst=02:00:00:00:01:02  pf=3/3 vf0=0/3
+CHECK owner pf-keeps-its-macvlan-address-after-vf0-clear PASS  pf=3/3 vf0=0/3
+COUNT dst=02:00:00:00:01:03  vf1=3/3 vf0=0/3
+CHECK keep  vf1-filter-works                             PASS  vf1=3/3 vf0=0/3
+RAR   vf0 has a filter for the vf1 filter address [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:02->pf [2]=02:00:00:00:01:03->vf1 [3]=02:00:00:00:01:03->vf0
+COUNT dst=02:00:00:00:01:03  vf1=3/3 vf0=3/3
+CHECK owner vf1-keeps-its-filter                         PASS  vf1=3/3 vf0=3/3
+COUNT dst=02:00:00:00:01:03  vf1=3/3 vf0=0/3
+CHECK owner vf1-keeps-its-filter-after-vf0-clear         PASS  vf1=3/3 vf0=0/3
+=== owner: the PF adds an address that vf0 already holds (vf0=eth2 d2:63:87:2c:d2:71, vf1=eth3 2e:a0:7f:72:00:ac)
+RAR   PF macvlan added on the vf0 filter address [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:04->vf0 [2]=02:00:00:00:01:04->pf
+COUNT dst=02:00:00:00:01:04  vf0=3/3 pf=3/3
+CHECK owner vf0-keeps-its-filter-when-pf-adds            PASS  vf0=3/3 pf=3/3
+COUNT dst=02:00:00:00:01:04  vf0=3/3 pf=0/3
+CHECK owner vf0-keeps-its-filter-when-pf-removes         PASS  vf0=3/3 pf=0/3
+=== owner: vf0 is reset while it holds addresses of the PF and of vf1 (vf0=eth2 1e:bc:93:e4:a1:6c, vf1=eth3 62:a0:b3:b9:42:a0)
+RAR   vf0 down                         [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:03->vf1
+COUNT dst=52:54:00:12:34:56  pf=3/3
+CHECK reset pf-has-its-address-after-vf0-reset           PASS  pf=3/3
+COUNT dst=02:00:00:00:01:03  vf1=3/3
+CHECK owner vf1-keeps-its-filter-after-vf0-reset         PASS  vf1=3/3
+=== owner: vf0 asks for a PF address while no register is free (vf0=eth2 92:18:e2:ad:b2:2a, vf1=eth3 3e:b0:7b:c3:16:1b)
+RAR   all registers in use, vf0 asked for a PF address [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:02:01->pf [2]=02:00:00:00:02:02->pf [3]=02:00:00:00:02:03->pf [4]=02:00:00:00:02:04->pf [5]=02:00:00:00:02:05->pf [6]=02:00:00:00:02:06->pf [7]=02:00:00:00:02:07->pf [8]=02:00:00:00:02:08->pf [9]=02:00:00:00:02:09->pf [10]=02:00:00:00:02:0a->pf [11]=02:00:00:00:02:0b->pf [12]=02:00:00:00:02:0c->pf [13]=02:00:00:00:02:0d->pf [14]=02:00:00:00:02:0e->pf [15]=02:00:00:00:02:0f->pf
+COUNT dst=02:00:00:00:02:01  pf=3/3 vf0=0/3
+CHECK owner pf-keeps-its-address-when-table-is-full      PASS  pf=3/3 vf0=0/3
+CHECK owner request-refused-with-no-space                PASS  new 'no space' messages: 5
+COUNT dst=02:00:00:00:01:11  vf0=3/3
+CHECK keep  filter-works-when-registers-are-free-again   PASS  vf0=3/3
+=== not changed: an address another function uses as its own MAC (vf0=eth2 2a:19:59:8a:e9:f5, vf1=eth3 c2:38:61:7d:87:d8)
+COUNT dst=c2:38:61:7d:87:d8  vf1=3/3 vf0=3/3
+INFO  vf0 filter for the MAC of vf1                      vf1=3/3 vf0=3/3
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=3/3
+INFO  vf0 own MAC set to the PF address                  pf=3/3 vf0=3/3
+=== clear: vf0 adds two filters and removes one (vf0=eth2 56:e6:5d:3f:5c:73, vf1=eth3 3e:d6:62:95:14:13)
+RAR   two filters                      [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:11->vf0 [2]=02:00:00:00:01:12->vf0
+COUNT dst=02:00:00:00:01:11  vf0=3/3
+COUNT dst=02:00:00:00:01:12  vf0=3/3
+CHECK keep  vf0-first-filter-works                       PASS  vf0=3/3
+CHECK keep  vf0-second-filter-works                      PASS  vf0=3/3
+RAR   second filter removed            [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:11->vf0
+COUNT dst=02:00:00:00:01:12  vf0=0/3
+CHECK clear removed-filter-is-gone                       PASS  vf0=0/3
+CHECK clear clear-request-accepted                       PASS  new 'invalid MAC filter' messages: 0
+COUNT dst=02:00:00:00:01:11  vf0=3/3
+CHECK keep  other-filter-kept                            PASS  vf0=3/3
+=== clear: twenty add and remove cycles, then one more filter (vf0=eth2 6a:c0:ee:0d:dd:97, vf1=eth3 ea:19:bd:ba:39:29)
+COUNT dst=02:00:00:00:01:13  vf0=3/3
+CHECK clear filter-after-twenty-cycles                   PASS  vf0=3/3
+CHECK clear no-space-messages                            PASS  new 'no space' messages: 0
+=== reset: vf0 goes down with a filter (vf0=eth2 32:de:81:61:a8:da, vf1=eth3 aa:5e:e7:8d:71:16)
+RAR   vf0 filter                       [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:11->vf0
+CHECK keep  filter-present-before-down                   PASS  02:00:00:00:01:11
+RAR   vf0 down                         [0]=52:54:00:12:34:56->pf
+CHECK reset filter-gone-after-down                       PASS  02:00:00:00:01:11
+COUNT dst=02:00:00:00:01:11  vf0=3/3
+RAR   vf0 up again                     [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:11->vf0
+CHECK keep  filter-back-after-up                         PASS  vf0=3/3
+COUNT dst=02:00:00:00:01:11  vf0=3/3
+RAR   PF down and up                   [0]=52:54:00:12:34:56->pf [1]=02:00:00:00:01:11->vf0
+CHECK keep  filter-back-after-pf-down-and-up             PASS  vf0=3/3
+=== reset: vf0 unbound, reset by FLR, bound again (vf0=eth2 7e:a5:93:a6:0f:76, vf1=eth3 7e:b4:1c:6b:32:cc)
+RAR   vf0 unbound                      [0]=52:54:00:12:34:56->pf
+CHECK reset filter-gone-after-unbind                     PASS  02:00:00:00:01:11
+INFO  reset method of the VF                             flr
+RAR   vf0 after FLR                    [0]=52:54:00:12:34:56->pf
+CHECK reset filter-gone-after-flr                        PASS  02:00:00:00:01:11
+COUNT dst=02:00:00:00:01:11  vf0=0/3
+CHECK reset old-filter-not-delivered-after-rebind        PASS  vf0=0/3
+COUNT dst=76:05:ed:a1:e6:9d  vf0=3/3
+CHECK keep  rebound-vf-receives-its-address              PASS  vf0=3/3
+=== reset: MAC set by the host, trust on, filter, trust off, reset (vf0=eth2 2e:5e:d4:6d:1c:f4, vf1=eth3 4e:6f:6c:ba:e0:50)
+CHECK keep  vf0-uses-host-set-mac                        PASS  02:00:00:00:01:f0
+COUNT dst=52:54:00:12:34:56  pf=3/3 vf0=0/3
+CHECK keep  host-set-mac-refuses-filter-requests         PASS  pf=3/3 vf0=0/3
+COUNT dst=02:00:00:00:01:21  vf0=3/3
+CHECK keep  trusted-vf-filter-works                      PASS  vf0=3/3
+RAR   trust off, vf0 down and up       [0]=52:54:00:12:34:56->pf
+COUNT dst=02:00:00:00:01:21  vf0=0/3
+CHECK reset filter-gone-after-trust-off-and-reset        PASS  vf0=0/3
+=== keep: VF MAC changes (vf0=eth2 0a:27:1e:9d:c0:e1, vf1=eth3 92:81:19:46:57:a3)
+COUNT dst=02:00:00:00:01:f1  vf0=3/3
+CHECK keep  vf0-new-own-mac                              PASS  vf0=3/3
+COUNT dst=0a:27:1e:9d:c0:e1  vf1=3/3
+CHECK keep  vf1-takes-the-first-mac-of-vf0               PASS  vf1=3/3
+=== keep: IP traffic, each function in its own namespace (vf0=eth2 d6:3a:f9:ed:d4:6b, vf1=eth3 2e:fb:25:1d:40:8f)
+CHECK keep  ping-peer-to-pf                              PASS  3 packets transmitted, 3 received, 0% packet loss, time 417ms
+CHECK keep  ping-peer-to-pf-macvlan                      PASS  3 packets transmitted, 3 received, 0% packet loss, time 412ms
+CHECK keep  ping-peer-to-vf0                             PASS  3 packets transmitted, 3 received, 0% packet loss, time 404ms
+CHECK keep  ping-peer-to-vf1                             PASS  3 packets transmitted, 3 received, 0% packet loss, time 416ms
+CHECK keep  ping-vf0-to-pf                               PASS  3 packets transmitted, 3 received, 0% packet loss, time 410ms
+CHECK keep  ping-vf1-to-pf                               PASS  3 packets transmitted, 3 received, 0% packet loss, time 409ms
+CHECK keep  ping-vf0-to-vf1                              PASS  3 packets transmitted, 3 received, 0% packet loss, time 417ms
+CHECK keep  ping-pf-to-peer                              PASS  3 packets transmitted, 3 received, 0% packet loss, time 409ms
+GROUP keep  pass=25 fail=0
+GROUP reset pass=6 fail=0
+GROUP clear pass=5 fail=0
+GROUP owner pass=11 fail=0
+RESULT pass=47 fail=0
+TEST_COMPLETE
+=== exit code: 0
+=== kernel messages (igb, igbvf)
+[    0.441567] igb: Intel(R) Gigabit Ethernet Network Driver
+[    0.441568] igb: Copyright (c) 2007-2014 Intel Corporation.
+[    0.865636] igb 0000:01:00.0: added PHC on eth1
+[    0.865639] igb 0000:01:00.0: Intel(R) Gigabit Ethernet Network Connection
+[    0.865640] igb 0000:01:00.0: eth1: (PCIe:2.5Gb/s:Width x1) 52:54:00:12:34:56
+[    0.865751] igb 0000:01:00.0: eth1: PBA No: 1040FF-0FF
+[    0.865751] igb 0000:01:00.0: Using MSI-X interrupts. 2 rx queue(s), 2 tx queue(s)
+[    0.865776] igbvf: Intel(R) Gigabit Virtual Function Network Driver
+[    0.865777] igbvf: Copyright (c) 2009 - 2012 Intel Corporation.
+[    2.108343] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[    5.648161] igb 0000:01:00.0: 2 VFs allocated
+[    6.722078] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[    6.739050] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[    6.739053] igbvf 0000:01:10.0: Assigning random MAC address.
+[    6.757238] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[    6.757241] igbvf 0000:01:10.0: Address: 0a:e9:9a:01:3b:a9
+[    6.760875] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[    6.779513] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[    6.779516] igbvf 0000:01:10.2: Assigning random MAC address.
+[    6.797750] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[    6.797753] igbvf 0000:01:10.2: Address: a6:26:fd:e1:8f:c4
+[    7.083658] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[    9.802257] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[    9.811966] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[   15.398729] igb 0000:01:00.0: IOV Disabled
+[   16.829899] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   17.359885] igb 0000:01:00.0: 2 VFs allocated
+[   18.442349] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[   18.460548] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[   18.460551] igbvf 0000:01:10.0: Assigning random MAC address.
+[   18.479262] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[   18.479264] igbvf 0000:01:10.0: Address: de:68:ce:ae:2d:b9
+[   18.483340] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[   18.502197] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[   18.502203] igbvf 0000:01:10.2: Assigning random MAC address.
+[   18.520469] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[   18.520471] igbvf 0000:01:10.2: Address: da:dc:2e:f1:6c:91
+[   18.796584] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   20.742906] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[   20.743264] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[   21.629959] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   23.971852] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[   27.942750] igb 0000:01:00.0: IOV Disabled
+[   29.365332] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   29.893343] igb 0000:01:00.0: 2 VFs allocated
+[   30.954360] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[   30.972450] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[   30.972455] igbvf 0000:01:10.0: Assigning random MAC address.
+[   30.989445] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[   30.989447] igbvf 0000:01:10.0: Address: f6:84:d1:7d:45:fc
+[   30.992844] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[   31.009826] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[   31.009840] igbvf 0000:01:10.2: Assigning random MAC address.
+[   31.026758] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[   31.026760] igbvf 0000:01:10.2: Address: 96:c5:3e:b0:d1:20
+[   31.316505] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   33.801729] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[   33.802219] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[   36.462715] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   38.804528] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[   41.070580] igbvf 0000:01:10.2 eth3: entered promiscuous mode
+[   43.364432] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   45.722689] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[   50.662702] igb 0000:01:00.0: IOV Disabled
+[   52.085555] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   52.612351] igb 0000:01:00.0: 2 VFs allocated
+[   53.698293] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[   53.720935] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[   53.720938] igbvf 0000:01:10.0: Assigning random MAC address.
+[   53.744472] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[   53.744475] igbvf 0000:01:10.0: Address: d2:63:87:2c:d2:71
+[   53.748253] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[   53.772155] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[   53.772167] igbvf 0000:01:10.2: Assigning random MAC address.
+[   53.802697] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[   53.802699] igbvf 0000:01:10.2: Address: 2e:a0:7f:72:00:ac
+[   54.054538] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   55.750877] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[   55.751223] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[   56.923453] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   64.230708] igb 0000:01:00.0: IOV Disabled
+[   65.669306] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   66.196006] igb 0000:01:00.0: 2 VFs allocated
+[   67.257942] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[   67.275398] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[   67.275401] igbvf 0000:01:10.0: Assigning random MAC address.
+[   67.292367] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[   67.292370] igbvf 0000:01:10.0: Address: 1e:bc:93:e4:a1:6c
+[   67.296182] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[   67.314049] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[   67.314064] igbvf 0000:01:10.2: Assigning random MAC address.
+[   67.331566] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[   67.331568] igbvf 0000:01:10.2: Address: 62:a0:b3:b9:42:a0
+[   67.619581] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   69.770378] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[   69.779137] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[   70.430818] igbvf 0000:01:10.2 eth3: entered promiscuous mode
+[   71.464359] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   79.654703] igb 0000:01:00.0: IOV Disabled
+[   81.084882] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   81.612645] igb 0000:01:00.0: 2 VFs allocated
+[   82.682040] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[   82.699091] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[   82.699095] igbvf 0000:01:10.0: Assigning random MAC address.
+[   82.716046] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[   82.716048] igbvf 0000:01:10.0: Address: 92:18:e2:ad:b2:2a
+[   82.719559] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[   82.736951] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[   82.736954] igbvf 0000:01:10.2: Assigning random MAC address.
+[   82.754391] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[   82.754393] igbvf 0000:01:10.2: Address: 3e:b0:7b:c3:16:1b
+[   83.036776] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   84.742847] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[   84.743174] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[   88.436014] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   88.443052] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   88.450654] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   88.458783] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   88.467682] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   88.476507] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   90.761788] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   90.770452] igb 0000:01:00.0: VF 0 has requested MAC filter but there is no space for it
+[   90.770937] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[   91.845689] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[   96.230711] igb 0000:01:00.0: IOV Disabled
+[   97.653286] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[   98.180975] igb 0000:01:00.0: 2 VFs allocated
+[   99.242018] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[   99.258863] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[   99.258865] igbvf 0000:01:10.0: Assigning random MAC address.
+[   99.275873] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[   99.275875] igbvf 0000:01:10.0: Address: 2a:19:59:8a:e9:f5
+[   99.279868] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[   99.297600] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[   99.297620] igbvf 0000:01:10.2: Assigning random MAC address.
+[   99.314096] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[   99.314098] igbvf 0000:01:10.2: Address: c2:38:61:7d:87:d8
+[   99.602988] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  101.766847] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  101.767214] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  102.407117] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  104.676085] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  109.606696] igb 0000:01:00.0: IOV Disabled
+[  111.028288] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  111.556243] igb 0000:01:00.0: 2 VFs allocated
+[  112.626598] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  112.643887] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  112.643890] igbvf 0000:01:10.0: Assigning random MAC address.
+[  112.660482] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  112.660484] igbvf 0000:01:10.0: Address: 56:e6:5d:3f:5c:73
+[  112.664655] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  112.681902] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  112.681905] igbvf 0000:01:10.2: Assigning random MAC address.
+[  112.699297] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  112.699298] igbvf 0000:01:10.2: Address: 3e:d6:62:95:14:13
+[  112.979276] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  114.758863] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  114.759199] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  115.801676] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  125.350687] igb 0000:01:00.0: IOV Disabled
+[  126.772652] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  127.300564] igb 0000:01:00.0: 2 VFs allocated
+[  128.353906] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  128.370902] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  128.370906] igbvf 0000:01:10.0: Assigning random MAC address.
+[  128.387873] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  128.387875] igbvf 0000:01:10.0: Address: 6a:c0:ee:0d:dd:97
+[  128.391325] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  128.408833] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  128.408846] igbvf 0000:01:10.2: Assigning random MAC address.
+[  128.426289] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  128.426291] igbvf 0000:01:10.2: Address: ea:19:bd:ba:39:29
+[  128.715296] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  130.758846] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  130.759215] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  131.530736] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.589736] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  131.605521] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.662287] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  131.680521] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.736588] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  131.752575] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.802803] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  131.820368] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.869111] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  131.883324] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.932731] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  131.947423] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  131.997707] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.013363] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.062010] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.076473] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.125538] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.139337] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.187749] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.203304] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.261323] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.277375] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.336105] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.352387] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.412392] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.434361] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.491309] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.510551] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.567978] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.583777] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.649025] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.666450] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.733780] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.750502] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.808472] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.824472] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  132.905797] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  132.952862] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  133.014938] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  134.032557] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  138.022701] igb 0000:01:00.0: IOV Disabled
+[  139.444303] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  139.972070] igb 0000:01:00.0: 2 VFs allocated
+[  141.049947] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  141.068545] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  141.068549] igbvf 0000:01:10.0: Assigning random MAC address.
+[  141.086694] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  141.086696] igbvf 0000:01:10.0: Address: 32:de:81:61:a8:da
+[  141.090274] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  141.108858] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  141.108861] igbvf 0000:01:10.2: Assigning random MAC address.
+[  141.127330] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  141.127331] igbvf 0000:01:10.2: Address: aa:5e:e7:8d:71:16
+[  141.395499] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  143.750915] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  143.751252] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  144.232879] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  147.390071] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  151.750702] igbvf 0000:01:10.0: Link is Down
+[  151.750770] igbvf 0000:01:10.2: Link is Down
+[  153.046758] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  155.895899] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  155.896387] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  163.494691] igb 0000:01:00.0: IOV Disabled
+[  164.917357] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  165.444707] igb 0000:01:00.0: 2 VFs allocated
+[  166.505864] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  166.524271] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  166.524274] igbvf 0000:01:10.0: Assigning random MAC address.
+[  166.541675] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  166.541676] igbvf 0000:01:10.0: Address: 7e:a5:93:a6:0f:76
+[  166.545077] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  166.562033] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  166.562035] igbvf 0000:01:10.2: Assigning random MAC address.
+[  166.579030] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  166.579032] igbvf 0000:01:10.2: Address: 7e:b4:1c:6b:32:cc
+[  166.867306] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  168.774897] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  168.775252] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  169.682217] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  172.906411] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  172.906416] igbvf 0000:01:10.0: Assigning random MAC address.
+[  172.922842] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  172.922844] igbvf 0000:01:10.0: Address: 76:05:ed:a1:e6:9d
+[  172.969088] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  180.070681] igb 0000:01:00.0: IOV Disabled
+[  181.492573] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  182.020240] igb 0000:01:00.0: 2 VFs allocated
+[  183.090441] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  183.115320] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  183.115324] igbvf 0000:01:10.0: Assigning random MAC address.
+[  183.137876] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  183.137878] igbvf 0000:01:10.0: Address: 2e:5e:d4:6d:1c:f4
+[  183.142088] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  183.165334] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  183.165339] igbvf 0000:01:10.2: Assigning random MAC address.
+[  183.187904] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  183.187906] igbvf 0000:01:10.2: Address: 4e:6f:6c:ba:e0:50
+[  183.443465] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  185.801651] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  185.809561] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  186.288324] igb 0000:01:00.0: setting MAC 02:00:00:00:01:f0 on VF 0
+[  186.288331] igb 0000:01:00.0: Reload the VF driver to make this change effective.
+[  186.326000] igb 0000:01:00.0: VF 0 attempted to override administratively set MAC address
+[  187.388592] igb 0000:01:00.0: VF 0 attempted to override administratively set MAC address
+[  187.389247] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  187.389249] igbvf 0000:01:10.0: Address: 02:00:00:00:01:f0
+[  187.397897] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  187.428276] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  187.434913] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  187.435678] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  187.444351] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.442644] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  190.449460] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.450282] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.456949] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.457731] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.464871] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.465678] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.474040] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.475177] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.482743] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  190.483745] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  192.719561] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  192.720423] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  192.726324] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  192.727381] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  192.728161] igbvf 0000:01:10.0 eth2: left promiscuous mode
+[  192.734783] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  193.743963] igb 0000:01:00.0: VF 0 is trusted
+[  193.748376] igbvf 0000:01:10.0 eth2: entered promiscuous mode
+[  196.016425] igb 0000:01:00.0: VF 0 is not trusted
+[  196.027283] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  196.028283] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  196.061648] igb 0000:01:00.0: VF 0 attempted to override administratively set MAC address
+[  197.072389] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.073370] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.105393] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.106386] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.114201] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.115311] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.116373] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  197.123882] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.124706] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.132172] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  197.133242] igb 0000:01:00.0: VF 0 requested MAC filter but is administratively denied
+[  201.338011] igb 0000:01:00.0: VF 0 attempted to override administratively set MAC address
+[  203.046805] igb 0000:01:00.0: IOV Disabled
+[  204.468327] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  204.995099] igb 0000:01:00.0: 2 VFs allocated
+[  206.049898] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  206.066801] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  206.066805] igbvf 0000:01:10.0: Assigning random MAC address.
+[  206.083750] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  206.083751] igbvf 0000:01:10.0: Address: 0a:27:1e:9d:c0:e1
+[  206.087227] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  206.104657] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  206.104660] igbvf 0000:01:10.2: Assigning random MAC address.
+[  206.122081] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  206.122082] igbvf 0000:01:10.2: Address: 92:81:19:46:57:a3
+[  206.412374] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  208.778125] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  208.778830] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  217.382741] igb 0000:01:00.0: IOV Disabled
+[  218.806262] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  219.335014] igb 0000:01:00.0: 2 VFs allocated
+[  220.401340] igbvf 0000:01:10.0: enabling device (0000 -> 0002)
+[  220.417996] igbvf 0000:01:10.0: MAC address not assigned by administrator.
+[  220.418000] igbvf 0000:01:10.0: Assigning random MAC address.
+[  220.434858] igbvf 0000:01:10.0: Intel(R) 82576 Virtual Function
+[  220.434860] igbvf 0000:01:10.0: Address: d6:3a:f9:ed:d4:6b
+[  220.437885] igbvf 0000:01:10.2: enabling device (0000 -> 0002)
+[  220.455335] igbvf 0000:01:10.2: MAC address not assigned by administrator.
+[  220.455338] igbvf 0000:01:10.2: Assigning random MAC address.
+[  220.472291] igbvf 0000:01:10.2: Intel(R) 82576 Virtual Function
+[  220.472293] igbvf 0000:01:10.2: Address: 2e:fb:25:1d:40:8f
+[  220.763293] igb 0000:01:00.0 eth1: igb: eth1 NIC Link is Up 1000 Mbps Full Duplex, Flow Control: RX/TX
+[  222.793691] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+[  222.794196] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  224.691567] igbvf 0000:01:10.0: Link is Up 1000 Mbps Full Duplex
+[  224.792056] igbvf 0000:01:10.2: Link is Up 1000 Mbps Full Duplex
+=== end
+# qemu_rc=0

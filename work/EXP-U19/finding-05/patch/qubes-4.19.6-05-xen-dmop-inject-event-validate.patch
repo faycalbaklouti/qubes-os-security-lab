@@ -1,0 +1,45 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [PATCH 4.19] x86/dm: validate event type, vector, and error_code in XEN_DMOP_inject_event
+
+---
+diff --git a/xen/arch/x86/hvm/dm.c b/xen/arch/x86/hvm/dm.c
+index 58915ad..40f8d2c 100644
+--- a/xen/arch/x86/hvm/dm.c
++++ b/xen/arch/x86/hvm/dm.c
+@@ -302,10 +302,36 @@ static int inject_event(struct domain *d,
+                         const struct xen_dm_op_inject_event *data)
+ {
+     struct vcpu *v;
++    bool has_ec;
+ 
+     if ( data->vcpuid >= d->max_vcpus || !(v = d->vcpu[data->vcpuid]) )
+         return -EINVAL;
+ 
++    switch ( data->type )
++    {
++    case XEN_DMOP_EVENT_ext_int:
++    case XEN_DMOP_EVENT_nmi:
++    case XEN_DMOP_EVENT_hw_exc:
++    case XEN_DMOP_EVENT_sw_int:
++    case XEN_DMOP_EVENT_pri_sw_exc:
++    case XEN_DMOP_EVENT_sw_exc:
++        break;
++    default:
++        return -EINVAL;
++    }
++
++    if ( data->type == XEN_DMOP_EVENT_hw_exc && data->vector >= 32 )
++        return -EINVAL;
++
++    if ( data->type == XEN_DMOP_EVENT_nmi && data->vector != X86_EXC_NMI )
++        return -EINVAL;
++
++    has_ec = (data->type == XEN_DMOP_EVENT_hw_exc &&
++              (X86_EXC_HAVE_EC & (1u << data->vector)));
++    if ( has_ec ? (data->error_code != (uint16_t)data->error_code)
++                : (data->error_code != X86_EVENT_NO_EC) )
++        return -EINVAL;
++
+     if ( cmpxchg(&v->arch.hvm.inject_event.vector,
+                  HVM_EVENT_VECTOR_UNSET, HVM_EVENT_VECTOR_UPDATING) !=
+          HVM_EVENT_VECTOR_UNSET )

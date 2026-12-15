@@ -1,0 +1,1 @@
+First #10688 run: the readiness check used pgrep -x on the 17-character name xfce4-screensaver (never matches), so each login wait ran out; results were the same as the clean rerun in proof/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock.

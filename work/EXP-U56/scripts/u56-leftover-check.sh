@@ -1,0 +1,8 @@
+S=""
+[ "$(id -u)" = 0 ] || S="sudo -n"
+echo "host $(hostname) boot_id $(cat /proc/sys/kernel/random/boot_id)"
+echo "domains $($S xl list 2>/dev/null | grep -c e2e-exp-u56)"
+echo "qubes $($S qvm-ls --raw-list 2>/dev/null | grep -c e2e-exp-u56)"
+echo "files: $($S sh -c 'ls -d /root/e2e-exp-u56* /home/*/e2e-exp-u56* /tmp/e2e-exp-u56* 2>/dev/null' | tr '\n' ' ')"
+echo "consolelogs $($S sh -c 'ls /var/log/xen/console/ 2>/dev/null' | grep -c e2e-exp-u56)"
+echo "xen $($S xl info 2>/dev/null | grep -E '^xen_(major|minor|extra)' | awk '{print $3}' | tr '\n' '.')"

@@ -1,0 +1,74 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+To: security@xenproject.org
+Subject: x86/time: a guest can stop a host CPU with a far single-shot timer
+
+Any guest can stop a host CPU with one VCPUOP_set_singleshot_timer
+call. With a timeout just over 2^62 ns ahead (at a 2.7 GHz TSC), the
+TSC deadline that Xen computes wraps around and soon lies in the past.
+From then on the CPU only runs the timer softirq: it doesn't schedule
+any vCPU again, and dom0 stopped answering when one of its vCPUs was
+on that CPU. This needs Xen to use the TSC-deadline timer, which is
+its default on CPUs that have one. I saw it on a release build of
+staging e1b61f9f54f7, nested under KVM, with "TSC deadline timer
+enabled" at boot.
+
+The finding is public: I published the overflow in our tracker on 13
+December, and the logs of the runs quoted here are in the same tracker
+(links below). So there is nothing to embargo. Please handle it
+however you like, on xen-devel or here.
+
+The conversion shifts the time delta left and drops the high bits. A
+deadline in the past fires at once, and the softirq loop always runs
+the timer softirq first. So the calibration and scheduling softirqs
+never run on that CPU. Its time stamp doesn't move, and the timer
+softirq writes the same past deadline again. do_set_timer_op() clamps
+such timeouts, but the single-shot hypercall doesn't. The path at
+staging 3ddf525d3708 (x86 only):
+
+  VCPUOP_set_singleshot_timer  xen/common/domain.c:2262   no clamp
+  timer_softirq_action()       xen/common/timer.c:534     next deadline
+  reprogram_timer()            xen/arch/x86/apic.c:1222   writes MSR_IA32_TSC_DEADLINE
+  stime2tsc()                  xen/arch/x86/time.c:1195   scale_delta() overflows
+  __do_softirq()               xen/common/softirq.c:51    lowest pending bit first
+
+The Viridian synthetic timers and the vLAPIC TSC-deadline MSR reach
+the same conversion. Our RFC of 12 December covers only the Viridian
+entry:
+https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00923.html
+TSC-deadline use dates from fd1291a826 (2010). stable-4.19 to
+stable-4.22 have the same code.
+
+To reproduce, run an XTF PV guest pinned to one host CPU (cpus = "1"):
+
+1. Read the system time and tsc_shift from the shared info page.
+2. Stop the periodic timer and call VCPUOP_set_singleshot_timer with
+   now + 2^(63 + tsc_shift) ns + 1.5 s.
+3. Block in SCHEDOP_poll.
+
+Then start a second guest pinned to the same CPU. Before step 2 the
+XTF selftest finished there in a second. After it, the selftest got no
+CPU time in 40 seconds, and Xen's 'd' key showed that CPU in the
+softirq loop:
+
+  (XEN) CPU:    1
+  (XEN) RIP:    e008:[<ffff82d040203020>] __x86_return_thunk+0/0x2
+  (XEN)    [<ffff82d04024300a>] S common/softirq.c#__do_softirq+0x5a/0x95
+  (XEN)    [<ffff82d04032e996>] S arch/x86/domain.c#idle_loop+0xc6/0x123
+
+A fix has to make sure stime2tsc() never returns a wrapped value, for
+example by saturating when the shift or the final addition overflows.
+Clamping in the callers would leave the other entries open. The TMICT
+branch of reprogram_timer() already saturates. With stime2tsc()
+saturating, the second guest finished in 2 seconds and the CPU was idle.
+
+I ran the test. The code path above comes from reading the code. I ran
+it only nested under KVM, which emulates the TSC-deadline timer for
+Xen, not on bare metal.
+
+Test source, run script and logs of the runs quoted here:
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/xenproject__xen__kits-2026-12-15
+The overflow as published on 13 December (staging fd1959f8f6f5):
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6c56d05b5e2e63acd7cb8a3a3c12647ec1f98759/proofs/xenproject__xen__stime2tsc-overflow/unit_asan_ubsan.log
+
+Models used: finding by Gemini 4 Neon, verification by Claude Fable 5.2 and Claude Opus 5.5, tests by Claude Fable 5.2 and Claude Opus 5.5, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2.
+Written with AI assistance.

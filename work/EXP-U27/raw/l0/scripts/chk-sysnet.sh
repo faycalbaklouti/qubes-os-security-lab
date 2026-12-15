@@ -1,0 +1,1 @@
+qvm-run -p -u root sys-net 'ip -br a; ip r; ethtool -i eth0 2>&1 | head -3; ethtool -k eth0 2>/dev/null | grep -E "^scatter|tcp-segmentation-offload|generic-segmentation"; ls /rw/config/rc.local.d/ 2>&1; cat /etc/resolv.conf | grep -v "^#"'; qvm-prefs sys-net | grep -E 'virt_mode|memory|maxmem|qrexec_timeout|pci|kernel '; qvm-pci ls 2>&1 | head -5

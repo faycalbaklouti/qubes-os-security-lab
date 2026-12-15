@@ -1,0 +1,137 @@
+# qtwebengine-chromium 55749ed0 chromium/third_party/pdfium/third_party/lcms/src/cmslut.c (excerpt): pre-fix code of CVE-2026-6305
+   453      FromFloatTo16(In, In16, mpe ->InputChannels);
+   454      Data -> Params ->Interpolation.Lerp16(In16, Out16, Data->Params);
+   455      From16ToFloat(Out16, Out,  mpe ->OutputChannels);
+   456  }
+   457  
+   458  
+   459  // Given an hypercube of b dimensions, with Dims[] number of nodes by dimension, calculate the total amount of nodes
+   460  static
+   461  cmsUInt32Number CubeSize(const cmsUInt32Number Dims[], cmsUInt32Number b)
+   462  {
+   463      cmsUInt32Number rv, dim;
+   464  
+   465      _cmsAssert(Dims != NULL);
+   466  
+   467      for (rv = 1; b > 0; b--) {
+   468  
+   469          dim = Dims[b-1];
+   470          if (dim <= 1) return 0;  // Error
+   471  
+   472          rv *= dim;
+   473  
+   474          // Check for overflow
+   475          if (rv > UINT_MAX / dim) return 0;
+   476      }
+   477  
+   478      return rv;
+   479  }
+   480  
+...
+   566      NewElem = (_cmsStageCLutData*) _cmsMallocZero(ContextID, sizeof(_cmsStageCLutData));
+   567      if (NewElem == NULL) {
+   568          cmsStageFree(NewMPE);
+   569          return NULL;
+   570      }
+   571  
+   572      NewMPE ->Data  = (void*) NewElem;
+   573  
+   574      NewElem -> nEntries = n = outputChan * CubeSize(clutPoints, inputChan);
+   575      NewElem -> HasFloatValues = FALSE;
+   576  
+   577      if (n == 0) {
+   578          cmsStageFree(NewMPE);
+   579          return NULL;
+   580      }
+   581  
+   582  
+...
+   658      if (NewElem == NULL) {
+   659          cmsStageFree(NewMPE);
+   660          return NULL;
+   661      }
+   662  
+   663      NewMPE ->Data  = (void*) NewElem;
+   664  
+   665      // There is a potential integer overflow on conputing n and nEntries.
+   666      NewElem -> nEntries = n = outputChan * CubeSize(clutPoints, inputChan);
+   667      NewElem -> HasFloatValues = TRUE;
+   668  
+   669      if (n == 0) {
+   670          cmsStageFree(NewMPE);
+   671          return NULL;
+   672      }
+   673  
+   674      NewElem ->Tab.TFloat  = (cmsFloat32Number*) _cmsCalloc(ContextID, n, sizeof(cmsFloat32Number));
+...
+   763      if (nInputs <= 0) return FALSE;
+   764      if (nOutputs <= 0) return FALSE;
+   765      if (nInputs > MAX_INPUT_DIMENSIONS) return FALSE;
+   766      if (nOutputs >= MAX_STAGE_CHANNELS) return FALSE;
+   767  
+   768      memset(In, 0, sizeof(In));
+   769      memset(Out, 0, sizeof(Out));
+   770  
+   771      nTotalPoints = CubeSize(nSamples, nInputs);
+   772      if (nTotalPoints == 0) return FALSE;
+   773  
+   774      index = 0;
+   775      for (i = 0; i < (int) nTotalPoints; i++) {
+   776  
+   777          rest = i;
+   778          for (t = (int)nInputs - 1; t >= 0; --t) {
+   779  
+...
+   820      nInputs  = clut->Params ->nInputs;
+   821      nOutputs = clut->Params ->nOutputs;
+   822  
+   823      if (nInputs <= 0) return FALSE;
+   824      if (nOutputs <= 0) return FALSE;
+   825      if (nInputs  > MAX_INPUT_DIMENSIONS) return FALSE;
+   826      if (nOutputs >= MAX_STAGE_CHANNELS) return FALSE;
+   827  
+   828      nTotalPoints = CubeSize(nSamples, nInputs);
+   829      if (nTotalPoints == 0) return FALSE;
+   830  
+   831      index = 0;
+   832      for (i = 0; i < (int)nTotalPoints; i++) {
+   833  
+   834          rest = i;
+   835          for (t = (int) nInputs-1; t >=0; --t) {
+   836  
+...
+   871                                           cmsSAMPLER16 Sampler, void * Cargo)
+   872  {
+   873      int i, t, rest;
+   874      cmsUInt32Number nTotalPoints;
+   875      cmsUInt16Number In[cmsMAXCHANNELS];
+   876  
+   877      if (nInputs >= cmsMAXCHANNELS) return FALSE;
+   878  
+   879      nTotalPoints = CubeSize(clutPoints, nInputs);
+   880      if (nTotalPoints == 0) return FALSE;
+   881  
+   882      for (i = 0; i < (int) nTotalPoints; i++) {
+   883  
+   884          rest = i;
+   885          for (t = (int) nInputs-1; t >=0; --t) {
+   886  
+   887              cmsUInt32Number  Colorant = rest % clutPoints[t];
+...
+   902                                              cmsSAMPLERFLOAT Sampler, void * Cargo)
+   903  {
+   904      int i, t, rest;
+   905      cmsUInt32Number nTotalPoints;
+   906      cmsFloat32Number In[cmsMAXCHANNELS];
+   907  
+   908      if (nInputs >= cmsMAXCHANNELS) return FALSE;
+   909  
+   910      nTotalPoints = CubeSize(clutPoints, nInputs);
+   911      if (nTotalPoints == 0) return FALSE;
+   912  
+   913      for (i = 0; i < (int) nTotalPoints; i++) {
+   914  
+   915          rest = i;
+   916          for (t = (int) nInputs-1; t >=0; --t) {
+   917  
+   918              cmsUInt32Number  Colorant = rest % clutPoints[t];

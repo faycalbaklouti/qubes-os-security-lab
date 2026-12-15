@@ -1,0 +1,1 @@
+I read this as a council review request - read `/srv/lanes/council/DOCS-PROOFS-02/round-2/PROMPT.md` and inspect all referenced artifacts and rules before delivering the review. I'll stop when the final review message contains every required section verified against the files.

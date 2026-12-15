@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11354,
+ "title": "R4.3: running out of domain IDs hangs the Xen toolstack instead of failing [bug:mid]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`xen-4.19.6-7`, `qubes-vmm-xen` release4.3). main (Xen 4.22) is not affected.\n\n### Brief summary\n\nOn R4.3, when Xen refuses to create a domain because the domain IDs are used up, it does not release its domctl lock. After that, later domctls that take the lock (for example creating or destroying a domain) do not return.\n\nQubes patch `1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch` changes `XEN_DOMCTL_createdomain` in `xen/common/domctl.c`. Its three error paths use `return` while `domctl_lock` is held, instead of `break`, which would reach `domctl_lock_release()`.\n\nTwo cases reach these paths:\n\n- The 32,752nd domain creation since boot (the patch never reuses domain IDs). Every qube start, disposable and stubdomain uses one.\n- A toolstack request with an explicit domain ID.\n\n### Steps to reproduce\n\nThis needs a test machine; do not run it on a system you use. On Xen 4.19.6 with the R4.3 patches, create and destroy 32,751 domains with `XEN_DOMCTL_createdomain`, then call it once more. Then call any locked domctl, for example `XEN_DOMCTL_createdomain` again.\n\n### Expected behavior\n\nXen prints `domctl: out of available domid values, reboot the system`, the call fails with `-ENOMEM`, and later domctls still work.\n\n### Actual behavior\n\nThe message and `-ENOMEM` appear, but the next locked domctl never returns.\n\nI reproduced this in a nested Xen (QEMU/KVM, minimal PV dom0, a small probe calling the hypercalls directly), with the hypervisor Qubes ships (`/boot/xen-4.19.6.gz` from `xen-hypervisor-4.19.6-7.fc41`) and with a source build of the same release4.3 tree. Lock-free domctls still worked; locked ones did not return within 20 s. An explicit domain ID gave the same hang after `-EINVAL`. With the patch below, both cases return the error and the next locked domctl completes:\n\n```text\n# shipped xen-hypervisor-4.19.6-7\n[probe] XEN_DOMCTL_createdomain(explicit domid 5) -> -22\n[probe] after explicit-domid create: lock-free XEN_DOMCTL_getdomaininfo(0) -> 0\n[probe] after explicit-domid create: RESULT locked domctl did NOT return within 20 s -> domctl lock leaked\n(XEN) domctl: out of available domid values, reboot the system\n[probe] createdomain #32752 failed with -12; last domid handed out was d32751 (11s)\n[probe] after domid exhaustion: RESULT locked domctl did NOT return within 20 s -> domctl lock leaked\n# 4.19.6-7 + QubesOS/qubes-vmm-xen#226\n[probe] XEN_DOMCTL_createdomain(explicit domid 5) -> -22\n[probe] after explicit-domid create: locked XEN_DOMCTL_createdomain -> 0 (d1)\n[probe] after explicit-domid create: RESULT domctl lock free (locked domctl completed)\n[probe] after domid exhaustion: locked XEN_DOMCTL_createdomain -> -12 (d65535)\n[probe] after domid exhaustion: RESULT domctl lock free (locked domctl completed)\n```\n\nThe domctls come from the probe, not from libxl, and no Qubes system was booted with the patched hypervisor. Commands, full logs, probe source and binary hashes (12 Dec run): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dea665bf92126e1ef60cc28555806bb69fbb4b59/proofs/QubesOS__qubes-issues__11354/README.md\n\n### Additional information\n\nPR: QubesOS/qubes-vmm-xen#226\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:04:56Z",
+ "updatedAt": "2026-12-12T13:58:44Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11354",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: Xen"
+   },
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-vmm-xen/pull/226",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

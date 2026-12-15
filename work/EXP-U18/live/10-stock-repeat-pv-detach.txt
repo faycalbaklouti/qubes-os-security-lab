@@ -1,0 +1,83 @@
+NOTE: NOT an after-run. dom0 has no patch(1), so the fix was not installed (installed sha256 = rpm-shipped sha256 below); this is a second run of the STOCK code. It repeats U18-02 (wrong NIC unbound) and shows U18-03 also for the single remaining NIC.
+boot_id=2c9cd599-70c1-4fa5-b6a1-1b61b3f50be6 host=dom0 date=2026-12-12T23:43:22Z
+nested Qubes OS 4.3.2 lab under KVM (intel-iommu, 4x emulated e1000e), KSM on at L0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hypervisor-4.19.6-7.fc41.x86_64
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+python3-libvirt-10.5.0-3.fc41.x86_64
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_version            : 4.19.6
+
+### 23:43:22 install the fix (backup + sha256)
+rpm-shipped: 73198b15e70df39ab8b613dec8cdfcb7e34d1abd0921f3f093445bf0dfdd1e41  -
+/root/u18/s11-pv-after.sh: line 9: patch: command not found
+installed: 73198b15e70df39ab8b613dec8cdfcb7e34d1abd0921f3f093445bf0dfdd1e41  -
+active
+
+### 23:43:27 reset e2e-u18-pv: restart with both NICs assigned
+shutdown rc=0
+re-assign 06 rc=0
+start rc=0
+virt_mode=pv domid=14
+dev-0 = "0000:00:05.0"
+vdev-0 = "0000:00:00.00"
+dev-1 = "0000:00:06.0"
+vdev-1 = "0000:00:01.00"
+
+### 23:43:49 guest before
+0000:00:00.0 0x8086:0x10d3 driver=e1000e
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 23:43:50 detach dom0:00_06.0 = guest 0000:00:01.0 (eth1)
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach e2e-u18-pv dom0:00_06.0
+unassign rc=0
+Error: Got empty response from qubesd. See journalctl in dom0 for details.
+detach rc=1
+
+### 23:43:55 qubesd journal since the detach
+  File "/usr/share/qubes/templates/libvirt/devices/pci.xml", line 2, in top-level template code
+    {% if options.get('no-strict-reset', False) %}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/jinja2/environment.py", line 490, in getattr
+    return getattr(obj, attribute)
+jinja2.exceptions.UndefinedError: 'options' is undefined
+
+### 23:43:55 guest kernel since the detach
+2026-12-12T23:43:52+00:00 e2e-u18-pv kernel: e1000e 0000:00:00.0 eth0: removed PHC
+
+### 23:43:56 guest after
+0000:00:00.0 0x8086:0x10d3 driver=
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+
+### 23:43:57 dom0 after
+Vdev Device
+00.0 0000:00:05.0
+00.0 0000:00:06.0
+hostdevs in live libvirt XML: 2
+dom0:00_05.0  Network: Intel Corporation 82574L Gigabit Network Connection  e2e-u18-pv (attached)
+dom0:00_06.0  Network: Intel Corporation 82574L Gigabit Network Connection  e2e-u18-pv (attached)
+
+### 23:43:57 regression: detach the remaining single NIC dom0:00_05.0 (guest 0000:00:00.0)
+Unassigned. To detach you can now restart domain or run: 
+ 	qvm-pci detach e2e-u18-pv dom0:00_05.0
+unassign rc=0
+Error: Got empty response from qubesd. See journalctl in dom0 for details.
+detach rc=1
+0000:00:00.0 0x8086:0x10d3 driver=
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 
+hostdevs in live libvirt XML: 2
+devices still attached per qvm-device: 2
+
+### 23:44:02 regression: re-assign both, restart the PV qube, both NICs back with drivers
+restart rc=0
+0000:00:00.0 0x8086:0x10d3 driver=e1000e
+0000:00:01.0 0x8086:0x10d3 driver=e1000e
+eth0             DOWN           52:54:00:12:34:58 <BROADCAST,MULTICAST> 
+eth1             DOWN           52:54:00:12:34:59 <BROADCAST,MULTICAST> 

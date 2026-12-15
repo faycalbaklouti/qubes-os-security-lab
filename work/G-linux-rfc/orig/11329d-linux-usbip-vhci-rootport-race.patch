@@ -1,0 +1,362 @@
+From 9b4a41c274a711bcaba4172f0f96ed4a3946730a Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 01:37:32 +0000
+Subject: [PATCH] usbip: vhci_hcd: serialize TX/RX/dequeue URB lifetime via
+ root-hub port
+
+Walk up urb->dev->parent to the root-hub child device in vhci_urb_to_vdev()
+so vhci_urb_enqueue() and vhci_urb_dequeue() select the right vhci_device
+both for directly attached devices and for devices behind external USB hubs.
+
+Hold vdev->priv_lock inside vhci->lock before reading urb->hcpriv in
+vhci_urb_dequeue(), snapshot unlink seqnums under priv_lock in
+dequeue_from_unlink_tx(), and defer publishing transmitted URBs to priv_rx
+until vhci_send_cmd_submit() finishes accessing priv/urb/transfer_buffer.
+
+Fixes: #11329
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/usb/usbip/vhci.h     |  4 +++
+ drivers/usb/usbip/vhci_hcd.c | 58 ++++++++++++++++++++++++------------
+ drivers/usb/usbip/vhci_rx.c  | 25 ++++++++++++++++
+ drivers/usb/usbip/vhci_tx.c  | 43 +++++++++++++++++++-------
+ 4 files changed, 100 insertions(+), 30 deletions(-)
+
+diff --git a/drivers/usb/usbip/vhci.h b/drivers/usb/usbip/vhci.h
+index 5659dce15..02ff18d0c 100644
+--- a/drivers/usb/usbip/vhci.h
++++ b/drivers/usb/usbip/vhci.h
+@@ -44,6 +44,10 @@ struct vhci_device {
+ 	struct list_head unlink_tx;
+ 	struct list_head unlink_rx;
+ 
++	/* vhci_priv currently being transmitted by vhci_tx */
++	struct vhci_priv *tx_priv;
++	wait_queue_head_t waitq_tx_done;
++
+ 	/* vhci_tx thread sleeps for this queue */
+ 	wait_queue_head_t waitq_tx;
+ };
+diff --git a/drivers/usb/usbip/vhci_hcd.c b/drivers/usb/usbip/vhci_hcd.c
+index f7e405abe..27e1c4d81 100644
+--- a/drivers/usb/usbip/vhci_hcd.c
++++ b/drivers/usb/usbip/vhci_hcd.c
+@@ -691,21 +691,37 @@ static void vhci_tx_urb(struct urb *urb, struct vhci_device *vdev)
+ 	spin_unlock_irqrestore(&vdev->priv_lock, flags);
+ }
+ 
++static struct vhci_device *vhci_urb_to_vdev(struct vhci_hcd *vhci_hcd,
++					    struct urb *urb)
++{
++	struct usb_device *udev = urb->dev;
++
++	if (!udev || !udev->parent)
++		return NULL;
++
++	while (udev->parent->parent)
++		udev = udev->parent;
++
++	if (udev->portnum < 1 || udev->portnum > VHCI_HC_PORTS)
++		return NULL;
++
++	return &vhci_hcd->vdev[udev->portnum - 1];
++}
++
+ static int vhci_urb_enqueue(struct usb_hcd *hcd, struct urb *urb, gfp_t mem_flags)
+ {
+ 	struct vhci_hcd *vhci_hcd = hcd_to_vhci_hcd(hcd);
+ 	struct vhci *vhci = vhci_hcd->vhci;
+ 	struct device *dev = &urb->dev->dev;
+-	u8 portnum = urb->dev->portnum;
+ 	int ret = 0;
+ 	struct vhci_device *vdev;
+ 	unsigned long flags;
+ 
+-	if (portnum > VHCI_HC_PORTS) {
+-		pr_err("invalid port number %d\n", portnum);
++	vdev = vhci_urb_to_vdev(vhci_hcd, urb);
++	if (!vdev) {
++		pr_err("invalid port number %d\n", urb->dev ? urb->dev->portnum : 0);
+ 		return -ENODEV;
+ 	}
+-	vdev = &vhci_hcd->vdev[portnum-1];
+ 
+ 	if (!urb->transfer_buffer && !urb->num_sgs &&
+ 	     urb->transfer_buffer_length) {
+@@ -896,34 +912,40 @@ static int vhci_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
+ 	struct vhci_priv *priv;
+ 	struct vhci_device *vdev;
+ 	unsigned long flags;
++	int ret;
++
++	vdev = vhci_urb_to_vdev(vhci_hcd, urb);
++	if (!vdev)
++		return -ENODEV;
+ 
+ 	spin_lock_irqsave(&vhci->lock, flags);
++	spin_lock(&vdev->priv_lock);
+ 
+ 	priv = urb->hcpriv;
+ 	if (!priv) {
+ 		/* URB was never linked! or will be soon given back by
+ 		 * vhci_rx. */
++		spin_unlock(&vdev->priv_lock);
+ 		spin_unlock_irqrestore(&vhci->lock, flags);
+ 		return -EIDRM;
+ 	}
+ 
+-	{
+-		int ret = 0;
+-
+-		ret = usb_hcd_check_unlink_urb(hcd, urb, status);
+-		if (ret) {
+-			spin_unlock_irqrestore(&vhci->lock, flags);
+-			return ret;
+-		}
++	if (WARN_ON_ONCE(priv->vdev != vdev)) {
++		spin_unlock(&vdev->priv_lock);
++		spin_unlock_irqrestore(&vhci->lock, flags);
++		return -EINVAL;
+ 	}
+ 
+-	 /* send unlink request here? */
+-	vdev = priv->vdev;
++	ret = usb_hcd_check_unlink_urb(hcd, urb, status);
++	if (ret) {
++		spin_unlock(&vdev->priv_lock);
++		spin_unlock_irqrestore(&vhci->lock, flags);
++		return ret;
++	}
+ 
++	/* send unlink request here? */
+ 	if (!vdev->ud.tcp_socket) {
+ 		/* tcp connection is closed */
+-		spin_lock(&vdev->priv_lock);
+-
+ 		list_del(&priv->list);
+ 		kfree(priv);
+ 		urb->hcpriv = NULL;
+@@ -940,13 +962,10 @@ static int vhci_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
+ 		spin_unlock_irqrestore(&vhci->lock, flags);
+ 		usb_hcd_giveback_urb(hcd, urb, urb->status);
+ 		spin_lock_irqsave(&vhci->lock, flags);
+-
+ 	} else {
+ 		/* tcp connection is alive */
+ 		struct vhci_unlink *unlink;
+ 
+-		spin_lock(&vdev->priv_lock);
+-
+ 		/* setup CMD_UNLINK pdu */
+ 		unlink = kzalloc(sizeof(struct vhci_unlink), GFP_ATOMIC);
+ 		if (!unlink) {
+@@ -1137,6 +1156,7 @@ static void vhci_device_init(struct vhci_device *vdev)
+ 	INIT_LIST_HEAD(&vdev->unlink_rx);
+ 	spin_lock_init(&vdev->priv_lock);
+ 
++	init_waitqueue_head(&vdev->waitq_tx_done);
+ 	init_waitqueue_head(&vdev->waitq_tx);
+ 
+ 	vdev->ud.eh_ops.shutdown = vhci_shutdown_connection;
+diff --git a/drivers/usb/usbip/vhci_rx.c b/drivers/usb/usbip/vhci_rx.c
+index a75f4a898..f7afd1762 100644
+--- a/drivers/usb/usbip/vhci_rx.c
++++ b/drivers/usb/usbip/vhci_rx.c
+@@ -52,6 +52,19 @@ struct urb *pickup_urb_and_free_priv(struct vhci_device *vdev, __u32 seqnum)
+ 	return urb;
+ }
+ 
++static void vhci_wait_tx_done(struct vhci_device *vdev, __u32 seqnum)
++{
++	wait_event_interruptible(vdev->waitq_tx_done, ({
++		unsigned long flags;
++		bool done;
++
++		spin_lock_irqsave(&vdev->priv_lock, flags);
++		done = !vdev->tx_priv || vdev->tx_priv->seqnum != seqnum;
++		spin_unlock_irqrestore(&vdev->priv_lock, flags);
++		done || usbip_event_happened(&vdev->ud) || kthread_should_stop();
++	}));
++}
++
+ static void vhci_recv_ret_submit(struct vhci_device *vdev,
+ 				 struct usbip_header *pdu)
+ {
+@@ -61,6 +74,10 @@ static void vhci_recv_ret_submit(struct vhci_device *vdev,
+ 	struct urb *urb;
+ 	unsigned long flags;
+ 
++	vhci_wait_tx_done(vdev, pdu->base.seqnum);
++	if (usbip_event_happened(ud) || kthread_should_stop())
++		return;
++
+ 	spin_lock_irqsave(&vdev->priv_lock, flags);
+ 	urb = pickup_urb_and_free_priv(vdev, pdu->base.seqnum);
+ 	spin_unlock_irqrestore(&vdev->priv_lock, flags);
+@@ -78,12 +95,14 @@ static void vhci_recv_ret_submit(struct vhci_device *vdev,
+ 
+ 	/* recv transfer buffer */
+ 	if (usbip_recv_xbuff(ud, urb) < 0) {
++		urb->actual_length = 0;
+ 		urb->status = -EPROTO;
+ 		goto error;
+ 	}
+ 
+ 	/* recv iso_packet_descriptor */
+ 	if (usbip_recv_iso(ud, urb) < 0) {
++		urb->actual_length = 0;
+ 		urb->status = -EPROTO;
+ 		goto error;
+ 	}
+@@ -152,6 +171,12 @@ static void vhci_recv_ret_unlink(struct vhci_device *vdev,
+ 		return;
+ 	}
+ 
++	vhci_wait_tx_done(vdev, unlink->unlink_seqnum);
++	if (usbip_event_happened(&vdev->ud) || kthread_should_stop()) {
++		kfree(unlink);
++		return;
++	}
++
+ 	spin_lock_irqsave(&vdev->priv_lock, flags);
+ 	urb = pickup_urb_and_free_priv(vdev, unlink->unlink_seqnum);
+ 	spin_unlock_irqrestore(&vdev->priv_lock, flags);
+diff --git a/drivers/usb/usbip/vhci_tx.c b/drivers/usb/usbip/vhci_tx.c
+index 0ae40a13a..47e614e2f 100644
+--- a/drivers/usb/usbip/vhci_tx.c
++++ b/drivers/usb/usbip/vhci_tx.c
+@@ -39,7 +39,8 @@ static struct vhci_priv *dequeue_from_priv_tx(struct vhci_device *vdev)
+ 	spin_lock_irqsave(&vdev->priv_lock, flags);
+ 
+ 	list_for_each_entry_safe(priv, tmp, &vdev->priv_tx, list) {
+-		list_move_tail(&priv->list, &vdev->priv_rx);
++		list_del_init(&priv->list);
++		vdev->tx_priv = priv;
+ 		spin_unlock_irqrestore(&vdev->priv_lock, flags);
+ 		return priv;
+ 	}
+@@ -49,6 +50,18 @@ static struct vhci_priv *dequeue_from_priv_tx(struct vhci_device *vdev)
+ 	return NULL;
+ }
+ 
++static void finish_priv_tx(struct vhci_device *vdev, struct vhci_priv *priv)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&vdev->priv_lock, flags);
++	vdev->tx_priv = NULL;
++	if (priv->urb->hcpriv == priv)
++		list_add_tail(&priv->list, &vdev->priv_rx);
++	spin_unlock_irqrestore(&vdev->priv_lock, flags);
++	wake_up_all(&vdev->waitq_tx_done);
++}
++
+ static int vhci_send_cmd_submit(struct vhci_device *vdev)
+ {
+ 	struct usbip_iso_packet_descriptor *iso_buffer = NULL;
+@@ -84,6 +97,7 @@ static int vhci_send_cmd_submit(struct vhci_device *vdev)
+ 
+ 		iov = kcalloc(iovnum, sizeof(*iov), GFP_KERNEL);
+ 		if (!iov) {
++			finish_priv_tx(vdev, priv);
+ 			usbip_event_add(&vdev->ud, SDEV_EVENT_ERROR_MALLOC);
+ 			return -ENOMEM;
+ 		}
+@@ -138,7 +152,7 @@ static int vhci_send_cmd_submit(struct vhci_device *vdev)
+ 
+ 		ret = kernel_sendmsg(vdev->ud.tcp_socket, &msg, iov, iovnum,
+ 				     txsize);
+-		if (ret != txsize) {
++		if (ret < 0 || (size_t)ret != txsize) {
+ 			pr_err("sendmsg failed!, ret=%d for %zd\n", ret,
+ 			       txsize);
+ 			usbip_event_add(&vdev->ud, VDEV_EVENT_ERROR_TCP);
+@@ -146,6 +160,8 @@ static int vhci_send_cmd_submit(struct vhci_device *vdev)
+ 			goto err_tx;
+ 		}
+ 
++		finish_priv_tx(vdev, priv);
++
+ 		kfree(iov);
+ 		/* This is only for isochronous case */
+ 		kfree(iso_buffer);
+@@ -161,12 +177,15 @@ static int vhci_send_cmd_submit(struct vhci_device *vdev)
+ err_tx:
+ 	kfree(iso_buffer);
+ err_iso_buffer:
++	finish_priv_tx(vdev, priv);
+ 	kfree(iov);
+ 
+ 	return err;
+ }
+ 
+-static struct vhci_unlink *dequeue_from_unlink_tx(struct vhci_device *vdev)
++static bool dequeue_from_unlink_tx(struct vhci_device *vdev,
++				   unsigned long *seqnum,
++				   unsigned long *unlink_seqnum)
+ {
+ 	struct vhci_unlink *unlink, *tmp;
+ 	unsigned long flags;
+@@ -174,26 +193,28 @@ static struct vhci_unlink *dequeue_from_unlink_tx(struct vhci_device *vdev)
+ 	spin_lock_irqsave(&vdev->priv_lock, flags);
+ 
+ 	list_for_each_entry_safe(unlink, tmp, &vdev->unlink_tx, list) {
++		*seqnum = unlink->seqnum;
++		*unlink_seqnum = unlink->unlink_seqnum;
+ 		list_move_tail(&unlink->list, &vdev->unlink_rx);
+ 		spin_unlock_irqrestore(&vdev->priv_lock, flags);
+-		return unlink;
++		return true;
+ 	}
+ 
+ 	spin_unlock_irqrestore(&vdev->priv_lock, flags);
+ 
+-	return NULL;
++	return false;
+ }
+ 
+ static int vhci_send_cmd_unlink(struct vhci_device *vdev)
+ {
+-	struct vhci_unlink *unlink = NULL;
++	unsigned long seqnum, unlink_seqnum;
+ 
+ 	struct msghdr msg;
+ 	struct kvec iov;
+ 	size_t txsize;
+ 	size_t total_size = 0;
+ 
+-	while ((unlink = dequeue_from_unlink_tx(vdev)) != NULL) {
++	while (dequeue_from_unlink_tx(vdev, &seqnum, &unlink_seqnum)) {
+ 		int ret;
+ 		struct usbip_header pdu_header;
+ 
+@@ -201,14 +222,14 @@ static int vhci_send_cmd_unlink(struct vhci_device *vdev)
+ 		memset(&msg, 0, sizeof(msg));
+ 		memset(&iov, 0, sizeof(iov));
+ 
+-		usbip_dbg_vhci_tx("setup cmd unlink, %lu\n", unlink->seqnum);
++		usbip_dbg_vhci_tx("setup cmd unlink, %lu\n", seqnum);
+ 
+ 		/* 1. setup usbip_header */
+ 		pdu_header.base.command = USBIP_CMD_UNLINK;
+-		pdu_header.base.seqnum  = unlink->seqnum;
++		pdu_header.base.seqnum  = seqnum;
+ 		pdu_header.base.devid	= vdev->devid;
+ 		pdu_header.base.ep	= 0;
+-		pdu_header.u.cmd_unlink.seqnum = unlink->unlink_seqnum;
++		pdu_header.u.cmd_unlink.seqnum = unlink_seqnum;
+ 
+ 		usbip_header_correct_endian(&pdu_header, 1);
+ 
+@@ -217,7 +238,7 @@ static int vhci_send_cmd_unlink(struct vhci_device *vdev)
+ 		txsize = sizeof(pdu_header);
+ 
+ 		ret = kernel_sendmsg(vdev->ud.tcp_socket, &msg, &iov, 1, txsize);
+-		if (ret != txsize) {
++		if (ret < 0 || (size_t)ret != txsize) {
+ 			pr_err("sendmsg failed!, ret=%d for %zd\n", ret,
+ 			       txsize);
+ 			usbip_event_add(&vdev->ud, VDEV_EVENT_ERROR_TCP);
+-- 
+2.43.0
+

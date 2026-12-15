@@ -1,0 +1,62 @@
+commit c41164514b6f3a997fcf3dc0dac0c5190e813c2a
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Tue Nov 3 17:00:18 2026 +0900
+
+    vm: do not cancel the shared lifecycle waiter on timeout
+    
+    change_libvirt_state() keeps one future per libvirt event and later
+    calls reuse it. When a wait timed out (for example shutdown with
+    wait=True taking longer than shutdown_timeout), asyncio.wait_for()
+    cancelled that shared future. It stayed cached, so every later kill()
+    or shutdown(wait=True) of the qube got CancelledError right away, and
+    the client got an empty response (or no answer). When the qube stopped,
+    end_lifecycle_waiter() failed with InvalidStateError and the cancelled
+    future was never cleared, so this lasted until qubesd restarted.
+    
+    Wait on a shielded copy instead, so a timeout or a cancel only affects
+    the caller that waited.
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 120ba06d..f607aa0a 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -3478,6 +3478,24 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+                     async with vm.change_libvirt_state(event="LIFE", timeout=1):
+                         await asyncio.sleep(2)
+ 
++        with self.subTest("Timeout does not break later waits"):
++            vm._lifecycle_waiter["LIFE"] = None
++            with self.assertRaises(asyncio.TimeoutError):
++                async with vm.change_libvirt_state(event="LIFE", timeout=0.1):
++                    pass
++            async with asyncio.timeout(1):
++                async with vm.change_libvirt_state(event="LIFE"):
++                    vm.end_lifecycle_waiter(event="LIFE")
++            self.assertIsNone(vm._lifecycle_waiter["LIFE"])
++
++        with self.subTest("Event after a timeout"):
++            vm._lifecycle_waiter["LIFE"] = None
++            with self.assertRaises(asyncio.TimeoutError):
++                async with vm.change_libvirt_state(event="LIFE", timeout=0.1):
++                    pass
++            vm.end_lifecycle_waiter(event="LIFE")
++            self.assertIsNone(vm._lifecycle_waiter["LIFE"])
++
+         with self.subTest(
+             "Event never arrives but we don't wait for it either"
+         ):
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 97ca78ba..05356bee 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1716,7 +1716,9 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         waiter = self._lifecycle_waiter[event]
+         yield
+         if wait:
+-            await asyncio.wait_for(waiter, timeout=timeout)
++            # The waiter is cached and reused by later calls; shield it so
++            # a timeout or a cancel does not cancel it for them too.
++            await asyncio.wait_for(asyncio.shield(waiter), timeout=timeout)
+ 
+     def end_lifecycle_waiter(
+         self, event: LibvirtEvents, exc: BaseException | None = None

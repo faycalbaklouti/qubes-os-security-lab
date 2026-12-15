@@ -1,0 +1,2179 @@
+@@FILE /etc/dhclient.d/qubes-setup-dnat-to-ns.sh
+#!/usr/bin/python3
+#
+# The Qubes OS Project, http://www.qubes-os.org
+#
+# Copyright (C) 2022  Marek Marczykowski-Górecki
+#                               <marmarek@invisiblethingslab.com>
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+
+from __future__ import annotations
+
+from itertools import cycle
+import subprocess
+import sys
+
+import dbus
+import qubesdb
+from ipaddress import IPv4Address
+import os
+
+def get_dns_resolv_conf():
+    nameservers = []
+    try:
+        resolv = open("/etc/resolv.conf", "r", encoding="UTF-8")
+    except IOError:
+        return nameservers
+    with resolv:
+        for line in resolv:
+            tokens = line.split(None, 2)
+            if len(tokens) < 2 or tokens[0] != "nameserver":
+                continue
+            try:
+                nameservers.append(IPv4Address(tokens[1]))
+            except ValueError:
+                pass
+    return nameservers
+
+def get_dns_resolved():
+    try:
+        bus = dbus.SystemBus()
+    except dbus.exceptions.DBusException as s:
+        if s.get_dbus_name() == 'org.freedesktop.DBus.Error.NoReply':
+            return get_dns_resolv_conf()
+        raise
+    try:
+        resolve1 = bus.get_object('org.freedesktop.resolve1',
+                                  '/org/freedesktop/resolve1')
+        dns = resolve1.Get('org.freedesktop.resolve1.Manager',
+                           'DNS',
+                           dbus_interface='org.freedesktop.DBus.Properties')
+        if dns is None:
+            return get_dns_resolv_conf()
+
+    except dbus.exceptions.DBusException as s:
+        error = s.get_dbus_name()
+        if error in (
+            'org.freedesktop.DBus.Error.ServiceUnknown',
+            'org.freedesktop.DBus.Error.NameHasNoOwner',
+            'org.freedesktop.DBus.Error.NoSuchUnit',
+        ) or error.startswith('org.freedesktop.systemd1.'):
+            return get_dns_resolv_conf()
+        raise
+    # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+    # addresses.
+    dns = [entry for entry in dns if entry[1] == 2]
+    # Use global entries only if they exist. Otherwise fall back to
+    # interface-specific DNS entries.
+    if any(ifindex == 0 for ifindex, family, addr in dns):
+        dns = [entry for entry in dns if entry[0] == 0]
+    return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns]
+
+def install_firewall_rules(dns):
+    qdb = qubesdb.QubesDB()
+    qubesdb_dns = []
+    for i in ('/qubes-netvm-primary-dns', '/qubes-netvm-secondary-dns'):
+        ns_maybe = qdb.read(i)
+        if ns_maybe is None:
+            continue
+        try:
+            qubesdb_dns.append(IPv4Address(ns_maybe.decode("ascii", "strict")))
+        except (UnicodeDecodeError, ValueError):
+            pass
+    preamble = [
+        'add table ip qubes',
+        # Add the chain so that the subsequent delete will work. If the chain already
+        # exists this is a harmless no-op.
+        'add chain ip qubes dnat-dns',
+        # Delete the chain so that if the chain already exists, it will be removed.
+        # The removal of the old chain and addition of the new one happen as a single
+        # atomic operation, so there is no period where neither chain is present or
+        # where both are present.
+        'delete chain ip qubes dnat-dns',
+    ]
+    rules = [
+        'table ip qubes {',
+        'chain dnat-dns {',
+        'type nat hook prerouting priority dstnat; policy accept;',
+    ]
+    dns_resolved = get_dns_resolved()
+    if not dns_resolved:
+        # User has no IPv4 DNS set in sys-net. Maybe IPv6 only environment.
+        # Or maybe user wants to enforce DNS-Over-HTTPS.
+        # Drop IPv4 DNS requests to qubesdb_dns addresses.
+        for vm_nameserver in qubesdb_dns:
+            vm_ns_ = str(vm_nameserver)
+            rules += [
+                f"ip daddr {vm_ns_} udp dport 53 drop",
+                f"ip daddr {vm_ns_} tcp dport 53 drop",
+            ]
+    else:
+        for vm_nameserver, dest in zip(qubesdb_dns, cycle(dns_resolved)):
+            vm_ns_ = str(vm_nameserver)
+            dns_ = str(dest)
+            rules += [
+                f"ip daddr {vm_ns_} udp dport 53 dnat to {dns_}",
+                f"ip daddr {vm_ns_} tcp dport 53 dnat to {dns_}",
+            ]
+    rules += ["}", "}"]
+
+    # check if new rules are the same as the old ones - if so, don't reload
+    # and return that info via exit code
+    try:
+        old_rules = subprocess.check_output(
+            ["nft", "list", "chain", "ip", "qubes", "dnat-dns"]).decode().splitlines()
+    except subprocess.CalledProcessError:
+        old_rules = []
+    old_rules = [line.strip() for line in old_rules]
+
+    if old_rules == rules:
+        sys.exit(100)
+
+    if os.path.exists('/run/qubes-service/qubes-firewall'):
+        subprocess.call(["systemctl",
+                         "--no-block",
+                         "try-reload-or-restart",
+                         "qubes-firewall.service"
+        ])
+
+    os.execvp("nft", ("nft", "--", "\n".join(preamble + rules)))
+
+if __name__ == '__main__':
+    install_firewall_rules(get_dns_resolved())
+@@FILE /etc/qubes/qubes-antispoof.nft
+#!/usr/sbin/nft -f
+table ip qubes {
+   set downstream {
+      type ipv4_addr
+   }
+
+   set allowed {
+      type ifname . ipv4_addr
+   }
+
+   chain prerouting {
+      type filter hook prerouting priority raw; policy accept;
+      iifgroup 2 goto antispoof
+      ip saddr @downstream counter drop
+   }
+
+   chain antispoof {
+      iifname . ip saddr @allowed accept
+      counter drop
+   }
+}
+
+table ip6 qubes {
+   set downstream {
+      type ipv6_addr
+   }
+
+   set allowed {
+      type ifname . ipv6_addr
+   }
+
+   chain antispoof {
+      iifname . ip6 saddr @allowed accept
+      counter drop
+   }
+
+   chain prerouting {
+      type filter hook prerouting priority raw; policy accept;
+      iifgroup 2 goto antispoof
+      ip6 saddr @downstream counter drop
+   }
+}
+@@FILE /etc/qubes/qubes-ipv4.nft
+#!/usr/sbin/nft -f
+table ip qubes {
+   chain postrouting {
+      type nat hook postrouting priority srcnat; policy accept;
+      oifgroup 2 accept
+      oif lo accept
+      masquerade
+   }
+
+   chain input {
+      type filter hook input priority filter; policy drop;
+      jump custom-input
+      ct state invalid counter drop
+      iifgroup 2 meta l4proto udp udp dport 68 counter drop
+      ct state related,established accept
+      iifgroup 2 meta l4proto icmp accept
+      iif lo accept
+      iifgroup 2 counter reject with icmp type host-prohibited
+      counter
+   }
+
+   chain forward {
+      type filter hook forward priority filter; policy accept;
+      jump custom-forward
+      ct state invalid counter drop
+      ct state related,established accept
+      oifgroup 2 counter drop
+   }
+
+   # These chains are reserved for end-users.  Qubes OS itself will
+   # never modify them.
+   chain custom-input {}
+   chain custom-forward {}
+}
+@@FILE /etc/qubes/qubes-ipv6-disabled.nft
+#!/usr/sbin/nft -f
+table ip6 qbs-filter {
+   chain input {
+      type filter hook input priority filter; policy drop;
+      iif lo accept
+      counter
+   }
+
+   chain forward {
+      type filter hook forward priority filter; policy drop;
+      counter
+   }
+}
+@@FILE /etc/qubes/qubes-ipv6.nft
+#!/usr/sbin/nft -f
+table ip6 qubes {
+   chain postrouting {
+      type nat hook postrouting priority srcnat; policy accept;
+      oifgroup 2 accept
+      oif lo accept
+      masquerade
+   }
+
+   chain _icmpv6 {
+      meta l4proto != ipv6-icmp counter reject with icmpv6 type admin-prohibited
+      icmpv6 type { nd-router-advert, nd-redirect } counter drop
+      accept
+   }
+
+   chain input {
+      type filter hook input priority filter; policy drop;
+      jump custom-input
+      ct state invalid counter drop
+      ct state related,established accept
+      iifgroup 2 goto _icmpv6
+      iif lo accept
+      meta l4proto udp ip6 saddr fe80::/64 ip6 daddr fe80::/64 udp dport 546 accept
+      meta l4proto ipv6-icmp accept
+      counter
+   }
+
+   chain forward {
+      type filter hook forward priority filter; policy accept;
+      jump custom-forward
+      ct state invalid counter drop
+      ct state related,established accept
+      oifgroup 2 counter drop
+   }
+
+   # These chains are reserved for end-users.  Qubes OS itself will
+   # never modify them.
+   chain custom-input {}
+   chain custom-forward {}
+}
+@@FILE /etc/xen/scripts/vif-qubes-nat.sh
+#!/usr/bin/bash
+# shellcheck disable=SC2154
+#set -x
+
+undetectable_netvm_ips=
+
+netns="${vif}-nat"
+netvm_if="${vif}"
+netns_netvm_if="${vif}-p"
+netns_appvm_if="${vif}"
+
+#
+#               .----------------------------------.
+#               |          NetVM/ProxyVM           |
+# .------------.|.------------------.              |
+# |   AppVM    ||| $netns namespace |              |
+# |            |||                  |              |
+# |  eth0<--------->$netns_appvm_if |              |
+# |$appvm_ip   |||   $appvm_gw_ip   |              |
+# |$appvm_gw_ip|||         ^        |              |
+# '------------'||         |NAT     |              |
+#               ||         v        |              |
+#               ||  $netns_netvm_if<--->$netvm_if  |
+#               ||     $netvm_ip    |  $netvm_gw_ip|
+#               |'------------------'              |
+#               '----------------------------------'
+#
+
+readonly netvm_mac=fe:ff:ff:ff:ff:ff mac=00:16:3e:5e:6c:00
+
+function run
+{
+    #echo "$@" >> /var/log/qubes-nat.log
+    "$@"
+}
+
+function netns
+{
+    if [[ "$1" = 'ip' ]]; then
+        shift
+        run ip -n "$netns" "$@"
+    else
+        run ip netns exec "$netns" "$@"
+    fi
+}
+
+run ip addr flush dev "$netns_appvm_if"
+run ip netns delete "$netns" || :
+
+if [[ "$command" = online ]]; then
+    echo 1 > "/proc/sys/net/ipv6/conf/$netns_appvm_if/disable_ipv6"
+    run ip netns add "$netns"
+    run ip link set "$netns_appvm_if" netns "$netns"
+
+    # keep the same MAC as the real vif interface, so NetworkManager will still
+    # ignore it.
+    # for the peer interface, make sure that it has the same MAC address
+    # as the actual VM, so that our neighbor entry works.
+    run ip link add name "$netns_netvm_if" address "$mac" type veth \
+        peer name "$netvm_if" address "$netvm_mac"
+    echo 1 > "/proc/sys/net/ipv6/conf/$netns_netvm_if/disable_ipv6"
+    run ip link set dev "$netns_netvm_if" netns "$netns"
+
+    netns sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward'
+
+    if [[ -n "$undetectable_netvm_ips" ]]; then
+        # prevent an AppVM connecting to its own ProxyVM IP because that makes the internal IPs detectable even with no firewall rules
+        more_antispoof=" ip daddr != { $netvm_ip, $netvm_gw_ip, $netvm_dns1_ip, $netvm_dns2_ip }"
+    else
+        more_antispoof=
+    fi
+
+    netns nft "
+table netdev antispoof {
+    chain antispoof {
+        type filter hook ingress device $netns_appvm_if priority filter; policy drop;
+        ip saddr $appvm_ip$more_antispoof ip saddr set $netvm_ip fwd to $netns_netvm_if
+        arp htype 1 arp ptype ip arp hlen 6 arp plen 4 arp saddr ether $mac arp saddr ip $appvm_ip accept
+        counter
+    }
+    chain reverse {
+        type filter hook ingress device $netns_netvm_if priority filter; policy drop;
+        ip daddr $netvm_ip ip daddr set $appvm_ip fwd to $netns_appvm_if
+        ether type arp accept
+        counter
+    }
+}"
+
+    netns ip neighbour add to "$appvm_ip" dev "$netns_appvm_if" lladdr "$mac" nud permanent
+    netns ip neighbour add to "$netvm_gw_ip" dev "$netns_netvm_if" lladdr "$netvm_mac" nud permanent
+    netns ip addr add "$netvm_ip" dev "$netns_netvm_if"
+    netns ip addr add "$appvm_gw_ip" dev "$netns_appvm_if"
+
+    netns ip link set "$netns_netvm_if" up
+    netns ip link set "$netns_appvm_if" up
+fi
+@@FILE /etc/xen/scripts/vif-route-qubes
+#!/usr/bin/bash --
+#============================================================================
+# /etc/xen/vif-route-qubes
+#
+# Script for configuring a vif in routed mode.
+# The hotplugging system will call this script if it is specified either in
+# the device configuration given to Xend, or the default Xend configuration
+# in /etc/xen/xend-config.sxp.  If the script is specified in neither of those
+# places, then vif-bridge is the default.
+#
+# Usage:
+# vif-route (add|remove|online|offline)
+#
+# Environment vars:
+# vif         vif interface name (required).
+# XENBUS_PATH path to this device's details in the XenStore (required).
+#
+# Read from the store:
+# ip      list of IP networks for the vif, space-separated (default given in
+#         this script).
+#============================================================================
+
+set -e
+dir=$(dirname "$0") || exit
+# shellcheck disable=SC1091,SC1090
+. "$dir/vif-common.sh"
+
+set -o pipefail
+#main_ip=$(dom0_ip)
+
+# Network Hooks for triggering supplementary actions on AppVM connect
+network_hooks() {
+    local command="$1"
+    local vif="$2"
+    local addr="$3"
+
+    local vif_type
+    vif_type="$(xenstore-read "${XENBUS_PATH}/type")"
+
+    if [ -d /rw/config/network-hooks.d ]; then
+        for hook in /rw/config/network-hooks.d/*
+        do
+            if [ -x "$hook" ]; then
+                log debug "Executing network-hook $(basename "$hook")..."
+                do_without_error "${hook}" "${command}" "${vif}" "${vif_type}" "${addr}"
+            fi
+        done
+    fi
+}
+
+conntrack_purge () {
+    local n output deleted msg
+    n='(0|[1-9][0-9]*)' msg='flow entries have been deleted\.$'
+    deleted="^conntrack v$n\\.$n\\.$n \\(conntrack-tools\\): $n $msg"
+    output=$(LC_ALL=C exec conntrack -D "$@" 2>&1 >/dev/null) || :
+    [[ "$output" =~ $deleted ]]
+}
+
+# shellcheck disable=SC2154
+if [ "${ip}" ]; then
+    # get first IPv4 and first IPv6
+    for addr in ${ip}; do
+        if [ -z "$ip4" ] && [[ "$addr" = *.* ]]; then
+            ip4="$addr"
+        elif [ -z "$ip6" ] && [[ "$addr" = *:* ]]; then
+            ip6="$addr"
+        fi
+    done
+    # IPs as seen by this VM
+    netvm_ip="$ip4"
+    netvm_gw_ip=$(qubesdb-read /qubes-netvm-gateway)
+    netvm_gw_ip6=$(qubesdb-read /qubes-netvm-gateway6 || :)
+    netvm_dns1_ip=$(qubesdb-read /qubes-netvm-primary-dns)
+    netvm_dns2_ip=$(qubesdb-read /qubes-netvm-secondary-dns)
+
+    back_ip="$netvm_gw_ip"
+    back_ip6="$netvm_gw_ip6"
+
+    # IPs as seen by the VM - if other than $netvm_ip
+    appvm_gw_ip="$(qubesdb-read "/mapped-ip/$ip4/visible-gateway" 2>/dev/null || :)"
+    appvm_ip="$(qubesdb-read "/mapped-ip/$ip4/visible-ip" 2>/dev/null || :)"
+fi
+
+readonly max_domid=32752
+
+# This comment used to say, “if domid is 0 something is seriously wrong, so
+# don’t check for that case”.  Indeed, dom0 should never have an Ethernet
+# connection in a production QubesOS system.
+#
+# However, giving dom0 an Ethernet connection can be extremely useful in
+# insecure test environments, where there is simply no data worth compromising.
+# In fact, some test setups, including OpenQA, actually do this.  Therefore, we
+# now handle this case correctly, even though it is by definition a security
+# risk.
+if ! [[ $vif =~ ^vif(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    printf 'Bad interface name %q\n' "$vif">&2
+    exit 1
+fi
+
+domid=${BASH_REMATCH[1]}
+
+# metric must be positive, but prefer later interface
+#  32752 is max XID aka domid
+#  the length check ensures there is no overflow
+if (( "${#domid}" > "${#max_domid}" || domid > max_domid )); then
+    printf %s\\n "domid $domid too large"
+    exit 1
+fi
+metric=$(( max_domid - domid ))
+
+# shellcheck disable=SC2154
+case "$command" in
+    online)
+        echo 1 >"/proc/sys/net/ipv4/conf/${vif}/proxy_arp"
+        ipcmd='add'
+        nftables_cmd=add
+        cmdprefix=''
+        read -r ipv6_disabled < "/proc/sys/net/ipv6/conf/$vif/disable_ipv6" || ipv6_disabled=1
+        interfaces=''
+        separator=''
+
+        for i in /proc/sys/net/ipv4/conf/*; do
+            i=${i:24}
+            case $i in (all|default|*[!A-Za-z0-9._]*) continue;; esac
+            interfaces+="$separator$i"
+            separator=', '
+        done
+        if [[ -n "$separator" ]]; then
+            nft "
+add table inet qubes-nat-accel
+delete table inet qubes-nat-accel
+table inet qubes-nat-accel {
+   flowtable qubes-accel {
+      hook ingress priority filter
+      devices = { $interfaces }
+   }
+   chain qubes-accel {
+      # run after other filter hooks
+      type filter hook forward priority filter + 5; policy accept;
+      meta l4proto { tcp, udp } iifgroup 2 oifgroup 1 flow add @qubes-accel
+      counter
+   }
+}"
+        fi
+        ;;
+    offline)
+        if [ -e /sys/class/net/"$vif" ]; then
+            do_without_error ifdown "${vif}"
+        fi
+        ipcmd='del'
+        nftables_cmd=delete
+        cmdprefix='do_without_error'
+        # cleanup IPv6 config even if _now_ it is disabled
+        ipv6_disabled=0
+        ;;
+esac
+
+# Apply NAT if IP visible from the VM is different than the "real" one
+# See vif-qubes-nat.sh for details
+# XXX: supported only for the first IPv4 address, IPv6 is dropped if this
+# feature is enabled
+if [ -n "$appvm_ip" ] && [ -n "$appvm_gw_ip" ] && [ "$appvm_ip" != "$netvm_ip" ]; then
+    # shellcheck source=network/vif-qubes-nat.sh
+    . "$dir/vif-qubes-nat.sh"
+fi
+
+case $- in
+(*e*) :;;
+(*) echo '-e not set'>&2; exit 1;;
+esac
+
+qubesdb_read_bool () {
+    local value status=0
+    value=$(qubesdb-read -- "$1" 2>/dev/null) || status=$?
+    case $status in
+    (0) if test -n "$value"; then return 0; else return 1; fi;;
+    (2) return "$2";;
+    (*) fatal "unexpected return value $status from qubesdb-read";;
+    esac
+}
+
+# Harden against various attacks if requested
+if [[ "$command" = 'online' ]] &&
+    qubesdb_read_bool /qubes-service/harden-network-interfaces 1; then
+    /usr/lib/systemd/systemd-sysctl \
+        "--prefix=/net/ipv4/conf/all" \
+        "--prefix=/net/ipv4/neigh/all" \
+        "--prefix=/net/ipv6/conf/all" \
+        "--prefix=/net/ipv6/neigh/all" \
+        "--prefix=/net/ipv4/conf/$vif" \
+        "--prefix=/net/ipv4/neigh/$vif" \
+        "--prefix=/net/ipv6/conf/$vif" \
+        "--prefix=/net/ipv6/neigh/$vif" \
+        -- \
+        /etc/sysctl.d/81-qubes.conf.optional
+fi
+
+# add anti-spoofing rules before enabling the interface
+if [ "${ip}" ]; then
+    peer_mac=$(xenstore-read -- "$XENBUS_PATH/mac") ||
+        fatal 'cannot obtain peer MAC from Xenstore'
+    readonly peer_mac
+    [[ "$peer_mac" =~ ^[0-9a-f]{2}(:[0-9a-f]{2}){5}$ ]] ||
+        fatal "bad mac address $peer_mac"
+
+    # If we’ve been given a list of IP addresses, then add routes from us to
+    # the VMs we serve using those addresses.
+    for addr in ${ip};
+    do
+        if [[ "$addr" = *:* ]]; then
+            ipt=ip6
+        else
+            ipt=ip
+        fi
+        if ! conntrack_purge -s "$addr" || ! conntrack_purge -d "$addr"; then
+            printf 'Cannot purge stale conntrack entries for %q\n' "$addr">&2
+            exit 1
+        fi
+        # Add neighbour entries
+        if [[ "$command" = 'online' ]]; then
+            ip -- neighbour add to "$addr" \
+                dev "$vif" lladdr "$peer_mac" nud permanent
+        fi
+        nft "$nftables_cmd element $ipt qubes allowed { \"$vif\" . $addr }
+$nftables_cmd element $ipt qubes downstream { $addr }"
+    done
+    # if no IPv6 is assigned, IPv6 traffic on the interface is
+    # implicitly considered spoofed as there is no entry in the
+    # "allowed" map
+fi
+
+if [[ "$command" = "online" ]]; then
+    ip link set dev "${vif}" group 2 up
+fi
+
+if [ "${ip}" ]; then
+    # If we've been given a list of IP addresses, then add routes from dom0 to
+    # the guest using those addresses.
+    for addr in ${ip};
+    do
+        if [[ "$addr" = *:* ]] && [[ "$ipv6_disabled" != '0' ]]; then
+            log error "Cannot set IPv6 route to ${addr}, IPv6 disabled in the kernel"
+            continue
+        fi
+        if [ "$ipcmd" = "add" ] || [ -e /sys/class/net/"$vif" ]; then
+            ${cmdprefix} ip route "${ipcmd}" "${addr}" dev "${vif}" metric "$metric"
+        fi
+
+        network_hooks "${command}" "${vif}" "${addr}"
+    done
+    if [ "$ipcmd" = "add" ] || [ -e /sys/class/net/"$vif" ]; then
+        ${cmdprefix} ip addr "${ipcmd}" "${back_ip}/32" dev "${vif}"
+    fi
+    if [[ -n "${back_ip6}" ]] && [[ "${back_ip6}" != "fe80:"* ]] && [[ "$ipv6_disabled" = '0' ]]; then
+        if [ "$ipcmd" = "add" ] || [ -e /sys/class/net/"$vif" ]; then
+            ${cmdprefix} ip addr "${ipcmd}" "${back_ip6}/128" dev "${vif}"
+            echo 1 >"/proc/sys/net/ipv6/conf/${vif}/proxy_ndp"
+        fi
+    fi
+else
+    network_hooks "${command}" "${vif}"
+fi
+
+log debug "Successful vif-route-qubes $command for $vif."
+if [[ "$command" = "online" ]]; then
+  success
+fi
+@@FILE /usr/lib/qubes/init/network-proxy-setup.sh
+#!/usr/bin/sh
+
+# Source Qubes library.
+# shellcheck source=init/functions
+. /usr/lib/qubes/init/functions
+
+# Setup gateway for all the VMs this NetVM is servicing...
+network=$(qubesdb-read /qubes-netvm-network 2>/dev/null)
+if [ -n "${network}" ]; then
+
+    if [ -e /proc/sys/kernel ] && ! [ -e /proc/sys/kernel/modules_disabled ]; then
+        readonly modprobe_fail_cmd='true'
+    else
+        readonly modprobe_fail_cmd='false'
+    fi
+
+    modprobe netbk 2> /dev/null || modprobe xen-netback || "${modprobe_fail_cmd}"
+    /usr/lib/qubes/qubes-setup-dnat-to-ns
+    echo "1" > /proc/sys/net/ipv4/ip_forward
+    # enable also IPv6 forwarding, if IPv6 is enabled
+    gateway6=$(qubesdb-read /qubes-netvm-gateway6 ||:)
+    if [ -n "$gateway6" ]; then
+        echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+    fi
+fi
+@@FILE /usr/lib/qubes/init/network-uplink-wait.sh
+#!/usr/bin/sh
+
+# Source Qubes library.
+# shellcheck source=init/functions
+. /usr/lib/qubes/init/functions
+
+# Setup IP address at specific time of system boot, instead of asynchronously
+# by udev
+QUBES_MANAGED_IFACE="$(get_qubes_managed_iface)"
+if [ -n "$QUBES_MANAGED_IFACE" ]; then
+    # systemd does not support conditional After= dependencies, nor a tool to
+    # just wait for the unit to be activated
+    # if the network interface is expected, use `systemctl start` to wait for
+    # it to be started - it would be started by udev (SYSTEMD_WANTS) anyway
+    systemctl start "qubes-network-uplink@$QUBES_MANAGED_IFACE.service"
+fi
+@@FILE /usr/lib/qubes/init/qubes-iptables
+#!/usr/bin/bash
+#
+# qubes-iptables	Start Qubes base iptables firewall
+#
+# chkconfig: 2345 08 92
+# description:	Loads iptables firewall
+#
+# config: /etc/qubes/iptables.rules
+# config: /etc/qubes/ip6tables.rules
+#
+### BEGIN INIT INFO
+# Provides: iptables
+# Required-Start:
+# Required-Stop:
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+# Short-Description: Loads Qubes base iptables firewall
+# Description: Loads Qubes base iptables firewall
+### END INIT INFO
+
+IPTABLES=nft
+IPTABLES_DATA_DIR=/etc/qubes
+
+if [ ! -x "/sbin/$IPTABLES" ]; then
+    echo $"${IPTABLES}: /sbin/$IPTABLES does not exist."
+    exit 5
+fi
+
+start () {
+    ipt=$1
+    IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}.nft
+    ipv6_enabled=
+    if qubesdb-read /qubes-ip6 >/dev/null 2>&1 || \
+        qubesdb-read /qubes-netvm-gateway6 >/dev/null 2>&1; then
+        ipv6_enabled=true
+    fi
+    # if IPv6 is disabled, load alternative rules file
+    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
+        IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
+    fi
+    # Do not start if there is no config file.
+    [ ! -f "$IPTABLES_DATA" ] && return 6
+
+    echo -n "nft: Applying firewall rules: "
+
+    nft -f "$IPTABLES_DATA"
+    ret="$?"
+    if [ "$ret" -eq 0 ]; then
+        echo OK
+    else
+        echo FAIL; return 1
+    fi
+
+    return $ret
+}
+
+case "$1" in
+    start)
+	start ipv4 && start ipv6
+	RETVAL=$?
+	;;
+    *)
+	echo $"Usage: iptables start"
+	RETVAL=2
+	;;
+esac
+
+exit $RETVAL
+@@FILE /usr/lib/qubes/qubes-setup-dnat-to-ns
+#!/usr/bin/python3
+#
+# The Qubes OS Project, http://www.qubes-os.org
+#
+# Copyright (C) 2022  Marek Marczykowski-Górecki
+#                               <marmarek@invisiblethingslab.com>
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+
+from __future__ import annotations
+
+from itertools import cycle
+import subprocess
+import sys
+
+import dbus
+import qubesdb
+from ipaddress import IPv4Address
+import os
+
+def get_dns_resolv_conf():
+    nameservers = []
+    try:
+        resolv = open("/etc/resolv.conf", "r", encoding="UTF-8")
+    except IOError:
+        return nameservers
+    with resolv:
+        for line in resolv:
+            tokens = line.split(None, 2)
+            if len(tokens) < 2 or tokens[0] != "nameserver":
+                continue
+            try:
+                nameservers.append(IPv4Address(tokens[1]))
+            except ValueError:
+                pass
+    return nameservers
+
+def get_dns_resolved():
+    try:
+        bus = dbus.SystemBus()
+    except dbus.exceptions.DBusException as s:
+        if s.get_dbus_name() == 'org.freedesktop.DBus.Error.NoReply':
+            return get_dns_resolv_conf()
+        raise
+    try:
+        resolve1 = bus.get_object('org.freedesktop.resolve1',
+                                  '/org/freedesktop/resolve1')
+        dns = resolve1.Get('org.freedesktop.resolve1.Manager',
+                           'DNS',
+                           dbus_interface='org.freedesktop.DBus.Properties')
+        if dns is None:
+            return get_dns_resolv_conf()
+
+    except dbus.exceptions.DBusException as s:
+        error = s.get_dbus_name()
+        if error in (
+            'org.freedesktop.DBus.Error.ServiceUnknown',
+            'org.freedesktop.DBus.Error.NameHasNoOwner',
+            'org.freedesktop.DBus.Error.NoSuchUnit',
+        ) or error.startswith('org.freedesktop.systemd1.'):
+            return get_dns_resolv_conf()
+        raise
+    # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+    # addresses.
+    dns = [entry for entry in dns if entry[1] == 2]
+    # Use global entries only if they exist. Otherwise fall back to
+    # interface-specific DNS entries.
+    if any(ifindex == 0 for ifindex, family, addr in dns):
+        dns = [entry for entry in dns if entry[0] == 0]
+    return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns]
+
+def install_firewall_rules(dns):
+    qdb = qubesdb.QubesDB()
+    qubesdb_dns = []
+    for i in ('/qubes-netvm-primary-dns', '/qubes-netvm-secondary-dns'):
+        ns_maybe = qdb.read(i)
+        if ns_maybe is None:
+            continue
+        try:
+            qubesdb_dns.append(IPv4Address(ns_maybe.decode("ascii", "strict")))
+        except (UnicodeDecodeError, ValueError):
+            pass
+    preamble = [
+        'add table ip qubes',
+        # Add the chain so that the subsequent delete will work. If the chain already
+        # exists this is a harmless no-op.
+        'add chain ip qubes dnat-dns',
+        # Delete the chain so that if the chain already exists, it will be removed.
+        # The removal of the old chain and addition of the new one happen as a single
+        # atomic operation, so there is no period where neither chain is present or
+        # where both are present.
+        'delete chain ip qubes dnat-dns',
+    ]
+    rules = [
+        'table ip qubes {',
+        'chain dnat-dns {',
+        'type nat hook prerouting priority dstnat; policy accept;',
+    ]
+    dns_resolved = get_dns_resolved()
+    if not dns_resolved:
+        # User has no IPv4 DNS set in sys-net. Maybe IPv6 only environment.
+        # Or maybe user wants to enforce DNS-Over-HTTPS.
+        # Drop IPv4 DNS requests to qubesdb_dns addresses.
+        for vm_nameserver in qubesdb_dns:
+            vm_ns_ = str(vm_nameserver)
+            rules += [
+                f"ip daddr {vm_ns_} udp dport 53 drop",
+                f"ip daddr {vm_ns_} tcp dport 53 drop",
+            ]
+    else:
+        for vm_nameserver, dest in zip(qubesdb_dns, cycle(dns_resolved)):
+            vm_ns_ = str(vm_nameserver)
+            dns_ = str(dest)
+            rules += [
+                f"ip daddr {vm_ns_} udp dport 53 dnat to {dns_}",
+                f"ip daddr {vm_ns_} tcp dport 53 dnat to {dns_}",
+            ]
+    rules += ["}", "}"]
+
+    # check if new rules are the same as the old ones - if so, don't reload
+    # and return that info via exit code
+    try:
+        old_rules = subprocess.check_output(
+            ["nft", "list", "chain", "ip", "qubes", "dnat-dns"]).decode().splitlines()
+    except subprocess.CalledProcessError:
+        old_rules = []
+    old_rules = [line.strip() for line in old_rules]
+
+    if old_rules == rules:
+        sys.exit(100)
+
+    if os.path.exists('/run/qubes-service/qubes-firewall'):
+        subprocess.call(["systemctl",
+                         "--no-block",
+                         "try-reload-or-restart",
+                         "qubes-firewall.service"
+        ])
+
+    os.execvp("nft", ("nft", "--", "\n".join(preamble + rules)))
+
+if __name__ == '__main__':
+    install_firewall_rules(get_dns_resolved())
+@@FILE /usr/lib/qubes/setup-ip
+#!/usr/bin/bash
+
+# Source Qubes library.
+# shellcheck disable=SC1091
+. /usr/lib/qubes/init/functions
+set -ueo pipefail
+
+add_link_route () {
+    ip -- route replace to unicast "$1" dev "$2" scope link
+}
+
+add_default_route () {
+    ip -- route replace to unicast default via "$1" dev "$2" onlink
+}
+
+readonly netvm_mac=fe:ff:ff:ff:ff:ff
+configure_network () {
+    local MAC="$1"
+    local INTERFACE="$2"
+    local ip="$3"
+    local ip6="$4"
+    local netmask="$5"
+    local netmask6="$6"
+    local gateway="$7"
+    local gateway6="$8"
+    local primary_dns="$9"
+    local secondary_dns="${10}"
+    local custom="${11}"
+
+    ip -- address replace "$ip/$netmask" dev "$INTERFACE"
+    if [[ "$custom" = false ]]; then
+        ip -- neighbour replace to "$gateway" dev "$INTERFACE" \
+            lladdr "$netvm_mac" nud permanent
+    fi
+    if [ -n "$ip6" ]; then
+        ip -- address replace "$ip6/$netmask6" dev "$INTERFACE"
+        if [ -n "$gateway6" ] && [[ "$custom" = false ]]; then
+            ip -- neighbour replace to "$gateway6" dev "$INTERFACE" \
+                lladdr "$netvm_mac" nud permanent
+        fi
+    fi
+    ip link set dev "$INTERFACE" group 1 up
+
+    if [ -n "$gateway" ]; then
+        add_link_route "$gateway" "$INTERFACE"
+        if [ -n "$gateway6" ] && ! echo "$gateway6" | grep -q "^fe80:"; then
+            add_link_route "$gateway6/$netmask6" "$INTERFACE"
+        fi
+        if ! qsvc disable-default-route ; then
+            add_default_route "$gateway" "$INTERFACE"
+            if [ -n "$gateway6" ]; then
+                add_default_route "$gateway6" "$INTERFACE"
+            fi
+        fi
+    fi
+
+    if [ -z "$primary_dns" ] && [ -n "$gateway" ]; then
+        primary_dns="$gateway"
+    fi
+
+    if ! is_protected_file /etc/resolv.conf ; then
+        # workaround systemd-resolved stupidity
+        # https://github.com/systemd/systemd/pull/21317
+        if [ -h /etc/resolv.conf ]; then
+            rm -f /etc/resolv.conf
+        fi
+        echo > /etc/resolv.conf
+        if ! qsvc disable-dns-server ; then
+            echo "nameserver $primary_dns" > /etc/resolv.conf
+            echo "nameserver $secondary_dns" >> /etc/resolv.conf
+        fi
+    fi
+    if [ -x /usr/bin/resolvectl ] && \
+            systemctl is-enabled -q systemd-resolved.service && \
+            ! qsvc disable-dns-server ; then
+        resolvectl dns "$INTERFACE" "$primary_dns" "$secondary_dns"
+    fi
+}
+
+configure_network_nm () {
+    local MAC="$1"
+    local INTERFACE="$2"
+    local ip="$3"
+    local ip6="$4"
+    local netmask="$5"
+    local netmask6="$6"
+    local gateway="$7"
+    local gateway6="$8"
+    local primary_dns="$9"
+    local secondary_dns="${10}"
+    local custom="${11}"
+
+    local prefix
+    local prefix6
+    local nm_config
+    local ip4_nm_config
+    local ip6_nm_config
+    local uuid
+    ip link set dev "$INTERFACE" group 1
+
+    prefix="$(get_prefix_from_subnet "$netmask")"
+    prefix6="$netmask6"
+    uuid="de85f79b-8c3d-405f-a652-${MAC//:/}"
+    nm_config="/etc/NetworkManager/system-connections/qubes-uplink-$INTERFACE"
+    cat > "$nm_config" <<__EOF__
+[802-3-ethernet]
+duplex=full
+
+[ethernet]
+mac-address=$MAC
+
+[connection]
+id=VM uplink $INTERFACE
+uuid=$uuid
+type=802-3-ethernet
+__EOF__
+    ip4_nm_config=""
+    ip6_nm_config=""
+    if ! qsvc disable-dns-server ; then
+        ip4_nm_config="${ip4_nm_config}
+dns=${primary_dns};${secondary_dns}"
+    fi
+    if ! qsvc disable-default-route ; then
+        ip4_nm_config="${ip4_nm_config}
+addresses1=$ip;$prefix;$gateway"
+        if [ -n "$ip6" ]; then
+            ip6_nm_config="${ip6_nm_config}
+addresses1=$ip6;$prefix6;$gateway6"
+        fi
+    else
+        ip4_nm_config="${ip4_nm_config}
+addresses1=$ip;$prefix"
+        if [ -n "$ip6" ]; then
+            ip6_nm_config="${ip6_nm_config}
+addresses1=$ip6;$prefix6"
+        fi
+    fi
+    if [ -n "$ip4_nm_config" ]; then
+        cat >> "$nm_config" <<__EOF__
+[ipv4]
+method=manual
+may-fail=false
+$ip4_nm_config
+__EOF__
+    else
+        cat >> "$nm_config" <<__EOF__
+[ipv4]
+method=ignore
+__EOF__
+    fi
+
+    if [ -n "$ip6_nm_config" ]; then
+        cat >> "$nm_config" <<__EOF__
+[ipv6]
+method=manual
+may-fail=false
+$ip6_nm_config
+__EOF__
+    else
+        cat >> "$nm_config" <<__EOF__
+[ipv6]
+method=ignore
+__EOF__
+    fi
+
+    chmod 600 "$nm_config"
+    # reload connection
+    nmcli connection load "$nm_config" || :
+    if [[ "$custom" = false ]]; then
+        ip -- neighbour replace to "$gateway" dev "$INTERFACE" \
+            lladdr "$netvm_mac" nud permanent
+    fi
+    if [ -n "$gateway6" ]; then
+        if [[ "$custom" = false ]]; then
+            ip -- neighbour replace to "$gateway6" dev "$INTERFACE" \
+                lladdr "$netvm_mac" nud permanent
+        fi
+    fi
+}
+
+configure_qubes_ns() {
+    ret=0
+    /usr/lib/qubes/qubes-setup-dnat-to-ns || ret=$?
+    [ "$ret" -eq 0 ] || [ "$ret" -eq 100 ] || exit "$ret"
+}
+
+qubes_ip_change_hook() {
+    if [ -x /rw/config/qubes-ip-change-hook ]; then
+        /rw/config/qubes-ip-change-hook
+    fi
+    # XXX: Backward compatibility
+    if [ -x /rw/config/qubes_ip_change_hook ]; then
+        /rw/config/qubes_ip_change_hook
+    fi
+}
+
+have_qubesdb || exit 0
+
+ACTION="$1"
+INTERFACE="$2"
+
+if [ -z "$INTERFACE" ]; then
+    echo "Missing INTERFACE argument" >&2
+    exit 1
+fi
+
+if [ "$ACTION" == "add" ]; then
+    MAC="$(get_mac_from_iface "$INTERFACE")"
+    prefix="/net-config/$MAC/"
+    if [[ -n "$MAC" ]]; then
+        # prefix begins with / so -- is not needed
+        if /usr/bin/qubesdb-read "${prefix}custom" >/dev/null 2>&1; then
+            custom=true
+        elif [[ "$?" = '2' ]]; then
+            custom=false
+        else
+            echo "Could not check if ${prefix}custom exists!" >&2
+            exit 1
+        fi
+        if ip4=$(exec /usr/bin/qubesdb-read "${prefix}ip" 2>/dev/null); then
+            :
+        elif [[ "$?" = '2' ]]; then
+            prefix=/qubes-
+            ip4=$(exec /usr/bin/qubesdb-read "${prefix}ip")
+        else
+            echo "Could not check if /net-config/$MAC/ip exists!" >&2
+            exit 1
+        fi
+        netmask=$(exec /usr/bin/qubesdb-read --default=255.255.255.255 "${prefix}netmask")
+        gateway=$(exec /usr/bin/qubesdb-read "${prefix}gateway")
+        if ip6=$(exec /usr/bin/qubesdb-read "${prefix}ip6" 2>/dev/null); then
+            netmask6=$(exec /usr/bin/qubesdb-read --default=128 "${prefix}netmask6")
+            gateway6=$(exec /usr/bin/qubesdb-read --default="" "${prefix}gateway6")
+        elif [[ "$?" != '2' ]]; then
+            echo 'Could not check if IPv6 is enabled' >&2
+            exit 1
+        else
+            ip6='' netmask6=128 gateway6=''
+        fi
+
+        primary_dns=$(/usr/bin/qubesdb-read /qubes-primary-dns 2>/dev/null) || primary_dns=
+        secondary_dns=$(/usr/bin/qubesdb-read /qubes-secondary-dns 2>/dev/null) || secondary_dns=
+        /lib/systemd/systemd-sysctl \
+            "--prefix=/net/ipv4/conf/all" \
+            "--prefix=/net/ipv4/neigh/all" \
+            "--prefix=/net/ipv6/conf/all" \
+            "--prefix=/net/ipv6/neigh/all" \
+            "--prefix=/net/ipv4/conf/$INTERFACE" \
+            "--prefix=/net/ipv4/neigh/$INTERFACE" \
+            "--prefix=/net/ipv6/conf/$INTERFACE" \
+            "--prefix=/net/ipv6/neigh/$INTERFACE"
+
+        if [ -n "$ip4" ]; then
+            # If NetworkManager is enabled, let it configure the network
+            if qsvc network-manager && [ -e /usr/bin/nmcli ]; then
+                configure_network_nm "$MAC" "$INTERFACE" "$ip4" "$ip6" "$netmask" "$netmask6" "$gateway" "$gateway6" "$primary_dns" "$secondary_dns" "$custom"
+            else
+                configure_network "$MAC" "$INTERFACE" "$ip4" "$ip6" "$netmask" "$netmask6" "$gateway" "$gateway6" "$primary_dns" "$secondary_dns" "$custom"
+            fi
+
+            network=$(qubesdb-read /qubes-netvm-network 2>/dev/null) || network=
+            if [ -n "$network" ]; then
+                if ! qsvc disable-dns-server; then
+                    configure_qubes_ns
+                fi
+                qubes_ip_change_hook
+            fi
+        fi
+    fi
+elif [ "$ACTION" == "remove" ]; then
+    # make sure network is disabled, especially on shutdown, to prevent
+    # leaks when firewall will get stopped too
+    ip link set "$INTERFACE" down 2>/dev/null || :
+
+    # If exists, we delete NetworkManager configuration file to prevent duplicate entries
+    nm_config="/etc/NetworkManager/system-connections/qubes-uplink-$INTERFACE"
+    rm -rf "$nm_config"
+else
+    echo "Invalid action '$ACTION'" >&2
+    exit 1
+fi
+@@FILE /usr/lib/systemd/system/qubes-firewall.service
+[Unit]
+Description=Qubes firewall updater
+ConditionPathExists=/var/run/qubes-service/qubes-firewall
+After=qubes-iptables.service
+Before=qubes-network.service
+
+[Service]
+Type=notify-reload
+ExecStart=/usr/bin/qubes-firewall
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+@@FILE /usr/lib/systemd/system/qubes-iptables.service
+[Unit]
+Description=Qubes base firewall settings
+Requires=qubes-antispoof.service
+After=qubes-antispoof.service
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/qubes/init/qubes-iptables start
+
+[Install]
+RequiredBy=network-pre.target
+@@FILE /usr/lib/systemd/system/qubes-network-uplink.service
+[Unit]
+Description=Qubes network uplink wait
+Before=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/qubes/init/network-uplink-wait.sh
+
+[Install]
+WantedBy=multi-user.target
+@@FILE /usr/lib/systemd/system/qubes-network-uplink@.service
+[Unit]
+Description=Qubes network uplink (%i) setup
+After=network-pre.target
+Requires=network-pre.target
+Before=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/qubes/setup-ip add "%i"
+ExecStop=/usr/lib/qubes/setup-ip remove "%i"
+@@FILE /usr/lib/systemd/system/qubes-network.service
+[Unit]
+Description=Qubes network forwarding setup
+ConditionPathExists=/var/run/qubes-service/qubes-network
+Before=network.target
+After=network-pre.target qubes-iptables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/qubes/init/network-proxy-setup.sh
+ExecStop=/usr/lib/qubes/init/network-proxy-stop.sh
+
+[Install]
+WantedBy=multi-user.target
+@@FILE /etc/qubes-rpc/qubes.SuspendPostAll
+#!/usr/bin/sh
+#
+# The Qubes OS Project, http://www.qubes-os.org
+#
+# Copyright (C) 2016  Marek Marczykowski-Górecki
+#                                     <marmarek@invisiblethingslab.com>
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+#
+#
+
+for script in /etc/qubes/suspend-post.d/*.sh; do
+    if [ -x "$script" ]; then
+        "$script"
+    fi
+done
+@@FILE /etc/qubes-rpc/qubes.SuspendPreAll
+#!/usr/bin/sh
+#
+# The Qubes OS Project, http://www.qubes-os.org
+#
+# Copyright (C) 2016  Marek Marczykowski-Górecki
+#                                     <marmarek@invisiblethingslab.com>
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+#
+#
+
+for script in /etc/qubes/suspend-pre.d/*.sh; do
+    if [ -x "$script" ]; then
+        "$script"
+    fi
+done
+@@FILE /etc/qubes/suspend-post.d/qvm-sync-clock.sh
+#!/usr/bin/sh
+
+if [ ! -f /var/run/qubes-service/clocksync ]; then
+    # https://github.com/QubesOS/qubes-issues/issues/7265
+    systemctl --no-pager restart qubes-sync-time.service
+fi
+@@FILE /usr/bin/qvm-sync-clock
+#!/usr/bin/sh
+#
+# The Qubes OS Project, http://www.qubes-os.org
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+#
+#
+
+# shellcheck disable=SC2016
+qrexec-client-vm --filter-escape-chars-stderr '@default' \
+    qubes.GetDate+nanoseconds /usr/lib/qubes/qubes-sync-clock
+@@FILE /usr/lib/python3.14/site-packages/qubesagent/firewall.py
+# vim: fileencoding=utf-8
+
+#
+# The Qubes OS Project, https://www.qubes-os.org/
+#
+# Copyright (C) 2016
+#                   Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+import logging
+import os
+import socket
+import ipaddress
+import subprocess
+import pwd
+import shutil
+import time
+
+import qubesdb
+import sys
+
+import signal
+
+
+class RuleParseError(Exception):
+    pass
+
+
+class RuleApplyError(Exception):
+    pass
+
+
+class FirewallWorker(object):
+    def __init__(self):
+        self.terminate_requested = False
+        self.qdb = qubesdb.QubesDB()
+        self.log = logging.getLogger('qubes.firewall')
+        self.log.addHandler(logging.StreamHandler(sys.stderr))
+
+    def init(self):
+        """Create appropriate chains/tables"""
+        raise NotImplementedError
+
+    def sd_notify(self, state):
+        """Send notification to systemd, if available"""
+        # based on sdnotify python module
+        if 'NOTIFY_SOCKET' not in os.environ:
+            return
+        addr = os.environ['NOTIFY_SOCKET']
+        if addr[0] == '@':
+            addr = '\0' + addr[1:]
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            sock.connect(addr)
+            sock.sendall(state.encode())
+        except:
+            # generally ignore error on systemd notification
+            pass
+
+    def cleanup(self):
+        """Remove tables/chains - reverse work done by init"""
+        raise NotImplementedError
+
+    def apply_rules(self, source_addr, rules):
+        """Apply rules in given source address"""
+        raise NotImplementedError
+
+    def update_connected_ips(self, family):
+        raise NotImplementedError
+
+    def get_connected_ips(self, family):
+        ips = self.qdb.read('/connected-ips6' if family == 6 else '/connected-ips')
+        if ips is None:
+            return []
+        return ips.decode().split()
+
+    def is_custom_persist_enabled(self) -> bool:
+        """Check if the feature custom-persist is enabled on the current VM"""
+        return os.path.isfile('/var/run/qubes-service/custom-persist')
+
+    def run_firewall_dir(self):
+        """Run scripts dir contents, before user script"""
+        script_dir_paths = ['/etc/qubes/qubes-firewall.d']
+        if not self.is_custom_persist_enabled():
+            script_dir_paths.append('/rw/config/qubes-firewall.d')
+        for script_dir_path in script_dir_paths:
+            if not os.path.isdir(script_dir_path):
+                continue
+            for d_script in sorted(os.listdir(script_dir_path)):
+                d_script_path = os.path.join(script_dir_path, d_script)
+                if os.path.isfile(d_script_path) and \
+                        os.access(d_script_path, os.X_OK):
+                    subprocess.call([d_script_path])
+
+    def run_user_script(self):
+        """Run user script in /rw/config"""
+        user_script_path = '/rw/config/qubes-firewall-user-script'
+        if os.path.isfile(user_script_path) and \
+                os.access(user_script_path, os.X_OK):
+            subprocess.call([user_script_path])
+
+    def read_rules(self, target):
+        """Read rules from QubesDB and return them as a list of dicts"""
+        entries = self.qdb.multiread('/qubes-firewall/{}/'.format(target))
+        assert isinstance(entries, dict)
+        # drop full path
+        entries = dict(((k.split('/')[3], v.decode())
+                        for k, v in entries.items()))
+        if 'policy' not in entries:
+            raise RuleParseError('No \'policy\' defined')
+        policy = entries.pop('policy')
+        rules = []
+        for ruleno, rule in sorted(entries.items()):
+            if len(ruleno) != 4 or not ruleno.isdigit():
+                raise RuleParseError(
+                    'Unexpected non-rule found: {}={}'.format(ruleno, rule))
+            rule_dict = dict(elem.split('=') for elem in rule.split(' '))
+            if 'action' not in rule_dict:
+                raise RuleParseError('Rule \'{}\' lack action'.format(rule))
+            rules.append(rule_dict)
+        rules.append({'action': policy})
+        return rules
+
+    def resolve_dns(self, fqdn, family):
+        """
+        Resolve the given FQDN via DNS.
+        :param fqdn: FQDN
+        :param family: 4 or 6 for IPv4 or IPv6
+        :return: see socket.getaddrinfo()
+        :raises: RuleParseError
+        """
+        try:
+            addrinfo = socket.getaddrinfo(fqdn, None,
+                (socket.AF_INET6 if family == 6 else socket.AF_INET))
+        except socket.gaierror as e:
+            raise RuleParseError('Failed to resolve {}: {}'.format(
+                fqdn, str(e)))
+        except UnicodeError as e:
+            raise RuleParseError('Invalid destination {}: {}'.format(
+                fqdn, str(e)))
+        return addrinfo
+
+
+    def update_dns_info(self, source, dns):
+        """
+        Write resolved DNS addresses back to QubesDB. This can be useful
+        for the user or DNS applications to pin these DNS addresses to the
+        IPs resolved during firewall setup.
+
+        :param source: VM IP
+        :param dns: dict: hostname -> set of IP addresses
+        :return: None
+        """
+        #clear old info
+        self.qdb.rm('/dns/{}/'.format(source))
+
+        for host, hostaddrs in dns.items():
+            path = '/dns/{}/{}'.format(source, host)
+            try:
+                self.qdb.write(path, str(hostaddrs))
+            except Exception as err:
+                if len(path) > 64 and err.args == (0, 'Error'):
+                    self.log.error(('Unable to add DNS information for {} ({})'
+                        ' due to qubesdb path length limit').format(
+                            host, source))
+                    self.log.error('See https://github.com/QubesOS/'
+                        'qubes-issues/issues/9084')
+                else:
+                    raise
+
+    def update_handled(self, addr):
+        """
+        Update the QubesDB count of how often the given address was handled.
+        User applications may watch these paths for count increases to remain
+        up to date with QubesDB changes.
+        """
+        cnt = self.qdb.read('/qubes-firewall-handled/{}'.format(addr))
+        try:
+            cnt = int(cnt)
+        except (TypeError, ValueError):
+            cnt = 0
+        self.qdb.write('/qubes-firewall-handled/{}'.format(addr), str(cnt+1))
+
+    def list_targets(self):
+        return set(t.split('/')[2] for t in self.qdb.list('/qubes-firewall/'))
+
+    def conntrack_drop(self, src, con):
+        subprocess.run(['conntrack', '-D', '--src', src, '--dst', con[1],
+                        '--proto', con[0], '--dport', con[2]],
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+
+    def conntrack_get_connections(self, family, source):
+        connections = set()
+
+        with subprocess.Popen(['conntrack', '-L',
+                               '--family', f'ipv{family}', '--src', source],
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL) as p:
+            while True:
+                line = p.stdout.readline()
+                if not line:
+                    break
+
+                line_split = line.decode().split(' ')
+
+                proto = line_split[0]
+                dst = None
+                dport = None
+                for i in line_split:
+                    if i.startswith('dst='):
+                        dst = i[len('dst='):]
+                    elif i.startswith('dport='):
+                        dport = i[len('dport='):]
+                        break
+
+                if not dst or not dport:
+                    continue
+
+                connections.add((proto, dst, dport))
+
+        return connections
+
+    def is_blocked(self, rules, con, dns):
+        con_proto, con_dst, con_dport = con
+
+        family = 6 if self.is_ip6(con_dst) else 4
+        dns_servers = list(self.dns_addresses(family))
+        fullmask = '/128' if family == 6 else '/32'
+
+        for rule in rules:
+            if rule.get('proto') and rule['proto'] != con_proto:
+                continue
+
+            if rule.get('dstports'):
+                if '-' in rule['dstports']:
+                    rule_port_range = rule['dstports'].split('-')
+                    if not (rule_port_range[0] <= con_dport and \
+                            con_dport <= rule_port_range[1]):
+                        continue
+                else:
+                    if con_dport != rule['dstports']:
+                        continue
+
+            if family == 4 and rule.get('dst6') or \
+               family == 6 and rule.get('dst4'):
+                continue
+
+            if rule.get(f'dst{family}'):
+                if not ipaddress.ip_address(con_dst) in \
+                   ipaddress.ip_network(rule[f'dst{family}'], False):
+                    continue
+            elif rule.get('dsthost'):
+                if not f'{con_dst}{fullmask}' in dns[rule['dsthost']]:
+                    continue
+
+            if rule.get('specialtarget') == 'dns':
+                if int(con_dport) != 53 or not con_dst in dns_servers:
+                    continue
+
+            return rule['action'] == 'drop'
+
+        # Blocked by default
+        return True
+
+    @staticmethod
+    def is_ip6(addr):
+        return addr.count(':') > 0
+
+    def log_error(self, msg):
+        self.log.error(msg)
+
+        user = (self.qdb.read('/default-user') or b'user').decode()
+        try:
+            uid = pwd.getpwnam(user).pw_uid
+        except KeyError:
+            uid = 1000
+
+        try:
+            subprocess.check_output(
+                ['runuser', '-u', user, '--', 'notify-send', '-t', '8000',
+                    '--icon=network-error', msg],
+                env={'DISPLAY': ':0',
+                    'PATH': '/usr/sbin:/usr/bin:/sbin:/bin',
+                    #dbus address is needed on fedora, but optional on debian
+                    'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/user/{}/bus'.format(
+                        uid)},
+                stderr=subprocess.STDOUT,
+            )
+        except Exception as e:
+            self.log.error(
+                'Failed to notify the user about: {} ({})'.format(
+                    msg, str(e)
+                ))
+
+    def handle_addr(self, addr):
+        try:
+            rules = self.read_rules(addr)
+            self.apply_rules(addr, rules)
+        except RuleParseError as e:
+            self.log_error(
+                'Failed to parse rules for {} ({}), blocking traffic'.format(
+                    addr, str(e)
+                ))
+            self.apply_rules(addr, [{'action': 'drop'}])
+        except RuleApplyError as e:
+            self.log_error(
+                'Failed to apply rules for {} ({}), blocking traffic'.format(
+                    addr, str(e))
+            )
+            # retry with fallback rules
+            try:
+                self.apply_rules(addr, [{'action': 'drop'}])
+            except RuleApplyError:
+                self.log_error(
+                    'Failed to block traffic for {}'.format(addr))
+
+        self.update_handled(addr)
+
+    @staticmethod
+    def dns_addresses(family=None):
+        with open('/etc/resolv.conf') as resolv:
+            for line in resolv.readlines():
+                line = line.strip()
+                if line.startswith('nameserver'):
+                    if line.count('.') == 3 and (family or 4) == 4:
+                        yield line.split(' ')[1]
+                    elif line.count(':') and (family or 6) == 6:
+                        yield line.split(' ')[1]
+
+    def main(self):
+        self.terminate_requested = False
+        self.reload_requested = False
+        # Block SIGHUP and SIGTERM during all qdb operations to prevent interrupting request-response pairs which corrupts protocol state.
+        # Signals are only unblocked during read_watch() which is safe to interrupt as it's just waiting, not mid-operation.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM})
+        self.init()
+        self.run_firewall_dir()
+        if not self.is_custom_persist_enabled():
+            self.run_user_script()
+        self.sd_notify('READY=1')
+        self.qdb.watch('/qubes-firewall/')
+        self.qdb.watch('/connected-ips')
+        self.qdb.watch('/connected-ips6')
+        # initial load
+        for source_addr in self.list_targets():
+            self.handle_addr(source_addr)
+        self.update_connected_ips(4)
+        self.update_connected_ips(6)
+        while not self.terminate_requested:
+            if self.reload_requested:
+                clock_monotonic = time.clock_gettime(time.CLOCK_MONOTONIC)
+                clock_monotonic = int(clock_monotonic * 1_000_000)
+                self.sd_notify(f'RELOADING=1\nMONOTONIC_USEC={clock_monotonic}')
+                for source_addr in self.list_targets():
+                    self.handle_addr(source_addr)
+                self.reload_requested = False
+                self.sd_notify('READY=1')
+            # Unblock signals only during read_watch()
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGHUP, signal.SIGTERM})
+
+            # Re-check flags after unblocking, in case signal arrived
+            if self.terminate_requested or self.reload_requested:
+                signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM})
+                continue
+            try:
+                watch_path = self.qdb.read_watch()
+            except OSError:  # EINTR
+                # signal received, block signals again and re-check loop condition
+                signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM})
+                continue
+            
+            #Block signals again before doing any qdb work
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM})
+
+            if watch_path is None:
+                break
+
+            if watch_path == '/connected-ips':
+                self.update_connected_ips(4)
+
+            if watch_path == '/connected-ips6':
+                self.update_connected_ips(6)
+
+            # ignore writing rules itself - wait for final write at
+            # source_addr level empty write (/qubes-firewall/SOURCE_ADDR)
+            if watch_path.startswith('/qubes-firewall/') and watch_path.count('/') == 2:
+                source_addr = watch_path.split('/')[2]
+                self.handle_addr(source_addr)
+
+
+        self.cleanup()
+
+    def terminate(self):
+        self.terminate_requested = True
+
+    def reload(self):
+        self.reload_requested = True
+
+class NftablesWorker(FirewallWorker):
+    supported_rule_opts = ['action', 'proto', 'dst4', 'dst6', 'dsthost',
+                           'dstports', 'specialtarget', 'icmptype']
+
+    def __init__(self):
+        super(NftablesWorker, self).__init__()
+        self.chains = {
+            4: set(),
+            6: set(),
+        }
+
+    @staticmethod
+    def chain_for_addr(addr):
+        """Generate iptables chain name for given source address address"""
+        return 'qbs-' + addr.replace('.', '-').replace(':', '-')
+
+    def run_nft(self, nft_input):
+        # pylint: disable=no-self-use
+        p = subprocess.Popen(['nft', '-f', '/dev/stdin'],
+                             stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT)
+        stdout, _ = p.communicate(nft_input.encode())
+        if p.returncode != 0:
+            raise RuleApplyError('nft failed: {}'.format(stdout))
+
+    def create_chain(self, addr, chain, family):
+        """
+        Create iptables chain and hook traffic coming from `addr` to it.
+
+        :param addr: source IP from which traffic should be handled by the
+        chain
+        :param chain: name of the chain to create
+        :param family: address family (4 or 6)
+        :return: None
+        """
+        nft_input = (
+            'table {family} {table} {{\n'
+            '  chain {chain} {{\n'
+            '  }}\n'
+            '  chain qubes-forward {{\n'
+            '    {family} saddr {ip} jump {chain}\n'
+            '  }}\n'
+            '}}\n'.format(
+                family=("ip6" if family == 6 else "ip"),
+                table='qubes-firewall',
+                chain=chain,
+                ip=addr,
+            )
+        )
+        self.run_nft(nft_input)
+        self.chains[family].add(chain)
+
+    def update_connected_ips(self, family):
+        family_name = ('ip6' if family == 6 else 'ip')
+        table = 'qubes-firewall'
+
+        nft_input = (
+            'flush chain {family_name} {table} prerouting\n'
+            'flush chain {family_name} {table} postrouting\n'
+        ).format(family_name=family_name, table=table)
+
+        ips = self.get_connected_ips(family)
+        if ips:
+            addr = '{' + ', '.join(ips) + '}'
+            irule = 'iifname != "vif*" {family_name} saddr {addr} drop\n'.format(
+                family_name=family_name, addr=addr)
+            orule = 'oifname != "vif*" {family_name} daddr {addr} drop\n'.format(
+                family_name=family_name, addr=addr)
+
+            nft_input += (
+                'table {family_name} {table} {{\n'
+                '  chain prerouting {{\n'
+                '    {irule}'
+                '  }}\n'
+                '  chain postrouting {{\n'
+                '    {orule}'
+                '  }}\n'
+                '}}\n'
+            ).format(
+                family_name=family_name,
+                table=table,
+                irule=irule,
+                orule=orule,
+            )
+
+        self.run_nft(nft_input)
+
+    def prepare_rules(self, chain, rules, family):
+        """
+        Helper function to translate rules list into input for nft
+
+        :param chain: name of the chain to put rules into
+        :param rules: list of rules
+        :param family: address family (4 or 6)
+        :return: tuple: (input for nft, dict of DNS records resolved
+                        during execution)
+        :rtype: (str, dict)
+        """
+
+        assert family in (4, 6)
+        nft_rules = []
+        ip_match = 'ip6' if family == 6 else 'ip'
+
+        fullmask = '/128' if family == 6 else '/32'
+
+        ret_dns = {}
+
+        for rule in rules:
+            unsupported_opts = set(rule.keys()).difference(
+                set(self.supported_rule_opts))
+            if unsupported_opts:
+                raise RuleParseError(
+                    'Unsupported rule option(s): {!s}'.format(unsupported_opts))
+            if 'dst4' in rule and family == 6:
+                raise RuleParseError('IPv4 rule found for IPv6 address')
+            if 'dst6' in rule and family == 4:
+                raise RuleParseError('dst6 rule found for IPv4 address')
+
+            nft_rule = ""
+
+            if rule['action'] == 'accept':
+                action = 'accept'
+            elif rule['action'] == 'drop':
+                action = 'reject with icmp{} type admin-prohibited'.format(
+                    'v6' if family == 6 else '')
+            else:
+                raise RuleParseError(
+                    'Invalid rule action {}'.format(rule['action']))
+
+            if 'proto' in rule:
+                if family == 4:
+                    nft_rule += ' ip protocol {}'.format(rule['proto'])
+                elif family == 6:
+                    proto = 'icmpv6' if rule['proto'] == 'icmp' \
+                        else rule['proto']
+                    nft_rule += ' ip6 nexthdr {}'.format(proto)
+
+            if 'dst4' in rule:
+                nft_rule += ' ip daddr {}'.format(rule['dst4'])
+            elif 'dst6' in rule:
+                nft_rule += ' ip6 daddr {}'.format(rule['dst6'])
+            elif 'dsthost' in rule:
+                addrinfo = self.resolve_dns(rule['dsthost'], family)
+                dsthosts = set(item[4][0] + fullmask for item in addrinfo)
+                nft_rule += ' {} daddr {{ {} }}'.format(ip_match,
+                    ', '.join(dsthosts))
+                ret_dns[rule['dsthost']] = dsthosts
+
+            if 'dstports' in rule:
+                dstports = rule['dstports']
+                if len(set(dstports.split('-'))) == 1:
+                    dstports = dstports.split('-')[0]
+            else:
+                dstports = None
+
+            if rule.get('specialtarget', None) == 'dns':
+                if dstports not in ('53', None):
+                    continue
+                else:
+                    dstports = '53'
+                nft_rule += ' {} daddr @dns-addr'.format(ip_match)
+
+            if 'icmptype' in rule:
+                if family == 4:
+                    nft_rule += ' icmp type {}'.format(rule['icmptype'])
+                elif family == 6:
+                    nft_rule += ' icmpv6 type {}'.format(rule['icmptype'])
+
+            # now duplicate rules for tcp/udp if needed
+            # it isn't possible to specify "tcp dport xx || udp dport xx" in
+            # one rule
+            if dstports is not None:
+                if 'proto' not in rule:
+                    nft_rules.append(
+                        nft_rule + ' tcp dport {} {}'.format(
+                            dstports, action))
+                    nft_rules.append(
+                        nft_rule + ' udp dport {} {}'.format(
+                            dstports, action))
+                else:
+                    nft_rules.append(
+                        nft_rule + ' {} dport {} {}'.format(
+                            rule['proto'], dstports, action))
+            else:
+                nft_rules.append(nft_rule + ' ' + action)
+
+        dns = list(self.dns_addresses(family))
+
+        return (
+            'flush set {family} {table} dns-addr\n'
+            '{add_dns_c}add element {family} {table} dns-addr {{ {add_dns_addrs} }}\n'
+            'flush chain {family} {table} {chain}\n'
+            'table {family} {table} {{\n'
+            '  chain {chain} {{\n'
+            '   {rules}\n'
+            '  }}\n'
+            '}}\n'.format(
+                family=('ip6' if family == 6 else 'ip'),
+                table='qubes-firewall',
+                chain=chain,
+                rules='\n   '.join(nft_rules),
+                add_dns_c='#' if len(dns) == 0 else '',
+                add_dns_addrs=', '.join(dns)
+            ), ret_dns)
+
+    def apply_rules_family(self, source, rules, family):
+        """
+        Apply rules for given source address.
+        Handle only rules for given address family (IPv4 or IPv6).
+
+        :param source: source address
+        :param rules: rules list
+        :param family: address family, either 4 or 6
+        :return: None
+        """
+
+        chain = self.chain_for_addr(source)
+        if chain not in self.chains[family]:
+            self.create_chain(source, chain, family)
+
+        (nft, dns) = self.prepare_rules(chain, rules, family)
+        self.run_nft(nft)
+        self.update_dns_info(source, dns)
+
+        connections = self.conntrack_get_connections(family, source)
+        for con in connections:
+            is_blocked = self.is_blocked(rules, con, dns)
+            if is_blocked:
+                self.conntrack_drop(source, con)
+
+    def apply_rules(self, source, rules):
+        if self.is_ip6(source):
+            self.apply_rules_family(source, rules, 6)
+        else:
+            self.apply_rules_family(source, rules, 4)
+
+    def init(self):
+        nft_init = (
+            'table {family} qubes-firewall {{\n'
+            '  set dns-addr {{\n'
+            '    type ipv{family_num}_addr\n'
+            '  }}\n'
+            '  chain qubes-forward {{\n'
+            '  }}\n'
+            '  chain forward {{\n'
+            '    type filter hook forward priority 0;\n'
+            '    policy drop;\n'
+            '    ct state established,related accept\n'
+            '    meta iifname != "vif*" accept\n'
+            '    jump qubes-forward\n'
+            '  }}\n'
+            '  chain prerouting {{\n'
+            '    type filter hook prerouting priority -300;\n'
+            '    policy accept;\n'
+            '  }}\n'
+            '  chain postrouting {{\n'
+            '    type filter hook postrouting priority -300;\n'
+            '    policy accept;\n'
+            '  }}\n'
+            '}}\n'
+        )
+        nft_init = ''.join(
+            nft_init.format(
+                family_num=family_num,
+                family='ip6' if family_num == 6 else 'ip')
+            for family_num in (4, 6))
+        self.run_nft(nft_init)
+
+    def cleanup(self):
+        nft_cleanup = (
+            'delete table ip qubes-firewall\n'
+            'delete table ip6 qubes-firewall\n'
+        )
+        self.run_nft(nft_cleanup)
+
+
+def main():
+    if shutil.which('nft'):
+        worker = NftablesWorker()
+    else:
+        print('Sorry, iptables no longer supported', file=sys.stderr)
+        sys.exit(1)
+    signal.signal(signal.SIGTERM, lambda _signal, _stack: worker.terminate())
+    signal.signal(signal.SIGHUP, lambda _signal, _stack: worker.reload())
+    worker.main()
+
+
+if __name__ == '__main__':
+    main()
+@@FILE /usr/lib/qubes/prepare-suspend
+#!/usr/bin/bash
+
+# Source Qubes library.
+# shellcheck source=init/functions
+. /usr/lib/qubes/init/functions
+
+action=$1
+[ -z "$action" ] && action=suspend
+
+s0ix=
+if grep -q qubes_exp_pm_use_suspend=1 /proc/cmdline; then
+    s0ix=true
+fi
+
+MODULES_BLACKLIST=""
+if [ -r /etc/qubes-suspend-module-blacklist ]; then
+    MODULES_BLACKLIST="$MODULES_BLACKLIST $(grep -v '^#' /etc/qubes-suspend-module-blacklist)"
+fi
+if [ -r /rw/config/suspend-module-blacklist ] && ! is_custom_persist_enabled; then
+    MODULES_BLACKLIST="$MODULES_BLACKLIST $(grep -v '^#' /rw/config/suspend-module-blacklist)"
+fi
+
+if [ "$action" = "suspend" ]; then
+    if qsvc network-manager ; then
+        dbus-send --system --print-reply          \
+            --dest=org.freedesktop.NetworkManager \
+            /org/freedesktop/NetworkManager       \
+            org.freedesktop.NetworkManager.Sleep boolean:true ||  \
+            service NetworkManager stop
+    fi
+    echo -n > /var/run/qubes-suspend-pci-devs-detached
+    echo -n > /var/run/qubes-suspend-modules-loaded
+    if [ -n "$s0ix" ]; then
+        # skip remaining workarounds, not needed with S0ix
+        exit
+    fi
+
+    # Force interfaces down, just in case when NM didn't done it
+    for intf in /sys/class/net/*; do
+        intf=$(basename "$intf")
+        if [ "$intf" = "lo" ] || [[ "$intf" = "vif"* ]]; then
+            continue
+        fi
+        if ! [ -e "/sys/class/net/$intf/device" ]; then
+            continue
+        fi
+        if [ "$(cat "/sys/class/net/$intf/device/devtype" 2>/dev/null)" = "vif" ]; then
+            continue
+        fi
+        ip link set "$intf" down
+    done
+
+    # detach all drivers from PCI devices (the real ones, not emulated by qemu)
+    for dev_path in /sys/bus/pci/devices/*; do
+        subsystem_vendor=$(cat "$dev_path/subsystem_vendor")
+        vendor=$(cat "$dev_path/vendor")
+        class=$(cat "$dev_path/class")
+        # skip qemu emulated devs
+        if [ "$subsystem_vendor" = "0x1af4" ] || [ "$subsystem_vendor" = "0x5853" ]; then
+            continue
+        fi
+        # skip Intel Graphics Device
+        if [ "$vendor" = "0x8086" ] && [ "$class" = "0x030000" ]; then
+            continue
+        fi
+        if ! [ -e "$dev_path/driver" ]; then
+            continue
+        fi
+        bdf=$(basename "$dev_path")
+        driver_path=$(readlink -f "$dev_path/driver")
+        echo "$bdf" > "$driver_path/unbind"
+        echo "$bdf $driver_path" >> /var/run/qubes-suspend-pci-devs-detached
+    done
+
+    LOADED_MODULES=""
+    for mod in $MODULES_BLACKLIST; do
+        if lsmod |grep -q "$mod"; then
+            LOADED_MODULES="$LOADED_MODULES $mod"
+            modprobe -r "$mod"
+        fi
+    done
+    echo "$LOADED_MODULES" > /var/run/qubes-suspend-modules-loaded
+else
+    # Force some apps into swap, to free memory for wifi drivers to be loaded
+    # in a moment. Some of those allocations cannot trigger swappin on their
+    # own. It's ok for this command to use more memory than VM has RAM. But it
+    # cannot exceed swap size.
+    dd if=/dev/zero of=/dev/null bs=512M count=1 status=none
+    echo 1 > /proc/sys/vm/compact_memory
+    # Free some RAM for minimal netvm to prevent memory issues when loading
+    # drivers
+    if [ -f /var/run/qubes-service/minimal-netvm ]; then
+      sync
+      echo 3 > /proc/sys/vm/drop_caches
+    fi
+    # shellcheck disable=SC2013
+    for mod in $(cat /var/run/qubes-suspend-modules-loaded); do
+        modprobe "$mod"
+    done
+    rm -f /var/run/qubes-suspend-modules-loaded
+
+    while read -r dev driver_path; do
+        echo "$dev" > "$driver_path/bind"
+    done < /var/run/qubes-suspend-pci-devs-detached
+    rm -f /var/run/qubes-suspend-pci-devs-detached
+
+    if qsvc network-manager ; then
+        dbus-send --system --print-reply          \
+            --dest=org.freedesktop.NetworkManager \
+            /org/freedesktop/NetworkManager       \
+            org.freedesktop.NetworkManager.Sleep boolean:false ||  \
+            { under_systemd && systemctl start NetworkManager.service; } || service qubes-core-netvm start
+    fi
+fi

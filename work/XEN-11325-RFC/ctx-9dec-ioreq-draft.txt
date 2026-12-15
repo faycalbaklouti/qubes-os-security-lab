@@ -1,0 +1,92 @@
+Source: /srv/qubes-lab/runs/expansion-20261209/xen-upstream-carbon/review.md, section 6.1 (a 9 Dec draft marked "Not Sent").
+It is the likely basis of our 10 Dec 03:21 UTC mail to security@xenproject.org about this bug; the text that was actually sent is only in the Sent folder.
+The tracker advisory says the 10 Dec diff went to security@xenproject.org "with no embargo requested".
+
+## 6. Proposed Plain-English Email Drafts to `security@xenproject.org` (Not Sent)
+
+### 6.1 Email Draft 1 — `x86/hvm/ioreq` Freed Host Page Left Mapped Writable in HVM Guest P2M
+
+```text
+To: security@xenproject.org
+Subject: [PUBLIC] x86/hvm/ioreq: freed host RAM page left mapped writable in HVM P2M on legacy IOREQ GFN teardown
+
+Hello Xen Security Team,
+
+A compromised device-model stubdomain on x86 can make Xen free a host
+RAM page while leaving it mapped writable in its target HVM guest's P2M.
+Once Xen reallocates that physical frame to another domain, the target
+HVM guest retains direct hardware read-write access to the new owner's
+memory.
+
+Public status (no embargo requested):
+This issue was found during an AI-assisted audit of Qubes OS 4.3.2.
+Because third-party AI APIs processed the analysis, confidentiality
+could not be guaranteed, so the advisory, traces, and fix are public at:
+- https://github.com/faycalbaklouti/qubes-os-security-lab
+- https://github.com/QubesOS/qubes-issues/issues/11325
+We are reporting to security@xenproject.org rather than xen-devel per
+the Xen Security Problem Response Process.
+
+Who can trigger it:
+A deprivileged device-model domain (XSM_DM_PRIV, where
+current->domain->target == d) servicing an x86 HVM guest. Only a single
+IOREQ server is required.
+
+Affected code and root cause (at xen.git staging 0bb2cc5cde1d):
+- xen/common/ioreq.c: ioreq_server_get_info() (lines 744-790) and
+  ioreq_server_set_state() (lines 998-1030)
+- xen/arch/x86/hvm/ioreq.c: hvm_map_ioreq_gfn() (lines 138-173),
+  hvm_remove_ioreq_gfn() (lines 175-186), and hvm_add_ioreq_gfn()
+  (lines 188-203)
+
+1. The device model creates an IOREQ server and enables it first via
+   XEN_DMOP_set_ioreq_server_state(enabled=1). Because iorp->gfn is
+   still INVALID_GFN, hvm_remove_ioreq_gfn() does nothing, and
+   s->enabled becomes true.
+2. The device model calls XEN_DMOP_get_ioreq_server_info for a legacy
+   GFN. ioreq_server_get_info() allows mapping on an enabled server,
+   and prepare_ring_for_helper() maps the page (PGC_allocated | 2).
+3. The device model calls XENMEM_decrease_reservation on that GFN
+   (allowed via XSM_TARGET -> XSM_DM_PRIV). guest_remove_page() unmaps
+   the GFN, clears PGC_allocated, and drops count_info to 1.
+4. The device model destroys the IOREQ server. ioreq_server_disable()
+   calls hvm_add_ioreq_gfn(), which re-inserts page_to_mfn(iorp->page)
+   into the target HVM P2M as p2m_ram_rw even though PGC_allocated is 0.
+   Next, destroy_ring_for_helper() drops the final reference (1 -> 0)
+   and frees the frame to Xen's domheap while the writable P2M entry
+   remains active.
+
+A second variant maps the GFN while disabled, decreases reservation to
+clear PGC_allocated, and then enables and destroys the server.
+
+Affected versions:
+- Architecture: x86 only (HVM target domains using legacy IOREQ GFNs).
+- Introduced in commit 85a787c97be0 ("ioreq-server: remove p2m entries
+  when server is enabled", Xen 4.5).
+- Present on staging (0bb2cc5cde1d) and all security-supported branches
+  (stable-4.17 through stable-4.22).
+
+Verification performed:
+- Booted Xen 4.19.6 (CONFIG_DEBUG=n) on Qubes OS 4.3.2: ran the
+  hypercall sequence inside a Linux PV stubdomain and confirmed the
+  freed MFN stayed mapped writable in the paired HVM guest.
+- After Xen reallocated that frame to a second HVM domain, confirmed
+  direct cross-domain HVM memory reads and writes (plus lab-assisted
+  dom0 userspace overwrite when dom0 allocated the freed frame).
+- No unassisted guest-to-stubdomain Stage 1 exploit was demonstrated.
+- Booted Xen 4.19.6 with the patch below: confirmed zero stale P2M
+  mappings across all lifecycle orders while normal HVM guests and
+  stubdomains ran cleanly.
+- Built full xen/xen.gz with -Werror on xen.git staging (0bb2cc5cde1d)
+  and stable-4.19 (1d0012de0d) with CONFIG_DEBUG=n and CONFIG_DEBUG=y
+  (not booted on staging).
+
+Reference fix (unsigned / CC0-1.0):
+Because I report under a GitHub handle (faycalbaklouti) rather than a
+legal name for DCO sign-off, Signed-off-by: is intentionally omitted.
+The diff below (against staging 0bb2cc5cde1d; Fixes: 85a787c97be0) is
+dedicated to the public domain under CC0-1.0 (and GPL-2.0-only
+compatible). Xen maintainers may freely author, adapt, and sign off an
+official fix. Advisory credit as "faycalbaklouti" is welcome if
+appropriate.
+

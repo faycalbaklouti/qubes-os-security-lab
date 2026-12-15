@@ -1,0 +1,98 @@
+From 2fed848c304eafbbac707aa57976efc6eb5e207f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:40:28 +0000
+Subject: [PATCH] udev: fail closed in zvol_is_qubes_volume and add rule to
+ initramfs
+
+11-qubes-ignore-zvol-devices.rules sets QUBES_IS_PART_OF_QVM_POOL=1 before running zvol_is_qubes_volume so that failures default to ignoring the zvol. However, zvol_is_qubes_volume printed 0 and exited 0 when zvol_id failed (for example on open contention), when ZFS tools were absent, or on partitions p1-p9, clearing the ignore flags and letting udev probe and export qube zvols. Conversely, partitions p10+ and dataset names with spaces caused zfs list to fail and wrongly ignored non-Qubes dom0 zvols.
+
+Exit non-zero on any helper error so udev preserves QUBES_IS_PART_OF_QVM_POOL=1, resolve partition nodes (/dev/zdXpN) to their parent zvol, decode '+' back to spaces for valid ZFS dataset names, match ACTION!=remove with UDISKS_IGNORE=1, and install the rule and helper in the 90qubes-udev dracut module.
+---
+ dracut/modules.d/90qubes-udev/module-setup.sh |  2 +
+ .../11-qubes-ignore-zvol-devices.rules        |  6 +--
+ system-config/zvol_is_qubes_volume            | 38 ++++++++++---------
+ 3 files changed, 26 insertions(+), 20 deletions(-)
+
+diff --git a/dracut/modules.d/90qubes-udev/module-setup.sh b/dracut/modules.d/90qubes-udev/module-setup.sh
+index c355995..19223d6 100644
+--- a/dracut/modules.d/90qubes-udev/module-setup.sh
++++ b/dracut/modules.d/90qubes-udev/module-setup.sh
+@@ -2,6 +2,8 @@
+ check () { :; }
+ install () {
+     inst /usr/lib/udev/rules.d/00-qubes-ignore-devices.rules
++    inst /usr/lib/udev/rules.d/11-qubes-ignore-zvol-devices.rules
+     inst /usr/lib/udev/rules.d/12-qubes-ignore-lvm-devices.rules
+     inst /usr/lib/udev/rules.d/99z-qubes-mark-ready.rules
++    inst /usr/lib/udev/zvol_is_qubes_volume
+ }
+diff --git a/system-config/11-qubes-ignore-zvol-devices.rules b/system-config/11-qubes-ignore-zvol-devices.rules
+index c5f6946..8669d28 100644
+--- a/system-config/11-qubes-ignore-zvol-devices.rules
++++ b/system-config/11-qubes-ignore-zvol-devices.rules
+@@ -1,5 +1,5 @@
+ # Determine if a zvol is a Qubes volume, then ignore it.
+ # If we cannot determine if a zvol is a Qubes volume, assume it is a Qubes volume.
+-KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION=="add|change", ENV{QUBES_IS_PART_OF_QVM_POOL}="1"
+-KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION=="add|change", PROGRAM=="/usr/lib/udev/zvol_is_qubes_volume $devnode", ENV{QUBES_IS_PART_OF_QVM_POOL}="%c"
+-SUBSYSTEM=="block", ACTION=="add|change", ENV{QUBES_IS_PART_OF_QVM_POOL}=="1", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1"
++KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION!="remove", ENV{QUBES_IS_PART_OF_QVM_POOL}="1"
++KERNEL=="zd[0-9]*", SUBSYSTEM=="block", ACTION!="remove", PROGRAM=="/usr/lib/udev/zvol_is_qubes_volume $devnode", ENV{QUBES_IS_PART_OF_QVM_POOL}="%c"
++SUBSYSTEM=="block", ACTION!="remove", ENV{QUBES_IS_PART_OF_QVM_POOL}=="1", ENV{DM_UDEV_DISABLE_DISK_RULES_FLAG}="1", ENV{UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG}="1", ENV{UDISKS_IGNORE}="1"
+diff --git a/system-config/zvol_is_qubes_volume b/system-config/zvol_is_qubes_volume
+index 9638737..81dda0e 100644
+--- a/system-config/zvol_is_qubes_volume
++++ b/system-config/zvol_is_qubes_volume
+@@ -1,28 +1,32 @@
+ #!/usr/bin/bash
+ 
+-# In case there is an error here.
+-set -e
++# Fail closed: exit non-zero on any error so udev keeps the default
++# QUBES_IS_PART_OF_QVM_POOL=1 set in 11-qubes-ignore-zvol-devices.rules.
++set -euo pipefail
++
++dev="${1:-}"
++if [ -z "$dev" ] ; then exit 1 ; fi
++
++if [[ "$dev" =~ ^(/dev/zd[0-9]+)p[0-9]+$ ]] ; then
++    dev="${BASH_REMATCH[1]}"
++fi
+ 
+-# Check for ZFS.
+ zvol_id=/usr/lib/udev/zvol_id
+ if ! test -x "$zvol_id" ; then zvol_id=/usr/local/lib/udev/zvol_id ; fi
+-if ! test -x "$zvol_id" ; then echo 0 ; exit ; fi  # No ZFS.
++if ! test -x "$zvol_id" ; then exit 1 ; fi
++
+ zfs=/usr/sbin/zfs
+ if ! test -x "$zfs" ; then zfs=/usr/local/sbin/zfs ; fi
+-if ! test -x "$zfs" ; then echo 0 ; exit ; fi  # No ZFS.
+-
+-# Do not deal with partitions.  volmode=dev ensures we don't get here.
+-if [[ "$1" =~ p[0-9]$ ]] ; then echo 0 ; exit ; fi
++if ! test -x "$zfs" ; then exit 1 ; fi
+ 
+-ret=0
+-dataset=$("$zvol_id" "$1") || ret=$?
+-# Unclean exit from zvol_id.  Not a zvol.
+-if [ "$ret" != "0" ] ; then echo 0 ; exit ; fi
++dataset=$("$zvol_id" "$dev")
++if [ -z "$dataset" ] ; then exit 1 ; fi
+ 
+-# No dataset corresponding to alleged volume device node.
+-if [ -z "$dataset" ] ; then echo 0 ; exit ; fi
++if [[ "$dataset" == *"+"* ]] ; then
++    dataset="${dataset//+/ }"
++fi
+ 
+-# Get the property that qvm-pool sets when creating root pool dataset.
+ propval=$("$zfs" list -o org.qubes-os:part-of-qvm-pool -Hp "$dataset")
+-if [ "$propval" == "true" ] ; then echo 1 ; exit ; fi
+-echo 0
++if [ "$propval" == "true" ] ; then echo 1 ; exit 0 ; fi
++if [ "$propval" == "-" ] || [ "$propval" == "false" ] ; then echo 0 ; exit 0 ; fi
++exit 1
+-- 
+2.43.0
+

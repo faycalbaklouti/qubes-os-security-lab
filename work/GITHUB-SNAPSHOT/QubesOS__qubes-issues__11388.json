@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11388,
+ "title": "qubes-gui-agent-wayland: wl_array_add before non-blocking read leaks uninitialized heap bytes on EAGAIN [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-gui-agent-wayland` `for-review` `f1d8c106`)\n\n### Brief summary\n\nIn `cbits/qubes_clipboard.c`, `qubes_on_clipboard_data()` calls `wl_array_add()` (advancing `clipboard_data->size`) before non-blocking `read()`. If `read()` returns `EAGAIN`, `size` is not rolled back, sending uninitialized compositor heap bytes in `MSG_CLIPBOARD_DATA` on EOF (and aborting at 32,756 bytes). Also fixes 0-byte `memcpy` UB in `qubes_data_source.c` and a NULL `parent` dereference in `qubes_xwayland.c`.\n\n### Steps to reproduce\n\n1. Trigger a clipboard copy where the source FD returns `EAGAIN` before `EOF`.\n2. Inspect `clipboard_data->size` and the bytes sent in `MSG_CLIPBOARD_DATA`.\n\n### Expected behavior\n\n`clipboard_data->size` advances only by the bytes actually returned by `read()`.\n\n### Actual behavior\n\nUninitialized heap bytes remain inside `clipboard_data->size` and are transmitted on paste. Note: package is unshipped/experimental.\n\n### Additional information\n\nVerified with an ASan/UBSan (`-Wall -Wextra -Werror`) harness around the real `qubes_clipboard.c` in a container; not a Qubes OS run. Output (build path shortened; [full log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11386-11388/a2-rerun.log)):\n\n```text\n=== [1/4] qubes-gui-agent-wayland (clipboard heap leak & SIGABRT) ===\nFAIL [HEAP LEAK]: copied 4 bytes (\"test\") but MSG_CLIPBOARD_DATA sent untrusted_len=275 (leaked 271 uninitialized heap bytes, including 271 0xA5 secret canary bytes)!\ntest_prefix: cbits/qubes_clipboard.c:65: qubes_on_clipboard_data: Assertion `clipboard_data->size <= (size_t)MAX_CLIPBOARD_MESSAGE_SIZE && \"already made array too large?\"' failed.\nFAIL [CRASH]: 32756-byte async clipboard copy killed compositor with signal 6 (Aborted)!\nPre-fix exit: 1\nPASS [case 1]: 4-byte async clipboard copy sent exact 4 bytes with 0 leaked heap bytes.\nPASS [case 2]: 32756-byte async clipboard copy completed cleanly without SIGABRT.\nPost-fix exit: 0\n```\n\nPR: https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:31:45Z",
+ "updatedAt": "2026-12-13T00:19:25Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11388",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   },
+   {
+    "name": "C: Wayland"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-gui-agent-wayland/pull/1",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

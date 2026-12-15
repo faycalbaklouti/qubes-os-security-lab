@@ -1,0 +1,29 @@
+{
+ "__typename": "Issue",
+ "number": 147,
+ "title": "sys-wireguard: missing DNS= drops all client connections, unvalidated Endpoint can widen the dom0 firewall rule, plus SshAgent and audiovm policy gaps [bug:mid]",
+ "body": "Four bugs in `qusal` (`ec65bd82`):\n\n1. `dom0` `qvm-wireguard` passes the `Endpoint` fields returned by `sys-wireguard` straight into `qvm-firewall add accept`. A compromised `sys-wireguard` can always name a different single endpoint, but it can also turn the rule into `0.0.0.0/0` ports `1-65535`, which accepts traffic to every host and port, or make the script fail on an IPv6 endpoint (unbound variable).\n2. `qusal.SshAgent` exposes the raw `ssh-agent` socket through `socat`, so a client qube can send any agent request, including PKCS#11 provider loading (opcode 20) and removing, adding or locking keys for every client of that agent. Not part of #148: per review there, a request filter belongs upstream.\n3. `50-sys-wireguard-var` inserts an unqualified `drop` into `prerouting` `custom-dnat` when `DNS=` is absent, so every new connection from client qubes is dropped, not only DNS.\n4. `sys-audio` / `sys-usb` policies omit the `admin.Events` rules for the four `audiovm` property events (`property-pre-set_audiovm`, `property-set_audiovm`, `property-pre-reset_audiovm`, `property-reset_audiovm`). An earlier version of the linked patch spelled these with `:`, which the qrexec policy parser rejects.\n\nFix for 1, 3 and 4: #148.\n\nItems 1 and 3 were reproduced on bare-metal Qubes OS 4.3.2 with `main` (`ec65bd82`), using throwaway qubes and a dummy `wg0` in place of the tunnel. Item 2 is from reading the code. The run with #148 is in that PR.\n\n| Check on `main` | Result |\n|---|---|\n| `sys-wireguard` returns `Endpoint = 0.0.0.0/0:1-65535` | `accept` any host, udp and tcp `1-65535` |\n| `sys-wireguard` returns `Endpoint = [2001:db8::1]:51820` | `line 55: ip: unbound variable` |\n| No `DNS=`: client ping / TCP 443 / UDP 53 packets that leave the qube (3 / 3 / 3 without qusal's rules) | 0 / 0 / 0 |\n\n<details><summary>qvm-firewall output on main for the 0.0.0.0/0 endpoint</summary>\n\n```text\n----- [stock] sys-wireguard returns: Endpoint = 0.0.0.0/0:1-65535\n$ qvm-wireguard e2e-tr2d-wg   (stock)\nRunning 'test' on e2e-tr2d-wg\nRunning 'cp' on e2e-tr2d-wg\nFirewalling e2e-tr2d-wg to reach only '0.0.0.0/0:1-65535'\n$ qvm-firewall e2e-tr2d-wg list\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     udp       1-65535  -               -          -       -\n1   accept  -     tcp       1-65535  -               -          -       -\n2   drop    -     -         -        -               -          -       -\n```\n\n</details>\n\nCommands, full output and what wasn't covered: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/34b6a0f0ca61f423a3c5e4470459e5c09a329c68/proofs/ben-grande__qusal__147/README.md\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:33:16Z",
+ "updatedAt": "2026-12-12T13:51:47Z",
+ "url": "https://github.com/ben-grande/qusal/issues/147",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/ben-grande/qusal/pull/148",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

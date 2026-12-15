@@ -1,0 +1,31 @@
+diff --git a/qubes/ext/sriov.py b/qubes/ext/sriov.py
+index fd43541b..e360ccb4 100644
+--- a/qubes/ext/sriov.py
++++ b/qubes/ext/sriov.py
+@@ -37,6 +37,7 @@ import qubes.device_protocol
+ import qubes.exc
+ import qubes.ext
+ import qubes.utils
++import qubes.vm.adminvm
+ 
+ FEATURE = "sriov-pool"
+ 
+@@ -169,6 +170,18 @@ def pick_free_virtual_function(vm, vendor, device):
+ class SRIOVPoolExtension(qubes.ext.Extension):
+     """Assign a free SR-IOV virtual function to new disposables."""
+ 
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.feature.Set",
++        "admin-permission:admin.vm.feature.Remove",
++    )
++    def on_feature_set_or_remove(self, vm, event, arg, **kwargs):
++        """Forbid changing the feature from qubes other than dom0"""
++        # pylint: disable=unused-argument
++        if arg == FEATURE and not isinstance(vm, qubes.vm.adminvm.AdminVM):
++            raise qubes.exc.PermissionDenied(
++                "only dom0 may change the {} feature".format(FEATURE)
++            )
++
+     @qubes.ext.handler("domain-dispvm-created")
+     async def on_domain_dispvm_created(self, vm, event, **kwargs):
+         """Assign a virtual function to a new disposable, if its template has

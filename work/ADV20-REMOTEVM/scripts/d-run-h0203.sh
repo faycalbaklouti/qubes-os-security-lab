@@ -1,0 +1,1 @@
+bash /root/adv20/run/poc-h0203-h0204.sh 2>&1 | tee /root/adv20/logs/h0203-h0204-baseline.txt

@@ -1,0 +1,57 @@
+From 3ea2c88eb73cef1a4986ff96218aadc7af2db7e5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 01:31:34 +0000
+Subject: [RFC PATCH] xen/ioreq: do not free guest GFN page on
+ ioreq_server_alloc_pages() failure
+
+When an ioreq server has already mapped guest GFNs via
+XEN_DMOP_get_ioreq_server_info, a subsequent XENMEM_acquire_resource
+call invokes ioreq_server_alloc_pages(). ioreq_server_alloc_mfn(s, false)
+detects !gfn_eq(iorp->gfn, INVALID_GFN) and returns -EPERM, but
+ioreq_server_alloc_pages() unconditionally runs ioreq_server_free_mfn(s, false)
+on any non-zero rc.
+
+ioreq_server_free_mfn() clears iorp->page and iorp->va (leaving iorp->gfn
+set) and calls put_page_alloc_ref() followed by put_page_and_type(). This
+clears _PGC_allocated and returns the target HVM guest's RAM page to Xen's
+domheap while the GFN remains mapped writable in the target domain's P2M
+and IOMMU.
+
+Only roll back s->ioreq via ioreq_server_free_mfn() when allocating
+s->bufioreq fails after s->ioreq succeeded, and assert in
+ioreq_server_free_mfn() that iorp->gfn is INVALID_GFN.
+---
+ xen/common/ioreq.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/xen/common/ioreq.c b/xen/common/ioreq.c
+index 727187c..8825f5e 100644
+--- a/xen/common/ioreq.c
++++ b/xen/common/ioreq.c
+@@ -314,6 +314,8 @@ static void ioreq_server_free_mfn(struct ioreq_server *s, bool buf)
+     if ( !page )
+         return;
+ 
++    ASSERT(gfn_eq(iorp->gfn, INVALID_GFN));
++
+     iorp->page = NULL;
+ 
+     unmap_domain_page_global(iorp->va);
+@@ -471,10 +473,11 @@ static int ioreq_server_alloc_pages(struct ioreq_server *s)
+     rc = ioreq_server_alloc_mfn(s, false);
+ 
+     if ( !rc && (s->bufioreq_handling != HVM_IOREQSRV_BUFIOREQ_OFF) )
++    {
+         rc = ioreq_server_alloc_mfn(s, true);
+-
+-    if ( rc )
+-        ioreq_server_free_mfn(s, false);
++        if ( rc )
++            ioreq_server_free_mfn(s, false);
++    }
+ 
+     return rc;
+ }
+-- 
+2.43.0
+

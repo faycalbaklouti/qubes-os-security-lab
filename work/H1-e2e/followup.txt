@@ -1,0 +1,94 @@
+To: xen-devel@lists.xenproject.org
+Cc: Juergen Gross <jgross@suse.com>,
+    Julien Grall <julien@xen.org>,
+    Anthony PERARD <anthony.perard@vates.tech>,
+    security@xenproject.org
+In-Reply-To: <179706346248.2832069.3370258683460011985@proton.me>
+References: <179706346248.2832069.3370258683460011985@proton.me>
+Subject: Re: [RFC PATCH 0/2] tools/xenstored: fix use-after-free after XS_RELEASE with a stubdomain
+
+The cover letter said the soft reset path had only been checked by
+reading libxl. It has now been run end to end on a real Xen host, and
+the result matches what the series claims.
+
+Setup: Xen and tools built from staging fd1959f8f6f5 (debug=y), booted
+as a nested VM under KVM with an Ubuntu 24.04 PV dom0 (Linux 6.8).
+xenstored was the normal daemon started by xenstored.service, built
+with -fsanitize=address, once per variant. The guest is a small HVM
+XTF kernel. It writes 8 of the 16 header bytes of a request to its
+ring, calls SCHEDOP_shutdown(SHUTDOWN_soft_reset), and after the
+hypercall returns sends a normal XS_READ. xl.cfg has
+device_model_stubdomain_override=1. The stubdomain is the Linux
+stubdom kernel and rootfs from Qubes' xen-hvm-stubdom-linux 4.3.4
+package. So XS_SET_TARGET, XS_RELEASE and XS_INTRODUCE all come from
+upstream libxl. xenstored -T trace on stock staging:
+
+  SET_TARGET (24 23 )
+  RELEASE (23 )
+  INTRODUCE (23 1044476 1 )
+  INTRODUCE (25 2108973 1 )
+  SET_TARGET (25 23 )
+
+then, when the guest writes to its ring after the reset:
+
+  ERROR: AddressSanitizer: heap-use-after-free
+  WRITE of size 4 at 0x50e001167c2c thread T0
+    #0 handle_input tools/xenstored/core.c:2178
+  freed by thread T0 here:
+    #1 talloc_free tools/xenstored/talloc.c:599
+    #2 domain_conn_reset tools/xenstored/domain.c:1073
+    #3 do_introduce tools/xenstored/domain.c:1186
+  previously allocated by thread T0 here:
+    #4 new_buffer tools/xenstored/core.c:1012
+
+xenstored is dead after that. With both patches, the same run passes.
+The guest reads "name" after the reset and xenstored logs no ASan
+report. Normal create, xenstore-write/read and destroy of a domain
+also passed with the patched daemon.
+
+Mode 3 from the cover letter was also reproduced (the guest is
+destroyed after the reset while a domain targeting it keeps making
+requests):
+
+  READ of size 4 at 0x512000022ba8 thread T0
+    #0 perm_allows_conn tools/xenstored/core.c:889
+  freed by thread T0 here:
+    #3 do_check_domain tools/xenstored/domain.c:724
+
+For this run and the single-patch runs, the stub was a stand-in PV
+domain. Its XS_SET_TARGET was sent from dom0 through xs_set_target(),
+and the soft reset itself was still done by xl/libxl:
+
+                         staging  +1    +2     +1+2
+  guest writes (UAF W)   yes      no    no     no
+  stub request (UAF R)   yes      no    yes    no
+
+One effect the cover letter didn't mention: on staging, and with
+patch 2 alone, xl never notices the guest's poweroff after the soft
+reset. The struct domain survives XS_RELEASE with shutdown still
+true, and XS_INTRODUCE doesn't reset it. So the next shutdown fires
+no @releaseDomain, and the guest stays in shutdown state until
+someone runs xl destroy. I saw this for 4 minutes with the real
+stubdom. Patch 1 fixes it, because the domain is then freed and
+recreated.
+
+Caveats: running upstream libxl with that stubdom needed three local
+changes that don't touch xenstored or the release/introduce sequence:
+
+  - qemu-xen 9.1 crashes on stubdom console 2 when it has no output
+    node.
+  - console 0 had to be moved to xenconsoled.
+  - the stubdom's QEMU 9.0 refuses to open /dev/fdset/1 for
+    xen-save-devices-state (EINVAL, O_TRUNC), so libxl passes
+    /dev/hvc1 instead.
+
+Without the third change, the soft reset stops at "failed to rename
+dm save file" before XS_INTRODUCE. Nothing was run without ASan or on
+Qubes OS. The single-patch variants only ran with the stand-in stub.
+
+Commands, the diffs for those three changes, xenstored traces, ASan
+logs and guest consoles for every run:
+
+  <PROOF_URL>
+
+Written with AI assistance.

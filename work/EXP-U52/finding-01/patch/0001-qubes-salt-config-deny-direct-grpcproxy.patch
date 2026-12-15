@@ -1,0 +1,58 @@
+From 8dbc45b1e19174075b11bde09c220ebc3b536b2b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:35:25 +0000
+Subject: [PATCH] remotevm: deny direct qubesair.GrpcProxy calls to relay
+
+In Qubes OS R4.3, dom0 rewrites authorized RemoteVM calls to transport_rpc
+inside qrexec's AllowResolution without evaluating a second policy rule for
+qubesair.GrpcProxy. Keeping 'qubesair.GrpcProxy * <caller> <relay> allow'
+lets any allowed caller invoke the relay directly and bypass every Section A
+ask rule (qubesair.Exec, qubesair.FileCopy, qubes.StartApp), every Section A
+deny rule (including qubesair.UnlockData and qubesair.RekeyData), per-target
+service_grants, and @tag:remote-zone scoping.
+
+Remove the direct allow rules and keep only the catch-all deny. Legitimate
+RemoteVM calls through Section A continue to reach qubesair.GrpcProxy.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ salt/mgmt/remotevm/grpc-policy.sls | 16 +++++++---------
+ 1 file changed, 7 insertions(+), 9 deletions(-)
+
+diff --git a/salt/mgmt/remotevm/grpc-policy.sls b/salt/mgmt/remotevm/grpc-policy.sls
+index 2257bee..99a5527 100644
+--- a/salt/mgmt/remotevm/grpc-policy.sls
++++ b/salt/mgmt/remotevm/grpc-policy.sls
+@@ -9,7 +9,7 @@ Writes /etc/qubes/policy.d/25-qubes-air-grpc.policy, which sorts BEFORE the
+ SSHProxy policy (30-*) so these allows win over its deny fallbacks. Three groups:
+   - IssueRelayCert: only the relay qube may ask the console to sign its CSR.
+   - A: a caller may reach each RemoteVM, which triggers dom0's transport rewrite.
+-  - B: the rewritten qubesair.GrpcProxy call may land on the relay.
++  - B: deny direct calls to qubesair.GrpcProxy on the relay (dom0 rewrites internally after A).
+ 
+ To revoke desktop access, remove its grants and reapply this state. Retain the
+ explicit deny: removing this policy file may expose later fallback rules.
+@@ -154,14 +154,12 @@ Deploy (from dom0):
+         qubesair.ConnectTCP * {{ c }} {{ relay }} allow
+         {%- endfor %}
+         qubesair.ConnectTCP * @anyvm @anyvm deny
+-        # B: the rewritten transport call lands on the relay's gRPC handler.
+-        # ([C1]) If R4.3 sources the rewritten call from something other than the
+-        # original caller, widen the source here — see grpc-transport-design.md.
+-        {%- for c in callers %}
+-        qubesair.GrpcProxy * {{ c }} {{ relay }} allow
+-        {%- endfor %}
+-        # dom0's qvm-sync-appmenus reaches a RemoteVM through the same rewrite.
+-        qubesair.GrpcProxy * @adminvm {{ relay }} allow
++        # B: deny direct calls to the relay's gRPC transport handler.
++        # Qubes R4.3 rewrites RemoteVM calls to qubesair.GrpcProxy internally
++        # after Section A passes (qrexec/policy/parser.py AllowResolution) and
++        # does not re-check policy for transport_rpc. Allowing callers to call
++        # qubesair.GrpcProxy directly on the relay bypasses Section A ask/deny
++        # rules, service_grants scoping, and @tag:remote-zone membership.
+         qubesair.GrpcProxy * @anyvm @anyvm deny
+ 
+ {% endif %}
+-- 
+2.43.0
+

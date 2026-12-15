@@ -1,0 +1,227 @@
+========== 1ec51a500b
+hw/usb: reject a transfer whose direction contradicts its endpoint
+2026-12-04
+
+A non-control USB endpoint is unidirectional, so the token direction of a
+data transfer must agree with the direction of the endpoint object it is
+delivered to.  Every host controller derives both from the same source and
+so preserves this -- except xHCI, which takes the transfer direction from
+the endpoint *type* (EP_TYPE, hw/usb/hcd-xhci.c:xhci_setup_packet()) but
+selects the endpoint *object* from the EPID *parity* (xhci_epid_to_usbep()),
+and never checks that the two agree.
+
+A guest can therefore configure an endpoint context whose EP_TYPE says IN at
+an even (OUT) EPID -- e.g. the usb-uas command pipe -- post an IN Transfer
+TRB and ring the doorbell.  The resulting IN packet is delivered to an OUT
+endpoint handler.  A device model whose handler copies a local buffer to the
+guest as its first action then discloses uninitialized host (QEMU process)
+stack to the guest; with usb-uas this leaks a live image pointer and defeats
+QEMU's ASLR.  hw/usb/dev-uas.c (uas_iu) and hw/usb/dev-mtp.c (container) are
+both reachable this way, and any future device with the same shape would be
+too.
+
+Fix it once in the USB core, where every HCD's transfer converges:
+usb_handle_packet() already has the packet and its endpoint object in hand,
+so reject a non-control transfer whose pid does not match the endpoint
+direction (as usb_ep_get() assigned it).  This closes the class for every
+HCD and every device rather than per-sink.  The check is a no-op for all
+other HCDs, which fetch the endpoint with the very pid they then transfer
+(ehci/uhci/ohci/dwc2/xen-usb), so ep->pid == p->pid always holds there; only
+========== a525551d86
+hw/usb: record async control completion for parameter transfers
+2026-06-26
+
+Record the completion side of parameter-based control transfers when they
+complete asynchronously. This lets pcap captures include descriptor
+response data for requests such as GET_DESCRIPTOR from usb-host devices.
+
+The synchronous path already recorded the completion, but the async
+SETUP_STATE_PARAM path was missing it.
+
+Fixes: 0f6dba145a4b ("usb: add pcap support.")
+
+========== 911788a279
+hw/usb/hcd-ehci: Handle get_dwords() failures in async writeback
+2026-08-17
+
+Coverity reports that ehci_writeback_async_complete_packet() ignores
+the return value of get_dwords() when reading the QH and qTD.
+
+Handle read failures in the same way as QH and qTD verification
+failures by freeing the packet and returning early.
+
+Resolves: Coverity CID 1685236
+Fixes: 2b3de6ada5d ("ehci: writeback_async_complete_packet: verify qh and qtd")
+Link: https://lore.kernel.org/qemu-devel/20260817055318.3826428-4-jamin_lin@aspeedtech.com
+
+========== 35164929cf
+hw/display/vga: fix OOB writes after external surface resize
+2026-10-01
+
+virtio-vga has two renderers (VGA core and virtio-gpu) sharing a single
+QemuConsole, with no invalidation protocol between them. When virtio-gpu
+replaces the surface (SET_SCANOUT) or destroys it (reset via
+qemu_console_set_surface(con, NULL)), the VGA renderer's cached geometry
+(last_scr_width, last_height, last_depth, etc.) is never cleared:
+vga_common_reset() does not run during a virtio-gpu reset.
+
+The text draw path was fixed by 418396be80 (CVE-2026-77913), but
+vga_draw_blank() and vga_draw_graphic() still trust stale cache against
+a foreign surface:
+
+vga_draw_blank() uses last_scr_width/height to memset the display
+surface. When the surface has been replaced by a smaller one (e.g.
+after a text-to-graphics mode switch, or a virtio-gpu reset installing
+a 16x16 placeholder), the memset writes past the surface buffer. Use
+the actual surface dimensions for the memset bounds instead of the
+cached last_scr values.
+
+vga_draw_graphic() decides whether to recreate the DisplaySurface based
+solely on VGA register state (line_offset, width, height, depth,
+byteswap, allocated). When virtio-gpu replaces the surface with a
+smaller one, the predicate sees no change and the drawing loop writes a
+full VGA-geometry frame into the undersized surface. Add surface
+dimension checks to the predicate so that a foreign surface whose size
+does not match the VGA geometry triggers a resize before drawing.
+========== a67cc2d476
+hw/dma/i8257: Honor the command register group-disable bit
+2026-11-19
+
+Command bit 2 of the 82C37-compatible DMA controller disables
+the channel group (PIIX3 datasheet, section 2.5.1.1). The model
+accepted but ignored it.
+Gate servicing on that bit and re-run the engine after a command
+write so re-enabling resumes pending requests.
+
+Fixes: 275033239681 ("Soundblaster 16 support")
+
+========== ea3ce90aaa
+hw/dma/i8257: Read the mask from the RWAMB port
+2026-11-19
+
+The 82C37-compatible register layout, as documented in the PIIX3
+datasheet, has the write-only request register at I/O 0x09 and
+the read/write-all-mask register at 0x0F.
+Move the mask read to the latter.
+
+Fixes: 9eb153f18f69 ("dma clean up - added missing read accesses")
+
+========== d00567f7fb
+hw/block/fdc: select the drive named by the READ ID command
+2026-07-14
+
+Every other command handler begins by latching the drive from the command
+byte:
+
+    SET_CUR_DRV(fdctrl, fdctrl->fifo[1] & FD_DOR_SELMASK);
+
+fdctrl_handle_readid() does not, so it works on whichever drive happened to
+be selected last.  A guest that issues READ ID for a drive other than the
+one currently selected gets an answer about the wrong one.
+
+It has gone unnoticed because a driver normally writes the DOR to spin up
+the motor first, and that write selects the drive as a side effect.  The
+controller does not require it, though, and the command carries the drive
+number for a reason.
+
+Reported-by: Kevin Wolf <kwolf@redhat.com>
+
+========== e1b7f5e2a6
+usb-host: validate interface number before indexing altsetting
+2026-10-05
+
+usb_host_ep_update() indexes USBDevice.altsetting with the interface
+number supplied by the active configuration descriptor. A descriptor
+with bInterfaceNumber >= USB_MAX_INTERFACES reads past that array while
+the host device is opened. Skip such interfaces before the lookup.
+
+Record the descriptor's interface number on its endpoints as well. The
+loop index identifies the descriptor's position in the configuration,
+which need not equal bInterfaceNumber.
+
+Fixes: 0dbe4768b95e ("usb-host: use correct altsetting in usb_host_ep_update")
+Resolves: https://gitlab.com/qemu-project/qemu/-/issues/3975
+Cc: qemu-stable@nongnu.org
+
+========== d149a11c6c
+scsi-disk: protect against guest sending truncated data for MODE SELECT commands
+2026-07-21
+
+scsi-disk has a MODE SELECT path where a truncated mode page can be
+allowed by a compatibility quirk, but the parser continues to use the
+page's declared length rather than the number of bytes actually remaining
+in the request buffer.  This means that scsi_disk_check_mode_select() and
+scsi_disk_apply_mode_select() can read beyond the valid part of inbuf[],
+potentially up to the emulated age's length.
+
+Clamping page_len (the size of the page) to len (whatever the
+guest provided) ensures that scsi_disk_check_mode_select() and
+scsi_disk_apply_mode_select() do not access anything beyond bounds;
+however, this requires care to accept and handle truncated input in
+those two functions.
+
+In particular, until scsi_disk_check_mode_select()'s first call to
+mode_sense_page() the number of bytes to be cleared in mode_current[] is
+unknown, so zero it completely.  And for everything else, be conservative
+and use len when providing inputs to other functions; but at the same time,
+ensure all accesses to inbuf[] are bound by expected_len.
+
+Note that pages longer than the emulated one are still rejected.
+
+Fixes: 389e18eb9aa4 ("scsi-disk: add SCSI_DISK_QUIRK_MODE_PAGE_TRUNCATED quirk for Macintosh")
+Resolves: https://gitlab.com/qemu-project/qemu/-/work_items/4051
+
+========== aca4967567
+hw/usb/hcd-xhci: Unmap canceled packet
+2025-04-18
+
+When the Stop Endpoint Command is received, packets running
+asynchronously are canceled and then all packets are cleaned up. Packets
+running asynchronously hold the DMA mapping so cleaning the packets leak
+the mapping. Remove the mapping after canceling packets to fix the leak.
+
+Fixes: 62c6ae04cf43 ("xhci: Initial xHCI implementation")
+
+========== fb0331402b
+usb-host: Reset device state before updating endpoints
+2026-12-07
+
+Closing a usb-host device does not clear the udev altsetting,
+ninterfaces or configuration. On the next open, endpoint parsing
+can use that stale state against the new device's descriptors.
+
+Clear the state in usb_host_open(), before usb_host_ep_update().
+Open rather than detach: it guarantees a clean state from the start.
+Share the helper with interface claiming so both paths clear the
+same state.
+
+Cc: qemu-stable@nongnu.org
+Resolves: https://gitlab.com/qemu-project/qemu/-/issues/3189
+Suggested-by: Junjie Cao <junjie.cao@linux.dev>
+Fixes: 2b2325ff6491 ("use libusb for usb-host")
+[PMD: Slightly reworded description]
+
+========== b1cf266c82
+stdvga: fix screen blanking
+2024-06-05
+
+In case the display surface uses a shared buffer (i.e. uses vga vram
+directly instead of a shadow) go unshare the buffer before clearing it.
+
+This avoids vga memory corruption, which in turn fixes unblanking not
+working properly with X11.
+
+Cc: qemu-stable@nongnu.org
+Resolves: https://gitlab.com/qemu-project/qemu/-/issues/2067
+
+========== 99a9614c79
+ui/console: use QLIST_FOREACH_SAFE in dpy_refresh
+2026-10-04
+
+A display listener's dpy_refresh callback could potentially unregister
+itself from the listener list, which would invalidate the iteration
+pointer. Switch to QLIST_FOREACH_SAFE to allow safe removal during
+traversal.
+
+Reported-by: Hui Peng <benquike@gmail.com>
+

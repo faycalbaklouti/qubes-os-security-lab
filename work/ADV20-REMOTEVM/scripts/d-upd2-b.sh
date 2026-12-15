@@ -1,0 +1,1 @@
+tail -n 25 /root/adv20/update-check2.log | cut -c1-200; rpm -q qubes-core-qrexec qubes-core-qrexec-dom0 qubes-core-dom0 xen-hypervisor; uname -r

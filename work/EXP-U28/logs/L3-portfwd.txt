@@ -1,0 +1,59 @@
+== L3 firewall.rst 'Port forwarding to a qube from the outside world' 2026-12-13T17:24:09Z dom0_boot_id=621fb83e-456a-4082-86eb-0795952b0163
+e2e-u28-dest ready, boot_id=9068ac90-5df3-4fc2-9dff-ebe2b0b8b1e6, 733 MiB
+untrusted ready, boot_id=b55e2755-a4ba-480b-b3fe-ace0ed229a84, 733 MiB
+qubeDEST=10.137.0.33 sys-firewall=10.138.18.33 untrusted=10.137.0.9
+sys-net boot_id=8080569d-2e2b-46c4-91f5-55a27e59bc9f
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             10.0.2.15/24 
+vif26.0          UP             10.137.0.6/32 
+-- simulated LAN on interface ens6 in sys-net: peer 192.168.77.10 (allowed /24) and 192.168.78.10 (outside it)
+LAN_READY
+Running 'mkdir -p /srv/w && echo "DEST-443 web service in $(hostname)" > /srv/w/index.html; (setsid python3 -m http.server 443 --directory /srv/w >/tmp/w.log 2>&1 &)' on e2e-u28-dest
+
+######## BEFORE (no rules)
+   LAN 192.168.77.10  -> sys-net 192.168.77.1:443 : curl: (28) Connection timed out after 6004 milliseconds
+   LAN 192.168.78.10  -> sys-net 192.168.77.1:443 : curl: (28) Connection timed out after 6004 milliseconds
+   untrusted          -> qubeDEST 10.137.0.33:443 : curl: (28) Connection timed out after 6004 milliseconds
+   untrusted          -> sys-firewall 10.138.18.33:443 : curl: (7) Failed to connect to 10.138.18.33 port 443 after 3 ms: Could not connect to server
+
+######## page step 2 in sys-net (x.y -> 77, x.n -> 1, 10.137.1.z -> 10.138.18.33)
+SYSNET_RULES_OK
+######## page step 3 in sys-firewall
+SYSFW_RULES_OK
+######## page step 4 in qubeDEST
+DEST_RULE_OK
+
+######## AFTER the page's rules
+   LAN 192.168.77.10  -> sys-net 192.168.77.1:443 : DEST-443 web service in e2e-u28-dest
+   LAN 192.168.78.10  -> sys-net 192.168.77.1:443 : curl: (28) Connection timed out after 6005 milliseconds
+   untrusted          -> qubeDEST 10.137.0.33:443 : curl: (28) Connection timed out after 6005 milliseconds
+   untrusted          -> sys-firewall 10.138.18.33:443 : curl: (7) Failed to connect to 10.138.18.33 port 443 after 6 ms: Could not connect to server
+table ip qubes {
+	chain custom-forward {
+		iifname "ens6" ip saddr 192.168.77.0/24 ip daddr 10.138.18.33 tcp dport 443 ct state established,related,new counter packets 6 bytes 352 accept
+	}
+}
+table ip qubes {
+	chain custom-dnat-qubeDEST {
+		type nat hook prerouting priority filter + 1; policy accept;
+		iifname "ens6" ip saddr 192.168.77.0/24 tcp dport 443 ct state established,related,new counter packets 1 bytes 60 dnat to 10.138.18.33
+	}
+}
+
+######## page's persistent sys-firewall variant (DNAT rule without the source restriction)
+VARIANT_OK
+   LAN 192.168.77.10  -> sys-net 192.168.77.1:443 : DEST-443 web service in e2e-u28-dest
+   LAN 192.168.78.10  -> sys-net 192.168.77.1:443 : curl: (28) Connection timed out after 6004 milliseconds
+   untrusted          -> qubeDEST 10.137.0.33:443 : curl: (28) Connection timed out after 6004 milliseconds
+   untrusted          -> sys-firewall 10.138.18.33:443 : curl: (7) Failed to connect to 10.138.18.33 port 443 after 4 ms: Could not connect to server
+
+######## UNDO (chains deleted / flushed in all three qubes)
+undone
+undone
+undone
+   LAN 192.168.77.10  -> sys-net 192.168.77.1:443 : curl: (28) Connection timed out after 6004 milliseconds
+   LAN 192.168.78.10  -> sys-net 192.168.77.1:443 : curl: (28) Connection timed out after 6004 milliseconds
+   untrusted          -> qubeDEST 10.137.0.33:443 : curl: (28) Connection timed out after 6005 milliseconds
+   untrusted          -> sys-firewall 10.138.18.33:443 : curl: (7) Failed to connect to 10.138.18.33 port 443 after 3 ms: Could not connect to server
+LAN_REMOVED
+[[SCRIPT-END L3-portfwd]]

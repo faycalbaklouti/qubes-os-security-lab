@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and the required Qubes quality/review skills, inspect all referenced artifacts, and deliver the exact review sections requested without writing replacement prose or code. I'll stop when the complete critique matching `PROMPT.md`'s exact format is delivered.

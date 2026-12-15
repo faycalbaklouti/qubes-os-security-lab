@@ -1,0 +1,47 @@
+From 3229db7a41b59ad4d1cd2a6c17fcc57695cdaedc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:06:21 +0000
+Subject: [PATCH] how-to-use-usb-devices: map the USB qube's controller address
+ to dom0
+
+The readlink method runs in the USB qube and returns the controller's
+address there. In an HVM USB qube, the default, that is not the address
+dom0 uses, so the qvm-pci command on the page attaches whatever dom0
+device has that address. Add the step that maps the address through the
+controller's vendor and device ID.
+---
+ user/how-to-guides/how-to-use-usb-devices.rst | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/user/how-to-guides/how-to-use-usb-devices.rst b/user/how-to-guides/how-to-use-usb-devices.rst
+index fa04e4d1..3a268900 100644
+--- a/user/how-to-guides/how-to-use-usb-devices.rst
++++ b/user/how-to-guides/how-to-use-usb-devices.rst
+@@ -151,11 +151,22 @@ This should output something like:
+ 
+       ../../../devices/pci-0/pci0000:00/0000:00:1a.0/usb3
+ 
+-Now you see the path: the text between ``/pci0000:00/0000:`` and ``/usb3`` i.e. ``00:1a.0`` is the BDF address. Strip the address and pass it to the :doc:`qvm-pci tool </user/how-to-guides/how-to-use-pci-devices>` to attach the controller to the target qube, like this:
++Now you see the path: the text between ``/pci0000:00/0000:`` and ``/usb3`` i.e. ``00:1a.0`` is the BDF address of the controller inside the USB qube.
++
++If the USB qube runs in HVM mode, which is the default, dom0 knows the same controller under a different address, and ``qvm-pci`` needs the dom0 address. Attaching the address from inside the USB qube would give the target qube whatever device has that address in dom0. To find the dom0 address, look up the controller's vendor and device ID in the USB qube, then list the controllers with that ID in a dom0 terminal:
++
++.. code:: console
++
++      [user@sys-usb ~]$ lspci -n -s 00:1a.0
++      00:1a.0 0c03: 8086:1e31 (rev 04)
++      [user@dom0 ~]$ lspci -n -d 8086:1e31
++      00:14.0 0c03: 8086:1e31 (rev 04)
++
++If dom0 lists more than one controller with that ID, use the Qube Manager as described below. Strip the dom0 address and pass it to the :doc:`qvm-pci tool </user/how-to-guides/how-to-use-pci-devices>` to attach the controller to the target qube, like this:
+ 
+ .. code:: console
+ 
+-      $ qvm-pci attach --persistent personal dom0:00_1a.0
++      $ qvm-pci attach --persistent personal dom0:00_14.0
+ 
+ It is possible that on some system configurations the readlink method produces output which is different from the example above, For example, you might see output like this:
+ 
+-- 
+2.43.0
+

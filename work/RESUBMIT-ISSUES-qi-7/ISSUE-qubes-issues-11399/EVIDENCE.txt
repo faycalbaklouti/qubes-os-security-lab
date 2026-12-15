@@ -1,0 +1,204 @@
+Evidence for qubes-issues#11399, cut from the read-only checks run on the lab host (files in verify/).
+
+======== v1-code.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:08:22Z)
+################ 11399 qubes-core-qrexec
+qubes-core-qrexec origin HEAD: af105736920a03d5ad1baa4c0406c67578404d20 fetched: 2026-12-14 16:30
+af105736920a03d5ad1baa4c0406c67578404d20
+mm_af105736
+v4.3.14 v4.3.15 
+  806      if (libvchan_send(vchan, untrusted_params, sizeof(*untrusted_params)) != sizeof(*untrusted_params)) {
+  807          LOG(ERROR, "Failed to send MSG_SERVICE_REFUSED to agent");
+  808          exit(1);
+  809      }
+  810  }
+  811  
+  812  /* clean zombies, check for denied service calls */
+  813  static void reap_children(void)
+  814  {
+  815      int status;
+  816      int i;
+  817  
+  818      pid_t pid;
+  819      while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
+  820          for (i = 0; i <= policy_pending_max; i++) {
+  821              if (policy_pending[i].pid == pid) {
+  822                  if (!WIFEXITED(status))
+  823                      continue;
+  824                  status = WEXITSTATUS(status);
+  825                  if (status != 0) {
+  826                      if (policy_pending[i].response_sent != RESPONSE_PENDING) {
+  827                          LOG(ERROR, "qrexec-policy-exec for connection %s exited with code %d, but the response (%s) was already sent",
+  828                                  policy_pending[i].params.ident, status,
+  829                                  policy_pending[i].response_sent == RESPONSE_ALLOW ? "allow" : "deny");
+  830                      } else {
+  831                          policy_pending[i].response_sent = RESPONSE_DENY;
+  832                          send_service_refused(vchan, &policy_pending[i].params);
+  833                      }
+  834                  } else {
+  835                      policy_pending[i].response_sent = RESPONSE_ALLOW;
+  836                  }
+  837                  /* in case of allowed calls, we will do the rest in
+  838                   * MSG_SERVICE_CONNECT from client handler */
+  839                  policy_pending[i].pid = 0;
+  840                  while (policy_pending_max > 0 &&
+  841                          policy_pending[policy_pending_max].pid == 0)
+  842                      policy_pending_max--;
+  843                  break;
+  844              }
+  845          }
+  846      }
+  847      child_exited = 0;
+  848  }
+  849  
+  850  static int find_policy_pending_slot(void) {
+  851      for (int i = 0; i < MAX_CLIENTS; i++) {
+  852          if (policy_pending[i].pid == 0) {
+  853              if (i > policy_pending_max)
+  854                  policy_pending_max = i;
+  855              return i;
+  856          }
+--- same function at v4.3.15:
+601:         * MSG_SERVICE_REFUSED when service process itself exit with non-zero
+798:    hdr.type = MSG_SERVICE_REFUSED;
+802:        LOG(ERROR, "Failed to send MSG_SERVICE_REFUSED hdr to agent");
+807:        LOG(ERROR, "Failed to send MSG_SERVICE_REFUSED to agent");
+813:static void reap_children(void)
+822:                if (!WIFEXITED(status))
+1153:            } while (!WIFEXITED(status));
+1770:            reap_children();
+--- diff of the file v4.3.15..af105736 (stat):
+ daemon/qrexec-daemon.c | 17 +++++------------
+ 1 file changed, 5 insertions(+), 12 deletions(-)
+
+
+======== v4-pins.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T20:01:56Z)
+################ tags and their commits
+qubes-core-qrexec v4.3.15 -> 205db68abd6d89dff1bc03bce8ce0c88749b7248 | origin/HEAD af105736920a03d5ad1baa4c0406c67578404d20
+qubes-core-admin-client v4.3.36 -> 57a4b6c6baff05217abf071452da141e5a800f33 | origin/HEAD 1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d
+qubes-vmm-xen-stubdom-linux v4.3.4 -> 45b6b8687b080947b2643910c5897ad3d95ddc50 | origin/HEAD 33cfacfd50a1b22b1b72a77acc82c3218b1ee1b8
+qubes-core-admin v4.3.53 -> 16d5a7333423497c0dcfd4ced50a69e958b0743b | origin/HEAD a9419362d5b9acfb72f855c8037f8d7323180505
+
+################ 11399: qrexec-daemon.c at v4.3.15, lines 813-823
+     1	static void reap_children(void)
+     2	{
+     3	    int status;
+     4	    int i;
+     5	
+     6	    pid_t pid;
+     7	    while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
+     8	        for (i = 0; i <= policy_pending_max; i++) {
+     9	            if (policy_pending[i].pid == pid) {
+    10	                if (!WIFEXITED(status))
+    11	                    continue;
+
+################ attribution: model lines and steps for the eight issues and their PRs
+== QubesOS/qubes-core-qrexec#256
+   line: Models used: finding by Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, patch by Gemini 4 Carbon, review by Claude Opus 5.5, text by Claude Opus 5.5 and Gemini 4 Carbon.
+   finding      Gemini 4 Neon      fourth-pass hunt lanes (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   verification Claude Opus 5.5    L3-e2e-ipc [ses_d9688fbb9ffeyAaF2eYwNzOvuH, ses_d95f09a16ffeC7w6kwVOm0 | produced proof folder proofs/QubesOS__qubes-core-qrexec__256 (lane folder copy dated 2026-12-12T11:48)
+   verification Gemini 4 Neon      fourth-pass hostile verifiers (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   patch        Gemini 4 Carbon    Wave 2 C Userspace Patches [ses_dc6a39be7ffe3KCJXcCRlS4dkP] | added lines of the original commit (GitHub) matched against assistant-written tool input
+   review       Claude Opus 5.5    CJ-256 [ses_d95834beaffeCRoo8RXsG4wBLz] | ACTIONS 2026-12-12T13:43 edit: CJ-256 edited the body or title (judge reviewed the drafted change before apply
+   text         Claude Opus 5.5    L3 [ses_d9688fbb9ffeyAaF2eYwNzOvuH, ses_d95f09a16ffeC7w6kwVOm0LiL1, se | ACTIONS 2026-12-12T11:17 edit: L3 edited the body or title
+   text         Claude Opus 5.5    CJ-256 [ses_d95834beaffeCRoo8RXsG4wBLz] | ACTIONS 2026-12-12T13:43 edit: CJ-256 edited the body or title
+   text         Gemini 4 Carbon    QubesOS security PRs by HW42 and marmarek [ses_dc1ea9f81ffeabO3k1Ql1Vf | GitHub edit history (original body revision) matched against assistant-written tool input or text
+== QubesOS/qubes-issues#11399
+   line: Models used: finding by Gemini 4 Neon, verification by Gemini 4 Neon, review by unknown, text by Claude Opus 5.5.
+   finding      Gemini 4 Neon      fourth-pass hunt lanes (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   verification Gemini 4 Neon      fourth-pass hostile verifiers (2 Dec) | advisory finding IDs W2-4-01, W2-4-02, W2-4-03, W2-4-04, W2-4-05, W2-4-06, W2-4-07, W2-4-08; ledger 09 says th
+   text         Claude Opus 5.5    SPLIT: split #11331 as HW42 asked [ses_d958683fdffeEoYNz6tp5PtD7M] | GitHub edit history (original body revision) matched against assistant-written tool input or text
+   unknown: review       no judge-queue record, review lane or judge names a pre-posting review for this item. DEEP-ATTRIB: 1 review-titled session(s) touched this item's URL,
+generated: 2026-12-14T14:51Z
+
+======== v3-traces.out (host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-14T19:13:42Z)
+################ 11399 run.log
+== 2026-12-12T11:03:00Z dom0 6.18.64-1.qubes.fc41.x86_64 xen 4.19.6
+test.L3Ask * @tag:e2e-l3 @tag:e2e-l3 ask
+e2e-l3-s256s: guivm=e2e-l3-gui daemon pid 798790 exe a6f5ca9908311597
+e2e-l3-s256p: guivm=e2e-l3-gui daemon pid 792498 exe 099522ecbb4052fc
+reference: stock daemon a6f5ca9908311597, PR build 099522ecbb4052fc
+
+== A: a policy handler (forked by qrexec-daemon) is killed by SIGKILL while the call waits for 'ask'
+e2e-l3-s256s: daemon 798790 children: 799019 799049 
+killed handler 799019 at 11:03:28
+killed handler 799049 at 11:03:28
+caller exit=124 after 60 s (124 = still waiting at 60 s)
+  daemon log: 
+  later normal call: arglen=0 from=e2e-l3-s256s 2 exit=0 
+e2e-l3-s256p: daemon 792498 children: 801033 801039 
+killed handler 801033 at 11:04:29
+killed handler 801039 at 11:04:29
+caller exit=126 after 4 s (124 = still waiting at 60 s)
+  out: Request refused
+  daemon log: 2026-12-12 11:04:29.739 qrexec-daemon[792498]: qrexec-daemon.c:836:reap_children: Handler for connection SOCKET12 killed by signal 9, but the response (allow) was already sent 2026-12-12 11:04:29.744 qrexec-daemon[792498]: qrexec-daemon.c:848:reap_children: Handler for connection SOCKET13 killed by signal 9 
+  later normal call: arglen=0 from=e2e-l3-s256p 2 exit=0 
+
+== B: all 256 policy_pending slots in use, then a local client sends MSG_SERVICE_CONNECT with an unknown ident
+started 256 calls
+e2e-l3-s256s: pending handlers (children of the daemon): 22
+sent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed: True
+  daemon log: 2026-12-12 11:05:43.030 qrexec-daemon[798790]: qrexec-daemon.c:611:handle_cmdline_body_from_client: Connection with ident SOCKET196 not requested or already handled
+  daemon alive
+started 256 calls
+e2e-l3-s256p: pending handlers (children of the daemon): 1
+sent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed: True
+  daemon log: 2026-12-12 11:06:56.054 qrexec-daemon[792498]: qrexec-daemon.c:619:handle_cmdline_body_from_client: Connection with ident L3UNMATCHED not requested or already handled
+  daemon alive
+== done 2026-12-12T11:07:14Z
+
+################ 11399 t256.sh
+#!/bin/bash
+# PR QubesOS/qubes-core-qrexec#256: policy_pending bounds and signal-killed policy handlers.
+# e2e-l3-s256s runs under the stock qrexec-daemon, e2e-l3-s256p under the PR daemon (swap-start.sh).
+# Both have guivm=e2e-l3-gui, whose fake policy.Ask service never answers, so "ask" calls stay pending.
+set -u
+L=/root/e2e/L3/log256; mkdir -p $L
+exec > >(tee -a $L/run.log) 2>&1
+echo "== $(date -u +%FT%TZ) dom0 $(uname -r) xen $(xl info | awk '/xen_version/{print $3}')"
+grep L3Ask /etc/qubes/policy.d/30-e2e-l3.policy
+for v in e2e-l3-b e2e-l3-gui e2e-l3-s256s; do qvm-start -q $v 2>/dev/null; done
+qvm-run -q -u root --pass-io e2e-l3-gui 'mkdir -p /usr/local/etc/qubes-rpc; printf "#!/bin/sh\nexec sleep 900\n" > /usr/local/etc/qubes-rpc/policy.Ask; chmod +x /usr/local/etc/qubes-rpc/policy.Ask; echo 10000000 > /sys/module/xen_gntalloc/parameters/limit; sync'
+dpid() { pgrep -f "qrexec-daemon .* $1 " | head -1; }
+for v in e2e-l3-s256s e2e-l3-s256p; do echo "$v: guivm=$(qvm-prefs $v guivm) daemon pid $(dpid $v) exe $(sha256sum /proc/$(dpid $v)/exe | cut -c1-16)"; done
+echo "reference: stock daemon $(sha256sum /usr/sbin/qrexec-daemon | cut -c1-16), PR build $(rpm2cpio /root/e2e/L3/rpms/qrexec-256-f41/rpms/qubes-core-qrexec-dom0-4*.rpm | cpio -i --quiet --to-stdout ./usr/sbin/qrexec-daemon | sha256sum | cut -c1-16)"
+
+echo; echo "== A: a policy handler (forked by qrexec-daemon) is killed by SIGKILL while the call waits for 'ask'"
+for v in e2e-l3-s256s e2e-l3-s256p; do
+  qvm-run -q --pass-io $v 's=$(date +%s); timeout 60 qrexec-client-vm e2e-l3-b test.L3Ask </dev/null >/tmp/a.out 2>&1; rc=$?; echo "caller exit=$rc after $(( $(date +%s)-s )) s (124 = still waiting at 60 s)"; sed "s/^/  out: /" /tmp/a.out' &
+  sleep 5
+  d=$(dpid $v); kids=$(pgrep -P $d | tr '\n' ' ')
+  echo "$v: daemon $d children: $kids"
+  for k in $kids; do kill -9 $k && echo "killed handler $k at $(date +%T)"; done
+  wait $!
+  echo "  daemon log: $(tail -n 3 /var/log/qubes/qrexec.$v.log | tr '\n' ' ' | cut -c1-400)"
+  echo "  later normal call: $(qvm-run -q --pass-io $v 'echo x | timeout 20 qrexec-client-vm e2e-l3-b test.L3Count; echo exit=$?' | tr '\n' ' ')"
+done
+
+echo; echo "== B: all 256 policy_pending slots in use, then a local client sends MSG_SERVICE_CONNECT with an unknown ident"
+cat > $L/connect.py <<'EOF'
+import socket, struct, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/var/run/qubes/qrexec." + sys.argv[1])
+h = s.recv(8); t, n = struct.unpack("<II", h); ver = s.recv(n)
+s.sendall(struct.pack("<II", 0x300, 4) + ver)
+body = struct.pack("<II", 0, 0) + b"L3UNMATCHED\0"
+s.sendall(struct.pack("<II", 0x202, len(body)) + body)
+print("sent MSG_SERVICE_CONNECT ident L3UNMATCHED; daemon closed:", s.recv(64) == b"")
+EOF
+for v in e2e-l3-s256s e2e-l3-s256p; do
+  qvm-run -q --pass-io $v 'for i in $(seq 256); do timeout 120 qrexec-client-vm e2e-l3-b test.L3Ask </dev/null >/dev/null 2>&1 & done; sleep 1; echo started 256 calls'
+  for i in $(seq 30); do n=$(pgrep -c -P $(dpid $v)); [ "$n" -ge 256 ] && break; sleep 2; done
+  echo "$v: pending handlers (children of the daemon): $n"
+  python3 $L/connect.py $v
+  sleep 1
+  echo "  daemon log: $(grep -a 'not requested or already handled' /var/log/qubes/qrexec.$v.log | tail -n 1 | cat -v | cut -c1-300)"
+  echo "  daemon $(dpid $v >/dev/null && echo alive || echo GONE)"
+  pkill -9 -P $(dpid $v) 2>/dev/null
+done
+qvm-run -q -u root --pass-io e2e-l3-gui 'pkill -f "sleep 900"'
+qvm-shutdown -q --wait e2e-l3-s256s e2e-l3-s256p e2e-l3-gui e2e-l3-b
+echo "== done $(date -u +%FT%TZ)"
+
+
+======== trace-check.txt (each line of the code blocks of body.md looked up in the published raw logs; lines marked ? are commands, cut marks or labels, not log lines)
+== 11399: 29 source lines
+   [### Actual behavior] 6 lines, 0 not in the sources

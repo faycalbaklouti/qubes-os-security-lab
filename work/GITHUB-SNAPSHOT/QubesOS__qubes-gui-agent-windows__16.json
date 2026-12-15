@@ -1,0 +1,103 @@
+{
+ "__typename": "PullRequest",
+ "number": 16,
+ "title": "vchan-handlers: ignore keycodes outside the keymap tables [bug:low]",
+ "body": "`HandleKeypress()` passes the 32-bit `keycode` from `MSG_KEYPRESS` to `SynthesizeKeycode()`, which indexes the 256-entry `g_KeycodeToScancode` and `g_KeycodeName` tables without a bounds check. This change rejects keycodes `>= 256` right after reading the message in `HandleKeypress()`, skipping CapsLock handling, key synthesis, and the SAS check.\n\nThe GUI daemon is trusted, so this is defense-in-depth against malformed messages.\n\n### Verification\n\nCompiled `HandleKeypress()`, `SynthesizeKeycode()`, and `xorg-keymap.c` with mingw-w64 (`-std=c17 -Wall -Wextra -Werror`) into a Win64 test driver under Wine 10.0:\n\n| Keycode | `master` | This branch |\n|---|---|---|\n| `0x26` (`A`) | sends scancode `0x1e` | sends scancode `0x1e` |\n| `0x100` / `0x41414141` (with CapsLock mismatch) | toggles CapsLock, then access violation | logs warning, ignores message without `SendInput` or `SignalSASEvent` |\n\nNot tested in a live Windows qube.\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:51:03Z",
+ "updatedAt": "2026-12-14T04:42:14Z",
+ "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/16",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T16:14:08Z",
+    "updatedAt": "2026-12-10T16:14:08Z",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/16#issuecomment-7592437477",
+    "body": "Moved the check to `HandleKeypress()` right after `VchanReceiveBuffer()`, so invalid keycodes skip CapsLock handling, key synthesis, and the SAS check too.\n\nWritten with AI assistance."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-14T04:42:14Z",
+    "updatedAt": "2026-12-14T04:42:14Z",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/16#issuecomment-7687836398",
+    "body": "The red CI here comes from the Windows builder, not from this change. The `r4.3:build:vm-win10` job failed while building the `core-agent-windows` dependency, before it got to gui-agent-windows. Copying files into the disposable build qube hit a vchan timeout:\n\n```\n[qb] An error occurred: core-agent-windows:vm-windows-10.x86_64:vs2022/core-agent-windows.sln: Failed to build solution: Failed to run command in qube disp5625: Failed to copy-in: 2026-12-10 16:30:11.033 qrexec-client-vm[2221]: vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout.\n```\n\nLog: https://gitlab.com/QubesOS/qubes-gui-agent-windows/-/jobs/18852052357\n\nThe same job passed on #15 about 45 minutes later, so a pipeline retry should clear it.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/keycode-bounds",
+ "headRefOid": "dc8ae589b996051196587172613a72ddc943ce24",
+ "baseRefName": "master",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": [
+   {
+    "author": {
+     "login": "omeg"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-10T16:11:00Z",
+    "body": "Input source is gui daemon, so the impact is limited. As defense in depth it's a good catch.\nThe check should be in `HandleKeypress()` though to eliminate any other processing in case of invalid key code.",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/16#pullrequestreview-6283644424",
+    "comments": {
+     "nodes": []
+    }
+   },
+   {
+    "author": {
+     "login": "omeg"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "APPROVED",
+    "submittedAt": "2026-12-10T16:19:48Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-gui-agent-windows/pull/16#pullrequestreview-6283802579",
+    "comments": {
+     "nodes": []
+    }
+   }
+  ]
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "dc8ae589b996051196587172613a72ddc943ce24",
+     "messageHeadline": "vchan-handlers: ignore keycodes outside the keymap tables",
+     "message": "vchan-handlers: ignore keycodes outside the keymap tables\n\nHandleKeypress() passed the 32-bit keycode from MSG_KEYPRESS to\nSynthesizeKeycode(), which indexes the 256-entry g_KeycodeToScancode\nand g_KeycodeName tables without a bounds check.\n\nReject keycodes >= ARRAYSIZE(g_KeycodeToScancode) right after reading\nthe message in HandleKeypress() so invalid keycodes skip CapsLock\ntoggling, key synthesis, and SAS checks as well.",
+     "authoredDate": "2026-12-10T16:13:43Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "gui-agent/vchan-handlers.c",
+    "additions": 6,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

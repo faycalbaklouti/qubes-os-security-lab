@@ -1,0 +1,29 @@
+1. Call `vm.firewall.save()` before resuming qubes in `QubesInternalAPI.suspend_post()` for every local non-dom0 qube that has an expiring firewall rule; the diff (commit `a65a97bc186a4c1c73e7a699f2a1094789bd19c5`, tree `39ec465fc88a3ba39425fbffecf94f978697195c`) does only that, with the domain filter, per-qube error guard, and unit test required to keep resume and existing tests intact.
+
+2. `qubes.firewall.Firewall.save()` (`qubes/firewall.py:517-560`) owns dropping expired rules on save, emitting `firewall-changed` (which updates the net qube's QubesDB via `NetVMMixin.on_firewall_changed()` at `qubes/vm/mix/net.py:757`), and scheduling `_expire_rules()` via `loop.call_later()`.
+   - Expiry/timer logic in the diff: `qubes/api/internal.py:416` checks only whether any rule carries a non-empty `expire` attribute before calling `vm.firewall.save()`; it does not check `.expired`, filter out rules, or schedule timers.
+   - Local non-dom0 domain filtering in the diff: `qubes/api/internal.py:410-414` repeats the `for vm in self.app.domains:` loop with `AdminVM` and `LocalVM` checks already present four times in `qubes/api/internal.py` (`319-323`, `363-367`, `423-427`, `437-441`, as extended in commit `ec5e1b24`).
+
+3. Searched `qubes/api/internal.py`, `qubes/api/admin.py`, `qubes/firewall.py`, `qubes/vm/mix/net.py`, `qubes/vm/qubesvm.py`, `qubes/tests/api_internal.py`, and `qubes/tests/firewall.py`, plus `git grep` across `qubes/` for `.firewall`, `expire`, `_expire_rules`, `call_later`, `firewall-changed`, `SuspendPost`, `domain-resumed`, `domain-pre-unpaused`, `domain-unpaused`, `PREVIOUSLY_PAUSED`, `LocalVM`, `AdminVM`, `QubesVM`, `NetVMMixin`, and `broad-except`.
+   - Reused by the diff: `Firewall.save()` (`qubes/firewall.py:517`) and its `firewall-changed` handler (`qubes/vm/mix/net.py:757`); `qubes.api.internal.PREVIOUSLY_PAUSED` (`qubes/api/internal.py:33`); `TC_00_API_Misc`, `create_mockvm()`, and `call_mgmt_func()` (`qubes/tests/api_internal.py:42,64,83`).
+   - Present but not suitable here: `Firewall._expire_rules()` (`qubes/firewall.py:510`) is private and its responsibility is being changed in [qubes-core-admin#999](https://github.com/QubesOS/qubes-core-admin/pull/999); `domain-resumed` (`qubes/vm/qubesvm.py:2231`) fires after wakeup and misses paused/halted qubes; `domain-pre-unpaused` (`qubes/vm/qubesvm.py:2242`) runs only for `unpause()` and not `pMWakeup()`; `TC_10_Firewall` (`qubes/tests/firewall.py:473`) tests `Firewall` in isolation rather than `internal.SuspendPost`; no domain-iteration helper exists in `qubes/api/internal.py`.
+
+4. None of the hunks, branches, or tests should be deleted.
+   - `qubes/api/internal.py:406-409`: explains why awake-clock expiry must run before resume and why non-expired timers also need saving (matches marmarek's request for explanatory comments on non-obvious cases in [qubes-core-admin#876](https://github.com/QubesOS/qubes-core-admin/pull/876)).
+   - `qubes/api/internal.py:410-414`: keeping a separate pre-resume loop instead of merging into `423-431` makes the ordering invariant explicit rather than depending on the absence of an `await` inside the resume loop, matching the separate per-phase loops in commit `ec5e1b24`.
+   - `qubes/api/internal.py:415-419`: `any(rule.expire ...)` avoids rewriting `firewall.xml` and reloading QubesDB for every qube on every resume while still re-arming timers for non-expired temporary rules; the `except Exception` guard prevents an unparsable `firewall.xml`, invalid rule, or QubesDB failure on any local qube (reproduced on the built package with a truncated `firewall.xml`) from aborting resume for all qubes, matching `qubes/api/internal.py:378`.
+   - `qubes/tests/api_internal.py:76`: needed because `create_mockvm()` specs `qubes.vm.LocalVM` (which lacks `NetVMMixin.firewall`), so existing `test_001_suspend_post` needs a default empty `firewall` mock.
+   - `qubes/tests/api_internal.py:222-246`: tests the three behaviours stated in the commit message (expiring qube saved, plain qube skipped, save before resume). No test exercises a guard (`AdminVM`/`LocalVM` filtering or `except Exception`) merely for coverage.
+
+5. No operators, defaults, packaging files, or public API signatures change.
+   - Runtime side effects beyond running qubes with already-expired rules: `suspend_post()` now triggers lazy loading of `vm.firewall` (`firewall.xml`) for all local non-dom0 qubes, including halted and previously paused ones (consistent with marmarek's comment on [qubes-core-admin#999](https://github.com/QubesOS/qubes-core-admin/pull/999) that always loading firewalls is acceptable), and saves firewalls for halted or previously paused qubes that carry `expire=` rules (halted qubes do not trigger QubesDB updates because `on_firewall_changed()` checks `self.is_running()`). On `main` without `#999`, `Firewall.save()` does not strip expired rules from `self.rules` in memory and does not cancel the pre-suspend timer, so a second suspend before the stale timer fires calls `save()` once more and the stale timer still fires once later.
+   - Existing tests: no existing test method is edited; `TC_00_API_Misc.create_mockvm()` (`qubes/tests/api_internal.py:76`) adds a default empty `firewall` mock.
+
+BLOCKING: none
+
+NON-BLOCKING:
+- `qubes/tests/api_internal.py:223-224,228-229` sets the `qrexec` feature and `is_running` return value on both mock VMs, which only exercises the unrelated `qubes.SuspendPostAll` loop and is not needed by the firewall assertions | drop the `features` argument and `is_running` setup lines from both mocks if this test is ever touched again.
+- `qubes/tests/api_internal.py:244` states in its comment that expired rules must be gone before any qube runs again, while lines 245-246 check call order only on `expiring_vm` | remove that comment or tighten its wording to match the single-qube assertion if edited.
+
+CHOICE: n/a
+VERDICT: ship

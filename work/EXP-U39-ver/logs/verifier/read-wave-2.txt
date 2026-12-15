@@ -1,0 +1,274 @@
+$ timeout 40 ssh -o BatchMode=yes aws 'sed -n 1,200p /srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md'
+[exit 0]
+# Judge queue
+
+Lanes that finish a planned public text (PR body, issue edit, new issue or PR, comment, reply, mail) do not post it.
+They add one manifest here and stop. Standing judge workers, which wrote none of these texts, review each item
+independently and post it.
+
+## Adding an item (lanes)
+Write `items/<id>.json`, where `<id>` is `<lane>-<short-name>` (no spaces):
+
+    {"id": "...", "lane": "...", "kind": "pr-body-edit | issue-edit | new-issue | new-pr | comment | reply | mail",
+     "target": "owner/repo#N, or the mail thread Message-ID",
+     "planned": ["/srv/qubes-lab/runs/completion-20261212/<lane>/<file>", "..."],
+     "proof": "tracker permalink", "not_before": "ISO-8601 UTC or empty",
+     "notes": "anything the judge must know: maintainer requests, untested scope, branches, signing"}
+
+## Processing an item (judge workers)
+1. Claim it with `mkdir claimed/<id>`. If mkdir fails, another worker has it. Skip items whose `not_before` is in
+   the future (a real dependency only; fixed waits were dropped on 14 Dec: the user said "no need for arbitrary delays like 24h for anything", so lanes leave not_before empty).
+2. Re-read the live target in full: body, every comment and review, the diff. The maintainer's latest word wins over
+   the plan.
+3. Judge it with `/tmp/opencode/completion-20261212/CLARITY-RULES.md`, rules 6a-7f in
+   `~/.config/opencode/AGENTS.md` (maintainer-view pre-review, title suffix, the qubes-issues templates,
+   `Written with AI assistance.` last on QubesOS), and the skills `qubes-maintainer-review` and
+   `clear-human-communication`. Fix what is unclear or overstated. Drop anything that wastes maintainers' time.
+   Also `qubes-code-quality` (run C8 on PRs) and `qubes-description-quality` (run D6 on every text; a known "no" means fix or hold).
+   Mechanical check: run `~/.omo/agent/skills/qubes-description-quality/tools/style-check` on the final body (`--kind pr-body|issue|comment|reply|mail --repo <owner/name> --title "<title>"`), on every commit message (`--kind commit-msg --repo <owner/name>`) and on the branch (`--kind shape --git <checkout> --base <base> --last-review <time of the last review by another person>`); paste the output into the judge note with the tree hash it prints, post nothing that has a FAIL, and write one sentence per WARN. Before publishing a tracker advisory or proof README, run it with `--kind issue`.
+   Submission council (user rule, 14 Dec 2026; skill qubes-submission-council): post an item only when its council record is complete and clean (PLAN.md with options and the maintainers' preferred one, every round's SUMMARY.md and RESPONSES.md, the last round RESULT: clean, the posted text and code identical to the last round's artifacts). If it is missing, run the council yourself from aws2 (/srv/lanes/council.py) or hold the item and say what is missing. Patches must be written by Claude Fable 5.2.
+   Second family = the family that actually did the work (user rule: a second model family reviews every security item): check the finder's and verifier's transcripts (model of each assistant message, on aws2 /srv/lanes/<lane>/out.jsonl); a lane configured for Fable or GPT often ran mostly on the Gemini fallback. If both were effectively the same family, hold the item until a cross-family review (<lane>-XFAM) confirms it.
+   Kind follows demonstrated impact (user, 14 Dec, after the #11350 mistake): a tag is sec or bug only by the four grounds under the project's threat model; security support, a QSB, tracker folder, rarity or opt-in status lower the priority, never the kind; an issue and its fix PRs share the tag; never tag below a maintainer's security label without a stated reason.
+   Who wrote it (user, 14 Dec: Gemini never writes what we submit or what users read): before posting or publishing, check the model that wrote each part (lane SUMMARY.md and transcript). Submitted code must be Fable's; submitted prose and user-facing docs (proof READMEs, advisories, WORKAROUNDS, README and docs pages) must be Opus's. Anything a Gemini model wrote there goes back for a rewrite first. A judge session that is itself running as a Gemini refusal fallback posts and publishes nothing; it holds the item with that reason.
+   Model disclosure (user, 14 Dec: "always disclose fully which models used for all steps in all issue/PRs"): every issue and PR body gets one plain line before `Written with AI assistance.`: `Models used: finding by <model>, verification by <model>, patch by <model>, review by <models>, text by <model>.` (the steps that apply; every model that did part of a step, fallbacks included), taken from the lanes' SUMMARY.md model records and the transcripts' model mix on aws2 (/srv/lanes/<lane>/out.jsonl), never from memory; a comment ends `Written with AI assistance (<steps and models>).`
+
+
+
+
+
+4. Post or edit once. Sign commits with C639016166787AC6. Send mail with `/home/user/perf2/mail/hsend.py`, holding
+   the lock `flock /tmp/opencode/completion-20261212/.mail.lock`, with `hydroxide-serve.sh` before and
+   `hydroxide-restore.sh` after, even on failure. Log every public action with
+   `/tmp/opencode/completion-20261212/log_action.sh`.
+5. Write `done/<id>.md` (what was posted, URLs, what you changed and why) or `held/<id>.md` (why not, and what would
+   unblock it). Never post on Matrix; the orchestrator does that.
+
+$ timeout 40 ssh -o BatchMode=yes aws 'f=/srv/qubes-lab/tracker/docs/submissions.md; ls -la $f; grep -inE "alloc_remap|intremap|irte|multi.?msi|msixtbl|mmio_ro|msi-x|msix|quarantine|host_maskall|pci_clean_dpci|msi_desc|xen-devel.*msi" $f | head -40; echo ---; grep -rilE "alloc_remap_entry|msixtbl_pt_register|MULTI_MSI|host_maskall|quarantine_init" /srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/ 2>/dev/null | head -20; echo ---; grep -rilE "alloc_remap_entry|msixtbl_pt_register|host_maskall" /srv/qubes-lab/tracker/advisories /srv/qubes-lab/tracker/proofs /srv/qubes-lab/tracker/docs 2>/dev/null | head -20'
+[exit 0]
+-rw-rw-r-- 1 ubuntu ubuntu 67003 Dec 14 17:48 /srv/qubes-lab/tracker/docs/submissions.md
+---
+---
+
+$ ls -la /srv/lanes/EXP-U39-ver/u39/logs | head -80; for d in /srv/lanes/EXP-U39-ver/u39/finding-*; do echo "== $d"; ls $d $d/poc $d/patch 2>/dev/null | head -30; done
+[exit 0]
+total 264
+drwxr-xr-x  2 ubuntu ubuntu  4096 Dec 14 16:35 .
+drwxr-xr-x 15 ubuntu ubuntu  4096 Dec 14 16:37 ..
+-rw-rw-r--  1 ubuntu ubuntu  6112 Dec 14 16:17 amd-tcg-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  6145 Dec 14 16:17 amd-tcg-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  5091 Dec 14 16:20 c10v2-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  5091 Dec 14 16:21 c10v2-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  5122 Dec 14 16:20 c10v2-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  5122 Dec 14 16:21 c10v2-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  9333 Dec 14 10:16 c1-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  9505 Dec 14 10:19 c1-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1725 Dec 14 15:50 c2-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1533 Dec 14 15:59 c2-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1646 Dec 14 15:50 c2-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1502 Dec 14 15:59 c2-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu 10510 Dec 14 15:51 c3-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu 10510 Dec 14 16:00 c3-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu 10439 Dec 14 15:51 c3-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu 10439 Dec 14 16:00 c3-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1052 Dec 14 15:46 c4p30-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1402 Dec 14 15:49 c4p30-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1661 Dec 14 15:46 c4p30-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1697 Dec 14 15:50 c4p30-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  4359 Dec 14 15:52 c7vtd-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  3898 Dec 14 16:01 c7vtd-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  4349 Dec 14 15:52 c7vtd-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  3892 Dec 14 16:01 c7vtd-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1022 Dec 14 11:54 dm5-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1022 Dec 14 12:37 dm5-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1771 Dec 14 11:54 dm5-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1701 Dec 14 12:38 dm5-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1135 Dec 14 11:55 dm6-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1135 Dec 14 12:40 dm6-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  1710 Dec 14 11:56 dm6-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1737 Dec 14 12:40 dm6-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu   855 Dec 14 11:53 f1b-f1-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  1415 Dec 14 11:53 f1b-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  5901 Dec 14 11:29 h3b-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  5897 Dec 14 11:29 h3b-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  2366 Dec 14 16:09 h3full-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  2455 Dec 14 16:15 h3full-patched-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  2360 Dec 14 16:09 h3full-stock-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  2449 Dec 14 16:15 h3full-stock-rel.log
+-rw-rw-r--  1 ubuntu ubuntu  3047 Dec 14 16:27 reg-patched-dbg.log
+-rw-rw-r--  1 ubuntu ubuntu  3019 Dec 14 16:27 reg-patched-rel.log
+== /srv/lanes/EXP-U39-ver/u39/finding-01
+/srv/lanes/EXP-U39-ver/u39/finding-01:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-01/patch:
+0003-VT-d-return-start-index-of-contiguous-block-in-alloc.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-01/poc:
+c3-patched-dbg.log
+c3-patched-rel.log
+c3-stock-dbg.log
+c3-stock-rel.log
+run_vtd_c3.sh
+u39-dmprobe-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-02
+/srv/lanes/EXP-U39-ver/u39/finding-02:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-02/patch:
+0002-x86-msi-reject-MSI-MSI-X-mode-switch-while-vectors-a.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-02/poc:
+c2-patched-dbg.log
+c2-patched-rel.log
+c2-stock-dbg.log
+c2-stock-rel.log
+run_vtd_c2.sh
+u39-dmprobe-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-03
+/srv/lanes/EXP-U39-ver/u39/finding-03:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-03/patch:
+0004-x86-irq-validate-MULTI_MSI-count-and-pirq-range-when.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-03/poc:
+c4p30-patched-dbg.log
+c4p30-patched-rel.log
+c4p30-stock-dbg.log
+c4p30-stock-rel.log
+run_vtd_c4.sh
+u39-dmprobe-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-04
+/srv/lanes/EXP-U39-ver/u39/finding-04:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-04/patch:
+0005-x86-hvm-verify-desc-msi_desc-in-PT_IRQ_TYPE_MSI-bind.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-04/poc:
+dm5-patched-dbg.log
+dm5-patched-rel.log
+dm5-stock-dbg.log
+dm5-stock-rel.log
+run_dmprobe.sh
+u39-dmprobe-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-05
+/srv/lanes/EXP-U39-ver/u39/finding-05:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-05/patch:
+0006-x86-vmsi-validate-MSI-X-capability-and-balance-msixt.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-05/poc:
+dm6-patched-dbg.log
+dm6-patched-rel.log
+dm6-stock-dbg.log
+dm6-stock-rel.log
+run_dmprobe.sh
+u39-dmprobe-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-06
+/srv/lanes/EXP-U39-ver/u39/finding-06:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-06/patch:
+0007-x86-iommu-avoid-clearing-MFN-0-in-quarantine_init-wh.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-06/poc:
+c7vtd-patched-dbg.log
+c7vtd-patched-rel.log
+c7vtd-stock-dbg.log
+c7vtd-stock-rel.log
+run_vtd_c7.sh
+== /srv/lanes/EXP-U39-ver/u39/finding-07
+/srv/lanes/EXP-U39-ver/u39/finding-07:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-07/patch:
+0011-x86-msi-clear-host_maskall-on-msix_capability_init-error-F1.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-07/poc:
+amd-tcg-patched-dbg.log
+amd-tcg-stock-dbg.log
+c10v2-patched-dbg.log
+c10v2-patched-rel.log
+c10v2-stock-dbg.log
+c10v2-stock-rel.log
+f1b-f1-dbg.log
+f1b-stock-dbg.log
+u39_maskall_leak.py
+== /srv/lanes/EXP-U39-ver/u39/finding-08
+/srv/lanes/EXP-U39-ver/u39/finding-08:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-08/patch:
+0001-x86-msi-free-MSI-descriptors-via-RCU-H3-C1.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-08/poc:
+c1-stock-rel.log
+h3b-patched-dbg.log
+h3b-stock-dbg.log
+h3full-patched-dbg.log
+h3full-patched-rel.log
+h3full-stock-dbg.log
+h3full-stock-rel.log
+reg-patched-dbg.log
+reg-patched-rel.log
+run_vtd_h3_full.sh
+run_vtd_reg.sh
+u39-h3-hammer-main.c
+u39-msix-race-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-09
+/srv/lanes/EXP-U39-ver/u39/finding-09:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-09/patch:
+0010-x86-vmsi-drop-stale-msixtbl-entries-on-deassign-and-.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-09/poc:
+c10v2-patched-dbg.log
+c10v2-stock-dbg.log
+run_vtd_c10_c6b_v2.sh
+u39-c10-guest-main.c
+== /srv/lanes/EXP-U39-ver/u39/finding-10
+/srv/lanes/EXP-U39-ver/u39/finding-10:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-10/patch:
+0008-x86-hvm-pt-re-check-dpci-softirq-after-ERESTART-and-.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-10/poc:
+h3b-patched-dbg.log
+h3b-stock-dbg.log
+run_h3.sh
+== /srv/lanes/EXP-U39-ver/u39/finding-11
+/srv/lanes/EXP-U39-ver/u39/finding-11:
+patch
+poc
+report.md
+
+/srv/lanes/EXP-U39-ver/u39/finding-11/patch:
+0009-x86-msi-scale-PBA-size-by-sizeof-unsigned-long-for-m.patch
+
+/srv/lanes/EXP-U39-ver/u39/finding-11/poc:
+reg-patched-dbg.log
+reg-patched-rel.log

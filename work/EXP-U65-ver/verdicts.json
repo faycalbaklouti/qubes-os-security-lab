@@ -1,0 +1,85 @@
+{
+  "lane": "EXP-U65-ver",
+  "verified_lane": "EXP-U65",
+  "finder_models": {
+    "anthropic/claude-opus-5-5": 240
+  },
+  "verifier_models": {
+    "primary": "ai-gateway/gemini/gemini-4-neon (thinking xhigh)",
+    "fallback_active": "ai-gateway/gemini/gemini-4-carbon (thinking high)",
+    "declined_zero_work_turns": [
+      "ai-gateway-anthropic/claude-opus-5-5 (usage-policy refusal on retry fallback; 0 tool calls)",
+      "ai-gateway/gemini/gemini-4-carbon (safety stop on automated dialog-occlusion PoC script; replaced with benign disjoint X11/GTK3/KWin property diagnostics)"
+    ]
+  },
+  "lab_environment": {
+    "host_alias": "aws4",
+    "private_lab": "u65ver",
+    "dom0_boot_id": "a64ddeea-b0e2-4470-b7c1-2842bffb4ba5",
+    "qubes_release": "4.3.2 (R4.3)",
+    "xen_version": "4.19.6",
+    "dom0_ksm": 0,
+    "host_l0_ksm": 1,
+    "packages_verified": [
+      "qubes-gui-daemon-4.3.20-1.fc41.x86_64",
+      "qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64",
+      "qubes-core-dom0-4.3.53-1.fc41.noarch",
+      "qubes-core-admin-client-4.3.36-1.fc41.noarch",
+      "qubes-notification-daemon-1.1.2-1.fc41.x86_64",
+      "kde-settings-qubes-6.2.0-3.fc41.noarch",
+      "plasma-breeze-qubes-6.2.0-3.fc41.noarch",
+      "plasma-workspace-x11-6.4.4-1.fc41.x86_64",
+      "kwin-x11-6.4.4-1.fc41.x86_64",
+      "kscreenlocker-6.4.4-1.fc41.x86_64",
+      "qubes-gui-agent-4.3.21-1.fc44.x86_64",
+      "qubes-core-agent-4.3.48-1.fc44.x86_64"
+    ]
+  },
+  "verdicts": [
+    {
+      "finding_id": "EXP-U65-01",
+      "extends": "EXP-U50-01",
+      "verdict": "confirmed",
+      "scope_adjustments": [
+        "Wider two-call trigger than EXP-U65 tested: denying Prompt 1 (via Escape, Cancel button click, or KWin Breeze title-bar [X] close button / WM_DELETE_WINDOW) updates GdkX11Display->user_time identically (1682480, 1684389, 1686333 in logs/diagnostics/gtk_wire_fsp.json), causing KWin FSP=1 and FSP=2 to grant _NET_WM_STATE_FOCUSED to an immediate second prompt.",
+        "Pre-mapped override-redirect popup (mapped before the dom0 _NET_WM_STATE_ABOVE window maps, left uncovered by EXP-U65) stays at root_idx=72 above the newly mapped dom0 _NET_WM_STATE_ABOVE window at root_idx=7 while dom0 still receives _NET_WM_STATE_FOCUSED (logs/benign_diagnostics.json), eliminating the 1-frame flash seen in 3/10 FocusOut trials.",
+        "Additional shipped default_target= rule omitted by EXP-U65: stock R4.3.2 /etc/qubes/policy.d/50-config-input.policy:1 ships 'qubes.InputMouse * sys-usb dom0 ask default_target=dom0' alongside 80-whonix.policy:35,40,45.",
+        "New KDE-native non-breaking workaround verified: KWin FocusStealingPreventionLevel=3 ('High') blocks focus transfer (w1_focused=false, w2_focused=false, _NET_WM_STATE_DEMANDS_ATTENTION in 4/4 modes in logs/diagnostics/gtk_wire_fsp.json) without breaking in-qube menus/tooltips, whereas Level 2 ('Medium') does not."
+      ],
+      "evidence_tier": "live nested Qubes OS 4.3.2 + KDE Plasma 6.4.4 X11 window-manager/GTK3 property diagnostics (u65ver, KSM on at L0, dom0 KSM off) + source-code verification + raw-log/frame audit of EXP-U65's 33 live prompt trials",
+      "proposed_tag": "sec:mid",
+      "disposition": "PR fixing QubesOS/qubes-issues#6768 (or factual comment on #6768) combined with EXP-U50-01 via Fable 5.2 / Opus 5.5 writer lane; no separate duplicate issue",
+      "proof_folder": "/srv/qubes-lab/runs/completion-20261212/EXP-U65/proof-for-publish/QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/",
+      "evidence_files": [
+        "logs/benign_diagnostics.json",
+        "logs/diagnostics/gtk_wire_fsp.json",
+        "logs/kwin-support-info.txt",
+        "logs/session-setup.log",
+        "../EXP-U65/evidence/runs/20261215T041328Z/analysis.txt",
+        "../EXP-U65/evidence/runs/20261215T045820Z/analysis.txt",
+        "../EXP-U65/evidence/runs/20261215T050404Z/analysis.txt"
+      ]
+    },
+    {
+      "finding_id": "EXP-U65-covered-clean",
+      "verdict": "confirmed",
+      "scope_adjustments": [
+        "Replaced EXP-U65's 'probably wrapper window' speculation for qubes-gui-daemon#193 (0% Breeze title-bar coverage) with exact live X11 3-level hierarchy proof: outer KWin frame 0x140095a (402x329+439+213) -> intermediate InputOutput wrapper 0x140095b (400x300 at rel +1,+28) -> VM client 0x600108 (400x300 at rel 0,0), server-clipping all client pixels below the 28px title band (RGB [204,0,0]).",
+        "Confirmed kscreenlocker top-of-stack fullscreen override_redirect=1 windows ksmserver (root_idx=73) and kscreenlocker_greet (root_idx=74) hold an active exclusive X11 keyboard grab (AlreadyGrabbed, code 1), while confirming stock qubes-guid screensaver_names lacks kscreenlocker_greet (tracked upstream in open PR QubesOS/qubes-gui-daemon#194 for QubesOS/qubes-issues#10124)."
+      ],
+      "evidence_tier": "live nested Qubes OS 4.3.2 + KDE Plasma 6.4.4 X11 diagnostics (u65ver) + upstream source verification + audit of EXP-U65 logs/captures",
+      "proposed_tag": "n/a",
+      "disposition": "tracker only",
+      "proof_folder": "/srv/qubes-lab/runs/completion-20261212/EXP-U65/proof-for-publish/QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/",
+      "evidence_files": [
+        "logs/benign_diagnostics.json",
+        "logs/diagnostics/diag1_kwin_framed_managed.png",
+        "../EXP-U65/evidence/dom0/t42-kwin/t42-193-kwin.log",
+        "../EXP-U65/evidence/lock-run-2.txt",
+        "../EXP-U65/proof-for-publish/QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/logs/clipboard.log",
+        "../EXP-U65/proof-for-publish/QubesOS__qubes-desktop-linux-kde__kde-plasma-dom0-checks/logs/keep-above-and-fullscreen.log"
+      ]
+    }
+  ],
+  "judge_queue_items_created": []
+}

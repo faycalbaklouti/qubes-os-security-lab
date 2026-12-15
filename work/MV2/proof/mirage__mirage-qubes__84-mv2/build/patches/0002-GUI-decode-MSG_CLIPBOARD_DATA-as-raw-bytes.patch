@@ -1,0 +1,44 @@
+From 7c6238943429e3179a6b2644cc24d61a69570aa5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 14:22:00 +0000
+Subject: [PATCH 2/4] GUI: decode MSG_CLIPBOARD_DATA as raw bytes
+
+gui-daemon sends the clipboard contents directly after the message
+header (untrusted_len = length of the data); there is no inner
+window_id/len struct. The old decoder looked for one, so every real
+clipboard message was rejected as invalid.
+
+Also log only the length at debug level instead of a hexdump of the
+clipboard contents at warning level.
+---
+ lib/gUI.ml | 14 +++-----------
+ 1 file changed, 3 insertions(+), 11 deletions(-)
+
+diff --git a/lib/gUI.ml b/lib/gUI.ml
+index d5fd7e1..6bb39ab 100644
+--- a/lib/gUI.ml
++++ b/lib/gUI.ml
+@@ -79,17 +79,9 @@ let decode_MSG_CLOSE buf =
+   Window_close
+ 
+ let decode_CLIPBOARD_DATA buf =
+-  Log.warn (fun f -> f "Event: CLIPBOARD_DATA: %a" Ohex.pp buf);
+-  let len = get_msg_clipboard_data_len buf |> Int32.to_int in
+-  match
+-    Int32.compare (get_msg_clipboard_data_len buf) 0l = -1
+-    || String.length buf + sizeof_msg_clipboard_data <> len with
+-  | true ->
+-    Logs.warn (fun m -> m "Got invalid CLIPBOARD_DATA msg from dom0");
+-    UNIT ()
+-  | false ->
+-    (* TODO expose the window id of the recipient window *)
+-    Clipboard_data (String.sub buf sizeof_msg_clipboard_data len)
++  Log.debug (fun f -> f "Event: CLIPBOARD_DATA (%d bytes)" (String.length buf));
++  (* gui-daemon sends the clipboard bytes right after the message header *)
++  Clipboard_data buf
+ 
+ let int32_of_window (w : window) : int32 = w.no
+ 
+-- 
+2.43.0
+

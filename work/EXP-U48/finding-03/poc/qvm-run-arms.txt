@@ -1,0 +1,33 @@
+# qubes-fwupdmgr download step: `qvm-run ... --color-output=31 --color-stderr=31` without --filter-escape-chars
+# Host: nested Qubes OS 4.3.2 lab dom0 (aws4 lab1, KSM on at L0), 2026-12-14 ~15:20 UTC
+# Packages: python3-qubesadmin-4.3.36-1.fc41.noarch, qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+# Target: a halted template (debian-13-xfce) with --no-autostart instead of --autostart, so nothing is started;
+# all other flags are those of download_firmware_updates() in fwupd-qubes-dom0-2.0.16-3 and fwupd main d6f859f.
+
+T=debian-13-xfce
+F="--pass-io --quiet --no-autostart --no-shell"
+
+== arm 1: shipped colour flags, output to a pipe
+$ qvm-run $F --color-output=31 --color-stderr=31 -- "$T" true 2>&1 | tail -1
+qvm-run: error: --color-output must be used with --filter-escape-chars
+rc=2
+
+== arm 2: + --filter-escape-chars (the one-line fix), output to a pipe
+$ qvm-run $F --filter-escape-chars --color-output=31 --color-stderr=31 -- "$T" true 2>&1 | tail -1
+[0;31m[0;31m[0m[0mrc=1        (gets past the option check; rc=1 only because the template is halted and --no-autostart)
+
+== arm 3: shipped colour flags, output to a terminal (script -qec)
+$ script -qec "qvm-run $F --color-output=31 --color-stderr=31 -- $T true; echo rc=\$?" /dev/null
+[0;31m[0;31m[0m[0mrc=1        (gets past the option check: --filter-escape-chars defaults on when stdout is a terminal)
+
+debian-13-xfce|Halted   (state unchanged after the three runs)
+
+# Source of the check (dom0, /usr/lib/python3*/site-packages/qubesadmin/tools/qvm_run.py):
+# 335:    if args.color_output and not args.filter_esc:
+# 336:        parser.error("--color-output must be used with --filter-escape-chars")
+# filter_esc defaults to whether stdout is a terminal (lines 131/139, dest="filter_esc").
+
+# Same failure inside qubes-fwupdmgr's real download step (fwupd main d6f859f, output to a pipe),
+# from work/m5/matrix-run2.log, ARM=upstream+fix-check-updatevm CASE=F1:
+# qvm-run: error: --color-output must be used with --filter-escape-chars
+# RESULT=refused RuntimeError: Firmware download failed.

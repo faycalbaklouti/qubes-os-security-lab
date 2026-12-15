@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and inspect all referenced files and rules before delivering the review. I'll stop when the review sections requested by `PROMPT.md` are complete and verified.

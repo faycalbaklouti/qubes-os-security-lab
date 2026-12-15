@@ -1,0 +1,28 @@
+--- a/xen/arch/x86/hvm/vpic.c
++++ b/xen/arch/x86/hvm/vpic.c
+@@ -24,6 +24,7 @@
+  * IN THE SOFTWARE.
+  */
+ 
++#include <xen/delay.h>
+ #include <xen/types.h>
+ #include <xen/event.h>
+ #include <xen/lib.h>
+@@ -335,7 +336,16 @@
+ {
+     if ( vpic->poll )
+     {
+-        vpic->poll = 0;
++        /*
++         * XK-e2e2 LAB-ONLY: the same unlocked read-modify-write of the
++         * flags byte (offset 5, poll is bit 1) as "vpic->poll = 0", with a
++         * 20us delay between the load and the store to widen the window.
++         */
++        volatile uint8_t *b = (volatile uint8_t *)vpic + 5;
++        uint8_t v = *b;
++
++        udelay(20);
++        *b = v & ~2;
+         return vpic_intack(vpic);
+     }
+ 

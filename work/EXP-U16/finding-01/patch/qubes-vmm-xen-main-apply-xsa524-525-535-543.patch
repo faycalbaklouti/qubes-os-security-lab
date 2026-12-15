@@ -1,0 +1,837 @@
+From ecd2455b6f0ec28b131554ee2597499eb1e875bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 22:05:20 +0000
+Subject: [PATCH] Apply XSA-524, XSA-525, XSA-535 and XSA-543 patches
+
+release4.3 carries these as 0503-0510; main (4.22.0) did not, and the
+4.22.0 tarball does not contain them. XSA-525 uses the xen-unstable
+patch set, which applies to 4.22.0 unchanged.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ 0503-xsa524.patch   | 113 ++++++++++++++++++++++++++++++++++++
+ 0504-xsa525-1.patch |  53 +++++++++++++++++
+ 0505-xsa525-2.patch | 136 ++++++++++++++++++++++++++++++++++++++++++++
+ 0506-xsa525-3.patch | 107 ++++++++++++++++++++++++++++++++++
+ 0507-xsa535-1.patch |  69 ++++++++++++++++++++++
+ 0508-xsa535-2.patch | 102 +++++++++++++++++++++++++++++++++
+ 0509-xsa535-3.patch |  95 +++++++++++++++++++++++++++++++
+ 0510-xsa543.patch   |  62 ++++++++++++++++++++
+ xen.spec.in         |   8 +++
+ 9 files changed, 745 insertions(+)
+ create mode 100644 0503-xsa524.patch
+ create mode 100644 0504-xsa525-1.patch
+ create mode 100644 0505-xsa525-2.patch
+ create mode 100644 0506-xsa525-3.patch
+ create mode 100644 0507-xsa535-1.patch
+ create mode 100644 0508-xsa535-2.patch
+ create mode 100644 0509-xsa535-3.patch
+ create mode 100644 0510-xsa543.patch
+
+diff --git a/0503-xsa524.patch b/0503-xsa524.patch
+new file mode 100644
+index 0000000..506c91f
+--- /dev/null
++++ b/0503-xsa524.patch
+@@ -0,0 +1,113 @@
++From: Jan Beulich <jbeulich@suse.com>
++Subject: AMD/IOMMU: allocate (at least) one spare device table entry
++
++Certain IOMMUs have an off-by-one in the upper bounds check of device
++table accesses. Therefore an extra entry is needed, to avoid the IOMMU
++accessing random unrelated memory.
++
++Since the size is reported to the IOMMU in 4k granularity, an extra page
++may need allocating. To keep things simple (as before: full order-N
++allocations), arrange to allocate the next higher order of pages if/as
++necessary. At the same time avoid using / reporting the extra entries.
++
++As struct table_struct's alloc_size field is now only ever written, drop
++the field right away (if for nothing else than to avoid possible Misra
++concerns).
++
++This is CVE-2024-21963 / XSA-524.
++
++Signed-off-by: Jan Beulich <jbeulich@suse.com>
++Acked-by: Andrew Cooper <andrew.cooper3@citrix.com>
++
++--- a/xen/drivers/passthrough/amd/iommu-defs.h
+++++ b/xen/drivers/passthrough/amd/iommu-defs.h
++@@ -104,7 +104,7 @@ struct amd_iommu_dte {
++     /* 0 - 63 */
++     bool v:1;
++     bool tv:1;
++-    unsigned int :5;
+++    unsigned int rsvd:5;
++     unsigned int had:2;
++ #define IOMMU_MAX_PT_LEVELS 6
++     unsigned int paging_mode:3;
++--- a/xen/drivers/passthrough/amd/iommu.h
+++++ b/xen/drivers/passthrough/amd/iommu.h
++@@ -54,7 +54,6 @@ typedef struct cmd_entry
++ struct table_struct {
++     void *buffer;
++     unsigned long entries;
++-    unsigned long alloc_size;
++ };
++ 
++ struct ring_buffer {
++--- a/xen/drivers/passthrough/amd/iommu_init.c
+++++ b/xen/drivers/passthrough/amd/iommu_init.c
++@@ -80,7 +80,8 @@ static void register_iommu_dev_table_in_mmio_space(struct amd_iommu *iommu)
++ 
++     entry = 0;
++     iommu_set_addr_lo_to_reg(&entry, addr_lo >> PAGE_SHIFT);
++-    set_field_in_reg_u32((iommu->dev_table.alloc_size / PAGE_SIZE) - 1,
+++    set_field_in_reg_u32(PFN_UP(iommu->dev_table.entries *
+++                                IOMMU_DEV_TABLE_ENTRY_SIZE) - 1,
++                          entry, IOMMU_DEV_TABLE_SIZE_MASK,
++                          IOMMU_DEV_TABLE_SIZE_SHIFT, &entry);
++     writel(entry, iommu->mmio_base + IOMMU_DEV_TABLE_BASE_LOW_OFFSET);
++@@ -948,8 +949,21 @@ static void disable_iommu(struct amd_iommu *iommu)
++ 
++ static unsigned int __init dt_alloc_size(void)
++ {
++-    return PAGE_SIZE << get_order_from_bytes(ivrs_bdf_entries *
++-                                             IOMMU_DEV_TABLE_ENTRY_SIZE);
+++    unsigned int nr = ROUNDUP(ivrs_bdf_entries,
+++                              PAGE_SIZE / IOMMU_DEV_TABLE_ENTRY_SIZE);
+++
+++    /*
+++     * AMD SN-3060 / CVE-2024-21963
+++     *
+++     * Some IOMMUs read beyond the programmed Device Table limit.  When the
+++     * total size of the Device Table is less than 2M (covering all 2^16 BDFs
+++     * in a single PCI Segment), we must allocate one extra entry to avoid the
+++     * IOMMU reading unrelated memory and treating it as a valid entry.
+++     */
+++    if ( nr < (1U << 16) )
+++        ++nr;
+++
+++    return PAGE_SIZE << get_order_from_bytes(nr * IOMMU_DEV_TABLE_ENTRY_SIZE);
++ }
++ 
++ static void __init deallocate_buffer(void *buf, unsigned long sz)
++@@ -1089,9 +1103,8 @@ static int __init amd_iommu_init_one(struct amd_iommu *iommu, bool intr)
++     if ( !IVRS_MAPPINGS_DEVTAB(ivrs_mappings) )
++         goto error_out;
++ 
++-    iommu->dev_table.alloc_size = dt_alloc_size();
++-    iommu->dev_table.entries = iommu->dev_table.alloc_size /
++-                               IOMMU_DEV_TABLE_ENTRY_SIZE;
+++    /* There may be trailing "scratch" entries, which should not be used. */
+++    iommu->dev_table.entries = ivrs_bdf_entries;
++     iommu->dev_table.buffer = IVRS_MAPPINGS_DEVTAB(ivrs_mappings);
++ 
++     enable_iommu(iommu);
++@@ -1255,11 +1268,21 @@ static int __init cf_check amd_iommu_setup_device_table(
++          * IOMMU_DEV_TABLE_INT_CONTROL_ABORTED all being zero, and us also
++          * wanting at least TV, GV, I, and EX set to false.
++          */
++-        for ( bdf = 0, size /= sizeof(*dt); bdf < size; ++bdf )
+++        for ( bdf = 0; bdf < ivrs_bdf_entries; ++bdf )
++             dt[bdf] = (struct amd_iommu_dte){
++                           .v = true,
++                           .iv = iommu_intremap,
++                       };
+++
+++        /*
+++         * Prefill extra DTEs such that their use will raise an
+++         * ILLEGAL_DEV_TABLE_ENTRY event.
+++         */
+++        for ( size /= sizeof(*dt); bdf < size; ++bdf )
+++            dt[bdf] = (struct amd_iommu_dte){
+++                          .v = true,
+++                          .rsvd = 3, /* As per AMD recommendation. */
+++                      };
++     }
++ 
++     /* Add device table entries */
+diff --git a/0504-xsa525-1.patch b/0504-xsa525-1.patch
+new file mode 100644
+index 0000000..24df989
+--- /dev/null
++++ b/0504-xsa525-1.patch
+@@ -0,0 +1,53 @@
++From: Andrew Cooper <andrew.cooper3@citrix.com>
++Subject: x86/spec-ctrl: Rename tsa_calculations()
++
++... and adjust some comments in preparation to cope with the second TSA
++variant.
++
++No functional change.
++
++This is part of XSA-525.
++
++Signed-off-by: Andrew Cooper <andrew.cooper3@citrix.com>
++Acked-by: Roger Pau Monné <roger@xenproject.org>
++
++diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
++index bc8538a56f0e..8f77fe4cdb92 100644
++--- a/xen/arch/x86/spec_ctrl.c
+++++ b/xen/arch/x86/spec_ctrl.c
++@@ -1450,11 +1450,11 @@ static void __init rfds_calculations(void)
++ }
++ 
++ /*
++- * Transient Scheduler Attacks
+++ * Transient Scheduler Attacks (Store Queue and L1)
++  *
++  * https://www.amd.com/content/dam/amd/en/documents/resources/bulletin/technical-guidance-for-mitigating-transient-scheduler-attacks.pdf
++  */
++-static void __init tsa_calculations(void)
+++static void __init tsa_sq_l1_calculations(void)
++ {
++     unsigned int curr_rev, min_rev;
++ 
++@@ -2247,9 +2247,9 @@ void __init init_speculation_mitigations(void)
++      * - March 2023, for RFDS.  Enumerate RFDS_CLEAR to mean that VERW now
++      *   scrubs non-architectural entries from certain register files.
++      *
++-     * - July 2025, for TSA.  Introduces VERW side effects to mitigate
++-     *   TSA_{SQ/L1}.  Xen must synthesise the VERW_CLEAR feature based on
++-     *   microcode version.
+++     * - July 2025, for TSA-L1/SQ.  Introduces VERW side effects on Zen3/4.
+++     *   Xen must synthesise the VERW_CLEAR feature based on microcode
+++     *   version.
++      *
++      *   Note, these microcode updates were produced before the remediation of
++      *   the microcode signature issues, and are included in the firwmare
++@@ -2257,7 +2257,7 @@ void __init init_speculation_mitigations(void)
++      */
++     mds_calculations();
++     rfds_calculations();
++-    tsa_calculations();
+++    tsa_sq_l1_calculations();
++ 
++     /*
++      * Parts which enumerate FB_CLEAR are those with now-updated microcode
+diff --git a/0505-xsa525-2.patch b/0505-xsa525-2.patch
+new file mode 100644
+index 0000000..8398008
+--- /dev/null
++++ b/0505-xsa525-2.patch
+@@ -0,0 +1,136 @@
++From: Andrew Cooper <andrew.cooper3@citrix.com>
++Subject: x86/spec-ctrl: Extend TSA-SQ/L1 mitigations to Zen5 CPUs
++
++AMD previously said that Zen5 was not affected by TSA.  This statement has
++been retracted, along with the recommendation to synthesise the TSA_SQ/L1_NO
++bits on Zen5 CPUs.
++
++Simply removing the synthesis of TSA_SQ/L1_NO creates a migration/resume
++problem; VMs which had booted between July 2025 and Nov 2026 on Zen5 would no
++longer be eligible to run on the same system as before.
++
++Tolerate VMs which have seen TSA_SQ/L1_NO, despite knowing this to be an
++unsafe configuration.  The VM is in no worse a position than before.
++
++This is CVE-2024-36350 and CVE-2024-36357, part of XSA-525.
++
++Signed-off-by: Andrew Cooper <andrew.cooper3@citrix.com>
++Acked-by: Roger Pau Monné <roger@xenproject.org>
++
++diff --git a/xen/arch/x86/cpu-policy.c b/xen/arch/x86/cpu-policy.c
++index 48a3185eed8d..e797585528d0 100644
++--- a/xen/arch/x86/cpu-policy.c
+++++ b/xen/arch/x86/cpu-policy.c
++@@ -499,6 +499,23 @@ static void __init guest_common_max_feature_adjustments(uint32_t *fs)
++          * has been around since the 286.
++          */
++         __set_bit(X86_FEATURE_VERW_CLEAR, fs);
+++
+++        /*
+++         * Between July 2025 and Nov 2026, AMD had said that Zen5 was not
+++         * vulnerable to TSA and to synthesise the TSA_SQ/L1_NO bits, but this
+++         * statement has been retracted.
+++         *
+++         * VM's booted during that period on Zen5 CPUs will have seen the
+++         * bits.  Tolerate such VMs; they'll be in no worse a position than
+++         * prior to Nov 2026.
+++         *
+++         * Zen6 enumerates TSA_SQ/L1_NO, so there's no change from this logic.
+++         */
+++        if ( boot_cpu_data.family == 0x1a )
+++        {
+++            __set_bit(X86_FEATURE_TSA_SQ_NO, fs);
+++            __set_bit(X86_FEATURE_TSA_L1_NO, fs);
+++        }
++         break;
++     }
++ 
++@@ -592,6 +609,20 @@ static void __init guest_common_default_feature_adjustments(uint32_t *fs)
++          */
++         if ( !cpu_has_verw_clear )
++             __clear_bit(X86_FEATURE_VERW_CLEAR, fs);
+++
+++        /*
+++         * Between July 2025 and Nov 2026, AMD had said that Zen5 was not
+++         * vulnerable to TSA and to synthesise the TSA_SQ/L1_NO bits, but this
+++         * statement has been retracted.
+++         *
+++         * The max policy has these set for migration compatibility, but a VM
+++         * should not see them by default if the hardware is affected.
+++         */
+++        if ( !cpu_has_tsa_sq_no )
+++            __clear_bit(X86_FEATURE_TSA_SQ_NO, fs);
+++
+++        if ( !cpu_has_tsa_l1_no )
+++            __clear_bit(X86_FEATURE_TSA_L1_NO, fs);
++         break;
++     }
++ 
++diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
++index 8f77fe4cdb92..3132752090da 100644
++--- a/xen/arch/x86/spec_ctrl.c
+++++ b/xen/arch/x86/spec_ctrl.c
++@@ -1467,18 +1467,22 @@ static void __init tsa_sq_l1_calculations(void)
++         return;
++ 
++     /*
++-     * According to the whitepaper, some Fam1A CPUs (Models 0x00...0x4f,
++-     * 0x60...0x7f) are not vulnerable but don't enumerate TSA_{SQ,L1}_NO.  If
++-     * we see either enumerated, assume both are correct ...
+++     * Zen6 and later are stated not to be vulnerable to the 3 known TSA
+++     * variants, and enumerate all TSA_*_NO bits.
+++     *
+++     * Zen5 is vulnerable to all 3.  It gets VERW_CLEAR with new enough
+++     * microcode, which is enumerated in CPUID.
+++     *
+++     * No synthesis should be performed.
++      */
++-    if ( cpu_has_tsa_sq_no || cpu_has_tsa_l1_no )
+++    if ( boot_cpu_data.family > 0x19 )
++         return;
++ 
++     /*
++-     * ... otherwise, synthesise them.  CPUs other than Fam19 (Zen3/4) are
++-     * stated to be not vulnerable.
+++     * Zen2 and older are stated not to be vulnerable, and need to synthesise
+++     * TSA_SQ/L1_NO.
++      */
++-    if ( boot_cpu_data.family != 0x19 )
+++    if ( boot_cpu_data.family < 0x19 )
++     {
++         setup_force_cpu_cap(X86_FEATURE_TSA_SQ_NO);
++         setup_force_cpu_cap(X86_FEATURE_TSA_L1_NO);
++@@ -1486,7 +1490,7 @@ static void __init tsa_sq_l1_calculations(void)
++     }
++ 
++     /*
++-     * Fam19 CPUs get VERW_CLEAR with new enough microcode, but must
+++     * Zen3 and Zen4 get VERW_CLEAR with new enough microcode, but must
++      * synthesise the CPUID bit.
++      */
++     curr_rev = this_cpu(cpu_sig).rev;
++@@ -2254,6 +2258,9 @@ void __init init_speculation_mitigations(void)
++      *   Note, these microcode updates were produced before the remediation of
++      *   the microcode signature issues, and are included in the firwmare
++      *   updates fixing the entrysign vulnerability from ~December 2024.
+++     *
+++     * - September 2026, for TSA-L1/SQ/Fill.  Introduces VERW side effects on
+++     *   Zen5, and enumerates VERW_CLEAR.
++      */
++     mds_calculations();
++     rfds_calculations();
++diff --git a/xen/include/public/arch-x86/cpufeatureset.h b/xen/include/public/arch-x86/cpufeatureset.h
++index 72c1bde7e6fe..d750b490098e 100644
++--- a/xen/include/public/arch-x86/cpufeatureset.h
+++++ b/xen/include/public/arch-x86/cpufeatureset.h
++@@ -402,8 +402,8 @@ XEN_CPUFEATURE(PB_OPT_CTRL,        16*32+32) /*   MSR_PB_OPT_CTRL.IBPB_ALT */
++ XEN_CPUFEATURE(ITS_NO,             16*32+62) /*!A No Indirect Target Selection */
++ 
++ /* AMD-defined CPU features, CPUID level 0x80000021.ecx, word 18 */
++-XEN_CPUFEATURE(TSA_SQ_NO,          18*32+ 1) /*A  No Store Queue Transitive Scheduler Attacks */
++-XEN_CPUFEATURE(TSA_L1_NO,          18*32+ 2) /*A  No L1D Transitive Scheduler Attacks */
+++XEN_CPUFEATURE(TSA_SQ_NO,          18*32+ 1) /*!A No Store Queue Transitive Scheduler Attacks */
+++XEN_CPUFEATURE(TSA_L1_NO,          18*32+ 2) /*!A No L1D Transitive Scheduler Attacks */
++ 
++ #endif /* XEN_CPUFEATURE */
++ 
+diff --git a/0506-xsa525-3.patch b/0506-xsa525-3.patch
+new file mode 100644
+index 0000000..e7f0c27
+--- /dev/null
++++ b/0506-xsa525-3.patch
+@@ -0,0 +1,107 @@
++From: Andrew Cooper <andrew.cooper3@citrix.com>
++Subject: x86/spec-ctrl: Mitigate the new TSA-Fill variant
++
++A new variant of TSA has been found, affecting only Zen5 CPUs.
++
++Updated microcode has been issued.  Unlike the original TSA, this microcode
++does enumerate VERW_CLEAR, so Xen does not need a table of microcode
++revisions.  The handling of VERW_CLEAR for guests is the same as before.
++
++A new CPUID bit, TSA_FILL_NO, indicates that the system is unaffected.  It is
++expected to be set on all Zen6 and later systems.  Zen4 and older are believed
++to be unaffected, and need to synthesise the bit for guests.
++
++This is CVE-2026-0004, part of XSA-525.
++
++Signed-off-by: Andrew Cooper <andrew.cooper3@citrix.com>
++Reviewed-by: Roger Pau Monné <roger@xenproject.org>
++
++diff --git a/xen/arch/x86/include/asm/cpufeature.h b/xen/arch/x86/include/asm/cpufeature.h
++index 4933ad234f78..23a2614634d8 100644
++--- a/xen/arch/x86/include/asm/cpufeature.h
+++++ b/xen/arch/x86/include/asm/cpufeature.h
++@@ -245,6 +245,7 @@ static inline bool boot_cpu_has(unsigned int feat)
++ /* CPUID level 0x80000021.ecx */
++ #define cpu_has_tsa_sq_no       boot_cpu_has(X86_FEATURE_TSA_SQ_NO)
++ #define cpu_has_tsa_l1_no       boot_cpu_has(X86_FEATURE_TSA_L1_NO)
+++#define cpu_has_tsa_fill_no     boot_cpu_has(X86_FEATURE_TSA_FILL_NO)
++ 
++ /* Synthesized. */
++ #define cpu_has_arch_perfmon    boot_cpu_has(X86_FEATURE_ARCH_PERFMON)
++diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
++index 3132752090da..fb015cac5e8f 100644
++--- a/xen/arch/x86/spec_ctrl.c
+++++ b/xen/arch/x86/spec_ctrl.c
++@@ -510,7 +510,7 @@ static void __init print_details(enum ind_thunk thunk)
++      * Hardware read-only information, stating immunity to certain issues, or
++      * suggestions of which mitigation to use.
++      */
++-    printk("  Hardware hints:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
+++    printk("  Hardware hints:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
++            (caps & ARCH_CAPS_RDCL_NO)                        ? " RDCL_NO"        : "",
++            (caps & ARCH_CAPS_EIBRS)                          ? " EIBRS"          : "",
++            (caps & ARCH_CAPS_RSBA)                           ? " RSBA"           : "",
++@@ -537,7 +537,8 @@ static void __init print_details(enum ind_thunk thunk)
++            (e21a & cpufeat_mask(X86_FEATURE_SRSO_NO))        ? " SRSO_NO"        : "",
++            (e21a & cpufeat_mask(X86_FEATURE_SRSO_US_NO))     ? " SRSO_US_NO"     : "",
++            (e21c & cpufeat_mask(X86_FEATURE_TSA_SQ_NO))      ? " TSA_SQ_NO"      : "",
++-           (e21c & cpufeat_mask(X86_FEATURE_TSA_L1_NO))      ? " TSA_L1_NO"      : "");
+++           (e21c & cpufeat_mask(X86_FEATURE_TSA_L1_NO))      ? " TSA_L1_NO"      : "",
+++           (e21c & cpufeat_mask(X86_FEATURE_TSA_FILL_NO))    ? " TSA_FILL_NO"    : "");
++ 
++     /* Hardware features which need driving to mitigate issues. */
++     printk("  Hardware features:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
++@@ -1524,6 +1525,33 @@ static void __init tsa_sq_l1_calculations(void)
++         setup_force_cpu_cap(X86_FEATURE_VERW_CLEAR);
++ }
++ 
+++/*
+++ * Transient Scheduler Attacks (L1-Fill)
+++ *
+++ * https://www.amd.com/content/dam/amd/en/documents/resources/bulletin/technical-guidance-for-mitigating-transient-scheduler-attacks.pdf
+++ */
+++static void __init tsa_fill_calculations(void)
+++{
+++    /* TSA is only known to affect AMD processors at this time. */
+++    if ( boot_cpu_data.vendor != X86_VENDOR_AMD )
+++        return;
+++
+++    /* If we're virtualised, don't attempt to synthesise anything. */
+++    if ( cpu_has_hypervisor )
+++        return;
+++
+++    /*
+++     * Zen6 and later CPUs are expected to enumerate TSA_FILL_NO.
+++     *
+++     * Zen5 CPUs are vulnerable and get VERW_CLEAR in microcode.
+++     *
+++     * Zen4 and earlier are not believed to be affected, but do not enumerate
+++     * TSA_FILL_NO.  Synthesise it.
+++     */
+++    if ( boot_cpu_data.family < 0x1a )
+++        setup_force_cpu_cap(X86_FEATURE_TSA_FILL_NO);
+++}
+++
++ static bool __init cpu_has_gds(void)
++ {
++     /*
++@@ -2265,6 +2293,7 @@ void __init init_speculation_mitigations(void)
++     mds_calculations();
++     rfds_calculations();
++     tsa_sq_l1_calculations();
+++    tsa_fill_calculations();
++ 
++     /*
++      * Parts which enumerate FB_CLEAR are those with now-updated microcode
++diff --git a/xen/include/public/arch-x86/cpufeatureset.h b/xen/include/public/arch-x86/cpufeatureset.h
++index d750b490098e..fb65548381ab 100644
++--- a/xen/include/public/arch-x86/cpufeatureset.h
+++++ b/xen/include/public/arch-x86/cpufeatureset.h
++@@ -404,6 +404,7 @@ XEN_CPUFEATURE(ITS_NO,             16*32+62) /*!A No Indirect Target Selection *
++ /* AMD-defined CPU features, CPUID level 0x80000021.ecx, word 18 */
++ XEN_CPUFEATURE(TSA_SQ_NO,          18*32+ 1) /*!A No Store Queue Transitive Scheduler Attacks */
++ XEN_CPUFEATURE(TSA_L1_NO,          18*32+ 2) /*!A No L1D Transitive Scheduler Attacks */
+++XEN_CPUFEATURE(TSA_FILL_NO,        18*32+ 7) /*A  No L1D-Fill Transitive Scheduler Attacks */
++ 
++ #endif /* XEN_CPUFEATURE */
++ 
+diff --git a/0507-xsa535-1.patch b/0507-xsa535-1.patch
+new file mode 100644
+index 0000000..8f063aa
+--- /dev/null
++++ b/0507-xsa535-1.patch
+@@ -0,0 +1,69 @@
++From: Roger Pau Monne <roger@xenproject.org>
++Date: Mon, 26 Oct 2026 18:11:43 +0100
++Subject: [PATCH 1/3] xen/mm: reorder page vs gfn release order in
++ guest_remove_page()
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++The current order of put_page() and put_gfn() calls can lead to the removed
++page being freed before performing a p2m TLB flush, if the caller of
++guest_remove_page() doesn't hold a reference to the page being unhooked
++from the p2m.
++
++Invert the call order, so that the p2m is unlocked first, possibly carrying
++any deferred flushes, and the page is released afterwards.  This fixes the
++usage of guest_remove_page() in decrease_reservation(), that would
++otherwise free the pages before the p2m flush.
++
++Note there are calls to guest_remove_page() with the p2m lock already held;
++those are dealt with in separate changes.
++
++This is XSA-535 / CVE-2026-119781
++
++Fixes: 09fc40ed3054 ("x86/ept: defer the invalidation until the p2m lock is released")
++Fixes: e1604ea82700 ("x86/hap: Defer NPT P2M TLB flushes")
++Signed-off-by: Roger Pau Monné <roger@xenproject.org>
++Reviewed-by: Jan Beulich <jbeulich@suse.com>
++---
++ xen/common/memory.c | 12 +++++++++---
++ 1 file changed, 9 insertions(+), 3 deletions(-)
++
++diff --git a/xen/common/memory.c b/xen/common/memory.c
++index 4afa2271b7fe..3abdf27d2d3b 100644
++--- a/xen/common/memory.c
+++++ b/xen/common/memory.c
++@@ -408,7 +408,7 @@ out:
++ 
++ int guest_remove_page(struct domain *d, unsigned long gmfn)
++ {
++-    struct page_info *page;
+++    struct page_info *page = NULL;
++ #ifdef CONFIG_X86
++     p2m_type_t p2mt;
++ #endif
++@@ -529,13 +529,19 @@ int guest_remove_page(struct domain *d, unsigned long gmfn)
++     if ( !rc && !is_domain_direct_mapped(d) )
++         put_page_alloc_ref(page);
++ 
++-    put_page(page);
++-
++ #ifdef CONFIG_X86
++  out_put_gfn:
++     put_gfn(d, gmfn);
++ #endif
++ 
+++    /*
+++     * Do the final put page after the p2m flush possibly done when putting the
+++     * gfn.  Otherwise we risk freeing the page while there are stale p2m TLB
+++     * entries.
+++     */
+++    if ( page )
+++        put_page(page);
+++
++     /*
++      * Filter out -ENOENT return values that aren't a result of an empty p2m
++      * entry.
++-- 
++2.55.0
++
+diff --git a/0508-xsa535-2.patch b/0508-xsa535-2.patch
+new file mode 100644
+index 0000000..8db3c65
+--- /dev/null
++++ b/0508-xsa535-2.patch
+@@ -0,0 +1,102 @@
++From: Roger Pau Monne <roger@xenproject.org>
++Date: Tue, 27 Oct 2026 09:02:05 +0100
++Subject: [PATCH 2/3] x86/mm: take an extra page reference in
++ xenmem_add_to_physmap_one()
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++xenmem_add_to_physmap_one() holds the domain's p2m lock when calling
++guest_remove_page(), which inhibits the p2m TLB flush when
++guest_remove_page() releases the gfn.  However xenmem_add_to_physmap_one()
++does not hold a reference to the removed page, and so the page is freed
++when guest_remove_page() calls put_page() on it.  This is problematic, as
++the page is freed before the p2m TLB is flushed.
++
++Modify xenmem_add_to_physmap_one() so it takes a reference to the page to
++be removed, and make sure that reference is only dropped after the p2m lock
++has been released.  Note the GFN to be removed needs to be unshared before
++the reference is taken, as otherwise the call to get_page() would fail if
++the entry is shared.
++
++Also add an ASSERT() to ensure the function is called without the p2m being
++already locked, so that we ensure the last put_gfn() in the function
++performs a p2m flush if needed.
++
++This is XSA-535 / CVE-2026-119782
++
++Signed-off-by: Roger Pau Monné <roger@xenproject.org>
++Acked-by: Jan Beulich <jbeulich@suse.com>
++---
++ xen/arch/x86/mm/p2m.c | 25 +++++++++++++++++++++++--
++ 1 file changed, 23 insertions(+), 2 deletions(-)
++
++diff --git a/xen/arch/x86/mm/p2m.c b/xen/arch/x86/mm/p2m.c
++index bb0356396ce1..588aedbb28bc 100644
++--- a/xen/arch/x86/mm/p2m.c
+++++ b/xen/arch/x86/mm/p2m.c
++@@ -2001,13 +2001,15 @@ int xenmem_add_to_physmap_one(
++     unsigned long idx,
++     gfn_t gfn)
++ {
++-    struct page_info *page = NULL;
+++    struct page_info *page = NULL, *prev_page = NULL;
++     unsigned long gmfn = 0 /* gcc ... */, old_gfn;
++     mfn_t prev_mfn;
++     int rc = 0;
++     mfn_t mfn = INVALID_MFN;
++     p2m_type_t p2mt;
++ 
+++    ASSERT(!p2m_locked_by_me(p2m_get_hostp2m(d)));
+++
++     switch ( space )
++     {
++     case XENMAPSPACE_shared_info:
++@@ -2063,8 +2065,15 @@ int xenmem_add_to_physmap_one(
++      * general, for pages which can subsequently be freed this imperative:
++      * Upon freeing we wouldn't be able to find other mappings in the P2M
++      * (unless we did a brute force search).
+++     *
+++     * FIXME: remove a shared p2m entry directly, without unsharing first.
++      */
++-    prev_mfn = get_gfn(d, gfn_x(gfn), &p2mt);
+++    prev_mfn = get_gfn_unshare(d, gfn_x(gfn), &p2mt);
+++    if ( p2m_is_shared(p2mt) )
+++    {
+++        rc = -ENOMEM;
+++        goto put_all;
+++    }
++ 
++     /* XENMAPSPACE_gmfn: Check if the MFN is associated with another GFN. */
++     old_gfn = get_gpfn_from_mfn(mfn_x(mfn));
++@@ -2084,8 +2093,17 @@ int xenmem_add_to_physmap_one(
++             /* Special pages are simply unhooked from this phys slot. */
++             rc = p2m_remove_page(d, gfn, prev_mfn, PAGE_ORDER_4K);
++         else if ( !mfn_eq(mfn, prev_mfn) )
+++        {
+++            prev_page = mfn_to_page(prev_mfn);
+++            if ( !get_page(prev_page, d) )
+++            {
+++                prev_page = NULL;
+++                rc = -ENXIO;
+++                goto put_all;
+++            }
++             /* Normal domain memory is freed, to avoid leaking memory. */
++             rc = guest_remove_page(d, gfn_x(gfn));
+++        }
++     }
++ 
++     /* Unmap from old location, if any. */
++@@ -2127,6 +2145,9 @@ int xenmem_add_to_physmap_one(
++     if ( page )
++         put_page(page);
++ 
+++    if ( prev_page )
+++        put_page(prev_page);
+++
++     return rc;
++ }
++ 
++-- 
++2.55.0
++
+diff --git a/0509-xsa535-3.patch b/0509-xsa535-3.patch
+new file mode 100644
+index 0000000..31cf3cb
+--- /dev/null
++++ b/0509-xsa535-3.patch
+@@ -0,0 +1,95 @@
++From: Roger Pau Monne <roger@xenproject.org>
++Date: Tue, 27 Oct 2026 09:02:32 +0100
++Subject: [PATCH 3/3] x86/mm: take an extra page reference in p2m_add_foreign()
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++p2m_add_foreign() holds the domain's p2m lock when calling
++guest_remove_page(), which inhibits the p2m TLB flush when
++guest_remove_page() releases the gfn.  However p2m_add_foreign() does not
++hold a reference to the removed page, and so the page is freed when
++guest_remove_page() calls put_page() on it.  This is problematic, as the
++page is freed before the p2m TLB is flushed.
++
++Modify p2m_add_foreign() so it takes a reference to the page to be removed,
++and make sure that reference is only dropped after the p2m lock has been
++released.  Note the GFN to be removed needs to be unshared before the
++reference is taken, as otherwise the call to get_page() would fail if the
++entry is shared.
++
++Also add an ASSERT() to ensure the function is called without the p2m being
++already locked, so that we ensure the last put_gfn() in the function
++performs a p2m flush if needed.
++
++This is XSA-535 / CVE-2026-119783
++
++Signed-off-by: Roger Pau Monné <roger@xenproject.org>
++Acked-by: Jan Beulich <jbeulich@suse.com>
++---
++ xen/arch/x86/mm/p2m.c | 24 ++++++++++++++++++++++--
++ 1 file changed, 22 insertions(+), 2 deletions(-)
++
++diff --git a/xen/arch/x86/mm/p2m.c b/xen/arch/x86/mm/p2m.c
++index 588aedbb28bc..578d00ee3093 100644
++--- a/xen/arch/x86/mm/p2m.c
+++++ b/xen/arch/x86/mm/p2m.c
++@@ -1910,10 +1910,12 @@ static int p2m_add_foreign(struct domain *tdom, unsigned long fgfn,
++ {
++     p2m_type_t p2mt, p2mt_prev;
++     mfn_t prev_mfn, mfn;
++-    struct page_info *page;
+++    struct page_info *page, *prev_page = NULL;
++     int rc;
++     struct domain *fdom;
++ 
+++    ASSERT(!p2m_locked_by_me(p2m_get_hostp2m(tdom)));
+++
++     if ( !arch_acquire_resource_check(tdom) )
++         return -EPERM;
++ 
++@@ -1953,15 +1955,30 @@ static int p2m_add_foreign(struct domain *tdom, unsigned long fgfn,
++     mfn = page_to_mfn(page);
++ 
++     /* Remove previously mapped page if it is present. */
++-    prev_mfn = get_gfn(tdom, gpfn, &p2mt_prev);
+++    prev_mfn = get_gfn_unshare(tdom, gpfn, &p2mt_prev);
+++    if ( p2m_is_shared(p2mt_prev) )
+++    {
+++        rc = -ENOMEM;
+++        goto put_both;
+++    }
+++
++     if ( mfn_valid(prev_mfn) )
++     {
++         if ( is_special_page(mfn_to_page(prev_mfn)) )
++             /* Special pages are simply unhooked from this phys slot */
++             rc = p2m_remove_page(tdom, _gfn(gpfn), prev_mfn, 0);
++         else
+++        {
+++            prev_page = mfn_to_page(prev_mfn);
+++            if ( !get_page(prev_page, tdom) )
+++            {
+++                prev_page = NULL;
+++                rc = -ENXIO;
+++                goto put_both;
+++            }
++             /* Normal domain memory is freed, to avoid leaking memory. */
++             rc = guest_remove_page(tdom, gpfn);
+++        }
++         if ( rc )
++             goto put_both;
++     }
++@@ -1984,6 +2001,9 @@ static int p2m_add_foreign(struct domain *tdom, unsigned long fgfn,
++      */
++     put_gfn(tdom, gpfn);
++ 
+++    if ( prev_page )
+++        put_page(prev_page);
+++
++  put_one:
++     put_page(page);
++ 
++-- 
++2.55.0
++
+diff --git a/0510-xsa543.patch b/0510-xsa543.patch
+new file mode 100644
+index 0000000..34ceaf5
+--- /dev/null
++++ b/0510-xsa543.patch
+@@ -0,0 +1,62 @@
++From: Roger Pau Monne <roger@xenproject.org>
++Date: Thu, 3 Dec 2026 17:53:44 +0100
++Subject: [PATCH] x86/hvm: check the type of grant mappings on unmap
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++When a grant is unmapped from an HVM/PVH guest, Xen removes the p2m entry
++at the address supplied by the guest and releases the pin held by the
++mapping handle.  replace_grant_p2m_mapping() only checks that the entry at
++that address is a grant mapping of the expected frame, not whether it's a
++read-only or a read-write one.
++
++A guest having the same frame mapped both read-write and read-only can
++hence unmap the read-write handle while passing the address of the
++read-only mapping.  The write pin is then dropped, together with the
++writable type reference if one was taken, while the read-write p2m entry
++stays in place backed only by the read pin of the other handle.
++
++Refuse the unmap unless the type of the p2m entry matches the flags the
++handle was mapped with.  The flags passed to the function are already
++those of the existing mapping, so no new parameter is needed.
++
++This is the HVM counterpart of XSA-234, which added the equivalent check
++for PV guests in 16b1414de91b ("gnttab: also validate PTE permissions upon
++destroy/replace").
++
++This is XSA-543 / CVE-2026-142564
++
++Fixes: b37d30c8fc52 ("Mapping grant references into HVM guests, take 2")
++Signed-off-by: Roger Pau Monné <roger@xenproject.org>
++Reviewed-by: Andrew Cooper <andrew.cooper3@citrix.com>
++---
++ xen/arch/x86/hvm/grant_table.c | 5 +++--
++ 1 file changed, 3 insertions(+), 2 deletions(-)
++
++diff --git a/xen/arch/x86/hvm/grant_table.c b/xen/arch/x86/hvm/grant_table.c
++index afe449d8882c..fa8c17199da4 100644
++--- a/xen/arch/x86/hvm/grant_table.c
+++++ b/xen/arch/x86/hvm/grant_table.c
++@@ -38,7 +38,8 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
++                               uint64_t new_addr, unsigned int flags)
++ {
++     unsigned long gfn = (unsigned long)(addr >> PAGE_SHIFT);
++-    p2m_type_t type;
+++    p2m_type_t type, exp_type = (flags & GNTMAP_readonly) ? p2m_grant_map_ro
+++                                                          : p2m_grant_map_rw;
++     mfn_t old_mfn;
++     struct domain *d = current->domain;
++ 
++@@ -46,7 +47,7 @@ int replace_grant_p2m_mapping(uint64_t addr, mfn_t frame,
++         return GNTST_general_error;
++ 
++     old_mfn = get_gfn_query(d, gfn, &type);
++-    if ( !p2m_is_grant(type) || !mfn_eq(old_mfn, frame) )
+++    if ( type != exp_type || !mfn_eq(old_mfn, frame) )
++     {
++         put_gfn(d, gfn);
++         gdprintk(XENLOG_WARNING,
++-- 
++2.55.0
++
+diff --git a/xen.spec.in b/xen.spec.in
+index f975002..3628e8d 100644
+--- a/xen.spec.in
++++ b/xen.spec.in
+@@ -104,6 +104,14 @@ Patch0307: 0307-drivers-char-Add-several-newer-PCI-IDs-for-Intel-LPS.patch
+ Patch0500: 0500-xsa515.patch
+ Patch0501: 0501-gnttab-complete-checking-in-gnttab_copy_buf_valid.patch
+ Patch0502: 0502-gnttab-move-only-local-domain-may-copy-by-frame-chec.patch
++Patch0503: 0503-xsa524.patch
++Patch0504: 0504-xsa525-1.patch
++Patch0505: 0505-xsa525-2.patch
++Patch0506: 0506-xsa525-3.patch
++Patch0507: 0507-xsa535-1.patch
++Patch0508: 0508-xsa535-2.patch
++Patch0509: 0509-xsa535-3.patch
++Patch0510: 0510-xsa543.patch
+ 
+ # Upstreamable patches (600+)
+ Patch0600: 0600-libxl-create-writable-error-xenstore-dir.patch
+-- 
+2.43.0
+

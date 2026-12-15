@@ -1,0 +1,114 @@
+# arm reload-in-timer: _expire_rules() reloads firewall.xml first, as on main
+# $ podman exec -w /w/arm -e QUBES_TEST_SKIP_DEP=1 -e PYTHONPATH=test-packages:/opt/qubes-core-qrexec rev999-fc41 timeout 600 ./run-tests -q -p no:cacheprovider -rfE qubes/tests/firewall.py qubes/tests/vm/mix/net.py
+losetup: /tmp/tmp.PlWypBCkPX: failed to set up loop device: No such file or directory
+losetup: device node /dev/loop0 (7:0) is lost. You may use mknod(1) to recover it.
+running egg_info
+writing test-packages/qubes.egg-info/PKG-INFO
+writing dependency_links to test-packages/qubes.egg-info/dependency_links.txt
+writing entry points to test-packages/qubes.egg-info/entry_points.txt
+writing top-level names to test-packages/qubes.egg-info/top_level.txt
+reading manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+adding license file 'LICENSE'
+writing manifest file 'test-packages/qubes.egg-info/SOURCES.txt'
+..............x.....x..................................FF.s............. [ 97%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+________________ TC_10_Firewall.test_008_load_auto_expire_rules ________________
+
+    def test_008_load_auto_expire_rules(self):
+        # saved by a qubesd that stopped before the first rule expired
+        xml_txt = """<firewall version="2">
+            <rules>
+                <rule>
+                    <properties>
+                        <property name="action">accept</property>
+                        <property name="expire">1373300257</property>
+                    </properties>
+                </rule>
+                <rule>
+                    <properties>
+                        <property name="action">drop</property>
+                    </properties>
+                </rule>
+            </rules>
+        </firewall>
+        """
+        with open(os.path.join("/tmp", self.vm.firewall_conf), "w") as f:
+            f.write(xml_txt)
+        self.vm.app.vmm.offline_mode = False
+        rules = [qubes.firewall.Rule(None, action="drop")]
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw = qubes.firewall.Firewall(self.vm, True)
+            self.loop.run_until_complete(asyncio.sleep(0))
+>       fire_event.assert_called_once_with("firewall-changed")
+
+qubes/tests/firewall.py:649: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'fire_event' to be called once. Called 2 times.
+E           Calls: [call('firewall-changed'), call('firewall-changed')].
+
+/usr/lib64/python3.13/unittest/mock.py:990: AssertionError
+_______________ TC_10_Firewall.test_009_clone_auto_expire_rules ________________
+
+    def test_009_clone_auto_expire_rules(self):
+        other = qubes.firewall.Firewall(TestVM(), False)
+        other.rules = [
+            qubes.firewall.Rule(None, action="accept", expire=1373300257),
+            qubes.firewall.Rule(None, action="drop"),
+        ]
+        self.vm.app.vmm.offline_mode = False
+        fw = qubes.firewall.Firewall(self.vm, False)
+        with unittest.mock.patch.object(self.vm, "fire_event") as fire_event:
+            fw.clone(other)
+            self.loop.run_until_complete(asyncio.sleep(0))
+        fire_event.assert_called_once_with("firewall-changed")
+>       self.assertEqual(fw.rules, [qubes.firewall.Rule(None, action="drop")])
+E       AssertionError: Lists differ: [<qubes.firewall.Rule object at 0x7d77d873ea30>] != [<qubes.firewall.Rule object at 0x7d77d873e670>]
+E       
+E       First differing element 0:
+E       <qubes.firewall.Rule object at 0x7d77d873ea30>
+E       <qubes.firewall.Rule object at 0x7d77d873e670>
+E       
+E       - [<qubes.firewall.Rule object at 0x7d77d873ea30>]
+E       ?                                            ^^
+E       
+E       + [<qubes.firewall.Rule object at 0x7d77d873e670>]
+E       ?                                            ^^
+
+qubes/tests/firewall.py:665: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/firewall.py:34
+  /w/arm/qubes/tests/firewall.py:34: PytestCollectionWarning: cannot collect test class 'TestOption' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestOption(qubes.firewall.RuleChoice):
+
+qubes/tests/firewall.py:40
+  /w/arm/qubes/tests/firewall.py:40: PytestCollectionWarning: cannot collect test class 'TestVMM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVMM(object):
+
+qubes/tests/firewall.py:45
+  /w/arm/qubes/tests/firewall.py:45: PytestCollectionWarning: cannot collect test class 'TestApp' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestApp(object):
+
+qubes/tests/firewall.py:50
+  /w/arm/qubes/tests/firewall.py:50: PytestCollectionWarning: cannot collect test class 'TestVM' because it has a __init__ constructor (from: qubes/tests/firewall.py)
+    class TestVM(object):
+
+qubes/tests/firewall.py::TC_00_RuleChoice::test_000_accept_allowed
+  /w/arm/qubes/tests/__init__.py:516: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_008_load_auto_expire_rules
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_009_clone_auto_expire_rules
+2 failed, 69 passed, 1 skipped, 2 xfailed, 5 warnings in 11.06s

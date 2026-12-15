@@ -1,0 +1,1 @@
+I read this as checking `round-3/SUMMARY.md` to confirm the exact format `council.py` expects for `BLOCKING:`, `NON-BLOCKING:`, `CHOICE:`, and `VERDICT:`. I'll stop when I have confirmed the format and written the final response.

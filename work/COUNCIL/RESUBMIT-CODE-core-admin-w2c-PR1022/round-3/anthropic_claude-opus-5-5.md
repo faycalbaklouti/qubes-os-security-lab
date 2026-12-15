@@ -1,0 +1,22 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- The singular "The listener" in body sentence 5 follows the plural "the event listeners in qubesadmin" in sentence 4, so the referent shifts (W9/T2). The sentence also stops at "doesn't catch" without saying what happens next. I checked the client: `listen_for_events()` catches only `OSError`, `QubesDaemonCommunicationError` and `CancelledError`, and `readuntil()` raises `LimitOverrunError`, so the claim is correct. | Change it to: "Each listener then gets a LimitOverrunError, which its reconnect loop doesn't catch, so it exits." The tree stays 6b71803c.
+- In sentence 2, "from what the qube wrote to its QubesDB" puts a current behaviour in the past tense (S4). | Change it to: "from what the qube writes to its QubesDB."
+- Body paragraph 2 opens with a bare lowercase identifier ("features-request is an internal event..."), which reads like a clipped sentence. Marek's 354aa14c body puts the noun phrase first: "Some events are internal for a sole purpose of getting some data from extension." | Change it to: "The features-request event is internal to qubesd extensions."
+- The checker's `api/admin:` prefix WARN is answered: Marek used the same prefix in 354aa14c ("api/admin: don't send internal events in admin.Events"), the commit that created the list this patch extends, and section 5 of the repo guide lists it. | No change. Keep that sentence in the lane note.
+- 354aa14c justifies dropping internal events because they "are internal for a sole purpose of getting some data from extension". `features-request` is a request that extensions handle, not a data collection, so this change widens Marek's reason. After the patch, `qvm-events` in dom0 no longer shows `features-request` either. This is a design call for the maintainers, not a defect. | Leave the commit message alone. The PR text should say in one sentence that `qvm-events` stops showing `features-request`, and that the resulting `domain-feature-set:*` events are still sent.
+- The test follows the neighbours' pattern: `Mock(spec=[])` as in test_270–273, number 278 is the next free one after 277, and it carries a positive control (`test-event` still goes through). It calls `vm_handler` directly rather than going through the `admin.Events` stream. That is acceptable because `vm_handler` is where the filter lives, and the base-code arm shows the test fails without the fix. | No change.
+- The new commit (a558e147) is unsigned (`%G?` = N). It merges cleanly onto main today (`git merge-tree` against main's 56b3b941 gives no conflict). | The judge signs it at push time and checks that `HEAD^{tree}` is still 6b71803c, or whatever tree results from the wording changes above, because only the message changes.
+
+All three round-2 blocking points are resolved. G1/N2: the message names only `qvm-start-daemon` and no longer claims "every other client". N1: sentence 1 has two identifiers and no possessive on a program name. I checked the facts behind the new sentences against the source. qubesd's `send_event` sends `str(untrusted_features)` as one NUL-terminated field. The client reads each field with `readuntil(b'\0')`, which has asyncio's default 64 KiB limit. 24 × 3000 bytes is more than 65536.
+
+Trade-offs, and which side the maintainers would take:
+- Server-side filter in `vm_handler` versus raising the client's limit or adding a reconnect: they would take the server filter. That matches 354aa14c, it keeps qube-controlled data out of every listener's stream, and it stays in one repository.
+- Dropping the event versus sending it without `untrusted_features`: they would drop it, because no client consumes it and keeping it would need a special case.
+- Testing `vm_handler` alone versus testing through the full `admin.Events` stream: the small direct test fits the module, and the base-code arm shows it fails without the fix.
+- Keeping tree 6b71803c so the 12 Dec live run still covers what ships, versus any further code change: keep the tree. Only the message changes.
+
+CHOICE: Option A, with tree 6b71803c unchanged and the commit message as revised plus the three wording fixes above. The fix goes in the one place that already filters what `admin.Events` sends, in the form Marek chose in 354aa14c: a one-line, by-name filter with a test in `api_admin.py`. Option B needs a change in another repository and leaves qube-controlled data in every listener's stream. Option C adds a special case for an event nobody consumes.
+
+VERDICT: ready after the non-blocking changes

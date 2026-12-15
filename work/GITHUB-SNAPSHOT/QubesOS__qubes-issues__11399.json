@@ -1,0 +1,51 @@
+{
+ "__typename": "Issue",
+ "number": 11399,
+ "title": "qrexec-daemon: call waits forever if its policy handler is killed by a signal [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3.2 (`qubes-core-qrexec-dom0-4.3.15-1.fc41`). The code is the same on `main` (`af10573692`).\n\n### Brief summary\n\nIf the handler process that `qrexec-daemon` forks to get the policy decision for a call is killed by a signal (SIGKILL, the OOM killer) before it answers, the daemon never answers the calling qube. The caller keeps waiting and the `policy_pending` slot is never freed.\n\n`reap_children()` in `daemon/qrexec-daemon.c` skips any child that didn't exit normally (`if (!WIFEXITED(status)) continue;`, line 822), so it neither sends `MSG_SERVICE_REFUSED` nor clears the slot.\n\nOnly something in dom0 can kill that process, so this is a reliability bug, not a security one. Split out of #11331.\n\n### Steps to reproduce\n\n1. In dom0, add a rule such as `test.Ask * work personal ask` to a file in `/etc/qubes/policy.d/`.\n2. In `work`, run `qrexec-client-vm personal test.Ask` and leave the confirmation prompt unanswered.\n3. In dom0, kill the handler, which is a child of the qube's `qrexec-daemon`: `sudo pkill -9 -P \"$(pgrep -f 'qrexec-daemon .* work ' | head -1)\"`.\n4. Watch the call in `work`.\n\n### Expected behavior\n\nThe call fails with `Request refused`, the slot is freed, and the daemon logs that the handler was killed.\n\n### Actual behavior\n\nThe call in `work` is still waiting after 60 seconds and nothing is logged. Later calls from the same qube still work.\n\n### Additional information\n\nSeen live on bare-metal Qubes OS 4.3.2 (Xen 4.19.6), stock daemon next to a build with the fix from QubesOS/qubes-core-qrexec#256. In that run the GuiVM's `policy.Ask` service was replaced by a script that only sleeps, so the call stayed pending without a dialog on screen. With an actual dialog left open the behavior should be the same, but that wasn't tested.\n\n```text\nstock: caller exit=124 after 60 s (124 = still waiting at 60 s)\nPR:    caller exit=126 after 4 s\n         out: Request refused\n         qrexec-daemon.c:848:reap_children: Handler for connection SOCKET13 killed by signal 9\n```\n\nScript, raw output and build details: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8d7f70736332e801560d76c60da0e96a92df698a/proofs/QubesOS__qubes-core-qrexec__256/README.md\n\nFix: QubesOS/qubes-core-qrexec#256. It also covers #11331.\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T13:40:34Z",
+ "updatedAt": "2026-12-13T00:18:39Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11399",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "C: core"
+   },
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "pr submitted"
+   },
+   {
+    "name": "affects-4.3"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-issues/issues/11331",
+     "state": "OPEN"
+    }
+   },
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-core-qrexec/pull/256",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

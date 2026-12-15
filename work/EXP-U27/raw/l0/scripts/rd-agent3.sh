@@ -1,0 +1,1 @@
+qvm-run -p -u root sys-firewall 'F=/usr/lib/python3.14/site-packages/qubesagent/firewall.py; sed -n "90,200p;280,470p;595,702p" $F'

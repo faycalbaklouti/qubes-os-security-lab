@@ -1,0 +1,68 @@
+From b33dea800eeb9977695f19f9734fa8f134754572 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:06:40 +0000
+Subject: [PATCH] enable-firewall: load firewall_lockdown ruleset atomically
+
+firewall_lockdown() previously executed separate nft commands to delete
+table inet filter and later recreate its drop-policy chains. Between
+deleting inet filter and recreating the forward/output chains, packets
+passed unfiltered (on Qubes sys-whonix, inet filter is the only output
+hook blocking clearnet egress). It also left table ip6 nat untouched.
+
+Load the lockdown ruleset in a single atomic nft -f - transaction and
+remove table ip6 nat when present.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/libexec/whonix-firewall/enable-firewall | 34 ++++++++++++---------
+ 1 file changed, 20 insertions(+), 14 deletions(-)
+
+diff --git a/usr/libexec/whonix-firewall/enable-firewall b/usr/libexec/whonix-firewall/enable-firewall
+index ccd5a78..b4e0203 100755
+--- a/usr/libexec/whonix-firewall/enable-firewall
++++ b/usr/libexec/whonix-firewall/enable-firewall
+@@ -51,21 +51,27 @@ failed_status_file_create() {
+ }
+ 
+ firewall_lockdown() {
+-  ## Flush old rules.
++  ## Atomically replace existing tables with drop-all filter chains in a single
++  ## nftables transaction so there is no fail-open window between deleting and
++  ## recreating inet filter. Also clear table ip6 nat when present (created by
++  ## whonix-gateway-firewall and whonix-host-firewall).
++  local ip6_nat_cleanup=""
++  if ${nftables_cmd} list table ip6 nat >/dev/null 2>&1; then
++    ip6_nat_cleanup="delete table ip6 nat"
++  fi
+ 
+-  ${nftables_cmd} add table inet nat
+-  ${nftables_cmd} add table inet filter
+-
+-  ${nftables_cmd} delete table inet nat 2>/dev/null || true
+-  ${nftables_cmd} delete table inet filter 2>/dev/null || true
+-
+-  ${nftables_cmd} add table inet nat
+-  ${nftables_cmd} add table inet filter
+-
+-  ## Set secure defaults.
+-  ${nftables_cmd} "add chain inet filter input { type filter hook input priority 0; policy drop; }"
+-  ${nftables_cmd} "add chain inet filter forward { type filter hook forward priority 0; policy drop; }"
+-  ${nftables_cmd} "add chain inet filter output { type filter hook output priority 0; policy drop; }"
++  ${nftables_cmd} -f - <<EOF
++add table inet nat
++add table inet filter
++delete table inet nat
++delete table inet filter
++${ip6_nat_cleanup}
++add table inet nat
++add table inet filter
++add chain inet filter input { type filter hook input priority 0; policy drop; }
++add chain inet filter forward { type filter hook forward priority 0; policy drop; }
++add chain inet filter output { type filter hook output priority 0; policy drop; }
++EOF
+ }
+ 
+ on_failure() {
+-- 
+2.43.0
+

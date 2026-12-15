@@ -1,0 +1,70 @@
+From 4ca0c4de343da74e865c78f409bc25c54e42430e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 14:28:23 +0000
+Subject: [PATCH] Accept the Qubes 4.1+ service name and bound message length
+
+Since Qubes 4.1 the command is "QUBESRPC qubes.SshAgent+ <source>", which
+didn't match the "qubes.SshAgent " prefix, so every request was refused.
+Match the prefix without the separator, using String.starts_with, which
+also avoids String.sub raising on a command shorter than the prefix.
+
+Reject messages longer than OpenSSH's AGENT_MAX_LEN (256 KiB) when their
+length header arrives, instead of buffering until memory runs out.
+
+Fixes #19
+---
+ unikernel.ml | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/unikernel.ml b/unikernel.ml
+index bcff1aa..ebf9bee 100644
+--- a/unikernel.ml
++++ b/unikernel.ml
+@@ -3,7 +3,15 @@ open Lwt.Infix
+ let src = Logs.Src.create "unikernel" ~doc:"Main unikernel code"
+ module Log = (val Logs.src_log src : Logs.LOG)
+ 
+-let prefix = "QUBESRPC qubes.SshAgent "
++let prefix = "QUBESRPC qubes.SshAgent"
++
++(* Reject a message longer than OpenSSH's AGENT_MAX_LEN (256 KiB) before
++   buffering it. This check would fit better in ocaml-ssh-agent's parser. *)
++let ssh_agentc_message =
++  Angstrom.(peek_string 4 >>= fun hdr ->
++    let len = String.get_int32_be hdr 0 in
++    if len < 1l || len > 262144l then fail "message length out of range"
++    else Ssh_agent.Parse.ssh_agentc_message)
+ 
+ let with_faraday (f : Faraday.t -> unit) : string =
+   let buf = Faraday.create 1024 in
+@@ -15,8 +23,7 @@ let bigstring_of_unconsumed { Angstrom.Buffered.buf; len; off } =
+ 
+ let handler ~user command flow : int Lwt.t =
+   Log.info (fun f -> f "Connection %S:%S\n" user command);
+-  let prefix' = String.sub command 0 (String.length prefix) in
+-  if prefix <> prefix'
++  if not (String.starts_with ~prefix command)
+   then begin Log.info (fun f -> f "Wrong prefix");
+     Lwt.return 0 (* Ignore, I guess *) end
+   else
+@@ -27,7 +34,7 @@ let handler ~user command flow : int Lwt.t =
+         let resp = with_faraday (fun t ->
+             Ssh_agent.Serialize.write_ssh_agent_response t resp) in
+         Qubes.RExec.Flow.write flow (Cstruct.of_string resp) >>= fun () ->
+-        let state = Angstrom.Buffered.parse Ssh_agent.Parse.ssh_agentc_message in
++        let state = Angstrom.Buffered.parse ssh_agentc_message in
+         let state = Angstrom.Buffered.feed state
+             (`Bigstring (bigstring_of_unconsumed u)) in
+         loop state
+@@ -48,7 +55,7 @@ let handler ~user command flow : int Lwt.t =
+         Log.debug (fun f -> f "Error parsing request: %s" e);
+         Lwt.return 1
+     in
+-    let state = Angstrom.Buffered.parse Ssh_agent.Parse.ssh_agentc_message in
++    let state = Angstrom.Buffered.parse ssh_agentc_message in
+     loop state
+ 
+ module Main (Random : Mirage_random.S) (DB : Qubes.S.DB) = struct
+-- 
+2.43.0
+

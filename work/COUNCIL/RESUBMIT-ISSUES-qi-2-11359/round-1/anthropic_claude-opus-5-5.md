@@ -1,0 +1,26 @@
+BLOCKING:
+- The example devices in step 1 can make dom0 fail to boot. | The steps tell the reader to use `rd.qubes.hide_pci=00:1f.2 rd.qubes.hide_pci=00:1f.3`. In the log (lines 9-12, 38-41), 00:1f.2 is the ICH9 AHCI SATA controller of a QEMU VM. On many real Intel machines, 00:1f.2 is also the SATA controller that holds dom0's disk. That includes the X230, which is common among Qubes users and on the certified hardware list. On the stock package the first option is ignored, so nothing happens. A maintainer who follows these steps to test core-admin-linux#251 would hide dom0's root disk controller and land in a dracut emergency shell. D3.5 asks for steps a maintainer can paste safely. The old body and the PR commit message used `03:00.0`/`04:00.0`. "Each with a device that dom0 doesn't need" doesn't help when the example contradicts it. | Use placeholders in step 1, for example: "Add two options to the dom0 kernel command line, each naming a device dom0 doesn't need, such as a spare network card: `rd.qubes.hide_pci=<BDF1> rd.qubes.hide_pci=<BDF2>`." Step 3 becomes `lspci -nnk -s <BDF1>` and `lspci -nnk -s <BDF2>`. Add one clause above the Actual output: "In the run below, `<BDF1>` and `<BDF2>` were 00:1f.2 and 00:1f.3 of a VM."
+
+NON-BLOCKING:
+- "Its first fold has this run." points at a place that can move. | PLAN.md says the PR bodies are being rewritten too, so "first fold" can go stale and break the trail behind the issue's only live claim (D6 row 9). Link the raw log at its commit instead: "That run's full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c65497103b472490aa47339c40a58a7549a82b01/proofs/QubesOS__qubes-core-admin-linux__251/e2e-pr251-before-stock.log".
+- W3 / W7: "Its first fold has this run. It was a Qubes OS 4.3.2 dom0 in a VM with …" | Here "has" is a light verb, and the checker flagged it. "It" can point at the fold or at the run. Rewrite: "That run was a Qubes OS 4.3.2 dom0 in a VM, rebooted with a package built from `main`. Its `qubes-pciback.sh` is the same file as in 4.3.26."
+- The run had a third option the steps don't list. | Log line 36 shows `rd.qubes.hide_all_usb` on the same command line. PLAN decision 4 says the steps are the commands of the published run (T7 scope). Add "(with `rd.qubes.hide_all_usb` also set)" to the sentence that describes the run.
+- S2: the subject in "A PCI device that the user asked to hide from dom0 stays bound …" has 11 words. | Use a short subject and keep the main clause first (S1): "dom0 keeps its own driver on a PCI device the user asked to hide when the hide option appears more than once on the kernel command line."
+- D1.5: summary sentence 3 repeats sentence 1, and "earlier ones" is vague (W1). | Merge sentences 2 and 3: "Only the last `rd.qubes.hide_pci=` option takes effect, and nothing warns about the others."
+- The issue has no cause pointer, and it still carries `needs diagnosis`. | D3.7 and PLAN decision 5 allow one cause clause. One clause lets a triager move the issue to `diagnosed` without opening the PR. Add under Additional information: "The script reads the option with `getarg`, which returns only the last occurrence. The PR switches to `getargs`." Skip "dracut's" (W12).
+- Actual could be more specific (optional). | "Only the device of the last option is hidden:" becomes "Only 00:1f.3, from the last option, is on pciback:" (or `<BDF2>` after the blocking fix).
+- The workaround may be the documented syntax. | If the Qubes docs show the comma-separated form, a maintainer may read repeated options as unsupported (D4.5). Before posting, check the docs page on hiding PCI devices. If it shows the comma form, link it in the workaround sentence and keep the issue framed as "repeated options are silently ignored".
+- The Models used line drops the earlier review step that the record marks unknown. | attribution.json lists the issue's earlier review as unknown, and PLAN decision 10 says to write `unknown` where the record does. Either write "review by unknown (earlier), then Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon", or record in the lane note why the earlier step was left out. Everything else in the line matches the records: finding unknown, verification by Opus 5.5 and Fable 5.2 (the core-admin-linux#251 verification record, since the body quotes that run), text by Fable 5.2.
+- Checker WARN on the title prefix (`dom0:`). | The brief keeps the title, so record the WARN in the lane note as PLAN decision 7 already says.
+
+Things I checked and found correct:
+- No sentence is quoted anywhere: the snapshot has no comments.
+- The Actual output matches log lines 38-41 and 43-46. The `[...]` hides only the harness label on line 42.
+- "Same file as in 4.3.26" matches FACTS.md (blob 713908c6).
+- The release line follows ISSUES.md rule 3.
+- Dropping the `rd.qubes.dom0_usb` remark is right under marmarek's qubes-devel steer, since it is a code-analysis-only finding that the PR doesn't cover.
+- The checker gives 0 failures, and the four INFO items are covered by the rewrites above.
+
+CHOICE: n/a. The artifact offers no options. It follows PLAN option A (a short reproduction that points to the PR), which matches ben-grande's 12 Dec steer and ISSUES.md s. 2: issues that show output get fixed more often.
+
+VERDICT: blocks submission

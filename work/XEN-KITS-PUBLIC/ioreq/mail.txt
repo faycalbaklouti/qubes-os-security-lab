@@ -1,0 +1,73 @@
+From: faycalbaklouti <uugzozefng@proton.me>
+To: security@xenproject.org
+Subject: ioreq: a device model can make Xen free a page its guest still maps
+
+The device model of an x86 HVM guest can make Xen free a page of that
+guest while the guest's p2m still maps it. The page goes back
+to the heap, where it can be given to another domain or to Xen while
+the guest keeps access to it. Triggering this needs control of the
+device model, for example a compromised QEMU in a stub domain. On a
+release build of staging e1b61f9f54f7, nested under KVM, the guest
+lost a page that stayed mapped as RAM. I didn't see the page reused.
+
+Your AGENTS.md treats bugs that need a device model's privileges as
+ordinary bugs. I'm sending this one to you first anyway: the freed
+page can reach other domains, and XSA-276 was issued for the same
+attacker in the same code. Whether it is a security issue is your call.
+
+The finding is public: I published it with the logs of the first runs
+in our tracker on 13 December, and the logs of the runs quoted here are
+in the same tracker (links below). So there is nothing to embargo.
+Please handle it however you like, on xen-devel or here.
+
+When the ioreq page was mapped earlier from a guest frame, the
+allocation for XENMEM_acquire_resource refuses with -EPERM. The error
+path then frees the ioreq page anyway. It drops the allocation
+reference and the type reference of a guest page it never allocated.
+The path at staging 3ddf525d3708 (x86 only, since on Arm no page is
+mapped from a guest frame):
+
+  ioreq_server_get_frame()    xen/common/ioreq.c:812      XENMEM_acquire_resource
+  ioreq_server_alloc_pages()  xen/common/ioreq.c:476-477  frees on any error
+  ioreq_server_alloc_mfn()    xen/common/ioreq.c:273-274  -EPERM for a mapped guest frame
+  ioreq_server_free_mfn()     xen/common/ioreq.c:322-323  drops both references
+
+The rollback dates from 6e387461ed (Xen 4.11). stable-4.19 to
+stable-4.22 have the same code.
+
+To reproduce, make an XTF PV domain the device model of a paused HVM
+guest (xc_domain_set_target()), then from that domain:
+
+1. Create an ioreq server for the guest, and call
+   XEN_DMOP_get_ioreq_server_info with the flag that maps the legacy
+   ioreq page from a guest frame.
+2. Call XENMEM_acquire_resource for the same server's ioreq frame. It
+   fails with -EPERM.
+3. Compare tot_pages of the guest and the type of the frame with step 1.
+
+The XTF output on e1b61f9f54f7 (release build):
+
+  ... acq_rc=-1 pages_before=32752 pages_after=32751 delta=-1 mem_type_before=0(rc=0) mem_type_after=0(rc=0)
+
+The guest lost a page, and the frame still reads as RAM (type 0).
+
+A fix has to make sure the error path never drops a reference that the
+failing call didn't take, in particular the allocation reference of a
+page mapped from a guest frame. A build that undoes only what the
+failing call allocated kept tot_pages at 32752.
+
+I ran the test. The code path above comes from reading the code.
+
+This path differs from the one in our RFC "x86/ioreq: prevent mapping
+freed page into guest P2M" (msg00877), which is in hvm_add_ioreq_gfn().
+Commit fefe9682f9 ("ioreq: avoid insufficiently set up servers") doesn't
+touch it either.
+
+Test source, run script and logs of the runs quoted here:
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/xenproject__xen__kits-2026-12-15
+The first run and its test source (13 December, staging fd1959f8f6f5):
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c40f8c49fbfd2232868d1df33b7c44aa9994b73e/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/stock-debugn-dom0.log
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c40f8c49fbfd2232868d1df33b7c44aa9994b73e/proofs/xenproject__xen__ioreq-alloc-pages-free-gfn/expu19v-ioreq-check-main.c
+
+Models used: finding by Gemini 4 Neon, verification by Claude Fable 5.2 and Claude Opus 5.5, tests by Claude Fable 5.2, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2.
+Written with AI assistance.

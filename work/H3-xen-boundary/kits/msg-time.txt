@@ -1,0 +1,24 @@
+x86: don't force a time update for a remote vCPU on area registration
+
+VCPUOP_register_vcpu_time_memory_area (native and compat) and the
+vcpu_info case of map_guest_area() call force_update_vcpu_system_time()
+for the vCPU named by the caller, which need not be the current one.
+That ends up in update_secondary_system_time(), which loads
+v->arch.time_guest_area.map and writes through it with no lock held.
+
+For the current vCPU this is fine: the area can only be replaced or
+unmapped by the vCPU itself or with it paused. For a remote vCPU
+nothing keeps the mapping in place. The remote vCPU, or a third one
+which has paused it, can unmap the area with
+VCPUOP_register_vcpu_time_phys_area between the load of the pointer and
+the last store. map_guest_area() pauses only the subject vCPU and holds
+the domain lock only across the pointer swap, so neither excludes the
+writer. The write then goes to a page whose reference and writable type
+reference were already dropped. In a debug build the global mapping is
+gone as well and the write faults.
+
+All other callers of update_vcpu_system_time() already check for
+v == current. Do the same at these three sites. A remote vCPU has its
+areas brought up to date when it is next scheduled.
+
+Fixes: c2e285ea0e6d ("x86: update GADDR based secondary time area")

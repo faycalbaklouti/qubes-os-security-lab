@@ -1,0 +1,37 @@
+diff --git a/src/libxenvchan/io.c b/src/libxenvchan/io.c
+index eda2ce2..241010c 100644
+--- a/src/libxenvchan/io.c
++++ b/src/libxenvchan/io.c
+@@ -67,12 +67,12 @@ static void _Log(XENCONTROL_LOG_LEVEL logLevel, LPCSTR function, struct libxenvc
+ #endif
+ 
+ #define inline __inline
+-#define xen_mb()  _ReadWriteBarrier()
++#define xen_mb()  MemoryBarrier()
+ #define xen_rmb() _ReadBarrier()
+ #define xen_wmb() _WriteBarrier()
+ 
+ #ifndef __MINGW32__
+-#define __sync_or_and_fetch(a, b)   ((*(a)) |= (b))
++#define __sync_or_and_fetch         _InterlockedOr8
+ #define __sync_fetch_and_and        InterlockedAnd8
+ #endif
+ 
+@@ -372,6 +372,8 @@ int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size)
+             if (avail)
+             {
+                 sent = do_send(ctrl, (uint8_t*)data + pos, avail);
++                if (sent < 0)
++                    return -1;
+                 pos += sent;
+             }
+ 
+@@ -581,6 +583,8 @@ void libxenvchan_close(struct libxenvchan *ctrl)
+             XcEvtchnNotify(ctrl->xc, ctrl->event_port);
+ 
+         XcEvtchnClose(ctrl->xc, ctrl->event_port);
++        CloseHandle(ctrl->event);
++        ctrl->event = NULL;
+     }
+ 
+     if (ctrl->xc)

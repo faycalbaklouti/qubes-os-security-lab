@@ -1,0 +1,62 @@
+From 40427264caaca561314ee8c6492da55b2363e20e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 23:40:56 +0000
+Subject: [PATCH] Validate or recreate disp-mgmt qube before granting policy
+
+Refuse pre-existing non-DispVM, wrong-template, non-internal, or already
+running domains named disp-mgmt-<target>, and recreate stale halted
+management DispVMs before granting qrexec policy.
+---
+ qubessalt/__init__.py | 36 +++++++++++++++++++++++++-----------
+ 1 file changed, 25 insertions(+), 11 deletions(-)
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..b54ce1e 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -146,17 +146,31 @@ class ManageVM(object):
+         # name is limited to 31 chars
+         if len(name) > 31:
+             name = name[:31]
+-        try:
+-            dispvm = self.app.domains[name]
+-        except KeyError:
+-            dispvm = self.app.add_new_vm('DispVM',
+-                template=appvmtpl,
+-                label=appvmtpl.label,
+-                name=name)
+-            dispvm.features['internal'] = True
+-            dispvm.features['gui'] = False
+-            dispvm.netvm = None
+-            dispvm.auto_cleanup = True
++        if name in self.app.domains:
++            existing = self.app.domains[name]
++            if (
++                existing.klass != 'DispVM'
++                or getattr(existing, 'template', None) != appvmtpl
++                or not existing.features.get('internal', False)
++            ):
++                raise qubesadmin.exc.QubesException(
++                    'Refusing to use existing non-management qube {}'.format(
++                        name
++                    )
++                )
++            if existing.is_running():
++                raise qubesadmin.exc.QubesException(
++                    'Management DispVM {} is already running'.format(name)
++                )
++            del self.app.domains[name]
++        dispvm = self.app.add_new_vm('DispVM',
++            template=appvmtpl,
++            label=appvmtpl.label,
++            name=name)
++        dispvm.features['internal'] = True
++        dispvm.features['gui'] = False
++        dispvm.netvm = None
++        dispvm.auto_cleanup = True
+         return_data = "NO RESULT"
+         try:
+             qrexec_policy(dispvm.name, self.vm.name, True)
+-- 
+2.43.0
+

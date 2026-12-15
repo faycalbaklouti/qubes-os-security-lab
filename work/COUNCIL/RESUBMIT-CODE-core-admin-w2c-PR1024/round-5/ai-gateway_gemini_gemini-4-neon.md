@@ -1,0 +1,28 @@
+1. The smallest change that fixes the reported symptom is removing the premature await on `vmproc_task` from the `except` block of `Backup.backup_do()` (`qubes/backup.py`) so `vmproc_task` is awaited only in the `finally` block after the target's stdin is closed. Commit 1 (`b6ddaf19`) does only that plus unit tests and a 10-second hang guard in `run_backup()`; Commit 2 (`f1a5c42a`) addresses a second deadlock in the same `except` block where queueing `QUEUE_ERROR` blocks indefinitely if `send_task` fails or is cancelled while the send queue is full, which was reproduced live on stock 4.3.53 (scenarios S3, L1, and L2) and still hangs with Commit 1 alone in S3. The `_cancel_on_error(send_task, put_task)` form in Commit 2 is better than the round-3 `send_task.done()` check: it adds no branch, reuses the function's existing cancellation mechanism for two extra lines, and fixes the live-reproduced local cancel-then-out-of-space ordering (L2, unit arm G) that the check leaves broken.
+
+2. `Backup.backup_do()` (`qubes/backup.py:825`) owns the backup task chain (`to_send`, `send_task`, `vmproc_task`, `inner_archive_task`, and `backup_stdout`) and its teardown. Every place in the diff that touches that state or scheduling:
+- `qubes/backup.py:959-962`: schedules `to_send.put(QUEUE_ERROR)` in a task and links it to `send_task` through `self._cancel_on_error(send_task, put_task)`. This does not duplicate the existing calls at `qubes/backup.py:936` and `qubes/backup.py:950-952`; each links a distinct upstream producer to its downstream consumer.
+- `qubes/backup.py:966-968`: removes the duplicate await on `vmproc_task` from the `except` block, leaving `qubes/backup.py:980-981` in `finally` as the sole await on `vmproc_task`.
+- `qubes/tests/backup.py:181-193`: `TC_20_BackupTarget.run_backup()` schedules `backup_do()` with a 10-second `asyncio.wait` bound and fails unconditionally if it does not finish.
+- `qubes/tests/backup.py:195-203`: `TC_20_BackupTarget.set_target_vm()` is the single helper setting `target_vm` for its three callers (`test_030` at line 270, `test_031` at line 284, `test_032` at line 296).
+- `qubes/tests/backup.py:303-317`: `test_032_target_vm_cancel()` schedules and bounds `backup_do()` directly with `asyncio.wait_for(..., 10)` because it must cancel the task once the `started` event fires (same reason the untouched `test_011_cancel_keeps_in_progress_file` at lines 226-241 bypasses `run_backup()`).
+
+3. Searched `qubes/backup.py`, `qubes/api/admin.py`, `qubes/tests/backup.py`, `qubes/tests/__init__.py`, `qubes/tests/api_admin.py`, and `qubes/tests/integ/backup.py` via `git grep` for `_cancel_on_error`, `backup_do`, `TC_20_BackupTarget`, `asyncio.wait`, and `run_until_complete`, plus git history for `5e6ba4ff`, `d4e91209`, `bde8d45c`, and `ee57caa0`. Existing helpers, constants, and fixtures already reused by the diff:
+- `Backup._cancel_on_error()` (`qubes/backup.py:811`), reused at `qubes/backup.py:961`.
+- `QUEUE_ERROR` (`qubes/backup.py:45`), reused at `qubes/backup.py:959`.
+- The existing `finally` block closing `backup_stdout` and awaiting `vmproc_task` (`qubes/backup.py:975-981`).
+- `TC_20_BackupTarget`, `setUp()`, `no_header()`, and `run_backup()` (`qubes/tests/backup.py:153-193`), reused instead of creating a new test class (no other unit fixture runs `Backup.backup_do()`; `qubes/tests/integ/backup.py` requires live Xen VMs in dom0 and `qubes/tests/api_admin.py` stubs `backup_do` with `dummy_coro`).
+
+4. None. Reviewed tree `250e367ed3c8a4e22a6cd2415d6bbb89cc84184e`:
+- `qubes/backup.py` has 13 changed non-test lines across two commits with zero added branches. Commit 2's `put_task` terminates on every `send_task` outcome: any exception or `CancelledError` causes `_cancel_on_error`'s bare `except` to cancel `put_task`, and a normal return from `SendWorker.run()` happens only after popping `QUEUE_ERROR` (so `put_task` already completed) or draining to `QUEUE_FINISHED` (which frees queue capacity so `put_task` completes immediately).
+- No test exercises a guard or private implementation detail instead of user-visible behaviour. `test_030_target_vm_error` drives a real subprocess over `os.pipe()` through `_monitor_process`, `_cancel_on_error`, and `finally` to preserve `5e6ba4ff`'s target-error reporting, and fails on hang in unit arm D after the `run_backup()` fix (resolving round 3's G2). `test_031_target_vm_source_error` and `test_032_target_vm_cancel` fail on base (`d6f47cb4`) and pass on Commit 1. `test_040_write_error_full_queue` drives real `SendWorker` and `tar` against `/dev/full` with a full queue, deterministically fails on base, Commit 1, and the round-3 guard form (unit arms A, B, and G), and passes on head.
+
+5. No changes to operators, defaults, or public API outside the two error/cancel hangs. One internal scheduling detail changes when `send_task` has already failed before the `except` block runs: `put_task` and its `_cancel_on_error` wrapper settle on the next event-loop turn after `backup_do()` raises rather than before return, matching the existing fire-and-forget `_cancel_on_error` tasks at `qubes/backup.py:936` and `950-952`; running the suite under Python dev mode with `PYTHONASYNCIODEBUG=1` and running `backup_do()` under `asyncio.run()` produces zero warnings or leaked tasks. In `qubes/tests/backup.py`, two existing lines change: the `TC_20_BackupTarget` class docstring (line 154) is widened from local backup files to backup targets, and `run_backup()` (lines 185-193) bounds execution to 10 seconds with an explicit failure on hang, which also bounds the four existing `run_backup()` tests without changing their assertions.
+
+BLOCKING: none
+
+NON-BLOCKING: none
+
+CHOICE: n/a
+
+VERDICT: ship

@@ -1,0 +1,210 @@
+From 97f30ff0e2d582b0e1c17caaa0e90b6d57236db0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:16:01 +0000
+Subject: [PATCH] vmupdate: make APT partial archive cache writable by _apt
+
+Debian template builds remove `/var/cache/apt/archives` during cleanup,
+and `APT.upgrade_internal()` recreated `archives/partial` as `root:root`
+with default permissions. On the next update, `pkgAcquire::Run` could not
+access `partial` as `_apt`, printing a permission warning and falling
+back to downloading packages unsandboxed as `root`.
+
+Ensure `Dir::Cache::Archives` is traversable (`0755`) and `partial` has
+mode `0700` owned by `APT::Sandbox::User` (`_apt`:`root`) when running as
+`root`.
+
+Fixes QubesOS/qubes-issues#10392
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ vmupdate/agent/source/apt/apt_api.py |  28 ++++--
+ vmupdate/tests/test_apt_api.py       | 124 +++++++++++++++++++++++++++
+ 2 files changed, 147 insertions(+), 5 deletions(-)
+ create mode 100644 vmupdate/tests/test_apt_api.py
+
+diff --git a/vmupdate/agent/source/apt/apt_api.py b/vmupdate/agent/source/apt/apt_api.py
+index e9636e1..0c3d200 100644
+--- a/vmupdate/agent/source/apt/apt_api.py
++++ b/vmupdate/agent/source/apt/apt_api.py
+@@ -20,6 +20,7 @@
+ # USA.
+ 
+ import os
++import pwd
+ from pathlib import Path
+ from logging import Handler, Logger
+ 
+@@ -90,11 +91,7 @@ class APT(APTCLI):
+         try:
+             self.log.debug("Performing package upgrade...")
+             self.apt_cache.upgrade(dist_upgrade=remove_obsolete)
+-            Path(
+-                os.path.join(
+-                    apt_pkg.config.find_dir("Dir::Cache::Archives"), "partial"
+-                )
+-            ).mkdir(parents=True, exist_ok=True)
++            self._prepare_archive_dir()
+             apt_pkg.config.set("Dpkg::Options::", "--force-confdef")
+             apt_pkg.config.set("Dpkg::Options::", "--force-confold")
+             self.log.debug("Committing upgrade...")
+@@ -113,6 +110,27 @@ class APT(APTCLI):
+ 
+         return result
+ 
++    @staticmethod
++    def _prepare_archive_dir() -> None:
++        """
++        Ensure the archive cache and its `partial` subdirectory exist with
++        permissions allowing APT's `_apt` sandbox user to fetch packages.
++        """
++        archives_dir = Path(apt_pkg.config.find_dir("Dir::Cache::Archives"))
++        if not archives_dir.exists():
++            archives_dir.mkdir(parents=True, exist_ok=True)
++            archives_dir.chmod(0o755)
++        partial_dir = archives_dir / "partial"
++        partial_dir.mkdir(mode=0o700, exist_ok=True)
++        partial_dir.chmod(0o700)
++        sandbox_user = apt_pkg.config.find("APT::Sandbox::User", "_apt")
++        if sandbox_user and sandbox_user != "root" and os.geteuid() == 0:
++            try:
++                uid = pwd.getpwnam(sandbox_user).pw_uid
++            except KeyError:
++                return
++            os.chown(partial_dir, uid, 0)
++
+ 
+ class FetchProgress(apt.progress.base.AcquireProgress, Progress):
+     def __init__(self, weight: int, log: Logger, refresh: bool = False) -> None:
+diff --git a/vmupdate/tests/test_apt_api.py b/vmupdate/tests/test_apt_api.py
+new file mode 100644
+index 0000000..b371c66
+--- /dev/null
++++ b/vmupdate/tests/test_apt_api.py
+@@ -0,0 +1,124 @@
++# coding=utf-8
++#
++# The Qubes OS Project, https://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
++# USA.
++import importlib
++import logging
++import os
++from stat import S_IMODE
++import sys
++import types
++from types import SimpleNamespace
++from unittest.mock import Mock
++
++
++def _load_apt_api(monkeypatch, archives_dir, sandbox_user="_apt"):
++    agent_dir = os.path.join(os.path.dirname(__file__), "..", "agent")
++    monkeypatch.syspath_prepend(os.path.abspath(agent_dir))
++
++    apt_mod = types.ModuleType("apt")
++    apt_mod.Cache = Mock()
++    apt_prog = types.ModuleType("apt.progress")
++    apt_prog_base = types.ModuleType("apt.progress.base")
++    apt_prog_base.AcquireProgress = type("AcquireProgress", (), {})
++    apt_prog_base.InstallProgress = type("InstallProgress", (), {})
++    apt_prog.base = apt_prog_base
++    apt_mod.progress = apt_prog
++
++    apt_pkg_mod = types.ModuleType("apt_pkg")
++    cfg = Mock()
++    cfg.find_dir.side_effect = lambda key: (
++        str(archives_dir) if key == "Dir::Cache::Archives" else ""
++    )
++    cfg.find.side_effect = lambda key, default="": (
++        sandbox_user if key == "APT::Sandbox::User" else default
++    )
++    apt_pkg_mod.config = cfg
++    apt_pkg_mod.Acquire = object
++    apt_pkg_mod.AcquireItemDesc = object
++
++    for mod_name, mod_obj in (
++        ("apt", apt_mod),
++        ("apt.progress", apt_prog),
++        ("apt.progress.base", apt_prog_base),
++        ("apt_pkg", apt_pkg_mod),
++    ):
++        monkeypatch.setitem(sys.modules, mod_name, mod_obj)
++
++    sys.modules.pop("vmupdate.agent.source.apt.apt_api", None)
++    return importlib.import_module("vmupdate.agent.source.apt.apt_api")
++
++
++def test_apt_upgrade_prepares_partial_dir_for_sandbox(tmp_path, monkeypatch):
++    archives_dir = tmp_path / "var" / "cache" / "apt" / "archives"
++    apt_api = _load_apt_api(monkeypatch, archives_dir, sandbox_user="_apt")
++    agent_type = apt_api.AgentType.VM
++
++    chown_calls = []
++    monkeypatch.setattr("os.geteuid", lambda: 0)
++    monkeypatch.setattr(
++        "pwd.getpwnam",
++        lambda name: (
++            SimpleNamespace(pw_uid=42)
++            if name == "_apt"
++            else (_ for _ in ()).throw(KeyError(name))
++        ),
++    )
++    monkeypatch.setattr(
++        "os.chown", lambda path, uid, gid: chown_calls.append((path, uid, gid))
++    )
++
++    mgr = apt_api.APT(logging.NullHandler(), logging.INFO, agent_type)
++    old_umask = os.umask(0o077)
++    try:
++        res = mgr.upgrade_internal(remove_obsolete=False)
++    finally:
++        os.umask(old_umask)
++
++    assert res.code == 0
++    partial_dir = archives_dir / "partial"
++    assert S_IMODE(archives_dir.stat().st_mode) == 0o755
++    assert S_IMODE(partial_dir.stat().st_mode) == 0o700
++    assert chown_calls == [(partial_dir, 42, 0)]
++
++
++def test_apt_prepare_archive_dir_missing_sandbox_user(tmp_path, monkeypatch):
++    archives_dir = tmp_path / "archives"
++    partial_dir = archives_dir / "partial"
++    partial_dir.mkdir(parents=True)
++    partial_dir.chmod(0o755)
++
++    apt_api = _load_apt_api(
++        monkeypatch, archives_dir, sandbox_user="_missing_apt"
++    )
++    agent_type = apt_api.AgentType.VM
++
++    chown_calls = []
++    monkeypatch.setattr("os.geteuid", lambda: 0)
++    monkeypatch.setattr(
++        "pwd.getpwnam", lambda name: (_ for _ in ()).throw(KeyError(name))
++    )
++    monkeypatch.setattr(
++        "os.chown", lambda path, uid, gid: chown_calls.append((path, uid, gid))
++    )
++
++    mgr = apt_api.APT(logging.NullHandler(), logging.INFO, agent_type)
++    res = mgr.upgrade_internal(remove_obsolete=False)
++
++    assert res.code == 0
++    assert S_IMODE(partial_dir.stat().st_mode) == 0o700
++    assert not chown_calls
+-- 
+2.43.0
+

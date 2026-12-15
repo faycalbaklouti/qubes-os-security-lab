@@ -1,0 +1,13 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Opening reference and quotation (T1, S1, S3, D5.4) | Keep the section link and exact quotation. They answer [reynir’s request](https://github.com/reynir/qubes-mirage-ssh-agent/issues/19#issuecomment-7692157126) directly. The passive “is provided” belongs to the source. The documentation also confirms the dom0 exception. ([doc.qubes-os.org](https://doc.qubes-os.org/projects/core-qrexec/en/latest/execution.html))
+- Current command and handler (W1, S3, T2, T7) | Keep the daemon permalink through line 1275, the single command example and the short mirage-qubes explanation. They connect the documented rule to the prefix the handler sees. Omit the harness output and folds: the [issue](https://github.com/reynir/qubes-mirage-ssh-agent/issues/19) already carries them, and the reply claims no new test.
+- Historical explanation (W7, S6, T3) | “added the argument to it” and “set the argument of a call without one” obscure the distinction between supplying an empty argument and forwarding it. Use “In Qubes 4.1 the policy engine built the command. [8462c4c] made it include the argument. [The policy tool] already supplied `+` when the caller omitted the argument.” Keep both links: `code-check-8462c4c.md` establishes that they prove different facts.
+- Scope correction (W4, W9, T7) | Keep the correction, the raw dom0 exception and the reference to #20. The distinction is more useful than a shorter reply that leaves [the quoted overstatement](https://github.com/reynir/qubes-mirage-ssh-agent/issues/19#issuecomment-7692157126) uncorrected. Keep the original issue text untouched.
+- Closing question (W12, S5, T4) | Replace “ocaml-ssh-agent's `ssh_agentc_message`” with “`ssh_agentc_message` in ocaml-ssh-agent”, as `PLAN.md` proposes. The question itself should stay: [reynir suggested the library](https://github.com/reynir/qubes-mirage-ssh-agent/issues/19#issuecomment-7692450422) without settling the exact function or whether to remove the check from #20.
+- Disclosure (S6, S11, D5.1) | Keep the single parenthesized line. Record the S6 warning as intentional: `RULES.md` requires all contributing models, and `RESPONSES-round-3.md` distinguishes code analysis, documentation, writing and review. Shortening it by dropping a contributor would make the attribution inaccurate.
+
+CHOICE: Revised B. Lead with the documentation, retain the evidence for Qubes 4.1 and the correction, and ask the existing question. For the length check, prefer ocaml-ssh-agent over a second implementation in #20, following [reynir’s stated preference](https://github.com/reynir/qubes-mirage-ssh-agent/issues/19#issuecomment-7692450422) and C1.2/C3.7. The precise placement remains a question.
+
+VERDICT: ready after the non-blocking changes

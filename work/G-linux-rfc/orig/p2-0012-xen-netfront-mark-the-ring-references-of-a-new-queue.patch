@@ -1,0 +1,42 @@
+From ae570f70bb1e5ff55c1cd9e3f78de2a1c929ff36 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:27:12 +0000
+Subject: [PATCH 12/13] xen-netfront: mark the ring references of a new queue
+ as invalid
+
+xennet_create_queues() allocates the queues zeroed, so tx_ring_ref and
+rx_ring_ref of a queue are 0 until setup_netfront() has run for it. When
+setup_netfront() fails for one queue of a multi-queue device,
+talk_to_netback() calls xennet_disconnect_backend(), which walks all
+queues, including those that were not set up yet, and calls
+xennet_end_access() for every reference that is not INVALID_GRANT_REF.
+For the untouched queues that is
+gnttab_end_foreign_access(0, virt_to_page(NULL)): grant reference 0 does
+not belong to the driver, it is the reserved reference of the console
+ring, and the page pointer is derived from a NULL ring address. The
+grant is revoked, or a deferred entry is queued for it while the console
+backend has it mapped, and in both cases put_page() is eventually called
+on that page pointer.
+
+Initialise the references to INVALID_GRANT_REF when a queue is created.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ drivers/net/xen-netfront.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/net/xen-netfront.c b/drivers/net/xen-netfront.c
+index a94a9f85f..161c4b3ed 100644
+--- a/drivers/net/xen-netfront.c
++++ b/drivers/net/xen-netfront.c
+@@ -2051,6 +2051,10 @@ static int xennet_init_queue(struct netfront_queue *queue)
+ 	spin_lock_init(&queue->rx_lock);
+ 	spin_lock_init(&queue->rx_cons_lock);
+ 
++	/* xennet_disconnect_backend() may see this queue before setup_netfront() did */
++	queue->tx_ring_ref = INVALID_GRANT_REF;
++	queue->rx_ring_ref = INVALID_GRANT_REF;
++
+ 	timer_setup(&queue->rx_refill_timer, rx_refill_timeout, 0);
+ 
+ 	devid = strrchr(queue->info->xbdev->nodename, '/') + 1;

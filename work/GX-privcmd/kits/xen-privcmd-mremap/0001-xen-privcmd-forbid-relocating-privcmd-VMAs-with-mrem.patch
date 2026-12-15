@@ -1,0 +1,116 @@
+From 076e026a9a09cc9f523db77a9702015a4e4b46b0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 14:45:00 +0000
+Subject: [RFC PATCH] xen/privcmd: forbid relocating privcmd VMAs with mremap()
+
+Commit 24daca4fc07f ("xen/privcmd: fix double free via VMA splitting")
+added .may_split to privcmd_vm_ops so partial munmap() cannot duplicate
+vma->vm_private_data across two VMAs. However, moving an entire privcmd
+VMA without changing its size via mremap(MREMAP_MAYMOVE | MREMAP_FIXED)
+neither splits nor expands the VMA: check_prep_vma() returns 0 when
+new_len == old_len before checking VM_DONTEXPAND | VM_PFNMAP, and
+prep_move_vma() skips .may_split when the range covers the whole VMA.
+
+copy_vma() then duplicates vma->vm_private_data into new_vma and
+unmap_source_vma() calls privcmd_close() on the old VMA. On non-PV
+guests that frees the pages array while new_vma keeps the dangling
+pointer, causing a use-after-free and double free when new_vma is later
+unmapped.
+
+Add .open to clear vm_private_data as soon as a privcmd VMA is
+duplicated (also covering copy_vma() vma_link() failures and short
+move_page_tables() rollbacks that close new_vma without calling
+.mremap), and add .mremap returning -EINVAL so mremap() rolls back the
+moved page-table entries and leaves the original VMA intact.
+
+Fixes: d71f513985c2 ("xen: privcmd: support autotranslated physmap guests.")
+Fixes: 24daca4fc07f ("xen/privcmd: fix double free via VMA splitting")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance.
+
+Who can trigger it: root inside a non-PV (PVH/HVM) guest (even with
+default unrestricted=0 / DOMID_IDLE restriction), or a local process
+holding a restricted privcmd descriptor in a non-PV domain. Xen rejects
+the foreign-domain hypercall (-ESRCH), so the effect is confined to the
+calling guest's own kernel, with no effect on the hypervisor or other
+domains. Does not overlap XSA-544 (d03e35d8317a, 9a4a429a9682) or
+XSA-546 (eefd1a52182c), both already in base c7e6e95444f8.
+
+Tested on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) in a Fedora 44
+PVH domU running torvalds/linux c7e6e95444f8 with and without this
+patch (booted with slub_debug=FZPU):
+
+Unpatched (7.4.0-rc6-gxprivstock):
+  2-page privcmd VMA populated via IOCTL_PRIVCMD_MMAPBATCH_V2 (rc=0,
+  errs=[-3,-3]), relocated with mremap(src, 8192, 8192, MREMAP_MAYMOVE |
+  MREMAP_FIXED, dst) -> succeeds (moved=0x79cfa8dc2000), then
+  munmap(moved, 8192) dereferences the freed pages array (verbatim
+  dmesg):
+    [    9.937618] Oops: general protection fault, probably for non-canonical address 0x6b6b6b6b6b6b6b7b: 0000 [#1] SMP NOPTI
+    [    9.937662] RIP: 0010:xen_free_unpopulated_pages+0x47/0x80
+    [    9.937734] RDX: 6b6b6b6b6b6b6b6b RSI: ffff8880129ab998 RDI: 00000000000077bb
+    [    9.937835]  privcmd_close+0x6d/0x80 [xen_privcmd]
+
+Patched (7.4.0-rc6-gxprivpatched):
+  mremap(src, 8192, 8192, MREMAP_MAYMOVE | MREMAP_FIXED, dst) fails with
+  MAP_FAILED (errno=22, EINVAL), and munmap(src, 8192) returns 0 with
+  zero kernel warnings or Oopses.
+
+Normal-use regression on the patched PVH guest: clean boot with zero
+kernel warnings/bugs, qrexec user/root round-trip ok, and qubes-guid
+mapped an xfce4-terminal window onto dom0 :0. drivers/xen/privcmd.o
+builds cleanly with W=1 KCFLAGS=-Werror. The copy_vma() vma_link() and
+short move_page_tables() allocation-failure rollback paths covered by
+privcmd_vma_open() were checked by source inspection rather than fault
+injection.
+Reproducer and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2d333738d40a0848d1321829b8b495afc2b47cb9/proofs/linux__xen-privcmd__e2e-2026-12-12/README.md
+
+ drivers/xen/privcmd.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/drivers/xen/privcmd.c b/drivers/xen/privcmd.c
+index 221b31611343..7e0c4e82d980 100644
+--- a/drivers/xen/privcmd.c
++++ b/drivers/xen/privcmd.c
+@@ -1630,6 +1630,22 @@ static int privcmd_may_split(struct vm_area_struct *area, unsigned long addr)
+ 	return -EINVAL;
+ }
+ 
++static void privcmd_vma_open(struct vm_area_struct *vma)
++{
++	/*
++	 * Do not let a duplicated VMA inherit the source VMA's pages array:
++	 * copy_vma() error paths and short move_page_tables() rollbacks close
++	 * the copy via privcmd_close() without calling .mremap.
++	 */
++	vma->vm_private_data = NULL;
++}
++
++static int privcmd_mremap(struct vm_area_struct *new_vma)
++{
++	new_vma->vm_private_data = NULL;
++	return -EINVAL;
++}
++
+ static vm_fault_t privcmd_fault(struct vm_fault *vmf)
+ {
+ 	printk(KERN_DEBUG "privcmd_fault: vma=%p %lx-%lx, pgoff=%lx, uv=%p\n",
+@@ -1640,8 +1656,10 @@ static vm_fault_t privcmd_fault(struct vm_fault *vmf)
+ }
+ 
+ static const struct vm_operations_struct privcmd_vm_ops = {
++	.open = privcmd_vma_open,
+ 	.close = privcmd_close,
+ 	.may_split = privcmd_may_split,
++	.mremap = privcmd_mremap,
+ 	.fault = privcmd_fault
+ };
+ 
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

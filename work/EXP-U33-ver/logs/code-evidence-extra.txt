@@ -1,0 +1,329 @@
+HEAD src/xenvif: c042e3b5beb149ab176bfffe785321388632540f
+
+HEAD src/qubes-win-idd-driver: fb242b3cf3f96cfa2aaed7fdcd842969070d19fe
+
+DIFF ad7da1c6..HEAD relay+qwt-ng:
+(unchanged)
+
+### src/xenvif/src/xenvif/receiver.c:2180-2285
+ 2180	
+ 2181	                Mdl->ByteOffset = rsp->offset;
+ 2182	
+ 2183	                BaseVa += rsp->offset;
+ 2184	                Mdl->MappedSystemVa = BaseVa;
+ 2185	
+ 2186	                Mdl->ByteCount = rsp->status;
+ 2187	
+ 2188	                if (rsp->status < 0)
+ 2189	                    Error = TRUE;
+ 2190	
+ 2191	                if (Packet == NULL) {   // SOP
+ 2192	                    Packet = CONTAINING_RECORD(Mdl, XENVIF_RECEIVER_PACKET, Mdl);
+ 2193	
+ 2194	                    ASSERT3P(TailMdl, ==, NULL);
+ 2195	                    TailMdl = Mdl;
+ 2196	
+ 2197	                    flags = rsp->flags;
+ 2198	                    Packet->Length = Mdl->ByteCount;
+ 2199	                } else {
+ 2200	                    ASSERT3P(Mdl->Next, ==, NULL);
+ 2201	
+ 2202	                    ASSERT(TailMdl != NULL);
+ 2203	                    TailMdl->Next = Mdl;
+ 2204	                    TailMdl = Mdl;
+ 2205	
+ 2206	                    flags |= rsp->flags;
+ 2207	                    Packet->Length += Mdl->ByteCount;
+ 2208	                }
+ 2209	
+ 2210	                EOP = (~rsp->flags & NETRXF_more_data) ? TRUE : FALSE;
+ 2211	                Extra = (rsp->flags & NETRXF_extra_info) ? TRUE : FALSE;
+ 2212	            }
+ 2213	
+ 2214	            if (EOP && !Extra) {
+ 2215	                ASSERT(Packet != NULL);
+ 2216	
+ 2217	                if (Error) {
+ 2218	                    FrontendIncrementStatistic(Frontend,
+ 2219	                                               XENVIF_RECEIVER_BACKEND_ERRORS,
+ 2220	                                               1);
+ 2221	
+ 2222	                    __ReceiverRingReturnPacket(Ring, Packet, TRUE);
+ 2223	                } else {
+ 2224	                    if (Info & (1 << XEN_NETIF_EXTRA_TYPE_GSO)) {
+ 2225	                        ASSERT(MaximumSegmentSize != 0);
+ 2226	                        ASSERT(flags & NETRXF_csum_blank);
+ 2227	                        ASSERT(flags & NETRXF_data_validated);
+ 2228	                        Packet->MaximumSegmentSize = MaximumSegmentSize;
+ 2229	                    }
+ 2230	
+ 2231	                    if (Info & (1 << XEN_NETIF_EXTRA_TYPE_HASH)) {
+ 2232	                        ASSERT3U(Hash.Algorithm, ==, XENVIF_PACKET_HASH_ALGORITHM_TOEPLITZ);
+ 2233	
+ 2234	                        if (Hash.Algorithm == Ring->Hash.Algorithm &&
+ 2235	                            ((1u << Hash.Type) & Ring->Hash.Types))
+ 2236	                            Packet->Hash = Hash;
+ 2237	                    }
+ 2238	
+ 2239	                    Packet->Flags.Value = flags;
+ 2240	
+ 2241	                    ASSERT(IsZeroMemory(&Packet->ListEntry, sizeof (LIST_ENTRY)));
+ 2242	                    __ReceiverRingQueuePacket(Ring, Packet);
+ 2243	                }
+ 2244	
+ 2245	                Error = FALSE;
+ 2246	                Info = 0;
+ 2247	                MaximumSegmentSize = 0;
+ 2248	                RtlZeroMemory(&Hash, sizeof (Hash));
+ 2249	                Packet = NULL;
+ 2250	                flags = 0;
+ 2251	                TailMdl = NULL;
+ 2252	            }
+ 2253	        }
+ 2254	        ASSERT(!Error);
+ 2255	        ASSERT(!Extra);
+ 2256	        ASSERT3U(Info, ==, 0);
+ 2257	        ASSERT3P(Packet, ==, NULL);
+ 2258	        ASSERT3U(flags, ==, 0);
+ 2259	        ASSERT3U(MaximumSegmentSize, ==, 0);
+ 2260	        ASSERT(IsZeroMemory(&Hash, sizeof (Hash)));
+ 2261	        ASSERT3P(TailMdl, ==, NULL);
+ 2262	        ASSERT(EOP);
+ 2263	
+ 2264	        KeMemoryBarrier();
+ 2265	
+ 2266	        Ring->Front.rsp_cons = rsp_cons;
+ 2267	    }
+ 2268	
+ 2269	    if (!__ReceiverRingIsStopped(Ring))
+ 2270	        ReceiverRingFill(Ring);
+ 2271	
+ 2272	    if (Ring->PacketQueue != NULL &&
+ 2273	        KeInsertQueueDpc(&Ring->QueueDpc, NULL, NULL))
+ 2274	        Ring->QueueDpcs++;
+ 2275	
+ 2276	done:
+ 2277	    return Count;
+ 2278	}
+ 2279	
+ 2280	static FORCEINLINE BOOLEAN
+ 2281	__ReceiverRingUnmask(
+ 2282	    _In_ PXENVIF_RECEIVER_RING  Ring,
+ 2283	    _In_ BOOLEAN                Force
+ 2284	    )
+ 2285	{
+
+### xenvif/receiver.c Payload.Length / Packet cleanup occurrences
+
+  498	    Payload.Length = Packet->Length - Info->Length;
+
+  723	    Payload.Length = Packet->Length - Packet->Mdl.ByteCount;
+
+  725	    Length = __min(Payload.Length, PAGE_SIZE - Packet->Mdl.ByteCount);
+
+  732	    if (Payload.Length != 0) {
+
+  964	    Payload.Length = Packet->Length - Info->Length;
+
+ 1066	        Packet->Length = Info->Length + Payload.Length;
+
+ 1068	        if (Payload.Length < Packet->MaximumSegmentSize)
+
+ 1084	    if (Payload.Length != 0) {
+
+ 1130	    Payload.Length = Packet->Length - Info->Length;
+
+ 1173	        if (Payload.Length != 0) {
+
+ 1186	    if (Payload.Length != 0) {
+
+ 1239	    Payload.Length = Length;
+
+ 1286	    ASSERT3U(Packet->Length, ==, Info->Length + Payload.Length);
+
+ 1290	    if (Payload.Length != 0) {
+
+ 1318	    if (Payload.Length != 0) {
+
+ 2306	ReceiverRingPollDpc(
+
+ 2480	    KeInitializeDpc(&(*Ring)->PollDpc, ReceiverRingPollDpc, *Ring);
+
+### src/xenvif/src/xenvif/frontend.c:1503-1573
+ 1503	FrontendWaitForBackendXenbusStateChange(
+ 1504	    _In_ PXENVIF_FRONTEND       Frontend,
+ 1505	    _Inout_ XenbusState         *State
+ 1506	    )
+ 1507	{
+ 1508	    KEVENT                      Event;
+ 1509	    PXENBUS_STORE_WATCH         Watch;
+ 1510	    LARGE_INTEGER               Start;
+ 1511	    ULONGLONG                   TimeDelta;
+ 1512	    LARGE_INTEGER               Timeout;
+ 1513	    XenbusState                 Old = *State;
+ 1514	    NTSTATUS                    status;
+ 1515	    const ULONGLONG             TotalTimeout = 120000;
+ 1516	
+ 1517	    Trace("%s: ====> %s\n",
+ 1518	          __FrontendGetBackendPath(Frontend),
+ 1519	          XenbusStateName(*State));
+ 1520	
+ 1521	    ASSERT(FrontendIsOnline(Frontend));
+ 1522	
+ 1523	    KeInitializeEvent(&Event, NotificationEvent, FALSE);
+ 1524	
+ 1525	    status = XENBUS_STORE(WatchAdd,
+ 1526	                          &Frontend->StoreInterface,
+ 1527	                          __FrontendGetBackendPath(Frontend),
+ 1528	                          "state",
+ 1529	                          &Event,
+ 1530	                          &Watch);
+ 1531	    if (!NT_SUCCESS(status))
+ 1532	        Watch = NULL;
+ 1533	
+ 1534	    KeQuerySystemTime(&Start);
+ 1535	    TimeDelta = 0;
+ 1536	
+ 1537	    Timeout.QuadPart = 0;
+ 1538	
+ 1539	    while (*State == Old && TimeDelta < TotalTimeout) {
+ 1540	        PCHAR           Buffer;
+ 1541	        LARGE_INTEGER   Now;
+ 1542	
+ 1543	        if (Watch != NULL) {
+ 1544	            ULONG   Attempt = 0;
+ 1545	
+ 1546	            while (++Attempt < 1000) {
+ 1547	#pragma prefast(suppress:28121) // Timeout=0
+ 1548	                status = KeWaitForSingleObject(&Event,
+ 1549	                                               Executive,
+ 1550	                                               KernelMode,
+ 1551	                                               FALSE,
+ 1552	                                               &Timeout);
+ 1553	                if (status != STATUS_TIMEOUT)
+ 1554	                    break;
+ 1555	
+ 1556	                // We are waiting for a watch event at DISPATCH_LEVEL so
+ 1557	                // it is our responsibility to poll the store ring.
+ 1558	                XENBUS_STORE(Poll,
+ 1559	                             &Frontend->StoreInterface);
+ 1560	
+ 1561	                KeStallExecutionProcessor(1000);   // 1ms
+ 1562	            }
+ 1563	
+ 1564	            KeClearEvent(&Event);
+ 1565	        }
+ 1566	
+ 1567	        status = XENBUS_STORE(Read,
+ 1568	                              &Frontend->StoreInterface,
+ 1569	                              NULL,
+ 1570	                              __FrontendGetBackendPath(Frontend),
+ 1571	                              "state",
+ 1572	                              &Buffer);
+ 1573	        if (status == STATUS_OBJECT_NAME_NOT_FOUND) {
+
+### src/xenvif/src/xenvif/transmitter.c:3272-3317
+ 3272	TransmitterRingPollDpc(
+ 3273	    _In_ PKDPC                  Dpc,
+ 3274	    _In_ PVOID                  Context,
+ 3275	    _In_ PVOID                  Argument1,
+ 3276	    _In_ PVOID                  Argument2
+ 3277	    )
+ 3278	{
+ 3279	    PXENVIF_TRANSMITTER_RING    Ring = Context;
+ 3280	    ULONG                       Count;
+ 3281	
+ 3282	    UNREFERENCED_PARAMETER(Dpc);
+ 3283	    UNREFERENCED_PARAMETER(Argument1);
+ 3284	    UNREFERENCED_PARAMETER(Argument2);
+ 3285	
+ 3286	    ASSERT(Ring != NULL);
+ 3287	
+ 3288	    Count = 0;
+ 3289	
+ 3290	    for (;;) {
+ 3291	        __TransmitterRingAcquireLock(Ring);
+ 3292	        Count += TransmitterRingPoll(Ring);
+ 3293	        __TransmitterRingReleaseLock(Ring);
+ 3294	
+ 3295	        if (__TransmitterRingUnmask(Ring,
+ 3296	                                    (Count > XENVIF_TRANSMITTER_RING_SIZE)))
+ 3297	            break;
+ 3298	    }
+ 3299	}
+ 3300	
+ 3301	KSERVICE_ROUTINE    TransmitterRingEvtchnCallback;
+ 3302	
+ 3303	_Use_decl_annotations_
+ 3304	BOOLEAN
+ 3305	TransmitterRingEvtchnCallback(
+ 3306	    PKINTERRUPT                 InterruptObject,
+ 3307	    PVOID                       Argument
+ 3308	    )
+ 3309	{
+ 3310	    PXENVIF_TRANSMITTER_RING    Ring = Argument;
+ 3311	    PXENVIF_TRANSMITTER         Transmitter;
+ 3312	    PXENVIF_FRONTEND            Frontend;
+ 3313	
+ 3314	    UNREFERENCED_PARAMETER(InterruptObject);
+ 3315	
+ 3316	    ASSERT(Ring != NULL);
+ 3317	
+
+### src/qubes-win-idd-driver/guest/qubes-updates-relay.cs:1387-1442
+ 1387	            await HandlePlainHttp(inbound, peer, head, hlen, self, target, user);
+ 1388	            return;
+ 1389	        }
+ 1390	
+ 1391	        // Past read-first AND the allowlist: this is real, allowed demand - keep the pool warm.
+ 1392	        NoteDemand();
+ 1393	        // Cap concurrency so a burst of real requests cannot fork-bomb the proxy qube.
+ 1394	        await _gate.WaitAsync();
+ 1395	        Stopwatch sw = Stopwatch.StartNew();
+ 1396	        long up = hlen, down = 0, ttfb = -1;
+ 1397	        string token = "-";
+ 1398	        string reqLine = "", connHdr = "(none)", eofSide = "-";
+ 1399	        bool warm = false;
+ 1400	        Func<string> endReasons = null;   // set once the pumps exist; reports WHY each direction stopped
+ 1401	        try
+ 1402	        {
+ 1403	            // Record the request LINE and the time to first byte back: without splitting
+ 1404	            // those out, a slow connection cannot be told apart from a slow START, and the
+ 1405	            // warm pool proved that guessing which one it is wastes hours.
+ 1406	            // Keep-alive evidence: what the CLIENT asked for, and which side ends first.
+ 1407	            // If the client says "close", it never wanted reuse and the keep-alive hypothesis
+ 1408	            // dies. If it asks for keep-alive and the TUNNEL side EOFs first, the close is
+ 1409	            // imposed on it - which is the mechanism under test.
+ 1410	            string headTxt = Encoding.ASCII.GetString(head, 0, Math.Min(hlen, 2048));
+ 1411	            int ci = headTxt.IndexOf("Connection:", StringComparison.OrdinalIgnoreCase);
+ 1412	            if (ci >= 0) {
+ 1413	                int ce = headTxt.IndexOf('\n', ci);
+ 1414	                connHdr = headTxt.Substring(ci, (ce < 0 ? Math.Min(headTxt.Length, ci + 40) : ce) - ci).Trim();
+ 1415	            }
+ 1416	            int nl = Array.IndexOf(head, (byte)'\n', 0, Math.Min(hlen, 200));
+ 1417	            if (nl < 0) nl = Math.Min(hlen, 60);
+ 1418	            reqLine = Encoding.ASCII.GetString(head, 0, Math.Max(0, Math.Min(nl, 120))).Trim();
+ 1419	
+ 1420	            // A sanctioned request is SERVED: warm channel if there is one, a fresh one otherwise.
+ 1421	            Ready ch = TakeWarm();
+ 1422	            if (ch != null) { warm = true; }
+ 1423	            else { ch = await OpenChannel(self, target, user); }
+ 1424	            if (ch == null)
+ 1425	            {
+ 1426	                // The relay itself cannot reach the proxy (spawn / connect-back failed): a hard,
+ 1427	                // final, logged refusal - never a bare close (see the file header).
+ 1428	                await TrySend(a, Refused403("no-channel")); Log('E', "CLOSE reason=no-channel peer=" + peer + " - 403 to client req=[" + reqLine + "]");   // GUARD:close-nochannel
+ 1429	                inbound.Close();
+ 1430	                return;
+ 1431	            }
+ 1432	            token = ch.Token;
+ 1433	            TcpClient relay = ch.Relay;
+ 1434	            NetworkStream rs = ch.Stream;
+ 1435	
+ 1436	            using (inbound)
+ 1437	            using (relay)
+ 1438	            {
+ 1439	                // Replay the buffered request head into the tunnel first, then pump both ways.
+ 1440	                await rs.WriteAsync(head, 0, hlen); await rs.FlushAsync();
+ 1441	                a.ReadTimeout = Timeout.Infinite;
+ 1442	                string upEnd = "-", downEnd = "-";

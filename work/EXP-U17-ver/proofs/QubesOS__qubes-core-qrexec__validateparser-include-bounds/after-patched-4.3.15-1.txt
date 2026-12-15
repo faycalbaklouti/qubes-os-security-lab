@@ -1,0 +1,77 @@
+# host=dom0 boot_id=24496f04-737e-4e14-9bc8-e8e71ace04e5 date=2026-12-13T01:03:47Z
+# package: qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+# stock sha256: 15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+# patched sha256: 2570e4bfa88ee2016e9d8336474cab9014edce2c20f77dd662aa5e9e21729e66  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+--- /root/completion-20261212/exp-u17-ver/backups/parser.py.stock	2026-09-19 00:00:00.000000000 +0000
++++ /usr/lib/python3.13/site-packages/qrexec/policy/parser.py	2026-12-13 01:03:47.525803117 +0000
+@@ -2157,10 +2157,39 @@
+             if path.parent == dirpath and content is not None:
+                 self.load_policy_file(io.StringIO(content), path)
+ 
++    def _validate_included_path(
++        self,
++        path: pathlib.Path,
++        included_path: pathlib.PurePosixPath,
++        *,
++        filepath,
++        lineno,
++        is_dir: bool = False,
++    ) -> None:
++        assert self.policy_path is not None
++        base_path = pathlib.Path(self.policy_path).resolve()
++        include_path = (base_path / "include").resolve()
++        if is_dir:
++            allowed = path == include_path
++        else:
++            allowed = path.parent in (base_path, include_path)
++        if not allowed:
++            raise exc.PolicySyntaxError(
++                filepath,
++                lineno,
++                "invalid path {}, only paths inside the directories "
++                "{policypath} and {policypath}/include are considered".format(
++                    included_path, policypath=self.policy_path
++                ),
++            )
++
+     def resolve_filepath(
+         self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+     ) -> Tuple[TextIO, pathlib.PurePath]:
+         path = self.resolve_path(included_path)
++        self._validate_included_path(
++            path, included_path, filepath=filepath, lineno=lineno
++        )
+         if path in self.overrides:
+             if self.overrides[path] is None:
+                 raise exc.PolicySyntaxError(
+@@ -2173,6 +2202,17 @@
+             included_path, filepath=filepath, lineno=lineno
+         )
+ 
++    def resolve_dirpath(
++        self, included_path: pathlib.PurePosixPath, *, filepath, lineno
++    ) -> pathlib.Path:
++        path = self.resolve_path(included_path)
+--- Test 2a AFTER: !include /home/user/u17_dom0_secret.txt ---
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /home/user/u17_dom0_secret.txt, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+EXIT=1
+--- Test 2b AFTER: !include /var/lib/qubes/qubes.xml ---
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /var/lib/qubes/qubes.xml, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+EXIT=1
+--- Test 2c AFTER: !include /etc/fstab ---
+Policy change validation failed: /etc/qubes/policy.d/include/e2e-u17-demo:1: invalid path /etc/fstab, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+EXIT=1
+--- Test 2d AFTER: !include-dir /tmp/e2e-u17-outside ---
+Policy change validation failed: /etc/qubes/policy.d/30-e2e-u17-dir.policy:1: invalid path /tmp/e2e-u17-outside, only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+EXIT=1
+ls: cannot access '/etc/qubes/policy.d/30-e2e-u17-dir.policy': No such file or directory
+CONFIRMED_NOT_CREATED
+--- Test 2e AFTER: !include-dir . (self-cycle guard) ---
+Policy change validation failed: /etc/qubes/policy.d/30-e2e-u17-dir.policy:1: invalid path ., only paths inside the directories /etc/qubes/policy.d and /etc/qubes/policy.d/include are considered
+EXIT=1
+--- Test 2f REGRESSION: valid !include include/e2e-u17-demo2 ---
+EXIT=0
+!include include/e2e-u17-demo2
+qubes-policy-lint: OK
+S.5....T.    /usr/lib/python3.13/site-packages/qrexec/policy/__pycache__/parser.cpython-313.pyc

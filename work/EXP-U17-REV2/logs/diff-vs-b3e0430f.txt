@@ -1,0 +1,55 @@
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 06fae7b..99e3277 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -143,30 +143,15 @@ class ManageVM(object):
+         self.log.info('calling \'%s\'...', command)
+         appvmtpl = self.mgmt_template
+ 
+-        # name is limited to 31 chars; always allocate a fresh DispVM so a
+-        # pre-existing domain or a concurrent run sharing a prefix is never
+-        # reused
+-        prefix = 'disp-mgmt-{}'.format(self.vm.name)[:22].rstrip('-')
++        name = 'disp-mgmt-{}'.format(self.vm.name)
++        # always create a new DispVM, with a random suffix to make the name
++        # unique; name is limited to 31 chars
++        name = '{}-{}'.format(name[:22].rstrip('-'), secrets.token_hex(4))
++        dispvm = self.app.add_new_vm('DispVM',
++            template=appvmtpl,
++            label=appvmtpl.label,
++            name=name)
+         return_data = "NO RESULT"
+-        for _ in range(10):
+-            name = '{}-{}'.format(prefix, secrets.token_hex(4))
+-            try:
+-                dispvm = self.app.add_new_vm('DispVM',
+-                    template=appvmtpl,
+-                    label=appvmtpl.label,
+-                    name=name)
+-                break
+-            except qubesadmin.exc.QubesDaemonCommunicationError:
+-                raise
+-            except qubesadmin.exc.QubesException:
+-                self.app.domains.clear_cache()
+-                if name in self.app.domains:
+-                    continue
+-                raise
+-        else:
+-            raise qubesadmin.exc.QubesException(
+-                'Failed to allocate unique management DispVM name for {}'
+-                .format(self.vm.name))
+         try:
+             dispvm.features['internal'] = True
+             dispvm.features['gui'] = False
+@@ -256,9 +241,10 @@ fi
+                 try:
+                     dispvm.kill()
+                 except qubesadmin.exc.QubesVMNotStartedError:
++                    # never started, so auto_cleanup won't remove it
+                     try:
+                         del self.app.domains[dispvm.name]
+-                    except KeyError:
++                    except qubesadmin.exc.QubesVMNotFoundError:
+                         pass
+                 except (qubesadmin.exc.QubesVMNotFoundError,
+                         qubesadmin.exc.QubesDaemonNoResponseError):

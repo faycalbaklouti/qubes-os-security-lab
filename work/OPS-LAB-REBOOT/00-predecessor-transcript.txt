@@ -1,0 +1,1019 @@
+##### [21:52:50Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'hostname; cat /proc/sys/kernel/random/boot_id; ls /srv/qubes-lab/scripts/; ps aux | grep -E "qemu|labmux|dom0-exec" | grep -v grep | cut -c1-300'
+--- output:
+<lab-host>
+4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725
+boot-qubes-vm.sh
+boot-qubes-vm.sh.bak-20261206
+bootstrap-host-and-vm.sh
+dom0-exec-locked.sh
+dom0-exec.py
+extract-tcb-sources.sh
+fetch-qubes-issues.py
+final-verify.py
+gate-commit-push.py
+install-qubes-vm.sh
+prep-qubes-iso.sh
+rewrite-git-history.py
+run-static-analysis.sh
+screendump.py
+update-live-qubes-via-sysnet.sh
+update-live-qubes.sh
+update-qubes-issues-clean.py
+watch-dom0-ready.sh
+ubuntu    999818  0.2  0.1 21475239648 84736 ?   Sl   Dec09  12:07 /srv/qubes-lab/runs/expansion-20261209/verify-carbon-p1-and-p3/work-qemu/bld-r2/qemu-system-i386 -machine pc,accel=qtest -nodefaults -L /srv/qubes-lab/runs/expansion-20261209/verify-carbon-p1-and-p3/work-qemu/src-r2/pc-bios -m 128 -d
+ubuntu   1013424  0.5  0.1 21475239648 84304 ?   Sl   Dec09  32:48 /srv/qubes-lab/runs/expansion-20261209/verify-carbon-p1-and-p3/work-qemu/bld-r2/qemu-system-i386 -machine pc,accel=qtest -nodefaults -L /srv/qubes-lab/runs/expansion-20261209/verify-carbon-p1-and-p3/work-qemu/src-r2/pc-bios -m 128 -d
+ubuntu   1063113  0.3  0.1 21475239788 84900 ?   Sl   Dec09  16:58 /srv/qubes-lab/runs/expansion-20261209/verify-carbon-p1-and-p3/work-qemu/bld-r2/qemu-system-i386 -machine pc,accel=qtest -nodefaults -L /srv/qubes-lab/runs/expansion-20261209/verify-carbon-p1-and-p3/work-qemu/src-r2/pc-bios -m 128 -d
+ubuntu   1150793  8.3  4.4 15761904 2902440 ?    Sl   Dec03 1109:07 qemu-system-x86_64 -name virtgpu-xenlab,process=virtgpu-xenlab -machine q35,kernel-irqchip=split,accel=kvm -cpu host,+vmx,+invtsc -smp 4,sockets=1,cores=4,threads=1 -m 10240 -device virtio-scsi-pci,id=scsi0 -drive file=/srv/qubes-la
+ubuntu   3815263  354 38.7 30698168 25119304 ?   S<l  Dec11 7638:32 qemu-system-x86_64 -name qubes-4.3.2-live -machine q35,kernel-irqchip=split,accel=kvm -cpu host,+vmx,+invtsc -smp 10 -m 24576 -device virtio-scsi-pci,id=scsi0 -drive file=/srv/qubes-lab/vm/qubes-4.3.2.qcow2,format=qcow2,if=none,id=h
+
+
+##### [21:52:56Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cat /srv/qubes-lab/scripts/boot-qubes-vm.sh; echo; head -60 /srv/qubes-lab/scripts/dom0-exec.py; ps -o pid,args -p 3815263 | cut -c1-3000; ps aux | grep -iE "mux|socat" | grep -v grep | cut -c1-250'
+--- output:
+#!/bin/bash
+set -euo pipefail
+LAB=/srv/qubes-lab
+VM="$LAB/vm"
+DISK="$VM/qubes-4.3.2.qcow2"
+
+# Stop any existing Qubes VM
+if [ -f "$VM/qubes.pid" ] && kill -0 "$(cat "$VM/qubes.pid")" 2>/dev/null; then
+  echo "Qubes VM already running (pid $(cat "$VM/qubes.pid"))"
+  exit 0
+fi
+rm -f "$VM/qmp.sock" "$VM/hvc1.sock" "$VM/dom0-ssh.sock" "$VM/com1-boot.log" "$VM/qubes.pid"
+
+echo "BOOTING_QUBES_4.3.2"
+qemu-system-x86_64   -name qubes-4.3.2-live   -machine q35,kernel-irqchip=split,accel=kvm   -cpu host,+vmx,+invtsc   -smp ${QEMU_SMP:-10}   -m ${QEMU_MEM:-24576}   -device virtio-scsi-pci,id=scsi0   -drive file="$DISK",format=qcow2,if=none,id=hd0,cache=writeback   -device scsi-hd,bus=scsi0.0,drive=hd0,bootindex=1   -netdev user,id=net0   -device e1000e,netdev=net0   -device virtio-serial-pci   -chardev socket,id=hvc1,path="$VM/hvc1.sock",server=on,wait=off   -device virtconsole,chardev=hvc1,name=hvc1   -chardev socket,id=dom0ssh,path="$VM/dom0-ssh.sock",server=on,wait=off   -device virtserialport,chardev=dom0ssh,name=dom0-ssh,id=dom0sshport   -serial file:"$VM/com1-boot.log"   -qmp unix:"$VM/qmp.sock",server=on,wait=off   -vnc 127.0.0.1:1   -display none   -pidfile "$VM/qubes.pid"   -daemonize
+
+echo "QEMU_PID=$(cat "$VM/qubes.pid")"
+
+# Auto-unlock LUKS when dracut/systemd prompts on console, then verify hvc1 root shell responds
+python3 - <<'PYEOF'
+import socket, json, time, subprocess
+from pathlib import Path
+
+def qmp_send_text(text):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    s.connect("/srv/qubes-lab/vm/qmp.sock")
+    s.recv(4096)
+    s.sendall(json.dumps({"execute": "qmp_capabilities"}).encode() + b"\n")
+    s.recv(4096)
+    for ch in text:
+        qcode = "ret" if ch == "\n" else ch
+        s.sendall(json.dumps({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": qcode}]}}).encode() + b"\n")
+        time.sleep(0.06)
+        s.recv(4096)
+    s.close()
+
+log_path = Path("/srv/qubes-lab/vm/com1-boot.log")
+unlocked = False
+start = time.time()
+while time.time() - start < 240:
+    txt = log_path.read_text(errors="ignore") if log_path.exists() else ""
+    if not unlocked and ("passphrase" in txt.lower() or "cryptsetup" in txt.lower() or "enter passphrase" in txt.lower() or (time.time() - start > 35 and "Xen" in txt)):
+        print("SENDING_LUKS_PASSPHRASE_VIA_QMP", flush=True)
+        qmp_send_text("<lab-luks-passphrase>\n")
+        unlocked = True
+        time.sleep(8)
+        continue
+    # Probe hvc1.sock for root shell readiness
+    try:
+        hs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        hs.settimeout(3)
+        hs.connect("/srv/qubes-lab/vm/hvc1.sock")
+        hs.sendall(b"\necho __QUBES_DOM0_UP__\n")
+        time.sleep(1.5)
+        buf = b""
+        while True:
+            try:
+                chunk = hs.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+            except socket.timeout:
+                break
+        hs.close()
+        if b"__QUBES_DOM0_UP__" in buf:
+            print("DOM0_READY", flush=True)
+            raise SystemExit(0)
+        # If login prompt appears (in case autologin didn't trigger), log in as root
+        if b"login:" in buf:
+            hs2 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            hs2.settimeout(3)
+            hs2.connect("/srv/qubes-lab/vm/hvc1.sock")
+            hs2.sendall(b"root\n")
+            time.sleep(1)
+            hs2.sendall(b"<lab-luks-passphrase>\n")
+            time.sleep(1)
+            hs2.close()
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+    # Retry LUKS once at 75s if still not booted
+    if unlocked and 75 < time.time() - start < 82:
+        qmp_send_text("<lab-luks-passphrase>\n")
+    time.sleep(5)
+
+print("DOM0_BOOT_TIMEOUT", flush=True)
+raise SystemExit(1)
+PYEOF
+
+#!/usr/bin/env python3
+import socket, sys, time, uuid, re
+
+if len(sys.argv) < 2:
+    print("Usage: dom0-exec.py '<command>' [timeout_sec]", file=sys.stderr)
+    sys.exit(2)
+
+cmd = sys.argv[1]
+timeout = float(sys.argv[2]) if len(sys.argv) > 2 else 120.0
+tag = uuid.uuid4().hex[:10]
+begin_mark = f"__BEGIN_{tag}__"
+end_mark = f"__END_{tag}__"
+
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(2.0)
+s.connect("/srv/qubes-lab/vm/hvc1.sock")
+
+# Drain any pending bytes
+s.sendall(b"\n")
+time.sleep(0.3)
+try:
+    while s.recv(4096):
+        pass
+except socket.timeout:
+    pass
+
+payload = f"printf '__BEGIN_%s__\\n' '{tag}'; (\n{cmd}\n); rc=$?; printf '\\n%s:%d\\n' '{end_mark}' \"$rc\"\n"
+s.sendall(payload.encode())
+
+buf = ""
+deadline = time.time() + timeout
+end_re = re.compile(rf"{re.escape(end_mark)}:(\d+)")
+rc = None
+while time.time() < deadline:
+    try:
+        chunk = s.recv(8192)
+        if not chunk:
+            time.sleep(0.1)
+            continue
+        buf += chunk.decode(errors="replace")
+        if begin_mark in buf:
+            after = buf.split(begin_mark, 1)[1]
+            m = end_re.search(after)
+            if m:
+                out = after[:m.start()]
+                rc = int(m.group(1))
+                # Strip echoed command line if tty echo is enabled
+                print(out.lstrip("\r\n"), end="")
+                s.close()
+                sys.exit(rc)
+    except socket.timeout:
+        continue
+
+s.close()
+print(buf, file=sys.stderr)
+print(f"TIMEOUT waiting for {end_mark}", file=sys.stderr)
+sys.exit(124)
+    PID COMMAND
+3815263 qemu-system-x86_64 -name qubes-4.3.2-live -machine q35,kernel-irqchip=split,accel=kvm -cpu host,+vmx,+invtsc -smp 10 -m 24576 -device virtio-scsi-pci,id=scsi0 -drive file=/srv/qubes-lab/vm/qubes-4.3.2.qcow2,format=qcow2,if=none,id=hd0,cache=writeback -device scsi-hd,bus=scsi0.0,drive=hd0,bootindex=1 -netdev user,id=net0 -device e1000e,netdev=net0 -device virtio-serial-pci -chardev socket,id=hvc1,path=/srv/qubes-lab/vm/hvc1.sock,server=on,wait=off -device virtconsole,chardev=hvc1,name=hvc1 -chardev socket,id=dom0ssh,path=/srv/qubes-lab/vm/dom0-ssh.sock,server=on,wait=off -device virtserialport,chardev=dom0ssh,name=dom0-ssh,id=dom0sshport -serial file:/srv/qubes-lab/vm/com1-boot.log -qmp unix:/srv/qubes-lab/vm/qmp.sock,server=on,wait=off -vnc 127.0.0.1:1 -display none -pidfile /srv/qubes-lab/vm/qubes.pid -daemonize
+ubuntu    567886  0.0  0.0   8264  3972 ?        Ss   11:46   0:00 /bin/bash /srv/qubes-lab/vm/mux/master.sh
+ubuntu   2650836  0.0  0.0  15324  8128 ?        S    12:47   0:00 ssh -F /srv/qubes-lab/vm/mux/ssh_config -o ControlPersist=no -M -N dom0-master
+ubuntu   2650841  0.0  0.0  20688 12048 ?        S    12:47   0:00 python3 /srv/qubes-lab/vm/mux/serial-proxy.py /srv/qubes-lab/vm/dom0-ssh.sock
+
+
+##### [21:53:01Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'ls -la /srv/qubes-lab/vm/mux/; cat /srv/qubes-lab/vm/mux/master.sh /srv/qubes-lab/vm/mux/ssh_config; cat /srv/qubes-lab/scripts/dom0-exec-locked.sh; ls /srv/qubes-lab/vm/'
+--- output:
+total 44
+drwx------ 3 ubuntu ubuntu 4096 Dec 12 12:52 .
+drwxr-xr-x 7 ubuntu ubuntu 4096 Dec 12 11:12 ..
+drwxrwxr-x 2 ubuntu ubuntu 4096 Dec 12 11:20 __pycache__
+srw------- 1 ubuntu ubuntu    0 Dec 12 12:52 dom0.cm
+-rw------- 1 ubuntu ubuntu  411 Dec 12 11:12 id_ed25519
+-rw-r--r-- 1 ubuntu ubuntu   99 Dec 12 11:12 id_ed25519.pub
+-rw------- 1 ubuntu ubuntu  810 Dec 12 11:12 known_hosts
+-rw-rw-r-- 1 ubuntu ubuntu    0 Dec 12 11:46 master.lock
+-rw-rw-r-- 1 ubuntu ubuntu  817 Dec 12 12:47 master.log
+-rwxr-xr-x 1 ubuntu ubuntu  849 Dec 12 11:46 master.sh
+-rwxr-xr-x 1 ubuntu ubuntu  691 Dec 12 11:46 proxy.sh
+-rwxr-xr-x 1 ubuntu ubuntu 1745 Dec 12 11:47 serial-proxy.py
+-rw------- 1 ubuntu ubuntu 1248 Dec 12 11:20 ssh_config
+#!/bin/bash
+# Keep one SSH master to the lab dom0 over the virtio-serial port.
+# Runs in the foreground (systemd user unit dom0-mux.service restarts it).
+set -u
+D=/srv/qubes-lab/vm/mux
+CFG=$D/ssh_config
+exec 9>$D/master.lock
+flock -n 9 || { echo "another master.sh holds $D/master.lock"; exit 0; }
+while :; do
+    if [ -S $D/dom0.cm ] && ssh -F $CFG -o ControlMaster=no -o ProxyCommand=/bin/false -S $D/dom0.cm -O check dom0-master 2>/dev/null; then
+        # master alive: probe it end to end every 60s
+        sleep 60
+        continue
+    fi
+    rm -f $D/dom0.cm
+    echo "$(date -u +%FT%TZ) starting master" >&2
+    # -N -M in the foreground (ControlPersist would fork; keep it as our child)
+    ssh -F $CFG -o ControlPersist=no -M -N dom0-master &
+    pid=$!
+    wait $pid
+    echo "$(date -u +%FT%TZ) master exited rc=$?" >&2
+    sleep 5
+done
+# Shared dom0 access for the main nested lab (LABMUX, 2026-12-12).
+# One persistent master owns the single-client virtio-serial port; every
+# other session is a direct-tcpip channel through it to dom0 sshd on 127.0.0.1:22.
+Host dom0-master
+    HostName dom0
+    User root
+    IdentityFile /srv/qubes-lab/vm/mux/id_ed25519
+    IdentitiesOnly yes
+    UserKnownHostsFile /srv/qubes-lab/vm/mux/known_hosts
+    StrictHostKeyChecking yes
+    ProxyCommand /srv/qubes-lab/vm/mux/serial-proxy.py /srv/qubes-lab/vm/dom0-ssh.sock
+    ControlMaster yes
+    ControlPath /srv/qubes-lab/vm/mux/dom0.cm
+    ControlPersist yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 10
+    ConnectTimeout 600
+    BatchMode yes
+    ExitOnForwardFailure yes
+    LogLevel ERROR
+
+# For use on the AWS host itself: ssh -F /srv/qubes-lab/vm/mux/ssh_config dom0 <cmd>
+Host dom0
+    HostName 127.0.0.1
+    HostKeyAlias dom0
+    User root
+    IdentityFile /srv/qubes-lab/vm/mux/id_ed25519
+    IdentitiesOnly yes
+    UserKnownHostsFile /srv/qubes-lab/vm/mux/known_hosts
+    StrictHostKeyChecking yes
+    ProxyCommand /srv/qubes-lab/vm/mux/proxy.sh
+    ControlMaster no
+    ControlPath none
+    ServerAliveInterval 15
+    ServerAliveCountMax 8
+    BatchMode yes
+    LogLevel ERROR
+#!/bin/bash
+set -euo pipefail
+CMD="${1:?command required}"
+TIMEOUT="${2:-60}"
+exec flock -w "$((TIMEOUT + 30))" /srv/qubes-lab/vm/hvc1.lock \
+  python3 /srv/qubes-lab/scripts/dom0-exec.py "$CMD" "$TIMEOUT"
+clone
+com1-boot.log
+com1-install.log
+dom0-ssh.sock
+hvc1.lock
+hvc1.sock
+iso-inspect
+mux
+oem
+oem-root
+oemdrv.img
+qmp.sock
+qubes-4.3.2.qcow2
+qubes-oem.img
+qubes.pid
+
+
+##### [21:53:06Z] TEXT:
+Now check dom0 state.
+
+##### [21:53:06Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "cat /proc/sys/kernel/random/boot_id; uname -r; uptime; qvm-ls --raw-data --fields NAME,STATE,CLASS | grep -v Halted; ls /root/e2e/ 2>&1; fuser -v /root/e2e/LOCK 2>&1; tail -5 /root/e2e/SWAP.log 2>&1; ls /var/lib/qubes/vm-kernels/; qubes-prefs default_kernel; for v in sys-net sys-firewall; do echo \$v \$(qvm-prefs \$v kernel); done; who; ps -eo pid,etime,args --sort=-pcpu | head -15" 60'
+--- output:
+7f0f933a-f290-4341-8a73-911408f32757
+6.18.64-1.qubes.fc41.x86_64
+ 21:53:13 up  9:04,  5 users,  load average: 0.00, 0.00, 0.00
+dom0|Running|AdminVM
+sys-firewall|Running|DispVM
+sys-net|Running|AppVM
+LOCK  SWAP.log
+2026-12-12T15:10:47Z L4 qubes-core-dom0-4.3.53-1.l4pr1011.fc41.noarch from rpms/rpm-admin-pr1011/qubes-core-dom0-4.3.53-1.l4pr1011.fc41.noarch.rpm
+2026-12-12T15:41:44Z L4 qubes-core-dom0-4.3.53-1.fc41.noarch from rpms/stock/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
+2026-12-12T18:11:47Z L4 qubes-core-dom0-4.3.53-1.fc41.noarch from rpms/stock/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
+2026-12-12T18:12:18Z L4 qubes-core-dom0-4.3.53-1.l4pr1000.fc41.noarch from rpms/rpm-admin-pr1000/qubes-core-dom0-4.3.53-1.l4pr1000.fc41.noarch.rpm
+2026-12-12T18:12:47Z L4 qubes-core-dom0-4.3.53-1.fc41.noarch from rpms/stock/qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
+[0m[01;34m6.18.51-1.fc41[0m  [01;34m6.18.64-1.fc41[0m  [01;34m6.18.66-2.fc41[0m
+6.18.66-2.fc41
+sys-net 6.18.64-1.fc41
+sys-firewall 6.18.66-2.fc41
+root     hvc1         2026-12-12 12:53
+    PID     ELAPSED COMMAND
+ 215192       00:00 ps -eo pid,etime,args --sort=-pcpu
+ 215178       00:00 -bash
+   2722    09:00:43 /usr/sbin/virtxend --timeout 120
+     45    09:03:32 [kauditd]
+   4222    08:59:30 /usr/bin/meminfo-writer 30000 100000
+      1    09:03:32 /usr/lib/systemd/systemd --switched-root --system --deserialize=35 placeholder
+   1323    09:01:30 [dmcrypt_write/252:0]
+   2183    09:00:51 /usr/sbin/xenconsoled -i --log=all --log-dir=/var/log/xen/console --replace-escape --timestamp=all
+   1540    09:01:01 /usr/lib/systemd/systemd-journald
+     16    09:03:32 [rcu_preempt]
+   2158    09:00:51 /usr/sbin/xenstored --pid-file /var/run/xen/xenstored.pid
+   4892    08:59:23 /usr/sbin/lightdm-gtk-greeter
+   1593    09:00:58 /usr/lib/systemd/systemd-udevd
+   2744    09:00:42 /usr/sbin/virtnodedevd --timeout 120
+
+
+
+##### [21:53:17Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'pgrep -af "ssh.*dom0|dom0-exec|qvm-|hvc1" | grep -v pgrep; cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "pgrep -af sshd; pgrep -af qvm-; xl list; grep -n -E \"^menuentry|set default|submenu\" /boot/grub2/grub.cfg /boot/efi/EFI/qubes/grub.cfg 2>/dev/null | head; grub2-editenv list 2>&1; ls /boot; rpm -qa kernel-qubes-vm kernel | sort" 60'
+--- output:
+193599 bash -c grep -rl "vif hotplug state" /srv/qubes-lab/runs/ /tmp 2>/dev/null | grep -v "\.txt$" | head; sed -n 1,60p /srv/qubes-lab/scripts/dom0-exec.py
+496443 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-f7-qvm-create-windows-qube/gnupg --use-standard-socket --daemon
+773775 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-f7-qvm-create-windows-qube/results/debug-r40/gnupg --use-standard-socket --daemon
+816229 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-f7-qvm-create-windows-qube/results/pre-qubes/gnupg --use-standard-socket --daemon
+817203 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-f7-qvm-create-windows-qube/results/pre-arkenoi/gnupg --use-standard-socket --daemon
+818062 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-f7-qvm-create-windows-qube/results/post-qubes/gnupg --use-standard-socket --daemon
+818947 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-f7-qvm-create-windows-qube/results/post-arkenoi/gnupg --use-standard-socket --daemon
+1134746 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/pre/fixtures/attacker-gnupg --use-standard-socket --daemon
+1134898 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/pre/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1135101 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/pre/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1135259 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/pre/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1135422 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/pre/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1138763 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v1/fixtures/attacker-gnupg --use-standard-socket --daemon
+1138887 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v1/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1139036 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v1/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1139153 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v1/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1139281 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v1/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1141288 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2/fixtures/attacker-gnupg --use-standard-socket --daemon
+1141421 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1141579 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1141691 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1141801 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1148596 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-01/fixtures/attacker-gnupg --use-standard-socket --daemon
+1148692 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-01/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1148843 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-01/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1148971 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-01/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1149095 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-01/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1150583 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-02/fixtures/attacker-gnupg --use-standard-socket --daemon
+1150677 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-02/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1150793 qemu-system-x86_64 -name virtgpu-xenlab,process=virtgpu-xenlab -machine q35,kernel-irqchip=split,accel=kvm -cpu host,+vmx,+invtsc -smp 4,sockets=1,cores=4,threads=1 -m 10240 -device virtio-scsi-pci,id=scsi0 -drive file=/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/disk/dom0.qcow2,format=qcow2,if=none,id=hd0,cache=writeback,discard=unmap -device scsi-hd,bus=scsi0.0,drive=hd0,bootindex=1 -drive file=/srv/qubes-lab/iso/Qubes-R4.3.2-x86_64.iso,format=raw,media=cdrom,readonly=on,if=none,id=cd0 -device ide-cd,drive=cd0 -netdev user,id=net0 -device e1000e,netdev=net0 -device virtio-serial-pci -chardev socket,id=hvc1,path=/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/run/hvc1.sock,server=on,wait=off,logfile=/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/serial/hvc1.log,logappend=on -device virtconsole,chardev=hvc1,name=hvc1 -chardev socket,id=com1,path=/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/run/com1.sock,server=on,wait=off,logfile=/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/serial/com1-boot.log,logappend=on -serial chardev:com1 -virtfs local,path=/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/share,mount_tag=xenlabshare,security_model=none,id=share0 -qmp unix:/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/run/qmp.sock,server=on,wait=off -vnc unix:/srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/run/vnc.sock -display none -pidfile /srv/qubes-lab/runs/virtgpu.9xi0drYu/xenlab/run/qemu.pid -daemonize
+1150812 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-02/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1150933 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-02/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1151067 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-02/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1152700 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-03/fixtures/attacker-gnupg --use-standard-socket --daemon
+1152796 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-03/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1152922 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-03/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1153045 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-03/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1153171 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-03/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1154703 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-pre/fixtures/attacker-gnupg --use-standard-socket --daemon
+1154805 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-pre/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1154933 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-pre/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1155070 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-pre/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1155197 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-pre/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1156758 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-v2/fixtures/attacker-gnupg --use-standard-socket --daemon
+1156857 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-v2/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1156984 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-v2/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1157067 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-v2/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1157157 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/ark-v2/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+1189865 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-core/fixtures/attacker-gnupg --use-standard-socket --daemon
+1189975 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-core/install-genuine-current-tip/qube-gnupg --use-standard-socket --daemon
+1190183 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-core/install-genuine-older-tip-cd341dd/qube-gnupg --use-standard-socket --daemon
+1190283 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-core/install-tampered-unsigned-tip/qube-gnupg --use-standard-socket --daemon
+1190386 gpg-agent --homedir /srv/qubes-lab/runs/master-completion-20261211/sub-vf7-opus-deep-qvm-create-win/results/v2-core/install-tampered-attacker-signed-tip/qube-gnupg --use-standard-socket --daemon
+2650836 ssh -F /srv/qubes-lab/vm/mux/ssh_config -o ControlPersist=no -M -N dom0-master
+3815263 qemu-system-x86_64 -name qubes-4.3.2-live -machine q35,kernel-irqchip=split,accel=kvm -cpu host,+vmx,+invtsc -smp 10 -m 24576 -device virtio-scsi-pci,id=scsi0 -drive file=/srv/qubes-lab/vm/qubes-4.3.2.qcow2,format=qcow2,if=none,id=hd0,cache=writeback -device scsi-hd,bus=scsi0.0,drive=hd0,bootindex=1 -netdev user,id=net0 -device e1000e,netdev=net0 -device virtio-serial-pci -chardev socket,id=hvc1,path=/srv/qubes-lab/vm/hvc1.sock,server=on,wait=off -device virtconsole,chardev=hvc1,name=hvc1 -chardev socket,id=dom0ssh,path=/srv/qubes-lab/vm/dom0-ssh.sock,server=on,wait=off -device virtserialport,chardev=dom0ssh,name=dom0-ssh,id=dom0sshport -serial file:/srv/qubes-lab/vm/com1-boot.log -qmp unix:/srv/qubes-lab/vm/qmp.sock,server=on,wait=off -vnc 127.0.0.1:1 -display none -pidfile /srv/qubes-lab/vm/qubes.pid -daemonize
+2103 sshd-session: root [priv]
+2153 sshd: /usr/sbin/sshd -D [listener] 0 of 64-128 startups
+4260 sshd-session: root
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     4     r-----   20734.5
+sys-net                                     15   984     2     -b----   11699.0
+sys-net-dm                                  16   144     1     -b----    2086.4
+sys-firewall                                27  3984     2     -b----   12116.9
+/boot/grub2/grub.cfg:17:   set default="${next_entry}"
+/boot/grub2/grub.cfg:22:   set default="${saved_entry}"
+/boot/grub2/grub.cfg:91:    set default=1
+/boot/grub2/grub.cfg:154:menuentry 'Qubes, with Xen hypervisor' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-simple-/dev/mapper/qubes_dom0-root' {
+/boot/grub2/grub.cfg:177:submenu 'Advanced options for Qubes (with Xen hypervisor)' $menuentry_id_option 'gnulinux-advanced-/dev/mapper/qubes_dom0-root' {
+/boot/grub2/grub.cfg:178:	submenu 'Xen hypervisor, version 4.19.6' $menuentry_id_option 'xen-hypervisor-4.19.6-/dev/mapper/qubes_dom0-root' {
+saved_entry=640e57badaf24c83868895f26d38b8bf-6.18.66-2.qubes.fc41.x86_64
+boot_success=0
+boot_indeterminate=0
+config-6.18.51-1.qubes.fc41.x86_64
+config-6.18.64-1.qubes.fc41.x86_64
+config-6.18.66-2.qubes.fc41.x86_64
+[0m[01;34mefi[0m
+[01;34mgrub2[0m
+initramfs-6.18.51-1.qubes.fc41.x86_64.img
+initramfs-6.18.64-1.qubes.fc41.x86_64.img
+initramfs-6.18.66-2.qubes.fc41.x86_64.img
+[01;34mlost+found[0m
+[01;31msymvers-6.18.51-1.qubes.fc41.x86_64.gz[0m
+[01;31msymvers-6.18.64-1.qubes.fc41.x86_64.gz[0m
+[01;31msymvers-6.18.66-2.qubes.fc41.x86_64.gz[0m
+System.map-6.18.51-1.qubes.fc41.x86_64
+System.map-6.18.64-1.qubes.fc41.x86_64
+System.map-6.18.66-2.qubes.fc41.x86_64
+vmlinuz-6.18.51-1.qubes.fc41.x86_64
+vmlinuz-6.18.64-1.qubes.fc41.x86_64
+vmlinuz-6.18.66-2.qubes.fc41.x86_64
+xen-4.19.6.config
+[01;31mxen-4.19.6.gz[0m
+kernel-6.18.51-1.qubes.fc41.x86_64
+kernel-6.18.64-1.qubes.fc41.x86_64
+kernel-6.18.66-2.qubes.fc41.x86_64
+kernel-qubes-vm-6.18.51-1.qubes.fc41.x86_64
+kernel-qubes-vm-6.18.64-1.qubes.fc41.x86_64
+kernel-qubes-vm-6.18.66-2.qubes.fc41.x86_64
+
+
+
+##### [21:53:29Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "sed -n 1,30p /boot/grub2/grub.cfg; sed -n 85,95p /boot/grub2/grub.cfg; sed -n 154,200p /boot/grub2/grub.cfg; cat /etc/default/grub; ls /boot/loader/entries 2>&1; journalctl --list-boots | tail -5" 60; grep -rl "6.18.66" /srv/qubes-lab/runs/*/ 2>/dev/null --include=*.md | head'
+--- output:
+#
+# DO NOT EDIT THIS FILE
+#
+# It is automatically generated by grub2-mkconfig using templates
+# from /etc/grub.d and settings from /etc/default/grub
+#
+
+### BEGIN /etc/grub.d/00_header ###
+set pager=1
+
+if [ -f ${config_directory}/grubenv ]; then
+  load_env -f ${config_directory}/grubenv
+elif [ -s $prefix/grubenv ]; then
+  load_env
+fi
+if [ "${next_entry}" ] ; then
+   set default="${next_entry}"
+   set next_entry=
+   save_env next_entry
+   set boot_once=true
+else
+   set default="${saved_entry}"
+fi
+
+if [ x"${feature_menuentry_id}" = xy ]; then
+  menuentry_id_option="--id"
+else
+  menuentry_id_option=""
+fi
+
+insmod increment
+# Check if boot_counter exists and boot_success=0 to activate this behaviour.
+if [ -n "${boot_counter}" -a "${boot_success}" = "0" ]; then
+  # if countdown has ended, choose to boot rollback deployment,
+  # i.e. default=1 on OSTree-based systems.
+  if  [ "${boot_counter}" = "0" -o "${boot_counter}" = "-1" ]; then
+    set default=1
+    set boot_counter=-1
+  # otherwise decrement boot_counter
+  else
+    decrement boot_counter
+menuentry 'Qubes, with Xen hypervisor' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-simple-/dev/mapper/qubes_dom0-root' {
+	insmod part_gpt
+	insmod ext2
+	set root='hd0,gpt2'
+	if [ x$feature_platform_search_hint = xy ]; then
+	  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
+	else
+	  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
+	fi
+	echo	'Loading Xen 4.19.6 ...'
+        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
+            xen_rm_opts=
+        else
+            xen_rm_opts="no-real-mode edd=off"
+        fi
+	insmod multiboot2
+	multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
+	echo	'Loading Linux 6.18.66-2.qubes.fc41.x86_64 ...'
+	module2	/vmlinuz-6.18.66-2.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 rd.qubes.hide_all_usb 
+	echo	'Loading initial ramdisk ...'
+	insmod multiboot2
+	module2	--nounzip   /initramfs-6.18.66-2.qubes.fc41.x86_64.img
+}
+submenu 'Advanced options for Qubes (with Xen hypervisor)' $menuentry_id_option 'gnulinux-advanced-/dev/mapper/qubes_dom0-root' {
+	submenu 'Xen hypervisor, version 4.19.6' $menuentry_id_option 'xen-hypervisor-4.19.6-/dev/mapper/qubes_dom0-root' {
+		menuentry 'Qubes, with Xen 4.19.6 and Linux 6.18.66-2.qubes.fc41.x86_64' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-6.18.66-2.qubes.fc41.x86_64-advanced-/dev/mapper/qubes_dom0-root' {
+			insmod part_gpt
+			insmod ext2
+			set root='hd0,gpt2'
+			if [ x$feature_platform_search_hint = xy ]; then
+			  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
+			else
+			  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
+			fi
+			echo	'Loading Xen 4.19.6 ...'
+		        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
+		            xen_rm_opts=
+		        else
+		            xen_rm_opts="no-real-mode edd=off"
+		        fi
+			insmod multiboot2
+			multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
+			echo	'Loading Linux 6.18.66-2.qubes.fc41.x86_64 ...'
+			module2	/vmlinuz-6.18.66-2.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 rd.qubes.hide_all_usb 
+			echo	'Loading initial ramdisk ...'
+			insmod multiboot2
+			module2	--nounzip   /initramfs-6.18.66-2.qubes.fc41.x86_64.img
+GRUB_TIMEOUT=2
+GRUB_DISTRIBUTOR="$(sed 's, release .*$,,g' /etc/system-release)"
+GRUB_DEFAULT=saved
+GRUB_DISABLE_SUBMENU=false
+GRUB_TERMINAL_OUTPUT="console"
+GRUB_CMDLINE_LINUX="rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0"
+GRUB_DISABLE_RECOVERY="true"
+GRUB_THEME="/boot/grub2/themes/qubes/theme.txt"
+GRUB_CMDLINE_XEN_DEFAULT="console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096"
+GRUB_DISABLE_OS_PROBER="true"
+GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX rd.qubes.hide_all_usb"
+ls: cannot access '/boot/loader/entries': No such file or directory
+ -4 06cdfd48805c48019e90b1ec85f73140 Wed 2026-12-09 07:22:23 UTC Wed 2026-12-09 08:38:59 UTC
+ -3 e4dffca90608413689b611cd20c355f2 Wed 2026-12-09 10:21:04 UTC Wed 2026-12-09 12:44:37 UTC
+ -2 14c2d83d3b6843bcbb6091d6f890a4f9 Wed 2026-12-09 12:45:14 UTC Fri 2026-12-11 09:50:02 UTC
+ -1 3714df00be9b470d967a3cf1e5ca4da2 Fri 2026-12-11 09:57:58 UTC Sat 2026-12-12 11:44:28 UTC
+  0 7f0f933af29043418a73911408f32757 Sat 2026-12-12 12:49:53 UTC Sat 2026-12-12 21:01:00 UTC
+
+/srv/qubes-lab/runs/completion-20261212/N1-xen-fresh/qubes-packaging-status.md
+/srv/qubes-lab/runs/completion-20261212/T6-live/item2-issue.md
+/srv/qubes-lab/runs/completion-20261212/T6-live/item2-README.md
+/srv/qubes-lab/runs/completion-20261212/T6-live/proof/item2-xen-pt-patch0005/README.md
+/srv/qubes-lab/runs/completion-20261212/JQ18-U7/pr-posted.md
+/srv/qubes-lab/runs/completion-20261212/D4-qw/SUMMARY.md
+/srv/qubes-lab/runs/completion-20261212/D4-qw/publish/qubes-whonix/README.md
+/srv/qubes-lab/runs/completion-20261212/L1b-firewall-gui-builder/kits/i-2/pr.md
+/srv/qubes-lab/runs/completion-20261212/L1b-firewall-gui-builder/kits/i-2/proof/QubesOS__qubes-core-agent-linux__ipv6-meta-l4proto/README.md
+/srv/qubes-lab/runs/completion-20261212/L1b-firewall-gui-builder/kits/i-6/pr.md
+
+
+##### [21:53:46Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'grep -rhoE ".{0,200}sys-net[^\n]{0,20}kernel.{0,200}" /srv/qubes-lab/runs/completion-20261212/ --include=*.md --include=*.txt --include=*.log 2>/dev/null | grep -E "6.18.64|pin" | head -8'
+--- output:
+- The swapless AWS host (kernel 7.0) and the live sys-net (kernel 6.18.64) both print `SwapTotal` and `SwapFree`.
+  - sys-net kernel `6.18.64-1.qubes.fc41`.
+- The swapless AWS host (kernel 7.0) and the live sys-net (kernel 6.18.64) both print `SwapTotal` and `SwapFree`.
+  - sys-net kernel `6.18.64-1.qubes.fc41`.
+- The swapless AWS host (kernel 7.0) and the live sys-net (kernel 6.18.64) both print `SwapTotal` and `SwapFree`.
+  - sys-net kernel `6.18.64-1.qubes.fc41`.
+- The swapless AWS host (kernel 7.0) and the live sys-net (kernel 6.18.64) both print `SwapTotal` and `SwapFree`.
+  - sys-net kernel `6.18.64-1.qubes.fc41`.
+
+
+##### [21:54:29Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "ls /var/lib/qubes/vm-kernels/6.18.66-2.fc41/; qvm-prefs sys-net kernel --default; qvm-prefs sys-net kernel; qvm-prefs sys-firewall kernel; qvm-prefs sys-net dispvm_template 2>/dev/null; qvm-prefs sys-net autostart; qvm-prefs sys-firewall autostart; qvm-prefs sys-firewall template; mkdir -p /root/e2e; (rpm -Va 2>&1 | sort > /root/e2e/rpmVa-pre-reboot-20261212.txt); wc -l /root/e2e/rpmVa-pre-reboot-20261212.txt; sha256sum /root/e2e/rpmVa-pre-reboot-20261212.txt" 900'
+--- output:
+default-kernelopts-common.txt  memory-hotplug-supported  vmlinuz
+initramfs                      modules.img
+6.18.66-2.fc41
+6.18.66-2.fc41
+True
+True
+default-dvm
+43 /root/e2e/rpmVa-pre-reboot-20261212.txt
+d430198c6fc6d261879e3aa951e46b266a8b6d2f500b8228e555c3d04214bcbd  /root/e2e/rpmVa-pre-reboot-20261212.txt
+
+
+
+##### [21:56:18Z] tool=write status=completed exit=None
+--- input:
+{"path": "/tmp/opencode/ops-lab-reboot/reboot-watch.py", "content": "#!/usr/bin/env python3\n# OPS-LAB-REBOOT: guest-level reboot of main lab dom0, LUKS unlock via QMP, wait for hvc1.\nimport socket, json, time, subprocess, sys\nfrom pathlib import Path\n\nVM = \"/srv/qubes-lab/vm\"\nLOG = Path(VM + \"/com1-boot.log\")\n\ndef qmp_send_text(text):\n    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n    s.settimeout(5)\n    s.connect(VM + \"/qmp.sock\")\n    s.recv(4096)\n    s.sendall(json.dumps({\"execute\": \"qmp_capabilities\"}).encode() + b\"\\n\")\n    s.recv(4096)\n    for ch in text:\n        qcode = \"ret\" if ch == \"\\n\" else ch\n        s.sendall(json.dumps({\"execute\": \"send-key\", \"arguments\": {\"keys\": [{\"type\": \"qcode\", \"data\": qcode}]}}).encode() + b\"\\n\")\n        time.sleep(0.06)\n        s.recv(4096)\n    s.close()\n\ndef hvc_probe():\n    hs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n    hs.settimeout(3)\n    hs.connect(VM + \"/hvc1.sock\")\n    hs.sendall(b\"\\necho __QUBES_DOM0_UP__\\n\")\n    time.sleep(1.5)\n    buf = b\"\"\n    try:\n        while True:\n            c = hs.recv(4096)\n            if not c:\n                break\n            buf += c\n    except socket.timeout:\n        pass\n    if b\"login:\" in buf and b\"__QUBES_DOM0_UP__\\r\\n\" not in buf.replace(b\"echo __QUBES_DOM0_UP__\", b\"\"):\n        hs.sendall(b\"root\\n\"); time.sleep(1); hs.sendall(b\"<lab-luks-passphrase>\\n\"); time.sleep(1)\n    hs.close()\n    return buf\n\noff = LOG.stat().st_size\nprint(\"LOG_OFFSET\", off, flush=True)\nr = subprocess.run([\"flock\", \"-w\", \"60\", VM + \"/hvc1.lock\", \"python3\", \"/srv/qubes-lab/scripts/dom0-exec.py\",\n                    \"cat /proc/sys/kernel/random/boot_id; sync; (sleep 2; systemctl reboot) >/dev/null 2>&1 &\", \"30\"],\n                   capture_output=True, text=True)\nprint(\"REBOOT_CMD rc\", r.returncode, r.stdout.strip(), r.stderr.strip()[-300:], flush=True)\nstart = time.time()\nsent = 0\nlast_send = 0\nwhile time.time() - start < 900:\n    txt = LOG.read_bytes()[off:].decode(errors=\"ignore\")\n    low = txt.lower()\n    # passphrase prompt count in new output\n    prompts = low.count(\"passphrase\")\n    if prompts > sent and time.time() - last_send > 10:\n        print(f\"[{time.time()-start:.0f}s] PROMPT seen ({prompts}); sending LUKS passphrase via QMP\", flush=True)\n        qmp_send_text(\"<lab-luks-passphrase>\\n\")\n        sent = prompts\n        last_send = time.time()\n    if sent and time.time() - last_send > 20:\n        try:\n            buf = hvc_probe()\n            if buf.count(b\"__QUBES_DOM0_UP__\") >= 2 or b\"\\n__QUBES_DOM0_UP__\" in buf:\n                print(f\"[{time.time()-start:.0f}s] DOM0_READY\", flush=True)\n                sys.exit(0)\n        except Exception as e:\n            pass\n    time.sleep(3)\nprint(\"TIMEOUT; tail of new log:\", flush=True)\nprint(LOG.read_bytes()[off:].decode(errors=\"ignore\")[-3000:])\nsys.exit(1)\n"}
+--- output:
+Created file successfully: /tmp/opencode/ops-lab-reboot/reboot-watch.py
+
+##### [21:56:25Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'ls -la /srv/qubes-lab/vm/com1-boot.log; grep -a -n -i "passphrase" /srv/qubes-lab/vm/com1-boot.log | tail -5; grep -a -c "Loading Xen" /srv/qubes-lab/vm/com1-boot.log; tail -c 600 /srv/qubes-lab/vm/com1-boot.log'
+--- output:
+-rw-r----- 1 ubuntu ubuntu 2955305 Dec 12 21:00 /srv/qubes-lab/vm/com1-boot.log
+0
+c/openssh/sshd-session" hostname=? addr=127.0.0.1 terminal=? res=success'
+[26053.390395] audit: type=1103 audit(1797105773.241:9748): pid=215005 uid=0 auid=4294967295 ses=4294967295 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="root" exe="/usr/libexec/openssh/sshd-session" hostname=127.0.0.1 addr=? terminal=ssh res=success'
+[29482.539776] kauditd_printk_skb: 20 callbacks suppressed
+[29482.546398] audit: type=1111 audit(1797109202.502:9767): pid=215101 uid=0 auid=4294967295 ses=4294967295 msg='op=change-system-time exe="/usr/sbin/hwclock" hostname=? addr=? terminal=? res=success'
+
+
+##### [21:56:32Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'L=/srv/qubes-lab/vm/com1-boot.log; grep -a -n -iE "Xen version|crypt|luks|Please enter|systemd-ask|reboot: Restarting|Linux version" $L | tail -30'
+--- output:
+8889:(XEN) Xen version 4.19.6 (mockbuild@[unknown]) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4)) debug=n Fri Dec  4 04:44:15 UTC 2026
+9070:[    0.000000] Linux version 6.18.64-1.qubes.fc41.x86_64 (mockbuild@e8c05f52d30e4161be87e2ee2d41e722) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4), GNU ld version 2.43.1-14.fc41) #1 SMP PREEMPT_DYNAMIC Tue Nov 24 07:25:54 UTC 2026
+9071:[    0.000000] Command line: placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 rd.qubes.hide_all_usb
+9158:[    0.882137] Xen version: 4.19.6 (preserve-AD)
+9163:[    0.920250] Kernel command line: placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 rd.qubes.hide_all_usb
+9419:[   62.642629] cryptd: max_cpu_qlen set to 1000
+9493:[   65.268218] Key type .fscrypt registered
+9494:[   65.276653] Key type fscrypt-provisioning registered
+9497:[   65.312925] Key type encrypted registered
+9522:[   69.182802] Freeing unused decrypted memory: 2028K
+9529:[   69.806729] systemd[1]: systemd 256.17-1.fc41 running in system mode (+PAM +AUDIT +SELINUX -APPARMOR +IMA +SMACK +SECCOMP -GCRYPT +GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN -IPTC +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +XKBCOMMON +UTMP +SYSVINIT +LIBARCHIVE)
+9535:[   72.041526] systemd[1]: Created slice system-systemd\x2dcryptsetup.slice - Slice /system/systemd-cryptsetup.
+9584:(XEN) Xen version 4.19.6 (mockbuild@[unknown]) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4)) debug=n Fri Dec  4 04:44:15 UTC 2026
+9765:[    0.000000] Linux version 6.18.64-1.qubes.fc41.x86_64 (mockbuild@e8c05f52d30e4161be87e2ee2d41e722) (gcc (GCC) 14.3.1 20251022 (Red Hat 14.3.1-4), GNU ld version 2.43.1-14.fc41) #1 SMP PREEMPT_DYNAMIC Tue Nov 24 07:25:54 UTC 2026
+9766:[    0.000000] Command line: placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 rd.qubes.hide_all_usb rd.udev.event_timeout=900 udev.event_timeout=900
+9855:[    0.938028] Xen version: 4.19.6 (preserve-AD)
+9860:[    0.969504] Kernel command line: placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 rd.qubes.hide_all_usb rd.udev.event_timeout=900 udev.event_timeout=900
+10110:[   65.061293] cryptd: max_cpu_qlen set to 1000
+10186:[   69.763882] Key type .fscrypt registered
+10187:[   69.772590] Key type fscrypt-provisioning registered
+10190:[   69.825348] Key type encrypted registered
+10212:[   70.653460] Freeing unused decrypted memory: 2028K
+10219:[   71.371131] systemd[1]: systemd 256.17-1.fc41 running in system mode (+PAM +AUDIT +SELINUX -APPARMOR +IMA +SMACK +SECCOMP -GCRYPT +GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN -IPTC +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +XKBCOMMON +UTMP +SYSVINIT +LIBARCHIVE)
+10225:[   74.153493] systemd[1]: Created slice system-systemd\x2dcryptsetup.slice - Slice /system/systemd-cryptsetup.
+10274:[  209.554492] systemd[1]: systemd 256.17-1.fc41 running in system mode (+PAM +AUDIT +SELINUX -APPARMOR +IMA +SMACK +SECCOMP -GCRYPT +GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN -IPTC +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +XKBCOMMON +UTMP +SYSVINIT +LIBARCHIVE)
+10288:[  211.861867] systemd[1]: systemd-ask-password-plymouth.service: Deactivated successfully.
+10299:[  212.165047] systemd[1]: systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch was skipped because of an unmet condition check (ConditionPathExists=!/run/plymouth/pid).
+10305:[  212.282691] systemd[1]: Reached target blockdev@dev-mapper-luks\x2d40b2c296\x2d9944\x2d486c\x2db67c\x2d261fef8c126e.target - Block Device Preparation for /dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e.
+10310:[  212.373554] systemd[1]: Reached target remote-cryptsetup.target - Remote Encrypted Volumes.
+10316:[  212.521510] systemd[1]: Listening on systemd-creds.socket - Credential Encryption/Decryption.
+
+
+##### [21:56:40Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'L=/srv/qubes-lab/vm/com1-boot.log; sed -n "9536,9583p" $L | cut -c1-220; echo =====; sed -n "10226,10273p" $L | cut -c1-220'
+--- output:
+[   72.165468] systemd[1]: Expecting device dev-disk-by\x2duuid-40b2c296\x2d9944\x2d486c\x2db67c\x2d261fef8c126e.device - /dev/disk/by-uuid/40b2c296-9944-486c-b67c-261fef8c126e...
+[   72.200674] systemd[1]: Expecting device dev-mapper-qubes_dom0\x2droot.device - /dev/mapper/qubes_dom0-root...
+[   72.221308] systemd[1]: Reached target initrd-usr-fs.target - Initrd /usr File System.
+[   72.242654] systemd[1]: Reached target slices.target - Slice Units.
+[   72.259651] systemd[1]: Reached target swap.target - Swaps.
+[   72.274596] systemd[1]: Reached target timers.target - Timer Units.
+[   72.292027] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[   72.314700] systemd[1]: Listening on systemd-journald.socket - Journal Sockets.
+[   72.333933] systemd[1]: Listening on systemd-udevd-control.socket - udev Control Socket.
+[   72.353545] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[   72.370666] systemd[1]: Reached target sockets.target - Socket Units.
+[   72.391337] systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+[   72.412375] systemd[1]: memstrack.service - Memstrack Anylazing Service was skipped because no trigger condition checks were met.
+[   72.723633] systemd[1]: Starting systemd-journald.service - Journal Service...
+[   72.746012] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[   72.781046] systemd[1]: Starting systemd-vconsole-setup.service - Virtual Console Setup...
+[   72.820443] systemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+[   72.871050] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[   73.328378] systemd-journald[272]: Collecting audit messages is disabled.
+[   73.539833] i2c_dev: i2c /dev entries driver
+[   73.541220] systemd[1]: Started systemd-journald.service - Journal Service.
+[   74.915477] alua: device handler registered
+[   74.933697] emc: device handler registered
+[   74.946297] rdac: device handler registered
+[   75.285493] xen:xen_evtchn: Event-channel device installed
+[   76.584144] xen_pciback: backend is vpci
+[   96.802186] pciback 0000:00:03.0: xen_pciback: seizing device
+[   96.823383] ACPI: \_SB_.GSIH: Enabled at IRQ 23
+[  109.736154] bochs-drm 0000:00:01.0: vgaarb: deactivate vga console
+[  109.879012] Console: switching to colour dummy device 80x25
+[  110.431132] [drm] Found bochs VGA, ID 0xb0c5.
+[  110.857121] [drm] Framebuffer size 16384 kB @ 0xfd000000, mmio @ 0xfebd4000.
+[  111.017303] bochs-drm 0000:00:01.0: [drm] Registered 1 planes with drm panic
+[  111.074759] [drm] Initialized bochs-drm 1.0.0 for 0000:00:01.0 on minor 0
+[  111.997285] Console: switching to colour frame buffer device 160x50
+[  112.621281] bochs-drm 0000:00:01.0: [drm] fb0: bochs-drmdrmfb frame buffer device
+[  112.950157] clocksource: Long readout interval, skipping watchdog check: cs_nsec: 2259101287 wd_nsec: 2259138408
+[  114.635272] virtio_scsi virtio0: 10/0/0 default/read/poll queues
+[  114.840729] scsi host6: Virtio SCSI HBA
+[  115.022265] scsi 6:0:0:0: Direct-Access     QEMU     QEMU HARDDISK    2.5+ PQ: 0 ANSI: 5
+[  115.637176] sd 6:0:0:0: Attached scsi generic sg0 type 0
+[  116.114370] sd 6:0:0:0: Power-on or device reset occurred
+[  116.661804] sd 6:0:0:0: [sda] 251658240 512-byte logical blocks: (129 GB/120 GiB)
+[  117.252773] sd 6:0:0:0: [sda] Write Protect is off
+[  117.723124] sd 6:0:0:0: [sda] Write cache: enabled, read cache: enabled, doesn't support DPO or FUA
+[  118.249556]  sda: sda1 sda2 sda3
+[  118.408265] sd 6:0:0:0: [sda] Attached SCSI disk
+ Xen 4.19.6
+=====
+[   74.321182] systemd[1]: Expecting device dev-disk-by\x2duuid-40b2c296\x2d9944\x2d486c\x2db67c\x2d261fef8c126e.device - /dev/disk/by-uuid/40b2c296-9944-486c-b67c-261fef8c126e...
+[   74.371899] systemd[1]: Expecting device dev-mapper-qubes_dom0\x2droot.device - /dev/mapper/qubes_dom0-root...
+[   74.393079] systemd[1]: Reached target initrd-usr-fs.target - Initrd /usr File System.
+[   74.422741] systemd[1]: Reached target slices.target - Slice Units.
+[   74.448817] systemd[1]: Reached target swap.target - Swaps.
+[   74.467205] systemd[1]: Reached target timers.target - Timer Units.
+[   74.483311] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[   74.508884] systemd[1]: Listening on systemd-journald.socket - Journal Sockets.
+[   74.530260] systemd[1]: Listening on systemd-udevd-control.socket - udev Control Socket.
+[   74.553474] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[   74.571048] systemd[1]: Reached target sockets.target - Socket Units.
+[   74.630458] systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+[   74.658393] systemd[1]: memstrack.service - Memstrack Anylazing Service was skipped because no trigger condition checks were met.
+[   74.733563] systemd[1]: Starting systemd-journald.service - Journal Service...
+[   74.760761] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[   74.993263] systemd[1]: Starting systemd-vconsole-setup.service - Virtual Console Setup...
+[   75.065389] systemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+[   75.244281] systemd-journald[223]: Collecting audit messages is disabled.
+[   75.250675] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[   75.536728] i2c_dev: i2c /dev entries driver
+[   75.594324] systemd[1]: Started systemd-journald.service - Journal Service.
+[   75.645629] alua: device handler registered
+[   75.660815] emc: device handler registered
+[   75.672522] rdac: device handler registered
+[   75.697900] xen:xen_evtchn: Event-channel device installed
+[   75.959347] xen_pciback: backend is vpci
+[   79.574421] pciback 0000:00:03.0: xen_pciback: seizing device
+[   79.648017] ACPI: \_SB_.GSIH: Enabled at IRQ 23
+[   82.043184] bochs-drm 0000:00:01.0: vgaarb: deactivate vga console
+[   82.071877] virtio_scsi virtio0: 4/0/0 default/read/poll queues
+[   82.095396] scsi host6: Virtio SCSI HBA
+[   82.116352] scsi 6:0:0:0: Direct-Access     QEMU     QEMU HARDDISK    2.5+ PQ: 0 ANSI: 5
+[   82.158949] sd 6:0:0:0: Attached scsi generic sg0 type 0
+[   82.159406] sd 6:0:0:0: Power-on or device reset occurred
+[   82.159727] sd 6:0:0:0: [sda] 251658240 512-byte logical blocks: (129 GB/120 GiB)
+[   82.159988] sd 6:0:0:0: [sda] Write Protect is off
+[   82.160295] sd 6:0:0:0: [sda] Write cache: enabled, read cache: enabled, doesn't support DPO or FUA
+[   83.211442] Console: switching to colour dummy device 80x25
+[   83.225738]  sda: sda1 sda2 sda3
+[   83.247017] sd 6:0:0:0: [sda] Attached SCSI disk
+[   83.263593] [drm] Found bochs VGA, ID 0xb0c5.
+[   83.263597] [drm] Framebuffer size 16384 kB @ 0xfd000000, mmio @ 0xfebd4000.
+[   83.265281] bochs-drm 0000:00:01.0: [drm] Registered 1 planes with drm panic
+[   83.265330] [drm] Initialized bochs-drm 1.0.0 for 0000:00:01.0 on minor 0
+[   83.445824] Console: switching to colour frame buffer device 160x50
+[   83.492658] bochs-drm 0000:00:01.0: [drm] fb0: bochs-drmdrmfb frame buffer device
+[  208.062141] EXT4-fs (dm-4): mounted filesystem 31984903-52ee-4e3b-a130-3e42b1c13b1e ro with ordered data mode. Quota mode: none.
+[  209.015703] systemd-journald[223]: Received SIGTERM from PID 1 (systemd).
+
+
+##### [21:56:47Z] tool=shell status=completed exit=1
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cat /srv/qubes-lab/scripts/screendump.py | head -40; which tesseract'
+--- output:
+#!/usr/bin/env python3
+import socket, json, zlib, struct
+from pathlib import Path
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5)
+s.connect('/srv/qubes-lab/vm/qmp.sock')
+s.recv(4096)
+s.sendall(json.dumps({'execute':'qmp_capabilities'}).encode() + b'\n')
+s.recv(4096)
+s.sendall(json.dumps({'execute':'screendump','arguments':{'filename':'/srv/qubes-lab/evidence/install-screen.ppm'}}).encode() + b'\n')
+print('QMP:', s.recv(4096).decode().strip())
+s.close()
+p = Path('/srv/qubes-lab/evidence/install-screen.ppm')
+data = p.read_bytes()
+idx = 0; tokens = []
+while len(tokens) < 4:
+    while idx < len(data) and data[idx:idx+1] in b' \t\r\n': idx += 1
+    if data[idx:idx+1] == b'#':
+        while idx < len(data) and data[idx:idx+1] != b'\n': idx += 1
+        continue
+    st = idx
+    while idx < len(data) and data[idx:idx+1] not in b' \t\r\n': idx += 1
+    tokens.append(data[st:idx].decode())
+idx += 1
+w, h = int(tokens[1]), int(tokens[2])
+rgb = data[idx:idx + w*h*3]
+raw = b''.join(bytes([0]) + rgb[y*w*3:(y+1)*w*3] for y in range(h))
+def ck(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+png = bytes([137,80,78,71,13,10,26,10]) + ck(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ck(b'IDAT', zlib.compress(raw, 6)) + ck(b'IEND', b'')
+Path('/srv/qubes-lab/evidence/install-screen.png').write_bytes(png)
+print(f'PNG_OK {w}x{h} {len(png)}B')
+Exit code: 1
+
+##### [21:56:53Z] tool=write status=completed exit=None
+--- input:
+{"path": "/tmp/opencode/ops-lab-reboot/reboot-watch.py", "content": "#!/usr/bin/env python3\n# OPS-LAB-REBOOT: guest-level reboot of main lab dom0, LUKS unlock via QMP, wait for hvc1.\nimport socket, json, time, subprocess, sys\nfrom pathlib import Path\n\nVM = \"/srv/qubes-lab/vm\"\nRUN = Path(\"/srv/qubes-lab/runs/ops-lab-reboot-20261212\")\nLOG = Path(VM + \"/com1-boot.log\")\n\ndef qmp(cmds):\n    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n    s.settimeout(5)\n    s.connect(VM + \"/qmp.sock\")\n    s.recv(4096)\n    s.sendall(json.dumps({\"execute\": \"qmp_capabilities\"}).encode() + b\"\\n\")\n    s.recv(4096)\n    for c in cmds:\n        s.sendall(json.dumps(c).encode() + b\"\\n\")\n        time.sleep(0.06)\n        s.recv(4096)\n    s.close()\n\ndef send_text(text):\n    qmp([{\"execute\": \"send-key\", \"arguments\": {\"keys\": [{\"type\": \"qcode\", \"data\": \"ret\" if ch == \"\\n\" else ch}]}} for ch in text])\n\ndef shot(name):\n    try:\n        qmp([{\"execute\": \"screendump\", \"arguments\": {\"filename\": str(RUN / (name + \".ppm\"))}}])\n        subprocess.run([\"convert\", str(RUN / (name + \".ppm\")), str(RUN / (name + \".png\"))], timeout=30)\n    except Exception as e:\n        print(\"shot failed\", e, flush=True)\n\ndef hvc_ready():\n    r = subprocess.run([\"flock\", \"-w\", \"20\", VM + \"/hvc1.lock\", \"python3\", \"/srv/qubes-lab/scripts/dom0-exec.py\",\n                        \"cat /proc/sys/kernel/random/boot_id; uname -r\", \"15\"], capture_output=True, text=True)\n    return r.returncode == 0, r.stdout.strip()\n\ndef log_new():\n    return LOG.read_bytes()[off:].decode(errors=\"ignore\")\n\noff = LOG.stat().st_size\nt0 = time.time()\ndef el(): return f\"[{time.time()-t0:5.0f}s]\"\nprint(el(), \"LOG_OFFSET\", off, flush=True)\nr = subprocess.run([\"flock\", \"-w\", \"60\", VM + \"/hvc1.lock\", \"python3\", \"/srv/qubes-lab/scripts/dom0-exec.py\",\n                    \"cat /proc/sys/kernel/random/boot_id; sync; (sleep 2; systemctl reboot) >/dev/null 2>&1 &\", \"30\"],\n                   capture_output=True, text=True)\nprint(el(), \"REBOOT_CMD rc\", r.returncode, r.stdout.strip(), flush=True)\n\n# wait for new kernel start + disk attached\nstage = \"wait-kernel\"\ndisk_t = None\nsends = 0\nlast_send = 0\nwhile time.time() - t0 < 1500:\n    txt = log_new()\n    if stage == \"wait-kernel\":\n        if \"Linux version\" in txt:\n            line = [l for l in txt.splitlines() if \"Linux version\" in l][-1]\n            print(el(), \"KERNEL:\", line[:120], flush=True)\n            stage = \"wait-disk\"\n    elif stage == \"wait-disk\":\n        if \"Attached SCSI disk\" in txt and \"bochs-drmdrmfb\" in txt:\n            disk_t = time.time()\n            print(el(), \"disk + fb up\", flush=True)\n            stage = \"wait-prompt\"\n    elif stage == \"wait-prompt\":\n        if time.time() - disk_t > 25:\n            shot(\"luks-prompt\")\n            print(el(), \"sending LUKS passphrase via QMP\", flush=True)\n            send_text(\"<lab-luks-passphrase>\\n\")\n            sends += 1\n            last_send = time.time()\n            stage = \"wait-root\"\n    elif stage == \"wait-root\":\n        if \"EXT4-fs (dm-\" in txt or \"Received SIGTERM from PID 1\" in txt:\n            print(el(), \"root mounted / switch-root\", flush=True)\n            stage = \"wait-hvc\"\n        elif time.time() - last_send > 120 and sends < 4:\n            shot(f\"luks-retry{sends}\")\n            print(el(), \"no root yet; resending passphrase\", flush=True)\n            send_text(\"<lab-luks-passphrase>\\n\")\n            sends += 1\n            last_send = time.time()\n    elif stage == \"wait-hvc\":\n        ok, out = hvc_ready()\n        if ok:\n            print(el(), \"DOM0_READY\", out.replace(\"\\n\", \" | \"), flush=True)\n            shot(\"after-boot\")\n            sys.exit(0)\n        time.sleep(10)\n    time.sleep(3)\nprint(el(), \"TIMEOUT stage\", stage, flush=True)\nshot(\"timeout\")\nprint(log_new()[-3000:])\n
+--- output:
+Wrote file successfully: /tmp/opencode/ops-lab-reboot/reboot-watch.py
+
+##### [21:57:07Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/scripts; which convert; ./dom0-exec-locked.sh "systemctl cat serial-getty@hvc1 2>/dev/null | grep -iE \"autologin|ExecStart\"; ls /etc/systemd/system/serial-getty@hvc1.service.d/ 2>&1; systemctl is-enabled sshd serial-getty@hvc1; grep -rl dom0-ssh /etc/systemd/system/ 2>/dev/null" 30'
+--- output:
+[01;31m[KExecStart[m[K=-/sbin/agetty -o '-p -- \\u' --keep-baud 115200,57600,38400,9600 - $TERM
+# /etc/systemd/system/serial-getty@hvc1.service.d/[01;31m[Kautologin[m[K.conf
+[01;31m[KExecStart[m[K=
+[01;31m[KExecStart[m[K=-/sbin/agetty -o '-p -f -- \\u' --noclear --keep-baud 115200,57600,38400,9600 --[01;31m[Kautologin[m[K root %I linux
+autologin.conf
+enabled
+enabled
+[35m[K/etc/systemd/system/lab-virtio-sshd.service[m[K
+
+
+
+##### [21:57:16Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'mkdir -p /srv/qubes-lab/runs/ops-lab-reboot-20261212' && scp -o BatchMode=yes -o ControlMaster=no -o ControlPath=none /tmp/opencode/ops-lab-reboot/reboot-watch.py aws:/srv/qubes-lab/runs/ops-lab-reboot-20261212/ && ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/runs/ops-lab-reboot-20261212; ls /root/e2e 2>/dev/null; nohup python3 reboot-watch.py > reboot-watch.log 2>&1 & sleep 20; cat reboot-watch.log'
+--- output:
+[    0s] LOG_OFFSET 2955305
+[    2s] REBOOT_CMD rc 0 7f0f933a-f290-4341-8a73-911408f32757
+
+
+##### [21:57:55Z] tool=shell status=completed exit=0
+--- input:
+sleep 110; ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cat /srv/qubes-lab/runs/ops-lab-reboot-20261212/reboot-watch.log; tail -c 400 /srv/qubes-lab/vm/com1-boot.log'
+--- output:
+[    0s] LOG_OFFSET 2955305
+[    2s] REBOOT_CMD rc 0 7f0f933a-f290-4341-8a73-911408f32757
+[  101s] KERNEL: [    0.000000] Linux version 6.18.66-2.qubes.fc41.x86_64 (mockbuild@7e5a44522ec743d98503f77221e76fc3) (gcc (GCC) 14.3.1 
+[  110s] disk + fb up
+shot failed [Errno 2] No such file or directory: 'convert'
+[  138s] sending LUKS passphrase via QMP
+[  141s] root mounted / switch-root
+ 32.018279] sd 6:0:0:0: Power-on or device reset occurred
+[   32.030934] sd 6:0:0:0: [sda] 251658240 512-byte logical blocks: (129 GB/120 GiB)
+[   32.039823] sd 6:0:0:0: [sda] Write Protect is off
+[   32.046526] sd 6:0:0:0: [sda] Write cache: enabled, read cache: enabled, doesn't support DPO or FUA
+[   32.074209]  sda: sda1 sda2 sda3
+[   32.081141] sd 6:0:0:0: [sda] Attached SCSI disk
+
+
+##### [21:59:53Z] tool=shell status=completed exit=0
+--- input:
+sleep 45; ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cat /srv/qubes-lab/runs/ops-lab-reboot-20261212/reboot-watch.log | tail -3; tail -c 600 /srv/qubes-lab/vm/com1-boot.log; ls -la /srv/qubes-lab/runs/ops-lab-reboot-20261212/'
+--- output:
+shot failed [Errno 2] No such file or directory: 'convert'
+[  138s] sending LUKS passphrase via QMP
+[  141s] root mounted / switch-root
+ Returned 16773120 bytes of ZoneHigh
+(d1) e820 map has 7 items:
+(d1)   0: 0000000000000000 - 000000000009fc00 = 1 RAM
+(d1)   1: 000000000009fc00 - 00000000000a0000 = 2 RESERVED
+(d1)   2: 00000000000f0000 - 0000000000100000 = 2 RESERVED
+(d1)   3: 0000000000100000 - 000000003d7ff000 = 1 RAM
+(d1)   4: 000000003d7ff000 - 000000003d800000 = 2 RESERVED
+(d1)   5: 00000000fc000000 - 00000000fc00b000 = 4 NVS
+(d1)   6: 00000000fc00b000 - 0000000100000000 = 2 RESERVED
+(d1) enter handle_19:
+(d1)   NULL
+(d1) Booting from ROM...
+(d1) Booting from ca00:0054
+(d3) SeaBIOS (version 1.16.2-1.fc41)
+total 3020
+drwxrwxr-x   2 ubuntu ubuntu    4096 Dec 12 21:59 .
+drwxr-xr-x 128 ubuntu ubuntu    4096 Dec 12 21:57 ..
+-rw-r-----   1 ubuntu ubuntu 3072016 Dec 12 21:59 luks-prompt.ppm
+-rw-rw-r--   1 ubuntu ubuntu     386 Dec 12 21:59 reboot-watch.log
+-rw-------   1 ubuntu ubuntu    3688 Dec 12 21:57 reboot-watch.py
+
+
+##### [22:00:44Z] tool=shell status=completed exit=0
+--- input:
+sleep 60; ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'tail -3 /srv/qubes-lab/runs/ops-lab-reboot-20261212/reboot-watch.log; pgrep -f reboot-watch.py; tail -3 /srv/qubes-lab/vm/mux/master.log'
+--- output:
+[  141s] root mounted / switch-root
+[  209s] DOM0_READY bc0c5942-3438-4f30-a797-90a308f0e0b7 | 6.18.66-2.qubes.fc41.x86_64
+shot failed [Errno 2] No such file or directory: 'convert'
+1370114
+2026-12-12T12:47:30Z starting master
+2026-12-12T22:00:04Z master exited rc=0
+2026-12-12T22:00:09Z starting master
+
+
+##### [22:01:49Z] tool=shell status=completed exit=None
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'sleep 30; tail -2 /srv/qubes-lab/vm/mux/master.log; ssh -F /srv/qubes-lab/vm/mux/ssh_config -S /srv/qubes-lab/vm/mux/dom0.cm -O check dom0-master; timeout 60 ssh -F /srv/qubes-lab/vm/mux/ssh_config dom0 "echo MUX_OK; cat /proc/sys/kernel/random/boot_id; uname -r; uptime"'
+--- output:
+Command moved to the background (shell ID: sh_26c46d32e001cn0s3B7YBBgGNW).
+PID: 3749465
+Output is streaming to: /home/user/.local/share/opencode/shell/5eeb47dd8b9778635bbcaf8bdcc572c76a154c95/sh_26c46d32e001cn0s3B7YBBgGNW.out
+
+The command did not finish within its timeout of 120 seconds and was moved to the background. Do not start another copy while it is running.
+You will be notified automatically when the command finishes. The notification will include the command's output. Unless the user explicitly asks otherwise, DO NOT poll for completion, even if you need the final result to continue. Repeatedly sleeping and reading or searching the output file is polling, not useful work. You may read the current output if it lets you do useful work now, but do not repeatedly check it while waiting for the command to finish. Keep working on anything that does not depend on the result. If you have nothing else to do, end your response; you will be resumed automatically when the command finishes.
+
+##### [22:03:53Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "cat /proc/sys/kernel/random/boot_id; uname -r; uptime; xl info | grep -E xen_version; qvm-ls --raw-data --fields NAME,STATE,KERNEL | grep -E \"sys-|dom0\"; systemctl is-system-running; systemctl --failed --no-legend; systemctl is-active lab-virtio-sshd sshd qubesd" 60'
+--- output:
+bc0c5942-3438-4f30-a797-90a308f0e0b7
+6.18.66-2.qubes.fc41.x86_64
+ 22:03:59 up 5 min,  5 users,  load average: 0.63, 0.80, 0.40
+[01;31m[Kxen_version[m[K            : 4.19.6
+[01;31m[Kdom0[m[K|Running|-
+[01;31m[Ksys-[m[Kfirewall|Transient|6.18.66-2.fc41
+[01;31m[Ksys-[m[Knet|Running|6.18.66-2.fc41
+[01;31m[Ksys-[m[Kusb|Halted|6.18.66-2.fc41
+[01;31m[Ksys-[m[Kwhonix|Halted|6.18.66-2.fc41
+starting
+[0;1;31m●[0m [0;1;31mqubes-vm@sys-usb.service   [0m loaded [0;1;31mfailed[0m [0;1;31mfailed[0m Start Qubes VM sys-usb[m
+[0;1;31m●[0m [0;1;31mqubes-vm@sys-whonix.service[0m loaded [0;1;31mfailed[0m [0;1;31mfailed[0m Start Qubes VM sys-whonix[m
+[Kactive
+active
+active
+
+
+
+##### [22:04:04Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'cd /srv/qubes-lab/scripts; sleep 40; ./dom0-exec-locked.sh "qvm-ls --raw-data --fields NAME,STATE | grep sys-; systemctl is-system-running; for b in -1 0; do echo boot \$b; journalctl -b \$b -u qubes-vm@sys-usb -u qubes-vm@sys-whonix --no-pager -o cat | grep -iE \"fail|error|refus|memory\" | head -4; done; qvm-prefs sys-usb autostart; qvm-prefs sys-whonix autostart" 60'
+--- output:
+[01;31m[Ksys-[m[Kfirewall|Running
+[01;31m[Ksys-[m[Knet|Running
+[01;31m[Ksys-[m[Kusb|Halted
+[01;31m[Ksys-[m[Kwhonix|Halted
+degraded
+boot -1
+Error: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-sys-usb.log for details
+qubes-vm@sys-usb.service: Main process exited, code=exited, status=1/FAILURE
+qubes-vm@sys-usb.service: Failed with result 'exit-code'.
+Failed to start qubes-vm@sys-usb.service - Start Qubes VM sys-usb.
+boot 0
+Error: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-sys-usb.log for details
+qubes-vm@sys-usb.service: Main process exited, code=exited, status=1/FAILURE
+qubes-vm@sys-usb.service: Failed with result 'exit-code'.
+Failed to start qubes-vm@sys-usb.service - Start Qubes VM sys-usb.
+True
+True
+
+
+
+##### [22:04:05Z] tool=shell status=completed exit=0
+--- input:
+cat /home/user/.local/share/opencode/shell/5eeb47dd8b9778635bbcaf8bdcc572c76a154c95/sh_26c46d32e001cn0s3B7YBBgGNW.out
+--- output:
+2026-12-12T22:00:04Z master exited rc=0
+2026-12-12T22:00:09Z starting master
+
+
+##### [22:04:55Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'tail -3 /srv/qubes-lab/vm/mux/master.log; ls -la /srv/qubes-lab/vm/mux/dom0.cm; pgrep -af "dom0-master|serial-proxy|mux/ssh_config"; cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "systemctl status lab-virtio-sshd --no-pager | head -15; ls -la /dev/virtio-ports/" 30'
+--- output:
+2026-12-12T12:47:30Z starting master
+2026-12-12T22:00:04Z master exited rc=0
+2026-12-12T22:00:09Z starting master
+srw------- 1 ubuntu ubuntu 0 Dec 12 22:00 /srv/qubes-lab/vm/mux/dom0.cm
+1326612 ssh -F /srv/qubes-lab/vm/mux/ssh_config -o ControlPersist=no -M -N dom0-master
+1326613 python3 /srv/qubes-lab/vm/mux/serial-proxy.py /srv/qubes-lab/vm/dom0-ssh.sock
+1372899 bash -c sleep 30; tail -2 /srv/qubes-lab/vm/mux/master.log; ssh -F /srv/qubes-lab/vm/mux/ssh_config -S /srv/qubes-lab/vm/mux/dom0.cm -O check dom0-master; timeout 60 ssh -F /srv/qubes-lab/vm/mux/ssh_config dom0 "echo MUX_OK; cat /proc/sys/kernel/random/boot_id; uname -r; uptime"
+1386879 ssh -F /srv/qubes-lab/vm/mux/ssh_config -S /srv/qubes-lab/vm/mux/dom0.cm -O check dom0-master
+1386884 python3 /srv/qubes-lab/vm/mux/serial-proxy.py /srv/qubes-lab/vm/dom0-ssh.sock
+1457202 bash -c tail -3 /srv/qubes-lab/vm/mux/master.log; ls -la /srv/qubes-lab/vm/mux/dom0.cm; pgrep -af "dom0-master|serial-proxy|mux/ssh_config"; cd /srv/qubes-lab/scripts; ./dom0-exec-locked.sh "systemctl status lab-virtio-sshd --no-pager | head -15; ls -la /dev/virtio-ports/" 30
+● lab-virtio-sshd.service - Lab only: sshd on the dom0-ssh virtio-serial port
+     Loaded: loaded (/etc/systemd/system/lab-virtio-sshd.service; enabled; preset: disabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf, 50-keep-warm.conf
+     Active: active (running) since Sat 2026-12-12 22:00:05 UTC; 4min 54s ago
+ Invocation: 9e7cafccb8264f0b9ac01bd2e9701a15
+   Main PID: 2472 (sshd-session)
+      Tasks: 0 (limit: 4616)
+     Memory: 3M (peak: 4.9M)
+        CPU: 1.259s
+     CGroup: /system.slice/lab-virtio-sshd.service
+             ‣ 2472 "sshd-session: root [priv]"
+
+Dec 12 22:00:05 dom0 systemd[1]: lab-virtio-sshd.service: Scheduled restart job, restart counter is at 1.
+Dec 12 22:00:05 dom0 systemd[1]: Started lab-virtio-sshd.service - Lab only: sshd on the dom0-ssh virtio-serial port.
+total 0
+drwxr-xr-x  2 root root   80 Dec 12 21:59 [0m[01;34m.[0m
+drwxr-xr-x 20 root root 5800 Dec 12 22:03 [01;34m..[0m
+lrwxrwxrwx  1 root root   11 Dec 12 21:59 [01;36mdom0-ssh[0m -> [40;33;01m../vport1p1[0m
+lrwxrwxrwx  1 root root   11 Dec 12 21:59 [01;36mhvc1[0m -> [40;33;01m../vport1p0[0m
+
+
+
+##### [22:05:05Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'kill 1386879 1386884 1372899; sleep 2; pgrep -af "serial-proxy|dom0-master"; D=/srv/qubes-lab/vm/mux; ssh -F $D/ssh_config -o ControlMaster=no -o ProxyCommand=/bin/false -S $D/dom0.cm -O check dom0-master; timeout 60 ssh -F $D/ssh_config dom0 "echo MUX_OK; cat /proc/sys/kernel/random/boot_id; uname -r"; echo rc=$?'
+--- output:
+1326612 ssh -F /srv/qubes-lab/vm/mux/ssh_config -o ControlPersist=no -M -N dom0-master
+1326613 python3 /srv/qubes-lab/vm/mux/serial-proxy.py /srv/qubes-lab/vm/dom0-ssh.sock
+1461850 bash -c kill 1386879 1386884 1372899; sleep 2; pgrep -af "serial-proxy|dom0-master"; D=/srv/qubes-lab/vm/mux; ssh -F $D/ssh_config -o ControlMaster=no -o ProxyCommand=/bin/false -S $D/dom0.cm -O check dom0-master; timeout 60 ssh -F $D/ssh_config dom0 "echo MUX_OK; cat /proc/sys/kernel/random/boot_id; uname -r"; echo rc=$?
+Master running (pid=1326612)
+MUX_OK
+bc0c5942-3438-4f30-a797-90a308f0e0b7
+6.18.66-2.qubes.fc41.x86_64
+rc=0
+
+
+##### [22:05:13Z] TEXT:
+Mux works. Now connectivity checks and the rpm -Va comparison.
+
+##### [22:05:13Z] tool=shell status=completed exit=0
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'timeout 1200 ssh -F /srv/qubes-lab/vm/mux/ssh_config dom0 "for v in sys-net sys-firewall; do echo == \$v; qvm-run -p --no-gui -u root \$v \"uname -r; systemctl is-system-running; ip -4 route | head -2; timeout 10 curl -sS -o /dev/null -w http=%{http_code}\\\\n https://deb.debian.org/ || echo curl-fail; getent hosts deb.debian.org | head -1\" 2>&1; done; rpm -Va 2>&1 | sort > /root/e2e/rpmVa-post-reboot-20261212.txt; wc -l /root/e2e/rpmVa-post-reboot-20261212.txt; diff /root/e2e/rpmVa-pre-reboot-20261212.txt /root/e2e/rpmVa-post-reboot-20261212.txt && echo RPMVA_UNCHANGED"'
+--- output:
+== sys-net
+6.18.66-2.qubes.fc41.x86_64
+degraded
+default via 10.0.2.2 dev eth0 proto dhcp src 10.0.2.17 metric 100 
+10.0.2.0/24 dev eth0 proto kernel scope link src 10.0.2.17 metric 100 
+http=200n2a04:4e42:5::644 debian.map.fastlydns.net
+== sys-firewall
+6.18.66-2.qubes.fc41.x86_64
+running
+default via 10.137.0.6 dev eth0 onlink 
+10.137.0.6 dev eth0 scope link 
+curl-fail
+2a04:4e42:5::644 debian.map.fastlydns.net
+43 /root/e2e/rpmVa-post-reboot-20261212.txt
+RPMVA_UNCHANGED
+
+
+##### [22:07:16Z] tool=shell status=error exit=None
+--- input:
+ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none aws 'timeout 300 ssh -F /srv/qubes-lab/vm/mux/ssh_config dom0 "qvm-run -p --no-gui -u root sys-firewall \"which curl; timeout 15 curl -4 -sS -o /dev/null -w %{http_code} https://deb.debian.org/; echo; timeout 15 curl -sS -o /dev/null -w %{http_code} https://deb.debian.org/; echo rc=\\\$?\" 2>&1; qvm-run -p --no-gui -u root sys-net \"systemctl --failed --no-legend\"; journalctl -b -1 --no-pager -o cat 2>/dev/null | grep -c x; qvm-ls --raw-data --fields NAME,STATE | grep sys-"'
+--- output:
+None

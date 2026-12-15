@@ -1,0 +1,34 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [PATCH 4.19] x86/time: saturate stime2tsc() on scale_delta() or TSC addition overflow
+
+---
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 2addacb..3b2d824 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1155,6 +1155,7 @@ u64 stime2tsc(s_time_t stime)
+     struct cpu_time *t;
+     struct time_scale sys_to_tsc;
+     s_time_t stime_delta;
++    uint64_t delta;
+ 
+     t = &this_cpu(cpu_time);
+     sys_to_tsc = scale_reciprocal(t->tsc_scale);
+@@ -1163,7 +1164,16 @@ u64 stime2tsc(s_time_t stime)
+     if ( stime_delta < 0 )
+         stime_delta = 0;
+ 
+-    return t->stamp.local_tsc + scale_delta(stime_delta, &sys_to_tsc);
++    if ( sys_to_tsc.shift > 0 &&
++         (sys_to_tsc.shift >= 64 ||
++          (uint64_t)stime_delta >= (1ULL << (64 - sys_to_tsc.shift))) )
++        return ~0ULL;
++
++    delta = scale_delta(stime_delta, &sys_to_tsc);
++    if ( t->stamp.local_tsc > ~0ULL - delta )
++        return ~0ULL;
++
++    return t->stamp.local_tsc + delta;
+ }
+ 
+ void cstate_restore_tsc(void)

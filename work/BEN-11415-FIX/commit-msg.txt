@@ -1,0 +1,26 @@
+Stop using deprecated GRUB version_find_latest
+
+Kernel and Xen updates on R4.4 print repeated GRUB deprecation
+warnings when Anti Evil Maid is installed. 19_linux_xen_tboot picks
+the Xen files and kernels one at a time with version_find_latest.
+GRUB 2.12 deprecated this helper and the two it calls in turn,
+version_test_gt and version_test_numeric. Each of the three warns
+whenever it runs. GRUB 2.14 dropped them in commit 04d2a50f, so this
+script will make grub2-mkconfig fail there.
+
+Sort both lists once with version_sort and loop over the result.
+20_linux_xen in GRUB has done the same since commit 32d97497
+("templates/linux_xen: Fix quadratic algorithm for sorting menu
+items"). Two details differ from that commit. While sorting, every
+name gets a '.~2' marker. A '.old' suffix becomes '.~1' instead, so
+that the file follows its counterpart. Upstream uses ' 2' and ' 1' the
+same way. But a marker with a space stops sort -V from ignoring file
+suffixes. Then xen-X.Y.gz would come before xen-X.Y.Z.gz in the menu.
+Upstream also reverses the order with version_sort -r. GRUB 2.06
+ignores that option, so tac reverses each list here.
+
+In testing, the generated grub.cfg didn't change for the Xen and
+kernel files that Qubes packages install. An unversioned xen.gz now
+comes last. No Qubes package installs that name.
+
+Fixes QubesOS/qubes-issues#11415

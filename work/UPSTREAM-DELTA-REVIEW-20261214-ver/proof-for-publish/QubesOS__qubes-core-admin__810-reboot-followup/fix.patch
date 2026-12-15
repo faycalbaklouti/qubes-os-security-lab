@@ -1,0 +1,90 @@
+From 3f0d659cfa5ded664533e023d1eac2191b2ce726 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:23:32 +0000
+Subject: [PATCH] Fix reboot stop handler, qmemman save_mem, and misc test
+
+Follow-up fixes for the guest-requested reboot series (#810):
+- Call _check_and_increment_reboot_counter() in _domain_stopped_coro()
+  instead of the undefined _check_reboot_counter().
+- Compare int(domid) in SystemState.save_mem(), index info[0] for
+  maxmem_kb, and format string dom.domid with %s in
+  release_unclaimed_mem().
+- Pass name='allowed_reboots' in on_property_set_default_allowed_reboots().
+- Wait on start_events[0] instead of event[0] in TC_06_AnyOS_Misc.reboot().
+
+Related to QubesOS/qubes-issues#8196
+---
+ qubes/app.py                 | 2 +-
+ qubes/qmemman/systemstate.py | 6 +++---
+ qubes/tests/integ/misc.py    | 2 +-
+ qubes/vm/qubesvm.py          | 2 +-
+ 4 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/qubes/app.py b/qubes/app.py
+index f1c806e..9649408 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -2084,7 +2084,7 @@ class Qubes(qubes.PropertyHolder):
+             ):
+                 vm.fire_event(
+                     "property-reset:allowed_reboots",
+-                    name="netvm",
++                    name="allowed_reboots",
+                     oldvalue=oldvalue,
+                 )
+ 
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 769f55e..cac23eb 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -96,10 +96,10 @@ class SystemState:
+     def save_mem(self, domid) -> bool:
+         self.log.debug("save_mem(domid={!r})".format(domid))
+         info = self.xc.domain_getinfo(int(domid), 1)
+-        if not info or info[0]["domid"] != domid:
++        if not info or info[0]["domid"] != int(domid):
+             self.log.warning("domain was removed before saving memory")
+             return False
+-        mem_size = info["maxmem_kb"] * 1024
++        mem_size = info[0]["maxmem_kb"] * 1024
+         self.log.info("domain {!r} holds {:,})".format(domid, mem_size))
+         dom = self.dom_dict[domid]
+         dom.reserved = time.monotonic()
+@@ -135,7 +135,7 @@ class SystemState:
+             if not dom.reserved:
+                 continue
+             if now - dom.reserved >= UNCLAIMED_EXPIRATION_S:
+-                self.log.debug("releasing reserved domain %d", dom.domid)
++                self.log.debug("releasing reserved domain %s", dom.domid)
+                 dom.reserved = 0.0
+                 self.del_domain(dom.domid)
+ 
+diff --git a/qubes/tests/integ/misc.py b/qubes/tests/integ/misc.py
+index f0f82ec..cfaa7fa 100644
+--- a/qubes/tests/integ/misc.py
++++ b/qubes/tests/integ/misc.py
+@@ -72,7 +72,7 @@ class TC_06_AnyOS_Misc(qubes.tests.SystemTestCase):
+             event="domain-shutdown", timeout=self.testvm.shutdown_timeout
+         )
+         if must_start:
+-            self._wait_for_event(event=event[0], timeout=5)
++            self._wait_for_event(event=start_events[0], timeout=5)
+             for event in start_events[1:]:
+                 self._wait_for_event(
+                     event=event, timeout=self.testvm.qrexec_timeout
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index da18974..9260c7e 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1949,7 +1949,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+             try:
+                 if detail == libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT:
+-                    self._check_reboot_counter()
++                    self._check_and_increment_reboot_counter()
+                     self.log.info(
+                         "Reboot requested, allowed to start: %s",
+                         self._start_requested,
+-- 
+2.43.0
+

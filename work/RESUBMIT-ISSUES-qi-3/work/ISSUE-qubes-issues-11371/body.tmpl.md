@@ -1,0 +1,74 @@
+### Qubes OS release
+
+Qubes OS 4.3.2 (`qubes-core-dom0` 4.3.53-1)
+
+### Brief summary
+
+A new disposable keeps the tags for the default interface qube and audio qube, even when its disposable template uses other qubes for them, or none. The `guivm` and `audiovm` properties of the disposable follow the template, so only the tags are wrong. qrexec policy uses these tags to say which qubes an interface or audio qube may query. With the wrong tag, policy lets the default one query a disposable that it doesn't serve.
+
+### Steps to reproduce
+
+In dom0, on a system whose default interface qube and audio qube are dom0. Any template can take the place of `fedora-44-xfce`.
+
+1. Create a disposable template without an interface or audio qube:
+
+   ```sh
+   qvm-create --class AppVM --template fedora-44-xfce --label red --property template_for_dispvms=True tags-dvm
+   qvm-prefs tags-dvm guivm ''
+   qvm-prefs tags-dvm audiovm ''
+   ```
+
+2. Create a named disposable from it:
+
+   ```sh
+   qvm-create --class DispVM --template tags-dvm --label red tags-disp
+   ```
+
+3. Print the two properties of the disposable and list its tags:
+
+   ```sh
+   qvm-prefs tags-disp guivm
+   qvm-prefs tags-disp audiovm
+   qvm-tags tags-disp list
+   ```
+
+### Expected behavior
+
+The disposable should have no interface or audio tag, like its disposable template.
+
+### Actual behavior
+
+Both properties are empty, and the disposable has the interface tag and the audio tag for dom0:
+
+```text
+$ qvm-prefs tags-disp guivm
+$ qvm-prefs tags-disp audiovm
+$ qvm-tags tags-disp list
+audiovm-dom0
+created-by-dom0
+guivm-dom0
+```
+
+### Additional information
+
+When the disposable template uses another qube for both, the disposable gets the tags for dom0 in addition to the right ones (case 2 in the fold).
+
+qubesd tags a new disposable for the default interface qube when it creates it ([`gui.py` at v4.3.53](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/ext/gui.py#L61-L65)), and `audio.py` does the same for the audio qube. It then copies the properties of the disposable template without the event that replaces these tags, and adds the tags of the template ([`dispvm.py`](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/dispvm.py#L393-L405)).
+
+The policy that the `sys-audio` formula installs shows how these tags are used ([rules](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/sys-audio.sls#L52-L59)). I tested only named disposables, on a system whose defaults are dom0, and I made no qrexec call through one of these tags.
+
+Proposed fix: QubesOS/qubes-core-admin#1014. Its run without the fix shows the same tags on an unnamed disposable.
+
+[Test record](PROOF_URL). The fold is its run log. The last command counts the qubes left over: it prints 0, and `grep -c` then exits with status 1.
+
+<details><summary>Run log: Qubes OS 4.3.2, qubes-core-dom0 4.3.53-1, two named disposables of one disposable template with different settings</summary>
+
+```text
+{{FOLD}}
+```
+
+</details>
+
+Models used: finding by a model not recorded, verification by Claude Opus 5.5 and Claude Fable 5.2, review by {{CRITICS}}, text by Claude Fable 5.2 and Claude Opus 5.5, title by Claude Fable 5.2.
+
+Written with AI assistance.

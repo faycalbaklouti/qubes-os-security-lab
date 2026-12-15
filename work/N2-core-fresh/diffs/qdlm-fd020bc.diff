@@ -1,0 +1,94 @@
+commit fd020bca3df452f18660cf0138520b92a3eff22f
+Author: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date:   Fri Nov 27 14:17:18 2026 +0900
+
+    devices: reload state when the events connection opens
+    
+    The widget reads the qube and device lists at startup, before it
+    listens for events. Events sent in between are lost, so qubes that
+    start then are never listed. Reload everything on
+    connection-established, as the domains widget does. This also covers
+    reconnects to qubesd.
+    
+    Fixes QubesOS/qubes-issues#11303
+
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index 878a365..9e00bbf 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -149,6 +149,7 @@ class DevicesTray(Gtk.Application):
+                 "device-unassign:" + devclass, self.device_unassigned
+             )
+ 
++        self.dispatcher.add_handler("connection-established", self.refresh_all)
+         self.dispatcher.add_handler("device-assign:pci", self.pci_action)
+         self.dispatcher.add_handler("device-unassign:pci", self.pci_action)
+         self.dispatcher.add_handler("domain-pre-delete", self.remove_domain_item)
+@@ -268,6 +269,25 @@ class DevicesTray(Gtk.Application):
+             oldvalue="",
+         )
+ 
++    def refresh_all(self, _subject, _event, **_kwargs):
++        """Reload all VM and device data. Events sent before the events
++        connection was made are lost, so the data read at startup may be stale.
++        """
++        old_devices = self.devices
++        self.devices = {}
++        self.vms.clear()
++        self.dispvm_templates.clear()
++        self.active_usbvms.clear()
++        self.dormant_usbvms.clear()
++        self.cameras_to_hide = []
++
++        self.initialize_vm_data()
++        self.initialize_dev_data()
++        for dev_id, dev in self.devices.items():
++            if dev_id in old_devices:
++                dev.connection_timestamp = old_devices[dev_id].connection_timestamp
++        self.initialize_features()
++
+     def initialize_vm_data(self):
+         for vm in self.qapp.domains:
+             wrapped_vm = backend.VM(vm)
+diff --git a/qui/tests/test_devices.py b/qui/tests/test_devices.py
+new file mode 100644
+index 0000000..f67d979
+--- /dev/null
++++ b/qui/tests/test_devices.py
+@@ -0,0 +1,36 @@
++"""Devices widget tests using mock Qubes objects."""
++
++# pylint: disable=protected-access
++
++from qui.devices import device_widget
++from qubesadmin.tests.mock_app import MockDispatcher, MockQube, MockQubes
++
++
++def test_vm_started_before_events_connection(monkeypatch):
++    """A qube started between startup and the events connection gets listed."""
++    monkeypatch.setattr(device_widget.DevicesTray, "register", lambda self: True)
++    qapp = MockQubes()
++    qapp._qubes["work"] = MockQube(name="work", qapp=qapp)
++    for mock_vm in qapp._qubes.values():
++        for feature in (
++            device_widget.backend.FEATURE_HIDE_CHILDREN,
++            device_widget.backend.FEATURE_ATTACH_WITH_MIC,
++        ):
++            mock_vm.features.setdefault(feature, None)
++    qapp.update_vm_calls()
++    qapp.expected_calls[("dom0", "admin.deviceclass.List", None, None)] = (
++        b"0\x00block\nmic\nusb\n"
++    )
++    dispatcher = MockDispatcher(qapp)
++
++    widget = device_widget.DevicesTray(
++        "org.qubes.qui.tray.Devices.test", qapp, dispatcher
++    )
++    widget.widget_icon.set_visible(False)
++    assert "work" not in {vm.name for vm in widget.vms}
++
++    qapp._qubes["work"].running = True
++    qapp._qubes["work"].update_calls()
++    dispatcher.handle("", "connection-established")
++
++    assert "work" in {vm.name for vm in widget.vms}

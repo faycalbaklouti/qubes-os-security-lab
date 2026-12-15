@@ -1,0 +1,3443 @@
+diff --git a/xen/common/compat/grant_table.c b/xen/common/compat/grant_table.c
+index 5ad0debf96..bbb717bf64 100644
+--- a/xen/common/compat/grant_table.c
++++ b/xen/common/compat/grant_table.c
+@@ -75,18 +75,21 @@ int compat_grant_table_op(
+     set_xen_guest_handle(cnt_uop, NULL);
+     cmd_op = cmd & GNTTABOP_CMD_MASK;
+     if ( cmd_op != GNTTABOP_cache_flush )
+         cmd_op = cmd;
+     switch ( cmd_op )
+     {
+-#define CASE(name) \
+-    case GNTTABOP_##name: \
+-        if ( unlikely(!guest_handle_okay(guest_handle_cast(uop, \
+-                                                           gnttab_##name##_compat_t), \
+-                                         count)) ) \
+-            rc = -EFAULT; \
++#define CASE(name)                                                  \
++    case GNTTABOP_ ## name:                                         \
++    {                                                               \
++        XEN_GUEST_HANDLE_PARAM(gnttab_ ## name ## _compat_t) h =    \
++            guest_handle_cast(uop, gnttab_ ## name ## _compat_t);   \
++                                                                    \
++        if ( unlikely(!guest_handle_okay(h, count)) )               \
++            rc = -EFAULT;                                           \
++    }                                                               \
+         break
+ 
+ #ifndef CHECK_gnttab_map_grant_ref
+     CASE(map_grant_ref);
+ #endif
+ 
+diff --git a/xen/common/compat/memory.c b/xen/common/compat/memory.c
+index e3eb3c01a1..2ec3a3a1db 100644
+--- a/xen/common/compat/memory.c
++++ b/xen/common/compat/memory.c
+@@ -159,14 +159,14 @@ int compat_memory_op(unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+             int order_delta;
+ 
+             if ( copy_from_guest(&cmp.xchg, arg, 1) )
+                 return -EFAULT;
+ 
+             /* Early coarse check, as max_order() isn't available here. */
+-            if ( cmp.xchg.in.extent_order >= 32 ||
+-                 cmp.xchg.out.extent_order >= 32 )
++            if ( cmp.xchg.in.extent_order >= BITS_PER_INT ||
++                 cmp.xchg.out.extent_order >= BITS_PER_INT )
+                 return -EPERM;
+ 
+             order_delta = cmp.xchg.out.extent_order - cmp.xchg.in.extent_order;
+             /* Various sanity checks. */
+             if ( (cmp.xchg.nr_exchanged > cmp.xchg.in.nr_extents) ||
+                  (order_delta > 0 && (cmp.xchg.nr_exchanged & ((1U << order_delta) - 1))) ||
+diff --git a/xen/common/compat/multicall.c b/xen/common/compat/multicall.c
+index b17739d218..26ea82e1ea 100644
+--- a/xen/common/compat/multicall.c
++++ b/xen/common/compat/multicall.c
+@@ -11,29 +11,33 @@ EMIT_FILE;
+ #define COMPAT
+ typedef int ret_t;
+ #undef do_multicall_call
+ 
+ static inline void xlat_multicall_entry(struct mc_state *mcs)
+ {
+-    int i;
+-    for (i=0; i<6; i++)
+-        mcs->compat_call.args[i] = mcs->call.args[i];
++    unsigned int i;
++    typeof(mcs->compat_call.args[0]) args[ARRAY_SIZE(mcs->call.args)];
++
++    for ( i = 0; i < ARRAY_SIZE(args); i++ )
++        args[i] = mcs->call.args[i];
++
++    memcpy(mcs->compat_call.args, args, sizeof(args));
+ }
+ 
+ #define multicall_entry      compat_multicall_entry
+ #define multicall_entry_t    multicall_entry_compat_t
+ #define do_multicall_call    compat_multicall_call
+ #define call                 compat_call
+ #define do_multicall(l, n)   compat_multicall(_##l, n)
+ #define _XEN_GUEST_HANDLE(t) XEN_GUEST_HANDLE(t)
+ #define _XEN_GUEST_HANDLE_PARAM(t) XEN_GUEST_HANDLE(t)
+ 
+ static void __trace_multicall_call(multicall_entry_t *call)
+ {
+-    xen_ulong_t args[6];
+-    int i;
++    xen_ulong_t args[ARRAY_SIZE(call->args)];
++    unsigned int i;
+ 
+     for ( i = 0; i < ARRAY_SIZE(args); i++ )
+         args[i] = call->args[i];
+ 
+     __trace_hypercall(TRC_PV_HYPERCALL_SUBCALL, call->op, args);
+ }
+diff --git a/xen/common/compat/xenoprof.c b/xen/common/compat/xenoprof.c
+deleted file mode 100644
+index 8fbd86c24c..0000000000
+--- a/xen/common/compat/xenoprof.c
++++ /dev/null
+@@ -1,42 +0,0 @@
+-/*
+- * compat/xenoprof.c
+- */
+-
+-#include <compat/xenoprof.h>
+-
+-#define COMPAT
+-#define ret_t int
+-
+-#define do_xenoprof_op compat_xenoprof_op
+-
+-#define xen_oprof_init xenoprof_init
+-CHECK_oprof_init;
+-#undef xen_oprof_init
+-
+-#define xenoprof_get_buffer compat_oprof_get_buffer
+-#define xenoprof_op_get_buffer compat_oprof_op_get_buffer
+-#define xenoprof_arch_counter compat_oprof_arch_counter
+-
+-#define xen_domid_t domid_t
+-#define compat_domid_t domid_compat_t
+-CHECK_TYPE(domid);
+-#undef compat_domid_t
+-#undef xen_domid_t
+-
+-#define xen_oprof_passive xenoprof_passive
+-CHECK_oprof_passive;
+-#undef xen_oprof_passive
+-
+-#define xenoprof_counter compat_oprof_counter
+-
+-#include "../xenoprof.c"
+-
+-/*
+- * Local variables:
+- * mode: C
+- * c-file-style: "BSD"
+- * c-basic-offset: 4
+- * tab-width: 4
+- * indent-tabs-mode: nil
+- * End:
+- */
+diff --git a/xen/common/domain.c b/xen/common/domain.c
+index 79135aadfa..9289f78bd1 100644
+--- a/xen/common/domain.c
++++ b/xen/common/domain.c
+@@ -8,12 +8,13 @@
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/ctype.h>
+ #include <xen/err.h>
+ #include <xen/param.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/domain.h>
+ #include <xen/mm.h>
+ #include <xen/event.h>
+ #include <xen/vm_event.h>
+ #include <xen/time.h>
+ #include <xen/console.h>
+@@ -22,20 +23,22 @@
+ #include <xen/domain_page.h>
+ #include <xen/rangeset.h>
+ #include <xen/guest_access.h>
+ #include <xen/hypercall.h>
+ #include <xen/delay.h>
+ #include <xen/shutdown.h>
++#include <xen/suspend.h>
+ #include <xen/percpu.h>
+ #include <xen/multicall.h>
+ #include <xen/rcupdate.h>
+ #include <xen/wait.h>
+ #include <xen/grant_table.h>
+-#include <xen/xenoprof.h>
+ #include <xen/irq.h>
+ #include <xen/argo.h>
++#include <xen/llc-coloring.h>
++#include <xen/xvmalloc.h>
+ #include <asm/p2m.h>
+ #include <asm/processor.h>
+ #include <public/sched.h>
+ #include <public/sysctl.h>
+ #include <public/vcpu.h>
+ #include <xsm/xsm.h>
+@@ -60,12 +63,64 @@ DEFINE_RCU_READ_LOCK(domlist_read_lock);
+ 
+ #define DOMAIN_HASH_SIZE 256
+ #define DOMAIN_HASH(_id) ((int)(_id)&(DOMAIN_HASH_SIZE-1))
+ static struct domain *domain_hash[DOMAIN_HASH_SIZE];
+ struct domain *domain_list;
+ 
++/*
++ * Insert a domain into the domlist/hash.  This allows the domain to be looked
++ * up by domid, and therefore to be the subject of hypercalls/etc.
++ */
++static void domlist_insert(struct domain *d)
++{
++    struct domain **pd;
++
++    spin_lock(&domlist_update_lock);
++
++    /* domain_list is maintained in domid order. */
++    for ( pd = &domain_list; *pd != NULL; pd = &(*pd)->next_in_list )
++        if ( (*pd)->domain_id > d->domain_id )
++            break;
++
++    d->next_in_list = *pd;
++    rcu_assign_pointer(*pd, d);
++
++    pd = &domain_hash[DOMAIN_HASH(d->domain_id)];
++    d->next_in_hashbucket = *pd;
++    rcu_assign_pointer(*pd, d);
++
++    spin_unlock(&domlist_update_lock);
++}
++
++/*
++ * Remove a domain from the domlist/hash.  This means the domain can no longer
++ * be looked up by domid, and therefore can no longer be the subject of
++ * *subsequent* hypercalls/etc.  In-progress hypercalls/etc can still operate
++ * on the domain.
++ */
++static void domlist_remove(struct domain *d)
++{
++    struct domain **pd;
++
++    spin_lock(&domlist_update_lock);
++
++    pd = &domain_list;
++    while ( *pd != d )
++        pd = &(*pd)->next_in_list;
++
++    rcu_assign_pointer(*pd, d->next_in_list);
++
++    pd = &domain_hash[DOMAIN_HASH(d->domain_id)];
++    while ( *pd != d )
++        pd = &(*pd)->next_in_hashbucket;
++
++    rcu_assign_pointer(*pd, d->next_in_hashbucket);
++
++    spin_unlock(&domlist_update_lock);
++}
++
+ struct domain *hardware_domain __read_mostly;
+ 
+ #ifdef CONFIG_LATE_HWDOM
+ domid_t hardware_domid __read_mostly;
+ integer_param("hardware_dom", hardware_domid);
+ #endif
+@@ -78,16 +133,148 @@ struct domain *__read_mostly dom_cow;
+ #endif
+ 
+ struct vcpu *idle_vcpu[NR_CPUS] __read_mostly;
+ 
+ vcpu_info_t dummy_vcpu_info;
+ 
++#ifdef CONFIG_VMTRACE
+ bool __read_mostly vmtrace_available;
++#endif
+ 
+ bool __read_mostly vpmu_is_available;
+ 
++static unsigned long *__read_mostly dom_state_changed;
++
++int domain_init_states(void)
++{
++    const struct domain *d;
++
++    ASSERT(!dom_state_changed);
++    ASSERT(rw_is_write_locked_by_me(&current->domain->event_lock));
++
++    dom_state_changed = xvzalloc_array(unsigned long,
++                                       BITS_TO_LONGS(DOMID_FIRST_RESERVED));
++    if ( !dom_state_changed )
++        return -ENOMEM;
++
++    rcu_read_lock(&domlist_read_lock);
++
++    for_each_domain ( d )
++        __set_bit(d->domain_id, dom_state_changed);
++
++    rcu_read_unlock(&domlist_read_lock);
++
++    return 0;
++}
++
++void domain_deinit_states(const struct domain *d)
++{
++    ASSERT(rw_is_write_locked_by_me(&d->event_lock));
++
++    XVFREE(dom_state_changed);
++}
++
++static void domain_changed_state(const struct domain *d)
++{
++    struct domain *hdl;
++
++    hdl = lock_dom_exc_handler();
++    if ( unlikely(!hdl) )
++        return;
++
++    if ( dom_state_changed )
++        set_bit(d->domain_id, dom_state_changed);
++
++    unlock_dom_exc_handler(hdl);
++}
++
++static void set_domain_state_info(struct xen_domctl_get_domain_state *info,
++                                  const struct domain *d)
++{
++    info->state = XEN_DOMCTL_GETDOMSTATE_STATE_EXIST;
++    if ( d->is_shut_down )
++        info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_SHUTDOWN;
++    if ( d->is_dying == DOMDYING_dying )
++        info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_DYING;
++    if ( d->is_dying == DOMDYING_dead )
++        info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_DEAD;
++
++    info->caps = 0;
++    if ( is_control_domain(d) )
++        info->caps |= XEN_DOMCTL_GETDOMSTATE_CAP_CONTROL;
++    if ( is_hardware_domain(d) )
++        info->caps |= XEN_DOMCTL_GETDOMSTATE_CAP_HARDWARE;
++    if ( is_xenstore_domain(d) )
++        info->caps |= XEN_DOMCTL_GETDOMSTATE_CAP_XENSTORE;
++    info->unique_id = d->unique_id;
++}
++
++int get_domain_state(struct xen_domctl_get_domain_state *info, struct domain *d,
++                     domid_t *domid)
++{
++    unsigned int dom = -1;
++    int rc = -ENOENT;
++    struct domain *hdl;
++
++    if ( info->pad0 )
++        return -EINVAL;
++
++    if ( d != dom_xen )
++    {
++        set_domain_state_info(info, d);
++
++        return 0;
++    }
++
++    hdl = lock_dom_exc_handler();
++
++    /*
++     * Only domain registered for VIRQ_DOM_EXC event is allowed to query
++     * domains having changed state.
++     */
++    if ( current->domain != hdl )
++    {
++        rc = -EACCES;
++        goto out;
++    }
++
++    while ( dom_state_changed )
++    {
++        dom = find_next_bit(dom_state_changed, DOMID_MASK + 1, dom + 1);
++        if ( dom >= DOMID_FIRST_RESERVED )
++            break;
++
++        d = rcu_lock_domain_by_id(dom);
++        if ( (d && xsm_get_domain_state(XSM_XS_PRIV, d)) ||
++             !test_and_clear_bit(dom, dom_state_changed) )
++        {
++            if ( d )
++                rcu_unlock_domain(d);
++            continue;
++        }
++
++        *domid = dom;
++
++        if ( d )
++        {
++            set_domain_state_info(info, d);
++            rcu_unlock_domain(d);
++        }
++        else
++            memset(info, 0, sizeof(*info));
++
++        rc = 0;
++        break;
++    }
++
++ out:
++    unlock_dom_exc_handler(hdl);
++
++    return rc;
++}
++
+ static void __domain_finalise_shutdown(struct domain *d)
+ {
+     struct vcpu *v;
+ 
+     BUG_ON(!spin_is_locked(&d->shutdown_lock));
+ 
+@@ -96,12 +283,13 @@ static void __domain_finalise_shutdown(struct domain *d)
+ 
+     for_each_vcpu ( d, v )
+         if ( !v->paused_for_shutdown )
+             return;
+ 
+     d->is_shut_down = 1;
++    domain_changed_state(d);
+     if ( (d->shutdown_code == SHUTDOWN_suspend) && d->suspend_evtchn )
+         evtchn_send(d, d->suspend_evtchn);
+     else
+         send_global_virq(VIRQ_DOM_EXC);
+ }
+ 
+@@ -130,14 +318,56 @@ void vcpu_info_reset(struct vcpu *v)
+     v->vcpu_info_area.map =
+         ((v->vcpu_id < XEN_LEGACY_MAX_VCPUS)
+          ? (vcpu_info_t *)&shared_info(d, vcpu_info[v->vcpu_id])
+          : &dummy_vcpu_info);
+ }
+ 
++static struct domain *alloc_domain_struct(void)
++{
++#ifndef arch_domain_struct_memflags
++# define arch_domain_struct_memflags() 0
++#endif
++
++    struct domain *d = alloc_xenheap_pages(0, arch_domain_struct_memflags());
++
++    BUILD_BUG_ON(sizeof(*d) > PAGE_SIZE);
++
++    if ( d )
++        clear_page(d);
++
++    return d;
++}
++
++static void free_domain_struct(struct domain *d)
++{
++    free_xenheap_page(d);
++}
++
++static struct vcpu *alloc_vcpu_struct(const struct domain *d)
++{
++#ifndef arch_vcpu_struct_memflags
++# define arch_vcpu_struct_memflags(d) ((void)(d), 0)
++#endif
++    struct vcpu *v;
++
++    BUILD_BUG_ON(sizeof(*v) > PAGE_SIZE);
++    v = alloc_xenheap_pages(0, arch_vcpu_struct_memflags(d));
++    if ( v )
++        clear_page(v);
++
++    return v;
++}
++
++static void free_vcpu_struct(struct vcpu *v)
++{
++    free_xenheap_page(v);
++}
++
+ static void vmtrace_free_buffer(struct vcpu *v)
+ {
++#ifdef CONFIG_VMTRACE
+     const struct domain *d = v->domain;
+     struct page_info *pg = v->vmtrace.pg;
+     unsigned int i;
+ 
+     if ( !pg )
+         return;
+@@ -146,16 +376,18 @@ static void vmtrace_free_buffer(struct vcpu *v)
+ 
+     for ( i = 0; i < (d->vmtrace_size >> PAGE_SHIFT); i++ )
+     {
+         put_page_alloc_ref(&pg[i]);
+         put_page_and_type(&pg[i]);
+     }
++#endif
+ }
+ 
+ static int vmtrace_alloc_buffer(struct vcpu *v)
+ {
++#ifdef CONFIG_VMTRACE
+     struct domain *d = v->domain;
+     struct page_info *pg;
+     unsigned int i;
+ 
+     if ( !d->vmtrace_size )
+         return 0;
+@@ -191,12 +423,15 @@ static int vmtrace_alloc_buffer(struct vcpu *v)
+     {
+         put_page_alloc_ref(&pg[i]);
+         put_page_and_type(&pg[i]);
+     }
+ 
+     return -ENODATA;
++#else
++    return 0;
++#endif
+ }
+ 
+ /*
+  * Release resources held by a vcpu.  There may or may not be live references
+  * to the vcpu, and it may or may not be fully constructed.
+  *
+@@ -241,25 +476,25 @@ struct vcpu *vcpu_create(struct domain *d, unsigned int vcpu_id)
+         return NULL;
+ 
+     v->domain = d;
+     v->vcpu_id = vcpu_id;
+     v->dirty_cpu = VCPU_CPU_CLEAN;
+ 
+-    rwlock_init(&v->virq_lock);
+-
+-    tasklet_init(&v->continue_hypercall_tasklet, NULL, NULL);
+-
+-    grant_table_init_vcpu(v);
+-
+     if ( is_idle_domain(d) )
+     {
+         v->runstate.state = RUNSTATE_running;
+         v->new_state = RUNSTATE_running;
+     }
+     else
+     {
++        rwlock_init(&v->virq_lock);
++
++        tasklet_init(&v->continue_hypercall_tasklet, NULL, NULL);
++
++        grant_table_init_vcpu(v);
++
+         v->runstate.state = RUNSTATE_offline;
+         v->runstate.state_entry_time = NOW();
+         set_bit(_VPF_down, &v->pause_flags);
+         vcpu_info_reset(v);
+         init_waitqueue_vcpu(v);
+ 
+@@ -282,13 +517,14 @@ struct vcpu *vcpu_create(struct domain *d, unsigned int vcpu_id)
+         BUG_ON(prev_id < 0);
+         v->next_in_list = d->vcpu[prev_id]->next_in_list;
+         d->vcpu[prev_id]->next_in_list = v;
+     }
+ 
+     /* Must be called after making new vcpu visible to for_each_vcpu(). */
+-    vcpu_check_shutdown(v);
++    if ( !is_idle_domain(d) )
++        vcpu_check_shutdown(v);
+ 
+     return v;
+ 
+  fail_sched:
+     sched_destroy_vcpu(v);
+  fail_wq:
+@@ -394,12 +630,24 @@ static int __init cf_check parse_dom0_param(const char *s)
+     } while ( *ss );
+ 
+     return rc;
+ }
+ custom_param("dom0", parse_dom0_param);
+ 
++static void domain_pending_scrub_free(struct domain *d)
++{
++    rspin_lock(&d->page_alloc_lock);
++    if ( d->pending_scrub )
++    {
++        FREE_DOMHEAP_PAGES(d->pending_scrub, d->pending_scrub_order);
++        d->pending_scrub_order = 0;
++        d->pending_scrub_index = 0;
++    }
++    rspin_unlock(&d->page_alloc_lock);
++}
++
+ /*
+  * Release resources held by a domain.  There may or may not be live
+  * references to the domain, and it may or may not be fully constructed.
+  *
+  * d->is_dying differing between DOMDYING_dying and DOMDYING_dead can be used
+  * to determine if live references to the domain exist, and also whether
+@@ -453,12 +701,16 @@ static int domain_teardown(struct domain *d)
+             PROG_done,
+         };
+ 
+     case PROG_none:
+         BUILD_BUG_ON(PROG_none != 0);
+ 
++        /* Trivial teardown, not long-running enough to need a preemption check. */
++        domain_llc_coloring_free(d);
++        domain_pending_scrub_free(d);
++
+     PROGRESS(gnttab_mappings):
+         rc = gnttab_release_mappings(d);
+         if ( rc )
+             return rc;
+ 
+         for_each_vcpu ( d, v )
+@@ -495,40 +747,70 @@ static int domain_teardown(struct domain *d)
+  * is inserted into the domlist.
+  */
+ static void _domain_destroy(struct domain *d)
+ {
+     BUG_ON(!d->is_dying);
+     BUG_ON(atomic_read(&d->refcnt) != DOMAIN_DESTROYED);
++    ASSERT(!d->pending_scrub);
+ 
+-    xfree(d->pbuf);
++    XVFREE(d->console);
+ 
+     argo_destroy(d);
+ 
+     rangeset_domain_destroy(d);
+ 
+     free_cpumask_var(d->dirty_cpumask);
+ 
+     xsm_free_security_domain(d);
+ 
+     lock_profile_deregister_struct(LOCKPROF_TYPE_PERDOM, d);
+ 
++    domid_free(d->domain_id);
++
+     free_domain_struct(d);
+ }
+ 
++static uint64_t get_unique_id(void)
++{
++    static uint64_t unique_id;
++    static DEFINE_SPINLOCK(lock);
++    uint64_t x;
++
++    spin_lock(&lock);
++
++    x = unique_id ? : NOW();
++
++    /*
++     * Pseudo-randomize id in order to avoid consumers relying on sequence.
++     * Randomization algorithm has a period of 2^64 - 1.
++     * Unique id is not repeatable between resets and each id has the same
++     * lifetime as the domain it is associated with.
++     */
++    x ^= x << 13;
++    x ^= x >> 7;
++    x ^= x << 17;
++    unique_id = x;
++
++    spin_unlock(&lock);
++
++    return x;
++}
++
+ static int sanitise_domain_config(struct xen_domctl_createdomain *config)
+ {
+     bool hvm = config->flags & XEN_DOMCTL_CDF_hvm;
+     bool hap = config->flags & XEN_DOMCTL_CDF_hap;
+     bool iommu = config->flags & XEN_DOMCTL_CDF_iommu;
+     bool vpmu = config->flags & XEN_DOMCTL_CDF_vpmu;
+ 
+     if ( config->flags &
+          ~(XEN_DOMCTL_CDF_hvm | XEN_DOMCTL_CDF_hap |
+            XEN_DOMCTL_CDF_s3_integrity | XEN_DOMCTL_CDF_oos_off |
+            XEN_DOMCTL_CDF_xs_domain | XEN_DOMCTL_CDF_iommu |
+-           XEN_DOMCTL_CDF_nested_virt | XEN_DOMCTL_CDF_vpmu) )
++           XEN_DOMCTL_CDF_nested_virt | XEN_DOMCTL_CDF_vpmu |
++           XEN_DOMCTL_CDF_trap_unmapped_accesses) )
+     {
+         dprintk(XENLOG_INFO, "Unknown CDF flags %#x\n", config->flags);
+         return -EINVAL;
+     }
+ 
+     if ( config->grant_opts & ~XEN_DOMCTL_GRANT_version_mask )
+@@ -590,51 +872,70 @@ static int sanitise_domain_config(struct xen_domctl_createdomain *config)
+ }
+ 
+ struct domain *domain_create(domid_t domid,
+                              struct xen_domctl_createdomain *config,
+                              unsigned int flags)
+ {
+-    struct domain *d, **pd, *old_hwdom = NULL;
++    struct domain *d, *old_hwdom = NULL;
+     enum { INIT_watchdog = 1u<<1,
+            INIT_evtchn = 1u<<3, INIT_gnttab = 1u<<4, INIT_arch = 1u<<5 };
+     int err, init_status = 0;
+ 
+     if ( config && (err = sanitise_domain_config(config)) )
+         return ERR_PTR(err);
+ 
+     if ( (d = alloc_domain_struct()) == NULL )
+         return ERR_PTR(-ENOMEM);
+ 
+     /* Sort out our idea of is_system_domain(). */
+     d->domain_id = domid;
+-
+-    /* Holding CDF_* internal flags. */
+-    d->cdf = flags;
++    d->unique_id = get_unique_id();
+ 
+     /* Debug sanity. */
+     ASSERT(is_system_domain(d) ? config == NULL : config != NULL);
+ 
+     if ( config )
+     {
+         d->options = config->flags;
++#ifdef CONFIG_ALTP2M
++        d->nr_altp2m = config->altp2m.nr;
++#else
++        ASSERT(!config->altp2m.nr);
++#endif
++
++#ifdef CONFIG_VMTRACE
+         d->vmtrace_size = config->vmtrace_size;
++#endif
+     }
+ 
+     /* Sort out our idea of is_control_domain(). */
+     d->is_privileged = flags & CDF_privileged;
+ 
+     /* Sort out our idea of is_hardware_domain(). */
+-    if ( domid == 0 || domid == hardware_domid )
++    if ( (flags & CDF_hardware) || domid == hardware_domid )
+     {
+         if ( hardware_domid < 0 || hardware_domid >= DOMID_FIRST_RESERVED )
+             panic("The value of hardware_dom must be a valid domain ID\n");
+ 
++        /* late_hwdom is only allowed for dom0. */
++        if ( hardware_domain && hardware_domain->domain_id )
++        {
++            free_domain_struct(d);
++            return ERR_PTR(-EINVAL);
++        }
++
+         old_hwdom = hardware_domain;
+         hardware_domain = d;
++        flags |= CDF_hardware;
++        if ( old_hwdom )
++            old_hwdom->cdf &= ~CDF_hardware;
+     }
+ 
++    /* Holding CDF_* internal flags. */
++    d->cdf = flags;
++
+     TRACE_TIME(TRC_DOM0_DOM_ADD, d->domain_id);
+ 
+     lock_profile_register_struct(LOCKPROF_TYPE_PERDOM, d, domid);
+ 
+     atomic_set(&d->refcnt, 1);
+     RCU_READ_LOCK_INIT(&d->rcu_lock);
+@@ -654,21 +955,25 @@ struct domain *domain_create(domid_t domid,
+     d->node_affinity = NODE_MASK_ALL;
+     d->auto_node_affinity = 1;
+ 
+     spin_lock_init(&d->shutdown_lock);
+     d->shutdown_code = SHUTDOWN_CODE_INVALID;
+ 
+-    spin_lock_init(&d->pbuf_lock);
+-
+     rwlock_init(&d->vnuma_rwlock);
+ 
+ #ifdef CONFIG_HAS_PCI
+     INIT_LIST_HEAD(&d->pdev_list);
+     rwlock_init(&d->pci_lock);
+ #endif
+ 
++    /*
++     * Doesn't allocate memory itself, but does set up data relevant for
++     * memory allocations.
++     */
++    domain_llc_coloring_init(d);
++
+     /* All error paths can depend on the above setup. */
+ 
+     /*
+      * Allocate d->vcpu[] and set ->max_vcpus up early.  Various per-domain
+      * resources want to be sized based on max_vcpus.
+      */
+@@ -688,111 +993,106 @@ struct domain *domain_create(domid_t domid,
+     err = -ENOMEM;
+     if ( !zalloc_cpumask_var(&d->dirty_cpumask) )
+         goto fail;
+ 
+     rangeset_domain_initialise(d);
+ 
+-    /* DOMID_{XEN,IO,etc} (other than IDLE) are sufficiently constructed. */
+-    if ( is_system_domain(d) && !is_idle_domain(d) )
++    if ( is_idle_domain(d) )
++        arch_init_idle_domain(d);
++
++    /* DOMID_{XEN,IO,IDLE,etc} are sufficiently constructed. */
++    if ( is_system_domain(d) )
+         return d;
+ 
++    err = -ENOMEM;
++    d->console = xvzalloc(typeof(*d->console));
++    if ( !d->console )
++        goto fail;
++
++    spin_lock_init(&d->console->lock);
++    d->console->input_allowed = is_hardware_domain(d);
++
++    /*
++     * This assertion helps static analysis tools infer that config cannot be
++     * NULL in this branch, which in turn means that it can be safely
++     * dereferenced. Therefore, this assertion is not redundant.
++     */
++    ASSERT(config);
++
++    memcpy(d->handle, config->handle, sizeof(d->handle));
++
+ #ifdef CONFIG_HAS_PIRQ
+-    if ( !is_idle_domain(d) )
+-    {
+-        if ( !is_hardware_domain(d) )
+-            d->nr_pirqs = nr_static_irqs + extra_domU_irqs;
+-        else
+-            d->nr_pirqs = extra_hwdom_irqs ? nr_static_irqs + extra_hwdom_irqs
+-                                           : arch_hwdom_irqs(d);
+-        d->nr_pirqs = min(d->nr_pirqs, nr_irqs);
++    if ( !is_hardware_domain(d) )
++        d->nr_pirqs = nr_static_irqs + extra_domU_irqs;
++    else
++        d->nr_pirqs = extra_hwdom_irqs ? nr_static_irqs + extra_hwdom_irqs
++                                       : arch_hwdom_irqs(d);
++    d->nr_pirqs = min(d->nr_pirqs, nr_irqs);
+ 
+-        radix_tree_init(&d->pirq_tree);
+-    }
++    radix_tree_init(&d->pirq_tree);
+ #endif
+ 
+     if ( (err = arch_domain_create(d, config, flags)) != 0 )
+         goto fail;
+     init_status |= INIT_arch;
+ 
+-    if ( !is_idle_domain(d) )
+-    {
+-        /*
+-         * The assertion helps static analysis tools infer that config cannot
+-         * be NULL in this branch, which in turn means that it can be safely
+-         * dereferenced. Therefore, this assertion is not redundant.
+-         */
+-        ASSERT(config);
+-
+-        watchdog_domain_init(d);
+-        init_status |= INIT_watchdog;
+-
+-        err = -ENOMEM;
+-        d->iomem_caps = rangeset_new(d, "I/O Memory", RANGESETF_prettyprint_hex);
+-        d->irq_caps   = rangeset_new(d, "Interrupts", 0);
+-        if ( !d->iomem_caps || !d->irq_caps )
+-            goto fail;
+-
+-        if ( (err = xsm_domain_create(XSM_HOOK, d, config->ssidref)) != 0 )
+-            goto fail;
++    watchdog_domain_init(d);
++    init_status |= INIT_watchdog;
+ 
+-        d->controller_pause_count = 1;
+-        atomic_inc(&d->pause_count);
+-
+-        if ( (err = evtchn_init(d, config->max_evtchn_port)) != 0 )
+-            goto fail;
+-        init_status |= INIT_evtchn;
++    err = -ENOMEM;
++    d->iomem_caps = rangeset_new(d, "I/O Memory", RANGESETF_prettyprint_hex);
++    d->irq_caps   = rangeset_new(d, "Interrupts", 0);
++    if ( !d->iomem_caps || !d->irq_caps )
++        goto fail;
+ 
+-        if ( (err = grant_table_init(d, config->max_grant_frames,
+-                                     config->max_maptrack_frames,
+-                                     config->grant_opts)) != 0 )
+-            goto fail;
+-        init_status |= INIT_gnttab;
++    if ( (err = xsm_domain_create(XSM_HOOK, d, config->ssidref)) != 0 )
++        goto fail;
+ 
+-        if ( (err = argo_init(d)) != 0 )
+-            goto fail;
++    d->controller_pause_count = 1;
++    atomic_inc(&d->pause_count);
+ 
+-        err = -ENOMEM;
++    if ( (err = evtchn_init(d, config->max_evtchn_port)) != 0 )
++        goto fail;
++    init_status |= INIT_evtchn;
+ 
+-        d->pbuf = xzalloc_array(char, DOMAIN_PBUF_SIZE);
+-        if ( !d->pbuf )
+-            goto fail;
++    if ( (err = grant_table_init(d, config->max_grant_frames,
++                                 config->max_maptrack_frames,
++                                 config->grant_opts)) != 0 )
++        goto fail;
++    init_status |= INIT_gnttab;
+ 
+-        if ( (err = sched_init_domain(d, config->cpupool_id)) != 0 )
+-            goto fail;
++    if ( (err = argo_init(d)) != 0 )
++        goto fail;
+ 
+-        if ( (err = late_hwdom_init(d)) != 0 )
+-            goto fail;
++    if ( (err = sched_init_domain(d, config->cpupool_id)) != 0 )
++        goto fail;
+ 
+-        /*
+-         * Must not fail beyond this point, as our caller doesn't know whether
+-         * the domain has been entered into domain_list or not.
+-         */
++    if ( (err = late_hwdom_init(d)) != 0 )
++        goto fail;
+ 
+-        spin_lock(&domlist_update_lock);
+-        pd = &domain_list; /* NB. domain_list maintained in order of domid. */
+-        for ( pd = &domain_list; *pd != NULL; pd = &(*pd)->next_in_list )
+-            if ( (*pd)->domain_id > d->domain_id )
+-                break;
+-        d->next_in_list = *pd;
+-        d->next_in_hashbucket = domain_hash[DOMAIN_HASH(domid)];
+-        rcu_assign_pointer(*pd, d);
+-        rcu_assign_pointer(domain_hash[DOMAIN_HASH(domid)], d);
+-        spin_unlock(&domlist_update_lock);
++    /*
++     * Must not fail beyond this point, as our caller doesn't know whether
++     * the domain has been entered into domain_list or not.
++     */
++    domlist_insert(d);
+ 
+-        memcpy(d->handle, config->handle, sizeof(d->handle));
+-    }
++    domain_changed_state(d);
+ 
+     return d;
+ 
+  fail:
+     ASSERT(err < 0);      /* Sanity check paths leading here. */
+     err = err ?: -EILSEQ; /* Release build safety. */
+ 
+     d->is_dying = DOMDYING_dead;
+     if ( hardware_domain == d )
++    {
++        if ( old_hwdom )
++            old_hwdom->cdf |= CDF_hardware;
+         hardware_domain = old_hwdom;
++    }
+     atomic_set(&d->refcnt, DOMAIN_DESTROYED);
+ 
+     sched_destroy_domain(d);
+ 
+     if ( d->max_vcpus )
+     {
+@@ -1041,12 +1341,13 @@ int domain_kill(struct domain *d)
+             unmap_guest_area(v, &v->runstate_guest_area);
+         }
+         d->is_dying = DOMDYING_dead;
+         /* Mem event cleanup has to go here because the rings 
+          * have to be put before we call put_domain. */
+         vm_event_cleanup(d);
++        domain_changed_state(d);
+         put_domain(d);
+         send_global_virq(VIRQ_DOM_EXC);
+         /* fallthrough */
+     case DOMDYING_dead:
+         break;
+     }
+@@ -1134,12 +1435,15 @@ void domain_resume(struct domain *d)
+      */
+     domain_pause(d);
+ 
+     spin_lock(&d->shutdown_lock);
+ 
+     d->is_shutting_down = d->is_shut_down = 0;
++
++    arch_domain_resume(d);
++
+     d->shutdown_code = SHUTDOWN_CODE_INVALID;
+ 
+     for_each_vcpu ( d, v )
+     {
+         if ( v->paused_for_shutdown )
+             vcpu_unpause(v);
+@@ -1174,23 +1478,27 @@ void vcpu_end_shutdown_deferral(struct vcpu *v)
+ 
+ /* Complete domain destroy after RCU readers are not holding old references. */
+ static void cf_check complete_domain_destroy(struct rcu_head *head)
+ {
+     struct domain *d = container_of(head, struct domain, rcu);
+     struct vcpu *v;
+-    int i;
++    unsigned int i;
+ 
+     /*
+      * Flush all state for the vCPU previously having run on the current CPU.
+      * This is in particular relevant for x86 HVM ones on VMX, so that this
+      * flushing of state won't happen from the TLB flush IPI handler behind
+      * the back of a vmx_vmcs_enter() / vmx_vmcs_exit() section.
+      */
+     sync_local_execstate();
+ 
+-    for ( i = d->max_vcpus - 1; i >= 0; i-- )
++    /*
++     * Iterating downwards is a requirement here, as e.g. sched_destroy_vcpu()
++     * relies on this.
++     */
++    for ( i = d->max_vcpus; i-- > 0; )
+     {
+         if ( (v = d->vcpu[i]) == NULL )
+             continue;
+         tasklet_kill(&v->continue_hypercall_tasklet);
+         arch_vcpu_destroy(v);
+         sched_destroy_vcpu(v);
+@@ -1202,26 +1510,21 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+     arch_domain_destroy(d);
+ 
+     watchdog_domain_destroy(d);
+ 
+     sched_destroy_domain(d);
+ 
+-    /* Free page used by xen oprofile buffer. */
+-#ifdef CONFIG_XENOPROF
+-    free_xenoprof_pages(d);
+-#endif
+-
+ #ifdef CONFIG_MEM_PAGING
+     xfree(d->vm_event_paging);
+ #endif
+     xfree(d->vm_event_monitor);
+ #ifdef CONFIG_MEM_SHARING
+     xfree(d->vm_event_share);
+ #endif
+ 
+-    for ( i = d->max_vcpus - 1; i >= 0; i-- )
++    for ( i = d->max_vcpus; i-- > 0; )
+         if ( (v = d->vcpu[i]) != NULL )
+             vcpu_destroy(v);
+ 
+     if ( d->target != NULL )
+         put_domain(d->target);
+ 
+@@ -1230,41 +1533,32 @@ static void cf_check complete_domain_destroy(struct rcu_head *head)
+ #ifdef CONFIG_HAS_PIRQ
+     radix_tree_destroy(&d->pirq_tree, free_pirq_struct);
+ #endif
+ 
+     xfree(d->vcpu);
+ 
++    domain_changed_state(d);
++
+     _domain_destroy(d);
+ 
+     send_global_virq(VIRQ_DOM_EXC);
+ }
+ 
+ /* Release resources belonging to task @p. */
+ void domain_destroy(struct domain *d)
+ {
+-    struct domain **pd;
+-
+     BUG_ON(!d->is_dying);
+ 
+     /* May be already destroyed, or get_domain() can race us. */
+     if ( atomic_cmpxchg(&d->refcnt, 0, DOMAIN_DESTROYED) != 0 )
+         return;
+ 
+     TRACE_TIME(TRC_DOM0_DOM_REM, d->domain_id);
+ 
+-    /* Delete from task list and task hashtable. */
+-    spin_lock(&domlist_update_lock);
+-    pd = &domain_list;
+-    while ( *pd != d ) 
+-        pd = &(*pd)->next_in_list;
+-    rcu_assign_pointer(*pd, d->next_in_list);
+-    pd = &domain_hash[DOMAIN_HASH(d->domain_id)];
+-    while ( *pd != d ) 
+-        pd = &(*pd)->next_in_hashbucket;
+-    rcu_assign_pointer(*pd, d->next_in_hashbucket);
+-    spin_unlock(&domlist_update_lock);
++    /* Remove from the domlist/hash. */
++    domlist_remove(d);
+ 
+     /* Schedule RCU asynchronous completion of domain destroy. */
+     call_rcu(&d->rcu, complete_domain_destroy);
+ }
+ 
+ void vcpu_pause(struct vcpu *v)
+@@ -1423,12 +1717,21 @@ int domain_unpause_by_systemcontroller(struct domain *d)
+      *
+      * Creation is considered finished when the controller reference count
+      * first drops to 0.
+      */
+     if ( new == 0 && !d->creation_finished )
+     {
++        if ( d->pending_scrub )
++        {
++            printk(XENLOG_ERR
++                   "%pd: cannot be started with pending unscrubbed pages, destroying\n",
++                   d);
++            domain_crash(d);
++            domain_pending_scrub_free(d);
++            return -EBUSY;
++        }
+         d->creation_finished = true;
+         arch_domain_creation_finished(d);
+     }
+ 
+     domain_unpause(d);
+ 
+@@ -1466,12 +1769,13 @@ void domain_unpause_except_self(struct domain *d)
+                 vcpu_unpause(v);
+     }
+     else
+         domain_unpause(d);
+ }
+ 
++#ifdef CONFIG_HAS_SOFT_RESET
+ int domain_soft_reset(struct domain *d, bool resuming)
+ {
+     struct vcpu *v;
+     int rc;
+ 
+     spin_lock(&d->shutdown_lock);
+@@ -1503,12 +1807,13 @@ int domain_soft_reset(struct domain *d, bool resuming)
+         domain_resume(d);
+     else
+         domain_crash(d);
+ 
+     return rc;
+ }
++#endif /* CONFIG_HAS_SOFT_RESET */
+ 
+ int vcpu_reset(struct vcpu *v)
+ {
+     struct domain *d = v->domain;
+     int rc;
+ 
+@@ -1522,14 +1827,12 @@ int vcpu_reset(struct vcpu *v)
+ 
+     set_bit(_VPF_down, &v->pause_flags);
+ 
+     clear_bit(v->vcpu_id, d->poll_mask);
+     v->poll_evtchn = 0;
+ 
+-    v->fpu_initialised = 0;
+-    v->fpu_dirtied     = 0;
+     v->is_initialised  = 0;
+     if ( v->affinity_broken & VCPU_AFFINITY_OVERRIDE )
+         vcpu_temporary_affinity(v, NR_CPUS, VCPU_AFFINITY_OVERRIDE);
+     if ( v->affinity_broken & VCPU_AFFINITY_WAIT )
+         vcpu_temporary_affinity(v, NR_CPUS, VCPU_AFFINITY_WAIT);
+     clear_bit(_VPF_blocked, &v->pause_flags);
+@@ -2204,12 +2507,50 @@ int continue_hypercall_on_cpu(
+     tasklet_schedule_on_cpu(&info->vcpu->continue_hypercall_tasklet, cpu);
+ 
+     /* Dummy return value will be overwritten by tasklet. */
+     return 0;
+ }
+ 
++domid_t get_initial_domain_id(void)
++{
++#ifdef CONFIG_X86
++    if ( pv_shim )
++        return pv_shim_get_initial_domain_id();
++#endif
++    return 0;
++}
++
++#ifdef CONFIG_SYSTEM_SUSPEND
++
++void freeze_domains(void)
++{
++    struct domain *d;
++
++    rcu_read_lock(&domlist_read_lock);
++    /*
++     * Note that we iterate in order of domain-id. Hence we will pause dom0
++     * first which is required for correctness (as only dom0 can add domains to
++     * the domain list). Otherwise we could miss concurrently-created domains.
++     */
++    for_each_domain ( d )
++        domain_pause(d);
++    rcu_read_unlock(&domlist_read_lock);
++}
++
++void thaw_domains(void)
++{
++    struct domain *d;
++
++    rcu_read_lock(&domlist_read_lock);
++    for_each_domain ( d )
++        domain_unpause(d);
++    rcu_read_unlock(&domlist_read_lock);
++}
++
++#endif /* CONFIG_SYSTEM_SUSPEND */
++
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+diff --git a/xen/common/domctl.c b/xen/common/domctl.c
+index f2e90ffb60..227313e62b 100644
+--- a/xen/common/domctl.c
++++ b/xen/common/domctl.c
+@@ -5,12 +5,13 @@
+  *
+  * Copyright (c) 2002-2006, K A Fraser
+  */
+ 
+ #include <xen/types.h>
+ #include <xen/lib.h>
++#include <xen/llc-coloring.h>
+ #include <xen/err.h>
+ #include <xen/mm.h>
+ #include <xen/sched.h>
+ #include <xen/domain.h>
+ #include <xen/event.h>
+ #include <xen/grant_table.h>
+@@ -22,12 +23,14 @@
+ #include <xen/guest_access.h>
+ #include <xen/bitmap.h>
+ #include <xen/paging.h>
+ #include <xen/hypercall.h>
+ #include <xen/vm_event.h>
+ #include <xen/monitor.h>
++#include <xen/xvmalloc.h>
++
+ #include <asm/current.h>
+ #include <asm/irq.h>
+ #include <asm/page.h>
+ #include <asm/p2m.h>
+ #include <public/domctl.h>
+ #include <xsm/xsm.h>
+@@ -45,46 +48,30 @@ static int xenctl_bitmap_to_nodemask(nodemask_t *nodemask,
+                                      const struct xenctl_bitmap *xenctl_nodemap)
+ {
+     return xenctl_bitmap_to_bitmap(nodemask_bits(nodemask), xenctl_nodemap,
+                                    MAX_NUMNODES);
+ }
+ 
+-static inline int is_free_domid(domid_t dom)
+-{
+-    struct domain *d;
+-
+-    if ( dom >= DOMID_FIRST_RESERVED )
+-        return 0;
+-
+-    if ( (d = rcu_lock_domain_by_id(dom)) == NULL )
+-        return 1;
+-
+-    rcu_unlock_domain(d);
+-    return 0;
+-}
+-
+ void getdomaininfo(struct domain *d, struct xen_domctl_getdomaininfo *info)
+ {
+     struct vcpu *v;
+     u64 cpu_time = 0;
+     int flags = XEN_DOMINF_blocked;
+-    struct vcpu_runstate_info runstate;
+ 
+     memset(info, 0, sizeof(*info));
+ 
+     info->domain = d->domain_id;
+     info->max_vcpu_id = XEN_INVALID_MAX_VCPU_ID;
+ 
+     /*
+      * - domain is marked as blocked only if all its vcpus are blocked
+      * - domain is marked as running if any of its vcpus is running
+      */
+     for_each_vcpu ( d, v )
+     {
+-        vcpu_runstate_get(v, &runstate);
+-        cpu_time += runstate.time[RUNSTATE_running];
++        cpu_time += vcpu_runstate_get_running(v);
+         info->max_vcpu_id = v->vcpu_id;
+         if ( !(v->pause_flags & VPF_down) )
+         {
+             if ( !(v->pause_flags & VPF_blocked) )
+                 flags &= ~XEN_DOMINF_blocked;
+             if ( v->is_running )
+@@ -156,13 +143,13 @@ void domctl_lock_release(void)
+ static void vnuma_destroy(struct vnuma_info *vnuma)
+ {
+     if ( vnuma )
+     {
+         xfree(vnuma->vmemrange);
+         xfree(vnuma->vcpu_to_vnode);
+-        xfree(vnuma->vdistance);
++        xvfree(vnuma->vdistance);
+         xfree(vnuma->vnode_to_pnode);
+         xfree(vnuma);
+     }
+ }
+ 
+ /* Overwrite (replace) vnuma topology for a domain. */
+@@ -206,13 +193,13 @@ static struct vnuma_info *vnuma_alloc(unsigned int nr_vnodes,
+      * should be split into PAGE_SIZE allocations due to XSA-77.
+      */
+     vnuma = xmalloc(struct vnuma_info);
+     if ( !vnuma )
+         return ERR_PTR(-ENOMEM);
+ 
+-    vnuma->vdistance = xmalloc_array(unsigned int, nr_vnodes * nr_vnodes);
++    vnuma->vdistance = xvmalloc_array(unsigned int, nr_vnodes, nr_vnodes);
+     vnuma->vcpu_to_vnode = xmalloc_array(unsigned int, nr_vcpus);
+     vnuma->vnode_to_pnode = xmalloc_array(nodeid_t, nr_vnodes);
+     vnuma->vmemrange = xmalloc_array(xen_vmemrange_t, nr_ranges);
+ 
+     if ( vnuma->vdistance == NULL || vnuma->vmemrange == NULL ||
+          vnuma->vcpu_to_vnode == NULL || vnuma->vnode_to_pnode == NULL )
+@@ -317,62 +304,75 @@ void iocaps_double_unlock(struct domain *d, bool write)
+     if ( write )
+         write_unlock(&d->caps_lock);
+     else
+         read_unlock(&d->caps_lock);
+ }
+ 
++static bool is_stable_domctl(uint32_t cmd)
++{
++    return cmd == XEN_DOMCTL_get_domain_state;
++}
++
+ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ {
+     long ret = 0;
+     bool copyback = false;
+     struct xen_domctl curop, *op = &curop;
+     struct domain *d;
+ 
+     if ( copy_from_guest(op, u_domctl, 1) )
+         return -EFAULT;
+ 
+-    if ( op->interface_version != XEN_DOMCTL_INTERFACE_VERSION )
++    if ( op->interface_version !=
++         (is_stable_domctl(op->cmd) ? 0 : XEN_DOMCTL_INTERFACE_VERSION) )
+         return -EACCES;
+ 
+     switch ( op->cmd )
+     {
+     case XEN_DOMCTL_createdomain:
+         d = NULL;
+         break;
+ 
+     case XEN_DOMCTL_assign_device:
+     case XEN_DOMCTL_deassign_device:
+         if ( op->domain == DOMID_IO )
+         {
+-#ifdef CONFIG_HAS_DEVICE_TREE
++#ifdef CONFIG_HAS_DEVICE_TREE_DISCOVERY
+             if ( op->u.assign_device.dev == XEN_DOMCTL_DEV_DT )
+                 op->u.assign_device.u.dt.dev = NULL;
+ #endif
+             d = dom_io;
+             break;
+         }
+         else if ( op->domain == DOMID_INVALID )
+             return -ESRCH;
+         fallthrough;
+     case XEN_DOMCTL_test_assign_device:
+-#ifdef CONFIG_HAS_DEVICE_TREE
++#ifdef CONFIG_HAS_DEVICE_TREE_DISCOVERY
+         if ( op->u.assign_device.dev == XEN_DOMCTL_DEV_DT )
+             op->u.assign_device.u.dt.dev = NULL;
+         fallthrough;
+ #endif
+     case XEN_DOMCTL_vm_event_op:
+         if ( op->domain == DOMID_INVALID )
+         {
+             d = NULL;
+             break;
+         }
+         fallthrough;
++    case XEN_DOMCTL_get_domain_state:
++        if ( op->domain == DOMID_INVALID )
++        {
++            d = dom_xen;
++            break;
++        }
++        fallthrough;
+     default:
+         d = rcu_lock_domain_by_id(op->domain);
+         if ( !d )
+-            return -ESRCH;
++            return is_control_domain(current->domain) ? -ESRCH : -EPERM;
+         break;
+     }
+ 
+     /* Handle sub-ops not requiring the domctl lock. */
+     switch ( op->cmd )
+     {
+@@ -383,40 +383,48 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+             getdomaininfo(d, &op->u.getdomaininfo);
+ 
+             ASSERT(op->domain == op->u.getdomaininfo.domain);
+             copyback = true;
+         }
+ 
+-        goto domctl_out_unlock_domonly;
++        goto domctl_out_unlock_rcuonly;
++
++    case XEN_DOMCTL_get_domain_state:
++        ret = xsm_get_domain_state(XSM_XS_PRIV, d);
++        if ( !ret )
++            ret = get_domain_state(&op->u.get_domain_state, d, &op->domain);
++        if ( !ret )
++            copyback = true;
++        goto domctl_out_unlock_rcuonly;
+ 
+     case XEN_DOMCTL_iomem_permission:
+     {
+         unsigned long mfn = op->u.iomem_permission.first_mfn;
+         unsigned long nr_mfns = op->u.iomem_permission.nr_mfns;
+         bool allow = op->u.iomem_permission.allow_access;
+ 
+         ret = -EINVAL;
+         if ( (mfn + nr_mfns - 1) < mfn ) /* Wrap? */
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+ 
+         ret = xsm_iomem_permission(XSM_PRIV, d, mfn, mfn + nr_mfns - 1, allow);
+         if ( ret )
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+ 
+         iocaps_double_lock(d, true);
+ 
+         if ( !iomem_access_permitted(current->domain,
+                                      mfn, mfn + nr_mfns - 1) )
+             ret = -EPERM;
+         else if ( allow )
+             ret = iomem_permit_access(d, mfn, mfn + nr_mfns - 1);
+         else
+             ret = iomem_deny_access(d, mfn, mfn + nr_mfns - 1);
+ 
+         iocaps_double_unlock(d, true);
+-        goto domctl_out_unlock_domonly;
++        goto domctl_out_unlock_rcuonly;
+     }
+ 
+     case XEN_DOMCTL_memory_mapping:
+     {
+         unsigned long gfn = op->u.memory_mapping.first_gfn;
+         unsigned long mfn = op->u.memory_mapping.first_mfn;
+@@ -425,99 +433,70 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+         bool add = op->u.memory_mapping.add_mapping;
+ 
+         ret = -EINVAL;
+         if ( mfn_end < mfn || /* Wrap? */
+              ((mfn | mfn_end) >> (paddr_bits - PAGE_SHIFT)) ||
+              (gfn + nr_mfns - 1) < gfn ) /* Wrap? */
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+ 
+         ret = xsm_iomem_mapping(XSM_DM_PRIV, d, mfn, mfn_end, add);
+         if ( ret || !paging_mode_translate(d) )
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+ 
+ #ifndef CONFIG_X86 /* XXX ARM!? */
+         ret = -E2BIG;
+         /* Must break hypercall up as this could take a while. */
+         if ( nr_mfns > 64 )
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+ #endif
+ 
++        /*
++         * NB: The double lock isn't really needed when !add, but is used anyway
++         * to keep things simple.
++         */
+         iocaps_double_lock(d, false);
+ 
+         ret = -EPERM;
+-        if ( !iomem_access_permitted(current->domain, mfn, mfn_end) ||
+-             !iomem_access_permitted(d, mfn, mfn_end) )
++        if ( !iomem_access_permitted(current->domain, mfn, mfn_end) )
+             /* Nothing. */;
+-        else if ( add )
+-        {
+-            printk(XENLOG_G_DEBUG
+-                   "memory_map:add: %pd gfn=%lx mfn=%lx nr=%lx\n",
+-                   d, gfn, mfn, nr_mfns);
+-
+-            ret = map_mmio_regions(d, _gfn(gfn), nr_mfns, _mfn(mfn));
+-            if ( ret < 0 )
+-                printk(XENLOG_G_WARNING
+-                       "memory_map:fail: %pd gfn=%lx mfn=%lx nr=%lx ret:%ld\n",
+-                       d, gfn, mfn, nr_mfns, ret);
+-        }
+-        else
++        else if ( !add )
+         {
+             printk(XENLOG_G_DEBUG
+                    "memory_map:remove: %pd gfn=%lx mfn=%lx nr=%lx\n",
+                    d, gfn, mfn, nr_mfns);
+ 
+             ret = unmap_mmio_regions(d, _gfn(gfn), nr_mfns, _mfn(mfn));
+             if ( ret < 0 && is_hardware_domain(current->domain) )
+                 printk(XENLOG_ERR
+                        "memory_map: error %ld removing %pd access to [%lx,%lx]\n",
+                        ret, d, mfn, mfn_end);
+         }
++        else if ( iomem_access_permitted(d, mfn, mfn_end) )
++        {
++            printk(XENLOG_G_DEBUG
++                   "memory_map:add: %pd gfn=%lx mfn=%lx nr=%lx\n",
++                   d, gfn, mfn, nr_mfns);
+ 
+-        iocaps_double_unlock(d, false);
+-        goto domctl_out_unlock_domonly;
+-    }
+-
+-#ifdef CONFIG_HAS_PIRQ
+-    case XEN_DOMCTL_irq_permission:
+-    {
+-        unsigned int pirq = op->u.irq_permission.pirq, irq;
+-        bool allow = op->u.irq_permission.allow_access;
+-
+-        ret = -EINVAL;
+-        if ( pirq >= current->domain->nr_pirqs )
+-            goto domctl_out_unlock_domonly;
+-
+-        irq = domain_pirq_to_irq(current->domain, pirq);
+-
+-        ret = -EPERM;
+-        if ( irq )
+-            ret = xsm_irq_permission(XSM_PRIV, d, irq, allow);
+-        if ( ret )
+-            goto domctl_out_unlock_domonly;
+-
+-        iocaps_double_lock(d, true);
+-
+-        if ( !irq_access_permitted(current->domain, irq) )
+-            ret = -EPERM;
+-        else if ( allow )
+-            ret = irq_permit_access(d, irq);
+-        else
+-            ret = irq_deny_access(d, irq);
++            ret = map_mmio_regions(d, _gfn(gfn), nr_mfns, _mfn(mfn));
++            if ( ret < 0 )
++                printk(XENLOG_G_WARNING
++                       "memory_map:fail: %pd gfn=%lx mfn=%lx nr=%lx ret:%ld\n",
++                       d, gfn, mfn, nr_mfns, ret);
++        }
+ 
+-        iocaps_double_unlock(d, true);
+-        goto domctl_out_unlock_domonly;
++        iocaps_double_unlock(d, false);
++        goto domctl_out_unlock_rcuonly;
+     }
+-#endif
+ 
+     case XEN_DOMCTL_set_target:
+     {
+         struct domain *e = get_domain_by_id(op->u.set_target.target);
+ 
+         ret = -ESRCH;
+         if ( !e )
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+ 
+         if ( d == e )
+             ret = -EINVAL;
+         else if ( !is_hvm_domain(e) )
+             ret = -EOPNOTSUPP;
+         else
+@@ -526,51 +505,91 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+         /* Hold reference on @e until we destroy @d. */
+         if ( !ret && cmpxchgptr(&d->target, NULL, e) )
+             ret = -EINVAL;
+ 
+         if ( ret )
+             put_domain(e);
+-        goto domctl_out_unlock_domonly;
++        goto domctl_out_unlock_rcuonly;
+     }
+ 
+     case XEN_DOMCTL_vm_event_op:
+         if ( op->u.vm_event_op.op == XEN_VM_EVENT_GET_VERSION )
+         {
+             /* No XSM check (and potentially d == NULL) here. */
+             ret = vm_event_domctl(d, &op->u.vm_event_op);
+             if ( !ret )
+                 copyback = true;
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+         }
+         if ( !d )
+         {
+             ret = -ESRCH;
+-            goto domctl_out_unlock_domonly;
++            goto domctl_out_unlock_rcuonly;
+         }
+         /* Other sub-ops handled further down. */
+         break;
+ 
+     case XEN_DOMCTL_get_device_group:
+         ret = iommu_do_domctl(op, d, u_domctl);
+-        goto domctl_out_unlock_domonly;
++        goto domctl_out_unlock_rcuonly;
+ 
+     case XEN_DOMCTL_ioport_permission:
+     case XEN_DOMCTL_ioport_mapping:
++    case XEN_DOMCTL_irq_permission:
++    case XEN_DOMCTL_gsi_permission:
+     case XEN_DOMCTL_bind_pt_irq:
+     case XEN_DOMCTL_unbind_pt_irq:
++    case XEN_DOMCTL_getpageframeinfo3:
+         ret = arch_do_domctl(op, d, u_domctl);
+-        goto domctl_out_unlock_domonly;
++        goto domctl_out_unlock_rcuonly;
+ 
+     default:
+         /* Everything else handled further down. */
+         break;
+     }
+ 
+-    ret = xsm_domctl(XSM_OTHER, d, op);
++    ret = xsm_domctl(XSM_PRIV, d, op);
+     if ( ret )
+-        goto domctl_out_unlock_domonly;
++        goto domctl_out_unlock_rcuonly;
++
++    switch ( op->cmd )
++    {
++    case XEN_DOMCTL_getvcpuinfo:
++    {
++        const struct vcpu *v = domain_vcpu(d, op->u.getvcpuinfo.vcpu);
++
++        if ( !v )
++        {
++            ret = -ENOENT;
++            goto domctl_out_unlock_rcuonly;
++        }
++
++        op->u.getvcpuinfo.online   = !(v->pause_flags & VPF_down);
++        op->u.getvcpuinfo.blocked  = !!(v->pause_flags & VPF_blocked);
++        op->u.getvcpuinfo.running  = v->is_running;
++        op->u.getvcpuinfo.cpu_time = vcpu_runstate_get_running(v);
++        op->u.getvcpuinfo.cpu      = v->processor;
++
++        copyback = true;
++        goto domctl_out_unlock_rcuonly;
++    }
++
++    case XEN_DOMCTL_shadow_op:
++        if ( op->u.shadow_op.op == XEN_DOMCTL_SHADOW_OP_CLEAN ||
++             op->u.shadow_op.op == XEN_DOMCTL_SHADOW_OP_PEEK )
++        {
++            ret = arch_do_domctl(op, d, u_domctl);
++            goto domctl_out_unlock_rcuonly;
++        }
++        /* Other sub-ops handled by arch_do_domctl() further down. */
++        break;
++
++    default:
++        /* Everything else handled further up or further down. */
++        break;
++    }
+ 
+     if ( !domctl_lock_acquire() )
+     {
+         if ( d && d != dom_io )
+             rcu_unlock_domain(d);
+         return hypercall_create_continuation(
+@@ -651,40 +670,21 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+         else
+             domain_resume(d);
+         break;
+ 
+     case XEN_DOMCTL_createdomain:
+     {
+-        domid_t        dom;
+-        static domid_t rover = 0;
++        domid_t domid = domid_alloc(op->domain);
+ 
+-        dom = op->domain;
+-        if ( (dom > 0) && (dom < DOMID_FIRST_RESERVED) )
++        if ( domid == DOMID_INVALID )
+         {
+             ret = -EEXIST;
+-            if ( !is_free_domid(dom) )
+-                break;
+-        }
+-        else
+-        {
+-            for ( dom = rover + 1; dom != rover; dom++ )
+-            {
+-                if ( dom == DOMID_FIRST_RESERVED )
+-                    dom = 1;
+-                if ( is_free_domid(dom) )
+-                    break;
+-            }
+-
+-            ret = -ENOMEM;
+-            if ( dom == rover )
+-                break;
+-
+-            rover = dom;
++            break;
+         }
+ 
+-        d = domain_create(dom, &op->u.createdomain, false);
++        d = domain_create(domid, &op->u.createdomain, false);
+         if ( IS_ERR(d) )
+         {
+             ret = PTR_ERR(d);
+             d = NULL;
+             break;
+         }
+@@ -726,12 +726,18 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+         domain_unpause(d);
+         break;
+     }
+ 
+     case XEN_DOMCTL_soft_reset:
+     case XEN_DOMCTL_soft_reset_cont:
++        if ( !IS_ENABLED(CONFIG_HAS_SOFT_RESET) )
++        {
++            ret = -EOPNOTSUPP;
++            break;
++        }
++
+         if ( d == current->domain ) /* no domain_pause() */
+         {
+             ret = -EINVAL;
+             break;
+         }
+         ret = domain_soft_reset(d, op->cmd == XEN_DOMCTL_soft_reset_cont);
+@@ -825,37 +831,12 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ 
+     getvcpucontext_out:
+         xfree(c.nat);
+         break;
+     }
+ 
+-    case XEN_DOMCTL_getvcpuinfo:
+-    {
+-        struct vcpu   *v;
+-        struct vcpu_runstate_info runstate;
+-
+-        ret = -EINVAL;
+-        if ( op->u.getvcpuinfo.vcpu >= d->max_vcpus )
+-            break;
+-
+-        ret = -ESRCH;
+-        if ( (v = d->vcpu[op->u.getvcpuinfo.vcpu]) == NULL )
+-            break;
+-
+-        vcpu_runstate_get(v, &runstate);
+-
+-        op->u.getvcpuinfo.online   = !(v->pause_flags & VPF_down);
+-        op->u.getvcpuinfo.blocked  = !!(v->pause_flags & VPF_blocked);
+-        op->u.getvcpuinfo.running  = v->is_running;
+-        op->u.getvcpuinfo.cpu_time = runstate.time[RUNSTATE_running];
+-        op->u.getvcpuinfo.cpu      = v->processor;
+-        ret = 0;
+-        copyback = 1;
+-        break;
+-    }
+-
+     case XEN_DOMCTL_max_mem:
+     {
+         uint64_t new_max = op->u.max_mem.max_memkb >> (PAGE_SHIFT - 10);
+ 
+         nrspin_lock(&d->page_alloc_lock);
+         /*
+@@ -895,13 +876,13 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+     case XEN_DOMCTL_vm_event_op:
+         ret = vm_event_domctl(d, &op->u.vm_event_op);
+         if ( ret == 0 )
+             copyback = true;
+         break;
+ 
+-#ifdef CONFIG_MEM_ACCESS
++#ifdef CONFIG_VM_EVENT
+     case XEN_DOMCTL_set_access_required:
+         if ( unlikely(current->domain == d) ) /* no domain_pause() */
+             ret = -EPERM;
+         else
+         {
+             domain_pause(d);
+@@ -954,21 +935,30 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ 
+         if ( ret == -ERESTART )
+             ret = hypercall_create_continuation(
+                 __HYPERVISOR_domctl, "h", u_domctl);
+         break;
+ 
++    case XEN_DOMCTL_set_llc_colors:
++        if ( op->u.set_llc_colors.pad )
++            ret = -EINVAL;
++        else if ( llc_coloring_enabled )
++            ret = domain_set_llc_colors(d, &op->u.set_llc_colors);
++        else
++            ret = -EOPNOTSUPP;
++        break;
++
+     default:
+         ret = arch_do_domctl(op, d, u_domctl);
+         break;
+     }
+ 
+     domctl_lock_release();
+ 
+- domctl_out_unlock_domonly:
+-    if ( d && d != dom_io )
++ domctl_out_unlock_rcuonly:
++    if ( d && !is_system_domain(d) )
+         rcu_unlock_domain(d);
+ 
+     if ( copyback && __copy_to_guest(u_domctl, op, 1) )
+         ret = -EFAULT;
+ 
+     return ret;
+diff --git a/xen/common/domid.c b/xen/common/domid.c
+new file mode 100644
+index 0000000000..b0258e477c
+--- /dev/null
++++ b/xen/common/domid.c
+@@ -0,0 +1,98 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Domain ID allocator.
++ *
++ * Covers dom0 or late hwdom, predefined domains, post-boot domains.
++ * Excludes system domains (ID >= DOMID_FIRST_RESERVED).
++ *
++ * Copyright 2025 Ford Motor Company
++ */
++
++#include <xen/domain.h>
++
++static DEFINE_SPINLOCK(domid_lock);
++static DECLARE_BITMAP(domid_bitmap, DOMID_FIRST_RESERVED);
++
++/*
++ * Allocate domain ID.
++ *
++ * @param domid Domain ID hint:
++ * - If an explicit domain ID is provided, verify its availability and use it
++ *   if ID is not used;
++ * - If DOMID_ANY is provided, search [1..DOMID_FIRST_RESERVED-1] range,
++ *   starting from the last used ID. Implementation guarantees that two
++ *   consecutive calls will never return the same ID. ID#0 is reserved for
++ *   the first boot domain (currently, dom0) and excluded from the allocation
++ *   range.
++ * @return Valid domain ID in case of successful allocation,
++ *         DOMID_INVALID - otherwise.
++ */
++domid_t domid_alloc(domid_t domid)
++{
++    static domid_t domid_last;
++
++    if ( domid >= DOMID_FIRST_RESERVED && domid != DOMID_ANY )
++        return DOMID_INVALID;
++
++    spin_lock(&domid_lock);
++
++    /* Exact match. */
++    if ( domid < DOMID_FIRST_RESERVED )
++    {
++        if ( __test_and_set_bit(domid, domid_bitmap) )
++            domid = DOMID_INVALID;
++    }
++    /*
++     * Exhaustive search.
++     *
++     * Domain ID#0 is reserved for the first boot domain (e.g. control domain)
++     * and excluded from allocation.
++     */
++    else
++    {
++        domid_t bound = DOMID_FIRST_RESERVED;
++
++        domid = find_next_zero_bit(domid_bitmap, bound, domid_last + 1);
++        if ( domid >= bound && domid_last != 0 )
++        {
++            bound = domid_last + 1;
++            domid = find_next_zero_bit(domid_bitmap, bound, 1);
++        }
++
++        ASSERT(domid <= DOMID_FIRST_RESERVED);
++        if ( domid < bound )
++        {
++            __set_bit(domid, domid_bitmap);
++            domid_last = domid;
++        }
++        else
++            domid = DOMID_INVALID;
++    }
++
++    spin_unlock(&domid_lock);
++
++    return domid;
++}
++
++void domid_free(domid_t domid)
++{
++    int rc;
++
++    ASSERT(domid <= DOMID_FIRST_RESERVED);
++
++    spin_lock(&domid_lock);
++    rc = __test_and_clear_bit(domid, domid_bitmap);
++    spin_unlock(&domid_lock);
++
++    ASSERT(rc);
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/common/event_channel.c b/xen/common/event_channel.c
+index cc93c52849..a7f9cc5fe0 100644
+--- a/xen/common/event_channel.c
++++ b/xen/common/event_channel.c
+@@ -23,12 +23,14 @@
+ #include <xen/irq.h>
+ #include <xen/iocap.h>
+ #include <xen/compat.h>
+ #include <xen/guest_access.h>
+ #include <xen/hypercall.h>
+ #include <xen/keyhandler.h>
++#include <xen/sections.h>
++
+ #include <asm/current.h>
+ 
+ #include <public/xen.h>
+ #include <public/event_channel.h>
+ #include <xsm/xsm.h>
+ 
+@@ -115,28 +117,38 @@ static uint8_t get_xen_consumer(xen_event_channel_notification_t fn)
+     return i+1;
+ }
+ 
+ /* Get the notification function for a given Xen-bound event channel. */
+ #define xen_notification_fn(e) (xen_consumers[(e)->xen_consumer-1])
+ 
+-static bool virq_is_global(unsigned int virq)
++static struct domain *__read_mostly global_virq_handlers[NR_VIRQS];
++
++static struct domain *get_global_virq_handler(unsigned int virq)
++{
++    return global_virq_handlers[virq] ?: hardware_domain;
++}
++
++static enum virq_type get_virq_type(unsigned int virq)
+ {
+     switch ( virq )
+     {
+     case VIRQ_TIMER:
+     case VIRQ_DEBUG:
+     case VIRQ_XENOPROF:
+     case VIRQ_XENPMU:
+-        return false;
++        return VIRQ_VCPU;
++
++    case VIRQ_ARGO:
++        return VIRQ_DOMAIN;
+ 
+     case VIRQ_ARCH_0 ... VIRQ_ARCH_7:
+-        return arch_virq_is_global(virq);
++        return arch_get_virq_type(virq);
+     }
+ 
+     ASSERT(virq < NR_VIRQS);
+-    return true;
++    return VIRQ_GLOBAL;
+ }
+ 
+ static struct evtchn *_evtchn_from_port(const struct domain *d,
+                                         evtchn_port_t port)
+ {
+     return port_is_valid(d, port) ? evtchn_from_port(d, port) : NULL;
+@@ -464,41 +476,58 @@ int evtchn_bind_virq(evtchn_bind_virq_t *bind, evtchn_port_t port)
+ {
+     struct evtchn *chn;
+     struct vcpu   *v;
+     struct domain *d = current->domain;
+     int            virq = bind->virq, vcpu = bind->vcpu;
+     int            rc = 0;
++    enum virq_type type;
+ 
+     if ( (virq < 0) || (virq >= ARRAY_SIZE(v->virq_to_evtchn)) )
+         return -EINVAL;
+ 
+    /*
+     * Make sure the guest controlled value virq is bounded even during
+     * speculative execution.
+     */
+     virq = array_index_nospec(virq, ARRAY_SIZE(v->virq_to_evtchn));
++    type = get_virq_type(virq);
+ 
+-    if ( virq_is_global(virq) && (vcpu != 0) )
++    if ( type != VIRQ_VCPU && vcpu != 0 )
+         return -EINVAL;
+ 
+     if ( (v = domain_vcpu(d, vcpu)) == NULL )
+         return -ENOENT;
+ 
+     write_lock(&d->event_lock);
+ 
++    if ( type == VIRQ_GLOBAL && get_global_virq_handler(virq) != d )
++    {
++        rc = -EBUSY;
++        goto out;
++    }
++
+     if ( read_atomic(&v->virq_to_evtchn[virq]) )
+     {
+         rc = -EEXIST;
+         gdprintk(XENLOG_WARNING, "EVTCHNOP failure: error %d\n", rc);
+         goto out;
+     }
+ 
++    if ( virq == VIRQ_DOM_EXC )
++    {
++        rc = domain_init_states();
++        if ( rc )
++            goto out;
++    }
++
+     port = rc = evtchn_get_port(d, port);
+     if ( rc < 0 )
+     {
+         gdprintk(XENLOG_WARNING, "EVTCHNOP failure: error %d\n", rc);
++        if ( virq == VIRQ_DOM_EXC )
++            domain_deinit_states(d);
+         goto out;
+     }
+ 
+     rc = 0;
+ 
+     chn = evtchn_from_port(d, port);
+@@ -710,28 +739,35 @@ int evtchn_close(struct domain *d1, int port1, bool guest)
+             if ( !is_hvm_domain(d1) )
+                 pirq_guest_unbind(d1, pirq);
+             pirq->evtchn = 0;
+             if ( !is_hvm_domain(d1) ||
+                  domain_pirq_to_irq(d1, pirq->pirq) <= 0 ||
+                  unmap_domain_pirq_emuirq(d1, pirq->pirq) < 0 )
++            {
+                 /*
+                  * The successful path of unmap_domain_pirq_emuirq() will have
+                  * called pirq_cleanup_check() already.
+                  */
+-                pirq_cleanup_check(pirq, d1);
++                if ( !pirq->evtchn )
++                    pirq_cleanup_check(pirq, d1);
++            }
+         }
+         unlink_pirq_port(chn1, d1->vcpu[chn1->notify_vcpu_id]);
+         break;
+     }
+ #endif
+ 
+     case ECS_VIRQ: {
+         struct vcpu *v;
+         unsigned long flags;
+ 
+-        v = d1->vcpu[virq_is_global(chn1->u.virq) ? 0 : chn1->notify_vcpu_id];
++        if ( chn1->u.virq == VIRQ_DOM_EXC )
++            domain_deinit_states(d1);
++
++        v = d1->vcpu[get_virq_type(chn1->u.virq) != VIRQ_VCPU
++            ? 0 : chn1->notify_vcpu_id];
+ 
+         write_lock_irqsave(&v->virq_lock, flags);
+         ASSERT(read_atomic(&v->virq_to_evtchn[chn1->u.virq]) == port1);
+         write_atomic(&v->virq_to_evtchn[chn1->u.virq], 0);
+         write_unlock_irqrestore(&v->virq_lock, flags);
+ 
+@@ -869,26 +905,26 @@ out:
+ 
+ bool evtchn_virq_enabled(const struct vcpu *v, unsigned int virq)
+ {
+     if ( !v )
+         return false;
+ 
+-    if ( virq_is_global(virq) && v->vcpu_id )
++    if ( get_virq_type(virq) != VIRQ_VCPU && v->vcpu_id )
+         v = domain_vcpu(v->domain, 0);
+ 
+     return read_atomic(&v->virq_to_evtchn[virq]);
+ }
+ 
+ void send_guest_vcpu_virq(struct vcpu *v, uint32_t virq)
+ {
+     unsigned long flags;
+     int port;
+     struct domain *d;
+     struct evtchn *chn;
+ 
+-    ASSERT(!virq_is_global(virq));
++    ASSERT(get_virq_type(virq) == VIRQ_VCPU);
+ 
+     read_lock_irqsave(&v->virq_lock, flags);
+ 
+     port = read_atomic(&v->virq_to_evtchn[virq]);
+     if ( unlikely(port == 0) )
+         goto out;
+@@ -902,20 +938,20 @@ void send_guest_vcpu_virq(struct vcpu *v, uint32_t virq)
+     }
+ 
+  out:
+     read_unlock_irqrestore(&v->virq_lock, flags);
+ }
+ 
+-void send_guest_global_virq(struct domain *d, uint32_t virq)
++void send_guest_domain_virq(struct domain *d, uint32_t virq)
+ {
+     unsigned long flags;
+     int port;
+     struct vcpu *v;
+     struct evtchn *chn;
+ 
+-    ASSERT(virq_is_global(virq));
++    ASSERT(get_virq_type(virq) != VIRQ_VCPU);
+ 
+     if ( unlikely(d == NULL) || unlikely(d->vcpu == NULL) )
+         return;
+ 
+     v = d->vcpu[0];
+     if ( unlikely(v == NULL) )
+@@ -935,12 +971,13 @@ void send_guest_global_virq(struct domain *d, uint32_t virq)
+     }
+ 
+  out:
+     read_unlock_irqrestore(&v->virq_lock, flags);
+ }
+ 
++#ifdef CONFIG_HAS_PIRQ
+ void send_guest_pirq(struct domain *d, const struct pirq *pirq)
+ {
+     int port;
+     struct evtchn *chn;
+ 
+     /*
+@@ -959,32 +996,32 @@ void send_guest_pirq(struct domain *d, const struct pirq *pirq)
+     if ( evtchn_read_trylock(chn) )
+     {
+         evtchn_port_set_pending(d, chn->notify_vcpu_id, chn);
+         evtchn_read_unlock(chn);
+     }
+ }
+-
+-static struct domain *global_virq_handlers[NR_VIRQS] __read_mostly;
++#endif /* CONFIG_HAS_PIRQ */
+ 
+ static DEFINE_SPINLOCK(global_virq_handlers_lock);
+ 
+ void send_global_virq(uint32_t virq)
+ {
+-    ASSERT(virq_is_global(virq));
++    ASSERT(get_virq_type(virq) == VIRQ_GLOBAL);
+ 
+-    send_guest_global_virq(global_virq_handlers[virq] ?: hardware_domain, virq);
++    send_guest_domain_virq(get_global_virq_handler(virq), virq);
+ }
+ 
+ int set_global_virq_handler(struct domain *d, uint32_t virq)
+ {
+-    struct domain *old;
++    struct domain *old, *hdl;
++    const struct vcpu *v;
+     int rc = 0;
+ 
+     if (virq >= NR_VIRQS)
+         return -EINVAL;
+-    if (!virq_is_global(virq))
++    if (get_virq_type(virq) != VIRQ_GLOBAL)
+         return -EINVAL;
+ 
+     if (global_virq_handlers[virq] == d)
+         return 0;
+ 
+     if (unlikely(!get_domain(d)))
+@@ -1005,13 +1042,30 @@ int set_global_virq_handler(struct domain *d, uint32_t virq)
+         old = d;
+         rc = -EINVAL;
+     }
+     else
+     {
+         old = global_virq_handlers[virq];
+-        global_virq_handlers[virq] = d;
++        hdl = get_global_virq_handler(virq);
++        if ( !hdl )
++            global_virq_handlers[virq] = d;
++        else if ( hdl != d )
++        {
++            read_lock(&hdl->event_lock);
++
++            v = hdl->vcpu[0];
++            if ( v && read_atomic(&v->virq_to_evtchn[virq]) )
++            {
++                rc = -EBUSY;
++                old = d;
++            }
++            else
++                global_virq_handlers[virq] = d;
++
++            read_unlock(&hdl->event_lock);
++        }
+     }
+ 
+     spin_unlock(&global_virq_handlers_lock);
+ 
+     if (old != NULL)
+         put_domain(old);
+@@ -1041,12 +1095,35 @@ static void clear_global_virq_handlers(struct domain *d)
+     {
+         put_domain(d);
+         put_count--;
+     }
+ }
+ 
++struct domain *lock_dom_exc_handler(void)
++{
++    struct domain *d;
++
++    d = get_global_virq_handler(VIRQ_DOM_EXC);
++    if ( unlikely(!d) || unlikely(!get_domain(d)) )
++        return NULL;
++
++    read_lock(&d->event_lock);
++
++    return d;
++}
++
++void unlock_dom_exc_handler(struct domain *d)
++{
++    if ( likely(!d) )
++        return;
++
++    read_unlock(&d->event_lock);
++
++    put_domain(d);
++}
++
+ int evtchn_status(evtchn_status_t *status)
+ {
+     struct domain   *d;
+     domid_t          dom = status->dom;
+     int              port = status->port;
+     struct evtchn   *chn;
+@@ -1134,13 +1211,13 @@ int evtchn_bind_vcpu(evtchn_port_t port, unsigned int vcpu_id)
+         goto out;
+     }
+ 
+     switch ( chn->state )
+     {
+     case ECS_VIRQ:
+-        if ( virq_is_global(chn->u.virq) )
++        if ( get_virq_type(chn->u.virq) != VIRQ_VCPU )
+             chn->notify_vcpu_id = v->vcpu_id;
+         else
+             rc = -EINVAL;
+         break;
+     case ECS_UNBOUND:
+     case ECS_INTERDOMAIN:
+@@ -1531,15 +1608,13 @@ void evtchn_check_pollers(struct domain *d, unsigned int port)
+ 
+     /* Check if some VCPU might be polling for this event. */
+     if ( likely(bitmap_empty(d->poll_mask, d->max_vcpus)) )
+         return;
+ 
+     /* Wake any interested (or potentially interested) pollers. */
+-    for ( vcpuid = find_first_bit(d->poll_mask, d->max_vcpus);
+-          vcpuid < d->max_vcpus;
+-          vcpuid = find_next_bit(d->poll_mask, d->max_vcpus, vcpuid+1) )
++    bitmap_for_each ( vcpuid, d->poll_mask, d->max_vcpus )
+     {
+         v = d->vcpu[vcpuid];
+         if ( ((v->poll_evtchn <= 0) || (v->poll_evtchn == port)) &&
+              test_and_clear_bit(vcpuid, d->poll_mask) )
+         {
+             v->poll_evtchn = 0;
+@@ -1634,13 +1709,13 @@ void evtchn_destroy_final(struct domain *d)
+ #if MAX_VIRT_CPUS > BITS_PER_LONG
+     xfree(d->poll_mask);
+     d->poll_mask = NULL;
+ #endif
+ }
+ 
+-
++#ifdef CONFIG_HAS_PIRQ
+ void evtchn_move_pirqs(struct vcpu *v)
+ {
+     struct domain *d = v->domain;
+     const cpumask_t *mask = cpumask_of(v->processor);
+     unsigned int port;
+     struct evtchn *chn;
+@@ -1650,13 +1725,13 @@ void evtchn_move_pirqs(struct vcpu *v)
+     {
+         chn = evtchn_from_port(d, port);
+         pirq_set_affinity(d, chn->u.pirq.irq, mask);
+     }
+     read_unlock(&d->event_lock);
+ }
+-
++#endif /* CONFIG_HAS_PIRQ */
+ 
+ static void domain_dump_evtchn_info(struct domain *d)
+ {
+     unsigned int port;
+     int irq;
+ 
+diff --git a/xen/common/grant_table.c b/xen/common/grant_table.c
+index 5805338774..33ef5f651b 100644
+--- a/xen/common/grant_table.c
++++ b/xen/common/grant_table.c
+@@ -36,13 +36,13 @@
+ #include <xen/hypercall.h>
+ #include <xen/domain_page.h>
+ #include <xen/iommu.h>
+ #include <xen/paging.h>
+ #include <xen/keyhandler.h>
+ #include <xen/radix-tree.h>
+-#include <xen/vmap.h>
++#include <xen/xvmalloc.h>
+ #include <xen/nospec.h>
+ #include <xsm/xsm.h>
+ #include <asm/flushtlb.h>
+ #include <asm/guest_atomics.h>
+ 
+ #ifdef CONFIG_PV_SHIM
+@@ -944,12 +944,13 @@ static void reduce_status_for_pin(struct domain *rd,
+         clear_flags |= GTF_writing;
+ 
+     if ( clear_flags )
+         gnttab_clear_flags(rd, clear_flags, status);
+ }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+ static struct active_grant_entry *grant_map_exists(const struct domain *ld,
+                                                    struct grant_table *rgt,
+                                                    mfn_t mfn,
+                                                    grant_ref_t *cur_ref)
+ {
+     grant_ref_t ref, max_iter;
+@@ -979,12 +980,13 @@ static struct active_grant_entry *grant_map_exists(const struct domain *ld,
+         *cur_ref = ref;
+         return NULL;
+     }
+ 
+     return ERR_PTR(-EINVAL);
+ }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ union maptrack_node {
+     struct {
+         /* Radix tree slot pointers use two of the bits. */
+ #ifdef __BIG_ENDIAN_BITFIELD
+         unsigned long _0 : 2;
+@@ -1410,13 +1412,13 @@ unmap_common(
+ {
+     domid_t          dom;
+     struct domain   *ld, *rd;
+     struct grant_table *lgt, *rgt;
+     grant_ref_t ref;
+     struct active_grant_entry *act;
+-    s16              rc = 0;
++    int16_t          rc;
+     struct grant_mapping *map;
+     unsigned int flags;
+     bool put_handle = false;
+ 
+     ld = current->domain;
+     lgt = ld->grant_table;
+@@ -1860,14 +1862,13 @@ gnttab_unpopulate_status_frames(struct domain *d, struct grant_table *gt)
+          * crash the domain in such a case.
+          */
+         if ( paging_mode_translate(d) )
+         {
+             int rc = gfn_eq(gfn, INVALID_GFN)
+                      ? 0
+-                     : gnttab_set_frame_gfn(gt, true, i, INVALID_GFN,
+-                                            page_to_mfn(pg));
++                     : guest_physmap_remove_page(d, gfn, page_to_mfn(pg), 0);
+ 
+             if ( rc )
+             {
+                 gprintk(XENLOG_ERR,
+                         "Could not remove status frame %u (GFN %#lx) from P2M\n",
+                         i, gfn_x(gfn));
+@@ -2013,13 +2014,13 @@ int grant_table_init(struct domain *d, int max_grant_frames,
+     if ( max_grant_frames < INITIAL_NR_GRANT_FRAMES )
+     {
+         dprintk(XENLOG_INFO, "Bad grant table size: %u frames\n", max_grant_frames);
+         return -EINVAL;
+     }
+ 
+-    if ( (gt = xzalloc(struct grant_table)) == NULL )
++    if ( (gt = xvzalloc(struct grant_table)) == NULL )
+         return -ENOMEM;
+ 
+     /* Simple stuff. */
+     percpu_rwlock_resource_init(&gt->lock, grant_rwlock);
+     spin_lock_init(&gt->maptrack_lock);
+ 
+@@ -2030,35 +2031,36 @@ int grant_table_init(struct domain *d, int max_grant_frames,
+ 
+     /* Install the structure early to simplify the error path. */
+     gt->domain = d;
+     d->grant_table = gt;
+ 
+     /* Active grant table. */
+-    gt->active = xzalloc_array(struct active_grant_entry *,
+-                               max_nr_active_grant_frames(gt));
++    gt->active = xvzalloc_array(struct active_grant_entry *,
++                                max_nr_active_grant_frames(gt));
+     if ( gt->active == NULL )
+         goto out;
+ 
+     /* Tracking of mapped foreign frames table */
+     if ( gt->max_maptrack_frames )
+     {
+-        gt->maptrack = vzalloc(gt->max_maptrack_frames * sizeof(*gt->maptrack));
++        gt->maptrack = xvzalloc_array(struct grant_mapping *,
++                                      gt->max_maptrack_frames);
+         if ( gt->maptrack == NULL )
+             goto out;
+ 
+         radix_tree_init(&gt->maptrack_tree);
+     }
+ 
+     /* Shared grant table. */
+-    gt->shared_raw = xzalloc_array(void *, gt->max_grant_frames);
++    gt->shared_raw = xvzalloc_array(void *, gt->max_grant_frames);
+     if ( gt->shared_raw == NULL )
+         goto out;
+ 
+     /* Status pages for grant table - for version 2 */
+-    gt->status = xzalloc_array(grant_status_t *,
+-                               grant_to_status_frames(gt->max_grant_frames));
++    gt->status = xvzalloc_array(grant_status_t *,
++                                grant_to_status_frames(gt->max_grant_frames));
+     if ( gt->status == NULL )
+         goto out;
+ 
+     grant_write_lock(gt);
+ 
+     /* gnttab_grow_table() allocates a min number of frames, so 0 is okay. */
+@@ -2609,13 +2611,13 @@ acquire_grant_for_copy(
+     grant_ref_t trans_gref;
+     struct domain *td;
+     mfn_t grant_mfn;
+     uint16_t trans_page_off;
+     uint16_t trans_length;
+     bool is_sub_page;
+-    s16 rc = GNTST_okay;
++    int16_t rc = GNTST_okay;
+     unsigned int pin_incr = readonly ? GNTPIN_hstr_inc : GNTPIN_hstw_inc;
+ 
+     *page = NULL;
+ 
+     grant_read_lock(rgt);
+ 
+@@ -3237,17 +3239,18 @@ gnttab_set_version(XEN_GUEST_HANDLE_PARAM(gnttab_set_version_t) uop)
+         goto out;
+ 
+     res = -ENOSYS;
+     if ( op.version == 2 && gt->max_version == 1 )
+         goto out; /* Behave as before set_version was introduced. */
+ 
++    grant_write_lock(gt);
++
+     res = 0;
+     if ( gt->gt_version == op.version )
+-        goto out;
++        goto out_unlock;
+ 
+-    grant_write_lock(gt);
+     /*
+      * Make sure that the grant table isn't currently in use when we
+      * change the version number, except for the first 8 entries which
+      * are allowed to be in use (xenstore/xenconsole keeps them mapped).
+      * (You need to change the version number for e.g. kexec.)
+      */
+@@ -3480,20 +3483,20 @@ gnttab_get_version(XEN_GUEST_HANDLE_PARAM(gnttab_get_version_t) uop)
+     if ( __copy_field_to_guest(uop, &op, version) )
+         return -EFAULT;
+ 
+     return 0;
+ }
+ 
+-static s16
++static int16_t
+ swap_grant_ref(grant_ref_t ref_a, grant_ref_t ref_b)
+ {
+     struct domain *d = rcu_lock_current_domain();
+     struct grant_table *gt = d->grant_table;
+     struct active_grant_entry *act_a = NULL;
+     struct active_grant_entry *act_b = NULL;
+-    s16 rc = GNTST_okay;
++    int16_t rc = GNTST_okay;
+ 
+     grant_write_lock(gt);
+ 
+     /* Bounds check on the grant refs */
+     if ( unlikely(ref_a >= nr_grant_entries(d->grant_table)))
+     {
+@@ -3584,12 +3587,13 @@ gnttab_swap_grant_ref(XEN_GUEST_HANDLE_PARAM(gnttab_swap_grant_ref_t) uop,
+             return -EFAULT;
+         guest_handle_add_offset(uop, 1);
+     }
+     return 0;
+ }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+ static int _cache_flush(const gnttab_cache_flush_t *cflush, grant_ref_t *cur_ref)
+ {
+     struct domain *d, *owner;
+     struct page_info *page;
+     mfn_t mfn;
+     struct active_grant_entry *act = NULL;
+@@ -3695,12 +3699,13 @@ gnttab_cache_flush(XEN_GUEST_HANDLE_PARAM(gnttab_cache_flush_t) uop,
+     }
+ 
+     *cur_ref = 0;
+ 
+     return 0;
+ }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ long do_grant_table_op(
+     unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) uop, unsigned int count)
+ {
+     long rc;
+     unsigned int opaque_in = cmd & GNTTABOP_ARG_MASK, opaque_out = 0;
+@@ -3837,12 +3842,13 @@ long do_grant_table_op(
+             guest_handle_add_offset(swap, rc);
+             uop = guest_handle_cast(swap, void);
+         }
+         break;
+     }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+     case GNTTABOP_cache_flush:
+     {
+         XEN_GUEST_HANDLE_PARAM(gnttab_cache_flush_t) cflush =
+             guest_handle_cast(uop, gnttab_cache_flush_t);
+ 
+         if ( unlikely(!guest_handle_okay(cflush, count)) )
+@@ -3853,12 +3859,13 @@ long do_grant_table_op(
+             guest_handle_add_offset(cflush, rc);
+             uop = guest_handle_cast(cflush, void);
+             opaque_out = opaque_in;
+         }
+         break;
+     }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+     default:
+         rc = -ENOSYS;
+         break;
+     }
+ 
+@@ -4020,12 +4027,13 @@ int gnttab_release_mappings(struct domain *d)
+ 
+     radix_tree_destroy(&gt->maptrack_tree, NULL);
+ 
+     return 0;
+ }
+ 
++#ifdef CONFIG_HAS_SOFT_RESET
+ void grant_table_warn_active_grants(struct domain *d)
+ {
+     struct grant_table *gt = d->grant_table;
+     struct active_grant_entry *act;
+     grant_ref_t ref;
+     unsigned int nr_active = 0, nr_ents;
+@@ -4064,40 +4072,42 @@ void grant_table_warn_active_grants(struct domain *d)
+                d->domain_id, nr_active);
+ 
+     grant_read_unlock(gt);
+ 
+ #undef WARN_GRANT_MAX
+ }
++#endif /* CONFIG_HAS_SOFT_RESET */
+ 
+ void
+ grant_table_destroy(
+     struct domain *d)
+ {
+     struct grant_table *t = d->grant_table;
+     int i;
+ 
+     if ( t == NULL )
+         return;
+ 
++    d->grant_table = NULL;
++
+     for ( i = 0; i < nr_grant_frames(t); i++ )
+         free_xenheap_page(t->shared_raw[i]);
+-    xfree(t->shared_raw);
++    xvfree(t->shared_raw);
+ 
+     ASSERT(!t->maptrack_limit);
+-    vfree(t->maptrack);
++    xvfree(t->maptrack);
+ 
+     for ( i = 0; i < nr_active_grant_frames(t); i++ )
+         free_xenheap_page(t->active[i]);
+-    xfree(t->active);
++    xvfree(t->active);
+ 
+     for ( i = 0; i < nr_status_frames(t); i++ )
+         free_xenheap_page(t->status[i]);
+-    xfree(t->status);
++    xvfree(t->status);
+ 
+-    xfree(t);
+-    d->grant_table = NULL;
++    xvfree(t);
+ }
+ 
+ void grant_table_init_vcpu(struct vcpu *v)
+ {
+     spin_lock_init(&v->maptrack_freelist_lock);
+     v->maptrack_head = MAPTRACK_TAIL;
+@@ -4310,27 +4320,24 @@ int gnttab_acquire_resource(
+ 
+ int gnttab_map_frame_begin(
+     struct domain *d, unsigned long idx, gfn_t gfn, mfn_t *mfn)
+ {
+     int rc = 0;
+     struct grant_table *gt = d->grant_table;
+-    bool status = false;
+ 
+     if ( gfn_eq(gfn, INVALID_GFN) )
+     {
+         ASSERT_UNREACHABLE();
+         return -EINVAL;
+     }
+ 
+     grant_write_lock(gt);
+ 
+     if ( evaluate_nospec(gt->gt_version == 2) && (idx & XENMAPIDX_grant_table_status) )
+     {
+         idx &= ~XENMAPIDX_grant_table_status;
+-        status = true;
+-
+         rc = gnttab_get_status_frame_mfn(d, idx, mfn);
+     }
+     else
+         rc = gnttab_get_shared_frame_mfn(d, idx, mfn);
+ 
+     if ( !rc )
+@@ -4340,14 +4347,12 @@ int gnttab_map_frame_begin(
+         /*
+          * Make sure gnttab_unpopulate_status_frames() won't (successfully)
+          * free the page until our caller has completed its operation.
+          */
+         if ( !get_page(pg, d) )
+             rc = -EBUSY;
+-        else if ( (rc = gnttab_set_frame_gfn(gt, status, idx, gfn, *mfn)) )
+-            put_page(pg);
+     }
+ 
+     if ( rc )
+         grant_write_unlock(d->grant_table);
+ 
+     return rc;
+@@ -4418,12 +4423,26 @@ static void gnttab_usage_print(struct domain *rd)
+     grant_read_unlock(gt);
+ 
+     if ( first )
+         printk("no active grant table entries\n");
+ }
+ 
++#ifdef CONFIG_DOM0LESS_BOOT
++void __init gnttab_seed_entry(const struct domain *d, unsigned int idx,
++                              domid_t be_domid, uint32_t frame)
++{
++    const struct grant_table *gt = d->grant_table;
++
++    ASSERT(!d->creation_finished);
++    ASSERT(gt->gt_version == 1);
++    shared_entry_v1(gt, idx).flags = GTF_permit_access;
++    shared_entry_v1(gt, idx).domid = be_domid;
++    shared_entry_v1(gt, idx).frame = frame;
++}
++#endif
++
+ static void cf_check gnttab_usage_print_all(unsigned char key)
+ {
+     struct domain *d;
+ 
+     printk("%s [ key '%c' pressed\n", __func__, key);
+ 
+diff --git a/xen/common/kernel.c b/xen/common/kernel.c
+index b44b2439ca..fb45f81399 100644
+--- a/xen/common/kernel.c
++++ b/xen/common/kernel.c
+@@ -1,9 +1,9 @@
+ /******************************************************************************
+  * kernel.c
+- * 
++ *
+  * Copyright (c) 2002-2005 K A Fraser
+  */
+ 
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/errno.h>
+@@ -21,23 +21,25 @@
+ #ifdef CONFIG_COMPAT
+ #include <compat/version.h>
+ 
+ CHECK_build_id;
+ CHECK_compile_info;
+ CHECK_feature_info;
++CHECK_varbuf;
+ #endif
+ 
+ enum system_state system_state = SYS_STATE_early_boot;
+ 
+ #ifdef CONFIG_HAS_DIT
+ bool __ro_after_init opt_dit = IS_ENABLED(CONFIG_DIT_DEFAULT);
+ boolean_param("dit", opt_dit);
+ #endif
+ 
+ static xen_commandline_t saved_cmdline;
+ static const char __initconst opt_builtin_cmdline[] = CONFIG_CMDLINE;
++char __ro_after_init xen_cap_info[128];
+ 
+ static int assign_integer_param(const struct kernel_param *param, uint64_t val)
+ {
+     switch ( param->len )
+     {
+     case sizeof(uint8_t):
+@@ -62,14 +64,15 @@ static int assign_integer_param(const struct kernel_param *param, uint64_t val)
+         BUG();
+     }
+ 
+     return 0;
+ }
+ 
+-static int parse_params(const char *cmdline, const struct kernel_param *start,
+-                        const struct kernel_param *end)
++static int __init parse_params(
++    const char *cmdline, const struct kernel_param *start,
++    const struct kernel_param *end)
+ {
+     char opt[MAX_PARAM_SIZE], *optval, *optkey, *q;
+     const char *p = cmdline, *key;
+     const struct kernel_param *param;
+     int rc, final_rc = 0;
+     bool bool_assert, found;
+@@ -477,34 +480,92 @@ static int __init cf_check buildinfo_init(void)
+ #endif
+ 
+     return 0;
+ }
+ __initcall(buildinfo_init);
+ 
+-static HYPFS_DIR_INIT(params, "params");
++static HYPFS_DIR_INIT(params_dir, "params");
+ 
+ static int __init cf_check param_init(void)
+ {
+     struct param_hypfs *param;
+ 
+-    hypfs_add_dir(&hypfs_root, &params, true);
++    hypfs_add_dir(&hypfs_root, &params_dir, true);
+ 
+     for ( param = __paramhypfs_start; param < __paramhypfs_end; param++ )
+     {
+         if ( param->init_leaf )
+             param->init_leaf(param);
+         else if ( param->hypfs.e.type == XEN_HYPFS_TYPE_STRING )
+             param->hypfs.e.size = strlen(param->hypfs.u.content) + 1;
+-        hypfs_add_leaf(&params, &param->hypfs, true);
++        hypfs_add_leaf(&params_dir, &param->hypfs, true);
+     }
+ 
+     return 0;
+ }
+ __initcall(param_init);
+ #endif
+ 
++static long xenver_varbuf_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
++{
++    struct xen_varbuf user_str;
++    const char *str = NULL;
++    size_t sz;
++
++    switch ( cmd )
++    {
++    case XENVER_build_id:
++        str = xen_build_id;
++        sz  = xen_build_id_len;
++        if ( !sz )
++            return -ENODATA;
++        goto have_len;
++
++    case XENVER_extraversion2:
++        str = xen_extra_version();
++        break;
++
++    case XENVER_changeset2:
++        str = xen_changeset();
++        break;
++
++    case XENVER_commandline2:
++        str = saved_cmdline;
++        break;
++
++    case XENVER_capabilities2:
++        str = xen_cap_info;
++        break;
++
++    default:
++        ASSERT_UNREACHABLE();
++        return -ENODATA;
++    }
++
++    sz = strlen(str);
++
++ have_len:
++    if ( sz > KB(64) ) /* Arbitrary limit.  Avoid long-running operations. */
++        return -E2BIG;
++
++    if ( guest_handle_is_null(arg) ) /* Length request */
++        return sz;
++
++    if ( copy_from_guest(&user_str, arg, 1) )
++        return -EFAULT;
++
++    if ( sz > user_str.len )
++        return -ENOBUFS;
++
++    if ( copy_to_guest_offset(arg, offsetof(struct xen_varbuf, buf),
++                              str, sz) )
++        return -EFAULT;
++
++    return sz;
++}
++
+ long do_xen_version(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
+     bool deny = xsm_xen_version(XSM_OTHER, cmd);
+ 
+     switch ( cmd )
+     {
+@@ -539,19 +600,19 @@ long do_xen_version(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+     case XENVER_capabilities:
+     {
+         xen_capabilities_info_t info;
+ 
+         memset(info, 0, sizeof(info));
+         if ( !deny )
+-            arch_get_xen_caps(&info);
++            safe_strcpy(info, xen_cap_info);
+ 
+         if ( copy_to_guest(arg, info, ARRAY_SIZE(info)) )
+             return -EFAULT;
+         return 0;
+     }
+-    
++
+     case XENVER_platform_parameters:
+     {
+         const struct vcpu *curr = current;
+ 
+ #ifdef CONFIG_COMPAT
+         if ( curr->hcall_compat )
+@@ -584,15 +645,14 @@ long do_xen_version(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ 
+             if ( copy_to_guest(arg, &params, 1) )
+                 return -EFAULT;
+         }
+ 
+         return 0;
+-        
+     }
+-    
++
+     case XENVER_changeset:
+     {
+         xen_changeset_info_t chgset;
+ 
+         memset(chgset, 0, sizeof(chgset));
+         safe_strcpy(chgset, deny ? xen_deny() : xen_changeset());
+@@ -617,13 +677,13 @@ long do_xen_version(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+                         (1U << XENFEAT_vcpu_time_phys_area) |
+ #endif
+                         (1U << XENFEAT_runstate_phys_area);
+             if ( VM_ASSIST(d, pae_extended_cr3) )
+                 fi.submap |= (1U << XENFEAT_pae_pgdir_above_4gb);
+             if ( paging_mode_translate(d) )
+-                fi.submap |= 
++                fi.submap |=
+                     (1U << XENFEAT_writable_page_tables) |
+                     (1U << XENFEAT_auto_translated_physmap);
+             if ( is_hardware_domain(d) )
+                 fi.submap |= 1U << XENFEAT_dom0;
+ #ifdef CONFIG_ARM
+             fi.submap |= (1U << XENFEAT_ARM_SMCCC_supported);
+@@ -683,46 +743,19 @@ long do_xen_version(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+         if ( copy_to_guest(arg, deny ? xen_deny() : saved_cmdline, len) )
+             return -EFAULT;
+         return 0;
+     }
+ 
+     case XENVER_build_id:
+-    {
+-        xen_build_id_t build_id;
+-        unsigned int sz;
+-        int rc;
+-        const void *p;
+-
++    case XENVER_extraversion2:
++    case XENVER_capabilities2:
++    case XENVER_changeset2:
++    case XENVER_commandline2:
+         if ( deny )
+             return -EPERM;
+-
+-        /* Only return size. */
+-        if ( !guest_handle_is_null(arg) )
+-        {
+-            if ( copy_from_guest(&build_id, arg, 1) )
+-                return -EFAULT;
+-
+-            if ( build_id.len == 0 )
+-                return -EINVAL;
+-        }
+-
+-        rc = xen_build_id(&p, &sz);
+-        if ( rc )
+-            return rc;
+-
+-        if ( guest_handle_is_null(arg) )
+-            return sz;
+-
+-        if ( sz > build_id.len )
+-            return -ENOBUFS;
+-
+-        if ( copy_to_guest_offset(arg, offsetof(xen_build_id_t, buf), p, sz) )
+-            return -EFAULT;
+-
+-        return sz;
+-    }
++        return xenver_varbuf_op(cmd, arg);
+     }
+ 
+     return -ENOSYS;
+ }
+ 
+ /*
+diff --git a/xen/common/memory.c b/xen/common/memory.c
+index 723ab3c0da..e245b160d4 100644
+--- a/xen/common/memory.c
++++ b/xen/common/memory.c
+@@ -13,21 +13,25 @@
+ #include <xen/grant_table.h>
+ #include <xen/guest_access.h>
+ #include <xen/hypercall.h>
+ #include <xen/iocap.h>
+ #include <xen/ioreq.h>
+ #include <xen/lib.h>
++#include <xen/llc-coloring.h>
+ #include <xen/mem_access.h>
+ #include <xen/mm.h>
+ #include <xen/numa.h>
+ #include <xen/paging.h>
+ #include <xen/param.h>
+ #include <xen/perfc.h>
+ #include <xen/sched.h>
++#include <xen/sections.h>
+ #include <xen/trace.h>
+ #include <xen/types.h>
++#include <xen/xvmalloc.h>
++
+ #include <asm/current.h>
+ #include <asm/hardirq.h>
+ #include <asm/p2m.h>
+ #include <asm/page.h>
+ #include <public/memory.h>
+ #include <xsm/xsm.h>
+@@ -82,13 +86,13 @@ custom_param("memop-max-order", parse_max_order);
+ 
+ static unsigned int max_order(const struct domain *d)
+ {
+     unsigned int order = domu_max_order;
+ 
+ #ifdef CONFIG_HAS_PASSTHROUGH
+-    if ( cache_flush_permitted(d) && order < ptdom_max_order )
++    if ( has_arch_io_resources(d) && order < ptdom_max_order )
+         order = ptdom_max_order;
+ #endif
+ 
+     if ( is_control_domain(d) && order < ctldom_max_order )
+         order = ctldom_max_order;
+ 
+@@ -152,12 +156,79 @@ static void increase_reservation(struct memop_args *a)
+     }
+ 
+  out:
+     a->nr_done = i;
+ }
+ 
++/*
++ * Temporary storage for a domain assigned page that's not been fully scrubbed.
++ * Stored pages must be domheap ones.
++ *
++ * The stashed page can be freed at any time by Xen, the caller must pass the
++ * order and NUMA node requirement to the fetch function to ensure the
++ * currently stashed page matches it's requirements.
++ */
++static void stash_allocation(struct domain *d, struct page_info *page,
++                             unsigned int order, unsigned int scrub_index)
++{
++    rspin_lock(&d->page_alloc_lock);
++
++    /*
++     * Drop the passed page in preference for the already stashed one.  This
++     * interface is designed to be used for single-threaded domain creation.
++     */
++    if ( d->pending_scrub || d->is_dying )
++        free_domheap_pages(page, order);
++    else
++    {
++        d->pending_scrub_index = scrub_index;
++        d->pending_scrub_order = order;
++        d->pending_scrub = page;
++    }
++
++    rspin_unlock(&d->page_alloc_lock);
++}
++
++static struct page_info *get_stashed_allocation(struct domain *d,
++                                                unsigned int order,
++                                                nodeid_t node,
++                                                unsigned int *scrub_index)
++{
++    struct page_info *page = NULL;
++
++    rspin_lock(&d->page_alloc_lock);
++
++    /*
++     * If there's a pending page to scrub check if it satisfies the current
++     * request.  If it doesn't free it and return NULL.
++     */
++    if ( d->pending_scrub )
++    {
++        if ( d->pending_scrub_order == order &&
++             (node == NUMA_NO_NODE || node == page_to_nid(d->pending_scrub)) )
++        {
++            page = d->pending_scrub;
++            *scrub_index = d->pending_scrub_index;
++        }
++        else
++            free_domheap_pages(d->pending_scrub, d->pending_scrub_order);
++
++        /*
++         * The caller now owns the page or it has been freed, clear stashed
++         * information.  Prevent concurrent usages of get_stashed_allocation()
++         * from returning the same page to different contexts.
++         */
++        d->pending_scrub_index = 0;
++        d->pending_scrub_order = 0;
++        d->pending_scrub = NULL;
++    }
++
++    rspin_unlock(&d->page_alloc_lock);
++    return page;
++}
++
+ static void populate_physmap(struct memop_args *a)
+ {
+     struct page_info *page;
+     unsigned int i, j;
+     xen_pfn_t gpfn;
+     struct domain *d = a->domain, *curr_d = current->domain;
+@@ -268,23 +339,66 @@ static void populate_physmap(struct memop_args *a)
+                              d);
+                     goto out;
+                 }
+             }
+             else
+             {
+-                page = alloc_domheap_pages(d, a->extent_order, a->memflags);
++                unsigned int scrub_start = 0;
++                unsigned int memflags =
++                    a->memflags | (d->creation_finished ? 0
++                                                        : (MEMF_no_scrub |
++                                                           MEMF_keep_scrub));
++                nodeid_t node =
++                    (a->memflags & MEMF_exact_node) ? MEMF_get_node(a->memflags)
++                                                    : NUMA_NO_NODE;
++
++                page = get_stashed_allocation(d, a->extent_order, node,
++                                              &scrub_start);
++
++                if ( !page )
++                    page = alloc_domheap_pages(d, a->extent_order, memflags);
+ 
+                 if ( unlikely(!page) )
+                 {
+                     gdprintk(XENLOG_INFO,
+                              "Could not allocate order=%u extent: id=%d memflags=%#x (%u of %u)\n",
+                              a->extent_order, d->domain_id, a->memflags,
+                              i, a->nr_extents);
+                     goto out;
+                 }
+ 
++                if ( memflags & MEMF_no_scrub )
++                {
++                    unsigned int dirty_cnt = 0;
++
++                    /* Check if there's anything to scrub. */
++                    for ( j = scrub_start; j < (1U << a->extent_order); j++ )
++                    {
++                        if ( !test_and_clear_bit(_PGC_need_scrub,
++                                                 &page[j].count_info) )
++                            continue;
++
++                        scrub_one_page(&page[j], true);
++
++                        if ( (j + 1) != (1U << a->extent_order) &&
++                             !(++dirty_cnt & 0xff) &&
++                             hypercall_preempt_check() )
++                        {
++                            a->preempted = 1;
++                            stash_allocation(d, page, a->extent_order, j + 1);
++                            goto out;
++                        }
++                    }
++
++                    if ( assign_page(page, a->extent_order, d, memflags) )
++                    {
++                        free_domheap_pages(page, a->extent_order);
++                        goto out;
++                    }
++                }
++
+                 if ( unlikely(a->memflags & MEMF_no_tlbflush) )
+                 {
+                     for ( j = 0; j < (1U << a->extent_order); j++ )
+                         accumulate_tlbflush(&need_tlbflush, &page[j],
+                                             &tlbflush_timestamp);
+                 }
+@@ -843,15 +957,15 @@ static long memory_exchange(XEN_GUEST_HANDLE_PARAM(xen_memory_exchange_t) arg)
+ }
+ 
+ int xenmem_add_to_physmap(struct domain *d, struct xen_add_to_physmap *xatp,
+                           unsigned int start)
+ {
+     unsigned int done = 0;
+-    long rc = 0;
++    long rc = 0, adjust = 1;
+     union add_to_physmap_extra extra = {};
+-    struct page_info *pages[16];
++    struct page_info *pages[16]; /* If changing this, adjust test-paging-mempool too */
+ 
+     if ( !paging_mode_translate(d) )
+     {
+         ASSERT_UNREACHABLE();
+         return -EACCES;
+     }
+@@ -874,18 +988,37 @@ int xenmem_add_to_physmap(struct domain *d, struct xen_add_to_physmap *xatp,
+     {
+         /*
+          * Make sure INVALID_GFN is the highest representable value, i.e.
+          * guaranteeing that it won't fall in the middle of the
+          * [xatp->gpfn, xatp->gpfn + xatp->size) range checked above.
+          */
+-        BUILD_BUG_ON(INVALID_GFN_RAW + 1);
++        if ( gfn_x(INVALID_GFN) + 1 )
++            BUILD_ERROR("bad INVALID_GFN");
++
+         return -EOVERFLOW;
+     }
+ 
+-    xatp->idx += start;
+-    xatp->gpfn += start;
++    /*
++     * Overlapping ranges need processing backwards when destination is above
++     * source.
++     */
++    if ( xatp->gpfn > xatp->idx &&
++         unlikely(xatp->gpfn < xatp->idx + xatp->size) )
++    {
++        adjust = -1;
++
++        /* Both fields store "next item to process". */
++        xatp->idx += xatp->size - start - 1;
++        xatp->gpfn += xatp->size - start - 1;
++    }
++    else
++    {
++        xatp->idx += start;
++        xatp->gpfn += start;
++    }
++
+     xatp->size -= start;
+ 
+ #ifdef CONFIG_HAS_PASSTHROUGH
+     if ( is_iommu_enabled(d) )
+     {
+        this_cpu(iommu_dont_flush_iotlb) = 1;
+@@ -897,14 +1030,14 @@ int xenmem_add_to_physmap(struct domain *d, struct xen_add_to_physmap *xatp,
+     {
+         rc = xenmem_add_to_physmap_one(d, XENMAPSPACE_gmfn, extra,
+                                        xatp->idx, _gfn(xatp->gpfn));
+         if ( rc < 0 )
+             break;
+ 
+-        xatp->idx++;
+-        xatp->gpfn++;
++        xatp->idx += adjust;
++        xatp->gpfn += adjust;
+ 
+         if ( extra.ppage )
+             ++extra.ppage;
+ 
+         /* Check for continuation if it's not the last iteration. */
+         if ( xatp->size > ++done &&
+@@ -921,13 +1054,16 @@ int xenmem_add_to_physmap(struct domain *d, struct xen_add_to_physmap *xatp,
+     {
+         int ret;
+         unsigned int i;
+ 
+         this_cpu(iommu_dont_flush_iotlb) = 0;
+ 
+-        ret = iommu_iotlb_flush(d, _dfn(xatp->idx - done), done,
++        if ( likely(adjust > 0) )
++            adjust = done;
++
++        ret = iommu_iotlb_flush(d, _dfn(xatp->idx - adjust), done,
+                                 IOMMU_FLUSHF_modified);
+         if ( unlikely(ret) && rc >= 0 )
+             rc = ret;
+ 
+         /*
+          * Now that the IOMMU TLB flush was done for the original GFN, drop
+@@ -935,19 +1071,32 @@ int xenmem_add_to_physmap(struct domain *d, struct xen_add_to_physmap *xatp,
+          * whoever removes the page again from its new GFN will have to do
+          * another flush anyway.
+          */
+         for ( i = 0; i < done; ++i )
+             put_page(pages[i]);
+ 
+-        ret = iommu_iotlb_flush(d, _dfn(xatp->gpfn - done), done,
++        ret = iommu_iotlb_flush(d, _dfn(xatp->gpfn - adjust), done,
+                                 IOMMU_FLUSHF_added | IOMMU_FLUSHF_modified);
+         if ( unlikely(ret) && rc >= 0 )
+             rc = ret;
+     }
+ #endif
+ 
++    /*
++     * For internal callers (e.g. XEN_DMOP_relocate_memory handling) leave
++     * the GFNs from where to resume in *xatp (they're correct already when
++     * we worked forwards). These are the values not biased for a possible
++     * non-zero "start" that a subsequent invocation might use, so also do
++     * this updating only when incoming "start" was 0.
++     */
++    if ( rc > 0 && !start && unlikely(adjust < 0) )
++    {
++        xatp->idx -= xatp->size - rc - 1;
++        xatp->gpfn -= xatp->size - rc - 1;
++    }
++
+     return rc;
+ }
+ 
+ static int xenmem_add_to_physmap_batch(struct domain *d,
+                                        struct xen_add_to_physmap_batch *xatpb,
+                                        unsigned int extent)
+@@ -1149,14 +1298,16 @@ static unsigned int resource_max_frames(const struct domain *d,
+     case XENMEM_resource_grant_table:
+         return gnttab_resource_max_frames(d, id);
+ 
+     case XENMEM_resource_ioreq_server:
+         return ioreq_server_max_frames(d);
+ 
++#ifdef CONFIG_VMTRACE
+     case XENMEM_resource_vmtrace_buf:
+         return d->vmtrace_size >> PAGE_SHIFT;
++#endif
+ 
+     default:
+         return 0;
+     }
+ }
+ 
+@@ -1192,12 +1343,13 @@ static int acquire_ioreq_server(struct domain *d,
+     return nr_frames;
+ #else
+     return -EOPNOTSUPP;
+ #endif
+ }
+ 
++#ifdef CONFIG_VMTRACE
+ static int acquire_vmtrace_buf(
+     struct domain *d, unsigned int id, unsigned int frame,
+     unsigned int nr_frames, xen_pfn_t mfn_list[])
+ {
+     const struct vcpu *v = domain_vcpu(d, id);
+     unsigned int i;
+@@ -1214,12 +1366,13 @@ static int acquire_vmtrace_buf(
+ 
+     for ( i = 0; i < nr_frames; i++ )
+         mfn_list[i] = mfn_x(mfn) + frame + i;
+ 
+     return nr_frames;
+ }
++#endif
+ 
+ /*
+  * Returns -errno on error, or positive in the range [1, nr_frames] on
+  * success.  Returning less than nr_frames contitutes a request for a
+  * continuation.  Callers can depend on frame + nr_frames not overflowing.
+  */
+@@ -1232,14 +1385,16 @@ static int _acquire_resource(
+     case XENMEM_resource_grant_table:
+         return gnttab_acquire_resource(d, id, frame, nr_frames, mfn_list);
+ 
+     case XENMEM_resource_ioreq_server:
+         return acquire_ioreq_server(d, id, frame, nr_frames, mfn_list);
+ 
++#ifdef CONFIG_VMTRACE
+     case XENMEM_resource_vmtrace_buf:
+         return acquire_vmtrace_buf(d, id, frame, nr_frames, mfn_list);
++#endif
+ 
+     default:
+         ASSERT_UNREACHABLE();
+         return -EOPNOTSUPP;
+     }
+ }
+@@ -1654,12 +1809,15 @@ long do_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ 
+     case XENMEM_access_op:
+         rc = mem_access_memop(cmd, guest_handle_cast(arg, xen_mem_access_op_t));
+         break;
+ 
+     case XENMEM_claim_pages:
++        if ( llc_coloring_enabled )
++            return -EOPNOTSUPP;
++
+         if ( unlikely(start_extent) )
+             return -EINVAL;
+ 
+         if ( copy_from_guest(&reservation, arg, 1) )
+             return -EFAULT;
+ 
+@@ -1749,13 +1907,13 @@ long do_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+             /* Copy back needed values. */
+             return __copy_to_guest(arg, &topology, 1) ? -EFAULT : -ENOBUFS;
+         }
+ 
+         read_unlock(&d->vnuma_rwlock);
+ 
+-        tmp.vdistance = xmalloc_array(unsigned int, dom_vnodes * dom_vnodes);
++        tmp.vdistance = xvmalloc_array(unsigned int, dom_vnodes, dom_vnodes);
+         tmp.vmemrange = xmalloc_array(xen_vmemrange_t, dom_vranges);
+         tmp.vcpu_to_vnode = xmalloc_array(unsigned int, dom_vcpus);
+ 
+         if ( tmp.vdistance == NULL ||
+              tmp.vmemrange == NULL ||
+              tmp.vcpu_to_vnode == NULL )
+@@ -1824,13 +1982,13 @@ long do_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ 
+         rc = __copy_to_guest(arg, &topology, 1) ? -EFAULT : 0;
+ 
+  vnumainfo_out:
+         rcu_unlock_domain(d);
+ 
+-        xfree(tmp.vdistance);
++        xvfree(tmp.vdistance);
+         xfree(tmp.vmemrange);
+         xfree(tmp.vcpu_to_vnode);
+         break;
+     }
+ 
+ #ifdef CONFIG_HAS_PASSTHROUGH
+diff --git a/xen/common/multicall.c b/xen/common/multicall.c
+index 1f0cc4cb26..ce394c5efc 100644
+--- a/xen/common/multicall.c
++++ b/xen/common/multicall.c
+@@ -31,17 +31,17 @@ static void trace_multicall_call(multicall_entry_t *call)
+         return;
+ 
+     __trace_multicall_call(call);
+ }
+ 
+ ret_t do_multicall(
+-    XEN_GUEST_HANDLE_PARAM(multicall_entry_t) call_list, uint32_t nr_calls)
++    XEN_GUEST_HANDLE_PARAM(multicall_entry_t) call_list, unsigned long nr_calls)
+ {
+     struct vcpu *curr = current;
+     struct mc_state *mcs = &curr->mc_state;
+-    uint32_t         i;
++    unsigned long    i;
+     int              rc = 0;
+     enum mc_disposition disp = mc_continue;
+ 
+     if ( unlikely(__test_and_set_bit(_MCSF_in_multicall, &mcs->flags)) )
+     {
+         gdprintk(XENLOG_INFO, "Multicall reentry is disallowed.\n");
+diff --git a/xen/common/vm_event.c b/xen/common/vm_event.c
+index 7aea0a78b2..6f62755af8 100644
+--- a/xen/common/vm_event.c
++++ b/xen/common/vm_event.c
+@@ -428,22 +428,24 @@ static int vm_event_resume(struct domain *d, struct vm_event_domain *ved)
+              * Check in arch-specific handler to avoid bitmask overhead when
+              * not supported.
+              */
+             vm_event_toggle_singlestep(d, v, &rsp);
+ 
+             /* Check for altp2m switch */
+-            if ( rsp.flags & VM_EVENT_FLAG_ALTERNATE_P2M )
++            if ( IS_ENABLED(CONFIG_ALTP2M) &&
++                 rsp.flags & VM_EVENT_FLAG_ALTERNATE_P2M )
+                 p2m_altp2m_check(v, rsp.altp2m_idx);
+ 
+             if ( rsp.flags & VM_EVENT_FLAG_SET_REGISTERS )
+                 vm_event_set_registers(v, &rsp);
+ 
+             if ( rsp.flags & VM_EVENT_FLAG_GET_NEXT_INTERRUPT )
+                 vm_event_monitor_next_interrupt(v);
+ 
+-            if ( rsp.flags & VM_EVENT_FLAG_RESET_VMTRACE )
++            if ( IS_ENABLED(CONFIG_VMTRACE) &&
++                 (rsp.flags & VM_EVENT_FLAG_RESET_VMTRACE) )
+                 vm_event_reset_vmtrace(v);
+ 
+             if ( rsp.flags & VM_EVENT_FLAG_VCPU_PAUSED )
+                 vm_event_vcpu_unpause(v);
+         }
+     }

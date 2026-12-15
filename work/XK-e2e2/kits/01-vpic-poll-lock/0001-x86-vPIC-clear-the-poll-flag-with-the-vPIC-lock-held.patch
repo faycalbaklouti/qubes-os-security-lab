@@ -1,0 +1,114 @@
+From 7fdf5e0874f0e9fe0f80c145ccd8861b1b603e7b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:45:59 +0000
+Subject: [RFC PATCH] x86/vPIC: clear the poll flag with the vPIC lock held
+
+vpic_ioport_read() tests and clears vpic->poll without taking the vPIC
+lock. "poll" is a bitfield which shares its byte with readsel_isr,
+auto_eoi, rotate_on_auto_eoi, special_fully_nested_mode,
+special_mask_mode and is_master, so clearing it is a read-modify-write
+of the whole byte. All other updates of that byte are done with the
+lock held.
+
+A second vCPU of the same guest writing OCW3 between the load and the
+store has its update undone. If that update set Special Mask Mode
+while a lower priority IRQ was pending behind a masked in-service one,
+vpic_update_int_output() has already raised int_output on the basis of
+special_mask_mode being set, and the stale store then clears
+special_mask_mode again. The vpic_intack() call which follows the poll
+read finds int_output set with no deliverable interrupt and hits
+BUG_ON(irq < 0), which is present in release builds.
+
+Take the lock around the test-and-clear and around the plain register
+reads. vpic_intack() acquires the lock itself, so drop it before the
+call.
+
+Fixes: 00a70f44a68c ("[HVM] Update VPIC device model for new interrupt delivery code")
+---
+There is no Signed-off-by: I contribute under a pseudonym, so I can't
+certify the DCO. If the change looks right, please take it over under
+your own name. The patch and this analysis were prepared with an AI
+coding assistant.
+
+Tested on staging fd1959f8f6f5 (x86_64, gcc 13.3), release build
+(CONFIG_DEBUG=n), Xen booted in a KVM guest with a Linux dom0. An XTF
+32-bit HVM guest with two vCPUs leaves IRQ0 in service and masked,
+with IRQ4 (from the emulated UART) pending behind it. vCPU1 then
+toggles Special Mask Mode (OCW3 0x68 / 0x48 to port 0x20) while vCPU0
+loops on poll reads (OCW3 0x0c, then inb 0x20), EOIing and raising
+IRQ4 again whenever a poll acknowledged it.
+
+Stock, release build, two runs, both crashed within a minute of
+starting the race:
+
+  (XEN) Xen BUG at arch/x86/hvm/vpic.c:169
+  (XEN) ----[ Xen-4.23-unstable  x86_64  debug=n  Not tainted ]----
+  (XEN) RIP:    e008:[<ffff82d040302ac0>] arch/x86/hvm/vpic.c#vpic_intack+0xc0/0xda
+  (XEN) Xen call trace:
+  (XEN)    [<ffff82d040302ac0>] R arch/x86/hvm/vpic.c#vpic_intack+0xc0/0xda
+  (XEN)    [<ffff82d040302da3>] S arch/x86/hvm/vpic.c#vpic_intercept_pic_io+0x2c3/0x5c1
+  (XEN)    [<ffff82d0402f5b7d>] S arch/x86/hvm/intercept.c#hvm_portio_read+0x2d/0x41
+  (XEN) Panic on CPU 0:
+  (XEN) Xen BUG at arch/x86/hvm/vpic.c:169
+
+With this patch, same build options: 1,000,000 poll reads against
+1,427,278 OCW3 toggles, 112,509 of the polls acknowledged IRQ4, no
+crash. An XTF selftest guest passes and an HVM guest survives xl save /
+xl restore.
+
+So any x86 HVM guest with two or more vCPUs can stop the host this
+way. The guest needs an emulated ISA device to raise the pending IRQ;
+the test uses QEMU's UART.
+
+The defect has been public since 5 December 2026 in
+https://github.com/faycalbaklouti/qubes-os-security-lab, so this goes
+to the list directly, with security@ in Cc.
+
+Unrelated to the fix: a poll read returns the bare IRQ number, or 0xff
+when nothing is pending, while an 8259A sets bit 7 only when an
+interrupt is pending. I left that alone.
+
+Logs and test code:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9c59367ef779dc3a476fadacfc69e426e95e919d/proofs/xen__staging-rfc-e2e-2026-12-12/README.md
+
+ xen/arch/x86/hvm/vpic.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/x86/hvm/vpic.c b/xen/arch/x86/hvm/vpic.c
+index 97698da768..0d8083522f 100644
+--- a/xen/arch/x86/hvm/vpic.c
++++ b/xen/arch/x86/hvm/vpic.c
+@@ -333,16 +333,31 @@ static void vpic_ioport_write(
+ 
+ static uint32_t vpic_ioport_read(struct hvm_hw_vpic *vpic, uint32_t addr)
+ {
++    uint32_t val;
++
++    vpic_lock(vpic);
++
+     if ( vpic->poll )
+     {
++        /*
++         * "poll" shares its storage unit with other bitfields which are
++         * updated under the lock.  Clearing it without holding the lock can
++         * undo a concurrent update of e.g. special_mask_mode, leaving
++         * int_output inconsistent with what vpic_intack() then calculates.
++         */
+         vpic->poll = 0;
++        vpic_unlock(vpic);
+         return vpic_intack(vpic);
+     }
+ 
+     if ( (addr & 1) == 0 )
+-        return (vpic->readsel_isr ? vpic->isr : vpic->irr);
++        val = vpic->readsel_isr ? vpic->isr : vpic->irr;
++    else
++        val = vpic->imr;
++
++    vpic_unlock(vpic);
+ 
+-    return vpic->imr;
++    return val;
+ }
+ 
+ static int cf_check vpic_intercept_pic_io(

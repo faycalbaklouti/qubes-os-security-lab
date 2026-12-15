@@ -1,0 +1,1466 @@
+--- a/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
++++ b/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
+@@ -25,11 +25,11 @@
+ | At a glance | Details |
+ |---|---|
+ | Affected | Xen `4.19.6-6` in Qubes OS 4.3.2, tested live. Xen `4.19.6-7`, the update for QSB-126, adds only XSA-543. Upstream `staging` and `stable-4.17..4.22` were still unpatched in a source check on 10 December 2026. |
+-| Upstream status | [qubes-issues#11325][issue] is open. No Xen fix or XSA existed on 12 December 2026. The Qubes maintainers said they will apply the official Xen patch when it is available. |
++| Upstream status, checked 15 December 2026 | [qubes-issues#11325][issue] is open. The [list of Xen advisories][xsalist] has none for this bug, and a source check on 12 December 2026 found no fix in Xen. The Qubes maintainers said they will apply the official Xen patch when it is available. |
+ | Tested patch | [`11325-xen-419-ioreq-p2m-uaf.patch`][patch], with the test in [Trace 33][trace33]. |
+ | Rating in this repository | HIGH |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+ In a default Qubes OS 4.3.2 installation, `sys-net` and `sys-usb` are HVM qubes, because a network card or a USB controller is passed through to them. Each one has its own Linux PV stubdomain that runs the QEMU device model, named `sys-net-dm` and `sys-usb-dm`. Qubes OS puts QEMU there so that even a compromised stubdomain can't reach memory that belongs to Xen, dom0 or other qubes.
+ 
+@@ -120,7 +120,7 @@
+ 
+ The stubdomain triggered the bug on `sys-usb` again, with the same stale GFN (`stale_gfn=0xfeff0`). Then dom0 populated one page at PFN `0x100000`, which received the freed MFN `0x56e1b7`. That page was mapped into a test-only executable victim process in dom0, whose code returned `0` at first.
+ 
+-From inside `sys-usb`, a 144-byte syscall payload was written to the stale physical address `0xfeff0000`. It overwrote that live dom0 code page in place. The victim process then returned `0x1337` and created `/root/m501-rce/RCE_PROOF` as root:
++From inside `sys-usb`, a 144-byte syscall payload was written to the stale physical address `0xfeff0000`. It overwrote that live dom0 code page in place. The victim process then returned `0x1337` and created a marker file under `/root` as root:
+ 
+ ```text
+ M501_RCE: before=0xc3c3c3c3c3c3c031 payload_bytes=144
+@@ -215,6 +215,7 @@
+ The hostile review gave the verdict `CONFIRMED_CRITICAL_GUEST_TO_HOST`. This repository rates the finding HIGH, for the reasons given under "What was shown, and what was not".
+ 
+ [issue]: https://github.com/QubesOS/qubes-issues/issues/11325
++[xsalist]: https://xenbits.xen.org/xsa/
+ [patch]: ../../patches/verified/xen-qemu/11325-xen-419-ioreq-p2m-uaf.patch
+ [trace33]: ../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt
+ [trace23]: ../../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt
+@@ -229,4 +230,4 @@
+ [verdict]: ../../verification/adversarial-review/fourth-pass/v-w1-m5-xen-verdict.json
+ [ledger]: ../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md
+ 
+-Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2. The model verifier for this finding was stopped by a content filter of its provider. Its check was completed by reading the source line by line and by the live run, as the [fourth-pass ledger](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) says.
++Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2 with edits by Claude Opus 5.5. The model verifier for this finding was stopped by a content filter of its provider. Its check was completed by reading the source line by line and by the live run, as the [fourth-pass ledger](../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md) says.
+--- a/advisories/01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md
++++ b/advisories/01-in-qubes-threat-model-qsb/01-HIGH-dom0-kernel-xen-blkback-uaf.md
+@@ -10,13 +10,13 @@
+ - `6.18.66-2`
+ - `6.12.120-2`
+ 
+-On 14 December 2026 the fixed kernels were in two repositories, security-testing and current-testing. The `current` repository still had `6.18.64-1`, which is affected. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
++On 15 December 2026 the fixed kernels were in two repositories, security-testing and current-testing. The `current` repository still had `6.18.64-1`, which is affected. The current-testing repository also had `6.18.68-1`. It is built from Linux 6.18.68, which contains the same two fixes. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
+ 
+-To see what you run, use `rpm -q kernel kernel-latest` in dom0. An older release in the same series is affected.
++To see which kernel packages are installed, run `rpm -q kernel kernel-latest kernel-612` in dom0. The kernel that dom0 runs is shown by `uname -r`, and it changes only after the restart. An older release in the same series is affected. If you use Anti Evil Maid, reseal your passphrase after the kernel update, as QSB-129 says.
+ 
+ No sysctl, qrexec policy or firewall rule works around the bug at runtime. A running Linux qube can always write to the state node of its own disk while disk I/O is active. Until dom0 is updated, keep block-device activity of untrusted qubes to a minimum.
+ 
+-This page is not an official Qubes Security Bulletin, and neither is any other advisory in this repository. It claims no credit for XSA-544.
++This page is not an official Qubes Security Bulletin, and neither is any other advisory in this repository. Nothing from this repository went to the Qubes security team before it met full verification standards. This page claims no credit for XSA-544.
+ 
+ | At a glance | Details |
+ |---|---|
+@@ -25,13 +25,13 @@
+ | Upstream status | [`qubes-issues#11315`][issue] was closed as completed on 10 December 2026. [`qubes-linux-kernel#1426`][pr1426] was merged the same day. |
+ | Rating in this repository | HIGH |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+ Every running Linux qube in Qubes OS 4.3.2 uses the `xen-blkback` driver of the dom0 kernel for its virtual disks: root, private, volatile and kernel modules. A single compromised PVH or HVM Linux qube of a default installation is enough. It needs no special privileges, no non-default feature and no user interaction. That puts the bug inside the Qubes threat model.
+ 
+ QSB-129 says about XSA-544 in `xen-blkback` that it "means that any qube could attempt to attack dom0", and that "the most probable outcome is a crash".
+ 
+-The defect is in the Linux kernel of dom0, not in the Xen hypervisor. The Xen Project published it as XSA-544. Nothing was submitted to the Qubes security team without meeting full verification standards.
++The defect is in the Linux kernel of dom0, not in the Xen hypervisor. The Xen Project published it as XSA-544.
+ 
+ ## What was shown, and what was not
+ 
+@@ -285,4 +285,4 @@
+ [chain]: ../../verification/adversarial-review/third-pass/h09h10-chain-result.json
+ [ledger]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5.
+--- a/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md
++++ b/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md
+@@ -4,7 +4,7 @@
+ 
+ ## What to do
+ 
+-Install `qubes-gui-daemon` 4.3.20 or later in dom0, then restart your qubes. It contains the Qubes developers' fix, and [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) is the official bulletin for this bug. On 14 December 2026 the package `qubes-gui-daemon-4.3.20-1.fc41` was in two repositories, security-testing and current-testing. The `current` repository still had `4.3.18-1.fc41`. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
++Install `qubes-gui-daemon` 4.3.20 or later in dom0, and in any template used for an interface qube, then restart your running qubes. It contains the Qubes developers' fix, and [QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt) is the official bulletin for this bug. On 15 December 2026 the package `qubes-gui-daemon-4.3.20-1.fc41` was in two repositories, security-testing and current-testing. The `current` repository still had `4.3.18-1.fc41`. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
+ 
+ ### Am I affected?
+ 
+@@ -42,9 +42,9 @@
+ | Upstream status | [`qubes-issues#11316`][issue] is closed. The bulletin credits the reporter: "The issue was reported by faycalbaklouti." |
+ | Rating in this repository | HIGH |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+-Qubes OS relies on colored window borders, painted by dom0 or by the GUI domain, so that you can always tell which qube owns a window. Normal windows get their colored border and title bar from the window manager, `xfwm4`. Popup and menu windows set `override_redirect=1` and bypass the window manager. For them `qubes-guid` itself must paint a mandatory 2-pixel colored border.
++Qubes OS relies on colored window borders, painted by dom0 or by the interface qube, so that you can always tell which qube owns a window. Normal windows get their colored border and title bar from the window manager, `xfwm4`. Popup and menu windows set `override_redirect=1` and bypass the window manager. For them `qubes-guid` itself must paint a mandatory 2-pixel colored border.
+ 
+ The bug breaks this trusted window decoration in a default Qubes OS 4.3.2 installation, where the settings are `override_redirect='allow'` and `override_redirect_protection=1`. That is the same class of impact as QSB-072, and it is inside the Qubes threat model.
+ 
+@@ -60,7 +60,7 @@
+ 
+ The run in Trace 43 was lab-assisted in three ways. A test program replaced the qube's GUI agent. `qubes-guid` was started by hand. The 4.3.20 binary ran from a temporary directory, because 4.3.20 was not installed in the dom0 of the lab.
+ 
+-The check in Xvfb covered popups with no image and `1x1` popups, with 1264/1264 border pixels in both cases. The [Round-3 cross-signoff](../../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md) records it.
++The check in Xvfb covered popups with no image and `1x1` popups, with 1264/1264 border pixels in both cases. The [cross-signoff of the patch reviews](../../verification/verified-patches/post-saturation/reviews/cross-signoff-rounds-1-2-3.md) records it.
+ 
+ ## How the bug works
+ 
+@@ -220,4 +220,4 @@
+ [verdict]: ../../verification/adversarial-review/third-pass/v03-gui-daemon-verdict.json
+ [ledger]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5.
+--- a/advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md
++++ b/advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md
+@@ -4,7 +4,9 @@
+ 
+ ## What to do
+ 
+-No fixed package exists yet. Until one does, save the firewall rules on each named disposable itself, in dom0. That creates `/var/lib/qubes/appvms/<name>/firewall.xml` on disk, and the rules then survive a restart:
++No fixed package exists yet. Until one does, save the firewall rules on each named disposable itself, in dom0. That creates `/var/lib/qubes/appvms/<name>/firewall.xml` on disk, and the rules then survive a restart.
++
++The example is for a named disposable that should drop all traffic. It adds a `drop` rule and then deletes rule 0, whatever that rule is. If the qube has rules that you want to keep, use example B in [section 4 of the workarounds page][wa4] instead. It saves the rules without deleting any of yours.
+ 
+ ```bash
+ # Example: persist an explicit 'drop' rule on an existing named disposable:
+@@ -39,12 +41,12 @@
+ 
+ | At a glance | Details |
+ |---|---|
+-| Affected | `qubes-core-dom0-4.3.53-1.fc41`, tested live on Qubes OS 4.3.2. Upstream `qubes-core-admin` at `afb194637fe5` has the same code. |
+-| Upstream status, checked 14 December 2026 | [`qubes-issues#11318`][issue] is open. The pull request [`qubes-core-admin#1000`][pr1000] is open. |
++| Affected | `qubes-core-dom0-4.3.53-1.fc41`, tested live on Qubes OS 4.3.2. A [live test of 14 December 2026][proof-r2] reproduced it with version `4.3.55-1` from `current-testing`. Upstream `qubes-core-admin` at `afb194637fe5` has the same code. |
++| Upstream status, checked 15 December 2026 | [`qubes-issues#11318`][issue] is open. The pull request [`qubes-core-admin#1000`][pr1000] is open. |
+ | Fix | The upstream pull request, and standalone patches in this repository. Both are described under "The fix". |
+ | Rating in this repository | HIGH |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+ Named disposables are created with the dialog "Create New Qube -> Disposable" of Qubes 4.3, with `qvm-create --class DispVM`, or with Salt. They are widely used as persistent service or task qubes. Such a qube wipes its filesystem at every shutdown and keeps a fixed name and fixed settings.
+ 
+@@ -59,7 +61,7 @@
+ 
+ Two related cases have the same cause:
+ 
+-- Backups. `qvm-backup` includes named disposables by default (`include_in_backups=True`). It omits `firewall.xml`, because the file does not exist on disk (`qubes/backup.py:434-436`). So a restored backup fails open to `0 accept` as well, even before any reboot.
++- Backups. `qvm-backup` includes named disposables by default (`include_in_backups=True`). It can't include `firewall.xml`, because the file does not exist on disk (`qubes/backup.py:434-436`). In a live backup and restore on bare metal, the restored named disposable listed `drop` again, copied from its template once more, and still had no `firewall.xml`. So a restored named disposable stays exposed to the restart bug.
+ - Preloaded unnamed disposables (`dispXXXX`) that are paused or running. After a restart of the daemon, `qvm-firewall dispXXXX list` flips to `0 accept`.
+ 
+ ## What was shown, and what was not
+@@ -69,7 +71,7 @@
+ | A named disposable inherits `0 drop` and is blocked before the restart | Shown live: `HTTP=000`, `0` packets on `eth0` of `sys-net`, and no `firewall.xml` on disk ([Trace 10][trace10]). |
+ | After `systemctl restart qubesd` it resets to `0 accept` and reaches the network | Shown live: `HTTP=200`, the external listener was hit, `12` `tcpdump` lines on `eth0` of `sys-net` ([Trace 10][trace10]). |
+ | Saving the rules on the named disposable keeps them across a second restart | Shown live: `firewall.xml` exists, `HTTP=000`, `0` packets ([Trace 10][trace10]). |
+-| A backup omits the rules | Verified by a unit test, not live. |
++| A backup has no `firewall.xml` for the named disposable | Shown by the unit test, and live in a backup and restore on bare metal ([log][restorelog]). The restored qube listed `drop` and had no `firewall.xml`. A restart after the restore was not run. |
+ | Preloaded unnamed disposables show `0 accept` after the restart | The rule listing was observed live on two preloaded disposables in Trace 10. Traffic was not shown to pass. `sys-firewall` still held its stale entry `0000 = action=drop`. The later sync that would replace it is verified in the code and was not observed live. |
+ | This repository's patch keeps `0 drop` across the restart | Shown live ([Trace 28][trace28]). |
+ 
+@@ -80,17 +82,17 @@
+ | Tested on | Version |
+ |---|---|
+ | Environment | Qubes OS 4.3.2 in the main lab of this audit, where Qubes runs as a KVM virtual machine |
+-| Repositories | `latest + security-testing` |
++| Package state | `latest + security-testing`, in the words of the trace header |
+ | dom0 | `qubes-core-dom0-4.3.53-1.fc41.noarch` |
+ | Template of the qubes | `qubes-core-agent-4.3.48-1.fc44` |
+ 
+ ### The live test
+ 
+-In the trace, `k2-dvm` is the disposable template and `k2-named` is the named disposable.
+-
+ <details>
+ <summary>Trace 10: blocked before the restart, open after it, blocked again with the workaround (37 lines)</summary>
+ 
++In the trace, `k2-dvm` is the disposable template and `k2-named` is the named disposable.
++
+ ```text
+ --- Step 1: disposable template k2-dvm whose only firewall rule is drop, and named disposable k2-named
+ $ qvm-create --class AppVM --template fedora-44-xfce --label red --property netvm=sys-firewall --property template_for_dispvms=True k2-dvm
+@@ -144,7 +146,7 @@
+   reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py
+ ```
+ 
+-A historical result exists for the old combined patch, which is withdrawn. It is in [`verification.log`](../../patches/third-pass/verification.log) and refers to [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). That patch applied cleanly to commit `afb194637fe5`. Both `git apply --check` and `git am` passed.
++A historical result exists for the old combined patch, which is withdrawn. It is in [`verification.log`](../../patches/third-pass/verification.log) and refers to [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). That patch applied cleanly to commit `afb194637fe5`. Both `git apply --check` and `git am` passed. The file under that name is now a placeholder without a diff, and the original is kept as [`03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch).
+ 
+ - The test `test_01_h05a_01_dispvm_persists_firewall_xml` failed before the fix with `rc=1`. It passed after the fix with `rc=0`.
+ - The upstream suite `qubes.tests.firewall` passed, 55/55.
+@@ -174,7 +176,7 @@
+ 
+ ### The pull request upstream
+ 
+-[`qubes-core-admin#1000`][pr1000] saves the inherited firewall when the disposable is created on disk. It was tested on Qubes OS 4.3.2 from an installed `qubes-core-dom0` package. Its [proof folder](../../proofs/QubesOS__qubes-core-admin__1000/README.md) in this repository has the runs before and after the change.
++[`qubes-core-admin#1000`][pr1000] saves the inherited firewall when the disposable is created on disk. It was tested on Qubes OS 4.3.2 from an installed `qubes-core-dom0` package. Its [proof folder](../../proofs/QubesOS__qubes-core-admin__1000/README.md) in this repository has the runs before and after the change. In the backup and restore test with the pull request, `firewall.xml` was part of the backup and came back with the restore.
+ 
+ ### The patches in this repository
+ 
+@@ -196,7 +198,7 @@
+ 
+ ## Code execution: what was checked
+ 
+-The analysis found no path to code execution on the tested paths. The bugs in `qubesd`, the disposable firewall, backup restore, `qmemman` and the app icons live in Python 3 logic and in XML and tag state. On the tested Python and shell paths they perform no native memory writes and don't hijack the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, Admin API and Pillow PNG logic. It observed `PC_CONTROLLED = 0` on the tested paths and `0` command executions, before and after the fixes.
++The tests showed no code execution. The bugs in `qubesd`, the disposable firewall, backup restore, `qmemman` and the app icons live in Python 3 logic and in XML and tag state. On the tested Python and shell paths they perform no native memory writes and don't hijack the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, Admin API and Pillow PNG logic. It observed `PC_CONTROLLED = 0` on the tested paths and `0` command executions, before and after the fixes.
+ 
+ <details>
+ <summary>What the analysis checked</summary>
+@@ -208,7 +210,7 @@
+ - `0` uses of `pickle` or `marshal`
+ - `0` calls with `shell=True` that interpolate guest data
+ 
+-[Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) covers the unusual mechanisms `M10` and `M11`. Jinja2 runs with `autoescape=True` and is immune to template injection (SSTI). `lxml` rejects external entities (`XXE`). `appicons_create` rejects symlinks to `.bashrc` and to `/proc/self/mem`.
++[Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) covers the unusual mechanisms `M10` and `M11`. In its tests, the Jinja2 environment of `qubesd` (`autoescape=True`) rendered a template expression as plain text, so the injection attempt (SSTI) had no effect. The `lxml` parsers that were tested loaded no external entity (`XXE`). `appicons_create` rejected symlinks to `.bashrc` and to `/proc/self/mem`.
+ 
+ `13/13` adversarial `pytest` suites pass with `0` command executions and `PC_CONTROLLED = 0`, before and after the fixes.
+ 
+@@ -235,6 +237,9 @@
+ 
+ [issue]: https://github.com/QubesOS/qubes-issues/issues/11318
+ [pr1000]: https://github.com/QubesOS/qubes-core-admin/pull/1000
++[proof-r2]: ../../proofs/QubesOS__qubes-core-admin__1000-r2/README.md
++[restorelog]: ../../proofs/QubesOS__qubes-core-admin__1000/logs/regression-backup-restore-baremetal.txt
++[wa4]: ../WORKAROUNDS.md#4-named-disposables-losing-inherited-firewall-h05a-01
+ [trace10]: ../../traces/10-live-named-disposable-firewall-after-qubesd-restart.txt
+ [cast10]: ../../traces/10-live-named-disposable-firewall-after-qubesd-restart.cast
+ [trace28]: ../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt
+@@ -243,4 +248,4 @@
+ [verdict]: ../../verification/adversarial-review/third-pass/v05a-admin-fw-api-verdict.json
+ [ledger]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Opus 5.5.
+--- a/advisories/01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
++++ b/advisories/01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
+@@ -1,6 +1,6 @@
+ # A qube can keep capturing microphone audio after you detach the microphone
+ 
+-An attacker who controls a qube that has the microphone attached can keep receiving audio that dom0 records after you detach the microphone from it. If the qube reads its audio channel slowly, the audio keeps arriving. If it stops reading, dom0 keeps recording into a buffer, and the qube can receive that audio once you attach the microphone again. All the while, `qvm-device mic list` and the Devices tray widget show the microphone as detached. The precondition is that you attached the microphone to that qube at least once since it started. Live runs on bare-metal Qubes OS 4.3.2 showed it.
++A compromised qube that has the microphone attached can keep receiving audio that dom0 records after you detach the microphone from it. The qube only has to control how fast it reads its audio channel. If it reads slowly, audio can keep arriving. If it stops reading, dom0 keeps recording into a buffer, and the qube can receive that audio once you attach the microphone again. All the while, `qvm-device mic list` and the Devices tray widget show the microphone as detached. The precondition is that you attached the microphone to that qube at least once since it started. Live runs on bare-metal Qubes OS 4.3.2 showed it.
+ 
+ There were two series of runs. In the first series, all 5 seconds of test audio played after the detach reached the qube, in 2 of 2 runs. In the second series, dom0 kept recording for about 8 seconds after the detach in 6 of 6 runs. Audio played after the detach reached the qube in 1 of those 6 runs.
+ 
+@@ -8,7 +8,7 @@
+ 
+ No fixed package exists yet. The fix is the pull request [`qubes-gui-daemon#198`][pr198], which is open. Until an updated `qubes-audio-daemon` package with that change is installed in dom0, and in any template used for `sys-audio`, take two precautions.
+ 
+-First, check that the capture has stopped after you detach the microphone from an untrusted qube. `qubesdb-read -d dom0 /audio-input/<qube>` must print `0`. If it still prints `1`, restart the audio daemon of that qube in dom0, or shut down the qube. The same restart gives a clean reset right after a call:
++First, check that the capture has stopped after you detach the microphone from an untrusted qube. `qubesdb-read -d dom0 /audio-input/<qube>` must print `0`. If it still prints `1`, restart that qube's audio daemon in dom0, or shut down the qube. The same restart gives a clean reset right after a call:
+ 
+ ```sh
+ pkill -f "pacat-simple-vchan.* <qube>$"
+@@ -20,7 +20,7 @@
+ 
+ ### Am I affected?
+ 
+-This read-only check prints two QubesDB keys for every running qube. Run it in dom0, or inside your AudioVM if you use `sys-audio`, after you detach the microphone from any running qube:
++This read-only check prints two QubesDB keys for every running qube. Run it in dom0, or inside your audio qube if you use `sys-audio`, after you detach the microphone from any running qube:
+ 
+ ```sh
+ rpm -q qubes-audio-daemon
+@@ -40,7 +40,7 @@
+ |---|---|
+ | Affected | `qubes-audio-daemon` `4.3.20-1.fc41`. That is the `qubes-gui-daemon` tag `v4.3.20` (`0542143e1b` / `78791e5eec`). `main` at `4d8c2519ec` has an identical `pulse/pacat-simple-vchan.c`. |
+ | Default configuration | Affected by default. `qvm_start_daemon.py` starts `/usr/bin/pacat-simple-vchan -l <xid> <vmname>` in blocking vchan mode, without `-n`. |
+-| Upstream status, checked 14 December 2026 | [`qubes-issues#11368`][issue] is open. The PGP-signed pull request [`qubes-gui-daemon#198`][pr198] (head `be749abed847`) is open. |
++| Upstream status, checked 15 December 2026 | [`qubes-issues#11368`][issue] is open. The PGP-signed pull request [`qubes-gui-daemon#198`][pr198] (head `be749abed847`) is open. On 14 December 2026 DemiMarie [commented][pr198c]: "pacat-simple-vchan certainly should not block." |
+ | Fix | Two tested patches in this repository, described under "The fix". No package contains them yet. |
+ | Rating in this repository | HIGH. A qube eavesdrops on the microphone after its access was revoked, across a device boundary that dom0 enforces. The rating is conditional on the user having attached the microphone to that qube at least once during its uptime. |
+ 
+@@ -51,7 +51,7 @@
+ The code path runs through two files: `qubes/devices.py:352-388` in qubes-core-admin and `qubesguidaemon/mic.py:102-199` in qubes-gui-daemon.
+ 
+ 1. `MicDeviceExtension.on_device_pre_detach_mic()` writes `/audio-input-config/<vm> = 0` in QubesDB. Nothing in `mic.py`, `qui-devices` or PipeWire mutes, corks or kills the capture stream from outside. The extension does not wait for the status key `/audio-input/<vm>` to turn `0`.
+-2. `on_device_list_attached_mic()` at `mic.py:103-121` reads the setting, not the status key. For an AudioVM other than dom0 it reads `self.attached_vms`. So `qvm-device mic list` and the tray icon show the microphone as detached as soon as the detach runs, even if `pacat-simple-vchan` is still recording.
++2. `on_device_list_attached_mic()` at `mic.py:103-121` reads the setting, not the status key. For an audio qube other than dom0 it reads `self.attached_vms`. So `qvm-device mic list` and the tray icon show the microphone as detached as soon as the detach runs, even if `pacat-simple-vchan` is still recording.
+ 
+ `pacat-simple-vchan` writes recorded audio over a blocking Xen vchan, and it serves events of `pipewire-pulse` ahead of its QubesDB watch socket. A compromised qube can use that in two ways.
+ 
+@@ -79,7 +79,7 @@
+ | The status key stays `1` after the detach | Shown live. In the first series it never changed, over a 51 s drain and a 7.5 s window. In the second series it changed after 7.6 to 8.0 s, in all 6 runs. |
+ | The patched builds stop the capture at the detach | Shown live: 0 B of post-detach audio in 4 runs of the first series and in 4 runs of the second. The status key was `0` after 78.1 to 83.7 ms in the first series and after 2 to 30 ms in the second. |
+ | An analog hardware microphone | Not tested. The bare-metal host has none, so dom0 played marker audio into the PipeWire `Dummy Output` (`auto_null.monitor`). |
+-| A separate AudioVM (`audiovm != dom0`) | Not tested live on bare metal. `qvm-start-daemon` inside `sys-audio` runs the same `pacat-simple-vchan` binary in blocking mode. The [audio qube policy audit][audioaudit] has the details. |
++| A separate audio qube (`audiovm != dom0`) | Not tested live on bare metal. `qvm-start-daemon` inside `sys-audio` runs the same `pacat-simple-vchan` binary in blocking mode. The [audio qube policy audit][audioaudit] has the details. |
+ | Legacy PulseAudio in dom0 | Not covered by the second series. |
+ 
+ The two series used different reader patterns. The proof notes of the second series say that the delayed detach is repeatable. They also say that whether audio played after the detach reaches the qube depends on how much PipeWire buffers while `pacat-simple-vchan` is blocked.
+@@ -94,7 +94,7 @@
+ | Xen | `xen-hypervisor-4.19.6-7.fc41` |
+ | Audio daemon | `qubes-audio-daemon-4.3.20-1.fc41` |
+ | PipeWire | `pipewire-pulseaudio-1.2.8-1.fc41` |
+-| Test qube | `test-vm`, an offline `fedora-44-xfce` AppVM with kernel `6.18.64-1.qubes.fc41.x86_64` |
++| Test qube | `test-vm`, an offline app qube on `fedora-44-xfce` with kernel `6.18.64-1.qubes.fc41.x86_64` |
+ 
+ The test qube spoke raw `libvchan-xen.so.1` on ports 4713 and 4714. The runs used the real `qubesdb-daemon` in dom0 and the real `qvm-device mic attach/detach`. The recorded source was `auto_null.monitor`, the monitor of the PipeWire `Dummy Output` in dom0. All six runs followed the same steps:
+ 
+@@ -240,14 +240,15 @@
+ - Live runs of the second series: [proof notes of the pull request][proof198]
+ - Minimal patch: [`01-qubes-gui-daemon-pacat-mic-detach.diff`][patch01]
+ - Full patch: [`02-qubes-gui-daemon-pacat-all-fixes.diff`][patch02]
+-- AudioVM configuration: [`docs/community-forum-audio-qube-policy-audit.md`][audioaudit]
++- Audio qube configuration: [`docs/community-forum-audio-qube-policy-audit.md`][audioaudit]
+ 
+ [issue]: https://github.com/QubesOS/qubes-issues/issues/11368
+ [pr198]: https://github.com/QubesOS/qubes-gui-daemon/pull/198
++[pr198c]: https://github.com/QubesOS/qubes-gui-daemon/pull/198#issuecomment-7706639237
+ [trace57]: ../../traces/57-baremetal-pacat-simple-vchan-mic-detach-eavesdropping-pre-and-post.txt
+ [proof198]: ../../proofs/QubesOS__qubes-gui-daemon__198/README.md
+ [patch01]: ../../patches/verified/baremetal-and-community-20261211/01-qubes-gui-daemon-pacat-mic-detach.diff
+ [patch02]: ../../patches/verified/baremetal-and-community-20261211/02-qubes-gui-daemon-pacat-all-fixes.diff
+ [audioaudit]: ../../docs/community-forum-audio-qube-policy-audit.md
+ 
+-Models used: text by Claude Fable 5.2. This repository does not record which models found, tested and patched this issue.
++Models used: text by Claude Fable 5.2 with edits by Claude Opus 5.5. This repository does not record which models found, tested and patched this issue.
+--- a/advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md
++++ b/advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md
+@@ -1,6 +1,6 @@
+ # An expired temporary firewall rule stays active after qubesd restarts
+ 
+-An attacker who controls software in a qube with temporary network access keeps that access after it should have ended. This happens when the Qubes daemon `qubesd` restarts, or the host reboots, before a temporary firewall rule expires. The rule then stays active in `sys-firewall` indefinitely, while `qvm-firewall` and Qube Settings show only your restrictive rules. The firewall is enforced in `sys-firewall`, outside the qube, with rules that you set in dom0. A live test on Qubes OS 4.3.2 showed it: 25 seconds after a 20-second rule had expired, `qvm-firewall` listed only `0 drop`, and the qube still got 2 of 2 ping replies.
++A compromised qube with temporary network access keeps that access after it should have ended. This happens when the Qubes daemon `qubesd` restarts, or the host reboots, before a temporary firewall rule expires. The rule then stays active in `sys-firewall` indefinitely, while `qvm-firewall` and Qube Settings show only your restrictive rules. The attacker controls only the qube. The firewall is enforced in `sys-firewall`, outside the qube, with rules that you set in dom0. A live test on Qubes OS 4.3.2 showed it. `qubesd` was restarted while a 20-second rule was active. After a 25-second wait the rule had expired and `qvm-firewall` listed only `0 drop`, but the qube still got 2 of 2 ping replies.
+ 
+ ## What to do
+ 
+@@ -43,11 +43,11 @@
+ | At a glance | Details |
+ |---|---|
+ | Affected | `qubes-core-dom0-4.3.53-1.fc41.noarch`, tested live on Qubes OS 4.3.2. Upstream `qubes-core-admin` at `afb194637fe5` has the same code. |
+-| Upstream status, checked 14 December 2026 | [`qubes-issues#11319`][issue] is open. The pull request [`qubes-core-admin#999`][pr999] is open. The maintainer requested changes on 11 December. A revision followed the same day (head `cbb0d31331fb`) and waits for another review. |
+-| Fix | The upstream pull request, and standalone patches in this repository. Both are described under "The fix". |
++| Upstream status, checked 15 December 2026 | [`qubes-issues#11319`][issue] is open. The pull request [`qubes-core-admin#999`][pr999] is open. The maintainer requested changes on 11 December. A revision followed the same day (head `cbb0d31331fb`) and waits for another review. |
++| Fix | The upstream pull request, and patches in this repository that need two earlier patches first. Both are described under "The fix". |
+ | Rating in this repository | MEDIUM |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+ Qubes OS lets you give a firewalled qube short-lived network access. You can click "Allow full access for 5 min" in Qube Settings -> Firewall, or run `qvm-firewall <vm> add --before 0 accept expire=+300`. You are affected if you use such rules and `qubesd` restarts while one is active.
+ 
+@@ -67,12 +67,12 @@
+ 
+ | Claim | State of the evidence |
+ |---|---|
+-| The expired rule still passes traffic after the restart | Shown live ([Trace 11][trace11]). 25 seconds past expiration, `qvm-firewall` displayed only `0 drop`. The QubesDB of `sys-firewall` still held `0000 = action=accept`, and the ping succeeded with 2/2 replies and 0% packet loss. |
++| The expired rule still passes traffic after the restart | Shown live ([Trace 11][trace11]). After the restart and a 25-second wait, the 20-second rule had expired and `qvm-firewall` displayed only `0 drop`. The QubesDB of `sys-firewall` still held `0000 = action=accept`, and the ping succeeded with 2/2 replies and 0% packet loss. |
+ | Saving the rules again ends the access | Shown live ([Trace 11][trace11]). The QubesDB of `sys-firewall` changed to `0000 = action=drop`, and `ping` was blocked at once: 0/2, 100% packet loss, `Packet filtered`. |
+ | Loading the rules omits the timer | Verified by the unit test [`test_invariants.py`][unit]. |
+ | Cloning the rules omits the timer | Verified in the source. |
+ | A disposable keeps the access of a copied rule | Observed live once, before any fix, on 5 December 2026 at 23:55 UTC (step 3 of [Trace 41][trace41]). A disposable was preloaded while a temporary `accept expire=+100` rule was active on its template. After the deadline it still sent both `ping` echo requests out through `sys-net`, on stock `qubes-core-dom0-4.3.53`. |
+-| This repository's patch fixes the restart case | Shown live on Qubes OS 4.3.2 ([Trace 28][trace28]). That run was on 3 December 2026, with the earlier standalone `release4.3` revision of the patch. The revision of 9 December, reformatted for lint, is unit-tested in a container. |
++| This repository's patch fixes the restart case | Shown live on Qubes OS 4.3.2 ([Trace 28][trace28]) on 3 December 2026, with the earlier `release4.3` revision of the patch, which still applied on its own. The current revision of 9 December, reformatted for lint and dependent on `11318`, was unit-tested in a container and not run live. |
+ | The patch fixes the disposable case | Unit-tested only. This was not tested live for a disposable. |
+ | The upstream pull request fixes the restart case | Shown live with an installed package built from the pull request ([proof folder][proof999]). |
+ 
+@@ -87,7 +87,7 @@
+ 
+ ### The live test
+ 
+-The test qube is `personal`. It got `accept expire=+20` above `drop`. Then `systemctl restart qubesd` ran before the deadline. Three checks ran 25 seconds past expiration. The first was `qvm-firewall personal list`. The second read the QubesDB of `sys-firewall`. The third was `ping -c 2 -W 2 -n 10.0.2.2` from the qube.
++The test qube is `personal`. It got `accept expire=+20` above `drop`. Then `systemctl restart qubesd` ran before the deadline, and the test waited 25 seconds so that the deadline passed. Three checks followed. The first was `qvm-firewall personal list`. The second read the QubesDB of `sys-firewall`. The third was `ping -c 2 -W 2 -n 10.0.2.2` from the qube.
+ 
+ <details>
+ <summary>Trace 11: the rule is listed as gone but still passes pings after the restart; saving the rules again blocks them (47 lines)</summary>
+@@ -155,7 +155,7 @@
+   reproducers/H05A-01-to-05-core-admin-firewall-and-devices/test_invariants.py
+ ```
+ 
+-A historical result exists for the old combined patch, which is withdrawn and is not a verified fix. It is in [`verification.log`](../../patches/third-pass/verification.log) and refers to [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). That patch applied cleanly to commit `afb194637fe5`. Both `git apply --check` and `git am` passed.
++A historical result exists for the old combined patch, which is withdrawn and is not a verified fix. It is in [`verification.log`](../../patches/third-pass/verification.log) and refers to [`03-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch). That patch applied cleanly to commit `afb194637fe5`. Both `git apply --check` and `git am` passed. The file under that name is now a placeholder without a diff, and the original is kept as [`03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch`](../../patches/third-pass/withdrawn/03-UNSAFE-qubes-core-admin-firewall-restore-devices.patch).
+ 
+ - The test `test_02_h05a_02_firewall_expire_timer_rescheduled_on_load_and_clone` failed before the fix with `rc=1`. It passed after the fix with `rc=0`.
+ - The upstream suite `qubes.tests.firewall` passed, 55/55.
+@@ -205,7 +205,7 @@
+ 
+ ## Code execution: what was checked
+ 
+-The analysis found no path to code execution on the tested paths. The bugs in `qubesd`, the disposable firewall, backup restore, `qmemman` and the app icons live in Python 3 logic and in XML and tag state. On the tested Python and shell paths they perform no native memory writes and don't hijack the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, Admin API and Pillow PNG logic. It observed `PC_CONTROLLED = 0` on the tested paths and `0` command executions, before and after the fixes.
++The tests showed no code execution. The bugs in `qubesd`, the disposable firewall, backup restore, `qmemman` and the app icons live in Python 3 logic and in XML and tag state. On the tested Python and shell paths they perform no native memory writes and don't hijack the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, Admin API and Pillow PNG logic. It observed `PC_CONTROLLED = 0` on the tested paths and `0` command executions, before and after the fixes.
+ 
+ <details>
+ <summary>What the analysis checked</summary>
+@@ -217,7 +217,7 @@
+ - `0` uses of `pickle` or `marshal`
+ - `0` calls with `shell=True` that interpolate guest data
+ 
+-[Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) covers the unusual mechanisms `M10` and `M11`. Jinja2 runs with `autoescape=True` and is immune to template injection (SSTI). `lxml` rejects external entities (`XXE`). `appicons_create` rejects symlinks to `.bashrc` and to `/proc/self/mem`.
++[Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) covers the unusual mechanisms `M10` and `M11`. In its tests, the Jinja2 environment of `qubesd` (`autoescape=True`) rendered a template expression as plain text, so the injection attempt (SSTI) did nothing there. The `lxml` parser it tested rejected external entities (`XXE`). `appicons_create` rejected symlinks to `.bashrc` and to `/proc/self/mem`.
+ 
+ `13/13` adversarial `pytest` suites pass with `0` command executions and `PC_CONTROLLED = 0`, before and after the fixes.
+ 
+@@ -256,4 +256,4 @@
+ [verdict]: ../../verification/adversarial-review/third-pass/v05a-admin-fw-api-verdict.json
+ [ledger]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5.
+--- a/advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-xen-netback-multiqueue-mcast-double-free-and-panics.md
++++ b/advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-xen-netback-multiqueue-mcast-double-free-and-panics.md
+@@ -1,6 +1,6 @@
+ # A qube could crash its net qube through a race in xen-netback
+ 
+-An attacker who controls a networked qube could crash the net qube it is attached to. The qube races two transmit queues of its own virtual network interface. The Linux driver `xen-netback` in the net qube then corrupts a kernel list and panics. That crosses the boundary between a qube and the kernel of its net qube. The precondition is a net qube with 2 vCPUs, which is the default. A live test on Qubes OS 4.3.2 showed the panic of a test net qube that ran the stock kernel `6.18.64-1.qubes`. It did not show code execution in the net qube or an escape to dom0.
++A compromised qube could crash the net qube it is attached to. The qube races two transmit queues of the virtual network interface that it controls. The Linux driver `xen-netback` in the net qube then corrupts a kernel list and panics. That crosses the boundary between a qube and the kernel of its net qube. The precondition is a net qube with 2 vCPUs, which is the default. A live test on Qubes OS 4.3.2 showed the panic of a test net qube that ran the stock kernel `6.18.64-1.qubes`. It did not show code execution in the net qube or an escape to dom0.
+ 
+ Qubes fixed this race on 11 December 2026 with [QSB-129][qsb129]. Two other candidate bugs in the same driver are described below. They were checked in the source and in test harnesses only, and no live effect is published for them.
+ 
+@@ -12,7 +12,11 @@
+ - `6.18.66-2`
+ - `6.12.120-2`
+ 
+-Qubes use the kernel that dom0 provides by default. On 14 December 2026 the fixed kernels were in two repositories, security-testing and current-testing. The `current` repository still had `6.18.64-1`, which is affected. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
++Qubes use the kernel that dom0 provides by default, so the dom0 kernel packages are what the net qubes boot. The driver with the bug runs in the net qube, not in dom0.
++
++On 15 December 2026 the fixed kernels were in two repositories, security-testing and current-testing. The `current` repository still had `6.18.64-1`, which is affected. The current-testing repository also had `6.18.68-1`. It is built from Linux 6.18.68, which contains this fix and the fix for the hash cache panic described below. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
++
++To see which kernel packages are installed, run `rpm -q kernel kernel-latest kernel-612` in dom0. After the restart, `uname -r` inside each net qube shows the kernel it runs. A net qube that runs a kernel from its own distribution, for example a Fedora or Debian kernel installed inside it, needs that distribution's update instead. QSB-129 says the same. If you use Anti Evil Maid, reseal your passphrase after the kernel update.
+ 
+ ### Am I affected?
+ 
+@@ -56,17 +60,17 @@
+ 
+ </details>
+ 
+-This page is not an official Qubes Security Bulletin, and neither is any other advisory in this repository. Nothing here is submitted to the Qubes or Linux security teams without meeting full verification standards. This page claims no credit for XSA-546 and makes no claim about who reported XSA-546 or XSA-547.
++This page is not an official Qubes Security Bulletin, and neither is any other advisory in this repository. Nothing from this repository went to the Qubes or Linux security teams before it met full verification standards. This page claims no credit for XSA-546 and makes no claim about who reported XSA-546 or XSA-547.
+ 
+ | At a glance | Details |
+ |---|---|
+ | Affected | Net qubes that run a kernel older than the QSB-129 packages. `kernel-6.18.64-1.qubes.fc41.x86_64` was tested live. |
+ | Not affected | dom0. A default dom0 hosts no guest VIFs. |
+ | Fixed by | [QSB-129][qsb129] with the fix for [XSA-546][xsa546], for the race. |
+-| Upstream status | [`qubes-issues#11328`][issue] was closed as completed on 12 December 2026, after XSA-546 was applied in `qubes-linux-kernel`. [`qubes-linux-kernel#1427`][pr1427] is closed; XSA-546 was applied directly instead. |
++| Upstream status | [`qubes-issues#11328`][issue] was closed as completed on 12 December 2026, after XSA-546 was applied in `qubes-linux-kernel`. [`qubes-linux-kernel#1427`][pr1427] was closed without a merge, and XSA-546 was applied directly instead. |
+ | Rating in this repository | MEDIUM. The file was renamed from `00d-CRITICAL` to `06-MEDIUM` on 12 December 2026. |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+ Every networked qube of Qubes OS 4.3.2 connects to its upstream net qube through a virtual network interface. `xen-netback.ko` in the net qube's kernel serves that interface. In a default installation the net qubes are `sys-firewall`, `sys-net` and `sys-whonix`. The tested kernel was Linux `6.18.64-1.qubes`.
+ 
+@@ -76,7 +80,7 @@
+ - `feature-xdp-headroom=1` and `feature-ctrl-ring=1` advertised
+ - `CONFIG_PANIC_ON_OOPS=y`, so `panic_on_oops=1`
+ 
+-Any single compromised networked qube can reach the three defects in the kernel of its net qube. This crosses the isolation boundary between an unprivileged AppVM or DispVM and the ring-0 kernel of its net qube, on every default 2-vCPU installation of Qubes OS 4.3.2. That puts the defects inside the Qubes threat model. On a default bare-metal installation dom0 is not affected, because it hosts no guest VIFs.
++Any single compromised networked qube can reach the three defects in the kernel of its net qube. This crosses the isolation boundary between an unprivileged app qube or disposable and the ring-0 kernel of its net qube, on every default 2-vCPU installation of Qubes OS 4.3.2. That puts the defects inside the Qubes threat model. On a default bare-metal installation dom0 is not affected, because it hosts no guest VIFs.
+ 
+ QSB-129 has the title "Use after free in Linux PV backends (XSA-544, XSA-546)". It describes the race in these words: "a qube with an attached net qube could attempt to attack its net qube". Its impact statement is: "If successfully exploited, this could allow the backend to be compromised, but the most probable outcome is a crash." This audit showed only the crash.
+ 
+@@ -85,8 +89,8 @@
+ | Defect | Evidence | Upstream |
+ |---|---|---|
+ | The multicast list race | A live panic before the fix, and a live pass after it | XSA-546, fixed by QSB-129 |
+-| The XDP headroom loop | Source and ASan harness only. At most a hang of the net qube. | Unpatched in Linux mainline on 10 December 2026 |
+-| The hash cache panic | Source and ASan harness only. At most a crash of the net qube. | XSA-547 in Linux mainline. Not part of QSB-129. |
++| The XDP headroom loop | Source and ASan harness only. At most a hang of the net qube. | Not fixed in Linux mainline on 10 December 2026 |
++| The hash cache panic | Source and ASan harness only. At most a crash of the net qube. | XSA-547, in Linux mainline and in Linux 6.18.68. Not part of QSB-129. |
+ 
+ Older versions of this page rated the first defect CRITICAL and the other two HIGH.
+ 
+@@ -109,9 +113,9 @@
+ 
+ ### The multicast list race
+ 
+-`xenvif_mcast_add()` and `xenvif_mcast_del()` are at `drivers/net/xen-netback/netback.c:842-881`. They change the list `vif->fe_mcast_addr` and the counter `vif->fe_mcast_count`, which all queues of a VIF share, with zero locking. They rely on an obsolete comment from the single-queue days, which claims that the NAPI poll serializes the callers.
++The two functions that add and remove multicast addresses, `xenvif_mcast_add()` and `xenvif_mcast_del()`, change a list and a counter that all queues of a VIF share, with no locking. They rely on an obsolete comment from the single-queue days, which claims that the NAPI poll serializes the callers.
+ 
+-Multi-queue `xen-netback` registers an independent `struct napi_struct` per queue (`interface.c:726`). `xenvif_tx_build_gops()` at `netback.c:974-996` dispatches `XEN_NETIF_EXTRA_TYPE_MCAST_{ADD,DEL}` unconditionally, even when `request-multicast-control=0`. The fix for CVE-2026-100081 / XSA-527, commit `34f0f63`, missed this.
++Multi-queue `xen-netback` registers an independent NAPI instance per queue. The transmit path dispatches the multicast add and delete requests unconditionally, even when the guest set `request-multicast-control=0`. The fix for CVE-2026-100081 / XSA-527, commit `34f0f63`, missed this. The functions and lines are listed in the fold "Code locations" under "Disassembly and test harnesses".
+ 
+ <details>
+ <summary>Why both queues can run at the same time on a default 2-vCPU net qube</summary>
+@@ -141,32 +145,32 @@
+ 
+ ### The XDP headroom loop
+ 
+-`read_xenbus_frontend_xdp()` at `xenbus.c:398-414` reads the XenStore key `xdp-headroom`, which the guest can write. It reads the key on connect, or live via `XenbusStateReconfiguring`. It clamps the value only to `XEN_NETIF_MAX_XDP_HEADROOM`, which is `0x7FFF = 32767`. It does not clamp it below `XEN_PAGE_SIZE` (`4096`).
++The driver reads the XenStore key `xdp-headroom`, which the guest can write, on connect and again live when the guest reconfigures. It clamps the value only to the maximum `0x7FFF = 32767`. It does not clamp it below the page size, `4096`.
+ 
+ Only the value `xdp-headroom == 4096` triggers the loop:
+ 
+-1. `xenvif_rx_data_slot()` initializes `offset = 4096`.
+-2. `xenvif_rx_next_chunk()` evaluates `min_t(size_t, frag_len, XEN_PAGE_SIZE - offset) == 0`.
+-3. `xenvif_rx_skb()` loops forever, because `pkt.remaining_len` never decreases. The loop runs in the kernel thread `vifX.Y-qN-guest-rx`. It issues `gnttab_batch_copy()` hypercalls every 64 iterations and never checks `kthread_should_stop()`.
+-4. The guest disconnects, or `qvm-kill` runs. `xenvif_disconnect_queue()` at `interface.c:673-676` then tries to stop the thread with `kthread_stop_put(queue->task)`. It does so from `xenwatch`, while it holds `xenwatch_mutex`. That deadlocks all XenBus operations in `sys-firewall` or `sys-net` permanently.
++1. The receive path starts a data slot at `offset = 4096`.
++2. The next chunk size is the smaller of the fragment length and `4096 - offset`, which is 0.
++3. The receive loop never finishes, because the remaining length never decreases. The loop runs in the kernel thread `vifX.Y-qN-guest-rx`. It issues grant-copy hypercalls every 64 iterations and never checks whether it should stop.
++4. The guest disconnects, or `qvm-kill` runs. The disconnect path then tries to stop the thread from `xenwatch`, while it holds `xenwatch_mutex`. That deadlocks all XenBus operations in `sys-firewall` or `sys-net` permanently.
+ 
+ The hostile verifier added a nuance. The values `4097..32767` do not cause memory corruption or an infinite loop. The unsigned wraparound in C is clamped to `frag_len`. Xen then safely rejects the copy operation `GNTTABOP_copy` with `GNTST_bad_copy_arg`. The result is a harmless packet drop.
+ 
+-The value `xdp-headroom == 4095` has a different effect. It makes `xenvif_update_needed_slots()` severely underestimate the RX ring slots that are required.
++The value `xdp-headroom == 4095` has a different effect. It makes the driver severely underestimate the RX ring slots that are required.
+ 
+ ### The hash cache panic
+ 
+-`xenvif_disconnect_ctrl()` at `interface.c:817-830` calls `xenvif_deinit_hash(vif)` only when `vif->ctrl_irq != 0`. `xenvif_deinit_hash()` at `hash.c:464-467` never resets `vif->hash.alg`, `vif->hash.flags` or `vif->hash.size`. `online=1` keeps `struct xenvif` alive across guest reconnects. So a guest can do this:
++When the control ring goes away, the driver clears the hash state only when a control-ring interrupt was bound (`vif->ctrl_irq != 0`). Even then it never resets the hash algorithm, flags or size. The VIF object stays alive across guest reconnects (`online=1`). So a guest can do this:
+ 
+ 1. Connect with `ctrl-ring-ref` and enable Toeplitz IPv4 hashing.
+ 2. Disconnect, delete `ctrl-ring-ref`, and reconnect with `multi-queue-num-queues >= 2`. Now `ctrl_irq == 0`.
+-3. Trigger one IPv4 packet, so that `xenvif_select_queue()` populates `vif->hash.cache.count >= 1`.
+-4. Disconnect. Because `ctrl_irq == 0`, `xenvif_deinit_hash()` is skipped.
+-5. Reconnect with `ctrl-ring-ref`. `xenvif_init_hash()` immediately executes `BUG_ON(vif->hash.cache.count)`, a `ud2` instruction.
++3. Trigger one IPv4 packet, so that the queue selection fills the hash cache (`vif->hash.cache.count >= 1`).
++4. Disconnect. Because `ctrl_irq == 0`, the hash state is not cleared.
++5. Reconnect with `ctrl-ring-ref`. The hash setup immediately executes `BUG_ON(vif->hash.cache.count)`, a `ud2` instruction.
+ 
+-Under `panic_on_oops=1` that is an instant full kernel panic of the net qube, `sys-firewall` or `sys-net`. The path also leaks slab memory of `struct xenvif_hash_cache_entry` if the VIF is removed while `ctrl_irq == 0`.
++Under `panic_on_oops=1` that is an instant full kernel panic of the net qube. The path also leaks slab memory of `struct xenvif_hash_cache_entry` if the VIF is removed while `ctrl_irq == 0`.
+ 
+-The hostile verifier added a precision. `netdev_core_pick_tx` at `net/core/dev.c:4702-4706` skips `ndo_select_queue` when `dev->real_num_tx_queues == 1`. So the panic requires `multi-queue-num-queues >= 2` on reconnect. Net qubes with 1 vCPU and `max_queues=1` are not affected.
++The hostile verifier added a precision. The network core skips the driver's queue selection when the device has one transmit queue. So the panic requires `multi-queue-num-queues >= 2` on reconnect. Net qubes with 1 vCPU and `max_queues=1` are not affected.
+ 
+ ## Evidence
+ 
+@@ -185,7 +189,7 @@
+ 
+ ### The live panic before the fix
+ 
+-The test used an isolated pair of test qubes: a guest and its net qube, which ran the stock kernel. The traces call them `m401-test` and `m502-test`. A purpose-built module in the guest raced two TX queues with combined event channels. The net qube's unpatched kernel panicked with a `list_del` corruption report:
++The test used an isolated pair of test qubes: a guest and its net qube, which ran the stock kernel. A purpose-built module in the guest raced two TX queues with combined event channels. The net qube's unpatched kernel panicked with a `list_del` corruption report:
+ 
+ ```text
+ [   64.745501] list_del corruption, ffff888011cad440->prev is LIST_POISON2 (dead000000000122)
+@@ -211,7 +215,10 @@
+ 
+ ### Disassembly and test harnesses
+ 
+-The driver module of the live `6.18.64-1.qubes` kernel was disassembled with `objdump`. Standalone harnesses were run under ASan, UBSan, TSan and LSan. They are a separate user-space model, recorded in [Trace 19][trace19].
++The driver module of the live `6.18.64-1.qubes` kernel was disassembled with `objdump`. Standalone harnesses were run under ASan, UBSan, TSan and LSan. They are a separate user-space model, recorded in [Trace 19][trace19]. Each harness fails before the fix and passes after it.
++
++<details>
++<summary>What the disassembly and the harnesses showed, defect by defect</summary>
+ 
+ The race:
+ 
+@@ -227,10 +234,12 @@
+ 
+ The hash cache panic:
+ 
+-- The disassembly confirms `xenvif_disconnect_ctrl` (`0x74da..0x7538`) and `xenvif_deinit_hash` (`0x87a0..0x87b8`). It also confirms the `ud2` of the `BUG_ON` in `xenvif_init_hash`, at `0x8781`.
++- The disassembly confirms `xenvif_disconnect_ctrl` at `0x74da..0x7538` and `xenvif_deinit_hash` at `0x87a0..0x87b8`. It also confirms the `ud2` of the `BUG_ON` in `xenvif_init_hash`, at `0x8781`.
+ - Before the fix, the harness hits `BUG_ON(vif->hash.cache.count == 1)` and a 64-byte LSan leak.
+ - After the fix, it passes with 0 `BUG_ON` and 0 leaks.
+ 
++</details>
++
+ The harness sources are in [`reproducers/fourth-pass/`](../../reproducers/fourth-pass/):
+ 
+ - `test_m4_01_netback_mcast_race.c`
+@@ -243,23 +252,23 @@
+ The race:
+ 
+ - `drivers/net/xen-netback/netback.c:842-881`: `xenvif_mcast_add`, `xenvif_mcast_del`
+-- `netback.c:974-996`: `xenvif_tx_build_gops`
+-- `common.h:225-231, 285-286`
+-- `interface.c:726`: `netif_napi_add` per queue
++- `netback.c:974-996`: `xenvif_tx_build_gops`, which dispatches `XEN_NETIF_EXTRA_TYPE_MCAST_{ADD,DEL}`
++- `common.h:225-231, 285-286`: the shared list `vif->fe_mcast_addr` and counter `vif->fe_mcast_count`
++- `interface.c:726`: `netif_napi_add`, one `struct napi_struct` per queue
+ - `xenbus.c:903-916`: `connect_data_rings`, the selection of a combined event channel
+ 
+ The XDP headroom loop:
+ 
+-- `drivers/net/xen-netback/xenbus.c:398-414, 440-443`: `read_xenbus_frontend_xdp`
+-- `rx.c:42-56, 355-435, 461-487`: `xenvif_rx_data_slot`, `xenvif_rx_next_chunk`, `xenvif_rx_skb`
+-- `interface.c:673-676`: `xenvif_disconnect_queue`, which calls `kthread_stop_put` under `xenwatch_mutex`
++- `drivers/net/xen-netback/xenbus.c:398-414, 440-443`: `read_xenbus_frontend_xdp`, which clamps to `XEN_NETIF_MAX_XDP_HEADROOM` and not below `XEN_PAGE_SIZE`; the live re-read happens via `XenbusStateReconfiguring`
++- `rx.c:42-56, 355-435, 461-487`: `xenvif_rx_data_slot`, `xenvif_rx_next_chunk`, `xenvif_rx_skb`; the loop calls `gnttab_batch_copy` every 64 iterations and never checks `kthread_should_stop`; `xenvif_update_needed_slots` is the slot estimate that `4095` breaks
++- `interface.c:673-676`: `xenvif_disconnect_queue`, which calls `kthread_stop_put(queue->task)` under `xenwatch_mutex`
+ 
+ The hash cache panic:
+ 
+-- `drivers/net/xen-netback/interface.c:817-830`: `xenvif_disconnect_ctrl`
+-- `hash.c:245-288, 453-467`: the `BUG_ON` in `xenvif_init_hash`, and `xenvif_deinit_hash`
++- `drivers/net/xen-netback/interface.c:817-830`: `xenvif_disconnect_ctrl`, which calls `xenvif_deinit_hash` only when `vif->ctrl_irq != 0`
++- `hash.c:245-288, 453-467`: the `BUG_ON` in `xenvif_init_hash`, and `xenvif_deinit_hash` (`hash.c:464-467`), which leaves `vif->hash.alg`, `vif->hash.flags` and `vif->hash.size` as they were; `xenvif_select_queue` fills the cache
+ - `xenbus.c:250-280, 451-452, 684-724`
+-- `net/core/dev.c:4702-4706`: `netdev_core_pick_tx`
++- `net/core/dev.c:4702-4706`: `netdev_core_pick_tx`, which skips `ndo_select_queue` when `dev->real_num_tx_queues == 1`
+ 
+ </details>
+ 
+@@ -267,7 +276,7 @@
+ 
+ ### In Qubes and in Linux
+ 
+-A [cross-check][mainline] on 10 December 2026 found two of the three fixes in the mainline tree of Linus Torvalds. The tree was `torvalds/linux.git`, with `master` at `07aa4b02beee` of 9 December 2026.
++A [cross-check][mainline] on 10 December 2026 found two of the three fixes in the mainline tree of Linus Torvalds. The tree was `torvalds/linux.git`, whose master branch was at `07aa4b02beee` on 9 December 2026.
+ 
+ | Defect | Fix in Linux mainline |
+ |---|---|
+@@ -275,14 +284,14 @@
+ | Hash cache panic | XSA-547, commit `d369d8cad458`: `xen-netback: reset the hash configuration when the control ring goes away`, with `Cc: stable` |
+ | XDP headroom loop | None. The bound on `xdp-headroom` remains unpatched upstream. |
+ 
+-On 10 December 2026 neither XSA commit was in `v6.18.66` or `v6.18.67`. Those releases are the base of the `stable-6.18` branch of qubes-linux-kernel. Following the pull request [`qubes-linux-kernel#1427`][pr1427], marmarek applied XSA-546 directly to two branches of that repository:
++On 10 December 2026 neither XSA commit was in `v6.18.66` or `v6.18.67`. The `stable-6.18` branch of qubes-linux-kernel was then based on those releases. Following the pull request [`qubes-linux-kernel#1427`][pr1427], marmarek applied XSA-546 directly to two branches of that repository:
+ 
+ | Branch | Commit | Package |
+ |---|---|---|
+ | `main` | `ecc055857f` | `7.3.7-2` |
+ | `stable-6.18` | `57f9b7d155` | `6.18.66-2` |
+ 
+-XSA-547 is a denial of service only. Its fix follows the normal Linux `stable` updates. Until a net qube runs a kernel `>= 6.18.66-2`, `xen_netback.max_queues=1` is the mitigation.
++XSA-547 is a denial of service only and is not part of QSB-129. Only XSA-546 was applied on top of `v6.18.66`, so a net qube on `6.18.66-2` still has the hash cache panic. The fix for XSA-547 came with the normal Linux `stable` updates instead. [Linux 6.18.68][cl61868], released on 14 December 2026, contains both fixes. On 15 December 2026 the `stable-6.18` branch of qubes-linux-kernel moved to 6.18.68, and the package `6.18.68-1` was in current-testing. Until a net qube runs such a kernel, the module options under "Until the update is installed" are the candidate mitigation for the hash cache panic. They were not verified by a live run.
+ 
+ ### The split patches in this repository
+ 
+@@ -310,7 +319,7 @@
+ 
+ ## Code execution: what was checked
+ 
+-In plain English: an untrusted guest could crash its network qube, not run code in it. The analysis files the defects under Class A1 / Class C. The driver module has 0 indirect calls. Before the fix, the hardened list check (`CONFIG_LIST_HARDENED`) ends in a deterministic `ud2` trap. `PC_CONTROLLED = 0` holds before and after the fix.
++An untrusted guest could crash its network qube, not run code in it. The analysis files the defects under Class A1 / Class C. The driver module has 0 indirect calls. Before the fix, the hardened list check (`CONFIG_LIST_HARDENED`) ends in a deterministic `ud2` trap. `PC_CONTROLLED = 0` holds before and after the fix.
+ 
+ <details>
+ <summary>What the analysis checked</summary>
+@@ -358,6 +367,7 @@
+ [xsa546]: https://xenbits.xen.org/xsa/advisory-546.html
+ [issue]: https://github.com/QubesOS/qubes-issues/issues/11328
+ [pr1427]: https://github.com/QubesOS/qubes-linux-kernel/pull/1427
++[cl61868]: https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.68
+ [rfc]: https://lore.kernel.org/all/179702565712.2219494.5777281738138446436@proton.me/
+ [rfcreply]: https://lore.kernel.org/all/179705559329.2698305.13793904024539925263@proton.me/
+ [mainline]: ../../verification/verified-patches/linux-upstream-mainline-2026-12-10.md
+@@ -375,4 +385,4 @@
+ [verdict]: ../../verification/adversarial-review/fourth-pass/v-w1-m4-kernel-verdict.json
+ [ledger]: ../../verification/adversarial-review/09-fourth-pass-memory-corruption-ledger.md
+ 
+-Models used: finding and verification by Gemini 4 Neon, as the [fourth-pass ledger][ledger] records. Text by Claude Fable 5.2.
++Models used: finding and verification by Gemini 4 Neon, as the [fourth-pass ledger][ledger] records. Text by Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5.
+--- a/advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md
++++ b/advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md
+@@ -1,6 +1,6 @@
+ # Tightening the firewall of a running qube does not cut its open connections
+ 
+-An attacker who controls software in a running qube keeps connections that the qube opened before you tightened its firewall. `sys-firewall` should cut such connections when the rules change, and when a temporary "Allow full access for X min" rule ends. Two bugs in its revocation code leave many of them open indefinitely. The firewall is enforced in `sys-firewall`, outside the qube, with rules that you set in dom0. The precondition is that the qube opened the connection while the rules still allowed it. A live test on Qubes OS 4.3.2 showed two cases. An open TCP connection to port 18080 survived a new `drop` rule for the ports 2000-20000. A running ping kept getting replies after a full lockdown.
++A compromised qube keeps connections that it opened before you tightened its firewall. `sys-firewall` should cut such connections when the rules change, and when a temporary "Allow full access for X min" rule ends. Two bugs in its revocation code leave many of them open indefinitely. The attacker controls only the qube. The firewall is enforced in `sys-firewall`, outside the qube, with rules that you set in dom0. The precondition is that the qube opened the connection while the rules still allowed it. A live test on Qubes OS 4.3.2 showed two cases. An open TCP connection to port 18080 survived a new `drop` rule for the ports 2000-20000. A running ping kept getting replies after a full lockdown.
+ 
+ ## What to do
+ 
+@@ -37,11 +37,11 @@
+ | At a glance | Details |
+ |---|---|
+ | Affected | `qubes-core-agent-4.3.48-1.fc44.x86_64` with `qubes-core-agent-networking-4.3.48-1.fc44.noarch`, tested live on Qubes OS 4.3.2. Upstream `qubes-core-agent-linux` at `573c5c057134` has the same code. |
+-| Upstream status, checked 14 December 2026 | [`qubes-issues#11321`][issue] is open. The pull request [`qubes-core-agent-linux#704`][pr704] is open. |
++| Upstream status, checked 15 December 2026 | [`qubes-issues#11321`][issue] is open. The pull request [`qubes-core-agent-linux#704`][pr704] is open. |
+ | Fix | The upstream pull request, and standalone patches in this repository. Both are described under "The fix". |
+ | Rating in this repository | MEDIUM |
+ 
+-## Who is affected
++## Who is affected, and why it is in the threat model
+ 
+ You are affected if you change the firewall rules of a qube while it runs, or use temporary rules. The bugs break the revocation that `qvm-firewall` in dom0 promises, and the end of an `expire=` rule. This happens in a default installation of Qubes OS 4.3.2, and the attacker needs no root access in `sys-firewall` or dom0. That puts the bugs inside the Qubes threat model.
+ 
+@@ -73,7 +73,7 @@
+ 
+ Even if you lock a running qube down completely to `0 drop`, an established ICMP Echo flow continues. So does a GRE or 6in4 tunnel. The flow can exchange arbitrary payloads in both directions indefinitely, as long as one packet every `< 30` seconds refreshes the conntrack timer.
+ 
+-DNS flows are affected on `sys-net` and on a VPN net qube. There, `dnat-dns` translates `10.139.1.1:53` to an upstream resolver such as `10.0.2.3`. The conntrack listing shows `dst=10.139.1.1` first, while `/etc/resolv.conf` holds `10.0.2.3`. So `drop specialtarget=dns` fails to remove existing DNS flows there.
++DNS flows are affected on `sys-net` and on a VPN net qube. There, `dnat-dns` sends the virtual DNS address `10.139.1.1:53` on to an upstream resolver. `/etc/resolv.conf` lists that upstream resolver, for example `10.0.2.3`, but the conntrack listing shows the virtual address first. So `drop specialtarget=dns` fails to remove existing DNS flows there.
+ 
+ ## What was shown, and what was not
+ 
+@@ -84,7 +84,7 @@
+ | ICMP payloads pass in both directions after drop-all | Verified in a real Linux kernel with `ip netns`, by the [namespace test][netns]. |
+ | GRE, IPIP and 6in4 flows, and DNS flows behind `dnat-dns` | Source analysis and unit tests. Not shown live. |
+ | This repository's patch removes the entries | Shown live on Qubes OS 4.3.2 ([Trace 28][trace28]). The active `dport=18080` and ICMP entries were evicted, with `delta=0` ping replies. |
+-| The upstream pull request cuts both flows | Shown live on bare metal with installed packages ([proof folder][proof704]). |
++| The upstream pull request cuts the open TCP connection and the running ping | Shown live on bare metal with installed packages ([proof folder][proof704]). Its changes for IPv6 link-local addresses and for the Qubes virtual DNS addresses were unit-tested only. |
+ 
+ ## Evidence
+ 
+@@ -152,18 +152,18 @@
+ PYTHONDONTWRITEBYTECODE=1 python3 reproducers/H12-01-to-04-firewall-nftables/verify_netfilter_invariants.py
+ ```
+ 
+-Historical results exist for the old combined patch 05, which is withdrawn, must not be applied and is not a verified fix. They are in [`verification.log`](../../patches/third-pass/verification.log). That [patch](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) applied cleanly to commit `573c5c057134`. Both `git apply --check` and `git am` passed.
++Historical results exist for the old combined patch 05, which is withdrawn, must not be applied and is not a verified fix. They are in [`verification.log`](../../patches/third-pass/verification.log). That [patch](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch) applied cleanly to commit `573c5c057134`. Both `git apply --check` and `git am` passed. The file under that name is now a placeholder without a diff, and the original is kept as [`05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch`](../../patches/third-pass/withdrawn/05-UNSAFE-qubes-core-agent-linux-firewall-and-nftables.patch).
+ 
+ - Two tests failed before the fix with `rc=1` and passed after the fix with `rc=0`. They are `test_h12_01_integer_port_range_comparison` and `test_h12_02_portless_conntrack_and_dnat_dns`.
+ - The upstream suite `qubesagent.test_firewall` passed, 22/22.
+ 
+ ## Why it happens
+ 
+-The port range bug. `is_blocked()` splits `rule['dstports']` on `'-'`. It then evaluates `rule_port_range[0] <= con_dport and con_dport <= rule_port_range[1]` on Python `str` objects instead of integers. The upstream unit tests at `test_firewall.py:545-546` only cover strings with the same number of digits: `80-80` against `80`, and `90-92` against `91`. Every range with mixed digit counts gets the lexicographical order wrong. Examples are `1-1024`, `80-443`, `1024-65535` and `2000-20000`.
++For port ranges, `is_blocked()` splits the `dstports` value of the rule at the hyphen. It then evaluates `rule_port_range[0] <= con_dport and con_dport <= rule_port_range[1]` on Python `str` objects instead of integers. The upstream unit tests at `test_firewall.py:545-546` only cover strings with the same number of digits, such as the range 80-80 against port 80 and 90-92 against 91. Every range with mixed digit counts gets the lexicographical order wrong. Examples are the ranges 1-1024, 80-443, 1024-65535 and 2000-20000.
+ 
+-The portless flows. Linux `nf_conntrack` tracks ICMP echo sessions by `(src, dst, type/code group, id)`. It tracks GRE, IPIP and 6in4 flows too. None of them has a `dport=` token in `conntrack -L`. Line `230` drops them completely: `if not dst or not dport: continue`. `conntrack_drop()` passes `--dport` unconditionally.
++For protocols without ports, Linux `nf_conntrack` tracks ICMP echo sessions by `(src, dst, type/code group, id)`. It tracks GRE, IPIP and 6in4 flows too. None of them has a `dport=` token in `conntrack -L`. Line `230` drops them completely: `if not dst or not dport: continue`. `conntrack_drop()` passes `--dport` unconditionally.
+ 
+-The DNS flows. For DNS before DNAT (`10.139.1.1:53`), `conntrack -L` emits the original virtual Qubes DNS destination before the reply tuple after DNAT. That destination does not match `/etc/resolv.conf` on `sys-net` or on VPN net qubes.
++For DNS before DNAT (`10.139.1.1:53`), `conntrack -L` emits the original virtual Qubes DNS destination before the reply tuple after DNAT. That destination does not match `/etc/resolv.conf` on `sys-net` or on VPN net qubes.
+ 
+ <details>
+ <summary>Code locations in qubes-core-agent-linux and qubes-core-admin</summary>
+@@ -190,13 +190,18 @@
+ - [`11321-qubes-core-agent-linux-conntrack-tightening-main.patch`](../../patches/verified/core-python/11321-qubes-core-agent-linux-conntrack-tightening-main.patch)
+ - [`11321-qubes-core-agent-linux-conntrack-tightening-r43.patch`](../../patches/verified/core-python/11321-qubes-core-agent-linux-conntrack-tightening-r43.patch)
+ 
+-It adds a numeric comparison of port ranges, and conntrack eviction for TCP, UDP, SCTP, ICMP, `[OFFLOAD]` entries and IPv6 DNS. It changes `qubesagent/firewall.py` in four ways:
++It adds a numeric comparison of port ranges, and conntrack eviction for TCP, UDP, SCTP, ICMP, `[OFFLOAD]` entries and IPv6 DNS.
++
++<details>
++<summary>The four changes in qubesagent/firewall.py</summary>
+ 
+ - It converts `con_dport` and the bounds of `rule['dstports']` to `int` in `is_blocked()`.
+ - In `conntrack_get_connections()` it retains portless connections (`dport=None`). It also retains numeric protocol numbers for `unknown <num>` entries, and it stops at the second `src=`, the reply tuple.
+ - It omits `--dport` in `conntrack_drop()` when `con[2] is None`.
+ - It handles `icmp` and `icmpv6` matching and portless rules cleanly in `is_blocked()`. It adds `/qubes-netvm-primary-dns` and `/qubes-netvm-secondary-dns` from QubesDB to `dns_servers`, alongside `/etc/resolv.conf`.
+ 
++</details>
++
+ The live test after the fix is [Trace 28][trace28], on Qubes OS 4.3.2. The [patch index](../../patches/verified/core-python/README.md) has the logs.
+ 
+ The patch replaces the [withdrawn combined patch 05](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch), which is listed in [WITHDRAWN.md](../../patches/WITHDRAWN.md).
+@@ -205,7 +210,7 @@
+ 
+ ## Code execution: what was checked
+ 
+-In plain English: bugs in the firewall, in `conntrack`, in IPv6 RDNSS and in the VPN kill switch can let unwanted network packets through when unpatched. They never execute attacker code or control the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, scripts with a fixed argv, and declarative virtual registers of the kernel `nf_tables`. Structurally, `PC_CONTROLLED = 0` before and after the fixes.
++Bugs in the firewall, in `conntrack`, in IPv6 RDNSS and in the VPN kill switch can let unwanted network packets through when unpatched. They never execute attacker code or control the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, scripts with a fixed argv, and declarative virtual registers of the kernel `nf_tables`. Structurally, `PC_CONTROLLED = 0` before and after the fixes.
+ 
+ <details>
+ <summary>What the analysis checked</summary>
+@@ -252,4 +257,4 @@
+ [verdict]: ../../verification/adversarial-review/third-pass/v12-net-fw-whonix-verdict.json
+ [ledger]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Opus 5.5.
+--- a/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
++++ b/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
+@@ -1,6 +1,6 @@
+ # A qube can hide the name in its title bar and three sides of its window frame
+ 
+-An attacker who controls a qube with a GUI can make one of its own windows cover the qube name in its title bar. The window also covers the colored frame on its left, right and bottom sides, and only a thin band in the qube's color stays visible at the top. The name and the frame are how dom0 tells you which qube a window belongs to. Root inside the qube is enough, and no user action is needed. The precondition is that popup windows are allowed for the qube, which is the default. A live test on Qubes OS 4.3.2 with the default Xfce desktop showed it in 5 of 5 trials, on `qubes-gui-daemon` 4.3.18 and on 4.3.20. The test was assisted: a test program took the place of the GUI agent in the qube.
++A compromised qube with a GUI can make one of its own windows cover the qube name in its title bar. The window also covers the colored frame on its left, right and bottom sides, and only a thin band in the qube's color stays visible at the top. The name and the frame are how dom0 tells you which qube a window belongs to. Root inside the qube is enough, and no user action is needed. The precondition is that popup windows are allowed for the qube, which is the default. A live test on Qubes OS 4.3.2 with the default Xfce desktop showed it in 5 of 5 trials, on `qubes-gui-daemon` 4.3.18 and on 4.3.20. The test was assisted: a test program took the place of the GUI agent in the qube.
+ 
+ ## What to do
+ 
+@@ -57,9 +57,9 @@
+ 
+ | At a glance | Details |
+ |---|---|
+-| Affected | `qubes-gui-daemon` 4.3.18 and 4.3.20, on the default Xfce desktop. On 14 December 2026 the newest package in the Qubes 4.3 repositories was 4.3.20-1. |
++| Affected | `qubes-gui-daemon` 4.3.18 and 4.3.20, on the default Xfce desktop. On 15 December 2026 the newest package in the Qubes 4.3 repositories was 4.3.20-1. |
+ | Who can trigger it | A compromised qube with a GUI. A qube is protected only if its feature `gui-override-redirect` is `disabled`. By default the feature is allowed. |
+-| Upstream status, checked 14 December 2026 | [`qubes-issues#11351`][issue] is open. The PGP-signed pull request [`qubes-gui-daemon#193`][pr193], which fixes only this issue, is open. |
++| Upstream status, checked 15 December 2026 | [`qubes-issues#11351`][issue] is open. The PGP-signed pull request [`qubes-gui-daemon#193`][pr193], which fixes only this issue, is open and in review. |
+ | Fix | The upstream pull request and the patch series of this repository, described under "The fix". No released package contains a fix. |
+ | Rating in this repository | MEDIUM. This repository rates the issue against earlier GUI bulletins (QSB-073, QSB-072, QSB-128). The rating is not the upstream priority. The Qubes maintainers labelled the issue `P: major` on 9 December, so the titles of the upstream issue and pull request end in `[sec:high]`. |
+ 
+@@ -102,7 +102,7 @@
+ | Claim | State of the evidence |
+ |---|---|
+ | Stock builds reach the faulty state | Shown live in an assisted test ([Trace 42][trace42]): 5 of 5 trials on the installed 4.3.18, and 5 of 5 with the `qubes-guid` binary from the signed 4.3.20 package. Shown again with 4.3.20 installed and started normally ([Trace 52][trace52]): 5/5. |
+-| The fix prevents it | Shown live: 0 of 5 on both versions with the patch ([Trace 42][trace42]), and 0/5 with the pull request on the installed 4.3.20 ([Trace 52][trace52]). |
++| The fix prevents it | Shown live: 0 of 5 on both versions with the patch ([Trace 42][trace42]), and 0/5 with the pull request's `qubes-guid` bind-mounted over the installed 4.3.20 binary ([Trace 52][trace52]). |
+ | The workaround prevents it | Shown live: 0 of 5 on 4.3.18 ([Trace 42][trace42], run 5) and 0 of 5 with the 4.3.20 binary ([Trace 43][trace43], part B). Also 0/5 after a full restart of the qube, and 0/5 with the global default ([Trace 52][trace52]). |
+ 
+ These things were not shown:
+@@ -128,7 +128,7 @@
+ | Date | Trace 42 ran on 8 December 2026. |
+ | GUI daemon in dom0 | `qubes-gui-daemon-4.3.18-1.fc41`, installed |
+ | Other dom0 packages | `xen-hypervisor-4.19.6-6.fc41`, `xfwm4-4.18.0-4.fc41`, `xorg-x11-server-Xorg-21.1.23-3.fc41`, `qubes-core-dom0-4.3.53-1.fc41` |
+-| Test qube | `t42-gui-vm`, an AppVM on `fedora-44-xfce`, label red, no network, `qubes-gui-agent-4.3.21-1.fc44` |
++| Test qube | `t42-gui-vm`, an app qube on `fedora-44-xfce`, label red, no network, `qubes-gui-agent-4.3.21-1.fc44` |
+ 
+ The test was assisted in two ways. Inside the test qube the real GUI agent was stopped, and a small test program sent the GUI messages in its place. In dom0 the test started `qubes-guid` for that qube by hand.
+ 
+@@ -140,7 +140,7 @@
+ - The 2-pixel border that `qubes-guid` draws was complete on the top side, with 816 of 816 pixels. It was missing on the other three: bottom 0 of 816, left 4 of 642, right 4 of 642.
+ - The window manager's colored frame on the left, right and bottom was completely covered by pixels that the qube controls.
+ 
+-What stayed visible in the qube's color was a band 9 pixels high across the full width of the window. It consists of the upper 7 rows of the title bar, without any text, and directly below them the top strip of the border. The window's button in the panel also kept the colored icon of the qube.
++What stayed visible in the qube's color was a band 9 pixels high across the full width of the window. It consists of the upper 7 rows of the title bar, without any text, and directly below them the top strip of the border. The panel button of the window also kept the colored qube icon.
+ 
+ With the same two versions plus this repository's patch, the window was an ordinary framed window with its full title bar in 5 of 5 trials each, so 0 of 5 were faulty. The same holds for the workaround on stock 4.3.18. [Trace 43][trace43], part B, repeated the workaround with the signed 4.3.20 binary: 5 of 5 faulty without the setting, 0 of 5 with it.
+ 
+@@ -183,7 +183,7 @@
+ 
+ The 4 pixels on the left and on the right in the last row are the ends of the top strip.
+ 
+-Other things in the same screenshots still point to the qube. The window's button in the Xfce panel keeps the red icon of the qube and the title of the window itself. The panel never shows the `[qube-name]` prefix, with or without this bug. The window stays inside the work area and does not cover the panel. X still reports it as a managed window (`wm_state=1`).
++Other things in the same screenshots still point to the qube. The window's button in the Xfce panel keeps the red qube icon and the window title. The panel never shows the `[qube-name]` prefix, with or without this bug. The window stays inside the work area and does not cover the panel. X still reports it as a managed window (`wm_state=1`).
+ 
+ ### The other states
+ 
+@@ -204,12 +204,12 @@
+ 
+ </details>
+ 
+-## How it happens, in plain English
++## How it happens
+ 
+ 1. The qube minimizes one of its windows. The window manager (Xfwm4) keeps the window inside its frame, iconified.
+ 2. The qube then hides the window. Stock `qubes-guid` only unmaps it and does not withdraw it from the window manager. So the window stays inside the frame, which the trace reports as `STILL_IN_WM_FRAME`.
+ 3. The qube sends "show", "hide", "show as popup" in quick succession. `qubes-guid` turns on popup mode (override-redirect) while the window manager is mapping the frame again. The result is a popup-mode window inside a window-manager frame: `BAD(framed+ovr+mapped)`.
+-4. The qube asks for its window at (0,0). Because the window is in popup mode, `qubes-guid` moves it itself and the window manager is not asked. The position is computed for the whole screen but applied inside the frame. `force_on_screen()` moves (0,0) below the 31-pixel panel to (0, 31). `moveresize_vm_window()` then subtracts the left edge of the frame (4) and the height of the title bar (24), which gives (-4, +7) inside the frame. So the window starts 7 rows below the top of the title bar, on top of it.
++4. The qube asks for its window at (0,0). Because the window is in popup mode, `qubes-guid` moves it itself and the window manager is not asked. The position is computed for the whole screen but applied inside the frame. `force_on_screen()` moves the position below the 31-pixel panel, so the vertical position goes from 0 to 31. `moveresize_vm_window()` then subtracts 4 for the left edge of the frame and 24 for the height of the title bar. That gives the position (-4, +7) inside the frame. So the window starts 7 rows below the top of the title bar, on top of it.
+ 5. If the requested size is larger than the frame, as in state C, the window covers the colored strips of the frame on the left, right and bottom. It is cut off only at the outer edge of the frame. The 2-pixel border of `qubes-guid` is still drawn into the window, but on those three sides it lies outside the frame and is not on screen.
+ 
+ Steps 4 and 5 are a reading of the source. Both functions are the same in `v4.3.18` and `v4.3.20`. The screenshots are the evidence.
+@@ -365,7 +365,7 @@
+ 
+ For Trace 42, the dom0 of the lab had 4.3.18 installed and was not updated to `security-testing`. The 4.3.20 binary was copied out of the official signed RPM and run from `/var/tmp/t42`. The package was not installed. So this trace did not check whether the rest of that dom0 was at the newest level of `current` + `security-testing`. `rpm -V qubes-gui-daemon` was clean before and after the test.
+ 
+-Upstream was checked at about 03:05 UTC on 8 December 2026. `release4.3` was at `0542143e1b`, the tag `v4.3.20`, with no newer 4.3 tag.
++Upstream was checked at about 03:05 UTC on 8 December 2026. The `release4.3` branch was at `0542143e1b`. That commit is the tag `v4.3.20`, and no newer 4.3 tag existed.
+ 
+ [Trace 52][trace52] completed the picture on 10 December 2026. `qubes-gui-daemon-4.3.20-1.fc41` was installed in dom0 and started normally by `qvm-start-daemon`.
+ 
+@@ -374,13 +374,13 @@
+ | Unpatched `4.3.20`, and a control rebuild without the pull request | `5/5` |
+ | `gui-override-redirect=disabled` on the qube, after a full `qvm-shutdown --wait && qvm-start` | `0/5` |
+ | `gui-default-override-redirect=disabled` on dom0 | `0/5` |
+-| `4.3.20` with the pull request | `0/5` |
++| `4.3.20` with the pull request, its `qubes-guid` bind-mounted over the installed binary | `0/5` |
+ 
+ ## The workaround in detail
+ 
+ `qvm-features <qube> gui-override-redirect disabled` applies from the next start of that qube's GUI daemon. It was tested live twice by running `qvm-start-daemon <qube>` on the running qube. The first test used the installed 4.3.18 ([Trace 42][trace42], run 5). The second used the `qubes-guid` from the signed 4.3.20 package ([Trace 43][trace43], part B). The result was 0 of 5 faulty each time. With the same 4.3.20 binary and no setting, 5 of 5 were faulty. Those two tests did not restart the qube. [Trace 52][trace52] later did.
+ 
+-How it works: `qvm-start-daemon` writes `override_redirect = "disabled";` into `/var/run/qubes/guid-conf.<xid>`. It starts `qubes-guid` with `-C /var/run/qubes/guid-conf.<xid>` and does not put the setting on the command line. Starting `qubes-guid` by hand with the long option `--override-redirect=disabled` had the same effect ([Trace 43][trace43], run B3: 0 of 5). There is no short option.
++How it works: `qvm-start-daemon` writes `override_redirect = "disabled";` into the configuration file of the qube's GUI daemon. That file is `/var/run/qubes/guid-conf.<xid>`. It starts `qubes-guid` with `-C /var/run/qubes/guid-conf.<xid>` and does not put the setting on the command line. Starting `qubes-guid` by hand with the long option `--override-redirect=disabled` had the same effect ([Trace 43][trace43], run B3: 0 of 5). There is no short option.
+ 
+ The workaround does not change the first step of the sequence. A minimized window is still not withdrawn properly when the qube hides it, so run 5 reports `STILL_IN_WM_FRAME` as on stock. The workaround stops the popup step, so the faulty state is not reached.
+ 
+@@ -402,9 +402,9 @@
+ 
+ ## The fix
+ 
+-The fix is commit 1/2 of the series in [`patches/verified/post-saturation/p4-gui-x11/`][p4readme]. It is filed upstream as the pull request [`qubes-gui-daemon#193`][pr193]. Commit 2/2 fixes an unrelated exit of the GUI daemon on `_NET_WORKAREA`, which only dom0 can trigger and which [Advisory 47][adv47] describes.
++The fix is commit 1/2 of the series in [`patches/verified/post-saturation/p4-gui-x11/`][p4readme]. It is filed upstream as the pull request [`qubes-gui-daemon#193`][pr193]. In a [review comment][pr193c] of 15 December 2026, marmarek asked whether a simpler check would be enough: refusing a change of `override_redirect` while a map request is pending or a local frame exists. Commit 2/2 fixes an unrelated exit of the GUI daemon on `_NET_WORKAREA`, which only dom0 can trigger and which [Advisory 47][adv47] describes.
+ 
+-In plain English, the fix does three things:
++The fix does three things:
+ 
+ - When a qube hides a minimized window, `qubes-guid` now withdraws it properly from the window manager (ICCCM section 4.1.4). Both then agree that the window is no longer managed.
+ - `qubes-guid` never switches a window to popup mode while a request to the window manager to show it may still be pending, or while the window sits in a window-manager frame. It remembers the request by its X request number, and it asks the X server for the window's parent before it grants popup mode.
+@@ -429,7 +429,7 @@
+ 
+ Both did a placement review on 8 December 2026. They worked independently on the recording, the 20 screenshots and the binaries of Trace 42. Both concluded: promote, MEDIUM. The reports are the [first placement review][rev1] and the [second placement review][rev2].
+ 
+-The code of the fix was reviewed earlier, with assisted lab runs. The first reviewer's [code review][rev3] ended with "round 2: code PASS". The second reviewer's [cross-signoff][rev4] ended in Round 4 with `6/6` PASS.
++The code of the fix was reviewed earlier, with assisted lab runs. The first reviewer's [code review][rev3] ended with "round 2: code PASS". The second reviewer's [cross-signoff][rev4] ended in its fourth round with `6/6` PASS.
+ 
+ ## Limits of the evidence
+ 
+@@ -440,7 +440,7 @@
+ | Screenshots exist for trial 0 of each run only | Trials 1 to 4 are text lines with the same numbers. The same counting code produced them, and both reviewers checked that code against the trial-0 screenshots. The count of 5 of 5 is taken from state C. States B and D were measured in trial 0 only. |
+ | One screen size, one window size per state, one theme, one label color | 1280x800; 400x300 and 600x450; default theme; red. No other panel layout was tested live. |
+ | Nothing was tested with a person | The trace measures pixels and X window state. |
+-| Something stays visible | A 9-pixel band in the qube's color across the top of the window, and the colored icon of the qube on the panel button. The band is 7 upper rows of the title bar plus the 2-pixel top border. That is why this is MEDIUM and not HIGH. |
++| Something stays visible | A 9-pixel band in the qube's color across the top of the window, and the colored qube icon on the panel button. The band is 7 upper rows of the title bar plus the 2-pixel top border. That is why this is MEDIUM and not HIGH. |
+ | Placement is a judgement | Both reviewers applied the rule of this repository and the Qubes bulletins above. A reader who requires that no label color at all remains would keep this item in folder `02`. |
+ 
+ <details>
+@@ -481,7 +481,7 @@
+ 
+ ## Code execution: what was checked
+ 
+-In plain English: these bugs in the GUI daemon and the window manager affect window borders or clipboard state, or cause a clean `exit(1)`. None of them corrupts memory or controls the instruction pointer. The analysis files them under Class A1: control of the program counter is structurally absent before and after the fix, with `PC_CONTROLLED = 0`.
++These bugs in the GUI daemon and the window manager affect window borders or clipboard state, or cause a clean `exit(1)`. None of them corrupts memory or controls the instruction pointer. The analysis files them under Class A1: control of the program counter is structurally absent before and after the fix, with `PC_CONTROLLED = 0`.
+ 
+ <details>
+ <summary>What the analysis checked</summary>
+@@ -508,6 +508,7 @@
+ 
+ [issue]: https://github.com/QubesOS/qubes-issues/issues/11351
+ [pr193]: https://github.com/QubesOS/qubes-gui-daemon/pull/193
++[pr193c]: https://github.com/QubesOS/qubes-gui-daemon/pull/193#discussion_r4928925920
+ [trace42]: ../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt
+ [cast42]: ../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.cast
+ [trace43]: ../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt
+@@ -547,4 +548,4 @@
+ [s5c]: ../../traces/42-shots/run5-workaround-qvm-features-t0-C-600x450.png
+ [s5d]: ../../traces/42-shots/run5-workaround-qvm-features-t0-D-fullscreen.png
+ 
+-Models used: placement reviews and code reviews by Claude Fable 5.2 as the first reviewer and Gemini 4 Carbon as the second. Text by Claude Fable 5.2, with a small edit by Claude Opus 5.5. This repository does not record which models found, tested and patched this issue.
++Models used: placement reviews and code reviews by Claude Fable 5.2 as the first reviewer and Gemini 4 Carbon as the second. Text by Claude Fable 5.2, with edits by Claude Opus 5.5. This repository does not record which models found, tested and patched this issue.
+--- a/advisories/01-in-qubes-threat-model-qsb/README.md
++++ b/advisories/01-in-qubes-threat-model-qsb/README.md
+@@ -1,12 +1,12 @@
+ # Reports about Qubes isolation
+ 
+-This folder lists the reports about Qubes isolation that are still active, most important first. None of these pages is an official Qubes Security Bulletin. For a plain-English start, read the [ranked overview][overview] or the [tested workarounds][workarounds]. Retracted pages moved to [`../retracted/`][retracted] on 12 December 2026.
++This folder lists the active reports about Qubes isolation, most important first. In each one the attacker is a compromised qube that controls its own software, or in the first report a compromised stubdomain. It acts against a protection that dom0, Xen or a net qube provides. The second column of the table says what the live tests on Qubes OS 4.3.2 showed, and where they needed help from the lab. None of these pages is an official Qubes Security Bulletin. For a plain-English start, read the [ranked overview][overview] or the [tested workarounds][workarounds]. Retracted pages moved to [`../retracted/`][retracted] on 12 December 2026.
+ 
+ This audit used third-party AI services. Material shared with them and published here cannot be treated as confidential. The [security and disclosure guidance][security] explains this.
+ 
+ ## The reports, most important first
+ 
+-Each row is one report. In every row the attacker is a compromised qube, or a compromised stubdomain in the first row. The last column gives the state of the fix on 14 December 2026. The sections below the table give the traces, the upstream state and the fix for each report.
++The last column gives the state of the fix on 15 December 2026. The sections below the table give the traces, the upstream state and the fix for each report.
+ 
+ | Advisory and impact in plain English | How it was proven | Verified fix |
+ |---|---|---|
+@@ -15,10 +15,10 @@
+ | [`01-HIGH`][a01]: dom0 uses freed kernel memory when a block device is torn down. | Live, [Trace 17][t17] | Fixed by [QSB-129][qsb129] in three dom0 kernels, such as `6.18.66-2`. They are only in security-testing and current-testing. |
+ | [`02-HIGH`][a02]: a qube hides the colored border of its popup windows. | Live on the dom0 display, [Trace 29][t29] | Fixed by [QSB-128][qsb128] in version 4.3.20 of the GUI daemon. It is only in security-testing and current-testing. |
+ | [`05-HIGH`][a05h]: a qube keeps receiving microphone audio after the microphone is detached. | Live on bare metal, [Trace 57][t57] | A patch tested on bare metal. The upstream pull request is open. |
+-| [`05-MEDIUM`][a05m]: a temporary firewall rule stays active after it expired, if `qubesd` restarted before. | Live, [Trace 11][t11] | A patch tested live, [Trace 28][t28]. The upstream pull request is open. |
++| [`05-MEDIUM`][a05m]: a temporary firewall rule stays active after it expired, if `qubesd` restarted before. | Live, [Trace 11][t11] | An earlier revision of the patch was tested live, [Trace 28][t28]. The upstream pull request is open. |
+ | [`07-MEDIUM`][a07]: tightening the firewall of a running qube does not cut flows that are already open. | Live, [Trace 12][t12] | A patch tested live, [Trace 28][t28]. The upstream pull request is open. |
+ | [`08-MEDIUM`][a08]: a qube hides the name in its title bar and three sides of its window frame. | Live in an assisted test, [Trace 42][t42] | A patch tested live. The upstream pull request is open. |
+-| [`06-MEDIUM`][a06]: a qube crashes its net qube through a race in the netback driver. | Live, [Trace 25][t25]. Only the crash was shown. | Fixed by [QSB-129][qsb129] in three dom0 kernels, such as `6.18.66-2`. They are only in security-testing and current-testing. |
++| [`06-MEDIUM`][a06]: a qube crashes its net qube through a race in the netback driver. | Live, [Trace 25][t25]. Only the crash was shown. | Fixed by [QSB-129][qsb129] in three dom0 kernel packages, such as `6.18.66-2`, which net qubes boot by default. They are only in security-testing and current-testing. |
+ 
+ ## Official Qubes bulletins for reports in this folder
+ 
+@@ -38,7 +38,7 @@
+ 
+ ### 00a-HIGH: the Xen `ioreq` page lifetime
+ 
+-A compromised device-model stubdomain kept read and write access to a host page after Xen reassigned it. The test used the stubdomains `sys-usb-dm` and `sys-net-dm`. The page moved between `sys-usb` and `sys-net`. Showing dom0 execution required deliberate lab assistance. [Trace 23][t23] is the run before the fix and [Trace 33][t33] the run after it.
++A compromised device-model stubdomain kept read and write access to a host page after Xen reassigned it. The test used the stubdomains `sys-usb-dm` and `sys-net-dm`. The page moved between `sys-usb` and `sys-net`. The dom0 code execution was shown only with a test helper in dom0. [Trace 23][t23] is the run before the fix and [Trace 33][t33] the run after it.
+ 
+ The fix is [`11325-xen-419-ioreq-p2m-uaf.patch`][p11325]. It was booted and verified live. In Trace 33 the probe reported `PROBE_MAPPED=0` from dom0 and from both stubdomains. It supersedes the snapshot [`01-xen-419`][p01xen]. It is not part of the Xen `4.19.6-7` / QSB-126 update, which adds only XSA-543.
+ 
+@@ -46,8 +46,8 @@
+ 
+ - [`qubes-issues#11325`][i11325] is the issue. The finding was reported to `security@xenproject.org`.
+ - [`qubes-vmm-xen#227`][pr227] was declined: "we will apply the official patch when available".
+-- The duplicate [`qubes-vmm-xen#228`][pr228] was opened on 11 Dec and closed by this audit on 12 Dec with an apology.
+-- An [RFC patch][rfc11325] was posted publicly to xen-devel on 11 Dec.
++- The duplicate [`qubes-vmm-xen#228`][pr228] was opened on 11 December 2026 and closed by this audit on 12 December 2026 with an apology.
++- An [RFC patch][rfc11325] was posted publicly to xen-devel on 11 December 2026.
+ 
+ ### 04-HIGH: the disposable firewall
+ 
+@@ -55,7 +55,7 @@
+ 
+ The fix is [`11318-qubes-core-admin-dispvm-firewall-{main,r43}.patch`][corepy]. It was verified live: `0 drop` was preserved across a `qubesd` restart in Trace 28. A [direct-save workaround][workarounds] exists. The [old patch 03][p03] is withdrawn.
+ 
+-Upstream, [`qubes-issues#11318`][i11318] and the pull request [`qubes-core-admin#1000`][pr1000] were open on 14 December 2026.
++Upstream, [`qubes-issues#11318`][i11318] and the pull request [`qubes-core-admin#1000`][pr1000] were open on 15 December 2026.
+ 
+ ### 01-HIGH: the `xen-blkback` use after free in dom0
+ 
+@@ -76,7 +76,7 @@
+ - `main`, at `4d8c2519ec`
+ - `release4.3`, as `v4.3.20` (`0542143e1b`)
+ 
+-On 14 December 2026, `qubes-gui-daemon-4.3.20-1.fc41` was in `current-testing`/`security-testing`, while `current` had `4.3.18-1.fc41`. The upstream fix in `4.3.20` was also checked again live on the dom0 display, in an assisted test: `0/1264 -> 1264/1264` in [Trace 43][t43], part A. The issue is [`qubes-issues#11316`][i11316].
++On 15 December 2026, `qubes-gui-daemon-4.3.20-1.fc41` was in current-testing and security-testing, while `current` had `4.3.18-1.fc41`. The upstream fix in `4.3.20` was also checked again live on the dom0 display, in an assisted test: `0/1264 -> 1264/1264` in [Trace 43][t43], part A. The issue is [`qubes-issues#11316`][i11316].
+ 
+ ### 05-HIGH: microphone capture after the detach
+ 
+@@ -90,9 +90,9 @@
+ 
+ `qubesd` restarted before a timed `expire=` allow rule expired. The firewall qube then kept allowing traffic past the deadline, even though `qvm-firewall` showed `0 drop`. [Trace 11][t11] is the run before the fix and [Trace 28][t28] the run after it.
+ 
+-The fix is [`11319-qubes-core-admin-firewall-expire-reload-{main,r43}.patch`][corepy], verified live in Trace 28. A [resync workaround][workarounds] exists. The [old patch 03][p03] is withdrawn.
++The fix is [`11319-qubes-core-admin-firewall-expire-reload-{main,r43}.patch`][corepy]. An earlier revision, which still applied on its own, was verified live in Trace 28. The current files need earlier patches first. A [resync workaround][workarounds] exists. The [old patch 03][p03] is withdrawn.
+ 
+-Upstream, [`qubes-issues#11319`][i11319] and the pull request [`qubes-core-admin#999`][pr999] were open on 14 December 2026.
++Upstream, [`qubes-issues#11319`][i11319] and the pull request [`qubes-core-admin#999`][pr999] were open on 15 December 2026.
+ 
+ ### 07-MEDIUM: firewall tightening
+ 
+@@ -100,17 +100,17 @@
+ 
+ The fix is [`11321-qubes-core-agent-linux-conntrack-tightening-{main,r43}.patch`][corepy]. It was verified live: `dport=18080` and ICMP entries were evicted, with `delta=0` replies in Trace 28. A [`conntrack -D` workaround][workarounds] exists. The [old patch 05][p05] is withdrawn.
+ 
+-Upstream, [`qubes-issues#11321`][i11321] and the pull request [`qubes-core-agent-linux#704`][pr704] were open on 14 December 2026.
++Upstream, [`qubes-issues#11321`][i11321] and the pull request [`qubes-core-agent-linux#704`][pr704] were open on 15 December 2026.
+ 
+ ### 08-MEDIUM: the qube name and three frame sides hidden
+ 
+-A compromised qube made one of its own windows cover the `[qube-name]` text of its title bar, and the colored frame on its left, right and bottom sides, on the default Xfce desktop. Only a 9-pixel band in the color of the qube stayed visible at the top. The test was assisted: a test program replaced the GUI agent of the qube, and `qubes-guid` was started by hand. [Trace 42][t42] has the runs before and after the fix on the live dom0 display `:0`, with [screenshots][shots42].
++A compromised qube made one of its own windows cover the `[qube-name]` text of its title bar, and the colored frame on its left, right and bottom sides, on the default Xfce desktop. Only a 9-pixel band in the qube's color stayed visible at the top. The test was assisted: a test program took the place of the GUI agent in the qube, and `qubes-guid` was started by hand. [Trace 42][t42] has the runs before and after the fix on the live dom0 display `:0`, with [screenshots][shots42].
+ 
+ The fix is commit 1/2 of [`p4-gui-x11/`][p4], which is the pull request [`qubes-gui-daemon#193`][pr193]. Trace 42 compares builds of 4.3.18 and 4.3.20 live, in an assisted test: 5 of 5 faulty before, 0 of 5 after. Two models reviewed the code. `qubes-gui-daemon` 4.3.20, the QSB-128 update, does not fix it.
+ 
+ A [`qvm-features` workaround][w182] exists. It was tested live on stock 4.3.18 in Trace 42, and on the unpacked 4.3.20 in [Trace 43][t43], part B.
+ 
+-Upstream: [`qubes-issues#11351`][i11351] and the PGP-signed pull request. The severity in this repository is MEDIUM. The upstream priority is `P: major`, set by the Qubes maintainers, and the titles are tagged `[sec:high]`. No official Qubes bulletin exists. Two models reviewed the placement, and both said "promote, MEDIUM".
++Upstream: [`qubes-issues#11351`][i11351] and the PGP-signed pull request, which is in review. The severity in this repository is MEDIUM. The upstream priority is `P: major`, set by the Qubes maintainers, and the titles are tagged `[sec:high]`. No official Qubes bulletin exists. Two models reviewed the placement, and both said "promote, MEDIUM".
+ 
+ ### 06-MEDIUM: the net qube crash
+ 
+@@ -118,7 +118,7 @@
+ 
+ This repository's fixes are the split patches [`11328a` to `11328c`][linuxk]. They were verified live in Trace 27: 2 x 10,000 rounds with `rc=0`, `count=0` and 3/3 ICMP replies. The [old patch 16][p16] is withdrawn.
+ 
+-Upstream, XSA-546 was applied in the Qubes kernel package `6.18.66-2`, built from `qubes-linux-kernel`. XSA-547 comes via Linux `stable`. The Qubes bulletin is [QSB-129][qsb129]. [`qubes-issues#11328`][i11328] was closed as completed on 12 December 2026. XSA-546 notes that it was "(also) reported in public", and no credit is claimed here.
++Upstream, XSA-546 was applied in the Qubes kernel package `6.18.66-2`, built from `qubes-linux-kernel`. XSA-547 came with the Linux `stable` updates instead: Linux 6.18.68 contains it, and on 15 December 2026 the Qubes package `6.18.68-1` was in current-testing. The Qubes bulletin is [QSB-129][qsb129]. [`qubes-issues#11328`][i11328] was closed as completed on 12 December 2026. XSA-546 notes that it was "(also) reported in public", and no credit is claimed here.
+ 
+ ## Closest official Qubes bulletins
+ 
+@@ -126,12 +126,12 @@
+ 
+ | Report | Bulletins |
+ |---|---|
+-| `00a` | [QSB-125][qsb125]: XSA-535, a freed page that a guest could still reach |
++| `00a-HIGH` | [QSB-125][qsb125]: XSA-535, a freed page that a guest could still reach |
+ | `01-HIGH` | [QSB-129][qsb129] now covers this bug itself (XSA-544). An earlier precedent is [QSB-064][qsb064]: XSA-365, `blkback`. |
+ | `02-HIGH` | [QSB-128][qsb128] is the Qubes bulletin for this bug. It is dated 5 December 2026, fixed in `qubes-gui-daemon` 4.3.20, and credits `faycalbaklouti`. Earlier precedents are [QSB-026][qsb026] and [QSB-072][qsb072]: windows without the colored border. |
+ | `04-HIGH`, `05-MEDIUM`, `07-MEDIUM` | [QSB-047][qsb047]: network limits that do not take effect. QSB-047 was about disposables. |
+ | `06-MEDIUM` | [QSB-129][qsb129] now covers this bug itself (XSA-546). Earlier precedents are [QSB-042][qsb042] and [QSB-092][qsb092]: a qube attacking the `netback` of its network qube. |
+-| `08` | [QSB-073][qsb073]: "hiding some sides is possible", on XFCE, the same kind of effect. [QSB-072][qsb072] and [QSB-128][qsb128] are more than this issue: no frame in the qube's own color at all. No bulletin exists for `08`. |
++| `08-MEDIUM` | [QSB-073][qsb073]: "hiding some sides is possible", on XFCE, the same kind of effect. [QSB-072][qsb072] and [QSB-128][qsb128] are more than this issue: no frame in the qube's own color at all. No bulletin exists for `08-MEDIUM`. |
+ 
+ ## Code execution: what was checked
+ 
+@@ -160,7 +160,7 @@
+ | Retracted page | What was retracted, and what remains |
+ |---|---|
+ | [`03-HIGH`][r03], the assisted backup-restore demonstration, [`qubes-issues#11317`][i11317] | The claim of an unassisted path from the archive to a child qube is retracted ([bounded note][n11317]). The narrower source defects have patches, described below the table. |
+-| [`06-MEDIUM`][r06], the uplink forwarding of a custom ProxyVM, [`qubes-issues#11320`][i11320] | Moved to the scope of [user-created VPN ProxyVMs][vpn03]. The standalone `iifgroup 1` patches for `main` and `r43` are in the [core Python patches][corepy], named `11320-qubes-core-agent-linux-nft-uplink-forward`. [Trace 28][t28] is their live test. |
++| [`06-MEDIUM`][r06], the uplink forwarding of a user-created VPN qube, [`qubes-issues#11320`][i11320] | Moved to the scope of [user-created VPN qubes][vpn03]. The standalone `iifgroup 1` patches for `main` and `r43` are in the [core Python patches][corepy], named `11320-qubes-core-agent-linux-nft-uplink-forward`. [Trace 28][t28] is their live test. |
+ | [`00b`][r00b], the QEMU stubdomain, [`qubes-issues#11326`][i11326] | The exploit chain against a default installation is retracted ([QEMU/Linux correction][nqemu]). |
+ | [`00e`][r00e], the reverse boundary, [`qubes-issues#11329`][i11329] | The exploit chain against a default installation is retracted ([QEMU/Linux correction][nqemu]). |
+ | [`00c`][r00c] and [`00f`][r00f], Xen, [`qubes-issues#11327`][i11327] | The exploit chains against a default installation are retracted ([Xen notes][nxen]). |
+@@ -277,4 +277,4 @@
+ [ledger3]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ [ledger2]: ../../verification/adversarial-review/07-second-pass-hostile-review.md
+ 
+-Models used: text by Claude Fable 5.2, with small edits by Claude Opus 5.5. Each report names the models of its own steps.
++Models used: text by Claude Fable 5.2, with edits by Claude Opus 5.5. Each report names the models of its own steps.
+--- a/advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md
++++ b/advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md
+@@ -1,8 +1,8 @@
+ # Four widely used Qubes Forum VPN guides: what each one does and where it can leak
+ 
+-Two of four widely used VPN guides from the Qubes Forum let traffic leave outside the VPN tunnel in live tests. With one guide, changing the net qube of the VPN qube undid its kill switch. With the other, the graphical firewall method let DNS queries and a ping out while the tunnel was stopped. The third guide was not tested live, and the fourth is for Qubes 4.1 only.
++Two of four widely used VPN guides from the Qubes Forum let traffic leave outside the VPN tunnel in live tests. With one guide, changing the VPN qube's net qube undid its kill switch. With the other, the graphical firewall method let DNS queries and a ping out while the tunnel was stopped. The third guide was not tested live, and the fourth is for Qubes 4.1 only.
+ 
+-These are not Qubes bugs. They are gaps between what a guide sets up and what a reader may assume it protects. If your VPN qube comes from a forum guide, test it with [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch). The fail-closed setup in [WORKAROUNDS.md](../WORKAROUNDS.md), section 2, gave 0 leaked lines in every tunnel-down test.
++These are not Qubes bugs. They are gaps between what a guide sets up and what a reader may assume it protects. If your VPN qube comes from a forum guide, test it with [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch). The fail-closed setup in [section 8, step 2 of WORKAROUNDS.md][wa8s2] gave 0 leaked lines in every tunnel-down test.
+ 
+ | About this audit | Details |
+ |---|---|
+@@ -15,9 +15,9 @@
+ 
+ | Guide and rating after review | In one sentence |
+ |---|---|
+-| [#35168][g35168] WireGuard with a network-namespace kill switch. 1,735 views. HIGH, LIVE-CONFIRMED (trace 05). | Changing the net qube of the VPN qube undid the kill switch in the live test. A `sys-firewall` restart was not tested. |
++| [#35168][g35168] WireGuard with a network-namespace kill switch. 1,735 views. HIGH, LIVE-CONFIRMED (trace 05). | Changing the VPN qube's net qube undid the kill switch in the live test. A `sys-firewall` restart was not tested. |
+ | [#19141][g19141] WireGuard VPN setup (4.2 and 4.3). 37,589 views. MEDIUM, LIVE-CONFIRMED for the GUI method (traces 06, 07). | The graphical firewall method lets DNS and ping out when the tunnel is down. The guide says so and also gives a strict command-line method. |
+-| [#38632][g38632] OpenVPN gateway (4.2, 4.3). 4,088 views. LOW, NOT-REPRODUCED (not tested live). | A one-letter mistake in a systemd unit makes the kill switch load slightly late at boot. Otherwise the strongest of the four. |
++| [#38632][g38632] OpenVPN gateway (4.2, 4.3). 4,088 views. LOW, NOT-REPRODUCED (not tested live). | A one-letter mistake in a systemd unit lets forwarding start before the kill-switch rules take effect. Otherwise the strongest of the four. |
+ | [#19061][g19061] Configuring a ProxyVM VPN gateway. 27,165 views. RETRACTED for Qubes 4.3. | The first line of the guide says it is for Qubes 4.1 only and points to #38632. Its commands do not work on 4.2 or 4.3. |
+ 
+ ## Guide by guide
+@@ -27,9 +27,9 @@
+ | Question | Answer |
+ |---|---|
+ | What the guide does | It runs WireGuard so that forwarded traffic can only leave through the tunnel interface. |
+-| What it does not cover | When the uplink interface of the VPN qube is re-attached, Qubes runs its normal interface set-up again, and that set-up replaces the default route. This happens when `sys-firewall` restarts or when you change the net qube of the VPN qube. Traffic then follows the new route outside the tunnel until the VPN qube is restarted. |
+-| How sure this is | Read in the source: `network/setup-ip` replaces the default route when the uplink service restarts. Confirmed live in the second pass. After the net qube of the VPN qube was changed to `sys-net` and back, traffic left outside the tunnel: 154 and 116 leaked lines in `sys-net` (DNS queries, TCP connection attempts, ping). With the fix below there were 0 ([trace 05][trace05]). |
+-| What to do | In dom0, stop Qubes from installing a default route in that qube: `qvm-service sys-vpn disable-default-route on`. Add the dom0 firewall layer from section 2 of the workarounds page. Then test. |
++| What it does not cover | When the VPN qube's uplink interface is re-attached, Qubes runs its normal interface set-up again, and that set-up replaces the default route. This happens when `sys-firewall` restarts or when you change the net qube that the VPN qube uses. Traffic then follows the new route outside the tunnel until the VPN qube is restarted. |
++| How sure this is | Read in the source: `network/setup-ip` replaces the default route when the uplink service restarts. Confirmed live in the second pass. After the VPN qube's net qube was changed to `sys-net` and back, traffic left outside the tunnel: 154 and 116 leaked lines in `sys-net` (DNS queries, TCP connection attempts, ping). With the fix below there were 0 ([trace 05][trace05]). |
++| What to do | In dom0, stop Qubes from installing a default route in that qube: `qvm-service sys-vpn disable-default-route on`. Add the dom0 firewall layer from [section 8, step 2 of the workarounds page][wa8s2]. Then test. |
+ 
+ ### #19141: WireGuard VPN setup (4.2 and 4.3)
+ 
+@@ -65,7 +65,7 @@
+ 
+ This was captured live. A test qube kept sending one UDP packet every quarter second. A drop rule for the uplink was then added by hand in the firewall qube. All 28 packets still left `sys-net`, and the counter of the rule stayed at 0. See [`traces/01`](../../traces/01-live-qubes-firewall-stop-and-restart-race-tcpdump.txt), lines 110-165.
+ 
+-Review rated this LOW. Only connections that were already leaving unprotected are affected, and the per-qube rules of Qubes do clear such connections when they change. It matters when a kill switch is loaded after traffic has started. After loading kill-switch rules by hand, clear existing connections with `sudo conntrack -F`. Check first that the tool is there with `command -v conntrack`.
++Review rated this LOW. Only connections that were already leaving unprotected are affected. Qubes normally clears such connections when the firewall rules of a qube change, but [07-MEDIUM][a07] shows cases where it doesn't. It matters when a kill switch is loaded after traffic has started. After loading kill-switch rules by hand, clear existing connections with `sudo conntrack -F`. Check first that the tool is there with `command -v conntrack`.
+ 
+ There is a related case. DNS flows on UDP or TCP port 53 that stay open can keep reaching an earlier upstream resolver. This happens across VPN connects and disconnects, or after `dnat-dns` switches to `drop`. See [Advisory 49, section 4](../02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#4-a-netvm-or-vpn-qube-can-keep-sending-one-dns-flow-to-the-old-resolver-after-its-dns-servers-change).
+ 
+@@ -98,6 +98,8 @@
+ ```
+ 
+ [review3]: ../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md
++[wa8s2]: ../WORKAROUNDS.md#step-2-two-layers-that-fail-closed
++[a07]: ../01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md
+ [ledger2]: ../../verification/adversarial-review/07-second-pass-hostile-review.md
+ [g35168]: https://forum.qubes-os.org/t/35168
+ [g19141]: https://forum.qubes-os.org/t/19141
+@@ -108,4 +110,4 @@
+ [trace07]: ../../traces/07-live-vpn-guide-19141-gui-method-after-vpn-qube-restart.txt
+ [trace08]: ../../traces/08-live-vpn-guide-19141-strict-command-line-method.txt
+ 
+-Models used: review of the four guide claims in the second pass by Claude Fable 5.2 and Gemini 4 Carbon, as the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md) records. Text by Claude Fable 5.2, with a small edit by Claude Opus 5.5.
++Models used: review of the four guide claims in the second pass by Claude Fable 5.2 and Gemini 4 Carbon, as the [second-pass ledger](../../verification/adversarial-review/07-second-pass-hostile-review.md) records. Text by Claude Fable 5.2, with edits by Claude Opus 5.5.
+--- a/advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
++++ b/advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
+@@ -1,6 +1,6 @@
+ # Popular Qubes Forum network guides: 18 audited, ranked, with what each really does
+ 
+-Four of the most viewed network guides on the Qubes Forum let traffic leave unprotected in live tests on Qubes OS 4.3.2. Guide #35168 is rated HIGH. Guides #19141, #13749 and #3354 are rated MEDIUM. The other 14 guides were checked in a Linux network-namespace model or by source reading, and none of them is rated above LOW.
++Four of the most viewed network guides on the Qubes Forum let traffic leave unprotected in live tests on Qubes OS 4.3.2. Guide #35168 is rated HIGH. Guides #19141, #13749 and #3354 are rated MEDIUM. The other 14 guides were checked for leaks in a Linux network-namespace model or by source reading, and none of them is rated above LOW.
+ 
+ These are community guides, not Qubes OS bugs. If your VPN or DNS qube comes from one of them, find the guide in the table below. Then test your own setup with [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch). The reference drop-ins `50-sys-dns-fail-closed` and `50-vpn-fail-closed` are described at the end of this page.
+ 
+@@ -9,14 +9,14 @@
+ | What this is | A reading and test of the most viewed community guides for VPN, DNS, proxy and related network qubes against Qubes 4.3. |
+ | How many | 18 network-qube guides audited in detail, with 243,101 views together. All 18 view counts were read on 9 December 2026. Five more top-viewed guides were reviewed from source only (#31973, #19014, #10874, #8039, #2522), which makes 23 topics and 285,557 views in total. Views are not installations. |
+ | Highest rating that survived review | HIGH for #35168, confirmed live in Trace 05. #13749 was rated HIGH from source reading in the first pass. It is MEDIUM after the live reproduction in Trace 45 and adversarial review. |
+-| Hostile review | First pass: [`verification/03`][review3] (section 2). Second pass: [second-pass ledger][ledger2]. Third pass (9 December 2026): two independent adversarial reviews, integrated in Round 2. The model line at the end of this page names the reviewers. |
+-| Latest pass | Third review pass, Round-2 verification and live Trace 45, on 9 December 2026. |
++| Hostile review | First pass: [`verification/03`][review3] (section 2). Second pass: [second-pass ledger][ledger2]. Third pass (9 December 2026): two independent adversarial reviews. The model line at the end of this page names the reviewers. |
++| Latest pass | Third review pass, with live Trace 45, on 9 December 2026. |
+ 
+ Source: the guides category of the forum sorted by views, <https://forum.qubes-os.org/c/guides/14?ascending=false&order=views>, re-archived on 9 December 2026.
+ 
+ ## The 18 guides at a glance
+ 
+-Only #35168, #19141, #13749 (posts #1, #17 and #119) and #3354 have live packet captures from Qubes OS 4.3.2. Every other result comes from the Linux network-namespace model or from source reading, and its section states the exact scope. Views are as of 9 December 2026.
++Only #35168, #19141, #13749 (posts #1, #17 and #119) and #3354 have live packet captures from Qubes OS 4.3.2. Trace 45 also checked live which `iptables` packages two templates install by default. Every other traffic result comes from the Linux network-namespace model or from source reading, and its section states the exact scope. Views are as of 9 December 2026.
+ 
+ | Guide | After review, and the evidence |
+ |---|---|
+@@ -41,15 +41,15 @@
+ 
+ ## How the results were obtained
+ 
+-The page keeps three kinds of evidence strictly apart: live captures, a model in Linux network namespaces, and source reading.
++Three kinds of evidence are kept apart: live captures, a model in Linux network namespaces, and source reading.
+ 
+ ### Live captures on Qubes OS 4.3.2
+ 
+-All live results are `tcpdump` captures on `sys-net`.
++All live traffic results are `tcpdump` captures in `sys-net`.
+ 
+ - Traces 05 to 08, on 30 November 2026, cover #35168 and #19141.
+ - Trace 45, on 9 December 2026, covers #13749 (posts #1, #17 and #119) and #3354.
+-- Trace 45 also records whether `iptables` is present by default in two templates. They are `fedora-44-xfce` and `debian-13-xfce`.
++- Trace 45 also records whether the templates `fedora-44-xfce` and `debian-13-xfce` include iptables by default.
+ - Trace 45 also tests the two reference drop-ins, `50-sys-dns-fail-closed` and `50-vpn-fail-closed`.
+ 
+ Trace 45 has three limits. The dom0 of the test lacked the unrelated QSB-126, QSB-127 and QSB-128 packages, so package freshness beyond the listed package versions (NVRs) is unverified. Stand-ins replaced `dnscrypt-proxy` and OpenVPN. Two auxiliary checks inside the trace, after step C2 and before step D6, did not work as tests and show nothing.
+@@ -90,7 +90,7 @@
+ 
+ HIGH, LIVE-CONFIRMED on 30 November 2026 ([Trace 05](../../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt)).
+ 
+-The kill switch is undone when the uplink is re-attached, until the VPN qube restarts. In the live test the net qube of the VPN qube was changed to `sys-net` and back. Client traffic then left outside the tunnel: 154 and 116 leaked lines (DNS queries, TCP connection attempts, ping). With `qvm-service sys-vpn disable-default-route on` plus section 2 of [WORKAROUNDS.md](../WORKAROUNDS.md) there were 0. The details are in [the four-guide audit](01-HIGH-forum-vpn-netvm-guides-leak-audit.md).
++The kill switch is undone when the uplink is re-attached, until the VPN qube restarts. In the live test the VPN qube's net qube was changed to `sys-net` and back. Client traffic then left outside the tunnel: 154 and 116 leaked lines (DNS queries, TCP connection attempts, ping). With `qvm-service sys-vpn disable-default-route on` plus [section 8, step 2 of WORKAROUNDS.md][wa8s2] there were 0. The details are in [the four-guide audit](01-HIGH-forum-vpn-netvm-guides-leak-audit.md).
+ 
+ ### #19141: WireGuard VPN setup (4.2 and 4.3)
+ 
+@@ -112,11 +112,11 @@
+ 
+ The rating is MEDIUM and not HIGH for two reasons. Stock Qubes already sends cleartext DNS to the upstream resolver, and no VPN tunnel is bypassed. But the guide's sole promise, DNS encryption, silently does nothing on 4.2 and 4.3.
+ 
+-The first post has about 13k views. It is a wiki post for R4.1 with `fedora-36-minimal`, last edited on 2023-09-07. It uses `iptables -t nat ... PR-QBS`, and the `PR-QBS` chain does not exist on 4.2 or 4.3.
++The first post has about 13k views. It is a wiki post for R4.1 with `fedora-36-minimal`, last edited on 7 September 2023. It uses `iptables -t nat ... PR-QBS`, and the `PR-QBS` chain does not exist on 4.2 or 4.3.
+ 
+-In the live test all 3/3 probes to the Qubes DNS addresses bypassed the local stand-in resolver (steps A1 to A3). The addresses are `10.139.1.1` and `10.139.1.2`. The probes left `sys-net` in cleartext on `eth0`, 8 outbound port-53 packets per run. It made no difference whether `iptables` was present. A 4th probe sent straight to `8.8.8.8` also left. Post #1 never redirected that address. Replies have reported since December 2023 that these rules do not work on Qubes 4.2 (posts #44 to #51, #52, #65 and #75). The first post was never updated and still shows the old commands without a warning.
++In the live test all 3/3 probes to the Qubes DNS addresses `10.139.1.1` and `10.139.1.2` bypassed the local stand-in resolver (steps A1 to A3). The probes left `sys-net` in cleartext on `eth0`, 8 outbound port-53 packets per run. It made no difference whether `iptables` was present. A 4th probe sent straight to `8.8.8.8` also left. Post #1 never redirected that address. Replies have reported since December 2023 that these rules do not work on Qubes 4.2 (posts #44 to #51, #52, #65 and #75). The first post was never updated and still shows the old commands without a warning.
+ 
+-Post #17, by `qubist`, is for R4.1 with `fedora-37-minimal`. The default `fedora-44-xfce` has `iptables-nft` preinstalled. There the post failed closed (step A4). That means 0 packets, and DNS is broken and times out. It leaked when `/usr/sbin/iptables` was moved away (step A5). `debian-13-xfce` has no `iptables` by default. `fedora-44-minimal` is not installed in the lab and was not checked live.
++Post #17, by `qubist`, is for R4.1 with `fedora-37-minimal`. The default `fedora-44-xfce` has `iptables-nft` preinstalled. There the post failed closed (step A4): 0 packets, and DNS lookups time out. It leaked when `/usr/sbin/iptables` was moved away (step A5). `debian-13-xfce` has no `iptables` by default. `fedora-44-minimal` is not installed in the lab and was not checked live.
+ 
+ Post #119 uses `nftables` and has small reach. It protected default DNS at first (step B1). After the uplink of `sys-dns` was re-attached, Qubes rewrote `ip qubes dnat-dns`. All 3/3 default-DNS probes (8 packets) then left in cleartext again, at step B2.
+ 
+@@ -145,7 +145,7 @@
+ 
+ LOW, NOT-REPRODUCED. It was not tested live. The evidence is source reading.
+ 
+-The design is strong, with its own firewall table and dom0 rules. A lower-case `type=oneshot` makes the kill switch load slightly late at boot. That needs unusual timing to matter.
++The design is strong, with its own firewall table and dom0 rules. A lower-case `type=oneshot` lets forwarding start before the kill-switch rules take effect. That needs unusual timing to matter.
+ 
+ ### #23694: ProtonVPN app (4.2)
+ 
+@@ -159,9 +159,9 @@
+ 
+ This is a general firewall tutorial. Its example NAT chain uses the same priority as the `dnat-dns` chain of Qubes. Copying it for DNS redirection may therefore race the rule ordering.
+ 
+-## Guides without a leak rating
++## Guides rated informational, unrated or retracted
+ 
+-These guides are unrated, broken in use on 4.3, or retracted.
++These guides are rated informational, unrated, broken in use on 4.3, or retracted.
+ 
+ ### #25107: Mullvad VPN app (4.3 and 4.2)
+ 
+@@ -221,7 +221,7 @@
+ 
+ ### Five more guides, checked from source only
+ 
+-These guides make no claims that touch Linux forwarding or DNS redirection, so they have no leak surface of that kind. The number after each is its view count.
++These guides don't set up Linux forwarding or DNS redirection, so this audit found no leak surface of that kind in them. The number after each is its view count.
+ 
+ | Guide | Views |
+ |---|---:|
+@@ -244,7 +244,7 @@
+ 
+ The file `50-vpn-fail-closed` does two more things. Both are results from the network-namespace model.
+ 
+-- It stages an unconditional guard table before the `$VPN_IF` rules. The guard covers `iifgroup 2` and `oifgroup 2`. So a bad interface name of more than 15 characters (`>15`) still fails closed.
++- It stages an unconditional guard table before the `$VPN_IF` rules. The guard covers `iifgroup 2` and `oifgroup 2`. So a bad interface name of more than 15 characters still fails closed.
+ - When it is loaded into a running qube, it forgets existing forwarded connections, so that they can't keep using the `qubes-accel` fast path of Qubes. It keeps the VPN client's own connection to its server. With many open connections the forgetting takes seconds, and during that time they can still send.
+ 
+ A `sys-dns` qube needs this:
+@@ -279,6 +279,7 @@
+ ```
+ 
+ [review3]: ../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md
++[wa8s2]: ../WORKAROUNDS.md#step-2-two-layers-that-fail-closed
+ [ledger2]: ../../verification/adversarial-review/07-second-pass-hostile-review.md
+ [g35168]: https://forum.qubes-os.org/t/35168
+ [g19141]: https://forum.qubes-os.org/t/19141
+@@ -299,4 +300,4 @@
+ [g19004]: https://forum.qubes-os.org/t/19004
+ [g19902]: https://forum.qubes-os.org/t/19902
+ 
+-Models used: adversarial review of the third pass by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Fable 5.2, with small edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: adversarial review of the third pass by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Fable 5.2, with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md
++++ b/advisories/03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md
+@@ -7,7 +7,7 @@
+ | At a glance | Details |
+ |---|---|
+ | Rating in this repository | MEDIUM, for user-created VPN and proxy qubes only. |
+-| Upstream status, checked 14 December 2026 | [qubes-issues#11320][issue] is open. HW42 [answered][hw42]: "The described behavior (forwarding allowed to non vif interfaces) is correct, but the reasoning is wrong." The pull request [`qubes-core-agent-linux#705`][pr705] is open. |
++| Upstream status, checked 15 December 2026 | [qubes-issues#11320][issue] is open. HW42 [answered][hw42]: "The described behavior (forwarding allowed to non vif interfaces) is correct, but the reasoning is wrong." The pull request [`qubes-core-agent-linux#705`][pr705] is open. |
+ | Fix | The upstream pull request, and a narrower two-line patch in this repository. Both are described below. |
+ | Workaround | No tested rule fits every setup. See "What to do". |
+ 
+@@ -57,7 +57,7 @@
+ 
+ [`qubes-core-agent-linux#705`][pr705] has been open since 5 December 2026. It switches the forward chain to a drop policy. After that it accepts forwarding only from downstream qubes, from NetworkManager hotspots and from local bridges.
+ 
+-The pull request was tested on bare-metal Qubes OS 4.3.2 with packages built from it. Before the change, 4 of 4 unsolicited pings from an uplink reached a VPN-like inner interface. After it, 0 of 4 did. Downstream qubes, a container bridge and a hotspot still forwarded. Real Wi-Fi, Docker and VPN tunnels were emulated in that test, not used. The [proof folder](../../proofs/QubesOS__qubes-core-agent-linux__705/README.md) has the logs.
++The pull request was tested on bare-metal Qubes OS 4.3.2 with packages built from it. Unsolicited pings from an uplink to a VPN-like inner interface got 4 of 4 replies before the change and none after it. The proof counts replies, because the capture at the destination recorded nothing on that host. Downstream qubes, a container bridge and a hotspot still forwarded. Real Wi-Fi, Docker and VPN tunnels were emulated in that test, not used. The [proof folder](../../proofs/QubesOS__qubes-core-agent-linux__705/README.md) has the logs.
+ 
+ ## The narrow patch in this repository
+ 
+@@ -76,7 +76,7 @@
+ - [`11320-qubes-core-agent-linux-nft-uplink-forward-main.patch`](../../patches/verified/core-python/11320-qubes-core-agent-linux-nft-uplink-forward-main.patch)
+ - [`11320-qubes-core-agent-linux-nft-uplink-forward-r43.patch`](../../patches/verified/core-python/11320-qubes-core-agent-linux-nft-uplink-forward-r43.patch)
+ 
+-The [patch index](../../patches/verified/core-python/README.md) has the logs of the namespace runs. The original combined [patch 05 is withdrawn](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch). Do not apply it.
++The [patch index](../../patches/verified/core-python/README.md) has the logs of the namespace runs. The original combined [patch 05 is withdrawn](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch), and the file under that name is now a placeholder without a diff. Do not apply the original.
+ 
+ The patch for systems with IPv6 turned off matters for VPN kill switches too. [Advisory 49, section 3](../02-outside-threat-model-worth-fixing/49-MEDIUM-preload-dispvm-stale-policy-iptables-ipv6-dnat-conntrack-and-whonix.md#3-the-ipv6-is-off-firewall-rules-are-never-loaded-inside-qubes-already-known-a-one-line-fix-breaks-vpn-set-ups) describes it. It preserves the `ip6 qubes custom-forward` chain that community kill-switch scripts use.
+ 
+@@ -121,4 +121,4 @@
+ [pr705]: https://github.com/QubesOS/qubes-core-agent-linux/pull/705
+ [trace28]: ../../traces/28-live-firewall-11318-11319-11320-11321-post-fix.txt
+ 
+-Models used: adversarial review by Claude Fable 5.2 (still incomplete), text by Claude Fable 5.2, with a small edit by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: adversarial review by Claude Fable 5.2 (still incomplete), text by Claude Fable 5.2, with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/03-community-vpn-guides-leaks/README.md
++++ b/advisories/03-community-vpn-guides-leaks/README.md
+@@ -2,13 +2,13 @@
+ 
+ These reports cover VPN and proxy qubes that users set up themselves, mostly from community guides. They do not cover the default networking of Qubes OS. They do not cover `sys-whonix` either. Its firewall, `whonix-firewall`, already uses `policy drop` in the forward chain. Start with the [tested VPN self-check and fail-closed kill switch in WORKAROUNDS.md](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch).
+ 
+-> **Confidentiality:** This audit used third-party AI services. Material shared with them and published here cannot be treated as confidential; see [security and disclosure guidance](../../SECURITY.md).
++This audit used third-party AI services. Material shared with them and published here cannot be treated as confidential. The [security and disclosure guidance](../../SECURITY.md) explains this.
+ 
+ ## Reports in this folder
+ 
+ | Report | What breaks, and for whom |
+ |---|---|
+-| [`01-HIGH`][r01]: forum VPN guides leak audit | Two widely followed Qubes Forum VPN setups leaked client packets, or DNS and ping, outside the VPN tunnel. This happened when the tunnel stopped or when the net qube of the VPN qube changed. |
++| [`01-HIGH`][r01]: forum VPN guides leak audit | Two widely followed Qubes Forum VPN setups leaked client packets, or DNS and ping, outside the VPN tunnel. This happened when the tunnel stopped or when the VPN qube's net qube changed. |
+ | [`02-HIGH`][r02]: popular forum network guides ranked by views (23 topics, 285k views) | A `sys-dns` guide (#13749) and an OpenVPN guide (#3354) each have a MEDIUM leak in live captures. The OpenVPN qube let DNS and ICMP out past its GUI firewall. |
+ | [`03-MEDIUM`][r03]: upstream traffic into the tunnel of a user-created VPN qube ([qubes-issues#11320][i11320]) | A compromised upstream net qube can forward packets into the tunnel of a proxy qube that a user created. |
+ 
+@@ -24,7 +24,7 @@
+ 
+ The [reference folder](reference/README.md) holds two drop-ins, `50-sys-dns-fail-closed` and `50-vpn-fail-closed`.
+ 
+-The report keeps live captures in dom0, namespace models of R4.3 and source readings strictly apart. Two independent reviews checked it in Round 2 ([report](../../verification/verified-patches/expansion/coverage-ledgers/e5-forum-guides-23topics-report.md)).
++The report keeps live captures in `sys-net`, namespace models of R4.3 and source readings apart. Two independent reviews checked it ([report](../../verification/verified-patches/expansion/coverage-ledgers/e5-forum-guides-23topics-report.md)).
+ 
+ ### How the third report was proven, and what to do
+ 
+@@ -99,4 +99,4 @@
+ [r03]: 03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md
+ [i11320]: https://github.com/QubesOS/qubes-issues/issues/11320
+ 
+-Models used: Round-2 review of the ranked-guides report by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Fable 5.2. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: third-pass review of the ranked-guides report by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Fable 5.2 with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/retracted/README.md
++++ b/advisories/retracted/README.md
+@@ -1,6 +1,6 @@
+ # Retracted reports
+ 
+-These pages were once listed as active advisories. Each one was later retracted, either because the claimed impact was never shown end to end or because a Qubes maintainer explained that the behavior is intended. They are kept here so the history stays public. **None of them describes a demonstrated security issue.**
++These pages were once listed as active advisories. Each one was later retracted, either because the claimed impact was never shown end to end or because a Qubes maintainer explained that the behavior is intended. They are kept here so the history stays public, and their wording before the rewrite of 15 December 2026 is at commit [`32f9e19e`][before]. **None of them describes a demonstrated security issue.**
+ 
+ Until 12 December 2026 they sat in the ranked folders under their old names (for example `00b-CRITICAL-...`), and GitHub listed them above the real reports. Each file now starts with `RETRACTED-` and its old name, so a search for the old name still finds it. Links to the old paths, such as those in the original GitHub issues, no longer resolve. Use this index instead.
+ 
+@@ -16,7 +16,7 @@
+ 
+ `RETRACTED-19` came from folder `02`. The other six came from folder `01`.
+ 
+-One more finding was closed as intended behavior: the scope of the `ask` prompt in a GuiVM ([qubes-issues#11367](https://github.com/QubesOS/qubes-issues/issues/11367)). It is part of a page that still has other active findings. So it is marked "not a bug" inside [`20-MEDIUM-OPTIN`](../02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md) instead of being moved here.
++One more finding was closed as intended behavior: the scope of the `ask` prompt in an interface qube ([qubes-issues#11367](https://github.com/QubesOS/qubes-issues/issues/11367)). It is part of a page that still has other active findings. So it is marked "not a bug" inside [`20-MEDIUM-OPTIN`](../02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md) instead of being moved here.
+ 
+ [r00b]: RETRACTED-00b-CRITICAL-qemu-stubdom-vram-overflow-and-mapcache-uaf.md
+ [r00c]: RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md
+@@ -32,7 +32,8 @@
+ [i11320]: https://github.com/QubesOS/qubes-issues/issues/11320
+ [i11323]: https://github.com/QubesOS/qubes-issues/issues/11323
+ [qsb126]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt
++[before]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/32f9e19e33e29ddfcbb71f709588856293f0bab7/advisories/retracted
+ [m02]: ../02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md
+ [v03]: ../03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md
+ 
+-Models used: text by Claude Fable 5.2. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: text by Claude Fable 5.2 with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md
++++ b/advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md
+@@ -1,4 +1,4 @@
+-# Retracted: Xen grant-table and vCPU time-area bugs as a security bulletin (qubes-issues#11327)
++# Retracted QSB rating: Xen grant-table and vCPU time-area bugs (qubes-issues#11327)
+ 
+ **Retracted. No live result was demonstrated for this report: no host panic triggered by a guest, no memory corruption, and no result from a patched hypervisor.** The old wording (HIGH, CRITICAL, default install, QSB) rested on source inspection, disassembly and standalone models. It did not rest on a test from a guest against a real Xen before and after a fix.
+ 
+@@ -29,14 +29,14 @@
+ Retracting the unproven bulletin classification does not clear the source code. Two defects were verified as unpatched in the source of `xen-hypervisor-4.19.6-6.fc41`. On 2 December 2026 that package matched `r4.3/security-testing` in the live dom0.
+ 
+ 1. `replace_grant_p2m_mapping()` lacks a check for read-only against writable mappings, at `xen/arch/x86/hvm/grant_table.c:49`. This is the bug that XSA-543 fixes.
+-2. The `vcpu_time` area has a race across two or more vCPUs (`>=2`). XSA-543 does not cover this one. The code is in three places:
++2. The `vcpu_time` area has a race across two or more vCPUs. XSA-543 does not cover this one. The code is in three places:
+    - `xen/arch/x86/domain.c:1595-1612`
+    - `common/domain.c:1591-1651`
+    - `arch/x86/time.c:1666-1671`
+ 
+ ## Upstream: XSA-543 and QSB-126 cover the grant bug
+ 
+-On 4 December 2026 the Xen Project published XSA-543 (`CVE-2026-142564`, "x86: insufficient grant unmapping checks for HVM domains"). It is about the same read-only against writable check in `replace_grant_p2m_mapping()` as the first defect above and as the patch `11327-01` of this repository. The Qubes Security Team published QSB-126 for it. All supported Qubes OS releases are affected. The fix is Xen `4.19.6-7`, which contains `0510-xsa543.patch`. At that time the update was in the R4.3 `security-testing` repository. Restart dom0 after updating.
++On 4 December 2026 the Xen Project published XSA-543 (`CVE-2026-142564`, "x86: insufficient grant unmapping checks for HVM domains"). It is about the same read-only against writable check in `replace_grant_p2m_mapping()` as the first defect above and as the patch `11327-01` of this repository. The Qubes Security Team published QSB-126 for it. All supported Qubes OS releases are affected. The fix is Xen `4.19.6-7`, which contains `0510-xsa543.patch`. At that time the update was in the R4.3 `security-testing` repository. On 15 December 2026 Xen `4.19.6-7` was still only in security-testing and current-testing. The `current` repository still had `4.19.6-5`. Restart dom0 after updating.
+ 
+ This page makes no claim about who reported XSA-543.
+ 
+@@ -83,7 +83,7 @@
+ 
+ The runs after the fixes cover `11327-01..09`, `h10-02` and `11327-xenstored`, plus `p1/0010,0017,0018`. All `11/11` subtests of the proof for this report pass, and so does `M6b-11327-01-XSA543` in Proof 17e. They end with `exit = 0, canary_hits = 0, PC_CONTROLLED = 0`.
+ 
+-A [further proof](../../verification/pc-control-proofs/proofs/lane-21-chain-grant-p2m-dma-cross-qube.md) models two chains ([Trace 47](../../traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)). The first is the three-step chain of XSA-543: an HVM or PVH guest, the grant bug, then reuse of the page by its grantor. Its result goes from `1` to `0` with the fix (`1 -> 0`). The second combines `#11327-09`, `#11327-02` and `h10-02`, and stays at `PC_CONTROLLED = 0`.
++A [further proof](../../verification/pc-control-proofs/proofs/lane-21-chain-grant-p2m-dma-cross-qube.md) models two chains ([Trace 47](../../traces/47-multi-step-cross-boundary-pc-chain-proofs.txt)). The first is the three-step chain of XSA-543: an HVM or PVH guest, the grant bug, then reuse of the page by its grantor. Its result goes from `1` to `0` with the fix. The second combines `#11327-09`, `#11327-02` and `h10-02`, and stays at `PC_CONTROLLED = 0`.
+ 
+ </details>
+ 
+@@ -101,4 +101,4 @@
+ [trace32]: ../../traces/32-live-patched-xen-4196-and-kernel-61865-boot.txt
+ [trace33]: ../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt
+ 
+-Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2 with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/retracted/RETRACTED-00f-HIGH-xen-ring-minus-1-guest-host-panics.md
++++ b/advisories/retracted/RETRACTED-00f-HIGH-xen-ring-minus-1-guest-host-panics.md
+@@ -41,15 +41,17 @@
+ | Boot | Booted cleanly in the isolated copy-on-write lab system ([Trace 32][trace32]). |
+ | Test triggered by a guest, before and after | None, except for `11327-07` in [Trace 33][trace33]. |
+ 
+-Three of the nine are superseded by official fixes. Drop them when rebasing.
++Five of the nine are superseded by official Xen fixes. Keep each one until the Qubes Xen package is rebased onto a version with that fix, then drop it.
+ 
+ | Patch | Superseded by |
+ |---|---|
+ | `11327-01` | XSA-543 (`CVE-2026-142564`), in Xen `4.19.6-7` with [QSB-126][qsb126]. |
+-| `11327-06` | XSA-542 (`CVE-2026-142563`), upstream on 3 December 2026. |
++| `11327-03` | XSA-550 (`CVE-2026-142567`), upstream on 11 December 2026. |
+ | `11327-04` | XSA-548 (`CVE-2026-142565`), upstream on 9 December 2026. |
++| `11327-05` | XSA-551 (`CVE-2026-142568`), upstream on 11 December 2026. |
++| `11327-06` | XSA-542 (`CVE-2026-142563`), upstream on 3 December 2026. |
+ 
+-This page makes no claim about who reported XSA-542, XSA-543 or XSA-548.
++The [patch index](../../patches/verified/xen-qemu/README.md) has the upstream commits. This page makes no claim about who reported XSA-542, XSA-543, XSA-548, XSA-550 or XSA-551.
+ 
+ ## Code execution: what was checked
+ 
+@@ -87,4 +89,4 @@
+ [trace33]: ../../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt
+ [qsb126]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt
+ 
+-Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: finding by Gemini 4 Neon, text by Claude Fable 5.2 with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/retracted/RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md
++++ b/advisories/retracted/RETRACTED-03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md
+@@ -1,9 +1,11 @@
+ # Retracted: tag and duplicate-IP escalation through a paranoid backup restore (qubes-issues#11317)
+ 
+-**Retracted. No security impact of a malicious backup was demonstrated without help from the lab.** The original report contained real observations of forged tags and of a duplicate IP address that overwrites firewall rules. But the lab staged the privileges after the restore by hand. The start-blocking tag of the child qube was also removed by hand in dom0, before that qube could overwrite the firewall entry. These are separate, bounded effects. No actual malicious archive passed through a real `qvm-backup-restore --paranoid-mode` and produced a child qube that could start.
++**Retracted. This tag and duplicate-IP chain through a malicious backup was not demonstrated without help from the lab.** The original report contained real observations of forged tags and of a duplicate IP address that overwrites firewall rules. But the lab staged the privileges after the restore by hand. The start-blocking tag of the child qube was also removed by hand in dom0, before that qube could overwrite the firewall entry. These are separate, bounded effects. No actual malicious archive passed through a real `qvm-backup-restore --paranoid-mode` and produced a child qube that could start.
+ 
+ The page moved here on 12 December 2026 from `advisories/01-in-qubes-threat-model-qsb/03-HIGH-paranoid-backup-restore-tag-escalation-and-dup-ip.md`, so that the ranked advisory folders list only active reports. The [retracted pages index](README.md) lists the others. The [bounded note](../../verification/maintainer-triage/11317-bounded-restore-observation.md) has the limited observation from Trace 14, a safe self-check and the exact proof that is missing.
+ 
++This retraction covers only that chain. A different issue with untrusted backups restored in paranoid mode, [qubes-issues#11412](https://github.com/QubesOS/qubes-issues/issues/11412), was later shown live. The [paranoid-restore report in folder 02][m02] describes it, together with the upstream issues and pull requests for the narrower defects below.
++
+ The named-disposable firewall issue [qubes-issues#11318](https://github.com/QubesOS/qubes-issues/issues/11318) and the expired-firewall issue [qubes-issues#11319](https://github.com/QubesOS/qubes-issues/issues/11319) have different, independent live effects. Don't conflate them with this assisted backup chain.
+ 
+ ## Withdrawn patches: do not apply them
+@@ -43,7 +45,7 @@
+ 
+ ## Code execution: what was checked
+ 
+-The analysis found no path to code execution on the tested paths. The bugs in `qubesd`, the disposable firewall, backup restore, `qmemman` and the app icons live in Python 3 logic and in XML and tag state. On the tested Python paths they perform no native memory writes and don't hijack the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, Admin API and Pillow PNG logic. It observed `PC_CONTROLLED = 0` on the tested paths and `0` command executions, before and after the fixes.
++The tests showed no code execution. The bugs in `qubesd`, the disposable firewall, backup restore, `qmemman` and the app icons live in Python 3 logic and in XML and tag state. On the tested Python paths they perform no native memory writes and don't hijack the instruction pointer. The analysis files them under Class A2: memory-safe Python 3, Admin API and Pillow PNG logic. It observed `PC_CONTROLLED = 0` on the tested paths and `0` command executions, before and after the fixes.
+ 
+ <details>
+ <summary>What the proof checked</summary>
+@@ -55,7 +57,7 @@
+ - `0` uses of `pickle` or `marshal`
+ - `0` calls with `shell=True` that interpolate guest data
+ 
+-[Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) covers the unusual mechanisms `M10` and `M11`. Jinja2 runs with `autoescape=True` and is immune to template injection (SSTI). `lxml` rejects external entities (`XXE`). `appicons_create` rejects symlinks to `.bashrc` and to `/proc/self/mem`.
++[Proof 17d](../../verification/pc-control-proofs/proofs/lane-17-obscure-m9-m10-m11-env-delegates-fs.md) covers the unusual mechanisms `M10` and `M11`. In its tests, the Jinja2 environment of `qubesd` (`autoescape=True`) rendered a template expression as plain text, so the injection attempt (SSTI) had no effect. The `lxml` parsers that were tested loaded no external entity (`XXE`). `appicons_create` rejected symlinks to `.bashrc` and to `/proc/self/mem`.
+ 
+ `13/13` adversarial `pytest` suites pass with `0` command executions and `PC_CONTROLLED = 0`, before and after the fixes.
+ 
+@@ -74,5 +76,6 @@
+ [patch03]: ../../patches/third-pass/03-qubes-core-admin-firewall-restore-devices.patch
+ [patch04]: ../../patches/third-pass/04-qubes-core-admin-client-paranoid-restore-and-qvm-template.patch
+ [trace31]: ../../traces/31-live-admin-restore-appicons-11317-11324-pre-and-post-fix.txt
++[m02]: ../02-outside-threat-model-worth-fixing/02-MEDIUM-paranoid-backup-restore-and-net-fake-ip-validation.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Opus 5.5.
+--- a/advisories/retracted/RETRACTED-06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md
++++ b/advisories/retracted/RETRACTED-06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md
+@@ -1,6 +1,6 @@
+ # Retracted as a bulletin candidate: forwarding into a user-created VPN qube
+ 
+-**Retracted from the folder of Qubes isolation reports. No Qubes Security Bulletin for a default installation and no real VPN, IP or DNS leak was demonstrated.** The corrected, bounded observation is now the [report on user-created VPN qubes](../03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md). This page remains only so that existing links from the issue lead there. Don't treat the move as an approved bulletin or as a production workaround.
++**Retracted from the folder of Qubes isolation reports. No Qubes Security Bulletin for a default installation and no real VPN, IP or DNS leak was demonstrated.** The corrected, bounded observation is now the [report on user-created VPN qubes](../03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md). Its file name still contains the old name, so a search for that name finds this page and its link to the corrected report. Don't treat the move as an approved bulletin or as a production workaround.
+ 
+ The page moved here on 12 December 2026 from `advisories/01-in-qubes-threat-model-qsb/06-MEDIUM-nftables-forward-missing-iifgroup2-vpn-injection.md`, so that the ranked advisory folders list only active reports. The [retracted pages index](README.md) lists the others.
+ 
+@@ -13,7 +13,7 @@
+ 
+ ## Patches
+ 
+-The old combined [patch 05 is withdrawn](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch).
++The old combined [patch 05 is withdrawn](../../patches/third-pass/05-qubes-core-agent-linux-firewall-and-nftables.patch), and the file under that name is now a placeholder without a diff.
+ 
+ The split fix adds an `iifgroup 1` rule to the forward chains. It exists for `main` and for `release4.3`:
+ 
+@@ -45,4 +45,4 @@
+ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-14-firewall-nft-vpn/tests/run_test.py
+ ```
+ 
+-Models used: text by Claude Fable 5.2. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
++Models used: text by Claude Fable 5.2 with edits by Claude Opus 5.5. The [review ledgers](../../verification/adversarial-review/) name the models of the audit passes.
+--- a/advisories/retracted/RETRACTED-19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md
++++ b/advisories/retracted/RETRACTED-19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md
+@@ -2,7 +2,7 @@
+ 
+ **Retracted. No security impact was demonstrated.** A Qubes OS maintainer explained that both reported behaviors are intended, and the issue was closed as not applicable. Don't treat this page as an active advisory, and don't apply a device-policy "fix" based on it.
+ 
+-The file name keeps its old `HIGH` label only so that links in the already filed issue stay valid. The page moved here on 12 December 2026 from `advisories/02-outside-threat-model-worth-fixing/19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md`, so that the ranked advisory folders list only active reports. The [retracted pages index](README.md) lists the others.
++The file name keeps its old `HIGH` label, so a search for the old name still finds this page. The page moved here on 12 December 2026 from `advisories/02-outside-threat-model-worth-fixing/19-HIGH-OPTIN-sys-gui-device-backend-domain-check.md`, so that the ranked advisory folders list only active reports. The [retracted pages index](README.md) lists the others.
+ 
+ ## What was claimed
+ 
+@@ -42,4 +42,4 @@
+ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-admin-restore-dispvm/tests/run_test.py
+ ```
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger](../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md) records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. It does not record which model did which step. Text by Claude Fable 5.2, with edits by Claude Opus 5.5.

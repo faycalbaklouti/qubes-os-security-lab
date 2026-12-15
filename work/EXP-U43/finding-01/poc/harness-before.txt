@@ -1,0 +1,62 @@
+rc=1
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-7.4.4, pluggy-1.4.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /srv/lanes/EXP-U43/finding-01/poc
+collecting ... collected 3 items
+
+../../../srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py::LeadOnItsOwnGateway::test_policy_keeps_the_hub_off_the_leads_firewall PASSED
+../../../srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py::LeadOnItsOwnGateway::test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network clone netvm=ai-model-gw tags=['ai-managed', 'qmcp-owner_mcp-control'] hub firewall.Set on clone=allow
+FAILED
+../../../srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py::VisibleAnonymousLead::test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous clone call: {'ok': True, 'name': 'ai-hub-alc'}
+clone netvm=ai-net-tor tags=['ai-managed', 'qmcp-owner_mcp-control'] judged_by_gate=False OpenURL->sys-net=ask
+FAILED
+
+=================================== FAILURES ===================================
+_ LeadOnItsOwnGateway.test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network _
+
+self = <test_poc_lead_clone.LeadOnItsOwnGateway testMethod=test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network>
+
+    def test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network(self):
+        r = self.call("qmcp.CloneAIManagedQube", {"source": LEAD, "name": "ai-hub-lc"})
+        assert r.get("ok"), r
+        clone = self.app.domains["ai-hub-lc"]
+        net = None if clone.netvm is None else clone.netvm.name
+        fw = decide(self.app, "admin.vm.firewall.Set", HUB, "ai-hub-lc")
+        print(f"clone netvm={net} tags={sorted(self.tags('ai-hub-lc'))} "
+              f"hub firewall.Set on clone={fw}")
+        # Secure: the copy is not a qube on the lead's gateway whose firewall the hub writes.
+>       self.assertFalse(net == "ai-model-gw" and fw == "allow",
+                         "the hub got a qube on the lead's gateway with a firewall it writes")
+E       AssertionError: True is not false : the hub got a qube on the lead's gateway with a firewall it writes
+
+/srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py:70: AssertionError
+_ VisibleAnonymousLead.test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous _
+
+self = <test_poc_lead_clone.VisibleAnonymousLead testMethod=test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous>
+
+    def test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous(self):
+        p = self.make(hub_sees=True, quota="40G")
+        self.green(p)
+        r = self.call("qmcp.CloneAIManagedQube", {"source": p.lead, "name": "ai-hub-alc"})
+        print("clone call:", r)
+        if not r.get("ok"):
+            return                          # refused: secure
+        clone = self.app.domains["ai-hub-alc"]
+        tags = self.tags("ai-hub-alc")
+        net = None if clone.netvm is None else clone.netvm.name
+        judged = any("ai-hub-alc" in str(v.problems) or "ai-hub-alc" in getattr(v, "qubes", ())
+                     for v in anon.run(self.app, act=False))
+        print(f"clone netvm={net} tags={sorted(tags)} judged_by_gate={judged} "
+              f"OpenURL->sys-net={decide(self.app, 'qubes.OpenURL', 'ai-hub-alc', 'sys-net')}")
+        # Secure: a copy of an anonymous project's lead keeps the anonymous badge,
+        # as the hub's clone of that project's member does (test_anon.py:1196).
+>       self.assertIn(projects.ANON, tags)
+E       AssertionError: 'qmcp-anon' not found in {'qmcp-owner_mcp-control', 'ai-managed'}
+
+/srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py:91: AssertionError
+=========================== short test summary info ============================
+FAILED ../../../srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py::LeadOnItsOwnGateway::test_the_hubs_clone_of_the_lead_does_not_get_the_leads_network
+FAILED ../../../srv/lanes/EXP-U43/finding-01/poc/test_poc_lead_clone.py::VisibleAnonymousLead::test_the_hubs_clone_of_a_visible_anonymous_lead_stays_anonymous
+========================= 2 failed, 1 passed in 0.72s ==========================
+

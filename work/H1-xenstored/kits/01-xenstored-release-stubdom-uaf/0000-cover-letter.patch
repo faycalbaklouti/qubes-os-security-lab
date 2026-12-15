@@ -1,0 +1,97 @@
+From 1a31767e1d114aef6dd47ac6c0ee399444e986cb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:47:26 +0000
+Subject: [RFC PATCH 0/2] tools/xenstored: fix use-after-free after XS_RELEASE with a stubdomain
+To: xen-devel@lists.xenproject.org
+Cc: Juergen Gross <jgross@suse.com>,
+    Julien Grall <julien@xen.org>,
+    Anthony PERARD <anthony.perard@vates.tech>,
+    security@xenproject.org
+
+C xenstored can use freed memory after a guest that has a device model
+stubdomain is soft-reset. XS_RELEASE does not really release the guest's
+connection when a stubdomain holds a reference to it, and the following
+XS_INTRODUCE frees a partially read request without clearing conn->in.
+The guest's next write to its xenstore ring then lands in freed heap
+memory inside xenstored in dom0.
+
+Patch 1 makes XS_RELEASE drop the stubdomain's reference first, as the
+domain cleanup path has done since XSA-233. Patch 2 clears conn->in in
+domain_conn_reset(). Either patch alone breaks the chain below; patch 2
+also covers a toolstack re-introducing a live domain. The patches are
+independent and apply in either order.
+
+Why security@ is on Cc: going by Xen's own triage rules, an HVM guest
+can trigger this, so it may count as a security issue. It is already
+public. The analysis (added 2 December 2026) and an earlier version of
+the fix (added 11 December 2026) are in our public audit repository:
+
+  https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/advisories/02-outside-threat-model-worth-fixing/26-HIGH-UPSTREAM-xen-c-xenstored-heap-uaf.md
+  https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/patches/verified/ecosystem-xenstored-20261211/03-xen-staging-xenstored-0001-connection-reset-target-release.patch
+
+So there is nothing left to embargo. The security team is copied so it
+can decide whether an advisory is needed.
+
+Path, by source reading of staging fd1959f8f6f5:
+
+ 1. HVM guest with a stubdomain (device_model_stubdomain_override=1).
+    libxl sets XS_SET_TARGET(stubdom, guest), and the stubdomain's
+    connection takes a talloc reference to the guest's connection.
+ 2. The guest writes part of a request header to its ring, then calls
+    SCHEDOP_shutdown(SHUTDOWN_soft_reset). xl's default on_soft_reset
+    is soft-reset.
+ 3. do_domain_soft_reset() -> soft_reset_dm_suspended() sends
+    XS_RELEASE(guest). do_release() calls talloc_free(), which only
+    drops the stubdomain's reference, so the guest stays introduced
+    with conn->in still set.
+ 4. The stubdomain is destroyed, the guest is rebuilt with the same
+    domid, and libxl__build_post() sends XS_INTRODUCE(guest).
+    introduce_domain() finds the domain still introduced, and
+    domain_conn_reset() frees conn->in without clearing it.
+ 5. The new guest kernel writes to its ring. handle_input() sees a
+    non-NULL conn->in and writes into the freed buffer
+    (in->pend.ref.domid, then guest bytes at in->buffer + in->used).
+
+What was run: a harness that links the real tools/xenstored/*.c from
+staging fd1959f8f6f5 with ASan/UBSan and mocks only the Xen libraries
+(ring, grant map, event channels, domain state). It replays the xenstored
+requests libxl sends in steps 1 to 5:
+
+  mode                                       staging  +1     +2     +1+2
+  1 soft reset with stubdom (steps 1-5)      UAF W    pass   pass   pass
+  2 dom0 re-introduces a live domain         UAF W    UAF W  pass   pass
+  3 release, guest dies, stubdom request     UAF R    pass   UAF R  pass
+  4 XS_RELEASE really drops the connection   fail     pass   fail   pass
+
+Not run: an end-to-end soft reset on a real Xen host with a stubdomain.
+Steps 2 to 4 on the libxl side come from reading the code; we did not
+check them on a running system. In Qubes OS, Qubes' own libxl patches
+make the soft reset fail before XS_INTRODUCE, so the write in step 5
+does not happen there.
+
+Builds: tools/xenstored with the normal tools flags, debug=y and
+debug=n, x86_64, gcc 13.3, -Werror, before and after the series.
+
+The talloc_free() in do_release() goes back to XS_SET_TARGET in 2008.
+The dangling conn->in dates from commit cc0612464896 (Xen 4.9). Both
+are in every supported release.
+
+This is an RFC without a Signed-off-by: line. It comes from a
+pseudonymous contributor who can't certify the DCO, so it can't be
+applied as is. If the fix looks right, could a maintainer please take it
+over under their own name? An AI coding assistant prepared the patch and
+the harness. The details are in the cover letter.
+
+
+faycalbaklouti (2):
+  tools/xenstored: drop device model references in do_release()
+  tools/xenstored: clear conn->in in domain_conn_reset()
+
+ tools/xenstored/domain.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+
+base-commit: fd1959f8f6f5c9a7cb056eaae65884d9fa4824e4
+-- 
+2.43.0
+

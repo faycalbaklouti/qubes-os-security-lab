@@ -1,0 +1,28 @@
+No Signed-off-by: I contribute under a pseudonym and so cannot certify
+the DCO. An AI coding assistant prepared this patch and the analysis.
+It is sent as an RFC for a maintainer to check and, if it is right, to
+take over under their own name.
+
+The defect and an earlier version of the fix have been public since
+5 December 2026 in https://github.com/faycalbaklouti/qubes-os-security-lab,
+so this goes to the list directly, with security@ in Cc.
+
+Who can reach it: an x86 HVM guest with two or more vCPUs, through
+port I/O to 0x20/0xa0. No device model or passthrough is involved.
+
+What was checked, on staging fd1959f8f6f5 with gcc 13.3:
+- Release build (CONFIG_DEBUG=n): in vpic_intercept_pic_io() the byte
+  is loaded at +0x63 and stored back at +0x2b6 with no lock taken in
+  between; BUG_ON(irq < 0) in vpic_intack() is compiled in.
+- A userspace harness built from the unmodified text of vpic.c replays
+  the interleaving in one thread (load, a complete locked OCW3 write
+  setting Special Mask Mode, stale store, vpic_intack()). It reaches
+  BUG_ON(irq < 0). With this patch both serial orders are fine.
+- x86_64 defconfig builds with and without CONFIG_DEBUG.
+
+What was not done: the race was not hit on a booted Xen. The window on
+the reading vCPU is a few instructions unless that pCPU takes an
+interrupt inside it, and the writing vCPU has to do its locked update
+within it. I have not measured how hard that is to hit from a guest.
+
+Present since the vPIC code was written; checked in 4.17 to 4.22.

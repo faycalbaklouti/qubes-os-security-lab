@@ -1,0 +1,17 @@
+xen-blkfront: do not connect a device again after an error
+
+blkif_interrupt() puts the device into BLKIF_STATE_ERROR when the
+backend sends a response that cannot be valid, and the device is meant
+to stay disabled. blkfront_connect() has no case for that state. When
+the backend writes Connected once more, which it may do at any time to
+announce a capacity change, the code falls through to the initial setup
+of a device that is already set up: blkfront_setup_indirect() replaces
+the shadow state of requests still in flight or hits
+BUG_ON(!list_empty(&rinfo->indirect_pages)), and xlvbd_alloc_gendisk()
+hits BUG_ON(info->gd != NULL).
+
+So a misbehaving backend that was supposed to be contained can still
+crash the frontend with one more xenstore write. Return early for a
+device in BLKIF_STATE_ERROR.
+
+Fixes: b94e4b147fd1 ("xen/blkfront: don't trust the backend response data blindly")

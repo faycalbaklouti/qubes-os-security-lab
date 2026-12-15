@@ -1,0 +1,145 @@
+{
+  "lane": "EXP-U2-ver",
+  "date": "2026-12-12",
+  "verifier_model": "anthropic/claude-fable-5-2",
+  "audited_lane": "EXP-U2",
+  "environments": {
+    "bare_metal": {
+      "host": "perf3bm",
+      "boot_id": "ef0697c8-6fe4-404b-a5cb-a2e10a927de9",
+      "qubes": "4.3.2",
+      "xen": "4.19.6",
+      "dom0_kernel": "6.18.66-2.qubes.fc41.x86_64",
+      "ksm_in_dom0": "off",
+      "stock_packages": [
+        "qubes-core-dom0-4.3.53-1.fc41",
+        "qubes-usb-proxy-dom0-4.3.6-1.fc41",
+        "python3-qubesadmin-4.3.36-1.fc41",
+        "qubes-core-admin-client-4.3.36-1.fc41"
+      ],
+      "swap_window_utc": "2026-12-12T16:30:41Z to 2026-12-12T16:32:55Z",
+      "restored": "stock packages reinstalled, rpm -V shows only /var/run/qubes (mode, pre-existing), qubesd active, test qubes removed"
+    },
+    "nested_lab": {
+      "host": "aws4-lab-dom0",
+      "boot_id": "67a87fa9-1d40-4abe-a6a0-7488be1aa60a",
+      "ksm": "on at L0",
+      "use": "dry run of all scripts, unit suites, devices_denied check, stock-install lvm control, finding 06 check"
+    },
+    "upstream_heads_checked_live": {
+      "qubes-core-admin": {"main": "d6f47cb4", "release4.3": "a6704af8"},
+      "qubes-app-linux-usb-proxy": {"main": "4591e95c", "release4.3": "ae8b6034"},
+      "qubes-core-admin-client": {"main": "9bd168a0", "release4.3": "57a4b6c6"},
+      "qubes-linux-utils": {"main": "3272160c"},
+      "qubes-core-admin-linux": {"main": "f2120f69"}
+    }
+  },
+  "verdicts": [
+    {
+      "id": "EXP-U2-01",
+      "verdict": "CONFIRMED_E2E",
+      "new": false,
+      "duplicate_of": "https://github.com/QubesOS/qubes-issues/issues/11339",
+      "exp_u2_severity": "MEDIUM",
+      "kind_priority": "[bug:mid]",
+      "priority_basis": "maintainers labelled the existing issue P: default",
+      "security_impact_demonstrated": false,
+      "confirmed": "non-hex /qubes-usb-devices/<port>/interfaces makes qvm-usb list fail and makes a qube with a USB assignment from that backend fail to start (stock, bare metal); fixed by the patched qubes-usb-proxy-dom0",
+      "downgraded_subclaims": [
+        "devices_denied bypass by upper-case or over-long values: not a boundary, the backend reports its own interfaces and passes the check with any other valid value (shown with ff0000)",
+        "category spoofing: same reason",
+        "listing of other backends by name keeps working; only the global list and the broken backend fail"
+      ],
+      "evidence_tier": "live bare metal before/after/regression + nested lab + unit",
+      "before": "Error: Failed to list 'usb' devices, this device type either does not exist or you do not have access to it. / qvm-start: Error: Got empty response from qubesd / ERROR: vm.e2e-u2v-fe: Start failed: Invalid characters in interface encoding",
+      "after": "e2e-u2v-usb:1-1  ?******: Manuf Serial1 / qvm-start exit 0 / e2e-u2v-fe|Running",
+      "patch": ["patches/qubes-app-linux-usb-proxy-main.patch", "patches/qubes-app-linux-usb-proxy-v4.3.6.patch"],
+      "exp_u2_patch_review": "rejected: three repositories, makes DeviceInterface raise in more cases; replaced by a change of 8 added and 4 removed lines in the loader of the untrusted value",
+      "proof": "proof/finding-01/",
+      "recommendation": "PR only on QubesOS/qubes-app-linux-usb-proxy as a fix for qubes-issues#11339; no new issue"
+    },
+    {
+      "id": "EXP-U2-02",
+      "verdict": "DOWNGRADED",
+      "exp_u2_severity": "MEDIUM",
+      "kind_priority": null,
+      "security_impact_demonstrated": false,
+      "reason": [
+        "perf3bm lacks /etc/lvm/devices/system.devices because INFRA2/prep-image.sh line 41 deletes it; perf2bm (the kickstart install it was cloned from) has it",
+        "stock Anaconda LVM install: dom0 lvm does not read a guest-written PV on a file-pool volume (control run)",
+        "Btrfs default claim not verified by anyone",
+        "same class as QSB-078 (2022); R4.3 relies on the devices file and qubes-dist-upgrade creates it",
+        "UDISKS_IGNORE part has no demonstrated effect",
+        "EXP-U2 patch does not build (bare script path in %install) and is a sed-edited denylist"
+      ],
+      "what_is_true": "without a devices file, dom0 lvm reads a PV a guest wrote on its own file-pool volume once the device list changes (pvs shows /dev/loop8 u2v_guestvg on perf3bm)",
+      "evidence_tier": "live bare metal (lab-modified config) + nested lab control (stock config)",
+      "not_run": "duplicate VG name test (would break lvm for other lanes on a shared host; outcome documented in QSB-078)",
+      "proof": "proof/finding-02/",
+      "recommendation": "tracker only; lab note: perf3bm differs from stock here"
+    },
+    {
+      "id": "EXP-U2-03",
+      "verdict": "CONFIRMED_E2E",
+      "new": true,
+      "exp_u2_severity": "MEDIUM",
+      "kind_priority": "[bug:mid]",
+      "security_impact_demonstrated": false,
+      "confirmed": [
+        "required block assignment of a device with QubesDB mode=r is attached without <readonly/>; with a soft read-only flag (blockdev --setro) the guest write reaches the backing file",
+        "starting a qube with a required assignment takes the device from another running qube that has it mounted (I/O errors there); every other attach path refuses with DeviceAlreadyAttached"
+      ],
+      "corrections": [
+        "with losetup -r the loop driver refuses the write, so the read-only break depends on the backend device",
+        "not a simultaneous dual read-write attach: the first qube loses the device within seconds",
+        "opt-in configuration, not attacker-triggered; bug, not a security finding",
+        "option validation and devices_cache sub-claims not demonstrated, not patched"
+      ],
+      "evidence_tier": "live bare metal before/after/regression + nested lab + unit",
+      "before": "xvdi ro=0 / 12 bytes copied / backing file starts with: GUEST-WROTE ; vbd in e2e-u2v-b2: 0  vbd in e2e-u2v-fe: 1 / /mnt/t/more: Input/output error",
+      "after": "xvdi ro=1 / dd: error writing '/dev/xvdi': Operation not permitted / backing file starts with: RW-ORIGINAL ; Error: \"'Device e2e-u2v-usb:loop1::1 already attached to e2e-u2v-b2'\"",
+      "patch": ["patches/qubes-core-admin-main.patch", "patches/qubes-core-admin-v4.3.53.patch"],
+      "exp_u2_patch_review": "rejected as too large (two new handlers, moved validation, about 60 lines); replaced by one template condition and a 15-line domain-pre-start handler",
+      "open_question_for_maintainers": "is failing the qube start the wanted reaction when a required block device is in use elsewhere",
+      "proof": "proof/finding-03/",
+      "recommendation": "PR only on QubesOS/qubes-core-admin (the PR carries the explanation)"
+    },
+    {
+      "id": "EXP-U2-04",
+      "verdict": "DOWNGRADED",
+      "exp_u2_severity": "LOW",
+      "kind_priority": null,
+      "reason": "the XPath on main (commit 25814c59) never matches, but Storage.attach(), Storage.detach() and _is_already_attached() have no caller on main or in any audited repository; dead code, main only",
+      "evidence_tier": "source reading + lxml check",
+      "proof": "proof/finding-04/check.log",
+      "recommendation": "tracker only"
+    },
+    {
+      "id": "EXP-U2-05",
+      "verdict": "CONFIRMED_E2E",
+      "new": true,
+      "exp_u2_severity": "LOW",
+      "kind_priority": "[bug:low]",
+      "security_impact_demonstrated": false,
+      "confirmed": "qubesadmin Pool.ephemeral_volatile returns True for pools whose admin.pool.Info says ephemeral_volatile=False; no consumer in the audited repositories",
+      "evidence_tier": "live bare metal before/after/regression + unit",
+      "before": "vm-pool: config['ephemeral_volatile']='False'  Pool.ephemeral_volatile=True",
+      "after": "vm-pool: config['ephemeral_volatile']='False'  Pool.ephemeral_volatile=False",
+      "patch": ["patches/qubes-core-admin-client-main.patch", "patches/qubes-core-admin-client-v4.3.36.patch"],
+      "exp_u2_patch_review": "accepted in substance; uses the plain == 'True' comparison of Volume in the same file, and a test was added",
+      "proof": "proof/finding-05/",
+      "recommendation": "PR only on QubesOS/qubes-core-admin-client"
+    },
+    {
+      "id": "EXP-U2-06",
+      "verdict": "DOWNGRADED",
+      "exp_u2_severity": "LOW",
+      "kind_priority": null,
+      "reason": "the ID_FS_LABEL drop is reproducible, but refresh_another() only re-runs the script for a parent disk or dm slaves, where the label is absent or the device is hidden anyway; no variable or command injection is possible because every word starts with a literal KEY=; PRs 143 and 144 are open on the same file",
+      "evidence_tier": "live qube (real udev properties, shipped function text) + source reading",
+      "proof": "proof/finding-06/",
+      "recommendation": "tracker only, no PR"
+    }
+  ],
+  "public_actions": "none (no issue, PR, comment, mail or Matrix post)"
+}

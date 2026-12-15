@@ -1,0 +1,146 @@
+From 1751c3fdea42503bea36e8e6c057dc66d7c7e96b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:04:23 +0000
+Subject: [PATCH 1/2] tests: cover SystemState.do_balance()
+
+Run SystemState.do_balance() against a fake Xen. Check that domains
+share the spare memory, that a domain below its preferred memory gets
+more, and that the others give up their surplus when memory is short.
+Check that the memory of a removed domain goes to the others.
+
+The Xen bindings exist in dom0 only. Use a mock in their place where
+they are missing.
+---
+ qubes/tests/qmemman.py | 108 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 108 insertions(+)
+
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index b520227c..a702628d 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -16,10 +16,20 @@
+ #
+ # You should have received a copy of the GNU General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
++import os
++import sys
++import tempfile
+ import unittest.mock
+ 
++try:
++    import xen.lowlevel  # pylint: disable=unused-import
++except ImportError:
++    # the Xen bindings are available in dom0 only
++    sys.modules["xen"] = sys.modules["xen.lowlevel"] = unittest.mock.Mock()
++
+ import qubes.qmemman.domainstate
+ import qubes.qmemman.algo
++import qubes.qmemman.systemstate
+ 
+ import qubes.tests
+ 
+@@ -315,3 +325,101 @@ class TC_00_Qmemman_algo(qubes.tests.QubesTestCase):
+                 ("5", 697932185),
+             ],
+         )
++
++
++class TC_10_Qmemman_systemstate(qubes.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        self.state = qubes.qmemman.systemstate.SystemState()
++        self.state.all_phys_mem = 4096 * MB
++        self.state.xs = unittest.mock.Mock()
++        # no memory/static-max, a domain may get all_phys_mem
++        self.state.xs.read.return_value = None
++        self.total_kb = 3050 * 1024
++        self.mem_kb = {}
++        self.target_kb = {1: 1000 * 1024, 2: 1000 * 1024}
++        self.state.xc = unittest.mock.Mock()
++        self.state.xc.physinfo.side_effect = lambda: {
++            "free_memory": self.total_kb - sum(self.mem_kb.values())
++        }
++        self.state.xc.domain_getinfo.side_effect = self.domain_getinfo
++        self.state.xc.domain_set_target_mem.side_effect = (
++            self.target_kb.__setitem__
++        )
++        for domid in self.target_kb:
++            self.state.dom_dict[str(domid)] = construct_dominfo(
++                str(domid), mem_used=400 * MB, last_target=1000 * MB
++            )
++        tmpdir = tempfile.TemporaryDirectory()
++        self.addCleanup(tmpdir.cleanup)
++        patcher = unittest.mock.patch(
++            "qubes.config.qmemman_avail_mem_file",
++            os.path.join(tmpdir.name, "qmemman-avail-mem"),
++        )
++        patcher.start()
++        self.addCleanup(patcher.stop)
++        # do_balance() sleeps while it waits for memory
++        patcher = unittest.mock.patch.object(qubes.qmemman.systemstate, "time")
++        self.time = patcher.start()
++        self.addCleanup(patcher.stop)
++        self.time.monotonic.return_value = 1000.0
++
++    def domain_getinfo(self):
++        # a domain reaches its target before qmemman looks at it again
++        self.mem_kb = dict(self.target_kb)
++        return [
++            {"domid": domid, "paused": False, "mem_kb": mem_kb}
++            for domid, mem_kb in self.mem_kb.items()
++        ]
++
++    def balance(self):
++        """Return the domains that do_balance() set a target for"""
++        self.state.xc.domain_set_target_mem.reset_mock()
++        self.state.do_balance()
++        return [
++            call.args[0]
++            for call in self.state.xc.domain_set_target_mem.call_args_list
++        ]
++
++    def pref_kb(self, domid):
++        return qubes.qmemman.algo.pref_mem(self.state.dom_dict[domid]) // 1024
++
++    def test_000_free_memory_is_distributed(self):
++        self.assertCountEqual(self.balance(), [1, 2])
++        self.assertEqual(self.target_kb[1], self.target_kb[2])
++        self.assertGreater(self.target_kb[1], 1400 * 1024)
++
++    def test_001_domain_below_pref(self):
++        self.balance()
++        self.state.dom_dict["1"].mem_used = 1400 * MB
++        self.assertEqual(self.balance(), [2, 1])
++        self.assertGreater(self.target_kb[1], self.pref_kb("1"))
++
++    def test_002_low_on_memory(self):
++        self.balance()
++        target = self.target_kb[1]
++        self.state.dom_dict["1"].mem_used = 2000 * MB
++        # first take what domain 2 has above its preferred memory
++        self.assertEqual(self.balance(), [2])
++        self.assertEqual(self.target_kb[2], self.pref_kb("2"))
++        # then domain 1 gets it
++        self.assertIn(1, self.balance())
++        self.assertGreater(self.target_kb[1], target)
++
++    def test_003_domain_removed(self):
++        self.balance()
++        target = self.target_kb[1]
++        del self.target_kb[2]
++        self.state.del_domain("2")
++        self.assertEqual(self.balance(), [1])
++        self.assertGreater(self.target_kb[1], target)
++
++    def test_004_domain_slightly_below_pref(self):
++        # every domain may have its preferred memory and no more
++        self.state.xs.read.return_value = str(400 * 1024)
++        self.balance()
++        # 10 MiB below it, and a target that is not known
++        for last_target in (390 * MB, 0):
++            with self.subTest(last_target=last_target):
++                self.state.dom_dict["1"].last_target = last_target
++                self.assertIn(1, self.balance())
+-- 
+2.43.0
+

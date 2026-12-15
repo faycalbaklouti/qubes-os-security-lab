@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/FINDINGS-EXP-U46/round-5/PROMPT.md` and inspect all referenced artifacts and skills before delivering the exact review sections requested. I'll stop when my final message delivers the complete critique containing only the requested sections.

@@ -1,0 +1,26 @@
+[
+  {
+    "sha": "2fc9c097d9ab36a3091e5a91bc10888435e158e6",
+    "filename": "qrexec/policy/parser.py",
+    "status": "modified",
+    "additions": 2,
+    "deletions": 1,
+    "changes": 3,
+    "blob_url": "https://github.com/QubesOS/qubes-core-qrexec/blob/b545286fe3f64a9dad974052978e140a6c5be442/qrexec%2Fpolicy%2Fparser.py",
+    "raw_url": "https://github.com/QubesOS/qubes-core-qrexec/raw/b545286fe3f64a9dad974052978e140a6c5be442/qrexec%2Fpolicy%2Fparser.py",
+    "contents_url": "https://api.github.com/repos/QubesOS/qubes-core-qrexec/contents/qrexec%2Fpolicy%2Fparser.py?ref=b545286fe3f64a9dad974052978e140a6c5be442",
+    "patch": "@@ -846,7 +846,8 @@ async def execute(self) -> str:\n             relayvm_info = request.system_info[\"domains\"][relayvm_name]\n             transport_rpc = target_info[\"transport_rpc\"]\n \n-            service = f\"{transport_rpc}+{request.target}+{request.service}\"\n+            target_name = uuid_to_name(request.system_info[\"domains\"], target)\n+            service = f\"{transport_rpc}+{target_name}+{request.service}\"\n             service += f\"{request.argument}\"\n             lines.extend(\n                 ["
+  },
+  {
+    "sha": "17645821136f91180508e414e2efbc40034ee136",
+    "filename": "qrexec/tests/policy/parser.py",
+    "status": "modified",
+    "additions": 77,
+    "deletions": 0,
+    "changes": 77,
+    "blob_url": "https://github.com/QubesOS/qubes-core-qrexec/blob/b545286fe3f64a9dad974052978e140a6c5be442/qrexec%2Ftests%2Fpolicy%2Fparser.py",
+    "raw_url": "https://github.com/QubesOS/qubes-core-qrexec/raw/b545286fe3f64a9dad974052978e140a6c5be442/qrexec%2Ftests%2Fpolicy%2Fparser.py",
+    "contents_url": "https://api.github.com/repos/QubesOS/qubes-core-qrexec/contents/qrexec%2Ftests%2Fpolicy%2Fparser.py?ref=b545286fe3f64a9dad974052978e140a6c5be442",
+    "patch": "@@ -2726,6 +2726,83 @@ async def _test_134_execute_localvm_to_remotevm_with_user(\n target_uuid=uuid:355304b8-bd5e-4699-9a2b-b6864fc26f6b\n autostart=True\n requested_target=test-remotevm1\n+service=qubesair.SSHProxy+test-remotevm1+test.Service+argument\"\"\",\n+        )\n+\n+    # The transport RPC gets the target the policy resolved, not the one the\n+    # caller asked for.\n+    def test_135_execute_remotevm_redirected(self):\n+        asyncio.run(self._test_135_execute_remotevm_redirected())\n+\n+    async def _test_135_execute_remotevm_redirected(self):\n+        policy = parser.StringPolicy(\n+            policy=\"* * test-vm1 @anyvm allow target=test-remotevm1\"\n+        )\n+        request = self.gen_req(\"test-vm1\", \"test2-remotevm2\")\n+        resolution = policy.evaluate(request)\n+        result = await resolution.execute()\n+        self.assertEqual(\n+            result,\n+            \"\"\"\\\n+user=DEFAULT\n+result=allow\n+target=test-relayvm1\n+target_uuid=uuid:355304b8-bd5e-4699-9a2b-b6864fc26f6b\n+autostart=True\n+requested_target=test2-remotevm2\n+service=qubesair.SSHProxy+test-remotevm1+test.Service+argument\"\"\",\n+        )\n+\n+    # Same when the user picks the RemoteVM in the ask prompt.\n+    def test_136_execute_remotevm_chosen_in_ask(self):\n+        asyncio.run(self._test_136_execute_remotevm_chosen_in_ask())\n+\n+    async def _test_136_execute_remotevm_chosen_in_ask(self):\n+        rule = parser.Rule.from_line(\n+            None, \"* * @anyvm @anyvm ask\", filepath=Path(\"filename\"), lineno=12\n+        )\n+        request = self.gen_req(\"test-vm1\", \"@default\")\n+        resolution = parser.AskResolution(\n+            rule,\n+            request,\n+            user=None,\n+            targets_for_ask=[\"test-vm2\", \"test-remotevm1\"],\n+            default_target=None,\n+            autostart=True,\n+        )\n+        resolution = resolution.handle_user_response(True, \"test-remotevm1\")\n+        result = await resolution.execute()\n+        self.assertEqual(\n+            result,\n+            \"\"\"\\\n+user=DEFAULT\n+result=allow\n+target=test-relayvm1\n+target_uuid=uuid:355304b8-bd5e-4699-9a2b-b6864fc26f6b\n+autostart=True\n+requested_target=@default\n+service=qubesair.SSHProxy+test-remotevm1+test.Service+argument\"\"\",\n+        )\n+\n+    # The relay looks the RemoteVM up by name, also when it was given by UUID.\n+    def test_137_execute_remotevm_by_uuid(self):\n+        asyncio.run(self._test_137_execute_remotevm_by_uuid())\n+\n+    async def _test_137_execute_remotevm_by_uuid(self):\n+        uuid = \"uuid:3d225b39-88e9-4696-8978-b27c1360e041\"\n+        policy = parser.StringPolicy(policy=f\"* * test-vm1 {uuid} allow\")\n+        request = self.gen_req(\"test-vm1\", uuid)\n+        resolution = policy.evaluate(request)\n+        result = await resolution.execute()\n+        self.assertEqual(\n+            result,\n+            f\"\"\"\\\n+user=DEFAULT\n+result=allow\n+target=test-relayvm1\n+target_uuid=uuid:355304b8-bd5e-4699-9a2b-b6864fc26f6b\n+autostart=True\n+requested_target={uuid}\n service=qubesair.SSHProxy+test-remotevm1+test.Service+argument\"\"\",\n         )\n "
+  }
+]

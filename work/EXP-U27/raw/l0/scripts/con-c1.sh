@@ -1,0 +1,1 @@
+for q in e2e-u27-c1 e2e-u27-vc e2e-u27-fwa; do echo "=== $q"; tail -n 12 /var/log/xen/console/guest-$q.log | cut -c1-200; done; grep -c -iE 'soft lockup|rcu.*stall|hung task' /var/log/xen/console/guest-e2e-u27-*.log

@@ -1,0 +1,58 @@
+To: Antoine Martin <dev@ayakael.net>
+Subject: Alpine Qubes template: git-remote-qubes ignores the qrexec argument, builder skips package signatures
+
+Hi Antoine,
+
+In qports, git-remote-qubes no longer uses the repository argument
+that dom0 policy checks. A qube that policy allows to reach one
+repository on a git server qube (ruddo.Git+<repo>) can pick any other
+repository on that server. Separately, qubes-builder-alpine bootstraps
+the template from http://dl-cdn.alpinelinux.org with apk.static
+--allow-untrusted, so anyone on the build machine's network path can
+replace packages in the built template.
+
+I don't have an account on your Forgejo or on Codeberg, so here are
+the fixes by mail. They're against the current heads, qports main
+b4549947 and qubes-builder-alpine r4.3 e96243bf:
+
+- qports 1/4 git-remote-qubes: keep the QREXEC_SERVICE_ARGUMENT code
+  on server and client, with small Python versions of systemd-escape
+  in place of the subprocess calls.
+- qports 2/4 qubes-vm-core: qubes-iptables as an OpenRC service that
+  loads the nftables rules, rc-service instead of systemctl in
+  qubes-setup-dnat-to-ns, and OpenRC updates-proxy services that don't
+  take 127.0.0.1:8082 in the proxy qube. Your README says NetVM and
+  FirewallVM roles aren't supported yet, so this is for people who try
+  them anyway.
+- qports 3/4 qubes-input-proxy: BusyBox sed has no \u, so the service
+  calls qubes.Inputumouse. Map the names with a case statement and pass
+  the input-proxy-arg device argument.
+- qports 4/4 ci: HTTPS for ALPINE_MIRROR.
+- qubes-builder-alpine: HTTPS mirror, Alpine's public signing keys in
+  keys/, no --allow-untrusted, and nosuid,nodev on /rw, /home,
+  /usr/local and /dev/shm.
+
+The four qports patches cherry-pick onto r4.3 (8503a4a8) without
+conflicts, and the checks below pass there too. I can send that series
+separately if it helps. I didn't bump pkgrel.
+
+How it was tested: in alpine:3.21, abuild fetch, verify and prepare
+pass for git-remote-qubes, qubes-vm-core and qubes-input-proxy on both
+main and r4.3. A test runs the real git-remote-qubes 0.1.1 server with
+QREXEC_SERVICE_ARGUMENT=-srv-git-allowed and "/srv/git/other_repo" on
+stdin: git runs against /srv/git/other_repo with the current packaging
+and /srv/git/allowed with the patch. The builder change was tested
+with real Alpine 3.21 and 3.25 bootstraps over HTTPS with signed
+packages. No Alpine qube was booted, and no template was built end to
+end.
+
+Write-up (items 1, 2, 7 and 18):
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/main/advisories/02-outside-threat-model-worth-fixing/62-HIGH-SIBLING-alpine-qports-gentoo-whonix-kicksecure-rust-vmm-mirage-qubsd-qusal-ansible.md
+
+The patches follow as replies to this mail (git format-patch, 4 for
+qports main and 1 for qubes-builder-alpine).
+
+You can use these changes under your project's licence or as public
+domain (CC0-1.0). I write under a pseudonym.
+
+Written with AI assistance.

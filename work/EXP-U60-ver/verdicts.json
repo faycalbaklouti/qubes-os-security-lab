@@ -1,0 +1,114 @@
+{
+  "lane": "EXP-U60-ver",
+  "source_lane": "EXP-U60",
+  "verified_utc": "2026-12-15T13:24:04Z",
+  "verifier_models": [
+    "ai-gateway/gemini/gemini-4-neon (thinking xhigh; attempt-1 37 turns + resumed session)",
+    "ai-gateway/gemini/gemini-4-carbon (attempt-1 9 turns)"
+  ],
+  "finder_models": {
+    "attempt_1": "anthropic/claude-opus-5-5 (29 turns) + ai-gateway-anthropic/claude-opus-5-5 (7 turns)",
+    "attempt_2": "openai/gpt-6.3-astra (19 turns) + ai-gateway/gemini/gemini-4-neon (23 turns, refusal fallback)"
+  },
+  "cross_family_note": "EXP-U60 ran primarily on Anthropic (36 turns) and OpenAI (19 turns), with Gemini 4 Neon handling its final 23 refusal-fallback turns. EXP-U60-ver ran on Gemini (4 Neon / 4 Carbon) because family.note excluded Anthropic; this overlap is recorded explicitly. No upstream PR, issue, or mail is queued (all findings are tracker-only upstream Xen advisories).",
+  "judge_queue_items": [],
+  "findings": [
+    {
+      "id": "EXP-U60-01",
+      "advisory": "XSA-537",
+      "cve": "CVE-2026-119786",
+      "verdict": "confirmed",
+      "verdict_note": "Confirmed unpatched in Qubes R4.3 (4.19.6-5 current, 4.19.6-7 security-testing) and R4.4 (4.22.0-1.18 rdevel) down to shipped xen-syms disassembly. Precision correction: Qubes blocks PCI passthrough on PVH qubes (qubes/ext/pci.py:436-449), so affected Qubes attackers are HVM PCI-passthrough qubes (default sys-net, sys-usb) and their HVM Linux stubdomains (sys-net-dm, sys-usb-dm via XEN_DMOP_relocate_memory), not PVH qubes.",
+      "evidence_tier": "upstream advisory + source/patch-apply + shipped RPM binary disassembly (xen-syms-4.19.6, xen-syms-4.22.0) + live bare-metal R4.3.2 (KSM off) SHA-256/Build-ID & xl/pci.py check (no exploit run)",
+      "kind_priority": "sec:high",
+      "security_grounds": {
+        "attacker": "Compromised HVM qube with an assigned PCI device (default sys-net or sys-usb) or its HVM device-model stubdomain (sys-net-dm / sys-usb-dm)",
+        "control": "XENMEM_add_to_physmap (XENMAPSPACE_gmfn_range) from the HVM qube or XEN_DMOP_relocate_memory from its stubdomain, plus DMA from the assigned PCI device",
+        "boundary": "PCI-passthrough HVM qube / stubdomain -> Xen hypervisor, dom0, and other qubes (stale IOMMU TLB access to freed/reused host memory)",
+        "precondition": "Default Qubes OS R4.3 and R4.4 x86 installation with PCI passthrough enabled (Intel VT-d including Shared EPT, and AMD-Vi); no mitigation",
+        "shown": "Missing fix proven in R4.3 release4.3 (9a0e6ec386ae), R4.4 main (9b0525df4bcc), and shipped xen-hypervisor RPM binaries (4.19.6-5, 4.19.6-7 matching live bare-metal perf3bm, and 4.22.0-1.18): xenmem_add_to_physmap() calls iommu_iotlb_flush() twice and never calls iommu_iotlb_flush_all(); no exploit run."
+      },
+      "destination": "tracker only",
+      "destination_reason": "Upstream Xen advisory; Qubes packages Xen XSAs via its own QSB/packaging pipeline (no PR/issue per qubes-vmm-xen#229/#230).",
+      "duplicate_check": "none (0 QubesOS GitHub hits, absent from qubes-secpack 808dbca88743 / qubes-os.org/security/xsa/ / tracker submissions.md / JUDGE-QUEUE as of 2026-12-15 13:22 UTC)",
+      "evidence_files": [
+        "logs/01-fetch-and-check.txt",
+        "logs/02-verify-trees.txt",
+        "logs/03-inspect-code.txt",
+        "logs/04-inspect-details.txt",
+        "logs/06-live-and-qubes-repos.txt",
+        "logs/07-shipped-binaries.txt",
+        "logs/08-qubes-xml-and-defaults.txt",
+        "logs/09-binary-disasm.txt",
+        "logs/12-final-freshness-and-checks.txt"
+      ]
+    },
+    {
+      "id": "EXP-U60-02",
+      "advisory": "XSA-538",
+      "cve": "CVE-2026-119787",
+      "verdict": "confirmed",
+      "verdict_note": "Confirmed unpatched in Qubes R4.3 (4.19.6-5, 4.19.6-7) and R4.4 (4.22.0-1.18) down to shipped xen-syms disassembly: p2m_pt_set_entry() lacks the upper-bit GFN bounds check (gfn >> 36).",
+      "evidence_tier": "upstream advisory + source/patch-apply + shipped RPM binary disassembly (xen-syms-4.19.6, xen-syms-4.22.0) + live bare-metal/nested R4.3.2 default PVH/HVM config check (no exploit run)",
+      "kind_priority": "sec:high",
+      "security_grounds": {
+        "attacker": "Any compromised HVM or PVH qube on an AMD or Hygon x86_64 host (default AppVMs and ServiceVMs run as PVH; sys-net and sys-usb run as HVM with PCI passthrough)",
+        "control": "Guest P2M / hypercall GFN operands with non-zero bits above bit 35 passed into p2m_pt_set_entry()",
+        "boundary": "HVM/PVH qube -> Xen hypervisor, dom0, and other qubes (P2M corruption and P2M/IOMMU desync UAF)",
+        "precondition": "Default Qubes OS R4.3 and R4.4 installation on AMD or Hygon hardware (Intel EPT hosts use ept_set_entry() and are unaffected); no mitigation",
+        "shown": "Missing bounds check proven in R4.3 release4.3 (9a0e6ec386ae), R4.4 main (9b0525df4bcc), and shipped xen-hypervisor RPM binaries (4.19.6-5, 4.19.6-7, 4.22.0-1.18): p2m_pt_set_entry() contains no shr $0x24 / -EINVAL guard; no exploit run."
+      },
+      "destination": "tracker only",
+      "destination_reason": "Upstream Xen advisory; Qubes packages Xen XSAs via its own QSB/packaging pipeline (no PR/issue per qubes-vmm-xen#229/#230).",
+      "duplicate_check": "none (0 QubesOS GitHub hits, absent from qubes-secpack 808dbca88743 / qubes-os.org/security/xsa/ / tracker submissions.md / JUDGE-QUEUE as of 2026-12-15 13:22 UTC)",
+      "evidence_files": [
+        "logs/01-fetch-and-check.txt",
+        "logs/02-verify-trees.txt",
+        "logs/03-inspect-code.txt",
+        "logs/04-inspect-details.txt",
+        "logs/06-live-and-qubes-repos.txt",
+        "logs/07-shipped-binaries.txt",
+        "logs/09-binary-disasm.txt",
+        "logs/12-final-freshness-and-checks.txt"
+      ]
+    },
+    {
+      "id": "EXP-U60-03",
+      "advisory": "XSA-534 & XSA-540",
+      "cve": "CVE-2026-142561, CVE-2026-142560",
+      "verdict": "confirmed",
+      "verdict_note": "Confirmed unpatched in code/binaries for both R4.3 and R4.4, and confirmed mitigated/unaffected on default Qubes installs down to shipped binary disassembly and live perf3bm checks.",
+      "evidence_tier": "upstream advisories + source/hunk-by-hunk patch-apply + shipped RPM binary disassembly (paravirt_ctxt_switch_to, mapcache_domain_init, gnttab_unpopulate_status_frames, opt_gnttab_max_version=1) + live bare-metal R4.3.2 (KSM off) xl info/dmesg & stubdom check (no exploit run)",
+      "kind_priority": "sec:low",
+      "security_grounds": {
+        "attacker": "Compromised 64-bit PV domain (HVM Linux stubdom <qube>-dm or PV qube) for XSA-534; any compromised x86 qube for XSA-540",
+        "control": "Speculative reads against XPTI-mapped PV mapcache (XSA-534); GNTTABOP_set_version v2->v1 transitions (XSA-540)",
+        "boundary": "Guest / stubdom -> Xen hypervisor and other qubes (arbitrary host memory inference for XSA-534; grant v2 status frame UAF for XSA-540)",
+        "precondition": "Non-default / rare only: Meltdown-vulnerable Intel host with > 5 TiB RAM and XPTI active (XSA-534; shipped mapcache_domain_init skips mapcache at <= 5 TiB without mem_hotplug, and map_domain_page returns directmap <= 5 TiB); explicit Xen cmdline gnttab=max-ver:2 overriding Qubes patch 1015 (XSA-540; shipped opt_gnttab_max_version=1 and live xl info shows gnttab-v1 only)",
+        "shown": "Missing fixes and default mitigations proven in R4.3/R4.4 source trees, shipped binaries (paravirt_ctxt_switch_to writes full per-domain L4 at 0x820; mapcache_domain_init guards <= 0x4fffffff pages; gnttab_unpopulate_status_frames / free_xenheap_pages still frees status frames while opt_gnttab_max_version=1), and live perf3bm; no exploit run."
+      },
+      "destination": "tracker only",
+      "destination_reason": "Non-default configurations of upstream Xen advisories; Qubes takes Xen fixes via its own packaging process.",
+      "duplicate_check": "none (0 QubesOS GitHub hits, absent from qubes-secpack 808dbca88743 / qubes-os.org/security/xsa/ / tracker submissions.md / JUDGE-QUEUE as of 2026-12-15 13:22 UTC)",
+      "evidence_files": [
+        "logs/01-fetch-and-check.txt",
+        "logs/02-verify-trees.txt",
+        "logs/03-inspect-code.txt",
+        "logs/04-inspect-details.txt",
+        "logs/05-verify-remaining.txt",
+        "logs/06-live-and-qubes-repos.txt",
+        "logs/07-shipped-binaries.txt",
+        "logs/09-binary-disasm.txt",
+        "logs/10-final-checks.txt",
+        "logs/11-stubdom-and-freshness.txt",
+        "logs/12-final-freshness-and-checks.txt"
+      ]
+    }
+  ],
+  "coverage_checks": {
+    "linux_739_xsa544_546_reverts": "confirmed safe: XSA-544, 545, 546, 547 all reverse-apply cleanly and appear in git log of upstream v7.3.9 (d88db0afbbce), v6.18.68 (a3c82e3f4eda), and v6.12.122 (d55bde465369); see logs/05-verify-remaining.txt and logs/10-final-checks.txt",
+    "qubes_issues_11325_and_held_xen_items": "confirmed not covered: xen.git staging and master (both 217b999d4264 at 13:22 UTC), staging-4.19 (d2c562f7a1d7), staging-4.22 (1d52afd7cac4) touch zero ioreq.c, MSI-X, stime2tsc, or vpic files; XEN-11325-RFC.json embargo dependency (not_before 2026-12-15T13:00:00Z) is cleared; see logs/02-verify-trees.txt and logs/12-final-freshness-and-checks.txt",
+    "non_applicable_xsas_533_536_539_541": "confirmed non-applicable: XSA-533 (xen-9pfsd packaged but unused, build_stubdom=0, dom0 runs /usr/sbin/xenstored, Xen >= 4.21 live-update stubdom only), XSA-536 & XSA-541 (Arm-only, init-dom0less absent on perf3bm), XSA-539 (libvirt 10.5.0-3 & 12.8.0-2.6 libvirt_driver_libxl.so have zero genid strings/symbols, xen.xml has zero genid entries); see logs/04-inspect-details.txt, logs/06-live-and-qubes-repos.txt, logs/07-shipped-binaries.txt, logs/08-qubes-xml-and-defaults.txt, logs/12-final-freshness-and-checks.txt",
+    "exp_u16_01_rdevel_recheck": "confirmed still unfixed (duplicate of EXP-U16-01, already verified in EXP-U16-ver as [bug:low] tracker-only on unsupported rdevel): xsa524.patch (which already includes the PFN_UP fix), xsa525-1..3.patch, xsa535-1..3.patch, and xsa543.patch all apply cleanly forward sequentially on qubes-vmm-xen main (9b0525df4bcc / 4.22.0-1.18); see logs/05-verify-remaining.txt and logs/10-final-checks.txt"
+  }
+}

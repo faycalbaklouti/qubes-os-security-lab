@@ -1,0 +1,39 @@
+From 1322893d55c20606a9c37b44f2f4464a9e6e20c0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 02:57:41 +0000
+Subject: [PATCH] global config: accept a qmemman.conf without vm-min-mem or
+ dom0-mem-boost
+
+qmemman uses its default when one of these keys is missing or commented
+out in the [global] section, but Global Config failed to start with
+NoOptionError. Use the default too.
+
+Saving then has to add the missing key. That code appended the key
+name instead of the "key = value" line, which left a file that
+neither tool can parse.
+---
+ qubes_config/global_config/basics_handler.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/qubes_config/global_config/basics_handler.py b/qubes_config/global_config/basics_handler.py
+index f7419c0..713f810 100644
+--- a/qubes_config/global_config/basics_handler.py
++++ b/qubes_config/global_config/basics_handler.py
+@@ -360,6 +360,8 @@ class QMemManHelper:
+ 
+         if self.qmemman_config.has_section("global"):
+             for key in result:
++                if not self.qmemman_config.has_option("global", key):
++                    continue
+                 str_value = self.qmemman_config.get("global", key)
+                 value = parse_size(str_value)
+                 result[key] = int(value / 1024 / 1024)
+@@ -413,7 +415,7 @@ class QMemManHelper:
+                     else:
+                         config_lines.append(line)
+ 
+-            for line in lines_to_add:
++            for line in lines_to_add.values():
+                 config_lines.append(line)
+ 
+             with open(self.QMEMMAN_CONFIG_PATH, "w") as qmemman_config_file:

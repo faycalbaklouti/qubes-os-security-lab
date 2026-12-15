@@ -1,0 +1,153 @@
+From b5bb879fa0ba53880751e20061e34f65bf0c8acf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:06:40 +0000
+Subject: [PATCH] curl.anondist: parse attached/clustered short flags and SOCKS
+ proxy options
+
+curl accepts attached and clustered short options (-xhttp://...,
+-sxhttp://..., -Uuser:pass, -Kfile, -sKfile) as well as --socks4,
+--socks4a, --socks5, --socks5-hostname, --preproxy, and --proxy1.0.
+Matching only standalone -x/-U/-K/--proxy/--proxy-user/--config let
+-K<file> bypass rejection and caused the wrapper to inject --proxy-user
+<torS0X>0:curl-wrapper_<token>, which curl then sent in
+Proxy-Authorization to third-party proxies.
+
+Scan short-option clusters respecting argument-taking short options,
+stop at --, and disable wrapper proxy injection for all curl proxy flags.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ usr/bin/curl.anondist | 117 +++++++++++++++++++++++++++---------------
+ 1 file changed, 77 insertions(+), 40 deletions(-)
+
+diff --git a/usr/bin/curl.anondist b/usr/bin/curl.anondist
+index 30860df..5e5e97c 100755
+--- a/usr/bin/curl.anondist
++++ b/usr/bin/curl.anondist
+@@ -81,46 +81,83 @@ main() {
+   disable_stream_isolation='false'
+   found_ipv6_arg='false'
+ 
+-  for curl_arg in "${curl_args[@]}"; do
+-    ## Unfortunately curl's argument parser makes it impossible to determine
+-    ## what is an option, what is an argument to an option, and what is a URL,
+-    ## without knowing all the options it supports and parsing them accordingly.
+-    ## This is because rather than having short options like `-oarg` and long
+-    ## options like `--option=arg`, curl uses `-o arg` and `--option arg`. We
+-    ## can make a good guess that if a proxy-related argument is present in the
+-    ## command line, the user is probably managing proxying manually, but this
+-    ## will break if someone passes `-U` or `-x` as an argument to some other
+-    ## option (which could happen if the user is attempting to reference a file
+-    ## named `-U` or `-x`). Beyond that, the user might have their own proxy
+-    ## setup stored in a config file that they pass using the `-K` or `--config`
+-    ## argument, meaning we either have to parse curl config files too, or we
+-    ## have to live with an incomplete solution and tell people to call the
+-    ## original curl binary if things don't quite work.
+-    ##
+-    ## Using a simple but incomplete solution for now.
+-    if [ "${curl_arg}" = '--proxy' ] \
+-      || [ "${curl_arg}" = '-x' ]; then
+-      printf '%s\n' "WARNING: Detected '--proxy' or '-x' argument. Stream isolation will be disabled." 1>&2
+-      disable_stream_isolation='true'
+-    fi
+-    if [ "${curl_arg}" = '--proxy-user' ] \
+-      || [ "${curl_arg}" = '-U' ]; then
+-      printf '%s\n' "WARNING: Detected '--proxy-user' or '-U' argument. Stream isolation will be disabled." 1>&2
+-      disable_stream_isolation='true'
+-    fi
+-    if [ "${curl_arg}" = '--ipv6' ] \
+-      || [ "${curl_arg}" = '-6' ]; then
+-      found_ipv6_arg='true'
+-    fi
+-    if [ "${curl_arg}" = '--config' ] \
+-      || [ "${curl_arg}" = '-K' ]; then
+-      if [ -n "${curl_binary}" ]; then
+-        printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this. Please use '${curl_binary}' instead." 1>&2
+-      else
+-        printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this." 1>&2
+-      fi
+-      exit 1
+-    fi
++  local i=0 j=0 short_flags='' flag_char=''
++  while (( i < ${#curl_args[@]} )); do
++    curl_arg="${curl_args[i]}"
++    case "${curl_arg}" in
++      --)
++        break
++        ;;
++      --proxy|--preproxy|--proxy1.0|--socks4|--socks4a|--socks5|--socks5-hostname)
++        printf '%s\n' "WARNING: Detected '${curl_arg}' argument. Stream isolation will be disabled." 1>&2
++        disable_stream_isolation='true'
++        i=$(( i + 2 ))
++        continue
++        ;;
++      --proxy-user)
++        printf '%s\n' "WARNING: Detected '--proxy-user' or '-U' argument. Stream isolation will be disabled." 1>&2
++        disable_stream_isolation='true'
++        i=$(( i + 2 ))
++        continue
++        ;;
++      --ipv6)
++        found_ipv6_arg='true'
++        ;;
++      --config)
++        if [ -n "${curl_binary}" ]; then
++          printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this. Please use '${curl_binary}' instead." 1>&2
++        else
++          printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this." 1>&2
++        fi
++        exit 1
++        ;;
++      --*)
++        ;;
++      -?*)
++        short_flags="${curl_arg#-}"
++        j=0
++        while (( j < ${#short_flags} )); do
++          flag_char="${short_flags:j:1}"
++          case "${flag_char}" in
++            x)
++              printf '%s\n' "WARNING: Detected '--proxy' or '-x' argument. Stream isolation will be disabled." 1>&2
++              disable_stream_isolation='true'
++              if (( j + 1 == ${#short_flags} )); then
++                i=$(( i + 1 ))
++              fi
++              break
++              ;;
++            U)
++              printf '%s\n' "WARNING: Detected '--proxy-user' or '-U' argument. Stream isolation will be disabled." 1>&2
++              disable_stream_isolation='true'
++              if (( j + 1 == ${#short_flags} )); then
++                i=$(( i + 1 ))
++              fi
++              break
++              ;;
++            K)
++              if [ -n "${curl_binary}" ]; then
++                printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this. Please use '${curl_binary}' instead." 1>&2
++              else
++                printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this." 1>&2
++              fi
++              exit 1
++              ;;
++            6)
++              found_ipv6_arg='true'
++              ;;
++            A|b|c|C|d|D|e|E|F|H|m|o|P|Q|r|t|T|u|w|X|y|Y|z)
++              if (( j + 1 == ${#short_flags} )); then
++                i=$(( i + 1 ))
++              fi
++              break
++              ;;
++          esac
++          j=$(( j + 1 ))
++        done
++        ;;
++    esac
++    i=$(( i + 1 ))
+   done
+ 
+   if [ "${disable_stream_isolation}" = 'true' ]; then
+-- 
+2.43.0
+

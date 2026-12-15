@@ -1,0 +1,120 @@
+# host=qubes-lab-aws2 boot_id=03c1f25f-f96a-42fc-a8fb-568056a3ad7b date=2026-12-13T15:46:43Z
+# binary=bin/release4.3-stock/qemu-system-i386 sha256=d3e91f9caaa1021085646166d00a1b736d1ce7f21ce6bbf8d1c184286adde09f version=QEMU emulator version 9.0.2
+# UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:suppressions=/srv/qubes-lab/runs/completion-20261212/EXP-U20/ubsan.supp (ubsan.supp: function:* alignment:* )
+# script=dma-control-ram.qtest sha256=cedd1bba150e369be393f3b3468b41227edccca735163a731c8ca2768fc30e05
+# qemu args: -display none -machine accel=qtest -m 512M -machine pc -nodefaults -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0 -device ide-hd,drive=d0,bus=ide.0,unit=0 -L <pc-bios of the tree>
+# EXP-U20 finding-02 reproducer: piix3-ide bus-master DMA whose PRD table starts with a
+# short RAM entry and continues at a guest address with no RAM behind it (QEMU has to use
+# a bounce buffer there). QEMU args: -machine pc -nodefaults -m 512M
+#   -drive file=null-co://,file.read-zeroes=on,if=none,format=raw,id=d0
+#   -device ide-hd,drive=d0,bus=ide.0,unit=0
+# piix3-ide is PCI 00:01.1. BAR4 (bus master registers) -> I/O 0xc000; enable I/O + bus master.
+> outl 0xcf8 0x80000920
+==1942681==WARNING: ASan doesn't fully support makecontext/swapcontext functions and may produce false positives in some cases!
+[I 0.000001] OPENED
+[R +0.030436] outl 0xcf8 0x80000920
+[S +0.030505] OK
+  < OK
+> outl 0xcfc 0x0000c000
+[R +0.031461] outl 0xcfc 0x0000c000
+[S +0.031508] OK
+  < OK
+> outl 0xcf8 0x80000904
+[R +0.031551] outl 0xcf8 0x80000904
+[S +0.031559] OK
+  < OK
+> outw 0xcfc 0x0005
+[R +0.031604] outw 0xcfc 0x0005
+[S +0.032093] OK
+  < OK
+# PRD table at 0x10000: entry 0 = 174 bytes of RAM at 0x20000,
+# entry 1 = 8018 bytes of RAM at 0x30000 with end-of-table (CONTROL: no bounce buffer needed).
+> writel 0x10000 0x00020000
+[R +0.032163] writel 0x10000 0x00020000
+[S +0.032364] OK
+  < OK
+> writel 0x10004 0x000000ae
+[R +0.032424] writel 0x10004 0x000000ae
+[S +0.032435] OK
+  < OK
+> writel 0x10008 0x00030000
+[R +0.032484] writel 0x10008 0x00030000
+[S +0.032493] OK
+  < OK
+> writel 0x1000c 0x80001f52
+[R +0.032526] writel 0x1000c 0x80001f52
+[S +0.032534] OK
+  < OK
+> outl 0xc004 0x00010000
+[R +0.032578] outl 0xc004 0x00010000
+[S +0.032591] OK
+  < OK
+# ATA READ DMA (0xc8), 16 sectors from LBA 0, drive 0; then start the bus master (read into memory).
+> outb 0x1f6 0xe0
+[R +0.032642] outb 0x1f6 0xe0
+[S +0.032654] OK
+  < OK
+> outb 0x1f2 0x10
+[R +0.032696] outb 0x1f2 0x10
+[S +0.032705] OK
+  < OK
+> outb 0x1f3 0x00
+[R +0.032746] outb 0x1f3 0x00
+[S +0.032754] OK
+  < OK
+> outb 0x1f4 0x00
+[R +0.032797] outb 0x1f4 0x00
+[S +0.032806] OK
+  < OK
+> outb 0x1f5 0x00
+[R +0.032847] outb 0x1f5 0x00
+[S +0.032855] OK
+  < OK
+> outb 0x1f7 0xc8
+[R +0.032888] outb 0x1f7 0xc8
+[S +0.032913] OK
+  < OK
+> outb 0xc000 0x09
+[R +0.032961] outb 0xc000 0x09
+[S +0.033043] OK
+  < OK
+# Let the block I/O complete, then read the bus-master status (bit 0 = active, bit 2 = interrupt)
+# and the ATA status (0x58 = DRQ while the transfer is still pending, 0x50 = done).
+> clock_step 1000000
+[R +0.033092] clock_step 1000000
+[S +0.033104] OK 1000000
+  < OK 1000000
+> inb 0xc002
+[R +0.033146] inb 0xc002
+[S +0.033156] OK 0x0004
+  < OK 0x0004
+> clock_step 1000000
+[R +0.033200] clock_step 1000000
+[S +0.033206] OK 2000000
+  < OK 2000000
+> inb 0xc002
+[R +0.033257] inb 0xc002
+[S +0.033264] OK 0x0004
+  < OK 0x0004
+> inb 0x1f7
+[R +0.033309] inb 0x1f7
+[S +0.033318] OK 0x0050
+  < OK 0x0050
+> clock_step 100000000
+[R +0.033361] clock_step 100000000
+[S +0.033384] OK 102000000
+  < OK 102000000
+> inb 0xc002
+[R +0.033430] inb 0xc002
+[S +0.033437] OK 0x0004
+  < OK 0x0004
+> inb 0x1f7
+[R +0.033478] inb 0x1f7
+[S +0.033487] OK 0x0050
+  < OK 0x0050
+# End of the RAM-only control (expected on every build: status 0x04, ATA 0x50).
+[I +0.033576] CLOSED
+qemu-system-i386: GLib: g_timer_elapsed: assertion 'timer != NULL' failed
+[I +0.000000] CLOSED
+# sent 24 commands; QEMU exit status 0
+# exit status 0

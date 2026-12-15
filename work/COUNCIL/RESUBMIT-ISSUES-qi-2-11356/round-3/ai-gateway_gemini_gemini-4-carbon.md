@@ -1,0 +1,1 @@
+I read this as a council round-3 review task - I'll read PROMPT.md and the required Qubes review skills first, inspect all referenced artifacts, and return a review containing only the requested sections without replacement text or code. I'll stop when the review verdict and findings are complete and verified against the source files.

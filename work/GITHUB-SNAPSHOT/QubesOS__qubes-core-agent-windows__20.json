@@ -1,0 +1,123 @@
+{
+ "__typename": "PullRequest",
+ "number": 20,
+ "title": "open-url: open only http(s)/ftp URLs, bound line length [sec:mid]",
+ "body": "Security grounds: a compromised qube allowed to open URLs in another qube, the Windows qube, can run programs there instead. The default policy asks the user first, and the `qubes.OpenURL` prompt doesn't show the URL. Only Windows qubes with the optional Qubes Windows Tools are affected. Shown: on Qubes OS 4.3.2 with Qubes Windows Tools 4.3.0-1 in Windows 11, a Fedora qube started Calculator with two requests and `cmd.exe` with a third, each without arguments. With the fix, `open-url.exe` refused all three.\n\nIn a Windows qube, `open-url.exe` passed up to 4096 bytes from the calling qube straight to `ShellExecuteA(NULL, \"open\", ...)`, with no terminating NUL and no scheme check. A permitted caller that ends its request with a NUL byte can start local programs (for example `C:\\Windows\\System32\\calc.exe`) instead of opening a web URL. Without that NUL, the path is followed by uninitialized heap bytes and the call usually fails with \"file not found\".\n\nThis change updates `open-url.exe` to:\n\n- read up to the first newline without waiting for stdin EOF, and fail closed with `ERROR_INVALID_PARAMETER` on empty input, embedded NULs, or lines over 4096 bytes (rather than opening a truncated URL);\n- accept only `http://`, `https://` and `ftp://` URLs made of printable ASCII without spaces, quotes or backslashes (non-ASCII is refused too; `main` mangled it through the ANSI code page).\n\n### Tested\n\nTested end to end in a Windows 11 qube on bare-metal Qubes OS 4.3.2 (Xen 4.19.6) with stock Qubes Windows Tools 4.3.0-1, which is built from this PR's base. Only `open-url.exe` was replaced, with this branch's build (EWDK, qubes-builderv2 local build script). A Fedora qube sent raw requests with `printf '<request>' | qrexec-client-vm <windows-qube> qubes.OpenURL`.\n\n| Request from the calling qube | QWT 4.3.0 (`main`) | This branch |\n|---|---|---|\n| `https://www.qubes-os.org/`, with or without a trailing newline | opens Edge | opens Edge |\n| `file:///C:/Windows/System32/calc.exe` | fails, error 0x2 | refused (exit 87) |\n| `file:///C:/Windows/System32/calc.exe` + NUL | starts Calculator | refused (exit 87) |\n| `C:\\Windows\\System32\\calc.exe` + NUL | starts Calculator | refused (exit 87) |\n| `C:\\Windows\\System32\\cmd.exe` + NUL | opens a cmd.exe window | refused (exit 87) |\n| `https://www.qubes-os.org/\" --new-window` + NUL, or a URL over 4096 bytes | passed to `ShellExecuteA` | refused (exit 87) |\n\nFull screen after the requests with QWT 4.3.0: two Calculator windows and a cmd.exe window from the Windows qube.\n\n![QWT 4.3.0: Calculator and cmd.exe started by qubes.OpenURL](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/65c536021bf3a05a4cc87363cf525475de549c21/proofs/QubesOS__qubes-core-agent-windows__20/pr20-before-stock-final/screen.png)\n\nSame requests with this branch: only Edge with the two https pages (the qube has no network, so Edge shows its offline page).\n\n![This branch: only the https URLs open](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/65c536021bf3a05a4cc87363cf525475de549c21/proofs/QubesOS__qubes-core-agent-windows__20/pr20-after-pr20-gui/screen.png)\n\nWhat the branch logs for the refused requests:\n\n```text\nwWinMain: refusing to open: not an http(s) or ftp URL\nwWinMain: empty or oversized URL request\n   qrexec-client-vm exit code: 87\n```\n\nNot covered: Windows 10 and Server, and a full QWT installer built from this branch. `release4.3` (`v4.2.2`) has the same `open-url.c` and the commit cherry-picks cleanly.\n\nFull traces, request script, binary hashes and an earlier stock run: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/65c536021bf3a05a4cc87363cf525475de549c21/proofs/QubesOS__qubes-core-agent-windows__20/README.md\n\n<details><summary>Before: stock QWT 4.3.0-1 open-url.exe</summary>\n\n```text\n=== pr20 before-stock-final 2026-12-12T12:57:19Z\nmsedge         pid=7712   started=12:56:41 title=''\nmsedge         pid=7800   started=12:56:41 title=''\nmsedge         pid=7992   started=12:56:41 title=''\nmsedge         pid=8000   started=12:56:41 title=''\nmsedge         pid=8048   started=12:56:41 title=''\ncmd            pid=8980   started=12:57:20 title=''\nkilled test processes and removed markers\nopen-url.exe sha256: d7932fa1e25a7541a1ec841e10b2bd3835becc37c4e66ca18c83adb37f3cfd42\n--- calls from fedora\n-- https URL (normal use)\n   payload (printf format): https://www.qubes-os.org/\n   qrexec-client-vm exit code: 0\n-- https URL + newline (normal use)\n   payload (printf format): https://www.qubes-os.org/doc/\\n\n   qrexec-client-vm exit code: 0\n-- file:// URL of calc.exe\n   payload (printf format): file:///C:/Windows/System32/calc.exe\n   qrexec-client-vm exit code: 0\n-- file:// URL of calc.exe + NUL\n   payload (printf format): file:///C:/Windows/System32/calc.exe\\0\n   qrexec-client-vm exit code: 0\n-- local path of calc.exe + NUL\n   payload (printf format): C:\\\\Windows\\\\System32\\\\calc.exe\\0\n   qrexec-client-vm exit code: 0\n-- local path of cmd.exe + NUL\n   payload (printf format): C:\\\\Windows\\\\System32\\\\cmd.exe\\0\n   qrexec-client-vm exit code: 0\n-- https URL + quote + extra argument + NUL\n   payload (printf format): https://www.qubes-os.org/\" --new-window\\0\n   qrexec-client-vm exit code: 0\n-- https URL longer than 4096 bytes\n   payload (printf format): https://www.qubes-os.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n   qrexec-client-vm exit code: 0\n--- processes and markers in win11 after the calls\nmsedge         pid=5692   started=12:57:29 title='www.qubes-os.org and 3 more pages - Profile 1 - Microsoft? Edge'\nmsedge         pid=8252   started=12:57:29 title=''\nmsedge         pid=996    started=12:57:29 title=''\nmsedge         pid=832    started=12:57:29 title=''\nmsedge         pid=1388   started=12:57:29 title=''\nmsedge         pid=4808   started=12:57:30 title=''\nCalculatorApp  pid=7856   started=12:57:33 title='Calculator'\nmsedge         pid=8464   started=12:57:34 title=''\ncmd            pid=9192   started=12:57:36 title=''\nmsedge         pid=8836   started=12:57:41 title=''\ncmd            pid=9088   started=12:57:54 title=''\nwin11: AUDIO process exists. Skipping.\n1144903 /usr/bin/qubes-guid -N win11 -c 0xcc0000 -i /us\nruns/pr20-before-stock-final/screen.png (1024, 768) colours(64x48): 546\nmsedge         pid=5692   started=12:57:29 title='www.qubes-os.org and 3 more pages - Profile 1 - Microsoft? Edge'\nmsedge         pid=8252   started=12:57:29 title=''\nmsedge         pid=996    started=12:57:29 title=''\nmsedge         pid=832    started=12:57:29 title=''\nmsedge         pid=1388   started=12:57:29 title=''\nmsedge         pid=4808   started=12:57:30 title=''\nCalculatorApp  pid=7856   started=12:57:33 title='Calculator'\ncmd            pid=9192   started=12:57:36 title=''\nmsedge         pid=8836   started=12:57:41 title=''\nmsedge         pid=2124   started=12:58:29 title=''\ncmd            pid=1916   started=13:02:10 title=''\nkilled test processes and removed markers\n```\n\n</details>\n\n<details><summary>After: open-url.exe from this branch, same qube</summary>\n\n```text\n=== pr20 after-pr20-gui 2026-12-12T12:08:10Z\nmsedge         pid=7808   started=12:05:52 title=''\nmsedge         pid=7896   started=12:05:52 title=''\nmsedge         pid=8088   started=12:05:52 title=''\nmsedge         pid=8100   started=12:05:52 title=''\nmsedge         pid=8140   started=12:05:52 title=''\nnotepad        pid=9192   started=12:07:00 title='Untitled - Notepad'\ncmd            pid=2612   started=12:08:10 title=''\nkilled test processes and removed markers\nopen-url.exe sha256: 0efddffb05f4678a15dcefa58ff86b79c0b516521aa6fa08afbaafb548836de1\n--- calls from fedora\n-- https URL (normal use)\n   payload (printf format): https://www.qubes-os.org/\n   qrexec-client-vm exit code: 0\n-- https URL + newline (normal use)\n   payload (printf format): https://www.qubes-os.org/doc/\\n\n   qrexec-client-vm exit code: 0\n-- file:// URL of calc.exe\n   payload (printf format): file:///C:/Windows/System32/calc.exe\n[20261212.120816.078-2640-E] wWinMain: refusing to open: not an http(s) or ftp URL\n   qrexec-client-vm exit code: 87\n-- file:// URL of calc.exe + NUL\n   payload (printf format): file:///C:/Windows/System32/calc.exe\\0\n[20261212.120816.253-3016-E] wWinMain: empty or oversized URL request\n   qrexec-client-vm exit code: 87\n-- local path of calc.exe + NUL\n   payload (printf format): C:\\\\Windows\\\\System32\\\\calc.exe\\0\n[20261212.120816.335-3524-E] wWinMain: empty or oversized URL request\n   qrexec-client-vm exit code: 87\n-- local path of cmd.exe + NUL\n   payload (printf format): C:\\\\Windows\\\\System32\\\\cmd.exe\\0\n[20261212.120816.403-3988-E] wWinMain: empty or oversized URL request\n   qrexec-client-vm exit code: 87\n-- https URL + quote + extra argument + NUL\n   payload (printf format): https://www.qubes-os.org/\" --new-window\\0\n[20261212.120816.473-1632-E] wWinMain: empty or oversized URL request\n   qrexec-client-vm exit code: 87\n-- https URL longer than 4096 bytes\n   payload (printf format): https://www.qubes-os.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n[20261212.120816.542-4752-E] wWinMain: empty or oversized URL request\n   qrexec-client-vm exit code: 87\n--- processes and markers in win11 after the calls\nmsedge         pid=8256   started=12:08:14 title='www.qubes-os.org and 1 more page - Profile 1 - Microsoft? Edge'\nmsedge         pid=1192   started=12:08:14 title=''\nmsedge         pid=8208   started=12:08:14 title=''\nmsedge         pid=8656   started=12:08:14 title=''\nmsedge         pid=8628   started=12:08:14 title=''\nmsedge         pid=8832   started=12:08:14 title=''\nmsedge         pid=1144   started=12:08:15 title=''\nmsedge         pid=5840   started=12:08:18 title=''\ncmd            pid=8888   started=12:08:29 title=''\nruns/pr20-after-pr20-gui/screen.png (1024, 768) colours(64x48): 651\nmsedge         pid=8256   started=12:08:14 title='www.qubes-os.org and 1 more page - Profile 1 - Microsoft? Edge'\nmsedge         pid=1192   started=12:08:14 title=''\nmsedge         pid=8208   started=12:08:14 title=''\nmsedge         pid=8656   started=12:08:14 title=''\nmsedge         pid=8628   started=12:08:14 title=''\nmsedge         pid=8832   started=12:08:14 title=''\nmsedge         pid=1144   started=12:08:15 title=''\nmsedge         pid=8092   started=12:09:14 title=''\ncmd            pid=8360   started=12:10:13 title=''\nkilled test processes and removed markers\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11363\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-10T11:49:45Z",
+ "updatedAt": "2026-12-14T21:05:31Z",
+ "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/open-url-web-only",
+ "headRefOid": "5c563688657892d5c1a22113f1dbcbfcf3779dec",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": [
+   {
+    "author": {
+     "login": "omeg"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-10T17:53:43Z",
+    "body": "Looks good overall.",
+    "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20#pullrequestreview-6285063132",
+    "comments": {
+     "nodes": [
+      {
+       "path": "src/qubes-rpc-services/open-url/open-url.c",
+       "line": null,
+       "originalLine": 114,
+       "body": "```suggestion\n        DWORD err = win_perror(\"ShellExecute failed\");\n```",
+       "createdAt": "2026-12-10T17:40:44Z",
+       "author": {
+        "login": "omeg"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20#discussion_r4876539677"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-10T17:54:49Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20#pullrequestreview-6285285879",
+    "comments": {
+     "nodes": [
+      {
+       "path": "src/qubes-rpc-services/open-url/open-url.c",
+       "line": null,
+       "originalLine": 114,
+       "body": "Applied, thanks.\n\nWritten with AI assistance.",
+       "createdAt": "2026-12-10T17:54:49Z",
+       "author": {
+        "login": "faycalbaklouti"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20#discussion_r4876727423"
+      }
+     ]
+    }
+   },
+   {
+    "author": {
+     "login": "omeg"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "APPROVED",
+    "submittedAt": "2026-12-10T18:49:24Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-agent-windows/pull/20#pullrequestreview-6286154797",
+    "comments": {
+     "nodes": []
+    }
+   }
+  ]
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "5c563688657892d5c1a22113f1dbcbfcf3779dec",
+     "messageHeadline": "open-url: open only http(s)/ftp URLs, bound line length",
+     "message": "open-url: open only http(s)/ftp URLs, bound line length\n\nThe qubes.OpenURL handler read up to 4096 bytes sent by the calling\nqube into a 4096-byte buffer and passed them to ShellExecuteA() as\nthe target to \"open\", with no terminating NUL and no check on the\nscheme. The calling qube could therefore start local programs or\nnon-web URI handlers in the Windows qube, and ShellExecuteA() could\nread past the buffer.\n\nRead up to the first newline (stopping immediately without requiring\nstdin EOF, and refusing inputs longer than 4096 bytes or containing\nembedded NULs instead of truncating them). Accept only http://,\nhttps:// and ftp:// URLs made of printable ASCII without spaces,\nquotes or backslashes, matching qubes.OpenURL on Linux.\n\nFixes QubesOS/qubes-issues#11363\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-10T17:54:33Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "src/qubes-rpc-services/open-url/open-url.c",
+    "additions": 72,
+    "deletions": 10
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11363"
+   }
+  ]
+ }
+}

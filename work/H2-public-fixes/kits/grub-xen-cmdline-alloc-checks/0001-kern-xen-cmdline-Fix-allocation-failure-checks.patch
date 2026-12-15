@@ -1,0 +1,106 @@
+From 428dcb473493d55d6a1797fedf01760ccfb76158 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 08:14:07 +0000
+Subject: [RFC PATCH] kern/xen/cmdline: Fix allocation failure checks
+
+grub_parse_xen_cmdline() checks the param_keys and param_vals arrays
+instead of the elements it has just allocated, so when one of these
+allocations fails, the following grub_strncpy() or assignment writes
+through a NULL pointer. Checking the elements alone is not enough: the
+arrays come from grub_malloc(), so the cleanup loop would then free the
+uninitialized value slot of the entry being built.
+
+In append_word_to_list(), words_count is incremented before the words
+array is grown. If grub_realloc() fails, ps->words is NULL but
+words_count is not 0, and the cleanup loop dereferences NULL.
+
+Check the elements, allocate the arrays with grub_calloc(), and only
+count a word once it has been stored.
+
+Fixes: 587db89af ("kern/xen: Add Xen command line parsing")
+---
+RFC only because the author writes under a pseudonym and cannot sign
+off (the Signed-off-by CI check would reject it). If the change is
+useful, please take it over under your own name. It was prepared with
+the help of an AI coding assistant.
+
+Tested in user space: the unchanged cmdline.c from master (3f18b9a49)
+is compiled with ASan/UBSan against small shims for grub_malloc() and
+friends, and each of the 33 allocations of a sample parse is made to
+fail in turn. Before: 16 of them crash (NULL writes in grub_strncpy(),
+NULL dereference in the cleanup loop). After: none do. GRUB itself was
+not built or booted.
+
+ grub-core/kern/xen/cmdline.c | 21 ++++++++++++---------
+ 1 file changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/grub-core/kern/xen/cmdline.c b/grub-core/kern/xen/cmdline.c
+index bdea89ecc..5e6a34abf 100644
+--- a/grub-core/kern/xen/cmdline.c
++++ b/grub-core/kern/xen/cmdline.c
+@@ -77,6 +77,8 @@ append_char_to_word (parser_state_t *ps, char c, bool allow_null)
+ static grub_err_t
+ append_word_to_list (parser_state_t *ps)
+ {
++  char **words;
++
+   /* No-op on empty words. */
+   if (ps->current_word_pos == 0)
+     return GRUB_ERR_NONE;
+@@ -88,10 +90,11 @@ append_word_to_list (parser_state_t *ps)
+   ps->current_word = grub_realloc (ps->current_word, ps->current_word_len);
+   if (ps->current_word == NULL)
+     return grub_errno;
+-  ps->words = grub_realloc (ps->words, ++ps->words_count * sizeof (char *));
+-  if (ps->words == NULL)
++  words = grub_realloc (ps->words, (ps->words_count + 1) * sizeof (char *));
++  if (words == NULL)
+     return grub_errno;
+-  ps->words[ps->words_count - 1] = ps->current_word;
++  ps->words = words;
++  ps->words[ps->words_count++] = ps->current_word;
+ 
+   ps->current_word_len = PARSER_BASE_WORD_SIZE;
+   ps->current_word_pos = 0;
+@@ -257,10 +260,10 @@ grub_parse_xen_cmdline (void)
+   if (append_word_to_list (&ps) != GRUB_ERR_NONE)
+     goto cleanup_main;
+ 
+-  param_keys = grub_malloc (ps.words_count * sizeof (char *));
++  param_keys = grub_calloc (ps.words_count, sizeof (char *));
+   if (param_keys == NULL)
+     goto cleanup_main;
+-  param_vals = grub_malloc (ps.words_count * sizeof (char *));
++  param_vals = grub_calloc (ps.words_count, sizeof (char *));
+   if (param_vals == NULL)
+     goto cleanup_main;
+ 
+@@ -290,10 +293,10 @@ grub_parse_xen_cmdline (void)
+             {
+               param_dict_pos = param_dict_len++;
+               param_keys[param_dict_pos] = grub_malloc (pre_eq_len + 1);
+-              if (param_keys == NULL)
++              if (param_keys[param_dict_pos] == NULL)
+                 goto cleanup_main;
+               param_vals[param_dict_pos] = grub_malloc (post_eq_len + 1);
+-              if (param_vals == NULL)
++              if (param_vals[param_dict_pos] == NULL)
+                 goto cleanup_main;
+ 
+               grub_strncpy (param_keys[param_dict_pos], ps.current_word, pre_eq_len);
+@@ -307,10 +310,10 @@ grub_parse_xen_cmdline (void)
+         {
+           param_dict_pos = param_dict_len++;
+           param_keys[param_dict_pos] = grub_malloc (ps.current_word_len);
+-          if (param_keys == NULL)
++          if (param_keys[param_dict_pos] == NULL)
+             goto cleanup_main;
+           param_vals[param_dict_pos] = grub_zalloc (2);
+-          if (param_vals == NULL)
++          if (param_vals[param_dict_pos] == NULL)
+             goto cleanup_main;
+ 
+           grub_strncpy (param_keys[param_dict_pos], ps.current_word,
+-- 
+2.43.0
+

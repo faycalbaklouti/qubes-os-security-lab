@@ -1,0 +1,59 @@
+{
+ "__typename": "PullRequest",
+ "number": 716,
+ "title": "qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors in a dialog [bug:mid]",
+ "body": "When \"Copy to other qube\" or \"Move to other qube\" is started from a file manager and `qubes-fs-tree-check` refuses a file, for example a symlink to `/dev/null`, nothing appears on screen. The script exits before dom0 is asked for a target and the error goes only to stderr, so the user isn't told that the file wasn't copied.\n\nThis shows the error in a zenity dialog (kdialog for the `.kde` entry point), as `qfile-agent` already does for errors later in the copy, and still prints it to stderr. With `--machine`, `qubes-fs-tree-check` prints only the size on success and only the error on failure, so one capture with `2>&1` covers both. The exit status 2 path (file names not safe for display) is unchanged.\n\nThunar on fedora-44-xfce, right-click `foo` (a symlink to `/dev/null`), \"Copy to other qube\":\n\n| qubes-core-agent | On screen | Exit status |\n|---|---|---|\n| 4.3.48-1.fc44 | nothing, no qrexec call | 1 |\n| 4.3.48 + this patch | `qubes-fs-tree-check: Refusing to copy unsafe symbolic link \"/home/user/foo\"` in a dialog, no qrexec call | 1 |\n\n![After: the error dialog in front of Thunar](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/c5681caf5800eb3e592ca97fe99f939a31dd7141/proofs/QubesOS__qubes-issues__10621/shots/10621-after-02-after-click.png)\n\nTested in a nested Qubes OS 4.3.2 lab (KSM on at L0) with RPMs built from release4.3 plus this commit, installed in a fedora-44-xfce template. The script is identical on main and release4.3, so the commit applies to both. The move, `.kde` (with and without kdialog) and Debian 13 entry points show the same message, and a refused move leaves the file in place. A normal copy through the dom0 prompt, a move, a file name with a tab (the `+allow-all-names` path) and a directory with a relative symlink still work.\n\nNot driven: the Dolphin, Nautilus and Caja menus themselves (they run the same scripts). On Debian the script was copied over the packaged one rather than built as a .deb. The lab template also had a separate one-line qrexec-lib change installed (the locally built `qubes-utils-libs` in the regression trace), which this script doesn't use. Full record with all screenshots: [proof README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c5681caf5800eb3e592ca97fe99f939a31dd7141/proofs/QubesOS__qubes-issues__10621/README.md)\n\n<details><summary>Before: official qubes-core-agent 4.3.48-1.fc44 (the window list after the click has no dialog)</summary>\n\n```\n## 2026-12-12T23:57:15Z #10621 before-run setup host=<lab-host> host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a\n+ cat /proc/sys/kernel/random/boot_id\nd8264459-699d-4b83-a82c-787e04527ee8\n+ pgrep -a qubes-guid\n+ grep -E e2e-if2\n+ cut -c1-150\n8446 /usr/bin/qubes-guid -N e2e-if2-src -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -l 1 -q -C /var/run/qubes/guid-conf.7 -d\n8735 /usr/bin/qubes-guid -N e2e-if2-dst -c 0x3465a4 -i /usr/share/icons/hicolor/128x128/devices/appvm-blue.png -l 6 -q -C /var/run/qubes/guid-conf.8 -\n+ qvm-run -p -u user e2e-if2-src 'cat /proc/sys/kernel/random/boot_id; cd ~ && rm -f foo && ln -s /dev/null foo && printf \"hello from e2e-if2-src\\n\" > regular.txt && ls -la ~ | grep -E \" foo| regular\"; rpm -q qubes-core-agent qubes-core-agent-thunar; sha256sum /usr/lib/qubes/qvm-copy-to-vm.gnome'\n6a036c2c-ed48-41c3-81c2-48c0152a58f2\nlrwxrwxrwx.  1 user user    9 Dec 12 23:57 foo -> /dev/null\n-rw-r--r--.  1 user user   23 Dec 12 23:57 regular.txt\nqubes-core-agent-4.3.48-1.fc44.x86_64\nqubes-core-agent-thunar-4.3.48-1.fc44.x86_64\nb9f06eff1a69b84c586345f90e96217cfb8c003f1651a8489351522c74b43176  /usr/lib/qubes/qvm-copy-to-vm.gnome\n+ qvm-run -q -u user e2e-if2-src 'thunar /home/user >/dev/null 2>&1 &'\n+ sleep 12\n+ sudo -u user DISPLAY=:0 xdotool search --name e2e-if2-src getwindowname %@ getwindowgeometry %@\n+ head -12\n## 2026-12-12T23:58:29Z right-click foo\n## 2026-12-12T23:58:51Z click 'Copy to other qube' (stock qubes-core-agent-4.3.48-1.fc44)\ndom0 journal qrexec/policy since click:\n(end journal)\nEthernet network connection ___Wired connection 1___ active\nNetworkManager Applet\nqrexec-policy-agent\nqubes-app-menu\nqubes-device-agent\nqui-clipboard\nqui-devices\nqui-disk-space\nqui-domains\nqui-updates\nThunar\nuser - Thunar\nVMapp command\nxdg-desktop-portal-gtk\nxfce-polkit\nxfsettingsd\nxfwm4\nXfwm4\nshot 10621-before-02-after-click 2026-12-12T23:59:00Z 65679B\n## 2026-12-12T23:59:00Z same action from a script, stderr kept for the record\nexit status: 1\nstderr was: qubes-fs-tree-check: Refusing to copy unsafe symbolic link \"/home/user/foo\"\nno zenity process\n```\n\n</details>\n\n<details><summary>After: 4.3.48 + this patch</summary>\n\n```\n## 2026-12-13T00:14:26Z #10621 Thunar after-run (patched qubes-core-agent-4.3.48-1.if2.1fix.fc44 in the template) host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a\ndom0 boot_id d8264459-699d-4b83-a82c-787e04527ee8\n62410d75-2600-47fe-9e93-f185e00c9418\nqubes-core-agent-4.3.48-1.if2.1fix.fc44.x86_64\nqubes-core-agent-thunar-4.3.48-1.if2.1fix.fc44.x86_64\nzenity-4.2.2-1.fc44.x86_64\n5e68bc58508b8b83b0dc57c8480fde211bab3f2a61b67235b0a1384ca101be2f  /usr/lib/qubes/qvm-copy-to-vm.gnome\nlrwxrwxrwx. 1 user user 9 Dec 12 23:57 /home/user/foo -> /dev/null\nshot 10621-after-01-context-menu 2026-12-13T00:14:31Z 83504B\n## 2026-12-13T00:14:46Z click 'Copy to other qube' (patched qubes-core-agent-4.3.48-1.if2.1fix.fc44)\ndom0 journal qrexec/policy since click:\n(end journal)\n1215 zenity --error --no-markup --text=qubes-fs-tree-check: Refusing to copy unsafe symbolic link \"/home/user/foo\"\nshot 10621-after-02-after-click 2026-12-13T00:14:55Z 78290B\n## 2026-12-13T00:15:15Z click OK on the dialog\nno zenity process\n## 2026-12-13T00:15:18Z same action from a script (dialog closed by a timer after 6 s), exit status and stderr kept\nexit status: 1\nstderr was: qubes-fs-tree-check: Refusing to copy unsafe symbolic link \"/home/user/foo\"\nUnrecognized value \"gl-disable\". Try GDK_DEBUG=help\nUnrecognized value \"vulkan-disable\". Try GDK_DEBUG=help\nTerminated                 zenity --error --no-markup --text=\"$1\"\n```\n\n</details>\n\n<details><summary>Regression: move, unsafe-name file, directory with a symlink (R2-R4; R5 in the full log is a dom0-to-qube copy that doesn't run this script)</summary>\n\n```\n## 2026-12-13T00:15:33Z regression run host=<lab-host> host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a\ndom0 boot_id d8264459-699d-4b83-a82c-787e04527ee8\n--- test policy /etc/qubes/policy.d/30-if2-test.policy:\nqubes.Filecopy * e2e-if2-src @default allow target=e2e-if2-dst\ne2e-if2-src boot_id 62410d75-2600-47fe-9e93-f185e00c9418\nqubes-core-agent-4.3.48-1.if2.1fix.fc44.x86_64\nqubes-utils-libs-4.3.20-1.if2.1fix.fc44.x86_64\n5e68bc58508b8b83b0dc57c8480fde211bab3f2a61b67235b0a1384ca101be2f  /usr/lib/qubes/qvm-copy-to-vm.gnome\necfe7260071def91c3f6ac307dcb020264e62d463906f3c560166feea110640c  /usr/lib64/libqubes-rpc-filecopy.so.2\ne2e-if2-dst boot_id 702ea16e-41e7-4408-8b4f-ce4263aa0f18\nqubes-core-agent-4.3.48-1.if2.1fix.fc44.x86_64\nqubes-utils-libs-4.3.20-1.if2.1fix.fc44.x86_64\n5e68bc58508b8b83b0dc57c8480fde211bab3f2a61b67235b0a1384ca101be2f  /usr/lib/qubes/qvm-copy-to-vm.gnome\necfe7260071def91c3f6ac307dcb020264e62d463906f3c560166feea110640c  /usr/lib64/libqubes-rpc-filecopy.so.2\n\n=== R2 move a regular file with qvm-actions.sh move (Thunar Move to other qube command)\nf721166071c491fd38ac82a8432ecc349f39f537a969054ab2c8d3175c731e7e  moveme.txt\nUnrecognized value \"gl-disable\". Try GDK_DEBUG=help\nUnrecognized value \"vulkan-disable\". Try GDK_DEBUG=help\nexit status: 0\nls: cannot access 'moveme.txt': No such file or directory\nf721166071c491fd38ac82a8432ecc349f39f537a969054ab2c8d3175c731e7e  /home/user/QubesIncoming/e2e-if2-src/moveme.txt\n\n=== R3 file name that is not safe for display (exit status 2 path, qubes.Filecopy+allow-all-names)\n2\nfs-tree-check exit status: 2\nUnrecognized value \"gl-disable\". Try GDK_DEBUG=help\nUnrecognized value \"vulkan-disable\". Try GDK_DEBUG=help\ncopy exit status: 0\nno zenity process\nqrexec: qubes.Filecopy+allow-all-names: e2e-if2-src -> @default: allowed to e2e-if2-dst\nmoveme.txt\ntab\\tname.txt\n\n=== R4 directory with a relative symlink inside it\nexit status: 0\nd . \nd ./sub \nf ./sub/f.txt \nl ./link sub/f.txt\ndata\n\ntest policy removed: ls: cannot access '/etc/qubes/policy.d/30-if2-test.policy': No such file or directory\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#10621\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-13T00:51:56Z",
+ "updatedAt": "2026-12-13T00:51:56Z",
+ "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/716",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix-filecopy-gui-tree-check-error",
+ "headRefOid": "ea469216c801f6e09eb4b1b249322a07e0f8062e",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "ea469216c801f6e09eb4b1b249322a07e0f8062e",
+     "messageHeadline": "qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors in a dialog",
+     "message": "qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors in a dialog\n\nThe graphical file copy runs qubes-fs-tree-check before it asks dom0\nfor a target. When that check fails, for example on a symlink to\n/dev/null, the script exited and the message went only to stderr.\nNobody sees stderr when the copy is started from a file manager, so\nthe file was not copied and nothing on screen said so.\n\nShow the message with zenity, or with kdialog for the KDE entry point,\nand keep printing it to stderr.\n\nFixes QubesOS/qubes-issues#10621",
+     "authoredDate": "2026-12-13T00:00:49Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes-rpc/qvm-copy-to-vm.gnome",
+    "additions": 18,
+    "deletions": 3
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/10621"
+   }
+  ]
+ }
+}

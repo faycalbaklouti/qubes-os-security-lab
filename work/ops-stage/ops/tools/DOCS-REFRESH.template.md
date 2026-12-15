@@ -1,0 +1,12 @@
+TASK: Keep the user-facing documents of our public audit tracker (github.com/faycalbaklouti/qubes-os-security-lab) up to date. Since the last refresh ({SINCE}), find what changed in the real world and update every user-facing document that now says something old or incomplete, written for clear prose and a clear rendered page, as the user asked ("have fable rewrite the user-facing documents in the lab repo, and keep them up to date in general"; "goal is better prose and visual design for clarity of the rendered markdown"). You are Claude Fable 5.2 (Claude Opus 5.5 only where you decline; never a Gemini model). This is executable work, not a context handoff.
+
+WHAT CHANGED (sources, lab host `ssh aws`, R = /srv/qubes-lab/runs/completion-20261212)
+- Our public actions since {SINCE}: the tracker's docs/submissions.md (regenerated every 4 hours) against its state at the last refresh (`git log` in /srv/qubes-lab/tracker), R/JUDGE-QUEUE/done/ and held/ notes modified since then, and the states in R/GITHUB-SNAPSHOT/ (merged, closed, new maintainer comments).
+- Lane verdicts since then: STATUS files of EXP-* and *-ver lanes modified since {SINCE} and their SUMMARY.md verdict tables (confirmed, downgraded, refuted, retracted).
+- New proof folders and tracker commits since {SINCE} (`git log --since`).
+
+WHAT TO UPDATE: the README's ranked tables and status lines, advisories (status, fix state, links to the PRs or issues that now exist, retractions), WORKAROUNDS.md (a merged fix or a new workaround), the docs pages and any proof README whose status line is now wrong. Don't touch documents nothing changed for. Follow the same rules and steps as the rewrite brief /srv/lanes/DOCS-FABLE.template.md (copy in your lane dir): facts exact, traces byte for byte, no renames, render and look at desktop and phone widths, `--check`, style-check, council until clean, docs.patch against the base commit.
+
+DELIVERABLE: lane dir R/{LANE}/ with docs.patch (empty if nothing needed changing), BASE.txt, FILES.txt, renders/, SUMMARY.md (each change with its source, models per step) and a one-line STATUS written last.
+CONSTRAINTS: never push, post or publish (the orchestrator's publisher applies docs.patch through the tracker gate); don't start subagents (council.py and render_md.py are allowed); never post on Matrix.
+STOP WHEN: STATUS, SUMMARY.md and docs.patch exist (and the council is clean if anything changed). Print `WORKING: {LANE} - <phase>` before long passes.

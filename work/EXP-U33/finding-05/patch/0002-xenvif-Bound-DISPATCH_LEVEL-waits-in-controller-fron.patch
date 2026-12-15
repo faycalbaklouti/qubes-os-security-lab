@@ -1,0 +1,159 @@
+From 73e2d37db73933144208e090dcfb6ba069b21a28 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Mon, 14 Dec 2026 12:26:50 +0000
+Subject: [RFC PATCH 2/2] xenvif: Bound DISPATCH_LEVEL waits in controller,
+ frontend, and poll DPCs
+
+ControllerGetResponse only checks MaxTimeout when XENBUS_EVTCHN(Wait) returns STATUS_TIMEOUT, so repeated event-channel wakeups without a matching Response.id spin forever at DISPATCH_LEVEL holding Controller->Lock. FrontendWaitForBackendXenbusStateChange logs a timeout after 120 seconds without updating *State, leaving FrontendClose, FrontendPrepare, and FrontendConnect spinning in their outer state loops (and spinning or hitting ASSERT(FALSE) on unexpected backend states). ReceiverRingPollDpc and TransmitterRingPollDpc also leave Force FALSE whenever Poll returns 0, allowing continuous event-channel notifications on a paused or stalled ring to keep the DPC looping.
+
+Check MaxTimeout on every ControllerGetResponse iteration and validate Response.type in release builds, mark *State as XenbusStateUnknown on backend state timeout and set the frontend offline on unexpected states, and count zero-progress poll iterations toward the DPC unmask threshold.
+---
+ src/xenvif/controller.c  | 23 ++++++++++++-----------
+ src/xenvif/frontend.c    | 12 +++++++-----
+ src/xenvif/receiver.c    |  6 +++++-
+ src/xenvif/transmitter.c |  6 +++++-
+ 4 files changed, 29 insertions(+), 18 deletions(-)
+
+diff --git a/src/xenvif/controller.c b/src/xenvif/controller.c
+index f5dc178..b9786fc 100644
+--- a/src/xenvif/controller.c
++++ b/src/xenvif/controller.c
+@@ -269,7 +269,9 @@ ControllerGetResponse(
+     KeQuerySystemTime(&Start);
+ 
+     for (;;) {
+-        ULONG   Count;
++        ULONG           Count;
++        LARGE_INTEGER   Now;
++        LONGLONG        Delta;
+ 
+         Count = XENBUS_EVTCHN(GetCount,
+                               &Controller->EvtchnInterface,
+@@ -286,19 +288,15 @@ ControllerGetResponse(
+                                Controller->Channel,
+                                Count + 1,
+                                &PollTimeout);
+-        if (status == STATUS_TIMEOUT) {
+-            LARGE_INTEGER       Now;
+-            LONGLONG            Delta;
+ 
+-            KeQuerySystemTime(&Now);
++        KeQuerySystemTime(&Now);
+ 
+-            // Relative timeout
+-            Delta = Now.QuadPart - Start.QuadPart;
+-            if (Delta > -MaxTimeout.QuadPart)
+-                break;
++        Delta = Now.QuadPart - Start.QuadPart;
++        if (Delta > -MaxTimeout.QuadPart)
++            break;
+ 
++        if (status == STATUS_TIMEOUT)
+             __ControllerSend(Controller);
+-        }
+     }
+ 
+     // Use STATUS_TRANSACTION_TIMED_OUT as an error code since STATUS_TIMEOUT is
+@@ -308,7 +306,10 @@ ControllerGetResponse(
+         goto done;
+     }
+ 
+-    ASSERT3U(Controller->Response.type, ==, Controller->Request.type);
++    if (Controller->Response.type != Controller->Request.type) {
++        status = STATUS_UNSUCCESSFUL;
++        goto done;
++    }
+ 
+     switch (Controller->Response.status) {
+     case XEN_NETIF_CTRL_STATUS_SUCCESS:
+diff --git a/src/xenvif/frontend.c b/src/xenvif/frontend.c
+index b1701cf..1c74377 100644
+--- a/src/xenvif/frontend.c
++++ b/src/xenvif/frontend.c
+@@ -1590,8 +1590,10 @@ FrontendWaitForBackendXenbusStateChange(
+         TimeDelta = (Now.QuadPart - Start.QuadPart) / 10000ull;
+     }
+ 
+-    if (TimeDelta >= TotalTimeout)
++    if (TimeDelta >= TotalTimeout) {
+         Error("%s timed out waiting for backend state change\n", __FrontendGetBackendPath(Frontend));
++        *State = XenbusStateUnknown;
++    }
+ 
+     if (Watch != NULL)
+         (VOID) XENBUS_STORE(WatchRemove,
+@@ -1668,7 +1670,7 @@ FrontendClose(
+             break;
+ 
+         default:
+-            ASSERT(FALSE);
++            FrontendSetOffline(Frontend);
+             break;
+         }
+     }
+@@ -1745,7 +1747,7 @@ FrontendPrepare(
+             break;
+ 
+         default:
+-            ASSERT(FALSE);
++            FrontendSetOffline(Frontend);
+             break;
+         }
+     }
+@@ -2525,11 +2527,11 @@ abort:
+             break;
+ 
+         case XenbusStateConnected:
+-        case XenbusStateClosed:
+             break;
+ 
++        case XenbusStateClosed:
+         default:
+-            ASSERT(FALSE);
++            FrontendSetOffline(Frontend);
+             break;
+         }
+     }
+diff --git a/src/xenvif/receiver.c b/src/xenvif/receiver.c
+index 546ca09..ef59138 100644
+--- a/src/xenvif/receiver.c
++++ b/src/xenvif/receiver.c
+@@ -2376,10 +2376,14 @@ ReceiverRingPollDpc(
+     Count = 0;
+ 
+     for (;;) {
++        ULONG   Polled;
++
+         __ReceiverRingAcquireLock(Ring);
+-        Count += ReceiverRingPoll(Ring);
++        Polled = ReceiverRingPoll(Ring);
+         __ReceiverRingReleaseLock(Ring);
+ 
++        Count += (Polled != 0) ? Polled : 1;
++
+         if (__ReceiverRingUnmask(Ring,
+                                  (Count > XENVIF_RECEIVER_RING_SIZE)))
+             break;
+diff --git a/src/xenvif/transmitter.c b/src/xenvif/transmitter.c
+index d8fe885..a8208a8 100644
+--- a/src/xenvif/transmitter.c
++++ b/src/xenvif/transmitter.c
+@@ -3288,10 +3288,14 @@ TransmitterRingPollDpc(
+     Count = 0;
+ 
+     for (;;) {
++        ULONG   Polled;
++
+         __TransmitterRingAcquireLock(Ring);
+-        Count += TransmitterRingPoll(Ring);
++        Polled = TransmitterRingPoll(Ring);
+         __TransmitterRingReleaseLock(Ring);
+ 
++        Count += (Polled != 0) ? Polled : 1;
++
+         if (__TransmitterRingUnmask(Ring,
+                                     (Count > XENVIF_TRANSMITTER_RING_SIZE)))
+             break;
+-- 
+2.43.0
+

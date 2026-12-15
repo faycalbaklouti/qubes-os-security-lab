@@ -1,0 +1,168 @@
+From c141e249deaa2b43db8eb5776a34f7b7e7b98ab6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:19:07 +0000
+Subject: [PATCH] firewall: preserve dst4=0.0.0.0/0 and dst6=::/0 rules
+
+DstHost.rule dropped any /0 prefix as a no-op, turning an
+address-family-specific rule like dst6=::/0 or dst4=0.0.0.0/0 into an
+unrestricted dual-stack rule. Keep dst4=0.0.0.0/0 and dst6=::/0 in
+DstHost.rule (matching qubes-core-admin and qubesagent), and handle
+pre-4.0 IPv4 netmask=0 wildcard entries directly in
+Core2VM.rule_from_xml_v1.
+
+Fixes QubesOS/qubes-issues#9323
+---
+ qubesadmin/backup/core2.py             |  2 +-
+ qubesadmin/firewall.py                 |  6 +---
+ qubesadmin/tests/firewall.py           | 50 ++++++++++++++++++++++++++
+ qubesadmin/tests/tools/qvm_firewall.py | 23 ++++++++++++
+ 4 files changed, 75 insertions(+), 6 deletions(-)
+
+diff --git a/qubesadmin/backup/core2.py b/qubesadmin/backup/core2.py
+index 78f6a89..ddbdc48 100644
+--- a/qubesadmin/backup/core2.py
++++ b/qubesadmin/backup/core2.py
+@@ -62,7 +62,7 @@ class Core2VM(qubesadmin.backup.BackupVM):
+         else:
+             netmask = int(netmask)
+         address = node.get('address')
+-        if address:
++        if address and netmask != 0:
+             dsthost = DstHost(address, netmask)
+         else:
+             dsthost = None
+diff --git a/qubesadmin/firewall.py b/qubesadmin/firewall.py
+index 8fd3715..84c5e3e 100644
+--- a/qubesadmin/firewall.py
++++ b/qubesadmin/firewall.py
+@@ -154,12 +154,8 @@ class DstHost(RuleOption):
+         super().__init__(value)
+ 
+     @property
+-    def rule(self) -> str | None:
++    def rule(self) -> str:
+         '''API representation of this rule element'''
+-        if self.prefixlen == 0 and self.type != 'dsthost':
+-            # 0.0.0.0/0 or ::/0, doesn't limit to any particular host,
+-            # so skip it
+-            return None
+         return self.type + '=' + str(self)
+ 
+ 
+diff --git a/qubesadmin/tests/firewall.py b/qubesadmin/tests/firewall.py
+index b36038d..1f9333a 100644
+--- a/qubesadmin/tests/firewall.py
++++ b/qubesadmin/tests/firewall.py
+@@ -22,7 +22,10 @@
+ 
+ '''Tests for firewall API. This is mostly copy from core-admin'''
+ import datetime
++import importlib.resources
++import io
+ import unittest
++import qubesadmin.backup.core2
+ import qubesadmin.firewall
+ import qubesadmin.tests
+ 
+@@ -110,6 +113,16 @@ class TC_02_DstHost(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(str(instance), '127.0.0.0/8')
+         self.assertEqual(instance.rule, 'dst4=127.0.0.0/8')
+ 
++    def test_003a_ipv4_zero_prefixlen(self):
++        for instance in (
++            qubesadmin.firewall.DstHost('0.0.0.0/0'),
++            qubesadmin.firewall.DstHost('0.0.0.0', 0),
++        ):
++            self.assertEqual(instance.type, 'dst4')
++            self.assertEqual(instance.prefixlen, 0)
++            self.assertEqual(str(instance), '0.0.0.0/0')
++            self.assertEqual(instance.rule, 'dst4=0.0.0.0/0')
++
+     def test_004_ipv4_invalid_prefix(self):
+         with self.assertRaises(ValueError):
+             qubesadmin.firewall.DstHost('127.0.0.0/33')
+@@ -158,6 +171,16 @@ class TC_02_DstHost(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(str(instance), '2001:abcd:efab::/64')
+         self.assertEqual(instance.rule, 'dst6=2001:abcd:efab::/64')
+ 
++    def test_012a_ipv6_zero_prefixlen(self):
++        for instance in (
++            qubesadmin.firewall.DstHost('::/0'),
++            qubesadmin.firewall.DstHost('::', 0),
++        ):
++            self.assertEqual(instance.type, 'dst6')
++            self.assertEqual(instance.prefixlen, 0)
++            self.assertEqual(str(instance), '::/0')
++            self.assertEqual(instance.rule, 'dst6=::/0')
++
+     def test_013_ipv6_invalid_prefix(self):
+         with self.assertRaises(ValueError):
+             qubesadmin.firewall.DstHost('2001:abcd:efab::3/129')
+@@ -452,3 +475,30 @@ class TC_11_Firewall(qubesadmin.tests.QubesTestCase):
+         ''.join(rule + '\n' for rule in rules_txt).encode('ascii'))] = b'0\0'
+         self.vm.firewall.rules = rules
+         self.assertAllCalled()
++
++
++    def test_030_core2_v1_zero_netmask(self):
++        xml_bytes = (
++            importlib.resources.files('qubesadmin')
++            / 'tests/backup/v3-firewall.xml'
++        ).read_bytes()
++        expected = (
++            b'action=accept specialtarget=dns\n'
++            b'action=accept proto=icmp\n'
++            b'action=accept proto=tcp dstports=22-22\n'
++            b'action=accept proto=tcp dstports=9418-9418\n'
++            b'action=accept proto=tcp dst4=192.168.0.1/32 '
++            b'dstports=1234-1234\n'
++            b'action=accept proto=tcp dsthost=fedorahosted.org '
++            b'dstports=443-443\n'
++            b'action=accept proto=tcp dsthost=xenbits.xen.org '
++            b'dstports=80-80\n'
++            b'action=drop\n'
++        )
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.firewall.Set', None, expected)
++        ] = b'0\0'
++        qubesadmin.backup.core2.Core2VM().handle_firewall_xml(
++            self.vm, io.BytesIO(xml_bytes)
++        )
++        self.assertAllCalled()
+diff --git a/qubesadmin/tests/tools/qvm_firewall.py b/qubesadmin/tests/tools/qvm_firewall.py
+index b6d6ef3..af1f859 100644
+--- a/qubesadmin/tests/tools/qvm_firewall.py
++++ b/qubesadmin/tests/tools/qvm_firewall.py
+@@ -237,6 +237,29 @@ class TC_10_qvm_firewall(qubesadmin.tests.QubesTestCase):
+             app=self.app
+         )
+ 
++    def test_012_add_zero_prefix_family(self):
++        self.app.expected_calls[('test-vm', 'admin.vm.firewall.Get',
++                None, None)] = b'0\0action=drop\n'
++        self.app.expected_calls[('test-vm', 'admin.vm.firewall.Set', None,
++            b'action=accept proto=tcp dst6=::/0\n'
++            b'action=drop\n')] = b'0\0'
++        qubesadmin.tools.qvm_firewall.main(
++            ['test-vm', 'add', '--before=0', 'accept', 'proto=tcp',
++                'dst6=::/0'],
++            app=self.app
++        )
++        self.app.expected_calls[('test-vm', 'admin.vm.firewall.Get',
++                None, None)] = \
++            b'0\0action=accept proto=tcp dst6=::/0\naction=drop\n'
++        self.app.expected_calls[('test-vm', 'admin.vm.firewall.Set', None,
++            b'action=drop dst4=0.0.0.0/0\n'
++            b'action=accept proto=tcp dst6=::/0\n'
++            b'action=drop\n')] = b'0\0'
++        qubesadmin.tools.qvm_firewall.main(
++            ['test-vm', 'add', '--before=0', 'drop', 'dst4=0.0.0.0/0'],
++            app=self.app
++        )
++
+     def test_020_del_number(self):
+         self.app.expected_calls[('test-vm', 'admin.vm.firewall.Get',
+                 None, None)] = \
+-- 
+2.43.0
+

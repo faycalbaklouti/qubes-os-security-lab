@@ -1,0 +1,290 @@
+commit 12745f48887e9e530f75d2ad05dcd36879d91cca
+Author:     Ben Grande <ben@invisiblethingslab.com>
+AuthorDate: Wed Oct 21 08:32:19 2026 +0200
+Commit:     Ben Grande <ben@invisiblethingslab.com>
+CommitDate: Sun Dec 13 23:51:28 2026 +0100
+
+    Apply storage change coming for halted disposables
+    
+    The storage change was being done on disposable shutdown, but in case of
+    a disposable template that had a deferred template and shuts down, its
+    descendants storage were not being updated.
+    
+    With this change, descendant qube that is halted has its storage updated
+    when resetting the active_template of the disposable template.
+    
+    Fixes: https://github.com/QubesOS/qubes-issues/issues/11182
+    Co-authored-by: bhuvan-somisetty <somisettybhuvan5@gmail.com>
+---
+ qubes/tests/vm/dispvm.py | 184 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++---
+ qubes/vm/appvm.py        |  33 ++++++++++++++++++++++++------
+ 2 files changed, 208 insertions(+), 9 deletions(-)
+
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index be395441..2f0f9417 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -353,15 +353,12 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+     @mock.patch("qubes.vm.qubesvm.QubesVM.start")
+     @mock.patch("os.symlink")
+     @mock.patch("os.makedirs")
+-    @mock.patch("qubes.storage.Storage")
+     def test_007_template_change(
+         self,
+-        mock_storage,
+         _mock_makedirs,
+         _mock_symlink,
+         mock_start,
+     ):
+-        mock_storage.return_value.create.side_effect = self.mock_coro
+         mock_start.side_effect = self.mock_coro
+         self.appvm.template_for_dispvms = True
+         self.appvm_alt.template_for_dispvms = True
+@@ -629,6 +626,187 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+             self.appvm.volumes["private"],
+         )
+ 
++    def test_021_storage_deferred_template_change(self):
++        self.appvm.template_for_dispvms = True
++        orig_domains = self.app.domains
++        with mock.patch.object(
++            self.app, "domains", wraps=self.app.domains
++        ) as mock_domains:
++            mock_domains.configure_mock(
++                **{
++                    "get_new_unused_dispid": mock.Mock(return_value=42),
++                    "__getitem__.side_effect": orig_domains.__getitem__,
++                    "__iter__.side_effect": orig_domains.__iter__,
++                    "__setitem__.side_effect": orig_domains.__setitem__,
++                }
++            )
++            dispvm = self.app.add_new_vm(
++                qubes.vm.dispvm.DispVM, name="test-dispvm", template=self.appvm
++            )
++        self.assertFalse(dispvm.auto_cleanup)
++        # create new mock, so new template will get different volumes
++        self.app.pools["default"] = mock.Mock(
++            **{"init_volume.return_value.pool": "default"}
++        )
++        template2 = qubes.vm.templatevm.TemplateVM(
++            self.app, None, qid=3, name=qubes.tests.VMPREFIX + "template2"
++        )
++        self.app.domains[template2.name] = template2
++        self.app.domains[template2] = template2
++        with mock.patch.object(
++            self.appvm, "get_power_state", return_value="Running"
++        ):
++            self.appvm.template = template2
++        self.assertIs(
++            dispvm.volume_config["root"]["source"],
++            self.template.volumes["root"],
++        )
++        with mock.patch.object(
++            self.appvm, "get_power_state", return_value="Halted"
++        ):
++            qubes.vm.appvm.apply_deferred_template(self.appvm)
++
++        self.assertIs(self.appvm.active_template, template2)
++        self.assertIs(
++            dispvm.volume_config["root"]["source"], template2.volumes["root"]
++        )
++        self.assertIs(
++            dispvm.volume_config["root"]["source"],
++            self.appvm.volume_config["root"]["source"],
++        )
++
++    def test_021_storage_deferred_template_change_running_disp(self):
++        self.appvm.template_for_dispvms = True
++        orig_domains = self.app.domains
++        with mock.patch.object(
++            self.app, "domains", wraps=self.app.domains
++        ) as mock_domains:
++            mock_domains.configure_mock(
++                **{
++                    "get_new_unused_dispid": mock.Mock(return_value=42),
++                    "__getitem__.side_effect": orig_domains.__getitem__,
++                    "__iter__.side_effect": orig_domains.__iter__,
++                    "__setitem__.side_effect": orig_domains.__setitem__,
++                }
++            )
++            dispvm = self.app.add_new_vm(
++                qubes.vm.dispvm.DispVM, name="test-dispvm", template=self.appvm
++            )
++        self.assertFalse(dispvm.auto_cleanup)
++        # create new mock, so new template will get different volumes
++        self.app.pools["default"] = mock.Mock(
++            **{"init_volume.return_value.pool": "default"}
++        )
++        template2 = qubes.vm.templatevm.TemplateVM(
++            self.app, None, qid=3, name=qubes.tests.VMPREFIX + "template2"
++        )
++        self.app.domains[template2.name] = template2
++        self.app.domains[template2] = template2
++        with mock.patch.object(
++            self.appvm, "get_power_state", return_value="Running"
++        ):
++            self.appvm.template = template2
++        with mock.patch.object(
++            self.appvm, "get_power_state", return_value="Halted"
++        ), mock.patch.object(dispvm, "get_power_state", return_value="Running"):
++            qubes.vm.appvm.apply_deferred_template(self.appvm)
++        self.assertIs(self.appvm.active_template, template2)
++        # running disposable keeps its volumes until shutdown
++        self.assertIs(
++            dispvm.volume_config["root"]["source"],
++            self.template.volumes["root"],
++        )
++        with mock.patch.object(
++            dispvm, "get_power_state", return_value="Halted"
++        ):
++            self.loop.run_until_complete(
++                dispvm.on_domain_shutdown("domain-shutdown")
++            )
++        self.assertIs(
++            dispvm.volume_config["root"]["source"], template2.volumes["root"]
++        )
++
++    def test_021_storage_deferred_template_change_running_disp_of_std(self):
++        standalone = self.app.add_new_vm(
++            qubes.vm.standalonevm.StandaloneVM,
++            name="std",
++        )
++        standalone.template_for_dispvms = True
++        orig_domains = self.app.domains
++        with mock.patch.object(
++            self.app, "domains", wraps=self.app.domains
++        ) as mock_domains:
++            mock_domains.configure_mock(
++                **{
++                    "get_new_unused_dispid": mock.Mock(return_value=42),
++                    "__getitem__.side_effect": orig_domains.__getitem__,
++                    "__iter__.side_effect": orig_domains.__iter__,
++                    "__setitem__.side_effect": orig_domains.__setitem__,
++                }
++            )
++            dispvm = self.app.add_new_vm(
++                qubes.vm.dispvm.DispVM, name="test-dispvm", template=standalone
++            )
++        self.assertFalse(dispvm.auto_cleanup)
++        # create new mock, so new template will get different volumes
++        self.app.pools["default"] = mock.Mock(
++            **{"init_volume.return_value.pool": "default"}
++        )
++        standalone2 = self.app.add_new_vm(
++            qubes.vm.standalonevm.StandaloneVM,
++            name="std2",
++        )
++        standalone2.template_for_dispvms = True
++        with mock.patch.object(
++            qubes.vm.appvm, "template_changed_update_storage_tree"
++        ) as mock_update_tree:
++            with mock.patch.object(
++                standalone, "get_power_state", return_value="Halted"
++            ), mock.patch.object(
++                dispvm, "get_power_state", return_value="Running"
++            ):
++                qubes.vm.appvm.apply_deferred_template(dispvm)
++                mock_update_tree.assert_not_called()
++            with mock.patch.object(
++                standalone, "get_power_state", return_value="Halted"
++            ), mock.patch.object(
++                dispvm, "get_power_state", return_value="Halted"
++            ):
++                qubes.vm.appvm.apply_deferred_template(dispvm)
++                mock_update_tree.assert_not_called()
++
++        with mock.patch.object(
++            qubes.vm.appvm, "template_changed_update_storage_tree"
++        ), mock.patch.object(dispvm, "get_power_state", return_value="Running"):
++            dispvm.template = standalone2
++            mock_update_tree.assert_not_called()
++
++        with mock.patch.object(
++            qubes.vm.appvm, "template_changed_update_storage_tree"
++        ) as mock_update_tree, mock.patch.object(
++            dispvm, "get_power_state", return_value="Running"
++        ):
++            qubes.vm.appvm.apply_deferred_template(dispvm)
++            mock_update_tree.assert_not_called()
++
++        self.assertIs(dispvm.template, standalone2)
++        self.assertIs(dispvm.active_template, standalone)
++        # running disposable keeps its volumes until shutdown
++        self.assertIs(
++            dispvm.volume_config["root"]["source"],
++            standalone.volumes["root"],
++        )
++
++        with mock.patch.object(
++            dispvm, "get_power_state", return_value="Halted"
++        ):
++            self.loop.run_until_complete(
++                dispvm.on_domain_shutdown("domain-shutdown")
++            )
++        self.assertIs(
++            dispvm.volume_config["root"]["source"], standalone2.volumes["root"]
++        )
++
+     def test_022_storage_app_change(self):
+         self.appvm.template_for_dispvms = True
+         self.assertTrue(self.appvm.events_enabled)
+diff --git a/qubes/vm/appvm.py b/qubes/vm/appvm.py
+index 7ce7d364..a79fcdb0 100644
+--- a/qubes/vm/appvm.py
++++ b/qubes/vm/appvm.py
+@@ -43,6 +43,21 @@ def template_changed_update_storage(vm):
+             vm.storage.init_volume(volume_name, config)
+ 
+ 
++def template_changed_update_storage_tree(vm):
++    """
++    Update storage configuration of the qube and, if it is a disposable
++    template, of the halted qubes based on it. Running disposables will have
++    their storage updated on `domain-shutdown` event.
++    """
++    template_changed_update_storage(vm)
++    if not getattr(vm, "template_for_dispvms", False):
++        return
++    for qube in vm.app.domains.get_vms_based_on(vm):
++        if not qube.is_halted():
++            continue
++        template_changed_update_storage(qube)
++
++
+ def template_changed(vm, oldvalue=None, newvalue=None):
+     """
+     React to template property change. If qube is running, defer the template
+@@ -58,11 +73,7 @@ def template_changed(vm, oldvalue=None, newvalue=None):
+         elif newvalue == vm.active_template:
+             del vm.active_template
+         return
+-    template_changed_update_storage(vm)
+-    if not getattr(vm, "template_for_dispvms", False):
+-        return
+-    for qube in vm.app.domains.get_vms_based_on(vm):
+-        template_changed_update_storage(qube)
++    template_changed_update_storage_tree(vm)
+ 
+ 
+ def apply_deferred_template(vm):
+@@ -73,9 +84,19 @@ def apply_deferred_template(vm):
+     if not vm.is_halted():
+         return
+     if vm.active_template == vm.template:
++        if (
++            vm.klass == "DispVM"
++            and vm.template.volume_config["root"]["source"] is not None
++            and vm.volume_config["root"]["source"]
++            is not vm.template.volume_config["root"]["source"]
++        ):
++            # Disposable was running while disposable template had its deferred
++            # template applied.
++            template_changed_update_storage_tree(vm)
++            vm.app.save()
+         return
+     del vm.active_template
+-    template_changed_update_storage(vm)
++    template_changed_update_storage_tree(vm)
+     vm.app.save()
+ 
+ 

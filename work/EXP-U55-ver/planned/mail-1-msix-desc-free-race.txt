@@ -1,0 +1,76 @@
+Subject: x86/vMSI-X: HVM guest with a passed-through device can crash Xen [sec:mid]
+
+An HVM guest that owns a passed-through MSI-X device can crash Xen. It
+reads its own MSI-X table on one vCPU while another vCPU turns MSI-X
+off and on. I think this is a security issue under Xen's rules. The
+attacker is the guest kernel. It needs only the device it was given and
+two vCPUs, and the result is a host crash. In a default Qubes OS
+install this means any compromised sys-net or sys-usb, since both are
+HVM guests with passed-through devices.
+
+The guest needs no stub domain compromise and no unusual hypercall. One
+vCPU sets and clears the MSI-X enable bit in config space. The device
+model then binds and maps every vector, and on disable it unbinds and
+unmaps them one at a time. The other vCPU keeps reading the vector
+control word of the last table entry.
+
+Where it breaks, on staging e1b61f9f54f7 (the same lines are in 4.19.6
+and 4.22.0):
+
+- msi_free_irq() in xen/arch/x86/msi.c (lines 564-565) unlinks the
+  descriptor with list_del() and frees it at once. The device model
+  reaches it through PHYSDEVOP_unmap_pirq for each vector.
+- msixtbl_addr_to_desc() in xen/arch/x86/hvm/vmsi.c (line 216) walks
+  pdev->msi_list with plain list_for_each_entry(). Its callers
+  msixtbl_range() and msixtbl_read() hold only msixtbl_rcu_lock. That
+  lock covers the list of MSI-X table entries of the domain, not the
+  descriptor list of the device. The callers run for every guest read
+  of the table while one vector is still bound.
+
+A reader that stands on a descriptor when it is unlinked follows
+LIST_POISON1, and Xen stops with a general protection fault. A read of
+the freed descriptor itself can't be ruled out, but I only saw the
+crash.
+
+What I ran: the shipped Qubes OS 4.3.2 hypervisor,
+xen-hypervisor-4.19.6-7.fc41 as a release build, with the stub domain
+that Qubes ships. The system ran nested under KVM with emulated VT-d.
+A small program
+running as root in the default sys-usb crashed the host after 143
+seconds, on an xHCI with 16 vectors. In the default sys-net, on an
+82574L NIC with 5 vectors, it took 15 seconds. Both crashes look the
+same. From the sys-usb run:
+
+    (XEN) ----[ Xen-4.19.6  x86_64  debug=n  Not tainted ]----
+    (XEN) RIP:    e008:[<ffff82d0402c87ad>] vmsi.c#msixtbl_addr_to_desc+0x4d/0x70
+    (XEN) RFLAGS: 0000000000010286   CONTEXT: hypervisor (d1v1)
+    (XEN) rax: 01001001001000f0   rbx: 00000000f20130fc   rcx: ffff83046ddff730
+    (XEN) rdx: 0100100100100100   rsi: 000000000000000f   rdi: ffff83047c93ada0
+    (XEN)    [<ffff82d0402c9180>] S vmsi.c#msixtbl_range+0x100/0x1c0
+    (XEN) Panic on CPU 5:
+    (XEN) GENERAL PROTECTION FAULT
+
+rdx is LIST_POISON1, and rax is that value minus the offset of the list
+member. rbx is the address the guest read. The times come from a
+nested setup, so they only show that the window is easy to hit there.
+I haven't run it on real hardware.
+
+Only x86 is affected. The walk probably goes back to commit
+34097f0d3080 ("hvm: passthrough MSI-X mask bit acceleration"), which
+added these handlers in Xen 4.0. I haven't checked every release in
+between.
+
+A fix has to keep pdev->msi_list safe for the lockless MMIO handlers.
+One way is to add and remove descriptors with the RCU list helpers and
+to walk the list with list_for_each_entry_rcu(). The descriptors would
+then be freed only after a grace period. msixtbl_write() also shouldn't
+rely on a debug-only ASSERT() after it reads msi_desc->irq again.
+There is no patch, because I can't add a real-name Signed-off-by, and
+Stefano asked on xen-devel for bug reports instead.
+
+Please handle this as a possible security issue. The reproducer, the
+run scripts and the full logs are public:
+<PROOF_URL_1>
+
+Models used: finding by Gemini 4 Neon, verification by Claude Opus 5.5, text by Claude Opus 5.5.
+Written with AI assistance.

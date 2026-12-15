@@ -1,0 +1,148 @@
+diff --git a/example-configs/archlinux.yml b/example-configs/archlinux.yml
+index 88f3fbb..19087c1 100644
+--- a/example-configs/archlinux.yml
++++ b/example-configs/archlinux.yml
+@@ -3,6 +3,12 @@ git:
+   prefix: qubesos/qubes-
+   branch: release4.3
+ 
++  maintainers:
++    # marmarek
++    - '0064428F455451B3EBE78A7F063938BA42CFA724'
++    # simon
++    - '274E12AB03F2FE293765FC06DA0434BC706E1FCF'
++
+ backend-vmm: xen
+ debug: true
+ verbose: true
+diff --git a/example-configs/gentoo.yml b/example-configs/gentoo.yml
+index ebfaa82..8d01d06 100644
+--- a/example-configs/gentoo.yml
++++ b/example-configs/gentoo.yml
+@@ -3,6 +3,12 @@ git:
+   prefix: qubesos/qubes-
+   branch: main
+ 
++  maintainers:
++    # marmarek
++    - '0064428F455451B3EBE78A7F063938BA42CFA724'
++    # simon
++    - '274E12AB03F2FE293765FC06DA0434BC706E1FCF'
++
+ backend-vmm: xen
+ debug: true
+ verbose: true
+diff --git a/example-configs/kali.yml b/example-configs/kali.yml
+index 72b7a1f..161c0b3 100644
+--- a/example-configs/kali.yml
++++ b/example-configs/kali.yml
+@@ -3,6 +3,12 @@ git:
+   prefix: qubesos/qubes-
+   branch: main
+ 
++  maintainers:
++    # marmarek
++    - '0064428F455451B3EBE78A7F063938BA42CFA724'
++    # simon
++    - '274E12AB03F2FE293765FC06DA0434BC706E1FCF'
++
+ backend-vmm: xen
+ debug: true
+ verbose: true
+diff --git a/qubesbuilder/plugins/fetch/__init__.py b/qubesbuilder/plugins/fetch/__init__.py
+index a9c8ae2..dfa24e6 100644
+--- a/qubesbuilder/plugins/fetch/__init__.py
++++ b/qubesbuilder/plugins/fetch/__init__.py
+@@ -165,6 +165,23 @@ class FetchPlugin(Plugin):
+                 else:
+                     copy_in += [(local_source_dir, executor.get_builder_dir())]
+ 
++        if (
++            do_fetch
++            and self.component.verification_mode != VerificationMode.Insecure
++        ):
++            if int(self.component.min_distinct_maintainers) < 1:
++                raise FetchError(
++                    f"{self.component}: 'min-distinct-maintainers' must be >= 1 "
++                    f"(got {self.component.min_distinct_maintainers})."
++                )
++            if not self.component.maintainers:
++                raise FetchError(
++                    f"{self.component}: No maintainer keys configured. Set "
++                    f"'git.maintainers' (or component 'maintainers') in builder.yml, "
++                    f"or explicitly set 'less-secure-signed-commits-sufficient' / "
++                    f"'insecure-skip-checking'."
++                )
++
+         if do_fetch:
+             cmd += [
+                 f"cd {str(executor.get_builder_dir())}",
+diff --git a/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py b/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
+index 7403b23..d423a52 100755
+--- a/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
++++ b/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
+@@ -158,6 +158,17 @@ def main(args):
+             "--maintainer cannot be used together with --trust-all-keys"
+         )
+ 
++    if not insecure_skip_checking:
++        if minimum_distinct_maintainers < 1:
++            raise ValueError(
++                f"Minimum distinct maintainers must be >= 1, got {minimum_distinct_maintainers}."
++            )
++        if not args.trust_all_keys and not maintainers:
++            raise ValueError(
++                "No maintainer keys provided. Specify --maintainer, "
++                "--trust-all-keys, or --insecure-skip-checking."
++            )
++
+     # Define common git options
+     git_options: List[str] = []
+     git_merge_opts = ["--ff-only"]
+diff --git a/qubesbuilder/self_upgrade.py b/qubesbuilder/self_upgrade.py
+index 010b9a2..b9fa56c 100644
+--- a/qubesbuilder/self_upgrade.py
++++ b/qubesbuilder/self_upgrade.py
+@@ -380,6 +380,15 @@ def run_self_upgrade(
+             "'self-upgrade.verification-mode: insecure-skip-checking'."
+         )
+ 
++    if (
++        params["verification_mode"] != VerificationMode.Insecure
++        and params["min_distinct_maintainers"] < 1
++    ):
++        raise SelfUpgradeError(
++            f"'min-distinct-maintainers' must be >= 1 "
++            f"(got {params['min_distinct_maintainers']})."
++        )
++
+     for keyid in params["maintainers"]:
+         if not re.match(r"^[a-fA-F0-9]{40}$", keyid):
+             raise SelfUpgradeError(f"Invalid maintainer key id: {keyid}")
+diff --git a/tools/windows/edit-iso-dispvm.sh b/tools/windows/edit-iso-dispvm.sh
+index 6a89ce2..e55a32d 100644
+--- a/tools/windows/edit-iso-dispvm.sh
++++ b/tools/windows/edit-iso-dispvm.sh
+@@ -33,7 +33,21 @@ sudo cp -r "${ISO_FILES}/." "${OUTPUT_DIR}"
+ set +e  # `head` below causes SEGPIPE...
+ WIN_PASS=$(tr -dc 'A-Za-z0-9!"#$%&'\''()*+,-.:;<=>?@[\]^_`{|}~' </dev/urandom | head -c 16)
+ set -e
+-sudo sed -i -e "s/@PASSWORD@/${WIN_PASS}/g" "${OUTPUT_DIR}/autounattend.xml"
++sudo WIN_PASS="${WIN_PASS}" python3 - "${OUTPUT_DIR}/autounattend.xml" <<'PYEOF'
++import os
++import sys
++from pathlib import Path
++from xml.sax.saxutils import escape
++
++xml_path = Path(sys.argv[1])
++escaped_pw = escape(
++    os.environ["WIN_PASS"], {'"': "&quot;", "'": "&apos;"}
++)
++xml_path.write_text(
++    xml_path.read_text(encoding="utf-8").replace("@PASSWORD@", escaped_pw),
++    encoding="utf-8",
++)
++PYEOF
+ 
+ echo "[*] Generating final image..."
+ genisoimage \

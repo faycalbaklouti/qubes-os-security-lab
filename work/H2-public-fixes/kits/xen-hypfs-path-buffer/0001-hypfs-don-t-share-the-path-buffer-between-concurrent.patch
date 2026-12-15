@@ -1,0 +1,71 @@
+From d7272d759995b257c2de8879a627ad111c31a343 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 07:47:34 +0000
+Subject: [RFC PATCH] hypfs: don't share the path buffer between concurrent
+ calls
+
+do_hypfs_op() copies the caller's path into a function-local static
+buffer.  XEN_HYPFS_OP_read only takes hypfs_lock for reading, so two
+vCPUs reading hypfs nodes at the same time copy their paths into the
+same buffer.  One of them can then look up, and return, a node it did
+not ask for, or walk a string whose terminating NUL has just been
+overwritten, as the NUL check in hypfs_get_path_user() is done before
+the other copy lands.
+
+Allocate the buffer per call instead, as hypfs_write_leaf() and
+hypfs_write_custom() already do for their data.
+
+Only the control domain can issue the hypercall (XSM_PRIV), so this is
+an ordinary bug, not a security issue.
+
+Fixes: 5b5ccafb0c42 ("xen: add basic hypervisor filesystem support")
+---
+RFC only because the author writes under a pseudonym and cannot
+certify the DCO, so there is no Signed-off-by and the patch cannot be
+committed as is. If the change is useful, please take it over under
+your own name. It was prepared with the help of an AI coding assistant.
+
+Built on staging (fd1959f8f6f5) for x86_64 with defconfig, both
+CONFIG_DEBUG=y and CONFIG_DEBUG=n, gcc 13.3, no warnings. Not built
+for arm64 (no cross toolchain at hand). Not booted.
+The race itself was not reproduced; the patch follows from reading
+do_hypfs_op() and the lock it takes.
+
+ xen/common/hypfs.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/xen/common/hypfs.c b/xen/common/hypfs.c
+index 02fb234568..1f155c05f5 100644
+--- a/xen/common/hypfs.c
++++ b/xen/common/hypfs.c
+@@ -682,7 +682,7 @@ long do_hypfs_op(
+ {
+     int ret;
+     struct hypfs_entry *entry;
+-    static char path[XEN_HYPFS_MAX_PATHLEN];
++    char *path;
+ 
+     if ( xsm_hypfs_op(XSM_PRIV) )
+         return -EPERM;
+@@ -696,6 +696,10 @@ long do_hypfs_op(
+         return XEN_HYPFS_VERSION;
+     }
+ 
++    path = xmalloc_array(char, XEN_HYPFS_MAX_PATHLEN);
++    if ( !path )
++        return -ENOMEM;
++
+     if ( cmd == XEN_HYPFS_OP_write_contents )
+         hypfs_write_lock();
+     else
+@@ -736,5 +740,7 @@ long do_hypfs_op(
+ 
+     hypfs_unlock();
+ 
++    xfree(path);
++
+     return ret;
+ }
+-- 
+2.43.0
+

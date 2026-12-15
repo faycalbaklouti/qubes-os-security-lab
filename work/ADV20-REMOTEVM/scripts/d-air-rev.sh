@@ -1,0 +1,1 @@
+bash /root/adv20/run/poc-air.sh > /root/adv20/logs/arm3-reverted/two-systems-cases.txt 2>&1; grep -E '^###|ran-in|refused|executed' /root/adv20/logs/arm3-reverted/two-systems-cases.txt

@@ -1,0 +1,33 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [RFC PATCH] x86/time: saturate stime2tsc() on scale_delta() or TSC addition overflow
+
+When reprogram_timer() programs MSR_IA32_TSC_DEADLINE via stime2tsc() for
+a far-future guest timer (via VCPUOP_set_singleshot_timer or
+MSR_IA32_TSC_DEADLINE), scale_delta() shifts stime_delta left by
+sys_to_tsc.shift (typically +2 on 2-4 GHz CPUs or +3 on 4-8 GHz CPUs).
+A guest-chosen stime_delta >= 1ULL << (64 - shift) overflows the 64-bit
+left shift and wraps stime2tsc() into the past, causing an infinite host
+APIC timer hard-IRQ storm on the pCPU.
+
+Saturate stime2tsc() to ~0ULL whenever shifting stime_delta or adding
+local_tsc would overflow uint64_t.
+---
+diff --git a/xen/arch/x86/time.c b/xen/arch/x86/time.c
+index 7a99f1d..fe706c2 100644
+--- a/xen/arch/x86/time.c
++++ b/xen/arch/x86/time.c
+@@ -1192,7 +1192,14 @@ uint64_t stime2tsc(s_time_t stime)
+     {
+         struct time_scale sys_to_tsc = scale_reciprocal(t->tsc_scale);
+ 
++        if ( sys_to_tsc.shift > 0 &&
++             (sys_to_tsc.shift >= 64 ||
++              (uint64_t)stime_delta >= (1ULL << (64 - sys_to_tsc.shift))) )
++            return ~0ULL;
++
+         delta = scale_delta(stime_delta, &sys_to_tsc);
++        if ( t->stamp.local_tsc > ~0ULL - delta )
++            return ~0ULL;
+     }
+ 
+     return t->stamp.local_tsc + delta;

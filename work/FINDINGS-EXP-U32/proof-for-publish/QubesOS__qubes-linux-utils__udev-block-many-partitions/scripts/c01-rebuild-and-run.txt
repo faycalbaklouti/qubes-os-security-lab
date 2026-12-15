@@ -1,0 +1,26 @@
+# Copied from the record of the session that ran the 120-partition test (14 December 2026).
+# scripts/mkcards.sh had built a blank image of this card (its hash is in mkcards.log); dom0 saw no
+# partitions on that image at 10:18 UTC (logs/1018-c01-first-image/observe.txt). The image was rebuilt
+# with this command on the build host and copied to the lab host, where the run below used it.
+
+# 10:21:57 UTC, build host
+$ cd /work/cards/out && img=c01-gpt-120-partitions.img && rm -f $img && truncate -s 256M $img && args=(); for i in $(seq 1 120); do args+=(-n "$i:0:+1M" -c "$i:u32part$i"); done; sgdisk -o "${args[@]}" $img 2>&1 | tail -5; echo rc=$?; sgdisk -p $img | sed -n '1,14p;$p' | tail -8; sgdisk -p $img | grep -c '^ *[0-9]'; sha256sum $img
+Creating new GPT entries in memory.
+Warning: The kernel is still using the old partition table.
+The new table will be used at the next reboot or after you
+run partprobe(8) or kpartx(8)
+The operation has completed successfully.
+rc=0
+Total free space is 278461 sectors (136.0 MiB)
+
+Number  Start (sector)    End (sector)  Size       Code  Name
+   1            2048            4095   1024.0 KiB  8300  u32part1
+   2            4096            6143   1024.0 KiB  8300  u32part2
+   3            6144            8191   1024.0 KiB  8300  u32part3
+   4            8192           10239   1024.0 KiB  8300  u32part4
+ 120          245760          247807   1024.0 KiB  8300  u32part120
+120
+312baf5b9044242c64414fcdc90715e19616ec8b51b8cbd63bb582c90c7fc0b3  c01-gpt-120-partitions.img
+
+# 10:22:28 UTC, lab host: the run recorded in logs/cardseq-3.log
+$ cd /lab && SETTLE_TIMEOUT=900 SETTLE_EXTRA=30 setsid nohup bin/cardseq.sh c01-gpt-120-partitions.img > logs/cardseq-3.log 2>&1 < /dev/null &

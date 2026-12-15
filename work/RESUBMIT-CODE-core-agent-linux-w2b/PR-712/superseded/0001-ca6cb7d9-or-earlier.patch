@@ -1,0 +1,63 @@
+From ca6cb7d977d8cfb6f578441f5844f163ac5f1d6c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:37:15 +0000
+Subject: [PATCH] archlinux: stop trusting the published pacman master key
+
+Templates built since January 2021 have the secret part of the pacman
+master key on the root volume, below the ramfs that is mounted on
+private-keys-v1.d. Anyone can copy that secret key from the public
+template package, and pacman accepts packages signed with it.
+
+On upgrade, look below the ramfs. If a key file is there, let
+pacman-key sign the keys of the installed keyrings with a new master
+key that exists only in the ramfs. Then delete the old key from the
+keyring and from the disk. Other keys in the keyring stay as they are.
+
+QubesOS/qubes-issues#11350
+---
+ archlinux/PKGBUILD.install | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/archlinux/PKGBUILD.install b/archlinux/PKGBUILD.install
+index 4e5ef045..eeabd5a8 100644
+--- a/archlinux/PKGBUILD.install
++++ b/archlinux/PKGBUILD.install
+@@ -401,6 +401,35 @@ post_upgrade() {
+ 
+     configure_systemd 1
+ 
++    # Templates built since January 2021 (qubes-builder-archlinux f077e5e)
++    # have the secret part of the pacman master key on the root volume, hidden
++    # below the ramfs on private-keys-v1.d (a bind mount shows it). Anyone can
++    # copy it from the public template package, so stop trusting that key.
++    local gnupg=/etc/pacman.d/gnupg disk key fpr
++    local gpg=(gpg --homedir "$gnupg" --no-permission-warning --batch)
++    if [ "$(df --output=fstype "$gnupg/private-keys-v1.d" | tail -n 1)" = ramfs ]; then
++        disk=$(mktemp -d)
++        if mount --bind "$gnupg" "$disk"; then
++            for key in "$disk"/private-keys-v1.d/*.key; do
++                [ -e "$key" ] || continue
++                fpr=$("${gpg[@]}" --with-colons --with-keygrip --list-keys |
++                    grep -B 1 "^grp:.*:$(basename "$key" .key):" | grep ^fpr: | cut -d : -f 10)
++                [ -n "$fpr" ] || continue
++                # The keys of the installed keyrings are signed with that key.
++                # Sign them with a master key that exists only in the ramfs first.
++                if pacman-key --gpgdir "$gnupg" --init && pacman-key --gpgdir "$gnupg" --populate &&
++                        "${gpg[@]}" --yes --delete-keys "$fpr"; then
++                    rm -f "$key"
++                    echo "Removed pacman master key $fpr: its secret part was on the root volume." >&2
++                else
++                    echo "pacman still trusts master key $fpr, whose secret part is on the root volume." >&2
++                    echo "Removing it failed; the next upgrade of this package tries again." >&2
++                fi
++            done
++            umount "$disk"
++        fi
++        rmdir "$disk"
++    fi
+ 
+     update_finalize
+ }
+-- 
+2.43.0
+

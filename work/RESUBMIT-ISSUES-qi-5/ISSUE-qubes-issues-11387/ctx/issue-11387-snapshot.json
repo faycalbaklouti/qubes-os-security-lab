@@ -1,0 +1,45 @@
+{
+ "__typename": "Issue",
+ "number": 11387,
+ "title": "qubes-gentoo: qubes.eclass verifies any tag on the target commit instead of the requested tag [bug:low]",
+ "body": "### Qubes OS release\n\nQubes OS 4.3 (`qubes-gentoo` `release4.2` `b166e173`)\n\n### Brief summary\n\n`eclass/qubes.eclass` loops over `git tag --points-at=\"$1\"` instead of verifying tag `\"$1\"` itself, allowing a malicious Git mirror to point an unsigned newer tag at an older commit carrying an older signed tag (rollback). Separately, `.qubes-core-agent-linux.ebuild.0` gates `nftables` and `install-netvm` behind `USE=\"network-manager\"`, so a `gentoo-minimal` NetVM doesn't work: the client's vif never comes up and no client traffic passes (fails closed, tested live).\n\n### Steps to reproduce\n\n1. Point an unsigned tag `v4.2.38` at a commit carrying a validly signed older tag.\n2. Run `qubes.eclass`'s tag verification logic.\n3. For the ebuild part: use a `gentoo-minimal` template (`USE=\"networking -network-manager\"`) as a NetVM for a client qube that has `qvm-firewall` rules, and send traffic from the client.\n\n### Expected behavior\n\n`qubes.eclass` verifies the exact requested tag `\"$1\"` directly. With `USE=\"networking\"`, the ebuild installs `install-netvm` and pulls in what those scripts need at runtime (`nftables`, `conntrack-tools`, `python-daemon`) without requiring `USE=\"network-manager\"`.\n\n### Actual behavior\n\nVerification succeeds via the older signed tag on the same commit.\n\nA `gentoo-minimal` NetVM passes no client traffic: `vif-route-qubes` isn't installed, so the client's vif stays down.\n\n### Additional information\n\nVerified in container tests with real GPG-signed tags (maintainers must regenerate PGP-signed ebuild Manifests if updating ebuilds).\n\nPR: https://github.com/QubesOS/qubes-gentoo/pull/41\n\nBefore the fix:\n\n```text\nFAIL [TAG ROLLBACK BYPASS]: qubes_verify_sources_git accepted unsigned rolled-back tag v4.2.99 pointing at older v4.2.37!\n```\n\nWith the fix:\n\n```text\nPASS [eclass rollback]: unsigned rolled-back tag v4.2.99 rejected.\nPASS [eclass valid]: real Qubes-signed tag v4.2.38 accepted.\n```\n\nCorrected 12 Dec: the harness output below labels the ebuild part \"FIREWALL FAIL-OPEN\". That label is wrong. A live run shows the current ebuild fails closed: nothing leaves the NetVM.\n\nThe ebuild part was tested live on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, KSM off) with the official `gentoo-minimal` template (4.2.0-202311241320, `USE=\"networking\"`) as NetVM. The client qube's `qvm-firewall` rules allow only 203.0.113.9 and drop everything else. Packets were captured on the next qube upstream, so they are what left the NetVM:\n\n| NetVM template | client vif, `qubes-firewall` | blocked 198.51.100.7 left the NetVM | allowed 203.0.113.9 left |\n|---|---|---|---|\n| stock ebuild | DOWN (`cannot execute /etc/xen/scripts/vif-route-qubes`), not installed | 0 | 0 |\n| with qubes-gentoo#41 | DOWN (`vif-route-qubes` exits 1, no `conntrack`), failed | 0 | 0 |\n| with #41 + `conntrack-tools` | UP, failed (`No module named 'daemon'`) | **3 ICMP + 4 TCP SYN** | 3 ICMP |\n| with #41 + `conntrack-tools` + `python-daemon` | UP, active | 0 (rejected) | 3 ICMP |\n| control: Fedora 44 NetVM | UP, active | 0 (rejected) | 3 ICMP |\n\nSo the current ebuild fails closed, and qubes-gentoo#41 alone still fails closed. But a template that has `conntrack-tools` without `python-daemon` forwards traffic the qube's firewall rules should drop. qubes-gentoo#41 is being updated to add both missing runtime dependencies, `net-firewall/conntrack-tools` and `dev-python/python-daemon`.\n\nTest caveats: the official `gentoo-minimal` template exists only for R4.2 (templates-community-testing), so a 4.2 template ran on a 4.3.2 dom0. The PR's ebuild and eclass were built against that template's own 2023 Portage tree, with one change: `PYTHON_COMPAT=( python3_{7..11} )`, because the 2023 python eclass rejects `python3_13`. No current-tree Gentoo template was built. The eclass tag-rollback part was not re-run live. During the run another test had a PR build of `qubes-core-dom0` installed in dom0; the Fedora control row shows normal `qvm-firewall` behaviour under it. Full run: [live NetVM record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7ffcd650fac3fbea00e7795372cf96f6b67a88e2/proofs/QubesOS__qubes-issues__11387/README.md).\n\n<details><summary>Uplink capture, key lines (verbatim; \"in\" = sent by the NetVM)</summary>\n\n```text\nafter-pr+conntrack:\n15:27:23 vif1736.0 in 10.137.0.10 > 198.51.100.7 ICMP type 8\n15:27:25 vif1736.0 in 10.137.0.10 > 198.51.100.7 TCP dport 80 flags 0x02\n15:27:29 vif1736.0 in 10.137.0.10 > 203.0.113.9 ICMP type 8\nafter-pr+conntrack+python-daemon (and control-fedora): only\n15:28:33 vif1744.0 in 10.137.0.10 > 203.0.113.9 ICMP type 8\nbefore, after-pr: --- end (0 lines)\n```\n\n</details>\n\nEarlier container harness (eclass part and ebuild file checks), full output:\n\n<details><summary>Harness with real Qubes-signed tags, before and after</summary>\n\nContainer harness around the real `qubes.eclass` and ebuild with real Qubes-signed tags; not a Qubes OS run. Its Part B label \"FIREWALL FAIL-OPEN\" is wrong (see the live run above). Only lab host names removed. Git's detached-HEAD advice is cut from the excerpt.\n\n```text\n=== [3/4] qubes-gentoo release4.2 (tag rollback + gentoo-minimal firewall fail-open) ===\n--- Part A: Testing eclass/qubes.eclass against unsigned tag rollback ---\nFAIL [TAG ROLLBACK BYPASS]: qubes_verify_sources_git accepted unsigned rolled-back tag v4.2.99 pointing at older v4.2.37!\nPASS [eclass valid]: real Qubes-signed tag v4.2.38 accepted.\n--- Part B: Testing qubes-core-agent-linux ebuild under gentoo-minimal USE=\"networking -network-manager\" ---\nFAIL [MISSING NFTABLES]: net-firewall/nftables is NOT in DEPEND for gentoo-minimal (USE=\"networking -network-manager\")!\n/tmp/tmp.PUmd0h64L4/funcs.sh: line 46: DESTDIR=/tmp/tmp.PUmd0h64L4/image: No such file or directory\n/tmp/tmp.PUmd0h64L4/funcs.sh: line 47: DESTDIR=/tmp/tmp.PUmd0h64L4/image: No such file or directory\n/tmp/tmp.PUmd0h64L4/funcs.sh: line 48: DESTDIR=/tmp/tmp.PUmd0h64L4/image: No such file or directory\nFAIL [FIREWALL FAIL-OPEN]: qubes-network.service (ip_forward=1) is installed for USE=\"networking -network-manager\", but firewall files are MISSING: lib/systemd/system/qubes-iptables.service lib/systemd/system/qubes-antispoof.service lib/systemd/system/qubes-firewall.service etc/qubes/qubes-ipv4.nft etc/qubes/qubes-antispoof.nft usr/lib/qubes/init/qubes-iptables\nPre-fix exit: 1\n--- Part A: Testing eclass/qubes.eclass against unsigned tag rollback ---\nPASS [eclass rollback]: unsigned rolled-back tag v4.2.99 rejected.\nPASS [eclass valid]: real Qubes-signed tag v4.2.38 accepted.\n--- Part B: Testing qubes-core-agent-linux ebuild under gentoo-minimal USE=\"networking -network-manager\" ---\nPASS [ebuild DEPEND]: net-firewall/nftables is pulled in for USE=\"networking -network-manager\".\nPASS [ebuild install]: all Qubes nftables firewall units and rulesets are installed for USE=\"networking -network-manager\".\nPASS [split-usr nft]: qubes-antispoof.service works with split-usr /sbin/nft.\nPost-fix exit: 0\n```\n\n(Excerpt: lines before `=== [3/4]` and lines from `=== [4/4]` on are omitted here; they are in the full file.)\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11386-11388/a2-rerun.log\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-11T20:31:42Z",
+ "updatedAt": "2026-12-13T00:19:24Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11387",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "P: minor"
+   },
+   {
+    "name": "C: Gentoo"
+   },
+   {
+    "name": "needs diagnosis"
+   },
+   {
+    "name": "affects-4.3"
+   },
+   {
+    "name": "community template"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": [
+   {
+    "source": {
+     "url": "https://github.com/QubesOS/qubes-gentoo/pull/41",
+     "state": "OPEN"
+    }
+   }
+  ]
+ }
+}

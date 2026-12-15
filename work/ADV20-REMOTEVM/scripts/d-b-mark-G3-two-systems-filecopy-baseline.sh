@@ -1,0 +1,1 @@
+logger -t adv20 "ADV20 CASE G3-two-systems-filecopy-baseline BEGIN"

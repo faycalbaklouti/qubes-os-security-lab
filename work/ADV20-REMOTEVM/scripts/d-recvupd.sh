@@ -1,0 +1,1 @@
+grep -n -i -E 'updatevm|REMOTE_DOMAIN|source|not allowed|argv' /etc/qubes-rpc/qubes.ReceiveUpdates | head -30; rpm -qf /etc/qubes-rpc/qubes.ReceiveUpdates

@@ -1,0 +1,59 @@
+{
+ "__typename": "PullRequest",
+ "number": 157,
+ "title": "qrexec-lib: name the refused symlink, not its target [bug:low]",
+ "body": "When the receiving qube refuses a symbolic link, the sender's error names the link's target instead of the link. In QubesOS/qubes-issues#10936 a dom0 `qvm-copy-to-vm` of a home directory stopped with:\n\n    Cannot verify that link at \"/home/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop\" would not be broken by copy\n\nThat path is a regular file and was copied fine. It is the target of the refused link, an absolute symlink elsewhere in the tree, so the message didn't help find the link. Refusing such a link is intended; only the name in the message is wrong.\n\n`process_one_file_link()` sends the target back as the failing file's name, while `wait_for_result()` in `pack.c` prints that name as the link's location. This sends the link's own path, as every other error in that function already does. Both strings come from the sender, which sanitizes the name before printing it, so nothing changes in what the receiver accepts or refuses.\n\ndom0, `qvm-copy-to-vm` of a tree where `user/Desktop/Terminal.desktop` is an absolute symlink to `user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop`:\n\n| Receiving qube's qubes-utils-libs | Message | Exit status |\n|---|---|---|\n| 4.3.19-1.fc44 (official) | `Cannot verify that link at \"/tmp/if2-t10936/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop\" would not be broken by copy` | 67 |\n| 4.3.20, release4.3 built unchanged | same | 67 |\n| 4.3.20 + this patch | `Cannot verify that link at \"user/Desktop/Terminal.desktop\" would not be broken by copy` | 67 |\n\nTested in a nested Qubes OS 4.3.2 lab (KSM on at L0) with qubes-utils RPMs built from release4.3, with and without this commit. `unpack.c` is identical on main and release4.3, so the commit applies to both. The patched build was installed first in the receiving qube's root, changing only the qubes-utils packages (the After trace), and then in its fedora-44-xfce template, with the same message. Allowed symlinks still copy from dom0 and between qubes, and `make -C qrexec-lib check` passes.\n\nThe \"(error type: ...)\" suffix in dom0's own error dialog comes from `qfile-dom0-agent` and isn't changed here. Not tested: a Debian receiver (built from the same `unpack.c`). The regression qubes' template also had a separate qvm-copy-to-vm.gnome change installed (the locally built `qubes-core-agent` in that trace), which doesn't touch the receiving side. Full record: [proof README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/b8394ac44f0f8b35c1be447eccd3ff7b083c4c58/proofs/QubesOS__qubes-issues__10936/README.md)\n\n<details><summary>Before: receiving qube with qubes-utils-libs 4.3.20 built from release4.3</summary>\n\n```\n## 2026-12-13T00:04:42Z #10936 run 'before-stock-4.3.20' host=<lab-host> host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a\ndom0 boot_id d8264459-699d-4b83-a82c-787e04527ee8\nqubes-core-dom0-linux-4.3.26-1.fc41.x86_64\nqubes-utils-libs-4.3.19-1.fc41.x86_64\n--- receiver e2e-if2-dst:\nqubes-utils-libs-4.3.20-1.if2.0stock.fc44.x86_64\nqubes-core-agent-4.3.48-1.fc44.x86_64\ndae9ddf5329844b121a4def56b5f837c2fcb2e53cefd0263443d40db068db36a  /usr/lib64/libqubes-rpc-filecopy.so.2\n--- dom0, as user in a terminal:\nd user \nd user/Desktop \nd user/.local \nd user/.local/share \nd user/.local/share/applications \nf user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop \nl user/Desktop/Terminal.desktop /tmp/if2-t10936/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop\n$ qvm-copy-to-vm e2e-if2-dst user\nCannot verify that link at \"/tmp/if2-t10936/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop\" would not be broken by copy\n\n(zenity:9185): Gtk-WARNING **: 00:04:44.308: Failed to open display\nexit status: 67\n--- what arrived in the receiver:\nd . \nd ./user \nd ./user/Desktop \n```\n\n</details>\n\n<details><summary>After: same receiving qube, only qubes-utils upgraded to 4.3.20 + this patch</summary>\n\n```\n## 2026-12-13T00:07:38Z #10936 run 'after-fix-4.3.20-appvm-root' host=<lab-host> host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a\ndom0 boot_id d8264459-699d-4b83-a82c-787e04527ee8\nqubes-core-dom0-linux-4.3.26-1.fc41.x86_64\nqubes-utils-libs-4.3.19-1.fc41.x86_64\n--- receiver e2e-if2-dst:\nqubes-utils-libs-4.3.20-1.if2.1fix.fc44.x86_64\nqubes-core-agent-4.3.48-1.fc44.x86_64\necfe7260071def91c3f6ac307dcb020264e62d463906f3c560166feea110640c  /usr/lib64/libqubes-rpc-filecopy.so.2\n--- dom0, as user in a terminal:\nd user \nd user/Desktop \nd user/.local \nd user/.local/share \nd user/.local/share/applications \nf user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop \nl user/Desktop/Terminal.desktop /tmp/if2-t10936/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop\n$ qvm-copy-to-vm e2e-if2-dst user\nCannot verify that link at \"user/Desktop/Terminal.desktop\" would not be broken by copy\n\n(zenity:9400): Gtk-WARNING **: 00:07:39.373: Failed to open display\nexit status: 67\n--- what arrived in the receiver:\nd . \nd ./user \nd ./user/Desktop \n```\n\n</details>\n\n<details><summary>Regression: copies that should still work, received by the patched library (VM to VM in R2-R4, dom0 to VM in R5)</summary>\n\n```\n## 2026-12-13T00:15:33Z regression run host=<lab-host> host_boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a\ndom0 boot_id d8264459-699d-4b83-a82c-787e04527ee8\n--- test policy /etc/qubes/policy.d/30-if2-test.policy:\nqubes.Filecopy * e2e-if2-src @default allow target=e2e-if2-dst\ne2e-if2-src boot_id 62410d75-2600-47fe-9e93-f185e00c9418\nqubes-core-agent-4.3.48-1.if2.1fix.fc44.x86_64\nqubes-utils-libs-4.3.20-1.if2.1fix.fc44.x86_64\n5e68bc58508b8b83b0dc57c8480fde211bab3f2a61b67235b0a1384ca101be2f  /usr/lib/qubes/qvm-copy-to-vm.gnome\necfe7260071def91c3f6ac307dcb020264e62d463906f3c560166feea110640c  /usr/lib64/libqubes-rpc-filecopy.so.2\ne2e-if2-dst boot_id 702ea16e-41e7-4408-8b4f-ce4263aa0f18\nqubes-core-agent-4.3.48-1.if2.1fix.fc44.x86_64\nqubes-utils-libs-4.3.20-1.if2.1fix.fc44.x86_64\n5e68bc58508b8b83b0dc57c8480fde211bab3f2a61b67235b0a1384ca101be2f  /usr/lib/qubes/qvm-copy-to-vm.gnome\necfe7260071def91c3f6ac307dcb020264e62d463906f3c560166feea110640c  /usr/lib64/libqubes-rpc-filecopy.so.2\n\n=== R2 move a regular file with qvm-actions.sh move (Thunar Move to other qube command)\nf721166071c491fd38ac82a8432ecc349f39f537a969054ab2c8d3175c731e7e  moveme.txt\nUnrecognized value \"gl-disable\". Try GDK_DEBUG=help\nUnrecognized value \"vulkan-disable\". Try GDK_DEBUG=help\nexit status: 0\nls: cannot access 'moveme.txt': No such file or directory\nf721166071c491fd38ac82a8432ecc349f39f537a969054ab2c8d3175c731e7e  /home/user/QubesIncoming/e2e-if2-src/moveme.txt\n\n=== R3 file name that is not safe for display (exit status 2 path, qubes.Filecopy+allow-all-names)\n2\nfs-tree-check exit status: 2\nUnrecognized value \"gl-disable\". Try GDK_DEBUG=help\nUnrecognized value \"vulkan-disable\". Try GDK_DEBUG=help\ncopy exit status: 0\nno zenity process\nqrexec: qubes.Filecopy+allow-all-names: e2e-if2-src -> @default: allowed to e2e-if2-dst\nmoveme.txt\ntab\\tname.txt\n\n=== R4 directory with a relative symlink inside it\nexit status: 0\nd . \nd ./sub \nf ./sub/f.txt \nl ./link sub/f.txt\ndata\n\n=== R5 dom0 to VM copy with a relative in-tree symlink (receiver library path that succeeds)\nexit status: 0\nd . \nd ./.local \nd ./.local/share \nd ./.local/share/applications \nd ./Desktop \nf ./.local/share/applications/t.desktop \nl ./Desktop/Terminal.desktop ../.local/share/applications/t.desktop\n[Desktop Entry]\nName=Terminal\n\ntest policy removed: ls: cannot access '/etc/qubes/policy.d/30-if2-test.policy': No such file or directory\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#10936\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-13T00:52:11Z",
+ "updatedAt": "2026-12-13T00:52:11Z",
+ "url": "https://github.com/QubesOS/qubes-linux-utils/pull/157",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix-unpack-refused-symlink-name",
+ "headRefOid": "3f04e1ca55a1b7601b3bede7eb7d60cdc1843357",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "3f04e1ca55a1b7601b3bede7eb7d60cdc1843357",
+     "messageHeadline": "qrexec-lib: name the refused symlink, not its target",
+     "message": "qrexec-lib: name the refused symlink, not its target\n\nWhen the receiver refuses a symbolic link, it sent back the link's\ntarget as the name of the failing file. The sender prints that name as\nthe link itself, so the error pointed at a file that is not a link and\nwas copied fine:\n\n    Cannot verify that link at \"/home/user/.local/share/applications/org.qubes-os.vm._Box86.org.gnome.Terminal.desktop\" would not be broken by copy\n\nSend the link's own path instead, which is what the sender's message\nexpects.\n\nFixes QubesOS/qubes-issues#10936",
+     "authoredDate": "2026-12-13T00:00:49Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qrexec-lib/unpack.c",
+    "additions": 1,
+    "deletions": 1
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/10936"
+   }
+  ]
+ }
+}

@@ -1,0 +1,74 @@
+$ rpm -q qubes-core-dom0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+exit status: 0
+$ qvm-create --class AppVM --label red --property maxmem=400 --property provides_network=True --property netvm= fw-up
+exit status: 0
+$ qvm-create --class AppVM --label red --property maxmem=400 --property provides_network=True --property netvm=fw-up fw-test
+exit status: 0
+$ qvm-create --class AppVM --label red --property maxmem=400 --property netvm=fw-test fw-client
+exit status: 0
+$ qvm-start fw-client
+exit status: 0
+$ SERVER=$(qvm-prefs fw-up ip)
+exit status: 0
+$ qvm-run -p fw-test 'rpm -q qubes-core-agent qubes-core-agent-networking; systemctl is-active qubes-firewall'
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+active
+exit status: 0
+$ qvm-run -p -u root fw-up 'nft add rule ip qubes custom-input tcp dport 18080 accept; nohup socat TCP-LISTEN:18080,fork,reuseaddr EXEC:cat > /dev/null 2>&1 < /dev/null & sleep 1; ss -ltn | grep 18080'
+LISTEN 0      5            0.0.0.0:18080      0.0.0.0:*   
+exit status: 0
+$ qvm-run -p fw-client "nohup sh -c 'while sleep 1; do date +%T; done | socat - TCP:$SERVER:18080' > /tmp/echo.log 2>&1 < /dev/null & nohup ping -n $SERVER > /tmp/ping.log 2>&1 < /dev/null & sleep 5; tail -n 2 /tmp/echo.log /tmp/ping.log"
+==> /tmp/echo.log <==
+22:18:26
+22:18:27
+
+==> /tmp/ping.log <==
+64 bytes from 10.137.0.23: icmp_seq=4 ttl=63 time=6.76 ms
+64 bytes from 10.137.0.23: icmp_seq=5 ttl=63 time=5.58 ms
+exit status: 0
+$ qvm-firewall fw-client add --before 0 drop proto=tcp dstports=2000-20000
+exit status: 0
+$ qvm-firewall fw-client add --before 0 drop proto=icmp
+exit status: 0
+$ qvm-firewall fw-client list
+NO  ACTION  HOST  PROTOCOL  PORT(S)     SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     icmp      -           -               -          -       -
+1   drop    -     tcp       2000-20000  -               -          -       -
+2   accept  -     -         -           -               -          -       -
+exit status: 0
+$ sleep 5; qvm-run -p fw-client "socat - TCP:$SERVER:18080,connect-timeout=3 < /dev/null; ping -c 2 -W 2 -n $SERVER"
+2026/12/14 22:18:34 socat[832] W connect(5, AF=2 10.137.0.23:18080, 16): No route to host
+2026/12/14 22:18:34 socat[832] E TCP:10.137.0.23:18080: No route to host
+PING 10.137.0.23 (10.137.0.23) 56(84) bytes of data.
+From 10.137.0.24 icmp_seq=1 Packet filtered
+From 10.137.0.24 icmp_seq=2 Packet filtered
+
+--- 10.137.0.23 ping statistics ---
+2 packets transmitted, 0 received, +2 errors, 100% packet loss, time 1004ms
+
+exit status: 1
+$ qvm-run -p fw-client 'wc -l /tmp/echo.log /tmp/ping.log; sleep 5; wc -l /tmp/echo.log /tmp/ping.log; date +%T; tail -n 1 /tmp/echo.log /tmp/ping.log'
+ 12 /tmp/echo.log
+ 14 /tmp/ping.log
+ 26 total
+  17 /tmp/echo.log
+  19 /tmp/ping.log
+  36 total
+22:18:41
+==> /tmp/echo.log <==
+22:18:40
+
+==> /tmp/ping.log <==
+64 bytes from 10.137.0.23: icmp_seq=18 ttl=63 time=8.95 ms
+exit status: 0
+$ qvm-run -p -u root fw-test "conntrack -L -s $(qvm-prefs fw-client ip) -d $SERVER"
+tcp      6 src=10.137.0.25 dst=10.137.0.23 sport=52704 dport=18080 src=10.137.0.23 dst=10.137.0.24 sport=18080 dport=52704 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+icmp     1 29 src=10.137.0.25 dst=10.137.0.23 type=8 code=0 id=18459 src=10.137.0.23 dst=10.137.0.24 type=0 code=0 id=18459 mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=1
+conntrack v1.4.9 (conntrack-tools): 2 flow entries have been shown.
+exit status: 0
+$ qvm-kill fw-client fw-test fw-up
+exit status: 0
+$ qvm-remove -f fw-client fw-test fw-up
+exit status: 0

@@ -1,0 +1,30 @@
+# Round 2 (patch): answers
+
+Author: anthropic/claude-fable-5-2. Critics: openai/gpt-6.3-astra (blocks, 3 points), ai-gateway/gemini/gemini-4-neon (ready after the non-blocking changes), anthropic/claude-opus-5-5 (blocks, 2 points). All three keep option A. Outcomes use the four classes of the council skill: (a) fixed in the owner, (b) fixed with a new branch (only if reproduced), (c) out of scope (own tracker item), (d) rejected.
+
+`git diff --shortstat` against `main` 2e50777: before this round `19 insertions(+), 2 deletions(-)` (6a244c4), after it `19 insertions(+), 2 deletions(-)` (2826c7a, tree d307e4e6be6561c3fb69ec0aad12f11683dbfa6b). The diff did not grow: one test pattern and two comment lines changed in place.
+
+## Blocking points
+
+1. **GPT B1 (also Gemini NB1): `grep -q global_filter` matches values as well as the setting.** (a), fixed in the owner, no new branch: `grep -q '^\s*global_filter='`. The `\s` form is the one this file already uses in `shutdown_nonessential_vms` (`grep '^\s*[^#].*target='`). GPT proposed `'^[[:space:]]*global_filter[[:space:]]*='`; `lvmconfig` prints the setting in one form (tab, name, `=`, value) whatever spelling lvm.conf uses, so the shorter pattern covers it. Checked on lvm2-2.03.25-4.fc41 in a Fedora 41 container, with the test line and the filter value taken from the script file itself (`PR-26/checks/lvmconfig-check.sh`, output `PR-26/checks/lvmconfig.txt`): stock lvm.conf, R4.2 default applied; an array, a single string without spaces and a two-rule array in lvm.conf, kept, each printed as `<tab>global_filter=...`; only `filter` set, default applied; `log { prefix = "global_filter= " }`, default applied (the old pattern matched this line); the setting in lvmlocal.conf, kept; unparsable lvm.conf, `vgs` and `lvmdevices` both exit 4, so the upgrade stops in `error_handler`.
+
+2. **Opus B1 (also GPT NB "In R4.2 ...", Gemini NB2): the commit message overclaims what the R4.2 filter did.** Accepted. The message was written again from the final diff. It no longer says that the filter made LVM ignore "devices that qubes control"; it names the two kinds of volume with the words of QSB-078 ("non-LVM storage pool", "ephemeral") and says R4.2 hid those.
+
+3. **GPT B2: "imports every PV visible at that moment" is wrong for a PV without a volume group.** Accepted, and checked in lvm2 2.03.25: `tools/vgimportdevices.c:287` calls `process_each_vg` with `include_internal` 0, `lib/cache/lvmcache.c:1701` skips orphan volume groups, and `vgimportdevices.c:52` prints "Not importing devices for VG %s with missing PV %s." The message now says "adds the PVs of every volume group dom0 can see". In the lab each qube builds a complete volume group itself (`pvcreate`, `vgcreate`, `lvcreate` on a loop device in the qube) and writes its first 2 MiB onto its volatile volume; the official arm has to show that group imported before the patched arm counts.
+
+4. **Opus B2, GPT B3: the inputs hold no upgrade run.** Accepted. Round 3 gets the runs as context: R4.2.4 from the verified ISO, stages 1 to 3 with the official package, then from the same saved disk state the official and the patched package for stages 4 to 6, with the devices file and `pvs` recorded before and after stage 5, the normal-use checks, the write of a second `qubes_dom0` group by sys-net, the import cases with the devices file removed first, a repeated `--finalize`, and the fresh R4.3.2 Btrfs system for the branch without volume groups. No code changed for this point.
+
+## Non-blocking points
+
+5. **Subject (Opus NB4, GPT NB6, Gemini NB4).** Accepted: "Import LVM devices with the R4.2 default filter", 47 characters, capitalised imperative without a prefix as in the guide's table. "Default" names what is applied, and nothing is promised about which devices R4.2 used. GPT's "Apply the R4.2 LVM filter when importing devices" says the same thing. The PR title follows the subject and keeps its tag.
+6. **Commit body sentences (Opus NB1 to NB3, GPT NB7 to NB9, Gemini NB2, NB3).** Accepted. T1: the first sentence says what stage 5 can do to a qube's volume. S6: one proposition per sentence. W7: "That includes" is gone. S4, W4: the consequence uses "will". W9: no backticks at all; the command stands in single quotes, as marmarek writes tool names (e70bd4f), and `global_filter` and `lvm.conf` are plain in every place.
+7. **Code comment (Opus NB5).** Accepted: "vgs ignores global_filter while a devices file is in use, hence --devicesfile "".", still three comment lines.
+8. **Bare issue line (Opus NB6, GPT NB9).** Kept bare: the patch narrows bf61bf1 for that issue and closes nothing.
+9. **Facts for the PR text (Opus NB7, GPT NB4, Gemini and GPT on the choice).** Accepted for FACTS.md: a `--finalize` run before this change leaves the qube's entry in the file, because `vgimportdevices` only adds, and `lvmdevices --deldev` removes it; the time between stage 3 and stage 5 stays as on `main`, put to the maintainer as a direct question.
+10. **Inline literal, option array with both quoted expansions, `--devicesfile ""` on `vgs` only, no automatic removal of entries, single hunk in the R4.3 script (Opus NB8, GPT NB1 to NB4).** No change asked.
+11. **GPT NB5: put the `lvmconfig` output in a variable first, so that `set -e` stops on a failed lookup.** (d), rejected for this PR. No case is known where `lvmconfig` fails and `vgs` still works: with an unparsable lvm.conf both fail and the upgrade stops (check 9). If it did happen, the script would apply the R4.2 default, which is the filtered side. An assignment adds a variable and a new fatal path in stage 5 for a failure nobody has seen, and review here asked for "just the `grep -q` line" (#15).
+12. **GPT's last point (the commit carries no transcripts, model line or tag).** No change: those belong to the PR text.
+
+## Style check
+
+`style-check --kind commit-msg --repo QubesOS/qubes-dist-upgrade`: 0 failures, 1 warning (S11 on line 4). The "--" it reports is the option in 'vgimportdevices --all', not a dash.

@@ -1,0 +1,6177 @@
+diff --git a/xen/arch/x86/emul-i8254.c b/xen/arch/x86/emul-i8254.c
+index 144aa168a3..ceb0ef721e 100644
+--- a/xen/arch/x86/emul-i8254.c
++++ b/xen/arch/x86/emul-i8254.c
+@@ -1,53 +1,53 @@
+ /*
+  * QEMU 8253/8254 interval timer emulation
+  * 
+  * Copyright (c) 2003-2004 Fabrice Bellard
+  * Copyright (c) 2006 Intel Corperation
+  * Copyright (c) 2007 Keir Fraser, XenSource Inc.
+  * 
+  * Permission is hereby granted, free of charge, to any person obtaining a copy
+  * of this software and associated documentation files (the "Software"), to
+  * deal in the Software without restriction, including without limitation the
+  * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+  * sell copies of the Software, and to permit persons to whom the Software is
+  * furnished to do so, subject to the following conditions:
+  *
+  * The above copyright notice and this permission notice shall be included in
+  * all copies or substantial portions of the Software.
+  *
+  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+  * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+  * IN THE SOFTWARE.
+  */
+ 
+-#include <xen/types.h>
+-#include <xen/mm.h>
+-#include <xen/xmalloc.h>
+-#include <xen/lib.h>
+ #include <xen/errno.h>
++#include <xen/mm.h>
++#include <xen/muldiv64.h>
+ #include <xen/sched.h>
+ #include <xen/trace.h>
+-#include <asm/time.h>
++#include <xen/xmalloc.h>
++
++#include <asm/current.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/io.h>
+ #include <asm/hvm/save.h>
+ #include <asm/hvm/vpt.h>
+-#include <asm/current.h>
++#include <asm/time.h>
+ 
+ #define domain_vpit(x) (&(x)->arch.vpit)
+ #define vcpu_vpit(x)   (domain_vpit((x)->domain))
+ #define vpit_domain(x) (container_of((x), struct domain, arch.vpit))
+ #define vpit_vcpu(x)   (pt_global_vcpu_target(vpit_domain(x)))
+ 
+ #define RW_STATE_LSB 1
+ #define RW_STATE_MSB 2
+ #define RW_STATE_WORD0 3
+ #define RW_STATE_WORD1 4
+ #define RW_STATE_NUM 5
+ 
+ #define get_guest_time(v) \
+    (is_hvm_vcpu(v) ? hvm_get_guest_time(v) : (u64)get_s_time())
+diff --git a/xen/arch/x86/hvm/dm.c b/xen/arch/x86/hvm/dm.c
+index 58915ad0dc..1f44fff12a 100644
+--- a/xen/arch/x86/hvm/dm.c
++++ b/xen/arch/x86/hvm/dm.c
+@@ -90,20 +90,20 @@ static int set_pci_intx_level(struct domain *d, uint16_t domain,
+ static int set_isa_irq_level(struct domain *d, uint8_t isa_irq,
+                              uint8_t level)
+ {
+-    if ( isa_irq > 15 )
++    if ( isa_irq >= NR_ISA_IRQS )
+         return -EINVAL;
+ 
+     switch ( level )
+     {
+     case 0:
+         hvm_isa_irq_deassert(d, isa_irq);
+         break;
+     case 1:
+         hvm_isa_irq_assert(d, isa_irq, NULL);
+         break;
+     default:
+         return -EINVAL;
+     }
+ 
+     return 0;
+ }
+@@ -218,82 +218,83 @@ static bool allow_p2m_type_change(p2m_type_t old, p2m_type_t new)
+ static int set_mem_type(struct domain *d,
+                         struct xen_dm_op_set_mem_type *data)
+ {
+     xen_pfn_t last_pfn = data->first_pfn + data->nr - 1;
+-    unsigned int iter = 0, mem_type;
++    unsigned int iter = 0;
++    p2m_type_t nt;
+     int rc = 0;
+ 
+     /* Interface types to internal p2m types */
+     static const p2m_type_t memtype[] = {
+         [HVMMEM_ram_rw]  = p2m_ram_rw,
+         [HVMMEM_ram_ro]  = p2m_ram_ro,
+         [HVMMEM_mmio_dm] = p2m_mmio_dm,
+         [HVMMEM_unused] = p2m_invalid,
+         [HVMMEM_ioreq_server] = p2m_ioreq_server,
+     };
+ 
+     if ( (data->first_pfn > last_pfn) ||
+          (last_pfn > domain_get_maximum_gpfn(d)) )
+         return -EINVAL;
+ 
+     if ( data->mem_type >= ARRAY_SIZE(memtype) ||
+          unlikely(data->mem_type == HVMMEM_unused) )
+         return -EINVAL;
+ 
+-    mem_type = array_index_nospec(data->mem_type, ARRAY_SIZE(memtype));
++    nt = array_access_nospec(memtype, data->mem_type);
+ 
+-    if ( mem_type == HVMMEM_ioreq_server )
++    if ( nt == p2m_ioreq_server )
+     {
+         unsigned int flags;
+ 
+         if ( !hap_enabled(d) )
+             return -EOPNOTSUPP;
+ 
+-        /* Do not change to HVMMEM_ioreq_server if no ioreq server mapped. */
++        /* Do not change to p2m_ioreq_server if no ioreq server mapped. */
+         if ( !p2m_get_ioreq_server(d, &flags) )
+             return -EINVAL;
+     }
+ 
+     while ( iter < data->nr )
+     {
+         unsigned long pfn = data->first_pfn + iter;
+-        p2m_type_t t;
++        p2m_type_t ot;
+ 
+-        get_gfn_unshare(d, pfn, &t);
+-        if ( p2m_is_paging(t) )
++        get_gfn_unshare(d, pfn, &ot);
++        if ( p2m_is_paging(ot) )
+         {
+             put_gfn(d, pfn);
+             p2m_mem_paging_populate(d, _gfn(pfn));
+             return -EAGAIN;
+         }
+ 
+-        if ( p2m_is_shared(t) )
++        if ( p2m_is_shared(ot) )
+             rc = -EAGAIN;
+-        else if ( !allow_p2m_type_change(t, memtype[mem_type]) )
++        else if ( !allow_p2m_type_change(ot, nt) )
+             rc = -EINVAL;
+         else
+-            rc = p2m_change_type_one(d, pfn, t, memtype[mem_type]);
++            rc = p2m_change_type_one(d, pfn, ot, nt);
+ 
+         put_gfn(d, pfn);
+ 
+         if ( rc )
+             break;
+ 
+         iter++;
+ 
+         /*
+          * Check for continuation every 256th iteration and if the
+          * iteration is not the last.
+          */
+         if ( (iter < data->nr) && ((iter & 0xff) == 0) &&
+              hypercall_preempt_check() )
+         {
+             data->first_pfn += iter;
+             data->nr -= iter;
+ 
+             rc = -ERESTART;
+             break;
+         }
+     }
+ 
+     return rc;
+ }
+@@ -324,308 +325,312 @@ static int inject_event(struct domain *d,
+ int dm_op(const struct dmop_args *op_args)
+ {
+     struct domain *d;
+     struct xen_dm_op op;
+     bool const_op = true;
+     long rc;
+     size_t offset;
+ 
+     static const uint8_t op_size[] = {
+         [XEN_DMOP_create_ioreq_server]              = sizeof(struct xen_dm_op_create_ioreq_server),
+         [XEN_DMOP_get_ioreq_server_info]            = sizeof(struct xen_dm_op_get_ioreq_server_info),
+         [XEN_DMOP_map_io_range_to_ioreq_server]     = sizeof(struct xen_dm_op_ioreq_server_range),
+         [XEN_DMOP_unmap_io_range_from_ioreq_server] = sizeof(struct xen_dm_op_ioreq_server_range),
+         [XEN_DMOP_set_ioreq_server_state]           = sizeof(struct xen_dm_op_set_ioreq_server_state),
+         [XEN_DMOP_destroy_ioreq_server]             = sizeof(struct xen_dm_op_destroy_ioreq_server),
+         [XEN_DMOP_track_dirty_vram]                 = sizeof(struct xen_dm_op_track_dirty_vram),
+         [XEN_DMOP_set_pci_intx_level]               = sizeof(struct xen_dm_op_set_pci_intx_level),
+         [XEN_DMOP_set_isa_irq_level]                = sizeof(struct xen_dm_op_set_isa_irq_level),
+         [XEN_DMOP_set_pci_link_route]               = sizeof(struct xen_dm_op_set_pci_link_route),
+         [XEN_DMOP_modified_memory]                  = sizeof(struct xen_dm_op_modified_memory),
+         [XEN_DMOP_set_mem_type]                     = sizeof(struct xen_dm_op_set_mem_type),
+         [XEN_DMOP_inject_event]                     = sizeof(struct xen_dm_op_inject_event),
+         [XEN_DMOP_inject_msi]                       = sizeof(struct xen_dm_op_inject_msi),
+         [XEN_DMOP_map_mem_type_to_ioreq_server]     = sizeof(struct xen_dm_op_map_mem_type_to_ioreq_server),
+         [XEN_DMOP_remote_shutdown]                  = sizeof(struct xen_dm_op_remote_shutdown),
+         [XEN_DMOP_relocate_memory]                  = sizeof(struct xen_dm_op_relocate_memory),
+         [XEN_DMOP_pin_memory_cacheattr]             = sizeof(struct xen_dm_op_pin_memory_cacheattr),
+         [XEN_DMOP_nr_vcpus]                         = sizeof(struct xen_dm_op_nr_vcpus),
+     };
+ 
+     rc = rcu_lock_remote_domain_by_id(op_args->domid, &d);
+     if ( rc )
+         return rc;
+ 
+     rc = -EINVAL;
+     if ( !is_hvm_domain(d) )
+         goto out;
+ 
+     rc = xsm_dm_op(XSM_DM_PRIV, d);
+     if ( rc )
+         goto out;
+ 
+     offset = offsetof(struct xen_dm_op, u);
+ 
+     rc = -EFAULT;
+     if ( op_args->buf[0].size < offset )
+         goto out;
+ 
+     if ( copy_from_guest_offset((void *)&op, op_args->buf[0].h, 0, offset) )
+         goto out;
+ 
+     if ( op.op >= ARRAY_SIZE(op_size) )
+     {
+         rc = -EOPNOTSUPP;
+         goto out;
+     }
+ 
+     op.op = array_index_nospec(op.op, ARRAY_SIZE(op_size));
+ 
+     if ( op_args->buf[0].size < offset + op_size[op.op] )
+         goto out;
+ 
+     if ( copy_from_guest_offset((void *)&op.u, op_args->buf[0].h, offset,
+                                 op_size[op.op]) )
+         goto out;
+ 
+     rc = -EINVAL;
+     if ( op.pad )
+         goto out;
+ 
+     switch ( op.op )
+     {
+     case XEN_DMOP_map_mem_type_to_ioreq_server:
+     {
+         struct xen_dm_op_map_mem_type_to_ioreq_server *data =
+             &op.u.map_mem_type_to_ioreq_server;
+         unsigned long first_gfn = data->opaque;
+ 
+         const_op = false;
+ 
+         rc = -EOPNOTSUPP;
+         if ( !hap_enabled(d) )
+             break;
+ 
+         if ( first_gfn == 0 )
+             rc = ioreq_server_map_mem_type(d, data->id,
+                                            data->type, data->flags);
+         else
+             rc = 0;
+ 
+         /*
+          * Iterate p2m table when an ioreq server unmaps from p2m_ioreq_server,
+          * and reset the remaining p2m_ioreq_server entries back to p2m_ram_rw.
+          */
+         if ( rc == 0 && data->flags == 0 )
+         {
+             struct p2m_domain *p2m = p2m_get_hostp2m(d);
+ 
+             while ( read_atomic(&p2m->ioreq.entry_count) &&
+                     first_gfn <= p2m->max_mapped_pfn )
+             {
+                 /* Iterate p2m table for 256 gfns each time. */
+                 rc = p2m_finish_type_change(d, _gfn(first_gfn), 256);
+                 if ( rc < 0 )
+                     break;
+ 
+                 first_gfn += 256;
+ 
+                 /* Check for continuation if it's not the last iteration. */
+                 if ( first_gfn <= p2m->max_mapped_pfn &&
+                      hypercall_preempt_check() )
+                 {
+                     rc = -ERESTART;
+                     data->opaque = first_gfn;
+                     break;
+                 }
+             }
+         }
+ 
+         break;
+     }
+ 
+     case XEN_DMOP_track_dirty_vram:
+     {
+         const struct xen_dm_op_track_dirty_vram *data =
+             &op.u.track_dirty_vram;
+ 
+         rc = -EINVAL;
+         if ( data->pad )
+             break;
+ 
+         if ( op_args->nr_bufs < 2 )
+             break;
+ 
+         rc = track_dirty_vram(d, data->first_pfn, data->nr, &op_args->buf[1]);
+         break;
+     }
+ 
+     case XEN_DMOP_set_pci_intx_level:
+     {
+         const struct xen_dm_op_set_pci_intx_level *data =
+             &op.u.set_pci_intx_level;
+ 
+         rc = set_pci_intx_level(d, data->domain, data->bus,
+                                 data->device, data->intx,
+                                 data->level);
+         break;
+     }
+ 
+     case XEN_DMOP_set_isa_irq_level:
+     {
+         const struct xen_dm_op_set_isa_irq_level *data =
+             &op.u.set_isa_irq_level;
+ 
+         rc = set_isa_irq_level(d, data->isa_irq, data->level);
+         break;
+     }
+ 
+     case XEN_DMOP_set_pci_link_route:
+     {
+         const struct xen_dm_op_set_pci_link_route *data =
+             &op.u.set_pci_link_route;
+ 
+         rc = hvm_set_pci_link_route(d, data->link, data->isa_irq);
+         break;
+     }
+ 
+     case XEN_DMOP_modified_memory:
+     {
+         struct xen_dm_op_modified_memory *data =
+             &op.u.modified_memory;
+ 
+         if ( op_args->nr_bufs != 2 )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         rc = modified_memory(d, op_args, data);
+         const_op = !rc;
+         break;
+     }
+ 
+     case XEN_DMOP_set_mem_type:
+     {
+         struct xen_dm_op_set_mem_type *data =
+             &op.u.set_mem_type;
+ 
+         const_op = false;
+ 
+         rc = -EINVAL;
+         if ( data->pad )
+             break;
+ 
+         rc = set_mem_type(d, data);
+         break;
+     }
+ 
+     case XEN_DMOP_inject_event:
+     {
+         const struct xen_dm_op_inject_event *data =
+             &op.u.inject_event;
+ 
+         rc = -EINVAL;
+         if ( data->pad0 || data->pad1 )
+             break;
+ 
+         rc = inject_event(d, data);
+         break;
+     }
+ 
+     case XEN_DMOP_inject_msi:
+     {
+         const struct xen_dm_op_inject_msi *data =
+             &op.u.inject_msi;
+ 
+         rc = -EINVAL;
+         if ( data->pad )
+             break;
+ 
+         rc = hvm_inject_msi(d, data->addr, data->data);
+         break;
+     }
+ 
+     case XEN_DMOP_remote_shutdown:
+     {
+         const struct xen_dm_op_remote_shutdown *data =
+             &op.u.remote_shutdown;
+ 
+         domain_shutdown(d, data->reason);
+         rc = 0;
+         break;
+     }
+ 
+     case XEN_DMOP_relocate_memory:
+     {
+         struct xen_dm_op_relocate_memory *data = &op.u.relocate_memory;
+         struct xen_add_to_physmap xatp = {
+             .domid = op_args->domid,
+             .size = data->size,
+             .space = XENMAPSPACE_gmfn_range,
+             .idx = data->src_gfn,
+             .gpfn = data->dst_gfn,
+         };
+ 
+         if ( data->pad )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         rc = xenmem_add_to_physmap(d, &xatp, 0);
+         if ( rc == 0 && data->size != xatp.size )
++        {
+             rc = xatp.size;
++            xatp.idx += rc;
++            xatp.gpfn += rc;
++        }
+         if ( rc > 0 )
+         {
+             data->size -= rc;
+-            data->src_gfn += rc;
+-            data->dst_gfn += rc;
++            data->src_gfn = xatp.idx;
++            data->dst_gfn = xatp.gpfn;
+             const_op = false;
+             rc = -ERESTART;
+         }
+         break;
+     }
+ 
+     case XEN_DMOP_pin_memory_cacheattr:
+     {
+         const struct xen_dm_op_pin_memory_cacheattr *data =
+             &op.u.pin_memory_cacheattr;
+ 
+         if ( data->pad )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         rc = hvm_set_mem_pinned_cacheattr(d, data->start, data->end,
+                                           data->type);
+         break;
+     }
+ 
+     case XEN_DMOP_nr_vcpus:
+     {
+         struct xen_dm_op_nr_vcpus *data = &op.u.nr_vcpus;
+ 
+         data->vcpus = d->max_vcpus;
+         const_op = false;
+         rc = 0;
+         break;
+     }
+ 
+     default:
+         rc = ioreq_server_dm_op(&op, d, &const_op);
+         break;
+     }
+ 
+     if ( (!rc || rc == -ERESTART) &&
+          !const_op && copy_to_guest_offset(op_args->buf[0].h, offset,
+                                            (void *)&op.u, op_size[op.op]) )
+         rc = -EFAULT;
+ 
+  out:
+     rcu_unlock_domain(d);
+ 
+     return rc;
+ }
+ 
+ #include <compat/hvm/dm_op.h>
+diff --git a/xen/arch/x86/hvm/domain.c b/xen/arch/x86/hvm/domain.c
+index 048f29ae49..a0e811ea47 100644
+--- a/xen/arch/x86/hvm/domain.c
++++ b/xen/arch/x86/hvm/domain.c
+@@ -102,235 +102,234 @@ static int check_segment(struct segment_register *reg, enum x86_segment seg)
+ /* Called by VCPUOP_initialise for HVM guests. */
+ int arch_set_info_hvm_guest(struct vcpu *v, const struct vcpu_hvm_context *ctx)
+ {
+     const struct domain *d = v->domain;
+     struct cpu_user_regs *uregs = &v->arch.user_regs;
+     struct segment_register cs, ds, ss, es, tr;
+     const char *errstr;
+     int rc;
+     unsigned long valid;
+ 
+     if ( ctx->pad != 0 )
+         return -EINVAL;
+ 
+     switch ( ctx->mode )
+     {
+     default:
+         return -EINVAL;
+ 
+     case VCPU_HVM_MODE_32B:
+     {
+         const struct vcpu_hvm_x86_32 *regs = &ctx->cpu_regs.x86_32;
+         uint32_t limit;
+ 
+         if ( ctx->cpu_regs.x86_32.pad1 != 0 ||
+              ctx->cpu_regs.x86_32.pad2[0] != 0 ||
+              ctx->cpu_regs.x86_32.pad2[1] != 0 ||
+              ctx->cpu_regs.x86_32.pad2[2] != 0 )
+             return -EINVAL;
+ 
+ #define SEG(s, r) ({                                                        \
+     s = (struct segment_register)                                           \
+         { 0, { (r)->s ## _ar }, (r)->s ## _limit, (r)->s ## _base };        \
+     /* Set accessed / busy bit for present segments. */                     \
+     if ( (s).p )                                                            \
+         (s).type |= (x86_seg_ ## s != x86_seg_tr ? 1 : 2);                  \
+     check_segment(&(s), x86_seg_ ## s); })
+ 
+         rc = SEG(cs, regs);
+         rc |= SEG(ds, regs);
+         rc |= SEG(ss, regs);
+         rc |= SEG(es, regs);
+         rc |= SEG(tr, regs);
+ #undef SEG
+ 
+         if ( rc != 0 )
+             return rc;
+ 
+         /* Basic sanity checks. */
+         limit = cs.limit;
+         if ( cs.g )
+             limit = (limit << 12) | 0xfff;
+         if ( regs->eip > limit )
+         {
+             gprintk(XENLOG_ERR, "EIP (%#08x) outside CS limit (%#08x)\n",
+                     regs->eip, limit);
+             return -EINVAL;
+         }
+ 
+         if ( ss.dpl != cs.dpl )
+         {
+             gprintk(XENLOG_ERR, "SS.DPL (%u) is different than CS.DPL (%u)\n",
+                     ss.dpl, cs.dpl);
+             return -EINVAL;
+         }
+ 
+         if ( ds.p && ds.dpl > cs.dpl )
+         {
+             gprintk(XENLOG_ERR, "DS.DPL (%u) is greater than CS.DPL (%u)\n",
+                     ds.dpl, cs.dpl);
+             return -EINVAL;
+         }
+ 
+         if ( es.p && es.dpl > cs.dpl )
+         {
+             gprintk(XENLOG_ERR, "ES.DPL (%u) is greater than CS.DPL (%u)\n",
+                     es.dpl, cs.dpl);
+             return -EINVAL;
+         }
+ 
+         if ( (regs->efer & EFER_LMA) && !(regs->efer & EFER_LME) )
+         {
+             gprintk(XENLOG_ERR, "EFER.LMA set without EFER.LME (%#016lx)\n",
+                     regs->efer);
+             return -EINVAL;
+         }
+ 
+         uregs->rax    = regs->eax;
+         uregs->rcx    = regs->ecx;
+         uregs->rdx    = regs->edx;
+         uregs->rbx    = regs->ebx;
+         uregs->rsp    = regs->esp;
+         uregs->rbp    = regs->ebp;
+         uregs->rsi    = regs->esi;
+         uregs->rdi    = regs->edi;
+         uregs->rip    = regs->eip;
+-        uregs->rflags = regs->eflags;
++        uregs->rflags = (regs->eflags & X86_EFLAGS_ALL) | X86_EFLAGS_MBS;
+ 
+         v->arch.hvm.guest_cr[0] = regs->cr0;
+         v->arch.hvm.guest_cr[3] = regs->cr3;
+         v->arch.hvm.guest_cr[4] = regs->cr4;
+         v->arch.hvm.guest_efer  = regs->efer;
+     }
+     break;
+ 
+     case VCPU_HVM_MODE_64B:
+     {
+         const struct vcpu_hvm_x86_64 *regs = &ctx->cpu_regs.x86_64;
+ 
+         /* Basic sanity checks. */
+         if ( !is_canonical_address(regs->rip) )
+         {
+             gprintk(XENLOG_ERR, "RIP contains a non-canonical address (%#lx)\n",
+                     regs->rip);
+             return -EINVAL;
+         }
+ 
+         if ( !(regs->cr0 & X86_CR0_PG) )
+         {
+             gprintk(XENLOG_ERR, "CR0 doesn't have paging enabled (%#016lx)\n",
+                     regs->cr0);
+             return -EINVAL;
+         }
+ 
+         if ( !(regs->cr4 & X86_CR4_PAE) )
+         {
+             gprintk(XENLOG_ERR, "CR4 doesn't have PAE enabled (%#016lx)\n",
+                     regs->cr4);
+             return -EINVAL;
+         }
+ 
+         if ( !(regs->efer & EFER_LME) )
+         {
+             gprintk(XENLOG_ERR, "EFER doesn't have LME enabled (%#016lx)\n",
+                     regs->efer);
+             return -EINVAL;
+         }
+ 
+         uregs->rax    = regs->rax;
+         uregs->rcx    = regs->rcx;
+         uregs->rdx    = regs->rdx;
+         uregs->rbx    = regs->rbx;
+         uregs->rsp    = regs->rsp;
+         uregs->rbp    = regs->rbp;
+         uregs->rsi    = regs->rsi;
+         uregs->rdi    = regs->rdi;
+         uregs->rip    = regs->rip;
+-        uregs->rflags = regs->rflags;
++        uregs->rflags = (regs->rflags & X86_EFLAGS_ALL) | X86_EFLAGS_MBS;
+ 
+         v->arch.hvm.guest_cr[0] = regs->cr0;
+         v->arch.hvm.guest_cr[3] = regs->cr3;
+         v->arch.hvm.guest_cr[4] = regs->cr4;
+         v->arch.hvm.guest_efer  = regs->efer;
+ 
+ #define SEG(l, a) (struct segment_register){ 0, { a }, l, 0 }
+         cs = SEG(~0u, 0xa9b); /* 64bit code segment. */
+         ds = ss = es = SEG(~0u, 0xc93);
+         tr = SEG(0x67, 0x8b); /* 64bit TSS (busy). */
+ #undef SEG
+     }
+     break;
+ 
+     }
+ 
+     if ( v->arch.hvm.guest_efer & EFER_LME )
+         v->arch.hvm.guest_efer |= EFER_LMA;
+ 
+     valid = hvm_cr4_guest_valid_bits(d);
+     if ( v->arch.hvm.guest_cr[4] & ~valid )
+     {
+         gprintk(XENLOG_ERR, "Bad CR4 %#lx (valid %#lx, rejected %#lx)\n",
+                 v->arch.hvm.guest_cr[4], valid,
+                 v->arch.hvm.guest_cr[4] & ~valid);
+         return -EINVAL;
+     }
+ 
+     errstr = hvm_efer_valid(v, v->arch.hvm.guest_efer, -1);
+     if ( errstr )
+     {
+         gprintk(XENLOG_ERR, "Bad EFER value (%#016lx): %s\n",
+                v->arch.hvm.guest_efer, errstr);
+         return -EINVAL;
+     }
+ 
+     hvm_update_guest_cr(v, 0);
+     hvm_update_guest_cr(v, 3);
+     hvm_update_guest_cr(v, 4);
+     hvm_update_guest_efer(v);
+ 
+-    if ( hvm_paging_enabled(v) && !paging_mode_hap(v->domain) )
++    if ( hvm_paging_enabled(v) && paging_mode_shadow(v->domain) )
+     {
+         /* Shadow-mode CR3 change. Check PDBR and update refcounts. */
+         struct page_info *page = get_page_from_gfn(v->domain,
+                                  v->arch.hvm.guest_cr[3] >> PAGE_SHIFT,
+                                  NULL, P2M_ALLOC);
+         if ( !page )
+         {
+             gprintk(XENLOG_ERR, "Invalid CR3: %#lx\n",
+                     v->arch.hvm.guest_cr[3]);
+             return -EINVAL;
+         }
+ 
+         v->arch.guest_table = pagetable_from_page(page);
+     }
+ 
+     hvm_set_segment_register(v, x86_seg_cs, &cs);
+     hvm_set_segment_register(v, x86_seg_ds, &ds);
+     hvm_set_segment_register(v, x86_seg_ss, &ss);
+     hvm_set_segment_register(v, x86_seg_es, &es);
+     hvm_set_segment_register(v, x86_seg_tr, &tr);
+ 
+     /* Sync AP's TSC with BSP's. */
+     v->arch.hvm.cache_tsc_offset =
+         d->vcpu[0]->arch.hvm.cache_tsc_offset;
+-    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset,
+-                       d->arch.hvm.sync_tsc);
++    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset);
+ 
+     paging_update_paging_modes(v);
+ 
+     hvmemul_cancel(v);
+ 
+     v->is_initialised = 1;
+     set_bit(_VPF_down, &v->pause_flags);
+ 
+     return 0;
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
+index 232563a3f3..a75ccb57bf 100644
+--- a/xen/arch/x86/hvm/hvm.c
++++ b/xen/arch/x86/hvm/hvm.c
+@@ -1,70 +1,74 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * hvm.c: Common hardware virtual machine abstractions.
+  *
+  * Copyright (c) 2004, Intel Corporation.
+  * Copyright (c) 2005, International Business Machines Corporation.
+  * Copyright (c) 2008, Citrix Systems, Inc.
+  */
+ 
+-#include <xen/ctype.h>
+-#include <xen/init.h>
+-#include <xen/ioreq.h>
+-#include <xen/lib.h>
+-#include <xen/trace.h>
+-#include <xen/sched.h>
+-#include <xen/irq.h>
+-#include <xen/softirq.h>
++#include <xen/console.h>
++#include <xen/cpu.h>
+ #include <xen/domain.h>
+ #include <xen/domain_page.h>
+-#include <xen/hypercall.h>
+-#include <xen/guest_access.h>
+ #include <xen/event.h>
+-#include <xen/cpu.h>
+-#include <xen/wait.h>
++#include <xen/guest_access.h>
++#include <xen/hypercall.h>
++#include <xen/init.h>
++#include <xen/io.h>
++#include <xen/ioreq.h>
++#include <xen/irq.h>
++#include <xen/lib.h>
+ #include <xen/mem_access.h>
+-#include <xen/rangeset.h>
+ #include <xen/monitor.h>
+-#include <xen/param.h>
+-#include <xen/warning.h>
+-#include <xen/vpci.h>
+ #include <xen/nospec.h>
++#include <xen/param.h>
++#include <xen/rangeset.h>
++#include <xen/sched.h>
++#include <xen/softirq.h>
++#include <xen/trace.h>
+ #include <xen/vm_event.h>
+-#include <asm/shadow.h>
+-#include <asm/hap.h>
++#include <xen/vpci.h>
++#include <xen/wait.h>
++#include <xen/warning.h>
++
++#include <asm/altp2m.h>
++#include <asm/apic.h>
++#include <asm/cpufeature.h>
+ #include <asm/current.h>
+ #include <asm/debugreg.h>
+ #include <asm/e820.h>
+-#include <asm/io.h>
+-#include <asm/regs.h>
+-#include <asm/cpufeature.h>
+-#include <asm/processor.h>
+-#include <asm/msr.h>
+-#include <asm/i387.h>
+-#include <asm/xstate.h>
+-#include <asm/traps.h>
+-#include <asm/mc146818rtc.h>
+-#include <asm/mce.h>
+-#include <asm/monitor.h>
++#include <asm/guest-msr.h>
++#include <asm/hap.h>
++#include <asm/hvm/cacheattr.h>
+ #include <asm/hvm/emulate.h>
+ #include <asm/hvm/hvm.h>
+-#include <asm/hvm/vpt.h>
+-#include <asm/hvm/support.h>
+-#include <asm/hvm/cacheattr.h>
+-#include <asm/hvm/nestedhvm.h>
+ #include <asm/hvm/monitor.h>
++#include <asm/hvm/nestedhvm.h>
++#include <asm/hvm/support.h>
+ #include <asm/hvm/viridian.h>
+ #include <asm/hvm/vm_event.h>
+-#include <asm/altp2m.h>
++#include <asm/hvm/vpt.h>
++#include <asm/i387.h>
++#include <asm/mc146818rtc.h>
++#include <asm/mce.h>
++#include <asm/mem_access.h>
++#include <asm/monitor.h>
++#include <asm/msr.h>
+ #include <asm/mtrr.h>
+-#include <asm/apic.h>
++#include <asm/processor.h>
++#include <asm/regs.h>
++#include <asm/shadow.h>
++#include <asm/traps.h>
+ #include <asm/vm_event.h>
+-#include <public/sched.h>
++#include <asm/xstate.h>
++
++#include <public/arch-x86/cpuid.h>
+ #include <public/hvm/ioreq.h>
+-#include <public/version.h>
+ #include <public/memory.h>
++#include <public/sched.h>
++#include <public/version.h>
+ #include <public/vm_event.h>
+-#include <public/arch-x86/cpuid.h>
+ 
+ #include <compat/hvm/hvm_op.h>
+ 
+@@ -154,56 +158,63 @@ static bool __init hap_supported(struct hvm_function_table *fns)
+ static int __init cf_check hvm_enable(void)
+ {
+     const struct hvm_function_table *fns = NULL;
+ 
+-    if ( cpu_has_vmx )
++    if ( using_vmx() )
+         fns = start_vmx();
+-    else if ( cpu_has_svm )
++    else if ( using_svm() )
+         fns = start_svm();
+ 
++    if ( fns )
++        hvm_funcs = *fns;
++
++    if ( IS_ENABLED(CONFIG_INTEL_VMX) )
++        vmx_fill_funcs();
++    if ( IS_ENABLED(CONFIG_AMD_SVM) )
++        svm_fill_funcs();
++
+     if ( fns == NULL )
+         return 0;
+ 
+-    hvm_funcs = *fns;
+     hvm_enabled = 1;
+ 
+     printk("HVM: %s enabled\n", fns->name);
+     if ( !hap_supported(&hvm_funcs) )
+         clear_iommu_hap_pt_share();
+     else
+     {
+         printk("HVM: Hardware Assisted Paging (HAP) detected\n");
+         printk("HVM: HAP page sizes: 4kB");
+         if ( fns->caps.hap_superpage_2mb )
+         {
+             printk(", 2MB%s", opt_hap_2mb ? "" : " [disabled]");
+             if ( !opt_hap_2mb )
+                 hvm_funcs.caps.hap_superpage_2mb = false;
+         }
+         if ( fns->caps.hap_superpage_1gb )
+         {
+             printk(", 1GB%s", opt_hap_1gb ? "" : " [disabled]");
+             if ( !opt_hap_1gb )
+                 hvm_funcs.caps.hap_superpage_1gb = false;
+         }
+         printk("\n");
+     }
+ 
+     if ( !opt_altp2m_enabled )
+         hvm_funcs.caps.altp2m = false;
+ 
+     if ( opt_hvm_fep )
+         warning_add(warning_hvm_fep);
+ 
+     /*
+      * Allow direct access to the PC debug ports 0x80 and 0xed (they are
+      * often used for I/O delays, but the vmexits simply slow things down).
+      */
+     memset(hvm_io_bitmap, ~0, sizeof(hvm_io_bitmap));
+     if ( hvm_port80_allowed )
+         __clear_bit(0x80, hvm_io_bitmap);
+     __clear_bit(0xed, hvm_io_bitmap);
+ 
+     register_cpu_notifier(&cpu_nfb);
+ 
+     return 0;
+ }
+@@ -212,31 +223,31 @@ presmp_initcall(hvm_enable);
+ /*
+  * Need to re-inject a given event? We avoid re-injecting software exceptions
+  * and interrupts because the faulting/trapping instruction can simply be
+  * re-executed (neither VMX nor SVM update RIP when they VMEXIT during
+  * INT3/INTO/INTn).
+  */
+ int hvm_event_needs_reinjection(uint8_t type, uint8_t vector)
+ {
+     switch ( type )
+     {
+-    case X86_EVENTTYPE_EXT_INTR:
+-    case X86_EVENTTYPE_NMI:
++    case X86_ET_EXT_INTR:
++    case X86_ET_NMI:
+         return 1;
+-    case X86_EVENTTYPE_HW_EXCEPTION:
++    case X86_ET_HW_EXC:
+         /*
+          * SVM uses type 3 ("HW Exception") for #OF and #BP. We explicitly
+          * check for these vectors, as they are really SW Exceptions. SVM has
+          * not updated RIP to point after the trapping instruction (INT3/INTO).
+          */
+         return (vector != 3) && (vector != 4);
+     default:
+         /* Software exceptions/interrupts can be re-executed (e.g., INT n). */
+         break;
+     }
+     return 0;
+ }
+ 
+ /*
+  * Combine two hardware exceptions: @vec2 was raised during delivery of @vec1.
+  * This means we can assume that @vec2 is contributory or a page fault.
+  */
+@@ -385,24 +396,24 @@ u64 hvm_scale_tsc(const struct domain *d, u64 tsc)
+ static void hvm_set_guest_tsc_fixed(struct vcpu *v, u64 guest_tsc, u64 at_tsc)
+ {
+     uint64_t tsc;
+     uint64_t delta_tsc;
+ 
+     if ( v->domain->arch.vtsc )
+     {
+         tsc = hvm_get_guest_time_fixed(v, at_tsc);
+         tsc = gtime_to_gtsc(v->domain, tsc);
+     }
+     else
+     {
+         tsc = at_tsc ?: rdtsc();
+         if ( hvm_tsc_scaling_supported )
+             tsc = hvm_scale_tsc(v->domain, tsc);
+     }
+ 
+     delta_tsc = guest_tsc - tsc;
+     v->arch.hvm.cache_tsc_offset = delta_tsc;
+ 
+-    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset, at_tsc);
++    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset);
+ }
+ 
+ #define hvm_set_guest_tsc(v, t) hvm_set_guest_tsc_fixed(v, t, 0)
+@@ -420,8 +431,8 @@ static void hvm_set_guest_tsc_msr(struct vcpu *v, u64 guest_tsc)
+ static void hvm_set_guest_tsc_adjust(struct vcpu *v, u64 tsc_adjust)
+ {
+     v->arch.hvm.cache_tsc_offset += tsc_adjust - v->arch.hvm.msr_tsc_adjust;
+-    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset, 0);
++    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset);
+     v->arch.hvm.msr_tsc_adjust = tsc_adjust;
+     if ( v == current )
+         update_vcpu_system_time(v);
+ }
+@@ -510,41 +521,42 @@ static bool hvm_get_pending_event(struct vcpu *v, struct x86_event *info)
+ void hvm_do_resume(struct vcpu *v)
+ {
+     check_wakeup_from_wait();
+ 
+     pt_restore_timer(v);
+ 
+     if ( has_vpci(v->domain) && vpci_process_pending(v) )
+     {
+         raise_softirq(SCHEDULE_SOFTIRQ);
+         return;
+     }
+ 
+     if ( !vcpu_ioreq_handle_completion(v) )
+         return;
+ 
+-    if ( unlikely(v->arch.vm_event) )
++    if ( unlikely(vm_event_is_enabled(v)) )
+         hvm_vm_event_do_resume(v);
+ 
+     /* Inject pending hw/sw event */
+     if ( v->arch.hvm.inject_event.vector >= 0 )
+     {
+         smp_rmb();
+ 
+         if ( !hvm_event_pending(v) )
+             hvm_inject_event(&v->arch.hvm.inject_event);
+ 
+         v->arch.hvm.inject_event.vector = HVM_EVENT_VECTOR_UNSET;
+     }
+ 
+-    if ( unlikely(v->arch.vm_event) && v->arch.monitor.next_interrupt_enabled )
++    if ( unlikely(vm_event_is_enabled(v)) &&
++         v->arch.monitor.next_interrupt_enabled )
+     {
+         struct x86_event info;
+ 
+         if ( hvm_get_pending_event(v, &info) )
+         {
+             hvm_monitor_interrupt(info.vector, info.type, info.error_code,
+                                   info.cr2);
+             v->arch.monitor.next_interrupt_enabled = false;
+         }
+     }
+ }
+@@ -552,35 +564,36 @@ void hvm_do_resume(struct vcpu *v)
+ static int cf_check hvm_print_line(
+     int dir, unsigned int port, unsigned int bytes, uint32_t *val)
+ {
+     struct domain *cd = current->domain;
++    struct domain_console *cons = cd->console;
+     char c = *val;
+ 
+     ASSERT(bytes == 1 && port == XEN_HVM_DEBUGCONS_IOPORT);
+ 
+     if ( dir == IOREQ_READ )
+     {
+         /*
+          * According to Bochs documentation, reading from the E9 port should
+          * return 0xE9 if the "port E9 hack" is implemented.
+          */
+         *val = XEN_HVM_DEBUGCONS_IOPORT;
+         return X86EMUL_OKAY;
+     }
+ 
+-    /* Accept only printable characters, newline, and horizontal tab. */
+-    if ( !isprint(c) && (c != '\n') && (c != '\t') )
++    if ( !is_console_printable(c) )
+         return X86EMUL_OKAY;
+ 
+-    spin_lock(&cd->pbuf_lock);
++    spin_lock(&cons->lock);
++    ASSERT(cons->idx < ARRAY_SIZE(cons->buf));
+     if ( c != '\n' )
+-        cd->pbuf[cd->pbuf_idx++] = c;
+-    if ( (cd->pbuf_idx == (DOMAIN_PBUF_SIZE - 1)) || (c == '\n') )
++        cons->buf[cons->idx++] = c;
++    if ( (cons->idx == (ARRAY_SIZE(cons->buf) - 1)) || (c == '\n') )
+     {
+-        cd->pbuf[cd->pbuf_idx] = '\0';
+-        guest_printk(cd, XENLOG_G_DEBUG "%s\n", cd->pbuf);
+-        cd->pbuf_idx = 0;
++        cons->buf[cons->idx] = '\0';
++        guest_printk(cd, XENLOG_G_DEBUG "%s\n", cons->buf);
++        cons->idx = 0;
+     }
+-    spin_unlock(&cd->pbuf_lock);
++    spin_unlock(&cons->lock);
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -588,139 +601,141 @@ static int cf_check hvm_print_line(
+ int hvm_domain_initialise(struct domain *d,
+                           const struct xen_domctl_createdomain *config)
+ {
+     unsigned int nr_gsis;
+     int rc;
+ 
+     if ( !hvm_enabled )
+     {
+         gdprintk(XENLOG_WARNING, "Attempt to create a HVM guest "
+                  "on a non-VT/AMDV platform.\n");
+         return -EINVAL;
+     }
+ 
+     spin_lock_init(&d->arch.hvm.irq_lock);
+-    spin_lock_init(&d->arch.hvm.uc_lock);
+     spin_lock_init(&d->arch.hvm.write_map.lock);
+     rwlock_init(&d->arch.hvm.g2m_ioport_lock);
+     rwlock_init(&d->arch.hvm.mmcfg_lock);
+     INIT_LIST_HEAD(&d->arch.hvm.write_map.list);
+     INIT_LIST_HEAD(&d->arch.hvm.g2m_ioport_list);
+     INIT_LIST_HEAD(&d->arch.hvm.mmcfg_regions);
+     INIT_LIST_HEAD(&d->arch.hvm.msix_tables);
+ 
+     rc = create_perdomain_mapping(d, PERDOMAIN_VIRT_START, 0, NULL, NULL);
+     if ( rc )
+         goto fail;
+ 
+     hvm_init_cacheattr_region_list(d);
+ 
+     rc = paging_enable(d, PG_refcounts|PG_translate|PG_external);
+     if ( rc != 0 )
+         goto fail0;
+ 
+     nr_gsis = is_hardware_domain(d) ? nr_irqs_gsi : NR_HVM_DOMU_IRQS;
+     d->arch.hvm.pl_time = xzalloc(struct pl_time);
+     d->arch.hvm.params = xzalloc_array(uint64_t, HVM_NR_PARAMS);
+     d->arch.hvm.io_handler = xzalloc_array(struct hvm_io_handler,
+                                            NR_IO_HANDLERS);
+     d->arch.hvm.irq = xzalloc_flex_struct(struct hvm_irq,
+                                           gsi_assert_count, nr_gsis);
+ 
+     rc = -ENOMEM;
+     if ( !d->arch.hvm.pl_time || !d->arch.hvm.irq ||
+          !d->arch.hvm.params  || !d->arch.hvm.io_handler )
+         goto fail1;
+ 
+     /* Set the number of GSIs */
+     hvm_domain_irq(d)->nr_gsis = nr_gsis;
+ 
+-    BUILD_BUG_ON(NR_HVM_DOMU_IRQS < NR_ISAIRQS);
+-    ASSERT(hvm_domain_irq(d)->nr_gsis >= NR_ISAIRQS);
++    BUILD_BUG_ON(NR_HVM_DOMU_IRQS < NR_ISA_IRQS);
++    ASSERT(hvm_domain_irq(d)->nr_gsis >= NR_ISA_IRQS);
+ 
+     /* need link to containing domain */
+     d->arch.hvm.pl_time->domain = d;
+ 
+     rwlock_init(&d->arch.hvm.pl_time->pt_migrate);
+ 
+     /* Set the default IO Bitmap. */
+     if ( is_hardware_domain(d) )
+     {
+         d->arch.hvm.io_bitmap = _xmalloc(HVM_IOBITMAP_SIZE, PAGE_SIZE);
+         if ( d->arch.hvm.io_bitmap == NULL )
+         {
+             rc = -ENOMEM;
+             goto fail1;
+         }
+         memset(d->arch.hvm.io_bitmap, ~0, HVM_IOBITMAP_SIZE);
+     }
+     else
+         d->arch.hvm.io_bitmap = hvm_io_bitmap;
+ 
+     register_g2m_portio_handler(d);
+     register_vpci_portio_handler(d);
+ 
+     ioreq_domain_init(d);
+ 
+     hvm_init_guest_time(d);
+ 
+     d->arch.hvm.params[HVM_PARAM_TRIPLE_FAULT_REASON] = SHUTDOWN_reboot;
+ 
+     /* Set altp2m based on domctl flags. */
+-    switch ( MASK_EXTR(config->altp2m_opts, XEN_DOMCTL_ALTP2M_mode_mask) )
++    switch ( MASK_EXTR(config->altp2m.opts, XEN_DOMCTL_ALTP2M_mode_mask) )
+     {
+     case XEN_DOMCTL_ALTP2M_mixed:
+         d->arch.hvm.params[HVM_PARAM_ALTP2M] = XEN_ALTP2M_mixed;
+         break;
+ 
+     case XEN_DOMCTL_ALTP2M_external:
+         d->arch.hvm.params[HVM_PARAM_ALTP2M] = XEN_ALTP2M_external;
+         break;
+ 
+     case XEN_DOMCTL_ALTP2M_limited:
+         d->arch.hvm.params[HVM_PARAM_ALTP2M] = XEN_ALTP2M_limited;
+         break;
+     }
+ 
+     vpic_init(d);
+ 
+     rc = vioapic_init(d);
+     if ( rc != 0 )
+         goto fail1;
+ 
+     stdvga_init(d);
+ 
+     rtc_init(d);
+ 
+     register_portio_handler(d, XEN_HVM_DEBUGCONS_IOPORT, 1, hvm_print_line);
+ 
++    if ( subpage_ro_active() )
++        register_subpage_ro_handler(d);
++
+     if ( hvm_tsc_scaling_supported )
+         d->arch.hvm.tsc_scaling_ratio = hvm_default_tsc_scaling_ratio;
+ 
+     rc = viridian_domain_init(d);
+     if ( rc )
+         goto fail2;
+ 
+     rc = alternative_call(hvm_funcs.domain_initialise, d);
+     if ( rc != 0 )
+         goto fail2;
+ 
+     return 0;
+ 
+  fail2:
+     vioapic_deinit(d);
+  fail1:
+     if ( is_hardware_domain(d) )
+         xfree(d->arch.hvm.io_bitmap);
+     XFREE(d->arch.hvm.params);
+     XFREE(d->arch.hvm.irq);
+  fail0:
+     hvm_destroy_cacheattr_region_list(d);
+     destroy_perdomain_mapping(d, PERDOMAIN_VIRT_START, 0);
+  fail:
+     hvm_domain_relinquish_resources(d);
+     XFREE(d->arch.hvm.io_handler);
+     XFREE(d->arch.hvm.pl_time);
+     return rc;
+ }
+ 
+ /* This function and all its descendants need to be to be idempotent. */
+@@ -819,113 +834,114 @@ HVM_REGISTER_SAVE_RESTORE(TSC_ADJUST, hvm_save_tsc_adjust, NULL,
+ static int cf_check hvm_save_cpu_ctxt(struct vcpu *v, hvm_domain_context_t *h)
+ {
+     struct segment_register seg;
+     struct hvm_hw_cpu ctxt = {
+         .tsc = hvm_get_guest_tsc_fixed(v, v->domain->arch.hvm.sync_tsc),
+         .msr_tsc_aux = v->arch.msrs->tsc_aux,
+         .rax = v->arch.user_regs.rax,
+         .rbx = v->arch.user_regs.rbx,
+         .rcx = v->arch.user_regs.rcx,
+         .rdx = v->arch.user_regs.rdx,
+         .rbp = v->arch.user_regs.rbp,
+         .rsi = v->arch.user_regs.rsi,
+         .rdi = v->arch.user_regs.rdi,
+         .rsp = v->arch.user_regs.rsp,
+         .rip = v->arch.user_regs.rip,
+         .rflags = v->arch.user_regs.rflags,
+         .r8  = v->arch.user_regs.r8,
+         .r9  = v->arch.user_regs.r9,
+         .r10 = v->arch.user_regs.r10,
+         .r11 = v->arch.user_regs.r11,
+         .r12 = v->arch.user_regs.r12,
+         .r13 = v->arch.user_regs.r13,
+         .r14 = v->arch.user_regs.r14,
+         .r15 = v->arch.user_regs.r15,
+         .cr0 = v->arch.hvm.guest_cr[0],
+         .cr2 = v->arch.hvm.guest_cr[2],
+         .cr3 = v->arch.hvm.guest_cr[3],
+         .cr4 = v->arch.hvm.guest_cr[4],
+         .dr0 = v->arch.dr[0],
+         .dr1 = v->arch.dr[1],
+         .dr2 = v->arch.dr[2],
+         .dr3 = v->arch.dr[3],
+         .dr6 = v->arch.dr6,
+         .dr7 = v->arch.dr7,
+         .msr_efer = v->arch.hvm.guest_efer,
+     };
++    const struct xsave_struct *xsave_area;
+ 
+     /*
+      * We don't need to save state for a vcpu that is down; the restore
+      * code will leave it down if there is nothing saved.
+      */
+     if ( v->pause_flags & VPF_down )
+         return 0;
+ 
+     /* Architecture-specific vmcs/vmcb bits */
+     alternative_vcall(hvm_funcs.save_cpu_ctxt, v, &ctxt);
+ 
+     hvm_get_segment_register(v, x86_seg_idtr, &seg);
+     ctxt.idtr_limit = seg.limit;
+     ctxt.idtr_base = seg.base;
+ 
+     hvm_get_segment_register(v, x86_seg_gdtr, &seg);
+     ctxt.gdtr_limit = seg.limit;
+     ctxt.gdtr_base = seg.base;
+ 
+     hvm_get_segment_register(v, x86_seg_cs, &seg);
+     ctxt.cs_sel = seg.sel;
+     ctxt.cs_limit = seg.limit;
+     ctxt.cs_base = seg.base;
+     ctxt.cs_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_ds, &seg);
+     ctxt.ds_sel = seg.sel;
+     ctxt.ds_limit = seg.limit;
+     ctxt.ds_base = seg.base;
+     ctxt.ds_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_es, &seg);
+     ctxt.es_sel = seg.sel;
+     ctxt.es_limit = seg.limit;
+     ctxt.es_base = seg.base;
+     ctxt.es_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_ss, &seg);
+     ctxt.ss_sel = seg.sel;
+     ctxt.ss_limit = seg.limit;
+     ctxt.ss_base = seg.base;
+     ctxt.ss_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_fs, &seg);
+     ctxt.fs_sel = seg.sel;
+     ctxt.fs_limit = seg.limit;
+     ctxt.fs_base = seg.base;
+     ctxt.fs_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_gs, &seg);
+     ctxt.gs_sel = seg.sel;
+     ctxt.gs_limit = seg.limit;
+     ctxt.gs_base = seg.base;
+     ctxt.gs_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_tr, &seg);
+     ctxt.tr_sel = seg.sel;
+     ctxt.tr_limit = seg.limit;
+     ctxt.tr_base = seg.base;
+     ctxt.tr_arbytes = seg.attr;
+ 
+     hvm_get_segment_register(v, x86_seg_ldtr, &seg);
+     ctxt.ldtr_sel = seg.sel;
+     ctxt.ldtr_limit = seg.limit;
+     ctxt.ldtr_base = seg.base;
+     ctxt.ldtr_arbytes = seg.attr;
+ 
+-    if ( v->fpu_initialised )
+-    {
+-        memcpy(ctxt.fpu_regs, v->arch.fpu_ctxt, sizeof(ctxt.fpu_regs));
+-        ctxt.flags = XEN_X86_FPU_INITIALISED;
+-    }
++    xsave_area = VCPU_MAP_XSAVE_AREA(v);
++    BUILD_BUG_ON(sizeof(ctxt.fpu_regs) != sizeof(xsave_area->fpu_sse));
++    memcpy(ctxt.fpu_regs, &xsave_area->fpu_sse, sizeof(ctxt.fpu_regs));
++    VCPU_UNMAP_XSAVE_AREA(v, xsave_area);
++    ctxt.flags = XEN_X86_FPU_INITIALISED;
+ 
+     return hvm_save_entry(CPU, v->vcpu_id, h, &ctxt);
+ }
+ 
+ /* Return a string indicating the error, or NULL for valid. */
+@@ -973,235 +989,236 @@ const char *hvm_efer_valid(const struct vcpu *v, uint64_t value,
+ /* These bits in CR4 can be set by the guest. */
+ unsigned long hvm_cr4_guest_valid_bits(const struct domain *d)
+ {
+     const struct cpu_policy *p = d->arch.cpu_policy;
+     bool mce, vmxe, cet;
+ 
+     /* Logic broken out simply to aid readability below. */
+     mce  = p->basic.mce || p->basic.mca;
+     vmxe = p->basic.vmx && nestedhvm_enabled(d);
+     cet  = p->feat.cet_ss || p->feat.cet_ibt;
+ 
+     return ((p->basic.vme     ? X86_CR4_VME | X86_CR4_PVI : 0) |
+             (p->basic.tsc     ? X86_CR4_TSD               : 0) |
+             (p->basic.de      ? X86_CR4_DE                : 0) |
+             (p->basic.pse     ? X86_CR4_PSE               : 0) |
+             (p->basic.pae     ? X86_CR4_PAE               : 0) |
+             (mce              ? X86_CR4_MCE               : 0) |
+             (p->basic.pge     ? X86_CR4_PGE               : 0) |
+                                 X86_CR4_PCE                    |
+             (p->basic.fxsr    ? X86_CR4_OSFXSR            : 0) |
+             (p->basic.sse     ? X86_CR4_OSXMMEXCPT        : 0) |
+             (p->feat.umip     ? X86_CR4_UMIP              : 0) |
+             (vmxe             ? X86_CR4_VMXE              : 0) |
+             (p->feat.fsgsbase ? X86_CR4_FSGSBASE          : 0) |
+             (p->basic.pcid    ? X86_CR4_PCIDE             : 0) |
+             (p->basic.xsave   ? X86_CR4_OSXSAVE           : 0) |
+             (p->feat.smep     ? X86_CR4_SMEP              : 0) |
+             (p->feat.smap     ? X86_CR4_SMAP              : 0) |
+             (p->feat.pku      ? X86_CR4_PKE               : 0) |
+             (cet              ? X86_CR4_CET               : 0) |
+             (p->feat.pks      ? X86_CR4_PKS               : 0) |
++            (p->feat.lass     ? X86_CR4_LASS              : 0) |
+             0);
+ }
+ 
+ static int cf_check hvm_load_cpu_ctxt(struct domain *d, hvm_domain_context_t *h)
+ {
+     const struct cpu_policy *p = d->arch.cpu_policy;
+     unsigned int vcpuid = hvm_load_instance(h);
+     struct vcpu *v;
+     struct hvm_hw_cpu ctxt;
+     struct segment_register seg;
+     const char *errstr;
+     unsigned long valid;
+ 
+     /* Which vcpu is this? */
+     if ( vcpuid >= d->max_vcpus || (v = d->vcpu[vcpuid]) == NULL )
+     {
+         dprintk(XENLOG_G_ERR, "HVM restore: dom%u has no vcpu%u\n",
+                 d->domain_id, vcpuid);
+         return -EINVAL;
+     }
+ 
+     if ( hvm_load_entry_zeroextend(CPU, h, &ctxt) != 0 )
+         return -EINVAL;
+ 
+     if ( ctxt.pad0 != 0 )
+         return -EINVAL;
+ 
+     /* Sanity check some control registers. */
+     if ( (ctxt.cr0 & HVM_CR0_GUEST_RESERVED_BITS) ||
+          !(ctxt.cr0 & X86_CR0_ET) ||
+          ((ctxt.cr0 & (X86_CR0_PE|X86_CR0_PG)) == X86_CR0_PG) )
+     {
+         printk(XENLOG_G_ERR "HVM%d restore: bad CR0 %#" PRIx64 "\n",
+                d->domain_id, ctxt.cr0);
+         return -EINVAL;
+     }
+ 
+     valid = hvm_cr4_guest_valid_bits(d);
+     if ( ctxt.cr4 & ~valid )
+     {
+         printk(XENLOG_G_ERR "HVM%d restore: bad CR4 %#lx (valid %#lx, rejected %#lx)\n",
+                d->domain_id, ctxt.cr4, valid, ctxt.cr4 & ~valid);
+         return -EINVAL;
+     }
+ 
+     errstr = hvm_efer_valid(v, ctxt.msr_efer, MASK_EXTR(ctxt.cr0, X86_CR0_PG));
+     if ( errstr )
+     {
+         printk(XENLOG_G_ERR "%pv: HVM restore: bad EFER %#" PRIx64 " - %s\n",
+                v, ctxt.msr_efer, errstr);
+         return -EINVAL;
+     }
+ 
+     if ( ctxt.dr6 != (uint32_t)ctxt.dr6 ||
+          ctxt.dr7 != (uint32_t)ctxt.dr7 )
+     {
+         printk(XENLOG_G_ERR "%pv: HVM restore: bad DR6 %#"PRIx64" or DR7 %#"PRIx64"\n",
+                v, ctxt.dr6, ctxt.dr7);
+         return -EINVAL;
+     }
+ 
+     if ( ctxt.cr3 >> d->arch.cpuid->extd.maxphysaddr )
+     {
+         printk(XENLOG_G_ERR "HVM%d restore: bad CR3 %#" PRIx64 "\n",
+                d->domain_id, ctxt.cr3);
+         return -EINVAL;
+     }
+ 
+     if ( (ctxt.flags & ~XEN_X86_FPU_INITIALISED) != 0 )
+     {
+         gprintk(XENLOG_ERR, "bad flags value in CPU context: %#x\n",
+                 ctxt.flags);
+         return -EINVAL;
+     }
+ 
+     if ( ctxt.msr_tsc_aux != (uint32_t)ctxt.msr_tsc_aux )
+     {
+         printk(XENLOG_G_ERR "%pv: HVM restore: bad MSR_TSC_AUX %#"PRIx64"\n",
+                v, ctxt.msr_tsc_aux);
+         return -EINVAL;
+     }
+ 
+     /* Older Xen versions used to save the segment arbytes directly 
+      * from the VMCS on Intel hosts.  Detect this and rearrange them
+      * into the struct segment_register format. */
+ #define UNFOLD_ARBYTES(_r)                              \
+     if ( ((_r) & 0xf000) && !((_r) & 0x0f00) )          \
+         (_r) = (((_r) & 0xff) | (((_r) >> 4) & 0xf00))
+     UNFOLD_ARBYTES(ctxt.cs_arbytes);
+     UNFOLD_ARBYTES(ctxt.ds_arbytes);
+     UNFOLD_ARBYTES(ctxt.es_arbytes);
+     UNFOLD_ARBYTES(ctxt.fs_arbytes);
+     UNFOLD_ARBYTES(ctxt.gs_arbytes);
+     UNFOLD_ARBYTES(ctxt.ss_arbytes);
+     UNFOLD_ARBYTES(ctxt.tr_arbytes);
+     UNFOLD_ARBYTES(ctxt.ldtr_arbytes);
+ #undef UNFOLD_ARBYTES
+ 
+     /* Architecture-specific vmcs/vmcb bits */
+     if ( alternative_call(hvm_funcs.load_cpu_ctxt, v, &ctxt) < 0 )
+         return -EINVAL;
+ 
+     v->arch.hvm.guest_cr[2] = ctxt.cr2;
+     hvm_update_guest_cr(v, 2);
+ 
+     v->arch.msrs->tsc_aux = ctxt.msr_tsc_aux;
+ 
+     hvm_set_guest_tsc_fixed(v, ctxt.tsc, d->arch.hvm.sync_tsc);
+ 
+     seg.limit = ctxt.idtr_limit;
+     seg.base = ctxt.idtr_base;
+     hvm_set_segment_register(v, x86_seg_idtr, &seg);
+ 
+     seg.limit = ctxt.gdtr_limit;
+     seg.base = ctxt.gdtr_base;
+     hvm_set_segment_register(v, x86_seg_gdtr, &seg);
+ 
+     seg.sel = ctxt.cs_sel;
+     seg.limit = ctxt.cs_limit;
+     seg.base = ctxt.cs_base;
+     seg.attr = ctxt.cs_arbytes;
+     hvm_set_segment_register(v, x86_seg_cs, &seg);
+ 
+     seg.sel = ctxt.ds_sel;
+     seg.limit = ctxt.ds_limit;
+     seg.base = ctxt.ds_base;
+     seg.attr = ctxt.ds_arbytes;
+     hvm_set_segment_register(v, x86_seg_ds, &seg);
+ 
+     seg.sel = ctxt.es_sel;
+     seg.limit = ctxt.es_limit;
+     seg.base = ctxt.es_base;
+     seg.attr = ctxt.es_arbytes;
+     hvm_set_segment_register(v, x86_seg_es, &seg);
+ 
+     seg.sel = ctxt.ss_sel;
+     seg.limit = ctxt.ss_limit;
+     seg.base = ctxt.ss_base;
+     seg.attr = ctxt.ss_arbytes;
+     hvm_set_segment_register(v, x86_seg_ss, &seg);
+ 
+     seg.sel = ctxt.fs_sel;
+     seg.limit = ctxt.fs_limit;
+     seg.base = ctxt.fs_base;
+     seg.attr = ctxt.fs_arbytes;
+     hvm_set_segment_register(v, x86_seg_fs, &seg);
+ 
+     seg.sel = ctxt.gs_sel;
+     seg.limit = ctxt.gs_limit;
+     seg.base = ctxt.gs_base;
+     seg.attr = ctxt.gs_arbytes;
+     hvm_set_segment_register(v, x86_seg_gs, &seg);
+ 
+     seg.sel = ctxt.tr_sel;
+     seg.limit = ctxt.tr_limit;
+     seg.base = ctxt.tr_base;
+     seg.attr = ctxt.tr_arbytes;
+     hvm_set_segment_register(v, x86_seg_tr, &seg);
+ 
+     seg.sel = ctxt.ldtr_sel;
+     seg.limit = ctxt.ldtr_limit;
+     seg.base = ctxt.ldtr_base;
+     seg.attr = ctxt.ldtr_arbytes;
+     hvm_set_segment_register(v, x86_seg_ldtr, &seg);
+ 
+-    /* Cover xsave-absent save file restoration on xsave-capable host. */
+-    vcpu_setup_fpu(v, xsave_enabled(v) ? NULL : v->arch.xsave_area,
+-                   ctxt.flags & XEN_X86_FPU_INITIALISED ? ctxt.fpu_regs : NULL,
+-                   FCW_RESET);
++    if ( ctxt.flags & XEN_X86_FPU_INITIALISED )
++        vcpu_setup_fpu(v, &ctxt.fpu_regs);
++    else
++        vcpu_reset_fpu(v);
+ 
+     v->arch.user_regs.rax = ctxt.rax;
+     v->arch.user_regs.rbx = ctxt.rbx;
+     v->arch.user_regs.rcx = ctxt.rcx;
+     v->arch.user_regs.rdx = ctxt.rdx;
+     v->arch.user_regs.rbp = ctxt.rbp;
+     v->arch.user_regs.rsi = ctxt.rsi;
+     v->arch.user_regs.rdi = ctxt.rdi;
+     v->arch.user_regs.rsp = ctxt.rsp;
+     v->arch.user_regs.rip = ctxt.rip;
+     v->arch.user_regs.rflags = ctxt.rflags | X86_EFLAGS_MBS;
+     v->arch.user_regs.r8  = ctxt.r8;
+     v->arch.user_regs.r9  = ctxt.r9;
+     v->arch.user_regs.r10 = ctxt.r10;
+     v->arch.user_regs.r11 = ctxt.r11;
+     v->arch.user_regs.r12 = ctxt.r12;
+     v->arch.user_regs.r13 = ctxt.r13;
+     v->arch.user_regs.r14 = ctxt.r14;
+     v->arch.user_regs.r15 = ctxt.r15;
+     v->arch.dr[0] = ctxt.dr0;
+     v->arch.dr[1] = ctxt.dr1;
+     v->arch.dr[2] = ctxt.dr2;
+     v->arch.dr[3] = ctxt.dr3;
+     v->arch.dr6   = x86_adj_dr6_rsvd(p, ctxt.dr6);
+     v->arch.dr7   = x86_adj_dr7_rsvd(p, ctxt.dr7);
+ 
+     hvmemul_cancel(v);
+ 
+     /* Auxiliary processors should be woken immediately. */
+     v->is_initialised = 1;
+     clear_bit(_VPF_down, &v->pause_flags);
+     vcpu_wake(v);
+ 
+     return 0;
+ }
+@@ -1256,123 +1273,122 @@ CHECK_FIELD_(struct, xsave_hdr, reserved);
+ static int cf_check hvm_load_cpu_xsave_states(
+     struct domain *d, hvm_domain_context_t *h)
+ {
+     unsigned int vcpuid, size;
+     int err;
+     struct vcpu *v;
+     struct hvm_hw_cpu_xsave *ctxt;
+     const struct hvm_save_descriptor *desc;
+     unsigned int i, desc_start, desc_length;
+ 
+     /* Which vcpu is this? */
+     vcpuid = hvm_load_instance(h);
+     if ( vcpuid >= d->max_vcpus || (v = d->vcpu[vcpuid]) == NULL )
+     {
+         dprintk(XENLOG_G_ERR, "HVM restore: dom%d has no vcpu%u\n",
+                 d->domain_id, vcpuid);
+         return -EINVAL;
+     }
+ 
+     /* Fails since we can't restore an img saved on xsave-capable host. */
+     if ( !cpu_has_xsave )
+         return -EOPNOTSUPP;
+ 
+     /*
+      * Note: Xen prior to 4.12 would write out empty XSAVE records for VMs
+      * running on XSAVE-capable hardware but without XSAVE active.
+      */
+ 
+     /* Customized checking for entry since our entry is of variable length */
+     desc = (struct hvm_save_descriptor *)&h->data[h->cur];
+     if ( sizeof (*desc) > h->size - h->cur)
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore: not enough data left to read xsave descriptor\n",
+                d->domain_id, vcpuid);
+         return -ENODATA;
+     }
+     if ( desc->length + sizeof (*desc) > h->size - h->cur)
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore: not enough data left to read %u xsave bytes\n",
+                d->domain_id, vcpuid, desc->length);
+         return -ENODATA;
+     }
+     if ( desc->length < offsetof(struct hvm_hw_cpu_xsave, save_area) +
+                         XSTATE_AREA_MIN_SIZE )
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore mismatch: xsave length %u < %zu\n",
+                d->domain_id, vcpuid, desc->length,
+                offsetof(struct hvm_hw_cpu_xsave,
+                         save_area) + XSTATE_AREA_MIN_SIZE);
+         return -EINVAL;
+     }
+     h->cur += sizeof (*desc);
+     desc_start = h->cur;
+ 
+     ctxt = (struct hvm_hw_cpu_xsave *)&h->data[h->cur];
+     h->cur += desc->length;
+ 
+     err = validate_xstate(d, ctxt->xcr0, ctxt->xcr0_accum,
+                           (const void *)&ctxt->save_area.xsave_hdr);
+     if ( err )
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore: inconsistent xsave state (feat=%#"PRIx64
+                " accum=%#"PRIx64" xcr0=%#"PRIx64" bv=%#"PRIx64" err=%d)\n",
+                d->domain_id, vcpuid, ctxt->xfeature_mask, ctxt->xcr0_accum,
+                ctxt->xcr0, ctxt->save_area.xsave_hdr.xstate_bv, err);
+         return err;
+     }
+     size = HVM_CPU_XSAVE_SIZE(ctxt->xcr0_accum);
+     desc_length = desc->length;
+     if ( desc_length > size )
+     {
+         /*
+          * Xen 4.3.0, 4.2.3 and older used to send longer-than-needed
+          * xsave regions.  Permit loading the record if the extra data
+          * is all zero.
+          */
+         for ( i = size; i < desc->length; i++ )
+         {
+             if ( h->data[desc_start + i] )
+             {
+                 printk(XENLOG_G_WARNING
+                        "HVM%d.%u restore mismatch: xsave length %#x > %#x (non-zero data at %#x)\n",
+                        d->domain_id, vcpuid, desc->length, size, i);
+                 return -EOPNOTSUPP;
+             }
+         }
+         printk(XENLOG_G_WARNING
+                "HVM%d.%u restore mismatch: xsave length %#x > %#x\n",
+                d->domain_id, vcpuid, desc->length, size);
+         /* Rewind desc_length to ignore the extraneous zeros. */
+         desc_length = size;
+     }
+ 
+     if ( xsave_area_compressed((const void *)&ctxt->save_area) )
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%u restore: compressed xsave state not supported\n",
+                d->domain_id, vcpuid);
+         return -EOPNOTSUPP;
+     }
+     else if ( desc_length != size )
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%u restore mismatch: xsave length %#x != %#x\n",
+                d->domain_id, vcpuid, desc_length, size);
+         return -EINVAL;
+     }
+     /* Checking finished */
+ 
+     v->arch.xcr0 = ctxt->xcr0;
+     v->arch.xcr0_accum = ctxt->xcr0_accum;
+-    v->arch.nonlazy_xstate_used = ctxt->xcr0_accum & XSTATE_NONLAZY;
+     compress_xsave_states(v, &ctxt->save_area,
+                           size - offsetof(struct hvm_hw_cpu_xsave, save_area));
+ 
+     return 0;
+ }
+ 
+ #define HVM_CPU_MSR_SIZE(cnt) offsetof(struct hvm_msr, msr[cnt])
+@@ -1472,87 +1488,94 @@ static int cf_check hvm_save_cpu_msrs(struct vcpu *v, hvm_domain_context_t *h)
+ static int cf_check hvm_load_cpu_msrs(struct domain *d, hvm_domain_context_t *h)
+ {
+     unsigned int i, vcpuid = hvm_load_instance(h);
+     struct vcpu *v;
+     const struct hvm_save_descriptor *desc;
+     struct hvm_msr *ctxt;
+ 
+     if ( vcpuid >= d->max_vcpus || (v = d->vcpu[vcpuid]) == NULL )
+     {
+         dprintk(XENLOG_G_ERR, "HVM restore: dom%d has no vcpu%u\n",
+                 d->domain_id, vcpuid);
+         return -EINVAL;
+     }
+ 
+     /* Customized checking for entry since our entry is of variable length */
+     desc = (struct hvm_save_descriptor *)&h->data[h->cur];
+     if ( sizeof (*desc) > h->size - h->cur)
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore: not enough data left to read MSR descriptor\n",
+                d->domain_id, vcpuid);
+         return -ENODATA;
+     }
+     if ( desc->length + sizeof (*desc) > h->size - h->cur)
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore: not enough data left to read %u MSR bytes\n",
+                d->domain_id, vcpuid, desc->length);
+         return -ENODATA;
+     }
+     if ( desc->length < HVM_CPU_MSR_SIZE(1) )
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore mismatch: MSR length %u < %zu\n",
+                d->domain_id, vcpuid, desc->length, HVM_CPU_MSR_SIZE(1));
+         return -EINVAL;
+     }
+ 
+     h->cur += sizeof(*desc);
+     ctxt = (struct hvm_msr *)&h->data[h->cur];
+     h->cur += desc->length;
+ 
+     if ( desc->length != HVM_CPU_MSR_SIZE(ctxt->count) )
+     {
+         printk(XENLOG_G_WARNING
+                "HVM%d.%d restore mismatch: MSR length %u != %zu\n",
+                d->domain_id, vcpuid, desc->length,
+                HVM_CPU_MSR_SIZE(ctxt->count));
+         return -EOPNOTSUPP;
+     }
+ 
+     for ( i = 0; i < ctxt->count; ++i )
+         if ( ctxt->msr[i]._rsvd )
+             return -EOPNOTSUPP;
+     /* Checking finished */
+ 
+     for ( i = 0; i < ctxt->count; ++i )
+     {
+         switch ( ctxt->msr[i].index )
+         {
+             int rc;
+ 
+         case MSR_SPEC_CTRL:
+         case MSR_INTEL_MISC_FEATURES_ENABLES:
+         case MSR_PKRS:
+         case MSR_IA32_BNDCFGS:
+         case MSR_IA32_XSS:
+         case MSR_VIRT_SPEC_CTRL:
+         case MSR_AMD64_DR0_ADDRESS_MASK:
+         case MSR_AMD64_DR1_ADDRESS_MASK ... MSR_AMD64_DR3_ADDRESS_MASK:
+             rc = guest_wrmsr(v, ctxt->msr[i].index, ctxt->msr[i].val);
+ 
+             if ( rc != X86EMUL_OKAY )
++            {
++                printk(XENLOG_G_ERR
++                       "HVM %pv load MSR %#x with value %#lx failed\n",
++                       v, ctxt->msr[i].index, ctxt->msr[i].val);
+                 return -ENXIO;
++            }
+             break;
+ 
+         default:
++            printk(XENLOG_G_ERR "HVM %pv attempted load of unhandled MSR %#x\n",
++                   v, ctxt->msr[i].index);
+             return -ENXIO;
+         }
+     }
+ 
+     return 0;
+ }
+ 
+ /* We need variable length data chunks for XSAVE area and MSRs, hence
+  * a custom declaration rather than HVM_REGISTER_SAVE_RESTORE.
+  */
+@@ -1711,19 +1734,19 @@ void hvm_vcpu_down(struct vcpu *v)
+ void hvm_hlt(unsigned int eflags)
+ {
+     struct vcpu *curr = current;
+ 
+     if ( hvm_event_pending(curr) )
+         return;
+ 
+     /*
+      * If we halt with interrupts disabled, that's a pretty sure sign that we
+      * want to shut down. In a real processor, NMIs are the only way to break
+      * out of this.
+      */
+     if ( unlikely(!(eflags & X86_EFLAGS_IF)) )
+         return hvm_vcpu_down(curr);
+ 
+-    do_sched_op(SCHEDOP_block, guest_handle_from_ptr(NULL, void));
++    vcpu_block_enable_events();
+ 
+     TRACE(TRC_HVM_HLT, /* pending = */ vcpu_runnable(curr));
+ }
+@@ -1744,39 +1767,39 @@ void hvm_triple_fault(void)
+ void hvm_inject_event(const struct x86_event *event)
+ {
+     struct vcpu *curr = current;
+     const uint8_t vector = event->vector;
+-    const bool has_ec = ((event->type == X86_EVENTTYPE_HW_EXCEPTION) &&
++    const bool has_ec = ((event->type == X86_ET_HW_EXC) &&
+                          (vector < 32) && ((X86_EXC_HAVE_EC & (1u << vector))));
+ 
+     ASSERT(vector == event->vector); /* Confirm no truncation. */
+     if ( has_ec )
+         ASSERT(event->error_code != X86_EVENT_NO_EC);
+     else
+         ASSERT(event->error_code == X86_EVENT_NO_EC);
+ 
+     if ( nestedhvm_enabled(curr->domain) &&
+          !nestedhvm_vmswitch_in_progress(curr) &&
+          nestedhvm_vcpu_in_guestmode(curr) &&
+          nhvm_vmcx_guest_intercepts_event(
+              curr, event->vector, event->error_code) )
+     {
+         enum nestedhvm_vmexits nsret;
+ 
+         nsret = nhvm_vcpu_vmexit_event(curr, event);
+ 
+         switch ( nsret )
+         {
+         case NESTEDHVM_VMEXIT_DONE:
+         case NESTEDHVM_VMEXIT_ERROR: /* L1 guest will crash L2 guest */
+             return;
+         case NESTEDHVM_VMEXIT_HOST:
+         case NESTEDHVM_VMEXIT_CONTINUE:
+         case NESTEDHVM_VMEXIT_FATALERROR:
+         default:
+             gdprintk(XENLOG_ERR, "unexpected nestedhvm error %i\n", nsret);
+             return;
+         }
+     }
+ 
+     alternative_vcall(hvm_funcs.inject_event, event);
+ }
+@@ -1784,289 +1807,291 @@ void hvm_inject_event(const struct x86_event *event)
+ int hvm_hap_nested_page_fault(paddr_t gpa, unsigned long gla,
+                               struct npfec npfec)
+ {
+-    unsigned long gfn = gpa >> PAGE_SHIFT;
++    unsigned long gfn;
+     p2m_type_t p2mt;
+     p2m_access_t p2ma;
+     mfn_t mfn;
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+     struct p2m_domain *p2m, *hostp2m;
+     int rc, fall_through = 0, paged = 0;
+     bool sharing_enomem = false;
+     vm_event_request_t *req_ptr = NULL;
+     bool sync = false;
+     unsigned int page_order;
+ 
+     /* On Nested Virtualization, walk the guest page table.
+      * If this succeeds, all is fine.
+      * If this fails, inject a nested page fault into the guest.
+      */
+     if ( nestedhvm_enabled(currd)
+         && nestedhvm_vcpu_in_guestmode(curr)
+         && nestedhvm_paging_mode_hap(curr) )
+     {
+         int rv;
+ 
+         /* The vcpu is in guest mode and the l1 guest
+          * uses hap. That means 'gpa' is in l2 guest
+          * physical address space.
+          * Fix the nested p2m or inject nested page fault
+          * into l1 guest if not fixable. The algorithm is
+          * the same as for shadow paging.
+          */
+ 
+         rv = nestedhvm_hap_nested_page_fault(curr, &gpa, npfec);
+         switch (rv) {
+         case NESTEDHVM_PAGEFAULT_DONE:
+         case NESTEDHVM_PAGEFAULT_RETRY:
+             return 1;
+         case NESTEDHVM_PAGEFAULT_L1_ERROR:
+             /* An error occurred while translating gpa from
+              * l2 guest address to l1 guest address. */
+             return 0;
+         case NESTEDHVM_PAGEFAULT_INJECT:
+             return -1;
+         case NESTEDHVM_PAGEFAULT_MMIO:
+             if ( !handle_mmio() )
+                 hvm_inject_hw_exception(X86_EXC_GP, 0);
+             return 1;
+         case NESTEDHVM_PAGEFAULT_L0_ERROR:
+-            /* gpa is now translated to l1 guest address, update gfn. */
+-            gfn = gpa >> PAGE_SHIFT;
++            /* gpa is now translated to l1 guest address. */
+             break;
+         }
+     }
+ 
++    gfn = gpa >> PAGE_SHIFT;
++
+     /*
+      * No need to do the P2M lookup for internally handled MMIO, benefiting
+      * - 32-bit WinXP (& older Windows) on AMD CPUs for LAPIC accesses,
+      * - newer Windows (like Server 2012) for HPET accesses.
+      */
+     if ( !nestedhvm_vcpu_in_guestmode(curr) && hvm_mmio_internal(gpa) )
+     {
+-        if ( !handle_mmio_with_translation(gla, gpa >> PAGE_SHIFT, npfec) )
++        if ( !handle_mmio_with_translation(gla, gfn, npfec) )
+             hvm_inject_hw_exception(X86_EXC_GP, 0);
+         rc = 1;
+         goto out;
+     }
+ 
+     /*
+      * Take a lock on the host p2m speculatively, to avoid potential
+      * locking order problems later and to handle unshare etc.
+      */
+     hostp2m = p2m_get_hostp2m(currd);
+     mfn = get_gfn_type_access(hostp2m, gfn, &p2mt, &p2ma,
+                               P2M_ALLOC | (npfec.write_access ? P2M_UNSHARE : 0),
+                               &page_order);
+ 
+     if ( altp2m_active(currd) )
+     {
+         p2m = p2m_get_altp2m(curr);
+ 
+         /*
+          * Get the altp2m entry if present; or if not, propagate from
+          * the host p2m.  NB that this returns with gfn locked in the
+          * altp2m.
+          */
+         if ( p2m_altp2m_get_or_propagate(p2m, gfn, &mfn, &p2mt,
+                                          &p2ma, &page_order) )
+         {
+             /* Entry was copied from host -- retry fault */
+             rc = 1;
+             goto out_put_gfn;
+         }
+     }
+     else
+         p2m = hostp2m;
+ 
+     /* Check access permissions first, then handle faults */
+     if ( !mfn_eq(mfn, INVALID_MFN) )
+     {
+         bool violation;
+ 
+         /* If the access is against the permissions, then send to vm_event */
+         switch (p2ma)
+         {
+         case p2m_access_n:
+         case p2m_access_n2rwx:
+         default:
+             violation = npfec.read_access || npfec.write_access || npfec.insn_fetch;
+             break;
+         case p2m_access_r:
++        case p2m_access_r_pw:
+             violation = npfec.write_access || npfec.insn_fetch;
+             break;
+         case p2m_access_w:
+             violation = npfec.read_access || npfec.insn_fetch;
+             break;
+         case p2m_access_x:
+             violation = npfec.read_access || npfec.write_access;
+             break;
+         case p2m_access_rx:
+         case p2m_access_rx2rw:
+             violation = npfec.write_access;
+             break;
+         case p2m_access_wx:
+             violation = npfec.read_access;
+             break;
+         case p2m_access_rw:
+             violation = npfec.insn_fetch;
+             break;
+         case p2m_access_rwx:
+             violation = 0;
+             break;
+         }
+ 
+         /*
+          * Workaround for XSA-304 / CVE-2018-12207.  If we take an execution
+          * fault against a non-executable superpage, shatter it to regain
+          * execute permissions.
+          */
+         if ( page_order > 0 && npfec.insn_fetch && npfec.present && !violation )
+         {
+             int res = p2m_set_entry(p2m, _gfn(gfn), mfn, PAGE_ORDER_4K,
+                                     p2mt, p2ma);
+ 
+             if ( res )
+                 printk(XENLOG_ERR "Failed to shatter gfn %"PRI_gfn": %d\n",
+                        gfn, res);
+ 
+             rc = !res;
+             goto out_put_gfn;
+         }
+ 
+         if ( violation )
+         {
+             /* Should #VE be emulated for this fault? */
+             if ( p2m_is_altp2m(p2m) && !cpu_has_vmx_virt_exceptions )
+             {
+                 bool sve;
+ 
+                 p2m->get_entry(p2m, _gfn(gfn), &p2mt, &p2ma, 0, NULL, &sve);
+ 
+                 if ( !sve && altp2m_vcpu_emulate_ve(curr) )
+                 {
+                     rc = 1;
+                     goto out_put_gfn;
+                 }
+             }
+ 
+             sync = p2m_mem_access_check(gpa, gla, npfec, &req_ptr);
+ 
+             if ( !sync )
+                 fall_through = 1;
+             else
+             {
+                 /* Rights not promoted (aka. sync event), work here is done */
+                 rc = 1;
+                 goto out_put_gfn;
+             }
+         }
+     }
+ 
+     /*
+      * If this GFN is emulated MMIO or marked as read-only, pass the fault
+      * to the mmio handler.
+      */
+     if ( (p2mt == p2m_mmio_dm) ||
+          (npfec.write_access &&
+-          (p2m_is_discard_write(p2mt) || (p2mt == p2m_ioreq_server))) )
++          (p2m_is_discard_write(p2mt) || (p2mt == p2m_ioreq_server) ||
++           /* MMIO entries can be r/o if the target mfn is in mmio_ro_ranges. */
++           (p2mt == p2m_mmio_direct &&
++            rangeset_contains_singleton(mmio_ro_ranges, mfn_x(mfn))))) )
+     {
+-        if ( !handle_mmio_with_translation(gla, gpa >> PAGE_SHIFT, npfec) )
++        if ( !handle_mmio_with_translation(gla, gfn, npfec) )
+             hvm_inject_hw_exception(X86_EXC_GP, 0);
+         rc = 1;
+         goto out_put_gfn;
+     }
+ 
+ #ifdef CONFIG_MEM_PAGING
+     /* Check if the page has been paged out */
+     if ( p2m_is_paged(p2mt) || (p2mt == p2m_ram_paging_out) )
+         paged = 1;
+ #endif
+ 
+ #ifdef CONFIG_MEM_SHARING
+     /* Mem sharing: if still shared on write access then its enomem */
+     if ( npfec.write_access && p2m_is_shared(p2mt) )
+     {
+         ASSERT(p2m_is_hostp2m(p2m));
+         sharing_enomem = true;
+         rc = 1;
+         goto out_put_gfn;
+     }
+ #endif
+ 
+     /* Spurious fault? PoD, log-dirty and VM forking also take this path. */
+     if ( p2m_is_ram(p2mt) )
+     {
+         rc = 1;
+         /*
+          * Page log dirty is always done with order 0. If this mfn resides in
+          * a large page, we do not change other pages type within that large
+          * page.
+          */
+         if ( npfec.write_access )
+         {
+             paging_mark_pfn_dirty(currd, _pfn(gfn));
+             /*
+              * If p2m is really an altp2m, unlock it before changing the type,
+              * as p2m_altp2m_propagate_change() needs to acquire the
+              * altp2m_list lock.
+              */
+             if ( p2m != hostp2m )
+                 p2m_put_gfn(p2m, _gfn(gfn));
+             p2m_change_type_one(currd, gfn, p2m_ram_logdirty, p2m_ram_rw);
+             p2m_put_gfn(hostp2m, _gfn(gfn));
+ 
+             goto out;
+         }
+         goto out_put_gfn;
+     }
+ 
+-    if ( (p2mt == p2m_mmio_direct) && is_hardware_domain(currd) &&
+-         npfec.write_access && npfec.present &&
+-         (hvm_emulate_one_mmio(mfn_x(mfn), gla) == X86EMUL_OKAY) )
+-    {
+-        rc = 1;
+-        goto out_put_gfn;
+-    }
+-
+     /* If we fell through, the vcpu will retry now that access restrictions have
+      * been removed. It may fault again if the p2m entry type still requires so.
+      * Otherwise, this is an error condition. */
+     rc = fall_through;
+ 
+  out_put_gfn:
+     if ( p2m != hostp2m )
+         p2m_put_gfn(p2m, _gfn(gfn));
+     p2m_put_gfn(hostp2m, _gfn(gfn));
+  out:
+     /*
+      * All of these are delayed until we exit, since we might
+      * sleep on event ring wait queues, and we must not hold
+      * locks in such circumstance.
+      */
+     if ( paged )
+         p2m_mem_paging_populate(currd, _gfn(gfn));
+ 
+     if ( sharing_enomem )
+     {
+ #ifdef CONFIG_MEM_SHARING
+         if ( !vm_event_check_ring(currd->vm_event_share) )
+         {
+             gprintk(XENLOG_ERR, "Domain %pd attempt to unshare "
+                     "gfn %lx, ENOMEM and no helper\n",
+                     currd, gfn);
+             /* Crash the domain */
+             rc = 0;
+         }
+ #endif
+     }
+ 
+-    if ( req_ptr )
++    /*
++     * req_ptr being constant NULL when !CONFIG_VM_EVENT, CONFIG_UBSAN=y
++     * builds have been observed to still hit undefined-ness at runtime.
++     * Hence do a seemingly redundant vm_event_is_enabled() check here.
++     */
++    if ( req_ptr && vm_event_is_enabled(curr) )
+     {
+         if ( monitor_traps(curr, sync, req_ptr) < 0 )
+             rc = 0;
+ 
+         xfree(req_ptr);
+     }
+     return rc;
+ }
+@@ -2074,13 +2099,13 @@ int hvm_hap_nested_page_fault(paddr_t gpa, unsigned long gla,
+ int hvm_handle_xsetbv(u32 index, u64 new_bv)
+ {
+     int rc;
+ 
+-    if ( index == 0 )
++    if ( index == 0 && vm_event_is_enabled(current) )
+         hvm_monitor_crX(XCR0, new_bv, current->arch.xcr0);
+ 
+     rc = x86emul_write_xcr(index, new_bv, NULL);
+     if ( rc != X86EMUL_OKAY )
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+ 
+     return rc;
+ }
+@@ -2088,91 +2113,67 @@ int hvm_handle_xsetbv(u32 index, u64 new_bv)
+ int hvm_set_efer(uint64_t value)
+ {
+     struct vcpu *v = current;
+     const char *errstr;
+ 
+     value &= ~EFER_LMA;
+ 
+     errstr = hvm_efer_valid(v, value, -1);
+     if ( errstr )
+     {
+         printk(XENLOG_G_WARNING
+                "%pv: Invalid EFER update: %#"PRIx64" -> %#"PRIx64" - %s\n",
+                v, v->arch.hvm.guest_efer, value, errstr);
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     if ( ((value ^ v->arch.hvm.guest_efer) & EFER_LME) &&
+          hvm_paging_enabled(v) )
+     {
+         gdprintk(XENLOG_WARNING,
+                  "Trying to change EFER.LME with paging enabled\n");
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     if ( (value & EFER_LME) && !(v->arch.hvm.guest_efer & EFER_LME) )
+     {
+         struct segment_register cs;
+ 
+         hvm_get_segment_register(v, x86_seg_cs, &cs);
+ 
+         /*
+          * %cs may be loaded with both .D and .L set in legacy mode, and both
+          * are captured in the VMCS/VMCB.
+          *
+          * If a guest does this and then tries to transition into long mode,
+          * the vmentry from setting LME fails due to invalid guest state,
+          * because %cr0.PG is still clear.
+          *
+          * When LME becomes set, clobber %cs.L to keep the guest firmly in
+          * compatibility mode until it reloads %cs itself.
+          */
+         if ( cs.l )
+         {
+             cs.l = 0;
+             hvm_set_segment_register(v, x86_seg_cs, &cs);
+         }
+     }
+ 
+     if ( nestedhvm_enabled(v->domain) && cpu_has_svm &&
+        ((value & EFER_SVME) == 0 ) &&
+        ((value ^ v->arch.hvm.guest_efer) & EFER_SVME) )
+     {
+         /* Cleared EFER.SVME: Flush all nestedp2m tables */
+         p2m_flush_nestedp2m(v->domain);
+         nestedhvm_vcpu_reset(v);
+     }
+ 
+     value |= v->arch.hvm.guest_efer & EFER_LMA;
+     v->arch.hvm.guest_efer = value;
+     hvm_update_guest_efer(v);
+ 
+     return X86EMUL_OKAY;
+ }
+ 
+-/* Exit UC mode only if all VCPUs agree on MTRR/PAT and are not in no_fill. */
+-static bool domain_exit_uc_mode(struct vcpu *v)
+-{
+-    struct domain *d = v->domain;
+-    struct vcpu *vs;
+-
+-    for_each_vcpu ( d, vs )
+-    {
+-        if ( (vs == v) || !vs->is_initialised )
+-            continue;
+-        if ( (vs->arch.hvm.cache_mode == NO_FILL_CACHE_MODE) ||
+-             mtrr_pat_not_equal(vs, v) )
+-            return 0;
+-    }
+-
+-    return 1;
+-}
+-
+-static void hvm_set_uc_mode(struct vcpu *v, bool is_in_uc_mode)
+-{
+-    v->domain->arch.hvm.is_in_uc_mode = is_in_uc_mode;
+-    shadow_blow_tables_per_domain(v->domain);
+-}
+-
+ int hvm_mov_to_cr(unsigned int cr, unsigned int gpr)
+ {
+     struct vcpu *curr = current;
+@@ -2254,40 +2255,6 @@ int hvm_mov_from_cr(unsigned int cr, unsigned int gpr)
+     return X86EMUL_UNHANDLEABLE;
+ }
+ 
+-void hvm_shadow_handle_cd(struct vcpu *v, unsigned long value)
+-{
+-    if ( value & X86_CR0_CD )
+-    {
+-        /* Entering no fill cache mode. */
+-        spin_lock(&v->domain->arch.hvm.uc_lock);
+-        v->arch.hvm.cache_mode = NO_FILL_CACHE_MODE;
+-
+-        if ( !v->domain->arch.hvm.is_in_uc_mode )
+-        {
+-            domain_pause_nosync(v->domain);
+-
+-            /* Flush physical caches. */
+-            flush_all(FLUSH_CACHE);
+-            hvm_set_uc_mode(v, 1);
+-
+-            domain_unpause(v->domain);
+-        }
+-        spin_unlock(&v->domain->arch.hvm.uc_lock);
+-    }
+-    else if ( !(value & X86_CR0_CD) &&
+-              (v->arch.hvm.cache_mode == NO_FILL_CACHE_MODE) )
+-    {
+-        /* Exit from no fill cache mode. */
+-        spin_lock(&v->domain->arch.hvm.uc_lock);
+-        v->arch.hvm.cache_mode = NORMAL_CACHE_MODE;
+-
+-        if ( domain_exit_uc_mode(v) )
+-            hvm_set_uc_mode(v, 0);
+-
+-        spin_unlock(&v->domain->arch.hvm.uc_lock);
+-    }
+-}
+-
+ static void hvm_update_cr(struct vcpu *v, unsigned int cr, unsigned long value)
+ {
+     v->arch.hvm.guest_cr[cr] = value;
+@@ -2298,138 +2265,140 @@ static void hvm_update_cr(struct vcpu *v, unsigned int cr, unsigned long value)
+ int hvm_set_cr0(unsigned long value, bool may_defer)
+ {
+     struct vcpu *v = current;
+     struct domain *d = v->domain;
+     unsigned long gfn, old_value = v->arch.hvm.guest_cr[0];
+     struct page_info *page;
+ 
+     HVM_DBG_LOG(DBG_LEVEL_VMMU, "Update CR0 value = %lx", value);
+ 
++    may_defer &= vm_event_is_enabled(v);
++
+     if ( (u32)value != value )
+     {
+         HVM_DBG_LOG(DBG_LEVEL_1,
+                     "Guest attempts to set upper 32 bits in CR0: %lx",
+                     value);
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     value &= ~HVM_CR0_GUEST_RESERVED_BITS;
+ 
+     /* ET is reserved and should be always be 1. */
+     value |= X86_CR0_ET;
+ 
+     if ( !nestedhvm_vmswitch_in_progress(v) &&
+          (value & (X86_CR0_PE | X86_CR0_PG)) == X86_CR0_PG )
+         return X86EMUL_EXCEPTION;
+ 
+     if ( may_defer && unlikely(v->domain->arch.monitor.write_ctrlreg_enabled &
+                                monitor_ctrlreg_bitmask(VM_EVENT_X86_CR0)) )
+     {
+         ASSERT(v->arch.vm_event);
+ 
+         if ( hvm_monitor_crX(CR0, value, old_value) )
+         {
+             /* The actual write will occur in hvm_do_resume(), if permitted. */
+             v->arch.vm_event->write_data.do_write.cr0 = 1;
+             v->arch.vm_event->write_data.cr0 = value;
+ 
+             return X86EMUL_OKAY;
+         }
+     }
+ 
+     if ( !(value & X86_CR0_WP) && (v->arch.hvm.guest_cr[4] & X86_CR4_CET) )
+     {
+         gprintk(XENLOG_DEBUG, "Trying to clear WP with CET set\n");
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     if ( (value & X86_CR0_PG) && !(old_value & X86_CR0_PG) )
+     {
+         if ( v->arch.hvm.guest_efer & EFER_LME )
+         {
+             if ( !(v->arch.hvm.guest_cr[4] & X86_CR4_PAE) &&
+                  !nestedhvm_vmswitch_in_progress(v) )
+             {
+                 HVM_DBG_LOG(DBG_LEVEL_1, "Enable paging before PAE enable");
+                 return X86EMUL_EXCEPTION;
+             }
+             HVM_DBG_LOG(DBG_LEVEL_1, "Enabling long mode");
+             v->arch.hvm.guest_efer |= EFER_LMA;
+             hvm_update_guest_efer(v);
+         }
+ 
+-        if ( !paging_mode_hap(d) )
++        if ( paging_mode_shadow(d) )
+         {
+             /* The guest CR3 must be pointing to the guest physical. */
+             gfn = v->arch.hvm.guest_cr[3] >> PAGE_SHIFT;
+             page = get_page_from_gfn(d, gfn, NULL, P2M_ALLOC);
+             if ( !page )
+             {
+                 gdprintk(XENLOG_ERR, "Invalid CR3 value = %lx\n",
+                          v->arch.hvm.guest_cr[3]);
+                 domain_crash(d);
+                 return X86EMUL_UNHANDLEABLE;
+             }
+ 
+             /* Now arch.guest_table points to machine physical. */
+             v->arch.guest_table = pagetable_from_page(page);
+ 
+             HVM_DBG_LOG(DBG_LEVEL_VMMU, "Update CR3 value = %lx, mfn = %lx",
+                         v->arch.hvm.guest_cr[3], mfn_x(page_to_mfn(page)));
+         }
+     }
+     else if ( !(value & X86_CR0_PG) && (old_value & X86_CR0_PG) )
+     {
+         struct segment_register cs;
+ 
+         hvm_get_segment_register(v, x86_seg_cs, &cs);
+ 
+         /*
+          * Intel documents a #GP fault in this case, and VMEntry checks reject
+          * it as a valid state.  AMD permits the state transition, and hits
+          * SHUTDOWN immediately thereafter.  Follow the Intel behaviour.
+          */
+         if ( (v->arch.hvm.guest_efer & EFER_LME) && cs.l )
+         {
+             HVM_DBG_LOG(DBG_LEVEL_1, "Guest attempt to clear CR0.PG in 64bit mode");
+             return X86EMUL_EXCEPTION;
+         }
+ 
+         if ( hvm_pcid_enabled(v) )
+         {
+             HVM_DBG_LOG(DBG_LEVEL_1, "Guest attempts to clear CR0.PG "
+                         "while CR4.PCIDE=1");
+             return X86EMUL_EXCEPTION;
+         }
+ 
+         /* When CR0.PG is cleared, LMA is cleared immediately. */
+         if ( hvm_long_mode_active(v) )
+         {
+             v->arch.hvm.guest_efer &= ~EFER_LMA;
+             hvm_update_guest_efer(v);
+         }
+ 
+-        if ( !paging_mode_hap(d) )
++        if ( paging_mode_shadow(d) )
+         {
+             put_page(pagetable_get_page(v->arch.guest_table));
+             v->arch.guest_table = pagetable_null();
+         }
+     }
+ 
+     if ( ((value ^ old_value) & X86_CR0_CD) &&
+          is_iommu_enabled(d) && hvm_funcs.handle_cd &&
+          (!rangeset_is_empty(d->iomem_caps) ||
+           !rangeset_is_empty(d->arch.ioport_caps) ||
+           has_arch_pdevs(d)) )
+         alternative_vcall(hvm_funcs.handle_cd, v, value);
+ 
+     hvm_update_cr(v, 0, value);
+ 
+     if ( (value ^ old_value) & X86_CR0_PG ) {
+         if ( !nestedhvm_vmswitch_in_progress(v) && nestedhvm_vcpu_in_guestmode(v) )
+             paging_update_nestedmode(v);
+         else
+             paging_update_paging_modes(v);
+     }
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -2437,54 +2406,56 @@ int hvm_set_cr0(unsigned long value, bool may_defer)
+ int hvm_set_cr3(unsigned long value, bool noflush, bool may_defer)
+ {
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+ 
++    may_defer &= vm_event_is_enabled(curr);
++
+     if ( value >> currd->arch.cpuid->extd.maxphysaddr )
+     {
+         HVM_DBG_LOG(DBG_LEVEL_1,
+                     "Attempt to set reserved CR3 bit(s): %lx", value);
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     if ( may_defer && unlikely(currd->arch.monitor.write_ctrlreg_enabled &
+                                monitor_ctrlreg_bitmask(VM_EVENT_X86_CR3)) )
+     {
+         ASSERT(curr->arch.vm_event);
+ 
+         if ( hvm_monitor_crX(CR3, value, curr->arch.hvm.guest_cr[3]) )
+         {
+             /* The actual write will occur in hvm_do_resume(), if permitted. */
+             curr->arch.vm_event->write_data.do_write.cr3 = 1;
+             curr->arch.vm_event->write_data.cr3 = value;
+             curr->arch.vm_event->write_data.cr3_noflush = noflush;
+ 
+             return X86EMUL_OKAY;
+         }
+     }
+ 
+-    if ( hvm_paging_enabled(curr) && !paging_mode_hap(currd) &&
++    if ( hvm_paging_enabled(curr) && paging_mode_shadow(currd) &&
+          ((value ^ curr->arch.hvm.guest_cr[3]) >> PAGE_SHIFT) )
+     {
+         /* Shadow-mode CR3 change. Check PDBR and update refcounts. */
+         struct page_info *page;
+ 
+         HVM_DBG_LOG(DBG_LEVEL_VMMU, "CR3 value = %lx", value);
+         page = get_page_from_gfn(currd, value >> PAGE_SHIFT, NULL, P2M_ALLOC);
+         if ( !page )
+             goto bad_cr3;
+ 
+         put_page(pagetable_get_page(curr->arch.guest_table));
+         curr->arch.guest_table = pagetable_from_page(page);
+ 
+         HVM_DBG_LOG(DBG_LEVEL_VMMU, "Update CR3 value = %lx", value);
+     }
+ 
+     curr->arch.hvm.guest_cr[3] = value;
+     paging_update_cr3(curr, noflush);
+     return X86EMUL_OKAY;
+ 
+  bad_cr3:
+     gdprintk(XENLOG_ERR, "Invalid CR3\n");
+     domain_crash(currd);
+     return X86EMUL_UNHANDLEABLE;
+ }
+@@ -2492,93 +2463,95 @@ int hvm_set_cr3(unsigned long value, bool noflush, bool may_defer)
+ int hvm_set_cr4(unsigned long value, bool may_defer)
+ {
+     struct vcpu *v = current;
+     unsigned long old_cr, valid = hvm_cr4_guest_valid_bits(v->domain);
+ 
++    may_defer &= vm_event_is_enabled(v);
++
+     if ( value & ~valid )
+     {
+         HVM_DBG_LOG(DBG_LEVEL_1, "Bad CR4 %#lx (valid %#lx, rejected %#lx)",
+                     value, valid, value & ~valid);
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     if ( !(value & X86_CR4_PAE) )
+     {
+         if ( hvm_long_mode_active(v) )
+         {
+             HVM_DBG_LOG(DBG_LEVEL_1, "Guest cleared CR4.PAE while "
+                         "EFER.LMA is set");
+             return X86EMUL_EXCEPTION;
+         }
+     }
+ 
+     if ( (value & X86_CR4_CET) && !(v->arch.hvm.guest_cr[0] & X86_CR0_WP) )
+     {
+         gprintk(XENLOG_DEBUG, "Trying to set CET without WP\n");
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     old_cr = v->arch.hvm.guest_cr[4];
+ 
+     if ( (value & X86_CR4_PCIDE) && !(old_cr & X86_CR4_PCIDE) &&
+          (!hvm_long_mode_active(v) ||
+           (v->arch.hvm.guest_cr[3] & 0xfff)) )
+     {
+         HVM_DBG_LOG(DBG_LEVEL_1, "Guest attempts to change CR4.PCIDE from "
+                     "0 to 1 while either EFER.LMA=0 or CR3[11:0]!=000H");
+         return X86EMUL_EXCEPTION;
+     }
+ 
+     if ( may_defer && unlikely(v->domain->arch.monitor.write_ctrlreg_enabled &
+                                monitor_ctrlreg_bitmask(VM_EVENT_X86_CR4)) )
+     {
+         ASSERT(v->arch.vm_event);
+ 
+         if ( hvm_monitor_crX(CR4, value, old_cr) )
+         {
+             /* The actual write will occur in hvm_do_resume(), if permitted. */
+             v->arch.vm_event->write_data.do_write.cr4 = 1;
+             v->arch.vm_event->write_data.cr4 = value;
+ 
+             return X86EMUL_OKAY;
+         }
+     }
+ 
+     hvm_update_cr(v, 4, value);
+ 
+     /*
+      * Modifying CR4.{PSE,PAE,PGE,SMEP}, or clearing CR4.PCIDE
+      * invalidate all TLB entries.
+      */
+     if ( ((old_cr ^ value) &
+           (X86_CR4_PSE | X86_CR4_PGE | X86_CR4_PAE | X86_CR4_SMEP)) ||
+          (!(value & X86_CR4_PCIDE) && (old_cr & X86_CR4_PCIDE)) )
+     {
+         if ( !nestedhvm_vmswitch_in_progress(v) && nestedhvm_vcpu_in_guestmode(v) )
+             paging_update_nestedmode(v);
+         else
+             paging_update_paging_modes(v);
+     }
+ 
+     /*
+      * {RD,WR}PKRU are not gated on XCR0.PKRU and hence an oddly behaving
+      * guest may enable the feature in CR4 without enabling it in XCR0. We
+      * need to context switch / migrate PKRU nevertheless.
+      */
+     if ( (value & X86_CR4_PKE) && !(v->arch.xcr0_accum & X86_XCR0_PKRU) )
+     {
+         int rc = handle_xsetbv(XCR_XFEATURE_ENABLED_MASK,
+                                get_xcr0() | X86_XCR0_PKRU);
+ 
+         if ( rc )
+         {
+             HVM_DBG_LOG(DBG_LEVEL_1, "Failed to force XCR0.PKRU: %d", rc);
+             return X86EMUL_EXCEPTION;
+         }
+ 
+         if ( handle_xsetbv(XCR_XFEATURE_ENABLED_MASK,
+                            get_xcr0() & ~X86_XCR0_PKRU) )
+             /* nothing, best effort only */;
+     }
+ 
+     return X86EMUL_OKAY;
+ }
+@@ -2586,139 +2559,139 @@ int hvm_set_cr4(unsigned long value, bool may_defer)
+ bool hvm_vcpu_virtual_to_linear(
+     struct vcpu *v,
+     enum x86_segment seg,
+     const struct segment_register *reg,
+     unsigned long offset,
+     unsigned int bytes,
+     enum hvm_access_type access_type,
+     const struct segment_register *active_cs,
+     unsigned long *linear_addr)
+ {
+     unsigned long addr = offset, last_byte;
+     const struct cpu_user_regs *regs = v == current ? guest_cpu_user_regs()
+                                                     : &v->arch.user_regs;
+     bool okay = false;
+ 
+     ASSERT(v == current || !vcpu_runnable(v));
+ 
+     /*
+      * These checks are for a memory access through an active segment.
+      *
+      * It is expected that the access rights of reg are suitable for seg (and
+      * that this is enforced at the point that seg is loaded).
+      */
+-    ASSERT(seg < x86_seg_none);
++    ASSERT(seg < x86_seg_sys);
+ 
+     /* However, check that insn fetches only ever specify CS. */
+     ASSERT(access_type != hvm_access_insn_fetch || seg == x86_seg_cs);
+ 
+     if ( !(v->arch.hvm.guest_cr[0] & X86_CR0_PE) )
+     {
+         /*
+          * REAL MODE: Don't bother with segment access checks.
+          * Certain of them are not done in native real mode anyway.
+          */
+         addr = (uint32_t)(addr + reg->base);
+     }
+     else if ( (regs->eflags & X86_EFLAGS_VM) &&
+               is_x86_user_segment(seg) )
+     {
+         /* VM86 MODE: Fixed 64k limits on all user segments. */
+         addr = (uint32_t)(addr + reg->base);
+         last_byte = (uint32_t)offset + bytes - !!bytes;
+         if ( max(offset, last_byte) >> 16 )
+             goto out;
+     }
+     else if ( hvm_long_mode_active(v) &&
+               (is_x86_system_segment(seg) || active_cs->l) )
+     {
+         /*
+          * User segments are always treated as present.  System segment may
+          * not be, and also incur limit checks.
+          */
+         if ( is_x86_system_segment(seg) &&
+              (!reg->p || (offset + bytes - !!bytes) > reg->limit) )
+             goto out;
+ 
+         /*
+          * LONG MODE: FS, GS and system segments: add segment base. All
+          * addresses must be canonical.
+          */
+         if ( seg >= x86_seg_fs )
+             addr += reg->base;
+ 
+         last_byte = addr + bytes - !!bytes;
+         if ( !is_canonical_address((long)addr < 0 ? addr : last_byte) )
+             goto out;
+     }
+     else
+     {
+         /*
+          * PROTECTED/COMPATIBILITY MODE: Apply segment checks and add base.
+          */
+ 
+         /*
+          * Hardware truncates to 32 bits in compatibility mode.
+          * It does not truncate to 16 bits in 16-bit address-size mode.
+          */
+         addr = (uint32_t)(addr + reg->base);
+ 
+         /* Segment not valid for use (cooked meaning of .p)? */
+         if ( !reg->p )
+             goto out;
+ 
+         /* Read/write restrictions only exist for user segments. */
+         if ( reg->s )
+         {
+             switch ( access_type )
+             {
+             case hvm_access_read:
+                 if ( (reg->type & 0xa) == 0x8 )
+                     goto out; /* execute-only code segment */
+                 break;
+ 
+             case hvm_access_write:
+                 if ( (reg->type & 0xa) != 0x2 )
+                     goto out; /* not a writable data segment */
+                 break;
+ 
+             case hvm_access_insn_fetch:
+                 if ( !(reg->type & 0x8) )
+                     goto out; /* not a code segment */
+                 break;
+ 
+             default:
+                 break;
+             }
+         }
+ 
+         last_byte = (uint32_t)offset + bytes - !!bytes;
+ 
+         /* Is this a grows-down data segment? Special limit check if so. */
+         if ( reg->s && (reg->type & 0xc) == 0x4 )
+         {
+             /* Is upper limit 0xFFFF or 0xFFFFFFFF? */
+             if ( !reg->db )
+                 last_byte = (uint16_t)last_byte;
+ 
+             /* Check first byte and last byte against respective bounds. */
+             if ( (offset <= reg->limit) || (last_byte < offset) )
+                 goto out;
+         }
+         else if ( last_byte > reg->limit )
+             goto out; /* last byte is beyond limit */
+         else if ( last_byte < offset &&
+                   v->domain->arch.cpuid->x86_vendor == X86_VENDOR_AMD )
+             goto out; /* access wraps */
+     }
+ 
+     /* All checks ok. */
+     okay = true;
+ 
+  out:
+     /*
+      * Always return the correct linear address, even if a permission check
+      * failed.  The permissions failure is not relevant to some callers.
+      */
+     *linear_addr = addr;
+     return okay;
+ }
+@@ -3351,86 +3324,86 @@ enum hvm_translation_result hvm_translate_get_page(
+ #define HVMCOPY_from_guest (0u<<0)
+ #define HVMCOPY_to_guest   (1u<<0)
+ #define HVMCOPY_phys       (0u<<2)
+ #define HVMCOPY_linear     (1u<<2)
+ static enum hvm_translation_result __hvm_copy(
+     void *buf, paddr_t addr, unsigned int size, struct vcpu *v, unsigned int flags,
+     uint32_t pfec, pagefault_info_t *pfinfo)
+ {
+     ASSERT(is_hvm_vcpu(v));
+ 
+     /*
+      * XXX Disable for 4.1.0: PV-on-HVM drivers will do grant-table ops
+      * such as query_size. Grant-table code currently does copy_to/from_guest
+      * accesses under the big per-domain lock, which this test would disallow.
+      * The test is not needed until we implement sleeping-on-waitqueue when
+      * we access a paged-out frame, and that's post 4.1.0 now.
+      */
+ #if 0
+     /*
+      * If the required guest memory is paged out, this function may sleep.
+      * Hence we bail immediately if called from atomic context.
+      */
+     if ( in_atomic() )
+         return HVMTRANS_unhandleable;
+ #endif
+ 
+     while ( size > 0 )
+     {
+         struct page_info *page;
+         gfn_t gfn;
+         p2m_type_t p2mt;
+         enum hvm_translation_result res;
+         unsigned int pgoff = addr & ~PAGE_MASK;
+         unsigned int count = min((unsigned int)PAGE_SIZE - pgoff, size);
+ 
+         res = hvm_translate_get_page(v, addr, flags & HVMCOPY_linear,
+                                      pfec, pfinfo, &page, &gfn, &p2mt);
+         if ( res != HVMTRANS_okay )
+             return res;
+ 
+         if ( (flags & HVMCOPY_to_guest) && p2mt == p2m_ioreq_server )
+         {
+             put_page(page);
+             return HVMTRANS_bad_gfn_to_mfn;
+         }
+ 
+-        if ( unlikely(v->arch.vm_event) &&
++        if ( unlikely(vm_event_is_enabled(v)) &&
+              (flags & HVMCOPY_linear) &&
+              v->arch.vm_event->send_event &&
+              hvm_monitor_check_p2m(addr, gfn, pfec, npfec_kind_with_gla) )
+         {
+             put_page(page);
+             return HVMTRANS_need_retry;
+         }
+ 
+         if ( (flags & HVMCOPY_to_guest) ||
+              !hvmemul_read_cache(v, gfn_to_gaddr(gfn) | pgoff, buf, count) )
+         {
+             void *p = __map_domain_page(page) + pgoff;
+ 
+             if ( !(flags & HVMCOPY_to_guest) )
+             {
+                 memcpy(buf, p, count);
+                 hvmemul_write_cache(v, gfn_to_gaddr(gfn) | pgoff, buf, count);
+             }
+             else if ( !p2m_is_discard_write(p2mt) )
+             {
+                 if ( buf )
+                     memcpy(p, buf, count);
+                 else
+                     memset(p, 0, count);
+                 paging_mark_pfn_dirty(v->domain, _pfn(gfn_x(gfn)));
+             }
+ 
+             unmap_domain_page(p);
+         }
+ 
+         addr += count;
+         if ( buf )
+             buf += count;
+         size -= count;
+         put_page(page);
+     }
+ 
+     return HVMTRANS_okay;
+ }
+@@ -3523,25 +3496,27 @@ unsigned int copy_from_user_hvm(void *to, const void *from, unsigned int len)
+ int hvm_vmexit_cpuid(struct cpu_user_regs *regs, unsigned int inst_len)
+ {
+     struct vcpu *curr = current;
+     unsigned int leaf = regs->eax, subleaf = regs->ecx;
+     struct cpuid_leaf res;
+ 
+     if ( curr->arch.msrs->misc_features_enables.cpuid_faulting &&
+          hvm_get_cpl(curr) > 0 )
+     {
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+         return 1; /* Don't advance the guest IP! */
+     }
+ 
+     guest_cpuid(curr, leaf, subleaf, &res);
+     TRACE(TRC_HVM_CPUID, leaf, subleaf, res.a, res.b, res.c, res.d);
+ 
+     regs->rax = res.a;
+     regs->rbx = res.b;
+     regs->rcx = res.c;
+     regs->rdx = res.d;
+ 
+-    return hvm_monitor_cpuid(inst_len, leaf, subleaf);
++    return vm_event_is_enabled(curr)
++           ? hvm_monitor_cpuid(inst_len, leaf, subleaf)
++           : 0;
+ }
+ 
+ void hvm_rdtsc_intercept(struct cpu_user_regs *regs)
+@@ -3667,119 +3642,120 @@ int hvm_msr_read_intercept(unsigned int msr, uint64_t *msr_content)
+ int hvm_msr_write_intercept(unsigned int msr, uint64_t msr_content,
+                             bool may_defer)
+ {
+     struct vcpu *v = current;
+     struct domain *d = v->domain;
+     int ret;
+ 
+     TRACE(TRC_HVM_MSR_WRITE, msr, msr_content, msr_content >> 32);
+ 
++    may_defer &= vm_event_is_enabled(v);
+     if ( may_defer && unlikely(monitored_msr(v->domain, msr)) )
+     {
+         uint64_t msr_old_content;
+ 
+         ret = hvm_msr_read_intercept(msr, &msr_old_content);
+         if ( ret != X86EMUL_OKAY )
+             return ret;
+ 
+         ASSERT(v->arch.vm_event);
+ 
+         if ( hvm_monitor_msr(msr, msr_content, msr_old_content) )
+         {
+             /* The actual write will occur in hvm_do_resume(), if permitted. */
+             v->arch.vm_event->write_data.do_write.msr = 1;
+             v->arch.vm_event->write_data.msr = msr;
+             v->arch.vm_event->write_data.value = msr_content;
+ 
+             return X86EMUL_OKAY;
+         }
+     }
+ 
+     if ( (ret = guest_wrmsr(v, msr, msr_content)) != X86EMUL_UNHANDLEABLE )
+         return ret;
+ 
+     ret = X86EMUL_OKAY;
+ 
+     switch ( msr )
+     {
+         unsigned int index;
+ 
+     case MSR_EFER:
+         if ( hvm_set_efer(msr_content) )
+            return X86EMUL_EXCEPTION;
+         break;
+ 
+     case MSR_IA32_TSC:
+         hvm_set_guest_tsc_msr(v, msr_content);
+         break;
+ 
+     case MSR_IA32_TSC_ADJUST:
+         hvm_set_guest_tsc_adjust(v, msr_content);
+         break;
+ 
+     case MSR_APIC_BASE:
+         return guest_wrmsr_apic_base(v, msr_content);
+ 
+     case MSR_IA32_TSC_DEADLINE:
+         vlapic_tdt_msr_set(vcpu_vlapic(v), msr_content);
+         break;
+ 
+     case MSR_IA32_CR_PAT:
+         if ( !hvm_set_guest_pat(v, msr_content) )
+            goto gp_fault;
+         break;
+ 
+     case MSR_MTRRcap:
+         goto gp_fault;
+ 
+     case MSR_MTRRdefType:
+         if ( !d->arch.cpuid->basic.mtrr )
+             goto gp_fault;
+         if ( !mtrr_def_type_msr_set(v->domain, &v->arch.hvm.mtrr,
+                                     msr_content) )
+            goto gp_fault;
+         break;
+     case MSR_MTRRfix64K_00000:
+         if ( !d->arch.cpuid->basic.mtrr )
+             goto gp_fault;
+         if ( !mtrr_fix_range_msr_set(v->domain, &v->arch.hvm.mtrr, 0,
+                                      msr_content) )
+             goto gp_fault;
+         break;
+     case MSR_MTRRfix16K_80000:
+     case MSR_MTRRfix16K_A0000:
+         if ( !d->arch.cpuid->basic.mtrr )
+             goto gp_fault;
+         index = msr - MSR_MTRRfix16K_80000 + 1;
+         if ( !mtrr_fix_range_msr_set(v->domain, &v->arch.hvm.mtrr,
+                                      index, msr_content) )
+             goto gp_fault;
+         break;
+     case MSR_MTRRfix4K_C0000...MSR_MTRRfix4K_F8000:
+         if ( !d->arch.cpuid->basic.mtrr )
+             goto gp_fault;
+         index = msr - MSR_MTRRfix4K_C0000 + 3;
+         if ( !mtrr_fix_range_msr_set(v->domain, &v->arch.hvm.mtrr,
+                                      index, msr_content) )
+             goto gp_fault;
+         break;
+     case MSR_IA32_MTRR_PHYSBASE(0)...MSR_IA32_MTRR_PHYSMASK(MTRR_VCNT_MAX - 1):
+         if ( !d->arch.cpuid->basic.mtrr )
+             goto gp_fault;
+         index = msr - MSR_IA32_MTRR_PHYSBASE(0);
+         if ( ((index / 2) >=
+               MASK_EXTR(v->arch.hvm.mtrr.mtrr_cap, MTRRcap_VCNT)) ||
+              !mtrr_var_range_msr_set(v->domain, &v->arch.hvm.mtrr,
+                                      msr, msr_content) )
+             goto gp_fault;
+         break;
+ 
+     case MSR_AMD64_NB_CFG:
+         /* ignore the write */
+         break;
+ 
+     default:
+         ret = alternative_call(hvm_funcs.msr_write_intercept, msr, msr_content);
+         break;
+     }
+ 
+     return ret;
+@@ -3791,10 +3767,11 @@ gp_fault:
+ uint64_t hvm_get_reg(struct vcpu *v, unsigned int reg)
+ {
+     ASSERT(v == current || !vcpu_runnable(v));
+ 
++    /* SAF-12-safe */
+     switch ( reg )
+     {
+     default:
+         return alternative_call(hvm_funcs.get_reg, v, reg);
+     }
+ }
+@@ -3802,10 +3779,11 @@ uint64_t hvm_get_reg(struct vcpu *v, unsigned int reg)
+ void hvm_set_reg(struct vcpu *v, unsigned int reg, uint64_t val)
+ {
+     ASSERT(v == current || !vcpu_runnable(v));
+ 
++    /* SAF-12-safe */
+     switch ( reg )
+     {
+     default:
+         return alternative_vcall(hvm_funcs.set_reg, v, reg, val);
+     }
+ }
+@@ -3835,90 +3813,76 @@ static bool cf_check is_sysdesc_access(
+ int hvm_descriptor_access_intercept(uint64_t exit_info,
+                                     uint64_t vmx_exit_qualification,
+                                     unsigned int descriptor, bool is_write)
+ {
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+ 
+-    if ( currd->arch.monitor.descriptor_access_enabled )
++    if ( vm_event_is_enabled(curr) &&
++         currd->arch.monitor.descriptor_access_enabled )
+     {
+         ASSERT(curr->arch.vm_event);
+         hvm_monitor_descriptor_access(exit_info, vmx_exit_qualification,
+                                       descriptor, is_write);
+     }
+     else if ( !hvm_emulate_one_insn(is_sysdesc_access, "sysdesc access") )
+         domain_crash(currd);
+ 
+     return X86EMUL_OKAY;
+ }
+ 
+-static bool cf_check is_cross_vendor(
+-    const struct x86_emulate_state *state, const struct x86_emulate_ctxt *ctxt)
+-{
+-    switch ( ctxt->opcode )
+-    {
+-    case X86EMUL_OPC(0x0f, 0x05): /* syscall */
+-    case X86EMUL_OPC(0x0f, 0x34): /* sysenter */
+-    case X86EMUL_OPC(0x0f, 0x35): /* sysexit */
+-        return true;
+-    }
+-
+-    return false;
+-}
+-
+ void hvm_ud_intercept(struct cpu_user_regs *regs)
+ {
+     struct vcpu *cur = current;
+-    bool should_emulate =
+-        cur->domain->arch.cpuid->x86_vendor != boot_cpu_data.x86_vendor;
++    bool should_emulate = false;
+     struct hvm_emulate_ctxt ctxt;
+ 
+-    hvm_emulate_init_once(&ctxt, opt_hvm_fep ? NULL : is_cross_vendor, regs);
++    hvm_emulate_init_once(&ctxt, NULL, regs);
+ 
+     if ( opt_hvm_fep )
+     {
+         const struct segment_register *cs = &ctxt.seg_reg[x86_seg_cs];
+         uint32_t walk = ((ctxt.seg_reg[x86_seg_ss].dpl == 3)
+                          ? PFEC_user_mode : 0) | PFEC_insn_fetch;
+         unsigned long addr;
+         char sig[5]; /* ud2; .ascii "xen" */
+ 
+         if ( hvm_virtual_to_linear_addr(x86_seg_cs, cs, regs->rip,
+                                         sizeof(sig), hvm_access_insn_fetch,
+                                         cs, &addr) &&
+              (hvm_copy_from_guest_linear(sig, addr, sizeof(sig),
+                                          walk, NULL) == HVMTRANS_okay) &&
+              (memcmp(sig, "\xf\xb" "xen", sizeof(sig)) == 0) )
+         {
+             regs->rip += sizeof(sig);
+             regs->eflags &= ~X86_EFLAGS_RF;
+ 
+             /* Zero the upper 32 bits of %rip if not in 64bit mode. */
+             if ( !(hvm_long_mode_active(cur) && cs->l) )
+                 regs->rip = (uint32_t)regs->rip;
+ 
+             add_taint(TAINT_HVM_FEP);
+ 
+             should_emulate = true;
+         }
+     }
+ 
+     if ( !should_emulate )
+     {
+         hvm_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
+         return;
+     }
+ 
+     switch ( hvm_emulate_one(&ctxt, VIO_no_completion) )
+     {
+     case X86EMUL_UNHANDLEABLE:
+     case X86EMUL_UNIMPLEMENTED:
+         hvm_inject_hw_exception(X86_EXC_UD, X86_EVENT_NO_EC);
+         break;
+     case X86EMUL_EXCEPTION:
+         hvm_inject_event(&ctxt.ctxt.event);
+         /* fall through */
+     default:
+         hvm_emulate_writeback(&ctxt);
+         break;
+     }
+ }
+@@ -3963,24 +3927,26 @@ enum hvm_intblk hvm_interrupt_blocked(struct vcpu *v, struct hvm_intack intack)
+ static void hvm_latch_shinfo_size(struct domain *d)
+ {
+     /*
+      * Called from operations which are among the very first executed by
+      * PV drivers on initialisation or after save/restore. These are sensible
+      * points at which to sample the execution mode of the guest and latch
+      * 32- or 64-bit format for shared state.
+      */
+     if ( current->domain == d )
+     {
+-        d->arch.has_32bit_shinfo = (hvm_guest_x86_mode(current) != 8);
++        d->arch.has_32bit_shinfo =
++            hvm_guest_x86_mode(current) != X86_MODE_64BIT;
++
+         /*
+          * Make sure that the timebase in the shared info structure is correct.
+          *
+          * If the bit-ness changed we should arguably try to convert the other
+          * fields as well, but that's much more problematic (e.g. what do you
+          * do if you're going from 64 bit to 32 bit and there's an event
+          * channel pending which doesn't exist in the 32 bit version?).  Just
+          * setting the wallclock time seems to be sufficient for everything
+          * we do, even if it is a bit of a hack.
+          */
+         update_domain_wallclock_time(d);
+     }
+ }
+@@ -3995,81 +3961,78 @@ void hvm_init_hypercall_page(struct domain *d, void *ptr)
+ void hvm_vcpu_reset_state(struct vcpu *v, uint16_t cs, uint16_t ip)
+ {
+     struct domain *d = v->domain;
+     struct segment_register reg;
+ 
+     domain_lock(d);
+ 
+     if ( v->is_initialised )
+         goto out;
+ 
+-    if ( !paging_mode_hap(d) )
++    if ( paging_mode_shadow(d) )
+     {
+         if ( v->arch.hvm.guest_cr[0] & X86_CR0_PG )
+             put_page(pagetable_get_page(v->arch.guest_table));
+         v->arch.guest_table = pagetable_null();
+     }
+ 
+-    if ( v->arch.xsave_area )
+-        v->arch.xsave_area->xsave_hdr.xstate_bv = 0;
+-    vcpu_setup_fpu(v, v->arch.xsave_area, NULL, FCW_RESET);
++    vcpu_reset_fpu(v);
+ 
+     arch_vcpu_regs_init(v);
+     v->arch.user_regs.rip = ip;
+ 
+     v->arch.hvm.guest_cr[0] = X86_CR0_ET;
+     hvm_update_guest_cr(v, 0);
+ 
+     v->arch.hvm.guest_cr[2] = 0;
+     hvm_update_guest_cr(v, 2);
+ 
+     v->arch.hvm.guest_cr[3] = 0;
+     hvm_update_guest_cr(v, 3);
+ 
+     v->arch.hvm.guest_cr[4] = 0;
+     hvm_update_guest_cr(v, 4);
+ 
+     v->arch.hvm.guest_efer = 0;
+     hvm_update_guest_efer(v);
+ 
+     reg.sel = cs;
+     reg.base = (uint32_t)reg.sel << 4;
+     reg.limit = 0xffff;
+     reg.attr = 0x9b;
+     hvm_set_segment_register(v, x86_seg_cs, &reg);
+ 
+     reg.sel = reg.base = 0;
+     reg.limit = 0xffff;
+     reg.attr = 0x93;
+     hvm_set_segment_register(v, x86_seg_ds, &reg);
+     hvm_set_segment_register(v, x86_seg_es, &reg);
+     hvm_set_segment_register(v, x86_seg_fs, &reg);
+     hvm_set_segment_register(v, x86_seg_gs, &reg);
+     hvm_set_segment_register(v, x86_seg_ss, &reg);
+ 
+     reg.attr = 0x82; /* LDT */
+     hvm_set_segment_register(v, x86_seg_ldtr, &reg);
+ 
+     reg.attr = 0x8b; /* 32-bit TSS (busy) */
+     hvm_set_segment_register(v, x86_seg_tr, &reg);
+ 
+     reg.attr = 0;
+     hvm_set_segment_register(v, x86_seg_gdtr, &reg);
+     hvm_set_segment_register(v, x86_seg_idtr, &reg);
+ 
+     /* Sync AP's TSC with BSP's. */
+     v->arch.hvm.cache_tsc_offset =
+         v->domain->vcpu[0]->arch.hvm.cache_tsc_offset;
+-    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset,
+-                       d->arch.hvm.sync_tsc);
++    hvm_set_tsc_offset(v, v->arch.hvm.cache_tsc_offset);
+ 
+     v->arch.hvm.msr_tsc_adjust = 0;
+ 
+     paging_update_paging_modes(v);
+ 
+     v->arch.flags |= TF_kernel_mode;
+     v->is_initialised = 1;
+     clear_bit(_VPF_down, &v->pause_flags);
+ 
+  out:
+     domain_unlock(d);
+ }
+@@ -4248,176 +4211,174 @@ static int hvm_allow_set_param(struct domain *d,
+ static int hvm_set_param(struct domain *d, uint32_t index, uint64_t value)
+ {
+     struct domain *curr_d = current->domain;
+     struct vcpu *v;
+     int rc;
+ 
+     rc = hvm_allow_set_param(d, index, value);
+     if ( rc )
+         return rc;
+ 
+     /* Make sure we evaluate permissions before loading data of domains. */
+     block_speculation();
+ 
+     switch ( index )
+     {
+     case HVM_PARAM_CALLBACK_IRQ:
+         hvm_set_callback_via(d, value);
+         hvm_latch_shinfo_size(d);
+         break;
+     case HVM_PARAM_TIMER_MODE:
+         if ( value > HVMPTM_one_missed_tick_pending )
+             rc = -EINVAL;
+         break;
+     case HVM_PARAM_VIRIDIAN:
+-        if ( (value & ~HVMPV_feature_mask) ||
+-             !(value & HVMPV_base_freq) )
++        if ( !IS_ENABLED(CONFIG_VIRIDIAN) )
++            rc = -ENODEV;
++        else if ( (value & ~HVMPV_feature_mask) || !(value & HVMPV_base_freq) )
+             rc = -EINVAL;
+         break;
+     case HVM_PARAM_IDENT_PT:
+         /*
+          * Only actually required for VT-x lacking unrestricted_guest
+          * capabilities.  Short circuit the pause if possible.
+          */
+-        if ( !paging_mode_hap(d) || !cpu_has_vmx )
+-        {
+-            d->arch.hvm.params[index] = value;
++        if ( paging_mode_shadow(d) || !using_vmx() )
+             break;
+-        }
+ 
+         /*
+          * Update GUEST_CR3 in each VMCS to point at identity map.
+          * All foreign updates to guest state must synchronise on
+          * the domctl_lock.
+          */
+         rc = -ERESTART;
+         if ( !domctl_lock_acquire() )
+             break;
+ 
+         rc = 0;
+         domain_pause(d);
+         d->arch.hvm.params[index] = value;
+         for_each_vcpu ( d, v )
+             paging_update_cr3(v, false);
+         domain_unpause(d);
+ 
+         domctl_lock_release();
+         break;
+     case HVM_PARAM_DM_DOMAIN:
+         /* The only value this should ever be set to is DOMID_SELF */
+         if ( value != DOMID_SELF )
+             rc = -EINVAL;
+ 
+         value = curr_d->domain_id;
+         break;
+     case HVM_PARAM_ACPI_S_STATE:
+         rc = 0;
+         if ( value == 3 )
+             hvm_s3_suspend(d);
+         else if ( value == 0 )
+             hvm_s3_resume(d);
+         else
+             rc = -EINVAL;
+ 
+         break;
+     case HVM_PARAM_ACPI_IOPORTS_LOCATION:
+         rc = pmtimer_change_ioport(d, value);
+         break;
+     case HVM_PARAM_ALTP2M:
+         rc = xsm_hvm_param_altp2mhvm(XSM_PRIV, d);
+         if ( rc )
+             break;
+         if ( (value > XEN_ALTP2M_limited) ||
+              (value && nestedhvm_enabled(d)) )
+             rc = -EINVAL;
+         break;
+     case HVM_PARAM_TRIPLE_FAULT_REASON:
+         if ( value > SHUTDOWN_MAX )
+             rc = -EINVAL;
+         break;
+     case HVM_PARAM_IOREQ_SERVER_PFN:
+         d->arch.hvm.ioreq_gfn.base = value;
+         break;
+     case HVM_PARAM_NR_IOREQ_SERVER_PAGES:
+     {
+         unsigned int i;
+ 
+         if ( value == 0 ||
+              value > sizeof(d->arch.hvm.ioreq_gfn.mask) * 8 )
+         {
+             rc = -EINVAL;
+             break;
+         }
+         for ( i = 0; i < value; i++ )
+             set_bit(i, &d->arch.hvm.ioreq_gfn.mask);
+ 
+         break;
+     }
+ 
+     case HVM_PARAM_IOREQ_PFN:
+     case HVM_PARAM_BUFIOREQ_PFN:
+         BUILD_BUG_ON(HVM_PARAM_IOREQ_PFN >
+                      sizeof(d->arch.hvm.ioreq_gfn.legacy_mask) * 8);
+         BUILD_BUG_ON(HVM_PARAM_BUFIOREQ_PFN >
+                      sizeof(d->arch.hvm.ioreq_gfn.legacy_mask) * 8);
+         if ( value )
+             set_bit(index, &d->arch.hvm.ioreq_gfn.legacy_mask);
+         break;
+ 
+     case HVM_PARAM_X87_FIP_WIDTH:
+         if ( value != 0 && value != 4 && value != 8 )
+         {
+             rc = -EINVAL;
+             break;
+         }
+         d->arch.x87_fip_width = value;
+         break;
+ 
+     case HVM_PARAM_VM86_TSS:
+         /* Hardware would silently truncate high bits. */
+         if ( value != (uint32_t)value )
+         {
+             if ( d == curr_d )
+                 domain_crash(d);
+             rc = -EINVAL;
+         }
+         /* Old hvmloader binaries hardcode the size to 128 bytes. */
+         if ( value )
+             value |= (128ULL << 32) | VM86_TSS_UPDATED;
+         index = HVM_PARAM_VM86_TSS_SIZED;
+         break;
+ 
+     case HVM_PARAM_VM86_TSS_SIZED:
+         if ( (value >> 32) < sizeof(struct tss32) )
+         {
+             if ( d == curr_d )
+                 domain_crash(d);
+             rc = -EINVAL;
+         }
+         /*
+          * Cap at the theoretically useful maximum (base structure plus
+          * 256 bits interrupt redirection bitmap + 64k bits I/O bitmap
+          * plus one padding byte).
+          */
+         if ( (value >> 32) > sizeof(struct tss32) +
+                                (0x100 / 8) + (0x10000 / 8) + 1 )
+             value = (uint32_t)value |
+                       ((sizeof(struct tss32) + (0x100 / 8) +
+                                                (0x10000 / 8) + 1) << 32);
+         value |= VM86_TSS_UPDATED;
+         break;
+ 
+     case HVM_PARAM_MCA_CAP:
+         rc = vmce_enable_mca_cap(d, value);
+         break;
+     }
+ 
+     if ( !rc )
+     {
+         d->arch.hvm.params[index] = value;
+ 
+         HVM_DBG_LOG(DBG_LEVEL_HCALL, "set param %u = %"PRIx64,
+                     index, value);
+     }
+ 
+     return rc;
+ }
+@@ -4565,371 +4526,401 @@ static int hvmop_get_param(
+ /*
+  * altp2m operations are envisioned as being used in several different
+  * modes:
+  *
+  * - external: All control and decisions are made by an external agent
+  *   running domain 0.
+  *
+  * - internal: altp2m operations are used exclusively by an in-guest
+  *   agent to protect itself from the guest kernel and in-guest
+  *   attackers.
+  *
+  * - coordinated: An in-guest agent handles #VE and VMFUNCs locally,
+  *   but makes requests of an agent running outside the domain for
+  *   bigger changes (such as modifying altp2m entires).
+  *
+  * This corresponds to the three values for HVM_PARAM_ALTP2M
+  * (external, mixed, limited). All three models have advantages and
+  * disadvantages.
+  *
+  * Normally hypercalls made by a program in domain 0 in order to
+  * control a guest would be DOMCTLs rather than HVMOPs.  But in order
+  * to properly enable the 'internal' use case, as well as to avoid
+  * fragmentation, all altp2m subops should come under this single
+  * HVMOP.
+  *
+  * Note that 'internal' mode (HVM_PARAM_ALTP2M == XEN_ALTP2M_mixed)
+  * has not been evaluated for safety from a security perspective.
+  * Before using this mode in a security-critical environment, each
+  * subop should be evaluated for safety, with unsafe subops
+  * blacklisted in xsm_hvm_altp2mhvm_op().
+  */
+ static int do_altp2m_op(
+     XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
++#ifdef CONFIG_ALTP2M
+     struct xen_hvm_altp2m_op a;
+     struct domain *d = NULL;
+     int rc = 0;
+     uint64_t mode;
+ 
+     if ( !hvm_altp2m_supported() )
+         return -EOPNOTSUPP;
+ 
+     if ( copy_from_guest(&a, arg, 1) )
+         return -EFAULT;
+ 
+     if ( a.pad1 || a.pad2 ||
+          (a.version != HVMOP_ALTP2M_INTERFACE_VERSION) )
+         return -EINVAL;
+ 
+     switch ( a.cmd )
+     {
+     case HVMOP_altp2m_get_domain_state:
+     case HVMOP_altp2m_set_domain_state:
+     case HVMOP_altp2m_vcpu_enable_notify:
+     case HVMOP_altp2m_vcpu_disable_notify:
+     case HVMOP_altp2m_create_p2m:
+     case HVMOP_altp2m_destroy_p2m:
+     case HVMOP_altp2m_switch_p2m:
+     case HVMOP_altp2m_set_suppress_ve:
+     case HVMOP_altp2m_set_suppress_ve_multi:
+     case HVMOP_altp2m_get_suppress_ve:
+     case HVMOP_altp2m_set_mem_access:
+     case HVMOP_altp2m_set_mem_access_multi:
+     case HVMOP_altp2m_get_mem_access:
+     case HVMOP_altp2m_change_gfn:
+     case HVMOP_altp2m_get_p2m_idx:
+     case HVMOP_altp2m_set_visibility:
+         break;
+ 
+     default:
+         return -EOPNOTSUPP;
+     }
+ 
+     d = rcu_lock_domain_by_any_id(a.domain);
+ 
+     if ( d == NULL )
+         return -ESRCH;
+ 
+     if ( !is_hvm_domain(d) )
+     {
+         rc = -EOPNOTSUPP;
+         goto out;
+     }
+ 
+     if ( (a.cmd != HVMOP_altp2m_get_domain_state) &&
+          (a.cmd != HVMOP_altp2m_set_domain_state) &&
+          !d->arch.altp2m_active )
+     {
+         rc = -EOPNOTSUPP;
+         goto out;
+     }
+ 
+     mode = d->arch.hvm.params[HVM_PARAM_ALTP2M];
+ 
+     if ( XEN_ALTP2M_disabled == mode )
+     {
+         rc = -EINVAL;
+         goto out;
+     }
+ 
++    if ( d->nr_altp2m == 0 )
++    {
++        rc = -EOPNOTSUPP;
++        goto out;
++    }
++
+     if ( (rc = xsm_hvm_altp2mhvm_op(XSM_OTHER, d, mode, a.cmd)) )
+         goto out;
+ 
+     switch ( a.cmd )
+     {
+     case HVMOP_altp2m_get_domain_state:
+         a.u.domain_state.state = altp2m_active(d);
+         rc = __copy_to_guest(arg, &a, 1) ? -EFAULT : 0;
+         break;
+ 
+     case HVMOP_altp2m_set_domain_state:
+     {
+         struct vcpu *v;
+         bool ostate;
+ 
+         if ( nestedhvm_enabled(d) )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         rc = domain_pause_except_self(d);
+         if ( rc )
+             break;
+ 
+         ostate = d->arch.altp2m_active;
+         d->arch.altp2m_active = !!a.u.domain_state.state;
+ 
+         /* If the alternate p2m state has changed, handle appropriately */
+         if ( d->arch.altp2m_active != ostate &&
+              (ostate || !(rc = p2m_init_altp2m_by_id(d, 0))) )
+         {
+             for_each_vcpu( d, v )
+             {
+                 if ( !ostate )
+                     altp2m_vcpu_initialise(v);
+                 else
+                     altp2m_vcpu_destroy(v);
+             }
+ 
+             if ( ostate )
+                 p2m_flush_altp2m(d);
+         }
+         else if ( rc )
+             d->arch.altp2m_active = false;
+ 
+         domain_unpause_except_self(d);
+         break;
+     }
+ 
+     case HVMOP_altp2m_vcpu_enable_notify:
+     {
+         struct vcpu *v;
+ 
+         if ( a.u.enable_notify.pad ||
+              a.u.enable_notify.vcpu_id >= d->max_vcpus )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         if ( !cpu_has_vmx_virt_exceptions )
+         {
+             rc = -EOPNOTSUPP;
+             break;
+         }
+ 
+         v = d->vcpu[a.u.enable_notify.vcpu_id];
+ 
+         rc = altp2m_vcpu_enable_ve(v, _gfn(a.u.enable_notify.gfn));
+         break;
+     }
+ 
+     case HVMOP_altp2m_vcpu_disable_notify:
+     {
+         struct vcpu *v;
+ 
+         if ( a.u.disable_notify.vcpu_id >= d->max_vcpus )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         if ( !cpu_has_vmx_virt_exceptions )
+         {
+             rc = -EOPNOTSUPP;
+             break;
+         }
+ 
+         v = d->vcpu[a.u.enable_notify.vcpu_id];
+ 
+         altp2m_vcpu_disable_ve(v);
+         break;
+     }
+ 
+     case HVMOP_altp2m_create_p2m:
+         if ( !(rc = p2m_init_next_altp2m(d, &a.u.view.view,
+                                          a.u.view.hvmmem_default_access)) )
+             rc = __copy_to_guest(arg, &a, 1) ? -EFAULT : 0;
+         break;
+ 
+     case HVMOP_altp2m_destroy_p2m:
+         rc = p2m_destroy_altp2m_by_id(d, a.u.view.view);
+         break;
+ 
+     case HVMOP_altp2m_switch_p2m:
+         rc = p2m_switch_domain_altp2m_by_id(d, a.u.view.view);
+         break;
+ 
+     case HVMOP_altp2m_set_suppress_ve:
+         if ( a.u.suppress_ve.pad1 || a.u.suppress_ve.pad2 )
+             rc = -EINVAL;
+         else
+         {
+             gfn_t gfn = _gfn(a.u.suppress_ve.gfn);
+             unsigned int altp2m_idx = a.u.suppress_ve.view;
+             bool suppress_ve = a.u.suppress_ve.suppress_ve;
+ 
+             rc = p2m_set_suppress_ve(d, gfn, suppress_ve, altp2m_idx);
+         }
+         break;
+ 
+     case HVMOP_altp2m_set_suppress_ve_multi:
+     {
+         uint64_t max_phys_addr = (1UL << d->arch.cpuid->extd.maxphysaddr) - 1;
+ 
+         a.u.suppress_ve_multi.last_gfn = min(a.u.suppress_ve_multi.last_gfn,
+                                              max_phys_addr);
+ 
+         if ( a.u.suppress_ve_multi.pad1 ||
+              a.u.suppress_ve_multi.first_gfn > a.u.suppress_ve_multi.last_gfn )
+             rc = -EINVAL;
+         else
+         {
+             rc = p2m_set_suppress_ve_multi(d, &a.u.suppress_ve_multi);
+             if ( (!rc || rc == -ERESTART) && __copy_to_guest(arg, &a, 1) )
+                 rc = -EFAULT;
+         }
+         break;
+     }
+ 
+     case HVMOP_altp2m_get_suppress_ve:
+         if ( a.u.suppress_ve.pad1 || a.u.suppress_ve.pad2 )
+             rc = -EINVAL;
+         else
+         {
+             gfn_t gfn = _gfn(a.u.suppress_ve.gfn);
+             unsigned int altp2m_idx = a.u.suppress_ve.view;
+             bool suppress_ve;
+ 
+             rc = p2m_get_suppress_ve(d, gfn, &suppress_ve, altp2m_idx);
+             if ( !rc )
+             {
+                 a.u.suppress_ve.suppress_ve = suppress_ve;
+                 rc = __copy_to_guest(arg, &a, 1) ? -EFAULT : 0;
+             }
+         }
+         break;
+ 
+     case HVMOP_altp2m_set_mem_access:
++        if ( !IS_ENABLED(CONFIG_VM_EVENT) )
++        {
++            rc = -EOPNOTSUPP;
++            break;
++        }
++
+         if ( a.u.mem_access.pad )
+             rc = -EINVAL;
+         else
+             rc = p2m_set_mem_access(d, _gfn(a.u.mem_access.gfn), 1, 0, 0,
+                                     a.u.mem_access.access,
+                                     a.u.mem_access.view);
+         break;
+ 
+     case HVMOP_altp2m_set_mem_access_multi:
++        if ( !IS_ENABLED(CONFIG_VM_EVENT) )
++        {
++            rc = -EOPNOTSUPP;
++            break;
++        }
++
+         if ( a.u.set_mem_access_multi.pad ||
+              a.u.set_mem_access_multi.opaque > a.u.set_mem_access_multi.nr )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         /*
+          * Unlike XENMEM_access_op_set_access_multi, we don't need any bits of
+          * the 'continuation' counter to be zero (to stash a command in).
+          * However, 0x40 is a good 'stride' to make sure that we make
+          * a reasonable amount of forward progress before yielding,
+          * so use a mask of 0x3F here.
+          */
+         rc = p2m_set_mem_access_multi(d, a.u.set_mem_access_multi.pfn_list,
+                                       a.u.set_mem_access_multi.access_list,
+                                       a.u.set_mem_access_multi.nr,
+                                       a.u.set_mem_access_multi.opaque,
+                                       0x3F,
+                                       a.u.set_mem_access_multi.view);
+         if ( rc > 0 )
+         {
+             a.u.set_mem_access_multi.opaque = rc;
+             rc = -ERESTART;
+             if ( __copy_field_to_guest(guest_handle_cast(arg, xen_hvm_altp2m_op_t),
+                                        &a, u.set_mem_access_multi.opaque) )
+                 rc = -EFAULT;
+         }
+         break;
+ 
+     case HVMOP_altp2m_get_mem_access:
++        if ( !IS_ENABLED(CONFIG_VM_EVENT) )
++        {
++            rc = -EOPNOTSUPP;
++            break;
++        }
++
+         if ( a.u.mem_access.pad )
+             rc = -EINVAL;
+         else
+         {
+             xenmem_access_t access;
+ 
+             rc = p2m_get_mem_access(d, _gfn(a.u.mem_access.gfn), &access,
+                                     a.u.mem_access.view);
+             if ( !rc )
+             {
+                 a.u.mem_access.access = access;
+                 rc = __copy_to_guest(arg, &a, 1) ? -EFAULT : 0;
+             }
+         }
+         break;
+ 
+     case HVMOP_altp2m_change_gfn:
+         if ( a.u.change_gfn.pad1 || a.u.change_gfn.pad2 )
+             rc = -EINVAL;
+         else
+             rc = p2m_change_altp2m_gfn(d, a.u.change_gfn.view,
+                     _gfn(a.u.change_gfn.old_gfn),
+                     _gfn(a.u.change_gfn.new_gfn));
+         break;
+ 
+     case HVMOP_altp2m_get_p2m_idx:
+     {
+         struct vcpu *v;
+ 
+         if ( !altp2m_active(d) )
+         {
+             rc = -EOPNOTSUPP;
+             break;
+         }
+ 
+         if ( (v = domain_vcpu(d, a.u.get_vcpu_p2m_idx.vcpu_id)) == NULL )
+         {
+             rc = -EINVAL;
+             break;
+         }
+ 
+         a.u.get_vcpu_p2m_idx.altp2m_idx = altp2m_vcpu_idx(v);
+         rc = __copy_to_guest(arg, &a, 1) ? -EFAULT : 0;
+         break;
+     }
+ 
+     case HVMOP_altp2m_set_visibility:
+     {
+         unsigned int idx = a.u.set_visibility.altp2m_idx;
+ 
+         if ( a.u.set_visibility.pad )
+             rc = -EINVAL;
+         else if ( !altp2m_active(d) )
+             rc = -EOPNOTSUPP;
+         else
+             rc = p2m_set_altp2m_view_visibility(d, idx,
+                                                 a.u.set_visibility.visible);
+         break;
+     }
+ 
+     default:
+         ASSERT_UNREACHABLE();
++        rc = -EOPNOTSUPP;
++        break;
+     }
+ 
+  out:
+     rcu_unlock_domain(d);
+ 
+     return rc;
++#else /* !CONFIG_ALTP2M */
++    return -EOPNOTSUPP;
++#endif /* CONFIG_ALTP2M */
+ }
+ 
+ DEFINE_XEN_GUEST_HANDLE(compat_hvm_altp2m_op_t);
+@@ -4963,69 +4954,71 @@ CHECK_hvm_altp2m_set_mem_access_multi;
+ static int compat_altp2m_op(
+     XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
+     int rc = 0;
+     struct compat_hvm_altp2m_op a;
+     union
+     {
+         XEN_GUEST_HANDLE_PARAM(void) hnd;
+         struct xen_hvm_altp2m_op *altp2m_op;
+     } nat;
+ 
+     if ( !hvm_altp2m_supported() )
+         return -EOPNOTSUPP;
+ 
+     if ( copy_from_guest(&a, arg, 1) )
+         return -EFAULT;
+ 
+     if ( a.pad1 || a.pad2 ||
+          (a.version != HVMOP_ALTP2M_INTERFACE_VERSION) )
+         return -EINVAL;
+ 
+     set_xen_guest_handle(nat.hnd, COMPAT_ARG_XLAT_VIRT_BASE);
+ 
+     switch ( a.cmd )
+     {
+     case HVMOP_altp2m_set_mem_access_multi:
+ #define XLAT_hvm_altp2m_set_mem_access_multi_HNDL_pfn_list(_d_, _s_); \
+         guest_from_compat_handle((_d_)->pfn_list, (_s_)->pfn_list)
+ #define XLAT_hvm_altp2m_set_mem_access_multi_HNDL_access_list(_d_, _s_); \
+         guest_from_compat_handle((_d_)->access_list, (_s_)->access_list)
+         XLAT_hvm_altp2m_set_mem_access_multi(&nat.altp2m_op->u.set_mem_access_multi,
+                                              &a.u.set_mem_access_multi);
+ #undef XLAT_hvm_altp2m_set_mem_access_multi_HNDL_pfn_list
+ #undef XLAT_hvm_altp2m_set_mem_access_multi_HNDL_access_list
+         break;
+ 
+     default:
+         return do_altp2m_op(arg);
+     }
+ 
+     /* Manually fill the common part of the xen_hvm_altp2m_op structure. */
+     nat.altp2m_op->version  = a.version;
+     nat.altp2m_op->cmd      = a.cmd;
+     nat.altp2m_op->domain   = a.domain;
+     nat.altp2m_op->pad1     = a.pad1;
+     nat.altp2m_op->pad2     = a.pad2;
+ 
+     rc = do_altp2m_op(nat.hnd);
+ 
+     switch ( a.cmd )
+     {
+     case HVMOP_altp2m_set_mem_access_multi:
+         if ( rc == -ERESTART )
+         {
+             a.u.set_mem_access_multi.opaque =
+                 nat.altp2m_op->u.set_mem_access_multi.opaque;
+             if ( __copy_field_to_guest(guest_handle_cast(arg,
+                                                          compat_hvm_altp2m_op_t),
+                                        &a, u.set_mem_access_multi.opaque) )
+                 rc = -EFAULT;
+         }
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
++        rc = -EOPNOTSUPP;
++        break;
+     }
+ 
+     return rc;
+ }
+@@ -5197,42 +5190,47 @@ long do_hvm_op(unsigned long op, XEN_GUEST_HANDLE_PARAM(void) arg)
+ int hvm_debug_op(struct vcpu *v, int32_t op)
+ {
+     int rc = 0;
+ 
+     switch ( op )
+     {
+         case XEN_DOMCTL_DEBUG_OP_SINGLE_STEP_ON:
+         case XEN_DOMCTL_DEBUG_OP_SINGLE_STEP_OFF:
+             if ( !cpu_has_monitor_trap_flag )
+                 return -EOPNOTSUPP;
+             break;
+         default:
+             return -ENOSYS;
+     }
+ 
+     vcpu_pause(v);
+ 
+     switch ( op )
+     {
+     case XEN_DOMCTL_DEBUG_OP_SINGLE_STEP_ON:
+         v->arch.hvm.single_step = true;
+         break;
+ 
+     case XEN_DOMCTL_DEBUG_OP_SINGLE_STEP_OFF:
+         v->arch.hvm.single_step = false;
++
++#ifdef CONFIG_ALTP2M
+         v->arch.hvm.fast_single_step.enabled = false;
+         v->arch.hvm.fast_single_step.p2midx = 0;
++#endif
++
+         break;
+ 
+     default: /* Excluded above */
+         ASSERT_UNREACHABLE();
+         return -ENOSYS;
+     }
+ 
+     vcpu_unpause(v); /* guest will latch new state */
+ 
+     return rc;
+ }
+ 
++#ifdef CONFIG_VM_EVENT
+ void hvm_toggle_singlestep(struct vcpu *v)
+ {
+     ASSERT(atomic_read(&v->pause_count));
+@@ -5243,92 +5241,96 @@ void hvm_toggle_singlestep(struct vcpu *v)
+     v->arch.hvm.single_step = !v->arch.hvm.single_step;
+ }
+ 
++#ifdef CONFIG_ALTP2M
+ void hvm_fast_singlestep(struct vcpu *v, uint16_t p2midx)
+ {
+     ASSERT(atomic_read(&v->pause_count));
+ 
+     if ( !hvm_is_singlestep_supported() )
+         return;
+ 
+-    if ( p2midx >= MAX_ALTP2M )
++    if ( p2midx >= v->domain->nr_altp2m )
+         return;
+ 
+     v->arch.hvm.single_step = true;
+     v->arch.hvm.fast_single_step.enabled = true;
+     v->arch.hvm.fast_single_step.p2midx = p2midx;
+ }
++#endif
++#endif /* CONFIG_VM_EVENT */
+ 
+ /*
+  * Segment caches in VMCB/VMCS are inconsistent about which bits are checked,
+  * important, and preserved across vmentry/exit.  Cook the values to make them
+  * closer to what is architecturally expected from entries in the segment
+  * cache.
+  */
+ void hvm_get_segment_register(struct vcpu *v, enum x86_segment seg,
+                               struct segment_register *reg)
+ {
+     alternative_vcall(hvm_funcs.get_segment_register, v, seg, reg);
+ 
+     switch ( seg )
+     {
+     case x86_seg_ss:
+         /* SVM may retain %ss.DB when %ss is loaded with a NULL selector. */
+         if ( !reg->p )
+             reg->db = 0;
+         break;
+ 
+     case x86_seg_tr:
+         /*
+          * SVM doesn't track %tr.B. Architecturally, a loaded TSS segment will
+          * always be busy.
+          */
+         reg->type |= 0x2;
+ 
+         /*
+          * %cs and %tr are unconditionally present.  SVM ignores these present
+          * bits and will happily run without them set.
+          */
++        fallthrough;
+     case x86_seg_cs:
+         reg->p = 1;
+         break;
+ 
+     case x86_seg_gdtr:
+     case x86_seg_idtr:
+         /*
+          * Treat GDTR/IDTR as being present system segments.  This avoids them
+          * needing special casing for segmentation checks.
+          */
+         reg->attr = 0x80;
+         break;
+ 
+     default: /* Avoid triggering -Werror=switch */
+         break;
+     }
+ 
+     if ( reg->p )
+     {
+         /*
+          * For segments which are present/usable, cook the system flag.  SVM
+          * ignores the S bit on all segments and will happily run with them in
+          * any state.
+          */
+         reg->s = is_x86_user_segment(seg);
+ 
+         /*
+          * SVM discards %cs.G on #VMEXIT.  Other user segments do have .G
+          * tracked, but Linux commit 80112c89ed87 "KVM: Synthesize G bit for
+          * all segments." indicates that this isn't necessarily the case when
+          * nested under ESXi.
+          *
+          * Unconditionally recalculate G.
+          */
+         reg->g = !!(reg->limit >> 20);
+ 
+         /*
+          * SVM doesn't track the Accessed flag.  It will always be set for
+          * usable user segments loaded into the descriptor cache.
+          */
+         if ( is_x86_user_segment(seg) )
+             reg->type |= 0x1;
+     }
+ }
+@@ -5416,45 +5418,47 @@ void hvm_set_segment_register(struct vcpu *v, enum x86_segment seg,
+     alternative_vcall(hvm_funcs.set_segment_register, v, seg, reg);
+ }
+ 
++#ifdef CONFIG_MEM_SHARING
+ int hvm_copy_context_and_params(struct domain *dst, struct domain *src)
+ {
+     struct hvm_domain_context c = { .size = hvm_save_size(src) };
+     int rc;
+     unsigned int i;
+ 
+     if ( (c.data = vmalloc(c.size)) == NULL )
+         return -ENOMEM;
+ 
+     if ( (rc = hvm_save(src, &c)) )
+         goto out;
+ 
+     for ( i = 0; i < HVM_NR_PARAMS; i++ )
+     {
+         uint64_t value = 0;
+ 
+         if ( hvm_get_param(src, i, &value) || !value )
+             continue;
+ 
+         if ( (rc = hvm_set_param(dst, i, value)) )
+             goto out;
+     }
+ 
+     c.cur = 0;
+     rc = hvm_load(dst, true, &c);
+ 
+  out:
+     vfree(c.data);
+ 
+     return rc;
+ }
++#endif /* CONFIG_MEM_SHARING */
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+ 
+diff --git a/xen/arch/x86/hvm/hypercall.c b/xen/arch/x86/hvm/hypercall.c
+index 7fb3136f0c..b254b3e2f7 100644
+--- a/xen/arch/x86/hvm/hypercall.c
++++ b/xen/arch/x86/hvm/hypercall.c
+@@ -67,33 +67,37 @@ long hvm_grant_table_op(
+ long hvm_physdev_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
+     const struct vcpu *curr = current;
+     const struct domain *currd = curr->domain;
+ 
+     switch ( cmd )
+     {
+     case PHYSDEVOP_map_pirq:
+     case PHYSDEVOP_unmap_pirq:
++        break;
++
+     case PHYSDEVOP_eoi:
+     case PHYSDEVOP_irq_status_query:
+     case PHYSDEVOP_get_free_pirq:
+         if ( !has_pirq(currd) )
+             return -ENOSYS;
+         break;
+ 
++    case PHYSDEVOP_setup_gsi:
+     case PHYSDEVOP_pci_mmcfg_reserved:
+     case PHYSDEVOP_pci_device_add:
+     case PHYSDEVOP_pci_device_remove:
++    case PHYSDEVOP_pci_device_reset:
+     case PHYSDEVOP_dbgp_op:
+         if ( !is_hardware_domain(currd) )
+             return -ENOSYS;
+         break;
+ 
+     default:
+         return -ENOSYS;
+     }
+ 
+     if ( !curr->hcall_compat )
+         return do_physdev_op(cmd, arg);
+     else
+         return compat_physdev_op(cmd, arg);
+ }
+@@ -101,91 +105,92 @@ long hvm_physdev_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ int hvm_hypercall(struct cpu_user_regs *regs)
+ {
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+     int mode = hvm_guest_x86_mode(curr);
+     unsigned long eax = regs->eax;
+     unsigned int token;
+ 
+     switch ( mode )
+     {
+-    case 8:
++    case X86_MODE_64BIT:
+         eax = regs->rax;
+-        /* Fallthrough to permission check. */
+-    case 4:
+-    case 2:
++        fallthrough;
++    case X86_MODE_32BIT:
++    case X86_MODE_16BIT:
+         if ( currd->arch.monitor.guest_request_userspace_enabled &&
+-            eax == __HYPERVISOR_hvm_op &&
+-            (mode == 8 ? regs->rdi : regs->ebx) == HVMOP_guest_request_vm_event )
++             eax == __HYPERVISOR_hvm_op &&
++             (mode == X86_MODE_64BIT ? regs->rdi : regs->ebx) ==
++             HVMOP_guest_request_vm_event )
+             break;
+ 
+         if ( likely(!hvm_get_cpl(curr)) )
+             break;
+         fallthrough;
+-    default:
++    case X86_MODE_VM86:
+         regs->rax = -EPERM;
+         return HVM_HCALL_completed;
+-    case 0:
++    case X86_MODE_REAL:
+         break;
+     }
+ 
+     if ( (eax & 0x80000000U) && is_viridian_domain(currd) )
+     {
+         int ret;
+ 
+         /* See comment below. */
+         token = hvmemul_cache_disable(curr);
+ 
+         ret = viridian_hypercall(regs);
+ 
+         hvmemul_cache_restore(curr, token);
+ 
+         return ret;
+     }
+ 
+     /*
+      * Caching is intended for instruction emulation only. Disable it
+      * for any accesses by hypercall argument copy-in / copy-out.
+      */
+     token = hvmemul_cache_disable(curr);
+ 
+     curr->hcall_preempted = false;
+ 
+-    if ( mode == 8 )
++    if ( mode == X86_MODE_64BIT )
+     {
+         HVM_DBG_LOG(DBG_LEVEL_HCALL, "hcall%lu(%lx, %lx, %lx, %lx, %lx)",
+                     eax, regs->rdi, regs->rsi, regs->rdx, regs->r10, regs->r8);
+ 
+         call_handlers_hvm64(eax, regs->rax, regs->rdi, regs->rsi, regs->rdx,
+                             regs->r10, regs->r8);
+ 
+         if ( !curr->hcall_preempted && regs->rax != -ENOSYS )
+             clobber_regs(regs, eax, hvm, 64);
+     }
+     else
+     {
+         HVM_DBG_LOG(DBG_LEVEL_HCALL, "hcall%lu(%x, %x, %x, %x, %x)", eax,
+                     regs->ebx, regs->ecx, regs->edx, regs->esi, regs->edi);
+ 
+         curr->hcall_compat = true;
+         call_handlers_hvm32(eax, regs->eax, regs->ebx, regs->ecx, regs->edx,
+                             regs->esi, regs->edi);
+         curr->hcall_compat = false;
+ 
+         if ( !curr->hcall_preempted && regs->eax != -ENOSYS )
+             clobber_regs(regs, eax, hvm, 32);
+     }
+ 
+     hvmemul_cache_restore(curr, token);
+ 
+     HVM_DBG_LOG(DBG_LEVEL_HCALL, "hcall%lu -> %lx", eax, regs->rax);
+ 
+     if ( unlikely(curr->mapcache_invalidate) )
+     {
+         curr->mapcache_invalidate = false;
+         ioreq_signal_mapcache_invalidate();
+     }
+ 
+     perfc_incra(hypercalls, eax);
+ 
+     return curr->hcall_preempted ? HVM_HCALL_preempted : HVM_HCALL_completed;
+ }
+@@ -193,31 +198,31 @@ int hvm_hypercall(struct cpu_user_regs *regs)
+ enum mc_disposition hvm_do_multicall_call(struct mc_state *state)
+ {
+     struct vcpu *curr = current;
+ 
+-    if ( hvm_guest_x86_mode(curr) == 8 )
++    if ( hvm_guest_x86_mode(curr) == X86_MODE_64BIT )
+     {
+         struct multicall_entry *call = &state->call;
+ 
+         call_handlers_hvm64(call->op, call->result, call->args[0], call->args[1],
+                             call->args[2], call->args[3], call->args[4]);
+     }
+     else
+     {
+         struct compat_multicall_entry *call = &state->compat_call;
+ 
+         call_handlers_hvm32(call->op, call->result, call->args[0], call->args[1],
+                             call->args[2], call->args[3], call->args[4]);
+     }
+ 
+     return !hvm_get_cpl(curr) ? mc_continue : mc_preempt;
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/arch/x86/hvm/intercept.c b/xen/arch/x86/hvm/intercept.c
+index a949419cbe..da22c38676 100644
+--- a/xen/arch/x86/hvm/intercept.c
++++ b/xen/arch/x86/hvm/intercept.c
+@@ -1,23 +1,22 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * intercept.c: Handle performance critical I/O packets in hypervisor space
+  *
+  * Copyright (c) 2004, Intel Corporation.
+  * Copyright (c) 2008, Citrix Systems, Inc.
+  */
+ 
+ #include <xen/ioreq.h>
+ #include <xen/types.h>
+ #include <xen/sched.h>
+ #include <asm/regs.h>
+ #include <asm/hvm/emulate.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/support.h>
+ #include <asm/hvm/domain.h>
+ #include <xen/lib.h>
+ #include <xen/sched.h>
+ #include <asm/current.h>
+-#include <io_ports.h>
+ #include <xen/event.h>
+ #include <xen/iommu.h>
+ 
+@@ -240,21 +239,13 @@ static const struct hvm_io_handler *hvm_find_io_handler(const ioreq_t *p)
+ int hvm_io_intercept(ioreq_t *p)
+ {
+     const struct hvm_io_handler *handler;
+-    const struct hvm_io_ops *ops;
+-    int rc;
+ 
+     handler = hvm_find_io_handler(p);
+ 
+     if ( handler == NULL )
+         return X86EMUL_UNHANDLEABLE;
+ 
+-    rc = hvm_process_io_intercept(handler, p);
+-
+-    ops = handler->ops;
+-    if ( ops->complete != NULL )
+-        ops->complete(handler);
+-
+-    return rc;
++    return hvm_process_io_intercept(handler, p);
+ }
+ 
+ struct hvm_io_handler *hvm_next_io_handler(struct domain *d)
+@@ -326,33 +317,23 @@ bool relocate_portio_handler(struct domain *d, unsigned int old_port,
+ 
+ bool hvm_mmio_internal(paddr_t gpa)
+ {
+-    const struct hvm_io_handler *handler;
+-    const struct hvm_io_ops *ops;
+     ioreq_t p = {
+         .type = IOREQ_TYPE_COPY,
+         .addr = gpa,
+         .count = 1,
+         .size = 1,
++        .dir = IOREQ_WRITE, /* for stdvga */
+     };
+ 
+-    handler = hvm_find_io_handler(&p);
+-
+-    if ( handler == NULL )
+-        return 0;
+-
+-    ops = handler->ops;
+-    if ( ops->complete != NULL )
+-        ops->complete(handler);
+-
+-    return 1;
++    return hvm_find_io_handler(&p);
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/arch/x86/hvm/io.c b/xen/arch/x86/hvm/io.c
+index 47ce09331d..912e55d416 100644
+--- a/xen/arch/x86/hvm/io.c
++++ b/xen/arch/x86/hvm/io.c
+@@ -1,34 +1,33 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * io.c: Handling I/O and interrupts.
+  *
+  * Copyright (c) 2004, Intel Corporation.
+  * Copyright (c) 2005, International Business Machines Corporation.
+  * Copyright (c) 2008, Citrix Systems, Inc.
+  */
+ 
+ #include <xen/init.h>
+ #include <xen/ioreq.h>
+ #include <xen/mm.h>
+ #include <xen/lib.h>
+ #include <xen/errno.h>
+ #include <xen/trace.h>
+ #include <xen/event.h>
+ #include <xen/hypercall.h>
+ #include <xen/vpci.h>
+ #include <asm/current.h>
+ #include <asm/cpufeature.h>
+ #include <asm/processor.h>
+ #include <asm/msr.h>
+ #include <asm/apic.h>
+ #include <asm/paging.h>
+ #include <asm/shadow.h>
+ #include <asm/p2m.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/vpt.h>
+-#include <asm/hvm/vpic.h>
+ #include <asm/hvm/vlapic.h>
+ #include <asm/hvm/emulate.h>
+ #include <public/sched.h>
+ #include <xen/iocap.h>
+ #include <public/hvm/ioreq.h>
+diff --git a/xen/arch/x86/hvm/ioreq.c b/xen/arch/x86/hvm/ioreq.c
+index 549e652657..a5fa97e149 100644
+--- a/xen/arch/x86/hvm/ioreq.c
++++ b/xen/arch/x86/hvm/ioreq.c
+@@ -1,25 +1,26 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  * hvm/io.c: hardware virtual machine I/O emulation
+  *
+  * Copyright (c) 2016 Citrix Systems Inc.
+  */
+ 
+ #include <xen/domain.h>
+ #include <xen/event.h>
+ #include <xen/init.h>
+ #include <xen/ioreq.h>
+ #include <xen/irq.h>
+ #include <xen/lib.h>
+ #include <xen/paging.h>
+ #include <xen/sched.h>
+ #include <xen/softirq.h>
+ #include <xen/trace.h>
+ #include <xen/vpci.h>
+ 
+ #include <asm/hvm/emulate.h>
+ #include <asm/hvm/hvm.h>
+ #include <asm/hvm/vmx/vmx.h>
++#include <asm/msr.h>
+ 
+ #include <public/hvm/ioreq.h>
+ #include <public/hvm/params.h>
+@@ -29,28 +30,30 @@ bool arch_ioreq_complete_mmio(void)
+     return handle_mmio();
+ }
+ 
++#ifdef CONFIG_ARCH_VCPU_IOREQ_COMPLETION
+ bool arch_vcpu_ioreq_completion(enum vio_completion completion)
+ {
+     switch ( completion )
+     {
+     case VIO_realmode_completion:
+     {
+         struct hvm_emulate_ctxt ctxt;
+ 
+         hvm_emulate_init_once(&ctxt, NULL, guest_cpu_user_regs());
+         vmx_realmode_emulate_one(&ctxt);
+         hvm_emulate_writeback(&ctxt);
+ 
+         break;
+     }
+ 
+     default:
+         ASSERT_UNREACHABLE();
+-        break;
++        return false;
+     }
+ 
+     return true;
+ }
++#endif
+ 
+ static gfn_t hvm_alloc_legacy_ioreq_gfn(struct ioreq_server *s)
+ {
+@@ -262,45 +265,45 @@ bool arch_ioreq_server_destroy_all(struct domain *d)
+ bool arch_ioreq_server_get_type_addr(const struct domain *d,
+                                      const ioreq_t *p,
+                                      uint8_t *type,
+                                      uint64_t *addr)
+ {
+     unsigned int cf8 = d->arch.hvm.pci_cf8;
+ 
+     if ( p->type != IOREQ_TYPE_COPY && p->type != IOREQ_TYPE_PIO )
+         return false;
+ 
+     if ( p->type == IOREQ_TYPE_PIO &&
+          (p->addr & ~3) == 0xcfc &&
+          CF8_ENABLED(cf8) )
+     {
+         unsigned int x86_fam, reg;
+         pci_sbdf_t sbdf;
+ 
+         reg = hvm_pci_decode_addr(cf8, p->addr, &sbdf);
+ 
+         /* PCI config data cycle */
+         *type = XEN_DMOP_IO_RANGE_PCI;
+         *addr = ((uint64_t)sbdf.sbdf << 32) | reg;
+         /* AMD extended configuration space access? */
+         if ( CF8_ADDR_HI(cf8) &&
+              d->arch.cpuid->x86_vendor == X86_VENDOR_AMD &&
+              (x86_fam = get_cpu_family(
+                  d->arch.cpuid->basic.raw_fms, NULL, NULL)) >= 0x10 &&
+              x86_fam < 0x17 )
+         {
+             uint64_t msr_val;
+ 
+-            if ( !rdmsr_safe(MSR_AMD64_NB_CFG, msr_val) &&
++            if ( !rdmsr_safe(MSR_AMD64_NB_CFG, &msr_val) &&
+                  (msr_val & (1ULL << AMD64_NB_CFG_CF8_EXT_ENABLE_BIT)) )
+                 *addr |= CF8_ADDR_HI(cf8);
+         }
+     }
+     else
+     {
+         *type = (p->type == IOREQ_TYPE_PIO) ?
+                  XEN_DMOP_IO_RANGE_PORT : XEN_DMOP_IO_RANGE_MEMORY;
+         *addr = p->addr;
+     }
+ 
+     return true;
+ }
+diff --git a/xen/arch/x86/hvm/irq.c b/xen/arch/x86/hvm/irq.c
+index 210cebb0e6..5f64361113 100644
+--- a/xen/arch/x86/hvm/irq.c
++++ b/xen/arch/x86/hvm/irq.c
+@@ -204,23 +204,23 @@ void hvm_gsi_deassert(struct domain *d, unsigned int gsi)
+ int hvm_isa_irq_assert(struct domain *d, unsigned int isa_irq,
+                        int (*get_vector)(const struct domain *d,
+                                          unsigned int gsi))
+ {
+     struct hvm_irq *hvm_irq = hvm_domain_irq(d);
+     unsigned int gsi = hvm_isa_irq_to_gsi(isa_irq);
+     int vector = -1;
+ 
+-    ASSERT(isa_irq <= 15);
++    ASSERT(isa_irq < NR_ISA_IRQS);
+ 
+     spin_lock(&d->arch.hvm.irq_lock);
+ 
+     if ( !__test_and_set_bit(isa_irq, &hvm_irq->isa_irq.i) &&
+          (hvm_irq->gsi_assert_count[gsi]++ == 0) )
+         assert_irq(d, gsi, isa_irq);
+ 
+     if ( get_vector )
+         vector = get_vector(d, gsi);
+ 
+     spin_unlock(&d->arch.hvm.irq_lock);
+ 
+     return vector;
+ }
+@@ -228,16 +228,16 @@ int hvm_isa_irq_assert(struct domain *d, unsigned int isa_irq,
+ void hvm_isa_irq_deassert(
+     struct domain *d, unsigned int isa_irq)
+ {
+     struct hvm_irq *hvm_irq = hvm_domain_irq(d);
+     unsigned int gsi = hvm_isa_irq_to_gsi(isa_irq);
+ 
+-    ASSERT(isa_irq <= 15);
++    ASSERT(isa_irq < NR_ISA_IRQS);
+ 
+     spin_lock(&d->arch.hvm.irq_lock);
+ 
+     if ( __test_and_clear_bit(isa_irq, &hvm_irq->isa_irq.i) &&
+          (--hvm_irq->gsi_assert_count[gsi] == 0) )
+         deassert_irq(d, isa_irq);
+ 
+     spin_unlock(&d->arch.hvm.irq_lock);
+ }
+@@ -245,47 +245,48 @@ void hvm_isa_irq_deassert(
+ static void hvm_set_callback_irq_level(struct vcpu *v)
+ {
+     struct domain *d = v->domain;
+     struct hvm_irq *hvm_irq = hvm_domain_irq(d);
+     unsigned int gsi, pdev, pintx, asserted;
+ 
+     ASSERT(v->vcpu_id == 0);
+ 
+     spin_lock(&d->arch.hvm.irq_lock);
+ 
+     /* NB. Do not check the evtchn_upcall_mask. It is not used in HVM mode. */
+     asserted = !!vcpu_info(v, evtchn_upcall_pending);
+     if ( hvm_irq->callback_via_asserted == asserted )
+         goto out;
+     hvm_irq->callback_via_asserted = asserted;
+ 
+     /* Callback status has changed. Update the callback via. */
+     switch ( hvm_irq->callback_via_type )
+     {
+     case HVMIRQ_callback_gsi:
+         gsi = hvm_irq->callback_via.gsi;
+         if ( asserted && (hvm_irq->gsi_assert_count[gsi]++ == 0) )
+         {
+             vioapic_irq_positive_edge(d, gsi);
+-            if ( gsi <= 15 )
++            if ( gsi < NR_ISA_IRQS )
+                 vpic_irq_positive_edge(d, gsi);
+         }
+         else if ( !asserted && (--hvm_irq->gsi_assert_count[gsi] == 0) )
+         {
+-            if ( gsi <= 15 )
++            if ( gsi < NR_ISA_IRQS )
+                 vpic_irq_negative_edge(d, gsi);
+         }
+         break;
+     case HVMIRQ_callback_pci_intx:
+         pdev  = hvm_irq->callback_via.pci.dev;
+         pintx = hvm_irq->callback_via.pci.intx;
+         if ( asserted )
+             __hvm_pci_intx_assert(d, pdev, pintx);
+         else
+             __hvm_pci_intx_deassert(d, pdev, pintx);
++        break;
+     default:
+         break;
+     }
+ 
+  out:
+     spin_unlock(&d->arch.hvm.irq_lock);
+ }
+@@ -324,48 +325,48 @@ void hvm_assert_evtchn_irq(struct vcpu *v)
+ int hvm_set_pci_link_route(struct domain *d, u8 link, u8 isa_irq)
+ {
+     struct hvm_irq *hvm_irq = hvm_domain_irq(d);
+     u8 old_isa_irq;
+     int i;
+ 
+-    if ( (link > 3) || (isa_irq > 15) )
++    if ( (link > 3) || (isa_irq >= NR_ISA_IRQS) )
+         return -EINVAL;
+ 
+     spin_lock(&d->arch.hvm.irq_lock);
+ 
+     old_isa_irq = hvm_irq->pci_link.route[link];
+     if ( old_isa_irq == isa_irq )
+         goto out;
+     hvm_irq->pci_link.route[link] = isa_irq;
+ 
+     /* PCI pass-through fixup. */
+     if ( hvm_irq->dpci )
+     {
+         if ( old_isa_irq )
+             clear_bit(old_isa_irq, &hvm_irq->dpci->isairq_map);
+ 
+         for ( i = 0; i < NR_LINK; i++ )
+             if ( hvm_irq->dpci->link_cnt[i] && hvm_irq->pci_link.route[i] )
+                 set_bit(hvm_irq->pci_link.route[i],
+                         &hvm_irq->dpci->isairq_map);
+     }
+ 
+     if ( hvm_irq->pci_link_assert_count[link] == 0 )
+         goto out;
+ 
+     if ( old_isa_irq && (--hvm_irq->gsi_assert_count[old_isa_irq] == 0) )
+         vpic_irq_negative_edge(d, old_isa_irq);
+ 
+     if ( isa_irq && (hvm_irq->gsi_assert_count[isa_irq]++ == 0) )
+     {
+         vioapic_irq_positive_edge(d, isa_irq);
+         vpic_irq_positive_edge(d, isa_irq);
+     }
+ 
+  out:
+     spin_unlock(&d->arch.hvm.irq_lock);
+ 
+     dprintk(XENLOG_G_INFO, "Dom%u PCI link %u changed %u -> %u\n",
+             d->domain_id, link, old_isa_irq, isa_irq);
+ 
+     return 0;
+ }
+@@ -417,91 +418,92 @@ int hvm_inject_msi(struct domain *d, uint64_t addr, uint32_t data)
+ void hvm_set_callback_via(struct domain *d, uint64_t via)
+ {
+     struct hvm_irq *hvm_irq = hvm_domain_irq(d);
+     unsigned int gsi=0, pdev=0, pintx=0;
+     uint8_t via_type;
+     struct vcpu *v;
+ 
+     via_type = (uint8_t)MASK_EXTR(via, HVM_PARAM_CALLBACK_IRQ_TYPE_MASK) + 1;
+     if ( ((via_type == HVMIRQ_callback_gsi) && (via == 0)) ||
+          (via_type > HVMIRQ_callback_vector) )
+         via_type = HVMIRQ_callback_none;
+ 
+     if ( via_type != HVMIRQ_callback_vector &&
+          (!has_vlapic(d) || !has_vioapic(d) || !has_vpic(d)) )
+         return;
+ 
+     spin_lock(&d->arch.hvm.irq_lock);
+ 
+     /* Tear down old callback via. */
+     if ( hvm_irq->callback_via_asserted )
+     {
+         switch ( hvm_irq->callback_via_type )
+         {
+         case HVMIRQ_callback_gsi:
+             gsi = hvm_irq->callback_via.gsi;
+-            if ( (--hvm_irq->gsi_assert_count[gsi] == 0) && (gsi <= 15) )
++            if ( (--hvm_irq->gsi_assert_count[gsi] == 0) &&
++                 (gsi < NR_ISA_IRQS) )
+                 vpic_irq_negative_edge(d, gsi);
+             break;
+         case HVMIRQ_callback_pci_intx:
+             pdev  = hvm_irq->callback_via.pci.dev;
+             pintx = hvm_irq->callback_via.pci.intx;
+             __hvm_pci_intx_deassert(d, pdev, pintx);
+             break;
+         default:
+             break;
+         }
+     }
+ 
+     /* Set up new callback via. */
+     switch ( hvm_irq->callback_via_type = via_type )
+     {
+     case HVMIRQ_callback_gsi:
+         gsi = hvm_irq->callback_via.gsi = (uint8_t)via;
+         if ( (gsi == 0) || (gsi >= hvm_irq->nr_gsis) )
+             hvm_irq->callback_via_type = HVMIRQ_callback_none;
+         else if ( hvm_irq->callback_via_asserted &&
+                   (hvm_irq->gsi_assert_count[gsi]++ == 0) )
+         {
+             vioapic_irq_positive_edge(d, gsi);
+-            if ( gsi <= 15 )
++            if ( gsi < NR_ISA_IRQS )
+                 vpic_irq_positive_edge(d, gsi);
+         }
+         break;
+     case HVMIRQ_callback_pci_intx:
+         pdev  = hvm_irq->callback_via.pci.dev  = (uint8_t)(via >> 11) & 31;
+         pintx = hvm_irq->callback_via.pci.intx = (uint8_t)via & 3;
+         if ( hvm_irq->callback_via_asserted )
+              __hvm_pci_intx_assert(d, pdev, pintx);
+         break;
+     case HVMIRQ_callback_vector:
+         hvm_irq->callback_via.vector = (uint8_t)via;
+         break;
+     default:
+         break;
+     }
+ 
+     spin_unlock(&d->arch.hvm.irq_lock);
+ 
+     for_each_vcpu ( d, v )
+         if ( is_vcpu_online(v) )
+             hvm_assert_evtchn_irq(v);
+ 
+ #ifndef NDEBUG
+     printk(XENLOG_G_INFO "Dom%u callback via changed to ", d->domain_id);
+     switch ( via_type )
+     {
+     case HVMIRQ_callback_gsi:
+         printk("GSI %u\n", gsi);
+         break;
+     case HVMIRQ_callback_pci_intx:
+         printk("PCI INTx Dev 0x%02x Int%c\n", pdev, 'A' + pintx);
+         break;
+     case HVMIRQ_callback_vector:
+         printk("Direct Vector 0x%02x\n", (uint8_t)via);
+         break;
+     default:
+         printk("None\n");
+         break;
+     }
+ #endif
+ }
+@@ -752,24 +754,24 @@ static int cf_check irq_load_isa(struct domain *d, hvm_domain_context_t *h)
+ static int cf_check irq_check_link(const struct domain *d,
+                                    hvm_domain_context_t *h)
+ {
+     const struct hvm_hw_pci_link *pci_link = hvm_get_entry(PCI_LINK, h);
+     unsigned int link;
+ 
+     if ( !pci_link )
+         return -ENODATA;
+ 
+     for ( link = 0; link < ARRAY_SIZE(pci_link->pad0); link++ )
+         if ( pci_link->pad0[link] )
+             return -EINVAL;
+ 
+     for ( link = 0; link < ARRAY_SIZE(pci_link->route); link++ )
+-        if ( pci_link->route[link] > 15 )
++        if ( pci_link->route[link] >= NR_ISA_IRQS )
+         {
+             printk(XENLOG_G_ERR
+                    "HVM restore: PCI-ISA link %u out of range (%u)\n",
+                    link, pci_link->route[link]);
+             return -EINVAL;
+         }
+ 
+     return 0;
+ }
+diff --git a/xen/arch/x86/hvm/mmio.c b/xen/arch/x86/hvm/mmio.c
+new file mode 100644
+index 0000000000..0fc492f854
+--- /dev/null
++++ b/xen/arch/x86/hvm/mmio.c
+@@ -0,0 +1,123 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * MMIO related routines.
++ *
++ * Copyright (c) 2025 Cloud Software Group
++ */
++
++#include <xen/io.h>
++#include <xen/mm.h>
++
++#include <asm/p2m.h>
++
++static int cf_check subpage_mmio_accept(struct vcpu *v, unsigned long addr)
++{
++    p2m_type_t t;
++    mfn_t mfn = get_gfn_query_unlocked(v->domain, PFN_DOWN(addr), &t);
++
++    return !mfn_eq(mfn, INVALID_MFN) && t == p2m_mmio_direct &&
++           subpage_mmio_find_page(mfn);
++}
++
++/*
++ * The guest has read access to those regions, and consequently read accesses
++ * shouldn't fault.  However read-modify-write operations may take this path,
++ * so handling of reads is necessary.
++ */
++static int cf_check subpage_mmio_read(
++    struct vcpu *v, unsigned long addr, unsigned int len, unsigned long *data)
++{
++    struct domain *d = v->domain;
++    unsigned long gfn = PFN_DOWN(addr);
++    p2m_type_t t;
++    mfn_t mfn;
++    struct subpage_ro_range *entry;
++    volatile void __iomem *mem;
++
++    *data = ~0UL;
++
++    if ( !len || len > 8 || (len & (len - 1)) || !IS_ALIGNED(addr, len) )
++    {
++        gprintk(XENLOG_ERR, "ignoring read to r/o MMIO subpage %#lx size %u\n",
++                addr, len);
++        return X86EMUL_OKAY;
++    }
++
++    mfn = get_gfn_query(d, gfn, &t);
++    if ( mfn_eq(mfn, INVALID_MFN) || t != p2m_mmio_direct )
++    {
++        put_gfn(d, gfn);
++        return X86EMUL_RETRY;
++    }
++
++    entry = subpage_mmio_find_page(mfn);
++    if ( !entry )
++    {
++        put_gfn(d, gfn);
++        return X86EMUL_OKAY;
++    }
++
++    mem = subpage_mmio_map_page(entry);
++    if ( !mem )
++    {
++        put_gfn(d, gfn);
++        gprintk(XENLOG_ERR,
++                "Failed to map page for MMIO read at %#lx -> %#lx\n",
++                addr, mfn_to_maddr(mfn) + PAGE_OFFSET(addr));
++        return X86EMUL_OKAY;
++    }
++
++    *data = read_mmio(mem + PAGE_OFFSET(addr), len);
++
++    put_gfn(d, gfn);
++    return X86EMUL_OKAY;
++}
++
++static int cf_check subpage_mmio_write(
++    struct vcpu *v, unsigned long addr, unsigned int len, unsigned long data)
++{
++    struct domain *d = v->domain;
++    unsigned long gfn = PFN_DOWN(addr);
++    p2m_type_t t;
++    mfn_t mfn;
++
++    if ( !len || len > 8 || (len & (len - 1)) || !IS_ALIGNED(addr, len) )
++    {
++        gprintk(XENLOG_ERR, "ignoring write to r/o MMIO subpage %#lx size %u\n",
++                addr, len);
++        return X86EMUL_OKAY;
++    }
++
++    mfn = get_gfn_query(d, gfn, &t);
++    if ( mfn_eq(mfn, INVALID_MFN) || t != p2m_mmio_direct )
++    {
++        put_gfn(d, gfn);
++        return X86EMUL_RETRY;
++    }
++
++    subpage_mmio_write_emulate(mfn, PAGE_OFFSET(addr), data, len);
++
++    put_gfn(d, gfn);
++    return X86EMUL_OKAY;
++}
++
++void register_subpage_ro_handler(struct domain *d)
++{
++    static const struct hvm_mmio_ops subpage_mmio_ops = {
++        .check = subpage_mmio_accept,
++        .read = subpage_mmio_read,
++        .write = subpage_mmio_write,
++    };
++
++    register_mmio_handler(d, &subpage_mmio_ops);
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * tab-width: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/arch/x86/hvm/monitor.c b/xen/arch/x86/hvm/monitor.c
+index 2a8ff07ec9..d22a2e4644 100644
+--- a/xen/arch/x86/hvm/monitor.c
++++ b/xen/arch/x86/hvm/monitor.c
+@@ -154,61 +154,63 @@ static inline unsigned long gfn_of_rip(unsigned long rip)
+ int hvm_monitor_debug(unsigned long rip, enum hvm_monitor_debug_type type,
+                       unsigned int trap_type, unsigned int insn_length,
+                       unsigned int pending_dbg)
+ {
+    /*
+     * rc < 0 error in monitor/vm_event, crash
+     * !rc    continue normally
+     * rc > 0 paused waiting for response, work here is done
+     */
+     struct vcpu *curr = current;
+     struct arch_domain *ad = &curr->domain->arch;
+     vm_event_request_t req = {};
+     bool sync;
+ 
+     switch ( type )
+     {
+     case HVM_MONITOR_SOFTWARE_BREAKPOINT:
+         if ( !ad->monitor.software_breakpoint_enabled )
+             return 0;
+         req.reason = VM_EVENT_REASON_SOFTWARE_BREAKPOINT;
+         req.u.software_breakpoint.gfn = gfn_of_rip(rip);
+         req.u.software_breakpoint.type = trap_type;
+         req.u.software_breakpoint.insn_length = insn_length;
+         sync = true;
+         break;
+ 
+     case HVM_MONITOR_SINGLESTEP_BREAKPOINT:
++#ifdef CONFIG_ALTP2M
+         if ( curr->arch.hvm.fast_single_step.enabled )
+         {
+             p2m_altp2m_check(curr, curr->arch.hvm.fast_single_step.p2midx);
+             curr->arch.hvm.single_step = false;
+             curr->arch.hvm.fast_single_step.enabled = false;
+             curr->arch.hvm.fast_single_step.p2midx = 0;
+             return 0;
+         }
++#endif
+         if ( !ad->monitor.singlestep_enabled )
+             return 0;
+         req.reason = VM_EVENT_REASON_SINGLESTEP;
+         req.u.singlestep.gfn = gfn_of_rip(rip);
+         sync = true;
+         break;
+ 
+     case HVM_MONITOR_DEBUG_EXCEPTION:
+         if ( !ad->monitor.debug_exception_enabled )
+             return 0;
+         req.reason = VM_EVENT_REASON_DEBUG_EXCEPTION;
+         req.u.debug_exception.gfn = gfn_of_rip(rip);
+         req.u.debug_exception.pending_dbg = pending_dbg;
+         req.u.debug_exception.type = trap_type;
+         req.u.debug_exception.insn_length = insn_length;
+         sync = !!ad->monitor.debug_exception_sync;
+         break;
+ 
+     default:
+         return -EOPNOTSUPP;
+     }
+ 
+     set_npt_base(curr, &req);
+ 
+     return monitor_traps(curr, sync, &req);
+ }
+@@ -253,77 +255,80 @@ void hvm_monitor_interrupt(unsigned int vector, unsigned int type,
+ /*
+  * Send memory access vm_events based on pfec. Returns true if the event was
+  * sent and false for p2m_get_mem_access() error, no violation and event send
+  * error. Assumes the caller will enable/disable arch.vm_event->send_event.
+  */
+ bool hvm_monitor_check_p2m(unsigned long gla, gfn_t gfn, uint32_t pfec,
+                            uint16_t kind)
+ {
+     xenmem_access_t access;
+     struct vcpu *curr = current;
+     vm_event_request_t req = {};
+     paddr_t gpa = (gfn_to_gaddr(gfn) | (gla & ~PAGE_MASK));
++    unsigned int altp2m_idx = altp2m_active(curr->domain) ?
++                              altp2m_vcpu_idx(curr) : 0;
+     int rc;
+ 
+     ASSERT(curr->arch.vm_event->send_event);
+ 
+     /*
+      * p2m_get_mem_access() can fail from a invalid MFN and return -ESRCH
+      * in which case access must be restricted.
+      */
+-    rc = p2m_get_mem_access(curr->domain, gfn, &access, altp2m_vcpu_idx(curr));
++    rc = p2m_get_mem_access(curr->domain, gfn, &access, altp2m_idx);
+ 
+     if ( rc == -ESRCH )
+         access = XENMEM_access_n;
+     else if ( rc )
+         return false;
+ 
+     switch ( access )
+     {
+     case XENMEM_access_x:
+     case XENMEM_access_rx:
+         if ( pfec & PFEC_write_access )
+             req.u.mem_access.flags = MEM_ACCESS_R | MEM_ACCESS_W;
+         break;
+ 
+     case XENMEM_access_w:
+     case XENMEM_access_rw:
+         if ( pfec & PFEC_insn_fetch )
+             req.u.mem_access.flags = MEM_ACCESS_X;
+         break;
+ 
+     case XENMEM_access_r:
+     case XENMEM_access_n:
++    case XENMEM_access_r_pw:
+         if ( pfec & PFEC_write_access )
+             req.u.mem_access.flags |= MEM_ACCESS_R | MEM_ACCESS_W;
+         if ( pfec & PFEC_insn_fetch )
+             req.u.mem_access.flags |= MEM_ACCESS_X;
+         break;
+ 
+     case XENMEM_access_wx:
+     case XENMEM_access_rwx:
+     case XENMEM_access_rx2rw:
+     case XENMEM_access_n2rwx:
+     case XENMEM_access_default:
+         break;
+     }
+ 
+     if ( !req.u.mem_access.flags )
+         return false; /* no violation */
+ 
+     if ( kind == npfec_kind_with_gla )
+         req.u.mem_access.flags |= MEM_ACCESS_FAULT_WITH_GLA |
+                                   MEM_ACCESS_GLA_VALID;
+     else if ( kind == npfec_kind_in_gpt )
+         req.u.mem_access.flags |= MEM_ACCESS_FAULT_IN_GPT |
+                                   MEM_ACCESS_GLA_VALID;
+ 
+ 
+     req.reason = VM_EVENT_REASON_MEM_ACCESS;
+     req.u.mem_access.gfn = gfn_x(gfn);
+     req.u.mem_access.gla = gla;
+     req.u.mem_access.offset = gpa & ~PAGE_MASK;
+ 
+     set_npt_base(curr, &req);
+ 
+     return monitor_traps(curr, true, &req) >= 0;
+ }
+diff --git a/xen/arch/x86/hvm/mtrr.c b/xen/arch/x86/hvm/mtrr.c
+index 4620ed427c..e0bef8c82d 100644
+--- a/xen/arch/x86/hvm/mtrr.c
++++ b/xen/arch/x86/hvm/mtrr.c
+@@ -173,106 +173,108 @@ void hvm_vcpu_cacheattr_destroy(struct vcpu *v)
+ /*
+  * Get MTRR memory type for physical address pa.
+  *
+  * May return a negative value when order > 0, indicating to the caller
+  * that the respective mapping needs splitting.
+  */
+ int mtrr_get_type(const struct mtrr_state *m, paddr_t pa, unsigned int order)
+ {
+    uint8_t     overlap_mtrr = 0;
+    uint8_t     overlap_mtrr_pos = 0;
+    uint64_t    mask = -(uint64_t)PAGE_SIZE << order;
+    unsigned int seg, num_var_ranges = MASK_EXTR(m->mtrr_cap, MTRRcap_VCNT);
+ 
+    if ( unlikely(!m->enabled) )
+        return X86_MT_UC;
+ 
+    pa &= mask;
+    if ( (pa < 0x100000) && m->fixed_enabled )
+    {
+        /* Fixed range MTRR takes effect. */
+        uint32_t addr = (uint32_t)pa, index;
+ 
+        if ( addr < 0x80000 )
+        {
+            /* 0x00000 ... 0x7FFFF in 64k steps */
+            if ( order > 4 )
+                return -1;
+            seg = (addr >> 16);
+            return m->fixed_ranges[seg];
+        }
+        else if ( addr < 0xc0000 )
+        {
+            /* 0x80000 ... 0xBFFFF in 16k steps */
+            if ( order > 2 )
+                return -1;
+            seg = (addr - 0x80000) >> 14;
+            index = (seg >> 3) + 1;
+            seg &= 7;            /* select 0-7 segments */
+            return m->fixed_ranges[index*8 + seg];
+        }
+        else
+        {
+            /* 0xC0000 ... 0xFFFFF in 4k steps */
+            if ( order )
+                return -1;
+            seg = (addr - 0xc0000) >> 12;
+            index = (seg >> 3) + 3;
+            seg &= 7;            /* select 0-7 segments */
+            return m->fixed_ranges[index*8 + seg];
+        }
+    }
+ 
+    /* Match with variable MTRRs. */
+    for ( seg = 0; seg < num_var_ranges; seg++ )
+    {
+        uint64_t phys_base = m->var_ranges[seg].base;
+        uint64_t phys_mask = m->var_ranges[seg].mask;
+ 
+        if ( phys_mask & MTRR_PHYSMASK_VALID )
+        {
+            phys_mask &= mask;
+            if ( (pa & phys_mask) == (phys_base & phys_mask) )
+            {
+                if ( unlikely(m->overlapped) || order )
+                {
+                     overlap_mtrr |= 1 << (phys_base & MTRR_PHYSBASE_TYPE_MASK);
+                     overlap_mtrr_pos = phys_base & MTRR_PHYSBASE_TYPE_MASK;
+                }
+                else
+                {
+                    /* If no overlap, return the found one */
+                    return (phys_base & MTRR_PHYSBASE_TYPE_MASK);
+                }
+            }
+        }
+    }
+ 
+    /* Not found? */
+    if ( unlikely(overlap_mtrr == 0) )
+        return m->def_type;
+ 
+    /* One match, or multiple identical ones? */
+    if ( likely(overlap_mtrr == (1 << overlap_mtrr_pos)) )
+        return overlap_mtrr_pos;
+ 
+    if ( order )
+        return -1;
+ 
+    /* Two or more matches, one being UC? */
+    if ( overlap_mtrr & (1 << X86_MT_UC) )
+        return X86_MT_UC;
+ 
+    /* Two or more matches, all of them WT and WB? */
+    if ( overlap_mtrr ==
+         ((1 << X86_MT_WT) | (1 << X86_MT_WB)) )
+        return X86_MT_WT;
+ 
+    /* Behaviour is undefined, but return the last overlapped type. */
+    return overlap_mtrr_pos;
+ }
+ 
++#ifdef CONFIG_SHADOW_PAGING
++
+ /*
+  * return the memory type from PAT.
+  * NOTE: valid only when paging is enabled.
+  *       Only 4K page PTE is supported now.
+  */
+@@ -359,6 +361,8 @@ uint32_t get_pat_flags(struct vcpu *v,
+     return pat_type_2_pte_flags(pat_entry_value);
+ }
+ 
++#endif /* CONFIG_SHADOW_PAGING */
++
+ static inline bool valid_mtrr_type(uint8_t type)
+ {
+     switch ( type )
+@@ -576,111 +580,117 @@ static void cf_check free_pinned_cacheattr_entry(struct rcu_head *rcu)
+ int hvm_set_mem_pinned_cacheattr(struct domain *d, uint64_t gfn_start,
+                                  uint64_t gfn_end, uint32_t type)
+ {
+     struct hvm_mem_pinned_cacheattr_range *range, *newr;
+     unsigned int nr = 0;
++    bool flush = false;
+     int rc = 1;
+ 
+     if ( !is_hvm_domain(d) )
+         return -EOPNOTSUPP;
+ 
+     if ( gfn_end < gfn_start || (gfn_start | gfn_end) >> paddr_bits )
+         return -EINVAL;
+ 
+     switch ( type )
+     {
+     case XEN_DOMCTL_DELETE_MEM_CACHEATTR:
+         /* Remove the requested range. */
+         domain_lock(d);
+         list_for_each_entry ( range,
+                               &d->arch.hvm.pinned_cacheattr_ranges,
+                               list )
+             if ( range->start == gfn_start && range->end == gfn_end )
+             {
+                 list_del_rcu(&range->list);
+                 domain_unlock(d);
+ 
+                 type = range->type;
+                 call_rcu(&range->rcu, free_pinned_cacheattr_entry);
+-                p2m_memory_type_changed(d);
+                 switch ( type )
+                 {
+-                case X86_MT_UCM:
++                case X86_MT_WB:
++                case X86_MT_WP:
++                case X86_MT_WT:
+                     /*
+-                     * For EPT we can also avoid the flush in this case;
+-                     * see epte_get_entry_emt().
++                     * Flush since we don't know what the cachability is going
++                     * to be.
+                      */
+-                    if ( hap_enabled(d) && cpu_has_vmx )
+-                case X86_MT_UC:
+-                        break;
+-                    /* fall through */
+-                default:
+-                    flush_all(FLUSH_CACHE);
++                    flush = true;
+                     break;
+                 }
+-                return 0;
++                rc = 0;
++                goto finish;
+             }
+         domain_unlock(d);
+         return -ENOENT;
+ 
+     case X86_MT_UCM:
+     case X86_MT_UC:
+-    case X86_MT_WB:
+     case X86_MT_WC:
++        if ( !is_iommu_enabled(d) && !cache_flush_permitted(d) )
++            return -EPERM;
++        /* Flush since we don't know what the cachability was. */
++        flush = true;
++        break;
++
++    case X86_MT_WB:
+     case X86_MT_WP:
+     case X86_MT_WT:
+         break;
+ 
+     default:
+         return -EINVAL;
+     }
+ 
+     newr = xzalloc(struct hvm_mem_pinned_cacheattr_range);
+ 
+     domain_lock(d);
+ 
+     list_for_each_entry_rcu ( range,
+                               &d->arch.hvm.pinned_cacheattr_ranges,
+                               list )
+     {
+         if ( range->start == gfn_start && range->end == gfn_end )
+         {
+             range->type = type;
+             rc = 0;
+             break;
+         }
+         if ( range->start <= gfn_end && gfn_start <= range->end )
+         {
+             rc = -EBUSY;
+             break;
+         }
+         ++nr;
+     }
+ 
+     if ( rc <= 0 )
+         /* nothing */;
+     else if ( nr >= 64 /* The limit is arbitrary. */ )
+         rc = -ENOSPC;
+     else if ( !newr )
+         rc = -ENOMEM;
+     else
+     {
+         newr->start = gfn_start;
+         newr->end = gfn_end;
+         newr->type = type;
+ 
+         list_add_rcu(&newr->list, &d->arch.hvm.pinned_cacheattr_ranges);
+ 
+         newr = NULL;
+         rc = 0;
+     }
+ 
+     domain_unlock(d);
+ 
+     xfree(newr);
+ 
+-    p2m_memory_type_changed(d);
+-    if ( type != X86_MT_WB )
+-        flush_all(FLUSH_CACHE);
++ finish:
++    if ( flush )
++        memory_type_changed(d);
++    else if ( d->vcpu && d->vcpu[0] )
++        p2m_memory_type_changed(d);
+ 
+     return rc;
+ }
+@@ -778,20 +788,33 @@ HVM_REGISTER_SAVE_RESTORE(MTRR, hvm_save_mtrr_msr, NULL, hvm_load_mtrr_msr, 1,
+ 
+ void memory_type_changed(struct domain *d)
+ {
+-    if ( (is_iommu_enabled(d) || cache_flush_permitted(d)) &&
+-         d->vcpu && d->vcpu[0] )
++    if ( cache_flush_permitted(d) &&
++         d->vcpu && d->vcpu[0] && p2m_memory_type_changed(d) &&
++         /*
++          * Do the p2m type-change, but skip the cache flush if the domain is
++          * not yet running.  The check for creation_finished must strictly be
++          * done after the call to p2m_memory_type_changed().
++          */
++         d->creation_finished &&
++         /*
++          * The cache flush should be done if either: CPU doesn't have
++          * self-snoop in which case there could be aliases left in the cache,
++          * or (some) IOMMUs cannot force all DMA device accesses to be
++          * snooped.
++          */
++         (!boot_cpu_has(X86_FEATURE_XEN_SELFSNOOP) ||
++          (is_iommu_enabled(d) && !iommu_snoop)) )
+     {
+-        p2m_memory_type_changed(d);
+-        flush_all(FLUSH_CACHE);
++        flush_all(FLUSH_CACHE_EVICT);
+     }
+ }
+ 
+ /*
+  * Local variables:
+  * mode: C
+  * c-file-style: "BSD"
+  * c-basic-offset: 4
+  * tab-width: 4
+  * indent-tabs-mode: nil
+  * End:
+  */
+diff --git a/xen/arch/x86/hvm/pmtimer.c b/xen/arch/x86/hvm/pmtimer.c
+index 97099ac305..87a7a01c9f 100644
+--- a/xen/arch/x86/hvm/pmtimer.c
++++ b/xen/arch/x86/hvm/pmtimer.c
+@@ -144,65 +144,66 @@ static void cf_check pmt_timer_callback(void *opaque)
+ /* Handle port I/O to the PM1a_STS and PM1a_EN registers */
+ static int cf_check handle_evt_io(
+     int dir, unsigned int port, unsigned int bytes, uint32_t *val)
+ {
+     struct vcpu *v = current;
+     struct hvm_hw_acpi *acpi = &v->domain->arch.hvm.acpi;
+     PMTState *s = &v->domain->arch.hvm.pl_time->vpmt;
+     uint32_t addr, data, byte;
+     int i;
+ 
+     addr = port -
+         ((v->domain->arch.hvm.params[
+             HVM_PARAM_ACPI_IOPORTS_LOCATION] == 0) ?
+          PM1a_STS_ADDR_V0 : PM1a_STS_ADDR_V1);
+ 
+     spin_lock(&s->lock);
+ 
+     if ( dir == IOREQ_WRITE )
+     {
+         /* Handle this I/O one byte at a time */
+         for ( i = bytes, data = *val;
+               i > 0;
+               i--, addr++, data >>= 8 )
+         {
+             byte = data & 0xff;
+             switch ( addr )
+             {
+                 /* PM1a_STS register bits are write-to-clear */
+             case 0 /* PM1a_STS_ADDR */:
+                 acpi->pm1a_sts &= ~byte;
+                 break;
+             case 1 /* PM1a_STS_ADDR + 1 */:
+                 acpi->pm1a_sts &= ~(byte << 8);
+                 break;
+             case 2 /* PM1a_EN_ADDR */:
+                 acpi->pm1a_en = (acpi->pm1a_en & 0xff00) | byte;
+                 break;
+             case 3 /* PM1a_EN_ADDR + 1 */:
+                 acpi->pm1a_en = (acpi->pm1a_en & 0xff) | (byte << 8);
+                 break;
+             default:
+                 gdprintk(XENLOG_WARNING, 
+                          "Bad ACPI PM register write: %x bytes (%x) at %x\n", 
+                          bytes, *val, port);
++                break;
+             }
+         }
+         /* Fix up the SCI state to match the new register state */
+         pmt_update_sci(s);
+     }
+     else /* p->dir == IOREQ_READ */
+     {
+         data = acpi->pm1a_sts | ((uint32_t)acpi->pm1a_en << 16);
+         data >>= 8 * addr;
+         if ( bytes == 1 ) data &= 0xff;
+         else if ( bytes == 2 ) data &= 0xffff;
+         *val = data;
+     }
+ 
+     spin_unlock(&s->lock);
+ 
+     return X86EMUL_OKAY;
+ }
+ 
+ 
+ /* Handle port I/O to the TMR_VAL register */
+diff --git a/xen/arch/x86/hvm/quirks.c b/xen/arch/x86/hvm/quirks.c
+index 09face0c51..9202f5a47f 100644
+--- a/xen/arch/x86/hvm/quirks.c
++++ b/xen/arch/x86/hvm/quirks.c
+@@ -11,7 +11,7 @@
+ #include <xen/param.h>
+ #include <asm/hvm/support.h>
+ 
+-s8 __read_mostly hvm_port80_allowed = -1;
++int8_t __ro_after_init hvm_port80_allowed = -1;
+ boolean_param("hvm_port80", hvm_port80_allowed);
+ 
+ static int __init cf_check dmi_hvm_deny_port80(const struct dmi_system_id *id)
+diff --git a/xen/arch/x86/hvm/vioapic.c b/xen/arch/x86/hvm/vioapic.c
+index f896b9ea12..7c725f9e47 100644
+--- a/xen/arch/x86/hvm/vioapic.c
++++ b/xen/arch/x86/hvm/vioapic.c
+@@ -1,44 +1,43 @@
+ /*
+  *  Copyright (C) 2001  MandrakeSoft S.A.
+  *
+  *    MandrakeSoft S.A.
+  *    43, rue d'Aboukir
+  *    75002 Paris - France
+  *    http://www.linux-mandrake.com/
+  *    http://www.mandrakesoft.com/
+  *
+  *  This library is free software; you can redistribute it and/or
+  *  modify it under the terms of the GNU Lesser General Public
+  *  License as published by the Free Software Foundation; either
+  *  version 2 of the License, or (at your option) any later version.
+  *
+  *  This library is distributed in the hope that it will be useful,
+  *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  *  Lesser General Public License for more details.
+  *
+  *  You should have received a copy of the GNU Lesser General Public
+  *  License along with this library; If not, see <http://www.gnu.org/licenses/>.
+  *
+  *  Yunhong Jiang <yunhong.jiang@intel.com>
+  *  Ported to xen by using virtual IRQ line.
+  */
+ 
+ #include <xen/types.h>
+ #include <xen/mm.h>
+ #include <xen/xmalloc.h>
+ #include <xen/lib.h>
+ #include <xen/errno.h>
+ #include <xen/sched.h>
+ #include <xen/nospec.h>
+ #include <public/hvm/ioreq.h>
+ #include <asm/hvm/io.h>
+-#include <asm/hvm/vpic.h>
+ #include <asm/hvm/vlapic.h>
+ #include <asm/hvm/support.h>
+ #include <asm/current.h>
+ #include <asm/event.h>
+ #include <asm/io_apic.h>
+ 
+ /* HACK: Route IRQ0 only to VCPU0 to prevent time jumps. */
+ #define IRQ0_SPECIAL_ROUTING 1
+diff --git a/xen/arch/x86/hvm/viridian/viridian.c b/xen/arch/x86/hvm/viridian/viridian.c
+index d45751365f..90e749ceb5 100644
+--- a/xen/arch/x86/hvm/viridian/viridian.c
++++ b/xen/arch/x86/hvm/viridian/viridian.c
+@@ -787,20 +787,20 @@ static int hvcall_flush_ex(const union hypercall_input *input,
+ static void send_ipi(struct hypercall_vpmask *vpmask, uint8_t vector)
+ {
+     struct domain *currd = current->domain;
+     unsigned int nr = vpmask_nr(vpmask);
+     unsigned int vp;
+ 
+     if ( nr > 1 )
+         cpu_raise_softirq_batch_begin();
+ 
+-    for_each_set_bit ( vp, vpmask->mask, currd->max_vcpus )
++    bitmap_for_each ( vp, vpmask->mask, currd->max_vcpus )
+     {
+         struct vlapic *vlapic = vcpu_vlapic(currd->vcpu[vp]);
+ 
+         if ( vlapic_enabled(vlapic) )
+             vlapic_set_irq(vlapic, vector, 0);
+     }
+ 
+     if ( nr > 1 )
+         cpu_raise_softirq_batch_finish();
+ }
+@@ -904,132 +904,132 @@ static int hvcall_ipi_ex(const union hypercall_input *input,
+ int viridian_hypercall(struct cpu_user_regs *regs)
+ {
+     struct vcpu *curr = current;
+     struct domain *currd = curr->domain;
+     struct viridian_domain *vd = currd->arch.hvm.viridian;
+     int mode = hvm_guest_x86_mode(curr);
+     unsigned long input_params_gpa, output_params_gpa;
+     int rc = 0;
+     union hypercall_input input;
+     union hypercall_output output = {};
+ 
+     ASSERT(is_viridian_domain(currd));
+ 
+     switch ( mode )
+     {
+-    case 8:
++    case X86_MODE_64BIT:
+         input.raw = regs->rcx;
+         input_params_gpa = regs->rdx;
+         output_params_gpa = regs->r8;
+         break;
+ 
+-    case 4:
++    case X86_MODE_32BIT:
+         input.raw = (regs->rdx << 32) | regs->eax;
+         input_params_gpa = (regs->rbx << 32) | regs->ecx;
+         output_params_gpa = (regs->rdi << 32) | regs->esi;
+         break;
+ 
+     default:
+         goto out;
+     }
+ 
+     switch ( input.call_code )
+     {
+     case HVCALL_NOTIFY_LONG_SPIN_WAIT:
+         if ( !test_and_set_bit(_HCALL_spin_wait, vd->hypercall_flags) )
+             printk(XENLOG_G_INFO "d%d: VIRIDIAN HVCALL_NOTIFY_LONG_SPIN_WAIT\n",
+                    currd->domain_id);
+ 
+         /*
+          * See section 14.5.1 of the specification.
+          */
+-        do_sched_op(SCHEDOP_yield, guest_handle_from_ptr(NULL, void));
++        vcpu_yield();
+         break;
+ 
+     case HVCALL_FLUSH_VIRTUAL_ADDRESS_SPACE:
+     case HVCALL_FLUSH_VIRTUAL_ADDRESS_LIST:
+         if ( !test_and_set_bit(_HCALL_flush, vd->hypercall_flags) )
+             printk(XENLOG_G_INFO "%pd: VIRIDIAN HVCALL_FLUSH_VIRTUAL_ADDRESS_SPACE/LIST\n",
+                    currd);
+ 
+         rc = hvcall_flush(&input, &output, input_params_gpa,
+                           output_params_gpa);
+         break;
+ 
+     case HVCALL_FLUSH_VIRTUAL_ADDRESS_SPACE_EX:
+     case HVCALL_FLUSH_VIRTUAL_ADDRESS_LIST_EX:
+         if ( !test_and_set_bit(_HCALL_flush_ex, vd->hypercall_flags) )
+             printk(XENLOG_G_INFO "%pd: VIRIDIAN HVCALL_FLUSH_VIRTUAL_ADDRESS_SPACE/LIST_EX\n",
+                    currd);
+ 
+         rc = hvcall_flush_ex(&input, &output, input_params_gpa,
+                              output_params_gpa);
+         break;
+ 
+     case HVCALL_SEND_IPI:
+         if ( !test_and_set_bit(_HCALL_ipi, vd->hypercall_flags) )
+             printk(XENLOG_G_INFO "%pd: VIRIDIAN HVCALL_SEND_IPI\n",
+                    currd);
+ 
+         rc = hvcall_ipi(&input, &output, input_params_gpa,
+                         output_params_gpa);
+         break;
+ 
+     case HVCALL_SEND_IPI_EX:
+         if ( !test_and_set_bit(_HCALL_ipi_ex, vd->hypercall_flags) )
+             printk(XENLOG_G_INFO "%pd: VIRIDIAN HVCALL_SEND_IPI_EX\n",
+                    currd);
+ 
+         rc = hvcall_ipi_ex(&input, &output, input_params_gpa,
+                            output_params_gpa);
+         break;
+ 
+     default:
+         gprintk(XENLOG_WARNING, "unimplemented hypercall %04x\n",
+                 input.call_code);
+         /* Fallthrough. */
+     case HVCALL_EXT_CALL_QUERY_CAPABILITIES:
+         /*
+          * This hypercall seems to be erroneously issued by Windows
+          * despite EnableExtendedHypercalls not being set in CPUID leaf 2.
+          * Given that return a status of 'invalid code' has not so far
+          * caused any problems it's not worth logging.
+          */
+         rc = -EOPNOTSUPP;
+         break;
+     }
+ 
+  out:
+     switch ( rc )
+     {
+     case 0:
+         break;
+ 
+     case -ERESTART:
+         return HVM_HCALL_preempted;
+ 
+     case -EOPNOTSUPP:
+         output.result = HV_STATUS_INVALID_HYPERCALL_CODE;
+         break;
+ 
+     default:
+         ASSERT_UNREACHABLE();
+         /* Fallthrough */
+     case -EINVAL:
+         output.result = HV_STATUS_INVALID_PARAMETER;
+         break;
+     }
+ 
+     switch ( mode )
+     {
+-    case 8:
++    case X86_MODE_64BIT:
+         regs->rax = output.raw;
+         break;
+ 
+-    case 4:
++    case X86_MODE_32BIT:
+         regs->rdx = output.raw >> 32;
+         regs->rax = (uint32_t)output.raw;
+         break;
+     }
+ 
+     return HVM_HCALL_completed;
+ }
+@@ -1095,18 +1095,18 @@ void viridian_unmap_guest_page(struct viridian_page *vp)
+ static int cf_check viridian_save_domain_ctxt(
+     struct vcpu *v, hvm_domain_context_t *h)
+ {
+     const struct domain *d = v->domain;
+     const struct viridian_domain *vd = d->arch.hvm.viridian;
+-    struct hvm_viridian_domain_context ctxt = {
+-        .hypercall_gpa = vd->hypercall_gpa.raw,
+-        .guest_os_id = vd->guest_os_id.raw,
+-    };
++    struct hvm_viridian_domain_context ctxt = {};
+ 
+     if ( !is_viridian_domain(d) )
+         return 0;
+ 
++    ctxt.hypercall_gpa = vd->hypercall_gpa.raw;
++    ctxt.guest_os_id = vd->guest_os_id.raw,
++
+     viridian_time_save_domain_ctxt(d, &ctxt);
+     viridian_synic_save_domain_ctxt(d, &ctxt);
+ 
+     return (hvm_save_entry(VIRIDIAN_DOMAIN, 0, h, &ctxt) != 0);
+ }
+diff --git a/xen/arch/x86/hvm/vmsi.c b/xen/arch/x86/hvm/vmsi.c
+index e175b5eaa2..27b1f089e2 100644
+--- a/xen/arch/x86/hvm/vmsi.c
++++ b/xen/arch/x86/hvm/vmsi.c
+@@ -1,45 +1,45 @@
+ /*
+  *  Copyright (C) 2001  MandrakeSoft S.A.
+  *
+  *    MandrakeSoft S.A.
+  *    43, rue d'Aboukir
+  *    75002 Paris - France
+  *    http://www.linux-mandrake.com/
+  *    http://www.mandrakesoft.com/
+  *
+  *  This library is free software; you can redistribute it and/or
+  *  modify it under the terms of the GNU Lesser General Public
+  *  License as published by the Free Software Foundation; either
+  *  version 2 of the License, or (at your option) any later version.
+  *
+  *  This library is distributed in the hope that it will be useful,
+  *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+  *  Lesser General Public License for more details.
+  *
+  *  You should have received a copy of the GNU Lesser General Public
+  *  License along with this library; If not, see <http://www.gnu.org/licenses/>.
+  *
+  * Support for virtual MSI logic
+  * Will be merged it with virtual IOAPIC logic, since most is the same
+ */
+ 
++#include <xen/io.h>
+ #include <xen/types.h>
+ #include <xen/mm.h>
+ #include <xen/xmalloc.h>
+ #include <xen/lib.h>
+ #include <xen/errno.h>
+ #include <xen/nospec.h>
+ #include <xen/sched.h>
+ #include <xen/softirq.h>
+ #include <xen/irq.h>
+ #include <xen/vpci.h>
+ #include <public/hvm/ioreq.h>
+ #include <asm/hvm/emulate.h>
+ #include <asm/hvm/io.h>
+-#include <asm/hvm/vpic.h>
+ #include <asm/hvm/vlapic.h>
+ #include <asm/hvm/support.h>
+ #include <asm/current.h>
+ #include <asm/event.h>
+ #include <asm/io_apic.h>
+@@ -289,83 +289,41 @@ static unsigned int get_adjacent_idx(
+ static void adjacent_read(
+     const struct msixtbl_entry *entry,
+     paddr_t address, unsigned int len, uint64_t *pval)
+ {
+     const void __iomem *hwaddr;
+     unsigned int fixmap_idx;
+ 
+     ASSERT(IS_ALIGNED(address, len));
+ 
+     *pval = ~0UL;
+ 
+     fixmap_idx = get_adjacent_idx(entry, address, false);
+ 
+     if ( !fixmap_idx )
+         return;
+ 
+     hwaddr = fix_to_virt(fixmap_idx) + PAGE_OFFSET(address);
+ 
+-    switch ( len )
+-    {
+-    case 1:
+-        *pval = readb(hwaddr);
+-        break;
+-
+-    case 2:
+-        *pval = readw(hwaddr);
+-        break;
+-
+-    case 4:
+-        *pval = readl(hwaddr);
+-        break;
+-
+-    case 8:
+-        *pval = readq(hwaddr);
+-        break;
+-
+-    default:
+-        ASSERT_UNREACHABLE();
+-        break;
+-    }
++    *pval = read_mmio(hwaddr, len);
+ }
+ 
+ static void adjacent_write(
+     const struct msixtbl_entry *entry,
+     paddr_t address, unsigned int len, uint64_t val)
+ {
+     void __iomem *hwaddr;
+     unsigned int fixmap_idx;
+ 
+     ASSERT(IS_ALIGNED(address, len));
+ 
+     fixmap_idx = get_adjacent_idx(entry, address, true);
+ 
+     if ( !fixmap_idx )
+         return;
+ 
+     hwaddr = fix_to_virt(fixmap_idx) + PAGE_OFFSET(address);
+ 
+-    switch ( len )
+-    {
+-    case 1:
+-        writeb(val, hwaddr);
+-        break;
+-
+-    case 2:
+-        writew(val, hwaddr);
+-        break;
+-
+-    case 4:
+-        writel(val, hwaddr);
+-        break;
+-
+-    case 8:
+-        writeq(val, hwaddr);
+-        break;
+-
+-    default:
+-        ASSERT_UNREACHABLE();
+-        break;
+-    }
++    write_mmio(hwaddr, val, len);
+ }
+ 
+ static int cf_check msixtbl_read(
+diff --git a/xen/arch/x86/hvm/vpic.c b/xen/arch/x86/hvm/vpic.c
+index 7c3b5c7254..30ce367c08 100644
+--- a/xen/arch/x86/hvm/vpic.c
++++ b/xen/arch/x86/hvm/vpic.c
+@@ -46,18 +46,17 @@
+ /* Return the highest priority found in mask. Return 8 if none. */
+ #define VPIC_PRIO_NONE 8
+ static int vpic_get_priority(struct hvm_hw_vpic *vpic, uint8_t mask)
+ {
+-    int prio;
+-
+     ASSERT(vpic_is_locked(vpic));
+ 
+     if ( mask == 0 )
+         return VPIC_PRIO_NONE;
+ 
+-    /* prio = ffs(mask ROR vpic->priority_add); */
+-    asm ( "ror %%cl,%b1 ; rep; bsf %1,%0"
+-          : "=r" (prio) : "q" ((uint32_t)mask), "c" (vpic->priority_add) );
+-    return prio;
++    /*
++     * We use __builtin_ctz() rather than ffs() because the compiler can't
++     * reason that a nonzero mask rotated is still nonzero.
++     */
++    return __builtin_ctz(ror8(mask, vpic->priority_add));
+ }
+ 
+ /* Return the PIC's highest priority pending interrupt. Return -1 if none. */
+@@ -186,152 +185,147 @@ static int vpic_intack(struct hvm_hw_vpic *vpic)
+ static void vpic_ioport_write(
+     struct hvm_hw_vpic *vpic, uint32_t addr, uint32_t val)
+ {
+     int priority, cmd;
+     uint8_t mask;
+     bool unmasked = false;
+ 
+     vpic_lock(vpic);
+ 
+     if ( (addr & 1) == 0 )
+     {
+         if ( val & 0x10 )
+         {
+-            unsigned int pending = vpic->isr | (vpic->irr & ~vpic->elcr);
++            uint8_t pending = vpic->isr | (vpic->irr & ~vpic->elcr);
+ 
+             /* ICW1 */
+             /* Clear edge-sensing logic. */
+             vpic->irr &= vpic->elcr;
+ 
+             /* No interrupts masked or in service. */
+             vpic->imr = vpic->isr = 0;
+ 
+             /* IR7 is lowest priority. */
+             vpic->priority_add = 0;
+             vpic->rotate_on_auto_eoi = 0;
+ 
+             vpic->special_mask_mode = 0;
+             vpic->readsel_isr = 0;
+             vpic->poll = 0;
+ 
+             if ( !(val & 1) )
+             {
+                 /* NO ICW4: ICW4 features are cleared. */
+                 vpic->auto_eoi = 0;
+                 vpic->special_fully_nested_mode = 0;
+             }
+ 
+             vpic->init_state = ((val & 3) << 2) | 1;
+             vpic_update_int_output(vpic);
+             vpic_unlock(vpic);
+ 
+             /*
+              * Forward the EOI of any pending or in service interrupt that has
+              * been cleared from IRR or ISR, or else the dpci logic will get
+              * out of sync with the state of the interrupt controller.
+              */
+-            while ( pending )
+-            {
+-                unsigned int pin = __scanbit(pending, 8);
+-
+-                ASSERT(pin < 8);
++            for_each_set_bit ( pin, pending )
+                 hvm_dpci_eoi(current->domain,
+                              hvm_isa_irq_to_gsi((addr >> 7) ? (pin | 8) : pin));
+-                __clear_bit(pin, &pending);
+-            }
+             return;
+         }
+         else if ( val & 0x08 )
+         {
+             /* OCW3 */
+             if ( val & 0x04 )
+                 vpic->poll = 1;
+             if ( val & 0x02 )
+                 vpic->readsel_isr = val & 1;
+             if ( val & 0x40 )
+                 vpic->special_mask_mode = (val >> 5) & 1;
+         }
+         else
+         {
+             unsigned int pin;
+ 
+             /* OCW2 */
+             cmd = val >> 5;
+             switch ( cmd )
+             {
+             case 0: /* Rotate in AEOI Mode (Clear) */
+             case 4: /* Rotate in AEOI Mode (Set)   */
+                 vpic->rotate_on_auto_eoi = cmd >> 2;
+                 break;
+             case 1: /* Non-Specific EOI            */
+             case 5: /* Non-Specific EOI & Rotate   */
+                 mask = vpic->isr;
+                 if ( vpic->special_mask_mode )
+                     mask &= ~vpic->imr; /* SMM: ignore masked IRs. */
+                 priority = vpic_get_priority(vpic, mask);
+                 if ( priority == VPIC_PRIO_NONE )
+                     break;
+                 pin = (priority + vpic->priority_add) & 7;
+                 goto common_eoi;
+ 
+             case 3: /* Specific EOI                */
+             case 7: /* Specific EOI & Rotate       */
+                 pin = val & 7;
+ 
+             common_eoi:
+                 vpic->isr &= ~(1 << pin);
+                 if ( cmd == 7 || cmd == 5 )
+                     vpic->priority_add = (pin + 1) & 7;
+                 /* Release lock and EOI the physical interrupt (if any). */
+                 vpic_update_int_output(vpic);
+                 vpic_unlock(vpic);
+                 hvm_dpci_eoi(current->domain,
+                              hvm_isa_irq_to_gsi((addr >> 7) ? (pin | 8) : pin));
+                 return; /* bail immediately */
+             case 6: /* Set Priority                */
+                 vpic->priority_add = (val + 1) & 7;
+                 break;
+             }
+         }
+     }
+     else
+     {
+         switch ( vpic->init_state & 3 )
+         {
+         case 0:
+             /* OCW1 */
+             unmasked = vpic->imr & (~val);
+             vpic->imr = val;
+             break;
+         case 1:
+             /* ICW2 */
+             vpic->irq_base = val & 0xf8;
+             vpic->init_state++;
+             if ( !(vpic->init_state & 8) )
+                 break; /* CASCADE mode: wait for write to ICW3. */
+             /* SNGL mode: fall through (no ICW3). */
++            fallthrough;
+         case 2:
+             /* ICW3 */
+             vpic->init_state++;
+             if ( !(vpic->init_state & 4) )
+             {
+                 vpic->init_state = 0; /* No ICW4: init done */
+                 unmasked = true;
+             }
+             break;
+         case 3:
+             /* ICW4 */
+             vpic->special_fully_nested_mode = (val >> 4) & 1;
+             vpic->auto_eoi = (val >> 1) & 1;
+             vpic->init_state = 0;
+             unmasked = true;
+             break;
+         }
+     }
+ 
+     vpic_update_int_output(vpic);
+ 
+     vpic_unlock(vpic);
+ 
+     if ( unmasked )
+         pt_may_unmask_irq(vpic_domain(vpic), NULL);
+ }
+@@ -519,17 +513,17 @@ void vpic_init(struct domain *d)
+ void vpic_irq_positive_edge(struct domain *d, int irq)
+ {
+     struct hvm_hw_vpic *vpic = &d->arch.hvm.vpic[!!(irq & 8)];
+     uint8_t mask = 1 << (irq & 7);
+ 
+     ASSERT(has_vpic(d));
+-    ASSERT(irq <= 15);
++    ASSERT(irq < NR_ISA_IRQS);
+     ASSERT(vpic_is_locked(vpic));
+ 
+     TRACE_TIME(TRC_HVM_EMUL_PIC_POSEDGE, irq);
+     if ( irq == 2 )
+         return;
+ 
+     vpic->irr |= mask;
+     if ( !(vpic->imr & mask) )
+         vpic_update_int_output(vpic);
+ }
+@@ -537,17 +531,17 @@ void vpic_irq_positive_edge(struct domain *d, int irq)
+ void vpic_irq_negative_edge(struct domain *d, int irq)
+ {
+     struct hvm_hw_vpic *vpic = &d->arch.hvm.vpic[!!(irq & 8)];
+     uint8_t mask = 1 << (irq & 7);
+ 
+     ASSERT(has_vpic(d));
+-    ASSERT(irq <= 15);
++    ASSERT(irq < NR_ISA_IRQS);
+     ASSERT(vpic_is_locked(vpic));
+ 
+     TRACE_TIME(TRC_HVM_EMUL_PIC_NEGEDGE, irq);
+     if ( irq == 2 )
+         return;
+ 
+     vpic->irr &= ~mask;
+     if ( !(vpic->imr & mask) )
+         vpic_update_int_output(vpic);
+ }
+diff --git a/xen/arch/x86/hvm/vpt.c b/xen/arch/x86/hvm/vpt.c
+index e1d6845a28..50ed738998 100644
+--- a/xen/arch/x86/hvm/vpt.c
++++ b/xen/arch/x86/hvm/vpt.c
+@@ -48,19 +48,19 @@ uint64_t hvm_get_guest_time_fixed(const struct vcpu *v, uint64_t at_tsc)
+     return now + v->arch.hvm.stime_offset;
+ }
+ 
+-void hvm_set_guest_time(struct vcpu *v, u64 guest_time)
++static void hvm_set_guest_time(struct vcpu *v, u64 guest_time)
+ {
+     u64 offset = guest_time - hvm_get_guest_time(v);
+ 
+     if ( offset )
+     {
+         v->arch.hvm.stime_offset += offset;
+         /*
+          * If hvm.stime_offset is updated make sure to
+          * also update vcpu time, since this value is used to
+          * calculate the TSC.
+          */
+         if ( v == current )
+             update_vcpu_system_time(v);
+     }
+ }
+@@ -97,56 +97,55 @@ static int pt_irq_vector(struct periodic_time *pt, enum hvm_intsrc src)
+ static int pt_irq_masked(struct periodic_time *pt)
+ {
+     struct vcpu *v = pt->vcpu;
+     unsigned int gsi = pt->irq;
+ 
+     switch ( pt->source )
+     {
+     case PTSRC_lapic:
+     {
+         struct vlapic *vlapic = vcpu_vlapic(v);
+ 
+         return (!vlapic_enabled(vlapic) ||
+                 (vlapic_get_reg(vlapic, APIC_LVTT) & APIC_LVT_MASKED));
+     }
+ 
+     case PTSRC_isa:
+     {
+         uint8_t pic_imr = v->domain->arch.hvm.vpic[pt->irq >> 3].imr;
+ 
+         /* Check if the interrupt is unmasked in the PIC. */
+         if ( !(pic_imr & (1 << (pt->irq & 7))) && vlapic_accept_pic_intr(v) )
+             return 0;
+ 
+         gsi = hvm_isa_irq_to_gsi(pt->irq);
+     }
+-
+-    /* Fallthrough to check if the interrupt is masked on the IO APIC. */
++        fallthrough;
+     case PTSRC_ioapic:
+     {
+         int mask = vioapic_get_mask(v->domain, gsi);
+ 
+         if ( mask < 0 )
+         {
+             dprintk(XENLOG_WARNING,
+                     "d%d: invalid GSI (%u) for platform timer\n",
+                     v->domain->domain_id, gsi);
+             domain_crash(v->domain);
+             return -1;
+         }
+ 
+         return mask;
+     }
+     }
+ 
+     ASSERT_UNREACHABLE();
+     return 1;
+ }
+ 
+ /*
+  * Functions which read (maybe write) all periodic_time instances
+  * attached to a particular vCPU use pt_vcpu_{un}lock locking helpers.
+  *
+  * Such users are explicitly forbidden from changing the value of the
+  * pt->vcpu field, because another thread holding the pt_migrate lock
+  * may already be spinning waiting for your vcpu lock.
+  */
+@@ -490,70 +489,70 @@ void pt_migrate(struct vcpu *v)
+ void create_periodic_time(
+     struct vcpu *v, struct periodic_time *pt, uint64_t delta,
+     uint64_t period, uint8_t irq, time_cb *cb, void *data, bool level)
+ {
+     if ( !pt->source ||
+-         (irq >= NR_ISAIRQS && pt->source == PTSRC_isa) ||
++         (irq >= NR_ISA_IRQS && pt->source == PTSRC_isa) ||
+          (level && period) ||
+          (pt->source == PTSRC_ioapic ? irq >= hvm_domain_irq(v->domain)->nr_gsis
+                                      : level) )
+     {
+         ASSERT_UNREACHABLE();
+         return;
+     }
+ 
+     destroy_periodic_time(pt);
+ 
+     write_lock(&v->domain->arch.hvm.pl_time->pt_migrate);
+ 
+     pt->pending_intr_nr = 0;
+     pt->do_not_freeze = 0;
+     pt->irq_issued = 0;
+ 
+     /* Periodic timer must be at least 0.1ms. */
+     if ( (period < 100000) && period )
+     {
+         if ( !test_and_set_bool(pt->warned_timeout_too_short) )
+             gdprintk(XENLOG_WARNING, "HVM_PlatformTime: program too "
+                      "small period %"PRIu64"\n", period);
+         period = 100000;
+     }
+ 
+     pt->period = period;
+     pt->vcpu = v;
+     pt->last_plt_gtime = hvm_get_guest_time(pt->vcpu);
+     pt->irq = irq;
+     pt->one_shot = !period;
+     pt->level = level;
+     pt->scheduled = NOW() + delta;
+ 
+     if ( !pt->one_shot )
+     {
+         if ( v->domain->arch.hvm.params[HVM_PARAM_VPT_ALIGN] )
+         {
+             pt->scheduled = align_timer(pt->scheduled, pt->period);
+         }
+         else if ( pt->source == PTSRC_lapic )
+         {
+             /*
+              * Offset LAPIC ticks from other timer ticks. Otherwise guests
+              * which use LAPIC ticks for process accounting can see long
+              * sequences of process ticks incorrectly accounted to interrupt
+              * processing (seen with RHEL3 guest).
+              */
+             pt->scheduled += delta >> 1;
+         }
+     }
+ 
+     pt->cb = cb;
+     pt->priv = data;
+ 
+     init_timer(&pt->timer, pt_timer_fn, pt, v->processor);
+     set_timer(&pt->timer, pt->scheduled);
+ 
+     pt_vcpu_lock(v);
+     pt->on_list = 1;
+     list_add(&pt->list, &v->arch.hvm.tm_list);
+     pt_vcpu_unlock(v);
+ 
+     write_unlock(&v->domain->arch.hvm.pl_time->pt_migrate);
+ }

@@ -1,0 +1,99 @@
+diff --git a/config.ml b/config.ml
+index 82b297b..c9e90eb 100644
+--- a/config.ml
++++ b/config.ml
+@@ -16,12 +16,12 @@ let main =
+       [
+         package "vchan" ~min:"4.0.2";
+         package "shared-memory-ring" ~min:"3.0.0";
+-        package "mirage-net-xen" ~min:"2.1.3";
++        package "mirage-net-xen" ~min:"2.1.9";
+         package "mirage-qubes" ~min:"0.11.0";
+         package "mirage-xen" ~min:"8.0.0";
+         package "ipaddr";
+         package "ethernet" ~min:"3.0.0";
+-        package "arp" ~min:"2.3.0" ~sublibs:[ "mirage" ];
++        package "arp" ~min:"4.1.0" ~sublibs:[ "mirage" ];
+         package ~sublibs:[ "mirage" ] "miragevpn";
+         package "mirage-nat" ~min:"3.0.0";
+       ]
+diff --git a/vif.ml b/vif.ml
+index 6c8d6e4..fd21cae 100644
+--- a/vif.ml
++++ b/vif.ml
+@@ -9,31 +9,49 @@ module Netbackend = Backend.Make (Xenstore.Make (Xen_os.Xs))
+                <-[client_ethernetn]-> [clientN]
+ *)
+ module Client_ethernet = Ethernet.Make (Netbackend)
+-module Underlying_arp = Arp.Make (Client_ethernet)
+ 
+ module Client_arp = struct
+   type t =
+-    { arp : Underlying_arp.t
++    { ethernet : Client_ethernet.t
++    ; my_ip : Ipaddr.V4.t
+     ; your_ip : Ipaddr.V4.t
+     ; my_mac : Macaddr.t
+     ; your_mac : Macaddr.t }
+ 
+-  let connect ~my_mac your_ip ~your_mac ethernet =
+-    let open Lwt.Syntax in
+-    let* arp = Underlying_arp.connect ethernet in
+-    Lwt.return { arp ; your_ip ; my_mac ; your_mac }
++  let connect ~my_ip ~my_mac your_ip ~your_mac ethernet =
++    Lwt.return { ethernet ; my_ip ; your_ip ; my_mac ; your_mac }
+ 
+-  type error = Underlying_arp.error
+-  let pp_error = Underlying_arp.pp_error
++  type error = Arp.error
++  let pp_error = Arp.pp_error
+ 
+   let disconnect _ = Lwt.return_unit
+-  let get_ips t = Underlying_arp.get_ips t.arp
+-  let set_ips t ips = Underlying_arp.set_ips t.arp ips
+-  let remove_ip t ip = Underlying_arp.remove_ip t.arp ip
+-  let add_ip t ip = Underlying_arp.add_ip t.arp ip
+-  let input t buf = Underlying_arp.input t.arp buf
++  let get_ips t = [ t.my_ip ]
++  let set_ips _ _ = Lwt.return_unit
++  let remove_ip _ _ = Lwt.return_unit
++  let add_ip _ _ = Lwt.return_unit
+   let pp ppf _ = Fmt.string ppf "arp"
+ 
++  let input t buf =
++    match Arp_packet.decode buf with
++    | Error _ -> Lwt.return_unit
++    | Ok arp ->
++      if arp.Arp_packet.operation = Arp_packet.Request
++         && Ipaddr.V4.compare arp.Arp_packet.target_ip t.your_ip <> 0
++         && (Ipaddr.V4.compare arp.Arp_packet.target_ip t.my_ip = 0
++             || (Ipaddr.V4.to_octets arp.Arp_packet.target_ip).[3] = '\x01')
++      then
++        let open Lwt.Infix in
++        let reply = Arp_packet.{
++          operation = Reply;
++          source_mac = t.my_mac;
++          source_ip = arp.target_ip;
++          target_mac = arp.source_mac;
++          target_ip = arp.source_ip;
++        } in
++        Client_ethernet.write t.ethernet arp.source_mac `ARP (fun b ->
++          Arp_packet.encode_into reply b; Arp_packet.size) >|= ignore
++      else Lwt.return_unit
++
+   let query t ip =
+     if Ipaddr.V4.compare t.your_ip ip = 0
+     then Lwt.return_ok t.your_mac else Lwt.return_ok t.my_mac
+@@ -55,9 +73,9 @@ let make backend { Dao.Client_vif.domid; _ } ~gateway ipaddr =
+   let ((my_mac, your_mac) as mac) =
+     (Client_ethernet.mac ethernet, Netbackend.frontend_mac backend)
+   in
+-  let ((_my_ip, your_ip) as ipaddr) = (gateway, ipaddr) in
+-  let* arp = Client_arp.connect ~my_mac your_ip ~your_mac ethernet in
+-  let* ip = Client_ip.connect ~cidr:(Ipaddr.V4.Prefix.make 0 your_ip) ~gateway ethernet arp in
++  let ((my_ip, your_ip) as ipaddr) = (gateway, ipaddr) in
++  let* arp = Client_arp.connect ~my_ip ~my_mac your_ip ~your_mac ethernet in
++  let* ip = Client_ip.connect ~no_init:true ~cidr:(Ipaddr.V4.Prefix.make 0 your_ip) ~gateway ethernet arp in
+   Lwt.return { mac; ip; ethernet; arp; ipaddr; domid }
+ 
+ let pp ppf { ipaddr = _, ip; mac = _, mac; domid; _ } =

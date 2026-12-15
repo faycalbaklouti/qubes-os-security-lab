@@ -1,0 +1,115 @@
+{
+  "lane": "EXP-U30",
+  "generated": "2026-12-13T17:02:14.309Z",
+  "lab": {
+    "host": "aws3",
+    "lab": "u30 (destroyed)",
+    "dom0_boot_id": "d4945ae8-e0a9-4030-8d30-4fa6e14f970c",
+    "ksm_l0": true,
+    "qubes": "4.3.2",
+    "qubes_core_dom0": "4.3.53",
+    "xen": "4.19.6"
+  },
+  "findings": [
+    {
+      "id": "EXP-U30-01",
+      "title": "Nvidia driver guide (forum 18987): RPM Fusion route installs packages built in an app qube into dom0 without a warning",
+      "component": "Qubes Forum guide 18987 \"Nvidia proprietary driver installation\", section \"RpmFusion packages\"",
+      "version": "forum post last edited 2023-08-15; tested on Qubes OS 4.3.2 dom0 (dnf5 5.2.17.0, rpm 4.20.1)",
+      "attacker": "whoever controls the app qube used to build the packages (any compromise of that qube before or during the build)",
+      "victim": "dom0",
+      "config": "opt-in: readers who follow the guide's RPM Fusion route",
+      "boundary": "app qube -> dom0 (packages built in a qube installed as root in dom0)",
+      "severity": "medium (proposed; consequence is dom0 control, precondition is a compromised build qube and the reader's choice of route)",
+      "evidence_tier": "live nested lab (benign unsigned stand-in package, transfer by qvm-run --pass-io, install by yum/dnf5)",
+      "reproduced": true,
+      "poc_path": "finding-01/poc/",
+      "patch_path": null,
+      "upstream_repo": "forum.qubes-os.org/t/18987 (guide text; no code repository)",
+      "upstream": "tracker-only: forum guide, the user decides whether to post",
+      "duplicate_check": "tracker and runs grep (work/cov-files.txt): topic 18987 not audited before; community lane c1 audited Qubes-Community/Contents code, not this doc's steps"
+    },
+    {
+      "id": "EXP-U30-02",
+      "title": "Salt beginner's guide (forum 20126): sys-backup firewall rules written to firewall.xml stay inactive until qubesd and the qube restart",
+      "component": "Qubes Forum guide 20126 \"Qubes Salt Beginner's Guide\", section 3.4 backup--set-firewall-rules",
+      "version": "forum post last edited 2026-04-25; tested with qubes-core-dom0 4.3.53, qubes-mgmt-salt-dom0-qvm 4.3.8",
+      "attacker": "none needed (functional gap); any process in sys-backup gets the unrestricted network the guide says it removes",
+      "victim": "sys-backup network restriction",
+      "config": "opt-in: readers who used section 3.3 (or otherwise started sys-backup) before applying section 3.4, until the next reboot",
+      "boundary": "qube firewall (sys-backup -> any internet host)",
+      "severity": "low (proposed)",
+      "evidence_tier": "live nested lab (guide states run with qubesctl; qubesd, QubesDB and curl checked in each scenario)",
+      "reproduced": true,
+      "poc_path": "finding-02/poc/",
+      "patch_path": null,
+      "upstream_repo": "forum.qubes-os.org/t/20126 (guide text)",
+      "upstream": "tracker-only: forum guide, the user decides whether to post",
+      "duplicate_check": "tracker and runs grep: topic 20126 not audited before (only READMEs linking it); not a Qubes bug (qubesd does not watch firewall.xml)"
+    },
+    {
+      "id": "EXP-U30-03",
+      "title": "CUDA passthrough guide (forum 9515): the stubdomain patch it points to stops every HVM from starting on Qubes OS 4.3.2",
+      "component": "Qubes Forum guide 9515 step \"patch the stubdom-linux-rootfs.gz file\" (Qubes-Community windows-gaming-hvm R4.1 section)",
+      "version": "guide from 2022 (last edit 2023-09-12); tested with xen-hvm-stubdom-linux 4.3.4, Xen 4.19.6",
+      "attacker": "none (reliability)",
+      "victim": "every HVM, including sys-net and sys-usb on default installs",
+      "config": "opt-in: readers who apply the patch on 4.2/4.3 (the guide's link now returns 404)",
+      "boundary": "none crossed; availability of the network and USB qubes",
+      "severity": "low (proposed; reliability, no security impact)",
+      "evidence_tier": "live nested lab (patch applied verbatim, two HVM starts, stubdomain console panic, xenstore permissions, restore)",
+      "reproduced": true,
+      "poc_path": "finding-03/poc/",
+      "patch_path": null,
+      "upstream_repo": "forum.qubes-os.org/t/9515 (guide text); upstream fix QubesOS/qubes-issues#4321 (closed 2024-01-09)",
+      "upstream": "tracker-only: forum guide, the user decides whether to post",
+      "duplicate_check": "tracker and runs grep: topic 9515 not audited before; EXP-U16 audited the shipped stubdomain rootfs/init, not this guide patch"
+    }
+  ],
+  "observations": [
+    {
+      "id": "EXP-U30-obs-waydroid",
+      "guide": 23356,
+      "text": "waydroid-firewall.service inbound rule (oifname waydroid0 iifgroup 1 accept) is redundant on shipped 4.3.2 (qubes-core-agent-networking 4.3.48 forward chain: policy accept, no uplink drop); would re-open the path once the qubes-issues#11320 uplink drop ships",
+      "evidence": "lab/t6.log"
+    },
+    {
+      "id": "EXP-U30-obs-ramqube",
+      "guide": 21532,
+      "text": "script turns dom0 disk swap off and leaves it off; RAM qube disk writes consume dom0 RAM up to the tmpfs size (1018 MiB in the lab) and then fail inside the qube; availability only",
+      "evidence": "lab/t3.log"
+    },
+    {
+      "id": "EXP-U30-obs-sysusb",
+      "guide": 23380,
+      "text": "always-on-qube.path restarts sys-usb 42 s after the user shuts it down",
+      "evidence": "lab/t6.log"
+    },
+    {
+      "id": "EXP-U30-obs-pci",
+      "guide": 9515,
+      "text": "permissive=True gives writeFiltering=\"no\"; misspelled no_strict_reset is accepted and ignored (no nostrictreset attribute)",
+      "evidence": "lab/t4.log"
+    },
+    {
+      "id": "EXP-U30-obs-automation",
+      "guide": 19000,
+      "text": "gpu_template install.sh computes rd.qubes.hide_pci=01.0 from 00:01.0; pciback rejects it (fails closed); functional bug in a third-party script",
+      "evidence": "lab/t1-grub-t5-t7.log"
+    },
+    {
+      "id": "EXP-U30-obs-grub",
+      "guide": 18987,
+      "text": "whole-value GRUB_CMDLINE_LINUX drops rd.luks.uuid and rd.lvm.lv but keeps rd.qubes.hide_all_usb (installer appends it on its own line); boot not tested",
+      "evidence": "lab/t1-grub-t5-t7.log"
+    },
+    {
+      "id": "EXP-U30-obs-salt-secrets",
+      "guide": 20126,
+      "text": "secrets in Salt state files are copied to management disposables (qubessalt copytree(/srv)); not an escalation",
+      "evidence": "lab/interactive-checks.txt"
+    }
+  ],
+  "judge_queue": [],
+  "judge_queue_note": "no manifests: all findings are tracker-only forum-guide notes; the queue takes GitHub and mail texts only"
+}

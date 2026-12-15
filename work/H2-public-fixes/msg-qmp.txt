@@ -1,0 +1,22 @@
+libxl: reject QMP replies to commands not yet sent
+
+libxl__ev_qmp only expects a reply once the command it belongs to has
+been written to the socket.  It checks the id of a reply, but not
+whether the command with that id has actually gone out:
+
+- A reply to qmp_capabilities that arrives together with the greeting,
+  before the POLLOUT handler has sent the command, moves the state to
+  waiting_reply while ev->tx_buf is still set.  The next POLLOUT then
+  trips assert(!ev->tx_buf) in qmp_ev_callback_writable(), aborting the
+  process (xl or the libxl user).
+
+- In waiting_reply, a second reply carrying the id of the previous
+  command is taken as the reply to the caller's command, although that
+  command (ev->msg) has not been sent yet, and the callback is invoked
+  with that data.
+
+QEMU never does either of these, but the QMP peer is the device model,
+and in the stub domain case it runs in another domain.  Treat such a
+reply as a protocol error, like a reply with a wrong id.
+
+Fixes: a40e753fa1fe ("libxl_qmp: Implementation of libxl__ev_qmp_*")

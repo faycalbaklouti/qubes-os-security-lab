@@ -1,0 +1,741 @@
+# QubesOS/qubes-core-admin#999 diff at head cbb0d31331fbda6254abc3334a99444c07b8b0e8 (read 2026-12-13T00:16:48Z)
+diff --git a/qubes/app.py b/qubes/app.py
+index d42c28fa3..61fa57198 100644
+--- a/qubes/app.py
++++ b/qubes/app.py
+@@ -1992,6 +1992,8 @@ def on_domain_pre_deleted(self, event, vm):
+     @qubes.events.handler("domain-delete")
+     def on_domain_deleted(self, event, vm):
+         # pylint: disable=unused-argument
++        if getattr(vm, "_firewall", None) is not None:
++            vm.firewall.close()
+         for propname in (
+             "default_guivm",
+             "default_netvm",
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 699542760..8051d0b7e 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -241,7 +241,7 @@ def api_rule(self):
+ 
+     @property
+     def expired(self):
+-        return self.datetime < datetime.datetime.now()
++        return self.datetime <= datetime.datetime.now()
+ 
+ 
+ class Comment(RuleOption):
+@@ -448,6 +448,7 @@ def __init__(self, vm, load=True):
+         self.vm = vm
+         #: firewall rules
+         self.rules = []
++        self._expire_timer = None
+ 
+         if load:
+             self.load()
+@@ -480,8 +481,9 @@ def clone(self, other):
+             new_rule.clone_properties(rule)
+             rules.append(new_rule)
+         self.rules = rules
++        self._schedule_expire(self._nearest_expire())
+ 
+-    def load(self):
++    def _load_rules(self):
+         """Load firewall settings from a file"""
+         firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
+         if os.path.exists(firewall_conf):
+@@ -500,6 +502,11 @@ def load(self):
+         else:
+             self.load_defaults()
+ 
++    def load(self):
++        """Load firewall settings from a file"""
++        self._load_rules()
++        self._schedule_expire(self._nearest_expire())
++
+     def load_v2(self, xml_root):
+         """Load new (Qubes >= 4.0) firewall XML format"""
+         xml_rules = xml_root.find("rules")
+@@ -507,30 +514,109 @@ def load_v2(self, xml_root):
+             rule = Rule(xml_rule)
+             self.rules.append(rule)
+ 
++    def _nearest_expire(self):
++        """Return earliest expiration time among current rules, or None."""
++        return min(
++            (rule.expire.datetime for rule in self.rules if rule.expire),
++            default=None,
++        )
++
+     def _expire_rules(self):
+-        """Function called to reload expired rules"""
+-        self.load()
+-        # this will both save rules skipping those expired and trigger
+-        # QubesDB update; and possibly schedule another timer
+-        self.save()
++        """Remove expired rules from ``self.rules``.
+ 
+-    def save(self):
+-        """Save firewall rules to a file"""
+-        firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
++        Return ``(expired, nearest_expire)`` where ``expired`` is True if any
++        rule was removed and ``nearest_expire`` is the earliest remaining
++        expiration time, or ``None`` if no remaining rule expires.
++        """
++        now = datetime.datetime.now()
++        new_rules = []
++        expired = False
+         nearest_expire = None
+-
+-        xml_root = lxml.etree.Element("firewall", version=str(2))
+-
+-        xml_rules = lxml.etree.Element("rules")
+         for rule in self.rules:
+             if rule.expire:
+-                if rule.expire and rule.expire.expired:
++                if rule.expire.datetime <= now:
++                    expired = True
+                     continue
+                 if (
+                     nearest_expire is None
+                     or rule.expire.datetime < nearest_expire
+                 ):
+                     nearest_expire = rule.expire.datetime
++            new_rules.append(rule)
++        if expired:
++            self.rules = new_rules
++        return expired, nearest_expire
++
++    def _on_expire_timer(self):
++        """Timer callback to reload and drop expired rules."""
++        self.close()
++        if self.vm not in self.vm.app.domains:
++            return
++        firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
++        nearest_expire = None
++        try:
++            has_file = os.path.exists(firewall_conf)
++            if has_file:
++                self._load_rules()
++            expired, nearest_expire = self._expire_rules()
++            if not expired:
++                return
++            if has_file:
++                # save() writes remaining rules, fires firewall-changed,
++                # and schedules the next timer
++                self.save()
++                nearest_expire = None
++            else:
++                self.vm.fire_event("firewall-changed")
++        except (
++            OSError,
++            ValueError,
++            lxml.etree.XMLSyntaxError,
++            qubes.exc.QubesException,
++        ) as err:
++            self.vm.log.warning(
++                "Failed to expire firewall rules for %s: %s",
++                self.vm.name,
++                str(err),
++            )
++        finally:
++            if self._expire_timer is None and self.vm in self.vm.app.domains:
++                self._schedule_expire(nearest_expire)
++
++    def _schedule_expire(self, nearest_expire):
++        """Schedule expiration callback for ``nearest_expire``."""
++        self.close()
++        if nearest_expire is None or self.vm.app.vmm.offline_mode:
++            return
++        try:
++            loop = asyncio.get_event_loop()
++        except RuntimeError:
++            return
++        if loop.is_closed():
++            return
++        # by documentation call_at use loop.time() clock, which not
++        # necessary must be the same as time module; calculate delay and
++        # use call_later instead
++        expire_when = (nearest_expire - datetime.datetime.now()).total_seconds()
++        delay = 0.0 if expire_when <= 0.0 else expire_when + 0.01
++        self._expire_timer = loop.call_later(delay, self._on_expire_timer)
++
++    def close(self):
++        """Cancel any pending rule expiration timer."""
++        if self._expire_timer is not None:
++            self._expire_timer.cancel()
++            self._expire_timer = None
++
++    def save(self):
++        """Save firewall rules to a file"""
++        firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
++
++        _, nearest_expire = self._expire_rules()
++
++        xml_root = lxml.etree.Element("firewall", version=str(2))
++
++        xml_rules = lxml.etree.Element("rules")
++        for rule in self.rules:
+             xml_rule = lxml.etree.Element("rule")
+             xml_rule.append(rule.xml_properties())
+             xml_rules.append(xml_rule)
+@@ -549,15 +635,10 @@ def save(self):
+             self.vm.log.error(msg)
+             raise qubes.exc.QubesException(msg)
+ 
+-        self.vm.fire_event("firewall-changed")
+-
+-        if nearest_expire and not self.vm.app.vmm.offline_mode:
+-            loop = asyncio.get_event_loop()
+-            # by documentation call_at use loop.time() clock, which not
+-            # necessary must be the same as time module; calculate delay and
+-            # use call_later instead
+-            expire_when = nearest_expire - datetime.datetime.now()
+-            loop.call_later(expire_when.total_seconds(), self._expire_rules)
++        try:
++            self.vm.fire_event("firewall-changed")
++        finally:
++            self._schedule_expire(nearest_expire)
+ 
+     def qdb_entries(self, addr_family=None):
+         """Return firewall settings serialized for QubesDB entries
+diff --git a/qubes/tests/firewall.py b/qubes/tests/firewall.py
+index 22fe3c0ac..4121ba98c 100644
+--- a/qubes/tests/firewall.py
++++ b/qubes/tests/firewall.py
+@@ -18,7 +18,11 @@
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
+ 
++import contextlib
+ import datetime
++import logging
++import shutil
++import tempfile
+ import os
+ 
+ import asyncio
+@@ -44,13 +48,17 @@ def __init__(self):
+ class TestApp(object):
+     def __init__(self):
+         self.vmm = TestVMM()
++        self.domains = set()
+ 
+ 
+ class TestVM(object):
+     def __init__(self):
++        self.name = "test-vm"
+         self.firewall_conf = "test-firewall.xml"
+         self.dir_path = "/tmp"
+         self.app = TestApp()
++        self.app.domains.add(self)
++        self.log = logging.getLogger("qubes.tests.firewall")
+ 
+     def fire_event(self, event):
+         pass
+@@ -574,7 +582,10 @@ def test_005_qdb_entries(self):
+         self.assertEqual(fw.qdb_entries(), expected_qdb_entries)
+ 
+     def test_006_auto_expire_rules(self):
++        asyncio.set_event_loop(self.loop)
++        self.vm.app.vmm.offline_mode = False
+         fw = qubes.firewall.Firewall(self.vm, True)
++        self.addCleanup(fw.close)
+         rules = [
+             qubes.firewall.Rule(None, action="drop", proto="icmp"),
+             qubes.firewall.Rule(None, action="drop", proto="tcp", dstports=80),
+@@ -583,11 +594,11 @@ def test_006_auto_expire_rules(self):
+                 action="accept",
+                 proto="udp",
+                 dstports=67,
+-                expire=self.loop.time() + 5,
++                expire=int(datetime.datetime.now().timestamp()) + 5,
+             ),
+             qubes.firewall.Rule(None, action="accept", specialtarget="dns"),
+         ]
+-        fw.rules = rules
++        fw.rules = list(rules)
+         fw.save()
+         self.assertEqual(fw.rules, rules)
+         self.loop.run_until_complete(asyncio.sleep(3))
+@@ -617,3 +628,443 @@ def test_007_load_v2_empty_dsthost(self):
+             f.write(xml_txt)
+         with self.assertRaises(ValueError):
+             qubes.firewall.Firewall(self.vm)
++
++
++class TC_11_FirewallExpireDomainLoadAndClone(qubes.tests.QubesTestCase):
++    """Expiring rules must resynchronize or schedule expiration on domain-load
++    and Firewall.clone() without creating files or timers for VMs without
++    expire= rules."""
++
++    def setUp(self):
++        super().setUp()
++        asyncio.set_event_loop(self.loop)
++        self.base_dir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.base_dir)
++        self.store = os.path.join(self.base_dir, "qubes.xml")
++        for patcher in (
++            unittest.mock.patch("qubes.config.qubes_base_dir", self.base_dir),
++            unittest.mock.patch.dict(
++                qubes.config.system_path, {"qubes_base_dir": self.base_dir}
++            ),
++            unittest.mock.patch.dict(
++                qubes.config.defaults["pool_configs"]["varlibqubes"],
++                {"dir_path": self.base_dir},
++            ),
++        ):
++            patcher.start()
++            self.addCleanup(patcher.stop)
++        self.app = qubes.Qubes.create_empty_store(self.store, offline_mode=True)
++        self.addCleanup(self.close_app)
++        self.app.default_kernel = ""
++        self.app.default_netvm = None
++        tpl = self.app.add_new_vm(
++            "TemplateVM", name="test-template", label="red"
++        )
++        self.app.default_template = tpl
++        self.netvm = self.app.add_new_vm(
++            "AppVM",
++            name="sys-netvm",
++            template=tpl,
++            label="red",
++            provides_network=True,
++        )
++        self.vm = self.app.add_new_vm(
++            "AppVM",
++            name="app-work",
++            template=tpl,
++            label="red",
++            netvm=self.netvm,
++        )
++        self.plain_vm = self.app.add_new_vm(
++            "AppVM",
++            name="test-plain",
++            template=tpl,
++            label="red",
++            netvm=None,
++        )
++        self.comment_vm = self.app.add_new_vm(
++            "AppVM",
++            name="test-comment",
++            template=tpl,
++            label="red",
++            netvm=None,
++        )
++        del tpl
++        for qube in (self.netvm, self.vm, self.plain_vm, self.comment_vm):
++            os.makedirs(qube.dir_path, exist_ok=True)
++        self.comment_vm.firewall.rules = [
++            qubes.firewall.Rule(
++                None, action="drop", comment="will expire manually"
++            )
++        ]
++        self.comment_vm.firewall.save()
++        self.app.save()
++
++    def close_app(self):
++        if hasattr(self, "app"):
++            self.app.close()
++            del self.app
++        for attr in ("netvm", "vm", "plain_vm", "comment_vm"):
++            self.__dict__.pop(attr, None)
++
++    def _write_firewall_xml_with_expire(self, vm, expire_ts):
++        xml = f"""<firewall version="2">
++  <rules>
++    <rule>
++      <properties>
++        <property name="action">accept</property>
++        <property name="expire">{int(expire_ts)}</property>
++      </properties>
++    </rule>
++    <rule>
++      <properties>
++        <property name="action">drop</property>
++      </properties>
++    </rule>
++  </rules>
++</firewall>
++"""
++        path = os.path.join(vm.dir_path, vm.firewall_conf)
++        with open(path, "w", encoding="utf-8") as fh:
++            fh.write(xml)
++        return path
++
++    def _online_patches(self, qdb_spy):
++        dom_mock = unittest.mock.Mock()
++        dom_mock.XMLDesc.return_value = "<domain><devices/></domain>"
++        dom_mock.isActive.return_value = 1
++        dom_mock.state.return_value = (1, 0)
++        dom_mock.ID.return_value = 1
++        conn_mock = unittest.mock.Mock()
++        conn_mock.lookupByID.return_value = dom_mock
++        conn_mock.lookupByUUID.return_value = dom_mock
++        self.addCleanup(dom_mock.reset_mock)
++        self.addCleanup(conn_mock.reset_mock)
++        return contextlib.ExitStack(), (
++            unittest.mock.patch("qubes.app.VMMConnection.init_vmm_connection"),
++            unittest.mock.patch(
++                "qubes.app.VMMConnection.offline_mode",
++                new_callable=unittest.mock.PropertyMock,
++                return_value=False,
++            ),
++            unittest.mock.patch(
++                "qubes.app.VMMConnection.libvirt_conn",
++                new_callable=unittest.mock.PropertyMock,
++                return_value=conn_mock,
++            ),
++            unittest.mock.patch("qubes.vm.LocalVM.start_qdb_watch"),
++            unittest.mock.patch(
++                "qubes.vm.qubesvm.QubesVM.is_running", return_value=True
++            ),
++            unittest.mock.patch(
++                "qubes.vm.adminvm.AdminVM.untrusted_qdb",
++                new_callable=unittest.mock.PropertyMock,
++                return_value=qdb_spy,
++            ),
++            unittest.mock.patch(
++                "qubes.vm.qubesvm.QubesVM.untrusted_qdb",
++                new_callable=unittest.mock.PropertyMock,
++                return_value=qdb_spy,
++            ),
++        )
++
++    def test_001_already_expired_before_domain_load_reloads_on_loop(self):
++        past_ts = int(datetime.datetime.now().timestamp()) - 30
++        fw_path = self._write_firewall_xml_with_expire(self.vm, past_ts)
++        vm_ip = str(self.vm.ip)
++
++        qdb_writes = {}
++        qdb_spy = unittest.mock.Mock()
++        qdb_spy.write.side_effect = qdb_writes.__setitem__
++        qdb_spy.list.return_value = []
++        qdb_spy.multiread.return_value = {}
++        self.addCleanup(qdb_spy.reset_mock)
++        self.close_app()
++
++        stack, patches = self._online_patches(qdb_spy)
++        with stack:
++            for patch_ctx in patches:
++                stack.enter_context(patch_ctx)
++            self.app = qubes.Qubes(self.store, offline_mode=False, lock=False)
++            self.loop.run_until_complete(asyncio.sleep(0))
++
++        base_prefix = f"/qubes-firewall/{vm_ip}/"
++        vm_qdb = {
++            k[len(base_prefix) :]: v
++            for k, v in qdb_writes.items()
++            if k.startswith(base_prefix)
++        }
++        self.assertEqual(vm_qdb, {"policy": "drop", "0000": "action=drop"})
++        with open(fw_path, "rb") as fh:
++            self.assertNotIn(b"expire", fh.read())
++
++        plain_loaded = self.app.domains["test-plain"]
++        self.assertFalse(
++            os.path.exists(
++                os.path.join(plain_loaded.dir_path, plain_loaded.firewall_conf)
++            )
++        )
++        self.assertIsNone(plain_loaded.firewall._expire_timer)
++        comment_loaded = self.app.domains["test-comment"]
++        self.assertIsNone(comment_loaded.firewall._expire_timer)
++
++    def test_002_future_expire_after_domain_load_without_manual_access(self):
++        base_now = datetime.datetime(2026, 12, 4, 12, 0, 0)
++        future_ts = int((base_now + datetime.timedelta(seconds=30)).timestamp())
++        fw_path = self._write_firewall_xml_with_expire(self.vm, future_ts)
++        vm_ip = str(self.vm.ip)
++
++        qdb_writes = {}
++        qdb_spy = unittest.mock.Mock()
++        qdb_spy.write.side_effect = qdb_writes.__setitem__
++        qdb_spy.list.return_value = []
++        qdb_spy.multiread.return_value = {}
++        self.addCleanup(qdb_spy.reset_mock)
++        self.close_app()
++
++        stack, patches = self._online_patches(qdb_spy)
++        with stack:
++            for patch_ctx in patches:
++                stack.enter_context(patch_ctx)
++            with unittest.mock.patch("qubes.firewall.datetime") as mock_dt:
++                mock_dt.datetime.now.return_value = base_now
++                mock_dt.datetime.fromtimestamp.side_effect = (
++                    datetime.datetime.fromtimestamp
++                )
++                self.app = qubes.Qubes(
++                    self.store, offline_mode=False, lock=False
++                )
++                self.assertEqual(qdb_writes, {})
++                fw = self.app.domains["app-work"].firewall
++                self.assertIsNotNone(fw._expire_timer)
++                # Early wakeup before deadline (e.g. NTP backward step) does not save
++                fw._on_expire_timer()
++                self.assertEqual(qdb_writes, {})
++                # Advance clock past expiration and fire scheduled callback
++                mock_dt.datetime.now.return_value = (
++                    base_now + datetime.timedelta(seconds=31)
++                )
++                fw._on_expire_timer()
++
++        base_prefix = f"/qubes-firewall/{vm_ip}/"
++        vm_qdb = {
++            k[len(base_prefix) :]: v
++            for k, v in qdb_writes.items()
++            if k.startswith(base_prefix)
++        }
++        self.assertEqual(vm_qdb, {"policy": "drop", "0000": "action=drop"})
++        with open(fw_path, "rb") as fh:
++            self.assertNotIn(b"expire", fh.read())
++
++    def test_003_clone_and_delete_schedule_and_cancel_expiration(self):
++        base_now = datetime.datetime(2026, 12, 4, 12, 0, 0)
++        future_ts = int((base_now + datetime.timedelta(seconds=10)).timestamp())
++        src_vm = self.app.domains["app-work"]
++        dst_vm = self.app.domains["test-plain"]
++        events = []
++        dst_vm.add_handler(
++            "firewall-changed", lambda *a, **kw: events.append("changed")
++        )
++        with unittest.mock.patch(
++            "qubes.app.VMMConnection.offline_mode",
++            new_callable=unittest.mock.PropertyMock,
++            return_value=False,
++        ), unittest.mock.patch(
++            "qubes.vm.qubesvm.QubesVM.is_running", return_value=False
++        ), unittest.mock.patch(
++            "qubes.vm.qubesvm.QubesVM.is_halted", return_value=True
++        ), unittest.mock.patch(
++            "qubes.vm.qubesvm.QubesVM.libvirt_undefine", lambda _self: None
++        ), unittest.mock.patch(
++            "qubes.firewall.datetime"
++        ) as mock_dt:
++            mock_dt.datetime.now.return_value = base_now
++            mock_dt.datetime.fromtimestamp.side_effect = (
++                datetime.datetime.fromtimestamp
++            )
++            src_vm.firewall.rules = [
++                qubes.firewall.Rule(None, action="accept", expire=future_ts),
++                qubes.firewall.Rule(None, action="drop"),
++            ]
++            dst_vm.firewall.clone(src_vm.firewall)
++            self.assertIsNotNone(dst_vm.firewall._expire_timer)
++            # Early wakeup without disk file keeps rule and reschedules
++            dst_vm.firewall._on_expire_timer()
++            self.assertEqual(len(dst_vm.firewall.rules), 2)
++            # Advance clock past deadline
++            mock_dt.datetime.now.return_value = base_now + datetime.timedelta(
++                seconds=11
++            )
++            dst_vm.firewall._on_expire_timer()
++            self.assertIn("changed", events)
++            self.assertEqual(
++                dst_vm.firewall.rules,
++                [qubes.firewall.Rule(None, action="drop")],
++            )
++
++            # Deleting or removing a VM cancels any pending timer immediately
++            dst_vm.firewall.rules = [
++                qubes.firewall.Rule(
++                    None, action="accept", expire=future_ts + 60
++                ),
++            ]
++            dst_vm.firewall.save()
++            timer = dst_vm.firewall._expire_timer
++            self.assertIsNotNone(timer)
++            self.loop.run_until_complete(
++                dst_vm.fire_event_async("domain-remove-from-disk")
++            )
++            self.assertTrue(timer.cancelled())
++
++            src_vm.firewall.rules = [
++                qubes.firewall.Rule(
++                    None, action="accept", expire=future_ts + 60
++                ),
++            ]
++            src_vm.firewall.save()
++            timer2 = src_vm.firewall._expire_timer
++            self.assertIsNotNone(timer2)
++            del self.app.domains[src_vm]
++            self.assertTrue(timer2.cancelled())
++            # Calling _on_expire_timer on a deleted VM is a no-op
++            src_vm.firewall._on_expire_timer()
++            src_vm.close()
++
++    def test_004_closed_loop_and_malformed_expire_xml_safe(self):
++        bad_xml = """<firewall version="2"><rules>
++          <rule><properties>
++            <property name="action">accept</property>
++            <property name="expire">not_an_int</property>
++          </properties></rule>
++        </rules></firewall>"""
++        fw_path = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
++        with open(fw_path, "w", encoding="utf-8") as fh:
++            fh.write(bad_xml)
++        self.close_app()
++
++        qdb_spy = unittest.mock.Mock()
++        qdb_spy.list.return_value = []
++        qdb_spy.multiread.return_value = {}
++        self.addCleanup(qdb_spy.reset_mock)
++
++        stack, patches = self._online_patches(qdb_spy)
++        with stack:
++            for patch_ctx in patches:
++                stack.enter_context(patch_ctx)
++            self.app = qubes.Qubes(self.store, offline_mode=False, lock=False)
++            self.assertIn("app-work", self.app.domains)
++            # Error in _on_expire_timer logs warning instead of raising
++            comment_vm = self.app.domains["test-comment"]
++            fw_ok = comment_vm.firewall
++            with open(
++                os.path.join(comment_vm.dir_path, comment_vm.firewall_conf),
++                "w",
++                encoding="utf-8",
++            ) as fh:
++                fh.write(bad_xml)
++            fw_ok._on_expire_timer()
++            del fw_ok, comment_vm
++
++        # Closed or absent event loop returns cleanly from _schedule_expire
++        closed_loop = asyncio.new_event_loop()
++        closed_loop.close()
++        test_vm = TestVM()
++        test_vm.app.vmm.offline_mode = False
++        fw = qubes.firewall.Firewall(test_vm, False)
++        fw.rules = [
++            qubes.firewall.Rule(
++                None,
++                action="accept",
++                expire=int(datetime.datetime.now().timestamp()) + 60,
++            )
++        ]
++        future_dt = datetime.datetime.now() + datetime.timedelta(seconds=60)
++        with unittest.mock.patch(
++            "asyncio.get_event_loop", return_value=closed_loop
++        ):
++            fw._schedule_expire(future_dt)
++            self.assertIsNone(fw._expire_timer)
++        with unittest.mock.patch(
++            "asyncio.get_event_loop", side_effect=RuntimeError
++        ):
++            fw._schedule_expire(future_dt)
++            self.assertIsNone(fw._expire_timer)
++
++    def test_005_expire_reschedules_after_error(self):
++        # pylint: disable=protected-access
++        now = int(datetime.datetime.now().timestamp())
++        past = now - 10
++        future = now + 300
++
++        # In-memory-only VM (no firewall.xml): if firewall-changed raises,
++        # remaining future rules must still keep their expiration timer.
++        test_vm = TestVM()
++        test_vm.app.vmm.offline_mode = False
++        test_vm.app.domains = [test_vm]
++        fw = qubes.firewall.Firewall(test_vm, False)
++        fw.rules = [
++            qubes.firewall.Rule(None, action="accept", expire=past),
++            qubes.firewall.Rule(None, action="accept", expire=future),
++        ]
++        with unittest.mock.patch.object(
++            test_vm,
++            "fire_event",
++            side_effect=qubes.exc.QubesException("handler error"),
++        ):
++            fw._on_expire_timer()
++        self.assertIsNotNone(fw._expire_timer)
++        fw.close()
++
++        # On-disk VM (firewall.xml present): if save() raises before its
++        # finally block, remaining future rules must still be rescheduled.
++        fw.rules = [qubes.firewall.Rule(None, action="accept", expire=future)]
++        fw.save()
++        fw.close()
++        with unittest.mock.patch.object(
++            fw,
++            "_load_rules",
++            side_effect=lambda: setattr(
++                fw,
++                "rules",
++                [
++                    qubes.firewall.Rule(None, action="accept", expire=past),
++                    qubes.firewall.Rule(None, action="accept", expire=future),
++                ],
++            ),
++        ), unittest.mock.patch.object(
++            fw,
++            "save",
++            side_effect=qubes.exc.QubesException("disk full"),
++        ):
++            fw._on_expire_timer()
++        self.assertIsNotNone(fw._expire_timer)
++        fw.close()
++
++    def test_006_expire_rules_returns_status_and_nearest(self):
++        # pylint: disable=protected-access
++        base_now = datetime.datetime(2026, 12, 4, 12, 0, 0)
++        past = int((base_now - datetime.timedelta(seconds=10)).timestamp())
++        soon = int((base_now + datetime.timedelta(seconds=30)).timestamp())
++        later = int((base_now + datetime.timedelta(seconds=120)).timestamp())
++
++        test_vm = TestVM()
++        fw = qubes.firewall.Firewall(test_vm, False)
++        fw.rules = [
++            qubes.firewall.Rule(None, action="accept", expire=later),
++            qubes.firewall.Rule(None, action="accept", expire=past),
++            qubes.firewall.Rule(None, action="accept", expire=soon),
++            qubes.firewall.Rule(None, action="drop"),
++        ]
++        with unittest.mock.patch("qubes.firewall.datetime") as mock_dt:
++            mock_dt.datetime.now.return_value = base_now
++            mock_dt.datetime.fromtimestamp.side_effect = (
++                datetime.datetime.fromtimestamp
++            )
++            expired, nearest = fw._expire_rules()
++            self.assertTrue(expired)
++            self.assertEqual(nearest, datetime.datetime.fromtimestamp(soon))
++            self.assertEqual(len(fw.rules), 3)
++            # Second call with nothing expired leaves rules untouched
++            expired2, nearest2 = fw._expire_rules()
++            self.assertFalse(expired2)
++            self.assertEqual(nearest2, datetime.datetime.fromtimestamp(soon))
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb0709..c30203f56 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -778,3 +778,32 @@ def firewall(self):
+         if self._firewall is None:
+             self._firewall = qubes.firewall.Firewall(self)
+         return self._firewall
++
++    @qubes.events.handler("domain-load")
++    def on_domain_load_firewall(self, event):
++        """Load firewall rules so expire timers are scheduled."""
++        # pylint: disable=unused-argument
++        try:
++            _ = self.firewall
++        except (
++            OSError,
++            ValueError,
++            lxml.etree.XMLSyntaxError,
++            qubes.exc.QubesException,
++        ) as err:
++            self.log.warning(
++                "Failed to load firewall rules for %s: %s",
++                self.name,
++                str(err),
++            )
++
++    @qubes.events.handler("domain-remove-from-disk")
++    def on_domain_remove_from_disk_net(self, _event, **_kwargs):
++        if self._firewall is not None:
++            self._firewall.close()
++
++    def close(self):
++        if self._firewall is not None:
++            self._firewall.close()
++            self._firewall = None
++        super().close()

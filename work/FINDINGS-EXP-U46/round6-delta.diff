@@ -1,0 +1,83 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+index 3a4fd78..c5ce37e 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
++++ b/advisories/02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
+@@ -6,8 +6,9 @@ someone requests a test run for that pull request. The attacker needs no rights
+ control the repo archive that the CI pipeline of the pull request produces. In the three repositories checked,
+ GitLab builds a pull request with the CI configuration that the pull request itself brings. No run tested that
+ step. The boundary is the directory that the openQA server publishes for one build. Symlinks in the archive
+-point outside it, at other files of the server. The precondition is an `openQArun` comment on the pull request.
+-A deployment can limit whose comment the API acts on, and by default the code accepts it from any GitHub user.
++point outside it, at other files of the server. The precondition is an `openQArun` comment on the pull request
++without a `PR_LABEL` value. A comment with one starts a GitLab pipeline on `main` instead. A deployment can
++limit whose comment the API acts on, and by default the code accepts it from any GitHub user.
+ Both effects were shown on a private openQA instance: the API moved its own program files and a queued test
+ command into a published build, and it published symlinks to files under `/etc`.
+ 
+diff --git a/docs/audits/exp-u46-2026-12-14.md b/docs/audits/exp-u46-2026-12-14.md
+index a382ba2..16f3b10 100644
+--- a/docs/audits/exp-u46-2026-12-14.md
++++ b/docs/audits/exp-u46-2026-12-14.md
+@@ -1,6 +1,6 @@
+ # Audit notes: qubes-builderv2 job graph and caches, and the CI path into openQA (14 December 2026)
+ 
+-This audit found no way in which one job of qubes-builderv2 can change what a later, different job trusts. It
++This audit found no new way in which one job of qubes-builderv2 can change what a later, different job trusts. It
+ covered the caches of the builder, its job graph, and the CI that feeds openQA. One security issue was
+ demonstrated in the openQA trigger API, which unpacks the build archive of a pull request on the openQA server.
+ Two hardening issues in the builder have no demonstrated security impact, and one lead was refuted.
+@@ -152,8 +152,8 @@ is named. Each item says what the code does.
+   set up without one. So a `.qubesbuilder` file can run commands in the fetch cage of its own component. The
+   build of that component runs its code in a cage anyway, so this was not counted as a finding.
+ - The Windows SSH executor reuses one machine and clears only its build directory between builds. A comment in
+-  the code says so. The executor also ignores the exit status of `scp`, so the builder would not notice a failed
+-  copy. No failed copy was tried, so this reliability bug is seen only in the code. Nothing was sent for it.
++  the code says so. The executor also ignores the exit status of `scp`, so it can miss a failed copy. No failed
++  copy was tried, and nothing was sent for it.
+ 
+ ### qubes-builderv2-github
+ 
+@@ -163,10 +163,10 @@ is named. Each item says what the code does.
+ ### qubes-continuous-integration
+ 
+ - The `publish:repo` job archives only the `repo` folder and signs it with a key that the job generates.
+-- CI builds take their chroot caches from jobs on the `main` branch of qubes-builderv2, not from pull request
+-  jobs.
+-- The GitLab templates and the scripts they call name no project secret. Their one credential is the per-job
+-  token of GitLab, which a job sends to the openQA trigger API. The API accepts the token only for jobs on its
++- The templates for R4.2, R4.3 and devel take their chroot caches from jobs on the `main` branch of
++  qubes-builderv2, not from pull request jobs.
++- The GitLab templates and the scripts they call name no project secret. The only token they use is the
++  per-job token of GitLab, which a job sends to the openQA trigger API. The API accepts the token only for jobs on its
+   branch allow-list. One script left from Travis CI, `scripts/gitlab-deploy`, reads a GitHub token, but no
+   template calls it.
+ 
+diff --git a/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md b/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md
+index 07fb548..11ad7a0 100644
+--- a/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md
++++ b/proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md
+@@ -80,7 +80,7 @@ gcc 13.3.0. Kernel samepage merging was on there, and the result does not depend
+ - `qfile-copy-bare-metal.log`: the run on the Qubes host.
+ - `run-validator-test.sh`, `validator-test.log`: the test of the validator at the named commit.
+ 
+-Two names in the log of the run were replaced. The host name now reads `bare-metal host 2`, and the test qube
++Two names were replaced in the log of the run. The host name now reads `bare-metal host 2`, and the test qube
+ now reads `build-cage`. The log file was renamed. No other byte changed.
+ 
+ The proof for #274 itself is in
+diff --git a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+index 59aed78..2c3d68a 100644
+--- a/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
++++ b/proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md
+@@ -14,8 +14,9 @@ list-deps stage collects those names. `qb list-deps update builder.yml` then mer
+ `init-cache` later hands the list to the package tool of each distribution: mock for RPM, apt-get or pbuilder
+ for Debian, and mkarchroot for Arch. The `apt-get install --download-only` call has no `--` before the names.
+ 
+-The function `is_safe_dep()` is there to keep shell characters and paths out of that list. Its pattern for a
+-name allows a hyphen, a colon and a slash in any position. So these pass on the unchanged code at
++The function `is_safe_dep()` keeps shell characters and `..` path components out of that list. It accepts file
++paths, which RPM spec files can list as build dependencies. Its pattern for a name allows a hyphen, a colon and
++a slash in any position. So the first five of these pass on the unchanged code at
+ `12fc331b832e7384ceeba902a2af6978464857cc`:
+ 
+ ```text

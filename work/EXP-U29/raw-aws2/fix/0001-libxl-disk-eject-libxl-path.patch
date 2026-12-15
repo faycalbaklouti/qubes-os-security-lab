@@ -1,0 +1,37 @@
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Subject: [PATCH] libxl: read the disk eject backend pointer and vdev from /libxl again
+
+libxl_evenable_disk_eject() is meant to take the backend pointer and the
+configured vdev from the toolstack's own /libxl/<domid>/device/vbd/<devid>
+directory, which the guest cannot write (XSA-175 patch "Do not trust
+frontend for disk eject event" and XSA-178 patch "Do not trust backend
+for disk eject vdev").
+
+Commit 43a858403e9d ("libxl: use libxl__device_kind to get device XS
+entry") replaced that path with libxl__domain_device_frontend_path(), so
+since Xen 4.11 both values come from the guest's own frontend directory
+again. The frontend has no "dev" node, so the event always carries a NULL
+vdev, and "backend" is whatever the guest wrote there.
+
+Use libxl__domain_device_libxl_path(), which builds the /libxl path the
+original fix used.
+
+Fixes: 43a858403e9d ("libxl: use libxl__device_kind to get device XS entry")
+---
+ tools/libs/light/libxl_disk.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/libs/light/libxl_disk.c b/tools/libs/light/libxl_disk.c
+--- a/tools/libs/light/libxl_disk.c
++++ b/tools/libs/light/libxl_disk.c
+@@ -105,8 +105,8 @@ int libxl_evenable_disk_eject(libxl_ctx *ctx, uint32_t guest_domid,
+                     LIBXL__DEVICE_KIND_VBD));
+     if (!path) { rc = ERROR_NOMEM; goto out; }
+ 
+-    const char *libxl_path = libxl__domain_device_frontend_path(gc, domid, devid,
+-                                                                LIBXL__DEVICE_KIND_VBD);
++    const char *libxl_path = libxl__domain_device_libxl_path(gc, domid, devid,
++                                                             LIBXL__DEVICE_KIND_VBD);
+     evg->be_ptr_path = libxl__sprintf(NOGC, "%s/backend", libxl_path);
+ 
+     const char *configured_vdev;

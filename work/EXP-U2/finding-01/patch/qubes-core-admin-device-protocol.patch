@@ -1,0 +1,52 @@
+diff --git a/qubes/device_protocol.py b/qubes/device_protocol.py
+index 5a152a32..d1fd75dc 100644
+--- a/qubes/device_protocol.py
++++ b/qubes/device_protocol.py
+@@ -748,14 +748,14 @@ class DeviceInterface:
+     def __init__(self, interface_encoding: str, devclass: Optional[str] = None):
+         ifc_padded = interface_encoding.ljust(6, "*")
+         if devclass:
++            ifc_padded = ifc_padded.lower()
+             if len(ifc_padded) > 6:
+-                print(
++                raise ProtocolError(
+                     f"{interface_encoding=} is too long "
+                     f"(is {len(interface_encoding)}, expected max. 6) "
+-                    f"for given {devclass=}",
+-                    file=sys.stderr,
++                    f"for given {devclass=}"
+                 )
+-            if not all(c in string.hexdigits + "*" for c in ifc_padded):
++            if not all(c in "0123456789abcdef*" for c in ifc_padded):
+                 raise ProtocolError("Invalid characters in interface encoding")
+             devclass_code = devclass[0].lower()
+             if devclass_code not in string.ascii_lowercase:
+@@ -768,16 +768,22 @@ class DeviceInterface:
+                 "b": "block",
+                 "m": "mic",
+             }
+-            devclass = known_devclasses.get(interface_encoding[0], None)
++            devclass = known_devclasses.get(
++                interface_encoding[:1].lower(), None
++            )
+             if len(ifc_padded) > 7:
+-                print(
++                raise ProtocolError(
+                     f"{interface_encoding=} is too long "
+-                    f"(is {len(interface_encoding)}, expected max. 7)",
+-                    file=sys.stderr,
++                    f"(is {len(interface_encoding)}, expected max. 7)"
+                 )
+-                ifc_full = ifc_padded
+-            elif len(ifc_padded) == 6:
++            if len(ifc_padded) == 6:
+                 ifc_full = "?" + ifc_padded
++            elif devclass is not None:
++                ifc_full = ifc_padded.lower()
++                if not all(c in "0123456789abcdef*" for c in ifc_full[1:]):
++                    raise ProtocolError(
++                        "Invalid characters in interface encoding"
++                    )
+             else:
+                 ifc_full = ifc_padded
+ 

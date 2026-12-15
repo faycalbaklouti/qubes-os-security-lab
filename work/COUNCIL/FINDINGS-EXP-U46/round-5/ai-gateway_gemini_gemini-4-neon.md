@@ -1,0 +1,10 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `proofs/QubesOS__qubes-builderv2__list-deps-option-like-names/README.md` line 3 triggers `style-check --kind issue` `WARN lead` because Sentence 1 opens with a backticked CLI command (`qb list-deps`), and all seven pages trigger `WARN S6` on their single-line `Models used:` trailer | Record one sentence per warning in the lane note as required by `qubes-description-quality` D6 row 1 (the `Models used:` format is mandated by `AGENTS.md`, and opening with a CLI command matches `ISSUES.md` section 3); alternatively, move the command name out of Sentence 1 into Sentence 2 to match `proofs/QubesOS__qubes-builderv2__qubesbuilder-absolute-paths/README.md` and clear the `WARN lead` detector.
+- `proofs/QubesOS__qubes-builderv2__copy-out-staging-symlinks/README.md` line 83 opens with an eight-word subject (`"Two names in the log of the run"`) paired with an agentless passive (`S2`/`S3`) | Optionally tighten the subject before the verb to fewer than eight words so it matches the shorter openings used in the sibling proof READMEs.
+- Advisory number `75` in `advisories/02-outside-threat-model-worth-fixing/` is free at tracker base `dc221b98` (folder `02` currently ends at `65`), and `round5-delta.diff` changes verified cleanly against `srcrepos/` (`qubes-continuous-integration` `47b178b8`, `qubes-builderv2` `12fc331b`, `openqa-tests-qubesos` `75ca7bdb`) and all raw proof logs with zero broken links or leaked internal names | Confirm at apply time that number `75` is still free and renumber the listed cross-references if a parallel lane claims it first.
+
+CHOICE: Option (c) without duplicating the folder (link the already-published `proofs/QubesOS__openqa-tests-qubesos__repo-artifact-symlinks/` README and patch from tracker commit `4c136ed6`, and keep the earlier audit runs in their own separate folder). Maintainers avoid duplicating documentation that already lives elsewhere (`DOCS.md` section 1, citing https://github.com/QubesOS/qubes-doc/pull/1676: "we prefer not to duplicate material available elsewhere"), and this avoids both duplicate drift (option a) and broken links (option b).
+
+VERDICT: ready

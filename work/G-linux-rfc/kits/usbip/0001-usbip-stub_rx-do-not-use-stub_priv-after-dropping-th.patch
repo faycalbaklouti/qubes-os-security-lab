@@ -1,0 +1,93 @@
+From 3c71c2a0874c7c1a3676973f21439b97fef980d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH 1/4] usbip: stub_rx: do not use stub_priv after dropping
+ the lock in unlink
+
+stub_recv_cmd_unlink() sets priv->unlinking, drops priv_lock and then
+reads priv->completed_urbs, priv->num_urbs, priv->urbs[] and
+priv->seqnum while it unlinks the URBs. Once unlinking is set,
+stub_complete() frees priv, its urbs[] array and the URBs as soon as
+the URB completes. That can happen on another CPU right after the lock
+is dropped, or from inside usb_unlink_urb(), so the loop reads freed
+memory and can pass a freed URB to usb_unlink_urb().
+
+CMD_UNLINK comes from the usbip client, so the remote side can trigger
+this by unlinking a URB that is about to complete.
+
+Take a reference on every URB that still has to be unlinked while
+priv_lock is held, and use only those references and the PDU after the
+lock is dropped.
+
+Fixes: 4d7b5c7f8ad4 ("Staging: USB/IP: add host driver")
+---
+Testing: userspace test with the real stub_rx/stub_tx/stub_main
+functions under ASan; the URB completing right after the unlock (or
+inside usb_unlink_urb()) gives a heap-use-after-free before this patch
+and passes after it.
+
+ drivers/usb/usbip/stub_rx.c | 33 ++++++++++++++++++++++++++-------
+ 1 file changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/usb/usbip/stub_rx.c b/drivers/usb/usbip/stub_rx.c
+index 1e9ae578810d..377c2f83677c 100644
+--- a/drivers/usb/usbip/stub_rx.c
++++ b/drivers/usb/usbip/stub_rx.c
+@@ -213,9 +213,10 @@ static int tweak_special_requests(struct urb *urb)
+ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 				struct usbip_header *pdu)
+ {
+-	int ret, i;
++	int ret, i, first, nr_urbs;
+ 	unsigned long flags;
+ 	struct stub_priv *priv;
++	struct urb **urbs;
+ 
+ 	spin_lock_irqsave(&sdev->priv_lock, flags);
+ 
+@@ -223,6 +224,22 @@ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 		if (priv->seqnum != pdu->u.cmd_unlink.seqnum)
+ 			continue;
+ 
++		/*
++		 * Once priv_lock is dropped, stub_complete() may free priv and
++		 * its URBs at any time. Pin the URBs that still need unlinking
++		 * and do not touch priv after the unlock.
++		 */
++		first = priv->completed_urbs;
++		nr_urbs = priv->num_urbs - first;
++		urbs = kmalloc_objs(*urbs, nr_urbs, GFP_ATOMIC);
++		if (!urbs) {
++			spin_unlock_irqrestore(&sdev->priv_lock, flags);
++			usbip_event_add(&sdev->ud, SDEV_EVENT_ERROR_MALLOC);
++			return -ENOMEM;
++		}
++		for (i = 0; i < nr_urbs; i++)
++			urbs[i] = usb_get_urb(priv->urbs[first + i]);
++
+ 		/*
+ 		 * This matched urb is not completed yet (i.e., be in
+ 		 * flight in usb hcd hardware/driver). Now we are
+@@ -258,14 +275,16 @@ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 		 * so a driver in a client host will know the failure
+ 		 * of the unlink request ?
+ 		 */
+-		for (i = priv->completed_urbs; i < priv->num_urbs; i++) {
+-			ret = usb_unlink_urb(priv->urbs[i]);
++		for (i = 0; i < nr_urbs; i++) {
++			ret = usb_unlink_urb(urbs[i]);
+ 			if (ret != -EINPROGRESS)
+-				dev_err(&priv->urbs[i]->dev->dev,
+-					"failed to unlink %d/%d urb of seqnum %lu, ret %d\n",
+-					i + 1, priv->num_urbs,
+-					priv->seqnum, ret);
++				dev_err(&urbs[i]->dev->dev,
++					"failed to unlink %d/%d urb of seqnum %u, ret %d\n",
++					first + i + 1, first + nr_urbs,
++					pdu->base.seqnum, ret);
++			usb_put_urb(urbs[i]);
+ 		}
++		kfree(urbs);
+ 		return 0;
+ 	}
+ 

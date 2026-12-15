@@ -1,0 +1,59 @@
+{
+ "__typename": "PullRequest",
+ "number": 2,
+ "title": "Harden tar extraction and Salt formula name validation [sec:high]",
+ "body": "When `qubes-os-helper` copies a folder or Salt formula from a qube into dom0, the qube can get a FIFO extracted into dom0, get hardlink entries past the `^l` filter into `tar xzf`, and advertise `_grains`, `_modules` or `top.sls` as formulas. A `remote_name` of `..` also packs and extracts the parent directory. The qube is the untrusted side here, so this lets it put files in dom0 that the user didn't ask for. A `_grains` or `_modules` entry accepted as a formula can be copied into `/srv/salt`, where Salt runs its code as root in dom0, even with `test=True` (#1). This fixes #1 with a +8/-4 line change in `qubes_helper/core.py`:\n\n- The tar listing check is now an allow-list: only regular files and directories (`^[-d]`) pass. Symlinks, hardlinks, device nodes and FIFOs are refused, which also removes the early-pipe-break bypass.\n- GNU `tar` runs with `--no-same-owner --no-same-permissions --no-wildcards --no-unquote -C <dest> -- <remote_name>`, and empty, dot or slash `remote_name` values are rejected.\n- `{qube}` is quoted with `_shquote()`, and `detect_formulas()` only accepts names matching `^[A-Za-z0-9][A-Za-z0-9_-]*$`.\n\nResults on bare-metal Qubes OS 4.3.2 against a running Fedora 44 qube over real `qvm-run --pass-io`:\n\n| Case | Stock `53da352` | This PR `ddc2c72` |\n|---|---|---|\n| `detect_formulas()` | `_grains`, `_modules`, `my-valid-formula`, `top.sls` | `my-valid-formula` only |\n| Archive with a FIFO | FIFO created in dom0 (`rc=0`) | refused before `tar xzf` (`rc=1`) |\n| Archive with a crafted `LNKTYPE` hardlink | reaches `tar xzf` (tar itself fails, `rc=2`) | refused before `tar xzf` (`rc=1`) |\n| `remote_name='..'` | parent directory packed and extracted (`rc=0`) | `invalid target name` (`rc=1`) |\n| Clean folder and valid Salt formula | extracted, SHA-256 matches | extracted, same SHA-256 |\n\nThe first run's `TEST 3` hardlink archive extracts with `rc=0` on both versions, so the separate crafted `LNKTYPE` check at the end of each trace is the hardlink proof.\n\nTested on dom0 with Xen 4.19.6, kernel 6.18.64-1.qubes.fc41.x86_64, qubes-core-dom0 4.3.53 and tar 1.35 (KSM off). Unit and security suites pass with `pytest` (119/119 upstream tests, 22/22 security tests). Record and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41efbb3e61bc0c9a6e5d60f65746ea62d8547461/proofs/Gizooyx__qubes-os-helper__2/README.md\n\nFixes #1\n\nFull traces of the runs above (verbatim; lab host names removed):\n\n<details><summary>Before: stock 53da352 on bare-metal Qubes OS 4.3.2 dom0</summary>\n\n```text\n=== Gizooyx/qubes-os-helper#2 Live End-to-End Proof ===\nDate (UTC): 2026-12-12T09:18:18Z\nHost: bare-metal Qubes OS 4.3.2 dom0\nKernel: 6.18.64-1.qubes.fc41.x86_64\nrelease                : 6.18.64-1.qubes.fc41.x86_64\nxen_version            : 4.19.6\nqubes-core-dom0-4.3.53-1.fc41.noarch\npython3-qubesadmin-4.3.36-1.fc41.noarch\npython3-pyqt6-6.8.1-1.fc41.x86_64\ntar-1.35-4.fc41.x86_64\nStock base SHA:   53da352311b1644cb6a540229494e5bfd26d3c6c\nPR #2 head SHA:   ddc2c72b49029fa0d15bf046dc3d1365103b48a4\na3aa32346802016d94e072d8d83a9c55b315e8f59b4e9bba21f0f46391b421a5  /home/user/xfers/clean_folder/sub/hello.txt\n\n------------------------------------------------------------\nTESTING VARIANT: stock(SHA 53da352311b1644cb6a540229494e5bfd26d3c6c)\n------------------------------------------------------------\n[stock] core.py path: /tmp/e2e-test/qoh/stock/qubes_helper/core.py\n[stock] TEST 1 detect_formulas over qvm-run -> names=['_grains', '_modules', 'my-valid-formula', 'top.sls'] err=None\n[stock] TEST 2 FIFO archive extract -> rc=0 fifo_in_dom0=True stderr=''\n[stock] TEST 3 hardlink archive extract -> rc=0 extracted_in_dom0=True stderr=''\n[stock] TEST 4 remote_name='..' -> rc=0 stderr=\"tar: Removing leading `..' from member names\\ntar: Removing leading `../' from member names\\ntar: ../.ssh/agent/s.nXF3ul0Drh.agent.62pPDAQcxi: socket ignored\\ntar: Removing leading `../' from hard link targets\"\n[stock] REGRESSION clean folder extract -> rc=0 exists=True sha256=a3aa32346802016d94e072d8d83a9c55b315e8f59b4e9bba21f0f46391b421a5\n[stock] REGRESSION valid formula extract -> rc=0 init_sls=True\n\n=== Gizooyx/qubes-os-helper#2 Live Hardlink (LNKTYPE) Archive Check ===\nDate (UTC): 2026-12-12T11:19:11Z | Kernel: 6.18.64-1.qubes.fc41.x86_64 | Xen: 4.19.6\n[stock] crafted LNKTYPE hardlink archive -> rc=2 stderr=\"tar: Removing leading `/' from hard link targets\\ntar: Removing leading `/' from hard link targets\\ntar: hl_dir/dom0_hostname_hardlink: Cannot hard link to \u2018etc/hostname\u2019: No such file or directory\\ntar: Exiting with failure status due to previous errors\"\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41efbb3e61bc0c9a6e5d60f65746ea62d8547461/proofs/Gizooyx__qubes-os-helper__2/trace-before-stock.log\n\n</details>\n\n<details><summary>After + regression: PR #2 (ddc2c72) on bare-metal Qubes OS 4.3.2 dom0</summary>\n\n```text\n=== Gizooyx/qubes-os-helper#2 Live End-to-End Proof ===\nDate (UTC): 2026-12-12T09:18:18Z\nHost: bare-metal Qubes OS 4.3.2 dom0\nKernel: 6.18.64-1.qubes.fc41.x86_64\nrelease                : 6.18.64-1.qubes.fc41.x86_64\nxen_version            : 4.19.6\nqubes-core-dom0-4.3.53-1.fc41.noarch\npython3-qubesadmin-4.3.36-1.fc41.noarch\npython3-pyqt6-6.8.1-1.fc41.x86_64\ntar-1.35-4.fc41.x86_64\nStock base SHA:   53da352311b1644cb6a540229494e5bfd26d3c6c\nPR #2 head SHA:   ddc2c72b49029fa0d15bf046dc3d1365103b48a4\na3aa32346802016d94e072d8d83a9c55b315e8f59b4e9bba21f0f46391b421a5  /home/user/xfers/clean_folder/sub/hello.txt\n\n------------------------------------------------------------\nTESTING VARIANT: patched(SHA ddc2c72b49029fa0d15bf046dc3d1365103b48a4)\n------------------------------------------------------------\n[patched] core.py path: /tmp/e2e-test/qoh/patched/qubes_helper/core.py\n[patched] TEST 1 detect_formulas over qvm-run -> names=['my-valid-formula'] err=None\n[patched] TEST 2 FIFO archive extract -> rc=1 fifo_in_dom0=False stderr='[!] Refusing to extract: archive from test-helper contains a symlink, link, or special file (CVE-2025-45582)'\n[patched] TEST 3 hardlink archive extract -> rc=0 extracted_in_dom0=True stderr=''\n[patched] TEST 4 remote_name='..' -> rc=1 stderr='[!] Refusing to extract: invalid target name'\n[patched] REGRESSION clean folder extract -> rc=0 exists=True sha256=a3aa32346802016d94e072d8d83a9c55b315e8f59b4e9bba21f0f46391b421a5\n[patched] REGRESSION valid formula extract -> rc=0 init_sls=True\n=== CLEANUP COMPLETE ===\n\n=== Gizooyx/qubes-os-helper#2 Live Hardlink (LNKTYPE) Archive Check ===\nDate (UTC): 2026-12-12T11:19:11Z | Kernel: 6.18.64-1.qubes.fc41.x86_64 | Xen: 4.19.6\n[patched] crafted LNKTYPE hardlink archive -> rc=1 stderr=\"tar: Removing leading `/' from hard link targets\\n[!] Refusing to extract: archive from test-hlp contains a symlink, link, or special file (CVE-2025-45582)\"\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41efbb3e61bc0c9a6e5d60f65746ea62d8547461/proofs/Gizooyx__qubes-os-helper__2/trace-after-pr2.log\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-12T04:29:07Z",
+ "updatedAt": "2026-12-14T04:37:31Z",
+ "url": "https://github.com/Gizooyx/qubes-os-helper/pull/2",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": []
+ },
+ "comments": {
+  "nodes": []
+ },
+ "isDraft": false,
+ "headRefName": "fix/harden-tar-copy-and-formula-names",
+ "headRefOid": "ddc2c72b49029fa0d15bf046dc3d1365103b48a4",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "ddc2c72b49029fa0d15bf046dc3d1365103b48a4",
+     "messageHeadline": "Harden tar extraction and Salt formula name validation",
+     "message": "Harden tar extraction and Salt formula name validation\n\nFixes #1 in +8/-4 lines in `qubes_helper/core.py`:\n\n- Allow-list only regular files and directories (`^[-d]`) in the tar listing (blocking symlinks, hardlinks, device nodes, and FIFOs, and eliminating the early-pipe-break bypass).\n- Pass `--no-same-owner --no-same-permissions --no-wildcards --no-unquote -C <dest> -- <remote_name>` to GNU `tar` and reject empty/dot/slash `remote_name` values.\n- Quote `{qube}` with `_shquote()` and restrict `detect_formulas()` to `^[A-Za-z0-9][A-Za-z0-9_-]*$` so an untrusted qube cannot advertise `_grains` / `_modules` / `top.sls`.\n\nTested with `pytest`: `119/119` upstream tests + `22/22` security tests pass (mocked `qvm-run`; not run live on `dom0`).\n\nFixes #1",
+     "authoredDate": "2026-12-12T04:29:04Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qubes_helper/core.py",
+    "additions": 8,
+    "deletions": 4
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": [
+   {
+    "url": "https://github.com/Gizooyx/qubes-os-helper/issues/1"
+   }
+  ]
+ }
+}

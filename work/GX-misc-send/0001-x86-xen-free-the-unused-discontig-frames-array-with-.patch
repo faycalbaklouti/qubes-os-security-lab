@@ -1,0 +1,108 @@
+From bdf9a1cc52b04602b7b48fad66e89f0f161610c7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <uugzozefng@proton.me>
+Date: Sat, 12 Dec 2026 09:00:00 +0000
+Subject: [RFC PATCH] x86/xen: free the unused discontig frames array with its
+ own order
+
+This is a latent bug: no in-tree caller can hit it today (see below).
+
+xen_create_contiguous_region() compares the requested order with
+discontig_frames_order without holding xen_reservation_lock and calls
+alloc_discontig_frames() when the array is too small. Two callers with
+different orders can both get there. If the one with the larger order
+installs its array first, alloc_discontig_frames() finds for the other
+one that nothing needs replacing and frees the array it has just
+allocated, but with old_order, the order of the installed array. That
+is larger than the order the pages were allocated with, so
+free_pages() hands back pages that were never part of the allocation.
+
+Free the unused array with the order it was allocated with.
+
+On x86 the only caller that can grow the array,
+xen_swiotlb_alloc_coherent(), allocates the region with
+__get_free_pages() first, so it never asks for more than MAX_PAGE_ORDER
+(10), and two callers that both ask for order 10 free correctly. The
+wrong free needs two different orders above the current size, for
+example a future caller with a region larger than MAX_PAGE_ORDER.
+
+Fixes: e93ec87286bd ("x86/xen: allow larger contiguous memory regions in PV guests")
+---
+No Signed-off-by: I post under a pseudonym, and the DCO asks for a known
+identity. If the change looks right, could a maintainer take it over and
+sign it off under their own name? The patch was written with AI
+assistance. Since nothing hits the bug today, stable is not Cc'd.
+
+Tested on Qubes OS 4.3.2 (Xen 4.19.6, bare metal) in a 2-vCPU PV domU
+running c7e6e95444f8 with and without this patch (CONFIG_DEBUG_VM=y).
+Because no in-tree caller can produce the race, a test module calls the
+unexported xen_create_contiguous_region() directly (address found
+through kallsyms): two kthreads bound to vCPU 0 and 1 meet at a
+spinning barrier, then ask for order 11 (A) and order 10 (B) on regions
+the module allocated itself. Both orders are above the boot-time array
+(order 9), so both enter alloc_discontig_frames(); B allocates its array
+with order 1. A kprobe on free_pages() records the order each thread
+frees with. One race per boot, because the array only grows.
+
+  kernel     boots  B lost  B freed with  then
+  unpatched     47      29  order 2       24x "BUG: Bad page state", 3x kernel BUG
+                                          in the page allocator + panic, 2x nothing
+  patched       30      16  order 1       nothing
+
+Unpatched, verbatim:
+
+  BUG: Bad page state in process dcrace-B  pfn:162ea
+  page: refcount:1 mapcount:0 mapping:0000000000000000 index:0x0 pfn:0x162ea
+  page dumped because: nonzero _refcount
+  Call Trace:
+   bad_page+0x62/0x80
+   __free_frozen_pages+0x74d/0x800
+   alloc_discontig_frames+0x88/0xf0
+   xen_create_contiguous_region+0x188/0x1b0
+  discontig_race:   thread=B free_pages(order=2)
+  discontig_race: RESULT B_LOST_WRONG_ORDER (B allocated its array with order 1, freed with order 2)
+
+and in one of the three boots that died a second later:
+
+  page dumped because: VM_BUG_ON_PAGE(pfn & ((1 << order) - 1))
+  kernel BUG at mm/page_alloc.c:950!
+  RIP: e030:__free_one_page+0x5ec/0x6f0
+  Kernel panic - not syncing: Fatal exception
+
+Patched:
+
+  discontig_race:   thread=B free_pages(order=1)
+  discontig_race: RESULT B_LOST_RIGHT_ORDER (B allocated its array with order 1, freed with order 1)
+
+Boot, qrexec and single-thread calls with order 9 and order 10 (which
+grows the array once and frees the old one with order 0) behaved the
+same on both kernels. The memory exchange itself failed in this domU
+on both kernels for every order tried (9, 10, 11), so
+xen_create_contiguous_region() returned -ENOMEM each time; only the
+array handling before the exchange was exercised, not a successful
+exchange. Both kernels log the same two pgtable.h warnings from
+xen_{start,end}_context_switch() at boot, unrelated to this change.
+Commands, module source and full logs:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9819d1d20ec353b69f10bbe24ce3631bcb0b5dbf/proofs/linux__xen-gntalloc-x86__e2e-2026-12-12/xen-1/README.md
+
+ arch/x86/xen/mmu_pv.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/x86/xen/mmu_pv.c b/arch/x86/xen/mmu_pv.c
+index 377c3c0d9f20..29827851ea00 100644
+--- a/arch/x86/xen/mmu_pv.c
++++ b/arch/x86/xen/mmu_pv.c
+@@ -157,7 +157,9 @@ static int alloc_discontig_frames(unsigned int order)
+ 		discontig_frames_order = order;
+ 		discontig_frames_dyn = true;
+ 	} else {
++		/* Somebody else was faster: drop the array allocated above. */
+ 		old_array = new_array;
++		old_order = order;
+ 	}
+ 
+ 	spin_unlock_irqrestore(&xen_reservation_lock, flags);
+
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+-- 
+2.43.0
+

@@ -1,0 +1,110 @@
+From 443e4b816f71d4393873af2ab55306607c7a8b15 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:13:20 +0000
+Subject: [PATCH] qvm-template: enforce dlsize and free-space limits during
+ download
+
+Reject non-positive dlsize values in qrexec_repoquery(), verify dlsize
+against available disk space before starting qrexec_download(), abort
+streaming immediately if rpmcanon progress exceeds dlsize or the
+90% free-space cap, and fix the swapped actual/expected size message.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubesadmin/tools/qvm_template.py | 65 +++++++++++++++++++++++---------
+ 1 file changed, 48 insertions(+), 17 deletions(-)
+
+diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
+index 338eced..3c990d2 100644
+--- a/qubesadmin/tools/qvm_template.py
++++ b/qubesadmin/tools/qvm_template.py
+@@ -659,6 +659,8 @@ def qrexec_repoquery(
+             if not re.fullmatch(name_re, reponame):
+                 raise ValueError
+             dlsize = int(dlsize)
++            if dlsize <= 0:
++                raise ValueError
+             # First verify that the date does not look weird, then parse it
+             if re.fullmatch(date_re, buildtime):
+                 buildtime = datetime.datetime.strptime(buildtime, \
+@@ -709,6 +711,23 @@ def qrexec_download(
+ 
+     :raises ConnectionError: if the qrexec call fails
+     """
++    max_free_bytes = None
++    try:
++        st_vfs = os.statvfs(os.path.dirname(os.path.abspath(path)) or '.')
++        max_free_bytes = int(st_vfs.f_bavail * st_vfs.f_frsize * 0.90)
++    except OSError:
++        pass
++    if dlsize is not None and dlsize <= 0:
++        raise ConnectionError(f"Invalid template download size: {dlsize}")
++    if (dlsize is not None and max_free_bytes is not None
++            and dlsize > max_free_bytes):
++        raise ConnectionError(
++            f"Template size ({dlsize} bytes) exceeds available disk space "
++            f"({max_free_bytes} bytes)")
++    max_allowed = dlsize if dlsize is not None else max_free_bytes
++    if max_free_bytes is not None and max_allowed is not None:
++        max_allowed = min(max_allowed, max_free_bytes)
++
+     with tempfile.TemporaryDirectory() as rpmdb_dir:
+         subprocess.check_call(
+             ['rpmkeys', '--dbpath=' + rpmdb_dir, '--import', key])
+@@ -727,24 +746,36 @@ def qrexec_download(
+             rpmcanon.stdin.close()
+             proc.stdin.write(payload.encode('UTF-8'))
+             proc.stdin.close()
+-            with tqdm.tqdm(desc=spec, total=dlsize, unit_scale=True,
+-                           unit_divisor=1000, unit='B',
+-                           disable=args.quiet) as pbar:
+-                last_count = 0
+-                for i in rpmcanon.stdout:
+-                    if i.endswith(b' bytes so far\n'):
+-                        new_count = int(i[:-14])
+-                        pbar.update(new_count - last_count)
+-                        last_count = new_count
+-                    elif i.endswith(b' bytes total\n'):
+-                        actual_size = int(i[:-13])
+-                        if dlsize is not None and dlsize != actual_size:
++            try:
++                with tqdm.tqdm(desc=spec, total=dlsize, unit_scale=True,
++                               unit_divisor=1000, unit='B',
++                               disable=args.quiet) as pbar:
++                    last_count = 0
++                    for i in rpmcanon.stdout:
++                        if i.endswith(b' bytes so far\n'):
++                            new_count = int(i[:-14])
++                            if (max_allowed is not None
++                                    and new_count > max_allowed):
++                                raise ConnectionError(
++                                    f"Downloaded stream ({new_count} bytes) "
++                                    f"exceeds limit ({max_allowed} bytes)")
++                            pbar.update(new_count - last_count)
++                            last_count = new_count
++                        elif i.endswith(b' bytes total\n'):
++                            actual_size = int(i[:-13])
++                            if dlsize is not None and dlsize != actual_size:
++                                raise ConnectionError(
++                                    f"Downloaded file is {actual_size} bytes, "
++                                    f"expected {dlsize}")
++                        else:
+                             raise ConnectionError(
+-                                f"Downloaded file is {dlsize} bytes, "
+-                                f"expected {actual_size}")
+-                    else:
+-                        raise ConnectionError(
+-                            f'Bad line from rpmcanon: {i!r}')
++                                f'Bad line from rpmcanon: {i!r}')
++            except BaseException:
++                proc.terminate()
++                rpmcanon.terminate()
++                proc.wait()
++                rpmcanon.wait()
++                raise
+ 
+             if proc.wait() != 0:
+                 raise ConnectionError(
+-- 
+2.43.0
+

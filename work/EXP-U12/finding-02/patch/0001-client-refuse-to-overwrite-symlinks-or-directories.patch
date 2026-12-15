@@ -1,0 +1,95 @@
+From c360e560791b2c64bcde38be48810fdff9929ea6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:27:05 +0000
+Subject: [PATCH] client: refuse to overwrite symlinks or directories with
+ output
+
+Job._start() moves the temporary output from /tmp (tmpfs) into
+self.path.parent (/home on /rw) using shutil.move(). Across distinct
+filesystems shutil.move() falls back to shutil.copy2(), which follows
+an existing destination symlink (or moves into a symlinked directory)
+and overwrites the symlink target. Reject symlink and directory
+destinations before moving output or archiving.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubespdfconverter/client.py            | 15 ++++++++++++--
+ qubespdfconverter/tests/test_client.py | 28 ++++++++++++++++++++++++++
+ 2 files changed, 41 insertions(+), 2 deletions(-)
+
+diff --git a/qubespdfconverter/client.py b/qubespdfconverter/client.py
+index 5074371..bd20c08 100644
+--- a/qubespdfconverter/client.py
++++ b/qubespdfconverter/client.py
+@@ -727,11 +727,17 @@ class Job:
+         if self.password and not isinstance(self.base, VideoOutput):
+             await self._reencrypt()
+ 
++        final_output = Path(self.path.parent, self.output.name)
++        if final_output.is_symlink() or final_output.is_dir():
++            raise RepresentationError(
++                f"Refusing to overwrite symlink or directory: {final_output.name}"
++            )
++
+         await asyncio.get_running_loop().run_in_executor(
+             None,
+             shutil.move,
+             self.output,
+-            Path(self.path.parent, self.output.name)
++            final_output
+         )
+ 
+         if in_place:
+@@ -802,7 +808,12 @@ class Job:
+     def _archive(self, archive):
+         """Move original file into an archival directory"""
+         Path.mkdir(archive, exist_ok=True)
+-        self.path.rename(Path(archive, self.path.name))
++        archive_target = Path(archive, self.path.name)
++        if archive_target.is_symlink() or archive_target.is_dir():
++            raise RepresentationError(
++                f"Refusing to overwrite symlink or directory in archive: {archive_target.name}"
++            )
++        self.path.rename(archive_target)
+ 
+ 
+     async def _receive_video_output(self):
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index c889fbf..c60aef4 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -530,3 +530,31 @@ class TC_OcrConfig(unittest.TestCase):
+ 
+ if __name__ == "__main__":
+     unittest.main()
++
++
++def test_start_refuses_symlink_destination(tmp_path):
++    from unittest import mock
++    import pytest
++    from qubespdfconverter import client
++    src = tmp_path / "doc.pdf"
++    src.write_bytes(b"%PDF-1.4\n%%EOF\n")
++    canary = tmp_path / "canary.txt"
++    canary.write_text("SAFE\n")
++    (tmp_path / "doc.trusted.pdf").symlink_to(canary)
++
++    out_dir = tmp_path / "tmp_out"
++    out_dir.mkdir()
++    out_pdf = out_dir / "doc.trusted.pdf"
++    out_pdf.write_bytes(b"%PDF-1.3\nNEW\n%%EOF\n")
++
++    job = client.Job(src, 0)
++    job.output = out_pdf
++    job.base = mock.MagicMock()
++    job.base.sanitize = mock.AsyncMock(return_value=None)
++    job.proc = mock.MagicMock()
++    job.proc.returncode = 0
++    job.proc.wait = mock.AsyncMock(return_value=0)
++
++    with pytest.raises(client.RepresentationError):
++        asyncio.run(job._start(tmp_path / "archive", 4, False))
++    assert canary.read_text() == "SAFE\n"
+-- 
+2.43.0
+

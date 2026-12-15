@@ -1,0 +1,42 @@
+From 2ace5f60270f73f2528f2788187803bed4367ad5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <faycalbaklouti@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 17:07:23 +0000
+Subject: [PATCH] qubes-open: refuse to open desktop entries
+
+On Xfce templates xdg-open hands files to exo-open, because
+XDG_CURRENT_DESKTOP set by the session takes precedence over DE=generic.
+exo-open runs the Exec= line of a .desktop file instead of opening it,
+ignoring the file mode. So a qube calling qubes.OpenInVM, even with
+--view-only, can run a command in the target qube by sending a file
+named *.desktop.
+
+A desktop entry is a launcher, not a document, so refuse it before
+calling xdg-open.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ qubes-rpc/qubes-open | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/qubes-rpc/qubes-open b/qubes-rpc/qubes-open
+index da9a6f0a..ba4a24a5 100644
+--- a/qubes-rpc/qubes-open
++++ b/qubes-rpc/qubes-open
+@@ -5,6 +5,14 @@ if [ -r /etc/profile.d/qubes-session.sh ]; then
+     . /etc/profile.d/qubes-session.sh
+ fi
+ 
++# Desktop entries are launchers, not documents. On Xfce, xdg-open uses
++# exo-open, which runs the Exec= line of a .desktop file instead of opening
++# it in a viewer, regardless of the file's permissions.
++if [ "$(xdg-mime query filetype "$1" 2>/dev/null)" = application/x-desktop ]; then
++    echo "qubes-open: refusing to open a desktop entry: $1" >&2
++    exit 1
++fi
++
+ # gvfs-open, kde-open, and possibly others don't wait for editor to be
+ # closed, which is critical behaviour for DisposableVM (which gets destroyed
+ # after this process exits).
+-- 
+2.43.0
+

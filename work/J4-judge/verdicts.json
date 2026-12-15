@@ -1,0 +1,101 @@
+{
+ "lane": "J4-judge",
+ "date_utc": "2026-12-12",
+ "posted_anything": false,
+ "live_host": "bare-metal Qubes OS 4.3.2 (Xen 4.19.6, qubes-core-dom0-4.3.53-1.fc41 at the start of every run), throwaway qubes e2e-j4-tpl (clone of fedora-44-xfce), e2e-j4-vault, e2e-j4-client",
+ "findings": [
+  {
+   "id": "split-ssh-selinux-ssh-add-option",
+   "component": "QubesOS/qubes-app-linux-split-ssh",
+   "upstream_main": "b7082e9c22cffe763833c6125bdcd1c89332e749 (version 1.1.0, 2026-10-22); shipped start-agent is identical to main except the rpm-mangled shebang",
+   "real": true,
+   "verdict": "SEND issue + PR",
+   "title_tag": "none (no [low priority])",
+   "issue_title": "split-ssh on a Fedora vault loads keys at boot without their .ssh-add-option restrictions",
+   "issue_target": "QubesOS/qubes-issues (official bug template via GraphQL createIssue)",
+   "pr_title": "start-agent: read .ssh-add-option without a -r test",
+   "pr_target": "QubesOS/qubes-app-linux-split-ssh main",
+   "what_breaks": "In a Fedora-based vault (SELinux enforcing), split-ssh-agent@<agent>.service loads every key without the options in <key>.ssh-add-option. Keys the user limited with -t (lifetime), -h (destination) or -c (confirm each use) are loaded unrestricted at every vault boot or service restart; a client qube that the policy allows to use the agent then gets signatures with no confirmation, no expiry and no destination limit. 'split-ssh reload <agent>' run by the user applies the options, until the next boot.",
+   "root_cause": "/usr/lib/split-ssh/start-agent is labelled lib_t, so systemd runs the script as init_t (no transition). The shell builtin test [ -r \"${key}.ssh-add-option\" ] is denied on ssh_home_t files (AVC { read }, scontext init_t, tcontext ssh_home_t), so opts stays empty. grep/cat/runuser started by the script transition to unconfined_service_t (seen with ps -eo label), which is why the keys still load. The package ships no SELinux policy and the unit has no SELinuxContext=.",
+   "attacker_and_scope": "A compromised client qube that the qrexec policy already allows to use that agent. It gains use of the key beyond the user's configured restrictions. Not an isolation break and not QSB material: no qube reaches an agent the policy denies. Tracker folder: 02-outside-threat-model-worth-fixing.",
+   "who_is_affected": "Users who installed the opt-in package qubes-split-ssh (not installed by default: absent from stock fedora-44-xfce and from qubes-meta-packages; in r4.3 'current' since 2026-10-22) in a Fedora-based vault and use .ssh-add-option files, which the qubes-ansible-collections README documents ('-t 1800 -h github.com -h gitlab.com'). The split_ssh Ansible role writes an rc.local.d snippet that restarts the agent service at every boot, which is the failing path.",
+   "debian": "Not affected by this mechanism (no SELinux in Qubes Debian templates). Evidence tier: container only (start-agent from main and from the fix in a debian:13 container applies the options in both). No Debian-based vault was run on Qubes.",
+   "already_known_upstream": "No. qubes-app-linux-split-ssh has only PRs #1 and #2 (no mention of SELinux or option files); qubes-issues search for split-ssh / ssh-add-option / selinux finds only #1962 (explore split-ssh) and #11101 (pcscd, unrelated). The repo's tests/splitssh do not cover option files.",
+   "evidence": {
+    "live_before": "shipped qubes-split-ssh-1.1.0-1.fc44 (signature verified with dom0's rpm keyring), getenforce Enforcing, selinux-policy-targeted-44.13-1.fc44: after a vault boot the client qube signed with the -c key (no confirmation), with the -t 30 key 45 s after start, and with the -h github.com key; 3 AVC denials for start-agent (proof/run1-shipped-1.1.0.log, proof/run2-client-view-before-after.log section A)",
+    "live_reload_and_restart": "after 'split-ssh reload work' all three requests are refused/expired (section B); 'systemctl restart' brings the unrestricted state back (run1 section C)",
+    "live_control": "setenforce 0 + service restart: options applied (run1 section D)",
+    "live_after": "RPM built from main + the one-line fix with the repo's spec (qubes-split-ssh-1.1.0-1.j4.fix.fc44), installed in the template, vault booted: -c refused, -h refused, -t 30 key signs at 10 s and is gone at 50 s, 0 start-agent AVC denials; a key without an option file still loads and signs (run2 sections C, C2, C3)",
+    "container": "proof/debian13-container-harness.log",
+    "not_run": "a Debian-based vault on Qubes; the repo's integration tests (tests/splitssh); the Ansible role itself (its rc.local.d snippet was written by hand); an ssh login to a real host (K2's earlier log has that for -h)"
+   },
+   "minimal_fix": "src/start-agent: replace the '[ -r ]' test + cat (4 lines) by: opts=$(cat -- \"${key}.ssh-add-option\" 2>/dev/null || true)  (+ a 2-line comment). Patch on b7082e9: patch/0001-start-agent-read-.ssh-add-option-without-a-r-test.patch (commit 9fc0d5e, tree da82544, unsigned, author faycalbaklouti noreply). shellcheck clean.",
+   "known_limit_to_state": "With the fix a -c key loaded by the service is refused, not confirmed: the service's ssh-agent has no DISPLAY/SSH_ASKPASS (checked in /proc/<pid>/environ). The PR text says so.",
+   "proof_still_needed_before_sending": [
+    "publish proof/ (logs + scripts) in the public repo and fill <PROOF_URL>; open the issue first, then fill <ISSUE> in the PR text and commit message, sign the commit, fill <PR_URL> in the issue",
+    "run the six-line reproducer of the issue once verbatim in a fresh Fedora vault: it was not run as one block (run1 section C is the same sequence with three keys and a 35 s wait)",
+    "optional but cheap if a Debian template is available: one boot of a Debian-based vault with the fixed .deb (the PR text currently says 'not tested')",
+    "second adversarial review by the other required model was not done in this lane",
+    "no screenshot/recording: the behaviour is command-line only and the verbatim traces are in the <details> blocks"
+   ],
+   "drafts": {
+    "issue": "/srv/qubes-lab/runs/completion-20261212/J4-judge/drafts/split-ssh-issue.md",
+    "pr": "/srv/qubes-lab/runs/completion-20261212/J4-judge/drafts/split-ssh-pr.md",
+    "commit_msg": "/srv/qubes-lab/runs/completion-20261212/J4-judge/commit-msg-split-ssh.txt"
+   }
+  },
+  {
+   "id": "pdf-converter-password-needs-qpdf",
+   "component": "QubesOS/qubes-app-linux-pdf-converter",
+   "upstream_main": "7ea66b6b668d1005ca8bac66e4110803795a97ef (version 2.2.2, 2026-12-10)",
+   "real": true,
+   "verdict": "SEND issue (no PR)",
+   "title_tag": "[low priority]",
+   "issue_title": "[low priority] qvm-convert-pdf --password fails on default templates: qpdf is not installed",
+   "issue_target": "QubesOS/qubes-issues (official bug template via GraphQL createIssue)",
+   "what_breaks": "Converting a password-protected PDF always fails on a default template: the disposable renders the pages, then the client runs qpdf to re-encrypt the result and gets [Errno 2] No such file or directory: 'qpdf'. No trusted file is written, the original is untouched.",
+   "root_cause": "Job._reencrypt() in qubespdfconverter/client.py runs 'qpdf --encrypt' (added by 7c071d0, 2026-04-09, PR #38 for qubes-issues#10610, first released in v2.1.26). rpm_spec/qpdf-converter.spec.in, debian/control and archlinux/PKGBUILD.in do not list qpdf; the unit tests mock the call.",
+   "shipped_packages": "No qpdf dependency in the published RPMs qubes-pdf-converter 2.1.26-1.fc44, 2.2.1-1.fc44 (r4.3 current) and 2.2.2-1.fc44 (current-testing), nor in the Debian packages 2.2.1-1+deb13u1 / +deb12u1 (current) and 2.2.2-1+deb13u1 (testing).",
+   "default_templates_have_qpdf": "No. Live: stock fedora-44-xfce has qubes-pdf-converter-2.2.1 and no qpdf. Metadata: in Fedora 44 only 'karp' requires qpdf; in Debian 13 only auto-multiple-choice-common, gnumed-client and pdfproctools depend on or recommend it; none is in a Qubes template. qubes-pdf-converter itself is in qubes-vm-recommended, so it is in every default template.",
+   "who_is_affected": "Everyone who converts a password-protected PDF with --password (or, by source reading, through the file-manager action's password prompt) on Fedora and Debian templates without qpdf. Functional bug only; no security impact, no data loss; workaround is installing qpdf in the template.",
+   "already_known_upstream": "No. Searches (qpdf, password) in qubes-issues and the repo find the feature request #10610 and PR #38 only; #2380 (2016, ImageMagick dependency) is the closest precedent. Note: this account opened #11393, #11394 and PR pdf-converter#67 on the same component today.",
+   "evidence": {
+    "live_before": "shipped qubes-pdf-converter-2.2.1-1.fc44 in a clone of the default template, disposable from the stock default-dvm: error above, 0/1, exit 1; a PDF without password converts 1/1 (proof/run3a-pdf-shipped-2.2.1-before.log). K2's log shows the same with a package built from main 7ea66b6.",
+    "live_after": "K2 tier only so far: package built from main 7ea66b6 with qpdf-12.3.2-1.fc44 installed in the template: 1/1, output asks for the password (K2-e2e-apps/perf2bm-raw/pdf-main.log, R8). My own after-run (shipped 2.2.1 + qpdf, then an RPM with 'Requires: qpdf') is queued behind the shared host lock: see pending.",
+    "not_run": "Debian templates (metadata only); the file-manager password prompt (source reading only)"
+   },
+   "minimal_fix": "Add qpdf to Requires: (rpm_spec/qpdf-converter.spec.in), Depends: (debian/control) and depends= (archlinux/PKGBUILD.in). Patch on 7ea66b6 kept for reference: patch/0001-Add-qpdf-to-the-package-dependencies.patch (commit 3447894); RPM built from it: rpms/noarch/qubes-pdf-converter-2.2.2-1.j4.qpdf.fc44.noarch.rpm (rpm -qR lists qpdf).",
+   "why_no_pr": "Three dependency lines the maintainer can add faster than review a PR, the choice between Requires and Recommends (minimal templates) is theirs, and the account already has two issues and one PR open on this component from today.",
+   "why_low_priority": "An option added in April 2026 fails with a clear error naming the missing program; nobody reported it in eight months; no security or data impact; one-package workaround.",
+   "proof_still_needed_before_sending": [
+    "publish proof/ and fill <PROOF_URL>",
+    "nothing else for an issue; if a PR is wanted after all, use the queued run3b result (before/after with the RPM that requires qpdf) and add a Debian build",
+    "do not claim the file-manager prompt is broken without a real full-screen capture of it"
+   ],
+   "drafts": {
+    "issue": "/srv/qubes-lab/runs/completion-20261212/J4-judge/drafts/pdf-issue.md"
+   }
+  }
+ ],
+ "pending": {
+  "what": "run3b (pdf after-runs) and removal of the three throwaway qubes run from one detached job on the bare-metal host that waits for /root/e2e/LOCK (about 30 jobs of other lanes were queued at 10:42 UTC; flock -w 14400).",
+  "why_under_lock": "Other lanes reinstall qubes-core-dom0 and restart qubesd while holding the lock; a restart at 10:36-10:37 UTC aborted my first after-run, and one at 10:27 UTC left the thin pool suspended for 9 minutes (not caused or touched by this lane).",
+  "check": "ssh perf2bm 'cat /root/e2e/J4/DONE /root/e2e/J4/cleanup.log; tail -40 /root/e2e/J4/run3b-pdf-password-after.log'",
+  "if_it_never_ran": "inside the lock: /root/e2e/J4/cleanup.sh (removes only e2e-j4-client, e2e-j4-vault, e2e-j4-tpl)"
+ },
+ "outputs": {
+  "dir": "/srv/qubes-lab/runs/completion-20261212/J4-judge",
+  "files": [
+   "verdicts.json",
+   "SUMMARY.md",
+   "drafts/",
+   "proof/",
+   "patch/",
+   "rpms/",
+   "shipped/",
+   "build.sh",
+   "build-pdf.sh",
+   "commit-msg-split-ssh.txt"
+  ]
+ }
+}

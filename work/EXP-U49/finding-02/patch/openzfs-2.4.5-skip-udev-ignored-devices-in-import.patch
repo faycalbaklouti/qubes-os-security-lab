@@ -1,0 +1,75 @@
+--- a/lib/libzutil/os/linux/zutil_import_os.c
++++ b/lib/libzutil/os/linux/zutil_import_os.c
+@@ -292,6 +292,42 @@
+ /*
+  * Use libblkid to quickly enumerate all known zfs devices.
+  */
++#ifdef HAVE_LIBUDEV
++#include <libudev.h>
++#include <sys/stat.h>
++
++static boolean_t
++zfs_dev_is_udev_ignored(struct udev *udev, const char *devname)
++{
++	struct stat st;
++	struct udev_device *udev_dev;
++	const char *disable_disk, *disable_persist;
++	boolean_t ignored = B_FALSE;
++
++	if (devname == NULL)
++		return (B_FALSE);
++	if (strncmp(devname, "/dev/zd", 7) == 0)
++		return (B_TRUE);
++	if (udev == NULL || stat(devname, &st) != 0 || !S_ISBLK(st.st_mode))
++		return (B_FALSE);
++
++	udev_dev = udev_device_new_from_devnum(udev, 'b', st.st_rdev);
++	if (udev_dev == NULL)
++		return (B_FALSE);
++
++	disable_disk = udev_device_get_property_value(udev_dev,
++	    "DM_UDEV_DISABLE_DISK_RULES_FLAG");
++	disable_persist = udev_device_get_property_value(udev_dev,
++	    "UDEV_DISABLE_PERSISTENT_STORAGE_RULES_FLAG");
++	if ((disable_disk != NULL && strcmp(disable_disk, "1") == 0) ||
++	    (disable_persist != NULL && strcmp(disable_persist, "1") == 0))
++		ignored = B_TRUE;
++
++	udev_device_unref(udev_dev);
++	return (ignored);
++}
++#endif
++
+ int
+ zpool_find_import_blkid(libpc_handle_t *hdl, pthread_mutex_t *lock,
+     avl_tree_t **slice_cache)
+@@ -334,9 +370,17 @@
+ 	avl_create(*slice_cache, slice_cache_compare, sizeof (rdsk_node_t),
+ 	    offsetof(rdsk_node_t, rn_node));
+ 
++#ifdef HAVE_LIBUDEV
++	struct udev *udev = udev_new();
++#endif
+ 	while (blkid_dev_next(iter, &dev) == 0) {
++		const char *devname = blkid_dev_devname(dev);
++#ifdef HAVE_LIBUDEV
++		if (zfs_dev_is_udev_ignored(udev, devname))
++			continue;
++#endif
+ 		slice = zutil_alloc(hdl, sizeof (rdsk_node_t));
+-		slice->rn_name = zutil_strdup(hdl, blkid_dev_devname(dev));
++		slice->rn_name = zutil_strdup(hdl, devname);
+ 		slice->rn_vdev_guid = 0;
+ 		slice->rn_lock = lock;
+ 		slice->rn_avl = *slice_cache;
+@@ -359,6 +403,10 @@
+ 		pthread_mutex_unlock(lock);
+ 	}
+ 
++#ifdef HAVE_LIBUDEV
++	if (udev != NULL)
++		udev_unref(udev);
++#endif
+ 	blkid_dev_iterate_end(iter);
+ 	blkid_put_cache(cache);
+ 

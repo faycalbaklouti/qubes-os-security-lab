@@ -1,0 +1,483 @@
+diff -ruN a/qubes-code-quality/references/repos.md b/qubes-code-quality/references/repos.md
+--- a/qubes-code-quality/references/repos.md	2026-12-14 11:01:07.000000000 +0000
++++ b/qubes-code-quality/references/repos.md	2026-12-14 11:25:55.322743099 +0000
+@@ -28,12 +28,12 @@
+ | qubes-gui-daemon | builds only | black on `qubesguidaemon/` | 80 | `qubesguidaemon/tests/` | 36 / 58; `xside:`, `q-dev:`, `pulse:` |
+ | qubes-gui-agent-linux | builds, openQA | none in repo CI | 80 (C) | none | 37 / 61; `vmside:`, `pipewire:`, `rpm:` |
+ | qubes-linux-utils | unittest on `imgconverter`, `make -C qrexec-lib check`, `gptfixer/test.sh` | none | 80 | `imgconverter/`, `qrexec-lib/` | 34 / 55; `debian:`, `initramfs:`, `qrexec-lib/pack:` |
+-| qubes-desktop-linux-manager | `xvfb-run ./run-tests.sh` (pytest) | `checks:black` `-l88`, pylint `--rcfile=.pylintrc`, mypy | 88 | `qubes_config/tests/`, `qui/tests/` | 40 / 55; `updater:`, `q-dev:` |
+-| qubes-manager | `make ui res`, `xvfb-run ./run-tests.sh`, screenshot job | pylint (`.pylintrc` max 88) | 88 | `qubesmanager/tests/` | 40 / 56; mostly plain sentences |
+-| qubes-desktop-linux-common | `python3 -m pylint qubesappmenus`, unittest | pylint | 80 | `qubesappmenus/tests` | 34 / 62; `appmenus:`, `tests:` |
++| qubes-desktop-linux-manager | `xvfb-run ./run-tests.sh` (pytest) | `checks:black` `-l88`, pylint `--rcfile=.pylintrc`, mypy | 88 | `qubes_config/tests/`, `qui/tests/`, `qui/updater/tests/` | 40 / 55; `updater:`, `q-dev:` |
++| qubes-manager | `make ui res`, `xvfb-run ./run-tests.sh`, screenshot job | pylint (`.pylintrc` max 88; no black in CI) | 88 | `qubesmanager/tests/` | 40 / 56; mostly plain sentences |
++| qubes-desktop-linux-common | `python3 -m pylint qubesappmenus`, unittest | pylint | 80 | `qubesappmenus/tests.py` | 34 / 62; `appmenus:`, `tests:` |
+ | qubes-app-linux-usb-proxy | builds, openQA | mypy on `qubesusbproxy` | 80 | `qubesusbproxy/tests.py` | 30 / 55; `q-dev:` |
+-| qubes-mgmt-salt | builds only | none in repo CI | 80 | none | 38 / 70; `qubesctl:`, `components:` |
+-| qubes-builderv2 | `pytest-3` jobs, component builds | black config `line-length = 80`, mypy.ini | 80 | `tests/` | the lab clone is shallow (1 commit), so check upstream `git log` |
++| qubes-mgmt-salt | builds only | none in repo CI | 80 | `tests/` (repo scripts; `tests/tests-salt-call` in `dom0-qvm`) | 38 / 70; `qubesctl:`, `components:` |
++| qubes-builderv2 | `./run-tests.sh`, `pytest-3` jobs, component builds | `lint` (black `-l80` on `qubesbuilder`), mypy, `shellcheck -x -e SC1117` | 80 | `tests/` | the lab clone is shallow (1 commit), so check upstream `git log` |
+ | qubes-vmm-xen | builds, openQA | none | n/a (patches) | none | 23 / 47; `rpm:`, `archlinux:`, "Apply XSA-N patches" (maintainer) |
+ | qubes-linux-kernel | builds, openQA | none | n/a (patches) | none | 23 / 52; "Apply XSA-N patch", "version X" |
+ | qubes-core-agent-windows, qubes-gui-agent-windows | Windows builds (`gitlab-host-qwt.yml`) | none | 80, CRLF | `test/` (gui) | 33-37 / 50-57; `qrexec-agent:`, `gui-agent:`, Signed-off-by common |
+@@ -52,7 +52,7 @@
+ 
+ ### qubes-core-admin-client (qvm-* tools, qubesadmin)
+ - CI: `pip3 install --group=dev .`; `PYTHONPATH=test-packages pylint --extension-pkg-whitelist=rpm,lxml qubesadmin`; `python3 -m build --no-isolation`; `xvfb-run ./run-tests` (unittest discover in `qubesadmin/tests`, `ENABLE_SLOW_TESTS=1`).
+-- `pyproject.toml` has `[tool.ruff] line-length = 80` and black in the dev group. Tests mock the Admin API by filling `self.app.expected_calls[...]` on the test app from `qubesadmin/tests/__init__.py`.
++- `pyproject.toml` has `[tool.ruff] line-length = 80` (with `[tool.ruff.lint] select = ["ANN", "RUF045", "E501"]`, requiring type annotations on non-test `qubesadmin/` functions) and black in the dev group. Tests mock the Admin API by filling `self.app.expected_calls[...]` on the test app from `qubesadmin/tests/__init__.py`.
+ - Tool manpages live in `doc/manpages/*.rst`; a changed option changes its manpage in the same commit.
+ 
+ ### qubes-core-admin-linux (qubes-dom0-update, vmupdate)
+@@ -68,7 +68,7 @@
+ - Wire structs and limits live in `libqrexec/qrexec.h`; reuse them. Policy behaviour changes get tests next to `qrexec/tests/policy/parser.py`. Keep within known limits (about 20 parallel calls per qube in tests).
+ 
+ ### qubes-core-qubesdb (QubesDB daemon and client)
+-- CI builds only (r4.3 host, VM and Windows). Build locally with `make all` and `make -C fuzz` where a fuzz target exists.
++- CI builds only (r4.3 host, VM and Windows). Build locally with `make all`; to build the fuzz target, pass `CC=clang CXX=clang++ LIB_FUZZING_ENGINE=-fsanitize=fuzzer make -C fuzz` (plain `make -C fuzz` fails to link because `db-daemon_fuzzer.c` has no `main()`).
+ - marmarek: initializer at the declaration instead of `memset` (#86). The daemon reconnect logic has prior art in core-qubesdb#84.
+ 
+ ### qubes-gui-daemon (dom0 GUI)
+@@ -79,19 +79,19 @@
+ - CI: builds and openQA (`gitlab-host-vm-openqa.yml`). Test in a Fedora and a Debian template. Prefixes `vmside:`, `pipewire:`, `rpm:`.
+ 
+ ### qubes-linux-utils (qrexec-lib, udev, initramfs, imgconverter)
+-- CI: `python3 -m coverage run -m unittest discover -v imgconverter -p test.py`; `CFLAGS="--coverage -DCOVERAGE" make -C qrexec-lib check NO_REBUILD_TABLE=1`; `gptfixer/test.sh`.
++- CI: `python3 -m coverage run -m unittest discover -v imgconverter -p test.py`; `CFLAGS="--coverage -DCOVERAGE" LDFLAGS="--coverage" make -C qrexec-lib check NO_REBUILD_TABLE=1` (or `make -C qrexec-lib check NO_REBUILD_TABLE=1` without coverage; omitting `LDFLAGS="--coverage"` fails to link with `-Wl,--no-undefined`); `gptfixer/test.sh`.
+ - A new `libqubes-pure` symbol may need the Debian dependency generator adjusted too (commit `caf6beb`).
+ 
+ ### qubes-desktop-linux-manager (qui widgets, Global Config, updater)
+-- CI: `PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run ./run-tests.sh`; `python3 -m pylint --rcfile=.pylintrc qui qubes_config`; `mypy`; `checks:black` with `-l88 -v --diff --color --check`; screenshot job.
++- CI: `PYTHONPATH=~/core-admin-client:~/core-qrexec xvfb-run ./run-tests.sh`; `PYTHONPATH=~/core-admin-client:~/core-qrexec python3 -m pylint --rcfile=.pylintrc qui qubes_config`; `mypy`; `checks:black` with `-l88 -v --diff --color --check`; screenshot job.
+ - marmarta reviews: test on a real Qubes OS system with a screenshot, check that existing notifications still work (#362), look for the one-line fix first, and no micro-optimisations (#364).
+ 
+ ### qubes-manager (Qube Manager, settings, backup GUI)
+ - CI: `PYTHONPATH=~/core-admin-client python3 -m pylint qubesmanager`; `make ui && make res && PYTHONPATH=~/core-admin-client:~/manager:. xvfb-run ./run-tests.sh`; `python3 -m pytest -vv qubesmanager/tests/test_screenshots.py` (screenshot artifacts).
+-- `.pylintrc` sets `max-line-length=88`; format with `black -l88` like the code around it. No `ctypes` (#484).
++- `.pylintrc` sets `max-line-length=88`. CI does not run `black` (`BLACK_ARGS` in `checks:tests` is unused and `common.yml` is not included), and many files use single-quoted style; keep lines `<= 88` and match surrounding style instead of reformatting untouched lines with `black`. No `ctypes` (#484).
+ 
+ ### qubes-desktop-linux-common (appmenus)
+-- CI: `python3 -m pylint qubesappmenus`; `python3 -m coverage run -m unittest -v qubesappmenus.tests`.
++- CI: `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m pylint qubesappmenus`; `PYTHONPATH=~/core-admin-client:~/linux-utils/imgconverter python3 -m coverage run -m unittest -v qubesappmenus.tests`.
+ 
+ ### qubes-app-linux-usb-proxy
+ - CI: `mypy --install-types --non-interactive --ignore-missing-imports --junit-xml mypy.xml qubesusbproxy`, builds, openQA. Subjects `q-dev: ...`.
+@@ -100,7 +100,7 @@
+ - CI builds only. Test a state with `sudo qubesctl --show-output state.sls <state>` (and `test=True`) in a scratch dom0. `.pylintrc` exists for the Python parts.
+ 
+ ### qubes-builderv2
+-- CI: `pytest-3 $PYTEST_ARGS $PYTEST_TARGETS` (tests in `tests/`, `tests/builder-ci.yml`), component builds with `./qb ... package all`. `pyproject.toml` sets black `line-length = 80`.
++- CI: `lint` (`black -l80` on `qubesbuilder`), `mypy --install-types --non-interactive --junit-xml mypy.xml qubesbuilder`, `shellcheck -x -e SC1117 $(grep -l '^#!/bin/\(ba\)\?sh' $(git ls-files))`, `pytest-3 $PYTEST_ARGS $PYTEST_TARGETS` (local runner `./run-tests.sh`, tests in `tests/`, `tests/builder-ci.yml`), and component builds with `./qb ... package all`. `pyproject.toml` sets black `line-length = 80`.
+ 
+ ### qubes-vmm-xen, qubes-linux-kernel (packaging)
+ - These carry patch files and spec changes. marmarek applies XSA patches himself, DoS-only XSAs go through stable updates, and unsupported features (xenstore live update) are out (#227, #229, #1427). PRs here are for packaging bugs that users hit (for example linux-kernel#1422).
+@@ -109,10 +109,12 @@
+ - Reviewer: omeg (Rafał Wojdyła). CRLF line endings, Hungarian notation, `win_perror()` for errors, constants from the protocol headers (`NUM_PAGES`), checks where input enters (`HandleKeypress()`), explicit tools over extension blocklists (#15, #16, #20, #21). Commits often carry `Signed-off-by:` from omeg; ours don't need one.
+ - Build: Visual Studio 2022 via `vs2022/` solutions; CI uses `gitlab-host-qwt.yml`.
+ 
+-### mirage/qubes-mirage-firewall (and palainp's unikernels)
+-- CI (GitHub Actions): `./build-with.sh docker` and `./build-with.sh podman` must reproduce `qubes-firewall.sha256`; `git ls-files '*.ml' '*.mli' | xargs opam exec -- ocamlformat --inplace` must leave no diff (version from `.ocamlformat`).
++### mirage/qubes-mirage-firewall (and Mirage OCaml libraries / palainp's unikernels)
++- CI (GitHub Actions): `./build-with.sh docker` and `./build-with.sh podman` check that `dist/qubes-firewall.xen` matches `qubes-firewall.sha256`, so a code-changing PR must update `qubes-firewall.sha256` to its new deterministic hash (and verify both builds reproduce it). `.github/workflows/format.yml` auto-formats on `push` (not `pull_request`), so run `git ls-files '*.ml' '*.mli' | xargs opam exec -- ocamlformat --inplace` locally with the exact version pinned in `.ocamlformat` (`0.27.0`) and verify no diff remains. Integration harness lives in `test/test.sh`.
++- Standard Mirage OCaml libraries (`mirage-qubes`, `mirage-net-xen`) build and test with `dune build` and `dune runtest`; fix library bugs in the owning library instead of working around them in `qubes-mirage-firewall`.
+ - palainp: issue first, wait for a reaction, and look for the existing ecosystem helper (Randomconv in mirage-tcpip, mnet's fix) before writing our own (#241). Keep unresolved TODOs. No behaviour changes outside the issue (#13).
+-- Squash merges use the PR title as the commit subject, so the PR title must read as a clean subject.
++- Squash merges use the PR title as the commit subject, so keep the summary before `[<kind>:<priority>]` (AGENTS.md 7b, C5.1) clean and imperative, and never put the tag in commit messages.
+ 
+ ### Whonix/whonix-firewall (and other Whonix/Kicksecure repos)
+-- CI (GitHub Actions): `sudo --preserve-env=CI ./tests/test_firewall_dry_run.sh ./test-output`. Whonix accepts disclosed AI-assisted work (its own repos have AI-authored commits) under the same policy text as Qubes. Larger changes are discussed on the forum first.
++- CI (GitHub Actions): `sudo --preserve-env=CI ./tests/test_firewall_dry_run.sh ./test-output` (note `local-firewall-tests.yml` is gated by `vars.CI_ENABLED_ORG_AI_ASSISTED == 'true'`, so run it locally and test live in a Whonix qube; also check `tests/test_reloadfirewall_errexit.sh` and `usr/share/whonix-ws-firewall/unit_tests/stream_isolation_test`).
++- Whonix/Kicksecure mandates AI disclosure under the same policy text as Qubes (`Policy_On_Artificial_Intelligence`; non-disclosure risks deprioritization or a ban) and requires agreement to `CONTRIBUTING.md`. Shared packages live in `Kicksecure/*` rather than `Whonix/*`; patch the owning upstream repo. Discuss major changes on the forums first.
+diff -ruN a/qubes-code-quality/SKILL.md b/qubes-code-quality/SKILL.md
+--- a/qubes-code-quality/SKILL.md	2026-12-14 11:05:58.000000000 +0000
++++ b/qubes-code-quality/SKILL.md	2026-12-14 11:25:55.304743462 +0000
+@@ -14,16 +14,16 @@
+ ## 1. Should this change exist? (C0, before any code)
+ 
+ - **C0.1 Accountable author.** Before submitting, the lane writes down in one sentence per hunk why that hunk is needed. A hunk without a reason is removed. If the lane can't explain a line, the patch doesn't go out. [QC] [LGC] [PY]
+-- **C0.2 User-reported problems first.** Non-security work goes to problems users have reported: an open issue, unassigned, with no linked PR. A non-security bug found only by code analysis stays in the tracker. Demonstrated security issues are exempt. [M06016]
++- **C0.2 User-reported problems first.** Non-security work goes to problems users have reported: an open issue, unassigned, with no linked PR. A non-security bug found only by code analysis stays in the tracker. Demonstrated security issues are exempt. Active operational pauses or stops in AGENTS.md or the lane brief (such as a stop on non-security submissions) take precedence over opening non-security PRs. [M06016]
+ - **C0.3 Reviewed PRs before new PRs.** If one of our PRs has an unanswered review, that comes before any new submission. [B06014]
+-- **C0.4 Worth a maintainer's time.** On QubesOS/*, send only a real bug with clear user or security impact. Don't send minor hardening, theoretical fixes, or optimisations below a user-visible threshold. Discuss features and large changes on qubes-devel or the forum first. [#230] [#363] [#364] [QC] [KS] [LRG]
++- **C0.4 Worth a maintainer's time.** On QubesOS/*, send only a real bug with clear user or security impact. Don't send minor hardening, theoretical fixes, or optimisations below a user-visible threshold. Discuss features and large changes on qubes-devel or the forum first. [#230] [#363] [#364] [QC] [LRG]
+ - **C0.5 Project AI-policy gate.** Read the target project's AI policy before preparing anything. QEMU requires humans to write commit messages, cover letters, review replies and issues. LLVM requires human-written PR descriptions. Gentoo and NetBSD reject AI-generated content. For such projects, non-security work stays in the tracker. A verified security fix follows the AGENTS.md security exception, and the judge reads the policy before sending. [QEMU] [LLVM] [GEN] [NBSD]
+ - **C0.6 Not ours to patch.** Don't open PRs that apply XSA or other upstream patches Qubes takes from point releases, add unsupported features, or carry downstream workarounds for something maintainers are already upstreaming. For projects that asked for issue-first (palainp's Mirage unikernels, and anyone who asks), file the issue and wait for a reaction. Follow the maintainers' preferred grouping and order. [#227] [#229] [#1427] [#9] [F101] [TOB]
+ 
+ ## 2. Understand before coding (C1)
+ 
+ - **C1.1 Reproduce on current upstream.** Fetch the default branch, record its SHA, and reproduce the observable (log line, exit code, packet, screenshot) on unmodified code. If it doesn't reproduce, stop and record why. [TOB] [LCA]
+-- **C1.2 Read the repository as its maintainer.** Before writing code, write a three-line note in the lane dir. (1) Which module owns this responsibility: the check belongs where the input enters ("The check should be in `HandleKeypress()`", [#16]). (2) Which existing helper or constant does this job already (`NUM_PAGES` [#15], `win_perror()` [#20], the upstream Randomconv approach [#241], `qubes.exc.*`). (3) How sibling code handles the same case. The fix uses what the note found. [F101] [GLF]
++- **C1.2 Read the repository as its maintainer.** Before writing code, write a three-line note in the lane dir. (1) Which module and trust domain own this responsibility: the check belongs where the input enters ("The check should be in `HandleKeypress()`", [#16]), never inside an already-compromised domain or downstream wrapper when an upstream library or distro package owns the bug ([Q148]). (2) Which existing helper or constant does this job already (`NUM_PAGES` [#15], `win_perror()` [#20], the upstream Randomconv approach [#241], `qubes.exc.*`). (3) How sibling entry points handle the same state (`SetVideoMode()` [#15]) and what the wider verification or signature chain assumes ([#11391]). The fix uses what the note found. [F101] [GLF]
+ - **C1.3 The general fix that is still small.** If the same flaw exists at sibling call sites or in sibling issues, fix it once where they meet, as marmarek asked on [#254] ("For this and other qubes-dom0-update issues I would prefer another solution"). Don't add a third pass over data that one function can handle [#999]. Never refactor beyond what the fix needs. [F101]
+ - **C1.4 Write the must-keep-working list first.** List the user-visible behaviours the touched code also serves. That includes notifications [#362], every build mode such as no-hostonly UKI [#255], other ports and protocols [#13], and other callers. Each item is checked before and after (C4.4). [TOB]
+ - **C1.5 One problem per PR, one logical change per commit.** If the description needs "also", the PR is two PRs. ("Never mix different changes into one commit!" [QSRC]) [LSP] [GSC] [CURL]
+@@ -31,15 +31,15 @@
+ ## 3. Write it in the repository's style (C2)
+ 
+ - **C2.1 Copy the nearest idiom.** Naming, error handling, logging, exception types and file layout follow the closest existing code doing the same kind of thing. Python follows PEP 8 and the Qubes style page, C follows the file you are in. [QS]
+-- **C2.2 Pass CI's exact checks.** Run the commands from `references/repos.md` for that repository: black with its line length (`-l80` default, `-l88` in desktop-linux-manager and qubes-manager), pylint with the repo's `.pylintrc`, mypy where CI runs it, shellcheck, ocamlformat, checkpatch. No new warnings. Build without warnings. [QS] [CI]
++- **C2.2 Pass CI's exact checks.** Run the commands from `references/repos.md` for that repository: black with its line length (`-l80` default, `-l88` in `qubes-desktop-linux-manager`; `qubes-manager` sets `max-line-length=88` in `.pylintrc` but does not run black in CI, so don't reformat untouched lines), pylint with the repo's `.pylintrc`, mypy where CI runs it, shellcheck, ocamlformat, checkpatch. No new warnings. Build without warnings. [QS] [CI]
+ - **C2.3 Untrusted input.** Values read from a less trusted domain carry the `untrusted_` prefix until they are validated. Validate once, where the data enters, and keep the validated value in a new variable. Prefer allow-lists and explicit safe tools to denylists ("an explicit extension blocklist seems like a wrong approach", [#21]). [QS]
+ - **C2.4 No tricks, no leftovers.** No clever two-line savings, no commented-out code, and no hardcoded numbers when a named constant exists. Comments explain why, never what. Don't delete a TODO the change doesn't resolve ("Please do not remove TODO comment if not resolved", [#13]). [QS]
+ - **C2.5 Python as Qubes writes it.** On API-reachable paths raise `qubes.exc.*`, not bare `ValueError`. Catch specific exceptions. No `ctypes` in GUI tools [#484]. No extra parentheses [#30]. Don't work around incomplete test mocks in production code. More reviewer habits are in `qubes-maintainer-review` section 5. [QS]
+-- **C2.6 C as Qubes writes it.** Use an initializer at the declaration instead of a separate `memset` ("I'd prefer initializer at the declaration", [#86]). Use `const` where possible, fixed-width types for wire data, no code in headers, and the repo's own error helpers. Windows code keeps its CRLF endings and Hungarian names. [QS]
++- **C2.6 C as Qubes writes it.** Use an initializer at the declaration instead of a separate `memset` ("I'd prefer initializer at the declaration", [#86]). Use `const` where possible, no code in headers ([QS]), fixed-width types for wire data (`qubes-maintainer-review` section 5), and the repo's own error helpers ([#20]). Windows code keeps its CRLF endings ([QS]) and the repo's Hungarian names. [QS] [#20] [#86]
+ 
+ ## 4. Size and shape (C3)
+ 
+-- **C3.1 Smallest correct diff.** Count the changed non-test lines. For a bug fix above about 30, the lane writes down why no smaller change works, after checking for a 1-5 line fix ("this literally has a one-line fix", [#362]). [GLF]
++- **C3.1 Smallest correct diff.** Count the changed non-test lines (insertions plus deletions in `git diff --numstat`, excluding tests). Above 30 lines for a bug fix, the lane writes down why no smaller change works, after checking for a 1-5 line fix ("this literally has a one-line fix", [#362]). [GLF]
+ - **C3.2 No new machinery.** Don't add a helper with one caller, a new dependency, a vendored program, or a new file format unless a maintainer asked for it. One reviewer questioned "a >2k line custom program" and found unused tokio features [#703]. [GLF]
+ - **C3.3 No behaviour change beyond the bug.** Don't cap logs [#230], change filtering for other ports [#13], or change defaults, limits or wording the issue didn't ask about. A needed behaviour change is the PR's subject, not a side effect.
+ - **C3.4 No micro-optimisation.** Don't send "excessive micro-optimization" [#999], or a gain users won't notice ("not worth it", [#364]). Performance claims need real-hardware numbers (`qubes-maintainer-review` 0b.5).
+@@ -51,20 +51,20 @@
+ - **C4.1 The project's framework and layout.** Tests go where the repository keeps them (`qubes/tests/`, `qubesadmin/tests/`, `qubesagent/test_*.py`, `vmupdate/tests/`, `make check`, `fuzz/`) and run with its runner (`./run-tests`, `run-tests.sh`, `python3 -m qubes.tests.run`). See `references/repos.md`. [QAT]
+ - **C4.2 Three arms.** The new test fails on the base, passes with the fix, and fails again with the fix reverted. Record all three results with their commands. [TOB]
+ - **C4.3 Split commits when adding tests.** Tests that already pass on `main` go into the first commit, described as `main`'s behaviour. The fix and the tests that fail without it go into the second ("one for the tests before your change - one for the changes you made, including relevant tests", [#1006]).
+-- **C4.4 Test it the way it ships.** Build the component as a package (builderv2, RPM or DEB), install it on Qubes OS 4.3, and run the user-visible scenario before and after, plus every item from C1.4. GUI changes get a real full-screen screenshot ("please test them on an actual Qubes OS machine", [#366]). Name the repository the packages came from (`current` or `current-testing`). Name throwaway qubes by their role (`work`, `vault`, `test-hvm`) and give rebuilt packages a neutral release tag. Lane or audit IDs in qube names (`e2e-<lane>-pci`, `<lane>-work`) or in release tags (`4.3.36-1.<lane>`) end up in the PR text and its traces, as they did in 10 of 20 sampled items. AGENTS.md 6a has the proof rules. [QB2] [QTR] [FA]
+-- **C4.5 Tests that can fail.** Each behaviour the commit message claims has a test that goes red when that behaviour breaks. Don't assert on strings that only restate the code, or on mocks that echo their input. (`qubes-maintainer-review` 0b.10) [TOB]
++- **C4.4 Test it the way it ships.** Build the component as a package (builderv2, RPM or DEB), install it on Qubes OS 4.3 (or the target system: Windows QWT, Whonix, Mirage, booted Linux/Xen), and run the user-visible scenario before and after, plus every item from C1.4. Keep `rpm_spec/*.spec*`, `debian/*.install` and `doc/manpages/*.rst` in sync when adding files or changing CLI options (`qubes-maintainer-review` section 5), and test VM-side changes on both Fedora and Debian templates. GUI changes get a real full-screen screenshot ("please test them on an actual Qubes OS machine", [#366]). Name the repository the packages came from (`current`, `security-testing`, or `current-testing`). In private nested labs, name throwaway qubes by their role (`work`, `vault`, `test-hvm`) and give rebuilt packages a neutral release tag; on shared hosts (`perf2bm`, `perf3bm`, shared nested labs), keep unique per-lane names (`e2e-<lane>-*`) so concurrent lanes don't collide, and map them consistently to role names in any public excerpt (recording the mapping in the proof README). Lane or audit IDs in unmapped qube names (`e2e-<lane>-pci`, `<lane>-work`) or in release tags (`4.3.36-1.<lane>`) leaked into 10 of 20 sampled items. AGENTS.md 6a has the proof rules. [QB2] [QTR] [FA]
++- **C4.5 Tests that can fail.** Each behaviour the commit message claims has a test that goes red when that behaviour breaks. For Python repositories with Codecov, test the changed module in-process (subprocess-only tests miss `codecov/patch`, `qubes-maintainer-review` section 5). Don't assert on strings that only restate the code, or on mocks that echo their input. (`qubes-maintainer-review` 0b.10) [TOB]
+ - **C4.6 Regression run.** Run the whole suite of the touched module and CI's lint jobs on `main` and on the branch. A failure that also happens on `main` isn't ours: say so with the `main` run, or fix it in its own PR when the fix is trivial [#1008]. [TOB]
+ 
+ ## 6. Commits, signing, identity (C5)
+ 
+-- **C5.1 Commit message in the repository's style.** Check `git log` (or `references/repos.md`). The subject is imperative, capitalised the way the repo does it, with no final period and at most about 60 characters (Qubes medians are 23-47). Use `component: summary` when the repo prefixes subjects (`xside:`, `vmupdate:`, `q-dev:`, `tests:`). The `[kind:priority]` tag belongs on every issue and PR title in every project (the user, 14 Dec), never in a commit subject: a squash merge copied it into mirage's history (`80bdb88`). The body is wrapped at 72 and says what was wrong and why this change, usually in 2-8 lines. It ends with the issue reference the repo uses (`Fixes QubesOS/qubes-issues#N`, or `QubesOS/qubes-issues#N` for related). [QS] [GCL]
+-- **C5.2 Clean history.** No fixup or merge commits in a PR. After a review, follow `REVIEW-RULES.md`: add one revision on top, and force-push only when the maintainer asked or the PR is a single commit that must be replaced. [QSRC]
++- **C5.1 Commit message in the repository's style.** Check `git log` (or `references/repos.md`). The subject is imperative, capitalised the way the repo does it, with no final period and at most 60 characters (`[QS]` recommends ~50; Qubes repo medians are 23-47). Use `component: summary` when the repo prefixes subjects (`xside:`, `vmupdate:`, `q-dev:`, `tests:`). The `[kind:priority]` tag belongs on every issue and PR title in every project (the user, 14 Dec), never in a commit subject: a squash merge copied it into mirage's history (`80bdb88`). The body is wrapped at 72 and says what was wrong and why this change, in 2-8 lines (max 10). It ends with the issue reference the repo uses (`Fixes QubesOS/qubes-issues#N`, or `QubesOS/qubes-issues#N` for related). [QS] [GCL] [U14]
++- **C5.2 Clean history.** No fixup or merge commits in a PR. After a review, follow `REVIEW-RULES.md`: add one revision on top, and force-push only when the maintainer asked or the PR is a single commit that must be replaced. [FA]
+ - **C5.3 Identity.** Author and committer are `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`. Check every commit's author before signing, because prepared patches can carry a placeholder. No `Co-authored-by: sisyphus-dev-ai` trailer on any commit, upstream or in the tracker (the user, 14 Dec: "its useless"); the PR's disclosure line covers AI use. [M06016] [U14]
+-- **C5.4 Signed, and the tree you tested.** Every commit on QubesOS/* is OpenPGP-signed with a key on a recognised keyserver. Check that the signed tree equals the tested tree (`git diff <tested> <signed>` is empty). [QCS]
++- **C5.4 Signed, and the tree you tested.** Every commit on QubesOS/* is OpenPGP-signed with a key on a recognised keyserver. Remote lanes have no signing key and leave commits unsigned for the judge; the judge signs at submission time and checks that the signed tree equals the tested tree (`git diff <tested> <signed>` is empty). [QCS]
+ 
+ ## 7. Review and revisions (C6)
+ 
+-- **C6.1 Read everything first.** Before changing a reviewed PR, read its current head, every review, inline comment and issue comment. Another session may have acted for the same account. The maintainer's latest word wins over our plan (AGENTS.md 7a).
++- **C6.1 Read everything first.** Before changing a reviewed PR or editing a body in place, read its current head, live body and edit history (`userContentEdits`), every review, inline comment and issue comment. Another session may have acted for the same account. The maintainer's latest word wins over our plan (AGENTS.md 7a).
+ - **C6.2 Take distance, then one revision.** Wait at least 24 hours after a review unless the maintainer asked for speed. Redo the C1.2 maintainer-view note, push one considered revision, and reply in one to three sentences saying what changed. palainp was left "wondering if I took enough distance". [F101]
+ - **C6.3 Their design wins.** When a maintainer proposes another approach ([#254], [#255], [#999], [#15], [#16], [#21]), implement theirs or close ours with a short note. Ask design questions as questions. Never defend our version. Withdrawing is fine.
+ - **C6.4 Clarify the code before explaining it.** When a reviewer doesn't understand a hunk, first make the code clearer (name, structure). If that isn't enough, add a comment. Explain in the thread only when neither works. [GHC]
+@@ -73,37 +73,37 @@
+ ## 8. Mailing-list patches: Linux, Xen (C7)
+ 
+ - **C7.1 No agent Signed-off-by.** Both Linux and Xen say "AI agents MUST NOT add Signed-off-by tags". Our anonymous fixes go out as `[RFC PATCH]` without one. A note below `---` says why and asks a maintainer to take the patch over (AGENTS.md section 7). [LCA] [XSP]
+-- **C7.2 The subsystem's style.** Linux: `scripts/checkpatch.pl` reports no errors or warnings and the patch follows the kernel coding style. Xen: `CODING_STYLE` (4 spaces, braces on their own line, under 80 columns). Use `git format-patch`, with a cover letter for a series. [LCS] [XCS]
+-- **C7.3 The changelog.** Describe the problem, its user-visible impact, and why this fix, in imperative mood. Add `Fixes: <12-char SHA> ("subject")`, and name the tools used and how it was tested. "If your description starts to get long, that's a sign that you probably need to split up your patch." [LSP] [LGC]
+-- **C7.4 Versions.** Every version is self-contained. The change log goes below `---` ("Changes in v2: ..."), and reviewer requests are credited. [XSP]
+-- **C7.5 Where it goes.** Linux gets verified security fixes only, sent to `scripts/get_maintainer.pl` recipients. Never re-post a series already on the list. Xen and other lists follow their maintainers' answers (AGENTS.md section 7). [LCA]
++- **C7.2 The subsystem's style and plain-text format.** Linux: `scripts/checkpatch.pl` reports no errors or warnings, builds cleanly (`W=1`), uses the subsystem's subject prefix (`git log --oneline <file>`), and follows the kernel coding style. Xen: follows `CODING_STYLE` (4 spaces, no tabs, braces on their own line, under 80 columns) and `docs/misra/rules.rst` MISRA C rules; do not run Linux's `checkpatch.pl` on Xen patches. Use `git format-patch` and send plain text only (no HTML, no line wrapping), with a cover letter for a series. [LCS] [XCS] [XSP] [LSP]
++- **C7.3 The changelog.** Describe the problem, its user-visible impact, and why this fix, in imperative mood. Add `Fixes: <12-char SHA> ("subject")` (plus `Backport:` on Xen when applicable), and name the tools used and how it was tested. "If your description starts to get long, that's a sign that you probably need to split up your patch." [LSP] [LGC] [XSP]
++- **C7.4 Versions.** Every version is self-contained. The change log goes below `---` ("Changes in v2: ..."), threaded with `--in-reply-to` when following up, and reviewer requests are credited. [XSP]
++- **C7.5 Where it goes.** Linux gets verified security fixes only, sent to `scripts/get_maintainer.pl` recipients (for a security bug, a judge may also offer it to the kernel security team per `Documentation/process/security-bugs.rst`, noting it is already public). Never re-post a series already on the list. Xen patches go to `xen-devel@lists.xenproject.org` plus `scripts/get_maintainer.pl` recipients (with `security@xenproject.org` in Cc for public security issues Xen classes as security, per BRIEF.md). Other lists follow their maintainers' answers (AGENTS.md section 7). [LCA] [XSP]
+ 
+ ## 9. Final check against unfiltered output (code side, C8)
+ 
+-A model can produce a correct-looking fix shaped around one report: extra defensive branches, a helper for one call, a test per sentence of the issue, and a commit message that retells the investigation. The judge runs this list on the final branch and records each answer with its evidence. Any "no" blocks the submission until it is fixed.
++A model can produce a correct-looking fix shaped around one report: extra defensive branches, a helper for one call, a test per sentence of the issue, and a commit message that retells the investigation. Remote lanes check every row except the OpenPGP signature in row 12 before queueing; the judge runs the full table (including signing) on the final branch and records each answer with its evidence. Any "no" blocks the submission until it is fixed.
+ 
+ | # | Check | Evidence the judge looks at |
+ |---|---|---|
+ | 1 | One sentence says what the change does and why a maintainer would choose this fix (C0.1) | Lane note |
+-| 2 | The problem is user-reported or a demonstrated security issue, and no PR or issue of ours or anyone's covers it (C0.2, AGENTS duplicate rule) | Issue link, search result |
++| 2 | Allowed to send: user-reported or demonstrated security issue (respecting active operational stops), no unanswered reviews pending first (C0.3), target AI policy checked (C0.5), not XSA/point-release/issue-first blocked (C0.6), and no duplicate PR or issue (C0.2, AGENTS duplicate rule) | Issue link, policy check, search result |
+ | 3 | Reproduced on current `main`, SHA recorded (C1.1) | Log |
+-| 4 | Owning layer, existing helper and sibling handling named, and the diff uses them (C1.2, C1.3) | Three-line note against the diff |
+-| 5 | Changed non-test lines counted, with a reason if over about 30 (C3.1) | `git diff --stat` |
++| 4 | Owning layer, existing helper and sibling handling named, and the diff uses them; no downstream workaround for an upstream library/distro bug and no security check inside a compromised domain (C1.2, C1.3) | Three-line note against the diff |
++| 5 | Changed non-test lines counted (insertions + deletions), with a reason if over 30 (C3.1) | `git diff --numstat` |
+ | 6 | Every hunk needed. No unrelated cleanup, extra hardening, new helper or dependency (C3.2, C3.3) | Hunk list with reasons |
+ | 7 | No behaviour change beyond the bug, and the must-keep-working list passed (C1.4, C3.3, C4.4) | Before/after log |
+-| 8 | CI's exact lint and format commands pass on the branch (C2.2) | Command output |
+-| 9 | Three-arm test result recorded, in the repo's framework (C4.1, C4.2) | Command output |
+-| 10 | Built as shipped and run on Qubes OS 4.3, before and after (C4.4) | Proof folder |
+-| 11 | Commit messages match the repo's `git log`: subject length, prefix, issue reference, no title tag (C5.1) | `git log --format=%B` |
+-| 12 | Author identity, signature, and signed tree equals tested tree (C5.3, C5.4) | `git log --show-signature`, diff |
+-| 13 | Code reads like its neighbours. No issue-shaped names or comments (C2.1, C3.6) | Diff |
+-| 14 | Review revisions: 24 h passed, one revision, the maintainer's design followed (C6.2, C6.3) | Timeline |
+-| 15 | Mailing-list patches: no Signed-off-by, RFC note below `---`, checkpatch clean (C7) | Patch file |
++| 8 | CI's exact lint and format commands pass, regression suite checked on `main` vs branch (C4.6), and packaging manifests / manpages updated if files or CLI options changed (C2.2, C4.4) | Command output, diff |
++| 9 | Three-arm test result recorded in the repo's framework, baseline-passing tests split into commit 1 if added (C4.3), and tests actually fail on revert / cover Python code in-process (C4.1, C4.2, C4.5) | Command output |
++| 10 | Built as shipped and run in its real target environment (Qubes OS 4.3, Windows QWT, Whonix, Mirage, or booted Linux/Xen), before and after (C4.4) | Proof folder |
++| 11 | Commit messages match the repo's `git log` (subject `<= 60` chars, prefix, issue reference, no title tag), clean history (no fixup/merge commits), and no `Co-authored-by: sisyphus-dev-ai` on any commit (C5.1, C5.2, C5.3) | `git log --format=%B` |
++| 12 | Author identity verified (lane); OpenPGP signature applied and signed tree equals tested tree (`git diff <tested> <signed>` empty) (judge at submission, C5.3, C5.4) | `git log --show-signature`, diff |
++| 13 | Code reads like its neighbours. No issue-shaped names, audit IDs or attack narratives in comments (C2.1, C3.6) | Diff |
++| 14 | Review revisions: 24 h passed (unless the maintainer asked for speed), one revision, the maintainer's design followed (C6.2, C6.3) | Timeline |
++| 15 | Mailing-list patches: no Signed-off-by, RFC note below `---`, plain text, Linux `checkpatch.pl` clean or Xen `CODING_STYLE` / MISRA C checked, `get_maintainer.pl` recipients (C7) | Patch file |
+ | 16 | The PR description passed `qubes-description-quality` D6 | Judge note |
+ 
+ ## 10. Sources
+ 
+-Our own data is in `FEEDBACK-ANALYSIS.md` of the QUALITY-SKILLS-20261214 lane, and the full source list is in its `RESEARCH.md`.
++Our own data is in `/srv/qubes-lab/runs/completion-20261212/QUALITY-SKILLS-20261214/FEEDBACK-ANALYSIS.md`, and the full source list is in `RESEARCH.md` in the same directory.
+ 
+ | Key | Source |
+ |---|---|
+@@ -114,7 +114,7 @@
+ | QAT | https://doc.qubes-os.org/en/latest/developer/debugging/automated-tests.html |
+ | QB2 | https://doc.qubes-os.org/en/latest/developer/building/qubes-builder-v2.html |
+ | QTR | https://doc.qubes-os.org/en/latest/user/downloading-installing-upgrading/testing.html |
+-| FA | FEEDBACK-ANALYSIS.md and GAP-REPORT.md of the QUALITY-SKILLS-20261214 lane (our own submissions) |
++| FA | `/srv/qubes-lab/runs/completion-20261212/QUALITY-SKILLS-20261214/` `FEEDBACK-ANALYSIS.md` and `GAP-REPORT.md` (our own submissions) |
+ | CI | https://github.com/QubesOS/qubes-continuous-integration (`common.yml` `.lint`, `.shellcheck`) |
+ | M06016 | marmarek, qubes-devel: http://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html |
+ | U14 | The user's decisions of 14 Dec 2026: keep the full traces folded in PR bodies, drop the co-author trailer, keep the title suffix in every project |
+@@ -136,6 +136,8 @@
+ | #703 | https://github.com/QubesOS/qubes-core-agent-linux/pull/703 (marmarek, valpackett) |
+ | #999, #1005, #1006, #1008 | https://github.com/QubesOS/qubes-core-admin/pull/999 (and /1005, /1006, /1008) (marmarek, ben) |
+ | #1427 | https://github.com/QubesOS/qubes-linux-kernel/pull/1427 (marmarek) |
++| #11391 | https://github.com/QubesOS/qubes-issues/issues/11391 (check wider signature chain) |
++| Q148 | https://github.com/ben-grande/qusal/pull/148 (ben-grande, upstream fix and trust-domain placement) |
+ | R19 | https://github.com/reynir/qubes-mirage-ssh-agent/issues/19 (reynir) |
+ | 80bdb88 | mirage/qubes-mirage-firewall commit 80bdb88 (title tag in a squash-merge subject) |
+ | TOB | https://blog.trailofbits.com/2026/12/08/a-patching-playbook-built-from-500-merged-fixes/ |
+@@ -145,6 +147,5 @@
+ | QEMU | https://www.qemu.org/docs/master/devel/llm-usage.html |
+ | LLVM | https://llvm.org/docs/AIToolPolicy.html |
+ | GEN, NBSD | https://wiki.gentoo.org/wiki/Project:Council/AI_policy, https://www.netbsd.org/developers/commit-guidelines.html |
+-| KS | https://www.kicksecure.com/wiki/Contribute |
+ | PY | https://devguide.python.org/getting-started/ai-tools/ |
+ | CURL | https://curl.se/dev/contribute.html |
+diff -ruN a/qubes-description-quality/references/examples.md b/qubes-description-quality/references/examples.md
+--- a/qubes-description-quality/references/examples.md	2026-12-14 10:40:41.000000000 +0000
++++ b/qubes-description-quality/references/examples.md	2026-12-14 11:28:19.415835249 +0000
+@@ -1,8 +1,8 @@
+ # Models to imitate
+ 
+-Each model is a real item of ours, filtered to the budget. The facts come from the original; nothing was added. The full before/after comparisons, with what was cut and why, are in `FEEDBACK-ANALYSIS.md` section 6 of the QUALITY-SKILLS-20261214 lane. Proof links are shown as `(proof link)`. Use the real tracker permalink.
++Each model is a real item of ours, filtered to the budget. The facts come from the original; nothing was added. The full before/after comparisons, with what was cut and why, are in `/srv/qubes-lab/runs/completion-20261212/QUALITY-SKILLS-20261214/FEEDBACK-ANALYSIS.md` section 6. Proof links are shown as `(proof link)`. Use the real tracker permalink.
+ 
+-## 1. Bug-fix PR (merged the next day): qubes-core-admin#1009, 146 visible words
++## 1. Bug-fix PR (merged the next day): qubes-core-admin#1009, 109 visible words (146 as posted)
+ 
+ Title: `pci: do not enable no-strict-reset/permissive for False`
+ 
+@@ -16,23 +16,25 @@
+ >
+ > Written with AI assistance.
+ 
+-The posted text also had "It merges cleanly with every open PR that still applies to main, including #982, #941, #921, #899 and #876." That sentence fails D2.5. It was dropped here.
++The posted text also had "It merges cleanly with every open PR that still applies to main, including #982, #941, #921, #899 and #876." That sentence fails D2.5 and was dropped here. Note: this historical merged PR predated proof links and opened Sentence 1 with implementation details; under D2.1 a new PR opens with the user-visible effect ("Attaching a PCI device with `permissive=False` or `no-strict-reset=False` enabled those options instead of leaving them off.").
+ 
+-## 2. Security-fix PR: qubes-core-admin#1029, filtered from 853 to 225 visible words
++## 2. Security-fix PR: qubes-core-admin#1029, filtered from 853 to 227 visible words
+ 
+-> Changing the net qube of a running HVM that uses its emulated network card, such as Windows without the Qubes Windows Tools network driver, doesn't move its traffic. The qube keeps using the old net qube, even after netvm is set to none, while `qvm-prefs` and Qube Manager show the new value. With this change qubesd refuses the change until the qube is shut down, as suggested in QubesOS/qubes-issues#10459.
++> Changing the net qube of a running HVM using its emulated network card, such as Windows without Qubes Windows Tools network drivers, doesn't move its traffic. Even setting its net qube to none leaves packets going through the old net qube while Qube Manager shows the new value. qubesd now refuses this change until the qube stops (QubesOS/qubes-issues#10459).
+ >
+-> Security grounds: a user who moves a running qube to sys-whonix, a VPN qube or no network to cut it off is shown a route its traffic doesn't take.
++> Security grounds: a compromised HVM guest controlling its own traffic can keep communicating through the old net qube after the user isolates it or routes it to sys-whonix or a VPN qube, when the running HVM uses an emulated NIC (default on Windows without QWT). Shown: 18 packets still reached the old net qube over 20 s on Qubes OS 4.3.2.
+ >
+-> The emulated card uses a vif of the stubdomain, and a netvm change only moves the guest's own PV vif. So the check refuses only while the stubdomain still has a vif, and HVMs with PV network drivers still switch while running. A `default_netvm` change checks every affected qube before detaching any.
++> The emulated card uses a stubdomain vif, while a netvm change only moves the guest's PV vif. The check refuses only while the stubdomain still has a vif, so PV-driver HVMs still switch while running. A `default_netvm` change checks every affected qube before detaching any.
+ >
+-> Tested on Qubes OS 4.3.2 with a Fedora HVM that has only its emulated card. On stock, `qvm-prefs test-hvm netvm ''` exits 0 and 18 packets still reach the old net qube in the next 20 s. With this change it exits 1 and netvm is unchanged. PV qubes and PV-driver HVMs still switch. Not tested with a Windows guest. Record: (proof link)
++> Tested on Qubes OS 4.3.2 with a Fedora HVM using only its emulated card: stock exits 0 and leaks packets, while patched `qvm-prefs test-hvm netvm ''` exits 1 with netvm unchanged. PV qubes and PV-driver HVMs still switch. Not tested with Windows; record: (proof link).
+ >
+-> Related to QubesOS/qubes-issues#6829
++> R4.3 is affected. Related to QubesOS/qubes-issues#6829
+ >
+ > Written with AI assistance.
+ 
+-## 3. Minor bug issue: qubes-issues#11331, filtered from 466 to 213 visible words
++## 3. Minor bug issue: qubes-issues#11331, filtered from 466 to 214 visible words
++
++This models the Minor bug template shape only (under C0.2, code-analysis-only non-security bugs stay in the tracker).
+ 
+ Title: `qrexec-daemon: an unmatched MSG_SERVICE_CONNECT logs the wrong ident [bug:low]`
+ 
+@@ -40,22 +42,22 @@
+     Qubes OS 4.3.2 (qubes-core-qrexec-dom0 4.3.15). The code is the same on `main`.
+ 
+     ### Brief summary
+-    When qrexec-daemon receives a `MSG_SERVICE_CONNECT` for an ident that no call is waiting for, it logs the ident of an unrelated call instead of the one it received. With all 256 pending-call slots in use, building that line reads one element past the array. Only dom0 processes can reach this socket, so it is a correctness bug, not a security issue.
++    When qrexec-daemon receives a service-connect request for an ident that no call is waiting for, it logs the ident of an unrelated call instead. With all 256 pending-call slots full, building that log line reads one element past the array. Only dom0 processes can reach this socket, so it is a correctness bug, not a security issue.
+ 
+     ### Steps to reproduce
+     1. Leave a few calls from a qube (here `work`) waiting at an `ask` prompt.
+-    2. In dom0, save the script below as `connect.py` and run `python3 connect.py work`. It sends a connect for an ident nobody waits for.
++    2. In dom0, save the script below as `connect.py` and run `python3 connect.py work`. It sends a `MSG_SERVICE_CONNECT` for an ident nobody waits for.
+        (7-line script)
+     3. `grep 'not requested or already handled' /var/log/qubes/qrexec.work.log`
+ 
+     ### Expected behavior
+-    `Connection with ident L3UNMATCHED not requested or already handled`
++    `Connection with ident UNMATCHED1 not requested or already handled`
+ 
+     ### Actual behavior
+     `Connection with ident SOCKET196 not requested or already handled`
+ 
+     ### Additional information
+-    The log line uses the loop's slot instead of the received ident (`daemon/qrexec-daemon.c:611`). The out-of-bounds read needs all 256 slots, which a default dom0 can't reach (about 30 pending prompts). It was shown only under UBSan. Fix and test: QubesOS/qubes-core-qrexec#256.
++    The log line uses the loop's slot instead of the received ident (`daemon/qrexec-daemon.c:611`, link to commit permalink). The out-of-bounds read needs all 256 slots, which a default dom0 can't reach (about 30 pending prompts), and was shown only under UBSan. Fix and test: QubesOS/qubes-core-qrexec#256.
+ 
+     Written with AI assistance.
+ 
+@@ -86,14 +88,18 @@
+ 
+ ## 5. Revision reply after a maintainer's design request
+ 
+-This one shows the shape only, for a revision that would implement marmarek's design on qubes-core-admin-linux#254. That revision hasn't been done.
++This one shows the shape only, modeled on marmarek's design request in qubes-core-admin-linux#254.
+ 
+ > I've reworked it as you describe: qubes-dom0-update now exports the keys of the enabled repositories to a keyring, qubes-receive-updates refuses packages without it, and the keyring is removed after the update. Same tests as before plus one for a disabled repository's key; record: (proof link)
++>
++> Written with AI assistance.
+ 
+-Under 60 words: what changed, and where the proof is. No thanks paragraph, no restated review, no list of every file touched.
++Under 60 words: what changed, where the proof is, and the required disclosure line on QubesOS/* (and other disclosure-requiring projects). No thanks paragraph, no restated review, no list of every file touched.
+ 
+ ## 6. Answer to a maintainer's question ("Could you provide a reference to documentation for this?")
+ 
+ > It's documented in <document and section>: <link>. The code that does it is <file> line <N>: <permalink to a fixed commit>.
++>
++> Written with AI assistance.
+ 
+-Give the reference first, then at most one sentence saying what it shows. Open the link and check that it says exactly what the sentence claims before posting. If no document or code line backs the claim, say so and withdraw or correct the claim in the issue body.
++Give the reference first, then at most one sentence saying what it shows, followed by `Written with AI assistance.` on projects that require disclosure. Open the link and check that it says exactly what the sentence claims before posting. If no document or code line backs the claim, say so and withdraw or correct the claim in the issue body.
+diff -ruN a/qubes-description-quality/references/templates.md b/qubes-description-quality/references/templates.md
+--- a/qubes-description-quality/references/templates.md	2026-12-14 10:40:19.000000000 +0000
++++ b/qubes-description-quality/references/templates.md	2026-12-14 11:25:55.322743099 +0000
+@@ -66,4 +66,4 @@
+ 
+ ## Other repositories
+ 
+-Use the repository's own template when it has one (`.github/ISSUE_TEMPLATE/`). Without a template, write the same parts as short paragraphs in this order: what breaks, how to see it, what was expected, what happened, pointer and fix. Keep the 300-word limit. The title suffix goes only where the maintainers asked for it (SUMMARY.md of the QUALITY-SKILLS lane explains why).
++Use the repository's own template when it has one (`.github/ISSUE_TEMPLATE/`). Without a template, write the same parts as short paragraphs in this order: what breaks, how to see it, what was expected, what happened, pointer and fix. Keep the 300-word limit. The `[<kind>:<priority>]` title suffix belongs on every issue and PR title in every project (AGENTS.md 7b, `qubes-code-quality` C5.1), never in commit subjects.
+diff -ruN a/qubes-description-quality/SKILL.md b/qubes-description-quality/SKILL.md
+--- a/qubes-description-quality/SKILL.md	2026-12-14 11:21:38.999915784 +0000
++++ b/qubes-description-quality/SKILL.md	2026-12-14 11:25:55.311743321 +0000
+@@ -7,7 +7,7 @@
+ 
+ ## 0. What a good description is
+ 
+-A good description is one a maintainer can act on after reading it once. It says what breaks and for whom, why this change is the right fix, and how it was verified, in that order, in the fewest words that stay correct. It explains a complex problem by picking the one example that shows it, not by covering every case. Everything else (full traces, other runs, edge cases that don't change the decision, the story of how we found it) goes into the linked proof or nowhere. Marek's words for what to avoid: "AI-assisted is one thing, but unfiltered LLM output is another" [MM14]. Other projects say the same: "AI is very good at being overly verbose and including noise that distracts from the main point" [GHO], and "Do not lazily paste massive, AI-generated explanations" [CURL].
++A good description is one a maintainer can act on after reading it once. It says what breaks and for whom, why this change is the right fix, and how it was verified, in that order, in the fewest words that stay correct. It explains a complex problem by picking the one example that shows it, not by covering every case. Full run traces stay folded below the visible text (D2.6) and linked in the proof folder; other runs, edge cases that don't change the decision, and the story of how we found it go into the linked proof or nowhere. Marek's words for what to avoid: "AI-assisted is one thing, but unfiltered LLM output is another" [MM14]. Other projects say the same: "AI is very good at being overly verbose and including noise that distracts from the main point" [GHO], and "Do not lazily paste massive, AI-generated explanations" [CURL].
+ 
+ Our own numbers [FA]: merged QubesOS PRs have a median of 190 visible words and no folds. Another AI-assisted contributor's merged Qubes PRs have a median of 177. Our open QubesOS PRs have a median of 394 visible words plus 10 KB of folds. Six threads called our text hard to read. None asked for more detail.
+ 
+@@ -17,10 +17,10 @@
+ 
+ - **D1.1 Start from a fact list, not from prose.** Before writing any sentence, list one line each for: symptom, who hits it and when, cause, what the change does, why this change rather than another (only if a maintainer would ask), verification (where, before, after, test name), limitations, and references. [GCL] [FA]
+ - **D1.2 Place every fact.** Mark each line V (visible), F (fold), P (proof folder only) or X (drop). A fact may be V only with one of these reasons: [S] symptom, [C] cause, [W] why this fix, [T] verification result, [L] a limitation that changes the merge decision, [R] a required reference. Facts that support the proof are F or P. Facts that help no decision are X. [MM14] [FA]
+-- **D1.3 One example.** Explain the complexity with a single example: one command with its decisive output (at most 6 lines), or one table of at most 3 rows and 3 columns, or one before/after screenshot pair for GUI changes. Pick the case a maintainer would test first. [TAT] [MM14]
++- **D1.3 One example.** Explain the complexity with a single example: one command with its decisive output (at most 6 lines), or one table of at most 3 rows and 3 columns, or one before/after screenshot pair for GUI changes. Pick the case a maintainer would test first. [MM14] [FA]
+ - **D1.4 Write only the V facts,** in the order of D2.1 (PR) or D3.4 (issue), inside the budgets. [FA]
+ - **D1.5 Cut pass, sentence by sentence.** Delete any sentence that restates the title or the diff, or explains Qubes basics to Qubes maintainers. Delete hedges ("should", "might", "as far as we can tell") that have no reason behind them. Delete a second example, numbers that support no claim, and environment details the claim doesn't depend on. Delete the history of the investigation, praise, apology, and "This PR...", "This change ensures...". [GHO] [CHC]
+-- **D1.6 Compare with the repository.** Open the last five merged PRs (or answered issues) in the same repository. Our visible text is not longer than the longest of them, a security-grounds paragraph excepted. [FA]
++- **D1.6 Calibrate against the repository.** Check recent merged PRs (or answered issues) in the same repository when API access allows, to match their tone and structure. If ours is noticeably longer, re-run D1.5 to cut filler — but do not drop facts required by D2.3 (such as verification, proof link, or disclosure) just to match a 30-word maintainer PR. [GCL]
+ 
+ ## 2. Pull request descriptions (D2)
+ 
+@@ -29,7 +29,7 @@
+   2. Security grounds (only for a `sec` item), right after paragraph 1 (D4.1).
+   3. Cause and fix: the cause in one sentence, what the change does in behaviour terms, and why this design when a maintainer would ask.
+   4. Verification: where it ran (release, built as shipped), the before and after result, the test that covers it, one proof link.
+-  5. Trailer lines: `Fixes ...` or `Related to ...`, a clause on whether 4.3 is affected and the change cherry-picks, then `Written with AI assistance.` last on QubesOS/*.
++  5. Trailer lines: `Fixes ...` or `Related to ...`, a clause on whether 4.3 is affected and the change cherry-picks, then `Written with AI assistance.` last on `QubesOS/*`, `Whonix/*`, `Kicksecure/*`, and any other project whose policy requires AI disclosure (`qubes-code-quality` C0.5).
+ - **D2.2 Budgets (hard limits).** Set from the merged descriptions in our data (median 190 words, no folds). [FA] [MM14]
+ 
+ | Part | Limit | Holds |
+@@ -43,17 +43,17 @@
+ 
+ - **D2.3 Facts a PR must carry,** each in at most one clause: the user-visible behaviour change, if there is one beyond the fix. The one case a reviewer would assume was tested but wasn't. Whether 4.3 is affected. The proof link. The issue reference. [MR] [FA]
+ - **D2.4 Over budget means the PR or the point is wrong.** Split the PR (`qubes-code-quality` C1.5) or find the point. Never raise the budget. "If your description starts to get long, that's a sign that you probably need to split up your patch." [LSP]
+-- **D2.5 Never in the visible text:** version strings beyond the release and the changed package. Host, lab, kernel or Xen versions and KSM state, unless the claim is about timing or memory. Numbers from other runs. Lists of untested items. "Merges cleanly with #a, #b, #c". Trade-off lists. How the bug was found. The PR's own history. A restated diff. More than 6 lines of tool output. Lab qube names and lane IDs, in folds too (`e2e-<lane>-victim`, `<lane>-work`, release tags like `4.3.36-1.<lane>`): name test qubes by role when you create them (`qubes-code-quality` C4.4), because verbatim traces can't be renamed afterwards. [FA] [MM14]
+-- **D2.6 Folds.** The full traces stay in the PR body (the user's decision of 14 Dec, "Keep full traces"; AGENTS.md 6a): one collapsed `<details>` block each for the before run, the after run and the regression check, plus unit or CI output, with the exact commands and their complete verbatim output; links to the raw logs come in addition. Each `<summary>` says what the fold proves ("Before and after on Qubes OS 4.3.2: the netvm change is refused"). Folds don't count toward the visible budget, but the visible text must stand on its own: a reader who opens no fold still learns what broke, why this fix, and the result. Name test qubes by role so folded traces carry no lab names (D2.5). [U14] [QIT]
++- **D2.5 Never in the visible text:** version strings beyond the release and the changed package. Host, lab, kernel or Xen versions and KSM state, unless the claim is about timing or memory. Numbers from other runs. Lists of untested items. "Merges cleanly with #a, #b, #c". Trade-off lists. How the bug was found. The PR's own history. A restated diff. More than 6 lines of tool output. Lab qube names and lane IDs, in folds too (`e2e-<lane>-victim`, `<lane>-work`, release tags like `4.3.36-1.<lane>`): in private labs name test qubes by role when you create them (`qubes-code-quality` C4.4); on shared hosts keep unique per-lane names during the run and map them consistently to role names in public excerpts (recording the mapping in the proof README). [FA] [MM14]
++- **D2.6 Folds.** The full traces stay in the PR body (the user's decision of 14 Dec, "Keep full traces"; AGENTS.md 6a): one collapsed `<details>` block each for the before run, the after run and the regression check, plus unit or CI output, with the exact commands and their complete verbatim output; links to the raw logs come in addition. Each `<summary>` says what that fold proves ("After (patched 4.3.53-1 on Qubes OS 4.3.2): netvm change is refused"). Folds don't count toward the visible budget, but the visible text must stand on its own: a reader who opens no fold still learns what broke, why this fix, and the result. Use role-named qubes in private labs (or consistent role mapping from shared hosts, D2.5) so folded traces carry no lab names. [U14]
+ - **D2.7 GUI changes.** One full-screen before/after screenshot pair, visually checked. Use video only for a sequence that stills can't show (AGENTS.md media rules). [#366]
+ - **D2.8 Commit messages get the same filter.** The subject and body follow `qubes-code-quality` C5.1, usually 2-8 body lines of what and why. For a one-commit PR, the description may be the commit message plus the verification paragraph. [QS]
+ - **D2.9 Revisions.** The description always describes the branch as it is now: no "Changes in v2" and no "EDIT:". The reply says what changed (D5.2). Edit in place, and run D6 again after every edit. [CHC]
+ 
+ ## 3. Issues (D3)
+ 
+-- **D3.1 Decide whether to file at all.** File only a problem users report or can hit, or a demonstrated security issue (`qubes-code-quality` C0.2). Check that it isn't intended: read the documentation and the maintainers' earlier answers. [#11367], [#11323] and [#11365] were by design. Check that it isn't a duplicate, open or closed (AGENTS.md). When our PR fixes it, the PR carries the explanation and the issue stays at a few lines that point to it. [QIT] [B12] [M06016]
++- **D3.1 Decide whether to file at all.** File only a problem users report or can hit, or a demonstrated security issue (`qubes-code-quality` C0.2; active operational stops in AGENTS.md or lane briefs take precedence over filing non-security issues). Check that it isn't intended: read the documentation and the maintainers' earlier answers. [#11367], [#11323] and [#11365] were by design. Check that it isn't a duplicate, open or closed (AGENTS.md). When we have a verified fix for a repo that accepts PRs (and hasn't asked for issue-first per C0.6), open the PR rather than pasting an inline patch in an issue comment; the PR carries the explanation and any companion issue stays at a few lines pointing to it. [QIT] [B12] [M06016]
+ - **D3.2 Template.** On QubesOS/qubes-issues use the exact template headings (`references/templates.md`). Use the Minor bug template for bugs the priority judge rates minor and the Feature template for features. Create the issue through GraphQL as `qubes-maintainer-review` 0b.13 describes. On other repositories use their template, or the same five parts as short paragraphs. [QIT] [TPL]
+-- **D3.3 Title.** State the bug as the user sees it, not the fix ("Foo crashes when clicking Bar", not "Fix Bar"). Use `component: symptom` and keep it to about 70 characters before the suffix. A `sec` title may run longer so that it names where the attacker comes from ("from an untrusted backup"). Use Qubes terms (qube, disposable, net qube, manually set IP). The suffix comes last on QubesOS/*. [QIT] [MOZ] [#11365]
++- **D3.3 Title.** State the bug as the user sees it, not the fix ("Foo crashes when clicking Bar", not "Fix Bar"). Use `component: symptom` and keep it to `<= 70` characters before the suffix. A `sec` title may run longer so that it names where the attacker comes from ("from an untrusted backup"). Use Qubes terms (qube, disposable, net qube, manually set IP). The `[<kind>:<priority>]` suffix comes last on every issue and PR title in every project (AGENTS.md 7b, [U14]), never in commit subjects (`qubes-code-quality` C5.1). [QIT] [MOZ] [#11365] [U14]
+ - **D3.4 Budgets per heading (hard limits).** The form's own hint for the summary is "Please briefly describe the problem." [TPL] [QIT] [FA]
+ 
+ | Heading | Limit |
+@@ -73,56 +73,58 @@
+ 
+ ## 4. Priority and security grounds (D4)
+ 
+-- **D4.1 Security grounds, in the first lines.** A `sec` item carries this paragraph right after the summary, with every slot filled from demonstrated facts. [QSEC] [SL]
++- **D4.1 Security grounds, in the first lines.** A `sec` item carries this paragraph right after the summary, with every slot filled from demonstrated facts. [QSEC]
+   `Security grounds: <attacker> who controls <what> can <effect across which boundary> when <precondition, and how common it is>. Shown: <what was demonstrated, on what>.`
+-  If a slot can't be filled from evidence, the item is `bug`, not `sec`. The security team address is only for demonstrated vulnerabilities ("Please do not attempt to contact the Qubes security team unless you can demonstrate" one, [QSEC]). The user asked for this on 14 Dec after a title and lead hid who the attacker was (AGENTS.md title-suffix rule).
++  If a slot can't be filled from evidence, the item is `bug`, not `sec`. DoS-only bugs (without crossing into another qube's confidentiality or integrity), dom0-on-dom0, and intra-VM root-on-root are not `sec` under the Qubes threat model (`EXP-RULES.md`); label them `bug`. The security team address is only for demonstrated vulnerabilities ("Please do not attempt to contact the Qubes security team unless you can demonstrate" one, [QSEC]). The user asked for this on 14 Dec after a title and lead hid who the attacker was (AGENTS.md title-suffix rule).
+ - **D4.2 Priority comes from the skeptical judge.** Its inputs: how many users can hit it (default setup or opt-in feature), the damage (isolation break, data loss, crash, annoyance), whether a workaround exists, and what maintainers said about similar items ("does not appear to be something that hit any real user", [#363]). The title suffix and the template follow from it (AGENTS.md 7b). [#363]
+ - **D4.3 Intended design and terms.** When the documented or previously stated design covers the behaviour, it isn't a bug. At most, file a feature request naming the use case. Use the project's terms. [#11367] [#11323] [#11365]
+ 
+ ## 5. Replies, review answers, cover letters (D5)
+ 
+-- **D5.1 Replies.** Put the answer or decision first. At most 80 words, one reference (link or permalinked line), and no recap of the thread. Wait a while after a long human post rather than replying within minutes ([#11350]). For criticism of AI use, give the one reply AGENTS.md describes, once. [CHC] [#11350]
+-- **D5.2 Revision replies.** At most two sentences: what changed and where ("Moved the check into `HandleKeypress()` and dropped the caller-side one."). Nothing else. [F101]
+-- **D5.3 Answers to questions.** Give the reference first, then one sentence ("Could you provide a reference to documentation for this?" [R19] gets the link). [R19]
++- **D5.1 Replies.** Put the answer or decision first. At most 80 words, one reference (link or permalinked line), and no recap of the thread. Wait at least an hour after a long human post rather than replying within minutes ([#11350]; 24 h for PR code reviews per `qubes-code-quality` C6.2). End with `Written with AI assistance.` on `QubesOS/*`, `Whonix/*`, `Kicksecure/*`, and any other project that requires disclosure (`qubes-maintainer-review` 0b.1). For criticism of AI use, give the one reply AGENTS.md describes, once. [CHC] [#11350]
++- **D5.2 Revision replies.** At most two sentences: what changed and where ("Moved the check into `HandleKeypress()` and dropped the caller-side one."). Nothing else before the required disclosure line (`Written with AI assistance.` on `QubesOS/*` and other disclosure-requiring projects). [F101]
++- **D5.3 Answers to questions.** Give the reference first, then one sentence ("Could you provide a reference to documentation for this?" [R19] gets the link), followed by the required disclosure line where the project requires it. [R19]
+ - **D5.4 Mailing-list cover letters.** At most 200 words above `---`: problem, impact, fix, how it was tested, and why there is no Signed-off-by (`qubes-code-quality` C7). The per-version change log goes below `---`. [LSP] [XSP]
+ 
+ ## 6. The hard filter (D6): run it last, every time
+ 
+-Count visible words the same way the analysis did:
++Count visible words (excluding `<details>` blocks, fenced code blocks, and URL destinations so required permalinks and inline screenshots do not inflate the prose count):
+ 
+ ```
+ python3 - body.md <<'PY'
+ import re, sys
+ t = open(sys.argv[1]).read()
+-t = re.sub(r'<details>.*?</details>', '', t, flags=re.S | re.I)
++t = re.sub(r'<details\b[^>]*>.*?</details>', '', t, flags=re.S | re.I)
+ t = re.sub(r'```.*?```', '', t, flags=re.S)
++t = re.sub(r'\]\([^)]+\)', ']', t)
++t = re.sub(r'https?://\S+', 'URL', t)
+ print(len(re.findall(r"\b\w[\w'-]*\b", t)))
+ PY
+ ```
+ 
+-Links count by their path segments, which is one more reason to give a single proof link. Every answer must be yes. Fix and run the list again after any change. Never post with a known "no".
++Every applicable answer must be yes (mark PR- or issue-only rows n/a on replies). Fix and run the list again after any change. Never post with a known "no".
+ 
+ | # | Check |
+ |---|---|
+-| 1 | Visible words within the limit (PR 250, issue 300, reply 80, cover letter 200), and each part within its budget (D2.2, D3.4) |
+-| 2 | Sentence 1 states the user-visible problem, with no path, function or identifier in it (D2.1) |
++| 1 | Visible words within the limit (PR 250, issue 300, reply 80, cover letter 200), and each part within its budget (D2.2, D3.4, D5) |
++| 2 | Sentence 1 (for issues, Sentence 1 of Brief summary; n/a for replies) states the user-visible problem, with no file path, function or variable name in it (D2.1) |
+ | 3 | Each visible sentence has one reason (S, C, W, T, L, R). Sentences without one are gone (D1.2) |
+ | 4 | No sentence restates the diff ("`foo()` now does X" without why) (D1.5) |
+ | 5 | At most one limitation sentence and at most one untested item visible (D2.3, D2.5) |
+-| 6 | One example: 6 output lines or a 3-row table or one screenshot pair (D1.3) |
+-| 7 | PR body has no headings or bullets. Issue uses only the template headings, with numbered steps only under Steps (D2.1, D3.2) |
+-| 8 | Full traces folded, one fold per run (before, after, regression, unit/CI), each summary saying what it proves, raw logs linked; the visible text stands without opening any fold (D2.6) |
+-| 9 | No internal vocabulary anywhere in the item, folds included: lab or host names, lab qube names and lane IDs (`e2e-<lane>-*`), "nested lab" unless the result depends on it, KSM unless timing or memory, lanes, judges, arms, model names, audit IDs, our tool names (D2.5) |
++| 6 | One example: 6 output lines or a 3-row table or one screenshot pair (D1.3, D2.7) |
++| 7 | PR body has no headings or bullets (unless required by an external repo's PR template). Issue uses only the repo's template headings (with numbered steps only under Steps on `qubes-issues`) (D2.1, D3.2) |
++| 8 | Full traces folded, one fold per run (before, after, regression, unit/CI; 1 fold on an issue with a live claim), each summary saying what it proves, raw logs linked; the visible text stands without opening any fold (D2.6, D3.4) |
++| 9 | No internal vocabulary anywhere in the item, folds included: lab or host names, lab qube names and lane IDs (`e2e-<lane>-*`, `L3*`), "nested lab" unless the result depends on it, KSM unless timing or memory, lanes, judges, arms, model names, audit IDs, our tool names (D2.5) |
+ | 9a | Every number and factual claim in the visible text appears on the page it links: link the exact file or line that shows it (a #11352 reply cited run counts that only a lane log held, while its link went to another table; the user caught it, 14 Dec) |
+ | 10 | No filler hedges or puffery (should, might, appears, robust, comprehensive, ensure) without a reason (D1.5) |
+-| 11 | A `sec` item has the grounds paragraph with every slot backed by evidence. A `bug` item makes no security claim (D4.1) |
+-| 12 | Required lines present: issue reference, 4.3 or backport clause where relevant, disclosure last on QubesOS/* (D2.1) |
+-| 13 | Repository comparison done. Not longer than the longest of the last five merged (D1.6) |
+-| 14 | 30-second test: from the visible text alone, a reader can say what breaks, why this fix, and how it was verified (D0) |
++| 11 | A `sec` item has the grounds paragraph with every slot backed by evidence (and is not DoS-only / same-domain). A `bug` item makes no security claim (D4.1) |
++| 12 | Title, template, and required lines valid: symptom-not-fix title (`<= 70` chars before suffix, Qubes terms, `[<kind>:<priority>]` suffix per AGENTS.md 7b, matching GraphQL template `Minor bug report` for `:low` on `qubes-issues`), accurate `Fixes` vs `Related to` (MR 0b.6), 4.3/cherry-pick clause where relevant, and `Written with AI assistance.` last on every PR, issue, and reply on `QubesOS/*`, `Whonix/*`, `Kicksecure/*`, and other disclosure-requiring projects (D2.1, D3.2, D3.3, D5) |
++| 13 | Repository tone check done (D1.6), and no maintainer-quoted text rewritten (D2.9, D3.8) |
++| 14 | 30-second test: from the visible text alone, a reader can say what breaks, why this fix (if a PR), and how it was verified (section 0) |
+ 
+ ## 7. Sources
+ 
+-Full list with quotes: `RESEARCH.md` in the QUALITY-SKILLS-20261214 lane. Our data: `FEEDBACK-ANALYSIS.md` (FA).
++Full list with quotes: `/srv/qubes-lab/runs/completion-20261212/QUALITY-SKILLS-20261214/RESEARCH.md`. Our data: `FEEDBACK-ANALYSIS.md` (FA) in the same directory.
+ 
+ | Key | Source |
+ |---|---|
+@@ -147,4 +149,3 @@
+ | CURL | https://curl.se/dev/vuln-disclosure.html |
+ | TAT | https://www.chiark.greenend.org.uk/~sgtatham/bugs.html |
+ | MOZ | https://bugzilla.mozilla.org/page.cgi?id=bug-writing.html |
+-| SL | https://sethmlarson.dev/slop-security-reports |

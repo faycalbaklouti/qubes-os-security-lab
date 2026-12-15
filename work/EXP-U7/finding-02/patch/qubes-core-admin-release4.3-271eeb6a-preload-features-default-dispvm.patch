@@ -1,0 +1,100 @@
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index 393dc16b..ba5efd54 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -718,3 +718,22 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+                 sorted(dispvm.is_preload_outdated()["properties"]),
+                 sorted(["netvm", "dns", "visible_netmask"]),
+             )
++            del self.appvm.netvm
++
++            self.assertFalse(dispvm.is_preload_outdated())
++            self.appvm.features["service.test"] = True
++            self.assertEqual(
++                dispvm.is_preload_outdated(), {"features": ["service.test"]}
++            )
++            del self.appvm.features["service.test"]
++            self.appvm.features["preload-dispvm-delay"] = "1"
++            self.assertFalse(dispvm.is_preload_outdated())
++
++            self.appvm_alt.template_for_dispvms = True
++            self.appvm.default_dispvm = self.appvm_alt
++            self.assertEqual(
++                dispvm.is_preload_outdated(),
++                {"properties": ["default_dispvm"]},
++            )
++            del self.appvm.default_dispvm
++            self.assertFalse(dispvm.is_preload_outdated())
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index a4627fd7..0f4f88a9 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -60,6 +60,13 @@ PRELOAD_OUTDATED_IGNORED_PROPERTIES = [
+     "xid",
+ ]
+ 
++# Feature prefixes that a disposable does not share with its template.
++PRELOAD_OUTDATED_IGNORED_FEATURES = (
++    "deferred-netvm-original",
++    "internal",
++    "preload-dispvm",
++)
++
+ 
+ def _setter_template(self, prop, value):
+     if not getattr(value, "template_for_dispvms", False):
+@@ -466,6 +473,16 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 differed["volumes_outdated"] = [vol_name]
+                 return differed
+ 
++        differed_features = sorted(
++            k
++            for k in self.features.keys() | appvm.features.keys()
++            if not k.startswith(PRELOAD_OUTDATED_IGNORED_FEATURES)
++            and self.features.get(k) != appvm.features.get(k)
++        )
++        if differed_features:
++            differed["features"] = differed_features
++            return differed
++
+         appvm_props = appvm.property_dict()
+         props = self.property_dict()
+         differed_props = [
+@@ -474,6 +491,12 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+             if k not in PRELOAD_OUTDATED_IGNORED_PROPERTIES
+             and getattr(self, k, None) != getattr(appvm, k, None)
+         ]
++        # Inherited only if set on the template, else it is the template.
++        default_dispvm = appvm
++        if not appvm.property_is_default("default_dispvm"):
++            default_dispvm = appvm.default_dispvm
++        if self.default_dispvm != default_dispvm:
++            differed_props.append("default_dispvm")
+         if not differed_props:
+             return differed
+         # Not using any() cause it is nice to know the property for debugging.
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index 6cfa407a..a80ddc6d 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -178,6 +178,20 @@ class DVMTemplateMixin(qubes.events.Emitter):
+         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
+             self.refresh_outdated_preload(delay=30)
+ 
++    @qubes.events.handler("domain-feature-set:*", "domain-feature-delete:*")
++    def on_dvmtemplate_feature_changed(
++        self, _event, feature, **_kwargs
++    ) -> None:
++        """
++        Refresh preloaded disposables if feature affects the disposable.
++        """
++        if not getattr(self, "template_for_dispvms"):
++            return
++        if not feature.startswith(
++            qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_FEATURES
++        ):
++            self.refresh_outdated_preload(delay=30)
++
+     @qubes.events.handler("domain-feature-pre-set:preload-dispvm-delay")
+     def on_feature_pre_set_preload_dispvm_delay(
+         self, event, feature, value, oldvalue=None

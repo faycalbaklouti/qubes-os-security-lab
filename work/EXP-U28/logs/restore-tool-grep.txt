@@ -1,0 +1,45 @@
+qubes-core-admin-client 1b6f6908f8460ac0de25cd5a12925eea66a82e21 2026-12-03T05:13:27+00:00
+== repository/release handling in restore code (expect none):
+(end)
+== per-part scrypt check before use:
+
+        Decrypt the file, and verify its integrity - both tasks handled by
+        'scrypt' tool. Filename (without extension) is also validated.
+
+        :param filename: Input file name (relative to :py:attr:`tmpdir`),
+        needs to have `.enc` or `.hmac` extension
+        :param output: Output file name (relative to :py:attr:`tmpdir`),
+        use :py:obj:`None` to use *filename* without extension
+        :return: *filename* without extension
+        '''
+        assert filename.endswith('.enc') or filename.endswith('.hmac')
+        fullname = os.path.join(self.tmpdir, filename)
+        (origname, _) = os.path.splitext(filename)
+        if output:
+            fulloutput = os.path.join(self.tmpdir, output)
+        else:
+            fulloutput = os.path.join(self.tmpdir, origname)
+        if origname == HEADER_FILENAME:
+            passphrase = '{filename}!{passphrase}'.format(
+                filename=origname,
+                passphrase=<redacted>)
+        else:
+            passphrase = '{backup_id}!{filename}!{passphrase}'.format(
+                backup_id=self.header_data.backup_id,
+                filename=origname,
+                passphrase=<redacted>)
+        try:
+            p = launch_scrypt('dec', fullname, fulloutput, passphrase)
+        except OSError as err:
+            raise QubesException('failed to decrypt {}: {!s}'.format(
+                fullname, err))
+        (_, stderr) = p.communicate()
+        if pty := getattr(p, 'pty', None):
+            pty.close()
+        if p.returncode != 0:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(fulloutput)
+            raise QubesException('failed to decrypt {}: {}'.format(
+                fullname, stderr))
+        # encrypted file is no longer needed
+        os.unlink(fullname)

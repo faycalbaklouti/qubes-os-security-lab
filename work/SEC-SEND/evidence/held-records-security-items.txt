@@ -1,0 +1,120 @@
+=== held/IF10-6829-pr.md
+# IF10-6829-pr: held (JQ-IF10 judge, 2026-12-13 02:35 UTC)
+
+Item: new PR on QubesOS/qubes-core-admin (main d6f47cb4), unsigned commit 4d7b3a58 "vm/net: refuse netvm change while an HVM's emulated NIC is in use", for QubesOS/qubes-issues#6829. Not posted. Nothing was signed or pushed and no clone was made.
+
+## Why it is held
+
+Gate 2 (maintainer-view review) fails. The independent review (`IF10-gemrev/SUMMARY.md`, verdict "needs changes") found that the change breaks global `default_netvm` changes, and reading upstream main d6f47cb4 confirms it:
+
+- `Qubes.on_property_pre_set_default_netvm` (qubes/app.py 2025-2044) loops over `self.domains` and fires `property-pre-set:netvm` on every qube that uses the default netvm.
+- `VMCollection.__iter__` is `vms()`, which sorts with `BaseVM.__lt__`, so the loop goes by qube name (qubes/app.py 791-799, qubes/vm/__init__.py 316-319). The review said qid order; it is name order, with the same effect.
+- For each running qube whose netvm is running, `on_property_pre_set_netvm` calls `detach_network()` (qubes/vm/mix/net.py 621-628).
+- With the patch, an emulated-NIC HVM later in that order raises `QubesVMNotHaltedError`. `property.__set__` (qubes/__init__.py 230-267) then never stores the new value and never fires `property-set:default_netvm`, so `on_property_set_default_netvm` (`property-reset:netvm`, then `attach_network()`) never runs for the qubes already detached.
+- Result: a refused `qubes-prefs default_netvm X` (or a default net qube change in Global Config) leaves every running default-netvm qube whose name sorts before the HVM's without network, while its `netvm` still shows the old default. With a Windows HVM named `win10`, running `personal` and `untrusted` would lose their network.
+
+This comes from reading the code; it was not run. The live default_netvm check in the proof couldn't show it, because no other running default-netvm qube took part: `test-fwa`/`test-fwb` were created with `netvm=sys-net` (`scripts/01-setup.sh`), and `sys-whonix` sorts after the HVM. Before this patch, the only refusal in that path (`QubesVMNotStartedError`) depends only on the new netvm, so it fires on the first running qube before anything is detached. The new check depends on each qube, so it can fire partway through the loop.
+
+Gate 3 (proof) also needs work. The published `scripts/09-extra.sh` is the later version of the script. The patched default_netvm log (`logs/default-netvm-and-same-value-patched.log`, 01:35 UTC) came from the earlier version, which restored default_netvm before the shutdown and printed "default_netvm restored to ...". Script and log therefore don't match (qubes-maintainer-review 1.4).
+
+## Review points that do not block
+
+- Qube Manager crash dialog: refuted on current qubes-manager main. `change_network` (qubesmanager/qube_manager.py 1125-1133) catches `exc.QubesException`, so the refusal shows up as the normal per-qube "change failed" warning.
+- Design: refusing the change is the temporary measure andrewdavidwong proposed on #10459 (2026-01-13). ben-grande wanted to add it but had no way to tell which qubes are affected (2026-01-15), and the xenstore check on the stubdomain's vif solves that. The lane's Fedora HVM with xen-netfront blacklisted is the Linux reproducer marmarek asked for on #10459 (2025-12-13). The direction is right, and the PR should say so in a sentence or two.
+
+## Context checked (all fine)
+
+- #6829: user report (icequbes1, 2021), open, no assignee, labelled security, P: default, affects-4.3. No PR from anyone in QubesOS references it, and the timeline shows no claimed work. marmarek: Xen/stubdomain upstream issue that he will likely fix himself (2021-08-09, #10459 2026-01-07).
+- Matrix inbox: no message from an `:invisiblethingslab.com` account after 2026-12-13 00:25 UTC (10 entries, newest 00:25:23 UTC; the last ITL message is ben's, 2026-12-12 17:58 UTC). It is not a reason for this hold.
+- Spacing, if a revision passes: in the 24 h before this check we opened 8 qubes-core-admin PRs (#1018 to #1026, newest #1026 at 2026-12-12 20:52 UTC), and 19 of ours are open there. IF7-9855-pr-v2-spaced holds the next slot (not_before 2026-12-13T20:53Z). #999 (marmarek, changes requested, 2 unresolved threads) and #1006 (ben, split request, 1 unresolved thread) still have open reviews in this repo, and ben asked that reviewed PRs be answered before new ones. As a fix for a security-labelled user report, a revision that passes every gate may take the next free core-admin slot ahead of non-security items; the judge record must say so.
+
+## What would unblock it (rework lane, then re-queue as a new item)
+
+1. Make a refused default_netvm change all-or-nothing. Check every qube that uses the default netvm before any `detach_network()`, for example with a small NetVMMixin helper called both by `on_property_pre_set_netvm` and by a first pass in `on_property_pre_set_default_netvm`. Add a test in qubes/tests/app.py: a running qube whose name sorts before a running emulated-NIC HVM, both on the default netvm. Changing default_netvm must raise `QubesVMNotHaltedError` without calling `detach_network`, and the test must fail on commit 4d7b3a58.
+2. Guard the new check the same way as the existing one above it (`not self.app.vmm.offline_mode and self.is_running()`), and add the `xs.ls` returns None case (a stubdomain without `device/vif`) to test_147.
+3. Re-run the live proof on both builds with a running PVH qube on the default netvm whose name sorts before the HVM's. On the patched build the default_netvm change must be refused and that qube must keep its network (traffic count after the refusal); on stock the change succeeds. Publish exactly the scripts that produced each log.
+4. Commit message and body: narrow "so netvm no longer shows a path the traffic doesn't take" to switching or disconnecting a running HVM whose emulated card is in use. An HVM started with netvm none that is then given a netvm still gets only a PV vif it ignores; that fails closed, with no leak. Add a sentence or two on the #10459 discussion. Keep "Related to QubesOS/qubes-issues#6829", not "Fixes".
+5. Out of scope here, to note in the tracker: in stock code, re-setting default_netvm to its current value detaches the running default-netvm qubes, and `on_property_reset_netvm` returns early because the value didn't change, so they are never re-attached. This is from reading the code; the lane saw it as the 01:37:02 libxl detach failure. It's a separate problem and shouldn't go in this PR.
+
+## Judge calls for the revised PR
+
+- Title: `vm/net: refuse netvm change while an HVM's emulated NIC is in use [sec:mid]`. The kind is sec because the maintainers labelled #6829 security, and the lane's live capture shows a qube set to netvm none still reaching the network through its old net qube. The priority is mid because #6829 is P: default (its duplicate #10459 was P: major), only HVMs without a PV network driver are affected, and the change is a fail-closed stopgap rather than the stubdomain fix the issue waits for.
+
+=== held/EXP-U17-rev-01-qubes-mgmt-salt.md
+# EXP-U17-rev-01-qubes-mgmt-salt: held
+
+Judge: JQ-EXP-U17-rev, the independent maintainer-view, clarity and priority judge, running on Claude Opus 5.5. I wrote none of the lane's texts or code. Record written 2026-12-13T03:53Z.
+
+Planned title: "qubessalt: create a fresh unique DispVM per salt_call() [sec:mid]". Commit b3e0430f5e378bb9336c1ba5b0d37a60cb2fb22e (unsigned; tree 25525ef8b3b9; parent upstream main f3619c8a669c), planned branch fix/unique-disp-mgmt-qube. Nothing was pushed, opened or posted, so there was nothing to log.
+
+## Decision
+
+Held for one more revision. The security finding is confirmed at [sec:mid] and should go first once the patch is revised, but the commit is not yet the change a qubes-mgmt-salt maintainer would want to carry, and its commit message has to be rewritten.
+
+## Failed gates
+
+- Gate 2, second-family review of the patch. The Fable code review ran on anthropic/claude-fable-5-2 with no fallback (/srv/qubes-lab/runs/completion-20261212/EXP-U17-fablecr/SUMMARY.md, "Diff 1"). Its verdict on b3e0430f is "Needs changes, small": the code does what it says and has no regression on main, but "Must change: the commit message", and two code touch-ups are "worth doing in the same revision". So no reviewer outside the Gemini family has confirmed this patch as ready.
+- Gate 2, smallest idiomatic fix. About half of the added lines exist only for the retry loop (for/else, clear_cache, the name-in-domains check, the QubesDaemonCommunicationError re-raise). It guards against a clash of 32 random bits. Without the loop, qubesd refuses an existing name and that one run fails safely with qubesd's own error, so nothing is reused. Fable: "A maintainer may ask for the loop to go." This exception classification is also the part the previous two reviews found bugs in.
+- Gate 3, PR body accuracy. The body says "Unit tests pass (8/8 ...)". Those are lane-local mock scripts: the diff adds no test, and qubes-mgmt-salt has no Python test suite (tests/ holds only packaging scripts: README, lib, local-repo-clean, local-repo-create, local-repo-install, repo, uninstall-qubes-mgmt-salt). A maintainer would ask where the tests are. The body also misses that the cleanup change addresses an open user report, QubesOS/qubes-issues#10243 (below), and no live run exercised that path.
+
+## Evidence
+
+- Fable, Diff 1 (a): confirms the mechanism on main. salt_call() builds disp-mgmt-<target> cut to 31 characters (lines 145-148), takes an existing qube of that name as it is (149-150), gives it the qubes.Filecopy, qubes.VMShell and qubes.VMRootShell allow rules to the target with user=root (162, rule text 390-392), starts it and copies the target's rendered pillar into it (164-165, 187-191).
+- Fable, Diff 1 (b) gaps: `except KeyError` around `del self.app.domains[...]` works only because the client's QubesVMNotFoundError subclasses KeyError. Any other error from admin.vm.Remove replaces the error already on its way out. With release4.3 qubesd, an interrupted start makes Remove fail with QubesVMNotHaltedError. A signal between add_new_vm and `try:` still leaves a qube nobody removes.
+- Fable, Diff 1 (a), last paragraph: the old cleanup ignores only QubesVMNotStartedError and QubesDaemonNoResponseError. After a failed dispvm.start() qubesd has already removed the DispVM, so kill() raises QubesVMNotFoundError and run_one reports "No such domain" instead of the real start error. That is exactly QubesOS/qubes-issues#10243 ("Clarify SALT error from `No such domain: 'disp-mgmt-debian-12-xfce'` to `Not enough memory to start domain`"), and the patch's new `except QubesVMNotFoundError: pass` fixes it on source reading. Fable: "no run exercised it". The lane's live regression 1d covers a failure before start, not a failed start.
+- #10243 status: open, filed by user zaz on 2025-09-19, labels ux, C: Salt, P: default, needs diagnosis, affects-4.2, eol-4.2-candidate, no assignee. The timeline holds only labels and the EOL bot's comment, so there is no PR, no commit, and nobody working on it.
+- Fable, Diff 1 (c): no regression found for normal use on main. Three behavior changes the PR text must name: the name keeps only 12 characters of the target plus 8 hex digits, so a user's own policy lines or scripts naming disp-mgmt-<target> stop matching; each run gets its own dom0 log files, which release4.3 qubesd never removes; and a leftover disp-mgmt-<target> from an interrupted run is no longer picked up.
+- Live proof (lab exp-u17-rev-1, Qubes OS 4.3.2, boot_id 501e4570-4dcf-4fbd-89b4-dc52cd64d32c, KSM on at L0; EXP-U17-rev/logs/f01-before.txt, f01-after.txt, f01-regressions.txt; tracker proof https://github.com/faycalbaklouti/qubes-os-security-lab/blob/421e24923fd42a511140716eb4c1ef1099fa18d6/proofs/QubesOS__qubes-mgmt-salt__unique-disp-mgmt-qube/README.md). Stock 4.2.4-1: the restored qube was reused and code ran as root in the target. Patched 4.2.4-2.u17rev: a fresh DispVM was used, the restored qube got 0 qubesd events, and the parallel shared-prefix, misconfigured-template, forced-collision and pre-start-cleanup runs passed. These runs used a release4.3 build of the patch; nothing ran against main's qubesd.
+
+## Security rating: who reviewed what
+
+Fable reviewed the code (mechanism, patch, regressions) and wrote: "I did not judge priority or the security rating of any item." Both earlier security reviews (EXP-U17-ver, EXP-U17-sec2) ran on google/gemini-4-neon. So no reviewer outside the Gemini family had judged the security rating. I did it here, on Claude Opus 5.5. I make no claim that Fable reviewed the security impact.
+
+My conclusion: confirmed. The stock trace shows a qube restored from an untrusted backup with qvm-backup-restore --paranoid-mode running code as root in a different, pre-existing qube once qubesctl targets that qube. The restored qube also gets the target's Salt pillar. Paranoid mode exists to restore exactly such untrusted backups without trusting them, so this is an isolation break under the Qubes threat model. Fable confirmed the mechanism in source.
+
+## Priority call
+
+[sec:mid] (P: default). It isn't high because it needs two user actions: a paranoid-mode restore of a malicious backup, then a qubesctl run that targets the named qube. It isn't low because once both happen, the protection paranoid mode promises is gone, and the result is root in a qube the backup's author chose (for example vault) plus that qube's pillar. An attacker who prepared the backup knows the user's qube names.
+
+## Spacing and duplicates
+
+- QubesOS/qubes-mgmt-salt has 0 open PRs, and we have none there (open or closed). The only other queue item for this repo is EXP-U17-ver-01-qubes-mgmt-salt, the earlier held version of this same item; nothing spaced is queued. Spacing would not have blocked it, and as a security item it may go first.
+- No other open PR or issue covers the reuse. Our #11358 is a different paranoid-restore problem in core-admin. #10171 (unman, a Fedora 42 disp-mgmt template failure) is a different problem.
+
+
+=== held/EXP-U10-ver-window-dump-grant-cap-pr.md
+# HELD: EXP-U10-ver-window-dump-grant-cap-pr (QubesOS/qubes-gui-daemon)
+
+Judge lane: JQ19-U10, 2026-12-12. Decision: hold. Nothing posted. Proof stays published:
+https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1e1282aa45a4a871ecf5efbc12aba4be0330183a/proofs/QubesOS__qubes-gui-daemon__window-dump-grant-cap/README.md
+
+## Why held
+
+1. Queue load. QubesOS/qubes-gui-daemon has 9 open, untriaged PRs from faycalbaklouti (#190, #191, #193,
+   #195-#200; no maintainer comment or review on any of them as of 2026-12-12). This is the weaker of the
+   two EXP-U10 gui-daemon items, so it goes behind the trayicon item in any future slot.
+2. The headline impact is not demonstrated. The body leads with "exhaust dom0's entire Xen grant maptrack table ...
+   blocking new grant mappings for other VMs", but the live run only showed 8,192 pages (32 MiB) mapped in Xorg
+   and the cap reducing it to 4,096; full maptrack exhaustion was deliberately not triggered. That fails the claim
+   bar (publish only what was demonstrated). It also is a DoS, which Qubes does not treat as a security bug, so
+   `[sec:mid]` is wrong; `[bug:low]`/`[bug:mid]` pending a demonstrated cross-VM effect.
+3. Design question for maintainers, not a fix to push. A new per-VM config knob (`max_grant_pages`, default
+   131,072 pages = 262,144 PV maptrack entries) still lets 4 cooperating guests use the whole default table, so
+   the right limit (per-VM cap, global cap, or `gnttab_max_maptrack_frames` sizing) is a maintainer decision.
+   Per palainp/rule 7e this is better raised as a short issue than sent as issue-shaped code.
+4. The ASan harness fold shows injected `ENOSPC` from `IOCTL_GNTDEV_MAP_GRANT_REF`, which the verification
+   itself refuted as a real kernel behaviour; it would confuse reviewers. The genuine non-fatal-ioctl case
+   (count > `xen_gntdev.limit` -> `EINVAL`, `err(1)`) only kills that guest's own qubes-guid, which is self-harm.
+
+Code notes (main 4d8c251): overflow check `count > max || mapped > max - count` is correct; accounting is
+released in `release_mapped_mfns()` and on the attach error path; no unused variables. Applies cleanly.
+
+## Unblock criteria
+
+- Maintainer triage of the existing qubes-gui-daemon batch, and the trayicon item going first.
+- A throwaway-lab run (nested lab, never the shared dom0) that shows the cross-VM effect: one guest's windows
+  using up maptrack and a second VM failing to map a window or a PV backend failing, with the exact error.
+  Without that, file at most a short `Minor bug report` on qubes-issues asking which limit maintainers want,
+  title ending `[bug:low]`, and attach the patch only if they ask.
+- Drop the injected-ENOSPC harness fold from any future body.
+

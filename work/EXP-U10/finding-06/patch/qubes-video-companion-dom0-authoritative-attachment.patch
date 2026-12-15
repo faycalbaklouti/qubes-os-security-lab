@@ -1,0 +1,107 @@
+diff --git a/core3ext/qvc/__init__.py b/core3ext/qvc/__init__.py
+index 263b7d5..9497db5 100644
+--- a/core3ext/qvc/__init__.py
++++ b/core3ext/qvc/__init__.py
+@@ -128,33 +128,30 @@ class WebcamDevice(qubes.device_protocol.DeviceInfo):
+             self._parent = self._get_parent_device(self.port)
+         return self._parent
+ 
++    @property
++    def _dom0_attached_qdb_path(self) -> str:
++        return f"/dom0-webcam-attached/{self.backend_domain.name}/{self.port_id}"
++
+     @property
+     def attachment(self):
+         if not self.backend_domain.is_running():
+             return None
+-        untrusted_connected_to = self.backend_domain.untrusted_qdb.read(
+-            self._qdb_path + "/connected-to"
+-        )
+-        if not untrusted_connected_to:
++        dom0 = self.backend_domain.app.domains.get("dom0")
++        dom0_qdb = getattr(dom0, "qdb", None) if dom0 is not None else None
++        if dom0_qdb is None:
+             return None
+-        if not connected_to_re.match(untrusted_connected_to):
+-            self.backend_domain.log.warning(
+-                f"Device {self.port_id} has invalid chars in connected-to "
+-                "property"
+-            )
++        attached_name = dom0_qdb.read(self._dom0_attached_qdb_path)
++        if not attached_name:
+             return None
+-        untrusted_connected_to = untrusted_connected_to.decode(
+-            "ascii", errors="strict"
+-        )
++        if isinstance(attached_name, bytes):
++            if not connected_to_re.match(attached_name):
++                return None
++            attached_name = attached_name.decode("ascii", errors="strict")
+         try:
+-            connected_to = self.backend_domain.app.domains[
+-                untrusted_connected_to
+-            ]
++            connected_to = self.backend_domain.app.domains[attached_name]
+         except KeyError:
+-            self.backend_domain.log.warning(
+-                f"Device {self.port_id} has invalid VM name in connected-to "
+-                f"property: {untrusted_connected_to}"
+-            )
++            return None
++        if not connected_to.is_running():
+             return None
+         return connected_to
+ 
+@@ -356,9 +353,14 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+         if not vm.features.check_with_template("supported-rpc.qvc.WebcamAttach", False):
+             raise QVCNotInstalled("qubes-video-companion not installed in the VM")
+ 
++        dom0 = vm.app.domains.get("dom0")
++        dom0_qdb = getattr(dom0, "qdb", None) if dom0 is not None else None
++
+         # update the cache before the call, to avoid sending duplicated events
+         # (one on qubesdb watch and the other by the caller of this method)
+         self.devices_cache[device.backend_domain.name][device.port_id] = vm
++        if dom0_qdb is not None:
++            dom0_qdb.write(device._dom0_attached_qdb_path, vm.name)
+ 
+         # set qrexec policy to allow this device
+         with allow_qrexec_call("qvc.Webcam", "+" + arg, f"uuid:{vm.uuid}", f"uuid:{device.backend_domain.uuid}"):
+@@ -371,6 +373,9 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+                     f"{arg}\n".encode(),
+                 )
+             except subprocess.CalledProcessError as e:
++                self.devices_cache[device.backend_domain.name][device.port_id] = None
++                if dom0_qdb is not None:
++                    dom0_qdb.rm(device._dom0_attached_qdb_path)
+                 # pylint: disable=raise-missing-from
+                 if e.returncode == 127:
+                     raise QVCNotInstalled("qubes-video-companion not installed in the VM")
+@@ -397,6 +402,10 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+         # (one on qubesdb watch and the other by the caller of this method)
+         backend = attached.backend_domain
+         self.devices_cache[backend.name][attached.port_id] = None
++        dom0 = vm.app.domains.get("dom0")
++        dom0_qdb = getattr(dom0, "qdb", None) if dom0 is not None else None
++        if dom0_qdb is not None:
++            dom0_qdb.rm(attached._dom0_attached_qdb_path)
+ 
+         try:
+             await backend.run_service_for_stdio(
+@@ -455,6 +464,16 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+     @qubes.ext.handler("domain-shutdown")
+     async def on_domain_shutdown(self, vm, _event, **_kwargs):
+         # pylint: disable=unused-argument
++        dom0 = vm.app.domains.get("dom0")
++        dom0_qdb = getattr(dom0, "qdb", None) if dom0 is not None else None
++        if dom0_qdb is not None:
++            prefix = f"/dom0-webcam-attached/{vm.name}/"
++            for entry in list(dom0_qdb.list(prefix)):
++                dom0_qdb.rm(entry)
++            for entry in list(dom0_qdb.list("/dom0-webcam-attached/")):
++                val = dom0_qdb.read(entry)
++                if val in (vm.name, vm.name.encode("ascii")):
++                    dom0_qdb.rm(entry)
+         vm.fire_event("device-list-change:webcam")
+         utils.device_list_change(self, {}, vm, None, WebcamDevice)
+ 

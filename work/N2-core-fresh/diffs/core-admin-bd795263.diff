@@ -1,0 +1,207 @@
+commit bd7952633898fc06e5d5d0a624d5cb2d4033c331
+Author: Piotr Bartman-Szwarc <prbartman@invisiblethingslab.com>
+Date:   Mon Dec 7 20:43:27 2026 +0100
+
+    q-dev: reject device_id that cannot be passed as a qrexec argument
+    
+    The encoding of a device in a qrexec argument is lossy. A device_id with '+' was silently mangled by `from_qarg`, did not match the one in the payload, and the resulting ProtocolError made qubesd drop the connection without any explanation.
+    
+    Add `VirtualDevice.DEVICE_ID_SAFE_CHARS`: the characters device backends may use in values that build device_id, so all of them share one definition. Add `VirtualDevice.check_device_id_for_qarg()`, which checks that device_id survives the encoding, and raises UnexpectedDeviceProperty naming the device, its backend and the device class otherwise. The encoding itself is unchanged.
+    
+    fixes QubesOS/qubes-issues#11143
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index 2e427e25..a7f450b8 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -2047,7 +2047,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+     )
+     async def vm_device_assign(self, endpoint, untrusted_payload):
+         devclass = endpoint
+-        dev = self.load_device_info(devclass)
++        dev = self.load_device_info(devclass, check_qarg=True)
+ 
+         assignment = qubes.device_protocol.DeviceAssignment.deserialize(
+             untrusted_payload, expected_device=dev
+@@ -2065,7 +2065,18 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+         await self.dest.devices[devclass].assign(assignment)
+         self.app.save()
+ 
+-    def load_device_info(self, devclass) -> VirtualDevice:
++    def load_device_info(
++        self, devclass, check_qarg: bool = False
++    ) -> VirtualDevice:
++        """
++        Load the device the argument refers to.
++
++        With `check_qarg`, raise an error if the argument refers to
++        the device, but its device_id did not survive the (lossy) encoding
++        in the argument. Needed where device_id from the argument is compared
++        with the one from the payload, otherwise the identity is irrelevant
++        (e.g. Detach matches only the port).
++        """
+         # qrexec already verified that no strange characters are in self.arg
+         _dev = VirtualDevice.from_qarg(self.arg, devclass, self.app.domains)
+         if _dev.port_id == "*" or _dev.device_id == "*":
+@@ -2078,6 +2089,11 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+             if isinstance(dev, UnknownDevice):
+                 return _dev
+             if _dev.device_id not in ("*", dev.device_id):
++                if check_qarg and VirtualDevice.encode_device_id_for_qarg(
++                    dev.device_id
++                ) == VirtualDevice.encode_device_id_for_qarg(_dev.device_id):
++                    # device_id did not survive the (lossy) encoding
++                    dev.check_device_id_for_qarg()
+                 return _dev
+             return dev
+         except KeyError:
+@@ -2126,7 +2142,7 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+     )
+     async def vm_device_attach(self, endpoint, untrusted_payload):
+         devclass = endpoint
+-        dev = self.load_device_info(devclass)
++        dev = self.load_device_info(devclass, check_qarg=True)
+         assignment = DeviceAssignment.deserialize(
+             untrusted_payload, expected_device=dev
+         )
+diff --git a/qubes/device_protocol.py b/qubes/device_protocol.py
+index ead72953..5a152a32 100644
+--- a/qubes/device_protocol.py
++++ b/qubes/device_protocol.py
+@@ -406,6 +406,8 @@ class VirtualDevice:
+         device_id (str): An identifier for the device.
+     """
+ 
++    DEVICE_ID_SAFE_CHARS = string.ascii_letters + string.digits + "-_.:"
++
+     def __init__(
+         self,
+         port: Optional[Port] = None,
+@@ -535,14 +537,50 @@ class VirtualDevice:
+     def __repr__(self):
+         return f"{self.port!r}:{self.device_id}"
+ 
++    @staticmethod
++    def encode_device_id_for_qarg(device_id: str) -> str:
++        """Encode `device_id` for a qrexec argument"""
++        unknown_dev = repr(DeviceInterface.unknown())
++        # replace '?' in category
++        encoded = device_id.replace(":", "+")
++        encoded = encoded.replace(unknown_dev, "_" * len(unknown_dev))
++        return encoded.replace("*", "_")
++
++    @staticmethod
++    def _decode_device_id(devid: str) -> str:
++        """
++        Decode `device_id` from a qrexec argument, after separators were
++        turned back into ':'.
++        """
++        if devid == "_":
++            return "*"
++        unknown_dev = repr(DeviceInterface.unknown())
++        return devid.replace("_" * len(unknown_dev), unknown_dev)
++
++    def check_device_id_for_qarg(self):
++        """
++        Raise an error if `device_id` cannot be passed as a qrexec argument.
++        """
++        encoded = self.encode_device_id_for_qarg(self.device_id)
++        qarg_chars = set(self.DEVICE_ID_SAFE_CHARS.replace(":", "+"))
++        if (
++            set(encoded) <= qarg_chars
++            and self._decode_device_id(encoded.replace("+", ":"))
++            == self.device_id
++        ):
++            return
++        raise UnexpectedDeviceProperty(
++            f"Device identity '{self.device_id}' of {self.devclass} "
++            f"device '{self.port_id}' exposed by '{self.backend_name}' "
++            "cannot be passed as a qrexec argument."
++        )
++
+     @property
+     def repr_for_qarg(self):
+         """Object representation for qrexec argument"""
+-        res = repr(self).replace(":", "+")
+-        # replace '?' in category
+-        unknown_dev = repr(DeviceInterface.unknown())
+-        res = res.replace(unknown_dev, "_" * len(unknown_dev))
+-        return res.replace("*", "_")
++        self.check_device_id_for_qarg()
++        port = repr(self.port).replace("*", "_")
++        return f"{port}+{self.encode_device_id_for_qarg(self.device_id)}"
+ 
+     def __str__(self):
+         return f"{self.port}:{self.device_id}"
+@@ -613,10 +651,7 @@ class VirtualDevice:
+         port_id, _, devid = identity.replace(sep, ":").partition(":")
+         if port_id == "_":
+             port_id = "*"
+-        if devid == "_":
+-            devid = "*"
+-        unknown_dev = repr(DeviceInterface.unknown())
+-        devid = devid.replace("_" * len(unknown_dev), unknown_dev)
++        devid = cls._decode_device_id(devid)
+         return cls(
+             Port(backend_domain=backend, port_id=port_id, devclass=devclass),
+             device_id=devid or None,
+diff --git a/qubes/tests/devices.py b/qubes/tests/devices.py
+index 9ea75001..15467a3f 100644
+--- a/qubes/tests/devices.py
++++ b/qubes/tests/devices.py
+@@ -639,7 +639,7 @@ class TC_02_DeviceInfo(qubes.tests.QubesTestCase):
+             name=r"""Some='untrusted' garbage="5%\n" ?""",
+             serial=None,
+             interfaces=[DeviceInterface(" 112233"), DeviceInterface("&012345")],
+-            **{"additional_info": "and='more'", "date": "06.12.23"}
++            **{"additional_info": "and='more'", "date": "06.12.23"},
+         )
+         serialized = device.serialize()
+         deserialized = DeviceInfo.deserialize(b"1-1.1.1 " + serialized, self.vm)
+@@ -825,3 +825,46 @@ class TC_03_DeviceAssignment(qubes.tests.QubesTestCase):
+         )
+         self.assertEqual(actual.required, expected.required)
+         self.assertEqual(actual.options, expected.options)
++
++    def test_040_qarg_roundtrip(self):
++        for device_id in (
++            "03eb:2403:v1.2.2_dev:u030000",
++            "03eb:2403::u030000",
++            "0000:0000::?******",
++            "*",
++        ):
++            with self.subTest(device_id=device_id):
++                device = VirtualDevice(Port(self.vm, "4-1", "usb"), device_id)
++                parsed = VirtualDevice.from_qarg(
++                    device.repr_for_qarg, "usb", self.app.domains
++                )
++                self.assertEqual(parsed.port, device.port)
++                self.assertEqual(parsed.device_id, device.device_id)
++                actual = DeviceAssignment.deserialize(
++                    DeviceAssignment(device).serialize(), parsed
++                )
++                self.assertEqual(actual.device_id, device.device_id)
++
++    def test_041_qarg_plus_in_device_id(self):
++        device = VirtualDevice(
++            Port(self.vm, "4-1", "usb"), "03eb:2403:v1.2.2+dev:u030000"
++        )
++        with self.assertRaisesRegex(
++            qubes.exc.UnexpectedDeviceProperty,
++            "of usb device '4-1' exposed by 'vm' cannot be passed",
++        ):
++            _ = device.repr_for_qarg
++        with self.assertRaises(qubes.exc.UnexpectedDeviceProperty):
++            _ = DeviceAssignment(device).repr_for_qarg
++
++    def test_042_qarg_unsafe_device_id(self):
++        for device_id in (
++            "03eb:2403:a*b:u030000",
++            "03eb:2403:a b:u030000",
++            "03eb:2403:a_______b:u030000",
++            "03eb:2403::u0301**",
++        ):
++            with self.subTest(device_id=device_id):
++                device = VirtualDevice(Port(self.vm, "4-1", "usb"), device_id)
++                with self.assertRaises(qubes.exc.UnexpectedDeviceProperty):
++                    _ = device.repr_for_qarg

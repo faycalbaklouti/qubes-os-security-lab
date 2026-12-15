@@ -1,0 +1,85 @@
+{
+ "__typename": "PullRequest",
+ "number": 257,
+ "title": "qrexec-client-vm: retry with default buffers if allocation fails [bug:low]",
+ "body": "Falls back once to the default 64 KiB vchan buffers (with a warning) when `qrexec-client-vm --buffer-size` fails to allocate larger grant-page rings.\n\nA 1 MiB vchan call uses 513 grant pages. In qubes without the GUI agent, the `xen_gntalloc` limit stays at 1,024 pages, so a second concurrent 1 MiB call fails with `Data vchan connection failed` after policy approval and leaves the target agent waiting 120 s. Calls without `--buffer-size` are unchanged.\n\n### Verification\n\n- Nested Qubes OS 4.3 lab (qrexec 4.3.15): same before/after as the bare-metal run below. There the stock target agent also waited 119 s after the failed call; the bare-metal run did not measure the target side.\n- Unit tests & sanitizers: Three new socket-backend tests use `RLIMIT_FSIZE` to cap ring allocation (1 MiB with 256 KiB cap succeeds via retry; 1 MiB with 32 KiB cap fails cleanly after one retry; default size with 32 KiB cap fails without retrying). All 407 tests and fuzzers pass under ASan and UBSan.\n- Note on `libxenvchan`: Under `MALLOC_PERTURB_=165`, an unpatched `libxenvchan` can crash inside `libxenvchan_close()` before the retry runs; QubesOS/qubes-vmm-xen#224 carries that fix for `dom0` (guest qubes would get it from upstream Xen, where it is not submitted yet).\n- Nested-lab and unit-test scripts and logs: https://gist.github.com/faycalbaklouti/837c684c7daf071a46f08bfc19090076 (motivated by `qvm-connect-udp`, QubesOS/qubes-core-agent-linux#703, and buffer throughput in Part 4; the same error message also covers QubesOS/qubes-issues#11059).\n\nTested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, Fedora 44 qubes): this commit on top of v4.3.15, built as RPMs and installed in a template clone. With the caller's gntalloc limit at 1024 and one 1 MiB call open, a second 1 MiB call exits 1 with `Data vchan connection failed` on stock 4.3.15; with this change it logs the retry warning, runs with 64 KiB buffers and exits 0. Default-size and normal 1 MiB calls still work. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c6cdab7c383cb9b679334d024d69326750fa1e35/proofs/QubesOS__qubes-core-qrexec__257/README.md\n\n```text\n# second concurrent 1 MiB call, caller gntalloc limit 1024\nstock 4.3.15: second 1 MiB call: exit=1 after 0 s\n  gntshr: error: ioctl failed: No space left on device\n  qrexec-agent-data.c:366:handle_data_client: Data vchan connection failed\nPR:           second 1 MiB call: exit=0 after 40 s\n  gntshr: error: ioctl failed: No space left on device\n  qrexec-agent-data.c:369:handle_data_client: Cannot create a data vchan with 1048576-byte buffers, retrying with 65536 bytes\n  service-ran-in-e2e-l3-b\n```\n\n\n\nFull traces of the end-to-end runs (verbatim; lab host names removed):\n\n<details><summary>Before: stock 4.3.15 caller</summary>\n\n```text\n=== caller e2e-l3-cstock: qubes-core-qrexec-vm-4.3.15-1.fc44.x86_64\ngntalloc limit=1024\nsecond 1 MiB call: exit=1 after 0 s\nsecond call output:\n  gntshr: error: ioctl failed: No space left on device\n  2026-12-12 09:57:29.135 qrexec-client-vm[987]: qrexec-agent-data.c:366:handle_data_client: Data vchan connection failed\nfirst call output:\n  service-ran-in-e2e-l3-b\ncaller agent log (warnings/errors during the test):\ntarget agent log:\nDec 12 09:57:19 e2e-l3-b qrexec-agent[636]: 2026-12-12 09:57:19.670 qrexec-agent[636]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC qubes.SetMonitorLayout+ dom0 (pid 638)\nDec 12 09:57:19 e2e-l3-b qrexec-agent[630]: 2026-12-12 09:57:19.825 qrexec-agent[630]: qrexec-agent-data.c:309:handle_new_process_common: pid 632 exited with 0\nDec 12 09:57:20 e2e-l3-b qrexec-agent[636]: 2026-12-12 09:57:20.592 qrexec-agent[636]: qrexec-agent-data.c:309:handle_new_process_common: pid 638 exited with 0\nDec 12 09:57:20 e2e-l3-b qrexec-agent[823]: 2026-12-12 09:57:20.920 qrexec-agent[823]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC test.L3Hold+ e2e-l3-cstock (pid 825)\nDec 12 09:58:01 e2e-l3-b qrexec-agent[823]: 2026-12-12 09:58:01.009 qrexec-agent[823]: qrexec-agent-data.c:309:handle_new_process_common: pid 825 exited with 0\nDec 12 09:58:01 e2e-l3-b qrexec-agent[995]: 2026-12-12 09:58:01.374 qrexec-agent[995]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC qubes.VMRootShell+ dom0 (pid 997)\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c6cdab7c383cb9b679334d024d69326750fa1e35/proofs/QubesOS__qubes-core-qrexec__257/traces/02-before-stock-4-3-15-caller.txt\n\n</details>\n\n<details><summary>After: caller with this change</summary>\n\n```text\n=== caller e2e-l3-c257: qubes-core-qrexec-vm-4.3.15-1.fc44.l3pr257.x86_64\ngntalloc limit=1024\nsecond 1 MiB call: exit=0 after 40 s\nsecond call output:\n  gntshr: error: ioctl failed: No space left on device\n  2026-12-12 09:58:10.113 qrexec-client-vm[993]: qrexec-agent-data.c:369:handle_data_client: Cannot create a data vchan with 1048576-byte buffers, retrying with 65536 bytes\n  service-ran-in-e2e-l3-b\nfirst call output:\n  service-ran-in-e2e-l3-b\ncaller agent log (warnings/errors during the test):\ntarget agent log:\nDec 12 09:57:20 e2e-l3-b qrexec-agent[636]: 2026-12-12 09:57:20.592 qrexec-agent[636]: qrexec-agent-data.c:309:handle_new_process_common: pid 638 exited with 0\nDec 12 09:57:20 e2e-l3-b qrexec-agent[823]: 2026-12-12 09:57:20.920 qrexec-agent[823]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC test.L3Hold+ e2e-l3-cstock (pid 825)\nDec 12 09:58:01 e2e-l3-b qrexec-agent[823]: 2026-12-12 09:58:01.009 qrexec-agent[823]: qrexec-agent-data.c:309:handle_new_process_common: pid 825 exited with 0\nDec 12 09:58:01 e2e-l3-b qrexec-agent[995]: 2026-12-12 09:58:01.374 qrexec-agent[995]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC qubes.VMRootShell+ dom0 (pid 997)\nDec 12 09:58:01 e2e-l3-b qrexec-agent[995]: 2026-12-12 09:58:01.475 qrexec-agent[995]: qrexec-agent-data.c:309:handle_new_process_common: pid 997 exited with 0\nDec 12 09:58:50 e2e-l3-b qrexec-agent[1051]: 2026-12-12 09:58:50.554 qrexec-agent[1051]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC qubes.VMRootShell+ dom0 (pid 1053)\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c6cdab7c383cb9b679334d024d69326750fa1e35/proofs/QubesOS__qubes-core-qrexec__257/traces/03-after-caller-with-this-change.txt\n\n</details>\n\n<details><summary>Regression: default-size and normal 1 MiB calls</summary>\n\n```text\n=== regression: default-size calls and normal 1 MiB call with the default limit\ne2e-l3-cstock: default-size call: 1000000 rc=0 / default-size call: 1000000 rc=0 / default-size call: 1000000 rc=0 / 1 MiB-buffer call: 50000000 rc=0\ne2e-l3-c257: default-size call: 1000000 rc=0 / default-size call: 1000000 rc=0 / default-size call: 1000000 rc=0 / 1 MiB-buffer call: 50000000 rc=0\n== done 2026-12-12T09:58:51Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c6cdab7c383cb9b679334d024d69326750fa1e35/proofs/QubesOS__qubes-core-qrexec__257/traces/04-regression-default-size-and-normal-1-mib.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-07T02:13:42Z",
+ "updatedAt": "2026-12-12T14:01:03Z",
+ "url": "https://github.com/QubesOS/qubes-core-qrexec/pull/257",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "Low priority"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-07T02:29:31Z",
+    "updatedAt": "2026-12-07T02:29:31Z",
+    "url": "https://github.com/QubesOS/qubes-core-qrexec/pull/257#issuecomment-7469872803",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:x: Patch coverage is `86.11111%` with `5 lines` in your changes missing coverage. Please review.\n:white_check_mark: Project coverage is 81.28%. Comparing base ([`662cbf0`](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/commit/662cbf08f7433633470d34b5cd05676b035c609f?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`3f4e045`](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/commit/3f4e0451f6a05d207c8521e2e2ef2f38ed485b8c?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n| [Files with missing lines](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?dropdown=coverage&src=pr&el=tree&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) | Patch % | Lines |\n|---|---|---|\n| [qrexec/tests/socket/agent.py](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?src=pr&el=tree&filepath=qrexec%2Ftests%2Fsocket%2Fagent.py&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#diff-cXJleGVjL3Rlc3RzL3NvY2tldC9hZ2VudC5weQ==) | 87.09% | [4 Missing :warning: ](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?src=pr&el=tree&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) |\n| [agent/qrexec-client-vm.c](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?src=pr&el=tree&filepath=agent%2Fqrexec-client-vm.c&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS#diff-YWdlbnQvcXJleGVjLWNsaWVudC12bS5j) | 0.00% | [1 Missing :warning: ](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?src=pr&el=tree&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) |\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #257      +/-   ##\n==========================================\n+ Coverage   81.18%   81.28%   +0.10%     \n==========================================\n  Files          58       58              \n  Lines       10966    10993      +27     \n==========================================\n+ Hits         8903     8936      +33     \n+ Misses       2063     2057       -6     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/257?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "fix/vchan-buffer-fallback",
+ "headRefOid": "3f4e0451f6a05d207c8521e2e2ef2f38ed485b8c",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "3f4e0451f6a05d207c8521e2e2ef2f38ed485b8c",
+     "messageHeadline": "qrexec-client-vm: retry with default buffers if allocation fails",
+     "message": "qrexec-client-vm: retry with default buffers if allocation fails\n\nqrexec-client-vm --buffer-size asks for larger vchan buffers, which the\ncalling qube allocates. With Xen, they are grant pages, 513 of them for\n1 MiB, and a qube can share only 1024 pages at once unless the limit\nwas raised (the GUI agent raises it). So in a qube without the GUI\nagent, a second call with 1 MiB buffers failed with \"Data vchan\nconnection failed\", after the policy had allowed it.\n\nRetry once with the default size, so that such a call still works, with\nsmaller buffers, and log a warning. Calls that do not ask for larger\nbuffers behave as before.\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-07T00:51:45Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "agent/qrexec-agent-data.c",
+    "additions": 10,
+    "deletions": 0
+   },
+   {
+    "path": "agent/qrexec-client-vm.c",
+    "additions": 1,
+    "deletions": 1
+   },
+   {
+    "path": "agent/qrexec-client-vm.rst",
+    "additions": 3,
+    "deletions": 0
+   },
+   {
+    "path": "qrexec/tests/socket/agent.py",
+    "additions": 53,
+    "deletions": 2
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

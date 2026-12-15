@@ -1,0 +1,45 @@
+commit 3272160ced6ab83cdb43549c19b9e0c049f52e13
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date:   Wed Dec 9 07:35:37 2026 +0000
+
+    meminfo-writer: do not rewrite swapinfo on every sample
+    
+    prev_used_swap == 0 is used to mean "nothing reported yet", but 0 is
+    also the normal value while no swap is in use. In that case the
+    condition stays true and "0" is written to memory/swapinfo on every
+    sample, which is every 100 ms with the arguments used by the systemd
+    services. Commit dbf2372 ("Assign previously used swap") fixed this
+    only for the case where some swap is in use.
+    
+    Use -1 as the "nothing reported yet" value instead. The first sample
+    is still reported, and later values are reported when they differ
+    from the last reported one by more than the threshold (the same one
+    as for memory/meminfo). This also means that swap use within the
+    threshold of 0 now stays reported as 0, like any other change within
+    the threshold.
+    
+    Fixes: 4575219931dc ("Report swapinfo")
+    Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+
+diff --git a/qmemman/meminfo-writer.c b/qmemman/meminfo-writer.c
+index 4ea8272..06a5be4 100644
+--- a/qmemman/meminfo-writer.c
++++ b/qmemman/meminfo-writer.c
+@@ -12,7 +12,7 @@
+ #include <signal.h>
+ 
+ long prev_used_mem;
+-long prev_used_swap;
++long prev_used_swap = -1; /* nothing reported yet */
+ int used_mem_change_threshold;
+ int used_swap_change_threshold;
+ int delay;
+@@ -97,7 +97,7 @@ UsedMem *parse(const char *meminfo_buf, const char* dom_current_buf)
+ 		used_swap_diff = used_swap - prev_used_swap;
+ 		if (used_swap_diff < 0)
+ 			used_swap_diff = -used_swap_diff;
+-		if (used_swap_diff > used_swap_change_threshold || prev_used_swap == 0) {
++		if (used_swap_diff > used_swap_change_threshold || prev_used_swap < 0) {
+ 			prev_used_swap = used_swap;
+ 			snprintf(used_swap_buf, sizeof(used_swap_buf), "%lld", used_swap);
+ 			ret_swap = used_swap_buf;

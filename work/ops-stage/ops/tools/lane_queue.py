@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+import time
+
+queue_file, max_running = sys.argv[1], int(sys.argv[2])
+target_host = sys.argv[3] if len(sys.argv) > 3 else 'aws2'
+RUNNER_HOSTS = ('aws2', 'lanes4')
+RUNS = '/srv/qubes-lab/runs/completion-20261212'
+SSH = ['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
+DONE = set()
+GATE = '/home/user/sec/ledger/fable.state'
+
+
+def fable_down():
+    """True while ledger/fable_gate.sh reports Fable down; a state older than 30 minutes counts as unknown."""
+    try:
+        st, ts = open(GATE).read().split()[:2]
+        return st == 'down' and time.time() - float(ts) < 1800
+    except (OSError, ValueError):
+        return False
+
+
+def parse(line):
+    parts = line.split()
+    flags = parts[4:]
+    after = [dep for f in flags if f.startswith('after=') for dep in f[6:].split(',') if dep]
+    return {'lane': parts[0], 'args': parts[:4], 'writer': 'writer' in flags, 'after': after}
+
+
+def states(lanes):
+    statuses = subprocess.run(SSH + ['aws', 'for L in ' + ' '.join(lanes) + f'; do s=$(head -n1 {RUNS}/$L/STATUS 2>/dev/null | cut -d" " -f1 | tr -d ":"); echo "$L $s"; done'],
+                              capture_output=True, text=True, timeout=120).stdout.split('\n')
+    status = {lane: value.lower() for lane, value in (line.split(' ', 1) for line in statuses if ' ' in line)}
+    finished = [lane for lane in lanes if status.get(lane, '') in ('done', 'blocked')]
+    DONE.clear()
+    DONE.update(lane for lane in lanes if status.get(lane, '') == 'done')
+    started = set()
+    for rhost in RUNNER_HOSTS:
+        out_s = subprocess.run(SSH + [rhost, 'for L in ' + ' '.join(lanes) + '; do { [ -e /srv/lanes/$L/started.at ] || [ -e /srv/lanes/$L/prompt.md ]; } && echo $L; done'],
+                               capture_output=True, text=True, timeout=120).stdout.split()
+        started.update(out_s)
+    return {lane: 'finished' if lane in finished else 'running' if lane in started else 'waiting' for lane in lanes}
+
+
+while True:
+    entries = [parse(line) for line in open(queue_file) if line.strip() and not line.startswith('#')]
+    lanes = [e['lane'] for e in entries]
+    deps = sorted({d for e in entries for d in e['after']} - set(lanes))
+    try:
+        state = states(lanes + deps)
+    except subprocess.TimeoutExpired:
+        time.sleep(60)
+        continue
+    running = [lane for lane in lanes if state[lane] == 'running']
+    waiting = [e for e in entries if state[e['lane']] == 'waiting']
+    ready = [e for e in waiting if all(d in DONE for d in e['after'])]
+    if fable_down():
+        ready = [e for e in ready if 'fable' not in e['args'][1]]
+    for entry in ready[:max(0, max_running - len(running))]:
+        env = dict(os.environ, LANE_HOST=target_host)
+        if entry['writer']:
+            env['WRITER_LANE'] = '1'
+        launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *entry['args']], capture_output=True, text=True, env=env, timeout=300)
+        line = (launch.stdout.strip().splitlines() or [launch.stderr.strip()[:160]])[-1]
+        print(f'QUEUE-{"LAUNCHED" if launch.returncode == 0 else "ERROR"} {entry["lane"]}: {line}', flush=True)
+    if not waiting and not running:
+        print(f'QUEUE-DONE {queue_file}: {len(lanes)} lanes finished', flush=True)
+        break
+    time.sleep(300)

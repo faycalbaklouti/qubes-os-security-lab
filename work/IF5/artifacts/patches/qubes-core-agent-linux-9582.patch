@@ -1,0 +1,299 @@
+From 33e5bd8291efcb875ee3d33ed9355a87732b794c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 00:20:38 +0000
+Subject: [PATCH] network: select active default-route link DNS in
+ qubes-setup-dnat-to-ns
+
+When NetworkManager runs with rc-manager=file, systemd-resolved operates in ResolvConfMode=foreign and mirrors /etc/resolv.conf into ifindex 0, which both lags behind NetworkManager dispatcher hooks and retains fallback uplink nameservers (10.139.1.x) behind single-DNS VPN tunnels. In non-foreign mode without global DNS, Manager.DNS also returns all links in ifindex order rather than the active default-route link.
+
+Ignore foreign-mode ifindex 0 entries when per-link DNS is configured, prefer links with DefaultRoute and active unicast DNS scope, and trigger qubes-nmhook on down and dns-change so disconnecting native VPN interfaces like WireGuard restores upstream DNS.
+
+Fixes QubesOS/qubes-issues#9582
+---
+ network/qubes-nmhook           |   2 +-
+ network/qubes-setup-dnat-to-ns |  62 +++++++++++-
+ qubesagent/test_tools.py       | 174 +++++++++++++++++++++++++++++++++
+ 3 files changed, 234 insertions(+), 4 deletions(-)
+
+diff --git a/network/qubes-nmhook b/network/qubes-nmhook
+index 322b8fde..78df8313 100755
+--- a/network/qubes-nmhook
++++ b/network/qubes-nmhook
+@@ -4,7 +4,7 @@
+ # shellcheck source=init/functions
+ . /usr/lib/qubes/init/functions
+ 
+-if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
++if [ "$2" = "up" ] || [ "$2" = "down" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ] || [ "$2" = "dns-change" ]; then
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+ 
+     # Do not restart updates proxy if DNS hasn't changed
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index caf95e42..f606448b 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -47,6 +47,35 @@ def get_dns_resolv_conf():
+                 pass
+     return nameservers
+ 
++SD_RESOLVED_DNS = 1
++
++
++def _get_link_dns_state(bus, resolve1, ifindex):
++    try:
++        link_path = resolve1.GetLink(
++            ifindex,
++            dbus_interface='org.freedesktop.resolve1.Manager',
++        )
++        link = bus.get_object('org.freedesktop.resolve1', link_path)
++        default_route = bool(
++            link.Get(
++                'org.freedesktop.resolve1.Link',
++                'DefaultRoute',
++                dbus_interface='org.freedesktop.DBus.Properties',
++            )
++        )
++        scopes_mask = int(
++            link.Get(
++                'org.freedesktop.resolve1.Link',
++                'ScopesMask',
++                dbus_interface='org.freedesktop.DBus.Properties',
++            )
++        )
++    except dbus.exceptions.DBusException:
++        return False, True
++    return default_route, bool(scopes_mask & SD_RESOLVED_DNS)
++
++
+ def get_dns_resolved():
+     try:
+         bus = dbus.SystemBus()
+@@ -72,13 +101,40 @@ def get_dns_resolved():
+         ) or error.startswith('org.freedesktop.systemd1.'):
+             return get_dns_resolv_conf()
+         raise
++    try:
++        resolv_conf_mode = str(
++            resolve1.Get(
++                'org.freedesktop.resolve1.Manager',
++                'ResolvConfMode',
++                dbus_interface='org.freedesktop.DBus.Properties',
++            )
++        )
++    except dbus.exceptions.DBusException:
++        resolv_conf_mode = ''
+     # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+     # addresses.
+     dns = [entry for entry in dns if entry[1] == 2]
+-    # Use global entries only if they exist. Otherwise fall back to
+-    # interface-specific DNS entries.
+-    if any(ifindex == 0 for ifindex, family, addr in dns):
++    # In ResolvConfMode=foreign, ifindex 0 merely mirrors /etc/resolv.conf
++    # asynchronously (including non-default-route links merged by
++    # NetworkManager). Only prefer ifindex 0 for real global DNS settings.
++    if resolv_conf_mode != 'foreign' and any(
++        ifindex == 0 for ifindex, _family, _addr in dns
++    ):
+         dns = [entry for entry in dns if entry[0] == 0]
++    else:
++        link_dns = [entry for entry in dns if entry[0] != 0]
++        if not link_dns:
++            return get_dns_resolv_conf()
++        states = {
++            ifindex: _get_link_dns_state(bus, resolve1, ifindex)
++            for ifindex in {entry[0] for entry in link_dns}
++        }
++        if any(state == (True, True) for state in states.values()):
++            dns = [e for e in link_dns if states[e[0]] == (True, True)]
++        elif any(has_dns for _def_route, has_dns in states.values()):
++            dns = [e for e in link_dns if states[e[0]][1]]
++        else:
++            dns = link_dns
+     return [IPv4Address(bytes(addr)) for ifindex, family, addr in dns]
+ 
+ def install_firewall_rules(dns):
+diff --git a/qubesagent/test_tools.py b/qubesagent/test_tools.py
+index 91a2ce04..73d29e3e 100644
+--- a/qubesagent/test_tools.py
++++ b/qubesagent/test_tools.py
+@@ -73,3 +73,177 @@ def subprocess_run_diagnosable(*args, **kwargs):
+         #e.add_note(note)  # only available in Python 3.11+
+         #raise
+         raise Exception(str(e) + ' ' + note) from e
++
++
++
++def _load_setup_dnat_module():
++    import importlib.machinery
++    import importlib.util
++    import sys
++    import types
++    from unittest import mock
++
++    script = os.path.join(
++        os.path.dirname(os.path.abspath(__file__)),
++        '..',
++        'network',
++        'qubes-setup-dnat-to-ns',
++    )
++    fake_qdb = types.ModuleType('qubesdb')
++    fake_qdb.QubesDB = object
++    fake_dbus = types.ModuleType('dbus')
++
++    class FakeDBusException(Exception):
++        def __init__(self, name='org.freedesktop.DBus.Error.Failed'):
++            super().__init__(name)
++            self._name = name
++
++        def get_dbus_name(self):
++            return self._name
++
++    fake_dbus.exceptions = types.SimpleNamespace(
++        DBusException=FakeDBusException
++    )
++    fake_dbus.SystemBus = object
++    loader = importlib.machinery.SourceFileLoader(
++        'qubes_setup_dnat_to_ns_test', script
++    )
++    spec = importlib.util.spec_from_loader(loader.name, loader)
++    mod = importlib.util.module_from_spec(spec)
++    with mock.patch.dict(
++        sys.modules, {'qubesdb': fake_qdb, 'dbus': fake_dbus}
++    ):
++        loader.exec_module(mod)
++    return mod
++
++
++class _FakeBus:
++    def __init__(self, dns_entries, mode, links):
++        self._dns = dns_entries
++        self._mode = mode
++        self._links = links
++
++    def get_object(self, _service, path):
++        if path == '/org/freedesktop/resolve1':
++            return _FakeManager(self._dns, self._mode)
++        ifindex = int(path.rsplit('/', 1)[1])
++        return _FakeLink(*self._links[ifindex])
++
++
++class _FakeManager:
++    def __init__(self, dns_entries, mode):
++        self._dns = dns_entries
++        self._mode = mode
++
++    def Get(self, _iface, prop, dbus_interface=None):
++        _ = dbus_interface
++        if prop == 'DNS':
++            return self._dns
++        if prop == 'ResolvConfMode':
++            return self._mode
++        raise KeyError(prop)
++
++    def GetLink(self, ifindex, dbus_interface=None):
++        _ = dbus_interface
++        return f'/org/freedesktop/resolve1/link/{ifindex}'
++
++
++class _FakeLink:
++    def __init__(self, default_route, scopes_mask):
++        self._default_route = default_route
++        self._scopes_mask = scopes_mask
++
++    def Get(self, _iface, prop, dbus_interface=None):
++        _ = dbus_interface
++        if prop == 'DefaultRoute':
++            return self._default_route
++        if prop == 'ScopesMask':
++            return self._scopes_mask
++        raise KeyError(prop)
++
++
++class TestSetupDnatResolved(unittest.TestCase):
++    def test_00_foreign_mode_prefers_default_route_vpn_link(self):
++        from ipaddress import IPv4Address
++        from unittest import mock
++
++        mod = _load_setup_dnat_module()
++        # ResolvConfMode=foreign mirrors /etc/resolv.conf into ifindex 0
++        # (including stale or non-default-route eth0 10.139.1.1/2 entries)
++        # while wg0/tun0 (ifindex 7) is the sole DefaultRoute DNS link.
++        dns_entries = [
++            (0, 2, bytes([10, 64, 0, 1])),
++            (0, 2, bytes([10, 139, 1, 1])),
++            (0, 2, bytes([10, 139, 1, 2])),
++            (2, 2, bytes([10, 139, 1, 1])),
++            (7, 2, bytes([10, 64, 0, 1])),
++        ]
++        bus = _FakeBus(
++            dns_entries,
++            'foreign',
++            {2: (False, 0), 7: (True, 1)},
++        )
++        with mock.patch.object(mod.dbus, 'SystemBus', return_value=bus):
++            self.assertEqual(
++                mod.get_dns_resolved(), [IPv4Address('10.64.0.1')]
++            )
++
++    def test_01_stub_mode_multi_link_prefers_default_route(self):
++        from ipaddress import IPv4Address
++        from unittest import mock
++
++        mod = _load_setup_dnat_module()
++        dns_entries = [
++            (2, 2, bytes([10, 139, 1, 1])),
++            (2, 2, bytes([10, 139, 1, 2])),
++            (7, 2, bytes([1, 1, 1, 1])),
++            (7, 2, bytes([8, 8, 8, 8])),
++        ]
++        bus = _FakeBus(
++            dns_entries,
++            'stub',
++            {2: (False, 1), 7: (True, 1)},
++        )
++        with mock.patch.object(mod.dbus, 'SystemBus', return_value=bus):
++            self.assertEqual(
++                mod.get_dns_resolved(),
++                [IPv4Address('1.1.1.1'), IPv4Address('8.8.8.8')],
++            )
++
++    def test_02_non_foreign_global_dns_preserved(self):
++        from ipaddress import IPv4Address
++        from unittest import mock
++
++        mod = _load_setup_dnat_module()
++        dns_entries = [
++            (0, 2, bytes([100, 100, 100, 100])),
++            (2, 2, bytes([10, 139, 1, 1])),
++        ]
++        bus = _FakeBus(
++            dns_entries,
++            'stub',
++            {2: (True, 1)},
++        )
++        with mock.patch.object(mod.dbus, 'SystemBus', return_value=bus):
++            self.assertEqual(
++                mod.get_dns_resolved(), [IPv4Address('100.100.100.100')]
++            )
++
++    def test_03_foreign_mode_without_link_dns_reads_resolv_conf(self):
++        from ipaddress import IPv4Address
++        from unittest import mock
++
++        mod = _load_setup_dnat_module()
++        dns_entries = [(0, 2, bytes([10, 139, 1, 1]))]
++        bus = _FakeBus(dns_entries, 'foreign', {})
++        with (
++            mock.patch.object(mod.dbus, 'SystemBus', return_value=bus),
++            mock.patch.object(
++                mod,
++                'get_dns_resolv_conf',
++                return_value=[IPv4Address('9.9.9.9')],
++            ),
++        ):
++            self.assertEqual(
++                mod.get_dns_resolved(), [IPv4Address('9.9.9.9')]
++            )
+-- 
+2.43.0
+

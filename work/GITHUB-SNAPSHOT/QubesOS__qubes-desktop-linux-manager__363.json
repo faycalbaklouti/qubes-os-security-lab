@@ -1,0 +1,95 @@
+{
+ "__typename": "PullRequest",
+ "number": 363,
+ "title": "qui-updater: ignore progress values that are not finite [bug:low]",
+ "body": "Keeps an `inf` progress value from breaking the updater's progress page.\n\n`ProgressPage.handle_err_line()` converts progress text with `int(float(info))` and catches only `ValueError` (`qui/updater/progress_page.py:274,281`). A template's update agent can print `inf` on stderr; `int()` then raises `OverflowError`, which ends `read_stderrs()`. This ignores non-finite values (`math.isfinite`) and clamps valid ones to 0-100.\n\nWhat the user sees differs between branches:\n\n- On `main`, the page stays on \"Update in progress...\" with **Next** disabled. This was shown with a unit test and a widget test, not live.\n- On 4.3 (live run below), the dialog still reaches \"Update finished\" and **Next** works. The template that sent `inf` stays at 10% with no result icon, because its later progress values and its result are never read.\n\n4.3.26: the row of the template that sent `inf` stays at 10% with no result icon (full dom0 screen):\n\n![4.3.26: row stuck at 10%](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/6703f2a660cd8f031d0cd894bfeff65e7e3f02e5/proofs/QubesOS__qubes-desktop-linux-manager__363/363-stock-progress.png)\n\n4.3.26 with this change: both rows finish:\n\n![4.3.26 with this change: both rows finish](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/6703f2a660cd8f031d0cd894bfeff65e7e3f02e5/proofs/QubesOS__qubes-desktop-linux-manager__363/363-bpdlm363-progress.png)\n\nTested on bare-metal Qubes OS 4.3.2 in the real `qubes-update-gui` on dom0's screen, with the official `4.3.26-1` RPM and with `v4.3.26` plus this change. 4.3 has the same conversion in its thread-based updater (`progress_page.py:375,382`), so the commit doesn't cherry-pick directly and was backported for the test. Two throwaway templates printed progress on their update agent's stderr: 10, inf, 50, 100 and 25, 50, 75, 100. With 4.3.26 the GUI logged `OverflowError: cannot convert float infinity to integer`; with the change it logged no error. dom0's `qubes-vm-update`, qrexec and the GUI were stock; only the template side was scripted.\n\nUnit test: `test_handle_err_line_progress_values` fails on `main` with `OverflowError` and passes here (445 tests passing; `pylint` 10.00/10, `mypy` and `black` clean). I can send a `release4.3` backport if wanted.\n\nRelated: QubesOS/qubes-core-admin-linux#250 (stops `qubes-vm-update` from printing such values).\n\nFull log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6703f2a660cd8f031d0cd894bfeff65e7e3f02e5/proofs/QubesOS__qubes-desktop-linux-manager__363/README.md\n\n<details><summary>Before: official 4.3.26 RPM</summary>\n\n```text\n# template e2e-l2-upd reports on its update agent's stderr: 10.0 inf 50.0 100.0 ; e2e-l2-upd2: 25.0 50.0 75.0 100.0\nqubes-update-gui --targets e2e-l2-upd,e2e-l2-upd2 --force-update   # as the desktop user on :0, screenshot after 45 s\n\n######## stock\nOK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch\n   updater window 79691783: Qubes OS Update\n/root/e2e/L2/shots/363/363-stock-progress.png (1024, 768) colours 1985 black% 0.4\n   updater still running: yes\n   log: Exception in thread Thread-2 (read_stderrs):\n   log: Traceback (most recent call last):\n   log:     progress = int(float(info))\n   log: OverflowError: cannot convert float infinity to integer\n```\n\n</details>\n\n<details><summary>After: 4.3.26 + this change</summary>\n\n```text\n######## bpdlm363\nOK   qubes-desktop-linux-manager-4.3.26-1.bpdlm363.fc41.noarch\n   updater window 79691783: Qubes OS Update\n/root/e2e/L2/shots/363/363-bpdlm363-progress.png (1024, 768) colours 1939 black% 0.4\n   updater still running: yes\nOK   qubes-desktop-linux-manager-4.3.26-1.fc41.noarch\nrpm -V clean\n```\n\n</details>\n\nWritten with AI assistance.",
+ "state": "OPEN",
+ "createdAt": "2026-12-09T13:19:53Z",
+ "updatedAt": "2026-12-12T15:21:52Z",
+ "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "Low priority"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": [
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "createdAt": "2026-12-09T13:26:06Z",
+    "updatedAt": "2026-12-09T13:26:06Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363#issuecomment-7552501856",
+    "body": "While an useful hardening (if correct), this does not appear to be something that hit any real user (and there is not really security impact here). Thus, I'm placing it under \"low priority\" review order, due to the volume of PRs. And generally, fixes for mostly theoretical issues falls into this category."
+   },
+   {
+    "author": {
+     "login": "codecov"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-09T15:25:06Z",
+    "updatedAt": "2026-12-09T15:25:06Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363#issuecomment-7556068192",
+    "body": "## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/363?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report\n:white_check_mark: All modified and coverable lines are covered by tests.\n:white_check_mark: Project coverage is 87.74%. Comparing base ([`d5aefb9`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/d5aefb9de99c211056bf1df86667d37d1555ab11?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`931a8ba`](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/commit/931a8ba17616646051eb33081428aed325c6f90d?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)).\n\n<details><summary>Additional details and impacted files</summary>\n\n\n\n```diff\n@@            Coverage Diff             @@\n##             main     #363      +/-   ##\n==========================================\n+ Coverage   87.65%   87.74%   +0.08%     \n==========================================\n  Files          81       81              \n  Lines       17299    17311      +12     \n==========================================\n+ Hits        15163    15189      +26     \n+ Misses       2136     2122      -14     \n```\n</details>\n\n[:umbrella: View full report in Codecov by Harness](https://app.codecov.io/gh/QubesOS/qubes-desktop-linux-manager/pull/363?dropdown=coverage&src=pr&el=continue&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).   \n:loudspeaker: Have feedback on the report? [Share it here](https://about.codecov.io/codecov-pr-comment-feedback/?utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS).\n<details><summary> :rocket: New features to boost your workflow: </summary>\n\n- :snowflake: [Test Analytics](https://docs.codecov.com/docs/test-analytics): Detect flaky tests, report on failures, and find test suite problems.\n</details>"
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-10T02:51:56Z",
+    "updatedAt": "2026-12-10T02:51:56Z",
+    "url": "https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363#issuecomment-7573274742",
+    "body": "Makes complete sense, and sorry for adding so many PRs to your review queue at once. Please take all the time you need with this and the rest \u2014 there is no rush at all. I figured having concrete, tested patches ready in the queue is more helpful than leaving vague issues with no known fixes, and I am happy to rebase or close any that aren't worth the review time.\n\nWritten with AI assistance."
+   }
+  ]
+ },
+ "isDraft": false,
+ "headRefName": "qui-updater-finite-progress",
+ "headRefOid": "931a8ba17616646051eb33081428aed325c6f90d",
+ "baseRefName": "main",
+ "mergeable": "MERGEABLE",
+ "reviews": {
+  "nodes": []
+ },
+ "commits": {
+  "nodes": [
+   {
+    "commit": {
+     "oid": "931a8ba17616646051eb33081428aed325c6f90d",
+     "messageHeadline": "qui-updater: ignore progress values that are not finite",
+     "message": "qui-updater: ignore progress values that are not finite\n\nhandle_err_line() converts the progress printed by qubes-vm-update\nwith int(float(info)) and catches only ValueError. For \"inf\" (or\n\"1e999\") int() raises OverflowError instead. That ends the coroutine\nthat reads qubes-vm-update's stderr: the progress and final statuses\nof all qubes after that line are not handled, and the update page\nstays at \"Update in progress...\" with the Next button disabled.\n\nqubes-vm-update prints such a value when a qube reports it as its\nupdate progress, as it parses the qube's output with float().\n\nIgnore progress values that are not finite and limit the others to\n0-100.\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
+     "authoredDate": "2026-12-08T02:43:40Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "nodes": [
+   {
+    "path": "qui/updater/progress_page.py",
+    "additions": 5,
+    "deletions": 1
+   },
+   {
+    "path": "qui/updater/tests/test_progress_page.py",
+    "additions": 33,
+    "deletions": 0
+   }
+  ]
+ },
+ "closingIssuesReferences": {
+  "nodes": []
+ }
+}

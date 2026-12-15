@@ -1,0 +1,1 @@
+qvm-run -p -u root sys-firewall 'F=/usr/lib/python3.14/site-packages/qubesagent/firewall.py; grep -n "def \|except\|finally\|raise\|cleanup\|sd_notify\|signal\|policy\|delete table\|flush" $F | head -150'

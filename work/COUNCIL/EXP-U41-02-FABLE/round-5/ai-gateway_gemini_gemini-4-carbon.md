@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and perform the requested review strictly within its constraints. I'll stop when the review is complete and formatted with only the sections `PROMPT.md` asks for.

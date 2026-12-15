@@ -1,0 +1,20 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `or a qube created from one` (W1, W9), all three | Sentence 1 uses "based on" for app qubes, and "created from" fits an app qube too, which can't exist without the template. So the phrase doesn't name the case it was added for: the template is gone but a copy remains. The items' own text names that case: #11350's first comment ("any clone or StandaloneVM derived from it") and #712 paragraph 2 ("templates, clones or StandaloneVMs"). The glossary term is "standalone" (DOCS.md s. 6). Write: `..., or a clone or standalone made from one, are affected.`
+- `Models used:` line is missing from all three bodies | Each ends with only `Written with AI assistance.` (BODIES-NEW lines 55, 241, 437). D6 row 12 and D2.9 (run D6 again after every edit) ask for the line, and adding it changes no existing sentence. If the brief allows a second insertion, add it from the lane and council records in the same PATCH. If not, record it as a follow-up with the 48-hour re-check and name row 12 as a known open item in the judge note.
+- #712 now names two attackers in consecutive paragraphs (T2, T3) | Existing paragraph 1 says an AppVM "can read it and sign packages that its sibling AppVMs trust", and the insertion names the mirror. PLAN.md itself says the AppVM "has no path to deliver a package to another qube". This is out of scope for an insert-only edit, so no change now. Make it the first item of the follow-up already recorded in round 2.
+- T6 on #11350 | `because pacman accepts packages signed with the key copied from the public template RPM` repeats the sentence directly above it ("anyone can extract it from the public template RPM, and pacman trusts packages signed with it"). ben-grande called this kind of thing "repetitiveness" (https://github.com/QubesOS/qubes-core-admin/pull/905). Against that, the paragraph stands alone, is the same in all three items, and gives "the copied key" in "Shown" its antecedent. Maintainers wouldn't block on one repeated clause. No change.
+- Three sentences of grounds in each PR against the PR norm | PRS.md s. 6 gives one sentence naming who controls the input, median 27 words. AGENTS.md rule 7b and the brief require all four grounds in the first lines of every `sec` item, so the paragraph stays. Dropping each PR's own result from "Shown" in round 3 was the right side of that trade-off. No change.
+- `installed, from a test repository with `SigLevel = Required`, a package signed with the copied key` | The verb is separated from its object, but it is grammatical. Both unmarked orders reattach "signed with" or "from a test repository" to the wrong noun. Past simple (S4), pacman as agent (S3), and the test conditions are stated as SECURITY-WRITING.md s. 4 asks (QSB-119). No change.
+- Link targets and sources, fetched today (row 9a) | All match the claims. `arch-chroot-lite` lines 22-24 at `02f6d3b` read "Anyone with access to the files in it can compromise the built TemplateVM and all VMs based on it." Commit `f077e5e` is dated 4 Jan 2021 and shows `setup_volatile_secret_key_dir &&` called without an argument. `04_install_qubes.sh` line 30 enables `https://mirrors.kernel.org/`. QSB-122 lines 48, 83-84 and 98-100 read as quoted in CONTEXT-R4. No change.
+- Decisions the maintainers would agree with | No change to any of these:
+  - `[sec:high]` on all three follows andrewdavidwong's `security` and `P: major` labels on #11350 and D4.1a.
+  - The text claims no QSB or security support, so it doesn't contradict marmarek (https://github.com/QubesOS/qubes-issues/issues/11350#issuecomment-7585578905; ISSUES.md rule 9).
+  - The mirror as attacker is the security team's own (QSB-122 line 48).
+  - "Only ... are affected" is the QSB scope form (SECURITY-WRITING.md s. 3, QSB-124).
+  - The placement is right: end of Brief summary and after paragraph 1, a plain label, no heading (ISSUES.md rule 8) and no new comment.
+
+CHOICE: n/a. The round 4 texts offer no options; option B from round 2 stands.
+
+VERDICT: ready after the non-blocking changes

@@ -1,0 +1,110 @@
+From 74924d3d7667335fb234d0685fa9144d7f6f2b48 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:54:18 +0000
+Subject: [PATCH] global config: show the saved values after Apply
+
+The page is reset to its initial values after every save. Three
+settings did not record the saved value as the new initial one, so
+the window showed the old value again although the new one was saved:
+the dom0 update qube, the "check for updates" exceptions when there
+were none before, and the two qmemman memory fields.
+
+For the last two the next Apply also undid the change. The exception
+list was hidden again and then saved as empty, and the untouched
+memory field was written back with its old value.
+
+Fixes QubesOS/qubes-issues#8753
+---
+ qubes_config/global_config/basics_handler.py  |  1 +
+ qubes_config/global_config/updates_handler.py |  2 ++
+ qubes_config/tests/test_basics_handler.py     |  2 +-
+ qubes_config/tests/test_update_handler.py     | 27 +++++++++++++++++++
+ 4 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/qubes_config/global_config/basics_handler.py b/qubes_config/global_config/basics_handler.py
+index f7419c0..12889b9 100644
+--- a/qubes_config/global_config/basics_handler.py
++++ b/qubes_config/global_config/basics_handler.py
+@@ -474,6 +474,7 @@ class MemoryHandler(AbstractTraitHolder):
+         }
+ 
+         self.mem_helper.save_values(values)
++        self.initial_values = values
+ 
+     def reset(self):
+         """Reset selection to the initial value."""
+diff --git a/qubes_config/global_config/updates_handler.py b/qubes_config/global_config/updates_handler.py
+index 8c15e97..ef4e914 100644
+--- a/qubes_config/global_config/updates_handler.py
++++ b/qubes_config/global_config/updates_handler.py
+@@ -382,6 +382,7 @@ class UpdateCheckerHandler:
+                     )
+ 
+         self.flowbox_handler.save()
++        self.initial_exceptions = exceptions
+ 
+     def reset(self):
+         """Reset changes and go back to initial state."""
+@@ -774,3 +775,4 @@ class UpdatesHandler(PageHandler):
+ 
+         if self.dom0_updatevm_model.is_changed():
+             self.qapp.updatevm = self.dom0_updatevm_model.get_selected()
++            self.dom0_updatevm_model.update_initial()
+diff --git a/qubes_config/tests/test_basics_handler.py b/qubes_config/tests/test_basics_handler.py
+index 5adad3f..6a67eb7 100644
+--- a/qubes_config/tests/test_basics_handler.py
++++ b/qubes_config/tests/test_basics_handler.py
+@@ -345,7 +345,7 @@ class MockHelper(Mock):
+         self.values = {"vm-min-mem": 300, "dom0-mem-boost": 400}
+ 
+     def get_values(self):
+-        return self.values
++        return self.values.copy()
+ 
+     def save_values(self, d):
+         assert len(d) == 2 and "vm-min-mem" in d and "dom0-mem-boost" in d
+diff --git a/qubes_config/tests/test_update_handler.py b/qubes_config/tests/test_update_handler.py
+index 828ba10..2507a11 100644
+--- a/qubes_config/tests/test_update_handler.py
++++ b/qubes_config/tests/test_update_handler.py
+@@ -595,6 +595,26 @@ def test_updates_checker_save_add_exception(mock_feature, real_builder, test_qap
+     )
+ 
+ 
++@patch("qubes_config.global_config.updates_handler.apply_feature_change")
++def test_updates_checker_save_first_exception(mock_feature, real_builder, test_qapp):
++    handler = UpdateCheckerHandler(real_builder, test_qapp)
++    assert not handler.exceptions_check.get_active()
++
++    handler.exceptions_check.set_active(True)
++    handler.flowbox_handler.add_selected_vm(test_qapp.domains["test-blue"])
++    handler.save()
++
++    mock_feature.assert_called_once_with(
++        test_qapp.domains["test-blue"], handler.FEATURE_NAME, False
++    )
++
++    # the page is reset after a save; the saved exception stays
++    handler.reset()
++    assert handler.exceptions_check.get_active()
++    assert handler.flowbox_handler.selected_vms == [test_qapp.domains["test-blue"]]
++    assert handler.get_unsaved() == ""
++
++
+ @patch("qubes_config.global_config.vm_flowbox.ask_question")
+ @patch("qubes_config.global_config.updates_handler.apply_feature_change")
+ def test_updates_checker_save_del_exception(
+@@ -1274,3 +1294,10 @@ def test_complete_handle_dom0updatevm(
+     ] = b"0\x00"
+ 
+     handler.save()
++
++    # the page is reset after a save; the saved qube stays selected
++    assert not handler.dom0_updatevm_model.is_changed()
++    handler.dom0_updatevm_model.reset()
++    assert (
++        handler.dom0_updatevm_model.get_selected() == test_qapp.domains["sys-firewall"]
++    )
+-- 
+2.43.0
+
