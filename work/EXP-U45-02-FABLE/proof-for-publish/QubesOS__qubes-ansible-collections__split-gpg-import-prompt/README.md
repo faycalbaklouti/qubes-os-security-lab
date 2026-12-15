@@ -12,8 +12,8 @@ The fix is commit `a86acc0` of `qubesos.setup`. It changes the import rule in do
 |---|---|---|---|
 | no rule (Qubes OS default) | refused | `denied: no matching rule found` | not run |
 | package from `main` | imported, no prompt | `allowed to vault-gpg` | `NO_PUBKEY` before, `GOODSIG` after |
-| package from the fix, Cancel | refused at the prompt | `denied: denied by the user` | `NO_PUBKEY` before and after |
-| package from the fix, OK | imported after the user picked the vault | `allowed to vault-gpg` | `GOODSIG` after |
+| package from the fix, prompt cancelled with Escape | refused at the prompt | `denied: denied by the user` | `NO_PUBKEY` before and after |
+| package from the fix, vault picked and OK clicked | imported | `allowed to vault-gpg` | `GOODSIG` after |
 | package from `main` again | imported, no prompt | `allowed to vault-gpg` | `NO_PUBKEY` before, `GOODSIG` after |
 
 In `work`, `git verify-commit` follows the same pattern: exit code 1 before a silent import, 0 after it. With the fix, listing keys, signing and verifying from `work` still work, and `qubes.Gpg` still runs without a dom0 prompt.
@@ -90,14 +90,20 @@ The new check is in `tests/verify-split-gpg.yml`, which `tests/test.yml` runs af
 | `main` with only the new check (tree `4bbdb207`, the same tree as this branch with its template line reverted) | `allow` | fails at "Assert GPG policy asks before key import" (rc 2) |
 | this branch (tree `0713fb8d`) | `ask` | passes (rc 0) |
 
-The whole `tests/test.yml` then ran twice on this branch, as the CI job runs it. Neither run passed, and both failures were in the split SSH part, which this change doesn't touch:
+The run on `main` wrote `logs/ci-base*.log`. This branch wrote `logs/gpg-ci-patched*.log`.
 
-- The first run stopped before any split GPG step. The management disposable for `ci-personal` didn't start its qrexec agent within 600 s, and its console log shows a five-minute boot. The dom0 package update for split SSH also timed out on the Fedora mirrors through the default update qube. These logs are in `logs/earlier-attempts/full-try1-*`.
-- The second run used `sys-net` as the update qube and ran to the end. In the split SSH client step for `ci-personal`, qrexec refused the third `qubes.VMRootShell` call from its management disposable ("Request refused", exit 126). Ansible reported that as "Failed to create temporary directory" and marked `ci-personal` unreachable. No other host failed: the two split GPG policy checks passed, and so did the vault start and the bind-dirs checks. The split SSH checks of `ci-personal` didn't run after it dropped out. Its logs are `logs/full-ci-patched*.log`.
+The whole `tests/test.yml`, as the CI job runs it, didn't pass on this machine, on `main` or with this branch. Every run failed in the split SSH part, which this change doesn't touch. Client qubes didn't start within qrexec's 120 s timeout there: dom0 logged "Cannot connect to qrexec agent for 120 seconds" in each run (`logs/full-runs-journal.log`).
+
+| Run | Tree | Result |
+|---|---|---|
+| `main` | `71aa245`, unmodified | rc 2: `ci-work` didn't start in time during the split SSH client step, and a later split SSH check that compares both clients failed without its results |
+| this branch, run 1 | `0713fb8d` | stopped before any split GPG step: the management disposable for `ci-personal` didn't start in 600 s, and the dom0 package update for split SSH timed out through `sys-firewall` |
+| this branch, run 2 | `0713fb8d` | rc 2: `ci-personal` didn't start in time during the split SSH client step. No other host failed, and both split GPG policy checks passed, the new one included |
+| this branch, run 3 | `0713fb8d` | rc 2: neither client started in time during the split SSH client step, and later starts failed in libxenlight |
+
+The run on `main` and run 3 ran back to back, both with `sys-net` as the update qube. Before each of them, the script removed the test policy files of earlier runs (`scripts/ci-all3.sh`). Run 2 also used `sys-net` (`scripts/ci-all2.sh`). The logs are `logs/full-main*.log` and `logs/full-branch-run*.log`.
 
 Lint with CI's commands: `yamllint .` passes on both trees. `ansible-lint` 26.11.1 passes on both trees with the same 6 `jinja[spacing]` warnings, in files this change doesn't touch. CI's shellcheck selection finds no file (`lint/`).
-
-The logs of the run on `main` are `logs/ci-base*.log`. The logs of this branch are `logs/gpg-ci-patched*.log`.
 
 ## Not covered
 

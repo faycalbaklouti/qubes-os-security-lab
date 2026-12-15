@@ -4,7 +4,7 @@ Decision: rewrite the tests and the commit message. The two production lines sta
 
 | | Posted | Revision |
 |---|---|---|
-| Commit | 9b36a8a3 on 9bd168a | 80ef264b on main e0746d6, tree e9e9d5701270ed319e38af2f4f062c027726e681 |
+| Commit | 9b36a8a3 on 9bd168a | bc34b852 on main e0746d6, tree e9e9d5701270ed319e38af2f4f062c027726e681 |
 | `git diff --shortstat` against its base | 2 files changed, 61 insertions(+), 2 deletions(-) | 2 files changed, 50 insertions(+), 2 deletions(-) |
 | qvm_start_daemon.py | 2 lines changed | the same 2 lines |
 | test_043 | patches `asyncio.ensure_future` and `start_gui_for_stubdomain`, which no arm reaches, and lists an unused qube | relies on the expected_calls fixture, which fails on any GUI lookup |

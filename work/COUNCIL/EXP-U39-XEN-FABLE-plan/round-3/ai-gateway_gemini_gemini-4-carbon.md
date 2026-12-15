@@ -1,0 +1,1 @@
+I read this as a council plan-review ask - read `PROMPT.md` and all referenced files/code, verify every technical and rule requirement, and return a review-only critique in the exact format requested. I'll stop when my final message delivers the complete verification and required sections from `PROMPT.md`.

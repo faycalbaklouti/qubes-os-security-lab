@@ -1,0 +1,1 @@
+I read this as checking `ev-salt50.txt` to verify the exact comparison with `QubesOS/qubes-mgmt-salt#50` - inspect how `#50` constructs the DispVM name. I'll stop when I have verified whether `#50` uses the exact same naming scheme.

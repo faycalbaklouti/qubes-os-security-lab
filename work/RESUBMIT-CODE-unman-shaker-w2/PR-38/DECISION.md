@@ -7,7 +7,7 @@ Decision: rewrite the one changed line. Instead of giving the logging pipeline `
 +echo $GIT_EXT_SERVICE $2 $3 | tee -a  /home/user/log > /home/user/log2 &
 ```
 
-The commit message is rewritten in the repository's subject style. Queue kind `pr-revision`: one force-push, then the body and title edit by the prose step. No reply: nobody asked for a change.
+The commit message is rewritten in the repository's subject style. Hold: non-security, no maintainer request, no queue item.
 
 Written by Claude Opus 5.5 on 15 Dec 2026 (this lane; the writer gate replaced Claude Fable 5.2 while its access is constrained).
 

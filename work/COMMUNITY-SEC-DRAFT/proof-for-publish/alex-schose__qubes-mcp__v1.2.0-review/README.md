@@ -14,7 +14,7 @@ Each report has its own page:
 
 ## Where it ran
 
-One bare-metal Qubes OS 4.3.2 machine, 14 Dec 2026, Xen 4.19.6. KSM was off (`ksm_run=0`), so memory pages were not merged. Packages, from [traces/environment.txt](traces/environment.txt):
+One bare-metal Qubes OS 4.3.2 machine, 14 Dec 2026, Xen 4.19.6. KSM was off (`ksm_run=0`), and no claim on these pages depends on memory or timing. Packages, from [traces/environment.txt](traces/environment.txt):
 
 ```text
 qubes-core-dom0 4.3.53-1
@@ -27,7 +27,7 @@ qubes-notification-daemon 1.1.2-1
 
 ## What ran
 
-One script installed four builds in a row with the installer of the project, `deploy/install.sh`, and repeated the checks after each install. Each page lists the targets used in each run.
+One script installed four builds in a row with the installer of the project, `deploy/install.sh`, and repeated the checks after each install. After the second prototype it repeated only the name-probe checks. Each page lists the targets used in each run.
 
 | Run | Build |
 |---|---|
@@ -46,7 +46,7 @@ The prototype changes are not published here. They only tested a direction, and 
 - Two enrolled gateways. `gw-lead` has no upstream. `gw-tor` is an anonymising gateway whose upstream is `tor-upstream`.
 - Project `alpha`, created with `qmcp project create alpha --lead-template ai-template --lead-netvm gw-lead --model 192.0.2.1:443 --template ai-template --network none --quota 10G`. The lead is `ai-alpha-lead`. It spawned a worker `ai-alpha-w1` with the label red.
 - A visible anonymous project and a hidden anonymous project, both on `gw-tor`. The leads appear as `ai-anonvis-lead` and `ai-anonhid-lead`.
-- `ai-hub-w1` and `ai-hub-whonix`, managed qubes of the hub with the label red. The second carries the tags `anon-vm` and `sdwdate-gui-client`, as a qube on a Whonix workstation template does.
+- `ai-hub-w1` and `ai-hub-whonix`, managed qubes of the hub with the label red. The script created both in dom0 with no network (`qvm-prefs <name> netvm ''`) and then ran `qmcp manage <name>`. The second carries the tags `anon-vm` and `sdwdate-gui-client`, as a qube on a Whonix workstation template does.
 - `personal`, a qube outside AI space with the label green.
 
 ## How the calls were made

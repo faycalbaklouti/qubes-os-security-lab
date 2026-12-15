@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and inspect all referenced artifacts, rules, and skills to produce the exact review sections requested. I'll stop when all required checks are verified and the final message delivers only the requested sections.

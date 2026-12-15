@@ -26,7 +26,9 @@ The code and commit messages were written by Claude Opus 5.5 (RESUBMIT-ATTRIB), 
 
 ## The change
 
-Commit 2's subject becomes "Keep qube popups below the lock screen when they are mapped" (59 characters), which covers first and later maps. Both commits end with the bare `QubesOS/qubes-issues#10465`, the repository's usual form, and say "qube" where they mean the user-facing thing. New heads aecad5a and d75a63c (author dates kept); the tree is the same, so the earlier proof still applies to the code.
+Commit 2's subject becomes "Keep qube popups below the lock screen when they are mapped" (59 characters), which covers first and later maps. Both commits end with the bare `QubesOS/qubes-issues#10465`, the repository's usual form, and say "qube" where they mean the user-facing thing. Both messages were reworded once more after round 2 of the council. New heads `cb42c0fe` and `ddaad4b7` (author dates kept); the tree is the same (`6ec1c6d2`), so the earlier proof still applies to the code.
+
+The stacking test of 15 Dec on Qubes OS 4.3.2 on real hardware adds the `main` arms the earlier proof didn't have (`proof-for-publish/QubesOS__qubes-gui-daemon__201-stacking/`): with packages built from `main` a qube's popup is above a screensaver window in every mapped sample, with `main` and the name given in about half, with the PR branch in none, with `main` again in all.
 
 ## Overlap with other open PRs
 

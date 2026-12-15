@@ -1,0 +1,1 @@
+I read this as a submission-council review task - I will read `PROMPT.md` and the referenced artifacts/skills to perform the required review without writing replacement prose or code. I'll stop when I deliver the review containing strictly the requested sections.

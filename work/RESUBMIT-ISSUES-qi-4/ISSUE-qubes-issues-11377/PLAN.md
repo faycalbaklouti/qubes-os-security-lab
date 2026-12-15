@@ -39,3 +39,6 @@ Facts: one sentence on qrexec#244 (dbc3ac8; cherry-pick 0a3835f in v4.3.15) adde
 
 ## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 text: GPT's five non-blocking points applied; Actual shows output lines without the commands; the starting state is stated.
+
+## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
+Rounds 2 and 3 were incomplete (only GPT 6.3 Astra finished; Gemini critics timed out), both 'ready after the non-blocking changes'. Points applied; the fold adds the restart from after.log. Round 4 is the last regular round; an incomplete result is rerun with the same text.

@@ -10,16 +10,18 @@ Setup, names and limits: [README.md](README.md).
 qubesair.SSHProxy       *   @tag:remote-work   @tag:relay         allow
 ```
 
-The same file asks before `qubesair.Exec` and `qubesair.Deploy` addressed to a RemoteVM ([lines 51 and 54](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L51-L54)). It denies every other service to a RemoteVM ([line 58](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L58)). Its last SSH rule denies every other call to the transport service ([line 71](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L71)).
+The same file asks before `qubesair.Exec` and `qubesair.Deploy` addressed to a RemoteVM ([lines 51 and 54](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L51-L54)). It denies services that the preceding rules don't cover ([line 58](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L58)). Its last SSH rule denies every other call to the transport service ([line 71](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L71)), and the comment on [line 70](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L70) says it is for any other source.
 
 ## What the live run showed
 
-The live run did not install this file. dom0 had a hand-written test policy with the rules of this file for RemoteVMs and the relay ([traces/test-policy.runs-1-and-3.txt](traces/test-policy.runs-1-and-3.txt)). The parser run in the next section uses the file itself.
+The live run did not install this file. dom0 had a hand-written test policy with sections A and B of this file, with one change: the deny on line 71 had only `work` as source ([traces/test-policy.runs-1-and-3.txt](traces/test-policy.runs-1-and-3.txt)). The test policy also had rules from the gRPC policy of qubes-salt-config. The parser run in the next section uses the file itself.
 
-Calls in `work`, lines 4, 15 and 16 of [traces/calls-in-order.txt](traces/calls-in-order.txt):
+Calls, lines 4-6, 17 and 18 of [traces/calls-in-order.txt](traces/calls-in-order.txt). Lines 4 and 6 ran in dom0 and switched the transport of `remote-dev1` for the Ping call:
 
 ```text
+dom0$ qvm-prefs remote-dev1 transport_rpc qubesair.SSHProxy
 work$ qrexec-client-vm remote-dev1 qubesair.Ping </dev/null
+dom0$ qvm-prefs remote-dev1 transport_rpc qubesair.GrpcProxy
 work$ qrexec-client-vm relay qubesair.SSHProxy+remote-dev1+qubesair.Exec </dev/null
 work$ qrexec-client-vm relay qubesair.SSHProxy+remote-dev2+qubes.VMRootShell </dev/null
 ```
@@ -42,7 +44,7 @@ SSH_PROXY_REACHED QREXEC_REMOTE_DOMAIN=work ARGV=-F /home/user/.ssh/config dev2 
 EXIT=0
 ```
 
-Run 2, without the direct allow rules ([traces/ssh.run-2-without-direct-allow.log](traces/ssh.run-2-without-direct-allow.log)):
+Run 2, without the direct allow rules ([traces/ssh.run-2-without-direct-allow.log](traces/ssh.run-2-without-direct-allow.log), test policy in [traces/test-policy.run-2.txt](traces/test-policy.run-2.txt)):
 
 ```text
 ================ RUN 2: TEST POLICY WITHOUT THE DIRECT ALLOW RULES ================
@@ -118,7 +120,7 @@ other -> relay  qubesair.SSHProxy+remote-dev1+qubesair.Exec
 
 Without line 68, the deny on line 71 of the shipped file refuses both direct calls. The parser reports it as line 70, because one line is gone.
 
-This folder does not hold a copy of the policy file, because the repository states no licence. To repeat the check, pass the file from a checkout and a copy made with `sed '68d'`.
+This folder does not hold a copy of the policy file, because the repository states no license. To repeat the check, pass the file from a checkout and a copy made with `sed '68d'`.
 
 ## Why a legitimate call never needs the rule
 
@@ -130,19 +132,19 @@ The file marks one part of that assumption as unconfirmed, in its note `[C1]` ([
 
 ## Who is affected
 
-Installs that have this policy file in `/etc/qubes/policy.d` and RemoteVMs on the SSH transport.
+Installs that have this policy file in `/etc/qubes/policy.d` and the SSH transport service on the relay. A direct call names that service itself, so the transport setting of the RemoteVM plays no part.
 
 - `dom0-scripts/init-qubes-air.sh` installs the file ([lines 66-87](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/init-qubes-air.sh#L66-L87)). `dom0-scripts/create-remotevm.sh` defaults to the SSH transport ([line 29](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/create-remotevm.sh#L29)).
-- The readme says that this script is not the current install entry and points to qubes-salt-config ([readme.md lines 109-110](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/readme.md#L109-L110)).
-- The SSH policy that qubes-salt-config installs has no rule for the relay ([salt/mgmt/remotevm/policy.sls](https://github.com/slchris/qubes-salt-config/blob/08470ce01229f97eb4d4c247250c96f5aad9cf15/salt/mgmt/remotevm/policy.sls#L8-L10)).
-- `docs/security-controls.md` lists the SSH transport as untested and says that deleting or hardening it is undecided ([line 641](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/security-controls.md#L641)).
+- The readme says that `init-qubes-air.sh` is not the current install entry and points to qubes-salt-config ([readme.md lines 109-110](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/readme.md?plain=1#L109-L110)).
+- The RemoteVM policy that qubes-salt-config installs has no rule for the relay ([salt/mgmt/remotevm/policy.sls](https://github.com/slchris/qubes-salt-config/blob/08470ce01229f97eb4d4c247250c96f5aad9cf15/salt/mgmt/remotevm/policy.sls#L8-L10)).
+- `docs/security-controls.md` lists the SSH transport as untested and says that deleting or hardening it is undecided ([line 641](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/security-controls.md?plain=1#L641)).
 
-## Documents that cite line 68
+## Design documents that cite line 68
 
-`docs/grpc-transport-design.md` ([lines 158-160](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/grpc-transport-design.md#L158-L160)) and `docs/architecture.md` ([lines 95-96](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/architecture.md#L95-L96)) both name lines 68 and 71 of the policy file.
+[`docs/grpc-transport-design.md` lines 158-160](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/grpc-transport-design.md?plain=1#L158-L160) and [`docs/architecture.md` lines 95-96](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/architecture.md?plain=1#L95-L96) both name lines 68 and 71 of the policy file.
 
 ## Not shown
 
 Nothing ran on a remote host. The observation ends at the SSH transport of the relay, with a stub in place of `ssh`. A remote Qubes host applies its own policy to the forwarded call, so what the caller skips is the local decision.
 
-Models used: live run by Gemini 4 Neon, review by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, parser run and checks by Claude Fable 5.2, page by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: live run by Gemini 4 Neon, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, parser run and checks by Claude Fable 5.2, page by Claude Fable 5.2 and Claude Opus 5.5.

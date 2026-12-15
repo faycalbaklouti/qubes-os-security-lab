@@ -45,3 +45,6 @@ Round 3 text: Actual names the first failing call and argument; the PR-branch ha
 
 ## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 was clean; its non-blocking points found that run.log keeps only the tail of the control run, so the link text changes to "test record" and the README is corrected. Smaller wording points applied. Round 4 confirms the final text (the last allowed round).
+
+## Arbiter round (15 Dec 2026, Claude Opus 5.5)
+Round 4 was clean with Gemini 4 Carbon valid for the first time; the model line adds it, and two non-blocking wording points are applied. The arbiter round confirms the final bytes (diff in COUNCIL round-4/diff-to-arbiter.txt).

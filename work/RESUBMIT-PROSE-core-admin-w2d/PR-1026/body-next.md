@@ -2,9 +2,9 @@ A paranoid mode restore stops with an error and restores nothing when a qube in 
 
 To replace a missing template, the restore reads the global default, and `85-admin-backup-restore.policy` refuses that read to the restore disposable, which ends the restore. The two new rules allow reading `default_template` and `default_dispvm` on dom0. The restore disposable can already list every qube, so the reads only tell it which ones are the defaults.
 
-A named disposable in the backup is skipped even with this change, since the policy doesn't allow creating disposables. The rest of the backup is restored.
+With the `default_dispvm` rule, the restore no longer stops when a named disposable's disposable template is missing. The named disposable is skipped, because the policy doesn't allow creating disposables, and the rest of the backup is restored.
 
-I tested the two rules on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with the two rules, and stock again. With the rules, restores with either option finish, and `--ignore-missing` puts the qube on the default template, while stock fails with the reported error. A qube tagged like the restore disposable still can't read other global properties, such as `default_netvm` and `clockvm`. The new integration test passes with the rules and fails on stock before and after. It adds one paranoid restore per template, about five minutes on my test system. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/README.md) has the full logs.
+I tested the two rules on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with the two rules, and stock again. With the rules, restores with either option finished, and `--ignore-missing` put the qube on the default template. Stock failed with the reported error. Restores that need no replacement worked with both packages, and so did a normal restore in dom0. A qube tagged like the restore disposable still can't read other global properties, such as `default_netvm` and `clockvm`. The new integration test passed with the rules and failed in both stock runs. It adds one paranoid restore per tested template. The test covers the missing template, and I checked the missing disposable template only in the live runs. The logs of every run are in the [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy/README.md), and the files named in the folds are in [its folder](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/f8afe7f90c7385a446299ef06538b181b363c753/proofs/QubesOS__qubes-core-admin__paranoid-restore-policy).
 
 Qubes OS 4.3 is affected. The policy commit cherry-picks cleanly onto `release4.3`. The test is a separate commit, because the test helper there can't pass options on to the restore.
 
@@ -916,6 +916,6 @@ losetup: /tmp/tmp.gLE1rNaNdt: failed to set up loop device: No such file or dire
 
 Fixes QubesOS/qubes-issues#8481
 
-Models used: patch and verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. The first version's review isn't recorded, and its text was by Gemini 4 Carbon and an unknown model.
+Models used: patch by Claude Opus 5.5 and Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. Claude Opus 5.5 also verified the first version, whose review isn't recorded and whose text was by Gemini 4 Carbon and an unknown model.
 
 Written with AI assistance.

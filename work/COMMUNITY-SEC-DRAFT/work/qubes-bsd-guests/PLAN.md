@@ -52,3 +52,31 @@ A private report that says "which template and package versions, what an attacke
 - The proof index (`proof-index.md`) says for each claim which log shows it and what kind of observation it is.
 - Writer: the session ran on Claude Opus 5.5 after a model switch at 18:47 UTC (the route to Claude Fable 5.2 failed), so Opus 5.5 wrote both texts and the index. The council runs with `--author anthropic/claude-opus-5-5`, so Claude Fable 5.2 reviews as the third critic.
 - The GitHub API was rate-limited at 19:20 UTC, so the state of private reporting was last read at 14:17 UTC (`enabled: false`). The judge reads it again before choosing the text.
+
+## Changes for drop 2 (15 Dec 2026, Claude Opus 5.5)
+
+The project published `openbsd-drop2` (`7824c4d`, package 8.0.2-1) on 15 Dec. A drop 2 audit and its verification confirmed the finding there at `[sec:mid]`: the same base files, no syspatch, the same update check. The orchestrator asked for one report for both drops, and for the maintainer's framing: a template is updated like any newly deployed template, so the report is about why that update doesn't happen by default and what it can't fix, not about stale errata alone.
+
+1. Scope: one report for drop 1 and drop 2. The duplicate search was repeated on 15 Dec at 10:37 UTC (`DUPLICATE-SEARCH-20261215.md`): nothing filed, private reporting still off.
+2. Framing. The project's documented position is the drop 2 tester guide, lines 63-66: errata "come from OpenBSD as usual", through `syspatch`, run from the Qubes Update tool or a login shell. No repository file, forum post or lab record has other words of the maintainer on this. So the text accepts that path and reports the two gaps in it: the update check never starts with dom0's defaults (the agent wants the service set to 1, dom0 only ever sets it to 0, so dom0 is never told; read from dom0's code, the update widget and the Qubes Update tool then don't pick the template), and an update leaves the static Qubes programs with the old resolver code. The missing errata stay in the security grounds, as the reason it matters.
+3. Title: "OpenBSD template lacks seven security errata and its update check is off by default [sec:mid]".
+4. Example: one table, two rows (`syspatch -l`, `syspatch -c`), three columns (drop 1 as shipped, drop 1 after the updater, drop 2 as shipped). The updater was run on drop 1 only, and the text says so.
+5. Left out of the visible text, kept on the proof page: the drop 1 updater stopping with exit 24 right after boot (not seen on drop 2), and the qube created from the updated template. The text no longer claims either, so their folds are gone from it.
+6. Fixes taken from Fable's critique of the incomplete round 5: programs in the qube parse the answers, not the template; the limit sentence follows the attempt sentence; the Linux agent covers app qubes, templates and net qubes; the guide sentence split in two.
+7. One proof folder for both drops, renamed `Nio692001__qubes-bsd-guests__openbsd-base-errata`, with the role-named drop 2 logs and scripts of the drop 2 verification added and an index that names the log for every claim.
+8. Channel unchanged: the private form, and while it is off only the contact request, which now names 8.0.2-1 and 8.0.1-1.
+9. Round 5 runs again as the arbiter round, with the open kind question of round 4 and the drop 2 framing put to the critics.
+
+## Changes after council round 5 (arbiter round, 15 Dec 2026)
+
+- Kind: `[sec:mid]` kept. Two of the three arbiter critics chose it, on the maintainer's own SECURITY.md (the network named as an attacker, no proof of concept required); GPT 6.3 Astra's `[bug:mid]` is answered in `RESPONSES-round-5.md`.
+- Framing kept by all three critics. The text now states the problem first, scopes every updater result to drop 1, shows that a manual run of the check sets dom0's `updates-available`, puts the README row in the errata paragraph, leads the remedies with the agent default (drop 2 already reads a missing `qubes-user-doas` service as on) and names the static programs across two sentences.
+- Title: "OpenBSD template ships an unpatched DNS resolver, and its update check is off [sec:mid]".
+- Contact request: says only that the "Security problem" link points to the same form.
+- Round 6 is a confirmation round on these changes.
+
+## Changes after council round 6 (15 Dec 2026)
+
+- The live folds now show each run whole, apart from sections that belong to other findings: the drop 1 update run in full, drop 2 lines 2-68 and 103-130, bare metal lines 1-181. The drop 2 fold says the template was installed with `--skip-start`; the proof folder holds that reinstall as `logs/drop2-reinstall.log`.
+- Updater results are scoped to drop 1 throughout; the text says the manual check set `updates-available` on drop 1; the documentation suggestions are their own paragraph.
+- Kind: `[sec:mid]`, as the arbiter round decided; GPT 6.3 Astra's dissent is recorded in `RESPONSES-round-5.md` and `RESPONSES-round-6.md`.

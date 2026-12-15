@@ -1,0 +1,1 @@
+I read this as a council review request - read `PROMPT.md` and the required Qubes review skills to inspect the submission under review. I'll stop when my final review covers every requested section accurately without replacement text or code.

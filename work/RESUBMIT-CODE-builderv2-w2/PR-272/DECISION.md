@@ -1,6 +1,6 @@
 # QubesOS/qubes-builderv2#272: decision
 
-Decision: **rewrite, smaller**. The check stays in `update-rpmbuildinfo`, but becomes one test of the names the script already extracts, before signing, and the separate validation loop goes away. One test goes into `tests/test_scripts.py`.
+Decision: **rewrite**. The check stays in `update-rpmbuildinfo` and still runs before signing, but it reads the names the script already extracts (one parse of the section), refuses only `..` and names containing `/`, and no longer requires the listed files to exist. One test goes into `tests/test_scripts.py`.
 
 Written by Claude Opus 5.5 (lane RESUBMIT-CODE-builderv2-w2, 15 Dec 2026; the writer gate chose Opus 5.5 while Fable 5.2 access is constrained, user 15 Dec).
 
@@ -18,20 +18,20 @@ Written by Claude Opus 5.5 (lane RESUBMIT-CODE-builderv2-w2, 15 Dec 2026; the wr
 3. Siblings: `rpmbuildinfo` (writes the section inside the executor), `sign-rpm` (signs paths the plugin builds from validated names), copy-out (qfile-unpacker refuses escaping symlinks for the qubes executor).
 4. Places this patch changes: `update-rpmbuildinfo` (one check, the loop's input) and one test in `tests/test_scripts.py`.
 
-Duplication count (C3.7): the section's `sed` expression appears once on `main` and once on the revision; the PR head had it twice (a second loop over the same section).
+Duplication count (C3.7): the section's `sed` expression appears once on `main` and once on the revision (the PR head had it twice). `while read` loops: 1 on `main`, 2 on the revision; the second is needed because a check inside the hashing loop can't stop the script (that loop runs in a pipe to gpg), and it reads the extracted names with the hashing loop's own splitting.
 
 ## Why the PR head can't stay
 
 1. It breaks signing of real builds (C3.3). Its `[ -L ] || [ ! -f ]` check makes a listed but missing package fatal. `rpmbuildinfo` lists every RPM mock built, but copy-out takes only the names the source stage predicted, so official builds do list missing packages: 25 of 1,740 published R4.3 buildinfo files (16 builds of anaconda, dummy-psu, libvirt-python, libwnck3, xorg-x11-server) sign fewer entries than they list. Reproduced with dummy-psu 1.0.1-4 for host-fc41: `main` signs (rc=0), the PR head fails the sign stage (rc=1, `'dummy-psu-debugsource-1.0.1-4.fc41.x86_64.rpm' is not a regular file`).
-2. One idea in two places (C3.7): a second loop parses the same section again.
+2. A second parse of the same section (C3.7): its loop runs its own `sed` over the file instead of the names the hashing loop reads.
 3. Checks beyond the bug (C3.3): dotfiles and symlinks. A dotfile in the build directory can't reach outside it, and symlinks are copy-out's job (see the #274 revision's owner note).
 4. No test (guide: "A behaviour change comes with a test that exercises the real path").
 
 ## What the revision does
 
-- Extract the section once, refuse the buildinfo if any name contains `/`, and feed the loop from the same text, only when it isn't empty. Normal, empty, missing-file and re-sign input sign exactly what `main` signs (byte-identical signed text under dash and bash); a `../` name gives rc=1 and nothing signed.
-- One test in the existing `tests/test_scripts.py` (CI's `pytest` job), with the existing `home_directory` fixture and the CI key: a valid buildinfo signs, verifies and carries the file's digest, size and name; one with `../outside` makes the script fail and stays unchanged.
-- `git diff --shortstat 12fc331`: PR head `1 file changed, 16 insertions(+)`; revision `2 files changed, 42 insertions(+), 1 deletion(-)`: the script is +7 -1 (half of the PR head's 16), the rest is the new test (35 lines). No maintainer asked about size; the non-test code shrinks.
+- Extract the section once, refuse the buildinfo if any name is `..` or contains `/` (read with the hashing loop's own splitting), and feed the hashing loop from the same text, only when it isn't empty. Normal, empty, re-sign, missing-file, `.` and empty-name input sign exactly what `main` signs (byte-identical signed text under dash and bash); `../outside`, `..`, an absolute path and a tab-separated `..` give rc=1 and nothing signed.
+- One test in the existing `tests/test_scripts.py` (CI's `pytest` job), with the existing `home_directory` fixture and the CI key: a buildinfo listing a present and a missing package signs, verifies and carries the present file's digest, size and name; ones listing `../outside` or `..` make the script fail and stay unchanged.
+- `git diff --shortstat 12fc331`: PR head `1 file changed, 16 insertions(+)`; revision `2 files changed, 47 insertions(+), 1 deletion(-)` (commit `76864cc2`, tree `02489d35`): the script is +9 -1 against the PR head's +16, the rest is the new test (38 lines). No maintainer asked about size; the non-test code shrinks.
 
 ## Title and tag
 

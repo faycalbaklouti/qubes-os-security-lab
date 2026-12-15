@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-No release yet. The bug is in the development version of `qubes-core-admin` (4.4.1). R4.3 doesn't have the code that parses options after a feature name, which came with QubesOS/qubes-core-admin@c62902d2bb4b.
+No release yet. The bug is in the development version of `qubes-core-admin` (4.4.1). R4.3 doesn't have the code that parses options after a feature name. That code came with QubesOS/qubes-core-admin@c62902d2bb4b.
 
 ### Brief summary
 
@@ -42,8 +42,8 @@ FAILED qubes/tests/api_admin.py::TC_00_VMs::test_313_feature_checkwithtemplate_o
 
 ### Additional information
 
-Both calls share [this option parser](https://github.com/QubesOS/qubes-core-admin/blob/a9419362d5b9acfb72f855c8037f8d7323180505/qubes/api/admin.py#L1425-L1433). QubesOS/qubes-core-admin#1017 makes it reject unknown options. The policy example above assumes a custom rule for single features. My test is a unit test: it didn't run on Qubes OS or exercise qrexec policy. The [test record](PROOF_URL) also shows the same test passing with the fix.
+Both calls share [this option parser](https://github.com/QubesOS/qubes-core-admin/blob/a9419362d5b9acfb72f855c8037f8d7323180505/qubes/api/admin.py#L1425-L1433). QubesOS/qubes-core-admin#1017 makes it reject unknown options. My test is a unit test: it didn't run on Qubes OS or exercise qrexec policy. The [test record](PROOF_URL) also shows the same test passing with the fix.
 
-Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.2 and unknown, text by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Neon.
+Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Claude Fable 5.2, Gemini 4 Carbon and unknown, text by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Neon.
 
 Written with AI assistance.

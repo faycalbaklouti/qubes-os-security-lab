@@ -29,4 +29,6 @@ QubesOS/qubes-issues#9717 (filed by adrelanos, labelled `security`, `P: default`
 
 ## Revision
 
-One commit, `shmoverride/shmoverride.c` only: `1 file changed, 13 insertions(+), 5 deletions(-)` (before: 3 files, 247+ 7-). The commit message is rewritten from the posted one without the cleanup and test paragraphs, with the bare issue line.
+One commit, `shmoverride/shmoverride.c` only: `1 file changed, 11 insertions(+), 2 deletions(-)` (before: 3 files, 247+ 7-; 13+ 5- until round 2 of the council, when `try_init()` kept its braces). Commit `681f5f3a`, tree `6b6f4e38`. The commit message is rewritten from the posted one without the cleanup and test paragraphs, with the bare issue line.
+
+Verified on Qubes OS 4.3.2 on real hardware with RPMs built from `main`, this commit and `main` again (`proof-for-publish/QubesOS__qubes-gui-daemon__199-revision/`): an X server without privcmd access shows the qube's window only with this commit; MFN requests get EINVAL.

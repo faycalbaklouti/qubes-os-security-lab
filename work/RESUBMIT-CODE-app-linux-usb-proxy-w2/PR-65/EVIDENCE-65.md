@@ -111,3 +111,8 @@ labeled P: default (faycalbaklouti, 2026-12-11T20:31:25Z); cross-referenced by #
 
 ## Tags and branches containing fbe494a2
 `git tag --contains`: mm_4591e95c, mm_9d4e53d7 (maintainer merge tags, no version tag). `git branch -r --contains`: origin/main, origin/master. release4.3 is at ae8b603 "version 4.3.8".
+
+## Live re-read before round 3 (anonymous API, 2026-12-15T16:12:14Z)
+- QubesOS/qubes-app-linux-usb-proxy#65: open, 0 comments, updated 2026-12-12T15:26:04Z, no labels, no assignees.
+- QubesOS/qubes-issues#11379: open, 0 comments, updated 2026-12-12T15:26:15Z, labels P: default, C: usb proxy, needs diagnosis, pr submitted, affects-4.3, assignee faycalbaklouti.
+- main: 9d4e53d72a82f9a7f2f65bea5c2ec9037e78d6c2 (git fetch).

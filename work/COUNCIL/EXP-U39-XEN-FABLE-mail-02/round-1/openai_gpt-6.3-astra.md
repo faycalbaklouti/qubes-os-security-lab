@@ -1,0 +1,1 @@
+I read this as a review task - I’ll read the prompt and follow its scope. I’ll stop right away when the requested sections are ready.

@@ -11,15 +11,15 @@ qubes-air `0fc61e9` was still the head of its default branch on 14 Dec 2026. qub
 
 | Kind | What it is | Files |
 |---|---|---|
-| Live run | Real qrexec calls on a bare-metal Qubes OS 4.3.2 machine, through the released v0.2.3 `relay-call` and `qubes-air-agent`, under a hand-written policy | [traces/](traces/) |
+| Live run | Real qrexec calls on a bare-metal Qubes OS 4.3.2 machine, under a hand-written policy. The gRPC calls went through the released v0.2.3 `relay-call` and `qubes-air-agent`. The SSH calls ended at a stub `ssh` that printed its arguments. | [traces/](traces/) |
 | Policy decisions | The policy parser of qrexec 4.3.15, run offline on the policy that the Salt state renders and on the shipped SSH policy file | [checks/policy-decisions-grpc.txt](checks/policy-decisions-grpc.txt), [checks/policy-decisions-ssh.txt](checks/policy-decisions-ssh.txt) |
 | Source reading | The qrexec lines that make one policy lookup per call | links on [grpc.md](grpc.md) |
 
-The live run shows what a direct call reaches. The parser run shows that the real policy text of the two repositories makes the same decisions as the hand-written test policy. Neither replaces the other.
+The live run shows what a direct call reaches. The parser run shows that the real policy text of the two repositories agrees with the hand-written test policy on the cases compared. Neither replaces the other.
 
 ## The live run
 
-Machine: bare-metal Qubes OS 4.3.2, 14 Dec 2026, Xen 4.19.6, `qubes-core-dom0` 4.3.53-1, `qubes-core-qrexec-dom0` 4.3.15-1. KSM was off (`ksm_run=0`), so memory pages were not merged. These values are in [traces/environment-and-setup.log](traces/environment-and-setup.log).
+Machine: bare-metal Qubes OS 4.3.2, 14 Dec 2026, Xen 4.19.6, `qubes-core-dom0` 4.3.53-1, `qubes-core-qrexec-dom0` 4.3.15-1. KSM was off (`ksm_run=0`), and no claim on these pages depends on memory or timing. These values are in [traces/environment-and-setup.log](traces/environment-and-setup.log).
 
 Qubes:
 
@@ -27,7 +27,7 @@ Qubes:
 |---|---|
 | `work` | the calling qube, tagged `remote-work` |
 | `relay` | the relay qube, tagged `relay`; it also ran both agents |
-| `remote-dev1` | a RemoteVM whose relay is `relay`, tagged `remote-zone`; remote name `dev1` |
+| `remote-dev1` | a RemoteVM whose relay is `relay`, tagged `remote-zone`; remote name `dev1`; on the gRPC transport, which the test switched to SSH for one Ping call in each run |
 | `remote-dev2` | a second RemoteVM on the same relay with no tag, so the test policy has no rule for it; remote name `dev2` |
 
 Software in `relay`:
@@ -38,9 +38,9 @@ Software in `relay`:
 - A listener on the desktop socket path of the agent that answers with a fixed line. It stood in for Xpra.
 - For the SSH calls only: a stub named `ssh` that prints its arguments. No remote host was involved.
 
-Policy: one hand-written file with the rules of both policies, using tags for the caller and the relay. [traces/test-policy.runs-1-and-3.txt](traces/test-policy.runs-1-and-3.txt) is the form with the direct allow rules. [traces/test-policy.run-2.txt](traces/test-policy.run-2.txt) has no allow for a direct call to either transport service.
+Policy: one hand-written file with rules from both policies, using tags for the caller and the relay. [traces/test-policy.runs-1-and-3.txt](traces/test-policy.runs-1-and-3.txt) is the form with the direct allow rules. [traces/test-policy.run-2.txt](traces/test-policy.run-2.txt) has no allow for a direct call to either transport service.
 
-The script ran the commands in [traces/calls-in-order.txt](traces/calls-in-order.txt) three times: with the first test policy, with the second, and with the first again. `work$` marks a command run in `work`, `dom0$` one run in dom0. The commands are the ones the script ran, with the role names in place of the unique names.
+The script ran the commands in [traces/calls-in-order.txt](traces/calls-in-order.txt) three times: with the first test policy, with the second, and with the first again. A line that starts with `work$` is a command run in `work`. A line that starts with `dom0$` is one run in dom0. The commands are the ones the script ran, with the role names in place of the unique names.
 
 ## Trace files
 
@@ -56,7 +56,7 @@ The script ran the commands in [traces/calls-in-order.txt](traces/calls-in-order
 
 The machine is shared, so the run used unique names. The traces replace them with the role names above, replace the staging path with `<stage>`, and remove the boot ID. The UUID of the relay qube is left as printed.
 
-The script printed a label line before each call. Those labels named the result the author of the script expected. They are replaced by a plain description of the call, and the three run titles say which test policy was active. The output of every command is unchanged, including the marker strings that the test itself sent (`HELLO_XPRA_BYPASS`, `SECRET_FROM_DEV1_REMOTE_AGENT`).
+The script printed a label line before each call. Those labels named the result the author of the script expected. They are replaced by a plain description of the call, and the three run titles say which test policy was active. Apart from these replacements and the removed boot ID, the output of every command is unchanged, including the marker strings that the test itself sent (`HELLO_XPRA_BYPASS`, `SECRET_FROM_DEV1_REMOTE_AGENT`).
 
 ## Limits
 
@@ -66,4 +66,4 @@ The script printed a label line before each call. Those labels named the result 
 - `qubes.StartApp`, `qubesair.Deploy` and the bootstrap services were not called.
 - No dom0 prompt was captured on screen. The parser run shows that `qubesair.Exec` addressed to a RemoteVM asks first.
 
-Models used: live run by Gemini 4 Neon, review by Claude Opus 5.5, parser run and checks by Claude Fable 5.2, pages by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: live run by Gemini 4 Neon, review by Claude Opus 5.5, Claude Fable 5.2, Claude Fable 5.1, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, parser run and checks by Claude Fable 5.2, pages by Claude Fable 5.2 and Claude Opus 5.5.

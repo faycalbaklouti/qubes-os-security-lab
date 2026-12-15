@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `PROMPT.md` and all referenced materials and skills, verify every detail, and produce a review-only final response containing strictly the requested sections. I'll stop when the review verdict and sections required by `PROMPT.md` are complete.

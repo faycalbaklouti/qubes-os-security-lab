@@ -1,0 +1,1 @@
+I read this as a council review ask - read PROMPT.md and every referenced artifact and skill, verify all technical and prose claims, and deliver the exact requested review sections. I'll stop when the review verdict and required sections are returned completely and accurately.

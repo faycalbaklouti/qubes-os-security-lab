@@ -33,6 +33,7 @@ The same tree as the PR head, with both commit messages rewritten. The old subje
 
 - QubesOS/qubes-gui-daemon#194 (Janik Besendorf) changes the same two default-list lines: if it is merged first, the two lines need a rebase (a text conflict, both names belong in the list); return the item to this lane.
 - Our QubesOS/qubes-gui-daemon#193 is queued with a revision next to the same `XMapWindow()` call; the two merge without a conflict and build together with `-Werror`.
+- Two older items about this PR are still in `items/`: `TIGHTEN-POSTS-20261214-r13-QubesOS-qubes-gui-daemon-201.json` (a body edit, held as superseded by the RESUBMIT rework: never apply it) and `SEC-KIND-SWEEP-20261214-QubesOS-qubes-gui-daemon-201.json` (a retitle to `[sec:mid]`, resolved on 15 Dec as "stay bug, no retitle"). The only body edit is the one in step 6.
 
 ## Records
 

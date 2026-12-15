@@ -16,9 +16,10 @@ stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S
 for item_id, fields in updates.items():
     path = items / f"{item_id}.json"
     data = json.loads(path.read_text())
+    first_pass = not data.get("updated_by", "").startswith("COMMUNITY-SEC-DRAFT")
     previous = data.setdefault("previous", {})
     for key, value in fields.items():
-        if key in data and key != "previous" and data[key] != value and key not in previous:
+        if first_pass and key in data and key != "previous" and data[key] != value and key not in previous:
             previous[key] = data[key]
         data[key] = value
     data["updated_by"] = f"COMMUNITY-SEC-DRAFT {stamp}"

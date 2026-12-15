@@ -73,6 +73,17 @@ for v in stock prhead revision reverted; do
 done
 
 echo
+echo "== Case A2: the example-data buildinfo also lists '..'"
+for v in stock prhead revision reverted; do
+    A=$W/art-$v-dotdot; mkart "$A"
+    B=$A/$EA/qubes-example-data-1.0.4-1.fc41.x86_64.buildinfo
+    printf ' %s %s %s\n' 0 0 .. >> "$B"
+    qbv "$v" "$A" -c example-advanced package sign; rc=$?
+    echo "[$v] qb package sign rc=$rc buildinfo_signed=$(grep -c 'BEGIN PGP SIGNED MESSAGE' "$B") signed_entries_for_dotdot=$(sed -n '/^Signed-Checksums-Sha256:/,/^-----BEGIN PGP SIGNATURE/p' "$B" | grep -c ' \.\.$')"
+    grep -h -E 'ERROR|An error occurred' "$A.qb.log" | sed 's/^/    /' | head -3
+done
+
+echo
 echo "== Case B: dummy-psu as built (its buildinfo lists dummy-psu-debugsource, which copy-out skipped)"
 for v in stock prhead revision reverted; do
     A=$W/art-$v-dpsu; mkart "$A"

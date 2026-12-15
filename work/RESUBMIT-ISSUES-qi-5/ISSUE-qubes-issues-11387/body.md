@@ -4,20 +4,20 @@ R4.3, Gentoo overlay `release4.2` at `b166e17`
 
 ### Brief summary
 
-An attacker who controls the Git server for Qubes sources can serve an older signed release under the version tag that a Gentoo ebuild asks for. The signature check in the Gentoo overlay accepts it. I reproduced this outside Portage: in a plain clone, the check accepted `v4.2.38` after I moved it to the commit of `v4.2.26`. If the build succeeds, Portage could install the older code under the requested version.
+An attacker who controls the Git server for Qubes sources can serve an older signed release under the version tag that a Gentoo ebuild asks for. The signature check in the Gentoo overlay accepts it. I reproduced this outside Portage: in a plain clone of the core agent sources, the check accepted `v4.2.38` after I moved it to the commit of `v4.2.26`. If the build succeeds, Portage could install the older code under the requested version.
 
-But the older commit must still have a tag with a trusted signature. The ebuilds fetch from github.com over HTTPS by default. Only Portage builds from the Gentoo overlay are affected, and neither of the two community template repositories for R4.3 listed a Gentoo template on 14 Dec 2026 ([community](https://yum.qubes-os.org/r4.3/templates-community/rpm/), [community-testing](https://yum.qubes-os.org/r4.3/templates-community-testing/rpm/)).
+But the older commit must still have a tag with a trusted signature. The ebuilds fetch from github.com over HTTPS by default. Only Portage builds from the Gentoo overlay are affected. Neither of the two community template repositories for R4.3 listed a Gentoo template on 14 Dec 2026 ([community](https://yum.qubes-os.org/r4.3/templates-community/rpm/), [community-testing](https://yum.qubes-os.org/r4.3/templates-community-testing/rpm/)).
 
 ### Steps to reproduce
 
-1. Clone the agent sources and the overlay:
+1. Clone the core agent sources and the Gentoo overlay:
 
    ```sh
    git clone -q https://github.com/QubesOS/qubes-core-agent-linux
    git clone -q -b release4.2 https://github.com/QubesOS/qubes-gentoo
    ```
 
-2. In the agent clone, point the tag `v4.2.38` at the commit of the older release `v4.2.26`:
+2. In the core agent clone, point the tag `v4.2.38` at the commit of the older release `v4.2.26`:
 
    ```sh
    cd qubes-core-agent-linux
@@ -45,7 +45,7 @@ rc=0
 
 ### Additional information
 
-The [check](https://github.com/QubesOS/qubes-gentoo/blob/b166e1731e5b38e12c57035559d253662f65448b/eclass/qubes.eclass#L13-L22) accepts a trusted signature on any tag that points at the commit of the requested tag. qubes-builderv2 uses the same rule ([code](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py#L369-L414)). But it takes the package version from the `version` file of the commit it checked ([code](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/component.py#L149-L161)). The ebuild instead [sets the version in advance](https://github.com/QubesOS/qubes-gentoo/blob/b166e1731e5b38e12c57035559d253662f65448b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0#L9-L15) and [checks the tag](https://github.com/QubesOS/qubes-gentoo/blob/b166e1731e5b38e12c57035559d253662f65448b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0#L59) `v${PV}`, so a trusted signature on an older tag can satisfy the check for 4.2.38.
+The [check](https://github.com/QubesOS/qubes-gentoo/blob/b166e1731e5b38e12c57035559d253662f65448b/eclass/qubes.eclass#L13-L22) accepts a trusted signature on any tag that points at the commit of the requested tag. qubes-builderv2 uses the same rule ([code](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py#L369-L414)). But it takes the package version from the `version` file of the commit it checks ([code](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/component.py#L149-L161)). Portage instead takes the version from the name of the ebuild file. The ebuild [asks for the tag](https://github.com/QubesOS/qubes-gentoo/blob/b166e1731e5b38e12c57035559d253662f65448b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0#L9-L13) `v${PV}` and [checks it](https://github.com/QubesOS/qubes-gentoo/blob/b166e1731e5b38e12c57035559d253662f65448b/app-emulation/qubes-core-agent-linux/.qubes-core-agent-linux.ebuild.0#L59), so a trusted signature on an older tag can satisfy the check for 4.2.38.
 
 Fix: QubesOS/qubes-gentoo#41.
 

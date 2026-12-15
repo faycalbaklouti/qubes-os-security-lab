@@ -31,20 +31,20 @@ After 1.2.0 was installed again the same lines came back: [traces/lead-clone.rev
 
 ## When this would add reach for the hub
 
-Only when the hub can't otherwise get a qube on that gateway. That is the case whenever the gateway of the lead is neither the birth egress of the hub nor on the worker list of a project. In the run the hub had no network and no birth egress was set. Project `alpha` listed no worker network, so the clone was the only qube of the hub on `gw-lead`.
+Only when the hub can't otherwise get a qube on that gateway with a firewall it can write. In the run the hub had no network and no birth egress was set. Project `alpha` listed no worker network. The script created the hub's two managed qubes, `ai-hub-w1` and `ai-hub-whonix`, with no network. So the lead was the only managed qube on `gw-lead` until the clone inherited it.
 
-The README walkthrough sets the birth egress of the hub to `sys-ai-net` ([README.md line 583](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L583)). It puts the example lead on the same gateway ([line 621](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L621)). In that setup the hub can already put qubes with a writable firewall on the gateway of the lead, so the clone adds nothing.
+The README walkthrough sets the birth egress of the hub to `sys-ai-net` ([README.md line 583](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md?plain=1#L583)). It puts the example lead on the same gateway ([line 621](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md?plain=1#L621)). In that setup the hub can already put qubes with a writable firewall on the gateway of the lead, so the clone adds nothing.
 
-The README caveat says a compromised hub "controls every managed qube but a hidden anonymous project's" ([README.md lines 983-985](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L983-L985)). So the clone can add only network reach beyond the firewall of the lead.
+The README caveat says a compromised hub "controls every managed qube but a hidden anonymous project's" ([README.md lines 983-985](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md?plain=1#L983-L985)). So the clone can add only network reach beyond the firewall of the lead.
 
 No traffic was sent through `gw-lead`. It had no upstream in the run, so the observation ends at the accepted firewall write.
 
 ## What the project says
 
-- The README: "a lead's firewall, which dom0 writes to allow its model endpoint (and DNS for a host name), nothing else, is the operator's" ([README.md lines 28-31](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L28-L31)). It also says: "The lead's own reach is its firewall, which is yours" ([lines 120-121](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md#L120-L121)).
-- Rulebook A8 denies the hub the firewall of a qube tagged `qmcp-lead` ([policy/30-mcp-control.policy lines 141-147](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L141-L147)). Rulebook E2 allows it the firewall of every other managed qube ([lines 582-588](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L582-L588)).
-- The hub can't put a qube on a gateway of its choice. It may only clear the network of a managed qube ([dom0/qmcp/services.py lines 555-557](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L555-L557)). A network named in a create must match the inherited birth egress ([lines 903-912](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L903-L912)).
-- The 1.2.0 changelog says of a create on a proxy: "a proxy never gives the hub a gateway it could not put a qube on directly" ([CHANGELOG.md lines 47-50](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CHANGELOG.md#L47-L50)).
+- The README: "a lead's firewall, which dom0 writes to allow its model endpoint (and DNS for a host name), nothing else, is the operator's" ([README.md lines 28-31](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md?plain=1#L28-L31)). It also says: "The lead's own reach is its firewall, which is yours" ([lines 120-121](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/README.md?plain=1#L120-L121)).
+- Rulebook A8 stops the hub from writing the firewall of a qube tagged `qmcp-lead` ([policy/30-mcp-control.policy lines 141-147](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L141-L147)). The hub may still read it. Rulebook E2 allows that write for the other managed qubes that no earlier rule refuses ([lines 582-588](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/policy/30-mcp-control.policy#L582-L588)).
+- The hub can't put a qube on a gateway of its choice. It may only clear the network of a managed qube ([dom0/qmcp/services.py lines 555-557](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L555-L557)). When the hub creates a qube, any enrolled gateway it names must match the inherited birth egress ([lines 903-912](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L903-L912)).
+- The 1.2.0 changelog says of a create on a proxy: "a proxy never gives the hub a gateway it could not put a qube on directly" ([CHANGELOG.md lines 47-50](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CHANGELOG.md?plain=1#L47-L50)).
 - A clone never gets a lead badge. The stamp of a new qube removes "every role and slot badge, so a clone of a lead is no lead" ([dom0/qmcp/birth.py lines 15-21](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/birth.py#L15-L21)). `svc_clone` stamps a clone with at most the member badge of its slot ([dom0/qmcp/services.py lines 1280-1281](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L1280-L1281)).
 - `_clone_slot()` puts a clone of a lead in no slot. Its comment gives the reason: the clone "carries its agent and model credential, and a second holder of a lead badge is what the check refuses" ([services.py lines 151-165](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L151-L165)). A clone in no slot has no project ([lines 1154-1156](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L1154-L1156)).
 - A clone takes the network of its source ([services.py lines 1222-1225](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/dom0/qmcp/services.py#L1222-L1225)).
@@ -56,12 +56,12 @@ No traffic was sent through `gw-lead`. It had no upstream in the run, so the obs
 <details>
 <summary>The same rules in the design document of the project</summary>
 
-- The firewall of a lead belongs to the operator: [CLAUDE.md lines 105-107](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L105-L107).
-- A clone of a lead joins no slot: [CLAUDE.md lines 478-482](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L478-L482).
-- A lead's workers never take the lead's network: "the lead's own network is never inherited" ([CLAUDE.md line 456](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L456)), and for a create by a lead "the lead's own network is never used" ([lines 1166-1169](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L1166-L1169)).
-- For the hub, the clone source decides the network of the clone: [CLAUDE.md lines 1170-1172](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L1170-L1172).
-- An old lead kept with `--keep-old` stays "on its network if the project lists it, otherwise with none": [CLAUDE.md line 1361](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L1361).
-- A visible anonymous project "is hidden from the network, not from the hub": [CLAUDE.md lines 2245-2248](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md#L2245-L2248).
+- The firewall of a lead belongs to the operator: [CLAUDE.md lines 105-107](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L105-L107).
+- A clone of a lead joins no slot: [CLAUDE.md lines 478-482](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L478-L482).
+- A lead's workers never take the lead's network: "the lead's own network is never inherited" ([CLAUDE.md line 456](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L456)), and for a create by a lead "the lead's own network is never used" ([lines 1166-1169](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L1166-L1169)).
+- For the hub, the clone source decides the network of the clone: [CLAUDE.md lines 1170-1172](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L1170-L1172).
+- An old lead kept with `--keep-old` stays "on its network if the project lists it, otherwise with none": [CLAUDE.md line 1361](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L1361).
+- A visible anonymous project "is hidden from the network, not from the hub": [CLAUDE.md lines 2245-2248](https://github.com/alex-schose/qubes-mcp/blob/9bf3b7df5118df678fe6c02333120580f17542f5/CLAUDE.md?plain=1#L2245-L2248).
 
 </details>
 
@@ -91,7 +91,7 @@ The two other options in the report were not built: a refusal of every hub clone
 
 ## Related: a clone of the lead of an anonymous project
 
-This is not a security claim. By the README caveat quoted above, a compromised hub already controls a visible lead, so it gains nothing from a clone of one.
+This is not a security claim. The installation in the run was not in anonymous mode, where the gate also judges the hub and every AI qube outside an anonymous project. A visible anonymous project is hidden from the network, not from the hub (see the design-document fold above), and by the README caveat quoted above a compromised hub already controls its lead. So the place of the clone outside the anonymity gate is not a separate break. Its network reach is the one the main section describes.
 
 The second section of the before trace starts with a call in the hub: the script ran `/usr/lib/qubes/qrexec-client-vm @adminvm qmcp.CloneAIManagedQube` with this input:
 
@@ -99,11 +99,11 @@ The second section of the before trace starts with a call in the hub: the script
 {"source": "ai-anonvis-lead", "name": "ai-hub-alc"}
 ```
 
-The script then ran two commands in dom0:
+The script then ran two commands in dom0, the second as the dom0 user:
 
 ```
 qvm-prefs gw-tor netvm clearnet-upstream
-qmcp gate
+su - user -c "qmcp gate"
 ```
 
 ```text
@@ -126,4 +126,4 @@ The three options differ here. A refusal closes the case. A clone without a netw
 - No traffic was sent through `gw-lead`.
 - Two of the three options were not built.
 
-Models used: run and traces by Gemini 4 Neon, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra and Gemini 4 Neon, page by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: run and traces by Gemini 4 Neon, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, page by Claude Fable 5.2 and Claude Opus 5.5.

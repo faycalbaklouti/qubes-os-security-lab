@@ -1,0 +1,44 @@
+$ git bundle verify qubes-builderv2-272.bundle   (in a checkout that has main 12fc331)
+/srv/lanes/RESUBMIT-CODE-builderv2-w2/out/PR-272/qubes-builderv2-272.bundle is okay
+The bundle contains this ref:
+28019da4ef7b99f18411984159e0cfbb6b34e377 refs/heads/fix/rpmbuildinfo-validate-filenames
+The bundle requires this ref:
+12fc331b832e7384ceeba902a2af6978464857cc 
+The bundle uses this hash algorithm: sha1
+
+$ git bundle list-heads qubes-builderv2-272.bundle
+28019da4ef7b99f18411984159e0cfbb6b34e377 refs/heads/fix/rpmbuildinfo-validate-filenames
+
+$ git rev-parse FETCH_HEAD FETCH_HEAD^{tree} FETCH_HEAD^
+28019da4ef7b99f18411984159e0cfbb6b34e377
+9079e1757f6e11135fc1fabf412be7caee7b5874
+12fc331b832e7384ceeba902a2af6978464857cc
+
+$ git log -1 --format=... FETCH_HEAD
+author faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+committer faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+signature: N
+
+sign_rpm: validate filenames in update-rpmbuildinfo
+
+The build executor writes the buildinfo file, and update-rpmbuildinfo
+hashes every file it lists as "$dir/$name" on the signing host. A name
+like ../../home/user/secret puts the hash and size of any file the
+signing user can read into the signed buildinfo.
+
+Refuse the whole buildinfo if a listed name contains '/'. The check
+runs before the hashing loop, because that loop runs in a pipe to gpg
+and an error there doesn't stop the script. The check doesn't require
+the listed files to exist: mock can build packages that the source
+stage didn't predict (for example dummy-psu-debugsource), and copy-out
+skips them.
+
+Fixes QubesOS/qubes-issues#11390
+
+$ git diff --stat FETCH_HEAD^ FETCH_HEAD
+ .../plugins/sign_rpm/scripts/update-rpmbuildinfo   |  8 ++++-
+ tests/test_scripts.py                              | 35 ++++++++++++++++++++++
+ 2 files changed, 42 insertions(+), 1 deletion(-)
+
+$ sha256sum qubes-builderv2-272.bundle
+e8a36836bfc8dc422c3979b3f91a3cbb834e3e4e90daa7c4d5a015387c4ce6ff  qubes-builderv2-272.bundle

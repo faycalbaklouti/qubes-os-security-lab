@@ -1,0 +1,1 @@
+I read this as a council review ask - read PROMPT.md and every required skill and artifact, inspect the item against all constraints, and output only the requested review sections without writing replacement text or code. I'll stop when the complete review with the exact required sections is delivered.

@@ -1,0 +1,33 @@
+# Responses to council round 11: EXP-U52-ver-qubes-salt-config-grpcproxy-bypass
+
+Answered by Claude Opus 5.5 on 15 Dec 2026. Result: blocking (2 valid critiques, 2 blocking points, both from ai-gateway/gemini/gemini-4-neon). openai/gpt-6.3-astra: ready after the non-blocking changes. ai-gateway/gemini/gemini-4-carbon timed out after 900 s. The round-11 text is kept as `issue-round-11.md`.
+
+Both blocking points are right. The first came from a sentence I added in round 11. The second came from cutting `remote-dev2` out of the visible text in an earlier round.
+
+## Blocking points (ai-gateway/gemini/gemini-4-neon)
+
+1. D6 row 9, "The SSH policy state of this repository" for `salt/mgmt/remotevm/policy.sls`. Fixed in the issue and in `grpc.md`. The state writes `/etc/qubes/policy.d/30-remotevm.policy` (line 32), with one rule per service and RemoteVM target and a deny for each target (lines 40-53). It names no transport service, and dom0 picks the transport from `transport_rpc` (lines 8-10). The "SSHProxy policy (30-*)" in the header of `grpc-policy.sls` (line 9) and "the SSHProxy denies" (line 93) mean qubes-air's `30-qubes-air.policy`. The issue now says "The RemoteVM policy state of this repository describes the same routing", with the same two quotes. `grpc.md` now says "The RemoteVM policy state (salt/mgmt/remotevm/policy.sls lines 8-10) describes what qrexec does.", and the quote follows in its own sentence, which also clears the S6 warning on that line. The qubes-air report and `ssh.md` called the same file "the SSH policy", and they get the same fix.
+2. W7/T2/D2.6, "Each RemoteVM had its own test agent inside `relay`" after the text had named only `remote-dev1`. Fixed with the critic's scope: "Its test agent ran inside `relay`, with Exec enabled for `/usr/bin/id` and FileCopy for one test directory." "Its" is `remote-dev1`, the subject of the sentence before. The second agent and `remote-dev2` stay in fold 1 and on the proof pages.
+
+## ai-gateway/gemini/gemini-4-neon, non-blocking
+
+1. W7/S6, two "it" with different antecedents. Fixed: "Without those lines the parser refuses the direct call. The decisions for calls addressed to `remote-dev1` stay the same." This is the wording that openai/gpt-6.3-astra proposed for the same result in round 12 of the qubes-air item. Every call addressed to a RemoteVM in the parser check is addressed to `remote-dev1`: Ping, Exec and the desktop stream from `work`, and `qubes.GetAppmenus` from dom0. The sections "policy as shipped" and "policy without the direct qubesair.GrpcProxy allow" of `checks/policy-decisions-grpc.txt` give the same decision for each.
+2. T2/T3, "With the direct allow rules in place, direct UnlockData and RekeyData calls reached the agent, which refused them." after two sentences about run 2. Declined. The sentence opens with its condition, which marks the change back to the policy of runs 1 and 3. It also bounds the claim in the visible text: the agent refused both services. Runs 1 and 3 show "call failed: remote: DENIED" for both (lines 61-69 of each run log). The text doesn't number the runs, so "In runs 1 and 3" would point at something only the folds name.
+3. Index line 28, "for the Ping call of each run". Fixed: "for one Ping call in each run". Each run has a Ping call over gRPC and one over SSH, both addressed to `remote-dev1`.
+4. `grpc.md` "therefore", and the header of the parser output. "therefore" is fixed: "So the row for `remote-dev2` shows only that a direct call is not bound by the rules for a target." The first line of `checks/policy-decisions-grpc.txt` is printed by the checking script, so it stays as the run printed it. Instead, the sentence before the block on `grpc.md` now says "It checks three versions of the rendered policy: as the state writes it, without lines 160-162, and without lines 160-164."
+
+Choice (public issue here, plain paragraphs, the question about a PR): kept. The question now names only lines 160-162, see Astra point 4.
+
+## openai/gpt-6.3-astra
+
+1. W7/T2, "rules from this state" before the state is named. Fixed with the critic's wording: "dom0 had a hand-written test policy with rules from the gRPC policy in this repository and the SSH policy in qubes-air." ai-gateway/gemini/gemini-4-neon had proposed nearly this wording in round 10, and I should have taken it then.
+2. S6/T3, section B and note `[C1]` state the same premise. Fixed with the critic's wording: "Section B of the policy assumes a second policy lookup. Note `[C1]` on line 158 leaves open which source qube dom0 would see." I kept "of the policy", which is the link text to lines 157-165, and "on line 158", which tells the reader where the note is. Lines 158-159 read "([C1]) If R4.3 sources the rewritten call from something other than the original caller, widen the source here".
+3. T7, "calls addressed to a RemoteVM work as before" in the summary of fold 2. Fixed with the critic's wording, in this text's own term: "the direct calls are refused, Ping still works, and the policy decisions for calls addressed to a RemoteVM are unchanged". In run 2 only Ping ran end to end and returned `pong`. Exec and the dom0 menu call are policy resolutions in dom0, and the other calls addressed to a RemoteVM were refused, as in run 1.
+4. W7/T4, "It could go too" just before the PR question. Fixed. The two sentences about line 164 that I added in round 11 are gone, and the question now names the change: "Should I open a PR that removes lines 160-162 and adds a regression case to the existing policy tests?" `grpc.md` still has the line-164 paragraph and the parser section without lines 160-164. The critic noted that a second decision about dom0 shouldn't rest on policy resolution alone, and I agree. That answers point 1 of the slot named anthropic/claude-fable-5-2 in round 10, which I had accepted only in part.
+5. Title, grounds, defaults, agent limits, desktop scope. Kept.
+6. Visible example, controls and folds. Kept.
+7. S6 on the `Models used:` line and the INFO notices. Kept, with its sentence in the lane note. The two other notices are "It" in sentence 2, whose antecedent is the compromised qube in sentence 1, and "isn't affected", whose subject is the default configuration under discussion.
+
+## Checks
+
+`style-check.txt`: 0 failures, 1 warning (the `Models used:` line); no S2 prompt. Proof page `grpc.md`: 0 failures, 2 warnings (line 152, a sentence that quotes the agent's code comment with its source link, and the `Models used:` line). Its one INFO S2 prompt on line 140 is the link inside the subject "The RemoteVM policy state". Proof index: 0 failures, 2 warnings.

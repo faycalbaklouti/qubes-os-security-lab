@@ -1,8 +1,8 @@
-No disposable can be created from a disposable template whose creator qube no longer exists, and the tools print "Got empty response from qubesd". A paranoid mode restore leaves such templates: the restore disposable creates the restored qubes and is removed afterwards, but the qubes keep its tag `created-by-disp-backup-restore`. `qvm-tags` fails the same way when it adds a `created-by-*` tag that names a qube that no longer exists.
+You can't create a disposable from a disposable template whose creator qube no longer exists, and the tools print "Got empty response from qubesd". A paranoid mode restore leaves such templates: the restore disposable creates the restored qubes and is removed afterwards, but the qubes keep its tag `created-by-disp-backup-restore`. The same happens when you remove a management qube that created disposable templates through the Admin API. `qvm-tags` fails the same way when it adds a `created-by-*` tag that names a qube that no longer exists.
 
-A new disposable copies its template's tags. When a `created-by-*` tag is added to a qube, a handler in qubesd's admin extension and one in its GUI extension look up the creator to apply its features. That lookup raises `KeyError` once the creator is gone, and qubesd logs it as an unhandled exception without answering. Both handlers now skip the creator's features in that case. Disposables still copy the tag, so policy rules on `@tag:created-by-*` match as before.
+A new disposable copies its template's tags. When a `created-by-*` tag is added to a qube, two qubesd handlers look up the creator to apply its features, one in the admin extension and one in the GUI extension. That lookup raises `KeyError` once the creator is gone, and qubesd logs it as an unhandled exception without answering. Both handlers now skip the creator's features in that case. Disposables still copy the tag, so policy rules on `@tag:created-by-*` still apply to them.
 
-I tested the fix on Qubes OS 4.3.2 in a virtual machine, with a disposable template restored in paranoid mode. The runs used `qubes-core-dom0` 4.3.53 stock, then rebuilt with the commit's two guards, then stock again. With the guards, a named disposable and a disposable for `qvm-run --dispvm` started from that template, and `qvm-tags` added the tag. Stock failed each of these steps in both runs. When the creator exists, its features still apply. The two new unit tests fail on `main` and pass with the commit. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/36a8911223cec98769b63613604ef0ef2423cc33/proofs/QubesOS__qubes-core-admin__created-by-removed-qube/README.md) has the full logs, including the `live/` files named in the folds.
+I tested the fix on Qubes OS 4.3.2 in a virtual machine, with a disposable template restored in paranoid mode. The runs used `qubes-core-dom0` 4.3.53 stock, then rebuilt with the commit's two guards, then stock again. With the guards, a named disposable and a disposable for `qvm-run --dispvm` started from that template, and `qvm-tags` added the tag. Stock failed each of these steps in both of its runs. When the creator exists, its features still apply. The two new unit tests fail on `main` and pass with the commit. Only dom0 may add `created-by-*` tags, and that check doesn't change. The existing `test_000_tags_permission` covers it, but I didn't test it live. The logs of every run are in the [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/36a8911223cec98769b63613604ef0ef2423cc33/proofs/QubesOS__qubes-core-admin__created-by-removed-qube/README.md), and the files named in the folds are in [its folder](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/36a8911223cec98769b63613604ef0ef2423cc33/proofs/QubesOS__qubes-core-admin__created-by-removed-qube).
 
 Qubes OS 4.3 is affected. The cherry-pick onto `release4.3` will conflict in the surrounding lines, but the guarded line is the same there.
 
@@ -815,7 +815,7 @@ plain|AppVM|Halted|fedora-44-xfce
 
 </details>
 
-<details><summary>Unit tests: main's code, the commit, each guard taken out; black, pylint, mypy and four unit test modules</summary>
+<details><summary>Unit tests with the code of main, of the commit and with each guard taken out, then black, pylint, mypy and four unit test modules</summary>
 
 ```
 ### 2026-12-14T19:28:49Z commit 0d9fbc20c210b57359aa05e9193cc815bc16ff1b tree 5faa45102323a06f4dcb519afae1453f47b8c6f8, base a9419362d5b9acfb72f855c8037f8d7323180505
@@ -893,6 +893,6 @@ Fixes QubesOS/qubes-issues#8618
 Fixes QubesOS/qubes-issues#9963
 Fixes QubesOS/qubes-issues#9256
 
-Models used: patch and verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. The first version's review isn't recorded, and its text was by Gemini 4 Carbon and an unknown model.
+Models used: patch and verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. The first version's patch and verification were by Claude Opus 5.5, its review isn't recorded, and its text was by Gemini 4 Carbon and an unknown model.
 
 Written with AI assistance.

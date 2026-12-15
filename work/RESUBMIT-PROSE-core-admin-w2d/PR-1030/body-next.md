@@ -1,8 +1,8 @@
-A backup that includes dom0 fails when a file in dom0 home has the immutable flag. `qvm-backup` prints "Got empty response from qubesd", and the Qubes Backup wizard shows "Failed to get backup summary: insufficient permissions". The reporter sets that flag to keep the desktop icon positions. Also, qubesd changes the owner of root-owned files in dom0 home to the dom0 user each time it prepares a backup with dom0, even for the wizard's summary.
+A backup that includes dom0 fails when a file in the dom0 home directory has the immutable flag. `qvm-backup` prints "Got empty response from qubesd", and the Qubes Backup wizard shows "Failed to get backup summary: insufficient permissions". Also, qubesd changes the owner of root-owned files in dom0 home to the dom0 user each time it prepares a backup with dom0, even for the wizard's summary.
 
-Before qubesd reads dom0 home, it runs `sudo chown -R <user>` on it, and chown fails on an immutable file. The chown dates from 2012, when `qvm-backup` ran as the dom0 user and couldn't read some root-owned files (QubesOS/qubes-issues#492). Now qubesd reads dom0 home as root, and restore already gives the restored files to the dom0 user, so the chown can go. One thing changes beyond the fix: the archive now records the real owner of root-owned files. The unit test `test_613` asserted that the chown runs, so it now asserts that it doesn't.
+Before qubesd reads dom0 home, it runs `sudo chown -R <user>` on it, and chown fails on an immutable file. The chown dates from 2012, when `qvm-backup` ran as the dom0 user and couldn't read some root-owned files (QubesOS/qubes-issues#492). Now qubesd reads dom0 home as root, and restore already gives the restored files to the dom0 user, so the chown can go. One thing changes beyond the fix: archives will record the real owner of root-owned files. One existing unit test of the backup summary asserted that the chown runs, so it now asserts that it doesn't.
 
-I tested the fix on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with this change, and stock again. Dom0 home had an immutable file and root-owned files. I ran `qvm-backup` and `qvm-backup-restore` as the dom0 user, with a directory in dom0 as the backup destination. With the immutable file, stock failed both times before writing a backup. With the change, the backup and its restore worked, no owner in dom0 home changed, and the wizard showed the summary. The two new integration tests check that a root-owned file keeps its owner and that an immutable file can be backed up and restored. Both pass with the change and fail on stock. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/README.md) has the full logs and screenshots.
+I tested the fix on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with the fix, and stock again. Dom0 home had an immutable file and root-owned files. I ran `qvm-backup` and `qvm-backup-restore` as the dom0 user, with a directory in dom0 as the backup destination. Stock showed both problems in both of its runs. With the fix, backup and restore worked, no owner in dom0 home changed, and the wizard showed the summary. The two new integration tests check that a root-owned file keeps its owner and that an immutable file can be backed up and restored. Both pass with the fix and fail on stock. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/README.md) has the logs of every run and the screenshots.
 
 Qubes OS 4.3 is affected, and the commit cherry-picks cleanly onto `release4.3`.
 
@@ -927,7 +927,7 @@ bk8867-work|AppVM|fedora-44-xfce|red
 
 </details>
 
-<details><summary>Unit test with main's code, the commit and the chown put back; black, pylint, mypy and four unit test modules</summary>
+<details><summary>Unit test with the code of main, of the commit and with the chown put back, then black, pylint, mypy and four unit test modules</summary>
 
 ```
 ### 2026-12-14T21:12:44Z commit 8e49acd89f48dd6d17facc08c8ec612e174b948a tree 131973b2732bdc59159f1c3815f2a73f4ae2d516, base a9419362d5b9acfb72f855c8037f8d7323180505
@@ -989,6 +989,6 @@ losetup: /tmp/tmp.DwKydbwdFj: failed to set up loop device: No such file or dire
 
 Fixes QubesOS/qubes-issues#8867
 
-Models used: patch and verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
+Models used: patch by Claude Opus 5.5 and Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. Claude Opus 5.5 also verified the first version.
 
 Written with AI assistance.

@@ -4,7 +4,7 @@ R4.3 (qubes-builderv2 12fc331)
 
 ### Brief summary
 
-The RPM signing step of Qubes Builder v2 writes the SHA-256 hash and size of files outside the build directory into the signed buildinfo, when the buildinfo lists them. The build executor writes the buildinfo, and the signing host reads it. So a compromised build can get the hash and size of an existing file on the signing host into a signed file, though not its contents. I report it as hardening, since such a build can already get its own RPMs signed. No security impact is shown: the test shows only what the signer records, not who can read it.
+Qubes Builder v2 includes the SHA-256 hash and size of listed files outside the build directory in the buildinfo it signs. A compromised build controls that list, so it can get the hash and size of an existing file on the signing host into the signed buildinfo, though not the contents of that file. I'm reporting this as hardening, because I haven't shown that such a build can read the signed buildinfo back.
 
 ### Steps to reproduce
 
@@ -17,7 +17,7 @@ In a qubes-builderv2 checkout at 12fc331:
    gpg --batch --passphrase '' --quick-gen-key test@example.org
    ```
 
-2. Create a file next to a build directory, and a buildinfo inside that directory which lists the file as `../outside.txt`:
+2. Create a file next to a build directory, and a buildinfo in the build directory that lists the file as `../outside.txt`:
 
    ```
    t=$(mktemp -d) && mkdir "$t/build" && echo secret > "$t/outside.txt"
@@ -30,7 +30,11 @@ In a qubes-builderv2 checkout at 12fc331:
    qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo "$t/build/x.buildinfo" gpg test@example.org; echo "exit $?"
    ```
 
-4. Look at the signed checksums: `grep -A1 '^Signed-Checksums' "$t/build/x.buildinfo"`
+4. Look at the signed checksums:
+
+   ```
+   grep -A1 '^Signed-Checksums' "$t/build/x.buildinfo"
+   ```
 
 ### Expected behavior
 
@@ -48,13 +52,13 @@ Signed-Checksums-Sha256:
 
 ### Additional information
 
-The script hashes `"$dir/$name"` for each file in the `Checksums-Sha256` list without checking the name ([lines 47 to 51](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo#L47-L51)).
+The script computes the hash and size of `"$dir/$name"` for each file in the `Checksums-Sha256` list without checking the name ([lines 47 to 51](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo#L47-L51)).
 
 I ran the steps in the qubesos-ci container image, not on a Qubes OS system.
 
 Proposed fix, with before and after runs of `./qb package sign`: QubesOS/qubes-builderv2#272.
 
-<details><summary>The steps above, run as written against main 12fc331 in the qubesos-ci image</summary>
+<details><summary>The steps above, run as written against 12fc331 in the qubesos-ci image</summary>
 
 ```text
 # qubes-builderv2 main 12fc331b832e7384ceeba902a2af6978464857cc, update-rpmbuildinfo sha256 7cc54462c784a4a338b3b155a68b11bfc7b91a89fd7895e8bdeb5616d88bede9; image qubesos-ci:latest; 2026-12-15T14:47:52Z

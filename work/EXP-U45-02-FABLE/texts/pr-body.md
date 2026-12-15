@@ -1,12 +1,12 @@
-The split GPG playbook lets every client qube add public keys to the vault's keyring without a prompt in dom0. Qubes OS itself ships no rule for key imports, so without this collection qrexec denies the same call.
+The split GPG playbook lets each configured client add public keys to the vault without a prompt in dom0. The default Qubes OS policy denies the same call.
 
-Security grounds: an attacker who controls one configured client can change the keyring of the vault, which is a separate qube. The other clients of that vault then use the attacker's key when they check signatures through it. On Qubes OS 4.3.2, `git verify-commit` in another client accepted a commit signed with that key, while gpg warned that the key isn't certified. The playbook is optional, and `qubes-ansible-setup` isn't in the Qubes OS 4.3 repositories.
+Security grounds: an attacker who controls one configured client can add public keys to the vault, which is a separate qube. Other clients can then verify signatures made with such a key through the vault. On Qubes OS 4.3.2, `git verify-commit` in another client accepted a commit signed with the attacker's key, while gpg warned that the key isn't certified. The playbook is optional, and `qubes-ansible-setup` isn't in the Qubes OS 4.3 repositories.
 
-The policy allows `qubes.GpgImportKey` from every client, and the vault imports whatever it gets without asking. Ask before each import instead, as the [qubes-gpg-import-key(1)](https://github.com/QubesOS/qubes-app-linux-split-gpg/blob/7cf73390709f547cfa5065d74b3c7849183d10ae/doc/qubes-gpg-import-key.rst) man page describes. Keeping `target=` limits the prompt to the configured vault. I left out `default_target=`, because the [split GPG documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/split-gpg.html#advanced-configuration) warns that a preselected target makes these prompts easier to accept by mistake. `qubes.Gpg` keeps its `allow` rule because the vault handles client approval itself. Existing setups will get the new rule the next time the playbook runs.
+The policy allows `qubes.GpgImportKey` from every client, and the vault imports the submitted key without asking. Ask before each import instead, as the [qubes-gpg-import-key(1)](https://github.com/QubesOS/qubes-app-linux-split-gpg/blob/7cf73390709f547cfa5065d74b3c7849183d10ae/doc/qubes-gpg-import-key.rst) man page describes. Keeping `target=` limits the prompt to the configured vault. The rule has no `default_target=`, because the [split GPG documentation](https://doc.qubes-os.org/en/latest/user/security-in-qubes/split-gpg.html#advanced-configuration) warns that a preselected target makes these prompts easier to accept by mistake. `qubes.Gpg` keeps its `allow` rule because the vault handles client approval itself. Existing setups will get the new rule the next time the playbook runs.
 
-I tested it on Qubes OS 4.3.2 with packages built from `main` and from this branch, with a vault and two clients. With `main`, one client imported a key without a prompt, and the other client's check of a signed commit went from "No public key" to accepted. With this branch, dom0 asked first: Cancel kept the key out, and choosing the vault and OK imported it. Signing and verifying still worked. The new check in `tests/verify-split-gpg.yml` fails with the old rule and passes with the new one. The whole `tests/test.yml` passed its split GPG checks with this branch too, and failed only in the split SSH setup of one client, which this change doesn't touch. `yamllint` and `ansible-lint` report nothing new. Logs: PROOF_URL
+I tested the playbook on Qubes OS 4.3.2 with packages built from `main` and from this branch, with a vault and two clients. With `main`, one client imported a key without a prompt. With this branch, dom0 asked first: cancelling the prompt kept the key out, and choosing the vault and OK imported it. Signing and verifying still worked. The new check in `tests/verify-split-gpg.yml` failed with the old rule and passed with the new one. On this test machine, the whole `tests/test.yml` failed on `main` and with this branch alike. In both, client qubes didn't start within qrexec's 120 s timeout during the split SSH setup. `yamllint` and `ansible-lint` reported nothing new. Logs: PROOF_URL
 
-![dom0 prompt for qubes.GpgImportKey from personal, with the Target list open](PROOF_BASE/02-prompt-target-list.png?raw=true)
+![dom0 prompt for qubes.GpgImportKey from personal, with the Target list open](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/TRACKER_SHA/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/02-prompt-target-list.png)
 
 Only `vault-gpg` is listed, and dom0 preselects no target.
 
@@ -269,7 +269,7 @@ RUN_ARM_END stock rc=0
 </details>
 
 <details>
-<summary>After: package built from this branch (prompt, Cancel, OK, then normal use from work)</summary>
+<summary>After: package built from this branch (prompt, cancel, OK, then normal use from work)</summary>
 
 ```
 $ bash /root/proof/scripts/arm-prepare.sh patched /root/proof/rpms/patched/qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch.rpm   # dom0
@@ -374,7 +374,7 @@ vault state before the import: Halted
 === ARM patched prepared 2026-12-15T13:25:27Z
 PREPARE_END rc=0
 
-# Import from personal, cancelled in the prompt:
+# Import from personal, cancelled in the prompt with Escape:
 $ bash /root/proof/scripts/start-import.sh cancel import.sh
 vault state before the import: Halted
 started import cancel (import.sh) pid=31740 at 2026-12-15T13:26:23Z
@@ -650,13 +650,12 @@ RUN_ARM_END reverted rc=0
 </details>
 
 <details>
-<summary>tests/test.yml: the split GPG check on main and on this branch, and the whole file on this branch</summary>
+<summary>tests/verify-split-gpg.yml with the old rule: main plus the new check (tree 4bbdb207)</summary>
 
-Excerpts. Complete logs: [main](PROOF_BASE/logs/ci-base-test.log), [this branch](PROOF_BASE/logs/gpg-ci-patched-test.log), [whole tests/test.yml](PROOF_BASE/logs/full-ci-patched-test.log); an earlier whole run that stopped before split GPG is in [earlier-attempts](PROOF_BASE/logs/earlier-attempts).
+[Complete test log](PROOF_BASE/logs/ci-base-test.log)
 
 ```
-# The split GPG steps of tests/test.yml with the CI job's variables, then tests/cleanup.yml.
-# main 71aa245 plus the new check only (tree 4bbdb207, the same tree as this branch with its template line reverted):
+# The split GPG steps of tests/test.yml with the CI job's variables, then tests/cleanup.yml:
 $ bash /root/proof/scripts/ci-arm.sh base /root/proof/rpms/stock/qubes-ansible-setup-0.2.0-1.fc41.noarch.rpm reduced   # dom0
 === CI base (reduced) start 2026-12-15T13:44:54Z boot_id=4ee5ac55-a863-4863-b69b-b0967a840ccb
 	package qubes-ansible-setup-0.2.0-1.fc41.noarch is already installed
@@ -703,14 +702,17 @@ fatal: [localhost]: FAILED! => {
     "evaluated_to": false,
     "msg": "Assertion failed"
 }
+```
 
-PLAY RECAP *********************************************************************
-ci-tpl-fedora-44-xfce      : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
-ci-vault-gpg               : ok=4    changed=0    unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
-ci-work                    : ok=6    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
-localhost                  : ok=24   changed=12   unreachable=0    failed=1    skipped=2    rescued=0    ignored=0   
+</details>
 
-# this branch (tree 0713fb8d):
+<details>
+<summary>tests/verify-split-gpg.yml on this branch (tree 0713fb8d)</summary>
+
+[Complete test log](PROOF_BASE/logs/gpg-ci-patched-test.log)
+
+```
+# The split GPG steps of tests/test.yml with the CI job's variables, then tests/cleanup.yml:
 $ bash /root/proof/scripts/ci-arm.sh patched /root/proof/rpms/patched/qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch.rpm reduced   # dom0
 === CI patched (reduced) start 2026-12-15T14:18:24Z boot_id=4ee5ac55-a863-4863-b69b-b0967a840ccb
 	package qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch is already installed
@@ -755,14 +757,133 @@ ok: [localhost] => {
     "changed": false,
     "msg": "All assertions passed"
 }
+```
+
+</details>
+
+<details>
+<summary>The whole tests/test.yml, as the CI job runs it, on main and on this branch</summary>
+
+Complete logs: [main](PROOF_BASE/logs/full-main-test.log), [run 1](PROOF_BASE/logs/full-branch-run1-test.log), [run 2](PROOF_BASE/logs/full-branch-run2-test.log), [run 3](PROOF_BASE/logs/full-branch-run3-test.log).
+
+```
+# dom0's qube start errors during each whole run:
+$ cat logs/full-runs-journal.log
+== branch run 1: journalctl --since '2026-12-15 13:52:00' --until '2026-12-15 14:15:10' | grep -E 'Start failed|refused|denied'
+2026-12-15T14:06:53+00:00 dom0 qubesd[2469]: ERROR: vm.disp-mgmt-ci-personal: Start failed: Cannot connect to qrexec agent for 600 seconds, see /var/log/xen/console/guest-disp-mgmt-ci-personal.log for details
+== branch run 2: journalctl --since '2026-12-15 14:27:15' --until '2026-12-15 15:01:30' | grep -E 'Start failed|refused|denied'
+2026-12-15T14:35:25+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-personal.log for details
+2026-12-15T14:38:04+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-personal.log for details
+2026-12-15T14:40:50+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-personal.log for details
+2026-12-15T14:44:30+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-work.log for details
+== main: journalctl --since '2026-12-15 15:42:50' --until '2026-12-15 16:10:25' | grep -E 'Start failed|refused|denied'
+2026-12-15T15:52:32+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-work.log for details
+2026-12-15T15:55:01+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-work.log for details
+2026-12-15T15:57:35+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-work.log for details
+2026-12-15T16:00:49+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-personal.log for details
+== branch run 3: journalctl --since '2026-12-15 16:10:20' --until '2026-12-15 16:26:00' | grep -E 'Start failed|refused|denied'
+2026-12-15T16:17:33+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-personal.log for details
+2026-12-15T16:18:23+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-work.log for details
+2026-12-15T16:20:18+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-personal.log for details
+2026-12-15T16:21:18+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: Cannot connect to qrexec agent for 120 seconds, see /var/log/xen/console/guest-ci-work.log for details
+2026-12-15T16:22:08+00:00 dom0 qubesd[2469]: ERROR: vm.ci-personal: Start failed: internal error: libxenlight failed to create new domain 'ci-personal'
+2026-12-15T16:23:06+00:00 dom0 qubesd[2469]: ERROR: vm.ci-work: Start failed: internal error: libxenlight failed to create new domain 'ci-work'
+
+# main, unmodified (tree 3fa59bcf), sys-net as update qube:
+$ bash /root/proof/scripts/ci-arm.sh main /root/proof/rpms/stock/qubes-ansible-setup-0.2.0-1.fc41.noarch.rpm full   # dom0
+=== CI main (full) start 2026-12-15T15:42:52Z boot_id=4ee5ac55-a863-4863-b69b-b0967a840ccb
+qubes-ansible-setup-0.2.0-1.ga86acc0.f########################################
+qubes-ansible-setup-0.2.0-1.fc41.noarch
+checkout: /home/user/ci/ci-main, 71aa2456e23875fcb8353af684811cb7d800d214 tree 3fa59bcf030ad07895e12b6aa67be149665d6644 (main, unmodified)
+$ grep GpgImportKey playbooks/templates/split-gpg.policy.j2
+qubes.GpgImportKey * {{ client }} @default allow target={{ vault }}
+$ sudo ansible-playbook -vvvv tests/test.yml -e test_template=fedora-44-xfce -e test_prefix=ci
+test rc=2
+$ sudo ansible-playbook -vvvv tests/cleanup.yml -e test_template=fedora-44-xfce -e test_prefix=ci
+cleanup rc=0
+PLAY [Install split-GPG RPC policy] ********************************************
+
+TASK [Write per-vault qubes.Gpg allow policy] **********************************
+task path: /home/user/ci/ci-main/playbooks/split_gpg.yml:179
+--
+PLAY RECAP *********************************************************************
+ci-personal                : ok=11   changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+ci-tpl-fedora-44-xfce      : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+ci-vault-gpg               : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+ci-vault-ssh               : ok=15   changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+ci-work                    : ok=1    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+localhost                  : ok=49   changed=24   unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
 
 PLAY RECAP *********************************************************************
-ci-tpl-fedora-44-xfce      : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
-ci-vault-gpg               : ok=8    changed=1    unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
-ci-work                    : ok=9    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
-localhost                  : ok=26   changed=12   unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+localhost                  : ok=2    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
 
-# The whole tests/test.yml on this branch, as the CI job runs it, with sys-net as update qube:
+no ci-* qubes left
+30-split-gpg-ci-vault-gpg.policy
+30-split-ssh-ci-vault-ssh.policy
+=== CI main end 2026-12-15T16:10:22Z
+# from logs/full-main-test.log, where ci-work drops out:
+TASK [split_ssh : Write split-SSH vault qube name] *****************************
+task path: /tmp/tmp.m58nlYzXPF/roles/split_ssh/tasks/client-appvm.yml:8
+Loading collection qubesos.core from /usr/share/ansible/collections/ansible_collections/qubesos/core
+CMD IS: /bin/sh -c 'echo ~root && sleep 0'
+CMD: /bin/sh -c 'echo ~root && sleep 0'
+Local cmd: [b'qrexec-client-vm', b'ci-work', b'qubes.VMRootShell']
+<ci-work> RUN [b'qrexec-client-vm', b'ci-work', b'qubes.VMRootShell']
+CMD IS: /bin/sh -c 'echo "`pwd`" && sleep 0'
+CMD: /bin/sh -c 'echo "`pwd`" && sleep 0'
+Local cmd: [b'qrexec-client-vm', b'ci-work', b'qubes.VMRootShell']
+<ci-work> RUN [b'qrexec-client-vm', b'ci-work', b'qubes.VMRootShell']
+CMD IS: /bin/sh -c '( umask 77 && mkdir -p "` echo ~/.ansible/tmp `"&& mkdir "` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `" && echo ansible-tmp-1797350118.001045-772-11025439863378="` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `" ) && sleep 0'
+CMD: /bin/sh -c '( umask 77 && mkdir -p "` echo ~/.ansible/tmp `"&& mkdir "` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `" && echo ansible-tmp-1797350118.001045-772-11025439863378="` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `" ) && sleep 0'
+Local cmd: [b'qrexec-client-vm', b'ci-work', b'qubes.VMRootShell']
+<ci-work> RUN [b'qrexec-client-vm', b'ci-work', b'qubes.VMRootShell']
+[ERROR]: Task failed: Failed to create temporary directory. In some cases, you may have been able to authenticate and did not have permissions on the target directory. Consider changing the remote tmp path in ansible.cfg to a path rooted in "/tmp", for more error information use -vvv. Failed command was: ( umask 77 && mkdir -p "` echo ~/.ansible/tmp `"&& mkdir "` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `" && echo ansible-tmp-1797350118.001045-772-11025439863378="` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `" ), exited with result 126, stderr output: Request refused
+Origin: /tmp/tmp.m58nlYzXPF/roles/split_ssh/tasks/client-appvm.yml:8:3
+
+6     fail_msg: "'split_ssh_vault' is required (e.g. 'vault-ssh')."
+7
+8 - name: Write split-SSH vault qube name
+    ^ column 3
+
+fatal: [ci-work]: UNREACHABLE! => {
+    "changed": false,
+    "msg": "Task failed: Failed to create temporary directory. In some cases, you may have been able to authenticate and did not have permissions on the target directory. Consider changing the remote tmp path in ansible.cfg to a path rooted in \"/tmp\", for more error information use -vvv. Failed command was: ( umask 77 && mkdir -p \"` echo ~/.ansible/tmp `\"&& mkdir \"` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `\" && echo ansible-tmp-1797350118.001045-772-11025439863378=\"` echo ~/.ansible/tmp/ansible-tmp-1797350118.001045-772-11025439863378 `\" ), exited with result 126, stderr output: Request refused",
+    "unreachable": true
+}
+
+# this branch, run 3, right after the run on main, same conditions:
+$ bash /root/proof/scripts/ci-arm.sh patched /root/proof/rpms/patched/qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch.rpm full   # dom0
+=== CI patched (full) start 2026-12-15T16:10:22Z boot_id=4ee5ac55-a863-4863-b69b-b0967a840ccb
+qubes-ansible-setup-0.2.0-1.fc41      ########################################
+qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch
+checkout: /home/user/ci/ci-patched, a86acc0099e360be27ad15a7ef724949a0bf6d40 tree 0713fb8ded7dcd3d1aaf5f534dbd89fe3546a187 (the branch)
+$ grep GpgImportKey playbooks/templates/split-gpg.policy.j2
+qubes.GpgImportKey * {{ client }} @default ask target={{ vault }}
+$ sudo ansible-playbook -vvvv tests/test.yml -e test_template=fedora-44-xfce -e test_prefix=ci
+test rc=2
+$ sudo ansible-playbook -vvvv tests/cleanup.yml -e test_template=fedora-44-xfce -e test_prefix=ci
+cleanup rc=0
+<ci-personal> return code: 4
+<ci-personal> Stopping disp-mgmt-ci-personal
+<ci-work> stderr: b''
+<ci-work> return code: 4
+<ci-work> Stopping disp-mgmt-ci-work
+
+PLAY RECAP *********************************************************************
+ci-personal                : ok=1    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+ci-tpl-fedora-44-xfce      : ok=1    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+ci-vault-ssh               : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+ci-work                    : ok=1    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
+localhost                  : ok=19   changed=10   unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+
+PLAY RECAP *********************************************************************
+localhost                  : ok=2    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
+
+no ci-* qubes left
+no ci-* policy files left
+=== CI patched end 2026-12-15T16:25:53Z
+
+# this branch, run 2 (sys-net as update qube), the run that got furthest:
 $ bash /root/proof/scripts/ci-arm.sh patched /root/proof/rpms/patched/qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch.rpm full   # dom0
 === CI patched (full) start 2026-12-15T14:27:18Z boot_id=4ee5ac55-a863-4863-b69b-b0967a840ccb
 	package qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch is already installed
@@ -794,37 +915,7 @@ no ci-* qubes left
 30-split-gpg-ci-vault-gpg.policy
 30-split-ssh-ci-vault-ssh.policy
 === CI patched end 2026-12-15T15:01:26Z
-# from logs/full-ci-patched-test.log (-vvvv), the one failure, in the split SSH client step for ci-personal:
-TASK [split_ssh : Write split-SSH vault qube name] *****************************
-task path: /tmp/tmp.8ZdftYVPtM/roles/split_ssh/tasks/client-appvm.yml:8
-Loading collection qubesos.core from /usr/share/ansible/collections/ansible_collections/qubesos/core
-CMD IS: /bin/sh -c 'echo ~root && sleep 0'
-CMD: /bin/sh -c 'echo ~root && sleep 0'
-Local cmd: [b'qrexec-client-vm', b'ci-personal', b'qubes.VMRootShell']
-<ci-personal> RUN [b'qrexec-client-vm', b'ci-personal', b'qubes.VMRootShell']
-CMD IS: /bin/sh -c 'echo "`pwd`" && sleep 0'
-CMD: /bin/sh -c 'echo "`pwd`" && sleep 0'
-Local cmd: [b'qrexec-client-vm', b'ci-personal', b'qubes.VMRootShell']
-<ci-personal> RUN [b'qrexec-client-vm', b'ci-personal', b'qubes.VMRootShell']
-CMD IS: /bin/sh -c '( umask 77 && mkdir -p "` echo ~/.ansible/tmp `"&& mkdir "` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `" && echo ansible-tmp-1797345500.563031-765-256563745048082="` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `" ) && sleep 0'
-CMD: /bin/sh -c '( umask 77 && mkdir -p "` echo ~/.ansible/tmp `"&& mkdir "` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `" && echo ansible-tmp-1797345500.563031-765-256563745048082="` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `" ) && sleep 0'
-Local cmd: [b'qrexec-client-vm', b'ci-personal', b'qubes.VMRootShell']
-<ci-personal> RUN [b'qrexec-client-vm', b'ci-personal', b'qubes.VMRootShell']
-[ERROR]: Task failed: Failed to create temporary directory. In some cases, you may have been able to authenticate and did not have permissions on the target directory. Consider changing the remote tmp path in ansible.cfg to a path rooted in "/tmp", for more error information use -vvv. Failed command was: ( umask 77 && mkdir -p "` echo ~/.ansible/tmp `"&& mkdir "` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `" && echo ansible-tmp-1797345500.563031-765-256563745048082="` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `" ), exited with result 126, stderr output: Request refused
-Origin: /tmp/tmp.8ZdftYVPtM/roles/split_ssh/tasks/client-appvm.yml:8:3
-
-6     fail_msg: "'split_ssh_vault' is required (e.g. 'vault-ssh')."
-7
-8 - name: Write split-SSH vault qube name
-    ^ column 3
-
-fatal: [ci-personal]: UNREACHABLE! => {
-    "changed": false,
-    "msg": "Task failed: Failed to create temporary directory. In some cases, you may have been able to authenticate and did not have permissions on the target directory. Consider changing the remote tmp path in ansible.cfg to a path rooted in \"/tmp\", for more error information use -vvv. Failed command was: ( umask 77 && mkdir -p \"` echo ~/.ansible/tmp `\"&& mkdir \"` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `\" && echo ansible-tmp-1797345500.563031-765-256563745048082=\"` echo ~/.ansible/tmp/ansible-tmp-1797345500.563031-765-256563745048082 `\" ), exited with result 126, stderr output: Request refused",
-    "unreachable": true
-}
-
-# the split GPG policy checks in the same run:
+# from logs/full-branch-run2-test.log, the split GPG policy checks:
 TASK [Assert GPG policy allows client to vault] ********************************
 task path: /home/user/ci/ci-patched/tests/verify-split-gpg.yml:59
 ok: [localhost] => {
@@ -838,14 +929,6 @@ ok: [localhost] => {
     "changed": false,
     "msg": "All assertions passed"
 }
-
-PLAY RECAP *********************************************************************
-ci-personal                : ok=1    changed=0    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0   
-ci-tpl-fedora-44-xfce      : ok=2    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
-ci-vault-gpg               : ok=8    changed=1    unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
-ci-vault-ssh               : ok=25   changed=6    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0   
-ci-work                    : ok=31   changed=1    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
-localhost                  : ok=55   changed=25   unreachable=0    failed=0    skipped=4    rescued=0    ignored=0   
 ```
 
 </details>
@@ -853,56 +936,28 @@ localhost                  : ok=55   changed=25   unreachable=0    failed=0    s
 <details>
 <summary>Lint: yamllint, ansible-lint and shellcheck on main and on this branch</summary>
 
+Complete outputs: [main](PROOF_BASE/lint/lint-main.txt), [this branch](PROOF_BASE/lint/lint-branch.txt).
+
 ```
-# CI's lint commands on main and on this branch (outputs in lint/):
+# CI's lint commands on main and on this branch:
 $ diff lint-main.txt lint-branch.txt
 1c1
 < == commit 71aa2456e23875fcb8353af684811cb7d800d214 tree 3fa59bcf030ad07895e12b6aa67be149665d6644
 ---
 > == commit a86acc0099e360be27ad15a7ef724949a0bf6d40 tree 0713fb8ded7dcd3d1aaf5f534dbd89fe3546a187
-$ cat lint-branch.txt
+# lint-branch.txt: the commands, their exit codes, and the files the 6 warnings are in:
 == commit a86acc0099e360be27ad15a7ef724949a0bf6d40 tree 0713fb8ded7dcd3d1aaf5f534dbd89fe3546a187
 $ yamllint .
 rc=0
 $ ansible-lint
-<venv>/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-  from cryptography.hazmat.primitives.asymmetric.dsa import (
-WARNING  <venv>/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-WARNING  <venv>/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-WARNING  <venv>/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-WARNING  <venv>/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-WARNING  Found incompatible custom yamllint configuration (.yamllint), please either remove the file or edit it to comply with:
-  - comments-indentation must be false
-  - braces.max-spaces-inside must be 1
-  - octal-values.forbid-implicit-octal must be true
-  - octal-values.forbid-explicit-octal must be true.
-
-Read https://docs.ansible.com/projects/lint/rules/yaml/ for more details regarding why we have these requirements. Fix mode will not be available.
-WARNING  Listing 6 violation(s) that are fatal
-jinja[spacing]: Jinja2 spacing could be improved: {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }} {%- else -%} {{ item }} {%- endif -%} -> {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}[/] (warning)
 playbooks/qsvc.yml:43:15 Jinja2 template rewrite recommendation: `{%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}`.[/]
-
-jinja[spacing]: Jinja2 spacing could be improved: {%- if qubes_u2f_reboot | default(false) | bool and qubes_facts.state | lower == "running" -%}restarted {%- elif qubes_facts.state | lower == "running" -%}running {%- else -%}halted {%- endif -%} -> {%- if qubes_u2f_reboot | default(false) | bool and qubes_facts.state | lower == "running" -%}restarted{%- elif qubes_facts.state | lower == "running" -%}running{%- else -%}halted{%- endif -%} (warning)
 playbooks/qubes_u2f.yml:79:16 Jinja2 template rewrite recommendation: `{%- if qubes_u2f_reboot | default(false) | bool and qubes_facts.state | lower == "running" -%}restarted{%- elif qubes_facts.state | lower == "running" -%}running{%- else -%}halted{%- endif -%}`.
-
-jinja[spacing]: Jinja2 spacing could be improved: {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }} {%- else -%} {{ item }} {%- endif -%} -> {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}[/] (warning)
 playbooks/split_gpg.yml:96:15 Jinja2 template rewrite recommendation: `{%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}`.[/]
-
-jinja[spacing]: Jinja2 spacing could be improved: {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }} {%- else -%} {{ item }} {%- endif -%} -> {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}[/] (warning)
 playbooks/split_gpg.yml:108:15 Jinja2 template rewrite recommendation: `{%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}`.[/]
-
-jinja[spacing]: Jinja2 spacing could be improved: {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }} {%- else -%} {{ item }} {%- endif -%} -> {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}[/] (warning)
 playbooks/split_ssh.yml:103:15 Jinja2 template rewrite recommendation: `{%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}`.[/]
-
-jinja[spacing]: Jinja2 spacing could be improved: {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }} {%- else -%} {{ item }} {%- endif -%} -> {%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}[/] (warning)
 playbooks/split_ssh.yml:116:15 Jinja2 template rewrite recommendation: `{%- if hostvars[item].qubes_facts.properties.klass == 'AppVM' -%} {{ hostvars[item].qubes_facts.properties.template }}{%- else -%} {{ item }}{%- endif -%}`.[/]
-
-Read documentation for instructions on how to ignore specific rule violations.
-
 # Rule Violation Summary
-
   6 jinja profile:basic tags:formatting
-
 Passed: 0 failure(s), 6 warning(s) in 49 files processed of 57 encountered. Last profile that met the validation criteria was 'min'.
 rc=0
 $ git ls-files -z | xargs -0 file --mime-type | \

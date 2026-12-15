@@ -6,10 +6,10 @@ What breaks: after `qubes-builder.install`, Salt's `pkg.installed` state reports
 
 Why: both lists name something that isn't a package name. `pacman-key` is a command in the `pacman` package on Fedora 42, 43 and 44 (dnf resolves it through the file, `repoquery --whatprovides pacman-key` finds no package). `nodejs` is a package name on Fedora 42 and 43; on Fedora 44 it is only a provide of `nodejs22`. Salt checks the result by package name, so it reports both as failed. `pacman` is already in the qubes-builder list; `qubes-doc` builds on `fedora-42`, where `nodejs` is fine.
 
-How to see it: with the gh key fixed (unman/shaker#37), `qubesctl --skip-dom0 --targets=<template clone> state.apply qubes-builder.install` on a clone of `fedora-43-minimal`; the result line for `qubes-builder_install` names `pacman-key`. On main the signature failure for gh hides it.
+Observed on 12 December in a Fedora 44 qube with the gh key fixed (unman/shaker#37): `qubesctl --skip-dom0 --targets=<qube> state.apply qubes-builder.install` names `pacman-key`. The Fedora 43 minimal template was not tested successfully.
 
 Possible fix (not prepared): drop `pacman-key` from `qubes-builder/install.sls`, because `pacman` provides the command.
 
-Evidence: `PR-37/logs/package-names.txt` (dnf resolution of both lists on Fedora 42, 43 and 44 and `repoquery --whatprovides`), the 12 Dec live logs in `proofs/unman__shaker__gh-signing-key/logs/state-qubes-*-patched.log`, and this lane's template run (`PR-37/logs/live-templates/`).
+Evidence: `PR-37/logs/package-names.txt` (dnf resolution of the doc list on Fedora 42 and 44 and builder on 43 and 44), and the 12 Dec live logs in `proofs/unman__shaker__gh-signing-key/logs/state-qubes-*-patched.log`. The 15 Dec template run did not reach a usable package result.
 
 Status: non-security and not reported by a user, so it stays here (user decision of 14 Dec and marmarek's qubes-devel request).

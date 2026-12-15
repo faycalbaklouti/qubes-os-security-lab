@@ -1,0 +1,1 @@
+I read this as checking the exact `Open` / `Merged` / `Closed` section in `docs/submissions.md` for every referenced issue/PR and comparing all numbers, dates, versions, and quotes between base and plus. I'll stop when this final verification cell completes.

@@ -1,0 +1,1 @@
+I read this as a council review task - I will read PROMPT.md and all referenced artifacts, verify claims against the codebase and skills, and deliver the review in the exact required sections. I'll stop when the review verdict and all requested sections are complete.

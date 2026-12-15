@@ -1,14 +1,14 @@
 ### Qubes OS release
 
-R4.3 (`qubes-video-companion-dom0` 4.3.2)
+R4.3 (`qubes-video-companion-dom0` 4.3.2-1)
 
 ### Brief summary
 
-`qvm-device webcam list` fails in dom0 while a running qube has a malformed webcam entry in its QubesDB. This needs `qubes-video-companion-dom0` in dom0. I reproduced it from a throwaway app qube, and any running qube can do the same, because each qube writes its own webcam entries. qubesd keeps running. The effect is a denial of service, not a security issue.
+`qvm-device webcam list` fails in dom0 while a running qube has a malformed webcam entry in its QubesDB. I reproduced it from a throwaway app qube. qubesd keeps running. The effect is a denial of service, not a security issue.
 
 ### Steps to reproduce
 
-1. Have `qubes-video-companion-dom0` 4.3.2 installed in dom0.
+1. Have `qubes-video-companion-dom0` 4.3.2-1 installed in dom0.
 2. Start a throwaway app qube and, as root in it, write one entry:
 
    ```sh
@@ -45,9 +45,9 @@ The qubesd journal shows an unhandled exception each time:
 
 ### Additional information
 
-The extension [reads the webcam entries](https://github.com/QubesOS/qubes-video-companion/blob/59c77ad47812a9d540879420c1687540ee093257/core3ext/qvc/__init__.py#L277-L298) of every running qube. It [doesn't check](https://github.com/QubesOS/qubes-video-companion/blob/59c77ad47812a9d540879420c1687540ee093257/core3ext/qvc/__init__.py#L98-L121) whether a webcam is its own parent, so a self-reference recurses until Python raises `RecursionError`.
+The Qubes Video Companion extension [follows a webcam's parent](https://github.com/QubesOS/qubes-video-companion/blob/59c77ad47812a9d540879420c1687540ee093257/core3ext/qvc/__init__.py#L98-L121) without checking whether it points back to the same webcam, so it recurses until Python raises `RecursionError`.
 
-Fix: QubesOS/qubes-video-companion#49 ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/901b079b0f6b64c76f99fff7d758485fe2fc704a/proofs/QubesOS__qubes-video-companion__49/README.md)). With it, the command lists the webcam and exits 0 for all three entries, and qubesd logs a warning instead. I didn't test attaching such a device to a running qube.
+Fix: QubesOS/qubes-video-companion#49 ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/901b079b0f6b64c76f99fff7d758485fe2fc704a/proofs/QubesOS__qubes-video-companion__49/README.md)). With the fix, the command lists the webcam and exits 0 in all three cases. qubesd logs a warning instead. I didn't test attaching such a device to a running qube.
 
 <details><summary>Run before the fix on Qubes OS 4.3.2: package built from release4.3 (tag v4.3.2-1), backend qube renamed</summary>
 

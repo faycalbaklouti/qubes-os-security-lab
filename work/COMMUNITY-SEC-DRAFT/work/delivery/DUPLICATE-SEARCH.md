@@ -41,3 +41,27 @@ Anonymous REST calls, 14 Dec 2026, about 20:14 UTC:
 - Heads unchanged: qubes-mcp `9bf3b7d`, qubes-salt-config `44d565d`, qubes-air `0fc61e9`, qubes-bsd-guests `2394eb6`.
 - Newest issues and PRs: qubes-mcp still only #1; qubes-salt-config #91-#93 are bot pin bumps; qubes-air #120-#122 are a CI issue by the owner and dependabot PRs; qubes-bsd-guests has none. None covers a finding of these reports.
 - qubes-bsd-guests private vulnerability reporting: `{"enabled": false}`, so the contact request is the channel unless the maintainer switches the form on before the judge posts.
+
+## Recheck before queueing, 15 Dec 2026 10:37-11:06 UTC
+
+| Repository | Issues and PRs updated since 14 Dec (search API) | By faycalbaklouti | Head (`git ls-remote`) |
+|---|---|---|---|
+| alex-schose/qubes-mcp | 0 | 0 | `9bf3b7df5118df678fe6c02333120580f17542f5`, the tested commit |
+| slchris/qubes-air | 0 | 0 | `0fc61e9ad4730206cdd8d3601bdfb81443b935a3`, the tested commit |
+| slchris/qubes-salt-config | 1: #93, the CLI pin bump by github-actions (closed), noted on 14 Dec | 0 | `44d565d5295138f0c51b6024f56246aa4b583afd`; the cited files are unchanged from `08470ce` |
+| Nio692001/qubes-bsd-guests | 0 issues, 0 PRs, 0 advisories; private reporting `{"enabled": false}` | 0 | `7824c4da4eaa4ec72137f46003bce1b0fcde88e0`, tag `openbsd-drop2`; details in `qubes-bsd-guests/DUPLICATE-SEARCH-20261215.md` |
+
+`tracker/docs/submissions.md` (copy of 07:25 UTC) has no entry for any of the four repositories. Result: no duplicate; nothing of ours or anyone's covers these findings.
+
+## Recheck, 15 Dec 2026 13:25 UTC
+
+Anonymous REST and search API (search 10 of 10 left, core 28 of 60 before the calls), `git ls-remote`, the forum JSON and the lab copies.
+
+| Repository | Issues and PRs updated since 11:00 UTC | By faycalbaklouti | Head |
+|---|---|---|---|
+| alex-schose/qubes-mcp | 0 | 0 | `9bf3b7df5118df678fe6c02333120580f17542f5` |
+| slchris/qubes-air | 0 | 0 | `0fc61e9ad4730206cdd8d3601bdfb81443b935a3` |
+| slchris/qubes-salt-config | 0 | 0 | `44d565d5295138f0c51b6024f56246aa4b583afd` |
+| Nio692001/qubes-bsd-guests | 0; advisories `[]`; private reporting `{"enabled": false}` | 0 | `7824c4da4eaa4ec72137f46003bce1b0fcde88e0`, tags `openbsd-drop1` and `openbsd-drop2` only |
+
+Forum thread 44607: 21 posts, last at 02:27 UTC, nothing new. `tracker/docs/submissions.md` (copy of 12:52 UTC): no entry for the four repositories. JUDGE-QUEUE: the six items are in `items/` with their `held/` notes; nothing in `claimed/` or `done/`. Result: no duplicate.

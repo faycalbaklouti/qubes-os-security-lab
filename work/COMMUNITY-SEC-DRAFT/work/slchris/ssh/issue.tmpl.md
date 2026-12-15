@@ -1,37 +1,41 @@
-Title: A remote-work qube can bypass RemoteVM policy via the relay SSH service [sec:low]
+Title: Security: a remote-work qube can bypass local RemoteVM policy via the relay SSH service [sec:low]
 
-A compromised local qube tagged for remote work can skip the dom0 prompt for Exec on a RemoteVM by calling the SSH transport service on the relay directly. It controls the argument of its own call, which names the RemoteVM and the service. dom0 allows that call without asking, while Exec addressed to the RemoteVM needs a confirmation. The rule is in `dom0-scripts/policy.d/30-qubes-air.policy`, whose header calls the local dom0 [the only trusted authorization decision point](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L22). Only installs that use this file and the SSH transport are affected. The [README](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/readme.md#L109-L110) directs users to qubes-salt-config. Its [SSH policy](https://github.com/slchris/qubes-salt-config/blob/08470ce01229f97eb4d4c247250c96f5aad9cf15/salt/mgmt/remotevm/policy.sls#L8-L10) has no such rule. I tested this on Qubes OS 4.3.2: under a hand-written test policy, both direct calls of the test reached the SSH transport script on the relay. The `ssh` there was a stub that printed its arguments, so nothing ran on a remote host. A remote Qubes host would still apply its own policy to the forwarded call.
+A compromised remote-work qube can skip the local dom0 prompt for Exec on a RemoteVM by calling the SSH transport service on the relay directly. The qube controls the argument of its own call, which names the RemoteVM and the service. The policy, `dom0-scripts/policy.d/30-qubes-air.policy`, allows the direct call but requires confirmation for Exec addressed to the RemoteVM. Its header says [`唯一可信授权决策点 = 本地 dom0`](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L22), which means that the local dom0 is the only trusted authorization decision point. The affected setup uses this policy in dom0 and the SSH transport service on the relay. The [README](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/readme.md?plain=1#L109-L110) directs users to qubes-salt-config, and the [RemoteVM policy](https://github.com/slchris/qubes-salt-config/blob/08470ce01229f97eb4d4c247250c96f5aad9cf15/salt/mgmt/remotevm/policy.sls#L8-L10) there has no rule for the relay. I tested this on Qubes OS 4.3.2: under a hand-written test policy, two direct calls reached the SSH transport script on the relay. The `ssh` in the relay qube was a stub that printed its arguments, so nothing ran on a remote host. A remote Qubes host would still apply its own policy to the forwarded call.
 
-The test used qubes-air at `0fc61e9` (v0.2.3) and qubes-core-qrexec 4.3.15. `work` carried the `remote-work` tag. `remote-dev1` was a RemoteVM behind the relay qube, with the `remote-zone` tag. dom0 used a hand-written test policy with the rules of this file for RemoteVMs and the relay, not the file itself. In `work`:
+The test used qubes-air at `0fc61e9` (v0.2.3) and qubes-core-qrexec 4.3.15. `work` had the `remote-work` tag. The qube `relay` had the `relay` tag. `remote-dev1` was a RemoteVM tagged `remote-zone`, behind that relay, on the gRPC transport. For a Ping call addressed to it, the test switched its `transport_rpc` to the SSH transport service and back. The direct calls name the SSH transport service themselves, so they don't use that setting. dom0 used a hand-written test policy, not the policy file itself. The test policy had sections A and B of the policy file, with one change: the deny on [line 71](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L71) had only `work` as source. The test policy also had rules from the gRPC policy of qubes-salt-config, because the same runs tested both transports. In `work`:
 
 ```
 qrexec-client-vm relay qubesair.SSHProxy+remote-dev1+qubesair.Exec </dev/null
 ```
 
-I expected dom0 to refuse the direct call. For Exec addressed to the RemoteVM, the policy asks for confirmation. The call printed:
+I expected dom0 to refuse the direct call. The call printed the following, and the test script added the `EXIT` line:
 
 ```
 {{lines:traces/ssh.run-1-with-direct-allow.log:7-9}}
 ```
 
-`SSH_PROXY_REACHED` is the output of the stub. A second direct call, for `qubes.VMRootShell` on another RemoteVM, reached the stub too. Both direct calls reached it in runs 1 and 3. In run 2, without the direct allow rule in the test policy, dom0 refused both (exit 126), and Ping addressed to `remote-dev1` still reached the transport.
+`SSH_PROXY_REACHED` is the output of the stub. The second direct call named a different RemoteVM and `qubes.VMRootShell`, and it reached the stub too. The test policy had no allow rule for calls addressed to that RemoteVM. In runs 1 and 3 both direct calls reached the stub. In run 2, without the direct allow rules in the test policy, dom0 refused both (exit 126), and Ping addressed to `remote-dev1` still reached the transport.
 
-[Line 68](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L68) allows a qube tagged `remote-work` to call the transport service on a relay directly. The comments in the file assume that dom0 authorizes the rewritten call a second time ([lines 31-33](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L31-L33) and [62-65](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L62-L65)). Note `[C1]` in the file leaves open [which source dom0 uses](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L153-L154) for that second call. qrexec 4.3 checks the policy once, for the original call to the RemoteVM. It takes the rewritten service name from [the answer](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/qrexec/policy/parser.py#L836-L857) and [runs that service on the relay](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L1203-L1271). So only a direct call ever matches line 68.
+[Line 68](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L68) allows a qube tagged `remote-work` to call the transport service on a relay directly. The comments in the file assume that dom0 authorizes the rewritten call a second time ([lines 31-33](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L31-L33) and [62-65](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L62-L65)). Note `[C1]` in the file leaves open [which source dom0 uses](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L153-L154) for that second call. But qrexec 4.3 checks the policy once, for the original call to the RemoteVM. The qrexec daemon takes the rewritten service name from [the policy answer](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/qrexec/policy/parser.py#L836-L857) and [runs that service on the relay](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L1203-L1277). So only a direct call ever matches line 68.
 
-With line 68 removed, the policy parser of qrexec 4.3.15 refused both direct calls on the shipped file. Its decisions for the three calls addressed to `remote-dev1` stayed the same. The deny on line 71 then refuses every direct call. The comments on lines 31-33, 62-65 and 70 and note `[C1]` would need the same correction. So would the two documents that cite line 68, [`docs/grpc-transport-design.md`](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/grpc-transport-design.md#L158-L160) and [`docs/architecture.md`](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/architecture.md#L95-L96). The gRPC policy in qubes-salt-config has the same kind of rule: SALT_CONFIG_ISSUE_URL
+On the shipped file, the policy parser of qrexec 4.3.15 allows both direct calls. Without line 68, the parser refuses both direct calls. Both direct calls then match the deny on line 71 of the original file. The decisions for calls addressed to `remote-dev1` stay the same. The offline check tagged both RemoteVMs `remote-zone`. The live test tagged only the first.
 
-The [security controls document](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/security-controls.md#L641) lists deleting or hardening the SSH transport as an open decision. Do you plan to keep it?
+The comments and note `[C1]` need correcting. So do the two design documents that cite line 68, [`docs/grpc-transport-design.md`](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/grpc-transport-design.md?plain=1#L158-L160) and [`docs/architecture.md`](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/architecture.md?plain=1#L95-L96). The comment on [line 70](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/dom0-scripts/policy.d/30-qubes-air.policy#L70) refers to any other source and would need rewording.
+
+The [security controls document](https://github.com/slchris/qubes-air/blob/0fc61e9ad4730206cdd8d3601bdfb81443b935a3/docs/security-controls.md?plain=1#L641) lists deleting or hardening the SSH transport as an open decision. Do you plan to keep it? If so, line 68 should go.
 
 Setup, policies, parser checks and the three runs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/slchris__qubes-air__direct-transport-calls/ssh.md
+
+The gRPC policy in qubes-salt-config has the same kind of rule: SALT_CONFIG_ISSUE_URL
 
 <details>
 <summary>Run 1, test policy with the direct allow rules: both direct calls reach the SSH transport</summary>
 
-The SSH calls of the test, in order, all in `work`. `remote-dev2` is a second RemoteVM without the `remote-zone` tag.
+The SSH part of the test, in order: three calls in `work`, and two commands in dom0 that switched the transport of `remote-dev1` for the Ping call. `work$` marks a command in `work`, `dom0$` one in dom0. `remote-dev2` is a second RemoteVM without the `remote-zone` tag. The test policy below also holds rules from the gRPC policy, because the same runs tested both transports.
 
 ```text
-{{lines:traces/calls-in-order.txt:4-4}}
-{{lines:traces/calls-in-order.txt:15-16}}
+{{lines:traces/calls-in-order.txt:4-6}}
+{{lines:traces/calls-in-order.txt:17-18}}
 ```
 
 The test policy of runs 1 and 3:
@@ -47,7 +51,7 @@ The test policy of runs 1 and 3:
 </details>
 
 <details>
-<summary>Run 2, test policy without the direct allow rules: both direct calls are refused, Ping addressed to the RemoteVM works as before</summary>
+<summary>Run 2, test policy without the direct allow rules: both direct calls are refused, Ping addressed to the RemoteVM still reaches the SSH transport</summary>
 
 The test policy of run 2:
 
@@ -62,7 +66,7 @@ The test policy of run 2:
 </details>
 
 <details>
-<summary>Run 3, the first test policy again: both direct calls reach the SSH transport again</summary>
+<summary>Run 3, the first test policy again: both direct calls reach the SSH transport</summary>
 
 ```text
 {{file:traces/ssh.run-3-with-direct-allow-again.log:}}
@@ -70,5 +74,5 @@ The test policy of run 2:
 
 </details>
 
-Models used: finding by Gemini 4 Neon, verification by Gemini 4 Neon and Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by Gemini 4 Neon, verification by Gemini 4 Neon and Claude Fable 5.2, review by Claude Opus 5.5, Claude Fable 5.2, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2 and Claude Opus 5.5.
 Written with AI assistance.

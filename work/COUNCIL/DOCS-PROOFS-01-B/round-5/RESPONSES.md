@@ -1,0 +1,45 @@
+# Responses to round 5, part B (Kicksecure)
+
+Two valid critiques: GPT 6.3 Astra and Gemini 4 Carbon, with 8 blocking points. Gemini 4 Neon stopped at the 900 s limit. Each point was checked against the page, its base page at `9ea4082` and the log it names. The revision is by Claude Opus 5.5.
+
+## Blocking
+
+1. Astra, systemcheck#8: "the sub-check that runs `apt-get dist-upgrade --simulate` ... returned `rc=1`". Accepted, fixed. In `logs/regression-systemcheck-cli.log` the simulation exits 100 (lines 125 and 255), and systemcheck itself exits 1 (lines 144 and 271). Now: "So the upgrade simulation, `apt-get dist-upgrade --simulate`, stopped on that unmet dependency and exited 100. systemcheck exited 1 on both qubes."
+2. Astra, systemcheck#8: "two failed checks" and "Every sub-check that goes through privleap ran without touching `sudo`". Accepted, fixed. On both qubes the log reports failed system and user readiness checks, failed system and user units, an indeterminate mount-options check and the failed upgrade simulation (lines 13, 25, 31, 57, 82 and 118; 156, 168, 174, 201, 224 and 248), and the UpdatesProxy connectivity test was skipped (lines 116 and 246). The page now lists these, and it says "The log shows the privleap calls and no sudo prompt. It doesn't trace every process the check starts."
+3. Astra, systemcheck#7: the inference that the two logs came from different patch versions. Accepted, fixed: "SC-1b checks the `anondate` rule for unrestricted arguments and passes with the patch of that suite. In `systemcheck.log` the patched file still allows `anondate --verbose`. The logs don't show which sudoers file or arguments SC-1b used."
+4. Astra, open-link-confirmation#6 lead: "a normal link still opens". Accepted, fixed. The lead now starts with the result, and it says that with the pull request "a normal link opens after the usual confirmation", with no comparison to a base run that didn't happen.
+5. Astra, remount-secure: "`remountsecure=0|1|2|3`" and "Qubes OS starts each qube with a kernel and initramfs from dom0". Accepted, fixed: "With `remountsecure=2` on the kernel command line the script stops with ... The script parses `remountsecure=0|1|2|3` the same way, but only `=2` was booted." and "The test qube booted with a kernel and initramfs from dom0, so that path does not exist here."
+6. Carbon, tor-control-panel#7, the obfs4 run. Accepted, fixed. The lead, the table, the detail bullet and Not covered now say that the helper call of that run timed out after 20 seconds (`rc=1`, lines 27 to 43 of `logs/regression-gui-and-obfs4.log`), that the file held the bridge config afterwards, and that root then checked it by hand with `tcp-validate-torrc` (`validate-rc=0`) and `tor --verify-config` (`tor-verify-rc=0`). The `systemctl restart tor@default` in that log (line 80) is part of the cleanup after the bootstrap, so the page doesn't describe a restart before it.
+7. Carbon, open-link-confirmation#5, the Chromium and Brave claims. Accepted, fixed. The page now says what those log lines are: the arguments that reached the `chromium-binary` and `brave-binary` programs. It quotes the Brave lines of `pre` and `a3` (lines 8-9 and 30-31, exact) and says that the Chromium wrapper drops the `--` (the `a3` argument list has none). Only Firefox ESR is said to execute the option, and "real" is gone from the package description.
+8. Carbon, systemcheck#8 title. Accepted, fixed: "systemcheck: five old sudo rules let the user run root commands without a password (systemcheck#8)". The title no longer claims a privleap bypass for all five rules.
+
+## Non-blocking
+
+Astra:
+
+1. Titles. Fixed on open-link-confirmation#5 ("Firefox ESR ran an argument starting with `-` as an option"), systemcheck#7 ("sudo allowed four log commands without a password") and tor-control-panel#6 ("hostile plugin lines were accepted and rejected configs written"). The open-link-confirmation#6 title stays: it states the result, and the proposed "treated a link as an option" is inaccurate, because the argument is not a link.
+2. Lead-ins that narrate the layout. Fixed on open-link-confirmation#6 ("With the dialog off the base build created the profile (...)" and "The commands, with ..."). On systemcheck#8 the list keeps a lead-in, now "Details behind the rows:".
+3. open-link-confirmation#5, "A patch that refuses such arguments stops all three browsers." Fixed: "The patch refuses such arguments for all three browsers."
+4. privleap#12, the long result sentence and the case A label. Fixed: the sentence is split, and case A is "only the first of two actions enables stdin".
+5. sdwdate: the general claim, "the colluding median", the repeated numbers. Fixed. The lead gives the harness result ("In the harness the floor was 9 hours 50 minutes ahead of UTC, and a source 60 seconds ahead of UTC was rejected as slow."). The setup sentence says "The harness supplies `valid-until + 7h50m`, 09:50 ahead of real time, as the pool median." The sentence that repeated the excerpt is gone.
+6. fm-shim: lead, the directory name, the tested package. Fixed: "the check passes, and the function returns the resolved path with the newline in it"; "The resolved path ends in `innocent\n/home/user/Documents`."; "the module of the stable 54.2-1 was tested, in a test build that differs from 54.2-1 only in another helper and the changelog".
+7. pam-su: the helper wording, the cleft, "real", "proves nothing". Fixed: "A PAM helper applies that rule only when the PAM service is `su`."; "only the extra "group sudo only" barrier is lost"; "with the installed `su` ... and PAM stack"; the timed-out run is "inconclusive", with its likely cause marked "probably".
+8. remount-secure: the opening that repeated the title, and "real script from the real package". Fixed: the opening describes the script and then lists the three bugs; "This ran live in a Whonix 18 qube with the packaged script."
+9. systemcheck counts and "sudo asked for a password". Fixed: "sudo reported that a password is required", and systemcheck#7 says "four log commands". The lead of #8 keeps "log readers and a time tool", which names what the five rules allow; the table row gives the four-of-five result.
+10. tor-control-panel: "wrote every config", "all hostile inputs", the sentinel line, the timeout placement. Fixed: "wrote all five test configs and returned success, including four invalid ones"; "every hostile input in the suite is refused"; the timeout is now beside the bridge result. No sentinel excerpt was added: the bullet already says that the refused cases left `# sentinel-before` in place, which round 2 checked against lines 43, 57, 71 and 85 of `after-head.log`.
+11. and 12. Keep the shared decisions, byte counts and disclosure lines. No change.
+
+Carbon:
+
+1. Heavy opening subjects. Fixed on open-link-confirmation#6 and on both tor-control-panel pages; on #6 the parser and the write helper are now named separately for their two bugs.
+2. tor-control-panel#7 title tense and scope. The tense is fixed ("a Tor config that failed validation was still written"). The lead now says the helper wrote all five test configs including four invalid ones, and row 3 shows the accepted plugin line.
+3. open-link-confirmation#5, "The Whonix link opener" on a container page. Fixed: "The link opener passed an argument ... on to the browser".
+4. privleap#12, "that commit". Fixed: "not ArrayBolt3's commit".
+5. sdwdate, "On Qubes" and "nested in a VM". "On Qubes OS" is fixed. "nested in a VM" stays: nothing in the folder says which hypervisor ran that sys-whonix, so "nested under KVM" would be a new claim.
+6. Repeated tokens and "on master". Fixed on sdwdate (the repeat below the excerpt is gone) and remount-secure ("only the developers repository has it", and "Adding `noexec` is optional." starts with a capital). The dialog-off bullet on open-link-confirmation#6 no longer repeats the exit codes. The fact guard accepts tokens that are visible in a page's excerpts, so these repeats were never needed for it.
+7. pam-su order, the three "It" sentences, `build02.out`. The pam-su lead now names `su -l` before the `su-l` mismatch, and `build02.out` is linked on fm-shim. The three short "It was ..." sentences in the What was tested bullets stay: merging them puts three or four identifiers into one sentence, which W11 flags.
+8. The privleap base case B line, the "without edits" notes, the pam-su Files entry. The three Kicksecure issue pages (and quBSD#13) now carry the base pages' qualification instead of "without edits": "with lab host names, addresses and instance IDs replaced where there were any". The `02-after.log` entry now says that every call hit the 20 s limit. The case B base line was not added as an excerpt: the case B bullet gives the base result and links `before-base.log`.
+
+## Checks after the fixes
+
+Fact guard: 0 findings on the eleven pages. `render_md.py --check`: 0 errors, 0 warnings. `style-check --kind issue`: 0 FAIL; W11 stays on the sdwdate sentence that names the four stand-in modules, and S6 on the Models lines. Every table fits at 390 px with folds closed and open.

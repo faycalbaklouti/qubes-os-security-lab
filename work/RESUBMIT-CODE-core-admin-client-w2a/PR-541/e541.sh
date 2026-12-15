@@ -42,8 +42,10 @@ count_calls() {
 exec 9>/root/e2e/LOCK
 log "waiting for /root/e2e/LOCK"
 flock -w 14400 9 || { log "lock not obtained within 4 h"; exit 1; }
-log "=== core-admin-client#541 revision c401443b run; lock held by pid $$"
-log "host: $(hostname) boot_id $(cat /proc/sys/kernel/random/boot_id); $(cat /etc/qubes-release); kernel $(uname -r); xen $(xl info xen_version)"
+exec 8>/root/e2e/LOCK.display
+flock -w 3600 8 || { log "display lock not obtained within 1 h"; exit 1; }
+log "=== core-admin-client#541 revision c401443b run; lock and display lock held by pid $$"
+log "host: $(hostname) (uname -n $(uname -n)) boot_id $(cat /proc/sys/kernel/random/boot_id); $(cat /etc/qubes-release); kernel $(uname -r); xen $(xl info xen_version)"
 log "KSM in dom0: run=$(cat /sys/kernel/mm/ksm/run)"
 log "enabled dom0 repositories: $(awk '/^\[/{s=$0} /^enabled *= *1/{print s}' /etc/yum.repos.d/qubes-dom0.repo | tr '\n' ' ')"
 rpm -q qubes-core-dom0 qubes-core-dom0-linux qubes-core-qrexec-dom0 python3-qubesadmin qubes-core-admin-client qubes-desktop-linux-manager xen | tr '\n' ' '; echo
@@ -53,6 +55,7 @@ log "rpm -V before the swap:"; rpm -V qubes-core-dom0 python3-qubesadmin qubes-c
 PRE_QD=$(user_systemctl is-active qubes-widget@qui-domains)
 PRE_SD=$(pgrep -u user -f "qvm-start-daemon --all --watch" | wc -l)
 log "before: qubes-widget@qui-domains is $PRE_QD; qvm-start-daemon --all --watch processes: $PRE_SD"
+[ "$PRE_QD" = active ] && [ "$PRE_SD" -gt 0 ] || { log "the session tools don't run on this host; nothing to measure, stopping before any change"; exit 1; }
 swaplog "SWAP START qubes-core-dom0-4.4.1 (main d6f47cb4) and the client from main e0746d6, revision c401443b, main again (python3-qubesadmin, qubes-core-admin-client 4.4.3); qubesd drop-in QUBES_LOG_DOM0_CALL=1; throwaway qube $Q; stock restored at the end (boot_id $(cat /proc/sys/kernel/random/boot_id))"
 
 restore() {
@@ -102,6 +105,7 @@ arm() {
     sleep 17
     count_calls "$name" start "$ARMT" 15
     log "session tools: $(pgrep -a -u user -f '/usr/bin/qui-domains|qvm-start-daemon --all --watch' | tr '\n' ';')"
+    pgrep -u user -f /usr/bin/qui-domains >/dev/null && pgrep -u user -f 'qvm-start-daemon --all --watch' >/dev/null || { log "[$name] a session tool is not running: $(tail -3 "$D/start-daemon-$name.log" | tr '\n' ' '); stopping"; exit 1; }
     wait_quiet strict
     T=$(date +%s)
     systemctl restart qubesd

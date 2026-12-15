@@ -4,18 +4,18 @@ R4.3 (tested on 4.3.2 with `qubes-video-companion-sender` 4.3.2-1, built from `r
 
 ### Brief summary
 
-The webcam sender streams video from the first camera even when the receiving qube asks for a port the sender doesn't support. For example, `qvc.Webcam+dev-video1` streams `/dev/video0`. The qrexec policy must still allow the call. For `sys-usb`, the default policy asks the user first.
+The webcam sender streams video from the first camera even when the receiving qube asks for a port the sender doesn't support. For example, `qvc.Webcam+dev-video1` streams `/dev/video0`. The qrexec policy must still allow the call. For `sys-usb`, the [default policy](https://github.com/QubesOS/qubes-video-companion/blob/59c77ad47812a9d540879420c1687540ee093257/qubes-rpc/policies/90-default-video-companion.policy#L14) asks the user first.
 
 ### Steps to reproduce
 
 1. Use two running qubes, `webcam` and `viewer`. `webcam` needs the video companion sender and a camera at `/dev/video0`. Without a camera, run `sudo modprobe vivid n_devs=1 node_types=0x1` in `webcam` to get a virtual one.
-2. In dom0, allow the call with a new policy file:
+2. In dom0, check that `/etc/qubes/policy.d/30-test.policy` doesn't exist yet. Then allow the call in that file:
 
    ```sh
    echo 'qvc.Webcam * viewer webcam allow' | sudo tee /etc/qubes/policy.d/30-test.policy
    ```
 
-3. In `viewer`, ask for a port the sender doesn't support:
+3. In `viewer`, ask for a port the sender doesn't support. The output file can reach about 1 GiB in the 10 s:
 
    ```sh
    timeout 10 qrexec-client-vm webcam qvc.Webcam+dev-video1 > /tmp/video; echo "exit=$? bytes=$(wc -c < /tmp/video)"
@@ -29,7 +29,7 @@ The sender rejects the unsupported port and sends no video.
 
 ### Actual behavior
 
-The sender streams `/dev/video0` until `timeout` ends the call. When I ran the same call from a test script, `timeout` ended it after 10 s with exit status 124, and the calling qube got 1,073,733,632 bytes of video.
+The sender streams `/dev/video0` until `timeout` ends the call. When I ran the same call from a test script, `timeout` ended it after 10 s with exit status 124. The receiving qube got 1,073,733,632 bytes of video.
 
 ### Additional information
 

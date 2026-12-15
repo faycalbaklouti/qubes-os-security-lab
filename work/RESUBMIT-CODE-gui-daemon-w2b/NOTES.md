@@ -108,3 +108,18 @@ Recorded set restored (header digests match, rpm -V clean), Xephyr removed, qube
 - Read-only checks: window 0x004000ff 337x335+343+232, override-redirect, class xfce4-session; input focus None; pointer not grabbed, keyboard grabbed by another client (the dialog, as the test after closing showed). LOCK.display was held by RESUBMIT-CODE-desktop-linux-manager (t363.sh, scripted clicks on the update GUI). A keyboard Return from any lane would have pressed the dialog's focused button.
 - 15:45:20Z first click on Cancel (xdotool move and click at once): no effect. 15:49:30Z second click (move, 0.4 s pause, press, 0.15 s, release): xfce4-session processed it and the dialog closed. Pointer moved back to where it was both times. Grab test at 15:50:05Z: pointer and keyboard free. All four steps are noted in /root/e2e/SWAP.log on that host.
 - The four t201x screenshots show the dialog over the nested X server and don't show the popup; they are not in the proof folder (kept in this lane's scratch). The stacking counts are the evidence.
+
+## 2026-12-15T16:20Z proof README 201-stacking and queue overlaps
+- style-check --kind issue on proof-for-publish/QubesOS__qubes-gui-daemon__201-stacking/README.md: 0 failures, 6 WARN W11 (identifier density). Each is a "How it was run" or "Files" sentence that names the kit file or build directory a reader has to open; the behaviour is named in words in the same sentence.
+- Checked before queueing (no duplicates): docs/submissions.md lists #199, #200, #201 as ours (opened 12 and 13 Dec). JUDGE-QUEUE/items has no other item for #199 or #200. For #201: TIGHTEN-POSTS-20261214-r13 (body edit) is held as superseded by the RESUBMIT rework; SEC-KIND-SWEEP-20261214 (retitle to sec:mid) is resolved as "stay bug, no retitle"; IF9-qubes-gui-daemon-10465 (the new-pr item that opened #201) has done/IF9-qubes-gui-daemon-10465.md, though its json is still in items/. The pr-keep item says the prose step's body is the only body edit.
+- Man page check: the built qubes-gui-daemon-4.4.0-1.w2b201 RPM's /usr/share/man/man1/qubes-guid.1.gz reads "screensaver window name, can be repeated, default: xscreensaver, xfce4-screensaver". The #193 merge build log has no make or compiler error.
+
+## 2026-12-15T16:25Z model check against the transcripts (who wrote what)
+Assistant messages per session file of this lane (models as recorded in each message):
+| run | window (UTC) | models |
+|---|---|---|
+| attempt 1 | 14 Dec 21:40-22:08 | Claude Fable 5.2: 73 (anthropic 61, ai-gateway-anthropic 12) |
+| attempt 2 | 15 Dec 10:01-10:08 | Claude Fable 5.1: 20 (turns failed, no tool ran) |
+| attempt 3 | 15 Dec 10:43-10:47 | Claude Fable 5.1: 17, Claude Opus 5.5: 3 (turns failed, no tool ran) |
+| attempt 4 (this session) | 15 Dec 11:05-16:21 | Claude Opus 5.5: 220 (anthropic 34, ai-gateway-anthropic 186) |
+No Gemini or other non-Anthropic message in any of them. The revision branches were created at 11:50:53Z and every commit, PLAN.md, DECISION.md, FACTS.md, push.md, proof README, kit script and queue item was written in attempt 4, so by Claude Opus 5.5. Attempt 1 (Claude Fable 5.2) only read and wrote the first sections of this file. The code of #201 is the original of 13 Dec (lane IF9, Claude Opus 5.5); this lane only reworded its messages.

@@ -15,7 +15,7 @@ It takes a modified or compromised USB qube: the VM side copies udev's `ID_USB_I
 A token of exactly six lower-case hex digits is used as before. Any other token becomes the unknown interface (`?******`), so the device is still listed and the qube still starts.
 
 ## Why this design (V, short: the issue suggested catching ProtocolError, so a maintainer may ask)
-The value is checked with a regex, like the other QubesDB values in core3ext.py, instead of catching the exception. The same check also turns upper-case and over-long tokens into unknown. Today an upper-case token shows as "USB device", and an over-long one makes `qvm-usb` print `Invalid length of interfaces='u03010100' (is 9, expected multiple of 7)` and lose the device description. udev never writes such tokens.
+The value is checked with a regex, like the other QubesDB values in core3ext.py, instead of catching the exception. The same check also turns every other malformed token into unknown: upper-case, shorter, longer or escaped ones. Today an upper-case token shows as "USB device", and an over-long one makes `qvm-usb` print `Invalid length of interfaces='u03010100' (is 9, expected multiple of 7)` and lose the device description. udev never writes such tokens.
 
 ## Verification (V: one or two sentences plus the decisive lines; F: full runs)
 - Bare-metal Qubes OS 4.3.2: stock `qubes-usb-proxy-dom0-4.3.6-1` against the same package rebuilt with this change. A throwaway backend qube writes the QubesDB entries by hand (`qubesdb-write /qubes-usb-devices/1-1/interfaces ':zz0101:'`).

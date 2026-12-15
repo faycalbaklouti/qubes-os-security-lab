@@ -1,0 +1,1 @@
+I read this as reading the second half of `/srv/lanes/council.py` to check the exact parser regexes for `BLOCKING:`, `NON-BLOCKING:`, `CHOICE:`, and `VERDICT:`. I'll stop after verifying the parser and write the final review message.

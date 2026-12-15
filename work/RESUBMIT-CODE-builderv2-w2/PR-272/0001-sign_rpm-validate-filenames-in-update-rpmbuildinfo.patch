@@ -1,44 +1,46 @@
-From 28019da4ef7b99f18411984159e0cfbb6b34e377 Mon Sep 17 00:00:00 2001
+From 76864cc2376da1bc0602dc08eb2b3820a6e2f721 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 14:34:28 +0000
 Subject: [PATCH] sign_rpm: validate filenames in update-rpmbuildinfo
 
 The build executor writes the buildinfo file, and update-rpmbuildinfo
-hashes every file it lists as "$dir/$name" on the signing host. A name
-like ../../home/user/secret puts the hash and size of any file the
-signing user can read into the signed buildinfo.
+hashes every file listed in its Checksums-Sha256 section as
+"$dir/$name" on the signing host. A name like ../../home/user/secret
+puts the hash and size of any file the signing user can read into the
+signed buildinfo.
 
-Refuse the whole buildinfo if a listed name contains '/'. The check
-runs before the hashing loop, because that loop runs in a pipe to gpg
-and an error there doesn't stop the script. The check doesn't require
-the listed files to exist: mock can build packages that the source
-stage didn't predict (for example dummy-psu-debugsource), and copy-out
-skips them.
+Refuse the whole buildinfo if a listed name contains '/' or is '..'.
+This happens before the hashing loop, because that loop sits in a pipe
+to gpg and an error there doesn't stop the script. Listed files don't
+have to exist: mock can build packages that the source stage didn't
+predict (for example dummy-psu-debugsource), and copy-out skips them.
 
 Fixes QubesOS/qubes-issues#11390
 ---
- .../sign_rpm/scripts/update-rpmbuildinfo      |  8 ++++-
- tests/test_scripts.py                         | 35 +++++++++++++++++++
- 2 files changed, 42 insertions(+), 1 deletion(-)
+ .../sign_rpm/scripts/update-rpmbuildinfo      | 10 ++++-
+ tests/test_scripts.py                         | 38 +++++++++++++++++++
+ 2 files changed, 47 insertions(+), 1 deletion(-)
 
 diff --git a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
-index 72bb7c4..8d8caea 100755
+index 72bb7c4..9ac6ab2 100755
 --- a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
 +++ b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
-@@ -35,6 +35,12 @@ fi
+@@ -34,6 +34,14 @@ fi
+ 
  
  dir="$(dirname "$buildinfo")"
- 
-+# File names come from the build executor, refuse any pointing outside $dir
 +files="$(sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo")"
-+case "$files" in
-+    */*) echo "ERROR: file names in $buildinfo must not contain '/'"; exit 1;;
-+esac
 +
++# File names come from the build executor, refuse any pointing outside $dir
++printf '%s\n' "$files" | while read -r _ _ name; do
++    case "$name" in
++        ..|*/*) echo "ERROR: invalid file name in $buildinfo: '$name'"; exit 1;;
++    esac
++done
+ 
  # Print everything until old Signed-Checksums-Sha256: header, skipping signature
  # header if any
- (
-@@ -43,7 +49,7 @@ sed -n '/^Format:/,/^Signed-Checksums-Sha256:/{/^Signed-Checksums-Sha256/d; p}'
+@@ -43,7 +51,7 @@ sed -n '/^Format:/,/^Signed-Checksums-Sha256:/{/^Signed-Checksums-Sha256/d; p}'
  echo "Signed-Checksums-Sha256:"
  
  # Then, for each file listed in Checksums-Sha256, add it to Signed-Checksums-Sha256
@@ -48,7 +50,7 @@ index 72bb7c4..8d8caea 100755
      checksum=$(sha256sum -b "$dir/$name" | cut -c 1-64)
      size=$(stat -c '%s' "$dir/$name")
 diff --git a/tests/test_scripts.py b/tests/test_scripts.py
-index 020c10c..1e07d3b 100644
+index 020c10c..8c46791 100644
 --- a/tests/test_scripts.py
 +++ b/tests/test_scripts.py
 @@ -1,3 +1,4 @@
@@ -56,7 +58,7 @@ index 020c10c..1e07d3b 100644
  import importlib
  import random
  import shutil
-@@ -718,3 +719,37 @@ def test_repository_shallow_clone(temp_directory):
+@@ -718,3 +719,40 @@ def test_repository_shallow_clone(temp_directory):
          == "true"
      )
      assert (temp_directory / "version").exists()
@@ -84,16 +86,19 @@ index 020c10c..1e07d3b 100644
 +        "632F8C69E01B25C9E0C3ADF2F360C0D259FB650C",
 +    ]
 +
-+    buildinfo.write_text("Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 foo.rpm\n")
++    buildinfo.write_text(
++        "Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 foo.rpm\n 0 0 missing.rpm\n"
++    )
 +    subprocess.run(cmd, check=True)
 +    subprocess.run(["gpg", "--verify", buildinfo], check=True)
 +    digest = hashlib.sha256(b"foo").hexdigest()
 +    assert f" {digest} 3 foo.rpm\n" in buildinfo.read_text()
 +
-+    content = "Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 ../outside\n"
-+    buildinfo.write_text(content)
-+    assert subprocess.run(cmd).returncode != 0
-+    assert buildinfo.read_text() == content
++    for name in ("../outside", ".."):
++        content = f"Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 {name}\n"
++        buildinfo.write_text(content)
++        assert subprocess.run(cmd).returncode != 0
++        assert buildinfo.read_text() == content
 -- 
 2.43.0
 

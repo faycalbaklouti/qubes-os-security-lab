@@ -45,3 +45,7 @@ Commit: keep the subject `sign_rpm: validate filenames in update-rpmbuildinfo` (
 ## Choice (after round 1)
 
 Option C, with the loop fed only when the section isn't empty (`[ -z "$files" ] || printf '%s\n' "$files"`), so empty, normal, missing-file and re-sign input sign exactly what main signs. The test also checks the signed digest, size and name. Commit `28019da4`, tree `9079e175`: script +7 -1, test +35. Facts behind it: 25 of 1,740 published R4.3 buildinfo files (16 distinct builds of anaconda, dummy-psu, libvirt-python, libwnck3, xorg-x11-server) have fewer signed than listed entries; our dummy-psu 1.0.1-4 build lists `dummy-psu-debugsource`, which copy-out skipped, and main signs 2 of its 6 entries (rc=0) while the PR head fails the sign stage (rc=1). Answers to every round-1 point: `RESPONSES-round-1.md`.
+
+## Choice (after round 2)
+
+Still option C, with the check widened to what qubes-issues#11390 asks: a loop over the extracted names with the hashing loop's own splitting refuses `..` and names containing `/` before signing (Gemini 4 Neon showed that `..` slipped through and got signed). `.` and empty names stay as on `main`: they name the build directory itself. The test now also covers `..` and a missing listed package. Commit `76864cc2`, tree `02489d35`: script +9 -1, test +38. Answers: `RESPONSES-round-2.md`.

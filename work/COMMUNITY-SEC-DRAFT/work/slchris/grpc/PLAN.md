@@ -71,3 +71,8 @@ Companion items that link each other, one per repository, in plain English prose
 
 - gRPC: "desktop socket" instead of "remote desktop"; lines 163-164 are no longer proposed in the issue; the tests sentence covers lines 160-162 only; the `[C1]` note is quoted as it reads; the agent's limits name the FileCopy directories and the desktop stream rule; the salt-config head moved to `44d565d` without changing any cited file.
 - Writer: Claude Opus 5.5 revised the gRPC text after the model switch at 18:47 UTC.
+
+## Round 11 decision (15 Dec, Claude Opus 5.5)
+
+- The proposal stays at lines 160-162 (the per-caller allow), with the deny on line 165 kept, and the closing question names exactly that change. Line 164 (the direct allow for dom0) and section B's comments are discussed on grpc.md only: the evidence for line 164 is a policy resolution, not a menu sync (openai/gpt-6.3-astra, round 11), and ai-gateway/gemini/gemini-4-carbon asked in round 10 to keep the narrow scope. The slot named anthropic/claude-fable-5-2 preferred removing all of section B; the PR, if the maintainer wants one, can take that up.
+- salt/mgmt/remotevm/policy.sls is called "the RemoteVM policy state" (it names no transport service); "the SSH policy" means qubes-air's 30-qubes-air.policy, as in the maintainer's own header of grpc-policy.sls.

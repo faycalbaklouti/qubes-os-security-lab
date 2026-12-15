@@ -66,3 +66,25 @@ Companion items that link each other, one per repository, in plain English prose
 - The salt-config report has no sibling line; the qubes-air report links to it through `SALT_CONFIG_ISSUE_URL`, filled by the judge after posting the salt-config report first. The proof link carries `TRACKER_SHA` (`POSTING.md`).
 - Each text ends with one direct question: a PR offer as a question for salt-config, "Do you plan to keep it?" for the SSH transport.
 - Writer: Claude Fable 5.2 wrote both texts. After the model switch at 18:47 UTC Claude Opus 5.5 changed three words in the gRPC text ("both test agents" to "the test agents"); its model line says so.
+
+## Changes after council round 3
+
+- gRPC: "desktop socket" instead of "remote desktop"; lines 163-164 are no longer proposed in the issue; the tests sentence covers lines 160-162 only; the `[C1]` note is quoted as it reads; the agent's limits name the FileCopy directories and the desktop stream rule; the salt-config head moved to `44d565d` without changing any cited file.
+- Writer: Claude Opus 5.5 revised the gRPC text after the model switch at 18:47 UTC.
+
+## Changes after council round 4
+
+This section is in the plan copy of the qubes-air report only; the qubes-salt-config report was final before it.
+
+- Title: `Security: a remote-work qube can bypass RemoteVM policy via the relay SSH service [sec:low]`. All 12 issues of qubes-air carry a topic prefix, and the outside security reports #2 to #5 use `Security:`. The qubes-salt-config title keeps no prefix, because that repository has no issues and so no convention.
+- The visible text separates policy decisions from observed behaviour: the policy "requires confirmation" for Exec addressed to the RemoteVM (parser result), and no prompt was captured.
+- The test policy is described with its one difference from the file: its last deny has only `work` as source.
+- The parser sentence gives the three decisions that stay the same, and the line-71 sentence covers the two calls that were checked.
+- The comment on line 70 is listed apart from the comments that describe a second lookup.
+- Every line link into a Markdown file carries `?plain=1`.
+- Writer: Claude Fable 5.2 again from 15 Dec 2026; round 5 runs with `--author anthropic/claude-fable-5-2`. Claude Opus 5.5 wrote the revisions of rounds 3 and 4, so an Anthropic critic in round 5 may be reviewing its own earlier wording.
+
+## Round 11 decision (15 Dec, Claude Opus 5.5)
+
+- Title: `Security: a remote-work qube can bypass local RemoteVM policy via the relay SSH service [sec:low]`. "local" says which policy the direct call skips; a remote Qubes host still applies its own (openai/gpt-6.3-astra, round 11). Prefix and tag unchanged.
+- Affected installs, issue and proof page alike: the policy file in dom0 and the SSH transport service on the relay; the transport setting of the RemoteVM plays no part in a direct call (round 11 blocking point).

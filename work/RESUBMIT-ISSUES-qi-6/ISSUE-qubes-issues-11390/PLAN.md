@@ -39,3 +39,7 @@ D1a; D2a corrected (no 'every file', no possessive, executor wording, hash and s
 ## Decision after round 2
 
 Revised as answered in RESPONSES-round-2.md.
+
+## Decision after round 3
+
+The hardening sentence now names the evidence gap instead of the RPM-signing argument (RESPONSES-round-3.md).

@@ -18,7 +18,7 @@ QubesOS/qubes-app-linux-usb-proxy#66, "q-dev: treat a malformed USB interfaces v
 - Replace the "_" from `_sanitize()` with "*": one line, but it depends on `_sanitize()`'s replacement character and turns garbage into partial wildcards that no real device reports.
 
 ## Behaviour beyond the crash (stated in the PR now, to be kept in the new text)
-Upper-case, shorter and longer tokens now become `DeviceInterface.unknown()` too, instead of "USB device", a "*"-padded code, or the client-side length error. udev never writes such tokens, so only a modified USB qube sees the difference.
+Upper-case, shorter, longer and `\xNN`-escaped tokens now become `DeviceInterface.unknown()` too. Before, they gave "USB device", a "*"-padded code, the client-side length error, or a decoded code. udev never writes such tokens, so only a modified USB qube sees the difference.
 
 ## What changes: one clause of the commit message
 The shape round (GPT 6.3 Astra) pointed out that "stopped every qube with a USB assignment from that backend" says more than the run showed. core-admin main checks an assignment's port before its device_id, so a qube assigned to a healthy device on another port still starts. The message now says "stopped a qube with a USB assignment for that device from starting". New commit 75b247b8: same tree 8de59312, same parent 4591e95c, same author and author date, unsigned (the judge signs it). The code is unchanged, so the end-to-end run and the unit arms still apply.

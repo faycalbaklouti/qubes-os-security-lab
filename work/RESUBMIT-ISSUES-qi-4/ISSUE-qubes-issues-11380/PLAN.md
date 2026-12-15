@@ -40,3 +40,9 @@ Facts: step 1 gives the vivid parameters the test used; Actual says I ran the sa
 
 ## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 text: cleanup step for the policy file and /tmp/video; the test-record link goes to the folder, the fold links t48.sh and t48.log.
+
+## Model line sources, corrected (15 Dec 2026, Claude Opus 5.5)
+The section above was written at 20:35 UTC on 14 Dec, before Claude Fable 5.2 took the lane's turn again. Claude Fable 5.2 then wrote the whole body at 21:51 UTC and changed two phrases at 21:52 (attempt-1 transcript; extract with that version in ISSUE-qubes-issues-11380/context-provenance.md). Many of its sentences are in the final text, so `text by` names Claude Opus 5.5, Claude Fable 5.2 and unknown (the original body of 11 Dec, from attribution.json).
+
+## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3: GPT ready after non-blocking; Gemini 4 Neon blocked only on the Fable credit, which the transcript supports (above). Applied: one term for the receiving qube, the 1 GiB note for /tmp/video, the check that the policy file doesn't exist, and a link to the default ask rule. Round 4 is the last regular round.

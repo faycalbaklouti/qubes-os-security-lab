@@ -434,3 +434,15 @@ files, one man page and 250 compiled files differ).
   warnings: the sentence that names the role names of the qubes, the two file lists in "Files" (paths a reader
   must find), and the fixed form of the `Models used:` line.
 - DECISION.md and FACTS.md are lane records that name models, lanes and judges by necessity; not run.
+
+### State at 16:33 UTC, 15 Dec
+
+- perf3bm (boot_id 7824a2b8): the seven #1006 test qubes were removed at 15:47 and the six #1011 test qubes at
+  16:32 UTC, by exact name, each logged in SWAP.log. No `e2e-w2a-*` qube of this lane is left there. Signed
+  qubes-core-dom0-4.3.53-1.fc41 installed, `rpm -V` as before. The policy files in /etc/qubes/policy.d belong to
+  other lanes. The lane's script and log folder /root/e2e/RESUBMIT-CODE-core-admin-w2a stays as raw evidence.
+- #1011 proof folder: proof-for-publish/QubesOS__qubes-core-admin__1011-revision/ now holds the run of 93780d03's
+  backport (session 6). The folder for the earlier commit 39d53465 and that commit's bundle and patch moved to
+  PR-1011/earlier-39d53465/ on both hosts.
+- #1011 council: round 5 (patch) and round 6 (shape, tree 6ac87370) run detached from the session; both wait
+  for critic slots on aws2. A monitor with no deadline watches them.

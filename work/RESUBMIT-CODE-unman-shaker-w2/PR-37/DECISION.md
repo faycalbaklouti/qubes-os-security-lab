@@ -1,6 +1,6 @@
 # unman/shaker#37: keep the code, rewrite the commit message
 
-Decision: keep the code exactly as it is (tree `a01e116d5559090dd364cc82c81855f51ef7b334`) and replace the commit message with one in the repository's subject style. Queue kind `pr-revision`: one force-push of a commit with the same tree and a new message, then the body edit by the prose step. No reply: nobody asked for a change.
+Decision: keep the code exactly as it is (tree `a01e116d5559090dd364cc82c81855f51ef7b334`). The internal candidate replaces the commit message with one in the repository's subject style. Hold: non-security, no maintainer request, no queue item.
 
 Written by Claude Opus 5.5 on 15 Dec 2026 (this lane; the writer gate replaced Claude Fable 5.2 while its access is constrained).
 
@@ -37,4 +37,4 @@ New subject: "Doc, Qubes-builder - update GitHub CLI signing key". The PR title 
 
 ## Scope note (C0.2)
 
-Non-security. The failure was found by running the formulas, and no user reported it (unman/shaker issues checked 15 Dec). The PR was opened on 12 Dec; this lane brings it in line with the 14 Dec rules as asked. The stop on non-security submissions of 14 Dec applies to new items, so nothing new is opened. The two other name problems Salt reports (`pacman-key`, and `nodejs` on Fedora 44) are a separate tracker note (`../TRACKER-NOTES.md`), not part of this PR.
+Non-security. The failure was found by running the formulas, and no user reported it (unman/shaker issues checked 15 Dec). The PR was opened on 12 Dec. The two other name problems Salt reports (`pacman-key`, and `nodejs` on Fedora 44) are a separate tracker note (`../TRACKER-NOTES.md`), not part of this PR.

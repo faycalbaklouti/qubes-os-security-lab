@@ -13,7 +13,7 @@ for pkg in "${packages[@]}"; do
     stock+=("$lab/stock/$(rpm -q "$pkg").rpm")
 done
 note() { echo "$(date -u +%FT%TZ) RESUBMIT-CODE-manager $*" | tee -a /root/e2e/SWAP.log; }
-x() { runuser -u user -- env DISPLAY=:0 XAUTHORITY=/run/lightdm/user/xauthority XDG_RUNTIME_DIR=/run/user/1000 timeout 12 xdotool "$@"; }
+x() { runuser -u user -- env DISPLAY=:0 XAUTHORITY=/run/lightdm/user/xauthority XDG_RUNTIME_DIR=/run/user/1000 timeout "${xwait:-12}" xdotool "$@"; }
 shot() { bash "$lab/shot.sh" "$PWD/shots/$1.png"; }
 install_set() {
     note "install $*"
@@ -81,15 +81,31 @@ start_app() {
     qvm-run -p "$1" 'cat > /home/user/clip484.py; rpm -q qubes-gui-agent' < "$lab/l2e_clip.py"
 }
 key() {
-    local win
-    win=$(x search --onlyvisible --sync --name "$1" | tail -1)
+    local win w
+    if ! win=$(xwait=40 x search --onlyvisible --sync --name "$1" | tail -1); then
+        echo "No visible window matches $1; windows named L2E, Warning or log:"
+        for w in $(x search --name 'L2E|Warning|log' || true); do x getwindowname "$w" || true; done
+        return 1
+    fi
     echo "Focus $(x getwindowname "$win"): ${*:2}"
     x windowactivate --sync "$win"
     test "$(x getactivewindow)" = "$win"
     x key --clearmodifiers --delay 160 "${@:2}"
 }
 # The helpers run in the foreground for 300 s, so start them in the background
-# and wait for the old window to go before the next one is used.
+# and wait for their first line (a fresh qube's first GTK start can take a
+# while), and for the old window to go before the next one is used.
+helper() {
+    local vm=$1 log=$2
+    shift 2
+    qvm-run -q "$vm" "(python3 /home/user/clip484.py $* > $log 2>&1 &)"
+    if ! timeout 90 bash -c 'until qvm-run -q -p "$1" "test -s $2"; do sleep .5; done' _ "$vm" "$log"; then
+        echo "Helper in $vm printed nothing in 90 s:"
+        qvm-run -p "$vm" "cat $log; pgrep -af clip484" || true
+        return 1
+    fi
+    qvm-run -p "$vm" "head -3 $log"
+}
 gone() {
     local n
     for n in $(seq 60); do
@@ -132,14 +148,14 @@ viewer_copy() {
     viewer=
 }
 guest_copy() {
-    qvm-run -q "$source_vm" "(python3 /home/user/clip484.py $* > /tmp/src.log 2>&1 &)"
+    helper "$source_vm" /tmp/src.log "$@"
     key "$source_vm.*L2E-SRC" ctrl+shift+c
     timeout 12 bash -c 'until grep -qF "\"vmname\":\"$2\"" "$1.metadata" && test "$(head -c 40 "$1.source")" = "$2"; do sleep .2; done' _ "$store" "$source_vm"
     meta
 }
 paste() {
     local label=$1 expect=$2
-    qvm-run -q "$dest_vm" "(python3 /home/user/clip484.py dst > /tmp/$label.log 2>&1 &)"
+    helper "$dest_vm" "/tmp/$label.log" dst
     key "$dest_vm.*L2E-DST" ctrl+shift+v
     timeout 15 bash -c 'until qvm-run -p "$1" "tail -1 /tmp/$2.log" | grep -qF -- "$3"; do sleep .5; done' _ "$dest_vm" "$label" "$expect" || true
     shot "$label-paste"

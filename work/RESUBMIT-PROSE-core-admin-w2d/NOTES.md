@@ -131,6 +131,37 @@ and trailer unchanged); body.md stays the round-1 artifact until then.
   other release appears, and a bare proof permalink), and 1025 had "needs a small manual fix", which FACTS.md
   doesn't show (it says the cherry-pick conflicts in the surrounding lines and the guarded line is the same).
   Fixed in the body-next.md of 1025 and 1026 at 15:53 UTC; wrapper check 0 failures, 0 warnings.
+
+### Round 1 answers, second batch (16:00 to 16:40 UTC, Claude Opus 5.5)
+
+- 1025 prose: Gemini 4 Neon, 4 blocking (model line, "rebuilt with this change" against the conflicting
+  cherry-pick, "qubesd sends an empty response", the verification paragraph) and 5 non-blocking. All are
+  answered in PR-1025/RESPONSES-round-1.md (draft until GPT 6.3 Astra answers).
+- 1030 prose: Gemini 4 Carbon, 5 blocking (merged patch and verification credit, "affected too", "both
+  times", the control run in the rebuilt fold, the truncated `test_613`). Answered in PR-1030/RESPONSES-round-1.md
+  (draft until Gemini 4 Neon answers).
+- 1025 plan: finished, RESULT blocking (3 valid critiques, 10 blocking points). Answered in
+  COUNCIL/RESUBMIT-PROSE-core-admin-w2d-1025-plan/round-1/RESPONSES.md (both hosts); the choice (B) is recorded
+  at the end of PR-1025/PLAN.md.
+- 1026 plan: Gemini 4 Neon, 5 blocking. Answered in PR-1026/RESPONSES-plan-round-1.md (draft until GPT 6.3 Astra
+  and Gemini 4 Carbon answer).
+- Model line: the first-version credits stay, from attribution.json as the brief says, and the line now keeps
+  this revision apart from the first version. The proof README of 1025 says "No record says which model wrote
+  that first version"; attribution.json was written later and matches 25 of the first commit's 41 added lines
+  to a Claude Opus 5.5 session. The verification entry of 1025's first version points at a queue item for
+  qubes-issues#11402 that names the client#545 proof folder, which the first 1025 body doesn't cite; the patch
+  session's title ("Opus 5.5 rework+E2E+publish Track B #9963") supports the same model. Follow-up for the
+  attribution lane.
+- S6 warning on the model line of 1026 and 1030 (first sentence 36 words): kept. The sentence lists four steps
+  with their models in the disclosure's form; it is long only because each model name is three or four words,
+  and the shorter merged form was what Gemini 4 Carbon blocked on 1030.
+- qubes-issues#9256 read at 16:15 UTC: its "Actual behavior" is `admin.vm.tag.Set` raising
+  `KeyError: 'disp-backup-restore'` in `set_guivm_on_created_by`, the path the commit guards, so `Fixes` holds.
+- Stale comments: no queue item covers our three comments on qubes-issues#8618, #9963 and #9256 (FACTS.md of
+  1025, "Text that the revision makes stale"). The 1026 queue item's notes cover issuecomment-7659648635 on
+  #8481; TIGHTEN-POSTS-20261214-r19 covers the #8867 comment. Listed in SUMMARY.md as follow-ups.
+- Round 2 context: PR-<n>/attribution-entry.json (the PR's entry from attribution.json) goes in with FACTS.md,
+  the patches and the proof README, so the critics can check the model line.
 - Other blocking points seen on #1000, #1029 and #1032: claims beyond the runs (T7), repeated facts across
   paragraphs, trailer order, and model names without a source. Re-read each draft for these against FACTS.md
   before round 2.

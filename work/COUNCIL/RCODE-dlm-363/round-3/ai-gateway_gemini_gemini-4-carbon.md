@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and inspect all referenced artifacts and skills before delivering the requested review sections. I'll stop when the review matches the prompt's exact section structure and verification criteria.

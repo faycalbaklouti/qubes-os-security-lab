@@ -1,0 +1,1 @@
+I read this as checking the exact section structure expected by the council runner - I will read the two completed round-2 critic files in parallel to confirm formatting conventions while obeying the user's no-replacement-text constraint. I'll stop when I have checked them and emitted the final message.

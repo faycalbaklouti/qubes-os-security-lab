@@ -38,3 +38,6 @@ finding unknown; verification Claude Fable 5.2 and Gemini 4 Carbon (attr) plus C
 Shape: pointer plus one fold with my own run as written (15 Dec 13:53 UTC, role names). Round 1 was incomplete (all critics failed).
 Facts: steps empty /etc/resolv.conf in netqube first, because qubes-setup-dnat-to-ns uses resolved's global servers when there are any (L78-L82) and a qube with a net qube lists the Qubes DNS addresses there (dns-source.txt). Actual shows the rule and the tracked connection after each change; the published #711 proof gives the per-server query counts (19, 21, 20) and the TCP result.
 Model line: review = unknown (attr); this council's critics are added from the first round with valid reviews.
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: the net qube is the actor; Expected holds whatever the conntrack timing (no entry to the first server, new packets to the second, then dropped); the template is named; the live-test sentence is attributed to the released package without counts; the IPv6 remark is dropped (the script handles IPv4 DNS only); the three round-2 critics are added to the review list.

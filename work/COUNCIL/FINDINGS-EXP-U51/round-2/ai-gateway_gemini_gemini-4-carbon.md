@@ -1,0 +1,1 @@
+I read this as a council critique request - read `/srv/lanes/council/FINDINGS-EXP-U51/round-2/PROMPT.md` and the artifacts it references, verify all facts and rules, and deliver only the requested review sections. I'll stop when the complete critique is delivered in the exact format requested.

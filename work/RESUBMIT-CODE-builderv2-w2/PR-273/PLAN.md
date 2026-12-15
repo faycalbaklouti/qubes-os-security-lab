@@ -16,9 +16,9 @@ Our #273 adds an RPM signature check for template packages downloaded by `make i
 ## Options
 
 1. Close #273 now with one short comment pointing to #275.
-   - Removes a PR the maintainer already replaced from the review queue; nothing of ours is lost (proof stays in the tracker). If #275 stalls, fepitre can still reopen ours.
+   - Removes a PR the maintainer already replaced from the review queue. The existing proof stays in the tracker.
 2. Leave #273 open until #275 is merged, then close.
-   - Keeps a superseded PR in the queue for no reason; the maintainer has decided.
+   - Waiting keeps a fallback but leaves two implementations in review; fepitre already chose his.
 3. Revise #273 to match #275.
    - Competes with a maintainer's own PR; the orchestrator's note says not to rework or force-push #273.
 
@@ -30,4 +30,4 @@ Our #273 adds an RPM signature check for template packages downloaded by `make i
 
 ## Choice
 
-Option 1. The comment says only that #273 is closed in favour of #275. No recap, no claim that the fix is merged, no thanks formula. The SEC-KIND retitle items for #273 are already held as "do not apply"; closing makes them moot.
+Option 1. The comment is one sentence, "I'm closing this in favour of #275.", then the disclosure line `Written with AI assistance (<steps and models>).` with the models from this lane's records. No recap, no claim that the fix is merged, no thanks formula. qubes-issues#11391 stays as it is (open, #275 unmerged). The judge re-reads #273 just before closing and stops if a person commented. The SEC-KIND retitle items for #273 are already held as "do not apply"; closing makes them moot.

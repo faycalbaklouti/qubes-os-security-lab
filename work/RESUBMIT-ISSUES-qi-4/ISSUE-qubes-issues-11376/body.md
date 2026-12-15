@@ -4,11 +4,11 @@ R4.3 (`qubes-core-agent-networking` 4.3.48)
 
 ### Brief summary
 
-A client qube keeps sending DNS queries from an open socket to the old DNS server after its net qube switches servers. The socket keeps that destination even when the net qube has no DNS server left and its rules drop DNS queries.
+A client qube's open DNS socket keeps reaching the old DNS server after its net qube switches servers. The net qube keeps forwarding the socket's queries there. It does so even when it has no DNS server left and its rules are set to drop DNS queries.
 
 ### Steps to reproduce
 
-In dom0:
+Run these in dom0. The qubes use the default template, `fedora-44-xfce` in my run, which has systemd-resolved and conntrack.
 
 1. Create a qube that provides network and a client qube that uses it, and start both:
 
@@ -18,7 +18,7 @@ In dom0:
    qvm-start netqube client
    ```
 
-2. In `netqube`, empty `/etc/resolv.conf` so that only the DNS server set on `eth0` counts. Set a first server there and update the DNS rules:
+2. In the net qube, empty `/etc/resolv.conf`, so that only the DNS server set on `eth0` counts. Set a first server there and update the DNS rules:
 
    ```sh
    qvm-run -u root -p netqube 'printf "" > /etc/resolv.conf && resolvectl dns eth0 192.0.2.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns'
@@ -46,7 +46,7 @@ Afterwards, remove the two qubes.
 
 ### Expected behavior
 
-In step 4 the tracked connection from `client` goes to the second server, 198.51.100.53. In step 5 the rules drop the packets, so no connection is left.
+Neither step should list a tracked connection to the first server, 192.0.2.53. After step 4, new packets from `client` should go to the second server. After step 5, the net qube should drop them.
 
 ### Actual behavior
 
@@ -66,9 +66,9 @@ udp      17 src=10.137.0.24 dst=10.139.1.1 sport=52691 dport=53 [UNREPLIED] src=
 
 ### Additional information
 
-`qubes-setup-dnat-to-ns` loads the new rules and leaves the existing conntrack entries in place ([source](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-setup-dnat-to-ns#L141-L151)). NAT rules apply only to new connections, so an open socket keeps its old destination. QubesOS/qubes-core-agent-linux#711 deletes those entries after a change.
+`qubes-setup-dnat-to-ns` loads the new rules and leaves the existing conntrack entries in place ([source](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-setup-dnat-to-ns#L141-L151)). NAT rules apply only to new connections, so existing connections keep their previous mapping. QubesOS/qubes-core-agent-linux#711 deletes those entries after a change.
 
-Nothing answers at 192.0.2.53 in this test, so the entry stays `[UNREPLIED]`. Its reply direction still shows where the net qube sends the packets. The live test of the fix used two stand-in DNS servers. There the open socket kept reaching the old server: 19 queries before the change, 21 after it and 20 with no DNS server ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md)). An open TCP connection to port 53 behaved the same. I didn't test IPv6 DNS servers.
+Nothing answers at 192.0.2.53 in this test, so the entry stays `[UNREPLIED]`. Its reply direction shows the old destination. The live test of the fix used two stand-in DNS servers. With the released 4.3.48 package, the old server kept getting the queries from an open UDP socket and an open TCP connection ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md)).
 
 <details><summary>Log of my run of the steps</summary>
 
@@ -136,6 +136,6 @@ The log, the step file and the script that ran it are in [this folder](PROOF_URL
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon, review by unknown, text by Claude Opus 5.5 and Gemini 4 Neon.
+Models used: finding by unknown, verification by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and unknown, text by Claude Opus 5.5 and Gemini 4 Neon.
 
 Written with AI assistance.

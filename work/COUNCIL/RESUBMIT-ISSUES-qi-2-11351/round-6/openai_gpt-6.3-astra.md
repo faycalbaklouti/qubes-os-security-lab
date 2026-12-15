@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Attribution (D2.1, D6.12) | Keep the revised line. `attribution-11351.json` supports the finding, verification and original review credits. Rounds 1–5 confirm all four named reviewers returned valid critiques. The body outside the model line is identical to round 3. The parenthetical accurately distinguishes Opus 5.5's edit from Fable 5.2's prose. No patch credit belongs on this issue.
+- Mechanical check (D6) | Record both warnings as exceptions. The checker exited 0 with no failures. The existing `qubes-guid:` prefix stays under plan decision 7. The S6 warning concerns the required single-line model disclosure, not a compound sentence in the report. Keep the disclosure together, consistent with [the maintainer's request](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+- Release, template and priority (D3.2–3, D4.1a) | Keep the six headings and both package versions. The existing `security` and `P: major` labels support the unchanged tag. The distinction between installed and testing packages matters more than shortening the release line ([#11086](https://github.com/QubesOS/qubes-issues/issues/11086)).
+- Security grounds and language (W4, W7, S2, T1–T3, T7) | Keep the opening subject despite the S2 informational flag. It identifies the attacker and the necessary control together, following `SECURITY-WRITING.md` §2. The distinction between observed and hypothetical effects, the remaining visible indicator and the test limitations prevent an overclaim ([QSB-128](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt)).
+- Reproduction and observations (D3.5–6, S7) | Keep the numbered steps, pinned README and separate Expected and Actual sections. The linked preparation avoids duplicating the setup instructions while retaining a reachable starting state ([#11042](https://github.com/QubesOS/qubes-issues/issues/11042), [#11015](https://github.com/QubesOS/qubes-issues/issues/11015)).
+- Evidence (D1.3, D3.7) | Keep the single screenshot pair and the folded excerpt. The excerpt matches the specified source ranges exactly after the disclosed substitution. The full log remains linked. Omit the conflicting timing figures and earlier patched builds from the visible explanation ([#366](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366)).
+- Workaround and fix status (W4, S3, T7) | Keep the tested workaround's scope and the distinction from QSB-128. Leave the proposed fix's implementation and results in the PR. [Marek's review](https://github.com/QubesOS/qubes-gui-daemon/pull/193#discussion_r4928925920) questions the implementation, not the reported observation.
+
+CHOICE: A. The issue remains independently understandable while the PR carries the technical discussion. B leaves too little for triage; C retains unnecessary repetition, which [maintainers have explicitly criticized](https://github.com/QubesOS/qubes-core-admin/pull/905).
+
+VERDICT: ready

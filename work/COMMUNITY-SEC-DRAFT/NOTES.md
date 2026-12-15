@@ -97,3 +97,7 @@ skills loaded: qubes-description-quality (with references/security-writing.md), 
 - gRPC r14 (15:36 UTC) incomplete: Neon and Carbon "ready", Astra empty after 17 s. council.py counts a round only with valid critiques from two families besides the author's (line 290: families < 2 -> incomplete); with the author on Opus 5.5 there is no Anthropic critic and no second OpenAI model to replace a failed Astra. Kept as round-14-incomplete with RESPONSES-round-14-incomplete.md (no text change); rerun of r14 started about 15:57 UTC on the byte-identical text.
 
 - Correction: the r14 rerun started at about 15:50 UTC, not 15:57.
+
+## 15 Dec, attempt 7, final checks (2026-12-15T16:30:53Z)
+- Queue items updated in place on the lab host (update_queue.py, previous values kept; second pass for corrected author strings of menu-items and OpenBSD, with update_queue.py now recording previous values only on the lane's first pass). Held notes of 14 Dec untouched.
+- Family check of the final rounds against the standing rule (two other families) and council.py line 290: menu-items r9 (author Fable 5.2; Astra, Neon), name-probes r12 (Astra, Neon), gRPC r14 (Astra, Neon, Carbon), SSH r13 (Astra, Neon), OpenBSD r9 (Astra, Neon) pass. lead-clone r10 (author Opus 5.5; valid Astra and Fable 5.2, both Gemini failed) has only one other family; it predates the family rule in council.py. Confirmation round lead-clone r11 started 16:27 UTC on the byte-identical issue, with the current proof page and index (the index differs from r10's copy by the KSM clause).

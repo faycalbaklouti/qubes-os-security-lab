@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Stale definite article at the start of paragraph 2 (T2, W7): "When the qube shuts down or its netvm changes" refers back across three sentences after paragraph 1 shifted focus to "the next qube", "another qube", and "other qubes". | Describe the trigger with an indefinite article for the qube so the second paragraph states the general rule without pointing back across intervening subjects.
+- Noun repetition in sentences 2 and 3 (T3, W7; ben-grande on repetitiveness in https://github.com/QubesOS/qubes-core-admin/pull/905): "Those rules then apply to the next qube that connects with the address, until qubes-firewall has loaded the rules of that qube. The next qube can be..." repeats both the qube noun and the rules noun in a prepositional phrase at the end of sentence 2 and then immediately repeats the same noun phrase as the subject of sentence 3. | Shorten the end of sentence 2 to refer to the incoming rules without repeating the qube noun, and open sentence 3 with a demonstrative or pronoun reference back to the connecting qube instead of repeating the full noun phrase.
+- Past simple verb inside a present-tense behaviour description (S4): "or another qube that got the address" in sentence 3 uses past tense while every surrounding clause in paragraph 1 uses present tense for general behaviour. | Switch that verb to present tense so paragraph 1 stays consistently in present tense for ongoing behaviour.
+- Narrower trigger wording in sentence 1 than in sentence 5 and fix.patch: "after the qube stops or moves to another netvm" omits detaching a qube by clearing its netvm property to None, whereas sentence 5 ("its netvm changes") and on_property_pre_set_netvm in fix.patch block the old netvm in that case too (the subject's "the netvm it leaves" is concise at 45 characters against the qubes-core-admin median of 43-44, though likewise slightly narrower than the diff docstring's stop-or-leave wording). | Broaden the second part of sentence 1 so it covers detaching from a netvm as well as moving to another one, matching sentence 5 and the diff.
+- Adjacent clauses ending with the same conjunction in two different senses (W6): sentence 7 ends ", as two qubes with a manually set IP can." (comparative) and sentence 8 immediately ends ", as the netvm may be shutting down at the same time." (causal). | Replace the causal conjunction in sentence 8 with an unambiguous plain causal connective so it does not echo the comparative clause just before it.
+
+CHOICE: n/a
+
+VERDICT: ready after the non-blocking changes

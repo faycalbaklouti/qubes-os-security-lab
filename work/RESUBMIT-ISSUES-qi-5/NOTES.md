@@ -103,3 +103,7 @@ WORKING: RESUBMIT-ISSUES-qi-5 - council round 3, run again (started 2026-12-15T1
 - Attribution check: the finding and verification credits of all eight model lines match RESUBMIT-ATTRIB (issue and PR entries) plus this lane's own runs (Fable 5.2: #11383, #11387, #11389 on 14 Dec; Opus 5.5: #11386 on 14 and 15 Dec).
 - Snapshot of 14:13 UTC: all eight issues and their fix PRs open, no comments on the issues, titles unchanged.
 - Queue items will be built by out/make_queue_items.py (kind body-edit, like the sibling lanes qi-1 and qi-8), which refuses an item whose last round isn't clean or whose last round input differs from body.md.
+
+Round 3 results so far: 11382 clean (revised anyway for Neon's key-file finding), 11387 blocking (3; Carbon timed out), 11388 blocking (4). Revisions by claude-opus-5-5, answers in each round-3/RESPONSES.md (copied to aws COUNCIL). Style checker on the three: 0 failures (style-check-r4.txt).
+
+WORKING: RESUBMIT-ISSUES-qi-5 - council round 4 for 11382, 11387, 11388 (started 2026-12-15T15:00:48Z)

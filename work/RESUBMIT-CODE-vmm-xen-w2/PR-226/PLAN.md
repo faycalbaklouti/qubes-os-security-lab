@@ -19,10 +19,12 @@ D. Backport main's domid_alloc() rework from 4.22. Far beyond the bug for a stab
 - Separate cleanups from fixes: https://github.com/QubesOS/qubes-vmm-xen/pull/127.
 
 ## Choice
-A, with the diffstat left as is (open question for this round: update it or not). The commit message stays as on the PR without the Co-authored-by trailer: it describes the revised diff exactly. Base stays 9a0e6ec386ae (4.19.6-7, the PR's base); the branch merges cleanly into today's release4.3 (4.19.6-8) and all 82 patches still apply. A prototype of A exists (branch rev226, tree 9dc1c0de).
+A, with the diffstat left as is. Base stays 9a0e6ec386ae (4.19.6-7, the PR's base); the branch merges cleanly into today's release4.3 (4.19.6-8, b65c59ed). Patch stacks: 80 patches apply with fuzz 0 on the PR base, 82 after merging into release4.3; in both, only xen/common/domctl.c differs from the stock tree. A prototype of A exists (branch rev226, tree 9dc1c0de).
 
-## Verification plan
-- Patch stack: all 80 patches of the branch apply with fuzz 0; against its base only xen/common/domctl.c differs (done).
-- Build xen-hypervisor and its RPM set from the official xen-4.19.6-7.fc41 source RPM with 1011 replaced, and a stock rebuild.
-- Three arms in a throwaway QEMU/KVM guest with a minimal PV dom0 (the probe of the issue's proof): explicit domid and 32,752-domain exhaustion on the shipped binary (stock), the revised build, and the stock rebuild (reverted).
-- Qubes OS 4.3.2 private nested lab booted on the revised RPM: probe (explicit domid, then a locked createdomain and destroydomain), then create, start, qvm-run, shut down and remove a test qube; then the stock hypervisor again, where the locked call hangs.
+The commit message stays the PR's, with two changes: no Co-authored-by trailer, and no "32752nd domain created since boot" (dom = rover++ runs before is_free_domid() and domain_create(), so a failed attempt also uses up a domid); it says "when Xen runs out of domids" and why. The -EEXIST path is unreachable in normal use (rover never hands out a used domid) and is covered by source review only.
+
+## Verification plan (pass and fail conditions fixed before the runs)
+- One probe (domctl-probe, from the issue's proof) for both triggers, each on a fresh dom0 boot: explicit domid 5, and creating plus destroying domains until createdomain fails. After the trigger it runs a locked XEN_DOMCTL_createdomain in a child process. Pass: that call returns within 20 s (a new domain after the explicit trigger, -ENOMEM again after exhaustion). Fail: it doesn't return, the lock is leaked.
+- Private nested Qubes OS 4.3.2 lab (dom0 kernel 6.18.64, KSM on at L0), RPM sets built from the official xen-4.19.6-7.fc41 source RPM (its 80 patches and config are byte-identical to release4.3 at 9a0e6ec): the shipped xen-hypervisor-4.19.6-7.fc41 (before), the revision (after), a stock rebuild (reverted).
+- The branch as it merges: release4.3 b65c59ed (4.19.6-8) built as is and with the revision merged in, both booted; stock8 must fail and merge8 must pass both triggers.
+- Normal use: create, start, qvm-run, shut down and remove a test qube on the revision's boots, and normal qrexec calls on a stock boot before its trigger.

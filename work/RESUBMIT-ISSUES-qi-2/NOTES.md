@@ -93,3 +93,5 @@ WORKING: RESUBMIT-ISSUES-qi-2 - plan council and final rounds (14:45 UTC onward)
 - #11359 round 5 (14:44 UTC): clean; superseded by the plan-council change above (round 6).
 
 style-check, state of 15:45 UTC: every body 0 failures; WARN S6 on every model line (fixed single-line record); title-prefix WARN on #11351, #11354, #11359 (outside the edit the brief allows).
+
+- 2026-12-15T16:26Z refusal fallback: one turn ran on GPT 6.3 Astra (Claude Opus 5.5 declined it). It only checked the kernel helpers and the running council jobs; it wrote no body, title, plan or RESPONSES text.

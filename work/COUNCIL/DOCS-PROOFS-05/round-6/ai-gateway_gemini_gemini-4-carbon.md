@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-PROOFS-05/round-6/PROMPT.md` and inspect all referenced artifacts and rules. I'll stop when I deliver the exact review sections requested by `PROMPT.md`.

@@ -1,0 +1,1 @@
+I read this as a council review task - I will read PROMPT.md and all referenced artifacts and evidence, perform a thorough adversarial review without writing replacement prose/code, and output only the sections requested by PROMPT.md. I'll stop when the full review is delivered in the exact requested format.

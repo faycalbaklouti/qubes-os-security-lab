@@ -1,6 +1,6 @@
 # Facts for QubesOS/qubes-core-admin-client#544
 
-Input for the prose step, not a text to post. Written 15 Dec 2026 by Claude Opus 5.5 from the final diff (commit 80ef264b, tree e9e9d570) and the proof folder of the posted commit, whose production lines are unchanged. Placement marks: V visible, F fold, P proof folder only, X drop.
+Input for the prose step, not a text to post. Written 15 Dec 2026 by Claude Opus 5.5 from the final diff (commit bc34b852, tree e9e9d570) and the proof folder of the posted commit, whose production lines are unchanged. Placement marks: V visible, F fold, P proof folder only, X drop.
 
 ## The item
 
@@ -11,8 +11,8 @@ Input for the prose step, not a text to post. Written 15 Dec 2026 by Claude Opus
 
 ## Facts
 
-- [V] Symptom: with a separate audio qube (sys-audio), every qube start logs a denied `admin.vm.feature.CheckWithTemplate+gui` call from the audio qube in dom0, and Qubes OS 4.3 shows it as a "Denied" notification.
-- [V] Cause: qvm-start-daemon in the audio qube runs only the audiovm service. Its domain-spawn handler returned early only when the guivm service was enabled and the starting qube's GUI qube was another qube. With the guivm service off that check was false, so the handler asked for the qube's `gui` feature, which the sys-audio policy doesn't allow, and for an HVM it could try to start a stubdomain GUI daemon in the audio qube.
+- [V] Symptom: with a separate audio qube (sys-audio), starting a watched qube can log a denied `admin.vm.feature.CheckWithTemplate+gui` call from the audio qube in dom0. Qubes OS 4.3 shows it as a "Denied" notification.
+- [V] Cause: unwatched and preloaded qubes return before the GUI check. For other spawn events the old check skipped GUI work when the guivm service was enabled and the starting qube's GUI provider was elsewhere. With only audiovm enabled, the handler instead asked for the `gui` feature, which the sys-audio policy doesn't allow. For an HVM it could also try to start a stubdomain GUI daemon in the audio qube.
 - [V] Change: the handler returns early when the guivm service isn't enabled. `on_domain_start()` checks the same service before it starts a GUI daemon. Qubes that run both services (dom0, a combined GUI and audio qube) behave as before.
 - [V] Verification: live on bare-metal Qubes OS 4.3.2, with an audio qube set up as `qvm.sys-audio` does, stock python3-qubesadmin 4.3.36 against the same two lines on `release4.3`. Starting an HVM qube logged 1 denied CheckWithTemplate+gui call and showed the notification with the stock package, and 0 and none with the change. Audio (pacat-simple-vchan) started in both.
 - [V] Proof link: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e392257d67b81fdb0526be7d68ebc96d0f5c3e0b/proofs/QubesOS__qubes-core-admin-client__544/README.md (the production lines are the ones that run tested).

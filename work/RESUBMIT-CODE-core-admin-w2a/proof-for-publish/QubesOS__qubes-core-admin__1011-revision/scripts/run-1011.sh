@@ -67,10 +67,12 @@ SINCE=$(date '+%F %T')
 (timeout 150 qvm-run -q --no-gui --dispvm=$D 'sleep 60' >/dev/null 2>&1 &)
 for i in $(seq 1 30); do [ "$(qvm-ls --raw-data --fields NAME,STATE,TEMPLATE | grep -c "|Running|$D\$")" -ge 1 ] && break; sleep 2; done
 echo "first disposable: $(qvm-ls --raw-data --fields NAME,STATE,IP,TEMPLATE | grep "|$D\$" | tr '\n' ' ')"
-echo "\$ qvm-run --no-gui --dispvm=$D 'echo second disposable runs'"
-timeout 150 qvm-run -p --no-gui --dispvm=$D 'echo second disposable runs' 2>&1 | tail -3; echo "qvm-run exit code: ${PIPESTATUS[0]}"
+for n in 1 2; do
+  echo "\$ qvm-run -p --no-gui --dispvm=$D 'echo another disposable runs'"
+  timeout 150 qvm-run -p --no-gui --dispvm=$D 'echo another disposable runs' 2>&1; echo "qvm-run exit code: $?"
+done
 echo "disposables of $D now: $(qvm-ls --raw-data --fields NAME,STATE,IP,TEMPLATE | grep "|$D\$" | tr '\n' ' ')"
-echo "qubesd journal:"; journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -E "disp[0-9]+.*Start failed" | sed 's/^/    /' | tail -3
+echo "qubesd journal:"; journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -E "disp[0-9]+.*Start failed" | sed 's/^/    /' | tail -4
 for vm in $(qvm-ls --raw-data --fields NAME,TEMPLATE | grep "|$D\$" | cut -d'|' -f1); do qvm-kill $vm >/dev/null 2>&1; done
 sleep 5; echo "disposables of $D 5 s after killing the running ones: $(qvm-ls --raw-data --fields NAME,STATE,TEMPLATE | grep "|$D\$" | cut -d'|' -f1,2 | tr '\n' ' ')"
 for vm in $(qvm-ls --raw-data --fields NAME,TEMPLATE | grep "|$D\$" | cut -d'|' -f1); do qvm-remove -f $vm >/dev/null 2>&1; done
@@ -107,6 +109,23 @@ for t in 20 40 60 80 100; do sleep 20
 done
 echo "qubesd journal in that time: $(journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -c 'Start failed') 'Start failed' lines, $(journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -c "Preloading '") 'Preloading' lines"
 journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -E "Start failed|Preloading '|preload event" | sed 's/^/    /' | head -12
+qvm-features --unset $D preload-dispvm-max 2>&1 | tail -1; sleep 8
+for vm in $(qvm-ls --raw-data --fields NAME,TEMPLATE | grep "|$D\$" | cut -d'|' -f1); do qvm-kill $vm >/dev/null 2>&1; qvm-remove -f $vm >/dev/null 2>&1; done
+sleep 5; echo "disposables of $D left: $(qvm-ls --raw-data --fields NAME,TEMPLATE | grep -c "|$D\$"); preload list: '$(qvm-features $D preload-dispvm 2>/dev/null)'"
+
+say "R5c: preload-dispvm-max=1 on $D, the preloaded disposable taken into use, the refill watched for 60 s"
+SINCE=$(date '+%F %T')
+qvm-features $D preload-dispvm-max 1 2>&1 | tail -2
+for i in $(seq 1 45); do
+  [ -n "$(qvm-features $D preload-dispvm 2>/dev/null)" ] && qvm-ls --raw-data --fields NAME,STATE,TEMPLATE | grep "|$D\$" | grep -q '|Paused|' && break; sleep 2; done
+echo "before use: preload list '$(qvm-features $D preload-dispvm 2>/dev/null)'; disposables of $D: $(qvm-ls --raw-data --fields NAME,STATE,IP,TEMPLATE | grep "|$D\$" | cut -d'|' -f1-3 | tr '\n' ' ')"
+echo "\$ qvm-run --no-gui --dispvm=$D 'sleep 50'   (in the background)"
+(timeout 150 qvm-run -q --no-gui --dispvm=$D 'sleep 50' >/dev/null 2>&1 &)
+for t in 10 20 30 40 50 60; do sleep 10
+  echo "t=${t}s preload list: '$(qvm-features $D preload-dispvm 2>/dev/null)'; disposables of $D: $(qvm-ls --raw-data --fields NAME,STATE,IP,TEMPLATE | grep "|$D\$" | cut -d'|' -f1-3 | tr '\n' ' ')"
+done
+echo "qubesd journal in that time: $(journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -c 'Start failed') 'Start failed' lines, $(journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -c "Preloading '") 'Preloading' lines"
+journalctl -u qubesd --since "$SINCE" --no-pager -o cat | grep -E "Start failed|Preloading '|preload event|Removing" | sed 's/^/    /' | head -14
 qvm-features --unset $D preload-dispvm-max 2>&1 | tail -1; sleep 8
 for vm in $(qvm-ls --raw-data --fields NAME,TEMPLATE | grep "|$D\$" | cut -d'|' -f1); do qvm-kill $vm >/dev/null 2>&1; qvm-remove -f $vm >/dev/null 2>&1; done
 sleep 5; echo "disposables of $D left: $(qvm-ls --raw-data --fields NAME,TEMPLATE | grep -c "|$D\$"); preload list: '$(qvm-features $D preload-dispvm 2>/dev/null)'"

@@ -1,0 +1,1 @@
+I read this as checking `qubes-description-quality` reference files (`templates.md` and `linguistics.md`) to verify template and D0 linguistic rules accurately - I will read both files now. I'll stop when I have checked all reference rules against `body.md`.

@@ -1,0 +1,1 @@
+I read this as a council round-2 review request - read `PROMPT.md` and inspect all referenced materials and skills to produce the exact review sections requested. I'll stop when the complete, verified review containing only the requested sections is delivered.

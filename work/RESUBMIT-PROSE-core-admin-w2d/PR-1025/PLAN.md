@@ -42,3 +42,12 @@ Fixes lines for #8618, #9963 and #9256, as in the commit message. Model line fro
 version: patch and verification by Claude Opus 5.5, review unknown, text by Gemini 4 Carbon and unknown) and the
 code lane's records (patch and verification by Claude Fable 5.2, council critics), text by Claude Opus 5.5. Title
 unchanged in kind and tag: the code lane's push.md sets it to the commit subject with `[bug:mid]`.
+
+## Council on this plan (round 1, retrospective, 15 Dec)
+
+The plan round ran after the first draft. GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all chose B (10 blocking
+points, answered in COUNCIL/RESUBMIT-PROSE-core-admin-w2d-1025-plan/round-1/RESPONSES.md). Choice: B, with these
+changes in body-next.md: the second group of users (removed management qubes), the one check covered only by a
+unit test, the rebuilt package named as carrying the commit's two guards, and a model line that keeps the first
+version apart from this revision. The `Fixes` lines stay: qubes-issues#9256 reports the `admin.vm.tag.Set`
+failure the commit guards.
