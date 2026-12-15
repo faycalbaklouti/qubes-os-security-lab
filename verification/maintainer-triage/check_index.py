@@ -59,7 +59,7 @@ def linked_issue_numbers():
         if not raw:
             continue
         rel = raw.decode()
-        if rel.startswith(("ops/", "skills/")) or rel in GENERATED:
+        if rel.startswith(("ops/", "skills/", "work/")) or rel in GENERATED:
             continue
         file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
@@ -105,6 +105,8 @@ def check():
         if ".git" in doc.parts or not doc.is_file():
             continue
         rel = doc.relative_to(ROOT)
+        if rel.parts[0] == "work":
+            continue  # raw lane files mirrored as written; their links point into the lab host
         for link in document_links(doc.read_text()):
             link = link.split("#", 1)[0].strip()
             if not link or "://" in link or link.startswith(("mailto:", "/")):
