@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-15 00:37 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 01:11 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -10,7 +10,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `B2D` | 2026-12-12 17:22 | no |  |  |
 | `B2D-pub` | 2026-12-12 17:25 | no |  |  |
 | `B2F` | 2026-12-12 15:36 | no |  |  |
-| `BEN-11415-INVESTIGATE` | 2026-12-15 00:02 | no |  |  |
+| `BEN-11415-INVESTIGATE` | 2026-12-15 00:49 | yes |  | BEN-11415-INVESTIGATE summary |
 | `C1-review-fable` | 2026-12-12 08:05 | yes | verdicts.json | Lane C1: second review of nine submitted pull requests |
 | `C2-review-carbon` | 2026-12-12 07:51 | yes | verdicts.json | Lane C2 Independent Second Review Summary (Gemini 4 Carbon) |
 | `CHAIN-SMOKE-20261214` | 2026-12-14 05:57 | yes |  | CHAIN-SMOKE-20261214 |
@@ -56,6 +56,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PROOFS-05` | 2026-12-14 20:02 | no |  |  |
 | `DOCS-PROOFS-07` | 2026-12-14 20:40 | no |  |  |
 | `DOCS-WORKAROUNDS` | 2026-12-14 19:30 | no |  |  |
+| `DRIVER-SMOKE-20261215` | 2026-12-15 01:10 | no |  |  |
 | `DUP-999-ROOTCAUSE` | 2026-12-14 13:12 | yes |  | DUP-999-ROOTCAUSE summary |
 | `E-lab-freshness` | 2026-12-12 12:48 | yes |  | Lane E: lab freshness and new advisories (2026-12-12) |
 | `EXP-11352-ORDER` | 2026-12-14 19:08 | yes |  | EXP-11352-ORDER: can traffic leak through sys-firewall while it starts up or shuts down? |

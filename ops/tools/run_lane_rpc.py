@@ -22,6 +22,10 @@ MAX_HOURS = float(os.environ.get("LANE_MAX_HOURS", "20"))
 # routes of the lane's own model and stops a lane before it falls to the next model (Fable lanes would go on writing
 # patches on Opus). A stopped lane waits for the Fable gate (ledger/fable_gate.sh) and lane_exit_watch.sh resumes it.
 MAX_ERROR_STREAK = int(os.environ.get("LANE_MAX_ERROR_STREAK", "20"))
+# A model stream cut mid-reply leaves the session busy with no further events (34 lanes after the bridge died in the
+# 14 Dec 23:13 UTC OOM). Status spinners keep firing on their own, so they don't count as activity.
+EVENT_STALL = int(os.environ.get("LANE_EVENT_STALL", "3600"))
+UI_NOISE = ("setStatus", "setWidget", "notify")
 NUDGE = ("Orchestrator check: your one-line STATUS file is not written yet. If you are waiting on a job, a lab or a "
          "monitor, check its state directly now (a monitor you started may have died), then continue the work until "
          "SUMMARY.md and STATUS are written in your lane dir on aws.")
@@ -38,7 +42,7 @@ def main():
     prompt = open(f"{LANE_DIR}/prompt.md", encoding="utf-8").read()
     env = {**os.environ, "TMPDIR": f"{LANE_DIR}/tmp"}
     lock = threading.Lock()
-    state = {"busy": True, "idle_since": None, "eof": False, "errors": 0}
+    state = {"busy": True, "idle_since": None, "eof": False, "errors": 0, "last_event": time.time()}
     with open(f"{LANE_DIR}/out.jsonl", "a") as log, open(f"{LANE_DIR}/err.log", "a") as err:
         proc = subprocess.Popen([OMO, "--mode", "rpc", "--model", MODEL, "--thinking", THINK], cwd=LANE_DIR, env=env,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8",
@@ -66,6 +70,8 @@ def main():
                 kind = event.get("type")
                 message = event.get("message") if kind == "message_end" else None
                 with lock:
+                    if not (kind == "extension_ui_request" and event.get("method") in UI_NOISE):
+                        state["last_event"] = time.time()
                     if isinstance(message, dict) and message.get("role") == "assistant":
                         state["errors"] = state["errors"] + 1 if message.get("stopReason") == "error" else 0
                     if kind == "agent_start":
@@ -82,11 +88,15 @@ def main():
             time.sleep(15)
             with lock:
                 busy, idle_since, eof, errors = state["busy"], state["idle_since"], state["eof"], state["errors"]
+                last_event = state["last_event"]
             if eof or proc.poll() is not None:
                 reason = "omo exited"
                 break
             if errors >= MAX_ERROR_STREAK:
                 reason = f"{errors} assistant turns in a row ended in an error"
+                break
+            if busy and time.time() - last_event > EVENT_STALL:
+                reason = f"busy with no session events for {int((time.time() - last_event) / 60)} min"
                 break
             if time.time() - started > MAX_HOURS * 3600:
                 reason = "max hours"
