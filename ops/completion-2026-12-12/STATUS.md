@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-15 04:09 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 04:58 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -136,7 +136,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U36` | 2026-12-14 19:34 | yes |  | EXP-U36 Summary: Live R4.4 (`main`) Audit of Deferred Templates, `qubes.Log`, `vm-config`, Preloaded Disposables, and Main-Only `qubesd` Changes |
 | `EXP-U36-ver` | 2026-12-14 20:29 | yes |  | EXP-U36 verification, 14 December 2026 |
 | `EXP-U37` | 2026-12-15 00:36 | yes |  | EXP-U37: SecureDrop Workstation, installed and checked as a whole |
-| `EXP-U37-ver` | 2026-12-15 04:01 | no |  |  |
+| `EXP-U37-04-KIND` | 2026-12-15 04:29 | yes |  | EXP-U37-04-KIND: Classification review of EXP-U37-04 (SecureDrop Workstation composite USB attach) |
+| `EXP-U37-ver` | 2026-12-15 04:12 | yes |  | EXP-U37-ver: verification of EXP-U37 (SecureDrop Workstation on Qubes OS 4.3.2) |
 | `EXP-U38` | 2026-12-14 10:50 | yes |  | EXP-U38: dom0's Fedora 41 base, which third-party packages see qube data, and which fixes they lack |
 | `EXP-U38-FABLE-BODY` | 2026-12-14 21:48 | no |  |  |
 | `EXP-U38-FABLE-PATCH` | 2026-12-14 20:39 | yes |  | EXP-U38-FABLE-PATCH: final patch for EXP-U38-01 in QubesOS/qubes-manager |
@@ -190,13 +191,15 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U53-ver` | 2026-12-14 18:18 | yes |  | EXP-U53-ver: Independent Adversarial Verification of EXP-U53 (`qubes-app-split-browser` / U8-05) |
 | `EXP-U54-BSD-GUESTS` | 2026-12-14 13:19 | yes |  | EXP-U54-BSD-GUESTS: "OpenBSD 8.0 template for Qubes OS 4.3: tester drop 1" under the Qubes threat model |
 | `EXP-U54-BSD-GUESTS-ver` | 2026-12-14 14:10 | yes | verdicts.json | EXP-U54-BSD-GUESTS-ver: Independent Adversarial Verification of EXP-U54-BSD-GUESTS |
-| `EXP-U55` | 2026-12-15 04:08 | no |  |  |
+| `EXP-U55` | 2026-12-15 04:36 | yes |  | EXP-U55: Xen MSI-X descriptor lifetime (`EXP-U39-08`) and stale table entry (`EXP-U39-09`) |
 | `EXP-U56` | 2026-12-15 02:34 | no |  |  |
 | `EXP-U57` | 2026-12-15 04:06 | no |  |  |
 | `EXP-U58` | 2026-12-15 02:33 | no |  |  |
 | `EXP-U59` | 2026-12-15 03:48 | yes |  | EXP-U59: Net and Firewall Qubes on Minimal and Whonix Templates |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U62` | 2026-12-15 03:09 | yes |  | EXP-U62 Summary: `qubes-vm-update` and Qubes Update Output Handling |
+| `EXP-U62-ver` | 2026-12-15 04:09 | yes | verdicts.json | EXP-U62-ver: verification of EXP-U62 (qubes-vm-update and Qubes Update output handling) |
+| `EXP-U63` | 2026-12-15 04:33 | no |  |  |
 | `EXP-U64` | 2026-12-15 03:26 | no |  |  |
 | `EXP-U65` | 2026-12-15 03:24 | no |  |  |
 | `EXP-U66` | 2026-12-15 03:41 | no |  |  |
@@ -226,7 +229,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-12 10:17 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-12 11:06 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-12 08:41 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-15 03:38 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-15 04:42 | no |  |  |
 | `GR-e2e` | 2026-12-12 12:16 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
 | `GR-send` | 2026-12-12 12:24 | no |  |  |
 | `GRUB-KIND-REJUDGE` | 2026-12-14 17:31 | yes |  | GRUB-KIND-REJUDGE summary |
@@ -333,7 +336,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-15 04:04 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-15 04:15 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
