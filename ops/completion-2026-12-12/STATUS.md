@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-15 03:39 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 04:09 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -32,7 +32,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-14 21:19 | no |  |  |
-| `COUNCIL` | 2026-12-15 03:38 | no |  |  |
+| `COUNCIL` | 2026-12-15 04:06 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-15 02:18 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -136,7 +136,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U36` | 2026-12-14 19:34 | yes |  | EXP-U36 Summary: Live R4.4 (`main`) Audit of Deferred Templates, `qubes.Log`, `vm-config`, Preloaded Disposables, and Main-Only `qubesd` Changes |
 | `EXP-U36-ver` | 2026-12-14 20:29 | yes |  | EXP-U36 verification, 14 December 2026 |
 | `EXP-U37` | 2026-12-15 00:36 | yes |  | EXP-U37: SecureDrop Workstation, installed and checked as a whole |
-| `EXP-U37-ver` | 2026-12-15 03:13 | no |  |  |
+| `EXP-U37-ver` | 2026-12-15 04:01 | no |  |  |
 | `EXP-U38` | 2026-12-14 10:50 | yes |  | EXP-U38: dom0's Fedora 41 base, which third-party packages see qube data, and which fixes they lack |
 | `EXP-U38-FABLE-BODY` | 2026-12-14 21:48 | no |  |  |
 | `EXP-U38-FABLE-PATCH` | 2026-12-14 20:39 | yes |  | EXP-U38-FABLE-PATCH: final patch for EXP-U38-01 in QubesOS/qubes-manager |
@@ -190,15 +190,16 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U53-ver` | 2026-12-14 18:18 | yes |  | EXP-U53-ver: Independent Adversarial Verification of EXP-U53 (`qubes-app-split-browser` / U8-05) |
 | `EXP-U54-BSD-GUESTS` | 2026-12-14 13:19 | yes |  | EXP-U54-BSD-GUESTS: "OpenBSD 8.0 template for Qubes OS 4.3: tester drop 1" under the Qubes threat model |
 | `EXP-U54-BSD-GUESTS-ver` | 2026-12-14 14:10 | yes | verdicts.json | EXP-U54-BSD-GUESTS-ver: Independent Adversarial Verification of EXP-U54-BSD-GUESTS |
-| `EXP-U55` | 2026-12-15 03:39 | no |  |  |
+| `EXP-U55` | 2026-12-15 04:08 | no |  |  |
 | `EXP-U56` | 2026-12-15 02:34 | no |  |  |
-| `EXP-U57` | 2026-12-15 03:31 | no |  |  |
+| `EXP-U57` | 2026-12-15 04:06 | no |  |  |
 | `EXP-U58` | 2026-12-15 02:33 | no |  |  |
-| `EXP-U59` | 2026-12-15 02:34 | no |  |  |
+| `EXP-U59` | 2026-12-15 03:48 | yes |  | EXP-U59: Net and Firewall Qubes on Minimal and Whonix Templates |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U62` | 2026-12-15 03:09 | yes |  | EXP-U62 Summary: `qubes-vm-update` and Qubes Update Output Handling |
 | `EXP-U64` | 2026-12-15 03:26 | no |  |  |
 | `EXP-U65` | 2026-12-15 03:24 | no |  |  |
+| `EXP-U66` | 2026-12-15 03:41 | no |  |  |
 | `EXP-U7` | 2026-12-12 16:27 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
 | `EXP-U7-ver` | 2026-12-12 19:21 | yes | verdicts.json | EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary |
 | `EXP-U8` | 2026-12-12 15:59 | yes |  | Lane EXP-U8 — Deep Security Audit Summary (12 Dec 2026) |
@@ -332,7 +333,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-15 02:47 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-15 04:04 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -367,7 +368,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `MAIL-GILBERT-GRUB` | 2026-12-14 19:29 | yes |  | MAIL-GILBERT-GRUB: replies to Leo Sandoval (private) and Mike Gilbert (grub-devel) |
 | `MAIL-LEO-GRUB-2` | 2026-12-14 22:06 | no |  |  |
 | `MAIL-REPLIES-FABLE` | 2026-12-14 17:15 | yes |  | MAIL-REPLIES-FABLE: final texts of the replies to Jan Beulich and to Yongjin Lee (14 Dec 2026) |
-| `MAIL-STEFANO-XEN` | 2026-12-15 03:37 | no |  |  |
+| `MAIL-STEFANO-XEN` | 2026-12-15 03:57 | yes |  | MAIL-STEFANO-XEN: reply to Stefano Stabellini on xen-devel |
 | `MATRIX-FINISHED-20261214` | 2026-12-14 16:36 | yes |  | MATRIX-FINISHED-20261214: twelve "Finished" notes for the status room |
 | `MF241` | 2026-12-12 12:28 | yes | status.json | Lane MF241: mirage/qubes-mirage-firewall#241, Randomconv change requested by palainp |
 | `MV` | 2026-12-12 14:17 | no |  |  |

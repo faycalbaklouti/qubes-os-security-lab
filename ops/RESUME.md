@@ -157,7 +157,10 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    starts; without it every remote call fails with "Connection error.". On `aws2`, `/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf` (ClientAliveInterval 15, ClientAliveCountMax 4) makes sshd drop a tunnel whose client vanished; without it a dead session kept 127.0.0.1:4001 for four minutes on 14 Dec (every new tunnel failed its forward and every lane call timed out) until its sshd was killed with SIGKILL. After copying `settings.json` to `aws2`, remove
    every Gemini entry from the Claude keys of `retry.fallbackChains`: on 14 Dec two short Anthropic "out of credit"
    errors (15:03 and 16:07 UTC) moved writer lanes onto Gemini through those chains, and Gemini never writes what we
-   submit; without a Gemini rung such an error fails the turn and the lane retries on Claude. `aws2` clears `/tmp` at boot, so the lane rule
+   submit; without a Gemini rung such an error fails the turn and the lane retries on Claude. Keep only Fable routes in the three
+   Fable keys (`claude-fable-5-2`, `anthropic/claude-fable-5-2`, `ai-gateway-anthropic/claude-fable-5-2`): on 15 Dec a Fable outage
+   (503 from bedrock) moved writer lanes onto Opus through those chains after 11 failed turns, though Opus writes only what Fable
+   declines; without an Opus rung the lane fails, run_lane_rpc.py stops it and the Fable gate holds it. `aws2` clears `/tmp` at boot, so the lane rule
    files (`BRIEF.md`, `*-RULES.md`) live in `/srv/lanes/rules/` and the workspace `AGENTS.md` is copied to
    `/srv/lanes/AGENTS.md`, where every lane under `/srv/lanes/` loads it. Remote lanes reach the standing labs through
    the same aliases as the workstation (`dom0`, `aws3-lab-dom0`, `aws4-lab-dom0`, `e2e1-lab2-dom0`, `e2e1-lab3-dom0`),
