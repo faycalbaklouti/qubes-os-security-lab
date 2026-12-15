@@ -60,7 +60,7 @@ def linked_issue_numbers(include_proofs=True):
             continue
         rel = raw.decode()
         if rel.startswith(("ops/", "skills/", "work/")) or rel in GENERATED or (
-                not include_proofs and rel.startswith("proofs/")):
+                not include_proofs and rel.startswith(("proofs/", "docs/audits/", "advisories/"))):
             continue
         file = ROOT / rel
         if file.suffix not in (".md", ".log", ".txt") or not file.is_file():
@@ -70,7 +70,7 @@ def linked_issue_numbers(include_proofs=True):
 
 
 def inventory_numbers():
-    """Linked issue numbers the inventory must match; a proof may also cite a related upstream issue."""
+    """Linked issue numbers the inventory must match; proofs, audit notes and advisories may also cite related upstream issues."""
     actual = linked_issue_numbers()
     return actual - ((actual - linked_issue_numbers(include_proofs=False)) - EXPECTED)
 
