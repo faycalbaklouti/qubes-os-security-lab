@@ -344,3 +344,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | security@xenproject.org | Five Xen bugs re-run on staging e1b61f9f54f7 (15 December 2026) | see README | [README.md](xenproject__xen__kits-2026-12-15/README.md) |
 | Nio692001/qubes-bsd-guests | OpenBSD template, drops 1 and 2: OpenBSD's published errata missing, and an update check that doesn't start | see README | [README.md](Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md) |
 | QubesOS/qubes-core-admin | qubes-core-admin: a net qube keeps a qube's old firewall rules after the qube leaves (live test, with the fix) | see README | [README.md](QubesOS__qubes-core-admin__stale-firewall-rules/README.md) |
+| QubesOS/qubes-ansible-collections | Split GPG playbook lets clients add keys to the vault without a prompt in dom0 | see README | [README.md](QubesOS__qubes-ansible-collections__split-gpg-import-prompt/README.md) |
