@@ -1,0 +1,63 @@
+## When does a fresh Qubes OS 4.3.2 install get /etc/lvm/devices/system.devices?
+## Read-only commands in the dom0 of a 4.3.2 system that was installed from the ISO on 3 Dec 2026 (KVM virtual machine), run 2026-12-14T19:48Z-19:51Z
+
+== packages
+lvm2-2.03.25-4.fc41.x86_64
+qubes-core-dom0-linux-4.3.26-1.fc41.x86_64
+anaconda-core-41.35-3.fc41.x86_64
+python3-blivet-3.10.1-1.fc41.noarch
+
+== the installer's steps (grep 'Queue started' /var/log/anaconda/anaconda.log)
+00:38:51,190 INF installation: Queue started: Installation queue (1/15)
+00:38:51,190 INF installation: Queue started: Installation environment setup (2/15)
+00:38:51,194 INF installation: Queue started: Early storage configuration (3/15)
+00:39:11,773 INF installation: Queue started: Pre-install scripts (4/15)
+00:39:11,773 INF installation: Queue started: Pre install tasks (5/15)
+00:39:11,781 INF installation: Queue started: Payload installation (6/15)
+00:44:08,650 INF installation: Queue started: Bootloader installation (7/15)
+00:44:22,933 INF installation: Queue started: Post-installation setup tasks (8/15)
+00:44:23,120 INF installation: Queue started: Configuration queue (9/15)
+00:44:23,120 INF installation: Queue started: Installed system configuration (10/15)
+00:44:24,351 INF installation: Queue started: User creation (11/15)
+00:44:24,832 INF installation: Queue started: Anaconda addon configuration (12/15)
+00:44:24,832 INF installation: Queue started: Initramfs generation (13/15)
+00:45:53,363 INF installation: Queue started: Write configs and kickstarts (14/15)
+00:45:53,406 INF installation: Queue started: Post installation scripts (15/15)
+
+== files written by the installer's storage configuration step, and the devices file (stat -c 'birth=%w modify=%y %n')
+birth=2026-12-03 00:47:57.461414775 +0000 modify=2026-12-03 00:47:57.461484762 +0000 /etc/lvm/devices/system.devices
+birth=2026-12-03 00:46:16.382952274 +0000 modify=2026-12-03 00:53:52.125493324 +0000 /etc/hostname
+birth=2026-12-03 00:39:11.454141937 +0000 modify=2026-12-03 00:39:11.454704619 +0000 /etc/crypttab
+birth=2026-12-03 00:39:11.452975180 +0000 modify=2026-12-03 00:39:11.454141937 +0000 /etc/fstab
+
+== the installer's own LVM log (/var/log/anaconda/lvm.log): pvcreate creates the devices file in the installer environment
+/var/log/anaconda/lvm.log:387:00:39:02.548312 pvcreate[4888] device/device_id.c:1575  Creating devices file /etc/lvm/devices/system.devices
+/var/log/anaconda/lvm.log:391:00:39:02.548484 pvcreate[4888] device/device_id.c:1428  Wrote backup /etc/lvm/devices/backup/system.devices-20261203.003902.0001
+/var/log/anaconda/lvm.log:888:00:39:03.680710 vgcreate[4912] device/device_id.c:1428  Wrote backup /etc/lvm/devices/backup/system.devices-20261203.003903.0003
+
+== the installed system's devices file today (PVID removed) and its only backup
+# Created by LVM command lvs pid 3961 at Thu Dec  3 00:47:57 2026
+HOSTNAME=dom0
+VERSION=1.1.5
+IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-40b2c2969944486cb67c261fef8c126e-luks-40b2c296-9944-486c-b67c-261fef8c126e DEVNAME=/dev/mapper/luks-40b2c296-9944-486c-b67c-261fef8c126e PVID=<pvid>
+
+== first boot of the installed system (journalctl -b -10)
+2026-12-03T00:46:44+00:00 localhost kernel: Linux version 6.18.51-1.qubes.fc41.x86_64 (mockbuild@e2e76aaef52f4bc9be1fb6cb4f9a9659) (gcc (GCC) 14.3.1 2
+2026-12-03T00:47:51+00:00 dom0 lvm[2510]:   Cannot open to write /etc/lvm/devices/system.devices_new.
+
+== anaconda 41.35, pyanaconda/modules/storage/installation.py, WriteConfigurationTask (the task that also writes fstab and crypttab)
+247:class WriteConfigurationTask(Task):
+259:    def run(self):
+266:        self._write_storage_configuration(self._storage)
+268:    def _write_storage_configuration(self, storage, sysroot=None):
+283:        storage.fsset.write()
+285:        self._write_lvm_devices_file(self._storage, sysroot)
+337:    def _write_lvm_devices_file(storage, sysroot):
+    (lines 337-362: _write_lvm_devices_file() adds every PV to the installer's devices file and then copies
+     /etc/lvm/devices/system.devices into the installed system with shutil.copyfile)
+
+## Reading
+The installer writes the storage configuration at 00:39:11 (fstab and crypttab are born then) and, in the same task,
+copies its devices file into the new system. It builds the initramfs at 00:44:24. The installed file continues the
+installer's version counter: the first rewrite on the first boot is VERSION=1.1.5 (lvs can update a devices file but
+never creates one). So the file is there before the installer runs dracut. No install was run with the patched package.
