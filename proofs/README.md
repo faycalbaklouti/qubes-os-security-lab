@@ -347,3 +347,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-ansible-collections | Split GPG playbook lets clients add keys to the vault without a prompt in dom0 | see README | [README.md](QubesOS__qubes-ansible-collections__split-gpg-import-prompt/README.md) |
 | new | Xen: MSI enable during MSI-X use leaves the next guest without MSI-X | see README | [README.md](xenproject__xen__msi-enable-breaks-msix-for-next-owner/README.md) |
 | new | Xen: an HVM guest with a passed-through MSI-X device can crash the host | see README | [README.md](xenproject__xen__msix-desc-free-race/README.md) |
+| freedomofpress/securedrop-workstation#2071 | Live check: securedrop-workstation#2071 after review | see README | [README.md](freedomofpress__securedrop-workstation__2071-revision/README.md) |
