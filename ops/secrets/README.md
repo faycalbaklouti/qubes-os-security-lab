@@ -53,6 +53,7 @@ Contents of the current bundle:
 - `home/user/.ssh/known_hosts.e2e1-dom0`
 - `home/user/.ssh/known_hosts.e2e1-lab3-dom0`
 - `home/user/.ssh/known_hosts.intel1`
+- `home/user/.ssh/known_hosts.intel1-qubes`
 - `home/user/.ssh/known_hosts.intel1-rescue`
 - `home/user/.ssh/known_hosts.intel1-sol`
 - `home/user/.ssh/known_hosts.old`

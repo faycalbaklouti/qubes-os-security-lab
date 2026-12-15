@@ -91,4 +91,4 @@ def test_a_checkout_with_changes_of_unknown_origin_is_never_reset(tracker):
 def test_a_failed_apply_is_undone_so_the_next_push_cannot_commit_it(tracker):
     assert docs_publish.main("DOCS-PAGES") == 1
     applied = next(n for n, cmd in enumerate(tracker["calls"]) if "git apply" in cmd)
-    assert any("git reset -q --hard HEAD" in cmd for cmd in tracker["calls"][applied + 1:])
+    assert any("git reset -q --hard HEAD && git clean -q -fd" in cmd for cmd in tracker["calls"][applied + 1:])

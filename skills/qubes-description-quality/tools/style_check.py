@@ -396,6 +396,20 @@ def run_linguistics(rep, text, kind="markdown", text_type=None, subject=None, li
                 % (w.level, line_of(source, w.start) + line_offset, quote, hint))
 
 
+def check_pr_testing_separation(text, rep):
+    """Warn if PR testing/verification prose sits in bare visible text instead of the bold Testing spoiler (D2.6)."""
+    for para in paragraphs(text):
+        stripped = para.strip()
+        if not stripped or is_disclosure_line(stripped):
+            continue
+        if re.match(r"^(?:(?:I\s+)?(?:tested|verified|reproduced)\b|(?:Built as shipped|Regression check|Verification|Proof|Record)\b)",
+                    stripped, re.I) or "/proofs/" in stripped or re.search(r"\bRecord:\s*https?://", stripped):
+            rep.add("WARN", "testing-visible",
+                    "move testing and verification details out of bare visible text into a bold "
+                    "<details><summary><strong>Testing and verification</strong></summary> spoiler above "
+                    "the raw trace folds (D2.6): '%s'" % stripped[:70])
+
+
 def check_prose(text, kind, repo, title, sec, linguistics, rep, all_linguistics=False):
     if not repo.given:
         rep.add("INFO", "repo", "no --repo given; checked as a QubesOS repository without repository data")
@@ -404,6 +418,8 @@ def check_prose(text, kind, repo, title, sec, linguistics, rep, all_linguistics=
     check_model_names(text, rep)
     check_internal(text, rep, title=title)
     check_markup(text, kind, repo, rep)
+    if kind == "pr-body":
+        check_pr_testing_separation(text, rep)
     if kind == "pr-body" and repo.qubes and repo.slug.lower() != "qubesos/qubes-issues":
         for m in re.finditer(r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|related to)\s*:?\s+#\d+", prose_only(text), flags=re.I):
             rep.add("FAIL", "issue-ref", "'%s' points at this repository; write QubesOS/qubes-issues#N" % m.group(0))

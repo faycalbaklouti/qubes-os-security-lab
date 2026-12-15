@@ -30,8 +30,7 @@ For each PR in your lane:
    helps review, always with the cursor, click markers and pressed keys visible (overlay, or drawn afterwards from the
    run's timestamped event log of pointer moves, clicks and keys). Add
    anything else that spares reviewers a reproduction (pcaps, configs, generated files). (user rules, 12 Dec)
-5. Write `proof/<...>/tested-paragraph.md`: the 2-4 line "Tested" paragraph for the PR body (plain, versions,
-   before/after, `<PROOF_URL>` placeholder for the public proof link).
+5. Write `proof/<...>/tested-paragraph.md`: the short plain testing-and-verification summary (versions, before/after, normal-use regression check, untested scope, `<PROOF_URL>` placeholder) meant for the PR body's bold collapsed `<details><summary><strong>Testing and verification</strong></summary>` spoiler — NEVER as bare visible text in the PR description (user + marmarek, 15 Dec). Lower-priority raw trace `<details><summary>...</summary>` folds sit below that bold spoiler.
 5c. Clarity judgement before every post or edit (user rule, 12 Dec; overrides any checklist): before you change a PR
    body, write the planned body (or the add_traces spec plus the resulting body from a dry run) to your lane dir and
    have it judged by a SEPARATE subagent (model ai-gateway-anthropic/anthropic/claude-opus-5-5) that follows
