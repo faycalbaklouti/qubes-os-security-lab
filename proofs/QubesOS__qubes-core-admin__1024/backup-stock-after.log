@@ -1,0 +1,124 @@
+===== backup scenarios, package under test: stock5 (short)
+host=dom0 boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d date=2026-12-14T21:58:14Z xen=4.19.6 dom0_kernel=6.18.64-1.qubes.fc41.x86_64 dom0_KSM_run=0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+f2c38795b81b2d55574b30300e31e0e759fb1003aea824659271130c00fb63b2  /usr/lib/python3.13/site-packages/qubes/backup.py
+6957aa193644b96183b33de33da716128a695e32e4033e2420b45a3d9f1e2ddd  /usr/share/qubes/templates/libvirt/xen.xml
+4cc408310bd6145346e3845433022ea3c3f65b59159899964e26c6efce852af4  /usr/share/qubes/templates/libvirt/devices/block.xml
+
+===== S1. source error: running qube in a file pool, backup to a qube
+$ qvm-start filepool-qube
+[exit 0]
+$ qvm-backup --yes --passphrase-file /root/test/pass -d backup-target /home/user/bk filepool-qube
+
+[sending SIGINT to qvm-backup, as Ctrl-C does]
+
+Backup error: Backup cancelled
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      filepool-qube |           VM |     98.6 MiB | <-- The VM is running, backup will contain its state from before its start!
+------------------+--------------+--------------+
+      Total size: |                    98.6 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - big-qube
+ - backup-target
+ - frontend
+ - small-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 62.6 s; hung=1]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 1.8M]
+$ journalctl -u qubesd --since '2026-12-14 21:59:06' | grep -i backup
+$ qvm-shutdown --wait filepool-qube
+[exit 0]
+
+===== S2. Ctrl-C during a backup to a qube
+[backup-target]# rm -f /home/user/bk/*
+[exit 0]
+$ qvm-backup --yes -Z bzip2 --passphrase-file /root/test/pass -d backup-target /home/user/bk big-qube   (SIGINT once the target has received data)
+
+[2026-12-14T22:00:56.635Z SIGINT to qvm-backup]
+[qvm-backup still running 30 s after SIGINT; target service still connected: yes]
+[sending a second SIGINT]
+
+Backup error: Backup cancelled
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      big-qube |           VM |      2.3 GiB |
+------------------+--------------+--------------+
+      Total size: |                     2.3 GiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - backup-target
+ - frontend
+ - small-qube
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1, 31.8 s after the first SIGINT]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 1.9M]
+$ journalctl -u qubesd --since '2026-12-14 22:00:20' | grep -i backup
+[backup-target]# ls -l /home/user/bk; rm -f /home/user/bk/*
+total 102440
+-rw-rw-r-- 1 user user 104898560 Dec 14 22:01 qubes-backup-2026-12-14T220015
+[exit 0]
+
+===== S3. target runs out of space while chunks are waiting: 2.2 GB qube, 300 MB target file system mounted sync
+[backup-target]# umount /home/user/smallbk 2>/dev/null; rm -f /home/user/small.img; mkdir -p /home/user/smallbk; truncate -s 300M /home/user/small.img && mkfs.ext4 -q -F /home/user/small.img && mount -o loop,sync /home/user/small.img /home/user/smallbk && chown user:user /home/user/smallbk && df -h /home/user/smallbk | tail -1
+/dev/loop0      272M   89K  253M   1% /home/user/smallbk
+[exit 0]
+$ qvm-backup --yes --no-compress --passphrase-file /root/test/pass -d backup-target /home/user/smallbk big-qube
+
+[sending SIGINT to qvm-backup, as Ctrl-C does]
+
+Backup error: Writing backup to VM backup-target failed: dd: error writing '/home/user/smallbk/qubes-backup-2026-12-14T220126': No space left on device2017+0 records in2016+0 records out264241152 bytes (264 MB, 252 MiB) copied, 233.437 s, 1.1 MB/s
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      big-qube |           VM |      2.3 GiB |
+------------------+--------------+--------------+
+      Total size: |                     2.3 GiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - backup-target
+ - frontend
+ - small-qube
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 300.2 s; hung=1]
+[sampler, every 3 s; first line, lines where the state changes, last line]
+[22:01:34 chunks waiting in dom0 /tmp: 0; target service connected: yes]
+[22:01:38 chunks waiting in dom0 /tmp: 1; target service connected: yes]
+[22:01:54 chunks waiting in dom0 /tmp: 2; target service connected: yes]
+[22:02:04 chunks waiting in dom0 /tmp: 3; target service connected: yes]
+[22:02:14 chunks waiting in dom0 /tmp: 4; target service connected: yes]
+[22:02:23 chunks waiting in dom0 /tmp: 5; target service connected: yes]
+[22:02:33 chunks waiting in dom0 /tmp: 6; target service connected: yes]
+[22:02:39 chunks waiting in dom0 /tmp: 7; target service connected: yes]
+[22:02:49 chunks waiting in dom0 /tmp: 8; target service connected: yes]
+[22:02:59 chunks waiting in dom0 /tmp: 9; target service connected: yes]
+[22:03:05 chunks waiting in dom0 /tmp: 10; target service connected: yes]
+[22:03:18 chunks waiting in dom0 /tmp: 11; target service connected: yes]
+[22:03:28 chunks waiting in dom0 /tmp: 12; target service connected: yes]
+[22:05:30 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[22:06:29 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 2.0M]
+$ journalctl -u qubesd --since '2026-12-14 22:01:31' | grep -i backup
+[backup-target]# df -h /home/user/smallbk | tail -1; ls -l /home/user/smallbk | tail -3; umount /home/user/smallbk; rm -f /home/user/small.img
+/dev/loop0      272M  253M   29K 100% /home/user/smallbk
+total 258061
+drwx------ 2 root root     12288 Dec 14 22:01 lost+found
+-rw-rw-r-- 1 user user 264241152 Dec 14 22:05 qubes-backup-2026-12-14T220126
+[exit 0]
+
+[end of run stock5: big-qube|Halted backup-target|Running small-qube|Running filepool-qube|Halted ]
+[/tmp used in dom0: 2.0M; backup profiles left: 0]
+BACKUP-DONE-stock5

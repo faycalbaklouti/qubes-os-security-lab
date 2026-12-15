@@ -1,0 +1,65 @@
+===== L1. local target runs out of space while chunks are waiting: 2.2 GB qube, dom0 file system mounted sync; package under test: stock
+host=dom0 boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d date=2026-12-14T21:55:17Z xen=4.19.6 dom0_kernel=6.18.64-1.qubes.fc41.x86_64 dom0_KSM_run=0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+f2c38795b81b2d55574b30300e31e0e759fb1003aea824659271130c00fb63b2  /usr/lib/python3.13/site-packages/qubes/backup.py
+6957aa193644b96183b33de33da716128a695e32e4033e2420b45a3d9f1e2ddd  /usr/share/qubes/templates/libvirt/xen.xml
+4cc408310bd6145346e3845433022ea3c3f65b59159899964e26c6efce852af4  /usr/share/qubes/templates/libvirt/devices/block.xml
+$ truncate -s 300M /root/test/small.img
+[exit 0]
+$ mkfs.ext4 -q -F -m 0 /root/test/small.img
+[exit 0]
+$ mount -o loop,sync /root/test/small.img /root/test/smallbk
+[exit 0]
+/dev/loop4      272M   89K  268M   1% /root/test/smallbk
+$ qvm-backup --yes --no-compress --passphrase-file /root/test/pass /root/test/smallbk big-qube
+
+$ fallocate -l 264504320 /root/test/smallbk/filler
+[exit 0]
+[2026-12-14T21:56:23.485Z free on the target after the second file took the rest: 3113984 bytes]
+
+[qvm-backup still running 60 s after the target became full; chunks in dom0 /tmp: 12]
+[2026-12-14T21:58:08.585Z sending SIGINT to qvm-backup]
+
+Backup error: Backup cancelled
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      big-qube |           VM |      2.3 GiB |
+------------------+--------------+--------------+
+      Total size: |                     2.3 GiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - backup-target
+ - frontend
+ - small-qube
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 171.4 s; hung=1]
+[sampler, every 3 s; first line, lines where the number of chunks changes, last line]
+[21:55:21 target file: 0 bytes; free on the target: 280000512 bytes; chunks waiting in dom0 /tmp: 0]
+[21:55:27 target file: 20480 bytes; free on the target: 279980032 bytes; chunks waiting in dom0 /tmp: 1]
+[21:55:39 target file: 286720 bytes; free on the target: 279703552 bytes; chunks waiting in dom0 /tmp: 2]
+[21:55:49 target file: 1822720 bytes; free on the target: 278167552 bytes; chunks waiting in dom0 /tmp: 3]
+[21:55:52 target file: 3010560 bytes; free on the target: 276989952 bytes; chunks waiting in dom0 /tmp: 4]
+[21:55:58 target file: 5580800 bytes; free on the target: 274419712 bytes; chunks waiting in dom0 /tmp: 5]
+[21:56:01 target file: 6594560 bytes; free on the target: 273394688 bytes; chunks waiting in dom0 /tmp: 6]
+[21:56:04 target file: 7854080 bytes; free on the target: 272135168 bytes; chunks waiting in dom0 /tmp: 8]
+[21:56:07 target file: 9021440 bytes; free on the target: 270967808 bytes; chunks waiting in dom0 /tmp: 9]
+[21:56:14 target file: 10383360 bytes; free on the target: 269616128 bytes; chunks waiting in dom0 /tmp: 10]
+[21:56:20 target file: 11735040 bytes; free on the target: 268264448 bytes; chunks waiting in dom0 /tmp: 11]
+[21:56:24 target file: 12462080 bytes; free on the target: 3021824 bytes; chunks waiting in dom0 /tmp: 12]
+[21:58:08 target file: 15493120 bytes; free on the target: 1024 bytes; chunks waiting in dom0 /tmp: 12]
+[afterwards: chunks left in dom0 /tmp: 0; /tmp used: 1.8M; qvm-backup processes: 0]
+$ ls -l /root/test/smallbk
+total 273449
+-rw-r--r-- 1 root root 264504320 Dec 14 21:56 filler
+drwx------ 2 root root     12288 Dec 14 21:55 lost+found
+-rw-r--r-- 1 root root  15493120 Dec 14 21:56 qubes-2026-12-14T215519
+[exit 0]
+/dev/loop4      272M  268M  1.0K 100% /root/test/smallbk
+[end of fill run stock: big-qube|Halted ; backup profiles left: 0]
+LOCAL-DONE-stock-fill

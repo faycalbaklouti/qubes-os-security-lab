@@ -1,0 +1,61 @@
+From f1a5c42a1ea03afeff8c107476fc49e38fd471ed Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:35:05 +0000
+Subject: [PATCH 2/2] backup: report write errors when the send queue is full
+
+A backup hangs when a write fails while the send queue is full. For
+example, a slow target qube runs out of space. Once the sender has
+failed, nothing makes room in the queue for QUEUE_ERROR, and
+backup_do() waits for that room forever.
+
+Queue QUEUE_ERROR in a task. _cancel_on_error() cancels that task when
+the sender fails, and backup_do() reports the write error.
+
+QubesOS/qubes-issues#9739
+---
+ qubes/backup.py       |  6 +++++-
+ qubes/tests/backup.py | 17 +++++++++++++++++
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/backup.py b/qubes/backup.py
+index 5bce3005..144b6096 100644
+--- a/qubes/backup.py
++++ b/qubes/backup.py
+@@ -955,7 +955,11 @@ class Backup:
+             try:
+                 await inner_archive_task
+             except:
+-                await to_send.put(QUEUE_ERROR)
++                # a failed send_task takes nothing more off a full queue
++                put_task = asyncio.ensure_future(to_send.put(QUEUE_ERROR))
++                asyncio.ensure_future(
++                    self._cancel_on_error(send_task, put_task)
++                )
+                 # in fact we may be handling CancelledError, induced by
+                 # exception in send_task or vmproc_task (and propagated by
+                 # self._cancel_on_error call above); in such a case this
+diff --git a/qubes/tests/backup.py b/qubes/tests/backup.py
+index 435ecc28..dda08d1f 100644
+--- a/qubes/tests/backup.py
++++ b/qubes/tests/backup.py
+@@ -315,3 +315,20 @@ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+                 self.loop.run_until_complete(
+                     asyncio.wait_for(cancel_backup(), 10)
+                 )
++
++    def test_040_write_error_full_queue(self):
++        """A write error is reported even when the send queue is full."""
++        self.backup.target_dir = "/dev/full"
++
++        async def send_files(_files, queue):
++            # one chunk for the sender and a full queue, then the source fails
++            for i in range(queue.maxsize + 1):
++                name = "chunk.{}".format(i)
++                open(os.path.join(self.backup.tmpdir, name), "wb").close()
++                await queue.put(name)
++            raise qubes.exc.QubesException("source failed")
++
++        with self.assertRaisesRegex(
++            qubes.exc.QubesException, "Failed to write the backup"
++        ):
++            self.run_backup(send_files)

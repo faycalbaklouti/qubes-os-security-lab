@@ -1,0 +1,66 @@
+===== L2. Ctrl-C while chunks are waiting, then the local target runs out of space: 2.2 GB qube, dom0 file system mounted sync; package under test: pr1024h
+host=dom0 boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d date=2026-12-14T21:50:19Z xen=4.19.6 dom0_kernel=6.18.64-1.qubes.fc41.x86_64 dom0_KSM_run=0
+qubes-core-dom0-4.3.53-1.pr1024h.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+ce266056e574ccb742d969be551e1592cf209fb36015ed74138a48b4289f9672  /usr/lib/python3.13/site-packages/qubes/backup.py
+6957aa193644b96183b33de33da716128a695e32e4033e2420b45a3d9f1e2ddd  /usr/share/qubes/templates/libvirt/xen.xml
+4cc408310bd6145346e3845433022ea3c3f65b59159899964e26c6efce852af4  /usr/share/qubes/templates/libvirt/devices/block.xml
+$ truncate -s 300M /root/test/small.img
+[exit 0]
+$ mkfs.ext4 -q -F -m 0 /root/test/small.img
+[exit 0]
+$ mount -o loop,sync /root/test/small.img /root/test/smallbk
+[exit 0]
+/dev/loop4      272M   89K  268M   1% /root/test/smallbk
+$ qvm-backup --yes --no-compress --passphrase-file /root/test/pass /root/test/smallbk big-qube
+
+$ fallocate -l 268426240 /root/test/smallbk/filler
+[exit 0]
+[2026-12-14T21:52:15.715Z free on the target after the second file took the rest: 3124224 bytes]
+[2026-12-14T21:52:15.773Z SIGINT to qvm-backup, as Ctrl-C does]
+
+Backup error: ERROR: Failed to write the backup, out of disk space? Check console output or ~/.xsession-errors for details.
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      big-qube |           VM |      2.3 GiB |
+------------------+--------------+--------------+
+      Total size: |                     2.3 GiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - backup-target
+ - frontend
+ - small-qube
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1, 36.3 s after the first SIGINT, 152.1 s after the start; hung=0]
+[sampler, every 3 s; first line, lines where the number of chunks changes, last line]
+[21:50:23 target file: 0 bytes; free on the target: 280000512 bytes; chunks waiting in dom0 /tmp: 0]
+[21:50:29 target file: 20480 bytes; free on the target: 279980032 bytes; chunks waiting in dom0 /tmp: 1]
+[21:50:32 target file: 40960 bytes; free on the target: 279949312 bytes; chunks waiting in dom0 /tmp: 2]
+[21:50:35 target file: 112640 bytes; free on the target: 279887872 bytes; chunks waiting in dom0 /tmp: 1]
+[21:50:42 target file: 163840 bytes; free on the target: 279836672 bytes; chunks waiting in dom0 /tmp: 2]
+[21:50:55 target file: 1310720 bytes; free on the target: 278689792 bytes; chunks waiting in dom0 /tmp: 3]
+[21:51:05 target file: 2314240 bytes; free on the target: 277686272 bytes; chunks waiting in dom0 /tmp: 4]
+[21:51:15 target file: 3235840 bytes; free on the target: 276764672 bytes; chunks waiting in dom0 /tmp: 5]
+[21:51:18 target file: 3543040 bytes; free on the target: 276457472 bytes; chunks waiting in dom0 /tmp: 6]
+[21:51:35 target file: 4720640 bytes; free on the target: 275269632 bytes; chunks waiting in dom0 /tmp: 7]
+[21:51:45 target file: 5478400 bytes; free on the target: 274511872 bytes; chunks waiting in dom0 /tmp: 8]
+[21:51:55 target file: 6359040 bytes; free on the target: 273630208 bytes; chunks waiting in dom0 /tmp: 9]
+[21:52:01 target file: 6952960 bytes; free on the target: 273046528 bytes; chunks waiting in dom0 /tmp: 10]
+[21:52:11 target file: 7966720 bytes; free on the target: 272022528 bytes; chunks waiting in dom0 /tmp: 11]
+[21:52:14 target file: 8376320 bytes; free on the target: 271623168 bytes; chunks waiting in dom0 /tmp: 12]
+[21:52:51 target file: 11571200 bytes; free on the target: 1024 bytes; chunks waiting in dom0 /tmp: 0]
+[afterwards: chunks left in dom0 /tmp: 0; /tmp used: 1.8M; qvm-backup processes: 0]
+$ ls -l /root/test/smallbk
+total 273449
+-rw-r--r-- 1 root root 268426240 Dec 14 21:52 filler
+drwx------ 2 root root     12288 Dec 14 21:50 lost+found
+-rw-r--r-- 1 root root  11571200 Dec 14 21:52 qubes-2026-12-14T215021
+[exit 0]
+/dev/loop4      272M  268M  1.0K 100% /root/test/smallbk
+[end of cancel run pr1024h: big-qube|Halted ; backup profiles left: 0]
+LOCAL-DONE-pr1024h-cancel

@@ -328,3 +328,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | unman/shaker#36 | unman/shaker `sys-git`: per-repository policy and the default `ask` rule, end-to-end test on Debian | see README | [README.md](unman__shaker__git-repo-argument-debian/README.md) |
 | QubesOS/qubes-core-admin#1021 | Required read-only block device: run of the revised change for QubesOS/qubes-core-admin#1021 | see README | [README.md](QubesOS__qubes-core-admin__1021/README.md) |
 | QubesOS/qubes-core-admin#1023 | Limit on qubes.FeaturesRequest: run of the revised change for QubesOS/qubes-core-admin#1023 | see README | [README.md](QubesOS__qubes-core-admin__1023/README.md) |
+| QubesOS/qubes-core-admin#1024 | Backup hangs on errors: run of the revised change for QubesOS/qubes-core-admin#1024 | see README | [README.md](QubesOS__qubes-core-admin__1024/README.md) |

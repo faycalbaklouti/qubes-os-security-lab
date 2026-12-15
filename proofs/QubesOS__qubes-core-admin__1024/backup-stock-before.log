@@ -1,0 +1,251 @@
+===== backup scenarios, package under test: stock1 (full)
+host=dom0 boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d date=2026-12-14T15:52:45Z xen=4.19.6 dom0_kernel=6.18.64-1.qubes.fc41.x86_64 dom0_KSM_run=0
+qubes-core-dom0-4.3.53-1.fc41.noarch
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+f2c38795b81b2d55574b30300e31e0e759fb1003aea824659271130c00fb63b2  /usr/lib/python3.13/site-packages/qubes/backup.py
+6957aa193644b96183b33de33da716128a695e32e4033e2420b45a3d9f1e2ddd  /usr/share/qubes/templates/libvirt/xen.xml
+4cc408310bd6145346e3845433022ea3c3f65b59159899964e26c6efce852af4  /usr/share/qubes/templates/libvirt/devices/block.xml
+
+===== S1. source error: running qube in a file pool, backup to a qube
+$ qvm-start filepool-qube
+[exit 0]
+$ qvm-backup --yes --passphrase-file /root/test/pass -d backup-target /home/user/bk filepool-qube
+
+[sending SIGINT to qvm-backup, as Ctrl-C does]
+
+Backup error: Backup cancelled
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      filepool-qube |           VM |     98.5 MiB | <-- The VM is running, backup will contain its state from before its start!
+------------------+--------------+--------------+
+      Total size: |                    98.5 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - big-qube
+ - backup-target
+ - frontend
+ - small-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 61.3 s; hung=1]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 2.2M]
+$ journalctl -u qubesd --since '2026-12-14 15:53:18' | grep -i backup
+2026-12-14T15:53:18+00:00 dom0 qubesd[101322]: WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'filepool-qube') with payload of 0 bytes
+$ qvm-shutdown --wait filepool-qube
+[exit 0]
+
+===== S2. Ctrl-C during a backup to a qube
+[backup-target]# rm -f /home/user/bk/*
+[exit 0]
+$ qvm-backup --yes -Z bzip2 --passphrase-file /root/test/pass -d backup-target /home/user/bk big-qube   (SIGINT once the target has received data)
+
+[2026-12-14T15:54:57.645Z SIGINT to qvm-backup]
+[qvm-backup still running 30 s after SIGINT; target service still connected: yes]
+[sending a second SIGINT]
+
+Backup error: Backup cancelled
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      big-qube |           VM |      2.3 GiB |
+------------------+--------------+--------------+
+      Total size: |                     2.3 GiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - backup-target
+ - frontend
+ - small-qube
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1, 31.2 s after the first SIGINT]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 2.2M]
+$ journalctl -u qubesd --since '2026-12-14 15:54:26' | grep -i backup
+[backup-target]# ls -l /home/user/bk; rm -f /home/user/bk/*
+total 102440
+-rw-rw-r-- 1 user user 104898560 Dec 14 15:55 qubes-backup-2026-12-14T155426
+[exit 0]
+
+===== S3. target runs out of space while chunks are waiting: 2.2 GB qube, 300 MB target file system mounted sync
+[backup-target]# umount /home/user/smallbk 2>/dev/null; rm -f /home/user/small.img; mkdir -p /home/user/smallbk; truncate -s 300M /home/user/small.img && mkfs.ext4 -q -F /home/user/small.img && mount -o loop,sync /home/user/small.img /home/user/smallbk && chown user:user /home/user/smallbk && df -h /home/user/smallbk | tail -1
+/dev/loop0      272M   89K  253M   1% /home/user/smallbk
+[exit 0]
+$ qvm-backup --yes --no-compress --passphrase-file /root/test/pass -d backup-target /home/user/smallbk big-qube
+
+[sending SIGINT to qvm-backup, as Ctrl-C does]
+
+Backup error: Writing backup to VM backup-target failed: dd: error writing '/home/user/smallbk/qubes-backup-2026-12-14T155529': No space left on device2017+0 records in2016+0 records out264241152 bytes (264 MB, 252 MiB) copied, 105.759 s, 2.5 MB/s
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      big-qube |           VM |      2.3 GiB |
+------------------+--------------+--------------+
+      Total size: |                     2.3 GiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - backup-target
+ - frontend
+ - small-qube
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 169.9 s; hung=1]
+[sampler, every 3 s; first line, lines where the state changes, last line]
+[15:55:33 chunks waiting in dom0 /tmp: 0; target service connected: yes]
+[15:55:36 chunks waiting in dom0 /tmp: 1; target service connected: yes]
+[15:55:42 chunks waiting in dom0 /tmp: 2; target service connected: yes]
+[15:55:45 chunks waiting in dom0 /tmp: 3; target service connected: yes]
+[15:55:48 chunks waiting in dom0 /tmp: 4; target service connected: yes]
+[15:55:55 chunks waiting in dom0 /tmp: 5; target service connected: yes]
+[15:55:58 chunks waiting in dom0 /tmp: 6; target service connected: yes]
+[15:56:01 chunks waiting in dom0 /tmp: 7; target service connected: yes]
+[15:56:04 chunks waiting in dom0 /tmp: 8; target service connected: yes]
+[15:56:10 chunks waiting in dom0 /tmp: 10; target service connected: yes]
+[15:56:13 chunks waiting in dom0 /tmp: 11; target service connected: yes]
+[15:56:16 chunks waiting in dom0 /tmp: 12; target service connected: yes]
+[15:57:18 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[15:57:57 chunks waiting in dom0 /tmp: 11; target service connected: yes]
+[15:58:00 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[15:58:19 chunks waiting in dom0 /tmp: 11; target service connected: no]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 2.2M]
+$ journalctl -u qubesd --since '2026-12-14 15:55:30' | grep -i backup
+[backup-target]# df -h /home/user/smallbk | tail -1; ls -l /home/user/smallbk | tail -3; umount /home/user/smallbk; rm -f /home/user/small.img
+/dev/loop0      272M  253M   29K 100% /home/user/smallbk
+total 258061
+drwx------ 2 root root     12288 Dec 14 15:55 lost+found
+-rw-rw-r-- 1 user user 264241152 Dec 14 15:57 qubes-backup-2026-12-14T155529
+[exit 0]
+
+===== K1. target qube out of space before any chunk waits: 25 MB qube, 2 MB tmpfs
+[backup-target]# mkdir -p /tmp/tinybk && mount -t tmpfs -o size=2M tmpfs /tmp/tinybk && chown user:user /tmp/tinybk
+[exit 0]
+$ qvm-backup --yes --no-compress --passphrase-file /root/test/pass -d backup-target /tmp/tinybk small-qube
+
+Backup error: Writing backup to VM backup-target failed: dd: error writing '/tmp/tinybk/qubes-backup-2026-12-14T155820': No space left on device17+0 records in16+0 records out2097152 bytes (2.1 MB, 2.0 MiB) copied, 9.08504 s, 231 kB/s
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+       small-qube |           VM |    123.3 MiB |
+------------------+--------------+--------------+
+      Total size: |                   123.3 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - big-qube
+ - backup-target
+ - frontend
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 10.0 s; hung=0]
+[afterwards: target service still connected: no; chunks left in dom0 /tmp: 0; /tmp used: 1.9M]
+[backup-target]# umount /tmp/tinybk
+[exit 0]
+
+===== K2. dom0 target that can't be written: /dev/full
+$ qvm-backup --yes --no-compress --passphrase-file /root/test/pass /dev/full small-qube
+
+Backup error: ERROR: Failed to write the backup, out of disk space? Check console output or ~/.xsession-errors for details.
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+       small-qube |           VM |    123.3 MiB |
+------------------+--------------+--------------+
+      Total size: |                   123.3 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - big-qube
+ - backup-target
+ - frontend
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 1 after 4.0 s; hung=0]
+
+===== K3. normal backup to a qube, then verify
+[backup-target]# rm -rf /home/user/bk-good; su user -c "mkdir -p /home/user/bk-good"
+[exit 0]
+$ timeout 300 qvm-backup --yes --passphrase-file /root/test/pass -d backup-target /home/user/bk-good small-qube
+
+               VM |         type |         size |
+------------------+--------------+--------------+
+       small-qube |           VM |    123.3 MiB |
+------------------+--------------+--------------+
+      Total size: |                   123.3 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - big-qube
+ - backup-target
+ - frontend
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 0 after 9.2 s]
+[backup-target]# ls -l /home/user/bk-good/
+total 25672
+-rw-rw-r-- 1 user user 26286080 Dec 14 15:58 qubes-backup-2026-12-14T155836
+[exit 0]
+$ timeout 300 qvm-backup-restore --verify-only --rename-conflicting --passphrase-file /root/test/pass -d backup-target /home/user/bk-good/qubes-backup-2026-12-14T155836
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying small-qube...
+qubesadmin.backup: Extracting data: 123.3 MiB to restore
+The following VMs are included in the backup:
+
+------------+-------+----------------+-------+-------+
+       name |  type |       template | netvm | label |
+------------+-------+----------------+-------+-------+
+ small-qube | AppVM | debian-13-xfce |     - |   red |
+
+qubesadmin.backup: -> Done.
+[exit 0 after 9.1 s]
+
+===== K4. normal backup to dom0, then verify
+$ timeout 300 qvm-backup --yes --passphrase-file /root/test/pass /root/test/dom0-bk small-qube
+
+               VM |         type |         size |
+------------------+--------------+--------------+
+       small-qube |           VM |    123.3 MiB |
+------------------+--------------+--------------+
+      Total size: |                   123.3 MiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ - big-qube
+ - backup-target
+ - frontend
+ - filepool-qube
+ - backend
+ [24 other qubes of the lab, not shown]
+
+[exit 0 after 9.2 s]
+$ ls -l /root/test/dom0-bk
+total 25672
+-rw-r--r-- 1 root root 26286080 Dec 14 15:59 qubes-2026-12-14T155857
+[exit 0]
+$ timeout 300 qvm-backup-restore --verify-only --rename-conflicting --passphrase-file /root/test/pass /root/test/dom0-bk/qubes-2026-12-14T155857
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying small-qube...
+qubesadmin.backup: Extracting data: 123.3 MiB to restore
+The following VMs are included in the backup:
+
+------------+-------+----------------+-------+-------+
+       name |  type |       template | netvm | label |
+------------+-------+----------------+-------+-------+
+ small-qube | AppVM | debian-13-xfce |     - |   red |
+
+qubesadmin.backup: -> Done.
+[exit 0 after 9.1 s]
+
+[end of run stock1: big-qube|Halted backup-target|Running small-qube|Halted filepool-qube|Halted ]
+[/tmp used in dom0: 2.2M; backup profiles left: 0]
+BACKUP-DONE-stock1
