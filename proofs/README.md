@@ -339,3 +339,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-desktop-linux-manager#366 | qubes-desktop-linux-manager#366: device names in the devices menu, tested on Qubes OS 4.3.2 | see README | [README.md](QubesOS__qubes-desktop-linux-manager__366-r2/README.md) |
 | QubesOS/qubes-core-admin#1011 | QubesOS/qubes-core-admin#1011, revised commit: refuse to start a qube with an IP address in use (live test) | see README | [README.md](QubesOS__qubes-core-admin__1011-revision/README.md) |
 | QubesOS/qubes-core-admin#997 | QubesOS/qubes-core-admin#997, revised commit: default deny for qubes.ConnectUDP (live test) | see README | [README.md](QubesOS__qubes-core-admin__997-revision/README.md) |
+| gitlab.freedesktop.org/virgl/virglrenderer: | The amdgpu native context in virglrenderer accepts a blob of the wrong size for a GEM buffer | see README | [README.md](virgl__virglrenderer__amdgpu-gem-blob-size/README.md) |

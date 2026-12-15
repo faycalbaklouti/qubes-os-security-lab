@@ -1,0 +1,56 @@
+From ff1e0496d8c4d99d081c75479b01227925a0dec2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 09:56:39 +0000
+Subject: [PATCH] drm/amdgpu: Validate blob size of GEM buffers
+
+The guest chooses the size of a GEM buffer and, separately, the size of
+the blob it creates from that buffer. The amdgpu renderer checks the
+blob size only for the shmem blob, so the two sizes can differ.
+
+For a blob that isn't shareable, amdgpu_renderer_resource_map() maps
+the size of the GEM buffer, while the common code reports and unmaps
+the size of the blob. If the blob is larger than its buffer,
+virgl_renderer_resource_map() reports more memory than it mapped.
+virgl_renderer_resource_unmap() can then unmap whatever the VMM has
+mapped after the buffer, up to the blob size. If the buffer is larger
+than its blob, virgl_renderer_resource_map_fixed() maps it past the
+space reserved for the blob, over whatever the VMM has mapped there.
+
+Reject such a blob with the check the msm and asahi renderers use.
+Unlike them, also free the object. The lookup has already removed it
+from the blob table, so nothing else would free it.
+
+Found by fuzzing.
+
+Fixes: 471447c8b35d ("drm/amdgpu: implement resource_map")
+Assisted-by: Claude:claude-opus-5-5
+Assisted-by: Claude:claude-fable-5-2
+---
+ src/drm/amdgpu/amdgpu_renderer.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/src/drm/amdgpu/amdgpu_renderer.c b/src/drm/amdgpu/amdgpu_renderer.c
+index 37c9fd70..5f9738ca 100644
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -426,6 +426,17 @@ amdgpu_renderer_get_blob(struct virgl_context *vctx, uint32_t res_id, uint64_t b
+       return -EINVAL;
+    }
+ 
++   /* The size we get from guest userspace is not necessarily rounded up to the
++    * nearest page size, but the actual GEM buffer allocation is, as is the
++    * guest GEM buffer (and therefore the blob_size value we get from the guest
++    * kernel).
++    */
++   if (ALIGN_POT(obj->base.size, getpagesize()) != blob_size) {
++      print(0, "Invalid blob size %" PRIu64 " for blob_id:%" PRIu64, blob_size, blob_id);
++      amdgpu_renderer_free_object(dctx, &obj->base);
++      return -EINVAL;
++   }
++
+    amdgpu_object_set_res_id(ctx, obj, res_id);
+ 
+    if (blob_flags & VIRGL_RENDERER_BLOB_FLAG_USE_SHAREABLE) {
+-- 
+2.43.0
+
