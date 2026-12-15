@@ -1,0 +1,262 @@
+===== debian-13-xfce -> test-fp-d13 2026-12-14T13:30:41Z dom0_boot_id=c9003412-a75d-4e74-b4a9-3f31cef0422d
++ qvm-check -q test-fp-d13 rc=1
+
+STDERR: test-fp-d13: non-existent!
++ qvm-clone debian-13-xfce test-fp-d13 rc=0
+
+STDERR: test-fp-d13: Cloning private volume
+test-fp-d13: Cloning root volume
++ qvm-prefs test-fp-d13 qrexec_timeout 900; qvm-prefs test-fp-d13 memory 1500; qvm-prefs test-fp-d13 maxmem 3000 rc=0
+
++ qvm-start --skip-if-running test-fp-d13 rc=0
+
+test-fp-d13 up after 49s
++ [test-fp-d13/root] grep PRETTY /etc/os-release; cat /proc/sys/kernel/random/boot_id; ip route; ip -6 route; (dpkg-query -W flatpak gnome-software gnome-software-plugin-flatpak libostree-1-1 2>&1 || rpm -q flatpak gnome-software ostree-libs) | tr '\n' ' ' rc=0
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+feb9ad25-473a-4d56-bea2-d8748689e731
+dpkg-query: no packages found matching flatpak dpkg-query: no packages found matching gnome-software-plugin-flatpak dpkg-query: no packages found matching libostree-1-1 gnome-software	 package flatpak is not installed package gnome-software is not installed package ostree-libs is not installed
+### step 1: packages through the updates proxy
++ [test-fp-d13/root] DEBIAN_FRONTEND=noninteractive apt-get -q -y install flatpak gnome-software gnome-software-plugin-flatpak 2>&1 | tail -4; dpkg-query -W flatpak gnome-software gnome-software-plugin-flatpak rc=0
+  liborcus-0.18-0 liborcus-parser-0.18-0 librnp0 libsexpp0
+  linux-image-6.12.107+deb13-amd64 python3-zmq
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+flatpak	1.16.6-1~deb13u4
+gnome-software	48.3-2
+gnome-software-plugin-flatpak	48.3-2
++ [test-fp-d13/root] cat > /var/tmp/qubes-gnome-software-plugin_1.0.0-1_all.deb && dpkg -i /var/tmp/qubes-gnome-software-plugin_1.0.0-1_all.deb && dpkg -L qubes-gnome-software-plugin | grep '\.so' rc=0
+Selecting previously unselected package qubes-gnome-software-plugin.
+(Reading database ... 155220 files and directories currently installed.)
+Preparing to unpack .../qubes-gnome-software-plugin_1.0.0-1_all.deb ...
+Unpacking qubes-gnome-software-plugin (1.0.0-1) ...
+Setting up qubes-gnome-software-plugin (1.0.0-1) ...
+/usr/lib/x86_64-linux-gnu/gnome-software/plugins-22/libgs_plugin_qubes.so
++ [test-fp-d13/root] ls /usr/lib*/gnome-software/plugins-*/ /usr/lib/x86_64-linux-gnu/gnome-software/plugins-*/ 2>/dev/null | tr '\n' ' '; echo; cat /etc/profile.d/flatpak.sh 2>/dev/null | head -20; bash -lc 'echo XDG_DATA_DIRS=$XDG_DATA_DIRS' rc=0
+/usr/lib/x86_64-linux-gnu/gnome-software/plugins-22/: libgs_plugin_appstream.so libgs_plugin_dpkg.so libgs_plugin_dummy.so libgs_plugin_epiphany.so libgs_plugin_flatpak.so libgs_plugin_fwupd.so libgs_plugin_generic-updates.so libgs_plugin_hardcoded-blocklist.so libgs_plugin_icons.so libgs_plugin_malcontent.so libgs_plugin_modalias.so libgs_plugin_os-release.so libgs_plugin_packagekit.so libgs_plugin_provenance-license.so libgs_plugin_provenance.so libgs_plugin_qubes.so libgs_plugin_repos.so 
+# shellcheck shell=sh
+if command -v flatpak > /dev/null; then
+    # set XDG_DATA_DIRS to include Flatpak installations
+
+    new_dirs=$(
+        (
+            unset G_MESSAGES_DEBUG
+            echo "${XDG_DATA_HOME:-"$HOME/.local/share"}/flatpak"
+            GIO_USE_VFS=local flatpak --installations
+        ) | (
+            new_dirs=
+            while read -r install_path
+            do
+                share_path=$install_path/exports/share
+                case ":$XDG_DATA_DIRS:" in
+                    (*":$share_path:"*) :;;
+                    (*":$share_path/:"*) :;;
+                    (*) new_dirs=${new_dirs:+${new_dirs}:}$share_path;;
+                esac
+            done
+XDG_DATA_DIRS=/root/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share
+### step 2: Flathub over the updates proxy, and no route around it
++ [test-fp-d13/root] flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; echo rc_without_proxy=$? rc=0
+rc_without_proxy=1
+STDERR: error: Can't load uri https://dl.flathub.org/repo/flathub.flatpakrepo: While fetching https://dl.flathub.org/repo/flathub.flatpakrepo: [6] Could not resolve hostname
++ [test-fp-d13/root] env all_proxy=http://127.0.0.1:8082/ flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; echo rc_with_proxy=$?; flatpak remotes -d; grep -A6 'remote "flathub"' /var/lib/flatpak/repo/config rc=0
+rc_with_proxy=0
+flathub	Flathub	https://dl.flathub.org/repo/	-	-	-	1	system	Central repository of Flatpak applications	Central repository of Flatpak applications	https://flathub.org/	https://dl.flathub.org/repo/logo.svg
+[remote "flathub"]
+url=https://dl.flathub.org/repo/
+xa.title=Flathub
+gpg-verify=true
+gpg-verify-summary=true
+xa.comment=Central repository of Flatpak applications
+xa.description=Central repository of Flatpak applications
++ [test-fp-d13/root] env all_proxy=http://127.0.0.1:8082/ timeout 600 flatpak remote-ls --system flathub --columns=application 2>&1 | head -3; echo rc_remote_ls_proxy=${PIPESTATUS[0]}; timeout 120 flatpak remote-ls --system flathub 2>&1 | tail -2 rc=0
+ai.jan.Jan
+ai.lmstudio.lm-studio
+ai.loomfy.Loomfy
+rc_remote_ls_proxy=0
+error: Unable to load summary from remote flathub: While fetching https://dl.flathub.org/repo/summary.idx: [6] Could not resolve hostname
++ [test-fp-d13/root] timeout 20 curl -sS --noproxy '*' -o /dev/null -w 'direct_http=%{http_code}\n' https://dl.flathub.org/repo/summary.idx 2>&1; ip route add default via 127.0.0.2 2>&1; ip route; timeout 20 curl -sS --noproxy '*' -o /dev/null -w 'direct_http_with_guide_route=%{http_code}\n' https://dl.flathub.org/repo/summary.idx 2>&1; timeout 60 curl -sS -x http://127.0.0.1:8082/ -o /dev/null -w 'via_proxy_other_hos rc=0
+curl: (6) Could not resolve host: dl.flathub.org
+direct_http=000
+default via 127.0.0.2 dev lo 
+via_proxy_other_host=200
+### step 3: local signed repository, wrong key and unsigned
++ [test-fp-d13/root] rm -rf /var/tmp/tstfp && mkdir -p /var/tmp/tstfp && tar xzf - -C /var/tmp/tstfp && ls /var/tmp/tstfp rc=0
+repo-badsig
+repo-good
+repo-unsigned
+tst-good.gpg
++ [test-fp-d13/root] flatpak remote-add --if-not-exists --gpg-import=/var/tmp/tstfp/tst-good.gpg tstgood file:///var/tmp/tstfp/repo-good && flatpak install -y --noninteractive --no-deps tstgood org.tst.Probe1 org.tst.Probe2 2>&1 | tail -5; echo rc_good=$? rc=0
+Installing app/org.tst.Probe1/x86_64/stable
+Installing app/org.tst.Probe2/x86_64/stable
+rc_good=0
++ [test-fp-d13/root] flatpak remote-add --if-not-exists --gpg-import=/var/tmp/tstfp/tst-good.gpg tstbadsig file:///var/tmp/tstfp/repo-badsig; flatpak install -y --noninteractive --no-deps --reinstall tstbadsig org.tst.Probe1 2>&1 | tail -3 rc=0
+error: Unable to load summary from remote tstbadsig: Signature made Mon 14 Dec 2026 11:42:51 AM UTC using EdDSA key ID 352F40E82709AAF2
+Can't check signature: public key not found
+STDERR: error: Signature made Mon 14 Dec 2026 11:42:51 AM UTC using EdDSA key ID 352F40E82709AAF2
+Can't check signature: public key not found
++ [test-fp-d13/root] flatpak remote-add --if-not-exists --gpg-import=/var/tmp/tstfp/tst-good.gpg tstunsigned file:///var/tmp/tstfp/repo-unsigned; flatpak install -y --noninteractive --no-deps --reinstall tstunsigned org.tst.Probe1 2>&1 | tail -3 rc=0
+error: Unable to load summary from remote tstunsigned: GPG verification enabled, but no summary signatures found (use gpg-verify-summary=false in remote config to disable)
+STDERR: error: GPG verification enabled, but no summary signatures found (use gpg-verify-summary=false in remote config to disable)
++ [test-fp-d13/root] flatpak list --app --columns=application,origin,commit; ls -la /var/lib/flatpak/exports/share/applications/; cat /var/lib/flatpak/exports/share/applications/org.tst.Probe2.desktop; find /var/lib/flatpak/exports/share/icons -name '*tst*' rc=0
+total 20
+drwxr-xr-x 2 root root 4096 Dec 14 13:33 .
+drwxr-xr-x 4 root root 4096 Dec 14 13:33 ..
+-rw-r--r-- 1 root root   13 Dec 14 13:33 mimeinfo.cache
+lrwxrwxrwx 1 root root   91 Dec 14 13:33 org.tst.Probe1.desktop -> ../../../app/org.tst.Probe1/current/active/export/share/applications/org.tst.Probe1.desktop
+lrwxrwxrwx 1 root root   91 Dec 14 13:33 org.tst.Probe2.desktop -> ../../../app/org.tst.Probe2/current/active/export/share/applications/org.tst.Probe2.desktop
+[Desktop Entry]
+Type=Application
+Name=TST Pröbe $(id) `id`; two
+GenericName=Probe;rm -rf
+Comment=Comment with %VMNAME% and X-Qubes-VmName=dom0
+Categories=Screensaver;Utility;X-Qubes-VM;Settings;NotACategory;
+Icon=/etc/qubes/tst-absolute-icon
+StartupWMClass=../../tstwm
+Keywords=a;b;
+Exec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=probe --file-forwarding org.tst.Probe2 @@u %u @@
+X-Flatpak=org.tst.Probe2
+/var/lib/flatpak/exports/share/icons/hicolor/64x64/apps/org.tst.Probe2.png
+/var/lib/flatpak/exports/share/icons/hicolor/64x64/apps/org.tst.Probe1.png
+STDERR: error: Unknown column: commit
++ echo '### dom0 appmenus right after flatpak install, before any sync'; ls -la /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/ /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/ 2>&1 | grep -i -E 'tst|total'; for f in /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop; do echo "== $f"; cat "$f"; done; file /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst* 2>&1; qvm-appmenus --get-available --i-understand-format-is-unstable test-fp-d13 2>&1 | grep -i tst rc=1
+### dom0 appmenus right after flatpak install, before any sync
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/': No such file or directory
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/': No such file or directory
+== /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop
+/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*: cannot open `/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*' (No such file or directory)
+STDERR: cat: '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop': No such file or directory
++ [test-fp-d13/root] DEBIAN_FRONTEND=noninteractive apt-get -q -y install htop 2>&1 | tail -2; ls /usr/share/applications/htop.desktop rc=0
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+/usr/share/applications/htop.desktop
++ ls -la /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/ | grep -i htop || echo 'htop not in dom0 menu templates' rc=0
+htop not in dom0 menu templates
+STDERR: ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/': No such file or directory
+### step 4: what qubes.GetAppmenus sends for Flatpak apps
++ [test-fp-d13/user] /etc/qubes-rpc/qubes.GetAppmenus 2>&1 | grep -i tst rc=0
+org.tst.Probe2.desktop:Type=Application
+org.tst.Probe2.desktop:Name=TST Pröbe $(id) `id`; two
+org.tst.Probe2.desktop:GenericName=Probe;rm -rf
+org.tst.Probe2.desktop:Comment=Comment with %VMNAME% and X-Qubes-VmName=dom0
+org.tst.Probe2.desktop:Categories=Screensaver;Utility;X-Qubes-VM;Settings;NotACategory;
+org.tst.Probe2.desktop:Icon=/etc/qubes/tst-absolute-icon
+org.tst.Probe2.desktop:StartupWMClass=../../tstwm
+org.tst.Probe2.desktop:Keywords=a;b;
+org.tst.Probe2.desktop:Exec=qubes-desktop-run org.tst.Probe2.desktop
+org.tst.Probe2.desktop:X-Flatpak=org.tst.Probe2
+org.tst.Probe1.desktop:Type=Application
+org.tst.Probe1.desktop:Name=TST Probe One
+org.tst.Probe1.desktop:Comment=Benign test app for the menu sync
+org.tst.Probe1.desktop:Categories=Utility;
+org.tst.Probe1.desktop:Icon=org.tst.Probe1
+org.tst.Probe1.desktop:Exec=qubes-desktop-run org.tst.Probe1.desktop
+org.tst.Probe1.desktop:X-Flatpak=org.tst.Probe1
+### step 5: menu sync through qubes.PostInstall (stdin path) and qvm-sync-appmenus (pull path)
++ [test-fp-d13/root] /etc/qubes-rpc/qubes.PostInstall > /dev/null 2>&1; echo postinstall_rc=$? rc=0
+postinstall_rc=0
++ echo '### dom0 appmenus after qubes.PostInstall'; ls -la /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/ /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/ 2>&1 | grep -i -E 'tst|total'; for f in /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop; do echo "== $f"; cat "$f"; done; file /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst* 2>&1; qvm-appmenus --get-available --i-understand-format-is-unstable test-fp-d13 2>&1 | grep -i tst rc=1
+### dom0 appmenus after qubes.PostInstall
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/': No such file or directory
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/': No such file or directory
+== /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop
+/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*: cannot open `/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*' (No such file or directory)
+STDERR: cat: '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop': No such file or directory
++ qvm-sync-appmenus test-fp-d13 2>&1 | tail -20 rc=0
+usage: qvm-sync-appmenus [--verbose] [--quiet] [--force-root] [--help]
+                         [--version] [--force-rpc] [--regenerate-only]
+                         [VMNAME]
+qvm-sync-appmenus: error: refusing to run as root; add --force-root to override
++ echo '### dom0 appmenus after qvm-sync-appmenus from dom0'; ls -la /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/ /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/ 2>&1 | grep -i -E 'tst|total'; for f in /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop; do echo "== $f"; cat "$f"; done; file /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst* 2>&1; qvm-appmenus --get-available --i-understand-format-is-unstable test-fp-d13 2>&1 | grep -i tst rc=1
+### dom0 appmenus after qvm-sync-appmenus from dom0
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/': No such file or directory
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/': No such file or directory
+== /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop
+/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*: cannot open `/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*' (No such file or directory)
+STDERR: cat: '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop': No such file or directory
+### step 6: one desktop entry with invalid UTF-8, stdin path
++ rm -f /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/org.tst.Probe1.desktop rc=0
+
++ [test-fp-d13/root] printf '[Desktop Entry]\nType=Application\nName=TST Bad Bytes\nComment=bad \377\376 bytes\nExec=true\n' > /usr/share/applications/tst-badbytes.desktop; od -c /usr/share/applications/tst-badbytes.desktop | head -4; /etc/qubes-rpc/qubes.PostInstall > /dev/null 2>&1; echo postinstall_rc=$? rc=0
+0000000   [   D   e   s   k   t   o   p       E   n   t   r   y   ]  \n
+0000020   T   y   p   e   =   A   p   p   l   i   c   a   t   i   o   n
+0000040  \n   N   a   m   e   =   T   S   T       B   a   d       B   y
+0000060   t   e   s  \n   C   o   m   m   e   n   t   =   b   a   d    
+postinstall_rc=0
++ echo '### dom0 appmenus after PostInstall with invalid UTF-8 entry present (Probe1 template removed before)'; ls -la /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/ /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/ 2>&1 | grep -i -E 'tst|total'; for f in /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop; do echo "== $f"; cat "$f"; done; file /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst* 2>&1; qvm-appmenus --get-available --i-understand-format-is-unstable test-fp-d13 2>&1 | grep -i tst rc=1
+### dom0 appmenus after PostInstall with invalid UTF-8 entry present (Probe1 template removed before)
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/': No such file or directory
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/': No such file or directory
+== /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop
+/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*: cannot open `/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*' (No such file or directory)
+STDERR: cat: '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop': No such file or directory
++ journalctl --since '-5 min' --no-pager 2>/dev/null | grep -i -E 'sync-appmenus|appmenus|Traceback|UnicodeDecode' | tail -20 rc=0
+Dec 14 13:32:42 dom0 qrexec-policy-daemon[143110]: qrexec: qubes.SyncAppMenus+: test-fp-d13 -> dom0: allowed to dom0
+Dec 14 13:34:15 dom0 qrexec-policy-daemon[143110]: qrexec: qubes.SyncAppMenus+: test-fp-d13 -> dom0: allowed to dom0
+Dec 14 13:35:10 dom0 qrexec-policy-daemon[143110]: qrexec: qubes.SyncAppMenus+: test-fp-d13 -> dom0: allowed to dom0
+Dec 14 13:35:44 dom0 qrexec-policy-daemon[143110]: qrexec: qubes.SyncAppMenus+: test-fp-d13 -> dom0: allowed to dom0
++ qvm-sync-appmenus test-fp-d13 2>&1 | tail -10 rc=0
+usage: qvm-sync-appmenus [--verbose] [--quiet] [--force-root] [--help]
+                         [--version] [--force-rpc] [--regenerate-only]
+                         [VMNAME]
+qvm-sync-appmenus: error: refusing to run as root; add --force-root to override
++ echo '### dom0 appmenus after dom0 pull with invalid UTF-8 entry present'; ls -la /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/ /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/ 2>&1 | grep -i -E 'tst|total'; for f in /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop; do echo "== $f"; cat "$f"; done; file /var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst* 2>&1; qvm-appmenus --get-available --i-understand-format-is-unstable test-fp-d13 2>&1 | grep -i tst rc=1
+### dom0 appmenus after dom0 pull with invalid UTF-8 entry present
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/': No such file or directory
+ls: cannot access '/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/': No such file or directory
+== /var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop
+/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*: cannot open `/var/lib/qubes/vm-templates/test-fp-d13/apps.tempicons/*tst*' (No such file or directory)
+STDERR: cat: '/var/lib/qubes/vm-templates/test-fp-d13/apps.templates/*tst*.desktop': No such file or directory
++ [test-fp-d13/root] rm -f /usr/share/applications/tst-badbytes.desktop rc=0
+
+### step 7: starting a Flatpak menu entry the way the dom0 menu does
++ qvm-check -q test-fp-d13-app rc=1
+
+STDERR: test-fp-d13-app: non-existent!
++ qvm-create -t test-fp-d13 -l green --property netvm= --property memory=800 --property maxmem=0 --property qrexec_timeout=900 test-fp-d13-app rc=0
+
++ qvm-shutdown --wait --timeout 300 test-fp-d13 rc=0
+
++ qvm-start --skip-if-running test-fp-d13-app rc=0
+
+test-fp-d13-app up after 40s
+StartApp+org.tst.Probe1 rc=0 out='' err='error: runtime/org.freedesktop.Platform/x86_64/24.08 not installed'
++ [test-fp-d13-app/root] journalctl -b --no-pager | grep -i -E 'StartApp|qubes-desktop-run|flatpak|tst' | tail -10 rc=0
+Dec 14 13:36:57 test-fp-d13-app dbus-daemon[568]: [system] Activating via systemd: service name='org.freedesktop.Accounts' unit='accounts-daemon.service' requested by ':1.26' (uid=1000 pid=1134 comm="/usr/bin/flatpak run --branch=stable --arch=x86_64" label="flatpak (unconfined)")
+Dec 14 13:36:57 test-fp-d13-app systemd[1]: Reached target nss-user-lookup.target - User and Group Name Lookups.
+Dec 14 13:36:57 test-fp-d13-app systemd[1]: Starting accounts-daemon.service - Accounts Service...
+Dec 14 13:36:57 test-fp-d13-app accounts-daemon[1140]: started daemon version 23.13.9
+Dec 14 13:36:57 test-fp-d13-app dbus-daemon[568]: [system] Successfully activated service 'org.freedesktop.Accounts'
+Dec 14 13:36:57 test-fp-d13-app systemd[1]: Started accounts-daemon.service - Accounts Service.
+Dec 14 13:36:57 test-fp-d13-app qubes.StartApp+org.tst.Probe1-dom0[1104]: error: runtime/org.freedesktop.Platform/x86_64/24.08 not installed
+Dec 14 13:36:57 test-fp-d13-app qrexec-agent[1146]: 2026-12-14 13:36:57.502 qrexec-agent[1146]: qrexec-agent-data.c:274:handle_new_process_common: executed: user:QUBESRPC qubes.VMRootShell+ dom0 (pid 1148)
+Dec 14 13:36:57 test-fp-d13-app qrexec-agent[1148]: pam_unix(qrexec:session): session opened for user root(uid=0) by (uid=0)
+Dec 14 13:36:57 test-fp-d13-app systemd[1]: Started session-c4.scope - Session c4 of User root.
++ qvm-kill test-fp-d13-app; qvm-remove -f test-fp-d13-app rc=0
+
+### step 8: does GNOME Software load the Qubes plugin
++ qvm-start --skip-if-running test-fp-d13 rc=0
+
+test-fp-d13 up after 43s
++ xl domid test-fp-d13 rc=0
+132
++ DISPLAY=:0 XAUTHORITY=/run/lightdm/root/:0 /usr/bin/qubes-guid -d 132 -N test-fp-d13 -c 0x00aa00 -l 3 rc=0
+
++ [test-fp-d13/user] cat > /tmp/closewin.py rc=0
+
++ [test-fp-d13/user] pkill -x gnome-software; sleep 2; rm -f /tmp/gs.log; (G_MESSAGES_DEBUG=all setsid gnome-software --verbose > /tmp/gs.log 2>&1 &); for i in $(seq 1 60); do sleep 5; python3 /tmp/closewin.py 2>/dev/null | grep -q 'windows closed: [1-9]' && break; done; echo window_closed_after_s=$((i*5)); sleep 40; pgrep -a -x gnome-software && echo GS_STILL_RUNNING || echo GS_EXITED; grep -i -E 'GsPluginQubes|libgs rc=0
+window_closed_after_s=5
+1137 gnome-software --verbose
+GS_STILL_RUNNING
+13:38:03:469 Gs  opened plugin /usr/lib/x86_64-linux-gnu/gnome-software/plugins-22/libgs_plugin_qubes.so: qubes
+1309
+step 8 with-plugin done
++ [test-fp-d13/root] f=$(ls /usr/lib*/gnome-software/plugins-*/libgs_plugin_qubes.so /usr/lib/x86_64-linux-gnu/gnome-software/plugins-*/libgs_plugin_qubes.so 2>/dev/null | head -1); mv "$f" /var/tmp/libgs_plugin_qubes.so.aside && echo moved $f rc=0
+moved /usr/lib/x86_64-linux-gnu/gnome-software/plugins-22/libgs_plugin_qubes.so
++ [test-fp-d13/user] pkill -x gnome-software; sleep 2; rm -f /tmp/gs.log; (G_MESSAGES_DEBUG=all setsid gnome-software --verbose > /tmp/gs.log 2>&1 &); for i in $(seq 1 60); do sleep 5; python3 /tmp/closewin.py 2>/dev/null | grep -q 'windows closed: [1-9]' && break; done; echo window_closed_after_s=$((i*5)); sleep 40; pgrep -a -x gnome-software && echo GS_STILL_RUNNING || echo GS_EXITED; grep -i -E 'GsPluginQubes|libgs rc=0
+window_closed_after_s=5
+1473 gnome-software --verbose
+GS_STILL_RUNNING
+1119
+step 8 without-plugin done
++ qvm-shutdown --wait --timeout 300 test-fp-d13 rc=0
+

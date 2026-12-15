@@ -1,0 +1,117 @@
+=== audit-check live verification (findings 01, 03, 04 + spot-checks) ===
++ date -u; hostname; cat /proc/sys/kernel/random/boot_id; rpm -q qubes-core-dom0 qubes-desktop-linux-common xen-runtime
+Mon Dec 14 03:15:37 PM UTC 2026
+dom0
+c9003412-a75d-4e74-b4a9-3f31cef0422d
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-desktop-linux-common-4.3.1-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
++ qvm-start --skip-if-running check-deb
++ qvm-start --skip-if-running check-fed
+
+=== VERSIONS IN VMs ===
++ [check-deb/root] grep PRETTY /etc/os-release; uname -r; dpkg-query -W libqubes-pure0 qubes-core-agent qubes-core-agent-networking qubes-utils
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+6.18.64-1.qubes.fc41.x86_64
+libqubes-pure0	4.3.19+deb13u1
+qubes-core-agent	4.3.48-1+deb13u1
+qubes-core-agent-networking	4.3.48-1+deb13u1
+qubes-utils	4.3.19+deb13u1
+  rc=0
++ [check-fed/root] grep PRETTY /etc/os-release; uname -r; rpm -q qubes-utils-libs qubes-core-agent qubes-core-agent-networking qubes-utils
+PRETTY_NAME="Fedora Linux 44 (Forty Four)"
+6.18.64-1.qubes.fc41.x86_64
+qubes-utils-libs-4.3.19-1.fc44.x86_64
+qubes-core-agent-4.3.48-1.fc44.x86_64
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+qubes-utils-4.3.19-1.fc44.x86_64
+  rc=0
+
+=== FINDING 04: qubes.SyncAppMenus invalid UTF-8 live reproduction ===
++ [check-deb/user] mkdir -p /home/user/.local/share/applications && rm -f /home/user/.local/share/applications/tstv-*.desktop && printf '[Desktop Entry]\nType=Application\nName=TSTV Control A\nExec=true\n' > /home/user/.local/share/applications/tstv-a.desktop
+  rc=0
++ [check-deb/user] qrexec-client-vm dom0 qubes.SyncAppMenus /etc/qubes-rpc/qubes.GetAppmenus; echo sync_rc=$?
+sync_rc=0
+  rc=0
++ ls -la /home/user/.local/share/qubes-appmenus/check-deb/apps.templates/ 2>&1 || true
+total 12
+drwxrwxr-x 2 user user 4096 Dec 14 15:16 .
+drwxr-xr-x 6 user user 4096 Dec 14 15:16 ..
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-a.desktop
++ [check-deb/user] printf '[Desktop Entry]\nType=Application\nName=TSTV Control B\nExec=true\n' > /home/user/.local/share/applications/tstv-b.desktop && printf '[Desktop Entry]\nType=Application\nName=TSTV Bad\nComment=bad \377\376 bytes\nExec=true\n' > /home/user/.local/share/applications/tstv-bad.desktop
+  rc=0
++ [check-deb/user] qrexec-client-vm dom0 qubes.SyncAppMenus /etc/qubes-rpc/qubes.GetAppmenus; echo sync_rc=$?
+sync_rc=1
+  rc=0
++ ls -la /home/user/.local/share/qubes-appmenus/check-deb/apps.templates/ 2>&1 || true
+total 12
+drwxrwxr-x 2 user user 4096 Dec 14 15:16 .
+drwxr-xr-x 6 user user 4096 Dec 14 15:16 ..
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-a.desktop
++ printf 'tstv-tb.desktop:Type=Application\ntstv-tb.desktop:Name=TSTV TB\ntstv-tb.desktop:Comment=bad \377\376 bytes\ntstv-tb.desktop:Exec=qubes-desktop-run tstv-tb.desktop\n' | runuser -u user -- env DISPLAY=:0 LANG=en_US.UTF-8 QREXEC_REMOTE_DOMAIN=check-deb /usr/bin/qvm-sync-appmenus 2>&1; echo direct_rc=$?
+Traceback (most recent call last):
+  File "/usr/bin/qvm-sync-appmenus", line 33, in <module>
+    sys.exit(load_entry_point('qubesdesktop==4.3.1', 'console_scripts', 'qvm-sync-appmenus')())
+             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesappmenus/receive.py", line 414, in main
+    new_appmenus = retrieve_appmenus_templates(vm, use_stdin=use_stdin)
+  File "/usr/lib/python3.13/site-packages/qubesappmenus/receive.py", line 387, in retrieve_appmenus_templates
+    new_appmenus = get_appmenus(vm if not use_stdin else None)
+  File "/usr/lib/python3.13/site-packages/qubesappmenus/receive.py", line 132, in get_appmenus
+    untrusted_line = sys.stdin.readline(appmenus_line_size)
+  File "<frozen codecs>", line 325, in decode
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 90: invalid start byte
+direct_rc=1
++ runuser -u user -- env DISPLAY=:0 /usr/bin/qvm-sync-appmenus --verbose check-deb 2>&1 | tail -25
+2026-12-14 15:16:45,071 [MainProcess receive.process_appmenus_templates:326] check-deb: Updating tstv-a
+2026-12-14 15:16:45,071 [MainProcess receive.process_appmenus_templates:328] check-deb: Creating tstv-bad
+2026-12-14 15:16:45,071 [MainProcess receive.process_appmenus_templates:328] check-deb: Creating tstv-b
+2026-12-14 15:16:45,078 [MainProcess __init__.appmenus_create:311] check-deb: Creating appmenus
++ ls -la /home/user/.local/share/qubes-appmenus/check-deb/apps.templates/ 2>&1 || true
+total 20
+drwxrwxr-x 2 user user 4096 Dec 14 15:16 .
+drwxr-xr-x 6 user user 4096 Dec 14 15:16 ..
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-a.desktop
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-bad.desktop
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-b.desktop
++ [check-deb/user] rm -f /home/user/.local/share/applications/tstv-bad.desktop && printf '[Desktop Entry]\nType=Application\nName=TSTV Control C\nExec=true\n' > /home/user/.local/share/applications/tstv-c.desktop
+  rc=0
++ [check-deb/user] qrexec-client-vm dom0 qubes.SyncAppMenus /etc/qubes-rpc/qubes.GetAppmenus; echo sync_rc=$?
+sync_rc=0
+  rc=0
++ ls -la /home/user/.local/share/qubes-appmenus/check-deb/apps.templates/ 2>&1 || true
+total 20
+drwxrwxr-x 2 user user 4096 Dec 14 15:16 .
+drwxr-xr-x 6 user user 4096 Dec 14 15:16 ..
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-a.desktop
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-b.desktop
+-rw-rw-r-- 1 user user  324 Dec 14 15:16 tstv-c.desktop
++ printf '..:Type=Application\n..:Name=Evil\n..:Exec=id\nevil.desktop:Type=Application\nevil.desktop:Name=Evil \303\266 $(id)\nevil.desktop:Comment=%%VMNAME%%\nevil.desktop:Icon=../../../etc/passwd\nevil.desktop:Exec=qubes-desktop-run evil.desktop\n' | runuser -u user -- env DISPLAY=:0 LANG=en_US.UTF-8 QREXEC_REMOTE_DOMAIN=check-deb /usr/bin/qvm-sync-appmenus 2>&1; echo secprobe_rc=$?
+Warning: ignoring key 'Name' of evil
+Warning: ignoring key 'Comment' of evil
+check-deb: Creating ..
+check-deb: Creating evil
+check-deb: Failed to get icon for evil: No icon received
+Warning: not creating/updating '/home/user/.local/share/qubes-appmenus/check-deb/apps.templates/evil.desktop' because of missing 'Name' key
+check-deb: Removing tstv-c.desktop
+check-deb: Removing tstv-b.desktop
+check-deb: Removing tstv-a.desktop
+check-deb: Creating appmenus
+secprobe_rc=0
++ ls -la /home/user/.local/share/qubes-appmenus/check-deb/apps.templates/ 2>&1; cat /home/user/.local/share/qubes-appmenus/check-deb/apps.templates/..*.desktop 2>&1 || true
+total 12
+drwxrwxr-x 2 user user 4096 Dec 14 15:16 .
+drwxr-xr-x 6 user user 4096 Dec 14 15:16 ..
+-rw-rw-r-- 1 user user  302 Dec 14 15:16 ...desktop
+[Desktop Entry]
+Version=1.0
+Type=Application
+Terminal=false
+X-Qubes-VmName=%VMNAME%
+X-Qubes-AppName=..
+Icon=%XDGICON%
+Name=%VMNAME%: Evil
+Categories=X-Qubes-VM;
+Exec=qvm-run -q -a --service -- %VMNAME% qubes.StartApp+..
+X-Qubes-DispvmExec=qvm-run -q -a --service --dispvm=%VMNAME% -- qubes.StartApp+..
+
