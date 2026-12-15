@@ -1,0 +1,125 @@
+=== earlier run 01 (default2vcpu): sys-usb MSI-X enable/disable vs vector-control reads, budget 900s, readers=1 ===
+L0 host=l0-host L0_boot_id=f5499e3c-8777-430a-b19c-e05bdad32330 ksm_run=1 utc=2026-12-15T05:14:37Z
+dom0_boot_id=b6bb8251-3301-4bcc-b48e-50e206690880
+xen-hypervisor-4.19.6-7.fc41.x86_64
+xen-libs-4.19.6-7.fc41.x86_64
+xen-hvm-stubdom-linux-4.3.4-1.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+RPM_V_XEN_HYPERVISOR_CLEAN
+03dbf51f24df1985713a7d6512d1fe0ea58e15eddf806c044202ba97537530e9  /boot/xen-4.19.6.gz
+nr_cpus                : 8
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share gnttab-v1
+xen_extra              : .6
+xen_version            : 4.19.6
+xen_commandline        : placeholder console=vga,com1 com1=115200,8n1 noreboot dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096
+Name                                        ID   Mem VCPUs	State	Time(s)
+Domain-0                                     0  4080     8     r-----     124.4
+sys-usb                                      1   284     2     r-----      61.6
+sys-usb-dm                                   2   144     1     -b----       3.5
+sys-net                                      3   984     2     r-----      54.0
+sys-net-dm                                   4   144     1     -b----       3.4
+kernel              D  6.18.64-1.fc41
+klass               D  DispVM
+memory              -  300
+template            -  default-dvm
+vcpus               D  2
+virt_mode           -  hvm
+dom0:00_03.0  Network: Intel Corporation 82574L Gigabit Network Connection                               sys-net (attached)
+dom0:00_10.0  Network: Intel Corporation 82574L Gigabit Network Connection                               sys-net (attached)
+dom0:00_11.0  PCI_USB: NEC Corporation uPD720200 USB 3.0 Host Controller                                 sys-usb (attached)
+--- copy reproducer into sys-usb (sha256 must match the build) ---
+351c13a3d56587312225b0e927aa088e137247aee49a8edbba5e60bf60232d63  /root/msix-race
+--- sys-usb view of the passed-through xHCI, then unbind its driver (attacker is root in sys-usb) ---
+6.18.64-1.qubes.fc41.x86_64
+2
+00:06.0 USB controller [0c03]: NEC Corporation uPD720200 USB 3.0 Host Controller [1033:0194] (rev 03)
+	Region 0: Memory at f2010000 (64-bit, non-prefetchable) [size=16K]
+	Capabilities: [90] MSI-X: Enable+ Count=16 Masked-
+		Vector table: BAR=0 offset=00003000
+		PBA: BAR=0 offset=00003800
+	Kernel driver in use: xhci_hcd
+XHCI_UNBOUND
+	Capabilities: [90] MSI-X: Enable- Count=16 Masked-
+com1 offset at race start: 314274
+MSIX_START bdf=0000:00:06.0 msix_cap=0x90 vectors=16 bir=0 table_off=0x3000 cpus=2 readers=1 seconds=900
+t=11s guest: MSIX_PROGRESS t=10s toggles=53 reads=4647
+t=22s guest: MSIX_PROGRESS t=25s toggles=136 reads=9636
+t=34s guest: MSIX_PROGRESS t=35s toggles=192 reads=18258
+t=46s guest: MSIX_PROGRESS t=45s toggles=247 reads=29245
+t=57s guest: MSIX_PROGRESS t=60s toggles=331 reads=50439
+t=69s guest: MSIX_PROGRESS t=70s toggles=387 reads=63008
+t=81s guest: MSIX_PROGRESS t=80s toggles=441 reads=75037
+t=93s guest: MSIX_PROGRESS t=95s toggles=525 reads=95864
+t=105s guest: MSIX_PROGRESS t=105s toggles=580 reads=109945
+t=116s guest: MSIX_PROGRESS t=115s toggles=637 reads=123864
+t=128s guest: MSIX_PROGRESS t=130s toggles=721 reads=147138
+wall_sec=143
+=== Xen console output since race start (crash block) ===
+98:(XEN) ----[ Xen-4.19.6  x86_64  debug=n  Not tainted ]----
+99:(XEN) CPU:    5
+100:(XEN) RIP:    e008:[<ffff82d0402c87ad>] vmsi.c#msixtbl_addr_to_desc+0x4d/0x70
+101:(XEN) RFLAGS: 0000000000010286   CONTEXT: hypervisor (d1v1)
+102:(XEN) rax: 01001001001000f0   rbx: 00000000f20130fc   rcx: ffff83046ddff730
+103:(XEN) rdx: 0100100100100100   rsi: 000000000000000f   rdi: ffff83047c93ada0
+104:(XEN) rbp: 00000000f2013100   rsp: ffff83046ddb7d90   r8:  ffff82d0405a5100
+105:(XEN) r9:  ffff82d0405a5040   r10: ffff83046ddb7dd8   r11: ffff83047da7e000
+106:(XEN) r12: ffff830468b36000   r13: ffff83046ddb7dd8   r14: ffff830468b36000
+107:(XEN) r15: 0000000000000030   cr0: 0000000080050033   cr4: 00000000007526e0
+108:(XEN) cr3: 0000000468b3a000   cr2: 00006167dc320be0
+109:(XEN) fsb: 0000000000000000   gsb: 0000000000000000   gss: ffff8de424056000
+110:(XEN) ds: 0000   es: 0000   fs: 0000   gs: 0000   ss: 0000   cs: e008
+111:(XEN) Xen code around <ffff82d0402c87ad> (vmsi.c#msixtbl_addr_to_desc+0x4d/0x70):
+112:(XEN)  8d 42 f0 48 39 d1 74 13 <80> 38 11 75 ee 0f b7 50 04 39 f2 75 e6 e9 61 a8
+113:(XEN) Xen stack trace from rsp=ffff83046ddb7d90:
+114:(XEN)    ffff82d0402c9180 ffff830477f6e1f0 000000000000000f ffff82d0402bdf23
+115:(XEN)    00000000000f2013 0000000000000051 00000000f20130fc ffff83047da7e000
+116:(XEN)    ffff82d0402be546 00000000f20130fc 0000000000000000 0000000100000001
+117:(XEN)    0100000000000000 ffff82d0402b706a ffff82d0402aa4af ffff82d0402aa4b5
+118:(XEN)    000074e7a67a50fc 00000000f20130fc ffff82d0402aa4af ffff82d0402aa4b5
+119:(XEN)    ffff82d0402aa4af 0000000000000000 ffff82d0402aa4af ffff82d0402aa4b5
+120:(XEN)    0000000000000181 ffff83047da7e000 00000000f20130fc ffff830468b36000
+121:(XEN)    000074e7a67a50fc 0000000000000030 ffff82d0402a48aa 00000000402aa4b5
+122:(XEN)    ffff82d0402aa4af ffff82d0402aa4b5 ffff82d0402aa4af ffff82d0402aa4b5
+123:(XEN)    ffff82d0402aa4af ffff82d0402aa4b5 ffff83047da7e000 0000000000000000
+124:(XEN)    0000000000000000 0000000000000000 0000000000000000 0000000000000000
+125:(XEN)    ffff82d0402aa50d 00007fff41a7bdc0 0000000000000000 ffffffffffffffb8
+126:(XEN)    000074e7a67a16c0 000074e7a67a50fc 0000000000000001 0000000000000246
+127:(XEN)    0000000000000008 000074e7a67a16c0 0000000000000000 0000000000000000
+128:(XEN)    000000000042010b 00000000004c8b60 0000000000000080 0000000000000000
+129:(XEN)    000000fa00000000 0000000000402330 0000000000000000 0000000000010246
+130:(XEN)    000074e7a67a1230 0000000000000000 0000000000000000 0000000000000000
+131:(XEN)    0000000000000000 0000000000000000 0000e01000000005 ffff83047da7e000
+132:(XEN)    000000342d818000 00000000007526e0 0000000000000000 0000000000000000
+133:(XEN)    0000000300000000 0000004600000003
+134:(XEN) Xen call trace:
+135:(XEN)    [<ffff82d0402c87ad>] R vmsi.c#msixtbl_addr_to_desc+0x4d/0x70
+136:(XEN)    [<ffff82d0402c9180>] S vmsi.c#msixtbl_range+0x100/0x1c0
+137:(XEN)    [<ffff82d0402bdf23>] S intercept.c#hvm_find_io_handler+0x63/0x90
+138:(XEN)    [<ffff82d0402be546>] S hvm_mmio_internal+0x36/0x70
+139:(XEN)    [<ffff82d0402b706a>] S hvm_hap_nested_page_fault+0x17a/0x640
+140:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+141:(XEN)    [<ffff82d0402aa4b5>] S vmx_asm_vmexit_handler+0xa5/0x210
+142:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+143:(XEN)    [<ffff82d0402aa4b5>] S vmx_asm_vmexit_handler+0xa5/0x210
+144:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+145:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+146:(XEN)    [<ffff82d0402aa4b5>] S vmx_asm_vmexit_handler+0xa5/0x210
+147:(XEN)    [<ffff82d0402a48aa>] S vmx_vmexit_handler+0xc8a/0x1340
+148:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+149:(XEN)    [<ffff82d0402aa4b5>] S vmx_asm_vmexit_handler+0xa5/0x210
+150:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+151:(XEN)    [<ffff82d0402aa4b5>] S vmx_asm_vmexit_handler+0xa5/0x210
+152:(XEN)    [<ffff82d0402aa4af>] S vmx_asm_vmexit_handler+0x9f/0x210
+153:(XEN)    [<ffff82d0402aa4b5>] S vmx_asm_vmexit_handler+0xa5/0x210
+154:(XEN)    [<ffff82d0402aa50d>] S vmx_asm_vmexit_handler+0xfd/0x210
+155:(XEN) 
+156:(XEN) 
+157:(XEN) ****************************************
+158:(XEN) Panic on CPU 5:
+159:(XEN) GENERAL PROTECTION FAULT
+160:(XEN) [error_code=0000]
+161:(XEN) ****************************************
+162:(XEN) 
+163:(XEN) Manual reset required ('noreboot' specified)
+VERDICT: CRASH_OBSERVED
