@@ -1,0 +1,63 @@
+
+### setup on dom0, boot_id 3b9fd373-11cb-4d5b-96c0-b7f82e6a8b4d, qubes-core-dom0-4.3.53-1.fc41.noarch  [2026-12-14T19:40:47Z]
+
+### the two qubes with one address are started and halted once each, so libvirt knows both  [2026-12-14T19:40:56Z]
+pair-a started
+pair-a halted
+pair-b started
+pair-b halted
+
+### net qube, firewall qube and the app qube  [2026-12-14T19:41:28Z]
+qvm-start work exit code: 0
+work|Running|AppVM|test-fw|10.137.77.33
+test-dvm|Halted|AppVM|test-fw|10.137.77.44
+test-fw|Running|AppVM|test-net|10.137.0.19
+test-net|Running|AppVM|-|10.137.0.16
+pair-a|Halted|AppVM|test-fw|10.137.77.55
+pair-b|Halted|AppVM|test-fw|10.137.77.55
+address of the net qube, used as the ping target: 10.137.0.16
+
+### the test rig: with an accept rule the app qube reaches the net qube, with the drop rule it does not  [2026-12-14T19:41:35Z]
+accept: reply
+drop: no reply
+QubesDB in test-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+table ip qubes-firewall {
+	set dns-addr {
+		type ipv4_addr
+		elements = { 10.139.1.1, 10.139.1.2 }
+	}
+
+	chain qubes-forward {
+		ip saddr 10.137.77.55 jump qbs-10-137-77-55
+		ip saddr 10.137.77.33 jump qbs-10-137-77-33
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ct state established,related accept
+		iifname != "vif*" accept
+		jump qubes-forward
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+		iifname != "vif*" ip saddr { 10.137.77.33, 10.137.77.44, 10.137.77.55 } drop
+	}
+
+	chain postrouting {
+		type filter hook postrouting priority raw; policy accept;
+		oifname != "vif*" ip daddr { 10.137.77.33, 10.137.77.44, 10.137.77.55 } drop
+	}
+
+	chain qbs-10-137-77-55 {
+		accept
+		reject with icmp admin-prohibited
+	}
+
+	chain qbs-10-137-77-33 {
+		reject with icmp admin-prohibited
+		reject with icmp admin-prohibited
+	}
+}
+
+### SETUP_DONE  [2026-12-14T19:41:42Z]

@@ -337,3 +337,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11352 | Do firewall rules apply while sys-firewall starts up or shuts down? (Qubes OS 4.3.2) | see README | [README.md](QubesOS__qubes-issues__11352__start-up-and-shutdown/README.md) |
 | QubesOS/qubes-desktop-linux-manager#363 | qubes-desktop-linux-manager#363: infinite progress in the update GUI, tested on Qubes OS 4.3.2 | see README | [README.md](QubesOS__qubes-desktop-linux-manager__363-r2/README.md) |
 | QubesOS/qubes-desktop-linux-manager#366 | qubes-desktop-linux-manager#366: device names in the devices menu, tested on Qubes OS 4.3.2 | see README | [README.md](QubesOS__qubes-desktop-linux-manager__366-r2/README.md) |
+| QubesOS/qubes-core-admin#1011 | QubesOS/qubes-core-admin#1011, revised commit: refuse to start a qube with an IP address in use (live test) | see README | [README.md](QubesOS__qubes-core-admin__1011-revision/README.md) |
