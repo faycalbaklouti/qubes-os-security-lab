@@ -80,14 +80,16 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | What | Where |
 |---|---|
 | Credentials, SSH keys, signing key, Radicle key (encrypted) | `ops/secrets/resume-secrets.tar.gpg` (see `ops/secrets/README.md`) |
-| Full opencode/OmO transcripts and agent state (encrypted), including the remote lane host's omo sessions, memory and lane transcripts under `aws2/` | GitHub releases of this repository tagged `ops-backup-<date>` (newest three kept), the lab host's `/srv/qubes-lab/backups/workstation/`, and the Radicle backup repository |
+| Full opencode/OmO transcripts and agent state (encrypted), including the remote lane hosts' omo sessions, memory and lane transcripts under `aws2/` and `lanes4/` | GitHub releases of this repository tagged `ops-backup-<date>` (newest three kept), the lab host's `/srv/qubes-lab/backups/workstation/`, and the Radicle backup repository |
 | This repository, mirrored peer to peer | Radicle (IDs and seed URLs in `ops/radicle.md`) |
 
 The credentials bundle and the transcripts backups use the same passphrase (`RESUME-PASSPHRASE.txt`), which is
 not stored anywhere public. The Radicle key has its own passphrase (`RAD-PASSPHRASE.txt`, kept inside the
 credentials bundle; see `ops/radicle.md`). Decrypt a transcripts
-backup with `gpg --decrypt <file>.tar.zst.gpg | zstd -d | tar -xi` (the archive holds two tar parts, the workstation's and
-the remote lane host's under `aws2/`; without `-i` tar stops after the first). `ops/tools/backup_transcripts.py` makes a new
+backup with `gpg --decrypt <file>.tar.zst.gpg | zstd -d | tar -xi` (the archive holds three tar parts, the workstation's and
+the remote lane hosts' under `aws2/` and `lanes4/`; without `-i` tar stops after the first). On GitHub a backup over
+2 GiB is split into assets `<file>.part-000`, `<file>.part-001`, ...: download all of them and `cat <file>.part-* > <file>` first
+(`backup_transcripts.py --upload-only <file>` re-uploads an archive that is already on the lab host). `ops/tools/backup_transcripts.py` makes a new
 one; `ops/tools/ops_sync.py` refreshes this folder and the credentials bundle.
 
 ## 7. Restart the always-on parts after a restore

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Encrypted backup of the opencode/OmO transcripts and agent state, so work can resume elsewhere.
 
-Usage: python3 backup_transcripts.py [--no-release]
+Usage: python3 backup_transcripts.py [--no-release] | --upload-only NAME (re-upload an archive already on the lab host)
 Streams a tar of the opencode database (consistent SQLite snapshot), opencode logs/tool output/shell output,
 the OmO agent sessions, projects, logs and memory, and the opencode/OmO config through zstd and GnuPG
 (AES-256, same passphrase as ops/secrets) straight to the main AWS lab host (nothing large is staged in /tmp).
 The remote lane host aws2 adds a second tar part with its omo sessions, logs and memory and every lane's
 prompt and transcript files, under aws2/ in the archive; restore with `gpg -d FILE | zstd -d | tar -xi`
 (--ignore-zeros reads both parts). The script then uploads the encrypted file as an asset of a GitHub release on the tracker repository (prerelease tag
-ops-backup-<date>), keeping the newest three backups in both places. Transcripts can contain secrets and lab
+ops-backup-<date>), keeping the newest three backups in both places. GitHub refuses assets over 2 GiB, so a larger file goes up as
+NAME.part-000, NAME.part-001, ... (restore with `cat NAME.part-* > NAME`), and older assets are deleted only after every new part is up. Transcripts can contain secrets and lab
 details, so they are only ever stored encrypted.
 """
 import datetime
@@ -80,17 +81,39 @@ except urllib.error.HTTPError as e:
               "body": "Encrypted (GnuPG AES-256) transcripts and agent state for resuming the audit. "
                       "See ops/backups.md. The passphrase is not published."})
 name = os.path.basename(path)
-for a in rel.get("assets", []):
-    if a["name"].startswith("workstation-transcripts-"):
-        api("DELETE", base + "/releases/assets/%d" % a["id"])
 size = os.path.getsize(path)
+part = int(cfg.get("part", 1900 * 1024 * 1024))  # GitHub refuses release assets over 2 GiB
+nparts = max(1, -(-size // part))
+names = [name] if nparts == 1 else ["%s.part-%03d" % (name, i) for i in range(nparts)]
+
+class Slice:
+    def __init__(self, fh, n):
+        self.fh, self.left = fh, n
+    def read(self, n=-1):
+        if self.left <= 0:
+            return b""
+        b = self.fh.read(self.left if n is None or n < 0 or n > self.left else n)
+        self.left -= len(b)
+        return b
+
+old = [a for a in rel.get("assets", []) if a["name"].startswith("workstation-transcripts-")]
 with open(path, "rb") as fh:
-    req = urllib.request.Request(rel["upload_url"].split("{")[0] + "?name=" + name, method="POST",
-                                 headers=dict(H, **{"Content-Type": "application/octet-stream",
-                                                    "Content-Length": str(size)}), data=fh)
-    with urllib.request.urlopen(req, timeout=7200) as r:
-        asset = json.loads(r.read())
-print("ASSET", asset["browser_download_url"], asset["size"])
+    for i, an in enumerate(names):
+        for a in old:
+            if a["name"] == an:  # a re-run of the same backup: GitHub refuses a duplicate asset name
+                api("DELETE", base + "/releases/assets/%d" % a["id"])
+        n = min(part, size - i * part)
+        fh.seek(i * part)
+        req = urllib.request.Request(rel["upload_url"].split("{")[0] + "?name=" + an, method="POST",
+                                     headers=dict(H, **{"Content-Type": "application/octet-stream",
+                                                        "Content-Length": str(n)}), data=Slice(fh, n))
+        with urllib.request.urlopen(req, timeout=7200) as r:
+            asset = json.loads(r.read())
+        print("ASSET", asset["browser_download_url"], asset["size"])
+# only now that every part is up: the previous backup's assets go
+for a in old:
+    if a["name"] not in names:
+        api("DELETE", base + "/releases/assets/%d" % a["id"])
 # keep the newest three ops-backup releases
 rels = api("GET", base + "/releases?per_page=100")
 backups = sorted([r for r in rels if r["tag_name"].startswith("ops-backup-")], key=lambda r: r["created_at"], reverse=True)
@@ -158,6 +181,11 @@ def main():
         sys.exit('backup stream failed')
     if '--no-release' in sys.argv:
         return
+    upload(name)
+
+
+def upload(name):
+    stamp = name[len('workstation-transcripts-'):len('workstation-transcripts-') + 16]
     cfg = json.dumps({'tok': open(f'{HOME}/ghub').read().strip(), 'repo': REPO, 'path': f'{REMOTE_DIR}/{name}',
                       'tag': 'ops-backup-' + stamp[:10]})
     # run the uploader with the script on argv and the config (with the token) on stdin
@@ -169,4 +197,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if '--upload-only' in sys.argv:
+        upload(sys.argv[sys.argv.index('--upload-only') + 1])
+    else:
+        main()
