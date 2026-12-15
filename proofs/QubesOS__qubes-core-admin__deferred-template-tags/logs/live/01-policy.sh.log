@@ -1,0 +1,98 @@
+boot_id=6017e654-9932-4833-b107-ce10721d6aaf
+== 80-whonix.policy
+     1	## Do not modify this file, create a new policy file with a lower number in the
+     2	## filename instead. For example `30-user.policy`.
+     3	
+     4	# service            arg source                  target                  action params
+     5	
+     6	sdwdate-gui.Connect      *   @tag:sdwdate-gui-client @tag:sdwdate-gui-server allow  autostart=no notify=no
+     7	sdwdate-gui.ConnectCheck *   @tag:sdwdate-gui-client @tag:sdwdate-gui-server allow  autostart=no notify=no
+     8	
+     9	sdwdate-gui.Connect      *   @anyvm                  @anyvm                  deny
+    10	sdwdate-gui.ConnectCheck *   @anyvm                  @anyvm                  deny
+    11	
+    12	# Legacy, all of these services should effectively be no-ops for fully updated
+    13	# Whonix-Gateway and Whonix-Workstation qubes.
+    14	sdwdate.Connect      *   @tag:sdwdate-gui-client @tag:sdwdate-gui-server allow  autostart=no notify=no
+    15	sdwdate.ConnectCheck *   @tag:sdwdate-gui-client @tag:sdwdate-gui-server allow  autostart=no notify=no
+    16	
+    17	sdwdate.Connect      *   @anyvm                  @anyvm                  deny
+    18	sdwdate.ConnectCheck *   @anyvm                  @anyvm                  deny
+    19	
+    20	whonix.SdwdateStatus +         @tag:anon-gateway @tag:anon-vm      allow  autostart=no notify=no
+    21	whonix.SdwdateStatus +         @tag:anon-gateway @default          deny   notify=no
+    22	whonix.SdwdateStatus +         @anyvm            @anyvm            deny
+    23	
+    24	whonix.NewStatus     *         @tag:anon-vm      @tag:anon-gateway allow  autostart=no
+    25	whonix.NewStatus     *         @anyvm            @anyvm            deny
+    26	
+    27	whonix.GatewayCommand +restart @tag:anon-gateway @tag:anon-vm      allow  autostart=no
+    28	whonix.GatewayCommand +stop    @tag:anon-gateway @tag:anon-vm      allow  autostart=no
+    29	whonix.GatewayCommand +showlog @tag:anon-gateway @tag:anon-vm      allow  autostart=no
+    30	whonix.GatewayCommand *        @anyvm            @anyvm            deny
+    31	
+    32	# Harden against potential IP leaks by not allowing a compromised
+    33	# Whonix-Workstation to open files, URLs, or applications in VMs other than
+    34	# Whonix-Workstation VMs (typically DispVMs).
+    35	qubes.OpenInVM        *        @tag:anon-vm      @dispvm           ask    default_target=@dispvm
+    36	qubes.OpenInVM        *        @tag:anon-vm      @tag:anon-vm      ask
+    37	qubes.OpenInVM        *        @tag:anon-vm      @default          ask
+    38	qubes.OpenInVM        *        @tag:anon-vm      @anyvm            deny
+    39	
+    40	qubes.OpenURL         *        @tag:anon-vm      @dispvm           ask    default_target=@dispvm
+    41	qubes.OpenURL         *        @tag:anon-vm      @tag:anon-vm      ask
+    42	qubes.OpenURL         *        @tag:anon-vm      @default          ask
+    43	qubes.OpenURL         *        @tag:anon-vm      @anyvm            deny
+    44	
+    45	qubes.StartApp        *        @tag:anon-vm      @dispvm           ask    default_target=@dispvm
+    46	qubes.StartApp        *        @tag:anon-vm      @tag:anon-vm      ask
+    47	qubes.StartApp        *        @tag:anon-vm      @default          ask
+    48	qubes.StartApp        *        @tag:anon-vm      @anyvm            deny
+== rules naming Whonix or Kicksecure tags in the other policy files
+/etc/qubes/policy.d/50-config-updates.policy:1:qubes.UpdatesProxy * @tag:whonix-updatevm @default allow target=sys-whonix
+/etc/qubes/policy.d/50-config-updates.policy:2:qubes.UpdatesProxy * @tag:whonix-updatevm @anyvm deny
+/etc/qubes/policy.d/90-default.policy:34:qubes.GetDate           *           @tag:anon-vm    @anyvm      deny
+/etc/qubes/policy.d/90-default.policy:71:# Upgrade all TemplateVMs through sys-whonix.
+/etc/qubes/policy.d/90-default.policy:72:#qubes.UpdatesProxy     *    @type:TemplateVM        @default    allow target=sys-whonix
+/etc/qubes/policy.d/90-default.policy:73:# Upgrade Whonix TemplateVMs through sys-whonix.
+/etc/qubes/policy.d/90-default.policy:74:qubes.UpdatesProxy      *   @tag:whonix-updatevm    @default    allow target=sys-whonix
+/etc/qubes/policy.d/90-default.policy:76:qubes.UpdatesProxy      *   @tag:whonix-updatevm    @anyvm      deny
+== 90-default.policy lines 25-60
+qubes.FeaturesRequest   *           @anyvm	        dom0	    allow
+
+# Windows VM advertise installed Qubes Windows Tools
+qubes.NotifyTools       *           @anyvm          dom0        allow
+
+# File copy/move
+qubes.Filecopy          *           @anyvm          @anyvm      ask
+
+# Get current date/time
+qubes.GetDate           *           @tag:anon-vm    @anyvm      deny
+qubes.GetDate           *           @anyvm          @anyvm      allow target=dom0
+
+# Get slightly randomized date/time
+qubes.GetRandomizedTime *           @anyvm          dom0        allow
+
+# Convert image to a safe format, also, allows to get an image (icon) file from a VM
+qubes.GetImageRGBA      *           @anyvm          @dispvm     allow
+qubes.GetImageRGBA      *           @anyvm          @anyvm      ask
+
+# Notify about available updates
+qubes.NotifyUpdates     *           @anyvm          dom0        allow
+
+# Open a file in a VM
+qubes.OpenInVM          *           @anyvm          @dispvm     allow
+qubes.OpenInVM          *           @anyvm          @anyvm      ask
+
+# Open URL in a VM
+qubes.OpenURL           *           @anyvm          @dispvm     allow
+qubes.OpenURL           *           @anyvm          @anyvm      ask
+
+# Start application using its menu entry (only applications with menu entries
+# are allowed, no arbitrary command). Argument is an application name (in case
+# of Linux, basename of .desktop file from /usr/share/applications or similar
+# location).
+qubes.StartApp          *           @anyvm          @dispvm     allow
+qubes.StartApp          *           @anyvm          @anyvm      ask
+qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch
+qubes-core-dom0-4.4.1-1.96.fc41.noarch

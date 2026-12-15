@@ -1,0 +1,53 @@
+==== arm 2, section G repeated alone with the patched package (main fb2b66d8 plus the fix)
+dom0 boot_id 6017e654-9932-4833-b107-ce10721d6aaf, 2026-12-15T10:27:59Z, Qubes release 4.4.1 (Rdevel)
+$ rpm -q qubes-core-dom0
+qubes-core-dom0-4.4.1-1.fix.fc41.noarch
+$ cd /usr/lib/python3.13/site-packages && sha256sum qubes/vm/appvm.py qubes/vm/dispvm.py
+5ea6f0f30b732e2053c139981d4c8596560f67bff9c0644e1a70a7d8fb031e3b  qubes/vm/appvm.py
+18943e70aaf08ab0dd52cfeee53cca64dc42aab6276d7fcce8643019934b0ab4  qubes/vm/dispvm.py
+
+=== G. Disposable template test-dvm (halted) with a running named disposable: template changed
+$ qvm-create --class AppVM --template fedora-44-xfce --label red test-dvm
+$ qvm-prefs test-dvm template_for_dispvms True
+$ qvm-create --class DispVM --template test-dvm --label red test-disp2
+$ qvm-start test-disp2
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-dvm
+test-dvm|Halted|fedora-44-xfce
+$ qvm-prefs test-dvm active_template
+fedora-44-xfce
+$ qvm-tags test-dvm | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp2
+test-disp2|Running|test-dvm
+$ qvm-prefs test-disp2 active_template
+test-dvm
+$ qvm-tags test-disp2 | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui test-disp2 'grep ^ID= /etc/os-release'
+ID=fedora
+--- G2. the change
+$ qvm-prefs test-dvm template debian-13-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-dvm
+test-dvm|Halted|debian-13-xfce
+$ qvm-prefs test-dvm active_template
+debian-13-xfce
+$ qvm-tags test-dvm | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp2
+test-disp2|Running|test-dvm
+$ qvm-prefs test-disp2 active_template
+test-dvm
+$ qvm-tags test-disp2 | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+--- G3. shut down and start the disposable: it runs the new template
+$ qvm-shutdown --wait test-disp2
+(took 12 s)
+$ qvm-start test-disp2
+$ qvm-run --pass-io --no-gui test-disp2 'grep ^ID= /etc/os-release'
+ID=debian
+$ qvm-shutdown --wait test-disp2
+(took 8 s)
+$ qvm-remove --force test-disp2 test-dvm
+$ journalctl -u qubesd --since '2026-12-15 10:27:58' --no-pager | grep -E 'Traceback|unhandled exception' | wc -l
+0
+==== end of arm 2, section G repeated 2026-12-15T10:29:56Z

@@ -1,0 +1,348 @@
+==== arm 2, patched: qubes-core-dom0 built from main fb2b66d8 plus the fix
+dom0 boot_id 6017e654-9932-4833-b107-ce10721d6aaf, 2026-12-15T10:05:34Z, Qubes release 4.4.1 (Rdevel)
+$ rpm -q qubes-core-dom0 qubes-core-admin-addon-whonix qubes-core-admin-addon-kicksecure
+qubes-core-dom0-4.4.1-1.fix.fc41.noarch
+qubes-core-admin-addon-whonix-4.4.0-1.4.fc41.noarch
+qubes-core-admin-addon-kicksecure-4.3.2-1.6.fc41.noarch
+$ cd /usr/lib/python3.13/site-packages && sha256sum qubes/vm/appvm.py qubes/vm/dispvm.py
+5ea6f0f30b732e2053c139981d4c8596560f67bff9c0644e1a70a7d8fb031e3b  qubes/vm/appvm.py
+18943e70aaf08ab0dd52cfeee53cca64dc42aab6276d7fcce8643019934b0ab4  qubes/vm/dispvm.py
+$ systemctl is-active qubesd
+active
+
+=== A. Whonix-Workstation qube anon-whonix: template changed to fedora-44-xfce while it runs
+$ qvm-start anon-whonix
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE anon-whonix
+anon-whonix|Running|whonix-workstation-18
+$ qvm-prefs anon-whonix active_template
+whonix-workstation-18
+$ qvm-tags anon-whonix | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+$ qvm-run --pass-io --no-gui anon-whonix 'qubesdb-read /qubes-base-template'
+whonix-workstation-18
+$ qvm-run --pass-io --no-gui anon-whonix 'qrexec-client-vm @default qubes.GetDate'
+Request refused
+[exit status 126]
+--- A2. the change
+$ qvm-prefs anon-whonix template fedora-44-xfce
+events seen by an Admin API client:
+  anon-whonix property-set:active_template newvalue=whonix-workstation-18 oldvalue=whonix-workstation-18
+  anon-whonix property-set:template newvalue=fedora-44-xfce oldvalue=whonix-workstation-18
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE anon-whonix
+anon-whonix|Running|fedora-44-xfce
+$ qvm-prefs anon-whonix active_template
+whonix-workstation-18
+$ qvm-tags anon-whonix | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+$ qvm-run --pass-io --no-gui anon-whonix 'qubesdb-read /qubes-base-template'
+whonix-workstation-18
+policy: anon-whonix -> @default qubes.GetDate: deny (denied by policy /etc/qubes/policy.d/90-default.policy:34)
+policy: anon-whonix -> personal qubes.OpenURL: deny (denied by policy /etc/qubes/policy.d/80-whonix.policy:43)
+policy: anon-whonix -> personal qubes.OpenInVM: deny (denied by policy /etc/qubes/policy.d/80-whonix.policy:38)
+policy: anon-whonix -> @dispvm qubes.OpenURL: ask (80-whonix.policy:40)
+policy: anon-whonix -> sys-whonix sdwdate-gui.Connect: allow, target sys-whonix (80-whonix.policy:6)
+$ qvm-run --pass-io --no-gui anon-whonix 'qrexec-client-vm @default qubes.GetDate'
+Request refused
+[exit status 126]
+--- A3. back to the template in use
+$ qvm-prefs anon-whonix template whonix-workstation-18
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE anon-whonix
+anon-whonix|Running|whonix-workstation-18
+$ qvm-prefs anon-whonix active_template
+whonix-workstation-18
+$ qvm-tags anon-whonix | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+$ qvm-run --pass-io --no-gui anon-whonix 'qrexec-client-vm @default qubes.GetDate'
+Request refused
+[exit status 126]
+--- A4. change again, then shut down and start: the new template applies
+$ qvm-prefs anon-whonix template fedora-44-xfce
+$ qvm-shutdown --wait anon-whonix
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE anon-whonix
+anon-whonix|Halted|fedora-44-xfce
+$ qvm-prefs anon-whonix active_template
+fedora-44-xfce
+$ qvm-tags anon-whonix | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-start anon-whonix
+$ qvm-run --pass-io --no-gui anon-whonix 'qubesdb-read /qubes-base-template; grep ^ID= /etc/os-release'
+fedora-44-xfce
+ID=fedora
+$ qvm-shutdown --wait anon-whonix
+--- A5. halted qube: a template change applies at once
+$ qvm-prefs anon-whonix template whonix-workstation-18
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE anon-whonix
+anon-whonix|Halted|whonix-workstation-18
+$ qvm-prefs anon-whonix active_template
+whonix-workstation-18
+$ qvm-tags anon-whonix | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+
+=== B. Fedora qube work: template changed to whonix-workstation-18 while it runs
+$ qvm-start work
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-features work | grep gui-events-max-delay || echo '(gui-events-max-delay is not set)'
+(gui-events-max-delay is not set)
+$ qvm-run --pass-io --no-gui work 'grep ^ID= /etc/os-release; qubesdb-read /qubes-base-template'
+ID=fedora
+fedora-44-xfce
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm sys-whonix sdwdate-gui.ConnectCheck'
+Request refused
+[exit status 126]
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm @default qubes.GetDate'
+2026-12-15T10:08:58+00:00
+--- B1b. a value that is not a template is refused, nothing is deferred
+$ qvm-prefs work template sys-net
+qvm-prefs: error: wrong VM class: domains['sys-net'] is of type AppVM and not TemplateVM
+[exit status 1]
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+--- B2. the change
+$ qvm-prefs work template whonix-workstation-18
+events seen by an Admin API client:
+  work property-set:active_template newvalue=fedora-44-xfce oldvalue=fedora-44-xfce
+  work property-set:template newvalue=whonix-workstation-18 oldvalue=fedora-44-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|whonix-workstation-18
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-features work | grep gui-events-max-delay || echo '(gui-events-max-delay is not set)'
+(gui-events-max-delay is not set)
+$ qvm-run --pass-io --no-gui work 'grep ^ID= /etc/os-release; qubesdb-read /qubes-base-template'
+ID=fedora
+fedora-44-xfce
+policy: work -> sys-whonix sdwdate-gui.Connect: deny (denied by policy /etc/qubes/policy.d/80-whonix.policy:9)
+policy: work -> sys-whonix sdwdate-gui.ConnectCheck: deny (denied by policy /etc/qubes/policy.d/80-whonix.policy:10)
+policy: work -> sys-whonix whonix.NewStatus: deny (denied by policy /etc/qubes/policy.d/80-whonix.policy:25)
+policy: work -> @default qubes.GetDate: allow, target dom0 (90-default.policy:35)
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm sys-whonix sdwdate-gui.ConnectCheck'
+Request refused
+[exit status 126]
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm @default qubes.GetDate'
+2026-12-15T10:09:06+00:00
+--- B3. back to the template in use
+$ qvm-prefs work template fedora-44-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-features work | grep gui-events-max-delay || echo '(gui-events-max-delay is not set)'
+(gui-events-max-delay is not set)
+--- B4. change again, then shut down: the new template applies
+$ qvm-prefs work template whonix-workstation-18
+$ qvm-shutdown --wait work
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Halted|whonix-workstation-18
+$ qvm-prefs work active_template
+whonix-workstation-18
+$ qvm-tags work | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+$ qvm-features work | grep gui-events-max-delay || echo '(gui-events-max-delay is not set)'
+gui-events-max-delay  100
+--- B5. halted qube: a template change applies at once
+$ qvm-prefs work template fedora-44-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Halted|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-features --unset work gui-events-max-delay
+
+=== C. Kicksecure tag: work changed to a Debian template that carries the kicksecure feature
+$ qvm-features debian-13-xfce kicksecure 1
+$ qvm-start work
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm sys-whonix sdwdate-gui.ConnectCheck'
+Request refused
+[exit status 126]
+--- C2. the change
+$ qvm-prefs work template debian-13-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|debian-13-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui work 'grep ^ID= /etc/os-release; qubesdb-read /qubes-base-template'
+ID=fedora
+fedora-44-xfce
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm sys-whonix sdwdate-gui.ConnectCheck'
+Request refused
+[exit status 126]
+--- C2b. a second change while it still runs
+$ qvm-prefs work template whonix-workstation-18
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|whonix-workstation-18
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui work 'qrexec-client-vm sys-whonix sdwdate-gui.ConnectCheck'
+Request refused
+[exit status 126]
+--- C3. back to the template in use
+$ qvm-prefs work template fedora-44-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+
+=== F. qubesd restarts while a change is pending (work is still running)
+$ qvm-prefs work template whonix-workstation-18
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|whonix-workstation-18
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ grep -c 'name="active_template"' /var/lib/qubes/qubes.xml
+1
+$ systemctl restart qubesd; systemctl is-active qubesd
+active
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|whonix-workstation-18
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-prefs work template fedora-44-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Running|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-shutdown --wait work
+$ qvm-features --unset work gui-events-max-delay; qvm-features --unset debian-13-xfce kicksecure
+
+=== D. Named disposable test-disp: template changed to whonix-workstation-18-dvm while it runs
+$ qvm-create --class DispVM --template default-dvm --label red test-disp
+$ qvm-prefs test-disp auto_cleanup
+False
+$ qvm-start test-disp
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp
+test-disp|Running|default-dvm
+$ qvm-prefs test-disp active_template
+default-dvm
+$ qvm-tags test-disp | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui test-disp 'qrexec-client-vm @default qubes.GetDate'
+2026-12-15T10:10:45+00:00
+--- D2. the change
+$ qvm-prefs test-disp template whonix-workstation-18-dvm
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp
+test-disp|Running|whonix-workstation-18-dvm
+$ qvm-prefs test-disp active_template
+default-dvm
+$ qvm-tags test-disp | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui test-disp 'qubesdb-read /qubes-base-template'
+default-dvm
+$ qvm-run --pass-io --no-gui test-disp 'qrexec-client-vm @default qubes.GetDate'
+2026-12-15T10:10:48+00:00
+--- D3. shut down: the new template applies
+$ qvm-shutdown --wait test-disp
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp
+test-disp|Halted|whonix-workstation-18-dvm
+$ qvm-prefs test-disp active_template
+whonix-workstation-18-dvm
+$ qvm-tags test-disp | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+$ qvm-remove --force test-disp
+
+=== E. Unnamed disposable: the change is refused while it runs
+(started an unnamed disposable from default-dvm: disp53)
+$ qvm-prefs disp53 auto_cleanup
+True
+$ qvm-prefs disp53 template whonix-workstation-18-dvm
+qvm-prefs: error: Cannot change template while qube is running
+[exit status 1]
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE disp53
+disp53|Running|default-dvm
+$ qvm-prefs disp53 active_template
+default-dvm
+$ qvm-tags disp53 | xargs
+audiovm-dom0 created-by-dom0 disp-created-by-dom0 guivm-dom0
+$ qvm-kill disp53
+
+=== G. Disposable template test-dvm (halted) with a running named disposable: template changed
+$ qvm-create --class AppVM --template fedora-44-xfce --label red test-dvm
+$ qvm-prefs test-dvm template_for_dispvms True
+$ qvm-create --class DispVM --template test-dvm --label red test-disp2
+$ qvm-start test-disp2
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-dvm
+test-dvm|Halted|fedora-44-xfce
+$ qvm-prefs test-dvm active_template
+fedora-44-xfce
+$ qvm-tags test-dvm | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp2
+test-disp2|Running|test-dvm
+$ qvm-prefs test-disp2 active_template
+test-dvm
+$ qvm-tags test-disp2 | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-run --pass-io --no-gui test-disp2 'grep ^ID= /etc/os-release'
+ID=fedora
+--- G2. the change
+$ qvm-prefs test-dvm template debian-13-xfce
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-dvm
+test-dvm|Halted|debian-13-xfce
+$ qvm-prefs test-dvm active_template
+debian-13-xfce
+$ qvm-tags test-dvm | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE test-disp2
+test-disp2|Running|test-dvm
+$ qvm-prefs test-disp2 active_template
+test-dvm
+$ qvm-tags test-disp2 | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+--- G3. shut down and start the disposable: it runs the new template
+$ qvm-shutdown --wait test-disp2
+Error: Retrying shutdown of qubes that timed out: test-disp2
+$ qvm-start test-disp2
+$ qvm-run --pass-io --no-gui test-disp2 'grep ^ID= /etc/os-release'
+ID=debian
+$ qvm-shutdown --wait test-disp2
+$ qvm-remove --force test-disp2 test-dvm
+=== Z. end state and qubesd log
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE anon-whonix
+anon-whonix|Halted|whonix-workstation-18
+$ qvm-prefs anon-whonix active_template
+whonix-workstation-18
+$ qvm-tags anon-whonix | xargs
+anon-vm audiovm-dom0 created-by-dom0 guivm-dom0 sdwdate-gui-client
+$ qvm-ls --raw-data --fields NAME,STATE,TEMPLATE work
+work|Halted|fedora-44-xfce
+$ qvm-prefs work active_template
+fedora-44-xfce
+$ qvm-tags work | xargs
+audiovm-dom0 created-by-dom0 guivm-dom0
+$ qvm-features work | grep gui-events-max-delay || echo '(gui-events-max-delay is not set)'
+(gui-events-max-delay is not set)
+$ journalctl -u qubesd --since '2026-12-15 10:05:34' --no-pager | grep -E 'Traceback|unhandled exception' | wc -l
+0
+$ journalctl -u qubesd --since '2026-12-15 10:05:34' --no-pager -p err | grep -v -- '-- No entries --' | tail -5
+==== end of arm 2, patched 2026-12-15T10:14:45Z
