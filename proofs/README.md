@@ -330,3 +330,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1023 | Limit on qubes.FeaturesRequest: run of the revised change for QubesOS/qubes-core-admin#1023 | see README | [README.md](QubesOS__qubes-core-admin__1023/README.md) |
 | QubesOS/qubes-core-admin#1024 | Backup hangs on errors: run of the revised change for QubesOS/qubes-core-admin#1024 | see README | [README.md](QubesOS__qubes-core-admin__1024/README.md) |
 | QubesOS/qubes-issues | A running qube's tags follow its new template before it shuts down | see README | [README.md](QubesOS__qubes-core-admin__deferred-template-tags/README.md) |
+| QubesOS/qubes-anaconda#43 | QubesOS/qubes-anaconda#43: installer boots with and without the OEMDRV change | see README | [README.md](QubesOS__qubes-anaconda__43/README.md) |
