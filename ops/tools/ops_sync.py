@@ -132,6 +132,7 @@ FILES = {  # local path -> repo path
     f'{HOME}/sec/ledger/briefs/STYLE-SYNTH.prompt.md': 'ops/tools/STYLE-SYNTH.prompt.md',
     f'{HOME}/sec/ledger/briefs/STYLE-REVIEW.prompt.md': 'ops/tools/STYLE-REVIEW.prompt.md',
     f'{HOME}/sec/ledger/lane_exit_watch.sh': 'ops/tools/lane_exit_watch.sh',
+    f'{HOME}/sec/ledger/resume-priority.globs': 'ops/tools/resume-priority.globs',
     f'{HOME}/sec/ledger/briefs/GENERIC-RESUME.md': 'ops/tools/GENERIC-RESUME.md',
     f'{HOME}/sec/ledger/remote_chain.sh': 'ops/tools/remote_chain.sh',
     f'{HOME}/sec/ledger/briefs/REMOTE-LANE-HEADER.md': 'ops/tools/REMOTE-LANE-HEADER.md',
