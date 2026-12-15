@@ -1,0 +1,11 @@
+# Round 11 answers, part B (pages 12 to 23), DOCS-ADV-02-1, written 15 Dec 2026 by Claude Opus 5.5
+
+Round 11 part B was clean: GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all said ready, and all three confirmed that the round-10 point on page 18 is resolved. Keys: G = GPT 6.3 Astra, N = Gemini 4 Neon, C = Gemini 4 Carbon. The non-blocking points are answered below; the changes they led to go through a final confirmation round (round 12).
+
+- N (18, the trailer sentence says the daemon sets the type, but the type is set before the loop; "unchanged" suggests the loop didn't touch the path): fixed: "The end-of-data trailers (`daemon/db-cmds.c:589-593, 641-645`) reuse the header of the request, which by then carries the response type. The daemon clears only its length and its first path byte before sending the header back to the client that made the request. The other bytes come from that request or from the entry names just sent to the same client." (`handle_multiread()` sets `hdr->type = QDB_RESP_MULTIREAD` before its loop, EVIDENCE-round-9.md.)
+- N (18, the ten-word subject of the archive sentence, with the qube qualifier reading as scoping both nouns): fixed: "For those additional assertions, neither a raw console log nor a vchan capture from the qube was archived."
+- N (18, present tense for the completed 3 December run): fixed: "It passed FC41/FC44 `-Wall -Wextra -Werror` ASan/UBSan/MSan builds and the live raw-vchan check between dom0 and a qube on Qubes OS 4.3.2."
+- C (18, "required" doesn't say by whom): fixed: "The stricter build that this audit **requires** is `-Wall -Wextra -Werror -fsanitize=address,undefined`." The workspace rules require that build for C patches.
+- C (22, "the Xen 4.19.6 hypervisor bugs checked with this page"): kept. The sentence belongs to the shared control-flow text, which pages 08 and 22 share and earlier rounds reviewed; the next sentences say what the check covered.
+- C (W11 on unchanged lines of 18 and 22; code font on `dom0`, `PVH` and `HVM` on 22): kept, as answered in round 10 and as the round-5 arbiter ruled.
+- All pages: the `Models used:` line of every page now ends "text review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5." (round-9 part-A answer), so round 12 also confirms the lines of pages 12 to 23.

@@ -15,18 +15,18 @@ With this branch, dom0 asked before each import. Canceling the prompt kept the k
 
 The new check in `tests/verify-split-gpg.yml` failed with the old rule and passed with the new one. The whole `tests/test.yml` failed here on `main` and on this branch alike, because qubes didn't start within the qrexec timeout in the split SSH steps. In the branch run that got furthest, both split GPG policy checks passed. `yamllint` passed on both trees, `ansible-lint` with the same six existing warnings, and no file matched the shellcheck selection of the CI job. Only Fedora 44 qubes were tested, and a dom0 rule doesn't depend on the template.
 
-![dom0 prompt with the Target list open](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/TRACKER_SHA/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/02-prompt-target-list.png)
+![dom0 prompt with the Target list open](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/02-prompt-target-list.png)
 
 Only `vault-gpg` is listed, and dom0 preselects no target.
 
-Logs, scripts and screenshots: PROOF_URL
+Logs, scripts and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/README.md
 
 </details>
 
 <details>
 <summary>Setup, and the same import with no rule in dom0 (the Qubes OS default)</summary>
 
-Logs in [logs/](PROOF_BASE/logs): `setup.log` and `no-collection.log`.
+Logs in [logs/](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs): `setup.log` and `no-collection.log`.
 
 ```
 $ bash /root/proof/scripts/setup.sh   # dom0
@@ -134,7 +134,7 @@ signer key in vault: rc=2 (0 = present, 2 = absent)
 <details>
 <summary>Before: package built from main</summary>
 
-Log: [arm-stock.log](PROOF_BASE/logs/arm-stock.log).
+Log: [arm-stock.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs/arm-stock.log).
 
 ```
 $ bash /root/proof/scripts/run-arm.sh stock /root/proof/rpms/stock/qubes-ansible-setup-0.2.0-1.fc41.noarch.rpm   # dom0
@@ -288,7 +288,7 @@ RUN_ARM_END stock rc=0
 <details>
 <summary>After: package built from this branch (prompt, cancel, OK, then normal use from work)</summary>
 
-Logs in [logs/](PROOF_BASE/logs): `arm-patched.log` up to the import, `prompt-*.out` for the prompt, then `arm-patched-cancel.log`, `arm-patched-accept.log` and `arm-patched-normal-use.log`.
+Logs in [logs/](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs): `arm-patched.log` up to the import, `prompt-*.out` for the prompt, then `arm-patched-cancel.log`, `arm-patched-accept.log` and `arm-patched-normal-use.log`.
 
 ```
 $ bash /root/proof/scripts/arm-prepare.sh patched /root/proof/rpms/patched/qubes-ansible-setup-0.2.0-1.ga86acc0.fc41.noarch.rpm   # dom0
@@ -521,7 +521,7 @@ qvm-run rc=0
 <details>
 <summary>Back to main: package built from main again</summary>
 
-Log: [arm-reverted.log](PROOF_BASE/logs/arm-reverted.log).
+Log: [arm-reverted.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs/arm-reverted.log).
 
 ```
 $ bash /root/proof/scripts/run-arm.sh reverted /root/proof/rpms/stock/qubes-ansible-setup-0.2.0-1.fc41.noarch.rpm   # dom0
@@ -673,7 +673,7 @@ RUN_ARM_END reverted rc=0
 <details>
 <summary>tests/verify-split-gpg.yml with the old rule: main plus the new check (tree 4bbdb207)</summary>
 
-[Complete test log](PROOF_BASE/logs/ci-base-test.log)
+[Complete test log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs/ci-base-test.log)
 
 ```
 # The split GPG steps of tests/test.yml with the CI job's variables, then tests/cleanup.yml:
@@ -730,7 +730,7 @@ fatal: [localhost]: FAILED! => {
 <details>
 <summary>tests/verify-split-gpg.yml on this branch (tree 0713fb8d)</summary>
 
-[Complete test log](PROOF_BASE/logs/gpg-ci-patched-test.log)
+[Complete test log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs/gpg-ci-patched-test.log)
 
 ```
 # The split GPG steps of tests/test.yml with the CI job's variables, then tests/cleanup.yml:
@@ -785,7 +785,7 @@ ok: [localhost] => {
 <details>
 <summary>The whole tests/test.yml, as the CI job runs it, on main and on this branch</summary>
 
-Complete logs in [logs/](PROOF_BASE/logs): `full-main-test.log`, `full-branch-run1-test.log` to `full-branch-run3-test.log`, and `full-runs-journal.log` for the journal excerpt.
+Complete logs in [logs/](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/logs): `full-main-test.log`, `full-branch-run1-test.log` to `full-branch-run3-test.log`, and `full-runs-journal.log` for the journal excerpt.
 
 ```
 # dom0's qube start errors during each whole run:
@@ -990,7 +990,7 @@ ok: [localhost] => {
 <details>
 <summary>Lint: yamllint, ansible-lint and shellcheck on main and on this branch</summary>
 
-Complete outputs in [lint/](PROOF_BASE/lint): `lint-main.txt` and `lint-branch.txt`.
+Complete outputs in [lint/](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85ba428b8125c6c40481463c59be9084511d050b/proofs/QubesOS__qubes-ansible-collections__split-gpg-import-prompt/lint): `lint-main.txt` and `lint-branch.txt`.
 
 ```
 # CI's lint commands on main and on this branch:

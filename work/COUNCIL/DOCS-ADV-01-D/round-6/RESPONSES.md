@@ -1,0 +1,39 @@
+# DOCS-ADV-01, part D, round 6 (prose): answers to every point
+
+Part D covers the four pages of `advisories/03-community-vpn-guides-leaks/`. Round 6 had two valid critiques: GPT 6.3 Astra (7 blocking points) and Gemini 4 Neon (5 blocking points, four of them shared with GPT). Gemini 4 Carbon timed out at 900 s. Every point was checked against its source before the change. The fixes were written by Claude Opus 5.5 on 15 December 2026, between 15:45 and 16:40 UTC.
+
+## Blocking points of GPT 6.3 Astra (G) and Gemini 4 Neon (N)
+
+1. VPN 02, `10.0.2.2` given to the dummy `tun0` (G1, N1). Fixed. The e5 coverage ledger says "the `#3354` firewall rule used gateway IP `10.0.2.2` (whereas the guide enters a provider hostname)", and that the dummy `tun0` had the `0.0.0.0/1` and `128.0.0.0/1` routes. The old table cell had compressed this to "dummy tun0 stand-in, IP 10.0.2.2". New text: "A dummy `tun0` interface stood in for the tunnel. The firewall rule allowed the gateway address `10.0.2.2`, where the guide has the hostname of a VPN provider."
+2. VPN 02, "R4.3 uses `iptables-nft`" (G2, N2). Fixed back to the old condition: "On R4.3 with `iptables-nft`, `tunnel-restrict-firewall` gives `ip filter FORWARD` a drop policy."
+3. VPN 03, the rules of `qubes-core-agent-linux#705` (G3, N4). Fixed from the proof folder. The proof shows "explicit `custom-forward` accept uplink -> 10.200.0.2 | 4/4 | 4/4" and lists under "Not covered" IPv6 forwarding with traffic and inbound `docker -p` port forwards. New text: "New forwarding is then accepted from downstream qubes, from NetworkManager hotspots and from local bridges, and where a `custom-forward` rule allows it. Replies to existing connections stay allowed." And: "IPv6 forwarding, which the pull request changes in the same way, was not tested with traffic. Inbound `docker -p` port forwards from an uplink now need a `custom-forward` rule, as the pull request states, and that case was not run."
+4. VPN 03, "The lab host went offline" (G4). Fixed: "SSH access to the lab host stopped working after that check." The old page said "before AWS host SSH went offline".
+5. VPN README, the claims of the third row and the patch (G5). Fixed. The row now says: "In a lab test, an upstream net qube sent packets into a dummy tunnel of a proxy qube that a user created. A real VPN was not tested." The section says: "A standalone patch, ..., is a candidate for review and is listed in the patch index." It adds "It was also verified live on Qubes OS 4.3.2 against the dummy tunnel, in Trace 28."
+6. VPN README, group 1 given to the wrong qube (G6, N3). Fixed from 03-MEDIUM and Trace 13 (`connected to sys-firewall eth0, group 1`): "Inside a VPN or proxy qube, the `setup-ip` script normally puts the Xen uplink `eth0` into group 1. Some uplinks stay in group 0."
+7. VPN README, "Everything in this section comes from models" (G7). Fixed. The audio audit records offline `pytest` runs against real Qubes code, a bare-metal check of the `/qubes-audio-domain-xid` QubesDB wiring (Trace 59), and no live playback or capture in a separate `sys-audio`. New text: "Apart from the audio policy review, the results in this section come from models in containers or Linux network namespaces, except one live test of the WireGuard gateway. The audio policy review used offline tests against real Qubes code and a bare-metal check of its QubesDB wiring. Audio playback and capture in a separate audio qube were not tested."
+8. VPN 03, the dropped "ready-to-merge PR" limit (N5). Fixed. The old page said "Do not turn that limited review into an official QSB or a ready-to-merge PR". The rewrite had dropped the second half after PR #705 appeared. It is back, with the distinction made: "That limited review makes the two-line candidate neither an official Qubes Security Bulletin nor a ready-to-merge pull request. The pull request `qubes-core-agent-linux#705` above is a different change, with its own test."
+
+## GPT 6.3 Astra, non-blocking
+
+1. VPN 01, the restart limit in the detail row. Accepted: "The second pass confirmed it live for a change of the net qube, not for a `sys-firewall` restart." The cell was shortened so that the row stays under 400 characters, and all numbers stay.
+2. "NOT-REPRODUCED". Accepted: "LOW, NOT-REPRODUCED (source reading only, not tested live)" on VPN 01, and "Source reading only, not tested live" on VPN 02.
+3. VPN 02 orientation sentences. Accepted. The first one stays. The second, which repeated its heading, is deleted.
+4. VPN 02, "The design is strong" and "There is no leak with the kill switch". Accepted: "The guide uses its own firewall table and dom0 rules." and "LOW, informational. With the kill switch, the model showed no leak." The limits below are unchanged.
+5. VPN 03 opening and the broad-rule sentence. Accepted: "A compromised upstream net qube may be able to send its own packets through the tunnel of a VPN qube or another proxy qube that you set up yourself." "The observation is bounded" is deleted. And: "The test did not cover normal containers or hotspots. The rule can break their forwarding, so don't use it in production."
+6. VPN README, the evidence sentences. Accepted: "Live `tcpdump` captures on Qubes OS 4.3.2 recorded the leaks" and "The audit used live captures in `sys-net`, models of R4.3 in Linux network namespaces, and source reading."
+7. VPN README, the headings. Accepted: "Four VPN guides", "The ranked network guides", "Upstream forwarding into a VPN qube". No page links to the old headings.
+8. The fold summaries. Accepted: "How the code-execution checks were run", on the VPN pages and, for consistency, on the retracted pages that had "What the proof checked".
+
+## Gemini 4 Neon, non-blocking
+
+1. VPN README, the second row should name the HIGH and MEDIUM guides. Rejected. The old row described the 9 December expansion, as the new one does, and named only #13749 and #3354. #35168 and #19141 are the subject of the first report, in the row above.
+2. VPN README, PR #705 missing. Accepted: "The pull request qubes-core-agent-linux#705 proposes a different fix, tested on bare-metal Qubes OS 4.3.2 (proof)."
+3. VPN 01, the restart limit in the #35168 row. Accepted, see GPT 1.
+4. VPN 02, the lead-in of the model list. Accepted: "The guides with live captures, #3354 and posts #1, #17 and #119 of #13749, also ran in the model. It covers these guides without a live capture:".
+5. Pronoun links. Accepted on VPN 01 ("The fast path matters when ..."), VPN 02 ("The same post leaked when ...", and the `sys-awg` item now says "Its setup runs ... The setup also puts ... The section has no kill switch ..."), and the VPN README ("It checks the guide against the policy parser `FilePolicy` and `qubesd` of R4.3. The audit also provides ...").
+6. "X of Y" phrases. Accepted where W12 allows a possessive: "The guide's strict command-line method", "the rule's counter", "The test's dom0", "The guide's kill switch", "the Qubes `dnat-dns` chain", "the Qubes `qubes-accel` fast path", "an ISP's resolver". "the uplink of `sys-dns`" stays, because W12 forbids `'s` on an identifier.
+7. Heavy subjects, code format and the model line. Accepted. The shared code-execution sentence now starts "Unpatched bugs can let unwanted network packets through. They are in the firewall, ...". On VPN 02 it starts "Some bugs can let unwanted network packets through when a rule or a tunnel changes." The Trace 45 sentence is now two sentences. `iptables` is in code format on VPN 02 line 52. "group 0" is plain text on VPN 03. The VPN 01 model line names the first-pass review by Claude Fable 5.2, as the file name of that review records. VPN 03's model line now has the third-pass hunter and verifier pairing, because ledger 08 records this finding (row `H12-04`).
+
+CHOICE: GPT chose the two-column index and the separate evidence sections, with each limit beside its claim. The pages do that.
+
+Written by Claude Opus 5.5.

@@ -1,0 +1,201 @@
+diff --git a/council-ctx-s11d/WORKAROUNDS.md b/s11/WORKAROUNDS.md
+index 6e57f60..6cbc727 100644
+--- a/council-ctx-s11d/WORKAROUNDS.md
++++ b/s11/WORKAROUNDS.md
+@@ -217,7 +217,7 @@ For the first candidate there is no verified workaround, so don't change Xen boo
+ 
+ > **Removed:** this section once offered a `spec-ctrl=eager-fpu=1` GRUB edit and `qvm-prefs ... vcpus 1` commands. They rested on source and model conditions, not on a panic seen before and gone after, and they may change how the host and your qubes behave.
+ 
+-Don't boot the old Xen patches 02 to 09 in `patches/fourth-pass/` as a security update. We only checked that they apply to copies of the source, and didn't build or boot them. What was tested and what is missing: [evidence note](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
++Don't boot the old Xen patches 02 to 09 in `patches/fourth-pass/` as a security update. We only checked that they apply to copies of the source. We never built or booted them. What was tested and what is missing: [evidence note](../verification/maintainer-triage/11327-bounded-xen-source-notes.md).
+ 
+ ### Verify
+ 
+@@ -297,7 +297,7 @@ Source and model review proposed five ways for a qube or a stubdomain to crash X
+ 
+ The patches are in [`patches/verified/xen-qemu/`](../patches/verified/xen-qemu/README.md). They build with `-Werror`, fail a sanitizer test before and pass it after, and a patched Xen booted cleanly ([Trace 32](../traces/32-live-patched-xen-4196-and-kernel-61865-boot.txt)). Only the check that `11327-07` adds was also tested from a guest, inside a device-model stubdomain. Unpatched Xen let the stubdomain enable an `ioreq` server before the page of that server was mapped ([Trace 23](../traces/23-live-xen-m5-01-host-page-uaf-and-lab-assisted-dom0-rce.txt)). The patched Xen refused it with `EINVAL` ([Trace 33](../traces/33-live-xen-11325-ioreq-p2m-uaf-post-fix.txt)). That shows the new check at work. Neither trace shows the NULL dereference that the patch guards against. Where an XSA exists, prefer the upstream fix.
+ 
+-We only checked that the older drafts [02](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [04](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch) to [09](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) apply to copies of the source, and didn't build or boot them.
++We only checked that the older drafts [02](../patches/fourth-pass/02-xen-419-hvm-grant-replace-p2m-type.patch) and [04](../patches/fourth-pass/04-xen-419-compat-memory-increase-reservation-xlat.patch) to [09](../patches/fourth-pass/09-xen-419-p2m-pod-ioreq-superpage-and-gnttab-ro.patch) apply to copies of the source. We never built or booted them.
+ 
+ ---
+ 
+@@ -428,7 +428,7 @@ A package older than 4.3.20 lacks the fix. The loop prints the qubes that have a
+ 
+ Install `qubes-gui-daemon` 4.3.20 or later in dom0, and in the template of an interface qube if you use one, then restart your qubes. On 15 December 2026 the dom0 package of that version was only in the two testing repositories, and dom0 `current` still had 4.3.18. [Install the official updates first](#install-the-official-updates-first) shows how to name a testing repository in dom0, and links the steps for a template.
+ 
+-Until then you can switch off these popup windows for single untrusted qubes. This breaks menus, tooltips and drop-down lists in those qubes. First write down what `qvm-features <qube> gui-override-redirect` prints for that qube, so that you can put it back. Then run the first command of the block in dom0. Its last command is the undo for a qube that had no value before:
++Until then you can switch off these popup windows for single untrusted qubes. This breaks menus, tooltips and drop-down lists in those qubes. First write down what `qvm-features <qube> gui-override-redirect` prints for that qube, so that you can put it back. No output with exit status 1 means that the feature isn't set, and an empty line with status 0 means an empty value. Then run the first command of the block in dom0. Its last command is the undo for a qube that had no value before:
+ 
+ ```bash
+ # In dom0, disable override_redirect for a specific untrusted qube (restart the qube afterwards):
+@@ -454,7 +454,7 @@ Only the second line shows that the GUI daemon of the qube uses the setting. It
+ 
+ ### Undo
+ 
+-Once `rpm -q qubes-gui-daemon` shows 4.3.20 or later, put back the value you wrote down, in dom0. If nothing was printed, remove the feature with `qvm-features -D <qube> gui-override-redirect`. If a value was printed, set it again with `qvm-features <qube> gui-override-redirect <value>`. Then restart the qube. Keep the setting for untrusted qubes if you also want protection from [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame), which 4.3.20 does not fix.
++Once `rpm -q qubes-gui-daemon` shows 4.3.20 or later, put back the value you wrote down, in dom0. If the feature wasn't set, remove it with `qvm-features -D <qube> gui-override-redirect`. Otherwise set the value again with `qvm-features <qube> gui-override-redirect <value>`, with `''` for an empty value. Then restart the qube. Keep the setting for untrusted qubes if you also want protection from [18.2](#182-a-qube-can-hide-its-name-and-three-sides-of-its-window-frame), which 4.3.20 does not fix.
+ 
+ Removing the feature was run on a test qube that had no value before ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). Only the feature value was checked there, because that test system had no GUI daemon file for the qube. Setting an earlier value again was not tested.
+ 
+@@ -525,7 +525,7 @@ done | sort | awk '{ c[$1]++; v[$1]=v[$1]" "$2 } END { for (ip in c) if (c[ip]>1
+ grep -n 'feature-pre-set:net.fake-ip' /usr/lib/python3.*/site-packages/qubes/vm/mix/net.py
+ ```
+ 
+-Look at every qube that checks 1 to 3 print, and clean it up as shown below. Checks 2 and 3 hide error messages, so a qube whose read fails is left out. Before you rely on an empty result, run the reads of check 2 on their own for each restored qube, `qvm-tags <vm> list` and `qvm-features <vm> tag-created-vm-with`. For check 3, run `qvm-prefs <vm> ip` for each qube whose address you compare. None of them should print an error. Check 2 doesn't read `set-created-guivm`, so also run `qvm-features <vm> set-created-guivm` on each restored qube. It prints nothing if the feature is unset. Check 4 prints the `feature-pre-set` handler lines for the feature `net.fake-ip`. If none of them has the `domain-` prefix, as in `domain-feature-pre-set:net.fake-ip`, dom0 doesn't validate the feature as an IPv4 address. No output makes this check inconclusive.
++Look at every qube that checks 1 to 3 print, and clean it up as shown below. Checks 2 and 3 hide error messages, so a qube whose read fails is left out. Before you rely on an empty result, run the two commands of check 2 on their own for each restored qube: `qvm-tags <vm> list` and `qvm-features <vm> tag-created-vm-with`. For check 3, run `qvm-prefs <vm> ip` for each qube whose address you compare. None of them should print an error. Check 2 doesn't read `set-created-guivm`, so also run `qvm-features <vm> set-created-guivm` on each restored qube. If the feature isn't set, it prints nothing and exits with status 1. Check 4 prints the `feature-pre-set` handler lines for the feature `net.fake-ip`. If none of them has the `domain-` prefix, as in `domain-feature-pre-set:net.fake-ip`, dom0 doesn't validate the feature as an IPv4 address. No output makes this check inconclusive.
+ 
+ ### <a id="immediate-workaround-no-rpm-rebuild-required"></a>Workaround
+ 
+@@ -875,7 +875,7 @@ Several popular community VPN guides leave gaps: DNS or ping can pass outside th
+ 
+ The setup was tested live on 30 November 2026 with forum guides #19141 and #35168. With it, 0 leaked lines appeared in `sys-net` in every test with the tunnel down (traces [05](../traces/05-live-vpn-guide-35168-namespace-kill-switch-after-netvm-change.txt) to [08](../traces/08-live-vpn-guide-19141-strict-command-line-method.txt)). What each guide does and doesn't do: [guide audit](03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md). For traffic that enters from the uplink, see [section 6](#6-traffic-from-the-uplink-can-enter-a-vpn-tunnel-in-a-qube-you-set-up-yourself).
+ 
+-Step 1 is the test, Step 2 the workaround and Step 3 the check. If you can't edit the template of your VPN qube, use [21.2](#212-a-vpn-kill-switch-for-one-vpn-qube-without-a-template-edit) for the second layer. That form needs no template edit, unless `custom-persist` is enabled in the VPN qube or the VPN qube is a named disposable. For a named-disposable VPN qube, use 21.2 in any case, because it says where the file goes then.
++If you can't edit the template of your VPN qube, use [21.2](#212-a-vpn-kill-switch-for-one-vpn-qube-without-a-template-edit) for the second layer. That form needs no template edit, unless `custom-persist` is enabled in the VPN qube or the VPN qube is a named disposable. For a named-disposable VPN qube, use 21.2 in any case, because it says where the file goes then. In both cases, apply layer 1 of this section and skip layer 1 of 21.2. Follow 21.2 for layer 2, its Verify part and the removal of its file. The Undo part of this section then covers layer 1, including the `ipv6` feature.
+ 
+ ### Step 1: test your VPN qube (three terminals)
+ 
+@@ -906,7 +906,7 @@ While the VPN is connected, `ip=` shows the address of the VPN and Terminal 1 sh
+ 
+ **Terminal 3, in `sys-vpn`.** Disconnect the VPN the way you normally would. Examples are `mullvad disconnect` and `sudo wg-quick down wg0`. For OpenVPN it is `sudo systemctl stop openvpn-client@<name>`.
+ 
+-After the disconnect, Terminal 2 must print `ip=blocked`. That means only that the request failed, not why. Terminal 1 is the ground truth. If it shows packets to the test address, DNS queries on port 53 or pings, your setup leaks. A `dns=` answer in Terminal 2 right after the disconnect can come from a cache, so trust Terminal 1.
++After the disconnect, Terminal 2 must print `ip=blocked`. That means only that the request failed, not why. Terminal 1 decides whether the test traffic escaped. If it shows packets to the test address, DNS queries on port 53 or pings, your setup leaks. A `dns=` answer in Terminal 2 right after the disconnect can come from a cache, so trust Terminal 1.
+ 
+ Stop the background sender in `work` with `kill %1` when you are done.
+ 
+@@ -938,7 +938,7 @@ qvm-features "$VPN_VM" ipv6 '' # switch IPv6 off unless your VPN carries it
+ 
+ Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service that [section 9](#9-firewall-rules-not-applied-while-qubes-firewall-is-stopped-or-restarting) describes, so apply the drop-in from there too.
+ 
+-**Layer 2, inside the VPN qube.** A kill switch that is loaded before the qube starts forwarding. Layer 1 left `sys-vpn` shut down. Start it, for example by opening a terminal in it, and create the rule file there. The directory `/rw/config` keeps the file across restarts. A named disposable loses it at shutdown, so for a named-disposable `sys-vpn` use [21.2](#212-a-vpn-kill-switch-for-one-vpn-qube-without-a-template-edit) instead.
++**Layer 2, inside the VPN qube.** A kill switch that is loaded before the qube starts forwarding. A named disposable loses changes to its own `/rw` at shutdown, so for a named-disposable `sys-vpn` use [21.2](#212-a-vpn-kill-switch-for-one-vpn-qube-without-a-template-edit) for this layer, as the start of this section explains. Any other `sys-vpn` was left shut down by layer 1. Start it, for example by opening a terminal in it, and create the rule file there. The directory `/rw/config` keeps the file across restarts.
+ 
+ ```bash
+ sudo tee /rw/config/vpn-killswitch.nft >/dev/null <<'EOF'
+@@ -1158,7 +1158,7 @@ Shown live in [Trace 09](../traces/09-live-preloaded-disposables-keep-old-firewa
+ 
+ #### Am I affected?
+ 
+-Run this in dom0. It changes nothing. It prints the global setting and the waiting disposables of `default-dvm`. Then it lists each disposable template that has waiting disposables, with its own maximum if it has one. The loop hides error messages. If the read of its waiting list fails, a template is left out, and if its maximum can't be read, the line shows an empty `max=`.
++Run this in dom0. It changes nothing. It prints the global setting and the waiting disposables of `default-dvm`. Then it lists each disposable template that has waiting disposables, with its own maximum if it has one. The loop hides error messages. If the read of its waiting list fails, a template is left out. An empty `max=` is normal for a template without a maximum of its own, but a failed read shows it too.
+ 
+ ```bash
+ qvm-features dom0 preload-dispvm-max
+@@ -1285,7 +1285,7 @@ dom0 also reads policy files from `/run/qubes/policy.d/`, so search that directo
+ grep -rn '^qubes\.Gpg\b' /run/qubes/policy.d/
+ ```
+ 
+-These searches are a starting point. No output means that no line in either `policy.d` directory starts with `qubes.Gpg`, and that the old policy file printed nothing. The `cat` hides its errors, so run it again without `2>/dev/null` if it printed nothing. A missing or empty file adds no rule, and a file that dom0 can't read leaves the check inconclusive. A rule for the service `*` can still allow it, and so can an `!include-service` line or a file included from elsewhere. Rules for `qubes.Gpg2` belong to Split-GPG2 and don't count.
++These searches are a starting point. If both searches print nothing and no error, neither directory has a rule for the service `qubes.Gpg` itself, and the old policy file printed nothing. The `cat` hides its errors, so run it again without `2>/dev/null` if it printed nothing. A missing or empty file adds no rule, and a file that dom0 can't read leaves the check inconclusive. A rule for the service `*` can still allow it, and so can an `!include-service` line or a file included from elsewhere. Rules for `qubes.Gpg2` belong to Split-GPG2 and don't count.
+ 
+ dom0 sorts the policy files of `/etc/qubes/policy.d/` and `/run/qubes/policy.d/` together by name, and the first rule that matches a call decides. A file in `/run/qubes/policy.d/` replaces one of the same name in `/etc/qubes/policy.d/`. So read the rules in that order, including the rules for `*` and the included files, before you rule out access. A line with `allow` or `ask` names a qube that could attack the vault, unless an earlier rule denies that call.
+ 
+@@ -1859,7 +1859,7 @@ done
+ 
+ A qube is exposed unless its own line says `disabled`, or its line says "not set" and the default of its interface qube is `disabled`. The block prints the default of dom0, which is the interface qube of every qube unless you use another one. No `qubes-gui-daemon` package had a fix on 15 December 2026. The newest was 4.3.20, in the dom0 testing repositories, and the fix PR was open.
+ 
+-The loop hides error messages, and a read that fails prints "not set" too. The global line shows its errors, but it prints its fallback after an error as well. So before you change anything, confirm each "not set" without the fallback. For the global line, run `qvm-features dom0 gui-default-override-redirect`, and for a qube `qvm-features <qube> gui-override-redirect`. If the feature isn't set, each prints nothing and no error and exits with status 1. Keep only results without an error for the Undo part. For a running qube, the `grep` line of the Verify part shows the value that its GUI daemon uses.
++The loop hides error messages, and a read that fails prints "not set" too. The global line shows its errors, but it prints its fallback after an error as well. So before you change anything, confirm each "not set" without the fallback. For the global line, run `qvm-features dom0 gui-default-override-redirect`, and for a qube `qvm-features <qube> gui-override-redirect`. If the feature isn't set, each prints nothing and no error and exits with status 1. An empty line with status 0 means an empty value. Keep only results without an error for the Undo part. For a running qube, the `grep` line of the Verify part shows the value that its GUI daemon uses.
+ 
+ #### Workaround
+ 
+@@ -1890,7 +1890,7 @@ The second line is what Trace 42 shows for run 5 and Trace 43 for run B2. The fe
+ 
+ #### Undo
+ 
+-Wait until a `qubes-gui-daemon` release with the fix is installed. Version 4.3.20 doesn't have it. Then put back, in dom0, the values that the check printed before you changed them. For a qube whose line said "not set", run `qvm-features --unset <qube> gui-override-redirect`. For a qube that had a value, set it again with `qvm-features <qube> gui-override-redirect <value>`. If you used the global form and the default was not set before, remove it with `qvm-features --unset dom0 gui-default-override-redirect`. If it had a value, set that value again. Then restart the qubes you changed.
++Wait until a `qubes-gui-daemon` release with the fix is installed. Version 4.3.20 doesn't have it. Then put back, in dom0, the values that the check printed before you changed them. For a qube whose line said "not set", run `qvm-features --unset <qube> gui-override-redirect`. For a qube that had a value, set it again with `qvm-features <qube> gui-override-redirect <value>`, with `''` for an empty value. If you used the global form and the default was not set before, remove it with `qvm-features --unset dom0 gui-default-override-redirect`. If it had a value, set that value again. Then restart the qubes you changed.
+ 
+ Unsetting the feature of one qube was run on a test qube with `-D`, which is the same option as `--unset` ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). Only the feature value was checked there. The global form was not tested, and neither was setting an earlier value again.
+ 
+@@ -1942,7 +1942,7 @@ To remove a feature, run `qvm-features -D <qube> video-model` in dom0, or the sa
+ 
+ #### Verify
+ 
+-The loop above prints empty values for the features you removed. It hides error messages, and a feature set to an empty value prints nothing too. So run `qvm-features <qube> <feature>` on its own for each feature you removed. It should print nothing and no error, and `echo $?` right after it should show 1.
++The loop above prints empty values for the features you removed. It hides error messages, and it shows an empty field both for a feature that isn't set and for one set to an empty value. So run `qvm-features <qube> <feature>` on its own for each feature you removed. It should print nothing and no error, and `echo $?` right after it should show 1.
+ 
+ #### Undo
+ 
+@@ -2045,7 +2045,7 @@ Run this in a qube that uses USB pass-through. It changes nothing.
+ grep -n 'if ! port_status=' /etc/qubes-rpc/qubes.USBDetach /usr/lib/qubes/usb-import 2>/dev/null
+ ```
+ 
+-Any output means the bug is present. The block hides error messages, so it also prints nothing if neither file exists in that qube or can be read.
++Any output means the bug is present. The block hides error messages, so it also prints nothing if it can't read either file.
+ 
+ #### Workaround
+ 
+@@ -2271,7 +2271,7 @@ sys-net <- sys-dns <- sys-firewall <- app qubes
+ 
+ With the file below, queries are answered inside `sys-dns` before they reach the forward chain. For a qube attached directly to `sys-dns`, firewall rules without a `dns` line then no longer block DNS. A firewall qube further down keeps DNS blocking per qube working.
+ 
+-First choose where the steps go. Normally that is `sys-dns` itself. If `sys-dns` is a named disposable, do all of them in its disposable template instead. If `custom-persist` is enabled, the file goes into `/etc/qubes/qubes-firewall.d/` of the template, in place of the path in the commands below. In a template, a file in `/etc/qubes/qubes-firewall.d/` reaches every qube based on it that runs `qubes-firewall`. In a disposable template, a file in `/rw` reaches each of its disposables that runs that service, unless `custom-persist` is enabled there. Either can include a `sys-firewall` based on the same one, and there the file would also redirect the DNS of the qubes behind it.
++First choose where the steps go. Normally that is `sys-dns` itself. If `sys-dns` is a named disposable, do all of them in its disposable template instead. If `custom-persist` is enabled, the file goes into `/etc/qubes/qubes-firewall.d/` of the template in any case, in place of the path in the commands below. For a named disposable, that is the template of its disposable template. In a template, a file in `/etc/qubes/qubes-firewall.d/` reaches every qube based on it that runs `qubes-firewall`. In a disposable template, a file in `/rw` reaches each of its disposables that runs that service, unless `custom-persist` is enabled there. If `sys-firewall` shares that template or disposable template, it may load the file too, and it would then also redirect the DNS of the qubes behind it.
+ 
+ In `sys-dns`, or in its disposable template if it is a named disposable, keep a copy of `/rw/config/rc.local`. Then open it and remove the old iptables and dnat-dns lines. Make sure your encrypting resolver listens on `127.0.0.1:53`. For `dnscrypt-proxy` that is `listen_addresses = ['127.0.0.1:53']`. Then install [`50-sys-dns-fail-closed`](03-community-vpn-guides-leaks/reference/50-sys-dns-fail-closed) and make it executable:
+ 
+@@ -2315,6 +2315,8 @@ This was run on a test qube with the file in `/rw` ([record](../proofs/faycalbak
+ 
+ #### Workaround
+ 
++First, while the VPN qube runs with the tunnel connected, note the kernel name of the tunnel interface, as `ip link` shows it there. Layer 2 needs that name. If you came from section 8 and applied its layer 1, skip layer 1 here.
++
+ **Layer 1, in dom0.** Shut the VPN qube down first, because `qvm-firewall reset` briefly allows all traffic. Before that, shut down the qubes that use it, or `qvm-shutdown` refuses. These commands replace the firewall rules the VPN qube has now. Save what `qvm-firewall <vpn-qube> list` prints first if you may want those rules back.
+ 
+ ```sh
+@@ -2325,11 +2327,13 @@ qvm-firewall <vpn-qube> del --rule-no 0
+ qvm-firewall <vpn-qube> list     # verify: ONLY your VPN server line; NO 'dns' line and NO 'icmp' line
+ ```
+ 
+-**Layer 2, inside the VPN qube.** First choose where the file goes. Normally that is `/rw/config/qubes-firewall.d/` in the VPN qube itself. If the VPN qube is a named disposable, use the same directory in its disposable template, as in 21.1. If `custom-persist` is enabled, use `/etc/qubes/qubes-firewall.d/` in the template. Layer 1 left the VPN qube shut down, so start the qube you chose, for example by opening a terminal in it. A new qube has no directory `/rw/config/qubes-firewall.d`. Create it with `sudo install -d -m 0755 /rw/config/qubes-firewall.d` if you use that path. Then, as root, copy the file into the directory you chose, for example to `/rw/config/qubes-firewall.d/50-vpn-fail-closed`, and make it executable with `chmod 0755`.
++**Layer 2, inside the VPN qube.** First choose where the file goes. Normally that is `/rw/config/qubes-firewall.d/` in the VPN qube itself. If the VPN qube is a named disposable, use the same directory in its disposable template, as in 21.1. If `custom-persist` is enabled, use `/etc/qubes/qubes-firewall.d/` in the template in any case. For a named disposable, that is the template of its disposable template.
++
++In a template, a file in `/etc/qubes/qubes-firewall.d/` reaches every qube based on it that runs `qubes-firewall`. In a disposable template, a file in `/rw` reaches each of its disposables that runs that service, unless `custom-persist` is enabled there. If `sys-firewall` shares that template or disposable template, it may load the file too. That would block traffic from the qubes behind it.
+ 
+-In a template, a file in `/etc/qubes/qubes-firewall.d/` reaches every qube based on it that runs `qubes-firewall`. In a disposable template, a file in `/rw` reaches each of its disposables that runs that service, unless `custom-persist` is enabled there. Either can include a `sys-firewall` based on the same one. That would also block traffic from the qubes behind it.
++Layer 1 left the VPN qube shut down, so start the qube you chose, for example by opening a terminal in it. A new qube has no directory `/rw/config/qubes-firewall.d`. Create it with `sudo install -d -m 0755 /rw/config/qubes-firewall.d` if you use that path. Then, as root, copy the file into the directory you chose, for example to `/rw/config/qubes-firewall.d/50-vpn-fail-closed`, and make it executable with `chmod 0755`.
+ 
+-Set `VPN_IF` in the file to the kernel name of the tunnel interface, as `ip link` shows it. Examples are `wg0` and `tun0`. A prefix with an asterisk, such as `wg*`, is accepted too. The name has at most 15 characters. Never use the readable name of the VPN profile.
++Set `VPN_IF` in the file to the name of the tunnel interface that you noted. Examples are `wg0` and `tun0`. A prefix with an asterisk, such as `wg*`, is accepted too. The name has at most 15 characters. Never use the readable name of the VPN profile.
+ 
+ If you used a template or a disposable template, shut it down. Then shut down the qubes that use the VPN qube and restart it. The test copied the file before it applied layer 1 ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). If the file is in `/rw` of the VPN qube itself, running `sudo systemctl restart qubes-firewall` there works too. It was run live with new connections only.
+ 
+@@ -2430,7 +2434,7 @@ In dom0, run this. It changes nothing.
+ for t in whonix-workstation-18 whonix-gateway-18; do printf '%s: %s\n' "$t" "$(qvm-features "$t" anon-timezone 2>/dev/null || echo 'not set')"; done
+ ```
+ 
+-You are affected unless both lines end in `1`. If your Whonix templates have other names, use those in the check, the Workaround and the Undo commands. The block hides error messages, so a wrong name or a failed read prints `not set` too. Write the two lines down for the Undo part. Before you note a `not set`, run `qvm-features <template> anon-timezone` on its own. If the feature isn't set, it prints nothing and no error and exits with status 1.
++You are affected unless both lines end in `1`. If your Whonix templates have other names, use those in the check, the Workaround and the Undo commands. The block hides error messages, so a wrong name or a failed read prints `not set` too. Write the two lines down for the Undo part. Before you note a `not set`, run `qvm-features <template> anon-timezone` on its own. If the feature isn't set, it prints nothing and no error and exits with status 1. An empty line with status 0 means an empty value.
+ 
+ An earlier version of this check joined the two reads with `&&`. `qvm-features` exits with status 1 for a feature that is not set, so the second template was then not read at all.
+ 
+@@ -2444,7 +2448,7 @@ qvm-features whonix-workstation-18 anon-timezone 1 && qvm-features whonix-gatewa
+ 
+ #### Verify
+ 
+-In `anon-whonix`, run `qubesdb-read /qubes-timezone`. It should now print `Failed to read /qubes-timezone` and exit with status 2, which means that the entry doesn't exist, as in our test. The check is inconclusive after any other error, such as `Failed connect to local daemon` with status 1.
++Run `qubesdb-read /qubes-timezone` in `anon-whonix`. For the gateway template, run it in `sys-whonix` too. It should now print `Failed to read /qubes-timezone`, and `echo $?` right after it should show 2. That status means that the entry doesn't exist. Our undo test printed the same in a qube based on the Fedora template that stood in for the Whonix ones. The check is inconclusive after any other error, such as `Failed connect to local daemon` with status 1.
+ 
+ #### Undo
+ 
+@@ -2455,7 +2459,7 @@ qvm-features -D whonix-workstation-18 anon-timezone
+ qvm-features -D whonix-gateway-18 anon-timezone
+ ```
+ 
+-For a template that had a value, set that value again with `qvm-features <template> anon-timezone <value>`. Then restart the running Whonix qubes.
++For a template that had a value, set that value again with `qvm-features <template> anon-timezone <value>`, with `''` for an empty value. Then restart the running Whonix qubes.
+ 
+ The test set and removed the feature on one Fedora template that had no such feature before. With the feature, a qube based on it could not read the time zone. After the removal and a restart it could again ([record](../proofs/faycalbaklouti__qubes-os-security-lab__workarounds-undo-steps/README.md)). Neither Whonix template was changed, and setting an earlier value again was not tested.
+ 
+@@ -2528,7 +2532,7 @@ Until the fix is installed, also keep the hardware microphone muted in dom0 when
+ 
+ #### Verify
+ 
+-The `qubesdb-read` command at the end of the workaround must print `0`, or report that the entry doesn't exist.
++At the end of the workaround, the `qubesdb-read` command must print `0`. It may also print `Failed to read` and exit with status 2, which means that the entry doesn't exist. Check the status with `echo $?` right after it. The result is inconclusive after any other error.
+ 
+ #### Undo
+ 

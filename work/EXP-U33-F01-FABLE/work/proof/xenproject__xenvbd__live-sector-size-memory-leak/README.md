@@ -8,7 +8,7 @@ You are affected if a Windows qube runs xenvbd, the storage driver that Qubes Wi
 
 ## Result
 
-Each run attaches a 128 MiB image from a second qube to a Windows 11 qube, as a disk with 512-byte sectors. The image is zero apart from two 1 MiB regions at 20 and 24 MiB, which hold marked data for the read test. The logs call the two qubes `storage` and `win11`. A test program in Windows opens the disk unbuffered and writes 512 bytes at offset 51200. Through the same handle it then writes 4 KiB at offset 1 MiB, followed by three more writes and two reads. Before the 4 KiB write, the runs marked "yes" change the sector size as root inside the storage qube:
+Each run attaches a 128 MiB image from a second qube to a Windows 11 qube, as a disk with 512-byte sectors. The image is zero apart from two 1 MiB regions at 20 and 24 MiB, which hold marked data for the read test. The logs call the two qubes `storage` and `win11`. A test program in Windows opens the disk unbuffered and writes 512 bytes at offset 51200. Through the same handle it then writes 4 KiB at offset 1 MiB, followed by three more writes. A separate process then opens the disk for two reads. Before the 4 KiB write, the runs marked "yes" change the sector size as root inside the storage qube:
 
 ```sh
 xenstore-write backend/vbd/<windows domid>/<devid>/sector-size 4096
@@ -111,10 +111,10 @@ Only `xenvbd.sys` was exchanged, inside the Windows qube. Each build was signed 
 
 ## Repeat it
 
-You need a Windows qube with Qubes Windows Tools. Use throwaway qubes for every run: the script replaces the disk image in the storage qube, and after the sector size change the Windows qube sends parts of its memory to the storage qube. The script expects the `poc/` folder next to it. In dom0, put that folder and the files of `harness/` into one folder and run:
+You need a Windows qube with Qubes Windows Tools. Use throwaway qubes for every run. The script detaches every loop device in the storage qube and recreates the disk image there. After the sector size change, the Windows qube sends parts of its memory to the storage qube. The script expects the `poc/` folder next to it. In dom0, put that folder and the files of `harness/` into one folder and run the script as root, because it calls `xl` and the XenStore tools:
 
 ```sh
-WIN_QUBE=<windows qube> STORAGE_QUBE=<app qube> bash run_attack.sh test yes write,read
+sudo WIN_QUBE=<windows qube> STORAGE_QUBE=<app qube> bash run_attack.sh test yes write,read
 ```
 
 The script creates the storage qube from `fedora-44-xfce` if it doesn't exist, creates the image in it, attaches it and starts the two programs in Windows. It changes the sector size from inside the storage qube and prints the `REGION` lines shown above at the end, also into `logs/run-test.log`. With `no` in place of `yes` it leaves the sector size alone and does everything else the same way.
@@ -141,5 +141,5 @@ Two earlier test runs found the same behaviour.
 - `reference-change.diff`: the change built as 9.1.0.301.
 - `earlier-run/`: three logs of the earlier run on the same machine, with the same replacement.
 
-Models used: finding by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, test programs by Claude Opus 5.5, reference change and test runs by Claude Fable 5.2, test setup by Claude Opus 5.5, status checks by GPT 6.3 Astra, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+Models used: finding by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, test programs by Claude Opus 5.5, reference change and test runs by Claude Fable 5.2, test setup by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
 Written with AI assistance.

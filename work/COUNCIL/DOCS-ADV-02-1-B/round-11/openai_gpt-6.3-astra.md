@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Page 18, Technical details, N-B1 resolved. “Those bytes come from that request or from the entry names just sent to the same client.” This covers an unmatched request and remnants of earlier names in the Windows build. The preceding sentence correctly says the daemon sends the whole header. Trace 15, lines 30–31, illustrates the matched Linux case. | Keep the general explanation rather than enumerating platform-specific cases. The distinction that matters is whether the client receives previously unknown data ([SECURITY-WRITING.md §4](inputs/prose/SECURITY-WRITING.md)).
+- Page 18, W1, W9, S3, T7. The revised watch-header description distinguishes alignment padding from named fields and identifies the recipients. The corrections now use “qube” and distinguish the missing evidence from the later live check. | Keep both changes and the attribution of the `#` annotations. They preserve the distinction between observed output and interpretation ([DOCS.md §§6–7](inputs/prose/DOCS.md), [ISSUES.md §4](inputs/prose/ISSUES.md)).
+- Page 22, W4, W7, W8, S4. “A race on that frame” removes the ambiguous pronoun. The past tense identifies completed runs, and the harness remains distinct from the hypervisor boot. “Multiple pages” avoids inventing a count. | Keep these changes and the existing code formatting. The evidence supports the verifier’s assessment, not a live demonstration of the race ([SECURITY-WRITING.md §§4–5](inputs/prose/SECURITY-WRITING.md)).
+- Both pages, T1–T7. The leads give the user impact and action first. The status tables, self-checks, mitigation limits, corrections and evidence links remain visible; source locations and review records stay folded. The distinction between a demonstrated disclosure and a modeled race survives the edits. | Retain this structure. These are advisory pages, so the PR-specific D2.6 spoiler requirement does not apply ([DOCS.md §2](inputs/prose/DOCS.md), [SECURITY-WRITING.md §§1–3](inputs/prose/SECURITY-WRITING.md), [PRS.md §2.3](inputs/prose/PRS.md)).
+- Both style checks exited 0. Page 18 has 16 W11 warnings and page 22 has four. All concern unchanged sentences containing package versions, source identifiers, commands or measured results. | Keep those references for verification. None of the revised sentences introduces a W11 warning.
+
+CHOICE: Keep the general trailer explanation over an exhaustive list. It covers both builds and the unmatched case without implying that Trace 15 exercised all three.
+
+VERDICT: ready

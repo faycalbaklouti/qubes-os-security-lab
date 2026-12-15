@@ -1,9 +1,8 @@
 import sys
 src, log, dst = sys.argv[1], sys.argv[2], sys.argv[3]
 lines = open(log, encoding="utf-8").read().split("\n")
-blocks = {"@@FOLD_A@@": lines[0:13], "@@FOLD_B@@": lines[15:133]}
+excerpt = lines[0:13] + ["[two driver version lines left out, see above]"] + lines[15:145]
 text = open(src, encoding="utf-8").read()
-for key, part in blocks.items():
-    assert text.count(key) == 1, key
-    text = text.replace(key, "```text\n" + "\n".join(part) + "\n```")
+assert text.count("@@FOLD@@") == 1
+text = text.replace("@@FOLD@@", "```text\n" + "\n".join(excerpt) + "\n```")
 open(dst, "w", encoding="utf-8").write(text)

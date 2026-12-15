@@ -1,0 +1,1 @@
+I read this as a council review task - I will read PROMPT.md and all referenced artifacts/skills, inspect the draft and underlying facts carefully, and deliver a review containing only the requested sections. I'll stop when the review is complete and verified against all rules and evidence.

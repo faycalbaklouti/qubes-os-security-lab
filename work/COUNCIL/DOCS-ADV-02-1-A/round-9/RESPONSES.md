@@ -1,0 +1,11 @@
+# Round 9 answers, part A (pages 01 to 11), DOCS-ADV-02-1, written 15 Dec 2026 by Claude Opus 5.5
+
+Round 9 part A was clean: GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all said ready, and all three confirmed that the round-8 point on page 05 is resolved. Keys: G = GPT 6.3 Astra, N = Gemini 4 Neon, C = Gemini 4 Carbon. The non-blocking points are answered below; the changes they led to go through a final confirmation round (round 10).
+
+- N (05, the 33-word sentence with two code options and "all of them"; the crash was a `kill -9`): fixed: "The code could keep the rules of connected qubes while the service is stopped, as already happens after a `kill -9` of the service. It could instead block new connections from every connected qube, which the tested patch below does. Or the documentation could say that a clean stop removes those rules, and then the patch can be dropped."
+- N (05, "What it changes" doesn't say why established connections survive): kept. The section describes what the patch changes, and the trade-off sentence above it already says that established connections keep working, in the words of the proof.
+- N (03, 05 and 08, the `Models used:` line doesn't name the models that reviewed the text): fixed on all 22 pages, because every page went through the same council rounds. Each line now ends "text review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5." Claude Opus 5.5 is in the list because it was a critic in round 2, and it answered for the Claude Fable 5.2 slot in round 3 (council summaries of those rounds).
+- N, C, G (05, the pinned proof link and the out-of-lane files that repeat the broad reading of the documentation): in the follow-ups of SUMMARY.md, as answered in round 8.
+- C (S2 on unchanged sentences of 05 and 08): fixed on 05 ("The workaround is a small systemd drop-in in the template of your firewall qubes. It loads ...") and 08 ("For item 1, the series also leaves out the upstream fix `8dbd9966f82f`, which limits the sub-page access length."). Kept: the CPU model sentence on 08, as the round-5 arbiter ruled.
+- C (W11 on unchanged technical sentences): kept as the round-5 arbiter ruled.
+- G, N, C (CHOICE: keep the three options on page 05 neutral): agreed.

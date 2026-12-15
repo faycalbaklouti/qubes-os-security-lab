@@ -1,0 +1,13 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Page 18, line 132 (W7, T7): “The daemon clears only its length and its first path byte” leaves the meaning of “length” implicit. The [source excerpt](../inputs/EVIDENCE-round-9.md#L38-L73) supports the revised sequence and distinguishes the response type from the fields cleared at the end. | Prefer “The daemon clears the data length and the first path byte before returning the header to the requesting client.” Keep the explanation in Technical details, following [SECURITY-WRITING §1](../inputs/prose/SECURITY-WRITING.md#1-shape).
+- Page 18, line 193 (S2, S3): “neither a raw console log nor a vchan capture from the qube was archived” still puts both records before the verb. | “The archive contains neither a raw console log nor a vchan capture from the qube for those claims.” Keep the explicit retraction and separate links to the verified runs, as [SECURITY-WRITING §4](../inputs/prose/SECURITY-WRITING.md#4-impact-scaled-to-severity) recommends.
+- Page 18, lines 197–199 (W4, S4, T7): Naming the audit as the source of the build requirement avoids implying an upstream requirement. The past tense distinguishes a completed run from a continuing guarantee. | Keep both changes. The distinction between the failed earlier build and the later successful checks matters more than shortening the correction. See [DOCS §7](../inputs/prose/DOCS.md#7-accuracy-and-tone).
+- All 11 supplied disclosure lines (S6, T7): The [review record](../inputs/EVIDENCE-final-critics.md) supports all four reviewer names. Opus 5.5 answered the combined rounds 2 and 3, including the fallback in round 3. The other three answered part B, round 11. The wording does not claim that all four reviewed the final revision. | Keep the single role-specific disclosure despite the S6 warning. Complete attribution takes precedence over brevity here. See [PRS §7](../inputs/prose/PRS.md#7-ai-assisted-prs-from-other-contributors) and [the maintainer’s disclosure request](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+- Coverage: The [disclosure diff](../inputs/models-lines-12-to-23.diff) contains pages 12–18 and 20–23. Page 19 is absent. | Record the reviewed scope as those 11 pages. If page 19 exists in this batch, check its disclosure separately.
+- The page 18 advisory style check returned zero failures and 17 warnings. The W11 warnings concern existing technical references, and the S6 warning concerns the disclosure. | Retain the existing references and folds. This is an advisory, so the PR-only testing spoiler requirement does not apply.
+
+CHOICE: Keep the revised wording and all four reviewer credits. The two shorter sentence alternatives are optional.
+
+VERDICT: ready
