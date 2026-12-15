@@ -1,0 +1,1 @@
+I read this as a council round-2 review request - read `PROMPT.md`, load the relevant Qubes review/description/communication skills, inspect the artifact and round-1 context, and deliver the exact review sections requested. I'll stop when the review verdict and required sections are complete and verified against the artifact and codebase.

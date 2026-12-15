@@ -25,3 +25,7 @@ Result of the round: clean (GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 "re
 - NB4 the cause of the second failure: kept (see Neon NB1); the fold shows the restart that the failure happened during.
 - NB5 split sentence 1 of the Brief summary: kept; the checker raises no S6 warning on it.
 - NB6 trailing spaces in the fold: kept; they are in the log, and they don't change what a reader sees.
+
+## Update, 15 Dec 15:45 UTC
+
+Plan council round 4 asked for one more change to this body: Gemini 4 Carbon added to the review list, because plan-council critics are now named (Gemini 4 Neon B5). So this body is not final after this round; round 3 checks the changed text (plan-RESPONSES-round-4.md).

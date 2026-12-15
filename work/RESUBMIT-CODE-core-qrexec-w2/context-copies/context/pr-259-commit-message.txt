@@ -1,0 +1,34 @@
+commit 5bd4768654d828f09ce9b7fde9ecd246dce5ac76
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+
+agent: do not wake up every second when idle
+
+The main loop used a fixed 1 s ppoll() timeout, so qrexec-agent woke up
+once per second in every running qube even when nothing happened. The
+only time-based work in the loop is closing trigger requests that are
+still incomplete after TRIGGER_CLIENT_TIMEOUT. Everything else is
+event-driven: vchan data and buffer space notifications, the trigger
+socket, fork server connections, and SIGCHLD, which is unblocked only
+inside ppoll().
+
+Let expire_trigger_clients() return the time until the next pending
+trigger request expires, and wait without a timeout when there is none.
+
+Without a timeout, a SIGTERM handled between the check of
+terminate_requested and ppoll() would not end the loop until the next
+event. Block SIGTERM outside of ppoll() too, like SIGCHLD. ppoll()
+delivers a pending signal only when no file descriptor is ready, so
+also check for a pending SIGTERM in the loop condition: a busy loop
+must not postpone termination. That costs one sigpending() call per
+loop iteration, and none while idle.
+
+Unblock SIGTERM again in the data handling process forked by
+handle_new_process(), so that it and the processes it starts keep the
+signal mask they had before. The wait-for-session child already clears
+its signal mask.
+
+Also make terminate_requested volatile sig_atomic_t, as it is set from
+a signal handler.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+

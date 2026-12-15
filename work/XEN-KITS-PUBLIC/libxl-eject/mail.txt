@@ -1,62 +1,82 @@
 From: faycalbaklouti <uugzozefng@proton.me>
 To: security@xenproject.org
-Subject: libxl: the disk eject watch reads guest-owned nodes again (XSA-175 regression)
+Subject: libxl: a guest CD-ROM eject crashes the xl monitor (XSA-175/178 regression)
 
-An HVM guest with a CD-ROM drive that xl manages can crash xl's
-monitor process for its own domain. The guest writes a backend path of
-its choice to its own device/vbd/<devid>/backend node and then writes
-"eject". xl then dies with SIGSEGV. libxl also builds the eject event from
-the backend domid and type in that guest-written path. The crash I can
-show only hits the process that manages the attacker's own domain, and
-I haven't seen an effect on another domain. Toolstacks that don't call
-libxl_evenable_disk_eject(), such as libvirt's libxl driver, aren't
-affected.
+The kernel of an HVM guest that xl manages can crash the xl process in
+dom0 that monitors this guest, if the guest has an emulated CD-ROM
+drive. Writing "eject" to its own frontend node device/vbd/<devid>/eject
+is enough: the monitor dies with SIGSEGV. The guest owns that node when
+its device model runs in dom0. With a device-model stub domain, the
+stub domain owns it instead. I saw this with xl and libxl built from
+staging fd1959f8f6f5. The crash hits only the process that monitors
+the guest itself, and I saw no effect on another domain. The libvirt
+libxl driver I checked doesn't enable this event, so libvirt users
+such as Qubes OS aren't affected.
 
-I'm sending it to you because it undoes part of the XSA-175 fix.
-e4dccc73a36f made the eject watch read the backend pointer from the
-toolstack-owned /libxl path. 43a858403e9d (Xen 4.11) moved the read
-back to the guest's frontend directory, together with the read of the
-device name.
+This undoes part of two XSA fixes. XSA-175 (e4dccc73a36f, "libxl: Do
+not trust frontend for disk eject event") made this event read the
+backend pointer from the toolstack-owned /libxl path. XSA-178
+(c69871a2fb26, "libxl: Do not trust backend for disk eject vdev", and
+62b4d4769ca3) did the same for the device name. 43a858403e9d ("libxl:
+use libxl__device_kind to get device XS entry", Xen 4.11) switched
+both reads to the frontend directory, which the guest owns. Do you
+consider this a security issue?
 
-The finding is public: I published it with the logs of its runs in
-our tracker on 13 December (link below), so there is nothing to
-embargo. Please handle it however you like, on xen-devel or here.
+The finding and the logs of its first runs have been public in my
+tracker since 13 December. I'm not asking for an embargo.
 
-The frontend directory has no "dev" node, so libxl's copy of the
-device name stays NULL. xl hands the eject event to
-libxl_cdrom_insert(), which compares that name with strcmp(). A guest
-that writes its own "dev" node before the watch is registered would get
-past the NULL, because xl unpauses the domain first. libxl would then
-act on a backend domid that the guest chose. I haven't run that path.
-The code at staging 3ddf525d3708:
+From the code, this is what happens. libxl_evenable_disk_eject() reads
+the backend pointer and "dev" from the frontend directory. The frontend
+has no "dev" node, so the device name in the event is NULL, and
+libxl_cdrom_insert() crashes in strcmp() when xl passes the event on.
+The backend pointer comes from a node that the guest owns, so
+disk_eject_xswatch_callback() parses a backend domid and type that the
+guest chose. A direct libxl API check on 13 December showed an eject
+event with backend domid 99 after that node was rewritten. A guest
+that creates its own "dev" node before xl enables the event would get
+past the NULL, since xl unpauses the domain first. libxl_cdrom_insert()
+would then use the guest-chosen backend domid when it writes the nodes
+of the new medium. I haven't run that path. The code at staging
+217b999d4264:
 
-  libxl_evenable_disk_eject()  tools/libs/light/libxl_disk.c:107-113  frontend path
-  libxl_cdrom_insert()         tools/libs/light/libxl_disk.c:1012     strcmp() on NULL
-  create_domain()              tools/xl/xl_vmcontrol.c:1030, 1065     unpause, then watch
+  tools/libs/light/libxl_disk.c:107-116  libxl_evenable_disk_eject()
+  tools/libs/light/libxl_disk.c:55-72    disk_eject_xswatch_callback()
+  tools/libs/light/libxl_disk.c:1012     libxl_cdrom_insert(): strcmp()
+  tools/xl/xl_vmcontrol.c:1030, 1065     unpause, then enable the event
+  tools/xl/xl_vmcontrol.c:1167-1169      eject event to cdrom_insert
 
-stable-4.19 to stable-4.22 have the same code.
+Comparing the source on 15 December, stable-4.18 to stable-4.22 have
+the same libxl_evenable_disk_eject().
 
-To reproduce, on staging fd1959f8f6f5 with xl:
+To reproduce with xl:
 
-1. xl create an HVM guest with disk = [ "file:/tmp/cd1.iso,hdc:cdrom,r" ].
-2. Inside the guest, with the xenstore tools:
-   xenstore-write device/vbd/5632/backend /local/domain/99/backend/qdisk/<domid>/5632
-   xenstore-write device/vbd/5632/eject eject
-3. In dom0's kernel log:
+1. Create an HVM guest with disk = [ "file:/tmp/cd1.iso,hdc:cdrom,r" ].
+2. Write "eject" to the guest-owned node device/vbd/5632/eject, for
+   example with xenstore-write inside the guest.
 
-  xl[1970]: segfault at 0 ip 000078a1ea19b436 sp 00007ffc696a5b18 error 4 in libc.so.6[78a1ea028000+189000]
+The xl monitor of the guest dies, and the dom0 kernel logs:
 
-A fix has to make the eject watch read only toolstack-owned nodes
-again, that is the backend pointer and "dev" from the /libxl path, as
-the XSA-175 and XSA-178 fixes did. With that change the monitor stayed
-alive, and xl cd-insert, xl cd-eject and a plain guest eject kept
-working.
+  xl[1041]: segfault at 0 ip 000070ade5b9b436 sp 00007ffd61a207c8 error 4 in libc.so.6[70ade5a28000+189000]
 
-I read the code path at staging 3ddf525d3708 but didn't re-run it
-there. libxl_disk.c hasn't changed since fd1959f8f6f5.
+On 13 December the guest made the write itself, after it had rewritten
+its backend node. On 15 December dom0 wrote the same guest-owned nodes
+(permissions n1,r0), once with only the eject write and once with the
+backend rewrite first. Every run killed the monitor.
 
-The stock run (13 December, with the fixed and reverted runs beside it):
-https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6ff890d5daf6707671012aa1ee640dfee9d6c84e/proofs/xenproject__xen__libxl-disk-eject-libxl-path/arm1-live.log
+A fix has to make the event read the backend pointer and "dev" from
+the toolstack-owned /libxl path again, while it still watches the
+eject node in the frontend. The build tested on 13 December did that
+and also added checks on the parsed backend path. With it the monitor
+stayed alive, and xl cd-insert, xl cd-eject and a plain guest eject
+worked. With the change reverted, the monitor crashed again.
 
-Models used: finding by Gemini 4 Neon with setup by Claude Opus 5.5, verification by Gemini 4 Neon, code check and text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2.
+I read the code at staging 217b999d4264. libxl_disk.c and
+xl_vmcontrol.c there are the same as in the tested tree.
+
+Run script and logs of the 15 December run. The 13 December runs with
+guest-written nodes, the fixed build, the fix reverted and the event
+check are under logs/2026-12-13/libxl:
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/xenproject__xen__kits-2026-12-15
+
+Models used: finding by Gemini 4 Neon with lab setup by Claude Opus 5.5, verification by Gemini 4 Neon, code check by Claude Fable 5.2 and Claude Opus 5.5, re-run by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 Written with AI assistance.

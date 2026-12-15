@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Advisory 69, patch line 202: the round 6 blocker is resolved. Step 3 explicitly requires recreating the VFs after an inconclusive check, even when the host had already set their MAC addresses. | Keep the explicit exception. It removes the ambiguity in step 2 without duplicating the procedure ([DOCS.md §4](https://github.com/QubesOS/qubes-doc/pull/1631)).
+- Advisory 67, line 22; audit, line 272; functional proof, line 336: all three round 6 wording changes are present. The audit now distinguishes opting into paranoid mode from setting the feature, consistent with the parent proof. | Keep these revisions. They satisfy W1, S3 and T7.
+- igb proof, lines 655 and 657, W4/T7: “after VF0 deletes it” and “filter that VF0 deleted” imply successful removal. Line 669 says the clear requests failed. | Use “after VF0 requests deletion” and “filter VF0 tried to delete”. Preserve the distinction between the requested action and the observed result ([DOCS.md §7](https://github.com/QubesOS/qubes-doc/pull/1765)).
+- Audit, line 236, T6: “Other models did most of that second pass.” The disclosure already identifies who performed verification. | Delete this sentence. Keep the description of the independent checks and the disclosure at the end ([PRS.md §4](https://github.com/QubesOS/qubes-core-admin/pull/905)).
+- Evidence placement across the seven pages: the separate proofs retain the distinction between emulated hardware, nested Qubes OS runs, container tests and policy parsing. The audit retains the five verdicts, corrected priorities, exclusions and coverage table. All 120 local link occurrences resolve in the supplied checkout. | Keep the existing structure, advisory numbering, proof links and single-line disclosures. The evidence distinctions justify the separate pages; duplicating the logs in the advisories would make the user instructions harder to find ([DOCS.md §§1–2](https://github.com/QubesOS/qubes-doc/pull/1676), [SECURITY-WRITING.md §§3–4](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt)).
+
+CHOICE: Keep advisory 67 neutral among the three proposed fixes. The extension check has a demonstrated compatibility cost, the policy change has only parser evidence, and the device-assignment design remains untested. [Ben’s reply](https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7734668272) asks to wait for Marek’s input. Presenting any one option as the maintainers’ preferred fix would go beyond that reply.
+
+VERDICT: ready after the non-blocking changes

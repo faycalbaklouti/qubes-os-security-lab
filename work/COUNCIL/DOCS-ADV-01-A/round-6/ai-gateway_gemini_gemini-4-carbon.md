@@ -1,0 +1,1 @@
+I read this as checking `NOTES.md`, earlier round responses, `Trace 18` / `asan-11325-ioreq-p2m-uaf.log`, and any cached QSB-128/QSB-129 texts to confirm there are no remaining factual discrepancies on Part A. I'll stop once this check completes and write the final review.

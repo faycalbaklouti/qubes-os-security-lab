@@ -1,0 +1,16 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- B1, opening and privilege scope | Keep “no privileges in Xen.” It distinguishes guest kernel control from hypervisor privileges. The opening also states the emulator limitation before discussing implementation details. [Security-writing §§2–4](../inputs/prose/SECURITY-WRITING.md#2-attacker-what-they-control-and-the-boundary)
+- B2, N2, N4, support status and release order | Keep the revised order and the distinction between observation and inference. W4/T7: “but I tested only an emulated Intel CPU” repeats the preceding qualification. Delete that final clause while retaining “I expect” and “I haven't tested AMD.” [Security-writing §3](../inputs/prose/SECURITY-WRITING.md#3-affected-systems-releases-and-configurations)
+- N1, subject, recipients and format | Keep the subsystem prefix, plain text and report-only format. The workspace's December 15 Xen instruction supersedes the older anonymous patch guidance. [Xen guide §§5–8](../inputs/xen.md#5-commits)
+- N3, mechanism paragraph | Keep the revised sentence boundaries and explicit subjects. They resolve the earlier pronoun ambiguity without introducing another parenthetical. [D0 W7, S3, S6, T2–T3](/root/.omo/agent/skills/qubes-description-quality/SKILL.md#0a-linguistic-checks-d0)
+- N5, technical detail and scope | Retain the numbered explanation and affected-version history under the reporting requirements quoted in [RESPONSES.md](../inputs/RESPONSES.md#L15). Keep the distinction between tested observations and untested possibilities. The supplied Xen guide does not independently establish the quoted §5.4 requirements.
+- N6, comparison between runs | W8/T2: “The first set failed the same two tests” has an ambiguous antecedent because the preceding table contains three unsuccessful stock results. Name the two tests explicitly rather than making the reader infer which pair. [Mail lines 130–139](../inputs/xen-fred-eretu-mail.txt#L130-L139)
+- N7, N8, presentation of evidence | Keep the comparison table, abbreviated excerpt with omissions marked, workaround, regression summary and staging limitation. Leave the additional rerun narrative and full logs at the linked destination. The table and excerpt serve different purposes. [Communication guide §§1, 5](/root/.omo/agent/skills/clear-human-communication/SKILL.md#1-lead-with-the-point--make-reviews-effortless)
+- N9, proposed remedy | Retain a short prose recommendation without a patch. S9: replace “What a fix has to do:” with “Proposed fix:”. Keep the coverage conclusion explicitly qualified as an inference. [Round-four decision](../inputs/RESPONSES.md#L19)
+- N10, proof reference and disclosure | Keep the agreed disclosure format. Replace `PROOF_URL` and run the final mail checker before sending, as specified in the [round-five context](../inputs/CONTEXT-mail-r5.md#L5). This assessment covers the supplied prose and its internal consistency; it does not independently validate the vulnerability, execution traces or hardware claims.
+
+CHOICE: Keep the self-contained plain-text report with linked supporting material. Retain the disputed sections under the reporting requirements supplied for this round. Remove repetition rather than information needed to distinguish observed results from inference.
+
+VERDICT: ready after the non-blocking changes

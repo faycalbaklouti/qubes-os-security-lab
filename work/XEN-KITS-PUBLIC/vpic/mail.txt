@@ -2,60 +2,75 @@ From: faycalbaklouti <uugzozefng@proton.me>
 To: security@xenproject.org
 Subject: x86/vPIC: an HVM guest with two vCPUs can crash the host
 
-An HVM guest with two vCPUs can crash the host. One vCPU turns the
-special mask mode of the emulated master PIC on and off while the
-other polls the PIC, and Xen soon stops on a BUG_ON() in the vPIC
-code. The guest also needs an emulated ISA interrupt source. My test
-uses the serial port (serial = "pty") and the PIT. On a release build
-of staging e1b61f9f54f7, nested under KVM, the host panicked within
-20 seconds of the race starting.
+The kernel of an x86 HVM guest crashed the host on an unmodified Xen
+release build (staging e1b61f9f54f7, debug=n, nested under KVM). One
+of its two vCPUs turned special mask mode of the emulated master PIC on
+and off, while the other vCPU polled the master PIC. Xen hit a bug
+check in its vPIC code and panicked. The test harness saw the panic
+about 20 seconds after the test reported that its setup was ready.
 
-The finding is public: I published it with the logs of the first runs
-in our tracker on 12 December, and the logs of the run quoted here are
-in the same tracker (links below). So there is nothing to embargo.
-Please handle it however you like, on xen-devel or here.
+The guest needs no help from its device model or the toolstack. It
+needs the emulated PIC, which PVH and PV guests don't have, and two
+ISA interrupts: my test uses IRQ0 from the PIT and IRQ4 from the
+emulated serial port (serial = "pty").
 
-The read side clears the poll bit without the vPIC lock. That bit
-shares a byte with special_mask_mode and the other mode bits, which
-the write side changes with the lock held. A poll read that races an
-OCW3 write can therefore put the old special mask mode back. The
-interrupt output then stays asserted although nothing can be
-delivered, and the next poll read hits the BUG_ON(). The path at
-staging 3ddf525d3708 (x86 only):
+The bug has been public in my tracker since 5 December, and the first
+logs of it crashing staging since 12 December. The logs of the runs
+quoted here are public too (links below). I'm not asking for an
+embargo.
 
-  vpic_intercept_pic_io()  xen/arch/x86/hvm/vpic.c:348  port 0x20 read
-  vpic_ioport_read()       vpic.c:336-339               clears poll unlocked
-  vpic_intack()            vpic.c:169                   BUG_ON(irq < 0)
+From the code, I think this is the race. vpic_ioport_read() clears the
+poll bit without the vPIC lock. That bit shares a byte with
+special_mask_mode and the other mode bits, which vpic_ioport_write()
+changes with the lock held. Suppose an OCW3 write that enables special
+mask mode lands between the load and the store of that byte. The write
+raises the interrupt output, because IRQ4 is deliverable in special
+mask mode. The store then puts special_mask_mode back to 0, while the
+output stays asserted. The poll read goes on to call vpic_intack(),
+which finds nothing deliverable and hits BUG_ON(irq < 0). The path at
+staging 217b999d4264 (x86 only):
 
-The unlocked clear dates from 00a70f44a68c (2006). stable-4.19 to
-stable-4.22 have the same code.
+  xen/arch/x86/hvm/vpic.c:365      vpic_intercept_pic_io(): port read
+  xen/arch/x86/hvm/vpic.c:336-339  vpic_ioport_read(): clears poll
+  xen/arch/x86/hvm/vpic.c:169      vpic_intack(): BUG_ON(irq < 0)
 
-To reproduce, run an XTF HVM test with two vCPUs:
+The unlocked clear dates from 00a70f44a68c ("[HVM] Update VPIC device
+model for new interrupt delivery code.", 2006). Comparing the source on
+15 December, stable-4.18 to stable-4.22 have the same
+vpic_ioport_read() and vpic_intack().
+
+To reproduce, run an XTF HVM test with two vCPUs and serial = "pty":
 
 1. vCPU 0 puts IRQ0 from the PIT in service on the master PIC, masks
    it, and keeps IRQ4 from the serial port pending.
 2. vCPU 1 writes OCW3 0x68 and 0x48 to port 0x20 in a loop.
 3. vCPU 0 loops on OCW3 0x0c and a read of port 0x20. After each
-   acknowledged interrupt it sends a specific EOI and raises IRQ4 again.
+   acknowledged interrupt it sends a specific EOI and raises IRQ4
+   again.
 
-Xen's console on e1b61f9f54f7 (release build):
+The Xen console on e1b61f9f54f7:
 
   (XEN) Xen BUG at arch/x86/hvm/vpic.c:169
+  (XEN) ----[ Xen-4.23-unstable  x86_64  debug=n  Not tainted ]----
   (XEN) RIP:    e008:[<ffff82d040302ae0>] arch/x86/hvm/vpic.c#vpic_intack+0xc0/0xda
+  [...]
   (XEN) Panic on CPU 3:
 
-A fix has to make sure the byte holding poll is never written without
-the vPIC lock, for example by clearing poll in the locked section that
-acknowledges the interrupt. On staging fd1959f8f6f5, a build doing
-that ran the same test for 1,000,000 iterations without a crash.
+A fix has to make sure the byte that holds poll is never written
+without the vPIC lock. The build I tested tests and clears poll with
+the lock held in vpic_ioport_read(), and calls vpic_intack() only
+after that. It ran 1,000,000 iterations of the same test without a
+crash on e1b61f9f54f7, as a build with the same change did on
+fd1959f8f6f5 on 12 December.
 
-I ran the test. The code path above comes from reading the code. I
-didn't try to reach the race without the emulated serial port.
+All runs were nested under KVM, and nothing ran on bare metal. I
+compared staging 217b999d4264 and the stable branches with the tested
+tree by reading the source only. I didn't try to reach the race without
+the emulated serial port.
 
-Test source, run script and logs of the runs quoted here:
+Test source, run script and logs, with the 12 December runs on
+fd1959f8f6f5 under logs/2026-12-12/vpic:
 https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/xenproject__xen__kits-2026-12-15
-The first runs (12 December, staging fd1959f8f6f5):
-https://github.com/faycalbaklouti/qubes-os-security-lab/commit/9c59367ef779dc3a476fadacfc69e426e95e919d
 
-Models used: finding and first reviews by Gemini 4 Neon, Gemini 4 Carbon, Claude Fable 5.2 and Claude Opus 5.5, tests and text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2.
+Models used: finding and first reviews by Gemini 4 Neon, Gemini 4 Carbon, Claude Fable 5.2 and Claude Opus 5.5, tests by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
 Written with AI assistance.

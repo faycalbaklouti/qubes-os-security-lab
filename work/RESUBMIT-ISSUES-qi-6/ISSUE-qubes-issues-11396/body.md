@@ -4,11 +4,11 @@ R4.3 (qubes-split-ssh 1.1.0, vault based on `fedora-44-xfce` with SELinux enforc
 
 ### Brief summary
 
-A compromised client qube with access to a split-ssh agent can sign with keys held in another qube, the vault, without the restrictions the user set for them. When the agent service loads the keys, it applies none of the confirmation prompts, host limits and lifetimes set for them. `split-ssh list` doesn't show which restrictions apply, so the user sees nothing. Only Fedora-based vaults with `.ssh-add-option` files are affected, and qubes-split-ssh isn't installed by default. I reproduced it on Qubes OS 4.3.2 with qubes-split-ssh 1.1.0. After a vault boot, a client qube signed with all three restricted keys. One of them still signed 47 seconds after the agent service started, although its lifetime was 30 seconds.
+A compromised client qube with access to a split-ssh agent can sign with keys held in another qube, the vault, without the restrictions the user set for them. The agent service ignores the confirmation requirements, destination limits and lifetimes of those keys, and `split-ssh list` doesn't show which restrictions apply. This needs qubes-split-ssh, which isn't installed by default, and `.ssh-add-option` files in a vault with SELinux enforcing. I reproduced it on Qubes OS 4.3.2 in a vault based on `fedora-44-xfce`: after a vault boot, a client qube signed with all three restricted keys. One of them still signed 47 seconds after the agent service started, although its lifetime was 30 seconds.
 
 ### Steps to reproduce
 
-1. Take a vault qube based on a Fedora template with `qubes-split-ssh` installed.
+1. Take a fresh vault qube based on `fedora-44-xfce` with qubes-split-ssh installed and no keys for the agent `work` yet.
 2. In the vault, run:
 
    ```
@@ -136,6 +136,6 @@ Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9b40a2fe1
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
+Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra and Gemini 4 Carbon, text by Claude Opus 5.5.
 
 Written with AI assistance.

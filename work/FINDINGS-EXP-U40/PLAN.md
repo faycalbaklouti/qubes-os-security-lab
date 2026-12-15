@@ -68,3 +68,5 @@ The pages were written by Fable 5.2 and checked against the logs again by Fable 
 ## Resumed again on 15 December (Claude Opus 5.5, fifth session)
 
 Round 4 ended incomplete, with one valid critique (GPT 6.3 Astra) and three blocking points, all about claims worded more firmly than the logs allow. This session fixed them and the non-blocking points (`round-4/RESPONSES.md`), moved the checkout by fast-forward to tracker `dc221b98` (no overlap with the 233 files), and runs round 5 as the rerun of round 4. Options and choices are unchanged.
+
+Outcome: rounds 5 and 6 were incomplete as well (one valid critic each); round 7, the fourth complete round, had one blocking point, which was fixed; round 8, the arbiter round, was clean with all three critics. The delivered pages are byte for byte round 8's artifact, on tracker `a532617a`. All three critics chose option A in each set again.

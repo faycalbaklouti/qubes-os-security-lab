@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/RCALW2A-705/round-2/PROMPT.md` and perform the requested critique strictly following its output schema. I'll stop when I have inspected all referenced artifacts and delivered only the exact sections requested by `PROMPT.md`.

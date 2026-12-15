@@ -25,3 +25,7 @@ Result of the round: clean (GPT 6.3 Astra and Gemini 4 Carbon "ready after the n
 - NB4 past tense in Actual: kept. Actual reports the observed run with its 20 s limit; Expected states the behavior.
 - NB5 condense the explicit-ID paragraph: kept. It names the second trigger of the same lock leak, which the fix also covers, and its Qubes OS test; a maintainer deciding on the fix needs both.
 - NB6 title prefix: kept, recorded in the lane notes.
+
+## Update, 15 Dec 15:45 UTC
+
+Plan council round 4 asked for one more change to this body: a link to the record of the Qubes OS run of the explicit-ID case (Gemini 4 Neon B3, GPT 6.3 Astra B3). So this body is not final after this round; round 5 checks the changed text (plan-RESPONSES-round-4.md).

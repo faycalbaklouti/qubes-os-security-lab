@@ -4,11 +4,11 @@ R4.3 (`qubes-core-qrexec-dom0` 4.3.15)
 
 ### Brief summary
 
-qrexec stops loading its policy, and refuses calls from qubes, once a qube registers an argument for a service name that contains a plus sign. The calls work again only after the file with the registered arguments is removed. A qube can do this only if a policy rule lets it register arguments for any service name. The default policy denies all registrations. The file is also readable only by its owner, while packages install their policy files readable by everyone.
+The qrexec policy daemon stops loading the policy, and qrexec refuses calls from qubes, once a qube registers an argument for a service name that contains a plus sign. Registration is [disabled by default](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/qubes-rpc-dom0/policy.RegisterArgument#L36-L38). My test used a custom rule that allows it for any service name. Any registration also creates the file of registered arguments readable only by its owner.
 
 ### Steps to reproduce
 
-In dom0:
+Run these in dom0 of a test system. Step 3 expects no registered arguments yet, and the cleanup removes the file it creates.
 
 1. Create two qubes and start the first:
 
@@ -53,45 +53,47 @@ In dom0:
    qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
    ```
 
-Afterwards, remove both policy files and the two qubes.
+Afterwards, remove the two qubes, `/etc/qubes/policy.d/30-test.policy` and the file of registered arguments.
 
 ### Expected behavior
 
-Step 5 refuses the second registration, because `test.Service+x` isn't a valid service name, and step 6 prints the date. The file from step 3 has the mode of the policy files that packages install.
+`policy.RegisterArgument` should refuse the registration in step 5, and the call in step 6 should print the date. The file of registered arguments should be readable by the `qubes` group. The policy admin API of qrexec [writes its files with mode `0664` for that group](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/qrexec/policy/admin.py#L210-L219).
 
 ### Actual behavior
 
-The file from step 3 is readable only by its owner:
+Step 3 creates the file readable only by its owner:
 
 ```
 -rw------- user:user /etc/qubes/policy.d/60-registered-arguments.policy
 ```
 
-Step 5 writes the invalid name into the file, and step 6 is refused:
+The registration in step 5 succeeds and adds the invalid name to the file:
 
 ```
 test.Service +KEY1 frontend backend allow
 test.Service+x +KEY2 frontend backend allow
 ```
 
+qrexec then refuses the call in step 6:
+
 ```
 Request refused
 exit=126
 ```
 
-The policy daemon logs this for the call in step 6:
+The policy daemon recorded this error:
 
 ```
 qrexec: qubes.GetDate: backend -> @default: error loading policy: /etc/qubes/policy.d/60-registered-arguments.policy:2: service 'test.Service+x' contains invalid characters: ('+',)
 ```
 
-After I removed both policy files, the call from `backend` printed the date again.
-
 ### Additional information
 
-`policy.RegisterArgument` checks the argument, but it [writes the service name](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/qubes-rpc-dom0/policy.RegisterArgument#L137-L147) into the file without a check. On `main`, QubesOS/qubes-core-qrexec@662cbf08 allows `+` in the argument and still doesn't check the service name. The file mode comes from [`umask(0077)`](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L206) in `qrexec-daemon`, which runs the service. QubesOS/qubes-core-qrexec#262 adds the check and sets the mode.
+`policy.RegisterArgument` checks the argument, but it [writes the service name](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/qubes-rpc-dom0/policy.RegisterArgument#L137-L147) into the file without checking it. The code on `main` doesn't check it either. The service inherits [`umask(0077)`](https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L206) from `qrexec-daemon`. QubesOS/qubes-core-qrexec#262 validates the tokens and creates the file with mode `0664` for the `qubes` group.
 
-<details><summary>Log of my run of the steps, and of the recovery</summary>
+In my run, the calls worked again after I removed the file of registered arguments and the test policy file. Removing only the line with the invalid name should also work, because the error names only that line. The proof folder has the [run logs and the modes of the packaged policy files](PROOF_URL).
+
+<details><summary>Test run and recovery</summary>
 
 ```
 # 2026-12-14T21:59:35Z QubesOS/qubes-issues#11378: steps run as written, as the dom0 user
@@ -158,10 +160,8 @@ exit=0
 # 2026-12-14T22:03:10Z end
 ```
 
-The modes of the packaged policy files on the same system and the script that ran the steps are in [this folder](PROOF_URL).
-
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon, review by Claude Opus 5.5, text by Claude Opus 5.5 and Gemini 4 Neon.
+Models used: finding by unknown, verification by Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Carbon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5 and Gemini 4 Neon.
 
 Written with AI assistance.

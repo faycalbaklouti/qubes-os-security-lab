@@ -1,0 +1,1 @@
+I read this as checking `values-after-apply-8753/logs/`, Page 1 and Page 2 scenario logs, and `submissions.md` / `ACTIONS.md` to verify where the shipped-file memory run lives and check every remaining factual claim across all three pages. I'll stop when this check finishes and the final review sections are delivered.

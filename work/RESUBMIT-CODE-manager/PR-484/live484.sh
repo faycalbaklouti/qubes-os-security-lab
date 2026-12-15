@@ -88,6 +88,20 @@ key() {
     test "$(x getactivewindow)" = "$win"
     x key --clearmodifiers --delay 160 "${@:2}"
 }
+# The helpers run in the foreground for 300 s, so start them in the background
+# and wait for the old window to go before the next one is used.
+gone() {
+    local n
+    for n in $(seq 60); do
+        x search --onlyvisible --name "$1" > /dev/null || return 0
+        sleep .2
+    done
+    return 1
+}
+stop_helper() {
+    qvm-run -p "$1" "pkill -f '^python3 /home/user/clip484.py $2' || true"
+    gone "$1.*L2E-$3"
+}
 meta() {
     echo "bytes $(stat -c %s "$store") source $(head -c 40 "$store.source")"
     if [[ -f $store.image ]]; then stat -c 'image size %s' "$store.image"; fi
@@ -101,11 +115,16 @@ viewer_copy() {
         --setenv=XAUTHORITY=/run/lightdm/user/xauthority --setenv=XDG_RUNTIME_DIR=/run/user/1000 \
         /usr/bin/timeout 120 /usr/bin/qubes-log-viewer "$logs/$file.txt"
     key "$logs/$file.txt" Tab space
-    shot "$label-copy"
-    meta
     if [[ $file == 300000 ]]; then
+        x search --onlyvisible --sync --name 'Warning!' > /dev/null
+        shot "$label-copy"
+        meta
         key 'Warning!' Return
     else
+        timeout 12 bash -c 'until cmp -s "$1" "$2" && test "$(head -c 40 "$2.source")" = dom0; do sleep .2; done' _ "$logs/$file.txt" "$store"
+        x search --onlyvisible --sync --class notifyd > /dev/null || true
+        shot "$label-copy"
+        meta
         cmp "$logs/$file.txt" "$store"
         test "$(head -c 40 "$store.source")" = dom0
     fi
@@ -113,19 +132,20 @@ viewer_copy() {
     viewer=
 }
 guest_copy() {
-    qvm-run -q "$source_vm" "exec python3 /home/user/clip484.py $*"
+    qvm-run -q "$source_vm" "(python3 /home/user/clip484.py $* > /tmp/src.log 2>&1 &)"
     key "$source_vm.*L2E-SRC" ctrl+shift+c
-    timeout 12 bash -c 'until test "$(head -c 40 "$1.source")" = "$2"; do sleep .2; done' _ "$store" "$source_vm"
+    timeout 12 bash -c 'until grep -qF "\"vmname\":\"$2\"" "$1.metadata" && test "$(head -c 40 "$1.source")" = "$2"; do sleep .2; done' _ "$store" "$source_vm"
     meta
 }
 paste() {
     local label=$1 expect=$2
-    qvm-run -q "$dest_vm" "exec python3 /home/user/clip484.py dst > /tmp/$label.log"
+    qvm-run -q "$dest_vm" "(python3 /home/user/clip484.py dst > /tmp/$label.log 2>&1 &)"
     key "$dest_vm.*L2E-DST" ctrl+shift+v
+    timeout 15 bash -c 'until qvm-run -p "$1" "tail -1 /tmp/$2.log" | grep -qF -- "$3"; do sleep .5; done' _ "$dest_vm" "$label" "$expect" || true
     shot "$label-paste"
     qvm-run -p "$dest_vm" "head -10 /tmp/$label.log" | tee "$label.received"
+    stop_helper "$dest_vm" dst DST
     awk -v expected="$expect" 'END {exit !index($0, expected)}' "$label.received"
-    qvm-run -p "$dest_vm" "pkill -f '^python3 /home/user/clip484.py dst'"
 }
 draft() {
     install_set "$PWD"/qubes-manager-4.3.25-1.rcm484.fc41.noarch.rpm
@@ -167,7 +187,7 @@ for phase in stock patched reverted; do
     if [[ $phase == patched ]]; then
         test "$(stat -c %s "$store.image")" = 0
         paste "$phase" 'l2e log line 1'
-        qvm-run -p "$source_vm" "pkill -f '^python3 /home/user/clip484.py src '"
+        stop_helper "$source_vm" 'src ' SRC
         guest_copy srct rcm484-normal
         paste qube-text rcm484-normal
         viewer_copy accepted65 65000
@@ -179,5 +199,5 @@ for phase in stock patched reverted; do
     else
         paste "$phase" 'IMAGE 400x300'
     fi
-    qvm-run -p "$source_vm" "pkill -f '^python3 /home/user/clip484.py src'"
+    stop_helper "$source_vm" src SRC
 done

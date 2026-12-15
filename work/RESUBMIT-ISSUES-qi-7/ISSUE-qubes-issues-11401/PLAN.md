@@ -1,7 +1,7 @@
 # Plan: body of QubesOS/qubes-issues#11401
 
 Author: anthropic/claude-fable-5-2. Title, unchanged: "qvm-backup-restore: a crafted backup header keeps scrypt busy for hours before the passphrase is checked [bug:low]".
-State: open; labels C: core, P: minor, needs diagnosis, pr submitted, affects-4.3. No comments. Our PR QubesOS/qubes-core-admin-client#545 is open, not reviewed, and closes #11383, #11401 and #11402.
+State: open; labels C: core, P: minor, needs diagnosis, pr submitted, affects-4.3. No comments. Our PR QubesOS/qubes-core-admin-client#545 is open and closes #11383, #11401 and #11402.
 
 ## Problem
 The posted summary opens with "Split out of #11383" and code, and its Expected describes the fix. Its evidence note says there was no live restore, but the bare-metal run of the PR has one. "For hours" in the title was never measured.
@@ -34,3 +34,23 @@ Finding by unknown, verification by Claude Opus 5.5 (record) and Claude Fable 5.
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: blocking (GPT 6.3 Astra 4, Gemini 4 Neon 4, Claude Opus 5.5 1). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-1/RESPONSES.md.
+- Option B, in a smaller form than this plan expected: the bare-metal dom0 run of 14 Dec (restore-steps.perf2bm.log) runs `qvm-backup-restore --verify-only` on a backup of two files, so the steps need no real backup. scrypt without `-f` stays as the comparison step.
+- The old steps (p=2^24) don't reproduce in a dom0: scrypt fails at once with "Cannot allocate memory" (time-p-dom0.log). The timing on the non-Qubes build host and the earlier test record are no longer cited.
+- Duration: measured 21 s, 85 s and 335 s for p=2^10, 2^12 and 2^14 in dom0; the extrapolation to p=2^18 is marked as one.
+- Corrections to this plan: the PR state ("not reviewed" isn't in the record); "minutes, not hours" for option B was an estimate, and the run measured 335 s.
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: blocking (GPT 6.3 Astra 4, Gemini 4 Neon 1, Gemini 4 Carbon 2). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-2/RESPONSES.md.
+- B stays. No memory figure; the timing is "roughly proportional in these three runs", the estimate states its assumption.
+- One permalink (line 316) with the reason for `-f` from its commit (#4683); the full-restore inference is gone, and the one limitation says what was tested.
+- The excerpt under Actual shows only the two commands and their output; the fold is unchanged.
+- The proof folder now holds the dom0 run that the body cites (script, raw log, README) and is linked with the token TRACKER_SHA.
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: incomplete, one valid critique (GPT 6.3 Astra 2 blocking, both on the proof folder). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11401/round-3/RESPONSES.md.
+- The proof README states the one package `rpm -V` checked, and says the script is the record of what ran, not a tool to reuse.
+- Body: "several minutes" in the summary; the denial-of-service sentence rests on the rejection the run shows; the run's timing is told as a run; one referent per pronoun.
+- Round 4 is the last regular round.

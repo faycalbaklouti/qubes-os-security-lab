@@ -25,3 +25,7 @@ Tracker = faycalbaklouti/qubes-os-security-lab. Snapshot = GITHUB-SNAPSHOT of 14
 - Steps: `probe/nested-run.sh` runs `qemu-system-x86_64 -enable-kvm` with the given hypervisor and `probe/nested/vmlinuz` plus `probe/nested/initramfs.cpio.gz` as modules; `probe/init` uses `/bin/busybox`, loads `/xen-privcmd.ko`, runs `/domctl-probe` and ends with `poweroff -f`. `probe/domctl-probe.c` includes `xenpub/xen.h` and `xenpub/domctl.h` ("symlink to <xen-src>/xen/include/public").
 - PV dom0 kernel: proof README "How it was run" (the host's Ubuntu kernel plus a busybox initramfs).
 - Explicit-ID run on Qubes OS: QubesOS/qubes-vmm-xen#226 table rows 1 and 2 ("the next `createdomain` never returns (the session gave up after 90 s)"; with the PR, a test qube went through create, start, `qvm-run`, shutdown and removal).
+
+## Round-5 change (Claude Opus 5.5, 15 Dec 2026), with source
+
+- Record link of the Qubes OS run of the explicit-ID case: tracker f6a22c2fc92eb240113d6f393cae928f98a0f1ad proofs/QubesOS__qubes-vmm-xen__226/README.md, table row "Stock release4.3 (9a0e6ec386ae) | ret=-1 errno=22 (Invalid argument) | Hung indefinitely in hypercall (domctl_lock leaked; did not return within 90 s)". The raw log of that run is named e2e-..., which the style checker rejects, so the body links the README.

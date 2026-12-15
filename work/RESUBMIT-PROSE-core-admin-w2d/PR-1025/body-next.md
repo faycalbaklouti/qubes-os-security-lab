@@ -1,10 +1,10 @@
-No disposable can be created from a disposable template whose creator qube no longer exists, and the tools print "Got empty response from qubesd". A paranoid mode restore leaves such templates: its disposable, `disp-backup-restore`, creates the restored qubes, which keep the tag `created-by-disp-backup-restore` after that disposable is removed. Adding a `created-by-*` tag that names a removed qube fails the same way.
+No disposable can be created from a disposable template whose creator qube no longer exists, and the tools print "Got empty response from qubesd". A paranoid mode restore leaves such templates: the restore disposable creates the restored qubes and is removed afterwards, but the qubes keep its tag `created-by-disp-backup-restore`. `qvm-tags` fails the same way when it adds a `created-by-*` tag that names a qube that no longer exists.
 
-A new disposable copies its template's tags. When a `created-by-*` tag is added, the admin and gui extensions look up the creator to apply its features. That lookup raises `KeyError` once the creator is gone, so qubesd sends an empty response. Both handlers now skip the creator's features in that case. Disposables still copy the tag, so policy rules on `@tag:created-by-*` match as before.
+A new disposable copies its template's tags. When a `created-by-*` tag is added to a qube, a handler in qubesd's admin extension and one in its GUI extension look up the creator to apply its features. That lookup raises `KeyError` once the creator is gone, and qubesd logs it as an unhandled exception without answering. Both handlers now skip the creator's features in that case. Disposables still copy the tag, so policy rules on `@tag:created-by-*` match as before.
 
-I tested it on Qubes OS 4.3.2 in a virtual machine, with a disposable template restored in paranoid mode and `qubes-core-dom0` 4.3.53 stock, rebuilt with this change, and stock again. With the change, named and unnamed disposables are created from that template, the tag can be added, and qubesd logs no `KeyError`, while stock fails each of these steps both times. A creator that exists still passes on its tag and GUI qube. The two new tests fail on `main` and pass with the change. Test record with the full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/36a8911223cec98769b63613604ef0ef2423cc33/proofs/QubesOS__qubes-core-admin__created-by-removed-qube/README.md
+I tested the fix on Qubes OS 4.3.2 in a virtual machine, with a disposable template restored in paranoid mode. The runs used `qubes-core-dom0` 4.3.53 stock, then rebuilt with the commit's two guards, then stock again. With the guards, a named disposable and a disposable for `qvm-run --dispvm` started from that template, and `qvm-tags` added the tag. Stock failed each of these steps in both runs. When the creator exists, its features still apply. The two new unit tests fail on `main` and pass with the commit. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/36a8911223cec98769b63613604ef0ef2423cc33/proofs/QubesOS__qubes-core-admin__created-by-removed-qube/README.md) has the full logs, including the `live/` files named in the folds.
 
-Qubes OS 4.3 is affected too. On `release4.3` the lines around the change differ, so the cherry-pick conflicts and needs a small manual fix.
+Qubes OS 4.3 is affected. The cherry-pick onto `release4.3` will conflict in the surrounding lines, but the guarded line is the same there.
 
 <details><summary>Before: stock qubes-core-dom0 4.3.53</summary>
 
@@ -33,7 +33,36 @@ qvm-tags: error: no such domain: 'named-disp'
 (1 lines about application menus cut; full log: live/02-stock.log)
 2026-12-14T14:59:44+00:00 dom0 qubesd[2695]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Create.DispVM' dest=b'dom0' arg=b'office-dvm' len(untrusted_payload)=33
 2026-12-14T14:59:44+00:00 dom0 qubesd[2695]: Traceback (most recent call last):
-(30 traceback lines cut; full log: live/02-stock.log)
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     response = await self.mgmt.execute(
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:         untrusted_payload=untrusted_payload
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1305, in _vm_create
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     vm = self.app.add_new_vm(vm_class, **kwargs)
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1439, in add_new_vm
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     return self.domains.add(cls(self, None, qid=qid, **kwargs))
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:                             ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 405, in __init__
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     self.tags.update(template.tags)
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 176, in update
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     self.add(elem)
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     ~~~~~~~~^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:         event, kwargs, pre_event=pre_event
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     effect = func(self, event, **kwargs)
 2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T14:59:44+00:00 dom0 qubesd[2695]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -49,7 +78,44 @@ qvm-tags: error: no such domain: 'named-disp'
 (1 lines about application menus cut; full log: live/02-stock.log)
 2026-12-14T14:59:47+00:00 dom0 qubesd[2695]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.CreateDisposable' dest=b'office-dvm' arg=b'' len(untrusted_payload)=0
 2026-12-14T14:59:47+00:00 dom0 qubesd[2695]: Traceback (most recent call last):
-(38 traceback lines cut; full log: live/02-stock.log)
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     response = await self.mgmt.execute(
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:         untrusted_payload=untrusted_payload
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1344, in create_disposable
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     dispvm = await qubes.vm.dispvm.DispVM.from_appvm(appvm)
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 789, in from_appvm
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     dispvm = await cls.gen_disposable(appvm, preload=preload, **kwargs)
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 827, in gen_disposable
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     dispvm = app.add_new_vm(
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:         cls, template=appvm, auto_cleanup=True, **kwargs
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1439, in add_new_vm
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     return self.domains.add(cls(self, None, qid=qid, **kwargs))
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:                             ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 405, in __init__
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     self.tags.update(template.tags)
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 176, in update
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     self.add(elem)
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     ~~~~~~~~^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:         event, kwargs, pre_event=pre_event
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     effect = func(self, event, **kwargs)
 2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T14:59:47+00:00 dom0 qubesd[2695]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -66,7 +132,44 @@ CreateDisposable failed: QubesDaemonAccessError: Got empty response from qubesd.
 (1 lines about application menus cut; full log: live/02-stock.log)
 2026-12-14T14:59:55+00:00 dom0 qubesd[2695]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.CreateDisposable' dest=b'office-dvm' arg=b'' len(untrusted_payload)=0
 2026-12-14T14:59:55+00:00 dom0 qubesd[2695]: Traceback (most recent call last):
-(38 traceback lines cut; full log: live/02-stock.log)
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     response = await self.mgmt.execute(
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:         untrusted_payload=untrusted_payload
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1344, in create_disposable
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     dispvm = await qubes.vm.dispvm.DispVM.from_appvm(appvm)
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 789, in from_appvm
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     dispvm = await cls.gen_disposable(appvm, preload=preload, **kwargs)
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 827, in gen_disposable
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     dispvm = app.add_new_vm(
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:         cls, template=appvm, auto_cleanup=True, **kwargs
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1439, in add_new_vm
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     return self.domains.add(cls(self, None, qid=qid, **kwargs))
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:                             ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 405, in __init__
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     self.tags.update(template.tags)
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 176, in update
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     self.add(elem)
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     ~~~~~~~~^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:         event, kwargs, pre_event=pre_event
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     effect = func(self, event, **kwargs)
 2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T14:59:55+00:00 dom0 qubesd[2695]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -93,7 +196,28 @@ guivm-dom0
 (10 lines about application menus cut; full log: live/02-stock.log)
 2026-12-14T14:59:58+00:00 dom0 qubesd[2695]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.tag.Set' dest=b'plain' arg=b'created-by-disp-backup-restore' len(untrusted_payload)=0
 2026-12-14T14:59:58+00:00 dom0 qubesd[2695]: Traceback (most recent call last):
-(22 traceback lines cut; full log: live/02-stock.log)
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     response = await self.mgmt.execute(
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:         untrusted_payload=untrusted_payload
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 625, in vm_tag_set
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     self.dest.tags.add(self.arg)
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:         event, kwargs, pre_event=pre_event
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     )
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     ^
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     effect = func(self, event, **kwargs)
 2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T14:59:58+00:00 dom0 qubesd[2695]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -211,7 +335,7 @@ plain|AppVM|Halted|fedora-44-xfce
 
 </details>
 
-<details><summary>After: qubes-core-dom0 4.3.53 rebuilt with this change (package swap, all steps, swap back)</summary>
+<details><summary>After: qubes-core-dom0 4.3.53 rebuilt with the commit's two guards (package swap, all steps, swap back)</summary>
 
 ```
 === INSTALL THE REBUILT PACKAGE ===
@@ -491,7 +615,36 @@ qvm-tags: error: no such domain: 'named-disp'
 (1 lines about application menus cut; full log: live/04-stock-again.log)
 2026-12-14T15:34:26+00:00 dom0 qubesd[84070]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.Create.DispVM' dest=b'dom0' arg=b'office-dvm' len(untrusted_payload)=33
 2026-12-14T15:34:26+00:00 dom0 qubesd[84070]: Traceback (most recent call last):
-(30 traceback lines cut; full log: live/04-stock-again.log)
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     response = await self.mgmt.execute(
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:         untrusted_payload=untrusted_payload
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1305, in _vm_create
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     vm = self.app.add_new_vm(vm_class, **kwargs)
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1439, in add_new_vm
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     return self.domains.add(cls(self, None, qid=qid, **kwargs))
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:                             ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 405, in __init__
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     self.tags.update(template.tags)
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 176, in update
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     self.add(elem)
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     ~~~~~~~~^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:         event, kwargs, pre_event=pre_event
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     effect = func(self, event, **kwargs)
 2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T15:34:26+00:00 dom0 qubesd[84070]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -507,7 +660,44 @@ qvm-tags: error: no such domain: 'named-disp'
 (1 lines about application menus cut; full log: live/04-stock-again.log)
 2026-12-14T15:34:29+00:00 dom0 qubesd[84070]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.CreateDisposable' dest=b'office-dvm' arg=b'' len(untrusted_payload)=0
 2026-12-14T15:34:29+00:00 dom0 qubesd[84070]: Traceback (most recent call last):
-(38 traceback lines cut; full log: live/04-stock-again.log)
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     response = await self.mgmt.execute(
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:         untrusted_payload=untrusted_payload
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1344, in create_disposable
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     dispvm = await qubes.vm.dispvm.DispVM.from_appvm(appvm)
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 789, in from_appvm
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     dispvm = await cls.gen_disposable(appvm, preload=preload, **kwargs)
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 827, in gen_disposable
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     dispvm = app.add_new_vm(
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:         cls, template=appvm, auto_cleanup=True, **kwargs
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1439, in add_new_vm
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     return self.domains.add(cls(self, None, qid=qid, **kwargs))
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:                             ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 405, in __init__
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     self.tags.update(template.tags)
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 176, in update
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     self.add(elem)
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     ~~~~~~~~^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:         event, kwargs, pre_event=pre_event
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     effect = func(self, event, **kwargs)
 2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T15:34:29+00:00 dom0 qubesd[84070]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -524,7 +714,44 @@ CreateDisposable failed: QubesDaemonAccessError: Got empty response from qubesd.
 (1 lines about application menus cut; full log: live/04-stock-again.log)
 2026-12-14T15:34:37+00:00 dom0 qubesd[84070]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.CreateDisposable' dest=b'office-dvm' arg=b'' len(untrusted_payload)=0
 2026-12-14T15:34:37+00:00 dom0 qubesd[84070]: Traceback (most recent call last):
-(38 traceback lines cut; full log: live/04-stock-again.log)
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     response = await self.mgmt.execute(
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:         untrusted_payload=untrusted_payload
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 1344, in create_disposable
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     dispvm = await qubes.vm.dispvm.DispVM.from_appvm(appvm)
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 789, in from_appvm
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     dispvm = await cls.gen_disposable(appvm, preload=preload, **kwargs)
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 827, in gen_disposable
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     dispvm = app.add_new_vm(
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:         cls, template=appvm, auto_cleanup=True, **kwargs
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/app.py", line 1439, in add_new_vm
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     return self.domains.add(cls(self, None, qid=qid, **kwargs))
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:                             ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/dispvm.py", line 405, in __init__
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     self.tags.update(template.tags)
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 176, in update
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     self.add(elem)
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     ~~~~~~~~^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:         event, kwargs, pre_event=pre_event
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     effect = func(self, event, **kwargs)
 2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T15:34:37+00:00 dom0 qubesd[84070]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -550,7 +777,28 @@ guivm-dom0
 ### $ journalctl -u qubesd --since '2026-12-14 15:34:38' | grep -v pam_unix
 2026-12-14T15:34:39+00:00 dom0 qubesd[84070]: ERROR: unhandled exception while calling src=b'dom0' meth=b'admin.vm.tag.Set' dest=b'plain' arg=b'created-by-disp-backup-restore' len(untrusted_payload)=0
 2026-12-14T15:34:39+00:00 dom0 qubesd[84070]: Traceback (most recent call last):
-(22 traceback lines cut; full log: live/04-stock-again.log)
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/__init__.py", line 339, in respond
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     response = await self.mgmt.execute(
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:                ^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:         untrusted_payload=untrusted_payload
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/api/admin.py", line 625, in vm_tag_set
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     self.dest.tags.add(self.arg)
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/vm/__init__.py", line 186, in add
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     self.vm.fire_event("domain-tag-add:" + elem, tag=elem)
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 201, in fire_event
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     sync_effects, async_effects = self._fire_event(
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:                                   ~~~~~~~~~~~~~~~~^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:         event, kwargs, pre_event=pre_event
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     )
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     ^
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/events.py", line 170, in _fire_event
+2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     effect = func(self, event, **kwargs)
 2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:   File "/usr/lib/python3.13/site-packages/qubes/ext/gui.py", line 184, in set_guivm_on_created_by
 2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:     created_by = vm.app.domains[tag.partition("created-by-")[2]]
 2026-12-14T15:34:39+00:00 dom0 qubesd[84070]:                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -645,6 +893,6 @@ Fixes QubesOS/qubes-issues#8618
 Fixes QubesOS/qubes-issues#9963
 Fixes QubesOS/qubes-issues#9256
 
-Models used: patch and verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. For the first version, the review is unknown and the text was by Gemini 4 Carbon and unknown.
+Models used: patch and verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5. The first version's review isn't recorded, and its text was by Gemini 4 Carbon and an unknown model.
 
 Written with AI assistance.

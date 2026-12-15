@@ -1,20 +1,25 @@
 ### Qubes OS release
 
-R4.3.2 (`xen-hvm-stubdom-linux-4.3.4-1.fc41`)
+Qubes OS 4.3.2 (`xen-hvm-stubdom-linux-4.3.4-1.fc41`)
 
 ### Brief summary
 
-An HVM qube can't move a BAR of its PCI device with a single 4-byte write while memory decoding is on. The BAR reads back the new address, but the device keeps answering at the old one until the guest writes the command register again. Normal use wasn't affected in my test: the Linux driver binds and works.
+An HVM qube can't move a BAR of its PCI device with a single 4-byte write while memory decoding is on. The BAR reads back the new address, but the device keeps answering at the old one until the guest turns memory decoding off and on again.
 
 ### Steps to reproduce
 
-1. Assign a PCI device to an HVM qube with `qvm-pci assign --required` and add `iomem=relaxed` to its kernelopts. I used the onboard xHCI controller with nothing plugged in, and the option `no-strict-reset=true`.
-2. In the qube, as root, unbind the driver and note BAR0: `setpci -s <dev> BASE_ADDRESS_0.L`
-3. Move BAR0 to a free address with one 4-byte write: `setpci -s <dev> BASE_ADDRESS_0.L=<new address and flags>`
+1. Create an HVM qube from `fedora-44-xfce` with no net qube, called `test-hvm` here. Give it the PCI device, let it read `/dev/mem`, and start it:
+   ```
+   qvm-prefs test-hvm kernelopts "swiotlb=2048 iomem=relaxed"
+   qvm-pci assign --required --option no-strict-reset=true test-hvm dom0:00_14.0
+   qvm-start test-hvm
+   ```
+2. In the qube, as root, unbind the driver of the device and read BAR0: `setpci -s <dev> BASE_ADDRESS_0.L`
+3. Leave memory decoding on and move BAR0 to a free address with one 4-byte write that keeps its low flag bits, for example `setpci -s <dev> BASE_ADDRESS_0.L=0xf2030004` for a BAR0 of `0xf2010004`.
 4. Read 32 bits at the old and at the new address through `/dev/mem`.
-5. Turn memory decoding off and on again with two writes to `COMMAND.W`, then read both addresses again.
+5. Turn memory decoding off and on with two writes to `COMMAND.W`, then read both addresses again.
 
-[t6l-pt-guest.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/t6l-pt-guest.py) runs steps 2 to 5.
+The [guest script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/t6l-pt-guest.py) runs steps 2 to 5 for the device I used, the onboard xHCI controller `8086:43ed` with a 64 KiB BAR0 and nothing plugged in. It also moves BAR0 back, rebinds the driver and runs `lsusb`.
 
 ### Expected behavior
 
@@ -22,32 +27,32 @@ After step 3 the device answers at the new address, and the old address reads `0
 
 ### Actual behavior
 
-After step 3 the device still answers at the old address. It moves only after step 5:
+After step 3 the device still answers at the old address. The mapping changes only after the toggle of step 5. The script numbers the BAR write 1 and the toggle 2:
 
 ```
 [1 after 4-byte BAR0 write] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
 [2 after COMMAND toggle] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0xffffffff | new 0xf2030000+0 = 0x01200080
 ```
 
-`0x01200080` is the first register of the controller, and an unmapped address reads `0xffffffff`.
+At offset 0 the controller returns `0x01200080`, and an unmapped address returns `0xffffffff`.
 
 ### Additional information
 
-The cause is in the QEMU patch that Qubes adds to save config writes back ([patch 0005, line 51](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/blob/45b6b8687b080947b2643910c5897ad3d95ddc50/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch#L51) in 4.3.4):
+I think the cause is in patch 0005 of the stubdomain QEMU, "Save back data only for declared registers" ([lines 51 to 76](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/blob/45b6b8687b080947b2643910c5897ad3d95ddc50/qemu/patches/0005-hw-xen-xen_pt-Save-back-data-only-for-declared-regis.patch#L51-L76) in 4.3.4). Line 51 builds the mask of the emulated bytes:
 
 ```c
 emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
 ```
 
-For a 4-byte register this shifts an `int` by 32 bits, which is undefined. The shipped build then skips the save-back for a BAR, as the trace shows. I think the mask comes out as 0 there. QubesOS/qubes-vmm-xen-stubdom-linux#65 fixed the same kind of shift a few lines below (for #9003). `main` has the same line.
+For a 4-byte register this shifts an `int` by 32 bits, which is undefined. On x86 the CPU masks the shift count, so `1 << 32` gives 1 and the mask probably comes out as 0. The save-back loop below it then never calls `pci_default_write_config()` for the BAR, and QEMU doesn't remap it. The trace fits this, since the mapping moves when the 2-byte `COMMAND` writes go through that call. QubesOS/qubes-vmm-xen-stubdom-linux#65 fixed the same kind of shift inside that loop (#8631, #8783, #9003). I found the same line on `main` at 33cfacfd but didn't run that build.
 
-The loop also passes the value that goes to the real device instead of the emulated bytes. So after the guest driver ran, the cache line size register read `0x00`, although the guest had written `0x10`.
+The save-back loop also passes the value that goes to the real device, not the emulated bytes. So the cache line size, at offset `0x0c`, read `0x00` with the shipped build after the guest driver ran. With the fixed build it read `0x10` ([log of the fixed build](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/pt-pt5.log)).
 
-I tested a change that fixes both: [xen_pt-patch0005-fix.diff](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/xen_pt-patch0005-fix.diff). With it the device moved right after step 3, and the driver and `lsusb` worked as before. Fixing only the shift probably isn't enough, because the loop would then write the host address of a BAR into the emulated config.
+I rebuilt QEMU with [a change to `hw/xen/xen_pt.c` on top of patch 0005](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/xen_pt-patch0005-fix.diff) that fixes both. With it BAR0 moved right after the write, while a rebuild without the change behaved like the shipped build. In all three runs the Linux driver rebound and `lsusb` listed both xHCI root hubs. From reading the BAR handler, I think fixing only the shift isn't enough, because the loop would then write the host address of a BAR into the emulated config.
 
-I don't see a security impact: the qube only gets a wrong view of a device it already controls. A guest probably hits this only if it moves a BAR without turning decoding off first.
+I don't see a security impact: the qube only gets a wrong view of a device it already controls. Every 4-byte emulated register takes this path, such as the BARs and the ROM BAR, but I tested only BAR0. Linux turns decoding off before it moves a 64-bit BAR, and hvmloader programs BARs with decoding off, so I think ordinary Linux guests don't hit the stale mapping.
 
-I tested on bare metal (Xeon E-2386G with VT-d, xHCI `8086:43ed`, HVM qube on `fedora-44-xfce`). [Logs and scripts](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005)
+I tested on bare metal with VT-d (Xeon E-2386G). The [logs and scripts](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005) cover the shipped build, the rebuild without the change and the fixed build.
 
 <details><summary>Guest trace with the shipped stubdomain</summary>
 
@@ -100,6 +105,6 @@ Bus 003 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2.
+Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, title first written by Claude Opus 5.5 (posting step unknown).
 
 Written with AI assistance.

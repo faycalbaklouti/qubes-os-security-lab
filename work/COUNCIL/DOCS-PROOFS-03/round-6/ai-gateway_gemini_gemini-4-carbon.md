@@ -1,0 +1,1 @@
+I read this as running mechanical and factual verification on the 6 rewritten proof pages against `/srv/lanes/DOCS-PROOFS-03/tracker` and `style_check.py`. I'll stop when all links, fenced excerpts, numbers, status claims, and D0 checks are audited.

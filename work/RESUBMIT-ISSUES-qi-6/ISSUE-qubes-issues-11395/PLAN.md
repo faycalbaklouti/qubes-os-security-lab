@@ -31,3 +31,7 @@ Choice: D1a, D2a, D3, D4.
 ## Decision after round 1
 
 D1a (video kept under the media rule, screenshot linked from '0 min'); D2a in three sentences; D3 with a permalink to apply_rules() at 55a87fe and no unit-test claim; D4. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

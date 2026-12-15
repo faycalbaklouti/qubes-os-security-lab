@@ -1,0 +1,20 @@
+commit 2e2737bfd4ae4710965fa8c5e1c3bc86b9fa3786
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+
+daemon, agent: chunk control-vchan payloads over 4 KiB
+
+ctrl_vchan uses a 4096-byte ring in both directions, while service names
+and command lines can reach MAX_SERVICE_NAME_LEN (65000) and
+MAX_QREXEC_CMD_LEN (65535) bytes. Commit dbc3ac84 switched qrexec-agent
+trigger sending to write_vchan_all(), leaving qrexec-daemon reading
+MSG_TRIGGER_SERVICE3/4 with libvchan_recv() and forwarding
+MSG_EXEC_CMDLINE/MSG_JUST_EXEC with libvchan_send(), and leaving target
+qrexec-agent reading exec_params with libvchan_recv(). Payloads over
+4096 bytes returned -1 on libvchan-xen (exiting qrexec-daemon or
+qrexec-agent) and deadlocked on libvchan-socket.
+
+Use read_vchan_all() and write_vchan_all() on these control-vchan paths
+and reject zero-byte returns in txrx-vchan helpers.
+
+Fixes QubesOS/qubes-issues#11377
+

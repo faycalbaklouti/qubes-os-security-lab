@@ -1,6 +1,6 @@
 # EXP-U39 Xen MSI, MSI-X and IOMMU bugs under Xen's own security policy
 
-Three of the seven bugs are security issues under Xen's own rules. All three were reproduced on the shipped Qubes OS 4.3.2 hypervisor and on a rebuild of the same source, and went away with a test change:
+Three of the seven bugs are security issues under Xen's own rules. The effect of each one occurred on the shipped Qubes OS 4.3.2 hypervisor and on my rebuild of the same source, and didn't occur in the runs of a build with test changes:
 
 - 08: an HVM guest with an assigned MSI-X device can crash the host.
 - 02: a guest can leave its device's MSI-X bookkeeping in Xen broken, so the device's next owner gets no MSI-X interrupts.
@@ -59,8 +59,8 @@ Passthrough caveats, for 08, 02 and 09: the IOMMU was on with interrupt remappin
 
 ## Question 2: is the effect a security issue there?
 
-- 08, host crash: yes, "a crash ... fatal fault". `FATAL PAGE FAULT` in `msixtbl_addr_to_desc()` on list poison, release build.
-- 02, the next owner loses MSI-X for the device: yes, "denial of service ... of another domain". The next owner (an HVM qube in the test) saw its device model fail every MSI-X mapping with `-ENODATA` and got no interrupts from the device. Limits: only the device the attacking guest had; the device needs both MSI and MSI-X (most NICs, USB and NVMe controllers do); the state stays in Xen until the device's PCI state is rebuilt (a host reboot in these runs; nothing else was tried).
+- 08, host crash: yes, "a crash ... fatal fault". `GENERAL PROTECTION FAULT` in `msixtbl_addr_to_desc()` on the list-poison address, release build, 3 of 3 runs.
+- 02, the next owner loses MSI-X for the device: yes, "denial of service ... of another domain". The next owner (an HVM qube in the test) saw its device model fail every MSI-X mapping with `-ENODATA` and got no interrupts from the device. Limits: only the device the attacking guest had, and only a device with both MSI and MSI-X. The state stayed in Xen until a host reboot; nothing else was tried.
 - 09, the new owner's vectors masked: yes, "denial of service ... of another domain". dom0 didn't see a USB tablet until the old owner unmasked. The old owner also reads one mask bit per vector of the new owner, a small disclosure of other-domain state.
 - 01, 03, 04, 05: the effects (host crash, another device's interrupts lost) would qualify, but step 1 already excludes the trigger.
 
@@ -74,22 +74,22 @@ Private nested lab, Qubes OS 4.3.2 under KVM with emulated VT-d and interrupt re
 
 | Bug | Arm 1, shipped | Arm 2, with the test changes | Arm 3, changes reverted |
 |---|---|---|---|
-| 08 | crash after 675 s (sys-net) | no crash in 1,200 s, 19,437 toggles | pending, 1,800 s budget |
+| 08 | crash after 675 s (sys-net) | no crash in 1,200 s, 19,437 toggles | crash after 38 s |
 | 02 | attack: next owner's USB broken; control: works | attack and control: work | attack: broken |
 | 09 | tablet not seen while masked, seen after unmask | the stale write doesn't reach dom0's vector | tablet not seen while masked |
 | 01 | dom0's AHCI entry overwritten | kept | overwritten |
 | 03 | crash, `GENERAL PROTECTION FAULT` | `-EDOM`, host up | crash |
-| 05 | crash, `FATAL PAGE FAULT` | `-EINVAL`, host up | pending |
-| 04 | `-EBUSY`, host up (not reproduced) | `-EINVAL` | pending |
+| 05 | crash, `FATAL PAGE FAULT` | `-EINVAL`, host up | crash |
+| 04 | `-EBUSY`, host up (not reproduced), twice | `-EINVAL` | `-EBUSY` |
 
-The test changes are internal, never sent: 08 unlinks with `list_del_rcu()` and frees after an RCU grace period; 02 makes `__pci_enable_msi()` return `-EBUSY` while MSI-X entries exist; 09 unbinds and unmaps the old owner's MSI pirqs in `deassign_device()`. Arm 2 is one build with all seven, so each arm-2 result shows only that the combined build fixes it.
+The test changes are internal, never sent: 08 unlinks with `list_del_rcu()` and frees after an RCU grace period; 02 makes `__pci_enable_msi()` return `-EBUSY` while MSI-X entries exist; 09 unbinds and unmaps the old owner's MSI pirqs in `deassign_device()`. Arm 2 is one build with all seven changes, so each arm-2 row is an observation of that combined build in these runs, not proof that one change fixes its bug. 02 was also run once more on the shipped build after the original stub domain images were restored (`rpm -V` clean): see the proof folder.
 
 ## Code and versions for the three security bugs
 
 - 08: `xen/arch/x86/msi.c` `msi_free_irq()` 545-567 unlinks with `list_del()` and frees with `xfree()` (564-565). `xen/arch/x86/hvm/vmsi.c` `msixtbl_addr_to_desc()` 201-222 walks `entry->pdev->msi_list` (216). Its callers hold only `msixtbl_rcu_lock` (`msixtbl_read()` 341, `msixtbl_write()` 414, `msixtbl_range()` 519, `msix_write_completion()` 767), which covers the domain's table entries, not `pdev->msi_list`. The walk has its current form since `43147e03e8` ("x86/MSI-X: cleanup", June 2015, first in RELEASE-4.6.0).
 - 02: `xen/arch/x86/msi.c` `__pci_enable_msi()` 1014-1019 calls `__pci_disable_msix()` on an MSI-X entry that stays mapped. That ends in `_pci_cleanup_msix()` (1142), which decrements `used_entries` (1082) and, at zero, drops the table and PBA from `mmio_ro_ranges` and zeroes `table.first` (1084-1105). When the entry is torn down later, `pci_disable_msi()` (1193-1198) runs the same cleanup again and `used_entries` wraps. `msix_capability_init()` then skips the table set-up (800) and returns `-ENODATA` because `table.first` is 0 (853-857). The `MSI-X already in use` path has its current form since `236e13ce60` (June 2015, RELEASE-4.6.0).
 - 09: `xen/drivers/passthrough/pci.c` `deassign_device()` 894-959 moves the device without undoing the old owner's MSI pirqs or its MSI-X table entry. `xen/arch/x86/hvm/vmsi.c` `msixtbl_find_entry()` 187-199 matches the guest address only, since `34097f0d30` (March 2009, RELEASE-4.0.0).
-- The same code is on `stable-4.19` `43da705865dd`, `stable-4.20` `539665a2a21a`, `stable-4.21` `2e40b1f2c8e3`, `stable-4.22` `1d52afd7cac4` and `staging` `217b999d4264` (checked by reading). Only x86 is affected. None of the 80 Qubes patches touches these files.
+- The same code is on `stable-4.19` `43da705865dd`, `stable-4.20` `539665a2a21a`, `stable-4.21` `2e40b1f2c8e3`, `stable-4.22` `1d52afd7cac4` and `staging` `217b999d4264` (checked by reading). The code involved is x86-only. None of the 80 Qubes patches touches these files.
 
 ## Duplicate search (2026-12-15, 15:00 UTC)
 

@@ -10,6 +10,7 @@ H=/home/user
 rm -rf "$H/xfers" "$H/formulas" "$H/serve" "$H/crafted"
 mkdir -p "$H/xfers/plain/sub" "$H/xfers/with space" "$H/xfers/hl" "$H/formulas" "$H/serve"
 echo "plain file" > "$H/xfers/plain/a.txt"
+echo "a single file" > "$H/xfers/single.txt"
 head -c 65536 /dev/urandom > "$H/xfers/plain/sub/b.bin"
 echo "space in the folder name" > "$H/xfers/with space/c.txt"
 echo "two names, one file" > "$H/xfers/hl/one.txt"
@@ -19,7 +20,7 @@ for n in _grains _modules top.sls my-valid-formula; do
     : > "$H/formulas/$n/clone.top"
 done
 echo "my-valid-formula: {}" > "$H/formulas/my-valid-formula/init.sls"
-for c in extra_home extra_salt cut1 cut2 long; do
+for c in extra_home extra_salt cut1 cut2 long hl_alias; do
     mkdir -p "$H/crafted/$c"
 done
 
@@ -39,16 +40,19 @@ def add_file(t, name, data):
     ti.size, ti.mode, ti.mtime = len(data), 0o644, now
     t.addfile(ti, io.BytesIO(data))
 
-def add_link(t, name, target):
+def add_link(t, name, target, kind=tarfile.SYMTYPE):
     ti = tarfile.TarInfo(name)
-    ti.type, ti.linkname, ti.mtime = tarfile.SYMTYPE, target, now
+    ti.type, ti.linkname, ti.mtime = kind, target, now
     t.addfile(ti)
+
+def add_hardlink(t, name, target):
+    add_link(t, name, target, tarfile.LNKTYPE)
 
 def build(case, members):
     path = os.path.join(out, case + ".tgz")
     with tarfile.open(path, "w:gz", format=tarfile.GNU_FORMAT) as t:
         for kind, *args in members:
-            {"d": add_dir, "f": add_file, "l": add_link}[kind](t, *args)
+            {"d": add_dir, "f": add_file, "l": add_link, "h": add_hardlink}[kind](t, *args)
     return path
 
 # The requested folder plus a .bashrc beside it (Fetch into ~).
@@ -66,6 +70,9 @@ data = open(p, "rb").read()
 open(p, "wb").write(data[: len(data) // 2])
 # A second fetch of the same folder, writing a file through that link.
 build("cut2", [("f", "payload/link/planted.txt", b"written outside the destination\n")])
+# The requested folder with a hard link to the .bash_history dom0 has in ~.
+build("hl_alias", [("d", "payload"), ("f", "payload/readme.txt", b"requested folder\n"),
+                   ("h", "payload/notes.txt", ".bash_history")])
 # A symlink followed by 100,000 entries.
 build("long", [("d", "payload"), ("l", "payload/a_link", "../../outside"), ("d", "payload/z")]
       + [("f", f"payload/z/f{i:06d}", b"") for i in range(100000)])

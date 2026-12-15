@@ -1,0 +1,193 @@
+== read 2026-12-15T15:23:02Z boot_id 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725
+== tags/branches
+v4.3.36
+667ef1d56137a2fcd3e625df233585d1d519b5ff
+e0746d6fe3540e4f0e8d62556d931290aa7f1511
+  origin/HEAD -> origin/main
+  origin/main
+  origin/main-staging
+  origin/release4.3
+  origin/release4.3-staging
+######## v4.3.36
+-- cleanup_tar2
+507:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+508-        '''Cleanup running :py:attr:`tar2_process`
+509-
+510-        :param wait: wait for it termination, otherwise method exit early if
+511-            process is still running
+512-        :param terminate: terminate the process if still running
+513-        '''
+514-        if self.tar2_process is None:
+515-            return
+516-        if terminate:
+517-            if self.import_process is not None:
+518-                self.tar2_process.terminate()
+519-            self.import_process.terminate()
+520-        if wait:
+521-            self.tar2_process.wait()
+-- worker exit code / raise in _restore_vm_data
+621:                if not proc.is_alive() and proc.exitcode != 0:
+1427:        if extract_proc.exitcode != 0:
+1444:    def _restore_vm_data(self, vms_dirs: list[str], vms_size: int,
+1607:            extract_proc.exitcode)
+1608:        if extract_proc.exitcode != 0:
+1958:    def restore_do(self, restore_info: dict) -> None:
+-- restore_do around _restore_vm_data call
+                    handlers[os.path.join(vm_info.subdir, 'notes.txt')] = \
+                        functools.partial(vm_info.vm.handle_notes_txt, vm)
+                    handlers[os.path.join(vm_info.subdir,
+                        'whitelisted-appmenus.list')] = \
+                        functools.partial(self._handle_appmenus_list, vm)
+        try:
+            self._restore_vm_data(vms_dirs=vms_dirs, vms_size=vms_size,
+                handlers=handlers)
+        except QubesException as err:
+            if self.options.verify_only:
+                raise
+            self.log.error('Error extracting data: %s', str(err))
+        finally:
+            if self.log.getEffectiveLevel() > logging.DEBUG:
+                shutil.rmtree(self.tmpdir)
+
+        if self.canceled:
+            raise BackupCanceledError("Restore canceled",
+                                      tmpdir=self.tmpdir)
+
+        self.log.info("-> Done.")
+        if not self.options.verify_only:
+            self.log.info("-> Please install updates for all the restored "
+                          "templates.")
+
+    def _restore_property(self, vm: QubesVM, prop: str,
+                          value: typing.Any) -> None:  # noqa: ANN401
+        '''Restore a single VM property, logging exceptions'''
+        try:
+######## origin/main
+-- cleanup_tar2
+512:    def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+513-        '''Cleanup running :py:attr:`tar2_process`
+514-
+515-        :param wait: wait for it termination, otherwise method exit early if
+516-            process is still running
+517-        :param terminate: terminate the process if still running
+518-        '''
+519-        if self.tar2_process is None:
+520-            return
+521-        if terminate:
+522-            if self.import_process is not None:
+523-                self.import_process.terminate()
+524-            self.tar2_process.terminate()
+525-        if wait:
+526-            self.tar2_process.wait()
+-- worker exit code / raise in _restore_vm_data
+627:                if not proc.is_alive() and proc.exitcode != 0:
+1447:        if extract_proc.exitcode != 0:
+1464:    def _restore_vm_data(self, vms_dirs: list[str], vms_size: int,
+1633:            extract_proc.exitcode)
+1634:        if extract_proc.exitcode != 0:
+1984:    def restore_do(self, restore_info: dict) -> None:
+-- restore_do around _restore_vm_data call
+                        functools.partial(vm_info.vm.handle_notes_txt, vm)
+                    handlers[os.path.join(vm_info.subdir,
+                        'whitelisted-appmenus.list')] = \
+                        functools.partial(self._handle_appmenus_list, vm)
+        extract_error = None
+        try:
+            self._restore_vm_data(vms_dirs=vms_dirs, vms_size=vms_size,
+                vms_max_size=vms_max_size, handlers=handlers)
+        except QubesException as err:
+            if self.options.verify_only:
+                raise
+            extract_error = err
+        finally:
+            if self.log.getEffectiveLevel() > logging.DEBUG:
+                shutil.rmtree(self.tmpdir)
+
+        if self.canceled:
+            raise BackupCanceledError("Restore canceled",
+                                      tmpdir=self.tmpdir)
+
+        if extract_error is not None:
+            # qubes restored so far are kept, but do not report success
+            raise QubesException(
+                'Error extracting data, restored qubes may be incomplete: '
+                '{}'.format(extract_error)) from extract_error
+
+        self.log.info("-> Done.")
+        if not self.options.verify_only:
+            self.log.info("-> Please install updates for all the restored "
+== commit 31cea81c
+31cea81 backup/restore: limit restored data to the size of the qubes' volumes
+The size recorded in the backup is the qube's disk usage when the backup
+started, but a running qube's data is exported as it was when the qube
+started, so it can be bigger, making the restore fail with "retrieved
+backup size exceed expected size". Limit the data to the size of the
+qube's volumes instead (recorded in the backup's qubes.xml), with a
+margin for tar headers, compression and small files. Keep the recorded
+size for dom0 home and backups without volume information.
+
+Also, do not report success when extracting data failed.
+
+QubesOS/qubes-issues#7198
+== is 31cea81c in v4.3.36?
+no
+== release4.3 contains it?
+origin/release4.3 no
+12,13c12,13
+<                 self.tar2_process.terminate()
+<             self.import_process.terminate()
+---
+>                 self.import_process.terminate()
+>             self.tar2_process.terminate()
+32a33
+>             assert self.tar2_current_file is not None
+39d39
+<         self.tar2_process = None
+            if self.import_process is not None:
+                self.import_process.join()
+        elif self.tar2_process.poll() is None:
+            return
+        self.collect_tar_output()
+        if self.tar2_process.stderr:
+            self.tar2_process.stderr.close()
+        if self.tar2_process.returncode != 0:
+            self.log.error(
+                "ERROR: unable to extract files for %s, tar "
+                "output:\n  %s",
+                    self.tar2_current_file,
+                    "\n  ".join(self.tar2_stderr))
+        else:
+            # Finished extracting the tar file
+            # if that was whole-directory archive, handle
+            # relocated files now
+            inner_name = self.tar2_current_file.rsplit('.', 1)[0] \
+                .replace(self.base_dir + '/', '')
+== main line numbers of the same lines
+536:                "ERROR: unable to extract files for %s, tar "
+e0746d6fe3540e4f0e8d62556d931290aa7f1511
+== v4.3.36 lines 1555-1566
+                    #
+                    # This all means that if the file was correctly verified
+                    # + decrypted, we will surely access the right file
+                    filename = self._verify_and_decrypt(filename)
+
+                if not self.options.verify_only:
+                    to_extract.put(os.path.join(self.tmpdir, filename))
+                else:
+                    os.unlink(os.path.join(self.tmpdir, filename))
+
+            if self.canceled:
+                raise BackupCanceledError("Restore canceled",
+== v4.3.36 lines 1994-2002
+                    handlers[vm_info.subdir] = self._handle_dom0
+                else:
+                    vms_size += int(vm_info.size)
+                    vms_dirs.append(vm_info.subdir)
+
+                    if self.options.verify_only:
+                        continue
+
+                    for name, volume in vm.volumes.items():
+== tracker HEAD 2463613b
+# QubesOS/qubes-core-admin-client#545: restore of a backup with a missing data chunk
+

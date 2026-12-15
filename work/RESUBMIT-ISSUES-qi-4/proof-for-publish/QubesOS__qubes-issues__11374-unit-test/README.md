@@ -36,8 +36,8 @@ This is a unit test. Nothing here ran on a Qubes OS system, and no qrexec policy
 
 ## Files
 
-- `run.log`: the commands and their complete output. Each test run starts with a few lines about package repositories: `run-tests` tries to install its dependencies first and has no network in the container.
+- `run.log`: the commands and their output. For the control run with the fix, only the last lines of the output were kept. Each test run starts with a few lines about package repositories: `run-tests` tries to install its dependencies first and has no network in the container.
 
-Models used: finding by unknown, verification by Claude Fable 5.2, text by Claude Fable 5.2.
+Models used: finding by unknown, verification by Claude Fable 5.2, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.

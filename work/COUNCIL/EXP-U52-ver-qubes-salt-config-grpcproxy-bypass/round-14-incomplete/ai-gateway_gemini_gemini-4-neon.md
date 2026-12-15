@@ -1,0 +1,8 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Paragraph 3, sentence 1 (`"The live run used qubes-core-qrexec 4.3.15 and the `relay-call` and agent of release v0.2.3."`, W1/T5): placing a definite article directly before the backticked binary name and linking the binaries to the release with a possessive preposition reads slightly stiffly | Optional polish: introduce the binaries in parallel without placing a definite article immediately before the backticked name, and link them to the release with a preposition indicating source rather than possession.
+
+CHOICE: Keep the artifact's chosen options (PLAN.md 1A, 2A, 3A, 4A, and the Round 11 narrow-scope decision): a public issue in `slchris/qubes-salt-config` where `salt/mgmt/remotevm/grpc-policy.sls` lives (no private reporting channel is enabled, and the maintainer pairs cross-repository work across `qubes-air` #90 and `qubes-salt-config` #3 rather than bundling unrelated repository fixes); plain prose paragraphs without headings (matching the maintainer's own prose style in `qubes-air` #90 and `qubes-salt-config` #3, #8, #9 as well as the `PRS.md` and `SECURITY-WRITING.md` norms, without imposing the work-plan acceptance headings the maintainer uses for internal specs); issue-first with a direct closing question offering a PR (since no Fable-authored three-run patch is ready yet); and proposing only the removal of lines 160-162 while keeping the deny on line 165, leaving line 164 (`@adminvm`) and comment cleanup for a follow-up PR because dom0 menu sync was checked only through `qrexec-policy-exec` policy resolution rather than an end-to-end menu sync.
+
+VERDICT: ready

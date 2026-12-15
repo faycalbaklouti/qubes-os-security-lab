@@ -1,0 +1,1 @@
+I read this as a council plan review task - read `PROMPT.md`, load the required Qubes review/communication skills, inspect all referenced artifacts and codebase facts, and deliver the exact review sections requested. I'll stop when the complete verification-backed review is delivered in the exact format specified by `PROMPT.md`.

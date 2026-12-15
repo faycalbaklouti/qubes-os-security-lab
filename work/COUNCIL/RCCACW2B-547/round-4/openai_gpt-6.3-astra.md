@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `qubesadmin/vm/__init__.py:510` | Keep the lookup in `QubesVM.klass`. Both callers need the same correction. The dictionary costs an allocation for each returned entry but avoids another Admin API call, preserves the existing access-denied fallback and leaves class reporting to qubesd. This follows [#499](https://github.com/QubesOS/qubes-core-admin-client/pull/499) and [#473](https://github.com/QubesOS/qubes-core-admin-client/pull/473).
+- Missing entry | Keep the documented limitation: a successful reply that omits dom0 now raises `KeyError` instead of `AssertionError`. The reported missing-qube test exercises a different path. Don't add a fallback without reproducing the filtered-reply case (C3.8).
+- `qubesadmin/tests/vm/properties.py:337` | Keep the existing fixture, numbered test, three sorted entries with dom0 in the middle, and `assertAllCalled()`. The test rejects both first-line and last-line shortcuts. The recorded fail/pass/fail results and live `qvm-remove` runs cover the library defect and its caller. No separate CLI test or packaging change is necessary (repository guide §§3–4; [#111](https://github.com/QubesOS/qubes-core-admin-client/pull/111)).
+- S3, W7: “Refreshing the cache then reads its class:” | Prefer “The client then reads the class of dom0 as it refreshes the cache:” to name the actor and remove the ambiguous possessive.
+- Commit message | Keep the imperative `vm:` subject, cause first, removal sequence, single traceback excerpt, one-line fix and final `Fixes` reference. The checker reports no failures. The prefix warning has [file-specific precedent](https://github.com/QubesOS/qubes-core-admin-client/commit/2f7d1ca). “isn't cached” describes the relevant state; “several” describes the general trigger. Neither informational finding requires a rewrite. Keep the fix and test together without a tool trailer, and leave full traces, proof links and disclosure to the PR body ([#457](https://github.com/QubesOS/qubes-core-admin-client/pull/457), [#499](https://github.com/QubesOS/qubes-core-admin-client/pull/499), D2.8).
+
+CHOICE: A. Keep the revision on the updated base. B hardcodes a class that qubesd already supplies. C couples a single-property lookup to collection-wide parsing without eliminating an existing duplicate implementation of the same operation. A preserves the existing call count and limits the change to the owner of the faulty assumption.
+
+VERDICT: ready

@@ -1,0 +1,13 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- #11348: The round 5 objection is resolved. The lead now reports the two failed starts from dom0. The template substitution, untested qrexec path and separate test of the fix remain explicit. | Keep this distinction (T7; [ISSUES.md, sections 4 and 8](../inputs/prose/ISSUES.md)).
+- #11369: The round 5 objection is resolved. “The cross-qube tests” limits the two-qube setup to the relevant experiments. The AMD boot check, topology check and overhead measurements retain their separate conditions. | Keep the qualifier and the distinction between measured results and inference (W4, T7; [SECURITY-WRITING.md, sections 3 and 4](../inputs/prose/SECURITY-WRITING.md)).
+- #11354: “With the fix from the pull request, the request returns, and later ones work” (W7, T7) leaves “work” ambiguous. After domain ID exhaustion, the next creation still returns `-12`. | “With the fix, the next request returns even when no domain IDs are available.” [DOCS.md, section 7](../inputs/prose/DOCS.md).
+- Grant cap: “the daemon stopped there and refused further windows” (W7, T7) is less precise than the result below it. The daemon refused two window dumps and accepted another after quota was released. | “With the 4,096-page cap, the daemon refused the next two window dumps.” [SECURITY-WRITING.md, section 4](../inputs/prose/SECURITY-WRITING.md).
+- Across the 26 pages, the decisions to lead with observed behavior, retain test conditions and exclusions, distinguish installed packages from standalone binaries and container tests, and link separate proof records are appropriate. The correction on #11352 and the uncertainty about which tests passed on #11374 should remain visible. | Keep those distinctions rather than shortening the pages at the expense of evidence. [DOCS.md, sections 2 and 7](../inputs/prose/DOCS.md), [PRS.md, sections 2.3 and 6](../inputs/prose/PRS.md).
+- The supplied phone and desktop renders show readable tables without horizontal clipping. The short excerpts, linked logs, screenshot comparisons, file lists and disclosure lines serve different purposes. | Keep the narrower tables and direct evidence links. These are proof READMEs, so the PR-body rule requiring folded traces does not require adding folds here. [DOCS.md, sections 3 and 5](../inputs/prose/DOCS.md), [PRS.md, section 2.5](../inputs/prose/PRS.md).
+
+CHOICE: Option B. Keep the existing proof pages and evidence paths, put the observed result and its limits first, and leave detailed verification available below. Both round 5 blockers are resolved. The two remaining wording suggestions are optional.
+
+VERDICT: ready

@@ -1,0 +1,518 @@
+From ecc1f18233a1f679a5cd9a783b9d059ae7961aa4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:27:02 +0000
+Subject: [PATCH 1/3] vm-file-editor: add the missing separator to the temp
+ path
+
+GetTempFilePath() joined the new temporary directory and the file name
+without a separator. Without it, vm-file-editor writes the file next to
+its temporary directory, as %TEMP%\<uuid><name>, and leaves the
+directory empty. The buffer already has room for the separator.
+---
+ src/qubes-rpc-services/vm-file-editor/vm-file-editor.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+index 4edbd7d..f03fed9 100644
+--- a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
++++ b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+@@ -147,7 +147,7 @@ WCHAR *GetTempFilePath(OUT WCHAR **tempDirPath)
+     if (!fullPath)
+         exit(ERROR_OUTOFMEMORY);
+ 
+-    StringCchPrintf(fullPath, cchFullPath, L"%s%s", *tempDirPath, fileName);
++    StringCchPrintf(fullPath, cchFullPath, L"%s\\%s", *tempDirPath, fileName);
+     return fullPath;
+ }
+ 
+-- 
+2.43.0
+
+
+From 510fc4d15dd9ada51455444c964079acd088a98e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:27:02 +0000
+Subject: [PATCH 2/3] vm-file-editor: open files only with approved handlers
+
+A qube allowed to call qubes.OpenInVM can send a program or a script,
+for example a .bat file, which Windows runs when vm-file-editor opens
+it with ShellExecuteEx("open").
+
+On its first run, vm-file-editor now stores the handler Windows has for
+each file type in the registry config. It leaves out known executable
+and installer file types, script hosts and loaders, programs that
+aren't .exe files, and handlers that need more than the path of the
+file. Later runs only read that list, so vm-file-editor doesn't approve
+changes to the Windows file associations made after that. When it can't
+create the list, for example without write access to HKLM, it approves
+nothing. A file without an approved handler opens in the text editor,
+FileEditor in the registry config or Notepad by default. The handler
+runs with CreateProcess().
+
+Fixes QubesOS/qubes-issues#11364
+---
+ .../vm-file-editor/vm-file-editor.c           | 267 ++++++++++++++++--
+ .../vm-file-editor/vm-file-editor.vcxproj     |   4 +-
+ 2 files changed, 247 insertions(+), 24 deletions(-)
+
+diff --git a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+index f03fed9..161cc93 100644
+--- a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
++++ b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+@@ -23,16 +23,31 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <stdlib.h>
+-#include <shellapi.h>
++#include <shlwapi.h>
+ #include <rpc.h>
+ #include <strsafe.h>
+ 
++#include <config.h>
+ #include <log.h>
+ #include <utf8-conv.h>
+ #include <qubes-io.h>
+ 
+ #include "dvm2.h"
+ 
++// Registry config of this service. FileEditor: path of the text editor for files without an
++// approved handler. Handlers: one REG_MULTI_SZ value per file extension (".pdf") with the
++// program and its fixed arguments, in which %1 stands for the file. vm-file-editor builds the
++// list on its first run.
++#define REG_CONFIG_MODULE L"vm-file-editor"
++#define REG_CONFIG_EDITOR_VALUE L"FileEditor"
++#define REG_CONFIG_HANDLERS_KEY L"Handlers"
++#define REG_CONFIG_HANDLERS_MODULE REG_CONFIG_MODULE L"\\" REG_CONFIG_HANDLERS_KEY
++#define REG_HANDLERS_PATH REG_CONFIG_KEY L"\\" REG_CONFIG_HANDLERS_MODULE
++#define REG_HANDLERS_NEW_PATH REG_HANDLERS_PATH L".new"
++
++// longest command of a handler
++#define HANDLER_MAX 2048
++
+ HANDLE g_stdIn = INVALID_HANDLE_VALUE;
+ HANDLE g_stdOut = INVALID_HANDLE_VALUE;
+ 
+@@ -211,6 +226,215 @@ cleanup:
+     return retval;
+ }
+ 
++static BOOL IsInList(IN const WCHAR *name, IN const WCHAR *const *list, IN size_t count)
++{
++    for (size_t i = 0; i < count; i++)
++    {
++        if (_wcsicmp(name, list[i]) == 0)
++            return TRUE;
++    }
++    return FALSE;
++}
++
++// Handlers that run, install or apply the file: types that "open" runs or applies, programs
++// that run scripts or load code, and programs that aren't .exe files (CreateProcess() runs .bat
++// and .cmd files with cmd.exe). AssocIsDangerous() knows the types Windows itself warns about;
++// the lists add the others.
++static BOOL IsDangerousHandler(IN const WCHAR *extension, IN const WCHAR *program)
++{
++    static const WCHAR *const types[] = {
++        L".exe", L".com", L".scr", L".pif", L".cpl", L".msc", L".bat", L".cmd", L".lnk", L".url",
++        L".scf", L".reg", L".chm", L".hta", L".js", L".jse", L".vbs", L".vbe", L".wsf", L".wsh",
++        L".wsc", L".sct", L".ps1", L".psm1", L".psd1", L".ps1xml", L".psc1", L".psc2", L".msh",
++        L".msi", L".msp", L".mst", L".msu", L".appref-ms", L".application", L".gadget",
++        L".settingcontent-ms", L".diagcab", L".msix", L".msixbundle", L".appx", L".appxbundle",
++        L".appinstaller", L".library-ms", L".search-ms", L".searchconnector-ms", L".theme",
++        L".themepack", L".deskthemepack", L".wsb", L".inf", L".shb", L".jnlp", L".vsto", L".iqy",
++        L".slk", L".rdp", L".website", L".xll", L".wll", L".xbap", L".iso", L".img", L".vhd",
++        L".vhdx", L".py", L".pyw", L".jar",
++    };
++    static const WCHAR *const programs[] = {
++        L"bash.exe", L"cmd.exe", L"control.exe", L"cscript.exe", L"dfsvc.exe", L"explorer.exe",
++        L"git-bash.exe", L"hh.exe", L"infdefaultinstall.exe", L"java.exe", L"javaw.exe",
++        L"javaws.exe", L"mmc.exe", L"msdt.exe", L"mshta.exe", L"msiexec.exe", L"msra.exe",
++        L"mstsc.exe", L"node.exe", L"perl.exe", L"php.exe", L"powershell.exe",
++        L"powershell_ise.exe", L"presentationhost.exe", L"pwsh.exe", L"py.exe", L"pyw.exe",
++        L"python.exe", L"pythonw.exe", L"regedit.exe", L"regsvr32.exe", L"ruby.exe",
++        L"rubyw.exe", L"rundll32.exe", L"sdiagnhost.exe", L"sh.exe", L"windowssandbox.exe",
++        L"wscript.exe", L"wsl.exe", L"wusa.exe",
++    };
++    const WCHAR *programName = PathFindFileName(program);
++
++    return _wcsicmp(PathFindExtension(programName), L".exe") != 0 || IsInList(extension, types, ARRAYSIZE(types)) ||
++        IsInList(programName, programs, ARRAYSIZE(programs)) || AssocIsDangerous(extension);
++}
++
++// On the first run, approve the handlers Windows has for each file type, except dangerous ones
++// and handlers that need more than the file. Later runs only read the list, so types and
++// handlers added to Windows afterwards aren't approved unless the list is removed.
++static void ApproveSystemHandlers(void)
++{
++    const ASSOCF flags = ASSOCF_NOTRUNCATE | ASSOCF_INIT_IGNOREUNKNOWN;
++    HKEY key;
++    LSTATUS status;
++
++    // Several files can be opened at once: one of them builds the list, the others wait for it.
++    HANDLE mutex = CreateMutex(NULL, FALSE, L"Local\\QubesVmFileEditorHandlers");
++    if (!mutex)
++    {
++        win_perror("CreateMutex");
++        return;
++    }
++    WaitForSingleObject(mutex, INFINITE);
++
++    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, REG_HANDLERS_PATH, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS)
++    {
++        RegCloseKey(key);
++        goto cleanup;
++    }
++
++    // Fill the list under another name, which an interrupted run may have left, and rename it
++    // only when it is complete.
++    RegDeleteTree(HKEY_LOCAL_MACHINE, REG_HANDLERS_NEW_PATH);
++    status = RegCreateKeyEx(HKEY_LOCAL_MACHINE, REG_HANDLERS_NEW_PATH, 0, NULL, 0, KEY_WRITE, NULL, &key, NULL);
++    if (status != ERROR_SUCCESS)
++    {
++        win_perror2(status, "RegCreateKeyEx");
++        goto cleanup;
++    }
++
++    WCHAR extension[256];
++    WCHAR command[HANDLER_MAX];
++    // the program and the arguments, never longer than the command, and two NULs
++    WCHAR handler[HANDLER_MAX + 2];
++
++    for (DWORD i = 0; ; i++)
++    {
++        DWORD cch = ARRAYSIZE(extension);
++        status = RegEnumKeyEx(HKEY_CLASSES_ROOT, i, extension, &cch, NULL, NULL, NULL, NULL);
++        if (status != ERROR_SUCCESS)
++            break;
++
++        // The program as Windows finds it in the command, then the arguments after it.
++        DWORD cchCommand = ARRAYSIZE(command);
++        cch = ARRAYSIZE(handler);
++        if (extension[0] != L'.' || !extension[1] ||
++            FAILED(AssocQueryString(flags, ASSOCSTR_COMMAND, extension, L"open", command, &cchCommand)) ||
++            FAILED(AssocQueryString(flags, ASSOCSTR_EXECUTABLE, extension, L"open", handler, &cch)))
++            continue;
++
++        size_t cchProgram = wcslen(handler);
++        BOOL quoted = command[0] == L'"';
++        if (_wcsnicmp(command + quoted, handler, cchProgram) != 0)
++            continue;
++        const WCHAR *args = command + quoted + cchProgram;
++        if ((quoted && *args++ != L'"') || (*args && *args != L' '))
++            continue;
++        while (*args == L' ')
++            args++;
++
++        // INVALID_FILE_ATTRIBUTES has the directory bit too, so this also refuses missing programs.
++        if (PathIsRelative(handler) || PathIsUNC(handler) || (GetFileAttributes(handler) & FILE_ATTRIBUTE_DIRECTORY) ||
++            IsDangerousHandler(extension, handler))
++            continue;
++
++        // The fixed arguments, with %1 where the file goes. %0, %L and %V also stand for the file
++        // and %* is dropped; any other placeholder needs the shell, so the handler isn't used.
++        WCHAR *out = handler + cchProgram + 1;
++        BOOL hasFile = FALSE;
++        BOOL usable = TRUE;
++        for (const WCHAR *c = args; *c && usable; c++)
++        {
++            if (*c != L'%')
++            {
++                *out++ = *c;
++            }
++            else if (c[1] && wcschr(L"01LlVv", c[1]) && !hasFile)
++            {
++                *out++ = L'%';
++                *out++ = L'1';
++                hasFile = TRUE;
++                c++;
++            }
++            else if (c[1] == L'*')
++            {
++                c++;
++            }
++            else
++            {
++                usable = FALSE;
++            }
++        }
++        *out++ = L'\0';
++        *out++ = L'\0';
++
++        if (!usable || !hasFile)
++            continue;
++
++        status = RegSetValueEx(key, extension, 0, REG_MULTI_SZ, (const BYTE *)handler, (DWORD)((out - handler) * sizeof(WCHAR)));
++        if (status != ERROR_SUCCESS)
++            break;
++    }
++
++    // Publish the list only when every file type was read and written.
++    if (status == ERROR_NO_MORE_ITEMS)
++        status = RegRenameKey(key, NULL, REG_CONFIG_HANDLERS_KEY);
++    RegCloseKey(key);
++    if (status != ERROR_SUCCESS)
++    {
++        win_perror2(status, "Building the handler list");
++        RegDeleteTree(HKEY_LOCAL_MACHINE, REG_HANDLERS_NEW_PATH);
++    }
++
++cleanup:
++    ReleaseMutex(mutex);
++    CloseHandle(mutex);
++}
++
++// "<program>" and its arguments with %1 replaced by the file's path, or with the path appended
++// in quotes when the arguments don't contain %1.
++static WCHAR *BuildCommandLine(IN const WCHAR *program, IN const WCHAR *arguments, IN const WCHAR *filePath)
++{
++    size_t cchCommandLine = wcslen(program) + wcslen(arguments) + wcslen(filePath) + 7;
++    WCHAR *commandLine = malloc(cchCommandLine * sizeof(WCHAR));
++    if (!commandLine)
++        return NULL;
++
++    const WCHAR *file = wcsstr(arguments, L"%1");
++    if (file)
++        StringCchPrintf(commandLine, cchCommandLine, L"\"%s\" %.*s%s%s", program, (int)(file - arguments), arguments, filePath, file + 2);
++    else
++        StringCchPrintf(commandLine, cchCommandLine, L"\"%s\" %s%s\"%s\"", program, arguments, *arguments ? L" " : L"", filePath);
++    return commandLine;
++}
++
++// Program and command line that open the file: the approved handler for its type, or else the
++// text editor.
++static WCHAR *GetEditorCommandLine(IN const WCHAR *filePath, OUT WCHAR *program, IN DWORD cchProgram)
++{
++    const WCHAR *extension = PathFindExtension(filePath);
++    // the longest value of the list and the NUL CfgReadMultiString() keeps after it
++    WCHAR handler[HANDLER_MAX + 3];
++    BOOL rootFallback;
++
++    // Only values of the list count, and only with a program and the arguments after it.
++    if (*extension && CfgReadMultiString(REG_CONFIG_HANDLERS_MODULE, extension, handler, ARRAYSIZE(handler), &rootFallback) == ERROR_SUCCESS &&
++        !rootFallback && handler[0] && wcslen(handler) + 1 < ARRAYSIZE(handler) &&
++        SUCCEEDED(StringCchCopy(program, cchProgram, handler)))
++    {
++        return BuildCommandLine(program, handler + wcslen(handler) + 1, filePath);
++    }
++
++    if (CfgReadString(REG_CONFIG_MODULE, REG_CONFIG_EDITOR_VALUE, program, cchProgram, NULL) != ERROR_SUCCESS || !program[0])
++    {
++        UINT cch = GetSystemDirectory(program, cchProgram);
++        if (!cch || cch >= cchProgram || FAILED(StringCchCat(program, cchProgram, L"\\notepad.exe")))
++            return NULL;
++    }
++
++    return BuildCommandLine(program, L"", filePath);
++}
++
+ int wmain(int argc, WCHAR *argv[])
+ {
+     UNREFERENCED_PARAMETER(argc);
+@@ -219,6 +443,7 @@ int wmain(int argc, WCHAR *argv[])
+     WCHAR *filePath = NULL;
+     int	exitCode = 1;
+     WCHAR *tempDir = NULL;
++    WCHAR *commandLine = NULL;
+ 
+     g_stdIn = GetStdHandle(STD_INPUT_HANDLE);
+     if (g_stdIn == INVALID_HANDLE_VALUE)
+@@ -250,38 +475,35 @@ int wmain(int argc, WCHAR *argv[])
+         goto cleanup;
+     }
+ 
+-    SHELLEXECUTEINFO sei;
+-    sei.cbSize = sizeof(sei);
+-    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_UNICODE;
+-    sei.hwnd = NULL;
+-    sei.lpVerb = L"open";
+-    sei.lpFile = filePath;
+-    sei.lpParameters = NULL;
+-    sei.lpDirectory = NULL;
+-    sei.nShow = SW_SHOW;
+-    sei.hProcess = NULL;
++    ApproveSystemHandlers();
+ 
+-    LogDebug("Opening '%s'", filePath);
+-
+-    if (!ShellExecuteEx(&sei))
++    WCHAR program[HANDLER_MAX];
++    commandLine = GetEditorCommandLine(filePath, program, ARRAYSIZE(program));
++    if (!commandLine)
+     {
+-        exitCode = win_perror("ShellExecuteEx");
+-        fprintf(stderr, "Editor startup failed: 0x%x\n", exitCode);
++        fprintf(stderr, "Failed to get the editor command line\n");
+         goto cleanup;
+     }
+ 
+-    if (sei.hProcess == NULL)
++    STARTUPINFO si = { .cb = sizeof(si) };
++    PROCESS_INFORMATION pi;
++
++    LogDebug("Opening '%s': %s", filePath, commandLine);
++
++    if (!CreateProcess(program, commandLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+     {
+-        fprintf(stderr, "Failed to start editor process\n");
+-        exitCode = ERROR_UNIDENTIFIED_ERROR;
++        exitCode = win_perror("CreateProcess");
++        fprintf(stderr, "Editor startup failed: 0x%x\n", exitCode);
+         goto cleanup;
+     }
+ 
++    CloseHandle(pi.hThread);
++
+     // Wait until child process exits.
+-    WaitForSingleObject(sei.hProcess, INFINITE);
++    WaitForSingleObject(pi.hProcess, INFINITE);
+ 
+     DWORD childExitCode;
+-    if (!GetExitCodeProcess(sei.hProcess, &childExitCode))
++    if (!GetExitCodeProcess(pi.hProcess, &childExitCode))
+     {
+         exitCode = win_perror("GetExitCodeProcess");
+         fprintf(stderr, "Cannot get editor exit code: 0x%x\n", exitCode);
+@@ -289,7 +511,7 @@ int wmain(int argc, WCHAR *argv[])
+     }
+ 
+     // Close child process handle.
+-    CloseHandle(sei.hProcess);
++    CloseHandle(pi.hProcess);
+ 
+     if (childExitCode != ERROR_SUCCESS)
+     {
+@@ -317,6 +539,7 @@ int wmain(int argc, WCHAR *argv[])
+     exitCode = ERROR_SUCCESS;
+ 
+ cleanup:
++    free(commandLine);
+     if (filePath)
+         DeleteFile(filePath);
+     if (tempDir)
+diff --git a/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj b/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
+index 9ab12ff..4c97574 100644
+--- a/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
++++ b/vs2022/qubes-rpc-services/vm-file-editor/vm-file-editor.vcxproj
+@@ -77,7 +77,7 @@
+     <Link>
+       <SubSystem>Console</SubSystem>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib</AdditionalDependencies>
++      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib;shlwapi.lib</AdditionalDependencies>
+     </Link>
+   </ItemDefinitionGroup>
+   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+@@ -96,7 +96,7 @@
+       <EnableCOMDATFolding>true</EnableCOMDATFolding>
+       <OptimizeReferences>true</OptimizeReferences>
+       <GenerateDebugInformation>true</GenerateDebugInformation>
+-      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib</AdditionalDependencies>
++      <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);windows-utils.lib;rpcrt4.lib;shlwapi.lib</AdditionalDependencies>
+     </Link>
+   </ItemDefinitionGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+-- 
+2.43.0
+
+
+From 176d2e22d2000a13a9aff1756abc3a4bdea3a2c3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 13:27:02 +0000
+Subject: [PATCH 3/3] vm-file-editor: wait for the processes the editor starts
+
+A launcher can start the program that shows the file and exit while
+that program still has the file open. vm-file-editor then stops
+waiting, so it doesn't send the changes back.
+
+Start the editor in a job object. After the editor exits, check the job
+once a second until its last process has exited, because Windows
+doesn't guarantee job notifications.
+---
+ .../vm-file-editor/vm-file-editor.c           | 39 ++++++++++++++++++-
+ 1 file changed, 38 insertions(+), 1 deletion(-)
+
+diff --git a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+index 161cc93..5056c91 100644
+--- a/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
++++ b/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c
+@@ -444,6 +444,7 @@ int wmain(int argc, WCHAR *argv[])
+     int	exitCode = 1;
+     WCHAR *tempDir = NULL;
+     WCHAR *commandLine = NULL;
++    HANDLE job = NULL;
+ 
+     g_stdIn = GetStdHandle(STD_INPUT_HANDLE);
+     if (g_stdIn == INVALID_HANDLE_VALUE)
+@@ -485,18 +486,37 @@ int wmain(int argc, WCHAR *argv[])
+         goto cleanup;
+     }
+ 
++    // The editor may start other processes and exit before they do, so it runs in a job.
++    job = CreateJobObject(NULL, NULL);
++    if (!job)
++    {
++        exitCode = win_perror("CreateJobObject");
++        fprintf(stderr, "Editor startup failed: 0x%x\n", exitCode);
++        goto cleanup;
++    }
++
+     STARTUPINFO si = { .cb = sizeof(si) };
+     PROCESS_INFORMATION pi;
+ 
+     LogDebug("Opening '%s': %s", filePath, commandLine);
+ 
+-    if (!CreateProcess(program, commandLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
++    if (!CreateProcess(program, commandLine, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi))
+     {
+         exitCode = win_perror("CreateProcess");
+         fprintf(stderr, "Editor startup failed: 0x%x\n", exitCode);
+         goto cleanup;
+     }
+ 
++    if (!AssignProcessToJobObject(job, pi.hProcess) || ResumeThread(pi.hThread) == (DWORD)-1)
++    {
++        exitCode = win_perror("AssignProcessToJobObject or ResumeThread");
++        fprintf(stderr, "Editor startup failed: 0x%x\n", exitCode);
++        TerminateProcess(pi.hProcess, exitCode);
++        CloseHandle(pi.hThread);
++        CloseHandle(pi.hProcess);
++        goto cleanup;
++    }
++
+     CloseHandle(pi.hThread);
+ 
+     // Wait until child process exits.
+@@ -521,6 +541,21 @@ int wmain(int argc, WCHAR *argv[])
+         goto cleanup;
+     }
+ 
++    // Then wait until the processes it started have exited. Windows doesn't guarantee job
++    // notifications, so check the job once a second.
++    while (TRUE)
++    {
++        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION jobInfo;
++        if (!QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &jobInfo, sizeof(jobInfo), NULL))
++        {
++            exitCode = win_perror("QueryInformationJobObject");
++            goto cleanup;
++        }
++        if (jobInfo.ActiveProcesses == 0)
++            break;
++        Sleep(1000);
++    }
++
+     WIN32_FILE_ATTRIBUTE_DATA attributesPost;
+     if (!GetFileAttributesEx(filePath, GetFileExInfoStandard, &attributesPost))
+     {
+@@ -539,6 +574,8 @@ int wmain(int argc, WCHAR *argv[])
+     exitCode = ERROR_SUCCESS;
+ 
+ cleanup:
++    if (job)
++        CloseHandle(job);
+     free(commandLine);
+     if (filePath)
+         DeleteFile(filePath);
+-- 
+2.43.0
+

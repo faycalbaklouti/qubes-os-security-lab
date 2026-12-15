@@ -1,0 +1,71 @@
+From a4080c645a211f7b52dd8d6ebb5b78c8c47f6b87 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:54:57 +0000
+Subject: [PATCH] appmenus: skip menu updates for auto-cleanup disposables
+
+qvm-appmenus creates no menu entries or icons for a disposable with
+auto_cleanup set. Still, the extension asked the GUI qube to update its
+menus when it was created, when it got the menu-items feature of its
+disposable template, and when a preloaded one was used. qubesd waits
+for the first of these calls before the disposable starts.
+
+Return early from update_appmenus() for such a disposable, so none of
+these calls is made. Removing its menus is unchanged.
+---
+ qubesappmenus/tests.py       | 18 ++++++++++++++++++
+ qubesappmenusext/__init__.py |  3 +++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..564a2ff 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -22,6 +22,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ 
++import asyncio
+ import io
+ import os
+ import shutil
+@@ -246,6 +247,23 @@ class TC_00_Appmenus(unittest.TestCase):
+             True)
+ 
+ 
++    def test_000_appmenus_ext_auto_cleanup_dispvm_not_updated(self):
++        ext = qubesappmenusext.AppmenusExtension()
++        guivm = TestVM('dom0', 'AdminVM', running=True,
++            run_service_for_stdio=unittest.mock.AsyncMock())
++        dispvm = TestVM('disp1234', 'DispVM', guivm=guivm, auto_cleanup=True)
++        named = TestVM('test-named-dispvm', 'DispVM', guivm=guivm,
++            auto_cleanup=False)
++        loop = asyncio.new_event_loop()
++        self.addCleanup(loop.close)
++
++        loop.run_until_complete(ext.update_appmenus(dispvm))
++        guivm.run_service_for_stdio.assert_not_called()
++
++        loop.run_until_complete(ext.update_appmenus(named))
++        guivm.run_service_for_stdio.assert_called_once_with(
++            'qubes.UpdateAppMenusFor+test-named-dispvm')
++
+     def test_000_templates_dirs(self):
+         self.assertEqual(
+             self.ext.templates_dirs(self.standalone),
+diff --git a/qubesappmenusext/__init__.py b/qubesappmenusext/__init__.py
+index 50a521f..da7e5e1 100644
+--- a/qubesappmenusext/__init__.py
++++ b/qubesappmenusext/__init__.py
+@@ -57,6 +57,9 @@ class AppmenusExtension(qubes.ext.Extension):
+             self.log.warning('Command \'%s\' failed', ' '.join(command))
+ 
+     async def update_appmenus(self, vm):
++        if vm.klass == 'DispVM' and vm.auto_cleanup:
++            # qvm-appmenus creates no menus for it
++            return
+         guivm = vm.guivm
+         if not guivm:
+             self.log.warning("VM for '%s' does not have GUI VM, not updating menu", vm.name)
+-- 
+2.43.0
+

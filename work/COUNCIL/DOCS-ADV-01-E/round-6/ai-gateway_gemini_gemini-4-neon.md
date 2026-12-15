@@ -1,0 +1,1 @@
+I read this as a council review task - I will read PROMPT.md and all referenced artifacts/sources, inspect the rendered pages if required, and produce a strict review containing only the requested sections. I'll stop when the full review is verified against all sources and rules and delivered in the exact format requested.

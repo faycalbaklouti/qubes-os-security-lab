@@ -332,3 +332,105 @@ unclaimed; nothing for #1006 or #1011. No council job of this lane runs. Test co
 
 skills loaded: qubes-code-quality 89ff5616, qubes-submission-council c4bf7894, qubes-description-quality f4e23140, clear-human-communication ce0062ea 2026-12-15T13:33Z (new session, loaded before the first read of the repository and before any edit)
 guide read: qubes-core-admin 2026-12-15T13:33Z (references/repos/qubes-core-admin.md e20b9509 and references/families/core-admin.md 657e667a)
+
+## Eighth session, from 14:39 UTC 15 Dec (written 2026-12-15T14:58Z)
+
+This session runs on Claude Opus 5.5 (PI_MODEL=claude-opus-5-5, PI_PROVIDER=anthropic; family.note: writer gate
+Fable 5.2 -> Opus 5.5 at 14:39:23 UTC). What this session writes is written by Claude Opus 5.5.
+
+What attempt 10 did after the section above (13:35 to 14:27 UTC, every turn on anthropic/claude-opus-5-5, no Gemini
+turn; its calls are copied to read/attempt10-calls.txt on aws2): re-read the five PRs on GitHub at 13:37 UTC (nothing
+new since 10 Dec; #1006's last human comment is ben-grande's of 10 Dec 18:46 UTC), copied the aws2 mirror to the lab
+host (13:42), checked the #997 bundle (e3e4525e, tree 0a3e698a) and the #1007 and #1010 withdrawal items, and marked
+those three PRs done. For #1011 it wrote ci-commands-r4.txt and round4/ (inputs and round-4-note.md) and started patch
+round 4 at 14:23; that council job died with the session at 14:31 (no critic result, no SUMMARY.md). It queued two
+sessions on perf3bm behind the host lock at 14:18:38: session 6 (#1011, revised commit ac9afc58 backported as
+w2a1011bp2: stock, patched, stock) and session 7 (#1006 diagnostic: step R1 with every memory/target and
+memory/meminfo write recorded; stock, final tree bp2, doubling variant bp3, stock).
+
+State checked at 14:43 UTC: both sessions ran to SESSION_DONE (session 6 14:24:11-14:37:33, session 7
+14:37:33-14:42:55 UTC, boot_id 7824a2b8, KSM off); END lines restored the signed stock qubes-core-dom0-4.3.53-1.fc41,
+`rpm -V` prints only the mode flag on /var/run/qubes as before, qubes.xml property names as before. No qube of this
+lane runs; the 13 halted e2e-w2a-* qubes are still defined. The host lock is now held by another lane's GUI test (its
+START line 14:43:46). No council job of this lane runs. Logs copied to PR-1011/logs/live-session-6/ and
+PR-1006/logs/diag-session-7/.
+
+skills loaded: qubes-code-quality 89ff5616, qubes-submission-council c4bf7894, qubes-description-quality f4e23140, clear-human-communication ce0062ea 2026-12-15T14:47Z (new session, loaded before the first read of the repository and before any edit)
+guide read: qubes-core-admin 2026-12-15T14:47Z (references/repos/qubes-core-admin.md e20b9509 and references/families/core-admin.md 657e667a)
+
+### #1011, session 6 (revised commit ac9afc58 as 4.3.53 backport w2a1011bp2)
+
+| step | signed 4.3.53 | with the commit | signed again |
+|---|---|---|---|
+| 2: start a clone of a running qube with its manually set IP | starts; rule `accept`; clone's ping replies | refused, `Error: IP address already in use on <netvm>`, exit 1; rule stays `drop` | starts; rule `accept` |
+| R1 clone starts once the original is halted | starts | starts | not run |
+| R2 clone with an automatic IP beside the original | starts | starts | not run |
+| R3 same IP behind another net qube | starts | starts | not run |
+| R5 two more disposables of a template with a manually set IP while one runs | both run | both refused; on 4.3.53 each stays as a halted disposable | not run |
+| R5b two preloaded disposables started together | both paused | both paused (starts at the same moment are not caught) | not run |
+| R5c preload-dispvm-max=1, the preloaded one used | refill starts beside it | refill refused while the used one runs; on 4.3.53 the refused refill stays halted in the preload list | not run |
+| R6a, R6b two qubes with one IP started at the same moment | both run | both run | not run |
+| R7 volume revisions of a refused qube | (start allowed, revisions rotated) | unchanged | not run |
+
+R5c is new in this session; it is the preload form of the disposable behaviour change already named in FACTS.md.
+
+### #1006, session 7 diagnostic (step R1 only, nothing here is a proof for the PR)
+
+| arm | m4 allocates 2944 MiB | pswpout | m4's target before the allocation |
+|---|---|---|---|
+| signed 4.3.53 | 1.11 s | +167,020 | not yet balanced; raised to maxmem 0.13 s after the first report |
+| final tree (bp2) | 1.17 s | +190,055 | the same, raised 0.12 s after |
+| doubling variant (bp3) | 0.77 s | +26,845 | the same, raised 0.11 s after |
+| signed 4.3.53 again | 1.96 s | +285,770 | two other qubes held 9590 and 9010 MiB; m4 raised in 7 steps over 3.5 s |
+
+So the R1 result depends on how the spare memory is split when the allocation starts, which no run controlled, and
+stock is slow too when other qubes hold the spare memory. The XenStore timelines (rec-*.txt) show the patched build
+writing no target during the allocation once m4 is at maxmem, while stock rewrites the same three targets on every
+report. Not settled: whether the change delays a qube whose use ramps up while it is still above its preferred
+memory and others hold the spare memory (its raises then count as surplus moves and wait up to 5 s until its use
+passes 77% of its memory). Sessions 2 and 5 had patched R1 results of 2.63 s and 2.11 s against stock 0.60 s and
+1.19 s in the same sessions, without a recorded starting state.
+
+### #1006, session 8: the controlled R1 check, and the decision (written 2026-12-15T15:42Z)
+
+Session 8 ran on perf3bm under the host lock, 15:07 to 15:17 UTC (boot_id 7824a2b8, KSM off): four qubes get
+their share of the spare memory, another qube's report triggers a balance, and right after it one qube allocates
+1500 MiB more than its current target. Arms stock, final tree (bp2), stock, final tree, two repetitions each
+(tools/e2e-s6/diag2-1006.sh, session-8.sh; logs in PR-1006/logs/controlled-session-8/). Stock: 4 of 4 done in
+1.82 to 2.15 s, 89,763 to 181,763 pages swapped out, the growing qube's target first raised 0.11 to 0.72 s after the
+start. Final tree: one allocating process killed (bash reports SIGKILL; the qube's out-of-memory killer is the likely
+sender, its kernel log was not kept), the other three 2.05 to 2.75 s with 240,483 to 348,380 pages, first raise
+0.56 to 1.70 s after the start. END line restored the signed package, `rpm -V` as before.
+
+Decision: #1006 gets no revision and no queue item (PR-1006/DECISION.md, FACTS.md, TRACKER-NOTES.md section 6).
+The rewrite fails the plan's own must-keep-working item "a qube that allocates memory at once still gets it". A new
+design needs its own plan, council and live runs. The held REBASE-1006 item (timer-based design) was not tested in
+this scenario and should stay held until it is.
+
+### #1011, council rounds 4 and 5 (written 2026-12-15T15:42Z)
+
+Round 4 (patch, ac9afc58) restarted at 14:57 after the first try died with attempt 10's session: GPT 6.3 Astra 0
+blocking points; both Gemini critics timed out at 900 s, so RESULT incomplete. Answers:
+/srv/lanes/council/RESUBMIT-w2a-PR1011/round-4/RESPONSES.md. Accepted two of its commit-message points (no
+"This happens"; the net qube condition in the disposable sentence) and its order point; rejected "net qube" for the
+commit message (people's commit messages since Dec 2024: 38 mentions of netvm, 0 of net qube). New commit
+93780d0352560a44733e534b865f9e39a760c9f2, same tree 6ac8737048fed14eda851b9e87b47ac9f9fced37 (message only;
+`git diff ac9afc58 93780d03` empty); `git diff --shortstat` 51 insertions before and after.
+`style-check --kind commit-msg`: 0 failures, 0 warnings, two [low] INFO passives whose subject is the topic.
+Round 5 (patch, 93780d03) started at 15:16:47 with a shorter context; its critics wait for council slots (30 to 36
+critics running on aws2).
+
+The commit cherry-picks onto release4.3 d092db8b without conflict, same added lines. Package comparison of the
+session-6 build against the signed package: PR-1011/logs/package-compare-r4.txt (625 paths each; the two source
+files, one man page and 250 compiled files differ).
+
+### Mechanical checks of texts (D6 record)
+
+- TRACKER-NOTES.md, `style-check --kind issue`: 0 failures, 29 warnings. 26 are in sections 1 and 2, two in item
+  3.2 and section 5: text of 14 Dec that I did not change (semicolon inventories, long sentences, identifiers the
+  reader has to find). One is the `Models used:` line, whose form is fixed. The warnings in the text I changed
+  today (sections 3 and 6) are fixed.
+- proof-staging-s6/README.md (the #1011 proof README for session 6), `style-check --kind issue`: 0 failures, 4
+  warnings: the sentence that names the role names of the qubes, the two file lists in "Files" (paths a reader
+  must find), and the fixed form of the `Models used:` line.
+- DECISION.md and FACTS.md are lane records that name models, lanes and judges by necessity; not run.

@@ -14,6 +14,10 @@ The line:
 - Review: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 in the code council (FACTS.md and COUNCIL/RESUBMIT-CODE-core-admin-1029/round-*/SUMMARY.md); prose council critics GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon. attribution.json also names Claude Opus 5.5 for the earlier judges' reviews.
 - Text: Claude Opus 5.5 (this lane).
 
+## Critics by round
+
+Prose council critics with a completed critique: round 1 (plan) GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon; round 2 none (all three ended without a verdict); round 3 GPT 6.3 Astra and Gemini 4 Neon (Gemini 4 Carbon timed out). Claude Fable 5.2 returned nothing in round 1. Code council: GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, with two Gemini critiques (Neon, Carbon) in patch round 3. So every reviewer in the line completed at least one critique of this item.
+
 ## Earlier steps, from RESUBMIT-ATTRIB/attribution.json (generated 2026-12-14T14:51Z)
 
 Line there: Models used: verification by Claude Opus 5.5, patch by Claude Opus 5.5, review by Claude Opus 5.5, text by Claude Opus 5.5.

@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-PROOFS-05/round-5/PROMPT.md` and the artifacts/skills it references, verify all facts, style rules, and visual/prose requirements, then deliver the exact review sections requested. I'll stop when the complete review matching the prompt's required sections is produced.

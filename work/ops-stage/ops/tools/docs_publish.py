@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import fcntl
+import inspect
 import os
+import re
 import subprocess
 import sys
 
@@ -8,18 +10,56 @@ R = '/srv/qubes-lab/runs/completion-20261212'
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 LOCK = '/tmp/opencode/completion-20261212/.tracker.lock'
 GATE = '/tmp/opencode/completion-20261212/gate_push.py'
+TRACKER = '/srv/qubes-lab/tracker'
+# The gate stages with `git add -A`, so whatever a failed run leaves behind would go out with the next push.
+UNDO = f'cd {TRACKER} && git reset -q --hard HEAD'
+STYLE_CHECK = os.path.expanduser('~/.omo/agent/skills/qubes-description-quality/tools/style-check')
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
-COUNCIL_CLEAN = r'''
-import glob, os, re
+
+
+def round_order(path):
+    """A rerun keeps the plain name: round-6 sorts after round-5-incomplete-2, and round-5 after its tries."""
+    m = re.match(r'round-(\d+)(?:-incomplete-(\d+))?$', os.path.basename(path))
+    if not m:
+        return (-1, 0, 0)
+    return (int(m[1]), 0 if m[2] else 1, int(m[2] or 0))
+
+
+COUNCIL_RECORD = 'import glob, os, re\n' + inspect.getsource(round_order) + r'''
 rounds = []
 for base in ("/srv/lanes/council/%(lane)s", "/srv/qubes-lab/runs/completion-20261212/COUNCIL/%(lane)s"):
     rounds += [d for d in glob.glob(base + "/round-*") if os.path.isfile(d + "/SUMMARY.md")]
 if not rounds:
     print("none")
 else:
-    last = max(rounds, key=lambda d: int(re.sub(r"\D", "", os.path.basename(d)) or 0))
-    print("clean" if re.search(r"RESULT:\s*clean", open(last + "/SUMMARY.md").read(), re.I) else "not-clean " + last)
+    print(open(max(rounds, key=round_order) + "/SUMMARY.md").read())
 '''
+WRITERS = {
+    'claude-fable-5-1': 'Claude Fable 5.1',
+    'claude-fable-5-2': 'Claude Fable 5.2',
+    'claude-opus-5-5': 'Claude Opus 5.5',
+}
+
+
+def commit_message(lane: str, summary: str) -> str | None:
+    """Credit the approved draft, not the model requested when the job started."""
+    header = re.match(rf'# Council {re.escape(lane)}, round \d+ \(prose, [^)\n]+\), author (.+)', summary)
+    if not header or re.findall(r'^RESULT: (\S+)', summary, re.MULTILINE) != ['clean']:
+        return None
+    writers = []
+    for entry in header.group(1).split(', '):
+        # A draft can credit different writers for different pages.
+        model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/)?([\w-]+)(?: \([^()]*\))?', entry)
+        if not model or model[1] not in WRITERS:
+            return None
+        name = WRITERS[model[1]]
+        if name not in writers:
+            writers.append(name)
+    if lane.startswith('FINDINGS-'):
+        subject = f"findings: write up {lane.removeprefix('FINDINGS-').lower()}"
+    else:
+        subject = f"docs: rewrite {lane.removeprefix('DOCS-').lower()} for clarity"
+    return f'{subject}\n\nModels used: reviewed draft by {" and ".join(writers)}.'
 
 
 def ssh(host, cmd, inp=None, timeout=300):
@@ -50,26 +90,34 @@ def main(lane):
         return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs a Claude rewrite first')
     council = ''
     for host in (rhost, 'aws2', 'aws'):
-        council = ssh(host, 'python3 -', COUNCIL_CLEAN % {'lane': lane}).stdout.strip()
+        council = ssh(host, 'python3 -', COUNCIL_RECORD % {'lane': lane}).stdout.strip()
         if council != 'none':
             break
-    if council != 'clean':
-        return fail(lane, f'council record: {council}')
+    msg = commit_message(lane, council)
+    if not msg:
+        return fail(lane, 'missing clean prose review or unrecognized draft author')
+    check = subprocess.run([STYLE_CHECK, '--kind', 'commit-msg', '--repo',
+                            'faycalbaklouti/qubes-os-security-lab', '-'],
+                           input=msg, capture_output=True, text=True)
+    if check.returncode:
+        return fail(lane, 'commit message: ' + (check.stdout or check.stderr).strip().replace('\n', ' | '))
     with open(LOCK, 'w') as lockf:
         fcntl.flock(lockf, fcntl.LOCK_EX)
-        apply_cmd = (f'cd /srv/qubes-lab/tracker && test -z "$(git status --porcelain)" && git pull -q --ff-only && '
-                     f'git apply --3way --whitespace=nowarn {d}/docs.patch && git status --porcelain | wc -l')
-        a = ssh('aws', apply_cmd, timeout=600)
+        dirty = ssh('aws', f'cd {TRACKER} && git status --porcelain')
+        if dirty.returncode != 0 or dirty.stdout.strip():
+            # Someone else's changes: never reset them.
+            return fail(lane, 'tracker checkout has uncommitted changes; nothing applied')
+        a = ssh('aws', f'cd {TRACKER} && git pull -q --ff-only && git apply --3way --whitespace=nowarn {d}/docs.patch',
+                timeout=600)
         if a.returncode != 0:
-            ssh('aws', 'cd /srv/qubes-lab/tracker && git reset -q --hard HEAD')
+            ssh('aws', UNDO)
             return fail(lane, 'apply failed: ' + (a.stderr or a.stdout).strip()[-300:])
-        msg = f'docs: rewrite {lane[5:].lower()} for clearer prose and layout (text by Claude Fable 5.2)'
         g = subprocess.run(['python3', GATE, msg], capture_output=True, text=True, timeout=1200,
                            env=dict(os.environ, TRACKER_LOCK_HELD='1'))
         out = g.stdout + g.stderr
         commit = next((ln.split()[1] for ln in out.splitlines() if ln.startswith('PUSHED_COMMIT:')), '')
         if g.returncode != 0 or not commit:
-            ssh('aws', 'cd /srv/qubes-lab/tracker && git reset -q --hard HEAD')
+            ssh('aws', UNDO)
             return fail(lane, 'gate push failed: ' + out.strip()[-400:].replace('\n', ' | '))
     note = f'# {lane}: published\n\n- commit: {commit}\n- by: docs_publish.py (gate_push.py, secret scan passed)\n'
     ssh('aws', f'cat > {d}/PUBLISHED.md', inp=note)

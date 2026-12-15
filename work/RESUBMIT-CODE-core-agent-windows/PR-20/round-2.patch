@@ -1,0 +1,94 @@
+From 0e3485d36914e79d14113cfb024ef6676a771a4a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 10:43:09 +0000
+Subject: [PATCH] open-url: open only http, https and ftp URLs
+
+qubes.OpenURL passed up to 4096 bytes from the calling qube to
+ShellExecuteA() without a terminating NUL and without checking the
+scheme. With a NUL byte at the end of the request, ShellExecuteA()
+started local programs such as C:\Windows\System32\calc.exe, and
+without it the call read past the buffer.
+
+Use the first line of the request and refuse it when it is empty or
+longer than 4096 bytes. Open only http://, https:// and ftp:// URLs, as
+qubes.OpenURL does on Linux. Also refuse quotes, backslashes, spaces,
+control and non-ASCII characters, because ShellExecuteA() puts the URL
+into the command line of the URL handler. When ShellExecuteA() fails
+without an error code, return ERROR_GEN_FAILURE instead of success.
+
+Fixes QubesOS/qubes-issues#11363
+---
+ src/qubes-rpc-services/open-url/open-url.c | 38 ++++++++++++++++++----
+ 1 file changed, 32 insertions(+), 6 deletions(-)
+
+diff --git a/src/qubes-rpc-services/open-url/open-url.c b/src/qubes-rpc-services/open-url/open-url.c
+index 8f3c0ef..a98cf68 100644
+--- a/src/qubes-rpc-services/open-url/open-url.c
++++ b/src/qubes-rpc-services/open-url/open-url.c
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include <windows.h>
++#include <string.h>
+ #include <qubes-io.h>
+ #include <log.h>
+ 
+@@ -34,24 +35,49 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE previousInstan
+     const DWORD BufferSize = 4096;
+     DWORD ReadSize;
+ 
+-    Url = malloc(BufferSize);
++    // the longest URL, CR LF after it and a terminating NUL
++    Url = malloc(BufferSize + 3);
+     if (Url == NULL)
+         return ERROR_NOT_ENOUGH_MEMORY;
+ 
+-    ReadSize = QioReadUntilEof(GetStdHandle(STD_INPUT_HANDLE), Url, BufferSize);
+-    if (ReadSize == 0)
++    ReadSize = QioReadUntilEof(GetStdHandle(STD_INPUT_HANDLE), Url, BufferSize + 2);
++
++    // The request is the first line, as for qubes.OpenURL on Linux.
++    char *lineEnd = memchr(Url, '\n', ReadSize);
++    DWORD urlSize = lineEnd ? (DWORD)(lineEnd - Url) : ReadSize;
++    if (urlSize > 0 && Url[urlSize - 1] == '\r')
++        urlSize--;
++
++    if (urlSize == 0 || urlSize > BufferSize)
+     {
+-        LogError("empty request");
++        LogError("empty or oversized URL request");
+         return ERROR_INVALID_PARAMETER;
+     }
++    Url[urlSize] = '\0';
+ 
+     LogDebug("request: %S", Url);
+ 
++    // Open only web URLs, as on Linux. ShellExecute puts the URL into the command line of the
++    // URL handler, so also refuse quotes, backslashes, spaces, control and non-ASCII characters.
++    BOOL allowed = _strnicmp(Url, "http://", 7) == 0 || _strnicmp(Url, "https://", 8) == 0 ||
++        _strnicmp(Url, "ftp://", 6) == 0;
++    for (DWORD i = 0; allowed && i < urlSize; i++)
++    {
++        unsigned char c = (unsigned char)Url[i];
++        allowed = c != '"' && c != '\\' && c > ' ' && c < 0x7f;
++    }
++
++    if (!allowed)
++    {
++        LogError("refusing to open: not an http(s) or ftp URL");
++        return ERROR_INVALID_PARAMETER;
++    }
++
+ #pragma warning(suppress:4311)
+     if ((int)ShellExecuteA(NULL, "open", Url, NULL, NULL, SW_SHOWNORMAL) <= 32)
+     {
+-        win_perror("ShellExecute failed");
+-        return GetLastError();
++        DWORD err = win_perror("ShellExecute failed");
++        return err ? err : ERROR_GEN_FAILURE;
+     }
+ 
+     return ERROR_SUCCESS;
+-- 
+2.43.0
+

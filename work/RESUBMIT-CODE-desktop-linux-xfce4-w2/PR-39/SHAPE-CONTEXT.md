@@ -1,0 +1,10 @@
+# Context for the shape review of QubesOS/qubes-desktop-linux-xfce4#39
+
+- The tree that would ship: 838f32e190b479976d8fcb96384f661a4b6e21e7 (commit 4fdf2b8c6999e8ddc88f1bc2e40b6edc0da7fd2a), one commit on top of upstream `main` ca3b66e8c793c9b0e51f04227128d3a7a83f38fd.
+- A read-only checkout of exactly that tree is at /srv/lanes/RESUBMIT-CODE-desktop-linux-xfce4-w2/trees/pr-39 on this host (a git worktree; `git -C /srv/lanes/RESUBMIT-CODE-desktop-linux-xfce4-w2/trees/pr-39 diff origin/main` shows the change). Read the whole repository there, not only the diff: `update-xfce-config` in full (its helpers `reset_xfconf_if_default` and `reset_xfcommand_if_default` and steps 1-3), `xfce4-keyboard-shortcuts.xml`, `Makefile`, `xfce4-settings-qubes.spec.in`, `debian/`. Do not edit anything there.
+- The repository has no unit tests and no lint job; CI builds and installs the package (GitLab pipeline 3192441411 on this PR: all 23 jobs passed).
+- The problem: QubesOS/qubes-issues#10688 (Ctrl+Alt+L opens the logout dialog instead of locking the screen on R4.3; the reporter wrote Ctrl+Shift+L), reported by a user, open.
+- How Xfce uses the list: libxfce4ui copies `/commands/default` into the user's `/commands/custom` at first login (libxfce4ui-4.18.6 `libxfce4kbd-private/xfce-shortcuts-provider.c:161-162, 421-448`), so existing profiles keep a copy of the shipped entries. Both key names parse to the same key: `gtk_accelerator_parse()` lowercases it (gtk-3-24 `gtk/gtkaccelgroup.c:1429`).
+- End-to-end proof on this tree (Qubes OS 4.3.2 dom0; stock 4.2.5-1, a build of main, a build of this commit on an existing and a new profile, regressions, stock restored): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41542becd2a6c676109046367a4bb578c69f426d/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/README.md
+- The author's decision, owner note and duplication counts: DECISION.md (artifact). The mechanical checks: style-shape.txt, style-commit-msg.txt and shellcheck.txt (artifacts).
+- Nobody has reviewed or commented on the PR yet.

@@ -107,6 +107,30 @@ and trailer unchanged); body.md stays the round-1 artifact until then.
 - Staged at 15:16 UTC by Claude Opus 5.5 (transcript: claude-opus-5-5, ai-gateway-anthropic) as
   PR-<n>/body-next.md, the base for round 2: the new fold summary in all three, and for 1030 also the 15
   restored lines. body.md stays the round-1 artifact until the round-1 answers are in.
+- Style check of the three body-next.md (15:24 UTC): run through `tools/style-check`, the wrapper with the
+  spaCy environment and the lab-name denylist. Output saved as PR-<n>/style-check-next.txt, byte for byte
+  the round-1 style-check.txt (same SHA-256): 0 failures, 0 warnings. A direct `python3 style_check.py` run
+  skips both the linguistic detectors and the denylist, so it doesn't count as the D6 check.
+- 1025 tracebacks (15:40 UTC, Claude Opus 5.5): all 33 cut markers in the folds map to one place each in the
+  published logs at 36a89112. The 8 traceback blocks (256 lines, 3 distinct call paths) are the failure
+  evidence: they show the disposable copying its template's tags, `domain-tag-add` firing, and the lookup in
+  `set_guivm_on_created_by` failing. Restored in body-next.md: 62,237 characters, 3,299 under GitHub's
+  65,536 limit. The 25 application-menu markers (70 lines, 7,827 more characters) stay, because both together
+  don't fit. Wrapper check unchanged (0 failures, 0 warnings).
+- 1026 keeps its 74 markers (481 lines of restore-client output): the body has about 5,900 characters left.
+
+### Round 1 answers so far (15:51 UTC)
+
+- 1025: Gemini 4 Carbon returned an empty answer (1 byte), so it counts as failed. With Opus as author there is
+  no spare critic; GPT 6.3 Astra and Gemini 4 Neon must both answer for two families.
+- 1030: GPT 6.3 Astra, 3 blocking points (dom0-user scope, backup destination, cut markers) and 10
+  non-blocking. All three blocking points hold against the README and logs and are fixed in body-next.md;
+  answers in PR-1030/RESPONSES-round-1.md (draft until the round's other critics answer). The visible text
+  grew from 327 to 359 words through the two scope clauses.
+- Two of Astra's 1030 points apply to the other drafts as written ("Qubes OS 4.3 is affected too", where no
+  other release appears, and a bare proof permalink), and 1025 had "needs a small manual fix", which FACTS.md
+  doesn't show (it says the cherry-pick conflicts in the surrounding lines and the guarded line is the same).
+  Fixed in the body-next.md of 1025 and 1026 at 15:53 UTC; wrapper check 0 failures, 0 warnings.
 - Other blocking points seen on #1000, #1029 and #1032: claims beyond the runs (T7), repeated facts across
   paragraphs, trailer order, and model names without a source. Re-read each draft for these against FACTS.md
   before round 2.

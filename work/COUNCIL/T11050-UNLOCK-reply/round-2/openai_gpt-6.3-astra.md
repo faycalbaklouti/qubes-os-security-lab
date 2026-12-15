@@ -1,0 +1,14 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- W4, S6, T7: “Unlocking always took one passphrase and went straight back to the desktop, without switching between the lock screens.” The proof counts passphrase entries and samples the display about three times a second. It cannot exclude a flash between frames. [DOCS.md §7](https://github.com/QubesOS/qubes-doc/pull/1609) favors claims that stay within the evidence. | “Each unlock took one passphrase entry. The screenshots showed no switching between the two lock screens.”
+- W7, T2: “So I couldn't reproduce it” follows a sentence about successful greeter login, leaving “it” with an indirect antecedent. | “I couldn't reproduce either symptom on this setup, which has no lid switch or real GPU.”
+- T1, T5: The concession comes first, without an apology or defense of the earlier test. This answers [marmarek's correction](https://github.com/QubesOS/qubes-issues/issues/11050#issuecomment-7675396420) directly. | Keep the opening and the single reply in the existing thread.
+- W1, W8, W9, S7: Naming the release, default settings, QEMU/KVM, four scenarios and both `xss-lock` states makes the negative result interpretable without implying that the quick checks ran in both configurations. [ISSUES.md §6](https://github.com/QubesOS/qubes-issues/issues/10924) illustrates why specifying the test environment matters. | Keep these details and the separate greeter observation. Leave package versions, run counts and quick checks on the proof page.
+- T4, T6, T7: One proof link gives access to the logs and screenshots without introducing a second problem or an unsupported diagnosis. The extra lock requests and menu incident would distract from unlocking. See [#11331](https://github.com/QubesOS/qubes-issues/issues/11331) and [#11320](https://github.com/QubesOS/qubes-issues/issues/11320). | Keep the permalink substitution, with no inline fold, question, proposed fix or security claim.
+- S11, D5.1: The final parenthesized disclosure identifies the testing, writing and review roles in one sentence, consistent with [marmarek's disclosure guidance](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338). | Keep it last.
+- The mechanical reply check returned zero failures and zero warnings. Its two informational flags are false positives: “Switch User” is a menu command in an object list, and “lid switch” names hardware. | No change for either flag.
+
+CHOICE: B. The acknowledgment alone leaves the corrected question unanswered by any test. The scoped negative result helps triage, while the mechanism and unrelated menu incident belong on the linked proof page. This follows [marmarek's correction](https://github.com/QubesOS/qubes-issues/issues/11050#issuecomment-7675396420) and the targeted retest practice in [ISSUES.md §6](https://github.com/QubesOS/qubes-issues/issues/8993).
+
+VERDICT: ready after the non-blocking changes

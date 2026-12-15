@@ -75,6 +75,6 @@ Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f2c4e6f96
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon (earlier review: unknown), text by Claude Fable 5.2.
+Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon (earlier review: unknown), text by Claude Fable 5.2, model line by Claude Opus 5.5.
 
 Written with AI assistance.

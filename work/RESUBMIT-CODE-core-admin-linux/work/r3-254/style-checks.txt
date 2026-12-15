@@ -1,0 +1,101 @@
+$ style-check --kind commit-msg --repo QubesOS/qubes-core-admin-linux commit-msg.txt
+INFO subject: 58 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+INFO W7 unclear_anaphora: [low] line 7: "It" -> repeat the noun: `this check`, `the timer`
+INFO W8 vague_quantifier: [low] line 8: "several" -> give the number if it is known
+INFO W7 unclear_anaphora: [low] line 12: "It" -> repeat the noun: `this check`, `the timer`
+WARN S11 dash_semicolon: [high] line 18: "--" -> use a full stop, a comma or parentheses
+INFO W7 unclear_anaphora: [low] line 18: "It" -> repeat the noun: `this check`, `the timer`
+WARN S11 dash_semicolon: [high] line 20: "--" -> use a full stop, a comma or parentheses
+WARN S11 dash_semicolon: [high] line 22: "--" -> use a full stop, a comma or parentheses
+WARN S11 dash_semicolon: [high] line 22: "--dump-repo-config refuses command options such as -" -> move the aside into its own sentence
+WARN S11 dash_semicolon: [high] line 23: "--" -> use a full stop, a comma or parentheses
+result: 0 failures, 5 warnings
+
+$ style-check --kind shape --git . --base f2120f6
+INFO tree: fe2f62f391806d25e3fa3bd2e9dc93df0a5b7f48 (record this hash with the shape review; push only this tree)
+WARN size: 94 changed non-test code lines (above 30 needs a written reason, C3.1)
+INFO test-ratio: 89 test code lines for 52 non-test lines
+INFO review-gap: no review to wait for (pass --last-review or --pr for a revision)
+result: 0 failures, 1 warnings
+
+$ git diff --shortstat f2120f6 (before this round: 4400a1d; after: c902ed3)
+ 5 files changed, 267 insertions(+), 2 deletions(-)
+ 5 files changed, 272 insertions(+), 4 deletions(-)
+
+$ git diff 4400a1d HEAD (everything since round 2)
+diff --git a/dom0-updates/qubes-dom0-update b/dom0-updates/qubes-dom0-update
+index 54ed7c3..9bdd83f 100755
+--- a/dom0-updates/qubes-dom0-update
++++ b/dom0-updates/qubes-dom0-update
+@@ -266,7 +266,7 @@ fi
+ rm -f /var/lib/qubes/updates/errors
+ 
+ # qubes-receive-updates accepts packages only while this file exists, and only
+-# if one of the keys in it signed them
++# if one of the keys in it signed them. A killed run may have left one behind.
+ UPDATES_KEYRING=/var/lib/qubes/updates/keyring.asc
+ rm -f -- "$UPDATES_KEYRING"
+ 
+@@ -436,7 +436,7 @@ if [[ "$REMOTE_ONLY" = '1' ]] || [ "${RETCODE-0}" -ne 0 ]; then
+ fi
+ # Wait for download completed
+ while pidof -x qubes-receive-updates >/dev/null; do sleep 0.5; done
+-# Stop accepting packages, after a transfer that is still running
++# Wait for a transfer that still holds the lock, then stop accepting packages
+ flock "$UPDATES_KEYRING" rm -f -- "$UPDATES_KEYRING"
+ 
+ if [ -r /var/lib/qubes/updates/errors ]; then
+diff --git a/dom0-updates/qubes-export-repo-keys b/dom0-updates/qubes-export-repo-keys
+index d8ed987..722ef82 100755
+--- a/dom0-updates/qubes-export-repo-keys
++++ b/dom0-updates/qubes-export-repo-keys
+@@ -12,7 +12,7 @@ shift
+ 
+ # Only these options change which repositories dnf uses, or the release and
+ # variables in their gpgkey. --dump-repo-config refuses options of dnf
+-# commands, like --allowerasing, and with a command dnf would also run it.
++# commands, like --allowerasing, and given a command, dnf would run it too.
+ repo_opts=()
+ for opt; do
+     case $opt in
+diff --git a/dom0-updates/qubes-receive-updates b/dom0-updates/qubes-receive-updates
+index 6544eab..3e7caca 100755
+--- a/dom0-updates/qubes-receive-updates
++++ b/dom0-updates/qubes-receive-updates
+@@ -100,9 +100,11 @@ def handle_dom0updates(updatevm):
+                 prefix='qubes-updates-tmp',
+                 suffix='.UNTRUSTED') as tmp_dir, \
+                 tempfile.TemporaryDirectory() as keys_dir:
+-            # rpmkeys -K below trusts only the keys in this database
++            # rpmcanon and rpmkeys -K below trust only the keys in this
++            # database, imported from the keyring locked above
+             subprocess.check_call(('rpmkeys', '--dbpath', keys_dir,
+-                                   '--import', '--', updates_keyring))
++                                   '--import', '--', '/dev/stdin'),
++                                  stdin=keyring_fd)
+             subprocess.check_call(["/usr/libexec/qubes/qfile-dom0-unpacker",
+                 str(os.getuid()), tmp_dir, '--only-regular-files'])
+             # Verify received files
+@@ -123,8 +125,8 @@ def handle_dom0updates(updatevm):
+                         'Domain ' + source + ' sent not regular file')
+                 try:
+                     subprocess.check_call((
+-                        'rpmcanon', '--allow-old-pkgs', '--',
+-                        tmp_full_path, full_path))
++                        'rpmcanon', '--allow-old-pkgs', '--dbpath=' + keys_dir,
++                        '--', tmp_full_path, full_path))
+                 except subprocess.CalledProcessError:
+                     raise Exception('Error canonicalizing ' + tmp_full_path)
+                 os.unlink(tmp_full_path)
+diff --git a/vmupdate/tests/test_export_repo_keys.py b/vmupdate/tests/test_export_repo_keys.py
+index 0428135..e17a3de 100644
+--- a/vmupdate/tests/test_export_repo_keys.py
++++ b/vmupdate/tests/test_export_repo_keys.py
+@@ -168,6 +168,7 @@ def test_dnf_error(export_keys):
+     returncode, keys, stderr, _ = export_keys("--enablerepo=no-such-repo")
+     assert returncode != 0
+     assert keys is None
++    assert "no-such-repo" in stderr
+     assert "cannot find signing keys" not in stderr
+ 
+ 

@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `/srv/lanes/council/FINDINGS-EXP-U38/round-4/PROMPT.md` and inspect all referenced materials, then produce only the requested review sections without writing replacement text or code. I'll stop when the review is verified against all sources and delivered in the exact format requested.

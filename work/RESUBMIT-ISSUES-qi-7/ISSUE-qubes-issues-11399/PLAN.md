@@ -37,3 +37,31 @@ Finding by Gemini 4 Neon and verification by Gemini 4 Neon (attribution record o
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: blocking (GPT 6.3 Astra 5, Gemini 4 Neon 6, Claude Opus 5.5 1). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11399/round-1/RESPONSES.md.
+- Evidence: the body now rests on run-11399-2 (stock R4.3.2 dom0, the steps run as written by Claude Fable 5.2 on 14 Dec), so steps, Actual and the fold show one run. The bare-metal record stays with the PR.
+- Placement: A for the visible part (a sentence plus the decisive lines under Actual), plus one fold with the whole run under Additional information (D3.7, AGENTS.md 6a), which is B's fold without hiding the proof.
+- Correction to this plan: ISSUES.md s.2 measured "a command or code block shown", an association, not a preference against folds (Astra).
+- Not-security ground: dom0 runs one qrexec daemon per qube, so only the calling qube is affected; this holds for any trigger, not only a kill from dom0.
+- Model line (15 Dec, ninth run, Claude Opus 5.5): the review list adds Gemini 4 Carbon, the spare critic council.py runs while Fable 5.2 fails as a critic. Nothing else changed after round 1's answers.
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: blocking (GPT 6.3 Astra 3, Gemini 4 Neon 1; Gemini 4 Carbon timed out). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11399/round-2/RESPONSES.md.
+- The summary and Expected name the condition: the kill comes while the call still waits for its policy decision.
+- Steps: throwaway names (test-caller, test-target, test-gui), the 30 s startup wait and the child listing of the run before the kill.
+- Non-security sentence from what the test needed and showed (a kill in dom0, a call that waits).
+- Model line: review names only critics with a valid critique (Gemini 4 Carbon removed).
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: blocking (GPT 6.3 Astra 2; Gemini 4 Neon 0, ready after non-blocking changes; Gemini 4 Carbon timed out). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11399/round-3/RESPONSES.md.
+- Steps 5 and 6: list the daemon's children once, then kill the one listed PID. Run again as written (run-11399-3, 15 Dec 13:54 UTC, stock R4.3.2 dom0); steps, Actual and the fold now come from that run.
+- The run's script and raw log go to the tracker as proofs/QubesOS__qubes-issues__11399 (proof-for-publish/), linked from Additional information with the token TRACKER_SHA for the judge to fill in.
+- Expected is the observable only; the error path that does refuse moved into the cause sentence. Prose names the `guivm` property instead of "GUI qube" or "GUI domain".
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: blocking (GPT 6.3 Astra 1, Gemini 4 Neon 1, the same point). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11399/round-4/RESPONSES.md.
+- The summary names the condition again: the handler is killed before the call is allowed or refused; a second sentence says what the policy handler is.
+- Actual splits its joined sentences; the lead-in calls the block an excerpt; the cause sentence names the daemon and the slot without a changing pronoun.
+- The proof README explains how the script looked up the daemon PID.
+- Four rounds are done, so round 5 is the one arbiter round (qubes-submission-council step 5): it asks which side the maintainers would take on every point still open, and I follow it.

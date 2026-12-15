@@ -1,0 +1,15 @@
+BLOCKING:
+- T7, D6.9: “I reproduced the race on Qubes OS 4.3.2 (qubes-core-dom0 4.3.53)” and “In my tests, the update waited several seconds” | The commit message supports a possible delay of seconds, but neither it nor the supplied tests establish the reported package version, observed delay or packet transmission. The linked PR and its traces are absent from this review. [ISSUES.md §8](https://github.com/QubesOS/qubes-issues/issues/11250) distinguishes demonstrated effects from unverified ones. | Check these claims against the actual PR traces before posting. No wording change is needed if they establish all three observations.
+
+NON-BLOCKING:
+- T1, T2: “Affects 4.3.” and the reproduction sentence | Keep both. The first answers the [reopening request](https://github.com/QubesOS/qubes-issues/issues/6733); the second supplies the [package version maintainers ask for](https://github.com/QubesOS/qubes-issues/issues/11086). Move the atomicity sentence immediately after them to answer the member’s objection before explaining the background.
+- W7, S6, T3: “Those rules then apply to the next qube that connects to the net qube with that address, until qubes-firewall has loaded the rules of that qube.” | “The next qube to use that address on the same net qube inherits the old rules until qubes-firewall loads its own.” Prefer a shorter explanation over repeated nouns, consistent with [Ben’s review](https://github.com/QubesOS/qubes-core-admin/pull/905).
+- W4, S4, T7: “The race matters when the kept rules are less strict: the user tightened the rules in the meantime, or another qube got the address.” | “The old rules may be less restrictive if the user has tightened them or another qube now uses the address.” Keep both cases, but make clear that reassignment alone does not establish a difference in policy. [SECURITY-WRITING.md §4](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-128-2026.txt).
+- W1, W9: “net qube”, “qubes-firewall”, “nft” and `dsthost=` | Keep the project terminology and distinguish the literal rule syntax from component names. No additional code formatting is necessary. [DOCS.md §6](https://doc.qubes-os.org/en/latest/user/reference/glossary.html).
+- W8, S4: “several seconds” | Keep the past-tense observation if supported by the trace. An exact test delay would suggest more precision than the explanation needs. The mechanical check returned zero failures and zero warnings; W8 was informational.
+- T5–T7: “the proposed fix, its limits and the traces” | Keep one cross-repository reference. Leave the implementation, other possible delays, residual limitation and folded logs in the PR. The qualification avoids promising complete resolution. [PRS.md §§2.5, 5](https://github.com/QubesOS/qubes-core-admin/pull/825).
+- S11, D5.1: “Written with AI assistance (reproduction by …)” | Keep the single closing disclosure and attribution to reproduction rather than discovery. The required model names justify its length. [Marek’s disclosure guidance](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338).
+
+CHOICE: n/a
+
+VERDICT: blocks submission

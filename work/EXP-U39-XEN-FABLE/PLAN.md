@@ -29,21 +29,25 @@ EXP-U55-ver's two held items cover 08 and 09. These reports replace them, and th
    Linked only: the proof page with full logs, the reproducer sources and scripts. Left out: any diff, how the bug was found, and runs that don't change the decision.
 4. Test changes. A patchless report can't show the change, so the mail says in one sentence what the test build changed and what that showed. The proof README describes each change in words, and no file in the proof folder is a diff. Otherwise a reader couldn't tell what arm 2 was.
 5. Questions (Jan Beulich, msg00976: our RFCs had "no specific questions"). 08 asks nothing, because the fix shape follows the existing pattern (`del_msixtbl_entry()` frees table entries after an RCU grace period). 09 asks whether `deassign_device()` should undo the old owner's bindings (what my test build did) or refuse with `-EBUSY` while bindings remain, so the toolstack cleans up first. 02 asks whether `__pci_enable_msi()` should refuse while MSI-X entries exist (what my test build did) or tear them all down.
-6. Subject: Xen list style `<area>: <symptom>`, with prefixes from the files' own history (`x86/msi` is the most common since 2019 for `msi.c`, `x86/vmsi` for `vmsi.c`). No `[kind:priority]` suffix: that is our GitHub label, and Xen doesn't label mail by title. Kind and priority go in the queue item.
+6. Subject: `[BUG] <area>: <symptom>`. Xen's handbook says to report bugs on xen-devel and to "Use `[BUG]` as the first word of your subject line" (https://handbook.xenproject.org/contribution/reporting-bugs.html). The area prefixes come from the history of the files (`x86/msi` is the most common since 2019 for `msi.c`, `x86/vmsi` for `vmsi.c`). No `[kind:priority]` suffix: that is our GitHub label, and Xen doesn't label mail by title. Kind and priority go in the queue item. The handbook also asks for the package name and version, so the mails name `xen-hypervisor-4.19.6-7.fc41`.
 7. Recipients: To xen-devel. Cc security@xenproject.org and everyone `get_maintainer.pl` names at `217b999d4264`: Jan Beulich `jan@xenproject.org`, Andrew Cooper, Roger Pau Monné, Teddy Astie, and Daniel P. Smith for the XSM hooks in `msi.c` and `pci.c`.
 8. Claims. Each mail claims only what was shown, naming the tree and the build type, and says once that the runs were nested under KVM. A race claim says the window was hit, and how often. Affected versions are stated as "same code, checked by reading"; only 4.19.6 was run.
 9. Disclosure. No Signed-off-by, because there is no patch. The last lines are `Models used: ...` from the lane records and then `Written with AI assistance.`
 
 ## Reproduction status (CLASSIFY.md has the table)
 
-All three arms are done for 02, 09, 01 and 03. Still running: the reverted arm of 08 (1,800 s budget), 05 and 04, then a shipped re-run of 04. One more run of 02 on the shipped build with the original stub domain images, `rpm -V` clean, so the 02 proof doesn't depend on the test program added for 01 to 05.
+All three arms are done for all seven bugs; 04 didn't reproduce in any arm. Still running: one more control and attack run of 02 on the shipped build with the original stub domain images, `rpm -V` clean, so the 02 proof doesn't depend on the test program added for 01 to 05.
 
 ## Final checks before queueing
 
 - Duplicate search once more right before queueing (XSA list, xen-devel index, judge queue).
 - Council rounds on each mail until clean, then `style-check --kind mail --repo xen-project/xen`.
 - One publish-ready proof folder per bug, with no lab host names, no qube names other than the default system qubes and the role "next owner", no addresses and no lane IDs.
-- One `kind: mail` queue item per mail. Its notes say it replaces EXP-U55-ver's items and give the route conflict.
+- One `kind: mail` queue item per mail. The notes of the 08 and 09 items say they replace EXP-U55-ver's two items, and every item's notes give the route conflict.
+
+## Decision after council round 2
+
+One valid critique (GPT 6.3 Astra); both Gemini critics timed out. Answers in `council/EXP-U39-XEN-FABLE-plan/round-2/RESPONSES.md`. Changes: claims in CLASSIFY.md limited to what was observed, 02 limited to the next owner without a prevalence estimate, `[BUG]` subjects and the package name per Xen's handbook, "The code involved is x86-only". Rejected again: route (b) and a human sender, both fixed by the owner and the orchestrator and recorded for the mail judge.
 
 ## Decision after council round 1 (plan of 10:11 UTC)
 

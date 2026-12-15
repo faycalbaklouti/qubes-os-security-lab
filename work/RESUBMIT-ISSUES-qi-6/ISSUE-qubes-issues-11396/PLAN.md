@@ -27,3 +27,7 @@ Choice: D1a, D2a, D3a, D4.
 ## Decision after round 1
 
 D1a in the QSB 'with access to' form; D2a with the README fix prepared and a joint application with PR #3; D3a; D4. Title tag [bug:mid] -> [sec:mid]. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

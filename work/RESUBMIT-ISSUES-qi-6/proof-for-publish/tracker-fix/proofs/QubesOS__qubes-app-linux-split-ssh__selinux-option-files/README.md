@@ -5,7 +5,7 @@ Fix tested: `patch/0001-start-agent-read-.ssh-add-option-without-a-r-test.patch`
 
 In a Fedora-based vault (SELinux enforcing), `split-ssh-agent@<agent>.service` runs `/usr/lib/split-ssh/start-agent` as `init_t`. The script's `[ -r "${key}.ssh-add-option" ]` test is denied on `ssh_home_t` files, so every key is loaded without its `-c` / `-t` / `-h` option. The fix drops the `-r` test and lets `cat` (which runs as `unconfined_service_t`) read the file.
 
-A compromised client qube that the policy lets use the agent can sign with these keys without the restrictions the user configured for them. The policy only gives the client access to the agent, and the vault still has to enforce the restrictions of each key. Opt-in package, Fedora vaults only.
+A compromised client qube that the policy lets use the agent can sign with these keys without the restrictions the user configured for them. The policy only gives the client access to the agent, and the vault still has to enforce the restrictions of each key. Opt-in package, reproduced in a Fedora vault with SELinux enforcing.
 
 ## Environment
 

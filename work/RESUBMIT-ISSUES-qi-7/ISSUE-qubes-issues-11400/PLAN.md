@@ -1,7 +1,7 @@
 # Plan: body of QubesOS/qubes-issues#11400
 
 Author: anthropic/claude-fable-5-2. Title, unchanged: "qubesd on main rejects an empty firewall rule list and empty notes [bug:mid]".
-State: open; labels C: core, P: default, needs diagnosis, pr submitted, affects-4.4. One comment, marmarek: "I recently hit this on" with a link to a qvm-create-windows-qube commit (https://github.com/QubesOS/qubes-issues/issues/11400#issuecomment-7652799944). Our PR QubesOS/qubes-core-admin#1019 is open, not reviewed.
+State: open; labels C: core, P: default, needs diagnosis, pr submitted, affects-4.4. One comment, marmarek: "I recently hit this on" with a link to a qvm-create-windows-qube commit (https://github.com/QubesOS/qubes-issues/issues/11400#issuecomment-7652799944). Our PR QubesOS/qubes-core-admin#1019 is open.
 
 ## Problem
 The posted body is 15.8 KB: a 250-line fold that repeats the PR, a two-paragraph summary with code, and a paragraph on who might be affected that was read from source, not run. A maintainer has already hit the bug, so the issue only has to state it and point to the PR.
@@ -35,3 +35,26 @@ Finding by unknown, verification by unknown (the record names no model for eithe
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: blocking (GPT 6.3 Astra 4, Gemini 4 Neon 3, Claude Opus 5.5 0). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11400/round-1/RESPONSES.md.
+- Option A kept, with the fold holding the complete output of the `main` build run (built by script from the proof folder's three logs).
+- Steps: six single commands in the order of the run, on a throwaway app qube with no net qube.
+- Release line: only the build that has the bug; the 4.3.53 comparison moved to Expected.
+- Cause: both Admin API calls named; 0843cf91 checked as first merged in #751.
+- Correction to the state line above: the PR is open; the snapshot records no review.
+
+## Decision after round 2 (Claude Opus 5.5, 15 Dec)
+Round 2: blocking (Gemini 4 Neon 2; GPT 6.3 Astra and Gemini 4 Carbon 0, ready after non-blocking changes). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11400/round-2/RESPONSES.md.
+- Fold: short summary; a first paragraph lists the renames and every omission, the three unfixed `main` checks between the first two blocks, and why the restore comes from the second run. Trace blocks unchanged.
+- No claim about the logged qube's class or net qube: the steps name a throwaway app qube as the reader's precondition; the limitation says rule lists only, not traffic.
+- Model line: review adds Gemini 4 Carbon (valid critique in round 2).
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: blocking (GPT 6.3 Astra 1, Gemini 4 Neon 2). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11400/round-3/RESPONSES.md.
+- A stays. The fold's opening says which blocks ran on which build, and the clone block's lead-in names its own run.
+- The fold lists what it leaves out, in shorter sentences; the three extra firewall checks are named without results and pointed to their log.
+- Visible: the summary's last sentence is split, the excerpt lead-in says where the full tracebacks are, and the link text names its page.
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: clean (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon). The text is final as judged in round 4; the non-blocking points are answered in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11400/round-4/RESPONSES.md without a change, since a judge posts exactly the last round's text and four rounds are the most the process allows.

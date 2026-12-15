@@ -1,0 +1,1 @@
+I read this as a council review task - read PROMPT.md and every referenced artifact, inspect the plan/files/renders carefully, and produce a review-only critique with no replacement text or code. I'll stop when the review containing only the sections requested by PROMPT.md is complete and verified against all referenced sources.

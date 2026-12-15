@@ -137,6 +137,6 @@ Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d2d04ed3
 
 </details>
 
-Models used: finding by unknown, verification by Gemini 4 Carbon, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
+Models used: finding by unknown, verification by Gemini 4 Carbon, review by GPT 6.3 Astra and Gemini 4 Neon, text by Claude Opus 5.5.
 
 Written with AI assistance.

@@ -1,0 +1,5 @@
+BLOCKING: none
+NON-BLOCKING:
+- In `docs/audits/exp-u33-2026-12-14.md` under `What was audited`, the new sentence starting with `"Its callers and the account it runs under from dom0"` has a ten-word subject before the verb, which trips `qubes-description-quality` D0 check `S2` (subjects should stay under eight words, with heavy detail placed after the verb; also flagged at `[low]` by `style-check`). | Optional wording polish: shorten the grammatical subject before the verb and move the callers and dom0-account detail after the verb, or split the point across shorter clauses.
+CHOICE: Publish the five pages and raw evidence as packaged (one `sec:mid` advisory in folder `02` for the opt-in Windows setup, nine `bug:low` findings and one refuted claim on the audit page, and all prototype patches left unpublished), because every round-10 blocking and non-blocking change matches `facts-r10.txt`, `VERDICTS.md`, and the raw logs in `docs-r11.patch`, preserves strict evidence-tier separation, and follows the repository's security-writing and documentation norms.
+VERDICT: ready

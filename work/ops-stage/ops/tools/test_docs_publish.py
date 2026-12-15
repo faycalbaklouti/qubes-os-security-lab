@@ -1,0 +1,94 @@
+import subprocess
+
+import pytest
+
+import docs_publish
+
+CLEAN_REVIEW = ("# Council DOCS-PAGES, round 2 (prose, owner/repo), author anthropic/claude-opus-5-5\n"
+                "RESULT: clean (3 valid critiques, 0 blocking points)\n")
+
+
+@pytest.mark.parametrize("author, credit", [
+    ("anthropic/claude-opus-5-5", "Claude Opus 5.5"),
+    ("ai-gateway-anthropic/claude-fable-5-1", "Claude Fable 5.1"),
+    ("anthropic/claude-fable-5-2 (pages 0-13), anthropic/claude-opus-5-5 (pages 14-25)",
+     "Claude Fable 5.2 and Claude Opus 5.5"),
+])
+def test_credits_only_the_reviewed_draft_authors(author: str, credit: str) -> None:
+    summary = (f"# Council DOCS-PAGES, round 2 (prose, owner/repo), author {author}\n"
+               "| ai-gateway/gemini/gemini-4-neon | ok | 0 | ready |\n"
+               "RESULT: clean (3 valid critiques, 0 blocking points)\n")
+    message = docs_publish.commit_message("DOCS-PAGES", summary)
+    assert message == f"docs: rewrite pages for clarity\n\nModels used: reviewed draft by {credit}."
+
+
+def test_findings_keep_the_section_and_credit_each_writer_once() -> None:
+    summary = ("# Council FINDINGS-FORUM-GUIDES, round 4 (prose, owner/repo), author "
+               "anthropic/claude-opus-5-5 (pages 1-3), ai-gateway-anthropic/claude-opus-5-5 (page 4)\n"
+               "RESULT: clean\n")
+    assert docs_publish.commit_message("FINDINGS-FORUM-GUIDES", summary) == (
+        "findings: write up forum-guides\n\nModels used: reviewed draft by Claude Opus 5.5."
+    )
+
+
+@pytest.mark.parametrize("kind, author, result", [
+    ("plan", "anthropic/claude-opus-5-5", "clean"),
+    ("prose", "anthropic/claude-opus-5-5", "incomplete"),
+    ("prose", "", "clean"),
+    ("prose", "anthropic/claude-fable-5-1, unknown", "clean"),
+    ("prose", "ai-gateway/gemini/gemini-4-neon", "clean"),
+])
+def test_no_commit_for_unsupported_credit_or_missing_approval(kind: str, author: str, result: str) -> None:
+    summary = (f"# Council DOCS-PAGES, round 2 ({kind}, owner/repo), author {author}\n"
+               f"RESULT: {result}\n")
+    assert docs_publish.commit_message("DOCS-PAGES", summary) is None
+
+
+@pytest.mark.parametrize("names, record", [
+    (["round-5", "round-5-incomplete-1", "round-5-incomplete-2", "round-6"], "round-6"),
+    (["round-4", "round-5-incomplete-1"], "round-5-incomplete-1"),
+    (["round-5-incomplete-1", "round-5"], "round-5"),
+    (["round-9", "round-10"], "round-10"),
+])
+def test_the_review_record_is_the_highest_round_and_its_rerun(names, record):
+    assert max(names, key=docs_publish.round_order) == record
+
+
+@pytest.fixture
+def tracker(monkeypatch, tmp_path):
+    """main() against a fake lab host whose patch never applies; the gate push script does `git add -A`."""
+    host = {"dirty": False, "calls": []}
+
+    def fake_ssh(_host, cmd, inp=None, timeout=300):
+        host["calls"].append(cmd)
+        if cmd.startswith("head -n1"):
+            out = "done\nHASPATCH\n"
+        elif cmd.startswith("python3 - DOCS-PAGES"):
+            out = "OK\n"
+        elif cmd == "python3 -":
+            out = CLEAN_REVIEW
+        elif "git apply" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, "", "error: patch failed: README.md:12")
+        elif cmd.endswith("git status --porcelain"):
+            out = " M README.md\n" if host["dirty"] else ""
+        else:
+            out = ""
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(docs_publish, "ssh", fake_ssh)
+    monkeypatch.setattr(docs_publish, "lane_host", lambda lane: "aws2")
+    monkeypatch.setattr(docs_publish, "LOCK", str(tmp_path / "tracker.lock"))
+    monkeypatch.setattr(docs_publish.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 0, "", ""))
+    return host
+
+
+def test_a_checkout_with_changes_of_unknown_origin_is_never_reset(tracker):
+    tracker["dirty"] = True
+    assert docs_publish.main("DOCS-PAGES") == 1
+    assert not any("git reset" in cmd for cmd in tracker["calls"])
+
+
+def test_a_failed_apply_is_undone_so_the_next_push_cannot_commit_it(tracker):
+    assert docs_publish.main("DOCS-PAGES") == 1
+    applied = next(n for n, cmd in enumerate(tracker["calls"]) if "git apply" in cmd)
+    assert any("git reset -q --hard HEAD" in cmd for cmd in tracker["calls"][applied + 1:])

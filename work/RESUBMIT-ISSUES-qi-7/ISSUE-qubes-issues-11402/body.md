@@ -4,7 +4,7 @@ R4.3.2 (`qubes-core-admin-client` 4.3.36)
 
 ### Brief summary
 
-A restore reports success when one archive inside the backup can't be extracted. It prints the tar error, but it ends with `-> Done.` and exit code 0, so a script that checks the exit code can't tell. In my test the restored qube came back without its firewall rule.
+A backup restore reports success when tar fails on one of the archives inside the backup. The restore prints the tar error, but then it ends with `-> Done.` and exit code 0, so a script that checks the exit code can't tell. The restored qube misses what that archive held, for example its firewall rules.
 
 ### Steps to reproduce
 
@@ -19,7 +19,7 @@ mkdir bk
 qvm-backup --yes --passphrase-file pass "$PWD/bk" test-qube
 ```
 
-2. Make a copy of the backup in which the `firewall.xml` archive of the qube isn't a tar file, encrypted with the same passphrase. [craft545.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py) writes it as `out/tar-error.bk`:
+2. Run [craft545.py](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/62208869ab45a66dab3aa808c10ffb7f7e4495b7/proofs/QubesOS__qubes-core-admin-client__545/raw/craft545.py) to write a copy of the backup, `out/tar-error.bk`, in which the `firewall.xml` archive of the qube isn't a tar file. The script encrypts that archive with the same passphrase:
 
 ```
 python3 craft545.py bk/qubes-* pass out
@@ -31,13 +31,19 @@ python3 craft545.py bk/qubes-* pass out
 echo y | qvm-backup-restore --passphrase-file pass --rename-conflicting out/tar-error.bk; echo "[exit $?]"
 ```
 
+4. List the firewall rules of the restored qube:
+
+```
+qvm-firewall --raw test-qube-1 list
+```
+
 ### Expected behavior
 
 The restore ends with an error and a non-zero exit code.
 
 ### Actual behavior
 
-The restore prints two errors and then reports success. The restored qube has the default rule instead of `action=drop`:
+The restore prints two errors and then reports success. The restored qube has the default rule instead of `action=drop`. An excerpt from my run, with the qube renamed and lines cut at `...`:
 
 ```
 test-qube-1: Failed to set firewall
@@ -54,17 +60,17 @@ action=accept
 
 ### Additional information
 
-The extraction worker logs the tar failure and goes on, and its exit code stays 0: [`cleanup_tar2()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L529-L534) in 4.3.36. The restore fails only when the worker exits with an error.
+The extraction worker logs the tar failure and still exits with code 0: [`cleanup_tar2()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/restore.py#L529-L534) in 4.3.36, and the same code on `main`. Since QubesOS/qubes-core-admin-client#520, `main` fails a restore whose worker exits with an error, so this exit code is what lets it report success there. 4.3.36 lacks that change, so it also reports success after a failed worker (#10558).
 
-`--verify-only` on the same file prints no error at all and exits 0 too.
-
-Only someone with the backup passphrase can make such an archive, so I see no security impact. I made the broken archive by hand, and I don't know how often a real backup fails this way.
+I made the broken archive by hand. A missing data chunk takes the same path, and removing a chunk from a backup needs no passphrase. Such a restore also logs `unable to extract files` and exits 0, and the restored qube gets an empty private volume ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1efa4a5002fe2eeed6b34e/proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md)).
 
 Fix: QubesOS/qubes-core-admin-client#545.
 
-I ran this on R4.3.2 in KVM with the stock client. The steps are the commands of that run, with the test qube renamed and the paths replaced.
+Script and raw log of the run below: [proofs/QubesOS__qubes-issues__11402](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11402).
 
-<details><summary>The whole run, with two control steps (qube renamed test-qube, paths replaced, the list of other qubes cut)</summary>
+<details><summary>The restore run with its control restore of an unchanged copy (qube renamed test-qube, paths replaced, the list of other qubes cut)</summary>
+
+The log leaves out steps 4 and 5 of the run, `--verify-only` on both copies. `--verify-only` checks and decrypts each archive but doesn't unpack it, so it can't see this failure (#3498, #11383). The script removed the first restored qube before step 7, so the control restore uses the same name.
 
 ```
 Qubes release 4.3.2 (R4.3)
@@ -111,38 +117,6 @@ wrote out/tar-error.bk 20480
 inner qubes.xml member: qubes.xml 68506
 wrote out/big-xml.bk 61440
 wrote out/repacked-honest.bk 20480
-[exit 0]
-== 4. control: verify the unchanged copy
-$ echo y | timeout 300 qvm-backup-restore --verify-only --passphrase-file pass out/repacked-honest.bk
-app: Checking backup content...
-app: The above VM archive(s) will be verified.
-app: Existing VMs will NOT be removed or altered.
-qubesadmin.backup: -> Verifying test-qube...
-qubesadmin.backup: Extracting data: 4.0 KiB to restore
-The following VMs are included in the backup:
-
-------------+-------+----------------+-------+-------+
-       name |  type |       template | netvm | label |
-------------+-------+----------------+-------+-------+
-  test-qube | AppVM | fedora-44-xfce |     - |   red |
-
-qubesadmin.backup: -> Done.
-[exit 0]
-== 5. verify the copy with the broken archive
-$ echo y | timeout 300 qvm-backup-restore --verify-only --passphrase-file pass out/tar-error.bk
-app: Checking backup content...
-app: The above VM archive(s) will be verified.
-app: Existing VMs will NOT be removed or altered.
-qubesadmin.backup: -> Verifying test-qube...
-qubesadmin.backup: Extracting data: 4.0 KiB to restore
-The following VMs are included in the backup:
-
-------------+-------+----------------+-------+-------+
-       name |  type |       template | netvm | label |
-------------+-------+----------------+-------+-------+
-  test-qube | AppVM | fedora-44-xfce |     - |   red |
-
-qubesadmin.backup: -> Done.
 [exit 0]
 == 6. restore the copy with the broken archive
 $ echo y | timeout 300 qvm-backup-restore --passphrase-file pass --rename-conflicting out/tar-error.bk
@@ -211,6 +185,6 @@ action=drop
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2.
+Models used: finding by unknown, verification by Claude Opus 5.5 and Claude Fable 5.2, review by Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5, title first written by Claude Opus 5.5 and Gemini 4 Carbon.
 
 Written with AI assistance.

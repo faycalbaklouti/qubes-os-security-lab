@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and perform the requested review without writing replacement text or code. I'll stop when the review is complete and formatted with only the requested sections.

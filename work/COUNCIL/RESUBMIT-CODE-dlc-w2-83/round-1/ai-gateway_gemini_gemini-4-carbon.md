@@ -1,0 +1,1 @@
+I read this as a submission-council review ask - read PROMPT.md and the required Qubes review skills, inspect the referenced repository, guide, plan/patch/text artifacts, and deliver the exact requested review sections without writing replacement code or prose. I'll stop when my final message outputs strictly the sections PROMPT.md specifies.

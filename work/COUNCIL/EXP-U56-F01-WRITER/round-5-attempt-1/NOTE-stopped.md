@@ -1,0 +1,3 @@
+# Round 5 (arbiter), attempt 1: stopped before it finished
+
+Started 15:23Z on the mail with sha256 af3fbeb9b89325e4550d84ee7359d2ed10ba718bcf136ded72bc76445f355b1c. Stopped at 15:35Z by the author because the README council (EXP-U56-F01-WRITER-README round 4) showed a factual overstatement that this mail shares: in Qubes OS a compromised device model is a user process in the stub domain, while the attack needs control of a PV kernel. A clean verdict on the old text would not have applied to the corrected one. GPT 6.3 Astra had finished its critique (kept here, answered in the next attempt's RESPONSES.md); the two Gemini critics were stopped while working. No SUMMARY.md: this attempt is not a review result. The arbiter round runs once on the corrected text as round 5.

@@ -31,3 +31,7 @@ Choice: D1a, D2a, D3a, D4 as proposed.
 ## Decision after round 1
 
 Plan unchanged; round 1 had no valid critique, round 2 reruns it with the draft body as context. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

@@ -13,7 +13,7 @@ variant, core_path, qube, scratch = sys.argv[1:5]
 spec = importlib.util.spec_from_file_location(f"core_{variant}", core_path)
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
-home, salt, outside = (os.path.join(scratch, d) for d in ("home", "salt", "outside"))
+home, salt, outside, alias_home = (os.path.join(scratch, d) for d in ("home", "salt", "outside", "alias-home"))
 
 
 def say(text):
@@ -83,12 +83,41 @@ for i in (1, 2, 3):
         f"{first_line(target + '/payload/a_link')}; {log[:160] if rc else ''}")
     subprocess.run(["rm", "-rf", target], check=True)
 
-for label, name in (("plain folder", "plain"), ("folder with a space", "with space"), ("hardlinked files", "hl")):
+rc, log = fetch("/home/user/crafted/hl_alias", "payload", alias_home)
+notes = os.path.join(alias_home, "payload", "notes.txt")
+same = os.path.exists(notes) and os.path.samefile(notes, os.path.join(alias_home, ".bash_history"))
+say(f"TEST 6a Fetch 'payload', notes.txt is a hard link to .bash_history -> rc={rc}; ~/payload/notes.txt: "
+    f"{first_line(notes)}{' (same file as ~/.bash_history)' if same else ''}; {log[:160] if rc else ''}")
+if os.path.isdir(os.path.join(alias_home, "payload")):
+    send = (
+        f"tar czf - -C {core._shquote(alias_home)} {core._shquote('payload')} | "
+        f"qvm-run --pass-io {core._shquote(qube)} "
+        f"'mkdir -p {core._shquote('/home/user/received-' + variant)} && tar xzf - -C {core._shquote('/home/user/received-' + variant)}'"
+    )
+    rc, log = run(send)
+    r = subprocess.run(["qvm-run", "-p", qube, f"cat /home/user/received-{variant}/payload/notes.txt"], capture_output=True, text=True)
+    say(f"TEST 6b File transfer tab sends ~/payload to the qube -> rc={rc}; the qube reads payload/notes.txt: {r.stdout.strip()!r}")
+else:
+    say("TEST 6b File transfer tab sends ~/payload to the qube -> skipped, ~/payload doesn't exist")
+
+for label, name in (("plain folder", "plain"), ("folder with a space", "with space")):
     rc, log = fetch("/home/user/xfers", name, home)
     got, want = sha_tree(os.path.join(home, name)), qube_sha(f"/home/user/xfers/{name}")
-    extra = f"; links of one.txt={os.stat(os.path.join(home, name, 'one.txt')).st_nlink}" if name == "hl" else ""
     say(f"REGRESSION Fetch {label} -> rc={rc}; sha256 match {sum(got.get(k) == v for k, v in want.items())}/{len(want)}"
-        f"{'' if set(got) == set(want) else ' EXTRA ' + str(sorted(set(got) - set(want)))}{extra}")
+        f"{'' if set(got) == set(want) else ' EXTRA ' + str(sorted(set(got) - set(want)))}")
+
+rc, log = fetch("/home/user/xfers", "hl", home)
+if rc == 0:
+    got, want = sha_tree(os.path.join(home, "hl")), qube_sha("/home/user/xfers/hl")
+    detail = f"sha256 match {sum(got.get(k) == v for k, v in want.items())}/{len(want)}; links of one.txt={os.stat(os.path.join(home, 'hl', 'one.txt')).st_nlink}"
+else:
+    detail = f"refused, ~/hl exists: {os.path.exists(os.path.join(home, 'hl'))}; {log[:160]}"
+say(f"CHANGED Fetch a folder holding two names for one file -> rc={rc}; {detail}")
+
+rc, log = fetch("/home/user/xfers", "single.txt", home)
+want = qube_sha("/home/user/xfers")["single.txt"]
+got = sha_tree(home).get("single.txt")
+say(f"REGRESSION Fetch a single file -> rc={rc}; sha256 match {int(got == want)}/1")
 
 rc, log = fetch("/home/user/formulas", "my-valid-formula", salt, sudo=True)
 want = qube_sha("/home/user/formulas/my-valid-formula")

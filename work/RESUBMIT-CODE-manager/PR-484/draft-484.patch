@@ -1,0 +1,284 @@
+From 7abd66a2bf1667282825c53f4acb47343ce10122 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:23:22 +0000
+Subject: [PATCH 1/2] clipboard: limit dom0 copies to 256000 bytes
+
+Log Viewer reads up to 1 MiB of a log, and its "Copy to global
+clipboard" button copies the selection or all of it. The global
+clipboard holds at most 256000 bytes (MAX_CLIPBOARD_BUFFER_SIZE in
+qubes-gui-common), and with QubesOS/qubes-gui-agent-linux#278 a GUI
+agent exits when qubes-guid pastes more.
+
+Refuse a bigger copy with a warning before taking the lock, as
+QubesOS/qubes-desktop-linux-manager#361 does in qui-clipboard. Write
+the encoded bytes, so the size checked is the size written.
+---
+ debian/install                       |  1 +
+ qubesmanager/clipboard.py            | 15 ++++++--
+ qubesmanager/tests/test_clipboard.py | 54 ++++++++++++++++++++++++++++
+ rpm_spec/qmgr.spec.in                |  1 +
+ 4 files changed, 68 insertions(+), 3 deletions(-)
+ create mode 100644 qubesmanager/tests/test_clipboard.py
+
+diff --git a/debian/install b/debian/install
+index f849084..edc9086 100644
+--- a/debian/install
++++ b/debian/install
+@@ -65,6 +65,7 @@
+ /usr/lib/*/dist-packages/qubesmanager/tests/test_clone_vm.py
+ /usr/lib/*/dist-packages/qubesmanager/tests/test_utils.py
+ /usr/lib/*/dist-packages/qubesmanager/tests/test_refused_calls.py
++/usr/lib/*/dist-packages/qubesmanager/tests/test_clipboard.py
+ 
+ /usr/lib/*/dist-packages/qubesmanager-*.egg-info/*
+ 
+diff --git a/qubesmanager/clipboard.py b/qubesmanager/clipboard.py
+index eccd810..19197ad 100644
+--- a/qubesmanager/clipboard.py
++++ b/qubesmanager/clipboard.py
+@@ -30,6 +30,7 @@ from PyQt6.QtCore import QCoreApplication
+ APPVIEWER_LOCK = "/var/run/qubes/appviewer.lock"
+ CLIPBOARD_CONTENTS = "/var/run/qubes/qubes-clipboard.bin"
+ CLIPBOARD_SOURCE = CLIPBOARD_CONTENTS + ".source"
++MAX_CLIPBOARD_BUFFER_SIZE = 256000
+ 
+ 
+ def do_dom0_copy():
+@@ -37,6 +38,15 @@ def do_dom0_copy():
+ 
+ 
+ def copy_text_to_qubes_clipboard(text):
++    data = text.encode('utf-8')
++    if len(data) > MAX_CLIPBOARD_BUFFER_SIZE:
++        QMessageBox.warning(
++            None,
++            QCoreApplication.translate("Clipboard", "Warning!"),
++            QCoreApplication.translate(
++                "Clipboard", "Text is too big for Qubes clipboard!"))
++        return
++
+     # inter-appviewer lock
+ 
+     try:
+@@ -58,9 +68,8 @@ def copy_text_to_qubes_clipboard(text):
+                     "Clipboard", "Error while locking Qubes clipboard!"))
+         else:
+             try:
+-                with open(CLIPBOARD_CONTENTS, "w", encoding='utf-8') \
+-                        as contents:
+-                    contents.write(text)
++                with open(CLIPBOARD_CONTENTS, "wb") as contents:
++                    contents.write(data)
+                 with open(CLIPBOARD_SOURCE, "w", encoding='utf-8') as source:
+                     source.write("dom0")
+             except Exception:  # pylint: disable=broad-except
+diff --git a/qubesmanager/tests/test_clipboard.py b/qubesmanager/tests/test_clipboard.py
+new file mode 100644
+index 0000000..480b6c6
+--- /dev/null
++++ b/qubesmanager/tests/test_clipboard.py
+@@ -0,0 +1,54 @@
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# Copyright (C) 2026 faycalbaklouti
++#                       <133955468+faycalbaklouti@users.noreply.github.com>
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License along
++# with this program; if not, write to the Free Software Foundation, Inc.,
++# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++#
++
++from unittest import mock
++import pytest
++
++from qubesmanager import clipboard
++
++
++@pytest.fixture
++def clipboard_dir(tmp_path, monkeypatch):
++    contents = str(tmp_path / "qubes-clipboard.bin")
++    monkeypatch.setattr(clipboard, "APPVIEWER_LOCK", str(tmp_path / "lock"))
++    monkeypatch.setattr(clipboard, "CLIPBOARD_CONTENTS", contents)
++    monkeypatch.setattr(clipboard, "CLIPBOARD_SOURCE", contents + ".source")
++    return tmp_path
++
++
++@mock.patch("qubesmanager.clipboard.QMessageBox.warning")
++def test_copy_at_size_limit(mock_warning, clipboard_dir):
++    clipboard.copy_text_to_qubes_clipboard("a" * 256000)
++
++    assert (clipboard_dir / "qubes-clipboard.bin").read_bytes() == b"a" * 256000
++    mock_warning.assert_not_called()
++
++
++@pytest.mark.parametrize("text", ["a" * 256001, "\u00e9" * 128001])
++@mock.patch("qubesmanager.clipboard.QMessageBox.warning")
++def test_copy_over_size_limit(mock_warning, clipboard_dir, text):
++    (clipboard_dir / "qubes-clipboard.bin").write_bytes(b"previous")
++    (clipboard_dir / "qubes-clipboard.bin.source").write_text("work")
++
++    clipboard.copy_text_to_qubes_clipboard(text)
++
++    assert (clipboard_dir / "qubes-clipboard.bin").read_bytes() == b"previous"
++    assert (clipboard_dir / "qubes-clipboard.bin.source").read_text() == "work"
++    mock_warning.assert_called_once()
+diff --git a/rpm_spec/qmgr.spec.in b/rpm_spec/qmgr.spec.in
+index 1f72c6a..7899708 100644
+--- a/rpm_spec/qmgr.spec.in
++++ b/rpm_spec/qmgr.spec.in
+@@ -126,6 +126,7 @@ rm -rf $RPM_BUILD_ROOT
+ %{python3_sitelib}/qubesmanager/tests/test_clone_vm.py
+ %{python3_sitelib}/qubesmanager/tests/test_utils.py
+ %{python3_sitelib}/qubesmanager/tests/test_refused_calls.py
++%{python3_sitelib}/qubesmanager/tests/test_clipboard.py
+ 
+ %dir %{python3_sitelib}/qubesmanager-*.egg-info
+ %{python3_sitelib}/qubesmanager-*.egg-info/*
+-- 
+2.43.0
+
+
+From 0ae109fe3164d92704de8fc01ebdebf4de0180ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:26:27 +0000
+Subject: [PATCH 2/2] clipboard: update metadata on dom0 copy
+
+After a qube copied an image, pasting text copied with this function
+still sent that image, under dom0's paste policy, instead of the text.
+qubes-guid reads qubes-clipboard.bin.metadata to choose between the
+text and the image in qubes-clipboard.bin.image, and this function
+wrote only the text and .source.
+
+Truncate the image file and write the metadata of a dom0 text copy,
+with the keys qubes-guid and qui-clipboard write. The timestamp is
+CLOCK_MONOTONIC in milliseconds, the clock of Xorg's event times.
+qubes-guid compares it with them to drop clipboard operations that a
+newer one overtook.
+---
+ qubesmanager/clipboard.py            | 31 ++++++++++++++++++++++++++++
+ qubesmanager/tests/test_clipboard.py | 30 +++++++++++++++++++++++++++
+ 2 files changed, 61 insertions(+)
+
+diff --git a/qubesmanager/clipboard.py b/qubesmanager/clipboard.py
+index 19197ad..d7c665f 100644
+--- a/qubesmanager/clipboard.py
++++ b/qubesmanager/clipboard.py
+@@ -21,6 +21,7 @@
+ 
+ import os
+ import fcntl
++import time
+ from math import log
+ 
+ # pylint: disable=import-error
+@@ -30,8 +31,31 @@ from PyQt6.QtCore import QCoreApplication
+ APPVIEWER_LOCK = "/var/run/qubes/appviewer.lock"
+ CLIPBOARD_CONTENTS = "/var/run/qubes/qubes-clipboard.bin"
+ CLIPBOARD_SOURCE = CLIPBOARD_CONTENTS + ".source"
++CLIPBOARD_IMAGE = CLIPBOARD_CONTENTS + ".image"
++CLIPBOARD_METADATA = CLIPBOARD_CONTENTS + ".metadata"
+ MAX_CLIPBOARD_BUFFER_SIZE = 256000
+ 
++# qubes-guid parses the metadata one "key":value per line
++DOM0_COPY_METADATA = """{
++"vmname":"dom0",
++"xevent_timestamp":%d,
++"successful":1,
++"copy_action":1,
++"paste_action":0,
++"malformed_request":0,
++"oversized_request":0,
++"cleared":0,
++"qrexec_clipboard":0,
++"sent_size":%d,
++"buffer_size":%d,
++"data_type":0,
++"image_width":0,
++"image_height":0,
++"protocol_version_xside":65545,
++"protocol_version_vmside":65545
++}
++"""
++
+ 
+ def do_dom0_copy():
+     copy_text_to_qubes_clipboard(QApplication.clipboard().text())
+@@ -70,6 +94,13 @@ def copy_text_to_qubes_clipboard(text):
+             try:
+                 with open(CLIPBOARD_CONTENTS, "wb") as contents:
+                     contents.write(data)
++                if os.path.exists(CLIPBOARD_IMAGE):
++                    os.truncate(CLIPBOARD_IMAGE, 0)
++                # Xorg stamps events with CLOCK_MONOTONIC in milliseconds
++                timestamp = int(time.monotonic() * 1000) & 0xFFFFFFFF
++                with open(CLIPBOARD_METADATA, "w", encoding='ascii') as metadata:
++                    metadata.write(DOM0_COPY_METADATA % (
++                        timestamp, len(data), MAX_CLIPBOARD_BUFFER_SIZE))
+                 with open(CLIPBOARD_SOURCE, "w", encoding='utf-8') as source:
+                     source.write("dom0")
+             except Exception:  # pylint: disable=broad-except
+diff --git a/qubesmanager/tests/test_clipboard.py b/qubesmanager/tests/test_clipboard.py
+index 480b6c6..7328f05 100644
+--- a/qubesmanager/tests/test_clipboard.py
++++ b/qubesmanager/tests/test_clipboard.py
+@@ -18,6 +18,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
++import json
+ from unittest import mock
+ import pytest
+ 
+@@ -30,6 +31,8 @@ def clipboard_dir(tmp_path, monkeypatch):
+     monkeypatch.setattr(clipboard, "APPVIEWER_LOCK", str(tmp_path / "lock"))
+     monkeypatch.setattr(clipboard, "CLIPBOARD_CONTENTS", contents)
+     monkeypatch.setattr(clipboard, "CLIPBOARD_SOURCE", contents + ".source")
++    monkeypatch.setattr(clipboard, "CLIPBOARD_IMAGE", contents + ".image")
++    monkeypatch.setattr(clipboard, "CLIPBOARD_METADATA", contents + ".metadata")
+     return tmp_path
+ 
+ 
+@@ -52,3 +55,30 @@ def test_copy_over_size_limit(mock_warning, clipboard_dir, text):
+     assert (clipboard_dir / "qubes-clipboard.bin").read_bytes() == b"previous"
+     assert (clipboard_dir / "qubes-clipboard.bin.source").read_text() == "work"
+     mock_warning.assert_called_once()
++
++
++@mock.patch.object(clipboard, "time")
++@mock.patch("qubesmanager.clipboard.QMessageBox.warning")
++def test_copy_after_image_copy(mock_warning, mock_time, clipboard_dir):
++    mock_time.monotonic.return_value = 4294968.5
++    image = clipboard_dir / "qubes-clipboard.bin.image"
++    image.write_bytes(b"\xff" * 16)
++    metadata = clipboard_dir / "qubes-clipboard.bin.metadata"
++    metadata.write_text('{\n"vmname":"work",\n"data_type":1\n}\n')
++
++    clipboard.copy_text_to_qubes_clipboard("log text")
++
++    assert (clipboard_dir / "qubes-clipboard.bin").read_bytes() == b"log text"
++    assert (clipboard_dir / "qubes-clipboard.bin.source").read_text() == "dom0"
++    assert image.read_bytes() == b""
++    lines = metadata.read_text().splitlines()
++    assert (lines[0], lines[-1]) == ("{", "}")
++    fields = json.loads(metadata.read_text())
++    assert fields["vmname"] == "dom0"
++    assert fields["data_type"] == 0
++    assert fields["cleared"] == 0
++    assert fields["copy_action"] == 1
++    assert fields["successful"] == 1
++    assert fields["sent_size"] == 8
++    assert fields["xevent_timestamp"] == 4294968500 - 2**32
++    mock_warning.assert_not_called()
+-- 
+2.43.0
+

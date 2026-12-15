@@ -1,0 +1,1 @@
+I read this as a council review task - I will read `/srv/lanes/council/DOCS-PROOFS-07/round-5/PROMPT.md` and the referenced materials, check every factual, style, visual, and completeness requirement, and produce the requested review sections only. I'll stop when I have verified all referenced artifacts and delivered the final review containing only the required sections.

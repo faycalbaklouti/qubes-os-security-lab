@@ -1,0 +1,24 @@
+Container checks on the build host, 15 Dec 2026, docker.io/library/debian:13, openssh-client 1:10.0p1-7+deb13u4 (the version in the lab's debian-13-xfce template)
+
+1. ssh-agent alone (13:19 UTC):
+$ ssh-agent -D -a /tmp/a.sock &
+$ ssh-add -t 5 k; ssh-add -l
+Identity added: k (life)
+Lifetime set to 5 seconds
+256 SHA256:6iHw6Yx1Hbz0nMMYIIyoJOyFdW6iyqbPehNbU//6Znc life (ED25519)
+(7 s later)
+$ ssh-add -l
+The agent has no identities.
+
+2. main's src/start-agent (b7082e9c22cf) run as root, with "-t 15" in the key's option file (13:20 UTC):
+$ cat /home/user/.ssh/identities.d/work/id_life.ssh-add-option
+-t 15
+$ sh /usr/lib/split-ssh/start-agent work &
+(3 s later) ssh-add -l
+256 SHA256:HZjF9Ke6EnyjaUaYe+uyFQVN+8s65vpq5kqCS36Ew4c life15 (ED25519)
+256 SHA256:bqo+OU0/R94Lpip76dHpexDlgxhK/0rbM8yMH0CEz5w plain (ED25519)
+(20 s after start) ssh-add -l
+256 SHA256:bqo+OU0/R94Lpip76dHpexDlgxhK/0rbM8yMH0CEz5w plain (ED25519)
+(The container has no qubesdb-read, so start-agent printed "qubesdb-read: not found" and fell back to the user "user", as written.)
+
+So start-agent applies lifetimes on Debian, and the first 70 s check of the scenario on the shipped Debian package came too early: the service adds the keys one runuser call at a time, several seconds after it starts (the S2 timeline in the later scenario logs).

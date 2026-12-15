@@ -11,3 +11,7 @@ Tracker = faycalbaklouti/qubes-os-security-lab. Snapshot = GITHUB-SNAPSHOT of 14
 - Why dom0 rejects the category is left out; the PR explains it.
 - Model line: finding unknown and earlier review unknown (attribution-11355.json); verification is the record of QubesOS/qubes-notification-proxy#24, whose run the body quotes.
 - Fold (cut by script, carriage returns removed): tracker f2c4e6f `proofs/QubesOS__qubes-notification-proxy__24/raw/run-n24.log`, lines 4-25; a `[...]` line marks each gap. Renamed in the excerpt: `e2e-l1-nstock` to `test-qube` (2), `e2e-l1-ntpl` to `test-template` (1), `Notify e2e 0` to `Notify test 0` (2), `'L1 test 1 (before)'` to `'test 1'` (1), `'L1 test 2 (before)'` to `'test 2'` (1).
+
+## Round-3 change (Claude Opus 5.5, 15 Dec 2026)
+
+- Model line: Gemini 4 Carbon returned valid critiques in plan council round 3, which covered all eight issues; plan decision 11 now names plan-council critics. "model line by Claude Opus 5.5" records who changed the line.

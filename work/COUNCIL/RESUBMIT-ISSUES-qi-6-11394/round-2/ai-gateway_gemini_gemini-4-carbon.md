@@ -1,0 +1,1 @@
+I read this as inspecting `attribution.json` and the `qubes-description-quality` detector scripts so I can check every D0 linguistic rule and attribution detail against `body.md`. I'll stop when all checks are complete and the final review sections are delivered.

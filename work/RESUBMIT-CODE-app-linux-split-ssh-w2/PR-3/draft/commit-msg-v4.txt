@@ -1,0 +1,18 @@
+Read .ssh-add-option whenever the file exists
+
+In a Fedora-based vault the agent service loads every key without the
+options in its .ssh-add-option file, such as -c. The service and the
+split-ssh commands read that file only if "[ -r ]" succeeds, and
+otherwise load the key without it. Systemd runs start-agent as init_t,
+because /usr/lib/split-ssh is labelled lib_t, and init_t isn't allowed
+to read files in ~/.ssh.
+
+Only test that the file exists, and let cat read it. The commands
+start-agent runs, cat included, aren't confined like the script. The
+-L test also catches a link the shell can't follow, which -e alone
+reports as missing. If the file exists but can't be read, cat prints
+why and set -e stops the script before it loads the key. For the agent
+service this means it fails and restarts every 5 seconds until the
+file is fixed.
+
+QubesOS/qubes-issues#11396

@@ -4,12 +4,12 @@ R4.3 (qubes-pdf-converter 2.2.1)
 
 ### Brief summary
 
-Converting a password-protected PDF fails in a qube based on the default Fedora template. The disposable renders every page, and then the client runs `qpdf` to put the password back on the result. But `qubes-pdf-converter` doesn't depend on `qpdf`, and the default template doesn't have it.
+Converting a password-protected PDF fails in a qube based on the default Fedora template. The disposable renders every page, and then `qvm-convert-pdf` tries to run `qpdf` in the qube to put the password back on the result. But `qubes-pdf-converter` doesn't depend on `qpdf`, and the default template doesn't have it.
 
 ### Steps to reproduce
 
-1. In a qube based on the default Fedora template, save a PDF protected with the password `secret` as `locked.pdf`.
-2. `qvm-convert-pdf --password secret locked.pdf`
+1. Start a qube based on `fedora-44-xfce`. Save in it a PDF protected with the password `secret` as `locked.pdf`.
+2. Run `qvm-convert-pdf --password secret locked.pdf`.
 
 ### Expected behavior
 
@@ -30,7 +30,7 @@ The exit code is 1. No trusted file is written, and the original stays in place.
 
 ### Additional information
 
-None of the RPM spec, `debian/control` and the PKGBUILD on main (7ea66b6) lists `qpdf`. As a workaround, install `qpdf` in the template of the qube where you run the command. The shipped 2.2.1 then converts the same PDF, and the result needs a password and opens with `secret`.
+On main (7ea66b6), the RPM spec, `debian/control` and the PKGBUILD don't list `qpdf`. As a workaround, install `qpdf` in the template of the qube where you run the command. With `qpdf` installed, the same command succeeds. The converted PDF requires a password and opens with `secret`.
 
 Proposed fix: QubesOS/qubes-app-linux-pdf-converter#68. Test record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7ce19f5e3fc6a3f2cf645dd2bbcb15f14f3af022/proofs/QubesOS__qubes-app-linux-pdf-converter__password-needs-qpdf/README.md
 
@@ -86,7 +86,7 @@ Pages:           1
 Encrypted:       no
 ```
 
-Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7ce19f5e3fc6a3f2cf645dd2bbcb15f14f3af022/proofs/QubesOS__qubes-app-linux-pdf-converter__password-needs-qpdf/logs/runP-pdf.log
+Log of this run (section P1): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7ce19f5e3fc6a3f2cf645dd2bbcb15f14f3af022/proofs/QubesOS__qubes-app-linux-pdf-converter__password-needs-qpdf/logs/runP-pdf.log
 
 </details>
 

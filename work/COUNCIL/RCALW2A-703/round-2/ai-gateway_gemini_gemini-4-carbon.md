@@ -1,0 +1,1 @@
+I read this as checking the rest of `10-qubes-core-agent-features.sh` and commits `e27296da` (`ConnectTCP`) and `738548a8` (`VMExec`) to see how Qubes RPC services and features are registered in `qubes-core-agent-linux`. I'll stop when I have verified these conventions.

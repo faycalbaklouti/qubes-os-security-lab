@@ -1,0 +1,88 @@
+From 84227aca36433c6da3244f296d554aa128f7d639 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 12:01:04 +0000
+Subject: [PATCH] daemon: log the ident of an unexpected service connection
+
+When no pending call matched a MSG_SERVICE_CONNECT, the error line
+printed policy_pending[i].params.ident, with i one past the last slot
+in use, instead of the ident the client sent. With all slots in use,
+that read was past the end of the array. Log the ident received.
+
+The test for an unexpected MSG_SERVICE_CONNECT now checks this line.
+
+Fixes QubesOS/qubes-issues#11331
+---
+ daemon/qrexec-daemon.c        |  2 +-
+ qrexec/tests/socket/daemon.py | 14 ++++++++++----
+ 2 files changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index d8abb00..ca7084a 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -609,7 +609,7 @@ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
+         }
+         if (i > policy_pending_max) {
+             LOG(ERROR, "Connection with ident %s not requested or already handled",
+-                    policy_pending[i].params.ident);
++                    buf);
+             goto terminate;
+         }
+         policy_pending[i].response_sent = RESPONSE_ALLOW;
+diff --git a/qrexec/tests/socket/daemon.py b/qrexec/tests/socket/daemon.py
+index 4c1e5b6..f10f6f2 100644
+--- a/qrexec/tests/socket/daemon.py
++++ b/qrexec/tests/socket/daemon.py
+@@ -85,7 +85,7 @@ exit $exit_code
+         self.stop_daemon()
+         super().tearDown()
+ 
+-    def start_daemon(self):
++    def start_daemon(self, stderr=None):
+         policy_program_path = os.path.join(self.tempdir, "qrexec-policy-exec")
+         with open(policy_program_path, "w") as f:
+             f.write(self.POLICY_PROGRAM.format(tempdir=self.tempdir))
+@@ -109,6 +109,7 @@ exit $exit_code
+         self.daemon = subprocess.Popen(
+             cmd,
+             env=env,
++            stderr=stderr,
+         )
+ 
+     def stop_daemon(self):
+@@ -143,9 +144,9 @@ exit $exit_code
+         ) as f:
+             f.write(str(exitcode))
+ 
+-    def start_daemon_with_agent(self):
++    def start_daemon_with_agent(self, stderr=None):
+         agent = self.connect_agent()
+-        self.start_daemon()
++        self.start_daemon(stderr=stderr)
+         agent.accept()
+         return agent
+ 
+@@ -568,7 +569,7 @@ requested_target=anotherdomain
+         )
+ 
+     def test_client_service_connect_unexpected(self):
+-        agent = self.start_daemon_with_agent()
++        agent = self.start_daemon_with_agent(stderr=subprocess.PIPE)
+         agent.handshake()
+ 
+         client = self.connect_client()
+@@ -590,6 +591,11 @@ requested_target=anotherdomain
+         # and no message to the agent
+         self.daemon.terminate()
+         self.assertEqual(agent.recv_all_messages(), [])
++        with self.daemon.stderr:
++            self.assertIn(
++                b"Connection with ident SOCKET11 not requested",
++                self.daemon.stderr.read(),
++            )
+ 
+     def test_client_service_connect_double(self):
+         agent = self.start_daemon_with_agent()
+-- 
+2.43.0
+

@@ -1,0 +1,60 @@
+Evidence for qubes-issues#11400, round 2 (gathered by Claude Opus 5.5 on 2026-12-15T11:48:31Z, read on the lab host).
+
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T11:48:31Z
+
+======== 1. qubes/api/admin.py at d6f47cb4 (core-admin main used for the run)
+2352:        "admin.vm.firewall.Set",
+2353-        wants_arg=False,
+2354-        wants_payload=True,
+2355-        dest_adminvm=False,
+2356-        scope="local",
+--
+2728:        "admin.vm.notes.Set",
+2729-        wants_arg=False,
+2730-        wants_payload=True,
+2731-        dest_adminvm=False,
+2732-        scope="local",
+
+======== 2. qubes/api/__init__.py at d6f47cb4: what wants_payload=True does
+288-
+289-        if handler.api_wants_payload is True:
+290-            if untrusted_payload == b"":
+291:                raise ProtocolError("expected payload")
+292-            kwargs["untrusted_payload"] = untrusted_payload
+293-        if handler.api_wants_payload is False and untrusted_payload != b"":
+294:            raise ProtocolError("unexpected payload")
+295-        if handler.api_wants_payload is None:
+296-            kwargs["untrusted_payload"] = untrusted_payload
+297-        del untrusted_payload
+
+======== 3. first merge on main that contains 0843cf91
+0843cf914472b296d2d32dc2f5bc734a074ae005 Use correct internal exception
+first merge: 71b5ab213ce1ca14af103a3c9f00a12b677c8113 Tue May 5 14:33:44 2026 +0200 Merge remote-tracking branch 'origin/pr/751'
+
+======== 4. client: the payload sent to clear rules and notes, at v4.3.36 and at origin/main (e0746d6)
+-- v4.3.36
+454:        self.vm.qubesd_call(None, 'admin.vm.firewall.Set',
+455-            payload=(''.join('{}\n'.format(rule.rule)
+456-                for rule in rules)).encode('ascii'))
+457-
+503-        self.qubesd_call(
+504-            self._method_dest,
+505:            "admin.vm.notes.Set",
+506-            payload=str(notes).encode(encoding="utf-8"),
+507-        )
+508-
+-- origin/main
+458:        self.vm.qubesd_call(None, 'admin.vm.firewall.Set',
+459-            payload=(''.join('{}\n'.format(rule.rule)
+460-                for rule in rules)).encode('ascii'))
+461-
+528-        self.qubesd_call(
+529-            self._method_dest,
+530:            "admin.vm.notes.Set",
+531-            payload=str(notes).encode(encoding="utf-8"),
+532-        )
+533-
+
+======== 5. The fold
+Built by script from arm-main.txt, restore-main-fix.txt and restore-check.txt, which are byte-equal to the files of the same name in the tracker's proofs/QubesOS__qubes-core-admin__empty-payload-set at 19e5bebabf5ae3c9e7f31ae73afb4b4c6f660f6d (checked with cmp). Changes: e2e-fw44-b -> test-vm, e2e-fw44-a -> src, e2e-fw44-c -> src-clone, e2e-fw44-a-1 -> src-1 (the table row keeps its column width), /root/e2e/fw44/bk.pass -> bk.pass, /root/e2e/fw44/bk/ -> bk/. Left out: install and environment lines (except the package line), the script's section headers (replaced by the sentences before each block), arm-main.txt parts 2-4 (Admin API and regression checks for the fix), the script status line "restored as: <none>" (a name-match bug in the test script, README "Files"), journal lines, and everything after the first restore in restore-main-fix.txt (the build with the fix).
+The 4.3.53 comparison for Expected: arm-stock.txt parts 1 and 5 (both deletions succeed, --raw list prints nothing, --print prints an empty line).

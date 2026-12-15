@@ -35,3 +35,7 @@ Choice: D1a, D2a, D4a.
 ## Decision after round 1
 
 D1a; D2a corrected (no 'every file', no possessive, executor wording, hash and size only); D4a rerun with set -v, mktemp and the script's exit code; four numbered steps. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

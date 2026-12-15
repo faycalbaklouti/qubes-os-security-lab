@@ -1,7 +1,8 @@
 # Tracker notes from the rework of five qubes-core-admin PRs (14 Dec 2026)
 
-Written by Claude Fable 5.2. These notes are for our own tracker. Nothing here is queued for posting. Each note
-says what breaks or what was found, how to see it, and where the patch and the test results are.
+These notes are for our own tracker. Nothing here is queued for posting. Each note says what breaks or what was
+found, how to see it, and where the patch and the test results are. Sections 1 to 5 date from 14 Dec. Section 3
+was updated and section 6 added on 15 Dec.
 
 ## 1. QubesOS/qubes-core-admin#1007 is withdrawn: a faster zero-block scan before a backup
 
@@ -91,7 +92,8 @@ What the revision does: qubesd refuses to start a qube while another qube on the
 one of its IP addresses. The old head (1093 added lines) also refused property changes on running qubes and
 tracked live interfaces. The revision is one handler of 24 lines.
 
-Open cases, with what I saw on the 4.3.53 backport (PR-1011/logs/live/, steps R5 to R6b):
+Open cases, with what I saw on the 4.3.53 backport of the final commit (PR-1011/logs/live-session-6/, steps R5
+to R6b):
 
 1. Two starts at the same moment. Two halted qubes with one manually set IP both start. So do two qubes that
    were never started, and two preloaded disposables of a disposable template with a manually set IP end up
@@ -108,10 +110,15 @@ Open cases, with what I saw on the 4.3.53 backport (PR-1011/logs/live/, steps R5
    even then, because the running interface keeps the old address.
 3. A disposable template with a manually set IP. A second disposable is refused while the first runs. On 4.3.53
    the refused disposable stayed behind as a halted qube until the test removed it, which is what 4.3 does with
-   any disposable whose start fails. `qvm-run --dispvm` printed a Python traceback ending in
-   `QubesVMNotStartedError: Domain is powered off` instead of the reason.
-4. Preloading with such a template. After one preloaded disposable is used, the refill would start beside the
-   other one and be refused. Not tested.
+   any disposable whose start fails. `qvm-run --dispvm` printed the reason (`IP address already in use on
+   <net qube>`) and then a Python traceback from its own cleanup, ending in `QubesVMNotStartedError: Domain is
+   powered off`. That cleanup in qubes-core-admin-client (`DispVM.cleanup()` catches only
+   `QubesVMNotRunningError`) does the same after any failed disposable start.
+4. Preloading with such a template (`preload-dispvm-max` 1). When the preloaded disposable is taken into use,
+   its refill starts while the used one runs, and it is refused. The signed package starts it beside the used one,
+   so two qubes with one IP run on one net qube. On 4.3.53 the refused refill stayed halted and in the preload
+   list, 60 s after the used one had ended too. main cleans up a disposable whose start failed (4a97c1bf), and its
+   preload code is meant to recover from failed preloads. I did not run main.
 
 ## 4. qmemman rewrites unchanged targets when no qube can take the free memory
 
@@ -150,5 +157,46 @@ merge of PR #925 on 11 Dec 2026.
 What I did not check: the client on its main branch (it may send something for an empty list), other methods
 with the same declaration and a legitimately empty payload, and whether upstream already knows. It is code we
 didn't write, on the development branch, found while testing something else. If it is confirmed with main's own
-client, it is a regression with user impact and could be shared as one short factual note; that is the
-orchestrator's decision, not this lane's.
+client, it is a regression with user impact and could be shared as one short factual note. That decision is not
+taken here.
+
+## 6. QubesOS/qubes-core-admin#1006: limiting surplus balances starves a qube that suddenly needs memory
+
+What breaks: the smaller rewrite of #1006 (branch `w2a-1006`, 28 non-test lines in
+`qubes/qmemman/systemstate.py`) lets a balance that only moves spare memory through at most once every 5 seconds.
+A qube that suddenly allocates more memory than it has then gets it later than with the signed package. It
+swaps about twice as much, and in one of four tries its allocating process was killed.
+
+How to see it, on bare-metal Qubes OS 4.3.2 with KSM off: start four qubes with `maxmem` 12000 MiB. Let each
+report once, so that they get their share of the spare memory. Then let one of them report a change, and right
+after it have another allocate 1500 MiB more than its current target. Record the `memory/target` writes in
+XenStore.
+
+| package | runs | result | pages swapped out | first raise of the growing qube's target |
+|---|---|---|---|---|
+| signed 4.3.53 | 4 | all allocations done in 1.82 to 2.15 s | 89,763 to 181,763 | 0.11 to 0.72 s after the start |
+| 4.3.53 with the rewrite | 4 | one process killed; the others in 2.05 to 2.75 s | 240,483 to 348,380 | 0.56 to 1.70 s after the start |
+
+Logs: PR-1006/logs/controlled-session-8/ (run logs, XenStore recordings, qmemman journals). PR-1006/DECISION.md
+lists every run.
+
+Why: qmemman gives spare memory in proportion to each qube's preferred memory (1.3 times what it uses). While
+the growing qube still holds more than that, the balances that raise its target only move spare memory. So the
+rewrite lets one through and holds the next ones for up to 5 s. The signed package applies one on every report,
+and the qube gets memory ahead of its need. The existing exemption for a qube below its preferred memory comes
+in only when the qube uses more than 77% of what it has. A fast allocation reaches that before the other qubes
+have ballooned down.
+
+What the rewrite still gets right: with three qubes changing their memory use, `memory/target` writes fell from
+1936 to 210 in 180 s. The CPU time of `xen-balloon` in an idle qube fell from 16.4 s to 4.9 s
+(PR-1006/logs/live-session-2/). So the problem of QubesOS/qubes-issues#11121 is real, and the limit needs a
+better condition.
+
+Not tested: the PR's own head and its rebased version, which postpone such balances with a timer and may delay a
+growing qube the same way. A next attempt should run this check and the replay of marmarek's log
+(PR-1006/logs/replay-11121.md) before a plan round. One idea, not written: count a request as more than a surplus
+move when a qube's preferred memory is above half of its current target.
+
+Models used: findings, tests and patches by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5.
+
+Written with AI assistance.

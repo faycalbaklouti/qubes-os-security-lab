@@ -1,0 +1,18 @@
+Read and write long service requests in parts
+
+The control vchan has 4096-byte rings, but a service name with its
+argument can be up to 65000 bytes, and a command line up to 65535.
+libvchan_recv() and libvchan_send() need the whole message to fit in
+the ring. On Xen they fail, and qrexec-daemon exits, so a qube that
+calls a service with an argument longer than about 4 KiB loses qrexec
+until it restarts.
+
+Since dbc3ac84, the agent sends such a request in parts. Read it the
+same way in qrexec-daemon, and send and read the command line that the
+daemon forwards to the agent in parts too.
+
+An agent without this change still reads the command line in one
+piece. So while only dom0 has it, such a call makes the agent in the
+target qube exit, instead of the daemon of the calling qube.
+
+Fixes QubesOS/qubes-issues#11377

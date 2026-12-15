@@ -1,8 +1,10 @@
 # Facts for the prose step: QubesOS/qubes-core-admin#1011 (revision)
 
-Written by Claude Fable 5.2 on 14 Dec 2026 from the final diff (commit 39d53465, tree 0b14d66f), the proof
-folder `proof-for-publish/QubesOS__qubes-core-admin__1011-revision/` and the live PR and issue
-(PR-1011/gh-recheck-1945/, read at 19:46 UTC; PR-1011/context/issue-11365-thread.md).
+Written on 15 Dec 2026 by Claude Opus 5.5 from the final diff (commit 93780d0352560a44733e534b865f9e39a760c9f2,
+tree 6ac8737048fed14eda851b9e87b47ac9f9fced37), the proof folder
+`proof-for-publish/QubesOS__qubes-core-admin__1011-revision/` (live run of 15 Dec) and the live PR and issue
+(re-read on 15 Dec at 13:37 UTC: nothing new on either since 11 Dec). It replaces the list of 14 Dec, which
+described the earlier commit 39d53465.
 
 Two texts are to be written:
 
@@ -21,22 +23,22 @@ Placement: V = visible, F = fold, P = stays in the proof folder, X = leave out.
 | 1 | Symptom: when a qube starts with the IP address of a qube that already runs behind the same net qube, the running qube gets the new qube's firewall rules. In the test a running qube's `drop` became the clone's `accept`. | V, first. Sentence 1 names no file, function or property. |
 | 2 | Who and when: someone who clones a qube with a manually set IP and starts the clone while the original runs. `qvm-clone` copies the IP. Automatic addresses are unique, so qubes without a manually set IP are not affected. | V, one sentence |
 | 3 | Cause: the net qube keeps each qube's firewall rules under its IP address, so the second qube's rules are written over the first qube's. | V, one sentence |
-| 4 | The change: qubesd refuses to start a qube while another qube on the same net qube, not halted, has one of its addresses (IPv4 or IPv6). The error is "Another running qube on <net qube> has the same IP address". | V, one sentence |
-| 5 | Why this design: marmarek wrote on the issue that the same IP on several qubes "should be okay, as long as they are not running at the same time", and that a clone is a copy. So halted qubes may still share an address and `qvm-clone` still copies it. The refusal is a `domain-pre-start` handler like the other start refusals here, so a refused start changes nothing. | V, one or two sentences. Quote marmarek only if it fits in a clause; the link is the issue. |
-| 6 | Behaviour change beyond the reported case: a disposable template with a manually set IP gives that IP to its disposables, so a second disposable is refused while the first one runs. | V, one clause (D2.3) |
+| 4 | The change: qubesd refuses to start a qube while another qube on the same net qube, not halted, has one of its addresses (IPv4 or IPv6). The error is `IP address already in use on <net qube>`. | V, one sentence |
+| 5 | Why this design: marmarek wrote on the issue that the same IP on several qubes "should be okay, as long as they are not running at the same time", and that a clone is supposed to be a copy. So halted qubes may still share an address and `qvm-clone` still copies it. The check runs where the repository refuses other starts, before storage starts and before any firewall rule is written. | V, one or two sentences; quote marmarek only if it fits in a clause |
+| 6 | Behaviour change beyond the reported case: a disposable template with a manually set IP gives that IP to its disposables, so while one runs, another one is refused, including the refill of a preloaded disposable. | V, one clause (D2.3) |
 | 7 | Verification: on bare-metal Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53 rebuilt as an RPM with the commit. Signed package: the clone starts, the rule for the address in the firewall qube becomes the clone's `accept`, and the clone's ping gets a reply. With the commit: the start is refused and the rule stays `drop`. Signed package again: as in the first run. | V, two sentences, with the one proof link |
 | 8 | Still works with the commit: the clone starts once the original is halted; a clone with an automatic IP runs beside the original; the same manually set IP behind another net qube runs at the same time; a refused start leaves the qube's volume revisions as they were. | V, one sentence |
-| 9 | The unit test fails on main, passes with the commit and fails again after a revert. CI's test and lint commands give the same result on main and on the branch, with one test more. | V, one clause; details F |
+| 9 | The unit test fails on main, passes with the commit and fails again after a revert; each of seven single conditions removed makes it fail. CI's test and lint commands give the same result on main and on the branch, with one test more. | V, one clause; details F |
 | 10 | The one case a reviewer would assume was tested but wasn't: a build of main was not run live. qubesd from main uses a libvirt constant that Qubes OS 4.3.2 doesn't have. On main the change is covered by the unit test and CI's commands. | V, one sentence |
-| 11 | Limit: the commit checks a start. Two qubes that start at the same moment can both pass. In the 4.3.53 run that happened for two qubes started together and for two preloaded disposables. | V, one sentence. It is the limitation that can change the merge decision. |
-| 12 | Limit, from reading the code and not run: on main `start()` marks a qube as starting before the event fires, so of two qubes that libvirt already knows, the second is refused. Two qubes that were never started can still both pass. | X in the body unless a maintainer asks. Do not state it as tested. |
-| 13 | Not checked by the commit and not tested: a change of `netvm` or `ip` on a qube that already runs. | V only inside the limit sentence of fact 11 if it fits in a clause ("a start, not a later change of `netvm` or `ip`"). |
-| 14 | 4.3: the commit applies to release4.3 without conflict, and the tested package is 4.3.53. | V, one clause |
-| 15 | The one example: step 2 of the run, before and after. From `logs/run-stock.log` the lines `$ qvm-start work-clone`, `qvm-start exit code: 0`, the QubesDB line with `action=accept` and `from work-clone: ping 10.137.0.16: reply`. From `logs/run-patched.log` the lines `$ qvm-start work-clone`, `Error: Another running qube on test-fw has the same IP address`, `qvm-start exit code: 1` and the QubesDB line with `action=drop`. | V, one code block |
+| 11 | Limit: the commit checks a start. Two qubes that start at the same moment can both pass. In the 4.3.53 run that happened for two halted qubes started together, two new clones started together and two preloaded disposables. | V, one sentence; it is the limit that can change the merge decision |
+| 12 | From reading main, not run: `start()` there marks a qube as starting before the event fires, so of two qubes that libvirt already knows, the second is refused. Two qubes that were never started can still both pass. | X in the body unless a maintainer asks. Do not state it as tested. |
+| 13 | Not checked and not tested: a change of `netvm` or `ip` on a qube that already runs. | V only inside the sentence of fact 11 if it fits in a clause ("a start, not a later change of `netvm` or `ip`") |
+| 14 | 4.3: the commit cherry-picks onto release4.3 (d092db8b) without conflict, with the same added lines; the tested package is 4.3.53. | V, one clause |
+| 15 | The one example: step 2 of the run, before and after. From `logs/run-stock.log` the lines `$ qvm-start work-clone`, `qvm-start exit code: 0`, the QubesDB line with `action=accept` and `from work-clone: ping 10.137.0.16: reply`. From `logs/run-patched.log` the lines `$ qvm-start work-clone`, `Error: IP address already in use on test-fw`, `qvm-start exit code: 1` and the QubesDB line with `action=drop`. | V, one code block |
 | 16 | The three arms, the unit test and CI's commands in full: `traces.md` of the proof folder, five folds. | F |
-| 17 | Package comparison (625 paths, two source files, one man page and 250 compiled files differ), checksums, `rpm -V` output, the setup log. | P |
-| 18 | On 4.3.53 the refused disposable stayed behind as a halted qube until the test removed it. | P. It is how 4.3 treats any disposable whose start failed. |
-| 19 | The options that were not taken, the council rounds, how the commit shrank from 1093 added lines to 47, the earlier session with the flawed test. | X (D2.9: current state only) |
+| 17 | Package comparison (625 paths; two source files, one man page and 250 compiled files differ), checksums, `rpm -V` output, the setup log. | P |
+| 18 | On 4.3.53 a refused disposable stays behind as a halted qube, and a refused preload refill stays halted in the preload list; `qvm-run` prints the reason and then a traceback from its own cleanup ending in `Domain is powered off`. That is how 4.3.53 treats any disposable whose start fails; main cleans up such a disposable (4a97c1bf). | P |
+| 19 | The options that were not taken, the council rounds, how the commit shrank from 1093 added lines to 51, the earlier runs of the earlier commit. | X (D2.9: current state only) |
 
 ### Limits the text must respect
 
@@ -44,6 +46,7 @@ Placement: V = visible, F = fold, P = stays in the proof folder, X = leave out.
 - Do not write that two qubes can no longer run with the same IP. Starts at the same moment are not caught.
 - Do not write that `netvm`, `default_netvm` or `ip` changes are refused. The old head did that; this commit
   does not.
+- Do not claim what main does with a refused preloaded disposable; main was not run.
 - `rpm -V qubes-core-dom0` printed one line, a mode difference on /var/run/qubes, before the first swap and after
   the last. Do not write "clean".
 - In the body and its folds the qubes have role names: `work`, `work-clone`, `test-fw`, `test-net`, `test-dvm`,
@@ -56,16 +59,18 @@ Placement: V = visible, F = fold, P = stays in the proof folder, X = leave out.
 
 ```
 Fixes QubesOS/qubes-issues#11365
-Models used: finding by <model of the 10 Dec finding, from that lane's record>, verification by Claude Fable 5.2, patch by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5, text by <the model of the prose step>.
+Models used: finding by <model of the 10 Dec finding, from that lane's record>, verification by Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Fable 5.2 and Claude Opus 5.5, review by <the critics of the council rounds, from SUMMARY.md of rounds 1 to 6>, text by <the model of the prose step>.
 Written with AI assistance.
 ```
 
-Models, from this lane's records: the commit and its message, the unit and CI runs and the live run are by Claude
-Fable 5.2 (transcripts on aws2; the Gemini turns of 16:09 to 16:19 UTC wrote nothing that is used). The reviews
-are the council rounds: round 1 by GPT 6.3 Astra and Gemini 4 Carbon, rounds 2 to 4 by GPT 6.3 Astra, Gemini 4
-Neon and Claude Opus 5.5. This lane has no record of the model that found the issue on 10 Dec or wrote the
-commit this revision replaces (a64b06fa, which names a tool). After the push that commit is no longer on the
-branch.
+Models, from this lane's records (the `model` of each assistant message in the transcripts on aws2): the handler's
+design, its first code and message, the first unit, CI and live runs are by Claude Fable 5.2 (14 Dec; the Gemini
+turns of 16:09 to 16:19 UTC that day wrote nothing that is used). The round-3 and round-4 changes (the test, the
+error message, the commit message) and the 15 Dec live run are by Claude Opus 5.5, the writer while Fable 5.2
+access is constrained. The council critics are listed in each round's SUMMARY.md; GPT 6.3 Astra, Gemini 4 Neon,
+Gemini 4 Carbon and Claude Opus 5.5 reviewed in rounds 1 to 4. This lane has no record of the model that found the
+issue on 10 Dec or wrote the commit this revision replaces (a64b06fa, which names a tool). After the push that
+commit is no longer on the branch.
 
 ## Text 2, the comment on QubesOS/qubes-issues#11365
 

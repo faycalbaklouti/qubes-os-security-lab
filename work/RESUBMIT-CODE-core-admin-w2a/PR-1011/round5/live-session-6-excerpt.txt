@@ -1,0 +1,303 @@
+# Live run of the commit's 4.3.53 backport, 15 Dec 2026 14:24-14:37 UTC, bare-metal Qubes OS 4.3.2, KSM off.
+# The backport is the same code as ac9afc58 and 93780d03 (same tree; backport-equivalence: identical added and
+# removed lines). Lab qube names as in the raw logs: e2e-w2a-a = the running qube, e2e-w2a-b = its clone,
+# e2e-w2a-fw = their firewall qube, e2e-w2a-dvm = a disposable template with the manually set IP 10.137.77.44.
+
+######## session.txt
+session start 2026-12-15T14:24:11Z on perf3bm, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd
+ksm run=0
+xen_extra              : .6
+xen_version            : 4.19.6
+6.18.66-2.qubes.fc41.x86_64
+Qubes release 4.3.2 (R4.3)
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+libvirt-daemon-driver-libxl-10.5.0-3.fc41.x86_64
+qubes-core-dom0-4.3.53-1.fc41.noarch.rpm: digests signatures OK
+a76c08f55a98059aa13224a491a986562439e34df736c0f7a021eb7d692b3db6  qubes-core-dom0-4.3.53-1.fc41.noarch.rpm
+d58a32ffee42e5ecd982ae7e880f86a203b403f4109b18364cefa1d0a46fe115  qubes-core-dom0-4.3.53-1.w2a1011bp2.fc41.noarch.rpm
+710594918fc4c45eb4cf0b89b468430cc5cce25c5d0ccc95d4f4a576e3253b0a  run-1011.sh
+session end 2026-12-15T14:37:33Z
+qubes-core-dom0-4.3.53-1.fc41.noarch
+qubesd: active, qmemman: active
+rpm -V output compared with before: same
+.M.......    /var/run/qubes
+rc=1
+property names in qubes.xml compared with before: same
+SESSION_DONE
+
+######## run-patched.log (the arm with the commit)
+
+### arm patched (full) on perf3bm, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd  [2026-12-15T14:31:04Z]
+qubes-core-dom0-4.3.53-1.w2a1011bp2.fc41.noarch
+0ba552e2f1afe8512ba1393dbbe466236aebedd0ab12e9b7d491af970414d447  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+lines with on_domain_pre_start_net in the installed net.py: 1
+
+### 1: e2e-w2a-a runs behind e2e-w2a-fw with the manually set IP 10.137.77.33 and one firewall rule, drop  [2026-12-15T14:31:08Z]
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-fw|Running|e2e-w2a-net|10.137.0.19 e2e-w2a-net|Running|-|10.137.0.16 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+
+### 2: clone e2e-w2a-a while it runs, give the clone an accept rule, start the clone  [2026-12-15T14:31:08Z]
+$ qvm-clone e2e-w2a-a e2e-w2a-b
+clone: ip=10.137.77.33 netvm=e2e-w2a-fw, rule: 0 accept - - - - - - -;
+$ qvm-start e2e-w2a-b
+Error: IP address already in use on e2e-w2a-fw
+qvm-start exit code: 1
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-b|Halted|e2e-w2a-fw|10.137.77.33 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+qubesd journal:
+    INFO: vm.e2e-w2a-b: Starting qube e2e-w2a-b
+    ERROR: vm.e2e-w2a-b: Start failed: IP address already in use on e2e-w2a-fw
+after removing the clone and setting the rule of e2e-w2a-a again:
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+
+### R1: the clone starts once the original is halted  [2026-12-15T14:31:19Z]
+$ qvm-clone e2e-w2a-a e2e-w2a-b
+clone: ip=10.137.77.33 netvm=e2e-w2a-fw, rule: 0 accept - - - - - - -;
+e2e-w2a-a|Halted|e2e-w2a-fw|10.137.77.33 
+$ qvm-start e2e-w2a-b
+qvm-start exit code: 0
+e2e-w2a-a|Halted|e2e-w2a-fw|10.137.77.33 e2e-w2a-b|Running|e2e-w2a-fw|10.137.77.33 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=accept
+from e2e-w2a-b: ping 10.137.0.16: reply
+$ qvm-start e2e-w2a-a
+qvm-start exit code: 0
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+
+### R5: two disposables of e2e-w2a-dvm at the same time (template_for_dispvms, manually set IP 10.137.77.44)  [2026-12-15T14:31:44Z]
+first disposable: disp6172|Running|10.137.77.44|e2e-w2a-dvm 
+$ qvm-run -p --no-gui --dispvm=e2e-w2a-dvm 'echo another disposable runs'
+@dispvm:e2e-w2a-dvm: IP address already in use on e2e-w2a-fw
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 466, in main
+    dispvm.cleanup()
+    ~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 545, in cleanup
+    self.kill()
+    ~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 131, in kill
+    self.qubesd_call(self._method_dest, "admin.vm.Kill")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 96, in qubesd_call
+    return self.app.qubesd_call(dest, method, arg, payload,
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        payload_stream)
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 883, in qubesd_call
+    return self._parse_qubesd_response(return_data)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 130, in _parse_qubesd_response
+    raise exc_class(format_string, *args)
+qubesadmin.exc.QubesVMNotStartedError: Domain is powered off: 'disp6454'
+qvm-run exit code: 1
+$ qvm-run -p --no-gui --dispvm=e2e-w2a-dvm 'echo another disposable runs'
+@dispvm:e2e-w2a-dvm: IP address already in use on e2e-w2a-fw
+Traceback (most recent call last):
+  File "/usr/bin/qvm-run", line 5, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_run.py", line 466, in main
+    dispvm.cleanup()
+    ~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 545, in cleanup
+    self.kill()
+    ~~~~~~~~~^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/vm/__init__.py", line 131, in kill
+    self.qubesd_call(self._method_dest, "admin.vm.Kill")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 96, in qubesd_call
+    return self.app.qubesd_call(dest, method, arg, payload,
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        payload_stream)
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/app.py", line 883, in qubesd_call
+    return self._parse_qubesd_response(return_data)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/site-packages/qubesadmin/base.py", line 130, in _parse_qubesd_response
+    raise exc_class(format_string, *args)
+qubesadmin.exc.QubesVMNotStartedError: Domain is powered off: 'disp3815'
+qvm-run exit code: 1
+disposables of e2e-w2a-dvm now: disp3815|Halted|10.137.77.44|e2e-w2a-dvm disp6172|Running|10.137.77.44|e2e-w2a-dvm disp6454|Halted|10.137.77.44|e2e-w2a-dvm 
+qubesd journal:
+    ERROR: vm.disp6454: Start failed: IP address already in use on e2e-w2a-fw
+    ERROR: vm.disp3815: Start failed: IP address already in use on e2e-w2a-fw
+disposables of e2e-w2a-dvm 5 s after killing the running ones: disp3815|Halted disp6454|Halted 
+
+### R6a: two halted qubes with one manually set IP (10.137.77.55), both started before, started at the same moment  [2026-12-15T14:32:03Z]
+==> /tmp/w2a-x.out <==
+qvm-start e2e-w2a-x exit code: 0
+==> /tmp/w2a-y.out <==
+qvm-start e2e-w2a-y exit code: 0
+e2e-w2a-x|Running|e2e-w2a-fw|10.137.77.55 e2e-w2a-y|Running|e2e-w2a-fw|10.137.77.55 
+
+### R2: a clone whose IP is reset to the automatic one runs beside the original  [2026-12-15T14:32:18Z]
+$ qvm-clone e2e-w2a-a e2e-w2a-b
+clone: ip=10.137.77.33 netvm=e2e-w2a-fw, rule: 0 accept - - - - - - -;
+clone: ip=10.137.0.32
+$ qvm-start e2e-w2a-b
+qvm-start exit code: 0
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-b|Running|e2e-w2a-fw|10.137.0.32 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+
+### R3: the same manually set IP behind another net qube  [2026-12-15T14:32:34Z]
+$ qvm-clone e2e-w2a-a e2e-w2a-b
+clone: ip=10.137.77.33 netvm=e2e-w2a-fw, rule: 0 accept - - - - - - -;
+clone: ip=10.137.77.33 netvm=e2e-w2a-net
+$ qvm-start e2e-w2a-b
+qvm-start exit code: 0
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-b|Running|e2e-w2a-net|10.137.77.33 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+
+### R5b: preload-dispvm-max=2 on e2e-w2a-dvm, watched for 100 s  [2026-12-15T14:32:49Z]
+t=20s preload list: 'disp756 disp6804'; disposables of e2e-w2a-dvm: disp6804|Paused disp756|Paused 
+t=40s preload list: 'disp756 disp6804'; disposables of e2e-w2a-dvm: disp6804|Paused disp756|Paused 
+t=60s preload list: 'disp756 disp6804'; disposables of e2e-w2a-dvm: disp6804|Paused disp756|Paused 
+t=80s preload list: 'disp756 disp6804'; disposables of e2e-w2a-dvm: disp6804|Paused disp756|Paused 
+t=100s preload list: 'disp756 disp6804'; disposables of e2e-w2a-dvm: disp6804|Paused disp756|Paused 
+qubesd journal in that time: 0 'Start failed' lines, 1 'Preloading' lines
+    INFO: vm.e2e-w2a-dvm: Received preload event 'start' because local feature was set to '2'
+    INFO: vm.e2e-w2a-dvm: Preloading '2' qube(s)
+disposables of e2e-w2a-dvm left: 0; preload list: ''
+
+### R5c: preload-dispvm-max=1 on e2e-w2a-dvm, the preloaded disposable taken into use, the refill watched for 60 s  [2026-12-15T14:34:45Z]
+before use: preload list 'disp850'; disposables of e2e-w2a-dvm: disp850|Paused|10.137.77.44 
+$ qvm-run --no-gui --dispvm=e2e-w2a-dvm 'sleep 50'   (in the background)
+t=10s preload list: 'disp9483'; disposables of e2e-w2a-dvm: disp850|Running|10.137.77.44 disp9483|Halted|10.137.77.44 
+t=20s preload list: 'disp9483'; disposables of e2e-w2a-dvm: disp850|Running|10.137.77.44 disp9483|Halted|10.137.77.44 
+t=30s preload list: 'disp9483'; disposables of e2e-w2a-dvm: disp850|Running|10.137.77.44 disp9483|Halted|10.137.77.44 
+t=40s preload list: 'disp9483'; disposables of e2e-w2a-dvm: disp850|Running|10.137.77.44 disp9483|Halted|10.137.77.44 
+t=50s preload list: 'disp9483'; disposables of e2e-w2a-dvm: disp9483|Halted|10.137.77.44 
+t=60s preload list: 'disp9483'; disposables of e2e-w2a-dvm: disp9483|Halted|10.137.77.44 
+qubesd journal in that time: 1 'Start failed' lines, 2 'Preloading' lines
+    INFO: vm.e2e-w2a-dvm: Received preload event 'start' because local feature was set to '1'
+    INFO: vm.e2e-w2a-dvm: Preloading '1' qube(s)
+    INFO: Removing appmenus for 'disp850' in 'dom0'
+    INFO: vm.e2e-w2a-dvm: Removing qube(s) from preloaded list because qube was requested: 'disp850'
+    INFO: vm.e2e-w2a-dvm: Received preload event 'used' for dispvm 'disp850' with a delay of 3.0 second(s)
+    INFO: vm.e2e-w2a-dvm: Preloading '1' qube(s)
+    INFO: Removing appmenus for 'disp9483' in 'dom0'
+    ERROR: vm.disp9483: Start failed: IP address already in use on e2e-w2a-fw
+    INFO: Removing appmenus for 'disp850' in 'dom0'
+    INFO: vm.disp850: Removing volume root: qubes_dom0/vm-disp850-root
+    INFO: vm.disp850: Removing volume private: qubes_dom0/vm-disp850-private
+    INFO: vm.disp850: Removing volume volatile: qubes_dom0/vm-disp850-volatile
+    INFO: vm.disp850: Removing volume kernel: 6.18.66-2.fc41
+disposables of e2e-w2a-dvm left: 0; preload list: ''
+
+### R6b: two clones of e2e-w2a-x that were never started, started at the same moment  [2026-12-15T14:36:14Z]
+==> /tmp/w2a-x.out <==
+qvm-start e2e-w2a-x2 exit code: 0
+==> /tmp/w2a-y.out <==
+qvm-start e2e-w2a-x3 exit code: 0
+e2e-w2a-x2|Running|e2e-w2a-fw|10.137.77.55 e2e-w2a-x3|Running|e2e-w2a-fw|10.137.77.55 
+
+### R7: the private volume of e2e-w2a-y before and after a start attempt while e2e-w2a-x runs with the same IP  [2026-12-15T14:36:36Z]
+$ qvm-start e2e-w2a-x
+qvm-start exit code: 0
+$ qvm-start e2e-w2a-y
+Error: IP address already in use on e2e-w2a-fw
+qvm-start exit code: 1
+e2e-w2a-x|Running|e2e-w2a-fw|10.137.77.55 e2e-w2a-y|Halted|e2e-w2a-fw|10.137.77.55 
+qvm-volume info e2e-w2a-y:private, revisions before:
+    revisions_to_keep  2
+    ephemeral          False
+    List of available revisions (for revert):
+      1797345040-back
+      1797345134-back
+revisions after:
+    revisions_to_keep  2
+    ephemeral          False
+    List of available revisions (for revert):
+      1797345040-back
+      1797345134-back
+volume info unchanged
+
+### end patched  [2026-12-15T14:36:56Z]
+
+######## run-stock.log, steps 1 and 2 only (signed 4.3.53)
+
+### arm stock (full) on perf3bm, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd  [2026-12-15T14:24:11Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+lines with on_domain_pre_start_net in the installed net.py: 0
+
+### 1: e2e-w2a-a runs behind e2e-w2a-fw with the manually set IP 10.137.77.33 and one firewall rule, drop  [2026-12-15T14:24:35Z]
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-fw|Running|e2e-w2a-net|10.137.0.19 e2e-w2a-net|Running|-|10.137.0.16 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+
+### 2: clone e2e-w2a-a while it runs, give the clone an accept rule, start the clone  [2026-12-15T14:24:35Z]
+$ qvm-clone e2e-w2a-a e2e-w2a-b
+clone: ip=10.137.77.33 netvm=e2e-w2a-fw, rule: 0 accept - - - - - - -;
+$ qvm-start e2e-w2a-b
+qvm-start exit code: 0
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-b|Running|e2e-w2a-fw|10.137.77.33 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=accept
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  accept; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+from e2e-w2a-b: ping 10.137.0.16: reply
+qubesd journal:
+    INFO: vm.e2e-w2a-b: Starting qube e2e-w2a-b
+    INFO: vm.e2e-w2a-b: Starting Qubes DB
+after removing the clone and setting the rule of e2e-w2a-a again:
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+
+
+######## run-reverted.log (signed 4.3.53 again)
+
+### arm reverted (core) on perf3bm, boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd  [2026-12-15T14:37:06Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+lines with on_domain_pre_start_net in the installed net.py: 0
+
+### 1: e2e-w2a-a runs behind e2e-w2a-fw with the manually set IP 10.137.77.33 and one firewall rule, drop  [2026-12-15T14:37:09Z]
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-fw|Running|e2e-w2a-net|10.137.0.19 e2e-w2a-net|Running|-|10.137.0.16 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+
+### 2: clone e2e-w2a-a while it runs, give the clone an accept rule, start the clone  [2026-12-15T14:37:09Z]
+$ qvm-clone e2e-w2a-a e2e-w2a-b
+clone: ip=10.137.77.33 netvm=e2e-w2a-fw, rule: 0 accept - - - - - - -;
+$ qvm-start e2e-w2a-b
+qvm-start exit code: 0
+e2e-w2a-a|Running|e2e-w2a-fw|10.137.77.33 e2e-w2a-b|Running|e2e-w2a-fw|10.137.77.33 
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=accept
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  accept; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+from e2e-w2a-a: ping 10.137.0.16: no reply
+from e2e-w2a-b: ping 10.137.0.16: reply
+qubesd journal:
+    INFO: vm.e2e-w2a-b: Starting qube e2e-w2a-b
+    INFO: vm.e2e-w2a-b: Starting Qubes DB
+after removing the clone and setting the rule of e2e-w2a-a again:
+QubesDB in e2e-w2a-fw: /qubes-firewall/10.137.77.33/0000 = action=drop
+nftables in e2e-w2a-fw, rules for 10.137.77.33:  reject with icmp admin-prohibited; reject with icmp admin-prohibited;
+dom0, qvm-firewall e2e-w2a-a list: 0 drop - - - - - - -;
+
+### end reverted  [2026-12-15T14:37:33Z]

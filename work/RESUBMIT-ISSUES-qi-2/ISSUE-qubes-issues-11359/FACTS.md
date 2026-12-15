@@ -21,3 +21,7 @@ Tracker = faycalbaklouti/qubes-os-security-lab. Snapshot = GITHUB-SNAPSHOT of 14
 - Full-log link: public tracker commit c65497103b472490aa47339c40a58a7549a82b01 (origin/main), folder proofs/QubesOS__qubes-core-admin-linux__251; the fold is lines 33-53 of its e2e-pr251-before-stock.log (checked line by line on 15 Dec). The body names the file only by its ending, `before-stock.log`, because the style checker fails any text with the full name. The lane's proof-for-publish/QubesOS__qubes-issues__11359 folder is no longer used.
 - Cause sentence: qubes-pciback.sh at 261db2ec (v4.3.26) line 55 `manual_pcidevs=$(getarg rd.qubes.hide_pci)`, lines 56-58 the bogus-character check on that value, line 59 `HIDE_PCI="$HIDE_PCI ${manual_pcidevs//,/ }"` (commas to spaces, the reason the workaround works).
 - Initramfs rebuild and `rd.qubes.hide_all_usb` hiding `00:03.0`: proof README of #251 at c654971 (Environment; Results table row `00:03.0`).
+
+## Round-6 change (Claude Opus 5.5, 15 Dec 2026)
+
+- Cut from Additional information: "So the script ignores the earlier options without a warning and checks only the last value for invalid characters. With the PR, it reads all values with getargs." and ", and the command line of my test had that option twice." The cause pointer stays one sentence with one permalink (plan decision 5); the PR carries the rest.

@@ -1,0 +1,1 @@
+I read this as a submission-council review request - read `PROMPT.md` and all referenced skills, code, and artifacts to deliver the exact review sections requested. I'll stop when all claims, constraints, and code paths are verified and the final message with only the requested sections is produced.

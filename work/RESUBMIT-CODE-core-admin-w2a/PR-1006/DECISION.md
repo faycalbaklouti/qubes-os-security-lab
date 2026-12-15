@@ -1,97 +1,121 @@
-# Decision: QubesOS/qubes-core-admin#1006, rewrite (1218 added lines become 149)
+# Decision: QubesOS/qubes-core-admin#1006, no revision now (the rewrite fails a live check)
 
-Decided on 14 Dec 2026 by Claude Fable 5.2, as the code author under the rules adopted that day.
+Planned and written on 14 Dec 2026 by Claude Fable 5.2 as the code author under the rules adopted that day.
+The decision below was taken on 15 Dec 2026 by Claude Opus 5.5, the lane's writer while Fable 5.2 access is
+constrained, after the live checks of sessions 7 and 8.
 
 ## The PR
 
 "qmemman: do not re-balance surplus on every meminfo update [perf:mid]", head 8b194aea, two commits:
 `qubes/qmemman/systemstate.py` +162/-19, `qubes/tools/qmemmand.py` +60/-2, tests +996. It is open since 9 Dec
 for QubesOS/qubes-issues#11121, which marmarek opened in September. GitHub reports it as conflicting with main
-(`mergeable_state: dirty`, read on 14 Dec at 19:46 UTC, PR-1006/gh-recheck-1945/).
+(`mergeable_state: dirty`; re-read on 15 Dec at 13:37 UTC, nothing new).
 
-ben-grande reviewed it on 10 Dec at 18:46 UTC. He had not checked the code. He asked for two commits, one with
-tests of the behaviour before the change and one with the change and its tests, and for texts that are easier
-to read. He asked one question on the code, at `has_unknown_domains()`: "When does this happen?" We answered
-six minutes later and pushed the split. Nobody has written since.
+ben-grande reviewed it on 10 Dec at 18:46 UTC. He asked for two commits, one with tests of the behaviour before
+the change and one with the change and its tests, for texts that are easier to read, and when
+`has_unknown_domains()` is needed. We answered six minutes later and pushed the split. Nobody has written since,
+so no answer is owed on the thread.
 
 ## Decision
 
-Rewrite, much smaller. Two commits replace the PR's two, on main a9419362:
+Send nothing now. The PR stays as it is, no queue item is written, and the rewrite stays in this lane as a
+record: branch `w2a-1006` (commits 1751c3fd and 5750492f on main a9419362, tree
+18743312d30c6562438c5bf47d9beb432e4112a2; `git diff --shortstat` against the base 1218 insertions and 21
+deletions on the PR head, 149 and 1 on the rewrite).
 
-| | commit | what |
-|---|---|---|
-| 1 | 1751c3fdea42503bea36e8e6c057dc66d7c7e96b | `tests: cover SystemState.do_balance()`, 108 added test lines, passes on main |
-| 2 | 5750492f1e874cb788c2779a4326dcddd169ebd9 | `Limit how often qmemman moves surplus memory`, 28 added and 1 deleted line in `systemstate.py`, 13 test lines |
+The reason: in a controlled live check the rewrite makes a qube that suddenly needs more memory than it has wait
+longer for it. It swapped about twice as much as the signed package, and in one of four tries its allocating
+process was killed. The plan lists "a qube that allocates memory at once still gets it" among the things that
+must keep working (PLAN.md, verification item 2), so the rewrite can't go out, and patching it now would be a
+new design that needs its own plan, council and live runs.
 
-Tree 18743312d30c6562438c5bf47d9beb432e4112a2. `git diff --shortstat` against the base: before
-`3 files changed, 1218 insertions(+), 21 deletions(-)`, after `2 files changed, 149 insertions(+), 1 deletion(-)`.
-The non-test part went from 222 added and 21 deleted lines in two files to 28 added and 1 deleted in one.
+## Owner of the state (unchanged)
 
-The split into two commits stays because ben-grande asked for it on this PR.
+`SystemState.is_balance_req_significant()` decides whether `do_balance()` applies a computed request; its comment
+says it exists "so that we do not trash with small adjustments". The rewrite added one condition there: a request
+that only moves surplus memory waits until 5 seconds have passed since the last applied balance.
 
-## Owner of the state
+## What the live checks show
 
-`SystemState.is_balance_req_significant()` decides whether `do_balance()` applies a computed request. Its
-comment says it exists "so that we do not trash with small adjustments", and `do_balance()` is its only caller.
-The limit is one more condition in that function. The time of the last applied balance is one attribute of
-`SystemState`, written in `do_balance()` and cleared in `del_domain()`.
+All runs on bare-metal Qubes OS 4.3.2 (KSM off), `qubes-core-dom0` 4.3.53 signed against 4.3.53 rebuilt with the
+two commits (release tag `w2a1006bp2`), under the host lock, stock package restored after each session with
+`rpm -V` as before.
 
-## Why the code on the PR head does not stay
+Session 8 (15 Dec, 15:07 to 15:17 UTC, PR-1006/logs/controlled-session-8/): four qubes with 12000 MiB `maxmem`
+each get their share of the spare memory; another qube's report triggers a balance; right after it, one qube
+allocates 1500 MiB more than its current target at once. Arms in the order stock, rewrite, stock, rewrite, two
+repetitions each.
 
-- It postpones a balance and replays it from a `threading.Timer` in qmemmand. That puts state in two modules
-  and adds a thread that has to agree with the main loop about what is pending. ben-grande's own fix for paused
-  qubes in the same code waits for the next balance and adds no timer (d9fb6670).
-- It needs `has_unknown_domains()` to keep the timer from handing out memory that a starting qube is about to
-  take. That is the function ben-grande asked about. Without a timer there is nothing to guard.
-- It changes the significance formula and remembers the last value written to `qmemman-avail-mem`. Both are
-  separate ideas.
-- It adds 39 tests in 7 new test classes, 996 lines.
-- It conflicts with main since ben-grande's 7b50ef36 and 4db39d6c.
+| arm | target before | allocation | result | pages swapped out | first raise of its target |
+|---|---|---|---|---|---|
+| stock | 4465 MiB | 5965 MiB | 1.82 s | 137,746 | after 0.25 s, then 4 more raises to the maximum by 2.2 s |
+| stock | 4387 MiB | 5887 MiB | 1.88 s | 124,572 | after 0.72 s, maximum by 2.1 s |
+| rewrite | 4428 MiB | 5928 MiB | process killed | - | after 1.70 s, the only raise in 8 s |
+| rewrite | 3313 MiB | 4810 MiB | 2.75 s | 348,380 | after 1.43 s, next one at 3.40 s |
+| stock | 2435 MiB | 3935 MiB | 1.94 s | 89,763 | after 0.11 s, maximum by 3.5 s |
+| stock | 3431 MiB | 4931 MiB | 2.15 s | 181,763 | after 0.44 s, maximum by 3.0 s |
+| rewrite | 3678 MiB | 5178 MiB | 2.05 s | 241,794 | after 0.56 s, one more at 1.59 s |
+| rewrite | 3495 MiB | 4995 MiB | 2.23 s | 240,483 | after 0.65 s, one more at 1.57 s |
 
-## What the rewrite does
+"Process killed" is bash's report of a SIGKILL to the allocating process inside the qube; the qube's
+out-of-memory killer is the likely sender, but the qube's kernel log was not kept. The target timelines come from
+a XenStore recorder in dom0 (`rec-*.txt`).
 
-When a request only moves surplus memory and the last applied balance is less than 5 seconds old,
-`is_balance_req_significant()` returns False. A request is not "surplus only" when it gives memory to a domain
-below its preferred memory or takes all the surplus of a domain. Those are decided as on main. Removing a
-domain clears the time, so its memory is handed out at once. `qmemman-avail-mem` is written also when a balance
-is skipped, because the preload code of disposables and qubesd's host statistics read it.
+The cause, read from those timelines and the code: while the growing qube still holds more than its preferred
+memory (1.3 times what it uses), the requests that raise its target count as surplus moves, so the rewrite lets
+one through and then waits up to 5 s. The signed package applies one on every report and gives the qube memory
+ahead of its need. The existing exemption (a qube below its preferred memory) comes in only once the qube uses
+more than 77% of its memory, which a fast allocation reaches before the other qubes have given memory back.
 
-## What the rewrite gives up
+Session 7 (15 Dec, 14:37 to 14:42 UTC, PR-1006/logs/diag-session-7/) explains why sessions 2 and 5 disagreed:
+when no balance had run since the qubes started, the allocating qube got its maximum at once with both packages
+(1.11 s against 1.17 s), and the result of step R1 depended on how the spare memory was split when it started,
+which those runs didn't control. Session 8 controls it.
 
-A skipped balance is not replayed. Surplus is redistributed by the first report or domain change that comes
-after the interval. On a host where no report follows, the qubes keep the shares of the last applied balance
-until one does. No domain is below its preferred memory in that time.
+What the rewrite was meant to show still holds: in session 2's window with three qubes changing their memory use,
+`memory/target` writes fell from 1936 to 210 in 180 s and the CPU time of `xen-balloon` in an idle qube from
+16.4 s to 4.9 s (PR-1006/logs/live-session-2/). So the trade-off is real, and the limit as written costs a qube
+that needs memory quickly.
 
-The significance formula still counts Xen free memory that no domain can take. When every domain is at its
-`maxmem` and more than 200 MiB stay free, qmemman rewrites unchanged targets once per interval instead of on
-every report. That formula is its own subject (TRACKER-NOTES.md).
+## Not tested
 
-The cause of the reports themselves is not known: why idle qubes on marmarek's host report a changed memory use
-several times a second. The commit refers to the issue with a bare line, not with `Fixes`.
+- The PR's own head (8b194aea) and the rebased version held as REBASE-1006-revision. Both postpone surplus-only
+  balances with a timer, so they may delay a growing qube the same way; there is no 4.3 build of that design on
+  the test host, and its second commit doesn't apply to release4.3. That item should stay held until the same
+  check runs on the design that would be sent.
+- A build of main: its qubesd doesn't run on the libvirt of Qubes OS 4.3.2 (NOTES.md, incident of 14 Dec).
 
-## Why not withdraw
+## What a next attempt needs
 
-The lead maintainer reported the problem, with a log, and it is user-visible: idle qubes spend CPU time in
-`xen-balloon`. Users reported similar CPU use in QubesOS/qubes-issues#9227. A maintainer has reviewed the PR and
-asked for changes, and the PR can't be merged as it is. Answering a review on an open PR comes before
-everything else (ben-grande on qubes-devel: "prefer PRs that were already submitted").
+A condition that keeps the limit for the swings of idle qubes and lets a qube whose use grows get memory at once,
+tested with the replay of marmarek's log (PR-1006/logs/replay-11121.md) and with session 8's check, before a
+plan round. One candidate, not written or tested: treat a request as more than a surplus move when a qube's
+preferred memory is above half of its current target, so a qube that starts to use its memory is served before
+it runs short. The doubling variant (branch `w2a-1006-double`, b4f41615) does not help here: in session 8's
+case the targets grow by less than double per balance.
 
 ## Is it a security item
 
-No. The tag stays `perf:mid`. This matters for the stop on non-security submissions (user, 14 Dec): the item is
-the answer to a maintainer's review of an open PR, which the stop exempts. The queue item says so.
-
-## What it was tested with
-
-LIVE-RESULTS-PENDING
+No. `perf:mid`, the issue's kind. The user stopped non-security submissions on 14 Dec; this item would have been
+a revision of an open PR, prepared because the lane's task asks for it, and it doesn't go out.
 
 ## Council
 
-Record: `/srv/lanes/council/RESUBMIT-w2a-PR1006/` on aws2, copy in `COUNCIL/RESUBMIT-w2a-PR1006/` on the lab
-host. Author: Claude Fable 5.2.
+Record: `/srv/lanes/council/RESUBMIT-w2a-PR1006/` on aws2, copy in `COUNCIL/RESUBMIT-w2a-PR1006/` on the lab host.
 
-COUNCIL-TABLE-PENDING
+| round | kind | critics | result |
+|---|---|---|---|
+| 1 | plan | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (Claude Opus 5.5 returned nothing) | blocking, 15 points, answered; all chose option B |
+| 2 | patch | GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 | blocking, 9 points, answered (three fixed, two rejected) |
 
-## Mechanical checks
+No further patch or shape round: the rewrite failed a live check before it, and nothing ships.
 
-MECHANICAL-PENDING
+## Where the evidence is
+
+- Session 8 (the controlled check): PR-1006/logs/controlled-session-8/ (session.txt, swaps.log, four arm logs,
+  eight XenStore recordings, the qmemman journals); scripts tools/e2e-s6/diag2-1006.sh and session-8.sh on aws2.
+- Session 7 (diagnostic): PR-1006/logs/diag-session-7/.
+- Session 2 (the windows and steps R1 to R4 of the rewrite): PR-1006/logs/live-session-2/.
+- Unit arms and mutations, CI's commands: PR-1006/logs/unit-arms-and-mutations.txt, PR-1006/logs/ci-commands.txt
+  (1078 passed against 1072 on main, the same 50 container storage failures; black, pylint, mypy as main).
+- The tracker note for whoever continues: TRACKER-NOTES.md, section 6.

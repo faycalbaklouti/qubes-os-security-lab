@@ -1,0 +1,9 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- Round-7 changes and regressions verified clean across `docs-md-r8.patch`, `/srv/lanes/FINDINGS-EXP-U41/docs.patch`, and the tracker checkout: the T1 and T4 rows in `proofs/linux__igb__vf-mac-filter-takeover-and-reset-leak/README.md` accurately state that VF0 asked to delete the filters (matching the stock, patched, and reverted run logs where stock and reverted kernels reject clear requests with `VF 0 attempted to set invalid MAC filter`), the redundant sentence about other models under "What was audited" in `docs/audits/exp-u41-2026-12-14.md` is gone with intact paragraph flow, and the repeated "also" in the Finding 2 bullet of `docs/audits/exp-u41-2026-12-14.md` is gone. All 56 non-Markdown files remain byte-for-byte unchanged from round 4, all 120 relative links and line anchors resolve in the checkout, and `style-check` exits 0 with zero failures across all seven pages (one S6 warning per page on the fixed-form `Models used:` trailer required by `AGENTS.md`). | No change needed.
+- `docs/audits/exp-u41-2026-12-14.md`, line 65 ("Checked and found clean"): the legend defines the `"Unit test"` evidence label, but none of the fifteen rows in the Evidence column below uses that label (row 3 names `test_010_disposables_at_the_same_time` directly after the source-rechecked label instead; minor T3/T7 legend mismatch). | Optional: if this page is edited again, either drop the unused legend sentence or tag row 3's Evidence cell with the same label the legend defines.
+
+CHOICE: Keep the Fix section of advisory 67 neutral across its three design options without recommending one, as settled in rounds 1 to 7 and matching ben-grande's reply on https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7734668272 asking to wait for marmarek's input on paranoid-mode developer documentation.
+
+VERDICT: ready

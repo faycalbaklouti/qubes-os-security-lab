@@ -1,0 +1,19 @@
+Read .ssh-add-option whenever the file exists
+
+The agent service ignores per-key options such as -c in Fedora vaults
+with SELinux enforcing. It loads a key without its .ssh-add-option file
+when the shell's -r test on that file fails. The split-ssh command does
+the same when it scans the key directory. The start-agent script has
+the lib_t label, so the service runs as init_t, which can't read
+ssh_home_t files.
+
+SELinux still lets init_t check that the file exists. When start-agent
+runs cat, cat runs as unconfined_service_t and can read the file. The
+-L test also catches a link the shell can't follow, which -e alone
+reports as missing. If the file is there but can't be read, cat prints
+the error and set -e stops the script before it loads the key. For the
+agent service, systemd starts it again 5 seconds after each failure, so
+its keys stay unavailable until the file is fixed.
+
+QubesOS/qubes-issues#11396
+

@@ -1,0 +1,13 @@
+agent: do not wake up every second when idle
+
+The main loop passes a fixed 1 s timeout to ppoll(), so qrexec-agent
+wakes up once a second in every running qube. The only timed work in
+that loop is dropping trigger requests that stay incomplete for
+TRIGGER_CLIENT_TIMEOUT, so keep the timeout only while one is pending.
+
+Without a timeout, a SIGTERM that arrives just before ppoll() would
+wait for the next event. So block SIGTERM outside of ppoll(), like
+SIGCHLD, and check for it at the top of the loop, because ppoll()
+leaves it pending when a descriptor is ready. The data handling
+process unblocks it, so the programs it starts don't inherit it
+blocked.

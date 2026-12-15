@@ -40,7 +40,7 @@ The next creation request didn't return within 20 s:
 
 QubesOS/qubes-vmm-xen#226 fixes this and explains the cause. With the fix, the next request returned `-ENOMEM` in the same QEMU test.
 
-With an explicit domain ID, Xen rejects the request with `-EINVAL` and also keeps the lock ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dea665bf92126e1ef60cc28555806bb69fbb4b59/proofs/QubesOS__qubes-issues__11354/logs/before-shipped-4.19.6-7-explicit.log)). I also tested this case on Qubes OS 4.3.2 in a virtual machine, with packages built from `release4.3`. The next request didn't return within 90 s. With the fix, a test qube started and shut down afterwards (QubesOS/qubes-vmm-xen#226).
+With an explicit domain ID, Xen rejects the request with `-EINVAL` and also keeps the lock ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/dea665bf92126e1ef60cc28555806bb69fbb4b59/proofs/QubesOS__qubes-issues__11354/logs/before-shipped-4.19.6-7-explicit.log)). I also tested this case on Qubes OS 4.3.2 in a virtual machine, with packages built from `release4.3` ([record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f6a22c2fc92eb240113d6f393cae928f98a0f1ad/proofs/QubesOS__qubes-vmm-xen__226/README.md)). The next request didn't return within 90 s. With the fix, a test qube started and shut down afterwards.
 
 From reading the code, I don't think `qubes-vmm-xen` `main` (Xen 4.22) is affected. Xen releases the lock there when the ID allocation fails.
 

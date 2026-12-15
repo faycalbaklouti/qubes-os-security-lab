@@ -1,0 +1,116 @@
+From 527089fbc5401913ca6f7ec429211ee409aa9643 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 09:51:38 +0000
+Subject: [PATCH] Read .ssh-add-option whenever the file exists
+
+The agent service ignores per-key options such as -c in Fedora vaults
+with SELinux enforcing. It loads a key without its .ssh-add-option file
+when the shell's -r test on that file fails. The split-ssh command does
+the same when it scans the key directory. The start-agent script has
+the lib_t label, so the service runs as init_t, which can't read
+ssh_home_t files.
+
+SELinux still lets init_t check that the file exists. When start-agent
+runs cat, cat runs as unconfined_service_t and can read the file. The
+-L test also catches a link the shell can't follow, which -e alone
+reports as missing. If the file is there but can't be read, cat prints
+the error and set -e stops the script before it loads the key. For the
+agent service, systemd starts it again 5 seconds after each failure, so
+its keys stay unavailable until the file is fixed.
+
+QubesOS/qubes-issues#11396
+---
+ src/split-ssh           |  2 +-
+ src/start-agent         |  2 +-
+ tests/splitssh/tests.py | 49 +++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 51 insertions(+), 2 deletions(-)
+
+diff --git a/src/split-ssh b/src/split-ssh
+index 30afe90..0b43265 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -84,7 +84,7 @@ load_from_dir() {
+         grep -q -- "PRIVATE KEY-----" "$key" 2>/dev/null || continue
+         found=1
+         opts=""
+-        if [ -r "${key}.ssh-add-option" ]; then
++        if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
+             opts=$(cat -- "${key}.ssh-add-option")
+         fi
+         # shellcheck disable=SC2086
+diff --git a/src/start-agent b/src/start-agent
+index c96dbc9..c9cc7b1 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -41,7 +41,7 @@ for key in "$KEYDIR"/*; do
+     esac
+     grep -q -- "PRIVATE KEY-----" "$key" || continue
+     opts=""
+-    if [ -r "${key}.ssh-add-option" ]; then
++    if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
+         opts=$(cat -- "${key}.ssh-add-option")
+     fi
+     # shellcheck disable=SC2086
+diff --git a/tests/splitssh/tests.py b/tests/splitssh/tests.py
+index 0b9a7ba..406ce71 100644
+--- a/tests/splitssh/tests.py
++++ b/tests/splitssh/tests.py
+@@ -235,6 +235,55 @@ class TC_00_Direct(SplitSSHBase):
+         ret = self.backend.run("split-ssh list ../etc", wait=True)
+         self.assertNotEqual(ret, 0, "invalid agent name was not rejected")
+ 
++    def test_080_agent_applies_add_options(self):
++        # The service's agent has no way to ask for the confirmation that -c
++        # requires, so it lists the key but refuses to sign with it.
++        ret = self.backend.run(
++            "echo -c > {}/id_test.ssh-add-option".format(self.keydir),
++            wait=True,
++        )
++        self.assertEqual(ret, 0, "cannot write the option file")
++        ret = self.backend.run(
++            "systemctl restart split-ssh-agent@{}.service".format(self.agent),
++            user="root",
++            wait=True,
++        )
++        self.assertEqual(ret, 0, "cannot restart the agent service")
++        for _ in range(120):
++            ret, _, err = self.ssh_add(
++                self.frontend, self.frontend_sock, "-L > /tmp/agent.pub"
++            )
++            if ret == 0:
++                break
++            time.sleep(0.5)
++        self.assertEqual(
++            ret, 0, "restarted agent does not list the key: {}".format(err)
++        )
++        ret, _, err = self.ssh_add(
++            self.frontend, self.frontend_sock, "-T /tmp/agent.pub"
++        )
++        self.assertNotEqual(ret, 0, "the agent signed without confirmation")
++        self.assertIn("agent refused operation", err)
++
++    def test_090_cli_reload_fails_on_unreadable_options(self):
++        optfile = "{}/id_test.ssh-add-option".format(self.keydir)
++        # A file without read permission, then a dangling link.
++        for create in ("install -m 000 /dev/null", "ln -sf /nonexistent"):
++            ret = self.backend.run("{} {}".format(create, optfile), wait=True)
++            self.assertEqual(ret, 0, "cannot create the option file")
++            p = self.backend.run(
++                "split-ssh reload {}".format(self.agent),
++                passio_popen=True,
++                passio_stderr=True,
++            )
++            _, stderr = p.communicate()
++            self.assertNotEqual(
++                p.returncode, 0, "reload ignored the file: {}".format(create)
++            )
++            self.assertIn(optfile, stderr.decode())
++            _, out, err = self.ssh_add(self.backend, self.backend_sock, "-l")
++            self.assertIn("The agent has no identities", out, err)
++
+ 
+ def list_tests():
+     return (TC_00_Direct,)
+-- 
+2.43.0
+

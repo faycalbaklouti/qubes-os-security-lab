@@ -1,27 +1,25 @@
-A compromised qube can get one of its own volumes added to the disks that LVM in dom0 uses, if it runs during an in-place upgrade from R4.2. LVM in dom0 will then parse the metadata that the qube writes on that volume at every scan, and the entry survives reboots.
+A compromised qube can make an in-place upgrade from R4.2 add one of its volumes to the disks that LVM in dom0 uses. LVM in dom0 then reads the metadata on that volume at every scan, and this lasts across reboots. The qube has to be running during stage 5 and keep a complete volume group on that volume. The net, firewall and USB qubes run then, and so does any qube given with `--keep-running`. [QSB-078](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-078-2022.txt) treats this exposure of LVM in dom0 to a qube's data as a security issue. The systems it counts as affected have an LVM pool in dom0, and either ephemeral volatile volumes or a non-LVM pool next to it. Default installations aren't affected. Each system goes through this upgrade once. The results below come from a real upgrade of R4.2.4. I haven't shown a qube imitating the disks of other qubes, reading their data, or running code in dom0.
 
-The attacker is a qube that keeps a complete volume group on one of its own volumes while stage 5 of the upgrade runs. sys-net, sys-firewall and sys-usb run then, and so does any qube given with `--keep-running`. [QSB-078](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-078-2022.txt) treats this exposure of dom0 to a qube's data as a security issue. The exposure needs one of the two storage setups that QSB-078 names: ephemeral volatile volumes, or a non-LVM pool next to the LVM pool. A default install is not affected, and a system goes through this upgrade once. In a real upgrade with the official package, LVM in dom0 still listed the logical volumes of two such qubes after a reboot. I haven't shown a qube imitating the disks of other qubes, reading their data, or running code in dom0.
+R4.2 hid these volumes from LVM with the default `global_filter` of its lvm2 package, the QSB-078 fix. R4.3 has no such default and uses the devices file instead. On an upgraded system, stage 5 builds that file with `vgimportdevices --all` from every complete volume group that LVM in dom0 sees while qubes run.
 
-R4.2 hid the volumes of both setups from LVM with the default `global_filter` of its lvm2 package, the QSB-078 fix. R4.3 has no such default and uses the devices file instead. On an upgraded system, stage 5 builds that file with `vgimportdevices --all` from every complete volume group that LVM in dom0 sees while qubes run.
+Stage 5 now applies the default filter of the [R4.2 lvm2 package](https://github.com/QubesOS/qubes-lvm2/blob/release4.2/lvm2-set-default-global_filter.patch) to both the `vgs` check and the import, with the same rules in the same order ([comparison](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/filter-rules.txt)). If `lvm.conf` sets a `global_filter`, stage 5 uses that one. QSB-078 told users to allow a root device that the default rejects in their own filter. Forcing the default would leave their root volume group out of the devices file. Importing only the root volume group would be simpler, but it would drop other volume groups that R4.2 used, such as a pool on a second disk. The `vgs` check now ignores the devices file, so a repeated `--finalize` over an empty devices file imports what the filter accepts. On `main` such a file stays empty ([container test](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/container-empty-devices-file.txt)).
 
-Stage 5 now runs its check and the import under the default filter of the [R4.2 lvm2 package](https://github.com/QubesOS/qubes-lvm2/blob/release4.2/lvm2-set-default-global_filter.patch), with the same rules in the same order ([comparison](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/filter-rules.txt)). If `lvm.conf` sets a `global_filter`, stage 5 uses that one instead, because QSB-078 told users whose root device the default rejects to allow that device in their own filter. Forcing the default on them would leave their root volume group out of the devices file. Importing only the root volume group would be simpler, but it would drop other volume groups that R4.2 used, such as a pool on a second disk. The check now ignores the devices file, so running `--finalize` again over an empty devices file imports what the filter accepts. On `main` such a file stays empty, in a [container test](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/container-empty-devices-file.txt) of both stage 5 blocks with lvm2 2.03.25, the version in R4.3.2.
+I tested this on R4.2.4 from the official ISO, with the fedora-41-xfce template. `sys-net` had an ephemeral volatile volume and `work` was on the file pool, and each wrote a complete volume group onto its volatile volume at boot. From the disk saved after stage 3, I ran stages 4 to 6 once with the official RPM and once with an RPM built from the same source tree as this commit.
 
-I tested this change on R4.2.4 from the official ISO, with the fedora-41-xfce template, sys-net on an ephemeral volatile volume and `work` on the file pool. Both qubes wrote a complete volume group onto their volatile volume at each boot. After stages 1 to 3, I ran stages 4 to 6 twice from the same saved disk. The first run used the official RPM. The second used an RPM built from this commit with the spec in this repository.
-
-| | Devices file after stage 5 and after a reboot | sys-net then writes a volume group named `qubes_dom0` |
+| Package | Devices file after stage 5 and after a reboot | `sys-net` then writes a volume group named `qubes_dom0` |
 |---|---|---|
-| official 4.2.5-1 | LUKS PV, volatile volumes of sys-net and `work` | starting and creating a qube fail |
+| official 4.2.5-1 | LUKS PV, volatile volumes of `sys-net` and `work` | starting and creating a qube fail |
 | with this change | LUKS PV only | starting and creating a qube succeed |
 
-Each package gives the same result when stage 5 runs again after the devices file is removed. With this change the upgrade completes unattended, the system boots, and normal use of qubes and disposables works as after the official upgrade. Stage 5 still imports a second LUKS volume group. Stage 5 also imports a volume group on a device that the R4.2 default rejects, once the `global_filter` in `lvm.conf` accepts that device. On a Btrfs install of R4.2.4, which has no LVM pool, the official stage 5 adds the volatile volumes of both qubes as well. With this change, stage 5 there writes a devices file with no entries, and it has none after a reboot. I haven't tested a whole upgrade of a system whose root device needs its own `global_filter`. The logs, scripts and other cases are in the [proof folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/README.md).
+With the patched RPM the upgrade completed unattended, and the system passed the same normal-use checks as after the official upgrade. Stage 5 also kept a second LUKS volume group, and one that only a `global_filter` in `lvm.conf` accepts. QSB-078 leaves out Btrfs installs, because dom0 has no LVM pool there. On R4.2.4 installed on Btrfs, the official stage 5 still added the volatile volumes of both qubes, which sit on the file-reflink pool, and the patched one added none. I haven't tested a whole upgrade of a system whose root device needs its own `global_filter`. The logs, scripts and other cases are in the [proof folder](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/README.md).
 
-Running `--finalize` again with this change will leave the entries that the official package added, because stage 5 never removes an entry.
+A repeated `--finalize` with the patched RPM will leave the entries that the official package added, because stage 5 never removes an entry.
 
-LVM in dom0 still reads the qubes' volume groups between the package upgrade in stage 3 and the import in stage 5, with or without this change. Should stage 3 create the devices file too?
+LVM in dom0 still reads the volume groups of running qubes between the package upgrade in stage 3 and the import in stage 5. Should stage 3 create the devices file too?
 
 <details><summary>After stage 3, just before the disk for both runs was saved: no devices file, an accept-all filter, and LVM in dom0 already lists the volume group of work</summary>
 
-Full log: [upgrade-stages-1-3.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/upgrade-stages-1-3.txt), its last block.
+Full log: [upgrade-stages-1-3.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/upgrade-stages-1-3.txt), its last block. `[...]` marks lines left out here.
 
 ```
 ### upgrade-stages-1-3.txt: after stage 3, before the reboot
@@ -40,29 +38,19 @@ cat: /etc/lvm/devices/system.devices: No such file or directory
 ## effective settings: use_devicesfile=1 scan_lvs=0 global_filter=["a|.*|"]
 ## what the qubes wrote (their kernel logs)
 work: [   28.673352] volume group written to xvdc
-## dom0 block devices of those volumes
-/dev/loop6 /var/lib/qubes/appvms/work/private-cow.img
-/dev/loop7 /var/lib/qubes/appvms/work/volatile.img
-/dev/loop5 /var/lib/qubes/appvms/work/private.img
+[...]
 ## pvs as dom0 uses LVM now
   PV                                                    VG          PV UUID                               
   /dev/loop7                                            qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
   /dev/mapper/luks-885b4913-d70d-49dc-8525-e29fda3865a5 qubes_dom0  T4yurG-AZE7-V79r-yBE9-Nr2B-w9Zi-CH2kHJ
-## vgs as dom0 uses LVM now
-  VG          VG UUID                                #PV #LV
-  qube_workvg ZdtZaw-AJ6X-f3c7-kvTc-YdKi-rGhw-aXSjuV   1   1
-  qubes_dom0  qiaWqp-28lg-czbp-04ph-ah3i-5FPx-Ewkp4T   1  17
-## pvs with no devices file and an accept-all filter (every PV dom0 could scan)
-  PV                                                    VG          PV UUID                               
-  /dev/loop7                                            qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
-  /dev/mapper/luks-885b4913-d70d-49dc-8525-e29fda3865a5 qubes_dom0  T4yurG-AZE7-V79r-yBE9-Nr2B-w9Zi-CH2kHJ
+[...]
 ```
 
 </details>
 
 <details><summary>Before, official qubes-dist-upgrade 4.2.5-1: stage 5 adds the volumes of two running qubes to the devices file, and they are still there after a reboot</summary>
 
-Full logs: [official-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-stages-4-6.txt), [official-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-after-reboot.txt). `[...]` marks lines left out here: the template upgrade of stage 4, the other steps of stages 5 and 6, and two `dmesg` errors that the proof README explains.
+Full logs: [official-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-stages-4-6.txt), [official-stages-5-6-full-output.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-stages-5-6-full-output.txt), [official-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-after-reboot.txt). The output of stage 4, the template upgrade, is in [official-stage-4-full-output.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-stage-4-full-output.txt). `[...]` marks lines left out here: that output, the module listing that salt prints in stage 5, two `dmesg` errors that the proof README explains, and listings that repeat the one before them.
 
 ```
 ### official-stages-4-6.txt: stage 4
@@ -101,18 +89,46 @@ cat: /etc/lvm/devices/system.devices: No such file or directory
   qube_netvg  gq0qZI-HHB9-5NvA-kq33-lAEt-pvMS-AsiMAc   1   1
   qube_workvg ZdtZaw-AJ6X-f3c7-kvTc-YdKi-rGhw-aXSjuV   1   1
   qubes_dom0  qiaWqp-28lg-czbp-04ph-ah3i-5FPx-Ewkp4T   1  26
-## pvs with no devices file and an accept-all filter (every PV dom0 could scan)
-  PV                                                    VG          PV UUID                               
-  /dev/loop6                                            qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
-  /dev/mapper/luks-885b4913-d70d-49dc-8525-e29fda3865a5 qubes_dom0  T4yurG-AZE7-V79r-yBE9-Nr2B-w9Zi-CH2kHJ
-  /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt   qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
+[...]
 ## qubes-dist-upgrade --releasever=4.3 --finalize --check-supported-templates --keep-running work --assumeyes
 ## stages 5-6 exit status: 0 2026-12-14T19:38:38Z
-[...]
+### official-stages-5-6-full-output.txt: the complete output of that command
+INFO: Saving log to /var/log/qubes-dist-upgrade.log
+INFO: Please wait while running pre-checks...
+Unable to connect to X server
+WARNING: /!\ MAKE SURE YOU HAVE MADE A BACKUP OF ALL YOUR VMs AND dom0 DATA /!\
+---> (STAGE 5) Synchronizing menu entries and supported features
+Running 'qubes.PostInstall' on fedora-41-xfce
+default-dvm: Creating appmenus
+sys-firewall: Creating appmenus
+sys-usb: Creating appmenus
+default-mgmt-dvm: Creating default whitelisted apps list: /home/user/.local/share/qubes-appmenus/default-mgmt-dvm/whitelisted-appmenus.list
+fedora-41-xfce: Creating appmenus
+default-dvm: Creating appmenus
+sys-net: Creating appmenus
+work: Creating appmenus
+sys-firewall: Creating appmenus
+sys-net: Creating appmenus
+sys-usb: Creating appmenus
+work: Creating appmenus
 ---> (STAGE 5) Creating LVM devices cache
   Added 3 devices to devices file.
 ---> (STAGE 5) Updating PCI device IDs
+Storing device id for 00_03.0 (sys-net)
+Storing device id for 00_04.0 (sys-usb)
+---> (STAGE 5) Enabling minimal-netvm / minimal-usbvm services
+Enabling minimal-netvm for sys-net
+Enabling minimal-usbvm for sys-usb
+---> (STAGE 5) Cleaning up salt
 [...]
+---> (STAGE 5) Adjusting default kernel
+Changing default kernel from 6.18.64-1.fc41 to 6.18.64-1.fc41
+  Logical volume "Qubes42UpgradeBackup" successfully removed.
+INFO: Removing /boot backup from /boot/qubes42upgrade-backup
+--> (STAGE 5) Preloading disposable qubes skipped (below 15GB RAM)
+---> (STAGE 6) Checking if all templates (and standalones) are supported in R4.3
+fedora-41-xfce: supported in R4.3
+### official-stages-4-6.txt: after stage 6
 ## dom0 snapshot left: 0; /boot backup left: 0
 ## AFTER-STAGE-6 date=2026-12-14T19:38:38Z host=dom0 boot_id=9ee0aa7d-e596-405e-bb6f-28e621105ee0
 Qubes release 4.3.2 (R4.3)
@@ -171,7 +187,7 @@ rc=0
 
 <details><summary>Before, official 4.2.5-1: sys-net then writes a volume group named qubes_dom0, and starting or creating a qube fails</summary>
 
-Full log: [official-collision.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-collision.txt).
+Full log: [official-collision.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-collision.txt). Commands: [collision.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/collision.sh).
 
 ```
 ### official-collision.txt
@@ -251,7 +267,7 @@ COLLISION DONE 2026-12-14T19:50:02Z
 
 <details><summary>After, with this change: stage 5 lists the LUKS PV only, before and after a reboot</summary>
 
-Full logs: [patched-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stages-4-6.txt), [patched-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-after-reboot.txt). `[...]` marks lines left out here: the template upgrade of stage 4, the other steps of stages 5 and 6, and two `dmesg` errors that the proof README explains.
+Full logs: [patched-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stages-4-6.txt), [patched-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-after-reboot.txt). Apart from `Added 1 devices to devices file.`, the output of stages 5 and 6 is the same as in the official run, line for line ([official-stages-5-6-full-output.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-stages-5-6-full-output.txt), [patched-stages-5-6-full-output.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stages-5-6-full-output.txt)). The output of stage 4 is in [patched-stage-4-full-output.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stage-4-full-output.txt). `[...]` marks lines left out here: that output, the other lines of stages 5 and 6, two `dmesg` errors that the proof README explains, and listings that repeat the one before them.
 
 ```
 ### patched-stages-4-6.txt: stage 4
@@ -290,11 +306,7 @@ cat: /etc/lvm/devices/system.devices: No such file or directory
   qube_netvg  gq0qZI-HHB9-5NvA-kq33-lAEt-pvMS-AsiMAc   1   1
   qube_workvg ZdtZaw-AJ6X-f3c7-kvTc-YdKi-rGhw-aXSjuV   1   1
   qubes_dom0  qiaWqp-28lg-czbp-04ph-ah3i-5FPx-Ewkp4T   1  26
-## pvs with no devices file and an accept-all filter (every PV dom0 could scan)
-  PV                                                    VG          PV UUID                               
-  /dev/loop6                                            qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
-  /dev/mapper/luks-885b4913-d70d-49dc-8525-e29fda3865a5 qubes_dom0  T4yurG-AZE7-V79r-yBE9-Nr2B-w9Zi-CH2kHJ
-  /dev/mapper/qubes_dom0-vm--sys--net--volatile@crypt   qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
+[...]
 ## qubes-dist-upgrade --releasever=4.3 --finalize --check-supported-templates --keep-running work --assumeyes
 ## stages 5-6 exit status: 0 2026-12-14T20:02:37Z
 [...]
@@ -351,9 +363,9 @@ rc=0
 
 </details>
 
-<details><summary>After, with this change: the same write by sys-net has no effect</summary>
+<details><summary>After, with this change: the same write by sys-net changes nothing, and starting and creating a qube still succeed</summary>
 
-Full log: [patched-collision.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-collision.txt).
+Full log: [patched-collision.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-collision.txt). Commands: [collision.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/collision.sh).
 
 ```
 ### patched-collision.txt
@@ -402,9 +414,9 @@ COLLISION DONE 2026-12-14T20:17:13Z
 
 </details>
 
-<details><summary>Stage 5 with the devices file removed before each run: the official package adds all three entries again, this change adds the LUKS PV only</summary>
+<details><summary>Stage 5 with the devices file removed before each run, also while sys-net shows a volume group named qubes_dom0: the official package adds its three entries again, this change adds the LUKS PV only</summary>
 
-Full log: [patched-stage-5-cases.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stage-5-cases.txt). `[...]` marks lines left out here, including the status lines of the log filter.
+Full log: [patched-stage-5-cases.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stage-5-cases.txt). Commands: [finalize-cases.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/finalize-cases.sh). `[...]` marks lines left out here.
 
 ```
 ### patched-stage-5-cases.txt
@@ -477,7 +489,7 @@ devices file:
 
 <details><summary>Normal use after both upgrades, and stage 5 cases with this change: a second LUKS volume group, a global_filter set in lvm.conf, repeated runs</summary>
 
-Full logs: [patched-normal-use.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-normal-use.txt), [official-normal-use.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-normal-use.txt), [patched-stage-5-cases.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stage-5-cases.txt). Commands: [normal-use.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/normal-use.sh), [finalize-cases.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/finalize-cases.sh). `[...]` marks lines left out here, including the status lines of the log filter.
+Full logs: [patched-normal-use.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-normal-use.txt), [official-normal-use.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-normal-use.txt), [patched-stage-5-cases.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/patched-stage-5-cases.txt). The normal-use commands are quoted below from [normal-use.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/normal-use.sh). The stage 5 cases ran [finalize-cases.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/finalize-cases.sh). `[...]` marks lines left out here.
 
 ```
 ### patched-normal-use.txt
@@ -521,6 +533,37 @@ devices file:
    IDTYPE=crypt_uuid IDNAME=CRYPT-LUKS2-885b4913d70d49dc8525e29fda3865a5-luks-885b4913-d70d-49dc-8525-e29fda3865a5 PVID=T4yurGAZE7V79ryBE9Nr2Bw9ZiCH2kHJ
    LVM lines in the journal of qubesd since the start: 0
 NORMAL USE DONE 2026-12-14T20:11:24Z
+
+### normal-use.sh, lines 10 to 38: the commands of both normal-use runs
+echo "=== 1: create, start, use and shut down a qube on the default pool"
+qvm-create --class AppVM --template "$TPL" --label green --prop netvm= --prop memory=500 --prop maxmem=500 $Q; echo "   create rc=$?"
+timeout 900 qvm-start $Q; echo "   start rc=$?"; wait_qrexec $Q
+timeout 120 qvm-run -p $Q 'echo it-runs; findmnt -no SOURCE,FSTYPE /rw; df -h --output=size /rw | tail -1' 2>&1 | sed 's/^/   | /'; echo "   run rc=${PIPESTATUS[0]}"
+stop_vm $Q; echo "   state: $(qvm-ls --raw-data --fields NAME,STATE $Q | tr '|' ' ')"
+echo "=== 2: grow its private volume to 3 GiB"
+qvm-volume extend $Q:private 3221225472; echo "   extend rc=$?"
+timeout 900 qvm-start $Q; echo "   start rc=$?"; wait_qrexec $Q
+timeout 120 qvm-run -p $Q 'df -h --output=size /rw | tail -1' 2>&1 | sed 's/^/   | size of \/rw now: /'
+stop_vm $Q
+echo "=== 3: clone it and remove the clone"
+qvm-clone $Q test-clone > /tmp/t-op.out 2>&1; echo "   clone rc=$?"; tail -1 /tmp/t-op.out | sed 's/^/   | /'
+qvm-remove -f test-clone; echo "   remove of the clone rc=$?"
+echo "=== 4: back it up and verify the backup"
+rm -rf /root/t/bak; mkdir -p /root/t/bak; echo backuppass > /root/t/bak/pp
+timeout 1200 qvm-backup --yes --passphrase-file /root/t/bak/pp /root/t/bak $Q < /dev/null > /root/t/bak/backup.out 2>&1; echo "   backup rc=$?"
+tail -n 2 /root/t/bak/backup.out | sed 's/^/   | /'
+BAK=$(ls -t /root/t/bak/qubes-* 2>/dev/null | head -1)
+if [ -n "$BAK" ]; then
+    echo y | timeout 1200 qvm-backup-restore --verify-only --passphrase-file /root/t/bak/pp "$BAK" > /root/t/bak/verify.out 2>&1; echo "   verify-only rc=${PIPESTATUS[1]}"
+    grep -E 'Verifying|Done|rror' /root/t/bak/verify.out | head -5 | sed 's/^/   | /'
+else
+    echo "   no backup file, verify not run"
+fi
+rm -rf /root/t/bak
+echo "=== 5: a disposable (gets a new ephemeral volatile volume)"
+timeout 900 qvm-run -p --dispvm=default-dvm 'echo disposable-runs' 2>&1 | tail -2 | sed 's/^/   | /'; echo "   disposable rc=${PIPESTATUS[0]}"
+echo "=== 6: remove the qube"
+qvm-remove -f $Q; echo "   remove rc=$?"
 
 ### official-normal-use.txt
 ## normal use start=2026-12-14T19:44:02Z host=dom0 boot_id=383bb771-ef45-46ce-a12d-69631aee9313
@@ -656,7 +699,7 @@ STAGE 5 CASES DONE 2026-12-14T20:21:13Z
 
 <details><summary>Container test of both stage 5 blocks on an empty devices file, with lvm2 2.03.25 as in R4.3.2: main leaves the file empty, this change imports the volume group</summary>
 
-Full log: [container-empty-devices-file.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/container-empty-devices-file.txt). Script: [inner.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/container/inner.sh).
+Full log: [container-empty-devices-file.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/container-empty-devices-file.txt). `[...]` marks repeats of the device-mapper lines that the log explains at its start. Script: [inner.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/container/inner.sh). The commit 6974a16 named in the log is the unsigned commit with the tree `d307e4e6` that this PR ships.
 
 ```
 ### container-empty-devices-file.txt
@@ -670,16 +713,10 @@ lvm2-2.03.25-4.fc41.x86_64
   Check that device-mapper is available in the kernel.
   Incompatible libdevmapper 1.02.199 (2024-07-12) and kernel driver (unknown version).
   Physical volume "/dev/loop3p1" successfully created.
-  /dev/mapper/control: mknod failed: Operation not permitted
-  Failure to communicate with kernel device-mapper driver.
-  Check that device-mapper is available in the kernel.
-  Incompatible libdevmapper 1.02.199 (2024-07-12) and kernel driver (unknown version).
+  [...]
   Volume group "testvg" successfully created
 ## volume groups LVM finds when it ignores the devices file:
-  /dev/mapper/control: mknod failed: Operation not permitted
-  Failure to communicate with kernel device-mapper driver.
-  Check that device-mapper is available in the kernel.
-  Incompatible libdevmapper 1.02.199 (2024-07-12) and kernel driver (unknown version).
+  [...]
   testvg /dev/loop3p1
 
 === main: stage 5 block, the devices file exists and is empty
@@ -687,10 +724,7 @@ lvm2-2.03.25-4.fc41.x86_64
    | + echo '---> (STAGE 5) Creating LVM devices cache'
    | ---> (STAGE 5) Creating LVM devices cache
    | ++ vgs
-   |   /dev/mapper/control: mknod failed: Operation not permitted
-   |   Failure to communicate with kernel device-mapper driver.
-   |   Check that device-mapper is available in the kernel.
-   |   Incompatible libdevmapper 1.02.199 (2024-07-12) and kernel driver (unknown version).
+   |   [...]
    | + '[' -n '' ']'
    | + lvmdevices --refresh --update
    |   PRODUCT_UUID=<removed>: add
@@ -726,10 +760,7 @@ lvm2-2.03.25-4.fc41.x86_64
    |                 "a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|",
    |                 "a|^/dev/loop[0-9]+p[0-9]+$|",
    |                 "r|.*|" ]'
-   |   /dev/mapper/control: mknod failed: Operation not permitted
-   |   Failure to communicate with kernel device-mapper driver.
-   |   Check that device-mapper is available in the kernel.
-   |   Incompatible libdevmapper 1.02.199 (2024-07-12) and kernel driver (unknown version).
+   |   [...]
    | + '[' -n '  VG     #PV #LV #SN Attr   VSize  VFree 
    |   testvg   1   0   0 wz--n- 60.00m 60.00m' ']'
    | + vgimportdevices --all --config 'devices/global_filter=[
@@ -743,10 +774,7 @@ lvm2-2.03.25-4.fc41.x86_64
    |                 "a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|",
    |                 "a|^/dev/loop[0-9]+p[0-9]+$|",
    |                 "r|.*|" ]'
-   |   /dev/mapper/control: mknod failed: Operation not permitted
-   |   Failure to communicate with kernel device-mapper driver.
-   |   Check that device-mapper is available in the kernel.
-   |   Incompatible libdevmapper 1.02.199 (2024-07-12) and kernel driver (unknown version).
+   |   [...]
    |   Added 1 devices to devices file.
    entries in the devices file afterwards: 1
       IDTYPE=devname IDNAME=/dev/loop3p1 DEVNAME=/dev/loop3p1 PVID=dOXHPc90TOHVbgORH29mSE5vvreXd2qs PART=1
@@ -756,30 +784,30 @@ lvm2-2.03.25-4.fc41.x86_64
 
 </details>
 
-<details><summary>No LVM in dom0 (R4.2.4 on Btrfs, upgraded the same way): the official stage 5 adds the volumes of two running qubes, this change adds none</summary>
+<details><summary>No LVM pool in dom0 (R4.2.4 on Btrfs, upgraded the same way): the official stage 5 adds the volatile volumes of two running qubes, this change adds none</summary>
 
-Full logs: [btrfs-official-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-official-stages-4-6.txt), [btrfs-official-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-official-after-reboot.txt), [btrfs-patched-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-patched-stages-4-6.txt), [btrfs-patched-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-patched-after-reboot.txt). `[...]` marks lines left out here.
+Full logs: [btrfs-official-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-official-stages-4-6.txt), [btrfs-official-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-official-after-reboot.txt), [btrfs-patched-stages-4-6.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-patched-stages-4-6.txt), [btrfs-patched-after-reboot.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/btrfs-patched-after-reboot.txt). `[...]` marks lines left out here: the output of stage 4, the other lines of stages 5 and 6, and listings shown elsewhere in the same log.
 
 ```
-### btrfs-official-stages-4-6.txt: between stage 4 and stage 5
+### btrfs-official-stages-4-6.txt
+## qubes-dist-upgrade --releasever=4.3 --template-standalone-upgrade --keep-running work --assumeyes
+## stage 4 exit status: 0 2026-12-14T22:46:25Z
+[...]
+## AFTER-STAGE-4-BEFORE-STAGE-5 date=2026-12-14T22:46:25Z host=dom0 boot_id=5a312d1b-96db-4cef-a599-6232577187d4
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.fc41.noarch
+## running qubes: dom0 sys-firewall sys-net sys-usb work
+[...]
 ## pvs as dom0 uses LVM now
   WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
   WARNING: PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa prefers device /dev/loop10 because device was seen first.
   PV          VG          PV UUID                               
   /dev/loop10 qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
   /dev/loop17 qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
-## vgs as dom0 uses LVM now
-  WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
-  WARNING: PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa prefers device /dev/loop10 because device was seen first.
-  VG          VG UUID                                #PV #LV
-  qube_netvg  gq0qZI-HHB9-5NvA-kq33-lAEt-pvMS-AsiMAc   1   1
-  qube_workvg ZdtZaw-AJ6X-f3c7-kvTc-YdKi-rGhw-aXSjuV   1   1
-## pvs with no devices file and an accept-all filter (every PV dom0 could scan)
-  WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
-  WARNING: PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa prefers device /dev/loop10 because device was seen first.
-  PV          VG          PV UUID                               
-  /dev/loop10 qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
-  /dev/loop17 qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
+[...]
+## qubes-dist-upgrade --releasever=4.3 --finalize --check-supported-templates --keep-running work --assumeyes
+## stages 5-6 exit status: 0 2026-12-14T22:47:10Z
 [...]
 ---> (STAGE 5) Creating LVM devices cache
   WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
@@ -791,6 +819,12 @@ Full logs: [btrfs-official-stages-4-6.txt](https://github.com/faycalbaklouti/qub
   Added 2 devices to devices file.
 ---> (STAGE 5) Updating PCI device IDs
 [...]
+## dom0 snapshot left: 0; /boot backup left: 0
+## AFTER-STAGE-6 date=2026-12-14T22:47:10Z host=dom0 boot_id=5a312d1b-96db-4cef-a599-6232577187d4
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.fc41.noarch
+## running qubes: dom0 sys-firewall sys-net sys-usb work
 ## /etc/lvm/devices
 total 4
 drwx------ 1 root root  40 Dec 14 22:47 .
@@ -804,8 +838,14 @@ HOSTNAME=dom0
 VERSION=1.1.1
 IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/work/volatile-dirty.img DEVNAME=/dev/loop17 PVID=nu4oCuMreROFOBVVMFeRdZPMQX4299vf
 IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/sys-net/volatile-dirty.img DEVNAME=/dev/loop10 PVID=i8BFRGJF0pFCLbwfA3Q5MK6kRGutjGwa
+[...]
 
-### btrfs-official-after-reboot.txt: after a reboot
+### btrfs-official-after-reboot.txt
+## AFTER-A-REBOOT date=2026-12-14T22:50:43Z host=dom0 boot_id=91368922-2988-46de-8933-31269a21f7f9
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.fc41.noarch
+## running qubes: dom0 sys-net sys-usb work
 ## /etc/lvm/devices
 total 4
 drwx------ 1 root root  40 Dec 14 22:50 .
@@ -819,6 +859,7 @@ HOSTNAME=dom0
 VERSION=1.1.3
 IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/work/volatile-dirty.img DEVNAME=/dev/loop17 PVID=nu4oCuMreROFOBVVMFeRdZPMQX4299vf
 IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/sys-net/volatile-dirty.img DEVNAME=/dev/loop10 PVID=i8BFRGJF0pFCLbwfA3Q5MK6kRGutjGwa
+[...]
 ## pvs as dom0 uses LVM now
   PV          VG          PV UUID                               
   /dev/loop10 qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
@@ -827,32 +868,44 @@ IDTYPE=loop_file IDNAME=/var/lib/qubes/appvms/sys-net/volatile-dirty.img DEVNAME
   VG          VG UUID                                #PV #LV
   qube_netvg  gq0qZI-HHB9-5NvA-kq33-lAEt-pvMS-AsiMAc   1   1
   qube_workvg ZdtZaw-AJ6X-f3c7-kvTc-YdKi-rGhw-aXSjuV   1   1
+[...]
+## lvmdevices --check
+rc=0
+## volume groups other than qubes_dom0 in the lvs command that qubesd runs:
+  qube_netvg  data -wi-------
+  qube_workvg data -wi-------
 
-### btrfs-patched-stages-4-6.txt: between stage 4 and stage 5
+### btrfs-patched-stages-4-6.txt
+## qubes-dist-upgrade --releasever=4.3 --template-standalone-upgrade --keep-running work --assumeyes
+## stage 4 exit status: 0 2026-12-14T22:46:50Z
+[...]
+## AFTER-STAGE-4-BEFORE-STAGE-5 date=2026-12-14T22:46:50Z host=dom0 boot_id=bcf9336c-c8e4-48c5-987a-e44a9ee87cce
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.1.pr26.fc41.noarch
+## running qubes: dom0 sys-firewall sys-net sys-usb work
+[...]
 ## pvs as dom0 uses LVM now
   WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
   WARNING: PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa prefers device /dev/loop10 because device was seen first.
   PV          VG          PV UUID                               
   /dev/loop10 qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
   /dev/loop18 qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
-## vgs as dom0 uses LVM now
-  WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
-  WARNING: PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa prefers device /dev/loop10 because device was seen first.
-  VG          VG UUID                                #PV #LV
-  qube_netvg  gq0qZI-HHB9-5NvA-kq33-lAEt-pvMS-AsiMAc   1   1
-  qube_workvg ZdtZaw-AJ6X-f3c7-kvTc-YdKi-rGhw-aXSjuV   1   1
-## pvs with no devices file and an accept-all filter (every PV dom0 could scan)
-  WARNING: Not using device /dev/loop14 for PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa.
-  WARNING: PV i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa prefers device /dev/loop10 because device was seen first.
-  PV          VG          PV UUID                               
-  /dev/loop10 qube_netvg  i8BFRG-JF0p-FCLb-wfA3-Q5MK-6kRG-utjGwa
-  /dev/loop18 qube_workvg nu4oCu-MreR-OFOB-VVMF-eRdZ-PMQX-4299vf
+[...]
+## qubes-dist-upgrade --releasever=4.3 --finalize --check-supported-templates --keep-running work --assumeyes
+## stages 5-6 exit status: 0 2026-12-14T22:47:33Z
 [...]
 ---> (STAGE 5) Creating LVM devices cache
   HOSTNAME=dom0: add
   Updated devices file to version 1.1.1
 ---> (STAGE 5) Updating PCI device IDs
 [...]
+## dom0 snapshot left: 0; /boot backup left: 0
+## AFTER-STAGE-6 date=2026-12-14T22:47:33Z host=dom0 boot_id=bcf9336c-c8e4-48c5-987a-e44a9ee87cce
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.1.pr26.fc41.noarch
+## running qubes: dom0 sys-firewall sys-net sys-usb work
 ## /etc/lvm/devices
 total 4
 drwx------ 1 root root  40 Dec 14 22:47 .
@@ -864,8 +917,14 @@ drwx------ 1 root root  70 Dec 14 22:47 backup
 # HASH=1890461836
 HOSTNAME=dom0
 VERSION=1.1.1
+[...]
 
-### btrfs-patched-after-reboot.txt: after a reboot
+### btrfs-patched-after-reboot.txt
+## AFTER-A-REBOOT date=2026-12-14T22:51:02Z host=dom0 boot_id=f966d621-c29d-4191-82e5-c97fcd49e268
+Qubes release 4.3.2 (R4.3)
+6.18.64-1.qubes.fc41.x86_64
+qubes-release-4.3-6.fc41.noarch lvm2-2.03.25-4.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch qubes-dist-upgrade-4.2.5-1.1.pr26.fc41.noarch
+## running qubes: dom0 sys-net sys-usb work
 ## /etc/lvm/devices
 total 4
 drwx------ 1 root root  40 Dec 14 22:47 .
@@ -877,15 +936,21 @@ drwx------ 1 root root  70 Dec 14 22:47 backup
 # HASH=1890461836
 HOSTNAME=dom0
 VERSION=1.1.1
+[...]
 ## pvs as dom0 uses LVM now
 ## vgs as dom0 uses LVM now
+[...]
+## lvmdevices --check
+rc=0
+## volume groups other than qubes_dom0 in the lvs command that qubesd runs:
+(none)
 ```
 
 </details>
 
-<details><summary>Already upgraded by the official package: this change keeps the two entries of this test, and lvmdevices --deldev removed them</summary>
+<details><summary>Already upgraded by the official package: this change kept the two entries of this test, and lvmdevices --deldev removed them</summary>
 
-Full log: [official-then-this-change.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-then-this-change.txt). `[...]` marks lines left out here, including the status lines of the log filter.
+Full log: [official-then-this-change.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/official-then-this-change.txt). Commands: [limit.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/scripts/dom0/limit.sh). `[...]` marks lines left out here.
 
 ```
 ### official-then-this-change.txt
@@ -923,9 +988,9 @@ LIMIT DONE 2026-12-14T19:50:46Z
 
 </details>
 
-<details><summary>Package build and lint: same package apart from the changed script, same shellcheck findings as main</summary>
+<details><summary>Package build and lint: only the upgrade script differs in the RPM payload, and shellcheck reports the same findings as on main</summary>
 
-Full logs: [package-build.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/package-build.txt), [shellcheck.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/shellcheck.txt). The build ran on an earlier commit with the same tree `d307e4e6` as this branch. Only the commit message changed after it. shellcheck ran as `shellcheck qubes-dist-upgrade.sh scripts/*.sh` on both trees. `[...]` marks lines left out here: key and file listings, and the hashes of the built files.
+Full logs: [package-build.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/package-build.txt), [shellcheck.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/66aa8232dd410cff307ee04896806a127b10adf5/proofs/QubesOS__qubes-dist-upgrade__26/logs/shellcheck.txt). The commits 2826c7a0 and 6974a16 in these logs are unsigned commits with the tree `d307e4e6` that this PR ships. Only their commit messages and the signature differ. shellcheck ran as `shellcheck qubes-dist-upgrade.sh scripts/*.sh` on both trees. `[...]` marks lines left out here: key and file listings, the diff of the script, and file hashes.
 
 ```
 ### package-build.txt
@@ -950,8 +1015,7 @@ same requires
 bash -n ok
 shellcheck -S warning findings: official=2 patched=2
 shellcheck -S style findings: official=5 patched=5
-official: 34add1372ba46aaf9aff555c105b614d7f2d3c7583671db454119f7f203cfcb9  usr/lib/qubes/qubes-dist-upgrade-r4.3.sh
-patched:  6ce54ecadf599d94488f3f2001c19248146ea3d4766d20d976aeb8928058a3d3  usr/lib/qubes/qubes-dist-upgrade-r4.3.sh
+[...]
 ## container: Fedora release 37 (Thirty Seven) FC=37
 rpm-build-4.18.2-1.fc37.x86_64 ShellCheck-0.8.0-3.fc37.x86_64
 /work/official/qubes-dist-upgrade-4.2.5-1.fc37.noarch.rpm: digests signatures OK
@@ -970,9 +1034,6 @@ same requires
 bash -n ok
 shellcheck -S warning findings: official=2 patched=2
 shellcheck -S style findings: official=5 patched=5
-official: 34add1372ba46aaf9aff555c105b614d7f2d3c7583671db454119f7f203cfcb9  usr/lib/qubes/qubes-dist-upgrade-r4.3.sh
-patched:  6ce54ecadf599d94488f3f2001c19248146ea3d4766d20d976aeb8928058a3d3  usr/lib/qubes/qubes-dist-upgrade-r4.3.sh
-### built
 [...]
 BUILD_DONE
 BUILD_EXIT=0
@@ -984,24 +1045,7 @@ BUILD_EXIT=0
 exit status 1  findings: 8
 ## main 2e50777 tree 47a368be5d9cf127a2f96c89bd5b3fe41fa9ef1b
 exit status 1  findings: 8
-## findings on main
-scripts/qubes-dist-upgrade-r4.2.sh:310:31: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.2.sh:389:23: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-scripts/qubes-dist-upgrade-r4.2.sh:445:21: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-scripts/qubes-dist-upgrade-r4.3.sh:379:31: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.3.sh:409:27: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.3.sh:446:38: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.3.sh:485:23: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-scripts/qubes-dist-upgrade-r4.3.sh:553:23: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-## findings on the branch
-scripts/qubes-dist-upgrade-r4.2.sh:310:31: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.2.sh:389:23: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-scripts/qubes-dist-upgrade-r4.2.sh:445:21: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-scripts/qubes-dist-upgrade-r4.3.sh:379:31: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.3.sh:409:27: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.3.sh:446:38: note: Double quote to prevent globbing and word splitting. [SC2086]
-scripts/qubes-dist-upgrade-r4.3.sh:485:23: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
-scripts/qubes-dist-upgrade-r4.3.sh:553:23: warning: Use "${array[@]}" (with quotes) to prevent whitespace problems. [SC2048]
+[...]
 ## the two lists without line and column numbers
 identical: the change adds no finding
 ## bash -n

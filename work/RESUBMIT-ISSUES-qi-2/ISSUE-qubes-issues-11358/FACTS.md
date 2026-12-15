@@ -29,3 +29,11 @@ Tracker = faycalbaklouti/qubes-os-security-lab. Snapshot = GITHUB-SNAPSHOT of 14
 - "meant to defend against an untrusted backup": `qvm_backup_restore.py` v4.3.36, help of `--paranoid-mode`: "Isolate restore process in a DispVM, defend against untrusted backup".
 - "The next paranoid restore clears it": `qubesadmin/backup/dispvm.py` v4.3.36 `clear_old_tags()` (line 162).
 - Expected: policy header line "## Allow selected DisposableVM perform "paranoid backup restore"" (85-admin-backup-restore.policy v4.3.53).
+
+## Round-5 changes (Claude Opus 5.5, 15 Dec 2026), with sources
+
+- Restore command: proof README of QubesOS/qubes-core-admin-client#543, line 19 ("qvm-backup-restore --paranoid-mode --auto-close --passphrase-file pass -d e2e-l1-store /home/user/bk/qubes-backup-2026-12-12T094930"); the log line omits the passphrase option.
+- Step 2 `qvm-tags test-appvm list`: syntax "qvm-tags VMNAME {list,ls,l,add,a,set,del,d,unset,u}" checked read-only with `qvm-tags --help` and `qvm-tags dom0 list` on e2e1-lab3-dom0 (boot_id 33e4926b-c98c-44f0-89a8-6bf69224af8b), 15 Dec about 15:35 UTC; nothing changed on the lab. The run listed the tags with its harness (log line 29).
+- "From the code, I expect the next paranoid restore to clear it": restore code checked on 14 Dec (restore.py v4.3.36 lines 2150-2164, dispvm.py clear_old_tags); not observed in the run.
+- Raw-log link `PROOF_BASE/raw/run-c543c.log`: proof_step.py replaces PROOF_BASE with the folder of the published README, so the raw log and the README link the same corrected commit.
+- Model line: Gemini 4 Carbon from plan council round 3 (its B2 set the title decision).

@@ -1,0 +1,1 @@
+I read this as a council prose critique request - I will read `PROMPT.md` and the required Qubes quality skills, inspect all referenced artifacts, and deliver my review. I'll stop when I output the exact sections requested by `PROMPT.md`.

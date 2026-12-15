@@ -17,3 +17,7 @@ Result of the round: clean (GPT 6.3 Astra and Gemini 4 Neon "ready after the non
 - NB4 the space in `<backup file>`: kept; it reads as one placeholder, and the fold shows the real file name.
 - NB5 "the tag" two sections after its name: kept; it is the only tag the issue is about, and the Brief summary names it.
 - NB6 move the raw-log link to the new commit: kept. The link at fd4738b is a permalink to the same log, which the correction doesn't change; only the README changes.
+
+## Update, 15 Dec 15:45 UTC
+
+Plan council round 4 asked for one more change to this body: a tag-listing step, "From the code, I expect" for the next restore, the raw log through PROOF_BASE, and Gemini 4 Carbon in the review list (Gemini 4 Neon B1, B4, B5; GPT 6.3 Astra NB3). So this body is not final after this round; round 5 checks the changed text (plan-RESPONSES-round-4.md).

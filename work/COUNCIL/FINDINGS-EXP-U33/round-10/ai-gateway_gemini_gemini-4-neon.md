@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- `docs/audits/exp-u33-2026-12-14.md` line 72 dates the head check to 14:45 UTC on 15 December 2026, while `facts-r10.txt` records the `git ls-remote` run at 14:44 UTC | Align the minute in that sentence with the 14:44 UTC `git ls-remote` timestamp recorded in `facts-r10.txt`.
+- `docs/audits/exp-u33-2026-12-14.md` line 72 (`W7`): in the sentence starting "It changes only the `relocate-dir` tool", the pronoun follows a sentence whose grammatical subject is the fork rather than commit `d308395` | Name the commit as the subject instead of using a bare pronoun so the antecedent is unambiguous.
+- `docs/audits/exp-u33-2026-12-14.md` lines 40 and 72: line 40 refers to "the revisions read" before `ad7da1c68d90` and `f30bc100` are named in the table below, and line 72 states that `guest_run_ps` differs at `31fee03e` only in which output lines it passes on without pointing back to the `guest_vmshell` (`3407b7c9`) and `purge-rollback` caller changes already noted on line 40 | Name or point to the audited revisions on line 40 and add a brief back-reference on line 72 so a reader jumping straight to the audited-revisions section still sees the other `qwt-ng` helper changes affecting U33-F08b.
+- `docs/audits/exp-u33-2026-12-14.md` line 82 (`T2`): "The second pass re-checked four of them, two in each driver." introduces "each driver" before `xenvif` and `xeniface` are named in the next sentence | Name the two drivers when introducing the count, or fold the count into the sentence that names them.
+- `proofs/arkenoi__qubes-win-idd-driver__updates-relay-and-staging/README.md` line 13 stops its commit check at `f30bc100` on 14 December 2026, whereas the audit notes page covers 15 December commits through `3e0c0e6d` | Add a short pointer in Setup noting that the 15 December head check for `arkenoi/qubes-win-idd-driver` is on the audit notes page.
+
+CHOICE: Publish the five pages and raw logs as packaged: one `sec:mid` advisory for U33-F01 in folder `02`, nine `bug:low` findings kept tracker-only, U33-F06 documented as refuted for security, and no prototype patches published. This matches `VERDICTS.md`, the Qubes OS threat-model boundaries documented in `SECURITY-WRITING.md` section 5 (`https://www.qubes-os.org/security/xsa/` excluding DoS-only bugs, in-VM isolation excluded as in `https://github.com/QubesOS/qubes-issues/issues/11362`, and opt-in setups placed outside folder `01`), and the workspace rules withholding unreviewed or regression-bearing Gemini prototype patches.
+
+VERDICT: ready

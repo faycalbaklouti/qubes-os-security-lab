@@ -1,0 +1,12 @@
+BLOCKING: none
+
+NON-BLOCKING:
+- T1, T2: “I've now tested unlocking” introduces the method before the result. [Marek's correction](https://github.com/QubesOS/qubes-issues/issues/11050#issuecomment-7675396420) concerns unlocking, and [the reply examples in PRS.md §5](https://github.com/QubesOS/qubes-core-qrexec/pull/154) favor answering directly. | Keep the opening acknowledgment. Start the next paragraph with “I couldn't reproduce the double prompt or the flashing on Qubes OS 4.3.2 in a QEMU/KVM virtual machine.” Retain the hardware limitation and remove the repeated conclusion.
+- T7: “a default Qubes OS 4.3.2 install” is broader than the proof page's statement about default settings. The test also used a tracing wrapper. [ISSUES.md §6](https://github.com/QubesOS/qubes-issues/issues/10924) shows why the tested desktop configuration matters. | Say “with the default desktop settings” rather than implying an untouched installation.
+- W1, W8, S7, T7: The four scenarios, both `xss-lock` states, `systemctl suspend`, the single passphrase, the greeter result and the screenshot sampling rate distinguish what was observed from what remains untested. [ISSUES.md §6](https://github.com/QubesOS/qubes-issues/issues/10711) supports retaining reproduction details. | Keep these facts and the hardware limitation. The checker's W3 flag on “has no lid switch” is a false positive: “switch” names a physical device.
+- T4, T5, T7: The extra lock request and the open-menu case would distract from the unlock result. [Marek's response on #11320](https://github.com/QubesOS/qubes-issues/issues/11320) cautions against unsupported explanations, and [#11331](https://github.com/QubesOS/qubes-issues/issues/11331) calls for separate problems. | Keep the mechanisms, excluded runs, package versions and traces on the proof page. No inline fold, speculative diagnosis, question or PR offer is needed.
+- D5.1, D6: The single evidence link and final disclosure fit a reply. The supplied draft passed the mechanical check with no failures or warnings. | Replace `PROOF_URL` with the README permalink and rerun the checker before posting, as planned. Keep the disclosure on its own line.
+
+CHOICE: B. The acknowledgment answers Marek directly, and the scoped negative result gives maintainers useful evidence that A omits. C introduces a separate problem without establishing the cause of the reported behavior.
+
+VERDICT: ready after the non-blocking changes

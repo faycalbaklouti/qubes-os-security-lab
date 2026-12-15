@@ -10,6 +10,6 @@ for n in 11399 11400 11401 11402 11403 11404 11405 11406; do
     scp -q -o BatchMode=yes "$r/RESPONSES.md" "aws:$R/COUNCIL/RESUBMIT-ISSUES-qi-7-$n/$(basename "$r")/RESPONSES.md"
   done
 done
-tar czf - --exclude='./out.jsonl' --exclude='./attempt-1' --exclude='./tmp' --exclude='./snap' --exclude='./snap2' --exclude='./STATUS' \
+tar czf - --exclude='./out.jsonl' --exclude='./attempt-*' --exclude='./tmp' --exclude='./snap' --exclude='./snap2' --exclude='./STATUS' --exclude='./err.log' \
   --exclude='*/plan-round-1-partial/inputs' --exclude='*/plan-round-1-partial/work-*' --exclude='./plans6/council-abandoned-plans/round-1/inputs' . |
   ssh -o BatchMode=yes -o ConnectTimeout=20 aws "mkdir -p $R/RESUBMIT-ISSUES-qi-7 && tar xzf - -C $R/RESUBMIT-ISSUES-qi-7 && ls $R/RESUBMIT-ISSUES-qi-7 | wc -l"

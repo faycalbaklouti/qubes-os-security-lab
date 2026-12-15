@@ -42,3 +42,6 @@ Facts unchanged since the 14 Dec revision; one S2 split on 15 Dec. Kind: bug:low
 
 ## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
 Round 3 text: Actual names the first failing call and argument; the PR-branch hash is gone (mutable), `main` stays as QubesOS/qubes-core-admin@a9419362; the unsourced shipped-policy claim is dropped; the release line says 'development version' (main-staging and master also hold the commit).
+
+## Round 4 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 was clean; its non-blocking points found that run.log keeps only the tail of the control run, so the link text changes to "test record" and the README is corrected. Smaller wording points applied. Round 4 confirms the final text (the last allowed round).

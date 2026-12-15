@@ -37,3 +37,10 @@ Finding by unknown, verification by Claude Opus 5.5 (the bare-metal run of the P
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: incomplete, one valid critique (Gemini 4 Neon, 4 blocking). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11402/round-1/RESPONSES.md.
+- A stays. The cause names both layers: the worker's exit code 0 (cleanup_tar2, same on main) and, on 4.3.36 only, the outer catch that #520 removed on main.
+- The --verify-only sentence is gone; the fold leaves out its two runs and says why (it doesn't unpack archives, #3498 and #11383).
+- No security claim; the limitation now says the archive was made by hand and that a missing data chunk, which needs no passphrase, takes the same path (published record).
+- Step 4 reads the rules back; the excerpt's lead-in names its edits; the environment paragraph is gone; the run's proof folder is linked with TRACKER_SHA.

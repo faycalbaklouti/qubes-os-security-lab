@@ -1,14 +1,15 @@
-From a8b476686fd70587c1075a0d0d29ef625b908eb5 Mon Sep 17 00:00:00 2001
+From 03c1ea11e126d17d503e6327ab64a3c25faec543 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Tue, 15 Dec 2026 15:08:47 +0000
+Date: Tue, 15 Dec 2026 15:29:58 +0000
 Subject: [PATCH] proxy: always create a new management DispVM
 
-The qubes_proxy strategy used an existing qube named
+The qubes_proxy strategy uses an existing qube named
 disp-mgmt-<target> as the management DispVM without checking what it
-was. The strategy gave that qube qrexec rules to run commands as root
-in the target and sent it the play with the target's variables.
-An attacker who prepares a backup can include a qube with that name,
-even if the user restores the backup with qvm-backup-restore
+is. It gives that qube qrexec rules to run commands as root in the
+target and sends it the play with the target's variables. An attacker
+who prepares a backup can include a qube with that name. That qube
+gets these rights the next time the user runs a play for the target,
+even after a restore with qvm-backup-restore
 --paranoid-mode.
 
 Create a new DispVM on every run, named disp-mgmt- plus up to 12
@@ -16,10 +17,10 @@ characters of the target name, a hyphen and 8 random hex digits (31
 characters at most). If a qube with that name exists anyway, qubesd
 refuses to create the DispVM and the play fails for that host.
 
-Since each run now starts its own DispVM, undo each step that
-succeeded once the DispVM has started, in reverse order, even when a
-later step fails. Before, a failure while adding the qrexec rules left
-the DispVM running.
+After the DispVM starts, undo every completed setup step in reverse
+order, even if a later step fails. Before, a failure while adding the
+qrexec rules left the DispVM running, which with a new DispVM per run
+would leave one more each time.
 
 QubesOS/qubes-issues#11412
 ---

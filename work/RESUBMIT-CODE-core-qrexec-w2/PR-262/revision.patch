@@ -1,0 +1,124 @@
+From 91bdf534a06d38ee0af4afbbd34fa642f89d2c46 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 14:18:19 +0000
+Subject: [PATCH] policy.RegisterArgument: check the rule before writing it
+
+A service name with "+", or an empty one, gives a line that the policy
+parser rejects. policy.RegisterArgument wrote such a line anyway, and
+from then on the policy failed to load, so qrexec refused every call
+until the file was fixed. Check the line with the parser first and
+refuse the registration if it doesn't parse.
+
+Fixes QubesOS/qubes-issues#11378
+---
+ qrexec/tests/policy/admin.py           | 52 ++++++++++++++++++++++++++
+ qubes-rpc-dom0/policy.RegisterArgument | 18 ++++++---
+ 2 files changed, 64 insertions(+), 6 deletions(-)
+
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index aeacac6..b63c337 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -19,6 +19,11 @@
+ 
+ from pathlib import Path
+ import tempfile
++import importlib.machinery
++import io
++import os
++import types
++from unittest import mock
+ 
+ import pytest
+ 
+@@ -278,3 +283,50 @@ def test_api_get_files(policy_dir, api):
+         PolicyAdminProtocolException, match="contains invalid characters"
+     ):
+         api.handle_request("policy.GetFiles", "service+param", b"")
++
++
++def register_argument(policy_dir, runtime_dir, service, argument):
++    script = (
++        Path(__file__).resolve().parents[3]
++        / "qubes-rpc-dom0"
++        / "policy.RegisterArgument"
++    )
++    loader = importlib.machinery.SourceFileLoader(
++        "register_argument", str(script)
++    )
++    module = types.ModuleType(loader.name)
++    loader.exec_module(module)
++    environ = {
++        "QREXEC_REMOTE_DOMAIN": "sys-usb",
++        "QREXEC_REQUESTED_TARGET": "work",
++        "QREXEC_SERVICE_ARGUMENT": service,
++    }
++    with (
++        mock.patch.multiple(
++            module,
++            POLICYPATH=policy_dir,
++            POLICY_FILE=policy_dir / "60-registered-arguments.policy",
++        ),
++        mock.patch.multiple(
++            "qrexec.policy.parser",
++            POLICYPATH=policy_dir,
++            RUNTIME_POLICY_PATH=runtime_dir,
++        ),
++        mock.patch("logging.basicConfig"),
++        mock.patch.dict(os.environ, environ),
++        mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(argument))),
++    ):
++        module.main()
++
++
++def test_register_argument(policy_dir, tmp_path):
++    register_argument(policy_dir, tmp_path, "u2f.Authenticate", b"KEY1")
++    assert (policy_dir / "60-registered-arguments.policy").read_text() == (
++        "u2f.Authenticate +KEY1 work sys-usb allow\n"
++    )
++
++
++def test_register_argument_invalid_service(policy_dir, tmp_path):
++    with pytest.raises(SystemExit):
++        register_argument(policy_dir, tmp_path, "u2f.Authenticate+x", b"KEY1")
++    assert not (policy_dir / "60-registered-arguments.policy").exists()
+diff --git a/qubes-rpc-dom0/policy.RegisterArgument b/qubes-rpc-dom0/policy.RegisterArgument
+index a0e909f..c1af9dd 100755
+--- a/qubes-rpc-dom0/policy.RegisterArgument
++++ b/qubes-rpc-dom0/policy.RegisterArgument
+@@ -57,7 +57,8 @@ import string
+ import sys
+ import pathlib
+ 
+-from qrexec.policy.parser import FilePolicy
++from qrexec.exc import PolicySyntaxError
++from qrexec.policy.parser import FilePolicy, Rule
+ from qrexec import POLICYPATH
+ 
+ POLICY_FILE = POLICYPATH / '60-registered-arguments.policy'
+@@ -134,12 +135,17 @@ def main():
+             if rule.service == rpcname and rule.argument == "+" + argument:
+                 die('%s: %s → %s %s argument failed: argument already registered',
+                     rpcname, frontend, backend, argument)
++        rule = POLICY_RULE.format(
++            service=rpcname,
++            argument=argument,
++            frontend=frontend,
++            backend=backend)
++        try:
++            Rule.from_line(policy, rule, filepath=POLICY_FILE, lineno=None)
++        except PolicySyntaxError as err:
++            die('%s: %s → %s %s argument failed: %s',
++                rpcname, frontend, backend, argument, err)
+         with open(str(POLICY_FILE), 'a') as file:
+-            rule = POLICY_RULE.format(
+-                service=rpcname,
+-                argument=argument,
+-                frontend=frontend,
+-                backend=backend)
+             logging.warning('%s: %s → %s %s argument allowed',
+                 rpcname, frontend, backend, argument)
+             logging.debug('%s: %s → %s %s adding rule %r',
+-- 
+2.43.0
+

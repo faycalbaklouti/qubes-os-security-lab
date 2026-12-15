@@ -27,3 +27,7 @@ Choice: D1a, D2a, D3a, D4.
 ## Decision after round 1
 
 D1a with a permalink to server.py line 146; D2 revised (observable first sentence, 'every line' kept as the code does that, frequency sentence dropped); D3a with versions, code line and metadata lines; D4 split into short sentences. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

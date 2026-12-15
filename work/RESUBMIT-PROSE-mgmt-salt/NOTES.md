@@ -3,6 +3,7 @@
 writer model: anthropic/claude-opus-5-5 (writer gate: Fable 5.2 unavailable at start, see family.note on aws2)
 skills loaded: qubes-description-quality qubes-code-quality clear-human-communication qubes-submission-council 2026-12-15T13:28Z
 guide read: qubes-mgmt-salt 2026-12-15T13:28Z
+skills loaded: qubes-description-quality qubes-code-quality clear-human-communication qubes-maintainer-review qubes-submission-council qubes-mgmt-salt guide bun omo-relay 2026-12-15T15:30Z
 
 ## 15 Dec, work log (UTC)
 
@@ -17,6 +18,7 @@ guide read: qubes-mgmt-salt 2026-12-15T13:28Z
 - 14:31 The session moved to the ai-gateway-anthropic route of Claude Opus 5.5 after a failed call on the direct route (same model; the text step stays Claude Opus 5.5).
 - 14:52 Council round 3 (prose) on body v6: clean, 2 valid critiques (GPT 6.3 Astra, Gemini 4 Neon; both "ready after the non-blocking changes"; Gemini 4 Carbon timed out). The accepted points change the text, so round 4 judges v7. All 14 points answered in round-3/RESPONSES.md.
 - 14:55 Council round 4 (prose) on body v7 (sha256 9e85841d...), the last round the council process allows.
+- 15:31 After compaction, openai/gpt-6.3-astra checked the round 4 process and queue. All three threads were waiting for slots. The 900-second critic timeout starts after a slot is acquired. The reviewed input path contains the same body hash as the lane draft. GPT handled the status check and internal records, not the PR text.
 - Follow-up, not done here: the code lane's trace builder (scripts/make_pr_traces.py) copies Salt's ANSI colour codes into the folds (198 sequences in this body); stripping SGR sequences there, with a note in the proof folder, would make future folds easier to read.
 
 ## Incident: a forked copy of this session ran the task (13:29-13:34)
@@ -26,5 +28,4 @@ The memory reflection run 1 of this session (transcript under ~/.omo/memory/agen
 ## Checker warnings on body.md (style-check --kind pr-body)
 
 - WARN S6 long_sentence on the `Models used:` line: kept, it is one sentence in the form D2.1 item 5 requires.
-- INFO S3 agentless_passive ("is taken", "is created", "'s halted", "were compared"): kept; each subject is the topic of its sentence (the name, the DispVM, the failures), and the agent is named in the same sentence or the one before.
-- Visible words 480 (checker count: prose, the result table, six fold summaries and the trailer) against the repository's reference of 90/120. A sec item carries its four grounds, the behaviour change and the untested case (D2.3); a second D0 pass was done instead of cutting those.
+- v7: 527 visible words, 0 failures. The four INFO prompts concern two references ("It" and "That leftover") and the DispVM as subject of "being created" and "is killed". The referents are qubesctl and the DispVM in the preceding sentences. The two passives keep the focus on the DispVM.

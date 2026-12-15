@@ -1,21 +1,23 @@
 ### Qubes OS release
 
-R4.3 (qubes-builderv2 main 12fc331)
+R4.3 (qubes-builderv2 12fc331)
 
 ### Brief summary
 
-The RPM signing step of Qubes Builder v2 hashes and signs the files that a buildinfo lists, also when a listed path points outside the build directory. The buildinfo comes from the build executor, while the signing runs on the signing host. So a compromised build can get the SHA-256 and size of existing files on the signing host into a signed file, though not their contents. Such a build can already get its own RPMs signed with the same key, so this is hardening only.
+The RPM signing step of Qubes Builder v2 writes the SHA-256 hash and size of files outside the build directory into the signed buildinfo, when the buildinfo lists them. The build executor writes the buildinfo, and the signing host reads it. So a compromised build can get the hash and size of an existing file on the signing host into a signed file, though not its contents. I report it as hardening, since such a build can already get its own RPMs signed. No security impact is shown: the test shows only what the signer records, not who can read it.
 
 ### Steps to reproduce
 
-1. In a qubes-builderv2 checkout of main, create a throwaway signing key:
+In a qubes-builderv2 checkout at 12fc331:
+
+1. Create a throwaway signing key:
 
    ```
    export GNUPGHOME=$(mktemp -d)
    gpg --batch --passphrase '' --quick-gen-key test@example.org
    ```
 
-2. Create a file next to a build directory, and a buildinfo in that directory that lists it as `../outside.txt`:
+2. Create a file next to a build directory, and a buildinfo inside that directory which lists the file as `../outside.txt`:
 
    ```
    t=$(mktemp -d) && mkdir "$t/build" && echo secret > "$t/outside.txt"
@@ -36,7 +38,7 @@ The RPM signing step of Qubes Builder v2 hashes and signs the files that a build
 
 ### Actual behavior
 
-The script exits 0, and the signed checksums include the file outside the build directory:
+The script exits 0 and puts the hash and size of the outside file into the signed buildinfo:
 
 ```
 exit 0
@@ -46,7 +48,9 @@ Signed-Checksums-Sha256:
 
 ### Additional information
 
-The script hashes `"$dir/$name"` for every entry without checking the name ([lines 47 to 51](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo#L47-L51)). I ran the steps in the qubesos-ci container image, not on a Qubes OS system.
+The script hashes `"$dir/$name"` for each file in the `Checksums-Sha256` list without checking the name ([lines 47 to 51](https://github.com/QubesOS/qubes-builderv2/blob/12fc331b832e7384ceeba902a2af6978464857cc/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo#L47-L51)).
+
+I ran the steps in the qubesos-ci container image, not on a Qubes OS system.
 
 Proposed fix, with before and after runs of `./qb package sign`: QubesOS/qubes-builderv2#272.
 

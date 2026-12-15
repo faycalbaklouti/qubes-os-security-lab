@@ -1,0 +1,9 @@
+# push.md: Gizooyx/qubes-os-helper#2 (code revision)
+
+1. Re-read Gizooyx/qubes-os-helper#2. The head must still be `ddc2c72b49029fa0d15bf046dc3d1365103b48a4` on branch `fix/harden-tar-copy-and-formula-names`, with no review or comment by a person, and `main` must still be `53da352311b1644cb6a540229494e5bfd26d3c6c` (last read: GITHUB-SNAPSHOT taken 2026-12-15T14:13:10Z). If anything changed, hold the item.
+2. Fetch the bundle into a checkout that has upstream `53da352` (the bundle's prerequisite): `git fetch <lane dir>/PR-2/qubes-os-helper-2-r2.bundle fix/harden-tar-copy-and-formula-names`. Check `git rev-parse FETCH_HEAD` = `HEAD_COMMIT` and `git rev-parse FETCH_HEAD^{tree}` = `TREE_HASH` (the tree of the shape round).
+3. Sign the commit with C639016166787AC6, the key that signed the current head `ddc2c72` (`git commit --amend --no-edit -S` on that commit, nothing else). Check again: tree `TREE_HASH`, author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, no `Co-authored-by` line in `git log -1 --format=%B`.
+4. Force-push with a lease on the old head to the PR's head repository (faycalbaklouti/qubes-os-helper; check it on the PR page): `git push --force-with-lease=fix/harden-tar-copy-and-formula-names:ddc2c72b49029fa0d15bf046dc3d1365103b48a4 <fork remote> HEAD:fix/harden-tar-copy-and-formula-names`. Don't rebase.
+5. Publish `proof-for-publish/Gizooyx__qubes-os-helper__2-r2/` as `proofs/Gizooyx__qubes-os-helper__2-r2/`. Leave `proofs/Gizooyx__qubes-os-helper__2/` as it is, since the issue and the old body link it. Use the new permalink where FACTS.md says PROOF_URL.
+6. Have the prose step write the PR body again from FACTS.md, run `style-check --kind pr-body --repo Gizooyx/qubes-os-helper --title "Copy only the requested folder or formula from a qube [sec:high]"`, then edit the body once in place and set that title.
+7. Post no reply: nobody asked for the change.

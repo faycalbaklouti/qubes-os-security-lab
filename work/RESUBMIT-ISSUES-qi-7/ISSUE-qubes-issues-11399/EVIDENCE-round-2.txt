@@ -1,0 +1,54 @@
+Evidence for qubes-issues#11399, round 2 (gathered by Claude Opus 5.5 on 2026-12-15T10:35:21Z).
+
+======== 1. The cited code: daemon/qrexec-daemon.c at the v4.3.15 tag, lines 813-848 (read on the lab host)
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T10:35:23Z
+v4.3.15 = 205db68abd6d89dff1bc03bce8ce0c88749b7248
+  813  static void reap_children(void)
+  814  {
+  815      int status;
+  816      int i;
+  817  
+  818      pid_t pid;
+  819      while ((pid=waitpid(-1, &status, WNOHANG)) > 0) {
+  820          for (i = 0; i <= policy_pending_max; i++) {
+  821              if (policy_pending[i].pid == pid) {
+  822                  if (!WIFEXITED(status))
+  823                      continue;
+  824                  status = WEXITSTATUS(status);
+  825                  if (status != 0) {
+  826                      if (policy_pending[i].response_sent != RESPONSE_PENDING) {
+  827                          LOG(ERROR, "qrexec-policy-exec for connection %s exited with code %d, but the response (%s) was already sent",
+  828                                  policy_pending[i].params.ident, status,
+  829                                  policy_pending[i].response_sent == RESPONSE_ALLOW ? "allow" : "deny");
+  830                      } else {
+  831                          policy_pending[i].response_sent = RESPONSE_DENY;
+  832                          send_service_refused(vchan, &policy_pending[i].params);
+  833                      }
+  834                  } else {
+  835                      policy_pending[i].response_sent = RESPONSE_ALLOW;
+  836                  }
+  837                  /* in case of allowed calls, we will do the rest in
+  838                   * MSG_SERVICE_CONNECT from client handler */
+  839                  policy_pending[i].pid = 0;
+  840                  while (policy_pending_max > 0 &&
+  841                          policy_pending[policy_pending_max].pid == 0)
+  842                      policy_pending_max--;
+  843                  break;
+  844              }
+  845          }
+  846      }
+  847      child_exited = 0;
+  848  }
+
+Line 822-823: a child that didn't exit normally (killed by a signal) is skipped with "continue", so neither the refusal (825-833) nor the slot release (839-842) runs for it. The body's link covers L822-L843.
+
+======== 2. The run the body cites
+run-11399-2.sh (script) and run-11399-2.raw.log (its unedited output) are in this round's inputs. The body's fold is that log with these changes only: e2e-qi7-w -> work, e2e-qi7-p -> personal, e2e-qi7-g -> ui, 25-e2e-qi7.policy -> 25-test.policy, and the line "KSM run in dom0: 0" left out. Checked by script on 2026-12-15T10:35:21Z: the fold equals the log after these changes, and the seven lines under Actual are one contiguous part of it.
+Machine: stock Qubes OS 4.3.2 dom0 (boot_id in the log), installed in a KVM virtual machine; the platform does not matter for this userspace bug, so the body doesn't name it.
+
+======== 3. Who ran it (from the lane transcript attempt-2/out.jsonl on aws2)
+The write of run-11399-2.sh and the eval call that started it are assistant messages of provider anthropic, model claude-fable-5-2 (14 Dec, 21:53 UTC).
+
+======== 4. Attribution record (RESUBMIT-ATTRIB/attribution.json, entry QubesOS/qubes-issues#11399)
+finding: Gemini 4 Neon (document, fourth-pass hunt lanes, 2 Dec); verification: Gemini 4 Neon (fourth-pass hostile verifiers); review: unknown; text: Claude Opus 5.5 (session SPLIT, wrote the original title and body).
+The fix PR's bare-metal run (QubesOS/qubes-core-qrexec#256 record, tracker 8d7f707) was made by Claude Opus 5.5 (record of PR #256), part of this issue's verification history.

@@ -1,0 +1,86 @@
+Evidence for qubes-issues#11401, round 2 (gathered by Claude Opus 5.5 on 2026-12-15T12:09:26Z, read on the lab host).
+
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T12:09:25Z
+v4.3.36 = 57a4b6c6baff05217abf071452da141e5a800f33
+
+======== 1. qubesadmin/backup/restore.py at v4.3.36, lines 304-322 (launch_scrypt)
+   304	def launch_scrypt(action: str, input_name: str, output_name: str,
+   305	                  passphrase: str) -> Popen:
+   306	    '''
+   307	    Launch 'scrypt' process, pass passphrase to it and return
+   308	    subprocess.Popen object.
+   309	
+   310	    :param action: 'enc' or 'dec'
+   311	    :param input_name: input path or '-' for stdin
+   312	    :param output_name: output path or '-' for stdout
+   313	    :param passphrase: <redacted>
+   314	    :return: subprocess.Popen object
+   315	    '''
+   316	    command_line = ['scrypt', action, '-f', input_name, output_name]
+   317	    (p, pty) = launch_proc_with_pty(command_line,
+   318	        stdin=subprocess.PIPE if input_name == '-' else None,
+   319	        stdout=subprocess.PIPE if output_name == '-' else None,
+   320	        stderr=subprocess.PIPE,
+   321	        echo=False)
+   322	    if action == 'enc':
+
+======== 2. restore.py at v4.3.36, lines 990-1000 (BackupRestore.__init__ reads the header)
+   990	
+   991	        #: report restore progress, called with one argument - percents of
+   992	        # data restored
+   993	        # FIXME: convert to float [0,1]
+   994	        self.progress_callback: Callable | None = None
+   995	
+   996	        self.log = logging.getLogger('qubesadmin.backup')
+   997	
+   998	        #: basic information about the backup
+   999	        self.header_data = self._retrieve_backup_header()
+  1000	
+
+======== 3. qubesadmin/tools/qvm_backup_restore.py at v4.3.36, lines 268-291 (the object is created before --verify-only is applied)
+   268	    args.app.log.info("Checking backup content...")
+   269	
+   270	    try:
+   271	        backup = BackupRestore(args.app, args.backup_location,
+   272	            appvm, passphrase, location_is_service=args.location_is_service,
+   273	            force_compression_filter=args.compression)
+   274	    except qubesadmin.exc.QubesException as e:
+   275	        parser.error_runtime(str(e))
+   276	        # unreachable - error_runtime will raise SystemExit
+   277	        return 1
+   278	
+   279	    backup.options.use_default_template = args.ignore_missing
+   280	    backup.options.use_default_netvm = args.ignore_missing
+   281	    backup.options.rename_conflicting = args.rename_conflicting
+   282	    backup.options.dom0_home = args.dom0_home
+   283	    backup.options.ignore_username_mismatch = args.ignore_username_mismatch
+   284	    backup.options.ignore_size_limit = args.ignore_size_limit
+   285	    backup.options.exclude = args.exclude
+   286	    backup.options.verify_only = args.verify_only
+   287	
+   288	    restore_info = None
+   289	    try:
+   290	        restore_info = backup.get_restore_info()
+   291	    except qubesadmin.exc.QubesException as e:
+
+======== 4. the commit that added -f (for #4683)
+89ee4931fb0275fe750e165e184bba0ed9a5898f
+Marek Marczykowski-Górecki Wed Jan 9 19:09:44 2019 +0100
+backup: do not fail restore if scrypt anticipate more time needed
+
+For various reasons, decryption may be slower than initial encryption
+(different hardware, different system load etc). Do not fail the restore
+operation if scrypt anticipate it will take considerably more time or
+memory, than while creating the backup (where the scrypt parameters were
+originally set).
+
+Thanks to @jharveyb for the report and suggested solution.
+Fixes QubesOS/qubes-issues#4683
+
+
+======== 5. main has the same command line
+315:    command_line = ['scrypt', action, '-f', input_name, output_name]
+
+======== 6. The run the body cites
+scratch-11401/restore-steps.sh (written by Claude Fable 5.2 on 14 Dec 22:05 UTC) was started unchanged by Claude Opus 5.5 at 22:15:33 UTC with the arguments "14 10 12" in dom0 of a bare-metal Qubes OS 4.3.2 machine (boot_id in the log); restore-steps.perf2bm.log is its unedited output. The body's steps are the commands of its first section (p = 2^14), the visible block under Actual is that section's last command with its output plus the scrypt comparison, and the fold is the whole log without the launcher's last line ("script rc=0"). A functional check of the same script on another R4.3.2 dom0 (installed in a KVM virtual machine) at p = 2^6 and 2^8 is in restore-steps.check-lab.log.
+scrypt -f alone in the same bare-metal dom0 (time-p-dom0.log, 14 Dec 20:39 UTC, written and started by Claude Fable 5.2): p = 2^4 to 2^8 took 0.35, 0.67, 1.31, 2.60 and 5.18 s; the old steps' header (p = 2^24) fails there at once with "Cannot allocate memory", which is why the steps now use p = 2^14.

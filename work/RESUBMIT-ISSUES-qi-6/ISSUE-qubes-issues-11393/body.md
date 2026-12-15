@@ -4,16 +4,18 @@ R4.3 (qubes-pdf-converter 2.2.1)
 
 ### Brief summary
 
-Converting a PDF stored on another filesystem than the home directory writes the trusted PDF and then fails while archiving the original. This happens for PDFs in `/tmp`, a tmpfs in the default templates, and on other mounted drives. The tool reports the conversion as failed, and the untrusted original stays next to the trusted copy.
+The PDF converter writes the trusted PDF but then fails to archive the original when the PDF and the archive directory are on different filesystems. This happens for a PDF in `/tmp`, which is a tmpfs in the Fedora 44 template, and for a PDF on a mounted ext4 image. The converter then reports a failure, and the untrusted original stays next to the trusted copy.
 
 ### Steps to reproduce
 
-1. In an app qube based on the default Fedora template: `cp some.pdf /tmp/doc.pdf`
-2. `qvm-convert-pdf /tmp/doc.pdf`
+In an app qube based on the default Fedora template:
+
+1. Copy any PDF to `/tmp/doc.pdf`.
+2. Run `qvm-convert-pdf /tmp/doc.pdf`.
 
 ### Expected behavior
 
-The same as for a PDF in the home directory: the tool creates `/tmp/doc.trusted.pdf` and moves the original to `~/QubesUntrustedPDFs`. It prints `Total Sanitized Files:  1/1`.
+The converter creates `/tmp/doc.trusted.pdf` and moves the original to `~/QubesUntrustedPDFs`, as it does for a PDF in the home directory.
 
 ### Actual behavior
 
@@ -26,11 +28,11 @@ The exit code is 1. The trusted copy and the original are both in `/tmp`, and `~
 
 ### Additional information
 
-The original is moved with `Path.rename()`, which can't cross filesystems ([client.py on main](https://github.com/QubesOS/qubes-app-linux-pdf-converter/blob/7ea66b6b668d1005ca8bac66e4110803795a97ef/qubespdfconverter/client.py#L805)). Nothing is lost: the trusted PDF is complete, and the original stays where it was. Copying the PDF into the home directory first, or converting with `--in-place`, avoids the error.
+The converter tries to archive the original with `Path.rename()`, which can't cross filesystems ([client.py on main](https://github.com/QubesOS/qubes-app-linux-pdf-converter/blob/7ea66b6b668d1005ca8bac66e4110803795a97ef/qubespdfconverter/client.py#L805)). As a workaround, copy the PDF into your home directory before converting it. `--in-place` also avoids the error, but it removes the original instead of archiving it.
 
 Proposed fix, tested on Qubes OS 4.3.2: QubesOS/qubes-app-linux-pdf-converter#67.
 
-<details><summary>The shipped 2.2.1 package: a PDF in /tmp, then one in the home directory</summary>
+<details><summary>Excerpt from the run with the shipped 2.2.1 package: a PDF in /tmp, then one in the home directory</summary>
 
 ```text
 ## qube versions and filesystems
@@ -82,6 +84,6 @@ Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/be0f65d10
 
 </details>
 
-Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Opus 5.5.
+Models used: finding by unknown, verification by Claude Opus 5.5, review by GPT 6.3 Astra and Gemini 4 Neon, text by Claude Opus 5.5.
 
 Written with AI assistance.

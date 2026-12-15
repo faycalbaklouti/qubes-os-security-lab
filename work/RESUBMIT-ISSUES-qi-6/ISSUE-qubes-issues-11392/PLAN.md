@@ -34,3 +34,7 @@ Choice: D1a, D2a, D3, D4, D5 as proposed.
 ## Decision after round 1
 
 D1a rewritten (short attacker subject, mechanism clause, release at the end of the reproduction sentence); D2a; D3 with root-filesystem copy, safe.directory and cleanup; D4 quoting the script's own instruction; D5 with the raw-log link in the fold. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Revised as answered in RESPONSES-round-2.md.

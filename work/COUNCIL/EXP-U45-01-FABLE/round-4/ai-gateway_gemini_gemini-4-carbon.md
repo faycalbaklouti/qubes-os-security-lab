@@ -1,0 +1,1 @@
+I read this as checking `council.py`'s expected section parsing format from previous rounds - inspect the round-3 directory structure and format conventions without modifying anything. I'll stop when the exact output schema expected by `council.py` is confirmed.

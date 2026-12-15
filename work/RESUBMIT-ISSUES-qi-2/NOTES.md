@@ -79,3 +79,17 @@ style-check WARN and its sentence (state of 14:45 UTC, every body 0 failures):
 - title prefix on #11351 (qubes-guid:), #11354 (R4.3:), #11359 (dom0:): not changed; the brief allows a title change only where the kind tag changed.
 
 Queue kind: issue-edit. The brief says body-edit; the queue format note and JUDGE-QUEUE/README.md list issue-edit, and post_apply.py maps body-edit to issue-edit. Items for unchanged titles carry no "title" key, because post_apply.py retitles to any title it finds in the item.
+
+WORKING: RESUBMIT-ISSUES-qi-2 - plan council and final rounds (14:45 UTC onward)
+- Plan round 3 (14:45 UTC): blocking, 14 points (GPT 6.3 Astra 5, Gemini 4 Neon 4, Gemini 4 Carbon 5), all three chose option A. Answered in plan-RESPONSES-round-3.md; PLAN.md version 5 is one current-state plan.
+- Plan round 4 (15:23 UTC): blocking, 9 points (GPT 6.3 Astra 4, Gemini 4 Neon 5; Carbon timed out). Two round-3 answers were wrong ("every body says where its commands run", "every body stays within decision 5"); plan-RESPONSES-round-4.md says so. Version 6 describes what each body does. Four bodies changed where the critics found real gaps:
+  - #11354: link to the record of its Qubes OS explicit-ID run (proof README of qubes-vmm-xen#226 at tracker f6a22c2; the raw log there is named e2e-..., which the checker rejects).
+  - #11355: Gemini 4 Carbon added to the review list (plan-council critics are now named on every issue), "model line by Claude Opus 5.5" (a second parenthetical tripped S11).
+  - #11358: tag-listing step (qvm-tags syntax checked read-only on e2e1-lab3-dom0, boot_id 33e4926b-c98c-44f0-89a8-6bf69224af8b, about 15:35 UTC: `qvm-tags --help` and `qvm-tags dom0 list`; nothing changed), "From the code, I expect" for the next restore, raw log as PROOF_BASE/raw/run-c543c.log, Gemini 4 Carbon in the review list. The restore command with --passphrase-file matches line 19 of the #543 proof README.
+  - #11359: cause paragraph cut to one sentence, comparison sentence cut to its first clause.
+- Started at about 15:47 UTC: #11354 round 5, #11355 round 3, #11358 round 5, #11359 round 6, plan round 5 (arbiter round). #11351 round 6 (model line) still running.
+- #11351 round 5 (15:05 UTC): clean; GPT asked to credit the model-line edit, so "text by Claude Fable 5.2 (model line updated by Claude Opus 5.5)" and round 6.
+- #11356 round 4 (14:50 UTC): clean, all three critics "ready"; final.
+- #11359 round 5 (14:44 UTC): clean; superseded by the plan-council change above (round 6).
+
+style-check, state of 15:45 UTC: every body 0 failures; WARN S6 on every model line (fixed single-line record); title-prefix WARN on #11351, #11354, #11359 (outside the edit the brief allows).

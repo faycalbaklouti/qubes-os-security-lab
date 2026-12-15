@@ -4,7 +4,7 @@ R4.3 (`qubes-core-agent` 4.3.48)
 
 ### Brief summary
 
-A compromised qube can keep using connections it opened before the user tightened its firewall rules. Its net qube should cut off the connections that the new rules block. But it misses two kinds: TCP connections to some ports inside a blocked range, such as port 18080 under `2000-20000`, and ICMP, such as a running ping. The affected service, `qubes-firewall`, runs by default in Linux net qubes that have `qubes-core-agent-networking` installed. I tested this on R4.3 with the stock package. After I added rules that block TCP ports 2000-20000 and ICMP, the net qube blocked a new connection and a new ping. But the open TCP connection kept exchanging data, and the running ping kept getting replies.
+A compromised qube can keep using connections it opened before the user tightened its firewall rules. Its net qube should cut off the connections that the new rules block. But it misses two kinds: TCP connections to some ports inside a blocked range, such as port 18080 under `2000-20000`, and ICMP, such as a running ping. The affected service, `qubes-firewall`, runs by default in Linux net qubes that have `qubes-core-agent-networking` installed. I tested this on R4.3 with the stock 4.3.48 packages. After I added rules that block TCP ports 2000-20000 and ICMP, the net qube blocked a new connection and a new ping. But the open TCP connection kept exchanging data, and the running ping kept getting replies.
 
 ### Steps to reproduce
 
@@ -96,7 +96,7 @@ $ qvm-run -p fw-client 'wc -l /tmp/echo.log /tmp/ping.log; sleep 5; wc -l /tmp/e
 
 I didn't test UDP, but the same port comparison probably affects it too.
 
-Proposed fix: QubesOS/qubes-core-agent-linux#704. In the PR's bare-metal test on stock 4.3.48, the old TCP connection delivered 3300 bytes after the rule change, and the old ping got 33 replies. With the fix, both numbers are 0.
+Proposed fix: QubesOS/qubes-core-agent-linux#704. The PR's bare-metal test measured the old TCP connection and the old ping from five seconds after the rule change until the test reset the rules. On stock 4.3.48, the connection delivered 3300 bytes in that time, and the ping got 33 replies. With the fix, both numbers were 0.
 
 <details><summary>Stock qubes-core-agent 4.3.48 in the net qube: the steps above from a script in dom0, with package and service checks and a conntrack listing added</summary>
 
@@ -181,6 +181,6 @@ exit status: 0
 
 Raw log: [run.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/TRACKER_SHA/proofs/QubesOS__qubes-issues__11321__stock-4.3.48/run.txt)
 
-Models used: finding by Gemini 4 Carbon, verification by Kimi K3 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5 and Claude Fable 5.2 (title first written by Gemini 4 Neon).
+Models used: finding by Gemini 4 Carbon, verification by Kimi K3 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Fable 5.2, text by Claude Opus 5.5 and Claude Fable 5.2 (title first written by Gemini 4 Neon).
 
 Written with AI assistance.

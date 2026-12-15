@@ -13,6 +13,10 @@ The line:
 - Review of this revision: GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 in code council rounds 1 to 4, Gemini 4 Carbon in round 1 (COUNCIL/RESUBMIT-CODE-core-admin-1000/round-*/SUMMARY.md); prose council: GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon (round 1 valid), COUNCIL/RESUBMIT-PROSE-core-admin-1000/round-*/SUMMARY.md.
 - Text: Claude Opus 5.5 (this lane; session model anthropic/claude-opus-5-5, short spans on ai-gateway-anthropic/claude-opus-5-5, the same model).
 
+## Critics by round
+
+Prose council critics with a completed critique: round 1 (plan) GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon; round 2 GPT 6.3 Astra and Gemini 4 Neon (Gemini 4 Carbon timed out); round 3 GPT 6.3 Astra and Gemini 4 Neon (Gemini 4 Carbon timed out). Claude Fable 5.2 was the fourth critic of round 1 and returned nothing. Code council: GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5 in rounds 1 to 4, Gemini 4 Carbon in round 1. So every reviewer in the line completed at least one critique of this item.
+
 ## Earlier steps, from RESUBMIT-ATTRIB/attribution.json (generated 2026-12-14T14:51Z)
 
 Line there: Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5 and Kimi K3, patch by Gemini 4 Carbon and Claude Opus 5.5, review by Claude Opus 5.5, text by Claude Opus 5.5 and Gemini 4 Carbon.

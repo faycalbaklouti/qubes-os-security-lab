@@ -38,3 +38,10 @@ Finding by unknown, verification by Claude Opus 5.5 (record), review by this cou
 
 ## Choice
 A.
+
+## Decision after round 1 (Claude Opus 5.5, 15 Dec)
+Round 1: blocking (GPT 6.3 Astra 4, Gemini 4 Neon 5, Claude Opus 5.5 2). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11403/round-1/RESPONSES.md.
+- A stays: one issue for the one hunk, the tested diff linked, not inlined. The evidence for linking is D3.7 and core-admin#905 (ben-grande on repetition), not #11107, which carried a short diff inline.
+- The cause is marked as an inference with its reason; the trace only fits it. The second effect gives the two readings and links the fixed build's log.
+- Step 1 is the recorded setup; the device limits of the guest script are stated; the link text carries no lane prefix.
+- The scope sentence names every 4-byte register and what was tested, and the Linux inference is limited to the stale mapping.

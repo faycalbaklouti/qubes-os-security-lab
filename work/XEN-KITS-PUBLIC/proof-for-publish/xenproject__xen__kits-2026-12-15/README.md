@@ -10,15 +10,15 @@ patch.
 | Far single-shot timer | any guest kernel | the host CPU that held the timer never scheduled again (release build) |
 | ioreq page rollback | the device model of an HVM guest | the guest lost a page that its p2m still maps (release build) |
 | Remote time-area update | HVM guest kernel, 2 vCPUs | `FATAL PAGE FAULT` in `update_secondary_system_time()` (debug build only) |
+| `libxl` eject watch | HVM guest kernel with a CD-ROM, under `xl` | the `xl` monitor process of that guest died with `SIGSEGV` |
 
-The fifth report, about the `libxl` eject path, uses the earlier runs in
-[proofs/xenproject__xen__libxl-disk-eject-libxl-path](../xenproject__xen__libxl-disk-eject-libxl-path/) with the
-stock, fixed and reverted builds. It wasn't run again here.
+Copies of the earlier runs that the reports cite are under `logs/2026-12-12` and `logs/2026-12-13`, listed in
+[Earlier runs](#earlier-runs).
 
 ## Setup
 
-- Xen is staging `e1b61f9f54f7` (14 December 2026). Current staging `3ddf525d3708` differs only in the x86
-  emulator, `xmalloc` and two unrelated files, so these runs hold for it too.
+- Xen is staging `e1b61f9f54f7` (14 December 2026). Staging `217b999d4264` (15 December, with that day's XSA
+  fixes) changes none of the functions these bugs go through, so these runs hold for it too.
 - Run names ending in `stockn` used an unmodified release build, and names ending in `stocky` an unmodified debug
   build. Names ending in `fixn` or `fixy` used a build with a small local change, to check what a fix has to do.
   The reports describe each change in words.
@@ -42,8 +42,9 @@ $ scripts/vpic_run2.sh vpic_stockn 22721 stock-debugn runs-out/w2 6
 (XEN) Panic on CPU 3:
 ```
 
-The crash came within 20 seconds of the race starting. In the `vpic_fixn` run, the poll bit was tested and cleared
-under the vPIC lock. That run finished: `Success: survived 1000000 vPIC poll/SMM race iterations`.
+The harness saw the panic about 20 seconds after the test reported its setup ready (10:50:02 and 10:50:22 in the
+dom0 log). In the `vpic_fixn` run, the poll bit was tested and cleared under the vPIC lock. That run finished:
+`Success: survived 1000000 vPIC poll/SMM race iterations`.
 
 Logs: `logs/w2/vpic_stockn-*` and `logs/w2/vpic_fixn-*`.
 
@@ -119,6 +120,44 @@ both guests without a fault. Since the unmodified build doesn't fault every time
 
 Logs: `logs/w3/time_stocky_pin-*`, `logs/w3/time_stockn_pin-*`, `logs/w4/*`, `logs/w2/time_stocky-*` and
 `logs/w2/time_stockn-*`.
+
+## libxl eject watch
+
+`scripts/libxl_run.sh` creates a paused HVM guest with a CD-ROM (`disk = [ "file:/tmp/cd1.iso,hdc:cdrom,r" ]`), so
+that `xl` keeps its monitor process with the eject watch. It then writes the nodes of the guest's frontend from
+dom0. The guest owns those nodes (`n1,r0`), so the guest can make the same writes. The first case writes only
+`eject`. The second also points the `backend` node at a made-up domain first.
+
+```
+=== plain: xl create -p (domain stays paused; xl's monitor registers the eject watch) ===
+/local/domain/1/device/vbd/5632/backend = "/local/domain/0/backend/qdisk/1/5632"   (n1,r0)
+/libxl/1/device/vbd/5632/dev = "hdc"   (n0)
+--- write device/vbd/5632/eject = eject ---
+XL_MONITOR=DEAD
+[   29.760553] xl[1041]: segfault at 0 ip 000070ade5b9b436 sp 00007ffd61a207c8 error 4 in libc.so.6[70ade5a28000+189000] likely on CPU 2 (core 0, socket 0)
+```
+
+Both cases killed the monitor. The frontend has no `dev` node, unlike the `/libxl` path. The `xl` and `libxl` in
+this dom0 image were built from staging `fd1959f8f6f5`, and `libxl_disk.c` is the same at `217b999d4264`.
+
+Log: `logs/w5/libxl_stockn-*`.
+
+## Earlier runs
+
+These files are unchanged copies of earlier runs that the reports cite. The last column gives the tracker commit
+that first published each one.
+
+| Copy | Run | First published |
+|---|---|---|
+| `logs/2026-12-12/vpic/stock-1-*`, `stock-2-*` | vPIC test on an unmodified release build of staging `fd1959f8f6f5`: `Xen BUG at arch/x86/hvm/vpic.c:169` in both runs | `9c59367ef779` |
+| `logs/2026-12-12/vpic/fixed-*` | the same test with poll tested and cleared under the vPIC lock: 1,000,000 iterations without a crash | `9c59367ef779` |
+| `logs/2026-12-12/vcpu-time/stock-debug-1-*`, `stock-debug-2-*` | time-area test on an unmodified debug build of `fd1959f8f6f5`, QEMU threads pinned: `FATAL PAGE FAULT` in both runs | `9c59367ef779` |
+| `logs/2026-12-13/ioreq/stock-release-dom0.log` | the first ioreq run, unmodified release build of `fd1959f8f6f5` | `c40f8c49fbfd` |
+| `logs/2026-12-13/stime2tsc/conversion-unit-test.log` | the conversion at 2.1 to 6.0 GHz, unmodified and saturating | `6c56d05b5e2e` |
+| `logs/2026-12-13/libxl/stock-guest-writes.log` | the guest rewrites its backend node and writes `eject`, and the `xl` monitor dies | `6ff890d5daf6` |
+| `logs/2026-12-13/libxl/fixed.log` | the `/libxl` path restored, with extra checks on the backend path: the monitor stays alive and the regression list passes | `6ff890d5daf6` |
+| `logs/2026-12-13/libxl/fix-reverted.log` | the change reverted: the monitor dies again | `6ff890d5daf6` |
+| `logs/2026-12-13/libxl/event-fields.log` | the eject event read through the libxl API: `backend_domid=99 ... vdev=(null)` unmodified, `backend_domid=0 ... vdev=hdc` fixed | `6ff890d5daf6` |
 
 ## Not tested
 

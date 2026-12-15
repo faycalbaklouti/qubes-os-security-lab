@@ -38,3 +38,6 @@ finding unknown; verification Claude Opus 5.5, Claude Fable 5.2 and Gemini 4 Car
 Shape: pointer plus one fold with the clean run of 14 Dec (role names). Round 1 was incomplete (all critics failed).
 Facts: the file-mode sentence in the summary now says it in words (readable only by its owner; packages install theirs readable by everyone; modes in Actual and policy-file-modes.txt). Steps 5 and 6 name qubes.GetDate.
 Model line: review = Claude Opus 5.5 (attr); this council's critics are added from the first round with valid reviews.
+
+## Round 3 decision (15 Dec 2026, Claude Opus 5.5)
+Round 3 text: no 'only' claims (recovery as observed, the line-only recovery as an expectation; the custom rule as what the test used, with the default-off source); Expected sources the mode convention from qrexec's policy admin API (admin.py L210-L219, 0664 and group qubes); the proof link is visible; GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon added to the review list.

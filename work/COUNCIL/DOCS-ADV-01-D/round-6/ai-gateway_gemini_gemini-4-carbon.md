@@ -1,0 +1,1 @@
+I read this as a council review task - read `/srv/lanes/council/DOCS-ADV-01-D/round-6/PROMPT.md` and inspect the required files and skills to deliver the requested review sections. I'll stop when all required checks are verified and the final message contains only the sections `PROMPT.md` asks for.

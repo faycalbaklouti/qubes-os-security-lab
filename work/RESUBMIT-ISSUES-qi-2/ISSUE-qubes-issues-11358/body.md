@@ -4,7 +4,7 @@ R4.3 (`qubes-core-admin-client-4.3.36-1.fc41`, `qubes-core-dom0-4.3.53-1.fc41`)
 
 ### Brief summary
 
-An attacker who controls a backup can give restore-only rights in the Admin API of dom0 to a qube restored from that backup. These rights include listing all qubes and creating qubes. The backup only has to list the tag `backup-restore-mgmt` for that qube. The restore copies the tag. The next paranoid restore clears it.
+An attacker who controls a backup can give restore-only rights in the Admin API of dom0 to a qube restored from that backup. These rights include listing all qubes and creating qubes. The backup only has to list the tag `backup-restore-mgmt` for that qube. The restore copies the tag. From the code, I expect the next paranoid restore to clear it.
 
 I tested this on Qubes OS 4.3.2 with `--paranoid-mode`, which is off by default and is meant to defend against an untrusted backup. The restored qube kept the tag, and dom0 answered its `admin.vm.List` call. I didn't test creating a qube.
 
@@ -15,15 +15,16 @@ You need a backup that lists the tag `backup-restore-mgmt` for a test app qube `
 With the passphrase in a file `pass`, run in dom0:
 
 1. `qvm-backup-restore --paranoid-mode --auto-close --passphrase-file pass -d backup-qube /home/user/bk/<backup file>`
-2. `qvm-run -p test-appvm 'qrexec-client-vm dom0 admin.vm.List'`
+2. `qvm-tags test-appvm list`
+3. `qvm-run -p test-appvm 'qrexec-client-vm dom0 admin.vm.List'`
 
 ### Expected behavior
 
-The restored qube doesn't have the tag, and dom0 refuses step 2. The rights of `backup-restore-mgmt` are meant for the disposable that runs a paranoid restore ([restore policy](https://github.com/QubesOS/qubes-core-admin/blob/v4.3.53/qubes-rpc-policy/85-admin-backup-restore.policy#L4-L12)).
+Step 2 doesn't list `backup-restore-mgmt`, and dom0 refuses step 3. The rights of `backup-restore-mgmt` are meant for the disposable that runs a paranoid restore ([restore policy](https://github.com/QubesOS/qubes-core-admin/blob/v4.3.53/qubes-rpc-policy/85-admin-backup-restore.policy#L4-L12)).
 
 ### Actual behavior
 
-The restored qube has the tag, and dom0 answers step 2. `[before]` marks the run with the stock client. The log keeps only the start of the reply:
+The restored qube has the tag, and dom0 answers step 3. `[before]` marks the run with the stock client. The log keeps only the start of the reply:
 
 ```text
 [14:25:40] [before] tags of restored test-appvm: audiovm-dom0 backup-restore-mgmt created-by-disp-backup-restore guivm-dom0 restored-from-backup-at-2026-12-12 
@@ -56,12 +57,12 @@ exit code: 0
 debian-13-xfce class=TemplateVM state=Halted uuid=210c636a-66f5-42b6-a41e-29c16fe65 [rc=0]
 ```
 
-Full log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd4738b4c79bb6e577852dd62aece31ed8cc2d2c/proofs/QubesOS__qubes-core-admin-client__543/raw/run-c543c.log
+Full log: PROOF_BASE/raw/run-c543c.log
 
 Record of the run: PROOF_URL
 
 </details>
 
-Models used: finding by unknown, later analysis by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon, review by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5.
+Models used: finding by unknown, later analysis by Claude Opus 5.5 and Gemini 4 Neon, verification by Gemini 4 Neon, Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2 and Claude Opus 5.5.
 
 Written with AI assistance.

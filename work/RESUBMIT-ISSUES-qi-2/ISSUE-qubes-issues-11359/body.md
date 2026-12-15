@@ -35,9 +35,9 @@ Only the second device shows `pciback`. The first one keeps its dom0 driver. Wit
 
 ### Additional information
 
-QubesOS/qubes-core-admin-linux#251 fixes this. [`qubes-pciback.sh`](https://github.com/QubesOS/qubes-core-admin-linux/blob/261db2ec539d01749966ecec7ef3466cb7eaad79/dracut/modules.d/90qubes-pciback/qubes-pciback.sh#L55) reads the option with `getarg`, which returns only the last value. So the script ignores the earlier options without a warning and checks only the last value for invalid characters. With the PR, it reads all values with `getargs`.
+QubesOS/qubes-core-admin-linux#251 fixes this. [`qubes-pciback.sh`](https://github.com/QubesOS/qubes-core-admin-linux/blob/261db2ec539d01749966ecec7ef3466cb7eaad79/dracut/modules.d/90qubes-pciback/qubes-pciback.sh#L55) reads the option with `getarg`, which returns only the last value.
 
-For comparison, dracut reads repeated `rd.lvm.lv=` options with `getargs` ([source](https://github.com/dracut-ng/dracut-ng/blob/3fce598fb45aa5618cdf885eb48cf327104ffcb8/modules.d/90lvm/parse-lvm.sh#L7)), and the command line of my test had that option twice.
+For comparison, dracut reads repeated `rd.lvm.lv=` options with `getargs` ([source](https://github.com/dracut-ng/dracut-ng/blob/3fce598fb45aa5618cdf885eb48cf327104ffcb8/modules.d/90lvm/parse-lvm.sh#L7)).
 
 I tested on Qubes OS 4.3.2 running in a virtual machine, with `qubes-core-dom0-linux` 4.4.1 built from commit `a2ff2c3b`. `qubes-pciback.sh` is identical in [4.3.26](https://github.com/QubesOS/qubes-core-admin-linux/blob/261db2ec539d01749966ecec7ef3466cb7eaad79/dracut/modules.d/90qubes-pciback/qubes-pciback.sh) and [a2ff2c3b](https://github.com/QubesOS/qubes-core-admin-linux/blob/a2ff2c3b286439df7f7efa8808dfd749f6ce86a0/dracut/modules.d/90qubes-pciback/qubes-pciback.sh).
 

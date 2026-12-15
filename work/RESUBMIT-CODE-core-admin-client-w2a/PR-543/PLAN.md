@@ -1,70 +1,86 @@
-# Plan: QubesOS/qubes-core-admin-client#543, revision of the code
+# Plan: QubesOS/qubes-core-admin-client#543, what ships (version 3)
 
-Author of this plan and of any new code: Claude Opus 5.5 (the writer gate's choice while Fable 5.2 and 5.1 are
-unavailable). The posted commit 8df821b6 was also written by Claude Opus 5.5.
+Author of this plan and of the commit: Claude Opus 5.5 (the writer gate's choice while Fable 5.2 and 5.1 are
+unavailable). The posted commit 8df821b6 was written by Claude Opus 5.5 too. Version 3 answers round 2
+(round-2/RESPONSES.md): rebase onto main, the live run described as a 4.3 backport test, a narrower coverage claim,
+and a test listing that matches the calls.
 
-## Problem
+## Problem and security grounds
 
-In a `--paranoid-mode` restore the restore disposable, which the backup may control, can call `admin.vm.tag.Set`
-with any tag on the qubes it creates (`85-admin-backup-restore.policy`). A crafted backup only has to list
-`backup-restore-mgmt` among a qube's tags: the restore code sets it, and the restored qube keeps the Admin API rights
-the policy gives that tag (`admin.vm.List` of every qube, `admin.vm.Create.*`) until the next paranoid restore.
-QubesOS/qubes-issues#11358, ours. The posted commit carries a tool `Co-authored-by` trailer, which the 14 Dec rules
-forbid, so it is replaced in any case.
-
-## The other half, already open
-
-Our QubesOS/qubes-core-admin#1032 (a revision is queued: commit db5f38c6) adds `"backup-restore-"` to
-`PROTECTED_TAG_PREFIXES` in `qubes/ext/admin.py`, the one list of tag prefixes only dom0 may change (added by
-core-admin #904). With it qubesd refuses these tags from the restore disposable. Its live run found that a paranoid
-restore of such a backup then stops with exit 1: the client's tag loop asks `admin.vm.tag.Get` after the refusal,
-which the restore policy doesn't allow. Its lane recorded that the client must skip the prefix, as it skips the four
-protected ones, and left open whether that goes into this PR.
+Someone who gives the user a crafted backup, which the user restores with `--paranoid-mode` because they don't trust
+it, controls the tags listed for each qube in it. The restore disposable sets those tags on the restored qubes, so a
+restored qube can get `backup-restore-mgmt`. With that tag, the restore policy lets the qube list every qube and create
+qubes through dom0's Admin API, and the tag stays until the next paranoid restore. The precondition is a paranoid
+restore of such a backup, an opt-in mode. On bare-metal 4.3.2 the restored qube listed all qubes with the stock client;
+with this change backported to 4.3.36 the call was refused (QubesOS/qubes-issues#11358).
 
 ## Owners
 
-- Which tags qubes other than dom0 may set: `PROTECTED_TAG_PREFIXES` in qubesd (#1032).
-- Which tags the client copies: the two tag loops, `BackupRestore` in `qubesadmin/backup/restore.py` (line 2186) and
-  `QubesBase.clone_vm()` in `qubesadmin/app.py` (line 573). Both skip `created-by-`, `guivm-`, `audiovm-`,
-  `relayvm-`, added together by Marek in 5856be3 ("Skip restoring and cloning automatically managed tags",
-  citing core-admin #904) when qubesd started refusing them.
-- The restore session's tags in dom0: `RestoreInDisposableVM` in `qubesadmin/backup/dispvm.py` (`clear_old_tags()`
-  at the start, `finalize_tags()` at the end).
+- The session's tags: `RestoreInDisposableVM` in qubesadmin/backup/dispvm.py. clear_old_tags() removes all three from
+  every qube when a paranoid restore starts. run()'s finally block removes `backup-restore-mgmt` from the disposable,
+  kills it, revokes the storage access and calls finalize_tags() once, which loops over all qubes and handles those
+  marked `backup-restore-in-progress`.
+- The copy of a backup's tags: the tag loop in qubesadmin/backup/restore.py (lines 2186-2200), which runs inside the
+  restore disposable in paranoid mode.
+- Tags that only dom0 may change: qubesd; our core-admin#1032 (open, a revision queued) adds `backup-restore-`.
 
 ## Options
 
-A. Keep the posted code: `finalize_tags()` discards `backup-restore-mgmt` and `backup-restore-storage` from every
-   restored qube (two `admin.vm.tag.Remove` calls per restored qube). Works on any qubesd and against a modified
-   restore disposable. Next to #1032 it does the job qubesd then does, and it doesn't fix the exit 1.
-B. Replace it with the client half of #1032: skip `backup-restore-` in both tag loops, in the form of 5856be3 (two
-   lines each). The restore of #11358 then succeeds without the tag once qubesd refuses it, a normal restore in dom0
-   stops carrying such a tag over, and cloning a qube that still holds one (the 4.3 client leaves
-   `backup-restore-storage` on the storage qube after a paranoid restore) doesn't copy it. Alone, without #1032, it
-   stops the crafted backup but not a modified restore disposable. Test: the shared clone setup and the restore
-   fixture each get one such tag with no `tag.Set` expected (the filter at backupcompatibility.py line 1512 skips the
-   prefix as it skips `created-by-`).
-B'. As B, restore loop only; clone left as is. Smaller, but the two loops then differ, where Marek kept them alike.
-C. A and B together.
+A. The posted change: finalize_tags() also discards `backup-restore-mgmt` and `backup-restore-storage` from each
+   qube marked as being restored (two code lines, two docstring lines); test_060 expects the removals.
+B. Skip `backup-restore-` in the restore and clone tag loops, as 5856be3 skips the four prefixes qubesd protects.
+C. A and B together. D. Withdraw in favour of #1032.
 
-## Trade-offs
+## The deciding point
 
-A is the only client-side option that holds alone, but it puts enforcement in the client that #1032 puts in qubesd
-(the guide: "Leave enforcement to qubesd", "Re-implementing a qubesd check in the client" under Avoid), and with
-#1032 its calls never find a tag. B makes the pair complete and follows the maintainer's own pattern, but its
-security value depends on #1032 being merged too. C is two mechanisms for one problem in one PR.
+In paranoid mode B's skip runs in the restore disposable, the side this mode treats as possibly controlled by the
+backup ("exists for cases of potentially malicious backup archive", #498). A disposable that runs modified code skips
+nothing and calls admin.vm.tag.Set itself, which the restore policy allows on qubes being restored. A runs in dom0
+after the disposable lost its tag and was killed, with any qubesd, so A is the client's fix and B can't be. With #1032
+qubesd refuses these tags: A's removals find nothing, and a paranoid restore of such a backup stops at the refused tag
+before the qube's data is restored. B fixes that stop, and also keeps a normal restore and qvm-clone in dom0 from
+copying such a tag from a source the user trusts. It is #1032's companion, which the #1032 revision asks for as a
+client PR of its own, so it stays out of this one. C is two mechanisms in one PR; D leaves users of a qubesd without
+#1032 with the tag.
+
+## Limits (for the facts list)
+
+dom0 removes the tags when the restore ends, failed restores included. Until then a restored qube that the user starts
+runs with them; in the default paranoid mode the restore ends when the user closes the restore window. If dom0's
+qvm-backup-restore is killed, the tags stay until the next paranoid restore removes them. A modified restore
+disposable was not tried, and an untagged backup was not restored live.
 
 ## What the maintainers would prefer, with evidence
 
-- 5856be3 (Marek, 20 Oct): the server refuses, the client skips, in restore and in clone, in one commit.
-- core-admin #904 (fepitre, merged by Marek): protected prefixes in qubesd.
-- Repository guide: "Keep logic on the server"; #473 refused a client-side duplicate of a qubesd check.
+- clear_old_tags() and finalize_tags(), marmarek's code from the paranoid mode itself (cc71dd5): the session removes
+  its tags with plain `discard()` calls, at the start on every qube; A adds the same call at the end.
+- 5fa040d (merged by marmarek with #530): the storage tag is revoked in run()'s finally block.
+- "Let the server side enforce" (#469) and #473: A copies no qubesd check; it undoes what the session allowed.
+- Subject prefix: marmarek's commits on this file use "backup/restore:" (c75aeb4, 1660a1c, 7d6cb65).
+- `Fixes QubesOS/qubes-issues#11358`: the issue expects "Restored qubes have no backup-restore-* tags after the
+  restore", which A delivers on any qubesd; the #1032 revision ends with a bare reference instead.
 
-## Proof for B
+## What changes
 
-Live paranoid restore of a backup whose qube carries `backup-restore-mgmt`, against qubesd with #1032, three arms of
-the client in the restore disposable's template (stock, this change, stock), plus an ordinary backup restored and a
-clone of a tagged qube; reuses the #1032 lane's scripts and package build.
+One commit on main e0746d6 replaces 8df821b6. dispvm.py is byte-identical to the posted commit. In test_060 the
+listing of restored1 no longer contains `backup-restore-mgmt`, which the code removes before it lists the tags;
+restored1's Remove calls succeed and restored2's fail with QubesTagNotFoundError. New message "backup/restore: drop
+restore-only tags from restored qubes": what breaks first, then the change, no tool trailer, `Fixes` last.
+`git diff --shortstat`: posted 2 files, 15 insertions, 1 deletion; new 14 insertions, 1 deletion.
+
+## Must keep working (C1.5)
+
+A paranoid restore exits 0 and the restored qube keeps its other tags, `restored-from-backup-*` included (posted live
+run, patched arm); a restored qube without such a tag gets the fallback tag (test_060, restored2); qubes not being
+restored are untouched (test_060: dom0, the template, the disposable); a normal restore doesn't call finalize_tags().
+
+## Proof
+
+The posted live run (stock 4.3.36 against 4.3.36 with the same two code lines, on the same tagged backup) stays
+valid for the unchanged code and is described as a 4.3 backport test; its README is corrected as above in a new
+proof-for-publish folder; no new live run. CI's commands in the CI image: test_060 fails on main with the new test,
+passes on the commit and fails with the dispvm.py hunk reverted; pylint and the full suite on main and on the commit.
 
 ## Choice
 
-B, pending this council round; B' if the council finds the clone hunk beyond the problem.
+A, on main, with the corrected test listing, message and proof description.

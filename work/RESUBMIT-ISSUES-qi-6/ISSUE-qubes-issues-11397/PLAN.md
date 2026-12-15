@@ -29,3 +29,7 @@ Choice: D1a, D2a, D3, D4, D5a.
 ## Decision after round 1
 
 D1a as 'Proposed fix:'; D2a; D3 naming the right template; D4 with a new fold summary; D5a revised ('in a qube based on'). No 'no package installs it'. Every critic point is answered in RESPONSES-round-1.md.
+
+## Decision after round 2
+
+Round 2 was clean; the non-blocking accuracy points were applied (RESPONSES-round-2.md), so round 3 checks the changed text.

@@ -14,3 +14,7 @@ Result of the round: clean (GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon all
 ## Gemini 4 Carbon
 
 - Model line, title, tag, headings, release line, summary, steps, Expected and Actual, Additional information, fold and D0 checks: confirmed; kept.
+
+## Update, 15 Dec 15:45 UTC
+
+Plan council round 4 asked for one more change to this body: a shorter cause paragraph and comparison sentence (Gemini 4 Neon B2). So this body is not final after this round; round 6 checks the changed text (plan-RESPONSES-round-4.md).

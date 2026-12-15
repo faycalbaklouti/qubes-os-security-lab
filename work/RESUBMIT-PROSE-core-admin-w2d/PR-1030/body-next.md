@@ -1,10 +1,10 @@
-A backup that includes dom0 fails when a file in dom0 home has the immutable flag. `qvm-backup` prints "Got empty response from qubesd", and the Qubes Backup wizard shows "Failed to get backup summary: insufficient permissions". The reporter sets that flag to keep the desktop icon positions. Even a backup that works changes the owner of root-owned files in dom0 home to the dom0 user, also when the wizard only asks for the summary.
+A backup that includes dom0 fails when a file in dom0 home has the immutable flag. `qvm-backup` prints "Got empty response from qubesd", and the Qubes Backup wizard shows "Failed to get backup summary: insufficient permissions". The reporter sets that flag to keep the desktop icon positions. Also, qubesd changes the owner of root-owned files in dom0 home to the dom0 user each time it prepares a backup with dom0, even for the wizard's summary.
 
-Before qubesd reads dom0 home, it runs `sudo chown -R <user>` on it, and chown fails on an immutable file. The chown dates from 2012, when `qvm-backup` ran as the dom0 user and couldn't read root-owned files (QubesOS/qubes-issues#492). Now qubesd reads dom0 home as root, and restore already gives the restored files to the dom0 user, so the chown can go. Only the archive itself changes: it keeps the real owner of root-owned files. The unit test `test_613` asserted that the chown runs, so it now asserts that it doesn't.
+Before qubesd reads dom0 home, it runs `sudo chown -R <user>` on it, and chown fails on an immutable file. The chown dates from 2012, when `qvm-backup` ran as the dom0 user and couldn't read some root-owned files (QubesOS/qubes-issues#492). Now qubesd reads dom0 home as root, and restore already gives the restored files to the dom0 user, so the chown can go. One thing changes beyond the fix: the archive now records the real owner of root-owned files. The unit test `test_613` asserted that the chown runs, so it now asserts that it doesn't.
 
-I tested it on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with this change, and stock again. The dom0 home had an immutable file and root-owned files, and the steps ran as the dom0 user. With the change, the backup and its restore work, no owner in dom0 home changes, and the wizard shows the summary, while stock fails both times. The two new integration tests cover a root-owned and an immutable file. Both pass with the change and fail on stock. Test record with the full logs and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/README.md
+I tested the fix on Qubes OS 4.3.2 in a virtual machine, with `qubes-core-dom0` 4.3.53 stock, rebuilt with this change, and stock again. Dom0 home had an immutable file and root-owned files. I ran `qvm-backup` and `qvm-backup-restore` as the dom0 user, with a directory in dom0 as the backup destination. With the immutable file, stock failed both times before writing a backup. With the change, the backup and its restore worked, no owner in dom0 home changed, and the wizard showed the summary. The two new integration tests check that a root-owned file keeps its owner and that an immutable file can be backed up and restored. Both pass with the change and fail on stock. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2244aefa063a68695c7c3dc2adcdadbc8656cbff/proofs/QubesOS__qubes-core-admin__dom0-home-chown/README.md) has the full logs and screenshots.
 
-Qubes OS 4.3 is affected too, and the commit cherry-picks onto `release4.3` cleanly.
+Qubes OS 4.3 is affected, and the commit cherry-picks cleanly onto `release4.3`.
 
 <details><summary>Qubes Backup wizard on its summary page, full screen: stock 4.3.53, then rebuilt with this change</summary>
 
@@ -573,6 +573,13 @@ ls: cannot access '/var/tmp/test-backup': No such file or directory
 30-B-wizard-summary.png (1280, 800) 289 colours in a 64x40 sample
 --- wizard output:
 Terminated
+```
+
+</details>
+
+<details><summary>Expected failure: test_102 with the restore client's own chown disabled, rebuilt package</summary>
+
+```
 ===== test_102 with restore's own chown disabled | 2026-12-14T21:32:37Z | boot_id 7190011f-2e91-4f2f-8fe9-c3aed94307bb | qubes-core-dom0-4.3.53-1.pr1030.fc41.noarch | backup.py sha256 9341cea140183b53
 ### 2026-12-14T21:32:37Z $ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py
 def0772a5f20b98eab6703fd5feb4bfd53195d22be404edeed21490ada3f2956  /usr/lib/python3.13/site-packages/qubesadmin/backup/restore.py

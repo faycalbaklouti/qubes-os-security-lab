@@ -1,0 +1,65 @@
+# Scratch unit check, 15 Dec 2026, test container w2a-fc41 (Fedora 41); the test file is not part of any commit.
+# Question: a disposable whose start fails in QubesVM.start() (as when the new domain-pre-start handler raises
+# QubesVMError) - is it removed afterwards? main a9419362 against v4.3.53 (the version the live run used).
+# Command per tree: python3 -m pytest -q -s -p no:cacheprovider qubes/tests/vm/scratch_dvm_refused.py::TC_99_RefusedStart::test_999_refused_start
+
+== main: a9419362 Merge remote-tracking branch 'origin/pr/1031'
+created: disp42 auto_cleanup: True
+start raised: IP address already in use on test-netvm
+RESULT disp42 still in the collection after the refused start: False; its storage removed: True; app.save() calls: 1
+1 passed, 1 warning in 0.09s
+== v4353: 16d5a733 version 4.3.53
+created: disp42 auto_cleanup: True
+start raised: IP address already in use on test-netvm
+RESULT disp42 still in the collection after the refused start: True; its storage removed: False; app.save() calls: 0
+1 passed, 1 warning in 0.25s
+
+# The test file:
+# Scratch check for QubesOS/qubes-core-admin#1011, not part of any commit.
+# A disposable whose start fails in QubesVM.start() (as it does when a
+# domain-pre-start handler raises QubesVMError): is it removed afterwards?
+# Copied into a worktree as qubes/tests/vm/scratch_dvm_refused.py and run with
+# pytest in the test container, once on main and once on v4.3.53.
+from unittest import mock
+
+import qubes.exc
+import qubes.vm.dispvm
+from qubes.tests.vm.dispvm import TC_00_DispVM
+
+
+class TC_99_RefusedStart(TC_00_DispVM):
+    @mock.patch("shutil.rmtree")
+    @mock.patch("qubes.vm.qubesvm.QubesVM.start")
+    @mock.patch("os.symlink")
+    @mock.patch("os.makedirs")
+    @mock.patch("qubes.storage.Storage")
+    def test_999_refused_start(
+        self, mock_storage, mock_makedirs, mock_symlink, mock_start, _rmtree
+    ):
+        # pylint: disable=unused-argument
+        mock_storage.return_value.create.side_effect = self.mock_coro
+        mock_storage.return_value.remove.side_effect = self.mock_coro
+        mock_start.side_effect = self.mock_coro
+        self.appvm.template_for_dispvms = True
+        self.app.domains.get_new_unused_dispid = mock.Mock(return_value=42)
+        dispvm = self.loop.run_until_complete(
+            qubes.vm.dispvm.DispVM.from_appvm(self.appvm)
+        )
+        name = dispvm.name
+        print("created:", name, "auto_cleanup:", dispvm.auto_cleanup)
+        self.app.save.reset_mock()
+        mock_start.side_effect = qubes.exc.QubesVMError(
+            dispvm, "IP address already in use on test-netvm"
+        )
+        with self.assertRaises(qubes.exc.QubesVMError) as ctx:
+            self.loop.run_until_complete(dispvm.start())
+        print("start raised:", ctx.exception)
+        print(
+            "RESULT {} still in the collection after the refused start: {}; "
+            "its storage removed: {}; app.save() calls: {}".format(
+                name,
+                dispvm in self.app.domains,
+                mock_storage.return_value.remove.called,
+                self.app.save.call_count,
+            )
+        )

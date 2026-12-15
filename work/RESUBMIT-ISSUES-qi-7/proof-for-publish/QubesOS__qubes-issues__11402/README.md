@@ -2,7 +2,7 @@
 
 Issue: https://github.com/QubesOS/qubes-issues/issues/11402. Fix: https://github.com/QubesOS/qubes-core-admin-client/pull/545.
 
-`qvm-backup-restore` reports success when the inner tar of one archive fails. This run shows it with a real backup and the stock client. The earlier bare-metal record for the PR kept only the last four output lines of each command, so the error lines were not in it.
+`qvm-backup-restore` reports success when the inner tar of one archive fails. This run shows it with a real backup and the stock client. The earlier bare-metal record of the PR kept only the last four output lines of each command, so the error lines were not in it.
 
 ## What was run
 
@@ -19,12 +19,14 @@ Script: `run-11402.sh`. Output: `run.log`. The log is unedited except for one cu
 | unchanged | `-> Done.`, exit 0 | `-> Done.`, exit 0 | `action=drop` |
 | `firewall.xml` archive not a tar file | `-> Done.`, exit 0, no error line | "Failed to set firewall" and "ERROR: unable to extract files ... tar: This does not look like a tar archive", then `-> Done.`, exit 0 | `action=accept` |
 
-So the restore prints the failure but ends with exit code 0, and the restored qube has the default rule instead of the one that was backed up. `--verify-only` reports nothing.
+So the restore prints the failure but ends with exit code 0, and the restored qube has the default rule instead of the one that was backed up. `--verify-only` reports nothing, because it checks and decrypts each archive but doesn't unpack it (#3498, #11383 track that gap).
 
 ## Environment
 
-Qubes OS 4.3.2 dom0 running in KVM with the stock client packages, version 4.3.36-1 (`rpm -V` clean before and after). The log lists the other package versions. Nothing here depends on timing or memory. The test qube and all files were removed afterwards.
+Qubes OS 4.3.2 dom0 running in KVM with the stock client packages, version 4.3.36-1 (`rpm -V` clean before and after). The log lists the other package versions. KSM was off in dom0 and on at the KVM host, and nothing here depends on timing or memory. The test qube and all files were removed afterwards.
 
-Not covered: a broken archive of another kind (for example a private volume), and bare metal for the full restore. The PR's bare-metal record covers `--verify-only` for the same kind of copy.
+Not covered: a broken archive of another kind (for example a private volume), and bare metal for the full restore. The bare-metal record of the PR covers `--verify-only` for the same kind of copy.
 
-Models used: verification by Claude Fable 5.2, text by Claude Fable 5.2.
+Models used: verification by Claude Fable 5.2, text by Claude Fable 5.2 and Claude Opus 5.5.
+
+Written with AI assistance.

@@ -19,7 +19,7 @@ SOURCES = {
             ("/root/e2e/fw44/", ""),
         ],
     ),
-    11401: ([], []),
+    11401: (["../../scratch-11401/steps-dom0.log", "../../scratch-11401/steps2-dom0.log", "../../verify/raw/11401/run-c545.log"], []),
     11402: (["../../run-11402/run-11402.raw.log"], [("e2e-qi7-bk", "test-qube"), ("/root/e2e/qi7-11402", "/root/t")]),
     11403: (["11403/pt-shipped.log"], []),
     11404: (["11404/baremetal-install-keys.log", "11404/live-e2e-qubes-release.log"], []),

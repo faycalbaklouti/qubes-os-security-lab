@@ -1,0 +1,1 @@
+I read this as a submission-council review request - read PROMPT.md and inspect all referenced skills, repository guides, code, and artifacts before writing the review. I'll stop when I deliver the review containing only the exact sections requested by PROMPT.md.

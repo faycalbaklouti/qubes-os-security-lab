@@ -37,36 +37,34 @@ GROUNDS = {
             "answered its admin.vm.List call. Creating a qube wasn't tested."),
 }
 
-COUNCIL = {
-    11350: ("round 1 blocking (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5), round 2 incomplete (Gemini 4 Neon), "
-            "round 3 blocking (Gemini 4 Neon, Gemini 4 Carbon), round 4 blocking (GPT 6.3 Astra, Gemini 4 Neon), "
-            "round 5 arbiter round clean (GPT 6.3 Astra, Gemini 4 Neon)"),
-    11351: ("rounds 1-2 blocking (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5), round 3 clean (Claude Opus 5.5, "
-            "Gemini 4 Carbon), round 4 incomplete (Gemini 4 Carbon), round 5 clean (GPT 6.3 Astra, Gemini 4 Neon), "
-            "round 6 on the model line: see last_round and council_result"),
-    11354: ("round 1 blocking (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5), round 2 incomplete (GPT 6.3 Astra), "
-            "round 3 blocking (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon), round 4 clean (GPT 6.3 Astra, "
-            "Gemini 4 Carbon)"),
-    11355: "round 1 blocking and round 2 clean (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 in both)",
-    11356: ("rounds 1-2 blocking (GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon), round 3 clean (GPT 6.3 Astra, "
-            "Gemini 4 Neon), round 4 clean on the corrected evidence sentence (GPT 6.3 Astra, Gemini 4 Neon, "
-            "Gemini 4 Carbon)"),
-    11358: ("round 1 blocking (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5), round 2 incomplete (Claude Opus 5.5), "
-            "round 3 blocking (GPT 6.3 Astra, Gemini 4 Neon), round 4 clean (GPT 6.3 Astra, Gemini 4 Neon)"),
-    11359: ("rounds 1-3 blocking (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5), round 4 clean (GPT 6.3 Astra, "
-            "Gemini 4 Neon, Gemini 4 Carbon), round 5 clean on the model line (the same three)"),
-    11362: ("round 1 blocking (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5), round 2 blocking (GPT 6.3 Astra, "
-            "Gemini 4 Neon, Gemini 4 Carbon), round 3 clean (GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5)"),
-}
+NAMES = {'gpt-6.3-astra': 'GPT 6.3 Astra', 'gemini-4-neon': 'Gemini 4 Neon', 'gemini-4-carbon': 'Gemini 4 Carbon',
+         'claude-opus-5-5': 'Claude Opus 5.5', 'claude-fable-5-2': 'Claude Fable 5.2'}
+
+
+def council_rounds(item):
+    rows = []
+    base = R + '/COUNCIL/' + item
+    for r in sorted(int(x.split('-')[1]) for x in os.listdir(base) if x.startswith('round-')):
+        s = open('%s/round-%d/SUMMARY.md' % (base, r)).read()
+        result = re.search(r'^RESULT: (\w+)', s, re.M).group(1)
+        ok = []
+        for line in s.splitlines():
+            cells = [c.strip() for c in line.strip('|').split('|')]
+            if len(cells) >= 2 and cells[1] == 'ok':
+                m = re.search(r'\(actual: ([^)]*)\)', cells[0])
+                model = (m.group(1) if m and m.group(1) != '-' else cells[0]).split('/')[-1]
+                ok.append(NAMES.get(model, model))
+        rows.append('round %d %s (%s)' % (r, result, ', '.join(ok) or 'no valid critique'))
+    return ', '.join(rows)
 
 TEXT = {
     11350: "Claude Fable 5.2 wrote the draft (14 Dec); Claude Opus 5.5 revised it (15 Dec 11:43-12:17 and 13:46-13:51 UTC).",
     11351: "Claude Fable 5.2 wrote all the prose (14 Dec); Claude Opus 5.5 changed only the model line (15 Dec 14:15 and 15:07 UTC).",
-    11354: "Claude Fable 5.2 wrote the draft (14 Dec); Claude Opus 5.5 revised it (15 Dec 11:46-12:14 UTC).",
-    11355: "Claude Fable 5.2 wrote the body (14 Dec); nothing changed on 15 Dec.",
+    11354: "Claude Fable 5.2 wrote the draft (14 Dec); Claude Opus 5.5 revised it (15 Dec 11:46-12:14 and 15:40 UTC).",
+    11355: "Claude Fable 5.2 wrote the body (14 Dec); Claude Opus 5.5 changed only the model line (15 Dec 15:40 UTC).",
     11356: "Claude Fable 5.2 wrote the draft (14 Dec); Claude Opus 5.5 revised it (15 Dec 11:59, 14:02 and 14:40 UTC).",
-    11358: "Claude Fable 5.2 wrote the draft and the corrected proof README (14 Dec); Claude Opus 5.5 revised the body (15 Dec 11:34-12:06 UTC).",
-    11359: "Claude Fable 5.2 wrote the draft (14 Dec); Claude Opus 5.5 revised it (15 Dec 11:52 UTC) and the model line (14:15 UTC).",
+    11358: "Claude Fable 5.2 wrote the draft and the corrected proof README (14 Dec); Claude Opus 5.5 revised the body (15 Dec 11:34-12:06 and 15:40 UTC).",
+    11359: "Claude Fable 5.2 wrote the draft (14 Dec); Claude Opus 5.5 revised it (15 Dec 11:52 and 15:40 UTC) and the model line (14:15 UTC).",
     11362: "Claude Fable 5.2 wrote the body (14 Dec); nothing changed on 15 Dec.",
 }
 
@@ -96,14 +94,17 @@ EXTRA_NOTES = {
             "carries [sec:low] already. Order: (1) proof_step.py publishes the proof folder named in proof. It is a full "
             "copy of the tracker folder proofs/QubesOS__qubes-core-admin-client__543 (13 files, identical apart from one "
             "sentence of README.md: the 'Not covered' line becomes 'Not tried: a restore with a modified restore "
-            "disposable.', the text the hold of SEC-KIND-XFAM names), and replaces the one token PROOF_URL in body.md with "
-            "the README permalink. (2) That publication meets the hold_until of SEC-KIND-XFAM-QubesOS-qubes-core-admin-client-543, "
-            "the retitle of #543 to [sec:low] with its new paragraph and permalink. (3) Apply this item and that one together, "
-            "so the issue and its fix PRs share the tag. This item carries the title change of "
-            "SEC-KIND-XFAM-QubesOS-qubes-issues-11358 and replaces its paragraph insertion, so that item must not be applied "
-            "after this one. The raw-log permalink at fd4738b stays: publishing changes only the README. The only "
-            "difference between the council's last-round body and the posted body is PROOF_URL replaced by "
-            "https://github.com/faycalbaklouti/qubes-os-security-lab/blob/<new sha>/proofs/QubesOS__qubes-core-admin-client__543/README.md."),
+            "disposable.', the text the hold of SEC-KIND-XFAM names). It replaces the two tokens in body.md: PROOF_URL with "
+            "the README permalink and PROOF_BASE with its folder, so 'Full log: PROOF_BASE/raw/run-c543c.log' becomes the raw "
+            "log at the same corrected commit (the file is unchanged since fd4738b). planned_body_sha256 is the hash before "
+            "that; proof_step.py records the new hash in proof_placeholders_replaced. (2) Check that the README at the new "
+            "commit has the corrected sentence, then run one council round on the exact substituted body (plan decision 8; "
+            "python3 /srv/lanes/council.py --item RESUBMIT-ISSUES-qi-2-11358 --round <next> --kind prose --repo "
+            "QubesOS/qubes-issues on aws2) and post only on RESULT: clean. (3) The publication meets the hold_until of "
+            "SEC-KIND-XFAM-QubesOS-qubes-core-admin-client-543, the retitle of #543 to [sec:low] with its new paragraph and "
+            "permalink. Apply this item and that one together, so the issue and its fix PRs share the tag. This item carries "
+            "the title change of SEC-KIND-XFAM-QubesOS-qubes-issues-11358 and replaces its paragraph insertion, so that held "
+            "item must not be applied after this one. Check the live title and open state too."),
     11359: (" The fold links the proof folder of QubesOS/qubes-core-admin-linux#251 at c654971 and names the log by its "
             "ending, because the file name trips the style checker's lab-name rule (plan decision 6); nothing needs "
             "publishing."),
@@ -155,7 +156,7 @@ def main(numbers):
             'council_record': R + '/COUNCIL/RESUBMIT-ISSUES-qi-2-%d' % n,
             'last_round': last,
             'council_result': result,
-            'council_rounds': COUNCIL[n],
+            'council_rounds': council_rounds('RESUBMIT-ISSUES-qi-2-%d' % n),
             'plan': L + '/PLAN.md',
             'plan_council_record': R + '/COUNCIL/RESUBMIT-ISSUES-qi-2-plan',
             'responses': sorted(d + '/' + f for f in os.listdir(d) if f.startswith('RESPONSES-round-')),
@@ -169,12 +170,13 @@ def main(numbers):
                 'history': R + '/RESUBMIT-ATTRIB/attribution.json, entry https://github.com/QubesOS/qubes-issues/issues/%d '
                            '(copy: %s/context/%d/attribution-%d.json)' % (n, L, n, n),
                 'council': 'SUMMARY.md and RESPONSES.md of every round under council_record, named by the model that '
-                           'actually answered: ' + COUNCIL[n],
+                           'actually answered: ' + council_rounds('RESUBMIT-ISSUES-qi-2-%d' % n) + '. Plan council '
+                           '(covers all eight issues): ' + council_rounds('RESUBMIT-ISSUES-qi-2-plan'),
                 'text': TEXT[n] + ' Transcripts: ' + LANE_HOST_TRANSCRIPTS,
             },
-            'notes': ('Edit in place of the issue body. Re-read the live issue, its edit history and its comments right '
-                      'before the PATCH, and hold the item if the body hash differs from current_body_sha256_at_snapshot or '
-                      'if a comment quotes the body. The snapshot shows no comment quoting a body sentence and no maintainer '
+            'notes': ('Edit in place of the issue body. Re-read the live issue (title, open state, body, edit history, '
+                      'comments) right before the PATCH, and hold the item if the body hash differs from '
+                      'current_body_sha256_at_snapshot, the title from current_title, or if a comment quotes the body. The snapshot shows no comment quoting a body sentence and no maintainer '
                       'disputing the finding; all fix PRs in linked_fix_prs are open. Style check: 0 failures; the WARN '
                       'S6 on the single-line Models used record stays, and a title-prefix WARN, where present, stays '
                       'because the brief allows a title change only with a new kind tag.' + EXTRA_NOTES.get(n, '')),
@@ -187,7 +189,9 @@ def main(numbers):
         if n == 11358:
             item['proof'] = L + '/proof-for-publish/QubesOS__qubes-core-admin-client__543'
             item['proof_author_lane'] = 'RESUBMIT-ISSUES-qi-2'
-            item['raw_log'] = first_proof_link(text)
+            item['raw_log'] = ('PROOF_BASE/raw/run-c543c.log, replaced at publication; today the same file is at '
+                               'https://github.com/faycalbaklouti/qubes-os-security-lab/blob/fd4738b4c79bb6e577852dd62aece31ed8cc2d2c/'
+                               'proofs/QubesOS__qubes-core-admin-client__543/raw/run-c543c.log')
         if 'PROOF_URL' in text and n != 11358:
             raise SystemExit('unexpected PROOF_URL in %d' % n)
         if sha(body) != sha(last_input):
