@@ -1,0 +1,69 @@
+diff --git a/policy/30-mcp-control.policy b/policy/30-mcp-control.policy
+index 50f16bf..58489cd 100644
+--- a/policy/30-mcp-control.policy
++++ b/policy/30-mcp-control.policy
+@@ -62,7 +62,6 @@ qubes.GetDate              *  @tag:qmcp-blocked     @anyvm              deny  no
+ qubes.GetDate              *  @tag:qmcp-quarantine  @anyvm              deny  notify=no
+ qubes.WindowIconUpdater    *  @tag:qmcp-blocked     @adminvm            deny  notify=no
+ qubes.WindowIconUpdater    *  @tag:qmcp-quarantine  @adminvm            deny  notify=no
+-*                          *  @anyvm           @tag:qmcp-blocked        deny
+ *                          *  @tag:qmcp-blocked  @adminvm               deny
+ *                          *  @tag:qmcp-blocked  @anyvm                 deny
+ # A qube that came back from a backup, or was copied by hand, wears
+@@ -70,10 +69,8 @@ qubes.WindowIconUpdater    *  @tag:qmcp-quarantine  @adminvm            deny  no
+ # matches its UUID. Whatever badges it came back with, nothing reaches it and it
+ # reaches nothing, dom0's services included, as for a stopped qube. Only dom0
+ # writes this badge, and only the operator takes it off.
+-*                          *  @anyvm           @tag:qmcp-quarantine     deny
+ *                          *  @tag:qmcp-quarantine  @adminvm            deny
+ *                          *  @tag:qmcp-quarantine  @anyvm              deny
+-*                          *  mcp-control      @tag:qmcp-hubblind       deny
+ # An anonymous project's qubes open nothing in another qube, not even through a
+ # dialog: a URL or a file opened in a clearnet qube leaves outside its router.
+ # In anonymous mode the hub and every qube it creates wear qmcp-anon too.
+@@ -88,6 +85,19 @@ qubes.OpenInVM             *  @tag:qmcp-anon   @anyvm                   deny
+ *                          *  @tag:ai-managed  @dispvm                  deny
+ *                          *  @anyvm           @dispvm:@tag:ai-managed  deny
+ 
++# Clock sync from AI space always runs in dom0 (target=dom0) and never wakes
++# or touches the named target. Placed above the target-specific denies below
++# (blocked, held, hubblind, hub, leads, guarded) so qubes.GetDate cannot act
++# as a silent zero-dialog existence oracle for those names. Whonix qubes keep
++# 90-default.policy's deny.
++qubes.GetDate              *  @tag:anon-vm     @anyvm                   deny
++qubes.GetDate              *  @tag:ai-managed  @anyvm                   allow  target=dom0
++
++# Target-side denies for stopped, held, and hidden qubes.
++*                          *  @anyvm           @tag:qmcp-blocked        deny
++*                          *  @anyvm           @tag:qmcp-quarantine     deny
++*                          *  mcp-control      @tag:qmcp-hubblind       deny
++
+ # A2. No command execution from AI space into another qube, whatever form the
+ # target takes, including a named disposable template outside AI space.
+ qubes.VMShell              *  @tag:ai-managed  @anyvm                   deny
+diff --git a/tests/test_policy.py b/tests/test_policy.py
+index 3590c18..7f1dbe3 100644
+--- a/tests/test_policy.py
++++ b/tests/test_policy.py
+@@ -541,7 +541,11 @@ def _cases() -> list[Case]:
+     add("operator drains the drop box", "qubes.Filecopy", "ai-sink", "personal", "ask", "allow")
+ 
+     # --- upstream behaviour this file leaves alone
+-    add("ai clock sync", "qubes.GetDate", "ai-work", "@default", "allow target=dom0", "allow")
++    add("ai clock sync", "qubes.GetDate", "ai-work", "@default", "allow target=dom0", "allow target=dom0")
++    for tgt in ("no-such-qube", HUB, "lead-p01", "ai-gw", "w-p07-hidden", "w-p01-blocked", "w-p01-held"):
++        add("ai GetDate is no existence oracle", "qubes.GetDate", "ai-work", tgt,
++            "allow target=dom0", "allow target=dom0")
++    add("ai whonix GetDate stays denied", "qubes.GetDate", "ai-whonix", "@default", "deny", "deny")
+     add("RESIDUAL managed template updates", "qubes.UpdatesProxy", "ai-tpl", "@default", UPSTREAM_SAYS, "allow")
+     add("appvm update proxy", "qubes.UpdatesProxy", "ai-work", "@default", "deny", "allow")
+     add("operator qube untouched", "qubes.OpenInVM", "personal", "@dispvm", "allow", "allow")
+@@ -734,7 +738,7 @@ class PolicyShape(unittest.TestCase):
+         # `@tag:qmcp-anon`, `@tag:qmcp-blocked` and `@tag:qmcp-quarantine` only
+         # deny (A0): the next test holds every allow to a principal.
+         allowed = {HUB, "@tag:ai-managed", "@anyvm", "@tag:ai-dump", "@tag:qmcp-anon",
+-                   "@tag:qmcp-blocked", "@tag:qmcp-quarantine"} \
++                   "@tag:qmcp-blocked", "@tag:qmcp-quarantine", "@tag:anon-vm"} \
+             | self.SLOT_SOURCES
+         bad = [(n, l) for n, l in self.lines if l.split()[2] not in allowed]
+         self.assertEqual(bad, [])

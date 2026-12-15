@@ -1,0 +1,62 @@
+diff --git a/dom0/qmcp/services.py b/dom0/qmcp/services.py
+index 40102f1..40da502 100644
+--- a/dom0/qmcp/services.py
++++ b/dom0/qmcp/services.py
+@@ -46,6 +46,7 @@ SETTABLE_PROPS = frozenset({"label", "memory", "maxmem", "vcpus", "netvm"})
+ #: outside the qube itself. Every other key, including any a future Qubes adds,
+ #: is operator-only.
+ FEATURE_KEYS = frozenset({"menu-items", "default-menu-items"})
++_MENU_ENTRY_RE = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.+@:-]{0,250}\.desktop\Z")
+ FEATURE_PREFIXES = ("service.", "vm-config.")
+ _FEATURE_SUFFIX_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
+ MAX_FEATURE_VALUE = 4096
+@@ -608,6 +609,10 @@ def svc_set_feature(app, call, req):
+         text = value
+     else:
+         raise refuse("value must be a string, integer or boolean (removal is operator-only)")
++    if feature in FEATURE_KEYS and text:
++        if any(ord(c) < 32 or ord(c) == 127 for c in text) or not all(
++                _MENU_ENTRY_RE.match(t) and ".." not in t for t in text.split(" ") if t):
++            raise refuse("menu items must be space-separated .desktop file names")
+     try:
+         same = vm.features.get(feature, None) == text
+     except Exception:
+diff --git a/tests/test_dom0.py b/tests/test_dom0.py
+index 8809201..56f6455 100644
+--- a/tests/test_dom0.py
++++ b/tests/test_dom0.py
+@@ -446,7 +446,7 @@ class Funnel(Base):
+                     ("set.memory.landed", "qmcp.SetPropertyAIManaged",
+                      {"name": "ai-work", "property": "memory", "value": 701}),
+                     ("feature.set.landed", "qmcp.SetFeatureAIManaged",
+-                     {"name": "ai-work", "feature": key, "value": "7"})):
++                     {"name": "ai-work", "feature": key, "value": "firefox.desktop"})):
+                 with self.subTest(fail):
+                     self.app.fail.add(fail)
+                     n = len(self.audit_lines())
+@@ -461,7 +461,7 @@ class Funnel(Base):
+         key = sorted(services.FEATURE_KEYS)[0]
+         self.app.fail.add("feature.set")
+         with mock.patch.object(audit, "REFUSALS_PER_HOUR", 0):
+-            r = self.call("qmcp.SetFeatureAIManaged", {"name": "ai-work", "feature": key, "value": "1"})
++            r = self.call("qmcp.SetFeatureAIManaged", {"name": "ai-work", "feature": key, "value": "firefox.desktop"})
+             self.assertEqual(r, {"ok": False, "error": "feature.Set failed"})
+             r = self.call("qmcp.SpawnAIManagedQube", {"name": "ai-hub-x", "template": "ai-debian-13",
+                                                       "klass": []})
+@@ -476,14 +476,14 @@ class Funnel(Base):
+         vm.label = "gray"
+         vm.__dict__["_defaults"].discard("label")
+         key = sorted(services.FEATURE_KEYS)[0]
+-        vm.features[key] = "1"
++        vm.features[key] = "firefox.desktop"
+         with mock.patch.object(audit, "REFUSALS_PER_HOUR", 0):
+             for _ in range(3):
+                 self.assertEqual(self.call("qmcp.SetPropertyAIManaged",
+                                            {"name": "ai-work", "property": "label", "value": "gray"}),
+                                  {"ok": True})
+                 self.assertTrue(self.call("qmcp.SetFeatureAIManaged",
+-                                          {"name": "ai-work", "feature": key, "value": "1"})["ok"])
++                                          {"name": "ai-work", "feature": key, "value": "firefox.desktop"})["ok"])
+             self.assertEqual(self.logged(), [])
+             r = self.call("qmcp.SetPropertyAIManaged",
+                           {"name": "ai-work", "property": "label", "value": "blue"})

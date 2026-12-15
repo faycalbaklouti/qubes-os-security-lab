@@ -1,0 +1,66 @@
+diff --git a/dom0/qmcp/services.py b/dom0/qmcp/services.py
+index 1cc6aaa..40102f1 100644
+--- a/dom0/qmcp/services.py
++++ b/dom0/qmcp/services.py
+@@ -1166,6 +1166,23 @@ def _clone_target(app, who, src):
+     return slot, p
+ 
+ 
++def _hub_lead_copy(who, src) -> tuple:
++    """(is_lead_copy, is_anonymous_lead) when the hub clones a lead."""
++    if not who.is_hub():
++        return False, False
++    tags = core.tags_of(src)
++    lead_slots = projects.lead_slots(tags)
++    if projects.LEAD not in tags and not lead_slots:
++        return False, False
++    if projects.ANON in tags:
++        return True, True
++    try:
++        records = projects.load()
++    except (projects.ProjectsError, OSError):
++        return True, True
++    return True, any(records.get(s) is not None and records[s].anonymous for s in lead_slots)
++
++
+ def _clone_network(who, project, netvm) -> None:
+     """The hub's clone into a project sits on one of the project's worker
+     networks, as the project's members do (a lead's clone is judged by
+@@ -1221,7 +1238,15 @@ def svc_clone(app, call, req):
+     _claim_name(app, call, name)
+     # A clone is the same kind of qube as its source, so the source always
+     # answers for its own network — a cloned template stays off the network.
+-    netvm = _birth_netvm(app, call, {}, src, authoritative=True, slot=slot, project=project)
++    # A lead's network carries the operator's firewall (A8), which a copy in no
++    # slot does not keep: the hub's copy of a lead is born offline, and in
++    # normal mode cloning an anonymous project's lead is refused so its copy
++    # never leaves the project's anonymity gate or loses qmcp-anon.
++    lead_copy, anon_lead = _hub_lead_copy(who, src)
++    if anon_lead and not _hub_mode():
++        raise refuse("an anonymous project's lead cannot be cloned")
++    netvm = None if lead_copy else _birth_netvm(app, call, {}, src, authoritative=True,
++                                                slot=slot, project=project)
+     _clone_network(who, project, netvm)
+ 
+     call.fds.append(budget.acquire_create_lock())
+@@ -1238,13 +1263,18 @@ def svc_clone(app, call, req):
+     _reviewed(src)
+     _clone_base(who, src)
+     again, now = _clone_target(app, who, src)
++    lead_again, anon_again = _hub_lead_copy(who, src)
++    if anon_again and not _hub_mode():
++        raise refuse("an anonymous project's lead cannot be cloned")
+     if again != slot or core.is_template(src) != src_is_template \
++            or lead_again != lead_copy \
+             or (now is None) != (project is None) \
+             or (now is not None and now.label != project.label):
+         raise refuse("the source moved while this call waited; try again")
+     project = now
+-    _same_network(netvm, _birth_netvm(app, call, {}, src, authoritative=True, slot=slot,
+-                                      project=project), "source")
++    if not lead_copy:
++        _same_network(netvm, _birth_netvm(app, call, {}, src, authoritative=True, slot=slot,
++                                          project=project), "source")
+     _clone_network(who, project, netvm)
+     _check_budget(app, call, _estimate(budget.persistent_bytes, src),
+                   project if who.is_hub() else None)
