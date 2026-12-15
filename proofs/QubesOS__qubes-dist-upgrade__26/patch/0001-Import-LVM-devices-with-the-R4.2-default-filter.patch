@@ -1,0 +1,58 @@
+From 6974a16389495225e912690578cc2758e5ed46e9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:03:46 +0000
+Subject: [PATCH] Import LVM devices with the R4.2 default filter
+
+Stage 5 of the upgrade to R4.3 can add a running qube's volume to the
+LVM devices file in dom0. LVM in dom0 will then read metadata supplied
+by that qube on later scans.
+
+'vgimportdevices --all' adds the PVs of every complete volume group
+that LVM in dom0 finds. A qube can create a volume group on its own
+volume. If the volume is ephemeral or belongs to a non-LVM storage
+pool, LVM in dom0 finds that group. R4.2 hid both kinds of volume from
+LVM with the default global_filter of its lvm2 package (QSB-078). The
+lvm2 package of R4.3 has no such default.
+
+Apply that filter to the import, unless lvm.conf sets a global_filter.
+
+QubesOS/qubes-issues#9421
+---
+ scripts/qubes-dist-upgrade-r4.3.sh | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/qubes-dist-upgrade-r4.3.sh b/scripts/qubes-dist-upgrade-r4.3.sh
+index e8de43a..d61f462 100755
+--- a/scripts/qubes-dist-upgrade-r4.3.sh
++++ b/scripts/qubes-dist-upgrade-r4.3.sh
+@@ -562,8 +562,25 @@ if [ "$assumeyes" == "1" ] || confirm "-> Launch upgrade process?"; then
+         runuser -u "$user" -- qvm-appmenus --all --update
+ 
+         echo "---> (STAGE 5) Creating LVM devices cache"
+-        if [ -n "$(vgs)" ]; then
+-            vgimportdevices --all
++        # Import only devices that the default global_filter of the R4.2 lvm2
++        # package accepted (QSB-078), unless lvm.conf sets its own. vgs ignores
++        # global_filter while a devices file is in use, hence --devicesfile "".
++        lvm_filter=()
++        if ! lvmconfig --typeconfig current | grep -q '^\s*global_filter='; then
++            lvm_filter=(--config 'devices/global_filter=[
++                "a|^/dev/disk/by-id/dm-uuid-CRYPT-LUKS[12]-|",
++                "a|^/dev/nvme[0-9]+n[0-9]+(p[0-9]+)?$|",
++                "a|^/dev/sd[a-z]+[0-9]*$|",
++                "a|^/dev/md[0-9]+(p[0-9]+)?$|",
++                "r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-qubes|",
++                "r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-vm|",
++                "r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-.*@crypt$|",
++                "a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|",
++                "a|^/dev/loop[0-9]+p[0-9]+$|",
++                "r|.*|" ]')
++        fi
++        if [ -n "$(vgs --devicesfile "" "${lvm_filter[@]}")" ]; then
++            vgimportdevices --all "${lvm_filter[@]}"
+         else
+             lvmdevices --refresh --update
+         fi
+-- 
+2.43.0
+

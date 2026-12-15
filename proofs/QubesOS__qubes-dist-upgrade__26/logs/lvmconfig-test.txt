@@ -1,0 +1,41 @@
+lvm2-2.03.25-4.fc41.x86_64
+test in the script: lvmconfig --typeconfig current | grep -q '^\s*global_filter='
+--- 1: the value from the script as LVM parses it
+global_filter=["a|^/dev/disk/by-id/dm-uuid-CRYPT-LUKS[12]-|","a|^/dev/nvme[0-9]+n[0-9]+(p[0-9]+)?$|","a|^/dev/sd[a-z]+[0-9]*$|","a|^/dev/md[0-9]+(p[0-9]+)?$|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-qubes|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-vm|","r|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-.*@crypt$|","a|^/dev/disk/by-id/dm-uuid-CRYPT-PLAIN-trusted-crypt-|","a|^/dev/loop[0-9]+p[0-9]+$|","r|.*|"]
+rc=0
+--- 2: stock lvm.conf
+lvmconfig rc=0 stdout_lines=22 stderr_lines=0
+  -> script applies the R4.2 default
+--- 3: lvm.conf sets an accept-all array
+22:	global_filter="a|.*|"
+  -> script keeps the filter from the LVM config
+--- 4: lvm.conf sets a single string, no spaces
+22:	global_filter="a|.*|"
+  -> script keeps the filter from the LVM config
+--- 5: lvm.conf sets a two-rule array
+22:	global_filter=["a|^/dev/vd|","r|.*|"]
+  -> script keeps the filter from the LVM config
+--- 6: only devices/filter is set
+22:	filter="a|.*|"
+  -> script applies the R4.2 default
+--- 7: another setting whose value contains the name
+18:	prefix="global_filter= "
+  -> script applies the R4.2 default
+    (a test for the bare word would have read this as a filter: 1 matching line)
+--- 8: lvmlocal.conf sets it
+22:	global_filter="a|.*|"
+  -> script keeps the filter from the LVM config
+--- 9: unparsable lvm.conf
+Parse error at byte 114557 (line 2506): unexpected token
+  Failed to load config file /etc/lvm/lvm.conf
+  -> script applies the R4.2 default
+    then, as the script goes on:
+Parse error at byte 114557 (line 2506): unexpected token
+  Failed to load config file /etc/lvm/lvm.conf
+vgs rc=4
+Parse error at byte 114557 (line 2506): unexpected token
+  Failed to load config file /etc/lvm/lvm.conf
+lvmdevices rc=4
+total 8
+drwx------ 2 root root 4096 Jul 12  2024 .
+drwxr-xr-x 7 root root 4096 Dec 14 17:02 ..

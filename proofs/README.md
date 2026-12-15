@@ -323,3 +323,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-gui-daemon#198 | qubes-gui-daemon#198, revision: the microphone stream follows a detach while the qube doesn't read | see README | [README.md](QubesOS__qubes-gui-daemon__198-revision/README.md) |
 | QubesOS/qubes-core-admin#1013 | A backup restored in paranoid mode can get a PCI device through `sriov-pool` | see README | [README.md](QubesOS__qubes-core-admin__1013__sriov-pool-paranoid-restore/README.md) |
 | QubesOS/qubes-core-admin-linux#255 | dom0 initramfs: LVM limited to dom0's own disks, also in no-hostonly images (QubesOS/qubes-core-admin-linux#255) | see README | [README.md](QubesOS__qubes-core-admin-linux__255-no-hostonly/README.md) |
+| QubesOS/qubes-dist-upgrade#26 | R4.2 to R4.3 upgrade: stage 5 imports LVM devices with the R4.2 default filter | see README | [README.md](QubesOS__qubes-dist-upgrade__26/README.md) |
