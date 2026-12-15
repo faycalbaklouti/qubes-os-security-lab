@@ -1,0 +1,385 @@
+
+### image and partitions
+$ sha256sum /work/img/root.img
+e5f351175cbcbf4deb367230a68db8b9a3bfcd712a23c59246c325915bda2fb5  /work/img/root.img
+[rc=0]
+$ mmls /work/img/root.img
+DOS Partition Table
+Offset Sector: 0
+Units are in 512-byte sectors
+
+      Slot      Start        End          Length       Description
+000:  Meta      0000000000   0000000000   0000000001   Primary Table (#0)
+001:  -------   0000000000   0000000063   0000000064   Unallocated
+002:  000:000   0000000064   0000532543   0000532480   EFI File System (0xef)
+003:  000:003   0000532544   0012582911   0012050368   OpenBSD (0xa6)
+[rc=0]
+$ mmls -t bsd -o 532544 /work/img/root.img
+BSD Disk Label
+Offset Sector: 532544
+Units are in 512-byte sectors
+
+      Slot      Start        End          Length       Description
+000:  002       0000000000   0012582911   0012582912   Unused (0x00)
+001:  Meta      0000000001   0000000001   0000000001   Partition Table
+002:  008       0000000064   0000532543   0000532480   MSDOS (0x08)
+003:  000       0000532544   0011534335   0011001792   4.2BSD (0x07)
+004:  001       0011534336   0012582911   0001048576   Swap (0x01)
+[rc=0]
+$ fsstat -o 532544 root.img (head)
+FILE SYSTEM INFORMATION
+--------------------------------------------
+File System Type: UFS 2
+Last Written: 2026-12-13 22:34:33 (UTC)
+Last Mount Point: /build/rel1/img/mnt
+Volume Name: 
+System UID: 0
+
+METADATA INFORMATION
+--------------------------------------------
+Inode Range: 0 - 699840
+Root Directory: 2
+Num of Avail Inodes: 681956
+Num of Directories: 1188
+
+### top of the root file system
+$ fls -o 532544 root.img
+l/l 5:	home
+d/d 570240:	home.tmpl
+d/d 129600:	usr
+d/d 51840:	altroot
+d/d 622080:	bin
+d/d 233280:	dev
+d/d 518400:	etc
+d/d 311040:	mnt
+d/d 388800:	root
+d/d 259200:	sbin
+d/d 77760:	tmp
+d/d 414720:	var
+r/r 3:	.cshrc
+r/r 4:	.profile
+r/r 7:	boot
+r/r 9:	bsd.xen
+r/r 6:	bsd.xen.t13
+r/r 8:	bsd.xen.prev
+d/d 596160:	rw
+r/- * 10:	ZEROFILL
+V/V 699840:	$OrphanFiles
+
+### accounts: password field and shell (hashes would show as HASH)
+root:*:0:0:/root:/bin/ksh
+build:*:21:21:/var/empty:/bin/ksh
+user:*:1000:1000:/home/user:/bin/ksh
+accounts with a password hash: 0
+wheel:*:0:root
+operator:*:5:root
+users:*:10:
+user:*:1000:
+
+### SSH material in the image
+$ ls -la etc/ssh
+total 16
+drwxr-xr-x  2 nobody nogroup 4096 Dec 14 11:02 .
+drwxr-xr-x 20 nobody nogroup 4096 Dec 14 11:02 ..
+-rw-r--r--  1 nobody nogroup 1434 Dec 14 11:02 ssh_config
+-rw-r--r--  1 nobody nogroup 2507 Dec 14 11:02 sshd_config
+[rc=0]
+authorized_keys files and sizes:
+0 /home.tmpl/user/.ssh/authorized_keys
+0 /etc/skel/.ssh/authorized_keys
+0 /root/.ssh/authorized_keys
+0 /rw/home/user/.ssh/authorized_keys
+
+### services: /etc/rc.conf.local, and the defaults of sshd, ntpd, pf in the stock /etc/rc.conf
+$ cat etc/rc.conf.local
+pkg_scripts=qubes_late
+qubes_late_flags=qubes_update_check qubes_audio qubes_gui
+sndiod_flags=NO
+[rc=0]
+24:dhcpleased_flags=
+37:inetd_flags=NO
+50:ntpd_flags=
+59:resolvd_flags=
+65:slaacd_flags=
+67:smtpd_flags=
+68:sndiod_flags=
+72:sshd_flags=
+77:unwind_flags=NO
+82:xenodm_flags=NO		# on some architectures, you must also
+97:pf=YES			# Packet filter / NAT
+
+### /etc/rc.local
+$ cat etc/rc.local
+/usr/local/sbin/qubes-rw-setup >> /var/log/qubes-rw.log 2>&1
+sysctl kern.version hw.ncpu hw.ncpufound hw.physmem > /var/log/obsd-boot.txt; dmesg >> /var/log/obsd-boot.txt
+# qubes-agents (lab): qubesdb, then qrexec
+mkdir -p /var/run/qubes /var/log/qubes
+# (lab, 2026-11-22): qubes-supervise starts qubesdb-daemon, then qrexec-agent, and restarts them
+(/usr/local/sbin/qubes-supervise >> /var/log/qubes/supervise.log 2>&1 < /dev/null &)
+sleep 3; /usr/local/sbin/qubes-set-timezone; [ "$(/usr/local/bin/qubesdb-read /qubes-vm-type 2>/dev/null)" = TemplateVM ] && inetd /etc/inetd.conf.qubes-updates
+# Xen: announce PV poweroff, which OpenBSD xen(4) never writes
+hostctl control/feature-poweroff 1
+# lab: the uplink from qubesdb, then the netvm side (each exits if it has nothing to do)
+(/usr/local/sbin/qubes-setup-network; /usr/local/sbin/qubes-xnb-net) > /dev/null 2>&1 &
+
+# Qubes time from dom0, once the agent is up
+(sleep 20; /usr/local/sbin/qubes-sync-time) &
+[ -x /rw/config/rc.local ] && /rw/config/rc.local
+# Qubes: name the qube from qubesdb (owner's corrected line 2026-11-29)
+n=$(/usr/local/bin/qubesdb-read /name 2>/dev/null); if [ -n "$n" ]; then hostname "$n"; [ "$(cat /etc/myname 2>/dev/null)" = "$n" ] || echo "$n" > /etc/myname; fi
+# Qubes: rc finished (retro A1); keep this the last line
+date +%s > /var/run/qubes-rc-done
+[rc=0]
+
+### /etc/pf.conf
+$ cat etc/pf.conf
+#	$OpenBSD: pf.conf,v 1.55 2017/12/03 20:40:04 sthen Exp $
+#
+# See pf.conf(5) and /etc/examples/pf.conf
+
+set skip on lo
+
+block return	# block stateless traffic
+pass		# establish keep-state
+
+# By default, do not permit remote connections to X11
+block return in on ! lo0 proto tcp to port 6000:6010
+
+# Port build user does not need network
+block return out log proto {tcp udp} user _pbuild
+[rc=0]
+
+### other defaults
+$ cat etc/installurl
+https://cdn.openbsd.org/pub/OpenBSD
+[rc=0]
+$ grep -v '^#' etc/ntpd.conf
+servers pool.ntp.org
+server time.cloudflare.com
+sensor *
+constraint from "9.9.9.9"              # quad9 v4 without DNS
+constraint from "2620:fe::fe"          # quad9 v6 without DNS
+constraints from "www.google.com"      # intentionally not 8.8.8.8
+$ cat etc/inetd.conf.qubes-updates
+# (LAB): the updates proxy for OpenBSD templates, as Linux's qubes-updates-proxy-forwarder on 8082
+127.0.0.1:8082	stream	tcp	nowait	root	/usr/local/bin/qrexec-client-vm	qrexec-client-vm @default qubes.UpdatesProxy
+[rc=0]
+$ cat etc/qubes/pkg-repo.conf
+# /etc/qubes/pkg-repo.conf: the signed package repository of the Qubes VM agent and of our Xen kernel
+# (qubes-vm-agent, qubes-vm-kernel-xen; LAB, 2026-12-11). Installed from
+# /usr/local/share/examples/qubes/pkg-repo.conf as a @sample: an edited copy is kept across updates.
+# Off while 'url' is empty (the repository is not hosted yet: owner's decision). When set, the update runner and
+# the update check run a second pass for our packages only, through the updates proxy:
+#   PKG_PATH=<url> pkg_add -u qubes-vm-agent [qubes-vm-kernel-xen]   (the OpenBSD mirror pass is pkg_add's own)
+# Packages there must be signed with a key in /etc/signify that pkg_add trusts; pkg_add refuses anything else.
+# This release ships no such key: in this drop the agent is updated with new template packages.
+# Example: url=http://<host>/openbsd/%v/%a/
+url=
+[rc=0]
+$ cat etc/boot.conf
+boot /bsd.xen
+[rc=0]
+$ cat etc/fstab
+e7ac6dbf24ee2e63.a / ffs rw 1 1
+e7ac6dbf24ee2e63.b none swap sw 0 0
+[rc=0]
+$ cat etc/myname
+obsd-img5b
+[rc=0]
+doas.conf present: no
+$ ls etc/signify | grep -v '^openbsd-'  (keys that are not OpenBSD's)
+[none above means only OpenBSD keys]
+root's crontab (non-comment lines):
+SHELL=/bin/sh
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+HOME=/var/log
+0	*	*	*	*	/usr/bin/newsyslog
+30	1	*	*	*	/bin/sh /etc/daily
+30	3	*	*	6	/bin/sh /etc/weekly
+30	5	1	*	*	/bin/sh /etc/monthly
+17	*/6	*	*	*	/usr/local/sbin/qubes-sync-time
+
+### qrexec services and their configuration
+r/rrwxr-xr-x 0:0 143 /etc/qubes-rpc/qubes.Filecopy
+r/rrwxr-xr-x 0:0 671 /etc/qubes-rpc/qubes.InstallUpdatesGUI
+r/rrwxr-xr-x 0:0 291 /etc/qubes-rpc/qubes.PostInstall
+r/rrwxr-xr-x 0:0 570 /etc/qubes-rpc/qubes.ResizeDisk
+r/rrwxr-xr-x 0:0 603 /etc/qubes-rpc/qubes.SetDateTime
+r/rrwxr-xr-x 0:0 1734 /etc/qubes-rpc/qubes.USBAttach
+r/rrwxr-xr-x 0:0 783 /etc/qubes-rpc/qubes.USBDetach
+r/rrwxr-xr-x 0:0 574 /etc/qubes-rpc/qubes.VMExec
+r/---------- 0:0 0 /etc/qubes-rpc/ai.Exec (deleted)
+r/rrwxr-xr-x 0:0 455 /etc/qubes-rpc/qubes.VMRootExec
+r/rrwxr-xr-x 0:0 411 /etc/qubes-rpc/qubes.VMRootShell
+r/rrwxr-xr-x 0:0 348 /etc/qubes-rpc/qubes.VMShell
+r/rrwxr-xr-x 0:0 797 /etc/qubes-rpc/qubes.WaitForNetworkUplink
+r/rrwxr-xr-x 0:0 410 /etc/qubes-rpc/qubes.WaitForRunningSystem
+r/rr-xr-xr-x 0:0 2635 /etc/qubes-rpc/qubes.GetAppmenus
+r/rr-xr-xr-x 0:0 1347 /etc/qubes-rpc/qubes.GetImageRGBA
+r/rr-xr-xr-x 0:0 226 /etc/qubes-rpc/qubes.SelectDirectory
+r/rr-xr-xr-x 0:0 204 /etc/qubes-rpc/qubes.SelectFile
+r/rr-xr-xr-x 0:0 313 /etc/qubes-rpc/qubes.SetMonitorLayout
+r/rr-xr-xr-x 0:0 812 /etc/qubes-rpc/qubes.ShowInTerminal
+r/rr-xr-xr-x 0:0 616 /etc/qubes-rpc/qubes.StartApp
+r/rr-xr-xr-x 0:0 760 /etc/qubes-rpc/qubes.VMExecGUI
+r/rr-xr-xr-x 0:0 1655 /etc/qubes-rpc/qubes.WaitForSession
+d/drwxr-xr-x 0:0 512 /etc/qubes/rpc-config
+r/rrw-r--r-- 0:0 18 /etc/qubes/rpc-config/qubes.VMRootExec
+r/rrw-r--r-- 0:0 18 /etc/qubes/rpc-config/qubes.VMRootShell
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.SelectDirectory
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.SelectFile
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.ShowInTerminal
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.StartApp
+r/rr--r--r-- 0:0 19 /etc/qubes/rpc-config/qubes.VMExecGUI
+d/drwxr-xr-x 0:0 512 /etc/qubes/post-install.d
+r/rrwxr-xr-x 0:0 1844 /etc/qubes/post-install.d/10-qubes-agent-features.sh
+r/rrwxr-xr-x 0:0 1400 /etc/qubes/post-install.d/10-qubes-agent-rpc.sh
+r/rrwxr-xr-x 0:0 159 /etc/qubes/post-install.d/90-qubes-agent.sh
+r/rr-xr-xr-x 0:0 1925 /etc/qubes/post-install.d/20-qubes-gui-features.sh
+r/rrw-r--r-- 0:0 844 /etc/qubes/pkg-repo.conf
+d/drwxr-xr-x 0:0 512 /etc/qubes/vmshell.d
+r/rr--r--r-- 0:0 1885 /etc/qubes/vmshell.d/20-qubes-gui.sh
+
+### installed packages
+bzip2-1.0.8p0
+gettext-runtime-1.0
+libffi-3.8.0
+libiconv-1.19
+libunistring-0.9.7
+lz4-1.10.0
+png-1.6.59
+python-3.14.7p0
+qubes-vm-agent-0.1.6.14
+qubes-vm-gui-agent-0.1.0.7
+qubes-vm-kernel-xen-8.0.35.4
+quirks-7.227
+sqlite3-3.53.2
+updatedb-0p0
+xz-5.8.4
+zstd-1.5.7p0
+
+### setuid and setgid files outside the OpenBSD base sets
+r/rr-sr-xr-x 0:7 75744 /usr/local/libexec/qubes/qfile-unpacker
+
+### Xen device nodes
+d/drwxr-xr-x 0:0 /dev/xen
+c/crw------- 0:0 /dev/xen/evtchn
+c/crw------- 0:0 /dev/xen/xenbus
+c/crw------- 0:0 /dev/xen/xenstore
+c/crw------- 0:0 /dev/xen/gntdev
+
+### base patches recorded in the image (/var/syspatch) and build dates of base files
+entries under /var/syspatch: 0
+modification dates of regular files in /bin /sbin /usr/bin /usr/sbin /usr/lib /usr/libexec:
+    785 2026-10-07
+modification dates of regular files in /usr/X11R6/bin and /usr/X11R6/lib:
+     11 2006-11-25
+     95 2006-11-26
+      6 2008-10-13
+      1 2010-10-31
+      1 2019-07-27
+      2 2021-09-01
+     16 2024-04-28
+      1 2026-05-09
+      2 2026-07-12
+   1679 2026-10-07
+      2 2026-12-13
+2026-10-07 4084640 /usr/lib/libc.so.104.0
+2026-10-07 301832 /usr/lib/libz.so.7.2
+2026-10-07 1748088 /usr/lib/libssl.so.60.2
+2026-10-07 3049880 /usr/X11R6/bin/Xorg
+2026-10-07 1562376 /usr/X11R6/lib/libX11.so.19.0
+2026-10-07 88032 /usr/X11R6/lib/libXpm.so.10.0
+2026-10-07 673904 /usr/sbin/sshd
+
+### kernels
+$ sha256sum bsd.xen bsd.xen.prev bsd.xen.t13 usr/local/share/qubes/kernel/bsd.xen
+3ae4605e200fe126a8b30376ba036c22eb1ec7bbe524a669cf9f4fab9259190b  bsd.xen
+bfd95071c9b395f0212b3d5a8297da0641d9bfbad99dfe77015bbb33476015cf  bsd.xen.prev
+e55d6384a8a2c85552fd408f4a726455f24912674e1f949fa04a30a02b7a8bc8  bsd.xen.t13
+3ae4605e200fe126a8b30376ba036c22eb1ec7bbe524a669cf9f4fab9259190b  usr/local/share/qubes/kernel/bsd.xen
+[rc=0]
+bsd.xen: OpenBSD 8.0 (GENERIC.MP) #0: Sat Dec 12 21:16:49 CST 2026
+bsd.xen.prev: OpenBSD 8.0 (GENERIC.MP) #0: Tue Dec  1 23:57:24 CST 2026
+bsd.xen.t13: OpenBSD 8.0 (GENERIC.MP) #3: Thu Nov 26 01:46:22 UTC 2026
+$ cat usr/local/share/qubes/kernel/BUILD.txt
+qubes-vm-kernel-xen-8.0.35.4: GENERIC.MP from /build/sets/src/sys.tar.gz (signed 8.0), errata <= 035 (26, kernel 26) from /build/kern-rebase-80s/in/er, series /build/kx/series-035.4 (33 patches)
+bsd.xen 3ae4605e200fe126a8b30376ba036c22eb1ec7bbe524a669cf9f4fab9259190b
+built 2026-12-13T03:17:21Z
+[rc=0]
+errata in the kernel package: 001_ppp 003_aesgmac 004_video 008_pffq 009_unveil 012_syszlib 014_kbind 016_tcpsack 017_tcpsyn 018_nd6dad 019_wscons 021_pty 022_kqueue 023_vnode 024_swpgonly 025_mxcsr 026_wsdelete 027_sppp 028_tcpqlen 029_tcpfinwait 030_uvmiomin 031_pfkeyunref 032_sysvmin 033_tcpfinkeep 034_pfscrub 035_pfafto 
+
+### Qubes binaries: dynamic or static
+STATIC   /usr/local/libexec/qubes/qubes-img-rgba (2138592 bytes)
+STATIC   /usr/local/libexec/qubes/qubes-set-monitor-layout (1664184 bytes)
+STATIC   /usr/local/libexec/qubes/qgui-xwin (1391560 bytes)
+dynamic  /usr/local/bin/qubes-gui: libX11.so.19.0 libXdamage.so.4.0 libXcomposite.so.4.0 libXcursor.so.5.1 libXfixes.so.6.1 libpng.so.18.2 libz.so.7.2 libm.so.10.1 libunistring.so.0.1 libiconv.so.7.2 libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qrexec-agent: libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/bin/qrexec-client-vm: libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/sbin/qubesdb-daemon: libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qubes-audio-agent: libpthread.so.28.1 libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qfile-unpacker: libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qfile-agent: libc.so.104.0 
+dynamic  /usr/local/libexec/qubes/qvhci-import: libpthread.so.28.1 libc.so.104.0 
+libraries named inside qubes-img-rgba:  libpng version 1.6.59; libXpm symbols: 18
+
+### file-receive program: strings from the patched source, and what it imports
+Error restoring root for chroot
+Refusing to receive files: %s is not on a nodev file system
+Refusing to change to UID other than the caller's UID
+Error setting effective user ID
+Refusing to receive files: %s is not on a nosuid file system
+Error chroot to %s
+chroot fork initgroups seteuid setgid setuid statfs 
+r/rr-sr-xr-x 0:7 75744 /usr/local/libexec/qubes/qfile-unpacker
+
+### image against the published source
+agent package files: 40 identical, 0 different, 0 missing in the image
+SAME  openbsd/agent/base/qubes-firewall-pf -> /usr/local/lib/qubes-agent/qubes-firewall-pf
+DIFF  openbsd/agent/base/qubes-setup-network -> /usr/local/sbin/qubes-setup-network
+DIFF  openbsd/agent/base/qubes-xnb-net -> /usr/local/sbin/qubes-xnb-net
+DIFF  openbsd/agent/base/qubesdb.py -> /usr/local/lib/qubes-agent/qubesdb.py
+SAME  openbsd/agent/svc/qubes-vmexec -> /usr/local/bin/qubes-vmexec
+SAME  openbsd/agent/svc/qubes.WaitForNetworkUplink -> /etc/qubes-rpc/qubes.WaitForNetworkUplink
+SAME  openbsd/agent/svc/qubes.WaitForRunningSystem -> /etc/qubes-rpc/qubes.WaitForRunningSystem
+SAME  openbsd/agent/time-service/qubes.SetDateTime -> /etc/qubes-rpc/qubes.SetDateTime
+SAME  openbsd/agent/time-service/qubes-sync-time -> /usr/local/sbin/qubes-sync-time
+SAME  common/audio-sndio/rc/openbsd/qubes_audio -> /etc/rc.d/qubes_audio
+the three differing scripts, source against image:
+-# is always FE-FF-FF-FF-FF-FF), the default route and /etc/resolv.conf. Honours the Qubes services
++# is always fe:ff:ff:ff:ff:ff), the default route and /etc/resolv.conf. Honours the Qubes services
+-QDB=/root/qa/bin/qubesdb-read
++QDB=/usr/local/bin/qubesdb-read
+-of the OpenBSD lab build (/root/qa/bin)
++of the OpenBSD lab build (/usr/local/bin)
+-B = '/root/qa/bin/'
++B = '/usr/local/bin/'
+-#    send to the gateway's MAC, FE-FF-FF-FF-FF-FF). Since v6 each xnbN also answers ARP for the gateway
++#    send to the gateway's MAC fe:ff:ff:ff:ff:ff). Since v6 each xnbN also answers ARP for the gateway
+-# v6.1 (review, 2026-11-23): finding 5, a client's addresses from the backend's "ip" key
++# v6.1 (review guest-bsd-review-bd24, 2026-11-23): finding 5, a client's addresses from the backend's "ip" key
+$ sha256sum usr/local/libexec/qubes/vmexec.py usr/local/lib/qubes-agent/qubesagent/firewall.py
+de491f0173b977ff63d612c5035e352de01c06e2a96b39336f71f39f0a5ee544  usr/local/libexec/qubes/vmexec.py
+1c7f00bc60cbb5b6d240e46fa70815665607ccc0cb4e8f8f96eb90005c75396d  usr/local/lib/qubes-agent/qubesagent/firewall.py
+[rc=0]
+
+### net qube code that is in the image
+r/rrw-r--r-- 0:0 25712 /usr/local/lib/qubes-agent/qubesagent/firewall.py
+r/rrwxr-xr-x 0:0 7750 /usr/local/lib/qubes-agent/qubes-firewall-pf
+r/rrwxr-xr-x 0:0 12211 /usr/local/sbin/qubes-xnb-net
+r/rrwxr-xr-x 0:0 8600 /usr/local/sbin/xnb-proxyarp
+etc/rc.local:11:(/usr/local/sbin/qubes-setup-network; /usr/local/sbin/qubes-xnb-net) > /dev/null 2>&1 &
+etc/qubes/post-install.d/10-qubes-agent-features.sh:7:#   qubes-firewall=1 and supported-service.qubes-firewall / qubes-network when the netvm side is installed
+etc/qubes/post-install.d/10-qubes-agent-features.sh:8:#   (qubes-xnb-net and qubes-firewall-pf);
+etc/qubes/post-install.d/10-qubes-agent-features.sh:18:if [ -x /usr/local/sbin/qubes-xnb-net ] && [ -x /usr/local/lib/qubes-agent/qubes-firewall-pf ]; then
+etc/qubes/post-install.d/10-qubes-agent-features.sh:19:	fr qubes-firewall=1 supported-service.qubes-firewall=1 supported-service.qubes-network=1
+etc/qubes/post-install.d/10-qubes-agent-features.sh:21:	fr qubes-firewall=0
+
+### leftovers
+r/rrwxr-xr-x 0:0 231792 /usr/local/libexec/qubes/qrexec-fork-server
+d/---------- 0:0 0 /usr/local/libexec/ai-exec (deleted)
+r/---------- 0:0 0 /etc/qubes-rpc/ai.Exec (deleted)
+r/rrwxr-xr-x 0:0 33482922 /bsd.xen.t13
+r/rrw-r--r-- 0:0 33507445 /bsd.xen.prev
+var/mail/root: From deraadt@do-not-reply.openbsd.org Tue Oct 20 08:00:00 MDT 2026
+INSPECT-IMAGE-END

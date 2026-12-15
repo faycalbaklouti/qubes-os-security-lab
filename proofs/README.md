@@ -342,3 +342,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | gitlab.freedesktop.org/virgl/virglrenderer: | The amdgpu native context in virglrenderer accepts a blob of the wrong size for a GEM buffer | see README | [README.md](virgl__virglrenderer__amdgpu-gem-blob-size/README.md) |
 | QubesOS/qubes-issues#11369 | Re-check of the measurements for QubesOS/qubes-issues#11369 | see README | [README.md](QubesOS__qubes-issues__11369-recheck/README.md) |
 | security@xenproject.org | Five Xen bugs re-run on staging e1b61f9f54f7 (15 December 2026) | see README | [README.md](xenproject__xen__kits-2026-12-15/README.md) |
+| Nio692001/qubes-bsd-guests | OpenBSD template, drops 1 and 2: OpenBSD's published errata missing, and an update check that doesn't start | see README | [README.md](Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md) |
