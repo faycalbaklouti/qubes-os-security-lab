@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-15 05:49 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-15 06:48 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -32,7 +32,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-14 21:19 | no |  |  |
-| `COUNCIL` | 2026-12-15 05:48 | no |  |  |
+| `COUNCIL` | 2026-12-15 06:45 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-15 02:18 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -58,6 +58,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PROOFS-07` | 2026-12-14 20:40 | no |  |  |
 | `DOCS-WORKAROUNDS` | 2026-12-14 19:30 | no |  |  |
 | `DRIVER-SMOKE-20261215` | 2026-12-15 01:10 | no |  |  |
+| `DRIVER-SMOKE-20261215B` | 2026-12-15 06:46 | no |  |  |
 | `DUP-999-ROOTCAUSE` | 2026-12-14 13:12 | yes |  | DUP-999-ROOTCAUSE summary |
 | `E-lab-freshness` | 2026-12-12 12:48 | yes |  | Lane E: lab freshness and new advisories (2026-12-12) |
 | `EXP-11352-ORDER` | 2026-12-14 19:08 | yes |  | EXP-11352-ORDER: can traffic leak through sys-firewall while it starts up or shuts down? |
@@ -192,19 +193,21 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `EXP-U54-BSD-GUESTS` | 2026-12-14 13:19 | yes |  | EXP-U54-BSD-GUESTS: "OpenBSD 8.0 template for Qubes OS 4.3: tester drop 1" under the Qubes threat model |
 | `EXP-U54-BSD-GUESTS-ver` | 2026-12-14 14:10 | yes | verdicts.json | EXP-U54-BSD-GUESTS-ver: Independent Adversarial Verification of EXP-U54-BSD-GUESTS |
 | `EXP-U55` | 2026-12-15 04:36 | yes |  | EXP-U55: Xen MSI-X descriptor lifetime (`EXP-U39-08`) and stale table entry (`EXP-U39-09`) |
+| `EXP-U55-ver` | 2026-12-15 05:53 | yes | verdicts.json | EXP-U55-ver: verification of EXP-U55 (Xen MSI-X descriptor race, stale MSI-X table entry) |
 | `EXP-U56` | 2026-12-15 02:34 | no |  |  |
-| `EXP-U57` | 2026-12-15 05:41 | no |  |  |
+| `EXP-U57` | 2026-12-15 06:29 | no |  |  |
 | `EXP-U58` | 2026-12-15 02:33 | no |  |  |
 | `EXP-U59` | 2026-12-15 03:48 | yes |  | EXP-U59: Net and Firewall Qubes on Minimal and Whonix Templates |
 | `EXP-U59-ver` | 2026-12-15 05:14 | yes | verdicts.json | EXP-U59-ver: independent verification of EXP-U59 (net and firewall qubes on minimal and Whonix templates) |
 | `EXP-U6` | 2026-12-12 19:01 | yes |  | EXP-U6 — Qubes OS 4.3.2 networking, firewall, updates-proxy and USB-proxy configuration review |
 | `EXP-U62` | 2026-12-15 03:09 | yes |  | EXP-U62 Summary: `qubes-vm-update` and Qubes Update Output Handling |
 | `EXP-U62-ver` | 2026-12-15 04:09 | yes | verdicts.json | EXP-U62-ver: verification of EXP-U62 (qubes-vm-update and Qubes Update output handling) |
-| `EXP-U63` | 2026-12-15 05:15 | no |  |  |
-| `EXP-U64` | 2026-12-15 03:26 | no |  |  |
+| `EXP-U63` | 2026-12-15 06:29 | no |  |  |
+| `EXP-U64` | 2026-12-15 06:11 | yes |  | EXP-U64 Summary: coreboot and Dasharo on Emulated q35 with swtpm (Measured Boot, Verified Boot, Setup Options, Updates, and Qubes R4.3.2 AEM) |
 | `EXP-U65` | 2026-12-15 05:33 | yes |  | EXP-U65 summary: KDE Plasma in dom0 with qube windows |
-| `EXP-U65-ver` | 2026-12-15 05:46 | no |  |  |
+| `EXP-U65-ver` | 2026-12-15 06:15 | yes | verdicts.json | EXP-U65-ver: Independent Adversarial Verification Summary |
 | `EXP-U66` | 2026-12-15 05:09 | yes |  | EXP-U66: `Nio692001/qubes-bsd-guests` beyond OpenBSD drop 1 (Redox check, OpenBSD drop 2, and live clipboard, audio, and USB paths) |
+| `EXP-U66-ver` | 2026-12-15 06:34 | yes | verdicts.json | EXP-U66-ver: cross-family verification of EXP-U66 (qubes-bsd-guests, OpenBSD tester drop 2) |
 | `EXP-U7` | 2026-12-12 16:27 | yes |  | EXP-U7: cross-component chains, the shipped policy and RPC matrix, and R4.3 features |
 | `EXP-U7-ver` | 2026-12-12 19:21 | yes | verdicts.json | EXP-U7-ver: Cross-Provider Sceptical Verification & Built-RPM E2E Summary |
 | `EXP-U8` | 2026-12-12 15:59 | yes |  | Lane EXP-U8 — Deep Security Audit Summary (12 Dec 2026) |
@@ -338,7 +341,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-15 04:15 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-15 05:57 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |

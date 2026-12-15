@@ -25,6 +25,9 @@ MAX_ERROR_STREAK = int(os.environ.get("LANE_MAX_ERROR_STREAK", "20"))
 # A model stream cut mid-reply leaves the session busy with no further events (34 lanes after the bridge died in the
 # 14 Dec 23:13 UTC OOM). Status spinners keep firing on their own, so they don't count as activity.
 EVENT_STALL = int(os.environ.get("LANE_EVENT_STALL", "3600"))
+# An idle session whose omo stopped reading its input answers a nudge with no event at all; without this check the
+# driver kept nudging such sessions for 16 x 30 min (two lanes on lanes4, 14-15 Dec).
+NUDGE_DEAD = int(os.environ.get("LANE_NUDGE_DEAD", "600"))
 UI_NOISE = ("setStatus", "setWidget", "notify")
 NUDGE = ("Orchestrator check: your one-line STATUS file is not written yet. If you are waiting on a job, a lab or a "
          "monitor, check its state directly now (a monitor you started may have died), then continue the work until "
@@ -83,7 +86,7 @@ def main():
 
         threading.Thread(target=reader, daemon=True).start()
         send({"id": "p0", "type": "prompt", "message": prompt})
-        started, nudges = time.time(), 0
+        started, nudges, nudge_at = time.time(), 0, None
         while True:
             time.sleep(15)
             with lock:
@@ -97,6 +100,9 @@ def main():
                 break
             if busy and time.time() - last_event > EVENT_STALL:
                 reason = f"busy with no session events for {int((time.time() - last_event) / 60)} min"
+                break
+            if nudge_at and last_event < nudge_at and time.time() - nudge_at > NUDGE_DEAD:
+                reason = f"no session event for {int((time.time() - nudge_at) / 60)} min after a nudge"
                 break
             if time.time() - started > MAX_HOURS * 3600:
                 reason = "max hours"
@@ -113,6 +119,7 @@ def main():
                     break
                 nudges += 1
                 send({"id": f"nudge{nudges}", "type": "prompt", "message": NUDGE})
+                nudge_at = time.time()
                 with lock:
                     state["idle_since"] = time.time()
         write_log(f"## driver end: {reason}\n")
