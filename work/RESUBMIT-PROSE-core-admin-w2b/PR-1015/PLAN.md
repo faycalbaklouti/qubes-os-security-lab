@@ -59,4 +59,7 @@ the qubesd restart case (two arms), each from traces.md as published. Link: PROO
 
 ## Decision (after round 1)
 
-(filled after the plan round)
+Option B without the 333 s figure: symptom, then the four grounds (with "controls what the disposable sends"), the
+cause and the hand-out-time check with its reason, the tag limit and the restart behaviour narrowed to templates with
+their own rules, then verification naming 4.3.53 and the unit-only main. One fold per run, plus unit and CI. No word
+targets. Answers: council/round-1-RESPONSES.md.

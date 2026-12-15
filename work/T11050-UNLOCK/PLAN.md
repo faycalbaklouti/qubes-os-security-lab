@@ -10,11 +10,13 @@ Reporter bickelj (Aug 2026, labels P: default, needs diagnosis, affects-4.3). Tw
 No other diagnosis, reply or PR since. Our only queued item is the held CT-20261214 (superseded by this one).
 
 ## What the test showed (proof folder, nested Qubes OS 4.3.2 VM, xfce4-screensaver 4.18.4, xss-lock 0.3.0)
-- Scenarios as in the report: Lock Screen then unlock; Lock Screen, suspend, resume, unlock; suspend from an
-  unlocked desktop; Switch User and back; plus Lock Screen and Switch User unlocked within about 4 s.
-  With xss-lock running and with it stopped; at least two valid runs per scenario and setting (table on the
-  proof page). Each run asked for the passphrase once: at the xfce4-screensaver dialog, or at the lightdm
-  greeter after Switch User (logging in there also unlocked the session, no second prompt).
+- The four scenarios of the report (Lock Screen then unlock; Lock Screen, suspend, resume, unlock; suspend
+  from an unlocked desktop; Switch User and back) ran with xss-lock running and with it stopped. Two extra
+  checks (Lock Screen and Switch User, unlocked within about 4 s) ran with xss-lock running only. Unlocking
+  took the passphrase once each time: at the xfce4-screensaver dialog, or at the lightdm greeter after Switch
+  User (logging in there also unlocked the session, no second prompt).
+- Frames taken about three times a second after each passphrase entry and each resume never show one lock
+  screen replacing the other; after each valid resume the screen was locked.
 - The unlock problem did not reproduce. The xflock4 trace shows every call took the xfce4-screensaver branch
   and returned 0 (no fall-through to another locker).
 - xss-lock requests another lock about 5 s after each lock (xfce4-screensaver's DPMS standby counts as a
@@ -25,28 +27,29 @@ No other diagnosis, reply or PR since. Our only queued item is the held CT-20261
 
 ## Options
 A. Acknowledgment only (the fallback facts): sorry, the test above checked locking, not unlocking.
-B. Acknowledgment plus the result in two sentences: what was tried, with and without xss-lock, one passphrase
-   each time, so not reproduced in a VM; what the VM lacks (lid switch, real GPU); proof link.
+B. Acknowledgment plus the result in a few short sentences: what was tried, with and without xss-lock, that
+   unlocking took one passphrase and didn't switch lock screens, that it didn't reproduce on Qubes OS
+   installed in a virtual machine without a lid switch or real GPU, and the proof link.
 C. B plus mechanism detail: the extra xss-lock lock 5 s after each lock, and the #3898 menu case.
 
 ## Trade-offs
-A is the smallest, but leaves the reported unlock problem untested, and "needs diagnosis" gets nothing. B gives a negative result that saves others from repeating the VM test, at about 60 words. C answers
+A is the smallest, but leaves the reported unlock problem untested, and "needs diagnosis" gets nothing. B gives a negative result that saves others from repeating the virtual-machine test, in one short paragraph. C answers
 the issue title's theory (the duplicate lock) but adds a mechanism nobody asked about and a side issue (#3898)
 that raises questions the reply doesn't answer; both belong on the proof page.
 
 ## Maintainers' preference (evidence)
-- Replies maintainers approve have a median of 13 words; one reference, no recap (qubes-description-quality
-  D5.1, PR study). marmarek's own reply here is one sentence.
+- Short replies with one reference and no recap (qubes-description-quality D5.1); for a triage comment the
+  qubes-issues reply norms (ISSUES.md s. 6) are the closer reference than the PR-reply median. marmarek's own
+  reply here is one sentence: https://github.com/QubesOS/qubes-issues/issues/11050#issuecomment-7675396420
 - ISSUE-FIX-RULES: a reply with a reproduction result only if it clearly helps maintainers; the orchestrator:
   if the problem does not reproduce, a short acknowledgment that our earlier test checked the wrong thing.
 - marmarek corrected the subject, not the length, so the reply should answer his point first.
 
-## Choice (before council)
-B, short: correction first ("I misread the report", no apology sentence: D1.5), then one or two sentences of
-result and limits (the double prompt not reproduced in a VM without lid switch or real GPU), one proof
-permalink, and `Written with AI assistance (<steps and models from the lane records>)` last. No question to the
-reporter and no PR offer: no cause was established.
-
-## Council round 1, attempt 1 (14:15-14:30 UTC)
-GPT 6.3 Astra: B, no blocking points; its wording points are taken above (round-1/RESPONSES.md). Both Gemini
-critics ended without text, so the round was incomplete and runs again on this revision.
+## Choice (after council round 1: all three critics chose B)
+B: the correction first with no identifier and no apology sentence (D1.5); the test setup in words ("a default
+Qubes OS 4.3.2 install in a QEMU/KVM virtual machine", never a bare "VM", which reads as a qube); the four
+reported scenarios with and without xss-lock; the observed result (one passphrase, straight back to the
+desktop, no switch between lock screens; the greeter login also unlocks); "couldn't reproduce" with one
+limitation clause (no lid switch or real GPU); one proof permalink; and the disclosure on its own last line
+with every step and model from the lane and council records. No question to the reporter and no PR offer: no
+cause was established. Answers to every critic point: round-1/RESPONSES.md.

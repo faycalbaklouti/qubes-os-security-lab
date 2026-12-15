@@ -10,3 +10,4 @@ Written by Claude Opus 5.5, which revises these texts since 15 Dec: the writer g
 
 - Brief summary: "with the optional Qubes Windows Tools" instead of "with Qubes Windows Tools", so the precondition says that the tools are opt-in, as the live grounds paragraph of 14 Dec does.
 - The issue has no comments. The fix PR has no review after 10 Dec; its body and title were edited on 14 Dec (grounds paragraph, tag `[sec:mid]`).
+- Before round 2 ran, the author also applied what the round-2 critics of #11366 asked of the same constructs: the code link now sits on the words it supports ("passes the request to the Windows shell") instead of a bare "(code)" label, and "the run below" is "the run in the fold".

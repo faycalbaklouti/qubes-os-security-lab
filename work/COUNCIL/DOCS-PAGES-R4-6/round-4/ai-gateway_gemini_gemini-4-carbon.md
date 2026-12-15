@@ -1,0 +1,1 @@
+I read this as checking `result.json` and `h09-leak-key-lines.txt` in `reproducers/H09-01-H10-01-live-chain/` to complete fact verification for the live-chain page. I'll stop when the review is complete and formatted strictly with only the requested sections.

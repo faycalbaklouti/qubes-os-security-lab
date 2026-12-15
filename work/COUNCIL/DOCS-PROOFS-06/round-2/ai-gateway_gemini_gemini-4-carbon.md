@@ -1,0 +1,1 @@
+I read this as a council review request - read `PROMPT.md` and inspect all referenced skills, drafts, and proof artifacts to deliver the required review sections. I'll stop when the complete review matching the exact format requested in `PROMPT.md` is delivered.

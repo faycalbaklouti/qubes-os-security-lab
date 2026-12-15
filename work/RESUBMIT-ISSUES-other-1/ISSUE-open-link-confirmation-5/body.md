@@ -2,7 +2,7 @@ An argument that starts with a dash reaches the browser as a command-line option
 
 Putting `--` before the argument isn't enough. Debian's chromium wrapper drops it, and firefox-esr still takes some options after it (second fold).
 
-`xdg-open` and the Python webbrowser module in Debian 13 already refuse a leading dash, and `qubes.OpenURL` accepts only http, https and ftp URLs. So this matters when something runs `x-www-browser` directly with an untrusted argument.
+`xdg-open` and the Python webbrowser module in Debian 13 ([source](https://sources.debian.org/src/python3.13/3.13.5-2%2Bdeb13u5/Lib/webbrowser.py/#L168)) already refuse a leading dash. `qubes.OpenURL` accepts only http, https and ftp URLs ([source](https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubes-rpc/qubes.OpenURL#L5-L15)). So this matters when something runs `x-www-browser` directly with an untrusted argument.
 
 #6 refuses such arguments before the dialog or the browser runs. A relative file name that starts with a dash is then refused too, while an absolute path still works.
 

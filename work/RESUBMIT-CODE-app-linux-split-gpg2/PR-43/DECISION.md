@@ -8,7 +8,7 @@ Decided by: Claude Opus 5.5 (`anthropic/claude-opus-5-5`), the writer the gate c
 
 The finding and the behaviour the fix needs:
 
-- PKDECRYPT runs only with a key whose own capability letters (lowercase, `gpg --with-colons` field 12) include `e`.
+- PKDECRYPT runs only with a key whose own capability letters (lowercase, `gpg --with-colons` field 12) include `e`, or `r` (restricted encryption, the flag of an ADSK; gpg 2.4 decrypts with it). The PR head accepts only `e`, which would stop a vault's ADSK key from decrypting; measured with gpg 2.4.4, `--quick-add-key ... renc` prints `r`.
 - PKSIGN runs only with a key whose own letters include `s`, `c` or `a`.
 - A refused attempt gets an error reply, and the connection stays open. GnuPG 2.4 tries every RSA secret key for a hidden recipient and moves on after an error (`g10/pubkey-enc.c`, `get_session_key()`, STABLE-BRANCH-2-4). Measured on `main` with gpg 2.4.4: a `--throw-keyids` message to an RSA key with a [SC] primary and an [E] subkey makes gpg send `SETKEY <primary>` then `PKDECRYPT` first, and split-gpg2 forwards it (`work/probe-base.log`: `RESET SETKEY SETKEYDESC PKDECRYPT D END RESET SETKEY SETKEYDESC PKDECRYPT D END`, prompt hook called twice). Closing the connection with `Filtered` there would break that decryption.
 

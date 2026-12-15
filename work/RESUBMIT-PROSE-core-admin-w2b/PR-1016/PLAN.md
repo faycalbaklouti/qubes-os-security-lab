@@ -56,4 +56,7 @@ PROOF_URL.
 
 ## Decision (after round 1)
 
-(filled after the plan round)
+Option B: lead with what qubes see, the 20 s kill and its consequences in behaviour terms, the limit pointing to
+core-admin-linux#253, one three-row table, the 20 of 24 context, the suspend and resume limit, 4.3 status. Folds: runs
+1 to 3, the recovery case one fold per run, bare-metal bursts, unit and CI; the repeated 7/7a/7b runs only in the
+record. Answers: council/round-1-RESPONSES.md.

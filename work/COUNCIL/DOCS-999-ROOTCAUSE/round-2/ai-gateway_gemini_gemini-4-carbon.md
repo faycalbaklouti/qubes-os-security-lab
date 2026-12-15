@@ -1,0 +1,1 @@
+I read this as verifying the exact 12-character commit hashes `303260767ba7` and `cbb0d31331fb` used in the GitHub blob URLs on lines 33 and 47 - check `pr999_heads.json` in `eval`. I'll stop once both 12-character hashes are confirmed exact.

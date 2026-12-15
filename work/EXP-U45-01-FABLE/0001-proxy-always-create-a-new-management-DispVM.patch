@@ -1,36 +1,41 @@
-From 007cbeb604cf799a4415d2f644d2005b2df2bacd Mon Sep 17 00:00:00 2001
+From a8b476686fd70587c1075a0d0d29ef625b908eb5 Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Tue, 15 Dec 2026 14:22:51 +0000
+Date: Tue, 15 Dec 2026 15:08:47 +0000
 Subject: [PATCH] proxy: always create a new management DispVM
 
 The qubes_proxy strategy used an existing qube named
 disp-mgmt-<target> as the management DispVM without checking what it
-was. The strategy added the qrexec rules that let that qube run
-commands as root in the target and sent the qube the play with the
-target's variables. Such a qube can come from a backup restored with
-qvm-backup-restore --paranoid-mode, which is meant for backups that are
-not trusted.
+was. The strategy gave that qube qrexec rules to run commands as root
+in the target and sent it the play with the target's variables.
+An attacker who prepares a backup can include a qube with that name,
+even if the user restores the backup with qvm-backup-restore
+--paranoid-mode.
 
-Create a new DispVM on every run, named disp-mgmt- plus the first 12
-characters of the target name and 8 random hex digits (31 characters
-at most). If a qube with that name exists anyway, qubesd refuses to
-create the DispVM and the play fails for that host.
+Create a new DispVM on every run, named disp-mgmt- plus up to 12
+characters of the target name, a hyphen and 8 random hex digits (31
+characters at most). If a qube with that name exists anyway, qubesd
+refuses to create the DispVM and the play fails for that host.
 
-Since the DispVM now always belongs to the current run, kill it at the
-end of every run, also when adding the qrexec rules fails. Before, such
-a failure left the DispVM running.
+Since each run now starts its own DispVM, undo each step that
+succeeded once the DispVM has started, in reverse order, even when a
+later step fails. Before, a failure while adding the qrexec rules left
+the DispVM running.
 
 QubesOS/qubes-issues#11412
 ---
- .../security/plugins/strategy/qubes_proxy.py  | 64 +++++++++----------
- tests/qubes/test_proxy.py                     | 22 +++++++
- 2 files changed, 52 insertions(+), 34 deletions(-)
+ .../security/plugins/strategy/qubes_proxy.py  | 72 +++++++++----------
+ tests/qubes/test_proxy.py                     | 43 +++++++++++
+ 2 files changed, 76 insertions(+), 39 deletions(-)
 
 diff --git a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
-index eb0e57f..4761881 100644
+index eb0e57f..b4e0302 100644
 --- a/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
 +++ b/ansible_collections/qubesos/security/plugins/strategy/qubes_proxy.py
-@@ -18,6 +18,7 @@
+@@ -15,9 +15,11 @@
+ #
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
++import contextlib
  import multiprocessing
  import os
  import re
@@ -38,7 +43,7 @@ index eb0e57f..4761881 100644
  import shutil
  import subprocess
  import tarfile
-@@ -158,8 +159,6 @@ class QubesPlayExecutor:
+@@ -158,8 +160,6 @@ class QubesPlayExecutor:
          self.variable_manager = iterator._variable_manager
          self.vault_secrets = vault_secrets
  
@@ -47,7 +52,7 @@ index eb0e57f..4761881 100644
          if hasattr(self.host.name, "_strip_unsafe"):
              self.host_name = self.host.name._strip_unsafe()
          else:
-@@ -170,10 +169,6 @@ class QubesPlayExecutor:
+@@ -170,10 +170,6 @@ class QubesPlayExecutor:
          self.vars_plugin = VarsModule()
          self.vm = None
  
@@ -58,7 +63,7 @@ index eb0e57f..4761881 100644
      @property
      def tar_file_path(self):
          return self.temp_dir.parent / f"{self.temp_dir.name}.tar"
-@@ -446,25 +441,25 @@ class QubesPlayExecutor:
+@@ -446,25 +442,25 @@ class QubesPlayExecutor:
          )
  
      def _start_mgmt_disp_vm(self):
@@ -103,21 +108,31 @@ index eb0e57f..4761881 100644
          return dispvm
  
      def run(self):
-@@ -477,10 +472,10 @@ class QubesPlayExecutor:
+@@ -475,12 +471,19 @@ class QubesPlayExecutor:
+             raise KeyError(f"Host {self.host.name} not found")
+         self.vvv(f"Found VM {self.vm}")
  
-         dispvm = self._start_mgmt_disp_vm()
+-        dispvm = self._start_mgmt_disp_vm()
++        with contextlib.ExitStack() as cleanup:
++            dispvm = self._start_mgmt_disp_vm()
++            cleanup.callback(dispvm.kill)
++            cleanup.callback(self.vvv, f"Stopping {dispvm.name}")
  
 -        self._add_rpc_policies(dispvm.name)
 -        self.temp_dir.mkdir(mode=0o700)
--
-         try:
-+            self.temp_dir.mkdir(mode=0o700)
 +            self._add_rpc_policies(dispvm.name)
++            cleanup.callback(self._remove_rpc_policies, dispvm.name)
 +
++            self.temp_dir.mkdir(mode=0o700)
++            cleanup.callback(shutil.rmtree, self.temp_dir)
++            # the tar may contain vault secrets, do not leave it behind
++            cleanup.callback(self.tar_file_path.unlink, missing_ok=True)
+ 
+-        try:
              self._add_play(self.play)
              self._add_roles(self.play)
              self._add_host_vars()
-@@ -537,16 +532,17 @@ class QubesPlayExecutor:
+@@ -537,19 +540,10 @@ class QubesPlayExecutor:
                  p.returncode,
                  stdout,
                  stderr,
@@ -126,23 +141,20 @@ index eb0e57f..4761881 100644
                  self.play.name,
              )
  
-         finally:
+-        finally:
 -            self._remove_rpc_policies(dispvm.name)
 -            shutil.rmtree(self.temp_dir)
 -            # the tar may contain vault secrets, do not leave it behind
 -            self.tar_file_path.unlink(missing_ok=True)
 -            if not self._dispvm_initially_running:
-+            try:
-+                self._remove_rpc_policies(dispvm.name)
-+                shutil.rmtree(self.temp_dir)
-+                # the tar may contain vault secrets, do not leave it behind
-+                self.tar_file_path.unlink(missing_ok=True)
-+            finally:
-                 self.vvv(f"Stopping {dispvm.name}")
-                 dispvm.kill()
+-                self.vvv(f"Stopping {dispvm.name}")
+-                dispvm.kill()
+-
+     def _verbose(self, msg: str, level: int):
+         getattr(display, "v" * level)(f"<{self.host_name}> {msg}")
  
 diff --git a/tests/qubes/test_proxy.py b/tests/qubes/test_proxy.py
-index dcf0cdf..af65bdb 100644
+index dcf0cdf..3c30d5b 100644
 --- a/tests/qubes/test_proxy.py
 +++ b/tests/qubes/test_proxy.py
 @@ -23,8 +23,12 @@ from ansible.plugins.strategy.linear import (
@@ -158,7 +170,7 @@ index dcf0cdf..af65bdb 100644
  
  from unittest.mock import Mock
  
-@@ -280,6 +284,24 @@ def test_proxy_with_target_appvm(run_playbook, vm):
+@@ -280,6 +284,45 @@ def test_proxy_with_target_appvm(run_playbook, vm):
      ), result.stderr
  
  
@@ -178,6 +190,27 @@ index dcf0cdf..af65bdb 100644
 +    assert result.returncode == 0, result.stderr
 +    assert "QUBESOS [disp-mgmt-" in result.stdout, result.stdout
 +    assert f"QUBESOS [{name}:" not in result.stdout, result.stdout
++
++
++def test_executor_stops_mgmt_dispvm_when_policy_setup_fails(monkeypatch):
++    host = Mock()
++    host.name = "work"
++    iterator = Mock()
++    iterator._play.hosts = [host]
++    executor = QubesPlayExecutor(iterator, Mock(), {})
++    executor.app = Mock()
++    dispvm = Mock()
++    remove_policies = Mock()
++    monkeypatch.setattr(executor, "_start_mgmt_disp_vm", lambda: dispvm)
++    monkeypatch.setattr(
++        executor, "_add_rpc_policies", Mock(side_effect=RuntimeError)
++    )
++    monkeypatch.setattr(executor, "_remove_rpc_policies", remove_policies)
++
++    with pytest.raises(RuntimeError):
++        executor.run()
++    dispvm.kill.assert_called_once_with()
++    remove_policies.assert_not_called()
 +
 +
  def test_proxy_with_variables(run_playbook, vm):

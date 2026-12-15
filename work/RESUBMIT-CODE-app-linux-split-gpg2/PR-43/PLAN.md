@@ -7,6 +7,7 @@ Facts the options rest on (sources in COUNCIL-CONTEXT.md):
 - `cmd_sigkey()` fails only for a malformed keygrip, which `verify_keygrip_arguments()` already rejects.
 - GnuPG 2.4 tries every secret key with a matching algorithm for a hidden recipient, whatever its usage flags, and goes on after an error. Measured on `main` with gpg 2.4.4: `--throw-keyids` to an RSA key with a [SC] primary and an [E] subkey sends `SETKEY <primary>` and `PKDECRYPT` first, then the subkey.
 - In split-gpg2, `setkeydesc()` is the one function that maps the selected keygrip to its `KeyInfo`/`SubKeyInfo`, for SIGKEY and SETKEY alike; `BaseKeyInfo.capabilities` already holds field 12 of `gpg --with-colons` (lowercase letters: the key's own usage).
+- Letters measured with gpg 2.4.4 (`--quick-add-key` with each usage): `sign` gives `s`, `encr` `e`, `auth` `a`, `renc` `r`, a primary made with `cert` prints `c` plus uppercase letters for the whole key (`cESCA`); `time` and `group` print no letter. `r` is restricted encryption, the flag of an ADSK: gpg decrypts with it and logs "Note: ADSK key has been used for decryption" (`g10/pubkey-enc.c` 2.4).
 
 ## Options
 
@@ -14,7 +15,7 @@ A. Keep PR #43 as it is. It works (proven live on 12 Dec), but it adds a second 
 
 B. Shrink the PR's design: refuse SIGKEY/SETKEY for a key without the needed flag (error reply), and keep per-command state so `SETKEY <E>; SIGKEY <S>; PKDECRYPT` (shared slot) is refused too. About 35 lines: a flag pair or a "selected by" value, cleared on RESET, set only after the agent's OK.
 
-C. Remember the selected key's own capability letters in `setkeydesc()`, and check them in `command_PKDECRYPT()` (needs `e`) and `command_PKSIGN()` (needs `s`, `c` or `a`) before `request_timer()`. A refusal answers `ERR <GPG_ERR_WRONG_KEY_USAGE> Wrong key usage` with `fake_respond()` and keeps the connection. About 20 lines: one `GPGErrorCode` constant, one attribute, one assignment, one small helper, one call in each command.
+C. Remember the selected key's own capability letters in `setkeydesc()`, and check them in `command_PKDECRYPT()` (needs `e` or `r`) and `command_PKSIGN()` (needs `s`, `c` or `a`) before `request_timer()`. A refusal answers `ERR <GPG_ERR_WRONG_KEY_USAGE> Wrong key usage` with `fake_respond()` and keeps the connection. About 20 lines: one `GPGErrorCode` constant, one attribute, one assignment, one small helper, one call in each command.
    C'. As C, but refuse by raising `Filtered` (the module's usual answer, which closes the connection).
 
 ## Trade-offs
@@ -22,6 +23,7 @@ C. Remember the selected key's own capability letters in `setkeydesc()`, and che
 - B refuses earlier, so the agent never sees a PKDECRYPT for a wrong key; C lets the selection succeed and refuses the operation. Both stop the bug. C has a single piece of state; the shared slot needs no special case, because the last selection overwrites the remembered letters whichever command made it; RESET needs no code, since the agent then refuses both operations itself.
 - C' would be the smallest change, but it breaks hidden-recipient decryption on GnuPG 2.4 for RSA keys (gpg tries the [SC] primary first). An error reply is needed, as `command_SCD()` already does "so that the search for a default key doesn't fail".
 - Keys missing from the vault's keyring reach `setkeydesc()` only with `allow_keygen` (otherwise it raises `Filtered`). C keeps them unrestricted, as on `main`; the PR restricted them by the selecting command, which a client generating its own keys can choose anyway.
+- PR #43 allows PKDECRYPT only for `e`, so a restricted-encryption (ADSK) key in the vault could no longer decrypt; C accepts `r` too.
 - A key whose own flags allow both signing and encryption stays usable both ways in every option. GnuPG doesn't create such keys by default; the PR text states it as a limit.
 
 ## Maintainers' preference (evidence)

@@ -62,7 +62,7 @@ HTTP=000
 
 ### Additional information
 
-qubesd checks whether a preloaded disposable is outdated by comparing volumes and properties with its disposable template ([preload check at v4.3.53](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/dispvm.py#L449-L481)). It doesn't compare firewall rules or tags.
+qubesd [checks whether a preloaded disposable is outdated](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/dispvm.py#L449-L481) by comparing volumes and properties with its disposable template. It doesn't compare firewall rules or tags.
 
 Tags go stale the same way. In the test of the proposed fix, the package without the fix handed out a preloaded disposable that lacked a tag just added to the template. I didn't test a policy rule that uses such a tag.
 
@@ -70,7 +70,7 @@ Workaround, tested for the default disposable template: run `qvm-features dom0 p
 
 Proposed fix: QubesOS/qubes-core-admin#1015.
 
-The fold is an excerpt of my run, up to the third request ([full file](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/09-live-preloaded-disposables-keep-old-firewall.txt)). In it I replaced my test label with `preload` in request names and file names and shortened the path of the server log. I also wrote `server` and `test system` for the two machines. `[...]` marks cuts: the set-up of the server with its control request, the packet lines of the first two requests, and the rest of the run. The one packet line counted for the third request belongs to an earlier connection.
+The fold is an excerpt of my run, up to the third request. The [full file](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/09-live-preloaded-disposables-keep-old-firewall.txt) has the rest. In it I replaced my test label with `preload` in request names and file names and shortened the path of the server log. I also wrote `server` and `test system` for the two machines. `[...]` marks cuts: the set-up of the server with its control request, the packet lines of the first two requests, and the rest of the run. The one packet line counted for the third request belongs to an earlier connection.
 
 <details><summary>Run log: Qubes OS 4.3.2, qubes-core-dom0 4.3.53-1, two preloaded disposables and a firewall change on their template</summary>
 

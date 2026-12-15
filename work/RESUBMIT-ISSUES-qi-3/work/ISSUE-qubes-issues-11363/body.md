@@ -41,7 +41,7 @@ CalculatorApp  pid=7856   started=12:57:33 title='Calculator'
 
 ### Additional information
 
-`open-url.exe` passes the request to the Windows shell as the name of a file to open and doesn't check that it is a URL ([code](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/open-url/open-url.c#L34-L57)). It passes no separate arguments, and it returns 0 only when the shell accepted the request. It also doesn't terminate the string it reads. In an earlier run a request without the NUL byte failed with error 0x2 (file not found), but in the run below the same request returned 0. The started program runs in the session of the Windows user, an administrator in my test.
+`open-url.exe` [passes the request to the Windows shell](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/open-url/open-url.c#L34-L57) as the name of a file to open and doesn't check that it is a URL. It passes no separate arguments, and it returns 0 only when the shell accepted the request. It also doesn't terminate the string it reads. In an earlier run a request without the NUL byte failed with error 0x2 (file not found), but in the run in the fold the same request returned 0. The started program runs in the session of the Windows user, an administrator in my test.
 
 The [default policy](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes-rpc-policy/90-default.policy#L52-L53) allows a call to a new disposable without a prompt. The program then starts in that disposable.
 

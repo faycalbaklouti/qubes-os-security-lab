@@ -1,0 +1,1 @@
+I read this as a council review task - read `PROMPT.md` and the referenced skills/artifacts, inspect the submission, and return the required review sections without writing replacement text or code. I'll stop when the exact requested review sections are delivered in my final message.

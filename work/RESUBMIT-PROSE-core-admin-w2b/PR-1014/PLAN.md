@@ -55,4 +55,7 @@ raw/release43-cherry-pick.txt, raw/ci.txt). Links: PROOF_URL for the proof READM
 
 ## Decision (after round 1)
 
-(filled after the plan round)
+Option B, short: one three-row table, both settings per row, the RPC result in the next sentence. Kept from the
+critiques: base caveat, the policy-line limitation, what the test doesn't cover, the release4.3 line, separate unit,
+cherry-pick and CI folds, the set-up merged into run 1. The kind stays [bug:mid] (bound to SEC-KIND-XFAM/final; the
+re-judgement request goes to the orchestrator). Answers: council/round-1-RESPONSES.md.

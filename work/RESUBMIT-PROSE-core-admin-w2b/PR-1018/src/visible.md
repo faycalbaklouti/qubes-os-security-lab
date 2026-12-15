@@ -1,0 +1,5 @@
+The API documentation of the 4.3 branch shows four of the nine power states of a qube as plain text, without their table and the "See also" box. Sphinx reports "Unexpected indentation" and "Malformed table. No bottom table border found." for the `get_power_state()` docstring.
+
+The `release4.3` cherry-pick of #1008 dropped the table header and five rows. On `main` the same commit leaves this docstring intact, so the fix is for `release4.3` only. The nine lines are back as they were before the cherry-pick.
+
+I built the documentation of `release4.3` at 4.3.55 with Sphinx 9.2.0, without the PR, with it merged and with the merge undone ([test record](PROOF_URL)). Without the PR, the build reports both errors and the entry has no table. With the PR, it reports nothing for this docstring, and the entry has a table of ten rows, the header and nine states. The [Read the Docs build](https://app.readthedocs.org/projects/qubes-core-admin/builds/36592482/) of this PR prints nothing for this docstring either. It still fails on a warning that `release4.3` has without the PR. The index there lists a `qubes-api` page, which exists only on `main`.

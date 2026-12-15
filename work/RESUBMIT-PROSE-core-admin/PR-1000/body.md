@@ -1,19 +1,27 @@
-A disposable loses the firewall rules it inherited from its disposable template when qubesd restarts, and falls back to the default rule, which accepts all traffic.
+A disposable loses the firewall rules it inherited from its disposable template when qubesd restarts. It then has the default rule, which accepts all traffic.
 
-Security grounds: software in a compromised named disposable controls what the disposable sends. Once the disposable starts after a qubesd restart, for example after a reboot, that software can reach destinations that its disposable template blocks. The firewall qube then enforces the default rule for the disposable. The problem needs a disposable template whose firewall rules restrict traffic, which the default configuration doesn't have. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.55-1 and a named disposable whose disposable template had `drop` as its only rule. After a qubesd restart, `qvm-firewall` listed `accept` for the disposable, and all 3 of its pings to the upstream qube got replies.
+Security grounds: software in a compromised named disposable controls what the disposable sends. If the disposable starts after a qubesd restart, for example after a reboot, the firewall qube enforces the default rule for it. So the software can reach destinations that the rules of the disposable template block. The attack needs a disposable template with rules that restrict traffic, which the default configuration doesn't have. I reproduced the problem on Qubes OS 4.3.2 with the unmodified `qubes-core-dom0` 4.3.55-1 and a disposable template whose only rule was `drop`, as the first row of the table below shows.
 
-qubesd copies the rules of the disposable template in memory before the disposable's directory exists, and never saves them. Once the directory exists, qubesd now saves the copied rules if they differ from what it loads from disk. So disposables of a disposable template with the default rules still get no `firewall.xml`, and qubesd fires no `firewall-changed` event for them.
+qubesd copies the rules of the disposable template in memory before the disposable's directory exists, and never saves them. Once the directory exists, qubesd now saves the copied rules if they differ from what it loads from disk. For a disposable template with the default rules, qubesd still writes no `firewall.xml` and fires no `firewall-changed` event.
 
-Saving also arms the timer of an inherited temporary rule. If the disposable is removed before that rule ends, qubesd will log `firewall save error` when the rule would have ended. I saw the same error with the unmodified package after removing a qube with its own temporary rule.
+Saving also arms the timer of an inherited temporary rule, so qubesd can log `firewall save error` when such a rule ends after its disposable was removed.
 
-Disposables created before the fix stay as they are. One that has no `firewall.xml` will still fall back to the default rule after a qubesd restart, so users should set its rules again.
+A disposable created before the fix has no `firewall.xml` if its rules came only from a restricted disposable template. It has the default rule after the next qubesd restart, or has it already, so users should set its rules again.
 
-With a package built from `release4.3` plus this change, the named disposable kept `drop` after the restart, and none of its 3 pings got a reply. With the unmodified package again, it listed `accept` and all 3 pings got replies. I didn't probe the traffic of a disposable that kept running across the restart, only its listed rules. The new unit test fails without the change and passes with it. Qubes OS 4.3 is affected, and the change applies to `release4.3` as it is, apart from the placement of the test. The scripts, complete logs and other checks are in the [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/README.md).
+With the disposable template whose only rule was `drop`, after a qubesd restart:
+
+| `qubes-core-dom0` | Rule listed for the named disposable | Its 3 pings to the upstream qube |
+|---|---|---|
+| 4.3.55-1, unmodified | `accept` | 3 answered |
+| built from `release4.3` plus this change | `drop` | none answered |
+| 4.3.55-1, installed again | `accept` | 3 answered |
+
+A disposable that kept running across the restart listed the same rules, but I didn't probe its traffic. The new unit test fails without the change and passes with it. Qubes OS 4.3 is affected. On `release4.3` only the test needs to move, because its neighbouring tests don't exist there. The [test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/README.md) has the scripts, the logs of the live runs and the other checks.
 
 <details>
 <summary>Unmodified 4.3.55-1: the rules are gone after the qubesd restart</summary>
 
-[logs/run1/s1000-stock.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/s1000-stock.log), made in dom0 by `bash s1000.sh stock` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/s1000.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/package-swaps.txt). The package is `qubes-core-dom0` 4.3.55-1 from `current-testing`, and `rpm -K` reports its signature as OK. The script failed to create its packet counter. So ignore the `Error:` lines, the second number of each PROBE line, and any probe whose command failed: only the ping replies count. The side-effect check restarts qubesd before the temporary rule ends, so it can't show anything, and the second run replaces it. The backup step of this run used a wrong `qvm-backup-restore` option, and the run with the unmodified package again covers it.
+[logs/run1/s1000-stock.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/s1000-stock.log), made in dom0 by `bash s1000.sh stock` ([script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/s1000.sh)) after the package swap in [package-swaps.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/package-swaps.txt). The test record says the package is 4.3.55-1 from `current-testing`. The swap log shows `rpm -K` reporting its signature as OK. The script failed to create its packet counter, so ignore the `Error:` lines and the second number of each PROBE line. Only a successful ping command gives a result. The count of `firewall.xml` in the backup is always 0, because the file sits inside an encrypted member of the archive. The restored file and the rule after the restart are the check. The side-effect check restarts qubesd before the temporary rule ends, so it can't show anything, and the second run replaces it. The backup step of this run used a wrong `qvm-backup-restore` option, and the run with the unmodified package again covers it.
 
 ```
 ### run stock  [2026-12-14T17:15:23Z]
@@ -151,7 +159,7 @@ test-fw test-up
 <details>
 <summary>With this change: the rules survive the restart, a backup and a restore</summary>
 
-[logs/run1/s1000-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/s1000-patched.log), made by `bash s1000.sh patched`. The package is the 4.3 branch (4.3.55) plus this change to `qubes/vm/dispvm.py`, built with `rpmbuild` from the repository's spec file ([build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/build-rpm.log)). The counter lines are noise, as in the first fold. The `qvm-run --dispvm` disposable of the template with the default rules didn't start in this run, which the test record puts down to a shortage of memory, so its probe printed only the `qvm-run` usage and has no result. The second run shows that such a disposable starts with the default rule and no `firewall.xml`, but it doesn't check its connectivity.
+[logs/run1/s1000-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/s1000-patched.log), made by `bash s1000.sh patched`. The package is the 4.3 branch (4.3.55) plus this change to `qubes/vm/dispvm.py`. It was built with `rpmbuild` from the spec file of the repository, as the [build log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/build-rpm.log) shows. The packet counter failed here too. In this run the `qvm-run --dispvm` disposable of the template with the default rules didn't start, and the test record puts that down to a shortage of memory. Its probe printed only the `qvm-run` usage and has no result. The second run shows that such a disposable starts with the default rule and no `firewall.xml`, but it doesn't check its connectivity.
 
 ```
 ### run patched  [2026-12-14T17:40:32Z]
@@ -288,7 +296,7 @@ test-fw test-mgmt test-store test-tgt test-up
 <details>
 <summary>Unmodified 4.3.55-1 again: the rules are gone again</summary>
 
-[logs/run1/s1000-reverted.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/s1000-reverted.log), made by `bash s1000.sh reverted`. The counter lines are noise, as in the first fold. The qrexec calls to the `qvm-run --dispvm` disposable of the template with the default rules timed out, so the 0 of its probe has no meaning. `test-named0` failed to start three times before it ran. The `qvm-appmenus` traceback for the restored qube has nothing to do with the firewall.
+[logs/run1/s1000-reverted.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run1/s1000-reverted.log), made by `bash s1000.sh reverted`. The packet counter failed here too. The qrexec calls to the `qvm-run --dispvm` disposable of the template with the default rules timed out, so this probe has no result. `test-named0` failed to start three times before it ran. The `qvm-appmenus` traceback for the restored qube has nothing to do with the firewall.
 
 ```
 ### run reverted  [2026-12-14T18:01:55Z]
@@ -480,7 +488,7 @@ test-mgmt test-store test-tgt
 <details>
 <summary>Second run, with this change: the disposable of a template with a temporary rule logs the same error</summary>
 
-[logs/run2/s1000x-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run2/s1000x-patched.log), made by `bash s1000x.sh patched`. With this change the disposable of `test-dvmx` (`disp3091`) gets the same lines at the end of its rule. The timer belongs to `Firewall`, which QubesOS/qubes-core-admin#999 reworks. In part 2 a disposable of the template with the default rules starts with no `firewall.xml` and the rule `accept`; its connectivity wasn't probed.
+[logs/run2/s1000x-patched.log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/logs/run2/s1000x-patched.log), made by `bash s1000x.sh patched`. With this change the disposable of `test-dvmx` (`disp3091`) gets the same lines at the end of its rule. The timer belongs to `Firewall`, which QubesOS/qubes-core-admin#999 reworks. In part 2 a disposable of the template with the default rules starts with no `firewall.xml` and the rule `accept`. Its connectivity wasn't probed.
 
 ```
 ### run patched  [2026-12-14T19:51:49Z]
@@ -575,9 +583,9 @@ FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_034_inherited_firewall_saved
 </details>
 
 <details>
-<summary>The repository's CI commands, on this commit's tree and on main</summary>
+<summary>Tests and lint in a Fedora 41 container, on the tree of this commit and on main</summary>
 
-Run by [ci-run.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/ci-run.sh) in a Fedora 41 container ([versions](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/versions.txt)) on the tree of this commit ([environment](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/env.txt)) and on `main` 54618967 ([environment](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/env.txt)). These are the commands of the repository's CI jobs:
+I ran these commands on the tree of this commit and on `main` 54618967 with [the container script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/scripts/ci-run.sh). The test record has the [versions](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/versions.txt), the [environment of this tree](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/env.txt) and the [environment of main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/env.txt).
 
 ```
 QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/opt/qubes-core-qrexec ./run-tests -q -p no:cacheprovider
@@ -586,7 +594,7 @@ mypy --install-types --non-interactive --ignore-missing-imports --exclude tests/
 black -l80 --diff --check --extend-exclude artifacts/ qubes
 ```
 
-Exit codes and last lines on this commit's tree ([exit codes](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/exit-codes.txt), [last lines](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/summary-line.txt)):
+Exit codes and last lines on the tree of this commit, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/summary-line.txt):
 
 ```
 TESTS exit=1
@@ -603,7 +611,7 @@ All done! ✨ 🍰 ✨
 134 files would be left unchanged.
 ```
 
-On `main` ([exit codes](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/exit-codes.txt), [last line](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/summary-line.txt)):
+On `main` 54618967, from [exit-codes.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/exit-codes.txt) and [summary-line.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/summary-line.txt):
 
 ```
 TESTS exit=1
@@ -614,7 +622,7 @@ podman exit=0
 14 failed, 1072 passed, 126 skipped, 3 xfailed, 49 warnings, 36 errors in 367.94s (0:06:07)
 ```
 
-The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on both trees, byte for byte ([this commit](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/failed-ids.txt), [main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt)). The test record keeps these lines of each run, not the complete pytest output.
+The 14 failed and 36 erroring tests are storage and pool tests that the container can't run. Their ids are the same on both trees, byte for byte, in [the list for this tree](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-head/failed-ids.txt) and [the list for main](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d3629c55bd653d86beedbf42004622d2e7b9cccd/proofs/QubesOS__qubes-core-admin__1000-r2/checks/ci-main/failed-ids.txt). The test record keeps the exit codes, the last lines and the failing ids of each run. The complete output of the test-suite runs wasn't kept.
 
 ```
 ERROR qubes/tests/storage_reflink.py::TC_00_ReflinkOnBtrfs::test_000_copy_file

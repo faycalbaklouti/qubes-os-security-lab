@@ -62,7 +62,7 @@ In all six runs the entry stayed `1` until the test program read fast again, 7.6
 
 ### Additional information
 
-The detach only changes a QubesDB entry that `pacat-simple-vchan`, the dom0 audio daemon, watches. The daemon sends recorded audio to the qube with a write that can block ([code at v4.3.20](https://github.com/QubesOS/qubes-gui-daemon/blob/0542143e1bafbab52230feb8bed8433d86672ff2/pulse/pacat-simple-vchan.c#L396-L405)). While the qube doesn't read, the daemon is stuck in that write and doesn't see the change.
+The detach only changes a QubesDB entry that `pacat-simple-vchan`, the dom0 audio daemon, watches. The daemon sends recorded audio to the qube with [a write that can block](https://github.com/QubesOS/qubes-gui-daemon/blob/0542143e1bafbab52230feb8bed8433d86672ff2/pulse/pacat-simple-vchan.c#L396-L405). While the qube doesn't read, the daemon is stuck in that write and doesn't see the change.
 
 Two [earlier runs](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/68ab4d9afb1947f71e8efa666d96adba5d134486/traces/57-baremetal-pacat-simple-vchan-mic-detach-eavesdropping-pre-and-post.txt) with other reading patterns also delivered audio recorded after the detach. In one of them the qube got it only after the microphone was attached again. In the other the reader stayed slow, and the entry was still `1` when that run ended, 51 s after the detach.
 

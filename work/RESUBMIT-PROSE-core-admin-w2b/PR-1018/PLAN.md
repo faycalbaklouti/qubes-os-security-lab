@@ -54,4 +54,6 @@ No issue line (none exists); the model line; `Written with AI assistance.`
 
 ## Decision (after round 1)
 
-(filled after the plan round)
+Option A, with a new proof folder: no screenshots in the body and no link to the 12 Dec record; three short
+paragraphs; folds for the three 14 Dec checks and the Read the Docs log; the corrected README is the test record.
+Answers: council/round-1-RESPONSES.md.

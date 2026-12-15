@@ -54,7 +54,7 @@ NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
 
 ### Additional information
 
-qubesd stores firewall rules in the QubesDB of the net qube by IP address ([code at v4.3.53](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L506-L525)). Starting the second qube replaces the rules at that address.
+qubesd [stores firewall rules](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/vm/mix/net.py#L506-L525) in the QubesDB of the net qube by IP address. Starting the second qube replaces the rules at that address.
 
 The user sets both addresses in dom0. In a separate test without the fix, three pings from the first qube left the net qube while both qubes ran (QubesOS/qubes-core-admin#1011).
 
@@ -62,7 +62,7 @@ Workaround: give the clone its own address before starting it. `qvm-prefs --defa
 
 Proposed fix: QubesOS/qubes-core-admin#1011, which refuses the second start.
 
-[Test record](PROOF_URL). The fold is its run log. The five settings after `qvm-create` are specific to my virtual test machine. The last command counts the qubes left over: it prints 0, and `grep -c` then exits with status 1.
+The fold is the run log of the [test record](PROOF_URL).
 
 <details><summary>Run log: Qubes OS 4.3.2, qubes-core-dom0 4.3.53-1, a qube and its clone with one manually set IP</summary>
 

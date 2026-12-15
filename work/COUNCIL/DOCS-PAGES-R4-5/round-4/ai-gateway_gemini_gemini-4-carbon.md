@@ -1,0 +1,1 @@
+I read this as running verification checks on the three Part 5 pages - run `style_check.py`, verify links/anchors, and cross-check factual claims against `docs/submissions.md`, the base files at `078ae753`, and linked proofs/advisories. I'll stop once all facts and D0 checks are audited and I deliver the final review message.

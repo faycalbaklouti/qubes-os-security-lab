@@ -1,0 +1,73 @@
+diff --git a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+index 72bb7c4..8d8caea 100755
+--- a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
++++ b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+@@ -35,6 +35,12 @@ fi
+ 
+ dir="$(dirname "$buildinfo")"
+ 
++# File names come from the build executor, refuse any pointing outside $dir
++files="$(sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo")"
++case "$files" in
++    */*) echo "ERROR: file names in $buildinfo must not contain '/'"; exit 1;;
++esac
++
+ # Print everything until old Signed-Checksums-Sha256: header, skipping signature
+ # header if any
+ (
+@@ -43,7 +49,7 @@ sed -n '/^Format:/,/^Signed-Checksums-Sha256:/{/^Signed-Checksums-Sha256/d; p}'
+ echo "Signed-Checksums-Sha256:"
+ 
+ # Then, for each file listed in Checksums-Sha256, add it to Signed-Checksums-Sha256
+-sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" |\
++[ -z "$files" ] || printf '%s\n' "$files" |\
+ while read -r _ size name; do
+     checksum=$(sha256sum -b "$dir/$name" | cut -c 1-64)
+     size=$(stat -c '%s' "$dir/$name")
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..1e07d3b 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,3 +1,4 @@
++import hashlib
+ import importlib
+ import random
+ import shutil
+@@ -718,3 +719,37 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++#
++# update-rpmbuildinfo
++#
++
++
++def test_update_rpmbuildinfo_rejects_file_outside_directory(
++    monkeypatch, home_directory
++):
++    monkeypatch.setenv("GNUPGHOME", str(home_directory / "gnupg"))
++    rpm_dir = home_directory / "rpm"
++    rpm_dir.mkdir()
++    (rpm_dir / "foo.rpm").write_text("foo")
++    (home_directory / "outside").write_text("not part of the build")
++    buildinfo = rpm_dir / "foo.buildinfo"
++    script = "qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo"
++    cmd = [
++        PROJECT_PATH / script,
++        buildinfo,
++        "gpg",
++        "632F8C69E01B25C9E0C3ADF2F360C0D259FB650C",
++    ]
++
++    buildinfo.write_text("Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 foo.rpm\n")
++    subprocess.run(cmd, check=True)
++    subprocess.run(["gpg", "--verify", buildinfo], check=True)
++    digest = hashlib.sha256(b"foo").hexdigest()
++    assert f" {digest} 3 foo.rpm\n" in buildinfo.read_text()
++
++    content = "Format: 0.2-rpm\nChecksums-Sha256:\n 0 0 ../outside\n"
++    buildinfo.write_text(content)
++    assert subprocess.run(cmd).returncode != 0
++    assert buildinfo.read_text() == content

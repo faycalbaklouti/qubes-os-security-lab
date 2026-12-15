@@ -47,3 +47,7 @@ Option A, with the corrections above; failed start (i) unless qubesd 4.3.55 does
 ## Decision (after round 2, patch)
 
 `run()` owns the DispVM's lifetime, so it also covers the setup between start and the play: the temp dir and `_add_rpc_policies()` move into the `try` (temp dir first), and `kill()` goes into a nested `finally` after policy removal and temp-dir cleanup (removal must stay first: `check_tag()` looks the DispVM up for management-qube callers). A failed start stays with qubesd as decided (option i). The lab adds one case: the policy helper fails, on main, on the round-2 build and on the final build; after it, no DispVM may be left running. Every point: council/round-2/RESPONSES.md. Commit 007cbeb6, tree 05078d1a.
+
+## Decision (after round 3, patch)
+
+The nested `finally` became a `contextlib.ExitStack` in `run()`: each cleanup is registered once its setup step succeeded and they run in reverse order (files, policy removal, `kill()`), so no failure skips another cleanup and none runs for a step that didn't happen; `mkdir()` is after the policy step again, as on main. A new in-process test covers the policy-setup failure. Configuration failure before `start()` stays out (rejected with reasons in council/round-3/RESPONSES.md; tracker note). Commit a8b47668, tree 556e3130.

@@ -9,3 +9,4 @@ Written by Claude Opus 5.5, which revises these texts since 15 Dec: the writer g
 ## This issue
 
 - Body unchanged apart from the Models used line. The live title was renamed on 14 Dec 04:41 UTC ("static-IP" to "manually set IP", as unman asked).
+- Before round 2 ran, the author also applied what the round-2 critics of #11366 asked of the same constructs: the code link sits on "stores firewall rules"; the fold note is one sentence ("The fold is the run log of the test record."). The note on the five settings repeated a `#` line of the log, and the note on `grep -c` explained a shell basic.

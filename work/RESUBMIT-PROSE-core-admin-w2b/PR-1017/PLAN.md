@@ -50,4 +50,6 @@ fold with the unit arms and CI (raw/unit-arms.txt, raw/ci.txt). Link: PROOF_URL.
 
 ## Decision (after round 1)
 
-(filled after the plan round)
+Option B, trimmed: no self.enforce() narration and no prose example; the table is the one example (my judgment, as
+GPT 6.3 Astra put it, not a repository habit). Added: the allow-rule condition, the exact rejection, the base caveat,
+the both-forms requirement and "Only main is affected". Kind stays [bug:low]. Answers: council/round-1-RESPONSES.md.

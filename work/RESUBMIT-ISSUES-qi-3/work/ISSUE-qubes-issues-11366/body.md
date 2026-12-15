@@ -4,13 +4,13 @@ Qubes OS 4.3.2 (`split-gpg2` 1.1.16-1)
 
 ### Brief summary
 
-A compromised client qube can get a signature from a signing subkey in its split-gpg2 server qube without the signing prompt. It sends a decryption request for that subkey over qrexec, and with RSA the result is a signature. I tested an RSA key with separate signing and encryption subkeys on a server that asks before signing and decrypts without asking. The signing request was refused at the prompt, and the decryption request returned a valid signature with no prompt. Decrypting without asking is not the default.
+A compromised client qube can get a signature from a signing subkey in its split-gpg2 server qube without the signing prompt. It sends a padded message digest over qrexec as data to decrypt with that subkey, and with RSA the decrypted result is a valid signature. This needs a server set to decrypt without asking, which is not the default. I tested an RSA key with separate signing and encryption subkeys on a server set to ask before signing and to decrypt without asking. A stand-in for the prompt denied the signing request, and the decryption request returned a valid signature without a prompt.
 
 ### Steps to reproduce
 
-The [test record](PROOF_URL) has the three scripts and the full log. Use two new qubes. The setup script adds a test key to the default keyring of the server, overwrites its split-gpg2 configuration and shadows its prompt programs.
+The [test record](PROOF_URL) has the three scripts and the full log. Use two new qubes. The setup script adds a test key to the default keyring of the server, overwrites its split-gpg2 configuration and installs stand-ins for its prompt programs.
 
-1. Create a server qube and a client qube from a Fedora template, here `gpg-server` and `gpg-client`. Install `split-gpg2` in the server.
+1. Create a server qube and a client qube from `fedora-44-xfce`, here `gpg-server` and `gpg-client`. Install `split-gpg2` in the server.
 2. In the server, run `server-setup.sh`. It creates an RSA key with separate signing and encryption subkeys and writes this configuration:
 
    ```
@@ -19,14 +19,14 @@ The [test record](PROOF_URL) has the three scripts and the full log. Use two new
    pksign_autoaccept = no
    ```
 
-   It also puts stand-ins for the prompt programs in `/usr/local/bin`. They log each prompt, and the stand-in for the confirmation dialog answers no.
+   It puts the stand-ins in `/usr/local/bin`, because my test qubes have no display. They log each prompt, and the stand-in for the confirmation dialog answers no.
 3. In dom0, create `/etc/qubes/policy.d/30-gpg2-test.policy` with this line:
 
    ```
    qubes.Gpg2 * gpg-client gpg-server allow
    ```
 
-4. Copy `keys-colons.txt` and `sign-subkey.pub`, which the setup script writes, from the home directory of the server to the client.
+4. The setup script writes `keys-colons.txt` and `sign-subkey.pub` to the home directory of the server. Copy them to the home directory of the client, next to `probe.py`.
 5. In the client, run the probe:
 
    ```sh
@@ -35,13 +35,15 @@ The [test record](PROOF_URL) has the three scripts and the full log. Use two new
 
 6. In the server, read `prompts.log`.
 
+Afterwards, delete the policy file and remove the two qubes.
+
 ### Expected behavior
 
 The server should refuse the decryption request for the signing subkey.
 
 ### Actual behavior
 
-Request 1, the signing request, got a prompt, and the stand-in answered no. Request 2, the decryption request for the same subkey, returned a valid signature, and the server asked for no prompt:
+The probe sent two requests for the signing subkey. For the signing request the server asked for confirmation, and the stand-in answered no. For the decryption request the server returned a valid signature without asking:
 
 ```text
 RESULT 1: no signature returned
@@ -57,15 +59,15 @@ Do you want to allow this? --timeout 30
 
 ### Additional information
 
-split-gpg2 reads the usage flags of each key from GnuPG but doesn't check them when a client selects a key ([code at v1.1.16](https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/7de686c62a7482ccf3773f66441a54c963591964/splitgpg2/__init__.py#L811-L819)). In this test, gpg-agent accepted the signing subkey for decryption.
+split-gpg2 reads the usage flags of each key from GnuPG but [doesn't check them](https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/7de686c62a7482ccf3773f66441a54c963591964/splitgpg2/__init__.py#L811-L819) when a client selects a key. In this test, gpg-agent accepted the signing subkey for decryption.
 
-The example configuration notes that signing and decryption requests "may be indistinguishable for some key types" ([line](https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/7de686c62a7482ccf3773f66441a54c963591964/qubes-split-gpg2.conf.example#L18)). That holds for one RSA key used for both. With separate subkeys the usage flags tell the two requests apart, and split-gpg2 already reads those flags.
+The [example configuration](https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/7de686c62a7482ccf3773f66441a54c963591964/qubes-split-gpg2.conf.example#L18) notes that signing and decryption requests "may be indistinguishable for some key types". That holds for one RSA key used for both. With separate subkeys, the usage flags say whether a subkey is for signing or for encryption.
 
-By default the server asks before every request ([default](https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/7de686c62a7482ccf3773f66441a54c963591964/splitgpg2/__init__.py#L361)). I didn't test that setting, and I tested only RSA keys. The prompt programs were stand-ins because my test qubes have no display.
+By default the server [asks before signing and before decrypting](https://github.com/QubesOS/qubes-app-linux-split-gpg2/blob/7de686c62a7482ccf3773f66441a54c963591964/splitgpg2/__init__.py#L361-L366). I tested neither that setting nor keys other than RSA.
 
 Proposed fix: QubesOS/qubes-app-linux-split-gpg2#43, with its own test before and after the change.
 
-The fold is the whole log of the run. The five settings after each `qvm-create` are specific to my virtual test machine. The two tracebacks are what the server prints when the stand-in denies the signing prompt. The last two commands count what is left over: each prints 0, and `grep -c` then exits with status 1.
+The two tracebacks in the run log are what the server prints when the stand-in denies the signing prompt.
 
 <details><summary>Run log: Qubes OS 4.3.2, split-gpg2 1.1.16-1, a signing request and a decryption request for the signing subkey</summary>
 
@@ -188,6 +190,6 @@ $ ls /etc/qubes/policy.d/ | grep -c gpg2-test
 
 </details>
 
-Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, title by Gemini 4 Carbon.
+Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra and Gemini 4 Neon, text by Claude Fable 5.2 and Claude Opus 5.5, title by Gemini 4 Carbon.
 
 Written with AI assistance.

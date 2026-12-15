@@ -26,3 +26,9 @@ Decisions: no title changes (the three kind-tag retitles are live since 14 Dec 2
 11369 body rewritten from EXP-U57's re-check (performance preset refuted, Xen 4.22 has no lazy FPU); PROOF_URL = /srv/qubes-lab/runs/completion-20261212/EXP-U57/proof-for-publish/QubesOS__qubes-issues__11369-recheck/.
 style-check --kind issue: all eight exit 0; WARNs left: S6 on the one-line Models used line (all eight), title prefix on 11366 and 11368 (titles not part of this edit).
 WORKING: RESUBMIT-ISSUES-qi-3 - council round 2 (author anthropic/claude-opus-5-5, work/run_council2.sh)
+
+2026-12-15T15:10:55Z (Claude Opus 5.5) Council pool now: GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5, Gemini 4 Carbon (Fable reserved for writing; CRITIC_TIMEOUT 900 s). With author Claude Opus 5.5 the critics are GPT, Neon, Carbon.
+11366: round 2 blocking (GPT 3, Neon 2; Carbon timed out). Answered in council/RESUBMIT-ISSUES-qi-3-11366/round-2/RESPONSES.md, body revised; round 3 running. Review entry now "GPT 6.3 Astra and Gemini 4 Neon".
+11363, 11364, 11365, 11368, 11372: their round-2 councils had not started a critic (slot limit); stopped, link labels and fold notes improved as #11366's critics asked, round 2 restarted.
+11369, 11371: round 2 running on the texts of 13:4x UTC.
+WARN notes: W11 on #11366 step 1 (template and two qube names the reader types).

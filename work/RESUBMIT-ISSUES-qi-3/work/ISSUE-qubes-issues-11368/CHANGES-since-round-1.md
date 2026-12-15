@@ -9,3 +9,4 @@ Written by Claude Opus 5.5, which revises these texts since 15 Dec: the writer g
 ## This issue
 
 - Body unchanged apart from the Models used line. DemiMarie commented on the fix PR on 14 Dec 16:46 UTC ("pacat-simple-vchan certainly should not block"), which changes nothing in the issue.
+- Before round 2 ran, the author also applied what the round-2 critics of #11366 asked of the same constructs: the code link sits on "a write that can block" instead of a bare "(code at v4.3.20)" label.

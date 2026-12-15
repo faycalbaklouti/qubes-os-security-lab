@@ -1,6 +1,6 @@
 # Unlocking after Lock Screen, suspend and Switch User (QubesOS/qubes-issues#11050)
 
-After Lock Screen, suspend or Switch User, the session sometimes asks for the passphrase twice and flashes between the lightdm and xfce4-screensaver lock screens ([QubesOS/qubes-issues#11050](https://github.com/QubesOS/qubes-issues/issues/11050)). The reporter found that stopping `xss-lock` helps. In a Qubes OS 4.3.2 VM this didn't happen. Each valid run asked for the passphrase once, both with `xss-lock` running and with it stopped.
+After Lock Screen, suspend or Switch User, the session sometimes asks for the passphrase twice and flashes between the lightdm and xfce4-screensaver lock screens ([QubesOS/qubes-issues#11050](https://github.com/QubesOS/qubes-issues/issues/11050)). The reporter found that stopping `xss-lock` helps. On Qubes OS 4.3.2 installed in a QEMU/KVM virtual machine this didn't happen. Each valid run asked for the passphrase once, both with `xss-lock` running and with it stopped.
 
 | Scenario | xss-lock | Valid runs | Prompts in each valid run |
 |---|---|---|---|
@@ -19,7 +19,7 @@ The prompt was the xfce4-screensaver unlock dialog, except after Switch User, wh
 
 The screen didn't flash between the two lock screens either. Frames taken about three times a second, for 8 s after each passphrase entry and for 20 to 30 s after each resume, never show one lock screen replacing the other ([logs/frame-classes.txt](logs/frame-classes.txt)). After the passphrase the screen went to the desktop, at most with one frame of the desktop half redrawn over the black lock screen ([example](screens/frame-noxss-a3-after-p1-01.png)). After each valid resume the screen was still locked.
 
-This doesn't cover real hardware. The VM has no lid switch, so suspend came from `systemctl suspend`. Its display, keyboard and mouse are emulated, and no GPU driver switches to the greeter. The reporter's own settings may differ too.
+This doesn't cover real hardware. The virtual machine has no lid switch, so suspend came from `systemctl suspend`. Its display, keyboard and mouse are emulated, and no GPU driver switches to the greeter. The reporter's own settings may differ too.
 
 ## What xss-lock adds
 
@@ -68,7 +68,7 @@ dom0 came back from S3 with the desktop unlocked and the menu still open ([scree
 
 ## Setup
 
-Qubes OS 4.3.2 ran in a KVM VM, not on real hardware: a QEMU q35 machine with S3 enabled, 4 vCPUs and 12 GiB of memory. KSM was on on the host, which changes memory use and timing but not these results.
+Qubes OS 4.3.2 ran in a KVM virtual machine, not on real hardware: a QEMU q35 machine with S3 enabled, 4 vCPUs and 12 GiB of memory. KSM was on on the host, which changes memory use and timing but not these results.
 
 | dom0 package | Version |
 |---|---|
@@ -89,7 +89,7 @@ The settings are the defaults. No lock command is set, and no xfce4-screensaver 
 
 Input came from QEMU's emulated PS/2 keyboard and mouse over QMP, logged in [logs/input-events.jsonl](logs/input-events.jsonl). Screenshots are full-screen QMP `screendump` captures. The `-locked` ones are black, because the blank-mode lock screen stays black until a key is pressed.
 
-A wrapper over `/usr/bin/xflock4` traced every call during the test ([scripts/xflock4-wrapper](scripts/xflock4-wrapper)). The wrapper was removed afterwards. Then `rpm -V xfce4-session` lists only `xfce4-session.xml`, which xfce4-settings-qubes replaced at install on 3 Dec, before this VM booted ([logs/restore-check.txt](logs/restore-check.txt)).
+A wrapper over `/usr/bin/xflock4` traced every call during the test ([scripts/xflock4-wrapper](scripts/xflock4-wrapper)). The wrapper was removed afterwards. Then `rpm -V xfce4-session` lists only `xfce4-session.xml`, which xfce4-settings-qubes replaced at install on 3 Dec, before this virtual machine booted ([logs/restore-check.txt](logs/restore-check.txt)).
 
 ## How the runs were driven and counted
 
@@ -99,7 +99,7 @@ It counts a prompt each time it types the passphrase. That happens at the greete
 
 For the "xss-lock stopped" runs, the driver killed `xss-lock` in the running session, as in the report ([scripts/h](scripts/h), `xsslock-off`). With xss-lock stopped, the "within about 4 s" runs were left out, because there is no extra lock to race.
 
-dom0 entered S3 and woke by itself about 2 s later, so no wakeup from outside was needed ([logs/serial-console-s3.log](logs/serial-console-s3.log)). In this VM the qubes' suspend hooks time out after 60 s ([logs/journal-lock-suspend.log](logs/journal-lock-suspend.log)). So S3 started up to 4 minutes after the request, but the screen locked at the request.
+dom0 entered S3 and woke by itself about 2 s later, so no wakeup from outside was needed ([logs/serial-console-s3.log](logs/serial-console-s3.log)). In this virtual machine the qubes' suspend hooks time out after 60 s ([logs/journal-lock-suspend.log](logs/journal-lock-suspend.log)). So S3 started up to 4 minutes after the request, but the screen locked at the request.
 
 <details><summary>Every run</summary>
 
@@ -151,7 +151,7 @@ dom0 entered S3 and woke by itself about 2 s later, so no wakeup from outside wa
 - [logs/frame-classes.txt](logs/frame-classes.txt): every frame taken after a passphrase entry or a resume, labelled as black lock screen, unlock dialog, greeter or desktop by the nearest reference screenshot ([scripts/frames.py](scripts/frames.py)).
 - [logs/versions-and-settings.txt](logs/versions-and-settings.txt) and [logs/restore-check.txt](logs/restore-check.txt): package versions, settings, and the check after the trace wrapper was removed.
 - [screens/](screens/): every capture. A file name reads setting, scenario, run and step, where `stock` means xss-lock running and `noxss` stopped.
-- [scripts/](scripts/): the driver, the dom0 helper, the trace wrapper, the batch and collection scripts, and the VM boot script. The first twelve runs used [drive.py.batch1](scripts/drive.py.batch1).
+- [scripts/](scripts/): the driver, the dom0 helper, the trace wrapper, the batch and collection scripts, and the boot script of the virtual machine. The first twelve runs used [drive.py.batch1](scripts/drive.py.batch1).
 
 Models used: test setup and runs by Claude Fable 5.1 and Claude Opus 5.5, analysis and text by Claude Opus 5.5.
 

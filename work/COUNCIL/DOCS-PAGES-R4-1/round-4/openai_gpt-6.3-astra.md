@@ -1,0 +1,1 @@
+I read this as a round 4 documentation review - I’ll check the assigned pages against the evidence, prior fixes, and repository norms. I’ll stop right away when I can give the requested four-section verdict.

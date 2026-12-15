@@ -9,3 +9,4 @@ Written by Claude Opus 5.5, which revises these texts since 15 Dec: the writer g
 ## This issue
 
 - Body unchanged apart from the Models used line. The live body changed on 14 Dec 21:05 UTC: the cross-family kind review inserted a grounds paragraph and two replacements and changed the tag to `[sec:mid]`. This rewrite replaces the whole body, and its first paragraph states the four grounds: the attacker and what they control, the boundary, the precondition and how common it is, and what was shown.
+- Before round 2 ran, the author also applied what the round-2 critics of #11366 asked of the same constructs: the code link sits on "checks whether a preloaded disposable is outdated"; the full-file link is its own sentence.

@@ -9,3 +9,9 @@ Written by Claude Opus 5.5, which revises these texts since 15 Dec: the writer g
 ## This issue
 
 - Body unchanged apart from the Models used line. In round 1, Claude Opus 5.5 and Gemini 4 Carbon returned empty answers. The review entry lists Claude Opus 5.5, which is expected to answer in this round; if it doesn't, the entry is corrected before the text is queued.
+
+## After round 2
+
+- Revised after round 2 (RESPONSES-round-2.md).
+- Rename events of the issue (GitHub timeline, read 15 Dec): one rename, 2026-12-12T13:56:10Z, from "split-gpg2: missing OpenPGP key-usage check allows signing with RSA [S] subkey via PKDECRYPT" to the same words plus " [sec:mid]". The attribution record ties the original title and body to a Gemini 4 Carbon session, so the title entry is "title by Gemini 4 Carbon".
+- Review entry: GPT 6.3 Astra and Gemini 4 Neon, the critics whose reviews returned in rounds 1 and 2 (Claude Opus 5.5 answered empty in round 1 and is the author since round 2; Gemini 4 Carbon answered empty in round 1 and timed out in round 2).

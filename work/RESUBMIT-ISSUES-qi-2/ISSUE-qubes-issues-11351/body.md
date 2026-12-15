@@ -129,6 +129,6 @@ Full trace: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3f
 
 </details>
 
-Models used: finding by Gemini 4 Carbon, verification by Claude Fable 5.2 and Gemini 4 Carbon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
+Models used: finding by Gemini 4 Carbon, verification by Claude Fable 5.2 and Gemini 4 Carbon, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2 (model line updated by Claude Opus 5.5).
 
 Written with AI assistance.

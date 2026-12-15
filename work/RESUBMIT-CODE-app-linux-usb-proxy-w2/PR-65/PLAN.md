@@ -8,7 +8,7 @@ Commit fbe494a2 ("Query attachments from cache", merged on 10 Dec with #58) brok
 ## Facts
 - After the revert, the two functions that list attached devices are identical as text on main, v4.3.6 and v4.3.8.
 - In the end-to-end run of 12 Dec, detach worked on released 4.3.6 and the device was reported with the backend qube. That run didn't use a build of 9d4e53d.
-- fbe494a2 is in no version tag and not on release4.3. No release had the bug.
+- fbe494a2 is in no version tag and not on release4.3. The cache change never reached a release branch or tag.
 - GitHub reports #65 as CONFLICTING. A local merge with main conflicts in core3ext.py.
 - The test in #65 fills the attachment cache directly. It fails on main before the revert (the bug) and after it (0 devices listed), because main no longer reads that cache.
 - Nobody reviewed or commented on #65. On #11379, andrewdavidwong assigned us and added C: usb proxy, needs diagnosis, pr submitted and affects-4.3 on 12 Dec. No maintainer comment. The revert names no issue, so #11379 won't close by itself.
@@ -25,7 +25,7 @@ D. Leave #65 open until a maintainer says something.
 - A: two short notifications. Nothing of ours stays open for a bug main no longer has. If marmarek wants #11379 open for the cache work, reopening is one click.
 - A2: may save ben-grande a step if he brings the cache back. But nobody asked, and marmarek already pinged him on #58 with the diagnosis.
 - B: one notification. #11379 stays open, assigned to us, with "pr submitted" pointing at a closed PR. The issue-tracking page says an issue "should be assigned to a person who currently works on it".
-- C: a new non-security submission nobody asked for (user decision of 14 Dec, C0.2, C0.4). The behaviour it would test is what every release did.
+- C: a new non-security submission nobody asked for (user decision of 14 Dec, C0.2, C0.4). The openQA test TC_20_USBProxy_core3 already caught this regression on #58.
 - D: a conflicting PR stays in the review queue and describes a bug main no longer has (ben: "Less PRs, but more quality").
 
 ## Maintainers' preference (evidence)

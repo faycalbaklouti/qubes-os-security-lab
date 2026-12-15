@@ -55,11 +55,11 @@ Notepad        pid=5032   started=14:25:49 title='73f794bb-8b87-4efb-a716-6366f8
 
 ### Additional information
 
-`vm-file-editor.exe` saves the file under the name that the caller sends and asks the Windows shell to open it ([call](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c#L253-L266)). It joins the directory and the name [without a separator](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c#L150).
+`vm-file-editor.exe` saves the file under the name that the caller sends and [asks the Windows shell to open it](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c#L253-L266). It joins the directory and the name [without a separator](https://github.com/QubesOS/qubes-core-agent-windows/blob/02d51a15f681ffc9207e2c02d823126c672c105d/src/qubes-rpc-services/vm-file-editor/vm-file-editor.c#L150).
 
 The Linux agent saves received files without execute permission. On Xfce, desktop entries can still run (QubesOS/qubes-core-agent-linux#715).
 
-I tested a batch file and a text file in Windows 11. A `.exe` ran only when I tested `vm-file-editor.exe` under Wine, outside Qubes OS ([trace](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt)).
+I tested a batch file and a text file in Windows 11. I tested a `.exe` file only [under Wine](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/49-wine10-win64-qwt-openurl-openinvm-pipe-and-gui.txt), outside Qubes OS, where it ran too.
 
 The [default policy](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes-rpc-policy/90-default.policy#L48-L49) allows a call to a new disposable without a prompt. The file then runs in that disposable.
 

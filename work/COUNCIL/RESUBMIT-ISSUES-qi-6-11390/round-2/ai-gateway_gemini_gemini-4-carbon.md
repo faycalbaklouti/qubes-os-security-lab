@@ -1,0 +1,1 @@
+I read this as checking `style_check.py`'s exact rules for the `Models used:` line and issue body checks - reading `style_check.py` so any comment on trailers or formatting matches the project's mechanical checker and lane constraints. I'll stop when the full critique is verified and delivered in the exact required format.
