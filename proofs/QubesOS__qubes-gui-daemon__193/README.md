@@ -1,31 +1,70 @@
-# qubes-gui-daemon#193: WM-managed windows stay non-override-redirect, live on bare-metal Qubes OS 4.3.2
+# qubes-gui-daemon#193: with the PR, a qube can no longer cover the title bar and frame of its own window
 
-PR: https://github.com/QubesOS/qubes-gui-daemon/pull/193, head `63761e0a605abae5f6953e249faac4764a43d88d` (tested unchanged), base `main` `4d8c2519`.
+A malicious qube can make its window cover the title bar that names the qube, and the colored frame on three sides. dom0 draws both so that the user can tell which qube a window belongs to. With the pull request the window stays managed, and the frame and the name stay visible.
 
-A qube can get `qubes-guid` to turn on `override_redirect` for a window that xfwm4 still keeps in its frame. The window then covers the `[qube-name]` title bar and the coloured frame on three sides, leaving only a thin band of the qube's colour at the top. With the PR, the window stays managed and the frame and name stay visible.
+This was shown on physical hardware with Qubes OS 4.3.2 and xfwm4, the default window manager. The framed window got `override_redirect=1` in 5 of 5 trials with a build of `main`, and in 0 of 5 with the PR build. A test program took the place of the GUI agent in the qube, as a compromised qube could. The full log is [`t193.log`](t193.log).
 
-| 5 trials per build, qube window resized to 400x300 / 600x450 / fullscreen while framed | `main` 4d8c251 RPM | PR 63761e0a RPM |
+Pull request: [QubesOS/qubes-gui-daemon#193](https://github.com/QubesOS/qubes-gui-daemon/pull/193), for issue [QubesOS/qubes-issues#11351](https://github.com/QubesOS/qubes-issues/issues/11351). The test used its head `63761e0a605abae5f6953e249faac4764a43d88d` unchanged. Its base is `main` at `4d8c2519`.
+
+## Result
+
+The qube gets `qubes-guid` to turn on `override_redirect` for a window that xfwm4 still keeps in its frame. The window then covers the `[qube-name]` title bar and the colored frame on three sides. Only a thin band in the qube's color stays visible at the top.
+
+Two RPM builds ran 5 trials each: `main` at 4d8c251 and the PR head 63761e0a. In the first trial the framed window was resized to 400x300, to 600x450 and to full screen. The other four trials repeated only the 600x450 case. A trial counts when the framed window has `override_redirect=1`, which the log marks as BAD.
+
+| Measured | `main` | PR |
 |---|---|---|
-| framed window with `override_redirect=1` (BAD) | 5/5 | 0/5 |
-| title-bar band covered by the qube's pixels (600x450 case) | 70.8% | 0.0% |
-| screenshot of the 600x450 state | `193-gdmain-t0-C-600x450.png`: green qube area over the title, no name | `193-gd193-t0-C-600x450.png`: normal frame with `[e2e-l2-app] t42-193-gd193-0` |
+| Trials in which the framed window became override-redirect | 5/5 | 0/5 |
+| Title-bar band covered by pixels of the qube, 600x450 case | 70.8% | 0.0% |
 
-Regression with the PR build and the qube's normal GUI agent: an xterm is managed normally (`193-regress-managed.png`), and its Ctrl+click menu, a real override-redirect window, still opens on top (`193-regress-or-menu.png`, override-redirect window `218x430` listed in `t193r.log`).
+![Build of main: the green test window covers its own title bar](193-gdmain-t0-C-600x450.png)
+
+Build of `main`, 600x450 case. The green rectangle is the test window. The qube's green area lies over the title bar, and no qube name is shown.
+
+![PR build: the green test window has its normal frame and title bar](193-gd193-t0-C-600x450.png)
+
+PR build, same case. The window has its normal frame, with the qube name and the window title in the title bar.
+
+With the PR build and the qube's normal GUI agent, an xterm is managed normally ([`193-regress-managed.png`](193-regress-managed.png)). Its Ctrl+click menu is a real override-redirect window, and it still opens on top ([`193-regress-or-menu.png`](193-regress-or-menu.png)). [`t193r.log`](t193r.log) lists that window as `218x430`.
 
 ## How the test works
 
-- Lab assistance, same harness as Trace 42/43 (`t42_guest_icccm.c`, `t42_dom0_measure.py`, unchanged; the guest binary was rebuilt bit-identical, sha256 `83129ced...`): inside the throwaway qube `qubes-gui-agent` is stopped and `t42_guest_icccm` speaks the GUI protocol over the real vchan and grant pages, painting its windows green. That stands in for a compromised qube. `qubes.SetMonitorLayout` is stubbed in the qube so `qvm-start-daemon` doesn't wait for the stopped agent.
-- In dom0, `qubes-guid` is started the normal way by `/usr/bin/qvm-start-daemon <qube>` from the installed RPM; the measurement script reads X11 window state (`override_redirect`, frame, `_NET_FRAME_EXTENTS`) and counts pixels in the title band and borders on `:0`.
-- Builds: RPMs from `rpm_spec/gui-daemon.spec.in` (Fedora 41 container, Qubes R4.3 repositories): `qubes-gui-daemon-4.4.0-1.gdmain.fc41` and `...gd193.fc41`, installed over the stock 4.3.20 set and restored afterwards (official 4.3.20 RPMs reinstalled, header SHA-256 match, `rpm -V` clean).
+The test is assisted: a test program plays the part of the compromised qube.
+
+1. Inside the throwaway qube, `qubes-gui-agent` is stopped. The test program `t42_guest_icccm` speaks the GUI protocol over the real vchan and grant pages and paints its windows green.
+2. `qubes.SetMonitorLayout` is stubbed in the qube, so that `qvm-start-daemon` doesn't wait for the stopped agent.
+3. In dom0, `qubes-guid` is started the normal way by `/usr/bin/qvm-start-daemon <qube>` from the installed RPM.
+4. The measurement script reads the X11 state of the window: `override_redirect`, the frame and `_NET_FRAME_EXTENTS`. It also counts pixels in the title band and the borders on `:0`.
+
+The harness is the same as in traces [42](../../traces/42-live-gui-p401-stock-border-clip-and-titlebar-pre-and-post.txt) and [43](../../traces/43-live-gui-v4320-qsb128-border-workaround-and-p402-workarea.txt), unchanged: [`t42_guest_icccm.c`](t42_guest_icccm.c) and [`t42_dom0_measure.py`](t42_dom0_measure.py). The guest binary was rebuilt bit-identical, sha256 `83129ced...`.
+
+Both builds are RPMs made from `rpm_spec/gui-daemon.spec.in` in a Fedora 41 container with the Qubes R4.3 repositories. They are `qubes-gui-daemon-4.4.0-1.gdmain.fc41` and `...gd193.fc41`. Each was installed over the stock 4.3.20 set. Afterwards the official 4.3.20 RPMs were reinstalled: the header SHA-256 matches and `rpm -V` is clean.
 
 ## Environment
 
-Bare-metal Qubes OS 4.3.2, Xen `4.19.6-7`, dom0 kernel `6.18.64-1.qubes.fc41`, `xorg-x11-server-Xorg-21.1.23-3.fc41`, `xfwm4-4.18.0-4.fc41`, screen 1024x768 with a 31-pixel top panel. Qube `e2e-l2-app` (fedora-44-xfce, no network). KSM is off in this dom0. Package freshness against `current` + `security-testing` was not checked.
+- Qubes OS 4.3.2 on physical hardware, with Xen `4.19.6-7` and dom0 kernel `6.18.64-1.qubes.fc41`.
+- dom0 display: `xorg-x11-server-Xorg-21.1.23-3.fc41` with `xfwm4-4.18.0-4.fc41`. The screen is 1024x768 with a 31-pixel top panel.
+- Test qube: a throwaway qube on the `fedora-44-xfce` template, with no network.
+- Kernel samepage merging (KSM) was off in dom0. Nothing in this test depends on timing or memory accounting.
+- This run did not check the dom0 packages against the `current` and `security-testing` repositories.
 
 ## Files
 
-`t193.log` (before and after), `t193r.log` (regression), `trace-*.txt`, `traces.md`, the four t0 screenshots per build (`193-<build>-t0-{0-normal,B-400x300,C-600x450,D-fullscreen}.png`), the two regression screenshots, `t42_guest_icccm.c`, `t42_dom0_measure.py`, `t193.sh`, `t193r.sh`. Screenshots are the full dom0 screen; other test lanes' windows share it.
+- [`t193.log`](t193.log): the before and after runs.
+- [`t193r.log`](t193r.log): the regression run.
+- `trace-*.txt` in [this folder](./): the before, after and regression parts of those logs. [`traces.md`](traces.md) holds the same parts.
+- `193-<build>-t0-{0-normal,B-400x300,C-600x450,D-fullscreen}.png` in [this folder](./): the four screenshots of the first trial of each build.
+- [`193-regress-managed.png`](193-regress-managed.png) and [`193-regress-or-menu.png`](193-regress-or-menu.png): the two regression screenshots.
+- [`t193.sh`](t193.sh) and [`t193r.sh`](t193r.sh): the test scripts.
+
+The screenshots show the full dom0 screen. Windows of other tests share it.
 
 ## Not covered
 
-Other window managers (the PR body has awesome under Xvfb), KDE, a GUI domain other than dom0.
+- Other window managers. The PR body reports a test under Xvfb with the awesome window manager.
+- KDE.
+- An interface qube other than dom0, such as `sys-gui`.
+
+Models used: tests by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+
+Written with AI assistance.

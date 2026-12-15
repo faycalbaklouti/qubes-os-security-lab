@@ -1,23 +1,34 @@
-# qubes-issues#11350: pacman master secret key in the published Arch Linux template, re-run 2026-12-12
+# qubes-issues#11350: the published Arch Linux template holds the pacman master secret key
 
-Issue: https://github.com/QubesOS/qubes-issues/issues/11350 (build fix: QubesOS/qubes-builder-archlinux#83).
+The disk of the published Arch Linux template holds the secret half of the pacman master key, and anyone can copy that key out of the public template RPM. So an attacker who controls an update mirror of the template can offer packages that pacman accepts. Such a package could compromise the template and affect the qubes based on it. This run shows the step that makes this possible: pacman in the published template installed a package signed with the copied key, from a local test repository that stood in for the mirror.
 
-The published R4.3 template `qubes-template-archlinux-4.3.0-202608190001` was installed with `qvm-template` on a
-bare-metal Qubes OS 4.3.2 machine and checked from inside the running template. Its disk holds the pacman master
-secret key, the same key that anyone can copy out of the public RPM, and pacman in the template installs a package
-signed with that copied key. After the re-key commands from the issue's first comment and a template restart, the
-key is gone from disk and the same package is refused.
+After the re-key commands from the issue's first comment and a restart of the template, the key is gone from disk and the same package is refused. A system is affected only if it has the community Arch Linux template, or a clone or standalone made from it. The run was on Qubes OS 4.3.2 on physical hardware, on 12 December 2026. The full output is [`run11350.log`](run11350.log).
 
-| Check, as root in the `archlinux` TemplateVM | template as published | after the re-key commands + restart |
+Issue: [QubesOS/qubes-issues#11350](https://github.com/QubesOS/qubes-issues/issues/11350). Two pull requests belong to it:
+
+- [QubesOS/qubes-builder-archlinux#83](https://github.com/QubesOS/qubes-builder-archlinux/pull/83) keeps the key out of newly built templates. Its test is in [its own record](../QubesOS__qubes-builder-archlinux__83/README.md).
+- [QubesOS/qubes-core-agent-linux#712](https://github.com/QubesOS/qubes-core-agent-linux/pull/712) removes the key from installed templates on upgrade. Its test is in [its own record](../QubesOS__qubes-core-agent-linux__712/README.md).
+
+## Result
+
+The template is the published R4.3 build `qubes-template-archlinux-4.3.0-202608190001`, installed with `qvm-template`. All checks ran as root in the `archlinux` template. "Before" is the template as published. "After" is after the re-key commands and a restart.
+
+| Check | Before | After |
 |---|---|---|
-| issue's check: `find <bind mount of />/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls` | one 3789-byte `88F86644797BFA44B3B740C4E0B2C31590A66331.key` | no output (dir mode `0`, `+i`) |
-| `pacman-key --finger pacman@localhost` | `3FF9 24EE A035 1AFC 5418 560C 1EFE B636 D533 71BA` (same key as in the RPM) | new key `3EC7 822B ...`, created at re-key |
-| `pacman -S` from a local repo (`SigLevel = Required`) signed with the key copied out of the RPM | installed (`rc=0`) | refused: `key "3FF9...71BA" is unknown`, `database 'tr2a' is not valid` |
-| package signed with an unrelated key (control) | refused: `required key missing from keyring` | refused |
-| regression: `pacman-key --verify` of the official Arch `which-2.25-1` package | `Good signature` | `Good signature` |
-| keyring: public keys / Qubes repository key | 183 / `[  full  ]` | 183 / `[  full  ]` |
+| secret key file on disk | one file of 3789 bytes | none |
+| master key of pacman | the key from the RPM | a new key |
+| package signed with the copied key | installed | refused |
+| package signed with an unrelated key (control) | refused | refused |
+| official Arch package | `Good signature` | `Good signature` |
+| public keys / Qubes repository key | 183 / `[  full  ]` | 183 / `[  full  ]` |
 
-Key lines (`run11350.log`):
+- The check from the issue is `find <bind mount of />/etc/pacman.d/gnupg/private-keys-v1.d -type f ! -name README -ls`. As published it finds one 3789-byte `88F86644797BFA44B3B740C4E0B2C31590A66331.key`. Afterwards it prints nothing, and the directory has mode `0` and `+i`.
+- `pacman-key --finger pacman@localhost` gives `3FF9 24EE A035 1AFC 5418 560C 1EFE B636 D533 71BA`, the same key as in the RPM. Afterwards it gives a new key, `3EC7 822B ...`, created at the re-key.
+- The package comes from a local repository with `SigLevel = Required`. The package is signed with the key copied out of the RPM. `pacman -S` installs it (`rc=0`). Afterwards pacman refuses it: `key "3FF9...71BA" is unknown` and `database 'tr2a' is not valid`.
+- The control package is refused both times. As published the message is `required key missing from keyring`.
+- The regression check is `pacman-key --verify` on the official Arch package `which-2.25-1`.
+
+Key lines of `run11350.log`:
 
 ```text
 # template as published
@@ -35,27 +46,53 @@ rc=1
 
 ## How it was run
 
-- Machine: bare-metal Qubes OS 4.3.2 (dom0 kernel 6.18.64-1.qubes.fc41, Xen 4.19.6, KSM off). Template package:
-  `qubes-template-archlinux-4.3.0-202608190001.noarch.rpm` (sha256 `f3445c1c...04ef6aa`), `rpm -K`: digests and
-  signatures OK, installed with `qvm-template install --keyring=/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community`.
-  In the template: `pacman 7.1.0.r9.g54d9411-2`, `gnupg 2.4.9-3`, `archlinux-keyring 20260727-1`, `qubes-vm-core 4.3.47-1`.
-  The template had no network (`netvm` empty), so `pacman -Sy` also reports that the Qubes repository could not be
-  reached; the local `tr2a` repository syncs.
-- Attacker side, on another machine with only the public RPM: `rpm2cpio | cpio`, `cat root.img.part.* | tar -xS`,
-  read-only loop mount of the root partition, copy of `/etc/pacman.d/gnupg` (it holds the secret key; the copy was
-  deleted after signing). `mkrepo.sh` (in an `archlinux:latest` container, log `mkrepo.log`) builds two dummy packages
-  (`tr2a-leaked-key-test` and `tr2a-unrelated-key-test`, each only writes one file under `/usr/share/tr2a/`), signs
-  the first one and the repository database with the copied key and the second one with a freshly generated unrelated
-  key. Hashes: `repo-files.sha256`.
-- In the template: `arch-in-template.sh before`, then `rekey.sh` (the commands from the issue's first comment,
-  verbatim, without the final `pacman -Syu`), `qvm-shutdown --wait archlinux; qvm-start archlinux`, then
-  `arch-in-template.sh after`. Driver: `run11350.sh`, full output `run11350.log`.
-- Cleanup: the template, the test files and the copied keyring were removed after the run.
+The template:
+
+- The package is `qubes-template-archlinux-4.3.0-202608190001.noarch.rpm`, sha256 `f3445c1c...04ef6aa`. `rpm -K` reports digests and signatures OK.
+- It was installed with `qvm-template install --keyring=/etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community`.
+- In the template: `pacman 7.1.0.r9.g54d9411-2` and `gnupg 2.4.9-3`.
+- Also in the template: `archlinux-keyring 20260727-1` and `qubes-vm-core 4.3.47-1`.
+- The template had no network (`netvm` empty). So `pacman -Sy` also reports that the Qubes repository could not be reached. The local `tr2a` repository syncs.
+
+The attacker side, on another machine with only the public RPM:
+
+1. Unpack the RPM with `rpm2cpio | cpio`, then `cat root.img.part.* | tar -xS`.
+2. Mount the root partition read-only through a loop device and copy `/etc/pacman.d/gnupg`. It holds the secret key. The copy was deleted after signing.
+3. [`mkrepo.sh`](mkrepo.sh) builds two dummy packages in an `archlinux:latest` container. They are `tr2a-leaked-key-test` and `tr2a-unrelated-key-test`. Each only writes one file under `/usr/share/tr2a/`. The log is [`mkrepo.log`](mkrepo.log).
+4. The first package and the repository database are signed with the copied key. The second package is signed with a freshly generated, unrelated key. The hashes are in [`repo-files.sha256`](repo-files.sha256).
+
+The test repository stands in for a mirror that the attacker controls.
+
+The test sequence, run from dom0 by the driver:
+
+1. In the template: `arch-in-template.sh before`.
+2. In the template: [`rekey.sh`](rekey.sh), the commands from the issue's first comment, unchanged, without the final `pacman -Syu`.
+3. In dom0: `qvm-shutdown --wait archlinux; qvm-start archlinux`.
+4. In the template: `arch-in-template.sh after`.
+
+The driver is [`run11350.sh`](run11350.sh). The template, the test files and the copied keyring were removed after the run.
+
+## Environment
+
+- Qubes OS 4.3.2 on physical hardware, with dom0 kernel 6.18.64-1.qubes.fc41 and Xen 4.19.6.
+- KSM was off. Nothing in this test depends on timing or memory accounting.
+
+## Files
+
+- [`run11350.log`](run11350.log) and [`run11350.sh`](run11350.sh): the full output and the driver.
+- [`arch-in-template.sh`](arch-in-template.sh): the checks that run in the template.
+- [`rekey.sh`](rekey.sh): the re-key commands.
+- [`mkrepo.sh`](mkrepo.sh) and [`mkrepo.log`](mkrepo.log): the build of the test repository.
+- [`repo-files.sha256`](repo-files.sha256): the hashes of the repository files.
+- [`install.log`](install.log): the installation of the template.
 
 ## Not covered
 
-- Only the R4.3 build `202608190001` was installed and booted. Other builds were checked from their unpacked images
-  only.
-- `pacman -Syu` after re-keying (no network in this test), and AppVMs based on the template.
-- The fix in QubesOS/qubes-builder-archlinux#83 has its own record (template build); a template built with it was
-  not installed here.
+- Only the R4.3 build `202608190001` was installed and booted. Other builds were checked from their unpacked images only.
+- `pacman -Syu` after re-keying, because this test had no network.
+- App qubes based on the template.
+- A template built with QubesOS/qubes-builder-archlinux#83. That fix has its own record, of a template build, and such a template was not installed here.
+
+Models used: tests by Claude Opus 5.5, text by Claude Fable 5.2 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+
+Written with AI assistance.

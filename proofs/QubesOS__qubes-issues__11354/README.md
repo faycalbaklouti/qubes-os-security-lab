@@ -1,20 +1,38 @@
-# qubes-issues#11354: domctl lock leak after a failed domain creation, re-run 2026-12-12
+# qubes-issues#11354: with the PR, a failed domain creation no longer leaves the Xen domctl lock held
 
-Issue: https://github.com/QubesOS/qubes-issues/issues/11354 (fix: QubesOS/qubes-vmm-xen#226, head `efc337f0f399a4e03fb4512f8fa8554d9cdbcef3`).
+The Xen hypervisor of Qubes OS 4.3.2 keeps a lock after it fails to create a domain in one of two ways. The next domain-control request needs that lock, and in this test it did not return within 20 s. With the fix from the pull request, the request returns, and later ones work. The test ran again on 12 December 2026. Each hypervisor booted in a throwaway QEMU/KVM guest with a minimal Linux dom0. The key lines are below, and the full logs are in [`logs/`](logs/).
 
-The Xen hypervisor that Qubes OS 4.3.2 ships (`xen-hypervisor-4.19.6-7.fc41`) leaves `domctl_lock` held when
-`XEN_DOMCTL_createdomain` fails on an explicit domain ID (`-EINVAL`) or after the domain IDs run out (`-ENOMEM`).
-The next domctl that takes the lock never returns. With the PR's change it returns and later domctls work.
+Issue: [QubesOS/qubes-issues#11354](https://github.com/QubesOS/qubes-issues/issues/11354). Fix: [QubesOS/qubes-vmm-xen#226](https://github.com/QubesOS/qubes-vmm-xen/pull/226). The test used its head `efc337f0f399a4e03fb4512f8fa8554d9cdbcef3`.
 
 ## Result
 
-| Hypervisor (booted in QEMU/KVM) | explicit domid: create, then a locked domctl | 32,752nd create, then a locked domctl |
-|---|---|---|
-| shipped Qubes `xen-4.19.6.gz` (from `xen-hypervisor-4.19.6-7.fc41`, signed RPM, `rpm -V` clean) | `-22`, then **no return in 20 s** | `-12`, then **no return in 20 s** |
-| built from the 4.19.6-7 tree (release4.3 `9a0e6ec`) | `-22`, then no return in 20 s | `-12`, then no return in 20 s |
-| same tree + PR #226 | `-22`, then create `0 (d1)` and destroy `0` | `-12`, then create `-12` again (returns) |
+The shipped hypervisor is `xen-hypervisor-4.19.6-7.fc41`. It leaves `domctl_lock` held when `XEN_DOMCTL_createdomain` fails in one of two ways. An explicit domain ID gives `-EINVAL`, and running out of domain IDs gives `-ENOMEM`.
 
-Key lines (`logs/before-shipped-4.19.6-7-*.log`, `logs/built-pr226-*.log`):
+Each case makes the creation fail, then sends a domctl that takes the lock. Three hypervisors were booted in QEMU/KVM:
+
+- Shipped: the Qubes OS `xen-4.19.6.gz`, from `xen-hypervisor-4.19.6-7.fc41`. It is a signed RPM, and `rpm -V` is clean.
+- Stock build: built from the 4.19.6-7 tree (release4.3 `9a0e6ec`).
+- PR build: the same tree + PR #226.
+
+### Explicit domain ID
+
+| Hypervisor | Create, then a locked domctl |
+|---|---|
+| Shipped | `-22`, then **no return in 20 s** |
+| Stock build | `-22`, then no return in 20 s |
+| PR build | `-22`, then create `0 (d1)` and destroy `0` |
+
+### After 32,752 domain creations
+
+| Hypervisor | 32,752nd create, then a locked domctl |
+|---|---|
+| Shipped | `-12`, then **no return in 20 s** |
+| Stock build | `-12`, then no return in 20 s |
+| PR build | `-12`, then create `-12` again (returns) |
+
+### Key lines
+
+From `logs/before-shipped-4.19.6-7-*.log` and `logs/built-pr226-*.log`:
 
 ```text
 # shipped 4.19.6-7
@@ -34,26 +52,40 @@ Key lines (`logs/before-shipped-4.19.6-7-*.log`, `logs/built-pr226-*.log`):
 [probe] after domid exhaustion: RESULT domctl lock free (locked domctl completed)
 ```
 
-## How it was run
+## How the test was run
 
-- Environment: a throwaway QEMU/KVM guest on the AWS lab host (QEMU 8.2.2, `-smp 2 -m 2048`, no disks or network),
-  booting the hypervisor under test with `dom0_mem=768M`. dom0 is a minimal PV Linux (the host's Ubuntu kernel
-  `7.0.0-1018-aws` plus a busybox initramfs) that runs `probe/domctl-probe`, which issues the domctls directly through
-  `/dev/xen/privcmd`. The Qubes toolstack (libxl, qubesd) is not involved. KSM was on in the AWS host (L0); the only
-  timing involved is the probe's 20 s wait.
-- Command: `probe/nested-run.sh <hypervisor> explicit|exhaust <log>` (`probe/init` is the initramfs `/init`).
-- Shipped binary: `/boot/xen-4.19.6.gz` copied from the bare-metal Qubes OS 4.3.2 test machine
-  (`rpm -qf`: `xen-hypervisor-4.19.6-7.fc41.x86_64`, signature key ID `1c3d9b627f3fada4`), gunzipped. Hashes in `BINARIES.sha256`.
-- Source builds: Xen 4.19.6 with every patch of `qubes-vmm-xen` release4.3 `9a0e6ec` (4.19.6-7, the PR's base) applied,
-  hypervisor only (`build-hypervisor.sh`: the Qubes `config` as `xen/.config`, `make prefix=/usr xen`) in a Fedora 41 container
-  with `gcc-14.3.1-4.fc41` (the compiler the shipped binary reports). For the PR build, patch 1011 was swapped for the
-  PR's version (`1011-stock.patch` -> `1011-pr226.patch`); the resulting source change is `pr226-effective-domctl.c.diff`.
-  Build log: `logs/build.log`.
+1. A throwaway QEMU/KVM guest boots the hypervisor under test with `dom0_mem=768M`. QEMU 8.2.2 runs the guest with `-smp 2 -m 2048`, and the guest has no disks or network.
+2. dom0 is a minimal PV Linux: an Ubuntu kernel plus a busybox initramfs. The first boot lines of each log name the kernel.
+3. dom0 runs `probe/domctl-probe`. It sends the domctls directly through `/dev/xen/privcmd`, so the Qubes toolstack (libxl, qubesd) is not involved.
+4. The command is `probe/nested-run.sh <hypervisor> explicit|exhaust <log>`. The initramfs `/init` is [`probe/init`](probe/init).
+
+## Hypervisors under test
+
+- Shipped binary: `/boot/xen-4.19.6.gz`, copied from the Qubes OS 4.3.2 test machine on physical hardware and gunzipped. `rpm -qf` names its package, `xen-hypervisor-4.19.6-7.fc41.x86_64`. The signature key ID of the package is `1c3d9b627f3fada4`. The hashes are in [`BINARIES.sha256`](BINARIES.sha256).
+- Source builds: Xen 4.19.6 with every patch of `qubes-vmm-xen` release4.3 `9a0e6ec` applied. This is 4.19.6-7, the PR base.
+- Only the hypervisor was built, by [`build-hypervisor.sh`](build-hypervisor.sh). It uses the Qubes OS `config` as `xen/.config`. Then it runs `make prefix=/usr xen`.
+- The build ran in a Fedora 41 container with `gcc-14.3.1-4.fc41`, the compiler that the shipped binary reports. The build log is [`logs/build.log`](logs/build.log).
+- For the PR build, patch 1011 was swapped for the PR version: [`1011-stock.patch`](1011-stock.patch) became [`1011-pr226.patch`](1011-pr226.patch). The resulting source change is [`pr226-effective-domctl.c.diff`](pr226-effective-domctl.c.diff).
+
+## Environment
+
+- Kernel samepage merging (KSM) was on in the host that ran QEMU.
+- The only timing in this test is the 20 s wait in the probe.
+
+## Files
+
+- [`logs/before-shipped-4.19.6-7-explicit.log`](logs/before-shipped-4.19.6-7-explicit.log) and [`logs/before-shipped-4.19.6-7-exhaust.log`](logs/before-shipped-4.19.6-7-exhaust.log): the shipped hypervisor.
+- [`logs/built-stock-explicit.log`](logs/built-stock-explicit.log) and [`logs/built-stock-exhaust.log`](logs/built-stock-exhaust.log): the stock build.
+- [`logs/built-pr226-explicit.log`](logs/built-pr226-explicit.log) and [`logs/built-pr226-exhaust.log`](logs/built-pr226-exhaust.log): the PR build.
+- [`probe/domctl-probe.c`](probe/domctl-probe.c): the test program.
+- [`probe/nested-run.sh`](probe/nested-run.sh) and [`probe/init`](probe/init): how each guest boots.
 
 ## Not covered
 
-- No RPM was built and no Qubes system was booted with the patched hypervisor; this needs a reboot of a machine,
-  and the shared labs and the bare-metal host are not rebooted for tests. The hypervisor-side behaviour does not depend
-  on the dom0 userland.
-- The domctls come from a test program, not from `xl`/libxl. The issue's two triggers (32,752 domain creations since boot,
-  or a toolstack request with an explicit domain ID) were not produced through the Qubes toolstack.
+- This run built no RPM and booted no Qubes OS system with the patched hypervisor. The hypervisor-side behavior does not depend on the dom0 userland.
+- A separate record, [QubesOS/qubes-vmm-xen#226](../QubesOS__qubes-vmm-xen__226/README.md), built hypervisor RPMs from the PR base and head. It booted each in a Qubes OS 4.3.2 dom0 inside QEMU/KVM, with the explicit-domain-ID case.
+- The domctls come from a test program, not from `xl`/libxl. The two triggers from the issue are 32,752 domain creations since boot, or a toolstack request with an explicit domain ID. Neither was produced through the Qubes toolstack.
+
+Models used: tests by Claude Opus 5.5, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+
+Written with AI assistance.

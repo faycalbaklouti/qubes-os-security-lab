@@ -1,47 +1,70 @@
-# qubes-issues#11356: qubes-guid exits on a short _NET_WORKAREA, on the real dom0 screen, 2026-12-12
+# qubes-issues#11356: with the PR, a short `_NET_WORKAREA` no longer makes qubes-guid exit
 
-Issue: https://github.com/QubesOS/qubes-issues/issues/11356 (fix: QubesOS/qubes-gui-daemon#196, head `bd2b839cbe816bb15254ffb40c36cec220674ed1`).
+The shipped GUI daemon of a qube exits when two commands from the issue set an inconsistent work area on the dom0 root window, and the qube's window disappears from the screen. The daemon built from the pull request logs a warning and keeps its old work area, so the window stays. Both ran on the real dom0 display (`:0`, xfwm4) of Qubes OS 4.3.2 on physical hardware on 12 December 2026. The full log is [`run11356.log`](run11356.log).
 
-On the real dom0 display (`:0`, xfwm4) of a bare-metal Qubes OS 4.3.2 machine, the issue's two `xprop` commands make
-the shipped `qubes-guid` 4.3.20 exit with status 1 and its qube's window disappears. The `qubes-guid` from the PR's
-package logs `Invalid _NET_WORKAREA property (window manager bug?)`, keeps the old work area, and the window stays.
+Issue: [QubesOS/qubes-issues#11356](https://github.com/QubesOS/qubes-issues/issues/11356). Fix: [QubesOS/qubes-gui-daemon#196](https://github.com/QubesOS/qubes-gui-daemon/pull/196). The test used its head `bd2b839cbe816bb15254ffb40c36cec220674ed1`. The same PR was also tested with installed RPMs in the [record for QubesOS/qubes-gui-daemon#196](../QubesOS__qubes-gui-daemon__196/README.md).
 
-| `qubes-guid` of the test qube | after the two `xprop` commands | qube window on screen |
-|---|---|---|
-| shipped `qubes-gui-daemon-4.3.20-1.fc41` (`/usr/bin/qubes-guid`, sha256 `dbc92861...`) | `ErrorHandler: BadValue` (`X_GetProperty`, value `0x8`), `qubes-guid exit status: 1` | gone |
-| PR #196 package `qubes-gui-daemon-4.4.0-1.gd196.fc41` (its `qubes-guid`, sha256 `4a5ac251...`) | `Invalid _NET_WORKAREA property (window manager bug?)`, `Using old values`, still running | still shown |
+## Result
 
-Full-screen captures of dom0's root window (1024x768), before and after the commands:
+The test qube showed one `xterm`. Each build of `qubes-guid` was started for that qube by hand. Then the two commands set a four-value `_NET_WORKAREA` and a current desktop of 2 on the root window.
 
-| | before | after |
-|---|---|---|
-| shipped 4.3.20 | `screenshots/stock-4.3.20-1-before.png` | `screenshots/stock-4.3.20-2-after.png` (test window gone) |
-| PR #196 | `screenshots/pr196-bd2b839-1-before.png` | `screenshots/pr196-bd2b839-2-after.png` (byte-identical to before) |
+| Build | After the two commands |
+|---|---|
+| Shipped 4.3.20 | `ErrorHandler: BadValue` (`X_GetProperty`, value `0x8`), then `qubes-guid exit status: 1`. The window is gone. |
+| PR #196 | `Invalid _NET_WORKAREA property (window manager bug?)`, then `Using old values`. The daemon keeps running, and the window is still shown. |
 
-The other window on screen (KeePassXC with a dummy entry) belongs to another throwaway test qube.
+The shipped build is `qubes-gui-daemon-4.3.20-1.fc41`. Its `/usr/bin/qubes-guid` has sha256 `dbc92861...`. The PR build is the package `qubes-gui-daemon-4.4.0-1.gd196.fc41`. Its `qubes-guid` has sha256 `4a5ac251...`.
+
+### Screenshots
+
+Full-screen captures of dom0's root window (1024x768). The other window on screen (KeePassXC with a dummy entry) belongs to another throwaway test qube.
+
+![Full dom0 screen with only the KeePassXC window](screenshots/stock-4.3.20-2-after.png)
+
+Shipped 4.3.20, after the two commands. The test window is gone.
+
+![Full dom0 screen with the test xterm in front of KeePassXC](screenshots/pr196-bd2b839-2-after.png)
+
+PR #196, after the two commands. The window is still there, and this capture is byte-identical to the one taken before the commands.
+
+The captures before the commands are [`screenshots/stock-4.3.20-1-before.png`](screenshots/stock-4.3.20-1-before.png) and [`screenshots/pr196-bd2b839-1-before.png`](screenshots/pr196-bd2b839-1-before.png).
 
 ## How it was run
 
-- Machine: bare-metal Qubes OS 4.3.2, dom0 kernel 6.18.64-1.qubes.fc41, Xen 4.19.6, KSM off; `xfwm4-4.18.0-4.fc41`,
-  `xorg-x11-server-Xorg-21.1.23-3.fc41`. Test qube `e2e-tr2a-gui` (fedora-44-xfce, `qubes-gui-agent-4.3.21-1.fc44`)
-  showing one `xterm`.
-- For each arm, `run11356.sh` (driver `all11356.sh`, run while holding the screen for exclusive use) stops the test qube's
-  `qubes-guid`, starts the binary under test as the dom0 user with the same arguments `qvm-start-daemon` uses plus `-f`
-  (`... ; echo "qubes-guid exit status: $?"`), opens the window, captures the screen (`shot.py`), runs
-  `xprop -root -f _NET_WORKAREA 32c -set _NET_WORKAREA 0,0,1024,768` and
-  `xprop -root -f _NET_CURRENT_DESKTOP 32c -set _NET_CURRENT_DESKTOP 2`, waits 4 s, restores both properties to their
-  original values, and captures the screen again. The second capture is taken after the restore, so the panel shows the
-  normal desktop again. Full output: `run11356.log`.
-- While the properties were wrong, the `qubes-guid` of every other running qube was paused (`SIGSTOP`) and resumed
-  after the restore, so only the test qube's `qubes-guid` saw the bad values. All of them were still running afterwards.
-- PR binary: the PR head built as a Fedora 41 RPM from `rpm_spec/gui-daemon.spec.in` (the PR targets `main`, so the package
-  is 4.4.0); only its `/usr/bin/qubes-guid` was run, from `/var/tmp`. The installed package was not changed.
-- `attempt1/` is an earlier run of the same test a few minutes before. It had the same result (window gone with 4.3.20, kept with the PR binary), but it read the
-  exit status through `runuser` and reported `0`; this run reads it in the shell that runs `qubes-guid` directly and gets `1`.
-- Cleanup: the test qube and all test files were removed.
+1. [`run11356.sh`](run11356.sh), started by the driver [`all11356.sh`](all11356.sh), ran while holding the screen for exclusive use.
+2. For each build it stops the test qube's `qubes-guid`. Then it starts the binary under test as the dom0 user, with the arguments that `qvm-start-daemon` uses plus `-f`. The command ends in `... ; echo "qubes-guid exit status: $?"`.
+3. It opens the window and captures the screen with [`shot.py`](shot.py).
+4. It runs `xprop -root -f _NET_WORKAREA 32c -set _NET_WORKAREA 0,0,1024,768` and `xprop -root -f _NET_CURRENT_DESKTOP 32c -set _NET_CURRENT_DESKTOP 2`, waits 4 s, and restores both properties to their original values.
+5. It captures the screen again. This second capture is taken after the restore, so the panel shows the normal desktop again.
+
+While the properties were wrong, the `qubes-guid` of every other running qube was paused with `SIGSTOP` and resumed after the restore. So only the test qube's daemon saw the bad values, and all the others were still running afterwards.
+
+The PR binary is the PR head built as a Fedora 41 RPM from `rpm_spec/gui-daemon.spec.in`. The PR targets `main`, so the package is 4.4.0. Only its `/usr/bin/qubes-guid` was run, from `/var/tmp`. The installed package was not changed.
+
+[`attempt1/`](attempt1/) is an earlier run of the same test a few minutes before. It had the same result (window gone with 4.3.20, kept with the PR binary), but it read the exit status through `runuser` and reported `0`. This run reads it in the shell that runs `qubes-guid` directly and gets `1`.
+
+The test qube and all test files were removed at the end.
+
+## Environment
+
+- Qubes OS 4.3.2 on physical hardware, dom0 kernel 6.18.64-1.qubes.fc41, Xen 4.19.6.
+- dom0 display: `xfwm4-4.18.0-4.fc41` and `xorg-x11-server-Xorg-21.1.23-3.fc41`.
+- Test qube: a throwaway qube on the `fedora-44-xfce` template with `qubes-gui-agent-4.3.21-1.fc44`.
+- Kernel samepage merging (KSM) was off. Nothing in this test depends on timing or memory accounting.
+
+## Files
+
+- [`run11356.log`](run11356.log): the full log, with package versions, binary hashes, both runs and the daemon stderr of each.
+- [`run11356.sh`](run11356.sh) and its driver [`all11356.sh`](all11356.sh): the test.
+- [`shot.py`](shot.py): the screen capture.
+- [`screenshots/`](screenshots/): the four full-screen captures.
+- [`attempt1/run11356-attempt1.log`](attempt1/run11356-attempt1.log): the earlier run.
 
 ## Not covered
 
-- Which window managers set these properties inconsistent on their own. Here an X client set them directly, as in the issue.
-- The PR package was not installed through `dnf`, and the regression cases from the PR's own table (3 entries, xfwm4
-  changing the number of desktops) were not repeated here.
+- Which window managers set these properties inconsistently on their own. Here an X client set them directly, as in the issue.
+- The PR package was not installed through `dnf`, and the regression cases from the table in the PR body (3 entries, xfwm4 changing the number of desktops) were not repeated here.
+
+Models used: tests by Claude Opus 5.5, text by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
+
+Written with AI assistance.
