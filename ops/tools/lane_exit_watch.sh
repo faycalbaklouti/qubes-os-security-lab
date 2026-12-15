@@ -27,7 +27,8 @@ while true; do
       # Verifiers write nothing that is submitted, and Opus is the same family as Fable, so they move to Opus instead of waiting.
       case "$model" in *fable*) if fable_down; then case "$lane" in *-ver|*-XFAM) model=anthropic/claude-opus-5-5 think=max ;; *) continue ;; esac; fi ;; esac
       if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ]; then
-        if out=$(LANE_HOST="$host" bash /home/user/sec/ledger/remote_resume.sh "$lane" "$model" "$think" "$NOTE" $vmodel $vthink 2>&1); then
+        # stdin from /dev/null: the ssh calls in remote_resume.sh would otherwise read the rest of "$cur" and end this loop after one lane
+        if out=$(LANE_HOST="$host" bash /home/user/sec/ledger/remote_resume.sh "$lane" "$model" "$think" "$NOTE" $vmodel $vthink 2>&1 < /dev/null); then
           echo "$key" >> "$S"
           echo "LANE-AUTO-RESUMED $lane ($host) attempt=$((attempts + 1)) previous_exit=$code"
         elif ! grep -qxF "$key" "$F"; then

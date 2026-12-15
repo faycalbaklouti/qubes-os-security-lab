@@ -241,6 +241,13 @@ class Applier:
             raise Hold("the PR is %s" % pr.get("state"))
         if pr["head"]["sha"] != v["pr_head_seen"]:
             raise Hold("PR head is %s, the pre-judge saw %s" % (pr["head"]["sha"], v["pr_head_seen"]))
+        if self.kind == "pr-revision":
+            approvers = sorted({r["user"]["login"] for r in self.api_list("%s/reviews" % pr_path)
+                                if r.get("state") == "APPROVED" and r.get("commit_id") == pr["head"]["sha"]
+                                and r["user"]["login"] != ME})
+            if approvers:
+                raise Hold("approved on its current head by %s: a revision push would void the approval"
+                           % ", ".join(approvers))
         activity = self.other_activity(pr_path)
         newest = max((t for t, _bot in activity), default=None)
         seen = v.get("last_other_activity_seen") or ""

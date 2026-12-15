@@ -300,6 +300,9 @@ def test_dry_run_rebuilds_and_signs_but_changes_nothing(env, capsys):
     (lambda c: c.stub.review_comments.append({"user": {"login": "ben-grande", "type": "User"},
                                               "created_at": iso(-40), "updated_at": iso(-29)}),
      "newer than last_other_activity_seen"),
+    (lambda c: c.stub.reviews.append({"user": {"login": "marmarek", "type": "User"}, "state": "APPROVED",
+                                      "commit_id": c.stub.head(), "submitted_at": iso(-36)}),
+     "approved on its current head by marmarek"),
 ])
 def test_step2_holds(env, setup, reason):
     env.write_item(last_other_activity_seen=iso(-35))
@@ -324,6 +327,20 @@ def test_revision_not_held_by_recent_review_already_seen(env):
     seen = iso(-1)
     env.stub.reviews.append({"user": {"login": "marmarek", "type": "User"}, "submitted_at": seen})
     env.write_item(last_other_activity_seen=seen)
+    assert ra.main(["T-1"]) == 0
+
+
+def test_approval_of_an_older_head_does_not_hold_a_revision(env):
+    env.stub.reviews.append({"user": {"login": "marmarek", "type": "User"}, "state": "APPROVED",
+                             "commit_id": "e" * 40, "submitted_at": iso(-36)})
+    env.write_item(last_other_activity_seen=iso(-35))
+    assert ra.main(["T-1"]) == 0
+
+
+def test_body_edit_not_held_by_an_approval(env):
+    env.stub.reviews.append({"user": {"login": "marmarek", "type": "User"}, "state": "APPROVED",
+                             "commit_id": env.stub.head(), "submitted_at": iso(-36)})
+    env.write_item(kind="pr-body-edit", last_other_activity_seen=iso(-35))
     assert ra.main(["T-1"]) == 0
 
 
