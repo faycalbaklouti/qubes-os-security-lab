@@ -1,55 +1,123 @@
-# qubes-core-admin: `created-by-*` tags of removed qubes break disposables and `qvm-tags`
+# A disposable template whose creator qube was removed can't start disposables
 
-Upstream: QubesOS/qubes-issues#9963, QubesOS/qubes-issues#8618, QubesOS/qubes-issues#9256. The PR to `QubesOS/qubes-core-admin` is not opened yet.
+No disposable can be created from a disposable template whose creator qube no longer exists. The usual way to get
+such a template is `qvm-backup-restore --paranoid-mode`: the disposable that does the restore creates the qubes
+and is removed afterwards, and every restored qube keeps the tag `created-by-disp-backup-restore`. qubesd then
+fails with `KeyError: 'disp-backup-restore'` and the tools print "Got empty response from qubesd". Users reported
+it in QubesOS/qubes-issues#8618, #9963 and #9256.
 
-A disposable template restored with `qvm-backup-restore --paranoid-mode` carries the tag `created-by-disp-backup-restore`. That restore qube is gone after the restore. On stock `qubes-core-dom0` 4.3.53, every disposable started from such a template fails with `KeyError: 'disp-backup-restore'` in `qubesd`, because the disposable copies the tag and the `created-by-*` handlers look up the missing creator. Adding such a tag by hand (`qvm-tags <vm> add created-by-<removed qube>`) fails the same way.
+This page is the test record for the revision of QubesOS/qubes-core-admin#1025, which makes qubesd skip a creator
+that no longer exists.
 
-The fix has two commits on top of `qubes-core-admin` `main` (`d6f47cb4`):
+| | |
+|---|---|
+| Commit | `0d9fbc20` "Tolerate created-by-* tags naming removed qubes" on `main` `a9419362` ([patch](patches/0001-Tolerate-created-by-tags-naming-removed-qubes.patch)) |
+| Changed | `qubes/ext/admin.py` and `qubes/ext/gui.py` (+10 -2), two tests in `qubes/tests/api_admin.py` (+24) |
+| Tested on | Qubes OS 4.3.2 with `qubes-core-dom0` 4.3.53, stock and rebuilt with the change |
 
-| Commit | Change | Effect |
-|---|---|---|
-| 1 `2b790c4d` `ext: tolerate created-by-* tags for removed qubes` | `qubes/ext/admin.py`, `qubes/ext/gui.py`: return early when the creator doesn't exist | Fixes all three `KeyError`s, no policy behaviour change |
-| 2 `6c44c869` `dispvm: don't copy created-by-* tags from template` | `qubes/vm/dispvm.py`: skip `created-by-*` when copying template tags | Disposables no longer inherit who created their template |
+## Cause
 
-Patches: [`patches/`](patches/).
+When a `created-by-*` tag is added to a qube, two qubesd extensions look up the qube that the tag names. They
+apply two of that creator's features: `tag-created-vm-with` and `set-created-guivm`. A new disposable copies the
+tags of its template, so the lookup also runs for the template's creator. If that qube is gone, the lookup raises
+`KeyError`. qubesd logs an unhandled exception and closes the connection without an answer.
 
-## Live result (nested Qubes OS 4.3.2 lab, `qubes-core-dom0` 4.3.53, Xen 4.19.6)
+With the change both handlers return when the named qube doesn't exist. Nothing changes while it exists.
 
-| Case | Stock `4.3.53-1.fc41` | Patched `4.3.53-1.fix9963v2.fc41` |
-|---|---|---|
-| `qvm-create --class DispVM --template e2e-9963-dvm ... e2e-9963-named` | `Got empty response from qubesd`, `KeyError: 'disp-backup-restore'` | created; tags `created-by-dom0`, `e2e-keep-tag`, no `created-by-disp-backup-restore` |
-| `qvm-run -p --dispvm=e2e-9963-dvm 'echo ok'` | `Got empty response from qubesd`, exit 255 | prints `ok`, exit 0 |
-| `admin.vm.CreateDisposable` on `e2e-9963-dvm` | `KeyError: 'disp-backup-restore'` | `disp7189` with `created-by-dom0`, `disp-created-by-dom0`, `e2e-keep-tag` |
-| `qvm-tags e2e-9963-tagvm add created-by-disp-backup-restore` (#9256) | error, `KeyError` in journal | exit 0, 0 `KeyError`s |
-| Regression: existing creator with `tag-created-vm-with` and `set-created-guivm` | (not affected) | child gets `e2e-propagated-tag` and `guivm` = `e2e-9963-guivm` |
+## Live test
 
-The patched RPM was built from tag `v4.3.53` plus the runtime part of both commits ([`rpm-build/patch-applied-on-v4.3.53.diff`](rpm-build/patch-applied-on-v4.3.53.diff)). On `v4.3.53` and `release4.3`, `set_guivm_on_created_by` has an older body, so `gui.py` needed a context-only adaptation (the same `try`/`except KeyError` around the creator lookup). The `sha256sum` of the installed `dispvm.py`, `admin.py` and `gui.py` after the swap matches that source tree.
+The test used a disposable template, `office-dvm`, that went through a real paranoid mode restore
+([01-setup.log](live/01-setup.log)). It was created, backed up to a qube, removed, and restored with
+`qvm-backup-restore --paranoid-mode`. Afterwards it carries `created-by-disp-backup-restore`, and
+`disp-backup-restore` no longer exists.
 
-Logs:
-- [`e2e/01-setup.log`](e2e/01-setup.log): stock dom0 creates `e2e-9963-dvm` (`template_for_dispvms=True`, tag `e2e-keep-tag`), backs it up, removes it, and restores it with `--paranoid-mode`. After that it has `created-by-disp-backup-restore`.
-- [`e2e/02-before.log`](e2e/02-before.log): stock, all four failing cases with the `qubesd` journal.
-- [`e2e/03-swap-after-regression-revert.log`](e2e/03-swap-after-regression-revert.log): install the patched RPM, restart `qubesd`, run the same cases plus the regression check, remove all test qubes, downgrade to the stock RPM. `rpm -V qubes-core-dom0` after the revert shows only `.M....... /var/run/qubes`, which was there before the swap too.
+Each step ran with the signed stock package, then with the rebuilt one, then with the stock one again.
 
-## Unit tests and checks (Fedora 41 container)
-
-[`unit/10-prefix-fail-postfix-pass.log`](unit/10-prefix-fail-postfix-pass.log):
-
-| New test | `origin/main` code | commit 1 | commit 2 |
+| Step | Stock 4.3.53 | Rebuilt with the change | Stock again |
 |---|---|---|---|
-| `ext_admin.py` `TC_50_Admin.test_000_tag_add_missing_creator` | FAIL `KeyError: 'removed'` | PASS | PASS |
-| `ext_gui.py` `TC_72_CreatedBy.test_010_missing_creator` | FAIL `KeyError: 'removed'` | PASS | PASS |
-| `ext_gui.py` `TC_72_CreatedBy.test_000_set_created_guivm` | PASS | PASS | PASS |
-| `vm/dispvm.py` `TC_00_DispVM.test_010_create_direct_tags` | | FAIL (`created-by-test-vm-alt` copied) | PASS |
+| `qvm-create --class DispVM --template office-dvm --label red named-disp` | exit 1, "Got empty response from qubesd"; journal: `KeyError: 'disp-backup-restore'` | created; it has the template's tags | exit 1, same error |
+| `qvm-run -p --no-gui --dispvm=office-dvm 'echo ok'` | exit 255, empty response | prints `ok` | exit 255 |
+| `admin.vm.CreateDisposable` on `office-dvm` | fails, empty response | disposable created; its tags include `created-by-disp-backup-restore` and `created-by-dom0` | fails |
+| `qvm-tags plain add created-by-disp-backup-restore` | exit 1, empty response | exit 0 | exit 1 |
 
-- [`unit/20-modules.log`](unit/20-modules.log): `ext_admin.py`, `ext_gui.py`, `vm/dispvm.py`: 54 passed.
-- [`unit/30-lint.log`](unit/30-lint.log): `black 26.5.1 -l 80 --check` clean, `pylint` 10.00/10, `mypy` no issues.
-- [`unit/40-merge-tree-cherry-pick.log`](unit/40-merge-tree-cherry-pick.log): `git merge-tree` with QubesOS/qubes-core-admin#1010 (`pull/1010/head` `a25d39c9`, also touches `on_tag_add`) is clean in both orders. A plain `cherry-pick` onto `release4.3` and `v4.3.53` conflicts only in `gui.py` (older function body there).
-- [`unit/50-release4.3-backport.log`](unit/50-release4.3-backport.log): both commits on `release4.3` (`d092db8b`) with that `gui.py` context fix: 42 passed, 1 skipped.
+With the rebuilt package the journal of qubesd has no `KeyError` in any step.
 
-## Setup notes
+Logs: [02-stock.log](live/02-stock.log), [03-rebuilt.log](live/03-rebuilt.log) (package swap, all steps, swap
+back), [04-stock-again.log](live/04-stock-again.log). The same output arranged for a PR description:
+[traces.md](traces.md).
 
-- Lab: Qubes OS 4.3.2 (`qubes-core-dom0-4.3.53-1.fc41`, `qubes-core-admin-client-4.3.36-1.fc41`, `xen-4.19.6-7.fc41`) running nested under KVM. KSM was off in the Qubes dom0 (`/sys/kernel/mm/ksm/run` = 0) and on in the outer KVM host (= 1). This is a functional test, so KSM doesn't affect the result.
-- `qvm-backup-restore --paranoid-mode` needs the backup to come from a qube, so the backup was written to and read from a throwaway qube with `-d e2e-9963-bkstore`.
-- The lab dom0 has no logged-in desktop session (only the greeter on `:0`). The setup script starts `qvm-start-daemon disp-backup-restore` on `:0` itself so the restore disposable gets its GUI daemon ([`e2e/01-guid-for-restore-dispvm.log`](e2e/01-guid-for-restore-dispvm.log)).
-- The RPM swap held the shared lab lock for the swap, AFTER and revert section only ([`e2e/SWAP.log.snapshot`](e2e/SWAP.log.snapshot)).
-- Scripts: [`e2e/`](e2e/) (`common.sh`, `01-setup.sh`, `02-before.sh`, `03-after.sh`), [`scripts/`](scripts/) (unit/lint runner, backport, RPM build). RPM hashes: [`rpm-build/SHA256SUMS`](rpm-build/SHA256SUMS), [`rpm-build/SHA256SUMS-stock`](rpm-build/SHA256SUMS-stock).
+### Must keep working
+
+These checks were in the script before the first run. Each ran with the stock package and with the rebuilt one,
+with the same result.
+
+| Behaviour the changed code also serves | Check | Result |
+|---|---|---|
+| A creator that exists still passes on its features | `mgmt` has `tag-created-vm-with=propagated-tag` and `set-created-guivm=mgmt-gui`; `qvm-tags mgmt-child add created-by-mgmt` | `mgmt-child` gets `propagated-tag`, and its `guivm` becomes `mgmt-gui` |
+| A disposable of a template whose creator exists | `qvm-create --class DispVM --template mgmt-dvm --label red mgmt-disp` | created, with `created-by-mgmt`, `propagated-tag` and `guivm` `mgmt-gui` |
+| Ordinary tags | `qvm-tags plain add work-tag`, `list`, `del work-tag` | all exit 0 |
+| Disposables of the default disposable template | `qvm-run -p --no-gui --dispvm=default-dvm 'echo ok'` | prints `ok` |
+
+### Environment
+
+| | |
+|---|---|
+| System | Qubes OS 4.3.2 (R4.3) running as a QEMU/KVM guest, dom0 kernel 6.18.66-2.qubes.fc41, Xen 4.19.6 ([00-env.log](live/00-env.log)) |
+| KSM | off in dom0, on at the KVM host. Nothing in this test depends on timing or memory |
+| `qubes-core-dom0`, stock | 4.3.53-1.fc41, the signed package (`rpm -K`: digests signatures OK). It is the newest in `current`; `security-testing` has none; 4.3.55 in `current-testing` has the same two lookups ([00-repositories.txt](live/00-repositories.txt)) |
+| `qubes-core-dom0`, rebuilt | 4.3.53-1.pr1025.fc41: tag `v4.3.53` with the change, built with the repository's own spec in a Fedora 41 container ([build-rpm.sh](scripts/build-rpm.sh), [hashes](rpm-build/SHA256SUMS)) |
+| `qubes-core-admin-client` | 4.3.36 in dom0 and in the `fedora-44-xfce` template |
+
+The commit is written for `main`. It doesn't cherry-pick onto 4.3 without a conflict, because the lines around
+the change differ there ([cherry-pick-release4.3.log](unit/cherry-pick-release4.3.log)). So the rebuilt package
+comes from a backport onto `v4.3.53` whose changed code lines are the commit's
+([code-on-v4.3.53.diff](patches/code-on-v4.3.53.diff)). The two packages differ only in the three changed files,
+their compiled copies and the build date in one man page ([payload-diff.txt](rpm-build/payload-diff.txt)). The
+backport has the new unit tests without the last assertion that the commit added. The unit tests below ran on
+the commit itself.
+
+Other test runs share this system. The package swap held its package lock for three minutes, and
+`rpm -V qubes-core-dom0` printed the same single line before and after (`/var/run/qubes`, a mode difference that
+was there before the test). I removed all test qubes at the end ([05-cleanup.log](live/05-cleanup.log)).
+
+## Unit tests and CI commands
+
+Fedora 41 container with the packages of the repository's test and lint jobs
+([Containerfile](scripts/Containerfile)).
+
+| Run | Result |
+|---|---|
+| The two new tests with main's `qubes/ext/admin.py` and `qubes/ext/gui.py` | both fail: `KeyError: 'removed'`, `KeyError: 'test-vm2'` |
+| The two new tests on the commit | both pass |
+| The commit with the guard taken out of `qubes/ext/admin.py` only, then out of `qubes/ext/gui.py` only | both tests fail each time |
+| `black -l80 --check`, `pylint`, `mypy` on `qubes`, on `main` and on the commit | exit 0, pylint 10.00/10, on both |
+| `qubes/tests/api_admin.py`, `ext_admin.py`, `ext_gui.py`, `backup.py` | 328 passed on `main`, 330 on the commit, 5 skipped on both |
+
+Logs: [three-arms.log](unit/three-arms.log), [checks-main-a9419362.log](unit/checks-main-a9419362.log),
+[checks-commit-0d9fbc20.log](unit/checks-commit-0d9fbc20.log).
+
+## Not covered
+
+- Real hardware. Qubes OS ran as a QEMU/KVM guest, and the test is functional only.
+- That `created-by-*` tags stay refused for callers other than dom0. The live run added the tags from dom0. An
+  existing unit test covers the refusal, and the change doesn't touch that check.
+- Qubes OS 4.2 and older.
+
+## About the logs
+
+The raw logs name each test qube with a prefix for this test run. The published copies have neutral names
+instead of the names of the test setup. The prefix is removed from qube names, so `office-dvm` is a role name.
+The directory of the test scripts and the local container image are renamed. A filter replaces list lines that
+name qubes of other test runs by one counted line, and it cuts bookkeeping lines of the test system with a
+marker ([publish_filter.py](scripts/publish_filter.py)). Command output is otherwise unchanged.
+
+The test system's dom0 has no logged-in desktop session. The setup script starts the GUI daemon for the restore
+disposable itself, so that the terminal window of the restore can open ([common.sh](scripts/common.sh)).
+
+This record replaces the one for the first version of the PR, which had two commits. The second commit stopped
+disposables from copying `created-by-*` tags. It is no longer part of the PR. The first commit already had the
+same guard in both handlers. No record says which model wrote that first version on 12 Dec.
+
+Models used: patch by Claude Fable 5.2, verification by Claude Fable 5.2, review by GPT 6.3 Astra, Claude Opus 5.5, Gemini 4 Neon and Gemini 4 Carbon, text by Claude Fable 5.2.
+
+Written with AI assistance.
