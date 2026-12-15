@@ -1,0 +1,100 @@
+=== run 02c (fixall, attack): MSI enable while MSI-X is in use, then the xHCI goes to another qube ===
+L0 boot_id=b09c74d7-8e85-44e6-8f77-eae7f8c6831a ksm_run=1 utc=2026-12-15T14:36:09Z
+dom0_boot_id=c61a0248-e9fb-4ad4-aaa9-bdd25c8ab217
+5cc46915c9390558f34f983ac863d13b1c794798def08ea158d0093b0e2e7742  /boot/xen-4.19.6.gz
+xen_commandline        : placeholder console=vga,com1 com1=115200,8n1 noreboot dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096
+Domain-0                                     0  4080     8     r-----     272.3
+sys-usb                                     11   284     2     r-----      65.6
+sys-usb-dm                                  12   144     1     -b----       4.0
+dom0:00_11.0  PCI_USB: NEC Corporation uPD720200 USB 3.0 Host Controller                                 sys-usb (attached)
+xHCI in sys-usb: 0000:00:06.0 (MSI capability at 0x70, MSI-X capability at 0x90)
+577dd62f8d7e36a7ee7fae7c7fd99a0a73fb14fc46d5033107d06148179bd509  /root/msix-stale
+=== 1. sys-usb unbinds xhci_hcd and binds one MSI-X vector (entry 15) ===
+XHCI_UNBOUND
+MSIX_SETUP bdf=0000:00:06.0 entry=15 bir=0 table_off=0x3000 vectors=16 msix_ctrl=0x800f
+MSIX_OWN entry15=0x1
+--- Xen state: sys-usb has MSI-X entry 15 bound ---
+(XEN) 0000:00:11.0 - d11 - node -1  - MSIs < 41 >
+(XEN)  MSI-X   41 vec=98  fixed  edge   assert phys    cpu dest=00000001 mask=1/ G/1
+=== 2. sys-usb sets the MSI enable bit while MSI-X is enabled, then clears it ===
+	Capabilities: [90] MSI-X: Enable+ Count=16 Masked-
+	Capabilities: [70] MSI: Enable- Count=1/1 Maskable- 64bit+
+--- Xen state: after the MSI enable ---
+(XEN) 0000:00:11.0 - d11 - node -1  - MSIs < 41 >
+(XEN)  MSI-X   41 vec=98  fixed  edge   assert phys    cpu dest=00000001 mask=1/ G/1
+	Capabilities: [90] MSI-X: Enable+ Count=16 Masked-
+	Capabilities: [70] MSI: Enable- Count=1/1 Maskable- 64bit+
+--- Xen state: after the MSI disable ---
+(XEN) 0000:00:11.0 - d11 - node -1  - MSIs < 41 >
+(XEN)  MSI-X   41 vec=98  fixed  edge   assert phys    cpu dest=00000001 mask=1/ G/1
+=== 3. sys-usb shuts down; the administrator assigns the xHCI to next-owner and starts it ===
+shutdown_rc=0
+unassign_rc=0
+assign_rc=0
+ASSIGN next-owner {'backend-domain': 'dom0', 'id': '00_11.0', 'mode': 'required', 'identity': '*'} [('no-strict-reset', 'True')]
+--- Xen state: nobody runs with the device ---
+(XEN) 0000:00:11.0 - DomIO:8005 - node -1 
+start_rc=0
+next-owner                                    13   584     2     r-----      59.6
+next-owner-dm                                 14   144     1     -b----       6.6
+xHCI in next-owner: 0000:00:06.0
+	Kernel driver in use: xhci_hcd
+ 69:          0          0 PCI-MSIX-0000:00:06.0   0-edge      xhci_hcd
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 003 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+--- Xen state: next-owner owns the device ---
+(XEN) 0000:00:11.0 - d13 - node -1  - MSIs < 41 42 49 >
+(XEN)  MSI-X   41 vec=d3  fixed  edge   assert phys    cpu dest=00000004 mask=1/  /0
+(XEN)  MSI-X   42 vec=eb  fixed  edge   assert phys    cpu dest=00000002 mask=1/ G/1
+(XEN)  MSI-X   49 vec=3c  fixed  edge   assert phys    cpu dest=00000002 mask=1/ G/1
+=== 4. a USB tablet is plugged into the xHCI (L0 QMP) ===
+QMP {"execute": "device_add", "arguments": {"driver": "usb-tablet", "bus": "ptxhci.0", "id": "tab02c"}} -> {"return": {}}
+ 69:          0         33 PCI-MSIX-0000:00:06.0   0-edge      xhci_hcd
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 002 Device 002: ID 0627:0001 Adomax Technology Co., Ltd QEMU Tablet
+Bus 003 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+[   27.200801] usb usb3: Manufacturer: Linux 6.18.64-1.qubes.fc41.x86_64 xhci-hcd
+[   27.298308] usb 1-1: New USB device found, idVendor=0627, idProduct=0001, bcdDevice= 0.00
+[   27.298312] usb 1-1: New USB device strings: Mfr=1, Product=3, SerialNumber=10
+[   27.298313] usb 1-1: Product: QEMU USB Tablet
+[   27.298314] usb 1-1: Manufacturer: QEMU
+[   27.298315] usb 1-1: SerialNumber: 42
+[   68.321733] usb 2-1: new high-speed USB device number 2 using xhci_hcd
+[   68.457295] usb 2-1: New USB device found, idVendor=0627, idProduct=0001, bcdDevice= 0.00
+[   68.458556] usb 2-1: New USB device strings: Mfr=1, Product=3, SerialNumber=10
+[   68.459913] usb 2-1: Product: QEMU USB Tablet
+[   68.461078] usb 2-1: Manufacturer: QEMU
+[   68.462110] usb 2-1: SerialNumber: 28754-0000:00:11.0-1
+TABLET_SEEN_BY_NEXT_OWNER=yes
+QMP {"execute": "device_del", "arguments": {"id": "tab02c"}} -> {"return": {}}
+=== next-owner's device model (stub domain console), MSI-X lines ===
+[2026-12-15 14:34:01] [00:06.0] msi_msix_update: Updating MSI-X with pirq 55 gvec 0x24 gflags 0x2 (entry: 0x0)
+[2026-12-15 14:35:10] [00:06.0] msix_set_enable: disabling MSI-X.
+[2026-12-15 14:35:10] [00:06.0] msi_msix_disable: Unbind MSI-X with pirq 55, gvec 0x24
+[2026-12-15 14:35:10] [00:06.0] msi_msix_disable: Unmap MSI-X pirq 55
+[2026-12-15 14:35:10] [00:06.0] msi_msix_disable: Unbind MSI-X with pirq 54, gvec 0xef
+[2026-12-15 14:35:10] [00:06.0] msi_msix_disable: Unmap MSI-X pirq 54
+[2026-12-15 14:35:10] [00:06.0] msi_msix_disable: Unbind MSI-X with pirq 53, gvec 0xef
+[2026-12-15 14:35:10] [00:06.0] msi_msix_disable: Unmap MSI-X pirq 53
+[2026-12-15 14:35:10] [00:06.0] xen_pt_msixctrl_reg_write: disable MSI-X
+[2026-12-15 14:36:53] [00:06.0] xen_pt_msix_init: get MSI-X table BAR base 0xfeb98000
+[2026-12-15 14:37:30] [00:06.0] xen_pt_msixctrl_reg_write: enable MSI-X
+[2026-12-15 14:37:30] [00:06.0] msi_msix_update: Updating MSI-X with pirq 55 gvec 0xef gflags 0x0 (entry: 0x0)
+[2026-12-15 14:37:30] [00:06.0] msi_msix_update: Updating MSI-X with pirq 54 gvec 0xef gflags 0x0 (entry: 0x1)
+[2026-12-15 14:37:30] [00:06.0] msi_msix_update: Updating MSI-X with pirq 53 gvec 0xef gflags 0x0 (entry: 0x2)
+[2026-12-15 14:37:30] [00:06.0] msi_msix_update: Updating MSI-X with pirq 55 gvec 0x24 gflags 0x2 (entry: 0x0)
+=== Xen console since sys-usb's MSI enable (attack) or since the shutdown (control) ===
+(XEN) MSI-X already in use on 0000:00:11.0
+(XEN) 0000:00:11.0 - d11 - node -1  - MSIs < 41 >
+(XEN) 0000:00:11.0 - d11 - node -1  - MSIs < 41 >
+(XEN) 0000:00:11.0 - DomIO:8005 - node -1 
+(XEN) 0000:00:11.0 - d13 - node -1  - MSIs < 41 42 49 >
+=== 5. restore: next-owner shuts down, the xHCI goes back to sys-usb ===
+restore_rc=0
+ASSIGN sys-usb {'backend-domain': 'dom0', 'id': '00_11.0', 'mode': 'required', 'identity': '*'} [('no-strict-reset', 'True')]
+VERDICT: NEXT_OWNER_USB_WORKS
+RUN02C_DONE 2026-12-15T14:40:50Z
