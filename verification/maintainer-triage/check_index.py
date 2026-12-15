@@ -69,6 +69,12 @@ def linked_issue_numbers(include_proofs=True):
     return result
 
 
+def inventory_numbers():
+    """Linked issue numbers the inventory must match; a proof may also cite a related upstream issue."""
+    actual = linked_issue_numbers()
+    return actual - ((actual - linked_issue_numbers(include_proofs=False)) - EXPECTED)
+
+
 def document_links(text):
     """Ignore apparent Markdown links in fenced and inline command/code examples."""
     fence = None
@@ -90,9 +96,7 @@ def check():
         errors.append(f"2026-12-02 snapshot: missing={sorted(HISTORICAL_20261202 - snap_numbers)}, unexpected={sorted(snap_numbers - HISTORICAL_20261202)}")
     current_snap = json.loads((HERE / "github-issues-2026-12-14.json").read_text())
     cur_numbers = {int(item["number"]) for item in current_snap["issues"]}
-    actual = linked_issue_numbers()
-    # A proof may cite a related upstream issue; the inventory covers what the index pages link.
-    actual -= (actual - linked_issue_numbers(include_proofs=False)) - EXPECTED
+    actual = inventory_numbers()
     for label, numbers in (("current index snapshot", cur_numbers), ("linked issues", actual)):
         if numbers != EXPECTED:
             errors.append(f"{label}: missing={sorted(EXPECTED - numbers)}, unexpected={sorted(numbers - EXPECTED)}")

@@ -3,12 +3,12 @@
 import unittest
 import hashlib
 
-from check_index import EXPECTED, ROOT, document_links, linked_issue_numbers, touched_files
+from check_index import EXPECTED, ROOT, document_links, inventory_numbers, touched_files
 
 
 class TriageIndexTests(unittest.TestCase):
     def test_exact_issue_inventory_includes_log_only_reference(self):
-        self.assertEqual(linked_issue_numbers(), EXPECTED)
+        self.assertEqual(inventory_numbers(), EXPECTED)
         self.assertIn(9084, EXPECTED)
 
     def test_patch_23_does_not_claim_to_fix_xside(self):
