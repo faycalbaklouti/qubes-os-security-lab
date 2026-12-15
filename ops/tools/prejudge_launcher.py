@@ -16,7 +16,7 @@ RUNNER_HOSTS = ('aws2', 'lanes4')
 FAMILIES = {
     'rework': {'kinds': ('pr-revision', 'pr-keep', 'pr-body-edit'), 'prefix': 'PREJUDGE',
                'template': f'{B}/RESUBMIT-PREJUDGE.template.md', 'needs_body': True, 'writer_only': False},
-    'post': {'kinds': ('comment', 'reply', 'issue-edit', 'body-edit', 'new-issue', 'new-pr'), 'prefix': 'POSTJUDGE',
+    'post': {'kinds': ('comment', 'reply', 'comment-edit', 'issue-edit', 'body-edit', 'new-issue', 'new-pr'), 'prefix': 'POSTJUDGE',
              'template': f'{B}/POST-PREJUDGE.template.md', 'needs_body': False, 'writer_only': True},
 }
 
@@ -95,6 +95,12 @@ def launch(family, spec, header, stamp):
         if 'REMOTE-LANE-STARTED' not in last:
             for i in claimed:
                 ssh('aws', f'rmdir {R}/JUDGE-QUEUE/prejudge/{i}')
+        else:
+            watch_path = f'{L}/lane_status.watch'
+            watched = set(open(watch_path).read().split()) if os.path.exists(watch_path) else set()
+            if lane not in watched:
+                with open(watch_path, 'a') as wf:
+                    wf.write(f'{lane}\n')
         print(f'PREJUDGE-LAUNCH {family} {lane} {last} items={",".join(claimed)}', flush=True)
 
 

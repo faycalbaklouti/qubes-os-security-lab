@@ -44,7 +44,7 @@ type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
   maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; returnAfterMinutes: number; homeModel?: Rung; homeLevel?: Level };
 
-const VERSION = "2026-12-15.2";
+const VERSION = "2026-12-15.3";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
@@ -116,7 +116,8 @@ function loadConfig(): Config {
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
   const [stayEpisodes, stayMinutes] = numbers(process.env.REFUSAL_FALLBACK_STAY) ?? [];
-  const parsedHome = raw.homeModel ? parseRung(raw.homeModel) : undefined;
+  const isTopLevelTui = !process.argv.includes("--mode") && !process.argv.includes("-p") && !process.argv.includes("--print");
+  const parsedHome = isTopLevelTui && raw.homeModel ? parseRung(raw.homeModel) : undefined;
   return {
     enabled: raw.enabled ?? process.env.REFUSAL_FALLBACK_CHAIN !== undefined,
     cwdPrefixes: process.env.REFUSAL_FALLBACK_SCOPE?.split(":") ?? raw.cwdPrefixes ?? [],

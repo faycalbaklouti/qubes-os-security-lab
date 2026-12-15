@@ -213,6 +213,7 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
     bytesWireIn: 0,
     bytesRawIn: 0,
     retries: 0,
+    orgSuspendedRetries: 0,
     errors: 0,
     aborted: 0,
     vchansSpawned: 0,
@@ -309,8 +310,13 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
 
       try {
         let upstream: Response | null = null;
+        let bufferedBody: Uint8Array | null = null;
         let lastErr: unknown = null;
-        for (let attempt = 0; attempt < 2; attempt++) {
+        let orgRetries = 0;
+        let netRetries = 0;
+        while (true) {
+          upstream = null;
+          bufferedBody = null;
           if (req.signal.aborted) {
             stats.aborted++;
             releaseOnce();
@@ -327,11 +333,33 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
             };
             if (!upstreamUrl) fetchOpts.unix = sockPath;
             upstream = await fetch(targetUrl, fetchOpts as RequestInit);
+            if (upstream.status === 400) {
+              const cl = Number(upstream.headers.get("content-length") ?? "0");
+              if (!cl || cl < 8192) {
+                const raw = new Uint8Array(await upstream.arrayBuffer());
+                const text = new TextDecoder().decode(raw);
+                if (orgRetries < 4 && /is suspended for this organization/i.test(text)) {
+                  orgRetries++;
+                  stats.orgSuspendedRetries++;
+                  await Bun.sleep(200 + Math.floor(Math.random() * 200));
+                  continue;
+                }
+                bufferedBody = raw;
+              }
+            }
             break;
           } catch (err) {
+            upstream = null;
+            bufferedBody = null;
             lastErr = err;
             if (req.signal.aborted) break;
-            if (attempt === 0) stats.retries++;
+            if (netRetries < 2) {
+              netRetries++;
+              stats.retries++;
+              await Bun.sleep(200 * netRetries);
+              continue;
+            }
+            break;
           }
         }
         if (!upstream) {
@@ -352,6 +380,13 @@ export function createMuxServer(opts: MuxServerOptions = {}) {
           if (decoded && (lk === "content-encoding" || lk === "content-length")) return;
           resHeaders.set(k, v);
         });
+
+        if (bufferedBody !== null) {
+          resHeaders.delete("content-encoding");
+          resHeaders.set("content-length", String(bufferedBody.byteLength));
+          releaseOnce();
+          return new Response(bufferedBody, { status: upstream.status, headers: resHeaders });
+        }
 
         if (!upstream.body) {
           releaseOnce();

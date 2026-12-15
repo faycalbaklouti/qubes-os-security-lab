@@ -569,3 +569,6 @@
 - 2026-12-15 10:11 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7731236730 (post_apply, verdict EXP-U41-01-FABLE.json)
 - 2026-12-15 11:09 UTC https://github.com/QubesOS/qubes-core-admin-linux/pull/255: pushed signed 42fdf2290ee5 (tree f35a6e23e755) and set the body and title (resubmit_apply, verdict REV-255-UKI-revision.json)
 - 2026-12-15 11:09 UTC https://github.com/QubesOS/qubes-core-admin-linux/pull/255: posted the reply https://github.com/QubesOS/qubes-core-admin-linux/pull/255#issuecomment-7732835584 (resubmit_apply, verdict REV-255-UKI-revision.json)
+- 2026-12-15 12:00 UTC https://github.com/QubesOS/qubes-doc/pull/1788: pushed signed 714f8ec8387b (tree 3f3e1257c7e0) and set the body and title (resubmit_apply, verdict RESUBMIT-CODE-doc-1788.json)
+- 2026-12-15 12:13 UTC https://github.com/QubesOS/qubes-doc/pull/1787: pushed signed d7a88f06d854 (tree a21020259af9) and set the body and title (resubmit_apply, verdict RESUBMIT-CODE-doc-1787.json)
+- 2026-12-15 12:49 UTC opened https://github.com/QubesOS/qubes-issues/issues/11416 with the Bug report (Markdown template) (post_apply, verdict EXP-U51-01-FABLE-issue.json)

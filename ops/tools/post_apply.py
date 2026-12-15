@@ -24,8 +24,8 @@ import time
 from resubmit_apply import (DISCLOSURE, ID_RE, ME, REPLY_DISCLOSURE, TITLE_TAG, Applier, Config, Hold, Refused,
                             parse_time, sha256, utcnow)
 
-KINDS = ("comment", "reply", "issue-edit", "new-issue", "new-pr")
-COMMENT_KINDS = ("comment", "reply")
+KINDS = ("comment", "reply", "comment-edit", "issue-edit", "new-issue", "new-pr")
+COMMENT_KINDS = ("comment", "reply", "comment-edit")
 DISCLOSURE_OWNERS = {"qubesos", "whonix", "kicksecure"}
 QUBES_ISSUES = "qubesos/qubes-issues"
 QUBES_ISSUES_REPOSITORY_ID = "R_kgDOAeTFYg"
@@ -93,16 +93,36 @@ class Poster(Applier):
             raise Refused("verdict judge_model %r is not a Claude model; a judge on a fallback model may not "
                           "approve posting" % v["judge_model"])
 
-        numbered = self.kind in ("comment", "reply", "issue-edit")
+        numbered = self.kind in ("comment", "reply", "comment-edit", "issue-edit")
         m = re.fullmatch(r"([\w.-]+)/([\w.-]+)(#\d+)?", v["target"])
         if not m or bool(m.group(3)) != numbered:
             raise Refused("verdict target %r is not owner/repo%s" % (v["target"], "#N" if numbered else ""))
-        item_target = it.get("target") or ""
+        item_target = (it.get("target") or "").split("#issuecomment-")[0]
+        if item_target.startswith("https://github.com/"):
+            p = item_target[len("https://github.com/"):].split("/")
+            if len(p) >= 4 and p[2] in ("issues", "pull"):
+                item_target = "%s/%s#%s" % (p[0], p[1], p[3])
         if item_target != v["target"] and not item_target.startswith(v["target"] + " "):
-            raise Refused("verdict target %r does not match the item's target %r" % (v["target"], item_target))
+            raise Refused("verdict target %r does not match the item's target %r" % (v["target"], it.get("target")))
         self.owner, self.repo_name = m.group(1), m.group(2)
         self.slug = "%s/%s" % (self.owner, self.repo_name)
         self.number = int(m.group(3)[1:]) if numbered else None
+
+        self.comment_id = None
+        if self.kind == "comment-edit":
+            cid = v.get("comment_id") or it.get("comment_id")
+            if cid is None and "#issuecomment-" in str(it.get("target") or ""):
+                try:
+                    cid = int(str(it["target"]).split("#issuecomment-", 1)[1].split()[0])
+                except ValueError:
+                    cid = None
+            if not isinstance(cid, int) or cid <= 0:
+                raise Refused("comment-edit needs an integer comment_id")
+            if it.get("comment_id") is not None and v.get("comment_id") is not None and it["comment_id"] != v["comment_id"]:
+                raise Refused("item comment_id %r differs from verdict comment_id %r" % (it["comment_id"], v["comment_id"]))
+            if not v.get("old_body_sha256"):
+                raise Refused("comment-edit verdict without old_body_sha256")
+            self.comment_id = cid
 
         self.planned = set(it.get("planned") or [])
         self.body_bytes = self.approved_file("body_file", "body_sha256")
@@ -217,6 +237,15 @@ class Poster(Applier):
             final = self.new_title if self.new_title is not None else live_title
             if final != self.title:
                 raise Hold("the final title %r differs from the verdict's %r" % (final, self.title))
+        elif self.kind == "comment-edit":
+            c_obj, _ = self.api("GET", "/repos/%s/issues/comments/%d" % (self.slug, self.comment_id))
+            if (c_obj.get("user") or {}).get("login") != ME:
+                raise Hold("comment %d was posted by %s, not by %s" % (self.comment_id,
+                                                                       (c_obj.get("user") or {}).get("login"), ME))
+            live_cbody = c_obj.get("body") or ""
+            if sha256(live_cbody.encode("utf-8")) != v["old_body_sha256"]:
+                raise Hold("comment %d changed since the pre-judge read it (old_body_sha256 differs)" % self.comment_id)
+            self.edit_comment_obj = c_obj
         else:
             if self.in_reply_to is not None and not any(c.get("id") == self.in_reply_to
                                                         for c in self.review_comments):
@@ -265,7 +294,7 @@ class Poster(Applier):
 
     def step3_text(self):
         if self.kind in COMMENT_KINDS:
-            check_kind, extra = self.kind, []
+            check_kind, extra = ("comment" if self.kind == "comment-edit" else self.kind), []
         else:
             check_kind = "pr-body" if self.kind == "new-pr" or self.is_pr else "issue"
             extra = ["--title", self.title] + (["--sec"] if self.sec else [])
@@ -425,6 +454,14 @@ class Poster(Applier):
         self.check_body(self.api("GET", path % (self.slug, posted["id"]))[0])
         return "posted the %s %s" % (self.kind, self.result_url)
 
+    def publish_comment_edit(self):
+        path = "/repos/%s/issues/comments/%d" % (self.slug, self.comment_id)
+        posted, _ = self.api("PATCH", path, {"body": self.body})
+        self.result_url = posted.get("html_url") or self.edit_comment_obj.get("html_url")
+        self.done_steps.append("PATCHed comment %d" % self.comment_id)
+        self.check_body(self.api("GET", path)[0])
+        return "edited comment %s" % self.result_url
+
     def publish_issue_edit(self):
         payload = {"body": self.body}
         if self.new_title is not None:
@@ -448,6 +485,8 @@ class Poster(Applier):
             return "open the issue%s" % (" through createIssue with the %s" % self.template if self.template else "")
         if self.kind == "issue-edit":
             return "PATCH the body%s" % (" and title" if self.new_title is not None else "")
+        if self.kind == "comment-edit":
+            return "PATCH comment %d in place" % self.comment_id
         return "post one %s%s" % (self.kind, " in review thread %d" % self.in_reply_to if self.in_reply_to else "")
 
     def log_change(self, what):
@@ -490,7 +529,8 @@ class Poster(Applier):
         if self.dry:
             return self.record("dry run passed", "Stopped before any change. Would %s." % self.plan())
         publish = {"new-pr": self.publish_new_pr, "new-issue": self.publish_new_issue,
-                   "issue-edit": self.publish_issue_edit}.get(self.kind, self.publish_comment)
+                   "issue-edit": self.publish_issue_edit, "comment-edit": self.publish_comment_edit}.get(
+                       self.kind, self.publish_comment)
         try:
             what = publish()
         except Exception as err:
