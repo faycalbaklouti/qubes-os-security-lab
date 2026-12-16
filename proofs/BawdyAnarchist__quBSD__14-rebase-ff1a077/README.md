@@ -55,3 +55,16 @@ poststart-test.sh: cannot create /var/q14host/native/lib/hostfile: Operation not
 `/var/q14host` is a host directory that is not part of any jail. Before the appjail started, none of these entries had `schg`. The lab used a harmless host path. With `/compat -> /usr`, the same code would reach host `/usr/local/bin` and `/usr/local/etc` (that case was not run).
 
 What was not tested: no real Xorg session or real jailed GUI app for test 1 (Xvfb and `xdotool` drive the same XI2 raw events). quBSD was set up by hand, not with the installer.
+
+<!-- models: BawdyAnarchist/quBSD#13 -->
+## Models used for each step of BawdyAnarchist/quBSD#13
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown |
+| verification | Claude Opus 5.5 (TR-issues, QUBSD-14) |
+| review | Claude Opus 5.5 (JQ10); priority re-judge Claude Opus 5.5 (PRIORITY-REJUDGE-20261215) |
+| text | Claude Opus 5.5 (prose_writer.py, this lane) |
+<!-- /models: BawdyAnarchist/quBSD#13 -->
