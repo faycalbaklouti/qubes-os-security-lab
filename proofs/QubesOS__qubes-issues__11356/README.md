@@ -68,3 +68,17 @@ The test qube and all test files were removed at the end.
 Models used: tests by Claude Opus 5.5, text by Claude Fable 5.1 and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon.
 
 Written with AI assistance.
+
+<!-- models: QubesOS/qubes-issues#11356 -->
+## Models used for each step of QubesOS/qubes-issues#11356
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution.json: no session record of the finder) |
+| verification | Claude Opus 5.5 (the 12 Dec run on the dom0 display), with earlier advisory review by Claude Fable 5.2, Claude Opus 5.5 and Gemini 4 Carbon |
+| review | Claude Opus 5.5 (earlier judge); this rework: plan and prose council by GPT 6.3 Astra (rounds 1 to 3) |
+| text | Claude Opus 5.5 (prose_writer.py clean-context writer, then lane edits by Claude Opus 5.5), cuts by GPT 6.3 Astra; earlier versions Claude Opus 5.5 |
+| kind judgement | unknown (original tag); kept [bug:low] by Claude Opus 5.5 in this lane, not disputed by GPT 6.3 Astra |
+<!-- /models: QubesOS/qubes-issues#11356 -->
