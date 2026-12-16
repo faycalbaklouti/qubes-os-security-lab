@@ -1,0 +1,57 @@
+Qubes' policy parser (QubesOS/qubes-core-qrexec tag v4.3.15, commit 205db68abd6d89dff1bc03bce8ce0c88749b7248, qrexec/policy/parser.py) run offline on the policy that qubes-salt-config 08470ce renders (checks/rendered-policy-stock.txt) and on the same text without the per-caller allow.
+Run 2026-12-14T15:26:02Z with checks/eval_policy.py. Qubes in the test input: work (the caller), other (a qube with no rights), relay, and two RemoteVMs,
+remote-dev1 and remote-dev2, whose relayvm is relay and whose transport_rpc is qubesair.GrpcProxy. No qube was started; this shows policy decisions only.
+
+== policy as shipped
+work -> remote-dev1  qubesair.Ping
+    call through the RemoteVM, read-only service: allow -> runs on target=relay as service=qubesair.GrpcProxy+remote-dev1+qubesair.Ping+
+work -> remote-dev1  qubesair.Exec
+    call through the RemoteVM, Exec: ask (targets offered: remote-dev1, remote-dev2)
+work -> remote-dev1  qubesair.StreamDesktop
+    call through the RemoteVM, desktop stream: deny (denied by policy __main__[in-memory]:41)
+dom0 -> remote-dev1  qubes.GetAppmenus
+    dom0's own call through the RemoteVM: allow -> runs on target=relay as service=qubesair.GrpcProxy+remote-dev1+qubes.GetAppmenus+
+work -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.Exec
+    direct call to the relay, Exec: allow -> runs on target=relay
+work -> relay  qubesair.GrpcProxy+remote-dev2+qubesair.FileCopy
+    direct call to the relay, FileCopy on another RemoteVM: allow -> runs on target=relay
+work -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.StreamDesktop
+    direct call to the relay, desktop stream: allow -> runs on target=relay
+other -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.Exec
+    direct call from a qube that is not an allowed caller: deny (denied by policy __main__[in-memory]:57)
+
+== policy without the direct qubesair.GrpcProxy allow
+work -> remote-dev1  qubesair.Ping
+    call through the RemoteVM, read-only service: allow -> runs on target=relay as service=qubesair.GrpcProxy+remote-dev1+qubesair.Ping+
+work -> remote-dev1  qubesair.Exec
+    call through the RemoteVM, Exec: ask (targets offered: remote-dev1, remote-dev2)
+work -> remote-dev1  qubesair.StreamDesktop
+    call through the RemoteVM, desktop stream: deny (denied by policy __main__[in-memory]:41)
+dom0 -> remote-dev1  qubes.GetAppmenus
+    dom0's own call through the RemoteVM: allow -> runs on target=relay as service=qubesair.GrpcProxy+remote-dev1+qubes.GetAppmenus+
+work -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.Exec
+    direct call to the relay, Exec: deny (denied by policy __main__[in-memory]:56)
+work -> relay  qubesair.GrpcProxy+remote-dev2+qubesair.FileCopy
+    direct call to the relay, FileCopy on another RemoteVM: deny (denied by policy __main__[in-memory]:56)
+work -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.StreamDesktop
+    direct call to the relay, desktop stream: deny (denied by policy __main__[in-memory]:56)
+other -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.Exec
+    direct call from a qube that is not an allowed caller: deny (denied by policy __main__[in-memory]:56)
+
+== policy without lines 160-164 (no direct allow for a caller or for dom0)
+work -> remote-dev1  qubesair.Ping
+    call through the RemoteVM, read-only service: allow -> runs on target=relay as service=qubesair.GrpcProxy+remote-dev1+qubesair.Ping+
+work -> remote-dev1  qubesair.Exec
+    call through the RemoteVM, Exec: ask (targets offered: remote-dev1, remote-dev2)
+work -> remote-dev1  qubesair.StreamDesktop
+    call through the RemoteVM, desktop stream: deny (denied by policy __main__[in-memory]:41)
+dom0 -> remote-dev1  qubes.GetAppmenus
+    dom0's own call through the RemoteVM: allow -> runs on target=relay as service=qubesair.GrpcProxy+remote-dev1+qubes.GetAppmenus+
+work -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.Exec
+    direct call to the relay, Exec: deny (denied by policy __main__[in-memory]:54)
+work -> relay  qubesair.GrpcProxy+remote-dev2+qubesair.FileCopy
+    direct call to the relay, FileCopy on another RemoteVM: deny (denied by policy __main__[in-memory]:54)
+work -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.StreamDesktop
+    direct call to the relay, desktop stream: deny (denied by policy __main__[in-memory]:54)
+other -> relay  qubesair.GrpcProxy+remote-dev1+qubesair.Exec
+    direct call from a qube that is not an allowed caller: deny (denied by policy __main__[in-memory]:54)
