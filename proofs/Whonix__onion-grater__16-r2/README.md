@@ -93,3 +93,16 @@ python3 og_client.py defaults 10.152.152.10 A.json
 Models used: finding and first harness check by earlier Claude sessions of the audit (reviewed by Claude Fable 5.2 and Gemini 4 Carbon), rewrite decision, patch, tests, end-to-end runs and this page by Claude Opus 5.5, review of the plan, the patch and the final tree by GPT 6.3 Astra, PR text by Claude Opus 5.5 in a separate session, with a cut-only edit by GPT 6.3 Astra.
 
 Written with AI assistance: AI agents found the bug, wrote the patch, this page and the PR text, and ran every test listed here, with nothing checked by hand.
+
+<!-- models: Whonix/onion-grater#16 -->
+## Models used for each step of Whonix/onion-grater#16
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | earlier Claude sessions of the audit (3-12 Dec); the tracker's advisory 49 records reviews by Claude Fable 5.2 and Gemini 4 Carbon; the earlier e2e records of #16 name no model |
+| decision patch commit message tests e2e proof readme facts item | Claude Opus 5.5 (this lane; transcript: 579+ assistant messages, all anthropic/claude-opus-5-5, no refusal fallback; Fable 5.2 was unavailable at start, family.note) |
+| review | council RESUBMIT-V3-Whonix-onion-grater-PR-16: round 1 plan, round 2 patch, round 3 shape on tree 763c7a60 (ship), each by openai/gpt-6.3-astra (actual gpt-6.3-astra) |
+| text | PR body: Claude Opus 5.5 in the clean-context writer session that prose_writer.py sets up (its PROMPT.md from WRITER-CARD.md, FACTS.md, the patch and the three most recent merged Whonix/onion-grater PR bodies). prose_writer.py itself timed out three times (high, high, medium thinking) because the omo process stays alive after agent_end while memory reflection runs; the text was taken from the same session started by hand with the same command and environment (PR-16/writer-manual.jsonl), using the tool's own rule (last assistant text, Claude only). Cut-only round and reader test: GPT 6.3 Astra (council RESUBMIT-V3-Whonix-onion-grater-PR-16-body round 1, clean). The author (Claude Opus 5.5) restored one word ('shown', a security-grounds fact the cut removed), moved 'Fixes #15' to the end and added the disclosure sentence. |
+<!-- /models: Whonix/onion-grater#16 -->
