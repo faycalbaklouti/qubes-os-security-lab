@@ -91,3 +91,17 @@ in an Arch container with pacman 7.1.0 and gnupg 2.4.9, from `scripts/reimport.s
 Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5, the re-import check and its section by Claude Opus 5.5 (16 Dec).
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
+
+<!-- models: QubesOS/qubes-core-agent-linux#712 -->
+## Models used for each step of QubesOS/qubes-core-agent-linux#712
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| sources and decision | Claude Opus 5.5 (this lane, transcript of session 01a27fcd) |
+| container check | Claude Opus 5.5 (this lane) |
+| text | Claude Fable 5.1 (prose_writer.py, MODEL.txt) |
+| cut and reader round | GPT 6.3 Astra (council round 1) |
+| proof page section | Claude Opus 5.5 |
+<!-- /models: QubesOS/qubes-core-agent-linux#712 -->
