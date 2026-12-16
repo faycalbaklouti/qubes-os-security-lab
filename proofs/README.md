@@ -350,3 +350,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | freedomofpress/securedrop-workstation#2071 | Live check: securedrop-workstation#2071 after review | see README | [README.md](freedomofpress__securedrop-workstation__2071-revision/README.md) |
 | QubesOS/qubes-issues#11399 | qubes-issues#11399: a qrexec call waits when its policy handler is killed | see README | [README.md](QubesOS__qubes-issues__11399/README.md) |
 | QubesOS/qubes-issues#11401 | qubes-issues#11401: backup verification spends minutes on a crafted scrypt header | see README | [README.md](QubesOS__qubes-issues__11401/README.md) |
+| QubesOS/qubes-issues#11402 | qubes-issues#11402: a restore that can't extract one archive still exits 0 | see README | [README.md](QubesOS__qubes-issues__11402/README.md) |

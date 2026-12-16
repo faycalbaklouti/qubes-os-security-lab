@@ -1,0 +1,139 @@
+== 2026-12-14T17:11:59Z host dom0 boot_id 67a87fa9-1d40-4abe-a6a0-7488be1aa60a
+Qubes release 4.3.2 (R4.3)
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+scrypt-1.3.3-1.fc41.x86_64
+rpm -V python3-qubesadmin qubes-core-admin-client: clean
+== 1. a test qube with one firewall rule
+$ qvm-create --class AppVM --label red --prop netvm= e2e-qi7-bk
+[exit 0]
+$ qvm-firewall e2e-qi7-bk add drop
+[exit 0]
+$ qvm-firewall e2e-qi7-bk del --rule-no 0
+[exit 0]
+$ qvm-firewall --raw e2e-qi7-bk list
+action=drop
+[exit 0]
+== 2. back it up
+$ qvm-backup --yes --passphrase-file pass /root/e2e/qi7-11402/bk e2e-qi7-bk
+Making a backup... 130.71%Making a backup... 1700.00%Making a backup... 1705.35%Making a backup... 1800.00%------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+       e2e-qi7-bk |           VM |      4.0 KiB |
+------------------+--------------+--------------+
+      Total size: |                     4.0 KiB |
+------------------+--------------+--------------+
+VMs not selected for backup:
+ [names of the other qubes on the test system removed]
+[exit 0]
+backup file: qubes-2026-12-14T171202 51200 bytes
+== 3. make copies: one unchanged, one whose firewall.xml archive is not a tar file (encrypted with the same passphrase)
+$ python3 craft545.py /root/e2e/qi7-11402/bk/qubes-2026-12-14T171202 pass out
+outer members: ['backup-header', 'backup-header.hmac', 'qubes.xml.000.enc', 'vm23/private.img.000.enc', 'vm23/firewall.xml.000.enc']
+backup-id 20261214T171201-142578 compression gzip
+wrote out/missing-private.bk 10240
+original scrypt params: logN=18 r=8 p=7
+wrote out/scrypt-work.bk 20480
+wrote out/tar-error.bk 20480
+inner qubes.xml member: qubes.xml 68506
+wrote out/big-xml.bk 61440
+wrote out/repacked-honest.bk 20480
+[exit 0]
+== 4. control: verify the unchanged copy
+$ echo y | timeout 300 qvm-backup-restore --verify-only --passphrase-file pass out/repacked-honest.bk
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying e2e-qi7-bk...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+------------+-------+----------------+-------+-------+
+       name |  type |       template | netvm | label |
+------------+-------+----------------+-------+-------+
+ e2e-qi7-bk | AppVM | fedora-44-xfce |     - |   red |
+
+qubesadmin.backup: -> Done.
+[exit 0]
+== 5. verify the copy with the broken archive
+$ echo y | timeout 300 qvm-backup-restore --verify-only --passphrase-file pass out/tar-error.bk
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying e2e-qi7-bk...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+------------+-------+----------------+-------+-------+
+       name |  type |       template | netvm | label |
+------------+-------+----------------+-------+-------+
+ e2e-qi7-bk | AppVM | fedora-44-xfce |     - |   red |
+
+qubesadmin.backup: -> Done.
+[exit 0]
+== 6. restore the copy with the broken archive
+$ echo y | timeout 300 qvm-backup-restore --passphrase-file pass --rename-conflicting out/tar-error.bk
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring e2e-qi7-bk...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+------------+-------+----------------+-------+-------+
+       name |  type |       template | netvm | label |
+------------+-------+----------------+-------+-------+
+ e2e-qi7-bk | AppVM | fedora-44-xfce |     - |   red | <-- Will be renamed to 'e2e-qi7-bk-1'
+
+e2e-qi7-bk-1: Failed to set firewall
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/site-packages/qubesadmin/backup/core3.py", line 46, in handle_firewall_xml
+    tree = lxml.etree.parse(stream)  # pylint: disable=no-member
+  File "src/lxml/etree.pyx", line 3590, in lxml.etree.parse
+  File "src/lxml/parser.pxi", line 1979, in lxml.etree._parseDocument
+  File "src/lxml/parser.pxi", line 1999, in lxml.etree._parseFilelikeDocument
+  File "src/lxml/parser.pxi", line 1893, in lxml.etree._parseDocFromFilelike
+  File "src/lxml/parser.pxi", line 1224, in lxml.etree._BaseParser._parseDocFromFilelike
+  File "src/lxml/parser.pxi", line 633, in lxml.etree._ParserContext._handleParseResultDoc
+  File "src/lxml/parser.pxi", line 743, in lxml.etree._handleParseResult
+  File "src/lxml/parser.pxi", line 672, in lxml.etree._raiseParseError
+  File "<string>", line 1
+lxml.etree.XMLSyntaxError: Document is empty, line 1, column 1
+qubesadmin.backup.extract: ERROR: unable to extract files for /root/QubesIncoming/backup#restore/tmpgpa241cr/vm23/firewall.xml.000, tar output:
+  tar: This does not look like a tar archive
+
+  tar: Skipping to next header
+
+  tar: vm23/firewall.xml: Not found in archive
+
+  tar: Exiting with failure status due to previous errors
+
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+[exit 0]
+$ qvm-firewall --raw e2e-qi7-bk-1 list
+action=accept
+[exit 0]
+== 7. control: restore the unchanged copy
+$ echo y | timeout 300 qvm-backup-restore --passphrase-file pass --rename-conflicting out/repacked-honest.bk
+app: Checking backup content...
+app: The above VMs will be copied and added to your system.
+app: Existing VMs will NOT be removed.
+qubesadmin.backup: -> Restoring e2e-qi7-bk...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+------------+-------+----------------+-------+-------+
+       name |  type |       template | netvm | label |
+------------+-------+----------------+-------+-------+
+ e2e-qi7-bk | AppVM | fedora-44-xfce |     - |   red | <-- Will be renamed to 'e2e-qi7-bk-1'
+
+qubesadmin.backup: -> Done.
+qubesadmin.backup: -> Please install updates for all the restored templates.
+[exit 0]
+$ qvm-firewall --raw e2e-qi7-bk-1 list
+action=drop
+[exit 0]
+== done 2026-12-14T17:15:06Z
+== cleanup: 0 test qubes left; rpm -V: clean
