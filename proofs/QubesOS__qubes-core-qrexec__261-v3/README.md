@@ -61,3 +61,19 @@ Reverting the fix from the final tree gives the same tree as `main` plus the tes
 The test machine is shared, so the throwaway qubes had a lane prefix there. The logs and scripts here use the role names of the first table instead. They don't name the build host, and the working directories of the scripts are shortened.
 
 Written with AI assistance: AI models rewrote the patch, ran every test on this page and wrote it, and nothing was checked by hand.
+
+<!-- models: QubesOS/qubes-core-qrexec#261 -->
+## Models used for each step of QubesOS/qubes-core-qrexec#261
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (attribution record) |
+| verification | Claude Opus 5.5 (12 Dec, lane L3-e2e-ipc; attribution record); Claude Fable 5.2 and Gemini 4 Carbon named as reviewers in the tracker advisory (attribution record), Claude Opus 5.5 (this lane, 16 Dec: live run on a bare-metal Qubes OS 4.3.2 machine with KSM off, unit, ASan, fuzz and lint runs; transcripts out.jsonl and attempt-1/out.jsonl on aws2 show only Claude Opus 5.5) |
+| code | Gemini 4 Carbon wrote 35 of the 50 distinct added lines of 2e2737bf (attribution record); the 16 Dec revision written by Claude Opus 5.5 in this lane is not shipped; nothing is pushed |
+| review | unknown before posting (attribution record), Gemini 4 Neon (this lane, plan round 1), GPT 6.3 Astra (patch round 2; shape round 3: shrink), council RESUBMIT-V3-core-qrexec-2-PR-261, GPT 6.3 Astra (reply round 1: cut and reader test, clean; council RESUBMIT-V3-core-qrexec-2-PR-261-close) |
+| text | closing comment by Claude Opus 5.5 (prose_writer.py --kind reply in a clean context; /srv/prose-writer/RESUBMIT-V3-core-qrexec-2-PR-261-close/MODEL.txt; Fable unavailable at the writer gate), cuts by GPT 6.3 Astra, sentence splits and disclosure by Claude Opus 5.5 (this lane); proof README lead edited by Claude Opus 5.5 (this lane) |
+| kind judgement | [bug:low] stays on the title; denial of service only (loss of qrexec for a qube), no security claim (Claude Opus 5.5, this lane) |
+| decision | withdrawal decided by the orchestrator on 16 Dec (ORCHESTRATOR-DECISIONS.md), from this lane's live run (Claude Opus 5.5) |
+<!-- /models: QubesOS/qubes-core-qrexec#261 -->
