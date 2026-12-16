@@ -50,3 +50,18 @@ Qubes OS 4.3.2 running inside a virtual machine, with `qubes-core-dom0` 4.3.53. 
 | `0001-*.patch`, `0002-*.patch` | the two commits |
 
 Written with AI assistance: AI models found the bug, wrote the fix, the test and this page, and ran every test on Qubes OS 4.3.2, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-video-companion#49 -->
+## Models used for each step of QubesOS/qubes-video-companion#49
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | Gemini 4 Carbon (11 Dec; RESUBMIT-ATTRIB/attribution.json, DEEP-ATTRIB, session ses_d9bc0b9bfffe78gFZE26r2gHX1) |
+| verification | earlier: Claude Opus 5.5 (12 Dec bare-metal run of the old head, lane L2-e2e-gui; attribution.json); this revision: Claude Opus 5.5 (16 Dec, this lane: CI lint and package builds in containers, three-arm listing run and three-arm in-process test_023 run on Qubes OS 4.3.2) |
+| code | Claude Opus 5.5 (16 Dec, this lane: fix and test written again from main, because DEEP-ATTRIB records Gemini 4 Carbon as the author of the original commit 8cc65e2; commit messages by Claude Opus 5.5). No code reused from RESUBMIT-CODE-video-companion-w2 (no readable transcript). |
+| review | earlier: Claude Opus 5.5 (JQ4-L2b, 12 Dec; attribution.json), this lane: GPT 6.3 Astra (council round 1 plan, round 2 patch, round 3 shape: ship on tree 7d9f2b5a; body round 1 cuts and reader) |
+| text | earlier: Gemini 4 Neon (original body) and Claude Opus 5.5 (12 Dec edit, JQ4-L2b) per attribution.json; this body: Claude Opus 5.5 (prose_writer.py draft in a clean context, MODEL.txt claude-opus-5-5; folds arranged, two facts restored after the cuts and the disclosure sentence by Claude Opus 5.5 in this lane), cuts by GPT 6.3 Astra |
+| kind judgement | original tag: unknown (attribution.json has no record); [bug:low] kept by Claude Opus 5.5 in this lane (denial of service only, same tag as QubesOS/qubes-issues#11381, P: minor), agreed by the GPT 6.3 Astra critic in round 1 |
+<!-- /models: QubesOS/qubes-video-companion#49 -->
