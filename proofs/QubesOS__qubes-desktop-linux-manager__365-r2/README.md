@@ -56,18 +56,3 @@ When a copy leaves no fresh record, the watcher of qui-clipboard builds one from
 The updater's copy button, which calls the same helper. qui-clipboard's own dom0 copy and clear with the moved writer were checked only in the CI image, because that code exists only on `main`. A dom0 copy of 65,000 bytes or more wasn't tested.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the tests, with nothing checked by hand.
-
-<!-- models: QubesOS/qubes-desktop-linux-manager#365 -->
-## Models used for each step of QubesOS/qubes-desktop-linux-manager#365
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB: no session on record for the finding) |
-| verification | Claude Opus 5.5 (lane L2-e2e-gui, 12 Dec, proof of the old head); Claude Opus 5.5 (this lane, 16 Dec: live run on bare-metal Qubes OS 4.3.2, CI per commit, arms, qui-clipboard record equivalence check) |
-| code | Claude Opus 5.5 (this lane: every line written in this session; the old head's code was Gemini 4 Carbon's per attribution.json and is not reused; the moved writer is NotificationApp.write_metadata() from upstream main, moved unchanged) |
-| review | Claude Opus 5.5 (judge JQ4-L2b, 12 Dec, earlier body), GPT 6.3 Astra (this lane's council: round 1 plan blocking, answered by switching to option B; round 2 patch blocking, answered; round 3 shape ship on c99c7c8f; body round 1 clean) |
-| text | Claude Opus 5.5 (this lane: FACTS.md, prose_writer.py draft, restorations after the cuts, disclosure sentence); cuts by GPT 6.3 Astra (body round 1); the original body was by Gemini 4 Carbon and Claude Opus 5.5 (attribution.json), not reused |
-| kind judgement | unknown (original tag [bug:mid]); kept by Claude Opus 5.5 in this lane, no security claim (the stale image is the user's own earlier copy) |
-<!-- /models: QubesOS/qubes-desktop-linux-manager#365 -->

@@ -3,7 +3,7 @@
 PR head tested: `5c563688657892d5c1a22113f1dbcbfcf3779dec` (base `02d51a15`, main).
 
 ## Environment
-- Bare-metal Qubes OS 4.3.2, Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53`, dom0 GUI daemon `qubes-gui-daemon-4.3.20`. No KSM in dom0.
+- Bare-metal Qubes OS 4.3.2, Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), dom0 kernel 6.18.64-1.qubes.fc41, `qubes-core-dom0-4.3.53`, dom0 GUI daemon `qubes-gui-daemon-4.3.20`.
 - Windows qube: Windows 11 Enterprise Evaluation 10.0.26300.9457 (ISO sha256 `bc3f2408...0e38`, Microsoft's published hash), created with qvm-create-windows-qube, stock Qubes Windows Tools `qubes-windows-tools-4.3.0-1` (r4.3 current-testing). That package is built from exactly the PR base commits (core-agent-windows `02d51a1`, windows-utils `4bc6beb`, gui-agent-windows `e32cf3a`).
 - Calling qube: Fedora 44 AppVM; policy `qubes.OpenURL * <caller> <windows qube> allow`.
 - PR build: `open-url.exe` built from the PR head with the EWDK (sha256 `9a23f339...`, the EWDK pinned in qubes-builderv2) in a clone of the Windows qube, using qubes-builderv2's local build script (`qubesbuilder/plugins/build_windows/scripts/local/build.ps1`, all components in dependency order, `build-all.ps1` here). The build qube had no network, so test signing ran without the RFC 3161 timestamp; nothing else differs. Commits per component: `variants.txt`.
@@ -39,3 +39,9 @@ Logs: `pr20-before2/run.log` and `pr20-before-stock-final/run.log` (stock), `pr2
 ## Not covered
 - Not tested on Windows 10 or Server; only Windows 11 Enterprise Evaluation.
 - The binary under test is the PR `open-url.exe` copied over the stock QWT 4.3.0 install, not a full QWT installer built from the PR.
+
+## Who did what
+
+AI models found the bug, wrote the patch, ran the build and the tests on this page, and wrote this page. Nobody checked a step by hand. The maintainer reviewed the code on the PR.
+
+Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the build and the tests on Qubes OS 4.3.2, with no manual check.

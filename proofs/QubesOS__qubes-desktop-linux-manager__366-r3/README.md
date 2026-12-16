@@ -33,18 +33,3 @@ The CI ran on commits `efcd605` and `720995f`. The test commit's message was rew
 The "This device is a child of ..." line wasn't shown live, because dom0 rejects a parent id with markup characters before it reaches the menu, so only the unit test covers that escape. No physical device was used.
 
 Written with AI assistance: AI models found the bug, wrote the patch and this page, and ran the tests, with nothing checked by hand.
-
-<!-- models: QubesOS/qubes-desktop-linux-manager#366 -->
-## Models used for each step of QubesOS/qubes-desktop-linux-manager#366
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | unknown (RESUBMIT-ATTRIB/attribution.json after DEEP-ATTRIB) |
-| verification | Claude Opus 5.5 (lane L2-e2e-gui, 12 Dec); Claude Opus 5.5 (lane RESUBMIT-CODE-desktop-linux-manager, 15 Dec live run 366-r2 on the same tree); Claude Opus 5.5 (this lane, 16 Dec: CI per commit and three arms) |
-| code | Claude Opus 5.5 (this lane: every changed line typed in this session; the original commit's author model is unknown per attribution.json, so nothing was taken from it as is; the tree equals the 15 Dec revision of lane RESUBMIT-CODE-desktop-linux-manager, Claude Opus 5.5) |
-| review | Claude Opus 5.5 (judge JQ4-L2b, 12 Dec, earlier body), GPT 6.3 Astra and Gemini 4 Neon (council RCODE-dlm-366, 15 Dec, shape ship on the same tree), GPT 6.3 Astra (this lane's council: round 1 plan, round 2 patch clean, round 3 shape ship on f3968f9a; body rounds 1-2 clean) |
-| text | Claude Opus 5.5 (this lane: FACTS.md, prose_writer.py draft, restorations after the cuts, disclosure sentence); cuts by GPT 6.3 Astra (body rounds 1-2); the original body was by Gemini 4 Neon and Claude Opus 5.5 (attribution.json), not reused |
-| kind judgement | unknown (original tag [bug:low]); kept by Claude Opus 5.5 in this lane, no security claim |
-<!-- /models: QubesOS/qubes-desktop-linux-manager#366 -->
