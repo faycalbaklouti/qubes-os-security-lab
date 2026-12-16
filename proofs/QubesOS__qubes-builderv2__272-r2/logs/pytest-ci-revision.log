@@ -1,0 +1,2980 @@
+............F.sF.sF.sF.sF.sF.s....FF..FF................................ [ 36%]
+........................................................................ [ 72%]
+........................................................                 [100%]
+=================================== FAILURES ===================================
+____________________________ test_simple[container] ____________________________
+
+self = <docker.api.client.APIClient object at 0x7e6ad8d16ba0>
+response = <Response [500]>
+
+    def _raise_for_status(self, response):
+        """Raises stored :class:`APIError`, if one occurred."""
+        try:
+>           response.raise_for_status()
+
+/usr/lib/python3.15/site-packages/docker/api/client.py:275: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Response [500]>
+
+    def raise_for_status(self) -> None:
+        """Raises :class:`HTTPError`, if one occurred."""
+    
+        http_error_msg = ""
+        if isinstance(self.reason, bytes):
+            # We attempt to decode utf-8 first because some servers
+            # choose to localize their reason strings. If the string
+            # isn't utf-8, we fall back to iso-8859-1 for all other
+            # encodings. (See PR #3538)
+            try:
+                reason = self.reason.decode("utf-8")
+            except UnicodeDecodeError:
+                reason = self.reason.decode("iso-8859-1")
+        else:
+            reason = self.reason
+    
+        if 400 <= self.status_code < 500:
+            http_error_msg = (
+                f"{self.status_code} Client Error: {reason} for url: {self.url}"
+            )
+    
+        elif 500 <= self.status_code < 600:
+            http_error_msg = (
+                f"{self.status_code} Server Error: {reason} for url: {self.url}"
+            )
+    
+        if http_error_msg:
+>           raise HTTPError(http_error_msg, response=self)
+E           requests.exceptions.HTTPError: 500 Server Error: Internal Server Error for url: http+docker://localhost/v1.56/containers/create
+
+/usr/lib/python3.15/site-packages/requests/models.py:1167: HTTPError
+
+The above exception was the direct cause of the following exception:
+
+self = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8d16a50>
+
+    @contextmanager
+    def get_client(self):
+        kwargs = {
+            k: v
+            for k, v in self._kwargs.items()
+            if k
+            in (
+                "base_url",
+                "connection",
+                "use_ssh_client",
+                "identity",
+                "max_pool_size",
+            )
+        }
+        client = None
+        try:
+            client = self._client(**kwargs)
+>           yield client
+
+qubesbuilder/executors/container.py:93: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/container.py:227: in run
+    self.container = client.containers.create(
+/usr/lib/python3.15/site-packages/docker/models/containers.py:935: in create
+    resp = self.client.api.create_container(**create_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/container.py:440: in create_container
+    return self.create_container_from_config(config, name, platform)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/container.py:457: in create_container_from_config
+    return self._result(res, True)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/client.py:281: in _result
+    self._raise_for_status(response)
+/usr/lib/python3.15/site-packages/docker/api/client.py:277: in _raise_for_status
+    raise create_api_error_from_http_exception(e) from e
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+e = HTTPError('500 Server Error: Internal Server Error for url: http+docker://localhost/v1.56/containers/create')
+
+    def create_api_error_from_http_exception(e):
+        """
+        Create a suitable APIError from requests.exceptions.HTTPError.
+        """
+        response = e.response
+        try:
+            explanation = response.json()['message']
+        except ValueError:
+            explanation = (response.text or '').strip()
+        cls = APIError
+        if response.status_code == 404:
+            explanation_msg = (explanation or '').lower()
+            if any(fragment in explanation_msg
+                   for fragment in _image_not_found_explanation_fragments):
+                cls = ImageNotFound
+            else:
+                cls = NotFound
+>       raise cls(e, response=response, explanation=explanation) from e
+E       docker.errors.APIError: 500 Server Error for http+docker://localhost/v1.56/containers/create: Internal Server Error ("failed to mount /tmp/containerd-mount1280730756: mount source: "overlay", target: "/tmp/containerd-mount1280730756", fstype: overlay, flags: 0, data: "workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/42/work,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/42/fs,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/1/fs,index=off", err: invalid argument")
+
+/usr/lib/python3.15/site-packages/docker/errors.py:39: APIError
+
+The above exception was the direct cause of the following exception:
+
+executor = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8d16a50>
+
+    def test_simple(executor):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Create a local file with some content
+            hello = Path(temp_dir) / "hello.md"
+            with open(hello, "w") as f:
+                f.write("Hello!\n")
+    
+            # Copy-in the previously created local file
+            copy_in = [(hello, executor.get_builder_dir() / "tmp")]
+    
+            # Copy-out the modified file
+            copy_out = [
+                (executor.get_builder_dir() / "tmp/hello.md", Path(temp_dir))
+            ]
+            # Command that appends a line to the file
+            cmd = [f"echo It works! >> {executor.get_builder_dir()}/tmp/hello.md"]
+    
+            # Execute the command
+>           executor.run(cmd, copy_in, copy_out)
+
+tests/test_executors.py:171: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/container.py:286: in run
+    raise e
+qubesbuilder/executors/container.py:175: in run
+    with self.get_client() as client:
+         ^^^^^^^^^^^^^^^^^
+/usr/lib64/python3.15/contextlib.py:224: in __exit__
+    self.gen.throw(value)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8d16a50>
+
+    @contextmanager
+    def get_client(self):
+        kwargs = {
+            k: v
+            for k, v in self._kwargs.items()
+            if k
+            in (
+                "base_url",
+                "connection",
+                "use_ssh_client",
+                "identity",
+                "max_pool_size",
+            )
+        }
+        client = None
+        try:
+            client = self._client(**kwargs)
+            yield client
+        except (PodmanError, DockerException, ValueError) as e:
+>           raise ExecutorError("Cannot connect to container client.") from e
+E           qubesbuilder.executors.ExecutorError: Cannot connect to container client.
+
+qubesbuilder/executors/container.py:95: ExecutorError
+_________________________ test_environment[container] __________________________
+
+self = <docker.api.client.APIClient object at 0x7e6ad8d83c50>
+response = <Response [500]>
+
+    def _raise_for_status(self, response):
+        """Raises stored :class:`APIError`, if one occurred."""
+        try:
+>           response.raise_for_status()
+
+/usr/lib/python3.15/site-packages/docker/api/client.py:275: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Response [500]>
+
+    def raise_for_status(self) -> None:
+        """Raises :class:`HTTPError`, if one occurred."""
+    
+        http_error_msg = ""
+        if isinstance(self.reason, bytes):
+            # We attempt to decode utf-8 first because some servers
+            # choose to localize their reason strings. If the string
+            # isn't utf-8, we fall back to iso-8859-1 for all other
+            # encodings. (See PR #3538)
+            try:
+                reason = self.reason.decode("utf-8")
+            except UnicodeDecodeError:
+                reason = self.reason.decode("iso-8859-1")
+        else:
+            reason = self.reason
+    
+        if 400 <= self.status_code < 500:
+            http_error_msg = (
+                f"{self.status_code} Client Error: {reason} for url: {self.url}"
+            )
+    
+        elif 500 <= self.status_code < 600:
+            http_error_msg = (
+                f"{self.status_code} Server Error: {reason} for url: {self.url}"
+            )
+    
+        if http_error_msg:
+>           raise HTTPError(http_error_msg, response=self)
+E           requests.exceptions.HTTPError: 500 Server Error: Internal Server Error for url: http+docker://localhost/v1.56/containers/create
+
+/usr/lib/python3.15/site-packages/requests/models.py:1167: HTTPError
+
+The above exception was the direct cause of the following exception:
+
+self = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8d83890>
+
+    @contextmanager
+    def get_client(self):
+        kwargs = {
+            k: v
+            for k, v in self._kwargs.items()
+            if k
+            in (
+                "base_url",
+                "connection",
+                "use_ssh_client",
+                "identity",
+                "max_pool_size",
+            )
+        }
+        client = None
+        try:
+            client = self._client(**kwargs)
+>           yield client
+
+qubesbuilder/executors/container.py:93: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/container.py:227: in run
+    self.container = client.containers.create(
+/usr/lib/python3.15/site-packages/docker/models/containers.py:935: in create
+    resp = self.client.api.create_container(**create_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/container.py:440: in create_container
+    return self.create_container_from_config(config, name, platform)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/container.py:457: in create_container_from_config
+    return self._result(res, True)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/client.py:281: in _result
+    self._raise_for_status(response)
+/usr/lib/python3.15/site-packages/docker/api/client.py:277: in _raise_for_status
+    raise create_api_error_from_http_exception(e) from e
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+e = HTTPError('500 Server Error: Internal Server Error for url: http+docker://localhost/v1.56/containers/create')
+
+    def create_api_error_from_http_exception(e):
+        """
+        Create a suitable APIError from requests.exceptions.HTTPError.
+        """
+        response = e.response
+        try:
+            explanation = response.json()['message']
+        except ValueError:
+            explanation = (response.text or '').strip()
+        cls = APIError
+        if response.status_code == 404:
+            explanation_msg = (explanation or '').lower()
+            if any(fragment in explanation_msg
+                   for fragment in _image_not_found_explanation_fragments):
+                cls = ImageNotFound
+            else:
+                cls = NotFound
+>       raise cls(e, response=response, explanation=explanation) from e
+E       docker.errors.APIError: 500 Server Error for http+docker://localhost/v1.56/containers/create: Internal Server Error ("failed to mount /tmp/containerd-mount2657958822: mount source: "overlay", target: "/tmp/containerd-mount2657958822", fstype: overlay, flags: 0, data: "workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/43/work,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/43/fs,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/1/fs,index=off", err: invalid argument")
+
+/usr/lib/python3.15/site-packages/docker/errors.py:39: APIError
+
+The above exception was the direct cause of the following exception:
+
+executor = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8d83890>
+
+    def test_environment(executor):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Create a local file with some content
+            hello = Path(temp_dir) / "hello.md"
+            with open(hello, "w") as f:
+                f.write("Hello!\n")
+    
+            # Copy-in the previously created local file
+            copy_in = [(hello, executor.get_builder_dir() / "tmp")]
+    
+            # Copy-out the modified file
+            copy_out = [
+                (executor.get_builder_dir() / "tmp/hello.md", Path(temp_dir))
+            ]
+            # Command that appends a line to the file
+            cmd = [
+                f"echo ${{MY_ANSWER}} >> {executor.get_builder_dir()}/tmp/hello.md",
+                f"echo ${{MY_QUESTION}} >> {executor.get_builder_dir()}/tmp/hello.md",
+            ]
+    
+            # Execute the command
+>           executor.run(
+                cmd,
+                copy_in,
+                copy_out,
+                environment={
+                    "MY_ANSWER": "Hi there!",
+                    "MY_QUESTION": "How are you?",
+                },
+            )
+
+tests/test_executors.py:202: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/container.py:286: in run
+    raise e
+qubesbuilder/executors/container.py:175: in run
+    with self.get_client() as client:
+         ^^^^^^^^^^^^^^^^^
+/usr/lib64/python3.15/contextlib.py:224: in __exit__
+    self.gen.throw(value)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8d83890>
+
+    @contextmanager
+    def get_client(self):
+        kwargs = {
+            k: v
+            for k, v in self._kwargs.items()
+            if k
+            in (
+                "base_url",
+                "connection",
+                "use_ssh_client",
+                "identity",
+                "max_pool_size",
+            )
+        }
+        client = None
+        try:
+            client = self._client(**kwargs)
+            yield client
+        except (PodmanError, DockerException, ValueError) as e:
+>           raise ExecutorError("Cannot connect to container client.") from e
+E           qubesbuilder.executors.ExecutorError: Cannot connect to container client.
+
+qubesbuilder/executors/container.py:95: ExecutorError
+__________________________ test_run_error[container] ___________________________
+
+executor = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8bf0550>
+
+    def test_run_error(executor):
+        # Command that fails
+        cmd = ["false"]
+    
+        # Execute the command
+        with pytest.raises(ExecutorError) as exc_info:
+            executor.run(cmd, [], [])
+    
+>       assert "Failed to run" in str(exc_info.value)
+E       AssertionError: assert 'Failed to run' in 'Cannot connect to container client.'
+E        +  where 'Cannot connect to container client.' = str(ExecutorError('Cannot connect to container client.'))
+E        +    where ExecutorError('Cannot connect to container client.') = <ExceptionInfo ExecutorError('Cannot connect to container client.') tblen=5>.value
+
+tests/test_executors.py:228: AssertionError
+________________________ test_copy_in_error[container] _________________________
+
+executor = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad87f3100>
+
+    def test_copy_in_error(executor):
+        # No-op command
+        cmd = ["true"]
+    
+        # Execute the command
+        with pytest.raises(ExecutorError) as exc_info:
+            copy_in = [(Path("/no/such/file"), Path("/tmp"))]
+            executor.run(cmd, copy_in, [])
+    
+>       assert "Failed to copy-in" in str(exc_info.value)
+E       AssertionError: assert 'Failed to copy-in' in 'Cannot connect to container client.'
+E        +  where 'Cannot connect to container client.' = str(ExecutorError('Cannot connect to container client.'))
+E        +    where ExecutorError('Cannot connect to container client.') = <ExceptionInfo ExecutorError('Cannot connect to container client.') tblen=5>.value
+
+tests/test_executors.py:240: AssertionError
+________________________ test_copy_out_error[container] ________________________
+
+executor = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad87f36f0>
+
+    def test_copy_out_error(executor):
+        # No-op command
+        cmd = ["true"]
+    
+        # Execute the command
+        with pytest.raises(ExecutorError) as exc_info:
+            copy_out = [(Path("/no/such/file"), Path("/tmp"))]
+            executor.run(cmd, [], copy_out)
+    
+>       assert "Failed to copy-out" in str(exc_info.value)
+E       AssertionError: assert 'Failed to copy-out' in 'Cannot connect to container client.'
+E        +  where 'Cannot connect to container client.' = str(ExecutorError('Cannot connect to container client.'))
+E        +    where ExecutorError('Cannot connect to container client.') = <ExceptionInfo ExecutorError('Cannot connect to container client.') tblen=5>.value
+
+tests/test_executors.py:252: AssertionError
+____________________ test_copy_out_error_ignored[container] ____________________
+
+self = <docker.api.client.APIClient object at 0x7e6ad8c71eb0>
+response = <Response [500]>
+
+    def _raise_for_status(self, response):
+        """Raises stored :class:`APIError`, if one occurred."""
+        try:
+>           response.raise_for_status()
+
+/usr/lib/python3.15/site-packages/docker/api/client.py:275: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Response [500]>
+
+    def raise_for_status(self) -> None:
+        """Raises :class:`HTTPError`, if one occurred."""
+    
+        http_error_msg = ""
+        if isinstance(self.reason, bytes):
+            # We attempt to decode utf-8 first because some servers
+            # choose to localize their reason strings. If the string
+            # isn't utf-8, we fall back to iso-8859-1 for all other
+            # encodings. (See PR #3538)
+            try:
+                reason = self.reason.decode("utf-8")
+            except UnicodeDecodeError:
+                reason = self.reason.decode("iso-8859-1")
+        else:
+            reason = self.reason
+    
+        if 400 <= self.status_code < 500:
+            http_error_msg = (
+                f"{self.status_code} Client Error: {reason} for url: {self.url}"
+            )
+    
+        elif 500 <= self.status_code < 600:
+            http_error_msg = (
+                f"{self.status_code} Server Error: {reason} for url: {self.url}"
+            )
+    
+        if http_error_msg:
+>           raise HTTPError(http_error_msg, response=self)
+E           requests.exceptions.HTTPError: 500 Server Error: Internal Server Error for url: http+docker://localhost/v1.56/containers/create
+
+/usr/lib/python3.15/site-packages/requests/models.py:1167: HTTPError
+
+The above exception was the direct cause of the following exception:
+
+self = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8c71c70>
+
+    @contextmanager
+    def get_client(self):
+        kwargs = {
+            k: v
+            for k, v in self._kwargs.items()
+            if k
+            in (
+                "base_url",
+                "connection",
+                "use_ssh_client",
+                "identity",
+                "max_pool_size",
+            )
+        }
+        client = None
+        try:
+            client = self._client(**kwargs)
+>           yield client
+
+qubesbuilder/executors/container.py:93: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/container.py:227: in run
+    self.container = client.containers.create(
+/usr/lib/python3.15/site-packages/docker/models/containers.py:935: in create
+    resp = self.client.api.create_container(**create_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/container.py:440: in create_container
+    return self.create_container_from_config(config, name, platform)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/container.py:457: in create_container_from_config
+    return self._result(res, True)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.15/site-packages/docker/api/client.py:281: in _result
+    self._raise_for_status(response)
+/usr/lib/python3.15/site-packages/docker/api/client.py:277: in _raise_for_status
+    raise create_api_error_from_http_exception(e) from e
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+e = HTTPError('500 Server Error: Internal Server Error for url: http+docker://localhost/v1.56/containers/create')
+
+    def create_api_error_from_http_exception(e):
+        """
+        Create a suitable APIError from requests.exceptions.HTTPError.
+        """
+        response = e.response
+        try:
+            explanation = response.json()['message']
+        except ValueError:
+            explanation = (response.text or '').strip()
+        cls = APIError
+        if response.status_code == 404:
+            explanation_msg = (explanation or '').lower()
+            if any(fragment in explanation_msg
+                   for fragment in _image_not_found_explanation_fragments):
+                cls = ImageNotFound
+            else:
+                cls = NotFound
+>       raise cls(e, response=response, explanation=explanation) from e
+E       docker.errors.APIError: 500 Server Error for http+docker://localhost/v1.56/containers/create: Internal Server Error ("failed to mount /tmp/containerd-mount2526831357: mount source: "overlay", target: "/tmp/containerd-mount2526831357", fstype: overlay, flags: 0, data: "workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/47/work,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/47/fs,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/1/fs,index=off", err: invalid argument")
+
+/usr/lib/python3.15/site-packages/docker/errors.py:39: APIError
+
+The above exception was the direct cause of the following exception:
+
+executor = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8c71c70>
+
+    def test_copy_out_error_ignored(executor):
+        # No-op command
+        cmd = ["true"]
+    
+        # Execute the command
+        copy_out = [(Path("/no/such/file_ignore"), Path("/tmp"))]
+        patterns = ["_ignore"]
+>       executor.run(cmd, [], copy_out, no_fail_copy_out_allowed_patterns=patterns)
+
+tests/test_executors.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/container.py:286: in run
+    raise e
+qubesbuilder/executors/container.py:175: in run
+    with self.get_client() as client:
+         ^^^^^^^^^^^^^^^^^
+/usr/lib64/python3.15/contextlib.py:224: in __exit__
+    self.gen.throw(value)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesbuilder.executors.container.ContainerExecutor object at 0x7e6ad8c71c70>
+
+    @contextmanager
+    def get_client(self):
+        kwargs = {
+            k: v
+            for k, v in self._kwargs.items()
+            if k
+            in (
+                "base_url",
+                "connection",
+                "use_ssh_client",
+                "identity",
+                "max_pool_size",
+            )
+        }
+        client = None
+        try:
+            client = self._client(**kwargs)
+            yield client
+        except (PodmanError, DockerException, ValueError) as e:
+>           raise ExecutorError("Cannot connect to container client.") from e
+E           qubesbuilder.executors.ExecutorError: Cannot connect to container client.
+
+qubesbuilder/executors/container.py:95: ExecutorError
+________________________ test_container_clean_on_error _________________________
+
+    def test_container_clean_on_error():
+        executor = ContainerExecutor(
+            "docker", "fedora:latest", user="root", group="root"
+        )
+        cmd = "this_command_does_not_exist"
+        with pytest.raises(ExecutorError) as e:
+            executor.run([cmd])
+    
+        containerid = e.value.kwargs.get("name", None)
+>       assert containerid
+E       assert None
+
+tests/test_executors.py:311: AssertionError
+_______________________ test_container_on_error_noclean ________________________
+
+    def test_container_on_error_noclean():
+        executor = ContainerExecutor(
+            "docker",
+            "fedora:latest",
+            user="root",
+            group="root",
+            clean_on_error=False,
+        )
+        cmd = "this_command_does_not_exist"
+        with pytest.raises(ExecutorError) as e:
+            executor.run([cmd])
+    
+        containerid = e.value.kwargs.get("name", None)
+>       assert containerid
+E       assert None
+
+tests/test_executors.py:332: AssertionError
+__________________________ test_qubes_clean_on_error ___________________________
+
+    def test_qubes_clean_on_error():
+        executor = LinuxQubesExecutor(
+            os.environ.get("QUBES_EXECUTOR_DISPVM", "builder-dvm")
+        )
+        cmd = "this_command_does_not_exist"
+        with pytest.raises(ExecutorError) as e:
+>           executor.run([cmd])
+
+tests/test_executors.py:366: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/qubes.py:208: in run
+    self.dispvm = create_dispvm(self, self._dispvm_template)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+qubesbuilder/executors/qrexec.py:80: in create_dispvm
+    stdout = qrexec_call(
+qubesbuilder/executors/qrexec.py:57: in qrexec_call
+    rc, stdout, stderr = executor.execute(
+qubesbuilder/executors/__init__.py:185: in execute
+    rc, stdout, stderr = loop.run_until_complete(
+/usr/lib64/python3.15/asyncio/base_events.py:724: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+qubesbuilder/executors/__init__.py:154: in _stream_subprocess
+    process = await asyncio.create_subprocess_exec(
+/usr/lib64/python3.15/asyncio/subprocess.py:224: in create_subprocess_exec
+    transport, protocol = await loop.subprocess_exec(
+/usr/lib64/python3.15/asyncio/base_events.py:1822: in subprocess_exec
+    transport = await self._make_subprocess_transport(
+/usr/lib64/python3.15/asyncio/unix_events.py:203: in _make_subprocess_transport
+    transp = _UnixSubprocessTransport(self, protocol, args, shell,
+/usr/lib64/python3.15/asyncio/base_subprocess.py:39: in __init__
+    self._start(args=args, shell=shell, stdin=stdin, stdout=stdout,
+/usr/lib64/python3.15/asyncio/unix_events.py:858: in _start
+    self._proc = subprocess.Popen(
+/usr/lib64/python3.15/subprocess.py:1213: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+/usr/lib64/python3.15/subprocess.py:2041: in _execute_child
+    self._posix_spawn(args, executable, env, restore_signals, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: None args: ('/usr/lib/qubes/qrexec-client-vm', '--', 'bu...>
+args = ['/usr/lib/qubes/qrexec-client-vm', '--', 'builder-dvm', 'admin.vm.CreateDisposable']
+executable = '/usr/lib/qubes/qrexec-client-vm', env = None
+restore_signals = True, close_fds = True, p2cread = 14, p2cwrite = 15
+c2pread = 16, c2pwrite = 17, errread = 18, errwrite = 19
+
+    def _posix_spawn(self, args, executable, env, restore_signals, close_fds,
+                     p2cread, p2cwrite,
+                     c2pread, c2pwrite,
+                     errread, errwrite):
+        """Execute program using os.posix_spawn()."""
+        kwargs = {}
+        if restore_signals:
+            # See _Py_RestoreSignals() in Python/pylifecycle.c
+            sigset = []
+            for signame in ('SIGPIPE', 'SIGXFZ', 'SIGXFSZ'):
+                signum = getattr(signal, signame, None)
+                if signum is not None:
+                    sigset.append(signum)
+            kwargs['setsigdef'] = sigset
+    
+        file_actions = []
+        for fd in (p2cwrite, c2pread, errread):
+            if fd != -1:
+                file_actions.append((os.POSIX_SPAWN_CLOSE, fd))
+        for fd, fd2 in (
+            (p2cread, 0),
+            (c2pwrite, 1),
+            (errwrite, 2),
+        ):
+            if fd != -1:
+                file_actions.append((os.POSIX_SPAWN_DUP2, fd, fd2))
+    
+        if close_fds:
+            file_actions.append((os.POSIX_SPAWN_CLOSEFROM, 3))
+    
+        if file_actions:
+            kwargs['file_actions'] = file_actions
+    
+>       self.pid = os.posix_spawn(executable, args, env, **kwargs)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/usr/lib/qubes/qrexec-client-vm'
+
+/usr/lib64/python3.15/subprocess.py:1985: FileNotFoundError
+_________________________ test_qubes_on_error_noclean __________________________
+
+    def test_qubes_on_error_noclean():
+        executor = LinuxQubesExecutor(
+            os.environ.get("QUBES_EXECUTOR_DISPVM", "builder-dvm"),
+            clean_on_error=False,
+        )
+    
+        with pytest.raises(ExecutorError) as e:
+>           executor.run(["this_command_does_not_exist"])
+
+tests/test_executors.py:388: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qubesbuilder/executors/qubes.py:208: in run
+    self.dispvm = create_dispvm(self, self._dispvm_template)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+qubesbuilder/executors/qrexec.py:80: in create_dispvm
+    stdout = qrexec_call(
+qubesbuilder/executors/qrexec.py:57: in qrexec_call
+    rc, stdout, stderr = executor.execute(
+qubesbuilder/executors/__init__.py:185: in execute
+    rc, stdout, stderr = loop.run_until_complete(
+/usr/lib64/python3.15/asyncio/base_events.py:724: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+qubesbuilder/executors/__init__.py:154: in _stream_subprocess
+    process = await asyncio.create_subprocess_exec(
+/usr/lib64/python3.15/asyncio/subprocess.py:224: in create_subprocess_exec
+    transport, protocol = await loop.subprocess_exec(
+/usr/lib64/python3.15/asyncio/base_events.py:1822: in subprocess_exec
+    transport = await self._make_subprocess_transport(
+/usr/lib64/python3.15/asyncio/unix_events.py:203: in _make_subprocess_transport
+    transp = _UnixSubprocessTransport(self, protocol, args, shell,
+/usr/lib64/python3.15/asyncio/base_subprocess.py:39: in __init__
+    self._start(args=args, shell=shell, stdin=stdin, stdout=stdout,
+/usr/lib64/python3.15/asyncio/unix_events.py:858: in _start
+    self._proc = subprocess.Popen(
+/usr/lib64/python3.15/subprocess.py:1213: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+/usr/lib64/python3.15/subprocess.py:2041: in _execute_child
+    self._posix_spawn(args, executable, env, restore_signals, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: None args: ('/usr/lib/qubes/qrexec-client-vm', '--', 'bu...>
+args = ['/usr/lib/qubes/qrexec-client-vm', '--', 'builder-dvm', 'admin.vm.CreateDisposable']
+executable = '/usr/lib/qubes/qrexec-client-vm', env = None
+restore_signals = True, close_fds = True, p2cread = 14, p2cwrite = 15
+c2pread = 16, c2pwrite = 17, errread = 18, errwrite = 19
+
+    def _posix_spawn(self, args, executable, env, restore_signals, close_fds,
+                     p2cread, p2cwrite,
+                     c2pread, c2pwrite,
+                     errread, errwrite):
+        """Execute program using os.posix_spawn()."""
+        kwargs = {}
+        if restore_signals:
+            # See _Py_RestoreSignals() in Python/pylifecycle.c
+            sigset = []
+            for signame in ('SIGPIPE', 'SIGXFZ', 'SIGXFSZ'):
+                signum = getattr(signal, signame, None)
+                if signum is not None:
+                    sigset.append(signum)
+            kwargs['setsigdef'] = sigset
+    
+        file_actions = []
+        for fd in (p2cwrite, c2pread, errread):
+            if fd != -1:
+                file_actions.append((os.POSIX_SPAWN_CLOSE, fd))
+        for fd, fd2 in (
+            (p2cread, 0),
+            (c2pwrite, 1),
+            (errwrite, 2),
+        ):
+            if fd != -1:
+                file_actions.append((os.POSIX_SPAWN_DUP2, fd, fd2))
+    
+        if close_fds:
+            file_actions.append((os.POSIX_SPAWN_CLOSEFROM, 3))
+    
+        if file_actions:
+            kwargs['file_actions'] = file_actions
+    
+>       self.pid = os.posix_spawn(executable, args, env, **kwargs)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/usr/lib/qubes/qrexec-client-vm'
+
+/usr/lib64/python3.15/subprocess.py:1985: FileNotFoundError
+=============================== warnings summary ===============================
+tests/test_objects.py::test_component_rc
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:59: DeprecationWarning: Version._version is private and will be removed soon
+    if self._version.pre is None:
+
+tests/test_objects.py::test_component_rc
+tests/test_objects.py::test_component_rc
+tests/test_objects.py::test_component_rc
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:63: DeprecationWarning: Version._version is private and will be removed soon
+    self._version: _Version = self._version._replace(
+
+tests/test_objects.py::test_component_rc
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:64: DeprecationWarning: Version._version is private and will be removed soon
+    pre=("-rc", self._version.pre[1])
+
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:69: DeprecationWarning: Version._version is private and will be removed soon
+    if self._version.post is None:
+
+tests/test_objects.py::test_component_rc
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:73: DeprecationWarning: Version._version is private and will be removed soon
+    self._version = self._version._replace(
+
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:75: DeprecationWarning: Version._version is private and will be removed soon
+    self._version.post[0],
+
+tests/test_objects.py::test_component_rc
+  /w/src/revision/qubesbuilder/component.py:76: DeprecationWarning: Version._version is private and will be removed soon
+    str(self._version.post[1]) + match.group("post_frac"),
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+_______________________________ test_repository ________________________________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag cd3cdacc46b0ce960d217c0231a909a82dae6db6.
+Enough distinct tag signatures. Found 1, mandatory minimum is 1.
+--> Switching branch from main branch to main
+_________________________ test_non_qubesos_repository __________________________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> No tag pointing at 961bf3c7bd8cc5dc5335ee91afefbf7feb92c982
+ERROR: CalledProcessError(1, ['git', '-c', 'gpg.program=/usr/bin/gpg', '-c', 'gpg.minTrustLevel=fully', 'verify-commit', '--raw', '--', '961bf3c7bd8cc5dc5335ee91afefbf7feb92c982']); stderr: b'[GNUPG:] NEWSIG\n[GNUPG:] ERRSIG 484010B5CDC576E2 1 8 00 1659903904 9 9FA64B92F95E706BF28E2CA6484010B5CDC576E2\n[GNUPG:] NO_PUBKEY 484010B5CDC576E2\n[GNUPG:] FAILURE gpg-exit 33554433\n'
+________ test_non_qubesos_repository_with_maintainer_and_no_signed_tags ________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags or commits...
+---> No tag pointing at 961bf3c7bd8cc5dc5335ee91afefbf7feb92c982
+---> 961bf3c7bd8cc5dc5335ee91afefbf7feb92c982 does not have a signed tag. However, it is signed by a trusted key, and CHECK is set to signed-tag-or-commit. Accepting it anyway.
+--> Switching branch from builderv2 branch to builderv2
+__________ test_non_qubesos_repository_with_maintainer_and_signed_tag __________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag 2993c01cc4ac75e61897315b77b3ede5eb1659db.
+Enough distinct tag signatures. Found 1, mandatory minimum is 1.
+--> Switching branch from builderv2-tests-3 branch to builderv2-tests-3
+______________ test_repository_with_multiple_distinct_signatures _______________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag 42658c13b99b2c2b975109589bd20e7c3f2f6e30.
+---> Good tag 43441e7e4f775e34bb41a577b1f14c9550a9b834.
+---> Good tag bef5985f443207d86dd6859114e284b25b6e8aa1.
+Enough distinct tag signatures. Found 3, mandatory minimum is 3.
+--> Switching branch from main branch to main
+____________ test_repository_with_multiple_non_distinct_signatures _____________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag 9ce6fd743cb3e147bbf939dc7d8344d1af56bd79.
+---> Good tag caa52b9585c2675a26a9e1cc3464c7820853ccc9.
+---> Good tag 2d69693452e56105dec7195cf87fd542eef133cb.
+---> Good tag 0668c6f8b6125ba34ec31f1905b08108c058c8ce.
+_____ test_repository_with_multiple_distinct_signatures_not_in_maintainers _____
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+ERROR: CalledProcessError(1, ['git', '-c', 'gpg.program=/usr/bin/gpg', '-c', 'gpg.minTrustLevel=fully', 'verify-tag', '--raw', '--', '1f0d169e3757ef0257f1a3d8ed6ad4d7147457a0']); stderr: b'[GNUPG:] NEWSIG\n[GNUPG:] ERRSIG 722F2B7B164FDEF7 1 10 00 1797350455 9 8B080B3E649B153AA44FE43E722F2B7B164FDEF7\n[GNUPG:] NO_PUBKEY 722F2B7B164FDEF7\n[GNUPG:] FAILURE gpg-exit 33554433\n'
+---> Invalid tag 1f0d169e3757ef0257f1a3d8ed6ad4d7147457a0.
+ERROR: CalledProcessError(1, ['git', '-c', 'gpg.program=/usr/bin/gpg', '-c', 'gpg.minTrustLevel=fully', 'verify-tag', '--raw', '--', '59ca605f86ee6029856105fc4627d8ebc7a8ecd3']); stderr: b'[GNUPG:] NEWSIG\n[GNUPG:] ERRSIG 90A99E7695483BFE 1 10 00 1797350455 9 466110A602D13C7A5CD9DDF690A99E7695483BFE\n[GNUPG:] NO_PUBKEY 90A99E7695483BFE\n[GNUPG:] FAILURE gpg-exit 33554433\n'
+---> Invalid tag 59ca605f86ee6029856105fc4627d8ebc7a8ecd3.
+__________________ test_repository_fetch_version_tag_earlier ___________________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag 4d9dfb8af0d33c8bcef28c1d64833dcc127542f3.
+Enough distinct tag signatures. Found 1, mandatory minimum is 1.
+--> Switching branch from builderv2-tests-4 branch to builderv2-tests-4
+____________________ test_repository_fetch_specific_commit _____________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Switching branch from master branch to de25326d41b1abf519e9a30c5760d56a1c816b3a
+________________________ test_repository_trust_all_keys ________________________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag cd3cdacc46b0ce960d217c0231a909a82dae6db6.
+Enough distinct tag signatures. Found 1, mandatory minimum is 1.
+--> Switching branch from main branch to main
+________________________ test_repository_shallow_clone _________________________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag cd3cdacc46b0ce960d217c0231a909a82dae6db6.
+Enough distinct tag signatures. Found 1, mandatory minimum is 1.
+--> Switching branch from main branch to main
+___________ test_update_rpmbuildinfo_rejects_file_outside_directory ____________
+----------------------------- Captured stdout call -----------------------------
+ERROR: invalid file name in /tmp/tmp_7yqwce6/rpm/foo.buildinfo: '../outside'
+ERROR: invalid file name in /tmp/tmp_7yqwce6/rpm/foo.buildinfo: '..'
+----------------------------- Captured stderr call -----------------------------
+sha256sum: /tmp/tmp_7yqwce6/rpm/missing.rpm: No such file or directory
+stat: cannot statx '/tmp/tmp_7yqwce6/rpm/missing.rpm': No such file or directory
+gpg: Signature made Tue Dec 15 16:01:11 2026 UTC
+gpg:                using RSA key 632F8C69E01B25C9E0C3ADF2F360C0D259FB650C
+gpg: Good signature from "testuser <user@localhost>" [ultimate]
+___________________ test_qb_logger_verbose_no_verbose[True] ____________________
+------------------------------ Captured log call -------------------------------
+INFO     qb.test_logger.linux-utils:test_log.py:175 Info message
+DEBUG    qb.test_logger.linux-utils:test_log.py:176 Debug message
+___________________ test_qb_logger_verbose_no_verbose[False] ___________________
+------------------------------ Captured log call -------------------------------
+INFO     qb.test_logger.linux-utils:test_log.py:175 Info message
+DEBUG    qb.test_logger.linux-utils:test_log.py:176 Debug message
+_______________________ test_qb_logger_no_duplicate_logs _______________________
+------------------------------ Captured log call -------------------------------
+INFO     qb.test_logger.linux-utils:test_log.py:190 Info message
+______________________ test_run_skips_when_no_remote_path ______________________
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_plugins.py", line 124, in test_run_skips_when_no_remote_path
+    plugin.run()
+  File "/w/src/revision/qubesbuilder/plugins/upload/__init__.py", line 104, in run
+    self.log.info(f"{self.dist}: No remote location defined. Skipping.")
+Message: 'host-fedora-37.x86_64: No remote location defined. Skipping.'
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.upload.host-fc37:__init__.py:104 host-fedora-37.x86_64: No remote location defined. Skipping.
+__________________________ test_run_self_check_behind __________________________
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 115, in test_run_self_check_behind
+    assert run_self_check(cfg, repo=repos["local"]) is True
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 341, in run_self_check
+    log.info(
+Message: "Update available on 'main': 9fe7502209427b2885c528c3548fe01f6d4d500c (local main 61bd6dda2fdbd1e7eccbb13b27d0a45ff110cd83). Run 'qb self upgrade' to apply."
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:341 Update available on 'main': 9fe7502209427b2885c528c3548fe01f6d4d500c (local main 61bd6dda2fdbd1e7eccbb13b27d0a45ff110cd83). Run 'qb self upgrade' to apply.
+______________ test_run_self_check_auto_branch_falls_back_to_main ______________
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 144, in test_run_self_check_auto_branch_falls_back_to_main
+    assert run_self_check(cfg, repo=repos["local"]) is True
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 341, in run_self_check
+    log.info(
+Message: "Update available on 'main': 9fe7502209427b2885c528c3548fe01f6d4d500c (local main 61bd6dda2fdbd1e7eccbb13b27d0a45ff110cd83). Run 'qb self upgrade' to apply."
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:341 Update available on 'main': 9fe7502209427b2885c528c3548fe01f6d4d500c (local main 61bd6dda2fdbd1e7eccbb13b27d0a45ff110cd83). Run 'qb self upgrade' to apply.
+__________________ test_notify_behind_emits_and_writes_state ___________________
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 198, in test_notify_behind_emits_and_writes_state
+    notify_if_update_available(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 297, in notify_if_update_available
+    log.info(
+Message: "A newer qubes-builderv2 is available on 'main' (9fe750220942). Run 'qb self upgrade' to update. It verifies signatures before applying."
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:297 A newer qubes-builderv2 is available on 'main' (9fe750220942). Run 'qb self upgrade' to update. It verifies signatures before applying.
+_____________________ test_upgrade_untracked_files_allowed _____________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 301, in test_upgrade_untracked_files_allowed
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_untracked_files_a0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_untracked_files_a0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 301, in test_upgrade_untracked_files_allowed
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 501, in run_self_upgrade
+    log.info(f"Updated {old_head} -> {new_head}.")
+Message: 'Updated 61bd6dda2fdbd1e7eccbb13b27d0a45ff110cd83 -> 9fe7502209427b2885c528c3548fe01f6d4d500c.'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 301, in test_upgrade_untracked_files_allowed
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 502, in run_self_upgrade
+    log.warning(
+Message: "qubes-builderv2 was upgraded in place. The running Python process still holds the previous source loaded. Re-run your next 'qb' invocation to use the new code. Do NOT combine 'qb self upgrade' with other subcommands."
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_untracked_files_a0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_untracked_files_a0/remote (branch=main, verification=insecure-skip-checking)
+INFO     qb.self-upgrade:self_upgrade.py:501 Updated 61bd6dda2fdbd1e7eccbb13b27d0a45ff110cd83 -> 9fe7502209427b2885c528c3548fe01f6d4d500c.
+WARNING  qb.self-upgrade:self_upgrade.py:502 qubes-builderv2 was upgraded in place. The running Python process still holds the previous source loaded. Re-run your next 'qb' invocation to use the new code. Do NOT combine 'qb self upgrade' with other subcommands.
+______________ test_upgrade_insecure_skips_maintainer_requirement ______________
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 334, in test_upgrade_insecure_skips_maintainer_requirement
+    run_self_upgrade(cfg, repo=repos["local"], dry_run=True)
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 334, in test_upgrade_insecure_skips_maintainer_requirement
+    run_self_upgrade(cfg, repo=repos["local"], dry_run=True)
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 438, in run_self_upgrade
+    log.info("Dry run, would execute: " + " ".join(cmd))
+Message: 'Dry run, would execute: /w/src/revision/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/remote /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/local /tmp/qb-self-upgrade-2f7k93cx/keyring /tmp/qb-self-upgrade-2f7k93cx/keys --git-branch main --minimum-distinct-maintainers 1 --insecure-skip-checking'
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/remote (branch=main, verification=insecure-skip-checking)
+INFO     qb.self-upgrade:self_upgrade.py:438 Dry run, would execute: /w/src/revision/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/remote /tmp/pytest-of-root/pytest-5/test_upgrade_insecure_skips_ma0/local /tmp/qb-self-upgrade-2f7k93cx/keyring /tmp/qb-self-upgrade-2f7k93cx/keys --git-branch main --minimum-distinct-maintainers 1 --insecure-skip-checking
+__________________________ test_upgrade_fast_forward ___________________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 345, in test_upgrade_fast_forward
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_fast_forward0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_fast_forward0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 345, in test_upgrade_fast_forward
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 501, in run_self_upgrade
+    log.info(f"Updated {old_head} -> {new_head}.")
+Message: 'Updated 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 345, in test_upgrade_fast_forward
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 502, in run_self_upgrade
+    log.warning(
+Message: "qubes-builderv2 was upgraded in place. The running Python process still holds the previous source loaded. Re-run your next 'qb' invocation to use the new code. Do NOT combine 'qb self upgrade' with other subcommands."
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_fast_forward0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_fast_forward0/remote (branch=main, verification=insecure-skip-checking)
+INFO     qb.self-upgrade:self_upgrade.py:501 Updated 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.
+WARNING  qb.self-upgrade:self_upgrade.py:502 qubes-builderv2 was upgraded in place. The running Python process still holds the previous source loaded. Re-run your next 'qb' invocation to use the new code. Do NOT combine 'qb self upgrade' with other subcommands.
+_______________________ test_upgrade_already_up_to_date ________________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 357, in test_upgrade_already_up_to_date
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_already_up_to_dat0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_already_up_to_dat0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 357, in test_upgrade_already_up_to_date
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 498, in run_self_upgrade
+    log.info(f"Already up to date at {new_head}.")
+Message: 'Already up to date at 0041fa276c71bb6039190d1dcc82702114432fc7.'
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_already_up_to_dat0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_already_up_to_dat0/remote (branch=main, verification=insecure-skip-checking)
+INFO     qb.self-upgrade:self_upgrade.py:498 Already up to date at 0041fa276c71bb6039190d1dcc82702114432fc7.
+_________________ test_upgrade_auto_branch_falls_back_to_main __________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Switching branch from devel-local branch to main
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 402, in test_upgrade_auto_branch_falls_back_to_main
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_auto_branch_falls0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_auto_branch_falls0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 402, in test_upgrade_auto_branch_falls_back_to_main
+    run_self_upgrade(cfg, repo=repos["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 482, in run_self_upgrade
+    log.warning(
+Message: "\n======================================================================\nUpdated 'main' 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.\nYou are on branch 'devel-local', NOT 'main'.\nYour branch 'devel-local' was NOT changed and does not have the update yet.\nTo get it, rebase or merge 'main' into 'devel-local'.\n======================================================================"
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_auto_branch_falls0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_auto_branch_falls0/remote (branch=main, verification=insecure-skip-checking)
+WARNING  qb.self-upgrade:self_upgrade.py:482 
+======================================================================
+Updated 'main' 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.
+You are on branch 'devel-local', NOT 'main'.
+Your branch 'devel-local' was NOT changed and does not have the update yet.
+To get it, rebase or merge 'main' into 'devel-local'.
+======================================================================
+____________________ test_upgrade_restores_original_branch _____________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Switching branch from devel branch to main
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 423, in test_upgrade_restores_original_branch
+    run_self_upgrade(cfg, repo=local)
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_restores_original0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_restores_original0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 423, in test_upgrade_restores_original_branch
+    run_self_upgrade(cfg, repo=local)
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 482, in run_self_upgrade
+    log.warning(
+Message: "\n======================================================================\nUpdated 'main' 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.\nYou are on branch 'devel', NOT 'main'.\nYour branch 'devel' was NOT changed and does not have the update yet.\nTo get it, rebase or merge 'main' into 'devel'.\n======================================================================"
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_restores_original0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_restores_original0/remote (branch=main, verification=insecure-skip-checking)
+WARNING  qb.self-upgrade:self_upgrade.py:482 
+======================================================================
+Updated 'main' 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.
+You are on branch 'devel', NOT 'main'.
+Your branch 'devel' was NOT changed and does not have the update yet.
+To get it, rebase or merge 'main' into 'devel'.
+======================================================================
+________________ test_upgrade_auto_fallback_restores_dev_branch ________________
+----------------------------- Captured stdout call -----------------------------
+--> NOT verifying tags
+--> Switching branch from devel20260605 branch to main
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 446, in test_upgrade_auto_fallback_restores_dev_branch
+    run_self_upgrade(cfg, repo=local)
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_auto_fallback_res0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_auto_fallback_res0/remote (branch=main, verification=insecure-skip-checking)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 446, in test_upgrade_auto_fallback_restores_dev_branch
+    run_self_upgrade(cfg, repo=local)
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 482, in run_self_upgrade
+    log.warning(
+Message: "\n======================================================================\nUpdated 'main' 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.\nYou are on branch 'devel20260605', NOT 'main'.\nYour branch 'devel20260605' was NOT changed and does not have the update yet.\nTo get it, rebase or merge 'main' into 'devel20260605'.\n======================================================================"
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/pytest-of-root/pytest-5/test_upgrade_auto_fallback_res0/local from /tmp/pytest-of-root/pytest-5/test_upgrade_auto_fallback_res0/remote (branch=main, verification=insecure-skip-checking)
+WARNING  qb.self-upgrade:self_upgrade.py:482 
+======================================================================
+Updated 'main' 0df8b0508e3a2d35296fe470c14628928a9f8925 -> 0041fa276c71bb6039190d1dcc82702114432fc7.
+You are on branch 'devel20260605', NOT 'main'.
+Your branch 'devel20260605' was NOT changed and does not have the update yet.
+To get it, rebase or merge 'main' into 'devel20260605'.
+======================================================================
+______________ test_upgrade_signed_tag_verifies_and_fast_forwards ______________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> Good tag 3824d3ec676349e2495c547b77c9cf6b36681e9d.
+Enough distinct tag signatures. Found 1, mandatory minimum is 1.
+--> Merging...
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 520, in test_upgrade_signed_tag_verifies_and_fast_forwards
+    run_self_upgrade(cfg, repo=s["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/tmpex0w5n8o/local from /tmp/tmpex0w5n8o/remote (branch=main, verification=signed-tag)'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 520, in test_upgrade_signed_tag_verifies_and_fast_forwards
+    run_self_upgrade(cfg, repo=s["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 501, in run_self_upgrade
+    log.info(f"Updated {old_head} -> {new_head}.")
+Message: 'Updated d5edaaaf19262a820ab2547fbc377266957fb322 -> 612609cf33f2fb74ebaa76d4d597595f610777eb.'
+Arguments: ()
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 520, in test_upgrade_signed_tag_verifies_and_fast_forwards
+    run_self_upgrade(cfg, repo=s["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 502, in run_self_upgrade
+    log.warning(
+Message: "qubes-builderv2 was upgraded in place. The running Python process still holds the previous source loaded. Re-run your next 'qb' invocation to use the new code. Do NOT combine 'qb self upgrade' with other subcommands."
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/tmpex0w5n8o/local from /tmp/tmpex0w5n8o/remote (branch=main, verification=signed-tag)
+INFO     qb.self-upgrade:self_upgrade.py:501 Updated d5edaaaf19262a820ab2547fbc377266957fb322 -> 612609cf33f2fb74ebaa76d4d597595f610777eb.
+WARNING  qb.self-upgrade:self_upgrade.py:502 qubes-builderv2 was upgraded in place. The running Python process still holds the previous source loaded. Re-run your next 'qb' invocation to use the new code. Do NOT combine 'qb self upgrade' with other subcommands.
+_____________ test_upgrade_unsigned_rejected_and_branch_unchanged ______________
+----------------------------- Captured stdout call -----------------------------
+--> Verifying tags...
+---> No tag pointing at beb015774e392620267e8dd54a45cfb7c216d20d
+ERROR: CalledProcessError(1, ['git', '-c', 'gpg.program=/usr/bin/gpg', '-c', 'gpg.minTrustLevel=fully', 'verify-commit', '--raw', '--', 'beb015774e392620267e8dd54a45cfb7c216d20d']); stderr: b''
+---> Invalid commit beb015774e392620267e8dd54a45cfb7c216d20d.
+----------------------------- Captured stderr call -----------------------------
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/lib64/python3.15/logging/__init__.py", line 1157, in emit
+    stream.write(msg + self.terminator)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/usr/sbin/pytest-3", line 6, in <module>
+    sys.exit(_console_main())
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 253, in _console_main
+    code = _main(prog=_get_prog_name(sys.argv))
+  File "/usr/lib/python3.15/site-packages/_pytest/config/__init__.py", line 229, in _main
+    ret: ExitCode | int = config.hook.pytest_cmdline_main(config=config)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 377, in pytest_cmdline_main
+    return wrap_session(config, _main)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 330, in wrap_session
+    session.exitstatus = doit(config, session) or 0
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 384, in _main
+    config.hook.pytest_runtestloop(session=session)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+    item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 118, in pytest_runtest_protocol
+    runtestprotocol(item, nextitem=nextitem)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 139, in runtestprotocol
+    reports.append(call_and_report(item, "call", log))
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 249, in call_and_report
+    call = CallInfo.from_call(
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 361, in from_call
+    result: TResult | None = func()
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 250, in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/runner.py", line 184, in pytest_runtest_call
+    item.runtest()
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 1707, in runtest
+    self.ihook.pytest_pyfunc_call(pyfuncitem=self)
+  File "/usr/lib/python3.15/site-packages/pluggy/_hooks.py", line 512, in __call__
+    return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_manager.py", line 120, in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+  File "/usr/lib/python3.15/site-packages/pluggy/_callers.py", line 121, in _multicall
+    res = hook_impl.function(*args)
+  File "/usr/lib/python3.15/site-packages/_pytest/python.py", line 167, in pytest_pyfunc_call
+    result = testfunction(**testargs)
+  File "/w/src/revision/tests/test_self_upgrade.py", line 532, in test_upgrade_unsigned_rejected_and_branch_unchanged
+    run_self_upgrade(cfg, repo=s["local"])
+  File "/w/src/revision/qubesbuilder/self_upgrade.py", line 407, in run_self_upgrade
+    log.info(
+Message: 'Self-upgrading /tmp/tmpic3o7r3t/local from /tmp/tmpic3o7r3t/remote (branch=main, verification=signed-tag)'
+Arguments: ()
+------------------------------ Captured log call -------------------------------
+INFO     qb.self-upgrade:self_upgrade.py:407 Self-upgrading /tmp/tmpic3o7r3t/local from /tmp/tmpic3o7r3t/remote (branch=main, verification=signed-tag)
+=========================== short test summary info ============================
+PASSED tests/test_executors.py::test_executor_get_builder_dir
+PASSED tests/test_executors.py::test_executor_get_build_dir
+PASSED tests/test_executors.py::test_executor_get_plugins_dir
+PASSED tests/test_executors.py::test_executor_get_sources_dir
+PASSED tests/test_executors.py::test_executor_get_distfiles_dir
+PASSED tests/test_executors.py::test_executor_get_repository_dir
+PASSED tests/test_executors.py::test_executor_get_cache_dir
+PASSED tests/test_executors.py::test_executor_get_user_not_implemented
+PASSED tests/test_executors.py::test_executor_get_group_not_implemented
+PASSED tests/test_executors.py::test_executor_get_placeholders
+PASSED tests/test_executors.py::test_executor_replace_placeholders
+PASSED tests/test_executors.py::test_executor_error
+PASSED tests/test_executors.py::test_simple[local]
+PASSED tests/test_executors.py::test_environment[local]
+PASSED tests/test_executors.py::test_run_error[local]
+PASSED tests/test_executors.py::test_copy_in_error[local]
+PASSED tests/test_executors.py::test_copy_out_error[local]
+PASSED tests/test_executors.py::test_copy_out_error_ignored[local]
+PASSED tests/test_executors.py::test_container_unknown_client_type
+PASSED tests/test_executors.py::test_container_executor_get_user_get_group
+PASSED tests/test_executors.py::test_container_not_running
+PASSED tests/test_executors.py::test_container_unknown_image
+PASSED tests/test_executors.py::test_local_clean_on_error
+PASSED tests/test_executors.py::test_local_on_error_noclean
+PASSED tests/test_executors.py::test_qubes_command_helpers
+PASSED tests/test_functions.py::test_filename
+PASSED tests/test_functions.py::test_qubesbuilder_data
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_01
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_02
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_03
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_04
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_05
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_06
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_07
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_08
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_09
+PASSED tests/test_functions.py::test_parse_config_entry_from_array_10
+PASSED tests/test_functions.py::test_parse_config_array_plus_only_recursion
+PASSED tests/test_functions.py::test_parse_config_array_colon_without_value_raises
+PASSED tests/test_functions.py::test_parse_config_array_no_value_raises
+PASSED tests/test_functions.py::test_parse_config_array_empty_value_becomes_empty_dict
+PASSED tests/test_functions.py::test_deep_check_dict
+PASSED tests/test_functions.py::test_deep_check_list
+PASSED tests/test_functions.py::test_deep_check_str
+PASSED tests/test_functions.py::test_deep_check_int
+PASSED tests/test_functions.py::test_deep_check_unexpected
+PASSED tests/test_functions.py::test_sed_with_destination
+PASSED tests/test_functions.py::test_sed_without_destination
+PASSED tests/test_functions.py::test_get_archive_name_url
+PASSED tests/test_functions.py::test_get_archive_name_url_uncompress
+PASSED tests/test_functions.py::test_get_archive_name_git_url
+PASSED tests/test_objects.py::test_component
+PASSED tests/test_objects.py::test_component_rc
+PASSED tests/test_objects.py::test_component_zeroes
+PASSED tests/test_objects.py::test_component_no_qubesbuilder
+PASSED tests/test_objects.py::test_component_no_source
+PASSED tests/test_objects.py::test_component_no_version
+PASSED tests/test_objects.py::test_component_invalid_version
+PASSED tests/test_objects.py::test_component_no_release
+PASSED tests/test_objects.py::test_component_invalid_release
+PASSED tests/test_objects.py::test_component_invalid_release2
+PASSED tests/test_objects.py::test_component_no_packages_1
+PASSED tests/test_objects.py::test_dist
+PASSED tests/test_objects.py::test_dist_non_default_arch
+PASSED tests/test_objects.py::test_dist_unknown_package_set
+PASSED tests/test_objects.py::test_dist_unknown
+PASSED tests/test_objects.py::test_dist_family
+PASSED tests/test_objects.py::test_template
+PASSED tests/test_objects.py::test_qubes_template_init_with_valid_template
+PASSED tests/test_objects.py::test_qubes_template_init_with_empty_template
+PASSED tests/test_objects.py::test_qubes_template_init_with_invalid_value
+PASSED tests/test_objects.py::test_qubes_template_init_with_invalid_distribution
+PASSED tests/test_objects.py::test_qubes_template_init_with_distribution_error
+PASSED tests/test_objects.py::test_qubes_template_to_str
+PASSED tests/test_objects.py::test_qubes_template_repr_with_options
+PASSED tests/test_objects.py::test_qubes_template_repr_without_options
+PASSED tests/test_objects.py::test_qubes_template_str
+PASSED tests/test_objects.py::test_config_verification
+PASSED tests/test_objects.py::test_config_fetch_versions_only
+PASSED tests/test_objects.py::test_config_components_filter
+PASSED tests/test_objects.py::test_config_distributions_filter
+PASSED tests/test_objects.py::test_config_templates_filter
+PASSED tests/test_objects.py::test_config_options
+PASSED tests/test_objects.py::test_config_merge_include
+PASSED tests/test_objects.py::test_config_merge_include_empty_dict
+PASSED tests/test_objects.py::test_config_merge_include_check_maintainers
+PASSED tests/test_objects.py::test_config_merge_include_check_maintainers_component
+PASSED tests/test_objects.py::test_config_example_configs[archlinux.yml]
+PASSED tests/test_objects.py::test_config_example_configs[gentoo.yml]
+PASSED tests/test_objects.py::test_config_example_configs[kali.yml]
+PASSED tests/test_objects.py::test_config_example_configs[kicksecure.yml]
+PASSED tests/test_objects.py::test_config_example_configs[linux-kernel.yml]
+PASSED tests/test_objects.py::test_config_example_configs[qubes-os-main.yml]
+PASSED tests/test_objects.py::test_config_example_configs[qubes-os-r4.2.yml]
+PASSED tests/test_objects.py::test_config_example_configs[qubes-os-r4.3.yml]
+PASSED tests/test_objects.py::test_config_example_configs[ubuntu.yml]
+PASSED tests/test_objects.py::test_config_example_configs[windows-tools.yml]
+PASSED tests/test_objects.py::test_config_executor
+PASSED tests/test_objects.py::test_config_executor_include_dist_no_dict
+PASSED tests/test_objects.py::test_config_executor_include_dist_dict
+PASSED tests/test_objects.py::test_config_path_from_config_with_dot_slash
+PASSED tests/test_objects.py::test_configpath_from_config_with_relative_path_and_relative_to
+PASSED tests/test_objects.py::test_config_path_from_config_with_absolute_path
+PASSED tests/test_objects.py::test_config_path_from_config_with_relative_path_without_relative_to
+PASSED tests/test_objects.py::test_config_path_from_config_with_home_relative_path
+PASSED tests/test_objects.py::test_parse_qubes_release[r4.2-4.2]
+PASSED tests/test_objects.py::test_parse_qubes_release[r4.3-4.3]
+PASSED tests/test_objects.py::test_parse_qubes_release[None-4.2]
+PASSED tests/test_objects.py::test_parse_qubes_release[devel-99.0]
+PASSED tests/test_objects.py::test_parse_qubes_release_devel_template_name
+PASSED tests/test_scripts.py::test_repository_does_not_invoke_askpass
+PASSED tests/test_scripts.py::test_repository
+PASSED tests/test_scripts.py::test_repository_invalid_branch
+PASSED tests/test_scripts.py::test_non_qubesos_repository
+PASSED tests/test_scripts.py::test_non_qubesos_repository_with_maintainer_and_no_signed_tags
+PASSED tests/test_scripts.py::test_repository_no_version_tags
+PASSED tests/test_scripts.py::test_existing_repository_no_version_tags
+PASSED tests/test_scripts.py::test_existing_repository_with_version_tags
+PASSED tests/test_scripts.py::test_existing_repository_with_switching_branch
+PASSED tests/test_scripts.py::test_non_qubesos_repository_with_maintainer_and_signed_tag
+PASSED tests/test_scripts.py::test_repository_with_multiple_distinct_signatures
+PASSED tests/test_scripts.py::test_repository_with_multiple_non_distinct_signatures
+PASSED tests/test_scripts.py::test_repository_with_multiple_distinct_signatures_not_in_maintainers
+PASSED tests/test_scripts.py::test_repository_with_signed_commit
+PASSED tests/test_scripts.py::test_repository_with_submodules
+PASSED tests/test_scripts.py::test_repository_with_submodules_change_url
+PASSED tests/test_scripts.py::test_repository_fetch_version_tag_earlier
+PASSED tests/test_scripts.py::test_repository_fetch_specific_commit
+PASSED tests/test_scripts.py::test_repository_trust_all_keys
+PASSED tests/test_scripts.py::test_repository_shallow_clone
+PASSED tests/test_scripts.py::test_update_rpmbuildinfo_rejects_file_outside_directory
+PASSED tests/test_log.py::test_file_formatter
+PASSED tests/test_log.py::test_console_formatter
+PASSED tests/test_log.py::test_create_file_handler
+PASSED tests/test_log.py::test_create_console_handler
+PASSED tests/test_log.py::test_qb_logger_initialization
+PASSED tests/test_log.py::test_qb_logger_set_log_file
+PASSED tests/test_log.py::test_qb_logger_getChild
+PASSED tests/test_log.py::test_qb_logger_verbose_no_verbose[True]
+PASSED tests/test_log.py::test_qb_logger_verbose_no_verbose[False]
+PASSED tests/test_log.py::test_qb_logger_no_duplicate_logs
+PASSED tests/test_plugins.py::test_supported_distribution[dist0-True]
+PASSED tests/test_plugins.py::test_supported_distribution[dist1-True]
+PASSED tests/test_plugins.py::test_supported_distribution[dist2-True]
+PASSED tests/test_plugins.py::test_supported_distribution[dist3-True]
+PASSED tests/test_plugins.py::test_supported_distribution[dist4-False]
+PASSED tests/test_plugins.py::test_run_requires_local_executor
+PASSED tests/test_plugins.py::test_run_skips_when_no_remote_path
+PASSED tests/test_plugins.py::test_run_rpm_upload_path
+PASSED tests/test_plugins.py::test_run_deb_upload_paths
+PASSED tests/test_plugins.py::test_run_windows_uses_default_repository_publish
+PASSED tests/test_plugins.py::test_run_cannot_determine_directories
+PASSED tests/test_plugins.py::test_run_wraps_executor_error
+PASSED tests/test_self_upgrade.py::test_query_behind
+PASSED tests/test_self_upgrade.py::test_query_up_to_date
+PASSED tests/test_self_upgrade.py::test_query_local_commits_on_top
+PASSED tests/test_self_upgrade.py::test_run_self_check_behind
+PASSED tests/test_self_upgrade.py::test_run_self_check_unknown_branch
+PASSED tests/test_self_upgrade.py::test_query_auto_branch_falls_back_to_main
+PASSED tests/test_self_upgrade.py::test_run_self_check_auto_branch_falls_back_to_main
+PASSED tests/test_self_upgrade.py::test_query_explicit_branch_no_fallback
+PASSED tests/test_self_upgrade.py::test_query_compares_local_branch_not_head
+PASSED tests/test_self_upgrade.py::test_query_local_branch_behind_on_dev_branch
+PASSED tests/test_self_upgrade.py::test_query_no_local_branch_uses_head
+PASSED tests/test_self_upgrade.py::test_notify_behind_emits_and_writes_state
+PASSED tests/test_self_upgrade.py::test_notify_throttled
+PASSED tests/test_self_upgrade.py::test_notify_env_gate
+PASSED tests/test_self_upgrade.py::test_notify_config_disabled
+PASSED tests/test_self_upgrade.py::test_upgrade_not_a_git_tree
+PASSED tests/test_self_upgrade.py::test_upgrade_dirty_worktree_blocks
+PASSED tests/test_self_upgrade.py::test_upgrade_untracked_files_allowed
+PASSED tests/test_self_upgrade.py::test_upgrade_requires_maintainers
+PASSED tests/test_self_upgrade.py::test_upgrade_invalid_maintainer
+PASSED tests/test_self_upgrade.py::test_upgrade_invalid_verification_mode
+PASSED tests/test_self_upgrade.py::test_upgrade_insecure_skips_maintainer_requirement
+PASSED tests/test_self_upgrade.py::test_upgrade_fast_forward
+PASSED tests/test_self_upgrade.py::test_upgrade_already_up_to_date
+PASSED tests/test_self_upgrade.py::test_collect_keys_seeds_bundled_developer_keys
+PASSED tests/test_self_upgrade.py::test_collect_keys_layers_key_dirs
+PASSED tests/test_self_upgrade.py::test_upgrade_auto_branch_falls_back_to_main
+PASSED tests/test_self_upgrade.py::test_upgrade_restores_original_branch
+PASSED tests/test_self_upgrade.py::test_upgrade_auto_fallback_restores_dev_branch
+PASSED tests/test_self_upgrade.py::test_upgrade_signed_tag_verifies_and_fast_forwards
+PASSED tests/test_self_upgrade.py::test_upgrade_unsigned_rejected_and_branch_unchanged
+SKIPPED [1] tests/test_executors.py:153: Qubes Admin VM is required!
+SKIPPED [1] tests/test_executors.py:181: Qubes Admin VM is required!
+SKIPPED [1] tests/test_executors.py:220: Qubes Admin VM is required!
+SKIPPED [1] tests/test_executors.py:231: Qubes Admin VM is required!
+SKIPPED [1] tests/test_executors.py:243: Qubes Admin VM is required!
+SKIPPED [1] tests/test_executors.py:255: Qubes Admin VM is required!
+FAILED tests/test_executors.py::test_simple[container] - qubesbuilder.executo...
+FAILED tests/test_executors.py::test_environment[container] - qubesbuilder.ex...
+FAILED tests/test_executors.py::test_run_error[container] - AssertionError: a...
+FAILED tests/test_executors.py::test_copy_in_error[container] - AssertionErro...
+FAILED tests/test_executors.py::test_copy_out_error[container] - AssertionErr...
+FAILED tests/test_executors.py::test_copy_out_error_ignored[container] - qube...
+FAILED tests/test_executors.py::test_container_clean_on_error - assert None
+FAILED tests/test_executors.py::test_container_on_error_noclean - assert None
+FAILED tests/test_executors.py::test_qubes_clean_on_error - FileNotFoundError...
+FAILED tests/test_executors.py::test_qubes_on_error_noclean - FileNotFoundErr...
+10 failed, 184 passed, 6 skipped, 13 warnings in 28.07s

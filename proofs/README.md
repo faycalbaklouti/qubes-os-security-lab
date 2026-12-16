@@ -369,3 +369,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-desktop-linux-common#83 | QubesOS/qubes-desktop-linux-common#83: proof for the revised branch | see README | [README.md](QubesOS__qubes-desktop-linux-common__83-revision/README.md) |
 | QubesOS/qubes-windows-utils#11 | QubesOS/qubes-windows-utils#11: revision of 16 Dec 2026 | see README | [README.md](QubesOS__qubes-windows-utils__11-rev/README.md) |
 | Whonix/onion-grater#16 | onion-grater: `HS_DESC` events reach only the workstation they concern (Whonix/onion-grater#16) | see README | [README.md](Whonix__onion-grater__16-r2/README.md) |
+| QubesOS/qubes-builderv2#272 | QubesOS/qubes-builderv2#272: refuse buildinfo file names that point outside the build directory | see README | [README.md](QubesOS__qubes-builderv2__272-r2/README.md) |
