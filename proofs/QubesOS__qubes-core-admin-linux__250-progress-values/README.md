@@ -88,3 +88,16 @@ Without the fix, the first case takes nan, inf and the numbers out of range as p
 Models used: finding not recorded (8 Dec); fix, test, live run, CI runs and this page by Claude Opus 5.5; plan, patch and shape reviews by GPT 6.3 Astra (on 15 Dec also Gemini 4 Neon and Claude Opus 5.5); PR description by Claude Opus 5.5, cut round by GPT 6.3 Astra.
 
 Written with AI assistance: AI models wrote the fix, the test and this page and ran every test on it, with nothing checked by hand.
+
+<!-- models: QubesOS/qubes-core-admin-linux#250 -->
+## Models used for each step of QubesOS/qubes-core-admin-linux#250
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| code | Claude Opus 5.5 (this lane, both commits; the live run of 15 Dec by lane RESUBMIT-CODE-core-admin-linux, Claude Opus 5.5, tested the byte-identical vmupdate/qube_connection.py) |
+| text | Claude Opus 5.5 (prose_writer.py, clean context), cut rounds by GPT 6.3 Astra |
+| review | GPT 6.3 Astra: plan round 1, patch round 2, shape round 3 (ship, tree 336b6cd9), GPT 6.3 Astra: prose rounds 1-2 |
+| finding | not recorded (8 Dec) |
+<!-- /models: QubesOS/qubes-core-admin-linux#250 -->
