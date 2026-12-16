@@ -492,3 +492,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | FINDINGS-EXP-U52-A2 | Qubes Air: direct calls to the transport service on the relay, test record for two reports | see README | [README.md](slchris__qubes-air__direct-transport-calls/README.md) |
 | Whonix/Whonix-Installer#5 | Whonix/Whonix-Installer#5: end-to-end test of the reworked branch on Windows 11 | see README | [README.md](Whonix__Whonix-Installer__5__rework/README.md) |
 | mirage/mirage-net-xen#128 | mirage-net-xen ring harness against shared-memory-ring main (#47) | see README | [README.md](mirage__mirage-net-xen__128-ring47-rerun/README.md) |
+| QubesOS/qubes-gui-daemon#193 | qubes-gui-daemon#193: withdraw the window when the qube unmaps it | see README | [README.md](QubesOS__qubes-gui-daemon__193-r4/README.md) |
