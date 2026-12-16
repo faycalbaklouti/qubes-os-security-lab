@@ -17,7 +17,7 @@ His branch stays as it is: `cache-devices-xml` at `e9da89d7724c56df0c73d584d80e1
 |---|---|
 | 0001 ext/block: drop the attachment caches and blockStats probe | puts the handlers and `find_unused_frontend` back as on his base |
 | 0002 ext/pci: drop the lifetime device caches | removes the cached lists, their attach and detach handlers and the pvh check; keeps his node XML memo, as a string |
-| 0003 tests: block device fixtures with libvirt online and any port | fixture only |
+| 0003 tests: adapt block fixtures for online libvirt and any port | fixture only |
 | 0004 ext/block: look attachments up once per device listing | one attachment map per listing, shared by its devices |
 | 0005 tests: cover the attachment lookup of listed devices | unit tests |
 | 0006 tests: check the frontend a listed block device reports | integration test assertions |
@@ -95,6 +95,8 @@ the benchmark page's PCI numbers are those of `main`, not of this branch.
 - The message of 0001 no longer says that the next commit handles the repeated block XML reads, since commit 0004
   does. The final review of this tree found this.
 - The test helpers use `.format()` instead of f-strings, as `qubes/tests/devices_block.py` does elsewhere.
+- The subject of 0003 changed after the tests ran. It was "tests: block device fixtures with libvirt online and any
+  port", which the run logs in `results/unit/` still show. Only the message changed. Every commit's tree is the same.
 - Correction to the benchmark page: its lint line reads as if black passed on the whole branch. There, black passes on
   the two extension modules but wants to reformat `qubes/tests/devices_block.py`. Once the file has f-strings, black
   adds a trailing comma to a signature the commits don't touch. This branch passes black on all touched files.
