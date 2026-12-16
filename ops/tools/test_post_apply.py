@@ -182,7 +182,9 @@ class FakeGitHub:
         if mt and (slug, int(mt.group(2))) in self.issues:
             d = self.issues[(slug, int(mt.group(2)))]
             if m == "PATCH":
-                d.update(body, body=self.stored(body["body"]))
+                d.update(body)
+                if "body" in body:
+                    d["body"] = self.stored(body["body"])
             return 200, d, None
         mt = re.fullmatch(r"/(issues|pulls)/(\d+)/(comments|reviews)", rest)
         if mt and m == "GET":
@@ -295,7 +297,8 @@ def env(tmp_path, gpg_key, monkeypatch):
                 "not_before": "", "notes": ""}
         verdict = {"decision": "post", "reason": "ok", "checked_at": iso(), "judge_model": "anthropic/claude-fable-5-2",
                    "body_file": str(lane / "body.md"), "body_sha256": sha(body), "grounds_check": "pass"}
-        numbered = {"comment": "%s#5", "reply": "%s#1", "issue-edit": "%s#7"}
+        numbered = {"comment": "%s#5", "reply": "%s#1", "issue-edit": "%s#7", "close-with-comment": "%s#8",
+                    "pr-withdraw": "%s#8"}
         if kind in numbered:
             target = numbered[kind] % SLUG
             item["target"] = target
@@ -379,6 +382,58 @@ def test_reply_goes_into_the_review_thread(env):
     assert changes(env) == [("POST", "/repos/QubesOS/r/pulls/1/comments/%d/replies" % env.review_id)]
     assert ("GET", "/repos/QubesOS/r/pulls/comments/%d" % c["id"]) in env.gh.requests
     assert style_calls(env)[0][:2] == ["--kind", "reply"]
+
+
+@pytest.mark.parametrize("kind", ["close-with-comment", "pr-withdraw"])
+def test_close_posts_the_comment_then_closes_our_pr(env, kind):
+    env.write_item(kind, body=COMMENT)
+    assert pa.main(["T-1"]) == 0
+    [c] = ours(env, COMMENT)
+    assert c["number"] == 8
+    assert changes(env) == [("POST", "/repos/QubesOS/r/issues/8/comments"), ("PATCH", "/repos/QubesOS/r/issues/8")]
+    assert env.gh.issues[(SLUG, 8)]["state"] == "closed" and "state_reason" not in env.gh.issues[(SLUG, 8)]
+    assert style_calls(env)[0][:2] == ["--kind", "comment"]
+    done = (env.queue / "done" / "T-1.md").read_text()
+    assert "and closed https://github.com/QubesOS/r/pull/8" in done and "posted the comment" in done
+
+
+def test_close_of_our_issue_sets_the_approved_reason(env):
+    env.write_item("close-with-comment", body=COMMENT, item_over={"target": SLUG + "#7", "state_reason": "not_planned"},
+                   target=SLUG + "#7", state_reason="not_planned")
+    assert pa.main(["T-1"]) == 0
+    assert env.gh.issues[(SLUG, 7)]["state"] == "closed" and env.gh.issues[(SLUG, 7)]["state_reason"] == "not_planned"
+
+
+@pytest.mark.parametrize("item_over, over, reason", [
+    ({"target": SLUG + "#5", "state_reason": "completed"}, {"target": SLUG + "#5", "state_reason": "completed"},
+     "we close only our own PRs and issues"),
+    ({"state_reason": "completed"}, {"state_reason": "completed"}, "a PR is closed without a state_reason"),
+])
+def test_close_holds_before_any_change(env, item_over, over, reason):
+    env.write_item("close-with-comment", body=COMMENT, item_over=item_over, **over)
+    assert pa.main(["T-1"]) == 1
+    assert reason in held_text(env)
+    assert not changes(env) and env.gh.issues[(SLUG, 8)]["state"] == "open"
+
+
+@pytest.mark.parametrize("item_over, over, msg", [
+    ({"after": ["T-0"]}, {}, "waits until T-0 is posted"),
+    ({"state_reason": "duplicate"}, {"state_reason": "duplicate"}, "state_reason must be one of"),
+    ({"state_reason": "not_planned"}, {}, "differs from the verdict's"),
+    ({}, {"target_state_seen": "closed"}, "must have seen the target open"),
+])
+def test_close_refusals_write_nothing(env, capsys, item_over, over, msg):
+    env.write_item("close-with-comment", body=COMMENT, item_over=item_over, **over)
+    assert pa.main(["T-1"]) == 2
+    assert msg in capsys.readouterr().err
+    assert not changes(env) and not list((env.queue / "held").iterdir()) and not list((env.queue / "done").iterdir())
+
+
+def test_close_after_its_first_item_is_posted(env):
+    (env.queue / "done" / "T-0.md").write_text("posted\n")
+    env.write_item("close-with-comment", body=COMMENT, item_over={"after": ["T-0"]})
+    assert pa.main(["T-1"]) == 0
+    assert env.gh.issues[(SLUG, 8)]["state"] == "closed"
 
 
 @pytest.mark.parametrize("number, check_kind", [(7, "issue"), (8, "pr-body")])

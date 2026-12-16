@@ -3,7 +3,8 @@
 
 usage: post_apply.py <item-id> [--dry-run]
 
-Mechanical only, for the kinds comment, reply, issue-edit, new-issue and new-pr. It checks that the verdict
+Mechanical only, for the kinds comment, reply, issue-edit, new-issue, new-pr and close-with-comment (one comment, then
+the close of our own PR or issue; pr-withdraw is the same kind). It checks that the verdict
 approves exactly files the item lists, that the live target still matches what the pre-judge saw and that no
 submission of ours already covers it, then makes exactly the approved change and reads it back. It reuses the
 claim, queue, API, redaction, git and style-check helpers of resubmit_apply.py, which must sit next to it.
@@ -24,8 +25,9 @@ import time
 from resubmit_apply import (ID_RE, ME, REPLY_DISCLOSURE, TITLE_TAG, Applier, Config, Hold, Refused, disclosure_problems,
                             parse_time, sha256, utcnow)
 
-KINDS = ("comment", "reply", "comment-edit", "issue-edit", "new-issue", "new-pr")
-COMMENT_KINDS = ("comment", "reply", "comment-edit")
+KINDS = ("comment", "reply", "comment-edit", "issue-edit", "new-issue", "new-pr", "close-with-comment")
+COMMENT_KINDS = ("comment", "reply", "comment-edit", "close-with-comment")
+ISSUE_CLOSE_REASONS = ("completed", "not_planned")
 DISCLOSURE_OWNERS = {"qubesos", "whonix", "kicksecure"}
 QUBES_ISSUES = "qubesos/qubes-issues"
 QUBES_ISSUES_REPOSITORY_ID = "R_kgDOAeTFYg"
@@ -76,6 +78,8 @@ class Poster(Applier):
         self.kind = it.get("kind")
         if self.kind == "body-edit":
             self.kind = "issue-edit"
+        if self.kind == "pr-withdraw":
+            self.kind = "close-with-comment"
         if self.kind == "mail":
             raise Refused("mail items stay with the mail judge")
         if self.kind not in KINDS:
@@ -93,7 +97,7 @@ class Poster(Applier):
             raise Refused("verdict judge_model %r is not a Claude model; a judge on a fallback model may not "
                           "approve posting" % v["judge_model"])
 
-        numbered = self.kind in ("comment", "reply", "comment-edit", "issue-edit")
+        numbered = self.kind in ("comment", "reply", "comment-edit", "issue-edit", "close-with-comment")
         m = re.fullmatch(r"([\w.-]+)/([\w.-]+)(#\d+)?", v["target"])
         if not m or bool(m.group(3)) != numbered:
             raise Refused("verdict target %r is not owner/repo%s" % (v["target"], "#N" if numbered else ""))
@@ -142,6 +146,8 @@ class Poster(Applier):
         if numbered and v.get("target_state_seen") not in ("open", "closed"):
             raise Refused("verdict target_state_seen must be open or closed, not %r" % v.get("target_state_seen"))
         self.title = v.get("title")
+        if self.kind == "close-with-comment":
+            self.step1_close()
 
         self.in_reply_to = it.get("in_reply_to")
         if self.in_reply_to != v.get("in_reply_to"):
@@ -170,6 +176,24 @@ class Poster(Applier):
 
         if self.kind == "new-pr":
             self.step1_new_pr()
+
+    def step1_close(self):
+        it, v = self.item, self.verdict
+        if v["target_state_seen"] != "open":
+            raise Refused("a close-with-comment verdict must have seen the target open")
+        self.state_reason = it.get("state_reason")
+        if self.state_reason != v.get("state_reason"):
+            raise Refused("item state_reason %r differs from the verdict's %r" % (self.state_reason, v.get("state_reason")))
+        if self.state_reason is not None and self.state_reason not in ISSUE_CLOSE_REASONS:
+            raise Refused("state_reason must be one of %s, or absent for a PR" % ", ".join(ISSUE_CLOSE_REASONS))
+        # An item that links another's comment (or closes an issue after its PR) waits until that one is posted.
+        for other in it.get("after") or []:
+            if not ID_RE.match(str(other)):
+                raise Refused("after names a bad item id %r" % other)
+            try:
+                self.qread(self.qpath("done", other + ".md"))
+            except Hold:
+                raise Refused("waits until %s is posted" % other)
 
     def step1_new_pr(self):
         it, v = self.item, self.verdict
@@ -226,6 +250,13 @@ class Poster(Applier):
         if newest and (not seen or newest > parse_time(seen)):
             raise Hold("activity by someone else at %s is newer than last_other_activity_seen %r"
                        % (newest.isoformat(), seen))
+        if self.kind == "close-with-comment":
+            if (self.target.get("user") or {}).get("login") != ME:
+                raise Hold("the target was opened by %s; we close only our own PRs and issues"
+                           % (self.target.get("user") or {}).get("login"))
+            if self.is_pr != (self.state_reason is None):
+                raise Hold("a PR is closed without a state_reason and an issue with one; the target is %s, state_reason %r"
+                           % ("a PR" if self.is_pr else "an issue", self.state_reason))
         if self.kind == "issue-edit":
             live_title, live_body = self.target.get("title") or "", self.target.get("body") or ""
             if (self.target.get("user") or {}).get("login") != ME:
@@ -295,7 +326,7 @@ class Poster(Applier):
 
     def step3_text(self):
         if self.kind in COMMENT_KINDS:
-            check_kind, extra = ("comment" if self.kind == "comment-edit" else self.kind), []
+            check_kind, extra = (self.kind if self.kind in ("comment", "reply") else "comment"), []
         else:
             check_kind = "pr-body" if self.kind == "new-pr" or self.is_pr else "issue"
             extra = ["--title", self.title] + (["--sec"] if self.sec else [])
@@ -450,7 +481,23 @@ class Poster(Applier):
         self.result_url = posted["html_url"]
         self.done_steps.append("posted %s" % self.result_url)
         self.check_body(self.api("GET", path % (self.slug, posted["id"]))[0])
-        return "posted the %s %s" % (self.kind, self.result_url)
+        return "posted the %s %s" % ("comment" if self.kind == "close-with-comment" else self.kind, self.result_url)
+
+    def publish_close(self):
+        posted = self.publish_comment()
+        payload = {"state": "closed"}
+        if self.state_reason is not None:
+            payload["state_reason"] = self.state_reason
+        path = "/repos/%s/issues/%d" % (self.slug, self.number)
+        self.api("PATCH", path, payload)
+        self.done_steps.append("closed %s%s" % (self.target.get("html_url"),
+                                                " as %s" % self.state_reason if self.state_reason else ""))
+        back, _ = self.api("GET", path)
+        if back.get("state") != "closed" or (self.state_reason and back.get("state_reason") != self.state_reason):
+            raise Hold("the target read back as %s (%s), expected closed (%s)" % (back.get("state"), back.get("state_reason"),
+                                                                             self.state_reason))
+        return "%s and closed %s%s" % (posted, self.target.get("html_url"),
+                                       " as %s" % self.state_reason if self.state_reason else "")
 
     def publish_comment_edit(self):
         path = "/repos/%s/issues/comments/%d" % (self.slug, self.comment_id)
@@ -485,6 +532,9 @@ class Poster(Applier):
             return "PATCH the body%s" % (" and title" if self.new_title is not None else "")
         if self.kind == "comment-edit":
             return "PATCH comment %d in place" % self.comment_id
+        if self.kind == "close-with-comment":
+            return "post one comment, then close %s #%d%s" % ("PR" if self.is_pr else "issue", self.number,
+                                                              " as %s" % self.state_reason if self.state_reason else "")
         return "post one %s%s" % (self.kind, " in review thread %d" % self.in_reply_to if self.in_reply_to else "")
 
     def log_change(self, what):
@@ -527,7 +577,8 @@ class Poster(Applier):
         if self.dry:
             return self.record("dry run passed", "Stopped before any change. Would %s." % self.plan())
         publish = {"new-pr": self.publish_new_pr, "new-issue": self.publish_new_issue,
-                   "issue-edit": self.publish_issue_edit, "comment-edit": self.publish_comment_edit}.get(
+                   "issue-edit": self.publish_issue_edit, "comment-edit": self.publish_comment_edit,
+                   "close-with-comment": self.publish_close}.get(
                        self.kind, self.publish_comment)
         try:
             what = publish()

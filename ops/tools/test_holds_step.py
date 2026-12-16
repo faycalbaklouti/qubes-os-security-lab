@@ -93,6 +93,25 @@ def test_a_recorded_decision_travels_with_every_later_hold_of_its_item(queue, tm
     assert (i, kind) == ('G', 'fix') and 'the sweep by GPT confirmed it' in reason and 'unrelated' not in reason
 
 
+def test_proof_authorship_holds_go_once_to_their_idle_lane(queue, tmp_path):
+    add, run = queue
+    q = tmp_path / 'JUDGE-QUEUE'
+    for i, lane, status, reason in (('RESUBMIT-V3-P1', 'L1', 'done', 'authorship check failed'), ('RESUBMIT-V3-P2', 'L2', 'working', 'authorship check failed'),
+                                    ('RESUBMIT-V3-P3', 'L1', 'done', 'README.md is missing'), ('EXP-OLD', 'L3', 'done', 'authorship check failed')):
+        (tmp_path / lane).mkdir(exist_ok=True)
+        (tmp_path / lane / 'STATUS').write_text(status + '\n')
+        (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i, 'lane': lane}))
+        (q / 'held' / f'{i}.md').write_text(f'# {i}: held\n\n- Reason (proof_step.py): lane X on lanes4: {reason}; ...\n')
+
+    def found():
+        out = subprocess.run([sys.executable, '-', str(q)], input=hs.PROOF_AUTHORSHIP, capture_output=True, text=True, check=True)
+        return json.loads(out.stdout)
+    assert found() == {'L1': ['RESUBMIT-V3-P1']}
+    marker = tmp_path / 'L1' / 'proof-rewrite-RESUBMIT-V3-P1.requested'
+    marker.write_text('')
+    assert found() == {}
+
+
 def test_only_the_lanes_items_that_no_judge_has_yet_are_waiting(queue, tmp_path):
     q = tmp_path / 'JUDGE-QUEUE'
     (q / 'prejudge').mkdir()

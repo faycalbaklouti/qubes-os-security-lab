@@ -122,6 +122,56 @@ def ask_priority_judge(item, target, reason):
     return (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
 
 
+# The proof step holds an item whose proof README its authorship check can't trace to a Claude transcript (it was written
+# by an earlier lane whose transcript is gone). Its own lane rewrites the README and names itself; the proof step then
+# checks again and releases the hold by itself.
+PROOF_AUTHORSHIP = r'''
+import glob, json, os, sys
+Q = sys.argv[1]
+RUNS = os.path.dirname(Q)
+out = {}
+for p in sorted(glob.glob(f'{Q}/held/RESUBMIT-V3-*.md')):
+    i = os.path.basename(p)[:-3]
+    text = open(p).read()
+    if 'Reason (proof_step.py)' not in text or 'authorship check failed' not in text:
+        continue
+    try:
+        lane = json.load(open(f'{Q}/items/{i}.json')).get('lane') or ''
+        status = open(f'{RUNS}/{lane}/STATUS').readline().strip().lower()
+    except (OSError, ValueError):
+        continue
+    marker = f'{RUNS}/{lane}/proof-rewrite-{i}.requested'
+    if status.startswith(('done', 'blocked')) and not (os.path.exists(marker) and os.path.getmtime(marker) >= os.path.getmtime(p)):
+        out.setdefault(lane, []).append(i)
+print(json.dumps(out))
+'''
+PROOF_REWRITE = """The proof step held these items before publishing their proof pages: each proof README was written by an earlier lane
+whose transcript isn't on aws2, so its authorship check can't confirm a Claude model wrote it:
+
+{items}
+
+For each: write the proof README again in this session, every section from your FACTS.md and the logs it cites, in your own
+words; keep every trace and log excerpt byte for byte and every link valid; don't copy the old README's prose. Then set
+`"proof_author_lane": "{lane}"` (only the lane name) in its queue item and add one sentence to its notes saying the README
+was rewritten in this session. The proof step then checks the README against your transcript, releases the hold by itself
+and publishes the page. Don't change the code, the bundle or the body.
+"""
+
+
+def proof_rewrites():
+    found = json.loads(ssh('aws', f'python3 - {R}/JUDGE-QUEUE', PROOF_AUTHORSHIP).stdout or '{}')
+    for lane, items in found.items():
+        note = f'{L}/briefs/RESUME-{lane}-proof-readme-auto.md'
+        open(note, 'w').write(f"# {lane}: rewrite the held proof READMEs\n\n" + PROOF_REWRITE.format(
+            items='\n'.join(f'- {i}' for i in items), lane=lane) + CLOSE)
+        out = subprocess.run(['bash', f'{L}/remote_resume.sh', lane, 'anthropic/claude-opus-5-5', 'high', note],
+                             capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+        last = (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
+        if 'REMOTE-RESUMED' in last:
+            ssh('aws', ' && '.join(f'touch {R}/{lane}/proof-rewrite-{i}.requested' for i in items))
+        print(f'HOLDS-PROOF-README {lane} items={",".join(items)}: {last}', flush=True)
+
+
 def granted_resumes(now=None):
     now = now or time.time()
     for path in sorted(glob.glob(f'{REQUESTS}/*.json')):
@@ -161,6 +211,7 @@ def main():
         if 'REMOTE-RESUMED' in last:
             ssh('aws', ' && '.join(f'touch {R}/{lane}/holdfix-{i}-{n}.requested' for i, _, _, n in items))
         print(f'HOLDS-RESUME {lane} items={",".join(f"{i}:{k}" for i, k, _, _ in items)}: {last}', flush=True)
+    proof_rewrites()
     granted_resumes()
     return 0
 

@@ -323,6 +323,15 @@ def test_activity_paginated_and_own_comments_ignored(env):
     assert sum(1 for r in env.stub.requests if r[1] == "/repos/QubesOS/r/issues/1/comments") == 2
 
 
+def test_a_note_after_the_seen_time_is_ignored(env):
+    env.stub.comments.append({"user": {"login": "DemiMarie", "type": "User"}, "created_at": iso(-40), "updated_at": iso(-40)})
+    env.write_item(last_other_activity_seen=iso(-35) + ' (DemiMarie, "Should Sequoia be used instead?"; web page read)')
+    assert ra.main(["T-1"]) == 0
+    assert ra.parse_time("2026-12-14T16:53:26Z") == ra.parse_time("2026-12-14T16:53:26+00:00 (note)")
+    with pytest.raises(ValueError):
+        ra.parse_time("yesterday")
+
+
 def test_a_bot_editing_its_ci_comment_does_not_hold_a_revision(env):
     env.stub.comments.append({"user": {"login": "codecov[bot]", "type": "Bot"}, "created_at": iso(-40), "updated_at": iso(-1)})
     env.write_item(last_other_activity_seen=iso(-35))
