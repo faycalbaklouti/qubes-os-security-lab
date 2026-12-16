@@ -477,11 +477,11 @@ def describe_action(line, reply_line=None):
     try:
         if t.startswith('mail:'):
             return '**Mail** ' + TECH_BITS.sub('', t[5:].strip())
-        rev = re.match(r'(https://github\.com/\S+?/pull/\d+): pushed\b', t)
+        rev = re.match(r'(https://github\.com/\S+?/pull/\d+): (?:pushed|set the body)\b', t)
         if rev:
             m = GH_REF.match(rev.group(1))
             _it, ref, title, _tag = thread_ref(*m.groups()[:4], m.group(0))
-            what = 'the code and the description' if 'set the body' in t else 'the code'
+            what = ('the code and the description' if 'set the body' in t else 'the code') if ': pushed' in t else 'the description'
             s = f'**Updated PR** {ref}, {title}: new version of {what}'
             rm = reply_line and next((x for x in GH_REF.finditer(reply_line) if x.group(5)), None)
             if rm:
@@ -513,7 +513,7 @@ def describe_actions(lines):
     for i, line in enumerate(lines):
         if i in used:
             continue
-        rev = re.match(r'(?:\d{2}:\d{2} UTC\s+)?(https://github\.com/\S+?/pull/\d+): pushed\b', line)
+        rev = re.match(r'(?:\d{2}:\d{2} UTC\s+)?(https://github\.com/\S+?/pull/\d+): (?:pushed|set the body)\b', line)
         reply = None
         if rev:
             j = next((j for j in range(i + 1, len(lines)) if j not in used
@@ -533,7 +533,7 @@ def cmd_digest():
     acts = [l[2:] for l in lines[start:] if l.startswith('- ')]
     # The user's own posts (user, 16 Dec: "don't send status update on matrix about manual comments") and private
     # mail are not status items.
-    acts = [l for l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: pushed\b', l))
+    acts = [l for l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: (?:pushed|set the body)\b', l))
             and not INTERNAL.search(l) and not re.search(r'\b(edited|retitled|published)\b', l, re.I)
             and 'posted manually by the user' not in l and not re.search(r'\bprivate (?:reply|mail|message)\b', l, re.I)]
     queued = [json.loads(l) for l in open(QUEUE)] if os.path.exists(QUEUE) else []
