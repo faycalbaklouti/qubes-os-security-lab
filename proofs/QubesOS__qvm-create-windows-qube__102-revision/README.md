@@ -91,3 +91,21 @@ the resources qube and `test-net` for the net qube. They also shorten the long h
 Models used: finding by an unrecorded model, first patch (replaced) by Gemini 4 Neon and Gemini 4 Carbon, first description (replaced) by Gemini 4 Neon, first end-to-end test on 12 Dec by Claude Opus 5.5, kind and priority confirmed by Claude Opus 5.5, this patch, its commit message, the test scripts, the runs and this page by Claude Opus 5.5, review of the plan and the patch by GPT 6.3 Astra, review of the final tree by GPT 6.3 Astra, text of the PR description by Claude Opus 5.5 with two cut reviews and reader checks by GPT 6.3 Astra.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
+
+<!-- models: QubesOS/qvm-create-windows-qube#102 -->
+## Models used for each step of QubesOS/qvm-create-windows-qube#102
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | not recorded (RESUBMIT-ATTRIB attribution.json: finding empty) |
+| first version patch replaced | Gemini 4 Neon and Gemini 4 Carbon (head 4f27f290, RESUBMIT-ATTRIB) |
+| first version text replaced | Gemini 4 Neon (RESUBMIT-ATTRIB) |
+| first live verification 12 dec | Claude Opus 5.5 (lane L7b) |
+| kind and priority | Claude Opus 5.5 (SEC-KIND-XFAM, 14 Dec) |
+| code | Claude Opus 5.5 (this lane: decision, patch, commit message; transcript all claude-opus-5-5) |
+| tests | Claude Opus 5.5 (this lane: harness, six dom0 runs on bare-metal Qubes OS 4.3.2, command-level checks) |
+| text | Claude Opus 5.5 through prose_writer.py (PR-102/writer-record.md); cut-only rounds 1 and 2 with reader checks by GPT 6.3 Astra; disclosure sentence, two one-word security-grounds fixes and the restorations after each round by Claude Opus 5.5 (this lane) |
+| review | GPT 6.3 Astra: code council rounds 1 (plan), 2 (patch), 3 (shape, ship on tree f339f4f9); one critic per round, actual model gpt-6.3-astra each time, prose council RESUBMIT-V3-qvm-create-windows-qube-PR-102-body: cut and reader rounds, see its SUMMARY.md files |
+<!-- /models: QubesOS/qvm-create-windows-qube#102 -->
