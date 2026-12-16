@@ -50,3 +50,11 @@ Records: `COUNCIL/RESUBMIT-V3-core-qubesdb-2-PR-89/` and `COUNCIL/RESUBMIT-V3-co
 
 Writer note: the brief says Fable 5.1 or Opus 5.5. Fable was unavailable at lane start (family.note), so
 this lane ran on Claude Opus 5.5.
+
+
+## Hold fix, 16 Dec 2026 (pre-judge automatic round 1)
+
+- Disclosure sentence: now ends ", with nothing checked by hand", which is true for #89 (every step was done by AI models). The restored fact is recorded in `COUNCIL/RESUBMIT-V3-core-qubesdb-2-PR-89-body/round-2/RESPONSES.md`. body.md changed only in that line; style-check `--kind pr-body`: 0 failures, 0 warnings (one INFO note on line 1, unchanged text).
+- Keep or close: the orchestrator decided on 2026-12-16T09:30Z to keep #89 in its narrowed form ([ORCHESTRATOR-DECISIONS.md](ORCHESTRATOR-DECISIONS.md)), so the open question above is settled.
+- Queue item updated in place: `models.text` names the hold-fix edit, `notes` describe it, and the body's sha256 in `proof_placeholders_replaced` is the new file's. Tree `45e5eb1e`, head `a5393e4f`, bundle, push.md and title unchanged.
+- Model for the hold fix: Claude Opus 5.5, through the ai-gateway-anthropic route after the direct anthropic route failed mid-session.

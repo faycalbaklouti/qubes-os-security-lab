@@ -1,7 +1,7 @@
 # QubesOS/qubes-core-admin#1017: live test of the revision
 
-Without the fix, a qube can read a feature that a policy rule denies it by argument. It only has to add some
-text after a second `+`. With the fix the same calls end with `ProtocolError`, and a third run without the fix
+Without the fix, a qube can read a feature that a policy rule denies it by argument, when the policy allows
+the method for other arguments. It only has to add some text after a second `+`. With the fix the same calls end with `ProtocolError`, and a third run without the fix
 gives the answers of the first run again.
 
 PR: https://github.com/QubesOS/qubes-core-admin/pull/1017. The branch has two commits on `main`. The fix comes
@@ -18,7 +18,7 @@ each one.
 | 1 and 3 | `qubes-core-dom0-4.4.1-1.base.fc41` | `main` at `d6f47cb4` |
 | 2 | `qubes-core-dom0-4.4.1-1.pr1017.fc41` | the same with the fix |
 
-The option parser exists only on `main`, so the test needs a `main` build. In run 2 the installed Admin API
+The option parser is on the main branch but not on the 4.3 branch, so the test used a build of main. In run 2 the installed Admin API
 file is byte for byte the one in the fix commit (sha256 `4042e0e4...`). In runs 1 and 3 it is the file of the
 base (sha256 `c89eefce...`), which is the same on both bases. The run logs name the one commit of 14 Dec
 (`fa0f7488`). It had the same tree that the branch has now in two commits.
@@ -51,7 +51,7 @@ Both methods answered alike in every run.
 | `test-missing`, `test-missing+deferred` | `QubesFeatureNotFoundError` | `QubesFeatureNotFoundError` |
 | `test-missing+x` | `QubesFeatureNotFoundError` | `ProtocolError` |
 
-The caller sees the answer in the table. With the fix, qubesd also logs each refused call as
+The caller sees the answer in the table. With the fix, qubesd logs each invalid option as
 `failed call ... due to ProtocolError('Option must match: deferred')`.
 
 ## Normal use
@@ -66,12 +66,33 @@ On 16 Dec the repository's CI commands ran on each commit in a Fedora 41 contain
 (`raw/unit-and-ci-16dec.txt`):
 
 - The new test fails on the base ("ProtocolError not raised") and passes with the fix. It fails again with
-  the fix reverted, and it passes on the branch merged into today's `main`.
+  the fix reverted, and it passes on the branch merged into `main` at `fb2b66d8`.
 - black, pylint (10.00/10) and mypy pass on both commits.
 - The full suite fails in the same 50 tests on the base and on both commits. They are storage tests that need
   loop devices, LVM or sudo in the container.
 
-The unit arms of 14 Dec on the one-commit version are in `raw/unit-arms-14dec.txt` and `raw/ci-14dec.txt`.
+The unit test results from 14 Dec on the one-commit version are in `raw/unit-arms-14dec.txt` and `raw/ci-14dec.txt`.
+
+## Which branches have the bug
+
+The option parser came with commit `c62902d2` ("Query features from active and deferred template", 15 Oct
+2026), the first commit on main that adds it. That commit is on the main branch, and the 4.3 branch doesn't have it. On 4.3 both handlers look up the
+whole argument as the feature name, so "+test-secret+x" asks for a feature named "test-secret+x". Qubes OS 4.3
+isn't affected.
+
+The fix refuses an unknown option through `self.enforce()`. The shutdown handler on main already refuses options
+other than "force" and "wait" this way. These commands ran on 16 Dec 2026 against upstream main at fb2b66d8 and
+release4.3 at d092db8b. The raw file listed under Files has their full output and the code of each handler:
+
+```
+$ git branch -r --contains c62902d2
+  origin/HEAD -> origin/main
+  origin/main
+  origin/main-staging
+  origin/master
+$ git grep -n _get_template_feature_options origin/release4.3 -- qubes/api/admin.py; echo $?
+1
+```
 
 ## Environment
 
@@ -85,7 +106,7 @@ The unit arms of 14 Dec on the one-commit version are in `raw/unit-arms-14dec.tx
 
 ## Not covered
 
-- Today's `main` as a whole wasn't installed. None of its commits since the tested base touches the changed
+- `main` at `fb2b66d8` as a whole wasn't installed. None of its commits since the tested base touches the changed
   file.
 - The client code that asks for deferred features wasn't run. The calls went through `qrexec-client-vm`,
   which is the path the fix changes.
@@ -96,6 +117,7 @@ The unit arms of 14 Dec on the one-commit version are in `raw/unit-arms-14dec.tx
 - `raw/package-swaps.txt`: every package change in dom0 during the test, with checksums, and the return to
   the stock package. The swaps to `pr1014` belong to another PR's test in the same session.
 - `raw/unit-and-ci-16dec.txt`, `raw/unit-arms-14dec.txt`, `raw/ci-14dec.txt`: unit tests and CI commands.
+- `raw/upstream-refs-16dec.txt`: the git commands behind "Which branches have the bug".
 - `scripts/`: the scripts as they ran.
 
 Written with AI assistance: an AI model ran the tests and wrote this page from their logs.

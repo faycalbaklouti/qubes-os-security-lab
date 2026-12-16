@@ -27,7 +27,8 @@ No new end-to-end run was needed: every shipped tree is byte for byte the tree t
 | `RESUBMIT-V3-core-admin-5-PR-1011` | plan, blocking (4), answered | shape on `1639582a`, clean, ship |
 | `RESUBMIT-V3-core-admin-5-PR-1007` | plan, blocking (1: no unreviewed body edit), answered by dropping the edit | plan, clean |
 | `RESUBMIT-V3-core-admin-5-PR-1010` | plan, blocking (2, same point), answered by dropping the edit | plan, clean |
-| `...-PR-1026-body`, `-1030-body`, `-1011-body` | prose cut-only, clean | prose cut-only, clean; final body = round-2 cut text plus the restorations in RESPONSES.md |
+| `...-PR-1026-body`, `-1030-body`, `-1011-body` (rounds 1-2) | prose cut-only, clean | prose cut-only, clean; final body = round-2 cut text plus the restorations in RESPONSES.md |
+| `...-PR-1011-body` round 3 (hold answer) | | prose cut-only on the held body, clean; final body = round-3 cut text byte for byte, nothing restored |
 | `...-PR-1007-body`, `-1010-body` | reply cut-only, clean; final comment = cut text byte for byte | |
 
 Every critic was GPT 6.3 Astra (another family than the writer, Claude). Every round folder has RESPONSES.md;
@@ -80,3 +81,13 @@ shape rounds have TREE.txt.
 Lane dir on the lab host: `PR-<n>/` with PLAN.md, DECISION.md, FACTS.md, push.md, body.md or comment.md, title.txt
 (where it changes), TREE.txt, commits.patch, final.diff, the bundle, queue-item.json; `ci/` with the per-commit
 check logs; NOTES.md. Queue items: `JUDGE-QUEUE/items/RESUBMIT-V3-core-admin-5-PR-<n>.json`.
+
+## Hold answer, 16 Dec (PR-1011)
+
+The pre-judge held `RESUBMIT-V3-core-admin-5-PR-1011` because the body had words joined after round 2's cut.
+Body round 3 ran on that body (GPT 6.3 Astra, cut and reader, clean). `PR-1011/body.md` is now round 3's
+`cut-body-r3.md` byte for byte, and `title.txt` is round 1's `cut-title.txt` byte for byte. The style check
+gives 0 failures and 0 warnings. The `models` record now names body rounds 1, 2 and 3. Open point for the
+orchestrator: the Testing fold has six sentences after round 3's cuts, one over the three-to-five guide.
+Rejoining two of them would need a body round 4. The code, tree `1639582a` and bundle are unchanged.
+Model: Claude Opus 5.5 for every step of this answer; GPT 6.3 Astra for round 3.

@@ -78,3 +78,13 @@ HELD.md is an internal record (style-check --kind issue lists model and host nam
 Context compaction: none in this session before the last edit.
 Cleanup: perf2bm throwaway qubes e2e-rv3ca3-1006-* removed 07:17Z (0 left), stock packages, rpm -V as before, LOCK free; aws2 test containers ran with --rm; worktrees wt1006b and wtfix stay in this lane's scratch clone.
 
+
+
+## #1006 patch round r2 (16 Dec, 09:04-09:30Z): held
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T09:04:43Z (after the resume; no compaction before the last edit)
+guide read: qubes-core-admin (references/repos/qubes-core-admin.md) 2026-12-16T09:04:43Z
+Model: Claude Opus 5.5 for every step; critic GPT 6.3 Astra.
+
+Done as the orchestrator asked at 07:44Z: the worker test has a bounded clock and fails in 0.29 s with the due-time clear removed; the bare except is kept with its reason; the changed-maximum-under-pressure behaviour was measured on the TC_10 fixture. Tree cc4fcced (6f2210d7, df4598b0, 209fa47d), CI for the changed commit is the same as main's, style-check has 0 failures.
+Patch round r2 (COUNCIL/RESUBMIT-V3-core-admin-3-PR-1006-r2-patch/round-1) blocks on two accepted points: balanced_max is recorded after the donor-wait loop, whose refresh_mem_actual() can change mem_max; and no test reaches the worker's timed wait. Held as decided; no shape round, bare-metal run, body, tracker note or queue item. Record: PR-1006/r2/HELD-r2.md, answers in the round's RESPONSES.md. Cleanup: no qube or dom0 change; scratch worktree and refs removed.

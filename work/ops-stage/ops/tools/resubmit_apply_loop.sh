@@ -26,7 +26,7 @@ while true; do
   timeout 120 ssh -n "${SSHO[@]}" aws "python3 -c '$LIST'" 2>/dev/null | while read -r id kind; do
     case "$kind" in
       pr-revision|pr-keep|pr-body-edit) tool=resubmit_apply.py ;;
-      comment|reply|comment-edit|issue-edit|new-issue|new-pr) tool=post_apply.py ;;
+      comment|reply|comment-edit|issue-edit|new-issue|new-pr|close-with-comment|pr-withdraw) tool=post_apply.py ;;
       *) echo "APPLY-SKIP $id kind=$kind"; continue ;;
     esac
     # stdin stays empty: the tools' ssh calls would otherwise read the rest of this list, so a pass posted only one item.
@@ -34,5 +34,8 @@ while true; do
     { echo "$(date -u +%FT%TZ) $id $tool rc=$rc"; echo "$out" | tail -n 20; } >> "$L/resubmit_apply.log"
     echo "APPLY-$rc $id ($tool) $(echo "$out" | grep -m1 -E '^- (PR|URL|issue|comment):|Reason:|refused' | cut -c1-200)"
   done
+  # The apply phase can take a quarter of an hour; items that became ready meanwhile get their judges now, not a pass later.
+  timeout 1800 python3 "$L/models_step.py"
+  python3 "$L/prejudge_launcher.py"
   sleep 300
 done

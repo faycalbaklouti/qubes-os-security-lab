@@ -29,3 +29,16 @@ No refusal fallback answered any step of this lane (all assistant messages were 
 - No duplicate: the PR is ours (docs/submissions.md line 257); no earlier item for it in JUDGE-QUEUE items/held/done/claimed.
 - aws3 was unreachable over ssh (timeout), but no lab was needed: the tree is unchanged.
 - No VM or throwaway qube was started; the only container (ubuntu:24.04 build) ran with --rm.
+
+
+## Hold fix, 16 Dec (pre-judge automatic round 1: proof README author)
+Lane model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5).
+
+| PR | change | proof | council | queue item |
+|---|---|---|---|---|
+| v4l2loopback/v4l2loopback#685 | new proof README for the same 12 Dec logs; body proof link -> PROOF_URL; code, bundle, title and the rest of the body unchanged | proof-for-publish/v4l2loopback__v4l2loopback__685/ (proof_author_lane set to this lane) | RESUBMIT-V3-v4l2loopback-v4l2loopback-PR-685-proof: round 1 plan (GPT 6.3 Astra, 3 blocking, all answered), round 2 prose cut-only (GPT 6.3 Astra, clean, one fact restored) | JUDGE-QUEUE/items/RESUBMIT-V3-v4l2loopback-v4l2loopback-PR-685.json, updated in place |
+
+- Proof folder: 13 logs, byte for byte the 12 Dec files except the VM hostname (e2e-k1b-v4l -> test-vm); poc.c, writer.c, v4l-guest.sh with the lane name and a wrong KASAN remark removed from header comments; the tested patch added; host-side VM scripts left out (lab paths). The README states all of this and drops the old README's GStreamer note and KSM claim, which no log shows.
+- Checks: style-check --kind issue on the README: 0 FAIL, 1 WARN (W11 on the rerun instruction; the directory names are what the reader must type). git check-ignore on every file: only the `!proofs/**/*.log` re-include rule matches, nothing is ignored. grep for k1b, e2e-, aws, /srv/ in the folder: none.
+- Model record for this fix: proof README text Claude Opus 5.5 (this lane); critic GPT 6.3 Astra (both rounds); no refusal fallback answered.
+- Open for the judge: the body says main and the branch were built with `make && make install`; the page shows the install (make install) and the built and installed module hashes, but no log prints the build command. I left the body as is, since the hold asked to change nothing else.

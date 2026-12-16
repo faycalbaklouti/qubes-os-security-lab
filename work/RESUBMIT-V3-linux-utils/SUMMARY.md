@@ -53,3 +53,8 @@ The proof README of #156 was rewritten in this session (Claude Opus 5.5), style-
 claim the page didn't show and states both interrupted-copy runs exactly (see NOTES.md). Item field
 proof_author_lane is now RESUBMIT-V3-linux-utils. Code, bundle and body are unchanged. Model for this step: proof README
 text by Claude Opus 5.5 (this lane, transcript /srv/lanes/RESUBMIT-V3-linux-utils/out.jsonl on aws2).
+
+
+## Hold fix, 16 Dec 09:09 UTC (Claude Opus 5.5)
+
+The pre-judge held PR-156 because one sentence of body.md was rewritten after prose round 1. Prose round 2 (cut-only, GPT 6.3 Astra, clean) reviewed the whole body and title as they stood. body.md is now that round's cut text byte for byte (sha256 06eb7ce4...), and the title is unchanged. The item file has the new body hash, the round-2 council record and the updated models. Code, tree 04cb1399 and the bundle are unchanged. style-check gives 0 failures and 1 WARN (T1 on the cut opener "During file copies,"), which I left as cut. The reason is in COUNCIL/RESUBMIT-V3-linux-utils-PR-156-prose/round-2/RESPONSES.md.

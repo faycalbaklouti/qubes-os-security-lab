@@ -37,3 +37,7 @@ Each body says what was wrong and why, and ends `Related to #147`.
 ## Choice
 
 Code option 2, text option 2 (round 1, GPT 6.3 Astra chose the same). Changes after round 1: the DNS diagnosis is limited to the network-hook path (55 flushes `custom-forward` on a full reload); the endpoint parser strips comments and whitespace as wg does and has one allow-list per address form; the trees per part are `main`, `new` and that part's revert tree, with the old head kept as a separate comparison; the body keeps the PR template checklist; commit titles `fix: limit the no-DNS drop to client port 53` and `fix: let audio qubes receive audiovm events`. No README change (RESPONSES.md point 6).
+
+## Addendum, 16 Dec 09:4x UTC: body without the checklist
+
+The pre-judge held the item because the body ticked the repository's checklist, including "Agree to use the same license of each modified file". The orchestrator decided at 09:17Z that no text of ours ticks a box accepting a project's legal or licensing terms, and the posted #148 body has no checklist. So the body drops the whole "Contribution checklist" section and its closing line; every other line of the round-1 body stays. Round 2 of RESUBMIT-V3-ben-grande-qusal-PR-148-body is a cut-only prose round on that text, and its cut text is the final body. The title and the code tree effefb88 are unchanged, so no plan or patch round is repeated (the orchestrator's decision names only the prose round).

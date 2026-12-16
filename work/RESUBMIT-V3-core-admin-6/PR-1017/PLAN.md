@@ -1,27 +1,20 @@
-# PLAN: QubesOS/qubes-core-admin#1017 (revision to the 15 Dec standards)
+# PLAN: QubesOS/qubes-core-admin#1017, answer to the pre-judge hold of 16 Dec (round 3)
 
-Author of this plan: Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-6). Code author: Claude Fable 5.2 (lane RESUBMIT-CODE-core-admin-w2b, 14 Dec, transcript on aws2).
+Author of this plan: Claude Opus 5.5 (lane RESUBMIT-V3-core-admin-6). The earlier plan (round 1) is PLAN.r1.md. Code is unchanged: tree f2dd29ee47c9d58b83cb3c1a2d1b3641d6c2f415, shape round 2 said ship on this tree.
 
-## Problem
-admin.vm.feature.CheckWithTemplate and CheckWithTemplateAndAdminVM accept "+deferred" after the feature name and ignore any other text there, so "+secret+x" returns feature "secret" while a policy rule that denies "+secret" doesn't match. The PR on GitHub (head fc22566c, +35 -2, one commit, written by Gemini 4 Carbon and Opus 5.5) has a wrong exception name in its message, an extra feature-name check and a 31-line test; a held rework (tree f2dd29ee, +25 -2) fixed that but kept fix and test in one commit.
+## The hold, and what is already settled
+1. Kind. The issue QubesOS/qubes-issues#11374 was edited to [bug:low] while this PR says [sec:low]. The orchestrator decided [sec:low] for both (priority verdict of 16 Dec 09:07Z); the issue edit belongs to an issue lane, not to this lane. The verdict's judge was Claude Opus 5.5, the same family as this lane, so it is not a second-family check. Critic: please judge the kind yourself from the logs given as context (00-setup.log has the policy, 01-base.log and 03-base-again.log the result without the fix, 02-with-commit.log with it): does "+test-secret" refused and "+test-secret+x" returning the secret, on a qubes-core-dom0 built from main and installed in a Qubes OS 4.3.2 dom0, meet [sec:*] (a demonstrated crossing of dom0's Admin API policy), and is low right given that only unreleased main has the code and only hand-written per-feature deny rules are exposed?
+2. References. The body cites c62902d2 (where the parser came from), release4.3 (not affected) and vm_shutdown (the existing enforce() pattern), and the proof page didn't show them.
 
-## Code options
-A. Keep the held rework's tree f2dd29ee unchanged and split it into two commits: the fix in _get_template_feature_options() (self.enforce(untrusted_options == "deferred", reason=...)), then "tests: check the CheckWithTemplate option suffix" with test_313. Same base (main 54618967), merges cleanly into main fb2b66d8, no main commit touches the two files.
-B. Push the held rework as one commit. Breaks the user's 15 Dec rule (tests in their own commits).
-C. Write a new fix (for example validate in qrexec policy or in each handler). More code, two places doing one job; the parser is the only place both methods split the argument.
-Preferred: A. Evidence: the guide's owner rule ("one place per piece of state"), self.enforce() with a reason is how vm_shutdown checks its options in the same file; 80 of 500 recent commits in this repository are tests: commits; marmarek asks to "write such test first, to see the failure and only then fix it" (#859). The tree, and with it the 14 Dec live proof (installed admin.py sha256 4042e0e4 equals the fix commit's file), stays valid.
-Commit order: fix first, tests second (the test fails on the base, so it can't come first).
+## Options for point 2
+A. Show them on the proof page: a short section "Which branches have the bug" with two decisive git lines, and a raw file with the full commands and output (git branch -r --contains c62902d2; merge-base on release4.3; no _get_template_feature_options on release4.3; both release4.3 handlers passing self.arg whole; the main parser; vm_shutdown's enforce()). The body text stays as the last prose round left it.
+B. Cut the three references from the body. Loses the precondition "release4.3 isn't affected" (a required security ground, D4.1: which releases are exposed), and loses the reason for the design (same pattern as vm_shutdown), which a maintainer would otherwise ask about.
+Preferred: A. The facts are true (raw file attached), a maintainer can check them in the repository, and the security grounds need the 4.3 precondition.
 
-## Text options
-1. Visible: what breaks (a policy that denies one feature by argument can be bypassed with an extra suffix), the cause in one sentence, the change. Testing fold: live three-run result on a main build with the decisive lines (+test-secret+x returns the secret without the commit, ProtocolError with it). Trace folds: one per run, few lines.
-2. Same plus a security-grounds paragraph and [sec:low]. Rejected below.
-Preferred: 1, near the repository's contributor median (about 60 words visible).
+## Text
+- Body: unchanged from prose round 2 of RESUBMIT-V3-core-admin-6-PR-1017-body (its cut text plus the one recorded restoration). The proof link goes back to PROOF_URL, so the publisher links the new proof commit. No new prose round, since no word of the body or title changes.
+- Proof README: the new section (attached). style-check --kind issue: 0 failures; the 2 warnings are the existing Files list, which has to name the files.
+- FACTS.md: the date of c62902d2 was wrong (Aug 2026); it is 15 Oct 2026.
 
-## Kind
-Keep [bug:low]. Grounds checked: a qube allowed to call these methods can read a feature value that a dom0 policy rule denies it. But the option parser exists only on main (c62902d2, Aug 2026), in no released Qubes OS (release4.3 lacks it), and no shipped policy denies these methods by argument. The workspace claim bar requires an affected real-world configuration; there is none. The kind sweep of 14 Dec kept bug. Critic: please challenge this.
-
-## Out of scope (tracker only)
-Our issue QubesOS/qubes-issues#11374 says 4.3 is affected; it isn't (orchestrator follow-up, issue-edit). After the fix "+NAME+deferred" still reads the feature: that is the option's design.
-
-## Choice after round 1
-Code A, text 2 with security grounds, [sec:low] (round 1 RESPONSES.md).
+## Out of scope
+- QubesOS/qubes-issues#11374 body and tag: issue lane (follow-up in the item's notes).

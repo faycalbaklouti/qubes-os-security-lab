@@ -15,3 +15,12 @@ Point 5 (partial data, old value): when malloc() fails the daemon exits with _ex
 is no partial state to keep; the old value was already freed before the allocation, unchanged by this patch.
 
 No fact restored and no word changed after the cut.
+
+## Hold fix, 16 Dec 2026 (after the pre-judge's automatic round 1 hold)
+
+One fact restored after the cut, as the pre-judge asked: the disclosure sentence now ends with
+", with nothing checked by hand". It is true for #89: the lane records show every step (decision, code,
+scratch check, builds, the bare-metal live run, proof README, text) done by AI models, with no step done
+or checked by a person. No other word in the body or the title changed: against the queued body.md (cut-body.r2.md with
+PROOF_URL replaced by the publisher's permalink) the diff is that one line. style-check --kind pr-body: 0 failures, 0 warnings.
+Edited by Claude Opus 5.5 (ai-gateway-anthropic/claude-opus-5-5 route, after the direct anthropic route failed).

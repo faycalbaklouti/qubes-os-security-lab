@@ -39,3 +39,15 @@ No duplicate work: each issue is ours and already has our open PR (#11, #22, #20
 - mirage-qubes#85: text unchanged. The hold's only point was the proof page's per-step model list, which models_step.py adds from the item's models field. The lane didn't edit the proof page. The models field has one key per step and matches RESUBMIT-ATTRIB.
 - Both: the models records were checked against RESUBMIT-ATTRIB/attribution.json (finding unknown in both). The proof-page model list and the link repoint are left to the pipeline, as the brief says.
 - Models in this resumed run: Claude Opus 5.5 (this lane: plan addendum, new lead, responses, items); GPT 6.3 Astra (round-3 cut and reader).
+
+## Hold of 16 Dec 08:17 UTC (resumed run, 09:02 UTC)
+
+- mirage-qubes#83 and #85: already posted by post_apply.py at 08:09 UTC (JUDGE-QUEUE/done/). Their earlier holds were answered in the run above, so nothing more was done for them.
+- qubes-whonix#10: the pre-judge held it because the first sentence named the service and stated no problem. PLAN.md got a round-3 addendum (options A to C, B chosen: open with what breaks). prose_writer.py redrafted only the opening paragraph. It reported model=claude-opus-5-5, not Fable. This lane split its first sentence and took code out of it. Prose round 3 (GPT 6.3 Astra, PLAN.md as context) came back clean with 4 cuts accepted and the title unchanged. RESPONSES.md is in round-3. body.md is the round-3 cut-body.md exactly (sha256 0ada7995...), and the round-2 body is kept as body.round2.md. style-check: 0 FAIL, 4 WARN (the lead WARN is gone). The 3 W11 WARNs are the steps' paths and values and the version line, which the steps need to stay runnable. The S6 semicolon is in the unchanged workaround sentence that rounds 2 and 3 kept. The item was updated in place at 09:10 UTC with round 3 in council_record and models.review/text updated.
+- Models in this run: Claude Opus 5.5 (this lane: plan addendum, edits, responses, item, summary; also prose_writer's drafting run); GPT 6.3 Astra (round-3 cut and reader).
+
+| issue | this run | council result | queue item |
+|---|---|---|---|
+| Whonix/qubes-whonix#10 | opening rewritten for the hold | prose round 3 clean | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-other-6-qubes-whonix-10.json (updated 09:10 UTC) |
+| mirage/mirage-qubes#83 | posted 08:09 UTC, nothing to do | round 3 clean (earlier) | done/ |
+| mirage/mirage-qubes#85 | posted 08:09 UTC, nothing to do | round 2 clean (earlier) | done/ |

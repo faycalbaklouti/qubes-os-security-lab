@@ -1,0 +1,4 @@
+REPLACE "After an IP change, the next boot of a Whonix-Workstation qube rewrites the IP in any file that an IRC client config symlink points to, even a root-owned one." WITH "On the first boot after an IP change, Whonix-Workstation rewrites the IP in any file an IRC client config symlink points to, even a root-owned one." because the shorter opening keeps the trigger, timing and effect.
+REPLACE "A FIFO at that path instead leaves" WITH "A FIFO at either config path leaves" because the two outcomes already establish the contrast.
+REPLACE "The two paths are" WITH "The paths are" because the list gives the count.
+REPLACE "`/usr/lib/qubes-whonix/replace-ips` runs as root from that service and opens each path with plain `open()`:" WITH "The service runs `/usr/lib/qubes-whonix/replace-ips` as root. It uses plain `open()` on both paths:" because the active construction separates who runs the script from how it opens the files.

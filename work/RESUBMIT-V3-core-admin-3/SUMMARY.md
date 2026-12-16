@@ -86,3 +86,12 @@ Open for the orchestrator: lane RESUBMIT-V3-ISSUES-qi-6 has a `[bug:mid]` edit o
 
 Models for this step: plan, responses, the added paragraphs, title, fold and item by Claude Opus 5.5 (this session, PI_MODEL=claude-opus-5-5); critic and cuts by GPT 6.3 Astra (plan round 1, issue round 2).
 
+
+
+## #1006 after patch round r2: held for the orchestrator
+
+| PR | keep or rewrite | commits | diff against main | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| #1006 | rewrite, held | 6f2210d7 tests, df4598b0 fix, 209fa47d tests (tree cc4fcced) | PR head +222 -21 outside tests; this tree +285 -21 in all, 127 non-test lines | CI per commit same as main's failing IDs; pylint, mypy, black 0 | not run (held before the run) | none: patch round r2 blocks on 2 accepted points (PR-1006/r2/HELD-r2.md) |
+
+- 2026-12-16T09:37Z, PR-1014 pre-judge hold round 2: no change to code, councils or body. The item now has depends_on RESUBMIT-V3-core-admin-3-issue-11371 and a note: it is posted only after the #11371 edit to [sec:low] is live (at 09:29Z the snapshot still showed [bug:mid] and the edit was in prejudge).

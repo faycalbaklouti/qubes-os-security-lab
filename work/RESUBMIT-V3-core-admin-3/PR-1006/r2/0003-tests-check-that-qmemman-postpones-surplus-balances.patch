@@ -1,0 +1,88 @@
+From 209fa47defe2f4a08f4606de495314b708b25734 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 09:07:03 +0000
+Subject: [PATCH 3/3] tests: check that qmemman postpones surplus balances
+
+Check that memory no qube can take doesn't trigger a balance, and that
+a surplus balance within 5 s of the previous one waits. Exercise the
+qmemmand thread after a failed Xen query and while it waits for
+XSWatcher.
+---
+ qubes/tests/qmemman.py | 57 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index 6c804c20..a5264ae3 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -38,6 +38,7 @@ sys.modules.update(XEN_MODULES)
+ import qubes.qmemman.domainstate
+ import qubes.qmemman.algo
+ import qubes.qmemman.systemstate
++import qubes.tools.qmemmand
+ 
+ for name in XEN_MODULES:
+     del sys.modules[name]
+@@ -431,3 +432,59 @@ class TC_10_Qmemman_systemstate(qubes.tests.QubesTestCase):
+         self.xen["1"] = (2000 * MB, 2064 * MB)
+         self.assertTrue(self.balance(1003.0))
+         self.assertEqual(self.state.dom_dict["1"].last_target, 2064 * MB)
++
++    def test_010_no_balance_for_unassignable_surplus(self):
++        self.add_dom("1", 1000 * MB, mem_max=2500 * MB)
++        self.add_dom("2", 1000 * MB, mem_max=2500 * MB)
++        self.assertTrue(self.balance(1000.0))
++        self.assertEqual(self.balance(1010.0), [])
++        with open(self.avail_mem_file, encoding="ascii") as file:
++            avail_mem = int(file.read())
++        self.state.dom_dict["1"].mem_used = 1100 * MB
++        self.assertEqual(self.balance(1020.0), [])
++        with open(self.avail_mem_file, encoding="ascii") as file:
++            self.assertLess(int(file.read()), avail_mem)
++
++    def test_011_surplus_balance_postponed(self):
++        self.add_dom("1", 1000 * MB)
++        self.add_dom("2", 1000 * MB)
++        self.assertTrue(self.balance(1000.0))
++        self.state.dom_dict["1"].mem_used = 1100 * MB
++        self.assertEqual(self.balance(1001.0), [])
++        self.assertEqual(self.state.deferred_balance_time, 1005.0)
++        self.assertTrue(self.balance(1005.0))
++
++
++class TC_20_Qmemmand(qubes.tests.QubesTestCase):
++    def test_000_deferred_balance(self):
++        qmemmand = qubes.tools.qmemmand
++        state = unittest.mock.Mock(deferred_balance_time=0.0)
++        # Xen query fails, then lists a domain XSWatcher did not add yet
++        state.has_unknown_domains.side_effect = [OSError(), True, False]
++        balances = []
++
++        def wait(timeout):
++            # nothing is due while the loop waits
++            self.assertIsNone(timeout)
++            balances.append(state.do_balance.call_count)
++            if len(balances) == 3:
++                raise StopIteration
++            state.deferred_balance_time = 0.0
++
++        with unittest.mock.patch.object(
++            qmemmand, "system_state", state
++        ), unittest.mock.patch.object(
++            qmemmand, "force_refresh_domain_list", True
++        ), unittest.mock.patch.object(
++            qmemmand, "DEFERRED_BALANCE"
++        ) as condition, unittest.mock.patch.object(
++            qmemmand, "time"
++        ) as clock:
++            condition.wait.side_effect = wait
++            # the loop takes the time once per pass: six passes, then fail
++            clock.monotonic.side_effect = [1.0] * 6 + [
++                AssertionError("deferred balance loop did not wait")
++            ]
++            with self.assertRaises(StopIteration):
++                qmemmand.deferred_balance_loop()
++        self.assertEqual(balances, [0, 0, 1])
+-- 
+2.43.0
+

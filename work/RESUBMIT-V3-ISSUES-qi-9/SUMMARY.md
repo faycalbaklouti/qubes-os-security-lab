@@ -30,3 +30,5 @@ All four have 0 FAIL. Each has two WARNs on the last line (S6 long sentence, S6 
 | Kind judgement | #11362 and #11374: SEC-KIND-XFAM (sweep GPT 6.3 Astra and Gemini 4 Neon, check Claude Opus 5.5); others kept their original tag (original judge unknown) |
 
 Council records: `/srv/qubes-lab/runs/completion-20261212/COUNCIL/RESUBMIT-V3-ISSUES-qi-9-qubes-issues-<number>/round-N/` (SUMMARY.md, critiques, RESPONSES.md).
+## Resume, 16 Dec 2026 09:38Z: #11362 writer run 5 failed
+prose_writer.py ran once more with the gate on Claude Fable 5.1. Fable 5.1 returned `400 Operation not allowed` three times. The fallback, Claude Opus 5.5, wrote only a preamble line, then got a 404 and a cyber-safeguard decline (09:40:01Z). Nothing was queued, and the issue stays as first posted. Details: `ISSUE-qubes-issues-11362/STOPPED.md`.

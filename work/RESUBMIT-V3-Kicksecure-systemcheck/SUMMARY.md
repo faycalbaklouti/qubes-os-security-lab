@@ -46,8 +46,8 @@ Lane model: Claude Opus 5.5 for every step of this lane (transcript: 402 assista
 
 - commit-msg: 0 failures, 0 warnings.
 - shape: 0 failures, 0 warnings (7 changed lines, deletion only).
-- pr-body `headings`: the two headings are the Kicksecure PR template's "Mandatory Checklist" and
-  "Optional Checklist", which every merged PR in the examples keeps; the legal checkbox is mandatory there.
+- pr-body `headings`: gone after hold fix 2; the body has no template checklist any more.
+- pr-body S6 long sentence: the `Written with AI assistance: ...` disclosure sentence, which has the required one-sentence form.
 - pr-body `lead` (first sentence names code): "`NOPASSWD`" is the one identifier a sudoers change needs.
 - pr-body S6 on the disclosure line: the rule requires one sentence there.
 - proof README W11 and S11 (identifier density): the page is a test record about named commands, files
@@ -61,7 +61,7 @@ Lane model: Claude Opus 5.5 for every step of this lane (transcript: 402 assista
 | finding | Gemini 4 Carbon (attribution.json, session ses_d97d750e3ffeJMrD6uHXSsFVVX) |
 | verification | Gemini 4 Carbon (lane L5b, 13 Dec Qubes-Whonix 18 end-to-end run); Claude Fable 5.2 and Gemini 4 Carbon (advisory review, attribution.json); this lane: dist-ai suites and log checks by Claude Opus 5.5 |
 | code | original patch Gemini 4 Neon and Gemini 4 Carbon (attribution.json); rewritten in this lane by Claude Opus 5.5 (same tree), commit message by Claude Opus 5.5 |
-| review | earlier pre-posting review unknown (attribution.json, lane JQ-L5b); this lane: plan critique Gemini 4 Neon (GPT 6.3 Astra failed empty), shape review GPT 6.3 Astra, prose cut and reader rounds GPT 6.3 Astra |
+| review | earlier pre-posting review unknown (attribution.json, lane JQ-L5b); this lane: plan critique Gemini 4 Neon (GPT 6.3 Astra failed empty), shape review GPT 6.3 Astra, prose cut and reader rounds 1-4 GPT 6.3 Astra |
 | text | original body Gemini 4 Neon, 13 Dec edit drafted by Gemini 4 Carbon (lane L5b) and applied by JQ-L5b (model unknown); this rewrite: Claude Opus 5.5 (prose_writer.py), cuts by GPT 6.3 Astra; disclosure line and proof README by Claude Opus 5.5 |
 | kind judgement | original tag unknown (no record); `[bug:low]` kept in this lane by Claude Opus 5.5, same as issue #7 |
 
@@ -87,3 +87,18 @@ skills loaded: qubes-submission-council, qubes-description-quality, clear-human-
   GRANT-ROUND-4 from the orchestrator. Also open: whether the user accepts Kicksecure's legal terms. The plan critic asks to hold publication
   until the user confirms. Both points are in the item's hold_fix.needs_orchestrator.
 - Models: hold-fix plan and body edit Claude Opus 5.5; plan critique GPT 6.3 Astra.
+
+## Hold fix, 16 Dec (pre-judge round 2: checklist removed)
+
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T09:36Z (Claude Opus 5.5)
+
+- The orchestrator decided (ORCHESTRATOR-DECISIONS.md, 09:17Z) to remove the Mandatory Checklist entirely, as the posted #8 body has none.
+  Done: the section, the unticked box and the six links are gone. Nothing else changed (body.md.prev-holdfix2 is the held version).
+  PLAN.md section "Hold fix, 16 Dec (pre-judge round 2)" records this. There was no new plan round, because the orchestrator settled the choice.
+- Body round 4 (cut-only, granted by GRANT-ROUND-4), critic and reader GPT 6.3 Astra: clean. It made 3 rewording cuts, all taken.
+  No fact was restored. The title is unchanged. body.md is round-4 cut-body.md byte for byte (SHA-256 14b2a80f).
+  RESPONSES.md is in round-4.
+- style-check on the final body: 0 FAIL, 2 WARN (the lead names `NOPASSWD`, and the disclosure sentence is long), both answered above.
+- Queue item updated in place at 09:40Z: body_sha256, council_record + body round-4, models.review and models.text, hold_fix.status done.
+  Code, bundle, tree bac8eb6d, head b7c39097 and title are unchanged. No decision is left for the orchestrator.
+- Models: body edit and responses Claude Opus 5.5; round-4 cuts and reader GPT 6.3 Astra.

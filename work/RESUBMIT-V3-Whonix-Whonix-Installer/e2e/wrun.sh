@@ -6,8 +6,8 @@ bash wsnap.sh load clean > /dev/null; sleep 15
 bash wkill.sh > /dev/null 2>&1
 bash wprep.sh $V $P > logs/prep-$V-$P.txt 2>&1
 started=0
-sleep 40
-WAIT=2 bash wdo.sh $V-$P 01 click 393 $ROW > /dev/null
+sleep 5
+WAIT=2 bash wdo.sh $V-$P 01 click 390 277 > /dev/null
 WAIT=5 bash wdo.sh $V-$P 02 keys ret > /dev/null
 for try in 1; do
   for i in $(seq 120); do

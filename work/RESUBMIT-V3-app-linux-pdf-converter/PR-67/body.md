@@ -4,7 +4,7 @@ Only when renaming the original fails with EXDEV does `shutil.move()` copy it to
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested RPMs from main and this branch in a Fedora 44 template clone on Qubes OS 4.3.2. On main, converting a PDF from /tmp, from a loop-mounted ext4 image, or with `--archive ~/myarchive` gave 0/1 and Errno 18. With this branch each gave 1/1, and the original was archived. A PDF in home, `--in-place` and a read-only archive gave the same result as on main. For PDFs in /tmp, a name collision with an archived file or directory failed the job and preserved both, as on main. The unit tests pass (97), and the new EXDEV test fails with client.py from main. I didn't test the file-manager action, a real USB drive or Debian templates. Full logs: PROOF_URL
+I tested RPMs from main and this branch in a Fedora 44 template clone on Qubes OS 4.3.2. On main, converting a PDF from /tmp, from a loop-mounted ext4 image, or with `--archive ~/myarchive` gave 0/1 and Errno 18. With this branch each gave 1/1, and the original was archived. A PDF in home, `--in-place` and a read-only archive gave the same result as on main. For PDFs in /tmp, a name collision with an archived file or directory failed the job and preserved both, as on main. The unit tests pass (97), and the new EXDEV test fails with client.py from main. I didn't test the file-manager action, a real USB drive or Debian templates. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9a6b3483864333de18368c838907fdddb780de9e/proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md
 
 </details>
 

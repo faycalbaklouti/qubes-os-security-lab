@@ -66,3 +66,7 @@ It stays skipped. prose_writer.py ran twice on Claude Opus 5.5, because the gate
 
 No text, plan or council round was needed: both holds are only about order, and the judge says each text passes. Model for this step: Claude Opus 5.5 (item notes only).
 
+
+## linuxboot/heads#2280, writer retry 16 Dec 09:38Z
+
+Skipped again: prose_writer.py ran on Claude Opus 5.5 (the gate had left Fable 5.1 again) and returned no text, only its routing line (exit 0, 129 bytes). Recorded in ISSUE-heads-2280/STOPPED.md. Nothing queued. The live issue stays as first posted. Other items untouched.

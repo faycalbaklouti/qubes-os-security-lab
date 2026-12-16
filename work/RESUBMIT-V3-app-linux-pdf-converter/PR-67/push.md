@@ -6,4 +6,4 @@
   - 2e523a53536cb9cc06be0640be21e7857c0e86de tests: archive an original from another filesystem
 - Tree: 3d0ea89bf6362d75cf4c95656b0252b6faf711e7 (the tree of shape round 5, COUNCIL/RESUBMIT-V3-app-linux-pdf-converter-PR-67/round-5/TREE.txt).
 - Force-push over PR head f8dd1e68419c00fb45a2933e19fecf7cde304da1 (GitHub snapshot taken 2026-12-16T08:25:06Z; no comments or reviews).
-- Then replace the body with body.md (PROOF_URL -> permalink of proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md). Title unchanged. No reply: nobody asked for the change.
+- Then replace the body with body.md (https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a293de8d30535ee6a779132c08e324dd83a55ab2/proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md -> permalink of proofs/QubesOS__qubes-app-linux-pdf-converter__archive-exdev-revision/README.md). Title unchanged. No reply: nobody asked for the change.

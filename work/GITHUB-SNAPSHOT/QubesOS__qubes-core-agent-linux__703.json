@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 703,
  "title": "Add qubes.ConnectUDP and qvm-connect-udp [feat:mid]",
- "body": "Adds `qvm-connect-udp` and the `qubes.ConnectUDP` service, forwarding UDP datagrams between qubes the way `qvm-connect-tcp` and `qubes.ConnectTCP` do for TCP. Implements QubesOS/qubes-issues#11335.\n\n```\n# dom0, /etc/qubes/policy.d/30-connect-udp.policy\nqubes.ConnectUDP +53 work resolver allow\n# in work\nqvm-connect-udp 1053:resolver:53\n```\n\n### Design summary\n\n- `qvm-connect-udp [--bind ADDRESS] [--max-senders N] [LOCALPORT]:QUBE:PORT` multiplexes senders over one qrexec call to `qubes.ConnectUDP+PORT` (sending to `127.0.0.1:PORT`, port authorized solely by dom0 policy; no default allow rule is installed, explicit deny is in QubesOS/qubes-core-admin#997).\n- Each datagram carries a 32-bit sender id (never reused within a call) and 16-bit length; each sender gets its own target source port (up to 256 active senders by default, max 4096, 60 s idle timeout).\n- Both ends pace against loopback socket fill via unprivileged `sock_diag`, batch small datagrams with `recvmmsg`/`sendmmsg`, and opt into qrexec 1 MiB buffers only when `gntalloc` limit >= 16,384.\n- Written in Rust (`tokio`, `socket2`, `libc`, offline distro crates, `rustc >= 1.63`), with man page `doc/vm-tools/qvm-connect-udp.rst`.\n\n### Verification\n\n- 25 Rust unit tests, 4 doc tests, and 26 socket/process contract tests (`qubesagent/test_connect_udp.py`) pass with warnings as errors across Debian 12/13/forky, Ubuntu 24.04, Fedora 44/45, and Arch; packages build reproducibly.\n- Passed 10 live nested Qubes OS 4.3.2 checks under dom0 policy (`qubes.ConnectUDP`, 0 and 65,507 B datagrams, sender limits, `--bind`, denied port, buffer choice).\n- On real hardware (via `qubes.VMShell`), 0 receiver drops across 395 runs (22 current version); slow-receiver CPU dropped 5-10x.\n\n### Tested end to end\n\nBare-metal Qubes OS 4.3.2 (Xen 4.19.6, qrexec 4.3.15, stock `qubes-core-dom0` 4.3.53 policy). This commit was cherry-picked onto the 4.3.48 release, built into `qubes-core-agent` RPMs and installed in one Fedora 44 template used by both qubes. The Rust crate, service and packaging files are identical to this head; only `qubes-rpc/Makefile` (adapted to the 4.3 build) and `README.md` differ, see [backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eceb2105240e03d545037b34fd298424d7b021b6/proofs/QubesOS__qubes-core-agent-linux__703/backport-equivalence.txt). The client qube had no NetVM.\n\n| Check | Result |\n|---|---|\n| Stock template | no `qvm-connect-udp`, no `qubes.ConnectUDP` |\n| No policy rule | refused, forwarder exits |\n| `qubes.ConnectUDP +53 client server allow`, DNS to a test resolver | 200/200 answers with matching ids |\n| Port not in that rule (`+5353`) | refused |\n| WireGuard tunnel through `qvm-connect-udp` (`+51820`) | handshake, 5/5 pings |\n| `qvm-connect-tcp` (`qubes.ConnectTCP +2222`) | still works |\n\n```\n### 3b: same rule, 200 queries in a row (integrity)\nanswered with matching id: 200/200\n### 4: WireGuard tunnel through qvm-connect-udp (+51820)\n5 packets transmitted, 5 received, 0% packet loss, time 2005ms\n  latest handshake: 4 seconds ago\n  transfer: 732 B received, 820 B sent\n```\n\nWith the stock 4.3 policy a late `qubes.ConnectUDP * @anyvm @anyvm allow` rule still lets calls through; QubesOS/qubes-core-admin#997 adds the default deny, and its run with these packages is in that PR. Not tested: Debian packages, QUIC, and a real upstream DNS server (the resolver was a local test server). GitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-agent-linux/-/pipelines/3178419802). Full logs: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eceb2105240e03d545037b34fd298424d7b021b6/proofs/QubesOS__qubes-core-agent-linux__703/README.md). Qube names in the trace are shortened to `test-*`.\n\n<details><summary>Full run with this PR: refusal, DNS, other port, WireGuard, qvm-connect-tcp</summary>\n\n```\n### run wg-stockdom0: template test-t703  [2026-12-12T19:43:13Z]\nqubes-core-dom0-4.3.53-1.fc41.noarch\nqubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64\nxen_version            : 4.19.6\n17:# WARNING: The qubes.ConnectTCP service is dangerous and allows any\n21:# Example of policy: qubes.ConnectTCP +22 mytcp-client @default allow target=mytcp-server\n22:qubes.ConnectTCP        *           @anyvm          @anyvm      deny\nqubes-core-agent-4.3.48-1.pr703.fc44.x86_64\nqubes-core-agent-networking-4.3.48-1.pr703.fc44.noarch\nqubes-core-qrexec-vm-4.3.15-1.fc44.x86_64\nlrwxrwxrwx. 1 root root     34 Dec 12 10:05 /etc/qubes-rpc/qubes.ConnectUDP -> /usr/lib/qubes/connect-udp-service\n-rwxr-xr-x. 1 root root 704184 Dec 12 10:05 /usr/bin/qvm-connect-udp\n64d61d8d92776e892ec8fdae8355faf612ad50c10df129091181b56e07cf0271  /usr/bin/qvm-connect-udp\n2100f93799b0caef331619c4a1ba0407220cd5140eac1acf3118e79e88cc5d7c  /usr/lib/qubes/connect-udp-service\n(client has no NetVM)\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*   \nok\n### 1: no policy rule for qubes.ConnectUDP (default)  [2026-12-12T19:43:15Z]\n1828 qvm-connect-udp 1053:test-us:53\nDNS www.qubes-os.org -> no answer (timeout)\nDNS example.org -> no answer (timeout)\n[forwarder log]\nForwarding UDP 127.0.0.1:1053 to test-us:53\nRequest refused\nqvm-connect-udp: qubes.ConnectUDP+53 was refused\nforwarder processes still running: 0\n### 2: late wildcard rule in /etc/qubes/policy.d/95-test-wildcard.policy: qubes.ConnectUDP * @anyvm @anyvm allow  [2026-12-12T19:43:28Z]\n1905 qvm-connect-udp 1053:test-us:53\nDNS www.qubes-os.org -> id ok answers 1 A 192.0.2.80\nDNS example.org -> id ok answers 1 A 192.0.2.80\n[forwarder log]\nForwarding UDP 127.0.0.1:1053 to test-us:53\nforwarder processes still running: 1\n### 3: explicit rule in /etc/qubes/policy.d/30-test-udp.policy: qubes.ConnectUDP +53 test-uc test-us allow  [2026-12-12T19:43:31Z]\n1981 qvm-connect-udp 1053:test-us:53\nDNS www.qubes-os.org -> id ok answers 1 A 192.0.2.80\nDNS example.org -> id ok answers 1 A 192.0.2.80\n[forwarder log]\nForwarding UDP 127.0.0.1:1053 to test-us:53\nforwarder processes still running: 1\n### 3b: same rule, 200 queries in a row (integrity)  [2026-12-12T19:43:33Z]\nanswered with matching id: 200/200\n### 3c: other port not allowed by the explicit rule (+5353)  [2026-12-12T19:43:36Z]\nDNS example.org -> no answer (timeout)\nRequest refused\nqvm-connect-udp: qubes.ConnectUDP+5353 was refused\n### 4: WireGuard tunnel through qvm-connect-udp (+51820)  [2026-12-12T19:43:44Z]\n5 packets transmitted, 5 received, 0% packet loss, time 2005ms\n  latest handshake: 4 seconds ago\n  transfer: 732 B received, 820 B sent\n### 5: regression: qvm-connect-tcp still works (qubes.ConnectTCP +2222)  [2026-12-12T19:43:51Z]\ntcp-ok\n### end wg-stockdom0  [2026-12-12T19:43:54Z]\n```\n\nFull log: [run-wireguard.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/eceb2105240e03d545037b34fd298424d7b021b6/proofs/QubesOS__qubes-core-agent-linux__703/logs/run-wireguard.txt)\n\n</details>\n\n<details><summary>Detailed design, unsafe audit, and real-hardware drop numbers</summary>\n\n- Loopback pacing: while the receiving socket is full, the sender sleeps based on the receiver's reading pace (other senders on the same call also wait); a receiver silent for 250 ms gets datagrams without waiting.\n- `unsafe` blocks (almost all for `recvmmsg`/`sendmmsg`) are documented in [this comment](https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7499803320).\n- At 2-vCPU saturation (~513k small datagrams/s), the current version lost 0.9% at the sending listener across 3 of 8 runs (0% in 8 for the previous pacer in that batch; over 99 runs, previous pacer lost 0.8%, earlier current versions 2.2%; 8 runs are too few to rank). Full numbers in [this comment](https://github.com/QubesOS/qubes-core-agent-linux/pull/703#issuecomment-7539294005).\n- Arch builds fetch crates locked in `archlinux/Cargo.lock`.\n\n</details>\n\nWritten with AI assistance.\n",
+ "body": "A user asked for a UDP equivalent of `qvm-connect-tcp` to expose only a proxy's UDP port to a qube without a net qube.\n\nRun `qvm-connect-udp [--bind ADDRESS] [--max-senders N] [LOCALPORT]:QUBE:PORT` in the client qube. The listener binds 127.0.0.1:LOCALPORT and carries all senders over one qrexec call to `qubes.ConnectUDP+PORT`, which forwards datagrams to 127.0.0.1:PORT in the target and returns replies to the original sender. The target service distinguishes senders by their separate source ports. The limit is 256 concurrent senders by default (up to 4096 with `--max-senders`). Entries expire after 60 s of inactivity. The port comes only from the service argument, so dom0 policy decides which ports a qube can reach. No allow rule is installed.\n\nLoopback UDP drops datagrams when the receiving socket's buffer is full, and qrexec delivers in bursts. Both ends use unprivileged sock_diag queries to check the receive buffer and wait up to 20 ms at a time while it is full. After 250 ms without a read, forwarding resumes without waiting.\n\nBoth Rust programs build offline from distribution crates; Arch fetches the versions in `archlinux/Cargo.lock`. RPM, Debian and Arch packages include a man page.\n\nQubesOS/qubes-core-admin#997 adds the default deny rule for `qubes.ConnectUDP` to dom0's 90-default.policy. Until it merges, a late wildcard rule in stock 4.3 allows these calls.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nCI passes on both commits in a Fedora 44 image: the first builds the crate and passes 35 Python tests; the second passes 25 Rust unit tests, 4 doc tests and 61 Python tests. I also built RPMs from both commits cherry-picked onto 4.3.48 and installed them in a Fedora 44 template on a bare-metal Qubes OS 4.3.2 system, with a client qube that has no net qube and a server qube running a DNS responder on 127.0.0.1:53. Without a rule the call was refused and the forwarder exited; with `qubes.ConnectUDP +53 client server allow`, 200 of 200 DNS queries through `qvm-connect-udp 1053:server:53` came back with matching ids, a call to +5353 was still refused, and WireGuard through the forwarder completed its handshake and 5 of 5 pings. `qvm-connect-tcp` still works with its own rule. I did not install the Debian packages; only the Python tests exercised `--bind` and `--max-senders`; logs, the harness and the backport comparison are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-agent-linux__703/README.md.\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\n```\nqvm-connect-udp: qubes.ConnectUDP+53 was refused\nanswered with matching id: 200/200\nqvm-connect-udp: qubes.ConnectUDP+5353 was refused\n5 packets transmitted, 5 received, 0% packet loss, time 2005ms\ntcp-ok\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11335\n\nWritten with AI assistance: a user asked for the feature, AI models wrote the code and this description and ran the tests on Qubes OS 4.3.2, and no step was done by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-03T14:59:54Z",
- "updatedAt": "2026-12-12T20:17:58Z",
+ "updatedAt": "2026-12-16T09:14:20Z",
  "url": "https://github.com/QubesOS/qubes-core-agent-linux/pull/703",
  "author": {
   "login": "faycalbaklouti"
@@ -99,7 +99,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/security-hardening",
- "headRefOid": "47c7d183c0a7e4a4761a7808791900fd40f06474",
+ "headRefOid": "3f3ad1681fad665ae53b469ee410a03bcf5dbdd0",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -172,7 +172,7 @@
       },
       {
        "path": "qubes-rpc/connect-udp/src/lib.rs",
-       "line": 375,
+       "line": 364,
        "originalLine": 207,
        "body": "Why not actual struct definitions? Building structs as byte vectors is rather cursed.. We *could* get away with it, we have no portability needs here etc., but should we?",
        "createdAt": "2026-12-08T07:07:40Z",
@@ -183,7 +183,7 @@
       },
       {
        "path": "qubes-rpc/connect-udp/src/lib.rs",
-       "line": 361,
+       "line": 354,
        "originalLine": 197,
        "body": "The entire program is async, why is this synchronous?",
        "createdAt": "2026-12-08T07:08:48Z",
@@ -205,7 +205,7 @@
       },
       {
        "path": "qubes-rpc/connect-udp/src/lib.rs",
-       "line": 251,
+       "line": 249,
        "originalLine": 93,
        "body": "UDP/dgram *in general* cannot have flow control.\n\nDoes the qrexec layer *really* create awfully pathological packet dropping in *real* protocols over UDP if you don't do this kind of pacing? I haven't seen dgram-over-stream proxies do this before..",
        "createdAt": "2026-12-08T08:18:18Z",
@@ -377,7 +377,7 @@
      "nodes": [
       {
        "path": "qubes-rpc/connect-udp/src/lib.rs",
-       "line": 375,
+       "line": 364,
        "originalLine": 207,
        "body": "It keeps the code safe without another dependency. `libc` doesn't define `inet_diag_req_v2` or `inet_diag_msg`, and `netlink-packet-sock-diag` isn't packaged in Debian or Fedora. So they'd be our own `#[repr(C)]` structs, read and written with `unsafe` or with zerocopy or bytemuck. Writing the fields in order with `to_ne_bytes()` keeps padding and layout out of it, but I agree it reads worse. I can switch to named structs with explicit `to_bytes()`/`from_bytes()` if you prefer.\n\nWritten with AI assistance.",
        "createdAt": "2026-12-09T03:28:46Z",
@@ -402,7 +402,7 @@
      "nodes": [
       {
        "path": "qubes-rpc/connect-udp/src/lib.rs",
-       "line": 361,
+       "line": 354,
        "originalLine": 197,
        "body": "Because nothing waits: an exact lookup (`SOCK_DIAG_BY_FAMILY` without `NLM_F_DUMP`) is answered within the `send()` call, so the `read()` after it returns at once. The 100 ms timeout only bounds a missing answer. Making it async would add an `AsyncFd` and a state machine without removing a wait. It is also much rarer now: an answer is reused for 200 \u00b5s per receiving socket, instead of asking before every run.\n\nWritten with AI assistance.",
        "createdAt": "2026-12-09T03:28:47Z",
@@ -452,7 +452,7 @@
      "nodes": [
       {
        "path": "qubes-rpc/connect-udp/src/lib.rs",
-       "line": 251,
+       "line": 249,
        "originalLine": 93,
        "body": "I haven't measured a real protocol, only fixed-rate test traffic on real hardware, so I can't say how much it matters for QUIC or WireGuard. With four senders at about 1,050 Mbit/s, an earlier build without pacing lost 3.1% of 1,400-byte and 13% of 256-byte datagrams at the receiving socket, in 2 runs each. With the pacing on, no receiver dropped a datagram in 395 runs; at 256 bytes with 2 vCPUs per qube, the sending qube's listener dropped some instead. Across the versions measured, that was 0.8% to 2.2% of all sent; the benchmark comment has the runs behind each number. A plain Python forwarder with no pacing, sending one datagram per system call, lost 0.07% at 1,400 bytes in 2 runs. I haven't measured a build that isolates what makes that difference.\n\nWritten with AI assistance.",
        "createdAt": "2026-12-09T03:28:50Z",
@@ -520,10 +520,22 @@
   "nodes": [
    {
     "commit": {
-     "oid": "47c7d183c0a7e4a4761a7808791900fd40f06474",
+     "oid": "25c377cd50546d75537e07c9fafa35acaee7cba5",
      "messageHeadline": "Add qubes.ConnectUDP and qvm-connect-udp",
-     "message": "Add qubes.ConnectUDP and qvm-connect-udp\n\nForward UDP datagrams between two qubes, as qubes.ConnectTCP does for\nTCP. \"qvm-connect-udp [--bind ADDRESS] [--max-senders N]\n[LOCALPORT]:QUBE:PORT\" listens on ADDRESS:LOCALPORT, 127.0.0.1 by\ndefault. It carries all senders over one qrexec call to\nqubes.ConnectUDP+PORT, which sends to 127.0.0.1:PORT in the target. The\nport comes only from the service argument, which dom0 policy authorizes.\nNo allow rule is installed.\n\nOn the qrexec stream each datagram is a frame: a 32-bit association id,\na 16-bit length and the payload. Each sender is an association with its\nown source port in the target. Ids are not used again within a call, so\na late reply never reaches another sender; id 0 tells the service that\nthe listener dropped an association. Up to N senders (256 by default, at\nmost 4096) have a place at a time. A sender quiet for a minute loses its\nplace. When all places are taken, a new sender takes the place of one\nthat has been quiet for at least a second.\n\nUDP on loopback drops a datagram when the receiving socket's buffer is\nfull, and qrexec delivers datagrams in bursts. So before sending to a\nlocal receiver, both ends ask the kernel how full that socket's buffer\nis and how much of it the receiver has still to read. They use\nsock_diag, which needs no privilege, and an answer serves for 200 us.\nWhile the buffer is full, they sleep, and the datagrams of the call's\nother senders wait too. A pause lasts as long as the receiver would take\nto make room at the pace it has been reading, at most 20 ms. It never\nlasts longer than the receiver would take to read half its buffer, so\nthat a receiver that reads again gets more before it runs out. A\nreceiver whose pace is not known yet may wait about 3 ms. A receiver\nthat reads nothing for 250 ms gets datagrams without waiting until it\nreads again. Datagrams that other programs send to the same socket are\nnot held back.\n\nThe listener's socket into qrexec gets a 4 MiB send buffer, capped at\nnet.core.wmem_max. So while qrexec stalls for a moment, the listener\ngoes on reading datagrams instead of leaving them to overflow its UDP\nsocket.\n\nA gigabit of small datagrams is too many for one system call each. The\nlistener receives up to 64 datagrams per call (recvmmsg), and each end\nsends a sender's datagrams with one call (sendmmsg). A run of one size\nto a local receiver goes as one UDP segmentation message, which the\nreceiving socket splits into the separate datagrams again.\n\nA call uses qrexec's 1 MiB rings, for throughput, only where the qube's\ngntalloc limit has been raised far above the kernel's default of 1024\npages. The Qubes GUI agent raises it to 2^30. Otherwise a call uses\nqrexec's default rings: a call with 1 MiB rings takes 513 of those\npages, so at the default limit a second one would fail to start.\n\nBoth programs are in Rust (qubes-rpc/connect-udp), on tokio, tokio-util,\nbytes, futures-util, socket2 and libc, built offline from the\ndistribution's crates; Arch Linux fetches the crates locked in\narchlinux/Cargo.lock. They need rustc 1.63 or later. The build keeps its\ndirectory out of the binaries, so that builds reproduce.\n\nFixes QubesOS/qubes-issues#11335\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
-     "authoredDate": "2026-12-06T04:49:30Z",
+     "message": "Add qubes.ConnectUDP and qvm-connect-udp\n\nForward UDP datagrams between two qubes, as qubes.ConnectTCP does for\nTCP. \"qvm-connect-udp [--bind ADDRESS] [--max-senders N]\n[LOCALPORT]:QUBE:PORT\" listens on ADDRESS:LOCALPORT, 127.0.0.1 by\ndefault. It carries all senders over one qrexec call to\nqubes.ConnectUDP+PORT, which sends to 127.0.0.1:PORT in the target. The\nport comes only from the service argument, which dom0 policy authorizes.\nNo allow rule is installed.\n\nOn the qrexec stream each datagram is a frame: a 32-bit association id,\na 16-bit length and the payload. Each sender is an association with its\nown source port in the target. Id 0 tells the service that the listener\ndropped an association. Up to N senders (256 by default, at\nmost 4096) have a place at a time. A sender quiet for a minute loses its\nplace. When all places are taken, a new sender takes the place of one\nthat has been quiet for at least a second.\n\nUDP on loopback drops a datagram when the receiving socket's buffer is\nfull, and qrexec delivers datagrams in bursts. So before sending to a\nlocal receiver, both ends ask the kernel how full that socket's buffer\nis and how much of it the receiver has still to read. They use\nsock_diag, which needs no privilege, and an answer serves for 200 us.\nWhile the buffer is full, they sleep, and the datagrams of the call's\nother senders wait too. A pause lasts as long as the receiver would take\nto make room at the pace it has been reading, at most 20 ms. It never\nlasts longer than the receiver would take to read half its buffer, so\nthat a receiver that reads again gets more before it runs out. A\nreceiver whose pace is not known yet may wait about 3 ms. A receiver\nthat reads nothing for 250 ms gets datagrams without waiting until it\nreads again. Datagrams that other programs send to the same socket are\nnot held back.\n\nThe listener's socket into qrexec gets a 4 MiB send buffer, capped at\nnet.core.wmem_max. So while qrexec stalls for a moment, the listener\ngoes on reading datagrams instead of leaving them to overflow its UDP\nsocket.\n\nA gigabit of small datagrams is too many for one system call each. The\nlistener receives up to 64 datagrams per call (recvmmsg), and each end\nsends a sender's datagrams with one call (sendmmsg). A run of one size\nto a local receiver goes as one UDP segmentation message, which the\nreceiving socket splits into the separate datagrams again.\n\nA call uses qrexec's 1 MiB rings, for throughput, only where the qube's\ngntalloc limit has been raised far above the kernel's default of 1024\npages. The Qubes GUI agent raises it to 2^30. Otherwise a call uses\nqrexec's default rings: a call with 1 MiB rings takes 513 of those\npages, so at the default limit a second one would fail to start.\n\nBoth programs are in Rust (qubes-rpc/connect-udp), on tokio, tokio-util,\nbytes, futures-util, socket2 and libc, built offline from the\ndistribution's crates; Arch Linux fetches the crates locked in\narchlinux/Cargo.lock. They need rustc 1.63 or later. The build keeps its\ndirectory out of the binaries, so that builds reproduce.\n\nFixes QubesOS/qubes-issues#11335",
+     "authoredDate": "2026-12-16T01:56:20Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "3f3ad1681fad665ae53b469ee410a03bcf5dbdd0",
+     "messageHeadline": "Add tests for qubes.ConnectUDP and qvm-connect-udp",
+     "message": "Add tests for qubes.ConnectUDP and qvm-connect-udp\n\nUnit tests for the frames, the pacer and the batched system calls, doc\ntests that a plain descriptor number does not compile where a socket is\nexpected, and qubesagent/test_connect_udp.py, which runs both programs\non real UDP sockets with qrexec-client-vm replaced by a shim. run-tests\nruns all of them and stops when the Rust tests fail. The test file is\ninstalled with the package, as the other tests are.",
+     "authoredDate": "2026-12-16T01:56:20Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -571,7 +583,7 @@
    },
    {
     "path": "doc/vm-tools/qvm-connect-udp.rst",
-    "additions": 98,
+    "additions": 97,
     "deletions": 0
    },
    {
@@ -596,17 +608,17 @@
    },
    {
     "path": "qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs",
-    "additions": 444,
+    "additions": 442,
     "deletions": 0
    },
    {
     "path": "qubes-rpc/connect-udp/src/lib.rs",
-    "additions": 875,
+    "additions": 864,
     "deletions": 0
    },
    {
     "path": "qubesagent/test_connect_udp.py",
-    "additions": 595,
+    "additions": 590,
     "deletions": 0
    },
    {
@@ -622,6 +634,10 @@
   ]
  },
  "closingIssuesReferences": {
-  "nodes": []
+  "nodes": [
+   {
+    "url": "https://github.com/QubesOS/qubes-issues/issues/11335"
+   }
+  ]
  }
 }

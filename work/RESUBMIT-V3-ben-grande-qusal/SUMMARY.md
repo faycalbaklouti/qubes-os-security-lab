@@ -1,6 +1,6 @@
 # RESUBMIT-V3-ben-grande-qusal: summary
 
-Writer: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable was unavailable at all three lane starts, see family.note). Critics: GPT 6.3 Astra (rounds 1-3 and 5, body prose round 1); Gemini 4 Neon via ai-gateway (round 4, after Astra returned an empty answer).
+Writer: Claude Opus 5.5 (`anthropic/claude-opus-5-5`; Fable was unavailable at all three lane starts, see family.note). Critics: GPT 6.3 Astra (rounds 1-3 and 5, body prose rounds 1 and 2); Gemini 4 Neon via ai-gateway (round 4, after Astra returned an empty answer).
 skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T04:30Z, again 06:22Z and again in the third session (07:19Z, before any edit). Guide: there is no `references/repos/qusal.md`, so the repository's own CI files, `.shellcheckrc` and CONTRIBUTE.md were read instead (PR-148/DECISION.md).
 
 | PR | keep or rewrite | commits | diff vs `main` before / after | tests | proof | queue item |
@@ -10,7 +10,7 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
 ## Records
 
 - Decision: PR-148/DECISION.md (with the round-5 outcome). Plan: PR-148/PLAN.md. Facts: PR-148/FACTS.md (for effefb88 and its end-to-end run). Body: PR-148/body.md. Push steps: PR-148/push.md. The old hold note is PR-148/HOLD-after-round-4.md (resolved).
-- Council, code item `RESUBMIT-V3-ben-grande-qusal-PR-148`: round 1 plan, round 2 patch, round 3 shape (830a88df, shrink), round 4 shape (b7df35c0, shrink, GRANT-ROUND-4), round 5 shape (effefb88, **ship**, GRANT-ROUND-5; TREE file in the round folder). Body item `RESUBMIT-V3-ben-grande-qusal-PR-148-body`: round 1 prose, clean. Each round has RESPONSES.md, and the lab host has copies under COUNCIL/.
+- Council, code item `RESUBMIT-V3-ben-grande-qusal-PR-148`: round 1 plan, round 2 patch, round 3 shape (830a88df, shrink), round 4 shape (b7df35c0, shrink, GRANT-ROUND-4), round 5 shape (effefb88, **ship**, GRANT-ROUND-5; TREE file in the round folder). Body item `RESUBMIT-V3-ben-grande-qusal-PR-148-body`: round 1 prose, clean; round 2 prose (cut-only, 16 Dec 09:37Z), clean, run after the pre-judge's hold because the round-1 body ticked the repository's checklist, including the licence box. The body now has no checklist (orchestrator decision of 09:17Z: no text of ours accepts a project's terms); tree, bundle and proof are unchanged. Each round has RESPONSES.md, and the lab host has copies under COUNCIL/.
 - Round 5: no blocking points. Point 6 (no live run of the final tree) was answered by the end-to-end run. Point 7 (state the limits) was answered in FACTS.md and the body, which says the host check is a character allow-list.
 - End-to-end run of 16 Dec 07:23 UTC, boot_id `7824a2b8-eb42-41a8-83e8-a7c58072aefd`, arms main, posted head, effefb88, revA, revB, revC, each with its commit and tree in the log. New case: a WireGuard qube that answers with two lines. On main, on the posted head and on revA, `qvm-wireguard` passes the value to `qvm-firewall`, which refuses it (`ValueError: Invalid IP address`); the qube is left paused with an empty firewall. On effefb88 the answer is refused before the qube is paused, and the firewall is unchanged. No wider rule was observed, so the text claims only "accepted and passed on".
 - Prose round: 12 cuts taken. One fact was restored (the DNS drops moved from `custom-forward` to `custom-dnat`), and one wording was corrected (the network hook that `qvm-wireguard` runs); RESPONSES.md records both.
@@ -22,7 +22,7 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
 ## style-check
 
 - Branch `--kind shape`: 0 FAIL, 1 WARN (35 changed non-test lines, over 30). There are three separate fixes, and the qvm-wireguard part parses, splits and checks one endpoint in two address forms; each line answers a case the critics reproduced. `--kind commit-msg`: 0 FAIL, 0 WARN on all three commits.
-- body.md `--kind pr-body`: 0 FAIL, 6 WARN. Headings: the repository's PR template, as ben fills it in. W11 (4): the config keys, events, chains and files a maintainer has to find in the diff. S6 on the disclosure: it must be one sentence.
+- body.md `--kind pr-body`: 0 FAIL, 6 WARN. Headings (2): the repository's PR template headings, as ben fills them in; its checklist section is left out on purpose. W11 (4): the config keys, events, chains and files a maintainer has to find in the diff. S6 on the disclosure: it must be one sentence.
 - Proof README `--kind issue`: 0 FAIL, 6 WARN (W11: package versions, file names and paths the reader has to find; kept). The KSM mention was removed because the checker allows it only for timing or memory claims, and this test is neither.
 
 ## Models for each step (PR-148/models.json, also in the queue item)
@@ -32,6 +32,6 @@ skills loaded: qubes-code-quality, qubes-description-quality, clear-human-commun
 | finding | unknown (RESUBMIT-ATTRIB) |
 | verification | Claude Opus 5.5 (this lane: harness, end-to-end runs on 830a88df and on the final tree effefb88, round-4 repro); earlier Claude Opus 5.5 (I-qusal148, TR2d), Claude Fable 5.2 and Gemini 4 Carbon (advisory 56 review field) |
 | code | Claude Opus 5.5 (this lane, all lines written again; the earlier code by Gemini 4 Carbon and Claude Opus 5.5 was not reused) |
-| review | GPT 6.3 Astra (council rounds 1-3 and 5, body prose round 1); Gemini 4 Neon (round 4); earlier Claude Opus 5.5 (CJ-148) |
-| text | Claude Opus 5.5 (body by prose_writer.py, then the cut text with one restored fact; proof README, commit messages) |
+| review | GPT 6.3 Astra (council rounds 1-3 and 5, body prose rounds 1 and 2); Gemini 4 Neon (round 4); earlier Claude Opus 5.5 (CJ-148) |
+| text | Claude Opus 5.5 (body by prose_writer.py, then the cut texts of prose rounds 1 and 2 with restored wordings, and the checklist removal; proof README, commit messages) |
 | kind judgement | Claude Opus 5.5 (`[bug:mid]` kept) |

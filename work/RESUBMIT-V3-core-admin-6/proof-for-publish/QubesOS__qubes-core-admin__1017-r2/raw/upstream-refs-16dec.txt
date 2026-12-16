@@ -1,0 +1,95 @@
+# Upstream references cited by QubesOS/qubes-core-admin#1017
+# Run on 16 Dec 2026 in a clone of https://github.com/QubesOS/qubes-core-admin after git fetch.
+
+$ git log -1 --format='%H %cs' origin/main
+fb2b66d8a11b8d11ded97decce978ce9b18c6f28 2026-12-14
+
+$ git log -1 --format='%H %cs' origin/release4.3
+d092db8bd99f77b08eefa6e63e39b3313c26db34 2026-12-12
+
+## The option parser came with this commit, which is on main but not on release4.3
+$ git show -s --format='%H %cs %s' c62902d2
+c62902d2bb4ba9c2a8517aabc5050d2f0fd5e3f2 2026-10-15 Query features from active and deferred template
+
+$ git branch -r --contains c62902d2
+  origin/HEAD -> origin/main
+  origin/main
+  origin/main-staging
+  origin/master
+
+$ git merge-base --is-ancestor c62902d2 origin/release4.3; echo $?
+1
+
+$ git grep -n _get_template_feature_options origin/release4.3 -- qubes/api/admin.py; echo $?
+1
+
+## On release4.3 both handlers look up the whole argument as the feature name
+$ git grep -n -A14 'feature.CheckWithTemplate"' origin/release4.3 -- qubes/api/admin.py
+origin/release4.3:qubes/api/admin.py:1100:        "admin.vm.feature.CheckWithTemplate",
+origin/release4.3:qubes/api/admin.py-1101-        no_payload=True,
+origin/release4.3:qubes/api/admin.py-1102-        scope="local",
+origin/release4.3:qubes/api/admin.py-1103-        read=True,
+origin/release4.3:qubes/api/admin.py-1104-    )
+origin/release4.3:qubes/api/admin.py-1105-    async def vm_feature_checkwithtemplate(self):
+origin/release4.3:qubes/api/admin.py-1106-        # validation of self.arg done by qrexec-policy is enough
+origin/release4.3:qubes/api/admin.py-1107-
+origin/release4.3:qubes/api/admin.py-1108-        self.fire_event_for_permission()
+origin/release4.3:qubes/api/admin.py-1109-        try:
+origin/release4.3:qubes/api/admin.py-1110-            value = self.dest.features.check_with_template(self.arg)
+origin/release4.3:qubes/api/admin.py-1111-        except KeyError:
+origin/release4.3:qubes/api/admin.py-1112-            raise qubes.exc.QubesFeatureNotFoundError(self.dest, self.arg)
+origin/release4.3:qubes/api/admin.py-1113-        return value
+origin/release4.3:qubes/api/admin.py-1114-
+
+$ git grep -n -A14 'feature.CheckWithTemplateAndAdminVM"' origin/release4.3 -- qubes/api/admin.py
+origin/release4.3:qubes/api/admin.py:1148:        "admin.vm.feature.CheckWithTemplateAndAdminVM",
+origin/release4.3:qubes/api/admin.py-1149-        no_payload=True,
+origin/release4.3:qubes/api/admin.py-1150-        scope="local",
+origin/release4.3:qubes/api/admin.py-1151-        read=True,
+origin/release4.3:qubes/api/admin.py-1152-    )
+origin/release4.3:qubes/api/admin.py-1153-    async def vm_feature_checkwithtpladminvm(self):
+origin/release4.3:qubes/api/admin.py-1154-        # validation of self.arg done by qrexec-policy is enough
+origin/release4.3:qubes/api/admin.py-1155-
+origin/release4.3:qubes/api/admin.py-1156-        self.fire_event_for_permission()
+origin/release4.3:qubes/api/admin.py-1157-        try:
+origin/release4.3:qubes/api/admin.py-1158-            value = self.dest.features.check_with_template_and_adminvm(self.arg)
+origin/release4.3:qubes/api/admin.py-1159-        except KeyError:
+origin/release4.3:qubes/api/admin.py-1160-            raise qubes.exc.QubesFeatureNotFoundError(self.dest, self.arg)
+origin/release4.3:qubes/api/admin.py-1161-        return value
+origin/release4.3:qubes/api/admin.py-1162-
+
+## The parser on main (base of the PR) ignores any option other than deferred
+$ git grep -n -A9 'def _get_template_feature_options' origin/main -- qubes/api/admin.py
+origin/main:qubes/api/admin.py:1425:    def _get_template_feature_options(self):
+origin/main:qubes/api/admin.py-1426-        active = True
+origin/main:qubes/api/admin.py-1427-        if "+" in self.arg:
+origin/main:qubes/api/admin.py-1428-            untrusted_feature, untrusted_options = self.arg.split("+", 1)
+origin/main:qubes/api/admin.py-1429-            if untrusted_options == "deferred":
+origin/main:qubes/api/admin.py-1430-                active = False
+origin/main:qubes/api/admin.py-1431-        else:
+origin/main:qubes/api/admin.py-1432-            untrusted_feature = self.arg
+origin/main:qubes/api/admin.py-1433-        return untrusted_feature, active
+origin/main:qubes/api/admin.py-1434-
+
+## vm_shutdown on main refuses options outside its list with enforce()
+$ git grep -n -A14 'def vm_shutdown' origin/main -- qubes/api/admin.py
+origin/main:qubes/api/admin.py:1274:    async def vm_shutdown(self):
+origin/main:qubes/api/admin.py-1275-        if self.arg:
+origin/main:qubes/api/admin.py-1276-            args = self.arg.split("+")
+origin/main:qubes/api/admin.py-1277-        else:
+origin/main:qubes/api/admin.py-1278-            args = []
+origin/main:qubes/api/admin.py-1279-        allowed_args = ("force", "wait")
+origin/main:qubes/api/admin.py-1280-        self.enforce(
+origin/main:qubes/api/admin.py-1281-            all(arg in allowed_args for arg in args),
+origin/main:qubes/api/admin.py-1282-            reason="Argument must match: " + ", ".join(allowed_args),
+origin/main:qubes/api/admin.py-1283-        )
+origin/main:qubes/api/admin.py-1284-        force = "force" in args
+origin/main:qubes/api/admin.py-1285-        wait = "wait" in args
+origin/main:qubes/api/admin.py-1286-        self.fire_event_for_permission(force=force, wait=wait)
+origin/main:qubes/api/admin.py-1287-        await self.dest.shutdown(force=force, wait=wait)
+origin/main:qubes/api/admin.py-1288-
+
+## The commit that added the parser (first commit on main whose diff adds the name)
+$ git log -S _get_template_feature_options --reverse --format='%h %cs %s' origin/main -- qubes/api/admin.py
+c62902d2 2026-10-15 Query features from active and deferred template
+

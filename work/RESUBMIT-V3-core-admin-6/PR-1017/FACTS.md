@@ -12,7 +12,7 @@ of 14 Dec and this lane's unit and CI runs. PROOF_URL stands for the tracker per
   rule that denies "+NAME" followed by an allow rule for the rest, the argument "+NAME+x" returns the feature.
 - Boundary: dom0's qrexec policy for the Admin API.
 - Precondition: a policy that denies single features of these methods by argument; no shipped policy has such
-  a rule. Only the 4.4 development branch (main) is affected: the option parser came with c62902d2 (Aug 2026)
+  a rule. Only the 4.4 development branch (main) is affected: the option parser came with c62902d2 (15 Oct 2026)
   and release4.3 doesn't have it.
 - Shown: on a main build installed in a Qubes OS 4.3.2 dom0, "+test-secret" was refused by policy while
   "+test-secret+x", "+test-secret+" and "+test-secret+deferred+x" returned the secret value; with this commit
@@ -67,7 +67,7 @@ of 14 Dec and this lane's unit and CI runs. PROOF_URL stands for the tracker per
 ## References
 
 - Fixes QubesOS/qubes-issues#11374
-- Introduced by c62902d2 (main only).
+- Introduced by c62902d2 (main only). Evidence for c62902d2, release4.3 and vm_shutdown: PROOF_URL, section "Which branches have the bug", and raw/upstream-refs-16dec.txt.
 
 ## Disclosure facts (the sentence is added by the lane, not the writer)
 

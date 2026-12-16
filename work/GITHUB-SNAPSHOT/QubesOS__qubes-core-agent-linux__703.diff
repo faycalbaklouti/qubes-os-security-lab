@@ -355,10 +355,10 @@ index 25c21ee4f..9733e5b19 100644
  usr/lib/qubes/qfile-unpacker
 diff --git a/doc/vm-tools/qvm-connect-udp.rst b/doc/vm-tools/qvm-connect-udp.rst
 new file mode 100644
-index 000000000..e0fcfbd2d
+index 000000000..fb71b9604
 --- /dev/null
 +++ b/doc/vm-tools/qvm-connect-udp.rst
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,97 @@
 +==================
 +qvm-connect-udp(1)
 +==================
@@ -451,12 +451,11 @@ index 000000000..e0fcfbd2d
 +===========
 +Each datagram is a frame: a 4-byte association id and a 2-byte payload
 +length, both in network byte order, then the payload, at most 65507 bytes.
-+The listener does not use an id again within a call, and drops replies for
-+an association it has dropped. Id 0 is for control: its 4-byte payload is
-+the id of an association the listener has dropped, and the service then
-+closes that association's socket. The service keeps at most 4096
-+associations per call. The destination port comes only from the service
-+argument.
++The listener ignores replies whose association id is no longer in use. Id 0
++is for control: its 4-byte payload is the id of an association the listener
++has dropped, and the service then closes that association's socket. The
++service keeps at most 4096 associations per call. The destination port comes
++only from the service argument.
 diff --git a/qubes-rpc/Makefile b/qubes-rpc/Makefile
 index e43987d56..f2407f3e1 100644
 --- a/qubes-rpc/Makefile
@@ -1177,10 +1176,10 @@ index 000000000..b45569983
 +}
 diff --git a/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
 new file mode 100644
-index 000000000..e9a327b34
+index 000000000..9a1d0bd78
 --- /dev/null
 +++ b/qubes-rpc/connect-udp/src/bin/qvm-connect-udp.rs
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,442 @@
 +//! qvm-connect-udp: forwards the datagrams sent to a local UDP port to a UDP
 +//! port in another qube, over one qubes.ConnectUDP call for all senders, and
 +//! sends the replies back to each sender.
@@ -1411,8 +1410,6 @@ index 000000000..e9a327b34
 +                }
 +            }
 +        } else {
-+            // The timer has gone off: set it again, even to the same time.
-+            armed = None;
 +            for id in senders.lock().unwrap().expire(Instant::now()) {
 +                put_frame(&mut out, CONTROL, &id.to_be_bytes());
 +            }
@@ -1540,7 +1537,7 @@ index 000000000..e9a327b34
 +        // Both were heard from within the last second.
 +        assert_eq!(s.admit(addr(3), t + Duration::from_millis(1400)), None);
 +        assert_eq!(s.admit(addr(4), t + Duration::from_millis(1499)), None);
-+        // Sender 2 has been quiet for a second; its id is not used again.
++        // Sender 2 has been quiet for a second: sender 3 takes its place with a new id.
 +        assert_eq!(s.admit(addr(3), t + Duration::from_millis(1500)), Some((3, Some(2))));
 +        assert_eq!(s.reply_to(2, t + Duration::from_millis(1500)), None);
 +        assert_eq!(s.reply_to(3, t + Duration::from_millis(1500)), Some(addr(3)));
@@ -1627,20 +1624,18 @@ index 000000000..e9a327b34
 +}
 diff --git a/qubes-rpc/connect-udp/src/lib.rs b/qubes-rpc/connect-udp/src/lib.rs
 new file mode 100644
-index 000000000..e77480b99
+index 000000000..95b479855
 --- /dev/null
 +++ b/qubes-rpc/connect-udp/src/lib.rs
-@@ -0,0 +1,875 @@
+@@ -0,0 +1,864 @@
 +//! What qvm-connect-udp and qubes.ConnectUDP share: the frames on the qrexec
 +//! stream, and pacing of the datagrams they send to local receivers.
 +//!
 +//! Each frame carries one UDP datagram: an association id (u32), the payload
 +//! length (u16), both big-endian, and the payload. Each sender of the
 +//! listener is an association, with its own source port in the target qube.
-+//! The listener does not use an id again within a call, so it never gives a
-+//! reply to an association it has dropped to another sender. Id 0 is for
-+//! control: its payload is the id of an association the listener has
-+//! dropped.
++//! Id 0 is for control: its payload is the id of an association the listener
++//! has dropped.
 +
 +use bytes::{Buf, BufMut, BytesMut};
 +use futures_util::{FutureExt, StreamExt};
@@ -1900,16 +1895,11 @@ index 000000000..e77480b99
 +    cookies: HashMap<(SocketAddr, SocketAddr), u64>,
 +    /// What is known of each receiving socket, by cookie.
 +    rooms: HashMap<u64, Room>,
-+    /// How often the kernel was asked.
-+    #[cfg(test)]
-+    asked: u64,
 +}
 +
 +impl Pacer {
 +    pub fn new() -> Self {
-+        let mut pacer = Self { diag: None, seq: 0, cookies: HashMap::new(), rooms: HashMap::new(),
-+                               #[cfg(test)]
-+                               asked: 0 };
++        let mut pacer = Self { diag: None, seq: 0, cookies: HashMap::new(), rooms: HashMap::new() };
 +        pacer.diag = Socket::new(Domain::from(libc::AF_NETLINK), Type::DGRAM,
 +                                 Some(Protocol::from(libc::NETLINK_SOCK_DIAG)))
 +            .and_then(|s| s.set_read_timeout(Some(Duration::from_millis(100))).map(|_| s))
@@ -1993,10 +1983,6 @@ index 000000000..e77480b99
 +    /// there is one and the kernel tells.
 +    fn receiver(&mut self, from: SocketAddr, to: SocketAddr) -> Option<Receiver> {
 +        let diag = self.diag.as_ref()?;
-+        #[cfg(test)]
-+        {
-+            self.asked += 1;
-+        }
 +        let (family, src, dst) = match (unmap(from), unmap(to)) {
 +            (SocketAddr::V4(f), SocketAddr::V4(t)) => (libc::AF_INET, f.ip().octets().to_vec(), t.ip().octets().to_vec()),
 +            (SocketAddr::V6(f), SocketAddr::V6(t)) => (libc::AF_INET6, f.ip().octets().to_vec(), t.ip().octets().to_vec()),
@@ -2128,7 +2114,7 @@ index 000000000..e77480b99
 +
 +/// "bytes" in "time", per second.
 +fn rate(bytes: u64, time: Duration) -> f64 {
-+    bytes as f64 / time.as_secs_f64().max(1e-6)
++    bytes as f64 / time.as_secs_f64()
 +}
 +
 +/// Sleeps for "d" without holding up the other tasks of the runtime.
@@ -2259,11 +2245,11 @@ index 000000000..e77480b99
 +            let tx = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
 +            let from = tx.local_addr().unwrap();
 +            let run = [(1, BytesMut::from(&b"x"[..]))];
-+            let (before, started) = (pacer.asked, Instant::now());
++            let (before, started) = (pacer.seq, Instant::now());
 +            for _ in 0..sends {
 +                pacer.send(&tx, from, to, &run).await;
 +            }
-+            (pacer.asked - before, started.elapsed())
++            (u64::from(pacer.seq.wrapping_sub(before)), started.elapsed())
 +        });
 +        let mut buf = [0; 8];
 +        for _ in 0..sends {
@@ -2467,14 +2453,14 @@ index 000000000..e77480b99
 +    fn a_pace_learned_long_ago_is_not_used_again() {
 +        let (t, ms) = (Instant::now(), Duration::from_millis);
 +        let first = told(130_000, 130_000);
-+        // Its buffer is found full again after a silence of "gap".
-+        let pace_after = |gap: Duration| {
-+            let mut room = room_after(&first, t, 10e6);
-+            assert!(room.answer(&first, t + gap, 3_000, unneeded, &mut Wait::default()).is_some());
-+            room.pace
++        // Its buffer is found full again after a silence of "gap". At the
++        // pace it had, reading up to the kernel's next release takes about
++        // 3 ms; with its pace unknown, the first pause is FIRST_PAUSE.
++        let pause_after = |gap: Duration| {
++            room_after(&first, t, 10e6).answer(&first, t + gap, 3_000, unneeded, &mut Wait::default()).unwrap()
 +        };
-+        assert_eq!(pace_after(PATIENCE - ms(1)), 10e6);
-+        assert_eq!(pace_after(PATIENCE), 0.0);
++        assert!(pause_after(PATIENCE - ms(1)) > FIRST_PAUSE);
++        assert_eq!(pause_after(PATIENCE), FIRST_PAUSE);
 +    }
 +
 +    #[test]
@@ -2508,10 +2494,10 @@ index 000000000..e77480b99
 +}
 diff --git a/qubesagent/test_connect_udp.py b/qubesagent/test_connect_udp.py
 new file mode 100644
-index 000000000..b13b41e3f
+index 000000000..000f0f6a1
 --- /dev/null
 +++ b/qubesagent/test_connect_udp.py
-@@ -0,0 +1,595 @@
+@@ -0,0 +1,590 @@
 +"""Tests for qubes.ConnectUDP and qvm-connect-udp.
 +
 +Both programs run as subprocesses and exchange datagrams with real UDP
@@ -2648,19 +2634,21 @@ index 000000000..b13b41e3f
 +        return sid, self.read_exact(size)
 +
 +
-+@unittest.skipUnless(os.path.exists(SERVICE), "qubes.ConnectUDP not built")
-+class TestService(unittest.TestCase):
-+    def setUp(self):
-+        self.target = self.udp_socket()
-+        self.port = self.target.getsockname()[1]
-+        self.service = Service(self, str(self.port))
-+
++class UdpTestCase(unittest.TestCase):
 +    def udp_socket(self, address=LOCALHOST):
 +        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 +        self.addCleanup(sock.close)
 +        sock.settimeout(TIMEOUT)
 +        sock.bind((address, 0))
 +        return sock
++
++
++@unittest.skipUnless(os.path.exists(SERVICE), "qubes.ConnectUDP not built")
++class TestService(UdpTestCase):
++    def setUp(self):
++        self.target = self.udp_socket()
++        self.port = self.target.getsockname()[1]
++        self.service = Service(self, str(self.port))
 +
 +    def test_00_round_trip(self):
 +        for size in (0, 3, MAX_PAYLOAD):
@@ -2820,7 +2808,7 @@ index 000000000..b13b41e3f
 +
 +
 +@unittest.skipUnless(os.path.exists(CLIENT), "qvm-connect-udp not built")
-+class TestClient(unittest.TestCase):
++class TestClient(UdpTestCase):
 +    def setUp(self):
 +        self.target = self.udp_socket()
 +        self.port = self.target.getsockname()[1]
@@ -2841,13 +2829,6 @@ index 000000000..b13b41e3f
 +                f'#!/bin/sh\necho "$*" >>{self.calls}\necho $$ >>{self.pids}\n{body}\n'
 +            )
 +        os.chmod(self.shim, 0o755)
-+
-+    def udp_socket(self, address=LOCALHOST):
-+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-+        self.addCleanup(sock.close)
-+        sock.settimeout(TIMEOUT)
-+        sock.bind((address, 0))
-+        return sock
 +
 +    def start(self, *options, target=None):
 +        if target is None:
@@ -3163,14 +3144,14 @@ index faa5cb55a..c0b1eeeb4 100644
  %{python3_sitelib}/qubesagent/vmexec.py*
  %{python3_sitelib}/qubesagent/test_vmexec.py*
 diff --git a/run-tests b/run-tests
-index f578d9b47..c7cea764c 100755
+index f578d9b47..80f5a1983 100755
 --- a/run-tests
 +++ b/run-tests
 @@ -10,6 +10,7 @@ export PYTHONPATH
  make=( make -C "${ROOTDIR}"/qubes-rpc all )
  "${make[@]}" ||
  { sudo dnf -y install qubes-utils-libs qubes-utils-devel && "${make[@]}"; }
-+make -C "${ROOTDIR}"/qubes-rpc check-connect-udp
++make -C "${ROOTDIR}"/qubes-rpc check-connect-udp || exit
  
  [ -r version ] || ln -s "${ROOTDIR}/version" ./
  [ -r setup.py ] || ln -s "${ROOTDIR}/setup.py" ./

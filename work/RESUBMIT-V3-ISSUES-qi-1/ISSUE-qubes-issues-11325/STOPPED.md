@@ -27,3 +27,14 @@ WRITER-FAILED RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11325: no text (404 [{"error"
 ```
 
 This is a provider routing error, not a decline. No body.md was written, and nothing else was changed for this issue.
+
+## Run 7, 16 Dec 2026 09:38 UTC
+
+The orchestrator reported that the writer gate named Claude Fable 5.1 from 09:21 UTC, so I ran prose_writer.py again with the same arguments and FACTS.md. It ran from 09:38:14 to 09:42:10 UTC and ended with exit 3 and no body.md (`writer7.out`). Attempts 1 and 3 ran on `anthropic/claude-fable-5-1`, attempts 2 and 4 on `ai-gateway-anthropic/claude-opus-5-5`. All four got a 404 "Publisher model ... was not found" from cloud project `minifren` (europe-west4). prose_writer.py cuts each attempt's error at 120 characters, so the model name in the 404 of the Fable 5.1 attempts isn't visible; the last error names `claude-opus-5-5`:
+
+```
+WRITER-RETRY RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11325: attempt 1 on anthropic/claude-fable-5-1 gave no text (404 [{"error":{"code":404,"message":"Publisher model `projects/minifren/locations/europe-west4/publishers/anthropic/mode)
+WRITER-FAILED RESUBMIT-V3-ISSUES-qi-1-qubes-issues-11325: no text (404 [{"error":{"code":404,"message":"Publisher model `projects/minifren/locations/europe-west4/publishers/anthropic/models/claude-opus-5-5` was not found or you); models claude-opus-5-5
+```
+
+So the writer reached Fable 5.1 this time, and Fable 5.1 got the same provider routing error as Opus 5.5. It is not a decline. The gate file `/srv/lanes/.fable.state` was rewritten at 09:39:06 UTC and names Opus 5.5 again. No body.md was written, and nothing else was changed for this issue, so it stays as first posted.

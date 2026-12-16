@@ -30,4 +30,4 @@ qubes-db.service: Main process exited, code=exited, status=1/FAILURE
 
 </details>
 
-Written with AI assistance: AI models found the bug, wrote the patch and this text, and ran the tests above on a Qubes OS 4.3.2 test machine.
+Written with AI assistance: AI models found the bug, wrote the patch and this text, and ran the tests above on a Qubes OS 4.3.2 test machine, with nothing checked by hand.

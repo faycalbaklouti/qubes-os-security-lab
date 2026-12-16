@@ -6,7 +6,7 @@ On these errors, patch 1011 returns from do_domctl() without releasing domctl_lo
 
 I built release4.3 4.19.6-8 with and without this commit and booted each build, plus the shipped xen-hypervisor-4.19.6-7.fc41, in a Qubes OS 4.3.2 dom0 in a virtual machine. On fresh boots, a dom0 test program triggered each failure, then waited 20 seconds for a locked createdomain. On the shipped and unpatched builds that call never returned, and on the unpatched build `qvm-start` then hung. With this commit it returned at once, and a test qube started, ran a command and shut down. I didn't test on bare metal, reach the ID limit through qubesd, exercise the -EEXIST path or build the merge with 4.19.6-9, whose XSA-552 patches don't touch domctl.c.
 
-Proof: PROOF_URL
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9a6b3483864333de18368c838907fdddb780de9e/proofs/QubesOS__qubes-vmm-xen__226/README.md
 
 </details>
 

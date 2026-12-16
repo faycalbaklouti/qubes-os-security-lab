@@ -100,3 +100,12 @@ Choice, after the plan round (GPT 6.3 Astra, answers in COUNCIL/RESUBMIT-V3-Kick
 B with the Optional Checklist dropped. The Mandatory Checklist and its links stay with the box unticked, so
 the body claims no consent. Whether the user accepts the terms (and the box gets ticked) is a decision for
 the orchestrator, recorded in the queue item's notes.
+
+## Hold fix, 16 Dec (pre-judge round 2)
+
+The orchestrator decided (ORCHESTRATOR-DECISIONS.md, 08:13Z and 09:17Z): remove the Mandatory Checklist
+entirely, as the posted #8 body has none; no user decision on Kicksecure's legal terms is needed for that.
+This is option A above, which replaces choice B. Everything else in body.md stays byte for byte, and
+title.txt and tree bac8eb6d are unchanged. Then round 4 of council item ...-PR-8-body (cut-only, granted
+by GRANT-ROUND-4), taking its cut text. No new plan round: the orchestrator settled the choice and granted
+only the prose round.

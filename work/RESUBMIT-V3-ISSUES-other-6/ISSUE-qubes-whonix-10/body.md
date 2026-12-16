@@ -1,4 +1,4 @@
-At boot, `qubes-whonix-postinit.service` runs `/usr/lib/qubes-whonix/replace-ips` as root to update the qube's IP in config files, including `/home/user/.xchat2/xchat.conf` and `/home/user/.config/hexchat/hexchat.conf`. The script opens each path with plain `open()` (https://github.com/Whonix/qubes-whonix/blob/f4176a737239723554c20089e2cd3ddba7174264/usr/lib/qubes-whonix/replace-ips#L229-L256). If `user` makes either path a symlink, root follows it and replaces the IP in the target, even a root-owned `0600` file. If either path is a FIFO, `replace-ips` blocks and the service stays in `activating (start)`.
+On the first boot after an IP change, Whonix-Workstation rewrites the IP in any file an IRC client config symlink points to, even a root-owned one. A FIFO at either config path leaves `qubes-whonix-postinit.service` stuck in `activating (start)`. The paths are `~/.xchat2/xchat.conf` and `~/.config/hexchat/hexchat.conf`. The service runs `/usr/lib/qubes-whonix/replace-ips` as root. It uses plain `open()` on both paths: https://github.com/Whonix/qubes-whonix/blob/f4176a737239723554c20089e2cd3ddba7174264/usr/lib/qubes-whonix/replace-ips#L229-L256
 
 I saw this on a `whonix-workstation-18` clone (Debian 13.5) on Qubes OS 4.3.2 with `qubes-whonix` `1:25.9-1` built from `f4176a73`. I did not check earlier versions.
 
@@ -29,6 +29,6 @@ In the live run, the script changed only the existing Whonix IPv4 address in a r
 
 Normal use needs no workaround; just make sure those two paths are regular files or absent.
 
-I have proposed a fix in #11. It opens `/home` paths with `O_NOFOLLOW` and refuses non-regular or root-owned files. It reports an error and skips config paths under `/home/user` that pass through a symlink instead of rewriting them. The live before/after on Qubes OS 4.3.2 and a regression check are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/Whonix__qubes-whonix__11/README.md
+I have proposed a fix in #11. It opens `/home` paths with `O_NOFOLLOW` and refuses non-regular or root-owned files. It reports an error and skips config paths under `/home/user` that pass through a symlink instead of rewriting them. The live before/after on Qubes OS 4.3.2 and a regression check are on the proof page: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7493ef3f4dee0ac6e666f96201d047be5ef2911d/proofs/Whonix__qubes-whonix__11/README.md
 
 Written with AI assistance: AI models found the bug, ran the tests on Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

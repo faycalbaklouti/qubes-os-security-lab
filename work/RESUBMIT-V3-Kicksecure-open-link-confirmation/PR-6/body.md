@@ -6,7 +6,7 @@ This also rejects browser options passed on purpose, such as `x-www-browser --ne
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested packages built from the base and this commit with Tor Browser in a throwaway Whonix-Workstation 18 qube on Qubes OS 4.3.2. With the stock package and the dialog off, `x-www-browser -CreateProfile olcv3_base` created the profile. With this commit, neither that command nor a `-CreateProfile` after a URL created one. A normal URL starts Tor Browser. Confirm Open appears by default. I didn't test the real qvm-open-in-dvm, a Whonix-Gateway, a plain Kicksecure install or browsers other than Tor Browser. Full logs and screenshots: PROOF_URL
+I tested packages built from the base and this commit with Tor Browser in a throwaway Whonix-Workstation 18 qube on Qubes OS 4.3.2. With the stock package and the dialog off, `x-www-browser -CreateProfile olcv3_base` created the profile. With this commit, neither that command nor a `-CreateProfile` after a URL created one. A normal URL starts Tor Browser. Confirm Open appears by default. I didn't test the real qvm-open-in-dvm, a Whonix-Gateway, a plain Kicksecure install or browsers other than Tor Browser. Full logs and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9a6b3483864333de18368c838907fdddb780de9e/proofs/Kicksecure__open-link-confirmation__6-v3/README.md
 
 </details>
 

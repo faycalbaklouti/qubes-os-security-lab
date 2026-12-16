@@ -4,7 +4,7 @@ This affects variable-size formats such as MJPEG and the default format before t
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on an Ubuntu 24.04 VM with kernel 6.8.0-147-generic and CONFIG_HARDENED_USERCOPY=y. I built main (1023148) and this branch with `make && make install` and used a fresh boot for each run. On main, queueing a 1228800-byte buffer with a `bytesused` of 64 MiB and then reading 64 MiB hit `kernel BUG at mm/usercopy.c:102` and killed the reader, with MJPEG and with the default format. With this branch, `read()` returned 1228800 bytes and dmesg stayed clean, and normal MJPEG and YUYV streaming with ffmpeg and v4l2-ctl still worked, as did tests/checkformat.sh, tests/producer and tests/consumer. I didn't test a kernel built without hardened usercopy. The reproducer and full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/v4l2loopback__v4l2loopback__qbuf-bytesused/README.md).
+I tested on an Ubuntu 24.04 VM with kernel 6.8.0-147-generic and CONFIG_HARDENED_USERCOPY=y. I built main (1023148) and this branch with `make && make install` and used a fresh boot for each run. On main, queueing a 1228800-byte buffer with a `bytesused` of 64 MiB and then reading 64 MiB hit `kernel BUG at mm/usercopy.c:102` and killed the reader, with MJPEG and with the default format. With this branch, `read()` returned 1228800 bytes and dmesg stayed clean, and normal MJPEG and YUYV streaming with ffmpeg and v4l2-ctl still worked, as did tests/checkformat.sh, tests/producer and tests/consumer. I didn't test a kernel built without hardened usercopy. The reproducer and full logs are on the [proof page](PROOF_URL).
 
 </details>
 

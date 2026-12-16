@@ -9,5 +9,8 @@ case $P in cmd|both) bash wq.sh 'copy /y C:\l7b\VBoxManage-planted.exe C:\Users\
 bash wq.sh 'dir C:\Users\user\Downloads'
 export QMP_EVENTLOG=$W/shots/events-$V-$P.jsonl
 Q="python3 -W ignore qmp.py vm/qmp.sock"
-$Q keys meta_l+r; sleep 8; $Q type 'shell:Downloads'; $Q keys ret; sleep 4
+bash wq.sh "schtasks /create /f /tn rv3open /sc once /st 23:59 /it /ru user /tr \"explorer.exe /select,C:\Users\user\Downloads\WhonixInstaller-$V.exe\"" 
+bash wq.sh "schtasks /run /tn rv3open"
+sleep 25
+bash wq.sh "schtasks /delete /f /tn rv3open"
 $Q shot shots/$V-$P-explorer.png

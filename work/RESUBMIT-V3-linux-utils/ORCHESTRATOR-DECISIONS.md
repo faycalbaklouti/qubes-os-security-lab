@@ -1,0 +1,1 @@
+- RESUBMIT-V3-linux-utils-PR-156 (2026-12-16T09:42Z): your change ('dom0 and the Fedora and Debian templates already have it.') narrows a claim to what was checked, so it is a fact correction, not a style edit: run prose_writer.py from the corrected fact and one cut-only round as round 1 of RESUBMIT-V3-linux-utils-PR-156-body-r2, take its cut text, requeue.

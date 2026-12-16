@@ -82,7 +82,9 @@ def utcnow():
 
 
 def parse_time(s):
-    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    # Judges sometimes add a note after the time ("2026-12-14T16:53:26+00:00 (DemiMarie, ...)"): only the time counts.
+    m = re.match(r"\s*(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?)(?:\s|$)", s)
+    return datetime.datetime.fromisoformat((m.group(1) if m else s).replace("Z", "+00:00"))
 
 
 def sha256(data):

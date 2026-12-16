@@ -2,13 +2,13 @@ Remove five `NOPASSWD` rules unused by systemcheck.
 
 systemcheck now reads the boot journal and apparmor-info output through privleap's log-checker. It runs anondate only through privleap actions with fixed arguments. If `user` can run sudo, these rules let them bypass log-checker to read the full boot journal and run anondate with any arguments, both as root.
 
-On Qubes-Whonix 18, these rules have no effect by default because `user-sysmaint-split` blocks sudo for `user`.
+On Qubes-Whonix 18, `user-sysmaint-split` blocks sudo for `user` by default, so these rules have no effect.
 
 Other rules have callers or grant `user` no more than privleap does.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested systemcheck packages from master and this branch in a whonix-workstation-18 qube on Qubes OS 4.3.2. I tested as `user` with `/usr/bin/sudo` temporarily set to 4755. On master, `sudo -n` ran both `journalctl --boot` commands, `apparmor-info --boot` and `anondate` as root. On this branch all four require a password. `systemctl status whonix-firewall` still runs. `visudo -c` passes. `systemcheck --cli` finishes as `user` without a sudo prompt in both Whonix-Workstation and Whonix-Gateway qubes. I checked `dmesg` only via `sudo -l -U user`. Only master lists the rule. The same dist-ai `systemcheck-tests` fail on both builds. Full results and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/Kicksecure__systemcheck__8-v3/README.md.
+I tested systemcheck packages from master and this branch as `user` in a whonix-workstation-18 qube on Qubes OS 4.3.2, with `/usr/bin/sudo` temporarily set to 4755. On master, `sudo -n` ran both `journalctl --boot` commands, `apparmor-info --boot` and `anondate` as root. On this branch all four require a password. `systemctl status whonix-firewall` still runs. `visudo -c` passes. `systemcheck --cli` finishes as `user` without a sudo prompt in both Whonix-Workstation and Whonix-Gateway qubes. I checked `dmesg` only via `sudo -l -U user`, which lists the rule only on master. The same dist-ai `systemcheck-tests` fail on both builds. Full results and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/238befc8d91f79741fbe705bbc307f693b392936/proofs/Kicksecure__systemcheck__8-v3/README.md.
 
 </details>
 
@@ -27,12 +27,6 @@ CMD: sudo -n /usr/bin/systemctl --no-pager --no-block status whonix-firewall -> 
 ```
 
 </details>
-
-## Mandatory Checklist
-
-- [ ] Legal agreements accepted. By contributing to this organisation, you acknowledge you have read, understood, and agree to be bound by these these agreements:
-
-[Terms of Service](https://www.kicksecure.com/wiki/Terms_of_Service), [Privacy Policy](https://www.kicksecure.com/wiki/Privacy_Policy), [Cookie Policy](https://www.kicksecure.com/wiki/Cookie_Policy), [E-Sign Consent](https://www.kicksecure.com/wiki/E-Sign_Consent), [DMCA](https://www.kicksecure.com/wiki/DMCA), [Imprint](https://www.kicksecure.com/wiki/Imprint)
 
 Fixes #7
 

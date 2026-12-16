@@ -1,0 +1,1165 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md b/advisories/02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md
+new file mode 100644
+index 000000000..01bddf0f4
+--- /dev/null
++++ b/advisories/02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md
+@@ -0,0 +1,117 @@
++# sys-gui keeps global Admin API write access after its permissions are lowered
++
++An attacker who controls the GUI domain can still create qubes and change global properties in dom0 after the user lowers the domain's global permissions to read-only. This affects `sys-gui` and its variants. The boundary is the Admin API policy in dom0, which the user restricted in pillar. The precondition is the opt-in GUI domain, set up with the shipped pillar and then lowered to `ro`, or with the pillar key removed. On stock Qubes OS 4.3.2, Salt reported success after the change to `ro`, but `sys-gui` created a qube in dom0 and changed a global property. With `ro` in pillar before the first setup, the same call is refused.
++
++The documented way to remove the GUI domain leaves the same policy in dom0. A qube created later under the name `sys-gui` gets it, as shown in two labs ([section below](#the-documented-revert-leaves-the-policy-behind)).
++
++If you use a GUI domain and changed its permissions after the first setup, run the check under "Am I affected?". Until a release has the fix, use the workaround.
++
++| | |
++|---|---|
++| **Classification** | Folder `02`, LOW (`sec:low`): the GUI domain is opt-in, few setups lower the permission later, and the attacker first needs control of the GUI domain, which already shows and controls the windows of the qubes it displays. |
++| **Affected version** | Qubes OS 4.3.2 with `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1, tested. A build of upstream `main` (4.4.0, `e0836d54`) behaves the same. Other releases were not tested. |
++| **How it was proven** | Live on three private Qubes OS 4.3.2 systems, each in a KVM virtual machine: the finder's, the verifier's, and the system of the fix's test record, with five packages. |
++| **Verified fix** | One commit in the Salt formula, tested as RPMs for `main` and `release4.3`. The revert gap has a tested workaround and no fix. |
++| **Upstream** | Issue [QubesOS/qubes-issues#11416][i11416] and pull request [QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102][pr102], both open on 16 December 2026, with no review yet. |
++
++See the [fix tests][proof] and [revert tests][revert] for scripts and logs, and the [audit notes][notes] for the other findings.
++
++## Impact
++
++The GUI domain's Salt formula grants Admin API rights through qrexec policy include files in dom0. The `admin-global-permissions` pillar key selects the global write or read include file. The shipped pillar says `rwx`. The [GUI domain page][page9] says that this "can be adjusted to `ro`" in pillar. But the state only adds the lines for the current value and never removes the others. After a change from `rwx` to `ro`, the state run succeeds and both sets of lines stay. The `rwx` lines keep allowing the global write services, 22 of them in the default policy ([test record][proof]).
++
++The same happens when the key is removed from pillar, which is the limited `sys-gui` that a maintainer described in [a comment on QubesOS/qubes-issues#11323][c11323]. 
++
++`sys-gui` created a qube in dom0 and changed `stats_interval`. The policy also allowed changing `updatevm` and `default_netvm`. Those two were checked as policy decisions only, in the [verifier's runs][ver].
++
++| Package | `sys-gui` lines left in `admin-global-rwx` after `rwx` to `ro` | Create a qube from `sys-gui` | Set a global property |
++|---|---|---|---|
++| 4.3.19-1, the package in the Qubes OS 4.3 repository | 3 | works | works |
++| `main` (4.4.0) | 3 | works | works |
++| `main` with the fix | 0 | `Request refused` | `Request refused` |
++| `release4.3` with the fix (4.3.19) | 0 | `Request refused` | `Request refused` |
++
++## Am I affected?
++
++In dom0, for `sys-gui`:
++
++```sh
++grep admin-global-permissions /srv/pillar/base/qvm/sys-gui.sls
++grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
++```
++
++You are affected if the pillar doesn't say `rwx`, but `admin-global-rwx` still lists the qube. If the key is gone, lines in `admin-global-ro` still give global read access. For the variants, use `sys-gui-gpu` or `sys-gui-vnc`, with their pillar files in the same directory. In the test, after the change to `ro`, the second command printed:
++
++```text
++/etc/qubes/policy.d/include/admin-global-rwx:11:sys-gui @adminvm allow target=dom0
++/etc/qubes/policy.d/include/admin-global-rwx:12:sys-gui @tag:guivm-sys-gui allow target=dom0
++/etc/qubes/policy.d/include/admin-global-rwx:13:sys-gui sys-gui allow target=dom0
++/etc/qubes/policy.d/include/admin-global-ro:14:sys-gui @adminvm allow target=dom0
++/etc/qubes/policy.d/include/admin-global-ro:15:sys-gui @tag:guivm-sys-gui allow target=dom0
++/etc/qubes/policy.d/include/admin-global-ro:16:sys-gui sys-gui allow target=dom0
++```
++
++## Workaround
++
++Delete the qube's lines from `admin-global-rwx`:
++
++```sh
++sudo sed -i '/^sys-gui /d' /etc/qubes/policy.d/include/admin-global-rwx
++```
++
++If you removed `admin-global-permissions` from pillar, run the same command on `admin-global-ro` too. The space after the name keeps the lines of the GPU and VNC variants. For a variant, put its name in the pattern.
++
++Both labs ran the command on `admin-global-rwx` and reapplied the state with `ro`. The lines stayed gone, and the write calls from `sys-gui` were refused ([revert record][revert], arm P2). Removing the lines from both files was tested only with the fix, not by hand.
++
++## Verify the fix
++
++Run the second command of "Am I affected?" again. No line in `admin-global-rwx` starts with `sys-gui`. To test the qube itself, run step 3 of [the issue][i11416]. It should print `Request refused`. If it doesn't, it creates a qube named `test`, which you can remove with `qvm-remove test`.
++
++## Fix state
++
++[QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102][pr102] changes `qvm/template-gui.jinja`, the macro behind `sys-gui` and its variants. The state keeps only the lines for the permission in pillar. With no key, another value or the pillar top disabled, both sets go. After updating, reapply the state with its pillar enabled to remove stale lines.
++
++Five packages were tested on one Qubes OS 4.3.2 system: the stock package, a build of the main branch, the fix on it, the fix reverted, and the fix on the 4.3 branch. All 15 checks pass with the fix, including a new `rwx` setup, unchanged runs, other lines in the files, and the revert followed by a new setup with `ro`. Without it, 11 of 15 fail ([test record][proof]).
++
++## The documented revert leaves the policy behind
++
++The ["Reverting sys-gui" steps][page178] point the qubes back to dom0 for their GUI and remove the GUI domain. They leave `50-gui-sys-gui.policy` and the domain's lines in the include files. A qube created later with the name `sys-gui` gets all of it. In both labs, a plain app qube created with `qvm-create` under that name after the revert created a qube in dom0, and in the verifier's lab it also changed `stats_interval` ([revert record][revert]). The pull request doesn't change this. It makes a new setup through the formula follow pillar, but a qube created by hand never runs the formula.
++
++This requires reusing the old name, manually or through another tool. A qube restored from a backup under that name was not tested. It probably gets the same rights, because the policy matches by name. This part has not been sent upstream.
++
++To clean up after the revert, both labs ran these commands. Every Admin API call from a later qube with that name was then refused:
++
++```sh
++sudo rm -f /etc/qubes/policy.d/50-gui-sys-gui.policy /usr/share/xsessions/sys-gui.desktop
++sudo sed -i '/^sys-gui /d' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro /etc/qubes/policy.d/include/admin-local-rwx
++```
++
++## Technical details
++
++| What happens | Source |
++|---|---|
++| The state adds the lines for `ro` or for `rwx`, and nothing removes the other set | `template-gui.jinja`, [lines 63-83][jinja] |
++| The GUI domain page says the permissions "can be adjusted to `ro`" | `gui-domain.rst`, [line 9][page9] |
++| The revert sets the GUI qube of the qubes back to dom0 and removes the qube | `gui-domain.rst`, [lines 178-205][page178] |
++
++## What was not tested
++
++- The GPU and VNC variants were only rendered with `state.show_sls`, not set up. They use the same macro.
++- The part of the formula that runs inside the qube, and a login to the `sys-gui` session.
++- A Qubes OS 4.4 system. The `main` package was installed on 4.3.2.
++- A qube restored from a backup under the name of a removed GUI domain.
++
++[i11416]: https://github.com/QubesOS/qubes-issues/issues/11416
++[pr102]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/102
++[c11323]: https://github.com/QubesOS/qubes-issues/issues/11323#issuecomment-7331052918
++[proof]: ../../proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md
++[revert]: ../../proofs/QubesOS__qubes-doc__gui-domain-revert-leaves-policy/README.md
++[ver]: ../../proofs/QubesOS__qubes-doc__recipe-verification-runs/README.md
++[notes]: ../../docs/audits/exp-u51-2026-12-14.md
++[jinja]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/blob/e0836d5424d984fa4e3ba69509889efd44bb7dfe/qvm/template-gui.jinja#L63-L83
++[page9]: https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/gui-domain.rst#L9
++[page178]: https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/gui-domain.rst#L178-L205
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and Claude Fable 5.2, patch by Claude Fable 5.2, review of the patch by GPT 6.3 Astra, Gemini 4 Neon, Claude Opus 5.5 and Claude Fable 5.2, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/docs/audits/exp-u51-2026-12-14.md b/docs/audits/exp-u51-2026-12-14.md
+new file mode 100644
+index 000000000..544914099
+--- /dev/null
++++ b/docs/audits/exp-u51-2026-12-14.md
+@@ -0,0 +1,144 @@
++# Audit notes: documentation recipes and forum guides, 14 December 2026
++
++The GUI domain keeps global Admin API write access after the user lowers its permissions, and the documented removal leaves that access for a later qube of the same name. It is the audit's only [security finding][adv], tagged `sec:low`. 
++
++Five documentation errors have tested patches. One side effect of Salt was narrowed by the verifier, and three forum guides have problems a reader should know about. The other pages and guides held within the [tested scope][held].
++
++## What was audited
++
++This pass covered eight advanced topics and how-to pages missed earlier, the pages about templates and repositories, and the remaining advanced topics that touch a boundary. Pages were run as written where possible, otherwise read.
++
++| Component | Read at | Installed in the labs |
++|---|---|---|
++| qubes-doc, the documentation | `main` at `43dfee9c` (9 December 2026), unchanged on 14 December | |
++| qubes-mgmt-salt-dom0-virtual-machines: the GUI domain and USB qube formulas | `main` at `e0836d54` (4.4.0), `release4.3` at `823040c3` (4.3.19) | 4.3.19-1 |
++| qubes-anaconda-addon: initial setup | `d19b7de1` | |
++| qubes-core-admin: the libvirt template of qubesd | `2f4ebb5d` | `qubes-core-dom0` 4.3.53-1 |
++| qubes-mgmt-salt-dom0-update: the Salt update states | `320420b8` | |
++| `qubes-vm-update` and the Qubes Update tool | the installed code | `qubes-core-dom0-linux` 4.3.26-1, `qubes-desktop-linux-manager` 4.3.26-1 |
++
++The rest of the labs:
++
++- dom0: Qubes OS 4.3.2, Xen 4.19.6-7, dom0 kernel 6.18.64-1, or 6.18.66-2 on the shared system.
++- dom0 packages: `qubes-core-qrexec-dom0` 4.3.15 and `qubes-core-admin-client` 4.3.36.
++- Templates: `fedora-44-xfce` and `debian-13-xfce`.
++- The agent in the Fedora template: `qubes-core-agent` 4.3.48.
++
++The Qubes OS forum guides were ranked by views on 14 December 2026. Of ranks 11 to 30, an earlier pass had read seven, and five network guides are in the [forum NetVM guides audit][netvm]. This pass read the other eight, and rank 31, which was rank 30 the day before.
++
++## How
++
++A private Qubes OS 4.3.2 system in a KVM virtual machine ran the pages as written. It had an emulated VT-d IOMMU, a second disk, a QEMU xHCI controller with a USB stick and a spare network card. Three tests ran on a shared Qubes OS 4.3.2 system instead, with throwaway qubes only: the update runs, the kernel page and the custom persist test.
++
++A second model family verified every finding. It reran findings 01, 03, 04 and 09 live on its own private Qubes OS 4.3.2 system and checked the others against the logs and the sources. It also looked at two bare-metal Qubes OS 4.3.2 systems read-only, and checked the Kali and repository claims on its own ([verification runs][ver]).
++
++A third private Qubes OS 4.3.2 system tested five RPMs for finding 01 ([test record][proof01]). The forum guides were read, and the arkenfox conversion ran in a throwaway template. The Kali key steps ran on a Linux host.
++
++KSM was on at the host of every virtual machine, and off on the bare-metal systems. No claim here depends on timing or memory. Whether the labs of the audit had every update from `security-testing` was not checked.
++
++## Findings
++
++| # | Finding | Verdict and tag | Where it went |
++|---|---|---|---|
++| 01 | The GUI domain keeps global Admin API write access after its permissions are lowered, and the documented revert leaves it for a later qube of that name | confirmed, and wider than first reported, `sec:low` | [advisory][adv], [issue #11416][i11416] and [pull request #102][pr102], open on 16 December 2026. The revert part is only here. |
++| 02 | USB page: the controller address found inside an HVM USB qube belongs to another device in dom0 | confirmed, `bug:low` | this tracker, [record with patch][f02] |
++| 03 | A highstate resets the USB input choices of Qubes Global Config | downgraded: it needs a top file left enabled, not a default install, `bug:low` | this tracker, [record][f03] |
++| 10 | Kernels page: a qube that boots its own kernel ignores the kernel options and features set in dom0 | confirmed, `bug:low` | this tracker, [record with patch][f10] |
++| 04 | Templates page: it says templates reach only the Fedora repositories, but any server answers through the updates proxy | confirmed, an error in the documentation, `bug:low` | this tracker, [record with patch][f04] |
++| 06 | Update page: `qubes-vm-update` has "the same effect" as the Qubes Update tool, but restarts no service qubes | confirmed, `bug:low` | this tracker, [record with patch][f06] |
++| 09 | Kernels page: `pvgrub2-pvh` is not a package, and the notes for PV mode name the PVH loader | confirmed, `bug:low` | this tracker, [record with patch][f09] |
++| 05 | Forum guide 11786: the arkenfox `user.js` becomes AutoConfig code that Firefox ESR runs with full privileges | confirmed, no Qubes OS boundary crossed, `bug:low` | this tracker, [record][f05] |
++| 07 | Forum guide 38868: the dom0 live mode claims that a reboot removes an attacker | confirmed by reading, `bug:low` | this tracker, [record][f07] |
++| 08 | Forum guide 19071: the Kali key from `keys.openpgp.org` is empty, and the 2012 key can't verify the archive | confirmed, apt refuses the index, `bug:low` | this tracker, [record][f08] |
++
++The documentation patches were not sent upstream. Since 14 December 2026, this audit sends only security fixes and replies it owes. The Qubes maintainers also [asked](https://www.mail-archive.com/qubes-devel@googlegroups.com/msg06016.html) that reports from code analysis give way to problems that users have reported. The forum guides are community texts, so their notes stay here too.
++
++## Finding 01: the GUI domain keeps global write access
++
++All three Qubes OS 4.3.2 systems showed this live. The GUI domain's Salt formula adds the current permission to dom0's policy without removing old entries. After a change from `rwx` to `ro`, the state run succeeds and the old lines stay. So the GUI domain still created a qube and changed a global property. The verifier showed the same after the pillar key is removed, and after the documented revert followed by a new setup with `ro`. The formula fix passes all 15 checks. Without it, 11 fail.
++
++The documented revert removes the qube and leaves its policy, and a plain qube created later with the name `sys-gui` got the same rights in both labs ([revert record][revert]). The pull request doesn't change that case, and it has not been sent upstream. [The advisory][adv] has the check, the workaround and the fix state.
++
++## Finding 03: narrowed by the verifier
++
++The first report said that a default install leaves the top file of `sys-usb` enabled, so that any highstate rewrites the USB input policy of Qubes Global Config. Initial setup disables the top files it enabled once its highstate succeeds, and two bare-metal installs had none enabled. The first lab had ten top files left over in its base image. With them disabled, the GUI domain page's highstate left the Global Config file alone.
++
++The reset still happens when the top file stays enabled, after a failed initial setup or when a user enables it by hand. Then a USB mouse set to "deny" was back to "ask". With the USB keyboard pillar also enabled, a keyboard set to "deny" was back to "allow" ([record][f03]).
++
++## Findings 02, 04, 06, 09 and 10: errors in the documentation
++
++- **02.** In an HVM USB qube, the page's `readlink` command returns a controller address that belongs to another device in dom0. In the test, `qvm-pci` accepted the address of dom0's console device, and a start of the target took that device from dom0. The patch maps the address through the controller's vendor and device ID.
++- **04.** Templates have no net qube. Their package managers use the updates proxy, which reached every server tried. The software installation page already says that the proxy doesn't filter.
++- **06.** The Qubes Update tool restarts the service qubes of an updated template by default, and `qubes-vm-update` does so only with `--restart`. The tests also reproduced the open [QubesOS/qubes-issues#9449][i9449] crash on 4.3 with `--restart --no-progress`. No new issue was filed.
++- **09.** The page's install command fails, because no package is named `pvgrub2-pvh`. The loaders come with `grub2-xen` for PV mode and `grub2-xen-pvh` for PVH mode.
++- **10.** With an empty `kernel` property, dom0 passes no kernel command line. So `kernelopts` and the AppArmor and SELinux features have no effect. An option in the template's GRUB configuration did reach the qube.
++
++Each patch applies to qubes-doc `43dfee9c`, and the documentation builds with it without new warnings.
++
++## Findings 05, 07 and 08: forum guides
++
++- **05.** The arkenfox guide converts the downloaded `user.js` into AutoConfig code, and the conversion keeps any line that contains `user_pref`. With a harmless stand-in file, a statement on such a line ran in Firefox ESR 153, while a profile's `user.js` and a stricter conversion didn't run it. The guide downloads the file from a moving branch. The code stays inside the template and its qubes.
++- **07.** The live mode guide keeps `vm-pool` persistent and mounts dom0's disk read-only, which root can undo. So a reboot doesn't remove an attacker who has root in dom0. The script was read, not run.
++- **08.** Step 1 of the Kali guide exports an empty key file, and the 2012 key can't verify the archive, which Kali has signed with a new key since April 2025. apt refuses such an index, so nothing unsigned gets installed.
++
++## Smaller notes
++
++- **Salt's file cache.** In finding 01's tests, Salt in dom0 kept rendering a cached formula file after a test build replaced it without changing its modification time. This was seen only with test builds made on the same day. Official builds carry the date of their version commit ([test record][proof01], "How it was built and run").
++- **GUI domain page, VNC section.** [Line 135][vnc] says that `default_guivm` "has been set to `sys-gui-vnc`". The states that this section enables don't set it, and the separate `qvm.default-guivm` state sets `sys-gui`. This was read in the source, not run.
++- **Multiboot guide, forum topic 18988.** Its troubleshooting step runs the other system's `grub2-mkconfig` as root in dom0, without a warning at that step, and one of its command lines can't work ([record][held]).
++- **Contributed packages page.** Its example package doesn't exist on Qubes OS 4.3 ([record][held]).
++- **Bind-dirs page.** Two wording slips: `/user/local`, and where pre-created paths are kept ([record][held]).
++- **Volume revert.** A revert of a running qube is refused with `Got empty response from qubesd`, which doesn't say why ([record][held]).
++- **PCI options.** `permissive=false` turns the option on. That is our [QubesOS/qubes-issues#11357][i11357], whose fix [QubesOS/qubes-core-admin#1009][pr1009] was merged on 11 December 2026. The tested package 4.3.53 doesn't have it yet.
++
++## Checked and found clean
++
++[The record of the checks][held] lists each page and guide with what was run or read.
++
++- Volume revert restored the snapshot taken at shutdown, and the qube couldn't see its revisions.
++- Bind-dirs made the configured paths persistent, and custom persist took the persistence settings away from the qube.
++- In the secondary storage recipe, `pvcreate` added the new disk to the LVM devices file, and dom0 didn't use an LVM header that a qube wrote. On Btrfs, the devices file is the only protection, which is the existing [QubesOS__qubes-issues__btrfs-lvm-devices-file][btrfs] record.
++- The contributed packages repository uses its own key and checks signatures, and the community templates have their own signing key.
++- The GUI domain setup gave the GUI domain no net qube and left `default_guivm` alone, as the page says.
++- The main recipe of the kernels page booted the template's own kernel, and dom0 kept control of the virtualization mode, memory and vCPUs.
++- Five forum guides warn where they extend trust, or don't extend it.
++
++## Corrections to the first report
++
++- Finding 03: the claim about default installs was refuted, see above.
++- Finding 01 is wider than first reported: removing the pillar key, and the revert followed by a new setup, have the same effect. The proposed documentation change is unpublished because the fix went into the Salt formula instead. Its search step for leftover files would also have matched the files of `sys-gui-gpu` and `sys-gui-vnc`.
++
++## Not covered
++
++- Real hardware. PCI passthrough ran on an emulated IOMMU.
++- The GPU and VNC variants of the GUI domain, which were only rendered, and the part of the formula that runs inside the GUI domain.
++- Management disposables of the Salt page, because the template part of the GUI domain highstate failed in the first lab.
++- The reboot step of the secondary storage recipe, minimal templates and the Debian sections of the kernels page, and template downloads for the template pages.
++- The forum guides other than the arkenfox conversion and the Kali key steps, which were only read.
++
++[adv]: ../../advisories/02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md
++[proof01]: ../../proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md
++[revert]: ../../proofs/QubesOS__qubes-doc__gui-domain-revert-leaves-policy/README.md
++[f02]: ../../proofs/QubesOS__qubes-doc__usb-controller-address/README.md
++[f03]: ../../proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__highstate-input-policy/README.md
++[f04]: ../../proofs/QubesOS__qubes-doc__templates-updates-proxy/README.md
++[f05]: ../../proofs/forum__11786__arkenfox-autoconfig/README.md
++[f06]: ../../proofs/QubesOS__qubes-doc__vm-update-restart/README.md
++[f07]: ../../proofs/forum__38868__live-mode-persistence-claim/README.md
++[f08]: ../../proofs/forum__19071__kali-archive-key/README.md
++[f09]: ../../proofs/QubesOS__qubes-doc__vm-kernels-pvgrub/README.md
++[f10]: ../../proofs/QubesOS__qubes-doc__vm-kernels-in-vm-options/README.md
++[held]: ../../proofs/QubesOS__qubes-doc__recipes-that-held/README.md
++[ver]: ../../proofs/QubesOS__qubes-doc__recipe-verification-runs/README.md
++[btrfs]: ../../proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
++[netvm]: ../../advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
++[vnc]: https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/gui-domain.rst#L135
++[i11416]: https://github.com/QubesOS/qubes-issues/issues/11416
++[pr102]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/102
++[i9449]: https://github.com/QubesOS/qubes-issues/issues/9449
++[i11357]: https://github.com/QubesOS/qubes-issues/issues/11357
++[pr1009]: https://github.com/QubesOS/qubes-core-admin/pull/1009
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and, for the fix of finding 01, Claude Fable 5.2, patch for finding 01 by Claude Fable 5.2, documentation patches by Claude Opus 5.5, text by Claude Opus 5.5, review of this text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__gui-domain-revert-leaves-policy/README.md b/proofs/QubesOS__qubes-doc__gui-domain-revert-leaves-policy/README.md
+new file mode 100644
+index 000000000..c766daf97
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__gui-domain-revert-leaves-policy/README.md
+@@ -0,0 +1,110 @@
++# Removing sys-gui as documented leaves its Admin API policy for a later qube of that name
++
++After the "Reverting sys-gui" steps of the GUI domain page, dom0 keeps the policy that gave the GUI domain its Admin API rights. A qube created later with the name `sys-gui` gets all of them. In two labs, a plain app qube created with that name after the revert created a qube in dom0, and in the second lab it also changed a global property. Both labs ran Qubes OS 4.3.2 with the stock package `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1.
++
++This is the second part of the advisory [84-LOW-OPTIN: sys-gui keeps global Admin API write access](../../advisories/02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md). The first part, rights that stay after they are lowered, has its own test record in [QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions](../QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md).
++
++## What the page says
++
++The [revert section](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/gui-domain.rst#L178-L205) sets `default_guivm` and the `guivm` of each qube back to dom0. Then it removes the GUI domain with `qvm-remove -f`. It doesn't mention the files that the setup added under `/etc/qubes/policy.d/`.
++
++## Result
++
++| Run | Left after the documented revert | A qube created later with the name `sys-gui` |
++|---|---|---|
++| First lab, arm R3 | three files name `sys-gui` | creates a qube in dom0 |
++| Second lab, arms R1 and R3 | `50-gui-sys-gui.policy` and the lines in the include files | creates a qube in dom0 and changes `stats_interval` from 3 to 6 |
++| Both labs, arm R2: the revert, then the workaround below | no file names `sys-gui` | every call is refused, `admin.vm.List` included |
++
++The first lab, arm R3 of [22-gui-arms.log](22-gui-arms.log):
++
++```text
++after page revert: 3 file(s) name sys-gui
++  admin-global-rwx: 3 sys-gui line(s)
++  admin-global-ro: 0 sys-gui line(s)
++  admin-local-rwx: 2 sys-gui line(s)
++a qube created later with the same name:
++admin.vm.List+ sys-gui -> dom0: ALLOW [50-gui-sys-gui.policy:19]
++admin.vm.Create.AppVM+fedora-44-xfce sys-gui -> dom0: ALLOW [admin-global-rwx:11]
++admin.property.Set+stats_interval sys-gui -> dom0: ALLOW [admin-global-rwx:11]
++live: admin.vm.List from sys-gui -> 0 dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000
++live: admin.vm.Create.AppVM+fedora-44-xfce 'name=test-guimade label=red' from sys-gui -> 00
++dom0: test-guimade EXISTS (created by sys-gui)
++```
++
++The second lab, arm R1 of [second-lab-2.log](../QubesOS__qubes-doc__recipe-verification-runs/second-lab-2.log). The qube there was created with `qvm-create -t fedora-44-xfce -l black sys-gui` (line 47 of [second-lab-2.sh](../QubesOS__qubes-doc__recipe-verification-runs/second-lab-2.sh)):
++
++```text
++--- R1: Page revert + plain AppVM created later named sys-gui ---
++  include/admin-global-rwx: 3 sys-gui line(s)
++  include/admin-global-ro: 3 sys-gui line(s)
++  include/admin-local-rwx: 2 sys-gui line(s)
++  policy files matching sys-gui: /etc/qubes/policy.d/include/admin-local-rwx /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro /etc/qubes/policy.d/50-gui-sys-gui.policy 
++  live admin.vm.List: rc=0 out='0|dom0 class=AdminVM state=Running uuid=00000000-0000-0000-0000-000000000000' err=''
++  live admin.property.Get+default_kernel: rc=0 out='0|default=False type=str 6.18.64-1.fc41' err=''
++  live admin.vm.Create.AppVM+fedora-44-xfce: rc=0 out='0|' err=''
++  live admin.property.Set+stats_interval=6: rc=0 out='0|' err=''
++  dom0 check: created-by-gui EXISTS (created by sys-gui)
++  dom0 check: stats_interval=6 (was 3)
++```
++
++The pull request removes old lines during a new Salt setup. A manually created qube bypasses the formula and still gets those rights.
++
++## Lowering the rights, in the same runs
++
++First lab, arms P1 to P3 of [22-gui-arms.log](22-gui-arms.log):
++
++| Arm | Lines of `sys-gui` in `admin-global-rwx` | `admin.vm.Create.AppVM` from `sys-gui` |
++|---|---|---|
++| P1: the page as written, `rwx` changed to `ro` in pillar and applied again | 3 | allowed, the qube was created |
++| P2: the three lines deleted by hand, `ro` kept, the page's commands run again | 0 | `Request refused` |
++| P3: back to `rwx`, then `ro` again | 3 | allowed, the qube was created |
++
++## The page's setup
++
++[20-guiA.log](20-guiA.log) is the run of the page's setup commands in the first lab, with the shipped pillar. The GUI domain has no net qube, and `default_guivm` stays `dom0`, as the page says. The template part of `qubesctl --all state.highstate` failed with exit code 20, so the GUI packages weren't installed in the template. That part doesn't write the policy files in dom0.
++
++## How to check a system
++
++In dom0, after the revert:
++
++```sh
++ls /etc/qubes/policy.d/50-gui-sys-gui.policy
++grep -n '^sys-gui ' /etc/qubes/policy.d/include/admin-local-rwx /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro
++```
++
++If either command finds something while no qube is named `sys-gui`, the policy is still there.
++
++## Workaround
++
++Both labs ran these commands in arm R2, after the revert:
++
++```sh
++sudo rm -f /etc/qubes/policy.d/50-gui-sys-gui.policy /usr/share/xsessions/sys-gui.desktop
++sudo sed -i '/^sys-gui /d' /etc/qubes/policy.d/include/admin-global-rwx /etc/qubes/policy.d/include/admin-global-ro /etc/qubes/policy.d/include/admin-local-rwx
++```
++
++The trailing space preserves the GPU and VNC variants' lines. Only `sys-gui` was tested.
++
++## Setup
++
++- First lab: a private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`. Xen 4.19.6-7, dom0 kernel 6.18.64-1, `qubes-core-dom0` 4.3.53, `qubes-core-qrexec-dom0` 4.3.15, `qubes-core-admin-client` 4.3.36, `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1. The template was `fedora-44-xfce` with `qubes-core-agent` 4.3.48.
++- Second lab: another private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `aab5f20d-b801-4e36-ba25-5314e6b8789c`. It had the same dom0 packages and also `qubes-mgmt-salt` 4.2.4-1.
++- KSM was on at the host of both systems, and nothing here depends on timing or memory. Whether dom0 had every update from `security-testing` was not checked.
++
++## Not tested
++
++- A qube restored from a backup under the name `sys-gui`. The policy matches by name, so it probably gets the same rights.
++- The GPU and VNC variants. A rendering of the GPU variant's state shows two more files, `45-sys-gui-gpu.policy` and `/etc/qubes/input-proxy-target` (end of [second-lab-2.log](../QubesOS__qubes-doc__recipe-verification-runs/second-lab-2.log)). What they do after a revert was not tested.
++
++## Files
++
++- [20-guiA.sh](20-guiA.sh), [20-guiA.log](20-guiA.log), [20-guiA-highstate-full.log](20-guiA-highstate-full.log): the page's setup as written.
++- [22-gui-arms.sh](22-gui-arms.sh), [22-gui-arms.log](22-gui-arms.log): arms P1 to P3 and R2 to R3. The scripts change dom0. Run them only on a scratch installation.
++- The second lab's logs and scripts are in [QubesOS__qubes-doc__recipe-verification-runs](../QubesOS__qubes-doc__recipe-verification-runs/README.md).
++
++Test qube names and work paths in these files were replaced with neutral ones, such as `test-...` and `<workdir>`. Nothing else was changed.
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__recipe-verification-runs/README.md b/proofs/QubesOS__qubes-doc__recipe-verification-runs/README.md
+new file mode 100644
+index 000000000..11db1c3be
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__recipe-verification-runs/README.md
+@@ -0,0 +1,46 @@
++# The verifier's runs for the audit of documentation recipes and forum guides
++
++A second model family checked every finding on its own Qubes OS 4.3.2 system and through read-only checks elsewhere. It confirmed eight findings, strengthened finding 01 and refuted finding 03's claim about default installs. See the [audit findings](../../docs/audits/exp-u51-2026-12-14.md).
++
++## What each log covers
++
++| Log | Finding | What it shows |
++|---|---|---|
++| [second-lab-1.log](second-lab-1.log), part 0 | 03 | 0a and 0b: with leftover top files, a highstate rewrites the USB input policy. 0c: with them disabled, the GUI domain page's highstate leaves it alone. |
++| [second-lab-1.log](second-lab-1.log), part 1 | 01 | 1A: after `rwx` is changed to `ro`, `sys-gui` still creates a qube and sets a global property. 1B: the same after the pillar key is removed. |
++| [second-lab-2.log](second-lab-2.log), 1C to 3 | 01 | 1C: after the documented revert and a new setup with `ro`, write access stays. 2: deleting the lines by hand refuses the write calls. 3: the page as written again. |
++| [second-lab-2.log](second-lab-2.log), R1 to R3 | 01 | A plain qube created later with the name `sys-gui` gets the rights after the documented revert, and not after the workaround. |
++| [second-lab-2.log](second-lab-2.log), S1a to S1c | 01 | A prototype change to the Salt formula, written by the verifier to check where a fix belongs. It is not the change that was sent upstream, which has [its own test record][fix]. |
++| [second-lab-2.log](second-lab-2.log), part 3 | 04, 09 | A template has no net qube and reaches any server through the updates proxy. `pvgrub2-pvh` is not a package, `grub2-xen` and `grub2-xen-pvh` are. |
++| [kali-and-repodata-checks.log][kali] | 08, 09 | The Kali key from `keys.openpgp.org` has no user ID, and the 2012 key can't verify today's index. The repository metadata of Qubes OS 4.3 for the pvgrub packages and for the contrib repository. |
++| [source-and-repo-checks-excerpt.log][src] | 01, 02, 03 | The upstream commits, the source lines cited on the finding pages, the empty top directories of two bare-metal systems, a look at another lab's USB qube, and `git apply --check` of the six patches. |
++
++## How to read the logs
++
++In part 1, the live calls of steps 1A and 1B printed nothing, but the dom0 checks after them show the effect: the test qube existed, and `stats_interval` was 6. After each check, the script removes that qube and sets `stats_interval` back to 3 (lines 106-118 of [second-lab-1.sh](second-lab-1.sh)), so each step starts clean. Part 1 ends during step 1C, without an end line. Part 2 starts with the live calls of 1C, on the state that part 1 left, while a test qube from part 1 still existed. So its create call reached qubesd and failed only with `VM created-by-gui already exists`, and its property change worked.
++
++The other lab's USB qube had only QEMU's emulated controller, so it provides no passthrough evidence for finding 02. The evidence for finding 02 is the passthrough run in [its own folder](../QubesOS__qubes-doc__usb-controller-address/README.md).
++
++The excerpt omits two unrelated sections: model counts from the finder's transcript and a style check of an unsent draft.
++
++## Setup
++
++- A private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `aab5f20d-b801-4e36-ba25-5314e6b8789c`. Xen 4.19.6, dom0 kernel 6.18.64-1, `qubes-core-dom0` 4.3.53, `qubes-core-qrexec-dom0` 4.3.15, `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1, `qubes-mgmt-salt` 4.2.4-1, `qubes-core-admin-client` 4.3.36, `qubes-core-dom0-linux` 4.3.26. KSM was on at the host and off in dom0.
++- Two bare-metal Qubes OS 4.3.2 systems, with KSM off, and another Qubes OS 4.3.2 system in a virtual machine. Each was only read.
++- The Kali and repository checks ran on a Linux host, against the real Kali archive and the Qubes OS repositories on 14 December 2026.
++- Nothing here depends on timing or memory. Whether dom0 had every update from `security-testing` was not checked.
++
++## Files
++
++- [second-lab-1.sh](second-lab-1.sh), [second-lab-1.log](second-lab-1.log), [second-lab-2.sh](second-lab-2.sh), [second-lab-2.log](second-lab-2.log): the live runs. The scripts change dom0 and the Salt formula. Run them only on a scratch installation.
++- [kali-and-repodata-checks.log](kali-and-repodata-checks.log), [source-and-repo-checks-excerpt.log](source-and-repo-checks-excerpt.log): the other checks.
++
++Lab and host names and work paths were replaced with neutral ones, such as `bare-metal-2` and `<workdir>`. Nothing else was changed.
++
++[fix]: ../QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md
++[kali]: kali-and-repodata-checks.log
++[src]: source-and-repo-checks-excerpt.log
++
++Models used: verification runs and scripts by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__recipes-that-held/README.md b/proofs/QubesOS__qubes-doc__recipes-that-held/README.md
+new file mode 100644
+index 000000000..15670552c
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__recipes-that-held/README.md
+@@ -0,0 +1,79 @@
++# Documentation recipes that held when run as written
++
++These logs cover the documentation recipes and forum guides that passed the audit's checks. The findings of the same audit, and why each page was in scope, are on the [audit notes page](../../docs/audits/exp-u51-2026-12-14.md).
++
++The pages were read at qubes-doc `43dfee9c459220c6460312505deecd9e7cc1e681` (9 December 2026), which was still the latest commit on 14 December. The runs used a private Qubes OS 4.3.2 system in a KVM virtual machine, and one used a shared one (setup below).
++
++## Pages run as written
++
++| Page | What ran | Result |
++|---|---|---|
++| Volume backup and revert | Three shutdowns, then a revert with the qube stopped and one with it running ([10-volume-revert.log](10-volume-revert.log)) | Holds. The revert restored the content from before the first shutdown. A revert of a running qube is refused, with the unhelpful `Got empty response from qubesd`. The qube can't see its revisions. |
++| Bind-dirs | Steps 1 to 5 ([11-bind-dirs.log](11-bind-dirs.log)), and a restart with and without custom persist ([13-custom-persist.log](13-custom-persist.log)) | Holds. `/var/lib/tor` stays. Without custom persist, `rc.local`, the qube's own bind dirs, `/home` and `/usr/local` stay, and with it none do. |
++| PCI devices, the attach options | `qvm-pci attach --persistent` with `permissive` and `no-strict-reset`, and the libvirt XML that qubesd renders ([41-pci-options-render.log](41-pci-options-render.log)) | Holds for `true`: write filtering and the strict reset are turned off, and the page warns about it. `false`, `False` and `0` turn them off too. That is our earlier report below. |
++| Secondary storage | The LVM variant as written on a second disk with LUKS, and the Btrfs variant ([70-secondary-storage.log](70-secondary-storage.log)), then a qube writing an LVM header over its own volume ([71-secondary-guest-vg.log](71-secondary-guest-vg.log)) | Holds. `pvcreate` adds the new disk to dom0's LVM devices file. dom0 doesn't use the header that the qube wrote. |
++| Installing contributed packages | `qubes-dom0-update qubes-repo-contrib`, the repository file and its key ([90-contrib.log](90-contrib.log)) | The trust holds: a separate key and `gpgcheck = 1`. The page's example package doesn't exist on 4.3 any more, see below. |
++| Templates, community templates | the key in dom0's RPM database ([90-contrib.log](90-contrib.log), the list "before") | Holds: they come from a separate repository with its own key, "Qubes OS Release 4.3 Community Templates Signing Key". |
++
++The qube lacked `pvcreate`, so the header write failed in [70-secondary-storage.log](70-secondary-storage.log). [71-secondary-guest-vg.log](71-secondary-guest-vg.log) built the header in dom0 and had the qube write it, and its results are the ones above:
++
++| Pool | `pvs` in dom0 | `pvs --devicesfile ""` in dom0 |
++|---|---|---|
++| LVM thin pool on the second disk | only dom0's physical volumes | only dom0's physical volumes |
++| `file-reflink` pool on Btrfs | only dom0's physical volume | also `/dev/loop6 qubes lvm2`, the qube's volume |
++
++On Btrfs, only the devices file keeps dom0 from using the qube's header. That case, installs without a devices file, is already in this tracker as [QubesOS__qubes-issues__btrfs-lvm-devices-file](../QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md).
++
++## Notes for readers
++
++- Shutdowns that the qube starts itself also take revisions. After three of them, with `revisions_to_keep 2`, the revision that the revert had used was no longer in the list ([10-volume-revert.log](10-volume-revert.log)). The page doesn't offer revisions as a recovery after a compromise, so this doesn't contradict it.
++- Bind-dirs has two wording slips. Line 150 says `/user/local` where `/usr/local` is meant. Line 183 says that custom persist pre-creates paths in `/rw/bind-dirs`. But the run mounted the Downloads example of the page from `/home` on the private volume, and nothing was created under `/rw/bind-dirs` ([11-bind-dirs.log](11-bind-dirs.log)). The data stays either way.
++- `permissive=false` turning the option on is our [QubesOS/qubes-issues#11357](https://github.com/QubesOS/qubes-issues/issues/11357). The fix, [QubesOS/qubes-core-admin#1009](https://github.com/QubesOS/qubes-core-admin/pull/1009), was merged on 11 December 2026. The tested `qubes-core-dom0` 4.3.53 from the `current` repository doesn't have it yet.
++- Installing contributed packages: the example `sudo qubes-dom0-update --clean qvm-screenshot-tool` fails on 4.3 with `No match for argument: qvm-screenshot-tool`. On 14 December the 4.3 contrib repository for dom0 had only `securedrop-workstation-keyring` ([kali-and-repodata-checks.log](../QubesOS__qubes-doc__recipe-verification-runs/kali-and-repodata-checks.log)). Two more points come from how dnf works and were not tested here. After the install, every `qubes-dom0-update` also reads this repository. Its key could sign any dom0 package, because dnf doesn't tie a repository to its own package names.
++- Secondary storage: the reboot was not run. The lab opened the LUKS device with `cryptsetup open` instead, so the advice to reuse the main disk's passphrase to avoid a second prompt at boot was not tested. dom0's devices file and `/etc/crypttab` were restored afterwards.
++
++## Pages read, with nothing to run beyond their own warnings
++
++| Page | Why it holds |
++|---|---|
++| Testing | It warns that testing is for advanced users, and the examples enable the testing repositories per command. |
++| Minimal templates | It says that passwordless root is optional by design, and how to add it. The install lines with testing and community repositories are marked as such. |
++| Xfce templates, Fedora, Debian | The install lines name the testing and community repositories. The Debian page warns that installed services start in every qube of the template. |
++| Fedora and Debian upgrades | The Fedora page explains why the prompt for the new release key is safe. Both carry the standard warning. |
++| Salt | It ran only through the highstates of the GUI domain page. Management disposables were not checked, because the template part of those highstates failed. |
++| i3 | Its manual route for dom0 warns that it skips the protections of `qubes-dom0-update`. |
++| KDE, awesome | Packages from the Qubes OS dom0 repository only. |
++| Mount from another OS | It says "Do not mount untrusted partitions in dom0" at the mount step. |
++
++## Forum guides read, ranks 11 to 31 by views
++
++The guides were read on 14 December 2026. Only one multiboot command ran, on a Linux host.
++
++| Guide | What holds |
++|---|---|
++| [1121](https://forum.qubes-os.org/t/1121) Monero wallet and daemon isolation | The external guide it points to uses a `qubes.ConnectTCP` policy line limited to the daemon's port. |
++| [19060](https://forum.qubes-os.org/t/19060) Split SSH | The agent stays in the vault qube, the policy asks each time, and the guide states the limits. |
++| [10757](https://forum.qubes-os.org/t/10757) Xfce global dark mode | Theme settings in dom0 and packages from the dom0 repositories. It warns that some themes break the Qubes window decorations. |
++| [19052](https://forum.qubes-os.org/t/19052) archlinux-minimal template | It marks the transfer of the built template into dom0 as a trust step, in bold. |
++| [6205](https://forum.qubes-os.org/t/6205) Detached encrypted boot and header | It warns about the low iteration count and that keys on the boot device can be read by whoever holds it. |
++| [18988](https://forum.qubes-os.org/t/18988) Multibooting Qubes | Mostly holds, with two notes below. |
++
++The troubleshooting step of the multiboot guide mounts the other system from dom0, binds the device and process filesystems into it, and runs `grub2-mkconfig` of that system in a chroot. That runs the other system's code as root in dom0, and the guide doesn't warn at that step. Its line `mount --bind /dev/sdY /mnt/boot` can't work, because a device node can't be bind-mounted onto a directory: on a Linux host, the same line failed with `Not a directory` ([multiboot-bind-check.log](multiboot-bind-check.log)). `mount /dev/sdY /mnt/boot` was probably meant.
++
++## The six documentation patches
++
++All six build with Sphinx without new warnings ([sphinx-check.log](sphinx-check.log)). Five are in the findings' proof folders. None was sent upstream. The sixth changed the GUI domain page for finding 01. It is not published, because that fix moved to the Salt formula, and its search step for leftover files would also match the files of `sys-gui-gpu` and `sys-gui-vnc`.
++
++## Setup
++
++- A private Qubes OS 4.3.2 system in a KVM virtual machine with an emulated VT-d IOMMU and a second 40 GB disk, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`. Xen 4.19.6-7, dom0 kernel 6.18.64-1, `qubes-core-dom0` 4.3.53, `qubes-core-admin-client` 4.3.36, template `fedora-44-xfce` with `qubes-core-agent` 4.3.48.
++- The custom persist test ran on a shared Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `bc0c5942-3438-4f30-a797-90a308f0e0b7`, with a throwaway qube only.
++- KSM was on at the host of both systems, and nothing here depends on timing or memory. Whether dom0 had every update from `security-testing` was not checked.
++
++## Files
++
++Except for two logs, each script shares its log's name with a `.sh` extension. The custom persist log came from [13-custom-persist.mainlab.sh](13-custom-persist.mainlab.sh), and the multiboot check has its one command in the log. The PCI run also uses [render_pci_xml.py](render_pci_xml.py). The scripts change dom0. Run them only on a scratch installation. Test qube names, markers and work paths were replaced with neutral ones, such as `test-...` and `<workdir>`. Nothing else was changed.
++
++Models used: runs and reading by Claude Opus 5.5, spot checks by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__templates-updates-proxy/README.md b/proofs/QubesOS__qubes-doc__templates-updates-proxy/README.md
+new file mode 100644
+index 000000000..256b5c94e
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__templates-updates-proxy/README.md
+@@ -0,0 +1,52 @@
++# Templates can reach any web server through the updates proxy, not only the Fedora repositories
++
++The templates page says the firewall qube restricts templates to Fedora repositories by default. On Qubes OS 4.3.2, templates have no net qube, so no firewall qube is involved. Its package manager uses the updates proxy, which forwards to any web server. No security impact is claimed: the text overstates a restriction, and the software installation page already says that the proxy doesn't filter.
++
++## What the pages say
++
++[templates.rst, line 232](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/templates/templates.rst#L232), under "Trusting your templates":
++
++> This is enforced by default (at the firewall qube level), by not allowing any networking connectivity in the default template, except for access to the Fedora repos.
++
++[how-to-install-software.rst, line 254](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/how-to-guides/how-to-install-software.rst#L254), about the updates proxy:
++
++> The http proxy (tinyproxy) does not filter traffic because it is hard to list all the repository mirrors and keep that list up to date).
++
++## Result
++
++From `fedora-44-xfce`, a direct connection fails, and every host tried answers through the proxy ([50-template-proxy.log](50-template-proxy.log)):
++
++```text
++proxy=http://127.0.0.1:8082/
++direct https://example.com/: 000
++direct https://example.com/: failed (exit 6)
++via updates proxy https://example.com/: 200
++via updates proxy https://github.com/: 200
++via updates proxy https://www.torproject.org/: 200
++via updates proxy http://neverssl.com/: 200
++via updates proxy https://mirrors.fedoraproject.org/: 302
++```
++
++The same log shows the default policy: `qubes.UpdatesProxy` from any template goes to `sys-net`. The verifier repeated the check on its own lab. The template had no net qube, a direct connection failed with exit code 6, and `example.com` answered 200 through the proxy (part 3 of [second-lab-2.log](../QubesOS__qubes-doc__recipe-verification-runs/second-lab-2.log)).
++
++| What the page claims | Observed |
++|---|---|
++| No network for templates by default | holds: a direct connection fails |
++| Only the Fedora repositories can be reached | doesn't hold: any host answers through the proxy |
++| Enforced at the firewall qube | doesn't hold: templates have no net qube, and access goes through the `qubes.UpdatesProxy` policy |
++
++## The patch
++
++[0003-templates-the-updates-proxy-does-not-limit-templates.patch](0003-templates-the-updates-proxy-does-not-limit-templates.patch) changes the one line. It distinguishes the default lack of direct network access from unrestricted downloads through the updates proxy. The patch applies to qubes-doc `43dfee9c` and builds without new warnings ([sphinx-check.log](../QubesOS__qubes-doc__recipes-that-held/sphinx-check.log)). It stayed in the tracker because the documentation error has no security impact.
++
++## Setup
++
++A private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`. The template `fedora-44-xfce` had `qubes-core-agent-networking` 4.3.48, and the updates proxy ran in the net qube. The verifier's lab was a second private Qubes OS 4.3.2 system. KSM was on at the host of both, and nothing here depends on timing or memory.
++
++## Files
++
++- [50-template-proxy.sh](50-template-proxy.sh), [50-template-proxy.log](50-template-proxy.log): the check.
++
++Models used: finding and patch by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__usb-controller-address/README.md b/proofs/QubesOS__qubes-doc__usb-controller-address/README.md
+new file mode 100644
+index 000000000..e2969aaac
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__usb-controller-address/README.md
+@@ -0,0 +1,74 @@
++# The USB controller address that the documentation finds belongs to another device in dom0
++
++The section "Finding the right USB controller" of the USB devices page finds the controller's address inside the USB qube. When the USB qube runs in HVM mode, the default, dom0 knows the same controller under another address. So the page's `qvm-pci attach` command assigns whatever dom0 device has the address found inside the qube. In the test, `qvm-pci` accepted dom0's console device without warning. No security impact is claimed: no attacker is involved, but a reader can take a device away from dom0.
++
++## What the page says
++
++The page runs `readlink /sys/bus/usb/devices/usb3` in a terminal of the USB qube. It then takes the address from the printed path and passes it to `qvm-pci attach --persistent` ([section at qubes-doc `43dfee9c`](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/how-to-guides/how-to-use-usb-devices.rst#L119-L168)).
++
++## Result
++
++The lab's xHCI controller with a USB stick sat at `00:04.0` in dom0 and was attached to `sys-usb`. Inside `sys-usb` the same controller is `00:06.0`. Each arm only assigned the device. The target stayed halted, and `qvm-device pci unassign` removed each assignment.
++
++| Arm | Address the method gives | `qvm-pci attach --persistent` | dom0 device at that address |
++|---|---|---|---|
++| 1: the page as written | `00:06.0` | exit code 0 | virtio console `[1af4:1003]` |
++| 2: the changed steps of the patch | `00:04.0` | exit code 0 | the xHCI controller `[1b36:000d]` |
++| 3: the page as written again | `00:06.0` | exit code 0 | virtio console `[1af4:1003]` |
++
++From [32-usb-arms.log](32-usb-arms.log):
++
++```text
++##### ARM 1: page as written
++USB stick on bus 3; readlink /sys/bus/usb/devices/usb3 -> ../../../devices/pci0000:00/0000:00:06.0/usb3
++page: text between /pci0000:00/0000: and /usb3 -> 00:06.0
+++ qvm-pci attach --persistent test-usbtarget dom0:00_06.0
++rc=0
++that dom0 address is:
++00:06.0 Communication controller [0780]: Red Hat, Inc. Virtio console [1af4:1003]
++##### ARM 2: patched page (map the qube's address to dom0 by vendor:device ID)
+++ (USB qube) lspci -n -s 00:06.0
++00:06.0 0c03: 1b36:000d (rev 01)
+++ (dom0) lspci -nn -d 1b36:000d
++00:04.0 USB controller [0c03]: Red Hat, Inc. QEMU XHCI Host Controller [1b36:000d] (rev 01)
++matches in dom0: 1
++```
++
++`xl pci-list` doesn't give the mapping either. For the USB qube it prints nothing, and for its stubdomain it lists the dom0 address of the controller at slot `00.0` ([31-usb-bdf.log](31-usb-bdf.log)).
++
++## What a start of the target did
++
++The first run cleaned up with `qvm-pci detach`, which leaves persistent assignments in place on Qubes OS 4.3, and then started the target qube. The start took the console device away from dom0. dom0's serial log shows `pciback 0000:00:06.0: xen_pciback: seizing device` at 2200.42 s of uptime. In the same second, every SSH session over that device and the root login on its console closed ([incident-com1-excerpt.txt](incident-com1-excerpt.txt)). The target then failed to start, but the device stayed with pciback. dom0 got it back only after a PCI remove and rescan, typed on dom0's VGA console. The arms above were then run without starting the target.
++
++On real hardware, the address may identify another dom0 device or none, depending on the machine.
++
++## The patch
++
++[0001-how-to-use-usb-devices-map-the-USB-qube-s-controller.patch](0001-how-to-use-usb-devices-map-the-USB-qube-s-controller.patch) updates the section. It says that the address is the one inside the USB qube. Then it maps that address to the one in dom0, through the vendor and device ID of the controller: `lspci -n -s <address>` in the USB qube, then `lspci -n -d <vendor>:<device>` in dom0. If dom0 lists more than one controller with that ID, it points to the Qube Manager method of the same page. Arm 2 ran these steps.
++
++The patch applies to qubes-doc `43dfee9c` and builds without new warnings ([sphinx-check.log](../QubesOS__qubes-doc__recipes-that-held/sphinx-check.log)). It stayed in the tracker because the documentation error has no security impact.
++
++The stick was listed, attached, visible in the target and gone after detach ([37-usb-flow.log](37-usb-flow.log)).
++
++## Setup
++
++A private Qubes OS 4.3.2 system in a KVM virtual machine with an emulated VT-d IOMMU, so that PCI passthrough works. dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`, Xen 4.19.6-7. The packages were `qubes-core-dom0` 4.3.53 and `qubes-core-admin-client` 4.3.36. `sys-usb` ran in HVM mode with a QEMU xHCI controller and an emulated USB stick (`46f4:0001`). KSM was on at the host, and nothing here depends on timing or memory. Whether dom0 had every update from `security-testing` was not checked.
++
++## Not tested
++
++- Real hardware, and a USB qube in PVH mode.
++- A PCI bridge between the controller and the root bus. The page covers that case separately.
++- The verifier read the logs and the page again and agreed. Its look at another lab is not used here, because the USB qube there had only the emulated controller of QEMU, not a passed-through one ([source-and-repo-checks-excerpt.log](../QubesOS__qubes-doc__recipe-verification-runs/source-and-repo-checks-excerpt.log)).
++
++## Files
++
++- [31-usb-bdf.sh](31-usb-bdf.sh), [31-usb-bdf.log](31-usb-bdf.log): the first attempt, with the `xl pci-list` output.
++- [incident-com1-excerpt.txt](incident-com1-excerpt.txt): dom0's serial log around the moment the device was taken.
++- [32-usb-arms.sh](32-usb-arms.sh), [32-usb-arms.log](32-usb-arms.log): the three arms.
++- [37-usb-flow.sh](37-usb-flow.sh), [37-usb-flow.log](37-usb-flow.log): the main flow of the page.
++
++The scripts change dom0. Run them only on a scratch installation. Test qube names and work paths were replaced with neutral ones, such as `test-...` and `<workdir>`. Nothing else was changed.
++
++Models used: finding and patch by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__vm-kernels-in-vm-options/README.md b/proofs/QubesOS__qubes-doc__vm-kernels-in-vm-options/README.md
+new file mode 100644
+index 000000000..a545af87e
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__vm-kernels-in-vm-options/README.md
+@@ -0,0 +1,72 @@
++# A qube that boots its own kernel ignores the kernel options set in dom0, and the VM kernels page doesn't say so
++
++ dom0 passes no command line to a qube that boots its own kernel. So the `kernelopts` property and the AppArmor and SELinux features stop working, without a message. In the test, options set in dom0 never reached the qube, and an option set in the template's GRUB configuration did. No security impact is claimed, because no attacker is involved. But a user who hardened a qube from dom0, for example with `qvm-features <qube> apparmor 1`, loses that hardening when following this section.
++
++## What the page says
++
++The top of the page gives an example of setting options from dom0 ([line 53 at qubes-doc `43dfee9c`](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/managing-vm-kernels.rst#L53)):
++
++```text
++[user@dom0 ~]$ qvm-prefs my-appvm kernelopts "swiotlb=10240 apparmor=1 security=apparmor"
++```
++
++The section ["Using kernel installed in the VM"](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/managing-vm-kernels.rst#L286-L295) then sets `virt_mode hvm` and `kernel ''` on a clone of the template. It doesn't mention what happens to these options.
++
++## Why
++
++The libvirt template of qubesd writes the kernel command line only when the `kernel` property of the qube is set ([lines 63-73 of the template at qubes-core-admin `2f4ebb5d`](https://github.com/QubesOS/qubes-core-admin/blob/2f4ebb5db6e6ddb1feae186f2f866e3a6a6e1bf0/templates/libvirt/xen.xml#L63-L73)). With an empty `kernel` property, GRUB inside the qube builds the command line from `/etc/default/grub` of the template.
++
++## Result
++
++Each arm boots a throwaway clone of `fedora-44-xfce` set up as the page says, and prints `/proc/cmdline` inside it:
++
++| Arm | What was set | In the qube's command line |
++|---|---|---|
++| The page as written, [85-kernel-clone.log][l85] | dom0: `kernelopts "testmarker=1"` | `testmarker` absent. The qube booted its own kernel, 7.3.8-200.fc44. |
++| The page as written, [86-kernel-cmdline.log][l86], arm 1 | dom0: `kernelopts "testdom0opt=1"` and the feature `apparmor=1` | `testdom0opt` and `security=apparmor` absent |
++| The patch, [88-kernel-cmdline-patched.log][l88], arm P | the patch's two commands in the template, adding `testgrubopt=1`; the dom0 settings kept | `testgrubopt=1` present, the dom0 options still absent |
++| The patch reverted (same log, arm R) | the added line removed and the GRUB configuration built again | `testgrubopt` absent again |
++
++```text
++##### ARM P (patched page): the two commands of the new note, run as root in the template
++GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX testgrubopt=1"
++grub2-mkconfig rc=0
++testgrubopt in grub.cfg: 18
++start rc=0 after 84s
++cmdline: BOOT_IMAGE=/boot/vmlinuz-7.3.8-200.fc44.x86_64 root=/dev/mapper/dmroot ro root=/dev/mapper/dmroot console=tty0 console=hvc0 swiotlb=8192 noresume clocksource=tsc xen_privcmd.unrestricted testgrubopt=1
++  testdom0opt: absent
++  security=apparmor: absent
++  testgrubopt: present
++```
++
++In [86-kernel-cmdline.log](86-kernel-cmdline.log), arm 2 assumed a `GRUB_CMDLINE_LINUX` line and arm 2b assumed `grubby`. The template had neither. Arm 3 of that log is the page as written again. The patched and reverted arms are in [88-kernel-cmdline-patched.log](88-kernel-cmdline-patched.log).
++
++The non-minimal template already has the GRUB packages and `qubes-kernel-vm-support`, as the page says. dom0 still sets the virtualization mode, memory and vCPUs. With 2 vCPUs and 2000 MB set in dom0, the qube saw 2 CPUs and `MemTotal: 1916040 kB` ([86-kernel-cmdline.log](86-kernel-cmdline.log)).
++
++## The patch
++
++[0006-managing-vm-kernels-say-where-an-in-VM-kernel-takes-.patch](0006-managing-vm-kernels-say-where-an-in-VM-kernel-takes-.patch) adds 7 lines after the `kernel ''` step. They say that the qube takes its kernel and command line from the GRUB configuration in the template, so `kernelopts` and the two features no longer reach it. They give arm P's two commands for adding a Fedora kernel option. The Debian way (`update-grub`) was not tested, so the patch gives only the Fedora example. The patch applies to qubes-doc `43dfee9c` and builds without new warnings ([sphinx-check.log](../QubesOS__qubes-doc__recipes-that-held/sphinx-check.log)). It stayed in the tracker because the documentation error has no security impact.
++
++## Setup
++
++A shared Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `bc0c5942-3438-4f30-a797-90a308f0e0b7`. Xen 4.19.6-7, dom0 kernel 6.18.66-2, `qubes-core-dom0` 4.3.53. The throwaway clones of `fedora-44-xfce` had `qubes-core-agent` 4.3.48, `qubes-kernel-vm-support` 4.3.19 and `grub2-pc` 2.12-66.fc44, and all were removed. KSM was on at the host, and nothing here depends on timing or memory.
++
++## Not tested
++
++Minimal templates, the Debian sections, and booting with `pvgrub2` or `pvgrub2-pvh`.
++
++## Files
++
++- [85-kernel-clone.sh](85-kernel-clone.sh), [85-kernel-clone.log](85-kernel-clone.log): the clone as the page says, and what dom0 still controls.
++- [86-kernel-cmdline.sh](86-kernel-cmdline.sh), [86-kernel-cmdline.log](86-kernel-cmdline.log): the page as written, with options set from dom0.
++- [88-kernel-cmdline-patched.sh](88-kernel-cmdline-patched.sh), [88-kernel-cmdline-patched.log](88-kernel-cmdline-patched.log): the patched and reverted arms.
++
++The scripts change dom0. Run them only on a scratch installation. Test qube names and markers were replaced with neutral ones. Nothing else was changed.
++
++[l85]: 85-kernel-clone.log
++[l86]: 86-kernel-cmdline.log
++[l88]: 88-kernel-cmdline-patched.log
++
++Models used: finding and patch by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__vm-kernels-pvgrub/README.md b/proofs/QubesOS__qubes-doc__vm-kernels-pvgrub/README.md
+new file mode 100644
+index 000000000..c11faa3e2
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__vm-kernels-pvgrub/README.md
+@@ -0,0 +1,59 @@
++# The VM kernels page names a dom0 package that doesn't exist, and gives the PVH boot loader for PV mode
++
++ `sudo qubes-dom0-update pvgrub2-pvh` fails.  The PV loader is in `grub2-xen`, and the PVH loader in `grub2-xen-pvh`. No security impact is claimed.
++
++## What the page says
++
++The notes at the end of "Installing kernel in Fedora VM" ([lines 377-381 at qubes-doc `43dfee9c`](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/managing-vm-kernels.rst#L377-L381)):
++
++```text
++- If you require ``PV`` mode, install ``grub2-xen-pvh`` in dom0 and change the template's kernel to ``pvgrub2-pvh``.
++- If you require ``PVH`` mode, install ``grub2-xen-pvh`` in dom0 and change the kernel to ``pvgrub2-pvh``.
++- To install ``grub2-xen-pvh`` run the command ``sudo qubes-dom0-update pvgrub2-pvh`` in dom0.
++```
++
++The Debian section repeats the PV line with the same command ([line 425](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/advanced-topics/managing-vm-kernels.rst#L425)).
++
++## Result
++
++On a Qubes OS 4.3.2 system ([103-pvgrub.log](103-pvgrub.log)):
++
++| Arm | Command | Result |
++|---|---|---|
++| 1: the page as written | `qubes-dom0-update -y pvgrub2-pvh` | `No match for argument: pvgrub2-pvh`, exit code 1, nothing installed |
++| 2: the patch, for PVH | `qubes-dom0-update -y grub2-xen-pvh` | `grub2-xen-pvh-2.12-4.fc41` installed, and `pvgrub2-pvh` appears in `/var/lib/qubes/vm-kernels/` |
++| 3: the page as written again, after removing the package | `qubes-dom0-update -y pvgrub2-pvh` | `No match for argument: pvgrub2-pvh`, exit code 1 |
++
++Qubes OS 4.3 and Fedora 41 metadata confirmed this on 14 December 2026 ([pvgrub-repo-check.log](pvgrub-repo-check.log)). No package is named `pvgrub2-pvh` or provides it, in any of the three dom0 repositories or in Fedora 41. `grub2-xen-2.12-4.fc41` owns `/var/lib/qubes/vm-kernels/pvgrub2`, the PV loader. `grub2-xen-pvh-2.12-4.fc41` owns `/var/lib/qubes/vm-kernels/pvgrub2-pvh`, the PVH loader.
++
++The verifier repeated both points on its own lab and from the repository metadata (part 3 of [second-lab-2.log](../QubesOS__qubes-doc__recipe-verification-runs/second-lab-2.log), [kali-and-repodata-checks.log](../QubesOS__qubes-doc__recipe-verification-runs/kali-and-repodata-checks.log)):
++
++```text
++No matches found.
++pvgrub2-pvh rc=1
++...
++grub2-xen.x86_64     2.12-4.fc41 qubes-dom0-current
++grub2-xen-pvh.x86_64 2.12-4.fc41 qubes-dom0-current
++grub2-xen* rc=0
++```
++
++## The patch
++
++[0005-managing-vm-kernels-name-the-packages-that-provide-p.patch](0005-managing-vm-kernels-name-the-packages-that-provide-p.patch) corrects both sections. PV mode installs `grub2-xen` and uses the `pvgrub2` kernel. PVH mode installs `grub2-xen-pvh` and uses `pvgrub2-pvh`. The patch applies to qubes-doc `43dfee9c` and builds without new warnings ([sphinx-check.log](../QubesOS__qubes-doc__recipes-that-held/sphinx-check.log)). It stayed in the tracker because the documentation error has no security impact.
++
++## Setup
++
++A private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`, `qubes-core-dom0` 4.3.53. A default install has neither package installed. KSM was on at the host, and nothing here depends on timing or memory.
++
++## Not tested
++
++The PV package `grub2-xen` was not installed, so its file list comes from the repository metadata. No qube was booted with `pvgrub2` or `pvgrub2-pvh`. The Debian sections and minimal templates were not run.
++
++## Files
++
++- [103-pvgrub.sh](103-pvgrub.sh), [103-pvgrub.log](103-pvgrub.log): the three arms.
++- [pvgrub-repo-check.log](pvgrub-repo-check.log): the repository metadata.
++
++Models used: finding and patch by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-doc__vm-update-restart/README.md b/proofs/QubesOS__qubes-doc__vm-update-restart/README.md
+new file mode 100644
+index 000000000..8c08e323e
+--- /dev/null
++++ b/proofs/QubesOS__qubes-doc__vm-update-restart/README.md
+@@ -0,0 +1,98 @@
++# qubes-vm-update doesn't restart service qubes, although the update page says it has the same effect as the Qubes Update tool
++
++The update page says that updating from a dom0 terminal has "the same effect as updating via the Qubes Update tool", and that isn't so. The Qubes Update tool restarts an updated template's service qubes by default. The recommended `qubes-vm-update -T` restarts nothing without `--restart`. Service qubes keep using the template's old root filesystem until they restart. No security impact is claimed.
++
++## What the page says
++
++[how-to-update.rst, lines 113-117](https://github.com/QubesOS/qubes-doc/blob/43dfee9c459220c6460312505deecd9e7cc1e681/user/how-to-guides/how-to-update.rst#L113-L117), in the section "Command-line interface":
++
++```text
++$ qubes-vm-update -T
++...
++Using either of these methods has the same effect as updating via the Qubes Update tool.
++```
++
++## What the code does
++
++The first two rows come from the installed code in [60-vmupdate-src.log](60-vmupdate-src.log):
++
++| Way to update | Restarts the service qubes of an updated template? |
++|---|---|
++| The Qubes Update tool | yes by default: `DEFAULT_RESTART_SERVICEVMS = True` in `qui/updater/updater_settings.py` |
++| `qubes-vm-update` | no: `--no-apply` is the default ("DEFAULT. Do not restart/shutdown any AppVMs."), and `--restart` restarts them |
++| The Salt state `update.qubes-vm` | no: it updates packages inside the template and has no step for other qubes, see [`update/qubes-vm.sls`][sls] |
++
++## Result
++
++Each arm records the service qube's Xen domain ID and root volume status. A changed ID shows a restart.
++
++| Arm | Command | Template update | Service qube afterwards |
++|---|---|---|---|
++| 1: the page as written, on the first lab, [80-vmupdate.log][l80] | `qubes-vm-update -T` | `fedora-44-xfce (success)`, exit code 0 after 246 s | `sys-net`, `sys-firewall` and `sys-usb` still running with `is_outdated=True` |
++| B: the page as written, on the shared lab, [87-vmupdate-restart-clean.log][l87] | `qubes-vm-update --targets <template>` | `tzdata 2026a-1.fc44 -> 2026f-1.fc44` | not restarted: domid 40 before and after, `is_outdated=True` |
++| P: the patch, `--restart` added, [87b-vmupdate-restart-clean.log][l87b] | `qubes-vm-update --targets <template> --restart` | the same | restarted: domid 40 -> 53, `is_outdated=False` |
++| R: the patch reverted (same log) | `qubes-vm-update --targets <template>` | the same | not restarted: domid 53 before and after, `is_outdated=True` |
++
++```text
++##### ARM P: patched page (--restart)
++before: test-svc2 domid=40 state=Running root is_outdated=True
+++ qubes-vm-update --targets test-tpl2 --restart
++rc=0 after 199s
++after:  test-svc2 domid=53 state=Running root is_outdated=False
++##### ARM R: patch reverted (no --restart again)
++before: test-svc2 domid=53 state=Running root is_outdated=True
+++ qubes-vm-update --targets test-tpl2
++rc=0 after 157s
++after:  test-svc2 domid=53 state=Running root is_outdated=True
++```
++
++On the shared lab, `--targets` replaced the page's `-T`. With `-T`, the run would have updated every template there and restarted the service qubes of other users of that lab. Both options only choose the targets, and `--restart` works the same with either. Arms B, P and R used a throwaway clone of `fedora-44-xfce`, with one update made pending by downgrading `tzdata`. A throwaway qube based on it, with the `servicevm` feature, stood in for the net qube.
++
++Two runs in [80-vmupdate.log](80-vmupdate.log) are not used. Its arm 2 updated nothing ("No qube eligible for update"), and its arm 3 never finished and was stopped, so the log ends there. Arm P of [87-vmupdate-restart-clean.log](87-vmupdate-restart-clean.log) never started, because the template was still shutting down. [87b-vmupdate-restart-clean.log](87b-vmupdate-restart-clean.log) continues from there.
++
++## A crash that is already reported
++
++With `--restart` and `--no-progress` together, the command crashes after the update, and nothing is restarted. This is [QubesOS/qubes-issues#9449](https://github.com/QubesOS/qubes-issues/issues/9449), reported on Qubes OS 4.2 and still open. It also happens on 4.3 with `qubes-core-dom0-linux` 4.3.26-1 ([84-vmupdate-isolated.log](84-vmupdate-isolated.log), arm 2):
++
++```text
+++ qubes-vm-update --targets test-tpl --restart --no-progress
++  File "/usr/lib/python3.13/site-packages/vmupdate/vmupdate.py", line 93, in main
++    ret_code_restart = apply_updates_to_appvm(
++        args, independent, templ_statuses, app_statuses, log
++    )
++  File "/usr/lib/python3.13/site-packages/vmupdate/vmupdate.py", line 395, in apply_updates_to_appvm
++    if bool(template_statuses[vm.name]) and vm.klass == "TemplateVM"
++            ~~~~~~~~~~~~~~~~~^^^^^^^^^
++KeyError: 'test-tpl'
++rc=1 after 98s
++```
++
++
++
++## The patch
++
++[0004-how-to-update-qubes-vm-update-restarts-nothing-unles.patch](0004-how-to-update-qubes-vm-update-restarts-nothing-unles.patch) changes three lines. The example becomes `qubes-vm-update -T --restart`, one sentence says what `--restart` does, and the "same effect" sentence names the difference. The patch applies to qubes-doc `43dfee9c` and builds without new warnings ([sphinx-check.log](../QubesOS__qubes-doc__recipes-that-held/sphinx-check.log)). It stayed in the tracker because the documentation error has no security impact.
++
++## Setup
++
++- First lab: a private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`, with `qubes-desktop-linux-manager` 4.3.26 for the Qubes Update tool. The net qube and the disposable firewall and USB qubes were based on `fedora-44-xfce`.
++- Shared lab: a shared Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `bc0c5942-3438-4f30-a797-90a308f0e0b7`. Only throwaway qubes were updated or restarted, and all of them were removed.
++- Both had `qubes-core-dom0-linux` 4.3.26-1, which provides `qubes-vm-update`. KSM was on at the host of both. The arms compare domain IDs, which don't depend on timing.
++
++## Files
++
++- [60-vmupdate-src.log](60-vmupdate-src.log): the options and defaults read from the installed code.
++- [80-vmupdate.sh](80-vmupdate.sh), [80-vmupdate.log](80-vmupdate.log): the page as written on the first lab.
++- [84-vmupdate-isolated.sh](84-vmupdate-isolated.sh), [84-vmupdate-isolated.log](84-vmupdate-isolated.log): the crash of #9449.
++- [87-vmupdate-restart-clean.sh](87-vmupdate-restart-clean.sh), [87-vmupdate-restart-clean.log](87-vmupdate-restart-clean.log), [87b-vmupdate-restart-clean.sh](87b-vmupdate-restart-clean.sh), [87b-vmupdate-restart-clean.log](87b-vmupdate-restart-clean.log): arms B, P and R.
++
++The scripts change dom0 and templates. Run them only on a scratch installation. Test qube names were replaced with neutral ones. Nothing else was changed.
++
++[sls]: https://github.com/QubesOS/qubes-mgmt-salt-dom0-update/blob/320420b88ee3da50b62e37408c65cb2aa8135a1b/update/qubes-vm.sls
++[l80]: 80-vmupdate.log
++[l87]: 87-vmupdate-restart-clean.log
++[l87b]: 87b-vmupdate-restart-clean.log
++
++Models used: finding and patch by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__highstate-input-policy/README.md b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__highstate-input-policy/README.md
+new file mode 100644
+index 000000000..e147daa54
+--- /dev/null
++++ b/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__highstate-input-policy/README.md
+@@ -0,0 +1,73 @@
++# A highstate can reset the USB input choices of Qubes Global Config, but only with a leftover top file
++
++While the `qvm.sys-usb` Salt top file remains enabled, every highstate overwrites the USB input choices saved by Qubes Global Config in dom0. In the test, a USB mouse set to "deny" was back to "ask" after the highstate of the GUI domain page. With the USB keyboard pillar also enabled, a keyboard set to "deny" was back to "allow". No security impact is claimed because the user's own command resets their choice.
++
++**Corrected by the verifier.** The first report said that a default install leaves `qvm.sys-usb` enabled, so that any highstate does this.  Initial setup disables every top file it enabled once its highstate succeeds, and two bare-metal Qubes OS 4.3.2 installs had none enabled. The first lab had ten top files left over in its base image. With those removed, the highstate of the GUI domain page left the Global Config file alone in the verifier's lab.
++
++## When it happens
++
++The top stays enabled in two cases:
++
++- Initial setup failed. Then it skips the step that disables the top files, and its error message suggests running `sudo qubesctl --all state.highstate` again.
++- The user enabled `qvm.sys-usb` by hand, for example to create or change `sys-usb` with Salt.
++
++To check a system, list the enabled top files in dom0:
++
++```sh
++ls /srv/salt/_tops/base/
++```
++
++If `qvm.sys-usb.top` is there, the next highstate rewrites `/etc/qubes/policy.d/50-config-input.policy`. To keep the Global Config choices, disable it with `sudo qubesctl top.disable qvm.sys-usb`.
++
++## Result
++
++The first lab, with the leftover top files ([21-guiBC.log](21-guiBC.log), [21-guiB-highstate.log](21-guiB-highstate.log)):
++
++| Step | `qubes.InputMouse` from `sys-usb` to dom0 |
++|---|---|
++| The user saves "USB mouse: deny" with the save code of Global Config | denied, by line 6 of `50-config-input.policy` |
++| The page's commands run again, after `admin-global-permissions` was changed to `ro` | ask, by line 1 of the rewritten file |
++
++Salt's report for the state:
++
++```text
++          ID: sys-usb-input-proxy
++    Function: file.managed
++        Name: /etc/qubes/policy.d/50-config-input.policy
++      Result: True
++     Comment: File /etc/qubes/policy.d/50-config-input.policy updated
++```
++
++The verifier's lab ([second-lab-1.log](../QubesOS__qubes-doc__recipe-verification-runs/second-lab-1.log), part 0):
++
++| Case | `50-config-input.policy` after the highstate |
++|---|---|
++| 0a: the leftover tops, the file in the format of Global Config with all three devices denied | rewritten: mouse `ask`, keyboard `deny` |
++| 0b: the same, with the `qvm.usb-keyboard` pillar also enabled | rewritten: mouse `ask`, keyboard `allow` |
++| 0c: the leftover tops disabled, then the GUI domain page's highstate | unchanged: all three devices still denied |
++
++The corrected precondition follows from [`tasks.py` of qubes-anaconda-addon, lines 284-293](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/service/tasks.py#L284-L293). After a successful highstate, it disables each state it enabled, but it leaves pillar tops such as `qvm.usb-keyboard` enabled. The two bare-metal systems are in [source-and-repo-checks-excerpt.log](../QubesOS__qubes-doc__recipe-verification-runs/source-and-repo-checks-excerpt.log).
++
++## Why a code fix needs a maintainer decision
++
++`qvm/sys-usb.sls` manages the whole file with `file.managed`, and Qubes Global Config saves its choices in the same file. Leaving an existing file alone would break the documented `qvm.usb-keyboard` route, which relies on the state rewriting it. No patch was written.
++
++Related reports: [QubesOS/qubes-issues#10550](https://github.com/QubesOS/qubes-issues/issues/10550) and [#9433](https://github.com/QubesOS/qubes-issues/issues/9433), both open, show Global Config rejecting the lines that this state writes. Nothing was sent upstream.
++
++## Setup
++
++- First lab: a private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`. It had `qubes-mgmt-salt-dom0-virtual-machines` 4.3.19-1, and Global Config came from `qubes-desktop-linux-manager` 4.3.26-1.
++- Verifier's lab: another private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `aab5f20d-b801-4e36-ba25-5314e6b8789c`, with the same Salt formula package.
++- Two bare-metal Qubes OS 4.3.2 systems, read only. KSM was off on them, and on at the host of both virtual machines. Nothing here depends on timing or memory.
++
++## Files
++
++- [21-guiBC.sh](21-guiBC.sh), [21-guiBC.log](21-guiBC.log): the Global Config save, the highstate and the result. The last part of the log, C and C2, belongs to the revert record in [QubesOS__qubes-doc__gui-domain-revert-leaves-policy](../QubesOS__qubes-doc__gui-domain-revert-leaves-policy/README.md).
++- [21-guiB-highstate.log](21-guiB-highstate.log): the full Salt output of that highstate.
++- The verifier's runs and the bare-metal check are in [QubesOS__qubes-doc__recipe-verification-runs](../QubesOS__qubes-doc__recipe-verification-runs/README.md).
++
++The scripts change dom0. Run them only on a scratch installation. Test qube names and work paths were replaced with neutral ones, such as `test-...` and `<workdir>`. Nothing else was changed.
++
++Models used: finding by Claude Opus 5.5, verification and correction by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/forum__11786__arkenfox-autoconfig/README.md b/proofs/forum__11786__arkenfox-autoconfig/README.md
+new file mode 100644
+index 000000000..1b1345ab8
+--- /dev/null
++++ b/proofs/forum__11786__arkenfox-autoconfig/README.md
+@@ -0,0 +1,62 @@
++# The arkenfox forum guide turns a preferences file into code that Firefox ESR runs with full privileges
++
++The [forum guide to hardened Firefox profiles in disposables](https://forum.qubes-os.org/t/11786) converts the arkenfox preferences file into an AutoConfig file. The original `user.js` only sets preferences. AutoConfig is JavaScript that Firefox runs at every start, and Firefox ESR, the guide's browser, runs it with full privileges. The guide's conversion keeps any line that contains `user_pref`, so code on such a line runs in every qube based on the template. A test with a harmless stand-in file showed this on Qubes OS 4.3.2.
++
++No Qubes OS boundary is crossed, because the code stays inside the template and its qubes. The guide doesn't warn that whoever controls the download can run Firefox code, not just set preferences. The guide downloads the file from the moving `master` branch and doesn't pin a release.
++
++## What the guide does
++
++The guide's title is "Automatically install extensions and configure new (dispvm) hardened Firefox profiles with arkenfox user.js and policies". Section 1 downloads `user.js` in a disposable, copies it into the template and runs these two lines there, as root:
++
++```sh
++cat $user_js | grep "user_pref" | grep -v "// user_pref" >> $firefox_cfg
++sed -i 's/user_pref/pref/g' $firefox_cfg
++```
++
++A file `autoconfig.js` then points Firefox ESR at `firefox.cfg`. The guide links Mozilla's page on AutoConfig, but it doesn't say that the file is executed. Regular Firefox releases have run AutoConfig in a sandbox since Firefox 62. Mozilla left ESR out of that in 2018 ([bug 1455601](https://bugzilla.mozilla.org/show_bug.cgi?id=1455601): "We are not sandboxing on the ESR"), and the test below shows that ESR 153 still runs such code.
++
++## Result
++
++The stand-in had one extra line that carries a statement after a normal preference. The statement only creates an empty marker file in `/tmp`. Firefox ESR 153.9.0esr started once in each arm ([111-arkenfox.log](111-arkenfox.log)):
++
++| Arm | How the file was used | Marker file created |
++|---|---|---|
++| Control | as a profile's `user.js`, the way arkenfox intends | no |
++| The guide | converted with the guide's two lines into `firefox.cfg` | yes |
++| A stricter conversion | only lines that are exactly one `user_pref(...)` call kept | no |
++| The guide again | the guide's two lines | yes |
++
++```text
++##### guide arm: Firefox started normally (fresh profile)
++firefox exit 0
++marker: -rw-r--r-- 1 user user 0 Dec 14 12:26 /tmp/test-autoconfig-ran
++##### safer conversion: keep only lines that are a single user_pref(...) call
++marker: ls: cannot access '/tmp/test-autoconfig-ran': No such file or directory
++```
++
++ The real arkenfox file was not reviewed.
++
++## Safer ways for the guide
++
++- Download a tagged arkenfox release instead of `master`, and check it.
++- Convert with a strict pattern, as the third arm did:
++
++  ```sh
++  grep -E '^user_pref\("[^"]+", *(true|false|-?[0-9]+|"[^"]*")\);[[:space:]]*$' "$user_js" | sed 's/^user_pref/pref/' >> "$firefox_cfg"
++  ```
++
++- Use Firefox's enterprise policies (`policies.json`, Section 2 of the same guide). Policies are data, not code.
++
++## Setup
++
++A private Qubes OS 4.3.2 system in a KVM virtual machine, dom0 boot_id `c23bb9db-a6e7-4fe0-ac53-279b693b9ebc`. The test ran in a throwaway clone of `debian-13-xfce` with `firefox-esr` 153.9.0esr-1~deb13u1, which was removed afterwards. KSM was on at the host, and nothing here depends on timing or memory. The guide was read on 14 December 2026, when it was rank 18 of the forum's guides by views (14,086 views). Its first post was last edited on 22 January 2023.
++
++## Files
++
++- [111-arkenfox.sh](111-arkenfox.sh), [111-arkenfox.log](111-arkenfox.log): the four arms. The script changes a template. Run it only in a throwaway clone.
++
++Test qube names were replaced with neutral ones. Nothing else was changed.
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/forum__19071__kali-archive-key/README.md b/proofs/forum__19071__kali-archive-key/README.md
+new file mode 100644
+index 000000000..31aba1c64
+--- /dev/null
++++ b/proofs/forum__19071__kali-archive-key/README.md
+@@ -0,0 +1,58 @@
++# The Kali template forum guide installs a key that can't verify the Kali repository any more
++
++The guide is "Creating a Kali Linux TemplateVM", [forum topic 19071](https://forum.qubes-os.org/t/19071). It fetches the archive key from `keys.openpgp.org` and installs it in the template, and today that step exports an empty key file. Another keyserver returns the 2012 key, but Kali has signed its archive with a newer key since April 2025. So a template built with the guide can't verify Kali's repository index. No security impact is claimed: apt refuses an index it can't verify, so nothing unsigned is installed. A reader might mark the repository as trusted to bypass the error.
++
++## What the guide says
++
++Section "Get Kali Linux PGP key", step 1, in a disposable:
++
++```sh
++gpg --keyserver hkps://keys.openpgp.org --recv-key 44C6513A8E4FB3D30875F758ED444FF07D8D0BF6
++gpg --list-keys --with-fingerprint 44C6513A8E4FB3D30875F758ED444FF07D8D0BF6
++gpg --export --armor 44C6513A8E4FB3D30875F758ED444FF07D8D0BF6 > kali-key.asc
++```
++
++The key is then installed in the template as `/etc/apt/trusted.gpg.d/kali-key.gpg`.
++
++## Result
++
++Checked on a Linux host against the real Kali archive index `kali-rolling/InRelease`, dated 14 December 2026 12:15 UTC. The first row is from run 1 of [kali-key-check.log](kali-key-check.log), the others from run 2:
++
++| Step | Result |
++|---|---|
++| Step 1 as written | `new key but contains no user ID - skipped`, then `WARNING: nothing exported`. The key file is empty. |
++| The same key from `keyserver.ubuntu.com` | "Kali Linux Repository", created 2012-03-05, expires 2027-02-04 |
++| Today's index, checked with that key only | `Can't check signature: No public key`, `gpgv` exit code 2. The index is signed with key `827C8569F2518CC677FECA1AED65462EC8D5E4C5`. |
++| The same index, checked with Kali's current keyring from `archive.kali.org` | `Good signature from "Kali Linux Archive Automatic Signing Key (2025)"`, exit code 0 |
++
++```text
++--- verified with the guide's key only
++gpgv rc=2
++gpgv: Signature made Mon 14 Dec 2026 12:15:23 PM UTC
++gpgv:                using RSA key 827C8569F2518CC677FECA1AED65462EC8D5E4C5
++gpgv: Can't check signature: No public key
++```
++
++The first run didn't follow a redirect, so its `gpgv` output is excluded. The verifier reproduced every result on another host ([kali-and-repodata-checks.log](../QubesOS__qubes-doc__recipe-verification-runs/kali-and-repodata-checks.log)). Both runs measured the SHA-1 `603374c107a90a69d983dbcb4d31e0d6eedfc325` for the current keyring, the checksum that Kali gives in its [announcement of the new key](https://www.kali.org/blog/new-kali-archive-signing-key/). That key was created on 17 April 2025.
++
++## What else the guide changes
++
++The guide warns, correctly, that adding repositories extends trust to their providers. It also puts the key in `trusted.gpg.d`, where apt accepts it for every repository of the template, not only for Kali's. A `signed-by=` option in the sources line would limit it. In a template that uses only Kali's repositories, that difference is small.
++
++## A suggested correction for the guide
++
++In the disposable, download `https://archive.kali.org/archive-keyring.gpg` and compare its SHA-1 with Kali's announcement. Check that `gpg --show-keys archive-keyring.gpg` lists `827C 8569 F251 8CC6 77FE CA1A ED65 462E C8D5 E4C5`. Then copy it to the template as `/usr/share/keyrings/kali-archive-keyring.gpg` and name it with `signed-by=` in the Kali sources line. These steps were not run in a template.
++
++## Setup
++
++The checks ran outside Qubes OS, on a Linux host with GnuPG, because the result depends only on the key and the repository's signature. No template was built. The guide was read on 14 December 2026, when it was rank 17 of the forum's guides by views (15,242 views). Its first post was last edited on 15 August 2023.
++
++## Files
++
++- [kali-key-check.sh](kali-key-check.sh), [kali-key-check.log](kali-key-check.log): the two runs.
++
++Work paths were replaced with `<workdir>`. Nothing else was changed.
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/forum__38868__live-mode-persistence-claim/README.md b/proofs/forum__38868__live-mode-persistence-claim/README.md
+new file mode 100644
+index 000000000..6cb1e4b02
+--- /dev/null
++++ b/proofs/forum__38868__live-mode-persistence-claim/README.md
+@@ -0,0 +1,37 @@
++# The dom0 "live mode" forum guide promises that a reboot removes an attacker from dom0, and its own setup doesn't give that
++
++The forum guide "Qubes OS live mode. dom0 in RAM. Non-persistent Boot. RAM-Wipe. Protection against forensics." ([forum topic 38868](https://forum.qubes-os.org/t/38868)) says that an attacker in dom0 can't make persistent changes, and that a reboot wipes the attacker out. The guide and script contradict that claim for an attacker with root in dom0. Qube storage persists, and root can remount the disk beneath dom0's root filesystem read-write. No new attack is claimed: root in dom0 already controls the whole system. The promised protection could lead a reader to skip a reinstall after a suspected dom0 compromise.
++
++## What the guide says
++
++From the first post, as fetched on 14 December 2026:
++
++> Even if a genius attacker gets into dom0, he won't be able to make any persistent changes because your **root is mounted read‑only**, and a **reboot will wipe out the attacker**!
++
++## Why it doesn't hold
++
++Each point follows from the guide's text or from the script [`anti-forensic.sh` at commit `6fc59363`](https://github.com/nullnullseven/qubes-antiforensic-modes/blob/6fc593636d68ac85f306b260d2e28a668dcf1812/anti-forensic.sh). 
++
++| What the guide relies on | What still persists | Source |
++|---|---|---|
++| The live modes keep dom0's root filesystem in RAM | Templates and qubes in the default `vm-pool` keep their changes. The guide says so itself: "vm-pool = persistent mode (even if dom0 in amnesic mode!)". Their volumes are block devices of dom0, so root in dom0 can change them, and the next boot starts the qubes from the changed volumes. | the guide's first post |
++| The disk under the overlay is mounted read-only | A read-only mount is a mount option, not a read-only device. Root can mount it read-write again, or open the logical volume directly. | the script, lines 305-307 |
++| `/boot` and the GRUB configuration get the immutable flag in the live modes | Root can clear that flag. The script's own persistent mode does so. | the script, lines 211-215 |
++
++Live modes discard accidental changes to dom0's root filesystem. Qubes in the `varlibqubes` pool lose their changes at shutdown. They don't stop a deliberate attacker who has root in dom0.
++
++## What the reader also gives up
++
++Running the script means trusting its author with dom0, like any other code run there. It changes `/etc/grub.d/40_custom`, adds dracut modules and can resize dom0's root volume. The guide asks for a backup first, but it doesn't mention this trust.
++
++## A suggested correction for the guide
++
++"Changes to dom0's root filesystem during a live session are discarded at reboot. This does not protect against an attacker who already has root in dom0: they can mount the disk read-write again or change templates in vm-pool, which stay persistent."
++
++## How this was checked
++
++The guide and the script at commit `6fc593636d68ac85f306b260d2e28a668dcf1812` were read on 14 December 2026. The script was not installed or booted, because it rewrites dom0's boot path and needs a reboot into each mode. The guide was then rank 27 of the forum's guides by views (12,000 views). Its first post was last edited on 19 September 2026.
++
++Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the text by GPT 6.3 Astra.
++
++Written with AI assistance.

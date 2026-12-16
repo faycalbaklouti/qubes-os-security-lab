@@ -94,3 +94,8 @@ Model record for this fix: reading the record and editing the item by Claude Opu
 | issue | written or skipped and why | council result | queue item |
 |---|---|---|---|
 | QubesOS/qubes-issues#11321 | written; second hold answered (models record corrected; page republish left to the orchestrator) | clean, round 3 (title and body) | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-2-qubes-issues-11321.json |
+
+
+## #11363 writer run 6 (16 Dec, 09:38Z)
+
+prose_writer.py ran once more with the brief's exact command, starting at 09:38:53Z on Claude Fable 5.1, which the gate named. Fable 5.1 answered "400 Operation not allowed" three times (twice on the anthropic route, once on ai-gateway-anthropic). The refusal fallback, Claude Opus 5.5, read the files and was then refused by its cyber safeguard at 09:39:55Z (exit 4). No text was written, so #11363 stays as first posted. Details are in ISSUE-qubes-issues-11363/STOPPED.md. Nothing else changed. Lane session model: Claude Opus 5.5. Nothing was posted, and no VMs were started.

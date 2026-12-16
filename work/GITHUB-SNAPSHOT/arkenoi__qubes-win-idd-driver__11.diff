@@ -1,8 +1,27 @@
 diff --git a/dom0/12-install-policy-tagged.sh b/dom0/12-install-policy-tagged.sh
-index b2d76de30..fe13f041f 100644
+index b2d76de30..0c194ef00 100644
 --- a/dom0/12-install-policy-tagged.sh
 +++ b/dom0/12-install-policy-tagged.sh
-@@ -59,12 +59,15 @@ admin.vm.property.Set *  $DEV  @tag:win-idd-testbed  allow target=dom0
+@@ -7,7 +7,7 @@
+ #
+ # Grants <dev-qube> control over every qube tagged `win-idd-testbed`, and lets it
+ # TAG qubes itself (admin.vm.tag.Set) so new test qubes need no dom0 round trip.
+-# Everything stays scoped to that tag: untagged qubes are unaffected.
++# Everything stays scoped to that tag and to the qubes it created: other qubes are unaffected.
+ #
+ # Usage: sudo ./12-install-policy-tagged.sh <dev-qube> [qube-to-tag ...]
+ #   e.g. sudo ./12-install-policy-tagged.sh win-idd-mgmt win-idd-test win10-fresh win11-fresh
+@@ -19,7 +19,8 @@ POLICY=/etc/qubes/policy.d/29-win-idd-testbed.policy   # 29 = before the name-ba
+ 
+ cat > "$POLICY" <<EOF
+ # Tag-based testbed access for the qubes-win-idd kit. Installed by
+-# dom0/12-install-policy-tagged.sh. Scope: qubes tagged win-idd-testbed only.
++# dom0/12-install-policy-tagged.sh. Scope: qubes tagged win-idd-testbed, plus the tags of the
++# qubes $DEV created.
+ qubes.VMShell         *  $DEV  @tag:win-idd-testbed  allow
+ qubes.VMExec          *  $DEV  @tag:win-idd-testbed  allow
+ qubes.Filecopy        *  $DEV  @tag:win-idd-testbed  allow
+@@ -59,12 +60,14 @@ admin.vm.property.Set *  $DEV  @tag:win-idd-testbed  allow target=dom0
  admin.vm.Console      *  @adminvm  @tag:win-idd-testbed  allow target=dom0
  admin.vm.Console      *  $DEV      @tag:win-idd-testbed  allow target=dom0
  
@@ -12,23 +31,22 @@ index b2d76de30..fe13f041f 100644
 -admin.vm.tag.Set      *  $DEV  @anyvm  allow target=dom0
 -admin.vm.tag.Remove   *  $DEV  @anyvm  allow target=dom0
 -admin.vm.tag.List     *  $DEV  @anyvm  allow target=dom0
-+# Let the dev qube admit the qubes IT CREATED to the testbed without another dom0 visit.
-+# Qubes tags those created-by-$DEV, a tag no qube can set. Every rule above and every
-+# local.Win* service is gated on win-idd-testbed, so letting $DEV set that tag on any qube
-+# would give it VMShell and property.Set on every qube. Tag other qubes from dom0 with
-+# this script's arguments.
-+admin.vm.tag.Set      +win-idd-testbed  $DEV  @tag:created-by-$DEV  allow target=dom0
-+admin.vm.tag.Remove   +win-idd-testbed  $DEV  @tag:win-idd-testbed  allow target=dom0
-+admin.vm.tag.List     *                 $DEV  @tag:created-by-$DEV  allow target=dom0
-+admin.vm.tag.List     *                 $DEV  @tag:win-idd-testbed  allow target=dom0
++# Let the dev qube tag/untag the qubes it created, so a newly created test qube can be
++# admitted to the testbed without another dom0 visit. Qubes OS tags each of them
++# created-by-$DEV, which only dom0 can set or remove. Never @anyvm: every rule above is
++# keyed on win-idd-testbed, so tagging any qube would extend all of them to it.
++admin.vm.tag.Set      *  $DEV  @tag:created-by-$DEV  allow target=dom0
++admin.vm.tag.Remove   *  $DEV  @tag:created-by-$DEV  allow target=dom0
++admin.vm.tag.List     *  $DEV  @tag:created-by-$DEV  allow target=dom0
++admin.vm.tag.List     *  $DEV  @tag:win-idd-testbed  allow target=dom0
  
  # dom0 helper services already installed by 04/07/10-install-*.sh. The services
  # themselves resolve their target from the qrexec argument, so a tag-scoped rule
 diff --git a/dom0/15-install-window-screenshot-service.sh b/dom0/15-install-window-screenshot-service.sh
-index 742ab9c99..8f0d9f0f5 100755
+index 742ab9c99..94e88d259 100755
 --- a/dom0/15-install-window-screenshot-service.sh
 +++ b/dom0/15-install-window-screenshot-service.sh
-@@ -25,12 +25,9 @@
+@@ -25,24 +25,16 @@
  # window's on-screen rectangle, records which rule matched each capture, and on no-match prints
  # WHICH failure mode occurred instead of returning an empty tar for the next reader to misdiagnose.
  #
@@ -38,13 +56,10 @@ index 742ab9c99..8f0d9f0f5 100755
 -# harmless if the case never occurs (it runs only when the trusted rule matched nothing, and only
 -# over windows with no owner property), and its use is recorded in the manifest so a reader can
 -# see a heuristic match for what it is. Do not cite it as evidence of anything.
-+# There is no title fallback. A window with no _QUBES_VMNAME is a dom0 window (qubes-guid sets
-+# the property on every window it creates), so matching such windows by title captured dom0's
-+# own windows whenever a halted tagged qube's name appeared in their title.
- #
+-#
  # local.WinFullScreen remains justified for exactly two things and should be used for nothing
  # else: override-redirect windows (menus/tooltips, absent from _NET_CLIENT_LIST) and dom0-side
-@@ -38,11 +35,8 @@
+ # rendering defects that are only visible in the composited desktop.
  #
  # SECURITY
  # Target is the qrexec +argument, gated by the win-idd-testbed tag (dom0-set, unforgeable from a
@@ -53,12 +68,22 @@ index 742ab9c99..8f0d9f0f5 100755
 -# at all, is restricted to windows whose _QUBES_VMNAME is ABSENT (never one owned by a different
 -# qube), and every captured window is recorded in a manifest with the rule that matched it, so a
 -# reader can tell a trusted match from a heuristic one instead of having to assume.
-+# VM) — same gate as 04. Windows are selected only by _QUBES_VMNAME, which the gui-daemon sets
-+# and the guest cannot influence, and every captured window is recorded in a manifest.
++# VM) — same gate as 04. Windows are selected by _QUBES_VMNAME alone, which the gui-daemon sets
++# on every qube window and the guest cannot influence. There is no title fallback: a title does
++# not say which qube owns a window, so matching titles would return dom0's own windows. Every
++# captured window is recorded in a manifest.
  #
  # Remove when finished:
  #   sudo rm /etc/qubes-rpc/local.WinWindowShot /etc/qubes/policy.d/30-win-idd-windowshot.policy
-@@ -172,23 +166,14 @@ for wid in $clients; do
+@@ -165,30 +157,18 @@ capture() {  # capture <client-id> <rule>
+     fi
+ }
+ 
+-# Pass 1 — the trusted rule.
++# Select the target's own windows by _QUBES_VMNAME.
+ for wid in $clients; do
+     scanned=$((scanned+1))
+     [ "$(owner_of "$wid")" = "$VM" ] || continue
      capture "$wid" "_QUBES_VMNAME"
  done
  
@@ -74,9 +99,6 @@ index 742ab9c99..8f0d9f0f5 100755
 -    done
 -fi
 -
-+# Windows with no _QUBES_VMNAME belong to dom0 itself (qubes-guid sets _QUBES_VMNAME on every
-+# guest and stubdomain window at creation time), so never fall back to matching WM_NAME on
-+# ownerless windows: a halted testbed VM named e.g. "Terminal" would match dom0 windows.
  if [ "$i" -eq 0 ]; then
      # Distinguish the failure modes instead of returning an empty tar that reads as "no windows".
      echo "no window found for '$VM'." >&2
@@ -88,24 +110,10 @@ index 742ab9c99..8f0d9f0f5 100755
      exit 1
  fi
 diff --git a/mgmt/10-win-idd-all.policy b/mgmt/10-win-idd-all.policy
-index f7b8a92dc..7528caf04 100644
+index f7b8a92dc..78fbee237 100644
 --- a/mgmt/10-win-idd-all.policy
 +++ b/mgmt/10-win-idd-all.policy
-@@ -97,9 +97,10 @@ admin.vm.tag.Get                     *  win-idd-mgmt  @tag:qwt-bench
- admin.vm.tag.List                    *  win-idd-mgmt  @tag:created-by-win-idd-mgmt  allow target=dom0
- admin.vm.tag.List                    *  win-idd-mgmt  @tag:win-idd-testbed          allow target=dom0
- admin.vm.tag.List                    *  win-idd-mgmt  @tag:qwt-bench                 allow target=dom0
--admin.vm.tag.Set                     *  win-idd-mgmt  @tag:created-by-win-idd-mgmt  allow target=dom0
--admin.vm.tag.Set                     *  win-idd-mgmt  @tag:win-idd-testbed          allow target=dom0
--admin.vm.tag.Set                     *  win-idd-mgmt  @tag:qwt-bench                 allow target=dom0
-+# Only the testbed tag, and only on qubes this qube created: every grant in this file is
-+# keyed on these tags, so setting them (or any tag another policy trusts) on other qubes
-+# would extend all of it to them.
-+admin.vm.tag.Set                     +win-idd-testbed  win-idd-mgmt  @tag:created-by-win-idd-mgmt  allow target=dom0
- admin.vm.tag.Remove                  *  win-idd-mgmt  @tag:created-by-win-idd-mgmt  allow target=dom0
- admin.vm.tag.Remove                  *  win-idd-mgmt  @tag:win-idd-testbed          allow target=dom0
- admin.vm.tag.Remove                  *  win-idd-mgmt  @tag:qwt-bench                 allow target=dom0
-@@ -193,10 +194,6 @@ admin.vm.firewall.Reload             *  win-idd-mgmt  @tag:qwt-bench
+@@ -193,10 +193,6 @@ admin.vm.firewall.Reload             *  win-idd-mgmt  @tag:qwt-bench
  admin.Events                         *  win-idd-mgmt  @tag:created-by-win-idd-mgmt  allow target=dom0
  admin.Events                         *  win-idd-mgmt  @tag:win-idd-testbed          allow target=dom0
  admin.Events                         *  win-idd-mgmt  @tag:qwt-bench                 allow target=dom0

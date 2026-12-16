@@ -23,3 +23,10 @@ The gate state (/srv/lanes/.fable.state) still named Claude Opus 5.5, not Fable 
 - Run 2 (06:26Z): WRITER-FAILED, "refused by the model's cyber safeguards; models claude-opus-5-5" (exit 4).
 
 That is the second refusal, so the item stays skipped. No text, no council round, no queue item. Logs: writer-v3.log and writer-v3b.log in the local work folder on aws2.
+
+## Retry, 16 Dec 09:38-09:40 UTC (orchestrator resume: gate named Claude Fable 5.1 since 09:21Z)
+
+- Command: prose_writer.py exactly as the brief gives it, from the same FACTS.md (md5 712f2fef..., the wrapped copy, identical to FACTS.wrapped.md here).
+- Model: the gate had switched back to Claude Opus 5.5 by run time (/srv/lanes/.fable.state read "up 1797413946 anthropic/claude-opus-5-5" right after the run), so prose_writer.py started on anthropic/claude-opus-5-5 and reported "WRITER-OUT body.md model=claude-opus-5-5", exit 0.
+- Error: no text. The output was only the session's opening routing line ("I read this as a request to follow instructions in PROMPT.md - first I'll read it. ..."), 129 bytes, no issue body. The session went idle after that line, and prose_writer.py took it as the final text. Kept as writer-v4-output.md in the local work folder on aws2; log writer-v4.log.
+- Result: no body, no council round, no queue item. linuxboot/heads#2280 stays as first posted. Not retried: the resume asked for one more run.

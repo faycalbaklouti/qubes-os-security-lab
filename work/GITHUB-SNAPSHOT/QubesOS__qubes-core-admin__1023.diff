@@ -1,13 +1,13 @@
 diff --git a/qubes/api/misc.py b/qubes/api/misc.py
-index 3bf5c1d40..7712df5d2 100644
+index 3bf5c1d40..5bcf87751 100644
 --- a/qubes/api/misc.py
 +++ b/qubes/api/misc.py
 @@ -29,6 +29,9 @@
  import qubes.vm.dispvm
  import qubes.vm.qubesvm
  
-+# Templates announce under 100 entries; cap untrusted QubesDB key count.
-+MAX_FEATURES_REQUEST = 1024
++# Templates request fewer than 100 features in one call.
++MAX_REQUESTED_FEATURES = 1024
 +
  
  class QubesMiscAPI(qubes.api.AbstractQubesAPI):
@@ -17,14 +17,14 @@ index 3bf5c1d40..7712df5d2 100644
  
          keys = self.src.untrusted_qdb.list(prefix)
 +        self.enforce(
-+            len(keys) <= MAX_FEATURES_REQUEST,
-+            reason="Too many requested features",
++            len(keys) <= MAX_REQUESTED_FEATURES,
++            reason="Too many features requested",
 +        )
          try:
              untrusted_features = {
                  key[len(prefix) :]: self.src.untrusted_qdb.read(key).decode(
 diff --git a/qubes/tests/api_misc.py b/qubes/tests/api_misc.py
-index e3b62f269..4ee8e8f52 100644
+index e3b62f269..275a3b2b2 100644
 --- a/qubes/tests/api_misc.py
 +++ b/qubes/tests/api_misc.py
 @@ -147,6 +147,32 @@ def test_003_features_request_invalid2(self):
@@ -33,12 +33,12 @@ index e3b62f269..4ee8e8f52 100644
  
 +    def test_004_features_request_too_many(self):
 +        qdb_entries = {
-+            f"/features-request/supported-rpc.test.{i}": b"1"
-+            for i in range(qubes.api.misc.MAX_FEATURES_REQUEST + 1)
++            "/features-request/feature{}".format(i): b"1"
++            for i in range(qubes.api.misc.MAX_REQUESTED_FEATURES + 1)
 +        }
 +        self.configure_qdb(qdb_entries)
 +        with self.assertRaisesRegex(
-+            qubes.exc.ProtocolError, "Too many requested features"
++            qubes.exc.ProtocolError, "Too many features requested"
 +        ):
 +            self.call_mgmt_func(b"qubes.FeaturesRequest")
 +        self.assertEqual(self.app.mock_calls, [])
@@ -49,8 +49,8 @@ index e3b62f269..4ee8e8f52 100644
 +
 +    def test_005_features_request_max(self):
 +        qdb_entries = {
-+            f"/features-request/supported-rpc.test.{i}": b"1"
-+            for i in range(qubes.api.misc.MAX_FEATURES_REQUEST)
++            "/features-request/feature{}".format(i): b"1"
++            for i in range(qubes.api.misc.MAX_REQUESTED_FEATURES)
 +        }
 +        self.configure_qdb(qdb_entries)
 +        response = self.call_mgmt_func(b"qubes.FeaturesRequest")

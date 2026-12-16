@@ -12,7 +12,7 @@ One commit that replaces the PR's only commit, plus a new title and a new body. 
 | tree | `4e0ce03140b6cd7158336905a6c688f6b7093753`, the tree of the clean shape round and the tree built and booted in the proof |
 | bundle | `qubes-vmm-xen-pr226.bundle` (sha256 `49f69b29667261141cc7ea1ad3dbbe485511ca060b52bd0ef27ddb389f43937e`): `refs/heads/fix/domctl-createdomain-lock-leak` at `61a1cd4a2849b58480aab9747a9998b32f3feba8`, prerequisite `b65c59ed05bc` |
 | title | `title.txt`: `Fix domctl lock leak in sequential domid patch [bug:low]` (was `... [bug:mid]`; the priority judge's tag, shared with QubesOS/qubes-issues#11354) |
-| body | `body.md`, which replaces the whole description; replace `PROOF_URL` with the permalink of proofs/QubesOS__qubes-vmm-xen__226/README.md once published |
+| body | `body.md`, which replaces the whole description; replace `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a293de8d30535ee6a779132c08e324dd83a55ab2/proofs/QubesOS__qubes-vmm-xen__226/README.md` with the permalink of proofs/QubesOS__qubes-vmm-xen__226/README.md once published |
 
 Before the push, check that nothing moved:
 

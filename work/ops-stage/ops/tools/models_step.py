@@ -115,7 +115,8 @@ def list_models(item_ids):
                     return True
                 print(f'MODELS-FAIL {listed[0][0]}: gate push failed: {error}', flush=True)
                 return False
-        shas = {folder: ssh('aws', f'cd {TRACKER} && git log -1 --format=%H origin/main -- proofs/{folder}/README.md').stdout.strip()
+        # The newest commit that touched any file of the folder: a later commit may add files without touching the README.
+        shas = {folder: ssh('aws', f'cd {TRACKER} && git log -1 --format=%H origin/main -- proofs/{folder}/').stdout.strip()
                 for _, _, folder in listed}
     for item_id, item, folder in listed:
         print(point_at(item_id, item, folder, shas[folder]), flush=True)

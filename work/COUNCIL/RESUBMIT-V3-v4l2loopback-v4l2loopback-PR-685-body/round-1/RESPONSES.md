@@ -19,3 +19,6 @@ Critic: openai/gpt-6.3-astra (cut and reader passes). RESULT: clean. The final b
 
 ## style-check on the final body
 0 failures, 0 warnings (the cuts removed the W11 and T6 spans the draft had).
+
+## After the round (16 Dec hold fix)
+- The proof link only: the pipeline had pointed it at tracker 135db2a4; it is now PROOF_URL, for the new Claude-written proof folder proof-for-publish/v4l2loopback__v4l2loopback__685/ (council item RESUBMIT-V3-v4l2loopback-v4l2loopback-PR-685-proof). No other byte of the body changed.

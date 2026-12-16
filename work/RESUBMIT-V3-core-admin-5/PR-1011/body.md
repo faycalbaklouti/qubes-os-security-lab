@@ -1,12 +1,12 @@
-Starting a second qube with the same IP on the same net qube replaces the first qube's firewall rules for that IP. The net qube stores rules by IP in QubesDB. A clone typically keeps the original's manually set IP.
+The net qube stores firewall rules by IP in QubesDB, so starting a second qube there with the same IP replaces the first qube's rules for that address. A clone typically keeps the original's manually set IP.
 
-qubesd now refuses to start a qube if another qube on the same net qube has a matching IPv4 or IPv6 address and isn't halted. The error is "IP address already in use on <net qube>". Halted qubes may still share an address. 
+qubesd now refuses to start a qube if another qube on the same net qube has a matching IPv4 or IPv6 address and isn't halted. The error is "IP address already in use on <net qube>".  
 
-This also blocks a second disposable with the same manually set IP while the first runs, including preloaded disposable refills. The check runs only at start: simultaneous starts can both pass, and later IP or net qube changes go unchecked.
+This also blocks concurrent disposables with the same manually set IP, including preloaded disposable refills. The check runs only at start: simultaneous starts can both pass, and later IP or net qube changes go unchecked.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, I tested a patched rebuild of qubes-core-dom0 4.3.53 and the signed package before and after it (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__1011-revision/README.md)). With the signed package, the clone starts alongside the original and changes the shared IP's rule to `accept`, and with the fix the start is refused and the rule stays `drop`. The clone starts once the original halts, and both can run together with an automatic IP on the clone or the same IP on another net qube. I couldn't test main live because its qubesd won't stay running with 4.3.2's libvirt. The unit test fails on main and passes with the fix.
+On bare-metal Qubes OS 4.3.2, I tested a patched rebuild of qubes-core-dom0 4.3.53 and the signed package before and after it (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7493ef3f4dee0ac6e666f96201d047be5ef2911d/proofs/QubesOS__qubes-core-admin__1011-revision/README.md)). With the signed package, the clone starts alongside the original and changes the shared IP's rule to `accept`. With the fix, the start fails and the rule stays `drop`. The clone starts once the original halts, and both can run together with an automatic IP on the clone or the same IP on another net qube. I couldn't test main live because its qubesd won't stay running with 4.3.2's libvirt. The unit test fails on main and passes with the fix.
 
 </details>
 
