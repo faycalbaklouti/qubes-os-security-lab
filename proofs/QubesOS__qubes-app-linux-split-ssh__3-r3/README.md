@@ -101,3 +101,19 @@ So `init_t` may stat the option files and links but not read them, and `cat` (`b
 These are settings of the test lab, not findings. The lab's dom0 carries an openQA test stub (`/usr/local/lib/python3.13/site-packages/qubesteststub/__init__.py`) that sets `qrexec_timeout` to 120 s for every test qube. The nested Fedora test qubes needed about 118 s to start their qrexec agent, so it was raised to 600 s for these runs ([`logs/stub.diff`](logs/stub.diff)). The runs that failed before that change, and the leftovers of an interrupted run, are kept under `logs/aborted-*` and `logs/leftover*`. [`logs/PROGRESS`](logs/PROGRESS) has the timeline. The scripts that drove the runs are in [`scripts/`](scripts/).
 
 Written with AI assistance: an AI model wrote the patch and this page and ran every build, test and scenario shown here, and a second model reviewed the plan and the patch.
+
+<!-- models: QubesOS/qubes-app-linux-split-ssh#3 -->
+## Models used for each step of QubesOS/qubes-app-linux-split-ssh#3
+
+From the lanes' transcripts and records, refusal fallbacks included.
+
+| Step | Model |
+|---|---|
+| finding | unknown (RESUBMIT-ATTRIB/attribution-v1.json entry 171: no lane or judge-queue record names the finder; attribution.json named in the brief is not in RESUBMIT-ATTRIB, only attribution-v1.json, which DEEP-ATTRIB.md calls its untouched input) |
+| verification | unknown for the original PR (attribution-v1.json entry 171); Claude Opus 5.5 for this revision (this lane, 16 Dec: package builds, the test runs in the virtual-machine test dom0, the client scenarios, and the bare-metal run of the fix commit; transcript /srv/lanes/RESUBMIT-V3-app-linux-split-ssh/out.jsonl and this session on aws2; after a provider error at about 17:15Z the same model answered through the ai-gateway-anthropic route) |
+| code | Claude Opus 5.5 (this lane, 16 Dec: both commits written in this lane; no earlier code reused; the original commit b17a6d9 was written by an unrecorded session, attribution-v1.json entry 171) |
+| tests | Claude Opus 5.5 (this lane: test_080, test_090, test_100 and wait_for()) |
+| review | unknown: no pre-posting review is recorded for the original PR (attribution-v1.json entry 171), GPT 6.3 Astra: plan round 1 and patch rounds 2 and 3 (16 Dec), GPT 6.3 Astra: shape round (RESUBMIT-V3-app-linux-split-ssh-PR-3-shape round 1), VERDICT ship, tree e519a7d4, GPT 6.3 Astra: prose round 1 on body and title (cuts and reader), reply round 1 (cuts and reader) |
+| text | Claude Fable 5.1 (prose_writer.py, clean context: body and reply drafts); cut-only edits by GPT 6.3 Astra; the security-grounds additions, two restored facts, one word change and both disclosure sentences by Claude Opus 5.5 (this lane). The original body was written by an unrecorded session and later edited by Claude Opus 5.5 (attribution-v1.json entry 171). |
+| kind judgement | Claude Opus 5.5 (lane SEC-KIND-XFAM: verdict confirmed [sec:mid], superseding SEC-KIND-SWEEP-20261214) |
+<!-- /models: QubesOS/qubes-app-linux-split-ssh#3 -->
