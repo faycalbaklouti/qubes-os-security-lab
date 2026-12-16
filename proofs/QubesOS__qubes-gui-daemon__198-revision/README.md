@@ -4,6 +4,8 @@ PR: https://github.com/QubesOS/qubes-gui-daemon/pull/198. Tested: tree `8d6de2cc
 
 A qube that has the microphone attached can stop reading the recorded audio, or read it slowly. On `main`, `pacat-simple-vchan` then waits inside a vchan write and doesn't notice `qvm-device mic detach`: the recording stream stays connected, and audio recorded after the detach reaches the qube. With the revision the stream is disconnected within 30 ms of the detach, and no audio recorded after it arrives.
 
+Qubes OS 4.3 is affected too. The [first record](../QubesOS__qubes-gui-daemon__198/README.md) of this PR shows the late detach with the official 4.3.20 packages.
+
 ## Result: three runs
 
 Bare-metal Qubes OS 4.3.2. RPMs built from `main`, from the revision, and from `main` again were installed in dom0 one after the other. dom0 plays bytes `0x11` into the recorded source before `qvm-device mic detach` and bytes `0x5A` after it. A test program in the qube takes the place of the audio agent and counts both. `/audio-input/<qube>` is the state `pacat-simple-vchan` reports in QubesDB. The run reads it every 20 ms.
@@ -73,6 +75,7 @@ The builds in the logs are commit `7395373bc165`. The commit that is submitted h
 - `logs/run-main-revision-main.log`: the three runs and the must-keep list with the test program. `logs/run-real-agent.log`: the cases with the qube's own agent. `logs/run-legacy-rings.log`: the cases with the older agent's ring sizes.
 - `logs/cases/`: for each case the test program's output (`g-*`), pacat's log (`pacat-*`) and the QubesDB poll (`qdb-*`).
 - `logs/ci-checks.txt`, `logs/pytest-mic.log`, `logs/build/`: build, lint, Python tests and RPM build output.
+- `logs/ci-checks-2026-12-16.txt`: the build with `-Werror`, black and the microphone tests run again on `main` and on the submitted commit, on 16 Dec 2026.
 - `kit/`: the run scripts, the test program and the build scripts. `patches/`: the commit as a patch.
 - `traces.md`: the same runs as folds, ready for the PR text.
 
@@ -86,18 +89,8 @@ The builds in the logs are commit `7395373bc165`. The commit that is submitted h
 - The playback vchan is opened non-blocking too. That part comes from reading libxenvchan. No run showed a blocked playback read on `main`.
 - `release4.3`: the commit cherry-picks cleanly onto it. The runs used builds of `main`.
 
-Models used: finding by an earlier audit session whose model is not recorded, verification by Claude Fable 5.2 and Claude Opus 5.5, patch by Claude Opus 5.5 and Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2, text by Claude Fable 5.2.
+No step was checked by hand.
+
+Models used: finding by an earlier AI audit session whose model is not recorded, patch by Claude Opus 5.5 (the record path) and Claude Fable 5.2 (the playback flag, the comments, the commit message), verification by Claude Opus 5.5 and Claude Fable 5.2 (the lab runs of 14 Dec) and Claude Opus 5.5 (build, black and microphone tests again on 16 Dec), review by GPT 6.3 Astra, Gemini 4 Neon and Claude Fable 5.2 (plan, patch and shape rounds of 14 Dec) and GPT 6.3 Astra (shape round on the submitted tree, 16 Dec), text of this page by Claude Fable 5.2 with additions by Claude Opus 5.5, PR description by Claude Opus 5.5 with cuts by GPT 6.3 Astra.
 
 Written with AI assistance.
-
-<!-- models: QubesOS/qubes-issues#11368 -->
-## Models used for each step of QubesOS/qubes-issues#11368
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | unknown |
-| verification | Gemini 4 Carbon (earlier verification); the bare-metal run on the proof page by the QubesOS/qubes-gui-daemon#198 revision lane |
-| text | Claude Opus 5.5 (body written by prose_writer.py, which reported model=claude-opus-5-5; facts list and restorations by this lane on Claude Opus 5.5); cut-only council rounds and reader test by GPT 6.3 Astra; earlier body text, replaced by this one: see RESUBMIT-ATTRIB/attribution.json |
-<!-- /models: QubesOS/qubes-issues#11368 -->
