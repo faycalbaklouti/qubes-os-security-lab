@@ -1,136 +1,65 @@
+diff --git a/qubes/tests/integ/dispvm.py b/qubes/tests/integ/dispvm.py
+index b835c1f37..9e517c35d 100644
+--- a/qubes/tests/integ/dispvm.py
++++ b/qubes/tests/integ/dispvm.py
+@@ -1828,6 +1828,29 @@ async def _test_021_preload_discard_outdated_setting(self):
+         await self.wait_preload(preload_max)
+         self.log.info("end")
+ 
++    def test_022_preload_discard_outdated_firewall(self):
++        """Discard preload if firewall differs with the disposable template."""
++        self.loop.run_until_complete(
++            self._test_022_preload_discard_outdated_firewall()
++        )
++
++    async def _test_022_preload_discard_outdated_firewall(self):
++        self.log.info("start")
++        self.log_preload()
++        preload_max = 1
++        self.disp_base.features["preload-dispvm-max"] = str(preload_max)
++        await self.wait_preload(preload_max)
++        preload_dispvm = self.disp_base.get_feat_preload()
++        self.disp_base.firewall.rules = []
++        self.disp_base.firewall.save()
++        dispvm = await asyncio.wait_for(
++            qubes.vm.dispvm.DispVM.from_appvm(self.disp_base), 30
++        )
++        self.assertNotIn(dispvm.name, preload_dispvm)
++        await dispvm.cleanup()
++        await self.wait_preload(preload_max)
++        self.log.info("end")
++
+ 
+ def create_testcases_for_templates():
+     return qubes.tests.create_testcases_for_templates(
 diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
-index be3954413..9d4297bd3 100644
+index d3d1b0c09..96ea990ad 100644
 --- a/qubes/tests/vm/dispvm.py
 +++ b/qubes/tests/vm/dispvm.py
-@@ -997,6 +997,31 @@ def test_024_is_preload_outdated(self, _mock_makedirs, _mock_symlink):
-                 sorted(dispvm.is_preload_outdated()["properties"]),
-                 sorted(["netvm", "dns", "visible_netmask"]),
+@@ -1193,6 +1193,12 @@ def test_024_is_preload_outdated(self, _mock_makedirs, _mock_symlink):
              )
-+            del self.appvm.netvm
-+
-+            self.assertFalse(dispvm.is_preload_outdated())
+             self.appvm.debug = not self.appvm.debug
+ 
 +            self.appvm.firewall.rules = []
 +            self.assertEqual(
 +                dispvm.is_preload_outdated(), {"firewall": ["rules"]}
 +            )
-+            dispvm.firewall.clone(self.appvm.firewall)
-+            self.assertFalse(dispvm.is_preload_outdated())
++            self.appvm.firewall.load_defaults()
 +
-+            self.appvm.tags.add("allow-net")
-+            self.assertEqual(
-+                dispvm.is_preload_outdated(), {"tags": ["allow-net"]}
-+            )
-+            dispvm.tags.add("allow-net")
-+            self.assertFalse(dispvm.is_preload_outdated())
-+            self.appvm.tags.remove("allow-net")
-+            self.assertEqual(
-+                dispvm.is_preload_outdated(), {"tags": ["allow-net"]}
-+            )
-+            dispvm.tags.remove("allow-net")
-+            dispvm.tags.add("audiovm-dom0")
-+            dispvm.tags.add("created-by-dom0")
-+            dispvm.tags.add("disp-created-by-dom0")
-+            self.assertFalse(dispvm.is_preload_outdated())
- 
-     def test_030_set_disposable_template(self):
-         self.appvm.template_for_dispvms = True
-diff --git a/qubes/tests/vm/mix/dvmtemplate.py b/qubes/tests/vm/mix/dvmtemplate.py
-index a9d9b6a54..c97a975ba 100755
---- a/qubes/tests/vm/mix/dvmtemplate.py
-+++ b/qubes/tests/vm/mix/dvmtemplate.py
-@@ -616,3 +616,24 @@ def test_060_refresh_outdated_preload_skip_check(self):
-         self.assertEqual(mock_remove.call_args.args[0], ["preload"])
-         preload.cleanup.assert_awaited_once()
-         other.cleanup.assert_not_called()
-+
-+    def test_061_refresh_outdated_preload_firewall_tags(self):
-+        other = self.app.add_new_vm(
-+            qubes.vm.appvm.AppVM,
-+            name="test-vm-other",
-+            template=self.template,
-+            label="red",
-+        )
-+        for qube, expected in ((self.appvm, 1), (other, 0)):
-+            with (
-+                self.subTest(qube=qube.name),
-+                mock.patch.object(qube, "refresh_outdated_preload") as refresh,
-+            ):
-+                qube.fire_event("firewall-changed")
-+                qube.tags.add("allow-net")
-+                qube.tags.remove("allow-net")
-+                qube.tags.add("created-by-dom0")
-+                qube.tags.add("guivm-dom0")
-+                self.assertEqual(
-+                    refresh.mock_calls, [mock.call(delay=30)] * 3 * expected
-+                )
+             self.assertFalse(dispvm.is_preload_outdated())
+             self.appvm_alt.provides_network = True
+             self.assertFalse(dispvm.is_preload_outdated())
 diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
-index f2ed2958b..a2f111a03 100644
+index c8a3f9d93..b963b6f85 100644
 --- a/qubes/vm/dispvm.py
 +++ b/qubes/vm/dispvm.py
-@@ -61,6 +61,15 @@
-     "xid",
- ]
- 
-+# Tags that qubesd manages itself, from properties or on creation.
-+PRELOAD_OUTDATED_IGNORED_TAG_PREFIXES = (
-+    "audiovm-",
-+    "created-by-",
-+    "disp-created-by-",
-+    "guivm-",
-+    "relayvm-",
-+)
-+
- 
- def _setter_template(self, prop, value):
-     if not getattr(value, "template_for_dispvms", False):
-@@ -593,6 +602,17 @@ def is_preload_outdated(self) -> dict:
+@@ -623,6 +623,9 @@ def is_preload_outdated(self) -> dict:
                  differed["volumes_outdated"] = [vol_name]
                  return differed
  
 +        if self.firewall != appvm.firewall:
 +            differed["firewall"] = ["rules"]
 +
-+        differed_tags = sorted(
-+            tag
-+            for tag in set(self.tags) ^ set(appvm.tags)
-+            if not tag.startswith(PRELOAD_OUTDATED_IGNORED_TAG_PREFIXES)
-+        )
-+        if differed_tags:
-+            differed["tags"] = differed_tags
-+
          appvm_props = appvm.property_dict()
          props = self.property_dict()
          differed_props = [
-diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
-index 523c6a5cd..72b6e2dc5 100644
---- a/qubes/vm/mix/dvmtemplate.py
-+++ b/qubes/vm/mix/dvmtemplate.py
-@@ -178,6 +178,28 @@ def on_dvmtemplate_property_changed(self, _event, name, **_kwargs) -> None:
-         if name not in qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_PROPERTIES:
-             self.refresh_outdated_preload(delay=30)
- 
-+    @qubes.events.handler("firewall-changed")
-+    def on_dvmtemplate_firewall_changed(self, _event, **_kwargs) -> None:
-+        """
-+        Refresh preloaded disposables if firewall rules changed.
-+        """
-+        if not getattr(self, "template_for_dispvms"):
-+            return
-+        self.refresh_outdated_preload(delay=30)
-+
-+    @qubes.events.handler("domain-tag-add:*", "domain-tag-delete:*")
-+    def on_dvmtemplate_tag_changed(self, _event, tag, **_kwargs) -> None:
-+        """
-+        Refresh preloaded disposables if a tag changed.
-+        """
-+        if not getattr(self, "template_for_dispvms"):
-+            return
-+        if tag.startswith(
-+            qubes.vm.dispvm.PRELOAD_OUTDATED_IGNORED_TAG_PREFIXES
-+        ):
-+            return
-+        self.refresh_outdated_preload(delay=30)
-+
-     @qubes.events.handler("domain-feature-pre-set:preload-dispvm-delay")
-     def on_feature_pre_set_preload_dispvm_delay(
-         self, event, feature, value, oldvalue=None

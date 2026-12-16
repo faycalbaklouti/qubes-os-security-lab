@@ -59,3 +59,18 @@ The pre-judge held the [bug:mid] body because of a kind disagreement. The orches
 - The proof page's models table still says "kept [bug:mid]". The pipeline rebuilds it from the item's updated `models` field.
 - For the orchestrator: QubesOS/qubes-app-linux-split-ssh#3 must move to [sec:mid] in the same window (its own lane).
 - Models: plan, responses, body edits, README line and queue item by Claude Opus 5.5 (this session, no refusal fallback answered); plan critic, cuts and readers by GPT 6.3 Astra.
+
+
+## Hold answer for #11330 (16 Dec 08:08-08:20Z, skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T08:10Z)
+
+The pre-judge held the body because its release line said "(4.3.18-1 fails the same assertion)" and no linked page shows 4.3.18. The only 4.3.18 evidence is the old trace at tracker d99ad3fb, and it covers only the empty-element case. So the parenthetical is dropped (plan option 1) rather than linked.
+
+| Issue | Text | Council result | Queue item |
+|---|---|---|---|
+| [QubesOS/qubes-issues#11330](https://github.com/QubesOS/qubes-issues/issues/11330) | release line now "R4.3, qubes-gui-daemon-4.3.20-1.fc41."; title unchanged [bug:low] | item -holdfix: plan r1 blocking (answered: the 06:42Z decision concerns 11396 only; title added to the prose round; decision line requested), prose r2 `--kind issue` on body and title: clean; cuts removed the `-f` sentence and "and three-value control"; two whitespace fixes recorded | JUDGE-QUEUE/items/RESUBMIT-V3-ISSUES-qi-8-qubes-issues-11330.json (updated 08:17Z) |
+
+- style-check: 0 FAIL, 1 WARN. The lead names `qubes-guid` and `-p` because they are the program and the input that trigger the bug.
+- For the orchestrator: the pre-judge asked for an orchestrator decision line naming the change. Please add "11330: drop '(4.3.18-1 fails the same assertion)' from the release line; no linked page shows 4.3.18." to ORCHESTRATOR-DECISIONS.md. The lane can't write it.
+- #11396: its hold was already answered at 07:31Z (section above); nothing changed now.
+- Models: plan, responses, release-line edit, whitespace fixes and queue item by Claude Opus 5.5 (this session, no refusal fallback answered). Plan critic, title cut and title reader by GPT 6.3 Astra; body cut and body reader by Gemini 4 Neon (routed by council.py; deletions only, no words written).
+

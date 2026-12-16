@@ -1,0 +1,6 @@
+REPLACE "If the device is still connected when the user boots the installer with the default \"Install Qubes OS R4.3.2\" entry, the installer runs them." WITH "The installer runs them if the device stays connected when the user boots the default entry." because step 2 gives the exact menu entry.
+REPLACE "I reproduced this in KVM: the official ISO ran" WITH "In KVM, the official ISO ran" because the result establishes reproduction.
+REPLACE "Anaconda uses `OEMDRV` without a menu entry or any indication in GRUB or the installer." WITH "Neither GRUB nor the installer indicates that Anaconda uses `OEMDRV`." because the preceding sentence already establishes the menu contrast.
+REPLACE "The installer ignores the `OEMDRV` volume and starts the normal interactive install." WITH "The installer ignores `OEMDRV` and starts an interactive install." because "normal" adds nothing to the expected behavior.
+REPLACE "With the patched initrd, the graphical installer ignored the same stick and started normally." WITH "The patched initrd let the graphical installer start normally and ignore the same stick." because the shorter wording preserves both observed results.
+REPLACE "Markers omit the run prefix. Full log on the proof page." WITH "Markers omit the run prefix. See proof for full log." because the proof link immediately precedes the fold.

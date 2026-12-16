@@ -6,7 +6,7 @@ guide read: qubes-desktop-linux-xfce4 2026-12-16T06:11Z
 
 | PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| [QubesOS/qubes-desktop-linux-xfce4#39](https://github.com/QubesOS/qubes-desktop-linux-xfce4/pull/39) `[bug:mid]` | rewrite (same lines, written again here: IF9 left no transcript) | 1 (a5444463, tree 838f32e1 = PR head's tree) | 2 files, +5 -2 before and after | none in the repo; GitLab CI 23/23 on this tree; `sh -n` clean; shellcheck 6 on base and 6 on head | [tracker 41542be](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/41542becd2a6c676109046367a4bb578c69f426d/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/README.md) (reused: same tree) | `JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-xfce4-PR-39.json` (pr-revision) |
+| [QubesOS/qubes-desktop-linux-xfce4#39](https://github.com/QubesOS/qubes-desktop-linux-xfce4/pull/39) `[bug:mid]` | rewrite (same lines, written again here: IF9 left no transcript) | 1 (a5444463, tree 838f32e1 = PR head's tree) | 2 files, +5 -2 before and after | none in the repo; GitLab CI 23/23 on this tree; `sh -n` clean; shellcheck 6 on base and 6 on head | [tracker 135db2a](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/README.md) (reused: same tree) | `JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-xfce4-PR-39.json` (pr-revision) |
 
 ## PR 39
 
@@ -39,3 +39,19 @@ guide read: qubes-desktop-linux-xfce4 2026-12-16T06:11Z
 No refusal fallback answered any step in this lane.
 
 No VMs were started. Nothing was pushed, posted or mailed.
+
+## Hold fix, 16 Dec (pre-judge round 1)
+
+skills loaded: qubes-description-quality, clear-human-communication, qubes-submission-council (rules in context) 2026-12-16T08:06Z. Model: Claude Opus 5.5 (`PI_MODEL=claude-opus-5-5`). No refusal fallback answered.
+
+- `PROOF_URL` became the proof README permalink at tracker 135db2a4, the same commit as the screenshots and the item's `proof` field: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-desktop-linux-xfce4__ctrl-alt-l-lock/README.md. `proof_placeholders_replaced` in the item records the body's sha256.
+- The disclosure is now "Written with AI assistance: AI agents traced the cause of a user report, wrote the patch and this text, and ran the tests on nested Qubes OS 4.3.2 with nothing checked by hand."
+- Plan: PR-39/PLAN-holdfix.md, council item -body round 2 (plan). The critic blocked on three points, all answered in RESPONSES.md. Disclosure: shortened, but the finder and the place stay, as the brief requires. Fold layout: kept one fold with the decisive lines (15 Dec standard), and left the point for the orchestrator in the item notes. `Fixes`: kept, because qubes-issues#10688 describes this exact doubled default and only misnames the key.
+- Prose: -body round 3 (cut-only), clean. All 6 cuts were taken. After the cut, "instead of locking the screen" was restored in the lead and its word order changed to clear T1. The Fedora sentence deleted after the round-1 cut stays deleted.
+- style-check --kind pr-body: 0 FAIL, 0 WARN. The title, code, commits, bundle and tree 838f32e1 are unchanged, so no new shape round or e2e run was needed.
+- The proof column in the table above now reads tracker 135db2a4, the commit with the models table that the body links.
+
+| Step (hold fix) | Model |
+|---|---|
+| text edits, plan, responses | Claude Opus 5.5 |
+| review (plan round 2, prose round 3) | GPT 6.3 Astra |

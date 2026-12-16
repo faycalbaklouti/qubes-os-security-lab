@@ -1,5 +1,5 @@
 diff --git a/90anti-evil-maid/anti-evil-maid-unseal b/90anti-evil-maid/anti-evil-maid-unseal
-index 9ad70ce..d2094d1 100755
+index 9ad70ce..90d1585 100755
 --- a/90anti-evil-maid/anti-evil-maid-unseal
 +++ b/90anti-evil-maid/anti-evil-maid-unseal
 @@ -55,7 +55,7 @@ if [ "$n" != 1 ]; then
@@ -11,43 +11,30 @@ index 9ad70ce..d2094d1 100755
      message "AEM boot device $DEV has wrong label: $LABEL"
      exit 1
  fi
-@@ -65,7 +65,7 @@ fi
- 
- log "Mounting $DEV (\"$LABEL\")..."
- mkdir -p "$MNT"
--mount -t ext4 -o ro "$DEV" "$MNT"
-+mount -t ext4 -o ro,nosuid,nodev,noexec "$DEV" "$MNT"
- # this way an error prior to unmounting will keep the device usable after initrd
- trap 'umount "$MNT"' EXIT
- 
-@@ -78,6 +78,10 @@ validatetpm || exit 1
- ip link set dev lo up
- mkdir -p "${TPMS_DIR%/*}"
- log "Copying sealed AEM secrets..."
-+if [ -n "$(find "$MNT/aem" -type l -print -quit)" ]; then
-+    message "AEM boot device $DEV contains symlinks"
-+    exit 1
-+fi
- cp -Tr "$MNT/aem/${TPMS_DIR##*/}" "${TPMS_DIR}"
- tpmstartinitrdservices
- 
-diff --git a/90anti-evil-maid/module-setup.sh b/90anti-evil-maid/module-setup.sh
-index 1e87ca5..2f46ce4 100755
---- a/90anti-evil-maid/module-setup.sh
-+++ b/90anti-evil-maid/module-setup.sh
-@@ -29,6 +29,7 @@ install() {
-         date \
-         file \
-         /usr/share/misc/magic \
-+        find \
-         grep \
-         head \
-         install \
 diff --git a/sbin/anti-evil-maid-install b/sbin/anti-evil-maid-install
-index af3b5f8..462f329 100755
+index af3b5f8..149540a 100755
 --- a/sbin/anti-evil-maid-install
 +++ b/sbin/anti-evil-maid-install
-@@ -179,7 +179,7 @@ fi
+@@ -2,7 +2,6 @@
+ set -euo pipefail
+ shopt -s expand_aliases
+ . anti-evil-maid-lib
+-LABEL_SUFFIX_CHARS=0-9a-zA-Z=.-
+ BOOT_DIR=/boot
+ GRUB_DIR=$BOOT_DIR/grub2
+ GRUB_CFG=$GRUB_DIR/grub.cfg
+@@ -75,9 +74,8 @@ while getopts s:Fhm opt; do
+     esac
+ done
+ 
+-# shellcheck disable=SC2102
+-case "$LABEL_SUFFIX" in *[!$LABEL_SUFFIX_CHARS]*|??????????????*) usage; esac
+ LABEL=$LABEL_PREFIX$LABEL_SUFFIX
++validlabel "$LABEL" || usage
+ 
+ shift $((OPTIND - 1))
+ case $# in
+@@ -179,7 +177,7 @@ fi
  
  # move secrets if label changed
  
@@ -57,45 +44,45 @@ index af3b5f8..462f329 100755
     [ ! -e "$AEM_DIR/$LABEL" ]; then
      mv -v "$AEM_DIR/$OLD_LABEL" "$AEM_DIR/$LABEL"
 diff --git a/sbin/anti-evil-maid-lib b/sbin/anti-evil-maid-lib
-index c1c98c7..6e14602 100644
+index c1c98c7..d8d597d 100644
 --- a/sbin/anti-evil-maid-lib
 +++ b/sbin/anti-evil-maid-lib
-@@ -1,4 +1,9 @@
+@@ -1,4 +1,5 @@
  LABEL_PREFIX=aem
-+
-+# the label comes from the (untrusted) AEM device and ends up in paths
-+validlabel() {
-+    [[ "$1" =~ ^${LABEL_PREFIX}[0-9a-zA-Z=.-]{0,13}$ ]]
-+}
++LABEL_SUFFIX_CHARS=0-9a-zA-Z=.-
  SYSFS_TPM_DIR=/sys/class/tpm/tpm0
  AEM_DIR=/var/lib/anti-evil-maid
  TPM_DIR=/var/lib/tpm
-@@ -101,11 +106,10 @@ assignslottosuffix() {
-     _slotfile=$(suffixtoslotfile "$1")
-     rm -f "$_slotfile"
+@@ -84,6 +85,15 @@ waitforenter() {
+     fi
+ }
  
--    _slotfilesglob=$(suffixtoslotfile '*')
-     _lastslot=$((TPM_FRESHNESS_SLOTS - 1))
-     _freeslot=$(
-         {
--            cat "$_slotfilesglob" 2>/dev/null || true
-+            cat "$AEM_DIR/$LABEL_PREFIX"*/tpm-freshness-slot 2>/dev/null || true
-             seq 0 $_lastslot
-         } | sort -n | uniq -u | head -n 1
-     )
-@@ -125,6 +129,10 @@ synctpms() {
++validlabel() {
++    # checks that $1 is a label anti-evil-maid-install can give to AEM media
++    case "$1" in "$LABEL_PREFIX"*) ;; *) return 1; esac
++
++    case "${1#"$LABEL_PREFIX"}" in
++        *[!$LABEL_SUFFIX_CHARS]*|??????????????*) return 1
++    esac
++}
++
+ suffixtoslotfile() {
+     echo "$AEM_DIR/$LABEL_PREFIX$1/tpm-freshness-slot"
+ }
+@@ -125,6 +135,11 @@ synctpms() {
  
      message "Syncing to $_mnt"
  
-+    if [ -L "$_mnt/aem" ] || [ -L "$_mnt/aem/${TPMS_DIR##*/}" ]; then
-+        message "Refusing to sync: symlink on AEM device"
++    if [ -L "$_mnt/aem" ]; then
++        message "Refusing to sync: $_mnt/aem is a symlink"
 +        return 1
 +    fi
++
      _mnt_tpms_dir=$_mnt/aem/${TPMS_DIR##*/}
      rm -rf "$_mnt_tpms_dir"
  
 diff --git a/sbin/anti-evil-maid-seal b/sbin/anti-evil-maid-seal
-index 00559b6..e5a36b4 100755
+index 00559b6..02f4934 100755
 --- a/sbin/anti-evil-maid-seal
 +++ b/sbin/anti-evil-maid-seal
 @@ -41,6 +41,10 @@ tpmresetdalock || true
@@ -103,18 +90,9 @@ index 00559b6..e5a36b4 100755
  LABEL_SUFFIX=${1-$(cat "$SUFFIX_CACHE")}
  LABEL=$LABEL_PREFIX$LABEL_SUFFIX
 +if ! validlabel "$LABEL"; then
-+    message "Invalid AEM label: $LABEL"
++    message "Invalid AEM media label: $LABEL"
 +    exit 1
 +fi
  
  case $# in
      0) DEV=/dev/disk/by-uuid/$(getparams aem.uuid) ;;
-@@ -102,7 +106,7 @@ else
-     CUR_MNT=
-     MNT=/mnt/anti-evil-maid/$LABEL
-     mkdir -p "$MNT"
--    mount "$DEV" "$MNT"
-+    mount -t ext4 -o nosuid,nodev,noexec "$DEV" "$MNT"
- fi
- 
- 

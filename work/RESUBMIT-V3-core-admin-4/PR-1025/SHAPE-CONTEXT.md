@@ -1,0 +1,6 @@
+Context for the shape round on QubesOS/qubes-core-admin#1025 (written by Claude Opus 5.5, lane RESUBMIT-V3-core-admin-4).
+
+Tree under review: 5faa45102323a06f4dcb519afae1453f47b8c6f8 (two commits on main a9419362: the fix, then its tests); merges cleanly into main fb2b66d8. It replaces the PR head bc55cf91 (+62 -3, whose second commit stopped disposables from copying created-by-* tags) with +34 -2.
+Symptom: qubesd can't create a disposable from a disposable template that carries a created-by-* tag naming a removed qube (KeyError, "Got empty response from qubesd"); admin.vm.tag.Set fails the same way for such a tag. A paranoid-mode restore leaves such a tag. Issues #8618, #9963, #9256 (user reports).
+Owner: AdminExtension.on_tag_add() and GUI.set_guivm_on_created_by(), the only readers of a created-by-* tag. Lookup expression: 2 places on base, 2 on head; except KeyError: 0 and 2. The two extensions don't import each other, VMCollection has no get(), and the repository guards such lookups inline (qubes/ext/utils.py, qubes/ext/pci.py). The second lookup in the gui handler (the configured GUI qube) stays unguarded on purpose.
+style-check --kind shape: 0 failures, 0 warnings (12 changed non-test code lines).

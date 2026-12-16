@@ -23,9 +23,9 @@ entries consistent. Path-separator check on menu entries: 0 places on base, 1 on
 - `x and` also drops empty entries. The bug doesn't need it: an empty entry maps to `.png` inside the qube's own
   directories and touches nothing outside them (C0.1, C3.3).
 - Three comment lines for a one-line filter (C2.4).
-- 91 test lines for one code line (style-check `test-ratio`): a PNG writer, a hashing snapshot of directory trees, a
-  20-line qube builder that copies the `TestVM` block of test_005 to test_009 again, three subtests including a
-  `/proc/self/fd` trick, and test_011, which passes on `main` too (it only reaches the empty-entry guard) (C4.2, C4.3, C3.7).
+- 91 test lines for one code line: the tests repeat the qube setup of test_005 to test_009 in a 20-line builder, add a
+  PNG writer and a hashing snapshot of directory trees, use a `/proc/self/fd` trick, and the second test (test_011)
+  doesn't exercise the path filter (it only reaches the empty-entry guard and passes on `main` too) (C4.3, C3.7).
 - Fix and tests are in one commit (C4.7, user 15 Dec). The commit has a `Co-authored-by: sisyphus-dev-ai` trailer,
   dropped by the user on 14 Dec (C5.3).
 
@@ -33,16 +33,19 @@ entries consistent. Path-separator check on menu entries: 0 places on base, 1 on
 
 1. Commit 1 (fix): `expected_icons` skips entries that contain `/`, with a one-line comment. Nothing else changes.
 2. Commit 2 (test): one test in `TC_00_Appmenus` on the class's own `setUp` fixtures (`self.appvm`, `self.template`):
-   a `menu-items` list with a valid entry and a `../` entry pointing at another qube's icon; the other icon's bytes
-   stay the same and the qube gets only the valid icon. It fails on `main` and passes with commit 1.
+   a `menu-items` list with a valid entry and a `../` entry with another base name pointing at another qube's icon;
+   the other icon's bytes stay the same and the qube gets only the valid icon. It fails on `main`, passes with commit
+   1, and fails with a `basename()` variant of the filter.
 
 Behaviour against the current head: the same for every entry with `/`; empty entries behave as on `main`.
 
 The tree changes (code and tests), so the end-to-end proof is run again on the final tree (main, revision, main again,
 plus normal `menu-items`).
 
-## For the orchestrator
+## Why it is kept open
 
-C0.2 and the 14 Dec stop on non-security submissions: this is non-security hardening found by code analysis, and its
-issue is closed as not planned. The PR is already open and unreviewed and this lane was asked to bring it to the
-current standard; keeping or withdrawing it is the orchestrator's or the user's call.
+C0.2 and the 14 Dec stop on non-security submissions apply to new items: this is non-security hardening found by code
+analysis, and its issue is closed as not planned. The PR is already open, and the orchestrator's brief for this lane
+lists it among the PRs to bring to the 15 Dec standard with no pacing (user, 16 Dec: "we want all already submitted
+brought to the same standard, no pacing on that"). That is the recorded decision to keep it. No new issue, no review
+request.

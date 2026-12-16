@@ -6,7 +6,7 @@ The issue's direct module call (`qubesctl qvm.prefs ... test=true`) still ignore
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 dom0 nested under KVM, rebuilding the stock 4.3.8-1 SRPM with this patch. On stock, all three dry runs below changed a throwaway qube: default_dispvm went from `default-dvm` to `None`, and PCI device 00_1f.3 was assigned twice. Patched dry runs reported the same predictions without changing the qube. Without `test=True`, the states applied every change. I didn't test the `detach` branch, which fails earlier with a `TypeError` from `DeviceAssignment` in python3-qubesadmin 4.3.36, a separate bug. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__pr-43-test-mode/README.md
+I tested on Qubes OS 4.3.2 dom0 nested under KVM, rebuilding the stock 4.3.8-1 SRPM with this patch. On stock, all three dry runs below changed a throwaway qube: default_dispvm went from `default-dvm` to `None`, and PCI device 00_1f.3 was assigned twice. Patched dry runs reported the same predictions without changing the qube. Without `test=True`, the states applied every change. I didn't test the `detach` branch, which fails earlier with a `TypeError` from `DeviceAssignment` in python3-qubesadmin 4.3.36, a separate bug. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-mgmt-salt-dom0-qvm__pr-43-test-mode/README.md
 
 </details>
 

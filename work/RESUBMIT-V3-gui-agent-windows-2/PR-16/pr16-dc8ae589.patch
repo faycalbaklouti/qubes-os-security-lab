@@ -1,0 +1,36 @@
+From dc8ae589b996051196587172613a72ddc943ce24 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 17:13:43 +0100
+Subject: [PATCH] vchan-handlers: ignore keycodes outside the keymap tables
+
+HandleKeypress() passed the 32-bit keycode from MSG_KEYPRESS to
+SynthesizeKeycode(), which indexes the 256-entry g_KeycodeToScancode
+and g_KeycodeName tables without a bounds check.
+
+Reject keycodes >= ARRAYSIZE(g_KeycodeToScancode) right after reading
+the message in HandleKeypress() so invalid keycodes skip CapsLock
+toggling, key synthesis, and SAS checks as well.
+---
+ gui-agent/vchan-handlers.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/gui-agent/vchan-handlers.c b/gui-agent/vchan-handlers.c
+index 726df64..8bafdb1 100644
+--- a/gui-agent/vchan-handlers.c
++++ b/gui-agent/vchan-handlers.c
+@@ -207,6 +207,12 @@ static DWORD HandleKeypress(IN HWND window)
+         return ERROR_UNIDENTIFIED_ERROR;
+     }
+ 
++    if (keyMsg.keycode >= ARRAYSIZE(g_KeycodeToScancode))
++    {
++        LogWarning("ignoring invalid keycode 0x%x", keyMsg.keycode);
++        return ERROR_SUCCESS;
++    }
++
+     /* ignore x, y */
+     /* TODO: send to correct window */
+ 
+-- 
+2.43.0
+

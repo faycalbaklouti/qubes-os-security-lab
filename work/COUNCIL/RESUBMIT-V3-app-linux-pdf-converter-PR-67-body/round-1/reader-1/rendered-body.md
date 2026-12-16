@@ -1,17 +1,15 @@
-`qvm-convert-pdf` fails when the PDF and archive directory are on different filesystems, for example when the PDF is in `/tmp` (tmpfs in Fedora templates). It writes the trusted PDF but fails to move the original to `~/QubesUntrustedPDFs`:
+qvm-convert-pdf fails when the PDF is on a different filesystem from the archive directory, for example in /tmp (a tmpfs in Fedora templates). The trusted PDF is written, but archiving the original in ~/QubesUntrustedPDFs fails with `[Errno 18] Invalid cross-device link`. The job fails, leaving the untrusted original beside the trusted PDF. This also applies to `--archive <dir>`.
 
-```
-error: doc.pdf: [Errno 18] Invalid cross-device link: '/tmp/doc.pdf' -> '/home/user/QubesUntrustedPDFs/doc.pdf'
-```
-
-The job is counted as failed, and the untrusted original stays next to the trusted PDF. This also affects `--archive <dir>`.
-
-Both files now use `shutil.move()`. It still renames on the same filesystem, and copies and deletes across filesystems. If the archive contains a directory named like the original, the file now goes inside it instead of failing to move.
-
-Fixes QubesOS/qubes-issues#11393
+Only when renaming the original fails with EXDEV does `shutil.move()` copy it to the archive and delete the source. Passing the archive directory to `shutil.move()` makes the move fail if a file or directory of the same name exists, leaving both untouched.  Any other rename error fails the job as before. 
 
 [collapsed: Testing and verification]
 
-[collapsed: Decisive lines]
+[collapsed: Before (main)]
 
-Written with AI assistance: AI found the bug, wrote the code and this text, and ran all tests on Qubes OS 4.3.2, with no manual checks.
+[collapsed: After (this branch), then a same-name file already in the archive]
+
+[collapsed: Unit tests]
+
+Fixes QubesOS/qubes-issues#11393
+
+Written with AI assistance: AI found the bug, wrote the code and this text, and ran the unit tests and the Qubes OS 4.3.2 runs, with no manual checks.

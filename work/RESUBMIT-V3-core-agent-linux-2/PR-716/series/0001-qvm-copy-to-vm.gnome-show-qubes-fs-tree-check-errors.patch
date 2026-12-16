@@ -1,0 +1,47 @@
+From 711bea95a81538f00bd26fca4857a818d8f2c3f8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:15:10 +0000
+Subject: [PATCH] qvm-copy-to-vm.gnome: show qubes-fs-tree-check errors
+
+File managers show nothing when a file can't be copied or moved to
+another qube. The script runs qubes-fs-tree-check before it asks dom0
+for a target. When the check refuses a file, for example a symlink to
+/dev/null, the script exits and the message goes only to stderr, which
+the file manager doesn't display.
+
+On that failure, run the check again to collect its message and show
+it with zenity, or with kdialog for the KDE entry point. The exit
+status and the path for a successful check stay as they are.
+
+Fixes QubesOS/qubes-issues#10621
+---
+ qubes-rpc/qvm-copy-to-vm.gnome | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qvm-copy-to-vm.gnome b/qubes-rpc/qvm-copy-to-vm.gnome
+index 38e1f6c9..16a62c3f 100755
+--- a/qubes-rpc/qvm-copy-to-vm.gnome
++++ b/qubes-rpc/qvm-copy-to-vm.gnome
+@@ -71,7 +71,18 @@ if size=$(/usr/lib/qubes/qubes-fs-tree-check \
+     service=qubes.Filecopy
+ else
+     status=$?
+-    if [[ "$status" -ne 2 ]]; then exit "$status"; fi
++    if [[ "$status" -ne 2 ]]; then
++        # A file manager doesn't show stderr: run the check again to get the
++        # message for a dialog.
++        message=$(/usr/lib/qubes/qubes-fs-tree-check --allow-symlinks \
++            --allow-directories --machine -- "$@" 2>&1 >/dev/null) || :
++        if [[ $0 == *.kde ]] && type kdialog >/dev/null; then
++            kdialog --error "$message" || :
++        elif type zenity >/dev/null; then
++            zenity --error --no-markup --text="$message" || :
++        fi
++        exit "$status"
++    fi
+     service=qubes.Filecopy+allow-all-names
+ fi
+ 
+-- 
+2.43.0
+

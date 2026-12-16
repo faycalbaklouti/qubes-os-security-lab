@@ -39,14 +39,13 @@ The full run is in [e2e/run.log](e2e/run.log). The package swaps, with the signa
 
 The tests ran in a Fedora 41 container with the socket vchan library. They used the commands the repository's CI runs: the test suite, the suite under ASan and UBSan, the vim and fuzz tests, and black and pylint.
 
-| Commit | Suite | Lint |
-|---|---|---|
-| 1 `daemon: refuse a call whose policy handler was killed` | 404 passed | black and pylint pass |
-| 2 `tests: check refusal after the policy handler is killed` | 405 passed | pass |
-| 3 `daemon: log the ident of an unexpected service connection` | 405 passed | pass |
-| 4 `tests: check the ident logged for an unexpected connection` | 405 passed | pass |
-| head, ASan/UBSan | 405 passed | |
-| head, vim and fuzz tests | pass | |
+| Commit | Suite | Suite under ASan/UBSan | Lint |
+|---|---|---|---|
+| 1 `daemon: refuse a call whose policy handler was killed` | 404 passed | 404 passed | black and pylint pass |
+| 2 `tests: check refusal after the policy handler is killed` | 405 passed | 405 passed | pass |
+| 3 `daemon: log the ident of an unexpected service connection` | 405 passed | 405 passed | pass |
+| 4 `tests: check the ident logged for an unexpected connection` | 405 passed | 405 passed | pass |
+| 4, vim and fuzz tests | pass | | |
 
 Each new test, run alone:
 

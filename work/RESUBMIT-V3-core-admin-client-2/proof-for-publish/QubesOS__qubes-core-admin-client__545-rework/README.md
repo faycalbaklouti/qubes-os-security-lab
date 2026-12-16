@@ -2,9 +2,8 @@
 
 PR: https://github.com/QubesOS/qubes-core-admin-client/pull/545, branch `fix/backup-restore-scrypt-xml-tar`. This revision narrows the PR to one fix (QubesOS/qubes-issues#11402), rebased on `main` e0746d6:
 
--  backup/restore: exit with an error when extraction fails
--  tests: check the worker's exit code after extraction fails
-/bin/sh: 1: %h: not found
+- `00ba78f` backup/restore: exit with an error when extraction fails
+- `25f939e` tests: check the worker's exit code after extraction fails
 
 Tree of the final branch: `00e97786f274ffc44ec1f58fa4b49ca8b2bc3360`.
 

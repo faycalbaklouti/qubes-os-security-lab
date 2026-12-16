@@ -19,7 +19,7 @@ def log(ev):
     p = os.environ.get("QMP_EVENTLOG")
     if p:
         with open(p, "a") as f:
-            f.write(json.dumps(dict(ev, t=datetime.datetime.utcnow().isoformat() + "Z")) + "\n")
+            f.write(json.dumps(dict(ev, t=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))) + "\n")
 
 SHIFT = {c: True for c in '~!@#$%^&*()_+{}|:"<>?ABCDEFGHIJKLMNOPQRSTUVWXYZ'}
 MAP = {' ': 'spc', '\n': 'ret', '-': 'minus', '=': 'equal', '[': 'bracket_left', ']': 'bracket_right',
@@ -67,6 +67,16 @@ def main():
                 qmp(sock, "input-send-event", {"events": [{"type": "btn", "data": {"down": False, "button": btn}}]})
                 time.sleep(0.1)
             log({"ev": "click", "x": x, "y": y, "button": btn, "count": n})
+    elif cmd == "drag":
+        x1, y1, x2, y2 = map(int, a[:4])
+        qmp(sock, "input-send-event", {"events": abs_ev(x1, y1, W, H)}); time.sleep(0.2)
+        qmp(sock, "input-send-event", {"events": [{"type": "btn", "data": {"down": True, "button": "left"}}]})
+        for i in range(1, 11):
+            time.sleep(0.05)
+            qmp(sock, "input-send-event", {"events": abs_ev(x1 + (x2 - x1) * i // 10, y1 + (y2 - y1) * i // 10, W, H)})
+        time.sleep(0.2)
+        qmp(sock, "input-send-event", {"events": [{"type": "btn", "data": {"down": False, "button": "left"}}]})
+        log({"ev": "drag", "x": x1, "y": y1, "x2": x2, "y2": y2, "button": "left"})
     else:
         print(qmp(sock, cmd, json.loads(a[0]) if a else None))
 

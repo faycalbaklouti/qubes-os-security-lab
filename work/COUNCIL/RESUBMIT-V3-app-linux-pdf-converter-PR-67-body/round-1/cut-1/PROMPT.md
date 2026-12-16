@@ -1,7 +1,6 @@
 Below are a draft and the fact sheet it was written from. Make the draft shorter without changing what it says.
 
 - draft: /srv/lanes/council/RESUBMIT-V3-app-linux-pdf-converter-PR-67-body/round-1/inputs/body.md
-- fact sheet or context: /srv/lanes/council/RESUBMIT-V3-app-linux-pdf-converter-PR-67-body/round-1/inputs/README.md
 
 Return a list of edits, one per line:
 DELETE "<exact text from the draft>" because <reason>

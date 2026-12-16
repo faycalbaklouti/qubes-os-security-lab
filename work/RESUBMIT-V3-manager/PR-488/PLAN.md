@@ -36,3 +36,26 @@ Title unchanged: "Show text from other qubes as plain text [sec:mid]".
 ## Decision
 
 Option A: code kept, the list-fetch hunk removed as the shape review asked (tree 7373e724), commits split, new body from prose_writer.py. Shape round 3: ship. Queued as pr-keep because the PR is closed.
+
+
+## Cut round 2 (16 Dec 2026, Claude Opus 5.5): answer to the pre-judge hold
+
+The pre-judge passed the code (tree 7373e724) and the grounds, but said the visible text is still about 2.5 times the
+repository's long reference (257 visible words). marmarta closed the PR because the old text was too long to read. The
+orchestrator asked for one more cut-only prose round under RESUBMIT-V3-manager-PR-488-body, keeping every fact the judge
+passed (ORCHESTRATOR-DECISIONS.md, 07:40Z).
+
+Options:
+A. (chosen) A cut draft by Claude Opus 5.5, then a council prose round (cut-only) on it. Every fact stays: the four
+   grounds (UpdateVM and backup qube, what text each controls, the dom0 dialogs and Qt rich text, `<img>` with a `data:`
+   URL decoded by the Qt image plugins with SVG and PDF, the user action or a failure the qube causes), the shown crash
+   on Qubes OS 4.3.2 and no code-execution attempt, the fix, the behaviour change (kept line breaks), the red error line,
+   and the #451 rebase note. Cut from the visible text: "all six places", the libQt6Gui.so.6.8.3 SIGSEGV detail and
+   "qubes-manager 4.3.25-1" (all in the fold's decisive lines and on the proof page), and "Real template descriptions
+   fit on one line" (round-1 reader: skippable). Fold, title and disclosure sentence unchanged.
+B. Run prose_writer.py again from FACTS.md. Rejected: the judge passed this text's facts; a new text would need a new
+   fact check, and the cut is what was asked.
+C. Move the security grounds into the fold. Rejected: a [sec:*] item opens with its grounds.
+
+Target: about 140 visible words before the disclosure sentence (the draft has 164), each sentence one idea, readable for Marta.
+Rounds: plan round 2 and prose round 3 of RESUBMIT-V3-manager-PR-488-body (cap 3).

@@ -48,3 +48,8 @@ Neither PR has a review or a request from a maintainer, so neither item has a `r
 - #198 is `[sec:mid]`: security grounds are in the first lines of its body and in the queue item's notes. #190 is non-security, so the pipeline's one-open-PR-per-repository pacing applies to it.
 - Both bundles need `4d8c2519ec70` and were checked against a clone of upstream: `a6e4c06b` with tree `8d6de2cc`, and `a1ecf0e9` with tree `c1befca7`.
 - #190's body has three placeholders: PROOF_URL, SHOT_MAIN_URL and SHOT_REV_URL. push.md says what each one maps to.
+
+
+## Hold fix, 16 Dec 08:07 UTC (Claude Opus 5.5)
+
+The pre-judge held RESUBMIT-V3-gui-daemon-PR-190-revision because body.md still had SHOT_MAIN_URL and SHOT_REV_URL in it. Following the orchestrator decision of 07:18Z, both are now raw permalinks at proof commit e6bda3776427a7e9055fb846d404bca05c7996d2 (shots/190-main-2560x1600.png and shots/190-rev190-2560x1600.png). Both files exist at that commit as Git LFS objects, and each URL returned 200 image/png anonymously (69240 and 69222 bytes). Only those two lines changed, and the old body is kept as PR-190/body.before-shots-20261216.md. style-check --kind pr-body gave 0 failures and 0 warnings. The new body sha256 is 57f8d08f14f6e5df12f9088f1e451cfdf5b0fe5c7257e3e0b358faa4251d6687, and it is recorded in the item as body_sha256 and in proof_placeholders_replaced. This was a link change only, so there was no new prose round. No other item was held.

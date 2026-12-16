@@ -1,31 +1,25 @@
 diff --git a/qubes/api/internal.py b/qubes/api/internal.py
-index 884a72a2b..2035df8d1 100644
+index 884a72a2b..90848045c 100644
 --- a/qubes/api/internal.py
 +++ b/qubes/api/internal.py
-@@ -403,6 +403,21 @@ async def suspend_post(self):
-         except OSError:
-             previously_paused = []
- 
-+        # Timers that end temporary (expire=) firewall rules count only the
-+        # time the system was awake. Before any qube runs again, drop the
-+        # rules that expired meanwhile; saving also re-arms the timer for
-+        # those still valid.
-+        for vm in self.app.domains:
-+            if isinstance(vm, qubes.vm.adminvm.AdminVM):
-+                continue
-+            if not isinstance(vm, qubes.vm.LocalVM):
-+                continue
+@@ -410,6 +410,15 @@ async def suspend_post(self):
+                 continue
+             if not isinstance(vm, qubes.vm.LocalVM):
+                 continue
++            # The timer that ends temporary (expire=) firewall rules stops
++            # while the system sleeps. Saving drops the rules that expired
++            # meanwhile and re-arms the timer for the others. The resume
++            # tasks start after this loop, so every save comes first.
 +            try:
 +                if any(rule.expire for rule in vm.firewall.rules):
 +                    vm.firewall.save()
 +            except Exception as e:  # pylint: disable=broad-except
 +                vm.log.warning("Failed to expire firewall rules: %s", str(e))
-+
-         coros = []
-         # first resume/unpause VMs
-         for vm in self.app.domains:
+             if vm.name in previously_paused:
+                 continue
+             if vm.get_power_state() in ["Paused", "Suspended"]:
 diff --git a/qubes/tests/api_internal.py b/qubes/tests/api_internal.py
-index 96ed4dd06..f1ee2e6e5 100644
+index 96ed4dd06..47613c5db 100644
 --- a/qubes/tests/api_internal.py
 +++ b/qubes/tests/api_internal.py
 @@ -73,6 +73,7 @@ def create_mockvm(self, features=None):
@@ -36,22 +30,28 @@ index 96ed4dd06..f1ee2e6e5 100644
          )
          vm.features.check_with_template.side_effect = features.get
          vm.features.get.side_effect = features.get
-@@ -218,6 +219,32 @@ def test_001_suspend_post(self):
+@@ -218,6 +219,38 @@ def test_001_suspend_post(self):
          )
          self.assertNotIn(("resume", (), {}), paused_vm.mock_calls)
  
 +    def test_002_suspend_post_expire_firewall_rules(self):
-+        expiring_vm = self.create_mockvm(features={"qrexec": True})
-+        expiring_vm.is_running.return_value = True
-+        expiring_vm.get_power_state.return_value = "Paused"
-+        expiring_vm.firewall.rules = [mock.Mock(expire=None), mock.Mock()]
-+
-+        plain_vm = self.create_mockvm(features={"qrexec": True})
-+        plain_vm.is_running.return_value = True
++        plain_vm = self.create_mockvm()
 +        plain_vm.get_power_state.return_value = "Paused"
 +        plain_vm.firewall.rules = [mock.Mock(expire=None)]
 +
-+        self.domains.update({"expiring": expiring_vm, "plain": plain_vm})
++        expiring_vm = self.create_mockvm()
++        expiring_vm.get_power_state.return_value = "Paused"
++        expiring_vm.firewall.rules = [
++            mock.Mock(expire=None),
++            mock.Mock(expire="2099450306"),
++        ]
++
++        saved_when_resumed = []
++        plain_vm.resume.side_effect = lambda: saved_when_resumed.append(
++            expiring_vm.firewall.save.called
++        )
++
++        self.domains.update({"plain": plain_vm, "expiring": expiring_vm})
 +
 +        with mock.patch.object(
 +            qubes.api.internal,
@@ -62,9 +62,9 @@ index 96ed4dd06..f1ee2e6e5 100644
 +        self.assertIsNone(ret)
 +        expiring_vm.firewall.save.assert_called_once_with()
 +        plain_vm.firewall.save.assert_not_called()
-+        # expired rules must be gone before any qube runs again
-+        calls = [c[0] for c in expiring_vm.mock_calls]
-+        self.assertLess(calls.index("firewall.save"), calls.index("resume"))
++        expiring_vm.resume.assert_awaited_once_with()
++        # the first qube runs again only after the later one was saved
++        self.assertEqual(saved_when_resumed, [True])
 +
      def test_010_get_system_info(self):
          self.dom0.name = "dom0"

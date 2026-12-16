@@ -1,0 +1,25 @@
+A `menu-items` entry containing "/" can lead `qvm-appmenus --update` outside the qube's icons directory. For example, `thunar.desktop ../../<other qube>/apps.icons/org.mozilla.firefox.desktop` replaces the other qube's Firefox icon with a copy tinted in this qube's label colour. Only dom0 or a management qube can set the feature, so this is hardening.
+
+`appicons_create()` now skips entries that contain "/". `appmenus_create()` already ignores such entries because it matches .desktop files by base name.
+
+<details><summary><strong>Testing and verification</strong></summary>
+
+The repository's CI job passes on each commit (22, 22 and 23 tests, pylint 10.00/10), and the new test fails on main. On Qubes OS 4.3.2 I installed dom0 packages from main, this branch and main again, and ran `qvm-appmenus --update --force` on a red qube whose `menu-items` pointed at a blue qube's Firefox icon. On main the blue qube's icon turned red, and with this branch it stayed blue. A normal `menu-items` list and an empty one gave the same icons and menu entries in every build. I didn't test release4.3 or the Debian packaging.
+
+Logs and screenshots: PROOF_URL
+
+</details>
+
+<details><summary>Decisive lines (run.log)</summary>
+
+```
+[main] blue qube's icon after: sha256 ea836b3c7f67cf65 pixel(128,128)=(251, 38, 38, 255) OVERWRITTEN
+[revision] blue qube's icon after: sha256 df1fc4a9c848ca35 pixel(128,128)=(68, 147, 249, 255) UNCHANGED
+[main-again] blue qube's icon after: sha256 ea836b3c7f67cf65 pixel(128,128)=(251, 38, 38, 255) OVERWRITTEN
+```
+
+</details>
+
+Related to QubesOS/qubes-issues#11324
+
+Written with AI assistance: an AI agent found the bug, wrote the patch, the test and this text, and ran all tests, with no manual check.

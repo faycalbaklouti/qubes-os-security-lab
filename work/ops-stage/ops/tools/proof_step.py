@@ -42,6 +42,23 @@ print(json.dumps(out))
 
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
+# Items this step held for authorship whose item changed since (the lane rewrote the README and named itself): check again.
+HELD_AUTHORSHIP = r'''
+import glob, json, os
+Q = "%s"
+out = []
+for p in sorted(glob.glob(Q + "/held/*.md")):
+    i = os.path.basename(p)[:-3]
+    item = Q + "/items/" + i + ".json"
+    try:
+        text = open(p).read()
+    except OSError:
+        continue
+    if "Reason (proof_step.py)" in text and "authorship check failed" in text and os.path.exists(item) and os.path.getmtime(item) > os.path.getmtime(p):
+        out.append(i)
+print(json.dumps(out))
+''' % Q
+
 REWRITE = r'''
 import hashlib, json, os, sys
 args = json.load(sys.stdin)
@@ -80,6 +97,27 @@ def hold(i, why):
     print(f'PROOF-HELD {i}: {why}', flush=True)
 
 
+def author_check(item, folder):
+    lane = item.get('lane') or ''
+    # Lanes sometimes write a sentence into proof_author_lane ("lane X (Claude Opus 5.5, 16 Dec): ..."): use only the lane name.
+    named = re.match(r'\s*(?:lane\s+)?([A-Z][A-Za-z0-9._-]+)', str(item.get('proof_author_lane') or ''))
+    author_lane = named.group(1) if named else lane
+    rhost = subprocess.run(['bash', '/home/user/sec/ledger/lane_host.sh', author_lane], capture_output=True, text=True).stdout.strip() or 'aws2'
+    gchk = ssh(rhost, f'python3 - {shell_quote(author_lane)} {shell_quote(folder + "/README.md")}', GEMINI_TEXT_CHECK).stdout.strip()
+    return author_lane, rhost, gchk
+
+
+def recheck(i):
+    item = json.loads(ssh('aws', f'cat {Q}/items/{i}.json').stdout)
+    m = FOLDER_RE.search(str(item.get('proof')))
+    if not m:
+        return
+    author_lane, _rhost, gchk = author_check(item, m.group(1))
+    if gchk == 'OK':
+        ssh('aws', f'cd {Q} && mkdir -p held-archive && mv held/{i}.md held-archive/{i}.md.released-$(date -u +%Y%m%dT%H%M%SZ)-authorship-ok')
+        print(f'PROOF-UNHELD {i}: the README now passes the authorship check of lane {author_lane}', flush=True)
+
+
 def prepare(i):
     """The publish of one item's proof folder, or None when it has nothing to publish or was held."""
     item = json.loads(ssh('aws', f'cat {Q}/items/{i}.json').stdout)
@@ -92,12 +130,7 @@ def prepare(i):
     readme = ssh('aws', f'head -n 5 {folder}/README.md').stdout
     if not readme:
         return hold(i, f'{folder}/README.md is missing')
-    lane = item.get('lane') or ''
-    # Lanes sometimes write a sentence into proof_author_lane ("lane X (Claude Opus 5.5, 16 Dec): ..."): use only the lane name.
-    named = re.match(r'\s*(?:lane\s+)?([A-Z][A-Za-z0-9._-]+)', str(item.get('proof_author_lane') or ''))
-    author_lane = named.group(1) if named else lane
-    rhost = subprocess.run(['bash', '/home/user/sec/ledger/lane_host.sh', author_lane], capture_output=True, text=True).stdout.strip() or 'aws2'
-    gchk = ssh(rhost, f'python3 - {shell_quote(author_lane)} {shell_quote(folder + "/README.md")}', GEMINI_TEXT_CHECK).stdout.strip()
+    author_lane, rhost, gchk = author_check(item, folder)
     if gchk != 'OK':
         return hold(i, f'lane {author_lane} on {rhost}: {gchk or "authorship check failed"}; its proof README needs a Claude pass '
                        f'(a Claude lane rewrites it and sets "proof_author_lane") before it is published')
@@ -162,6 +195,11 @@ def shell_quote(s):
 def main():
     with open(PROOF_LOCK, 'w') as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
+        for i in json.loads(ssh('aws', 'python3 -', HELD_AUTHORSHIP).stdout or '[]'):
+            try:
+                recheck(i)
+            except Exception as err:
+                print(f'PROOF-FAIL {i}: recheck: {type(err).__name__}: {err}', flush=True)
         batch, sources = [], {}
         for i in json.loads(ssh('aws', 'python3 -', LIST).stdout or '[]'):
             try:

@@ -1,0 +1,55 @@
+diff --git a/qubesappmenus/__init__.py b/qubesappmenus/__init__.py
+index c163a62..174acb0 100644
+--- a/qubesappmenus/__init__.py
++++ b/qubesappmenus/__init__.py
+@@ -560,8 +560,9 @@ class Appmenus(object):
+             os.makedirs(dstdir)
+ 
+         if whitelist:
++            # entries are file names; one with "/" could point outside dstdir
+             expected_icons = [os.path.splitext(x)[0] + '.png'
+-                              for x in whitelist]
++                              for x in whitelist if '/' not in x]
+         else:
+             expected_icons = list(itertools.chain.from_iterable(
+                 os.listdir(srcdir)
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..8ec5a98 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -34,6 +34,7 @@ import unittest.mock
+ 
+ import logging
+ import importlib.resources
++import PIL.Image
+ import qubesappmenus
+ import qubesappmenus.receive
+ 
+@@ -584,6 +585,27 @@ class TC_00_Appmenus(unittest.TestCase):
+             'org.qubes-os.dispvm._test_dinst_ddvm2.evince.desktop')
+         self.assertPathNotExists(dispvm_evince)
+ 
++    def test_010_appicons_create_skips_paths(self):
++        self.appvm.label = self.app.labels[1]
++        tpl_dir = self.ext.template_icons_dirs(self.template)[0]
++        other_icon = os.path.join(
++            self.basedir, 'test-other', 'apps.icons', 'xterm.png')
++        for path in (os.path.join(tpl_dir, 'evince.png'),
++                os.path.join(tpl_dir, 'xterm.png'), other_icon):
++            os.makedirs(os.path.dirname(path), exist_ok=True)
++            PIL.Image.new('RGBA', (1, 1), (128, 128, 128, 255)).save(path)
++        with open(other_icon, 'rb') as f:
++            other_data = f.read()
++
++        self.appvm.features['menu-items'] = \
++            'evince.desktop ../../test-other/apps.icons/xterm.desktop'
++        self.ext.appicons_create(self.appvm, force=True)
++
++        with open(other_icon, 'rb') as f:
++            self.assertEqual(f.read(), other_data)
++        self.assertEqual(os.listdir(self.ext.icons_dir(self.appvm)),
++            ['evince.png'])
++
+     def test_100_get_appmenus(self):
+         self.maxDiff = None
+         def _run(service, **kwargs):

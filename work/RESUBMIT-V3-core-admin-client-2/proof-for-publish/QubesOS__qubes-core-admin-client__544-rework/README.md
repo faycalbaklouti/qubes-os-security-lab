@@ -2,10 +2,9 @@
 
 PR: https://github.com/QubesOS/qubes-core-admin-client/pull/544, branch `fix/qvm-start-daemon-audio-only-spawn`, rebased on `main` e0746d6 and split into three commits (a test that passes before and after, the fix, a test that needs the fix):
 
--  tests: start stubdomain GUI for a spawned HVM
--  qvm-start-daemon: skip GUI checks in audio-only qubes
--  tests: check that audio-only qubes skip GUI checks
-/bin/sh: 1: %h: not found
+- `c4ecc44` tests: start stubdomain GUI for a spawned HVM
+- `a4b255e` qvm-start-daemon: skip GUI checks in audio-only qubes
+- `ef8a939` tests: check that audio-only qubes skip GUI checks
 
 Tree of the final branch: `9b6534d2e73bbbe617ddc56a038ec62ce7d42058`. The fix (`qubesadmin/tools/qvm_start_daemon.py`, two changed lines) is byte-identical to the commit tested live on 12 Dec.
 

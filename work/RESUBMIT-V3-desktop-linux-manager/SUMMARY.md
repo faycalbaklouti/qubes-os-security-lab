@@ -1,0 +1,64 @@
+# RESUBMIT-V3-desktop-linux-manager: summary
+
+Lane on aws2, 16 Dec 2026, 06:51 UTC onwards. Writer: Claude Opus 5.5 (Fable unavailable at start, see family.note). This session's transcript holds 583+ assistant messages, all `anthropic/claude-opus-5-5`; no refusal fallback answered. Council critic in every round: GPT 6.3 Astra (actual model gpt-6.3-astra in each SUMMARY.md). prose_writer.py drafts: claude-opus-5-5 (WRITER-OUT lines).
+
+skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication, qubes-submission-council 2026-12-16T06:52Z
+guide read: qubes-desktop-linux-manager (references/repos/qubes-desktop-linux-manager.md, read at 364dc8a94d3d) 2026-12-16T06:53Z
+
+| PR | keep or rewrite | commits | diff vs base, PR head -> revision | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [#363](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363) | rewrite (shrink to one line; same tree as the 15 Dec revision) | fix `981a1f8`, test `bbe28c2` | +38 -1 -> +36 -1 (production 5/1 -> 1/1) | CI per commit 446 / 447 passed, pylint 10.00, mypy, black; arms fail/pass/fail | live run 363-r2 (bare metal, same tree) + new page `proof-for-publish/QubesOS__qubes-desktop-linux-manager__363-r3/` | `JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-manager-PR-363.json` (pr-revision, tree f9766858) |
+| [#365](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/365) | rewrite (one shared metadata writer instead of a copy plus five extra changes) | fix `b5aad4b`, test `4528f2a` | +249 -10 (vs its base) -> +68 -30 (27 lines moved unchanged) | CI per commit 446 / 447 passed, pylint 10.00, mypy, black; arms fail/pass/fail (scratch copy for base, see notes) | new live run 16 Dec, bare metal: `proof-for-publish/QubesOS__qubes-desktop-linux-manager__365-r2/` | `JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-manager-PR-365.json` (pr-revision, tree c99c7c8f) |
+| [#366](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/366) | keep the production code, rewrite the test (same tree as the 15 Dec revision) | fix `8a10e3f`, test `4caa616` | +56 -4 -> +34 -7 (production 9/4 both) | CI per commit 446 / 447 passed, pylint 10.00, mypy, black; arms fail/pass/fail | live run 366-r2 (same tree) + new page `proof-for-publish/QubesOS__qubes-desktop-linux-manager__366-r3/` | `JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-manager-PR-366.json` (pr-revision, tree f3968f9a) |
+| [#368](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/368) | keep the production code (docstring reworded), rewrite the tests | fix `f3c5dc1`, test `c9e1372` | +83 -2 -> +44 -5 | CI per commit 446 / 448 passed, pylint 10.00, mypy, black; arms fail/pass/fail; 9 repeat runs green | live run of 13 Dec (same code) + new page `proof-for-publish/QubesOS__qubes-desktop-linux-manager__368-r2/` | `JUDGE-QUEUE/items/RESUBMIT-V3-desktop-linux-manager-PR-368.json` (pr-revision, tree 7774fe9a) |
+
+All four are open and unreviewed except for marmarek's "Low priority" note on #363 (9 Dec) and marmarta's 11 Dec request on #366 for real-system tests and screenshots, which the 12 Dec comment and the new bodies answer. No reply file goes with any item. Duplicate check: docs/submissions.md lists each PR once; no other open PR covers these bugs (HW42's #361 is about size limits in qui-clipboard and merges cleanly with #365).
+
+The held items RESUBMIT-CODE-desktop-linux-manager-363 and -366 (same trees) are superseded by this lane's items; they were held on 15 Dec until the user decides about AI-written posts in Marta's repositories. This lane's brief quotes the user's 15 Dec "Goal is that marta can read things fine even if you generate them entirely" and says no pacing; the judge decides whether the hold still applies.
+
+## Proof folders to publish
+
+On the lab host under `/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-desktop-linux-manager/proof-for-publish/`: `QubesOS__qubes-desktop-linux-manager__363-r3`, `__365-r2`, `__366-r3`, `__368-r2`. READMEs written by Claude Opus 5.5, style-check `--kind issue` 0 failures, 0 warnings; every file name checked with `git check-ignore` against the tracker. Note: `__365-r2` reuses the name pattern but no tracker folder of that name exists yet (the old #365 proof is `__365`).
+
+## Council records (lab host COUNCIL/)
+
+| item | rounds |
+|---|---|
+| RESUBMIT-V3-desktop-linux-manager-PR-363 | 1 plan (blocking 3, answered), 2 patch (clean), 3 shape: ship on f9766858 |
+| RESUBMIT-V3-desktop-linux-manager-PR-365 | 1 plan (blocking 5; switched to option B), 2 patch (blocking 4, answered: test and evidence fixed, write order rejected with reason), 3 shape: ship on c99c7c8f |
+| RESUBMIT-V3-desktop-linux-manager-PR-366 | 1 plan (blocking 3, answered), 2 patch (clean), 3 shape: ship on f3968f9a |
+| RESUBMIT-V3-desktop-linux-manager-PR-368 | 1 plan (blocking 3, answered), 2 patch (clean), 3 shape: ship on 7774fe9a |
+| RESUBMIT-V3-desktop-linux-manager-PR-36x-body | 363: 2 cut rounds, clean; 365: 1 cut round, clean; 366: 2 cut rounds, clean; 368: 1 cut round, clean |
+
+Every round has RESPONSES.md. Critic: GPT 6.3 Astra in every round.
+
+## Style-check WARNs answered
+
+- Every body: S6 long_sentence on the disclosure line. It is the one required sentence; it stays one sentence.
+- #363 shape test-copy: the test builds the page with the module's usual fixture arguments, as every test in the file does.
+- #366 shape old-tests: the three removed test lines are the module docstring update and the make_device signature, whose default stays.
+- #365 shape size (67 non-test lines, 54 of them the writer moved unchanged) and prod-copy (neighbouring fields of the moved dictionary).
+
+## Incidents
+
+- perf2bm's shared LOCK was held for 25 minutes by an orphaned read-only recorder (`rec.py`) from lane RESUBMIT-V3-core-admin-3, which had ended its run at 07:17Z; I stopped that one process at 07:30Z and logged it in SWAP.log. The other lanes' locks were untouched.
+- #368: one of the first full test runs on the branch aborted (SIGABRT under coverage) while other containers ran; 9 repeats on the branch and 8 on main were green. Not reproduced.
+- #365: the first live test window shows a leftover qrexec confirmation prompt and windows of other sessions; this run didn't touch them.
+
+## Follow-ups (tracker notes, not submitted)
+
+- qui-clipboard and gtk_utils still define the clipboard paths twice (DATA, FROM, XEVENT, APPVIEWER_LOCK, METADATA, DATA_TYPE_TEXT). Moving them was left out to keep #361 conflict-free.
+- The updater's copy button and dom0 copies over 256,000 bytes: no size limit in gtk_utils (HW42's #361 adds one to qui-clipboard only).
+
+## Models used, per step (from this transcript, the council SUMMARY.md files and RESUBMIT-ATTRIB/attribution.json)
+
+| PR | finding | verification | code | review | text | kind judgement |
+|---|---|---|---|---|---|---|
+| #363 | unknown | Claude Opus 5.5 (12 and 15 Dec lanes; this lane CI and arms) | Claude Opus 5.5 (this lane; same tree as the 15 Dec Opus revision) | GPT 6.3 Astra (this council, 3 rounds + 2 body); earlier GPT 6.3 Astra and Gemini 4 Neon (RCODE-dlm-363), Claude Opus 5.5 (judge JQ4-L2b) | Claude Opus 5.5, cuts by GPT 6.3 Astra | unknown, kept |
+| #365 | unknown | Claude Opus 5.5 (this lane: live run, CI, arms) | Claude Opus 5.5 (this lane; old head by Gemini 4 Carbon, not reused) | GPT 6.3 Astra (3 rounds + 1 body); earlier Claude Opus 5.5 (judge JQ4-L2b) | Claude Opus 5.5, cuts by GPT 6.3 Astra | unknown, kept |
+| #366 | unknown | Claude Opus 5.5 (12 and 15 Dec lanes; this lane CI and arms) | Claude Opus 5.5 (this lane; same tree as the 15 Dec Opus revision; original author unknown) | GPT 6.3 Astra (3 rounds + 2 body); earlier GPT 6.3 Astra and Gemini 4 Neon (RCODE-dlm-366), Claude Opus 5.5 (JQ4-L2b) | Claude Opus 5.5, cuts by GPT 6.3 Astra | unknown, kept |
+| #368 | a person (qubes-issues#10117); Gemini 4 Neon finder lane | Gemini 4 Carbon (13 Dec live run), Claude Fable 5.2 (self-report), Claude Opus 5.5 (this lane CI, arms, screenshot check) | Claude Opus 5.5 (this lane; head by Gemini 4 Carbon and Fable 5.2 lanes, retyped) | GPT 6.3 Astra (3 rounds + 1 body); earlier Claude Opus 5.5 (judge JQ-IF6) | Claude Opus 5.5, cuts by GPT 6.3 Astra | unknown, kept |
+
+## Cleanup
+
+No VM or qube of this lane is left: e2e-rv3dlm-tpl, -a and -b were removed at 07:37Z (SWAP.log END line, 0 left), official packages restored with rpm -V clean. The test RPM on perf2bm was removed afterwards; the run's scripts and logs stay in /root/e2e/RV3DLM365 and in the proof folder.

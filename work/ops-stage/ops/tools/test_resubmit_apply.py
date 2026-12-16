@@ -323,6 +323,12 @@ def test_activity_paginated_and_own_comments_ignored(env):
     assert sum(1 for r in env.stub.requests if r[1] == "/repos/QubesOS/r/issues/1/comments") == 2
 
 
+def test_a_bot_editing_its_ci_comment_does_not_hold_a_revision(env):
+    env.stub.comments.append({"user": {"login": "codecov[bot]", "type": "Bot"}, "created_at": iso(-40), "updated_at": iso(-1)})
+    env.write_item(last_other_activity_seen=iso(-35))
+    assert ra.main(["T-1"]) == 0
+
+
 def test_revision_not_held_by_recent_review_already_seen(env):
     seen = iso(-1)
     env.stub.reviews.append({"user": {"login": "marmarek", "type": "User"}, "submitted_at": seen})

@@ -65,3 +65,9 @@ These are reworks of our own open or closed PRs, so they are not new submissions
 3. On `main`, qubes-manager's clipboard writer shows its write-error dialog while it holds `appviewer.lock`.
 4. #487: a per-device record for no-strict-reset that avoids both failures of the earlier attempt (HOLD.md option 2).
 5. Tooling: `style_check.py` treats the older `Models used:` line as a disclosure line but not the one-sentence `Written with AI assistance: ...` form. Model names there therefore FAIL, so the disclosures say "an AI model" and the proof pages carry the models.
+
+
+## Hold answers (resume, 16 Dec 2026, 08:05-08:17 UTC, Claude Opus 5.5)
+
+- **#488 (held: visible text too long).** I cut the visible text again under `RESUBMIT-V3-manager-PR-488-body`. The plan round 2 critic (GPT 6.3 Astra) blocked on 5 points: 4 were fixed (lead with the consequence, a precise precondition, the test narration moved out of the lead, the live build's extra hunk named in the fold) and 1 was rejected (extra trace folds, which the "decisive lines only" standard doesn't allow; see round-2/RESPONSES.md). The round 3 prose round (cut-only plus a reader test) was clean and all 7 cuts were taken. One ground was restored after the cut ("Shown on Qubes OS 4.3.2:", which style-check needs for a sec item). The visible text went from 257 to 201 words with the same counter, and style-check gives 0 FAIL and 0 WARN. The code, tree 7373e724, the bundle and the title are unchanged. The item `RESUBMIT-V3-manager-PR-488` was updated in place (models, notes, body hash). It stays `pr-keep` and is never pushed. Asking marmarta to reopen it is the user's call. The council cap is reached for this text.
+- **#487.** It stays held after the granted shape round 4 (`PR-487/HOLD.md`). There is no new work and nothing is queued.

@@ -10,7 +10,6 @@ Usage: publish_proof.py <src_dir> <dest_name> [--dry-run] [--exclude=<glob>]...
 import fnmatch
 import os
 import re
-import shutil
 import sys
 
 TRK = "/srv/qubes-lab/tracker"
@@ -51,8 +50,8 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+", name):
         sys.exit(f"bad dest name {name!r}")
     dest = os.path.join(TRK, "proofs", name)
-    if os.path.exists(dest) and not dry:
-        shutil.rmtree(dest)
+    # Copy over, never delete: another lane's files in a folder of the same name stay (16 Dec: a two-file issue proof
+    # replaced the 25 run logs and screenshots of QubesOS__qubes-core-agent-windows__21).
     total = 0
     skipped, scrubbed = [], []
     for root, dirs, files in os.walk(src):

@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 27,
- "title": "qvm-convert-img: don't move the image into a <file>-untrusted directory [bug:low]",
- "body": "Converting an image from the file manager can move the unconverted image into another directory. `qvm-convert-img.gnome` runs `mv -f \"$1\" \"$1-untrusted\"`. If `<file>-untrusted` is a symlink to a directory (for example one that came out of an extracted archive), `mv` moves the image into that directory, replacing any file with the same name there, and the conversion then fails.\n\n`mv -T` replaces the `-untrusted` name itself and never moves into it. If `<file>-untrusted` is a real directory, `mv` now fails and the image stays where it was. The PR also passes `--` before the file names to `qimg-convert-client`, so `qvm-convert-img -dash.png out.png` no longer stops with an argparse error.\n\nLive result on Qubes OS 4.3.2 (Fedora 44 qube, qubes-img-converter 1.2.19, coreutils 9.10, conversion in `default-dvm`):\n\n| Case | 1.2.19 | This PR |\n|---|---|---|\n| `photo.png-untrusted -> ~/Documents`, then the file manager action on `photo.png` | `~/Documents/photo.png` replaced by the unconverted file, conversion fails | `~/Documents/photo.png` unchanged, `photo.png` converted in place |\n| `qvm-convert-img -dash.png dash-out.png` | `error: the following arguments are required: DST` | converted |\n| Normal conversion, re-conversion over an existing `-untrusted` file, CLI JPEG | pass | pass |\n\nThe file manager action was run as `/usr/lib/qubes/qvm-actions.sh img <file>` without a display, so the zenity progress dialog wasn't shown (nested lab, KSM on at L0, nothing timing-related). The real-directory case was checked with coreutils `mv` only: `mv: cannot overwrite directory 'a.png-untrusted' with non-directory 'a.png'`, exit 1.\n\nProof and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c7ffea2780269c8c2610f77c2153eda5911882da/proofs/QubesOS__qubes-app-linux-img-converter__mv-no-target-dir/README.md\n\n<details>\n<summary>Live trace: qubes-img-converter 1.2.19 vs this PR</summary>\n\n```text\n=== dom0 boot_id=67a87fa9-1d40-4abe-a6a0-7488be1aa60a qubes-core-dom0-4.3.53-1.fc41.noarch Sat Dec 12 07:34:58 PM UTC 2026 ===\n=== [before-stock-1.2.19] qubes-img-converter-1.2.19-1.fc44.noarch GraphicsMagick-1.3.45-7.fc44.x86_64 coreutils-9.10-5.fc44.x86_64 \n[before-stock-1.2.19] sha256 gnome=fd1bda92ca30a5c3 cli=8c51f88c897aac9a\n[before-stock-1.2.19] before: ~/Documents/photo.png sha256=aab22543ac3a20bd\n[before-stock-1.2.19] case1: /usr/lib/qubes/qvm-actions.sh img ~/Downloads/holiday/photo.png\n    Exception: Something went wrong: [Errno 21] Is a directory: '/home/user/Downloads/holiday/photo.png-untrusted'\n    gm identify: Unable to open file (/tmp/qimg-brYfl2Gy).\n    gm identify: Request did not return an image.\n    gm convert: Option '-size' requires an argument or argument is malformed.\n[before-stock-1.2.19] case1 result: ~/Documents/photo.png sha256=cbe00362050a9d11 attacker=cbe00362050a9d11 marker=1\n    total 0\n    lrwxrwxrwx. 1 user user 20 Dec 12 19:35 photo.png-untrusted -> /home/user/Documents\n    usage: qimg-convert-client [-h] [--progress] SRC DST\n    qimg-convert-client: error: the following arguments are required: DST\n[before-stock-1.2.19] case2 (-dash.png): FAILED (dash-out.png not created)\n[before-stock-1.2.19] reg-png1: PNG image data, 8 x 8 marker=0 backup_marker=1\n[before-stock-1.2.19] reg-png-reconvert: PNG image data, 8 x 8 backup_exists=yes\n[before-stock-1.2.19] reg-jpg-cli: JPEG image data, JFIF standard 1.01\nS.5....T.    /usr/bin/qvm-convert-img\nS.5....T.    /usr/lib/qubes/qvm-convert-img.gnome\n=== [after-patched] qubes-img-converter-1.2.19-1.fc44.noarch GraphicsMagick-1.3.45-7.fc44.x86_64 coreutils-9.10-5.fc44.x86_64 \n[after-patched] sha256 gnome=63db880191562b9a cli=fc15f68392f4a7bb\n[after-patched] before: ~/Documents/photo.png sha256=aab22543ac3a20bd\n[after-patched] case1: /usr/lib/qubes/qvm-actions.sh img ~/Downloads/holiday/photo.png\n    \n    (zenity:1119): Gdk-WARNING **: 19:38:08.431: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.portal.Desktop': startup job failed\n    \n    (zenity:1119): Gtk-WARNING **: 19:38:08.465: Failed to open display\n[after-patched] case1 result: ~/Documents/photo.png sha256=aab22543ac3a20bd attacker=cbe00362050a9d11 marker=0\n    total 8\n    -rw-r--r--. 1 user user  97 Dec 12 19:38 photo.png\n    -rw-r--r--. 1 user user 112 Dec 12 19:38 photo.png-untrusted\n[after-patched] case2 (-dash.png): converted PNG image data, 8 x 8 marker=0\n[after-patched] reg-png1: PNG image data, 8 x 8 marker=0 backup_marker=1\n[after-patched] reg-png-reconvert: PNG image data, 8 x 8 backup_exists=yes\n[after-patched] reg-jpg-cli: JPEG image data, JFIF standard 1.01\ndisposables left running: 0\n```\n\n</details>\n\nWritten with AI assistance.\n",
+ "title": "Don't move the image into a <file>-untrusted directory [bug:low]",
+ "body": "Converting an image from the file manager can replace a file in another directory of the same qube. It happens when a directory named `<file>-untrusted`, or a symlink to one, already sits next to the image. An unpacked archive can supply the symlink. Before conversion, `mv -f` moves the image into that directory instead of renaming it, replacing any file of the same name. Conversion then fails, leaving the image in that directory.\n\n`mv -fT` replaces the symlink itself, so conversion succeeds. For a real directory, `mv` fails and the image stays in place.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nOn Qubes OS 4.3.2, I ran Thunar's command in a Fedora 44 app qube: `/usr/lib/qubes/qvm-actions.sh img <file>`. On stock 1.2.19 and a build of `main`, a `photo.png-untrusted` symlink to `~/Documents` made the unconverted image overwrite the user's `~/Documents/photo.png`. With this branch, `~/Documents/photo.png` stayed unchanged and `photo.png` was converted, and with a real directory mv printed \"cannot overwrite directory\" and left the image in place. A normal conversion, re-conversion over an existing `-untrusted` file, and `qvm-convert-img` on a JPEG all still worked. I couldn't check the zenity progress dialog because the test session had no display access. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-app-linux-img-converter__mv-no-target-dir-v3/README.md\n\n</details>\n\n<details><summary>Before (stock 1.2.19)</summary>\n\nEvery action returned exit=1 because zenity couldn't open the display.\n\n```\n[stock] case1 setup: ~/Documents/photo.png sha256=aab22543ac3a20bd (user's own file); archive image sha256=68895d4f31beaa5a; photo.png-untrusted -> /home/user/Documents\n[stock] case1 exit=1 ~/Documents/photo.png sha256=68895d4f31beaa5a marker=1\n[stock] case1 RESULT: user's ~/Documents/photo.png replaced by the unconverted image\n[stock] case2 exit=1 a.png in place: no; inside a.png-untrusted/: 'a.png '\n```\n\n</details>\n\n<details><summary>After (this branch)</summary>\n\n```\n[patched] case1 exit=1 ~/Documents/photo.png sha256=aab22543ac3a20bd marker=0\n[patched] case1 RESULT: ~/Documents/photo.png unchanged\n    mv: cannot overwrite directory '/home/user/Downloads/dir/a.png-untrusted' with non-directory '/home/user/Downloads/dir/a.png'\n[patched] case2 exit=1 a.png in place: yes; inside a.png-untrusted/: ''\n```\n\n</details>\n\n<details><summary>Normal use (this branch)</summary>\n\n```\n[patched] reg-normal exit=1 pic.png: PNG image data, 8 x 8 marker=0; pic.png-untrusted marker=1\n[patched] reg-reconvert exit=1 pic.png: PNG image data, 8 x 8; pic.png-untrusted: PNG image data\n[patched] reg-cli exit=0 cli-out.png: PNG image data, 8 x 8\n```\n\n</details>\n\nWritten with AI assistance: AI models found the bug, wrote the patch and this text, and ran the tests, with no checks by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-12T20:56:46Z",
- "updatedAt": "2026-12-12T20:56:46Z",
+ "updatedAt": "2026-12-16T08:13:01Z",
  "url": "https://github.com/QubesOS/qubes-app-linux-img-converter/pull/27",
  "author": {
   "login": "faycalbaklouti"
@@ -18,7 +18,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/mv-no-target-dir",
- "headRefOid": "12fb79770c20ae341b56a889ef18de27b357ea0f",
+ "headRefOid": "bff28bc2a66e5e42ec6a7f8828c25a7764c98560",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -28,10 +28,10 @@
   "nodes": [
    {
     "commit": {
-     "oid": "12fb79770c20ae341b56a889ef18de27b357ea0f",
-     "messageHeadline": "qvm-convert-img: treat file names as files only",
-     "message": "qvm-convert-img: treat file names as files only\n\nIf a symlink to a directory named \"<file>-untrusted\" sits next to the\nimage (for example from an extracted archive), \"mv -f\" moves the\nunconverted image into that directory, and the conversion then fails.\nUse \"mv -T\" so the \"-untrusted\" name is replaced and never entered;\nif it is a real directory, mv now fails and the image stays in place.\n\nPass \"--\" before the file names to qimg-convert-client too, so a file\nname starting with \"-\" is not parsed as an option.",
-     "authoredDate": "2026-12-12T20:54:42Z",
+     "oid": "bff28bc2a66e5e42ec6a7f8828c25a7764c98560",
+     "messageHeadline": "Don't move the image into a <file>-untrusted directory",
+     "message": "Don't move the image into a <file>-untrusted directory\n\nThe file manager action renames the image to \"<file>-untrusted\" with\n\"mv -f\" before converting it. If that name is already a directory, or\na symlink to one unpacked from an archive, mv moves the image into it\nand replaces any file of the same name there. The conversion then\nfails.\n\nWith -T, mv replaces the symlink itself. If the destination is a\ndirectory, mv fails and leaves the image in place.",
+     "authoredDate": "2026-12-16T05:59:01Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -43,14 +43,9 @@
  "files": {
   "nodes": [
    {
-    "path": "qvm-convert-img",
+    "path": "qvm-convert-img.gnome",
     "additions": 1,
     "deletions": 1
-   },
-   {
-    "path": "qvm-convert-img.gnome",
-    "additions": 2,
-    "deletions": 2
    }
   ]
  },

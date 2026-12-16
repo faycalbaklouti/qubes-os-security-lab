@@ -1,0 +1,112 @@
+From f752f1b4fd96d7270adf502c896b048b48f8a812 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:33:33 +0000
+Subject: [PATCH] network: drop unsolicited forwarding from uplinks by default
+
+A net qube forwards new connections from its uplink to a VPN tunnel
+or another network interface, or between wired Ethernet and Wi-Fi in
+sys-net. The qubes-firewall table lets all traffic that
+doesn't come from a vif through, and the forward chain of the qubes
+table has an accept policy.
+
+Drop new connections in that chain by default. Allow forwarding from
+downstream qubes, from interfaces that NetworkManager shares (a
+hotspot) and from bridges in group 0, such as the ones of Docker,
+Podman or libvirt. Per-qube filtering stays in qubes-firewall
+(QubesOS/qubes-issues#3644), and outgoing Docker traffic still works
+(QubesOS/qubes-issues#8222).
+
+qubes-nmhook puts an interface in group 3 while its applied connection
+shares IPv4 or IPv6, and back in group 0 when that stops. Forwarding
+an incoming connection to a published container port now needs a rule
+in the custom-forward chain.
+
+Fixes QubesOS/qubes-issues#11320
+---
+ network/qubes-ipv4.nft |  7 ++++++-
+ network/qubes-ipv6.nft |  7 ++++++-
+ network/qubes-nmhook   | 24 ++++++++++++++++++++++++
+ 3 files changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/network/qubes-ipv4.nft b/network/qubes-ipv4.nft
+index 0866c966..7352b324 100644
+--- a/network/qubes-ipv4.nft
++++ b/network/qubes-ipv4.nft
+@@ -20,11 +20,16 @@ table ip qubes {
+    }
+ 
+    chain forward {
+-      type filter hook forward priority filter; policy accept;
++      type filter hook forward priority filter; policy drop;
+       jump custom-forward
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      # new connections only from downstream qubes, NetworkManager hotspots
++      # (group 3, see qubes-nmhook) and bridges of containers or VMs
++      iifgroup { 2, 3 } accept
++      iifgroup 0 meta iifkind "bridge" accept
++      counter
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c0..443293f7 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -26,11 +26,16 @@ table ip6 qubes {
+    }
+ 
+    chain forward {
+-      type filter hook forward priority filter; policy accept;
++      type filter hook forward priority filter; policy drop;
+       jump custom-forward
+       ct state invalid counter drop
+       ct state related,established accept
+       oifgroup 2 counter drop
++      # new connections only from downstream qubes, NetworkManager hotspots
++      # (group 3, see qubes-nmhook) and bridges of containers or VMs
++      iifgroup { 2, 3 } accept
++      iifgroup 0 meta iifkind "bridge" accept
++      counter
+    }
+ 
+    # These chains are reserved for end-users.  Qubes OS itself will
+diff --git a/network/qubes-nmhook b/network/qubes-nmhook
+index 322b8fde..229e0581 100755
+--- a/network/qubes-nmhook
++++ b/network/qubes-nmhook
+@@ -4,6 +4,30 @@
+ # shellcheck source=init/functions
+ . /usr/lib/qubes/init/functions
+ 
++# Put interfaces that NetworkManager shares (a hotspot) in group 3, whose
++# traffic qubes-ipv4.nft and qubes-ipv6.nft forward. Read the method from the
++# applied connection: "nmcli device modify" changes it without the profile.
++if [ "$2" = "up" ] || [ "$2" = "reapply" ] || [ "$2" = "down" ]; then
++    group=$(cat "/sys/class/net/$1/netdev_group" 2>/dev/null)
++    if [ "$2" != "down" ] && python3 -c '
++import sys, dbus
++bus = dbus.SystemBus()
++nm = bus.get_object("org.freedesktop.NetworkManager",
++                    "/org/freedesktop/NetworkManager")
++path = nm.GetDeviceByIpIface(
++    sys.argv[1], dbus_interface="org.freedesktop.NetworkManager")
++settings, _ = bus.get_object("org.freedesktop.NetworkManager", path) \
++    .GetAppliedConnection(
++        0, dbus_interface="org.freedesktop.NetworkManager.Device")
++sys.exit(not any(settings.get(family, {}).get("method") == "shared"
++                 for family in ("ipv4", "ipv6")))
++' "$1"; then
++        [ "$group" = 0 ] && ip link set dev "$1" group 3
++    elif [ "$group" = 3 ]; then
++        ip link set dev "$1" group 0
++    fi
++fi
++
+ if [ "$2" = "up" ] || [ "$2" = "vpn-up" ] || [ "$2" = "vpn-down" ] || [ "$2" = "dhcp4-change" ]; then
+     /usr/lib/qubes/qubes-setup-dnat-to-ns
+ 
+-- 
+2.43.0
+

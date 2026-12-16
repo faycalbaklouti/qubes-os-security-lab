@@ -96,6 +96,6 @@ CMD: sudo -n /usr/bin/systemctl --no-pager --no-block status whonix-firewall -> 
 
 - Fixes #7.
 - The repository's PR template has a "Mandatory Checklist" (legal agreements) and an "Optional
-  Checklist"; keep them, filled in honestly: legal agreements [x]; tested it locally [x];
-  documentation [ ] (none needed); new code and tests [ ] (no test added; the tests live in
-  org-ai-assisted/dist-ai).
+  Checklist". Keep the Mandatory Checklist with the legal box unticked
+  (ticking it would accept the organisation's terms on the user's behalf; only the user can decide);
+  leave the Optional Checklist out.

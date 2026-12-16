@@ -1,0 +1,118 @@
+From cab7d9b6bff8622655bdba0fc593e3b906bf2a39 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:19:45 +0000
+Subject: [PATCH 1/2] Tolerate created-by-* tags naming removed qubes
+
+qubesd can't create a disposable from a disposable template whose
+creator qube no longer exists. qvm-backup-restore --paranoid-mode
+leaves such templates, because the disposable that restores them is
+removed afterwards. admin.vm.tag.Set fails in the same way for a
+created-by-* tag that names a removed qube.
+
+A new disposable copies its template's tags. When a created-by-* tag
+is added, the admin and gui extensions look the creator up to apply
+its features. That lookup raises KeyError once the creator is gone.
+Skip those features in that case.
+
+Fixes QubesOS/qubes-issues#8618
+Fixes QubesOS/qubes-issues#9963
+Fixes QubesOS/qubes-issues#9256
+---
+ qubes/ext/admin.py | 6 +++++-
+ qubes/ext/gui.py   | 6 +++++-
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca2..85d9d386 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -228,7 +228,11 @@ class AdminExtension(qubes.ext.Extension):
+     def on_tag_add(self, vm, event, tag, **kwargs):
+         """Add extra tags based on creators 'tag-created-vm-with' feature"""
+         # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        try:
++            created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        except KeyError:
++            # the tag outlives the qube it names
++            return
+         tag_with = created_by.features.get("tag-created-vm-with", "")
+         for tag_with_single in tag_with.split():
+             vm.tags.add(tag_with_single)
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a76..00d46248 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -213,7 +213,11 @@ class GUI(qubes.ext.Extension):
+         features
+         """
+         # pylint: disable=unused-argument
+-        created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        try:
++            created_by = vm.app.domains[tag.partition("created-by-")[2]]
++        except KeyError:
++            # the tag outlives the qube it names
++            return
+         if created_guivm := created_by.features.get("set-created-guivm", None):
+             vm.guivm = vm.app.domains[created_guivm]
+ 
+-- 
+2.43.0
+
+
+From fefba24d29fe54a92bfb38201c3f2c0ae6d08fa2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:20:02 +0000
+Subject: [PATCH 2/2] tests: add created-by-* tags that name removed qubes
+
+Check that admin.vm.tag.Set accepts such a tag and that a disposable
+can be created from a disposable template that carries one.
+---
+ qubes/tests/api_admin.py | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index 7f190d18..fa57f736 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -3919,6 +3919,14 @@ updatevm default=True type=vm \n""".format(maxmem=self.app.maxmem)
+         self.assertNotIn("", self.vm.tags)
+         self.assertFalse(self.app.save.called)
+ 
++    def test_563_tag_set_created_by_removed_vm(self):
++        value = self.call_mgmt_func(
++            b"admin.vm.tag.Set", b"test-vm1", b"created-by-removed"
++        )
++        self.assertIsNone(value)
++        self.assertIn("created-by-removed", self.vm.tags)
++        self.assertTrue(self.app.save.called)
++
+     def test_570_firewall_get(self):
+         self.vm.firewall.save = unittest.mock.Mock()
+         value = self.call_mgmt_func(b"admin.vm.firewall.Get", b"test-vm1", b"")
+@@ -4888,6 +4896,22 @@ running and private volume snapshots are disabled. Backup will fail!\n"
+         self.assertIsNone(retval)
+         self.assertEqual(1, mock_dispvm_start.call_count)
+ 
++    @unittest.mock.patch("qubes.storage.Storage.create")
++    def test_644_vm_create_disposable_creator_removed(self, mock_storage):
++        mock_storage.side_effect = self.dummy_coro
++        self.vm.template_for_dispvms = True
++        creator = self.app.add_new_vm(
++            "AppVM", label="red", name="test-vm2", template="test-template"
++        )
++        self.vm.tags.add("created-by-test-vm2")
++        del self.app.domains[creator]
++        retval = self.call_mgmt_func(b"admin.vm.CreateDisposable", b"test-vm1")
++        self.assertIn(retval, self.app.domains)
++        dispvm = self.app.domains[retval]
++        self.assertEqual(dispvm.template, self.vm)
++        self.assertIn("created-by-test-vm2", dispvm.tags)
++        self.assertTrue(self.app.save.called)
++
+     def test_650_vm_device_set_mode_required(self):
+         assignment = DeviceAssignment(
+             VirtualDevice(Port(self.vm, "1234", "testclass"), device_id="bee"),
+-- 
+2.43.0
+

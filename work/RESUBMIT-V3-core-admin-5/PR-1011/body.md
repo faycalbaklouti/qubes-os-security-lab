@@ -6,7 +6,7 @@ This also blocks a second disposable with the same manually set IP while the fir
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On bare-metal Qubes OS 4.3.2, I tested a patched rebuild of qubes-core-dom0 4.3.53 and the signed package before and after it (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/acbd96320e9abef4644c2d9bc958a6499a45b08c/proofs/QubesOS__qubes-core-admin__1011-revision/README.md)). With the signed package, the clone starts alongside the original and changes the shared IP's rule to `accept`, and with the fix the start is refused and the rule stays `drop`. The clone starts once the original halts, and both can run together with an automatic IP on the clone or the same IP on another net qube. I couldn't test main live because its qubesd won't stay running with 4.3.2's libvirt. The unit test fails on main and passes with the fix.
+On bare-metal Qubes OS 4.3.2, I tested a patched rebuild of qubes-core-dom0 4.3.53 and the signed package before and after it (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__1011-revision/README.md)). With the signed package, the clone starts alongside the original and changes the shared IP's rule to `accept`, and with the fix the start is refused and the rule stays `drop`. The clone starts once the original halts, and both can run together with an automatic IP on the clone or the same IP on another net qube. I couldn't test main live because its qubesd won't stay running with 4.3.2's libvirt. The unit test fails on main and passes with the fix.
 
 </details>
 

@@ -72,3 +72,18 @@ Lane model: Claude Opus 5.5 for every step of this lane (transcript: 402 assista
   states the exact results; the old page stays as published (permalinks).
 - The `## required for check_kernel_messages` comment named a check deleted in `aa6594e7`; the PR removes
   it with the `dmesg` rule.
+
+
+## Hold fix, 16 Dec (pre-judge round 1: legal-agreements box)
+
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T08:1xZ (Claude Opus 5.5)
+
+- Plan: PLAN.md section "Hold fix, 16 Dec"; council PR-8 round 3 (plan, GPT 6.3 Astra): 1 blocking point, accepted (choice B: keep the
+  Mandatory Checklist with the box unticked, drop the Optional Checklist); answers in round-3/RESPONSES.md.
+- Body: only those two changes (body.md.prev-holdfix1 is the held version). style-check: 0 FAIL, 3 WARN. The heading warning is the
+  template's "Mandatory Checklist" heading, kept on purpose. The lead naming `NOPASSWD` and the long disclosure sentence are unchanged
+  from the cut text of body round 3.
+- Not done: the cut-only prose round. Body council item rounds 1-3 are used, and council.py refuses round 4 (COUNCIL-ROUND-CAP) without
+  GRANT-ROUND-4 from the orchestrator. Also open: whether the user accepts Kicksecure's legal terms. The plan critic asks to hold publication
+  until the user confirms. Both points are in the item's hold_fix.needs_orchestrator.
+- Models: hold-fix plan and body edit Claude Opus 5.5; plan critique GPT 6.3 Astra.

@@ -1,0 +1,47 @@
+### Qubes OS release
+
+Qubes OS 4.3.2 (`Qubes-R4.3.2-x86_64.iso`, `anaconda-41.35-3.fc41`)
+
+### Brief summary
+
+A malicious qube with a USB drive or second disk attached can write files that the installer later runs as root. It labels the filesystem `OEMDRV` and writes `/ks.cfg` and driver-update RPMs to it. If the device is still connected when the user boots the installer with the default "Install Qubes OS R4.3.2" entry, the installer runs them. A kickstart's `%post` section would then run in the new dom0. In KVM, the official ISO ran the `OEMDRV` stick's `%pre` script and an unsigned driver-update RPM as root. The same stick labelled `NOTOEM` was ignored.
+
+A `QUBES_OEM` volume adds an "OEM installation (with kickstart file)" entry to the GRUB menu. Neither GRUB nor the installer indicates that Anaconda uses `OEMDRV`.
+
+### Steps to reproduce
+
+1. Create a stick image, then attach it to the machine as a USB stick or second disk:
+   ```
+   cat > ks.cfg <<'EOF'
+   %pre
+   echo "OEMDRV-KS: /ks.cfg from attached volume executed as uid=$(id -u) ($(id -un))" > /dev/console
+   %end
+   EOF
+   truncate -s 8M stick.img
+   mkfs.vfat -n OEMDRV stick.img && mcopy -i stick.img ks.cfg ::
+   ```
+2. Boot `Qubes-R4.3.2-x86_64.iso` and pick the default "Install Qubes OS R4.3.2" entry. Don't add `inst.ks=` or `inst.dd=`.
+
+### Expected behavior
+
+The installer ignores `OEMDRV` and starts an interactive install.
+
+### Actual behavior
+
+The `%pre` script runs as root, and the installer says "Not asking for VNC because of an automated install".
+
+### Additional information
+
+If the stick also holds a driver update (`rhdd3` plus an unsigned `rpms/x86_64/*.rpm`), the installer unpacks it and runs it before stage 2 starts. Without `inst.ks=`, upstream Anaconda's dracut hook waits for a disk labelled `OEMDRV` and fetches its kickstart file: https://github.com/rhinstaller/anaconda/blob/4dff289f11d954babafc8895e2c643f22d841984/dracut/kickstart-genrules.sh#L35-L41. `dracut/driver-updates-genrules.sh` does the same for driver updates. `QubesOS/qubes-anaconda` main has the same code.
+
+I made the stick with `mkfs.vfat` outside Qubes and didn't run `%post` in an installed dom0.
+
+Workaround: before booting the installer, disconnect every USB drive except the installer itself. Then check that no internal disk has a filesystem labelled `OEMDRV` (`blkid -L OEMDRV`).
+
+Fix: QubesOS/qubes-anaconda#43 drops the two automatic `LABEL=OEMDRV` rules. Explicit `inst.ks=` and `inst.dd=` pointing to `OEMDRV` still work, as does the `QUBES_OEM` entry. The patched initrd let the graphical installer start normally and ignore the same stick.
+
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-anaconda__no-auto-oemdrv/README.md
+
+[collapsed: Serial console of the stock ISO with the OEMDRV stick]
+
+Written with AI assistance: AI models found the bug, ran the tests in a KVM virtual machine and wrote this text, with nothing checked by hand.

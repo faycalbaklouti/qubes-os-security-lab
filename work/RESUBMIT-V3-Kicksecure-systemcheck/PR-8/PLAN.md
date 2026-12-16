@@ -74,3 +74,29 @@ suite is reported only as a base-against-head comparison. Commit references:
 https://github.com/Kicksecure/systemcheck/commit/0a0248ea,
 https://github.com/Kicksecure/systemcheck/commit/07b9148d,
 https://github.com/Kicksecure/systemcheck/commit/f10896c5.
+
+
+## Hold fix, 16 Dec (pre-judge round 1)
+
+Problem: the body ticks the Kicksecure template's "Legal agreements accepted" box, which agrees to the
+organisation's Terms of Service, Privacy and Cookie Policy, E-Sign Consent, DMCA and Imprint on the
+user's behalf. Nobody recorded the user's decision to accept them, so the box can't stay ticked.
+
+Options:
+A. Drop both template checklists (Mandatory and Optional). The live #8 body has carried neither since
+   13 Dec and no maintainer asked for them; lane RESUBMIT-V3-Whonix-kloak fixed the same hold this way.
+   The Optional box "tested it locally" only repeats the Testing and verification fold.
+B. Keep the template, leave the legal box unticked. Merged maintainer PRs (ex1.md, Kicksecure/systemcheck)
+   use the template with the box ticked, so this keeps its shape, and an unchecked box leaves acceptance unconfirmed.
+C. Keep it ticked. Rejected: only the user can accept legal terms.
+
+Maintainers' preference: they use the template on their own PRs, but they haven't asked for it on #8 in
+three days. The existing PR omits the checklist, but no maintainer has confirmed an exception.
+
+Everything else in body.md stays byte for byte; title.txt is unchanged. Then one cut-only prose round
+(council item ...-PR-8-body, round 4) on the result, taking its cut text.
+
+Choice, after the plan round (GPT 6.3 Astra, answers in COUNCIL/RESUBMIT-V3-Kicksecure-systemcheck-PR-8/round-3/RESPONSES.md):
+B with the Optional Checklist dropped. The Mandatory Checklist and its links stay with the box unticked, so
+the body claims no consent. Whether the user accepts the terms (and the box gets ticked) is a decision for
+the orchestrator, recorded in the queue item's notes.

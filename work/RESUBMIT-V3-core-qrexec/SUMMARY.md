@@ -4,7 +4,7 @@ Lane model: Claude Opus 5.5 (anthropic/claude-opus-5-5, all 94 assistant message
 
 | PR | keep or rewrite | commits | diff vs main before -> after | tests | proof | queue item |
 |---|---|---|---|---|---|---|
-| [QubesOS/qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256) | rewrite (kind `pr-revision`) | 1 -> 4 (fix #11399, its test, fix #11331, its test) | 3 files, +204 -25 -> 2 files, +42 -8 | each commit: suite (404/405 passed) and black/pylint pass; head: ASan 405 passed, vim, fuzz; both new tests fail on main and with the fix reverted, pass with the fix; Qubes OS 4.3.2 dom0 run of stock, PR and reverted daemons | proof-for-publish/QubesOS__qubes-core-qrexec__256/ | JUDGE-QUEUE/items/RESUBMIT-V3-core-qrexec-PR-256.json |
+| [QubesOS/qubes-core-qrexec#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256) | rewrite (kind `pr-revision`) | 1 -> 4 (fix #11399, its test, fix #11331, its test) | 3 files, +204 -25 -> 2 files, +42 -8 | each commit: suite (404/405 passed), suite under ASan/UBSan (404/405 passed) and black/pylint pass; head: vim, fuzz; both new tests fail on main and with the fix reverted, pass with the fix; Qubes OS 4.3.2 dom0 run of stock, PR and reverted daemons | proof-for-publish/QubesOS__qubes-core-qrexec__256/ | JUDGE-QUEUE/items/RESUBMIT-V3-core-qrexec-PR-256.json |
 
 ## PR-256
 
@@ -13,6 +13,13 @@ Lane model: Claude Opus 5.5 (anthropic/claude-opus-5-5, all 94 assistant message
 - Council: plan round 1 blocking (3 points, answered: 1 rejected with the evidence of qrexec #164 and #138, 1 rejected with reason, 1 fixed); shape round 2 shrink (duplicate policy-program write in the test, fixed: +45 -8 -> +42 -8); shape round 3 ship; body prose round 1 clean (11 cuts taken). All rounds by GPT 6.3 Astra; RESPONSES.md in each round.
 - End to end: bare-metal Qubes OS 4.3.2 (perf2bm, KSM run=0), the four commits on v4.3.15 as the dom0 RPM next to the official 4.3.15 daemon and a fixes-reverted build. Stock and reverted: caller still waiting at 60 s, empty ident logged; PR: `Request refused` after 2 s, ident `RV3UNMATCHED` logged; normal allowed and denied calls the same on all three. Throwaway qubes removed, official RPMs back, `rpm -V` clean (SWAP.log END line 05:02:37Z). An earlier attempt on perf3bm waited on another lane's host lock and was stopped before any package swap; its qubes were removed (SWAP.log 04:57:16Z).
 - Untested: a real confirmation dialog left open; the read past the array with 256 pending calls.
+
+## Pre-judge hold 1 (answered 16 Dec 08:13 UTC)
+
+- Hold: the body says each commit passes the unit tests including ASan/UBSan, but the proof page showed ASan on the head only.
+- Answer: ran `USE_ASAN=1 xvfb-run ./run-tests` (build flags `-fsanitize=address,undefined`) on commits 1 to 3 in the same image: 404, 405, 405 passed, no sanitizer report. Commit 4 is the existing head run (405 passed). Added `unit-tests/c1-asan.log` to `c3-asan.log`, an asan line per commit in `unit-tests/ci-summary.txt`, and a per-commit ASan/UBSan column in the proof README. Body, title, code, commits and bundle unchanged, so no new council round.
+- For the publisher: the proof folder changed after tracker commit 135db2a, so it needs republishing, and the body's proof link must move to the new commit (written in the item notes).
+- README style check: 0 failures, 1 warning (`identifier_density` line 21, answered below).
 
 ## Style check, one sentence per WARN
 

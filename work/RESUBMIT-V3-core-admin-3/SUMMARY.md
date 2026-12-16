@@ -69,3 +69,20 @@ For #1006 see its section above.
 - style-check on every commit message, branch, body and proof README: no failure; every WARN has its sentence in `NOTES.md`.
 - No VM, qube or lab was started; the test containers ran with `--rm`; no package was swapped anywhere.
 - `skills loaded` and `guide read` lines are at the top of `NOTES.md`; there was no context compaction before the last edit.
+
+
+## Hold answer, 16 Dec 08:2x UTC: #1014 and its issue QubesOS/qubes-issues#11371
+
+The pre-judge held RESUBMIT-V3-core-admin-3-PR-1014 because its issue still read `[bug:mid]` with a functional Brief summary. I queued the matching issue edit: **RESUBMIT-V3-core-admin-3-issue-11371** (kind `issue-edit`, files in `ISSUE-11371/`). The new title is "Disposables get the default GUI and audio qube's tags, which policy rules match [sec:low]". The Brief summary opens with the security grounds: a compromised system default GUI qube (opt-in) can read the class, state and UUID of a disposable whose template uses dom0's GUI, through `admin.vm.List` under the shipped rule, as shown in case 3 of proof 1014-r2. The steps, Expected, Actual and cause come from lane RESUBMIT-V3-ISSUES-qi-6's round-4-clean text. One fold holds the tag run and the case 3 lines without and with the fix.
+
+| Item | Rounds | style-check | State |
+|---|---|---|---|
+| RESUBMIT-V3-core-admin-3-issue-11371 | plan round 1 blocking 2 (answered in RESPONSES.md); issue round 2 clean, 8 cuts taken as is | 0 FAIL, 3 WARN | queued |
+| RESUBMIT-V3-core-admin-3-PR-1014 | unchanged; notes and `issue_edit_item` added | as before | updated in place |
+
+WARN answers (issue): W12 line 9 is two parallel possessives ("the template's and the system's tags"), not a chain. W11 lines 25 and 29 name the exact tags a maintainer compares with the `qvm-tags` output.
+
+Open for the orchestrator: lane RESUBMIT-V3-ISSUES-qi-6 has a `[bug:mid]` edit of the same issue in prejudge (RESUBMIT-V3-ISSUES-qi-6-qubes-issues-11371), written under the 04:26Z decision "no policy consequence that no run showed". Only one of the two edits should go out, or the later one overwrites the earlier. This lane's edit carries the run that decision asked for. The choice is the orchestrator's.
+
+Models for this step: plan, responses, the added paragraphs, title, fold and item by Claude Opus 5.5 (this session, PI_MODEL=claude-opus-5-5); critic and cuts by GPT 6.3 Astra (plan round 1, issue round 2).
+

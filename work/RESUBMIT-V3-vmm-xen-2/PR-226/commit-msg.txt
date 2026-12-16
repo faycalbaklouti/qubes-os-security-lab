@@ -1,0 +1,16 @@
+Fix domctl lock leak in sequential domid patch
+
+Patch 1011 returns from do_domctl() when XEN_DOMCTL_createdomain fails
+on an explicit domid, a domid in use or no domids left. Those returns
+skip the unlock at the end of the function, so domctl_lock and the
+caller's hypercall_deadlock_mutex stay held. Every later domctl that
+needs the lock then hangs until reboot, and qubes can't be started or
+stopped.
+
+Set ret and break instead, so the normal unlock path runs.
+
+main isn't affected: there the allocation is in domid_alloc(), and
+do_domctl() handles its failure with break.
+
+Fixes QubesOS/qubes-issues#11354
+

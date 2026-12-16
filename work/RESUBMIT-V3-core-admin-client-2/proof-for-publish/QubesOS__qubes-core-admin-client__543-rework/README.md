@@ -2,9 +2,8 @@
 
 PR: https://github.com/QubesOS/qubes-core-admin-client/pull/543, branch `fix/paranoid-restore-strip-mgmt-tags`, rebased on `main` e0746d6:
 
--  backup: drop restore-only tags from restored qubes
--  tests: remove restore-only tags from a restored qube
-/bin/sh: 1: %h: not found
+- `4976385` backup: drop restore-only tags from restored qubes
+- `d995287` tests: remove restore-only tags from a restored qube
 
 Tree of the final branch: `36c8d59d6852214ecad7e39ea513dfbcc4f01a2f`.
 

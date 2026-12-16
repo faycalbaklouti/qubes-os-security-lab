@@ -4,11 +4,11 @@ I reproduced it on Qubes OS 4.4.1 (development). Right after a running Whonix-Wo
 
 The extensions update the tags in their `property-set:template` handlers, which run before the qube class records the old template as `active_template`. Record the old template in `property-pre-set:template` instead, the way the netvm handler records a deferred netvm change, so every handler of the change sees the template in use.
 
-I installed `qubes-core-dom0` built from `main` with and without this commit. Without this commit, the call above succeeds right after the template change. With this commit, the call is still refused after the change, and the tags follow the new template at shutdown. Switching to a Whonix-Workstation template and back now leaves `gui-events-max-delay` unset. The Kicksecure case used a Debian template with the `kicksecure` feature set. The two updated unit tests fail on `main` and pass with this commit, and lint passes. Full record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md
+I installed `qubes-core-dom0` built from `main` with and without this commit. Without this commit, the call above succeeds right after the template change. With this commit, the call is still refused after the change, and the tags follow the new template at shutdown. Switching to a Whonix-Workstation template and back now leaves `gui-events-max-delay` unset. The Kicksecure case used a Debian template with the `kicksecure` feature set. The two updated unit tests fail on `main` and pass with this commit, and lint passes. Full record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/README.md
 
 <details><summary>Before: the installed qubes-core-dom0 4.4.1-1.96</summary>
 
-The complete run ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-1-stock.sh.log)). Lines starting with `policy:` evaluate the installed policy with the qrexec policy parser. The event lines list what an `admin.Events` client received. The policy evaluator and the event listener are defined at the top of [the script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/scripts/arm-1-stock.sh).
+The complete run ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-1-stock.sh.log)). Lines starting with `policy:` evaluate the installed policy with the qrexec policy parser. The event lines list what an `admin.Events` client received. The policy evaluator and the event listener are defined at the top of [the script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/scripts/arm-1-stock.sh).
 
 ```text
 ==== arm 1, stock: qubes-core-dom0 as installed from the Qubes OS 4.4 development repository
@@ -368,9 +368,9 @@ $ journalctl -u qubesd --since '2026-12-15 09:57:03' --no-pager -p err | grep -v
 
 <details><summary>After: built from main fb2b66d8 with this commit</summary>
 
-The complete run ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-2-patched.sh.log)). In A5 and B5, halted qubes still pick up a new template at once. In D, named disposables now keep their tags while they run. In E, a running disposable with `auto_cleanup` enabled still refuses the change. In F, a pending change survives a qubesd restart.
+The complete run ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-2-patched.sh.log)). In A5 and B5, halted qubes still pick up a new template at once. In D, named disposables now keep their tags while they run. In E, a running disposable with `auto_cleanup` enabled still refuses the change. In F, a pending change survives a qubesd restart.
 
-In G3, `qvm-shutdown` retried once, because the named disposable took 81 s to shut down ([journal](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/g3-journal.txt)). Section G changes the template of the halted disposable template, so the new code returns at once for that change. I repeated section G with this commit. The two shutdowns took 12 s and 8 s ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-2g-repeat.sh.log)).
+In G3, `qvm-shutdown` retried once, because the named disposable took 81 s to shut down ([journal](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/g3-journal.txt)). Section G changes the template of the halted disposable template, so the new code returns at once for that change. I repeated section G with this commit. The two shutdowns took 12 s and 8 s ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-2g-repeat.sh.log)).
 
 ```text
 ==== arm 2, patched: qubes-core-dom0 built from main fb2b66d8 plus the fix
@@ -727,7 +727,7 @@ $ journalctl -u qubesd --since '2026-12-15 10:05:34' --no-pager -p err | grep -v
 
 <details><summary>Reverted: built from main fb2b66d8 without this commit</summary>
 
-The complete run ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-3-reverted.sh.log)). Once timestamps and disposable names are normalized, this log differs from the one with the installed package only in the run label and the package release.
+The complete run ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/live/arm-3-reverted.sh.log)). Once timestamps and disposable names are normalized, this log differs from the one with the installed package only in the run label and the package release.
 
 ```text
 ==== arm 3, fix reverted: qubes-core-dom0 built from main fb2b66d8, the same source without the fix
@@ -1087,7 +1087,7 @@ $ journalctl -u qubesd --since '2026-12-15 10:14:51' --no-pager -p err | grep -v
 
 <details><summary>Unit tests on main, with the new test, with the fix and with the fix reverted</summary>
 
-In a Fedora 41 container with Python 3.13.9 and pytest 8.3.4, on four checkouts ([unit-checkouts.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/scripts/unit-checkouts.sh)). The output of the first three runs is complete.
+In a Fedora 41 container with Python 3.13.9 and pytest 8.3.4, on four checkouts ([unit-checkouts.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/scripts/unit-checkouts.sh)). The output of the first three runs is complete.
 
 `main` fb2b66d8:
 
@@ -1259,7 +1259,7 @@ qubes/tests/vm/appvm.py::TC_90_AppVM::test_000_init
 ======================== 42 passed, 1 warning in 2.70s =========================
 ```
 
-This commit with its two changed code files taken from `main`, cut to its summary ([complete log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/unit/fix-reverted.txt)):
+This commit with its two changed code files taken from `main`, cut to its summary ([complete log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/unit/fix-reverted.txt)):
 
 ```text
 $ cd /work/fix-reverted && QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/work/qubes-core-qrexec ./run-tests qubes/tests/vm/appvm.py qubes/tests/vm/dispvm.py -p no:cacheprovider
@@ -1274,7 +1274,7 @@ FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_007_template_change - Ass...
 
 <details><summary>Lint and the full suite on main and on this commit</summary>
 
-With [ci-run.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/scripts/ci-run.sh) in the same container. The black and mypy output is complete. The pylint and `./run-tests` output is cut to its end, with a link to each complete log. The logs of the fix are in `fix-02e01cde`, the commit that was tested, which has the same tree as this one.
+With [ci-run.sh](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/scripts/ci-run.sh) in the same container. The black and mypy output is complete. The pylint and `./run-tests` output is cut to its end, with a link to each complete log. The logs of the fix are in `fix-02e01cde`, the commit that was tested, which has the same tree as this one.
 
 `main` fb2b66d8:
 
@@ -1331,7 +1331,7 @@ $ QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/work/qubes-core-qrexec ./run-t
 = 14 failed, 1073 passed, 125 skipped, 3 xfailed, 1 warning, 36 errors in 306.06s (0:05:06) =
 ```
 
-Complete logs: [pylint](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/main-fb2b66d8/pylint.txt), [run-tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/main-fb2b66d8/tests.txt).
+Complete logs: [pylint](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/main-fb2b66d8/pylint.txt), [run-tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/main-fb2b66d8/tests.txt).
 
 This commit:
 
@@ -1378,7 +1378,7 @@ $ QUBES_TEST_SKIP_DEP=1 PYTHONPATH=test-packages:/work/qubes-core-qrexec ./run-t
 = 14 failed, 1073 passed, 125 skipped, 3 xfailed, 1 warning, 36 errors in 311.19s (0:05:11) =
 ```
 
-Complete logs: [pylint](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/fix-02e01cde/pylint.txt), [run-tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/fix-02e01cde/tests.txt).
+Complete logs: [pylint](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/fix-02e01cde/pylint.txt), [run-tests](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__deferred-template-tags/logs/ci/fix-02e01cde/tests.txt).
 
 Both runs end with the same 14 failures and 36 errors, all in storage pool tests. In both logs, 37 of them can't find a `mkfs` tool, 4 can't find an unused loop device, and 9 find a test directory that already exists.
 

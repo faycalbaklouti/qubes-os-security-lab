@@ -265,7 +265,8 @@ class Applier:
                 raise Hold("approved on its current head by %s: a revision push would void the approval"
                            % ", ".join(approvers))
         activity = self.other_activity(pr_path)
-        newest = max((t for t, _bot in activity), default=None)
+        # Bots (codecov, qubesos-bot) edit their CI summary comments after every run; only people's activity can be unseen.
+        newest = max((t for t, bot in activity if not bot), default=None)
         seen = v.get("last_other_activity_seen") or ""
         if newest and (not seen or newest > parse_time(seen)):
             raise Hold("activity by someone else at %s is newer than last_other_activity_seen %r"

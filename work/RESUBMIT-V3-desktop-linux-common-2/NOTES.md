@@ -16,3 +16,12 @@ an end-to-end run on perf3bm, but never ran a council round for #84 and queued n
 (/srv/lanes/RESUBMIT-CODE-desktop-linux-common-w2 does not exist on this host, whose boot_id differs from the one its
 notes give), so its code counts as unverified: every changed line is written again in this session. Its DECISION.md
 and PLAN.md were read as input; the decision below is my own after reading the code.
+
+## Work log (Claude Opus 5.5)
+- Owner note: Owner `Appmenus.appicons_create()`; reuse: the menu side already selects by base name; siblings: none
+  build paths from entries; places changed: the `expected_icons` comprehension only. `'/' not in x` on menu entries:
+  0 places on base, 1 on head.
+- Council code item: round 1 plan (blocking, answered), round 2 patch (clean), round 3 shape (ship, tree 6a89d029).
+- CI: tmp/work/ci (copied to PR-84/ci and the proof folder). RPMs: tmp/work/build. E2E: perf3bm /root/e2e/RV3DLC84
+  (kept as run record; SWAP.log has START/END lines), run 1 08:00 (black captures), run 2 08:03-08:05.
+- Body: prose_writer.py, then body rounds 1-3 (cut-only, all clean).

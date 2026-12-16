@@ -69,6 +69,17 @@ dry-run suite as CI runs it:
 2. the fix, with the three generated rulesets (repository convention; CI compares none of them).
 3. tests: neighbor discovery accept directly followed by the dual-stack reject (fails on base, passes with the fix).
 
+## Tree that ships (16 Dec, after the round-3 shape review)
+
+The round-3 shape review asked to remove `nd-router-advert` and `nd-redirect` from the new output accept (RFC 4861
+sections 6.2.4 and 8.3: a host never sends them). The orchestrator picked that removal, the three-type tree, because
+it is the smaller change and fails closed on a Tor workstation, and granted round 4 (GRANT-ROUND-4). Branch
+`rework-3type`: tree 935a8d0e49190ebb2a38e5c01f7e57108cf8bf2f, head dbf0f906707fe71ace07a7fa6a7cec5f49a81bc7 (the fix
+commit's message was rewrapped so that "timesync-fail-closed" is not split across a line; the tree is unchanged).
+Round 4 (shape) said ship with 0 blocking points. The three-type output rule differs on purpose from the five-type rule
+of the input chain and the gateway and host output chains: those chains handle a different direction or a different
+role, and this one accepts only what a host sends.
+
 ## Kind
 
 `[bug:low]`, unchanged: the packets were seen arriving on the gateway's interface only; no security claim.

@@ -1,0 +1,63 @@
+From 61a1cd4a2849b58480aab9747a9998b32f3feba8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:51:51 +0000
+Subject: [PATCH] Fix domctl lock leak in sequential domid patch
+
+Patch 1011 returns from do_domctl() when XEN_DOMCTL_createdomain fails
+on an explicit domid, a domid in use or no domids left. Those returns
+skip the unlock at the end of the function, so domctl_lock and the
+caller's hypercall_deadlock_mutex stay held. Every later domctl that
+needs the lock then hangs until reboot, and qubes can't be started or
+stopped.
+
+Set ret and break instead, so the normal unlock path runs.
+
+main isn't affected: there the allocation is in domid_alloc(), and
+do_domctl() handles its failure with break.
+
+Fixes QubesOS/qubes-issues#11354
+---
+ ...llocate-domid-sequentially-and-do-not-reuse-.patch | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch b/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+index 0766036..0dc516b 100644
+--- a/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
++++ b/1011-Always-allocate-domid-sequentially-and-do-not-reuse-.patch
+@@ -14,7 +14,7 @@ diff --git a/xen/common/domctl.c b/xen/common/domctl.c
+ index ea16b759109e..3ed121725089 100644
+ --- a/xen/common/domctl.c
+ +++ b/xen/common/domctl.c
+-@@ -414,32 +414,22 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
++@@ -414,32 +414,25 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+      case XEN_DOMCTL_createdomain:
+      {
+          domid_t        dom;
+@@ -44,18 +44,21 @@ index ea16b759109e..3ed121725089 100644
+ -
+ -            rover = dom;
+ +        /* Refuse explicit domid via op->domain */
+++        ret = -EINVAL;
+ +        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
+-+            return -EINVAL;
+++            break;
+ +
+++        ret = -ENOMEM;
+ +        if ( rover >= DOMID_FIRST_RESERVED ) {
+ +            printk(XENLOG_ERR
+ +                   "domctl: out of available domid values, reboot the system\n");
+-+            return -ENOMEM;
+++            break;
+          }
+  
+ +        dom = rover++;
+++        ret = -EEXIST;
+ +        if ( ! is_free_domid(dom) )
+-+            return -EEXIST;
+++            break;
+ +
+          d = domain_create(dom, &op->u.createdomain, false);
+          if ( IS_ERR(d) )
+-- 
+2.43.0
+

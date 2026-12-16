@@ -1,0 +1,255 @@
+From 39af086f4ab6c781ff019c4bc6c8bdfdbe2d36e9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:31:58 +0000
+Subject: [PATCH 1/5] tests: fail a backup test that doesn't end
+
+run_backup() cancels a backup that hasn't ended after 10 seconds and
+fails the test. Add set_target_vm() to send a backup to a qube, and
+check that a failing target qube is reported with its error message.
+---
+ qubes/tests/backup.py | 36 ++++++++++++++++++++++++++++++++++--
+ 1 file changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/tests/backup.py b/qubes/tests/backup.py
+index f4d90e86..14d0fbd3 100644
+--- a/qubes/tests/backup.py
++++ b/qubes/tests/backup.py
+@@ -151,7 +151,7 @@ class TC_10_BackupSplitAndSend(qubes.tests.QubesTestCase):
+ 
+ 
+ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+-    """Tests for the local backup file on success and failure."""
++    """Tests for the backup target on success and failure."""
+ 
+     def setUp(self):
+         super().setUp()
+@@ -182,7 +182,25 @@ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+         with unittest.mock.patch.object(
+             self.backup, "_wrap_and_send_files", send_files
+         ):
+-            self.loop.run_until_complete(self.backup.backup_do())
++            task = asyncio.ensure_future(self.backup.backup_do())
++            done, _ = self.loop.run_until_complete(
++                asyncio.wait([task], timeout=10)
++            )
++            if not done:
++                task.cancel()
++                self.loop.run_until_complete(asyncio.wait([task]))
++                self.fail("backup_do() did not end")
++            task.result()
++
++    def set_target_vm(self, *command):
++        """Send the backup to a qube, with *command* in place of its
++        qubes.Backup service."""
++
++        async def run_service(_service, **kwargs):
++            return await asyncio.create_subprocess_exec(*command, **kwargs)
++
++        self.backup.target_vm = unittest.mock.Mock(run_service=run_service)
++        self.backup.target_vm.name = "target"
+ 
+     def test_000_success_renames_file(self):
+         """A finished backup renames its .in-progress file to the final name."""
+@@ -246,3 +264,17 @@ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+         with self.assertRaises(qubes.exc.QubesException):
+             self.run_backup(send_files)
+         self.assertEqual(os.listdir(self.target_dir), ["existing"])
++
++    def test_030_target_vm_error(self):
++        """A failing target qube is reported with its error message."""
++        self.set_target_vm(
++            "sh", "-c", "read -r dir; echo No space left >&2; exit 1"
++        )
++
++        async def send_files(_files, _queue):
++            await asyncio.Event().wait()
++
++        with self.assertRaisesRegex(
++            qubes.exc.QubesException, "VM target failed: No space left"
++        ):
++            self.run_backup(send_files)
+-- 
+2.43.0
+
+
+From 9650a7c12d2f95bf74069285b506e4e208cef27c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:21:42 +0000
+Subject: [PATCH 2/5] backup: close the target's stdin before waiting for it
+
+A backup to a qube hangs when qubesd fails to read the source data
+(for example "file pool cannot export running volumes") or when the
+user cancels it. On an error, backup_do() waits for the target's
+qubes.Backup service before closing its stdin. A healthy target exits
+only on EOF.
+
+Wait for the service only in the finally block, which closes its
+stdin first. If the target fails, backup_do() still reports its
+error.
+
+Fixes QubesOS/qubes-issues#9739
+---
+ qubes/backup.py | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/backup.py b/qubes/backup.py
+index 95b2dfdd..5bce3005 100644
+--- a/qubes/backup.py
++++ b/qubes/backup.py
+@@ -959,10 +959,9 @@ class Backup:
+                 # in fact we may be handling CancelledError, induced by
+                 # exception in send_task or vmproc_task (and propagated by
+                 # self._cancel_on_error call above); in such a case this
+-                # await will raise exception, covering CancelledError -
+-                # this is intended behaviour
+-                if vmproc_task:
+-                    await vmproc_task
++                # await, or the one on vmproc_task in the finally block (after
++                # closing the target's stdin), will raise exception, covering
++                # CancelledError - this is intended behaviour
+                 await send_task
+                 raise
+ 
+-- 
+2.43.0
+
+
+From 9133321b91a0f6e498eed1f7a3e7e0e5e6f28b5d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:31:45 +0000
+Subject: [PATCH 3/5] tests: check that a failed or cancelled backup ends
+
+A source error and a cancel end a backup to a qube instead of waiting
+for the target forever.
+
+QubesOS/qubes-issues#9739
+---
+ qubes/tests/backup.py | 37 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/qubes/tests/backup.py b/qubes/tests/backup.py
+index 14d0fbd3..435ecc28 100644
+--- a/qubes/tests/backup.py
++++ b/qubes/tests/backup.py
+@@ -278,3 +278,40 @@ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+             qubes.exc.QubesException, "VM target failed: No space left"
+         ):
+             self.run_backup(send_files)
++
++    def test_031_target_vm_source_error(self):
++        """A source error ends a backup to a qube and is reported."""
++        self.set_target_vm("cat")
++
++        async def send_files(_files, _queue):
++            raise qubes.exc.QubesException("source failed")
++
++        with self.assertRaisesRegex(
++            qubes.exc.QubesException, "^source failed$"
++        ):
++            self.run_backup(send_files)
++
++    def test_032_target_vm_cancel(self):
++        """A cancelled backup to a qube ends."""
++        self.set_target_vm("cat")
++        started = asyncio.Event()
++
++        async def send_files(_files, _queue):
++            started.set()
++            await asyncio.Event().wait()
++
++        async def cancel_backup():
++            task = asyncio.ensure_future(self.backup.backup_do())
++            try:
++                await started.wait()
++            finally:
++                task.cancel()
++            await task
++
++        with unittest.mock.patch.object(
++            self.backup, "_wrap_and_send_files", send_files
++        ):
++            with self.assertRaises(asyncio.CancelledError):
++                self.loop.run_until_complete(
++                    asyncio.wait_for(cancel_backup(), 10)
++                )
+-- 
+2.43.0
+
+
+From bcc532785b1b6aaca3301b1f086f6655cfaaac92 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:31:45 +0000
+Subject: [PATCH 4/5] backup: report write errors when the send queue is full
+
+A backup hangs when a write fails while the send queue is full. For
+example, a slow target qube runs out of space. Once the sender has
+failed, nothing makes room in the queue for QUEUE_ERROR, and
+backup_do() waits for that room forever.
+
+Queue QUEUE_ERROR in a task. _cancel_on_error() cancels that task when
+the sender fails, and backup_do() reports the write error.
+
+QubesOS/qubes-issues#9739
+---
+ qubes/backup.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/backup.py b/qubes/backup.py
+index 5bce3005..144b6096 100644
+--- a/qubes/backup.py
++++ b/qubes/backup.py
+@@ -955,7 +955,11 @@ class Backup:
+             try:
+                 await inner_archive_task
+             except:
+-                await to_send.put(QUEUE_ERROR)
++                # a failed send_task takes nothing more off a full queue
++                put_task = asyncio.ensure_future(to_send.put(QUEUE_ERROR))
++                asyncio.ensure_future(
++                    self._cancel_on_error(send_task, put_task)
++                )
+                 # in fact we may be handling CancelledError, induced by
+                 # exception in send_task or vmproc_task (and propagated by
+                 # self._cancel_on_error call above); in such a case this
+-- 
+2.43.0
+
+
+From 5aa6725da5f466efad3b9946d57322a8b6356300 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:31:45 +0000
+Subject: [PATCH 5/5] tests: write errors end a backup with a full queue
+
+QubesOS/qubes-issues#9739
+---
+ qubes/tests/backup.py | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/qubes/tests/backup.py b/qubes/tests/backup.py
+index 435ecc28..dda08d1f 100644
+--- a/qubes/tests/backup.py
++++ b/qubes/tests/backup.py
+@@ -315,3 +315,20 @@ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+                 self.loop.run_until_complete(
+                     asyncio.wait_for(cancel_backup(), 10)
+                 )
++
++    def test_040_write_error_full_queue(self):
++        """A write error is reported even when the send queue is full."""
++        self.backup.target_dir = "/dev/full"
++
++        async def send_files(_files, queue):
++            # one chunk for the sender and a full queue, then the source fails
++            for i in range(queue.maxsize + 1):
++                name = "chunk.{}".format(i)
++                open(os.path.join(self.backup.tmpdir, name), "wb").close()
++                await queue.put(name)
++            raise qubes.exc.QubesException("source failed")
++
++        with self.assertRaisesRegex(
++            qubes.exc.QubesException, "Failed to write the backup"
++        ):
++            self.run_backup(send_files)
+-- 
+2.43.0
+

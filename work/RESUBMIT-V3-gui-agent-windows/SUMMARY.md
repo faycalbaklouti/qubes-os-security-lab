@@ -31,3 +31,16 @@ No refusal fallback answered in this lane: every assistant message is claude-opu
 
 ## Duplicates and replies
 No duplicate: docs/submissions.md row for #15 and no other judge-queue item for it. No reply owed: omeg's approval (2026-12-10T18:48:52Z) is the last word.
+
+## Resume 16 Dec 08:06Z: body-only edit (orchestrator decision 07:34Z)
+omeg approved head 582914b6 (2026-12-10T18:48:52Z), so nothing is pushed. The held pr-revision item RESUBMIT-V3-gui-agent-windows-PR-15 stays as it is.
+
+| PR | keep or rewrite | commits | diff before and after | tests | proof | queue item |
+|---|---|---|---|---|---|---|
+| [#15](https://github.com/QubesOS/qubes-gui-agent-windows/pull/15) | keep the approved code, new body only (pr-body-edit), title unchanged | 1 (`582914b6`, unchanged) | 6 files +20 -15, unchanged | no unit tests in the repository; live run on bare-metal Qubes OS 4.3.2 on this head (12 Dec); GitLab CI 3181760946 passed on it | [tracker e6bda37](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-gui-agent-windows__15/README.md) | `JUDGE-QUEUE/items/RESUBMIT-V3-gui-agent-windows-PR-15-body.json` |
+
+- Facts: PR-15/FACTS-body.md, written from 582914b6 only. Body: PR-15/body-edit.md, which is council RESUBMIT-V3-gui-agent-windows-PR-15-body round 1 cut-body-r1.md byte for byte.
+- Council: prose round 1 (cut and reader, GPT 6.3 Astra) came back clean: 12 cuts accepted, nothing restored, RESPONSES.md written.
+- style-check --kind pr-body: 0 FAIL, 6 WARN. T1 and W5 are about "seamless mode", which is the mode's name. S6 flags the cut's semicolon and the one-sentence disclosure. Each is answered in RESPONSES.md.
+- Models in this pass: FACTS-body, disclosure and queue item by Claude Opus 5.5 (this session, PI_MODEL claude-opus-5-5). prose_writer ran on Claude Opus 5.5, because the writer gate found Fable unavailable. Cut and reader by GPT 6.3 Astra. No refusal fallback answered.
+- No reply owed: an approval needs no answer.

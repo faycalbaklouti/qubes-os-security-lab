@@ -1,11 +1,11 @@
 {
  "__typename": "PullRequest",
  "number": 1015,
- "title": "dispvm: refresh preloads on template firewall or tag change [sec:mid]",
- "body": "Security grounds: untrusted content opened in a preloaded disposable can bypass firewall rules that the user added to the disposable template after the disposable was preloaded. The disposable keeps its old network access when it is handed out. R4.3 initial setup [preselects](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/gui/spokes/qubes_os.py#L623) preloaded disposables on machines with at least [15 GB of RAM](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/utils.py#L185-L194). Shown: on Qubes OS 4.3.2 with qubes-core-dom0 4.3.53, after a `drop` rule was added to the template, `qvm-run --dispvm` still ran in the waiting preload, and all 3 pings came back. With the fix, qubesd replaced the preload, and no ping came back.\n\nUpdating a disposable template's firewall rules or tags does not mark already-preloaded disposables outdated, so the next `qvm-run --dispvm` hands out a preloaded qube running stale firewall rules or old tags.\n\nCompare firewall rules and non-system tags in `is_preload_outdated()` and refresh waiting preloads on template firewall or tag changes. Without #1000, a waiting preload whose template has custom firewall rules will also be replaced after a `qubesd` restart.\n\n### Tested\n\nUnit tests in Fedora 45: the new firewall, tag, and refresh tests fail on `main` and pass with the fix (`pylint 4.2` `10.00/10`, `black -l80`, `mypy`, `0` merge conflicts with #989, #999, #1000, #1010, #1011). GitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-admin/-/pipelines/3187755801).\n\nEnd to end on Qubes OS 4.3.2 nested in KVM (Xen 4.19.6), with this commit cherry-picked onto `v4.3.53` (runtime changes identical, see [backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/746360e143b384d4eac136cd1883124e0c865d82/proofs/QubesOS__qubes-core-admin__1015/backport-equivalence.txt)) and installed as a `qubes-core-dom0` RPM. With `preload-dispvm-max=1` and one preload waiting, the disposable template got a `drop` rule and a new tag.\n\n| | Stock 4.3.53 | With this PR |\n|---|---|---|\n| Preload after the template change | same qube, still `accept` and old tags | replaced, `drop` and the new tag |\n| Pings from `qvm-run --dispvm` | all 3 answered | none answered |\n| Preload refilled after use | yes | yes |\n\n```\n# stock 4.3.53\n    preloaded now: disp9235 (was disp9235)\n    running in disp9235 3 received\n# with this PR\n    preloaded now: disp4834 (was disp409)\n    running in disp4834 0 received\n```\n\nOne side effect showed up with this PR. The old preload (`disp409`) was still starting when it was discarded, its start then failed, and `qubesd` logged an unhandled exception from the task that was filling the preload:\n\n```\n2026-12-12T15:03:11+00:00 dom0 qubesd[91479]: ERROR: vm.disp409: Start failed: Cannot connect to qrexec agent for 1800 seconds, see /var/log/xen/console/guest-disp409.log for details\n2026-12-12T15:03:11+00:00 dom0 qubesd[91479]: ERROR: Task exception was never retrieved\n2026-12-12T15:03:11+00:00 dom0 qubesd[91479]: future: <Task finished name='Task-691' coro=<Emitter.fire_event_async() done, defined at /usr/lib/python3.13/site-packages/qubes/events.py:212> exception=QubesVMError('Cannot connect to qrexec agent for 1800 seconds, see /var/log/xen/console/guest-disp409.log for details')>\n```\n\nThe traceback goes through `on_domain_preload_dispvm_used()` and `DispVM.start()` ([full journal](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/746360e143b384d4eac136cd1883124e0c865d82/proofs/QubesOS__qubes-core-admin__1015/logs/qubesd-journal-pr1015-run.txt)). The replacement preload worked normally. I haven't checked whether discarding a still-starting preload logs the same on `main` through another path, so this may need a guard here.\n\nFull logs and the package swap record: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/746360e143b384d4eac136cd1883124e0c865d82/proofs/QubesOS__qubes-core-admin__1015/README.md). Qube names in the traces are shortened to `test-*`.\n\n<details><summary>Before: stock qubes-core-dom0 4.3.53</summary>\n\n```\n### run stock-pr1015 case 1015  [2026-12-12T15:00:05Z]\nqubes-core-dom0-4.3.53-1.fc41.noarch\nxen-runtime-4.19.6-7.fc41.x86_64\nqubes-core-admin-client-4.3.36-1.fc41.noarch\nxen_version            : 4.19.6\n6.18.64-1.qubes.fc41.x86_64\nf66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  firewall.py\n9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  vm/mix/net.py\n1d04c19e0394866e4eb64d0c540cb64b1303a87ae1c486c674f784eca4d3857a  vm/dispvm.py\ne4ff148f315f4ed8257c2a2964264ecefec6ab80b7a6b1e2df368856b17ff811  vm/mix/dvmtemplate.py\nbb20fce4b1adfb0b226a775c93276315dddca21534f53fd35485dfc3b064b4f6  app.py\nqubes-core-agent-networking-4.3.48-1.fc44.noarch\nserver ip 10.137.0.23\n\n### waiting for one preloaded disposable of test-d15  [2026-12-12T15:00:08Z]\n    preloaded: disp9235\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\naudiovm-dom0\ncreated-by-dom0\nguivm-dom0\n\n### change the disposable template: firewall drop + tag newtag  [2026-12-12T15:00:34Z]\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n1   accept  -     -         -        -               -          -       -\n    preloaded now: disp9235 (was disp9235)\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\naudiovm-dom0\ncreated-by-dom0\nguivm-dom0\n\n### use the preloaded disposable: qvm-run --dispvm=test-d15 ping  [2026-12-12T15:01:05Z]\n    running in disp9235 3 received \n    echo requests leaving test-fws: 3\n\n### regression: preload refills after use  [2026-12-12T15:01:15Z]\n    preloaded: disp8431\n(qubesd journal tracebacks end)\n\n### end stock-pr1015 1015  [2026-12-12T15:02:33Z]\n```\n\nFull log: [before-stock.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/746360e143b384d4eac136cd1883124e0c865d82/proofs/QubesOS__qubes-core-admin__1015/logs/before-stock.txt)\n\n</details>\n\n<details><summary>After: qubes-core-dom0 4.3.53 with this PR (same steps)</summary>\n\n```\n### run pr1015 case 1015  [2026-12-12T15:02:41Z]\nqubes-core-dom0-4.3.53-1.pr1015.fc41.noarch\nxen-runtime-4.19.6-7.fc41.x86_64\nqubes-core-admin-client-4.3.36-1.fc41.noarch\nxen_version            : 4.19.6\n6.18.64-1.qubes.fc41.x86_64\nf66106528523ce9bda09f9bb30fceb8c4a204209b1773f66b44ffaeb448287f3  firewall.py\n9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5  vm/mix/net.py\n3b4aecc2e277b20e4ff153d02b61511ae3621285a35fe94119319cf2c4be33a4  vm/dispvm.py\n828d07b3deaafd7cfbee28ca2962014c45cd03d10fc9d6b951fa2f01b6f46ac7  vm/mix/dvmtemplate.py\nbb20fce4b1adfb0b226a775c93276315dddca21534f53fd35485dfc3b064b4f6  app.py\nqubes-core-agent-networking-4.3.48-1.fc44.noarch\nserver ip 10.137.0.23\n\n### waiting for one preloaded disposable of test-d15  [2026-12-12T15:02:44Z]\n    preloaded: disp409\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   accept  -     -         -        -               -          -       -\naudiovm-dom0\ncreated-by-dom0\nguivm-dom0\n\n### change the disposable template: firewall drop + tag newtag  [2026-12-12T15:03:10Z]\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n1   accept  -     -         -        -               -          -       -\n    preloaded now: disp4834 (was disp409)\nNO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT\n0   drop    -     -         -        -               -          -       -\n1   accept  -     -         -        -               -          -       -\naudiovm-dom0\ncreated-by-dom0\nguivm-dom0\nnewtag\n\n### use the preloaded disposable: qvm-run --dispvm=test-d15 ping  [2026-12-12T15:03:48Z]\n    running in disp4834 0 received \n    echo requests leaving test-fws: 0\n\n### regression: preload refills after use  [2026-12-12T15:04:29Z]\n    preloaded: disp6661\nTraceback (most recent call last):\nTraceback (most recent call last):\n(qubesd journal tracebacks end)\n\n### end pr1015 1015  [2026-12-12T15:05:47Z]\n```\n\nFull log: [after-pr1015.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/746360e143b384d4eac136cd1883124e0c865d82/proofs/QubesOS__qubes-core-admin__1015/logs/after-pr1015.txt)\n\n</details>\n\nFixes QubesOS/qubes-issues#11372\n\nWritten with AI assistance.\n",
+ "title": "Discard preloaded disposables with outdated firewall rules [sec:mid]",
+ "body": "Untrusted content or code in a disposable, such as a file or link the user opens there, controls what runs in that disposable and can reach destinations blocked by the firewall rules the user set for its disposable template. This requires preloading on that template and a firewall change while a preloaded disposable was waiting. The Qubes OS 4.3 initial setup [turns preloading on by default](https://github.com/QubesOS/qubes-anaconda-addon/blob/d19b7de1a14db30e59918a16077499faa7c2bb16/org_qubes_os_initial_setup/utils.py#L185-L194) on machines with at least 15 GB of memory. On Qubes OS 4.3.2 I showed this by putting a `drop` rule first in the disposable template's firewall. The next `qvm-run --dispvm` used the waiting disposable, which still had only `accept` in the firewall qube. All 3 pings beyond the net qube were answered. With this change, qubesd discarded that disposable and the request ran in a new one, where none was answered.\n\nA preloaded disposable copies its template's firewall rules at creation. `is_preload_outdated()` compares volumes, one feature and properties with the disposable template, but not the firewall, so `request_preload()` hands the disposable out.\n\n`is_preload_outdated()` now also checks for firewall differences. `request_preload()` already discards outdated disposables and takes another or starts a normal one if none is current.\n\nUnlike a property change, a firewall change doesn't replace waiting preloaded disposables at once. The next request discards them because an immediate refresh would also discard disposables still starting or already requested. On the stock package, a request waiting for one stalled.\n\nTemplate tag changes remain unhandled, the other half of QubesOS/qubes-issues#11372. A disposable can have extra tags (`tag-created-vm-with`), so comparing tags requires deciding which ones count.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI tested on nested Qubes OS 4.3.2 with `preload-dispvm-max=1` on the disposable template. I ran the signed `qubes-core-dom0` 4.3.53-1, then 4.3.53 with this change, then the signed package again. With `drop` first, the next request used the waiting disposable on stock (3 of 3 pings answered) and a new one with the fix (0 of 3). An unchanged template still hands out its preloaded disposable and refills, a property change still replaces it, and the new integration test (in dom0) and unit test fail on the stock code and pass with the change. I didn't test on real hardware or run the integration test with templates other than fedora-44-xfce; full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427a7e9055fb846d404bca05c7996d2/proofs/QubesOS__qubes-core-admin__1015-r2/README.md\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nStock 4.3.53, the request after the rule change:\n\n```\n    disp3490 (10.138.13.188) in the QubesDB of sys-firewall: 0000 = action=accept policy = drop \n    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp3490 3 packets transmitted, 3 received, 0% packet loss, time 2007ms \n```\n\nWith this change:\n\n```\n    $ qvm-run --dispvm=test-dvm 'ping -c 3 -W 2 10.0.2.2' -> ran-in-disp9475 3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 2022ms \n      qubesd: WARNING: vm.disp3103: Discarding preloaded disposable as it has firewall: rules\n      qubesd: WARNING: vm.test-dvm: Found only outdated preloaded qube(s), falling back to normal disposable\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11372\n\nWritten with AI assistance: AI models found the bug, wrote the patch and this text and ran the tests on a nested Qubes OS 4.3.2 system, with no check by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-11T20:35:21Z",
- "updatedAt": "2026-12-14T21:05:24Z",
+ "updatedAt": "2026-12-16T08:15:27Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1015",
  "author": {
   "login": "faycalbaklouti"
@@ -29,7 +29,7 @@
  },
  "isDraft": false,
  "headRefName": "fix/preload-dispvm-refresh-firewall-tags",
- "headRefOid": "cf724bf8ea182be208de3eee8b24445757da0271",
+ "headRefOid": "329c4285e0b1fa61d9b4f75c8a0d522ba8e5dde9",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -39,10 +39,22 @@
   "nodes": [
    {
     "commit": {
-     "oid": "cf724bf8ea182be208de3eee8b24445757da0271",
-     "messageHeadline": "dispvm: refresh preloads on template firewall or tag change",
-     "message": "dispvm: refresh preloads on template firewall or tag change\n\nA preloaded disposable copies the firewall rules and tags of its\ndisposable template when it is created. is_preload_outdated() compares\nvolumes and properties only, so after the template's firewall is\ntightened or a tag is added or removed, the waiting disposable is still\nhanded out with the old firewall rules and the old tags.\n\nCompare firewall rules and tags in is_preload_outdated(). Tags that\nqubesd sets itself (audiovm-*, guivm-*, relayvm-*, created-by-*,\ndisp-created-by-*) are left out, because they follow properties that\nare already compared or are added only when a disposable is handed\nout. Also refresh outdated preloaded disposables when the template's\nfirewall or tags change, like it is already done for properties.\n\nFixes QubesOS/qubes-issues#11372",
-     "authoredDate": "2026-12-11T20:35:17Z",
+     "oid": "049b806ec37dfb5b048a0177831992603f931c9a",
+     "messageHeadline": "Discard preloaded disposables with outdated firewall rules",
+     "message": "Discard preloaded disposables with outdated firewall rules\n\nA preloaded disposable copies the firewall rules of its disposable\ntemplate when it is created. If the rules change afterwards, qubesd can\nstill hand out that disposable, and the disposable can make connections\nthat the new rules block.\n\nTreat such a disposable as outdated. A request then discards it and\ntakes another preloaded disposable or, if none is current, a normal\none.\n\nUnlike a property change, a firewall change doesn't replace preloaded\ndisposables right away. That replacement also discards disposables that\nare still starting or already requested.\n\nQubesOS/qubes-issues#11372",
+     "authoredDate": "2026-12-14T21:59:37Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "329c4285e0b1fa61d9b4f75c8a0d522ba8e5dde9",
+     "messageHeadline": "tests: discard a preload whose firewall is outdated",
+     "message": "tests: discard a preload whose firewall is outdated",
+     "authoredDate": "2026-12-16T00:55:25Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -54,32 +66,23 @@
  "files": {
   "nodes": [
    {
-    "path": "qubes/tests/vm/dispvm.py",
-    "additions": 25,
+    "path": "qubes/tests/integ/dispvm.py",
+    "additions": 23,
     "deletions": 0
    },
    {
-    "path": "qubes/tests/vm/mix/dvmtemplate.py",
-    "additions": 21,
+    "path": "qubes/tests/vm/dispvm.py",
+    "additions": 6,
     "deletions": 0
    },
    {
     "path": "qubes/vm/dispvm.py",
-    "additions": 20,
-    "deletions": 0
-   },
-   {
-    "path": "qubes/vm/mix/dvmtemplate.py",
-    "additions": 22,
+    "additions": 3,
     "deletions": 0
    }
   ]
  },
  "closingIssuesReferences": {
-  "nodes": [
-   {
-    "url": "https://github.com/QubesOS/qubes-issues/issues/11372"
-   }
-  ]
+  "nodes": []
  }
 }

@@ -36,3 +36,11 @@ rulesets/stock-full.nft). The live reproduction of IPv6 UDP and ICMPv6 arriving 
 ## style-check WARN answers (shape, final tree)
 - same-stmt x3 (test-output/new/workstation-*.nft): generated rulesets, each holds the rule once; not code.
 - old-tests: the two removed test lines are the IPv4-only assertion, replaced by the order check that covers it.
+
+## Session of 16 Dec 07:18Z (resume after GRANT-ROUND-4)
+skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-quality 2026-12-16T07:20Z (clear-human-communication rules applied from the earlier load; no compaction in this session)
+model of this session: anthropic/claude-opus-5-5 (PI_MODEL=claude-opus-5-5; all assistant messages)
+- Round 4 shape on tree 935a8d0e: ship. Review triage: no findings to fix; shortstat unchanged (20+/6-).
+- Duplication counts on the final tree: three-type ND rule text 0 on base, 1 on head (new, narrower policy than the
+  five-type rule, 4 places on base and head); ip protocol != tcp 1 -> 0; meta l4proto != tcp 0 -> 1.
+- Live run done on the main lab (see SUMMARY.md); body round clean; item queued.

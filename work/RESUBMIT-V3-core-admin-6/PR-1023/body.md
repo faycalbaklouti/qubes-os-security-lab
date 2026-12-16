@@ -8,7 +8,7 @@ A qube can still repeat requests for exactly 1024 features, each taking about a 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-Timings on Qubes OS 4.3.2 under nested KVM show only the order of magnitude. The normal user of an app qube sent the requests. A request with 20,000 features held qubesd for 22.5 s on stock qubes-core-dom0 4.3.53 and for 16.7 s on unmodified main. Patched qubesd refused it in 0.5 s and stored nothing. The qube's own post-install scripts still stored their 42 supported-rpc.* features, and the 23 tests in qubes/tests/api_misc.py pass. I didn't test on real hardware, during a template package upgrade, or with the rest of 4.4 in dom0. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/af7cdf61766d6fbc1475618f462f57786aaf787e/proofs/QubesOS__qubes-core-admin__1023/README.md
+Timings on Qubes OS 4.3.2 under nested KVM show only the order of magnitude. The normal user of an app qube sent the requests. A request with 20,000 features held qubesd for 22.5 s on stock qubes-core-dom0 4.3.53 and for 16.7 s on unmodified main. Patched qubesd refused it in 0.5 s and stored nothing. The qube's own post-install scripts still stored their 42 supported-rpc.* features, and the 23 tests in qubes/tests/api_misc.py pass. I didn't test on real hardware, during a template package upgrade, or with the rest of 4.4 in dom0. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__1023/README.md
 
 </details>
 

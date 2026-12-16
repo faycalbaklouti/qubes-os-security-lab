@@ -11,18 +11,19 @@ on `main`.
 
 ## Code options
 
-A. Keep the code, only split the commit. The empty-entry guard isn't needed for the bug, and the tests are 70 times the
-   code, repeat the `TestVM` boilerplate, and test_011 can't fail on `main`.
+A. Keep the code, only split the commit. The empty-entry guard isn't needed for the bug, the tests repeat the qube
+   setup, and the second test doesn't exercise the path filter.
 B. Same filter without the empty-entry guard, one comment line:
        # entries are file names; one with "/" could point outside dstdir
        expected_icons = [os.path.splitext(x)[0] + '.png'
                          for x in whitelist if '/' not in x]
    One test on the `setUp` fixtures: a 1x1 PNG in the template's icon dir and in another qube's `apps.icons`;
-   `menu-items` = `evince.desktop ../../test-other/apps.icons/evince.desktop`; after `appicons_create(force=True)` the
+   `menu-items` = `evince.desktop ../../test-other/apps.icons/xterm.desktop` (distinct base names, `xterm.png` also in
+   the template dir, so a `basename()` variant fails too); after `appicons_create(force=True)` the
    other icon's bytes are unchanged and the qube has only `evince.png`. About 20 test lines.
 C. Build `expected_icons` from the icons present in the template dirs, filtered by `menu-items` (the way
-   `_appmenus_create_onedir()` filters `.desktop` files). No path is built from an entry, but it's 4-5 lines and changes
-   behaviour beyond the bug (a name in two template dirs is processed twice; icon order changes).
+   `_appmenus_create_onedir()` filters `.desktop` files). C avoids building paths from entries, but changes icon
+   ordering and duplicate handling, in 4-5 lines.
 D. `os.path.basename()` on each entry: makes icons for entries that never get a menu entry.
 
 ## Commit layout (user, 15 Dec)
@@ -41,16 +42,18 @@ still removed.
 
 ## Text
 
-Body by prose_writer.py from FACTS.md: two or three short visible sentences (what breaks, who can set `menu-items`, what
-the change does), the bold Testing and verification fold (3-5 sentences, the decisive before/after lines, proof link),
-`Related to QubesOS/qubes-issues#11324`, the disclosure sentence. Title unchanged. No screenshot pair in the body:
-the icon hash and pixel lines say it more exactly, and the screenshots stay on the proof page.
+Body by prose_writer.py from FACTS.md: two or three short visible sentences (the symptom first: updating a qube's menu
+can re-tint another qube's icon; who can set `menu-items`; what the change does), the bold Testing and verification
+fold (3-5 plain sentences and the proof link, plus the full-screen before/after pair with one line each), then plain
+folds for the before run, the after run and CI with only the decisive lines, then
+`Related to QubesOS/qubes-issues#11324` and the disclosure sentence. Title unchanged.
 
 ## Maintainers' preference, with evidence
 
 B. The guide's Avoid list and C3.1 favour the smallest change ("this literally has a one-line fix", marmarta on
 desktop-linux-manager#362); the guide's test rule is "A test must call the new code" (#49), which one focused test
-does; merged bodies here have a median of 11 words (#64, #70), so the visible text stays short. C is more general, but
-it changes behaviour nobody asked about (C3.3), and its only gain over B is for entries that dom0 itself wrote.
+does; #64 and #70 state the effect and the reason directly, which the body copies. C changes behaviour nobody asked
+about (C3.3).
 
-Chosen: (recorded after the council round)
+Chosen: B with distinct base names in the test (council round 1, GPT 6.3 Astra agreed; answers in
+council/RESUBMIT-V3-desktop-linux-common-2-PR-84/round-1/RESPONSES.md).

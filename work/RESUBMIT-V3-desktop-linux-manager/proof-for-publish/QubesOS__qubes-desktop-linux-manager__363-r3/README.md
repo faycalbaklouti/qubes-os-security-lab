@@ -22,7 +22,9 @@ The decisive lines of its run log, official package:
    GUI log: OverflowError: cannot convert float infinity to integer
 ```
 
-With the change the log has no traceback. The screenshots are [363-official-again-mixed.png](../QubesOS__qubes-desktop-linux-manager__363-r2/363-official-again-mixed.png) and [363-patched-mixed.png](../QubesOS__qubes-desktop-linux-manager__363-r2/363-patched-mixed.png). The logout dialog in the second one came from another test session on the same screen. It covers neither row.
+With the change the log has no traceback. On 4.3 the dialog still reaches "Update finished" with Next enabled. On `main` the page instead stays at "Update in progress..." with Next disabled, as a container test on the 363-r2 page shows (`unit-and-ci.txt` there).
+
+The screenshots are [363-official-again-mixed.png](../QubesOS__qubes-desktop-linux-manager__363-r2/363-official-again-mixed.png) and [363-patched-mixed.png](../QubesOS__qubes-desktop-linux-manager__363-r2/363-patched-mixed.png). The logout dialog in the second one came from another test session on the same screen. It covers neither row.
 
 ## Unit test and CI
 

@@ -1,0 +1,40 @@
+From 39a826a401cfa6e96973e600029478b157df0fb6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 06:44:01 +0000
+Subject: [PATCH] enable-firewall: apply the lockdown in one transaction
+
+If a restart of whonix-firewall.service fails while a working firewall
+is loaded, the lockdown removes that ruleset before it adds the drop
+policies. firewall_lockdown() runs nine separate nft commands, so in
+between, traffic from the gateway itself leaves unfiltered.
+
+Feed the same commands to nft as one transaction: echo prints them,
+and nft reads them from stdin. The loaded ruleset then stays in place
+until the drop policies replace it. If nft rejects the transaction,
+the commands run one by one as before, so the lockdown still applies
+as much as it can.
+
+https://forums.whonix.org/t/23583
+---
+ usr/libexec/whonix-firewall/enable-firewall | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/whonix-firewall/enable-firewall b/usr/libexec/whonix-firewall/enable-firewall
+index ccd5a78..ff9ab1c 100755
+--- a/usr/libexec/whonix-firewall/enable-firewall
++++ b/usr/libexec/whonix-firewall/enable-firewall
+@@ -70,7 +70,10 @@ firewall_lockdown() {
+ 
+ on_failure() {
+   failed_status_file_create
+-  firewall_lockdown || true
++  ## Build one nft transaction from the same commands (echo prints them),
++  ## so that a ruleset which is still loaded stays in place until the drop
++  ## policies replace it. If nft refuses it, run the commands one by one.
++  nftables_cmd="echo" firewall_lockdown | ${nftables_cmd} --file - || firewall_lockdown || true
+   exit 1
+ }
+ 
+-- 
+2.43.0
+

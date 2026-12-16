@@ -1,12 +1,12 @@
 diff --git a/agent/qrexec-agent-data.c b/agent/qrexec-agent-data.c
-index a37c5438..2b1665b1 100644
+index a37c5438..d1a7be67 100644
 --- a/agent/qrexec-agent-data.c
 +++ b/agent/qrexec-agent-data.c
 @@ -326,6 +326,7 @@ pid_t handle_new_process(int type, int connect_domain, int connect_port,
  {
      int exit_code;
      pid_t pid;
-+    sigset_t sigmask;
++    sigset_t sigterm;
      assert(type != MSG_SERVICE_CONNECT);
  
      switch (pid=fork()){
@@ -14,16 +14,16 @@ index a37c5438..2b1665b1 100644
      }
  
      /* child process */
-+    /* qrexec-agent blocks SIGTERM outside of ppoll() in its main loop, do not
-+     * pass that on to this process and the ones it starts */
-+    sigemptyset(&sigmask);
-+    sigaddset(&sigmask, SIGTERM);
-+    sigprocmask(SIG_UNBLOCK, &sigmask, NULL);
++    /* the main loop blocks SIGTERM, don't pass that on to the programs this
++     * process starts */
++    sigemptyset(&sigterm);
++    sigaddset(&sigterm, SIGTERM);
++    sigprocmask(SIG_UNBLOCK, &sigterm, NULL);
      exit_code = handle_new_process_common(type, connect_domain, connect_port,
                                            cmd, 0, cmdline_for_logging);
      exit(exit_code);
 diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
-index 94fa05c1..681d42d2 100644
+index 94fa05c1..b6410fac 100644
 --- a/agent/qrexec-agent.c
 +++ b/agent/qrexec-agent.c
 @@ -85,7 +85,7 @@ static pid_t wait_for_session_pid = -1;
@@ -35,116 +35,76 @@ index 94fa05c1..681d42d2 100644
  
  static int meminfo_write_started = 0;
  
-@@ -772,6 +772,15 @@ static void sigterm_handler(int x __attribute__((__unused__)))
-     terminate_requested = 1;
- }
- 
-+/* SIGTERM is blocked outside of ppoll(), and ppoll() delivers a signal only
-+ * when no file descriptor is ready. Check for it explicitly, so that a busy
-+ * main loop cannot postpone termination. */
-+static bool sigterm_pending(void)
-+{
-+    sigset_t pending;
-+    return sigpending(&pending) == 0 && sigismember(&pending, SIGTERM) == 1;
-+}
-+
- static int find_connection(int pid)
- {
-     int i;
-@@ -842,23 +851,45 @@ static void close_trigger_client(struct trigger_client *client)
+@@ -842,12 +842,15 @@ static void close_trigger_client(struct trigger_client *client)
      *client = (struct trigger_client) { .fd = -1 };
  }
  
 -static void expire_trigger_clients(void)
-+/* Close trigger clients that did not send a complete request in time. Return
-+ * the time until the next one expires, or NULL if none is pending, so that the
-+ * main loop does not wake up while idle. */
-+static struct timespec *expire_trigger_clients(struct timespec *timeout)
++/* Close trigger clients that did not send their request in time. Return
++ * whether the main loop has to wake up later to check again. */
++static bool expire_trigger_clients(void)
  {
-+    const struct trigger_client *oldest = NULL;
++    bool pending = false;
      struct timespec now;
      if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
          PERROR("clock_gettime");
 -        return;
-+        *timeout = (struct timespec) { 1, 0 };
-+        return timeout;
++        return true;
      }
      for (size_t i = 0; i < MAX_FDS; i++) {
          struct trigger_client *client = &trigger_clients[i];
--        if (client->fd != -1 &&
--            (now.tv_sec - client->accepted_at.tv_sec > TRIGGER_CLIENT_TIMEOUT ||
--             (now.tv_sec - client->accepted_at.tv_sec == TRIGGER_CLIENT_TIMEOUT &&
--              now.tv_nsec >= client->accepted_at.tv_nsec))) {
-+        if (client->fd == -1)
-+            continue;
-+        if (now.tv_sec - client->accepted_at.tv_sec > TRIGGER_CLIENT_TIMEOUT ||
-+            (now.tv_sec - client->accepted_at.tv_sec == TRIGGER_CLIENT_TIMEOUT &&
-+             now.tv_nsec >= client->accepted_at.tv_nsec)) {
+@@ -858,7 +861,10 @@ static void expire_trigger_clients(void)
              LOG(WARNING, "Timed out waiting for trigger request");
              close_trigger_client(client);
-+        } else if (!oldest ||
-+                   client->accepted_at.tv_sec < oldest->accepted_at.tv_sec ||
-+                   (client->accepted_at.tv_sec == oldest->accepted_at.tv_sec &&
-+                    client->accepted_at.tv_nsec < oldest->accepted_at.tv_nsec)) {
-+            oldest = client;
          }
++        if (client->fd != -1)
++            pending = true;
      }
-+    if (!oldest)
-+        return NULL;
-+    /* oldest has not expired, so this is more than 0 */
-+    timeout->tv_sec = oldest->accepted_at.tv_sec + TRIGGER_CLIENT_TIMEOUT -
-+        now.tv_sec;
-+    timeout->tv_nsec = oldest->accepted_at.tv_nsec - now.tv_nsec;
-+    if (timeout->tv_nsec < 0) {
-+        timeout->tv_nsec += 1000000000L;
-+        timeout->tv_sec--;
-+    }
-+    return timeout;
++    return pending;
  }
  
  /* Return 1 when the whole buffer was read, 0 when more data is needed, and
-@@ -1051,6 +1082,11 @@ int main(int argc, char **argv)
+@@ -1051,6 +1057,8 @@ int main(int argc, char **argv)
  
      sigemptyset(&selectmask);
      sigaddset(&selectmask, SIGCHLD);
-+    /* Also SIGTERM, so that its handler runs only inside ppoll(), which may
-+     * wait without a timeout: a SIGTERM that arrived just before ppoll() would
-+     * otherwise not end the loop until the next event.
-+     * handle_new_process() unblocks it again in the processes it forks. */
++    /* ppoll() may wait without a timeout, so let SIGTERM in only there */
 +    sigaddset(&selectmask, SIGTERM);
      sigprocmask(SIG_BLOCK, &selectmask, NULL);
      sigemptyset(&selectmask);
  
-@@ -1058,15 +1094,15 @@ int main(int argc, char **argv)
-     fds[0] = (struct pollfd) { libvchan_fd_for_select(ctrl_vchan), POLLIN | POLLHUP, 0 };
-     fds[1] = (struct pollfd) { trigger_fd, POLLIN | POLLHUP, 0 };
+@@ -1060,13 +1068,18 @@ int main(int argc, char **argv)
  
--    while (!terminate_requested) {
--        struct timespec timeout = { 1, 0 };
-+    while (!terminate_requested && !sigterm_pending()) {
-+        struct timespec timeout_buf, *timeout;
+     while (!terminate_requested) {
+         struct timespec timeout = { 1, 0 };
++        sigset_t pending;
          size_t nfds = 1;
          int ret;
  
++        /* ppoll() leaves SIGTERM pending when a descriptor is ready */
++        if (sigpending(&pending) == 0 && sigismember(&pending, SIGTERM) == 1)
++            break;
++
          if (child_exited)
              reap_children();
  
 -        expire_trigger_clients();
-+        timeout = expire_trigger_clients(&timeout_buf);
++        bool trigger_pending = expire_trigger_clients();
  
          if (libvchan_buffer_space(ctrl_vchan) > (int)sizeof(struct msg_header)) {
              /* vchan has space, so poll for clients */
-@@ -1082,7 +1118,7 @@ int main(int argc, char **argv)
+@@ -1082,7 +1095,8 @@ int main(int argc, char **argv)
              }
          }
  
 -        ret = ppoll_vchan(ctrl_vchan, fds, nfds, &timeout, &selectmask);
-+        ret = ppoll_vchan(ctrl_vchan, fds, nfds, timeout, &selectmask);
++        ret = ppoll_vchan(ctrl_vchan, fds, nfds,
++                          trigger_pending ? &timeout : NULL, &selectmask);
          if (ret < 0) {
              if (errno == EINTR)
                  continue;
 diff --git a/qrexec/tests/socket/agent.py b/qrexec/tests/socket/agent.py
-index f91108de..ecbaa910 100644
+index f91108de..7237ac4b 100644
 --- a/qrexec/tests/socket/agent.py
 +++ b/qrexec/tests/socket/agent.py
 @@ -22,6 +22,7 @@
@@ -155,23 +115,24 @@ index f91108de..ecbaa910 100644
  import socket
  import struct
  import subprocess
-@@ -40,6 +41,15 @@
+@@ -40,6 +41,16 @@
  )
  
  
 +def proc_status(pid):
 +    # for a multithreaded process, these are the main thread's fields
 +    with open(f"/proc/{pid}/status", encoding="utf-8") as status:
-+        return {
-+            key: value.strip()
-+            for key, value in (line.split(":", 1) for line in status)
-+        }
++        return dict(line.split(":\t", 1) for line in status)
++
++
++def signal_bit(signum):
++    return 1 << (signum - 1)
 +
 +
  @unittest.skipIf(os.environ.get("SKIP_SOCKET_TESTS"), "socket tests not set up")
  class TestAgentBase(unittest.TestCase):
      agent = None
-@@ -186,6 +196,74 @@ def test_handshake(self):
+@@ -186,6 +197,74 @@ def test_handshake(self):
          self.start_agent()
          self.connect_dom0()
  
@@ -195,31 +156,24 @@ index f91108de..ecbaa910 100644
 +            )
 +            return status["State"][0], int(status["SigBlk"], 16), switches
 +
-+        # While the main loop sleeps in ppoll(), /proc shows the empty signal
-+        # mask that ppoll() installs. Two equal readings in a row rule out a
-+        # thread that was just entering or leaving ppoll().
++        # Wait for two matching samples with the main thread asleep and its
++        # signal mask empty, as ppoll() sets it.
 +        readings = [main_thread()]
 +
 +        def sleeps_in_ppoll():
 +            readings.append(main_thread())
-+            return readings[-2] == readings[-1] and readings[-1][:2] == ("S", 0)
++            return readings[-2] == readings[-1] == ("S", 0, readings[-1][2])
 +
-+        util.wait_until(
-+            sleeps_in_ppoll, "agent to sleep in ppoll()", n_tries=50
-+        )
++        util.wait_until(sleeps_in_ppoll, "agent to sleep in ppoll()", 50)
 +        time.sleep(3)
 +        self.assertEqual(
-+            main_thread()[2] - readings[-1][2],
-+            0,
-+            "qrexec-agent woke up while idle",
++            main_thread(), readings[-1], "qrexec-agent woke up while idle"
 +        )
 +
 +    def test_sigterm_while_busy(self):
-+        # ppoll() delivers a pending SIGTERM only when no file descriptor is
-+        # ready. Send SIGTERM while the main loop is busy: the agent has closed
-+        # the first client and waits for the rest of the second message from
-+        # dom0. A connection to the trigger socket made after that must not be
-+        # accepted.
++        # The agent handles the first refusal, then waits outside ppoll() for
++        # the rest of the second one. SIGTERM must stay blocked there, and
++        # end the main loop before a new trigger connection is accepted.
 +        self.start_agent()
 +        dom0 = self.connect_dom0()
 +        clients = [self.connect_client(), self.connect_client()]
@@ -233,53 +187,50 @@ index f91108de..ecbaa910 100644
 +            )
 +        dom0.sendall(refusals[0] + refusals[1][:1])
 +        self.assertEqual(clients[0].recvall(8), b"")
++
++        def blocked():
++            return int(proc_status(self.agent.pid)["SigBlk"], 16)
++
++        util.wait_until(
++            lambda: blocked() & signal_bit(signal.SIGCHLD),
++            "agent to wait outside ppoll()",
++        )
++        self.assertTrue(blocked() & signal_bit(signal.SIGTERM))
 +        self.agent.terminate()
 +        queued = self.connect_client()
 +        dom0.sendall(refusals[1][1:])
 +        self.assertEqual(self.agent.wait(timeout=10), 0)
 +        self.agent = None
-+        with self.assertRaises(
-+            ConnectionResetError, msg="connection accepted after SIGTERM"
-+        ):
++        with self.assertRaises(ConnectionResetError):
 +            queued.conn.recv(1)
 +
      def _test_just_exec(self, cmd):
          self.start_agent()
  
-@@ -561,6 +639,48 @@ def test_exec_service(self):
-         )
+@@ -292,6 +371,35 @@ def test_exec_cmdline(self):
+         self.assertExpectedStdout(target, b"Hello world\n")
          self.check_dom0(dom0)
  
 +    def test_data_process_sigterm_not_blocked(self):
-+        # The main loop of qrexec-agent blocks SIGTERM outside of ppoll(); the
-+        # process it forks to handle a service must not inherit that. Until the
-+        # data vchan is connected, that process waits for it with its own
-+        # signal mask, which /proc shows.
-+        self.make_executable_service(
-+            "rpc",
-+            "qubes.Service",
-+            """\
-+#!/bin/sh
-+read -r line || :
-+""",
-+        )
 +        self.start_agent()
 +        dom0 = self.connect_dom0()
-+        user = getpass.getuser()
++        user = getpass.getuser().encode("ascii")
 +        dom0.send_message(
 +            qrexec.MSG_EXEC_CMDLINE,
 +            struct.pack("<LL", self.target_domain, self.target_port)
-+            + f"{user}:QUBESRPC qubes.Service domX\0".encode("ascii"),
++            + user
++            + b":true\0",
 +        )
++        # It waits for the data vchan with its own signal mask.
 +        agent = psutil.Process(self.agent.pid)
 +        util.wait_until(
 +            lambda: [
-+                proc
-+                for proc in agent.children()
-+                if proc.status() == psutil.STATUS_SLEEPING
++                child
++                for child in agent.children()
++                if child.status() == psutil.STATUS_SLEEPING
 +            ],
 +            "data handling process to wait for the data vchan",
-+            n_tries=50,
++            50,
 +        )
 +        [data_process] = agent.children()
 +        blocked = int(proc_status(data_process.pid)["SigBlk"], 16)
@@ -287,11 +238,8 @@ index f91108de..ecbaa910 100644
 +        target.send_message(qrexec.MSG_DATA_STDIN, b"")
 +        self.assertExpectedStdout(target, b"")
 +        self.check_dom0(dom0)
-+        self.assertFalse(
-+            blocked & (1 << (signal.SIGTERM - 1)),
-+            f"SIGTERM blocked (SigBlk {blocked:#x})",
-+        )
++        self.assertFalse(blocked & signal_bit(signal.SIGTERM))
 +
-     def test_exec_service_stderr_redirection(self):
-         """
-         USB forwarding expects to open /proc/PID/fd/2 for writing.
+     def test_trigger_service(self):
+         self.start_agent()
+ 

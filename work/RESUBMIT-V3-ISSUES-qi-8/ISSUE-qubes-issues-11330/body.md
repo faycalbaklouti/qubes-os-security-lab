@@ -1,6 +1,6 @@
 ### Qubes OS release
 
-R4.3, qubes-gui-daemon-4.3.20-1.fc41 (4.3.18-1 fails the same assertion).
+R4.3, qubes-gui-daemon-4.3.20-1.fc41.
 
 ### Brief summary
 
@@ -8,7 +8,7 @@ qubes-guid aborts before showing any qube window when a `-p NAME=c:...` cardinal
 
 ### Steps to reproduce
 
-Run as the desktop user in dom0. Domain ID 9999 is unused. `-f` keeps the daemon in the foreground.
+Run as the desktop user in dom0. Domain ID 9999 is unused.
 
 1. `/usr/bin/qubes-guid -f -d 9999 -N test -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -p "_TEST=c:1,,2"`
 2. `/usr/bin/qubes-guid -f -d 9999 -N test -c 0xcc0000 -i /usr/share/icons/hicolor/128x128/devices/appvm-red.png -p "_TEST=c:$(seq -s, 1 1000)"`
@@ -42,6 +42,6 @@ exit status: 134
 
 </details>
 
-Full output and three-value control: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-issues__11330__stock-4.3.20/README.md
+Full output: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-issues__11330__stock-4.3.20/README.md
 
 Written with AI assistance: an AI found the bug, ran the commands and wrote this text, but no person re-ran them.

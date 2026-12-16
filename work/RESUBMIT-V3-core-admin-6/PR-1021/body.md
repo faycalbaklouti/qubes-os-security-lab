@@ -12,7 +12,7 @@ release4.3 has the same bug.
 
 I ran this on 14 Dec on Qubes OS 4.3.2 running as a KVM guest, with stock qubes-core-dom0 4.3.53, then the same version rebuilt with the three template lines, then stock again. A frontend qube got a backend qube's loop device, made read-only with `blockdev --setro`, through a required assignment. On stock, before and after, the frontend's write reached the backing file, with or without `-o read-only=no`. With the change, the libvirt config had `<readonly/>`, the write failed with "Operation not permitted", and the file stayed unchanged. Attach and detach of a writable device, `--ro`, a required writable device across a restart, and auto-attach at start behaved the same with both packages. I didn't test real hardware, HVM qubes, or a package built from main.
 
-Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/82aa452b54c2b88e99960f955bc9668c1ccbdc9f/proofs/QubesOS__qubes-core-admin__1021/README.md
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__1021/README.md
 
 </details>
 

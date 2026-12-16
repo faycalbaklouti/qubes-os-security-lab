@@ -2,9 +2,8 @@
 
 PR: https://github.com/QubesOS/qubes-core-admin-client/pull/547, branch `vm-klass-dom0`, rebased on `main` e0746d6 and split into a fix commit and a test commit:
 
--  vm: fix klass of dom0 without a cached class
--  tests: read klass of dom0 from a full qube list
-/bin/sh: 1: %h: not found
+- `ee260aa` vm: fix klass of dom0 without a cached class
+- `924528c` tests: read klass of dom0 from a full qube list
 
 Tree of the final branch: `3df6793cc90d36c313ef67f2d8a07b9a035f53af`. The fix (`qubesadmin/vm/__init__.py`) is byte-identical to the commit tested live on 12-13 Dec.
 

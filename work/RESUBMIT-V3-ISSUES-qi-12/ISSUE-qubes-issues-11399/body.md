@@ -47,7 +47,7 @@ The call gets no answer. The 60-second `timeout` ends it after 63 s with `exit=1
 
 ### Additional information
 
-The daemon appears to refuse pending calls when the handler exits with an error but skip handlers killed by signals, leaving the call unanswered and its slot occupied. Code: https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L822-L843 (4.3.15; the same on main). The fix is in QubesOS/qubes-core-qrexec#256, which also covers #11331. Step 2 simulates an unanswered confirmation prompt. I didn't test a real one. Script and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-issues__11399/README.md
+The daemon appears to refuse pending calls when the handler exits with an error but skip handlers killed by signals, leaving the call unanswered and its slot occupied. Code: https://github.com/QubesOS/qubes-core-qrexec/blob/205db68abd6d89dff1bc03bce8ce0c88749b7248/daemon/qrexec-daemon.c#L822-L843 (4.3.15; the same on main). The fix is in QubesOS/qubes-core-qrexec#256, which also covers #11331. Step 2 simulates an unanswered confirmation prompt. I didn't test a real one. Script and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-issues__11399/README.md
 
 <details><summary>Decisive lines from the run</summary>
 

@@ -8,12 +8,12 @@ The override now stays active when `xc_interface_open()` fails and logs `shmover
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On real hardware running Qubes OS 4.3.2, dom0 stood in for the interface qube. I ran Xephyr as the desktop user with `shmoverride.so` preloaded in a mount namespace where privcmd returned EACCES. The test qube's `qubes-guid` used that display. On `main`, Xephyr stayed empty and `qubes-guid` exited. Installing this change showed the qube's xterm. Reinstalling `main` left Xephyr empty again. The tested RPMs used the repository's spec at an earlier commit differing only by one comment line. Its `shmoverride.so` matches this build's `.text`, `.rodata` and `.data` sections. I didn't test a real sys-gui with a root-only privcmd, dom0's own running X server with the new library, or a successful MFN mapping on hardware. Full logs and the section comparison are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-gui-daemon__199-revision/README.md).
+On real hardware running Qubes OS 4.3.2, dom0 stood in for the interface qube. I ran Xephyr as the desktop user with `shmoverride.so` preloaded in a mount namespace where privcmd returned EACCES. The test qube's `qubes-guid` used that display. On `main`, Xephyr stayed empty and `qubes-guid` exited. Installing this change showed the qube's xterm. Reinstalling `main` left Xephyr empty again. The tested RPMs used the repository's spec at an earlier commit differing only by one comment line. Its `shmoverride.so` matches this build's `.text`, `.rodata` and `.data` sections. I didn't test a real sys-gui with a root-only privcmd, dom0's own running X server with the new library, or a successful MFN mapping on hardware. Full logs and the section comparison are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-gui-daemon__199-revision/README.md).
 
-![main: the Xephyr window stays black](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-gui-daemon__199-revision/screens/main-no-privcmd.png)
+![main: the Xephyr window stays black](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-gui-daemon__199-revision/screens/main-no-privcmd.png)
 *`main`, privcmd denied: the Xephyr window stays black.*
 
-![This change: the qube's xterm is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/13f990f7e995180d201cd90452e46255da708eeb/proofs/QubesOS__qubes-gui-daemon__199-revision/screens/change-no-privcmd.png)
+![This change: the qube's xterm is shown](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-gui-daemon__199-revision/screens/change-no-privcmd.png)
 *This change, privcmd denied: the qube's xterm is shown.*
 
 </details>

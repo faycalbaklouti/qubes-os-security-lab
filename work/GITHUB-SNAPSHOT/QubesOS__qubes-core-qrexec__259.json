@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 259,
  "title": "agent: do not wake up every second when idle [perf:mid]",
- "body": "`qrexec-agent`'s main loop passes a fixed 1 s timeout to `ppoll()`, so an idle agent wakes up once per second in every running qube. The only timed work in that loop is closing incomplete trigger requests after `TRIGGER_CLIENT_TIMEOUT`; everything else is event-driven.\n\nThis change:\n- `expire_trigger_clients()` returns the time until the next pending trigger request expires; with none pending, `ppoll()` waits without a timeout;\n- SIGTERM is blocked outside `ppoll()`, like SIGCHLD, so one arriving just before `ppoll()` does not wait for the next event; as `ppoll()` delivers signals only when no fd is ready, the loop condition also checks `sigpending()`;\n- the process forked by `handle_new_process()` unblocks SIGTERM again, so the processes the agent starts keep their signal masks.\n\nEvidence:\n- Unit tests: 3 new tests in `qrexec/tests/socket/agent.py`. On main, `test_no_wakeups_when_idle` fails (2 or 3 context switches in 3 s of idling, expected 0). `test_sigterm_while_busy` and `test_data_process_sigterm_not_blocked` pass on main and fail in every run when the `sigpending()` check (30/30, also pinned to one CPU core) or the unblock (10/10) is removed. `./run-tests` and `USE_ASAN=1 ./run-tests`: 407 passed; black and pylint as in CI: clean. Some existing tests sometimes fail with `BrokenPipeError`, on main too, at a similar rate.\n- Measured on an x86 server CPU (not in a qube), socket-vchan build, idle agent, 6 alternating 60 s windows each: main 59-61 main-thread context switches per minute (median 59.5), this change 0 in every window.\n- In a Fedora 44 qube on nested Qubes 4.3 (real Xen), with this change on qrexec 4.3.15, the idle agent waits in `ppoll()` without a timeout: 0 main-thread context switches per 60 s in 3 windows (stock: 60-64 in 4). 200 `qvm-run` and 200 refused `qrexec-client-vm` calls end as with stock (some allowed ones hung with either agent, in dom0's data-vchan connect). SIGTERM stops it (3 restarts, 1 shutdown). Raw logs: https://github.com/faycalbaklouti/qubes-os-performance-review/blob/6b3d17ada400f3082ff1086589324228000488b3/impl/vm-idle/evidence/live-lab-qrexec-agent/README.md\n\nTested end to end on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, Fedora 44 qubes): this commit on top of v4.3.15, built as RPMs and installed in a template clone, next to a qube with the stock 4.3.15 agent. Idle agent main-thread context switches per 60 s: stock 60, 59, 62; with this change 0, 0, 0. 200 `qvm-run` calls (74.4 s stock, 77.8 s with this change, no failures), three SIGTERM restarts and shutdown behaved the same as stock. The trigger-request expiry path (`TRIGGER_CLIENT_TIMEOUT`) was not exercised live; only the unit tests cover it. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1115627b62fa18ecf73f0369c926c3fe6131d6c/proofs/QubesOS__qubes-core-qrexec__259/README.md\n\n4.3: `release4.3` has the same timeout; the commit cherry-picks cleanly and the new tests pass there.\n\n#252/#255/#257 touch the same files (`git merge-tree` clean; I can rebase if needed).\n\nFull traces of the bare-metal run above (verbatim; lab host names removed):\n\n<details><summary>Before and after: idle agent context switches (stock 4.3.15 qube vs this change)</summary>\n\n```text\n== idle main-thread context switches per 60 s, sampled inside each qube by a detached sampler (no qrexec calls during the windows)\n-- e2e-l3-astock (epoch, cumulative main-thread ctxt switches)\nwindow 1: 60 switches in 60 s\nwindow 2: 59 switches in 60 s\nwindow 3: 62 switches in 60 s\n-- e2e-l3-a259 (epoch, cumulative main-thread ctxt switches)\nwindow 1: 0 switches in 60 s\nwindow 2: 0 switches in 60 s\nwindow 3: 0 switches in 60 s\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1115627b62fa18ecf73f0369c926c3fe6131d6c/proofs/QubesOS__qubes-core-qrexec__259/traces/02-before-and-after-idle-agent-context-swit.txt\n\n</details>\n\n<details><summary>Regression: 200 qvm-run calls, SIGTERM restarts, shutdown</summary>\n\n```text\n== 200 sequential qvm-run calls each\ne2e-l3-astock: 200 calls, failures=0, 74.4 s\ne2e-l3-a259: 200 calls, failures=0, 77.8 s\n== SIGTERM: systemctl restart qubes-qrexec-agent x3 (time inside qube)\ne2e-l3-astock: restart 47 ms, active=active\ne2e-l3-astock: restart 70 ms, active=active\ne2e-l3-astock: restart 20 ms, active=active\ne2e-l3-astock: agent answers after restarts\ne2e-l3-a259: restart 65 ms, active=active\ne2e-l3-a259: restart 36 ms, active=active\ne2e-l3-a259: restart 20 ms, active=active\ne2e-l3-a259: agent answers after restarts\n== shutdown time\ne2e-l3-astock shutdown 2.9 s\ne2e-l3-a259 shutdown 3.2 s\n== done 2026-12-12T09:57:30Z\n```\n\nFull file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1115627b62fa18ecf73f0369c926c3fe6131d6c/proofs/QubesOS__qubes-core-qrexec__259/traces/03-regression-200-qvm-run-calls-sigterm-res.txt\n\n</details>\n\nWritten with AI assistance.\n",
+ "body": "qrexec-agent wakes up every second in every running qube, even when idle. The main loop gives ppoll() a fixed 1 s timeout, but only incomplete trigger requests need a timer.\n\nThe 1 s timeout now applies only while a trigger request is incomplete. Otherwise, ppoll() waits for an event. The agent drops incomplete requests within 1 s after the 5 s deadline.\n\nWithout a timeout, a SIGTERM that arrives just before ppoll() would wait for the next event. The loop now blocks SIGTERM outside ppoll(), as it already does for SIGCHLD, and exits on a pending SIGTERM. A ready descriptor leaves the signal pending. The data handling process unblocks SIGTERM for programs it starts, including the logger for a service's stderr. Services clear their own mask before running.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nOn bare-metal Qubes OS 4.3.2, I compared patched and official 4.3.15 agents in a fedora-44-xfce clone and another qube, respectively. The idle main thread had 59 to 60 context switches per minute with the official agent, 0 with the patch and 60 after I restored the official packages. Both agents dropped an incomplete trigger request after 5 s; only the patched agent stopped waking up afterward. Allowed and denied calls, qvm-run, agent restarts and shutdown behaved alike with both agents; unit tests pass on each commit and under ASan and UBSan. I didn't test Debian or Arch templates, 4.4, or power draw; see https://github.com/faycalbaklouti/qubes-os-security-lab/blob/135db2a497d959ad5d386cb022ae6d722ccfc8f8/proofs/QubesOS__qubes-core-qrexec__259-v3/README.md for details.\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\n```\n== 2026-12-16T05:08:47Z idle and expiry measurement in qube-stock and qube-change at the same time, no qrexec calls to them while it runs\n-- qube-stock\n  agent pid 602, qubes-core-qrexec-vm-4.3.15-1.fc44.x86_64, trigger socket socket\n  idle window 1: 60 switches in 60 s\n  idle window 2: 59 switches in 60 s\n  idle window 3: 60 switches in 60 s\n  incomplete trigger request, first 4 s: 4 switches\n  60 s after the agent dropped it: 60 switches\n-- qube-change\n  agent pid 662, qubes-core-qrexec-vm-4.3.15-1.fc44.pr259.x86_64, trigger socket socket\n  idle window 1: 0 switches in 60 s\n  idle window 2: 0 switches in 60 s\n  idle window 3: 0 switches in 60 s\n  incomplete trigger request, first 4 s: 4 switches\n  60 s after the agent dropped it: 0 switches\n```\n\n</details>\n\nWritten with AI assistance: AI models found the problem, wrote the patch, the tests and this text, and ran the tests on bare-metal Qubes OS 4.3.2 and in a container, with nothing checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-10T02:42:14Z",
- "updatedAt": "2026-12-12T13:59:25Z",
+ "updatedAt": "2026-12-16T08:18:17Z",
  "url": "https://github.com/QubesOS/qubes-core-qrexec/pull/259",
  "author": {
   "login": "faycalbaklouti"
@@ -29,7 +29,7 @@
  },
  "isDraft": false,
  "headRefName": "agent-no-idle-wakeup",
- "headRefOid": "5bd4768654d828f09ce9b7fde9ecd246dce5ac76",
+ "headRefOid": "abf969b77d1c01234dbf3f2c7857c03ce8586219",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -39,10 +39,22 @@
   "nodes": [
    {
     "commit": {
-     "oid": "5bd4768654d828f09ce9b7fde9ecd246dce5ac76",
+     "oid": "78ac9e325270b79d8353683f6e7ddcfac5d2a9eb",
      "messageHeadline": "agent: do not wake up every second when idle",
-     "message": "agent: do not wake up every second when idle\n\nThe main loop used a fixed 1 s ppoll() timeout, so qrexec-agent woke up\nonce per second in every running qube even when nothing happened. The\nonly time-based work in the loop is closing trigger requests that are\nstill incomplete after TRIGGER_CLIENT_TIMEOUT. Everything else is\nevent-driven: vchan data and buffer space notifications, the trigger\nsocket, fork server connections, and SIGCHLD, which is unblocked only\ninside ppoll().\n\nLet expire_trigger_clients() return the time until the next pending\ntrigger request expires, and wait without a timeout when there is none.\n\nWithout a timeout, a SIGTERM handled between the check of\nterminate_requested and ppoll() would not end the loop until the next\nevent. Block SIGTERM outside of ppoll() too, like SIGCHLD. ppoll()\ndelivers a pending signal only when no file descriptor is ready, so\nalso check for a pending SIGTERM in the loop condition: a busy loop\nmust not postpone termination. That costs one sigpending() call per\nloop iteration, and none while idle.\n\nUnblock SIGTERM again in the data handling process forked by\nhandle_new_process(), so that it and the processes it starts keep the\nsignal mask they had before. The wait-for-session child already clears\nits signal mask.\n\nAlso make terminate_requested volatile sig_atomic_t, as it is set from\na signal handler.\n\nCo-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>",
-     "authoredDate": "2026-12-08T03:50:13Z",
+     "message": "agent: do not wake up every second when idle\n\nThe main loop passes a fixed 1 s timeout to ppoll(), so qrexec-agent\nwakes up once a second in every running qube. The only timed work in\nthat loop is dropping trigger requests that stay incomplete for\nTRIGGER_CLIENT_TIMEOUT, so keep the timeout only while one is waiting.\n\nIf SIGTERM arrives just before ppoll(), the agent could then sleep\nuntil the next event. So block SIGTERM outside of ppoll(), like\nSIGCHLD, and end the loop on a pending one, because ppoll() leaves it\npending when a descriptor is ready. The handler's flag becomes\nvolatile sig_atomic_t, like child_exited. The data handling process\nunblocks SIGTERM again, so the programs it starts don't inherit it\nblocked.",
+     "authoredDate": "2026-12-16T05:07:48Z",
+     "author": {
+      "name": "faycalbaklouti",
+      "email": "133955468+faycalbaklouti@users.noreply.github.com"
+     }
+    }
+   },
+   {
+    "commit": {
+     "oid": "abf969b77d1c01234dbf3f2c7857c03ce8586219",
+     "messageHeadline": "tests: check qrexec-agent idle wakeups and SIGTERM handling",
+     "message": "tests: check qrexec-agent idle wakeups and SIGTERM handling\n\nCheck that the idle agent stays asleep. Send SIGTERM while the agent is\nbusy outside ppoll(). Check that SIGTERM is blocked there, and that the\nagent exits before it accepts another connection. Check that the\ndata handling process runs with SIGTERM unblocked. The idle and\nbusy-agent tests fail on main.",
+     "authoredDate": "2026-12-16T05:07:48Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -60,12 +72,12 @@
    },
    {
     "path": "agent/qrexec-agent.c",
-    "additions": 47,
-    "deletions": 11
+    "additions": 19,
+    "deletions": 5
    },
    {
     "path": "qrexec/tests/socket/agent.py",
-    "additions": 120,
+    "additions": 108,
     "deletions": 0
    }
   ]

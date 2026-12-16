@@ -1,5 +1,5 @@
 diff --git a/qubes_helper/core.py b/qubes_helper/core.py
-index 98d2c47..92da027 100644
+index 98d2c47..47194da 100644
 --- a/qubes_helper/core.py
 +++ b/qubes_helper/core.py
 @@ -66,6 +66,7 @@ def extract_pkg_name(line):
@@ -10,21 +10,51 @@ index 98d2c47..92da027 100644
  FORMULA_STATE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
  FORMULA_TARGET_RE = re.compile(r"^[A-Za-z0-9_-]+$")
  
-@@ -151,7 +152,7 @@ def detect_formulas(list_cmd_prefix, list_cmd):
-         return [], "Timed out or failed to run - is the qube running/reachable?"
+@@ -140,10 +141,12 @@ def formula_scan_snippet(base_dir):
+     )
+ 
+ 
+-def detect_formulas(list_cmd_prefix, list_cmd):
++def detect_formulas(list_cmd_prefix, list_cmd, untrusted=False):
+     """Run list_cmd_prefix + list_cmd (a full argv list) and parse one
+     formula name per output line. Shared shape for both the remote (qube)
+-    and local (/srv/salt) detection paths."""
++    and local (/srv/salt) detection paths. untrusted=True is for the
++    list a qube prints: only plain formula names are kept, so a qube
++    can't offer Salt's own _grains, _modules or top.sls for copying."""
+     try:
+         r = subprocess.run(list_cmd_prefix + list_cmd, capture_output=True, text=True, timeout=20)
+     except Exception:
+@@ -152,13 +155,15 @@ def detect_formulas(list_cmd_prefix, list_cmd):
      if r.returncode != 0:
          return [], (r.stderr.strip() or f"exit code {r.returncode}")
--    names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
-+    names = sorted({l.strip() for l in r.stdout.splitlines() if FORMULA_NAME_RE.match(l.strip())})
+     names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
++    if untrusted:
++        names = [n for n in names if FORMULA_NAME_RE.match(n)]
      return names, None
  
  
-@@ -168,18 +169,21 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
+ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_dest_dir, use_sudo=False):
+     """Fetches remote_dir/remote_name from qube as a tar stream and
+     extracts it into local_dest_dir - but refuses to extract if the
+-    archive contains a symlink member, first.
++    archive holds anything other than plain files and folders, first.
+ 
+     GNU tar rejects a literal '..' in a member's own path by default, but
+     CVE-2025-45582 bypasses that with a two-step trick: one archive member
+@@ -167,19 +172,27 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
+     A single archive can order its own members to pull this off without
      needing two separate extractions. qube is not assumed trustworthy here
      - it's exactly the untrusted side of this operation, so its tar
-     stream is inspected before anything touches local_dest_dir."""
-+    if not remote_name or remote_name in (".", "..") or "/" in remote_name or "\x00" in remote_name:
-+        return "echo '[!] Refusing to extract: invalid target name' >&2\nexit 1\n"
+-    stream is inspected before anything touches local_dest_dir."""
++    stream is inspected before anything touches local_dest_dir.
++
++    Hard links and special files are refused as well, since a hard link
++    can point at a file local_dest_dir already has. The member types are
++    captured in a variable before they are checked: under pipefail, a
++    listing that fails inside an if condition would read as a clean
++    archive, while here a failing tar stops the script. Extraction names remote_name, taken literally, so members
++    the qube adds beside it are left out."""
      remote_cmd = f"tar czf - -C {_shquote(remote_dir)} {_shquote(remote_name)}"
      sudo = "sudo " if use_sudo else ""
      return f"""set -euo pipefail
@@ -33,14 +63,101 @@ index 98d2c47..92da027 100644
  qvm-run --pass-io {_shquote(qube)} {_shquote(remote_cmd)} > "$TMP"
 -if tar tvzf "$TMP" | cut -c1 | grep -q '^l'; then
 -    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink - possible path-traversal attempt (CVE-2025-45582)" >&2
-+LISTING=$(tar tvzf "$TMP")
-+if [ -z "$LISTING" ] || grep -qv '^[-d]' <<<"$LISTING"; then
-+    echo '[!] Refusing to extract: archive from '{_shquote(qube)}' contains a symlink, link, or special file (CVE-2025-45582)' >&2
++NOT_PLAIN=$(tar tvzf "$TMP" | cut -c1 | tr -d 'd\\n-')
++if [ -n "$NOT_PLAIN" ]; then
++    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink, hard link or special file" >&2
      exit 1
  fi
  mkdir -p {_shquote(local_dest_dir)}
 -{sudo}tar xzf "$TMP" -C {_shquote(local_dest_dir)}
-+{sudo}tar xzf "$TMP" --no-same-owner --no-same-permissions --no-wildcards --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}
++{sudo}tar xzf "$TMP" --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}
  """
  
  
+diff --git a/qubes_helper/tabs/salt_formulas.py b/qubes_helper/tabs/salt_formulas.py
+index 0c5eab2..4d6145f 100644
+--- a/qubes_helper/tabs/salt_formulas.py
++++ b/qubes_helper/tabs/salt_formulas.py
+@@ -151,7 +151,7 @@ def _run_detect(self):
+         QtWidgets.QApplication.processEvents()
+         inner = formula_scan_snippet(_shquote(parent))
+         cmd = f"qvm-run -p {_shquote(qube)} {_shquote(inner)}"
+-        names, err = detect_formulas([], ["bash", "-c", cmd])
++        names, err = detect_formulas([], ["bash", "-c", cmd], untrusted=True)
+         self.detect_btn.setEnabled(True)
+         self.detected_list.clear()
+         self.detected_list.addItems(names)
+diff --git a/tests/test_core.py b/tests/test_core.py
+index 15f97a3..3c00792 100644
+--- a/tests/test_core.py
++++ b/tests/test_core.py
+@@ -39,6 +39,7 @@
+     build_ephemeralpool_uninstall_service_script,
+     build_formula_commands,
+     build_safe_remote_tar_extract_script,
++    detect_formulas,
+     ephemeralpool_clone_name,
+     extract_pkg_name,
+     format_bytes,
+@@ -211,6 +212,16 @@ def test_directory_name_with_space_and_quote_is_handled_safely(self):
+             assert result.returncode == 0
+             assert result.stdout.strip() == "it's a dir"
+ 
++    def test_list_from_a_qube_keeps_only_plain_formula_names(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            for name in ("vpn", "_modules", "top.sls", "-rf"):
++                os.makedirs(os.path.join(tmp, name))
++                open(os.path.join(tmp, name, "clone.top"), "w").close()
++            cmd = ["bash", "-c", formula_scan_snippet(_shquote(tmp))]
++
++            assert detect_formulas([], cmd, untrusted=True) == (["vpn"], None)
++            assert detect_formulas([], cmd) == (["-rf", "_modules", "top.sls", "vpn"], None)
++
+ 
+ class TestValidateFormulaStep:
+     def test_own_state_ok(self):
+@@ -525,6 +536,44 @@ def test_archive_with_symlink_is_rejected(self, tmp_path):
+         assert "symlink" in result.stderr.lower()
+         assert not (tmp_path / "dest").exists() or not any((tmp_path / "dest").iterdir())
+ 
++    def test_member_beside_the_requested_name_is_not_extracted(self, tmp_path):
++        (tmp_path / "payload").mkdir()
++        (tmp_path / "payload" / "init.sls").write_text("payload: {}")
++        (tmp_path / "top.sls").write_text("base: {'*': [payload]}")
++        archive = tmp_path / "beside.tar.gz"
++        subprocess.run(["tar", "czf", str(archive), "-C", str(tmp_path), "top.sls", "payload"], check=True)
++
++        result = self._run_against_local_archive(tmp_path, archive)
++        assert result.returncode == 0, result.stderr
++        assert os.listdir(tmp_path / "dest") == ["payload"]
++        assert (tmp_path / "dest" / "payload" / "init.sls").read_text() == "payload: {}"
++
++    def test_hard_link_member_is_rejected(self, tmp_path):
++        (tmp_path / "payload").mkdir()
++        (tmp_path / "secret").write_text("the qube's copy")
++        os.link(tmp_path / "secret", tmp_path / "payload" / "notes.txt")
++        archive = tmp_path / "hardlink.tar.gz"
++        subprocess.run(["tar", "czf", str(archive), "-C", str(tmp_path), "secret", "payload"], check=True)
++        (tmp_path / "dest").mkdir()
++        (tmp_path / "dest" / "secret").write_text("dom0's own")
++
++        result = self._run_against_local_archive(tmp_path, archive)
++        assert result.returncode != 0
++        assert "hard link" in result.stderr
++        assert not (tmp_path / "dest" / "payload").exists()
++
++    def test_symlink_in_a_truncated_archive_is_not_extracted(self, tmp_path):
++        (tmp_path / "payload").mkdir()
++        (tmp_path / "payload" / "link").symlink_to("../../outside")
++        (tmp_path / "payload" / "zz_data").write_bytes(os.urandom(256 * 1024))
++        archive = tmp_path / "truncated.tar.gz"
++        subprocess.run(["tar", "czf", str(archive), "--sort=name", "-C", str(tmp_path), "payload"], check=True)
++        archive.write_bytes(archive.read_bytes()[: archive.stat().st_size // 2])
++
++        result = self._run_against_local_archive(tmp_path, archive)
++        assert result.returncode != 0
++        assert not (tmp_path / "dest").exists()
++
+ 
+ class TestEphemeralpoolCloneName:
+     """qvm-clone rejects names over 31 chars ("VM name must be shorter

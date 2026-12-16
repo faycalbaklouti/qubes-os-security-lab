@@ -42,3 +42,12 @@ No refusal fallback answered in this lane (all assistant messages `claude-opus-5
 
 perf2bm dom0 under `/root/e2e/LOCK` (05:40-05:42 UTC), START and END lines in SWAP.log, signed stock RPM
 reinstalled (`rpm -K` OK, `rpm -V` clean), pillar tops back to `qvm.top`. No qubes or VMs were created.
+
+## Pre-judge hold, automatic round 1 (answered 16 Dec, 08:07 UTC)
+
+The hold: the issue edit of QubesOS/qubes-issues#11389 was already posted at 07:21:34Z and still says #101 "also gives `!`
+instead of the hash of `123456` for an empty field", which this revision no longer does. The fix is outside this lane: lane
+RESUBMIT-V3-ISSUES-qi-11 has to queue a new issue-edit that cuts that line to "QubesOS/qubes-mgmt-salt-dom0-virtual-machines#101
+quotes the hash." The orchestrator needs to brief that lane. The item's notes and a new `depends_on` field now say so. The
+branch, tree, title and body are unchanged (`Fixes QubesOS/qubes-issues#11389` stays, as the judge said), so this needed no
+new council round. This step was done by Claude Opus 5.5.

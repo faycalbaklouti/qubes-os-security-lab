@@ -1,0 +1,8 @@
+Context for the shape round on QubesOS/qubes-core-admin#1024 (written by Claude Opus 5.5, lane RESUBMIT-V3-core-admin-4).
+
+Tree under review: 250e367ed3c8a4e22a6cd2415d6bbb89cc84184e (five commits on main d6f47cb4: tests that pass on main, fix 1, its tests, fix 2, its test). It replaces the PR head 255e6b4f (+201 -4, both fixes in one commit with a 191-line test class that repeated TC_20_BackupTarget.setUp) with +96 -7.
+Symptoms: (1) a backup to a qube hangs when reading the source fails or the user cancels (QubesOS/qubes-issues#9739): the except block of backup_do() waits for the target's qubes.Backup service before the finally block closes its stdin, and a healthy target exits only on EOF. (2) a backup hangs when a write fails while the send queue is full: once the sender has failed, nothing takes from the full queue, so put(QUEUE_ERROR) never returns.
+Owner: the except/finally pair of Backup.backup_do(). Fix 1 deletes the early wait (await vmproc_task: 2 places on base, 1 on head; the finally block already waits after closing stdin). Fix 2 starts the put as a task and hands it to the existing _cancel_on_error(send_task, ...), the helper the function already uses to cancel the producer when the sender fails.
+Tests are in the existing TC_20_BackupTarget. run_backup() cancels a backup that hasn't ended after 10 s and fails the test. style-check --kind shape: 0 failures, 1 WARN old-tests (the class docstring and the run_until_complete line of run_backup() changed).
+
+Round 3: round 2 said ship on this tree; since then only the last commit's subject changed (from 63 to 50 characters, for the repository's subject limit). The tree is the same, 250e367e. This round judges the exact series that ships.

@@ -1,0 +1,98 @@
+From 2b6260317088bb5209102710008a9bed812b6239 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:50:18 +0000
+Subject: [PATCH 1/2] appmenus: keep appicons_create() inside the icons
+ directory
+
+appicons_create() used each menu-items entry as given to build the
+source and destination icon paths. An entry with a "/", like
+"../../<qube>/apps.icons/<name>.desktop", made it write a re-tinted
+copy of an existing PNG outside the qube's apps.icons directory, for
+example over an icon of another qube.
+
+Skip entries that contain a "/". They never get a menu entry either,
+because appmenus_create() keeps only the .desktop files whose base
+name is in the list.
+
+QubesOS/qubes-issues#11324
+---
+ qubesappmenus/__init__.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubesappmenus/__init__.py b/qubesappmenus/__init__.py
+index c163a62..174acb0 100644
+--- a/qubesappmenus/__init__.py
++++ b/qubesappmenus/__init__.py
+@@ -560,8 +560,9 @@ class Appmenus(object):
+             os.makedirs(dstdir)
+ 
+         if whitelist:
++            # entries are file names; one with "/" could point outside dstdir
+             expected_icons = [os.path.splitext(x)[0] + '.png'
+-                              for x in whitelist]
++                              for x in whitelist if '/' not in x]
+         else:
+             expected_icons = list(itertools.chain.from_iterable(
+                 os.listdir(srcdir)
+-- 
+2.43.0
+
+
+From 8be023c3a7af0f6de5000b181496182d58efb36b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:52:33 +0000
+Subject: [PATCH 2/2] tests: check that appicons_create() skips entries with a
+ path
+
+Set menu-items to a valid entry and one that points into the icons
+directory of another qube. That icon must stay as it was, and the
+valid entry must still get its icon.
+
+QubesOS/qubes-issues#11324
+---
+ qubesappmenus/tests.py | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..8ec5a98 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -34,6 +34,7 @@ import unittest.mock
+ 
+ import logging
+ import importlib.resources
++import PIL.Image
+ import qubesappmenus
+ import qubesappmenus.receive
+ 
+@@ -584,6 +585,27 @@ class TC_00_Appmenus(unittest.TestCase):
+             'org.qubes-os.dispvm._test_dinst_ddvm2.evince.desktop')
+         self.assertPathNotExists(dispvm_evince)
+ 
++    def test_010_appicons_create_skips_paths(self):
++        self.appvm.label = self.app.labels[1]
++        tpl_dir = self.ext.template_icons_dirs(self.template)[0]
++        other_icon = os.path.join(
++            self.basedir, 'test-other', 'apps.icons', 'xterm.png')
++        for path in (os.path.join(tpl_dir, 'evince.png'),
++                os.path.join(tpl_dir, 'xterm.png'), other_icon):
++            os.makedirs(os.path.dirname(path), exist_ok=True)
++            PIL.Image.new('RGBA', (1, 1), (128, 128, 128, 255)).save(path)
++        with open(other_icon, 'rb') as f:
++            other_data = f.read()
++
++        self.appvm.features['menu-items'] = \
++            'evince.desktop ../../test-other/apps.icons/xterm.desktop'
++        self.ext.appicons_create(self.appvm, force=True)
++
++        with open(other_icon, 'rb') as f:
++            self.assertEqual(f.read(), other_data)
++        self.assertEqual(os.listdir(self.ext.icons_dir(self.appvm)),
++            ['evince.png'])
++
+     def test_100_get_appmenus(self):
+         self.maxDiff = None
+         def _run(service, **kwargs):
+-- 
+2.43.0
+

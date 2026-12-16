@@ -1,0 +1,77 @@
+From 5bfa518c4945f7ad938b6bd026d46cc4bb04ad04 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:35:35 +0000
+Subject: [PATCH 1/2] network: load qubes-ipv6-disabled.nft when IPv6 is off
+
+Qubes with IPv6 off accept Router Advertisements from their upstream
+net qube and take an IPv6 address and route from them. They load the
+IPv6-enabled rules instead of qubes-ipv6-disabled.nft: since commit
+28b95535 ("Replace iptables with nftables") start() in qubes-iptables
+is called with "ipv6", but the check still compares against
+"ip6tables".
+
+Compare against "ipv6". Keep accepting established and related
+traffic, so IPv6 connections the qube opens itself, for example in a
+VPN tunnel, still get their replies. Declare both custom chains, so
+users can still add rules to them. Remove the disabled rules when the
+enabled ones are loaded, so their drop policy no longer applies.
+
+Fixes QubesOS/qubes-issues#11375
+---
+ network/qubes-iptables          | 2 +-
+ network/qubes-ipv6-disabled.nft | 9 +++++++++
+ network/qubes-ipv6.nft          | 3 +++
+ 3 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/network/qubes-iptables b/network/qubes-iptables
+index 402d2f4f..762b0e43 100755
+--- a/network/qubes-iptables
++++ b/network/qubes-iptables
+@@ -35,7 +35,7 @@ start () {
+         ipv6_enabled=true
+     fi
+     # if IPv6 is disabled, load alternative rules file
+-    if [ "$ipt" = "ip6tables" ] && [ -z "$ipv6_enabled" ]; then
++    if [ "$ipt" = "ipv6" ] && [ -z "$ipv6_enabled" ]; then
+         IPTABLES_DATA=$IPTABLES_DATA_DIR/qubes-${ipt}-disabled.nft
+     fi
+     # Do not start if there is no config file.
+diff --git a/network/qubes-ipv6-disabled.nft b/network/qubes-ipv6-disabled.nft
+index 83d5d379..c5a6dc52 100644
+--- a/network/qubes-ipv6-disabled.nft
++++ b/network/qubes-ipv6-disabled.nft
+@@ -3,6 +3,8 @@ table ip6 qbs-filter {
+    chain input {
+       type filter hook input priority filter; policy drop;
+       iif lo accept
++      # replies to connections this qube opened, for example in a VPN tunnel
++      ct state established,related accept
+       counter
+    }
+ 
+@@ -11,3 +13,10 @@ table ip6 qbs-filter {
+       counter
+    }
+ }
++
++# The chains qubes-ipv6.nft reserves for end-users, so that their rules can
++# still be added. This ruleset doesn't jump to them.
++table ip6 qubes {
++   chain custom-input {}
++   chain custom-forward {}
++}
+diff --git a/network/qubes-ipv6.nft b/network/qubes-ipv6.nft
+index f2b289c0..d4c077a7 100644
+--- a/network/qubes-ipv6.nft
++++ b/network/qubes-ipv6.nft
+@@ -1,4 +1,7 @@
+ #!/usr/sbin/nft -f
++# remove the rules of qubes-ipv6-disabled.nft, if they were loaded before
++table ip6 qbs-filter {}
++delete table ip6 qbs-filter
+ table ip6 qubes {
+    chain postrouting {
+       type nat hook postrouting priority srcnat; policy accept;
+-- 
+2.43.0
+

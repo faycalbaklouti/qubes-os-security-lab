@@ -47,3 +47,23 @@ No VM, qube or lab was started; nothing to remove.
 
 - proof-for-publish/QubesOS__qubes-linux-utils__157/ (README.md, logs/runs.log, traces.md, build/builds.txt,
   scripts/, unit/ci-per-commit.log); `git check-ignore` reports only the `!proofs/**/*.log` allow rule.
+
+
+## Resume, 16 Dec 2026 (proof README rewrite)
+
+skills loaded: qubes-description-quality, clear-human-communication (2026-12-16T08:11:23.548Z); writer model claude-opus-5-5.
+
+- proof-for-publish/QubesOS__qubes-linux-utils__157/README.md was written again in this session (Claude Opus 5.5).
+  It is built from PR-157/FACTS.md, the branch, the code at main 3272160, logs/runs.log, build/builds.txt, scripts/ and
+  unit/ci-per-commit.log. None of the old README's prose was reused. The old file is kept unpublished at
+  PR-157/old-proof-README-by-RESUBMIT-CODE-linux-utils-w2.md.
+- The decisive excerpt in the README was compared line by line with logs/runs.log: every line matches exactly. All 7
+  relative links resolve, including ../QubesOS__qubes-issues__10936/ in the tracker, and the README is not
+  ignored by the tracker. The claims were re-checked: unpack.c has blob d4ec1924 in v4.3.19, v4.3.20 and main, and
+  every validator refusal goes through the changed do_exit(). On 16 Dec no test-x1 qube exists on either bare-metal host.
+- style-check --kind issue: 0 FAIL, 0 WARN (PR-157/logs/style-proof-readme.txt). The first round failed on "nested lab" and
+  "KSM" in the prose, so those words were dropped. The KSM state stays on the page through the `ksm 0` host line at
+  the top of the linked logs/runs.log.
+- Queue item: "proof_author_lane": "RESUBMIT-V3-linux-utils-2", plus one sentence in the notes. The code, bundle, body
+  and every other field are unchanged.
+- No VM or qube was started.

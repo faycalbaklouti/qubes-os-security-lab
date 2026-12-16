@@ -1,0 +1,117 @@
+From f3c5dc1f8bd92bc783d27d3d583007ae4eab91d1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:41:40 +0000
+Subject: [PATCH 1/2] updater: refresh details pane on selection changes
+
+The details pane can show the previous qube's log when the selection
+changes without row activation. GTK doesn't emit row-activated when a
+click starts on one row and ends on another. The pane also picked the
+qube by row number, and sorting the summary table reorders the shared
+list store but leaves the list of qubes to update in its original
+order.
+
+Follow the selection's changed signal and take the row from the model.
+
+Fixes QubesOS/qubes-issues#10117
+---
+ qui/updater/progress_page.py | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 62e5570..714ca75 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -107,6 +107,7 @@ class ProgressPage:
+ 
+         self.progress_list: Gtk.TreeView = self.builder.get_object("progress_list")
+         self.selection: Gtk.TreeSelection = self.progress_list.get_selection()
++        self.selection.connect("changed", self.selection_changed)
+         self.progress_list.connect("row-activated", self.row_selected)
+         progress_column: Gtk.TreeViewColumn = self.builder.get_object("progress_column")
+         renderer = CellRendererProgressWithResult()
+@@ -340,13 +341,15 @@ class ProgressPage:
+         self.next_button.set_label(l("_Next"))
+         self.cancel_button.hide()
+ 
+-    def row_selected(self, _emitter, path, _col):
+-        """Handle clicking on a row to show more info.
++    def selection_changed(self, selection):
++        """Update details pane when the selected row changes."""
++        model, tree_iter = selection.get_selected()
++        row = model[tree_iter][0] if tree_iter is not None else None
++        self.update_details.set_active_row(row)
+ 
+-        Set updated details (name of vm and textview)."""
+-        self.selection.unselect_all()
++    def row_selected(self, _emitter, path, _col):
++        """Select the activated row in the progress list."""
+         self.selection.select_path(path)
+-        self.update_details.set_active_row(self.vms_to_update[path.get_indices()[0]])
+ 
+     def get_update_summary(self):
+         """Returns update summary.
+-- 
+2.43.0
+
+
+From c9e13724101098d9cfc3316918bee0b013f1e816 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 07:41:40 +0000
+Subject: [PATCH 2/2] updater: test which qube the details pane shows
+
+Check that the pane follows the selection without row activation, and
+that returning from a sorted summary shows the qube of the chosen row.
+---
+ qui/updater/tests/test_progress_page.py | 36 +++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/qui/updater/tests/test_progress_page.py b/qui/updater/tests/test_progress_page.py
+index 37f555e..b46b3ee 100644
+--- a/qui/updater/tests/test_progress_page.py
++++ b/qui/updater/tests/test_progress_page.py
+@@ -320,6 +320,42 @@ def test_set_active_row_none(real_builder):
+     assert not sut.copy_button.get_visible()
+ 
+ 
++@pytest.fixture
++def progress_page_with_rows(
++    real_builder, mock_next_button, mock_label, updateable_vms_list
++):
++    cancel_button = real_builder.get_object("button_cancel")
++    sut = ProgressPage(
++        real_builder, Mock(), mock_label, mock_next_button, cancel_button, Mock()
++    )
++    rows = ListWrapper(UpdateRowWrapper, real_builder.get_object("list_store"))
++    for row in updateable_vms_list:
++        rows.append_vm(row.vm)
++    sut.vms_to_update = rows
++    return sut
++
++
++def test_details_follow_selection(progress_page_with_rows):
++    sut = progress_page_with_rows
++
++    sut.selection.select_path(Gtk.TreePath(1))
++    assert sut.update_details.active_row is sut.vms_to_update[1]
++
++    sut.selection.unselect_all()
++    assert sut.update_details.active_row is None
++
++
++def test_details_after_sorted_summary_selection(progress_page_with_rows):
++    sut = progress_page_with_rows
++    store = sut.vms_to_update.list_store_raw
++    store.set_sort_column_id(3, Gtk.SortType.DESCENDING)
++    top_row = store[Gtk.TreePath(0)][0]
++    assert top_row is not sut.vms_to_update[0]
++
++    sut.back_by_row_selection(None, Gtk.TreePath(0), None)
++    assert sut.update_details.active_row is top_row
++
++
+ @patch("asyncio.get_running_loop")
+ def test_restart_update(
+     mock_get_running_loop,
+-- 
+2.43.0
+

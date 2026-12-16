@@ -6,7 +6,7 @@ Qubes OS 4.3.2 (`Qubes-R4.3.2-x86_64.iso`, `anaconda-41.35-3.fc41`)
 
 A malicious qube with a USB drive or second disk attached can write files that the installer later runs as root. It labels the filesystem `OEMDRV` and writes `/ks.cfg` and driver-update RPMs to it. If the device is still connected when the user boots the installer with the default "Install Qubes OS R4.3.2" entry, the installer runs them. A kickstart's `%post` section would then run in the new dom0. I reproduced this in KVM: the official ISO ran the `OEMDRV` stick's `%pre` script and an unsigned driver-update RPM as root. The same stick labelled `NOTOEM` was ignored.
 
-A `QUBES_OEM` volume adds an "OEM installation (with kickstart file)" entry to the GRUB menu. Anaconda uses `OEMDRV` without a menu entry or any indication in GRUB or the installer.
+A `QUBES_OEM` volume adds an "OEM installation (with kickstart file)" entry to the GRUB menu. Neither GRUB nor the installer indicates that Anaconda uses `OEMDRV`.
 
 ### Steps to reproduce
 
@@ -24,7 +24,7 @@ A `QUBES_OEM` volume adds an "OEM installation (with kickstart file)" entry to t
 
 ### Expected behavior
 
-The installer ignores the `OEMDRV` volume and starts the normal interactive install.
+The installer ignores `OEMDRV` and starts an interactive install.
 
 ### Actual behavior
 
@@ -44,7 +44,7 @@ Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e6bda3776427
 
 <details><summary>Serial console of the stock ISO with the OEMDRV stick</summary>
 
-Markers omit the run prefix. Full log on the proof page.
+Markers omit the run prefix. See proof for full log.
 
 ```
 [    0.667592] Kernel command line: inst.repo=hd:LABEL=QUBES-R4-3-2-X86-64 plymouth.ignore-serial-consoles console=hvc0

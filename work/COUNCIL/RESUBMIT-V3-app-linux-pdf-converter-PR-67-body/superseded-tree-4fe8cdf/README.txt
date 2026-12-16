@@ -1,0 +1,1 @@
+Body rounds 1 and 2 of 16 Dec 06:07-06:13Z judged the body for tree 4fe8cdf, which was superseded by shape rounds 3-4 and the orchestrator grants of 06:24Z and 07:44Z. Moved here by the lane at 2026-12-16T08:14:28.967Z so the body for tree 3d0ea89 can run as round 1, as the 07:44Z grant asks. Not part of the final record.

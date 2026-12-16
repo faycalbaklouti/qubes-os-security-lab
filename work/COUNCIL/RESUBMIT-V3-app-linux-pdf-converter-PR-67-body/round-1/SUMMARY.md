@@ -2,8 +2,8 @@
 
 | critic | state | blocking points | verdict | time |
 |---|---|---|---|---|
-| cut body.md: openai/gpt-6.3-astra | 8 cuts applied, 0 not found | - | - | 50 s |
-| reader body.md: openai/gpt-6.3-astra | ok | 0 | lead restated | 36 s |
+| cut body.md: openai/gpt-6.3-astra | 9 cuts applied, 0 not found | - | - | 33 s |
+| reader body.md: openai/gpt-6.3-astra | ok | 0 | lead restated | 40 s |
 
 RESULT: clean (0 open reader points)
 
@@ -11,31 +11,32 @@ Next step for the author: take each cut text as your text, restoring only a requ
 
 ## body.md
 
-Cut text: `/srv/lanes/council/RESUBMIT-V3-app-linux-pdf-converter-PR-67-body/round-1/cut-body.md` (8 cuts applied, 0 not found in the text).
+Cut text: `/srv/lanes/council/RESUBMIT-V3-app-linux-pdf-converter-PR-67-body/round-1/cut-body.md` (9 cuts applied, 0 not found in the text).
 
 ### Cuts
 
-- REPLACE "`qvm-convert-pdf` fails when the PDF is on a different filesystem than the archive directory, for example a file in `/tmp` (a tmpfs in Fedora templates) or on another mounted drive." WITH "`qvm-convert-pdf` fails when the PDF and archive directory are on different filesystems, for example when the PDF is in `/tmp` (tmpfs in Fedora templates)."
-- REPLACE "The trusted PDF is written, but moving the original to `~/QubesUntrustedPDFs` then fails:" WITH "It writes the trusted PDF but fails to move the original to `~/QubesUntrustedPDFs`:"
-- REPLACE "The same happens with `--archive <dir>` when the directory is on another filesystem." WITH "This also affects `--archive <dir>`."
-- REPLACE "The original is now moved with `shutil.move()`, the same way the trusted output already is." WITH "Both files now use `shutil.move()`."
-- REPLACE "Like the output move, it also puts the original inside a same-name directory in the archive, where the rename used to fail." WITH "If the archive contains a directory named like the original, the file now goes inside it instead of failing to move."
-- DELETE "The second commit adds a test that makes `os.rename()` fail with EXDEV. It fails without the fix."
-- REPLACE "With the change, each case gave 1/1 and the original ended up in the archive." WITH "With the fix, all three reported 1/1 and archived the original."
-- REPLACE "Three cases behaved the same before and after: a PDF in home, `--in-place`, and a file whose name is already in the archive (it is overwritten, as before)." WITH "Both versions handled a PDF in home and `--in-place` identically and overwrote an existing archive file of the same name."
+- DELETE " or on a mounted drive"
+- REPLACE "The trusted PDF gets written, but moving the original to ~/QubesUntrustedPDFs fails with `[Errno 18] Invalid cross-device link`. The job counts as failed, and the untrusted original stays next to the trusted PDF." WITH "The trusted PDF is written, but archiving the original in ~/QubesUntrustedPDFs fails with `[Errno 18] Invalid cross-device link`. The job fails, leaving the untrusted original beside the trusted PDF."
+- REPLACE "The same happens with `--archive <dir>` when the file and that directory are on different filesystems." WITH "This also applies to `--archive <dir>`."
+- REPLACE "With this change, the original is still renamed first. Only if the rename fails with EXDEV is the file moved into the archive directory with `shutil.move()`, which copies and then deletes." WITH "Only when renaming the original fails with EXDEV does `shutil.move()` copy it to the archive and delete the source."
+- REPLACE "`shutil.move()` gets the directory, not the full path. If a file or directory with the same name is already in the archive, that move fails and both are left alone, so nothing is replaced or moved into it." WITH "Passing the archive directory to `shutil.move()` makes the move fail if a file or directory of the same name exists, leaving both untouched."
+- DELETE "Main also fails in that case."
+- DELETE "When both are on one filesystem, nothing changes."
+- REPLACE "I ran this on Qubes OS 4.3.2, in a clone of the Fedora 44 template, with RPMs built from main and from this branch." WITH "I tested RPMs from main and this branch in a Fedora 44 template clone on Qubes OS 4.3.2."
+- REPLACE "With a file or directory of the same name already in the archive and the PDF in /tmp, the job failed as on main and both were kept." WITH "For PDFs in /tmp, a name collision with an archived file or directory failed the job and preserved both, as on main."
 
 ### Reader
 
-1. `qvm-convert-pdf` produces a trusted PDF but fails to archive the original when the archive is on another filesystem. The PR switches both file moves to `shutil.move()` so they work across filesystems.
+1. `qvm-convert-pdf` produces a trusted PDF but fails to archive the original when the two directories are on different filesystems. The change lets it finish the move without overwriting an existing archive entry.
 
-2. Users converting a PDF from `/tmp` on Fedora, or using `--archive` on another filesystem, get a failed job and an untrusted original left beside the trusted PDF.
+2. Anyone converting a PDF from a different filesystem than the archive directory, such as `/tmp` on Fedora, gets an error and finds the untrusted original beside the trusted PDF. Custom archive directories are affected too.
 
-3. Both moves use `shutil.move()`. If the archive already contains a directory with the original's name, the original goes inside that directory.
+3. If renaming the original fails with `EXDEV`, the converter uses `shutil.move()` to copy it into the archive and remove the source. Other rename errors still fail the job.
 
-4. `shutil.move()` preserves the existing rename behavior on the same filesystem and handles moves across filesystems by copying and deleting.
+4. A rename cannot cross filesystems. Passing the archive directory to `shutil.move()` also lets it reject an existing entry with the same name rather than overwrite it.
 
-5. Is the change in behavior for an existing directory intentional? I'd also check what happens if the copy fails, the destination file already exists, or deleting the original fails after a successful copy.
+5. I’d check that a failed copy leaves the original intact, that an existing file or directory in the archive remains untouched, and that ordinary same-filesystem moves still work.
 
-6. “Written with AI assistance: AI found the bug, wrote the code and this text, and ran all tests on Qubes OS 4.3.2, with no manual checks.”
+6. I would have skimmed the disclosure: “Written with AI assistance: AI found the bug, wrote the code and this text, and ran the unit tests and the Qubes OS 4.3.2 runs, with no manual checks.”
 
-7. Yes. I'd look for a successful conversion from `/tmp`, confirmation that the original reached the archive, and regression coverage for same-filesystem moves and destination name collisions.
+7. Yes. The change deletes the original after copying it. I’d want to see how the tests established that the archived copy was complete and that a name collision preserved both files.
