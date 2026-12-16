@@ -1,0 +1,8 @@
+REPLACE "The devices menu in the tray shows an empty row for a device whose name contains `&`. It happens every time the menu opens." WITH "Every time the devices tray menu opens, devices with `&` in their names have empty rows." because the frequency fits in the first sentence.
+REPLACE "The name comes from the qube that provides the device, and that qube can also change the colour and size of the name in the menu." WITH "The qube that supplies the device name can also change its colour and size in the menu." because the same qube only needs naming once.
+REPLACE "Start from a running qube without network, here called `test-usb`." WITH "Use a running qube called `test-usb` with no network." because the setup needs no introduction.
+DELETE ", the way a USB qube does" because the command already shows where to publish the devices.
+REPLACE "In dom0, run `qvm-device usb list` and check that both devices are listed." WITH "In dom0, check that `qvm-device usb list` shows both devices." because the command and expected result fit together.
+REPLACE "The Mouse name is a real one. It is how usb.ids lists USB ID 046a:002a." WITH "The Mouse name comes from the usb.ids entry for 046a:002a." because the source establishes that the name is real.
+REPLACE "I didn't test with a physical USB device. I only wrote the names into QubesDB." WITH "I tested with QubesDB entries, not physical USB devices." because one sentence states the test limitation.
+REPLACE "Proof page, with test runs, screenshots and logs:" WITH "Test runs, screenshots and logs:" because the link needs only a description of its contents.

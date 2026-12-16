@@ -8,7 +8,7 @@ Now only a final word between 0 and 100 inclusive counts as progress. Other line
 
 On Qubes OS 4.3.2, I ran vmupdate built from main, then the fix, then main again. One template's agent printed odd values, the other 25/50/75/100. Both main runs reproduced the failures. With the fix, the run exits 0, shows progress 0, 20, 40 and 100, and ends with `done no_updates`. With normal progress from both templates, all three runs printed the same 36 lines.
 
-I fed each run's output to the GUI's line handler from qubes-desktop-linux-manager 4.3.26. It raised OverflowError only on main's output. I didn't run the GUI window or `qubes-dom0-update --just-print-progress`. In the CI image, black, pylint and mypy are clean on each commit. The new test fails on main and with the fix reverted. Full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/93912a3392c18fc4b7ecdf2009156441671b283d/proofs/QubesOS__qubes-core-admin-linux__250-progress-values/README.md.
+I fed each run's output to the GUI's line handler from qubes-desktop-linux-manager 4.3.26. It raised OverflowError only on main's output. I didn't run the GUI window or `qubes-dom0-update --just-print-progress`. In the CI image, black, pylint and mypy are clean on each commit. The new test fails on main and with the fix reverted. Full logs are at https://github.com/faycalbaklouti/qubes-os-security-lab/blob/63cb7368974f9739e8d33f257709637af897c0e6/proofs/QubesOS__qubes-core-admin-linux__250-progress-values/README.md.
 
 </details>
 

@@ -1,0 +1,265 @@
+##### QubesOS__qubes-core-agent-linux__711 OPEN network: flush port-53 conntrack flows on DNS DNAT change [bug:mid] 2026-12-12T20:18:12Z merged None
+LABELS []
+COMMENT {'login': 'codecov'} 2026-12-11T21:25:16Z ## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/pull/711?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report | :white_check_mark: All modified and coverable lines are covered by tests. | :white_check_mark: Project coverage is 71.71%. Comparing base ([`573c5c0`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/573c5c057134b6966c2d507e671d7f55dfbd5e1b?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`672cdac`](https://app.codecov.io/gh/QubesOS/qubes-core-agent-linux/commit/672cdac443d76a3
+BODY 10203
+When a NetVM's DNS servers change or `dnat-dns` switches to `drop`, active port-53 conntrack entries (including `qubes-accel` `[OFFLOAD]` flows) keep forwarding traffic from reused UDP/53 sockets or open TCP/53 streams to the old resolver.
+
+Reuse the passed `dns` argument, apply rules via `nft -f -`, and flush IPv4 UDP/TCP port-53 conntrack entries for VM nameserver addresses (handling missing `conntrack` cleanly).
+
+Tested with `./run-tests` (`40/40`), `pytest` (`5/5`), `pylint`, and Linux network namespaces with real `nft`/`conntrack`/`qubes-accel` `[OFFLOAD]` (`2/2` UDP and `1/1` TCP leaked pre-fix -> `0` post-fix). Clean cherry-pick to `release4.3` and `0` merge conflicts across active PRs.
+
+End to end on a bare-metal Qubes OS 4.3.2 system (Xen 4.19.6): this commit was built into `qubes-core-agent` 4.3.48 RPMs and installed in the NetVM's Fedora 44 template. The script is the same in `main` and `release4.3`, so it is identical to this head ([backport-equivalence.txt](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/backport-equivalence.txt)). A client kept one UDP socket querying `10.139.1.1` and one TCP/53 connection open while the NetVM's DNS changed from OLD (`192.0.2.53`) to NEW (`198.51.100.53`) and then to none (`resolvectl` + `qubes-setup-dnat-to-ns`).
+
+| | Stock 4.3.48 | With this PR |
+|---|---|---|
+| UDP queries after the switch to NEW | 21, all to OLD | 21, all to NEW |
+| UDP queries after the switch to drop mode | 20, all to OLD | none forwarded |
+| Open TCP/53 connection across the switches | all 24 messages to OLD | reset after the switch (11 to OLD before it) |
+| Fresh query after DNS was restored | 6/6 | 6/6 |
+
+```
+# stock 4.3.48: queries per upstream server per phase
+count A-start OLD 19
+count B-start OLD 21
+count C-start OLD 20
+# with this PR
+count A-start OLD 19
+count B-start NEW 21
+# with this PR, the open TCP/53 connection after the switch
+send error [Errno 104] Connection reset by peer
+```
+
+GitLab CI for this head [passed](https://gitlab.com/QubesOS/qubes-core-agent-linux/-/pipelines/3187758605). Full logs: [proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md). Qube names in the traces are shortened to `test-*`.
+
+<details><summary>Before: stock qubes-core-agent 4.3.48 NetVM</summary>
+
+```
+### run stock case 711: NetVM test-n711s template fedora-44-xfce  [2026-12-12T19:48:23Z]
+qubes-core-dom0-4.3.53-1.fc41.noarch
+xen-runtime-4.19.6-7.fc41.x86_64
+xen_version            : 4.19.6
+ipv6 feature on test-n711s: '' (empty = IPv6 off, the default)
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+nftables-1.1.6-2.fc44.x86_64
+conntrack-tools-1.4.9-2.fc44.x86_64
+6.18.66-2.qubes.fc41.x86_64
+e07a2ba3a5d80021137d55052bfae31f61c4528a6e9c5d7f7523f766110f1349  /usr/lib/qubes/init/qubes-iptables
+3228a04c3d56aa773a332d2c8eeb1456104d580d6f3763a4af0316fac3d476c3  /etc/qubes/qubes-ipv6.nft
+1e300fabc982b386b7fcf66fd1e34b0251ec9f7822b6ffc65fdcd3a3ab71da13  /etc/qubes/qubes-ipv6-disabled.nft
+446823d3f5c3b3689bad2da5e0eb9c04d0db6e406a72fbfc37a362be6d790c33  /usr/lib/qubes/qubes-setup-dnat-to-ns
+### set up two upstream DNS servers in test-up: OLD 192.0.2.53, NEW 198.51.100.53  [2026-12-12T19:48:32Z]
+4
+dnat-rc=0
+--- test-n711s: phase A: DNS = OLD 192.0.2.53
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dpor
+
+##### QubesOS__qubes-core-qrexec__262 OPEN policy.RegisterArgument: validate tokens and set mode 0664 [bug:mid] 2026-12-12T15:42:56Z merged None
+LABELS []
+COMMENT {'login': 'codecov'} 2026-12-11T21:48:28Z ## [Codecov](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/pull/262?dropdown=coverage&src=pr&el=h1&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS) Report | :white_check_mark: All modified and coverable lines are covered by tests. | :white_check_mark: Project coverage is 81.17%. Comparing base ([`af10573`](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/commit/af105736920a03d5ad1baa4c0406c67578404d20?dropdown=coverage&el=desc&utm_medium=referral&utm_source=github&utm_content=comment&utm_campaign=pr+comments&utm_term=QubesOS)) to head ([`b63afa9`](https://app.codecov.io/gh/QubesOS/qubes-core-qrexec/commit/b63afa9a2d76de296d94ea4f9cca67
+BODY 7195
+A qube allowed to call `policy.RegisterArgument` can make it write a rule that qrexec's parser rejects, and a single `PolicySyntaxError` in `/etc/qubes/policy.d` makes every qrexec call fail until the line is removed. The service writes tokens without checking them (for example a `+` in the service name, or `dom0` as the source) and creates the file under the process umask instead of `0664`.
+
+Validate tokens before writing and set mode `0664` so policy files remain readable by the `qubes` group.
+
+Tested on Fedora 41 and Fedora 44 (`405/405` `./run-tests`, `black`, `pylint 10.00/10`, behavioral test fails on `main` and passes with fix). Fixes QubesOS/qubes-issues#11378
+
+Tested end to end on bare-metal Qubes OS 4.3.2 (dom0 qrexec 4.3.15, Fedora 44 qubes): this head's `policy.RegisterArgument` in a 4.3.15 dom0 RPM, called from a qube over real qrexec. With stock 4.3.15, a service argument containing `+` writes `test.L3Reg+X +L3ARG ...`, after which qrexec's parser fails with `PolicySyntaxError` (which in `/etc/qubes/policy.d` would deny every call), and a `dom0` target writes a rule with dom0 as the source; this change refuses both and writes nothing. A valid registration still works; the file is now `0664 user:qubes` instead of `0600 user:user` (dom0 services run as `user`, so the stock file was not root-only). The malformed cases ran against a scratch policy directory so the shared host's policy stayed valid. Only the script was tested live (the PR's test change doesn't apply to 4.3; its unit tests run in CI), and setups where dom0 services run as another account were not tried. Commands and raw log: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/35e3b7fc3ab00392af41e8d5850f6a2d35932a11/proofs/QubesOS__qubes-core-qrexec__262/README.md
+
+```text
+# stock, service argument test.L3Reg+X
+file: -rw------- user:qubes content: test.L3Reg+X +L3ARG e2e-l3-b e2e-l3-reg allow$
+parse as root: qrexec.exc.PolicySyntaxError: ...: service 'test.L3Reg+X' contains invalid characters: ('+',)
+# PR, same calls (policy-register.log)
+'test.L3Reg+X': e2e-l3-b → e2e-l3-reg request refused: invalid service name
+test.L3Reg: 'dom0' → e2e-l3-reg request refused: invalid frontend domain
+# real policy.RegisterArgument, valid call
+stock: file: -rw------- user:user
+PR:    file: -rw-rw-r-- user:qubes
+```
+
+
+
+Full traces of the end-to-end runs (verbatim; lab host names removed):
+
+<details><summary>Before: real policy.RegisterArgument call with the stock 4.3.15 package</summary>
+
+```text
+== 2026-12-12T10:11:48Z mode=real qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64 policy.RegisterArgument e56e32671e54ff84
+  call exit=0
+  file: -rw------- user:user content: test.L3Reg +L3ARG e2e-l3-b e2e-l3-reg allow$ 
+  parse as root: OK
+  read as dom0 user: OK
+  qrexec-policy-graph as dom0 user: }
+  removed /etc/qubes/policy.d/60-registered-arguments.policy
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/35e3b7fc3ab00392af41e8d5850f6a2d35932a11/proofs/QubesOS__qubes-core-qrexec__262/traces/02-before-real-policy-registerargument-call.txt
+
+</details>
+
+<details><summary>After: real call with the PR package installed in dom0</summary>
+
+```text
+== 2026-12-12T11:01:45Z mode=real qubes-core-qrexec-dom0-4.3.15-1.fc41.l3pr262.x86_64 policy.RegisterArgument e99f1050acf06474
+  call exit=0
+  file: -rw-rw-r-- user:qubes content: test.L3Reg +L3ARG e2e-l3-b e2e-l3-reg allow$ 
+  parse as root: OK
+  read as dom0 user: OK
+  qrexec-policy-graph as dom0 user: }
+  remove
+
+##### QubesOS__qubes-app-linux-usb-proxy__65 OPEN ext: pass backend VM to Port in on_device_list_attached [bug:mid] 2026-12-12T15:26:04Z merged None
+LABELS []
+BODY 5529
+Commit `fbe494a2` passes the frontend `vm` instead of the USB backend VM to `Port(vm, port_id, 'usb')` in `on_device_list_attached()`. On `main` this breaks `qvm-usb detach` (the device stays in the frontend qube until it shuts down) and makes dom0 read attached-device descriptors from the frontend's `untrusted_qdb`.
+
+Pass the USB backend domain to `Port()` instead. Released packages (4.3.6, tag `v4.3.8`) don't contain `fbe494a2`, so only `main` is affected.
+
+Tested on bare-metal Qubes OS 4.3.2 (Xen 4.19.6, `qubes-core-dom0-4.3.53`) with dom0 RPMs built from `main` (`4591e95c`) and from this branch, and a USB mass-storage device emulated in a throwaway backend qube (`dummy_hcd` + configfs gadget):
+
+| dom0 package | attached device reported with backend | `qvm-usb detach` | detach after `qubesd` restart |
+|---|---|---|---|
+| released 4.3.6 | backend qube | works | works |
+| `main` `4591e95c` | frontend qube | fails | fails |
+| this PR | backend qube | works | works |
+
+With `main`:
+
+```text
+$ qvm-usb detach e2e-b2b-front e2e-b2b-usb:1-1
+Error: Device detach failed:  Device 1-1 not found or not attached to any VM!_
+rc=1
+--- frontend sees: 1  (lsusb count of the stick in e2e-b2b-front)
+```
+
+Unit tests: the 2 new tests fail on `main` and pass with the fix; `TC_30_USBProxy_core3` passes 16/16; no new pylint or black issues. The GUI devices widget wasn't clicked; it uses the same admin API call as `qvm-usb detach`.
+
+Fixes QubesOS/qubes-issues#11379
+
+<details><summary>Before: dom0 RPM from main 4591e95c (detach fails)</summary>
+
+```text
+### run main-4591e95c 2026-12-12T15:13:00Z host=bare-metal-lab dom0 boot_id=ef0697c8-6fe4-404b-a5cb-a2e10a927de9 ksm_run=0
+### qubes-usb-proxy-dom0-4.3.8-1.b2b.main.fc41.noarch qubes-core-dom0-4.3.53-1.fc41.noarch python3-qubesadmin-4.3.36-1.fc41.noarch  xen 4.19.6
+### core3ext.py md5: 8f49469248c4acf1cb1ee4bf7fb9eb3b
+$ qvm-usb list
+e2e-b2b-usb:1-1  USB_Storage: Linux Foundation Multifunction Composite Gadget  
+
+## A. attach then detach
+$ qvm-usb attach e2e-b2b-front e2e-b2b-usb:1-1
+rc=0
+$ python3 -c "for d in qubesadmin.Qubes().domains['e2e-b2b-front'].devices['usb'].get_attached_devices(): ..."
+  get_attached_devices(e2e-b2b-front): backend_domain=e2e-b2b-front port_id=1-1 description='?******: unknown vendor unknown usb device'
+$ qvm-usb detach e2e-b2b-front e2e-b2b-usb:1-1
+Error: Device detach failed:  Device 1-1 not found or not attached to any VM!_
+rc=1
+$ qvm-usb list
+e2e-b2b-usb:1-1    USB_Storage: Linux Foundation Multifunction Composite Gadget  
+--- frontend sees: 1  (lsusb count of the stick in e2e-b2b-front)
+$ qvm-usb detach e2e-b2b-front    (detach all)
+Error: Device detach failed:  Device 1-1 not found or not attached to any VM!_
+rc=1
+--- frontend sees: 1
+
+## B. device attached before qubesd restart, then detach
+$ qvm-usb attach e2e-b2b-front e2e-b2b-usb:1-1
+Error: "'Device e2e-b2b-usb:1-1:1d6b:0104:B2B-0001:u080650 already attached to e2e-b2b-front'"
+rc=1
+$ systemctl restart qubesd
+$ python3 -c "for d in qubesadmin.Qubes().domains['e2e-b2b-front'].devices['usb'].get_attached_devices(): ..."
+  get_attached_devices(e2e-b2b-front): backend_domain=e2e-b2b-front port_id=1-1 description='?******: unknown vendor unknown usb device'
+$ qvm-usb detach e2e-b2b-front e2e-b2b-usb:1-1
+Error: Device detach failed:  Device 1-1 not found or not attached to any VM!_
+rc=1
+--- frontend sees: 1
+(cleanup: stick still in frontend; qvm-shutdown --wait + qvm-start of the frontend)
+--- after cleanup frontend sees: 0
+### end
+
+##### QubesOS__qubes-antievilmaid__49 OPEN aem: validate label, refuse symlinks, harden mounts [bug:mid] 2026-12-12T13:49:12Z merged None
+LABELS []
+BODY 14459
+The AEM scripts only check that the AEM device label starts with `aem`. ext4 labels can contain `/`, so a label like `aem/../../../lib` makes seal and unseal use paths outside the AEM directories. `anti-evil-maid-install` also renames `$AEM_DIR/$OLD_LABEL` using the device's old label unchecked, so enrolling a stick labelled `../qubes` moves `/var/lib/qubes` to `/var/lib/anti-evil-maid/aem`.
+
+This checks the label against the characters the installer allows in seal, unseal and install, refuses symlinks on the AEM device, mounts it `nosuid,nodev,noexec`, installs `find` into the initramfs for the symlink check, and fixes the quoted slot glob in `assignslottosuffix` that gave every new AEM device slot 0.
+
+Tested end to end in a Fedora 41 VM set up like dom0 for AEM (LUKS2 root, swtpm TPM 2.0, two USB sticks), with the signed stock `anti-evil-maid-4.2.1` package and a package built from this branch. The real install, tpm-setup, seal and the initramfs unseal at boot ran with crafted sticks. Scripts, per-boot logs and full serial consoles: [proof README](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/188922135a5ae3c132b8f35b8982ab7b86999a52/proofs/QubesOS__qubes-antievilmaid__49/README.md).
+
+| Step | stock 4.2.1 | this PR |
+|---|---|---|
+| install on a stick labelled `../qubes` | moves `/var/lib/qubes` to `/var/lib/anti-evil-maid/aem` | `/var/lib/qubes` kept |
+| second stick: freshness slot | 0 again | 1 |
+| boot with label `aem/../../../lib` | accepted; seal writes `/var/lib/secret.fre` and mounts the stick over `/usr/lib` | `has wrong label`, nothing sealed or mounted |
+| boot with `aem/tpms` a symlink | copied, unseal goes on | `contains symlinks`, unseal stops |
+| manual seal, stick's `aem` a symlink to a dom0 dir | deletes and rewrites files there | `Refusing to sync`, dir untouched |
+| normal boot with a good stick | secret unsealed and shown, reseal works | same |
+
+Normal boot with this PR, whole VM screen at the AEM prompt (the secret is a test string):
+
+![AEM unseal prompt in the test VM, booted with this PR, showing the test secret](https://github.com/faycalbaklouti/qubes-os-security-lab/raw/188922135a5ae3c132b8f35b8982ab7b86999a52/proofs/QubesOS__qubes-antievilmaid__49/pr/boot2-screen.png)
+
+Not tested: a real DRTM launch (TXT/tboot, PCRs 17-19), booting Xen, a hardware TPM, and booting from the AEM stick itself. In the VM the kernel booted directly and sealing used PCRs 0 and 13 instead. The CI `shellcheck` commands pass.
+
+Test traces:
+
+<details><summary>Stock anti-evil-maid-4.2.1: install, boots, manual seal (verbatim excerpts)</summary>
+
+```
+## stock: versions
+16957a2b7bc6b9e87df473eee8c0c42ebf6cb17bd186a9bc63e17faa7ab0126a  /root/rpms/anti-evil-maid-4.2.1-1.fc41.noarch.rpm
+anti-evil-maid-4.2.1-1.fc41.noarch
+tpm-extra-4.2.1-1.fc41.x86_64
+trousers-changer-4.2.2-1.fc41.noarch
+tpm2-tools-5.7-2.fc41.x86_64
+dracut-102-3.fc41.x86_64
+
+## stock: anti-evil-maid-install -F on a stick labelled ../qubes, then a second stick
+=== prepare: dom0-like /var/lib/qubes, two USB sticks  [10:23:36]
+└─sda1  511M  1      ../qubes 695ff799-752c-4f16-93b7-6f7b451849fc
+└─sdb1  599M  1               8c3653f6-8707-47c3-b105-411641531858
+=== anti-evil-maid-install -F /dev/sda1   (stick's current label: ../qubes)  [10:23:55]
+renamed '/var/lib/anti-evil-maid/../qubes' -> '/var/lib/anti-evil-maid/aem'
+anti-evil-maid-install: Assigned slot 0 to this AEM media
+rc=0
+--- /var/lib/qubes:
+ls: cannot access '/var/lib/qubes': No such file or directory
+-rw
+
+##### QubesOS__qubes-core-admin-client__545 OPEN backup/restore: bound scrypt and xml, track tar errors [bug:mid] 2026-12-12T17:17:17Z merged None
+LABELS []
+BODY 22576
+Fixes these backup-restore reliability and resource-limit bugs:
+- Reject `backup-header` `scrypt` parameters above 4 GiB / `2^32` work pre-auth while keeping `-f` (#4683).
+- Read decompressed `qubes.xml` in chunks up to 32 MiB.
+- Check expected VM volumes in format-4 `--verify-only` (related to #3498).
+- Record inner `tar` failures without aborting remaining archives, then exit non-zero.
+- Also count a failed data import as a failed archive (second commit). On an uncompressed backup the extract step is `cat`, which exits 0, so a backup missing a later chunk of dom0's home was restored half-way with exit 0.
+
+Unit tests: the full `qubes-core-admin-client` suite (`892/892` with `ENABLE_SLOW_TESTS=1`), `12/12` regression tests, `pylint 10.00/10`, and `0` merge conflicts with open PRs.
+
+Tested on a bare-metal Qubes OS 4.3.2 machine (Xen 4.19.6, KSM off in dom0) as a 4.3 port of the first commit: these changes on the 4.3.36 client, built as RPMs, against the signed 4.3.36. The exact `main` head was not installed, because the `main` client needs a 4.4 dom0 and qrexec. Each backup went through `qvm-backup-restore --verify-only --passphrase-file pass <backup>` (60 s limit):
+
+| backup | stock 4.3.36 | with this PR |
+|---|---|---|
+| honest, and the same repacked | exit 0, `Done.` | exit 0, `Done.` |
+| `private.img` removed | exit 0, `Done.` | exit 1, `Backup is missing expected files: vm37/private.img` |
+| `firewall.xml.000` not a tar (correctly encrypted) | exit 0, `Done.` | exit 1, `Failed to extract: .../vm37/firewall.xml.000` |
+| 40 MiB `qubes.xml` | exit 1, lxml `Comment too big found` | exit 1, `Failed to extract: qubes.xml.000` (size limit, before parsing) |
+| header scrypt N=2^14, p=2^14 | still in scrypt after 60 s, killed | exit 1 after 0.4 s |
+| full restore of the honest backup | exit 0; marker file and firewall rule restored | the same |
+
+For the scrypt header the rejection is quick, but the user sees the generic `Corrupted backup header (hmac verification failed). Is the password correct?`, not this PR's "scrypt parameters ... out of range ... use --ignore-scrypt-limits" message: the header check loop turns every exception into that error and logs the reason at debug level only. Other files show the specific message. Not tested: `--paranoid-mode` restores of these backups.
+
+The second commit was checked separately in a nested Qubes OS 4.3.2 lab (KSM on at L0), running `qvm-backup-restore` from source trees against the installed 4.3.36 dom0. The backups are `qvm-backup --no-compress` of dom0 and of a throwaway qube, each with a 150 MiB file so it spans two chunks, repacked without the second chunk:
+
+| backup | 4.3.36 rpm | `main` | first commit only | both commits |
+|---|---|---|---|---|
+| dom0 home, `user.001.enc` removed | exit 0, `Done.` | exit 0, `Done.` | exit 0, `Done.` | exit 1, `Failed to extract: .../dom0-home/user.000` |
+| qube, `private.img.001.enc` removed | exit 0, `Done.` | exit 0, `Done.` | exit 1 | exit 1 |
+| honest backups, restore and `--verify-only` | | | | exit 0, restored files match by sha256 |
+
+In every case the truncated data is still written (97757184 of 157286400 bytes of the dom0 file, an empty private volume); the change makes the restore say so. The unit tests and pylint give the same results on `main` and with both commits in the `qubesos-ci` image (the one error and five W1508 warnings there are the same on `main`). Record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1e
+

@@ -1,0 +1,1 @@
+REPLACE "With IPv6 disabled, qubes load the firewall rules meant for IPv6 enabled" WITH "Qubes with IPv6 disabled load firewall rules as if it were enabled" because this states the same mismatch without repeating IPv6.

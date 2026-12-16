@@ -1,0 +1,26 @@
+# Facts: QubesOS/qubes-issues#11378 (our own open issue, rewritten in place; kind bug, priority mid)
+
+Title (proposed, symptom, keep the tag): qrexec refuses calls after a qube registers an argument for a service name with a plus sign [bug:mid]
+Release line: R4.3 (qubes-core-qrexec-dom0 4.3.15). Upstream main (af105736) has the same code.
+What the user sees: once a qube registers an argument through policy.RegisterArgument for a service name that contains "+", the policy daemon can no longer load the policy and qrexec refuses calls from qubes. Observed: qubes.GetDate from the same qube gave "Request refused", exit 126, and the journal shows the same load error for qubes.GetDate and qubes.Notifications. Do not write "every call". After removing the two policy files the call worked again (observed).
+Opening order (council): lead with the refusal, then who can trigger it: "This needs a rule that allows the qube to register arguments for any service name." Link the PR as QubesOS/qubes-core-qrexec#262.
+Who hits it and when: only systems with a non-default rule that allows policy.RegisterArgument for any service name; registration is disabled by default (https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qubes-rpc-dom0/policy.RegisterArgument#L36-L38). The test used policy.RegisterArgument * backend @anyvm allow target=dom0.
+Second, smaller problem (same script, same fix; council: keep it OUT of Summary, Expected and Actual, mention it only as one sentence under Additional information about what the fix PR also does, with the admin.py permalink): the file of registered arguments is created -rw------- user:user (the service inherits umask 0077 from qrexec-daemon), while the policy admin API writes policy files 0664 with group qubes and the packaged policy files are 664 or 644. No other user-visible effect was shown.
+Steps (run as written on 14 Dec 2026, in dom0 of a Qubes OS 4.3.2 test install; step 3 expects no registered arguments yet):
+1. qvm-create --class AppVM --label red backend ; qvm-create --class AppVM --label red frontend ; qvm-start backend
+2. echo 'policy.RegisterArgument +test.Service backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+3. ls /etc/qubes/policy.d/60-registered-arguments.policy ; qvm-run -p backend 'echo -n KEY1 | qrexec-client-vm frontend policy.RegisterArgument+test.Service; echo exit=$?' ; stat -c '%A %U:%G %n' /etc/qubes/policy.d/60-registered-arguments.policy ; cat /etc/qubes/policy.d/60-registered-arguments.policy
+4. echo 'policy.RegisterArgument * backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+5. qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?' ; qvm-run -p backend 'echo -n KEY2 | qrexec-client-vm frontend policy.RegisterArgument+test.Service+x; echo exit=$?' ; cat /etc/qubes/policy.d/60-registered-arguments.policy
+6. qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+Afterwards remove the two qubes, /etc/qubes/policy.d/30-test.policy and /etc/qubes/policy.d/60-registered-arguments.policy.
+Expected: the registration in step 5 is refused, and step 6 prints the date.
+Actual (observed, decisive lines; in the body, Actual says it in words and the lines go once into one plain fold under Additional information): step 5 the date and exit=0, then exit=0 and the file holds "test.Service+x +KEY2 frontend backend allow"; step 6 "Request refused" and "exit=126"; the policy daemon journal: "qrexec: qubes.GetDate: backend -> @default: error loading policy: /etc/qubes/policy.d/60-registered-arguments.policy:2: service 'test.Service+x' contains invalid characters: ('+',)".
+Recovery (observed): after removing the two policy files, qubes.GetDate from backend printed the date and exit=0. Expectation, not run: removing only the bad line should also work, since the error names only that line.
+Cause pointer (one permalink): the service checks the argument but writes the service name without checking it: https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qubes-rpc-dom0/policy.RegisterArgument#L137-L147 . File mode: umask(0077) in qrexec-daemon https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/daemon/qrexec-daemon.c#L206 ; policy admin API sets 0664 and group qubes https://github.com/QubesOS/qubes-core-qrexec/blob/af105736920a03d5ad1baa4c0406c67578404d20/qrexec/policy/admin.py#L244-L248
+Workaround: remove the line with the invalid service name (or the whole file /etc/qubes/policy.d/60-registered-arguments.policy) from dom0; don't allow policy.RegisterArgument with a wildcard service.
+Affected releases: R4.3 (4.3.15 tested); same code on main.
+Fix: our open PR https://github.com/QubesOS/qubes-core-qrexec/pull/262 validates the tokens and creates the file 0664 with group qubes. The PR carries the explanation and its test record.
+Proof page for this run: PROOF_URL (steps.txt, steps-after.txt, runsteps.sh, run.log, after.log, policy-file-modes.txt).
+Kind: bug (denial of service of qrexec under a non-default rule; no security claim). No security paragraph.
+Disclosure facts: AI models found the bug, ran the steps on a Qubes OS 4.3.2 test install and wrote the text; nothing was checked by hand.

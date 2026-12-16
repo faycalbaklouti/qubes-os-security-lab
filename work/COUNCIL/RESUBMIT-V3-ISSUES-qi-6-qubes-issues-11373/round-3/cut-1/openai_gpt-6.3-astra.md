@@ -1,0 +1,4 @@
+REPLACE "dom0 keeps waiting for the answer after the caller gives up, with no timeout." WITH "dom0 waits indefinitely after the caller gives up." because the preceding clause already identifies the missing answer.
+REPLACE "Processes accumulate if qubes keep asking for the time, for example after resume." WITH "Processes accumulate with repeated requests, for example after resume." because the preceding sentences identify the requests.
+REPLACE "The second count is `0`: dom0 stops waiting when the caller gives up or the request times out." WITH "dom0 stops waiting when the caller gives up or the request times out, so the second count is `0`." because the expected count follows directly from the expected behavior.
+REPLACE "Each process holds dom0 grant pages. I did not test grant exhaustion." WITH "Each process holds dom0 grant pages. I didn't test exhaustion." because the preceding sentence identifies the resource.

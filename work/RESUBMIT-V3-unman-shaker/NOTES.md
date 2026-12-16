@@ -51,7 +51,11 @@ skills loaded: qubes-submission-council, qubes-code-quality, qubes-description-q
   chose to keep the commit, and its three blocking points were about the text. FACTS.md was revised (key table to a
   fold, one trace fold per run, `Result: False` for nodejs quoted in the after fold, a lead without code names, and
   the inaccurate "dnf's import also fails" corrected), the body was written again by `prose_writer.py` (item
-  `RESUBMIT-V3-unman-shaker-PR-37-r3`) and cut in prose round 3.
+  `RESUBMIT-V3-unman-shaker-PR-37-r3`) and cut in prose round 3. That writer session finished its text at
+  03:06:49Z, but the tool's wrapper hit its 1800-s subprocess timeout at about 03:35:55Z and wrote no output file,
+  so the text is the session's final message (`PR-37/WRITER-MODEL.txt`). A new writer run would have needed a
+  fourth prose round, so I didn't start one. I stopped the session's orphaned memory-run supervisor (pid 3469741)
+  with SIGTERM at 03:37Z; no process of this lane's writer runs is left.
 - #36: its one trace fold was split into before and after folds (the same point), then prose round 3.
 - Both proof pages: the long model sentence became a `Models used:` paragraph of short sentences (a table fails
   style-check, which accepts model names only on that line); both render cleanly on desktop and phone, light and

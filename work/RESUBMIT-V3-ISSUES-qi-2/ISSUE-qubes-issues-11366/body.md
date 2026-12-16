@@ -9,7 +9,7 @@ A compromised client qube allowed by policy to use split-gpg2 can get signatures
 ### Steps to reproduce
 
 1. In a vault qube, create an RSA key with a signing (`[S]`) subkey and an encryption (`[E]`) subkey. Set `pkdecrypt_autoaccept = yes` and `pksign_autoaccept = no` in the split-gpg2 config.
-2. In a client qube with the `split-gpg2-client` service, run [`sg2_probe.py`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/sg2_probe.py). It sends `SETKEY <keygrip of the [S] subkey>`, then `PKDECRYPT` with a PKCS#1 v1.5 SHA-256 encoding of a message as the ciphertext.
+2. In a client qube with the `split-gpg2-client` service, run [`sg2_probe.py`](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e7ac6688b8495239145b2d71211bd7dc4019c93e/proofs/QubesOS__qubes-app-linux-split-gpg2__43/sg2_probe.py). It sends `SETKEY <keygrip of the [S] subkey>`, then `PKDECRYPT` with a PKCS#1 v1.5 SHA-256 encoding of a message as the ciphertext.
 3. The probe checks the result with the `[S]` subkey's public key using `pow(result, e, n)`.
 
 ### Expected behavior
@@ -46,6 +46,6 @@ server prompt log:
 
 </details>
 
-The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/cc5270ef7a6f99666c54e84cf9bf13555341dbfc/proofs/QubesOS__qubes-app-linux-split-gpg2__43/README.md) has the full log, the other two cases and the run with the fix.
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/e7ac6688b8495239145b2d71211bd7dc4019c93e/proofs/QubesOS__qubes-app-linux-split-gpg2__43/README.md) has the full log, the other two cases and the run with the fix.
 
 Written with AI assistance: AI models found the bug, ran the tests on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

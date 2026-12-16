@@ -1,0 +1,374 @@
+######## RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/dns-source.txt
+# 2026-12-15T14:40:43Z in dom0, Qubes OS 4.3.2: the DNS servers in a qube with a net qube (sys-firewall) and in one without (sys-net)
+$ qvm-prefs sys-firewall netvm
+sys-net
+$ qvm-run -u root -p --no-gui sys-firewall 'cat /etc/resolv.conf; resolvectl dns'
+nameserver 10.139.1.1
+nameserver 10.139.1.2
+Global: 10.139.1.1 10.139.1.2
+Link 2 (eth0): 10.139.1.1 10.139.1.2
+# (the sys-net half of this check is left out: it lists the test host's own search domain and isn't needed here)
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/run.log
+# 2026-12-15T13:53:35Z QubesOS/qubes-issues#11376: steps run as written, as the dom0 user
+# Qubes release 4.3.2 (R4.3); qubes-core-dom0-4.3.53-1.fc41.noarch ; xen 4.19.6; default template fedora-44-xfce, default net qube sys-firewall
+# 1. Create a qube that provides network and a client qube that uses it, and start both
+$ qvm-create --class AppVM --label red --prop provides_network=True netqube
+$ qvm-create --class AppVM --label red --prop netvm=netqube client
+# test system setup, not part of the steps: qvm-prefs netqube qrexec_timeout 1800; qvm-prefs client qrexec_timeout 1800
+$ qvm-start netqube client
+# 2. In netqube, drop the DNS servers it got from its own net qube, set a first DNS server on eth0 and update the DNS rules
+$ qvm-run -u root -p netqube 'printf "" > /etc/resolv.conf && resolvectl dns eth0 192.0.2.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns'
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+	}
+}
+# 3. In client, send a packet to port 53 of 10.139.1.1 every 0.5 s for 40 s, all from one UDP socket
+$ qvm-run -p client "python3 -c 'import socket, time; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [(s.sendto(b\"q\", (\"10.139.1.1\", 53)), time.sleep(0.5)) for i in range(80)]'" &
+# 4. After 5 s, switch netqube to a second DNS server, then show the DNS rules and the tracked connections to port 53 of 10.139.1.1
+$ sleep 5; qvm-run -u root -p netqube 'resolvectl dns eth0 198.51.100.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53'
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53
+	}
+}
+udp      17 src=10.137.0.24 dst=10.139.1.1 sport=52691 dport=53 [UNREPLIED] src=192.0.2.53 dst=10.137.0.23 sport=53 dport=52691 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+conntrack v1.4.9 (conntrack-tools): 1 flow entries have been shown.
+# 5. Remove the DNS server, then show the same again
+$ sleep 5; qvm-run -u root -p netqube "resolvectl dns eth0 '' && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53"
+table ip qubes {
+	chain dnat-dns {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr 10.139.1.1 udp dport 53 drop
+		ip daddr 10.139.1.1 tcp dport 53 drop
+		ip daddr 10.139.1.2 udp dport 53 drop
+		ip daddr 10.139.1.2 tcp dport 53 drop
+	}
+}
+udp      17 src=10.137.0.24 dst=10.139.1.1 sport=52691 dport=53 [UNREPLIED] src=192.0.2.53 dst=10.137.0.23 sport=53 dport=52691 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+conntrack v1.4.9 (conntrack-tools): 1 flow entries have been shown.
+# check, not part of the steps: $ qvm-run -u root -p netqube 'rpm -q qubes-core-agent-networking conntrack-tools; resolvectl dns'
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+conntrack-tools-1.4.9-2.fc44.x86_64
+Global:
+Link 2 (eth0):
+Link 3 (vif33.0):
+# Afterwards: let the client finish, then stop and remove the two qubes
+$ sleep 30
+$ qvm-kill client netqube
+$ qvm-remove -f client netqube
+# 2026-12-15T13:59:15Z end
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/runsteps.sh
+#!/bin/bash
+# usage: runsteps.sh <stepsfile>
+# Runs each non-empty line as one command, as written, and prints the command and its output.
+# Lines starting with '#' are printed as notes. '#!setup <cmd>' lines are test-system setup and '#!check <cmd>'
+# lines are extra checks: both are run and printed as such, and neither is part of the steps.
+# Lines between '#!block' and '#!end' are run together as one script.
+# Each command runs from a temporary file, so its text is not on any process command line.
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+run() { printf '%s\n' "$1" > "$tmp"; bash "$tmp" < /dev/null 2>&1; rc=$?; [ $rc -ne 0 ] && echo "[exit status $rc]"; }
+block=""; inblock=0
+while IFS= read -r line <&3; do
+  if [ "$inblock" = 1 ]; then
+    if [ "$line" = '#!end' ]; then inblock=0; run "$block"; block=""; continue; fi
+    echo "\$ $line"; block="$block$line"$'\n'; continue
+  fi
+  [ -z "$line" ] && continue
+  case "$line" in
+    '#!block') inblock=1;;
+    '#!setup '*) c=${line#'#!setup '}; echo "# test system setup, not part of the steps: $c"; run "$c";;
+    '#!check '*) c=${line#'#!check '}; echo "# check, not part of the steps: \$ $c"; run "$c";;
+    '#'*) echo "$line";;
+    *) echo "\$ $line"; run "$line";;
+  esac
+done 3< "$1"
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/steps.txt
+# 1. Create a qube that provides network and a client qube that uses it, and start both
+qvm-create --class AppVM --label red --prop provides_network=True netqube
+qvm-create --class AppVM --label red --prop netvm=netqube client
+#!setup qvm-prefs netqube qrexec_timeout 1800; qvm-prefs client qrexec_timeout 1800
+qvm-start netqube client
+# 2. In netqube, drop the DNS servers it got from its own net qube, set a first DNS server on eth0 and update the DNS rules
+qvm-run -u root -p netqube 'printf "" > /etc/resolv.conf && resolvectl dns eth0 192.0.2.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns'
+# 3. In client, send a packet to port 53 of 10.139.1.1 every 0.5 s for 40 s, all from one UDP socket
+qvm-run -p client "python3 -c 'import socket, time; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [(s.sendto(b\"q\", (\"10.139.1.1\", 53)), time.sleep(0.5)) for i in range(80)]'" &
+# 4. After 5 s, switch netqube to a second DNS server, then show the DNS rules and the tracked connections to port 53 of 10.139.1.1
+sleep 5; qvm-run -u root -p netqube 'resolvectl dns eth0 198.51.100.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53'
+# 5. Remove the DNS server, then show the same again
+sleep 5; qvm-run -u root -p netqube "resolvectl dns eth0 '' && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53"
+#!check qvm-run -u root -p netqube 'rpm -q qubes-core-agent-networking conntrack-tools; resolvectl dns'
+# Afterwards: let the client finish, then stop and remove the two qubes
+sleep 30
+qvm-kill client netqube
+qvm-remove -f client netqube
+######## RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/after.log
+# 2026-12-14T22:03:07Z QubesOS/qubes-issues#11378: after the steps
+# recovery: remove the two files, then make the ordinary call again
+$ sudo rm /etc/qubes/policy.d/60-registered-arguments.policy /etc/qubes/policy.d/30-test.policy
+$ qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+2026-12-14T22:03:10+00:00
+exit=0
+# 2026-12-14T22:03:10Z end
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/policy-file-modes.txt
+# 2026-12-15T10:42:02Z modes of the policy files that packages ship, in dom0 (Qubes release 4.3.2 (R4.3))
+$ for f in /etc/qubes/policy.d/*.policy; do rpm -qf "$f" >/dev/null 2>&1 && stat -c "%a %U:%G %n" "$f"; done
+664 root:root /etc/qubes/policy.d/35-compat.policy
+664 root:qubes /etc/qubes/policy.d/80-whonix.policy
+664 root:qubes /etc/qubes/policy.d/85-admin-backup-restore.policy
+664 root:qubes /etc/qubes/policy.d/90-admin-default.policy
+664 root:root /etc/qubes/policy.d/90-admin-policy-default.policy
+644 root:root /etc/qubes/policy.d/90-default-gui-daemon.policy
+664 root:qubes /etc/qubes/policy.d/90-default-linux.policy
+664 root:qubes /etc/qubes/policy.d/90-default-pdf-convert.policy
+664 root:qubes /etc/qubes/policy.d/90-default.policy
+664 root:qubes /etc/qubes/policy.d/91-admin-default-deny.policy
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/run.log
+# 2026-12-14T21:59:35Z QubesOS/qubes-issues#11378: steps run as written, as the dom0 user
+# Qubes release 4.3.2 (R4.3); qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64 qubes-core-dom0-4.3.53-1.fc41.noarch ; xen 4.19.6; dom0 kernel 6.18.64-1.qubes.fc41.x86_64
+# 1. Create two qubes and start the first
+$ qvm-create --class AppVM --label red backend
+$ qvm-create --class AppVM --label red frontend
+# test system setup, not part of the steps: qvm-prefs backend qrexec_timeout 1800; qvm-prefs frontend qrexec_timeout 1800
+$ qvm-start backend
+# 2. Allow backend to register arguments for a test service
+$ echo 'policy.RegisterArgument +test.Service backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+policy.RegisterArgument +test.Service backend @anyvm allow target=dom0
+# 3. Register an argument from backend and look at the file it creates
+$ ls /etc/qubes/policy.d/60-registered-arguments.policy
+ls: cannot access '/etc/qubes/policy.d/60-registered-arguments.policy': No such file or directory
+[exit status 2]
+$ qvm-run -p backend 'echo -n KEY1 | qrexec-client-vm frontend policy.RegisterArgument+test.Service; echo exit=$?'
+exit=0
+$ stat -c '%A %U:%G %n' /etc/qubes/policy.d/60-registered-arguments.policy
+-rw------- user:user /etc/qubes/policy.d/60-registered-arguments.policy
+$ cat /etc/qubes/policy.d/60-registered-arguments.policy
+test.Service +KEY1 frontend backend allow
+# 4. Allow backend to register arguments for any service name
+$ echo 'policy.RegisterArgument * backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+policy.RegisterArgument * backend @anyvm allow target=dom0
+# 5. Check that an ordinary call from backend works, then register an argument for a name with a plus sign
+$ qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+2026-12-14T22:00:36+00:00
+exit=0
+$ qvm-run -p backend 'echo -n KEY2 | qrexec-client-vm frontend policy.RegisterArgument+test.Service+x; echo exit=$?'
+exit=0
+$ cat /etc/qubes/policy.d/60-registered-arguments.policy
+test.Service +KEY1 frontend backend allow
+test.Service+x +KEY2 frontend backend allow
+# 6. Make the ordinary call again
+$ qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+Request refused
+exit=126
+# after the steps, in dom0:
+$ sudo journalctl -u qubes-qrexec-policy-daemon -n 6 --no-pager -o cat
+qrexec: qubes.Notifications+: sys-net -> @default: allowed to dom0
+qrexec: policy.RegisterArgument+test.Service+x: backend -> frontend: allowed to dom0
+warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+qrexec: qubes.Notifications: backend -> : error loading policy: /etc/qubes/policy.d/60-registered-arguments.policy:2: service 'test.Service+x' contains invalid characters: ('+',)
+warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+qrexec: qubes.GetDate: backend -> @default: error loading policy: /etc/qubes/policy.d/60-registered-arguments.policy:2: service 'test.Service+x' contains invalid characters: ('+',)
+$ sudo tail -n 4 /var/log/qubes/policy-register.log
+2026-12-14 22:00:34,991 warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+2026-12-14 22:00:35,016 test.Service: frontend → backend KEY1 argument allowed
+2026-12-14 22:00:36,946 warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+2026-12-14 22:00:36,964 test.Service+x: frontend → backend KEY2 argument allowed
+$ python3 -c "from qrexec.policy.parser import FilePolicy; FilePolicy()"
+qrexec.exc.PolicySyntaxError: /etc/qubes/policy.d/60-registered-arguments.policy:2: service 'test.Service+x' contains invalid characters: ('+',)
+# 2026-12-14T22:00:37Z end
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/runsteps.sh
+#!/bin/bash
+# usage: runsteps.sh <stepsfile>: runs each non-empty line as one command (as written), printing the command and its output.
+# Lines starting with '#' are printed as notes. Lines starting with '#!setup ' are test-system setup: they are run and
+# printed as such; they are not part of the steps. Lines between '#!block' and '#!end' are run together as one script.
+block=""; inblock=0
+while IFS= read -r line <&3; do
+  if [ "$inblock" = 1 ]; then
+    if [ "$line" = '#!end' ]; then inblock=0; bash -c "$block" 2>&1 < /dev/null; rc=$?; [ $rc -ne 0 ] && echo "[exit status $rc]"; block=""; continue; fi
+    echo "\$ $line"; block="$block$line"$'\n'; continue
+  fi
+  [ -z "$line" ] && continue
+  case "$line" in
+    '#!block') inblock=1; continue;;
+    '#!setup '*) c=${line#'#!setup '}; echo "# test system setup, not part of the steps: $c"; bash -c "$c" 2>&1 < /dev/null; continue;;
+    '#'*) echo "$line"; continue;;
+  esac
+  echo "\$ $line"
+  bash -c "$line" 2>&1 < /dev/null
+  rc=$?; [ $rc -ne 0 ] && echo "[exit status $rc]"
+done 3< "$1"
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/steps-after.txt
+# recovery: remove the two files, then make the ordinary call again
+sudo rm /etc/qubes/policy.d/60-registered-arguments.policy /etc/qubes/policy.d/30-test.policy
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+=== RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/steps.txt
+# 1. Create two qubes and start the first
+qvm-create --class AppVM --label red backend
+qvm-create --class AppVM --label red frontend
+#!setup qvm-prefs backend qrexec_timeout 1800; qvm-prefs frontend qrexec_timeout 1800
+qvm-start backend
+# 2. Allow backend to register arguments for a test service
+echo 'policy.RegisterArgument +test.Service backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+# 3. Register an argument from backend and look at the file it creates
+ls /etc/qubes/policy.d/60-registered-arguments.policy
+qvm-run -p backend 'echo -n KEY1 | qrexec-client-vm frontend policy.RegisterArgument+test.Service; echo exit=$?'
+stat -c '%A %U:%G %n' /etc/qubes/policy.d/60-registered-arguments.policy
+cat /etc/qubes/policy.d/60-registered-arguments.policy
+# 4. Allow backend to register arguments for any service name
+echo 'policy.RegisterArgument * backend @anyvm allow target=dom0' | sudo tee /etc/qubes/policy.d/30-test.policy
+# 5. Check that an ordinary call from backend works, then register an argument for a name with a plus sign
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+qvm-run -p backend 'echo -n KEY2 | qrexec-client-vm frontend policy.RegisterArgument+test.Service+x; echo exit=$?'
+cat /etc/qubes/policy.d/60-registered-arguments.policy
+# 6. Make the ordinary call again
+qvm-run -p backend 'qrexec-client-vm @default qubes.GetDate; echo exit=$?'
+######## RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps
+=== RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps/run.log
+== 2026-12-14T20:44:26Z verify-only with a missing private volume (qubes-issues#11383)
+Qubes release 4.3.2 (R4.3) kernel 6.18.66-2.qubes.fc41.x86_64 xen 4.19.6
+python3-qubesadmin-4.3.36-1.fc41.noarch
+qubes-core-admin-client-4.3.36-1.fc41.noarch
+qubes-core-dom0-4.3.53-1.fc41.noarch
+
+######## steps as written in the issue
+
+$ qvm-create --label red backup-test
+
+$ qvm-firewall backup-test add accept dsthost=192.0.2.1
+
+$ echo test-passphrase > pass
+
+$ qvm-backup -p pass -y backup-test.bk backup-test
+Making a backup... 158.84%Making a backup... 2200.00%Making a backup... 2205.35%Making a backup... 2300.00%------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+      backup-test |           VM |      4.0 KiB |
+------------------+--------------+--------------+
+      Total size: |                     4.0 KiB |
+------------------+--------------+--------------+
+(list of qubes not selected left out)
+$ python3 drop_private.py backup-test.bk backup-test-missing.bk
+
+$ qvm-backup-restore --verify-only --passphrase-file pass backup-test-missing.bk; echo "exit code: $?"
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying backup-test...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+-------------+-------+----------------+-----------+-------+
+        name |  type |       template |     netvm | label |
+-------------+-------+----------------+-----------+-------+
+ backup-test | AppVM | fedora-44-xfce | (default) |   red |
+
+qubesadmin.backup: -> Done.
+exit code: 0
+
+######## control: the complete backup
+
+$ qvm-backup-restore --verify-only --passphrase-file pass backup-test.bk; echo "exit code: $?"
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying backup-test...
+qubesadmin.backup: Extracting data: 4.0 KiB to restore
+The following VMs are included in the backup:
+
+-------------+-------+----------------+-----------+-------+
+        name |  type |       template |     netvm | label |
+-------------+-------+----------------+-----------+-------+
+ backup-test | AppVM | fedora-44-xfce | (default) |   red |
+
+qubesadmin.backup: -> Done.
+exit code: 0
+
+######## what the two files hold
+
+$ tar -tif backup-test.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+vm22/private.img.000.enc
+vm22/firewall.xml.000.enc
+
+$ tar -tif backup-test-missing.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+vm22/firewall.xml.000.enc
+
+######## a qube without a firewall rule: its whole directory goes with the private volume
+
+$ qvm-create --label red backup-test2
+
+$ qvm-backup -p pass -y backup-test2.bk backup-test2
+------------------+--------------+--------------+
+               VM |         type |         size |
+------------------+--------------+--------------+
+     backup-test2 |           VM |            0 |
+------------------+--------------+--------------+
+      Total size: |                           0 |
+------------------+--------------+--------------+
+(list of qubes not selected left out)
+$ python3 drop_private.py backup-test2.bk backup-test2-missing.bk
+
+$ tar -tif backup-test2.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+vm23/private.img.000.enc
+
+$ tar -tif backup-test2-missing.bk
+backup-header
+backup-header.hmac
+qubes.xml.000.enc
+
+$ qvm-backup-restore --verify-only --passphrase-file pass backup-test2-missing.bk; echo "exit code: $?"
+app: Checking backup content...
+app: The above VM archive(s) will be verified.
+app: Existing VMs will NOT be removed or altered.
+qubesadmin.backup: -> Verifying backup-test2...
+qubesadmin.backup: Extracting data: 0 to restore
+The following VMs are included in the backup:
+
+--------------+-------+----------------+-----------+-------+
+         name |  type |       template |     netvm | label |
+--------------+-------+----------------+-----------+-------+
+ backup-test2 | AppVM | fedora-44-xfce | (default) |   red |
+
+qvm-backup-restore: error: unable to read the qubes backup file backup-test2-missing.bk (2): b'tar: vm23: Not found in archive\ntar: Exiting with failure status due to previous errors\n'
+exit code: 1
+
+######## cleanup
+
+$ qvm-remove -f backup-test backup-test2
+
+$ qvm-ls --raw-list | grep -c backup-test
+0
+== 2026-12-14T20:45:42Z DONE
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/steps.txt:2:qvm-create --class AppVM --label red --prop provides_network=True netqube
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/steps.txt:3:qvm-create --class AppVM --label red --prop netvm=netqube client
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/run.log:4:$ qvm-create --class AppVM --label red --prop provides_network=True netqube
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/run.log:5:$ qvm-create --class AppVM --label red --prop netvm=netqube client
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11376-steps/README.md:31:- DNS answers: nothing listens at the two server addresses. The live test of the fix used two stand-in servers and counted the queries at each ([proof](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md)).
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/steps.txt:2:qvm-create --class AppVM --label red backend
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/steps.txt:3:qvm-create --class AppVM --label red frontend
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/run.log:4:$ qvm-create --class AppVM --label red backend
+RESUBMIT-ISSUES-qi-4/proof-for-publish/QubesOS__qubes-issues__11378-steps/run.log:5:$ qvm-create --class AppVM --label red frontend
+RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps/run.log:9:$ qvm-create --label red backup-test
+RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps/run.log:35:        name |  type |       template |     netvm | label |
+RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps/run.log:53:        name |  type |       template |     netvm | label |
+RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps/run.log:77:$ qvm-create --label red backup-test2
+RESUBMIT-ISSUES-qi-5/proof-for-publish/QubesOS__qubes-issues__11383-steps/run.log:110:         name |  type |       template |     netvm | label |

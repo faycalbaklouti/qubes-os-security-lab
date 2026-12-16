@@ -1,0 +1,40 @@
+### Qubes OS release
+
+R4.3 (qubes-video-companion 4.3.2)
+
+### Brief summary
+
+Qubes Video Companion supports only one webcam port, `dev-video0`. If a qube requests another port, such as `qvc.Webcam+dev-video1`, it still receives the stream from `/dev/video0`. The normal share with `qubes-video-companion webcam <qube>` uses `dev-video0` and isn't affected.
+
+### Steps to reproduce
+
+1. Create two qubes: `receiver` and `webcam-qube`. In `webcam-qube`, install `qubes-video-companion` and provide a webcam at `/dev/video0`.
+2. If there's no real webcam, run this in `webcam-qube` as root: `modprobe vivid n_devs=1 node_types=0x1`
+3. In dom0, allow the test calls in `/etc/qubes/policy.d/29-test.policy`:
+   ```
+   qvc.Webcam * receiver webcam-qube allow
+   qvc.WebcamDetach * webcam-qube receiver allow
+   qvc.WebcamAttach * webcam-qube receiver allow
+   ```
+4. In `receiver`: `timeout 10 qrexec-client-vm webcam-qube qvc.Webcam+dev-video1 > /tmp/q.bin; echo $?; wc -c < /tmp/q.bin`
+5. In dom0, remove the test policy: `sudo rm /etc/qubes/policy.d/29-test.policy`
+
+### Expected behavior
+
+The webcam qube rejects `dev-video1` and sends no video.
+
+### Actual behavior
+
+`receiver` got 1,073,733,632 bytes of video before `timeout` stopped the call after 10 seconds (exit status 124).
+
+### Additional information
+
+The sender prints "Unsupported webcam port" but doesn't exit: https://github.com/QubesOS/qubes-video-companion/blob/59c77ad47812a9d540879420c1687540ee093257/sender/webcam.py#L38-L42
+
+QubesOS/qubes-video-companion#48 adds the missing exit. With the fix, the call exits with status 1 and sends 0 bytes. The normal share still streams. I tested only with the `vivid` virtual webcam.
+
+[collapsed: Decisive lines from the run]
+
+Proof (Qubes OS 4.3.2 on bare metal, before and after the fix, regression check): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1c4ca704385d90627b0f0ba319b5db6e0a38c78d/proofs/QubesOS__qubes-video-companion__48/README.md
+
+Written with AI assistance: an AI agent ran the test on a Qubes OS 4.3.2 system and wrote this text; no person checked the results by hand.

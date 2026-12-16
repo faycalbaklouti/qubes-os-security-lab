@@ -35,7 +35,7 @@ RULE_FILES = [RuleFile(*f) for f in [
 ]]
 RULE_NAMES = {'d': 'one-sentence disclosure', 'c': 'tests in their own commits', 't': 'decisive trace lines'}
 PRESENT = {'d': re.compile(r'Written with AI assistance: <'), 'c': re.compile(r'own commit|fix commit'), 't': re.compile(r'decisive')}
-OLD = re.compile(r'Models used|Written with AI assistance\.`|full (?:verbatim |test )?traces|commit 1|commit 2')
+OLD = re.compile(r'Models used:|Written with AI assistance\.`|full (?:verbatim |test )?traces|commit 1|commit 2')
 ACCEPTED = re.compile(r'older|before 15 Dec|replac|instead of|written before|still accepted', re.I)
 
 

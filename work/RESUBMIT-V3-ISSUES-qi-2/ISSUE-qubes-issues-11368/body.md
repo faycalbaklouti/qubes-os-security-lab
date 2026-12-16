@@ -9,7 +9,7 @@ A compromised qube that the user attached the microphone to can keep receiving l
 ### Steps to reproduce
 
 1. Create a qube `mic-test` from `fedora-44-xfce` with dom0 as its audio qube, and stop PipeWire in it.
-2. In `mic-test`, build the [test program](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a1ef3c181004305d79c39e1744b6dc8d1d6796f2/proofs/QubesOS__qubes-gui-daemon__198-revision/kit/pa_guest.c) and run `pa_guest mic 70 6 3724`. It serves the two audio vchans, asks to record and reads 3724 bytes every 100 ms.
+2. In `mic-test`, build the [test program](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1dbb60b8e865dbc08049b195118da7c55b003e1/proofs/QubesOS__qubes-gui-daemon__198-revision/kit/pa_guest.c) and run `pa_guest mic 70 6 3724`. It serves the two audio vchans, asks to record and reads 3724 bytes every 100 ms.
 3. In dom0, run `qvm-device mic attach mic-test dom0:mic` and play a sound.
 4. In dom0, run `qvm-device mic detach mic-test dom0:mic`, then play a different sound for 5 s.
 5. The program counts bytes received per sound. In dom0, watch `qubesdb-read /audio-input/mic-test`.
@@ -47,6 +47,6 @@ Workaround: shut down the qube after detaching the microphone.
 
 </details>
 
-Full logs, other cases and runs with the PR are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/a1ef3c181004305d79c39e1744b6dc8d1d6796f2/proofs/QubesOS__qubes-gui-daemon__198-revision/README.md).
+Full logs, other cases and runs with the PR are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1dbb60b8e865dbc08049b195118da7c55b003e1/proofs/QubesOS__qubes-gui-daemon__198-revision/README.md).
 
 Written with AI assistance: AI models found the bug, ran the tests on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

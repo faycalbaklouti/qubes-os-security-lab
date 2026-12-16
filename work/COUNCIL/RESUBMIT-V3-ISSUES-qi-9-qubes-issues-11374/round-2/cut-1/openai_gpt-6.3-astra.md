@@ -1,0 +1,12 @@
+DELETE "If a qube asks for a feature value and adds an unknown option, it still gets the value." because the next two sentences describe the same behavior and name the affected calls.
+REPLACE "accept any unknown option after the feature name. They then answer as if no option was given." WITH "silently ignore unknown options after the feature name." because ignoring the option means answering as if it were absent.
+REPLACE "These calls know only one option, `+deferred`." WITH "Only `+deferred` is valid." because the preceding sentence already identifies the calls.
+REPLACE "Yet `+feature+bogus`, `+feature+deferred+x` and `+feature+` (trailing plus) all return the feature value." WITH "Even `+feature+deferred+x` and `+feature+` (trailing plus) return the feature value." because step 4 already demonstrates the ordinary unknown option.
+DELETE "So a typo in an option is silently ignored instead of reported." because the summary already states that unknown options are silently ignored.
+REPLACE "This affects management qubes and dom0 tools that call these methods." WITH "This affects management qubes and dom0 tools using these calls." because the shorter wording preserves the scope.
+REPLACE "It started with commit c62902d2, which added `+deferred`." WITH "Commit c62902d2 introduced this with `+deferred`." because the commit and the option establish when the bug began.
+REPLACE "In test-mgmt, do the plain lookup to compare against:" WITH "In test-mgmt, run a plain lookup:" because the actual behavior section already explains the comparison.
+REPLACE "The call in step 4 rejects the unknown option." WITH "Step 4 rejects the unknown option." because the step identifies the call.
+REPLACE "The call in step 4 returns the same value as step 3 (`0`, then `on-vm`)." WITH "Steps 3 and 4 both return `0`, then `on-vm`." because the identical outputs make the comparison clear.
+REPLACE "I tested only `CheckWithTemplate` live. `CheckWithTemplateAndAdminVM` uses the same parsing helper, so I think it behaves the same way." WITH "I tested only `CheckWithTemplate` live. I expect the same behavior from `CheckWithTemplateAndAdminVM` because both use the same parser." because the shorter wording keeps the distinction between observation and inference.
+REPLACE "The log joins the fields of the answer with `|`." WITH "The log separates response fields with `|`." because this explains the trace format in fewer words.

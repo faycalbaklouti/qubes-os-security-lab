@@ -12,7 +12,7 @@ By default, neither device is attached to a qube, and PCI SD card readers stay i
 
 ### Steps to reproduce
 
-1. Write an SD card image with an unencrypted LVM volume group `qubes_dom0` that has a `root` volume, using the reproduction script on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ad32ccceb3f2fd490410860365f68cdbc9a52e27/proofs/QubesOS__qubes-issues__11407-sd-card/README.md). Its `/sbin/init` is a small marker program.
+1. Write an SD card image with an unencrypted LVM volume group `qubes_dom0` that has a `root` volume, using the reproduction script on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/91922fe7ab2dc47c7c9ad9ef7aaf50be4c8c2957/proofs/QubesOS__qubes-issues__11407-sd-card/README.md). Its `/sbin/init` is a small marker program.
 2. Boot an encrypted Qubes OS 4.3.2 install under QEMU/KVM with an emulated PCI SD card reader, with that image as the card.
 3. In dom0, rebuild the initramfs the way a kernel update does: `sudo kernel-install add $(uname -r) /boot/vmlinuz-$(uname -r)`
 4. Reboot with the card in the slot and enter the normal LUKS passphrase.
@@ -47,7 +47,7 @@ I didn't test Anti Evil Maid. Its source suggests `anti-evil-maid-check-mount-de
 
 Related: QubesOS/qubes-issues#2055 (assign card readers to the USB qube by default).
 
-Proof: [SD card](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ad32ccceb3f2fd490410860365f68cdbc9a52e27/proofs/QubesOS__qubes-issues__11407-sd-card/README.md), [second disk](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4315c8b5c2839151b919807be0c71b46277b678a/proofs/QubesOS__qubes-core-admin-linux__dracut-lvm-system-devices/README.md)
+Proof: [SD card](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/91922fe7ab2dc47c7c9ad9ef7aaf50be4c8c2957/proofs/QubesOS__qubes-issues__11407-sd-card/README.md), [second disk](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4315c8b5c2839151b919807be0c71b46277b678a/proofs/QubesOS__qubes-core-admin-linux__dracut-lvm-system-devices/README.md)
 
 <details><summary>Serial console, stock boot with the card left in</summary>
 

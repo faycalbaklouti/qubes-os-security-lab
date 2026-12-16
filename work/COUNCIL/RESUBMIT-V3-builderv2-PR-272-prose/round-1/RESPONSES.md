@@ -1,0 +1,9 @@
+# Responses to council round 1 (prose), RESUBMIT-V3-builderv2-PR-272-prose
+
+Cut and reader test by GPT 6.3 Astra (OpenAI family). The text was written by Claude Opus 5.5 through `prose_writer.py` (`/srv/prose-writer/RESUBMIT-V3-builderv2-PR-272/MODEL.txt`). The last line was added by the lane from its records. Result: clean, 0 open reader points.
+
+- The 11 cuts are all taken as they are (`cut-body-draft.md`). They shorten the visible text and bring the testing fold from seven sentences to five, plus the proof link.
+- The cut deleted "I didn't test with a Qubes disposable as executor." Nothing is restored, because the first fold sentence now ends "with the local executor, not a disposable", so the untested case is still stated.
+- The reader skimmed "Normal builds don't list such names." (answer 6). It holds no security ground, behaviour change or untested case, so it is deleted. That is the only difference between `cut-body-draft.md` and the final `body.md`. The reader also quoted the disclosure sentence, which always stays.
+- Reader answer 5 asks whether a symlink inside the build directory can still point outside it. Yes, it is still followed. The proof page says so under "Not covered": copy-out from a Qubes disposable refuses symlinks that point outside, and the container executor isn't an isolation boundary. The other two checks it names are covered: an invalid entry anywhere in the list refuses the whole buildinfo, because the check loop reads every name before signing, and a build with a missing listed package still signs (dummy-psu, in the fold and the trace).
+- `style-check --kind pr-body` on the final text: 0 failures, 1 warning (W11, three code names in the cause sentence). It is answered in the lane's SUMMARY.md: the sentence names the script, the buildinfo section and the path it builds, which a reviewer looks up in the diff, and the cut round kept it.

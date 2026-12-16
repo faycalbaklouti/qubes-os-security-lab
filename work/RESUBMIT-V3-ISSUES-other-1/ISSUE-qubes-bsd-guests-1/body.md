@@ -35,7 +35,7 @@ This report is public because private reporting is off, SECURITY.md lists no oth
 
 <details><summary><strong>Decisive lines</strong></summary>
 
-On Qubes OS 4.3.2, I ran these as root in the unmodified drop 2 template, then in dom0. I checked the libc bound offline in the images. I didn't check the dom0 update widget on screen or run the updater on drop 2. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/3aedc61d844cff164b077d468ce34458675c3e24/proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md).
+On Qubes OS 4.3.2, I ran these as root in the unmodified drop 2 template, then in dom0. I checked the libc bound offline in the images. I didn't check the dom0 update widget on screen or run the updater on drop 2. Full logs: [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/bd23e727662f441c35cc44ea53aacded524f113b/proofs/Nio692001__qubes-bsd-guests__openbsd-base-errata/README.md).
 
 ```
 == syspatch -l (installed OpenBSD patches)

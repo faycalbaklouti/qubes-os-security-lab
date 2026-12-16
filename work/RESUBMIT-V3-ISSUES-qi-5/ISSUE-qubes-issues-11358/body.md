@@ -1,14 +1,14 @@
 ### Qubes OS release
 
-R4.3 (qubes-core-admin-client 4.3.36). The same code is on main.
+R4.3 (qubes-core-admin-client 4.3.36)
 
 ### Brief summary
 
-An attacker who controls a backup's contents can give a restored qube dom0 Admin API rights reserved for the restore disposable. The backup lists each qube's tags. `backup-restore-mgmt` selects rules in 85-admin-backup-restore.policy, including admin.vm.List for all qubes and admin.vm.Create.*. This requires `qvm-backup-restore --paranoid-mode`, intended for untrusted backups and off by default. On bare-metal Qubes OS 4.3.2 with the stock client, the restored qube kept the tag and listed all qubes with admin.vm.List. No other effect was shown.
+An attacker who controls a backup's contents can give a restored qube dom0 Admin API rights reserved for the restore disposable. This requires `qvm-backup-restore --paranoid-mode`, intended for untrusted backups and off by default. On bare-metal Qubes OS 4.3.2 with the stock client, the restored qube kept the `backup-restore-mgmt` tag and listed all qubes with `admin.vm.List`. The test showed no other effect.
 
 ### Steps to reproduce
 
-Run in dom0 on a test system. `work` is any qube; `store` holds the backup.
+Run in dom0 on a test system. `work` is any qube. `store` holds the backup.
 
 1. `qvm-tags work add backup-restore-mgmt`
 2. `qvm-backup -d store /home/user work`
@@ -19,17 +19,18 @@ Run in dom0 on a test system. `work` is any qube; `store` holds the backup.
 
 ### Expected behavior
 
-The restored qube has no backup-restore-* tag, and admin.vm.List from it gets `Request refused`.
+The restored qube has no `backup-restore-mgmt` tag. Its `admin.vm.List` call gets `Request refused`.
 
 ### Actual behavior
 
-The restored qube keeps `backup-restore-mgmt`, and admin.vm.List from it lists every qube.
+The restored qube keeps `backup-restore-mgmt`, and `admin.vm.List` from it lists every qube.
 
 ### Additional information
 
-- Cause: the restore disposable sets the tags from the backup through admin.vm.tag.Set. `finalize_tags()` removes only backup-restore-in-progress. The extra tag stays until the next paranoid restore starts.
-- Fix: QubesOS/qubes-core-admin-client#543 removes the tag when the restore ends. With this fix in client 4.3.36, the same restore leaves no `backup-restore-mgmt`, and the restored qube gets `Request refused` from admin.vm.List.
-- Fix: QubesOS/qubes-core-admin#1032 lets only dom0 set or remove backup-restore-* tags.
+- Cause: the backup lists each qube's tags, and the restore disposable sets them through `admin.vm.tag.Set`. [`finalize_tags()`](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/dispvm.py#L244-L260) removes only `backup-restore-in-progress`. The other tag stays until the [next paranoid restore](https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/backup/dispvm.py#L162-L167) starts.
+- The `backup-restore-mgmt` tag selects rules in `85-admin-backup-restore.policy`. They include `admin.vm.List` for all qubes and `admin.vm.Create.*`.
+- Fix in the client: QubesOS/qubes-core-admin-client#543 removes the tag when the restore ends.
+- Fix in qubesd: QubesOS/qubes-core-admin#1032 lets only dom0 set or remove `backup-restore-*` tags.
 - Workaround: after a paranoid restore, run `qvm-tags <restored qube> del backup-restore-mgmt` in dom0. Untested.
 - Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1ecbd45d64844fd0dfe1b404c4ca3f5d02dc19d6/proofs/QubesOS__qubes-issues__11358/README.md
 

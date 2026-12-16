@@ -1,8 +1,8 @@
 diff --git a/src/qrexec-agent/qrexec-agent.c b/src/qrexec-agent/qrexec-agent.c
-index 4e11418..90f643a 100644
+index 4e11418..f57ac8e 100644
 --- a/src/qrexec-agent/qrexec-agent.c
 +++ b/src/qrexec-agent/qrexec-agent.c
-@@ -1205,6 +1205,118 @@ static void XifLogger(int level, const char* function, const WCHAR* format, va_l
+@@ -1205,6 +1205,102 @@ static void XifLogger(int level, const char* function, const WCHAR* format, va_l
      _LogFormat(level, FALSE, function, buf);
  }
  
@@ -10,7 +10,7 @@ index 4e11418..90f643a 100644
 + * @brief Read a string sent by qrexec-client-vm: size in bytes (size_t, including the null terminator), then the string.
 + * @param server Pipe server.
 + * @param id Client id.
-+ * @param string Received null-terminated string. Must be freed by the caller (also on failure).
++ * @param string Receives the null-terminated string. The caller initializes it to NULL and frees it, also on failure.
 + * @return Error code.
 + */
 +static DWORD ReadClientString(IN PIPE_SERVER server, IN LONGLONG id, OUT PWSTR* string)
@@ -35,18 +35,17 @@ index 4e11418..90f643a 100644
 +}
 +
 +/**
-+ * @brief Run the local handler of a request as the client that sent it, unless the client is SYSTEM.
++ * @brief Replace the user name of a request with the user name of the client that sent it, unless the client is SYSTEM.
 + *        The trigger pipe is open to everyone, and qrexec-wrapper runs the handler as the requested
 + *        user ("(null)" means SYSTEM).
 + * @param server Pipe server.
 + * @param id Client id.
-+ * @param request Request received from the client. Its user name is replaced by the client's own.
++ * @param request Request received from the client.
 + * @return Error code.
 + */
 +static DWORD SetRequestUser(IN PIPE_SERVER server, IN LONGLONG id, IN OUT PSERVICE_REQUEST request)
 +{
 +    HANDLE token;
-+    SECURITY_IMPERSONATION_LEVEL level;
 +    union
 +    {
 +        TOKEN_USER User;
@@ -60,17 +59,9 @@ index 4e11418..90f643a 100644
 +    if (ERROR_SUCCESS != status)
 +        return status;
 +
-+    if (!GetTokenInformation(token, TokenImpersonationLevel, &level, sizeof(level), &size) ||
-+        !GetTokenInformation(token, TokenUser, &tokenUser, sizeof(tokenUser), &size))
++    if (!GetTokenInformation(token, TokenUser, &tokenUser, sizeof(tokenUser), &size))
 +    {
 +        status = GetLastError();
-+        goto end;
-+    }
-+
-+    // A client can hold an identification-level token of anyone who connected to a pipe of its own.
-+    if (level < SecurityImpersonation)
-+    {
-+        status = ERROR_BAD_IMPERSONATION_LEVEL;
 +        goto end;
 +    }
 +
@@ -101,17 +92,10 @@ index 4e11418..90f643a 100644
 +        goto end;
 +    }
 +
-+    // qrexec-wrapper compares user names with wcscmp(), so pass on the client's own spelling
-+    if (wcscmp(request->UserName, name) != 0)
-+    {
-+        if (_wcsicmp(request->UserName, name) != 0)
-+            LogInfo("client '%s' requested user '%s', using the client's account", name, request->UserName);
-+
-+        free(request->UserName);
-+        request->UserName = _wcsdup(name);
-+        if (!request->UserName)
-+            status = ERROR_OUTOFMEMORY;
-+    }
++    free(request->UserName);
++    request->UserName = _wcsdup(name);
++    if (!request->UserName)
++        status = ERROR_OUTOFMEMORY;
 +
 +end:
 +    CloseHandle(token);
@@ -121,7 +105,7 @@ index 4e11418..90f643a 100644
  /**
   * @brief Thread servicing a single qrexec-client-vm
   * @param param CLIENT_CONTEXT*.
-@@ -1214,7 +1326,6 @@ DWORD WINAPI PipeClientThread(PVOID param)
+@@ -1214,7 +1310,6 @@ DWORD WINAPI PipeClientThread(PVOID param)
      struct CLIENT_CONTEXT* ctx = (struct CLIENT_CONTEXT*)param;
      DWORD status = ERROR_OUTOFMEMORY;
      PSERVICE_REQUEST context;
@@ -129,18 +113,20 @@ index 4e11418..90f643a 100644
  
      context = malloc(sizeof(SERVICE_REQUEST));
      if (!context)
-@@ -1230,45 +1341,24 @@ DWORD WINAPI PipeClientThread(PVOID param)
+@@ -1230,45 +1325,24 @@ DWORD WINAPI PipeClientThread(PVOID param)
          goto cleanup;
      }
  
 -    // user size, including null terminator
 -    status = QpsRead(ctx->server, ctx->id, &stringSize, sizeof(stringSize));
--    if (ERROR_SUCCESS != status)
--    {
++    status = ReadClientString(ctx->server, ctx->id, &context->UserName);
+     if (ERROR_SUCCESS != status)
+     {
 -        win_perror2(status, "QpsRead(user size)");
--        goto cleanup;
--    }
--
++        win_perror2(status, "reading user name");
+         goto cleanup;
+     }
+ 
 -    context->UserName = malloc(stringSize);
 -    if (!context->UserName)
 -    {
@@ -148,17 +134,17 @@ index 4e11418..90f643a 100644
 -    }
 -
 -    status = QpsRead(ctx->server, ctx->id, context->UserName, (DWORD)stringSize);
-+    status = ReadClientString(ctx->server, ctx->id, &context->UserName);
++    status = ReadClientString(ctx->server, ctx->id, &context->CommandLine);
      if (ERROR_SUCCESS != status)
      {
 -        win_perror2(status, "QpsRead(user)");
-+        win_perror2(status, "reading user name");
++        win_perror2(status, "reading command line");
          goto cleanup;
      }
  
 -    // command line size, including null terminator
 -    status = QpsRead(ctx->server, ctx->id, &stringSize, sizeof(stringSize));
-+    status = ReadClientString(ctx->server, ctx->id, &context->CommandLine);
++    status = SetRequestUser(ctx->server, ctx->id, context);
      if (ERROR_SUCCESS != status)
      {
 -        win_perror2(status, "QpsRead(cmd size)");
@@ -168,20 +154,18 @@ index 4e11418..90f643a 100644
 -    context->CommandLine = malloc(stringSize);
 -    if (!context->CommandLine)
 -    {
-+        win_perror2(status, "reading command line");
-         goto cleanup;
-     }
- 
+-        goto cleanup;
+-    }
+-
 -    status = QpsRead(ctx->server, ctx->id, context->CommandLine, (DWORD)stringSize);
-+    status = SetRequestUser(ctx->server, ctx->id, context);
-     if (ERROR_SUCCESS != status)
-     {
+-    if (ERROR_SUCCESS != status)
+-    {
 -        win_perror2(status, "QpsRead(cmd)");
 +        win_perror2(status, "checking client identity");
          goto cleanup;
      }
  
-@@ -1276,8 +1366,6 @@ DWORD WINAPI PipeClientThread(PVOID param)
+@@ -1276,8 +1350,6 @@ DWORD WINAPI PipeClientThread(PVOID param)
          ctx->id, context->ServiceParams.target_domain, context->ServiceParams.service_name,
          context->UserName, context->CommandLine, g_RequestId);
  
@@ -190,7 +174,7 @@ index 4e11418..90f643a 100644
      StringCbPrintfA(context->ServiceParams.request_id.ident, sizeof(context->ServiceParams.request_id.ident), "%lu", g_RequestId++);
      if (!VchanSendMessage(g_DaemonVchan, MSG_TRIGGER_SERVICE, &context->ServiceParams, sizeof(context->ServiceParams), L"trigger_service_params"))
      {
-@@ -1295,6 +1383,9 @@ DWORD WINAPI PipeClientThread(PVOID param)
+@@ -1295,6 +1367,9 @@ DWORD WINAPI PipeClientThread(PVOID param)
      // context and user/command line will be freed in HandleService*
  
  cleanup:

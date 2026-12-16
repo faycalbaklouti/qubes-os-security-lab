@@ -1,0 +1,60 @@
+KEYS ['__typename', 'number', 'title', 'body', 'state', 'createdAt', 'updatedAt', 'url', 'author', 'labels', 'comments', 'timelineItems']
+TITLE usb-proxy: on_device_list_attached passes frontend VM instead of backend VM to Port, breaking detach [bug:mid]
+STATE OPEN
+LABELS ['nodes']
+BODY-----
+### Qubes OS release
+
+Qubes OS 4.3 (`qubes-app-linux-usb-proxy` `main` `4591e95c`)
+
+### Brief summary
+
+Commit `fbe494a2` (PR #58 on `main`) passes the frontend `vm` instead of the USB backend VM to `Port(vm, port_id, 'usb')` in `on_device_list_attached()`. As a result, `qvm-usb detach` fails with `Device detach failed: Device 1-1 not found or not attached to any VM!` and the device stays attached to the frontend until it shuts down. `dom0` also reads attached device descriptors from `front_vm.untrusted_qdb`.
+
+### Steps to reproduce
+
+1. Run `qubes-app-linux-usb-proxy` at `main` (`4591e95c`).
+2. Attach a USB device from `sys-usb` to a frontend qube and list/detach attached devices.
+
+### Expected behavior
+
+`on_device_list_attached()` builds `Port(backend_vm, port_id, 'usb')` so detach matches the backend port and reads descriptors from the backend qube.
+
+### Actual behavior
+
+`Port` receives the frontend VM, breaking detach and looking up QubesDB descriptors on the frontend VM. Currently on `main` only (not in released R4.3 packages).
+
+### Additional information
+
+Reproduced on bare-metal Qubes OS 4.3.2 with a dom0 RPM built from `main` (`4591e95c`) and an emulated USB stick: detach fails as above. The released 4.3.6 package and the PR both detach correctly. Before/after traces are in the PR; test record: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/380457208fb02256dd8d89a4223831e7483ef0f9/proofs/QubesOS__qubes-app-linux-usb-proxy__65/README.md
+
+Unit tests: `2/2` new tests fail on `main` and pass with the fix; `16/16` `TC_30_USBProxy_core3` pass.
+
+PR: https://github.com/QubesOS/qubes-app-linux-usb-proxy/pull/65
+
+Full output of the tests mentioned above (verbatim; only lab host names removed):
+
+<details><summary>Unit tests, before and after</summary>
+
+Unit tests on main 4591e95c and with the fix. Not a Qubes OS run.
+
+```text
+## post-fix (patch 01 applied)
+16 passed, 17 deselected, 5 warnings in 1.41s
+18 passed, 1 warning in 1.06s
+## pre-fix
+15 passed, 17 deselected, 5 warnings in 1.39s
+E           qubesusbproxy.core3ext.QubesUSBException: Device sys-usb:1-1 not connected to VM front-vm
+FAILED ../../../sub-a8-recent-commits-and-split-apps/tests/test_01_usb_proxy_attached_backend.py::test_list_attached_uses_backend_domain_not_untrusted_frontend
+FAILED ../../../sub-a8-recent-commits-and-split-apps/tests/test_01_usb_proxy_attached_backend.py::test_detach_usb_succeeds_and_calls_backend_usb_detach
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11379/f1-tests.txt
+
+</details>
+
+Written with AI assistance.
+
+COMMENTS-----
+"nodes"
+LINKED null

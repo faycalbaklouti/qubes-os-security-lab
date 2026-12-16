@@ -57,6 +57,6 @@ Notepad        pid=5032   started=14:25:49 title='73f794bb-8b87-4efb-a716-6366f8
 
 </details>
 
-The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0d5031a459726f832f57aa89424d7d95289a023d/proofs/QubesOS__qubes-core-agent-windows__21/README.md) has the full log, the full-screen screenshots and the run with the PR.
+The [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ce18042420ba3d150aff54aa15ff3e99f187f37b/proofs/QubesOS__qubes-core-agent-windows__21/README.md) has the full log, the full-screen screenshots and the run with the PR.
 
 Written with AI assistance: AI models found the bug, ran the tests in a Windows 11 qube on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

@@ -1,0 +1,219 @@
+KEYS ['__typename', 'number', 'title', 'body', 'state', 'createdAt', 'updatedAt', 'url', 'author', 'labels', 'comments', 'timelineItems']
+TITLE qubes-setup-dnat-to-ns does not flush active port-53 conntrack flows on DNS change or drop [bug:mid]
+STATE OPEN
+LABELS ['nodes']
+BODY-----
+### Qubes OS release
+
+Qubes OS 4.3 (`qubes-core-agent-linux` `main` `573c5c05`)
+
+### Brief summary
+
+When a NetVM's upstream DNS servers change or `dnat-dns` switches to `drop`, `network/qubes-setup-dnat-to-ns` updates nftables DNAT rules without flushing existing port-53 conntrack entries (including `qubes-accel` `[OFFLOAD]` flows). A client reusing one UDP/53 socket or open TCP/53 stream keeps reaching the previous DNS server.
+
+### Steps to reproduce
+
+1. Open a persistent UDP/53 socket or TCP/53 stream from a downstream qube through a NetVM.
+2. Change `/qubes-primary-dns` (or clear it so `dnat-dns` drops) and run `qubes-setup-dnat-to-ns`.
+3. Send another query on the same socket.
+
+### Expected behavior
+
+`qubes-setup-dnat-to-ns` flushes IPv4 UDP and TCP port-53 conntrack entries for the VM nameserver addresses so reused sockets stop reaching the old resolver.
+
+### Actual behavior
+
+Existing conntrack and `[OFFLOAD]` flows bypass the updated `dnat-dns` rules and keep sending queries to the old DNS server. Standard resolvers that open a new socket per query are not affected.
+
+### Additional information
+
+PR: https://github.com/QubesOS/qubes-core-agent-linux/pull/711
+
+Bare-metal run on Qubes OS 4.3.2. An upstream qube runs two logging DNS responders, OLD `192.0.2.53` and NEW `198.51.100.53`. A client keeps one UDP socket open and queries `10.139.1.1` every 0.5 s. In the NetVM, the DNS change is made the way NetworkManager makes it: `resolvectl dns eth0 <ip>`, then `/usr/lib/qubes/qubes-setup-dnat-to-ns`. Queries seen by each resolver per phase:
+
+| Phase (about 8 s each) | Stock 4.3.48 | With #711 |
+|---|---|---|
+| A: DNS = OLD | OLD 15 | OLD 15 |
+| B: DNS switched to NEW | OLD 19, NEW 0 | OLD 0, NEW 19 |
+| C: no IPv4 DNS (`dnat-dns` = drop) | OLD 18 | 0 |
+| Client replies | 52/52 | 34/44 |
+
+Stock conntrack in phase C still holds the old mapping, offloaded by `qubes-accel`:
+
+```
+ip daddr 10.139.1.1 udp dport 53 drop
+...
+udp 17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD]
+```
+
+With the PR, phase B shows `src=198.51.100.53 ... [OFFLOAD]` and phase C shows no entry. Only UDP was tested live; TCP/53 was not. In network namespaces with real `nft`, `conntrack` and flowtable offload, `main` sent 2 of 2 UDP and 1 of 1 TCP queries to the old resolver after the switch, and the fix sent 0. `pytest` passes with the fix (5/5, [CI log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11375-11376/ci-pr-02-dnat-conntrack.log)).
+
+Full output (verbatim; only lab host names removed):
+
+<details><summary>Network namespaces with real nft, conntrack and flowtable offload: main vs the fix</summary>
+
+The real qubes-setup-dnat-to-ns in Linux network namespaces, not a qube.
+
+```text
+=== PATCH 02 NETNS TEST (WITH FLOWTABLE [OFFLOAD]) [PRE-FIX (origin/main)] ===
+  conntrack -L before DNS switch:
+    udp      17 src=10.137.0.2 dst=10.139.1.1 sport=49385 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=49385 [OFFLOAD] mark=0 use=2
+    tcp      6 src=10.137.0.2 dst=10.139.1.1 sport=41266 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=41266 [OFFLOAD] mark=0 use=2
+  conntrack -L immediately after DNS switch:
+    udp      17 src=10.137.0.2 dst=10.139.1.1 sport=49385 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=49385 [OFFLOAD] mark=0 use=2
+    tcp      6 src=10.137.0.2 dst=10.139.1.1 sport=41266 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=41266 [OFFLOAD] mark=0 use=2
+  after switch -> persistent UDP replies=['ANS_OLD:q_after_switch_0', 'ANS_OLD:q_after_switch_1'], counts={'udp_old': 2, 'udp_new': 0, 'tcp_old': 1, 'tcp_new': 0}, tcp_old_alive=True
+  after switch to drop -> persistent UDP answers_received=2, counts={'udp_old': 2, 'udp_new': 0, 'tcp_old': 0, 'tcp_new': 0}
+
+=== PATCH 02 NETNS TEST (WITH FLOWTABLE [OFFLOAD]) [POST-FIX (pr-02-dnat-conntrack)] ===
+  conntrack -L before DNS switch:
+    tcp      6 src=10.137.0.2 dst=10.139.1.1 sport=41280 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=41280 [OFFLOAD] mark=0 use=2
+    udp      17 src=10.137.0.2 dst=10.139.1.1 sport=33855 dport=53 src=198.51.100.1 dst=192.0.2.2 sport=53 dport=33855 [OFFLOAD] mark=0 use=2
+  conntrack -L immediately after DNS switch:
+    (empty - 0 stale entries)
+  after switch -> persistent UDP replies=['ANS_NEW:q_after_switch_0', 'ANS_NEW:q_after_switch_1'], counts={'udp_old': 0, 'udp_new': 2, 'tcp_old': 0, 'tcp_new': 0}, tcp_old_alive=False
+  after switch to drop -> persistent UDP answers_received=0, counts={'udp_old': 0, 'udp_new': 0, 'tcp_old': 0, 'tcp_new': 0}
+
+>>> PATCH 02 NETNS VERDICT: PRE-FIX FAIL -> POST-FIX PASS CONFIRMED <<<
+```
+
+(Excerpt: lines before `=== PATCH 02 NETNS TEST` are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11375-11376/netns-packet-test.log
+
+</details>
+
+<details><summary>Bare-metal run, Qubes OS 4.3.2: verbatim output (stock and patched)</summary>
+
+```text
+=== APPENDIX D: DNS conntrack flush (#711): stock and patched ===
+
+--- run711-prefix.log ---
+=== run711 prefix 2026-12-12T03:06:12Z
+446823d3f5c3b3689bad2da5e0eb9c04d0db6e406a72fbfc37a362be6d790c33  /usr/lib/qubes/qubes-setup-dnat-to-ns
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+dnat-rc=100
+--- bmf5net: phase A: DNS = OLD 192.0.2.53
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+(none)
+--- bmf5net: phase A after 6s of client traffic
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase B: 8s after switch to NEW 198.51.100.53
+Global:
+Link 2 (eth0): 198.51.100.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase C: end (dnat-dns in drop mode)
+Global:
+Link 2 (eth0):
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 drop
+		ip daddr 10.139.1.1 tcp dport 53 drop
+		ip daddr 10.139.1.2 udp dport 53 drop
+		ip daddr 10.139.1.2 tcp dport 53 drop
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+client: sent=52 replies=52 src_port=40053
+--- bmf5wan: queries received per upstream server per phase
+1797044774.445 MARK A-start OLD
+1797044782.065 MARK B-start switched to NEW
+1797044791.617 MARK C-start switched to drop
+1797044801.006 MARK end
+count A-start OLD 15
+count B-start OLD 19
+count C-start OLD 18
+		udp dport 53 ip daddr 192.0.2.53 counter packets 116 bytes 6824 accept comment "OLD"
+		udp dport 53 ip daddr 198.51.100.53 counter packets 0 bytes 0 accept comment "NEW"
+
+--- run711-postfix.log ---
+=== run711 postfix 2026-12-12T03:07:22Z
+f2834c056212c9452acf457d392d1d8bbebb5eed03698b69e43ff1c2cecc5afd  /usr/lib/qubes/qubes-setup-dnat-to-ns
+qubes-core-agent-networking-4.3.48-1.fc44.noarch
+dnat-rc=0
+--- bmf5net: phase A: DNS = OLD 192.0.2.53
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+(none)
+--- bmf5net: phase A after 6s of client traffic
+Global:
+Link 2 (eth0): 192.0.2.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 192.0.2.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 192.0.2.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=192.0.2.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase B: 8s after switch to NEW 198.51.100.53
+Global:
+Link 2 (eth0): 198.51.100.53
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.1 tcp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 udp dport 53 dnat to 198.51.100.53
+		ip daddr 10.139.1.2 tcp dport 53 dnat to 198.51.100.53
+[conntrack udp/53, client socket sport=40053]
+udp      17 src=10.137.0.6 dst=10.139.1.1 sport=40053 dport=53 src=198.51.100.53 dst=10.137.0.5 sport=53 dport=40053 [OFFLOAD] mark=0 secctx=system_u:object_r:unlabeled_t:s0 use=2
+dnat-rc=0
+--- bmf5net: phase C: end (dnat-dns in drop mode)
+Global:
+Link 2 (eth0):
+	chain dnat-dns {
+		ip daddr 10.139.1.1 udp dport 53 drop
+		ip daddr 10.139.1.1 tcp dport 53 drop
+		ip daddr 10.139.1.2 udp dport 53 drop
+		ip daddr 10.139.1.2 tcp dport 53 drop
+[conntrack udp/53, client socket sport=40053]
+(none)
+client: sent=44 replies=34 src_port=40053
+--- bmf5wan: queries received per upstream server per phase
+1797044843.964 MARK A-start OLD
+1797044851.547 MARK B-start switched to NEW
+1797044861.155 MARK C-start switched to drop
+1797044870.576 MARK end
+count A-start OLD 15
+count B-start NEW 19
+		udp dport 53 ip daddr 192.0.2.53 counter packets 131 bytes 7679 accept comment "OLD"
+		udp dport 53 ip daddr 198.51.100.53 counter packets 19 bytes 1083 accept comment "NEW"
+```
+
+(Excerpt: lines before `=== APPENDIX D` and lines from `=== APPENDIX E` on are omitted here; they are in the full file.)
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/traces/66-baremetal-open-prs-live-verify-2026-12-12.txt
+
+</details>
+
+Written with AI assistance.
+
+COMMENTS-----
+"nodes"
+LINKED null

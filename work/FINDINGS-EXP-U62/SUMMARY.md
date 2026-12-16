@@ -1,0 +1,45 @@
+# FINDINGS-EXP-U62: EXP-U62 results for the public tracker
+
+`docs.patch` adds every result of the EXP-U62 audit (qubes-vm-update and the Qubes Update window: what an updated qube can send into dom0) to the tracker. It has four proof folders, one audit notes page and a visible, dated correction of the updater half of Finding 06(b). No advisory page: no finding meets the security bar. Nothing was posted, pushed, mailed or queued. Base `ce42dea514031fa96bdee7e1161c341b1c2a4a80`. The lab tracker has moved on (`2bbaf7a` at 03:4x UTC), but none of its new commits touch a path in the patch. The patch has 131 files (130 new, 1 changed), 7,311 insertions and 1 deletion; `FILES.txt` lists them.
+
+## Findings, verdicts and pages
+
+Where the re-check (EXP-U62-ver) corrected the finder (EXP-U62), the re-check's verdict is the one on the pages, and the pages say so.
+
+| Finding | Verdict | Kind | Page in docs.patch | Source files (R = lab runs dir) |
+|---|---|---|---|---|
+| No security issue in update output handling: no escape or non-ASCII bytes from a qube reach dom0's terminal, the window's input or dom0's logs; no cross-qube attribution | confirmed | none | `proofs/QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/README.md`; notes finding 1 | R/EXP-U62-ver/results/cli_stand-in_results.json, captures/esc_*, logs/esc_*, logs/05-extra-checks.log; R/EXP-U62/evidence/cli_matrix_results.json, evidence/logs/progress_page_escapes_buffers.txt |
+| EXP-U62-01: Qubes Update window on `main` stops on a 64 KiB line | confirmed, `main` only (no release tag has 5bcf944) | `bug:low`, tracker only | `proofs/QubesOS__qubes-desktop-linux-manager__updater-64k-line-stall/README.md`; notes finding 2 | R/EXP-U62-ver/logs/gui_G1..G4_*.log, 04-gui-arms.log, captures/long64k_jpp_show_pipes__*; R/EXP-U62/finding-01/poc/3arm-do-update-selected.log and the full-screen capture 05 (viewed, not published) |
+| EXP-U62-02: `--no-progress --show-output` drops (4.3.26) or doubles (`main`) a failed update's error output | confirmed | `bug:low`, tracker only | `proofs/QubesOS__qubes-core-admin-linux__vmupdate-no-progress-lost-stderr/README.md`; notes finding 3 | R/EXP-U62-ver/captures/fail_*, real_*, logs/02-cli-stand-in.log, 03-cli-real.log, results/cli_real_results.json; R/EXP-U62/finding-02/poc/*.stdout, evidence/logs/error_exit_noprog_show__*.sa.log; qubes-issues#9449 body (read 16 Dec) |
+| EXP-U62-03: updates tray mixes `QubesVM` objects and names | refuted (the re-check overrules the finder) | none | `proofs/QubesOS__qubes-desktop-linux-manager__updates-tray-vm-name-sets/README.md`; notes finding 4 | R/EXP-U62-ver/logs/05-extra-checks.log, poc/tray_check.py; qubesadmin/vm/__init__.py at 1fa992e9 and release4.3 |
+| Finding 06(b) of audit/tcb/historical-qsb-gap-components.md, updater half | downgraded: no qube or UpdateVM can send the updater a non-UTF-8 byte; part (a) and the qvm-template-gui half not re-checked | correction | `audit/tcb/historical-qsb-gap-components.md` (a "Correction, 16 December 2026" sentence in table row 06 and a dated note under the Finding 06 heading; the original text stays as it was); notes finding 5 | R/EXP-U62-ver/results/cli_stand-in_results.json (esc_jpp_show_pipes), logs/05-extra-checks.log, tracker-notes/finding06-correction.md (facts only) |
+| Own-log note: agent-log lines land in the qube's own dom0 log without dom0 timestamps | confirmed, no security impact | none | filtering README; notes finding 6 | R/EXP-U62-ver/logs/esc_jpp_show_pipes__stock.{sa_log,tm_log,main_log} |
+| Already-covered list (progress values, output caps 5072bfb, NotifyUpdates digits, #9449 KeyError, agent archive leak) | confirmed as known | duplicates | notes "Already known" | R/EXP-U62/findings.json, evidence/cli_matrix_results.json; R/EXP-U62-ver/verdicts.json, logs/99-cleanup.log; GITHUB-SNAPSHOT (#250, #363 open); JUDGE-QUEUE/held/EXP-U1b-ver-vmupdate-agent-archive-pr |
+| Finder's smaller errors (name rule, "not reported", 06(b) "refined") | corrected | n/a | notes "Smaller corrections" and finding 3 | R/EXP-U62-ver/SUMMARY.md |
+
+Corrections of the re-check itself, from my own checks on 16 Dec: its link to desktop-linux-manager#210 couldn't be confirmed and is left out; the real-agent run on `main` without `--no-progress` exits 24, not 23 (it fails at the upgrade step), which the stderr page now says. The re-check's draft wanted the 06(b) fix applied silently, with no edit note; the task asks for a visible correction that keeps the original claim readable, so the pages follow the task.
+
+## Submission state and duplicates
+
+Nothing is queued. Both bugs are non-security and stay in the tracker (user decision of 14 Dec). GitHub searches on 16 Dec for the error text, for doubled stderr and for a stuck updater found only our own qubes-core-admin#1022 (another reader), qubes-issues#3753 (unrelated, 2018) and qubes-issues#8742 (a different R4.2 hang), so no report or PR covers either bug. The related items are ours and open (QubesOS/qubes-core-admin-linux#250, QubesOS/qubes-desktop-linux-manager#363, snapshot 2026-12-16T01:58Z) or held (the agent-archive PR).
+
+## Checks
+
+- style-check `--kind issue` on the five new pages: 0 FAIL, 0 WARN on each. The two passages added to the old file, checked as an extract: 0 FAIL, 0 WARN. The whole old file has 92 FAIL and 165 WARN both before and after the edit (its 30 November style: bold labels, dashes, lab paths), so the edit adds none; rewriting that page is out of scope.
+- `render_md.py --check`: 0 errors and 0 warnings on the new pages. The old file keeps one WARN, its table row 06 at 768 characters, which was already 691 at the base.
+- Rendered on desktop and phone (light and dark) and looked at: the notes page, the stall README and the corrected Finding 06. Two wide tables were cut to fewer columns for phones.
+- All 77 lines quoted in code blocks match the raw files byte for byte.
+- Scrub: 125 file copies with 0 leftover markers (`scrub-report.json`, attempt 1), plus a grep of every new file for host names, lane IDs, instance IDs and IP addresses: clean. Two `qubes-vm-update` wrappers that attempt 1 rebuilt were removed, because the run hadn't kept them.
+- Council (`qubes-submission-council`, prose kind, on the Markdown part of the diff with `CONTEXT-council.md` as the fact sheet): round 1 clean, round 2 clean, round 3 clean, each with 0 open reader points. Every cut and reader point is answered in each round's `RESPONSES.md` (`COUNCIL/FINDINGS-EXP-U62/round-{1,2,3}/` on the lab host). Round 3 reviewed the exact final text: its input has sha256 `508f828ad6c8e0aab8b2ae11718715885a7a2db3901306d5f2b56292dd7352e4`, equal to `git diff -- '*.md'` of the final clone. Its 36 cuts were rejected as rewordings, several of which would bring back style-check findings. The raw logs in the patch are verbatim copies and were checked by script, not by the council.
+- `docs.patch` (596,420 bytes, sha256 `76ac0cab1c787288d410c0cd5be7f509821cf938620cb5c6b584c078b2528062`) applies with `git apply --check` and `git apply` to BASE and to the lab tracker's head `2bbaf7a`, and all 131 resulting files match the clone byte for byte (`applytest.log`). `git apply` warns about 331 lines with trailing whitespace: these are verbatim lines of the captures and logs, such as `test-standalone-sa:out: ` with its trailing space. Apply the patch without `--whitespace=fix`, or the raw files stop matching their recorded byte counts.
+
+## Models per step
+
+- Finding and first run (source reading, bare-metal runs, reports): Gemini 4 Neon, `ai-gateway/gemini/gemini-4-neon:xhigh`, 0 refusal fallbacks (finder SUMMARY and findings.json).
+- Verification run (nested lab, scripts, logs, verdicts, tracker-note drafts): Claude Opus 5.5, `anthropic/claude-opus-5-5` (max), 69 of 69 model records (verifier SUMMARY).
+- This lane (scrub copies, fact re-checks against logs and upstream heads, all page text, the correction text): Claude Opus 5.5, `anthropic/claude-opus-5-5`. The writer gate moved the lane off Fable 5.2 at start (`family.note`). Attempt 1 (01:53 to 02:30Z) ran on claude-opus-5-5 and ended after 20 turns failed on provider network errors; one failed turn came after a fallback notice to `ai-gateway-anthropic/claude-opus-5-5`, and none of the failed turns produced text. Session 2 (from 02:36Z) ran on claude-opus-5-5 throughout.
+- Council critics, all three rounds: GPT 6.3 Astra (`openai/gpt-6.3-astra`) for both the cut pass and the reader test; no critic failed or refused, so no other model ran.
+
+## Files
+
+`docs.patch`, `BASE.txt`, `FILES.txt`, `PLAN.md`, `CONTEXT-council.md`, `NOTES.md`, `family.note`, `scrub_copy.py`, `scrub-report.json`, `applytest.log`, the Markdown diffs each council round read (`docs-prose.patch`, `docs-prose-r2.patch`, `docs-prose-r3.patch`) and the council logs (`council-r{1,2,3}.log`). The council records, with `RESPONSES.md` per round, are in `COUNCIL/FINDINGS-EXP-U62/` on the lab host. The tracker clone on aws2 was deleted after the patch was saved.

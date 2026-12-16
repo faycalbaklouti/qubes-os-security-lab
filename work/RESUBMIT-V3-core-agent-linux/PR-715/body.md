@@ -8,7 +8,7 @@ I was wrong about Linux qubes in QubesOS/qubes-issues#11364: Xfce templates are 
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-On 12 Dec 2026 I tested this tree on Qubes OS 4.3.2 with `qvm-open-in-vm` from a Fedora 44 Xfce qube to Fedora 44 and Debian 13 Xfce qubes, under an `allow` policy. Fedora ran an RPM built from v4.3.48 plus this commit, and Debian the patched script copied over the packaged one. With 4.3.48 the `Exec=` line ran on both templates, with and without `--view-only`, and with the change the file was refused with the existing "Unable to handle mimetype of the requested file" dialog. `.txt`, `.html`, `.pdf` and `.png` files opened in the same viewers as before. I didn't test GNOME, KDE or Whonix templates, a disposable target or a .deb build, and the full logs are on the [proof page](PROOF_URL).
+On 12 Dec 2026 I tested this tree on Qubes OS 4.3.2 with `qvm-open-in-vm` from a Fedora 44 Xfce qube to Fedora 44 and Debian 13 Xfce qubes, under an `allow` policy. Fedora ran an RPM built from v4.3.48 plus this commit, and Debian the patched script copied over the packaged one. With 4.3.48 the `Exec=` line ran on both templates, with and without `--view-only`, and with the change the file was refused with the existing "Unable to handle mimetype of the requested file" dialog. `.txt`, `.html`, `.pdf` and `.png` files opened in the same viewers as before. I didn't test GNOME, KDE or Whonix templates, a disposable target or a .deb build, and the full logs are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/21ebf46ad4ce4fd88ffb602ac254e7c7c616fd7a/proofs/QubesOS__qubes-core-agent-linux__qubes-open-desktop-entry/README.md).
 
 </details>
 

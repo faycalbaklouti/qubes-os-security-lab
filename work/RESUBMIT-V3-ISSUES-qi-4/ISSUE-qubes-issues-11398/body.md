@@ -4,7 +4,7 @@
 
 ### Brief summary
 
-A compromised classic Split GPG client can make the backend mark any key in its keyring as ultimately trusted with `--trusted-key KEYID`. GnuPG stores that trust in the backend's trust database, affecting all its clients. I reproduced this between real qubes on Qubes OS 4.3.2: after client A's request, client B's result for the same third-party signature changed from `TRUST_UNDEFINED` to `TRUST_ULTIMATE`. This requires a user-added `qubes.Gpg` policy, a shared backend and a key already in its keyring. `qubes.Gpg2` is not affected.
+A compromised classic Split GPG client can make the backend mark any key in its keyring as ultimately trusted. Sending `--trusted-key KEYID` is enough. GnuPG stores that trust in the backend's trust database. The backend then vouches for the key towards other qubes that use it. I reproduced this between real qubes on Qubes OS 4.3.2: after a request from client A, the check of a third-party signature in client B went from `TRUST_UNDEFINED` to `TRUST_ULTIMATE`. This requires a user-added `qubes.Gpg` policy, a shared backend and a key already in its keyring. `qubes.Gpg2` is not affected.
 
 ### Steps to reproduce
 

@@ -4,7 +4,7 @@ Return a D-Bus error to the application as for `DBusError`. `UnknownError` carri
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested on Qubes OS 4.3.2 with the stock 1.1.2 daemon in dom0. The commit was cherry-picked onto v1.1.2-r4.3 and installed in a fedora-44-xfce qube. Before, `x-gnome.music` triggered `NoReply`, an agent panic and a restart. A plain notification sent 0.5 s later failed with `NameHasNoOwner` and was not shown. After, the call returned `Failed: failed`, the agent kept its PID and dom0 showed the next notification. I didn't test the main head (1.2.0) as a package, several notifications pending at once, or notification actions and replies. Full log and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/417546a1f6055909646bfe9f7b3b8125e1709801/proofs/QubesOS__qubes-notification-proxy__24/README.md
+I tested on Qubes OS 4.3.2 with the stock 1.1.2 daemon in dom0. The commit was cherry-picked onto v1.1.2-r4.3 and installed in a fedora-44-xfce qube. Before, `x-gnome.music` triggered `NoReply`, an agent panic and a restart. A plain notification sent 0.5 s later failed with `NameHasNoOwner` and was not shown. After, the call returned `Failed: failed`, the agent kept its PID and dom0 showed the next notification. I didn't test the main head (1.2.0) as a package, several notifications pending at once, or notification actions and replies. Full log and screenshots: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2bbaf7abf506be5cb5f281c78c035cf53bf22b2d/proofs/QubesOS__qubes-notification-proxy__24/README.md
 
 </details>
 

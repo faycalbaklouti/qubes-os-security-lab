@@ -1,6 +1,6 @@
 # REV-193-MARMAREK-A2: summary
 
-Status: done. The revision of QubesOS/qubes-gui-daemon#193, which applies marmarek's suggested rule, and the reply to his inline comment 4928925920 are queued for the judge. Prose council round 4, granted by the orchestrator, is clean for both texts.
+Status: done. The code of the revision was written again on 16 Dec (section at the end); the revision and the reply to marmarek's inline comment 4928925920 are queued for the judge.
 
 ## Queued (JUDGE-QUEUE/items/ on aws, 2026-12-16T02:08Z)
 
@@ -40,3 +40,21 @@ Mechanical checks: pr-body 0 FAIL, 1 WARN (S6 on the one required disclosure sen
 - resubmit_apply.py: `reply_file` can only post a top-level comment. An `in_reply_to` option there would let a revision and its review reply go out in one step.
 - OPS-POST-APPLY/post_apply.py: the placeholder check `\b(?:TRACKER_SHA|TRACKER_PROOF_URL|PROOF_URL)\b` misses tokens such as `<PROOF_URL_RAW>`. This item uses none.
 - perf2bm: on 15 Dec about 21:40Z its /root/e2e/LOCK and LOCK.display were held by another lane's leftover `qvm-start-daemon --all --watch`. Not re-checked since.
+
+## 16 Dec, from 02:53Z: code written again (session 01a27cc4, Claude Opus 5.5)
+
+The pre-judge held the revision because the authorship of tree 1310f3d9 couldn't be checked. This session wrote every changed line again (DECISION.md). The new commit c56d250f (tree acc76afa, +26/-4) has the same behaviour. The queue item REV-193-MARMAREK-A2-revision is updated in place and the reply item still waits for the push.
+
+| Step | Result |
+|---|---|
+| Build and lint (CI commands) | main and c56d250f: -Werror 0 warnings, black clean |
+| Shape round, item REV-193-MARMAREK-A2-code round 1 | GPT 6.3 Astra: ship, clean, on tree acc76afa |
+| Live run 6, Qubes OS 4.3.2 in KVM | this tree 0/5 minimized, 0/105 race, 0/105 under i3, must-keep 13/13; main bad before and after (1/1, then 5/5 and 30/30); stock restored, rpm -V clean |
+| Bare metal | not run: perf3bm's lock is held by a paused lane's leftover hold loop (left alone); the body and README say so |
+| Proof | new folder proof-for-publish/QubesOS__qubes-gui-daemon__193-r3, publish as proofs/QubesOS__qubes-gui-daemon__193-r3 (r2, already published, stays as the earlier tree's proof) |
+| Body | rewritten through prose_writer.py (facts changed: tree, where it ran, proof path), cut-only round REV-193-MARMAREK-A2-body-r3 clean, pr-body 0 FAIL |
+| Reply | unchanged, still true |
+
+Rewritten in this session: gui-daemon/xside.c and xside.h (commit c56d250f), the bundle and patch, FACTS.md, body.md (plus body-writer-r3.md and body-r5-input.md), the r3 proof folder and its README, DECISION.md, both queue items, NOTES.md and this section. The earlier versions are kept in round4-texts/ and superseded-tree1310f3d9/. Every turn of this session ran on Claude Opus 5.5.
+
+Follow-up for the orchestrator: on perf3bm, /root/e2e/LOCK has been held since about 22:50Z on 15 Dec by EXP-U45-01-FABLE-A2's `flock ... while [ -e /root/e2e/U45A2/hold ]` loop, and that lane's STATUS is blocked (paused). It blocks every bare-metal run there.

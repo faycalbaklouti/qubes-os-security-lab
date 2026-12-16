@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the lab host: builds the rewritten #19 tree (pr19c) in Release and Debug, against the windows-utils#11 artifacts of run-build.sh
+# Runs on the lab host: builds the #19 tree of commit 1ee326f7 (pr19c) in Release and Debug, against the windows-utils#11 artifacts of run-build.sh
 set -uo pipefail
 A=/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-core-agent-windows/build19
 KEY=/srv/qubes-lab/runs/completion-20261212/RESUBMIT-CODE-core-agent-windows/buildvm/win-build.key

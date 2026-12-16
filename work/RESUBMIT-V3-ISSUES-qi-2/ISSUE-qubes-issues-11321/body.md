@@ -50,6 +50,6 @@ client: ping replies between tighten+5s and reset: 33
 
 </details>
 
-The full log and the run with the fix are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d47653634b869a7b2feed68804ae33acbd801bfe/proofs/QubesOS__qubes-core-agent-linux__704/README.md).
+The full log and the run with the fix are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/065f3dd9ab39ff52d46c12d625fd0fb1678f5c4e/proofs/QubesOS__qubes-core-agent-linux__704/README.md).
 
 Written with AI assistance: AI models found the bug, ran the tests on bare-metal Qubes OS 4.3.2 and wrote this text, with nothing checked by hand.

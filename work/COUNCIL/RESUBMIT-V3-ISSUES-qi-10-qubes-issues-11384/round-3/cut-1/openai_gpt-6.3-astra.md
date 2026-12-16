@@ -1,0 +1,5 @@
+REPLACE "Every time the devices tray menu opens, devices with `&` in their names have empty rows." WITH "The devices tray menu shows blank rows for names containing `&` every time it opens." because this puts the symptom first and keeps the frequency.
+REPLACE "The qube that supplies the device name can also change its colour and size in the menu." WITH "The qube supplying the name can also change its colour and size." because the preceding sentence identifies the menu.
+REPLACE "dom0 names `1-10` from the usb.ids entry for 046a:002a, `Mouse: CHERRY Wireless Mouse & Keyboard`." WITH "For `1-10`, dom0 uses the usb.ids name for 046a:002a." because the folded command output already gives the full name.
+REPLACE "escapes device names before they go into markup. With it, both names show as plain text." WITH "escapes device names in markup so both appear as plain text." because one sentence covers the fix and its observed result.
+REPLACE "I tested with QubesDB entries, not physical USB devices." WITH "I didn't test physical USB devices." because step 1 already specifies the QubesDB entries.

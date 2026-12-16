@@ -44,6 +44,11 @@ guide read: qubes-anaconda 2026-12-16T02:41Z
 - Release branch checks: #42's commit cherry-picks onto qubes-anaconda `release4.3` e2a5faf unchanged (exit 0, same shortstat). #43's commit conflicts there in `anaconda.spec.in` only (that branch ends at `Patch0045`); its patch file applies unchanged, because patches 0001 to 0045 are identical on both branches and 0046 and 0047 touch other files. Both facts are one clause in the fact sheets.
 - Bundles checked again: trees 28bbc58b and 0b28108a, one unsigned commit each on 388f85b, author and committer `faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>`, messages byte-equal to `commit-message.as-committed.txt`, no trailers.
 - The first attempt's writer drafts were written from the old fact sheets; they are kept as `body.writer.pre-254.md` and `body.draft.pre-254.md`, and both descriptions are written again by `prose_writer.py`.
+- Writer runs: the first pair (02:49 UTC) ended with `TimeoutExpired` after 1800 s and no text (`writer.timeout-1.out`). `prose_writer.py` was changed meanwhile to end a run at the agent's idle event (its comment cites the same failure in another lane); the second pair (03:20 UTC) wrote both bodies, model record `claude-opus-5-5` (`writer.out`).
+- Disclosure sentence added by this lane from its records before the prose rounds (`body-round1.md`).
+- Prose rounds, critic GPT 6.3 Astra each time: round 1 clean for both (14 and 11 cuts); round 2 clean for both (5 and 4 cuts), run with the fact sheet and `prose-round2-note.md` as context because the testing folds still had nine and eight sentences against the 15 Dec limit of five. What was restored or deleted after each round, and why, is in each round's `RESPONSES.md` (`COUNCIL/RESUBMIT-V3-anaconda-PR-4x-body/round-{1,2}/`).
+- Final checks: `style-check --kind pr-body` on `PR-42/body.md` 0 failures and 0 warnings; on `PR-43/body.md` 0 failures and 2 warnings (T6, W11), answered in SUMMARY.md. Proof READMEs (`--kind issue`): 0 failures and 1 warning each (S6 on the `Models used:` line), answered in SUMMARY.md.
+- `qubesos.conf` and `50-qubes.ks` are identical on qubes-anaconda `main` and `release4.3` (`git diff origin/main origin/release4.3 -- qubesos.conf 50-qubes.ks` empty).
 
 ## Mechanical checks (02:02 UTC)
 

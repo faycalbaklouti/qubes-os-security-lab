@@ -1,6 +1,6 @@
-From 73b5b928b700776131e9c923fc4279ab9c60d210 Mon Sep 17 00:00:00 2001
+From c56d250fd9ccd7c2ae46bdba533788c34dcdacdf Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Tue, 15 Dec 2026 13:29:40 +0000
+Date: Wed, 16 Dec 2026 02:57:35 +0000
 Subject: [PATCH] xside: do not change override-redirect of a managed window
 
 A malicious VM can cover most of the frame of its own window, including
@@ -23,34 +23,34 @@ older MapNotify may still be queued, so compare request serials.
 
 Fixes QubesOS/qubes-issues#11351
 ---
- gui-daemon/xside.c | 30 +++++++++++++++++++++++++-----
- gui-daemon/xside.h |  2 ++
- 2 files changed, 27 insertions(+), 5 deletions(-)
+ gui-daemon/xside.c | 26 ++++++++++++++++++++++----
+ gui-daemon/xside.h |  4 ++++
+ 2 files changed, 26 insertions(+), 4 deletions(-)
 
 diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
-index a46bc72..e6de5ee 100644
+index a46bc72..606c7ac 100644
 --- a/gui-daemon/xside.c
 +++ b/gui-daemon/xside.c
-@@ -2017,6 +2017,19 @@ static void process_xevent_close(Ghandles * g, XID window)
-     write_struct(g->vchan, hdr);
+@@ -2082,6 +2082,19 @@ static int fix_docked_xy(Ghandles * g, struct windowdata *vm_window, const char
+     return ret;
  }
  
-+/* Without override-redirect, XMapWindow() can leave a MapRequest pending at
-+ * the window manager, which may frame and map the window at any time later.
-+ * The request stays pending until a MapNotify generated after the server
-+ * processed it. */
++/* Map the local window. Without override-redirect this sends a MapRequest to
++ * the window manager, which can frame and map the window later, even after
++ * an XUnmapWindow(). Remember the request until a MapNotify shows that the X
++ * server handled it. */
 +static void map_vm_window(Ghandles * g, struct windowdata *vm_window)
 +{
 +    if (!vm_window->override_redirect) {
-+        vm_window->map_request_serial = XNextRequest(g->display);
 +        vm_window->map_request_pending = true;
++        vm_window->map_request_serial = XNextRequest(g->display);
 +    }
 +    (void) XMapWindow(g->display, vm_window->local_winid);
 +}
 +
- /* handle local Xserver event XReparentEvent
-  * store information whether the window is reparented into some frame window */
- static void process_xevent_reparent(Ghandles *g, XReparentEvent *ev) {
+ /*
+  * Undo the calculations that fix_docked_xy did, then perform move&resize.
+  * Optionally apply vm_window->override_redirect. */
 @@ -2142,7 +2155,7 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
                  CWOverrideRedirect, &attr);
      }
@@ -60,35 +60,32 @@ index a46bc72..e6de5ee 100644
  }
  
  /* force window to not hide its frame
-@@ -2274,10 +2287,13 @@ static int validate_override_redirect(Ghandles * g, struct windowdata *vm_window
+@@ -2274,10 +2287,12 @@ static int validate_override_redirect(Ghandles * g, struct windowdata *vm_window
          return 0;
  
      /*
 -     * Do not allow changing override_redirect of a mapped window, but still
--     * force it off if window is getting too big.
-+     * Do not allow changing override_redirect of a mapped window, nor of a
-+     * window that the window manager holds in a frame or may still frame for
-+     * an earlier XMapWindow(). But still force it off if the window is
-+     * getting too big.
++     * Do not allow changing override_redirect of a mapped window, or of a
++     * window that the window manager has framed or may still frame, but still
+      * force it off if window is getting too big.
       */
 -    if (vm_window->is_mapped)
 +    if (vm_window->is_mapped || vm_window->map_request_pending ||
-+        vm_window->local_frame_winid)
++            vm_window->local_frame_winid)
          req_override_redirect = vm_window->override_redirect;
  
      avail = (uint64_t) g->work_width * (uint64_t) g->work_height;
-@@ -2803,6 +2819,10 @@ static void process_xevent_mapnotify(Ghandles * g, const XMapEvent * ev)
+@@ -2803,6 +2818,9 @@ static void process_xevent_mapnotify(Ghandles * g, const XMapEvent * ev)
      int ret;
      XWindowAttributes attr;
      CHECK_NONMANAGED_WINDOW(g, ev->window);
-+    /* mapped after the X server handled our last XMapWindow() */
-+    if (vm_window->map_request_pending &&
-+        (long)(ev->serial - vm_window->map_request_serial) >= 0)
++    /* an older MapNotify may still be queued, compare request serials */
++    if ((long)(ev->serial - vm_window->map_request_serial) >= 0)
 +        vm_window->map_request_pending = false;
      if (vm_window->is_mapped)
          return;
      ret = XGetWindowAttributes(g->display, vm_window->local_winid, &attr);
-@@ -3860,7 +3880,7 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
+@@ -3860,7 +3878,7 @@ static void handle_map(Ghandles * g, struct windowdata *vm_window)
          moveresize_vm_window(g, vm_window, false);
      vm_window->is_mapped = 1;
  
@@ -98,18 +95,20 @@ index a46bc72..e6de5ee 100644
      if (vm_window->override_redirect) {
          /* force window update to draw colorful frame, even when VM have not
 diff --git a/gui-daemon/xside.h b/gui-daemon/xside.h
-index 552768d..f74990d 100644
+index 552768d..091d67c 100644
 --- a/gui-daemon/xside.h
 +++ b/gui-daemon/xside.h
-@@ -127,6 +127,8 @@ struct windowdata {
+@@ -123,6 +123,10 @@ struct windowdata {
+     int x;
+     int y;
+     int is_mapped;
++    /* XMapWindow() without override-redirect was sent, and the window
++     * manager may not have mapped the window for it yet */
++    bool map_request_pending;
++    unsigned long map_request_serial; /* request serial of that XMapWindow() */
+     int is_docked;        /* is it docked tray icon */
      XID remote_winid;    /* window id on VM side */
      Window local_winid;    /* window id on X side */
-     Window local_frame_winid; /* window id of frame window created by window manager */
-+    bool map_request_pending; /* the WM may still handle a MapRequest from our XMapWindow() */
-+    unsigned long map_request_serial; /* serial of that XMapWindow() request */
-     struct windowdata *transient_for;    /* transient_for hint for WM, see http://tronche.com/gui/x/icccm/sec-4.html#WM_TRANSIENT_FOR */
-     int override_redirect;    /* see http://tronche.com/gui/x/xlib/window/attributes/override-redirect.html */
-     xcb_shm_seg_t shmseg; /* X Shared Memory segment, or ((xcb_shm_seg_t)-1) if there is none */
 -- 
 2.43.0
 

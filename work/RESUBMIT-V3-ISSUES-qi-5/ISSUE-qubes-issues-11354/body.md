@@ -30,7 +30,7 @@ Xen returns the error, but the next locked domctl doesn't return within 20 s. Th
 - Cause: in qubes-vmm-xen release4.3 patch 1011, three domain-create error paths return without releasing `domctl_lock`.
 - main (Xen 4.22) is unaffected: the logic moved to `domid_alloc()`, whose failure triggers `break`.
 - Fix: QubesOS/qubes-vmm-xen#226 (patch 1011 only).
-- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7f9fa27d24f6b8d93aceab3694f6a41be06e14ad/proofs/QubesOS__qubes-issues__11354/README.md
+- Proof: PROOF_URL
 
 I tested both cases on the shipped `/boot/xen-4.19.6.gz` and a release4.3 source build, each in a throwaway QEMU/KVM guest with a minimal Linux dom0. With the fix, both cases return the error and the next locked domctl completes. In Qubes OS 4.3.2 dom0 with RPMs built from the PR, a qube started and ran after the explicit-ID test.
 

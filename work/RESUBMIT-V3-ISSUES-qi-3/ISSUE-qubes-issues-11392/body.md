@@ -30,7 +30,7 @@ The check is `git verify-commit $(git rev-list --max-parents=0 HEAD)`: https://g
 
 QubesOS/qvm-create-windows-qube#102 fixes it by verifying `HEAD` instead. The fix rejected the same tampered copy but installed the signed upstream tip 3da35c5. The fix rejects tips without a signature from a key in `maintainers.asc`, including GitHub web UI merges.
 
-Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/88e9672ac7b988d1306fef172418ff465e69eab3/proofs/QubesOS__qvm-create-windows-qube__102/README.md
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4c3b8f40a74b86e591e74c98368af9da4e930ce2/proofs/QubesOS__qvm-create-windows-qube__102/README.md
 
 <details><summary>Decisive lines from the dom0 run</summary>
 

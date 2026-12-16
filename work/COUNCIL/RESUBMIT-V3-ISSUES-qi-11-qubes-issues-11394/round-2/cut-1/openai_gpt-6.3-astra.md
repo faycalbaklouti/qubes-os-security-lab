@@ -1,0 +1,6 @@
+DELETE "The conversion aborts and no trusted PDF is written." because Actual behavior already states both results.
+REPLACE "In an app qube, on any PDF (`exiftool` is in the perl-Image-ExifTool package):" WITH "In an app qube, use any PDF (`exiftool` comes from perl-Image-ExifTool):" because the package name needs no explanation.
+REPLACE "The server in the disposable treats every `pdfinfo` line that contains `Pages:` as the page count, so the title line gets parsed as a number:" WITH "The server in the disposable reads every `pdfinfo` line containing `Pages:` as a page count, including the title:" because the parsing mistake needs only one explanation.
+REPLACE "I built that one-line change as an RPM on Qubes OS 4.3.2. With it, the same PDF converts to a one-page trusted PDF." WITH "With the one-line fix built as an RPM on Qubes OS 4.3.2, the same PDF converts to a one-page trusted PDF." because the build and its result fit in one sentence.
+REPLACE "I only tested the title field, and I haven't tested a workaround." WITH "I tested only the title field and no workaround." because both limitations share the same verb.
+REPLACE "The patch, its unit test and the full logs are on the proof page:" WITH "Patch, unit test and full logs:" because the link immediately follows.

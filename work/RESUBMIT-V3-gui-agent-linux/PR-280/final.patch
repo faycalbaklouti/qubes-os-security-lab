@@ -1,0 +1,44 @@
+From fc714cd90bc70d0c169c7b30ac539ea0701b7ce2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 02:37:33 +0000
+Subject: [PATCH] xf86-video-dummy: share grant pages only for window pixmaps
+
+The driver backs every non-empty pixmap with Xen grant pages shared with
+the GUI domain.  This includes the temporary pixmaps used while
+repainting, so each of them is allocated, granted and revoked again.
+But the GUI
+daemon only maps the backing pixmap of a redirected window: it gets its
+grant references from dump_window_grant_refs() in xf86-input-mfndev,
+and Composite allocates that pixmap with
+CREATE_PIXMAP_USAGE_BACKING_PIXMAP.  Glyphs, scratch pixmaps and client
+pixmaps don't need grants.  GTK3 can allocate such a temporary pixmap
+for each repaint.
+
+Keep grant pages for the backing pixmaps Composite creates, and allocate
+all other pixmaps with fbCreatePixmap(), as empty pixmaps already are.
+---
+ xf86-video-dummy/src/dummy_driver.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/xf86-video-dummy/src/dummy_driver.c b/xf86-video-dummy/src/dummy_driver.c
+index d8b1a9f..236c2b3 100644
+--- a/xf86-video-dummy/src/dummy_driver.c
++++ b/xf86-video-dummy/src/dummy_driver.c
+@@ -903,7 +903,13 @@ qubes_create_pixmap(ScreenPtr pScreen, int width, int height, int depth,
+     size_t bytes_per_line;
+     size_t size;
+ 
+-    if (width == 0 || height == 0 || depth == 0)
++    /*
++     * The GUI daemon only maps window pixmaps (see dump_window_grant_refs()
++     * in xf86-input-mfndev), which Composite allocates as backing pixmaps.
++     * Other pixmaps don't need grant pages.
++     */
++    if (width == 0 || height == 0 || depth == 0 ||
++        hint != CREATE_PIXMAP_USAGE_BACKING_PIXMAP)
+         return fbCreatePixmap(pScreen, width, height, depth, hint);
+ 
+     pixmap = fbCreatePixmap(pScreen, 0, 0, depth, hint);
+-- 
+2.43.0
+

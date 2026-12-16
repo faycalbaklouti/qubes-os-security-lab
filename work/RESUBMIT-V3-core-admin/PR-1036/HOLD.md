@@ -1,3 +1,5 @@
+Answered on 16 Dec 2026 by this lane's second session: the run this file asks for ran on a private nested lab (lab-rv3ca, 02:43Z to the end of the chain); the results are in DECISION.md ("Live run of this tree") and in proof-for-publish/QubesOS__qubes-core-admin__1036-r3/. This file stays as the record of why the item waited.
+
 # QubesOS/qubes-core-admin#1036: what the held revision needs before it can be queued
 
 The code is final: branch v3c/1036 on `main` e4f81ba1, three commits (9a518573 fixture, 534bc99e fix, 2a29fa62 test), tree 4207ceb7078d32d28ce309b858093929ac2214e8, shape round 3 clean (COUNCIL/RESUBMIT-V3-core-admin-PR-1036-rework/round-3). The bundle is `PR-1036/qubes-core-admin-1036.bundle` in this lane dir. What is missing is the live proof of this tree: the published one (`proofs/QubesOS__qubes-core-admin__expire-on-resume`, tracker a66993cb) ran with the separate-loop form of the hook.

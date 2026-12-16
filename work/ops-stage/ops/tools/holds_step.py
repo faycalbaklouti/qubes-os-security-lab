@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Once per hold verdict, resume a finished lane with its pre-judges' reasons, at most MAX_ROUNDS times per item."""
+import json
+import os
+import subprocess
+import sys
+
+L = '/home/user/sec/ledger'
+R = '/srv/qubes-lab/runs/completion-20261212'
+SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
+MAX_ROUNDS = 2
+HELD_ITEMS = r'''
+import json, os, glob, re, sys
+Q = sys.argv[1] if len(sys.argv) > 1 else '/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE'
+max_rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+RUNS = os.path.dirname(Q)
+out = {'lanes': {}, 'orchestrator': [], 'limit': []}
+for p in sorted(glob.glob(f'{Q}/verdicts/*.json')):
+    i = os.path.basename(p)[:-5]
+    item = f'{Q}/items/{i}.json'
+    if not os.path.exists(item) or any(os.path.exists(f'{Q}/{d}/{i}.md') for d in ('held', 'done')):
+        continue
+    try:
+        v = json.load(open(p)); lane = json.load(open(item)).get('lane') or ''
+        status = open(f'{RUNS}/{lane}/STATUS').readline().strip().lower()
+    except (ValueError, OSError):
+        continue
+    if v.get('decision') != 'hold' or not status.startswith(('done', 'blocked')) or os.path.getmtime(item) > os.path.getmtime(p):
+        continue
+    reason = str(v.get('reason') or '')
+    kind = 'reauthor' if re.search(r'lanes4', reason) and re.search(r'transcript|author', reason, re.I) else 'fix'
+    noted = f'{RUNS}/{lane}/holds-orchestrator-{i}.noted'
+    decisions = f'{RUNS}/{lane}/ORCHESTRATOR-DECISIONS.md'
+    if kind == 'fix' and re.search(r'orchestrator', reason, re.I):
+        decided = [ln.strip() for ln in (open(decisions).read().splitlines() if os.path.exists(decisions) else []) if i in ln]
+        if decided and os.path.getmtime(decisions) >= os.path.getmtime(p):
+            reason += ' The orchestrator decided (' + decisions + '): ' + ' '.join(decided)
+        else:
+            if not (os.path.exists(noted) and os.path.getmtime(noted) >= os.path.getmtime(p)):
+                open(noted, 'w').close()
+                tag_question = bool(re.search(r'\[(bug|sec|perf|feat):(low|mid|high)\]|\btag\b|\bpriority', reason, re.I))
+                target = json.load(open(item)).get('target') or ''
+                out['orchestrator'].append([i, lane, reason, target if tag_question else ''])
+            if not re.search(r'\b[Ll]ane [A-Z][A-Za-z0-9-]+ (should|must|needs)', reason):
+                continue
+    markers = sorted(glob.glob(f'{RUNS}/{lane}/holdfix-{i}-*.requested'))
+    if any(os.path.getmtime(m) >= os.path.getmtime(p) for m in markers):
+        continue
+    if len(markers) >= max_rounds:
+        if not (os.path.exists(noted) and os.path.getmtime(noted) >= os.path.getmtime(p)):
+            open(noted, 'w').close()
+            out['limit'].append([i, lane, reason])
+        continue
+    out['lanes'].setdefault(lane, []).append([i, kind, reason, len(markers) + 1])
+print(json.dumps(out))
+'''
+FIX = """The pre-judges held these items. Each reason, verbatim:
+
+{reasons}
+
+Fix each point the way the judge asks, following your brief and the current standards: PLAN.md and a `--kind plan` round before you change a text, the title in the prose round, every claim visible on the page it links, the `models` record complete with one key per step, tests in their own commits. Don't publish model lists or post anything. If a point needs a decision only the orchestrator can make, say so in the item's notes and leave that point.
+"""
+REAUTHOR = """The pre-judges held these items for authorship: a lanes4 lane wrote part of them, and no transcript of it exists (lanes4 can't be reached, and the 15 Dec 17:30Z backup is cut off before its lanes4 part). Each reason, verbatim:
+
+{reasons}
+
+Submitted code and text must be written by a Claude model, shown by a transcript, so write those parts again here. Keep the behaviour, the tests and the commit layout (tests in their own commits); read the current branch, the earlier lane's records and the maintainers' comments as the description of what the change must do, but write every changed line yourself in this session. Run the repository's tests on each commit as its CI does, then the shape round (`council.py --kind shape`) on the new tree and record `git rev-parse HEAD^{{tree}}`. If the tree changed, re-run the end-to-end check the proof records and update the proof folder and FACTS.md; rewrite a text only if a fact in it changed, through prose_writer.py and one cut-only prose round. Say in DECISION.md why the code was written again, and name this lane in `models` for what you wrote.
+"""
+CLOSE = "Then update each item file in place (the pipeline judges an item again once its file is newer than its hold) and write STATUS done.\n"
+
+
+def ssh(host, cmd, inp=None):
+    return subprocess.run(SSH + [host, cmd], input=inp, capture_output=True, text=True, timeout=180)
+
+
+def note_for(lane, items):
+    parts = [f'# {lane}: answer the pre-judges\' holds\n']
+    for kind, text in (('reauthor', REAUTHOR), ('fix', FIX)):
+        mine = [f'- {i} (automatic round {n}): {reason}' for i, k, reason, n in items if k == kind]
+        if mine:
+            parts.append(text.format(reasons='\n\n'.join(mine)))
+    return '\n'.join(parts + [CLOSE])
+
+
+def ask_priority_judge(item, target, reason):
+    name = 'PRIORITY-' + target.split('/', 1)[-1].replace('#', '-')
+    if ssh('aws', f'test -e {R}/{name}/VERDICT.md || test -e {R}/{name}/STATUS').returncode == 0:
+        return f'{name} exists'
+    brief = f'{L}/briefs/{name}.remote.md'
+    body = open(f'{L}/briefs/PRIORITY.template.md').read()
+    for key, value in (('{NAME}', name), ('{TARGET}', target), ('{ITEM}', item), ('{REASON}', reason)):
+        body = body.replace(key, value)
+    open(brief, 'w').write(open(f'{L}/briefs/REMOTE-LANE-HEADER.md').read() + body)
+    out = subprocess.run(['bash', f'{L}/remote_lane.sh', name, 'anthropic/claude-opus-5-5', 'high', brief], capture_output=True, text=True,
+                         timeout=240, env=dict(os.environ, WRITER_LANE='1', LANE_HOST='aws2'))
+    return (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
+
+
+def main():
+    found = json.loads(ssh('aws', f'python3 - {R}/JUDGE-QUEUE {MAX_ROUNDS}', HELD_ITEMS).stdout or '{}')
+    for i, lane, reason, target in found.get('orchestrator', []):
+        print(f'HOLDS-ORCHESTRATOR {i} (lane {lane}): {reason[:300]}', flush=True)
+        if target:
+            print(f'HOLDS-PRIORITY {i} {target}: {ask_priority_judge(i, target, reason)}', flush=True)
+    for i, lane, reason in found.get('limit', []):
+        print(f'HOLDS-LIMIT {i} (lane {lane}) after {MAX_ROUNDS} automatic rounds: {reason[:300]}', flush=True)
+    for lane, items in found.get('lanes', {}).items():
+        note = f'{L}/briefs/RESUME-{lane}-holds-auto.md'
+        open(note, 'w').write(note_for(lane, items))
+        out = subprocess.run(['bash', f'{L}/remote_resume.sh', lane, 'anthropic/claude-opus-5-5', 'high', note],
+                             capture_output=True, text=True, timeout=300)
+        last = (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
+        if 'REMOTE-RESUMED' in last:
+            ssh('aws', ' && '.join(f'touch {R}/{lane}/holdfix-{i}-{n}.requested' for i, _, _, n in items))
+        print(f'HOLDS-RESUME {lane} items={",".join(f"{i}:{k}" for i, k, _, _ in items)}: {last}', flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

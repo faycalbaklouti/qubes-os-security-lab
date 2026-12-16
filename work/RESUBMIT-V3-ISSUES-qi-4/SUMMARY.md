@@ -37,3 +37,28 @@ This lane rewrote the bodies of five of our open issues to the 15 and 16 Dec sta
 | #11398 | unknown | Gemini 4 Carbon | unknown; GPT 6.3 Astra (council) | Claude Opus 5.5 |
 
 This lane ran on Claude Opus 5.5 throughout, because Fable was unavailable at lane start (family.note). prose_writer.py reported `model=claude-opus-5-5` for all five bodies. I made the plans, fact sheets, proof READMEs, mechanical edits and restorations, also on Claude Opus 5.5. No text was written by Gemini.
+
+
+## 16 Dec hold answers (resume after the pre-judges' holds)
+
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-16T03:05Z (qubes-code-quality not needed, no code changed)
+
+The pre-judges held all five items, mainly because the proof pages had no per-step model list. Each item now has a full `models` record (finding, verification, proof page where this lane made it, review, text, kind judgement), taken from attribution.json with DEEP-ATTRIB.md and from this lane's transcript. This lane published nothing: the pipeline writes the proof pages' model tables from those records and moves the body links to that commit. Every PLAN.md now has a section that answers the hold, and each one went through a plan round before any text changed.
+
+| Issue | What changed | Council (item ...-hold) | Queue item |
+|---|---|---|---|
+| [#11386](https://github.com/QubesOS/qubes-issues/issues/11386) | Disclosure now says "AI agents found the bug, ran the steps and wrote this text". The records show an AI finder but not its model, so the sentence doesn't name Gemini 4 Carbon (the plan critic's point). | Plan round 1 blocking (3 points: 1 accepted, 2 rejected with reasons). Prose round 2 clean. | `RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11386.json`, updated |
+| [#11387](https://github.com/QubesOS/qubes-issues/issues/11387) | Only the models record. Title and body unchanged byte for byte. | Plan round 1 blocking (2 points: 1 accepted, 1 rejected). No prose round, because no text changed, as the pre-judge said. | `RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11387.json`, updated |
+| [#11398](https://github.com/QubesOS/qubes-issues/issues/11398) | The title (no `split-gpg:` prefix) is now through the council. Body tightened by the cuts. | Plan round 1 blocking (3: 1 accepted, 2 rejected). Round 2 blocking (a title read alone can't say what the fix does). Round 3 on title and body as read: clean. | `RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11398.json`, updated |
+| [#11408](https://github.com/QubesOS/qubes-issues/issues/11408) | Took the optional point. The Workaround line now says dom0 denied the request under that rule on the fixed install, and that changing the rule alone wasn't tested. | Plan round 1 blocking (1, rejected with reason). Prose round 2 clean. | `RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11408.json`, updated |
+| [#11412](https://github.com/QubesOS/qubes-issues/issues/11412) | New title, "Untrusted backup qube named disp-mgmt-<target> gets root in <target> [sec:mid]" (68 characters before the tag, was 103). The quoted Salt sentence now links its doc page. | Plan round 1 blocking (Gemini 4 Neon; GPT 6.3 Astra failed. 2 points: 1 accepted, 1 rejected). Round 2 blocking (title alone). Round 3 on title and body as read: clean. | `RESUBMIT-V3-ISSUES-qi-4-qubes-issues-11412.json`, updated |
+
+Notes for the judge:
+- Each plan round had one point I rejected: "check the generated proof-page table before approving". This lane can't do that, because the orchestrator said not to publish. Every item's notes ask the pre-judge to check the generated table against the item's `models` record.
+- Restorations after cuts, all recorded in RESPONSES.md: the "I reproduced this" clause in #11386, #11398, #11408 and #11412, and "that includes the target" in #11412. In #11398 I also restored the boundary sentence "The backend then vouches for the key towards other qubes that use it.", because style-check failed the security grounds without it. The same restore put back its split lead and its one-possessive wording from the round-2 input. After that, style-check gives 0 failures and 0 warnings on all five bodies with their titles.
+- #11412: the last round's reader asked whether paranoid mode is required or only what was tested. I left the text as it is, because a normal restore trusts the backup by design. This is noted in round-3 RESPONSES.md.
+- Nobody has quoted any of the five bodies. The snapshot of 16 Dec 03:03 UTC shows no new activity on any of them.
+- `issue-as-read.md` in #11398 and #11412 is the round-3 review artifact (title plus body). It isn't posted.
+
+Models in this resume: every step of this lane (plans, council answers, edits, restorations, models records, this summary) ran on Claude Opus 5.5. That is 39 assistant messages, all anthropic/claude-opus-5-5, with no fallback. Council critics: GPT 6.3 Astra in every round, except #11412's plan round, which Gemini 4 Neon did after GPT 6.3 Astra failed. No text was written by Gemini.
+

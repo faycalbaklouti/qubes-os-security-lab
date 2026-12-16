@@ -1,0 +1,97 @@
+KEYS ['__typename', 'number', 'title', 'body', 'state', 'createdAt', 'updatedAt', 'url', 'author', 'labels', 'comments', 'timelineItems']
+TITLE qubes-antievilmaid: ext4 label prefix check allows path traversal (aem/../../../...) during seal and unseal [bug:mid]
+STATE OPEN
+LABELS ['nodes']
+BODY-----
+### Qubes OS release
+
+Qubes OS 4.3 (`qubes-antievilmaid` `main` `c085d776`)
+
+### Brief summary
+
+`anti-evil-maid` checks `[[ "$LABEL" != "aem"* ]]` on the external AEM filesystem label and uses `$LABEL` inside path variables. Because ext4 labels can contain `/` (e.g., 16-byte `aem/../../../lib`) and `lsblk -r` prints `/` unescaped, a physically modified AEM stick causes `dom0`'s boot-time seal service to mount the stick over `/usr/lib` (when `dom0` has the default `aem` directory).
+
+### Steps to reproduce
+
+1. Format an AEM USB partition with ext4 label `aem/../../../lib` and keep sealed blobs reachable via symlink.
+2. Run `anti-evil-maid-seal` / `anti-evil-maid-unseal` path resolution.
+
+### Expected behavior
+
+Both seal and unseal reject labels containing `/` or `..`, refuse symlinks in AEM paths, and mount AEM media with `nosuid,nodev,noexec`.
+
+### Actual behavior
+
+The prefix check accepts `aem/../../../lib` and resolves outside the intended mount/state directory (container simulation confirmed mounting over `/usr/lib`; no live TPM boot or `dom0` code execution demonstrated).
+
+### Additional information
+
+Also fixes the slot glob bug.
+
+PR: https://github.com/QubesOS/qubes-antievilmaid/pull/49
+
+Container simulation with the real anti-evil-maid scripts, `lsblk` from util-linux 2.40.4 and a loop device; no TPM boot, no dom0 ([log](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11382/aem-label-mount-prefix.log)):
+
+```text
+lsblk from util-linux 2.40.4
+lsblk label: [aem/../../../lib]
+upstream prefix check: PASS (label accepted)
+seal:65 wrote /var/lib/secret.fre
+seal:71 TPM_DIR/LABEL -> /var/lib/lib
+seal:105 mounted on: /usr/lib
+new process sees: planted by evil maid
+aem_label_mount_harness.sh: Syncing to /mnt/anti-evil-maid/aem/../../../lib
+```
+
+Full output (verbatim; only lab host names removed):
+
+<details><summary>Label checks on main and with the fix</summary>
+
+```text
+=== /w/src/qubes-antievilmaid ===
+  label [aem]                accept
+  label [aem.rm=1]           accept
+  label [aem-usb2]           accept
+  label [aemABCDEFGHIJKLM]   accept
+  label [aem..]              accept
+  label [aem/../../../lib]   accept
+  label [aem/../x]           accept
+  label [aem x]              accept
+  new suffix C got slot 0 (0 and 1 taken)
+  no symlink check
+  bash -n ok
+=== /w/work/aem-v1 ===
+  label [aem]                accept
+  label [aem.rm=1]           accept
+  label [aem-usb2]           accept
+  label [aemABCDEFGHIJKLM]   accept
+  label [aem..]              accept
+  label [aem/../../../lib]   reject
+  label [aem/../x]           reject
+  label [aem x]              reject
+  new suffix C got slot 2 (0 and 1 taken)
+  v1 symlink check (pipefail) detected the link in 20/20 runs
+  bash -n ok
+=== /w/work/aem-v2 ===
+  label [aem]                accept
+  label [aem.rm=1]           accept
+  label [aem-usb2]           accept
+  label [aemABCDEFGHIJKLM]   accept
+  label [aem..]              accept
+  label [aem/../../../lib]   reject
+  label [aem/../x]           reject
+  label [aem x]              reject
+  new suffix C got slot 2 (0 and 1 taken)
+  v2 symlink check detected the link in 20/20 runs
+  bash -n ok
+```
+
+Full file: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/d99ad3fbd31c8735d513987f80ec8c77890721b6/proofs/QubesOS__qubes-issues__11382/aem-patch-checks.log
+
+</details>
+
+Written with AI assistance.
+
+COMMENTS-----
+"nodes"
+LINKED null

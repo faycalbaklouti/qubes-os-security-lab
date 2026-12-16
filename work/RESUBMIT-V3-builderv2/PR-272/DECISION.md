@@ -69,7 +69,7 @@ Lint ran as `.gitlab-ci.yml` runs it, in `fedora:40` (black at `-l80` on `qubesb
 |---|---|---|---|
 | `12fc331` (base) | 20 passed | 11 failed, 182 passed | black clean, mypy and shellcheck as below |
 | `2230c94` fix (tree `8b79ced5`) | 20 passed | the same 11 failed, 182 passed | identical to base |
-| `372000e` test (tree `02489d35`) | 21 passed | the same 11 failed, 183 passed | identical to base |
+| `372000e` test (tree `02489d35`) | 21 passed | the same 11 failed, 183 passed | the same findings as base, mypy's two lines in another order |
 | `372000e` with the script reverted | 1 failed (the new test), 20 passed | 12 failed | identical to base |
 | `da52b9d` (upstream) plus the new test | the new test fails | | |
 

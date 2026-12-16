@@ -8,7 +8,7 @@ One shared check replaces five handler guards. This merges cleanly with #81.
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-The repository's CI job in the qubesos-ci image passed 22 tests on main and 23 with this PR. Reverting the fix makes the new test fail. On a Qubes OS 4.3.2 machine with dom0 as the GUI qube, I installed packages built from main and from this branch in turn. Menu updates fell from 2 to 0 for an unnamed disposable and stayed at 2 for a named one. Menus for named disposables, app qubes and template clones worked the same in both, and so did icon colours after a label change. I found no measurable time difference. I didn't test a separate GUI qube or release4.3. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/09541636e0e51c2ea39bf70662f1fa2673874629/proofs/QubesOS__qubes-desktop-linux-common__83-revision/README.md
+The repository's CI job in the qubesos-ci image passed 22 tests on main and 23 with this PR. Reverting the fix makes the new test fail. On a Qubes OS 4.3.2 machine with dom0 as the GUI qube, I installed packages built from main and from this branch in turn. Menu updates fell from 2 to 0 for an unnamed disposable and stayed at 2 for a named one. Menus for named disposables, app qubes and template clones worked the same in both, and so did icon colours after a label change. I found no measurable time difference. I didn't test a separate GUI qube or release4.3. Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/149c39d2dde3d6e174494051d525e86c6d3d3a2a/proofs/QubesOS__qubes-desktop-linux-common__83-revision/README.md
 
 </details>
 

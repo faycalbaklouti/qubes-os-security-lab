@@ -1,0 +1,3 @@
+REPLACE "If a qube requests another port, such as `qvc.Webcam+dev-video1`, it still receives the stream from `/dev/video0`." WITH "A qube that requests any other port still receives video from `/dev/video0`." because step 4 gives the exact example.
+REPLACE "If there's no real webcam, run this in `webcam-qube` as root:" WITH "Without a physical webcam, run as root in `webcam-qube`:" because the shorter instruction keeps the condition, privilege and location.
+REPLACE "With the fix, the call exits with status 1 and sends 0 bytes. The normal share still streams." WITH "With the fix, the normal share still streams." because the folded trace already gives the patched exit status and byte count, but the regression result needs to stay visible.

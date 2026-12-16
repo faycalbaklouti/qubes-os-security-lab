@@ -22,3 +22,13 @@ guide read: qubes-core-agent-linux 2026-12-16T00:40:30Z (references/repos/qubes-
   left. No lock taken (no dom0 package swap).
 - Writer model for all texts: Claude Opus 5.5 through /srv/lanes/prose_writer.py (writer gate: Fable unavailable).
 
+
+- 02:03-03:17 #704 body: three writer runs; each session finished in about two minutes but omo didn't exit, so
+  prose_writer.py timed out twice; the third was released by TERM to the finished omo child (SUMMARY.md, TRACKER-NOTES.md 4).
+- Prose rounds: RV3CAL-704-PROSE r1-r2, RV3CAL-715-PROSE r1-r2, RV3CAL-712-PROSE r1-r3, all clean; folds condensed to five
+  sentences (15 Dec standard) between rounds; restorations listed in each RESPONSES.md.
+- 03:30 queue items RESUBMIT-V3-core-agent-linux-704, -712, -715 in JUDGE-QUEUE/items (pr-revision), each path, bundle and body
+  hash, head and tree checked on the lab host. #703 held (PR-703/HOLD.md), no item.
+- No context compaction happened in this session, so the skills were loaded once (first line of these notes).
+- 2026-12-16T03:32:33Z STATUS written.
+

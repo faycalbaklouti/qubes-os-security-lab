@@ -37,7 +37,7 @@ Tor sends every `HS_DESC` event to every control connection that subscribed to `
 - Ownership is per control connection: a second connection from the same workstation doesn't get the first connection's events.
 - The session drops an event that reaches `event_cb()` before it has read Tor's reply to the command. Tor sends the events the apps wait for only after a network round trip. The one event Tor writes together with a reply is `REQUESTED`, and no shipped profile passes it.
 
-## Verification (bold Testing and verification fold, three to five sentences; full logs on PROOF_URL)
+## Verification (bold Testing and verification fold, three to five sentences; full logs on https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ba1947ff4d4f24f70c10b662f8165ee5fb5c7467/proofs/Whonix__onion-grater__16-r2/README.md)
 
 - Where: Whonix 18.2.4.3 KVM images (CLI, signature checked), one gateway and two workstations, Tor 0.4.9.18, onion-grater running as the image's systemd service with the profile enabled by `onion-grater-add`. Arms: `master`, this commit, and this commit reverted (`git revert`). The image's onion-grater 3:14.4-1 was run too. Two full runs on the final tree gave the same results.
 - Before and after, 40_bisq, runs A and B: on `master` A got 37 and 38 events about B's onion and lookups, with this commit 0 and 0, reverted 37 and 39. 40_onionshare: 34, 0, 34 in both runs. The image's 3:14.4-1 gave 39 and 38 with 40_bisq. The counts vary because Tor uploads to a varying number of HSDirs before B removes its onion.

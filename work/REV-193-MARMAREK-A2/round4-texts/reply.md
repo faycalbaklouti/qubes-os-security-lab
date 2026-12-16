@@ -1,0 +1,5 @@
+I added your condition beside `is_mapped` in `validate_override_redirect()`, removing the X server queries from that check. I kept the request serial so a `MapNotify` predating the last `XMapWindow()` can't clear the pending flag.
+
+As with the reviewed version, an immediate remap with override-redirect stays managed while the window manager still holds the frame. Dropping the queries adds one more case. If the qube unmaps a minimized window and the user restores it from the taskbar, xfwm4 maps the window again. When the qube then maps it, qubes-guid sets the pending flag, but the window is already mapped, so X sends no `MapNotify`. The next remap with override-redirect stays managed, and its `MapNotify` clears the flag. In both cases the window can be override-redirect again after the qube unmaps it and the window manager releases it.
+
+Written with AI assistance (original patch by Gemini 4 Carbon, revision, live testing and reply by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon).

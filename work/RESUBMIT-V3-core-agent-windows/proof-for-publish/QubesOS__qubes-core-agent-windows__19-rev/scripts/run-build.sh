@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Runs on the lab host: sends the sources to the EWDK build VM and builds windows-utils#11, the agent at main and the #19 branch.
 set -uo pipefail
-A=/srv/qubes-lab/runs/completion-20261212/RESUBMIT-V3-core-agent-windows/build19
-KEY=/srv/qubes-lab/runs/completion-20261212/RESUBMIT-CODE-core-agent-windows/buildvm/win-build.key
+A=/srv/test/build19
+KEY=/srv/test/buildvm/win-build.key
 SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=30 -p 22449 user@127.0.0.1)
 SCP=(scp -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -P 22449)
 cd "$A" || exit 1
-echo "WORKING: RESUBMIT-V3-core-agent-windows - EWDK builds $(date -u +%FT%TZ)"
+echo "WORKING: test - EWDK builds $(date -u +%FT%TZ)"
 sha256sum src.tgz rv3-build.ps1
 "${SSH[@]}" 'powershell -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Force C:\rv3 | Out-Null; if (Test-Path C:\rv3\src) { Remove-Item -Recurse -Force C:\rv3\src }; if (Test-Path C:\rv3\out) { Remove-Item -Recurse -Force C:\rv3\out }; if (Test-Path C:\rv3\logs) { Remove-Item -Recurse -Force C:\rv3\logs }"'
 "${SCP[@]}" src.tgz rv3-build.ps1 user@127.0.0.1:C:/rv3/

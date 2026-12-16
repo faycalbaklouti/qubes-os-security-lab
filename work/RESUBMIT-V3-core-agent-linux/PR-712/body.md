@@ -10,7 +10,7 @@ QubesOS/qubes-builder-archlinux#83 fixes new images. Each PR works independently
 
 <details><summary><strong>Testing and verification</strong></summary>
 
-I tested makepkg builds of v4.3.48 with and without this commit on Qubes OS 4.3.2, each run on a fresh clone of the published archlinux 4.3.0-202608190001 template. With the control build, the key file stayed on the root volume and pacman installed the test package. With this commit, the key file was gone and pacman refused the package, even after a second upgrade, after a restart and in an app qube. On the repaired template, `pacman -Syu` upgraded 308 packages (exit 0), and a key added by hand before the upgrade still verified. R4.2 had only container keyring tests (full logs: PROOF_URL).
+I tested makepkg builds of v4.3.48 with and without this commit on Qubes OS 4.3.2, each run on a fresh clone of the published archlinux 4.3.0-202608190001 template. With the control build, the key file stayed on the root volume and pacman installed the test package. With this commit, the key file was gone and pacman refused the package, even after a second upgrade, after a restart and in an app qube. On the repaired template, `pacman -Syu` upgraded 308 packages (exit 0), and a key added by hand before the upgrade still verified. R4.2 had only container keyring tests (full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7a1e0a1f4f1a73c8031a62b511b9f952d4f95fc9/proofs/QubesOS__qubes-core-agent-linux__712-arch-keyring/README.md).
 
 </details>
 

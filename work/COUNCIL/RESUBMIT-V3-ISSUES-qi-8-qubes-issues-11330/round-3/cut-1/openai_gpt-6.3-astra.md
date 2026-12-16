@@ -1,0 +1,3 @@
+REPLACE "The daemon exits before it shows any window of the qube." WITH "None of the qube's windows appear." because the previous sentence already states that the daemon aborts.
+REPLACE "Run these in dom0 as the desktop user." WITH "Run as the desktop user in dom0." because the numbered commands make the object clear.
+REPLACE "QubesOS/qubes-gui-daemon#191 fixes both cases. With it, all 1000 values are set, and the empty element is refused with exit status 1" WITH "With QubesOS/qubes-gui-daemon#191, the daemon sets all 1000 values and rejects the empty element with exit status 1" because the two outcomes already show that the PR fixes both cases.

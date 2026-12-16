@@ -1,0 +1,1 @@
+- RESUBMIT-V3-core-admin-PR-1000: the skeptical priority judge decided the tag [sec:mid] on 16 Dec (R/PRIORITY-11318/VERDICT.md, which covers QubesOS/qubes-issues#11318 and QubesOS/qubes-core-admin#1000). The title ends with [sec:mid], not [sec:high], and the security grounds stay in the first lines.

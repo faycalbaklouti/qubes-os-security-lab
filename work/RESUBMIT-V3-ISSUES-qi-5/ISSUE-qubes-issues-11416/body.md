@@ -39,7 +39,7 @@ Salt reports success, the call creates the qube `test`, and `admin-global-rwx` s
 - Cause: the state appends policy lines for the current `admin-global-permissions` value but never removes old ones.
 - Workaround: delete the three sys-gui lines from `/etc/qubes/policy.d/include/admin-global-rwx` by hand. If you removed `admin-global-permissions` from pillar, also delete any sys-gui lines from `admin-global-ro`.
 - Fix: QubesOS/qubes-mgmt-salt-dom0-virtual-machines#102 (open) removes the leftover lines.
-- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/001b2a063060b81f96a6f313f1fb178d2a936c50/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md
+- Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/9bd0b3a83206efc010a06de472701941d034ebd0/proofs/QubesOS__qubes-mgmt-salt-dom0-virtual-machines__gui-global-permissions/README.md
 - Related: #11323
 
 <details><summary>Decisive lines (stock 4.3.19-1, after the change to ro and the second highstate)</summary>

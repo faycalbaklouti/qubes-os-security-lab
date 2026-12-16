@@ -1,25 +1,12 @@
 diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
-index 927f685..99e3277 100644
+index 927f685..e8c9f56 100644
 --- a/qubessalt/__init__.py
 +++ b/qubessalt/__init__.py
-@@ -23,6 +23,7 @@
- import logging
- import multiprocessing
- import os
-+import secrets
- import shlex
- import signal
- import tempfile
-@@ -143,22 +144,19 @@ def salt_call(self, command='state.highstate', return_output=False):
-         appvmtpl = self.mgmt_template
- 
-         name = 'disp-mgmt-{}'.format(self.vm.name)
--        # name is limited to 31 chars
--        if len(name) > 31:
--            name = name[:31]
-+        # always create a new DispVM, with a random suffix to make the name
-+        # unique; name is limited to 31 chars
-+        name = '{}-{}'.format(name[:22].rstrip('-'), secrets.token_hex(4))
+@@ -146,23 +146,20 @@ def salt_call(self, command='state.highstate', return_output=False):
+         # name is limited to 31 chars
+         if len(name) > 31:
+             name = name[:31]
++        # never use an existing qube: the DispVM gets root in the target
 +        dispvm = self.app.add_new_vm('DispVM',
 +            template=appvmtpl,
 +            label=appvmtpl.label,
@@ -40,19 +27,26 @@ index 927f685..99e3277 100644
 -        try:
              qrexec_policy(dispvm.name, self.vm.name, True)
              initially_running = self.vm.is_running()
-             if not dispvm.is_running():
-@@ -242,7 +240,13 @@ def salt_call(self, command='state.highstate', return_output=False):
+-            if not dispvm.is_running():
+-                dispvm.start()
++            dispvm.start()
+             # Workaround for https://github.com/saltstack/salt/issues/60003
+             salt_fixup = b"""
+ if [ -e /etc/fedora-release ]; then
+@@ -242,8 +239,14 @@ def salt_call(self, command='state.highstate', return_output=False):
                  qrexec_policy(dispvm.name, self.vm.name, False)
                  try:
                      dispvm.kill()
 -                except (qubesadmin.exc.QubesVMNotStartedError,
+-                        qubesadmin.exc.QubesDaemonNoResponseError):
 +                except qubesadmin.exc.QubesVMNotStartedError:
 +                    # never started, so auto_cleanup won't remove it
 +                    try:
 +                        del self.app.domains[dispvm.name]
-+                    except qubesadmin.exc.QubesVMNotFoundError:
++                    except qubesadmin.exc.QubesVMNotHaltedError:
++                        # qubesd completed a start that was interrupted here
 +                        pass
-+                except (qubesadmin.exc.QubesVMNotFoundError,
-                         qubesadmin.exc.QubesDaemonNoResponseError):
++                except qubesadmin.exc.QubesDaemonNoResponseError:
                      pass
              finally:
+                 signal.pthread_sigmask(signal.SIG_UNBLOCK, EXIT_SIGNALS)

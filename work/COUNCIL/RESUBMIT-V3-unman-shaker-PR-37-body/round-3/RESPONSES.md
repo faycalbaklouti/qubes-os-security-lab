@@ -2,7 +2,9 @@
 
 Input `body-r3.md`: a new text by `prose_writer.py` (item `RESUBMIT-V3-unman-shaker-PR-37-r3`, model claude-opus-5-5),
 written from FACTS.md as revised after the plan round (`COUNCIL/RESUBMIT-V3-unman-shaker-PR-37-plan/round-1`), plus
-the disclosure sentence, which I add. Context for this round: FACTS.md and TEXT-LIMITS.md.
+the disclosure sentence, which I add. Context for this round: FACTS.md and TEXT-LIMITS.md. The text is the writer
+session's final message: the session finished at 03:06:49Z, but the tool's wrapper timed out at 1800 s and wrote no
+output file (lane `PR-37/WRITER-MODEL.txt` and `logs/writer-37-r3.log`).
 
 Cut critic and reader: GPT 6.3 Astra. RESULT clean, 9 cuts applied, the reader restated the lead.
 

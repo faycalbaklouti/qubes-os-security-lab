@@ -1,0 +1,1 @@
+- RESUBMIT-V3-ISSUES-qi-5-qubes-issues-11354: the skeptical priority judge decided the tag [bug:low] on 16 Dec (R/PRIORITY-qubes-issues-11354/VERDICT.md, which covers QubesOS/qubes-issues#11354 and QubesOS/qubes-vmm-xen#226). The new title ends with [bug:low], the body has no security-grounds part, and the PR lane for qubes-vmm-xen#226 uses the same tag.

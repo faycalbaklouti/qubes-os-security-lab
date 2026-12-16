@@ -23,5 +23,5 @@ Commands, in a clone of faycalbaklouti/qubes-core-qubesdb with upstream main fet
         origin HEAD:fix/dom0-quotas-and-nonblocking-vchan
 
 Then: re-read the PR (head, comments, reviews); edit the title to title.txt and the body to body.md in place (after the
-publisher has replaced PROOF_URL with the proof permalink); log each action with log_action.sh. No reply: nobody asked
+publisher has replaced https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5238280092d1f9cd487da684f32199292045e990/proofs/QubesOS__qubes-core-qubesdb__88-rev2/README.md with the proof permalink); log each action with log_action.sh. No reply: nobody asked
 for the change.

@@ -19,7 +19,7 @@ One commit that replaces the PR's only commit, `b15804d8c85a8284884bb9496abf098b
 
 ## Steps
 
-1. Re-read the PR. Expected: open, head still `b15804d`, no review, no review comment, no comment, `main` still at `f5da609`. That was the state in the GitHub snapshot of 01:58 UTC on 16 Dec and on `git ls-remote` at 02:57 UTC. If somebody has written since, stop: what they asked for comes first, and it goes back to this lane.
+1. Re-read the PR. Expected: open, head still `b15804d`, no review, no review comment, no comment, `main` still at `f5da609`. That was the state in the GitHub snapshot of 03:03 UTC on 16 Dec and on `git ls-remote` at 03:33 UTC, where the fork branch `faycalbaklouti/qubes-qubes-release` `fix/remove-extra-rpm-keys` was also at `b15804d`. If somebody has written since, stop: what they asked for comes first, and it goes back to this lane.
 2. In a clone of the fork `faycalbaklouti/qubes-qubes-release`: `git fetch <bundle> fix/remove-extra-rpm-keys` and check out `FETCH_HEAD`. Compare `git rev-parse 'HEAD^{tree}'` with the tree above and `git log -1 --format='%an <%ae> | %cn <%ce>'` with the identity above.
 3. Sign the commit with C639016166787AC6 (`git commit --amend --no-edit -S`). Check the tree hash again; it must not change. Check that `git log -1 --format=%B` equals `PR-38/commit-message.txt` (plus the final newline `git log` prints) and has no `Co-authored-by` or other trailer.
 4. `git push --force-with-lease=fix/remove-extra-rpm-keys:b15804d8c85a8284884bb9496abf098b635af454 <fork> HEAD:fix/remove-extra-rpm-keys`. It is a force-push because the PR has one commit and no review. Don't add a second commit.
@@ -45,5 +45,5 @@ One commit that replaces the PR's only commit, `b15804d8c85a8284884bb9496abf098b
 
 - Decision and plan: `PR-38/DECISION.md`, `PR-38/PLAN.md`.
 - Council: round 1 (plan) and round 2 (patch) in `COUNCIL/RESUBMIT-V3-qubes-release-PR-38/`, both clean, critic GPT 6.3 Astra; shape round in `COUNCIL/RESUBMIT-V3-qubes-release-PR-38-shape/round-1/`, clean, `ship`, with `TREE.txt` for tree `f125f303`; prose round in `COUNCIL/RESUBMIT-V3-qubes-release-PR-38-prose/round-1/`. Every round has its `RESPONSES.md`.
-- Checker output: `PR-38/style-shape.txt` and `PR-38/style-commit-msg.txt` (0 failures, 0 warnings each), `PR-38/style-body.txt`.
+- Checker output: `PR-38/style-shape.txt` and `PR-38/style-commit-msg.txt` (0 failures, 0 warnings each), `PR-38/style-body.txt` (0 failures, 0 warnings).
 - Live run: `PR-38/live-e2e-20261216.log` (the published copy in the proof folder uses neutral work-folder names).

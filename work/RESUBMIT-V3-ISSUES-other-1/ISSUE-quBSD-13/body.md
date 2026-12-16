@@ -22,7 +22,7 @@ On FreeBSD 14.5, I used Xvfb as the host display and xdotool to drive two Xephyr
 - plain `v`, Ctrl never pressed: denied on both
 - Ctrl+V and Shift+Insert: served on both
 
-I didn't test jailed GUI apps under Xorg. I installed quBSD by hand. The scripts, logs and environment are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/05c121f10b0fbd61e8dc7a9573707b7250bbc657/proofs/BawdyAnarchist__quBSD__14-rebase-ff1a077/README.md).
+I didn't test jailed GUI apps under Xorg. I installed quBSD by hand. The scripts, logs and environment are on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/6a2a079081ef079de218e89360f808d807e937a5/proofs/BawdyAnarchist__quBSD__14-rebase-ff1a077/README.md).
 
 </details>
 

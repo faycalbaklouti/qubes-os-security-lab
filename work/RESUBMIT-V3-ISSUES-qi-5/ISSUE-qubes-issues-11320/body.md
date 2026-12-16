@@ -4,7 +4,7 @@ R4.3 (qubes-core-agent-networking-4.3.48-1.fc44 in sys-firewall)
 
 ### Brief summary
 
-A net qube forwards new, unsolicited packets from its uplink out of any interface that doesn't lead to a downstream qube. Examples include a VPN tunnel, a container bridge or a second network card. Downstream interfaces (vif*) are filtered.
+The Qubes firewall of a net qube lets new, unsolicited packets from its uplink out of any interface that doesn't lead to a downstream qube. Examples include a VPN tunnel, a container bridge or a second network card. Downstream interfaces (vif*) are filtered.
 
 ### Steps to reproduce
 
@@ -34,17 +34,16 @@ sys-firewall drops the pings, and the counter stays at 0 packets.
 
 ### Actual behavior
 
-All 3 pings went out of wg_test0:
+The counter on wg_test0 recorded all 3 packets:
 ```
 		oifname "wg_test0" ip saddr 10.200.0.1 ip daddr 10.200.0.2 counter packets 3 bytes 252
 ```
 
 ### Additional information
 
-- Cause: the forward chain of the qubes-firewall table has policy drop, but its rule `iifname != "vif*" accept` exempts everything that doesn't come from a vif interface. The forward chain of the qubes table has policy accept, so nothing stops these packets. Code: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L658-L664
-- The exemption came with the fixes for #3644 and #8222. A fix must preserve their support for container bridges and NetworkManager shared hotspots.
-- Fix: QubesOS/qubes-core-agent-linux#705 (open). The forward chain of the qubes table drops by default and accepts forwarding only from downstream qubes, NetworkManager shared hotspots and local bridges.
-- Workaround: none tested.
+- Cause: the `qubes-firewall` table drops forwarded packets by default, but it exempts packets that don't arrive on a vif interface. The `qubes` table accepts them by default, so nothing stops these packets. Code: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/qubesagent/firewall.py#L658-L664
+- A fix must keep container bridges and NetworkManager shared hotspots working (see #3644 and #8222).
+- Fix: QubesOS/qubes-core-agent-linux#705 (open).
 - Proof (a run of these steps on stock packages, 14 Dec 2026): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/2bf6355e689efe19b9218464c5a6989d1f0a7025/proofs/QubesOS__qubes-issues__11320__stock-4.3.48/README.md
 
 <details><summary>Decisive lines from the run</summary>

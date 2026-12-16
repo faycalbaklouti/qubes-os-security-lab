@@ -1,0 +1,5 @@
+DELETE "Anti Evil Maid accepts a USB stick with a crafted label at boot, and its sealing service then mounts the stick over /usr/lib." because the title and the next two sentences already describe both actions.
+REPLACE "the unseal step accepts the stick and only fails to unseal, so no secret is shown." WITH "AEM accepts the USB stick but fails to unseal, so no secret is shown." because this removes the repeated use of “unseal” and identifies the stick.
+REPLACE "I reproduced this in a Fedora 41 VM with an emulated TPM 2.0. I did not boot Qubes OS." WITH "I reproduced this in a Fedora 41 VM with an emulated TPM 2.0, without booting Qubes OS." because one sentence preserves the test scope and limitation.
+REPLACE "I filed this as a bug and not as a security issue." WITH "This is a bug, not a security issue." because the filing decision needs no narration and the next sentence gives the grounds.
+REPLACE "The stock boot is in trace-stock.txt there." WITH "See `trace-stock.txt` for the stock boot." because the preceding sentence already links the proof page.

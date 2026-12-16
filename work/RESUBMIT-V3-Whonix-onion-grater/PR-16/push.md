@@ -39,7 +39,7 @@ One commit that replaces the PR's two commits (`9a658c5`, `aecec285`). It keeps 
    git push --force-with-lease=fix/regex-anchor-isolation-and-merger:aecec285eff460ff3c7ee934ba6c7378755ced05 origin HEAD:fix/regex-anchor-isolation-and-merger
    ```
 
-5. Publish the proof folder `proof-for-publish/Whonix__onion-grater__16-r2/` from the lane dir and put the permalink of its README where `body.md` and the issue text say `PROOF_URL`.
+5. Publish the proof folder `proof-for-publish/Whonix__onion-grater__16-r2/` from the lane dir and put the permalink of its README where `body.md` and the issue text say `https://github.com/faycalbaklouti/qubes-os-security-lab/blob/ba1947ff4d4f24f70c10b662f8165ee5fb5c7467/proofs/Whonix__onion-grater__16-r2/README.md`.
 6. Apply the issue-edit item for #15 (`RESUBMIT-V3-Whonix-onion-grater-ISSUE-15`) in the same session, so the PR's `Fixes #15` matches the issue.
 7. Set the title and replace the PR body with `body.md` (written again from FACTS.md, not edited on top of the old body). No reply is owed to anyone.
 

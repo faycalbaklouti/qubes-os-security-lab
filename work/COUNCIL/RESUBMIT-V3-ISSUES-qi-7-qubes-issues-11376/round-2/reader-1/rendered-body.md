@@ -1,0 +1,41 @@
+### Qubes OS release
+
+R4.3 (qubes-core-agent-networking 4.3.48). Upstream main has the same code.
+
+### Brief summary
+
+When a net qube changes DNS servers, client queries on existing UDP sockets or TCP/53 connections still go to the old server. This also happens when NetworkManager changes DNS on a network switch or when removing the server should make the net qube drop DNS. Programs that open a new socket for each query get the new rule.
+
+### Steps to reproduce
+
+Run in dom0. I used Qubes OS 4.3.2 with fedora-44-xfce as the default template. Step 2 empties resolv.conf because qubes-setup-dnat-to-ns prefers resolved's global servers, which here are the Qubes DNS addresses.
+
+1. `qvm-create --class AppVM --label red --prop provides_network=True netqube ; qvm-create --class AppVM --label red --prop netvm=netqube client ; qvm-start netqube client`
+2. `qvm-run -u root -p netqube 'printf "" > /etc/resolv.conf && resolvectl dns eth0 192.0.2.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns'`
+3. `qvm-run -p client "python3 -c 'import socket, time; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); [(s.sendto(b\"q\", (\"10.139.1.1\", 53)), time.sleep(0.5)) for i in range(80)]'" &`
+4. `sleep 5; qvm-run -u root -p netqube 'resolvectl dns eth0 198.51.100.53 && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53'`
+5. `sleep 5; qvm-run -u root -p netqube "resolvectl dns eth0 '' && sleep 1 && /usr/lib/qubes/qubes-setup-dnat-to-ns && nft list chain ip qubes dnat-dns && conntrack -L -p udp -d 10.139.1.1 --dport 53"`
+
+Afterwards, remove the two qubes.
+
+### Expected behavior
+
+After step 4, the entry for 192.0.2.53 disappears and new packets go to 198.51.100.53. After step 5, the net qube drops them.
+
+### Actual behavior
+
+After each change, the rule updates but the existing conntrack entry still sends the client's packets to 192.0.2.53.
+
+### Additional information
+
+I suspect qubes-setup-dnat-to-ns loads the new chain without clearing existing conntrack entries: https://github.com/QubesOS/qubes-core-agent-linux/blob/573c5c057134b6966c2d507e671d7f55dfbd5e1b/network/qubes-setup-dnat-to-ns#L141-L151. Tracked flows keep their NAT mapping, and qubes-accel offloads them.
+
+In my run, 192.0.2.53 never answered, so the entry stayed unreplied. Its reply direction shows the destination. The fix PR confirmed delivery using stand-in DNS servers at both addresses on bare-metal Qubes OS 4.3.2 with the released 4.3.48 package. The old server kept receiving the client's UDP queries, 21 after the switch and 20 in drop mode. It also received all 24 messages of an open TCP/53 connection: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/45bb8ffe83c50a19f3171df1a3eb1cefc30ea542/proofs/QubesOS__qubes-core-agent-linux__711/README.md
+
+QubesOS/qubes-core-agent-linux#711 fixes this by deleting the port-53 conntrack entries for the Qubes DNS addresses after a DNS change.
+
+I used resolvectl and didn't test IPv6 DNS servers or changes made by NetworkManager. The steps, script and full log of this run are on the [proof page](PROOF_URL).
+
+[collapsed: Rule and conntrack after steps 4 and 5]
+
+Written with AI assistance: AI models found the bug, ran the steps on a Qubes OS 4.3.2 test install and wrote this text, and nobody checked it by hand.

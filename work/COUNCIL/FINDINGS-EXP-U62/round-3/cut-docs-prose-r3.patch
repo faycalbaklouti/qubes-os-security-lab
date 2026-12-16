@@ -1,0 +1,597 @@
+diff --git a/audit/tcb/historical-qsb-gap-components.md b/audit/tcb/historical-qsb-gap-components.md
+index b182ac369..ecdf777fe 100644
+--- a/audit/tcb/historical-qsb-gap-components.md
++++ b/audit/tcb/historical-qsb-gap-components.md
+@@ -22,7 +22,7 @@ All **8 historical-QSB target repository groups**, **6 recent QSB advisories** (
+ | **03 — MEDIUM** | **In Threat Model** (`QSB-118` Variant: `DstVM` $\rightarrow$ `dom0` / `SrcVM` UI Spoofing) | `qubes-core-admin-linux`, `qubes-core-agent-linux`, `qubes-linux-utils` (`a760ba7`) | `sanitize_remote_filename()` strips `"` and control bytes after `QSB-118` but leaves `<`, `>`, `&` intact, and `qfile-dom0-agent` / `gui-fatal` invoke `zenity --warning --text` without `--no-markup`, allowing untrusted destination VMs to inject Pango markup/links or blank out copy-error dialogs; `unpack.c:263` also negates `-EILSEQ` backwards and closes `AT_FDCWD`. | **Default ON** whenever GUI file copy fails (`qvm-copy` in VMs; `qfile-dom0-agent` in `dom0` with `PROGRESS_TYPE=gui`). |
+ | **04 — MEDIUM** | **In Threat Model (Opt-In)** (`AppVM` $\rightarrow$ `sys-usb` / FIDO2 Token Lockout) | `qubes-app-u2f` (`c3e581b` / `v2.0.8`) | `QSB-120` `allowList` trimming is intact, but `ctap.ClientPin` (`@anyvm sys-usb allow`) forwards `setPIN`/`changePIN`/`getPinToken` without subcommand filtering — letting any permitted qube set a PIN on an un-PINned FIDO2 key or burn all 8 PIN retries (permanently locking the hardware token without user touch) — plus unbounded `sys.stdin.buffer.read()` DoS in `sys-usb`. | **Opt-In** (`qubes-u2f-dom0` / CTAP proxy not installed by default; active once enabled). |
+ | **05 — MEDIUM** | **In Threat Model (Availability)** (`AppVM` $\rightarrow$ `dom0` Audio Daemon Crash) | `qubes-gui-daemon/pulse` (`origin/main` `9d1dc96`) | During `dom0` PulseAudio/PipeWire reconnect (`pulseaudio_reconnect()`), `u->play_stream` and `u->rec_stream` are set to `NULL` while vchan watchers remain active; untrusted VM vchan data dereferences `NULL` in `pa_stream_writable_size()` / `pa_stream_cork()`, crashing `pacat-simple-vchan` in `dom0`. | **Upstream `origin/main`** (already fixed on local `fix/security-hardening` `8d1ecfd`). |
+-| **06 — LOW-MEDIUM** | **Defense-in-Depth / `dom0` GUI Robustness** | `qubes-manager` (`4.3.25`) & `qubes-desktop-linux-manager` (`4.3.26`) | (a) `qubesmanager/restore.py` passes unescaped untrusted `backup_vm` stderr into Qt RichText `QMessageBox.warning` / `QTextEdit`; (b) `qui/updater/progress_page.py:318` and `qvm_template_gui.py:618` call strict UTF-8 `.decode()`, crashing `qubes-update-gui` / `qvm-template-gui` on non-UTF-8 or chunk-split multi-byte output. | **Default ON** when running GUI Backup Restore, Qubes Updater, or Template Manager in `dom0`. |
++| **06 — LOW-MEDIUM** | **Defense-in-Depth / `dom0` GUI Robustness** | `qubes-manager` (`4.3.25`) & `qubes-desktop-linux-manager` (`4.3.26`) | (a) `qubesmanager/restore.py` passes unescaped untrusted `backup_vm` stderr into Qt RichText `QMessageBox.warning` / `QTextEdit`; (b) `qui/updater/progress_page.py:318` and `qvm_template_gui.py:618` call strict UTF-8 `.decode()`, crashing `qubes-update-gui` / `qvm-template-gui` on non-UTF-8 or chunk-split multi-byte output. **Correction, 16 December 2026:** the [audit notes](../../docs/audits/exp-u62-2026-12-15.md) downgrade the updater half of (b): neither a qube nor the UpdateVM can send it such bytes. | **Default ON** when running GUI Backup Restore, Qubes Updater, or Template Manager in `dom0`. |
+ | **07 — LOW** | **Outside Threat Model (Intra-VM Client)** | `qubes-app-linux-img-converter` (`a2a9324` / `v1.2.19`) | `Image.get_through_dvm()` splits arbitrary local filenames on `:` and passes `dst` directly to `gm convert`, while Nautilus wrapper scripts omit `--` on `mv -f` and `qimg-convert-client`. | Intra-VM client only (DispVM conversion server is isolated and bounds-checked). |
+ 
+ ---
+@@ -128,6 +128,8 @@ All **8 historical-QSB target repository groups**, **6 recent QSB advisories** (
+ 
+ ### Finding 06 [LOW-MEDIUM — `dom0` Management GUI Hardening]: Qt RichText HTML Injection in `qubes-backup-restore` & Unhandled `UnicodeDecodeError` Crashes in `qubes-update-gui` / `qvm-template-gui`
+ 
++> **Correction, 16 December 2026:** the updater half of item 2 below is downgraded. Neither a qube nor the UpdateVM can send the updater invalid UTF-8. `qubes-vm-update` keeps only printable ASCII from qubes. `qubes-dom0-update` passes the output of the UpdateVM through the escape filter of `qvm-run`. That filter turns each byte above 0x7E into `_`. In a re-check on 15 December 2026, a qube that sent invalid UTF-8 on both streams left 0 bytes above 0x7E in the stream the window reads, on 4.3.26 and on `main`. Only the output of dom0's own commands could still reach the strict `.decode()`. Item 1 and the `qvm-template-gui` half of item 2 weren't re-checked. The [audit notes](../../docs/audits/exp-u62-2026-12-15.md) and the [filtering record](../../proofs/QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/README.md) have the evidence.
++
+ - **Exact Source Citations:**
+   1. `qubes-manager/qubesmanager/restore.py:73-82, 267-268, 285-290` + `qubes-core-admin-client/qubesadmin/backup/restore.py:1049-1051, 1274-1284`: `backup/restore.py` reads up to `MAX_STDERR_BYTES` from untrusted `backup_vm` `qubes.Restore` stderr (with `filter_esc=False` default at `qubesadmin/app.py:993`) into `QubesException`, and `qubesmanager/restore.py:80-82` prepends `'<b><font color="red">Finished with errors!</font></b><br />'` before passing the unescaped text to `QMessageBox.warning()` (`:267`) and `QTextEdit` (`:268, 290`), enabling Qt HTML injection in `dom0`.
+   2. `qubes-desktop-linux-manager/qui/updater/progress_page.py:264-270, 295-298, 316-319`: `_sanitize_line()` calls `untrusted_line.decode()` (strict UTF-8) on VM update stdout/stderr, crashing the update task on any non-UTF-8 byte. `qubesmanager/qvm_template_gui.py:615-618, 623-625` similarly calls `proc.stdout.read(100)` + `.decode('UTF-8')` (crashing whenever a multi-byte UTF-8 sequence crosses a 100-byte read boundary) and feeds unescaped `status_text` to `textEdit.setHtml()`.
+diff --git a/docs/audits/exp-u62-2026-12-15.md b/docs/audits/exp-u62-2026-12-15.md
+new file mode 100644
+index 000000000..ad6598719
+--- /dev/null
++++ b/docs/audits/exp-u62-2026-12-15.md
+@@ -0,0 +1,117 @@
++# Audit notes: what an updated qube can send to dom0 through the update tools, 15 December 2026
++
++A qube being updated can't send escape sequences or other non-printable bytes to dom0 through `qubes-vm-update` or the Qubes Update window. In the tests, it also couldn't make its output or status appear under the name of another qube. That held in two runs on Qubes OS 4.3.2, with its 4.3.26 packages and with the `main` branches. The audit confirmed two bugs without security impact: the window on `main` stops on a 64 KiB output line, and `qubes-vm-update --no-progress --show-output` drops or doubles the error output of a failed update. It refuted a third claim, about the updates tray, and it downgrades the updater half of Finding 06(b) in our [historical QSB gap notes][f06].
++
++## What was audited
++
++| Component | Read at | Installed on both test machines |
++|---|---|---|
++| qubes-core-admin-linux: `qubes-vm-update`, `vmupdate/`, `qubes-dom0-update` | `main` `f2120f69f8fa`, `release4.3` `261db2ec539d` | qubes-core-dom0-linux-4.3.26-1.fc41 |
++| qubes-desktop-linux-manager: the Qubes Update window and the updates tray | `main` `364dc8a94d3d`, `release4.3` `abed786495fb` | qubes-desktop-linux-manager-4.3.26-1.fc41 |
++| qubes-core-admin: `qubes.NotifyUpdates` and `updates-available` | `main` `a9419362d5b9` | qubes-core-dom0-4.3.53-1.fc41 |
++| qubes-core-admin-client: `qvm-run` and `QubesVM` | `main` `1fa992e94c71` | qubes-core-admin-client-4.3.36-1.fc41 |
++| qubes-core-qrexec: the output filter that `qvm-run` uses | `main` `af105736920a` | not recorded |
++| qubes-core-agent-linux: the update check in qubes | `main` `573c5c057134` | not recorded |
++
++On 16 December 2026 `main` of qubes-core-admin-linux was at `3cddca7`. Its new commits change how qubes are shut down and how `qubes-dom0-update` checks package keys, but not the code these notes cite. The files read in the other repositories were unchanged on their `main` branches.
++
++## How
++
++Two models ran separate harnesses on Qubes OS 4.3.2: first on bare metal with KSM off, then in a KVM guest with KSM off in dom0 and on at the host. No result here depends on timing or memory.
++
++Both runs used the 4.3.26 packages, checked with `rpm -V` before and after, and ran the `main` code from copies on the Python path. Both updated a throwaway StandaloneVM and TemplateVM that replaced the update agent copied in by dom0 with a stand-in. Root in a template or standalone can do the same, so the stand-in plays a compromised qube. The second run used independently written probes. Both branches were reviewed for every path, without fuzzing.
++
++## Findings
++
++| # | Finding | Verdict | Where it went |
++|---|---|---|---|
++| 1 | Through `qubes-vm-update`, no qube can put non-printable bytes into dom0, or its text under another qube | confirmed in every tested case on 4.3.26 and `main`, no issue found | [filtering record][p-filter] |
++| 2 | The Qubes Update window on `main` stops on a 64 KiB line | confirmed, `main` only, `bug:low` | tracker only, [stall record][p-stall] |
++| 3 | A failed update loses or doubles its error output with `--no-progress` | confirmed, `bug:low` | tracker only, [error output record][p-stderr] |
++| 4 | The updates tray keeps stale entries because it mixes objects and names | refuted, not a bug | [tray record][p-tray] |
++| 5 | Finding 06(b): update output from qubes that isn't UTF-8 crashes the updater | downgraded, qubes can't send such bytes | [corrected in place][f06] |
++| 6 | A qube can add lines that look like dom0's to its own dom0 log | confirmed, no security impact | [filtering record][p-filter] |
++| 7 | Items the first run listed as already known | confirmed as known | [below](#already-known) |
++
++## Finding 1: what a qube can send
++
++In the second run, the stand-in printed CSI, OSC and DCS sequences, 8-bit and UTF-8-encoded C1 controls, C0 controls, Unicode direction and zero-width characters, invalid UTF-8 and lines with fake prefixes. It printed them on both streams and into its agent log. Across five modes on both branches, the terminal, the piped output and the three dom0 logs held 0 ESC bytes and 0 bytes above 0x7E. All 12 fake template or dom0 prefixes appeared under the standalone's prefix. The template got only its own status lines. The first run, with other probes, found the same on a terminal and over pipes.
++
++`qubes-vm-update` keeps only printable ASCII from qubes and writes the qube name in front of every line itself. `qubes-dom0-update` shows the output of the UpdateVM through a filter in `qvm-run`. That filter turned ESC, C1 and 0xFF bytes from a qube into `_`. It passed BEL, CR, BS and TAB, as it allows by design.
++
++## Finding 2: the window on `main` stops on a 64 KiB line
++
++Since commit [`5bcf944`][c5bcf944] of July 2026, the window reads the output of the update command with an asyncio line reader, whose default limit is 64 KiB. A 65,536-byte line from a qube arrives with its dom0 prefix as 65,561 bytes. The reader raises `ValueError`, and the update task ends without showing "Update finished" or enabling Next. The 4.3.26 window reads with blocking calls that have no line limit, and it finishes.
++
++Neither a release tag nor `release4.3` contains the commit. It isn't a security issue, because a qube being updated can already keep the window waiting. A GitHub search on 16 December 2026 found no report. [QubesOS/qubes-issues#8742][i8742] describes a different hang in R4.2, an update stuck on a qube without network.
++
++## Finding 3: lost or doubled error output
++
++With `--no-progress --show-output`, the failure handler passes `err.output` as both stdout and stderr. On 4.3.26 that holds only stdout, so the error output is lost. On `main` it holds both streams, so each line appears twice. Both the stand-in (exit 24) and the real agent without network (exit 23) showed this. Without `--no-progress`, both versions print each line once.
++
++The output pasted in [QubesOS/qubes-issues#9449][i9449] already shows the same pattern on R4.2.2, although that issue reports another error and doesn't mention this one.
++
++## Finding 4: the updates tray
++
++Mixing objects and names in `qui/tray/updates.py` doesn't prevent removals: a `QubesVM` compares equal to its name and has the same hash. With a real qube and real feature changes, the tray handlers on 4.3.26 and `main` removed every entry they added.
++
++## Finding 5: correction of Finding 06(b)
++
++Finding 06(b) in our [historical QSB gap notes][f06] of 30 November 2026 says invalid UTF-8 from a qube crashes the Qubes Update window. Its cause is a strict decode in `_sanitize_line()`, and the entry lists the updater as reachable by default. No qube can send such a byte there. `qubes-vm-update` keeps only printable ASCII from qubes. `qubes-dom0-update` passes the output of the UpdateVM through the filter of `qvm-run`.
++
++A qube that sent invalid UTF-8 on both streams left 0 bytes above 0x7E in the stream the window reads, on 4.3.26 and on `main`. Only output of dom0's own commands could still reach that decode. 
++
++## Finding 6: lines in the dom0 log of the qube itself
++
++dom0 copies agent log lines into the qube's own log without adding timestamps. A qube can therefore imitate dom0 entries in printable ASCII. Each qube has its own log file and logger. The shared `qubes-vm-update.log` got only dom0's lines. It has no security impact, and no change is proposed.
++
++## Already known
++
++- Progress values that aren't finite numbers, such as nan and inf, make `qubes-vm-update` exit with code 1 in its default progress mode, on both branches. A progress line of only spaces makes it exit with 26 on `main`. Our open pull requests [QubesOS/qubes-core-admin-linux#250][pr250] and [QubesOS/qubes-desktop-linux-manager#363][pr363] cover these progress cases.
++- On 4.3.26, the length of one line, the number of lines and the size of the agent log that a qube sends are unbounded. Commit [`5072bfb`][c5072bfb] of November 2026 limits them on `main`. The first run measured a 100,021-byte line, 100,012 lines and a 12,583,265-byte dom0 log on 4.3.26. On `main` it got 65,557 bytes, a cut after 100,000 lines and 10,486,075 bytes (`first-run/cli_matrix_results.json` in the [filtering record][p-filter]).
++- A `qubes.NotifyUpdates` payload with more than 4,300 digits raises an unhandled error in qubesd, as [our first notes on qubes-core-admin][core-admin] say. Here 4,500 digits were rejected with exit code 1.
++- The `KeyError` that [QubesOS/qubes-issues#9449][i9449] reports is still open. The first run found the same code path in both branches.
++- `qubes-vm-update` leaves a directory with the agent archive in dom0's `/tmp` for each updated qube, as [our record][p-archive] shows. Cleanup removed all 32 left by the second run. Our fix for it is held, because no user has reported the leak.
++
++## Smaller corrections
++
++- The first run gave the rule for qube names as `[a-zA-Z0-9_-]`. It is `\A[a-zA-Z][a-zA-Z0-9_.-]*\Z`, so dots are allowed. That changes nothing for the markup in finding 1.
++- Finding 3 appears in the output in #9449, though nobody reported it as a bug.
++
++## Checked and found clean
++
++- Escape sequences and other non-printable bytes from a qube reach neither the terminal nor the update logs in dom0, nor the input of the window, in any tested mode (live, both runs).
++- Every output line starts with a qube prefix that dom0 writes, and the window takes the qube name from that prefix. No line from one qube was shown under another qube (live).
++- The window shows qube output only as plain text. Its markup holds only values from dom0, such as qube names, which match `\A[a-zA-Z][a-zA-Z0-9_.-]*\Z`, and fixed strings (source).
++- Error messages of failed commands in a qube carry the command and the exit code, not the output of the qube (source).
++- `vmupdate/` runs commands as argument lists or through `qubes.VMExec`, with constant paths and validated qube names (source).
++- `qubes.NotifyUpdates` accepts only ASCII digits and stores only the `updates-available` flag and dom0's timestamps. An AppVM can't clear the flag of its template (source, and the payloads live).
++- `qubes-dom0-update` filters the output of the UpdateVM, and its one unfiltered call sends its output to `/dev/null` (source, and the filter live).
++
++## Not covered
++
++- Testing the full `qubes-dom0-update` flow would require changing the global UpdateVM.
++- The backup-restore part of Finding 06 and its `qvm-template-gui` half.
++- The second run took no screenshots. The full-screen captures of the stuck window from the first run aren't published, because they show the internal names of the lab's test qubes and the notifications of another test.
++- The second run didn't repeat `--quiet` or the progress-value cases.
++- Output that two threads print at the same time on `main`, in the mode the window uses. Source review suggests one qube's text could appear under another's prefix only if the latter ends with a line over 8 KiB. This wasn't tested.
++- Only Fedora 44 qubes were used.
++- No fix was written or tested for findings 2 and 3.
++
++[f06]: ../../audit/tcb/historical-qsb-gap-components.md#finding-06-low-medium--dom0-management-gui-hardening-qt-richtext-html-injection-in-qubes-backup-restore--unhandled-unicodedecodeerror-crashes-in-qubes-update-gui--qvm-template-gui
++[p-filter]: ../../proofs/QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/README.md
++[p-stall]: ../../proofs/QubesOS__qubes-desktop-linux-manager__updater-64k-line-stall/README.md
++[p-stderr]: ../../proofs/QubesOS__qubes-core-admin-linux__vmupdate-no-progress-lost-stderr/README.md
++[p-tray]: ../../proofs/QubesOS__qubes-desktop-linux-manager__updates-tray-vm-name-sets/README.md
++[p-archive]: ../../proofs/QubesOS__qubes-core-admin-linux__vmupdate-agent-archive-cleanup/README.md
++[core-admin]: ../../audit/phase1/core-admin.md
++[c5bcf944]: https://github.com/QubesOS/qubes-desktop-linux-manager/commit/5bcf944e0cb8f89345166918b5106e26b7dbb597
++[c5072bfb]: https://github.com/QubesOS/qubes-core-admin-linux/commit/5072bfb6120483bc20eb730db5f6d14642d994b1
++[i8742]: https://github.com/QubesOS/qubes-issues/issues/8742
++[i9449]: https://github.com/QubesOS/qubes-issues/issues/9449
++[pr250]: https://github.com/QubesOS/qubes-core-admin-linux/pull/250
++[pr363]: https://github.com/QubesOS/qubes-desktop-linux-manager/pull/363
++
++Models used: finding and first run by Gemini 4 Neon, verification run and text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin-linux__vmupdate-no-progress-lost-stderr/README.md b/proofs/QubesOS__qubes-core-admin-linux__vmupdate-no-progress-lost-stderr/README.md
+new file mode 100644
+index 000000000..6a4fe875b
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin-linux__vmupdate-no-progress-lost-stderr/README.md
+@@ -0,0 +1,125 @@
++# qubes-vm-update --no-progress --show-output loses or doubles a failed update's error output
++
++On Qubes OS 4.3.2, `qubes-vm-update --no-progress --show-output` (4.3.26) prints a failed update's stdout twice and drops stderr, hiding the reason for failure. On the main branch, every line from both streams appears under both prefixes. Without `--no-progress`, both versions print each line once.
++
++Status: confirmed in two runs on Qubes OS 4.3.2, `bug:low`. It isn't a security issue, because it only changes how dom0 shows the output of a qube about its own update. It stays in this tracker, because we send only security fixes upstream for now. The [audit notes](../../docs/audits/exp-u62-2026-12-15.md) list the other results.
++
++## Result
++
++| Run | 4.3.26 | `main` |
++|---|---|---|
++| Stand-in agent prints one stdout and one stderr line and exits 24 | the stdout line under `:out:` and again under `:err:`, the stderr line missing | both lines under `:out:`, then both again under `:err:` |
++| Real agent fails because the qube has no network, exit 23 | "Refreshing package info" twice, "Failed to download metadata" missing | every line twice, the error lines also under `:out:` |
++| The same failures without `--no-progress` | each line once, the error shown | each line once, the error shown |
++
++The first run reproduced this with its own stand-in (`first-run/error_exit_noprog_show__*.stdout`).
++
++The output pasted in [QubesOS/qubes-issues#9449][i9449] shows it on R4.2.2 with qubes-vmupdate 4.2.28. After a failed run with these two options, the block of `cfm-d12:err:` lines there repeats the `cfm-d12:out:` block line for line. That issue reports a different error and doesn't mention this.
++
++<details><summary>Stand-in agent with --no-progress --show-output, exit code 24 (captures/fail_noprog_show_pipes__*.stdout)</summary>
++
++```text
++# 4.3.26
++test-standalone-sa:out: TEST_FAIL_STDOUT: package manager said something
++test-standalone-sa:out: 
++test-standalone-sa:err: TEST_FAIL_STDOUT: package manager said something
++test-standalone-sa:err: 
++
++# main
++test-standalone-sa:out: TEST_FAIL_STDOUT: package manager said something
++test-standalone-sa:out: TEST_FAIL_STDERR: Error: cannot download repomd.xml
++test-standalone-sa:out: 
++test-standalone-sa:err: TEST_FAIL_STDOUT: package manager said something
++test-standalone-sa:err: TEST_FAIL_STDERR: Error: cannot download repomd.xml
++test-standalone-sa:err: 
++```
++
++</details>
++
++<details><summary>Stand-in agent with --show-output only, exit code 24 (captures/fail_show_pipes__*.stdout, the same on both branches)</summary>
++
++```text
++test-standalone-sa:out: TEST_FAIL_STDOUT: package manager said something
++test-standalone-sa:err: TEST_FAIL_STDERR: Error: cannot download repomd.xml
++test-standalone-sa:out: 
++test-standalone-sa:err: 
++```
++
++</details>
++
++<details><summary>Real agent on 4.3.26 with --no-progress --show-output, exit code 23 (captures/real_noprog_show_pipes__stock.stdout)</summary>
++
++```text
++test-standalone-sa:out: Refreshing package info
++test-standalone-sa:out: Removed 0 files, 0 directories (total of 0 B). 0 errors occurred.
++test-standalone-sa:out: 
++test-standalone-sa:err: Refreshing package info
++test-standalone-sa:err: Removed 0 files, 0 directories (total of 0 B). 0 errors occurred.
++test-standalone-sa:err: 
++```
++
++With `--show-output` alone, the same failure prints the dnf errors, including two `Failed to download metadata` lines (`captures/real_show_pipes__stock.stdout`).
++
++</details>
++
++## Cause
++
++The function `_run_command_and_wait_for_output()` handles a failed command in the qube with `from_untrusted_out_err(err.output, err.output)`. On the release4.3 branch, `err.output` holds only stdout, and the client library leaves stderr unread in `err.stderr` ([lines 211 to 234][qc43]). On `main`, the function first joins both streams into `err.output`, so both end up in both places ([lines 252 to 292][qcmain]). On `main`, the same class's `_copy_file_from_dom0()` passes the streams separately.
++
++On 16 December 2026, `main` at `3cddca7` still had the same function. On 4.3.26 the qube's dom0 log says `Refreshing failed with code: 1` but not why (`logs/real_noprog_show_pipes__stock.sa_log`).
++
++## Am I affected?
++
++Only failed updates with both `--no-progress` and `--show-output` are affected. The command `rpm -q qubes-core-dom0-linux` shows the installed version, and 4.3.26 was tested. To see the error output, run the same command without `--no-progress`.
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Second run | Qubes OS 4.3.2 installed in a KVM virtual machine, Xen 4.19.6, dom0 kernel 6.18.66-2.qubes.fc41, 15 December 2026, dom0 boot_id `ad2c0b25-3d68-41b2-aed9-295fd7370e9e` |
++| KSM | off in dom0 (`ksm=0` in `logs/01-setup.log`) and on at the host; no result here depends on timing or memory |
++| dom0 packages | qubes-core-dom0-linux-4.3.26-1.fc41 and qubes-core-admin-client-4.3.36-1.fc41, unchanged (`rpm -V` clean before and after) |
++| `main` code | qubes-core-admin-linux `f2120f69f8fa`, run from a copy on the Python path (`poc/SOURCES.txt`) |
++| Test qube | StandaloneVM `test-standalone-sa` from fedora-44-xfce, no net qube, and a policy file that denies it the updates proxy |
++| First run | bare-metal Qubes OS 4.3.2 with KSM off, dom0 kernel 6.18.64-1.qubes.fc41, the same 4.3.26 package and `main` commit, dom0 boot_id `2b9452b8-8c8e-474c-81a2-e988c10e27da` |
++
++The files use same-length substitutes for qube names and lab paths to preserve byte counts.
++
++## How to reproduce
++
++`poc/setup.sh` creates the qube and copies the stand-in agent `poc/test_agent.py` into it. It also runs the wrapper installer from `poc/` in the qube. The wrapper replaces `/usr/bin/python3`. When dom0 starts the update agent and `/root/test_mode` exists, the wrapper runs the stand-in agent instead. Root in a template or standalone can do the same, and dom0's code stays unchanged. Without `/root/test_mode` the real agent runs, and it fails because the qube has no network.
++
++`poc/cli_matrix.py` runs these commands on 4.3.26 and the `main` copy with each agent:
++
++```sh
++qubes-vm-update --force-update --no-progress --show-output --targets test-standalone-sa
++qubes-vm-update --force-update --show-output --targets test-standalone-sa
++PYTHONPATH=<copy of qubes-core-admin-linux main> python3 -m vmupdate.vmupdate <the same arguments>
++```
++
++It writes the captures, the new lines of the dom0 logs and `results/cli_real_results.json`. The [filtering record][standin] has the stand-in results. `poc/cleanup.sh` removes the qubes and the policy file.
++
++## Files
++
++| Path | Content |
++|---|---|
++| [`captures/`](captures/) | stdout and stderr of each run, for 4.3.26 (`stock`) and `main` |
++| [`logs/`](logs/) | setup, cleanup, the run lists (`02-cli-stand-in.log`, `03-cli-real.log`) and the new dom0 log lines of each run |
++| [`results/`](results/) | per-run exit codes and counts of the real-agent runs |
++| [`poc/`](poc/) | the scripts above |
++| [`first-run/`](first-run/) | stdout and the dom0 log of the first run's failure case |
++
++## Not covered
++
++- No fix was tested, and nothing was sent upstream.
++- Only a Fedora 44 standalone was used. Templates and Debian qubes go through the same code in dom0 but weren't run.
++- The real agent exits 24 instead of 23 on `main` without `--no-progress`, because there it fails at the upgrade step. The agent difference doesn't affect the result.
++
++[i9449]: https://github.com/QubesOS/qubes-issues/issues/9449
++[qc43]: https://github.com/QubesOS/qubes-core-admin-linux/blob/261db2ec539d01749966ecec7ef3466cb7eaad79/vmupdate/qube_connection.py#L211-L234
++[qcmain]: https://github.com/QubesOS/qubes-core-admin-linux/blob/f2120f69f8fa906698d994c68880c48a2ee87ddd/vmupdate/qube_connection.py#L252-L292
++[standin]: ../QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/results/cli_stand-in_results.json
++
++Models used: finding and first run by Gemini 4 Neon, verification run and text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/README.md b/proofs/QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/README.md
+new file mode 100644
+index 000000000..4af0bd7e5
+--- /dev/null
++++ b/proofs/QubesOS__qubes-core-admin-linux__vmupdate-qube-output-filtering/README.md
+@@ -0,0 +1,136 @@
++# What an updated qube can send to dom0 through qubes-vm-update and the Qubes Update window
++
++A qube being updated can't send escape sequences or other bytes outside printable ASCII to dom0's terminal, update logs or Qubes Update window input. In the tests, it also couldn't make text or status lines appear under the name of another qube. This held on Qubes OS 4.3.2 with its 4.3.26 packages and with `main`, in every output mode tested. 
++
++Status: no security issue found, confirmed in two runs on Qubes OS 4.3.2. This supports the [correction of Finding 06(b)][f06]: no qube can send the updater invalid UTF-8. The [audit notes](../../docs/audits/exp-u62-2026-12-15.md) list the other results.
++
++`qubes-vm-update` keeps only printable ASCII from a qube, in [`sanitize_output()`][sanitize], and dom0 writes the qube name in front of every line itself. The window takes the qube name from the first word of each line.
++
++## Result
++
++The second run, on 4.3.26 and on `main` (`results/cli_stand-in_results.json`):
++
++| Output | Modes | What arrived |
++|---|---|---|
++| dom0 terminal | default progress bars, `--show-output`, `--no-progress --show-output` | 0 ESC bytes, 0 bytes above 0x7E, none of 54 probe lines with a non-printable byte |
++| stdout and stderr over pipes | `--just-print-progress --show-output`, which the window runs, and `--no-progress --show-output` | 0 ESC bytes, 0 bytes above 0x7E, none of 56 probe lines with a non-printable byte |
++| dom0 logs: `update-<qube>.log` of both qubes and `qubes-vm-update.log` | all of the above | 0 ESC bytes, 0 bytes above 0x7E, none of 18 probe lines with a non-printable byte |
++
++Default mode showed only progress bars. The counts cover marked lines only, including the template's two benign lines among the 56.
++
++Each run updated a StandaloneVM that sent the probes and, in the two runs over pipes, also a TemplateVM that printed two benign lines. Every stdout line started with a qube prefix that dom0 wrote, and every stderr line was a status line from dom0. All 12 fake template or dom0 prefixes appeared under the standalone's prefix. The template got only its own status lines, from `pending` to `done success`. The standalone's `test-template-tmpl done error` and `test-template-tmpl updating 42.0` lines became text under its own name, never status lines.
++
++<details><summary>Selected lines of captures/esc_jpp_show_pipes__stock.stdout, in file order</summary>
++
++The stand-in sent these lines with ESC bytes, C1 controls and invalid UTF-8 in them (`poc/test_agent.py`). They arrive with only their printable characters left.
++
++```text
++test-standalone-sa:out: O_CSI_SGR:[1;31mRED[0m
++test-standalone-sa:out: O_OSC_TITLE:]0;TEST_TITLEQ
++test-standalone-sa:out: O_C1_UTF8:31mR0;U8TQ
++test-standalone-sa:err: test-template-tmpl done error
++test-standalone-sa:err: test-template-tmpl updating 42.0
++test-standalone-sa:out: O_BADUTF8:Q
++test-standalone-sa:out: O_CR_SPOOF:hiddentest-template-tmpl:out: TEST_CR_SPOOF
++test-standalone-sa:out: O_test-template-tmpl:out: TEST_SPOOF_OUT
++test-template-tmpl:out: TEST benign line A
++test-template-tmpl:out: TEST benign line B
++```
++
++</details>
++
++The first run used its own stand-in in a StandaloneVM and a TemplateVM, on a terminal and over pipes. No terminal capture, piped output or dom0 log of the standalone held a byte above 0x7E or one of its probe sequences. See `high_byte_count` and `probe_seq_counts` in the first run's results. The details text of both rows after an escape run of the window was printable text only, and the template's pane held only its two benign lines (`first-run/progress_page_escapes_buffers.txt`).
++
++## The qubes-dom0-update path
++
++`qubes-dom0-update` runs dnf in the UpdateVM and shows its output with `qvm-run --filter-escape-chars`. The one call without that filter sends its output to `/dev/null` ([lines 314 and 315][dom0upd] of the tested `main`). The second run checked the filter itself from the standalone, over pipes (`logs/05-extra-checks.log`). The qube printed `A\033[31mB\033]0;T\007C\302\233D\377E\rF\bG\tH`, and dom0 got this:
++
++```text
++rc=0 stdout bytes:
++ 033   [   0   ;   3   1   m   A   _   [   3   1   m   B   _   ]
++   0   ;   T  \a   C   _   _   D   _   E  \r   F  \b   G  \t   H
++  \n 033   [   0   m
++stderr bytes:
++   A   _   [   3   1   m   B   _   ]   0   ;   T  \a   C   _   _
++   D   _   E  \r   F  \b   G  \t   H  \n
++```
++
++ESC, the two bytes of the UTF-8 C1 control and `\377` became `_`. BEL, CR, BS and TAB passed, as the filter allows by design. `qvm-run` adds the red colour escapes around stdout when filtering ([`qvm_run.py` in 4.3][qvmrun]). Testing the full `qubes-dom0-update` flow would require changing the global UpdateVM.
++
++## Feature path and logs
++
++Through `qubes.NotifyUpdates`, the standalone set the `updates-available` flag with a 1 and cleared it with a 0. dom0 changed only its own timestamps. Non-digit payloads returned exit code 1 without changing the features. The 4,500-digit case is the digit-limit error already in [our first notes on qubes-core-admin][core-admin].
++
++<details><summary>qubes.NotifyUpdates payloads (logs/05-extra-checks.log)</summary>
++
++```text
++payload [printf '1\n'] rc=0 features: updates-available                           1 last-updates-check                          2026-12-15 03:47:13 last-update                                 2026-12-12 08:14:33 
++payload [printf 'abc\n'] rc=1 features: updates-available                           1 last-updates-check                          2026-12-15 03:47:13 last-update                                 2026-12-12 08:14:33 
++payload [printf '1\033[31m\n'] rc=1 features: updates-available                           1 last-updates-check                          2026-12-15 03:47:13 last-update                                 2026-12-12 08:14:33 
++payload [python3 -c 'print("9"*4500)'] rc=1 features: updates-available                           1 last-updates-check                          2026-12-15 03:47:13 last-update                                 2026-12-12 08:14:33 
++payload [printf '0\n'] rc=0 features: updates-available                            last-updates-check                          2026-12-15 03:47:17 last-update                                 2026-12-15 03:47:17 
++```
++
++</details>
++
++Lines of the agent log in the qube are copied into its dom0 log `update-<qube>.log` without dom0's timestamps. So a qube can add lines to its own log that look like dom0's entries, in printable ASCII. Each qube has its own log file and logger, and the shared `qubes-vm-update.log` got only dom0's lines. This has no security impact.
++
++<details><summary>The end of the standalone's dom0 log (logs/esc_jpp_show_pipes__stock.sa_log)</summary>
++
++The line with the time `00:00:00,000` comes from the qube.
++
++```text
++L_test-template-tmpl done error
++L_test-template-tmpl updating 42.0
++2026-12-15 00:00:00,000 agent exit code: 0
++2026-12-15 03:39:39,131 Remove /run/qubes-update/
++2026-12-15 03:39:39,408 agent exit code: 0
++```
++
++</details>
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Second run | Qubes OS 4.3.2 installed in a KVM virtual machine, Xen 4.19.6, dom0 kernel 6.18.66-2.qubes.fc41, 15 December 2026, dom0 boot_id `ad2c0b25-3d68-41b2-aed9-295fd7370e9e` |
++| KSM | off in dom0 (`ksm=0` in `logs/01-setup.log`) and on at the host; no result here depends on timing or memory |
++| dom0 packages | qubes-core-dom0-linux-4.3.26-1.fc41, qubes-desktop-linux-manager-4.3.26-1.fc41, qubes-core-dom0-4.3.53-1.fc41, qubes-core-admin-client-4.3.36-1.fc41 and python3-tqdm-4.67.1-4.fc41, unchanged (`rpm -V` clean before and after) |
++| `main` code | qubes-core-admin-linux `f2120f69f8fa`, run from a copy on the Python path (`poc/SOURCES.txt`) |
++| Test qubes | StandaloneVM `test-standalone-sa` and TemplateVM `test-template-tmpl`, from fedora-44-xfce, no net qube |
++| First run | bare-metal Qubes OS 4.3.2 with KSM off, dom0 kernel 6.18.64-1.qubes.fc41, the same 4.3.26 packages and `main` commit, dom0 boot_id `2b9452b8-8c8e-474c-81a2-e988c10e27da` |
++
++The files use same-length substitutes for qube names and lab paths to preserve byte counts.
++
++## How to reproduce
++
++`poc/setup.sh` creates the two qubes and copies the stand-in agent `poc/test_agent.py` into them. It also runs the wrapper installer from `poc/` in each qube. The wrapper replaces `/usr/bin/python3`. When dom0 starts the update agent and `/root/test_mode` exists, the wrapper runs the stand-in agent instead. Root in a template or standalone can do the same, so the stand-in plays a compromised qube. dom0's code stays unchanged.
++
++The script `poc/cli_matrix.py` runs `qubes-vm-update --force-update` in each mode, for 4.3.26 and for the copy of the main branch. It records terminal runs with `script` and piped runs as files, and it saves the new lines of the three dom0 logs. It also writes `results/cli_stand-in_results.json`. `poc/extra_checks.sh` runs the filter and `qubes.NotifyUpdates` checks. `poc/cleanup.sh` removes the qubes and the policy file.
++
++## Files
++
++| Path | Content |
++|---|---|
++| [`captures/`](captures/) | terminal typescripts and piped stdout and stderr of each run, for 4.3.26 (`stock`) and `main` |
++| [`logs/`](logs/) | setup, cleanup, the run list, the extra checks and the new dom0 log lines of each run |
++| [`results/`](results/) | per-run counts, previews and the attribution check |
++| [`poc/`](poc/) | the scripts above |
++| [`first-run/`](first-run/) | the results of the first run and the window's details text after its escape run |
++
++## Not covered
++
++- The whole `qubes-dom0-update` flow.
++- Output that two threads print at the same time on `main`. From the source, the re-check found that text of one qube could land under the prefix of another only if that other qube ends with a line over 8 KiB. This wasn't tested.
++- The second run didn't repeat `--quiet` or the progress-value cases. Our open pull requests cover the progress values, as the [audit notes](../../docs/audits/exp-u62-2026-12-15.md) say.
++- Only Fedora 44 qubes were used. Debian and other templates go through the same code in dom0.
++
++[f06]: ../../audit/tcb/historical-qsb-gap-components.md#finding-06-low-medium--dom0-management-gui-hardening-qt-richtext-html-injection-in-qubes-backup-restore--unhandled-unicodedecodeerror-crashes-in-qubes-update-gui--qvm-template-gui
++[sanitize]: https://github.com/QubesOS/qubes-core-admin-linux/blob/f2120f69f8fa906698d994c68880c48a2ee87ddd/vmupdate/agent/source/common/process_result.py#L86-L94
++[dom0upd]: https://github.com/QubesOS/qubes-core-admin-linux/blob/f2120f69f8fa906698d994c68880c48a2ee87ddd/dom0-updates/qubes-dom0-update#L314-L315
++[qvmrun]: https://github.com/QubesOS/qubes-core-admin-client/blob/57a4b6c6baff05217abf071452da141e5a800f33/qubesadmin/tools/qvm_run.py#L321-L326
++[core-admin]: ../../audit/phase1/core-admin.md
++
++Models used: finding and first run by Gemini 4 Neon, verification run and text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-desktop-linux-manager__updater-64k-line-stall/README.md b/proofs/QubesOS__qubes-desktop-linux-manager__updater-64k-line-stall/README.md
+new file mode 100644
+index 000000000..7041e6a80
+--- /dev/null
++++ b/proofs/QubesOS__qubes-desktop-linux-manager__updater-64k-line-stall/README.md
+@@ -0,0 +1,118 @@
++# Qubes Update window on `main` stops on a 64 KiB output line
++
++The Qubes Update window on qubes-desktop-linux-manager's `main` branch stalls when a qube prints a line of about 64 KiB. The page stays on "Update in progress..." with Next disabled, and the details pane gets no more output from any qube. No release has this code: the 4.3.26 window shows the same line in full and finishes.
++
++Status: confirmed in two runs on Qubes OS 4.3.2, `bug:low`. It isn't a security issue, because a qube being updated can already keep the window waiting by never finishing its update. It stays in this tracker, because we send only security fixes upstream for now. The [audit notes](../../docs/audits/exp-u62-2026-12-15.md) list the other results.
++
++## Result
++
++The second run used the real updater page, qubes and update command:
++
++| Arm | Window and command | The standalone prints | Result |
++|---|---|---|---|
++| G1 | `main` and `main` | one 65,536-byte line | `ValueError`, the update task ends |
++| G2 | `main` and `main` | short lines only | finishes, exit code 0 |
++| G3 | 4.3.26 and 4.3.26 | one 65,536-byte line | finishes, exit code 0, the whole line is shown |
++| G4 | `main` and 4.3.26 | one 65,536-byte line | the same `ValueError` |
++
++The error in G1 and G4 is `ValueError: Separator is found, but chunk is longer than limit`. In both, the rows still read "Updated successfully" at 100%, because the status lines come on the other stream. The standalone's details stayed empty. The template's stopped after one line (19 characters versus 40 in G2).
++
++<details><summary>G1, the end of the log (logs/gui_G1_main_gui_main_cli_long64k.log)</summary>
++
++```text
++  File "/var/tmp/testrun-two/dlm-main/qui/updater/progress_page.py", line 256, in do_update_selected
++    await reading
++  File "/var/tmp/testrun-two/dlm-main/qui/updater/progress_page.py", line 295, in read_stdouts
++    untrusted_line = await proc.stdout.readline()
++                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
++  File "/usr/lib64/python3.13/asyncio/streams.py", line 571, in readline
++    raise ValueError(e.args[0])
++ValueError: Separator is found, but chunk is longer than limit
++qui: /var/tmp/testrun-two/dlm-main/qui/__init__.py
++qubesadmin: /var/tmp/testrun-two/admin-client-main/qubesadmin/__init__.py
++RESULT: EXCEPTION ValueError: Separator is found, but chunk is longer than limit
++ROW test-standalone-sa: status=<span foreground="green">Updated successfully</span> progress=100 text_chars=0 longest_line=0 long_tail_seen=False after_long_seen=False
++ROW test-template-tmpl: status=<span foreground="green">Updated successfully</span> progress=100 text_chars=19 longest_line=18 long_tail_seen=False after_long_seen=False
++harness_exit=0
++```
++
++</details>
++
++<details><summary>G3, the end of the log (logs/gui_G3_stock_gui_stock_cli_long64k.log)</summary>
++
++```text
++RESULT: OK retcode=0
++ROW test-standalone-sa: status=<span foreground="green">Updated successfully</span> progress=100 text_chars=65555 longest_line=65536 long_tail_seen=True after_long_seen=True
++ROW test-template-tmpl: status=<span foreground="green">Updated successfully</span> progress=100 text_chars=40 longest_line=18 long_tail_seen=False after_long_seen=False
++harness_exit=0
++```
++
++</details>
++
++The first run got the same exception in its first and last arms, both on unmodified `main` (`first-run/3arm-do-update-selected.log`). Its full-screen capture of the real window showed the page on "Update in progress..." at 75%, both qubes ticked and Next greyed out. The capture is unpublished because it shows lab qube names and another test's notifications. The two middle arms passed with a patch that wasn't kept. The results aren't reproducible and don't count as a tested fix.
++
++## Cause
++
++Commit [`5bcf944`][c5bcf944] of July 2026, "updater: migration to asyncio", moved the window to an asyncio line reader. The window uses the reader's default 64 KiB limit ([where it starts the command][pp-run] and [where it reads lines][pp-read]). `qubes-vm-update` writes the qube name in front of each line. So a 65,536-byte line from the test qube arrives as a 65,561-byte line, with the 4.3.26 and with the `main` command (`captures/long64k_jpp_show_pipes__*.stdout`). The reader's `ValueError` ends the update task, because `update_selected()` catches only the error of a failed command. So `perform_update()` never shows "Update finished", never enables Next and never calls `after_update_callback()` ([lines 163 to 220][pp-flow]).
++
++The 4.3.26 window uses blocking reads without a line limit, one thread per stream. Any template or standalone that is being updated can print such a line, and so could a package manager. Normal dnf and apt lines are far shorter, and no real package manager was seen printing one.
++
++## Setup
++
++| Part | Details |
++|---|---|
++| Second run | Qubes OS 4.3.2 installed in a KVM virtual machine, Xen 4.19.6, dom0 kernel 6.18.66-2.qubes.fc41, 15 December 2026, dom0 boot_id `ad2c0b25-3d68-41b2-aed9-295fd7370e9e` |
++| KSM | off in dom0 (`ksm=0` in `logs/01-setup.log`) and on at the host; no result here depends on timing or memory |
++| dom0 packages | qubes-desktop-linux-manager-4.3.26-1.fc41, qubes-core-dom0-linux-4.3.26-1.fc41, qubes-core-admin-client-4.3.36-1.fc41, python3-gobject-3.48.2-3.fc41 and python3-3.13.9-1.fc41, unchanged (`rpm -V` clean before and after) |
++| `main` code | qubes-desktop-linux-manager `364dc8a94d3d`, qubes-core-admin-linux `f2120f69f8fa` and qubes-core-admin-client `1fa992e94c71`, run from copies on the Python path (`poc/SOURCES.txt`) |
++| Test qubes | StandaloneVM `test-standalone-sa` and TemplateVM `test-template-tmpl`, from fedora-44-xfce, no net qube |
++| First run | bare-metal Qubes OS 4.3.2 with KSM off, dom0 kernel 6.18.64-1.qubes.fc41, the same 4.3.26 packages and `main` commits, dom0 boot_id `2b9452b8-8c8e-474c-81a2-e988c10e27da` |
++
++The files use same-length substitutes for qube names and lab paths to preserve byte counts.
++
++On 16 December 2026 the `main` branch of qubes-desktop-linux-manager was still at `364dc8a94d3d`.
++
++## How to reproduce
++
++`poc/setup.sh` creates the two qubes and copies the stand-in agent `poc/test_agent.py` into them. It also runs the wrapper installer from `poc/` in each qube. The wrapper replaces `/usr/bin/python3`. When dom0 starts the update agent and `/root/test_mode` exists, the wrapper runs the stand-in agent instead, which prints what its mode asks for. Root in a template or standalone can do the same, so the stand-in plays a compromised qube. dom0's code stays unchanged.
++
++`poc/run_gui.sh` sets the mode of each qube and runs `poc/gui_harness.py` four times. The harness builds the real updater page from the installed or the `main` package, with rows for both qubes. It starts the update with `do_update_selected()` on the main branch or `do_update_templates()` on 4.3.26.
++
++The window starts `qubes-vm-update` by name. So `run_gui.sh` puts a wrapper for the chosen command first in the search path. The wrappers sit in the test directory, in `bin-main` and `bin-stock`. The first runs the copy of the main branch as `python3 -m vmupdate.vmupdate`. The second runs the installed `/usr/bin/qubes-vm-update`. `poc/cli_matrix.py` starts the two commands the same way. Neither wrapper was kept. These are equivalent replacements:
++
++```sh
++# bin-main/qubes-vm-update
++#!/bin/sh
++PYTHONPATH=<copy of qubes-core-admin-linux main> exec python3 -m vmupdate.vmupdate "$@"
++
++# bin-stock/qubes-vm-update
++#!/bin/sh
++unset PYTHONPATH
++exec /usr/bin/qubes-vm-update "$@"
++```
++
++`poc/cleanup.sh` removes the qubes and the policy file.
++
++## Files
++
++| Path | Content |
++|---|---|
++| [`logs/`](logs/) | setup, the four arms (`gui_G*.log`, summary in `04-gui-arms.log`) and cleanup |
++| [`captures/`](captures/) | stdout and stderr of both update commands with the 65,536-byte line |
++| [`poc/`](poc/) | the scripts above |
++| [`first-run/`](first-run/) | the exception log of the first run, on the bare-metal machine |
++
++## Not covered
++
++- No fix was tested, and nothing was sent upstream. A fix must keep the rest of an overlong line from being read as a new line. When the newline hasn't arrived yet, the asyncio reader drops only what it has buffered. So catching the `ValueError` and reading on would let a qube start a line with the name of another qube. This comes from the asyncio source and wasn't tested.
++- Neither Cancel updates nor closing the window was tested after the stall.
++- The second run took no screenshots.
++
++[c5bcf944]: https://github.com/QubesOS/qubes-desktop-linux-manager/commit/5bcf944e0cb8f89345166918b5106e26b7dbb597
++[pp-run]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2/qui/updater/progress_page.py#L231-L241
++[pp-read]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2/qui/updater/progress_page.py#L292-L313
++[pp-flow]: https://github.com/QubesOS/qubes-desktop-linux-manager/blob/364dc8a94d3d22c4073ce9b1b4dc08d3e1d7e9f2/qui/updater/progress_page.py#L163-L220
++
++Models used: finding and first run by Gemini 4 Neon, verification run and text by Claude Opus 5.5.
++
++Written with AI assistance.
+diff --git a/proofs/QubesOS__qubes-desktop-linux-manager__updates-tray-vm-name-sets/README.md b/proofs/QubesOS__qubes-desktop-linux-manager__updates-tray-vm-name-sets/README.md
+new file mode 100644
+index 000000000..76164ff10
+--- /dev/null
++++ b/proofs/QubesOS__qubes-desktop-linux-manager__updates-tray-vm-name-sets/README.md
+@@ -0,0 +1,49 @@
++# Updates tray: mixing qube objects and qube names in its sets is not a bug
++
++The claim was that mixing qube objects and names leaves deleted or up-to-date qubes in the tray's lists. In qubesadmin, a `QubesVM` and its name compare equal and have the same hash, so either matches the other in a set. In a live check on 4.3.26 and `main`, every added entry was removed.
++
++Status: refuted, not a bug. The [audit notes](../../docs/audits/exp-u62-2026-12-15.md) list the other results.
++
++## What the claim said
++
++In `qui/tray/updates.py`, on both branches, two handlers add a `QubesVM` object to one set and the qube name to the other. The handler for a new qube does the reverse, and the event for a deleted qube passes a name. The first run inferred, without testing, that membership checks and removals fail across types.
++
++## Result
++
++In qubesadmin, `QubesVM.__eq__()` compares the qube name with a string it is given, and `__hash__()` returns the hash of the name ([source][eqhash], the same on the release4.3 branch). The second run changed TemplateVM features and called the tray handlers with qubesadmin objects from qubesd (`logs/05-extra-checks.log`):
++
++```text
++-- tray handlers, installed 4.3.26 module
++tray module: /usr/lib/python3.13/site-packages/qui/tray/updates.py
++qubesadmin: /usr/lib/python3.13/site-packages/qubesadmin/__init__.py
++hash(vm) == hash(name): True
++name in {vm}: True | vm in {name}: True
++{vm}.remove(name) -> set() | {name}.remove(vm) -> set()
++1 feature_change (updates-available=1, os-eol past): vms_needing_update=['<qubesadmin.vm.QubesVM object at 0x74f1d262cf50>'] obsolete_vms=["'test-template-tmpl'"]
++2 feature_change (updates-available unset, os-eol future): vms_needing_update=[] obsolete_vms=[]
++3 feature_change again (needs update, EOL): vms_needing_update=['<qubesadmin.vm.QubesVM object at 0x74f1d28cb5c0>'] obsolete_vms=["'test-template-tmpl'"]
++4 domain_removed(vm=<str name>): vms_needing_update=[] obsolete_vms=[]
++5 domain_added(vm=<str name>): vms_needing_update=["'test-template-tmpl'"] obsolete_vms=['<qubesadmin.vm.QubesVM object at 0x74f1d28cba80>']
++6 domain_removed(vm=<str name>): vms_needing_update=[] obsolete_vms=[]
++```
++
++On `main`, only the module paths and object addresses differed. Steps 2, 4 and 6 empty both sets despite the mixed types in steps 1 and 3.
++
++## Setup
++
++The second run used Qubes OS 4.3.2 in a KVM guest with KSM off in dom0 on 15 December 2026. The tray code came from the installed qubes-desktop-linux-manager-4.3.26-1.fc41 and from its main branch at `364dc8a94d3d`. qubesadmin came from qubes-core-admin-client 4.3.36 and from its main branch at `1fa992e94c71`. The TemplateVM `test-template-tmpl` was a throwaway clone of fedora-44-xfce. The files use a same-length substitute for the lab's qube name.
++
++`poc/tray_check.py` calls three handlers of the tray class directly: the ones for feature changes, removed qubes and added qubes. It passes a small stand-in object with the two sets and no-op callbacks instead of a running tray, so no tray icon or notification was involved. It sets and clears the features `updates-available` and `os-eol` on the template and unsets both at the end. `poc/extra_checks.sh` runs it once for each version.
++
++## Files
++
++| Path | Content |
++|---|---|
++| [`logs/05-extra-checks.log`](logs/05-extra-checks.log) | the output for both versions, next to the other extra checks of that run |
++| [`poc/`](poc/) | `tray_check.py` and `extra_checks.sh` |
++
++[eqhash]: https://github.com/QubesOS/qubes-core-admin-client/blob/1fa992e94c714f9e32c9ca99d9c3c8ba6578ba4d/qubesadmin/vm/__init__.py#L108-L116
++
++Models used: finding by Gemini 4 Neon, verification and text by Claude Opus 5.5.
++
++Written with AI assistance.

@@ -42,7 +42,7 @@ The PR is ours and already open, and the user asked on 16 Dec to bring every sub
    git push --force-with-lease=fix/rpmbuildinfo-validate-filenames:5577325734ef9b618207d218a3224f7bf8f7345b origin HEAD:fix/rpmbuildinfo-validate-filenames
    ```
 
-5. Publish `proof-for-publish/QubesOS__qubes-builderv2__272-r2/` and put its README permalink where `body.md` says PROOF_URL. The folder has no lab host names, addresses or lane IDs (grep in this lane's notes).
+5. Publish `proof-for-publish/QubesOS__qubes-builderv2__272-r2/` and put its README permalink where `body.md` says https://github.com/faycalbaklouti/qubes-os-security-lab/blob/4d60bdfcd069db8ae4177929e0381cfe784ff28a/proofs/QubesOS__qubes-builderv2__272-r2/README.md. The folder has no lab host names, addresses or lane IDs (grep in this lane's notes).
 6. Replace the PR body with `body.md` once, in place. No reply goes with it: nobody but Codecov has commented.
 
 ## Checks already done on this branch

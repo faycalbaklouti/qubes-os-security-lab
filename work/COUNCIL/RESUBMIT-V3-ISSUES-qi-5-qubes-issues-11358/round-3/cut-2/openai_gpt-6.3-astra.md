@@ -1,0 +1,5 @@
+REPLACE "This requires `qvm-backup-restore --paranoid-mode`, intended for untrusted backups and off by default." WITH "This requires `qvm-backup-restore --paranoid-mode`, an opt-in mode for untrusted backups." because “opt-in” preserves the default setting in fewer words.
+REPLACE "The restored qube keeps `backup-restore-mgmt`, and `admin.vm.List` from it lists every qube." WITH "The restored qube keeps `backup-restore-mgmt` and can list all qubes with `admin.vm.List`." because the qube can be the subject of both verbs.
+REPLACE "The `backup-restore-mgmt` tag selects rules in `85-admin-backup-restore.policy`. They include `admin.vm.List` for all qubes and `admin.vm.Create.*`." WITH "`85-admin-backup-restore.policy` grants qubes tagged `backup-restore-mgmt` both `admin.vm.List` for all qubes and `admin.vm.Create.*`." because one sentence states the permissions directly.
+REPLACE "Fix in the client:" WITH "Client fix:" because the shorter label identifies the same component.
+REPLACE "Fix in qubesd:" WITH "qubesd fix:" because the shorter label identifies the same component.

@@ -5,6 +5,7 @@ the lanes and the live text on GitHub."""
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +20,7 @@ SETS = {
                'kinds': ('issue-edit', 'body-edit'), 'out': f'{L}/rework-v3-check-issues.json'},
 }
 DISCLOSURE = re.compile(r'Written with AI assistance: \S.*\.\s*$')
+EXCEPTIONS = f'{L}/rework-v3-exceptions.json'
 QUEUE_STATE = r'''
 import glob, json, os, sys
 R = "/srv/qubes-lab/runs/completion-20261212"; Q = R + "/JUDGE-QUEUE"
@@ -95,9 +97,11 @@ def delivery_problems(item, repo, num, is_pr):
     if not DISCLOSURE.search(body.rstrip().splitlines()[-1] if body.strip() else ''):
         problems.append('last line is not the one-sentence disclosure')
     if is_pr and item['kind'] == 'pr-revision':
-        tree = gh(f'/repos/{repo}/commits/{live["head"]["sha"]}')['commit']['tree']['sha']
-        if tree != item['verdict'].get('tree_hash'):
-            problems.append(f'head tree {tree[:12]} is not the judged tree')
+        head = gh(f'/repos/{live["head"]["repo"]["full_name"]}/commits/{live["head"]["sha"]}')['commit']
+        if head['tree']['sha'] != item['verdict'].get('tree_hash'):
+            problems.append(f'head tree {head["tree"]["sha"][:12]} is not the judged tree')
+        if not head['verification']['verified']:
+            problems.append(f'head commit is not signed ({head["verification"]["reason"]})')
     return problems
 
 
@@ -116,6 +120,7 @@ def main():
         by_target = {}
         for it in sorted(state['items'], key=lambda x: x['mtime']):
             by_target[it['target']] = it
+        exceptions = json.load(open(EXCEPTIONS)) if os.path.exists(EXCEPTIONS) else {}
         rows = []
         for x in inventory:
             key = f"{x['repo']}#{x['number']}"
@@ -125,8 +130,10 @@ def main():
             it = by_target.get(key)
             if it is None:
                 status = state['status'].get(lane, '') if lane else ''
+                finished = status.lower().startswith(('done', 'blocked', 'held'))
                 st = ('MISSING', 'no v3 lane covers it') if not lane else \
-                     ('HELD', f'lane {lane}: {status}') if status.lower().startswith(('done', 'blocked', 'held')) else ('IN_FLIGHT', f'lane {lane}')
+                     ('HELD', f'{exceptions[key]} (lane {lane})') if finished and key in exceptions else \
+                     ('NO_ITEM', f'lane {lane} finished without an item or a recorded reason: {status}') if finished else ('IN_FLIGHT', f'lane {lane}')
             elif missing_fields(it):
                 st = ('ITEM_INCOMPLETE', f"{it['id']}: missing {', '.join(missing_fields(it))}")
             elif it['done']:
@@ -139,10 +146,10 @@ def main():
                 st = ('IN_FLIGHT', f"{it['id']}: {'judging' if it['pending'] else 'verdict ' + str(it['verdict'].get('decision')) if it['verdict'].get('decision') else 'queued'}")
             rows.append({'target': key, 'state': st[0], 'detail': st[1], 'lane': lane})
         json.dump(rows, open(cfg['out'], 'w'), indent=1)
-        counts = {s: sum(r['state'] == s for r in rows) for s in ('DELIVERED', 'HELD', 'ITEM_INCOMPLETE', 'IN_FLIGHT', 'MISSING')}
+        counts = {s: sum(r['state'] == s for r in rows) for s in ('DELIVERED', 'HELD', 'ITEM_INCOMPLETE', 'NO_ITEM', 'IN_FLIGHT', 'MISSING')}
         print(f"{name}: " + ' '.join(f'{k} {v}' for k, v in counts.items()) + f" (of {len(rows)}; {cfg['out']})")
         for r in rows:
-            if r['state'] in ('MISSING', 'ITEM_INCOMPLETE'):
+            if r['state'] in ('MISSING', 'ITEM_INCOMPLETE', 'NO_ITEM'):
                 print(f"  {r['state']} {r['target']}: {r['detail']}")
     return 0
 

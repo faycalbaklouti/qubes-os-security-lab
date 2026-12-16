@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # usage: arms.sh <arm> <variant>: put <variant> (stock, upstream or pr19) in the Windows qube, restart it, run the normal-use checks
-# and the #19 scenario; the log goes to /root/e2e/RV3W/runs/<arm>.log
+# and the #19 scenario; the log goes to /root/e2e/test/runs/<arm>.log
 set -uo pipefail
-D=/root/e2e/RV3W; VM=e2e-rv3w-win; ARM=$1; V=$2
+D=/root/e2e/test; VM=e2e-rv3w-win; ARM=$1; V=$2
 mkdir -p $D/runs; exec > >(tee $D/runs/$ARM.log) 2>&1
 enc() { printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 -w0; }
-echo "=== pr19 $ARM ($V) $(date -u +%FT%TZ) dom0 boot_id=$(cat /proc/sys/kernel/random/boot_id) KSM run=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo n/a)"
+echo "=== pr19 $ARM ($V) $(date -u +%FT%TZ) dom0 boot_id= KSM run=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo n/a)"
 if [ "$V" != current ]; then
   bash $D/wpush.sh $D/rv3-swap.ps1 'C:\rv3w\rv3-swap.ps1' | grep -E '^[0-9a-f]{64}'
   qvm-run -u SYSTEM -p $VM "powershell -NoProfile -NonInteractive -EncodedCommand $(enc "Remove-Item C:\\rv3w\\swap.log -ErrorAction SilentlyContinue; \$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\\rv3w\\rv3-swap.ps1 -v $V'; Register-ScheduledTask -TaskName rv3wswap -Action \$a -User SYSTEM -RunLevel Highest -Force | Out-Null; Start-ScheduledTask -TaskName rv3wswap; 'swap task started'")" < /dev/null | tr -d '\r'
@@ -30,4 +30,6 @@ echo "--- normal use: a seamless GUI window (qvm-run notepad), listed by the win
 bash $D/gui-check.sh
 echo "--- the #19 scenario"
 bash $D/wrun.sh user $D/rv3-scenario.ps1 -tag $ARM
+echo "--- the #19 identification-level cases"
+bash $D/wrun.sh user $D/rv3-ident-cases.ps1 -tag $ARM
 echo "=== done $ARM $(date -u +%FT%TZ)"

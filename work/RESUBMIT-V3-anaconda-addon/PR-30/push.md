@@ -22,6 +22,6 @@ git ls-remote https://github.com/QubesOS/qubes-anaconda-addon refs/heads/main   
 
 Also check that no comment or review by someone else is newer than 2026-12-13T09:30:07Z.
 
-Proof: publish `proof-for-publish/QubesOS__qubes-anaconda-addon__usb-keyboard/` under the same name, `proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/`. It is a copy of the published folder with every file byte-identical except README.md, so `publish_proof.py`, which replaces the folder as a whole, keeps all logs, scripts and screenshots. Then replace PROOF_URL in `body.md` with the permalink of that README at the new tracker commit.
+Proof: publish `proof-for-publish/QubesOS__qubes-anaconda-addon__usb-keyboard/` under the same name, `proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/`. It is a copy of the published folder with every file byte-identical except README.md, so `publish_proof.py`, which replaces the folder as a whole, keeps all logs, scripts and screenshots. Then replace https://github.com/faycalbaklouti/qubes-os-security-lab/blob/49d0503af34ef1c20fe4ce6f6464710814496a78/proofs/QubesOS__qubes-anaconda-addon__usb-keyboard/README.md in `body.md` with the permalink of that README at the new tracker commit.
 
 No reply is owed: nobody asked for a change.
