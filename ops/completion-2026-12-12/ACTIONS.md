@@ -844,3 +844,4 @@
 - 2026-12-16 11:47 UTC https://github.com/QubesOS/qubes-gui-agent-windows/pull/16: set the body and title (resubmit_apply, verdict RESUBMIT-V3-gui-agent-windows-2-PR-16-body.json)
 - 2026-12-16 11:47 UTC posted the comment https://github.com/mirage/shared-memory-ring/pull/46#issuecomment-7769560916 and closed https://github.com/mirage/shared-memory-ring/pull/46 (post_apply, verdict RESUBMIT-V3-mirage-shared-memory-ring-close-46.json)
 - 2026-12-16 11:48 UTC https://github.com/QubesOS/rust-vmm/pull/1: pushed signed 58da88d84472 (tree 39d6c238565b) and set the body and title (resubmit_apply, verdict RESUBMIT-V3-rust-vmm-PR-1.json)
+- 2026-12-16 11:56 UTC posted the comment https://github.com/QubesOS/qubes-core-agent-linux/pull/716#issuecomment-7769800639 and closed https://github.com/QubesOS/qubes-core-agent-linux/pull/716 (post_apply, verdict RESUBMIT-V3-core-agent-linux-2-PR-716-withdraw.json)

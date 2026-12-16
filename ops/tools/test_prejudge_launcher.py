@@ -75,6 +75,17 @@ def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
     assert ready() == ['AFTER', 'DEP', 'FREE', 'GONE']
 
 
+def test_a_claim_without_a_verdict_is_released_after_three_hours(queue):
+    q, add, run = queue
+    for i, age in (('OLD', 4 * 3600), ('FRESH', 600)):
+        (q / 'items' / f'{i}.json').write_text(json.dumps({'id': i}))
+        (q / 'prejudge' / i).mkdir()
+        t = __import__('time').time() - age
+        os.utime(q / 'prejudge' / i, (t, t))
+    assert run() == ['STALE:OLD']
+    assert not (q / 'prejudge' / 'OLD').exists() and (q / 'prejudge' / 'FRESH').exists()
+
+
 def test_an_orchestrator_hold_or_done_item_is_never_requeued(queue):
     q, add, run = queue
     add('C')

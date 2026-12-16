@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-16 11:55 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-16 12:03 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -33,7 +33,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-14 19:23 | yes |  | CLOSE-11414: summary |
 | `COMMENTS-20261214` | 2026-12-14 04:30 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-15 22:19 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
-| `COUNCIL` | 2026-12-16 11:52 | no |  |  |
+| `COUNCIL` | 2026-12-16 12:01 | no |  |  |
 | `COVERAGE-GAPS-20261214` | 2026-12-14 06:31 | no |  |  |
 | `COVERAGE-GAPS-20261215` | 2026-12-15 02:18 | yes |  | COVERAGE-GAPS-20261215: summary |
 | `D-onion-grater-hsdesc` | 2026-12-12 12:53 | yes | results.json | Lane D: onion-grater cross-workstation HS_DESC observation |
@@ -249,7 +249,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `FINDINGS-EXP-U34` | 2026-12-15 17:25 | yes |  | FINDINGS-EXP-U34: the R4.4 development audit, written up for the public tracker |
 | `FINDINGS-EXP-U35` | 2026-12-15 15:20 | yes |  | FINDINGS-EXP-U35: the EXP-U35 audit in the public tracker |
 | `FINDINGS-EXP-U36` | 2026-12-15 22:46 | no |  |  |
-| `FINDINGS-EXP-U36-A2` | 2026-12-16 11:44 | no |  |  |
+| `FINDINGS-EXP-U36-A2` | 2026-12-16 12:01 | no |  |  |
 | `FINDINGS-EXP-U37` | 2026-12-15 22:46 | yes |  | FINDINGS-EXP-U37: internal status, 2026-12-15 |
 | `FINDINGS-EXP-U38` | 2026-12-15 22:46 | no |  |  |
 | `FINDINGS-EXP-U38-A2` | 2026-12-16 06:31 | yes |  | FINDINGS-EXP-U38-A2: audit EXP-U38 published in the tracker |
@@ -403,7 +403,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-12 15:42 | no |  |  |
 | `JQ8-1006` | 2026-12-12 15:47 | no |  |  |
 | `JQ9-T6live` | 2026-12-12 16:16 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-16 11:53 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-16 12:00 | no |  |  |
 | `K-tracker` | 2026-12-12 07:48 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-12 13:26 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-12 13:38 | no |  |  |
@@ -584,6 +584,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `PREJUDGE-20261216-1125-1` | 2026-12-16 11:33 | yes |  | PREJUDGE-20261216-1125-1 |
 | `PREJUDGE-20261216-1135-1` | 2026-12-16 11:41 | yes |  | PREJUDGE-20261216-1135-1 |
 | `PREJUDGE-20261216-1145-1` | 2026-12-16 11:54 | yes |  | PREJUDGE-20261216-1145-1: SUMMARY (16 Dec 2026, checked 11:52Z) |
+| `PREJUDGE-20261216-1154-1` | 2026-12-16 12:01 | yes |  | PREJUDGE-20261216-1154-1: summary |
 | `PRIO-PARANOID` | 2026-12-14 04:39 | yes |  | PRIO-PARANOID: priority of qubes-issues#11412 and qubes-mgmt-salt#50 |
 | `PRIORITY-11318` | 2026-12-16 03:06 | no |  |  |
 | `PRIORITY-REJUDGE-20261215` | 2026-12-15 12:06 | yes |  | PRIORITY-REJUDGE-20261215 |
@@ -648,7 +649,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-CODE-core-agent-linux` | 2026-12-15 14:43 | yes |  | RESUBMIT-CODE-core-agent-linux |
 | `RESUBMIT-CODE-core-agent-linux-w2a` | 2026-12-15 13:50 | no |  |  |
 | `RESUBMIT-CODE-core-agent-linux-w2b` | 2026-12-15 13:28 | yes |  | RESUBMIT-CODE-core-agent-linux-w2b: summary (15 Dec 2026) |
-| `RESUBMIT-CODE-core-agent-windows` | 2026-12-16 11:55 | no |  |  |
+| `RESUBMIT-CODE-core-agent-windows` | 2026-12-16 12:02 | no |  |  |
 | `RESUBMIT-CODE-core-qrexec` | 2026-12-14 19:52 | yes |  | RESUBMIT-CODE-core-qrexec: summary |
 | `RESUBMIT-CODE-core-qrexec-w2` | 2026-12-15 15:50 | no |  |  |
 | `RESUBMIT-CODE-core-qubesdb-w2` | 2026-12-15 14:08 | yes |  | QubesDB review, December 15, 2026 |
@@ -718,7 +719,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-Kicksecure-open-link-confirmation` | 2026-12-16 09:28 | yes |  | RESUBMIT-V3-Kicksecure-open-link-confirmation: summary |
 | `RESUBMIT-V3-Kicksecure-systemcheck` | 2026-12-16 09:55 | yes |  | RESUBMIT-V3-Kicksecure-systemcheck: summary |
 | `RESUBMIT-V3-Kicksecure-tor-control-panel` | 2026-12-16 06:27 | yes |  | RESUBMIT-V3-Kicksecure-tor-control-panel: summary |
-| `RESUBMIT-V3-Whonix-Whonix-Installer` | 2026-12-16 11:44 | yes |  | RESUBMIT-V3-Whonix-Whonix-Installer: SUMMARY (16 Dec 2026) |
+| `RESUBMIT-V3-Whonix-Whonix-Installer` | 2026-12-16 11:56 | yes |  | RESUBMIT-V3-Whonix-Whonix-Installer: SUMMARY (16 Dec 2026) |
 | `RESUBMIT-V3-Whonix-anon-gw-anonymizer-config` | 2026-12-16 09:56 | yes |  | SUMMARY: RESUBMIT-V3-Whonix-anon-gw-anonymizer-config |
 | `RESUBMIT-V3-Whonix-kloak` | 2026-12-16 07:03 | yes |  | RESUBMIT-V3-Whonix-kloak: SUMMARY |
 | `RESUBMIT-V3-Whonix-onion-grater` | 2026-12-16 07:03 | yes |  | RESUBMIT-V3-Whonix-onion-grater: SUMMARY |
@@ -739,7 +740,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-app-yubikey` | 2026-12-16 07:03 | yes |  | RESUBMIT-V3-app-yubikey: SUMMARY |
 | `RESUBMIT-V3-arkenoi-qubes-dispvm-fetch` | 2026-12-16 06:03 | yes |  | SUMMARY: RESUBMIT-V3-arkenoi-qubes-dispvm-fetch |
 | `RESUBMIT-V3-arkenoi-qubes-win-idd-driver` | 2026-12-16 07:54 | yes |  | RESUBMIT-V3-arkenoi-qubes-win-idd-driver: summary |
-| `RESUBMIT-V3-ben-grande-qusal` | 2026-12-16 10:20 | yes |  | RESUBMIT-V3-ben-grande-qusal: summary |
+| `RESUBMIT-V3-ben-grande-qusal` | 2026-12-16 11:58 | yes |  | RESUBMIT-V3-ben-grande-qusal: summary |
 | `RESUBMIT-V3-builder-archlinux` | 2026-12-16 03:39 | yes |  | RESUBMIT-V3-builder-archlinux: summary |
 | `RESUBMIT-V3-builder-gentoo` | 2026-12-16 07:03 | yes |  | RESUBMIT-V3-builder-gentoo: summary |
 | `RESUBMIT-V3-builderv2` | 2026-12-16 08:50 | yes |  | RESUBMIT-V3-builderv2: summary |
@@ -765,7 +766,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-core-qubesdb` | 2026-12-16 04:37 | yes |  | RESUBMIT-V3-core-qubesdb, 16 Dec 2026 |
 | `RESUBMIT-V3-core-qubesdb-2` | 2026-12-16 09:57 | yes |  | RESUBMIT-V3-core-qubesdb-2, 16 Dec 2026 |
 | `RESUBMIT-V3-core-vchan-xen` | 2026-12-16 08:52 | yes |  | RESUBMIT-V3-core-vchan-xen: QubesOS/qubes-core-vchan-xen#49 |
-| `RESUBMIT-V3-desktop-linux-common` | 2026-12-16 11:02 | yes |  | RESUBMIT-V3-desktop-linux-common: summary (rewrite after the pre-judge hold, 16 Dec) |
+| `RESUBMIT-V3-desktop-linux-common` | 2026-12-16 11:58 | yes |  | RESUBMIT-V3-desktop-linux-common: summary (rewrite after the pre-judge hold, 16 Dec) |
 | `RESUBMIT-V3-desktop-linux-common-2` | 2026-12-16 08:53 | yes |  | RESUBMIT-V3-desktop-linux-common-2: summary |
 | `RESUBMIT-V3-desktop-linux-manager` | 2026-12-16 10:42 | yes |  | RESUBMIT-V3-desktop-linux-manager: summary |
 | `RESUBMIT-V3-desktop-linux-xfce4` | 2026-12-16 10:18 | yes |  | RESUBMIT-V3-desktop-linux-xfce4: SUMMARY |
