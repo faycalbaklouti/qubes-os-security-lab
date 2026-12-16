@@ -1,0 +1,54 @@
+--- body-round-3.md	2026-12-15 22:33:49.402246903 +0000
++++ body.md	2026-12-15 22:35:04.944706147 +0000
+@@ -8,26 +8,28 @@
+ 
+ ### Steps to reproduce
+ 
+-1. Pick a PCI device that no other qube uses. I used the onboard xHCI controller `8086:43ed` at `dom0:00_14.0`, with nothing plugged in. Its BAR0 is a 64 KiB 64-bit BAR below 4 GiB, so the upper half is 0. Create an HVM qube from `fedora-44-xfce` with no net qube, called `test-hvm` here. Give it the device, let it read `/dev/mem`, and start it. This test assigned the controller with `no-strict-reset=true`:
++1. Use an unused xHCI controller whose BAR0 is a 64 KiB memory BAR below 4 GiB, with nothing plugged in. I tested the onboard controller `8086:43ed` at `dom0:00_14.0`, and the commands below are for that device.
++2. Create an HVM qube from `fedora-44-xfce` with 1024 MB of memory and no net qube, called `test-hvm` here.
++3. In dom0, run the commands below. The first lets the qube read `/dev/mem`, and the second assigns the controller with the reset option this test used:
+    ```
+    qvm-prefs test-hvm kernelopts "swiotlb=2048 iomem=relaxed"
+    qvm-pci assign --required --option no-strict-reset=true test-hvm dom0:00_14.0
+    qvm-start test-hvm
+    ```
+-2. In the qube, as root, unbind the driver of the device and read the low half of BAR0: `setpci -s <dev> BASE_ADDRESS_0.L`. Here `<dev>` is the address of the device inside the qube, `00:06.0` in my run.
+-3. Leave memory decoding on and move BAR0 to a free address with one 4-byte write that keeps its low flag bits, for example `setpci -s <dev> BASE_ADDRESS_0.L=0xf2030004` for a BAR0 of `0xf2010004`.
+-4. Read 32 bits at the old and at the new address through `/dev/mem`.
+-5. Turn memory decoding off and on with two writes to `COMMAND.W`, then read both addresses again.
++4. In the qube, as root, unbind the driver of the device and read the low half of BAR0: `setpci -s <dev> BASE_ADDRESS_0.L`. Here `<dev>` is the address of the device inside the qube, `00:06.0` in my run.
++5. Leave memory decoding on and move BAR0 to a free address with one 4-byte write that keeps its low flag bits, for example `setpci -s <dev> BASE_ADDRESS_0.L=0xf2030004` for a BAR0 of `0xf2010004`.
++6. Read BAR0 back, then read 32 bits at the old and at the new address through `/dev/mem`.
++7. Turn memory decoding off and on again by clearing and setting bit 1 of `COMMAND` with two 2-byte writes, then read both addresses again.
+ 
+-The [guest script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/t6l-pt-guest.py) runs steps 2 to 5 and expects that controller. It then moves BAR0 back, rebinds the driver and runs `lsusb`.
++The [guest script](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/t6l-pt-guest.py) runs steps 4 to 7 and expects that controller. The script then moves BAR0 back, rebinds the driver and runs `lsusb`.
+ 
+ ### Expected behavior
+ 
+-After step 3 the device answers at the new address, and the old address reads `0xffffffff`.
++After step 5 the device answers at the new address, and the old address reads `0xffffffff`.
+ 
+ ### Actual behavior
+ 
+-After step 3 the device still answers at the old address. The mapping changes only after the toggle of step 5. The script numbers the BAR write 1 and the toggle 2:
++After step 5 the device still answers at the old address. The mapping changes only after the toggle of step 7. The script numbers the BAR write 1 and the toggle 2:
+ 
+ ```
+ [1 after 4-byte BAR0 write] config: BAR0=0xf2030004 COMMAND=0x0102 | MMIO read32 old 0xf2010000+0 = 0x01200080 | new 0xf2030000+0 = 0xffffffff
+@@ -44,11 +46,11 @@
+ emul_mask |= ( (1 << (reg->size * 8) ) - 1 ) << ((find_addr & 3) * 8);
+ ```
+ 
+-For a 4-byte register this shifts an `int` by 32 bits, which is undefined in C. If the compiler emits a 32-bit x86 shift, the CPU masks the count to 0, so `1 << 32` gives 1 and the mask comes out as 0. The save-back loop below it would then skip `pci_default_write_config()` for the BAR, and QEMU wouldn't remap it. The trace is consistent with this, since the mapping moves when the 2-byte `COMMAND` writes go through that call. QubesOS/qubes-vmm-xen-stubdom-linux#65 fixed the same kind of shift inside that loop (#8631, #8783, #9003). I found the same line on `main` at 33cfacfd but didn't run that build.
++For a 4-byte register this shifts an `int` by 32 bits, which C leaves undefined. If the compiler emits a 32-bit x86 shift, the CPU masks the shift count to 0. So `1 << 32` gives 1, and the mask is 0. The save-back loop below it would then skip `pci_default_write_config()` for the BAR, and QEMU wouldn't remap it. The trace fits this: the mapping changes only after the two 2-byte `COMMAND` writes, and for a 2-byte register the shift is 16 bits and well defined. QubesOS/qubes-vmm-xen-stubdom-linux#65 fixed the same kind of shift inside that loop (#8631, #8783, #9003). I found the same line on `main` at 33cfacfd but didn't run that build.
+ 
+-The save-back loop also passes the value that goes to the real device, not the emulated bytes. I think this explains a second difference between the builds. After the guest driver ran, the cache line size at offset `0x0c` read `0x00` with the shipped build and `0x10` with the modified build ([log of the modified build](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/pt-pt5.log)).
++The save-back loop also passes the value that goes to the real device, not the emulated bytes. I think this explains a second difference between the builds. The script dumps the config space after it unbinds the driver. In that dump the cache line size (offset `0x0c`) read `0x00` with the shipped build. With the modified build it read `0x10` ([log of the modified build](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/pt-pt5.log)).
+ 
+-I rebuilt QEMU with [a change to `hw/xen/xen_pt.c` on top of patch 0005](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/xen_pt-patch0005-fix.diff), which computes the mask without the 32-bit shift and makes the loop save the emulated bytes. With it BAR0 moved right after the write, while a rebuild without the change behaved like the shipped build. In all three runs the Linux driver rebound and `lsusb` listed both xHCI root hubs. From reading [the BAR handler](https://github.com/qemu/qemu/blob/v9.0.2/hw/xen/xen_pt_config_init.c#L472-L543) of QEMU 9.0.2, I think fixing only the shift isn't enough, because the loop would then write the host address of a BAR into the emulated config.
++I rebuilt QEMU with [a change to `hw/xen/xen_pt.c` on top of patch 0005](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/8c6daa1d58d08155333e09d0f3faf356d856a4a0/proofs/t6-live__stubdom-xen-pt-patch0005/xen_pt-patch0005-fix.diff). The change computes the mask in 64 bits and makes the loop save the emulated bytes. It also aligns the mask with the written bytes and keeps the save-back from clearing write-1-to-clear bits. With it BAR0 moved right after the write, while a rebuild without the change behaved like the shipped build. In all three runs the Linux driver rebound and `lsusb` listed both xHCI root hubs. From reading [the BAR handler](https://github.com/qemu/qemu/blob/v9.0.2/hw/xen/xen_pt_config_init.c#L472-L543) of QEMU 9.0.2, I think fixing only the shift isn't enough, because the loop would then write the host address of a BAR into the emulated config.
+ 
+ I don't see a security impact: the qube only gets a wrong view of a device it already controls. The same mask applies to the other 4-byte emulated registers, such as the other BARs and the ROM BAR. I tested only BAR0. Linux normally turns decoding off before it updates a 64-bit BAR like this one, and hvmloader programs BARs with decoding off. So I wouldn't expect the usual setup of this controller to hit the stale mapping.
+ 

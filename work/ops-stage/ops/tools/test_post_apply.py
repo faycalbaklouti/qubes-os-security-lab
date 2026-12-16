@@ -615,7 +615,7 @@ def test_template_outside_qubes_issues_refused(env, capsys):
 @pytest.mark.parametrize("kind, body, over, reason", [
     ("new-issue", ISSUE_BODY.replace("Models used:", "Models:"), {}, "Models used:"),
     ("new-issue", ISSUE_BODY, {"title": "Preloaded disposables keep old tags [sec:mid]"}, "@ben-grande"),
-    ("new-pr", PR_BODY.replace("Written with AI assistance.\n", ""), {}, "the last line is not"),
+    ("new-pr", PR_BODY.replace("Written with AI assistance.\n", ""), {}, "the last line is neither"),
     ("comment", COMMENT.replace("Written with AI assistance", "Thanks"), {}, "does not start with"),
     ("comment", COMMENT.replace("covered", "covered (PROOF_URL)"), {}, "placeholder (PROOF_URL)"),
     ("issue-edit", PR_BODY, {"title": "core: clearer title"}, "[kind:priority]"),

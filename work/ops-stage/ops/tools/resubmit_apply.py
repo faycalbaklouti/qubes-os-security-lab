@@ -31,6 +31,22 @@ ME = "faycalbaklouti"
 TITLE_TAG = re.compile(r"\[(bug|sec|perf|feat):(low|mid|high)\]$")
 DISCLOSURE = "Written with AI assistance."
 REPLY_DISCLOSURE = "Written with AI assistance"
+# The user's 15 Dec disclosure: a body ends with one sentence on what the AI did and what was checked by hand, and the
+# proof page lists the model for each step. The older Models line followed by DISCLOSURE stays accepted.
+BODY_DISCLOSURE = re.compile(r"^Written with AI assistance: \S.*[.)]$")
+
+
+def disclosure_problems(body, disclose):
+    last = body.rstrip("\n").split("\n")[-1]
+    if BODY_DISCLOSURE.match(last):
+        return []
+    problems = []
+    if not re.search(r"^Models used:", body, re.M):
+        problems.append("no disclosure: neither a last line 'Written with AI assistance: <one sentence>.' nor a line "
+                        "starting 'Models used:'")
+    if disclose and last != DISCLOSURE:
+        problems.append("the last line is neither 'Written with AI assistance: <one sentence>.' nor '%s'" % DISCLOSURE)
+    return problems
 KINDS = ("pr-revision", "pr-keep", "pr-body-edit")
 ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -285,11 +301,7 @@ class Applier:
         self.style_output = self.style_check("pr-body", "body.md", self.body_bytes, "--title", self.title)
         if self.reply_bytes is not None:
             self.reply_style_output = self.style_check("reply", "reply.md", self.reply_bytes)
-        problems = []
-        if not re.search(r"^Models used:", self.body, re.M):
-            problems.append("no line starting 'Models used:'")
-        if self.owner.lower() == "qubesos" and self.body.rstrip("\n").split("\n")[-1] != DISCLOSURE:
-            problems.append("the last line is not '%s'" % DISCLOSURE)
+        problems = disclosure_problems(self.body, self.owner.lower() == "qubesos")
         if self.reply_bytes is not None and self.owner.lower() == "qubesos" and \
                 not self.reply.rstrip("\n").split("\n")[-1].startswith(REPLY_DISCLOSURE):
             problems.append("the reply's last line does not start with '%s'" % REPLY_DISCLOSURE)

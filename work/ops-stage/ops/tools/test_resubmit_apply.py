@@ -554,3 +554,15 @@ def test_reply_post_failure_after_push_holds_and_never_pushes_again(env):
     env.stub.comment_fail = False
     assert ra.main(["T-1"]) == 2
     assert len(pushes(env)) == 1 and not our_replies(env)
+
+
+
+@pytest.mark.parametrize("body, disclose, ok", [
+    ("Fix.\n\nWritten with AI assistance: AI models wrote the patch and this text, and I ran the tests by hand.\n", True, True),
+    ("Fix.\n\nModels used: patch by Claude Opus 5.5, text by Claude Opus 5.5.\nWritten with AI assistance.\n", True, True),
+    ("Fix.\n\nModels used: text by Claude Opus 5.5.\n", False, True),
+    ("Fix.\n\nWritten with AI assistance.\n", True, False),
+    ("Fix.\n", False, False),
+])
+def test_disclosure_forms(body, disclose, ok):
+    assert (ra.disclosure_problems(body, disclose) == []) is ok

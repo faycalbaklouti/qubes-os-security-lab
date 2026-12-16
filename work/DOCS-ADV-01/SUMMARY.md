@@ -1,45 +1,57 @@
 # DOCS-ADV-01: rewrite of 22 tracker pages (active isolation reports, community VPN audits, retracted reports)
 
-All 22 pages are rewritten for clearer prose and a clearer rendered page, with every fact, command, link target and verbatim block kept. `docs.patch` applies to tracker commit `6ba87e622e4e` (BASE.txt) and to the lab tracker's head of 23:06 UTC, `499ab267f850`; both were checked with `git apply --cached --check`, and none of the 22 pages changed between the two commits. Size: 22 files, 3348 insertions, 993 deletions.
+`docs.patch` holds the eight retracted pages, part E of the council split. Council round 9 found them clean, and the patch is byte for byte the part that round reviewed. It applies to tracker commit `2354e66956ce` (BASE.txt, the head of my clone), to the first base `6ba87e622e4e` and to the lab tracker's head of 23:30 UTC, `32b422b233e5`. None of the 22 pages differs between those commits. Size: 8 files, 519 insertions, 108 deletions.
 
-## Status: held for the orchestrator
+The other 14 pages, parts A to D (folder 01 and folder 03), are held. The orchestrator allowed one more council round for them, and round 10 found 8 blocking points, so they are not in `docs.patch`. Their fixes are in `held/docs-held-A-D.patch`, which no critic has reviewed.
 
-The council did not reach a clean last round for four of its five parts. Since 23:00 UTC on 15 December, `council.py` refuses rounds above 4 (user: "tone down the multi model verification abit, right now it's using too many models and back and forths"). This item had already run nine rounds, so round 10 was refused with `COUNCIL-ROUND-CAP`. The council skill says to hold such an item for the orchestrator with the open points, so STATUS says `blocked`.
+## Status: done for part E, parts A to D held
 
-Part E, the eight retracted pages, was clean in round 9. Its pages are byte-identical to the tree that round reviewed. I drafted three small wording changes there afterwards and reverted them, because no round could review them any more; they are listed as suggestions in part E's `round-9/RESPONSES.md`.
+At 23:23 UTC on 15 December the orchestrator allowed round 10 for parts A to D, with one critic each, through a `GRANT-ROUND-10` file in each item's council folder. A part that still blocked was to stay out of `docs.patch`. Round 10 ran from 23:29 to 23:33 UTC on the tree that `delta-round9-to-final.patch` describes. GPT 6.3 Astra answered for every part, and every part blocked:
 
-Parts A to D, the other 14 pages, had 12 blocking points in round 9, 9 of them distinct. Each one is fixed in `docs.patch` from its named source, but no critic has seen the fixes. `delta-round9-to-final.patch` shows every change since the reviewed tree. `FACTS-round-10.md` quotes the source of each fix.
+| Part | Pages | Round 10 |
+|---|---|---|
+| A | 00a, 01, 02 and 04-HIGH | blocking, 2 points |
+| B | 05-HIGH, 05-MEDIUM, 06-MEDIUM | blocking, 3 points |
+| C | 07-MEDIUM, 08-MEDIUM, folder-01 README | blocking, 1 point |
+| D | the four pages of folder 03 | blocking, 2 points |
+| E | the eight retracted pages | not run; clean in round 9 |
 
-| Part | Page | Round-9 point | Fix in docs.patch | Source |
+I checked all 8 points against their sources, and all 8 are valid. Each one is fixed in `held/docs-held-A-D.patch`. `RESPONSES-round-10-<part>.md` answers each blocking and non-blocking point with its source. As the orchestrator decided, no further round was run.
+
+| Part | Page | Open point | Fix in the held patch | Source |
 |---|---|---|---|---|
-| A | 02-HIGH | "a popup without any border" overstates the test | "a popup without its colored border"; "painted none of the 1264 border pixels of a raised test popup in the qube's red label color" | Trace 29 (`pixel(0,0)=0xffffff`, `red_border_pixels=0/1264`); QSB-128: "a white border instead of a frame in its own color" |
-| B | 05-MEDIUM | the unit test was said to cover copied rules | "for rules that `qubesd` loads from disk ... Despite its name, it doesn't copy rules into a disposable." | `test_invariants.py` lines 193 to 236 never call `Firewall.clone()` |
-| B | 05-MEDIUM | "the final backport changes the same lines as the pull request", though the proof compares with `b9dea620` | links the proof's commit for `main`, and says that on 15 December the pull request at head `31f2251218f7` had the same added and removed lines | GitHub snapshot of 21:43 UTC: the PR diff and `0001-firewall-schedule-rule-expiry-on-load-and-clone.patch` have the same 125 added and removed lines in the same four files |
-| B | 05-MEDIUM | the model line said the proof names who tested | "credits Gemini 4 Carbon with the finding and names the models of each later step" | proof README of #999, line 192 |
-| B | 05-MEDIUM | "Observed live once" on the disposable row | "First observed live before any fix ...", and a new row: both stock runs of 14 December, a named disposable, 3 of 3 pings 8 s after expiry | proof README of #999, case B |
-| C | folder-01 README | "Neither do the updates ..." has no matching verb | "It is also missing from the two updates of 15 December 2026, Xen 4.19.6-8 for QSB-130 and 4.19.6-9." | FACTS-round-8 section 1 |
-| D | VPN 02 | the self-check sent DNS-qube users to WORKAROUNDS section 8 | "a VPN qube with section 8, a `sys-dns` qube with section 21A" | WORKAROUNDS.md 21A |
-| D | VPN 02 | "needs no template edit" and "place the file in the DNS qube" without their conditions | the `custom-persist` and named-disposable conditions, linked to sections 21A and 21B | WORKAROUNDS.md 21A step 2 and 21B layer 2 |
-| D | VPN README | the lab test was said to use a user-created proxy qube | "In a lab test, `sys-net` sent packets through `sys-firewall` into a dummy tunnel that the test had added there." | Trace 13 |
+| A | 02-HIGH | the self-check hides that a qube's own `gui-override-redirect` wins over the default | the qube's own setting decides first; a qube without it follows the default of its GUI qube | WORKAROUNDS.md section 18.2 |
+| A | 04-HIGH | "as soon as the Qubes daemon restarts", "then silently allows all outbound traffic", though both tests started the qube after the restart | "When the qube starts after that ..."; step 4 says that a qube that keeps running across the restart was not tested | Trace 10; proof of #1000-r2, "Not shown" |
+| B | 05-MEDIUM | "save the rules again" would save `accept` for a named disposable that lost its inherited rules | check the rules first, and set them again if they were replaced | #999 proof, last limit; WORKAROUNDS.md section 4 |
+| B | 05-MEDIUM | both command blocks name `sys-firewall` | a paragraph says to use the net qube that `qvm-prefs <vm> netvm` prints | WORKAROUNDS.md section 5 |
+| B | 05-HIGH | "The bare-metal host has none", about an analog microphone | the host "used the PipeWire `Dummy Output` instead" | Trace 57; old page |
+| C | 07-MEDIUM | flush and check "in `sys-firewall`" | in the qube's net qube, `sys-firewall` by default | the page's own command; WORKAROUNDS.md section 7 |
+| D | VPN 02 | the `vpn-failclosed` check follows both kill-switch options | the systemd unit is checked as section 8, step 3 says | WORKAROUNDS.md 8 and 21B |
+| D | VPN 02 | the `sys-dns` steps leave out the old redirect lines, the resolver and the packet check | a new step 1, the `tcpdump` check and a link to section 21A | WORKAROUNDS.md 21A |
 
-The orchestrator can accept the patch as it is, since every fix narrows a statement to its named source. Or one reviewer from another model family can check `delta-round9-to-final.patch` against `FACTS-round-10.md`. Part E can also go out alone: `git apply --include='advisories/retracted/*' docs.patch`.
+The held patch also carries the non-blocking changes that the answers list, such as the shutdown before `reset` on VPN 01 and three sentences on 08-MEDIUM. `held/delta-round10-to-held.patch` shows every change since the tree that round 10 reviewed: 10 pages, 33 insertions, 25 deletions. Before parts A to D can be published, a critic has to review that delta or the held patch.
 
 ## Deliverables in this folder
 
 | File | What it is |
 |---|---|
-| `docs.patch` | `git diff` of the 22 pages against BASE.txt |
-| `BASE.txt`, `FILES.txt` | the base commit; the 22 changed paths |
-| `renders/<page>/` | `before-desktop-light.png` (the published page), `after-desktop-light.png` and `after-phone-light.png` (390 px), rendered from the final tree |
-| `delta-round9-to-final.patch` | every change since the tree that council round 9 reviewed (14 pages of parts A to D) |
-| `RESPONSES-round-7-<part>.md` to `RESPONSES-round-9-<part>.md` | answers to every point of rounds 7, 8 and 9 |
-| `REVIEW-GUIDE-round-9.md`, `FACTS-round-8.md`, `FACTS-round-9.md`, `FACTS-round-10.md` | the last guide given to the critics, and the sources quoted for rounds 8 and 9 and for the fixes after round 9 |
+| `docs.patch` | `git diff` of the eight retracted pages against BASE.txt (part E) |
+| `BASE.txt`, `FILES.txt` | the base commit; the eight changed paths |
+| `renders/<page>/` | for the eight retracted pages: `before-desktop-light.png` (the published page), `after-desktop-light.png` and `after-phone-light.png` (390 px), from the final tree |
+| `held/docs-held-A-D.patch`, `held/FILES-held.txt` | the 14 held pages of parts A to D with the round-10 fixes, against the same base; not reviewed since round 10, not for publication |
+| `held/delta-round10-to-held.patch` | the round-10 fixes alone |
+| `renders-held/<page>/` | the same three screenshots for the 14 held pages, from the held tree |
+| `delta-round9-to-final.patch` | every change between the trees that rounds 9 and 10 reviewed |
+| `RESPONSES-round-7-<part>.md` to `RESPONSES-round-10-<part>.md` | answers to every point of rounds 7 to 10 |
+| `REVIEW-GUIDE-round-9.md`, `REVIEW-GUIDE-round-10.md`, `FACTS-round-8.md` to `FACTS-round-10.md` | the guides given to the critics, and the sources quoted for rounds 8 to 10 |
 | `REVIEW-GUIDE*.md`, `RESPONSES-round-3.md` to `-6-<part>.md`, `round-2-RESPONSES.md`, `delta-*` | inputs and answers of rounds 2 to 6 |
 | `NOTES.md`, `PLAN.md` | lane notes, and the plan with its council round 1 |
 
-The council records are in `../COUNCIL/DOCS-ADV-01/` (rounds 1 to 5) and `../COUNCIL/DOCS-ADV-01-A/` to `-E/` (rounds 6 to 9), each round with its prompt, the critiques, SUMMARY.md and RESPONSES.md.
+The council records are in `../COUNCIL/DOCS-ADV-01/` (rounds 1 to 5) and `../COUNCIL/DOCS-ADV-01-A/` to `-E/` (rounds 6 to 10), each round with its prompt, the critiques, SUMMARY.md and RESPONSES.md.
 
 ## What changed, page by page
+
+Only the rows for the retracted folder are in `docs.patch`. The rows for folders 01 and 03 describe the held patch.
 
 All pages follow the plan chosen in council round 1 (option B): the effect in plain words first, with the four security grounds on active reports; then what to do; a short facts table; "What was shown, and what was not" as a table that keeps live, assisted, sanitizer, model and source results apart; then mechanism, evidence (decisive lines visible, long traces folded with a summary that says what they show), fix, upstream history, code-execution section, references and the model line. Internal finding IDs, lane names, lab host names and lab qube names left the visible text; model names appear only in the model line. Retracted pages open with the retraction and its reason. Tables fit a 390 px phone screen.
 
@@ -67,6 +79,8 @@ All pages follow the plan chosen in council round 1 (option B): the effect in pl
 | RETRACTED-06, 19 | The claim that old links still work replaced (old paths don't resolve; the retracted files keep the old names after `RETRACTED-`, so a search finds them). Withdrawn patch placeholders stated. |
 
 ## Facts corrected, with sources
+
+As above, only the corrections on retracted pages are in `docs.patch`; the others are in the held patch. The round-10 corrections are in the status table at the top.
 
 | Page | Old statement | Now | Source |
 |---|---|---|---|
@@ -171,27 +185,28 @@ The council also caught errors that my own rewrite had introduced in these round
 - The default vCPU count of `sys-whonix` is not in the audit's sources. 06-MEDIUM names it among the default net qubes without a queue count.
 - The view counts on VPN 01 have no date; the old page gives none. VPN 02 dates its own counts (9 December 2026).
 - Package and pull-request states are those of the yum.qubes-os.org r4.3 index at 21:13 UTC and of the GitHub snapshot at 21:43 UTC on 15 December. Later moves, such as the QSB-129 kernels or Xen 4.19.6-9 reaching the current repository, are not on the pages.
-- WORKAROUNDS.md anchors: the pages link 9 distinct anchors of that page, among them sections 4, 8, 21A and 21B. They resolve at the base commit. The DOCS-WORKAROUNDS lane rewrites that page, so the publisher should run `render_md.py --check` on these pages again after applying both patches.
+- WORKAROUNDS.md anchors: the pages link 9 distinct anchors of that page, among them sections 4, 8, 21A and 21B. They resolve at the base commit. The DOCS-WORKAROUNDS lane rewrites that page, so the publisher should run `render_md.py --check` on these pages again after applying both patches. Of the published pages, only RETRACTED-00c links an anchor of WORKAROUNDS.md. The held VPN 02 adds the anchor of section 8, step 3 (`#step-3-check-that-it-worked`).
 
 ## Checks
 
-| Check | Result |
-|---|---|
-| `tools/build.py` (verbatim blocks byte-identical, link targets, code spans and numbers compared with the old page) | ok on all 22 |
-| `render_md.py --check` | 0 errors, 0 warnings on all 22 |
-| tables at 390 px | none wider than the screen |
-| `git apply --cached --check docs.patch` | applies to `6ba87e62` and to `499ab267` |
-| screenshots | looked at desktop and phone, light and dark, for the passages changed in rounds 8 and 9: the 05-MEDIUM and 07-MEDIUM evidence tables, the 06-MEDIUM backport table and kernel section, the VPN 02 drop-in section, the VPN README table and the retracted README |
-| `style-check --kind issue` (`--sec` on folder 01) | exit 1 on five pages, all FAILs inside verbatim blocks or in file names of link targets (below); 6 W11 warnings (below); no other FAIL or WARN |
+| Check | `docs.patch` (8 retracted pages) | held patch (14 pages) |
+|---|---|---|
+| `tools/build.py`: verbatim blocks byte-identical; link targets, code spans and numbers compared with the old page | ok on all 8 | ok on all 14 |
+| `render_md.py --check` | 0 errors, 0 warnings | 0 errors, 0 warnings |
+| tables at 390 px | none wider than the screen | none wider than the screen |
+| `style-check --kind issue` (`--sec` on folder 01) | exit 0, no FAIL or WARN on all 8 | FAILs only inside verbatim blocks or in file names of link targets, and 6 W11 warnings (below) |
+| `git apply --cached --check` | applies to `2354e669` | applies to `2354e669` |
 
-Style-check FAILs that can't be fixed without editing a verbatim block or renaming a file:
+Screenshots: I looked at desktop and phone, light and dark, at the passages changed in rounds 8 and 9: the 05-MEDIUM and 07-MEDIUM evidence tables, the 06-MEDIUM backport table and kernel section, the VPN 02 drop-in section, the VPN README table and the retracted README. After round 10 I looked at the 04-HIGH lead (desktop and phone), the 05-MEDIUM "What to do" section (desktop, dark), the VPN 02 `sys-dns` list (desktop and phone, dark) and the VPN README table (phone).
+
+Style-check FAILs on held pages that can't be fixed without editing a verbatim block or renaming a file:
 
 - 00a-HIGH lines 102 and 130: audit ID `M5-01` in trace lines inside a verbatim block.
 - 06-MEDIUM lines 48 and 49: audit IDs `M4-01`, `M4-04` and `M4-03` in the comments of a verbatim command block.
 - 08-MEDIUM lines 519 to 522: model names in the file names of four review files (link targets).
-- VPN 01 line 100 and VPN 02 line 279: `fable-5` in the file name `verification/03-fable-5-2-adversarial-did-and-vpn-review.md`.
+- VPN 01 line 100 and VPN 02 line 280: `fable-5` in the file name `verification/03-fable-5-2-adversarial-did-and-vpn-review.md`.
 
-W11 warnings (more than two code identifiers in one sentence), kept because each sentence lists names that a reader needs exactly: 06-MEDIUM line 75 (the three default net qubes), 07-MEDIUM line 32 (the comparison in `is_blocked()` that the self-check matches), 08-MEDIUM lines 420 and 473 (file names of the patch variants and of the harness), and folder-01 README lines 77 and 87 (a branch with its release and commit; an issue with its pull request).
+W11 warnings on held pages (more than two code identifiers in one sentence), kept because each sentence lists names that a reader needs exactly: 06-MEDIUM line 75 (the three default net qubes), 07-MEDIUM line 32 (the comparison in `is_blocked()` that the self-check matches), 08-MEDIUM lines 420 and 473 (file names of the patch variants and of the harness), and folder-01 README lines 77 and 87 (a branch with its release and commit; an issue with its pull request). The round-10 edits added none: an S6 warning (long sentence) on the 04-HIGH lead, a security-grounds FAIL after that sentence was split, and a 401-character table row on the VPN README were fixed before the checks above.
 
 ## Council
 
@@ -206,9 +221,9 @@ W11 warnings (more than two code identifiers in one sentence), kept because each
 | 7 | five parts | A blocking, 3; B incomplete, 2; C blocking, 1; D blocking, 4; E blocking, 7 |
 | 8 | five parts | A blocking, 2; B blocking, 5; C blocking, 3; D incomplete, 1; E blocking, 6 |
 | 9 | five parts | A blocking, 1; B blocking, 6; C blocking, 2; D blocking, 3; E clean |
-| 10 | five parts | not run: `COUNCIL-ROUND-CAP` (rounds above 4 refused since 23:00 UTC on 15 December) |
+| 10 | parts A to D, one critic each | A blocking, 2; B blocking, 3; C blocking, 1; D blocking, 2 (GPT 6.3 Astra) |
 
-From round 4 on, the critics were GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon; each round's SUMMARY.md names who answered and on which model. Every point of every round is answered in that round's RESPONSES.md. The parts are A (00a, 01, 02, 04-HIGH), B (05-HIGH, 05-MEDIUM, 06-MEDIUM), C (07-MEDIUM, 08-MEDIUM, folder-01 README), D (folder 03) and E (folder retracted).
+From round 4 to round 9 the critics were GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon; each round's SUMMARY.md names who answered and on which model. Round 10 ran one critic per part, as `council.py` has done since the user's request of 15 December ("tone down the multi model verification abit"), and was allowed by the orchestrator's `GRANT-ROUND-10` files. Every point of every round is answered in that round's RESPONSES.md. The parts are A (00a, 01, 02, 04-HIGH), B (05-HIGH, 05-MEDIUM, 06-MEDIUM), C (07-MEDIUM, 08-MEDIUM, folder-01 README), D (folder 03) and E (folder retracted). The last round of the published part E, round 9, is clean.
 
 ## Models: who wrote what
 
@@ -226,6 +241,7 @@ From the transcripts of every session of this lane (model of each assistant mess
 | 8: 15 Dec 11:11 to 14:36 | Claude Opus 5.5 (`anthropic/claude-opus-5-5`, short spells on `ai-gateway-anthropic/claude-opus-5-5`) | 15 December fact updates, rewrite of the fork edits, round-3 answers, council rounds 4 and 5 |
 | 9: 15 Dec 14:36 to about 17:05 | Claude Opus 5.5 (`anthropic/claude-opus-5-5`, every turn; the writer gate chose it because Fable 5.2 was unavailable) | round-5 fixes on 9 pages, the #999 update, round-5 answers, council round 6 in five parts, the 25 round-6 fixes, the start of round 7 |
 | 10: 15 Dec from 21:08 | Claude Opus 5.5 (`anthropic/claude-opus-5-5`; from about 23:10 UTC, after a provider error, `ai-gateway-anthropic/claude-opus-5-5`, the same model on another route) | the updates of 15 December (XSA-552, Xen 4.19.6-7 to -9, kernels 7.3.9 and 6.12.122), the answers and fixes of rounds 7, 8 and 9, council rounds 8 and 9, the final checks and renders, and this summary |
+| 11: 15 Dec from 23:23 | Claude Opus 5.5 (`anthropic/claude-opus-5-5` until 23:27 UTC, then `ai-gateway-anthropic/claude-opus-5-5` after a provider error; the writer gate chose Opus because Fable 5.2 was unavailable) | council round 10, the answers to its points, the fixes in the held patch, the split of `docs.patch`, the checks and renders of the changed pages, and this summary |
 
 Three memory-reflection copies of session 8 (`omo -p --fork` started by the memory supervisor) did lane work in this folder instead of only their memory task: reflection-run-1 (12:13 to 12:26 UTC) and reflection-run-2 (12:44 to 13:06 UTC) answered on Claude Sonnet 5.5, reflection-run-3 (from 13:15) on Claude Opus 5.5. Run 1 made five template edits (08-MEDIUM, folder-01 README, 05-HIGH, RETRACTED-00c, VPN 02). Each fact was checked again and each passage rewritten by Claude Opus 5.5 at 13:25 UTC, so no Sonnet wording is in the patch. Run 2 only read facts and ran checks; it ran `git pull` and `git stash` in the clone (the stash list was empty afterwards) and left an empty stray file `advisories/(`, which was removed. Run 3's process tree was stopped at 13:17 UTC. No fork ran during session 9. The orchestrator may want to look at why reflection forks continue lane work (see `/root/.omo/memory/agents/docs-adv-01-941a3e8d/runtime/reflection/runs/`).
 
@@ -235,7 +251,7 @@ NOTES.md records no session between the end of round 7 (17:05 UTC) and 21:08 UTC
 
 ## Notes for the publisher
 
-- Apply `docs.patch` on BASE.txt, on `499ab267`, or on any later commit where the 22 pages are unchanged (`git diff --stat 6ba87e62 <commit> -- $(cat FILES.txt)` is empty).
-- Part E alone: `git apply --include='advisories/retracted/*' docs.patch`.
-- Clone or fetch with `GIT_LFS_SKIP_SMUDGE=1`. A first fast-forward without it failed on the LFS object `ops/secrets/resume-secrets.tar.gpg` and left `ops/` files changed. They were restored with `git checkout HEAD -- ops/` before the merge, so `docs.patch` contains only the 22 pages.
-- If the WORKAROUNDS rewrite lands first, re-run `render_md.py --check` on these pages for its anchors, including the new links to sections 21A and 21B.
+- Apply `docs.patch` on BASE.txt, on `6ba87e62`, on `32b422b2` or on any later commit where the eight retracted pages are unchanged (`git diff --stat 2354e669 <commit> -- $(cat FILES.txt)` is empty). It touches only `advisories/retracted/`.
+- Don't publish `held/docs-held-A-D.patch`. No critic has reviewed its round-10 fixes. It applies to the same commits.
+- Clone or fetch with `GIT_LFS_SKIP_SMUDGE=1`. A first fast-forward without it failed on the LFS object `ops/secrets/resume-secrets.tar.gpg` and left `ops/` files changed. They were restored with `git checkout HEAD -- ops/` before the merge, so the patches contain only the 22 pages.
+- If the WORKAROUNDS rewrite lands first, re-run `render_md.py --check` on RETRACTED-00c for its WORKAROUNDS anchor.

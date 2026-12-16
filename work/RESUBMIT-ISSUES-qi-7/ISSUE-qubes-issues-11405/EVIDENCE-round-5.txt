@@ -1,0 +1,176 @@
+Evidence for qubes-issues#11405, round 5 (gathered by Claude Opus 5.5, read on the lab host).
+host: <lab-host> boot_id: 4dbd51d9-8c1c-46a5-88a0-5e36cbfc7725 date: 2026-12-15T22:46:12Z
+
+======== 1. t5b-filesender-regression.log at tracker b19c7e83 (proofs/QubesOS__qubes-core-agent-windows__file-sender-symlinks)
+=== T5b (regression scenario, run separately: the first run of this scenario in T5 was interrupted by an early shutdown of the test qubes) 2026-12-12T16:12:11Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch; KSM in dom0: 0
+2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  C:\Users\Public\u11\file-sender-patched.exe
+bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  C:\Users\Public\u11\file-sender-stock.exe
+1748c2681c5362515ed528df5883b505608db15853cdc36ba320abe8cd0d8a42  C:\Program Files\Qubes Tools\qubes-rpc-services\file-sender.exe
+--- scenario no-links-regression, sender build: installed
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday d:fwd/sub f:fwd/sub/notes.txt:n d:fwd/sub/empty
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+      ./fwd/sub
+      ./fwd/sub/empty
+      ./fwd/sub/notes.txt
+    sender has exited
+--- scenario no-links-regression, sender build: stock
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday d:fwd/sub f:fwd/sub/notes.txt:n d:fwd/sub/empty
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+      ./fwd/sub
+      ./fwd/sub/empty
+      ./fwd/sub/notes.txt
+    sender has exited
+--- scenario no-links-regression, sender build: patched
+    linux-test first sent: d:fwd f:fwd/photo.txt:holiday d:fwd/sub f:fwd/sub/notes.txt:n d:fwd/sub/empty
+    win-test then copies only 'fwd' to linux-test; linux-test received:
+      ./fwd
+      ./fwd/photo.txt
+      ./fwd/sub
+      ./fwd/sub/empty
+      ./fwd/sub/notes.txt
+    sender has exited
+=== end 2026-12-12T16:13:10Z
+
+======== 2. reference-skip-reparse-links.patch at tracker b19c7e83 (the test change of the patched build)
+diff --git a/src/qubes-rpc-services/file-sender/file-sender.c b/src/qubes-rpc-services/file-sender/file-sender.c
+index 152c310..931fca4 100644
+--- a/src/qubes-rpc-services/file-sender/file-sender.c
++++ b/src/qubes-rpc-services/file-sender/file-sender.c
+@@ -308,6 +308,14 @@ static INT64 ProcessDirectory(IN const WCHAR *directoryPath, IN BOOL calculateSi
+         if (!wcscmp(findData.cFileName, L".") || !wcscmp(findData.cFileName, L".."))
+             continue;
+ 
++        // symlinks and junctions are not sent as links (see the TODO in ProcessSingleFile),
++        // and following them would send files from outside the selected directory
++        if ((findData.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(findData.dwReserved0))
++        {
++            LogWarning("skipping link '%s' in '%s'", findData.cFileName, directoryPath);
++            continue;
++        }
++
+         cchCurrentPath = wcslen(directoryPath) + wcslen(findData.cFileName) + 2;
+         currentPath = malloc(sizeof(WCHAR)*cchCurrentPath);
+ 
+-- 
+2.43.0
+
+
+======== 3. qubes-linux-utils qrexec-lib/pack.c at v4.3.20 (252cbdb3), lines 184-218 with numbers
+   184	    if (S_ISDIR(mode)) {
+   185	        hdr.filelen = 0;
+   186	        write_headers(&hdr, filename);
+   187	    }
+   188	    if (S_ISLNK(mode)) {
+   189	        char name[st->st_size + 1];
+   190	        if (readlink(filename, name, sizeof(name)) != st->st_size)
+   191	            call_error_handler("readlink %s", filename);
+   192	        hdr.filelen = st->st_size;
+   193	        write_headers(&hdr, filename);
+   194	        if (!write_all_with_crc(1, name, st->st_size)) {
+   195	            set_block(0);
+   196	            wait_for_result();
+   197	            exit(1);
+   198	        }
+   199	    }
+   200	    // check for possible error from qfile-unpacker
+   201	    wait_for_result();
+   202	    return 0;
+   203	}
+   204	
+   205	int do_fs_walk(const char *file, int ignore_symlinks)
+   206	{
+   207	    char *newfile;
+   208	    struct stat st;
+   209	    struct dirent *ent;
+   210	    DIR *dir;
+   211	
+   212	    if (lstat(file, &st))
+   213	        call_error_handler("stat %s", file);
+   214	    if (S_ISLNK(st.st_mode) && ignore_symlinks)
+   215	        return 0;
+   216	    single_file_processor(file, &st);
+   217	    if (!S_ISDIR(st.st_mode))
+   218	        return 0;
+
+======== 4. qubes-core-agent-linux at 4f3a093e: qvm-copy runs qubes-fs-tree-check before qfile-agent; the link check
+    98	SOURCE=( "${@%/}" )
+    99	
+   100	if FILECOPY_TOTAL_BYTES=$("$scriptdir/qubes/qubes-fs-tree-check" \
+   101	    ${ignore_symlinks} \
+   102	    --allow-symlinks --allow-directories --machine -- "${SOURCE[@]}"); then
+   103	    service=qubes.Filecopy
+   104	else
+   105	    status=$?
+   106	    if [[ "$status" -ne 2 ]]; then exit "$status"; fi
+   107	    service=qubes.Filecopy+allow-all-names
+   108	fi
+   109	if [[ "$PROGRESS_TYPE" = 'console' ]]; then export FILECOPY_TOTAL_BYTES; fi
+   110	
+   111	"$scriptdir/qubes/qrexec-client-vm" --filter-escape-chars-stderr -- "$VM" \
+   112	    "$service" "$scriptdir/qubes/qfile-agent" ${ignore_symlinks} -- "${SOURCE[@]}"
+   113	
+   140	    if (link_res < 0)
+   141	        err(1, "readlink(%s)", escaped);
+   142	    if (link_res != statbuf.st_size)
+   143	        errx(1, "readlink(%s) returned wrong size", escaped);
+   144	    buf[link_res] = '\0'; // add NUL terminator
+   145	    bad = !qubes_pure_string_safe_for_display(buf, 0);
+   146	    // charset checks done already, do not repeat them
+   147	    if (qubes_pure_validate_symbolic_link_v2((const uint8_t *)name,
+   148	                                             (const uint8_t *)buf,
+   149	                                             QUBES_PURE_ALLOW_UNSAFE_CHARACTERS |
+   150	                                             QUBES_PURE_ALLOW_NON_CANONICAL_SYMLINKS) < 0)
+   151	        errx(1, "Refusing to copy unsafe symbolic link %s", escaped);
+   152	    free(buf);
+   153	    return bad;
+   154	}
+   155	
+
+======== 5. qubes-core-agent-windows src/qubes-rpc-services/file-receiver/unpack.c at R4.3.0 (f79d290a), lines 272-286 and 369-377
+   272	    // slashes must be converted to backslashes already
+   273	    hresult = PathCchCanonicalizeEx(trustedPath, MAX_PATH_LONG, localPath, PATHCCH_ALLOW_LONG_PATHS);
+   274	    if (FAILED(hresult))
+   275	    {
+   276	        win_perror2(hresult, "canonicalizing trusted path");
+   277	        SendStatusAndExit(EINVAL, untrustedPathUtf8);
+   278	    }
+   279	
+   280	    free(localPath);
+   281	    // we know canonicalFilePath is absolute, check if it really starts with incomingDir
+   282	    if (!PathIsPrefix(incomingDir, trustedPath))
+   283	    {
+   284	        LogError("canonical path '%s' is not within incoming dir '%s'", trustedPath, incomingDir);
+   285	        SendStatusAndExit(EINVAL, untrustedPathUtf8);
+   286	    }
+   369	    free(untrustedLinkTargetPathUtf8);
+   370	    LogInfo("target: '%s'", trustedLinkTargetPath);
+   371	
+   372	    DWORD linkFlags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+   373	    if (PathIsDirectory(trustedLinkTargetPath))
+   374	        linkFlags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
+   375	
+   376	    LogInfo("creating link: '%s' -> '%s'", trustedLinkPath, trustedLinkTargetPath);
+   377	    BOOL success = CreateSymbolicLink(trustedLinkPath, trustedLinkTargetPath, linkFlags);
+
+======== 6. the fold against the published log (only these lines differ)
+--- published t5-filesender-before-after.log (tracker b19c7e83)
++++ fold of body.md
+@@ -1 +1 @@
+-=== T5 2026-12-12T15:59:15Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch; KSM in dom0: 0
++=== 2026-12-12T15:59:15Z dom0 boot_id 2b9452b8-8c8e-474c-81a2-e988c10e27da qubes-windows-tools-4.3.0-1.fc41.noarch
+@@ -4,2 +4,2 @@
+-2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  C:\Users\Public\u11\file-sender-patched.exe
+-bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  C:\Users\Public\u11\file-sender-stock.exe
++2e34769e1d9690a98e9f6b5ab206ef0147930b92259a8a480e6a9b7e766d44e5  C:\Users\Public\test\file-sender-patched.exe
++bfb8032e2f2bb05ae54bb7796994bb56a3925ace8e0793e059aa7391ff8aad7e  C:\Users\Public\test\file-sender-stock.exe
+
+======== 7. pack.py in the proof folder against the tracker copy (only the comment line differs; py_compile passes)
+--- pack.py at tracker 28c8ea2c work/EXP-U11/finding-02/poc
++++ proof-for-publish pack.py
+@@ -2 +2 @@
+-# EXP-U11 test packer: speaks the qubes.Filecopy wire format with sender-chosen
++# Test packer: speaks the qubes.Filecopy wire format with sender-chosen

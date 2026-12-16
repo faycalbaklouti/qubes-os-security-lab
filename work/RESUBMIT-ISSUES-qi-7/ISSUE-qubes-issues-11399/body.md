@@ -68,7 +68,7 @@ I filed this as a reliability bug, not a security issue: the test needs a kill i
 
 Fix: QubesOS/qubes-core-qrexec#256. It also covers #11331.
 
-Script and raw log of the run below: [proofs/QubesOS__qubes-issues__11399](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11399).
+Script and raw log of the run below: [proofs/QubesOS__qubes-issues__11399](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/a47541b93e5144e60b5d47cbf6f6fe56b1463b0a/proofs/QubesOS__qubes-issues__11399).
 
 <details><summary>The whole run on a stock R4.3.2 dom0 (qubes and the policy file renamed; one line about a kernel memory setting of the test machine left out)</summary>
 

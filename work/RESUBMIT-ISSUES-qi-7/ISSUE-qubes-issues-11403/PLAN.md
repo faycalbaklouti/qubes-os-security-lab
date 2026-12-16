@@ -53,3 +53,15 @@ Round 2: incomplete, one valid critique (GPT 6.3 Astra 4 blocking points; both G
 - Step 1 names the device, its BAR and the reset option before the commands; `<dev>` is the address inside the qube.
 - The Linux sentence is limited to 64-bit BARs and the usual setup of this controller; the BAR handler is linked at QEMU 9.0.2.
 - Round 3 runs on this text.
+
+## Decision after round 3 (Claude Opus 5.5, 15 Dec)
+Round 3: blocking (2 valid critiques; GPT 6.3 Astra 1 blocking point; Gemini 4 Carbon timed out). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11403/round-3/RESPONSES.md.
+- A stays. Step 1 names the device the reproduction needs (an unused xHCI controller with a 64 KiB memory BAR0 below 4 GiB) and the one tested; the qube gets its own step with the 1024 MB of the record, and the dom0 commands their own step.
+- Additional information: the shift sentences are split and keep the observation apart from the code fact; the cache line size is tied to the dump the script takes after unbinding; the diff is described as a 64-bit mask plus saving the emulated bytes, with one sentence for its two other changes.
+- Round 4 is the last regular round.
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: clean (3 valid critiques, 0 blocking points). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11403/round-4/RESPONSES.md.
+- Gemini 4 Carbon gave its first valid critique of this text, so the model line names it now; that change needs a confirmation round, so the wording points the critics share are applied with it (the device ID the script requires, a 64-bit BAR in step 1, "app qube", "qube" instead of "guest" in the summary, conditional verbs in the shift chain, the shorter "trace fits" sentences, and the two sentences on what the diff changes).
+- Round 5 is a confirmation round on these changes only.
+

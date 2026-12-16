@@ -68,7 +68,7 @@ Fix: QubesOS/qubes-core-admin-client#545.
 
 I used the backup passphrase to make the broken archive, but removing a chunk from the outer archive needs no passphrase. In a separate test, an uncompressed backup lacked the second chunk of a qube's private volume. The restore logged `unable to extract files`, exited 0 and left the volume empty ([test record](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/aa0b025e1ce3728b2f1efa4a5002fe2eeed6b34e/proofs/QubesOS__qubes-core-admin-client__545-truncated-chunks/README.md)).
 
-The [test record of this run](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11402) holds its script and full log.
+The [test record of this run](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0df49308d428d7f8a8ba243b279ab744cae07a5a/proofs/QubesOS__qubes-issues__11402) holds its script and full log.
 
 <details><summary>Restoring the broken copy, then a repacked copy with the original contents (qube renamed test-qube, paths replaced, the list of other qubes cut)</summary>
 

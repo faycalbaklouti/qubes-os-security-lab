@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# EXP-U11 test packer: speaks the qubes.Filecopy wire format with sender-chosen
+# Test packer: speaks the qubes.Filecopy wire format with sender-chosen
 # names. Run as: qrexec-client-vm <target> qubes.Filecopy /usr/bin/python3 pack.py SPEC...
 # SPEC (\xNN escapes allowed in every field):
 #   f:NAME:DATA   regular file      d:NAME   directory      l:NAME:TARGET   symlink

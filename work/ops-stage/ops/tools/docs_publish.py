@@ -21,7 +21,7 @@ SCRUB = (f'cd {TRACKER} && {{ git diff --name-only HEAD; git ls-files --others -
          'while IFS= read -r f; do case "$f" in *.md|*.log|*.txt|*.json|*.cast|*.yml|*.yaml|*.sh|*.py|*.patch|*.diff|*.csv) ;; '
          f'*) continue ;; esac; [ -f "$f" ] && grep -q -E \'{MACHINE_ID}\' -- "$f" && '
          f'sed -i -E \'s/{MACHINE_ID}/systemd.machine_id=<redacted>/g\' -- "$f" && echo "scrubbed $f"; done; true')
-STYLE_CHECK = os.path.expanduser('~/.omo/agent/skills/qubes-description-quality/tools/style-check')
+STYLE_CHECK = '/home/user/sec/ledger/style_check_remote.sh'
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
 

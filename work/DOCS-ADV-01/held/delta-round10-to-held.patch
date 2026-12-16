@@ -1,0 +1,255 @@
+diff --git a/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md b/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md
+index 2b0f9c0..8d7a6bf 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md
++++ b/advisories/01-in-qubes-threat-model-qsb/02-HIGH-gui-daemon-override-redirect-border-bypass.md
+@@ -19,7 +19,7 @@ for vm in $(qvm-ls --raw-list); do
+ done
+ ```
+ 
+-You are affected if two things hold. First, `qubes-gui-daemon` is older than 4.3.20, the version that fixes the bug described in QSB-128, and doesn't carry the patch from this page. This repository tested 4.3.18 live, and the affected functions are identical in 4.3.19 and in upstream commit `9d1dc9648e7f`. Second, override-redirect windows are not disabled for the qube. They are disabled when `gui-default-override-redirect` or, per qube, `gui-override-redirect` is set to disabled. By default neither is set.
++You are affected if two things hold. First, `qubes-gui-daemon` is older than 4.3.20, the version that fixes the bug described in QSB-128, and doesn't carry the patch from this page. This repository tested 4.3.18 live, and the affected functions are identical in 4.3.19 and in upstream commit `9d1dc9648e7f`. Second, override-redirect windows are not disabled for the qube. The qube's own setting `gui-override-redirect` decides first. A qube without it follows `gui-default-override-redirect` of its GUI qube, which is dom0 by default. Only the value disabled protects the qube, and by default neither setting exists.
+ 
+ Until the update is installed, you can harden single untrusted qubes that are at high risk. Disable override-redirect windows for them in dom0. This breaks popup menus, tooltips and dropdowns inside those qubes.
+ 
+diff --git a/advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md b/advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md
+index 6568109..aef9fe7 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md
++++ b/advisories/01-in-qubes-threat-model-qsb/04-HIGH-named-disposable-loses-inherited-firewall.md
+@@ -1,6 +1,6 @@
+ # A named disposable loses its inherited firewall rules when qubesd restarts
+ 
+-A named disposable loses the firewall rules it inherited from a firewalled disposable template as soon as the Qubes daemon restarts. The daemon restarts at every reboot and when `qubes-core-dom0` is updated. The qube then silently allows all outbound traffic, so untrusted software in a qube that you meant to keep offline or restricted can send data to any host. The firewall is enforced outside the qube, in its net qube, which is `sys-firewall` by default. A live test on Qubes OS 4.3.2 showed it: a named disposable whose only rule was `drop` reached an external listener after the restart.
++A named disposable loses the firewall rules it inherited from a firewalled disposable template when the Qubes daemon restarts. The daemon restarts at every reboot and when `qubes-core-dom0` is updated. When the qube starts after that, it silently allows all outbound traffic. Then untrusted software in a qube that you meant to keep offline or restricted can send data to any host. The firewall is enforced outside the qube, in its net qube, which is `sys-firewall` by default. A live test on Qubes OS 4.3.2 showed it: a named disposable whose only rule was `drop` reached an external listener when it was started after the restart.
+ 
+ ## What to do
+ 
+@@ -59,7 +59,7 @@ You are affected if you lock down the firewall of a disposable template, for exa
+ 1. Right after creation everything looks right. `qvm-firewall <named-dispvm> list` and Qube Settings both show the restrictive rules, and `sys-firewall` really blocks outbound traffic.
+ 2. The rules exist only in the memory of `qubesd`. No `firewall.xml` is written to disk. Opening Qube Settings -> Firewall on the named disposable and clicking OK does not write it either, unless you change a rule (`qubesmanager/firewall.py:417`).
+ 3. `qubesd` restarts at the next host reboot. It also restarts at a routine update of the `qubes-core-dom0` package, whose RPM scriptlet runs `%systemd_postun_with_restart qubesd.service`.
+-4. After the restart, `qubesd` reloads the named disposable and finds no `firewall.xml`. It silently falls back to `0 accept`. The qube has full, unrestricted outbound access, and nothing warns you.
++4. After the restart, `qubesd` reloads the named disposable and finds no `firewall.xml`. It silently falls back to `0 accept`. The next time the qube starts, its net qube gets that rule, and the qube has full, unrestricted outbound access. Nothing warns you. A named disposable that keeps running across the restart was not tested.
+ 
+ Two related cases have the same cause:
+ 
+@@ -71,7 +71,7 @@ Two related cases have the same cause:
+ | Claim | State of the evidence |
+ |---|---|
+ | A named disposable inherits `0 drop` and is blocked before the restart | Shown live in [Trace 10][trace10]: `HTTP=000`, 0 packets on `eth0` of `sys-net`, and no `firewall.xml` on disk. |
+-| After `systemctl restart qubesd` it resets to `0 accept` and reaches the network | Shown live in [Trace 10][trace10]: `HTTP=200`, the external listener was hit, and 12 `tcpdump` lines on `eth0` of `sys-net`. |
++| After `systemctl restart qubesd` it resets to `0 accept` and, started again, reaches the network | Shown live in [Trace 10][trace10]: `HTTP=200`, the external listener was hit, and 12 `tcpdump` lines on `eth0` of `sys-net`. |
+ | Saving the rules on the named disposable keeps them across a second restart | Shown live in [Trace 10][trace10]: `firewall.xml` exists, `HTTP=000`, 0 packets. |
+ | A backup has no `firewall.xml` for the named disposable | Shown by the unit test, and live in a backup and restore on bare metal ([log][restorelog]). The restored qube listed `drop` and had no `firewall.xml`. That run did not restart `qubesd` after the restore. The test of 14 December did. |
+ | Preloaded unnamed disposables show `0 accept` after the restart | The rule listing was observed live on two preloaded disposables in Trace 10. Traffic was not shown to pass. `sys-firewall` still held its stale entry `0000 = action=drop`. The later sync that would replace it is verified in the code and was not observed live. |
+diff --git a/advisories/01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md b/advisories/01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
+index 1a2cd81..608910d 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
++++ b/advisories/01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
+@@ -8,7 +8,7 @@ There were two series of runs. In the first series, almost all of the 5 seconds
+ 
+ No official update contains the fix yet. A proposed fix is the open pull request [`qubes-gui-daemon#198`][pr198]. Until an updated `qubes-audio-daemon` package with that change is installed in dom0, and in any template used for `sys-audio`, take two precautions.
+ 
+-First, with audio in dom0, which is the default, check that the capture has stopped after you detach the microphone from an untrusted qube. `qubesdb-read -d dom0 /audio-input/<qube>` must print `0`. If it still prints `1`, restart that qube's audio daemon in dom0, or shut down the qube. The same restart gives a clean reset right after a call:
++First, with audio in dom0, which is the default, check that the capture has stopped after you detach the microphone from an untrusted qube. `qubesdb-read -d dom0 /audio-input/<qube>` must print `0`. If it still prints `1`, restart that qube's audio daemon in dom0, or shut down the qube. After the restart, the key prints `0` or no longer exists. The same restart gives a clean reset right after a call:
+ 
+ ```sh
+ pkill -f "pacat-simple-vchan.* <qube>$"
+@@ -80,7 +80,7 @@ The user may later re-attach the microphone for another call, and the qube may r
+ | The stock package delivers audio that was played after the detach | Shown live on bare metal: in 2 of 2 runs of the first series ([Trace 57][trace57]) and in 1 of 6 runs of the second ([proof notes][proof198]). |
+ | The status key stays `1` after the detach | Shown live. In the first series it never changed, over a 51 s drain and a 7.5 s window. In the second series it changed after 7.6 to 8.0 s, in all 6 runs. |
+ | The patched builds stop the capture at the detach | Shown live: 0 B of post-detach audio in 4 runs of the first series and in 4 runs of the second. The status key was `0` after 78.1 to 83.7 ms in the first series and after 2 to 30 ms in the second. |
+-| An analog hardware microphone | Not tested. The bare-metal host has none, so dom0 played marker audio into the PipeWire `Dummy Output` (`auto_null.monitor`). |
++| An analog hardware microphone | Not tested. The bare-metal host used the PipeWire `Dummy Output` (`auto_null.monitor`) instead, and dom0 played marker audio into it. |
+ | A separate audio qube (`audiovm != dom0`) | Not tested live on bare metal. `qvm-start-daemon` inside `sys-audio` runs the same `pacat-simple-vchan` binary in blocking mode. The [audio qube policy audit][audioaudit] has the details. |
+ | Legacy PulseAudio in dom0 | Not tested. All runs used PipeWire. |
+ 
+diff --git a/advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md b/advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md
+index 2362883..911d84a 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md
++++ b/advisories/01-in-qubes-threat-model-qsb/05-MEDIUM-expiring-firewall-rule-survives-qubesd-restart.md
+@@ -4,7 +4,9 @@ A compromised qube with temporary network access keeps that access after it shou
+ 
+ ## What to do
+ 
+-No official update contains the fix yet. If you use temporary rules, make `qubesd` save the rules and push them to `sys-firewall` again. Temporary rules are rules with `expire=`, such as `qvm-firewall <vm> add --before 0 accept expire=+600`. The button "Allow full access for X min" in Qube Settings creates one too. Do this after any `qubesd` restart or reboot, and when you expect the temporary window to have ended:
++No official update contains the fix yet. If you use temporary rules, make `qubesd` save the rules and push them to `sys-firewall` again. Temporary rules are rules with `expire=`, such as `qvm-firewall <vm> add --before 0 accept expire=+600`. The button "Allow full access for X min" in Qube Settings creates one too.
++
++The commands on this page assume that the qube's net qube is `sys-firewall`. If it is another qube, replace `sys-firewall` in them with the name that `qvm-prefs <vm> netvm` prints. Run these commands after any `qubesd` restart or reboot, and when you expect the temporary window to have ended:
+ 
+ ```bash
+ # In dom0, trigger a firewall save/reload without changing your intended rules:
+@@ -18,6 +20,8 @@ qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$IP/"
+ 
+ Avoid restarting `qubesd` while temporary rules are active. Installing an update of `qubes-core-dom0` restarts it. If a restart happened anyway, save the rules again with the commands above. Saving also schedules the expiration again. `qvm-firewall --reload <vm>` only pushes the rules that have not expired to `sys-firewall`, so it helps only after the temporary rule has expired.
+ 
++For a named disposable, check first with `qvm-firewall <vm> list` that its intended rules are still there. A restart can replace the rules that it inherited from its disposable template with `accept`, as [04-HIGH](04-HIGH-named-disposable-loses-inherited-firewall.md) describes. If that happened, set the rules again instead of saving them.
++
+ ### Am I affected?
+ 
+ This read-only check in dom0 compares two views of a running qube: what `qvm-firewall` reports, and what `sys-firewall` enforces according to its QubesDB. It also searches the files `/var/lib/qubes/appvms/*/firewall.xml` for `name="expire"`:
+@@ -72,7 +76,7 @@ Disposables are hit by the same defect. A disposable may be created from a dispo
+ | Loading the rules omits the timer | Verified by the unit test [`test_invariants.py`][unit]. |
+ | Cloning the rules omits the timer | Verified in the source. |
+ | A disposable keeps the access of a copied rule | First observed live before any fix, on 5 December 2026 at 23:55 UTC (step 3 of [Trace 41][trace41]). A disposable was preloaded while a temporary `accept expire=+100` rule was active on its template. After the deadline it still sent both `ping` echo requests out through `sys-net`, on stock `qubes-core-dom0-4.3.53`. |
+-| A named disposable keeps the access too | Shown live on the stock package in both stock runs of the [proof folder][proof999], on 14 December 2026: 3 of 3 pings passed 8 s after expiry. |
++| A named disposable keeps the access too | Shown live on the stock package in both stock runs of the [proof folder][proof999], on 14 December 2026: 3 of 3 pings passed 8 s after the ICMP rule expired. |
+ | This repository's patch fixes the restart case | Shown live on Qubes OS 4.3.2 ([Trace 28][trace28]) on 3 December 2026, with the earlier `release4.3` revision of the patch, which still applied on its own. The current revision of 9 December, reformatted for lint and dependent on `11318`, was unit-tested in a container and not run live. |
+ | This repository's patch fixes the disposable case | Unit-tested only. This was not tested live for a disposable. |
+ | The change of the upstream pull request fixes both cases | Shown live on Qubes OS 4.3.2, for the restart and for a named disposable, with a backport of the change to 4.3.53 ([proof folder][proof999]). "The fix" says which revision ran. |
+@@ -184,7 +188,9 @@ The timestamp then passes and the callback has not fired. `NetVMMixin` never rec
+ 
+ ### The pull request upstream
+ 
+-[`qubes-core-admin#999`][pr999] makes `qubesd` start the expiry timer when it loads the rules from disk and when it copies them into a new disposable. When `qubesd` starts, it now also loads the firewall of every qube. The change was tested on Qubes OS 4.3.2 as a backport to 4.3.53, in an installed `qubes-core-dom0` package. That package came from an earlier revision of the backport. The two files that `qubesd` runs are identical in that revision and in the final backport. The final backport adds and removes the same lines as the [commit for `main`](../../proofs/QubesOS__qubes-core-admin__999/0001-firewall-schedule-rule-expiry-on-load-and-clone.patch) in the proof folder. On 15 December 2026 the pull request, at head `31f2251218f7`, had the same added and removed lines as that commit. The branch for `main` was not run live. The [proof folder][proof999] in this repository records the runs before and after the change, and compares the two revisions.
++[`qubes-core-admin#999`][pr999] makes `qubesd` start the expiry timer when it loads the rules from disk and when it copies them into a new disposable. When `qubesd` starts, it now also loads the firewall of every qube. The change was tested on Qubes OS 4.3.2 as a backport to 4.3.53, in an installed `qubes-core-dom0` package. That package came from an earlier revision of the backport. The two changed files that `qubesd` runs are identical in that revision and in the final backport.
++
++The final backport adds and removes the same lines as the [commit for `main`](../../proofs/QubesOS__qubes-core-admin__999/0001-firewall-schedule-rule-expiry-on-load-and-clone.patch) in the proof folder. On 15 December 2026 the pull request, at head `31f2251218f7`, had the same added and removed lines as that commit. The branch for `main` was not run live. The [proof folder][proof999] in this repository records the runs before and after the change, and compares the two revisions.
+ 
+ ### The patches in this repository
+ 
+@@ -258,4 +264,4 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-13-core-
+ [verdict]: ../../verification/adversarial-review/third-pass/v05a-admin-fw-api-verdict.json
+ [ledger]: ../../verification/adversarial-review/08-third-pass-deep-hunt-ledger.md
+ 
+-Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. The ledger does not record which model did which step. The [proof folder of the pull request][proof999] credits Gemini 4 Carbon with the finding and names the models of each later step. Text by Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5.
++Models used: finding and verification by one Claude model and one Gemini model, one as hunter and one as verifier. The [third-pass ledger][ledger] records this pairing, with Claude Fable 5.2 or Opus 5.5 on one side and Gemini 4 Carbon or 4 Neon on the other. The ledger does not record which model did which step. The [proof folder of the pull request][proof999] credits Gemini 4 Carbon with the finding and lists the models it recorded for verification, the patch, the reviews, the logs and the text. Text by Claude Fable 5.2, with edits by Claude Fable 5.1 and Claude Opus 5.5.
+diff --git a/advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md b/advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md
+index ab5bcb9..fb974b0 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md
++++ b/advisories/01-in-qubes-threat-model-qsb/07-MEDIUM-firewall-runtime-tightening-port-and-icmp.md
+@@ -4,7 +4,7 @@ A compromised qube can keep some connections open after you tighten its firewall
+ 
+ ## What to do
+ 
+-No official update contains the fix yet. Whenever you tighten the `qvm-firewall` rules of a running qube, flush the connection tracking entries of that qube yourself. Do the same after a temporary `expire=` window ends. Flush them in `sys-firewall`. If the qube connects directly to `sys-net`, flush them there:
++No official update contains the fix yet. Whenever you tighten the `qvm-firewall` rules of a running qube, flush the connection tracking entries of that qube yourself. Do the same after a temporary `expire=` window ends. Flush them in the qube's net qube: `sys-firewall` by default, or `sys-net` if the qube connects to it directly. The command below finds that net qube with `qvm-prefs`. Replace `personal` with the name of the qube whose rules you changed:
+ 
+ ```bash
+ # In dom0, flush all active conntrack entries for <vm> inside its NetVM:
+@@ -18,7 +18,7 @@ Alternatively, restart the qube, or disconnect and reconnect its net qube. That
+ 
+ ### Am I affected?
+ 
+-Run this read-only check inside `sys-firewall`, or in your template:
++Run this read-only check inside the qube's net qube (`sys-firewall` by default), or in the template of that net qube:
+ 
+ ```bash
+ # Inside sys-firewall (or TemplateVM):
+diff --git a/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md b/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
+index 0ad21d4..f059857 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
++++ b/advisories/01-in-qubes-threat-model-qsb/08-MEDIUM-gui-daemon-override-redirect-three-side-frame-clip-and-qube-name-cover.md
+@@ -151,7 +151,7 @@ On the dom0 side, the test is [`t42_dom0_measure.py`](../../reproducers/trace42-
+ 
+ A compromised qube does not need the dom0 part: on a real system the stock `qubes-guid` is already running. But that is how the test ran, so it is an assisted test, not an attack shown end to end.
+ 
+-To show which binary really ran, the trace prints the process ID, `/proc/<pid>/exe` and the SHA-256 of the `qubes-guid` that served the test qube, in every run. These are the `active_guid_pid` lines in the excerpts below. The two stock hashes match the official signed packages: `9eb7fd93…ce60e` for `qubes-gui-daemon-4.3.18-1.fc41` and `dbc92861…2d04` for `qubes-gui-daemon-4.3.20-1.fc41`. The first reviewer checked them independently against the RPMs downloaded from `yum.qubes-os.org`. The signatures were good with the Qubes OS Release 4.3 Signing Key.
++For each run, the trace identifies the `qubes-guid` that served the test qube by its process ID, `/proc/<pid>/exe` and SHA-256. These are the `active_guid_pid` lines in the excerpts below. The two stock hashes match the official signed packages: `9eb7fd93…ce60e` for `qubes-gui-daemon-4.3.18-1.fc41` and `dbc92861…2d04` for `qubes-gui-daemon-4.3.20-1.fc41`. The first reviewer checked them independently against the RPMs downloaded from `yum.qubes-os.org`. The signatures were good with the Qubes OS Release 4.3 Signing Key.
+ 
+ The sequence that the test qube sent, per trial:
+ 
+@@ -161,7 +161,7 @@ The sequence that the test qube sent, per trial:
+ 4. In one write, send "show", "hide", "show as popup".
+ 5. Ask for the window at position (0,0) with a new size. The size was 400x300 for state B (trial 0 only), 600x450 for state C (all 5 trials) and fullscreen for state D (trial 0 only).
+ 
+-Two things were measured. The first is the X window state: `framed`, `ovr` (override-redirect) and `wm_state`. The second is taken on a screenshot of `:0`. It counts the red `0xcc0000` border pixels on each side of the qube's window. It also counts how much of the window manager's 24-pixel title bar is covered by the pixels and the border of the qube. "Faulty", or `BAD(framed+ovr+mapped)`, means an override-redirect window that is mapped inside a window-manager frame.
++The test recorded the X window state: `framed`, `ovr` (override-redirect) and `wm_state`. In a screenshot of `:0`, it counted the red `0xcc0000` border pixels on each side of the qube's window. It also measured how much of the window manager's 24-pixel title bar the pixels and the border of the qube cover. "Faulty", or `BAD(framed+ovr+mapped)`, means an override-redirect window that is mapped inside a window-manager frame.
+ 
+ </details>
+ 
+@@ -196,7 +196,7 @@ In the patched runs and with the workaround, the window is an ordinary framed wi
+ 
+ Seven screenshots also show dom0 notifications from other work in the lab, in the top-right corner. Their text starts with `Qube Status:`. The seven are all four screenshots of run 2, including the patched state-C picture shown above, and the normal, B and C screenshots of run 3.
+ 
+-In six of them the notifications do not touch the test window. In `run2-post-v4318-t0-D-fullscreen.png` they lie on top of the fullscreen window. They lie on part of its client area and on the lower 8 rows of the right part of its title bar, at x 942-1263 and y 47-276.
++In six of them the notifications do not touch the test window. In `run2-post-v4318-t0-D-fullscreen.png` they lie on part of the fullscreen window's client area and on the lower 8 rows of the right part of its title bar, at x 942-1263 and y 47-276.
+ 
+ They are drawn by dom0, not by the qube, and no number in this advisory depends on them. That trace line reports 0 qube pixels and 0 border pixels in the title bar. Run 4 reports the same, and its screenshots show no notification.
+ 
+diff --git a/advisories/01-in-qubes-threat-model-qsb/README.md b/advisories/01-in-qubes-threat-model-qsb/README.md
+index 3ffc389..e944499 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/README.md
++++ b/advisories/01-in-qubes-threat-model-qsb/README.md
+@@ -51,7 +51,7 @@ Upstream:
+ 
+ ### 04-HIGH: the disposable firewall
+ 
+-A named disposable lost its inherited `0 drop` firewall rule after `qubesd` restarted. It then leaked outbound HTTP packets (`HTTP=200`). [Trace 10][t10] is the run before the fix and [Trace 28][t28] the run after it.
++A named disposable lost its inherited `0 drop` firewall rule after `qubesd` restarted. Started again, it leaked outbound HTTP packets (`HTTP=200`). [Trace 10][t10] is the run before the fix and [Trace 28][t28] the run after it.
+ 
+ The fix is [`11318-qubes-core-admin-dispvm-firewall-{main,r43}.patch`][corepy]. It was verified live: `0 drop` was preserved across a `qubesd` restart in Trace 28. A [direct-save workaround][workarounds] exists. The [old patch 03][p03] is withdrawn.
+ 
+diff --git a/advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md b/advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md
+index e54f86b..63d3f7c 100644
+--- a/advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md
++++ b/advisories/03-community-vpn-guides-leaks/01-HIGH-forum-vpn-netvm-guides-leak-audit.md
+@@ -39,7 +39,7 @@ These are not Qubes bugs. They are gaps between what a guide sets up and what a
+ | What it does not do | The graphical way ("Limit outgoing connections to") keeps the built-in exceptions for DNS and ping. The guide states this next to the instructions. If you stop there, DNS queries and pings from qubes behind the VPN qube go out unencrypted whenever the tunnel is down. |
+ | How sure this is | Confirmed live for the graphical method only. With the tunnel stopped, DNS queries and a ping leaked (37 lines). TCP did not leak. The guide's strict command-line method leaked nothing. Traces [06][trace06], [07][trace07], [08][trace08]. |
+ | Refuted | An earlier claim that this guide leaks IPv6. Its dom0 firewall step drops IPv6, and IPv6 is off by default in Qubes. |
+-| What to do | Use the command-line method, then check that `qvm-firewall sys-vpn list` shows no `dns` and no `icmp` line. |
++| What to do | Shut down the VPN qube first, because `reset` briefly allows all traffic. Then use the command-line method, and check that `qvm-firewall sys-vpn list` shows no `dns` and no `icmp` line. |
+ 
+ ### #38632: OpenVPN gateway (4.2, 4.3)
+ 
+diff --git a/advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md b/advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
+index 2a075a5..90e7ca6 100644
+--- a/advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
++++ b/advisories/03-community-vpn-guides-leaks/02-HIGH-popular-forum-netvm-guides-ranked-by-views.md
+@@ -16,7 +16,7 @@ Source: the guides category of the forum sorted by views, <https://forum.qubes-o
+ 
+ ## The 18 guides at a glance
+ 
+-Only #35168, #19141, #13749 (posts #1, #17 and #119) and #3354 have live packet captures from Qubes OS 4.3.2. Trace 45 also checked live which `iptables` packages two templates install by default. Every other result comes from the Linux network-namespace model or from source reading, and its section states the exact scope. Views are as of 9 December 2026.
++Only #35168, #19141, #13749 (posts #1, #17 and #119) and #3354 have live packet captures from Qubes OS 4.3.2. Trace 45 also checked live which `iptables` packages two templates install by default. The other guide assessments come from the Linux network-namespace model or from source reading, and each section states the exact scope. Views are as of 9 December 2026.
+ 
+ | Guide | After review, and the evidence |
+ |---|---|
+@@ -238,19 +238,20 @@ These guides don't set up Linux forwarding or DNS redirection, so this audit fou
+ A VPN qube needs two independent layers.
+ 
+ 1. A dom0 firewall rule on the VPN qube. It allows only the IP address, protocol and port of the VPN server, and it has no `dns` and no `icmp` line. Apply it with the VPN qube shut down, because `qvm-firewall reset` briefly allows everything.
+-2. A fail-closed kill switch inside the qube, loaded before forwarding begins. Use either the template systemd unit in [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) or the file `/rw/config/qubes-firewall.d/50-vpn-fail-closed`. The file needs no template edit unless `custom-persist` is enabled, as [section 21B][wa21b] of WORKAROUNDS.md says. Always restart the VPN qube after installing it, and verify with `sudo nft list table inet vpn-failclosed`.
++2. A fail-closed kill switch inside the qube, loaded before forwarding begins. Use either the template systemd unit in [WORKAROUNDS.md, section 8](../WORKAROUNDS.md#8-vpn-qube-test-for-leaks-and-add-a-fail-closed-kill-switch) or the file `/rw/config/qubes-firewall.d/50-vpn-fail-closed`. The file needs no template edit unless `custom-persist` is enabled, as [section 21B][wa21b] of WORKAROUNDS.md says. Restart the VPN qube after installing either one. Check the systemd unit as [section 8, step 3][wa8s3] says, and the file with `sudo nft list table inet vpn-failclosed`.
+ 
+ The file `50-vpn-fail-closed` does two more things. Both are results from the network-namespace model.
+ 
+ - It stages an unconditional guard table before the `$VPN_IF` rules. The guard covers `iifgroup 2` and `oifgroup 2`. So a bad interface name of more than 15 characters still fails closed.
+ - When it is loaded into a running qube, it forgets existing forwarded connections, so that they can't keep using the Qubes `qubes-accel` fast path. It keeps the VPN client's own connection to its server. With many open connections the forgetting takes seconds, and during that time they can still send.
+ 
+-A `sys-dns` qube needs this:
++A `sys-dns` qube needs the following. The full procedure, with its packet check, is in [section 21A][wa21a] of WORKAROUNDS.md.
+ 
+-1. Place the file `/rw/config/qubes-firewall.d/50-sys-dns-fail-closed` in the DNS qube and make it executable (`chmod +x`). If `sys-dns` is a named disposable, place it in its disposable template. If `custom-persist` is enabled, install it in `/etc/qubes/qubes-firewall.d/` of the template instead, as [section 21A][wa21a] says.
+-2. Restart `sys-dns`.
+-3. Verify with `sudo nft list table inet sysdns-failclosed`.
+-4. Keep `sys-firewall` between `sys-dns` and the app qubes. The chain is then `sys-net <- sys-dns <- sys-firewall <- app qubes`. The per-qube firewall rules in `sys-firewall` then continue to govern DNS access.
++1. Remove the old redirect lines from `/rw/config/rc.local`. Those are the `iptables` or `dnat-dns` lines of the guide. Make sure that your encrypting resolver listens on `127.0.0.1:53`.
++2. Place the file `/rw/config/qubes-firewall.d/50-sys-dns-fail-closed` in the DNS qube and make it executable (`chmod +x`). If `sys-dns` is a named disposable, place it in its disposable template. If `custom-persist` is enabled, install it in `/etc/qubes/qubes-firewall.d/` of the template instead, as [section 21A][wa21a] says.
++3. Restart `sys-dns`.
++4. Verify with `sudo nft list table inet sysdns-failclosed`. Then repeat the `tcpdump` check of section 21A in `sys-net`: no cleartext DNS packets from the app qubes should leave it.
++5. Keep `sys-firewall` between `sys-dns` and the app qubes. The chain is then `sys-net <- sys-dns <- sys-firewall <- app qubes`. The per-qube firewall rules in `sys-firewall` then continue to govern DNS access.
+ 
+ ## Code execution: what was checked
+ 
+@@ -278,6 +279,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/lane-14-firew
+ 
+ [review3]: ../../verification/03-fable-5-2-adversarial-did-and-vpn-review.md
+ [wa8s2]: ../WORKAROUNDS.md#step-2-two-layers-that-fail-closed
++[wa8s3]: ../WORKAROUNDS.md#step-3-check-that-it-worked
+ [wa21a]: ../WORKAROUNDS.md#a-user-created-sys-dns-qube-13749-am-i-affected-fail-closed-fix-and-verification
+ [wa21b]: ../WORKAROUNDS.md#b-no-template-edit-vpn-kill-switch-drop-in-50-vpn-fail-closed
+ [ledger2]: ../../verification/adversarial-review/07-second-pass-hostile-review.md
+diff --git a/advisories/03-community-vpn-guides-leaks/README.md b/advisories/03-community-vpn-guides-leaks/README.md
+index b9d5be5..c88702b 100644
+--- a/advisories/03-community-vpn-guides-leaks/README.md
++++ b/advisories/03-community-vpn-guides-leaks/README.md
+@@ -9,7 +9,7 @@ This audit used third-party AI services. Material shared with them and published
+ | Report | What breaks, and for whom |
+ |---|---|
+ | [`01-HIGH`][r01]: forum VPN guides leak audit | Two widely followed Qubes Forum VPN setups leaked client packets, or DNS and ping, outside the VPN tunnel. This happened when the tunnel stopped or when the VPN qube's net qube changed. |
+-| [`02-HIGH`][r02]: popular forum network guides, selected by view count (23 topics, 285k views) | The report keeps #35168 at HIGH, from the four-guide audit. The `sys-dns` guide #13749 and the OpenVPN guide #3354 each have a MEDIUM leak in live captures. The OpenVPN qube let DNS and ICMP out past its GUI firewall. |
++| [`02-HIGH`][r02]: popular forum network guides, selected by view count (23 topics, 285k views) | Guide #35168 stays HIGH, as in the four-guide audit: re-attaching the VPN qube's uplink undoes its kill switch until the qube restarts. The `sys-dns` guide #13749 and the OpenVPN guide #3354 each have a MEDIUM leak in live captures. The OpenVPN qube let DNS and ICMP out past its GUI firewall. |
+ | [`03-MEDIUM`][r03]: upstream traffic into the tunnel of a user-created VPN qube ([qubes-issues#11320][i11320]) | A compromised upstream net qube may be able to send packets into the tunnel of a VPN or proxy qube that you created. In a lab test, `sys-net` sent packets through `sys-firewall` into a dummy tunnel that the test had added there. A real VPN was not tested. |
+ 
+ ### Four VPN guides

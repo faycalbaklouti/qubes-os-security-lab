@@ -1,6 +1,6 @@
 # A qube popup can hide the qrexec confirmation prompt while the prompt keeps the focus
 
-A compromised qube can hide the dom0 qrexec confirmation prompt under an override-redirect popup while the prompt keeps the keyboard focus. The user's next Enter then approves the call with the preselected target of the prompt, although the user never saw it. I reproduced this on stock Qubes OS 4.3.2 with Xfce, and a separate test showed it on KDE Plasma. This page holds the evidence for the comment on [QubesOS/qubes-issues#6768](https://github.com/QubesOS/qubes-issues/issues/6768).
+A compromised qube can hide the dom0 qrexec confirmation prompt under an override-redirect popup while the prompt keeps the keyboard focus. The user's next Enter then approves the call with the preselected target of the prompt, while the prompt is still hidden. I reproduced this on Qubes OS 4.3.2 with stock packages, Xfce and a test rule that preselects a target. A separate test showed the same on KDE Plasma. This page holds the evidence for the comment on [QubesOS/qubes-issues#6768](https://github.com/QubesOS/qubes-issues/issues/6768).
 
 ## Security grounds
 
@@ -14,7 +14,7 @@ Installs with sys-usb have this rule in `/etc/qubes/policy.d/50-config-input.pol
 qubes.InputMouse * sys-usb dom0 ask default_target=dom0
 ```
 
-Whonix adds three rules that preselect `@dispvm` for anon-vm qubes. The rules behind qvm-copy and qvm-open-in-vm don't preselect a target, so Enter does nothing there. The popup does carry the border colour of the qube, which is unusual to see from sys-usb.
+The tests on this page didn't make that call, but approving it would let sys-usb send mouse events to dom0. Whonix adds three rules that preselect `@dispvm` for anon-vm qubes. The rules behind qvm-copy and qvm-open-in-vm don't preselect a target, so Enter does nothing there. The popup does carry the border colour of the qube.
 
 ## Am I affected?
 
@@ -42,7 +42,7 @@ Check that the running GUI daemon took the setting:
 grep override_redirect /var/run/qubes/guid-conf.$(qvm-prefs <qube> xid)
 ```
 
-It prints `override_redirect = "disabled";`. Menus and tooltips of that qube then open as normal windows.
+It prints `override_redirect = "disabled";`. Menus and tooltips of that qube then open as normal windows. This workaround was tested on Xfce only, in run 2 below.
 
 On KDE Plasma, focus stealing prevention set to High kept new dialogs from getting the focus in a test with plain GTK dialogs. The setting is under System Settings, Window Management, Window Behavior. It wasn't tested with the real prompt.
 
@@ -50,7 +50,7 @@ On KDE Plasma, focus stealing prevention set to High kept new dialogs from getti
 
 ### Xfce, stock packages (run 2)
 
-Run 2 ran on stock Qubes OS 4.3.2 with Xfce, with qubes-gui-daemon 4.3.20, qubes-core-qrexec-dom0 4.3.15 and xfwm4 4.18.0 in dom0. It ran in a KVM virtual machine, with KSM off in dom0 and on in the KVM host, because both bare-metal test systems were busy with other tests. Memory deduplication doesn't change window stacking or focus. The popup was shown either before the call or right after the prompt took focus, in five trials each. The checker pressed Enter 1.4 s after the prompt took focus.
+Run 2 ran on stock Qubes OS 4.3.2 with Xfce, with qubes-gui-daemon-4.3.20-1.fc41, qubes-core-qrexec-dom0-4.3.15-1.fc41 and xfwm4-4.18.0-4.fc41 in dom0. It ran in a KVM virtual machine, with KSM off in dom0 and on in the KVM host, because both bare-metal test systems were busy with other tests. Memory deduplication doesn't change window stacking or focus. The popup was shown either before the call or right after the prompt took focus, in five trials each. The checker pressed Enter 1.4 s after the prompt took focus.
 
 | Setting | Popup shown | Prompt fully covered at Enter | Prompt focused at Enter | Copy approved |
 |---|---|---|---|---|
@@ -79,7 +79,7 @@ In the second, with `gui-override-redirect disabled`, the popup is a normal wind
 
 ### KDE Plasma 6.4 on X11
 
-A separate test ran on KDE Plasma 6.4.4 with KWin on X11, in a KVM virtual machine with KSM off in dom0 and on in the KVM host. It used a similar rule, `qubes.Filecopy * untrusted @default ask default_target=vault`. When KWin gave the prompt the focus, Enter approved the covered prompt in 10 of 10 trials. Three were the first prompt after the agent started, in trials f01 to f03. Two were the first prompt after the user had clicked the qube window, in f07 and f08. Five were a second prompt right after the user had answered the first one in plain view, in c01 to c05. When KWin marked the prompt as demanding attention instead of focusing it, Enter approved none of 5 trials (n01 to n05).
+A separate test ran on KDE Plasma 6.4.4 with KWin on X11, in a KVM virtual machine with KSM off in dom0 and on in the KVM host. It used a similar rule, `qubes.Filecopy * untrusted @default ask default_target=vault`. When KWin gave the prompt the focus, Enter approved the covered prompt in 10 of 10 trials. Three were the first prompt after the agent started, in trials f01 to f03. Two were the first prompt after the user had clicked the qube window, in f07 and f08. Five were a second prompt right after the user had approved the first one in plain view, in c01 to c05. When KWin marked the prompt as demanding attention instead of focusing it, Enter approved none of 5 trials (n01 to n05).
 
 Three controls behaved as expected. Enter 0.3 s after the focus did nothing (f04). Enter approved an uncovered prompt normally (f05). With a rule that has no preselected target, Enter did nothing either (f06). Each line of the `kde/approvals-*.txt` files lists the prompt states, the keys, how much of the prompt was covered at each key, the policy decisions and the files that reached the target qube.
 
@@ -111,6 +111,6 @@ The scripts in `scripts/` run as root in dom0 of a test system. `run.sh` creates
 | `media/` | The two captures shown above |
 | `scripts/` | The test scripts |
 
-Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and Gemini 4 Carbon, tests and text by Claude Opus 5.5, review by COUNCIL_REVIEWERS.
+Models used: finding by Claude Opus 5.5, verification by Gemini 4 Neon and Gemini 4 Carbon, design analysis by Claude Fable 5.2 and Claude Opus 5.5, tests by Claude Opus 5.5 and GPT 6.3 Astra, text by Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
 
 Written with AI assistance.

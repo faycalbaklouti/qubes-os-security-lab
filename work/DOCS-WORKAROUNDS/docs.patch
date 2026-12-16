@@ -1,5 +1,5 @@
 diff --git a/advisories/WORKAROUNDS.md b/advisories/WORKAROUNDS.md
-index ea336c42b..6cbc72706 100644
+index ea336c42b..906413e06 100644
 --- a/advisories/WORKAROUNDS.md
 +++ b/advisories/WORKAROUNDS.md
 @@ -1,85 +1,116 @@
@@ -537,7 +537,7 @@ index ea336c42b..6cbc72706 100644
  ```
  
 -A matching package and override-redirect setting only identify a **possible source-level scope**; they do not prove that a guest can hide a border on your running GUI or that a proposed patch is installed.
-+A package older than 4.3.20 lacks the fix. The loop prints the qubes that have a setting of their own for popup windows. It hides error messages, so a qube whose read fails is left out. Matching output shows that the bug may apply. It doesn't prove that a qube can hide a border on your screen.
++A package older than 4.3.20 lacks the fix. The loop prints only the qubes whose own setting for popup windows is not empty. It hides error messages, so a qube whose read fails is left out. Matching output shows that the bug may apply. It doesn't prove that a qube can hide a border on your screen.
 +
 +### <a id="immediate-workaround-2"></a>Workaround
  
@@ -999,7 +999,7 @@ index ea336c42b..6cbc72706 100644
 +While the VPN is connected, `ip=` shows the address of the VPN and Terminal 1 shows nothing for the test address.
  
 -**Terminal 3, in `sys-vpn`** - disconnect the VPN the way you normally would, for example `mullvad disconnect`, `sudo wg-quick down wg0`, or `sudo systemctl stop openvpn-client@<name>`.
-+**Terminal 3, in `sys-vpn`.** Disconnect the VPN the way you normally would. Examples are `mullvad disconnect` and `sudo wg-quick down wg0`. For OpenVPN it is `sudo systemctl stop openvpn-client@<name>`.
++**Terminal 3, in `sys-vpn`.** If you will use 21.2 for layer 2, first note the name of the tunnel interface, as `ip link` shows it now. Then disconnect the VPN the way you normally would. Examples are `mullvad disconnect` and `sudo wg-quick down wg0`. For OpenVPN it is `sudo systemctl stop openvpn-client@<name>`.
  
 -**How to read the result.** After the disconnect, Terminal 2 must print `ip=blocked`. Terminal 1 is the ground truth: if it shows packets to `198.51.100.77`, DNS queries on port 53, or pings, your setup leaks. A `dns=` answer in Terminal 2 right after the disconnect can come from a cache; trust Terminal 1.
 +After the disconnect, Terminal 2 must print `ip=blocked`. That means only that the request failed, not why. Terminal 1 decides whether the test traffic escaped. If it shows packets to the test address, DNS queries on port 53 or pings, your setup leaks. A `dns=` answer in Terminal 2 right after the disconnect can come from a cache, so trust Terminal 1.
@@ -1030,7 +1030,7 @@ index ea336c42b..6cbc72706 100644
 -Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service described in [section 9](#9-firewall-rules-not-applied-while-qubes-firewall-is-stopped-or-restarting), so apply its fail-closed drop-in too.
 -
 -**Layer 2, inside the VPN qube.** A kill switch that is loaded before the qube starts forwarding.
-+Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service that [section 9](#9-firewall-rules-not-applied-while-qubes-firewall-is-stopped-or-restarting) describes, so apply the drop-in from there too.
++Anything not listed is dropped. This layer is enforced in `sys-firewall`, outside the VPN qube, so it holds even if the VPN program crashes. It depends on the firewall service that [section 9](#9-firewall-rules-not-applied-while-qubes-firewall-is-stopped-or-restarting) describes. If you can edit templates, also apply Step 2 of section 9, which makes a stopped service fail closed.
  
 -In **`sys-vpn`**, create the rule file. `/rw/config` survives restarts:
 +**Layer 2, inside the VPN qube.** A kill switch that is loaded before the qube starts forwarding. A named disposable loses changes to its own `/rw` at shutdown, so for a named-disposable `sys-vpn` use [21.2](#212-a-vpn-kill-switch-for-one-vpn-qube-without-a-template-edit) for this layer, as the start of this section explains. Any other `sys-vpn` was left shut down by layer 1. Start it, for example by opening a terminal in it, and create the rule file there. The directory `/rw/config` keeps the file across restarts.
@@ -1423,7 +1423,7 @@ index ea336c42b..6cbc72706 100644
 +grep -rn '^qubes\.Gpg\b' /run/qubes/policy.d/
 +```
 +
-+These searches are a starting point. If both searches print nothing and no error, neither directory has a rule for the service `qubes.Gpg` itself, and the old policy file printed nothing. The `cat` hides its errors, so run it again without `2>/dev/null` if it printed nothing. A missing or empty file adds no rule, and a file that dom0 can't read leaves the check inconclusive. A rule for the service `*` can still allow it, and so can an `!include-service` line or a file included from elsewhere. Rules for `qubes.Gpg2` belong to Split-GPG2 and don't count.
++These searches are a starting point. They find only rules at the very start of a line, and dom0 also applies a rule that is indented with spaces or tabs. If neither search prints a match or an error, neither found an unindented rule for `qubes.Gpg`. The `cat` hides its errors, so run it again without `2>/dev/null` if it printed nothing. A missing or empty file adds no rule, and a file that dom0 can't read leaves the check inconclusive. A rule for the service `*` can still allow it, and so can an indented rule, an `!include-service` line or a file included from elsewhere. Rules for `qubes.Gpg2` belong to Split-GPG2 and don't count.
 +
 +dom0 sorts the policy files of `/etc/qubes/policy.d/` and `/run/qubes/policy.d/` together by name, and the first rule that matches a call decides. A file in `/run/qubes/policy.d/` replaces one of the same name in `/etc/qubes/policy.d/`. So read the rules in that order, including the rules for `*` and the included files, before you rule out access. A line with `allow` or `ask` names a qube that could attack the vault, unless an earlier rule denies that call.
 +
@@ -2146,7 +2146,7 @@ index ea336c42b..6cbc72706 100644
 +
 +For untrusted HVM qubes, leave `video-model` unset, so that no `cirrus` device is created. Set `audio-model` only where you need audio, because it adds the HDA sound card and the xHCI USB controller. Don't attach CD or ISO images. A device that is not created can't be attacked. This follows by construction and was not tested.
 +
-+To remove a feature, run `qvm-features -D <qube> video-model` in dom0, or the same with `audio-model`, and restart the qube.
++Before you remove a feature, run `qvm-features <qube> <feature>` on its own in dom0 and write down what it prints, so that you can put it back. No output with exit status 1 means that the feature isn't set, and an empty line with status 0 means an empty value. To remove a feature, run `qvm-features -D <qube> video-model` in dom0, or the same with `audio-model`, and restart the qube.
 +
 +#### Verify
  
@@ -2155,7 +2155,7 @@ index ea336c42b..6cbc72706 100644
 +
 +#### Undo
 +
-+In dom0, set the feature again with the value you had, for example `qvm-features <qube> audio-model <value>`, and restart the qube. This was not tested.
++In dom0, set the feature again with the value you wrote down, for example `qvm-features <qube> audio-model <value>`, with `''` for an empty value. Then restart the qube. This was not tested.
  
  ### 18.4 DNS flows after a VPN or DNS change
  
@@ -2558,7 +2558,7 @@ index ea336c42b..6cbc72706 100644
 +
 +#### Workaround
 +
-+First, while the VPN qube runs with the tunnel connected, note the kernel name of the tunnel interface, as `ip link` shows it there. Layer 2 needs that name. If you came from section 8 and applied its layer 1, skip layer 1 here.
++If you came from section 8, skip layer 1 here and go on with layer 2. You applied layer 1 there, and its Step 1 had you note the name of the tunnel interface. Otherwise, first note the kernel name of the tunnel interface, as `ip link` shows it in the VPN qube while the tunnel is connected. Layer 2 needs that name.
 +
 +**Layer 1, in dom0.** Shut the VPN qube down first, because `qvm-firewall reset` briefly allows all traffic. Before that, shut down the qubes that use it, or `qvm-shutdown` refuses. These commands replace the firewall rules the VPN qube has now. Save what `qvm-firewall <vpn-qube> list` prints first if you may want those rules back.
  
@@ -2794,7 +2794,7 @@ index ea336c42b..6cbc72706 100644
 +
 +#### Verify
 +
-+At the end of the workaround, the `qubesdb-read` command must print `0`. It may also print `Failed to read` and exit with status 2, which means that the entry doesn't exist. Check the status with `echo $?` right after it. The result is inconclusive after any other error.
++At the end of the workaround, its last command should print `0`, or `Failed to read` with exit status 2. Status 2 means that the entry doesn't exist. Check the status with `echo $?` right after the command. Any other error leaves the result inconclusive.
 +
 +#### Undo
 +

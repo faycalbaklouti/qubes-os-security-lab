@@ -12,7 +12,7 @@ A qube's override-redirect popup can stay above the dom0 qrexec confirmation pro
 - Boundary: the user's decision in the dom0 confirmation prompt that guards a qrexec call from that qube. The device-attach prompt subclasses the same window class (source read, not run).
 - Precondition and how common: an `ask` rule with `default_target=` for a call the qube can make, and one Enter at least 1 s after the prompt took focus, with no other key typed first. Installs with sys-usb ship `qubes.InputMouse * sys-usb dom0 ask default_target=dom0`. sys-usb can make that call at any time, and the approved call passes its mouse input to dom0. Whonix ships three `@tag:anon-vm` rules with `default_target=@dispvm`. qvm-copy and qvm-open-in-vm ask without a preselected target by default, so Enter does nothing there.
 - Visible cue: the popup has the qube's border colour, which is unusual from sys-usb.
-- Shown: run 2 below (stock packages, real prompt, Xfce). KDE Plasma 6.4 X11 (EXP-U65 live approvals): 10/10 when KWin gave the prompt focus (first prompt after the agent started, or a second prompt right after the user answered the first), 0/5 when KWin kept focus on the qube window. Denying the first prompt also focuses the second one, from the verifier's GTK focus check, not from approvals.
+- Shown: run 2 below (stock packages, real prompt, Xfce). KDE Plasma 6.4 X11 (EXP-U65 live approvals): 10/10 when KWin gave the prompt focus (first prompt after the agent started, or a second prompt right after the user approved the first in view), 0/5 when KWin only marked the prompt as demanding attention. Denying the first prompt also focuses the second one, from the verifier's GTK focus check, not from approvals.
 - Tag `[sec:mid]`, in the queue item only: not high, since the user must press Enter and the effect is what one rule allows; not low, since the sys-usb rule ships by default.
 
 ## Options
@@ -35,7 +35,7 @@ G doesn't stop the attacker this item names, and P adds X11 code to the agent, w
 
 ## The comment: what goes where
 
-Visible: the point (no code names), the grounds with the sys-usb rule, the fresh result in one sentence plus one KDE clause and the proof link, the workaround with the restart and its side effect, G and P with their limits, one direct question. One fold: per-trial lines of run 2 with visibility, focus and outcome kept apart, and the package versions. Proof folder: README, run 2 and run 1 data with full-screen captures, the KDE data, the test scripts. Last line: `Written with AI assistance (<steps and models>).` Left out: lab, host and lane names, KSM.
+Visible: the point (no code names), the grounds with the sys-usb rule, the fresh result in one sentence plus the KDE result with the cases where KWin focused the prompt, and the proof link, the workaround with the restart and its side effect, G and P with their limits, one direct question. One fold: per-trial lines of run 2 with visibility, focus and outcome kept apart, and the package versions. Proof folder: README, run 2 and run 1 data with full-screen captures, the KDE data, the test scripts. Last line: `Written with AI assistance (<steps and models>).` Left out: lab, host and lane names, KSM.
 
 ## Reproduction (run 2, r9)
 

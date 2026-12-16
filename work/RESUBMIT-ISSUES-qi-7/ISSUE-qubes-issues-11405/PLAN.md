@@ -61,3 +61,12 @@ Round 3: blocking (3 valid critiques; GPT 6.3 Astra 3, Gemini 4 Neon 4, Gemini 4
 - The `vchan` line belongs to the harness's process check during an early shutdown of the test qubes, not to the test build; the fold explains the cut-off last case and links its separate run.
 - The fold drops the test label and the test folder name, which are internal.
 - Round 4 is the last regular round.
+
+## Decision after round 4 (Claude Opus 5.5, 15 Dec)
+Round 4: blocking (3 valid critiques; GPT 6.3 Astra 2, Gemini 4 Neon 3, Gemini 4 Carbon 1 blocking point). Answers in /srv/lanes/council/RESUBMIT-ISSUES-qi-7-11405/round-4/RESPONSES.md.
+- A stays.
+- The Linux sender sentence claims only what pack.c shows; the summary reports the observation of the run; the steps can be repeated as written (the listing in a subshell, step 4 checks `fwd/up`); step 2 leads with the tested command and gives the menu entry as untested; step 3 queries the processes once.
+- The early shutdown: the visible text states only the missing process status; the fold names who shut down which qube (lane notes) and marks the cause of the `vchan` line as an inference.
+- The proof folder: the packer's comment no longer names the lane, and its README says so.
+- Four rounds are done, so round 5 is the arbiter round. Open between critics: how much of the shutdown goes into the visible text (GPT B1 against Neon B3), and whether to trim the visible excerpts (GPT N4).
+

@@ -52,7 +52,7 @@ In the same run the check took 21 seconds with `p` at 2^10, 85 seconds at 2^12 a
 
 Fix: QubesOS/qubes-core-admin-client#545. It also covers #11383 and #11402.
 
-Script and raw log of the run below: [proofs/QubesOS__qubes-issues__11401](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/TRACKER_SHA/proofs/QubesOS__qubes-issues__11401).
+Script and raw log of the run below: [proofs/QubesOS__qubes-issues__11401](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/d881b5025a354f1b82a12e9e132227469ff2bd6c/proofs/QubesOS__qubes-issues__11401).
 
 <details><summary>The whole run in dom0 on bare-metal R4.3.2: the steps with p=2^14, scrypt without -f, then the same steps with p=2^10 and p=2^12</summary>
 

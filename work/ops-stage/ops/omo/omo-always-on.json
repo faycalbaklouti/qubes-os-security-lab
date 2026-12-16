@@ -94,7 +94,7 @@
    "filter": "^MUX-TUNNEL-DOWN"
   },
   {
-   "description": "Writer guard (aws2 + lanes4): stops any writer lane moved onto Gemini and queues Claude resume",
+   "description": "Writer guard (aws2 + lanes4): stops any writer lane that ends up on a model outside Claude and queues a Claude resume",
    "command": "bash /home/user/sec/ledger/writer_gemini_guard.sh",
    "filter": "^WRITER-GUARD"
   },
@@ -129,11 +129,6 @@
    "filter": "^WORK-SYNC-(FAIL|SKIP:)|Traceback"
   },
   {
-   "description": "Hold watcher: holds every new JUDGE-QUEUE item for the repositories Marta maintains until the user decides (every 2 min)",
-   "command": "while true; do ssh -o BatchMode=yes -o ConnectTimeout=15 aws 'bash -s' < /home/user/sec/ledger/hold_marta_repos.sh 2>&1 | grep -E '^HELD-MARTA-REPO|rror'; sleep 120; done",
-   "filter": "^HELD-MARTA-REPO|rror"
-  },
-  {
    "description": "Findings queue on aws2 while lanes4 is down (max 4)",
    "command": "python3 -u /home/user/sec/ledger/lane_queue.py /home/user/sec/ledger/findings.queue 4 aws2",
    "filter": "^QUEUE-(LAUNCHED|DONE)"
@@ -142,6 +137,16 @@
    "description": "Security writers and owed replies on aws2 while lanes4 is down (max 3); restarts itself after QUEUE-DONE",
    "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 3 aws2; sleep 300; done",
    "filter": "^QUEUE-LAUNCHED"
+  },
+  {
+   "description": "User's own GitHub posts (no AI disclosure, not in ACTIONS.md): report each once and log it as manual (every 5 min)",
+   "command": "python3 -u /home/user/sec/ledger/watch_manual_github.py 2026-12-15T23:00:00Z",
+   "filter": "^MANUAL-GITHUB-ACTION|^MANUAL-WATCH-ERROR|Traceback"
+  },
+  {
+   "description": "Hold watcher (every 2 min): Marta's repositories until texts are readable for her, and every new PR, issue or new-thread mail while the user's pause lasts",
+   "command": "while true; do for s in hold_marta_repos.sh hold_new_submissions.sh; do ssh -o BatchMode=yes -o ConnectTimeout=15 aws 'bash -s' < /home/user/sec/ledger/$s 2>&1 | grep -E '^HELD-|rror'; done; sleep 120; done",
+   "filter": "^HELD-|rror"
   }
  ],
  "scheduled_prompts_utc": [
