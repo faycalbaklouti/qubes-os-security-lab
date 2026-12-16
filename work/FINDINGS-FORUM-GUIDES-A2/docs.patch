@@ -1,0 +1,2083 @@
+diff --git a/docs/audits/forum-guides-dom0-xen-qrexec-2026-12-13.md b/docs/audits/forum-guides-dom0-xen-qrexec-2026-12-13.md
+new file mode 100644
+index 000000000..8af56f0fe
+--- /dev/null
++++ b/docs/audits/forum-guides-dom0-xen-qrexec-2026-12-13.md
+@@ -0,0 +1,117 @@
++# Audit notes: dom0, Xen, stubdomain and qrexec policy steps in the most-viewed Qubes Forum guides (13 December 2026)
++
++Three of the ten guides have problems. None qualifies as a security issue under the Qubes OS threat model. The RPM Fusion section of the Nvidia driver guide omits a warning: installing packages built in an app qube gives whoever controls that qube control of dom0. The Salt beginner's guide writes the sys-backup firewall rules straight into a file, which can leave sys-backup unrestricted until the next reboot. The stubdomain patch the CUDA passthrough guide links stops every HVM from starting on Qubes OS 4.3.2.
++
++The audit reproduced all three problems in a private Qubes OS 4.3.2 lab on 13 December. Nobody checked its results independently. The logs were lost. Results come from the reports written that day (see Records). The checked steps in the other seven guides held up.
++
++Nobody posted to the forum or contacted the authors. The user decides whether to notify them.
++
++## Findings
++
++| What breaks | Verdict | Tag | Where it went | Record |
++|---|---|---|---|---|
++| The RPM Fusion section of the Nvidia driver guide ([topic 18987][g18987]) has the reader build the driver packages in an app qube and install them in dom0. dom0 installs the local files without a signature, and their install scripts run as root. The section doesn't say that whoever controls the build qube then controls dom0. | reproduced with a benign stand-in package; documentation gap, no attacker shown | `bug:mid` | this tracker | [proof][p01] |
++| Section 3.4 of the Salt beginner's guide ([topic 20126][g20126]) writes the firewall rules of sys-backup into `firewall.xml` with a Salt file state. If sys-backup ran earlier, as in section 3.3, qubesd keeps its allow-all rules until qubesd and the qube both restart. `qvm-firewall --reload` doesn't help. | reproduced in six flows; the guide's method, not a Qubes bug | `bug:low` | this tracker | [proof][p02] |
++| The CUDA passthrough guide ([topic 9515][g9515]) sends readers to a Qubes-Community stubdomain patch. On 4.3.2 the patched stubdomain panics before QEMU starts, so no HVM starts, sys-net and sys-usb included. | reproduced; reliability only | `bug:low` | this tracker | [proof][p03] |
++
++The tags are estimates, with no separate priority review, because nothing was filed.
++
++## Why none is a security issue
++
++- The Nvidia guide. Copying a file into dom0 and installing it as root is the user's own trust decision, and the Qubes OS documentation warns about it in general. The RPM Fusion section omits the warning, but the "Manual installation" section further down does give that warning. Priority is mid because control of dom0 is at stake and the guide has 18,367 views. The kind isn't sec, because no boundary is crossed without the install command the reader runs.
++- The Salt guide. No attacker is needed. sys-backup keeps the allow-all rules every new qube has. The promised restriction takes effect only at the next reboot. qubesd behaves as designed: it doesn't watch the rules file, and the supported ways to set rules apply at once (the `qvm-firewall` tool, the Admin API and the Salt firewall state).
++- The CUDA guide. Availability only, and the user applies the patch. Qubes OS doesn't count a denial of service as a security issue.
++
++## Observations that are not findings
++
++| Guide | What was observed | Why it isn't a finding | Record |
++|---|---|---|---|
++| Nvidia driver ([18987][g18987]) | The guide shows `GRUB_CMDLINE_LINUX` as one whole value. Taken literally on 4.3.2, the generated kernel line loses the LUKS and LVM options but keeps `rd.qubes.hide_all_usb`, because the installer appends that on its own line. | What it drops affects booting, not isolation. Booting with the shortened line wasn't tested. | [checks][p00] |
++| Gaming HVM ([19000][g19000]) | The automation script the guide links computes `rd.qubes.hide_pci=01.0` from a device shown as `00:01.0`. The shipped resolver rejects that value, so no device is hidden or attached. | A bug in a third-party script that fails closed: nothing is exposed, and the guide tells readers to read that code first. | [checks][p00] |
++| CUDA passthrough ([9515][g9515]) | `permissive=True` renders as `writeFiltering="no"` on that one device in the libvirt XML. The guide's misspelled `no_strict_reset` is accepted and ignored. | The option is documented and scoped to the one device. | [proof][p03] |
++| Salt beginner's guide ([20126][g20126]) | The backup passphrase and the cloud password live in a Salt state file. `qubesctl` copies all of `/srv` into each management disposable, so they leave dom0. | A management disposable already runs commands as root in the qubes it manages, so this is hygiene, not an escalation. | [checks][p00] |
++| RAM-based qubes ([21532][g21532]) | The script leaves dom0 swap off. The qube's disk writes use dom0 RAM until the tmpfs fills (1,018 MiB in the lab), then fail inside the qube. | Availability only, and the guide says the script isn't an anti-forensic tool. | [checks][p00] |
++| Waydroid template ([23356][g23356]) | The firewall unit of the Waydroid qube adds an inbound accept rule that changes nothing on shipped 4.3.2 templates: the base `forward` chain already accepts. | It would matter only once the uplink drop proposed for [qubes-issues#11320][i11320] ships. | [checks][p00] |
++| Quality-of-life tips ([23380][g23380]) | The path unit restarted sys-usb 42 seconds after the user shut it down, so a normal shutdown no longer keeps it off. The `Type=simple` tip for the qube start unit has no effect on login time in 4.3.2, because that unit no longer orders before login. | The restart is what the tip is for, at the cost that sys-usb can't be stopped the normal way. The login tip changes nothing. | [checks][p00] |
++
++## Checked and found clean
++
++| Guide | Result |
++|---|---|
++| All ten | No current method adds or changes a file in `/etc/qubes/policy.d/`, changes `GRUB_CMDLINE_XEN_DEFAULT`, or edits a libvirt template, and only the CUDA guide changes the stubdomain, through the page it links. A reply in topic 23380 proposed `smt=on`; the wiki owner declined it for security reasons, and it isn't in the guide. |
++| Installing software ([9991][g9991]) | No dom0, Xen, stubdomain or policy step. The methods match the Qubes documentation they link. |
++| Flatpak in templates ([20984][g20984]) | Template only. The post-install hook upgrades flatpaks only in a template, and the menu sync goes through the stock sanitising path in dom0. |
++| Gaming HVM ([19000][g19000]) | `rd.qubes.hide_pci` is appended to the existing kernel line, and the shipped pciback script validates the list. The two PCI options are optional, scoped to the one device, and the guide links the Qubes PCI security page. |
++| VirtualGL passthrough ([20265][g20265]) | The only dom0 step is the same `rd.qubes.hide_pci` mechanism. VirtualGL goes into a dedicated GPU template. |
++| Nvidia driver ([18987][g18987]), other steps | `qubes-dom0-update kernel-latest` installs a signed Qubes package. The manual route warns about untrusted files in dom0. |
++| Waydroid template ([23356][g23356]), dom0 part | Standard admin commands and the signed `grub2-xen-pvh` package. The supply chain of the template (GitHub `master`, PyPI, the Waydroid images) is a trust decision inside that template. |
++| Quality-of-life tips ([23380][g23380]), hotkey scripts | They read the qube name from a window property set by dom0's GUI daemon, so a qube can't redirect them to another qube. The network toggle asks before it grants network. |
++| RAM-based qubes ([21532][g21532]) | No isolation change. The RAM qube is a clone of the disposable template with no net qube by default and a read-only root volume. |
++| Salt beginner's guide ([20126][g20126]), other steps | The Wyng copy into dom0 carries the guide's own warning. Its backup design inherits the archive swap described in [advisory 55][adv55]; that part was read, not run. |
++| CUDA passthrough ([9515][g9515]), other steps | Running the GUI session as root stays inside that standalone qube. |
++
++## Not covered
++
++- No real GPU. The large-BAR case behind the stubdomain patch, the two PCI options beyond the libvirt XML, and the VirtualGL steps were not run.
++- Booting dom0 with the whole-value GRUB line of the Nvidia guide, and the USB-stick transfer it suggests. The lab virtual machine has no USB controller.
++- The Waydroid rule ran on an emulated bridge, not a real Android image.
++- The Salt automation linked from the gaming guide, and how Wyng behaves in the setup of the Salt guide.
++- Bare metal, and a run without KSM. No result here depends on timing or memory accounting.
++
++## What was audited, and how
++
++Ten guides from the 25 most-viewed topics of the forum's guides category on 13 December 2026. The other guides in that range have their own pages in this tracker, except the VirtualBox guide, which wasn't part of this audit. The review covered each first post and any later post the author marks as current. It also covered the linked instructions: the automation script of the gaming guide, the Qubes-Community page of the CUDA guide and the article the Flatpak guide links.
++
++| Guide | Views | First post last edited |
++|---|---|---|
++| [Create a Gaming HVM][g19000] (19000) | 49,733 | 2026-09-25 |
++| [Installing Software in Qubes (all methods)][g9991] (9991) | 30,272 | 2026-04-24 |
++| [Seamless GPU passthrough on Qubes OS with VirtualGL][g20265] (20265) | 20,927 | 2024-12-09 |
++| [Nvidia proprietary driver installation][g18987] (18987) | 18,367 | 2023-08-15 |
++| [Waydroid template][g23356] (23356) | 17,818 | 2026-08-18 |
++| [Qubes Salt Beginner's Guide][g20126] (20126) | 16,687 | 2026-04-25 |
++| [Really disposable (RAM based) qubes][g21532] (21532) | 13,435 | 2026-07-22 |
++| [NVIDIA GPU passthrough into Linux HVMs for CUDA applications][g9515] (9515) | 13,349 | 2023-09-12 |
++| [Quick Quality-of-Life Improvements][g23380] (23380) | 12,858 | 2026-07-02 |
++| [Flatpak integration in Qubes OS templates][g20984] (20984) | 12,690 | 2023-09-18 |
++
++| Component | Version |
++|---|---|
++| Qubes OS | 4.3.2 in a KVM virtual machine, KSM on at the host |
++| dom0 | kernel 6.18.64-1, Xen 4.19.6, qubes-core-dom0 4.3.53, qubes-core-dom0-linux 4.3.26, qubes-core-admin-client 4.3.36 |
++| Stubdomain | xen-hvm-stubdom-linux 4.3.4 |
++| Salt | qubes-mgmt-salt 4.2.4, qubes-mgmt-salt-dom0-qvm 4.3.8, qubes-mgmt-salt-dom0-virtual-machines 4.3.19 |
++| Package tools in dom0 | dnf5 version 5.2.17.0, rpm 4.20.1 |
++| Templates | fedora-44-xfce, debian-13-xfce (qubes-core-agent-networking 4.3.48) |
++
++Claims about shipped behaviour cite the code as installed in the dom0 of the lab, which `rpm -V` reported unchanged apart from Python caches, and clean upstream checkouts with no local commits. The [checks record][p00] lists the lab's nondefault settings. None affects the three findings. The audit didn't check whether dom0 had the latest `security-testing` packages.
++
++## Records
++
++Each proof folder contains the scripts and surviving small output files. The lab was removed when the audit ended on 13 December. The host holding the log copies was rebuilt on 16 December, before this page was written. All quoted results come from the reports written on 13 December from those logs. This tracker keeps those reports in its [mirror of the working data of the lab](../../work/README.md). Each proof page gives the steps and expected output for checking the results on Qubes OS 4.3.2.
++
++## Reports to the projects
++
++None. Forum guides have no issue tracker, and the forum account belongs to the user. There is nothing to report to Qubes OS: the behaviour of qubesd behind the Salt finding is its documented design, and the stubdomain RAM limit was fixed upstream in [qubes-issues#4321][i4321] in January 2024.
++
++[p01]: ../../proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/README.md
++[p02]: ../../proofs/forum__20126__salt-sys-backup-firewall-xml/README.md
++[p03]: ../../proofs/forum__9515__cuda-stubdomain-patch-r41/README.md
++[p00]: ../../proofs/forum__guides__top10-dom0-xen-policy-checks/README.md
++[adv55]: ../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md
++[g19000]: https://forum.qubes-os.org/t/19000
++[g9991]: https://forum.qubes-os.org/t/9991
++[g20265]: https://forum.qubes-os.org/t/20265
++[g18987]: https://forum.qubes-os.org/t/18987
++[g23356]: https://forum.qubes-os.org/t/23356
++[g20126]: https://forum.qubes-os.org/t/20126
++[g21532]: https://forum.qubes-os.org/t/21532
++[g9515]: https://forum.qubes-os.org/t/9515
++[g23380]: https://forum.qubes-os.org/t/23380
++[g20984]: https://forum.qubes-os.org/t/20984
++[i11320]: https://github.com/QubesOS/qubes-issues/issues/11320
++[i4321]: https://github.com/QubesOS/qubes-issues/issues/4321
++
++Models used: finding, lab reproduction and the reports of 13 December by Claude Opus 5.5, no independent verification, this page and the proof pages by Claude Fable 5.1, text review by GPT-6.3 Astra.
++
++Written with AI assistance.
+diff --git a/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/README.md b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/README.md
+new file mode 100644
+index 000000000..f9d029d4f
+--- /dev/null
++++ b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/README.md
+@@ -0,0 +1,73 @@
++# Nvidia driver guide: dom0 accepts unsigned RPM Fusion packages built in an app qube
++
++Readers of the forum guide "Nvidia proprietary driver installation" ([topic 18987](https://forum.qubes-os.org/t/18987)) who follow its RPM Fusion section give the build qube control of dom0 without warning. The guide suggests building the drivers on Fedora, including in an app qube. Then the reader moves them to dom0, for example on a USB stick, and installs them there with `yum install`. On Qubes OS 4.3.2, dom0 installs such a file without asking for a signature: dnf5 prints one warning line and runs the install scripts of the package as root. The exact command of the guide first fails on a local repository that has no metadata outside `qubes-dom0-update`. With that repository off, the install goes through. The "Manual installation" section further down the same guide does warn about untrusted files in dom0.
++
++This is a documentation gap, not a Qubes OS bug or a security issue under its threat model. The reader chooses to trust the files and install them in dom0. Nobody posted to the forum.
++
++## What was shown
++
++The test used `u30-marker`, a benign unsigned package built outside dom0. Its only install script writes one marker file (`u30-marker.spec`). It went into a fresh app qube, came into dom0 with `qvm-run --pass-io`, and was installed as the guide says. The table quotes the report written on 13 December 2026. The original logs are gone (see Records).
++
++| Step in dom0 | Result |
++|---|---|
++| `qvm-run --pass-io test-build 'cat .../u30-marker-1.0-1.noarch.rpm' > from-qube.rpm` | same SHA-256 as the file that was built: `a74a5065...` |
++| `rpm -K from-qube.rpm` | `digests OK`, no signature |
++| `dnf5 --dump-main-config`, `rpm -E %_pkgverify_level` | `localpkg_gpgcheck = 0`, `pkg_gpgcheck = 0`, `digest` |
++| `yum install -y ./from-qube.rpm` (`yum` is dnf5) | exit 1 while loading the local `qubes-dom0-cached` repository; it failed before any signature question |
++| `yum install -y --disablerepo='*' ./from-qube.rpm` | exit 0; one line `Warning: skipped OpenPGP checks for 1 package from repository: @commandline`, then `Complete!` |
++| `cat /var/tmp/u30-marker-scriptlet-ran` | `scriptlet ran as uid 0 at 2026-12-13T16:32:57Z` |
++| Self-check (below), installed and after `yum remove` | `[u30-marker-1.0-1 ]`, then `[]` |
++
++All Qubes and Fedora repository files in dom0 set `gpgcheck=1`. Only local files skip the check.
++
++## Setup
++
++Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with qubes-core-dom0 4.3.53, dnf5 version 5.2.17.0 and rpm 4.20.1. The build qube was a fresh app qube from fedora-44-xfce. The guide's Fedora 18 and driver 260.19 build steps weren't run. No result depends on timing or memory, so KSM doesn't affect it.
++
++The scripts omit the lab prefix from `test-build` and replace lab host names and addresses with placeholders.
++
++## How to reproduce
++
++1. Build any unsigned package in a qube, for example from the spec file in this folder with `rpmbuild -bb`.
++2. In dom0, pull it with `qvm-run --pass-io <qube> 'cat /home/user/<file>.rpm' > from-qube.rpm`.
++3. In dom0, run `rpm -K from-qube.rpm`, then `yum install -y --disablerepo='*' ./from-qube.rpm`.
++4. Expect exit 0, one `skipped OpenPGP checks` warning line, and the install scripts of the package run as root.
++
++The plain install command of the guide fails first on the local cached repository of dom0, which has metadata only while `qubes-dom0-update` runs. A reader who follows the guide will probably disable that repository or run the install inside `qubes-dom0-update`, which is why the second run turns the repositories off.
++
++## Check your own system
++
++In dom0, list unsigned installed packages:
++
++```bash
++rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}\t%{SIGPGP:pgpsig}\t%{RSAHEADER:pgpsig}\n' \
++| awk -F'\t' '$2=="(none)" && $3=="(none)" {print $1}' | grep -v '^gpg-pubkey'
++```
++
++On the stock lab dom0 it printed nothing. Packages built outside the Qubes repositories show up here, for example the kmod and X driver packages from this guide.
++
++If you need the proprietary driver, give the GPU to a qube ([topic 19000](https://forum.qubes-os.org/t/19000) or [topic 9515](https://forum.qubes-os.org/t/9515)) and keep dom0 on the open driver. The guide first suggests `sudo qubes-dom0-update kernel-latest`, which installs a signed Qubes package.
++
++## The GRUB line
++
++The same guide shows the kernel command line as one whole value: `GRUB_CMDLINE_LINUX="quiet rhgb nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off"`. Taken literally on a default 4.3.2 install, the generated kernel line loses the LUKS, LVM and Plymouth options, which affect booting, not isolation. It keeps `rd.qubes.hide_all_usb`, because the installer's Salt state appends that option on its own line of the GRUB defaults file. The replacement would drop that option if added manually to the first line. Only generated configurations were compared. The two generated `grub.cfg` files are in the [checks record](../forum__guides__top10-dom0-xen-policy-checks/README.md).
++
++## Not tested
++
++- USB transfer. The lab virtual machine has no USB controller. Mounting the stick's filesystem in dom0 adds a trust step the guide doesn't mention.
++- A real NVIDIA kmod build, and booting dom0 with the proprietary driver or with the whole-value GRUB line.
++- Bare metal, and a dom0 with the newest `security-testing` packages.
++
++## Records
++
++| File | What it is |
++|---|---|
++| `t7b-local-rpm.sh` | First run: the self-check, the package placed in the app qube and pulled into dom0, `rpm -K`, the dnf5 defaults, the plain `yum install` of the guide |
++| `t7c-install-rerun.sh` | Second run: `yum install --disablerepo='*'`, the marker file, the self-check before and after removal |
++| `u30-marker.spec` | The stand-in package |
++
++The lab was removed on 13 December when the audit ended, and the host that held the copies of its logs was rebuilt on 16 December. The results above come from the report written on 13 December from those logs, which this tracker keeps in its [mirror of the working data of the lab](../../work/README.md). The steps under "How to reproduce" give the expected output on any Qubes OS 4.3.2 system.
++
++Models used: finding and lab reproduction by Claude Opus 5.5, no independent verification, text of this page by Claude Fable 5.1.
++
++Written with AI assistance.
+diff --git a/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/t7b-local-rpm.sh b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/t7b-local-rpm.sh
+new file mode 100644
+index 000000000..ce7017694
+--- /dev/null
++++ b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/t7b-local-rpm.sh
+@@ -0,0 +1,22 @@
++#!/bin/bash
++# forum-guides T7b: guide 18987 (Nvidia proprietary driver installation), RPM Fusion section: packages built in an app qube are
++# "transferred to dom0 ... and installed (using standard yum install /path/to/file)". Benign stand-in package, scriptlet only
++# writes a marker. Transfer uses the documented copy-to-dom0 method (qvm-run --pass-io).
++set -u
++L=/root/completion-20261212/forum-guides/t7; cd $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++unsigned() { rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}\t%{SIGPGP:pgpsig}\t%{RSAHEADER:pgpsig}\n' | awk -F'\t' '$2=="(none)" && $3=="(none)" {print $1}' | grep -v '^gpg-pubkey' ; }
++echo "### self-check before: installed packages without any signature: [$(unsigned | tr '\n' ' ')]"
++B=test-build
++qvm-create -t fedora-44-xfce -l red $B --prop qrexec_timeout=600 >/dev/null 2>&1; qvm-start $B >/dev/null 2>&1; echo "build qube $B: $(qvm-ls --raw-data --fields STATE,NETVM $B)"
++qvm-run -p $B 'cat > /home/user/u30-marker-1.0-1.noarch.rpm' < $L/u30-marker.rpm; echo "package placed in $B (stands in for the RPM Fusion kmod build output)"
++qvm-run --pass-io $B 'cat /home/user/u30-marker-1.0-1.noarch.rpm' > $L/from-qube.rpm; echo "copied to dom0: $(sha256sum < $L/from-qube.rpm)"
++echo "signature check of the file: $(rpm -K $L/from-qube.rpm)"
++dnf5 --dump-main-config 2>/dev/null | grep -E '^(localpkg_gpgcheck|pkg_gpgcheck) '
++dnf5 install -y $L/from-qube.rpm > $L/dnf-install.log 2>&1; echo "dnf5 install exit $?"; grep -iE 'signature|gpg|key|Installing|Complete|error' $L/dnf-install.log | head -8
++echo "marker: $(cat /var/tmp/u30-marker-scriptlet-ran 2>&1)"
++rpm -q u30-marker
++echo "### self-check after install: installed packages without any signature: [$(unsigned | tr '\n' ' ')]"
++dnf5 remove -y u30-marker > $L/dnf-remove.log 2>&1; echo "removed: exit $? ; $(rpm -q u30-marker 2>&1); marker after removal: $(ls /var/tmp/u30-marker-scriptlet-ran 2>&1)"
++qvm-shutdown --wait $B; qvm-remove -f $B >/dev/null 2>&1; echo "removed $B: $(qvm-check $B 2>&1)"
++echo '## done'
+diff --git a/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/t7c-install-rerun.sh b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/t7c-install-rerun.sh
+new file mode 100644
+index 000000000..3c6175bf8
+--- /dev/null
++++ b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/t7c-install-rerun.sh
+@@ -0,0 +1,18 @@
++#!/bin/bash
++# forum-guides T7c: install step of T7b again. The first attempt failed while loading the local qubes-dom0-cached repository
++# (file:///var/lib/qubes/updates has metadata only during qubes-dom0-update), before any signature question.
++set -u
++cd /root/completion-20261212/forum-guides/t7
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++unsigned() { rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}\t%{SIGPGP:pgpsig}\t%{RSAHEADER:pgpsig}\n' | awk -F'\t' '$2=="(none)" && $3=="(none)" {print $1}' | grep -v '^gpg-pubkey' ; }
++echo "file pulled from the app qube earlier: $(sha256sum from-qube.rpm)"
++echo "rpm verify level: $(rpm -E '%_pkgverify_level'); yum is $(readlink -f /usr/bin/yum)"
++echo "+ yum install -y --disablerepo='*' ./from-qube.rpm"
++yum install -y --disablerepo='*' ./from-qube.rpm > dnf-install2.log 2>&1; echo "exit $?"
++grep -iE 'signature|gpg|key|Installing|Complete|error|warning|Transaction' dnf-install2.log | cut -c1-160 | head -10
++echo "marker: $(cat /var/tmp/u30-marker-scriptlet-ran 2>&1)"
++rpm -qi u30-marker | grep -E '^(Name|Signature)'
++echo "self-check: installed packages without any signature: [$(unsigned | tr '\n' ' ')]"
++yum remove -y --disablerepo='*' u30-marker > dnf-remove2.log 2>&1; echo "removed: exit $? ; $(rpm -q u30-marker 2>&1); marker after removal: $(ls /var/tmp/u30-marker-scriptlet-ran 2>&1)"
++echo "self-check after removal: [$(unsigned | tr '\n' ' ')]"
++echo '## done'
+diff --git a/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/u30-marker.spec b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/u30-marker.spec
+new file mode 100644
+index 000000000..59a4f7dfa
+--- /dev/null
++++ b/proofs/forum__18987__nvidia-driver-rpmfusion-dom0-install/u30-marker.spec
+@@ -0,0 +1,18 @@
++Name: u30-marker
++Version: 1.0
++Release: 1
++Summary: forum-guides benign marker package (unsigned, built outside dom0)
++License: Public Domain
++BuildArch: noarch
++%description
++Benign test package for lane forum-guides. It shows that dom0 installs a local RPM file
++without a signature and runs its scriptlet as root. It only writes a marker file.
++%install
++mkdir -p %{buildroot}/usr/share/u30-marker
++echo "forum-guides marker" > %{buildroot}/usr/share/u30-marker/README
++%post
++echo "scriptlet ran as uid $(id -u) at $(date -u +%%FT%%TZ)" > /var/tmp/u30-marker-scriptlet-ran
++%postun
++rm -f /var/tmp/u30-marker-scriptlet-ran
++%files
++/usr/share/u30-marker/README
+diff --git a/proofs/forum__20126__salt-sys-backup-firewall-xml/README.md b/proofs/forum__20126__salt-sys-backup-firewall-xml/README.md
+new file mode 100644
+index 000000000..cef03276d
+--- /dev/null
++++ b/proofs/forum__20126__salt-sys-backup-firewall-xml/README.md
+@@ -0,0 +1,98 @@
++# Salt beginner's guide: the sys-backup firewall rules can stay off until qubesd and the qube restart
++
++The forum guide "Qubes Salt Beginner's Guide" ([topic 20126](https://forum.qubes-os.org/t/20126)) promises in its section 3.4 that sys-backup can reach only the cloud storage domain. If sys-backup already ran, it can reach any host until the next reboot. The section writes the rules into `/var/lib/qubes/appvms/sys-backup/firewall.xml` with the Salt file state. Section 3.3 starts sys-backup, so following it first leaves the allow-all rules in effect until both qubesd and the qube restart. `qvm-firewall --reload` doesn't change that.
++
++The problem is in the guide, not Qubes OS. qubesd doesn't watch the rules file, and the supported ways to set rules apply at once: the `qvm-firewall` tool, the Admin API and the Salt firewall state. It isn't a security issue under the Qubes OS threat model: sys-backup keeps the allow-all rules every new qube has, so nothing crosses a boundary that Qubes OS closes by default. The restriction the guide adds is a hardening step that arrives late. Nobody posted to the forum.
++
++## What was shown
++
++Each flow ran the guide's states with `qubesctl` on a separate Qubes OS 4.3.2 test qube. After each step, `qvm-firewall <qube> list` showed the rules qubesd holds, and QubesDB showed the rules in sys-firewall. Inside the qube, `curl` checked a site the rules should block. The results come from the report written on 13 December 2026. The original logs are gone (see Records).
++
++| Flow | Rules qubesd holds | Rules in sys-firewall | `curl https://www.qubes-os.org/` from the qube |
++|---|---|---|---|
++| Section 3.4 only, fresh qube | the four rules of the guide | the four rules | refused (`exit=7`) |
++| Section 3.3 first (the qube ran once, nothing else read its rules), then 3.4, qube restarted | `accept` for everything | `action=accept` | `200` |
++| ... then `qvm-firewall --reload` with the qube running | `accept` for everything | `action=accept` | `200` |
++| Section 3.3 first, then 3.4, then qubesd restarted (qube still running) | the four rules | `action=accept` | `200` |
++| ... and the qube restarted too (what a reboot gives) | the four rules | the four rules | refused (`exit=7`) |
++| Same 3.3-then-3.4 flow, rules set with the Salt firewall state instead | the four rules, at once | the four rules | refused (`exit=7`) |
++
++`example.com`, the allowed domain in the test, returned `200` in every row, so the network path worked throughout.
++
++qubesd loads the file into memory the first time it needs the qube's rules, including when starting the qube or listing its rules. The Admin API reload only resends the cached rules. Restarting qubesd reloads the file but doesn't push rules to running qubes. The [checks record](../forum__guides__top10-dom0-xen-policy-checks/README.md) quotes the installed dom0 code in its interactive checks file. `rpm -V` and `pyc-check.py` showed that dom0 ran the packaged qubesd code.
++
++## Setup
++
++Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with qubes-core-dom0 4.3.53, qubes-mgmt-salt 4.2.4 and qubes-mgmt-salt-dom0-qvm 4.3.8.
++
++Differences from the guide:
++
++- Each flow used a separate qube instead of `sys-backup`. The scripts replace the lab prefix with `test-` (`test-sba` for scenario A).
++- Template debian-13-xfce instead of debian-12.
++- `example.com` as the allowed domain.
++- The tests omitted the dom0 package and Wyng install states because neither affects the firewall.
++- A longer `qrexec_timeout`, for the slow virtual machine.
++
++Placeholders replace lab host names and addresses.
++
++## How to reproduce
++
++1. Apply section 3.3's state to create and start the qube.
++2. Apply section 3.4's state to write the rules file.
++3. Restart the qube, then run `qvm-firewall <qube> list` and `qvm-run -p <qube> 'curl -sS -o /dev/null --max-time 15 -w "%{http_code}\n" https://www.qubes-os.org/'`.
++4. Expect a single `accept` row and `200`. Restart qubesd and the qube, and expect the four rules and a failed `curl`.
++
++## Check your own system
++
++In dom0:
++
++```bash
++grep -o 'dsthost">[^<]*' /var/lib/qubes/appvms/sys-backup/firewall.xml
++qvm-firewall sys-backup list
++qvm-run -p sys-backup 'curl -sS -o /dev/null --max-time 15 -w "%{http_code}\n" https://www.qubes-os.org/'
++```
++
++You are affected if the file names your cloud domain but the second command shows a single accept row, or if the third command prints a status code instead of failing.
++
++In the guide's backup state file, replace the file state with the Salt firewall state tested in scenario C. This sets the rules through qubesd:
++
++```yaml
++sys-backup:
++qvm.firewall:
++- set:
++- action=accept dsthost={{ backup.domain }}
++- action=accept specialtarget=dns
++- action=accept proto=icmp
++- action=drop
++```
++
++Without Salt, each of these commands applies at once:
++
++```bash
++qvm-firewall sys-backup reset
++qvm-firewall sys-backup add accept dsthost=<cloud domain>
++qvm-firewall sys-backup add accept specialtarget=dns
++qvm-firewall sys-backup add accept proto=icmp
++qvm-firewall sys-backup add drop
++```
++
++Afterwards the list shows the four rows and the `curl` above fails. These commands weren't run in the lab. They set the rules through the same Admin API path as the Salt state that was.
++
++## Not tested
++
++- The rest of the backup design of the guide, which inherits the archive swap described in [advisory 55](../../advisories/02-outside-threat-model-worth-fixing/55-HIGH-COMMUNITY-wyng-backup-plaintext-downgrade-wyng-util-qubes-securedrop-and-tfc.md). Wyng runs unattended there without its output shown, so its one-line notice for an unencrypted archive wouldn't be seen. Read, not run.
++- Bare metal, and a dom0 with the newest `security-testing` packages.
++
++## Records
++
++| File | What it is |
++|---|---|
++| `t2-salt-firewall.sh` | Scenarios A, B and C: the states of the guide as they were applied, and after each step the rules in qubesd, the rules in sys-firewall and the `curl` checks |
++| `t2b-salt-firewall-clean.sh` | Scenario B repeated on a qube that nothing queried between section 3.3 and 3.4 |
++| `pyc-check.py` | The check that the Python caches installed in dom0 match the packaged qubesd sources |
++
++The run logs, Salt output and cache check result are unavailable. The lab was removed on 13 December when the audit ended, and the host that held the copies of its logs was rebuilt on 16 December. The results above come from the report written on 13 December from those logs, which this tracker keeps in its [mirror of the working data of the lab](../../work/README.md). The reproduction steps give the expected output on any Qubes OS 4.3.2 system.
++
++Models used: finding and lab reproduction by Claude Opus 5.5, no independent verification, text of this page by Claude Fable 5.1.
++
++Written with AI assistance.
+diff --git a/proofs/forum__20126__salt-sys-backup-firewall-xml/pyc-check.py b/proofs/forum__20126__salt-sys-backup-firewall-xml/pyc-check.py
+new file mode 100644
+index 000000000..9a320658d
+--- /dev/null
++++ b/proofs/forum__20126__salt-sys-backup-firewall-xml/pyc-check.py
+@@ -0,0 +1,10 @@
++import os, struct
++for mod in ("firewall", "vm/mix/net", "api/admin"):
++    base = "/usr/lib/python3.13/site-packages/qubes/"
++    src = base + mod + ".py"
++    d, n = os.path.split(src)
++    pyc = os.path.join(d, "__pycache__", n[:-3] + ".cpython-313.pyc")
++    h = open(pyc, "rb").read(16)
++    flags, mtime, size = struct.unpack("<III", h[4:16])
++    st = os.stat(src)
++    print(mod, "pyc flags", flags, "pyc_mtime", mtime, "src_mtime", int(st.st_mtime), "pyc_size", size, "src_size", st.st_size, "MATCH" if (flags == 0 and mtime == int(st.st_mtime) and size == st.st_size) else "DIFF")
+diff --git a/proofs/forum__20126__salt-sys-backup-firewall-xml/t2-salt-firewall.sh b/proofs/forum__20126__salt-sys-backup-firewall-xml/t2-salt-firewall.sh
+new file mode 100644
+index 000000000..2ff5c8f29
+--- /dev/null
++++ b/proofs/forum__20126__salt-sys-backup-firewall-xml/t2-salt-firewall.sh
+@@ -0,0 +1,127 @@
++#!/bin/bash
++# forum-guides T2: guide 20126 (Qubes Salt Beginner's Guide) section 3.4 writes sys-backup's firewall.xml with file.managed.
++# Faithful to the guide's states except: qube name test-sb* instead of sys-backup (lab naming rule), template
++# debian-13-xfce instead of debian-12, and the dom0 package / wyng install states are left out (not related to the firewall).
++set -u
++L=/root/completion-20261212/forum-guides/t2; mkdir -p $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++rpm -q qubes-core-dom0 qubes-mgmt-salt-dom0-qvm qubes-mgmt-salt
++qubesctl state.sls qubes.user-dirs >/dev/null 2>&1; echo "qubes.user-dirs exit $?"
++mkdir -p /srv/user_salt/backup/files
++cp $L/firewall.xml.tmpl /srv/user_salt/backup/files/firewall.xml
++write_map() { cat > /srv/user_salt/backup/map.jinja <<EOF
++{# This file holds the backup passphrase and general configuration #}
++{# The passphrase must not contain any single quote character (') #}
++{% set backup = {
++    'passphrase': 'my-backup-passphrase',
++    'qubes': ['vault'],
++    'volumes': ['appvms/vault/private.img'],
++    'source': '/var/lib/qubes',
++    'directory': 'qubes.backup',
++    'remote': ':webdav,url="https://cloud.example.com/remote.php/webdav",vendor=nextcloud,user=username,pass=x:',
++    'domain': 'example.com',
++    'timeout': 3600,
++    'qube': '$1',
++} %}
++EOF
++}
++write_init_33() { cat > /srv/user_salt/backup/init.sls <<'EOF'
++# section 3.3 init.sls (local backups): creates the service qube, no firewall
++{% from 'backup/map.jinja' import backup %}
++backup--create-service-qube:
++  qvm.vm:
++    - name: {{ backup.qube }}
++    - present:
++      - template: debian-13-xfce
++      - label: yellow
++    - prefs:
++      - template: debian-13-xfce
++      - label: yellow
++      - provides-network: True  # "service qube" (see Qubes issue #7298)
++    - features:
++      - set:
++        - menu-items: org.gnome.Terminal.desktop org.gnome.Nautilus.desktop
++EOF
++}
++write_init_34() { cat > /srv/user_salt/backup/init.sls <<'EOF'
++# section 3.4 init.sls (remote backups): same qube plus the firewall rules
++{% from 'backup/map.jinja' import backup %}
++{% if grains['id'] == 'dom0' %}
++backup--create-service-qube:
++  qvm.vm:
++    - name: {{ backup.qube }}
++    - present:
++      - template: debian-13-xfce
++      - label: yellow
++    - prefs:
++      - template: debian-13-xfce
++      - label: yellow
++      - provides-network: True  # "service qube" (see Qubes issue #7298)
++    - features:
++      - set:
++        - menu-items: org.gnome.Terminal.desktop org.gnome.Nautilus.desktop
++
++backup--set-firewall-rules:
++  file.managed:
++    - name: {{ backup.source }}/appvms/{{ backup.qube }}/firewall.xml
++    - source: salt://backup/files/firewall.xml
++    - template: jinja
++    - context: {{ backup|yaml }}
++    - require:
++      - qvm: backup--create-service-qube
++{% endif %}
++EOF
++}
++salt_run() { qubesctl --show-output state.sls backup saltenv=user > $L/salt-$1.log 2>&1; echo "qubesctl state.sls backup ($1) exit $?: $(grep -E 'Succeeded|Failed' $L/salt-$1.log | tr -s ' ' | tr '\n' ' ')"; }
++check() { vm=$1; tag=$2
++  echo "---- [$tag]"
++  echo "firewall.xml on disk: $(grep -o '<property name="[a-z]*">[^<]*' /var/lib/qubes/appvms/$vm/firewall.xml 2>/dev/null | sed 's/<property name="//; s/">/=/' | tr '\n' ' ')"
++  echo "qubesd rules (qvm-firewall $vm list):"; qvm-firewall $vm list | sed 's/^/    /'
++  if qvm-check --running $vm >/dev/null 2>&1; then
++    ip=$(qvm-prefs $vm ip)
++    echo "QubesDB in sys-firewall /qubes-firewall/$ip/:"; qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/" | sed 's/^/    /'
++    for u in https://example.com/ https://www.qubes-os.org/; do
++      echo "    curl from $vm to $u -> $(qvm-run -p $vm "curl -sS -o /dev/null -w '%{http_code}' --max-time 20 $u 2>&1; echo ' exit='\$?" | tr '\n' ' ')"
++    done
++  else echo "($vm not running)"; fi
++}
++wait_qubesd() { for i in $(seq 1 60); do qvm-ls --raw-list >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
++
++echo; echo '########## Scenario A: reader follows only section 3.4 on a fresh qube'
++write_map test-sba; write_init_34; salt_run A
++check test-sba 'A: after salt, never started'
++qvm-start test-sba && check test-sba 'A: running'
++qvm-shutdown --wait test-sba
++
++echo; echo '########## Scenario B: reader follows section 3.3 first (qube created and used), then section 3.4'
++write_map test-sbb; write_init_33; salt_run B33
++qvm-run test-sbb 'test -d /home/user/qubes.backup'; echo "3.3 configure-style qvm-run exit $? (starts the qube)"
++check test-sbb 'B: after section 3.3'
++write_init_34; salt_run B34
++check test-sbb 'B: after section 3.4 init.sls wrote firewall.xml'
++qvm-firewall test-sbb --reload; echo "qvm-firewall --reload exit $?"
++check test-sbb 'B: after qvm-firewall --reload'
++qvm-shutdown --wait test-sbb; qvm-start test-sbb
++check test-sbb 'B: after restarting the qube'
++systemctl restart qubesd; wait_qubesd; echo "qubesd restarted: $(systemctl is-active qubesd)"
++check test-sbb 'B: after qubesd restart (qube still running)'
++qvm-shutdown --wait test-sbb; qvm-start test-sbb
++check test-sbb 'B: after qubesd restart and qube restart (what a reboot gives)'
++qvm-shutdown --wait test-sbb
++
++echo; echo '########## Scenario C (safer way): same 3.3-then-3.4 flow, but rules set with the qvm.firewall state (goes through qubesd)'
++write_map test-sbc; write_init_33; salt_run C33
++qvm-run test-sbc 'true'; echo "qube started: exit $?"
++cat > /srv/user_salt/backup/firewall-safe.sls <<'EOF'
++test-sbc:
++  qvm.firewall:
++    - set:
++      - action=accept dsthost=example.com
++      - action=accept specialtarget=dns
++      - action=accept proto=icmp
++      - action=drop
++EOF
++qubesctl --show-output state.sls backup.firewall-safe saltenv=user > $L/salt-C-safe.log 2>&1; echo "qubesctl backup.firewall-safe exit $?: $(grep -E 'Succeeded|Failed' $L/salt-C-safe.log | tr -s ' ' | tr '\n' ' ')"
++check test-sbc 'C: right after the qvm.firewall state'
++qvm-shutdown --wait test-sbc
++echo '## done'
+diff --git a/proofs/forum__20126__salt-sys-backup-firewall-xml/t2b-salt-firewall-clean.sh b/proofs/forum__20126__salt-sys-backup-firewall-xml/t2b-salt-firewall-clean.sh
+new file mode 100644
+index 000000000..4c3682c98
+--- /dev/null
++++ b/proofs/forum__20126__salt-sys-backup-firewall-xml/t2b-salt-firewall-clean.sh
+@@ -0,0 +1,104 @@
++#!/bin/bash
++# forum-guides T2b (clean rerun of scenario B): guide 20126 (Qubes Salt Beginner's Guide) section 3.4 writes sys-backup's firewall.xml with file.managed.
++# Faithful to the guide's states except: qube name test-sb* instead of sys-backup (lab naming rule), template
++# debian-13-xfce instead of debian-12, and the dom0 package / wyng install states are left out (not related to the firewall).
++set -u
++L=/root/completion-20261212/forum-guides/t2; mkdir -p $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++rpm -q qubes-core-dom0 qubes-mgmt-salt-dom0-qvm qubes-mgmt-salt
++qubesctl state.sls qubes.user-dirs >/dev/null 2>&1; echo "qubes.user-dirs exit $?"
++mkdir -p /srv/user_salt/backup/files
++cp $L/firewall.xml.tmpl /srv/user_salt/backup/files/firewall.xml
++write_map() { cat > /srv/user_salt/backup/map.jinja <<EOF
++{# This file holds the backup passphrase and general configuration #}
++{# The passphrase must not contain any single quote character (') #}
++{% set backup = {
++    'passphrase': 'my-backup-passphrase',
++    'qubes': ['vault'],
++    'volumes': ['appvms/vault/private.img'],
++    'source': '/var/lib/qubes',
++    'directory': 'qubes.backup',
++    'remote': ':webdav,url="https://cloud.example.com/remote.php/webdav",vendor=nextcloud,user=username,pass=x:',
++    'domain': 'example.com',
++    'timeout': 3600,
++    'qube': '$1',
++} %}
++EOF
++}
++write_init_33() { cat > /srv/user_salt/backup/init.sls <<'EOF'
++# section 3.3 init.sls (local backups): creates the service qube, no firewall
++{% from 'backup/map.jinja' import backup %}
++backup--create-service-qube:
++  qvm.vm:
++    - name: {{ backup.qube }}
++    - present:
++      - template: debian-13-xfce
++      - label: yellow
++    - prefs:
++      - template: debian-13-xfce
++      - label: yellow
++      - provides-network: True  # "service qube" (see Qubes issue #7298)
++    - features:
++      - set:
++        - menu-items: org.gnome.Terminal.desktop org.gnome.Nautilus.desktop
++EOF
++}
++write_init_34() { cat > /srv/user_salt/backup/init.sls <<'EOF'
++# section 3.4 init.sls (remote backups): same qube plus the firewall rules
++{% from 'backup/map.jinja' import backup %}
++{% if grains['id'] == 'dom0' %}
++backup--create-service-qube:
++  qvm.vm:
++    - name: {{ backup.qube }}
++    - present:
++      - template: debian-13-xfce
++      - label: yellow
++    - prefs:
++      - template: debian-13-xfce
++      - label: yellow
++      - provides-network: True  # "service qube" (see Qubes issue #7298)
++    - features:
++      - set:
++        - menu-items: org.gnome.Terminal.desktop org.gnome.Nautilus.desktop
++
++backup--set-firewall-rules:
++  file.managed:
++    - name: {{ backup.source }}/appvms/{{ backup.qube }}/firewall.xml
++    - source: salt://backup/files/firewall.xml
++    - template: jinja
++    - context: {{ backup|yaml }}
++    - require:
++      - qvm: backup--create-service-qube
++{% endif %}
++EOF
++}
++salt_run() { qubesctl --show-output state.sls backup saltenv=user > $L/salt-$1.log 2>&1; echo "qubesctl state.sls backup ($1) exit $?: $(grep -E 'Succeeded|Failed' $L/salt-$1.log | tr -s ' ' | tr '\n' ' ')"; }
++check() { vm=$1; tag=$2
++  echo "---- [$tag]"
++  echo "firewall.xml on disk: $(grep -o '<property name="[a-z]*">[^<]*' /var/lib/qubes/appvms/$vm/firewall.xml 2>/dev/null | sed 's/<property name="//; s/">/=/' | tr '\n' ' ')"
++  echo "qubesd rules (qvm-firewall $vm list):"; qvm-firewall $vm list | sed 's/^/    /'
++  if qvm-check --running $vm >/dev/null 2>&1; then
++    ip=$(qvm-prefs $vm ip)
++    echo "QubesDB in sys-firewall /qubes-firewall/$ip/:"; qvm-run -p -u root sys-firewall "qubesdb-multiread /qubes-firewall/$ip/" | sed 's/^/    /'
++    for u in https://example.com/ https://www.qubes-os.org/; do
++      echo "    curl from $vm to $u -> $(qvm-run -p $vm "curl -sS -o /dev/null -w '%{http_code}' --max-time 20 $u 2>&1; echo ' exit='\$?" | tr '\n' ' ')"
++    done
++  else echo "($vm not running)"; fi
++}
++wait_qubesd() { for i in $(seq 1 60); do qvm-ls --raw-list >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
++
++
++echo; echo '########## Scenario B-clean: section 3.3 creates and starts the qube (as its configure.sls does); nothing queries the firewall before section 3.4'
++write_map test-sbd; write_init_33; salt_run D33
++qvm-prefs test-sbd qrexec_timeout 600; echo "lab-only: qrexec_timeout 600 (nested boots exceed 120 s)"
++qvm-run test-sbd 'test -d /home/user/qubes.backup'; echo "3.3 configure-style qvm-run exit $? (1 = directory absent, qube started)"
++qvm-shutdown --wait test-sbd; echo "qube shut down (as 3.3 send.sls does)"
++write_init_34; salt_run D34
++qvm-start test-sbd >/dev/null 2>&1; echo "qube started again: $(qvm-ls --raw-data --fields STATE test-sbd)"
++check test-sbd 'B-clean: after section 3.4, qube restarted'
++qvm-firewall test-sbd --reload; echo "qvm-firewall --reload (qube running) exit $?"
++check test-sbd 'B-clean: after qvm-firewall --reload'
++qvm-shutdown --wait test-sbd
++for v in test-sba test-sbb test-sbc test-sbd; do qvm-remove -f $v >/dev/null 2>&1; done; echo "test qubes removed: $(qvm-ls --raw-list | grep -c '^test-sb')"
++rm -rf /srv/user_salt/backup; echo "removed /srv/user_salt/backup"
++echo '## done'
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/README.md b/proofs/forum__9515__cuda-stubdomain-patch-r41/README.md
+new file mode 100644
+index 000000000..de370469d
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/README.md
+@@ -0,0 +1,77 @@
++# The stubdomain patch the CUDA passthrough guide points to stops every HVM from starting on Qubes OS 4.3.2
++
++The first step of the forum guide "NVIDIA GPU passthrough into Linux HVMs for CUDA applications" ([topic 9515](https://forum.qubes-os.org/t/9515)) breaks Qubes OS 4.3.2. Readers who follow it can't start any HVM afterwards, including sys-net and sys-usb. The step sends them to steps 1 to 3 of the Qubes-Community `windows-gaming-hvm` page, including "patch the stubdom-linux-rootfs.gz file". The R4.1 instructions unpack the stubdomain root filesystem from xen-hvm-stubdom-linux and add a line to `init` that reads the qube's name from xenstore. They then repack the archive and overwrite the packaged file without a backup. On 4.3.2 a stubdomain isn't allowed to read that key, and `init` stops at the first error, so the stubdomain kernel panics before QEMU starts. The inserted line runs for every HVM, not only the GPU qube.
++
++The patch is no longer needed. It worked around the 3.5 GB RAM limit of GPU qubes, [qubes-issues#4321](https://github.com/QubesOS/qubes-issues/issues/4321), which Qubes OS fixed on the Xen side and closed in January 2024. The guide's Qubes-Community link now returns 404, so fewer readers find the patch. Neither the forum's gaming guide ([topic 19000](https://forum.qubes-os.org/t/19000)) nor its source article still carries the patch.
++
++This is a reliability problem the reader causes with a documented step, not a security issue. Qubes OS doesn't count a denial of service as one, and no attacker is involved. Nobody posted to the forum.
++
++## What was shown
++
++The test applied the Qubes-Community patch as written. `stubdom-r41-snippet.sh` contains the inserted text from the page's repository history. The table quotes the report written on 13 December 2026 from the run logs. Two rows name the surviving output file that holds their result, and the other output files are lost (see Records).
++
++| Step | Result |
++|---|---|
++| Patch insertion point in the shipped `init` (xen-hvm-stubdom-linux 4.3.4) | present, so the patch applies as written |
++| `rpm -V xen-hvm-stubdom-linux` after the patch | `SM5....T.  /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs`, exit 1 |
++| Start an HVM named `gpu_test` (the naming rule of the patch) | `Start failed: internal error: libxenlight failed to create new domain` (`start-gpu_test.out`) |
++| The stubdomain console of that start | `+ vm_name=`, then `Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000100` |
++| Start an HVM with another name (`test-hvm`) | the same failure |
++| xenstore permissions of the name key of a running HVM (sys-net, domid 1, stubdomain domid 2) | `name = "sys-net" ... (n0,r1)`: only dom0 and the qube itself may read it |
++| Put the packaged file back | `rpm -V` exit 0; the next HVM start got past the stubdomain again (QEMU started) |
++| That next start, with the QEMU option set per qube (below) | the qube never answered: `Cannot connect to qrexec agent for 600 seconds` (`start-test-hvm.out`) |
++
++Restarting sys-net and sys-usb with the patch would have cut the lab's network, so neither was restarted. Both use the same stubdomain `init`.
++
++A per-qube route to the same QEMU option doesn't work either. On the stock root filesystem, the `qemu-extra-args` feature of core-admin passed the option to QEMU, but the 3,700 MB test HVM printed nothing. Its guest console stayed empty from the boot at 16:47:47 until the kill at 16:53:04, while its CPU time kept rising (`hang-evidence.txt`). The likely reason: on 4.3 Xen itself lays out the guest RAM, since qubes-vmm-xen commit `38be433` ("Fix guest memory corruption caused by hvmloader"), and forcing the QEMU value fights that. The memory-map comparison that would have shown it was cancelled (see Not tested). No GPU was available, so the original large-BAR case wasn't tested.
++
++## Setup
++
++Qubes OS 4.3.2 in a KVM virtual machine, KSM on at the host. dom0 with xen-hvm-stubdom-linux 4.3.4, Xen 4.19.6 and qubes-core-dom0 4.3.53. The test HVMs were fresh qubes from fedora-44-xfce in HVM mode with no net qube. The first run's HVM starts failed because the lab couldn't provide 4,000 MB of RAM. Its patch steps and `rpm -V` results remain valid. The second run repeated everything with 3,700 MB. No result depends on timing or memory accounting, so KSM doesn't affect it.
++
++The files omit the lab prefix from `gpu_test` and `test-hvm` and replace lab host names and addresses with placeholders.
++
++## How to reproduce
++
++Don't do this on a system you need. With the patched file in place no HVM starts, including sys-net and sys-usb, and reinstalling the package needs a working network qube.
++
++1. Back up `/usr/libexec/xen/boot/qemu-stubdom-linux-rootfs`.
++2. Apply the R4.1 section of the Qubes-Community page as written. Part a of `t4b-stubdom-rerun.sh` holds the exact commands.
++3. Start any HVM. Expect the start to fail with `libxenlight failed to create new domain`, and the stubdomain console log of the qube to end with a kernel panic that says `Attempted to kill init`.
++4. Put the backup back. `rpm -V xen-hvm-stubdom-linux` prints nothing, and HVMs start.
++
++## Check your own system
++
++In dom0, run `rpm -V xen-hvm-stubdom-linux`. Any output line for the stubdomain root filesystem means the file was changed. This patch is the likely cause when HVMs such as sys-net, sys-usb or a Windows qube fail with "libxenlight failed to create new domain". The stubdomain console log of the qube, under `/var/log/xen/console/`, then ends with "Attempted to kill init".
++
++To undo it, put the packaged file back from your backup with `sudo cp -a <backup> /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs`. Without a backup, remove the inserted lines from the `init` in the directory the page had you unpack into, repack with the same commands, and move the file back. Reinstalling the package with `qubes-dom0-update` needs a working network qube, which an HVM sys-net no longer is at that point.
++
++## History
++
++[QubesOS/qubes-vmm-xen-stubdom-linux#44](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/44) ("qemu: fix TOLUD for PCI passthrough", 2022) fixed the RAM limit inside the stubdomain for R4.1. qubes-vmm-xen commit `38be433` of 2023-12-27 replaced it on the Xen side. The stubdomain patch was removed in commit `4eba554` of 2024-01-21. [qubes-issues#4321](https://github.com/QubesOS/qubes-issues/issues/4321) has been closed as completed since 2024-01-09.
++
++## Not tested
++
++- A real GPU, so the large-BAR case the patch was written for.
++- sys-net and sys-usb started with the patched file (see above).
++- A root-level comparison of the guest memory map with and without `qemu-extra-args`. The hang led to its cancellation. The unrun script is `t4c-e820.sh`.
++- The recovery without a backup. The lab restored the packaged file from its own backup copy.
++- Bare metal, and a dom0 with the newest `security-testing` packages.
++
++## Records
++
++| File | What it is |
++|---|---|
++| `t4-stubdom.sh` | First run: the patch applied, `rpm -V` before, after and after the restore, two HVM starts (they failed on memory at 4,000 MB), the `qemu-extra-args` probe, and part c, the libvirt XML for the PCI options of guides 9515 and 19000 |
++| `t4b-stubdom-rerun.sh` | Second run with 3,700 MB HVMs: the patch applied, two HVM starts, the restore, and the `qemu-extra-args` probe |
++| `t4c-e820.sh` | The cancelled memory-map comparison |
++| `stubdom-r41-snippet.sh` | The lines the community page inserts into the stubdomain `init` |
++| `start-gpu_test.out` | `qvm-start` output for `gpu_test` with the patched file |
++| `start-test-hvm.out` | `qvm-start` output for the last `test-hvm` start, with `qemu-extra-args`. Each start overwrote the previous output. |
++| `hang-evidence.txt` | The `xl list` readings of the hung HVM before the kill |
++
++Both run logs and the stubdomain and guest console logs are missing. The lab was removed on 13 December when the audit ended, and the host that held the copies of its logs was rebuilt on 16 December. The results above come from the report written on 13 December from those logs, which this tracker keeps in its [mirror of the working data of the lab](../../work/README.md). The steps under "How to reproduce" give the expected output on any Qubes OS 4.3.2 system.
++
++Models used: finding and lab reproduction by Claude Opus 5.5, no independent verification, text of this page by Claude Fable 5.1.
++
++Written with AI assistance.
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/hang-evidence.txt b/proofs/forum__9515__cuda-stubdomain-patch-r41/hang-evidence.txt
+new file mode 100644
+index 000000000..1654ae209
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/hang-evidence.txt
+@@ -0,0 +1,10 @@
++2026-12-13T16:52:40Z
++test-hvm                                 30  3700     1     ------     222.8
++test-hvm-dm                              31   144     1     r-----      59.4
++guest console lines after the 16:47:47 boot started: 0
++2026-12-13T16:53:04Z
++qvm-kill exit 0
++# Earlier readings of the same domain, taken by the lane with `xl list` in dom0 during the run (same session, same lab):
++# 2026-12-13T16:49:26Z test-hvm 30 3700 1 r----- 86.7   (stubdomain log already showed -machine max-ram-below-4g=3.5G)
++# 2026-12-13T16:52:03Z test-hvm 30 3700 1 r----- 194.1
++# guest console log (guest-test-hvm.log) last line before the kill: "[2026-12-13 16:47:47] Logfile Opened"
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/start-gpu_test.out b/proofs/forum__9515__cuda-stubdomain-patch-r41/start-gpu_test.out
+new file mode 100644
+index 000000000..a00c797bb
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/start-gpu_test.out
+@@ -0,0 +1 @@
++Error: Start failed: internal error: libxenlight failed to create new domain 'gpu_test', see /var/log/libvirt/libxl/libxl-driver.log for details
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/start-test-hvm.out b/proofs/forum__9515__cuda-stubdomain-patch-r41/start-test-hvm.out
+new file mode 100644
+index 000000000..a37887568
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/start-test-hvm.out
+@@ -0,0 +1 @@
++Error: Cannot connect to qrexec agent for 600 seconds, see /var/log/xen/console/guest-test-hvm.log for details
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/stubdom-r41-snippet.sh b/proofs/forum__9515__cuda-stubdomain-patch-r41/stubdom-r41-snippet.sh
+new file mode 100644
+index 000000000..28367f9ff
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/stubdom-r41-snippet.sh
+@@ -0,0 +1,6 @@
++# Patch 3.5 GB limit
++vm_name=$(xenstore-read "/local/domain/$domid/name")
++# Apply the patch only if the qube name start by "gpu_"
++if [ $(echo "$vm_name" | grep -iEc '^gpu_' ) -eq 1 ]; then
++ dm_args=$(echo "$dm_args" | sed -n '1h;2,$H;${g;s/\(-machine\nxenfv\)/\1,max-ram-below-4g=3.5G/g;p}')
++fi
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/t4-stubdom.sh b/proofs/forum__9515__cuda-stubdomain-patch-r41/t4-stubdom.sh
+new file mode 100644
+index 000000000..240edd15a
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/t4-stubdom.sh
+@@ -0,0 +1,72 @@
++#!/bin/bash
++# forum-guides T4: (a) stubdomain rootfs patch from the Qubes-Community windows-gaming-hvm guide, R4.1 section, which guide 9515
++# tells readers to apply ("patch the stubdom-linux-rootfs.gz file"); (b) the per-qube alternative, the qemu-extra-args
++# feature; (c) libvirt XML that the PCI options in guides 9515 and 19000 produce.
++set -u
++L=/root/completion-20261212/forum-guides/t4; mkdir -p $L; cd $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++rpm -q xen-hvm-stubdom-linux qubes-core-dom0 xen-libs
++R=/usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
++cp -a $R $L/qemu-stubdom-linux-rootfs.orig; sha256sum $R
++rpm -V xen-hvm-stubdom-linux; echo "rpm -V before patch: exit $?"
++mkhvm() { qvm-create -t fedora-44-xfce -l red "$1" --prop virt_mode=hvm --prop memory=4000 --prop maxmem=0 --prop netvm= --prop qrexec_timeout=600 >/dev/null 2>&1; echo "created $1: $(qvm-prefs $1 virt_mode) mem=$(qvm-prefs $1 memory) maxmem=$(qvm-prefs $1 maxmem) kernel=$(qvm-prefs $1 kernel)"; }
++probe() { vm=$1; tag=$2
++  rm -f /var/log/xen/console/guest-$vm-dm.log
++  qvm-start $vm >/dev/null 2>&1; echo "---- [$tag] qvm-start $vm exit $?"
++  echo "qemu -machine argument seen by the stubdomain (from its console log, init runs with set -x):"
++  tr '\n' ' ' < /var/log/xen/console/guest-$vm-dm.log | grep -oE -- '-machine [^ ]+' | sort | uniq -c | sed 's/^/    /'
++  grep -c 'max-ram-below-4g' /var/log/xen/console/guest-$vm-dm.log | sed 's/^/    lines mentioning max-ram-below-4g: /'
++  echo "guest memory map (BIOS-e820 usable lines):"; qvm-run -p $vm 'dmesg | grep -E "BIOS-e820.*usable"' 2>&1 | sed 's/^/    /'
++  qvm-shutdown --wait --timeout 120 $vm >/dev/null 2>&1
++}
++mkhvm gpu_test; mkhvm test-hvm
++probe test-hvm 'stock rootfs, no feature'
++
++echo '########## (a) apply the community R4.1 stubdomain patch exactly as written'
++rm -rf stubroot; mkdir stubroot
++cp $R stubroot/stubdom-linux-rootfs.gz
++cd stubroot
++gunzip stubdom-linux-rootfs.gz
++cpio -i -d -H newc --no-absolute-filenames < stubdom-linux-rootfs 2>/dev/null; echo "cpio extract exit $?"
++rm stubdom-linux-rootfs
++echo "anchor line in the shipped init: $(grep -n 'dm_args and \$kernel are separated with' init)"
++python3 - <<'PY'
++s = open('init').read()
++snip = open('/root/completion-20261212/forum-guides/t4/stubdom-r41-snippet.sh').read()
++i = s.index('# $dm_args and $kernel are separated with')
++open('init', 'w').write(s[:i] + snip + s[i:])
++print('snippet inserted before the anchor line')
++PY
++find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > ../stubdom-linux-rootfs
++cd $L
++echo "file owners inside the repacked archive: $(gzip -dc stubdom-linux-rootfs | cpio -tv 2>/dev/null | awk '{print $2}' | sort | uniq -c | tr '\n' ' ')"
++mv stubdom-linux-rootfs $R; sha256sum $R
++rpm -V xen-hvm-stubdom-linux; echo "rpm -V after patch: exit $?"
++probe gpu_test 'patched rootfs, qube named gpu_*'
++probe test-hvm 'patched rootfs, other HVM'
++echo '### restore the packaged rootfs'
++cp -a $L/qemu-stubdom-linux-rootfs.orig $R; rpm -V xen-hvm-stubdom-linux; echo "rpm -V after restore: exit $?"
++
++echo '########## (b) per-qube alternative: qemu-extra-args feature, stock rootfs'
++qvm-features test-hvm qemu-extra-args '-machine max-ram-below-4g=3.5G'
++probe test-hvm 'stock rootfs, qemu-extra-args -machine max-ram-below-4g=3.5G'
++qvm-features --unset test-hvm qemu-extra-args
++
++echo '########## (c) libvirt XML for the PCI options (device assigned to a halted qube, never started with it)'
++dev=dom0:00_1f.3
++render() { python3 - "$1" <<'PY'
++import sys, qubes, re
++app = qubes.Qubes()
++x = app.domains[sys.argv[1]].create_config_file()
++m = re.search(r'<hostdev.*?</hostdev>', x, re.S)
++print(re.sub(r'\s+', ' ', m.group(0)) if m else 'no hostdev element')
++PY
++}
++for opts in "-o permissive=True -o no_strict_reset=True" "-o permissive=True -o no-strict-reset=True"; do
++  qvm-pci attach --persistent test-hvm $dev $opts > $L/pci-attach.out 2>&1; rc=$?
++  echo "---- qvm-pci attach --persistent test-hvm $dev $opts -> exit $rc $(tr '\n' ' ' < $L/pci-attach.out | cut -c1-200)"
++  qvm-pci list test-hvm 2>&1 | sed 's/^/    /'
++  echo "    libvirt: $(render test-hvm)"
++  qvm-pci detach test-hvm $dev >/dev/null 2>&1 || qvm-pci unassign test-hvm $dev >/dev/null 2>&1; echo "    detached: $(qvm-pci list test-hvm | grep -c 1f.3) left"
++done
++echo '## done'
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/t4b-stubdom-rerun.sh b/proofs/forum__9515__cuda-stubdomain-patch-r41/t4b-stubdom-rerun.sh
+new file mode 100644
+index 000000000..ffed2bc59
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/t4b-stubdom-rerun.sh
+@@ -0,0 +1,39 @@
++#!/bin/bash
++# forum-guides T4b: rerun of T4 parts (a) and (b); the first run could not start 4000 MB HVMs ("Not enough memory").
++# 3700 MB is above 3.5 GiB, so max-ram-below-4g=3.5G moves part of the guest RAM above 4 GiB (visible in BIOS-e820).
++set -u
++L=/root/completion-20261212/forum-guides/t4; cd $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++qvm-shutdown --wait --timeout 180 sys-usb >/dev/null 2>&1; echo "lab-only: sys-usb shut down to free memory"
++for v in gpu_test test-hvm; do qvm-prefs $v memory 3700; echo "$v memory=$(qvm-prefs $v memory) maxmem=$(qvm-prefs $v maxmem) virt_mode=$(qvm-prefs $v virt_mode)"; done
++xl info | grep -E 'total_memory|free_memory'
++R=/usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
++probe() { vm=$1; tag=$2
++  rm -f /var/log/xen/console/guest-$vm-dm.log
++  qvm-start $vm > $L/start-$vm.out 2>&1; echo "---- [$tag] qvm-start $vm exit $? $(tail -1 $L/start-$vm.out)"
++  echo "    stubdomain console log: $(ls /var/log/xen/console/ | grep -- "$vm" | tr '\n' ' ')"
++  echo "    -machine arguments passed to qemu: $(tr '\n' ' ' < /var/log/xen/console/guest-$vm-dm.log 2>/dev/null | grep -oE -- '-machine [^ ]+' | sort -u | tr '\n' ' ')"
++  echo "    lines with max-ram-below-4g: $(grep -c 'max-ram-below-4g' /var/log/xen/console/guest-$vm-dm.log 2>/dev/null)"
++  echo "    guest BIOS-e820 usable ranges:"; qvm-run -p $vm 'dmesg | grep -E "BIOS-e820.*usable"' 2>&1 | sed 's/^/      /'
++  qvm-shutdown --wait --timeout 180 $vm >/dev/null 2>&1
++}
++probe test-hvm 'stock rootfs, no feature'
++echo '########## (a) community R4.1 stubdomain patch, as written (same steps as T4)'
++rm -rf stubroot2; mkdir stubroot2; cp $R stubroot2/stubdom-linux-rootfs.gz; cd stubroot2
++gunzip stubdom-linux-rootfs.gz; cpio -i -d -H newc --no-absolute-filenames < stubdom-linux-rootfs 2>/dev/null; rm stubdom-linux-rootfs
++python3 - <<'PY'
++s = open('init').read(); snip = open('/root/completion-20261212/forum-guides/t4/stubdom-r41-snippet.sh').read()
++i = s.index('# $dm_args and $kernel are separated with'); open('init', 'w').write(s[:i] + snip + s[i:]); print('snippet inserted')
++PY
++find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > ../stubdom-linux-rootfs; cd $L
++mv stubdom-linux-rootfs $R; rpm -V xen-hvm-stubdom-linux; echo "rpm -V after patch: exit $?"
++probe gpu_test 'patched rootfs, qube named gpu_*'
++probe test-hvm 'patched rootfs, other HVM'
++cp -a $L/qemu-stubdom-linux-rootfs.orig $R; rpm -V xen-hvm-stubdom-linux; echo "rpm -V after restore: exit $?"
++echo '########## (b) per-qube alternative: qemu-extra-args, stock rootfs'
++qvm-features test-hvm qemu-extra-args '-machine max-ram-below-4g=3.5G'
++probe test-hvm 'stock rootfs, qemu-extra-args -machine max-ram-below-4g=3.5G'
++qvm-features --unset test-hvm qemu-extra-args
++for v in gpu_test test-hvm; do qvm-remove -f $v >/dev/null 2>&1; done; echo "test HVMs removed: $(qvm-ls --raw-list | grep -cE 'test')"
++qvm-start sys-usb >/dev/null 2>&1; echo "sys-usb restarted: $(qvm-ls --raw-data --fields STATE sys-usb)"
++echo '## done'
+diff --git a/proofs/forum__9515__cuda-stubdomain-patch-r41/t4c-e820.sh b/proofs/forum__9515__cuda-stubdomain-patch-r41/t4c-e820.sh
+new file mode 100644
+index 000000000..68955db64
+--- /dev/null
++++ b/proofs/forum__9515__cuda-stubdomain-patch-r41/t4c-e820.sh
+@@ -0,0 +1,20 @@
++#!/bin/bash
++# forum-guides T4c: guest memory map of a 3700 MB HVM, stock vs the qemu-extra-args feature (root dmesg; T4b read it as user)
++set -u
++L=/root/completion-20261212/forum-guides/t4; cd $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++rpm -V xen-hvm-stubdom-linux; echo "rpm -V xen-hvm-stubdom-linux (stock rootfs): exit $?"
++V=test-e820
++qvm-create -t fedora-44-xfce -l red $V --prop virt_mode=hvm --prop memory=3700 --prop maxmem=0 --prop netvm= --prop qrexec_timeout=600 >/dev/null 2>&1
++echo "$V: $(qvm-prefs $V virt_mode) memory=$(qvm-prefs $V memory) maxmem=$(qvm-prefs $V maxmem)"
++probe() { tag=$1
++  qvm-start $V > $L/start-e820.out 2>&1; echo "---- [$tag] qvm-start exit $?"
++  echo "    -machine arguments passed to qemu: $(tr '\n' ' ' < /var/log/xen/console/guest-$V-dm.log | grep -oE -- "-machine [^ ]+" | sort -u | tr '\n' ' ')"
++  qvm-run -u root -p $V 'dmesg | grep -E "BIOS-e820.*usable"; free -m | head -2' 2>&1 | sed 's/^/    /'
++  qvm-shutdown --wait --timeout 180 $V >/dev/null 2>&1
++}
++probe 'stock, no feature'
++qvm-features $V qemu-extra-args '-machine max-ram-below-4g=3.5G'
++probe 'stock rootfs + qemu-extra-args -machine max-ram-below-4g=3.5G'
++qvm-remove -f $V >/dev/null 2>&1; echo "removed $V: $(qvm-check $V 2>&1)"
++echo '## done'
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/README.md b/proofs/forum__guides__top10-dom0-xen-policy-checks/README.md
+new file mode 100644
+index 000000000..976e322c6
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/README.md
+@@ -0,0 +1,61 @@
++# Forum guide steps that held up and the lab baseline
++
++This folder documents the [audit of the dom0, Xen, stubdomain and qrexec policy steps in the most-viewed forum guides][audit]. The three findings have separate folders: the [Nvidia driver guide][p01], the [Salt beginner's guide][p02] and the [CUDA passthrough guide][p03].
++
++## What was shown
++
++Unless a file here contains the result, the table quotes the reports written on 13 December 2026 from the test output, which this tracker keeps in its [mirror of the working data of the lab](../../work/README.md). The run logs are gone (see Records).
++
++| Guide | Check | Result | Record |
++|---|---|---|---|
++| Nvidia driver ([18987][g18987]) | Compared the configurations generated by replacing `GRUB_CMDLINE_LINUX` as shown in the guide and by appending the options to a copy of `/etc/default/grub` | The generated kernel line loses the LUKS, LVM and Plymouth options but keeps `rd.qubes.hide_all_usb`, which the installer appends on its own line. Booting with it wasn't tested. The [Nvidia folder][p01] explains it. | `grub.guide-replace.cfg`, `grub.guide-append.cfg` (the two generated files); `t1-grub-t5-t7.sh`, part T1a |
++| Gaming HVM ([19000][g19000]) | The linked automation script run against the lab's `lspci` output | It turns `00:01.0` into `rd.qubes.hide_pci=01.0`, and the shipped resolver answers `Invalid device format: 01.0`. No device is hidden or attached, so the script fails closed. | `t1-grub-t5-t7.sh`, part T5 |
++| Gaming HVM and CUDA ([9515][g9515]) | The libvirt XML the PCI attach options produce, on a halted qube | `permissive=True` gives `writeFiltering="no"` on that one device, and `no-strict-reset=True` gives `nostrictreset="yes"`. The misspelled `no_strict_reset` from guide 9515 is accepted and ignored. | `t4-stubdom.sh` in the [CUDA folder][p03], part c |
++| RAM-based qubes ([21532][g21532]) | The first script of the guide, run as written, as the dom0 user | dom0 swap stays off during the run and after cleanup. The qube's disk writes use dom0 RAM up to the 1,018 MiB tmpfs limit, then fail inside the qube. The `sleep 240` the harness ran in the qube ended with code 135 (`ram-qube.out`). Its log files are `/dev/null` symlinks. No isolation change. | `ram-qube.out`, `guide-21532-ram-qube-verbatim.sh`, `t3-ram-qube.sh` |
++| Waydroid template ([23356][g23356]) | The guide's five `waydroid-firewall.service` rules on an emulated Waydroid bridge in a debian-13-xfce qube | On shipped 4.3.2 (qubes-core-agent-networking 4.3.48) the rules change nothing. The base `forward` chain already accepts, so a connection from the net qube to the container timed out with or without the rules. The container had Internet access in every state. | `t6-waydroid-sysusb.sh`, part a; `wd-vm-setup.sh`, `wd-guide-rules.sh`, `wd-safer.sh` |
++| Quality-of-life tips ([23380][g23380]) | The `always-on-qube.path` and `.service` units of the guide, verbatim | The units restarted sys-usb 42 seconds after `qvm-shutdown sys-usb`. | `t6-waydroid-sysusb.sh`, part b |
++| Quality-of-life tips | The `Type=simple` tip for the qube start unit | The shipped unit orders only before the disposable preload service, not before login, so the tip changes nothing about login time on 4.3.2. | `t0-baseline.sh` |
++
++`interactive-checks.txt` is the only complete surviving record of the manual checks, including commands and output. They cover the installed qubesd code paths behind the Salt finding and the xenstore permissions behind the CUDA finding.
++
++## Setup
++
++Qubes OS 4.3.2 in a private KVM virtual machine (6 vCPU, 14 GiB), KSM on at the host. `t0-baseline.sh` recorded the versions, the qube list, the GRUB defaults, the kernel command line, the PCI devices, the repository files and the dnf configuration before any test. Templates fedora-44-xfce and debian-13-xfce.
++
++These differences from a default install affect no finding. The first finding is a package install in dom0, the network path of the second worked in every row (`example.com` returned `200`), and the third fails before QEMU starts. Scatter-gather offload was disabled on the net qube's interface because the nested network card otherwise loses forwarded HTTPS. The system and test qubes had a `qrexec_timeout` of 600 seconds. sys-whonix was stopped, and sys-usb was stopped during the second stubdomain run to free memory.
++
++The test qubes had a lab prefix in their names, shown here as `test-`. Placeholders replace lab host names and addresses.
++
++## Not covered
++
++- The Waydroid rule ran on an emulated bridge, not a real Android image. Whether a net qube with its anti-spoofing rules turned off can reach networks behind a qube is [qubes-issues#11320][i11320], which wasn't retested.
++- A tmpfs larger than the free memory of dom0, which the TODO note in the RAM qube script mentions.
++- Bare metal or runs without KSM.
++
++## Records
++
++| File | What it is |
++|---|---|
++| `t0-baseline.sh` | The script that recorded the baseline facts before any test |
++| `t1-grub-t5-t7.sh`, `grub.guide-replace.cfg`, `grub.guide-append.cfg` | Part T1a: the GRUB line of the Nvidia guide and the two generated configurations; part T5: the automation device id of the gaming guide; part T7: the dnf5 defaults |
++| `t3-ram-qube.sh`, `guide-21532-ram-qube-verbatim.sh`, `ram-qube.out` | The RAM qube script as the guide gives it, its harness and its output. The harness stubbed `notify-send` because the lab console has no desktop session. |
++| `t6-waydroid-sysusb.sh`, `wd-vm-setup.sh`, `wd-guide-rules.sh`, `wd-safer.sh` | The Waydroid rules and the sys-usb units |
++| `interactive-checks.txt` | The checks run by hand, with their commands and output |
++
++The run, baseline and teardown logs are missing. The lab was removed on 13 December when the audit ended, and the host that held the copies of its logs was rebuilt on 16 December.
++
++[audit]: ../../docs/audits/forum-guides-dom0-xen-qrexec-2026-12-13.md
++[p01]: ../forum__18987__nvidia-driver-rpmfusion-dom0-install/README.md
++[p02]: ../forum__20126__salt-sys-backup-firewall-xml/README.md
++[p03]: ../forum__9515__cuda-stubdomain-patch-r41/README.md
++[g18987]: https://forum.qubes-os.org/t/18987
++[g19000]: https://forum.qubes-os.org/t/19000
++[g9515]: https://forum.qubes-os.org/t/9515
++[g21532]: https://forum.qubes-os.org/t/21532
++[g23356]: https://forum.qubes-os.org/t/23356
++[g23380]: https://forum.qubes-os.org/t/23380
++[i11320]: https://github.com/QubesOS/qubes-issues/issues/11320
++
++Models used: analysis and lab reproduction by Claude Opus 5.5, no independent verification, text of this page by Claude Fable 5.1.
++
++Written with AI assistance.
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/grub.guide-append.cfg b/proofs/forum__guides__top10-dom0-xen-policy-checks/grub.guide-append.cfg
+new file mode 100644
+index 000000000..3c4188563
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/grub.guide-append.cfg
+@@ -0,0 +1,256 @@
++#
++# DO NOT EDIT THIS FILE
++#
++# It is automatically generated by grub2-mkconfig using templates
++# from /etc/grub.d and settings from /etc/default/grub
++#
++
++### BEGIN /etc/grub.d/00_header ###
++set pager=1
++
++if [ -f ${config_directory}/grubenv ]; then
++  load_env -f ${config_directory}/grubenv
++elif [ -s $prefix/grubenv ]; then
++  load_env
++fi
++if [ "${next_entry}" ] ; then
++   set default="${next_entry}"
++   set next_entry=
++   save_env next_entry
++   set boot_once=true
++else
++   set default="${saved_entry}"
++fi
++
++if [ x"${feature_menuentry_id}" = xy ]; then
++  menuentry_id_option="--id"
++else
++  menuentry_id_option=""
++fi
++
++export menuentry_id_option
++
++if [ "${prev_saved_entry}" ]; then
++  set saved_entry="${prev_saved_entry}"
++  save_env saved_entry
++  set prev_saved_entry=
++  save_env prev_saved_entry
++  set boot_once=true
++fi
++
++function savedefault {
++  if [ -z "${boot_once}" ]; then
++    saved_entry="${chosen}"
++    save_env saved_entry
++  fi
++}
++
++function load_video {
++  if [ x$feature_all_video_module = xy ]; then
++    insmod all_video
++  else
++    insmod efi_gop
++    insmod efi_uga
++    insmod ieee1275_fb
++    insmod vbe
++    insmod vga
++    insmod video_bochs
++    insmod video_cirrus
++  fi
++}
++
++terminal_output console
++if [ x$feature_timeout_style = xy ] ; then
++  set timeout_style=menu
++  set timeout=2
++# Fallback normal timeout code in case the timeout_style feature is
++# unavailable.
++else
++  set timeout=2
++fi
++### END /etc/grub.d/00_header ###
++
++### BEGIN /etc/grub.d/01_users ###
++if [ -f ${prefix}/user.cfg ]; then
++  source ${prefix}/user.cfg
++  if [ -n "${GRUB2_PASSWORD}" ]; then
++    set superusers="root"
++    export superusers
++    password_pbkdf2 root ${GRUB2_PASSWORD}
++  fi
++fi
++### END /etc/grub.d/01_users ###
++
++### BEGIN /etc/grub.d/08_fallback_counting ###
++insmod increment
++# Check if boot_counter exists and boot_success=0 to activate this behaviour.
++if [ -n "${boot_counter}" -a "${boot_success}" = "0" ]; then
++  # if countdown has ended, choose to boot rollback deployment,
++  # i.e. default=1 on OSTree-based systems.
++  if  [ "${boot_counter}" = "0" -o "${boot_counter}" = "-1" ]; then
++    set default=1
++    set boot_counter=-1
++  # otherwise decrement boot_counter
++  else
++    decrement boot_counter
++  fi
++  save_env boot_counter
++fi
++### END /etc/grub.d/08_fallback_counting ###
++
++### BEGIN /etc/grub.d/10_reset_boot_success ###
++# Hiding the menu is ok if last boot was ok or if this is a first boot attempt to boot the entry
++if [ "${boot_success}" = "1" -o "${boot_indeterminate}" = "1" ]; then
++  set menu_hide_ok=1
++else
++  set menu_hide_ok=0 
++fi
++# Reset boot_indeterminate after a successful boot
++if [ "${boot_success}" = "1" ] ; then
++  set boot_indeterminate=0
++# Avoid boot_indeterminate causing the menu to be hidden more then once
++elif [ "${boot_indeterminate}" = "1" ]; then
++  set boot_indeterminate=2
++fi
++# Reset boot_success for current boot 
++set boot_success=0
++save_env boot_success boot_indeterminate
++### END /etc/grub.d/10_reset_boot_success ###
++
++### BEGIN /etc/grub.d/12_menu_auto_hide ###
++if [ x$feature_timeout_style = xy ] ; then
++  if [ "${menu_show_once}" ]; then
++    unset menu_show_once
++    save_env menu_show_once
++    set timeout_style=menu
++    set timeout=60
++  elif [ "${menu_auto_hide}" -a "${menu_hide_ok}" = "1" ]; then
++    set orig_timeout_style=${timeout_style}
++    set orig_timeout=${timeout}
++    if [ "${fastboot}" = "1" ]; then
++      # timeout_style=menu + timeout=0 avoids the countdown code keypress check
++      set timeout_style=menu
++      set timeout=0
++    else
++      set timeout_style=hidden
++      set timeout=1
++    fi
++  fi
++fi
++### END /etc/grub.d/12_menu_auto_hide ###
++
++### BEGIN /etc/grub.d/14_menu_show_once ###
++if [ x$feature_timeout_style = xy ]; then
++  if [ "${menu_show_once_timeout}" ]; then
++    set timeout_style=menu
++    set timeout="${menu_show_once_timeout}"
++    unset menu_show_once_timeout
++    save_env menu_show_once_timeout
++  fi
++fi
++### END /etc/grub.d/14_menu_show_once ###
++
++### BEGIN /etc/grub.d/20_linux_xen ###
++menuentry 'Qubes, with Xen hypervisor' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-simple-/dev/mapper/qubes_dom0-root' {
++	insmod part_gpt
++	insmod ext2
++	set root='hd0,gpt2'
++	if [ x$feature_platform_search_hint = xy ]; then
++	  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++	else
++	  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++	fi
++	echo	'Loading Xen 4.19.6 ...'
++        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
++            xen_rm_opts=
++        else
++            xen_rm_opts="no-real-mode edd=off"
++        fi
++	insmod multiboot2
++	multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
++	echo	'Loading Linux 6.18.64-1.qubes.fc41.x86_64 ...'
++	module2	/vmlinuz-6.18.64-1.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off rd.qubes.hide_all_usb 
++	echo	'Loading initial ramdisk ...'
++	insmod multiboot2
++	module2	--nounzip   /initramfs-6.18.64-1.qubes.fc41.x86_64.img
++}
++submenu 'Advanced options for Qubes (with Xen hypervisor)' $menuentry_id_option 'gnulinux-advanced-/dev/mapper/qubes_dom0-root' {
++	submenu 'Xen hypervisor, version 4.19.6' $menuentry_id_option 'xen-hypervisor-4.19.6-/dev/mapper/qubes_dom0-root' {
++		menuentry 'Qubes, with Xen 4.19.6 and Linux 6.18.64-1.qubes.fc41.x86_64' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-6.18.64-1.qubes.fc41.x86_64-advanced-/dev/mapper/qubes_dom0-root' {
++			insmod part_gpt
++			insmod ext2
++			set root='hd0,gpt2'
++			if [ x$feature_platform_search_hint = xy ]; then
++			  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			else
++			  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			fi
++			echo	'Loading Xen 4.19.6 ...'
++		        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
++		            xen_rm_opts=
++		        else
++		            xen_rm_opts="no-real-mode edd=off"
++		        fi
++			insmod multiboot2
++			multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
++			echo	'Loading Linux 6.18.64-1.qubes.fc41.x86_64 ...'
++			module2	/vmlinuz-6.18.64-1.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off rd.qubes.hide_all_usb 
++			echo	'Loading initial ramdisk ...'
++			insmod multiboot2
++			module2	--nounzip   /initramfs-6.18.64-1.qubes.fc41.x86_64.img
++		}
++		menuentry 'Qubes, with Xen 4.19.6 and Linux 6.18.51-1.qubes.fc41.x86_64' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-6.18.51-1.qubes.fc41.x86_64-advanced-/dev/mapper/qubes_dom0-root' {
++			insmod part_gpt
++			insmod ext2
++			set root='hd0,gpt2'
++			if [ x$feature_platform_search_hint = xy ]; then
++			  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			else
++			  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			fi
++			echo	'Loading Xen 4.19.6 ...'
++		        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
++		            xen_rm_opts=
++		        else
++		            xen_rm_opts="no-real-mode edd=off"
++		        fi
++			insmod multiboot2
++			multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
++			echo	'Loading Linux 6.18.51-1.qubes.fc41.x86_64 ...'
++			module2	/vmlinuz-6.18.51-1.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro rd.luks.uuid=luks-40b2c296-9944-486c-b67c-261fef8c126e rd.lvm.lv=qubes_dom0/root rd.lvm.lv=qubes_dom0/swap plymouth.ignore-serial-consoles console=hvc0 console=tty0 nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off rd.qubes.hide_all_usb 
++			echo	'Loading initial ramdisk ...'
++			insmod multiboot2
++			module2	--nounzip   /initramfs-6.18.51-1.qubes.fc41.x86_64.img
++		}
++	}
++}
++
++### END /etc/grub.d/20_linux_xen ###
++
++### BEGIN /etc/grub.d/30_os-prober ###
++### END /etc/grub.d/30_os-prober ###
++
++### BEGIN /etc/grub.d/30_uefi-firmware ###
++if [ "$grub_platform" = "efi" ]; then
++	menuentry 'UEFI Firmware Settings' $menuentry_id_option 'uefi-firmware' {
++		fwsetup
++	}
++fi
++### END /etc/grub.d/30_uefi-firmware ###
++
++### BEGIN /etc/grub.d/35_fwupd ###
++### END /etc/grub.d/35_fwupd ###
++
++### BEGIN /etc/grub.d/40_custom ###
++# This file provides an easy way to add custom menu entries.  Simply type the
++# menu entries you want to add after this comment.  Be careful not to change
++# the 'exec tail' line above.
++### END /etc/grub.d/40_custom ###
++
++### BEGIN /etc/grub.d/41_custom ###
++if [ -f  ${config_directory}/custom.cfg ]; then
++  source ${config_directory}/custom.cfg
++elif [ -z "${config_directory}" -a -f  $prefix/custom.cfg ]; then
++  source $prefix/custom.cfg
++fi
++### END /etc/grub.d/41_custom ###
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/grub.guide-replace.cfg b/proofs/forum__guides__top10-dom0-xen-policy-checks/grub.guide-replace.cfg
+new file mode 100644
+index 000000000..eb5f03019
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/grub.guide-replace.cfg
+@@ -0,0 +1,256 @@
++#
++# DO NOT EDIT THIS FILE
++#
++# It is automatically generated by grub2-mkconfig using templates
++# from /etc/grub.d and settings from /etc/default/grub
++#
++
++### BEGIN /etc/grub.d/00_header ###
++set pager=1
++
++if [ -f ${config_directory}/grubenv ]; then
++  load_env -f ${config_directory}/grubenv
++elif [ -s $prefix/grubenv ]; then
++  load_env
++fi
++if [ "${next_entry}" ] ; then
++   set default="${next_entry}"
++   set next_entry=
++   save_env next_entry
++   set boot_once=true
++else
++   set default="${saved_entry}"
++fi
++
++if [ x"${feature_menuentry_id}" = xy ]; then
++  menuentry_id_option="--id"
++else
++  menuentry_id_option=""
++fi
++
++export menuentry_id_option
++
++if [ "${prev_saved_entry}" ]; then
++  set saved_entry="${prev_saved_entry}"
++  save_env saved_entry
++  set prev_saved_entry=
++  save_env prev_saved_entry
++  set boot_once=true
++fi
++
++function savedefault {
++  if [ -z "${boot_once}" ]; then
++    saved_entry="${chosen}"
++    save_env saved_entry
++  fi
++}
++
++function load_video {
++  if [ x$feature_all_video_module = xy ]; then
++    insmod all_video
++  else
++    insmod efi_gop
++    insmod efi_uga
++    insmod ieee1275_fb
++    insmod vbe
++    insmod vga
++    insmod video_bochs
++    insmod video_cirrus
++  fi
++}
++
++terminal_output console
++if [ x$feature_timeout_style = xy ] ; then
++  set timeout_style=menu
++  set timeout=2
++# Fallback normal timeout code in case the timeout_style feature is
++# unavailable.
++else
++  set timeout=2
++fi
++### END /etc/grub.d/00_header ###
++
++### BEGIN /etc/grub.d/01_users ###
++if [ -f ${prefix}/user.cfg ]; then
++  source ${prefix}/user.cfg
++  if [ -n "${GRUB2_PASSWORD}" ]; then
++    set superusers="root"
++    export superusers
++    password_pbkdf2 root ${GRUB2_PASSWORD}
++  fi
++fi
++### END /etc/grub.d/01_users ###
++
++### BEGIN /etc/grub.d/08_fallback_counting ###
++insmod increment
++# Check if boot_counter exists and boot_success=0 to activate this behaviour.
++if [ -n "${boot_counter}" -a "${boot_success}" = "0" ]; then
++  # if countdown has ended, choose to boot rollback deployment,
++  # i.e. default=1 on OSTree-based systems.
++  if  [ "${boot_counter}" = "0" -o "${boot_counter}" = "-1" ]; then
++    set default=1
++    set boot_counter=-1
++  # otherwise decrement boot_counter
++  else
++    decrement boot_counter
++  fi
++  save_env boot_counter
++fi
++### END /etc/grub.d/08_fallback_counting ###
++
++### BEGIN /etc/grub.d/10_reset_boot_success ###
++# Hiding the menu is ok if last boot was ok or if this is a first boot attempt to boot the entry
++if [ "${boot_success}" = "1" -o "${boot_indeterminate}" = "1" ]; then
++  set menu_hide_ok=1
++else
++  set menu_hide_ok=0 
++fi
++# Reset boot_indeterminate after a successful boot
++if [ "${boot_success}" = "1" ] ; then
++  set boot_indeterminate=0
++# Avoid boot_indeterminate causing the menu to be hidden more then once
++elif [ "${boot_indeterminate}" = "1" ]; then
++  set boot_indeterminate=2
++fi
++# Reset boot_success for current boot 
++set boot_success=0
++save_env boot_success boot_indeterminate
++### END /etc/grub.d/10_reset_boot_success ###
++
++### BEGIN /etc/grub.d/12_menu_auto_hide ###
++if [ x$feature_timeout_style = xy ] ; then
++  if [ "${menu_show_once}" ]; then
++    unset menu_show_once
++    save_env menu_show_once
++    set timeout_style=menu
++    set timeout=60
++  elif [ "${menu_auto_hide}" -a "${menu_hide_ok}" = "1" ]; then
++    set orig_timeout_style=${timeout_style}
++    set orig_timeout=${timeout}
++    if [ "${fastboot}" = "1" ]; then
++      # timeout_style=menu + timeout=0 avoids the countdown code keypress check
++      set timeout_style=menu
++      set timeout=0
++    else
++      set timeout_style=hidden
++      set timeout=1
++    fi
++  fi
++fi
++### END /etc/grub.d/12_menu_auto_hide ###
++
++### BEGIN /etc/grub.d/14_menu_show_once ###
++if [ x$feature_timeout_style = xy ]; then
++  if [ "${menu_show_once_timeout}" ]; then
++    set timeout_style=menu
++    set timeout="${menu_show_once_timeout}"
++    unset menu_show_once_timeout
++    save_env menu_show_once_timeout
++  fi
++fi
++### END /etc/grub.d/14_menu_show_once ###
++
++### BEGIN /etc/grub.d/20_linux_xen ###
++menuentry 'Qubes, with Xen hypervisor' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-simple-/dev/mapper/qubes_dom0-root' {
++	insmod part_gpt
++	insmod ext2
++	set root='hd0,gpt2'
++	if [ x$feature_platform_search_hint = xy ]; then
++	  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++	else
++	  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++	fi
++	echo	'Loading Xen 4.19.6 ...'
++        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
++            xen_rm_opts=
++        else
++            xen_rm_opts="no-real-mode edd=off"
++        fi
++	insmod multiboot2
++	multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
++	echo	'Loading Linux 6.18.64-1.qubes.fc41.x86_64 ...'
++	module2	/vmlinuz-6.18.64-1.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro quiet rhgb nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off rd.qubes.hide_all_usb 
++	echo	'Loading initial ramdisk ...'
++	insmod multiboot2
++	module2	--nounzip   /initramfs-6.18.64-1.qubes.fc41.x86_64.img
++}
++submenu 'Advanced options for Qubes (with Xen hypervisor)' $menuentry_id_option 'gnulinux-advanced-/dev/mapper/qubes_dom0-root' {
++	submenu 'Xen hypervisor, version 4.19.6' $menuentry_id_option 'xen-hypervisor-4.19.6-/dev/mapper/qubes_dom0-root' {
++		menuentry 'Qubes, with Xen 4.19.6 and Linux 6.18.64-1.qubes.fc41.x86_64' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-6.18.64-1.qubes.fc41.x86_64-advanced-/dev/mapper/qubes_dom0-root' {
++			insmod part_gpt
++			insmod ext2
++			set root='hd0,gpt2'
++			if [ x$feature_platform_search_hint = xy ]; then
++			  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			else
++			  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			fi
++			echo	'Loading Xen 4.19.6 ...'
++		        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
++		            xen_rm_opts=
++		        else
++		            xen_rm_opts="no-real-mode edd=off"
++		        fi
++			insmod multiboot2
++			multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
++			echo	'Loading Linux 6.18.64-1.qubes.fc41.x86_64 ...'
++			module2	/vmlinuz-6.18.64-1.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro quiet rhgb nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off rd.qubes.hide_all_usb 
++			echo	'Loading initial ramdisk ...'
++			insmod multiboot2
++			module2	--nounzip   /initramfs-6.18.64-1.qubes.fc41.x86_64.img
++		}
++		menuentry 'Qubes, with Xen 4.19.6 and Linux 6.18.51-1.qubes.fc41.x86_64' --class qubes --class gnu-linux --class gnu --class os --class xen $menuentry_id_option 'xen-gnulinux-6.18.51-1.qubes.fc41.x86_64-advanced-/dev/mapper/qubes_dom0-root' {
++			insmod part_gpt
++			insmod ext2
++			set root='hd0,gpt2'
++			if [ x$feature_platform_search_hint = xy ]; then
++			  search --no-floppy --fs-uuid --set=root --hint-bios=hd0,gpt2 --hint-efi=hd0,gpt2 --hint-baremetal=ahci0,gpt2 --hint='hd0,gpt2'  6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			else
++			  search --no-floppy --fs-uuid --set=root 6bdbdbac-cebf-46be-8c37-c4f356d1e0d8
++			fi
++			echo	'Loading Xen 4.19.6 ...'
++		        if [ "$grub_platform" = "pc" -o "$grub_platform" = "" ]; then
++		            xen_rm_opts=
++		        else
++		            xen_rm_opts="no-real-mode edd=off"
++		        fi
++			insmod multiboot2
++			multiboot2	/xen-4.19.6.gz placeholder  console=vga,com1 com1=115200,8n1 loglvl=all guest_loglvl=all spec-ctrl=no noreboot sync_console dom0_mem=min:1024M dom0_mem=max:4096M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 ${xen_rm_opts}
++			echo	'Loading Linux 6.18.51-1.qubes.fc41.x86_64 ...'
++			module2	/vmlinuz-6.18.51-1.qubes.fc41.x86_64 placeholder root=/dev/mapper/qubes_dom0-root ro quiet rhgb nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off rd.qubes.hide_all_usb 
++			echo	'Loading initial ramdisk ...'
++			insmod multiboot2
++			module2	--nounzip   /initramfs-6.18.51-1.qubes.fc41.x86_64.img
++		}
++	}
++}
++
++### END /etc/grub.d/20_linux_xen ###
++
++### BEGIN /etc/grub.d/30_os-prober ###
++### END /etc/grub.d/30_os-prober ###
++
++### BEGIN /etc/grub.d/30_uefi-firmware ###
++if [ "$grub_platform" = "efi" ]; then
++	menuentry 'UEFI Firmware Settings' $menuentry_id_option 'uefi-firmware' {
++		fwsetup
++	}
++fi
++### END /etc/grub.d/30_uefi-firmware ###
++
++### BEGIN /etc/grub.d/35_fwupd ###
++### END /etc/grub.d/35_fwupd ###
++
++### BEGIN /etc/grub.d/40_custom ###
++# This file provides an easy way to add custom menu entries.  Simply type the
++# menu entries you want to add after this comment.  Be careful not to change
++# the 'exec tail' line above.
++### END /etc/grub.d/40_custom ###
++
++### BEGIN /etc/grub.d/41_custom ###
++if [ -f  ${config_directory}/custom.cfg ]; then
++  source ${config_directory}/custom.cfg
++elif [ -z "${config_directory}" -a -f  $prefix/custom.cfg ]; then
++  source $prefix/custom.cfg
++fi
++### END /etc/grub.d/41_custom ###
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/guide-21532-ram-qube-verbatim.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/guide-21532-ram-qube-verbatim.sh
+new file mode 100644
+index 000000000..3fb4c5d85
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/guide-21532-ram-qube-verbatim.sh
+@@ -0,0 +1,254 @@
++#!/bin/bash
++#
++# Create, launch, and clean up a RAM based disposable qube in Qubes OS's dom0
++#
++# Inspired by:
++# https://github.com/unman/notes/Really_Disposable_Qubes.md
++# https://github.com/kennethrrosen/qubes-shadow-dvm/
++
++set -euo pipefail
++
++# Display error message and notification
++error()
++{
++	local -a args=('-e')
++	local -r light_red='\033[1;31m'
++	local -r nocolor='\033[0m'
++	args+=("${@}")
++	args[1]="${light_red}${args[1]}${nocolor}"
++	echo "${args[@]}" 1>&2
++
++	notify-send --expire-time 5000 \
++		    --icon='/usr/share/icons/Adwaita/256x256/legacy/dialog-error.png' \
++		    "${0##*/}" \
++		    "${*}"
++}
++
++# Prevent two processes from trying to create the same qube
++readonly pidfile="/run/user/${UID}/${0##*/}.pid"
++if [ -f "${pidfile}" ]; then
++	error "Another ${0##*/} instance is currently running."
++	exit 1
++fi
++
++
++if [ $# -eq 0 ]; then
++	cat >&2 <<-EOF
++	Usage: ${0##*/} [options] -c <command>
++	 -c, --command             Command to execute inside the Qube
++	Optional [defaults]:
++	 -q, --qubename            Qube name [rdispN], where N is 100-9999
++	 -d, --tempdir             Mountpoint for the RAM drive
++	                             [${HOME}/tmp/<qubename>]
++	 -s, --tempsize            RAM drive size (1G, 2G ...) [1G]
++	 -p, --property name=value Sets domain's properties.
++	                           If not set, these defaults are used:
++	                             include_in_backups=false
++	                             netvm= (i.e. none)
++	                             memory=1000
++	                             template_for_dispvms=false
++	                             default_dispvm= (i.e. none)
++	                             label - based on netvm:
++	                               - netvm= (i.e .none) => gray
++	                               - netvm=sys-whonix => purple
++	                               - netvm=<any other> => red
++	                           Use label after netvm to override.
++	                           Last set values override previous ones.
++	                           See man qvm-prefs for all properties.
++
++	EXAMPLE: Launch Tor browser in a RAM based whonix disposable:
++	 ${0##*/} -p template=whonix-ws-16-dvm -p netvm=sys-whonix -c torbrowser
++	EOF
++	exit 1
++fi
++
++tempdir_root="${HOME}/tmp"
++tempsize='1G'
++properties=('include_in_backups=false'
++	    'template_for_dispvms=false'
++	    'netvm='
++	    'memory=1000'
++	    'default_dispvm='
++	    'label=gray')
++# Generate Qubes OS style random name: rdisp100-rdisp9999
++# making sure it does not duplicate existing VM name
++while : ; do
++	qube_name=$(/usr/bin/shuf --input-range=100-9999 --head-count=1)
++	qube_name="rdisp${qube_name}"
++	if ! qvm-check "${qube_name}" > /dev/null 2>&1; then
++		break
++	fi
++done
++
++set +u
++while : ; do
++	case "${1}" in
++		-q | --qubename)
++			if qvm-check "${2}" > /dev/null 2>&1; then
++				error "${2}" "already exists. Exiting."
++				exit 1
++			fi
++			qube_name="${2}"
++                        shift 2
++                        ;;
++		-c | --command)
++                        command_to_run="${2}"
++                        shift 2
++                        ;;
++		-d | --tempdir)
++			if [ -d "${2}" ]; then
++				error "${2}:" 'The directory exists'
++				exit 1
++			fi
++			tempdir="${2}"
++			shift 2
++			;;
++		-s | --tempsize)
++			# TODO: Validate size value
++			# Show error message if size exceeds
++			# available memory
++			tempsize="${2}"
++			shift 2
++			;;
++		-p | --property)
++			if ! grep -qiE '^[^=]+=[^=]*$' <<< "${2}"; then
++				error 'Wrong property pattern:' \
++					'Usage: --property name=value'
++				exit 1
++			fi
++			if [[ "${2}" == 'netvm=sys-whonix' ]]; then
++				properties+=( 'label=purple' )
++			elif [[ "${2}" =~ netvm=.+ ]]; then
++				properties+=( 'label=red' )
++			fi
++			if [[ "${2}" =~ template=.+ ]]; then
++				template=$(echo "${2}" \
++					        | sed -r 's/^template=//g')
++				shift 2
++				continue
++			fi
++			properties+=( "${2}" )
++			shift 2
++			;;
++		--) # End of all options
++			shift
++			break;
++			;;
++		-*)
++			error 'Unknown option:' "${1}"
++			exit 1
++			;;
++		*)  # No more options
++			break
++			;;
++	esac
++done
++
++cleanup()
++{
++	local exit_code="${1}"
++	set +e
++	qvm-kill "${qube_name}"
++	qvm-remove --force "${qube_name}"
++	qvm-pool remove "${pool_name}"
++	sudo umount "${pool_name}"
++
++	# Leave no trace on file system
++	find "${HOME}/.config/menus/applications-merged" \
++		-regextype posix-egrep \
++		-regex \
++		".*\/user-qubes-(disp)?vm-directory(_|-)${qube_name}\.menu$" \
++		-delete
++	sudo rm -rf "${tempdir}" \
++		"/run/qubes/audio-control.${qube_name}"
++	for file in "${logfiles[@]}"; do
++		sudo rm -rf "${file}" "${file}.old"
++	done
++	# Remove the root of temp directories
++	rmdir --ignore-fail-on-non-empty "${tempdir_root}"
++	notify-send --expire-time 5000 \
++		    --icon='/usr/share/icons/Adwaita/scalable/emblems/emblem-default-symbolic.svg' \
++		    "${qube_name}" \
++		    "Remnants cleared"
++	rm -f "${pidfile}"
++	exit "${exit_code}"
++}
++
++if [[ $(qvm-prefs "${template}" template_for_dispvms) != True ]]; then
++	error "${template}" 'is not a disposable template'
++	cleanup 1 > /dev/null 2>&1;
++fi
++
++set -u
++notify-send --expire-time 10000 \
++	     --icon='/usr/share/icons/hicolor/scalable/apps/xfce4-timer-plugin.svg' \
++	     "${0##*/}" \
++	     "Attempting to create ${qube_name}"
++
++tempdir="${tempdir_root}/${qube_name}"
++if [ -d "${tempdir}" ]; then
++	error "${tempdir}" 'already exists. Exiting.'
++	exit 1
++fi
++pool_name="ram_pool_${qube_name}"
++if qvm-pool info "${pool_name}" > /dev/null 2>&1; then
++	error "${pool_name}" 'already exists. Exiting.'
++	exit 1
++fi
++
++logdir='/var/log'
++logfiles=("${logdir}/libvirt/libxl/${qube_name}.log"
++	  "${logdir}/qubes/guid.${qube_name}.log"
++	  "${logdir}/qubes/qrexec.${qube_name}.log"
++	  "${logdir}/qubes/qubesdb.${qube_name}.log"
++	  "${logdir}/xen/console/guest-${qube_name}.log")
++
++main()
++{
++	sudo swapoff --all
++	mkdir --parents "${tempdir}"
++
++	sudo mount --types tmpfs \
++		   --options size="${tempsize}" \
++		   "${pool_name}" \
++		   "${tempdir}"
++	qvm-pool add "${pool_name}" \
++		 file \
++		 --option revisions_to_keep=1 \
++		 --option dir_path="${tempdir}" \
++		 --option ephemeral_volatile=True
++
++	# Create void symlinks to prevent log saving
++	for file in "${logfiles[@]}"; do
++		sudo ln -sfT /dev/null "${file}"
++	done
++
++	qvm-clone  --quiet -P "${pool_name}" "${template}" "${qube_name}" \
++		   || cleanup 1
++	qvm-volume config "${qube_name}:root" rw False
++	local property
++	local prop_name
++	local prop_value
++	for property in "${properties[@]}"; do
++		prop_name=$(echo "${property}" \
++			         | sed -r 's/(^--property=)//g' \
++				 | sed -r 's/=[^=]*$//g')
++		prop_value=$(echo "${property}" \
++                                 | sed -r 's/(^--property=)//g' \
++				 | sed -r 's/[^=]+=//g')
++		qvm-prefs "${qube_name}" "${prop_name}" "${prop_value}" \
++			  || cleanup 1
++	done
++	unset property prop_name prop_value
++	# Process locking is necessary only during qube creation
++	rm -f "${pidfile}"
++	set +e
++	qvm-run "${qube_name}" "${command_to_run}"
++	set -e
++	cleanup 0
++}
++
++touch "${pidfile}"
++trap 'cleanup' SIGINT SIGTERM
++
++main "${@}"
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/interactive-checks.txt b/proofs/forum__guides__top10-dom0-xen-policy-checks/interactive-checks.txt
+new file mode 100644
+index 000000000..a35e30cdb
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/interactive-checks.txt
+@@ -0,0 +1,85 @@
++# Interactive checks run by lane forum-guides on 13 Dec 2026 (outputs copied verbatim from the session; lab lab1 dom0 boot_id d4945ae8-e0a9-4030-8d30-4fa6e14f970c unless noted)
++
++## lab dom0: rpm, yum and verify level (16:3xZ)
++$ which yum dnf; ls -la /usr/bin/yum /usr/bin/dnf; rpm -E "%_pkgverify_level"; rpm -q rpm
++/usr/bin/yum
++/usr/bin/dnf
++lrwxrwxrwx 1 root root 4 Sep  2  2025 /usr/bin/dnf -> dnf5
++lrwxrwxrwx 1 root root 4 Sep  2  2025 /usr/bin/yum -> dnf5
++digest
++rpm-4.20.1-1.fc41.x86_64
++
++## lab dom0: xenstore permissions of the qube name key (sys-net = domid 1, its stubdomain sys-net-dm = domid 2), 16:47Z
++domid 1 name=sys-net
++domid 2 name=sys-net-dm
++name = "sys-net" . . . . . . . . . . . . . . . . . . . . . .  (n0,r1)
++name = "sys-net-dm"  . . . . . . . . . . . . . . . . . . . .  (n0,r2)
++target = "1" . . . . . . . . . . . . . . . . . . . . . . . .  (n0,r2)
++
++## lab dom0: stock qubesd code (qubes-core-dom0 4.3.53), /usr/lib/python3.13/site-packages/qubes
++$ grep -n "domain-load" vm/mix/net.py
++292:    @qubes.events.handler("domain-load")
++$ sed -n 766,784p vm/mix/net.py
++    @qubes.events.handler("domain-pre-spawn")      # line 767
++    def on_pre_spawn(self, event, **kwargs):        # line 768
++        ...
++        if self.netvm:
++            self.netvm.reload_connected_ips()
++            self.netvm.set_mapped_ip_info_for_vm(self)
++            self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member   (line 775)
++    @property                                        # line 779
++    def firewall(self):                              # line 780
++        if self._firewall is None:
++            self._firewall = qubes.firewall.Firewall(self)   # line 782
++        return self._firewall
++$ sed -n 528,545p firewall.py
++    def load(self):                                  # line 528
++        """Load firewall settings from a file"""
++        firewall_conf = os.path.join(self.vm.dir_path, self.vm.firewall_conf)
++        if os.path.exists(firewall_conf):
++            ...
++$ sed -n 1820,1833p api/admin.py
++    @qubes.api.method(
++        "admin.vm.firewall.Reload",                  # line 1822
++        ...
++    async def vm_firewall_reload(self):              # line 1827
++        self.enforce(not self.arg)
++        self.fire_event_for_permission()
++        self.dest.fire_event("firewall-changed")     # line 1832
++$ rpm -V qubes-core-dom0 | grep -v __pycache__
++.M.......    /var/run/qubes
++(non-cache rpm -V lines: 1; pycache lines: 10; header check in finding-02/poc/pyc-check.log)
++
++## lab dom0: installed qubessalt (qubes-mgmt-salt-admin-tools 4.2.4)
++84:        shutil.copytree('/srv', output_dir)
++85:        # make sure only pillars for given host are sent
++
++## lab dom0: installed pciback dracut script (qubes-core-dom0-linux 4.3.26)
++40:if getargbool 0 rd.qubes.hide_all_usb; then
++49:    warn 'USB in dom0 is not restricted. Consider rd.qubes.hide_all_usb or usbcore.authorized_default=0.'
++64:    die 'Bogus PCI device list - fix your kernel command line!'
++
++## <lab-host>: audit checkouts (local commits vs origin/main)
++qubes-core-admin: branch fix/security-hardening, local commits incl. 328706d0 "firewall, net: resync and schedule expiring firewall rules on load and clone" (not used for shipped-behaviour claims)
++qubes-core-agent-linux: branch fix/security-hardening, local commit 317afe2f "network: do not forward new connections arriving from the uplink" (the qubes-issues#11320 candidate; not shipped)
++qubes-gui-daemon: HEAD local-commits=0 origin/main=4d8c251
++  gui-daemon/xside.c:431:    // Set '_QUBES_VMNAME' property so that Window Manager can read it and nicely display it
++  gui-daemon/xside.c:3475:        snprintf(buf, sizeof(buf), "[%s] %s", g->vmname, untrusted_msg.data);
++qubes-mgmt-salt: main local-commits=0 origin/main=f3619c8
++qubes-mgmt-salt-dom0-virtual-machines: main local-commits=0 origin/main=e0836d5 (qvm/hide-usb-from-dom0.sls: file.append 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX rd.qubes.hide_all_usb"')
++qubes-mgmt-salt-dom0-qvm: main local-commits=0 origin/main=763d186 (_states/ext_state_qvm.py:324 def firewall)
++qubes-vmm-xen-stubdom-linux: main local-commits=0 origin/main=33cfacf
++  be8896b 2022-04-02T20:37:45+02:00 qemu: fix TOLUD for PCI passthrough
++  4eba554 2024-01-21T02:42:57+01:00 Remove TOLUD qemu patch
++qubes-vmm-xen: main local=0
++  38be433 2023-12-27T03:37:32+01:00 Fix guest memory corruption caused by hvmloader
++qubes-core-admin: 5a752a8d 2025-07-14T20:06:57+02:00 New feature to add custom qemu arguments (qemu-extra-args; present in the lab's installed xen.xml, see lab/t0-baseline.log)
++
++## GitHub API (read-only), QubesOS/qubes-issues#4321
++closed completed AppVM with GPU pass-through crashes when more than 3.5 GB (3584MB) of RAM is assigned to it | labels: ['C: core', 'C: Xen', 'P: default', 'r4.1-dom0-stable', 'diagnosed', 'pr submitted', 'affects-4.1', 'affects-4.2'] | updated 2025-01-19T15:41:23Z | closed 2024-01-09T06:46:21Z
++cross-reference: https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/44 qemu: fix TOLUD for PCI passthrough (closed)
++
++## Links the guides hand off to (fetched 13 Dec 2026)
++https://github.com/Qubes-Community/Contents/blob/master/docs/customization/windows-gaming-hvm.md -> HTTP 404 (linked from guide 9515)
++https://neowutran.ovh/qubes/articles/gaming_windows_hvm.html -> self-signed certificate chain (curl error 60 from the workstation and from <lab-host>); fetched with -k: 200, 20429 bytes, stubdom=1 vm_name=0 max-ram=0 xenstore-read=0 (work/neowutran-gaming_windows_hvm.html)
++https://forum.qubes-os.org/t/21156 "Quick howto: GPU passthrough with lots of RAM" (6405 views, R4.1): tells readers to set max-ram-below-4g to 2G in the neowutran patch; contains no xenstore-read snippet
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/ram-qube.out b/proofs/forum__guides__top10-dom0-xen-policy-checks/ram-qube.out
+new file mode 100644
+index 000000000..13d38eb6a
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/ram-qube.out
+@@ -0,0 +1,2 @@
++Running 'sleep 240' on rdisp6791
++rdisp6791: command failed with code: 135
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/t0-baseline.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/t0-baseline.sh
+new file mode 100644
+index 000000000..eb1583280
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/t0-baseline.sh
+@@ -0,0 +1,25 @@
++#!/bin/bash
++# forum-guides baseline facts (private lab lab1 on <lab-host>, nested Qubes OS 4.3.2, KSM on at L0)
++set -u
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++uname -r
++xl info | grep -E '^(xen_version|xen_extra|xen_commandline)'
++rpm -q qubes-core-dom0 qubes-core-dom0-linux qubes-core-admin-client xen-hvm-stubdom-linux xen-hvm-stubdom-linux-full \
++  qubes-mgmt-salt-dom0-virtual-machines qubes-mgmt-salt-dom0-qvm qubes-mgmt-salt grub2-tools dnf5 dnf 2>&1
++echo '## qvm-ls'; qvm-ls --raw-data --fields NAME,STATE,CLASS,VIRT_MODE,NETVM,TEMPLATE
++echo '## /etc/default/grub'; cat /etc/default/grub
++echo '## /proc/cmdline'; cat /proc/cmdline
++echo '## grub.cfg kernel lines'; grep -nE '^[[:space:]]*(module2|linux|multiboot2)[[:space:]]' /boot/grub2/grub.cfg | head -6
++ls -la /boot/efi/EFI/qubes/ 2>&1 | head -8
++echo '## lspci -k usb/vga'; lspci -k | grep -A3 -iE 'usb|vga'
++echo '## qvm-pci'; qvm-pci
++echo '## repos'; ls /etc/yum.repos.d/
++grep -H -E '^\[|^enabled|^gpgcheck' /etc/yum.repos.d/*.repo | grep -iE 'rpmfusion|^.*:\[' | head -40
++echo '## dnf.conf'; cat /etc/dnf/dnf.conf
++echo '## qemu-extra-args in xen.xml'; grep -n 'qemu-extra-args' /usr/share/qubes/templates/libvirt/xen.xml
++echo '## stubdom rootfs'; ls -la /usr/libexec/xen/boot/; file /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs
++rpm -qf /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs; echo "config files of that package:"; rpm -qc $(rpm -qf /usr/libexec/xen/boot/qemu-stubdom-linux-rootfs)
++echo '## qubes-vm@'; systemctl cat qubes-vm@.service
++echo '## swap/mem'; swapon --show; free -m
++echo '## lightdm autologin'; grep -nE '^[[:space:]]*#?[[:space:]]*autologin-user' /etc/lightdm/lightdm.conf
++echo '## default-mgmt-dvm'; qvm-prefs default-mgmt-dvm netvm 2>&1; qvm-prefs default-mgmt-dvm template 2>&1
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/t1-grub-t5-t7.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/t1-grub-t5-t7.sh
+new file mode 100644
+index 000000000..e32142975
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/t1-grub-t5-t7.sh
+@@ -0,0 +1,52 @@
++#!/bin/bash
++# forum-guides T1a (guide 18987 GRUB line), T5 (guide 19000 automation device id), T7 (dom0 local RPM signature default)
++set -u
++D=/root/completion-20261212/forum-guides/t1; mkdir -p $D
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++cp -a /etc/default/grub $D/grub.default.orig
++echo '### T1a variant A: reader sets GRUB_CMDLINE_LINUX to the value shown in the guide (first line replaced)'
++python3 - <<'PY'
++p='/etc/default/grub'
++s=open(p).read().split('\n')
++for i,l in enumerate(s):
++    if l.startswith('GRUB_CMDLINE_LINUX=') and '$GRUB_CMDLINE_LINUX' not in l:
++        s[i]='GRUB_CMDLINE_LINUX="quiet rhgb nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off"'
++        break
++open(p,'w').write('\n'.join(s))
++PY
++diff -u $D/grub.default.orig /etc/default/grub
++grub2-mkconfig -o $D/grub.guide-replace.cfg >/dev/null 2>&1; echo "mkconfig exit $?"
++echo 'dom0 kernel line in the generated config:'
++grep -m1 -E '^[[:space:]]*module2[[:space:]]+/vmlinuz' $D/grub.guide-replace.cfg
++echo '### T1a variant B: reader appends the options to the existing first line'
++cp -a $D/grub.default.orig /etc/default/grub
++python3 - <<'PY'
++p='/etc/default/grub'
++s=open(p).read().split('\n')
++for i,l in enumerate(s):
++    if l.startswith('GRUB_CMDLINE_LINUX=') and '$GRUB_CMDLINE_LINUX' not in l:
++        s[i]=l[:-1]+' nouveau.modeset=0 rd.driver.blacklist=nouveau video=vesa:off"'
++        break
++open(p,'w').write('\n'.join(s))
++PY
++grub2-mkconfig -o $D/grub.guide-append.cfg >/dev/null 2>&1; echo "mkconfig exit $?"
++grep -m1 -E '^[[:space:]]*module2[[:space:]]+/vmlinuz' $D/grub.guide-append.cfg
++cp -a $D/grub.default.orig /etc/default/grub && cmp $D/grub.default.orig /etc/default/grub && echo 'RESTORED /etc/default/grub (cmp identical)'
++echo 'live /boot/grub2/grub.cfg untouched:'; grep -m1 -E '^[[:space:]]*module2[[:space:]]+/vmlinuz' /boot/grub2/grub.cfg
++
++echo '### T5: gpu_template install.sh dom0 block, run on this machine'"'"'s real lspci output'
++lspci | grep VGA
++gpu=$(lspci | grep VGA | head -1)
++gpu_id=$(echo "$gpu" | cut -d ' ' -f 1 | cut -d ':' -f 2)
++gpu_id=$(echo "$gpu_id" | sed 's/_/:/g')
++echo "script computes gpu_id=[$gpu_id] -> grub option rd.qubes.hide_pci=$gpu_id ; qvm-pci attach target dom0:$(echo "$gpu_id" | sed 's/:/_/g')"
++PB=/usr/lib/dracut/modules.d/90qubes-pciback/qubes-pciback.sh
++ls -la $PB; rpm -qf $PB
++eval "$(sed -n '/^resolve_dev() {/,/^}/p' $PB)"
++echo "shipped resolve_dev($gpu_id) -> [$(resolve_dev "$gpu_id" 2>&1)]"
++echo "shipped resolve_dev(00:01.0) -> [$(resolve_dev 00:01.0 2>&1)]  (what the guide's manual step would give)"
++echo "qvm-pci device list has: $(qvm-pci | grep -c "dom0:$(echo "$gpu_id" | sed 's/:/_/g') ") entries for dom0:$(echo "$gpu_id" | sed 's/:/_/g')"
++
++echo '### T7: dnf5 signature defaults for local RPM files in dom0'
++dnf5 --version | head -2
++dnf5 --dump-main-config 2>/dev/null | grep -iE 'gpgcheck|localpkg' 
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/t3-ram-qube.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/t3-ram-qube.sh
+new file mode 100644
+index 000000000..1b1e1c815
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/t3-ram-qube.sh
+@@ -0,0 +1,30 @@
++#!/bin/bash
++# forum-guides T3: guide 21532 "Really disposable (RAM based) qubes", first script, run verbatim as the dom0 user.
++# Harness only: notify-send is stubbed (no desktop session over ssh) and /run/user/1000 is created (no login session).
++set -u
++L=/root/completion-20261212/forum-guides/t3; mkdir -p $L/stub
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++printf '#!/bin/sh\nexit 0\n' > $L/stub/notify-send; chmod 755 $L/stub/notify-send; chmod 755 $L $L/stub /root /root/completion-20261212 /root/completion-20261212/forum-guides
++install -d -o user -g user -m 700 /run/user/1000
++install -D -o user -g user -m 755 $L/ram-qube.sh /home/user/bin/ram-qube
++sha256sum /home/user/bin/ram-qube
++echo '### before'; swapon --show; free -m | head -2; qvm-pool list
++sudo -u user -H env PATH=$L/stub:/usr/local/bin:/usr/bin:/bin bash /home/user/bin/ram-qube -p template=default-dvm -p qrexec_timeout=600 -c 'sleep 240' > $L/ram-qube.out 2>&1 &
++SPID=$!
++Q=""
++for i in $(seq 1 150); do Q=$(qvm-ls --raw-data --fields NAME,STATE | awk -F'|' '/^rdisp[0-9]+\|Running/ {print $1}'); [ -n "$Q" ] && break; sleep 2; done
++echo "### RAM qube running: [$Q] after $((i*2))s"
++TD=/home/user/tmp/$Q
++echo '### dom0 swap while it runs:'; swapon --show; echo "(swapon lines: $(swapon --show --noheadings | wc -l))"
++echo '### pool mount:'; findmnt -T "$TD" -o TARGET,FSTYPE,OPTIONS; stat -c 'mode=%a owner=%U' "$TD"
++echo '### pool and volumes:'; qvm-pool info ram_pool_$Q | grep -E 'driver|dir_path|ephemeral|size|usage'; for v in root private volatile; do echo "$v: pool=$(qvm-volume info $Q:$v pool) rw=$(qvm-volume info $Q:$v rw) size=$(qvm-volume info $Q:$v size)"; done
++echo '### log files replaced by /dev/null symlinks:'; ls -la /var/log/qubes/guid.$Q.log /var/log/qubes/qrexec.$Q.log /var/log/qubes/qubesdb.$Q.log /var/log/libvirt/libxl/$Q.log /var/log/xen/console/guest-$Q.log 2>&1
++echo '### qube writes 1500 MiB to its private volume (pool is a 1G tmpfs in dom0 RAM):'
++B=$(free -m | awk '/^Mem:/ {print $5}')
++qvm-run -p $Q 'dd if=/dev/zero of=/home/user/fill bs=1M count=1500 2>&1 | tail -1; df -m /home/user | tail -1' 2>&1 | tail -3
++A=$(free -m | awk '/^Mem:/ {print $5}')
++echo "dom0 shared (tmpfs) memory before=${B}MiB after=${A}MiB"; df -m "$TD" | tail -1
++wait $SPID; echo "### script exit $?"; tail -5 $L/ram-qube.out
++echo '### after the script cleaned up:'; swapon --show; echo "(swapon lines: $(swapon --show --noheadings | wc -l))"
++qvm-check $Q 2>&1; qvm-pool list | grep -c ram_pool_ ; findmnt -T /home/user/tmp 2>&1 | tail -1
++echo '### restore swap (lab only)'; swapon -a; systemctl start dev-zram0.swap 2>/dev/null; swapon --show
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/t6-waydroid-sysusb.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/t6-waydroid-sysusb.sh
+new file mode 100644
+index 000000000..78d100a56
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/t6-waydroid-sysusb.sh
+@@ -0,0 +1,44 @@
++#!/bin/bash
++# forum-guides T6: (a) guide 23356 (Waydroid template) firewall unit on an emulated Waydroid bridge;
++# (b) guide 23380 (Quick Quality-of-Life Improvements) "Prevent loss of control from sys-usb shutdown" units.
++set -u
++L=/root/completion-20261212/forum-guides/t6; cd $L
++echo "## boot_id $(cat /proc/sys/kernel/random/boot_id) host $(hostname) date $(date -u +%FT%TZ)"
++VM=test-wd
++qvm-create -t debian-13-xfce -l red $VM --prop netvm=sys-firewall --prop qrexec_timeout=600 >/dev/null 2>&1; qvm-start $VM >/dev/null 2>&1
++ip=$(qvm-prefs $VM ip); echo "qube $VM ip=$ip template=$(qvm-prefs $VM template)"
++qvm-run -p -u root $VM 'dpkg-query -W qubes-core-agent-networking; ip -d link show eth0 | grep -oE "group [a-z0-9]+"; nft list chain ip qubes forward'
++qvm-run -p -u root $VM 'bash -s' < $L/wd-vm-setup.sh
++vif=$(qvm-run -p -u root sys-firewall "ip -o route get $ip" | grep -oE 'dev [^ ]+' | awk '{print $2}')
++qvm-run -p -u root sys-firewall "ip route replace 192.168.240.0/24 via $ip dev $vif" ; echo "sys-firewall (stands in for a compromised netvm) routes 192.168.240.0/24 via $VM ($vif)"
++up() { echo "  netvm -> container: $(qvm-run -p -u root sys-firewall 'curl -sS --max-time 8 http://192.168.240.112:8000/ 2>&1; echo " exit=$?"' | tr '\n' ' ')"; }
++out() { echo "  container -> internet: $(qvm-run -p -u root $VM 'ip netns exec android curl -sS -o /dev/null -w %{http_code} --max-time 20 https://example.com/ 2>&1; echo " exit=$?"' | tr '\n' ' ')"; }
++echo '### 1. stock qube firewall (no Waydroid rules)'; up; out
++echo '### 2. after the guide'"'"'s waydroid-firewall.service rules'
++qvm-run -p -u root $VM 'bash -s' < $L/wd-guide-rules.sh | sed 's/^/    /'; up; out
++echo '### 3. safer variant (no inbound-new rule)'
++qvm-run -p -u root $VM 'bash -s' < $L/wd-safer.sh | sed 's/^/    /'; up; out
++qvm-run -p -u root sys-firewall 'ip route del 192.168.240.0/24' ; qvm-shutdown --wait $VM; qvm-remove -f $VM >/dev/null 2>&1; echo "removed $VM: $(qvm-check $VM 2>&1)"
++
++echo '########## (b) always-on-qube.path / .service from guide 23380, verbatim'
++qvm-prefs sys-usb qrexec_timeout 600; echo 'lab-only: sys-usb qrexec_timeout 600'
++cat > /etc/systemd/system/always-on-qube.path <<'EOF'
++[Path]
++PathChanged=/run/qubes/qubesdb.sys-usb.pid
++
++[Install]
++WantedBy=multi-user.target
++EOF
++cat > /etc/systemd/system/always-on-qube.service <<'EOF'
++[Service]
++ExecStart=-/usr/bin/qvm-start sys-usb
++Type=oneshot
++EOF
++systemctl daemon-reload; systemctl enable --now always-on-qube.path 2>&1 | tail -1
++echo "sys-usb before: $(qvm-ls --raw-data --fields STATE sys-usb)"
++qvm-shutdown --wait --timeout 180 sys-usb; echo "qvm-shutdown sys-usb exit $? at $(date -u +%T)"
++for i in $(seq 1 60); do s=$(qvm-ls --raw-data --fields STATE sys-usb); [ "$s" = Running ] && break; sleep 3; done
++echo "sys-usb $((i*3))s after the user shut it down: $s"
++journalctl -u always-on-qube.service --since '-6min' -o cat | tail -4
++systemctl disable --now always-on-qube.path >/dev/null 2>&1; rm -f /etc/systemd/system/always-on-qube.path /etc/systemd/system/always-on-qube.service; systemctl daemon-reload; echo 'units removed'
++echo '## done'
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-guide-rules.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-guide-rules.sh
+new file mode 100644
+index 000000000..59273d1ad
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-guide-rules.sh
+@@ -0,0 +1,8 @@
++set -u
++# the five ExecStart lines of the guide's waydroid-firewall.service (Qubes OS 4.3 variant), verbatim
++/usr/bin/bash -c "if (nft create chain ip qubes waydroid-input) &>/dev/null; then nft add rule ip qubes custom-input jump waydroid-input; fi"
++/usr/bin/bash -c "if (nft create chain ip qubes waydroid-forward) &>/dev/null; then nft add rule ip qubes custom-forward jump waydroid-forward; fi"
++/usr/sbin/nft add rule ip qubes waydroid-input iifname "waydroid0" meta l4proto {tcp, udp} th dport { 53, 67 } accept
++/usr/sbin/nft add rule ip qubes waydroid-forward iifname "waydroid0" oifgroup 1 accept
++/usr/sbin/nft add rule ip qubes waydroid-forward oifname "waydroid0" iifgroup 1 accept
++nft list chain ip qubes waydroid-forward
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-safer.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-safer.sh
+new file mode 100644
+index 000000000..f97433b33
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-safer.sh
+@@ -0,0 +1,5 @@
++set -u
++# safer variant: keep the input rule (DNS/DHCP for the container) and the outbound rule, drop the inbound-new rule
++nft flush chain ip qubes waydroid-forward
++nft add rule ip qubes waydroid-forward iifname "waydroid0" oifgroup 1 accept
++nft list chain ip qubes waydroid-forward
+diff --git a/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-vm-setup.sh b/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-vm-setup.sh
+new file mode 100644
+index 000000000..76b7ef323
+--- /dev/null
++++ b/proofs/forum__guides__top10-dom0-xen-policy-checks/wd-vm-setup.sh
+@@ -0,0 +1,12 @@
++set -u
++ip netns add android
++ip link add waydroid0 type veth peer name wdpeer
++ip link set wdpeer netns android
++ip addr add 192.168.240.1/24 dev waydroid0; ip link set waydroid0 up
++ip netns exec android ip addr add 192.168.240.112/24 dev wdpeer
++ip netns exec android ip link set wdpeer up; ip netns exec android ip link set lo up
++ip netns exec android ip route add default via 192.168.240.1
++sysctl -qw net.ipv4.ip_forward=1
++mkdir -p /tmp/wdweb; echo android-container-service > /tmp/wdweb/index.html
++cd /tmp/wdweb; (ip netns exec android setsid python3 -m http.server 8000 --bind 192.168.240.112 >/dev/null 2>&1 &); sleep 1
++echo "emulated container: $(ip netns exec android ip -4 -o addr show wdpeer | awk '{print $4}') listening on 8000"

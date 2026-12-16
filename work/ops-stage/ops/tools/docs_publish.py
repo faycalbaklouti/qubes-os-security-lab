@@ -22,7 +22,7 @@ UNDO = f'cd {TRACKER} && git reset -q --hard HEAD && git clean -q -fd'
 # the text files the patch changed instead of failing the publish (FINDINGS-EXP-U40, 15 Dec).
 MACHINE_ID = r'systemd\.machine_id=[0-9a-f]{32}'
 SCRUB = (f'cd {TRACKER} && {{ git diff --name-only HEAD; git ls-files --others --exclude-standard; }} | sort -u | '
-         'while IFS= read -r f; do case "$f" in *.md|*.log|*.txt|*.json|*.cast|*.yml|*.yaml|*.sh|*.py|*.patch|*.diff|*.csv) ;; '
+         'while IFS= read -r f; do case "$f" in *.md|*.log|*.txt|*.json|*.cast|*.yml|*.yaml|*.sh|*.py|*.patch|*.diff|*.csv|*.xml|*.conf|*.cfg) ;; '
          f'*) continue ;; esac; [ -f "$f" ] && grep -q -E \'{MACHINE_ID}\' -- "$f" && '
          f'sed -i -E \'s/{MACHINE_ID}/systemd.machine_id=<redacted>/g\' -- "$f" && echo "scrubbed $f"; done; true')
 STYLE_CHECK = '/home/user/sec/ledger/style_check_remote.sh'

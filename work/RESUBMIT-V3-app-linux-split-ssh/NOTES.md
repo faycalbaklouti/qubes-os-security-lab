@@ -55,3 +55,9 @@ model: Claude Opus 5.5 (PI_MODEL=claude-opus-5-5, provider anthropic; lane.conf 
 
 ## Council cap (09:0x UTC)
 - council.py refused round 4: "COUNCIL-ROUND-CAP RESUBMIT-V3-app-linux-split-ssh-PR-3 round 4: no critics run; councils stop after round 3. Hold the item for the orchestrator with the open points of the last round in SUMMARY.md and STATUS." Rounds used: 1 plan, 2 patch, 3 patch. Round 3's only blocking point is the live run of the revised series, which is running now. So no shape round on tree e519a7d4 could be run in this lane, and the item is not queued: it is held for the orchestrator. Running the shape round under another item id would get around the cap, so it isn't done.
+
+## Recovery after the outage (16 Dec, 17:05-17:55 UTC)
+- skills loaded: qubes-description-quality, qubes-submission-council (shape/prose/reply sections) 2026-12-16T17:12Z; qubes-code-quality was loaded in the earlier run, and this run edited no repository file.
+- e2e1 and its lab were lost in the 15:00Z outage. perf3bm's Fedora fix-commit try errored in tearDown because the host has no default net qube; I stopped the runner and the driver restored everything (17:11:50Z). perf2bm Debian fix-commit run under LOCK with a throwaway net qube named only in qubes-class-test.xml: Ran 8 tests in 333.993s, OK; host qubes.xml hash unchanged; restored 17:31:03Z.
+- Shape round (granted, -PR-3-shape round 1): ship, tree e519a7d4. Reply round and prose round: clean. Queue item written 17:4x UTC.
+- Monitors started this run: mon_EQ5605W69QCFPZNE, mon_71DKWAHEKK6GWDG8 (killed), mon_CWSHBT3JZZTT0YJ9 (exited).

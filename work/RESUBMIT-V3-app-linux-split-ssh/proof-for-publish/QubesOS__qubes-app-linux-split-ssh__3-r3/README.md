@@ -33,11 +33,15 @@ QUBES_TEST_TEMPLATES=<template> python3 -m qubes.tests.run -v splitssh.tests/TC_
 | Debian 13, shipped | 1.1.0 | tests commit, the 3 new tests | `Ran 3 tests` `FAILED (failures=1, errors=1)`: test_080 ok, test_090 "reload ignored: install -m 000 /dev/null", test_100 did not get past setUp (the client qube's qrexec agent didn't answer within 600 s) |
 | Fedora 44, this branch | tests commit | tests commit | `Ran 11 tests` `OK (skipped=1)` |
 | Debian 13, this branch | tests commit | tests commit | `Ran 11 tests` `OK (skipped=1)` |
-| Debian 13, fix commit alone | fix commit | fix commit (8 tests) | FIX-COMMIT-RESULT |
+| Debian 13, fix commit alone (bare metal, see below) | fix commit | fix commit (8 tests) | `Ran 8 tests in 333.993s` `OK` |
 
 One test in each branch run was skipped by the install check in setUp ("split-ssh not installed in the template"): test_060 on Fedora and test_070 on Debian. That check runs `ls /etc/qubes-rpc/qubes.SshAgent` through `qvm-run`, which failed once in the loaded lab. Both passed in the shipped-package run on Fedora, and the change touches no code they use.
 
-Logs: [`logs/tests-fedora-44-xfce-1-stock.log`](logs/tests-fedora-44-xfce-1-stock.log), [`logs/tests-debian-13-xfce-1-stock.log`](logs/tests-debian-13-xfce-1-stock.log), [`logs/tests-fedora-44-xfce-3-tests.log`](logs/tests-fedora-44-xfce-3-tests.log), [`logs/tests-debian-13-xfce-3-tests.log`](logs/tests-debian-13-xfce-3-tests.log), [`logs/tests-debian-13-xfce-2-fix.log`](logs/tests-debian-13-xfce-2-fix.log).
+Logs: [`logs/tests-fedora-44-xfce-1-stock.log`](logs/tests-fedora-44-xfce-1-stock.log), [`logs/tests-debian-13-xfce-1-stock.log`](logs/tests-debian-13-xfce-1-stock.log), [`logs/tests-fedora-44-xfce-3-tests.log`](logs/tests-fedora-44-xfce-3-tests.log), [`logs/tests-debian-13-xfce-3-tests.log`](logs/tests-debian-13-xfce-3-tests.log), [`logs/tests-baremetal-debian-13-2-fix.log`](logs/tests-baremetal-debian-13-2-fix.log).
+
+### The fix commit alone, on bare metal
+
+The virtual machine that ran the test dom0 was lost while it ran the fix commit's own suite ([`logs/aborted-outage-tests-debian-13-xfce-2-fix.log`](logs/aborted-outage-tests-debian-13-xfce-2-fix.log)). So that suite ran again on a bare-metal Qubes OS 4.3.2 machine with the same `qubes-core-dom0-4.3.53-1.fc41` and Xen 4.19.6, KSM off. The template was a throwaway clone of `debian-13-xfce` with the fix-commit package installed. The test base needs a default net qube for its cleanup, and this machine has none. A throwaway net qube without an uplink was named only in `qubes-class-test.xml`, the test-only copy of `qubes.xml` that the test base prefers. The hash of the host's `qubes.xml` was the same before and after the run. A first try on another bare-metal machine had no such net qube, and its first test failed in cleanup with "'NoneType' object has no attribute 'name'". That log is kept as [`logs/aborted-netvm-tests-baremetal-fedora-44-2-fix.log`](logs/aborted-netvm-tests-baremetal-fedora-44-2-fix.log). The driver is [`scripts/run-fix-arm-baremetal.sh`](scripts/run-fix-arm-baremetal.sh), and [`logs/restore-baremetal-debian-13.log`](logs/restore-baremetal-debian-13.log) shows the machine restored.
 
 ## The user's setup, seen from a client qube (Fedora 44, this branch)
 

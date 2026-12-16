@@ -15,7 +15,9 @@ def lab(monkeypatch, tmp_path):
 
     def ssh(host, cmd, inp=None, timeout=300):
         out, code = '', 0
-        if cmd == 'python3 -':
+        if cmd == 'python3 -' and inp == ps.NORMALIZE:
+            out = ''
+        elif cmd == 'python3 -':
             out = json.dumps(rechecks if inp == ps.HELD_AUTHORSHIP else ready)
         elif 'held-archive' in cmd:
             released.append(cmd)
@@ -101,6 +103,26 @@ def test_an_authorship_hold_is_released_once_the_lane_wrote_its_own_readme(lab, 
     out = capsys.readouterr().out
     assert 'PROOF-UNHELD A' in out and 'PROOF-UNHELD B' not in out
     assert len(main.released) == 1 and 'held/A.md' in main.released[0]
+
+
+def test_a_permalink_with_a_placeholder_points_back_at_its_local_folder(tmp_path):
+    q, runs = tmp_path / 'JUDGE-QUEUE', tmp_path
+    for d in ('items', 'held', 'done', 'claimed', 'prejudge'):
+        (q / d).mkdir(parents=True)
+    (runs / 'L' / 'proof-for-publish' / 'name-r4').mkdir(parents=True)
+    (runs / 'L' / 'proof-for-publish' / 'name-r4' / 'README.md').write_text('# proof\n')
+    url = 'https://github.com/o/lab/blob/{}/proofs/{}/README.md'
+    items = {'PLACEHOLDER': url.format('TRACKER_SHA', 'name-r4'), 'PUBLISHED': url.format('a' * 40, 'name-r4'),
+             'NO-FOLDER': url.format('TRACKER_SHA', 'missing'), 'CLAIMED': url.format('TRACKER_SHA', 'name-r4')}
+    for i, proof in items.items():
+        (q / 'items' / f'{i}.json').write_text(json.dumps({'lane': 'L', 'proof': proof}))
+    (q / 'prejudge' / 'CLAIMED').mkdir()
+    script = ps.NORMALIZE.replace(ps.Q, str(q)).replace(ps.R, str(runs))
+    out = subprocess.run(['python3', '-'], input=script, capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ['PLACEHOLDER']
+    assert json.loads((q / 'items' / 'PLACEHOLDER.json').read_text())['proof'] == str(runs / 'L' / 'proof-for-publish' / 'name-r4')
+    for i in ('PUBLISHED', 'NO-FOLDER', 'CLAIMED'):
+        assert json.loads((q / 'items' / f'{i}.json').read_text())['proof'] == items[i]
 
 
 def test_a_refused_folder_holds_only_its_own_item(lab, capsys):

@@ -41,6 +41,32 @@ for p in sorted(glob.glob(Q + "/items/*.json")):
 print(json.dumps(out))
 ''' % (Q, R, POST_KINDS)
 
+# Some lanes write the permalink with its placeholder (".../blob/TRACKER_SHA/proofs/<name>/README.md") instead of the local
+# folder; such a folder was never published. Point the item back at its local folder, so LIST picks it up.
+NORMALIZE = r'''
+import glob, json, os, re
+Q = "%s"
+R = "%s"
+for p in sorted(glob.glob(Q + "/items/*.json")):
+    i = os.path.basename(p)[:-5]
+    if any(os.path.exists(Q + "/" + d + "/" + i + s) for d, s in (("held", ".md"), ("done", ".md"), ("claimed", ""), ("prejudge", ""))):
+        continue
+    try:
+        d = json.load(open(p))
+    except ValueError:
+        continue
+    proof = str(d.get("proof") or "")
+    m = re.search(r"/proofs/([A-Za-z0-9._-]+)/", proof)
+    if not (proof.startswith("http") and re.search(r"TRACKER_SHA|PROOF_URL|PROOF_BASE", proof) and m):
+        continue
+    local = R + "/" + (d.get("lane") or "") + "/proof-for-publish/" + m.group(1)
+    if os.path.isfile(local + "/README.md"):
+        d["proof"] = local
+        json.dump(d, open(p + ".tmp", "w"), indent=1)
+        os.replace(p + ".tmp", p)
+        print(i)
+''' % (Q, R)
+
 GEMINI_TEXT_CHECK = open('/home/user/sec/ledger/gemini_text_check.py').read()
 
 # Items this step held for authorship whose item changed since (the lane rewrote the README and named itself): check again.
@@ -196,6 +222,8 @@ def shell_quote(s):
 def main():
     with open(PROOF_LOCK, 'w') as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
+        for i in ssh('aws', 'python3 -', NORMALIZE).stdout.split():
+            print(f'PROOF-LOCAL {i}: its proof was a permalink with a placeholder; pointed back at its local folder', flush=True)
         for i in json.loads(ssh('aws', 'python3 -', HELD_AUTHORSHIP).stdout or '[]'):
             try:
                 recheck(i)

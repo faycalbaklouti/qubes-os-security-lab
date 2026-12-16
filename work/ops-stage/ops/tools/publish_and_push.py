@@ -72,8 +72,13 @@ def main():
         if not aws(f'cd {TRK} && git status --porcelain -- {paths} proofs/README.md').strip():
             # Same bytes as an earlier publication (an issue and its PR often share a folder): report that commit.
             # Pushing would stage nothing, and the secret scan refuses an empty set.
+            # The folder's newest commit may still be local (an earlier push failed): a permalink to origin's older
+            # commit would show the old files (16 Dec, #488), so report only a commit the remote has.
+            aws(f'cd {TRK} && git fetch -q origin main')
             for _, name, _ in folders:
-                sha = aws(f'cd {TRK} && git log -1 --format=%H origin/main -- proofs/{name}').strip()
+                sha = aws(f'cd {TRK} && git log -1 --format=%H HEAD -- proofs/{name}').strip()
+                if aws(f'cd {TRK} && git merge-base --is-ancestor {sha} origin/main && echo pushed').strip() != 'pushed':
+                    raise SystemExit(f'proofs/{name} is committed locally ({sha[:12]}) but not pushed yet; retry after the next gate push')
                 print(f'TRACKER_SHA={sha}')
                 print(f'README=https://github.com/faycalbaklouti/qubes-os-security-lab/blob/{sha}/proofs/{name}/README.md')
             return

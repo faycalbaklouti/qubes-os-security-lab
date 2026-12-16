@@ -1,0 +1,36 @@
+From d6a57236522d399dd41d7101b72228203dfe4768 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 17:48:01 +0000
+Subject: [PATCH 2/4] q-dev: list cached attachments with the backend qube
+
+Attached devices listed from the cache got a Port with the frontend
+qube as backend. So qvm-usb detach looked for the device in the
+frontend and failed. dom0 also read the device description from the
+frontend's QubesDB. Use the backend the cache entry belongs to.
+
+Fixes QubesOS/qubes-issues#11379
+---
+ qubesusbproxy/core3ext.py | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 53da15f..2849c5e 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -652,10 +652,11 @@ class USBDeviceExtension(qubes.ext.Extension):
+         if not vm.is_running():
+             return
+ 
+-        for ports in self.devices_cache.values():
++        for backend_name, ports in self.devices_cache.items():
+             for port_id, attachment in ports.items():
+                 if attachment == vm:
+-                    dev = USBDevice(Port(vm, port_id, "usb"))
++                    backend = vm.app.domains[backend_name]
++                    dev = USBDevice(Port(backend, port_id, "usb"))
+                     yield (dev, {})
+ 
+     @qubes.ext.handler("device-pre-attach:usb")
+-- 
+2.43.0
+

@@ -1,0 +1,5 @@
+The results table already covers the journal entry. I’m waiting for the wording check on the lost log note.
+DELETE "At boot the journal records the seal failure without a reason." because the seal service row already gives the exit status and says the journal gives no reason.
+REPLACE "The full serial log (7,448 lines) was lost on 16 December 2026, when the lab host holding the staged proof was rebuilt before the proof was published." WITH "The full serial log (7,448 lines) was lost on 16 December 2026 when the lab host holding the proof was rebuilt before publication." because the shorter wording keeps the date, cause and publication status.
+REPLACE "The excerpt file keeps the tboot lines the table cites, as the page checks had printed them from the full log that day." WITH "The excerpt preserves the cited tboot lines as the page checks printed them from the full log that day." because the table already identifies the excerpt file.
+REPLACE "No screenshot shows the tboot messages: the one screenshot starts at the unseal step." WITH "The only screenshot starts at unseal, after the tboot messages." because the starting point explains why the messages are missing.

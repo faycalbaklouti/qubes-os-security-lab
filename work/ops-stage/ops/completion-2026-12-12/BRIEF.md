@@ -199,11 +199,11 @@ exact file paths of outputs, anything blocked). No padding.
 
 ## perf3bm: second bare-metal Qubes OS 4.3.2 host (INFRA2, up since 12 Dec 13:20 UTC)
 - Same model and image as perf2bm (OVH RISE-1, Xeon E-2386G, 32 GiB ECC, real Xen, no nesting), in London (eri1),
-  IP <lab-host-ip>. Versions at bring-up: Xen 4.19.6-7, dom0 kernel 6.18.66-2.qubes.fc41, qubes-core-dom0 4.3.53,
+  IP 198.244.200.57. Versions at bring-up: Xen 4.19.6-7, dom0 kernel 6.18.66-2.qubes.fc41, qubes-core-dom0 4.3.53,
   qubes-gui-daemon 4.3.20; fedora-44-xfce current + security-testing. Qubes: dom0, fedora-44-xfce, default-dvm;
   no network for qubes. dom0 hostname is `perf3bm`. KSM off in dom0 (keep it off).
 - From the LOCAL machine: `timeout <s> ssh -o BatchMode=yes perf3bm '<command>'` (root in dom0). From AWS:
-  `ssh -i /srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/perf3bm-push -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/known_hosts.dom0 root@<lab-host-ip>`.
+  `ssh -i /srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/perf3bm-push -o IdentitiesOnly=yes -o UserKnownHostsFile=/srv/qubes-lab/runs/completion-20261212/INFRA2/secrets/known_hosts.dom0 root@198.244.200.57`.
 - Same rules as perf2bm: throwaway qubes only (`e2e-<lane>-*`), check `xl list` and `/root/e2e/LOCK` first, take
   `flock /root/e2e/LOCK` for exclusive tests, logs under `/root/e2e/<lane>/`; patched dom0 packages/service restarts
   only inside the lock with backup, restore and verified restore; never reboot it, change system qubes/global

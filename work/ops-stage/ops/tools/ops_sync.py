@@ -229,7 +229,7 @@ def secret_bundle():
     import glob
     if not os.path.exists(PASSFILE):
         return None
-    files = [f'{HOME}/{n}' for n in ('aws', 'aws2', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', 'matrix-org-tok', '.proton', '.gitconfig')]
+    files = [f'{HOME}/{n}' for n in ('aws', 'aws2', 'aws5', 'aws6', 'aws7', 'ghub', 'hetzner', 'ovh', 'ovh2', 'ovh3', 'ovh4', 'vultr', 'matrix-org-tok', '.proton', '.gitconfig')]
     files += [f'{HOME}/.config/hydroxide/{n}' for n in ('auth.json', 'bridge.pass', 'endpoint.txt')]
     files += [f'{HOME}/.config/qubes-style-denylist']
     files += [f'{HOME}/sec/ledger/egress.conf']  # lab firewall ids for egress_allow.py

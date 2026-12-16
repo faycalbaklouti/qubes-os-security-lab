@@ -91,13 +91,21 @@ def missing_fields(item):
     return gaps
 
 
+MODELS_SENTENCE = (json.load(open('/home/user/sec/ledger/rework-v3-models-sentence.json'))
+                   if os.path.exists('/home/user/sec/ledger/rework-v3-models-sentence.json') else {})
+
+
 def delivery_problems(item, repo, num, is_pr):
     live = gh(f'/repos/{repo}/{"pulls" if is_pr else "issues"}/{num}')
     if item['kind'] in CLOSING:
         return [] if live['state'] == 'closed' and not live.get('merged') else [f"target is {'merged' if live.get('merged') else live['state']}, not closed"]
     body = (live.get('body') or '').replace('\r\n', '\n')
     problems = []
-    if hashlib.sha256(body.encode()).hexdigest() != item['verdict'].get('body_sha256'):
+    live_sha = hashlib.sha256(body.encode()).hexdigest()
+    # The judged body with only its disclosure sentence extended to name the models (user, 16 Dec), per models_sentence.py.
+    named = MODELS_SENTENCE.get(f'{repo}#{num}', {})
+    if live_sha != item['verdict'].get('body_sha256') and not (
+            named.get('old_norm_sha') == item['verdict'].get('body_sha256') and named.get('new_norm_sha') == live_sha):
         problems.append('live body differs from the judged one')
     if not DISCLOSURE.search(body.rstrip().splitlines()[-1] if body.strip() else ''):
         problems.append('last line is not the one-sentence disclosure')

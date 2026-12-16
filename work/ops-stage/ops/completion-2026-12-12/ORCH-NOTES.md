@@ -71,7 +71,7 @@
   REBOOT PENDING until L4 finishes (steps in LABMUX/SUMMARY.md); sys-net kernel pinned to 6.18.64 as stopgap (HVM 6.18.66 hang
   at "APIC: Switch to symmetric I/O mode" under nested load; undo with `qvm-prefs sys-net kernel --default` after the reboot test).
   11:51:50 reset cause unknown (host starvation; no sysrq/reboot found). Alias mix-up: nothing landed in the main dom0.
-- INFRA2 done: perf3bm up (ns3206115, <lab-host-ip>, London, auto-renew monthly; user decision pending). ovh4 still pending;
+- INFRA2 done: perf3bm up (ns3206115, 198.244.200.57, London, auto-renew monthly; user decision pending). ovh4 still pending;
   S3 bucket perf3bm-byoi-20261212-q7k2 to delete if ovh4 server is never set up.
 - L6b done: 5 Mirage PRs FULL. CJ-DH13 (reply to palainp review on dnshole#13) ses_d958f20f0ffeOPJcfh3Ly0Drcu.
 - CJ-SG done: unman/shaker#38 opened (signed abb38d4). LBL lane (titles/types) ses_d958efa0affeu4LMi5lOZapbmB.
@@ -140,3 +140,17 @@
     EXP-U7 (shipped RPC/policy matrix + R4.3 preloaded disp/sys-gui/Salt, Fable) ses_d953ce99bffeQcW82sI32JaGgr;
     EXP-U8 (crypto/backup/split-browser/split-dm-crypt/Mirage deps/sdwdate, Gemini) ses_d953ce995ffe2AQMNhzVlV2s9d.
   - Matrix + forum fast waiters both restarted after server restart (sh_26abe6ecf001SyCqaEfok34U6e, sh_26abe71f5001U7GfG4ISkAjy3y).
+
+## 2026-12-16 16:25 UTC: OpenCode session stands down (the omo session is the orchestrator)
+- The OpenCode orchestrator session (ses_d9702bdb3ffetMYTGO5bo10aRF) was woken by the server restart with stale prompts
+  from 12-15 Dec (mail drains, MV2 window, XSA check) and stale subagent results. All of them were already handled by the
+  omo orchestrator in ~/sec (RESUME.md section 8): MV2 posted 13 Dec (JQ-MV2), Xen kits held/converted under Stefano's
+  15 Dec answer (XEN-KITS-PUBLIC, JQ-MAIL-XEN-KITS-R), XSA-533..541 check via EXP-U60, split-browser live check via EXP-U53,
+  Dec 12 lanes resumed from ledger/lanes-aborted-2026-12-12.md.
+- To stop double handling, this session killed its own Matrix/forum waiters (they share delivered-state with the omo
+  waiters) and paused its 7 OpenCode automations that duplicate omo loops: transcripts backup, ops-sync, matrix-watch,
+  matrix-steer, forum-watch, forum-steer, matrix-live digest. Nothing was deleted; resume them with automation.resume only
+  if the omo session is down and nobody restarts it from ops/omo/omo-always-on.json.
+- Matrix steer seen 15-16 Dec (user's GitHub-client tooling chat; marmarek's note that he uses gh/hub on the CLI; ben's
+  "See this" is a reply pointing the user to marmarek's note) needed no agent action. Forum posts #152-#165 are community
+  information plus the user's own posts.

@@ -43,6 +43,9 @@ for p in sorted(glob.glob(f'{Q}/items/*.json')):
         continue
     if '/proof-for-publish/' in str(item.get('proof') or '') and not str(item.get('proof')).startswith('http'):
         continue
+    # A permalink that still has its placeholder names a folder proof_step hasn't published yet.
+    if re.search(r'TRACKER_SHA|PROOF_URL|PROOF_BASE', str(item.get('proof') or '')):
+        continue
     # A rework item's proof page gets its per-step model table from models_step.py, which marks the item's notes; judged
     # before that, the judge holds it for a missing table that no lane can add.
     if i.startswith('RESUBMIT-V3-') and isinstance(item.get('models'), dict) and TRACKER_PROOF.search(str(item.get('proof') or '')) \

@@ -205,6 +205,10 @@ def check_trailer(text, kind, repo, rep):
             # The user's 15 Dec form: one sentence on what the AI did and what was checked by hand, models on the proof page.
             if models:
                 rep.add("WARN", "models-line", "the per-step model list belongs on the proof page, not in the body")
+            # On a PR the sentence also names the models (user, 16 Dec: "it's still useful to say which models on the PRs").
+            if kind == "pr-body" and not MODEL_RE.search(last):
+                rep.add("FAIL", "disclosure", "on a PR the closing sentence also names the models that wrote and reviewed it, "
+                        "from the proof page's per-step table")
         elif not models:
             rep.add("FAIL", "disclosure", "end with one sentence 'Written with AI assistance: <what the AI did and what "
                     "was checked by hand>.' (the model for each step goes on the proof page)")
@@ -236,7 +240,7 @@ def check_trailer(text, kind, repo, rep):
 
 def is_disclosure_line(ln):
     return ln.startswith("Models used:") or ln.startswith("Assisted-by:") or COMMENT_DISCLOSURE.match(ln) \
-        or ln == DISCLOSURE
+        or ln == DISCLOSURE or BODY_DISCLOSURE.match(ln)
 
 
 def mask_non_prose(text):

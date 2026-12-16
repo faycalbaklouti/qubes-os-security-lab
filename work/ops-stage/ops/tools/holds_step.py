@@ -67,7 +67,10 @@ for p in sorted(glob.glob(f'{Q}/verdicts/*.json')):
     markers = sorted(glob.glob(f'{RUNS}/{lane}/holdfix-{i}-*.requested'))
     if any(os.path.getmtime(m) >= os.path.getmtime(p) for m in markers):
         continue
-    if len(markers) >= max_rounds:
+    # An orchestrator decision written after this hold buys one round past the automatic ones (16 Dec: otherwise a decision
+    # on a twice-held item waited for a manual resume, which delayed replies to maintainers' reviews).
+    fresh_decision = bool(decided) and os.path.getmtime(decisions) >= os.path.getmtime(p)
+    if len(markers) >= max_rounds and not fresh_decision:
         if not (os.path.exists(noted) and os.path.getmtime(noted) >= os.path.getmtime(p)):
             open(noted, 'w').close()
             out['limit'].append([i, lane, reason])
